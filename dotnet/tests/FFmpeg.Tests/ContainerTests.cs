@@ -56,6 +56,9 @@ public class ContainerTests
     [InlineData("mlv/M19-0333-cut.MLV")]
     [InlineData("fits/x0cj010ct_d0h.fit")]
     [InlineData("apng/clock.png")]
+    [InlineData("jxl/newton.jxl")]
+    [InlineData("jxl/l.jxl")]
+    [InlineData("lcevc/L_HEVC_640x360p_8bit8bit_2D_dd.ts")]
     [InlineData("dirac/vts.profile-main.drc", true)]
     [InlineData("avif/still_image.avif")]
     [InlineData("heif-conformance/C002.heic")]
@@ -163,9 +166,9 @@ public class ContainerTests
             name.Contains('|') ? name.Replace("DIR", dir) : Path.Combine(dir, name)];
         Reference.FFmpeg(["-bitexact", .. Args(r)]);
         Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(["-bitexact", .. Args(n)])));
-        var files = Directory.GetFiles(r).Select(Path.GetFileName).Order().ToArray();
+        var files = Directory.GetFiles(r, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(r, f)).Order().ToArray();
         Assert.NotEmpty(files);
-        Assert.Equal(files, Directory.GetFiles(n).Select(Path.GetFileName).Order().ToArray());
+        Assert.Equal(files, Directory.GetFiles(n, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(n, f)).Order().ToArray());
         foreach (string? f in files)
             Assert.True(File.ReadAllBytes(Path.Combine(r, f!)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(n, f!))), $"{f} differs for {options}");
         Directory.Delete(n, true);
@@ -195,6 +198,34 @@ public class ContainerTests
     [InlineData("-map 0 -c copy -encryption_scheme cenc-aes-ctr -movflags hybrid_fragmented -f mp4")]
     [InlineData("-map 0:a -c copy -encryption_scheme cenc-aes-cbc -encryption_iv 00112233445566778899aabbccddeeff -f mp4")]
     public void MovEncryption(string args) => AssertSame(H264, args + " -encryption_key 76a6c65c5ea762046bd749a2e632ccbb -encryption_kid a7e61c373e219033c21091fa607bf3b8 -fflags +bitexact");
+
+    [Fact]
+    public void Lcevc()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()), f = Path.Combine(dir, "a.lcevc");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Reference.FFmpeg("-v", "error", "-i", Fate("lcevc/L_H264_640x360p_8bit8bit_2D_dd_dualTrack.ts"), "-map", "0:1", "-c", "copy", f);
+            AssertSame(f, Copy);
+            AssertSame(f, "-c copy -f lcevc");
+            DemuxFuzz.Run(f, 20);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>A JPEG picture with a gain map, as in FATE.</summary>
+    [Fact]
+    public void JpegMultiPicture()
+    {
+        string f = Media("cont-gainmap.jpg", "-f lavfi -i testsrc2=s=64x48:r=1:d=1 -filter_complex " +
+            "setparams=color_trc=smpte2084:color_primaries=bt2020,scale,split[a][hdr];[a]setparams=color_trc=iec61966-2-1:color_primaries=bt709,split[b][sdr];[b]scale[base];[sdr][hdr]gainmap=mode=maxrgb,scale[gain] " +
+            "-map [base] -map [gain] -stream_group type=gain_map:st=0:st=1:el_index=1 -pix_fmt yuvj444p -c:v mjpeg -f jpeg_mpf");
+        AssertSame(f, "-map 0 -c copy -f framecrc");
+        AssertSame(f, "-map 0 -c copy -t 1 -f framecrc", "-f jpeg_mpf -loop 1");
+        AssertSame(f, "-map 0:1 -c copy -f jpeg_mpf");
+        DemuxFuzz.Run(f, 40);
+    }
 
     /// <summary>Damaged playlists. The end marker stays: without it the playlist is live, and the reader waits for more, as in C.</summary>
     [Fact]
@@ -226,6 +257,7 @@ public class ContainerTests
     [InlineData("-c copy -f segment -segment_time 1 -reset_timestamps 1 -segment_list DIR/list.csv", "s%03d.ts")]
     [InlineData("-c copy -f segment -segment_time 1 -segment_format mp4", "s%03d.mp4")]
     [InlineData("-c copy -f dash -seg_duration 1", "out.mpd")]
+    [InlineData("-c copy -f hds -min_frag_duration 1000000", "out")]
     [InlineData("-c copy -f dash -seg_duration 1 -use_template 0 -single_file 1", "out.mpd")]
     [InlineData("-c copy -map 0 -f tee", "[f=mpegts]DIR/a.ts|[f=framecrc:select=v]DIR/b.crc")]
     [InlineData("-map 0 -c copy -f fifo -fifo_format mpegts", "a.ts")]

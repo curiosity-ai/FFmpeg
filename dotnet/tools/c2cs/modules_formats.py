@@ -55,3 +55,6 @@ patch('s337m', p={'void *avc': 'void *log_ctx', '(avc)': '(log_ctx)', '(avc,': '
 patch('amvenc', p={'ffformatcontext(s)->pkt': 'av_packet_alloc()'})
 # do not allocate gigabytes for a damaged size
 patch('icodec', p={'if ((ret = av_new_packet(pkt, 14 + image->size)) < 0)': 'if (avio_size(pb) >= 0 && image->size > avio_size(pb) - avio_tell(pb))\n            return AVERROR_INVALIDDATA;\n        if ((ret = av_new_packet(pkt, 14 + image->size)) < 0)'})
+MODULES['Parse_jpegxl'] = dict(src=['libavcodec/jpegxl_parse.c', 'libavcodec/jpegxl_parser.c'], base=None, root='CLibParser', cls='jpegxl_parser', hook='SmallFormats',
+    patch={'av_calloc(bundle->num_clusters, sizeof(JXLSymbolDistribution))': 'av_mallocz(bundle->num_clusters * sizeof(JXLSymbolDistribution))',
+           'void *avctx': 'AVCodecContext *avctx'})

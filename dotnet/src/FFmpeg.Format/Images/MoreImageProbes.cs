@@ -26,7 +26,7 @@ internal static class MoreImageProbes
         ("hdr", CodecId.Hdr, static d => d.StartsWith("#?RADIANCE\n"u8) || d.StartsWith("#?RGBE\n"u8) ? Max : 0),
         ("j2k", CodecId.Jpeg2000, static d => BE(d, 0) == 0xc && BE(d, 4) == 0x6a502020 || BE(d, 0) == 0xff4fff51 ? Ext + 1 : 0),
         ("jpegxs", CodecId.Jpegxs, static d => BE(d, 0) == 0xff10ff50 ? Ext + 1 : 0),
-        ("jpegxl", CodecId.Jpegxl, static d => BE(d, 0) == 0xc && BE(d, 4) == 0x4a584c20 ? Ext + 1 : 0), // the header of a raw stream is not parsed
+        ("jpegxl", CodecId.Jpegxl, JpegXlAnimDemuxer.ProbeStill),
         ("pcx", CodecId.Pcx, Pcx),
         ("pgx", CodecId.Pgx, static d => d.StartsWith("PG ML "u8) ? Ext + 1 : 0),
         ("photocd", CodecId.Photocd, static d => d.StartsWith("PCD_OPA"u8) || d.Length >= 0x807 && d[0x800..].StartsWith("PCD_IPI"u8) ? Max - 1 : 0),

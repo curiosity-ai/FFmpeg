@@ -15,6 +15,7 @@ namespace FFmpeg.Format
             FormatRegistry.Add(new DemuxerInfo("image2", ImageProbes.Extensions, null, static () => new Image2Demuxer(false), NoFile: true, ProbeFile: ImageProbes.Image2));
             FormatRegistry.Add(new DemuxerInfo("image2pipe", "", null, static () => new Image2Demuxer(true)));
             FormatRegistry.Add(new DemuxerInfo("jpeg_mpf", "mpo", null, static () => new JpegMpfDemuxer(), ProbeFile: JpegMpfDemuxer.Probe));
+            FormatRegistry.Add(new DemuxerInfo("jpegxl_anim", "jxl", JpegXlAnimDemuxer.Probe, static () => new JpegXlAnimDemuxer()));
             FormatRegistry.Add(new DemuxerInfo("mjpeg", "mjpg,mjpeg,mpo", ImageProbes.RawMjpeg, static () => new RawEsDemuxer(MediaType.Video, CodecId.Mjpeg)));
             foreach (var (name, id, probe) in ImagesFormats.Pipes)
                 FormatRegistry.Add(new DemuxerInfo(name + "_pipe", "", null, () => new Image2Demuxer(true, id), ProbeFile: probe));
