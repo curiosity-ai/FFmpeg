@@ -78,14 +78,37 @@ public sealed class MediaProgram(int id)
     internal int WrapBehavior;
 }
 
-public enum StreamGroupType { TrackReference, Lcevc, DolbyVision }
+public enum StreamGroupType { TrackReference, Lcevc, DolbyVision, TileGrid, Alpha, GainMap, IamfAudioElement, IamfMixPresentation }
+
+/// <summary>AVStreamGroupTileGrid: a picture that consists of the pictures of several streams.</summary>
+public sealed class TileGrid
+{
+    public int CodedWidth, CodedHeight, HorizontalOffset, VerticalOffset, Width, Height;
+    /// <summary>For each tile the entry of the group and its position.</summary>
+    public (int Index, int X, int Y)[] Tiles = [];
+    public uint Background;
+}
 
 /// <summary>AVStreamGroup with the parameters of AVStreamGroupLayeredVideo: streams that belong together.</summary>
 public sealed class StreamGroup(StreamGroupType type, int id)
 {
     public StreamGroupType Type { get; } = type;
     public int Id { get; } = id;
+    /// <summary>The entries; -1 is one that is a group (see Children).</summary>
     public List<int> StreamIndexes { get; } = [];
+    /// <summary>Entries that are groups, by position.</summary>
+    public Dictionary<int, StreamGroup> Children { get; } = [];
+    public Dictionary<string, string> Metadata { get; } = [];
+    public Disposition Disposition;
+    public List<SideData> SideData { get; } = [];
+    public TileGrid? Grid;
+
+    public void Add(StreamGroup g)
+    {
+        Children[StreamIndexes.Count] = g;
+        StreamIndexes.Add(-1);
+    }
+
     /// <summary>Size of the presented picture and position of the enhancement layer in StreamIndexes.</summary>
     public int Width, Height, EnhancementIndex;
 }

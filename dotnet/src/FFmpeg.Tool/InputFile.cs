@@ -102,11 +102,53 @@ internal sealed class InputFile : IDisposable
             StartTimeEffective = Demuxer.StartTime;
             TsOffset = InputTsOffset - (CopyTs ? global.StartAtZero && Demuxer.StartTime != FFConst.NoPts ? Demuxer.StartTime : 0 : timestamp);
             foreach (var st in Demuxer.Streams) Streams.Add(new(this, st));
+            for (int i = 0; i < Demuxer.StreamGroups.Count; i++) AddGroup(Demuxer.StreamGroups[i], i);
         }
         catch
         {
             Dispose();
             throw;
+        }
+    }
+
+    /// <summary>The graphs that make one picture of the streams of a group.</summary>
+    public readonly List<(StreamGroup Group, FilterRunner Graph)> GroupGraphs = [];
+
+    /// <summary>istg_parse_alpha and istg_parse_tile_grid. The labels are stream specifiers.</summary>
+    private void AddGroup(StreamGroup g, int index)
+    {
+        string output = $"[{Index}:g:{index}]", graph;
+        FilterOutput o;
+        if (g.Type == StreamGroupType.Alpha)
+        {
+            if (g.StreamIndexes.Count != 2) return;
+            string Entry(int i) => g.Children.TryGetValue(i, out var c) ? $"[{Index}:g:{Demuxer.StreamGroups.IndexOf(c)}]" : $"[{Index}:g:{index}:{i}]";
+            graph = $"{Entry(1 - g.EnhancementIndex)}{Entry(g.EnhancementIndex)}alphamerge{output}";
+            o = Add();
+        }
+        else if (g is { Type: StreamGroupType.TileGrid, Grid: { Tiles.Length: > 1 } t })
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var (i, _, _) in t.Tiles) sb.Append($"[{Index}:g:{index}:{i}]");
+            sb.Append($"xstack=inputs={t.Tiles.Length}:layout=").AppendJoin('|', t.Tiles.Select(static x => $"{x.X}_{x.Y}"));
+            graph = sb.Append($":fill=0x{t.Background >> 8:X6}@0x{t.Background & 255:X2}{output}").ToString();
+            o = Add();
+            bool Flag(string name) => Options.ForGroup(name, Demuxer, g, index) is not ("0" or "00" or "0x0");
+            o.AutoRotate = Flag("autorotate");
+            if (Flag("apply_cropping"))
+                o.Crop = t.CodedWidth == t.Width && t.CodedHeight == t.Height ? default((int, int, int, int)) :
+                    (t.VerticalOffset, t.CodedHeight - t.Height - t.VerticalOffset, t.HorizontalOffset, t.CodedWidth - t.Width - t.HorizontalOffset);
+        }
+        else return;
+        o.SideData = [];
+        foreach (var s in g.SideData)
+            foreach (var (packet, frame) in Probe.s_frameTypes) if (packet == s.Type) o.SideData.Add(new(frame, s.Data));
+
+        FilterOutput Add()
+        {
+            var r = new FilterRunner(graph, false) { IsInternal = true };
+            GroupGraphs.Add((g, r));
+            return r.Outputs[0];
         }
     }
 
@@ -143,6 +185,15 @@ internal sealed class InputFile : IDisposable
     public void Start()
     {
         foreach (var s in Streams) s.St.Discard = !s.Used;
+        foreach (var g in Demuxer.StreamGroups)
+        {
+            // ist_use, istg_parse_lcevc: packets of a separate LCEVC stream become side data of the base stream
+            if (g.Type != StreamGroupType.Lcevc || g.StreamIndexes.Count != 2) continue;
+            var (b, e) = (Streams[g.StreamIndexes[1 - g.EnhancementIndex]], Streams[g.StreamIndexes[g.EnhancementIndex]]);
+            if (!b.Used || b.Merge is not null || e.Merge is not null) continue;
+            b.Merge = e.Merge = new(b.St, e.St);
+            (e.IsEnhancement, e.St.Discard) = (true, false);
+        }
         Finished = !Streams.Exists(static s => s.Used);
     }
 
@@ -162,14 +213,15 @@ internal sealed class InputFile : IDisposable
             return;
         }
         var ist = (uint)_pkt.StreamIndex < (uint)Streams.Count ? Streams[_pkt.StreamIndex] : null;
-        if (ist is null || !ist.Used || ist.Finished) { _pkt.Unref(); return; }
+        if (ist is null || !ist.Used && ist.Merge is null || ist.Finished) { _pkt.Unref(); return; }
         if (ExitOnError && (_pkt.Flags & PacketFlags.Corrupt) != 0) throw FFmpegException.InvalidData($"corrupt input packet in stream {_pkt.StreamIndex}");
         FixTimestamps(ist, _pkt);
         Progress = ist.Dts;
         bool copyEof = RecordingTime != long.MaxValue &&
             ist.Dts >= RecordingTime + (CopyTs ? (StartTime == FFConst.NoPts ? 0 : StartTime) + (_global.StartAtZero ? 0 : StartTimeEffective) : 0);
-        ist.Send(_pkt, _filtered, copyEof);
+        bool more = ist.Send(_pkt, _filtered, copyEof);
         _pkt.Unref();
+        if (!more) Finish();
         if (ist.Finished && Streams.TrueForAll(static s => !s.Used || s.Finished)) Finish();
     }
 
@@ -507,9 +559,20 @@ internal sealed class InputStream : IDisposable
         }
     }
 
-    public void Send(Packet p, Packet filtered, bool copyEof)
+    /// <summary>The graph of this stream and an LCEVC stream.</summary>
+    public LcevcMerge? Merge;
+    public bool IsEnhancement;
+
+    /// <summary>demux_send. False when this is the end.</summary>
+    public bool Send(Packet p, Packet filtered, bool copyEof)
     {
-        if (_filters is null) SendUnfiltered(p, copyEof);
+        if (Merge is not null)
+        {
+            if (!Merge.Add(p, IsEnhancement)) return false;
+            if (!IsEnhancement) SendMerged(filtered, copyEof);
+            else if (Used) SendUnfiltered(p, copyEof);
+        }
+        else if (_filters is null) SendUnfiltered(p, copyEof);
         else
         {
             _filters.Send(p);
@@ -520,13 +583,31 @@ internal sealed class InputStream : IDisposable
                 filtered.Unref();
             }
         }
-        UpdateFinished();
+        if (Used) UpdateFinished();
+        return true;
+    }
+
+    private void SendMerged(Packet filtered, bool copyEof)
+    {
+        while (Merge!.TryGet(filtered))
+        {
+            filtered.TimeBase = St.TimeBase;
+            SendUnfiltered(filtered, copyEof);
+            filtered.Unref();
+        }
     }
 
     /// <summary>demux_bsf_flush.</summary>
     public void FlushFilters(Packet filtered)
     {
-        if (_filters is null || Finished) return;
+        if (Finished) return;
+        if (Merge is not null && !IsEnhancement)
+        {
+            Merge.Add(null, false);
+            SendMerged(filtered, false);
+            return;
+        }
+        if (_filters is null) return;
         _filters.Send(null);
         while (_filters.TryReceive(filtered))
         {
@@ -664,6 +745,7 @@ internal sealed class InputStream : IDisposable
 
     public void Dispose()
     {
+        if (!IsEnhancement) Merge?.Dispose();
         _decoder?.Dispose();
         _subtitles?.Dispose();
         _empty?.Dispose();

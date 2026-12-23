@@ -20,11 +20,13 @@ internal sealed partial class Probe
         public readonly SideData[] StreamSideData = [.. s_frameTypes.Reverse().SelectMany(t => st.Par.SideData.Where(s => s.Type == t.Packet).Select(s => new SideData(t.Frame, s.Data)))];
     }
 
-    private static readonly (int Packet, int Frame)[] s_frameTypes =
+    /// <summary>ff_sd_global_map.</summary>
+    internal static readonly (int Packet, int Frame)[] s_frameTypes =
     [
         (PacketSideDataType.Replaygain, 5), (PacketSideDataType.Displaymatrix, DisplayMatrix.FrameSideDataType), (PacketSideDataType.Spherical, 13), (PacketSideDataType.Stereo3d, 2),
         (PacketSideDataType.AudioServiceType, 10), (PacketSideDataType.MasteringDisplayMetadata, FrameMastering), (PacketSideDataType.ContentLightLevel, FrameContentLight),
-        (PacketSideDataType.IccProfile, FrameIcc), (PacketSideDataType.AmbientViewingEnvironment, 26),
+        (PacketSideDataType.IccProfile, FrameIcc), (PacketSideDataType.AmbientViewingEnvironment, 26), (PacketSideDataType.ReferenceDisplays3d, 36), (PacketSideDataType.Exif, 31),
+        (PacketSideDataType.GainMapParams, GainMapParams.FrameSideDataType),
     ];
 
     /// <summary>The sections of one kind of stream listing.</summary>

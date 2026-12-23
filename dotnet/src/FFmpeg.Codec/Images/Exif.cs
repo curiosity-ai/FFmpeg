@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.Images;
 
 /// <summary>EXIF data of images: becomes the display matrix, the tags and the EXIF side data of the frame.</summary>
-internal static class Exif
+public static class Exif
 {
     private const int EntrySize = 12, IfdExtra = 6;
     private const int Byte = 1, Text = 2, Short = 3, Long = 4, Rational = 5, SByte = 6, Undefined = 7, SShort = 8, SLong = 9, SRational = 10, Float = 11, Double = 12, Ifd = 13;
@@ -54,6 +54,27 @@ internal static class Exif
     private sealed class Budget(int size)
     {
         public readonly int[] Entries = [size / EntrySize, size / EntrySize], Bytes = [size, size];
+    }
+
+    /// <summary>The data (with a TIFF header) without its orientation tag; null if it is damaged, empty if nothing is left.</summary>
+    public static byte[]? WithoutOrientation(ReadOnlySpan<byte> d)
+    {
+        if (Parse(d) is not { } ifd) return null;
+        int i = ifd.FindIndex(static e => e.Id == OrientationTag);
+        if (i >= 0) ifd.RemoveAt(i);
+        return ifd.Count > 0 ? Write(ifd) : [];
+    }
+
+    /// <summary>The headroom of Apple's gain maps, from the maker note; 0 if there is none.</summary>
+    public static double AppleHeadroom(ReadOnlySpan<byte> d)
+    {
+        var note = Parse(d)?.Find(static e => e.Id == ExifIfd)?.Entries.Find(static e => e.Id == MakerNote)?.Entries;
+        Entry? tag33 = note?.Find(static e => e.Id == 0x21), tag48 = note?.Find(static e => e.Id == 0x30);
+        if (tag33 is null && tag48 is null || tag33 is not null and not { Type: SRational, Count: > 0 } || tag48 is not null and not { Type: SRational, Count: > 0 }) return 0;
+        double a = Value(tag33), b = Value(tag48);
+        return a < 1.0 ? b <= 0.01 ? -20.0 * b + 1.8 : -0.101 * b + 1.601 : b <= 0.01 ? -70.0 * b + 3.0 : -0.303 * b + 2.303;
+
+        static double Value(Entry? e) => e is null ? 0 : e.Numbers[0] / (double)e.Numbers[1];
     }
 
     /// <summary>av_exif_parse_buffer for data with a TIFF header; null when it is damaged.</summary>

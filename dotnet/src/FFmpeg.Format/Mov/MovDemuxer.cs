@@ -117,6 +117,7 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.ispe: ReadIspe(pb); break;
             case A.irot: ReadIrot(pb); break;
             case A.imir: ReadImir(pb); break;
+            case A.auxC: ReadAuxC(pb, a); break;
             case A.frma: ReadFrma(pb); break;
             case A.senc: ReadSenc(pb); break;
             case A.saiz: ReadSaiz(pb); break;

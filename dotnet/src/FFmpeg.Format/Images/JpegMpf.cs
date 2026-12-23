@@ -143,10 +143,11 @@ internal sealed class JpegMpfDemuxer : Demuxer
         // libultrahdr writes no type for gain maps
         if (FormatUtil.Strictness(Options) < 1 && _gainMap && _images.Count == 2 && _images[1 - _first] is { Type: 0 } other) other.Type = 0x050000;
 
+        foreach (var img in _images) img.Stream = NewStream().Index;
         foreach (var img in _images)
         {
-            var st = NewStream();
-            (img.Stream, st.Id) = (st.Index, img.Index);
+            var st = Streams[img.Stream];
+            st.Id = img.Index;
             (st.Par.CodecType, st.Par.CodecId) = (MediaType.Video, CodecId.Mjpeg);
             if (img == first) st.Disposition |= Disposition.Default;
             uint kind = img.Type & 0xFF0000;
@@ -155,6 +156,7 @@ internal sealed class JpegMpfDemuxer : Demuxer
             st.AvgFrameRate = st.RealFrameRate = rate;
             if (_passthrough) st.NeedParsing = ParseMode.Full;
             if (kind == 0x050000 && img == first) throw FFmpegException.InvalidData("The first image cannot be a gain map");
+            if (kind == 0x050000) StreamGroups.Add(new(StreamGroupType.GainMap, 0) { StreamIndexes = { first.Stream, img.Stream }, EnhancementIndex = 1 });
             if (kind is 0 or > 0x050000 && !img.Child) Log.Warn($"Image {img.Index}: unhandled MP type 0x{img.Type:x6}, treating as an unrelated image");
         }
 

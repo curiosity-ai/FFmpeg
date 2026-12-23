@@ -42,6 +42,14 @@ internal sealed class FileOptions(bool isInput)
         return null;
     }
 
+    /// <summary>opt_match_per_stream_group.</summary>
+    public string? ForGroup(string name, Demuxer file, StreamGroup g, int index)
+    {
+        for (int i = Options.Count - 1; i >= 0; i--)
+            if (Options[i] is var o && o.Name == name && StreamSpecifier.Parse(o.Spec).MatchesGroup(file, g, index)) return o.Value;
+        return null;
+    }
+
     public bool FlagForStream(string name, bool def, IReadOnlyList<MediaStream> streams, MediaStream st) => ForStream(name, streams, st) is { } v ? v != "0" : def;
 
     /// <summary>filter_codec_opts: the library options that apply to a stream.</summary>
