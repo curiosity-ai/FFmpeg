@@ -1,0 +1,336 @@
+// Port of the VVC parts of libavcodec/h2645_parse.c, cbs_h2645.c, cbs_h266.c and vvc/sei.c (LGPL-2.1-or-later).
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Numerics;
+using FFmpeg.Codec.CPort;
+using FFmpeg.Codec.H264;
+using FFmpeg.Util;
+using static FFmpeg.Codec.CPort.Lib;
+using static FFmpeg.Codec.Vvc.Vvc;
+
+namespace FFmpeg.Codec.Vvc;
+
+/// <summary>H2645NAL with the parsed content of CodedBitstreamUnit.</summary>
+internal sealed class VvcUnit
+{
+    public int Type, LayerId, TemporalId;
+    /// <summary>The unescaped NAL, header included, without trailing zeros, in <see cref="VvcPacket.Rbsp"/>.</summary>
+    public int Offset, Size;
+    /// <summary>Positions of removed emulation prevention bytes.</summary>
+    public int[] Skipped = new int[16];
+    public int SkippedCount;
+    public H266RawSlice? Slice;
+    public H266RawAPS? Aps;
+}
+
+internal sealed partial class H266RawSlice
+{
+    public readonly H266RawSliceHeader Header = new();
+    /// <summary>Position of the slice data in the unit.</summary>
+    public int HeaderSize;
+}
+
+internal sealed partial class H266RawSPS
+{
+    /// <summary>The unit, to detect repeated parameter sets.</summary>
+    public byte[] Raw = [];
+}
+
+/// <summary>H2645Packet and CodedBitstreamFragment.</summary>
+internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
+{
+    /// <summary>Readable bytes after each unit.</summary>
+    private const int Padding = 64;
+    /// <summary>Do not parse units that the parser does not need.</summary>
+    public bool HeadersOnly { get; init; }
+    public readonly List<VvcUnit> Units = [];
+    public int Count;
+    public byte[] Rbsp = [];
+    private readonly Stack<H266RawSlice> _slices = new();
+    /// <summary>The slice whose picture header is still in use.</summary>
+    private H266RawSlice? _held;
+    private readonly BitCtx _gb = new();
+
+    private void Reserve(int used, int size)
+    {
+        if (Rbsp.Length >= size) return;
+        var bigger = ArrayPool<byte>.Shared.Rent(size + size / 2);
+        Rbsp.AsSpan(0, used).CopyTo(bigger);
+        if (Rbsp.Length > 0) ArrayPool<byte>.Shared.Return(Rbsp);
+        Rbsp = bigger;
+    }
+
+    public void Clear()
+    {
+        if (_held is not null && _held != cbs.PhRef)
+        {
+            _slices.Push(_held);
+            _held = null;
+        }
+        for (int i = 0; i < Count; i++)
+        {
+            var u = Units[i];
+            if (u.Slice is { } s)
+            {
+                if (s == cbs.PhRef) _held = s;
+                else _slices.Push(s);
+            }
+            (u.Slice, u.Aps) = (null, null);
+        }
+        Count = 0;
+    }
+
+    /// <summary>ff_h2645_extract_rbsp: removes the escapes up to the next start code.</summary>
+    internal static int Unescape(ReadOnlySpan<byte> src, Span<byte> dst, VvcUnit u, out int consumed)
+    {
+        int si = 0, di = 0;
+        u.SkippedCount = 0;
+        consumed = src.Length;
+        while (true)
+        {
+            int n = src[si..].IndexOf("\0\0"u8);
+            if (n < 0 || si + n + 2 >= src.Length) break;
+            int c = src[si + n + 2];
+            if (c is 1 or 2)
+            {
+                consumed = si + n;
+                src = src[..consumed];
+                break;
+            }
+            int copy = c == 0 ? n + 1 : c == 3 ? n + 2 : n + 3;
+            src.Slice(si, copy).CopyTo(dst[di..]);
+            si += copy;
+            di += copy;
+            if (c != 3) continue;
+            si++;
+            if (u.SkippedCount == u.Skipped.Length) Array.Resize(ref u.Skipped, u.SkippedCount * 2);
+            u.Skipped[u.SkippedCount++] = di - 1;
+        }
+        src[si..].CopyTo(dst[di..]);
+        return di + src.Length - si;
+    }
+
+    /// <summary>ff_h2645_packet_split and ff_cbs_h2645_fragment_add_nals; false on invalid data.</summary>
+    public bool Split(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize, bool append = false)
+    {
+        if (!append) Clear();
+        int first = Count, used = append && Count > 0 ? Units[Count - 1].Offset + Units[Count - 1].Size + Padding : 0;
+        int next = isNalff ? 0 : buf.Length, pos = 0;
+        while (buf.Length - pos >= 4)
+        {
+            int extract;
+            if (pos == next)
+            {
+                if (nalLengthSize <= 0 || nalLengthSize >= buf.Length - pos) return false;
+                extract = 0;
+                for (int i = 0; i < nalLengthSize; i++) extract = extract << 8 | buf[pos++];
+                if (extract <= 0 || extract > buf.Length - pos) return false;
+                next = pos + extract;
+            }
+            else
+            {
+                if (pos + 3 >= next) pos = next;
+                else
+                {
+                    int i = buf[pos..next].IndexOf("\0\0\x01"u8), limit = next - pos - 3;
+                    pos += (i < 0 || i > limit ? limit : i) + 3;
+                }
+                if (pos >= buf.Length) return Count > first;
+                if (pos >= next)
+                {
+                    pos = next;
+                    continue;
+                }
+                extract = next - pos;
+            }
+            Reserve(used, used + extract + Padding);
+            if (Count == Units.Count) Units.Add(new());
+            var u = Units[Count];
+            int size = Unescape(buf.Slice(pos, extract), Rbsp.AsSpan(used), u, out int consumed);
+            pos += consumed;
+            while (size > 0 && Rbsp[used + size - 1] == 0) size--;
+            if (size < 2) continue;
+            int hdr = Rbsp[used] << 8 | Rbsp[used + 1];
+            (u.LayerId, u.Type, u.TemporalId) = (hdr >> 8 & 63, hdr >> 3 & 31, (hdr & 7) - 1);
+            if ((hdr & 0x8000) != 0 || u.TemporalId < 0) continue;
+            if (u.Type is >= VVC_IDR_W_RADL and <= VVC_RSV_IRAP_11 && u.TemporalId != 0) continue;
+            Rbsp.AsSpan(used + size, Padding).Clear();
+            (u.Offset, u.Size) = (used, size);
+            used += size + Padding;
+            Count++;
+        }
+        return true;
+    }
+
+    /// <summary>cbs_h266_split_fragment of a VVCDecoderConfigurationRecord; false on invalid data.</summary>
+    public bool SplitVvcc(ReadOnlySpan<byte> d, out int nalLengthSize)
+    {
+        Clear();
+        int pos = 1;
+        nalLengthSize = ((d[0] >> 1) & 3) + 1;
+        if ((d[0] & 1) != 0)
+        {
+            if (d.Length < 6) return true;
+            int sublayers = (BinaryPrimitives.ReadUInt16BigEndian(d[1..]) >> 4) & 7;
+            pos = 4;
+            pos += 3 + (d[pos] & 0x3F);
+            if (sublayers > 1)
+            {
+                int b = pos < d.Length ? d[pos] : 0;
+                pos++;
+                for (int i = sublayers - 2; i >= 0; i--) pos += b >> (7 - (sublayers - 2 - i)) & 1;
+            }
+            pos = Math.Min(pos, d.Length);
+            pos += 1 + 4 * (pos < d.Length ? d[pos] : 0) + 6;
+        }
+        pos = Math.Min(pos, d.Length);
+        int arrays = pos < d.Length ? d[pos++] : 0;
+        for (int j = 0; j < arrays; j++)
+        {
+            int type = pos < d.Length ? d[pos++] & 0x1F : 0, count = 1;
+            if (type is not (VVC_DCI_NUT or VVC_OPI_NUT))
+            {
+                if (d.Length - pos < 2) return true;
+                count = BinaryPrimitives.ReadUInt16BigEndian(d[pos..]);
+                pos += 2;
+            }
+            int start = pos;
+            for (int i = 0; i < count; i++)
+            {
+                if (d.Length - pos < 2) return false;
+                int size = BinaryPrimitives.ReadUInt16BigEndian(d[pos..]);
+                pos += 2;
+                if (d.Length - pos < size) return false;
+                pos += size;
+            }
+            if (!Split(d[start..pos], true, 2, true)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>cbs_read_fragment_content: parses the headers of all units.</summary>
+    public void Parse()
+    {
+        for (int i = 0; i < Count; i++)
+        {
+            int ret = Parse(Units[i]);
+            if (ret < 0) throw FFmpegException.InvalidData("invalid NAL unit " + Units[i].Type);
+        }
+    }
+
+    private int Parse(VvcUnit u)
+    {
+        if (HeadersOnly && u.Type is (VVC_DCI_NUT or VVC_OPI_NUT or VVC_PREFIX_APS_NUT or VVC_SUFFIX_APS_NUT)) return 0;
+        var gb = _gb;
+        InitGetBits8(gb, new(Rbsp, u.Offset), u.Size);
+        int err;
+        switch (u.Type)
+        {
+            case VVC_DCI_NUT: return H266ReadDci(cbs, gb, new());
+            case VVC_OPI_NUT: return H266ReadOpi(cbs, gb, new());
+            case VVC_AUD_NUT: return H266ReadAud(cbs, gb, new());
+            case VVC_VPS_NUT:
+                var vps = new H266RawVPS();
+                if ((err = H266ReadVps(cbs, gb, vps)) < 0) return err;
+                cbs.Vps[vps.VpsVideoParameterSetId] = vps;
+                return 0;
+            case VVC_SPS_NUT:
+                var sps = new H266RawSPS { Raw = Rbsp.AsSpan(u.Offset, u.Size).ToArray() };
+                if ((err = H266ReadSps(cbs, gb, sps)) < 0) return err;
+                int id = sps.SpsSeqParameterSetId;
+                if (cbs.Sps[id] is { } old && SameSps(old, sps) == 0)
+                    for (int i = 0; i < cbs.Pps.Length; i++)
+                        if (cbs.Pps[i] is { } p && p.PpsSeqParameterSetId == id) cbs.Pps[i] = null!;
+                cbs.Sps[id] = sps;
+                return 0;
+            case VVC_PPS_NUT:
+                var pps = new H266RawPPS();
+                if ((err = H266ReadPps(cbs, gb, pps)) < 0) return err;
+                cbs.Pps[pps.PpsPicParameterSetId] = pps;
+                return 0;
+            case VVC_PREFIX_APS_NUT or VVC_SUFFIX_APS_NUT:
+                u.Aps = new H266RawAPS();
+                return H266ReadAps(cbs, gb, u.Aps, u.Type == VVC_PREFIX_APS_NUT ? 1 : 0);
+            case VVC_PH_NUT:
+                var ph = new H266RawPH();
+                if ((err = H266ReadPh(cbs, gb, ph)) < 0) return err;
+                cbs.Ph = ph.PhPictureHeader;
+                cbs.PhRef = ph;
+                return 0;
+            case <= VVC_RASL_NUT or VVC_IDR_W_RADL or VVC_IDR_N_LP or VVC_CRA_NUT or VVC_GDR_NUT:
+                if (!_slices.TryPop(out var s)) s = new();
+                u.Slice = s;
+                s.Header.Reset();
+                if ((err = H266ReadSliceHeader(cbs, gb, s.Header)) < 0) return err;
+                if (!MoreRbspData(gb)) return ErrInvalidData;
+                if (s.Header.ShPictureHeaderInSliceHeaderFlag != 0) (cbs.Ph, cbs.PhRef) = (s.Header.ShPictureHeader, s);
+                if (cbs.Ph is null) return ErrInvalidData;
+                s.Ph = cbs.Ph;
+                s.Pps = cbs.Pps[s.Ph.PhPicParameterSetId];
+                if (s.Pps is null) return ErrInvalidData;
+                s.Sps = cbs.Sps[s.Pps.PpsSeqParameterSetId];
+                s.HeaderSize = gb.Index >> 3;
+                return 0;
+            default: return 0;
+        }
+    }
+
+    /// <summary>ff_cbs_h2645_read_more_rbsp_data.</summary>
+    internal static bool MoreRbspData(BitCtx gb)
+    {
+        int left = gb.SizeInBits - gb.Index;
+        if (left > 8) return true;
+        return left > 0 && (GetBitsLeftShifted(gb, left) & ((1 << (left - 1)) - 1)) != 0;
+    }
+
+    private static int GetBitsLeftShifted(BitCtx gb, int n) => (int)(gb.Cache(gb.Index) >> (32 - n));
+
+    public void Dispose()
+    {
+        if (Rbsp.Length > 0) ArrayPool<byte>.Shared.Return(Rbsp);
+        Rbsp = [];
+        Count = 0;
+    }
+}
+
+/// <summary>VVCSEI, limited to the messages that influence frame properties. Film grain is not supported.</summary>
+internal sealed class VvcSei
+{
+    public bool FrameFieldPresent;
+    public int PictureStruct;
+    public readonly CommonSei Common = new(true);
+
+    public void NewFrame() => FrameFieldPresent = false;
+
+    public void Reset()
+    {
+        Common.Reset();
+        FrameFieldPresent = false;
+    }
+
+    public void Decode(byte[] b, int pos, int size)
+    {
+        int end = pos + size;
+        pos += 2;
+        while (end - pos > 2)
+        {
+            int type = 0, len = 0, v = 255;
+            while (v == 255 && pos < end) type += v = b[pos++];
+            v = 255;
+            while (v == 255 && pos < end) len += v = b[pos++];
+            if (end - pos < len) return;
+            var gb = new H264Bits(b, pos, len * 8);
+            switch (type)
+            {
+                case 168:
+                    FrameFieldPresent = true;
+                    if (gb.Get(1) != 0) PictureStruct = gb.Get(1) != 0 ? 2 : 1;
+                    break;
+                case 4 or 5 or 137 or 144 or 148:
+                    Common.Decode(type, gb, b.AsSpan(pos, len));
+                    break;
+            }
+            pos += len;
+        }
+    }
+}

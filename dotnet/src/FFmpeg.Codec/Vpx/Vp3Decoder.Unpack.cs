@@ -45,7 +45,7 @@ internal sealed partial class Vp3Decoder
         _qpi = new byte[_fragCount];
         _mv[0] = new sbyte[2 * _fragStart[1]];
         _mv[1] = new sbyte[2 * (_fragStart[2] - _fragStart[1])];
-        _sbCoding = new byte[_sbCount];
+        _sbCoding = new byte[Math.Max(_sbCount, YuvMacroblocks)];
         _mbCoding = new byte[_mbWidth * _mbHeight];
         _interCoded = new int[_fragCount];
         _tokens = new short[checked(_fragCount * 64 + 192)];
@@ -213,6 +213,11 @@ internal sealed partial class Vp3Decoder
     private void UnpackVectors(ref BitReader br)
     {
         if (_keyframe) return;
+        if (_version >= 2)
+        {
+            UnpackVp4Vectors(ref br);
+            return;
+        }
         bool fixedCode = br.ReadBit();
         Span<int> mx = stackalloc int[4], my = stackalloc int[4];
         int lastX = 0, lastY = 0, priorX = 0, priorY = 0, w = _fragWidth[0], cw = _fragWidth[1];

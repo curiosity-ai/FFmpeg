@@ -52,6 +52,15 @@ dec ac3       a ac3.ac3    $R -stream_loop 9 -i "$d/src.wav" -c:a ac3 -b:a 384k
 dec vorbis    a vorbis.ogg $X -stream_loop 9 -i "$d/src.wav" -c:a libvorbis -b:a 192k
 dec opus      a opus.opus  $X -stream_loop 9 -i "$d/src.wav" -c:a libopus -b:a 128k
 
+# From FATE samples (tools/fate-get.sh), repeated for a long enough run
+F="$here/../artifacts/fate-suite"
+rep() { local n="$1" i="$2"; shift 2; for ((; n > 0; n--)); do cat "$i"; done > "$1"; } # times, input, output
+dec vvc       v vvc.vvc    cp "$F/vvc-conformance/SAO_A_3.bit"
+dec vc1       v vc1.vc1    rep 8 "$F/vc1/SA10143.vc1"
+dec rv40      v rv40.mkv   $R -i "$F/real/spygames-2MB.rmvb" -an -c copy
+dec vp6       v vp6.mkv    $R -stream_loop 9 -i "$F/flash-vp6/clip1024.flv" -an -c copy
+dec snow      v snow.avi   $R $S -frames:v 20 -pix_fmt yuv420p -c:v snow -q:v 5 -strict -2 -f avi
+
 v="$d/src.y4m" v10="$d/src10.y4m" w="$d/src.wav" o="$d/out"
 cmd "ffv1 encode"      -i "$v" -c:v ffv1 -f matroska "$o"
 cmd "huffyuv encode"   -i "$v" -pix_fmt yuv422p -c:v huffyuv -f avi "$o"

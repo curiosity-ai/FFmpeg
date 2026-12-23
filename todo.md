@@ -112,6 +112,12 @@ Encoders for mpeg4, mpeg2 and dnxhd were missing. To be repeated on a quiet mach
   - h263p at custom sizes with aspect ratio terms above 255: C writes a corrupt header, the port a valid one (deliberate difference)
   - ljpeg 4:2:2 at sizes that are no multiple of the block: C codes memory outside the picture
   - Missing: DV muxer, -target, UltraHDR gain maps, faan IDCT, dnxhd trellis
+- [~] VC-1/WMV3, MSS1/2, RV10-60, VP4/5/6, SVQ1/3, H.261, IPU, CAVS, VVC, APV decoders; EVC, AV1 (Annex B, OBU) containers and parsers:
+  77 of 77 samples that the port can open are identical (WMV and RM samples wait for the ASF and RM demuxers)
+  - **VVC is over the speed limit without AVX-512**: SAO_A_3 1.88-1.94x with, 2.03x without. Deblocking and transforms are scalar. In work
+  - VC-1 1.71-1.78x, RV40 1.51x. Interlaced VC-1 with two motion vectors allocates 68 KB per frame
+  - Missing: error concealment for VC-1 and RV30/40, VVC film grain. vc1image/wmv3image untested (no samples)
+  - av1: C itself only decodes with hardware
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have

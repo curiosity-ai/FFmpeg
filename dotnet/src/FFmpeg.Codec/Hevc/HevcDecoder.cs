@@ -473,7 +473,7 @@ internal sealed class HevcDecoder : Decoder
         return (_faultyPts <= _faultyDts || dts == FFConst.NoPts) && pts != FFConst.NoPts ? pts : dts;
     }
 
-    private static void ApplyCropping(Frame f)
+    internal static void ApplyCropping(Frame f)
     {
         if ((f.CropLeft | f.CropRight | f.CropTop | f.CropBottom) == 0) return;
         var d = PixelFormats.Get(f.PixelFormat);
