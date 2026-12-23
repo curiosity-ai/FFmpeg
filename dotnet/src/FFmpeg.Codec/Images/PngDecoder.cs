@@ -27,6 +27,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
     private int _hdrState, _picState, _width, _height, _curW, _curH, _xOff, _yOff, _dispose, _blend;
     private int _bitDepth, _colorType, _interlace, _filterType, _channels, _bitsPerPixel, _bpp;
     private int _pass, _y, _rowSize, _passRowSize, _crowSize, _filled;
+    private int _orientation;
     private byte[] _buffer = [], _lastRow = [], _tmpRow = [];
 
     protected override void Dispose(bool disposing)
@@ -46,6 +47,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         if (pkt.Size == 0) return;
         var f = NewFrame();
         bool ok = false;
+        _orientation = 0;
         try
         {
             if (_apng) DecodeApng(pkt, f); else DecodePng(pkt, f);
@@ -53,6 +55,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         }
         finally { if (!ok) Recycle(f); }
         SetTiming(f, pkt);
+        Exif.Attach(f, _orientation);
         Output(f);
     }
 
@@ -169,6 +172,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                     break;
                 case 0x65584966: // eXIf
                     if ((_hdrState & Ihdr) == 0) throw FFmpegException.InvalidData("eXIf before IHDR");
+                    _orientation = Exif.Orientation(c.Rest);
                     break;
                 case 0x49454E44: // IEND
                     if ((_picState & AllImage) == 0) Log.Error("IEND without all image");

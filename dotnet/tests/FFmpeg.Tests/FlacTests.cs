@@ -98,7 +98,7 @@ public class FlacTests
                 File.WriteAllBytes(tmp, [.. f([.. good])]);
                 if (same) AssertSame(tmp, "-c copy -f framecrc");
                 else
-                    try { Net(tmp, "-f framemd5"); }
+                    try { Net(tmp, "-f framemd5", "-max_error_rate 1"); }
                     catch (FFmpegException) { }
             }
             finally { File.Delete(tmp); }

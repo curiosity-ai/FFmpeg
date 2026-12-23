@@ -279,6 +279,7 @@ internal sealed class HevcDecoder : Decoder
         var f = _cur!.F;
         f.IsKey = irap;
         f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
+        _sei.Orientation.Attach(f);
         ref readonly var layer = ref sps.TemporalLayer[sps.MaxSubLayers - 1];
         OutputFrames(layer.NumReorderPics, layer.MaxDecPicBuffering, false);
         return 0;

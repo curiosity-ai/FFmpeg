@@ -118,6 +118,7 @@ internal sealed class HevcSei
     public int ActiveSpsId;
     public bool AltTransferPresent;
     public int AltTransfer;
+    public DisplayOrientation Orientation;
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
     public void Reset() { }
@@ -176,6 +177,9 @@ internal sealed class HevcSei
                 uint id = gb.UeLong();
                 if (id >= HevcParamSets.MaxSps) return false;
                 ActiveSpsId = (int)id;
+                return true;
+            case 47:
+                Orientation.Decode(ref gb);
                 return true;
             case 147:
                 if (payload.Length < 1) return false;

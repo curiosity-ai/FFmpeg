@@ -650,6 +650,7 @@ internal sealed partial class H264Decoder : Decoder
         else if (interlaced) tff = true;
         if (interlaced) o.Flags |= FrameFlags.Interlaced;
         if (tff) o.Flags |= FrameFlags.TopFieldFirst;
+        Sei.Orientation.Attach(o);
     }
 
     /// <summary>h264_select_output_frame.</summary>

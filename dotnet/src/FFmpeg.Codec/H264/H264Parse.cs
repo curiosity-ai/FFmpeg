@@ -181,8 +181,30 @@ public sealed class H264Packet : IDisposable
 }
 
 /// <summary>H264SEIContext, limited to the messages that influence decoding or frame properties.</summary>
+/// <summary>H2645SEIDisplayOrientation.</summary>
+public struct DisplayOrientation
+{
+    private bool _present, _hflip, _vflip;
+    private int _rotation;
+
+    internal void Decode(ref H264Bits gb)
+    {
+        _present = gb.Get1() == 0;
+        if (_present) (_hflip, _vflip, _rotation) = (gb.Get1() != 0, gb.Get1() != 0, gb.Get(16));
+    }
+
+    /// <summary>The part of ff_h2645_sei_to_frame for this message.</summary>
+    public readonly void Attach(Frame f)
+    {
+        if (!_present || !_hflip && !_vflip && _rotation == 0 || DisplayMatrix.Of(f) is not null) return;
+        double angle = _rotation * 360 / 65536.0;
+        (f.SideData ??= []).Add(new(DisplayMatrix.FrameSideDataType, DisplayMatrix.Create(-angle * (_hflip ? -1 : 1) * (_vflip ? -1 : 1), _hflip, _vflip)));
+    }
+}
+
 public sealed class H264Sei
 {
+    public DisplayOrientation Orientation;
     public int RecoveryFrameCnt = -1;
     // picture timing
     private readonly byte[] _timing = new byte[40 + 8];
@@ -201,6 +223,7 @@ public sealed class H264Sei
         RecoveryFrameCnt = -1;
         TimingPresent = false;
         AltTransferPresent = false;
+        Orientation = default;
     }
 
     private static ReadOnlySpan<byte> NumClockTs => [1, 1, 1, 2, 2, 3, 3, 2, 3];
@@ -302,6 +325,9 @@ public sealed class H264Sei
                         pb.Get1();
                         FpaInterpretation = pb.Get(6);
                     }
+                    break;
+                case 47:
+                    Orientation.Decode(ref pb);
                     break;
                 case 147:
                     if (size < 1) return;

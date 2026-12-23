@@ -77,13 +77,21 @@ public static class Reference
         }
     }
 
+    /// <summary>The options of the port: -cpuflags only concerns the C library.</summary>
+    private static string[] PortOptions(string s)
+    {
+        string[] a = Split(s);
+        int i = Array.IndexOf(a, "-cpuflags");
+        return i < 0 ? a : [.. a[..i], .. a[(i + 2)..]];
+    }
+
     /// <summary>Output of the port (in process) for "-i input outArgs".</summary>
     public static byte[] Net(string input, string outArgs, string inArgs = "")
     {
         string tmp = Path.GetTempFileName();
         try
         {
-            string[] a = ["-copyts", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp];
+            string[] a = ["-copyts", "-bitexact", .. PortOptions(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp];
             Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(a)));
             return File.ReadAllBytes(tmp);
         }

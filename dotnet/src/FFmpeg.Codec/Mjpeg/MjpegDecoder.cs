@@ -126,6 +126,8 @@ internal sealed partial class MjpegDecoder : Decoder
 
     private static bool Is(ReadOnlySpan<byte> d, ReadOnlySpan<byte> id) => d.StartsWith(id);
 
+    private int _orientation;
+
     private void DecodeApp(int code)
     {
         var d = Segment("app");
@@ -149,6 +151,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (_gotPicture && (rgb != _rgb || rct != _pegasusRct)) Log.Warn("Mismatching LJIF tag");
             else (_rgb, _pegasusRct) = (rgb, rct);
         }
+        else if (code == 0xE1 && Is(d, "Exif"u8) && _orientation == 0 && d.Length > 6) _orientation = Images.Exif.Orientation(d[6..]);
         else if (code == 0xE2 && Is(d, "ICC_PROFILE"u8) && d.Length >= 14) AddIcc(d[12], d[13], d[14..]);
     }
 
@@ -413,6 +416,7 @@ internal sealed partial class MjpegDecoder : Decoder
         if (pkt.Size == 0) return;
         _packet = pkt.Memory;
         _adobeTransform = -1;
+        _orientation = 0;
         if (_icc.Length != 0) (_icc, _iccRead) = ([], 0);
         try
         {
@@ -428,6 +432,7 @@ internal sealed partial class MjpegDecoder : Decoder
         _pic = null;
         Finish(f);
         SetTiming(f, pkt);
+        Images.Exif.Attach(f, _orientation);
         Output(f);
     }
 

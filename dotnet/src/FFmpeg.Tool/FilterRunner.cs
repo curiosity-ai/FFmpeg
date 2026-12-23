@@ -16,60 +16,22 @@ internal interface IFrameTarget
     void SendEof(long pts, Rational timeBase);
 }
 
-/// <summary>Where the display matrix turns or mirrors a picture (get_rotation and configure_input_video_filter).</summary>
-internal static class DisplayMatrix
+/// <summary>The filters that turn or mirror a picture as its display matrix says (configure_input_video_filter).</summary>
+internal static class AutoRotation
 {
-    public const int FrameSideDataType = 6;
-
-    public static byte[]? Of(Frame f)
-    {
-        if (f.SideData is { } l) foreach (var s in l) if (s.Type == FrameSideDataType && s.Data.Length >= 36) return s.Data;
-        return null;
-    }
-
-    public static double Rotation(ReadOnlySpan<byte> m)
-    {
-        if (m.Length < 36) return 0;
-        double theta = -Math.Round(RawRotation(m), MidpointRounding.AwayFromZero);
-        return theta - 360 * Math.Floor(theta / 360 + 0.9 / 360);
-    }
-
-    /// <summary>av_display_rotation_get.</summary>
-    public static double RawRotation(ReadOnlySpan<byte> m)
-    {
-        double a = At(m, 0) / 65536.0, b = At(m, 1) / 65536.0, c = At(m, 3) / 65536.0, d = At(m, 4) / 65536.0;
-        double s0 = double.Hypot(a, c), s1 = double.Hypot(b, d);
-        return s0 == 0 || s1 == 0 ? double.NaN : -(Math.Atan2(b / s1, a / s0) * 180 / Math.PI);
-    }
-
-    public static int At(ReadOnlySpan<byte> m, int i) => BinaryPrimitives.ReadInt32LittleEndian(m[(4 * i)..]);
-
-    /// <summary>av_display_rotation_set and av_display_matrix_flip.</summary>
-    public static byte[] Create(double angle, bool hflip, bool vflip)
-    {
-        double r = -angle * Math.PI / 180, c = Math.Cos(r), s = Math.Sin(r);
-        int[] m = [Fix(c), Fix(-s), 0, Fix(s), Fix(c), 0, 0, 0, 1 << 30];
-        if (hflip || vflip)
-            for (int i = 0; i < 9; i++) m[i] *= (i % 3) switch { 0 => hflip ? -1 : 1, 1 => vflip ? -1 : 1, _ => 1 };
-        var d = new byte[36];
-        for (int i = 0; i < 9; i++) BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(4 * i), m[i]);
-        return d;
-        static int Fix(double x) => (int)Math.Round(x * 65536, MidpointRounding.ToEven);
-    }
-
     /// <summary>The filters that apply the matrix.</summary>
     public static IEnumerable<(string Name, string Args)> Filters(byte[] m)
     {
-        double theta = Rotation(m);
-        if (Math.Abs(theta - 90) < 1) yield return ("transpose", At(m, 3) > 0 ? "cclock_flip" : "clock");
+        double theta = DisplayMatrix.Rotation(m);
+        if (Math.Abs(theta - 90) < 1) yield return ("transpose", DisplayMatrix.At(m, 3) > 0 ? "cclock_flip" : "clock");
         else if (Math.Abs(theta - 180) < 1)
         {
-            if (At(m, 0) < 0) yield return ("hflip", "");
-            if (At(m, 4) < 0) yield return ("vflip", "");
+            if (DisplayMatrix.At(m, 0) < 0) yield return ("hflip", "");
+            if (DisplayMatrix.At(m, 4) < 0) yield return ("vflip", "");
         }
-        else if (Math.Abs(theta - 270) < 1) yield return ("transpose", At(m, 3) < 0 ? "clock_flip" : "cclock");
+        else if (Math.Abs(theta - 270) < 1) yield return ("transpose", DisplayMatrix.At(m, 3) < 0 ? "clock_flip" : "cclock");
         else if (Math.Abs(theta) > 1) yield return ("rotate", FormattableString.Invariant($"{theta:F6}*PI/180"));
-        else if (At(m, 4) < 0) yield return ("vflip", "");
+        else if (DisplayMatrix.At(m, 4) < 0) yield return ("vflip", "");
     }
 }
 
@@ -305,14 +267,19 @@ internal sealed class FilterRunner : IDisposable
         (f, pad) = (n, 0);
     }
 
-    private static ITrim? InsertTrim(FilterGraph g, ref Filter.Filter f, ref int pad, long start, long duration, bool force)
+    private static void Append(FilterGraph g, ref Filter.Filter? head, ref Filter.Filter? last, string name, string args)
+    {
+        var n = g.Create(name, args);
+        if (last is null) head = n; else FilterGraph.Connect(last, 0, n, 0);
+        last = n;
+    }
+
+    private static string? TrimArgs(long start, long duration, bool force)
     {
         if (duration == long.MaxValue && start == FFConst.NoPts && !force) return null;
-        string args = "";
-        if (start != FFConst.NoPts) args = $"start={start}us";
+        string args = start != FFConst.NoPts ? $"start={start}us" : "";
         if (duration != long.MaxValue) args += (args.Length > 0 ? ":" : "") + $"duration={duration}us";
-        Append(g, ref f, ref pad, f.OutputTypes[pad] == MediaType.Video ? "trim" : "atrim", args);
-        return (ITrim)f;
+        return args;
     }
 
     /// <summary>configure_filtergraph.</summary>
@@ -337,26 +304,25 @@ internal sealed class FilterRunner : IDisposable
                 if (i.Crop is var (top, bottom, left, right) && (top | bottom | left | right) != 0) chain.Add(("crop", $"w=iw-{left}-{right}:h=ih-{top}-{bottom}:x={left}:y={top}"));
                 if (i.AutoRotate)
                 {
-                    if (i.Matrix is { } m) chain.AddRange(DisplayMatrix.Filters(m));
+                    if (i.Matrix is { } m) chain.AddRange(AutoRotation.Filters(m));
                     i.MatrixApplied = true;
                 }
             }
-            string name = i.Type == MediaType.Video ? "null" : "anull";
             var (dst, dstPad, _) = inputs[k];
-            var head = g.Create(name, "", $"in_{k}");
-            Filter.Filter last = head;
-            int pad = 0;
-            foreach (var (n, args) in chain) Append(g, ref last, ref pad, n, args);
-            i.Trim = InsertTrim(g, ref last, ref pad, i.TrimStart, i.TrimEnd is null ? i.TrimDuration : long.MaxValue, i.TrimEnd is not null);
-            FilterGraph.Connect(last, pad, dst, dstPad);
-            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate), head, 0);
+            Filter.Filter? head = null, last = null;
+            foreach (var (n, args) in chain) Append(g, ref head, ref last, n, args);
+            string? trim = TrimArgs(i.TrimStart, i.TrimEnd is null ? i.TrimDuration : long.MaxValue, i.TrimEnd is not null);
+            if (trim is not null) Append(g, ref head, ref last, i.Type == MediaType.Video ? "trim" : "atrim", trim);
+            i.Trim = trim is null ? null : (ITrim)last!;
+            if (last is not null) FilterGraph.Connect(last, 0, dst, dstPad);
+            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate), head ?? dst, head is null ? dstPad : 0);
         }
         for (int k = 0; k < Outputs.Count; k++)
         {
             var o = Outputs[k];
             var (last, pad, _) = outputs[k];
             if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out");
-            InsertTrim(g, ref last, ref pad, o.TrimStart, o.TrimDuration, false);
+            if (TrimArgs(o.TrimStart, o.TrimDuration, false) is { } trim) Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim);
             var s = o.Sink = g.AddOutput(last, pad);
             (s.Formats, s.SampleRates, s.Layouts) = (o.Formats, o.SampleRates, o.Layouts);
             (s.ColorRanges, s.ColorSpaces, s.ChromaLocations) = (o.ColorRanges, o.ColorSpaces, o.ChromaLocations);
