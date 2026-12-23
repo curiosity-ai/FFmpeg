@@ -135,6 +135,8 @@ public abstract class Muxer : IDisposable
     /// <summary>avoid_negative_ts: -1 auto, 0 disabled, 1 make_non_negative, 2 make_zero; and whether it looks at pts instead of dts.</summary>
     public int AvoidNegativeTs = -1;
     public bool AvoidNegativeTsUsePts;
+    /// <summary>max_interleave_delta in microseconds: how long a stream without packets may hold up the others; 0 = until it has one.</summary>
+    public long MaxInterleaveDelta = 10_000_000;
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
 

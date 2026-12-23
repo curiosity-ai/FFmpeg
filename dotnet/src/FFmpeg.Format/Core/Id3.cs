@@ -52,6 +52,9 @@ public static class Id3
         "Band/artist logotype", "Publisher/Studio logotype",
     ];
 
+    /// <summary>ff_id3v2_picture_types; "Other" for unknown types.</summary>
+    internal static string PictureType(int type) => s_pictureTypes[(uint)type < (uint)s_pictureTypes.Length ? type : 0];
+
     /// <summary>ff_id3v2_34_metadata_conv, id3v2_2_metadata_conv and ff_id3v2_4_metadata_conv.</summary>
     private static readonly Dictionary<string, string> s_names = new(StringComparer.OrdinalIgnoreCase)
     {

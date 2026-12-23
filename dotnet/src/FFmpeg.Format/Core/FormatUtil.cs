@@ -1,0 +1,161 @@
+// Port of small shared helpers of libavformat/aviobuf.c, riffdec.c, metadata.c and demux_utils.c (LGPL-2.1-or-later).
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Text;
+using FFmpeg.Codec;
+using FFmpeg.Format.Riff;
+using FFmpeg.Util;
+
+namespace FFmpeg.Format;
+
+internal static class FormatUtil
+{
+    /// <summary>ff_get_guid: the 16 bytes as they are in the file.</summary>
+    public static Guid ReadGuid(this IOReader io)
+    {
+        Span<byte> b = stackalloc byte[16];
+        return io.ReadExact(b) == 16 ? new Guid(b) : default;
+    }
+
+    public static void WriteGuid(this IOWriter io, Guid g)
+    {
+        Span<byte> b = stackalloc byte[16];
+        g.TryWriteBytes(b);
+        io.Write(b);
+    }
+
+    /// <summary>avio_get_str16le: reads up to maxLen bytes, stopping after a terminator; the result has at most bufLen - 1 bytes of UTF-8.</summary>
+    public static int ReadStr16LE(this IOReader io, int maxLen, int bufLen, out string text) => ReadStr16(io, maxLen, bufLen, false, out text);
+    public static int ReadStr16BE(this IOReader io, int maxLen, int bufLen, out string text) => ReadStr16(io, maxLen, bufLen, true, out text);
+
+    private static int ReadStr16(IOReader io, int maxLen, int bufLen, bool be, out string text)
+    {
+        var sb = new StringBuilder();
+        int ret = 0, bytes = 0;
+        uint Unit() => (ret += 2) <= maxLen ? be ? io.ReadU16BE() : io.ReadU16LE() : 0u;
+        while (ret + 1 < maxLen && !io.Eof)
+        {
+            uint ch = Unit(), hi = ch - 0xD800;
+            if (hi < 0x800)
+            {
+                uint lo = Unit() - 0xDC00;
+                if (lo > 0x3FF || hi > 0x3FF) break;
+                ch = lo + (hi << 10) + 0x10000;
+            }
+            if (ch == 0) break;
+            var r = new Rune(ch);
+            if ((bytes += r.Utf8SequenceLength) < bufLen) sb.Append(r); else bytes = bufLen;
+        }
+        text = sb.ToString();
+        return ret;
+    }
+
+    /// <summary>avio_put_str16le: UTF-16 with terminator; returns the bytes written.</summary>
+    public static int WriteStr16LE(this IOWriter io, string s) => WriteStr16(io, s, false);
+    public static int WriteStr16BE(this IOWriter io, string s) => WriteStr16(io, s, true);
+
+    private static int WriteStr16(IOWriter io, string s, bool be)
+    {
+        foreach (char c in s) if (be) io.WriteU16BE(c); else io.WriteU16LE(c);
+        io.WriteU16LE(0);
+        return s.Length * 2 + 2;
+    }
+
+    /// <summary>avio_put_str: UTF-8 with terminator; returns the bytes written.</summary>
+    public static int WriteStr(this IOWriter io, string s)
+    {
+        long start = io.Position;
+        io.WriteUtf8(s);
+        io.WriteByte(0);
+        return (int)(io.Position - start);
+    }
+
+    /// <summary>avio_get_str: reads until a terminator or maxLen bytes.</summary>
+    public static string ReadStr(this IOReader io, int maxLen)
+    {
+        var buf = ArrayPool<byte>.Shared.Rent(256);
+        int n = 0;
+        for (int i = 0; i < maxLen; i++)
+        {
+            byte b = io.ReadByte();
+            if (b == 0) break;
+            if (n == buf.Length)
+            {
+                var nb = ArrayPool<byte>.Shared.Rent(n * 2);
+                buf.CopyTo(nb, 0);
+                ArrayPool<byte>.Shared.Return(buf);
+                buf = nb;
+            }
+            buf[n++] = b;
+        }
+        string s = Utf8Text.Decode(buf.AsSpan(0, n));
+        ArrayPool<byte>.Shared.Return(buf);
+        return s;
+    }
+
+    /// <summary>A field of a fixed size: UTF-8 text up to the first NUL.</summary>
+    public static string ReadFixed(this IOReader io, int size)
+    {
+        Span<byte> b = size <= 512 ? stackalloc byte[size] : io.ReadBytes(size);
+        if (size <= 512) b = b[..io.ReadExact(b)];
+        return RiffReader.CString(b);
+    }
+
+    /// <summary>ffio_fill.</summary>
+    public static void Fill(this IOWriter io, byte value, long count)
+    {
+        Span<byte> b = stackalloc byte[256];
+        b.Fill(value);
+        for (; count > 0; count -= 256) io.Write(b[..(int)Math.Min(count, 256)]);
+    }
+
+    /// <summary>Overwrites a value at an earlier position and returns to the current one.</summary>
+    public static void PatchU32LE(this IOWriter io, long pos, uint value)
+    {
+        long cur = io.Position;
+        io.Seek(pos);
+        io.WriteU32LE(value);
+        io.Seek(cur);
+    }
+
+    /// <summary>ffio_limit: no more than what is left of the input.</summary>
+    public static int Limit(this IOReader io, int size) => (int)Math.Max(Math.Min(size, io.Remaining(size)), 0);
+
+    /// <summary>ff_get_extradata: a short read is an error.</summary>
+    public static void ReadExtraData(this IOReader io, CodecParameters par, int size) => par.ExtraData = RiffReader.ReadExtraData(io, size);
+
+    /// <summary>ff_dict_set_timestamp: microseconds since 1970.</summary>
+    public static void SetTimestamp(Dictionary<string, string> d, string key, long timestamp)
+    {
+        if (timestamp < -DateTime.UnixEpoch.Ticks / 10 || timestamp > (DateTime.MaxValue - DateTime.UnixEpoch).Ticks / 10) return; // C goes beyond the years 1 to 9999
+        long ticks = timestamp * 10 + DateTime.UnixEpoch.Ticks;
+        Meta.Set(d, key, new DateTime(ticks, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>ff_parse_creation_time_metadata: microseconds since 1970, or null.</summary>
+    public static long? CreationTime(Dictionary<string, string> d) => Meta.Get(d, "creation_time") is { } time &&
+        DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date)
+        ? (date - DateTime.UnixEpoch).Ticks / 10 : null;
+
+    /// <summary>ff_metadata_conv: demuxing renames native keys to generic ones, muxing the opposite.</summary>
+    public static void Convert(Dictionary<string, string> d, ReadOnlySpan<(string Native, string Generic)> conv, bool toNative)
+    {
+        KeyValuePair<string, string>[] old = [.. d];
+        d.Clear();
+        foreach (var (k, v) in old)
+        {
+            string key = k;
+            foreach (var (n, g) in conv)
+                if (k.Equals(toNative ? g : n, StringComparison.OrdinalIgnoreCase)) { key = toNative ? n : g; break; }
+            Meta.Set(d, key, v);
+        }
+    }
+
+    public static CodecTag[] Concat(params ReadOnlySpan<CodecTag[]> tables)
+    {
+        var l = new List<CodecTag>();
+        foreach (var t in tables) l.AddRange(t);
+        return [.. l];
+    }
+}

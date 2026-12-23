@@ -9,7 +9,6 @@ namespace FFmpeg.Tool;
 /// <summary>Makes timestamps monotonic and writes the packets of all streams in decoding order.</summary>
 internal sealed class MuxQueue : IDisposable
 {
-    private const long MaxInterleaveDelta = 10_000_000;
     private static readonly Rational s_us = new(1, 1_000_000);
 
     private readonly Muxer _mux;
@@ -205,7 +204,7 @@ internal sealed class MuxQueue : IDisposable
         foreach (var s in _st)
             if (s.Queue.Count > 0 && s.Stream.Par.CodecType != MediaType.Subtitle)
                 delta = Math.Max(delta, MathUtil.RescaleQ(s.LastQueued, s.Stream.TimeBase, s_us) - start);
-        return delta > MaxInterleaveDelta;
+        return _mux.MaxInterleaveDelta > 0 && delta > _mux.MaxInterleaveDelta;
     }
 
     private void WriteFirst()
