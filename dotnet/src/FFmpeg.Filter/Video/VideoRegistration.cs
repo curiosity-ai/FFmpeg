@@ -9,5 +9,7 @@ public static partial class FilterRegistry
         RegisterDeinterlace();
         RegisterBlur();
         RegisterAdjust();
+        RegisterRotate();
+        RegisterCurves();
     }
 }
