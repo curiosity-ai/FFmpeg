@@ -25,6 +25,10 @@ internal sealed class HevcDecoder : Decoder
     private readonly RefSet[] _rps = new RefSet[5];
     private readonly Stack<MotionTables> _motionPool = new();
     private HevcSps? _sps;
+    private (int, int) _codedSize;
+    public override (int Width, int Height) CodedSize => _codedSize;
+    /// <summary>Multiview streams are decoded as their base layer.</summary>
+    public override (string Name, string Value)[] ExportedOptions => [("view_ids_available", ""), ("view_pos_available", "")];
     private HevcPps? _pps;
     private PicArrays? _pic;
     private HevcDsp? _dsp;
@@ -102,6 +106,7 @@ internal sealed class HevcDecoder : Decoder
     /// <summary>export_stream_params.</summary>
     private void ExportStreamParams(HevcSps sps)
     {
+        _codedSize = (sps.Width, sps.Height);
         Par.PixelFormat = sps.PixFmt;
         (Par.Width, Par.Height) = (sps.DisplayWidth, sps.DisplayHeight);
         Par.VideoDelay = sps.TemporalLayer[sps.MaxSubLayers - 1].NumReorderPics;
@@ -279,6 +284,7 @@ internal sealed class HevcDecoder : Decoder
         var f = _cur!.F;
         f.IsKey = irap;
         f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
+        _sei.Common.Attach(f, irap && _noRaslOutput);
         ref readonly var layer = ref sps.TemporalLayer[sps.MaxSubLayers - 1];
         OutputFrames(layer.NumReorderPics, layer.MaxDecPicBuffering, false);
         return 0;
@@ -312,6 +318,7 @@ internal sealed class HevcDecoder : Decoder
             v.AllocVideo(sps.PixFmt, sps.Width, sps.Height);
             v.Pts = _packet?.Pts ?? FFConst.NoPts;
             v.Duration = _packet?.Duration ?? 0;
+            (v.PacketPosition, v.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);
             v.SampleAspectRatio = Par.SampleAspectRatio;
             (v.ColorRange, v.ColorPrimaries, v.ColorTransfer, v.ColorSpace, v.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);

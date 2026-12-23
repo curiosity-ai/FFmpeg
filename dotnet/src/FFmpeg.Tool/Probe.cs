@@ -1,7 +1,6 @@
-// Subset of fftools/ffprobe.c: "ffprobe -bitexact -show_streams -show_format -show_chapters [-show_packets] -of json" (LGPL-2.1-or-later).
+// Port of fftools/ffprobe.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Text.Json;
 using FFmpeg.Codec;
 using FFmpeg.Format;
 using FFmpeg.Util;
@@ -9,261 +8,344 @@ using FFmpeg.Util;
 namespace FFmpeg.Tool;
 
 /// <summary>
-/// probe [-show_packets] [-read_intervals [START]%[+#COUNT | +SECONDS | END]] [-select_streams v|a|s|N] [-f FORMAT] [-KEY VALUE]... FILE
-/// Prints the same keys and values as the reference for the fields the port knows; other fields are left out.
+/// "ffmpeg-net probe ARGUMENTS" takes the arguments of ffprobe and prints the same text. Side data and private options that
+/// the port does not extract are missing; stream groups are never reported.
 /// </summary>
-internal static class Probe
+internal sealed partial class Probe
 {
-    private static readonly Rational s_us = new(1, 1_000_000);
-
-    public static int Run(ReadOnlySpan<string> args, Stream output)
+    private sealed class Selection
     {
-        string? format = null, intervals = null, select = null, file = null;
-        bool packets = false;
-        var options = new CodecOptions();
+        public bool All, Explicit;
+        public HashSet<string>? Entries;
+    }
+
+    private readonly record struct Interval(string Text, long? Start, bool StartIsOffset, long? End, bool EndIsOffset, bool Frames);
+
+    private readonly Selection[] _selected = new Selection[ProbeSection.All.Length];
+    private readonly bool[] _show = new bool[ProbeSection.All.Length];
+    private readonly FileOptions _file = new(true);
+    private readonly Dictionary<char, string> _decoders = [];
+    private readonly List<Interval> _intervals = [];
+    private string _format = "default", _output = "";
+    private string? _input, _printName, _select, _forced;
+    private bool _showData, _showPrivate = true, _countFrames, _countPackets, _analyze, _bitexact;
+    private TextFormat _t = null!;
+
+    private bool ShowPackets => _show[(int)SectionId.Packets];
+    private bool ShowFrames => _show[(int)SectionId.Frames];
+
+    private Probe()
+    {
+        for (int i = 0; i < _selected.Length; i++) _selected[i] = new();
+    }
+
+    public static int Run(ReadOnlySpan<string> args, Stream output) => new Probe().Main(args, output);
+
+    // ----- options -----
+
+    private void Select(SectionId id, HashSet<string>? entries = null, bool all = true, bool @explicit = true)
+    {
+        var s = _selected[(int)id];
+        s.All = all;
+        s.Explicit |= @explicit;
+        if (all) foreach (var c in ProbeSection.All[(int)id].Children) Select(c, entries, true, @explicit);
+        else if (entries is { Count: > 0 }) (s.Entries ??= new(StringComparer.OrdinalIgnoreCase)).UnionWith(entries);
+    }
+
+    /// <summary>opt_show_entries: SECTION[=KEY[,KEY...]][:SECTION...].</summary>
+    private void SelectEntries(string arg)
+    {
+        for (int p = 0; p < arg.Length; p++)
+        {
+            string name = TextFormat.Token(arg, ref p, "=:");
+            HashSet<string>? entries = null;
+            if (p < arg.Length && arg[p] == '=')
+            {
+                entries = [];
+                for (p++; p < arg.Length && arg[p] != ':';)
+                {
+                    entries.Add(TextFormat.Token(arg, ref p, ",:"));
+                    if (p < arg.Length && arg[p] == ',') p++;
+                }
+            }
+            bool found = false;
+            foreach (var s in ProbeSection.All)
+            {
+                if (s.Name != name && s.UniqueName != name) continue;
+                found = true;
+                Select(s.Id, entries, entries is null, s.UniqueName is null || s.UniqueName == name);
+            }
+            if (!found) throw FFmpegException.InvalidArgument($"No match for section '{name}'");
+        }
+    }
+
+    /// <summary>check_section_show_entries.</summary>
+    private bool IsShown(SectionId id, bool needExplicit = false)
+    {
+        // A shared stream section must not implicitly enable programs or groups.
+        needExplicit |= id is SectionId.ProgramStreams or SectionId.StreamGroupStreams;
+        var s = _selected[(int)id];
+        if ((!needExplicit || s.Explicit) && (s.All || s.Entries is not null)) return true;
+        foreach (var c in ProbeSection.All[(int)id].Children) if (IsShown(c, needExplicit)) return true;
+        return false;
+    }
+
+    private bool IsSelected(SectionId id, string key) => _selected[(int)id] is var s && (s.All || s.Entries is not null && s.Entries.Contains(key));
+
+    private static Interval ParseInterval(string s)
+    {
+        if (s.Length == 0) throw FFmpegException.InvalidArgument("Invalid empty interval specification");
+        int cut = s.IndexOf('%');
+        string a = cut < 0 ? s : s[..cut], b = cut < 0 ? "" : s[(cut + 1)..];
+        bool startOffset = a.StartsWith('+'), endOffset = b.StartsWith('+'), frames = b.StartsWith("+#", StringComparison.Ordinal);
+        long? start = a.Length > 0 ? ParseUtils.Duration(a[(startOffset ? 1 : 0)..]) : null, end = null;
+        if (frames) end = long.TryParse(b.AsSpan(2), out long n) && n >= 0 ? n : throw FFmpegException.InvalidArgument($"Invalid or negative value '{b[2..]}' for duration number of frames");
+        else if (b.Length > 0) end = ParseUtils.Duration(b[(endOffset ? 1 : 0)..]);
+        return new(s, start, startOffset, end, endOffset, frames);
+    }
+
+    /// <summary>Boolean options and sections; false when the name is not one of them.</summary>
+    private bool Flag(string name, TextFormatOptions o)
+    {
+        bool on = true;
+        if (name.StartsWith("no", StringComparison.Ordinal)) (name, on) = (name[2..], false);
+        switch (name)
+        {
+            case "unit": o.Unit = on; return true;
+            case "prefix": o.Prefix = on; return true;
+            case "byte_binary_prefix": o.ByteBinaryPrefix = on; return true;
+            case "sexagesimal": o.Sexagesimal = on; return true;
+            case "show_data": _showData = on; return true;
+            case "count_frames": _countFrames = on; return true;
+            case "count_packets": _countPackets = on; return true;
+            case "show_private_data" or "private": _showPrivate = on; return true;
+            case "analyze_frames": _analyze = on; return true;
+            case "bitexact": _bitexact = on; return true;
+            case "hide_banner": return true;
+            case "find_stream_info": return on ? true : throw FFmpegException.NotSupported("-nofind_stream_info is not implemented");
+        }
+        if (!on) return false;
+        switch (name)
+        {
+            case "pretty": o.Unit = o.Prefix = o.ByteBinaryPrefix = o.Sexagesimal = true; return true;
+            case "show_versions": Select(SectionId.ProgramVersion); Select(SectionId.LibraryVersion); return true;
+            case "show_chapters": Select(SectionId.Chapters); return true;
+            case "show_error": Select(SectionId.Error); return true;
+            case "show_format": Select(SectionId.Format); return true;
+            case "show_frames": Select(SectionId.Frames); return true;
+            case "show_library_versions": Select(SectionId.LibraryVersions); return true;
+            case "show_packets": Select(SectionId.Packets); return true;
+            case "show_pixel_formats": Select(SectionId.PixelFormats); return true;
+            case "show_program_version": Select(SectionId.ProgramVersion); return true;
+            case "show_streams": Select(SectionId.Streams); return true;
+            case "show_programs": Select(SectionId.Programs); return true;
+            case "show_stream_groups": Select(SectionId.StreamGroups); return true;
+        }
+        return false;
+    }
+
+    private void SetInput(string v) => _input = _input is null ? v : throw FFmpegException.InvalidArgument($"Argument '{v}' provided as input filename, but '{_input}' was already specified.");
+
+    private bool ParseOptions(ReadOnlySpan<string> args, TextFormatOptions o, Stream stdout)
+    {
         for (int i = 0; i < args.Length; i++)
         {
-            string a = args[i];
-            if (!a.StartsWith('-')) { file = a; continue; }
-            if (a == "-show_packets") { packets = true; continue; }
-            if (i + 1 == args.Length) throw FFmpegException.InvalidArgument($"missing value for {a}");
-            string v = args[++i];
-            switch (a)
+            string name = args[i], spec = "";
+            if (name.Length < 2 || name[0] != '-') { SetInput(name); continue; }
+            name = name[(name[1] == '-' && name.Length > 2 ? 2 : 1)..];
+            if (name.IndexOf(':') is > 0 and var c) (name, spec) = (name[..c], name[(c + 1)..]);
+            if (name == "sections") { PrintSections(stdout); return false; }
+            if (Flag(name, o)) continue;
+            if (name is "show_log" or "report" or "cpuflags" or "cpucount" or "max_alloc") throw FFmpegException.NotSupported($"-{name} is not implemented");
+            string v = ++i < args.Length ? args[i] : throw FFmpegException.InvalidArgument($"Missing argument for option '{name}'.");
+            switch (name)
             {
-                case "-f": format = v; break;
-                case "-read_intervals": intervals = v; break;
-                case "-select_streams": select = v; break;
-                default: options[a[1..]] = v; break;
+                case "v" or "loglevel": Log.Level = ToolOptions.ParseLogLevel(v); break;
+                case "f": _forced = v; break;
+                case "i": SetInput(v); break;
+                case "o": _output = v; break;
+                case "output_format" or "print_format" or "of": _format = v; break;
+                case "select_streams": _select = v; break;
+                case "data_dump_format": o.Base64 = v switch { "xxd" => false, "base64" => true, _ => throw FFmpegException.InvalidArgument($"Unknown data dump format with name '{v}'") }; break;
+                case "show_data_hash": o.DataHash = v; break;
+                case "show_entries": SelectEntries(v); break;
+                case "show_optional_fields": o.OptionalFields = v.ToLowerInvariant() switch { "auto" or "-1" => -1, "never" or "0" => 0, "always" or "1" => 1, _ => throw FFmpegException.InvalidArgument($"Invalid value '{v}' for show_optional_fields") }; break;
+                case "read_intervals":
+                    _intervals.Clear();
+                    foreach (string s in v.Split(',')) _intervals.Add(ParseInterval(s));
+                    break;
+                case "print_filename": _printName = v; break;
+                case "c" or "codec":
+                    if (spec.Length == 0 || !"advs".Contains(spec[0])) throw FFmpegException.InvalidArgument($"No media specifier, or an invalid one, was specified for '{v}' in option '-{name}'");
+                    _decoders[spec[0]] = v;
+                    break;
+                default:
+                    if (!ToolOptions.IsLibraryOption(name)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Unrecognized or unsupported option '{name}'.");
+                    _file.Library.Add(new(name, spec, v));
+                    break;
             }
         }
-        if (file is null) throw FFmpegException.InvalidArgument("probe needs a file");
-        using var d = FormatRegistry.Open(file, format, options);
-        using var w = new Utf8JsonWriter(output, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        w.WriteStartObject();
-        if (packets) Packets(w, d, intervals, select);
-        w.WriteStartArray("streams");
-        foreach (var st in d.Streams) if (Selected(st, select)) Stream(w, d, st);
-        w.WriteEndArray();
-        w.WriteStartArray("chapters");
-        foreach (var c in d.Chapters)
+        return true;
+    }
+
+    private static void PrintSections(Stream stdout)
+    {
+        var text = new System.Text.StringBuilder("Sections:\nW... = Section is a wrapper (contains other sections, no local entries)\n.A.. = Section contains an array of elements of the same type\n" +
+            "..V. = Section may contain a variable number of fields with variable keys\n...T = Section contain a unique type\nFLAGS NAME/UNIQUE_NAME\n----\n");
+        void Print(SectionId id, int level)
         {
-            w.WriteStartObject();
-            w.WriteNumber("id", c.Id);
-            w.WriteString("time_base", $"{c.TimeBase.Num}/{c.TimeBase.Den}");
-            Ts(w, "start", c.Start);
-            Time(w, "start_time", c.Start, c.TimeBase);
-            Ts(w, "end", c.End);
-            Time(w, "end_time", c.End, c.TimeBase);
-            Tags(w, c.Metadata);
-            w.WriteEndObject();
+            var s = ProbeSection.All[(int)id];
+            text.Append($"{(s.IsWrapper ? 'W' : '.')}{(s.IsArray ? 'A' : '.')}{(s.HasVariableFields ? 'V' : '.')}{(s.HasType ? 'T' : '.')}{new string(' ', Math.Max(1, level * 4))}  {s.Name}{(s.UniqueName is { } u ? "/" + u : "")}\n");
+            foreach (var c in s.Children) Print(c, level + 1);
         }
-        w.WriteEndArray();
-        w.WriteStartObject("format");
-        w.WriteNumber("nb_streams", d.Streams.Count);
-        w.WriteNumber("nb_programs", d.Programs.Count);
-        w.WriteString("format_name", d.Name);
-        Time(w, "start_time", d.StartTime, s_us);
-        Time(w, "duration", d.Duration, s_us);
-        if (d.IO is { Length: >= 0 } io) w.WriteString("size", io.Length.ToString(CultureInfo.InvariantCulture));
-        if (d.BitRate > 0) w.WriteString("bit_rate", d.BitRate.ToString(CultureInfo.InvariantCulture));
-        Tags(w, d.Metadata);
-        w.WriteEndObject();
-        w.WriteEndObject();
-        return 0;
+        Print(SectionId.Root, 0);
+        stdout.Write(System.Text.Encoding.ASCII.GetBytes(text.ToString()));
     }
 
-    private static bool Selected(MediaStream st, string? select) => select switch
+    // ----- main -----
+
+    private int Main(ReadOnlySpan<string> args, Stream stdout)
     {
-        null => true,
-        "v" => st.Par.CodecType == MediaType.Video, "a" => st.Par.CodecType == MediaType.Audio, "s" => st.Par.CodecType == MediaType.Subtitle, "d" => st.Par.CodecType == MediaType.Data,
-        _ => int.TryParse(select, out int i) && i == st.Index,
-    };
-
-    private static void Ts(Utf8JsonWriter w, string name, long ts) { if (ts != FFConst.NoPts) w.WriteNumber(name, ts); }
-
-    private static void Time(Utf8JsonWriter w, string name, long ts, Rational tb)
-    {
-        if (ts != FFConst.NoPts) w.WriteString(name, (ts * ((double)tb.Num / tb.Den)).ToString("F6", CultureInfo.InvariantCulture));
-    }
-
-    private static void Tags(Utf8JsonWriter w, Dictionary<string, string> tags)
-    {
-        if (tags.Count == 0) return;
-        w.WriteStartObject("tags");
-        foreach (var (k, v) in tags) w.WriteString(k, v);
-        w.WriteEndObject();
-    }
-
-    private static string TypeName(MediaType t) => t switch
-    {
-        MediaType.Video => "video", MediaType.Audio => "audio", MediaType.Data => "data", MediaType.Subtitle => "subtitle", MediaType.Attachment => "attachment", _ => "unknown",
-    };
-
-    private static void Named(Utf8JsonWriter w, string key, int value, int unspecified, string[] names)
-    {
-        if (value != unspecified && (uint)value < (uint)names.Length && names[value].Length > 0) w.WriteString(key, names[value]);
-    }
-
-    private static readonly string[]
-        s_range = ["unknown", "tv", "pc"],
-        s_space = ["gbr", "bt709", "unknown", "reserved", "fcc", "bt470bg", "smpte170m", "smpte240m", "ycgco", "bt2020nc", "bt2020c", "smpte2085", "chroma-derived-nc", "chroma-derived-c", "ictcp", "ipt-c2", "ycgco-re", "ycgco-ro"],
-        s_transfer = ["reserved", "bt709", "unknown", "reserved", "bt470m", "bt470bg", "smpte170m", "smpte240m", "linear", "log100", "log316", "iec61966-2-4", "bt1361e", "iec61966-2-1", "bt2020-10", "bt2020-12", "smpte2084", "smpte428", "arib-std-b67"],
-        s_primaries = ["reserved", "bt709", "unknown", "reserved", "bt470m", "bt470bg", "smpte170m", "smpte240m", "film", "bt2020", "smpte428", "smpte431", "smpte432", "", "", "", "", "", "", "", "", "", "ebu3213"],
-        s_location = ["unspecified", "left", "center", "topleft", "top", "bottomleft", "bottom"],
-        s_field = ["unknown", "progressive", "tt", "bb", "tb", "bt"];
-
-    private static readonly (string Name, Disposition Flag)[] s_dispositions =
-    [
-        ("default", Disposition.Default), ("dub", Disposition.Dub), ("original", Disposition.Original), ("comment", Disposition.Comment), ("lyrics", Disposition.Lyrics),
-        ("karaoke", Disposition.Karaoke), ("forced", Disposition.Forced), ("hearing_impaired", Disposition.HearingImpaired), ("visual_impaired", Disposition.VisualImpaired),
-        ("clean_effects", Disposition.CleanEffects), ("attached_pic", Disposition.AttachedPic), ("timed_thumbnails", Disposition.TimedThumbnails),
-        ("non_diegetic", Disposition.NonDiegetic), ("captions", Disposition.Captions), ("descriptions", Disposition.Descriptions), ("metadata", Disposition.Metadata),
-        ("dependent", Disposition.Dependent), ("still_image", Disposition.StillImage), ("multilayer", Disposition.Multilayer),
-    ];
-
-    private static void Stream(Utf8JsonWriter w, Demuxer d, MediaStream st)
-    {
-        var p = st.Par;
-        w.WriteStartObject();
-        w.WriteNumber("index", st.Index);
-        if (p.CodecId != CodecId.None) w.WriteString("codec_name", CodecDescriptors.GetName(p.CodecId));
-        if (p.Profile != -99) w.WriteString("profile", p.Profile.ToString(CultureInfo.InvariantCulture));
-        if (p.Level != -99) w.WriteNumber("level", p.Level);
-        w.WriteString("codec_type", TypeName(p.CodecType));
-        w.WriteString("codec_tag", $"0x{p.CodecTag:x4}");
-        switch (p.CodecType)
+        Stream? created = null;
+        try
         {
-            case MediaType.Video:
-                w.WriteNumber("width", p.Width);
-                w.WriteNumber("height", p.Height);
-                w.WriteNumber("has_b_frames", p.VideoDelay);
-                var sar = Positive(st.SampleAspectRatio) ?? Positive(p.SampleAspectRatio);
-                if (sar is { } r)
+            var o = new TextFormatOptions { IsSelected = IsSelected };
+            if (!ParseOptions(args, o, stdout)) return 0;
+            foreach (var s in ProbeSection.All) _show[(int)s.Id] = IsShown(s.Id);
+            bool versions = _show[(int)SectionId.ProgramVersion], libraries = _show[(int)SectionId.LibraryVersions], pixelFormats = _show[(int)SectionId.PixelFormats];
+            if (_bitexact && (versions || libraries)) throw FFmpegException.InvalidArgument("-bitexact and -show_program_version or -show_library_versions options are incompatible");
+            if (_output is not ("" or "-")) stdout = created = File.Create(_output);
+            _t = TextFormat.Create(_format, stdout, o);
+            _t.Begin(SectionId.Root);
+            int ret = 0;
+            if (versions) ShowVersion();
+            if (libraries) ShowLibraries();
+            if (pixelFormats) ShowPixelFormats();
+            bool needInput = false;
+            foreach (var id in new[] { SectionId.Format, SectionId.Programs, SectionId.StreamGroups, SectionId.Streams, SectionId.Chapters, SectionId.Packets, SectionId.Error }) needInput |= _show[(int)id];
+            if (_input is null && (needInput || !versions && !libraries && !pixelFormats))
+            {
+                Log.Error("You have to specify one input file.");
+                ret = 1;
+            }
+            else if (_input is not null)
+            {
+                try { ProbeFile(); }
+                catch (Exception e) when (Program.ExitCode(e) != 0)
                 {
-                    w.WriteString("sample_aspect_ratio", $"{r.Num}:{r.Den}");
-                    var dar = Rational.Reduce((long)p.Width * r.Num, (long)p.Height * r.Den, 1024 * 1024);
-                    w.WriteString("display_aspect_ratio", $"{dar.Num}:{dar.Den}");
+                    ret = 1;
+                    Log.Error($"{_input}: {e.Message}");
+                    if (_show[(int)SectionId.Error]) ShowError(e);
                 }
-                if (p.PixelFormat != PixelFormat.None) w.WriteString("pix_fmt", p.PixelFormat.ToString().ToLowerInvariant());
-                Named(w, "color_range", (int)p.ColorRange, 0, s_range);
-                Named(w, "color_space", p.ColorSpace, 2, s_space);
-                Named(w, "color_transfer", p.ColorTransfer, 2, s_transfer);
-                Named(w, "color_primaries", p.ColorPrimaries, 2, s_primaries);
-                Named(w, "chroma_location", p.ChromaLocation, 0, s_location);
-                Named(w, "field_order", (int)p.FieldOrder, 0, s_field);
-                break;
-            case MediaType.Audio:
-                if (p.SampleFormat != SampleFormat.None) w.WriteString("sample_fmt", p.SampleFormat.Name);
-                w.WriteString("sample_rate", p.SampleRate.ToString(CultureInfo.InvariantCulture));
-                w.WriteNumber("channels", p.ChannelLayout.Channels);
-                if (p.ChannelLayout.Order != ChannelOrder.Unspecified) w.WriteString("channel_layout", p.ChannelLayout.Describe());
-                w.WriteNumber("initial_padding", p.InitialPadding);
-                w.WriteNumber("seek_preroll", p.SeekPreroll);
-                break;
-            case MediaType.Subtitle:
-                if (p.Width != 0) w.WriteNumber("width", p.Width);
-                if (p.Height != 0) w.WriteNumber("height", p.Height);
-                break;
+            }
+            _t.End();
+            _t.Flush();
+            return ret;
         }
-        if ((d.Flags & DemuxerFlags.ShowIds) != 0) w.WriteString("id", $"0x{st.Id:x}");
-        w.WriteString("r_frame_rate", $"{st.RealFrameRate.Num}/{st.RealFrameRate.Den}");
-        w.WriteString("avg_frame_rate", $"{st.AvgFrameRate.Num}/{st.AvgFrameRate.Den}");
-        w.WriteString("time_base", $"{st.TimeBase.Num}/{st.TimeBase.Den}");
-        Ts(w, "start_pts", st.StartTime);
-        Time(w, "start_time", st.StartTime, st.TimeBase);
-        Ts(w, "duration_ts", st.Duration);
-        Time(w, "duration", st.Duration, st.TimeBase);
-        if (p.BitRate > 0) w.WriteString("bit_rate", p.BitRate.ToString(CultureInfo.InvariantCulture));
-        if (st.FrameCount != 0) w.WriteString("nb_frames", st.FrameCount.ToString(CultureInfo.InvariantCulture));
-        if (p.ExtraData.Length > 0) w.WriteNumber("extradata_size", p.ExtraData.Length);
-        w.WriteStartObject("disposition");
-        foreach (var (name, flag) in s_dispositions) w.WriteNumber(name, (st.Disposition & flag) != 0 ? 1 : 0);
-        w.WriteEndObject();
-        Tags(w, st.Metadata);
-        SideDataList(w, p.SideData);
-        w.WriteEndObject();
+        catch (Exception e) when (Program.ExitCode(e) != 0)
+        {
+            Log.Error(e.Message);
+            return 1;
+        }
+        finally { created?.Dispose(); }
     }
 
-    private static Rational? Positive(Rational r) => Rational.Reduce(r.Num, r.Den) is { Num: > 0, Den: > 0 } v ? v : null;
-
-    private static void SideDataList(Utf8JsonWriter w, List<SideData> list)
+    private void ShowError(Exception e)
     {
-        if (list.Count == 0) return;
-        w.WriteStartArray("side_data_list");
-        Span<double> m = stackalloc double[5];
-        foreach (var s in list)
+        static int Tag(int a, char b, char c, char d) => -(a | b << 8 | c << 16 | d << 24);
+        var (code, text) = e switch
         {
-            w.WriteStartObject();
-            w.WriteString("side_data_type", FFmpeg.Format.Core.FrameCrcMuxer.SideDataName(s.Type));
-            var b = s.Data.AsSpan();
-            if (s.Type == PacketSideDataType.Displaymatrix && b.Length >= 36)
-            {
-                for (int i = 0; i < 5; i++) m[i] = BinaryPrimitives.ReadInt32LittleEndian(b[(i * 4)..]) / 65536.0;
-                double s0 = double.Hypot(m[0], m[3]), s1 = double.Hypot(m[1], m[4]);
-                if (s0 != 0 && s1 != 0) w.WriteNumber("rotation", (int)Math.Round(-(Math.Atan2(m[1] / s1, m[0] / s0) * 180 / Math.PI), MidpointRounding.ToEven));
-            }
-            else if (s.Type == PacketSideDataType.SkipSamples && b.Length == 10)
-            {
-                w.WriteNumber("skip_samples", BinaryPrimitives.ReadUInt32LittleEndian(b));
-                w.WriteNumber("discard_padding", BinaryPrimitives.ReadUInt32LittleEndian(b[4..]));
-                w.WriteNumber("skip_reason", b[8]);
-                w.WriteNumber("discard_reason", b[9]);
-            }
-            w.WriteEndObject();
-        }
-        w.WriteEndArray();
+            FileNotFoundException or DirectoryNotFoundException => (-2, "No such file or directory"),
+            UnauthorizedAccessException => (-13, "Permission denied"),
+            FFmpegException { Code: ErrorCode.InvalidData } => (Tag('I', 'N', 'D', 'A'), "Invalid data found when processing input"),
+            FFmpegException { Code: ErrorCode.InvalidArgument } => (-22, "Invalid argument"),
+            FFmpegException { Code: ErrorCode.EndOfFile } => (Tag('E', 'O', 'F', ' '), "End of file"),
+            FFmpegException { Code: ErrorCode.NotSupported } => (Tag('P', 'A', 'W', 'E'), "Not yet implemented in FFmpeg, patches welcome"),
+            FFmpegException { Code: ErrorCode.DecoderNotFound } => (Tag(0xF8, 'D', 'E', 'C'), "Decoder not found"),
+            FFmpegException { Code: ErrorCode.DemuxerNotFound } => (Tag(0xF8, 'D', 'E', 'M'), "Demuxer not found"),
+            FFmpegException { Code: ErrorCode.StreamNotFound } => (Tag(0xF8, 'S', 'T', 'R'), "Stream not found"),
+            FFmpegException { Code: ErrorCode.OptionNotFound } => (Tag(0xF8, 'O', 'P', 'T'), "Option not found"),
+            _ => (-5, "Input/output error"),
+        };
+        _t.Begin(SectionId.Error);
+        _t.Int("code", code);
+        _t.Str("string", text);
+        _t.End();
     }
 
-    /// <summary>read_interval_packets for one interval.</summary>
-    private static void Packets(Utf8JsonWriter w, Demuxer d, string? interval, string? select)
+    /// <summary>The versions of the C tree this is a port of; the compiler and configuration are those of the port.</summary>
+    private void ShowVersion()
     {
-        long start = long.MinValue, end = long.MaxValue, relative = -1, count = long.MaxValue;
-        if (interval is not null)
+        _t.Begin(SectionId.ProgramVersion);
+        _t.Str("version", $"ffmpeg-net, port of {ProbeTables.Libraries[2]}");
+        _t.Str("copyright", "Copyright (c) 2007-2026 the FFmpeg developers");
+        _t.Str("compiler_ident", $".NET {Environment.Version}");
+        _t.Str("configuration", "");
+        _t.End();
+    }
+
+    private void ShowLibraries()
+    {
+        _t.Begin(SectionId.LibraryVersions);
+        foreach (string name in ProbeTables.Libraries)
         {
-            var parts = interval.Split('%');
-            static long Micro(string s) => (long)Math.Round(double.Parse(s, CultureInfo.InvariantCulture) * 1e6);
-            if (parts[0].Length > 0) start = Micro(parts[0]);
-            if (parts.Length > 1 && parts[1].Length > 0)
-            {
-                if (parts[1].StartsWith("+#", StringComparison.Ordinal)) count = long.Parse(parts[1][2..], CultureInfo.InvariantCulture);
-                else if (parts[1][0] == '+') relative = Micro(parts[1][1..]);
-                else end = Micro(parts[1]);
-            }
+            // libNAME MAJOR.MINOR.MICRO IDENT
+            var f = name.Split(' ');
+            var v = Array.ConvertAll(f[1].Split('.'), int.Parse);
+            _t.Begin(SectionId.LibraryVersion);
+            _t.Str("name", f[0]);
+            _t.Int("major", v[0]);
+            _t.Int("minor", v[1]);
+            _t.Int("micro", v[2]);
+            _t.Int("version", v[0] << 16 | v[1] << 8 | v[2]);
+            _t.Str("ident", f[2]);
+            _t.End();
         }
-        if (start != long.MinValue && !d.SeekFile(-1, -long.MaxValue, start, long.MaxValue, SeekFlags.None)) throw FFmpegException.InvalidArgument("Could not seek");
-        w.WriteStartArray("packets");
-        using var pkt = new Packet();
-        long current = FFConst.NoPts, n = 0;
-        while (d.ReadFrame(pkt))
+        _t.End();
+    }
+
+    private void ShowPixelFormats()
+    {
+        ReadOnlySpan<(string, PixFmtFlags)> flags = [("big_endian", PixFmtFlags.BigEndian), ("palette", PixFmtFlags.Palette), ("bitstream", PixFmtFlags.Bitstream),
+            ("hwaccel", PixFmtFlags.HwAccel), ("planar", PixFmtFlags.Planar), ("rgb", PixFmtFlags.Rgb), ("alpha", PixFmtFlags.Alpha)];
+        _t.Begin(SectionId.PixelFormats);
+        foreach (var id in Enum.GetValues<PixelFormat>())
         {
-            var st = d.Streams[pkt.StreamIndex];
-            if (Selected(st, select))
+            if (PixelFormats.TryGet(id) is not { } d) continue;
+            _t.Begin(SectionId.PixelFormat);
+            _t.Str("name", d.Name);
+            _t.Int("nb_components", d.NbComponents);
+            if (d.NbComponents >= 3 && !d.Has(PixFmtFlags.Rgb))
             {
-                long pts = pkt.Pts != FFConst.NoPts ? pkt.Pts : pkt.Dts;
-                if (pts != FFConst.NoPts) current = MathUtil.RescaleQ(pts, st.TimeBase, s_us);
-                if (relative >= 0 && current != FFConst.NoPts) (end, relative) = (current + relative, -1);
-                if (n >= count || current != FFConst.NoPts && current >= end) break;
-                n++;
-                w.WriteStartObject();
-                w.WriteString("codec_type", TypeName(st.Par.CodecType));
-                w.WriteNumber("stream_index", pkt.StreamIndex);
-                Ts(w, "pts", pkt.Pts);
-                Time(w, "pts_time", pkt.Pts, st.TimeBase);
-                Ts(w, "dts", pkt.Dts);
-                Time(w, "dts_time", pkt.Dts, st.TimeBase);
-                if (pkt.Duration != 0)
+                _t.Int("log2_chroma_w", d.Log2ChromaW);
+                _t.Int("log2_chroma_h", d.Log2ChromaH);
+            }
+            else
+            {
+                _t.Opt("log2_chroma_w", "N/A");
+                _t.Opt("log2_chroma_h", "N/A");
+            }
+            if (d.BitsPerPixel != 0) _t.Int("bits_per_pixel", d.BitsPerPixel); else _t.Opt("bits_per_pixel", "N/A");
+            if (_show[(int)SectionId.PixelFormatFlags])
+            {
+                _t.Begin(SectionId.PixelFormatFlags);
+                foreach (var (name, f) in flags) _t.Int(name, d.Has(f));
+                _t.End();
+            }
+            if (_show[(int)SectionId.PixelFormatComponents] && d.NbComponents > 0)
+            {
+                _t.Begin(SectionId.PixelFormatComponents);
+                for (int i = 0; i < d.NbComponents; i++)
                 {
-                    w.WriteNumber("duration", pkt.Duration);
-                    Time(w, "duration_time", pkt.Duration, st.TimeBase);
+                    _t.Begin(SectionId.PixelFormatComponent);
+                    _t.Int("index", i + 1);
+                    _t.Int("bit_depth", d.Comp[i].Depth);
+                    _t.End();
                 }
-                w.WriteString("size", pkt.Size.ToString(CultureInfo.InvariantCulture));
-                if (pkt.Position != -1) w.WriteString("pos", pkt.Position.ToString(CultureInfo.InvariantCulture));
-                w.WriteString("flags", string.Concat((pkt.Flags & PacketFlags.Key) != 0 ? "K" : "_", (pkt.Flags & PacketFlags.Discard) != 0 ? "D" : "_", (pkt.Flags & PacketFlags.Corrupt) != 0 ? "C" : "_"));
-                if (pkt.SideData is { } sd) SideDataList(w, sd);
-                w.WriteEndObject();
+                _t.End();
             }
-            pkt.Unref();
+            _t.End();
         }
-        w.WriteEndArray();
+        _t.End();
     }
 }

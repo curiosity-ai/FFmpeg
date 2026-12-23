@@ -113,18 +113,21 @@ internal sealed partial class Mpeg12Decoder
         return true;
     }
 
+    private static readonly SideData s_noPanScan = new(SdPanScan, new byte[24]);
+
     /// <summary>The side data part of mpeg_field_start.</summary>
     private void AttachSideData(Frame f)
     {
         if (_hasDisplayExtension)
         {
-            // AVPanScan; streams without a display extension carry an all-zero structure in C, which is left out here
+            // AVPanScan; all zero in streams without a display extension
             var d = new byte[24];
             BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(4), _panWidth);
             BinaryPrimitives.WriteInt32LittleEndian(d.AsSpan(8), _panHeight);
             for (int i = 0; i < 6; i++) BinaryPrimitives.WriteInt16LittleEndian(d.AsSpan(12 + i * 2), _panPosition[i]);
             (f.SideData ??= []).Add(new(SdPanScan, d));
         }
+        else (f.SideData ??= []).Add(s_noPanScan);
         if (_a53.Length > 0)
         {
             (f.SideData ??= []).Add(new(SdA53Cc, _a53));

@@ -201,6 +201,7 @@ internal sealed partial class MpegTsDemuxer
         int end = section.Length - 4;
         var r = new Reader(section);
         if (!ReadSectionHeader(ref r, end, out var h) || h.Tid != 0 || !h.Current || _skipChanges || SkipIdentical(h, f)) return;
+        _transportId = h.Id;
         int count = 0;
         while (true)
         {
