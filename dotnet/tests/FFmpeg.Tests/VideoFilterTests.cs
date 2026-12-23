@@ -1336,4 +1336,106 @@ public class VideoFilterTests
         odd qp=x*5+y*2,pp7
         pp7=qp=1
         """);
+
+    [Fact]
+    public void Smoothers() => Run("""
+        removegrain=1:2:3
+        removegrain=4:5:6
+        removegrain=7:8:9
+        removegrain=10:11:12
+        removegrain=13:14:0
+        removegrain=15:0:17
+        removegrain=0:16:18
+        removegrain=19:20:21
+        removegrain=22:23:24
+        odd removegrain=2:6:8
+        odd removegrain=5:10:7
+        odd removegrain=24:20:18
+        format=gbrap,removegrain=3:9:23:1
+        format=yuv410p,scale=60:44:flags=neighbor,removegrain=6:10:20
+        format=gray,removegrain=17
+        guided
+        guided=radius=5:eps=0.1:planes=7
+        guided=mode=fast:sub=3:radius=9:planes=15
+        guided=mode=fast:sub=8:radius=2
+        odd guided=radius=2:planes=5
+        odd format=yuv444p10le,guided=mode=fast:sub=4:radius=4:eps=0.001:planes=7
+        format=yuv420p16le,guided=radius=1
+        guided=enable='between(n,2,4)'
+        split[a][b];[b]hflip[c];[a][c]guided=guidance=on:radius=4:planes=7
+        split[a][b];[b]negate,trim=end_frame=5[c];[a][c]guided=guidance=on:eps=0.2
+        split[a][b];[b]trim=end_frame=5[c];[c][a]guided=guidance=on:enable='gt(n,3)'
+        ! split[a][b];[b]scale=80:60[c];[a][c]guided=guidance=on
+        split[a][b];[b]hflip[c];[a][c]varblur
+        split[a][b];[a][b]varblur=min_r=4:max_r=30:planes=3
+        split[a][b];[a][b]varblur=min_r=9:max_r=3
+        odd split[a][b];[b]vflip[c];[a][c]varblur=max_r=255
+        odd format=yuv444p12le,split[a][b];[a][b]varblur=max_r=20
+        flt split[a][b];[a][b]varblur=max_r=20
+        split[a][b];[b]trim=end_frame=5[c];[a][c]varblur=enable='gt(n,3)':eof_action=pass
+        ! split[a][b];[b]scale=80:60[c];[a][c]varblur
+        yaepblur
+        yaepblur=r=10:p=7:s=1
+        yaepblur=radius=200:planes=15:sigma=100000
+        odd yaepblur=p=7
+        odd format=yuv444p16le,yaepblur=p=7:s=3000
+        yaepblur=r=0
+        yaepblur=enable='between(n,2,4)'
+        avgblur
+        avgblur=5
+        avgblur=sizeX=20:sizeY=3:planes=5
+        avgblur=1000:sizeY=1000
+        odd avgblur=3:sizeY=9
+        odd format=yuv444p10le,avgblur=2
+        odd format=yuv444p16le,avgblur=40
+        format=gbrap16le,avgblur=7:planes=9
+        avgblur=3:enable='between(n,2,4)'
+        noise=alls=20:allf=t
+        noise=alls=100:allf=u
+        noise=alls=50:allf=a+t
+        noise=c0s=60:c0f=a+p+u:c1s=30:c1f=p:c2s=10:c2f=u+t
+        noise=c1_strength=70:c1_flags=a+t+p:all_seed=5
+        odd noise=alls=13:allf=p+t+u
+        odd noise=c0s=40:c0f=a+u:c0_seed=77
+        format=yuv420p16le,noise=alls=9
+        format=gbrap,noise=c3s=50:c2s=20:c2f=t
+        noise=alls=20:allf=t:enable='between(n,2,4)'
+        P bitplanenoise
+        bitplanenoise=filter=1
+        P bitplanenoise=bitplane=3:filter=1
+        odd bitplanenoise=2:1
+        odd format=yuv444p10le,bitplanenoise=9:1
+        odd format=gbrp16le,bitplanenoise=5:1
+        P format=yuv422p10le,bitplanenoise=7
+        format=gray,bitplanenoise=8:1
+        convolution
+        convolution=0|-1|0|-1|5|-1|0|-1|0:0|-1|0|-1|5|-1|0|-1|0
+        convolution=1|1|1|1|1|1|1|1|1:1|2|1|2|4|2|1|2|1:-2|-1|0|-1|1|1|0|1|2
+        convolution=0m=-1|-1|-1|-1|8|-1|-1|-1|-1:0bias=128:0rdiv=0.3:1bias=10
+        convolution=0m=1|2|3|4|5|4|3|2|1:0mode=row:1m=1|1|1|1|1|1|1:1mode=column
+        convolution=0m=5:0mode=row:0rdiv=0.5:1m=1|2|3:1mode=column:2m=0|1|0:2mode=row
+        odd convolution=0m=1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1:1m=1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1|1
+        odd format=yuv444p10le,convolution=0m=1|1|1|1|1|1|1|1|1:1m=-1|3|-1:1mode=row:2m=1|2|3|4|5:2mode=column
+        odd format=yuv444p16le,convolution=0m=100000|1|1|1|70000|1|1|1|-90000:1m=0|0|0|0|0|0|-1|-1|-1|0|0|-1|9|-1|0|0|-1|-1|-1|0|0|0|0|0|0
+        ! convolution=0m=1|2|3|4
+        ! convolution=0m=1|2|3
+        prewitt
+        prewitt=planes=1:scale=3:delta=20
+        odd prewitt
+        odd format=yuv444p16le,prewitt=scale=0.5
+        sobel
+        sobel=planes=6:scale=0.2:delta=10
+        odd sobel
+        odd format=yuv444p10le,sobel
+        roberts
+        odd roberts=scale=5
+        odd format=gbrp12le,roberts
+        scharr
+        odd scharr=delta=50
+        odd format=yuv444p16le,scharr
+        kirsch
+        odd kirsch=scale=0.1
+        odd format=yuv444p12le,kirsch=planes=3
+        sobel=enable='between(n,2,4)'
+        """);
 }
