@@ -2482,4 +2482,32 @@ public class VideoFilterTests
         ! split,signature=nb_inputs=2:filename=x
         ! signature=format=2
         """);
+
+    [Fact]
+    public void SnowFilters() => Run("""
+        mcdeint
+        mcdeint=parity=tff:mode=medium
+        mcdeint=mode=slow
+        mcdeint=mode=extra_slow:qp=10
+        yadif=1,mcdeint=qp=8
+        format=yuv444p,mcdeint=mode=1:qp=3
+        odd mcdeint=qp=20
+        scale=96:64,mcdeint=qp=-3
+        odd format=yuv420p,mcdeint=mode=2:qp=4
+        crop=160:112,uspp=qp=10
+        crop=160:112,uspp=quality=1:qp=2
+        crop=160:112,uspp=quality=5:qp=40
+        crop=160:112,uspp=qp=0
+        crop=160:112,qp=10+mod(x\,3),uspp
+        crop=160:112,qp=3,uspp=use_bframe_qp=1:quality=2
+        crop=160:112,format=gray,uspp=qp=20:quality=2
+        crop=160:112,format=yuv410p,uspp=qp=5:quality=2
+        odd crop=80:48,uspp=qp=30:quality=2
+        odd crop=80:48,format=yuv420p,uspp=qp=6
+        crop=160:112,uspp=qp=6:quality=0
+        crop=160:112,uspp=qp=12:quality=2:enable=gt(t\,0.5)
+        ! uspp=codec=nonsense
+        crop=144:96,uspp=qp=6:quality=4
+        crop=144:96,uspp=qp=20:quality=6
+        """);
 }

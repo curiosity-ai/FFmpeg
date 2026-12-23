@@ -691,13 +691,25 @@ internal sealed partial class SnowEncoder : MpvEnc
 
     // ---------------------------------------------------------------- pictures
 
+    /// <summary>Position in the planes of the input frames; the filters code windows of a larger picture.</summary>
+    private int _windowX, _windowY;
+    private int WindowOffset(in FramePlane p, int i) => p.Offset + (i == 0 ? _windowX : _windowX >> _s.HShift) + (i == 0 ? _windowY : _windowY >> _s.VShift) * p.Stride;
+
+    /// <summary>For filters: codes the window at (x, y) of a frame and returns the reconstructed picture, which stays the reference of the next one.</summary>
+    internal EncPic Reconstruct(Frame f, int quality, int x = 0, int y = 0)
+    {
+        (_windowX, _windowY) = (x, y);
+        Code(f, quality);
+        return _cur;
+    }
+
     private void LoadInput(Frame f)
     {
         for (int i = 0; i < _s.NbPlanes; i++)
         {
             int w = PlaneW(i), h = PlaneH(i);
             var p = f.Planes[i];
-            for (int y = 0; y < h; y++) p.Buffer!.Array.AsSpan(p.Offset + y * p.Stride, w).CopyTo(_in.B.AsSpan(_in.Plane(i) + y * _in.Stride(i)));
+            for (int y = 0; y < h; y++) p.Buffer!.Array.AsSpan(WindowOffset(p, i) + y * p.Stride, w).CopyTo(_in.B.AsSpan(_in.Plane(i) + y * _in.Stride(i)));
         }
         DrawPicture(_in);
     }
@@ -732,7 +744,7 @@ internal sealed partial class SnowEncoder : MpvEnc
         var p = f.Planes[plane];
         for (int y = 0; y < h; y++)
         {
-            ReadOnlySpan<byte> src = p.Buffer!.Array.AsSpan(p.Offset + y * p.Stride, w);
+            ReadOnlySpan<byte> src = p.Buffer!.Array.AsSpan(WindowOffset(p, plane) + y * p.Stride, w);
             var dst = _s.Idwt.AsSpan(y * w, w);
             int x = 0;
             for (; x <= w - 16; x += 16) (Vector256.WidenLower(Vector128.Create(src.Slice(x, 16)).ToVector256()).AsInt16() << 4).CopyTo(dst.Slice(x, 16));
@@ -742,16 +754,16 @@ internal sealed partial class SnowEncoder : MpvEnc
 
     private void Restart() => _c.Init(0, _out.Length);
 
-    protected override void Encode(Frame f)
+    private void Code(Frame f, int quality)
     {
         var s = _s;
         var m = Main;
         int w = s.Width, h = s.Height;
-        if (f.Width != w || f.Height != h || f.PixelFormat != Par.PixelFormat) throw Invalid("snow: the frame geometry changed");
+        if (f.Width < w + _windowX || f.Height < h + _windowY || f.PixelFormat != Par.PixelFormat) throw Invalid("snow: the frame geometry changed");
         if (Math.Min(w >> s.HShift, h >> s.VShift) < 2) throw Invalid("Resolution too low");
         Restart();
         LoadInput(f);
-        _in.Quality = Opt.GlobalQuality;
+        _in.Quality = quality;
         m.PictureNumber = _frameNumber;
         if (Has(Flag.Pass2))
         {
@@ -807,6 +819,12 @@ internal sealed partial class SnowEncoder : MpvEnc
         (_cur.Type, _cur.Quality) = (_in.Type, _in.Quality);
         _cur.DisplayNumber = _cur.CodedNumber = _frameNumber++;
         SnowFinishFrame(8 * _c.Pos, _miscBits, _mvBits, _pass1Rc);
+    }
+
+    protected override void Encode(Frame f)
+    {
+        if (f.Width != _s.Width || f.Height != _s.Height) throw Invalid("snow: the frame geometry changed");
+        Code(f, Opt.GlobalQuality);
 
         int size = _c.Terminate(false, _out, RacTables.Default);
         var pkt = NewPacket();
@@ -850,7 +868,7 @@ internal sealed partial class SnowEncoder : MpvEnc
             if (_memcOnly)
             {
                 if (_in.Type == PictureType.I)
-                    for (int y = 0; y < h; y++) data.AsSpan(input.Offset + y * input.Stride, w).CopyTo(_cur.B.AsSpan(o + y * stride));
+                    for (int y = 0; y < h; y++) data.AsSpan(WindowOffset(input, i) + y * input.Stride, w).CopyTo(_cur.B.AsSpan(o + y * stride));
                 else
                 {
                     s.Idwt.AsSpan(0, n).Clear();
