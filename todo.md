@@ -32,7 +32,6 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
   - Missing: lossy WebP (needs VP8), animated WebP, WebP/TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
   - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
-  - BMP and PPM decode-only looked > 2x C (106 ms vs ~27 ms) on runs too short to be reliable: re-measure
   - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
   - Tool/Interleaver.cs is unused: remove
 - [ ] FFV1, HuffYUV, UtVideo, AVI

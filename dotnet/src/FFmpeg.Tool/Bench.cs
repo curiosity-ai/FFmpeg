@@ -18,7 +18,7 @@ internal static class Bench
     private const int MinWarmupPasses = 3;
     private static readonly TimeSpan s_minWarmup = TimeSpan.FromSeconds(1.5), s_maxWarmup = TimeSpan.FromSeconds(20);
 
-    /// <summary>Warms up, then returns the best user CPU time in ms, allocated bytes of the last pass, and JIT ms inside timed passes.</summary>
+    /// <summary>Warms up, then returns the best CPU time (user + system) in ms, allocated bytes of the last pass, and JIT ms inside timed passes.</summary>
     private static (double BestMs, long Alloc, double JitMs, int Warmups) Measure(int passes, Action pass)
     {
         long start = Stopwatch.GetTimestamp();
@@ -44,10 +44,10 @@ internal static class Bench
         {
             long a0 = GC.GetTotalAllocatedBytes();
             proc.Refresh();
-            var t0 = proc.UserProcessorTime;
+            var t0 = proc.TotalProcessorTime;
             pass();
             proc.Refresh();
-            best = Math.Min(best, (proc.UserProcessorTime - t0).TotalMilliseconds);
+            best = Math.Min(best, (proc.TotalProcessorTime - t0).TotalMilliseconds);
             alloc = GC.GetTotalAllocatedBytes() - a0;
         }
         return (best, alloc, (JitInfo.GetCompilationTime() - jit).TotalMilliseconds, warmups);
