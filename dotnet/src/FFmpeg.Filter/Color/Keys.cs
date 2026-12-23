@@ -174,7 +174,7 @@ public sealed class ColorKeyFilter : VideoFilter
     private void Process<T>(Frame f) where T : struct, IPix
     {
         bool key = Name == "colorkey";
-        int ro = _map[0] / T.Size, go = _map[1] / T.Size, bo = _map[2] / T.Size, ao = _map[3] / T.Size, half = _max / 2, depth = Depth;
+        int ro = _map[0], go = _map[1], bo = _map[2], ao = _map[3], half = _max / 2, depth = Depth;
         for (int y = 0; y < f.Height; y++)
         {
             var d = f.Row(0, y, f.Width * 4 * T.Size);

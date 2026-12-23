@@ -388,10 +388,43 @@ internal static class FilterUtil
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(r, t[System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r)]);
     }
 
-    /// <summary>ff_fill_rgba_map for packed formats: byte offsets of r, g, b, a.</summary>
+    /// <summary>ff_fill_rgba_map: planes, or sample offsets in packed formats, of r, g, b, a.</summary>
     public static void RgbaMap(PixFmtDescriptor d, Span<int> map)
     {
-        for (int i = 0; i < d.Comp.Length; i++) map[i] = d.Comp[i].Offset;
+        bool planar = d.Has(PixFmtFlags.Planar);
+        for (int i = 0; i < d.Comp.Length; i++) map[i] = planar ? d.Comp[i].Plane : d.Comp[i].Offset / ((d.Comp[i].Depth + 7) / 8);
+        if (planar && d.Comp.Length < 4 && map.Length > 3) map[3] = 3;
+    }
+
+    /// <summary>av_clipd_c.</summary>
+    public static double Clip(double a, double min, double max) => a > min ? a > max ? max : a : min;
+
+    public static int PixelStep(PixFmtDescriptor d, int plane)
+    {
+        int step = 0;
+        foreach (var c in d.Comp) if (c.Plane == plane) step = Math.Max(step, c.Step);
+        return step;
+    }
+
+    /// <summary>Moves the start of a plane by bytes and rows; the frame shares its buffers.</summary>
+    public static void Shift(Frame f, int plane, int bytes, int rows)
+    {
+        ref var p = ref f.Planes[plane];
+        p.Offset += rows * p.Stride + bytes;
+    }
+
+    /// <summary>A colour as RGB samples or BT.709 YUV samples, in the order of the planes or of a packed pixel.</summary>
+    public static void FillColor(PixFmtDescriptor d, uint c, int[] fill)
+    {
+        int r = (int)(c >> 24), g = (int)(c >> 16 & 255), b = (int)(c >> 8 & 255), a = (int)(c & 255), k = 1 << (d.Comp[0].Depth - 8);
+        if (d.Has(PixFmtFlags.Rgb))
+        {
+            Span<int> map = stackalloc int[4];
+            if (d.Comp.Length < 4 && !d.Has(PixFmtFlags.Planar)) map[3] = 3;
+            RgbaMap(d, map);
+            (fill[map[3]], fill[map[0]], fill[map[1]], fill[map[2]]) = (a * k, r * k, g * k, b * k);
+        }
+        else (fill[0], fill[1], fill[2], fill[3]) = (Pix.RgbToYBt709(r, g, b) * k, Pix.RgbToUBt709(r, g, b) * k, Pix.RgbToVBt709(r, g, b) * k, a * k);
     }
 
     /// <summary>Copies pixels of <paramref name="step"/> bytes in reverse order.</summary>

@@ -245,12 +245,7 @@ public sealed class LensCorrectionFilter : VideoFilter
 
     protected internal override void ConfigureOutput(Link o)
     {
-        uint c = Options.Color("fc");
-        int r = (int)(c >> 24), g = (int)(c >> 16 & 255), b = (int)(c >> 8 & 255), a = (int)(c & 255), k = 1 << (Depth - 8);
-        if (In.Desc.Has(PixFmtFlags.Rgb))
-            // planes in the order G, B, R, A
-            (_fill[0], _fill[1], _fill[2], _fill[3]) = (g * k, b * k, r * k, a * k);
-        else (_fill[0], _fill[1], _fill[2], _fill[3]) = (Pix.RgbToYBt709(r, g, b) * k, Pix.RgbToUBt709(r, g, b) * k, Pix.RgbToVBt709(r, g, b) * k, a * k);
+        FilterUtil.FillColor(In.Desc, Options.Color("fc"), _fill);
         for (int p = 0; p < In.Desc.PlaneCount; p++)
         {
             int w = PlaneW(p), h = PlaneH(p), xc = (int)(Options.D("cx") * w), yc = (int)(Options.D("cy") * h), k1 = (int)(Options.D("k1") * (1 << 24)), k2 = (int)(Options.D("k2") * (1 << 24));

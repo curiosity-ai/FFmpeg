@@ -7,7 +7,9 @@ namespace FFmpeg.Tests;
 /// Filter graphs compared with the reference. Lines starting with "odd " use the 101x57 yuv444p input, "flt " and "gfl " a picture with float samples, "p " is a complete lavfi graph whose frames, flags and metadata
 /// are compared as ffprobe text ("P " puts the usual test source in front), and "! " means that both programs must refuse the graph.
 /// "s " compares the file that the graph writes to "@";
-/// "~ " is for float filters whose output the SIMD code of the reference changes too: samples may differ by 1, at most 1 of 5000 of them.
+/// "0 " compares with the scalar code of the reference, for filters that scale without accurate_rnd inside;
+/// "~ " is for float filters whose output the SIMD code of the reference changes too: samples may differ by 1, at most 1 of 5000 of them;
+/// "~20 " allows 2 % of them, for convolve and fftfilt: they cut results that are nearly integers, and the SIMD code of the reference changes 1 % of the samples against its own scalar code.
 /// </summary>
 public class VideoFilterTests
 {
@@ -38,8 +40,10 @@ public class VideoFilterTests
         void Compare()
         {
             if (l[0] is 'P' or 'p' && l[1] == ' ') ProbeCompare.Same("-bitexact", "-f", "lavfi", "-i", (l[0] == 'P' ? Source : "") + l[2..], "-show_entries", "frame=pts,duration,width,height,pix_fmt,sample_aspect_ratio,interlaced_frame,top_field_first,key_frame,pict_type,color_range,color_space,color_primaries,color_transfer,chroma_location,alpha_mode:frame_tags:stream=width,height,pix_fmt,r_frame_rate,time_base,color_range,color_space,chroma_location,alpha_mode", "-of", "compact");
-            else if (l.StartsWith("~ ")) Near(l[2..]);
+            else if (l.StartsWith("~ ")) Near(l[2..], 0.2);
+            else if (l.StartsWith("~20 ")) Near(l[4..], 20);
             else if (l.StartsWith("s ")) Stats(l[2..]);
+            else if (l.StartsWith("0 ")) ReferenceAsserts.AssertSame(l.StartsWith("0 odd ") ? Odd : Video, "-sws_flags +accurate_rnd+bitexact " + Encode(l[(l.StartsWith("0 odd ") ? 6 : 2)..]) + " -f framecrc", "-cpuflags 0");
             else if (l.StartsWith("odd ")) Same(Odd, Encode(l[4..]));
             else if (l.StartsWith("flt ")) Same(Float, Encode(l[4..]));
             else if (l.StartsWith("gfl ")) Same(GrayFloat, Encode(l[4..]));
@@ -68,7 +72,7 @@ public class VideoFilterTests
         finally { foreach (string f in files) File.Delete(f); }
     }
 
-    private static void Near(string l)
+    private static void Near(string l, double perMille)
     {
         string args = "-sws_flags +accurate_rnd+bitexact " + Encode(l) + " -f rawvideo";
         byte[] a = Reference.Ref(Video, args), b = Reference.Net(Video, args);
@@ -81,7 +85,7 @@ public class VideoFilterTests
             changed++;
             Assert.InRange(d, -1, 1);
         }
-        Assert.InRange(changed, 0, a.Length / size / 5000);
+        Assert.InRange(changed, 0, (int)(a.Length / size * perMille / 1000));
     }
 
     private static void Run(string lines) => FilterTests.Run(lines, Check);
@@ -1709,5 +1713,142 @@ public class VideoFilterTests
         ! stereo3d=sbsl:hdmi
         ! scale=101:58,stereo3d
         ! scale=102:57,stereo3d=abl:ml
+        """);
+
+    [Fact]
+    public void Maps() => Run("""
+        odd split=3[a][b][c];[b]negate[d];[a][d][c]displace
+        split=3[a][b][c];[b]hflip[d];[a][d][c]displace=blank
+        format=yuv422p,split=3[a][b][c];[b]hflip[d];[a][d][c]displace=wrap
+        format=yuva420p,split=3[a][b][c];[b]hflip[d];[a][d][c]displace=mirror
+        format=rgb24,split=3[a][b][c];[b]hflip[d];[a][d][c]displace=blank
+        format=rgba,split=3[a][b][c];[b]hflip[d];[a][d][c]displace=mirror
+        format=gray,split=3[a][b][c];[b]hflip[d];[a][d][c]displace=wrap:enable='lt(n,5)'
+        ! split=3[a][b][c];[b]scale=80:60[d];[a][d][c]displace
+        format=yuv444p,split=3[a][b][c];[b]geq=lum='160-X':cb=128,format=gray16le,lut=c0='val/256'[d];[c]format=gray16le,lut=c0='val/600'[e];[a][d][e]remap=fill=red
+        format=rgb24,split=3[a][b][c];[b]format=gray16le,lut=c0='val/300',scale=80:50:flags=neighbor[d];[c]format=gray16le,lut=c0='val/600',scale=80:50:flags=neighbor[e];[a][d][e]remap=fill=blue
+        format=bgra64le,split=3[a][b][c];[b]format=gray16le,lut=c0='val/300'[d];[c]format=gray16le,lut=c0='val/600'[e];[a][d][e]remap=fill=blue@0.3
+        format=gbrap,split=3[a][b][c];[b]format=gray16le,lut=c0='val/300'[d];[c]format=gray16le,lut=c0='val/600'[e];[a][d][e]remap=fill=blue@0.3
+        format=yuv444p10le,split=3[a][b][c];[b]format=gray16le,lut=c0='val/300'[d];[c]format=gray16le,lut=c0='val/600'[e];[a][d][e]remap=fill=blue@0.3
+        format=gray10le,split=3[a][b][c];[b]format=gray16le,lut=c0='val/300'[d];[c]format=gray16le,lut=c0='val/600'[e];[a][d][e]remap=format=gray
+        ! format=gray16le,split=3[a][b][c];[b]scale=80:60[d];[a][d][c]remap=format=gray
+        0 zoompan=d=3:s=80x60
+        0 zoompan=z='min(zoom+0.25,1.5)':d=2:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=64x48:fps=30
+        0 odd zoompan=z=2+sin(on/3):d=2:x=on*3:y=px+in:s=101x57
+        0 zoompan=z='if(lte(zoom,1),1.5,max(1.001,zoom-0.015))':d=4
+        0 format=gbrp,zoompan=z=1.5:d=1:s=160x120
+        0 zoompan=z=pzoom+0.1:d=in+1:x=x+duration+pduration:y=time*20+it+frame+a+sar+dar+hsub+vsub:s=64x48
+        0 zoompan=z=1:d=1:s=160x120
+        ! zoompan=z=foo
+        ! zoompan=d=foo
+        tiltandshift=pad=150
+        scale=8:8:flags=neighbor,tiltandshift
+        scale=8:8:flags=neighbor,tiltandshift=tilt=0:start=frame:end=frame
+        scale=8:8:flags=neighbor,format=yuv444p,tiltandshift=start=black:end=black
+        scale=8:8:flags=neighbor,format=yuvj422p,tiltandshift=start=black:hold=3:pad=4
+        scale=9:8:flags=neighbor,tiltandshift=start=frame:hold=5:pad=2:end=frame:tilt=0
+        [in][fb]feedback=x=20:y=10:w=80:h=60[out][x];[x]hflip[fb]
+        [in][fb]feedback=x=21:y=11:w=81:h=61[out][x];[x]negate[fb]
+        format=rgb24[in];[in][fb]feedback=x=21:y=11[out][x];[x]vflip[fb]
+        [in][fb]feedback=x=21:y=11:w=81:h=61:enable='gt(n,5)'[out][x];[x]negate[fb]
+        format=yuv444p,geq=lum='p(X,Y)*2'
+        geq=lum='X+Y+N':cb='cb(X+3.3,Y)':cr=128+20*sin(X/W*PI)
+        geq=lum='lum(X/2,Y*1.1+0.3)':cb=cr(X\,Y)*SW:i=n
+        odd geq=lum='lumsum(X+2,Y+2)-lumsum(X-3,Y+2)-lumsum(X+2,Y-3)+lumsum(X-3,Y-3)':cr='crsum(X,Y)/(X+1)/(Y+1)':cb='psum(X,Y)/9000'
+        geq=lum='psum(X*2,Y*2)/1000'
+        format=gbrp,geq=r='g(X,Y)':b='255*gt(X,Y)'
+        format=gbrap,geq=r='r(W-X,H-Y)':a='alpha(X,Y)/2+T*10'
+        format=gbrap,geq=g='gsum(X,Y)/(X+1)/(Y+1)'
+        format=yuv420p10le,geq='st(0,p(X+1,Y+1));ld(0)*2'
+        format=gray16le,geq=p(X\,Y)+SH
+        flt geq=r='r(X/2,Y/2)'
+        gfl geq='psum(X,Y)/W/H'
+        format=yuv444p,geq=lum=300:cb=-5:cr=0/0:enable='between(n,2,4)'
+        ! geq
+        ! geq=lum=X:r=Y
+        ! geq=lum=foo
+        """);
+
+    [Fact]
+    public void Fourier() => Run("""
+        ~20 split[a][b];[b]geq=lum='if(lt(hypot(X-80,Y-60),5),255,0)':cb=0:cr=0[c];[a][c]convolve
+        split[a][b];[b]geq=lum='if(lt(hypot(X-80,Y-60),5),255,0)'[c];[a][c]convolve=planes=0
+        ~ split[a][b];[b]negate[c];[a][c]convolve=impulse=first:planes=2
+        ~20 scale=104:60:flags=neighbor,split[a][b];[b]geq=lum='if(lt(hypot(X-50,Y-28),6),255,0)'[c];[a][c]convolve=planes=1
+        ~20 format=yuv420p10le,split[a][b];[b]geq=lum='if(lt(hypot(X-80,Y-60),5),1023,0)'[c];[a][c]convolve=planes=1
+        split[a][b];[b]geq=lum='if(lt(hypot(X-80,Y-60),5),255,0)'[c];[a][c]convolve=enable=0
+        ~ split[a][b];[b]geq=lum='if(lt(hypot(X-80,Y-60),2),255,0)':cb=0:cr=0[c];[a][c]deconvolve=planes=1:noise=0.1
+        ~ split[a][b];[b]crop=20:20[c];[a][c]xcorrelate
+        ~ format=yuv422p10le,split[a][b];[b]crop=20:20[c];[a][c]xcorrelate=secondary=first:planes=1
+        ! split[a][b];[b]crop=20:20[c];[a][c]convolve
+        ! split[a][b];[a][b]xcorrelate
+        ~ fftfilt=dc_Y=0:weight_Y='squish((Y+X)/100-1)'
+        ~ fftfilt=dc_Y=0:weight_Y='1+squish(1-(Y+X)/100)'
+        ~ fftfilt=dc_Y=8:weight_Y='exp(-4*((Y+X)/(W+H)))'
+        ~ fftfilt=weight_Y='gt(hypot(X/WS,Y/HS),0.1)':weight_U=1:dc_V=30
+        ~20 fftfilt=weight_Y='1-0.1*N':eval=frame
+        ~ fftfilt=weight_Y='if(gt(abs(weight_Y(X,Y)),3000),1,0.5)':eval=frame
+        ~ scale=101:57:flags=neighbor,fftfilt=weight_Y='exp(-(X+Y)/60)'
+        ~ format=yuv420p10le,fftfilt=dc_Y=2:weight_Y='exp(-(X+Y)/60)'
+        ~ fftfilt=weight_Y='exp(-(X+Y)/60)':enable='gt(n,5)'
+        ! fftfilt=weight_Y=foo
+        """);
+
+    [Fact]
+    public void Equalizers() => Run("""
+        normalize
+        format=rgb24,normalize=smoothing=3:independence=0.5:strength=0.7
+        format=bgra,normalize=blackpt=red:whitept=cyan:smoothing=20
+        format=0rgb,normalize=strength=0
+        format=gbrp,normalize=independence=0
+        format=gbrap10le,eq=contrast=0.5,normalize=smoothing=2
+        format=rgba64le,normalize=blackpt=blue:whitept=yellow
+        format=gbrp16le,normalize=strength=0.3
+        normalize=smoothing=4:enable='between(n,3,6)'
+        format=rgb24,lutrgb=r=50:g=20:b=val/2,normalize
+        histeq
+        format=rgba,histeq=strength=0.1:intensity=0.5
+        format=rgb24,histeq=antibanding=weak
+        format=argb,histeq=antibanding=strong:strength=0.05
+        format=bgra,histeq=strength=1:intensity=1:antibanding=1
+        histeq=enable='gt(n,6)'
+        scale=128:100:flags=neighbor,greyedge
+        scale=128:100:flags=neighbor,greyedge=difford=0:sigma=0:minknorm=0
+        scale=128:100:flags=neighbor,greyedge=difford=0:minknorm=5:sigma=2
+        scale=128:100:flags=neighbor,greyedge=difford=2:minknorm=0:sigma=2
+        scale=128:100:flags=neighbor,greyedge=difford=2:minknorm=3:sigma=0.5
+        scale=128:100:flags=neighbor,greyedge=difford=1:minknorm=2:sigma=30:enable='gt(n,5)'
+        ! greyedge=sigma=0
+        """);
+
+    [Fact]
+    public void Morpho() => Run("""
+        split[a][b];[b]crop=9:9,geq=lum='if(lt(hypot(X-4,Y-4),4),255,0)':cb='if(lt(hypot(X-2,Y-2),2),255,0)'[c];[a][c]morpho
+        split[a][b];[b]crop=9:9,geq=lum='if(lt(hypot(X-4,Y-4),4),255,0)':cb=255[c];[a][c]morpho=dilate
+        split[a][b];[b]crop=20:9,geq=lum='if(lt(X,3)+gt(X,9),255,0)':cb=255[c];[a][c]morpho=open
+        split[a][b];[b]crop=20:9,geq=lum='if(lt(X,3)+gt(X,9),255,0)':cb=255[c];[a][c]morpho=close:planes=1
+        split[a][b];[b]crop=20:19[c];[a][c]morpho=gradient
+        split[a][b];[b]crop=20:19[c];[a][c]morpho=tophat:structure=first
+        split[a][b];[b]crop=20:19[c];[a][c]morpho=blackhat
+        format=yuv420p10le,split[a][b];[b]crop=20:19[c];[a][c]morpho=blackhat
+        format=gbrap12le,split[a][b];[b]crop=20:19[c];[a][c]morpho=open:planes=15
+        format=gbrp16le,split[a][b];[b]crop=20:19[c];[a][c]morpho=gradient
+        split[a][b];[b]lut=0:0:0[c];[a][c]morpho
+        split[a][b];[b]crop=30:2:0:0,lut=255:0:255[c];[a][c]morpho=dilate
+        split[a][b];[b]crop=5:7[c];[a][c]morpho=erode:enable='lt(n,5)'
+        scale=101:57:flags=neighbor,split[a][b];[b]scale=60:80:flags=neighbor[c];[a][c]morpho=dilate
+        odd split[a][b];[b]crop=5:7[c];[a][c]morpho=eof_action=pass
+        """);
+
+    [Fact]
+    public void GainMap() => Run("""
+        flt setparams=color_trc=bt709:color_primaries=bt709,split[a][b];[b]setparams=color_trc=smpte2084:color_primaries=bt2020[c];[a][c]gainmap
+        flt setparams=color_trc=smpte2084:color_primaries=bt2020,split[a][b];[b]setparams=color_trc=iec61966-2-1:color_primaries=smpte432[c];[a][c]gainmap=mode=luma:colorspace=alternate
+        flt setparams=color_trc=arib-std-b67:color_primaries=bt2020,split[a][b];[b]setparams=color_trc=bt470m:color_primaries=bt709[c];[a][c]gainmap=mode=maxrgb:min=-3:max=1/2:gamma=2
+        flt setparams=color_trc=linear:color_primaries=bt709,split[a][b];[b]setparams=color_trc=smpte428:color_primaries=bt709[c];[a][c]gainmap=alt_nits=600:gamma=1:base_offset=1/100
+        flt setparams=color_trc=bt470bg:color_primaries=bt709,split[a][b];[b]setparams=color_trc=bt2020-10:color_primaries=bt2020[c];[a][c]gainmap=alt_nits=100:base_nits=700.5:min=-1
+        flt setparams=color_trc=bt709:color_primaries=bt709,split[a][b];[a][b]gainmap
+        ! flt split[a][b];[a][b]gainmap
+        ! flt setparams=color_trc=bt709:color_primaries=bt709,split[a][b];[a][b]gainmap=min=3:max=2
         """);
 }
