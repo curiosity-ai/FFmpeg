@@ -23,7 +23,6 @@ internal static partial class Registration
         CodecRegistry.Add(new EncoderInfo("gif", CodecId.Gif, static (p, t, o) => new GifEncoder(p, t, o), GifEncoder.Formats));
 
         CodecRegistry.Add(new DecoderInfo("mjpeg", CodecId.Mjpeg, static (p, o) => new Mjpeg.MjpegDecoder(p, o)));
-        CodecRegistry.Add(new EncoderInfo("mjpeg", CodecId.Mjpeg, static (p, t, o) => new Mjpeg.MjpegEncoder(p, t, o), Mjpeg.MjpegEncoder.Formats));
 
         Pnm("pbm", CodecId.Pbm, [PixelFormat.Monow]);
         Pnm("pgm", CodecId.Pgm, [PixelFormat.Gray, PixelFormat.Gray16be]);

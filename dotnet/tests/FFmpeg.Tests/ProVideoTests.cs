@@ -38,6 +38,9 @@ public class ProVideoTests
         try
         {
             File.WriteAllBytes(file, new ApvWriter(new Random(seed), format, depth).Stream(3));
+            // all frames must decode: every line without # is one
+            string all = System.Text.Encoding.Latin1.GetString(Reference.Ref(file, "-f framemd5", "-xerror -err_detect explode"));
+            Assert.Equal(3, all.Split('\n').Count(static l => l.Length > 0 && l[0] != '#'));
             Reference.AssertSame(file, "-f framemd5");
             Reference.AssertSame(file, "-c copy -f mov");
         }

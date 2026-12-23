@@ -32,8 +32,11 @@ namespace FFmpeg.Codec.Opus
         private Resampler? _swr;
         private int _swrRate, _celtDelayed, _redundancyIndex, _cur;
 
-        public OpusStream(int channels, bool applyPhaseInversion)
+        private readonly bool _explode;
+
+        public OpusStream(int channels, bool applyPhaseInversion, bool explode)
         {
+            _explode = explode;
             _channels = channels;
             (_silk, _celt) = (new(channels), new(channels, applyPhaseInversion));
             Out = Buffers(Capacity);
@@ -172,6 +175,7 @@ namespace FFmpeg.Codec.Opus
                 {
                     Log.Warn("Spurious CELT delay samples present.");
                     _celtDelayed = 0;
+                    if (_explode) return Failed;
                 }
                 rc.InitRaw(size);
                 _celt.Decode(ref rc, Out[0].AsSpan(_cur), _channels == 2 ? Out[1].AsSpan(_cur) : default, coded, duration, 0, CeltBandEnd[Packet.Bandwidth]);
@@ -235,6 +239,7 @@ namespace FFmpeg.Codec.Opus
                 int samples = DecodeFrame(data[Packet.Offset[i]..], Packet.Size[i], rate);
                 if (samples < 0)
                 {
+                    if (_explode) throw FFmpegException.InvalidData("Error decoding an Opus frame.");
                     Log.Error("Error decoding an Opus frame.");
                     samples = Packet.FrameDuration;
                     for (int j = 0; j < _channels; j++) Out[j].AsSpan(_cur, samples).Clear();
@@ -269,7 +274,7 @@ namespace FFmpeg.Codec.Opus
             Par.ChannelLayout = _head.Layout;
             _gain = _head.Gain != 0 ? (float)Math.Pow(10, _head.Gain / (20.0 * 256)) : 1;
             _streams = new OpusStream[_head.Streams];
-            for (int i = 0; i < _streams.Length; i++) _streams[i] = new(i < _head.StereoStreams ? 2 : 1, _applyPhaseInversion);
+            for (int i = 0; i < _streams.Length; i++) _streams[i] = new(i < _head.StereoStreams ? 2 : 1, _applyPhaseInversion, Explode);
         }
 
         private void FreeStreams()

@@ -186,8 +186,8 @@ internal sealed partial class H264Slice
         if ((pps.WeightedPred != 0 && SliceTypeNos == TypeP) || (pps.WeightedBipredIdc == 1 && SliceTypeNos == TypeB))
             if (!Pwt.Parse(ref Gb, sps, RefCount[0], RefCount[1], SliceTypeNos == TypeB, PictureStructure == Pict.Frame)) return false;
         ExplicitRefMarking = false;
-        if (nal.RefIdc != 0) DecodeRefPicMarking(nal.Type);
-        else NbMmco = 0;
+        if (nal.RefIdc == 0) NbMmco = 0;
+        else if (!DecodeRefPicMarking(nal.Type) && _h.Explode) return false;
         if (SliceTypeNos != TypeI && pps.Cabac)
         {
             int idc = Gb.Ue31();
@@ -301,20 +301,18 @@ internal sealed partial class H264Slice
         MbField = (type & Mb.Interlaced) != 0;
     }
 
-    /// <summary>decode_slice. Decoding errors end the slice, leaving the rest to error concealment.</summary>
-    public void DecodeSlice()
+    /// <summary>decode_slice. Decoding errors end the slice, leaving the rest to error concealment; false then.</summary>
+    public bool DecodeSlice()
     {
         CacheTables();
         _mbSkipRun = -1;
         if (_pps.Cabac)
         {
-            if (!InitCabacReader()) return;
+            if (!InitCabacReader()) return false;
             InitCabacStates();
-            if (_frameMbaff) RunCabac<CabacMbaff>();
-            else RunCabac<CabacFrame>();
+            return _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
         }
-        else if (_frameMbaff) RunCavlc<CavlcMbaff>();
-        else RunCavlc<CavlcFrame>();
+        return _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
     }
 
     private bool CheckOverlap()
@@ -347,12 +345,12 @@ internal sealed partial class H264Slice
         }
     }
 
-    private void RunCabac<C>() where C : struct, IMbConfig
+    private bool RunCabac<C>() where C : struct, IMbConfig
     {
         int lfStart = MbX;
         while (true)
         {
-            if (!CheckOverlap()) return;
+            if (!CheckOverlap()) return false;
             bool ok = DecodeMbCabac<C>();
             if (ok) HlDecodeMb();
             if (ok && C.Mbaff)
@@ -366,24 +364,24 @@ internal sealed partial class H264Slice
             if (!ok || CabacOverread)
             {
                 ErAdd(MbX, MbY, H264ErrorResilience.MbError);
-                return;
+                return false;
             }
             if (++MbX >= _mbWidth) FinishRow(ref lfStart);
             if (eos || MbY >= _mbHeight)
             {
                 ErAdd(MbX - 1, MbY, H264ErrorResilience.MbEnd);
                 if (MbX > lfStart) LoopFilterRow(lfStart, MbX);
-                return;
+                return true;
             }
         }
     }
 
-    private void RunCavlc<C>() where C : struct, IMbConfig
+    private bool RunCavlc<C>() where C : struct, IMbConfig
     {
         int lfStart = MbX;
         while (true)
         {
-            if (!CheckOverlap()) return;
+            if (!CheckOverlap()) return false;
             bool ok = DecodeMbCavlc<C>();
             if (ok) HlDecodeMb();
             if (ok && C.Mbaff)
@@ -396,15 +394,16 @@ internal sealed partial class H264Slice
             if (!ok)
             {
                 ErAdd(MbX, MbY, H264ErrorResilience.MbError);
-                return;
+                return false;
             }
             if (++MbX >= _mbWidth)
             {
                 FinishRow(ref lfStart);
                 if (MbY >= _mbHeight)
                 {
-                    ErAdd(Gb.Left >= 0 ? MbX - 1 : MbX, MbY, H264ErrorResilience.MbEnd);
-                    return;
+                    bool complete = Gb.Left == 0 || Gb.Left > 0 && (_h.Detect & ErrorDetection.Aggressive) == 0;
+                    ErAdd(complete ? MbX - 1 : MbX, MbY, H264ErrorResilience.MbEnd);
+                    return complete;
                 }
             }
             if (Gb.Left <= 0 && _mbSkipRun <= 0)
@@ -415,7 +414,7 @@ internal sealed partial class H264Slice
                     if (MbX > lfStart) LoopFilterRow(lfStart, MbX);
                 }
                 else ErAdd(MbX, MbY, H264ErrorResilience.MbError);
-                return;
+                return Gb.Left == 0;
             }
         }
     }

@@ -56,12 +56,21 @@ public sealed class BufferSource : Filter
     protected internal override void ConfigureOutput(Link link) =>
         (link.Width, link.Height, link.Sar, link.TimeBase, link.FrameRate) = (Width, Height, Sar, TimeBase, FrameRate);
 
+    private const int ColorSpaceUnspecified = 2;
+
     /// <summary>Moves the frame into the graph.</summary>
     public void Push(Frame f)
     {
         var r = Graph.NewFrame();
         r.MoveFrom(f);
         if (!r.IsVideo) r.ChannelLayout = Layout;
+        else
+        {
+            // what the input does not say is what the graph settled on
+            if (r.ColorSpace == ColorSpaceUnspecified) r.ColorSpace = Out.ColorSpace;
+            if (r.ColorRange == ColorRange.Unspecified) r.ColorRange = Out.ColorRange;
+            if (r.ChromaLocation == 0) r.ChromaLocation = Out.ChromaLocation;
+        }
         Send(0, r);
     }
 

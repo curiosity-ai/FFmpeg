@@ -20,6 +20,7 @@ internal sealed class InputFile : IDisposable
     public readonly long RecordingTime = long.MaxValue;
     public readonly long InputTsOffset;
     public long TsOffset, StartTimeEffective;
+    private static readonly (string Spec, string Name)[] s_forcedCodecs = [("v", "video_codec"), ("a", "audio_codec"), ("s", "subtitle_codec"), ("d", "data_codec")];
     private readonly bool _accurateSeek;
     private int _loop;
     private long _offsetDiscont, _lastTs = FFConst.NoPts, _duration;
@@ -64,7 +65,9 @@ internal sealed class InputFile : IDisposable
         if (o.Get("ar") is { } ar) opts["sample_rate"] = ar;
         if (o.Get("ac") is { } ac) opts["channels"] = ac;
         if (o.Get("ch_layout") is { } cl) opts["ch_layout"] = cl;
-        foreach (var c in o.All("c")) if (c.Spec is "" or "v") opts["video_codec"] = c.Value;
+        foreach (var c in o.All("c"))
+            foreach (var (spec, name) in s_forcedCodecs)
+                if (c.Spec.Length == 0 || c.Spec == spec) opts[name] = c.Value;
         Demuxer = FormatRegistry.Open(o.Url == "-" ? "pipe:" : o.Url, format, opts);
         try
         {
@@ -149,7 +152,12 @@ internal sealed class InputFile : IDisposable
         if (!Read())
         {
             foreach (var s in Streams) if (s.Used) s.FlushFilters(_filtered);
-            if (_loop != 0 && Restart()) return;
+            if (_loop != 0)
+            {
+                if (Restart()) return;
+                Finish();
+                throw new FFmpegException(Demuxer.SeekError, "could not seek to the start of the file");
+            }
             Finish();
             return;
         }
@@ -339,7 +347,7 @@ internal sealed class InputStream : IDisposable
     public InputStream(InputFile file, MediaStream st)
     {
         (File, St) = (file, st);
-        var (o, streams, programs, par) = (file.Options, file.Demuxer.Streams, file.Demuxer.Programs, st.Par);
+        var (o, streams, programs, par) = (file.Options, file.Demuxer.Streams, file.Demuxer, st.Par);
         string? For(string name) => o.ForStream(name, streams, st, programs);
         bool FlagFor(string name, bool def) => For(name) is { } v ? v != "0" : def;
         if (For("itsscale") is { } scale) TsScale = ParseUtils.Number(scale);
@@ -652,7 +660,7 @@ internal sealed class InputStream : IDisposable
     }
 
     /// <summary>The share of packets that could not be decoded.</summary>
-    public double ErrorRate => (_errors + (_subtitles?.Errors ?? 0), _frames + (_subtitles?.Decoded ?? 0)) is (> 0 and var e, var n) ? (float)e / (n + e) : 0;
+    public float ErrorRate => (_errors + (_subtitles?.Errors ?? 0), _frames + (_subtitles?.Decoded ?? 0)) is (> 0 and var e, var n) ? (float)e / (n + e) : 0;
 
     public void Dispose()
     {

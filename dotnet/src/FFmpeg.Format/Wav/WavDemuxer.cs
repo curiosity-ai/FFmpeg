@@ -396,6 +396,7 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         {
             if (!SpdifDemuxer.Read(IO, pkt, out var id)) return false;
             if (id != Streams[0].Par.CodecId) throw FFmpegException.NotSupported("codec change in IEC 61937");
+            if (BitRate == 0) BitRate = 32L * Streams[0].Par.SampleRate; // that of 16 bit stereo PCM
             pkt.StreamIndex = 0;
             return true;
         }

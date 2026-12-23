@@ -11,9 +11,9 @@ internal sealed class StreamSpecifier
 {
     private static readonly StreamSpecifier s_all = new();
     private int _index = -1;
-    private long _id = -1, _program = -1;
+    private long _id = -1, _program = -1, _group = long.MinValue;
     private MediaType? _type;
-    private bool _noAttachedPictures, _usable;
+    private bool _noAttachedPictures, _usable, _groupById;
     private Disposition _disposition;
     private string? _key, _value;
     /// <summary>What follows the specifier when trailing text is allowed.</summary>
@@ -58,10 +58,18 @@ internal sealed class StreamSpecifier
             }
             else if (c == 'p' && p + 1 < s.Length && s[p + 1] == ':')
             {
+                if (r._group != long.MinValue || r._program >= 0) throw FFmpegException.InvalidArgument("Cannot combine multiple program/group designators in a single stream specifier");
                 p += 2;
                 if (!Number(out r._program)) throw Bad();
             }
-            else if (c == 'g' && p + 1 < s.Length && s[p + 1] == ':') throw FFmpegException.NotSupported("stream groups in specifiers are not implemented");
+            else if (c == 'g' && p + 1 < s.Length && s[p + 1] == ':')
+            {
+                if (r._group != long.MinValue || r._program >= 0) throw FFmpegException.InvalidArgument("Cannot combine multiple program/group designators in a single stream specifier");
+                p += 2;
+                r._groupById = p < s.Length && (s[p] == '#' || s[p] == 'i' && p + 1 < s.Length && s[p + 1] == ':');
+                if (r._groupById) p += s[p] == '#' ? 1 : 2;
+                if (!Number(out r._group)) throw Bad();
+            }
             else if (c == '#' || c == 'i' && p + 1 < s.Length && s[p + 1] == ':')
             {
                 p += c == '#' ? 1 : 2;
@@ -116,15 +124,22 @@ internal sealed class StreamSpecifier
         }
     }
 
-    public bool Matches(IReadOnlyList<MediaStream> streams, MediaStream st, IReadOnlyList<MediaProgram>? programs = null)
+    public bool Matches(IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
     {
         if (ReferenceEquals(this, s_all)) return true;
         if (_id >= 0) return st.Id == _id;
         if (_program >= 0)
         {
-            if (programs is not null)
-                foreach (var p in programs)
+            if (file is not null)
+                foreach (var p in file.Programs)
                     if (p.Id == _program) return Matches(st, p.StreamIndexes.Count, (streams, p.StreamIndexes), static (s, i) => s.streams.FirstOrDefault(x => x.Index == s.StreamIndexes[i]));
+            return false;
+        }
+        if (_group != long.MinValue)
+        {
+            var group = file is null ? null : _groupById ? file.StreamGroups.Find(g => g.Id == _group) : _group < file.StreamGroups.Count ? file.StreamGroups[(int)_group] : null;
+            if (group is not null) return Matches(st, group.StreamIndexes.Count, (streams, group.StreamIndexes), static (s, i) => s.streams.FirstOrDefault(x => x.Index == s.StreamIndexes[i]));
+            Log.Warn($"No stream group with group {(_groupById ? "ID" : "index")} {_group} exists, stream specifier can never match");
             return false;
         }
         return Matches(st, streams.Count, streams, static (s, i) => s[i]);

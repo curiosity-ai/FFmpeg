@@ -5,6 +5,8 @@ public enum ErrorCode
     InvalidData, EndOfFile, NotSupported, InvalidArgument, IO,
     DecoderNotFound, EncoderNotFound, DemuxerNotFound, MuxerNotFound, FilterNotFound, StreamNotFound, OptionNotFound,
     Bug,
+    /// <summary>ENOSYS, ERANGE and EPERM (what "return -1" means).</summary>
+    NotImplemented, OutOfRange, Failed,
 }
 
 /// <summary>Library error. Use <see cref="InvalidData"/> for corrupt input. Never throw in a per-block/per-sample hot path of valid streams.</summary>

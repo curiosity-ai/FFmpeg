@@ -226,7 +226,7 @@ internal sealed class WebpDecoder : ImageDecoder
                     }
                     break;
                 case WebpPicture.Exif:
-                    if (!exif) Exif.Attach(f, Exif.Orientation(chunk));
+                    if (!exif) Exif.Attach(f, Exif.Parse(chunk), chunk.ToArray());
                     exif = true;
                     break;
             }
@@ -293,13 +293,14 @@ internal sealed class WebpAnimDecoder : Decoder
                         if (_pic.SetAlpha(chunk)) alpha = chunk[1..];
                         break;
                     case WebpPicture.Vp8 when !got:
+                        _lossy = true;
                         _pic.DecodeLossy(pkt.PaddedData, start, size, alpha, _sub);
-                        PrepareCanvas(key, PixelFormat.Yuva420p);
+                        PrepareCanvas(pkt, PixelFormat.Yuva420p);
                         got = true;
                         break;
                     case WebpPicture.Vp8L when !got:
                         _pic.DecodeLossless(chunk, _sub);
-                        PrepareCanvas(key, PixelFormat.Argb);
+                        PrepareCanvas(pkt, PixelFormat.Argb);
                         got = true;
                         break;
                 }
@@ -314,25 +315,32 @@ internal sealed class WebpAnimDecoder : Decoder
         f.Ref(_canvas);
         SetTiming(f, pkt);
         f.PictureType = key ? PictureType.I : PictureType.P;
-        f.IsKey = key;
+        // every frame is a reference to the canvas, which has the properties of the packet it was allocated for
+        (f.IsKey, f.PacketPosition, f.PacketSize) = (false, _canvasPosition, _canvasSize);
+        if (_lossy) (f.ColorRange, f.ColorSpace) = (ColorRange.Mpeg, 5);
         f.Duration = duration;
         (_prevFlags, _prevW, _prevH, _prevX, _prevY) = (_flags, _pic.Width, _pic.Height, _x, _y);
         Output(f);
     }
 
-    private void AllocCanvas(PixelFormat fmt)
+    private long _canvasPosition;
+    private int _canvasSize;
+    private bool _lossy;
+
+    private void AllocCanvas(PixelFormat fmt, Packet pkt)
     {
+        (_canvasPosition, _canvasSize) = (pkt.Position, pkt.Size);
         Par.PixelFormat = fmt;
         ImageUtil.SetDimensions(Par, _width, _height);
         ImageUtil.GetBuffer(_canvas, Par);
     }
 
-    private void PrepareCanvas(bool key, PixelFormat fmt)
+    private void PrepareCanvas(Packet pkt, PixelFormat fmt)
     {
-        if (key || (_flags & NoBlend) != 0 && _x == 0 && _pic.Width == _width && _y == 0 && _pic.Height == _height) _canvas.Unref();
+        if ((pkt.Flags & PacketFlags.Key) != 0 || (_flags & NoBlend) != 0 && _x == 0 && _pic.Width == _width && _y == 0 && _pic.Height == _height) _canvas.Unref();
         if (!_canvas.HasBuffers)
         {
-            AllocCanvas(fmt);
+            AllocCanvas(fmt, pkt);
             FillCanvas(0, 0, _width, _height);
             return;
         }
@@ -342,7 +350,7 @@ internal sealed class WebpAnimDecoder : Decoder
             using var old = new Frame();
             old.Ref(_canvas);
             _canvas.Unref();
-            AllocCanvas(PixelFormat.Argb);
+            AllocCanvas(PixelFormat.Argb, pkt);
             YuvaToArgb(old, 0, 0, false);
         }
         else _canvas.MakeWritable();

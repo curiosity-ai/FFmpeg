@@ -9,6 +9,7 @@ namespace FFmpeg.Codec.MpegAudio;
 /// <summary>MPADecodeContext: one MPEG audio layer I/II/III bitstream with one or two channels.</summary>
 internal sealed class MpaDecoder
 {
+    public ErrorDetection Detect { get; init; }
     private const int HeaderSize = 4, BackstepSize = 512, LastBufSize = 2 * BackstepSize + 24, SbLimit = 32;
 
     private sealed class Granule
@@ -85,6 +86,25 @@ internal sealed class MpaDecoder
         return shift > 0 ? (val + (1 << (shift - 1))) >> shift : val;
     }
 
+    /// <summary>handle_crc: bits is the size of the protected part behind the header; false if the frame must be refused.</summary>
+    private bool CheckCrc(ReadOnlySpan<byte> payload, int bits)
+    {
+        if (!Hdr.ErrorProtection || (Detect & ErrorDetection.CrcCheck) == 0) return true;
+        int bytes = bits >> 3, rest = bits & 7;
+        uint crc = Crc.Crc16Ansi.Update(0xFFFF, _header.AsSpan(2, 2));
+        crc = Crc.Crc16Ansi.Update(crc, payload.Slice(2, bytes));
+        Span<byte> tail = stackalloc byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(tail, ((payload[2 + bytes] & (0xFF00u >> rest)) << 24) + (uint)((payload[0] << 24 | payload[1] << 16) >>> rest));
+        if (Crc.Crc16Ansi.Update(crc, tail[..3]) is not 0 and var bad)
+        {
+            Log.Error($"CRC mismatch {bad:X}!");
+            return (Detect & ErrorDetection.Explode) == 0;
+        }
+        return true;
+    }
+
+    private readonly byte[] _header = new byte[HeaderSize];
+
     private int Layer1(ref BitReader br)
     {
         int channels = Hdr.Channels, bound = Hdr.Mode == MpaHeader.JointStereo ? (Hdr.ModeExt + 1) * 4 : SbLimit;
@@ -118,7 +138,7 @@ internal sealed class MpaDecoder
         return 12;
     }
 
-    private int Layer2(ref BitReader br)
+    private int Layer2(ref BitReader br, ReadOnlySpan<byte> payload)
     {
         int channels = Hdr.Channels;
         int table = MpaHeader.Layer2Table(Hdr.BitRate / 1000, channels, Hdr.SampleRate, Hdr.Lsf);
@@ -137,6 +157,7 @@ internal sealed class MpaDecoder
         for (int i = 0; i < sblimit; i++)
             for (int ch = 0; ch < channels; ch++)
                 if (_alloc[ch * 32 + i] != 0) _scaleCode[ch * 32 + i] = (byte)br.Read(2);
+        if (!CheckCrc(payload, br.Position - 16)) return -1;
         for (int i = 0; i < sblimit; i++)
             for (int ch = 0; ch < channels; ch++)
             {
@@ -422,6 +443,7 @@ internal sealed class MpaDecoder
                 {   // some encoders generate an incorrect size for this part. We must go back into the data
                     s -= 4;
                     SkipLong(ref br, lastPos - pos);
+                    if ((Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0) s = 0;
                     break;
                 }
                 b.Gb = br;
@@ -436,8 +458,14 @@ internal sealed class MpaDecoder
             s += 4;
         }
         b.Gb = br;
+        int left = endPos2 - br.Position;
+        if (left < 0 && (Detect & (ErrorDetection.Buffer | ErrorDetection.Compliant)) != 0 || left > 0 && (Detect & (ErrorDetection.Buffer | ErrorDetection.Aggressive)) != 0)
+        {
+            Log.Error($"bits_left={left}");
+            s = 0;
+        }
         hybrid[s..].Clear();
-        SkipLong(ref b.Gb, endPos2 - b.Gb.Position);
+        SkipLong(ref b.Gb, left);
         int p = b.Gb.Position;
         SwitchBuffer(ref b, ref p, ref endPos, ref endPos2);
     }
@@ -626,6 +654,7 @@ internal sealed class MpaDecoder
     private int Layer3(ref Bits b, ReadOnlySpan<byte> payload)
     {
         int channels = Hdr.Channels, granules, mainDataBegin;
+        if (!CheckCrc(payload, 8 * (Hdr.Lsf ? channels == 1 ? 9 : 17 : channels == 1 ? 17 : 32))) return -1;
         if (Hdr.Lsf)
         {
             mainDataBegin = (int)b.Gb.Read(8);
@@ -795,12 +824,13 @@ internal sealed class MpaDecoder
     /// <summary>mp_decode_frame up to the subband samples; data starts at the header. Returns the time slots per channel or -1.</summary>
     public int DecodeSubbands(ReadOnlySpan<byte> padded, int size)
     {
+        padded[..HeaderSize].CopyTo(_header);
         var payload = padded[HeaderSize..];
         int len = size - HeaderSize;
         var b = new Bits { Gb = new(payload, len) };
         if (Hdr.ErrorProtection) b.Gb.Skip(16);
-        if (Hdr.Layer == 1) return Layer1(ref b.Gb);
-        if (Hdr.Layer == 2) return Layer2(ref b.Gb);
+        if (Hdr.Layer == 1) return CheckCrc(payload, Hdr.Channels == 1 ? 8 * 16 : 8 * 32) ? Layer1(ref b.Gb) : -1;
+        if (Hdr.Layer == 2) return Layer2(ref b.Gb, payload);
 
         int slots = Layer3(ref b, payload), i;
         _lastBufSize = 0;

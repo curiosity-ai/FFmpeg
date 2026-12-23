@@ -448,6 +448,7 @@ internal class H263Decoder : MpvDecoder
     protected virtual int DecodeIntraDc(ref BitReader gb, int n)
     {
         int dc = (int)gb.Read(8);
+        if ((dc & 0x7F) == 0 && Par.CodecId != CodecId.Rv10 && (Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0) return -1;
         return dc == 255 ? 128 : dc;
     }
 

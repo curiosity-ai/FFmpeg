@@ -270,6 +270,10 @@ internal sealed class HevcPps
 /// <summary>HEVCParamSets.</summary>
 internal sealed class HevcParamSets
 {
+    /// <summary>err_detect of the decoder that owns the parameter sets.</summary>
+    public ErrorDetection Detect;
+    public bool Explode => (Detect & ErrorDetection.Explode) != 0;
+
     public const int MaxSps = 16, MaxPps = 64, MaxRefs = 16, MaxDpb = 16;
     public readonly HevcVps?[] Vps = new HevcVps?[16];
     public readonly HevcSps?[] Sps = new HevcSps?[MaxSps];
@@ -586,9 +590,10 @@ internal sealed class HevcParamSets
         for (int i = gb.Get1() != 0 ? 0 : vps.MaxSubLayers - 1; i < vps.MaxSubLayers; i++)
         {
             uint buffering = gb.UeLong() + 1;
-            gb.UeLong();
+            uint reorder = gb.UeLong();
             gb.UeLong();
             if (buffering is > MaxDpb or 0) return Err.InvalidData;
+            if (reorder > buffering - 1 && Explode) return Err.InvalidData;
         }
         int maxLayerId = gb.Get(6);
         vps.NumLayerSets = (int)(gb.UeLong() + 1);
@@ -621,7 +626,7 @@ internal sealed class HevcParamSets
             int ret = DecodeVpsExt(ref gb, vps, layer1, start);
             if (ret == Err.PatchWelcome)
             {
-                if (vps.NbLayers == 2 && vps.Layer1IdInNuh != 0 && (vps.ScalabilityMask & Auxiliary) != 0)
+                if ((Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) == 0 && vps.NbLayers == 2 && vps.Layer1IdInNuh != 0 && (vps.ScalabilityMask & Auxiliary) != 0)
                 {
                     if (vps.NumDirectRefLayers1 == 0) vps.PocLsbNotPresent |= 2;
                 }
@@ -796,7 +801,7 @@ internal sealed class HevcParamSets
             if (buffering > MaxDpb) return Err.InvalidData;
             if (reorder > buffering - 1)
             {
-                if (reorder > MaxDpb - 1) return Err.InvalidData;
+                if (Explode || reorder > MaxDpb - 1) return Err.InvalidData;
                 buffering = reorder + 1;
             }
             sps.TemporalLayer[i] = new() { MaxDecPicBuffering = (int)buffering, NumReorderPics = (int)reorder, MaxLatencyIncrease = (int)latency };
@@ -855,7 +860,10 @@ internal sealed class HevcParamSets
             sps.OutputWindow.Bottom += sps.DefDispWin.Bottom;
         }
         if (sps.OutputWindow.Left + (long)sps.OutputWindow.Right >= sps.Width || sps.OutputWindow.Top + (long)sps.OutputWindow.Bottom >= sps.Height)
+        {
+            if (Explode) return Err.InvalidData;
             sps.OutputWindow = sps.PicConfWin = default;
+        }
 
         sps.Log2CtbSize = sps.Log2MinCbSize + sps.Log2DiffMaxMinCbSize;
         sps.Log2MinPuSize = sps.Log2MinCbSize - 1;
