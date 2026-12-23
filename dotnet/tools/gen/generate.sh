@@ -13,3 +13,4 @@ gen gen_aac_tables Aac/AacTables.g.cs
 gen gen_sbr_tables Aac/SbrTables.g.cs
 gen gen_vorbis_tables Vorbis/VorbisTables.g.cs
 gen gen_ac3_tables Ac3/Ac3Tables.g.cs
+gen gen_opus_tables Opus/OpusTables.g.cs
