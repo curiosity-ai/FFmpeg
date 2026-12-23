@@ -46,31 +46,6 @@ public partial class Ac3Base
         public void Clear() { ac3_exponent_min = null; float_to_fixed24 = null; bit_alloc_calc_bap = null; update_bap_counts = null; compute_mantissa_size = null; extract_exponents = null; sum_square_butterfly_int32 = null; sum_square_butterfly_float = null; out_channels = 0; in_channels = 0; downmix = null; downmix_fixed = null; }
     }
 
-    public void ac3_exponent_min_c(PU8 exp, int num_reuse_blocks, int nb_coefs)
-    {
-        int blk = 0;
-        int i = 0;
-        if (num_reuse_blocks == 0)
-        {
-            return;
-        }
-        for (i = 0; i < nb_coefs; i++)
-        {
-            byte min_exp = exp.V;
-            PU8 exp1 = exp + 256;
-            for (blk = 0; blk < num_reuse_blocks; blk++)
-            {
-                byte next_exp = exp1.V;
-                if (next_exp < min_exp)
-                {
-                    min_exp = next_exp;
-                }
-                exp1 += 256;
-            }
-            exp.Put(min_exp);
-        }
-    }
-
     public void float_to_fixed24_c(PS32 dst, PF32 src, ulong len)
     {
         float scale = 16777216f;
@@ -86,42 +61,6 @@ public partial class Ac3Base
             dst.Put((int)lrintf(src.Get() * scale));
             len -= 8UL;
         } while (len > 0UL);
-    }
-
-    public void ac3_bit_alloc_calc_bap_c(PS16 mask, PS16 psd, int start, int end, int snr_offset, int floor, PU8 bap_tab, PU8 bap)
-    {
-        int bin = 0;
-        int band = 0;
-        int band_end = 0;
-        // special case, if snr offset is -960, set all bap's to zero
-        if (snr_offset == -960)
-        {
-            memset(bap, 0, 256);
-            return;
-        }
-        // the first 28 bands have one coefficient each
-        for (bin = start; bin < imin(end, 28); bin++)
-        {
-            int m = (imax(mask[bin] - snr_offset - floor, 0) & 0x1FE0) + floor;
-            int address = (int)av_clip_uintp2_c(psd[bin] - m >> 5, 6);
-            bap[bin] = bap_tab[address];
-        }
-        if (bin >= end)
-        {
-            return;
-        }
-        band = ff_ac3_bin_to_band_tab[bin];
-        do
-        {
-            int m2 = (imax(mask[band] - snr_offset - floor, 0) & 0x1FE0) + floor;
-            band_end = ff_ac3_band_start_tab[++band];
-            band_end = imin(band_end, end);
-            for (; bin < band_end; bin++)
-            {
-                int address2 = (int)av_clip_uintp2_c(psd[bin] - m2 >> 5, 6);
-                bap[bin] = bap_tab[address2];
-            }
-        } while (end > band_end);
     }
 
     public void ac3_update_bap_counts_c(PU16 mant_cnt, PU8 bap, int len)
@@ -153,16 +92,6 @@ public partial class Ac3Base
             }
         }
         return bits;
-    }
-
-    public void ac3_extract_exponents_c(PU8 exp, PS32 coef, int nb_coefs)
-    {
-        int i = 0;
-        for (i = 0; i < nb_coefs; i++)
-        {
-            int v = abs(coef[i]);
-            exp[i] = (byte)(v != 0 ? 23 - (31 - __builtin_clz((uint)(v | 1))) : 24);
-        }
     }
 
     public void ac3_sum_square_butterfly_int32_c(PS64 sum, PS32 coef0, PS32 coef1, int len)

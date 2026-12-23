@@ -127,17 +127,6 @@ public partial class Ac3Base : KbdBase
         }
     }
 
-    public void vector_fmul_c(PS32 dst, PS32 src0, PS32 src1, int len)
-    {
-        int i = 0;
-        long accu = 0;
-        for (i = 0; i < len; i++)
-        {
-            accu = (long)src0[i] * src1[i];
-            dst[i] = (int)(accu + 1073741824L >> 31);
-        }
-    }
-
     public void vector_fmul_add_c(PS32 dst, PS32 src0, PS32 src1, PS32 src2, int len)
     {
         int i = 0;
@@ -146,18 +135,6 @@ public partial class Ac3Base : KbdBase
         {
             accu = (long)src0[i] * src1[i];
             dst[i] = src2[i] + (int)(accu + 1073741824L >> 31);
-        }
-    }
-
-    public void vector_fmul_reverse_c(PS32 dst, PS32 src0, PS32 src1, int len)
-    {
-        int i = 0;
-        long accu = 0;
-        src1 += len - 1;
-        for (i = 0; i < len; i++)
-        {
-            accu = (long)src0[i] * src1[-i];
-            dst[i] = (int)(accu + 1073741824L >> 31);
         }
     }
 

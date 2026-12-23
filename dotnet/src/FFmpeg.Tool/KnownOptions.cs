@@ -30,7 +30,7 @@ internal static partial class KnownOptions
         "aa_fixed_key bit_rate blank_value change_field_order chars_per_frame codebook_search continue_one_color_thresh core_only custom_stride " +
         "dca_adpcm dither_type frame_rate hca_highkey hca_lowkey hca_subkey loopend loopstart max_extra_cb_iterations max_frames max_interval max_strips " +
         "merge_alpha min_strips prediction_order quake3_compat rematrix_precision reverb sixteen_color_thresh skip_cursor skip_empty_cb skip_frame_thresh " +
-        "skip_rate_check start_one_color_thresh start_time stride strip_number_adaptivity version_major version_minor vstrict " +
+        "per_frame_metadata skip_rate_check start_one_color_thresh start_time stride strip_number_adaptivity version_major version_minor vstrict " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
         "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +

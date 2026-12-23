@@ -8,16 +8,6 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Ac3EncFixed
 {
-    public int c2cs_sad16(PU8 a, PU8 b)
-    {
-        int sum = 0;
-        for (int i = 0; i < 256; i++)
-        {
-            sum += abs(a[i] - b[i]);
-        }
-        return sum;
-    }
-
     public static readonly SPtr<AVChannelLayout> ff_ac3_ch_layouts = SPtr<AVChannelLayout>.Of([
        
         new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 1, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_MONO } },

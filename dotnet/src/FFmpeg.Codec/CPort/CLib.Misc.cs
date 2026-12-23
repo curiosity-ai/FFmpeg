@@ -227,7 +227,7 @@ public abstract partial class CLib
     public static int av_lfg_init_from_data(AVLFG c, PU8 data, uint length)
     {
         c.index = 0;
-        var t = av_crc_get_table(4);
+        var t = av_crc_get_table(3);
         uint crc = 1, beg = 0;
         for (uint s = 0; s < 64; s++)
         {
