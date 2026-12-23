@@ -78,11 +78,13 @@ internal static class Transcoder
             {
                 par = t.In.Par.Clone();
                 tb = t.In.TimeBase;
+                // streamcopy_init
+                if (par.CodecId == CodecId.Mp3 && par.BlockAlign is 1 or 1152 or 576 || par.CodecId == CodecId.Ac3) par.BlockAlign = 0;
             }
             else
             {
                 if (f is null) return; // never produced a frame
-                CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
+                CodecId def = t.In.Par.CodecType != MediaType.Video ? muxInfo.AudioCodec : muxInfo.GuessVideoCodec?.Invoke(o.Output) is { } g and not CodecId.None ? g : muxInfo.VideoCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
                 t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
@@ -92,7 +94,8 @@ internal static class Transcoder
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata };
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata,
+                Duration = t.In.Duration > 0 ? MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb) : FFConst.NoPts };
         }
 
         void TryHeader(bool force)
@@ -105,8 +108,8 @@ internal static class Transcoder
             {
                 if (t.Out is not { } src) continue;
                 var st = mux.AddStream(src.Par, src.TimeBase);
-                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata) =
-                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata);
+                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
+                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata, src.Duration);
                 t.Out = st;
             }
             mux.WriteHeader();
@@ -167,6 +170,8 @@ internal static class Transcoder
             }
         }
 
+        bool AllDone() => tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames);
+
         int errors = 0;
         foreach (var t in tracks)
         {
@@ -186,6 +191,7 @@ internal static class Transcoder
             {
                 if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
                 pkt.Unref();
+                if (AllDone()) break;
                 continue;
             }
             if (t.TsUnreliable) pkt.Pts = pkt.Dts = FFConst.NoPts;
@@ -193,7 +199,7 @@ internal static class Transcoder
             catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
             pkt.Unref();
             DrainDecoder(t);
-            if (tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames)) break;
+            if (AllDone()) break;
         }
         foreach (var t in tracks)
         {
