@@ -24,6 +24,7 @@ cmd() { [[ "$1" =~ $want ]] || return 0; local n="$1"; shift; row "$n" "$("$here
 R="$FFREF -v error -nostdin -y"; X="$sys -v error -nostdin -y"
 media src.y4m $R $S -frames:v 60 -pix_fmt yuv420p; media src10.y4m $R $S -frames:v 30 -pix_fmt yuv422p10le -strict -1
 media src.wav $R $A -t 60
+media long.mp4 $R -stream_loop 99 -i "$d/h264.mp4" -c copy
 
 dec h264      v h264.mp4   $X $S -frames:v 60 -pix_fmt yuv420p -c:v libx264 -b:v 6M
 dec h264-10bit v h264_10.mkv $X $S -frames:v 40 -pix_fmt yuv420p10le -c:v libx264 -b:v 6M
@@ -76,6 +77,6 @@ cmd "filter yadif"     -i "$v" -vf yadif -f rawvideo "$o"
 cmd "filter transpose" -i "$v" -vf transpose=1 -f rawvideo "$o"
 cmd "filter overlay"   -i "$v" -i "$v" -filter_complex overlay=100:100 -f rawvideo "$o"
 cmd "aresample"        -i "$w" -ar 44100 -f wav "$o"
-cmd "remux mp4 to mkv" -i "$d/h264.mp4" -c copy -f matroska "$o"
+cmd "remux mp4 to mkv" -i "$d/long.mp4" -c copy -f matroska "$o"
 rm -f "$o"
 exit $bad
