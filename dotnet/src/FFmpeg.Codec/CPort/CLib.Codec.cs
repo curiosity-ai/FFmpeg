@@ -376,6 +376,11 @@ public abstract partial class CLib
         p.Side.Add(new(type, d));
         return new(d);
     }
+    public static int av_packet_add_side_data(AVPacket p, int type, PU8 d, ulong size)
+    {
+        d.Bytes((int)size).CopyTo(av_packet_new_side_data(p, type, size).Bytes((int)size));
+        return 0;
+    }
     public static int ff_copy_palette(PU8 dst, AVPacket src, object? log)
     {
         ulong size = 0;

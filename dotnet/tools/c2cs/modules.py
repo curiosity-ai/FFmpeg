@@ -188,6 +188,33 @@ MODULES = {
     'Vima': dict(src=['libavcodec/vima.c'], hook='GameAudio', base='Adpcm'),
     'Adx': dict(src=['libavcodec/adxdec.c'], hook='GameAudio'),
     'AdxEnc': dict(src=['libavcodec/adxenc.c'], hook='GameAudio'),
+    # Other small codecs
+    'Agm': dict(src=['libavcodec/agm.c']),
+    'Ansi': dict(src=['libavcodec/ansi.c']),
+    'Arbc': dict(src=['libavcodec/arbc.c']),
+    'BinText': dict(src=['libavcodec/bintext.c']),
+    'ClearVideo': dict(src=['libavcodec/clearvideo.c']),
+    'Cpia': dict(src=['libavcodec/cpia.c']),
+    'Fmvc': dict(src=['libavcodec/fmvc.c']),
+    'Kgv1': dict(src=['libavcodec/kgv1dec.c']),
+    'Lscr': dict(src=['libavcodec/lscrdec.c', 'libavcodec/png.c', 'libavcodec/pngdsp.c']),
+    'Qpeg': dict(src=['libavcodec/qpeg.c']),
+    'Rtv1': dict(src=['libavcodec/rtv1.c']),
+    'Vmix': dict(src=['libavcodec/vmixdec.c'], patch={'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''}),
+    'Pdv': dict(src=['libavcodec/pdvdec.c']),
+    'PdvEnc': dict(src=['libavcodec/pdvenc.c']),
+    'Gem': dict(src=['libavcodec/gemdec.c'], patch={'av_reallocp_array(&avctx->priv_data, planes, row_width)': 'av_reallocp_array(&row, planes, row_width)', 'row = avctx->priv_data;': '', 'av_freep(&avctx->priv_data);': ''}),
+    'Vbn': dict(src=['libavcodec/vbndec.c']),
+    'VbnEnc': dict(src=['libavcodec/vbnenc.c']),
+    'Aic': dict(src=['libavcodec/aic.c']),
+    'Msp2': dict(src=['libavcodec/msp2dec.c']),
+    'Iff': dict(src=['libavcodec/iff.c']),
+    'SgiRle': dict(src=['libavcodec/sgirledec.c']),
+    'Cri': dict(src=['libavcodec/cri.c']),
+    'Hcom': dict(src=['libavcodec/hcom.c'], hook='GameAudio'),
+    'FastAudio': dict(src=['libavcodec/fastaudio.c'], hook='GameAudio'),
+    'Misc4': dict(src=['libavcodec/misc4.c'], hook='GameAudio'),
+    'AdpcmEnc': dict(src=['libavcodec/adpcmenc.c'], hook='GameAudio', base='Adpcm', hide=['ff_adpcm_ima_qt_encoder', 'ff_adpcm_ima_wav_encoder', 'ff_adpcm_ms_encoder', 'ff_adpcm_swf_encoder', 'ff_adpcm_yamaha_encoder']),
 }
 
 # Formats. The shared base has the PCM helpers, the RIFF tag tables and the VOC blocks.
@@ -196,9 +223,13 @@ FORMATS = """4xm aadec adp ads adxdec aeadec aeaenc afc aixdec alp anm apc apm a
 cdg cdxl cinedec dcstr derf dfa dhav dsicin dxa electronicarts eacdata epafdec filmstripdec filmstripenc flic fsb gdv genh hca hcom hnm hxvs idcin idroqdec idroqenc
 ifv imx ipmovie iss jvdec kvag lafdec luodatdec lvfdec mca mgsts mm mmf mods moflex msf mtaf mtv musx mvdec mvi mxg nistspheredec ncdec nspdec nuv paf pmpdec pp_bnk
 psxstr pvfdec qcp r3d redspark rl2 rpl rsd rsodec rsoenc scd sdns sdr2 sdsdec sdxdec segafilm segafilmenc serdec sga sierravmd siff smacker smjpegdec smjpegenc smush sol svag svs
-thp tiertexseq tmv txd ty usmdec vag vividas vivo vocenc vpk vqf wady wc3movie westwood_aud westwood_audenc westwood_vqa wsddec wvedec xa xmd xmv xvag xwma yop act""".split()
+thp tiertexseq tmv txd ty usmdec vag vividas vivo vocenc vpk vqf wady wc3movie westwood_aud westwood_audenc westwood_vqa wsddec wvedec xa xmd xmv xvag xwma yop act
+3dostr aaxdec acm bintext fwse iff ingenientdec ircam,ircamdec,ircamenc mspdec pdvdec pdvenc soxdec soxenc frmdec""".split()
 for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='FmtBase', cls='Fmt_' + f.split(',')[0])
+MODULES['Fmt_bintext']['src'].insert(0, 'libavformat/sauce.c')
+ID3 = 'ff_id3v2_read(s, ID3v2_DEFAULT_MAGIC, &id3v2_extra_meta, size);'
+MODULES['Fmt_iff']['patch'] = {ID3: '#if 0', 'if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3': '#endif\n if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3'}
 MODULES['Fmt_aadec']['src'].insert(0, 'libavutil/tea.c')
 MODULES['Fmt_hxvs']['patch'] = {'ff_add_index_entry(&sti->index_entries,\n                                     &sti->nb_index_entries,\n                                     &sti->index_entries_allocated_size,': 'av_add_index_entry(st,'}
 MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->priv_data);': 's->streams[i]->priv_data = NULL;'}

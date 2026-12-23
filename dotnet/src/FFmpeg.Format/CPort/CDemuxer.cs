@@ -37,6 +37,7 @@ public sealed class CDemuxer(FFInputFormat f) : Demuxer
         }
     }
 
+    internal FFInputFormat Input => f;
     internal MediaStream AddStream() => NewStream();
     internal void AddChapter(long id, Rational tb, long start, long end, string? title) => NewChapter(id, tb, start, end, title);
 

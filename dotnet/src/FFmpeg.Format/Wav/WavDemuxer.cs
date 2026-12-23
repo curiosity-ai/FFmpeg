@@ -1,5 +1,4 @@
 // Port of libavformat/wavdec.c and w64.c (LGPL-2.1-or-later).
-// Not ported: SMV video.
 using System.Buffers.Binary;
 using System.Text;
 using FFmpeg.Codec;
@@ -20,7 +19,7 @@ internal static class W64Guids
     public static ReadOnlySpan<byte> SummaryList => [0xBC, 0x94, 0x5F, 0x92, 0x5A, 0x52, 0xD2, 0x11, 0x86, 0xDC, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A];
 }
 
-public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
+public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
 {
     private static readonly (string, string)[] s_wavConv =
         [("description", "comment"), ("originator", "encoded_by"), ("origination_date", "date"), ("origination_time", "creation_time")];
@@ -151,7 +150,7 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
             else if (tag == Bytes.Tag("SMV0"))
             {
                 if (!gotFmt) throw FFmpegException.InvalidData("found no 'fmt ' tag before the 'SMV0' tag");
-                Log.Warn("SMV video is not supported");
+                if (size == Bytes.Tag("0200")) ReadSmvHeader(); else Log.Warn("Unknown SMV version found");
                 stop = true;
             }
             else if (tag == Bytes.Tag("LIST") || tag == Bytes.Tag("list"))
@@ -399,11 +398,18 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
             pkt.StreamIndex = 0;
             return true;
         }
+    retry:
+        if (_smv is not null && ReadSmv(pkt)) return true;
         long left = _ignoreLength ? int.MaxValue : _dataEnd - IO.Position;
         if (left <= 0)
         {
             left = FindData();
-            if (left < 0) return false;
+            if (left < 0)
+            {
+                _audioEof = true;
+                if (_smv is not null && !_smvEof) goto retry;
+                return false;
+            }
             if (long.MaxValue - left < IO.Position) throw FFmpegException.InvalidData("invalid data chunk size");
             _dataEnd = IO.Position + left;
         }
@@ -412,6 +418,11 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         return ReadChunk(pkt, (int)Math.Min(size, left));
     }
 
-    public override bool Seek(int streamIndex, long ts, SeekFlags flags) =>
-        streamIndex == 0 && Streams[0].Par.CodecId is not (CodecId.Mp2 or CodecId.Mp3 or CodecId.Ac3 or CodecId.Dts or CodecId.Xma2) && base.Seek(0, ts, flags);
+    public override bool Seek(int streamIndex, long ts, SeekFlags flags)
+    {
+        (_smvEof, _audioEof) = (false, false);
+        if (streamIndex != 0 && (_smv is null || streamIndex != _smv.Index)) return false;
+        if (_smv is not null) ts = SeekSmv(streamIndex, ts);
+        return Streams[0].Par.CodecId is not (CodecId.Mp2 or CodecId.Mp3 or CodecId.Ac3 or CodecId.Dts or CodecId.Xma2) && base.Seek(0, ts, flags);
+    }
 }

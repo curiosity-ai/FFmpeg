@@ -1775,6 +1775,7 @@ def build(name, done):
     for k in m.boxes:
         if m.reps.get(k) not in ('ref',): m.reps[k] = 'box'; m.boxed.add(k)
     m.reps[('f', 'FFCodec', 'defaults')] = m.reps[('f', 'FFCodec', 'ch_layouts')] = 'sptr'
+    for r in ('FFCodec_s311', 'FFCodec_s311_s319'): m.reps[('f', r, 'ch_layouts')] = 'sptr'
     for k in cfg.get('sptr', ()): m.reps[tuple(k)] = 'sptr'
     ch = True
     while ch:
@@ -1974,7 +1975,7 @@ def run(n):
     try:
         m = build(n, {b: base(b)} if b else {})
         if any(x.get('base', 'Dsp') == n for x in MODULES.values()):
-            keep = types.SimpleNamespace(**{k: getattr(m, k) for k in ('known', 'reps', 'funcs', 'fields', 'unions', 'fnames', 'delegates', 'dbase', 'allparams', 'emitted', 'exports')}, warn=[], unresolved=[])
+            keep = types.SimpleNamespace(**{k: getattr(m, k) for k in ('known', 'reps', 'funcs', 'fields', 'unions', 'fnames', 'delegates', 'dbase', 'allparams', 'emitted', 'exports', 'constbody')}, warn=[], unresolved=[])
             pickle.dump(keep, open(f'{TMP}/{n}.pickle', 'wb'))
         out += [f'  {n}: {w}' for w in m.warn[:20]]
         if m.unresolved: out.append(f'  {n}: unresolved {" ".join(sorted(m.unresolved))}')
