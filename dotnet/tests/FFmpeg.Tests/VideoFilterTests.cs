@@ -6,6 +6,7 @@ namespace FFmpeg.Tests;
 /// <summary>
 /// Filter graphs compared with the reference. Lines starting with "odd " use the 101x57 yuv444p input, "flt " and "gfl " a picture with float samples, "p " is a complete lavfi graph whose frames, flags and metadata
 /// are compared as ffprobe text ("P " puts the usual test source in front), and "! " means that both programs must refuse the graph.
+/// "s " compares the file that the graph writes to "@";
 /// "~ " is for float filters whose output the SIMD code of the reference changes too: samples may differ by 1, at most 1 of 5000 of them.
 /// </summary>
 public class VideoFilterTests
@@ -21,12 +22,14 @@ public class VideoFilterTests
 
     internal static void Check(string l)
     {
+        l = l.Replace('¶', '\n');
         bool fails = l.StartsWith("! ");
         if (fails) l = l[2..];
         void Compare()
         {
             if (l[0] is 'P' or 'p' && l[1] == ' ') ProbeCompare.Same("-bitexact", "-f", "lavfi", "-i", (l[0] == 'P' ? Source : "") + l[2..], "-show_entries", "frame=pts,duration,width,height,pix_fmt,sample_aspect_ratio,interlaced_frame,top_field_first,key_frame,pict_type,color_range,color_space,color_primaries,color_transfer,chroma_location,alpha_mode:frame_tags:stream=width,height,pix_fmt,r_frame_rate,time_base,color_range,color_space,chroma_location,alpha_mode", "-of", "compact");
             else if (l.StartsWith("~ ")) Near(l[2..]);
+            else if (l.StartsWith("s ")) Stats(l[2..]);
             else if (l.StartsWith("odd ")) Same(Odd, Encode(l[4..]));
             else if (l.StartsWith("flt ")) Same(Float, Encode(l[4..]));
             else if (l.StartsWith("gfl ")) Same(GrayFloat, Encode(l[4..]));
@@ -40,6 +43,19 @@ public class VideoFilterTests
         try { code = Tool.Transcoder.Run(Tool.ToolOptions.Parse([.. a, "-f", "null", "-"])); }
         catch (Util.FFmpegException) { return; }
         Assert.True(code != 0, "the port accepts the graph");
+    }
+
+    private static void Stats(string l)
+    {
+        string[] files = [Path.GetTempFileName(), Path.GetTempFileName()];
+        try
+        {
+            string args = "-sws_flags +accurate_rnd+bitexact " + Encode(l) + " -f framecrc";
+            byte[] a = Reference.Ref(Video, args.Replace("@", files[0])), b = Reference.Net(Video, args.Replace("@", files[1]));
+            Assert.Equal(a, b);
+            Assert.Equal(File.ReadAllText(files[0]), File.ReadAllText(files[1]));
+        }
+        finally { foreach (string f in files) File.Delete(f); }
     }
 
     private static void Near(string l)
@@ -1437,5 +1453,73 @@ public class VideoFilterTests
         odd kirsch=scale=0.1
         odd format=yuv444p12le,kirsch=planes=3
         sobel=enable='between(n,2,4)'
+        """);
+
+    [Fact]
+    public void Quality() => Run("""
+        P split[a][b];[b]boxblur=2[c];[a][c]psnr
+        P split[a][b];[a][b]psnr
+        P split[a][b];[b]noise=alls=20[c];[a][c]psnr=enable='gt(n,3)'
+        P scale=101:57:flags=neighbor,format=gbrp,split[a][b];[b]negate[c];[a][c]psnr
+        P scale=101:57:flags=neighbor,format=gbrap,split[a][b];[b]negate[c];[a][c]psnr
+        P scale=101:57:flags=neighbor,format=gbrp16le,split[a][b];[b]negate[c];[a][c]psnr
+        P scale=101:57:flags=neighbor,format=gbrp10le,split[a][b];[b]noise,trim=end_frame=5[c];[a][c]psnr=shortest=1
+        s split[a][b];[b]boxblur=2[c];[a][c]psnr=stats_file=@
+        s split[a][b];[b]boxblur=2[c];[a][c]psnr=f=@:stats_version=2:output_max=1
+        s format=gbrp,split[a][b];[b]negate[c];[a][c]psnr=f=@:stats_version=2
+        ! split[a][b];[a][b]psnr=f=/nonexistent/x
+        ! split[a][b];[b]scale=80:60[c];[a][c]psnr
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim
+        P split[a][b];[a][b]ssim
+        P scale=101:57:flags=neighbor,format=gbrp,split[a][b];[b]hflip[c];[a][c]ssim
+        P scale=101:57:flags=neighbor,format=gbrp16le,split[a][b];[b]hflip[c];[a][c]ssim
+        P scale=101:57:flags=neighbor,format=gbrp10le,split[a][b];[b]hflip[c];[a][c]ssim
+        P scale=30:9:flags=neighbor,split[a][b];[b]hflip[c];[a][c]ssim
+        P scale=30:7:flags=neighbor,split[a][b];[b]hflip[c];[a][c]ssim
+        s split[a][b];[b]boxblur=2[c];[a][c]ssim=stats_file=@
+        s format=gbrp,split[a][b];[b]negate[c];[a][c]ssim=f=@
+        P split[a][b];[b]boxblur=2[c];[a][c]identity
+        P scale=101:57:flags=neighbor,format=gbrap10le,split[a][b];[b]boxblur=2[c];[a][c]identity
+        P split[a][b];[b]boxblur=2[c];[a][c]msad
+        P scale=101:57:flags=neighbor,format=gbrap16le,split[a][b];[b]boxblur=2[c];[a][c]msad
+        P format=gray,split[a][b];[b]negate[c];[a][c]corr
+        P siti
+        P siti=print_summary=1
+        P format=yuvj420p,siti
+        P format=yuv420p10le,siti
+        P scale=9:5:flags=neighbor,siti
+        P split[a][b];[b]boxblur=2[c];[a][c]vif
+        P split[a][b];[a][b]vif
+        P scale=101:57:flags=neighbor,format=yuv420p10le,split[a][b];[b]hflip[c];[a][c]vif
+        P scale=11:9:flags=neighbor,split[a][b];[b]hflip[c];[a][c]vif
+        P split[a][b];[b]trim=end_frame=5[c];[a][c]vif
+        P vmafmotion
+        P scale=101:57:flags=neighbor,format=yuv420p10le,vmafmotion
+        P scale=5:3:flags=neighbor,vmafmotion
+        s noise=alls=20:allf=t,vmafmotion=stats_file=@
+        ! scale=2:2,vmafmotion
+        P split[a][b];[b]boxblur=2[c];[a][c]xpsnr
+        P split[a][b];[b]noise=alls=30:allf=t[c];[a][c]xpsnr
+        P scale=701:499:flags=neighbor,split[a][b];[b]noise=alls=30:allf=t[c];[a][c]xpsnr
+        P scale=2101:1200:flags=neighbor,trim=end_frame=3,split[a][b];[b]noise=alls=30:allf=t[c];[a][c]xpsnr
+        p testsrc2=s=2304x1296:r=60:d=0.05,format=yuv422p10le,split[a][b];[b]boxblur=2[c];[a][c]xpsnr
+        p testsrc2=s=320x240:r=50:d=0.1,format=yuv420p,split[a][b];[b]boxblur=2[c];[a][c]xpsnr
+        P scale=128:57:flags=neighbor,format=gbrp16le,split[a][b];[b]hflip[c];[a][c]xpsnr
+        P scale=128:98:flags=neighbor,format=yuv420p10le,split[a][b];[b]hflip[c];[a][c]xpsnr
+        P scale=20:12:flags=neighbor,split[a][b];[b]hflip[c];[a][c]xpsnr
+        P split[a][b];[a][b]xpsnr
+        s split[a][b];[b]boxblur=2[c];[a][c]xpsnr=stats_file=@
+        s format=gray,split[a][b];[b]negate[c];[a][c]xpsnr=f=@
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360
+        P split[a][b];[b]scale=240:120:flags=neighbor[c];[a][c]ssim360=ref_projection=e:main_projection=c3x2
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:ref_projection=c3x2:main_projection=c2x3:main_pad=0.02
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:ref_projection=c2x3:main_projection=barrel
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:ref_projection=barrel:main_projection=barrelsplit
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:ref_projection=barrelsplit:ref_stereo=lr:main_stereo=tb
+        P split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:frame_skip_ratio=2:compute_chroma=0
+        P format=yuv420p10le,split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:compute_chroma=1
+        P format=gbrp,split[a][b];[b]hflip[c];[a][c]ssim360=use_tape=1:heatmap_str='x¶1,1,0,2¶2,3,4,5':default_heatmap_width=2:default_heatmap_height=2
+        s split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:stats_file=@
         """);
 }
