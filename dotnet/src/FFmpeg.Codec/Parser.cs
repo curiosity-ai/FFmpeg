@@ -14,6 +14,8 @@ public abstract class Parser
 
     /// <summary>PARSER_FLAG_COMPLETE_FRAMES: inspects one already complete frame and only updates the properties below.</summary>
     public virtual void ParseComplete(ReadOnlySpan<byte> frame) { }
+    /// <summary>Called once after creation with the stream's extradata, when there is any.</summary>
+    public virtual void SetExtraData(ReadOnlySpan<byte> extraData) { }
     /// <summary>Drops buffered data after a seek.</summary>
     public virtual void Reset() { }
 

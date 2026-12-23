@@ -41,6 +41,10 @@ internal sealed class FrameConverter : IDisposable
             if (enc.SampleFormats is { } sf && !sf.Contains(want))
                 want = sf.Contains(want.ToPacked()) ? want.ToPacked() : sf.Contains(want.ToPlanar()) ? want.ToPlanar() : sf[0];
             p.SampleFormat = want;
+            // fftools: bits_per_raw_sample is clipped to the sample size; encoders without AV_CODEC_CAP_VARIABLE_FRAME_SIZE get the
+            // size of the first decoded frame unless -frame_size is given
+            p.BitsPerRawSample = Math.Min(p.BitsPerRawSample, want.BytesPerSample * 8);
+            if (enc.FrameSizeFromInput) p.FrameSize = o.OutputOptions.GetInt("frame_size", f.SampleCount);
         }
         return new(p);
     }

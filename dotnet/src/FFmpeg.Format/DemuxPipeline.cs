@@ -51,6 +51,7 @@ public abstract partial class Demuxer
                 state.ParserChecked = true;
                 state.Parser = ParserRegistry.Create(st.Par.CodecId);
                 if (state.Parser is null) Log.Verbose($"parser not found for codec {CodecDescriptors.GetName(st.Par.CodecId)}, packets or times may be invalid.");
+                else if (st.Par.ExtraData.Length > 0) state.Parser.SetExtraData(st.Par.ExtraData);
             }
             if (state.Parser is { } parser && st.NeedParsing is not (ParseMode.None or ParseMode.Headers))
             {

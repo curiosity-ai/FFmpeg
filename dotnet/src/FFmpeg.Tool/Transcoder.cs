@@ -61,7 +61,9 @@ internal static class Transcoder
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            foreach (var (k, v) in demux.Metadata) mux.Metadata[k] = v;
+            // copy_metadata in ffmpeg_mux_init.c and avformat_write_header drop these global tags
+            foreach (var (k, v) in demux.Metadata)
+                if (k.ToLowerInvariant() is not ("encoder" or "creation_time" or "company_name" or "product_name" or "product_version")) mux.Metadata[k] = v;
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
