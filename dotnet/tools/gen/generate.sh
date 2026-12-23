@@ -26,6 +26,7 @@ gen gen_dnxhd_tables Dnxhd/DnxhdTables.g.cs
 gen gen_dv_tables Dv/DvTables.g.cs
 gen gen_dvenc_tables Dv/DvEncTables.g.cs
 gen gen_snow_tables Snow/SnowTables.g.cs
+gen gen_svq1enc_tables Svq1/Svq1EncTables.g.cs
 gen gen_canopus_tables MiscVideo/CanopusTables.g.cs
 gcc -O1 -w -I"$root" -I"$ref" "$here/gen_probe_tables.c" -o "$ref/gen_probe_tables" "$ref"/libavformat/libavformat.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread
 "$ref/gen_probe_tables" > "$dn/src/FFmpeg.Tool/ProbeTables.g.cs"

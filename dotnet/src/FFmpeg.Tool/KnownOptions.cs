@@ -35,7 +35,7 @@ internal static class KnownOptions
         "qcomp qdiff qsquish quantizer_noise_shaping rc_buf_aggressivity rc_eq rc_init_cplx rc_init_occupancy rc_max_vbv_use rc_min_vbv_use " +
         "rc_qmod_amp rc_qmod_freq sc_threshold scan_offset scplx_mask seq_disp_ext seq_end skip_cmp skip_exp skip_factor skip_threshold " +
         "structured_slices subcmp subq tcplx_mask timecode_frame_start umv video_format " +
-        "iterative_dia_size memc_only no_bitstream refs " +
+        "iterative_dia_size memc_only motion-est no_bitstream refs " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd").Split(' ')];
 
     public static bool Contains(string name) => s_names.Contains(name);
