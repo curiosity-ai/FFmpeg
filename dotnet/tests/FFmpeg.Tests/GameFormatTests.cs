@@ -104,7 +104,10 @@ public class GameFormatTests
     public void Fate(string sample)
     {
         AssertSame(Reference.Fate(sample), "-c copy -f framecrc");
-        AssertSame(Reference.Fate(sample), "-f framecrc");
+        // C decodes every stream in a thread of its own: which of two packets with equal timestamps comes first varies from run to run
+        Assert.Equal(ByStream(Ref(Reference.Fate(sample), "-f framecrc")), ByStream(Net(Reference.Fate(sample), "-f framecrc")));
+
+        static string ByStream(byte[] output) => string.Join('\n', System.Text.Encoding.Latin1.GetString(output).Split('\n').OrderBy(static l => l.Split(',')[0], StringComparer.Ordinal));
     }
 
     /// <summary>Files with streams that are float, without a decoder here, or in an order that depends on the threads of C: packets only.</summary>
