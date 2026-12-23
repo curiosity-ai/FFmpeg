@@ -56,6 +56,12 @@ namespace FFmpeg.Codec
 {
     internal static partial class Registration
     {
+        static partial void RegisterVpx()
+        {
+            CodecRegistry.Add(new DecoderInfo("vp7", CodecId.Vp7, static (p, o) => new Vpx.Vp8Decoder(p, o, vp7: true)));
+            CodecRegistry.Add(new DecoderInfo("vp8", CodecId.Vp8, static (p, o) => new Vpx.Vp8Decoder(p, o)));
+        }
+
         static partial void ParseVpx()
         {
             ParserRegistry.Add(CodecId.Vp8, static () => new Vpx.Vp8Parser());
