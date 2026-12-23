@@ -46,3 +46,4 @@ patch('fitsenc', p={'void *value, int *lines_written': 'double value, int *lines
 patch('webpenc', p={'w->last_pkt = ffformatcontext(s)->pkt;': 'w->last_pkt = av_packet_alloc();'})
 patch('fitsdec', p={'avcl': 'log_ctx'})
 patch('jpegxl_anim_dec', p={'int copied = 0, ret;': 'int copied[1] = { 0 }, ret;', 'int copied = 0;': 'int copied[1] = { 0 };', '&copied': 'copied', '|| copied <= 0': '|| copied[0] <= 0', '+= copied;': '+= copied[0];', 'header(buffer, copied,': 'header(buffer, copied[0],'})
+MODULES['Fits'] = dict(src=['libavcodec/fits.c', 'libavcodec/fitsdec.c'], patch={'avcl': 'log_ctx', 'ptr8, &metadata)': 'ptr8, NULL)', 'p->metadata = NULL;': '', 'fits_read_header(avctx, &ptr8, &header, end, &p->metadata)': 'fits_read_header(avctx, &ptr8, &header, end, NULL)'})
