@@ -1181,4 +1181,47 @@ public class VideoFilterTests
         }
         finally { File.Delete(file); }
     }
+
+    [Fact]
+    public void Denoisers() => Run("""
+        hqdn3d
+        hqdn3d=10:2:20:3
+        odd hqdn3d=1.5
+        format=yuv420p10le,hqdn3d
+        format=yuv422p16le,hqdn3d=8
+        hqdn3d=enable=between(n\,3\,6)
+        nlmeans=r=5
+        nlmeans=s=8:p=3:r=7:pc=5:rc=3
+        odd nlmeans=s=3:p=4:r=9
+        trim=end_frame=2,scale=20:14,nlmeans=r=31:p=9
+        format=gbrp,nlmeans=r=3:s=30
+        cas
+        cas=0.7
+        odd cas=1:planes=1
+        format=yuv420p10le,cas=0.4
+        format=gbrp16le,cas=0.9
+        fillborders=30:20:30:20:fixed:black,setrange=pc,negate,negate,cas=1
+        deband
+        deband=0.1:0.05:0.2
+        odd deband=range=-20:direction=-1:blur=0:1thr=0.1
+        format=yuv444p,deband=coupling=1:1thr=0.2:2thr=0.3:3thr=0.3
+        format=yuv420p10le,deband=r=40:b=0
+        format=gbrp12le,deband=c=1:b=0:1thr=0.1:2thr=0.1:3thr=0.1
+        format=yuva420p,deband=4thr=0.5
+        deblock
+        deblock=filter=weak:block=4
+        deblock=alpha=0.5:beta=0.4:gamma=0.4:delta=0.4
+        deblock=alpha=1:beta=1:gamma=1:delta=1:planes=1:block=5
+        scale=162:123,deblock=filter=weak:block=9:alpha=0.3:beta=0.3
+        format=yuv422p10le,deblock=alpha=0.2:beta=0.2:gamma=0.2:delta=0.2
+        format=gbrp16le,deblock=filter=weak:alpha=0.2:beta=0.2:gamma=0.2
+        median
+        median=radius=5:radiusV=2:percentile=0.2
+        odd median=radius=127
+        odd median=percentile=1:planes=5
+        median=percentile=0
+        format=yuv420p10le,median=3
+        format=gray16le,median=2
+        format=gbrp9le,trim=end_frame=2,median=7
+        """);
 }
