@@ -56,6 +56,8 @@ public sealed class AResampleFilter : Filter
     private ResampleFilter? _swr;
     private readonly Queue<Frame> _queue = new();
     private readonly Stack<Frame> _free = new();
+    /// <summary>The start of the last frame; as in C it is also the time of the end of the stream.</summary>
+    private long _last;
 
     public AResampleFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
 
@@ -100,6 +102,7 @@ public sealed class AResampleFilter : Filter
         if (_free.Count == 0) _free.Push(Graph.NewFrame());
         _swr!.Send(f, In.TimeBase, _queue);
         Graph.Recycle(f);
+        if (_queue.TryPeek(out var o) && o.Pts != FFConst.NoPts) _last = o.Pts;
         Forward();
     }
 
@@ -107,7 +110,7 @@ public sealed class AResampleFilter : Filter
     {
         _swr!.SendEof(_queue);
         Forward();
-        SendEof(0, Rescale(pts, In.TimeBase, Out.TimeBase));
+        SendEof(0, _last);
     }
 
     public override void Dispose() => _swr?.Dispose();

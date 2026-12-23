@@ -66,7 +66,14 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
   - Demuxers allocate 110-380 B per packet
 - [x] SwScale: 114,652 format conversions identical, 8 differ (gbrpNle to/from gbrapNle, where C copies half of each row); upscaling to 4K 0.84x C,
   with and without AVX-512
-- [~] Filters: first ~75 of 477, byte-identical, 0.2-1.4x C. The rest is wave 4
+- [x] Audio filters, audio sources, audio visualisers and the shared f_* filters: all of the C build. Byte-identical, except
+  - identical to C -cpuflags 0 only (port vs default C, SNR): superequalizer 130-135 dB, afftdn 141-144, afir 136-174, aiir/firequalizer >= 118,
+    surround 67 (as C against itself), sinc phase=0/100 39/25 (C differs from itself too); showwaves/showspectrum/showcqt +-1 per pixel
+  - arnndn 128-147 dB; showspectrum of 5.1 float with mode=separate and an FFT that is no power of 2: +-1, also against scalar C. Open
+  - graphmonitor counts queues differently in graphs with splits; hue ignores run-time commands
+  - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
+  - Speed: at most 2.0x; slowest afir minp=1024 1.95, agraphmonitor 1.92, adecorrelate 1.83
+- [~] Video filters: ~75, byte-identical, 0.2-1.4x C. The rest is in work
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
   - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked

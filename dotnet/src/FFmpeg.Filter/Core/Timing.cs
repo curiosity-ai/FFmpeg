@@ -137,6 +137,14 @@ public sealed class SetPtsFilter : Filter
         _v[5] = _v[6] = _v[7] = _v[8] = _v[11] = _v[12] = _v[20] = double.NaN;
     }
 
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd != "expr") return false;
+        _expr = Expr.Parse(arg, s_vars);
+        _v[20] = double.NaN;
+        return true;
+    }
+
     private static double Now => (DateTime.UtcNow - DateTime.UnixEpoch).TotalMicroseconds;
 
     protected internal override void ConfigureInput(Link l)
