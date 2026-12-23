@@ -116,36 +116,141 @@ internal static class LosslessDsp
         for (; i < dst.Length; i++) dst[i] = left[i & 3] += src[i];
     }
 
-    /// <summary>add_median_pred.</summary>
+    /// <summary>
+    /// add_median_pred. Every pixel depends on the one before it, so the loop runs one pixel at a time in lane 0 of vector registers,
+    /// where minimum and maximum need no branches; the other operands are shifted down from 8 byte groups.
+    /// </summary>
     public static void AddMedian(Span<byte> dst, ReadOnlySpan<byte> top, ReadOnlySpan<byte> diff, ref byte left, ref byte leftTop)
     {
+        int n = dst.Length, i = 0;
+        if (n == 0) return;
+        top = top[..n];
+        diff = diff[..n];
+        byte lastTop = top[n - 1];
         int l = left, lt = leftTop;
-        top = top[..dst.Length];
-        diff = diff[..dst.Length];
-        for (int i = 0; i < dst.Length; i++)
+        if (n > 16)
+        {
+            // the first pixel needs leftTop
+            l = (byte)(MathUtil.MidPred(l, top[0], (byte)(l + top[0] - lt)) + diff[0]);
+            dst[0] = (byte)l;
+            var lv = Vector128.CreateScalar((byte)l);
+            for (i = 1; i + 8 <= n; i += 8)
+            {
+                var t = Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(top.Slice(i, 8)));
+                var g = (t.AsByte() - Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(top.Slice(i - 1, 8))).AsByte()).AsUInt64();
+                var d = Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(diff.Slice(i, 8)));
+                var o = dst.Slice(i, 8);
+                for (int k = 0; k < o.Length; k++)
+                {
+                    var tb = t.AsByte();
+                    lv = Vector128.Max(Vector128.Min(lv, tb), Vector128.Min(Vector128.Max(lv, tb), lv + g.AsByte())) + d.AsByte();
+                    o[k] = lv.ToScalar();
+                    t >>= 8;
+                    g >>= 8;
+                    d >>= 8;
+                }
+            }
+            (l, lt) = (dst[i - 1], top[i - 1]);
+        }
+        for (; i < n; i++)
         {
             int t = top[i];
             l = (byte)(MathUtil.MidPred(l, t, (byte)(l + t - lt)) + diff[i]);
             lt = t;
             dst[i] = (byte)l;
         }
-        (left, leftTop) = ((byte)l, (byte)lt);
+        (left, leftTop) = ((byte)l, lastTop);
     }
 
-    /// <summary>add_hfyu_median_pred_int16 (gradientMask = mask) and magicyuv_median_pred16 (gradientMask = -1).</summary>
-    public static void AddMedian(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> diff, int mask, int gradientMask, ref ushort left, ref ushort leftTop)
+    /// <summary>add_lag_median_prediction: unlike above the gradient is not reduced modulo 256. dst holds the differences.</summary>
+    public static void AddMedianWide(Span<byte> dst, ReadOnlySpan<byte> top, int l, int lt)
     {
+        int n = dst.Length, i = 0;
+        if (n == 0) return;
+        top = top[..n];
+        if (n > 16)
+        {
+            l = (byte)(MathUtil.MidPred(l, top[0], l + top[0] - lt) + dst[0]);
+            dst[0] = (byte)l;
+            var lv = Vector128.CreateScalar((short)l);
+            var mask = Vector128.CreateScalar((short)255);
+            for (i = 1; i + 4 <= n; i += 4)
+            {
+                var t = Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(top.Slice(i, 4))).AsByte()).AsUInt64();
+                var g = (t.AsInt16() - Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(top.Slice(i - 1, 4))).AsByte()).AsInt16()).AsUInt64();
+                var o = dst.Slice(i, 4);
+                var d = Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(o)).AsByte()).AsUInt64();
+                for (int k = 0; k < o.Length; k++)
+                {
+                    var tb = t.AsInt16();
+                    lv = (Vector128.Max(Vector128.Min(lv, tb), Vector128.Min(Vector128.Max(lv, tb), lv + g.AsInt16())) + d.AsInt16()) & mask;
+                    o[k] = (byte)lv.ToScalar();
+                    t >>= 16;
+                    g >>= 16;
+                    d >>= 16;
+                }
+            }
+            (l, lt) = (dst[i - 1], top[i - 1]);
+        }
+        for (; i < n; i++)
+        {
+            int t = top[i];
+            l = (byte)(MathUtil.MidPred(l, t, l + t - lt) + dst[i]);
+            lt = t;
+            dst[i] = (byte)l;
+        }
+    }
+
+    /// <summary>add_hfyu_median_pred_int16 (wrap: the gradient is reduced by the mask) and magicyuv_median_pred16 (not wrapped, at most 14 bit).</summary>
+    public static void AddMedian(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> diff, ushort mask, bool wrap, ref ushort left, ref ushort leftTop)
+    {
+        int n = dst.Length, i = 0;
+        if (n == 0) return;
+        top = top[..n];
+        diff = diff[..n];
+        int gradientMask = wrap ? mask : -1;
+        ushort lastTop = top[n - 1];
         int l = left, lt = leftTop;
-        top = top[..dst.Length];
-        diff = diff[..dst.Length];
-        for (int i = 0; i < dst.Length; i++)
+        if (n > 8)
+        {
+            l = (MathUtil.MidPred(l, top[0], (l + top[0] - lt) & gradientMask) + diff[0]) & mask;
+            dst[0] = (ushort)l;
+            var m = Vector128.Create(mask);
+            // without wrapping the gradient may be negative: adding a bias to all operands keeps the comparisons unsigned
+            var bias = Vector128.Create(wrap ? (ushort)0 : (ushort)0x4000);
+            var gm = wrap ? m : Vector128<ushort>.AllBitsSet;
+            var lv = Vector128.CreateScalar((ushort)l);
+            for (i = 1; i + 8 <= n; i += 8)
+            {
+                var tv = Vector128.Create(top.Slice(i, 8));
+                var gv = tv - Vector128.Create(top.Slice(i - 1, 8));
+                var dv = Vector128.Create(diff.Slice(i, 8));
+                tv += bias;
+                var (t1, g1, d1) = (High(tv), High(gv), High(dv));
+                var o = dst.Slice(i, 8);
+                for (int k = 0; k < o.Length; k++)
+                {
+                    if (k == 4) (tv, gv, dv) = (t1, g1, d1);
+                    var a = lv + bias;
+                    lv = (Vector128.Max(Vector128.Min(a, tv), Vector128.Min(Vector128.Max(a, tv), (a + gv) & gm)) - bias + dv) & m;
+                    o[k] = lv.ToScalar();
+                    tv = (tv.AsUInt64() >> 16).AsUInt16();
+                    gv = (gv.AsUInt64() >> 16).AsUInt16();
+                    dv = (dv.AsUInt64() >> 16).AsUInt16();
+                }
+            }
+            (l, lt) = (dst[i - 1], top[i - 1]);
+        }
+        for (; i < n; i++)
         {
             int t = top[i];
             l = (MathUtil.MidPred(l, t, (l + t - lt) & gradientMask) + diff[i]) & mask;
             lt = t;
             dst[i] = (ushort)l;
         }
-        (left, leftTop) = ((ushort)l, (ushort)lt);
+        (left, leftTop) = ((ushort)l, lastTop);
+
+        static Vector128<ushort> High(Vector128<ushort> v) => Vector128.CreateScalar(v.AsUInt64().GetElement(1)).AsUInt16();
     }
 
     /// <summary>add_gradient_pred with explicit left and top-left neighbours. scratch holds one row.</summary>

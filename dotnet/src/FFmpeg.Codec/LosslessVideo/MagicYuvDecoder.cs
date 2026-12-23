@@ -237,7 +237,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
             if (y < up) LosslessDsp.AddLeft(dst, diff, mask, 0);
             else if (pred == PredLeft) LosslessDsp.AddLeft(dst, diff, mask, top[0]);
             else if (pred == PredGradient) LosslessDsp.AddGradient(dst, top, diff, k.Scratch16, mask);
-            else LosslessDsp.AddMedian(dst, top, diff, mask, -1, ref left, ref leftTop);
+            else LosslessDsp.AddMedian(dst, top, diff, mask, false, ref left, ref leftTop);
             LosslessDsp.Store(dst, row);
         }
     }

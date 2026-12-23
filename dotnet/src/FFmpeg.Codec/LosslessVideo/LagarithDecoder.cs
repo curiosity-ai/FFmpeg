@@ -420,23 +420,10 @@ public sealed class LagarithDecoder(CodecParameters par, CodecOptions o) : Decod
             {
                 byte left = top[^1], leftTop = i > 1 ? top2[^1] : fmt == PixelFormat.Yuv420p ? top[0] : left;
                 if (yuy2) LosslessDsp.AddMedian(row, top, row, ref left, ref leftTop);
-                else AddMedian(row, top, left, leftTop);
+                else LosslessDsp.AddMedianWide(row, top, left, leftTop);
             }
             top2 = top;
             top = row;
-        }
-    }
-
-    /// <summary>add_lag_median_prediction: unlike HuffYUV the gradient is not reduced modulo 256.</summary>
-    private static void AddMedian(Span<byte> dst, ReadOnlySpan<byte> top, int l, int lt)
-    {
-        top = top[..dst.Length];
-        for (int i = 0; i < dst.Length; i++)
-        {
-            int t = top[i];
-            l = (byte)(MathUtil.MidPred(l, t, l + t - lt) + dst[i]);
-            lt = t;
-            dst[i] = (byte)l;
         }
     }
 }
