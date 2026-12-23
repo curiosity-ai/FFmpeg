@@ -10,10 +10,4 @@ check lcevc/*.mp4 * LCEVC tracks (lvc1) and the LCEVC parser not ported
 check lcevc/L_VVC* * VVC parser not ported: size, access units and timestamps are missing
 check lcevc/*_dualTrack.ts * LCEVC parser not ported: the second track has no access units
 check mkv/hdr10_plus_vp9_sample.webm * HDR10+ dynamic metadata not ported
-check mov/mixed_two_mdats.mp4 * HEIF items (iloc, iinf) not ported: the still picture track is missing
-check mov/*encrypted* * common encryption (sinf, tenc, senc) not ported
-check mov/mov-piff-cenc-hybrid.mp4 * common encryption (sinf, tenc, senc) not ported
-check mov/mpegh_layout16.mp4 remux.mp4 MPEG-H (mhaC) in the MP4 muxer not ported
-check mpegh3da/* remux.mp4 MPEG-H (mhaC) in the MP4 muxer not ported
-check mov/uncv-* * uncompressed video sample entry (uncv, ISO/IEC 23001-17) not ported
 check mpeg4/mpeg4_sstp_dpcm.m4v * MPEG-4 studio profile not ported

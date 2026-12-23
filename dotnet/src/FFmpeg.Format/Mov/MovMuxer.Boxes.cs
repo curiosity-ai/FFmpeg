@@ -720,7 +720,37 @@ internal sealed partial class MovMuxer
         }
         if (_mode == Mode.Psp) WriteUuidUsmt(pb);
         else if (_mode != Mode.Avif) WriteMovieUdta(pb);
+        foreach (var st in Streams) WritePssh(pb, st);
         End(pb, pos);
+    }
+
+    /// <summary>mov_write_pssh_tag: the AV_PKT_DATA_ENCRYPTION_INIT_INFO side data, a count followed by blocks of four sizes and their data.</summary>
+    private static void WritePssh(IOWriter pb, MediaStream st)
+    {
+        int index = st.Par.SideData.FindIndex(static s => s.Type == (int)PacketSideDataType.EncryptionInitInfo);
+        if (index < 0) return;
+        var d = st.Par.SideData[index].Data.AsSpan();
+        int count = d.Length >= 4 ? BinaryPrimitives.ReadInt32BigEndian(d) : 0;
+        d = d[Math.Min(4, d.Length)..];
+        for (; count > 0 && d.Length >= 16; count--)
+        {
+            int system = BinaryPrimitives.ReadInt32BigEndian(d), keys = BinaryPrimitives.ReadInt32BigEndian(d[4..]), key = BinaryPrimitives.ReadInt32BigEndian(d[8..]),
+                size = BinaryPrimitives.ReadInt32BigEndian(d[12..]);
+            d = d[16..];
+            long total = (long)system + (long)keys * key + size;
+            if ((system | keys | key | size) < 0 || total > d.Length) return;
+            var info = d[..(int)total];
+            d = d[(int)total..];
+            if (size == 0 && keys == 0) continue;
+            long pos = Begin(pb, "pssh");
+            pb.WriteU32BE(1 << 24);
+            pb.Write(info[..system]);
+            pb.WriteU32BE((uint)keys);
+            pb.Write(info[system..^size]);
+            pb.WriteU32BE((uint)size);
+            pb.Write(info[^size..]);
+            End(pb, pos);
+        }
     }
 
     private void WriteIods(IOWriter pb)

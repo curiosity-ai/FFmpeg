@@ -26,7 +26,7 @@ internal sealed class ParserContext(Parser parser)
     private long _curOffset, _flagsStart;
     private PacketFlags _lastFlags;
     public long FrameOffset, NextFrameOffset;
-    public long Pts = FFConst.NoPts, Dts = FFConst.NoPts, Pos = -1, Offset;
+    public long Pts, Dts, Pos = -1, Offset;
 
     /// <summary>cur_frame_offset[cur_frame_start_index].</summary>
     public long PacketOffset => _slots[_start].Offset;

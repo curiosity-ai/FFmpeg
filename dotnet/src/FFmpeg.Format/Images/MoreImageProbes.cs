@@ -15,37 +15,40 @@ internal static class MoreImageProbes
     private static int BE16(ReadOnlySpan<byte> d, int i) => d.Length >= i + 2 ? BinaryPrimitives.ReadUInt16BigEndian(d[i..]) : 0;
     private static int LE16(ReadOnlySpan<byte> d, int i) => d.Length >= i + 2 ? BinaryPrimitives.ReadUInt16LittleEndian(d[i..]) : 0;
 
+    /// <summary>In the order of the C table; Image2Demuxer uses it for single files.</summary>
+    public static readonly (string Name, CodecId Id, Func<ReadOnlySpan<byte>, int> Probe)[] Pipes =
+    [
+        ("cri", CodecId.Cri, static d => LE(d, 0) == 1 && LE(d, 4) == 4 && d[8..].StartsWith("DVCC"u8) ? Max - 1 : 0),
+        ("dds", CodecId.Dds, static d => BE(d, 0) == 0x44445320 && BE(d, 4) == 0x7c000000 && LE(d, 8) != 0 && LE(d, 12) != 0 ? Max - 1 : 0),
+        ("dpx", CodecId.Dpx, Dpx),
+        ("exr", CodecId.Exr, static d => LE(d, 0) == 20000630 ? Ext + 1 : 0),
+        ("gem", CodecId.Gem, Gem),
+        ("hdr", CodecId.Hdr, static d => d.StartsWith("#?RADIANCE\n"u8) || d.StartsWith("#?RGBE\n"u8) ? Max : 0),
+        ("j2k", CodecId.Jpeg2000, static d => BE(d, 0) == 0xc && BE(d, 4) == 0x6a502020 || BE(d, 0) == 0xff4fff51 ? Ext + 1 : 0),
+        ("jpegxs", CodecId.Jpegxs, static d => BE(d, 0) == 0xff10ff50 ? Ext + 1 : 0),
+        ("jpegxl", CodecId.Jpegxl, static d => BE(d, 0) == 0xc && BE(d, 4) == 0x4a584c20 ? Ext + 1 : 0), // the header of a raw stream is not parsed
+        ("pcx", CodecId.Pcx, Pcx),
+        ("pgx", CodecId.Pgx, static d => d.StartsWith("PG ML "u8) ? Ext + 1 : 0),
+        ("photocd", CodecId.Photocd, static d => d.StartsWith("PCD_OPA"u8) || d.Length >= 0x807 && d[0x800..].StartsWith("PCD_IPI"u8) ? Max - 1 : 0),
+        ("pictor", CodecId.Pictor, static d => LE16(d, 0) == 0x1234 ? Ext / 4 : 0),
+        ("psd", CodecId.Psd, static d => !d.StartsWith("8BPS\0\u0001"u8) ? 0 :
+            Ext + 2 + (LE(d, 6) == 0 && LE16(d, 10) == 0 ? 1 : 0) + (BE16(d, 24) is <= 9 and not (5 or 6) ? 1 : 0)),
+        ("rw2", CodecId.Rw2, static d => BE(d, 0) == 0x49495500 && LE(d, 4) >= 8 ? Max : 0),
+        ("sgi", CodecId.Sgi, static d => BE16(d, 0) == 474 && d.Length > 6 && d[2] < 2 && d[3] is 1 or 2 or 3 && BE16(d, 4) is >= 1 and <= 7 ? Ext + 1 : 0),
+        ("sunrast", CodecId.Sunrast, static d => BE(d, 0) == 0x59a66a95 ? Ext + 1 : 0),
+        ("svg", CodecId.Svg, Svg),
+        ("vbn", CodecId.Vbn, static d => LE(d, 0) == 0x900df11e && LE(d, 4) == 3 && LE(d, 8) == 4 ? Max - 1 : 0),
+        ("xbm", CodecId.Xbm, static d => d.StartsWith("/* XBM X10 format */"u8) ? Max : d.StartsWith("#define"u8) ? Max - 1 : 0),
+        ("xpm", CodecId.Xpm, static d => d.StartsWith("/* XPM */"u8) ? Max - 1 : 0),
+        ("xwd", CodecId.Xwd, Xwd),
+    ];
+
     public static void Register()
     {
-        Add("cri", CodecId.Cri, static d => LE(d, 0) == 1 && LE(d, 4) == 4 && d[8..].StartsWith("DVCC"u8) ? Max - 1 : 0);
-        Add("dds", CodecId.Dds, static d => BE(d, 0) == 0x44445320 && BE(d, 4) == 0x7c000000 && LE(d, 8) != 0 && LE(d, 12) != 0 ? Max - 1 : 0);
-        Add("dpx", CodecId.Dpx, Dpx);
-        Add("exr", CodecId.Exr, static d => LE(d, 0) == 20000630 ? Ext + 1 : 0);
-        Add("gem", CodecId.Gem, Gem);
-        Add("hdr", CodecId.Hdr, static d => d.StartsWith("#?RADIANCE\n"u8) || d.StartsWith("#?RGBE\n"u8) ? Max : 0);
-        Add("j2k", CodecId.Jpeg2000, static d => BE(d, 0) == 0xc && BE(d, 4) == 0x6a502020 || BE(d, 0) == 0xff4fff51 ? Ext + 1 : 0);
-        Add("jpegxs", CodecId.Jpegxs, static d => BE(d, 0) == 0xff10ff50 ? Ext + 1 : 0);
-        Add("jpegxl", CodecId.Jpegxl, static d => BE(d, 0) == 0xc && BE(d, 4) == 0x4a584c20 ? Ext + 1 : 0); // the header of a raw stream is not parsed
-        Add("pcx", CodecId.Pcx, Pcx);
-        Add("pgx", CodecId.Pgx, static d => d.StartsWith("PG ML "u8) ? Ext + 1 : 0);
-        Add("photocd", CodecId.Photocd, static d => d.StartsWith("PCD_OPA"u8) || d.Length >= 0x807 && d[0x800..].StartsWith("PCD_IPI"u8) ? Max - 1 : 0);
-        Add("pictor", CodecId.Pictor, static d => LE16(d, 0) == 0x1234 ? Ext / 4 : 0);
-        Add("psd", CodecId.Psd, static d => !d.StartsWith("8BPS\0\u0001"u8) ? 0 :
-            Ext + 2 + (LE(d, 6) == 0 && LE16(d, 10) == 0 ? 1 : 0) + (BE16(d, 24) is <= 9 and not (5 or 6) ? 1 : 0));
-        Add("rw2", CodecId.Rw2, static d => BE(d, 0) == 0x49495500 && LE(d, 4) >= 8 ? Max : 0);
-        Add("sgi", CodecId.Sgi, static d => BE16(d, 0) == 474 && d.Length > 6 && d[2] < 2 && d[3] is 1 or 2 or 3 && BE16(d, 4) is >= 1 and <= 7 ? Ext + 1 : 0);
-        Add("sunrast", CodecId.Sunrast, static d => BE(d, 0) == 0x59a66a95 ? Ext + 1 : 0);
-        Add("svg", CodecId.Svg, Svg);
-        Add("vbn", CodecId.Vbn, static d => LE(d, 0) == 0x900df11e && LE(d, 4) == 3 && LE(d, 8) == 4 ? Max - 1 : 0);
-        Add("xbm", CodecId.Xbm, static d => d.StartsWith("/* XBM X10 format */"u8) ? Max : d.StartsWith("#define"u8) ? Max - 1 : 0);
-        Add("xpm", CodecId.Xpm, static d => d.StartsWith("/* XPM */"u8) ? Max - 1 : 0);
-        Add("xwd", CodecId.Xwd, Xwd);
+        foreach (var (name, id, probe) in Pipes) FormatRegistry.Add(new DemuxerInfo(name + "_pipe", "", probe, () => new Image2Demuxer(true, id)));
         FormatRegistry.Add(new DemuxerInfo("alias_pix", "", AliasPix, static () => new Image2Demuxer(true, CodecId.Alias_pix)));
         FormatRegistry.Add(new DemuxerInfo("brender_pix", "", BrenderPix, static () => new Image2Demuxer(true, CodecId.Brender_pix)));
     }
-
-    private static void Add(string name, CodecId id, Func<ReadOnlySpan<byte>, int> probe) =>
-        FormatRegistry.Add(new DemuxerInfo(name + "_pipe", "", probe, () => new Image2Demuxer(true, id)));
 
     private static int Dpx(ReadOnlySpan<byte> d)
     {
