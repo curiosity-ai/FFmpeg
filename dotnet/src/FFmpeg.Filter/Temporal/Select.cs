@@ -124,7 +124,7 @@ public sealed class ThumbnailFilter : VideoFilter
         for (int i = 0; i < _frames.Count; i++) if (i != best) Graph.Recycle(_frames[i]);
         _n += _frames.Count;
         _frames.Clear();
-        if (_level == 32 && WantInfo) Info($"frame id #{best} (pts_time={G(f.Pts * In.TimeBase.ToDouble())}) selected from a set of {_n} images");
+        if (_level == 32 && WantInfo) Info($"frame id #{best} (pts_time={CFloat(f.Pts * In.TimeBase.ToDouble())}) selected from a set of {_n} images");
         _n = 0;
         Send(0, f);
     }

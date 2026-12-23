@@ -98,7 +98,7 @@ public sealed class SitiFilter : VideoFilter
 
     public override void Dispose()
     {
-        if (_count > 0 && Options.B("print_summary"))
+        if (Options.B("print_summary"))
             Info($"SITI Summary:\nTotal frames: {_count}\n\nSpatial Information:\nAverage: {CFloat(_sumSi / _count)}\nMax: {CFloat(_maxSi)}\nMin: {CFloat(_minSi)}\n\nTemporal Information:\nAverage: {CFloat(_sumTi / _count)}\nMax: {CFloat(_maxTi)}\nMin: {CFloat(_minTi)}");
         _count = 0;
     }

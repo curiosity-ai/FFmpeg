@@ -166,12 +166,14 @@ public sealed class Ssim360Filter : CompareFilter
             if (n < 1) continue;
             SsimSums.End(_a, _b, n, Max[0], _row);
             var d = _density.AsSpan(_densityW * (int)((double)y / height * _densityH), _densityW);
+            double row = 0;
             for (int i = 0; i < n; i++)
             {
                 double weight = d[(int)((0.5 + i) / n * d.Length)];
-                score += weight * _row[i];
+                row += weight * _row[i];
                 total += weight;
             }
+            score += row;
         }
         return score / total;
     }

@@ -21,6 +21,17 @@ public class FilterLogTests
     }
 
 
+    [Fact]
+    public void VideoReports()
+    {
+        string video = Reference.Media("filter_log.y4m", "-f lavfi -i testsrc2=s=192x112:r=25:d=0.8 -pix_fmt yuv420p");
+        var bad = new List<string>();
+        foreach (var l in VideoList.Split('\n'))
+            try { Assert.True(SameLog(video, l), "no log"); }
+            catch (Exception e) { bad.Add($"{l}: {e.Message}"); }
+        Assert.True(bad.Count == 0, string.Join("\n", bad.Take(20)));
+    }
+
     /// <summary>No file, no endless source and no damaged command time may do worse than an <see cref="Util.FFmpegException"/>.</summary>
     [Fact]
     public void MalformedGraphs()
@@ -36,6 +47,61 @@ public class FilterLogTests
         }
         finally { Util.Log.Sink = sink; }
     }
+
+    internal const string VideoList = """
+        split[a][b];[b]trim=start=0.3[c];[a][c]signature=nb_inputs=2:detectmode=full
+        split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=N,crop=iw-4:ih-2,scale=120:90[c];[a][c]signature=nb_inputs=2:detectmode=full
+        split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=N,trim=start_frame=30[c];[a][c]signature=nb_inputs=2:detectmode=fast
+        split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=2*N[c];[a][c]signature=nb_inputs=2:detectmode=full:th_di=20
+        split[a][b];[b]hue=s=0,negate[c];[a][c]signature=nb_inputs=2:detectmode=full
+        colordetect
+        vfrdet
+        telecine
+        blockdetect
+        blurdetect
+        showinfo
+        showinfo=checksum=0
+        cropdetect
+        cropdetect=reset=1:skip=0:limit=100
+        siti=print_summary=1
+        format=gray,showinfo
+        format=pal8,showinfo
+        idet
+        freezedetect=n=1:d=0.1
+        blackdetect=d=0:pic_th=0.1:pix_th=0.9
+        blackframe=0:255
+        thumbnail=4
+        split,psnr
+        split,ssim
+        split,vif
+        split,msad
+        split,identity
+        split,corr
+        split,xpsnr
+        split,ssim360
+        vmafmotion
+        bbox
+        detelecine,hflip
+        separatefields,showinfo
+        telecine=pattern=2332:first_field=bottom
+        format=gray10,showinfo
+        split[a][b];[b]boxblur[c];[a][c]ssim360=ref_projection=equirect:use_tape=1
+        split[a][b];[b]boxblur=1:1[c];[a][c]ssim360
+        mestimate,cropdetect=mode=mvedges
+        mestimate=method=esa,cropdetect=mode=mvedges:skip=0:mv_threshold=1
+        split[a][b];[b]boxblur[c];[a][c]psnr
+        split[a][b];[b]boxblur[c];[a][c]ssim
+        split[a][b];[b]boxblur[c];[a][c]vif
+        split[a][b];[b]boxblur[c];[a][c]msad
+        split[a][b];[b]boxblur[c];[a][c]identity
+        split[a][b];[b]boxblur[c];[a][c]corr
+        split[a][b];[b]boxblur[c];[a][c]xpsnr
+        format=gbrp10,split[a][b];[b]negate[c];[a][c]psnr
+        format=gbrp,split[a][b];[b]negate[c];[a][c]ssim
+        colordetect=mode=color_range
+        idet=analyze_interlaced_flag=1
+        interlace,idet
+        """;
 
     internal const string LogList = """
         volumedetect

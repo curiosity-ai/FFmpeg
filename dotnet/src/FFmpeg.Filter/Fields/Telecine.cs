@@ -260,6 +260,7 @@ public sealed class TelecineFilter : PulldownFilter
         base.Init();
         PtsFactor = new(2 * Digits, Sum);
         if (Sum == 0) throw Invalid("empty pattern");
+        Info($"Telecine pattern {Pattern} yields up to {(MaxDigit + 1) / 2} frames per frame, pts advance factor: {PtsFactor.Num}/{PtsFactor.Den}");
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -306,8 +307,7 @@ public sealed class DetelecineFilter : PulldownFilter
         PtsFactor = new(Sum, 2 * Digits);
         int start = Options.I("start_frame");
         if (start >= Sum) throw FFmpegException.InvalidData("Provided start_frame is too big.");
-        if (start == 0) return;
-        for (int fields = 0; Pos < Pattern.Length;)
+        for (int fields = 0; start != 0 && Pos < Pattern.Length;)
         {
             fields += Pattern[Pos++] - '0';
             if (fields >= 2 * start)
@@ -316,6 +316,7 @@ public sealed class DetelecineFilter : PulldownFilter
                 break;
             }
         }
+        Info($"Detelecine pattern {Pattern} removes up to {(MaxDigit + 1) / 2} frames per frame, pts advance factor: {PtsFactor.Num}/{PtsFactor.Den}");
     }
 
     private int NextLength(int len)
