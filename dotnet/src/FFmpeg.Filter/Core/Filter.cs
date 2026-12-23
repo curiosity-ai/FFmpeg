@@ -209,3 +209,24 @@ public abstract class Filter : IDisposable
 
     public virtual void Dispose() { }
 }
+
+/// <summary>A filter without inputs that produces one frame per request.</summary>
+public abstract class SourceFilter : Filter
+{
+    private bool _busy;
+
+    /// <summary>Sends one frame or the end of the stream.</summary>
+    protected abstract void Produce();
+
+    /// <summary>Never re-entered: a frame must reach all branches of the graph before the next one starts.</summary>
+    protected internal sealed override bool Request()
+    {
+        if (_busy || AllOutputsDone) return false;
+        _busy = true;
+        try { Produce(); }
+        finally { _busy = false; }
+        return true;
+    }
+
+    protected override void OnFrame(int pad, Frame f) => throw new InvalidOperationException();
+}

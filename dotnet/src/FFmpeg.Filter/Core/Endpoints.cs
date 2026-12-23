@@ -118,5 +118,12 @@ public sealed class BufferSink : Filter
         return TryReceive(f);
     }
 
+    /// <summary>The next frame, which stays queued; null at the end.</summary>
+    public Frame? Peek()
+    {
+        while (_queue.Count == 0 && !Finished) if (!base.Request()) break;
+        return _queue.TryPeek(out var f) ? f : null;
+    }
+
     public override void Dispose() { while (_queue.TryDequeue(out var f)) f.Dispose(); }
 }

@@ -7,39 +7,22 @@ using FFmpeg.Util;
 namespace FFmpeg.Tool;
 
 /// <summary>Audio half of <see cref="FrameConverter"/>: chooses the encoder input format like the C filter graph and converts to it with aresample.</summary>
-internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout layout, ResamplerOptions options, bool force) : IDisposable
+internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout layout, ResamplerOptions options) : IDisposable
 {
     private readonly Stack<Frame> _free = new();
     private ResampleFilter? _filter;
     private (SampleFormat, int, ChannelLayout) _from;
 
     /// <summary>True when frames in this format need no filter (the C filter graph is "meta").</summary>
-    public bool IsPassThrough(Frame f) => !force && f.SampleFormat == format && f.SampleRate == rate && f.ChannelLayout == layout;
+    public bool IsPassThrough(Frame f) => f.SampleFormat == format && f.SampleRate == rate && f.ChannelLayout == layout;
 
     public static AudioAdapter Create(ToolOptions o, EncoderInfo enc, Frame f, CodecParameters par)
     {
         var options = new ResamplerOptions();
         foreach (var (k, v) in o.OutputOptions) if (k != "flags") options = options.With(k, v) ?? options;
-        int filterRate = 0;
-        bool force = false;
-        var filterFormat = SampleFormat.None;
-        if (o.AudioFilter is { } af)
-        {
-            if (!af.StartsWith("aresample") || af.Contains(',')) throw FFmpegException.NotSupported($"audio filter '{af}'");
-            force = true;
-            foreach (var arg in af.Length > 9 ? af[10..].Split(':') : [])
-            {
-                int eq = arg.IndexOf('=');
-                if (eq < 0) filterRate = int.Parse(arg);
-                else if (arg[..eq] is "osr" or "out_sample_rate" or "sample_rate") filterRate = int.Parse(arg[(eq + 1)..]);
-                else if (arg[..eq] is "osf" or "out_sample_fmt") filterFormat = SampleFormats.FromName(arg[(eq + 1)..]);
-                else options = options.With(arg[..eq], arg[(eq + 1)..]) ?? throw FFmpegException.InvalidArgument($"unknown aresample option '{arg[..eq]}'");
-            }
-        }
-
-        var format = o.SampleFormat != SampleFormat.None ? o.SampleFormat : filterFormat != SampleFormat.None ? filterFormat : PickFormat(f.SampleFormat, enc.SampleFormats);
+        var format = o.SampleFormat != SampleFormat.None ? o.SampleFormat : PickFormat(f.SampleFormat, enc.SampleFormats);
         if (enc.SampleFormats is { Length: > 0 } sf && !sf.Contains(format)) throw FFmpegException.InvalidArgument($"Specified sample format {format.Name} is not supported by the {enc.Name} encoder");
-        int rate = o.SampleRate > 0 ? o.SampleRate : filterRate > 0 ? filterRate : enc.SampleRates is { Length: > 0 } sr && !sr.Contains(f.SampleRate) ? sr.MinBy(r => Math.Abs(r - f.SampleRate)) : f.SampleRate;
+        int rate = o.SampleRate > 0 ? o.SampleRate : enc.SampleRates is { Length: > 0 } sr && !sr.Contains(f.SampleRate) ? sr.MinBy(r => Math.Abs(r - f.SampleRate)) : f.SampleRate;
         if (enc.SampleRates is { Length: > 0 } rates && !rates.Contains(rate)) throw FFmpegException.InvalidArgument($"Specified sample rate {rate} is not supported by the {enc.Name} encoder");
         ChannelLayout layout = f.ChannelLayout;
         if (layout.Order == ChannelOrder.Unspecified) layout = ChannelLayout.Default(layout.Channels);
@@ -52,7 +35,7 @@ internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout 
             layout = i >= 0 ? enc.ChannelLayouts![i] : ChannelLayout.Default(n);
         }
         (par.SampleFormat, par.SampleRate, par.ChannelLayout) = (format, rate, layout);
-        return new(format, rate, layout, options, force);
+        return new(format, rate, layout, options);
     }
 
     /// <summary>swap_sample_fmts_on_filter.</summary>

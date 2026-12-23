@@ -107,6 +107,20 @@ public sealed class DrawContext
         return v >> s << s;
     }
 
+    /// <summary>ff_draw_round_to_sub with round_dir 0.</summary>
+    public int RoundNear(bool vertical, int v)
+    {
+        int s = vertical ? VSubMax : HSubMax;
+        return s == 0 ? v : v + (1 << s - 1) >> s << s;
+    }
+
+    /// <summary>ff_draw_round_to_sub with round_dir +1.</summary>
+    public int RoundUp(bool vertical, int v)
+    {
+        int s = vertical ? VSubMax : HSubMax;
+        return v + (1 << s) - 1 >> s << s;
+    }
+
     private Span<byte> At(Frame f, int plane, int x, int y, int bytes)
     {
         ref var p = ref f.Planes[plane];
@@ -137,6 +151,128 @@ public sealed class DrawContext
         {
             int wp = MathUtil.CeilRShift(w, HSub[p]) * PixelStep[p], hp = MathUtil.CeilRShift(h, VSub[p]);
             for (int y = 0; y < hp; y++) At(src, p, sx, sy + (y << VSub[p]), wp).CopyTo(At(dst, p, dx, dy + (y << VSub[p]), wp));
+        }
+    }
+
+    // ----- blending -----
+
+    private static void ClipInterval(int max, ref int x, ref int w, out int dx)
+    {
+        dx = 0;
+        if (x < 0)
+        {
+            dx = -x;
+            w += x;
+            x = 0;
+        }
+        if (x + w > max) w = max - x;
+    }
+
+    /// <summary>subsampling_bounds: start + (w units) + end pixels.</summary>
+    private static void Bounds(int sub, int x, ref int w, out int start, out int end)
+    {
+        int mask = (1 << sub) - 1;
+        start = Math.Min(-x & mask, w);
+        w -= start;
+        end = w & mask;
+        w >>= sub;
+    }
+
+    private bool HasUnprocessedAlpha => Desc.Has(PixFmtFlags.Alpha) && !_processAlpha;
+
+    /// <summary>Component value of the colour as blended; an alpha component is covered fully.</summary>
+    private uint Value(Color color, int comp)
+    {
+        var c = Desc.Comp[comp];
+        if (Desc.Has(PixFmtFlags.Alpha) && comp == Desc.NbComponents - 1) return c.Depth <= 8 ? 0xFFu : (1u << c.Depth) - 1;
+        return c.Depth <= 8 ? color.Comp[c.Plane][c.Offset] : BinaryPrimitives.ReadUInt16LittleEndian(color.Comp[c.Plane].AsSpan(c.Offset));
+    }
+
+    private static void Blend8(ref byte d, uint src, uint alpha) => d = (byte)(d * (0x1010101 - alpha) + src * alpha >> 24);
+    private static void Blend16(Span<byte> d, uint src, uint alpha) =>
+        BinaryPrimitives.WriteUInt16LittleEndian(d, (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(d) * (0x10001 - alpha) + src * alpha >> 16));
+
+    private static void BlendLine(Span<byte> d, uint src, uint alpha, bool wide, int dx, int w, int hsub, int left, int right)
+    {
+        int o = 0;
+        if (left > 0) Pixel(d, (uint)left * alpha >> hsub);
+        if (left > 0) o = dx;
+        for (int x = 0; x < w; x++, o += dx) Pixel(d[o..], alpha);
+        if (right > 0) Pixel(d[o..], (uint)right * alpha >> hsub);
+
+        void Pixel(Span<byte> p, uint a)
+        {
+            if (wide) Blend16(p, src, a);
+            else Blend8(ref p[0], src, a);
+        }
+    }
+
+    /// <summary>ff_blend_rectangle.</summary>
+    public void BlendRectangle(Frame dst, Color color, int x0, int y0, int w, int h)
+    {
+        ClipInterval(dst.Width, ref x0, ref w, out _);
+        ClipInterval(dst.Height, ref y0, ref h, out _);
+        uint a = color.Rgba & 255;
+        if (w <= 0 || h <= 0 || a == 0) return;
+        bool wide = Desc.Comp[0].Depth > 8;
+        uint alpha = wide ? 0x101 * a + 2 : 0x10203 * a + 2;
+        int comps = Desc.NbComponents - (HasUnprocessedAlpha ? 1 : 0);
+        for (int i = 0; i < comps; i++)
+        {
+            var c = Desc.Comp[i];
+            int p = c.Plane, ws = w, hs = h, step = PixelStep[p];
+            Bounds(HSub[p], x0, ref ws, out int left, out int right);
+            Bounds(VSub[p], y0, ref hs, out int top, out int bottom);
+            ref var pl = ref dst.Planes[p];
+            int o = pl.Offset + (y0 >> VSub[p]) * pl.Stride + (x0 >> HSub[p]) * step + c.Offset;
+            uint src = Value(color, i);
+            for (int y = top > 0 ? -1 : 0; y < hs + (bottom > 0 ? 1 : 0); y++, o += pl.Stride)
+                BlendLine(pl.Buffer!.Span[o..], src, y < 0 || y >= hs ? alpha >> 1 : alpha, wide, step, ws, HSub[p], left, right);
+        }
+    }
+
+    /// <summary>ff_blend_mask; <paramref name="l2depth"/> is log2 of the bits per mask sample.</summary>
+    public void BlendMask(Frame dst, Color color, ReadOnlySpan<byte> mask, int stride, int mw, int mh, int l2depth, int x0, int y0)
+    {
+        ClipInterval(dst.Width, ref x0, ref mw, out int xm0);
+        ClipInterval(dst.Height, ref y0, ref mh, out int ym0);
+        uint a = color.Rgba & 255;
+        if (mw <= 0 || mh <= 0 || a == 0) return;
+        mask = mask[(ym0 * stride)..];
+        bool wide = Desc.Comp[0].Depth > 8;
+        uint alpha = wide ? 0x101 * a + 2 >> 8 : 0x10307 * a + 3 >> 8;
+        int comps = Desc.NbComponents - (HasUnprocessedAlpha ? 1 : 0);
+        for (int i = 0; i < comps; i++)
+        {
+            var c = Desc.Comp[i];
+            int p = c.Plane, ws = mw, hs = mh, step = PixelStep[p], hsub = HSub[p], vsub = VSub[p];
+            Bounds(hsub, x0, ref ws, out int left, out int right);
+            Bounds(vsub, y0, ref hs, out int top, out int bottom);
+            ref var pl = ref dst.Planes[p];
+            int o = pl.Offset + (y0 >> vsub) * pl.Stride + (x0 >> hsub) * step + c.Offset, my = 0;
+            uint src = Value(color, i);
+            for (int y = top > 0 ? -1 : 0; y < hs + (bottom > 0 ? 1 : 0); y++, o += pl.Stride)
+            {
+                int band = y < 0 ? top : y >= hs ? bottom : 1 << vsub, xm = xm0;
+                var line = pl.Buffer!.Span[o..];
+                var m = mask[(my * stride)..];
+                my += band;
+                int x = 0;
+                if (left > 0) { Pixel(line, m, left, band, xm); x = step; xm += left; }
+                for (int k = 0; k < ws; k++, x += step, xm += 1 << hsub) Pixel(line[x..], m, 1 << hsub, band, xm);
+                if (right > 0) Pixel(line[x..], m, right, band, xm);
+            }
+
+            void Pixel(Span<byte> d, ReadOnlySpan<byte> m, int pw, int ph, int xm)
+            {
+                uint t = 0;
+                int shift = 3 - l2depth, mod = 7 >> l2depth, bits = (1 << (1 << l2depth)) - 1;
+                for (int y = 0; y < ph; y++)
+                    for (int x = xm; x < xm + pw; x++) t += (uint)(m[y * stride + (x >> shift)] >> ((~x & mod) << l2depth) & bits);
+                uint cover = (t * (255 / (uint)bits) >> hsub + vsub) * alpha;
+                if (wide) Blend16(d, src, cover);
+                else Blend8(ref d[0], src, cover);
+            }
         }
     }
 }

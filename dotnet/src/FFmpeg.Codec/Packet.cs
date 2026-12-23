@@ -24,6 +24,8 @@ public sealed class Packet : IDisposable
     public PacketFlags Flags;
     public Rational TimeBase = new(0, 1);
     public List<SideData>? SideData;
+    /// <summary>Payload of <see cref="CodecId.Wrapped_avframe"/> packets.</summary>
+    public Frame? WrappedFrame;
 
     public bool IsKey => (Flags & PacketFlags.Key) != 0;
     public Span<byte> Data => _buf is null ? default : _buf.Array.AsSpan(_offset, Size);
@@ -65,6 +67,7 @@ public sealed class Packet : IDisposable
     {
         Unref();
         (_buf, _offset, Size) = (src._buf?.AddRef(), src._offset, src.Size);
+        if (src.WrappedFrame is { } f) (WrappedFrame ??= new()).Ref(f);
         CopyProps(src);
     }
 
@@ -82,6 +85,7 @@ public sealed class Packet : IDisposable
         Unref();
         (_buf, _offset, Size) = (src._buf, src._offset, src.Size);
         src._buf = null;
+        (WrappedFrame, src.WrappedFrame) = (src.WrappedFrame, WrappedFrame);
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase, SideData) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase, src.SideData);
         src.SideData = null;
@@ -120,6 +124,7 @@ public sealed class Packet : IDisposable
     {
         _buf?.Release();
         _buf = null;
+        WrappedFrame?.Unref();
         _offset = Size = 0;
         Pts = Dts = FFConst.NoPts;
         Duration = 0;
