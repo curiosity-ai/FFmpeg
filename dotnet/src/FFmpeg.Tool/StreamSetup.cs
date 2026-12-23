@@ -1,4 +1,5 @@
-// Port of the parts of fftools/ffmpeg_mux_init.c that fill the output streams (LGPL-2.1-or-later).
+// Port of the metadata, chapter and disposition handling of fftools/ffmpeg_mux_init.c (LGPL-2.1-or-later).
+using System.Globalization;
 using FFmpeg.Codec;
 using FFmpeg.Format;
 using FFmpeg.Util;
@@ -23,49 +24,164 @@ internal static class StreamSetup
         foreach (var k in (ReadOnlySpan<string>)["major_brand", "minor_version", "compatible_brands"]) if (d.ContainsKey(k)) Meta.Remove(d, k);
     }
 
-    /// <summary>copy_meta for the global metadata and the chapters.</summary>
-    public static void CopyGlobal(Demuxer d, Muxer m, bool encodesAudio, bool encodesVideo)
+    private static void Copy(Dictionary<string, string> to, Dictionary<string, string> from, bool overwrite = false)
     {
-        foreach (var (k, v) in d.Metadata) Meta.Set(m.Metadata, k, v, overwrite: false);
-        foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Meta.Remove(m.Metadata, k);
-        DeleteStale(m.Metadata, encodesAudio, encodesVideo);
-        foreach (var c in d.Chapters)
-            if (c.End >= 0) m.Chapters.Add(new() { Id = c.Id, TimeBase = c.TimeBase, Start = Math.Max(0, c.Start), End = c.End, Metadata = c.Metadata });
+        foreach (var (k, v) in from) Meta.Set(to, k, v, overwrite: overwrite);
     }
 
-    /// <summary>The identification of init_muxer, after all other metadata.</summary>
-    public static void Identify(Muxer m)
+    /// <summary>parse_meta_type: "g", "s[:stream]", "c:chapter" or "p:program".</summary>
+    private static (char Type, int Index, string Stream) ParseTarget(string s)
     {
-        if (m.BitExact) Meta.Remove(m.Metadata, "encoder");
-        else Meta.Set(m.Metadata, "encoder", "Lavf");
-        while (m.Metadata.Keys.FirstOrDefault(static k => k.StartsWith("encoder-", StringComparison.OrdinalIgnoreCase)) is { } k) Meta.Remove(m.Metadata, k);
+        if (s.Length == 0) return ('g', 0, "");
+        switch (s[0])
+        {
+            case 'g': return ('g', 0, "");
+            case 's' when s.Length == 1 || s[1] == ':': return ('s', 0, s.Length > 2 ? s[2..] : "");
+            case 's': throw FFmpegException.InvalidArgument($"Invalid metadata specifier {s[1..]}.");
+            case 'c' or 'p': return (s[0], s.Length > 2 && s[1] == ':' ? ToolOptions.ParseInt(s[2..]) : 0, "");
+            default: throw FFmpegException.InvalidArgument($"Invalid metadata type {s[0]}.");
+        }
     }
 
-    /// <summary>Metadata of an output stream; encoder is the name of its encoder, or null for a stream copy.</summary>
-    public static Dictionary<string, string> StreamMetadata(MediaStream input, string? encoder)
+    private static Dictionary<string, string> Target(char type, int index, Dictionary<string, string> global, List<Chapter> chapters, IReadOnlyList<MediaProgram>? programs) => type switch
     {
-        var d = new Dictionary<string, string>();
-        if (encoder is not null) d["encoder"] = "Lavc " + encoder;
-        foreach (var (k, v) in input.Metadata) Meta.Set(d, k, v, overwrite: false);
-        DeleteStale(d, encoder is not null && input.Par.CodecType == MediaType.Audio, encoder is not null && input.Par.CodecType == MediaType.Video);
+        'g' => global,
+        'c' => (uint)index < (uint)chapters.Count ? chapters[index].Metadata : throw FFmpegException.InvalidArgument($"Invalid chapter index {index} while processing metadata maps."),
+        _ => programs is not null && (uint)index < (uint)programs.Count ? programs[index].Metadata : throw FFmpegException.InvalidArgument($"Invalid program index {index} while processing metadata maps."),
+    };
+
+    /// <summary>copy_meta, of_add_metadata and set_dispositions.</summary>
+    public static void CopyMetadata(OutputFile file, Muxer mux, IReadOnlyList<InputFile> inputs)
+    {
+        var o = file.Options;
+        var streams = file.Descriptions;
+        bool globalManual = false, streamsManual = false, chaptersManual = false;
+        foreach (var map in o.All("map_metadata"))
+        {
+            int colon = map.Value.IndexOf(':');
+            int index = ToolOptions.ParseInt(colon < 0 ? map.Value : map.Value[..colon]);
+            if (index >= inputs.Count) throw FFmpegException.InvalidArgument($"Invalid input file index {index} while processing metadata maps");
+            var (tin, iin, sin) = ParseTarget(colon < 0 ? "" : map.Value[(colon + 1)..]);
+            var (tout, iout, sout) = ParseTarget(map.Spec);
+            bool none = map.Spec.Length == 0 && index < 0;
+            globalManual |= tin == 'g' || tout == 'g' || none;
+            streamsManual |= tin == 's' || tout == 's' || none;
+            chaptersManual |= tin == 'c' || tout == 'c' || none;
+            if (index < 0) continue;
+            var d = inputs[index].Demuxer;
+            var from = tin != 's' ? Target(tin, iin, d.Metadata, d.Chapters, d.Programs)
+                : d.Streams.Find(s => StreamSpecifier.Parse(sin).Matches(d.Streams, s, d.Programs))?.Metadata ?? throw FFmpegException.InvalidArgument($"Stream specifier {sin} does not match  any streams.");
+            if (tout == 's') foreach (var s in streams) { if (StreamSpecifier.Parse(sout).Matches(streams, s, null)) Copy(s.Metadata, from); }
+            else Copy(Target(tout, iout, mux.Metadata, mux.Chapters, null), from);
+        }
+
+        int chapterFile = o.Get("map_chapters") is { } mc ? ToolOptions.ParseInt(mc) : inputs.Select(static (f, i) => (f, i)).FirstOrDefault(static x => x.f.Demuxer.Chapters.Count > 0, (null!, -1)).Item2;
+        if (chapterFile >= inputs.Count) throw FFmpegException.InvalidArgument($"Invalid input file index {chapterFile} in chapter mapping.");
+        if (chapterFile >= 0) CopyChapters(inputs[chapterFile], file, mux, !chaptersManual);
+
+        if (!globalManual && inputs.Count > 0)
+        {
+            Copy(mux.Metadata, inputs[0].Demuxer.Metadata);
+            if (file.RecordingTime != long.MaxValue) Meta.Remove(mux.Metadata, "duration");
+            foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Meta.Remove(mux.Metadata, k);
+        }
+        bool Encodes(MediaType t) => file.Streams.Exists(s => s.Encodes && s.Type == t);
+        DeleteStale(mux.Metadata, Encodes(MediaType.Audio), Encodes(MediaType.Video));
+        foreach (var s in file.Streams)
+        {
+            if (!streamsManual && s.Input is not null) Copy(s.St.Metadata, s.Input.St.Metadata);
+            bool enc = s.Encodes;
+            DeleteStale(s.St.Metadata, enc && s.Type == MediaType.Audio, enc && s.Type == MediaType.Video);
+        }
+
+        AddMetadata(o, streams, mux);
+        SetDispositions(o, file.Streams, streams);
+        if (mux.BitExact) Meta.Remove(mux.Metadata, "encoder");
+        else Meta.Set(mux.Metadata, "encoder", "Lavf");
+        while (mux.Metadata.Keys.FirstOrDefault(static k => k.StartsWith("encoder-", StringComparison.OrdinalIgnoreCase)) is { } key) Meta.Remove(mux.Metadata, key);
+    }
+
+    private static void CopyChapters(InputFile from, OutputFile file, Muxer mux, bool metadata)
+    {
+        long start = (file.StartTime == FFConst.NoPts ? 0 : file.StartTime) - from.TsOffset;
+        foreach (var c in from.Demuxer.Chapters)
+        {
+            long offset = MathUtil.RescaleQ(start, Rational.TimeBaseQ, c.TimeBase);
+            long rt = file.RecordingTime == long.MaxValue ? long.MaxValue : MathUtil.RescaleQ(file.RecordingTime, Rational.TimeBaseQ, c.TimeBase);
+            if (c.End < offset) continue;
+            if (rt != long.MaxValue && c.Start > rt + offset) break;
+            mux.Chapters.Add(new() { Id = c.Id, TimeBase = c.TimeBase, Start = Math.Max(0, c.Start - offset), End = Math.Min(rt, c.End - offset), Metadata = metadata ? new(c.Metadata) : [] });
+        }
+    }
+
+    /// <summary>of_add_metadata, with -timecode as metadata of the file.</summary>
+    private static void AddMetadata(FileOptions o, List<MediaStream> streams, Muxer mux)
+    {
+        foreach (var m in o.Options)
+        {
+            if (m.Name is not ("metadata" or "timecode")) continue;
+            string text = m.Name == "timecode" ? "timecode=" + m.Value : m.Value;
+            int eq = text.IndexOf('=');
+            if (eq < 0) throw FFmpegException.InvalidArgument($"No '=' character in metadata string {text}.");
+            var (type, index, spec) = ParseTarget(m.Name == "timecode" ? "g" : m.Spec);
+            void Set(Dictionary<string, string> d)
+            {
+                if (eq + 1 < text.Length) Meta.Set(d, text[..eq], text[(eq + 1)..]); else Meta.Remove(d, text[..eq]);
+            }
+            if (type != 's') Set(Target(type, index, mux.Metadata, mux.Chapters, null));
+            else foreach (var s in streams) if (StreamSpecifier.Parse(spec).Matches(streams, s, null)) Set(s.Metadata);
+        }
+    }
+
+    /// <summary>set_dispositions: those of the input, or those of the command line; else the first of several streams of a type becomes the default.</summary>
+    private static void SetDispositions(FileOptions o, List<OutputStream> list, List<MediaStream> streams)
+    {
+        foreach (var s in streams) s.Disposition = 0;
+        var manual = list.Select(s => o.ForStream("disposition", streams, s.St)).ToArray();
+        foreach (var s in list) if (s.Input is not null) s.St.Disposition = s.Input.St.Disposition;
+        if (manual.Any(static m => m is not null))
+        {
+            for (int i = 0; i < list.Count; i++) if (manual[i] is { } m) list[i].St.Disposition = ParseDisposition(m, list[i].St.Disposition);
+            return;
+        }
+        foreach (var g in list.GroupBy(static s => s.Type))
+            if (g.Count() > 1 && !g.Any(static s => (s.St.Disposition & Disposition.Default) != 0) && g.FirstOrDefault(static s => (s.St.Disposition & Disposition.AttachedPic) == 0) is { } first)
+                first.St.Disposition |= Disposition.Default;
+    }
+
+    /// <summary>The disposition option of AVStream: "default+forced", "+dub-default", or a number.</summary>
+    public static Disposition ParseDisposition(string s, Disposition current)
+    {
+        int p = 0;
+        Disposition d = s.Length > 0 && s[0] is '+' or '-' ? current : 0;
+        while (p < s.Length)
+        {
+            char op = s[p] is '+' or '-' ? s[p++] : '+';
+            int e = s.AsSpan(p).IndexOfAny('+', '-');
+            string name = e < 0 ? s[p..] : s[p..(p + e)];
+            p += name.Length;
+            var v = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? (Disposition)n : name switch
+            {
+                "default" => Disposition.Default, "dub" => Disposition.Dub, "original" => Disposition.Original, "comment" => Disposition.Comment, "lyrics" => Disposition.Lyrics,
+                "karaoke" => Disposition.Karaoke, "forced" => Disposition.Forced, "hearing_impaired" => Disposition.HearingImpaired, "visual_impaired" => Disposition.VisualImpaired,
+                "clean_effects" => Disposition.CleanEffects, "attached_pic" => Disposition.AttachedPic, "timed_thumbnails" => Disposition.TimedThumbnails, "non_diegetic" => Disposition.NonDiegetic,
+                "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata, "dependent" => Disposition.Dependent,
+                "still_image" => Disposition.StillImage, "multilayer" => Disposition.Multilayer,
+                _ => throw FFmpegException.InvalidArgument($"Undefined constant or missing '(' in '{name}'"),
+            };
+            if (op == '-') d &= ~v; else d |= v;
+        }
         return d;
     }
 
-    /// <summary>InputFilterPriv.opts.fallback: a frame with the parameters of the decoder, null if they are incomplete.</summary>
-    public static Frame? FallbackFrame(CodecParameters p)
+    /// <summary>A codec tag: a number or up to four characters.</summary>
+    public static uint ParseTag(string s)
     {
-        var f = new Frame();
-        if (p.CodecType == MediaType.Video)
-        {
-            if (p.PixelFormat == PixelFormat.None || p.Width <= 0 || p.Height <= 0) return null;
-            f.AllocVideo(p.PixelFormat, p.Width, p.Height);
-            f.SampleAspectRatio = p.SampleAspectRatio;
-            (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation);
-            return f;
-        }
-        if (p.SampleFormat == SampleFormat.None || p.SampleRate <= 0 || p.ChannelLayout.Channels <= 0) return null;
-        f.AllocAudio(p.SampleFormat, p.ChannelLayout, 1, p.SampleRate);
-        return f;
+        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && uint.TryParse(s.AsSpan(2), NumberStyles.AllowHexSpecifier, null, out uint hex)) return hex;
+        if (uint.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out uint n)) return n;
+        uint tag = 0;
+        for (int i = 0; i < Math.Min(s.Length, 4); i++) tag |= (uint)(byte)s[i] << (8 * i);
+        return tag;
     }
 
     /// <summary>streamcopy_init.</summary>
@@ -74,13 +190,5 @@ internal static class StreamSetup
         var par = input.Clone();
         if (par.CodecId == CodecId.Mp3 && par.BlockAlign is 1 or 576 or 1152 || par.CodecId == CodecId.Ac3) par.BlockAlign = 0;
         return par;
-    }
-
-    /// <summary>set_dispositions: of several streams of a type without a default one, the first is made the default.</summary>
-    public static void SetDispositions(Muxer m)
-    {
-        foreach (var g in m.Streams.GroupBy(static s => s.Par.CodecType))
-            if (g.Count() > 1 && !g.Any(static s => (s.Disposition & Disposition.Default) != 0) && g.FirstOrDefault(static s => (s.Disposition & Disposition.AttachedPic) == 0) is { } first)
-                first.Disposition |= Disposition.Default;
     }
 }

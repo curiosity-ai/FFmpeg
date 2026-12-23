@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace FFmpeg.Tests;
 
 public class MovTests
@@ -71,45 +69,5 @@ public class MovTests
         DemuxFuzz.Run(X264File("x264mp3.mov", "-bf 3 -c:a libmp3lame"), 40, "moov");
         DemuxFuzz.Run(X264File("x264dash.mp4", "-g 10 -c:a libmp3lame -movflags frag_keyframe+empty_moov+default_base_moof+dash"), 40, "moov");
         DemuxFuzz.Run(Reference.Fate("mov/mov-3elist.mov"), 40, "moov");
-    }
-}
-
-/// <summary>Compares "ffmpeg-net probe" with ffprobe for the fields the port prints.</summary>
-internal static class ProbeCompare
-{
-    private static readonly HashSet<string> s_ignored = ["sample_fmt", "pix_fmt", "profile", "tags"];
-
-    public static void AssertStreams(string file) => Compare(file, [], "streams", "format");
-    /// <summary>First packets after a seek: interval is START%+#COUNT.</summary>
-    public static void AssertPackets(string file, string interval) => Compare(file, ["-show_packets", "-read_intervals", interval], "packets");
-
-    private static void Compare(string file, string[] args, params string[] sections)
-    {
-        var r = JsonDocument.Parse(Reference.Exec(Path.Combine(Reference.RefDir, "ffprobe"), ["-v", "error", "-bitexact", "-show_streams", "-show_format", "-of", "json", .. args, file]));
-        using var ms = new MemoryStream();
-        Assert.Equal(0, Tool.Probe.Run([.. args, file], ms));
-        var n = JsonDocument.Parse(ms.ToArray());
-        foreach (string s in sections) Same(r.RootElement.GetProperty(s), n.RootElement.GetProperty(s), $"{file} {string.Join(' ', args)} {s}");
-    }
-
-    private static void Same(JsonElement r, JsonElement n, string path)
-    {
-        if (n.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var p in n.EnumerateObject())
-            {
-                if (s_ignored.Contains(p.Name)) continue;
-                Assert.True(r.TryGetProperty(p.Name, out var v), $"{path}.{p.Name}: only in the port");
-                Same(v, p.Value, $"{path}.{p.Name}");
-            }
-            foreach (string name in new[] { "start_pts", "duration_ts", "bit_rate", "nb_frames", "pts", "dts", "duration", "pos", "side_data_list", "extradata_size" })
-                Assert.True(!r.TryGetProperty(name, out _) || n.TryGetProperty(name, out _), $"{path}.{name}: missing in the port");
-        }
-        else if (n.ValueKind == JsonValueKind.Array)
-        {
-            Assert.True(r.GetArrayLength() == n.GetArrayLength(), $"{path}: {r.GetArrayLength()} entries, port {n.GetArrayLength()}");
-            for (int i = 0; i < n.GetArrayLength(); i++) Same(r[i], n[i], $"{path}[{i}]");
-        }
-        else Assert.True(r.ToString() == n.ToString(), $"{path}: {r}, port {n}");
     }
 }

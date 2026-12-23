@@ -1,0 +1,157 @@
+// Port of libavcodec/h2645_sei.c, itut35.c and atsc_a53.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.H264;
+
+/// <summary>H2645SEI: messages shared by H.264 and HEVC that only become frame side data. Film grain and dynamic HDR are not read.</summary>
+public sealed class CommonSei(bool hevc)
+{
+    private const int A53Cc = 1, Stereo3d = 2, Afd = 7, Mastering = 11, ContentLight = 14, Unregistered = 20, Ambient = 26;
+
+    public DisplayOrientation Orientation;
+    private readonly List<SideData> _unregistered = [];
+    private SideData? _ambient, _mastering, _light, _stereo;
+    private int _masteringPresent, _lightPresent;
+    private byte[]? _cc, _afd;
+
+    /// <summary>ff_h2645_sei_reset.</summary>
+    public void Reset()
+    {
+        _unregistered.Clear();
+        (_ambient, _cc, _afd, _masteringPresent, _lightPresent) = (null, null, null, 0, 0);
+    }
+
+    /// <summary>ff_h2645_sei_message_decode; false on invalid data.</summary>
+    internal bool Decode(int type, H264Bits gb, ReadOnlySpan<byte> d)
+    {
+        switch (type)
+        {
+            case 4: return DecodeRegistered(d);
+            case 5:
+                if (d.Length < 16) return false;
+                _unregistered.Add(new(Unregistered, d.ToArray()));
+                return true;
+            case 45: DecodeFramePacking(gb); return true;
+            case 47: Orientation.Decode(ref gb); return true;
+            case 137:
+                if (d.Length < 24) return false;
+                _mastering = CreateMastering(d, _mastering);
+                _masteringPresent = 2;
+                return true;
+            case 144:
+                if (d.Length < 4) return false;
+                Span<byte> light = stackalloc byte[8];
+                Put(light, 0, BinaryPrimitives.ReadUInt16BigEndian(d));
+                Put(light, 1, BinaryPrimitives.ReadUInt16BigEndian(d[2..]));
+                _light = Same(_light, ContentLight, light);
+                _lightPresent = 2;
+                return true;
+            case 148:
+                if (d.Length < 8) return false;
+                uint illuminance = BinaryPrimitives.ReadUInt32BigEndian(d), x = BinaryPrimitives.ReadUInt16BigEndian(d[4..]), y = BinaryPrimitives.ReadUInt16BigEndian(d[6..]);
+                if (illuminance == 0 || x > 50000 || y > 50000) return false;
+                Span<byte> env = stackalloc byte[24];
+                Put(env, 0, illuminance); Put(env, 1, 10000);
+                Put(env, 2, x); Put(env, 3, 50000);
+                Put(env, 4, y); Put(env, 5, 50000);
+                _ambient = Same(_ambient, Ambient, env);
+                return true;
+            default: return true;
+        }
+    }
+
+    private static void Put(Span<byte> d, int index, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(d[(4 * index)..], v);
+
+    /// <summary>The old object if its data is unchanged, so repeated messages make no garbage.</summary>
+    private static SideData Same(SideData? old, int type, ReadOnlySpan<byte> d) => old is not null && old.Data.AsSpan().SequenceEqual(d) ? old : new(type, d.ToArray());
+
+    /// <summary>AVMasteringDisplayMetadata; HEVC orders the primaries green, blue, red.</summary>
+    private static SideData CreateMastering(ReadOnlySpan<byte> d, SideData? old)
+    {
+        Span<byte> m = stackalloc byte[88];
+        ReadOnlySpan<byte> mapping = [2, 0, 1, 3];
+        bool primaries = true;
+        for (int i = 0; i < 4; i++)
+        {
+            for (int c = 0; c < 2; c++)
+            {
+                int v = BinaryPrimitives.ReadUInt16BigEndian(d[(4 * mapping[i] + 2 * c)..]);
+                Put(m, 4 * i + 2 * c, (uint)v);
+                Put(m, 4 * i + 2 * c + 1, 50000);
+                primaries &= v >= 5 && v <= (c == 0 ? 37000 : 42000);
+            }
+        }
+        uint max = BinaryPrimitives.ReadUInt32BigEndian(d[16..]), min = BinaryPrimitives.ReadUInt32BigEndian(d[20..]);
+        Put(m, 16, min); Put(m, 17, 10000);
+        Put(m, 18, max); Put(m, 19, 10000);
+        Put(m, 20, primaries ? 1u : 0);
+        Put(m, 21, max is >= 50000 and <= 100000000 && min <= 50000 && min < max ? 1u : 0);
+        return Same(old, Mastering, m);
+    }
+
+    /// <summary>ff_itut_t35_parse_buffer for the ATSC messages: captions and the active format.</summary>
+    private bool DecodeRegistered(ReadOnlySpan<byte> d)
+    {
+        if (d.Length == 0 || d[0] != 0xB5) return true;
+        if (d.Length < 3) return false;
+        if (BinaryPrimitives.ReadUInt16BigEndian(d[1..]) != 0x31) return true;
+        if (d.Length < 7) return false;
+        var payload = d[7..];
+        if (d.Slice(3, 4).SequenceEqual("DTG1"u8))
+        {
+            if (payload.Length < 2) return false;
+            if ((payload[0] & 0x40) != 0) _afd = [(byte)(payload[1] & 15)];
+        }
+        else if (d.Slice(3, 4).SequenceEqual("GA94"u8))
+        {
+            if (payload.Length < 3) return false;
+            int count = 3 * (payload[1] & 0x1f);
+            if (payload[0] != 3 || (payload[1] & 0x40) == 0 || count == 0) return true;
+            if (count >= payload.Length - 3) return false;
+            int old = _cc?.Length ?? 0; // the data of two fields is merged
+            Array.Resize(ref _cc, old + count);
+            payload.Slice(3, count).CopyTo(_cc.AsSpan(old));
+        }
+        return true;
+    }
+
+    private void DecodeFramePacking(H264Bits gb)
+    {
+        gb.UeLong();
+        _stereo = null;
+        if (gb.Get1() != 0) return;
+        int type = gb.Get(7), quincunx = gb.Get1(), interpretation = gb.Get(6);
+        gb.Get(3);
+        bool first = gb.Get1() != 0;
+        if (type > 6 || hevc && type is < 3 or > 5 || interpretation is < 1 or > 2) return;
+        var s = new byte[36];
+        ReadOnlySpan<byte> map = [4, 7, 6, 1, 2, 3, 0];
+        Put(s, 0, type == 3 && quincunx != 0 ? 5u : map[type]);
+        Put(s, 1, interpretation == 2 ? 1u : 0);
+        if (type == 5) Put(s, 2, first ? 1u : 2u);
+        _stereo = new(Stereo3d, s);
+    }
+
+    /// <summary>ff_h2645_sei_to_frame. A new sequence ends the life of mastering and light data that was not repeated (HEVC).</summary>
+    public void Attach(Frame f, bool newSequence = false)
+    {
+        if (newSequence)
+        {
+            if (_masteringPresent > 0) _masteringPresent--;
+            if (_lightPresent > 0) _lightPresent--;
+        }
+        if (_stereo is not null) Add(f, _stereo);
+        Orientation.Attach(f);
+        if (_cc is not null) Add(f, new(A53Cc, _cc));
+        foreach (var u in _unregistered) Add(f, u);
+        _unregistered.Clear();
+        if (_ambient is not null) Add(f, _ambient);
+        if (_masteringPresent > 0) Add(f, _mastering!);
+        if (_lightPresent > 0) Add(f, _light!);
+        if (_afd is not null) Add(f, new(Afd, _afd));
+        (_cc, _afd) = (null, null);
+    }
+
+    private static void Add(Frame f, SideData d) => (f.SideData ??= new(2)).Add(d);
+}

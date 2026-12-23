@@ -1,0 +1,292 @@
+// Port of fftools/ffmpeg_mux.c and the file level parts of fftools/ffmpeg_mux_init.c (LGPL-2.1-or-later).
+using FFmpeg.Codec;
+using FFmpeg.Format;
+using FFmpeg.Util;
+
+namespace FFmpeg.Tool;
+
+/// <summary>OutputFile and Muxer: collects the streams, writes the header when all are known, then interleaves the packets.</summary>
+internal sealed class OutputFile : IDisposable
+{
+    private static readonly HashSet<string> s_variableFrameRate = ["framecrc", "framehash", "framemd5", "md5", "hash", "flv", "gif", "matroska", "webm", "mov", "mp4", "mpegts", "null"];
+
+    public readonly ToolOptions Global;
+    public readonly FileOptions Options;
+    public readonly int Index;
+    public readonly MuxerInfo Info;
+    public readonly long StartTime, RecordingTime = long.MaxValue;
+    private readonly long _limitFileSize = long.MaxValue;
+    public readonly List<OutputStream> Streams = [];
+    /// <summary>The streams' <see cref="OutputStream.St"/>, for matching specifiers.</summary>
+    public readonly List<MediaStream> Descriptions = [];
+    private Muxer? _mux;
+    private MuxQueue? _queue;
+    private FrameSyncQueue? _encoderQueue;
+    private PacketSyncQueue? _muxSync;
+    private readonly Frame _frame = new();
+    private readonly Packet _pkt = new();
+    private bool _headerWritten, _opened;
+
+    /// <summary>AVFMT_VARIABLE_FPS.</summary>
+    public bool VariableFrameRate => s_variableFrameRate.Contains(Info.Name);
+    public bool Finished => _done || Streams.TrueForAll(static s => s.MuxDone);
+    private bool _done;
+
+    /// <summary>First half of of_open: the limits and the format. The caller then adds the streams and calls <see cref="Open"/>.</summary>
+    public OutputFile(ToolOptions global, FileOptions o, int index)
+    {
+        (Global, Options, Index) = (global, o, index);
+        StartTime = o.Time("ss");
+        long stop = o.Time("to");
+        if (o.Get("t") is { } t)
+        {
+            RecordingTime = ParseUtils.Duration(t);
+            if (stop != FFConst.NoPts) Log.Warn("-t and -to cannot be used together; using -t.");
+        }
+        else if (stop != FFConst.NoPts)
+        {
+            long s = StartTime == FFConst.NoPts ? 0 : StartTime;
+            if (stop <= s) throw FFmpegException.InvalidArgument("-to value smaller than -ss; aborting.");
+            RecordingTime = stop - s;
+        }
+        if (RecordingTime < 0) throw FFmpegException.InvalidArgument("-t value must be non-negative; aborting.");
+        if (o.Get("fs") is { } fs) _limitFileSize = ToolOptions.ParseLong(fs);
+        // -muxpreload is an option of the MPEG program stream muxers only, which do not exist here; the others ignore it as in C
+        string? format = o.Get("f");
+        Info = (format is null ? FormatRegistry.GuessMuxer(o.Url) : FormatRegistry.FindMuxer(format))
+            ?? (format is null ? throw FFmpegException.InvalidArgument($"Unable to choose an output format for '{o.Url}'; use a standard extension for the filename or specify the format manually.")
+                : throw FFmpegException.InvalidArgument($"Requested output format '{format}' is not known."));
+    }
+
+    /// <summary>av_guess_codec.</summary>
+    public CodecId DefaultCodec(MediaType type) => type switch
+    {
+        MediaType.Video => Info.GuessVideoCodec?.Invoke(Options.Url) is { } g and not CodecId.None ? g : Info.VideoCodec,
+        MediaType.Audio => Info.AudioCodec,
+        MediaType.Subtitle => Info.SubtitleCodec,
+        _ => CodecId.None,
+    };
+
+    /// <summary>Second half of of_open.</summary>
+    public void Open(IReadOnlyList<InputFile> inputs)
+    {
+        string url = Options.Url;
+        if (Streams.Count == 0 && !Info.NoStreams) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
+        if (!Info.NoFile && url != "-" && File.Exists(url))
+        {
+            foreach (var i in inputs)
+                if (File.Exists(i.Options.Url) && Path.GetFullPath(i.Options.Url) == Path.GetFullPath(url)) throw FFmpegException.InvalidArgument($"Output {url} same as Input #{i.Index} - exiting. FFmpeg cannot edit existing files in-place.");
+            if (Global.Overwrite != true) throw new FileExistsException($"File '{url}' already exists. Exiting.");
+        }
+        var opts = Options.FormatOptions();
+        // muxers may read codec options that were given for one stream only (as "strict")
+        foreach (var o in Options.Library) if (o.Name != "flags" && o.Name != "fflags") opts.TryAdd(o.Name, o.Value);
+        opts["max_delay"] = ((int)(Options.Number("muxdelay", 0.7) * 1_000_000)).ToString();
+        _mux = FormatRegistry.CreateMuxer(url, Info.Name.Split(',')[0], opts);
+        StreamSetup.CopyMetadata(this, _mux, inputs);
+        SetUpQueues();
+        _opened = true;
+        TryWriteHeader();
+    }
+
+    /// <summary>setup_sync_queues.</summary>
+    private void SetUpQueues()
+    {
+        bool shortest = Options.Flag("shortest"), limited = false, limitedEncoder = false, fixedSize = false;
+        double buffer = Options.Number("shortest_buf_duration", 10);
+        int encoded = 0, interleaved = 0;
+        foreach (var s in Streams)
+        {
+            bool enc = s.EncoderInfo is not null; // audio and video
+            if (enc) encoded++;
+            if (s.Type != MediaType.Attachment) interleaved++;
+            limited |= s.MaxFrames < long.MaxValue;
+            limitedEncoder |= enc && s.MaxFrames < long.MaxValue;
+            fixedSize |= enc && s.Type == MediaType.Audio;
+        }
+        if (!(interleaved > 1 && shortest || interleaved > 0 && limited || fixedSize)) return;
+        if (shortest && encoded > 1 || limitedEncoder || fixedSize)
+        {
+            _encoderQueue = new(buffer);
+            foreach (var s in Streams) if (s.EncoderInfo is not null) s.EncoderQueueIndex = _encoderQueue.Add(shortest || s.MaxFrames < long.MaxValue, s.MaxFrames);
+        }
+        if (interleaved > encoded && (shortest || limited))
+        {
+            _muxSync = new(buffer);
+            foreach (var s in Streams) if (s.Type != MediaType.Attachment) s.MuxQueueIndex = _muxSync.Add(shortest || s.MaxFrames < long.MaxValue, s.MaxFrames);
+        }
+    }
+
+    public void SetFrameSize(OutputStream s, int samples) => _encoderQueue?.SetFrameSamples(s.EncoderQueueIndex, samples);
+    public void SetCutSampleRate(OutputStream s, int rate)
+    {
+        if (_muxSync is not null && _encoderQueue is not null && s.Filters is null) _muxSync.SetCutSampleRate(s.MuxQueueIndex, rate);
+    }
+
+    // ----- encoder side -----
+
+    /// <summary>send_to_enc: through the sync queue, if there is one. Null is the end of the stream.</summary>
+    public void SendToEncoder(OutputStream s, Frame? f)
+    {
+        if (_encoderQueue is not { } q)
+        {
+            s.Encode(f);
+            return;
+        }
+        if (f is not null && q.IsTransparent(s.EncoderQueueIndex))
+        {
+            if (!q.IsFinished(s.EncoderQueueIndex)) s.Encode(f);
+            return;
+        }
+        if (f is null) s.Finished = true;
+        q.Send(s.EncoderQueueIndex, f);
+        while (true)
+        {
+            int r = q.Receive(-1, _frame);
+            if (r == FrameSyncQueue.Again) break;
+            if (r == FrameSyncQueue.Eof)
+            {
+                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && x.Encoder is not null) x.Encode(null);
+                break;
+            }
+            var target = ByQueue(r, true);
+            target.Encode(_frame);
+            _frame.Unref();
+            if (target.Finished) q.Send(r, null); // the encoder has reached the recording time
+        }
+        foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && q.IsFinished(x.EncoderQueueIndex)) x.Finished = true;
+    }
+
+    private OutputStream ByQueue(int index, bool encoder)
+    {
+        foreach (var s in Streams) if ((encoder ? s.EncoderQueueIndex : s.MuxQueueIndex) == index) return s;
+        throw new InvalidOperationException("no stream has this queue");
+    }
+
+    // ----- muxer side -----
+
+    public void StreamReady() => TryWriteHeader();
+
+    private void TryWriteHeader()
+    {
+        if (_headerWritten || !_opened || !Streams.TrueForAll(static s => s.Ready)) return;
+        var mux = _mux!;
+        foreach (var s in Streams)
+        {
+            var d = s.St;
+            var st = s.St = mux.AddStream(d.Par, d.TimeBase);
+            (st.Id, st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
+                (d.Id, d.SampleAspectRatio, d.AvgFrameRate, d.RealFrameRate, d.Disposition, d.Metadata, d.Duration);
+            Descriptions[st.Index] = st;
+        }
+        FFmpeg.Format.Mux.MuxInit.Prepare(mux);
+        mux.WriteHeader();
+        _headerWritten = true;
+        _queue = new(mux, i => !Streams[i.Index].Encodes, mux.Options.GetValueOrDefault("output_ts_offset") is { } shift ? ParseUtils.Duration(shift) : 0);
+        while (true)
+        {   // what arrived before the header, in dts order
+            OutputStream? best = null;
+            foreach (var s in Streams)
+            {
+                if (!s.Pending.TryPeek(out var p)) continue;
+                if (p.P is null) { best = s; break; }
+                if (best is null || MathUtil.CompareTs(p.P.Dts, p.P.TimeBase, best.Pending.Peek().P!.Dts, best.Pending.Peek().P!.TimeBase) < 0) best = s;
+            }
+            if (best is null) break;
+            var (pkt, dts) = best.Pending.Dequeue();
+            MuxNow(best, pkt, dts);
+            pkt?.Dispose();
+        }
+    }
+
+    /// <summary>Takes the content of a packet of an encoder or a stream copy; null is the end of the stream.</summary>
+    public void Mux(OutputStream s, Packet? p, long dts)
+    {
+        if (_headerWritten) { MuxNow(s, p, dts); return; }
+        Packet? q = null;
+        if (p is not null)
+        {
+            q = new();
+            q.MoveFrom(p);
+        }
+        s.Pending.Enqueue((q, dts));
+    }
+
+    /// <summary>mux_packet_filter.</summary>
+    private void MuxNow(OutputStream s, Packet? p, long dts)
+    {
+        if (s.MuxDone || _done) return;
+        bool eof = p is null;
+        if (p is not null && !s.Encodes)
+        {
+            var r = s.StreamCopy(p, dts);
+            if (r == OutputStream.CopyResult.Skip) return;
+            if (r == OutputStream.CopyResult.End) (p, eof) = (null, true);
+        }
+        if (s.Filters is { } f)
+        {
+            p?.RescaleTs(p.TimeBase, f.InputTimeBase);
+            f.Send(p);
+            var q = s.FilteredPacket;
+            while (f.TryReceive(q))
+            {
+                q.TimeBase = f.OutputTimeBase;
+                Synchronize(s, q, ref eof);
+                q.Unref();
+            }
+            if (p is null) Synchronize(s, null, ref eof);
+        }
+        else Synchronize(s, p, ref eof);
+        if (eof) s.MuxDone = s.Finished = true;
+        if (_done) foreach (var x in Streams) x.MuxDone = x.Finished = true;
+    }
+
+    /// <summary>sync_queue_process.</summary>
+    private void Synchronize(OutputStream s, Packet? p, ref bool eof)
+    {
+        if (_muxSync is not { } q || s.MuxQueueIndex < 0)
+        {
+            if (p is not null) Write(s, p);
+            return;
+        }
+        if (!q.Send(s.MuxQueueIndex, p)) { eof = true; return; }
+        while (true)
+        {
+            int r = q.Receive(-1, _pkt);
+            if (r == PacketSyncQueue.Again) break;
+            if (r == PacketSyncQueue.Eof) { _done = true; return; }
+            Write(ByQueue(r, false), _pkt);
+            _pkt.Unref();
+            if (_done) return;
+        }
+        eof |= q.IsFinished(s.MuxQueueIndex);
+    }
+
+    /// <summary>write_packet.</summary>
+    private void Write(OutputStream s, Packet p)
+    {
+        if (_limitFileSize != long.MaxValue && _mux!.IO.Position >= _limitFileSize) { _done = true; return; }
+        p.StreamIndex = s.St.Index;
+        _queue!.Write(p);
+    }
+
+    /// <summary>of_write_trailer.</summary>
+    public void Close()
+    {
+        if (!_headerWritten) throw FFmpegException.InvalidArgument("Nothing was written into output file, because at least one of its streams received no packets.");
+        _queue!.Flush();
+        _mux!.WriteTrailer();
+    }
+
+    public void Dispose()
+    {
+        foreach (var s in Streams) s.Dispose();
+        _queue?.Dispose();
+        _mux?.Dispose();
+        _frame.Dispose();
+        _pkt.Dispose();
+    }
+}
+
+/// <summary>AVERROR_EXIT for an output file that must not be overwritten.</summary>
+internal sealed class FileExistsException(string message) : Exception(message);

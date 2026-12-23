@@ -90,11 +90,15 @@ public abstract partial class Demuxer : IDisposable
     public string Name { get; internal set; } = "";
     /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
+    /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
+    public virtual (string Name, string Value)[] ExportedOptions => [];
     /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
     protected virtual bool MissingStreams => false;
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts;
     public long BitRate;
+    /// <summary>AVFormatContext.probe_score: 0 when the format was forced.</summary>
+    public int ProbeScore { get; internal set; }
     /// <summary>True until avformat_find_stream_info is done: streams still have AVDISCARD_DEFAULT (ffmpeg then sets AVDISCARD_NONE), which drops empty packets.</summary>
     protected internal bool Probing { get; internal set; }
 
@@ -223,14 +227,16 @@ public static class FormatRegistry
     /// <summary>avformat_open_input: probes (unless a format name is forced), creates the demuxer and reads the header.</summary>
     public static Demuxer Open(string url, string? format = null, CodecOptions? options = null)
     {
-        DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw new FFmpegException(ErrorCode.DemuxerNotFound, $"unknown input format '{format}'");
+        DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'");
         if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
         var io = info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url);
         try
         {
-            info ??= Probe(io, url) ?? throw FFmpegException.InvalidData($"{url}: Invalid data found when processing input");
+            int score = 0;
+            info ??= Probe(io, url, out score) ?? throw FFmpegException.InvalidData($"{url}: Invalid data found when processing input");
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
+            d.ProbeScore = score;
             d.ReadHeader();
             d.HeaderDone();
             d.Probing = true;
@@ -246,12 +252,14 @@ public static class FormatRegistry
     }
 
     /// <summary>av_probe_input_format3 with growing buffers.</summary>
-    public static DemuxerInfo? Probe(IOReader io, string url)
+    public static DemuxerInfo? Probe(IOReader io, string url) => Probe(io, url, out _);
+
+    private static DemuxerInfo? Probe(IOReader io, string url, out int score)
     {
         long start = io.Position, payload = Id3.SkipV2(io);
         try
         {
-            return ProbePayload(io, url);
+            return ProbePayload(io, url, out score);
         }
         finally
         {
@@ -259,14 +267,14 @@ public static class FormatRegistry
         }
     }
 
-    private static DemuxerInfo? ProbePayload(IOReader io, string url)
+    private static DemuxerInfo? ProbePayload(IOReader io, string url, out int bestScore)
     {
         for (int size = 2048; ; size *= 2)
         {
             var data = io.Peek(size);
             bool last = data.Length < size || size >= 1 << 20;
             DemuxerInfo? best = null;
-            int bestScore = 0;
+            bestScore = 0;
             foreach (var d in s_demuxers)
             {
                 int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
@@ -296,6 +304,7 @@ public static class FormatRegistry
         var info = (format is null ? GuessMuxer(url) : FindMuxer(format)) ?? throw new FFmpegException(ErrorCode.MuxerNotFound, $"no muxer for {format ?? url}");
         var m = info.Create();
         (m.IO, m.Url, m.Options) = (info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options ?? []);
+        if (m.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) m.MaxInterleaveDelta = d;
         m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
         {
             "auto" or "-1" => -1, "disabled" or "0" => 0, "make_non_negative" or "1" => 1, "make_zero" or "2" => 2,

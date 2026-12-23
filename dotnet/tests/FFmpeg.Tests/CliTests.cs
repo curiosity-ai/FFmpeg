@@ -1,0 +1,167 @@
+using System.Text;
+using static FFmpeg.Tests.Reference;
+
+namespace FFmpeg.Tests;
+
+/// <summary>
+/// Whole command lines run through both tools with their real defaults; every line is "extension|arguments". The output file and
+/// the exit code must be equal. MP4, HEVC, TS, MKV, YUV and WAV stand for generated files, fate:NAME for FATE samples.
+/// </summary>
+public class CliTests
+{
+    private const string Sources = "-f lavfi -i testsrc2=s=176x144:r=25:d=2 -f lavfi -i sine=440:r=44100:d=2";
+
+    private static string Input(string a) => a switch
+    {
+        "MP4" => Media("cli-x264.mp4", $"{Sources} -c:v libx264 -preset fast -g 12 -c:a aac", systemFFmpeg: true),
+        "HEVC" => Media("cli-x265.mp4", $"{Sources} -c:v libx265 -preset ultrafast -x265-params log-level=error -g 12 -c:a aac", systemFFmpeg: true),
+        "TS" => Media("cli-x264.ts", "-f lavfi -i testsrc2=s=176x144:r=25:d=1.5 -f lavfi -i sine=440:r=44100:d=1.5 -c:v libx264 -preset fast -g 12 -c:a aac", systemFFmpeg: true),
+        "VP9" => Media("cli-vp9.webm", "-f lavfi -i testsrc2=s=176x144:r=25:d=1 -c:v libvpx-vp9 -b:v 200k -auto-alt-ref 1 -lag-in-frames 16", systemFFmpeg: true),
+        "YUV" => Media("filter_420.y4m", "-f lavfi -i testsrc2=s=160x120:r=10:d=1.2,format=yuv420p -strict -1"),
+        "WAV" => Media("cli-s16.wav", "-f lavfi -i sine=440:r=44100:d=0.7 -c:a pcm_s16le"),
+        _ => a.StartsWith("fate:") ? Fate(a[5..]) : a,
+    };
+
+    private static void Run(string lines) => FilterTests.Run(lines, static l =>
+    {
+        int bar = l.IndexOf('|');
+        string output = Path.Combine(Path.GetTempPath(), $"cli-{Guid.NewGuid():N}.{l[..bar]}");
+        string[] args = [.. l[(bar + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Input), "-y", output];
+        try
+        {
+            int code = ExecAny(Path.Combine(RefDir, "ffmpeg"), ["-v", "quiet", "-nostdin", .. args]).Code;
+            byte[]? expected = File.Exists(output) ? File.ReadAllBytes(output) : null;
+            File.Delete(output);
+            int port = Tool.Program.Main(args);
+            Assert.True(code == port, $"exit code {code}, port {port}");
+            if (code != 0) return;
+            byte[] actual = File.ReadAllBytes(output);
+            if (l.StartsWith("crc")) Assert.Equal(Encoding.Latin1.GetString(expected!), Encoding.Latin1.GetString(actual));
+            else Assert.True(expected.AsSpan().SequenceEqual(actual), $"{expected!.Length} bytes, port {actual.Length}, first difference at {expected.AsSpan().CommonPrefixLength(actual)}");
+        }
+        finally { File.Delete(output); }
+    });
+
+    [Fact]
+    public void SeekAndTrim() => Run("""
+        crc|-ss 1 -i MP4 -an -bitexact -f framecrc
+        crc|-ss 0.7 -t 0.5 -i MP4 -an -bitexact -f framecrc
+        crc|-ss 0.7 -noaccurate_seek -t 0.5 -i MP4 -an -bitexact -f framecrc
+        crc|-ss 0.7 -to 1.3 -i MP4 -c copy -bitexact -f framecrc
+        crc|-copyts -ss 0.7 -to 1.3 -i MP4 -an -bitexact -f framecrc
+        crc|-copyts -ss 0.7 -to 1.3 -i MP4 -c copy -bitexact -f framecrc
+        crc|-i MP4 -ss 0.7 -t 0.6 -an -bitexact -f framecrc
+        crc|-i MP4 -ss 0.7 -t 0.6 -c copy -bitexact -f framecrc
+        crc|-sseof -1 -i MP4 -an -bitexact -f framecrc
+        crc|-ss 0.5 -i TS -c copy -bitexact -f framecrc
+        crc|-ss 0.5 -i TS -an -bitexact -f framecrc
+        crc|-i WAV -ss 0.2 -t 0.4 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -frames:a 3 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-itsoffset 0.5 -i MP4 -c copy -bitexact -f framecrc
+        crc|-stream_loop 2 -i YUV -bitexact -f framecrc
+        crc|-itsscale 2 -i YUV -bitexact -f framecrc
+        crc|-i YUV -r 7 -bitexact -f framecrc
+        crc|-r 5 -i YUV -r 10 -bitexact -f framecrc
+        crc|-i YUV -frames:v 5 -bitexact -f framecrc
+        mkv|-ss 1 -i MP4 -c copy -bitexact
+        mp4|-ss 1 -t 0.5 -i MP4 -c copy -bitexact
+        mp4|-i MP4 -c copy -output_ts_offset 3 -bitexact
+        mkv|-i MP4 -c copy -output_ts_offset 1.5 -bitexact
+        ts|-i MP4 -c copy -output_ts_offset 1.5 -muxdelay 0.1 -muxpreload 0.2 -bitexact
+        crc|-ss 100 -i MP4 -bitexact -f framecrc
+        """);
+
+    [Fact]
+    public void BitstreamFilters() => Run("""
+        crc|-i MP4 -c copy -bsf:v null -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v noise=amount=3 -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v noise=amount=100:dropamount=5 -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v h264_mp4toannexb -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v h264_mp4toannexb,dump_extra=freq=all -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v h264_mp4toannexb,extract_extradata=remove=1 -bitexact -f framecrc
+        crc|-i HEVC -c copy -bsf:v hevc_mp4toannexb,extract_extradata=remove=1 -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v setts=pts=PTS+100:dts=DTS-5 -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v setts=ts=N*2:duration=3:time_base=1/50 -bitexact -f framecrc
+        crc|-i TS -c copy -bsf:v extract_extradata -bsf:a aac_adtstoasc -bitexact -f framecrc
+        crc|-i VP9 -c copy -bsf:v vp9_superframe_split -bitexact -f framecrc
+        crc|-i VP9 -c copy -bsf:v vp9_superframe_split,vp9_superframe -bitexact -f framecrc
+        crc|-i MP4 -c copy -bsf:v nosuch -bitexact -f framecrc
+        ts|-i MP4 -c copy -bitexact
+        ts|-i HEVC -c copy -bitexact
+        ts|-i fate:h264/dts_5frames.mkv -c copy -bitexact
+        h264|-i MP4 -c copy -bitexact
+        hevc|-i HEVC -c copy -bitexact
+        hevc|-i fate:hevc/extradata-reload-multi-stsd.mov -c copy -bitexact
+        flv|-i TS -c copy -bitexact
+        mp4|-i TS -c copy -bitexact
+        mkv|-i TS -c copy -bitexact
+        """);
+
+    [Fact]
+    public void Rotation() => Run("""
+        crc|-i fate:mov/displaymatrix.mov -frames:v 5 -bitexact -f framecrc
+        crc|-noautorotate -i fate:mov/displaymatrix.mov -frames:v 5 -bitexact -f framecrc
+        crc|-i fate:hevc/atc-sei-reset.hevc -frames:v 4 -bitexact -f framecrc
+        crc|-display_rotation 90 -i YUV -bitexact -f framecrc
+        crc|-display_rotation -90 -i YUV -bitexact -f framecrc
+        crc|-display_rotation 180 -i YUV -bitexact -f framecrc
+        crc|-display_rotation 90 -display_hflip -i YUV -bitexact -f framecrc
+        crc|-display_vflip -i YUV -bitexact -f framecrc
+        crc|-i fate:exif/image_small.jpg -bitexact -f framecrc
+        crc|-i fate:jpg/Landscape_5.jpg -bitexact -f framecrc
+        mov|-display_rotation 90 -i YUV -c copy -bitexact
+        """);
+
+    [Fact]
+    public void FilesAndMaps() => Run("""
+        mkv|-i MP4 -i WAV -map 0:v -map 1:a -c:v copy -c:a flac -t 0.6 -bitexact
+        mkv|-i MP4 -i WAV -c copy -shortest -bitexact
+        mkv|-i MP4 -i WAV -map 0 -map 1 -c copy -metadata title=foo -metadata:s:a:0 language=fre -disposition:a:0 forced -bitexact
+        mkv|-i TS -map 0 -map -0:a -c copy -bitexact
+        mkv|-i TS -map 0:v:0 -map 0:a:0 -map 0:v:0 -c copy -bitexact
+        mkv|-i TS -map 0:i:0x100 -c copy -bitexact
+        mkv|-i TS -map 0:p:1:a -c copy -bitexact
+        mkv|-i TS -i WAV -map 0:v -map 1:m:nosuch? -c copy -bitexact
+        crc|-i YUV -i YUV -filter_complex [0:v]hflip[a];[1:v]vflip[b];[a][b]overlay=x=30:y=20[o] -map [o] -frames:v 5 -bitexact -f framecrc
+        crc|-i YUV -filter_complex split[a][b] -map [a] -r:v:0 5 -map [b] -bitexact -f framecrc
+        crc|-i YUV -i WAV -map 0 -map 1 -vf hflip -af volume=0.5 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i MP4 -map 0:s? -an -bitexact -f framecrc
+        """);
+
+    [Fact]
+    public void Subtitles()
+    {
+        Fate("sub/vobsub.sub");
+        Run("""
+            srt|-ss 10 -i fate:sub/SubRip_capability_tester.srt -t 20 -bitexact
+            srt|-i fate:sub/SubRip_capability_tester.srt -ss 10 -t 20 -bitexact
+            mkv|-i fate:sub/SubRip_capability_tester.srt -bitexact
+            mp4|-i MP4 -i fate:sub/SubRip_capability_tester.srt -c:v copy -c:a copy -bitexact
+            mkv|-i fate:sub/vobsub.idx -c:s dvbsub -bitexact
+            mkv|-i fate:sub/vobsub.idx -c:s srt -bitexact
+            mkv|-i fate:sub/SubRip_capability_tester.srt -map 0 -map 0 -c:s:0 ass -c:s:1 srt -bitexact
+            vtt|-itsoffset 3 -i fate:sub/SubRip_capability_tester.srt -bitexact
+            mkv|-fix_sub_duration -i fate:sub/dvbsubtest_filter.ts -map 0:s -c:s dvbsub -bitexact
+            """);
+    }
+
+    /// <summary>The exit code is the last byte of the error code; ENOSYS and errors inside the C threads differ and are left out.</summary>
+    [Fact]
+    public void ExitCodes() => Run("""
+        crc|-i /nonexistent -f framecrc
+        crc|-i /etc/hostname -f framecrc
+        crc|-nosuchopt 3 -i MP4 -f framecrc
+        crc|-i MP4 -c:v nosuch -f framecrc
+        crc|-i MP4 -map 0:5 -f framecrc
+        crc|-i MP4 -map 0:s -f framecrc
+        crc|-i MP4 -vn -an -f framecrc
+        crc|-i MP4 -f nosuch
+        crc|-f nosuch -i MP4 -f framecrc
+        crc|-i MP4 -vf nosuch -f framecrc
+        crc|-i MP4 -vf scale=nosuch=1 -f framecrc
+        crc|-i MP4 -t foo -f framecrc
+        crc|-i MP4 -an -filter_complex [0:v]null[a] -bitexact -f framecrc
+        crc|-i MP4 -map [x] -bitexact -f framecrc
+        crc|-an -c:v mjpeg -i MP4 -bitexact -f framecrc
+        """);
+}

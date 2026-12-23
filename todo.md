@@ -8,6 +8,12 @@ encoders 63 of 177, demuxers 106 of 374, muxers 81 of 193, filters 51 of 477 (a 
 Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
 measured with a ratio of at most 2.0.
 
+## Sample sweep
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 971 FATE samples with C. Last run: 752 identical, 205 with known gaps only
+(features or decoders that are not ported), 14 different: 8 involve codecs that are not ported (dts, vp6, pcm_dvd, s302m), 6 are open:
+cover_art/luckynight_cover.wv, h264/attachment631-small.mp4, mkv/h264_tta_undecodable.mkv, mov/empty_edit_5s.mp4,
+mpegts/mpegts_sdt_data_stream.ts, mpegts/pmtchange.ts.
+
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
 Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machine, and once without AVX-512.
@@ -22,7 +28,6 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
 - [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
   - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
-  - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
 - [x] PCM and ADPCM (decode+encode), WAV/W64/RF64/AIFF/AU/CAF, raw PCM, SwResample; byte-identical, 0.3-1.6x C
   - Missing: S/PDIF and SMV in WAV, gsm parser, AIFF cover art/ID3/replaygain, AMR in CAF, g722 trellis, game ADPCM variants, pcm_dvd/bluray
   - Ported but never exercised by a real input: pcm_f16le/f24le/lxf/sga/s24daud, adpcm aica
@@ -33,7 +38,6 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
   - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
   - RDFT and DCT-II 512 are 2.4x C in microbenchmarks (unused so far; optimise before Opus/filters use them)
   - Damaged MP3/MP2 files: some damaged frames differ from C
-- [ ] `ffmpeg-net`: -ss/-t/-to (currently rejected with an error)
 - [ ] Merge Format/Mov/Mpeg4AudioConfig.cs with Codec/Aac/Mpeg4AudioConfig.cs
 - [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
   - Missing: MP4-to-Annex-B filter (H.264/HEVC from MP4 to TS fails with a clear error); LATM (LatmMuxer exists now)/DRA/multi-program TS muxing
@@ -46,9 +50,7 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
 - [~] TIFF (decoder, no tiles/JPEG/DNG)
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
   - Missing: TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
-  - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
   - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
-  - Tool/Interleaver.cs is unused: remove
 - [x] AVI (demux+mux, OpenDML); FFV1, HuffYUV/FFVHUFF, Ut Video (decode+encode); MagicYUV, Lagarith, ZMBV, ASV1/2, CineForm (decode); byte-identical, 0.8-1.7x C
   - FATE AVI stream copy: 118/129 framecrc, 115/129 remux identical. Most failures look like codecs that are not ported
     (canopus, cllc, imm6, cram, msrle, rscc): re-check when they are. qpeg/Clock.avi fails on a non-UTF-8 `strn`
@@ -80,7 +82,6 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
   - Differences on near-pure 5.1 tones (147/313 frames) are MDCT rounding only: fed with C's coefficients the packets are identical
   - Missing: Dirac/Theora headers in Ogg, S/PDIF AC-3 in WAV, ac3_fixed, eac3_core bsf
   - Re-check loewe.ts (AAC-LATM), dovi-p7.ts (HEVC)
-- [ ] `ffmpeg-net` accepts -frames:a and ignores it: implement or reject
 - [x] VP7, VP8, VP9 (profiles 0-3), VP3/Theora, lossy and animated WebP decoders; 0.8-1.6x C
   - FATE vpx.mak: VP9 224/228, VP8 19/20, VP7 1/1, Theora 3/4 identical. Not verified:
     trim-preroll and superframe-bsf (need -bsf), encparams (needs venc_data), frame-threads-qps
@@ -94,16 +95,17 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
   - Missing: MPEG-4 studio profile, ProRes parser, FLV Annex B HEVC and ADTS PCE
   - MPEG-4/H.263 decoding allocates 25-32 KB per frame
-- [ ] Autorotation from the display matrix (dv84.mov, atc-sei-reset)
 - [ ] Packet discard flag is ignored by the H.264 decoder (untested)
 - [ ] `BitReader.Skip` corrupts its state on negative counts
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
+- [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
+  options without an implementation are rejected
+- [~] `ffmpeg-net probe` (ffprobe, all 7 writers): some samples still differ in stream or frame details, being recounted
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have
 - [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
   - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
-- [ ] ffprobe equivalent
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...), remaining codecs.
