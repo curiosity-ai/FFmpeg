@@ -13,3 +13,4 @@ gen gen_aac_tables Aac/AacTables.g.cs
 gen gen_sbr_tables Aac/SbrTables.g.cs
 gen gen_mpeg4_tables Mpeg4/Mpeg4Tables.g.cs
 gen gen_dnxhd_tables Dnxhd/DnxhdTables.g.cs
+gen gen_dv_tables Dv/DvTables.g.cs
