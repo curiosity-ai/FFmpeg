@@ -244,6 +244,12 @@ internal sealed partial class HevcSlice
                 HevcTransform.Rdpcm(coeffs, log2, explicitRdpcm ? explicitVertical : predMode == 26);
         }
         else if (dst) HevcTransform.Dst4(coeffs, depth);
+        else if (maxXy == 0 && !pps.CrossComponentPrediction)
+        {
+            int s = 14 - depth;
+            Dsp.AddDc(Cur.Buf[c], SampleOffset(x0, y0, c), Cur.Stride[c], (((coeffs[0] + 1) >> 1) + (1 << (s - 1))) >> s, log2);
+            return;
+        }
         else if (maxXy == 0) HevcTransform.IdctDc(coeffs, log2, depth);
         else HevcTransform.Idct(coeffs, log2, colLimit, depth);
 

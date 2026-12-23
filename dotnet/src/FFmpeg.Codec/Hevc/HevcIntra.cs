@@ -1,4 +1,5 @@
 // Port of libavcodec/hevc/pred_template.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Hevc;
@@ -32,9 +33,10 @@ internal sealed partial class HevcDsp<T>
         for (int i = 0; i < dst.Length; i++, off += stride) dst[i] = (ushort)T.Get(src, off);
     }
 
-    private static void LoadRow(byte[] src, int off, Span<ushort> dst)
+    private static void LoadRow(byte[] src, int off, ushort[] dst, int d, int n)
     {
-        for (int i = 0; i < dst.Length; i++, off += T.Size) dst[i] = (ushort)T.Get(src, off);
+        if (Avx2.IsSupported) LoadRowSimd(src, off, dst, d, n);
+        else for (int i = 0; i < n; i++, off += T.Size) dst[d + i] = (ushort)T.Get(src, off);
     }
 
     public override void IntraPred(HevcSlice s, int x0, int y0, int log2, int c)
@@ -70,10 +72,10 @@ internal sealed partial class HevcDsp<T>
         }
 
         if (upLeft) left[B - 1] = top[B - 1] = (ushort)T.Get(buf, src - stride - T.Size);
-        if (up) LoadRow(buf, src - stride, top.AsSpan(B, size));
+        if (up) LoadRow(buf, src - stride, top, B, size);
         if (upRight)
         {
-            LoadRow(buf, src - stride + size * T.Size, top.AsSpan(B + size, Math.Min(size, topRightSize)));
+            LoadRow(buf, src - stride + size * T.Size, top, B + size, Math.Min(size, topRightSize));
             if (topRightSize < size) Extend(top, size + topRightSize, T.Get(buf, src - stride + (size + topRightSize - 1) * T.Size), size - topRightSize);
         }
         if (candLeft) LoadColumn(buf, src - T.Size, stride, left.AsSpan(B, size));
@@ -254,13 +256,20 @@ internal sealed partial class HevcDsp<T>
     /// <summary>ref_filter_3tap for one edge; <paramref name="other"/> is the first sample of the other one.</summary>
     private static void Filter3Tap(ushort[] src, ushort[] dst, int other, int n)
     {
+        if (Avx2.IsSupported) Filter3TapSimd(src, dst, n);
         dst[B + n - 1] = src[B + n - 1];
-        for (int i = n - 2; i >= 0; i--) dst[B + i] = (ushort)((src[B + i + 1] + 2 * src[B + i] + src[B + i - 1] + 2) >> 2);
+        if (!Avx2.IsSupported)
+            for (int i = n - 2; i >= 0; i--) dst[B + i] = (ushort)((src[B + i + 1] + 2 * src[B + i] + src[B + i - 1] + 2) >> 2);
         dst[B - 1] = (ushort)((src[B] + 2 * src[B - 1] + other + 2) >> 2);
     }
 
     private static void PredPlanar(byte[] dst, int off, int stride, ushort[] top, ushort[] left, int log2)
     {
+        if (Avx2.IsSupported && T.Depth <= 10)
+        {
+            PlanarSimd(dst, off, stride, top, left, log2);
+            return;
+        }
         int size = 1 << log2, tr = top[B + size], bl = left[B + size];
         for (int y = 0; y < size; y++, off += stride)
             for (int x = 0; x < size; x++)
@@ -272,7 +281,8 @@ internal sealed partial class HevcDsp<T>
         int size = 1 << log2, dc = size;
         for (int i = 0; i < size; i++) dc += left[B + i] + top[B + i];
         dc >>= log2 + 1;
-        for (int y = 0; y < size; y++)
+        if (Avx2.IsSupported) FillSimd(dst, off, stride, size, dc);
+        else for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++) T.Set(dst, off + y * stride + x * T.Size, dc);
         if (!smooth) return;
         T.Set(dst, off, (left[B] + 2 * dc + top[B] + 2) >> 2);
@@ -280,7 +290,7 @@ internal sealed partial class HevcDsp<T>
         for (int y = 1; y < size; y++) T.Set(dst, off + y * stride, (left[B + y] + 3 * dc + 2) >> 2);
     }
 
-    private static void PredAngular(byte[] dst, int off, int stride, ushort[] top, ushort[] left, ushort[] tmp, int size, int mode, bool smooth)
+    private void PredAngular(byte[] dst, int off, int stride, ushort[] top, ushort[] left, ushort[] tmp, int size, int mode, bool smooth)
     {
         int angle = HevcTables.IntraPredAngle[mode - 2], last = (size * angle) >> 5;
         bool vertical = mode >= 18;
@@ -294,7 +304,12 @@ internal sealed partial class HevcDsp<T>
             for (int x = last; x <= -1; x++) tmp[B - 1 + x] = side[B - 1 + ((x * inv + 128) >> 8)];
             r = tmp;
         }
-        for (int i = 0; i < size; i++)
+        if (Avx2.IsSupported)
+        {
+            if (vertical) AngularVertical(dst, off, stride, r, size, angle);
+            else AngularHorizontal(dst, off, stride, r, size, angle);
+        }
+        else for (int i = 0; i < size; i++)
         {
             int idx = ((i + 1) * angle) >> 5, fact = ((i + 1) * angle) & 31;
             for (int j = 0; j < size; j++)

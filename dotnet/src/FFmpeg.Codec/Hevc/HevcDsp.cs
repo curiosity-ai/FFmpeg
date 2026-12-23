@@ -1,4 +1,5 @@
 // Port of the sample level functions of libavcodec/hevc/dsp_template.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.H264;
 
@@ -18,6 +19,8 @@ internal abstract partial class HevcDsp
 
     public abstract void PutPcm(byte[] dst, int off, int stride, int w, int h, ref H264Bits gb, int pcmDepth);
     public abstract void AddResidual(byte[] dst, int off, int stride, short[] res, int log2);
+    /// <summary>Adds the same residual to a whole block.</summary>
+    public abstract void AddDc(byte[] dst, int off, int stride, int dc, int log2);
     /// <summary>intra_pred for the plane <paramref name="c"/>; position in luma samples.</summary>
     public abstract void IntraPred(HevcSlice s, int x0, int y0, int log2, int c);
 }
@@ -35,8 +38,25 @@ internal sealed partial class HevcDsp<T> : HevcDsp where T : struct, IPixel
 
     public override void AddResidual(byte[] dst, int off, int stride, short[] res, int log2)
     {
+        if (Avx2.IsSupported)
+        {
+            AddResidualSimd(dst, off, stride, res, log2);
+            return;
+        }
         int size = 1 << log2;
         for (int y = 0, r = 0; y < size; y++, off += stride)
             for (int x = 0; x < size; x++, r++) T.Set(dst, off + x * T.Size, Clip(T.Get(dst, off + x * T.Size) + res[r]));
+    }
+
+    public override void AddDc(byte[] dst, int off, int stride, int dc, int log2)
+    {
+        if (Avx2.IsSupported)
+        {
+            AddDcSimd(dst, off, stride, dc, log2);
+            return;
+        }
+        int size = 1 << log2;
+        for (int y = 0; y < size; y++, off += stride)
+            for (int x = 0; x < size; x++) T.Set(dst, off + x * T.Size, Clip(T.Get(dst, off + x * T.Size) + dc));
     }
 }
