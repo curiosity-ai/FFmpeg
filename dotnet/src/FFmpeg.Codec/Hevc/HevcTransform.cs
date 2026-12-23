@@ -1,4 +1,6 @@
 // Port of the transforms in libavcodec/hevc/dsp_template.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics.X86;
+
 namespace FFmpeg.Codec.Hevc;
 
 /// <summary>Inverse transforms on 16 bit coefficients; the bit depth only selects the shift of the second pass.</summary>
@@ -34,6 +36,11 @@ internal static partial class HevcTransform
     /// <summary>transform_4x4_luma: the DST of 4x4 intra luma blocks.</summary>
     public static void Dst4(short[] c, int depth)
     {
+        if (Ssse3.IsSupported)
+        {
+            Dst4Sse(c, depth);
+            return;
+        }
         var s = c.AsSpan(0, 16);
         Dst4Pass(s, 4, 1, 7);
         Dst4Pass(s, 1, 4, 20 - depth);
@@ -61,7 +68,13 @@ internal static partial class HevcTransform
     }
 
     /// <summary>idct_NxN: all coefficients are at positions x + y &lt; <paramref name="colLimit"/> + 4, x &lt; colLimit.</summary>
-    public static void Idct(short[] c, int log2, int colLimit, int depth) => IdctScalar(c, log2, colLimit, depth);
+    public static void Idct(short[] c, int log2, int colLimit, int depth)
+    {
+        if (!Avx2.IsSupported) IdctScalar(c, log2, colLimit, depth);
+        else if (log2 == 2) Idct4Sse(c, depth);
+        else if (log2 == 3) Idct8Avx2(c, depth);
+        else IdctLarge(c, log2, colLimit, depth);
+    }
 
     /// <summary>Matrix form of the partial butterflies.</summary>
     internal static void IdctScalar(short[] c, int log2, int colLimit, int depth)
