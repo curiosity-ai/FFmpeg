@@ -78,7 +78,7 @@ internal static class Transcoder
         foreach (var t in tracks) // guess_input_channel_layout
             if (t.In.Par is { CodecType: MediaType.Audio, ChannelLayout: { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } }) t.In.Par.ChannelLayout = ChannelLayout.Default(ch);
         foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
-        if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
+        if (tracks.Count == 0 && !muxInfo.NoStreams) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
         bool header = false;
         MuxQueue? queue = null;
         var clock = new InputClock(demux);
@@ -304,6 +304,7 @@ internal static class Transcoder
         {
             var v = d.Streams.Where(static s => s.Par.CodecType == MediaType.Video).MaxBy(static s => (s.Disposition & Disposition.AttachedPic) != 0 ? 1 : (long)s.Par.Width * s.Par.Height + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
             var a = d.Streams.Where(static s => s.Par.CodecType == MediaType.Audio).MaxBy(static s => s.Par.ChannelLayout.Channels + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
+            if (mux is { VideoCodec: CodecId.None, AudioCodec: CodecId.None, GuessVideoCodec: null }) (v, a) = (null, null);
             if (v is not null) Add(v);
             if (a is not null) Add(a);
             if (SubtitleTrack.SelectDefault(d, mux, o.SubtitleCodecSet) is { } sub) Add(sub);

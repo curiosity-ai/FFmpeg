@@ -152,6 +152,16 @@ internal static class FormatUtil
         }
     }
 
+    /// <summary>ff_check_h264_startcode and ff_check_hevc_startcode; only a bad first packet of the stream (counted in FrameCount here) is an error.</summary>
+    public static void CheckStartCode(MediaStream st, Packet pkt)
+    {
+        long n = st.FrameCount++;
+        if (pkt.Size >= 5 && (BinaryPrimitives.ReadUInt32BigEndian(pkt.Data) is var c && c == 1 || c >> 8 == 1)) return;
+        string codec = CodecDescriptors.GetName(st.Par.CodecId);
+        if (n == 0) throw FFmpegException.InvalidData($"{codec} bitstream malformed, no startcode found, use the video bitstream filter '{codec}_mp4toannexb' to fix it");
+        Log.Warn($"{codec} bitstream error, startcode missing, size {pkt.Size}");
+    }
+
     public static CodecTag[] Concat(params ReadOnlySpan<CodecTag[]> tables)
     {
         var l = new List<CodecTag>();

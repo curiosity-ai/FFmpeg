@@ -168,7 +168,7 @@ public abstract class Muxer : IDisposable
 }
 
 public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
-    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None);
+    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None, bool NoStreams = false);
 
 public static class FormatRegistry
 {
