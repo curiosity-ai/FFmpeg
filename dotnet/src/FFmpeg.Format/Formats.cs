@@ -19,7 +19,7 @@ public sealed class MediaStream(int index)
     public CodecParameters Par = new();
     public Rational TimeBase = new(1, 90000);
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts, FrameCount;
-    public Rational SampleAspectRatio = new(0, 1), AvgFrameRate = new(0, 1), RealFrameRate = new(0, 1);
+    public Rational SampleAspectRatio = new(0, 1), AvgFrameRate = new(0, 0), RealFrameRate = new(0, 0);
     public Disposition Disposition;
     public Dictionary<string, string> Metadata = [];
     /// <summary>Set by demuxers whose packets need splitting or inspection by a codec parser.</summary>
@@ -46,7 +46,7 @@ public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8, Pr
 
 /// <summary>AVFMT_* input flags and AVFMTCTX_NOHEADER, with the C meaning.</summary>
 [Flags]
-public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64 }
+public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64, TsDiscont = 128, SeekToPts = 256, ShowIds = 512 }
 
 /// <summary>AVChapter.</summary>
 public sealed class Chapter
@@ -135,6 +135,8 @@ public abstract class Muxer : IDisposable
     }
 
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
+    /// <summary>AVFMT_TS_NONSTRICT: equal decoding times of consecutive packets are allowed.</summary>
+    public virtual bool TsNonStrict => false;
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
     public abstract void WritePacket(Packet pkt);
@@ -188,6 +190,19 @@ public static class FormatRegistry
 
     /// <summary>av_probe_input_format3 with growing buffers.</summary>
     public static DemuxerInfo? Probe(IOReader io, string url)
+    {
+        long start = io.Position, payload = Id3.SkipV2(io);
+        try
+        {
+            return ProbePayload(io, url);
+        }
+        finally
+        {
+            if (payload != start) io.Seek(start);
+        }
+    }
+
+    private static DemuxerInfo? ProbePayload(IOReader io, string url)
     {
         for (int size = 2048; ; size *= 2)
         {

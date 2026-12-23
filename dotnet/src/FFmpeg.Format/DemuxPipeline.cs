@@ -2,6 +2,7 @@
 // read_frame_internal, av_read_frame. Stream analysis is in Demux/FindStreamInfo.cs, seeking in Demux/Seek.cs.
 using System.Buffers.Binary;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Pcm;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format;
@@ -245,7 +246,7 @@ public abstract partial class Demuxer
                 break;
             case MediaType.Audio:
                 var par = sti.CtxInited ? sti.Ctx : st.Par;
-                int size = AudioFrameDuration.Get(par, pkt.Size);
+                int size = AudioUtil.FrameDuration(par, pkt.Size);
                 if (size > 0 && par.SampleRate > 0) (num, den) = (size, par.SampleRate);
                 break;
         }
@@ -321,13 +322,13 @@ public abstract partial class Demuxer
         }
     }
 
-    private static long SatAdd(long a, long b)
+    private protected static long SatAdd(long a, long b)
     {
         long r = unchecked(a + b);
         return ((a ^ r) & (b ^ r)) < 0 ? a < 0 ? long.MinValue : long.MaxValue : r;
     }
 
-    private static long SatSub(long a, long b)
+    private protected static long SatSub(long a, long b)
     {
         long r = unchecked(a - b);
         return ((a ^ b) & (a ^ r)) < 0 ? a < 0 ? long.MinValue : long.MaxValue : r;
@@ -505,7 +506,7 @@ public abstract partial class Demuxer
         }
         if (!oneInOneOut) UpdateInitialTimestamps(st, pkt.Dts, pkt.Pts, pkt);
         if (pkt.Dts > sti.CurDts) sti.CurDts = pkt.Dts;
-        if (st.Par.CodecType == MediaType.Data || (CodecDescriptors.TryGet(st.Par.CodecId)?.Props & CodecProps.IntraOnly) != 0) pkt.Flags |= PacketFlags.Key;
+        if (st.Par.CodecType == MediaType.Data || CodecDescriptors.TryGet(st.Par.CodecId) is { } d && (d.Type is not (MediaType.Video or MediaType.Audio) || (d.Props & CodecProps.IntraOnly) != 0)) pkt.Flags |= PacketFlags.Key;
     }
 
     // ---------------------------------------------------------------- parse_packet
@@ -708,8 +709,9 @@ public abstract partial class Demuxer
         foreach (var st in Streams) if (st.State.NeedContextUpdate) UpdateContext(st, false);
     }
 
-    private static void CreateParser(MediaStream st)
+    private void CreateParser(MediaStream st)
     {
+        if (Options.TryGetValue("fflags", out var fflags) && fflags.Contains("noparse")) return; // AVFMT_FLAG_NOPARSE
         var sti = st.State;
         sti.ParseSkipFiltered = false;
         if (ParserRegistry.Create(st.Par.CodecId) is { } p)

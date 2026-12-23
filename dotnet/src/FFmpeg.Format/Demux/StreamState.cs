@@ -28,7 +28,7 @@ internal sealed class StreamState
     public bool NeedContextUpdate = true, ParserMissingLogged;
     /// <summary>avctx: codec level parameters, updated by parser and decoder. VideoDelay is has_b_frames.</summary>
     public CodecParameters Ctx = new();
-    public bool CtxInited;
+    public bool CtxInited, ProbeInited;
     public Decoder? Decoder;
     public CodecParameters? DecoderBaseline;
     public CodecProps CodecProps;

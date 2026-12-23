@@ -16,6 +16,11 @@ public static class Program
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "probe")
+            {
+                using var stdout = Console.OpenStandardOutput();
+                return Probe.Run(args.AsSpan(1), stdout);
+            }
             if (args.Length > 0 && args[0] == "codecs")
             {
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
@@ -48,7 +53,7 @@ public sealed class ToolOptions
     public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
     public string? InputVideoCodec, InputAudioCodec;
     public List<string> Maps = [];
-    public bool NoVideo, NoAudio;
+    public bool NoVideo, NoAudio, CopyInitialNonKeyFrames;
     public PixelFormat PixelFormat = PixelFormat.None;
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate, Channels;
@@ -74,6 +79,7 @@ public sealed class ToolOptions
                     break;
                 case "-f": if (afterInput) o.OutputFormat = Next(a); else o.InputFormat = Next(a); break;
                 case "-map": o.Maps.Add(Next(a)); break;
+                case "-copyinkf": o.CopyInitialNonKeyFrames = true; break;
                 case "-vn": o.NoVideo = true; break;
                 case "-an": o.NoAudio = true; break;
                 case "-sn" or "-dn": break;
