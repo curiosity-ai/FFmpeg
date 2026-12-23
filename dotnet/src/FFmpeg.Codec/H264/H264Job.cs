@@ -97,6 +97,9 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
     private int _picture = -1;
     private bool _merged;
     private int _nextMb;
+    /// <summary>See <see cref="H264Slice.SetResidue"/>.</summary>
+    private readonly int[] _residue = new int[3 * 256 + 64];
+    private bool _hasResidue;
 
     // slices decoded in parallel
     private const int MaxBatch = 31; // see H264PicContext.Ref2Frm
@@ -147,7 +150,8 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
 
     /// <param name="s">State of the last slice header.</param>
     /// <param name="last">Replaces the references if the last slice has none.</param>
-    public void AddConcealment(H264Slice s, H264Picture last)
+    /// <param name="lastPicture">The picture of <paramref name="last"/>.</param>
+    public void AddConcealment(H264Slice s, in H264Ref last, H264Picture? lastPicture)
     {
         // what is left from earlier slices may have been recycled
         for (int list = 0; list < 2; list++)
@@ -156,10 +160,10 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         ref var i = ref Add(Step.Conceal);
         i.Slice = s;
         i.LastRef = default;
-        if (!last.InUse || s.RefCount[0] != 0) return;
-        i.LastRef = H264Ref.From(last);
-        i.LastRef.Parent = last.Origin;
-        Hold(last.Origin!);
+        if (last.Parent is null || s.RefCount[0] != 0) return;
+        i.LastRef = last;
+        i.LastRef.Parent = lastPicture;
+        Hold(lastPicture!);
     }
 
     /// <summary>The other field of a picture did not arrive.</summary>
@@ -171,10 +175,11 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
     }
 
     /// <summary>Copies the only field of a frame into the lines of the other one.</summary>
-    public void AddRepeatField(H264Picture pic)
+    public void AddRepeatField(H264Picture pic, int structure)
     {
         Hold(pic);
-        Add(Step.RepeatField).Pic = pic;
+        ref var i = ref Add(Step.RepeatField);
+        (i.Pic, i.Structure) = (pic, structure);
     }
 
     // ------------------------------------------------------------------ worker
@@ -203,7 +208,8 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
                     if (_picture >= 0)
                     {
                         Merge();
-                        _items[_picture].Context!.Er.FrameEnd(i.Slice!, _items[_picture].Pic!, i.LastRef);
+                        i.Slice!.WaitForReferences = true;
+                        _items[_picture].Context!.Er.FrameEnd(i.Slice!, _items[_picture].Pic!, _items[_picture].Structure, i.LastRef);
                     }
                     _current++;
                     break;
@@ -214,7 +220,7 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
                     break;
                 default:
                     EndPicture();
-                    H264Decoder.RepeatField(i.Pic!);
+                    H264Decoder.RepeatField(i.Pic!, i.Structure);
                     _current++;
                     break;
             }
@@ -224,6 +230,9 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
 
     public static void CompleteField(H264Picture pic, int structure)
     {
+        // in C the lines are undefined until the frame is output, see H264Decoder.FinalizeFrame
+        pic.Progress[2 - structure].Await(RowProgress.Done);
+        H264Decoder.RepeatField(pic, structure ^ Pict.Frame);
         if (pic.Tables!.Predecessor is not null)
         {
             pic.Tables.MarkUnwritten(structure);
@@ -270,7 +279,9 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         bool report = _nextMb >= 0 && s.FirstMbAddr == _nextMb;
         s.ReportTo = report ? p.Pic : null;
         s.WaitForReferences = true;
+        s.SetResidue(_residue, _hasResidue);
         s.DecodeSlice(p.Context!);
+        _hasResidue = s.GetResidue(_residue);
         s.ReportTo = null;
         _nextMb = report ? s.EndAddress : -1;
         if (_nextMb < 0) return;
@@ -294,7 +305,7 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         }
         var first = _items[_current].Slice!;
         int start = first.FirstMbAddr;
-        if (_nextMb < 0 || _nextMb > start) return false;
+        if (_nextMb < 0 || _nextMb > start || _hasResidue) return false;
         if (_lanes.Length == 0) _lanes = new H264Slice?[slices!.Count];
         _batch = _current;
         slices!.Execute(this, count);
@@ -324,6 +335,7 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         var lane = _lanes[thread] ??= new(owner);
         lane.PrepareTables();
         lane.CopyFrom(s);
+        lane.SetResidue(_residue, false);
         lane.DecodeUnfiltered(_items[_picture].Context!, s);
         _sliceOk[index] = true;
     }
@@ -354,5 +366,6 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         _heldTables.Clear();
         _count = _current = 0;
         _picture = -1;
+        if (slices is null) _hasResidue = false;
     }
 }

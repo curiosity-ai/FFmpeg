@@ -314,6 +314,24 @@ internal sealed partial class H264Slice
 
     // ------------------------------------------------------------------ threads
 
+    /// <summary>
+    /// Damaged macroblocks leave coefficients behind which, as in C, are added to later ones. The slices of a job hand them on like
+    /// a single slice decoder would. (Not to the next picture: it is being decoded already. C with frame threads does not either.)
+    /// </summary>
+    public void SetResidue(int[] mb, bool any)
+    {
+        if (any) mb.CopyTo(_mb, 0);
+        else Array.Clear(_mb);
+    }
+
+    /// <summary>True if there are coefficients left.</summary>
+    public bool GetResidue(int[] mb)
+    {
+        if (!_mb.AsSpan().ContainsAnyExcept(0)) return false;
+        _mb.CopyTo(mb, 0);
+        return true;
+    }
+
     /// <summary>References may still be decoded by other threads.</summary>
     public bool WaitForReferences;
     /// <summary>The current picture, if its finished rows are to be reported.</summary>
