@@ -1,10 +1,10 @@
 // Port of ff_opus_packet_samples of libavcodec/opus/parse.h (LGPL-2.1-or-later).
-namespace FFmpeg.Format;
+namespace FFmpeg.Codec;
 
-internal static class OpusPacket
+public static class OpusPacket
 {
     /// <summary>Samples at 48 kHz in an Opus packet, from its TOC; -1 if invalid.</summary>
-    internal static int Samples(ReadOnlySpan<byte> d)
+    public static int Samples(ReadOnlySpan<byte> d)
     {
         if (d.IsEmpty || (d[0] & 3) == 3 && d.Length < 2) return -1;
         int frames = (d[0] & 3) switch { 0 => 1, 3 => d[1] & 0x3f, _ => 2 }, config = d[0] >> 3;

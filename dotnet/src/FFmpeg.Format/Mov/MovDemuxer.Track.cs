@@ -309,7 +309,8 @@ internal sealed partial class MovDemuxer
             for (int i = 1; sc.SttsCount != 0 && i + 1 < sc.TtsCount && constant; i++) constant = sc.Tts[i].Duration == sc.Tts[0].Duration;
             if (constant) st.RealFrameRate = Rational.Reduce(sc.TimeScale, sc.Tts[0].Duration);
         }
-        if (par.CodecId is CodecId.H261 or CodecId.H263 or CodecId.Mpeg4) (par.Width, par.Height) = (0, 0); // let the decoder set them
+        // let the decoder set them, if there is one
+        if (par.CodecId is CodecId.H261 or CodecId.H263 or CodecId.Mpeg4 && CodecRegistry.FindDecoder(par.CodecId) is not null) (par.Width, par.Height) = (0, 0);
         // MP3 packets of varying duration could need a parser
         if (par.CodecId == CodecId.Mp3 && sc.TimeScale == par.SampleRate)
             for (int i = 1; sc.SttsCount != 0 && i < sc.TtsCount; i++)

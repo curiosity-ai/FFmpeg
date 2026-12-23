@@ -48,6 +48,13 @@ public class MpegAudioTests
     public void Fate(string path) => Same(Reference.Fate(path));
 
     [Fact]
+    public void Seek()
+    {
+        AudioFuzz.SeekMatches(Mp3("vbr3.mp3", "-c:a libmp3lame -q:a 3 -metadata title=Test"), 3, 12, 1e-6);
+        AudioFuzz.SeekMatches(Mp3("l2.mp2", "-ar 48000 -c:a mp2 -b:a 192k"), 3, 3, 1e-6);
+    }
+
+    [Fact]
     public void Damaged()
     {
         AudioFuzz.Run(Mp3("cbr128.mp3", "-c:a libmp3lame -b:a 128k"));

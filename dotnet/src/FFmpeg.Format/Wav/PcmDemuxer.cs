@@ -26,7 +26,7 @@ public abstract class PcmDemuxerBase : Demuxer
     protected bool ReadChunk(Packet pkt, int size, bool allowPartial = false)
     {
         if (!IO.ReadPacket(pkt, size)) return false;
-        if (pkt.Size < size && !allowPartial) pkt.Flags |= PacketFlags.Corrupt;
+        if (allowPartial) pkt.Flags &= ~PacketFlags.Corrupt;
         pkt.StreamIndex = 0;
         return true;
     }

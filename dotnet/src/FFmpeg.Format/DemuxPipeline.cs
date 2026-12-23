@@ -506,7 +506,7 @@ public abstract partial class Demuxer
         }
         if (!oneInOneOut) UpdateInitialTimestamps(st, pkt.Dts, pkt.Pts, pkt);
         if (pkt.Dts > sti.CurDts) sti.CurDts = pkt.Dts;
-        if (st.Par.CodecType == MediaType.Data || (CodecDescriptors.TryGet(st.Par.CodecId)?.Props & CodecProps.IntraOnly) != 0) pkt.Flags |= PacketFlags.Key;
+        if (st.Par.CodecType == MediaType.Data || CodecDescriptors.TryGet(st.Par.CodecId) is { } d && (d.Type is not (MediaType.Video or MediaType.Audio) || (d.Props & CodecProps.IntraOnly) != 0)) pkt.Flags |= PacketFlags.Key;
     }
 
     // ---------------------------------------------------------------- parse_packet
@@ -880,6 +880,7 @@ public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxe
     public override bool ReadPacket(Packet pkt)
     {
         if (!IO.ReadPacket(pkt, chunk)) return false;
+        pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not mark short reads
         pkt.StreamIndex = 0;
         return true;
     }

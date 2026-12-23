@@ -161,7 +161,7 @@ internal sealed partial class MovDemuxer
     }
 
     /// <summary>ff_mov_packet_samples: decoded length of an audio packet, 0 if unknown.</summary>
-    internal static long PacketSamples(CodecParameters par, ReadOnlySpan<byte> d)
+    private static long PacketSamples(CodecParameters par, ReadOnlySpan<byte> d, SampleDescription? desc)
     {
         long n = 0;
         switch (par.CodecId)
@@ -188,6 +188,11 @@ internal sealed partial class MovDemuxer
                 if (d.Length < 7 || par.ExtraData.Length < 16) break;
                 n = BinaryPrimitives.ReadUInt32BigEndian(par.ExtraData.AsSpan(12));
                 if ((d[2] & 0x10) != 0) n = Math.Min(BinaryPrimitives.ReadUInt32BigEndian(d[3..]) >> 1 | (d[2] & 1U) << 31, n);
+                break;
+            case CodecId.Vorbis:
+                if (desc?.Vorbis is not { } vorbis) break;
+                n = vorbis.PacketDuration(d, out int header);
+                if (header is 1 or 5) desc.Vorbis = null; // in-band headers can replace the setup
                 break;
             case CodecId.Dts: n = par.FrameSize > 0 ? par.FrameSize : DtsSamples(par.SampleRate, d); break;
         }
@@ -235,14 +240,17 @@ internal sealed partial class MovDemuxer
         bool useDesc = desc is not null && desc.SampleRate > 0 && (sc.StsdCount > 1 || par.SampleRate <= 0);
         int rate = useDesc ? desc!.SampleRate : par.SampleRate;
         if (leadingSkip != 0 && !discarded) skip = SkipSamplesOf(sc, rate, leadingSkip);
-        if (!ends) return 0;
+        if (!ends && desc?.Vorbis is null) return 0; // Vorbis needs the preceding block size even for a discarded packet
         if (useDesc)
         {
             par = par.Clone();
             (par.SampleRate, par.FrameSize, par.ExtraData) = (rate, desc!.FrameSize, desc.ExtraData);
         }
-        long full = PacketSamples(par, pkt.Data);
-        if (rate <= 0) return 0;
+        if (desc?.Vorbis is { } v && sc.VorbisNextIndex != sample) v.Reset();
+        bool vorbis = desc?.Vorbis is not null;
+        long full = PacketSamples(par, pkt.Data, desc);
+        if (vorbis) sc.VorbisNextIndex = full > 0 ? sample + 1L : -1;
+        if (!ends || rate <= 0) return 0;
         // a sample decodes to at least its duration, also when it cannot be parsed
         full = Math.Max(full, MathUtil.RescaleRnd(duration, rate, sc.TimeScale, Rounding.Down));
         if (full <= 0) return 0;

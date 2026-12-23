@@ -77,6 +77,7 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.APRG or A.AALP: ReadAvid(pb, a); break;
             case A.ARES: ReadAres(pb, a); break;
             case A.avss: ReadExtraFor(pb, a, CodecId.Cavs); break;
+            case A.mhaC: ReadMhac(pb, a); break;
             case A.av1C or A.glbl or A.avcC or A.hvcC or A.vvcC or A.evcC or A.lvcC or A.apvC: ReadGlbl(pb, a); break;
             case A.chpl: ReadChpl(pb, a); break;
             case A.co64 or A.stco: ReadStco(pb, a); break;

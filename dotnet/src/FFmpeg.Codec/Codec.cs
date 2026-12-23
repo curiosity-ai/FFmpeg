@@ -49,6 +49,7 @@ public abstract class Decoder : IDisposable
     {
         _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
         _discard = (packet.Flags & PacketFlags.Discard) != 0;
+        _skipUsed = MoreInPacket = false;
         Decode(packet);
     }
     public void SendEof() => Drain();
@@ -88,9 +89,20 @@ public abstract class Decoder : IDisposable
         _ready.Enqueue(frame);
     }
 
+    /// <summary>
+    /// Set before Output when more frames of the current packet follow (the packet was only partly consumed): the encoder padding
+    /// signalled by the packet belongs to its last frame, the encoder delay to its first.
+    /// </summary>
+    protected bool MoreInPacket { get; set; }
+
     private byte[]? _skipData;
     private int _skipSamples;
-    private bool _discard;
+    private bool _discard, _skipUsed;
+
+    /// <summary>Trimming (skip samples data, discard flag) applied to the next Output; decoders that delay frames save and restore it.</summary>
+    protected (byte[]? Skip, bool Discard) PacketTrim { get => (_skipData, _discard); set => (_skipData, _discard, _skipUsed) = (value.Skip, value.Discard, false); }
+    /// <summary>AVCodecInternal.skip_samples: samples to drop from the start of the following output.</summary>
+    protected void SkipNextSamples(int count) => _skipSamples = count;
 
     /// <summary>discard_samples of decode.c: applies encoder delay and padding; false when nothing remains of the frame.</summary>
     private bool DiscardSamples(Frame f)
@@ -101,9 +113,10 @@ public abstract class Decoder : IDisposable
         {
             int skip = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(d);
             int rate = Par.SampleRate > 0 ? Par.SampleRate : f.SampleRate;
-            if (skip != 0) _skipSamples = (int)MathUtil.Rescale(skip, f.SampleRate, rate);
+            if (skip != 0 && !_skipUsed) _skipSamples = (int)MathUtil.Rescale(skip, f.SampleRate, rate);
+            _skipUsed = true;
             _skipSamples = Math.Max(0, _skipSamples);
-            padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
+            if (!MoreInPacket) padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
         }
         if (_discard)
         {

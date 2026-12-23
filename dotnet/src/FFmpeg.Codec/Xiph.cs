@@ -1,5 +1,5 @@
 // Port of libavcodec/xiph.c (LGPL-2.1-or-later).
-namespace FFmpeg.Format;
+namespace FFmpeg.Codec;
 
 public static class Xiph
 {

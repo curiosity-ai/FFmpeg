@@ -1,5 +1,6 @@
 // Port of the demuxer structures of libavformat/isom.h (LGPL-2.1-or-later).
 using FFmpeg.Codec;
+using FFmpeg.Codec.Vorbis;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format.Mov;
@@ -55,6 +56,7 @@ internal record struct SampleCursor(int Range, int Index);
 internal sealed class SampleDescription
 {
     public byte[]? Palette;
+    public VorbisPacketParser? Vorbis;
     public byte[] ExtraData = [];
     public int SampleRate, FrameSize;
 }

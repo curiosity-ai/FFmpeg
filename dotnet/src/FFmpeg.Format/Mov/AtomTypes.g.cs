@@ -19,6 +19,7 @@ internal static class A
     internal const uint amve = 0x616d7665;
     internal const uint apvC = 0x61707643;
     internal const uint av1C = 0x61763143;
+    public const uint mhaC = 0x6D686143;
     internal const uint avcC = 0x61766343;
     internal const uint avss = 0x61767373;
     internal const uint cdsc = 0x63647363;
