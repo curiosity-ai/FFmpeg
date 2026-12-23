@@ -6,6 +6,8 @@
 #include "libavcodec/msmpeg4data.c"
 #undef FFMAX3
 #include "libavcodec/msmpeg4_vc1_data.c"
+#include "libavcodec/intrax8huf.h"
+#include "libavcodec/wmv2data.c"
 #include "emit.h"
 int main(void)
 {
@@ -71,6 +73,12 @@ int main(void)
     E(uint16_t, "MsMbI", ff_msmp4_mb_i_table);
     E(uint32_t, "MsDc", ff_msmp4_dc_tables);
     E(uint8_t, "Wmv1Scan", ff_wmv1_scantable);
+    E(uint8_t, "X8OrientLow", x8_orient_lowquant_table);
+    E(uint8_t, "X8OrientHigh", x8_orient_highquant_table);
+    E(uint8_t, "X8Dc", x8_dc_quant_table);
+    E(uint8_t, "X8Ac", x8_ac_quant_table);
+    E(uint8_t, "Wmv2ScanA", ff_wmv2_scantableA);
+    E(uint8_t, "Wmv2ScanB", ff_wmv2_scantableB);
     FOOTER();
     return 0;
 }

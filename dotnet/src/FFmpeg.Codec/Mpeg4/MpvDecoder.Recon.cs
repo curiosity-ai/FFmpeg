@@ -10,7 +10,7 @@ namespace FFmpeg.Codec.Mpeg4;
 internal abstract partial class MpvDecoder
 {
     protected const int OpPut = 0, OpPutNoRnd = 1, OpAvg = 2;
-    private const int EmuStride = 32;
+    protected const int EmuStride = 32;
     private readonly byte[] _emu = new byte[EmuStride * 40], _obmc = new byte[5 * 64], _qpelTmp = new byte[QpelDsp.ScratchSize], _fieldSrc = new byte[32 * 17], _fieldDst = new byte[32 * 16];
 
     /// <summary>dct_unquantize_intra is the MPEG-2 one; dct_unquantize_inter: 0 none, 1 H.263, 2 MPEG-2.</summary>
@@ -81,6 +81,7 @@ internal abstract partial class MpvDecoder
     {
         if (BlockLastIndex[i] < 0) return;
         if (XvidTransform) XvidIdct.Add(BlockSpan(i), dst.AsSpan(offset), stride);
+        else if (Wmv2Transform) Wmv2Dsp.Add(BlockSpan(i), dst.AsSpan(offset), stride);
         else SimpleIdct.AddTransposed(BlockSpan(i), dst.AsSpan(offset), stride);
     }
 
@@ -123,6 +124,7 @@ internal abstract partial class MpvDecoder
             block[0] = dc;
         }
         if (XvidTransform) XvidIdct.Put(block, dst.AsSpan(offset), stride);
+        else if (Wmv2Transform) Wmv2Dsp.Put(block, dst.AsSpan(offset), stride);
         else SimpleIdct.PutTransposed(block, dst.AsSpan(offset), stride);
     }
 

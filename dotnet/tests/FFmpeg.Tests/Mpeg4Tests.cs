@@ -3,7 +3,7 @@ using static FFmpeg.Tests.Reference;
 
 namespace FFmpeg.Tests;
 
-/// <summary>MPEG-4 part 2, H.263, H.263+, Sorenson H.263 (FLV1), MS MPEG-4 v1-v3 and WMV1 against the C decoders.</summary>
+/// <summary>MPEG-4 part 2, H.263, H.263+, Sorenson H.263 (FLV1), MS MPEG-4 v1-v3, WMV1 and WMV2 against the C decoders.</summary>
 public class Mpeg4Tests
 {
     private const string Source = "-f lavfi -i testsrc2=s=352x288:r=25:d=1,noise=alls=10:allf=t ";
@@ -56,6 +56,8 @@ public class Mpeg4Tests
     [InlineData("wmv1.avi", "-c:v wmv1 -b:v 500k")]
     [InlineData("wmv1-low.avi", "-c:v wmv1 -b:v 50k")]
     [InlineData("wmv1-q2.avi", "-c:v wmv1 -q:v 2")]
+    [InlineData("wmv2.avi", "-c:v wmv2 -b:v 500k")]
+    [InlineData("wmv2-q3.avi", "-vf crop=350:270 -c:v wmv2 -q:v 3")]
     public void Relatives(string name, string args) => Same(Media("mpeg4-" + name, Source + args));
 
     [Theory]
@@ -66,6 +68,34 @@ public class Mpeg4Tests
     [InlineData("lmlm4/LMLM4_CIFat30fps.divx")]
     [InlineData("msmpeg4v1/mpg4.avi")]
     public void Fate(string path) => Same(Reference.Fate(path));
+
+    /// <summary>The FATE sample has all optional tools of WMV2 (J-frames, ABT, mspel, loop filter). It is remuxed at a constant rate, as the port has no ASF demuxer.</summary>
+    private static string Wmv8() => Media("mpeg4-wmv8.avi", $"-bitexact -i {Reference.Fate("wmv8/wmv8_x8intra.wmv")} -an -c copy -bsf:v setts=pts=N:dts=N:duration=1:time_base=1/15");
+
+    [Fact]
+    public void Wmv8Fate() => Same(Wmv8());
+
+    [Fact]
+    public void Wmv8Damaged() => VideoFuzz.Run(Wmv8(), 4);
+
+    /// <summary>The encoder does not use the optional tools: other header flags send both decoders through them with arbitrary data.</summary>
+    [Theory]
+    [InlineData(0x8080)]
+    [InlineData(0x2080)]
+    [InlineData(0xa880)]
+    [InlineData(0xfc80)]
+    [InlineData(0x5480)]
+    [InlineData(0x1080)]
+    public void Wmv2Flags(int flags)
+    {
+        var d = File.ReadAllBytes(Media("mpeg4-wmv2.avi", Source + "-c:v wmv2 -b:v 500k"));
+        int extra = d.AsSpan().IndexOf("strf"u8) + 8 + 40;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(d.AsSpan(extra + 2), (ushort)flags);
+        string tmp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".avi");
+        File.WriteAllBytes(tmp, d);
+        try { AssertSame(tmp, "-f framemd5"); }
+        finally { File.Delete(tmp); }
+    }
 
     /// <summary>The frames keep their own size here: the reference is told not to scale them to the first one.</summary>
     [Theory]
@@ -110,6 +140,7 @@ public class Mpeg4Tests
     [InlineData("msmpeg4v2.avi", "-c:v msmpeg4v2 -b:v 500k")]
     [InlineData("msmpeg4v3.avi", "-c:v msmpeg4 -b:v 500k")]
     [InlineData("wmv1.avi", "-c:v wmv1 -b:v 500k")]
+    [InlineData("wmv2.avi", "-c:v wmv2 -b:v 500k")]
     [InlineData("flv1.flv", "-c:v flv -b:v 500k")]
     public void Damaged(string name, string args) => VideoFuzz.Run(Media("mpeg4-" + name, Source + args));
 

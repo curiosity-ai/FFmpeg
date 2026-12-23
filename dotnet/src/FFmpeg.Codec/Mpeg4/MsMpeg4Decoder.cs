@@ -4,8 +4,8 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Mpeg4;
 
-/// <summary>The Microsoft variants of MPEG-4: versions 1 to 3 and WMV1.</summary>
-internal sealed class MsMpeg4Decoder : MpvDecoder
+/// <summary>The Microsoft variants of MPEG-4: versions 1 to 3 and WMV1; WMV2 derives from it.</summary>
+internal class MsMpeg4Decoder : MpvDecoder
 {
     private const int DcMax = 119, MbacBitrate = 50 * 1024, IiBitrate = 128 * 1024;
 
@@ -22,12 +22,14 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
         s_interIntra = H263Vlc.Pairs(3, Mpeg4Tables.InterIntra), s_mbNonIntra = Pairs(Mpeg4Tables.MbNonIntra), s_v2DcLum = V2Dc(Mpeg4Tables.DcTabLum), s_v2DcChroma = V2Dc(Mpeg4Tables.DcTabChrom);
     private static readonly Vlc[] s_mv = [MvTable(Mpeg4Tables.MsMv0Lens, Mpeg4Tables.MsMv0), MvTable(Mpeg4Tables.MsMv1Lens, Mpeg4Tables.MsMv1)];
     private static readonly Vlc[] s_dc = [Pairs(Mpeg4Tables.MsDc[..240]), Pairs(Mpeg4Tables.MsDc[240..480]), Pairs(Mpeg4Tables.MsDc[480..720]), Pairs(Mpeg4Tables.MsDc[720..960])];
-    private static readonly Vlc s_mbI = PairsShort(Mpeg4Tables.MsMbI);
+    protected static readonly Vlc s_mbI = PairsShort(Mpeg4Tables.MsMbI);
     private static readonly int[] s_inverse = [.. Enumerable.Range(0, 257).Select(static i => i < 4 ? 0 : (int)((0x1_0000_0000L + i - 1) / i))];
 
     private readonly int _version;
-    private int _sliceHeight, _rlIndex, _rlChromaIndex, _dcIndex, _mvIndex, _bitRate, _esc3Level, _esc3Run, _aicDir;
-    private bool _skipCode, _perMbRl, _flipFlop, _interIntra;
+    protected int _sliceHeight, _rlIndex, _rlChromaIndex, _dcIndex, _mvIndex, _bitRate, _esc3Level, _esc3Run;
+    protected bool _perMbRl;
+    private int _aicDir;
+    private bool _skipCode, _flipFlop, _interIntra;
     private readonly int[] _lastDc = new int[3];
 
     protected override int MsVersion => _version;
@@ -35,14 +37,14 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
 
     public MsMpeg4Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        _version = par.CodecId switch { CodecId.Msmpeg4v1 => 1, CodecId.Msmpeg4v2 => 2, CodecId.Msmpeg4v3 => 3, _ => 4 };
+        _version = par.CodecId switch { CodecId.Msmpeg4v1 => 1, CodecId.Msmpeg4v2 => 2, CodecId.Msmpeg4v3 => 3, CodecId.Wmv2 => 5, _ => 4 };
         if (Width <= 0 || Height <= 0) throw FFmpegException.InvalidData($"invalid picture size {Width}x{Height}");
         H263Pred = true;
         UnquantInter = 0; // inter blocks are unquantised while they are parsed
         if (_version == 3) (YDcScaleTable, CDcScaleTable) = WorkaroundBugs != 0
             ? (Mpeg4Tables.OldFfYDcScale.ToArray(), Mpeg4Tables.Wmv1CDcScale.ToArray())
             : (Mpeg4Tables.YDcScale.ToArray(), Mpeg4Tables.CDcScale.ToArray());
-        else if (_version == 4)
+        else if (_version >= 4)
         {
             (YDcScaleTable, CDcScaleTable) = (Mpeg4Tables.Wmv1YDcScale.ToArray(), Mpeg4Tables.Wmv1CDcScale.ToArray());
             InitScan(IntraScan, IntraRasterEnd, Mpeg4Tables.Wmv1Scan.Slice(64, 64));
@@ -56,7 +58,7 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
 
     // ---------------------------------------------------------------- tables
 
-    private static Vlc Pairs(ReadOnlySpan<uint> t)
+    protected static Vlc Pairs(ReadOnlySpan<uint> t)
     {
         int n = t.Length / 2;
         var len = new byte[n];
@@ -107,7 +109,7 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
 
     // ---------------------------------------------------------------- headers
 
-    private static int Decode012(ref BitReader gb) => gb.ReadBit() ? (int)gb.Read(1) + 1 : 0;
+    protected static int Decode012(ref BitReader gb) => gb.ReadBit() ? (int)gb.Read(1) + 1 : 0;
 
     protected override int DecodeHeader(ref BitReader gb)
     {
@@ -247,19 +249,7 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
             MbIntraFlag = true;
             code = gb.ReadVlc(v34 ? s_mbI : _version == 2 ? s_v2IntraCbpc : H263Vlc.IntraMcbpc);
             cbp = code;
-            if (v34)
-            {
-                cbp = code & 3;
-                byte[] cb = CodedBlock;
-                for (int i = 0; i < 4; i++)
-                {
-                    int p = BlockIndex[i] + ValOff;
-                    int a = cb[p - 1], b = cb[p - 1 - B8Stride], c = cb[p - B8Stride];
-                    int v = code >> (5 - i) & 1 ^ (b == c ? a : c);
-                    cb[p] = (byte)v;
-                    cbp |= v << (5 - i);
-                }
-            }
+            if (v34) cbp = PredictCbp(code);
             else if (cbp is < 0 or > 3) return SliceError;
         }
 
@@ -309,6 +299,22 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
         return 0;
     }
 
+    /// <summary>The coded block pattern of an intra picture: the luma bits are predicted (ff_msmpeg4_coded_block_pred).</summary>
+    protected int PredictCbp(int code)
+    {
+        int cbp = code & 3;
+        byte[] cb = CodedBlock;
+        for (int i = 0; i < 4; i++)
+        {
+            int p = BlockIndex[i] + ValOff;
+            int a = cb[p - 1], b = cb[p - 1 - B8Stride], c = cb[p - B8Stride];
+            int v = code >> (5 - i) & 1 ^ (b == c ? a : c);
+            cb[p] = (byte)v;
+            cbp |= v << (5 - i);
+        }
+        return cbp;
+    }
+
     /// <summary>msmpeg4v2_decode_motion.</summary>
     private static int DecodeComponent(ref BitReader gb, int pred)
     {
@@ -322,7 +328,7 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
     private static int Wrap(int v) => v <= -64 ? v + 64 : v >= 64 ? v - 64 : v;
 
     /// <summary>ff_msmpeg4_decode_motion.</summary>
-    private int DecodeVector(ref BitReader gb, int px, int py)
+    protected int DecodeVector(ref BitReader gb, int px, int py)
     {
         int sym = gb.ReadVlc(s_mv[_mvIndex]);
         var (x, y) = sym != 0 ? (sym >> 8, sym & 0xFF) : ((int)gb.Read(6), (int)gb.Read(6));
@@ -388,9 +394,11 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
     }
 
     /// <summary>ff_msmpeg4_decode_block; the reader does not advance past the DC when the coefficients are damaged.</summary>
-    private int DecodeBlock(ref BitReader gb, int n, bool coded)
+    protected int DecodeBlock(ref BitReader gb, int n, bool coded) => DecodeBlock(ref gb, Block.AsSpan(n * 64, 64), n, coded, InterScan);
+
+    protected int DecodeBlock(ref BitReader gb, Span<short> block, int n, bool coded, ReadOnlySpan<byte> interScan)
     {
-        var block = Block.AsSpan(n * 64, 64);
+        block = block[..64];
         int qmul = 1, qadd = 0, i, runDiff;
         bool top = false, intra = MbIntraFlag;
         RlTable rl;
@@ -421,7 +429,7 @@ internal sealed class MsMpeg4Decoder : MpvDecoder
             qadd = (QScale - 1) | 1;
             rl = s_rl[3 + _rlIndex];
             runDiff = _version == 2 ? 0 : 1;
-            scan = InterScan;
+            scan = interScan;
             vlc = rl.Scaled(QScale);
         }
         scan = scan[..64];

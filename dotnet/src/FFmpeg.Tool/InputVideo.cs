@@ -21,7 +21,7 @@ internal sealed class InputVideo
 
     public void Process(Frame f)
     {
-        if (_sar.Num != 0) f.SampleAspectRatio = _sar;
+        if (_sar.Num != 0) f.SampleAspectRatio = ValidSar(f.Width, f.Height, _sar) ? _sar : new(0, 1);
         if ((_top | _bottom | _left | _right) == 0) return;
         var desc = PixelFormats.Get(f.PixelFormat);
         int maskX = -1 << desc.Log2ChromaW, maskY = -1 << desc.Log2ChromaH; // the crop filter keeps chroma aligned
@@ -32,4 +32,8 @@ internal sealed class InputVideo
             planes[p].Offset += desc.LineSize(p, x) + planes[p].Stride * desc.PlaneHeight(p, y);
         (f.Width, f.Height) = (w, h);
     }
+
+    /// <summary>av_image_check_sar, which avcodec_open2 applies to the ratio given to the encoder.</summary>
+    private static bool ValidSar(int w, int h, Rational sar) => sar is { Den: > 0, Num: >= 0 } &&
+        (sar.Num == 0 || sar.Num == sar.Den || (sar.Num < sar.Den ? (long)w * sar.Num / sar.Den : (long)h * sar.Den / sar.Num) > 0);
 }

@@ -153,6 +153,7 @@ namespace FFmpeg.Codec
             CodecRegistry.Add(new DecoderInfo("dnxhd", CodecId.Dnxhd, static (p, o) => new Dnxhd.DnxhdDecoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("dvvideo", CodecId.Dvvideo, static (p, o) => new Dv.DvDecoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("wmv1", CodecId.Wmv1, static (p, o) => new MsMpeg4Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("wmv2", CodecId.Wmv2, static (p, o) => new Wmv2Decoder(p, o)));
         }
 
         static partial void ParseMpeg4()

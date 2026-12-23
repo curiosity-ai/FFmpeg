@@ -84,7 +84,7 @@ internal abstract partial class MpvDecoder : Decoder
     protected int[] PFieldMvTable = [];           // two packed vectors per macroblock
     private int[] _index2Xy = [];
     protected readonly byte[] Permutation = new byte[64];
-    protected bool XvidTransform;
+    protected bool XvidTransform, Wmv2Transform;
     protected readonly byte[] IntraScan = new byte[64], IntraRasterEnd = new byte[64], InterScan = new byte[64], InterRasterEnd = new byte[64], IntraHScan = new byte[64], IntraVScan = new byte[64];
 
     // macroblock
