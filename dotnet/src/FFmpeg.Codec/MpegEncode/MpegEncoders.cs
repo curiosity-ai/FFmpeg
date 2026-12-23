@@ -1,0 +1,24 @@
+// Registration of the encoders that are built on the mpegvideo encoder core.
+using FFmpeg.Codec.MpegEncode;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec;
+
+static partial class Registration
+{
+    static partial void RegisterMpegEncoders()
+    {
+        PixelFormat[] yuv420 = [PixelFormat.Yuv420p];
+        ColorRange[] limited = [ColorRange.Mpeg];
+
+        static Encoder Start(MpvEnc e)
+        {
+            e.Init();
+            return e;
+        }
+
+        CodecRegistry.Add(new EncoderInfo("flv", CodecId.Flv1, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("h263", CodecId.H263, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("h263p", CodecId.H263p, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+    }
+}

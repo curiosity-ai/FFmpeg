@@ -112,6 +112,8 @@ internal static class Transcoder
                 else if (f is not null) t.Converter.UpdateVideoParameters(f);
                 par = t.Converter.OutputParameters;
                 tb = t.EncTimeBase;
+                if (muxInfo.GlobalHeader) o.OutputOptions["flags"] = (o.OutputOptions.GetValueOrDefault("flags") ?? "") + "+global_header";
+                if (f?.IsVideo == true) TwoPass.ReadLog(o.OutputOptions, tracks.IndexOf(t));
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
@@ -268,6 +270,7 @@ internal static class Transcoder
             if (t.Encoder is null) EnsureOutput(t, null); // no filtered frames: initialise anyway
             t.Encoder!.SendEof();
             DrainEncoder(t);
+            if (t.In.Par.CodecType == MediaType.Video) TwoPass.WriteLog(o.OutputOptions, tracks.IndexOf(t), t.Encoder.StatsOut);
         }
         TryHeader(true);
         queue?.Flush();

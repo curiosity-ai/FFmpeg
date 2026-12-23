@@ -1,0 +1,98 @@
+// Port of libavcodec/put_bits.h as used by the mpegvideo encoders (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.MpegEncode;
+
+/// <summary>MSB first bit writer that can be stored in fields and copied by value (macroblock decision restores earlier states).</summary>
+internal struct PutBits
+{
+    public byte[] Buf;
+    /// <summary>First byte, next byte to write and end of the buffer.</summary>
+    public int Start, Pos, End;
+    private ulong _acc;
+    private int _n; // pending bits, < 32
+
+    public PutBits(byte[] buf, int start, int size)
+    {
+        Buf = buf;
+        Start = Pos = start;
+        End = start + size;
+        _acc = 0;
+        _n = 0;
+    }
+
+    public readonly int Count => (Pos - Start) * 8 + _n;
+    /// <summary>put_bytes_count(pb, round_up).</summary>
+    public readonly int Bytes => Count >> 3;
+    public readonly int BytesUp => (Count + 7) >> 3;
+    public readonly int BytesLeft => End - Pos - (_n >> 3);
+
+    /// <summary>Writes the low n (0..32) bits of v; the higher bits of v must be zero.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Put(int n, uint v)
+    {
+        _acc = _acc << n | v;
+        _n += n;
+        if (_n >= 32) Spill();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Put(int n, int v) => Put(n, (uint)v);
+
+    /// <summary>put_sbits.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void PutS(int n, int v) => Put(n, (uint)v & (uint)((1UL << n) - 1));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Spill()
+    {
+        _n -= 32;
+        BinaryPrimitives.WriteUInt32BigEndian(Buf.AsSpan(Pos, 4), (uint)(_acc >> _n));
+        Pos += 4;
+    }
+
+    /// <summary>flush_put_bits: pads with zeros to a byte boundary.</summary>
+    public void Flush()
+    {
+        while (_n > 0)
+        {
+            Buf[Pos++] = (byte)(_n >= 8 ? _acc >> (_n - 8) : _acc << (8 - _n));
+            _n -= 8;
+        }
+        _n = 0;
+        _acc = 0;
+    }
+
+    /// <summary>align_put_bits.</summary>
+    public void Align() => Put(-_n & 7, 0);
+
+    /// <summary>ff_copy_bits.</summary>
+    public void Copy(byte[] src, int off, int bits)
+    {
+        if (bits <= 0) return;
+        if ((_n & 7) == 0 && bits >= 256)
+        {
+            Flush();
+            int bytes = bits >> 3;
+            src.AsSpan(off, bytes).CopyTo(Buf.AsSpan(Pos));
+            Pos += bytes;
+            off += bytes;
+            bits &= 7;
+        }
+        for (; bits >= 32; bits -= 32, off += 4) Put(32, BinaryPrimitives.ReadUInt32BigEndian(src.AsSpan(off, 4)));
+        for (; bits >= 8; bits -= 8) Put(8, src[off++]);
+        if (bits > 0) Put(bits, (uint)(src[off] >> (8 - bits)));
+    }
+
+    /// <summary>Moves the contents to a larger buffer.</summary>
+    public void Rebase(byte[] buf, int start, int size)
+    {
+        Buf.AsSpan(Start, Pos - Start).CopyTo(buf.AsSpan(start));
+        Buf = buf;
+        Pos += start - Start;
+        Start = start;
+        End = start + size;
+    }
+}

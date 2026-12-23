@@ -187,6 +187,8 @@ public abstract class Encoder : IDisposable
     protected CodecOptions Options { get; }
     /// <summary>Samples per frame the caller must deliver (0 = any). The last frame may be shorter.</summary>
     public int FrameSize => Par.FrameSize;
+    /// <summary>All AVCodecContext.stats_out text so far, of an encoder running with -pass 1.</summary>
+    public virtual string? StatsOut => null;
 
     protected abstract void Encode(Frame frame);
     protected virtual void Drain() { }

@@ -116,12 +116,14 @@ public sealed class ToolOptions
                 case "-ss" or "-sseof" or "-t" or "-to" or "-itsoffset" or "-stream_loop":
                     throw FFmpegException.NotSupported($"option {s} is not implemented"); // never ignore silently
                 case "-flags" or "-fflags":
-                    var fl = Next(a);
-                    if (fl.Contains("bitexact")) opts["bitexact"] = "1"; else opts[s[1..]] = fl;
+                    string fl = Next(a);
+                    if (fl.Contains("bitexact")) opts["bitexact"] = "1";
+                    opts[s[1..]] = fl[0] is '+' or '-' && opts.TryGetValue(s[1..], out var old) ? old + fl : fl;
                     break;
                 default:
                     int colon = s.IndexOf(':');
-                    opts[colon > 0 ? s[1..colon] : s[1..]] = Next(a);
+                    opts[s[1..]] = Next(a); // encoders look for "b:v" first, then "b"
+                    if (colon > 0) opts[s[1..colon]] = opts[s[1..]];
                     break;
             }
         }
