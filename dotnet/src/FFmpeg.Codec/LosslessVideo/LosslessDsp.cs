@@ -1,0 +1,232 @@
+// Port of libavcodec/lossless_videodsp.c, lossless_videoencdsp.c, huffyuvdsp.c, huffyuvencdsp.c and bswapdsp.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.LosslessVideo;
+
+/// <summary>Row predictors shared by the lossless video codecs. 16 bit rows are ushort arrays; frames hold them as little-endian bytes.</summary>
+internal static class LosslessDsp
+{
+    private static readonly Vector128<byte> s_spread8 = Vector128.Create((byte)255, 255, 255, 255, 255, 255, 255, 255, 7, 7, 7, 7, 7, 7, 7, 7);
+    private static readonly Vector128<byte> s_spread16 = Vector128.Create((byte)255, 255, 255, 255, 255, 255, 255, 255, 6, 7, 6, 7, 6, 7, 6, 7);
+
+    /// <summary>bswap32_buf over whole words.</summary>
+    public static void SwapWords(ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        int n = src.Length & ~3, i = 0;
+        src = src[..n];
+        dst = dst[..n];
+        var order = Vector256.Create((byte)3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12, 19, 18, 17, 16, 23, 22, 21, 20, 27, 26, 25, 24, 31, 30, 29, 28);
+        for (; i + 32 <= n; i += 32) Vector256.Shuffle(Vector256.Create(src.Slice(i, 32)), order).CopyTo(dst.Slice(i, 32));
+        for (; i < n; i += 4) BinaryPrimitives.WriteUInt32LittleEndian(dst[i..], BinaryPrimitives.ReadUInt32BigEndian(src[i..]));
+    }
+
+    /// <summary>add_bytes: dst += src.</summary>
+    public static void Add(Span<byte> dst, ReadOnlySpan<byte> src)
+    {
+        int i = 0;
+        src = src[..dst.Length];
+        for (; i + 32 <= dst.Length; i += 32) (Vector256.Create(dst.Slice(i, 32)) + Vector256.Create(src.Slice(i, 32))).CopyTo(dst.Slice(i, 32));
+        for (; i < dst.Length; i++) dst[i] += src[i];
+    }
+
+    /// <summary>diff_bytes: dst = a - b.</summary>
+    public static void Sub(Span<byte> dst, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
+    {
+        int i = 0;
+        a = a[..dst.Length];
+        b = b[..dst.Length];
+        for (; i + 32 <= dst.Length; i += 32) (Vector256.Create(a.Slice(i, 32)) - Vector256.Create(b.Slice(i, 32))).CopyTo(dst.Slice(i, 32));
+        for (; i < dst.Length; i++) dst[i] = (byte)(a[i] - b[i]);
+    }
+
+    /// <summary>add_left_pred: running sum of src starting at acc; returns the last value.</summary>
+    public static byte AddLeft(Span<byte> dst, ReadOnlySpan<byte> src, byte acc)
+    {
+        int i = 0;
+        src = src[..dst.Length];
+        if (dst.Length >= 16)
+        {
+            var spread = s_spread8;
+            var a = Vector128.Create(acc);
+            for (; i + 16 <= dst.Length; i += 16)
+            {
+                var v = Vector128.Create(src.Slice(i, 16));
+                v += (v.AsUInt64() << 8).AsByte();
+                v += (v.AsUInt64() << 16).AsByte();
+                v += (v.AsUInt64() << 32).AsByte();
+                v += Vector128.Shuffle(v, spread) + a;
+                v.CopyTo(dst.Slice(i, 16));
+                a = Vector128.Create(v.GetElement(15));
+            }
+            acc = a.ToScalar();
+        }
+        for (; i < dst.Length; i++) dst[i] = acc += src[i];
+        return acc;
+    }
+
+    /// <summary>add_left_pred_int16.</summary>
+    public static ushort AddLeft(Span<ushort> dst, ReadOnlySpan<ushort> src, ushort mask, ushort acc)
+    {
+        int i = 0;
+        src = src[..dst.Length];
+        if (dst.Length >= 8)
+        {
+            var spread = s_spread16;
+            var a = Vector128.Create(acc);
+            var m = Vector128.Create(mask);
+            for (; i + 8 <= dst.Length; i += 8)
+            {
+                var v = Vector128.Create(src.Slice(i, 8));
+                v += (v.AsUInt64() << 16).AsUInt16();
+                v += (v.AsUInt64() << 32).AsUInt16();
+                v += Vector128.Shuffle(v.AsByte(), spread).AsUInt16() + a;
+                v &= m;
+                v.CopyTo(dst.Slice(i, 8));
+                a = Vector128.Create(v.GetElement(7));
+            }
+            acc = a.ToScalar();
+        }
+        for (; i < dst.Length; i++) dst[i] = acc = (ushort)((acc + src[i]) & mask);
+        return acc;
+    }
+
+    /// <summary>add_hfyu_left_pred_bgr32; left holds the four running sums.</summary>
+    public static void AddLeft4(Span<byte> dst, ReadOnlySpan<byte> src, Span<byte> left)
+    {
+        int i = 0;
+        src = src[..dst.Length];
+        left = left[..4];
+        if (dst.Length >= 16)
+        {
+            var hi = Vector128.Create((byte)255, 255, 255, 255, 255, 255, 255, 255, 4, 5, 6, 7, 4, 5, 6, 7);
+            var a = Vector128.Create(BinaryPrimitives.ReadUInt32LittleEndian(left)).AsByte();
+            for (; i + 16 <= dst.Length; i += 16)
+            {
+                var v = Vector128.Create(src.Slice(i, 16));
+                v += (v.AsUInt64() << 32).AsByte();
+                v += Vector128.Shuffle(v, hi) + a;
+                v.CopyTo(dst.Slice(i, 16));
+                a = Vector128.Create(v.AsUInt32().GetElement(3)).AsByte();
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(left, a.AsUInt32().ToScalar());
+        }
+        for (; i < dst.Length; i++) dst[i] = left[i & 3] += src[i];
+    }
+
+    /// <summary>add_median_pred.</summary>
+    public static void AddMedian(Span<byte> dst, ReadOnlySpan<byte> top, ReadOnlySpan<byte> diff, ref byte left, ref byte leftTop)
+    {
+        int l = left, lt = leftTop;
+        top = top[..dst.Length];
+        diff = diff[..dst.Length];
+        for (int i = 0; i < dst.Length; i++)
+        {
+            int t = top[i];
+            l = (byte)(MathUtil.MidPred(l, t, (byte)(l + t - lt)) + diff[i]);
+            lt = t;
+            dst[i] = (byte)l;
+        }
+        (left, leftTop) = ((byte)l, (byte)lt);
+    }
+
+    /// <summary>add_hfyu_median_pred_int16.</summary>
+    public static void AddMedian(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> diff, int mask, ref ushort left, ref ushort leftTop)
+    {
+        int l = left, lt = leftTop;
+        top = top[..dst.Length];
+        diff = diff[..dst.Length];
+        for (int i = 0; i < dst.Length; i++)
+        {
+            int t = top[i];
+            l = (MathUtil.MidPred(l, t, (l + t - lt) & mask) + diff[i]) & mask;
+            lt = t;
+            dst[i] = (ushort)l;
+        }
+        (left, leftTop) = ((ushort)l, (ushort)lt);
+    }
+
+    /// <summary>sub_median_pred; left and leftTop are the pixels before src and top.</summary>
+    public static void SubMedian(Span<byte> dst, ReadOnlySpan<byte> top, ReadOnlySpan<byte> src, ref byte left, ref byte leftTop)
+    {
+        int n = dst.Length;
+        if (n <= 0) return;
+        top = top[..n];
+        src = src[..n];
+        dst[0] = (byte)(src[0] - MathUtil.MidPred(left, top[0], (byte)(left + top[0] - leftTop)));
+        int i = 1;
+        for (; i + 32 <= n; i += 32)
+        {
+            var l = Vector256.Create(src.Slice(i - 1, 32));
+            var t = Vector256.Create(top.Slice(i, 32));
+            var g = l + t - Vector256.Create(top.Slice(i - 1, 32));
+            var med = Vector256.Max(Vector256.Min(l, t), Vector256.Min(Vector256.Max(l, t), g));
+            (Vector256.Create(src.Slice(i, 32)) - med).CopyTo(dst.Slice(i, 32));
+        }
+        for (; i < n; i++) dst[i] = (byte)(src[i] - MathUtil.MidPred(src[i - 1], top[i], (byte)(src[i - 1] + top[i] - top[i - 1])));
+        (left, leftTop) = (src[n - 1], top[n - 1]);
+    }
+
+    /// <summary>sub_hfyu_median_pred_int16 (dst is not masked).</summary>
+    public static void SubMedian(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> src, int mask, ref ushort left, ref ushort leftTop)
+    {
+        int n = dst.Length;
+        if (n <= 0) return;
+        top = top[..n];
+        src = src[..n];
+        dst[0] = (ushort)(src[0] - MathUtil.MidPred(left, top[0], (left + top[0] - leftTop) & mask));
+        int i = 1;
+        var m = Vector256.Create((ushort)mask);
+        for (; i + 16 <= n; i += 16)
+        {
+            var l = Vector256.Create(src.Slice(i - 1, 16));
+            var t = Vector256.Create(top.Slice(i, 16));
+            var g = (l + t - Vector256.Create(top.Slice(i - 1, 16))) & m;
+            var med = Vector256.Max(Vector256.Min(l, t), Vector256.Min(Vector256.Max(l, t), g));
+            (Vector256.Create(src.Slice(i, 16)) - med).CopyTo(dst.Slice(i, 16));
+        }
+        for (; i < n; i++) dst[i] = (ushort)(src[i] - MathUtil.MidPred(src[i - 1], top[i], (src[i - 1] + top[i] - top[i - 1]) & mask));
+        (left, leftTop) = (src[n - 1], top[n - 1]);
+    }
+
+    /// <summary>dst = (dst + src) &amp; mask (add_int16).</summary>
+    public static void Add(Span<ushort> dst, ReadOnlySpan<ushort> src, ushort mask)
+    {
+        int i = 0;
+        src = src[..dst.Length];
+        var m = Vector256.Create(mask);
+        for (; i + 16 <= dst.Length; i += 16) ((Vector256.Create(dst.Slice(i, 16)) + Vector256.Create(src.Slice(i, 16))) & m).CopyTo(dst.Slice(i, 16));
+        for (; i < dst.Length; i++) dst[i] = (ushort)((dst[i] + src[i]) & mask);
+    }
+
+    /// <summary>dst = (a - b) &amp; mask (diff_int16).</summary>
+    public static void Sub(Span<ushort> dst, ReadOnlySpan<ushort> a, ReadOnlySpan<ushort> b, ushort mask)
+    {
+        int i = 0;
+        a = a[..dst.Length];
+        b = b[..dst.Length];
+        var m = Vector256.Create(mask);
+        for (; i + 16 <= dst.Length; i += 16) ((Vector256.Create(a.Slice(i, 16)) - Vector256.Create(b.Slice(i, 16))) & m).CopyTo(dst.Slice(i, 16));
+        for (; i < dst.Length; i++) dst[i] = (ushort)((a[i] - b[i]) & mask);
+    }
+
+    /// <summary>Little-endian frame row to ushort samples.</summary>
+    public static void Load(ReadOnlySpan<byte> src, Span<ushort> dst)
+    {
+        int i = 0;
+        src = src[..(dst.Length * 2)];
+        for (; i + 16 <= dst.Length; i += 16) Vector256.Create(src.Slice(i * 2, 32)).AsUInt16().CopyTo(dst.Slice(i, 16));
+        for (; i < dst.Length; i++) dst[i] = BinaryPrimitives.ReadUInt16LittleEndian(src[(i * 2)..]);
+    }
+
+    /// <summary>ushort samples to a little-endian frame row.</summary>
+    public static void Store(ReadOnlySpan<ushort> src, Span<byte> dst)
+    {
+        int i = 0;
+        dst = dst[..(src.Length * 2)];
+        for (; i + 16 <= src.Length; i += 16) Vector256.Create(src.Slice(i, 16)).AsByte().CopyTo(dst.Slice(i * 2, 32));
+        for (; i < src.Length; i++) BinaryPrimitives.WriteUInt16LittleEndian(dst[(i * 2)..], src[i]);
+    }
+}
