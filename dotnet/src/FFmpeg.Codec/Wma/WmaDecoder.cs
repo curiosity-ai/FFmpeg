@@ -300,7 +300,9 @@ namespace FFmpeg.Codec.Wma
                 {
                     var c = _coefs1[ch].AsSpan(0, _blockLen);
                     c.Clear();
-                    _hasCoefs |= WmaCommon.RunLevelDecode(ref gb, _s.CoefVlcs[ch == 1 && _msStereo ? 1 : 0], false, c, 0, counts[ch], _frameLenBits, coefBits) > 0;
+                    int end = WmaCommon.RunLevelDecode(ref gb, _s.CoefVlcs[ch == 1 && _msStereo ? 1 : 0], false, c, 0, counts[ch], _frameLenBits, coefBits);
+                    if (end < 0) throw FFmpegException.InvalidData("overflow in spectral RLE");
+                    _hasCoefs |= end > 0;
                 }
                 if (_s.Version == 1 && channels >= 2) gb.AlignToByte();
             }
@@ -612,7 +614,7 @@ namespace FFmpeg.Codec.Wma
                 if (lost) held = HoldPending();
                 frames = Math.Max(starts - 1, 0) + (_lastLen > 0 ? 1 : 0);
             }
-            bool split = held > 0 && (_pending.Skip is not null || packet.SideData is { Count: > 0 } || _pending.Discard != discard);
+            bool split = held > 0; // fftools set AV_CODEC_FLAG_COPY_OPAQUE
             int offset = split ? 0 : held;
             Frame? heldFrame = split ? PendingFrame() : null, frame = null;
             if (offset + frames * _frameLen > 0)
@@ -755,6 +757,10 @@ namespace FFmpeg.Codec
         {
             CodecRegistry.Add(new DecoderInfo("wmav1", CodecId.Wmav1, static (p, o) => new WmaDecoder(p, o, true)));
             CodecRegistry.Add(new DecoderInfo("wmav2", CodecId.Wmav2, static (p, o) => new WmaDecoder(p, o, false)));
+            CodecRegistry.Add(new DecoderInfo("wmalossless", CodecId.Wmalossless, static (p, o) => new WmaLosslessDecoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("wmapro", CodecId.Wmapro, static (p, o) => new WmaProDecoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("xma1", CodecId.Xma1, static (p, o) => new XmaDecoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("xma2", CodecId.Xma2, static (p, o) => new XmaDecoder(p, o)));
             CodecRegistry.Add(new EncoderInfo("wmav1", CodecId.Wmav1, static (p, t, o) => new WmaEncoder(p, t, o, true), SampleFormats: [SampleFormat.FltP]));
             CodecRegistry.Add(new EncoderInfo("wmav2", CodecId.Wmav2, static (p, t, o) => new WmaEncoder(p, t, o, false), SampleFormats: [SampleFormat.FltP]));
         }

@@ -28,6 +28,10 @@ internal sealed class CoefVlc
         }
     }
 
+    /// <summary>Tables of WMA Pro, with explicit runs and levels.</summary>
+    public CoefVlc(Vlc vlc, ReadOnlySpan<ushort> run, ReadOnlySpan<float> level) =>
+        (Vlc, Run, Level, First, Levels, Bits, Codes) = (vlc, run.ToArray(), level.ToArray(), [], [], [], []);
+
     private static readonly CoefVlc?[] s_wma = new CoefVlc?[6];
 
     /// <summary>coef_vlcs[i] of WMA 1 and 2.</summary>
@@ -73,7 +77,7 @@ internal static class WmaCommon
         return gb.Read(n);
     }
 
-    /// <summary>ff_wma_run_level_decode; returns the end offset. The caller has cleared <paramref name="coefs"/>, whose length is the block length.</summary>
+    /// <summary>ff_wma_run_level_decode; returns the end offset, or -1 on damaged data. The caller has cleared <paramref name="coefs"/>, whose length is the block length.</summary>
     public static int RunLevelDecode(ref BitReader reader, CoefVlc t, bool pro, Span<float> coefs, int offset, int count, int frameLenBits, int coefBits)
     {
         BitReader gb = reader;
@@ -108,7 +112,11 @@ internal static class WmaCommon
                     {
                         if (gb.ReadBit())
                         {
-                            if (gb.ReadBit()) throw FFmpegException.InvalidData("broken escape sequence");
+                            if (gb.ReadBit()) // broken escape sequence
+                            {
+                                reader = gb;
+                                return -1;
+                            }
                             offset += (int)gb.Read(frameLenBits) + 4;
                         }
                         else offset += (int)gb.Read(2) + 1;
@@ -119,8 +127,7 @@ internal static class WmaCommon
             }
         }
         reader = gb;
-        if (offset > count) throw FFmpegException.InvalidData($"overflow ({offset} > {count}) in spectral RLE");
-        return offset;
+        return offset > count ? -1 : offset;
     }
 
     /// <summary>ff_sine_windows[bits]: the rising half of a sine window of 2^bits samples.</summary>

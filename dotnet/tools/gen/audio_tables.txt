@@ -13,3 +13,7 @@
 * libavcodec/wmadata.h
 * libavcodec/wma_freqs.c
 - coef_vlcs
+@ FFmpeg.Codec/Wma/WmaProTables.g.cs FFmpeg.Codec.Wma WmaProTables
+#include libavcodec/wmaprodata.h
+* libavcodec/wmaprodata.h
+- default_decorrelation
