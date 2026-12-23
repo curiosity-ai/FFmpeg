@@ -190,6 +190,7 @@ public partial class Dsp
         long last_error = 0;
         elbg.error = 9223372036854775807L;
         elbg.points = points;
+        check_range(elbg, points, numpoints);
         do
         {
             SPtr<cell_s> free_cells = elbg.cell_buffer;
@@ -202,16 +203,7 @@ public partial class Dsp
             // costly part of the algorithm.
             for (i = 0; i < numpoints; i++)
             {
-                int best_dist = distance_limited(elbg.points + i * elbg.dim, elbg.codebook + best_idx * elbg.dim, elbg.dim, INT_MAX);
-                for (int k = 0; k < elbg.num_cb; k++)
-                {
-                    int dist = distance_limited(elbg.points + i * elbg.dim, elbg.codebook + k * elbg.dim, elbg.dim, best_dist);
-                    if (dist < best_dist)
-                    {
-                        best_dist = dist;
-                        best_idx = k;
-                    }
-                }
+                int best_dist = nearest_codebook(elbg, elbg.points + i * elbg.dim, ref best_idx);
                 elbg.nearest_cb[i] = best_idx;
                 elbg.error += best_dist;
                 elbg.utility[elbg.nearest_cb[i]] = elbg.utility[elbg.nearest_cb[i]] >= INT_MAX - best_dist ? INT_MAX : elbg.utility[elbg.nearest_cb[i]] + best_dist;
@@ -238,25 +230,6 @@ public partial class Dsp
         } while ((double)(last_error - elbg.error) > 0.10000000000000001 * (double)elbg.error && steps < max_steps);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int distance_limited(PS32 a, PS32 b, int dim, int limit)
-    {
-        int i = 0;
-        int dist = 0;
-        for (i = 0; i < dim; i++)
-        {
-            long distance = a[i] - b[i];
-            distance *= distance;
-            if (dist >= limit - distance)
-            {
-                return limit;
-            }
-            dist += (int)distance;
-        }
-        return dist;
-    }
-
-    /// <summary>Implementation of the ELBG block</summary>
     public void do_shiftings(ELBGContext elbg)
     {
         PS32 idx = do_shiftings_idx;

@@ -8,11 +8,25 @@ MODULES = {
     'Dsp': dict(src=['libavcodec/' + f + '.c' for f in (
         'blockdsp bswapdsp hpeldsp idctdsp faanidct xvididct simple_idct jrevdct aandcttab mathtables jpegtables jpegquanttables mjpegdec_common lzf '
         'lossless_videodsp binkdsp texturedsp texturedspenc hashtable snappy cga_data huffman elbg msrledec mss12 mss34dsp roqvideo eaidct xface '
-        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['ff_huff_build_tree', 'ff_draw_pc_font', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
+        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['distance_limited', 'nearest_codebook', 'ff_huff_build_tree', 'ff_draw_pc_font', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
         'int *up;\n    uint16_t *map;': 'int *up = av_malloc_array(stats_size, 2 * sizeof(*up));\n    uint16_t *map = av_malloc_array(stats_size, sizeof(*map));',
         'uint8_t *len;\n    HeapElem *h = av_malloc_array(stats_size,\n                                  sizeof(*h) + 2 * sizeof(up) + 2 * sizeof(len) + sizeof(map));':
             'uint8_t *len = av_malloc_array(stats_size, 2);\n    HeapElem *h = av_malloc_array(stats_size, sizeof(*h));',
         'up  = (int*)(h + stats_size);': '', 'map = (uint16_t*)(up + 2 * stats_size);': '', 'len = (uint8_t*)(map + stats_size);': '',
+        'static void do_elbg(': 'int nearest_codebook(ELBGContext *elbg, const int *point, int *best);\nvoid check_range(ELBGContext *elbg, const int *points, int numpoints);\nstatic void do_elbg(',
+        'elbg->points = points;\n\n    do {': 'elbg->points = points;\n    check_range(elbg, points, numpoints);\n\n    do {',
+        '''int best_dist = distance_limited(elbg->points   + i * elbg->dim,
+                                             elbg->codebook + best_idx * elbg->dim,
+                                             elbg->dim, INT_MAX);
+            for (int k = 0; k < elbg->num_cb; k++) {
+                int dist = distance_limited(elbg->points   + i * elbg->dim,
+                                            elbg->codebook + k * elbg->dim,
+                                            elbg->dim, best_dist);
+                if (dist < best_dist) {
+                    best_dist = dist;
+                    best_idx = k;
+                }
+            }''': 'int best_dist = nearest_codebook(elbg, elbg->points + i * elbg->dim, &best_idx);',
         'elbgp ? *elbgp : av_mallocz(sizeof(*elbg))': 'elbgp ? *elbgp : (ELBGContext *)av_mallocz(sizeof(*elbg))'}),
     # MPEG-1 blocks for the game codecs
     'Mpeg12': dict(src=['libavcodec/mpeg12.c', 'libavcodec/mpeg12data.c', 'libavcodec/rl.c']),
@@ -222,7 +236,7 @@ MODULES = {
     'EaTgq': dict(src=['libavcodec/eatgq.c'], hook='GameVideo'),
     'EaTqi': dict(src=['libavcodec/eatqi.c'], hook='GameVideo', base='Mpeg12'),
     'Roq': dict(src=['libavcodec/roqvideodec.c'], hook='GameVideo'),
-    'RoqEnc': dict(src=['libavcodec/roqvideoenc.c'], hook='GameVideo'),
+    'RoqEnc': dict(src=['libavcodec/roqvideoenc.c'], skip=['eval_sse', 'squared_diff_macroblock'], hook='GameVideo'),
     'Nuv': dict(src=['libavcodec/nuv.c', 'libavcodec/rtjpeg.c'], hook='GameVideo'),
     'Mdec': dict(src=['libavcodec/mdec.c'], hook='GameVideo', base='Mpeg12'),
     # Games: audio
