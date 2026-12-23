@@ -11,5 +11,9 @@ internal static partial class Registration
         FormatRegistry.Add(new DemuxerInfo("dts", "dts", DtsProbe.Probe, static () => new RawAudioDemuxer(CodecId.Dts)));
         FormatRegistry.Add(new DemuxerInfo("dtshd", "dtshd", DtsHdDemuxer.Probe, static () => new DtsHdDemuxer()));
         FormatRegistry.Add(RawAudioMuxer.Info("dts", "dts", CodecId.Dts));
+        FormatRegistry.Add(new DemuxerInfo("mlp", "mlp", static d => MlpDemuxer.Probe(d, 0xf8726fbb), static () => new MlpDemuxer(CodecId.Mlp)));
+        FormatRegistry.Add(new DemuxerInfo("truehd", "thd", static d => MlpDemuxer.Probe(d, 0xf8726fba), static () => new MlpDemuxer(CodecId.Truehd)));
+        FormatRegistry.Add(RawAudioMuxer.Info("mlp", "mlp", CodecId.Mlp));
+        FormatRegistry.Add(RawAudioMuxer.Info("truehd", "thd", CodecId.Truehd));
     }
 }
