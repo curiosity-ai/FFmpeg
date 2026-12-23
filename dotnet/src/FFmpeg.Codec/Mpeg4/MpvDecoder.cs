@@ -38,6 +38,9 @@ internal abstract partial class MpvDecoder : Decoder
         /// <summary>motion_val: x in the low, y in the high 16 bits; index with MvOff.</summary>
         public int[][] MotionVal = [[], []];
         public sbyte[] RefIndex = [];     // ref_index[0], 4 per macroblock
+        // ref_index[1] is never written, but C takes both from one LIFO pool without clearing them, so they alternate and the
+        // stale values reach the error concealment
+        public sbyte[] RefIndex1 = [];
         public int[] MbType = [];
         public byte[] QScale = [], MbSkip = [];
 
@@ -206,12 +209,14 @@ internal abstract partial class MpvDecoder : Decoder
             p.QScale = new byte[mbs + 2];
             p.MbSkip = new byte[mbs + 2];
             p.RefIndex = new sbyte[4 * mbs];
+            p.RefIndex1 = new sbyte[4 * mbs];
         }
         else
         {
             p.MotionVal[0].AsSpan().Clear();
             p.MotionVal[1].AsSpan().Clear();
             p.MbSkip.AsSpan().Clear();
+            (p.RefIndex, p.RefIndex1) = (p.RefIndex1, p.RefIndex);
         }
         p.Refs = 1;
         p.Reference = reference;
