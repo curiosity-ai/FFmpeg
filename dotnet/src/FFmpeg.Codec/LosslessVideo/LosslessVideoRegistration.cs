@@ -10,6 +10,7 @@ internal static partial class Registration
             CodecRegistry.Add(new DecoderInfo(name, id, static (p, o) => new HuffYuvDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("utvideo", CodecId.Utvideo, static (p, o) => new UtVideoDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("magicyuv", CodecId.Magicyuv, static (p, o) => new MagicYuvDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("lagarith", CodecId.Lagarith, static (p, o) => new LagarithDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("huffyuv", CodecId.Huffyuv, static (p, tb, o) => new HuffYuvEncoder(CodecId.Huffyuv, p, tb, o), PixelFormats: HuffYuvEncoder.HuffYuvFormats));
         CodecRegistry.Add(new EncoderInfo("ffvhuff", CodecId.Ffvhuff, static (p, tb, o) => new HuffYuvEncoder(CodecId.Ffvhuff, p, tb, o), PixelFormats: HuffYuvEncoder.FfvhuffFormats));
         CodecRegistry.Add(new EncoderInfo("ffv1", CodecId.Ffv1, static (p, tb, o) => new Ffv1Encoder(p, tb, o), PixelFormats: Ffv1Encoder.Formats));
