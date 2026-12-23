@@ -61,6 +61,8 @@ internal sealed partial class Vp8Decoder : Decoder
     private readonly bool _vp7;
     /// <summary>Set by the WebP decoder: only key frames are allowed and the pixel format is chosen there.</summary>
     private readonly bool _webp;
+    /// <summary>Format of new pictures: YUV 4:2:0, with an alpha plane that is left uninitialised for WebP.</summary>
+    public PixelFormat OutputFormat = PixelFormat.Yuv420p;
     private readonly Picture[] _pictures = [new(), new(), new(), new(), new()];
     private readonly Picture?[] _ref = new Picture?[4], _next = new Picture?[4];
     private Picture _cur;
@@ -136,7 +138,7 @@ internal sealed partial class Vp8Decoder : Decoder
     private void AllocPicture(Picture p)
     {
         // whole macroblocks are reconstructed
-        p.Frame.AllocVideo(PixelFormat.Yuv420p, _mbWidth * 16, _mbHeight * 16);
+        p.Frame.AllocVideo(OutputFormat, _mbWidth * 16, _mbHeight * 16);
         (p.Frame.Width, p.Frame.Height) = (Par.Width, Par.Height);
         int n = _mbWidth * _mbHeight;
         if (p.SegMap.Length != n) p.SegMap = new byte[n]; else Array.Clear(p.SegMap);

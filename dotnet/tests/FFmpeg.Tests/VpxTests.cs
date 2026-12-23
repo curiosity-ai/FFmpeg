@@ -44,4 +44,36 @@ public class VpxTests
         Fuzz.Run(Vp8("profile3", $"{Tests}351x287", "-profile:v 3 -b:v 300k -auto-alt-ref 1 -lag-in-frames 16"), 60);
         Fuzz.Run(Reference.Fate("vp7/potter-40.vp7"), 40, maxFrames: 40);
     }
+
+    private const string AlphaPattern = ",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='mod(X*3+Y*2+N*20,256)'";
+
+    private static string Webp(string name, string args) => Reference.Media($"vpx-{name}.webp", "-f lavfi -i " + args, systemFFmpeg: true);
+
+    [Fact]
+    public void WebpStill()
+    {
+        foreach (string f in new[] { "rgb_lossless", "rgb_lena_lossless", "rgba_lossless", "dual_transform", "rgb_q80", "rgba_q80" })
+            Reference.AssertSame(Reference.Fate($"webp/{f}.webp"), Hash);
+        Reference.AssertSame(Webp("alpha", $"testsrc2=s=131x97{AlphaPattern} -frames:v 1 -quality 60"), Hash);
+        Reference.AssertSame(Webp("alpha100", $"testsrc2=s=131x97{AlphaPattern} -frames:v 1 -quality 100 -compression_level 0"), Hash);
+        Reference.AssertSame(Webp("large", "mandelbrot=s=1280x720 -frames:v 1 -quality 90"), Hash);
+    }
+
+    [Fact]
+    public void WebpAnimated()
+    {
+        foreach (string f in new[] { "anim", "anim_rgb_yuv", "anim_yuv_rgb" })
+        {
+            Reference.AssertSame(Reference.Fate($"webp/{f}.webp"), Hash, "-reinit_filter 0");
+            Reference.AssertSame(Reference.Fate($"webp/{f}.webp"), "-c copy -f framecrc");
+        }
+        Reference.AssertSame(Webp("anim", $"testsrc2=s=161x121:d=1{AlphaPattern} -c:v libwebp_anim -quality 50"), Hash);
+        Reference.AssertSame(Webp("animbg", $"testsrc2=s=161x121:d=0.4{AlphaPattern} -c:v libwebp_anim -quality 50"), Hash, "-usebgcolor 1 -ignore_loop 1 -default_delay 50 -min_delay 45");
+    }
+
+    [Fact]
+    public void FuzzWebp()
+    {
+        foreach (string f in new[] { "anim_rgb_yuv", "anim_yuv_rgb", "rgba_q80", "rgb_q80", "rgba_lossless" }) Fuzz.Run(Reference.Fate($"webp/{f}.webp"), 60, maxFrames: 20);
+    }
 }
