@@ -25,12 +25,13 @@ internal static class Bench
         int warmups = 0;
         while (true)
         {
-            long methods = JitInfo.GetCompiledMethodCount();
+            var (jit0, cpu0) = (JitInfo.GetCompilationTime(), Environment.CpuUsage.UserTime);
             pass();
             // tier-1 promotion is triggered by a 100 ms quiet-period timer and compiled in the background
             Thread.Sleep(150);
             warmups++;
-            bool settled = JitInfo.GetCompiledMethodCount() == methods;
+            // methods called once per pass keep trickling in for ~30 passes; they are irrelevant once they are < 2% of the time
+            bool settled = JitInfo.GetCompilationTime() - jit0 <= (Environment.CpuUsage.UserTime - cpu0) * 0.02;
             var elapsed = Stopwatch.GetElapsedTime(start);
             if (elapsed > s_maxWarmup || settled && warmups >= MinWarmupPasses && elapsed > s_minWarmup) break;
         }

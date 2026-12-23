@@ -8,4 +8,4 @@ ffnet() { dotnet "$FFNET_DLL" "$@"; }
 export FFREF FFREF_DIR FATE
 # Printed with every benchmark: CPU metadata + synthetic SIMD/memory speed, compared with the stored baseline.
 # BENCH_NO_SYS=1 skips it when several benchmarks run back to back. Delete the baseline file to accept a new machine.
-bench_machine() { [ -n "${BENCH_NO_SYS:-}" ] || ffnet bench sys "$FFREF_DIR/../bench-machine.txt"; }
+bench_machine() { [ -n "${BENCH_NO_SYS:-}" ] || ffnet bench sys "$(realpath "$FFREF_DIR")/../bench-machine.txt"; }
