@@ -1,0 +1,164 @@
+// The codec API of the port: a simplified libavcodec/avcodec.h send/receive model (LGPL-2.1-or-later).
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec;
+
+/// <summary>String options ("compression_level" = "8", "threads" = "1" ...), named exactly as in the C AVOption tables.</summary>
+public sealed class CodecOptions : Dictionary<string, string>
+{
+    public int GetInt(string name, int def) => TryGetValue(name, out var s) ? int.Parse(s) : def;
+    public double GetDouble(string name, double def) => TryGetValue(name, out var s) ? double.Parse(s) : def;
+    /// <summary>1 = single threaded (default, and what benchmarks use).</summary>
+    public int Threads => GetInt("threads", 1);
+    /// <summary>-bitexact.</summary>
+    public bool BitExact => GetInt("bitexact", 0) != 0;
+}
+
+/// <summary>
+/// Base decoder. Implementations override <see cref="Decode"/> and call <see cref="Output"/> for each finished frame, in
+/// presentation order. The base class owns queueing. Corrupt packets: throw FFmpegException(InvalidData); the caller logs and
+/// continues with the next packet, like fftools does.
+/// </summary>
+public abstract class Decoder : IDisposable
+{
+    private readonly Queue<Frame> _ready = new();
+    private readonly Stack<Frame> _free = new();
+
+    protected Decoder(CodecParameters par, CodecOptions options) => (Par, Options) = (par.Clone(), options);
+
+    /// <summary>Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known.</summary>
+    public CodecParameters Par { get; }
+    protected CodecOptions Options { get; }
+    /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
+    public Rational PacketTimeBase { get; set; } = new(0, 1);
+
+    /// <summary>Decodes one packet, calling Output zero or more times.</summary>
+    protected abstract void Decode(Packet packet);
+    /// <summary>End of stream: output all delayed frames.</summary>
+    protected virtual void Drain() { }
+    /// <summary>Called on seek; must drop all inter-frame state.</summary>
+    protected virtual void ResetState() { }
+
+    public void Send(Packet packet) => Decode(packet);
+    public void SendEof() => Drain();
+    public void Flush()
+    {
+        while (_ready.TryDequeue(out var f)) Recycle(f);
+        ResetState();
+    }
+
+    /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
+    public bool TryReceive(Frame frame)
+    {
+        if (!_ready.TryDequeue(out var f)) return false;
+        frame.MoveFrom(f);
+        Recycle(f);
+        return true;
+    }
+
+    /// <summary>An empty recycled Frame object to fill and pass to Output.</summary>
+    protected Frame NewFrame() => _free.TryPop(out var f) ? f : new Frame();
+    protected void Recycle(Frame f)
+    {
+        f.Unref();
+        if (_free.Count < 32) _free.Push(f);
+    }
+
+    /// <summary>Queues a frame obtained from NewFrame; ownership moves to the queue.</summary>
+    protected void Output(Frame frame) => _ready.Enqueue(frame);
+
+    /// <summary>Copies timing from the packet for codecs without reordering (Pts, PktDts, Duration, BestEffortTimestamp).</summary>
+    protected static void SetTiming(Frame f, Packet p)
+    {
+        f.Pts = p.Pts;
+        f.PktDts = p.Dts;
+        f.BestEffortTimestamp = p.Pts != FFConst.NoPts ? p.Pts : p.Dts;
+        f.Duration = p.Duration;
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        while (_ready.TryDequeue(out var f)) f.Dispose();
+    }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+}
+
+/// <summary>Base encoder: override <see cref="Encode"/> / <see cref="Drain"/> and call Output per packet.</summary>
+public abstract class Encoder : IDisposable
+{
+    private readonly Queue<Packet> _ready = new();
+    private readonly Stack<Packet> _free = new();
+
+    protected Encoder(CodecParameters par, Rational timeBase, CodecOptions options) =>
+        (Par, TimeBase, Options) = (par.Clone(), timeBase, options);
+
+    /// <summary>Output stream parameters: the constructor must complete CodecId, ExtraData, FrameSize, BlockAlign, BitRate...</summary>
+    public CodecParameters Par { get; }
+    public Rational TimeBase { get; }
+    protected CodecOptions Options { get; }
+    /// <summary>Samples per frame the caller must deliver (0 = any). The last frame may be shorter.</summary>
+    public int FrameSize => Par.FrameSize;
+
+    protected abstract void Encode(Frame frame);
+    protected virtual void Drain() { }
+
+    public void Send(Frame frame) => Encode(frame);
+    public void SendEof() => Drain();
+    public bool TryReceive(Packet packet)
+    {
+        if (!_ready.TryDequeue(out var p)) return false;
+        packet.MoveFrom(p);
+        if (_free.Count < 32) _free.Push(p);
+        return true;
+    }
+
+    protected Packet NewPacket() => _free.TryPop(out var p) ? p : new Packet();
+    protected void Output(Packet packet) => _ready.Enqueue(packet);
+
+    protected virtual void Dispose(bool disposing)
+    {
+        while (_ready.TryDequeue(out var p)) p.Dispose();
+    }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+}
+
+public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, CodecOptions, Decoder> Create);
+
+/// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>
+/// <param name="SampleFormats">Supported input formats in C order of preference (audio), else empty.</param>
+public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, Rational, CodecOptions, Encoder> Create,
+    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null);
+
+/// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>
+public static class CodecRegistry
+{
+    private static readonly List<DecoderInfo> s_decoders = [];
+    private static readonly List<EncoderInfo> s_encoders = [];
+
+    static CodecRegistry() => Registration.RegisterAll();
+
+    public static void Add(DecoderInfo d) => s_decoders.Add(d);
+    public static void Add(EncoderInfo e) => s_encoders.Add(e);
+    public static IReadOnlyList<DecoderInfo> Decoders => s_decoders;
+    public static IReadOnlyList<EncoderInfo> Encoders => s_encoders;
+    public static DecoderInfo? FindDecoder(CodecId id) => s_decoders.Find(d => d.Id == id);
+    public static DecoderInfo? FindDecoder(string name) => s_decoders.Find(d => d.Name == name);
+    public static EncoderInfo? FindEncoder(CodecId id) => s_encoders.Find(e => e.Id == id);
+    public static EncoderInfo? FindEncoder(string name) => s_encoders.Find(e => e.Name == name);
+
+    public static Decoder CreateDecoder(CodecParameters par, CodecOptions? options = null)
+    {
+        var d = FindDecoder(par.CodecId) ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"no decoder for {CodecDescriptors.GetName(par.CodecId)}");
+        return d.Create(par, options ?? []);
+    }
+}

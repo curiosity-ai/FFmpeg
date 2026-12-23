@@ -1,0 +1,156 @@
+// Port of the needed parts of libavcodec/packet.{c,h} and codec_par.{c,h} (LGPL-2.1-or-later).
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec;
+
+[Flags]
+public enum PacketFlags { None = 0, Key = 1, Corrupt = 2, Discard = 4, Trusted = 8, Disposable = 16, Eos = 32, DecoderReset = 64 }
+
+/// <summary>
+/// AVPacket. <see cref="Data"/> is always followed by <see cref="FFConst.InputPadding"/> readable zero bytes in the
+/// same buffer (see <see cref="PaddedData"/>), so bit readers may over-read safely. Treat Data as read-only once
+/// a packet has been handed to a decoder/muxer. Dispose/Unref returns the buffer to the pool.
+/// </summary>
+public sealed class Packet : IDisposable
+{
+    private RefBuffer? _buf;
+    private int _offset;
+
+    public int Size { get; private set; }
+    public long Pts = FFConst.NoPts, Dts = FFConst.NoPts;
+    public long Duration;
+    public long Position = -1;
+    public int StreamIndex;
+    public PacketFlags Flags;
+    public Rational TimeBase = new(0, 1);
+    public List<SideData>? SideData;
+
+    public bool IsKey => (Flags & PacketFlags.Key) != 0;
+    public Span<byte> Data => _buf is null ? default : _buf.Array.AsSpan(_offset, Size);
+    /// <summary>Data plus the zeroed padding that follows it.</summary>
+    public ReadOnlySpan<byte> PaddedData => _buf is null ? default : _buf.Array.AsSpan(_offset, Size + FFConst.InputPadding);
+    /// <summary>Heap-storable view of the data; valid only while a reference to this packet's buffer is held.</summary>
+    public ReadOnlyMemory<byte> Memory => _buf is null ? default : _buf.Array.AsMemory(_offset, Size);
+
+    /// <summary>av_new_packet: pooled, payload uninitialised, padding zeroed. Properties are kept.</summary>
+    public Span<byte> Alloc(int size)
+    {
+        _buf?.Release();
+        _buf = RefBuffer.Rent(checked(size + FFConst.InputPadding));
+        _offset = 0;
+        Size = size;
+        _buf.Span.Slice(size, FFConst.InputPadding).Clear();
+        return Data;
+    }
+
+    public void CopyFrom(ReadOnlySpan<byte> payload) => payload.CopyTo(Alloc(payload.Length));
+
+    /// <summary>av_shrink_packet.</summary>
+    public void Shrink(int size)
+    {
+        if (size >= Size) return;
+        Size = size;
+        _buf!.Array.AsSpan(_offset + size, FFConst.InputPadding).Clear();
+    }
+
+    /// <summary>Drops bytes from the front without copying.</summary>
+    public void TrimStart(int bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bytes, (uint)Size);
+        _offset += bytes;
+        Size -= bytes;
+    }
+
+    public void Ref(Packet src)
+    {
+        Unref();
+        (_buf, _offset, Size) = (src._buf?.AddRef(), src._offset, src.Size);
+        CopyProps(src);
+    }
+
+    public void MoveFrom(Packet src)
+    {
+        Unref();
+        (_buf, _offset, Size) = (src._buf, src._offset, src.Size);
+        src._buf = null;
+        CopyProps(src);
+        src.Unref();
+    }
+
+    public void CopyProps(Packet src)
+    {
+        (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase) =
+            (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase);
+        SideData = src.SideData is null ? null : [.. src.SideData];
+    }
+
+    public void RescaleTs(Rational from, Rational to)
+    {
+        if (Pts != FFConst.NoPts) Pts = MathUtil.RescaleQ(Pts, from, to);
+        if (Dts != FFConst.NoPts) Dts = MathUtil.RescaleQ(Dts, from, to);
+        if (Duration > 0) Duration = MathUtil.RescaleQ(Duration, from, to);
+    }
+
+    public byte[]? GetSideData(int type)
+    {
+        if (SideData is not null) foreach (var s in SideData) if (s.Type == type) return s.Data;
+        return null;
+    }
+
+    public void Unref()
+    {
+        _buf?.Release();
+        _buf = null;
+        _offset = Size = 0;
+        Pts = Dts = FFConst.NoPts;
+        Duration = 0;
+        Position = -1;
+        StreamIndex = 0;
+        Flags = PacketFlags.None;
+        TimeBase = new(0, 1);
+        SideData = null;
+    }
+
+    public void Dispose() => Unref();
+}
+
+public enum FieldOrder { Unknown, Progressive, TT, BB, TB, BT }
+
+/// <summary>AVCodecParameters.</summary>
+public sealed class CodecParameters
+{
+    public MediaType CodecType = MediaType.Unknown;
+    public CodecId CodecId;
+    public uint CodecTag;
+    /// <summary>Exact-size extradata (never null; empty when absent). Codecs needing padding must copy.</summary>
+    public byte[] ExtraData = [];
+    public long BitRate;
+    public int BitsPerCodedSample, BitsPerRawSample;
+    public int Profile = -99, Level = -99;
+
+    // Video
+    public PixelFormat PixelFormat = PixelFormat.None;
+    public int Width, Height;
+    public Rational SampleAspectRatio = new(0, 1);
+    public Rational FrameRate = new(0, 1);
+    public FieldOrder FieldOrder;
+    public ColorRange ColorRange;
+    public int ColorPrimaries = 2, ColorTransfer = 2, ColorSpace = 2, ChromaLocation;
+    public int VideoDelay;
+
+    // Audio
+    public SampleFormat SampleFormat = SampleFormat.None;
+    public ChannelLayout ChannelLayout;
+    public int SampleRate;
+    public int BlockAlign, FrameSize;
+    public int InitialPadding, TrailingPadding, SeekPreroll;
+
+    public List<SideData> SideData = [];
+
+    public CodecParameters Clone()
+    {
+        var c = (CodecParameters)MemberwiseClone();
+        c.SideData = [.. SideData];
+        return c;
+    }
+}

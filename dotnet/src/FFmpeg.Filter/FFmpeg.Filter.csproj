@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../FFmpeg.SwScale/FFmpeg.SwScale.csproj" />
+    <ProjectReference Include="../FFmpeg.SwResample/FFmpeg.SwResample.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+root = true
+[*.{cs,csproj,props,slnx,sh}]
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8
+[*.cs]
+indent_style = space
+indent_size = 4
+csharp_style_namespace_declarations = file_scoped:error

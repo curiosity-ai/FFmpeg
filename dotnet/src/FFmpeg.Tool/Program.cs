@@ -1,0 +1,111 @@
+// ffmpeg-net: a small subset of fftools/ffmpeg used to validate the port against the C tool.
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using FFmpeg.Codec;
+using FFmpeg.Format;
+using FFmpeg.Util;
+
+[assembly: InternalsVisibleTo("FFmpeg.Tests")]
+
+namespace FFmpeg.Tool;
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        try
+        {
+            if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "codecs")
+            {
+                foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
+                foreach (var e in CodecRegistry.Encoders) Console.WriteLine($"E {e.Name}");
+                foreach (var f in FormatRegistry.Demuxers) Console.WriteLine($"< {f.Name}");
+                foreach (var f in FormatRegistry.Muxers) Console.WriteLine($"> {f.Name}");
+                return 0;
+            }
+            return Transcoder.Run(ToolOptions.Parse(args));
+        }
+        catch (FFmpegException e)
+        {
+            Console.Error.WriteLine($"Error: {e.Message}");
+            return 1;
+        }
+        catch (IOException e)
+        {
+            Console.Error.WriteLine($"Error: {e.Message}");
+            return 1;
+        }
+    }
+}
+
+/// <summary>Command line: [input options] -i FILE [output options] OUT. Same option names as ffmpeg.</summary>
+public sealed class ToolOptions
+{
+    public string Input = "", Output = "-";
+    public string? InputFormat, OutputFormat;
+    public CodecOptions InputOptions = [], OutputOptions = [];
+    public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
+    public string? InputVideoCodec, InputAudioCodec;
+    public List<string> Maps = [];
+    public bool NoVideo, NoAudio;
+    public PixelFormat PixelFormat = PixelFormat.None;
+    public SampleFormat SampleFormat = SampleFormat.None;
+    public int SampleRate, Channels;
+    public string? ChannelLayout;
+    public long MaxVideoFrames = long.MaxValue;
+
+    public static ToolOptions Parse(ReadOnlySpan<string> a)
+    {
+        var o = new ToolOptions();
+        bool afterInput = false;
+        for (int i = 0; i < a.Length; i++)
+        {
+            string s = a[i];
+            if (s.Length < 2 || s[0] != '-') { o.Output = s; continue; }
+            string Next(ReadOnlySpan<string> x) => ++i < x.Length ? x[i] : throw FFmpegException.InvalidArgument($"missing argument for {s}");
+            var opts = afterInput ? o.OutputOptions : o.InputOptions;
+            switch (s)
+            {
+                case "-i": o.Input = Next(a); afterInput = true; break;
+                case "-y" or "-hide_banner" or "-nostdin" or "-copyts" or "-n": break;
+                case "-v" or "-loglevel":
+                    Log.Level = Next(a) switch { "quiet" => LogLevel.Quiet, "error" or "fatal" => LogLevel.Error, "warning" => LogLevel.Warning, "info" => LogLevel.Info, "verbose" => LogLevel.Verbose, _ => LogLevel.Debug };
+                    break;
+                case "-f": if (afterInput) o.OutputFormat = Next(a); else o.InputFormat = Next(a); break;
+                case "-map": o.Maps.Add(Next(a)); break;
+                case "-vn": o.NoVideo = true; break;
+                case "-an": o.NoAudio = true; break;
+                case "-sn" or "-dn": break;
+                case "-c" or "-codec": o.VideoCodec = o.AudioCodec = o.SubtitleCodec = Next(a); break;
+                case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else o.InputVideoCodec = Next(a); break;
+                case "-c:a" or "-acodec": if (afterInput) o.AudioCodec = Next(a); else o.InputAudioCodec = Next(a); break;
+                case "-c:s" or "-scodec": o.SubtitleCodec = Next(a); break;
+                case "-pix_fmt":
+                    if (afterInput) o.PixelFormat = PixelFormats.FromName(Next(a)); else opts["pixel_format"] = Next(a);
+                    break;
+                case "-sample_fmt": o.SampleFormat = SampleFormats.FromName(Next(a)); break;
+                case "-ar": if (afterInput) o.SampleRate = int.Parse(Next(a)); else opts["sample_rate"] = Next(a); break;
+                case "-ac": if (afterInput) o.Channels = int.Parse(Next(a)); else opts["channels"] = Next(a); break;
+                case "-channel_layout" or "-ch_layout": o.ChannelLayout = Next(a); break;
+                case "-vf" or "-filter:v": o.VideoFilter = Next(a); break;
+                case "-af" or "-filter:a": o.AudioFilter = Next(a); break;
+                case "-frames:v" or "-vframes": o.MaxVideoFrames = long.Parse(Next(a)); break;
+                case "-s" when !afterInput: opts["video_size"] = Next(a); break;
+                case "-r" when !afterInput: opts["framerate"] = Next(a); break;
+                case "-bitexact": opts["bitexact"] = "1"; break;
+                case "-fps_mode" or "-enc_time_base" or "-strict": Next(a); break; // passthrough / demux time base are the only behaviour
+                case "-flags" or "-fflags":
+                    var fl = Next(a);
+                    if (fl.Contains("bitexact")) opts["bitexact"] = "1"; else opts[s[1..]] = fl;
+                    break;
+                default:
+                    int colon = s.IndexOf(':');
+                    opts[colon > 0 ? s[1..colon] : s[1..]] = Next(a);
+                    break;
+            }
+        }
+        if (!afterInput) throw FFmpegException.InvalidArgument("usage: ffmpeg-net [options] -i INPUT [options] OUTPUT");
+        return o;
+    }
+}

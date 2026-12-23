@@ -1,0 +1,86 @@
+// Simplified libavcodec/parser.{c,h} (LGPL-2.1-or-later).
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec;
+
+/// <summary>AVCodecParser: splits an elementary byte stream into frames and extracts basic per-frame properties.</summary>
+public abstract class Parser
+{
+    /// <summary>
+    /// Feeds bytes. Returns how many bytes of <paramref name="input"/> were consumed; <paramref name="frame"/> is non-empty when a
+    /// complete frame is available (valid until the next call). Call with empty input at end of stream until frame is empty.
+    /// </summary>
+    public abstract int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame);
+
+    // Properties of the last returned frame.
+    public PictureType PictureType { get; protected set; }
+    /// <summary>null = unknown (caller derives it from the picture type / intra-only property).</summary>
+    public bool? IsKey { get; protected set; }
+    /// <summary>Samples for audio, 0 if unknown.</summary>
+    public int Duration { get; protected set; }
+    public int RepeatPict { get; protected set; } = 1;
+    /// <summary>Filled as far as the parser can determine (size, rate, profile, ...); null until known.</summary>
+    public CodecParameters? Par { get; protected set; }
+}
+
+/// <summary>ff_combine_frame: accumulates input until a parser reports a frame end. Reusable pooled-style growth buffer.</summary>
+public sealed class FrameCombiner
+{
+    private byte[] _buf = new byte[4096];
+    private int _length;    // valid bytes
+    private int _returned;  // bytes at the front already handed out
+
+    /// <summary>Accumulated bytes that precede the current input.</summary>
+    public ReadOnlySpan<byte> Pending => _buf.AsSpan(_returned, _length - _returned);
+
+    /// <summary>
+    /// <paramref name="end"/>: frame end position relative to the start of input (may be negative when the end is inside
+    /// already buffered data), or int.MaxValue when no end was found (all input is buffered and empty is returned).
+    /// </summary>
+    public ReadOnlySpan<byte> Combine(ReadOnlySpan<byte> input, int end, out int consumed)
+    {
+        Compact();
+        if (end == int.MaxValue)
+        {
+            Append(input);
+            consumed = input.Length;
+            return default;
+        }
+        if (end > 0)
+        {
+            consumed = end;
+            if (_length == 0) return input[..end];
+            Append(input[..end]);
+            _returned = _length;
+            return _buf.AsSpan(0, _length);
+        }
+        consumed = 0;
+        _returned = _length + end;
+        return _buf.AsSpan(0, _returned);
+    }
+
+    public void Reset() => _length = _returned = 0;
+
+    private void Compact()
+    {
+        if (_returned == 0) return;
+        _buf.AsSpan(_returned, _length - _returned).CopyTo(_buf);
+        _length -= _returned;
+        _returned = 0;
+    }
+
+    private void Append(ReadOnlySpan<byte> d)
+    {
+        if (_length + d.Length > _buf.Length) Array.Resize(ref _buf, Math.Max(_buf.Length * 2, _length + d.Length));
+        d.CopyTo(_buf.AsSpan(_length));
+        _length += d.Length;
+    }
+}
+
+public static class ParserRegistry
+{
+    private static readonly Dictionary<CodecId, Func<Parser>> s_parsers = [];
+    static ParserRegistry() => Registration.RegisterParsers();
+    public static void Add(CodecId id, Func<Parser> create) => s_parsers[id] = create;
+    public static Parser? Create(CodecId id) => s_parsers.TryGetValue(id, out var f) ? f() : null;
+}

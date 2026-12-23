@@ -1,0 +1,136 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace FFmpeg.Tests;
+
+/// <summary>Runs the reference C ffmpeg and the in-process port on the same arguments. Missing reference = test failure, never a skip.</summary>
+public static class Reference
+{
+    public static readonly string DotnetDir = FindRoot();
+    public static readonly string RefDir = Environment.GetEnvironmentVariable("FFREF_DIR") ?? Path.Combine(DotnetDir, "artifacts/reference");
+    public static readonly string FateDir = Environment.GetEnvironmentVariable("FATE") ?? Path.Combine(DotnetDir, "artifacts/fate-suite");
+    private static readonly string s_media = Directory.CreateDirectory(Path.Combine(DotnetDir, "artifacts/test-media")).FullName;
+    private static readonly HttpClient s_http = new();
+    private static readonly Lock s_lock = new();
+
+    private static string FindRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "FFmpeg.slnx"))) return d.FullName;
+        throw new InvalidOperationException("dotnet/ root not found");
+    }
+
+    /// <summary>Runs a tool, returns stdout; throws with stderr on a non-zero exit code.</summary>
+    public static byte[] Exec(string file, params string[] args)
+    {
+        var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        p.StandardInput.Close();
+        var err = p.StandardError.ReadToEndAsync();
+        var ms = new MemoryStream();
+        p.StandardOutput.BaseStream.CopyTo(ms);
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"{file} {string.Join(' ', args)} failed ({p.ExitCode}): {err.Result}");
+        return ms.ToArray();
+    }
+
+    /// <summary>Reference ffmpeg with stdout capture.</summary>
+    public static byte[] FFmpeg(params string[] args)
+    {
+        string exe = Path.Combine(RefDir, "ffmpeg");
+        if (!File.Exists(exe)) throw new InvalidOperationException("reference ffmpeg missing: run dotnet/tools/build-reference.sh");
+        return Exec(exe, ["-v", "error", "-nostdin", .. args]);
+    }
+
+    /// <summary>
+    /// Creates (once, cached by name) a test file with the reference encoder. The name must be unique for the arguments.
+    /// systemFFmpeg uses the distribution's ffmpeg (libx264, libmp3lame, ...) as the encoder.
+    /// </summary>
+    public static string Media(string name, string args, bool systemFFmpeg = false)
+    {
+        string path = Path.Combine(s_media, name);
+        lock (s_lock)
+        {
+            if (File.Exists(path)) return path;
+            string tmp = Path.Combine(s_media, "tmp-" + Environment.ProcessId + "-" + name);
+            string[] a = [.. args.Split(' ', StringSplitOptions.RemoveEmptyEntries), "-y", tmp];
+            if (systemFFmpeg) Exec("ffmpeg", ["-v", "error", "-nostdin", .. a]); else FFmpeg(a);
+            File.Move(tmp, path, true);
+            return path;
+        }
+    }
+
+    /// <summary>Local path of a FATE sample, downloaded on first use.</summary>
+    public static string Fate(string rel)
+    {
+        string path = Path.Combine(FateDir, rel);
+        lock (s_lock)
+        {
+            if (File.Exists(path)) return path;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var data = s_http.GetByteArrayAsync("https://fate-suite.ffmpeg.org/" + rel).GetAwaiter().GetResult();
+            string tmp = path + "." + Environment.ProcessId;
+            File.WriteAllBytes(tmp, data);
+            File.Move(tmp, path, true);
+            return path;
+        }
+    }
+
+    /// <summary>Output of the port (in process) for "-i input outArgs".</summary>
+    public static byte[] Net(string input, string outArgs, string inArgs = "")
+    {
+        string tmp = Path.GetTempFileName();
+        try
+        {
+            string[] a = [.. Split(inArgs), "-bitexact", "-i", input, "-bitexact", .. Split(outArgs), "-y", tmp];
+            Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(a)));
+            return File.ReadAllBytes(tmp);
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    public static byte[] Ref(string input, string outArgs, string inArgs = "")
+    {
+        string tmp = Path.GetTempFileName();
+        try
+        {
+            FFmpeg(["-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
+            return File.ReadAllBytes(tmp);
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    /// <summary>Asserts byte-identical output of both tools, e.g. outArgs = "-map 0:v:0 -f framemd5".</summary>
+    public static void AssertSame(string input, string outArgs = "-f framemd5", string inArgs = "", bool hashOnly = false)
+    {
+        string r = Encoding.Latin1.GetString(Ref(input, outArgs, inArgs)), n = Encoding.Latin1.GetString(Net(input, outArgs, inArgs));
+        if (hashOnly) (r, n) = (HashOnly(r), HashOnly(n));
+        Assert.False(string.IsNullOrWhiteSpace(r), "reference produced no output");
+        Assert.Equal(r, n);
+    }
+
+    private static string HashOnly(string s) => string.Join('\n', s.Split('\n').Where(static l => l.Length > 0 && l[0] != '#')
+        .Select(static l => l.Split(',')).Select(static f => $"{f[0]},{f[4]},{f[5]}"));
+
+    /// <summary>
+    /// For float codecs: decodes both to f32le and returns (max absolute difference, SNR in dB). Lengths must match exactly.
+    /// </summary>
+    public static (double MaxDiff, double Snr) CompareFloat(string input, string extraOut = "")
+    {
+        byte[] r = Ref(input, extraOut + " -c:a pcm_f32le -f f32le"), n = Net(input, extraOut + " -c:a pcm_f32le -f f32le");
+        Assert.NotEmpty(r);
+        Assert.Equal(r.Length, n.Length);
+        double max = 0, sig = 0, err = 0;
+        for (int i = 0; i + 4 <= r.Length; i += 4)
+        {
+            double a = BitConverter.ToSingle(r, i), d = a - BitConverter.ToSingle(n, i);
+            max = Math.Max(max, Math.Abs(d));
+            sig += a * a;
+            err += d * d;
+        }
+        return (max, err == 0 ? double.PositiveInfinity : 10 * Math.Log10(sig / err));
+    }
+
+    private static string[] Split(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+}

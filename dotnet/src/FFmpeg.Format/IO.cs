@@ -1,0 +1,269 @@
+// Replacement for libavformat/avio*.{c,h} (LGPL-2.1-or-later).
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Text;
+using FFmpeg.Codec;
+using FFmpeg.Util;
+
+namespace FFmpeg.Format;
+
+/// <summary>
+/// Buffered reader over a Stream (AVIOContext, read side). Like C: reads past the end return zeros and set <see cref="Eof"/>;
+/// they do not throw. ReadExact returns the number of bytes actually read.
+/// </summary>
+public sealed class IOReader : IDisposable
+{
+    private readonly Stream _s;
+    private readonly bool _leaveOpen;
+    private byte[] _buf;
+    private int _pos, _end;
+    private long _bufStart; // file offset of _buf[0]
+
+    public IOReader(Stream stream, int bufferSize = 1 << 16, bool leaveOpen = false)
+    {
+        _s = stream;
+        _leaveOpen = leaveOpen;
+        _buf = ArrayPool<byte>.Shared.Rent(bufferSize);
+        _bufStart = stream.CanSeek ? stream.Position : 0;
+    }
+
+    public static IOReader OpenFile(string path) =>
+        path is "-" or "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
+        new(new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+
+    /// <summary>avio_tell.</summary>
+    public long Position => _bufStart + _pos;
+    /// <summary>avio_size; -1 when unknown.</summary>
+    public long Length => _s.CanSeek ? _s.Length : -1;
+    public bool CanSeek => _s.CanSeek;
+    /// <summary>avio_feof: set after a read hit the end of the stream; cleared by Seek.</summary>
+    public bool Eof { get; private set; }
+
+    private bool Fill()
+    {
+        _bufStart += _end;
+        _pos = _end = 0;
+        int n = _s.Read(_buf);
+        if (n <= 0) { Eof = true; return false; }
+        _end = n;
+        return true;
+    }
+
+    /// <summary>Makes at least n (&lt;= 64 KiB) bytes visible without consuming them; fewer at end of file.</summary>
+    public ReadOnlySpan<byte> Peek(int n)
+    {
+        if (_end - _pos < n)
+        {
+            if (n > _buf.Length)
+            {
+                var nb = ArrayPool<byte>.Shared.Rent(n);
+                _buf.AsSpan(_pos, _end - _pos).CopyTo(nb);
+                ArrayPool<byte>.Shared.Return(_buf);
+                _buf = nb;
+            }
+            else _buf.AsSpan(_pos, _end - _pos).CopyTo(_buf);
+            _bufStart += _pos;
+            _end -= _pos;
+            _pos = 0;
+            while (_end < n)
+            {
+                int r = _s.Read(_buf.AsSpan(_end));
+                if (r <= 0) break;
+                _end += r;
+            }
+        }
+        return _buf.AsSpan(_pos, Math.Min(n, _end - _pos));
+    }
+
+    public byte ReadByte()
+    {
+        if (_pos >= _end && !Fill()) return 0;
+        return _buf[_pos++];
+    }
+
+    /// <summary>avio_read: fills as much of dst as possible, returning the count (short only at end of file).</summary>
+    public int ReadExact(Span<byte> dst)
+    {
+        int total = 0;
+        while (!dst.IsEmpty)
+        {
+            int avail = _end - _pos;
+            if (avail > 0)
+            {
+                int n = Math.Min(avail, dst.Length);
+                _buf.AsSpan(_pos, n).CopyTo(dst);
+                _pos += n;
+                total += n;
+                dst = dst[n..];
+            }
+            else if (dst.Length >= _buf.Length)
+            {   // large read: bypass the buffer
+                _bufStart += _end;
+                _pos = _end = 0;
+                int n = _s.Read(dst);
+                if (n <= 0) { Eof = true; break; }
+                _bufStart += n;
+                total += n;
+                dst = dst[n..];
+            }
+            else if (!Fill()) break;
+        }
+        return total;
+    }
+
+    private ulong ReadN(int n, bool be)
+    {
+        Span<byte> t = stackalloc byte[8];
+        if (_end - _pos >= 8)
+        {
+            t = _buf.AsSpan(_pos, 8);
+            _pos += n;
+        }
+        else ReadExact(t[..n]);
+        return be ? BinaryPrimitives.ReadUInt64BigEndian(t) >> (64 - 8 * n)
+                  : BinaryPrimitives.ReadUInt64LittleEndian(t) & (ulong.MaxValue >> (64 - 8 * n));
+    }
+
+    public ushort ReadU16LE() => (ushort)ReadN(2, false);
+    public ushort ReadU16BE() => (ushort)ReadN(2, true);
+    public uint ReadU24LE() => (uint)ReadN(3, false);
+    public uint ReadU24BE() => (uint)ReadN(3, true);
+    public uint ReadU32LE() => (uint)ReadN(4, false);
+    public uint ReadU32BE() => (uint)ReadN(4, true);
+    public ulong ReadU64LE() => ReadN(8, false);
+    public ulong ReadU64BE() => ReadN(8, true);
+    public byte[] ReadBytes(int n)
+    {
+        if (Length >= 0 && n > Length - Position) throw FFmpegException.InvalidData("truncated input");
+        var b = new byte[n];
+        int r = ReadExact(b);
+        return r == n ? b : b[..r];
+    }
+
+    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet.</summary>
+    public bool ReadPacket(Packet pkt, int size)
+    {
+        pkt.Position = Position;
+        if (Length >= 0) size = (int)Math.Clamp(Length - Position, 0, size);
+        int n = ReadExact(pkt.Alloc(size));
+        if (n < size) pkt.Shrink(n);
+        if (n == 0) Eof = true;
+        return n > 0;
+    }
+
+    /// <summary>avio_seek SEEK_SET.</summary>
+    public long Seek(long pos)
+    {
+        if (pos < 0) throw FFmpegException.InvalidArgument("negative seek");
+        if (pos >= _bufStart && pos <= _bufStart + _end) _pos = (int)(pos - _bufStart);
+        else if (_s.CanSeek)
+        {
+            _s.Position = pos;
+            _bufStart = pos;
+            _pos = _end = 0;
+        }
+        else if (pos > Position)
+        {
+            while (Position < pos)
+            {
+                if (_pos >= _end && !Fill()) break;
+                _pos += (int)Math.Min(_end - _pos, pos - Position);
+            }
+            return Position;
+        }
+        else throw new FFmpegException(ErrorCode.IO, "stream is not seekable");
+        Eof = false;
+        return pos;
+    }
+
+    public void Skip(long n) => Seek(Position + n);
+
+    public void Dispose()
+    {
+        if (_buf.Length > 0) ArrayPool<byte>.Shared.Return(_buf);
+        _buf = [];
+        _pos = _end = 0;
+        if (!_leaveOpen) _s.Dispose();
+    }
+}
+
+/// <summary>Buffered writer (AVIOContext, write side) with seek-back support for header patching.</summary>
+public sealed class IOWriter : IDisposable
+{
+    private readonly Stream _s;
+    private readonly bool _leaveOpen;
+    private byte[] _buf = ArrayPool<byte>.Shared.Rent(1 << 16);
+    private int _n;
+    private long _base;
+
+    public IOWriter(Stream s, bool leaveOpen = false) => (_s, _leaveOpen, _base) = (s, leaveOpen, s.CanSeek ? s.Position : 0);
+    public static IOWriter CreateFile(string path) =>
+        path is "-" or "pipe:" or "pipe:1" ? new(Console.OpenStandardOutput()) :
+        new(new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
+
+    public long Position => _base + _n;
+    public bool CanSeek => _s.CanSeek;
+
+    /// <summary>Contiguous scratch of n bytes that is committed immediately.</summary>
+    private Span<byte> Take(int n)
+    {
+        if (_buf.Length - _n < n) Flush();
+        var s = _buf.AsSpan(_n, n);
+        _n += n;
+        return s;
+    }
+
+    public void Write(ReadOnlySpan<byte> d)
+    {
+        if (d.Length >= _buf.Length)
+        {
+            Flush();
+            _s.Write(d);
+            _base += d.Length;
+            return;
+        }
+        d.CopyTo(Take(d.Length));
+    }
+
+    public void WriteByte(byte b) => Take(1)[0] = b;
+    public void WriteU16LE(ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(Take(2), v);
+    public void WriteU16BE(ushort v) => BinaryPrimitives.WriteUInt16BigEndian(Take(2), v);
+    public void WriteU24LE(uint v) { var s = Take(3); s[0] = (byte)v; s[1] = (byte)(v >> 8); s[2] = (byte)(v >> 16); }
+    public void WriteU24BE(uint v) { var s = Take(3); s[2] = (byte)v; s[1] = (byte)(v >> 8); s[0] = (byte)(v >> 16); }
+    public void WriteU32LE(uint v) => BinaryPrimitives.WriteUInt32LittleEndian(Take(4), v);
+    public void WriteU32BE(uint v) => BinaryPrimitives.WriteUInt32BigEndian(Take(4), v);
+    public void WriteU64LE(ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(Take(8), v);
+    public void WriteU64BE(ulong v) => BinaryPrimitives.WriteUInt64BigEndian(Take(8), v);
+    public void WriteTag(string fourcc) => Encoding.Latin1.GetBytes(fourcc, Take(fourcc.Length));
+    public void WriteUtf8(string s)
+    {
+        int max = Encoding.UTF8.GetMaxByteCount(s.Length);
+        if (max > _buf.Length) { Write(Encoding.UTF8.GetBytes(s)); return; }
+        if (_buf.Length - _n < max) Flush();
+        _n += Encoding.UTF8.GetBytes(s, _buf.AsSpan(_n));
+    }
+
+    public void Flush()
+    {
+        _s.Write(_buf, 0, _n);
+        _base += _n;
+        _n = 0;
+    }
+
+    public void Seek(long pos)
+    {
+        Flush();
+        _s.Position = pos;
+        _base = pos;
+    }
+
+    public void Dispose()
+    {
+        if (_buf.Length == 0) return;
+        Flush();
+        _s.Flush();
+        ArrayPool<byte>.Shared.Return(_buf);
+        _buf = [];
+        if (!_leaveOpen) _s.Dispose();
+    }
+}

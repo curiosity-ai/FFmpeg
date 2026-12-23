@@ -1,0 +1,70 @@
+# FFmpeg → C# port
+
+This fork ports FFmpeg to C# (.NET 11). The C tree is kept unmodified as the **source of truth and reference build**;
+all port code lives in `dotnet/`. Progress and next steps: `todo.md`.
+
+CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.disabled`). Do not re-enable them.
+
+## Hard rules
+
+1. **No unsafe code.** `Directory.Build.props` sets `AllowUnsafeBlocks=false` and the compiler feature
+   `updated-memory-safety-rules`, so `unsafe`, pointers, `Unsafe.*`, `MemoryMarshal.Cast/Read/AsBytes/GetReference/CreateSpan`,
+   `Vector*.LoadUnsafe/StoreUnsafe`, `GC.AllocateUninitializedArray`, `[SkipLocalsInit]` and P/Invoke are compile errors
+   (CS9362 etc.). Never override these settings, never suppress the errors, never reference a package to get around them.
+2. **Validate against the real FFmpeg.** Every codec/format/filter needs tests that compare with the reference binary built
+   from *this* tree (`dotnet/tools/build-reference.sh`). Integer codecs, demuxers, muxers, scalers: byte-identical.
+   Float codecs (AAC, MP3, AC-3, Vorbis, Opus): same sample count and SNR ≥ 90 dB, max error ≤ 2^-14 full scale vs. the
+   reference float decoder. Never hard-code expected hashes that came from the port itself. Never weaken a comparison to
+   make it pass: record the mismatch in `todo.md`.
+3. **Speed: at most 2× the reference CPU time** (C + hand-written asm, single thread), measured with `dotnet/tools/bench.sh`.
+   Report measured numbers only.
+4. **No per-frame/per-block garbage.** Hot paths allocate nothing. Frames/packets come from pools; scratch buffers are
+   fields or `ArrayPool`; small temporaries are `stackalloc`.
+5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or GPL if the C file is).
+
+## Layout
+
+| Path | Mirrors |
+|---|---|
+| `dotnet/src/FFmpeg.Util` | libavutil: Rational, Frame, RefBuffer, PixelFormats, ChannelLayout, Crc, Adler32, Bytes, transforms, DSP |
+| `dotnet/src/FFmpeg.Codec` | libavcodec: Packet, BitReader/Writer, Vlc, Parser, Decoder/Encoder, one folder per codec family |
+| `dotnet/src/FFmpeg.Format` | libavformat: IOReader/Writer, Demuxer/Muxer, one folder per container family |
+| `dotnet/src/FFmpeg.SwScale`, `FFmpeg.SwResample`, `FFmpeg.Filter` | same-named C libraries |
+| `dotnet/src/FFmpeg.Tool` | `ffmpeg-net` CLI (subset of fftools/ffmpeg) + `bench` command |
+| `dotnet/tests/FFmpeg.Tests` | xUnit v3 tests; `Reference.cs` runs the C tool |
+| `dotnet/tools` | build-reference, compare, bench, fate-get, table generators |
+| `dotnet/artifacts` | git-ignored: reference build, FATE samples, generated test media |
+
+`*.g.cs` files are generated from the C libraries by `dotnet/tools/gen/generate.sh`; do not edit them by hand.
+
+New codec/format families implement a `static partial void RegisterXxx()` of `Registration` in their own folder; the
+partial methods are already declared and called in `Registration.cs`.
+
+## Commands (run in `dotnet/`)
+
+```bash
+tools/build-reference.sh                         # once: C reference build (~5 min)
+dotnet build -c Release                          # warnings are errors
+dotnet test --project tests/FFmpeg.Tests -c Release
+dotnet test --project tests/FFmpeg.Tests -c Release -- --filter-class "*FlacTests"
+tools/compare.sh FILE [-c copy] -f framecrc      # same command through C and C#, diffed
+tools/bench.sh FILE v|a                          # CPU time ratio, port / C
+tools/fate-get.sh h264-conformance/aud_mw_e.264  # fetch a FATE sample  (-l DIR/ lists)
+```
+
+## Performance idioms that work under the safety rules
+
+- Load/store vectors with `Vector256.Create(span.Slice(i, 32))` / `v.CopyTo(span.Slice(i))`: one bounds check, close to memcpy.
+  Or shrink the spans each iteration (`src = src[32..]`), which is slightly faster still.
+- Use `Vector128/256/512` cross-platform ops first; `Avx2`/`Ssse3` intrinsics behind `IsSupported` only for instructions with
+  no portable form (pmaddubsw, pmulhrsw, psadbw, pshufb), always with a working fallback.
+- Reinterpret samples with `vector.AsInt16()` or `Bytes.Read/Write`; scalars with `BinaryPrimitives`.
+- Slice to the exact length before a scalar loop and loop on `span.Length` so the JIT drops bounds checks. Index with
+  `(uint)i < (uint)span.Length`, mask table indices (`t[x & 255]` with a 256 element span).
+- Copy a `BitReader`/CABAC state struct to a local for the hot loop, then store it back, so it lives in registers.
+- Constant tables: `static ReadOnlySpan<byte> T => [..]` (no allocation, no static-init check).
+- Prefer `sealed` classes, `readonly struct`, `[InlineArray]`, generic specialisation over struct type parameters
+  (`where T : struct, IOp`) instead of delegates/virtual calls in inner loops. Mark tiny helpers `AggressiveInlining`;
+  keep cold paths `NoInlining`. Split huge methods: the JIT gives up optimising methods with too many locals.
+- `System.Numerics.Tensors.TensorPrimitives` for whole-array float math (scale, add, dot product, min/max).
+- C integer semantics: arithmetic is unchecked; `>>` on int is arithmetic; shift counts are masked (`x << 32 == x`).
