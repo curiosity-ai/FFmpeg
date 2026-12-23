@@ -59,6 +59,7 @@ public sealed class FlacParser : Parser
     /// <summary>Tells the sync search about the container's STREAMINFO (flac_blocking_strategy_matches).</summary>
     public override void Configure(CodecParameters par)
     {
+        (_par.ChannelLayout, _par.SampleRate) = (par.ChannelLayout, par.SampleRate);
         _fixedBlockStream = false;
         var si = Flac.FindStreamInfo(par.ExtraData);
         if (si.IsEmpty) return;

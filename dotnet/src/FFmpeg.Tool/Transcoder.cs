@@ -10,6 +10,7 @@ internal static class Transcoder
     private sealed class Track(MediaStream input) : IDisposable
     {
         public readonly MediaStream In = input;
+        public readonly StreamClock Clock = new(input);
         public MediaStream? Out;
         public Decoder? Decoder;
         public Encoder? Encoder;
@@ -121,7 +122,7 @@ internal static class Transcoder
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
                 EnsureOutput(t, frame);
-                if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
+                if (!frame.IsVideo) t.Clock.FixAudioFrame(frame);
                 t.Converter!.Send(frame);
                 while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
                 frame.Unref();
@@ -145,6 +146,7 @@ internal static class Transcoder
             pkt.TimeBase = t.In.TimeBase;
             if (t.Decoder is null)
             {
+                t.Clock.FixCopiedPacket(pkt);
                 if (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames) Write(t, pkt);
                 pkt.Unref();
                 continue;
