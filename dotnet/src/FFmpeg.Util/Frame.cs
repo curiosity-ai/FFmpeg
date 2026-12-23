@@ -56,6 +56,11 @@ public sealed class Frame : IDisposable
     public ChannelLayout ChannelLayout;
 
     // Common
+    /// <summary>AVAlphaMode: 0 unspecified, 1 premultiplied, 2 straight.</summary>
+    public int AlphaMode;
+    /// <summary>Position and size of the packet the frame was decoded from, -1 if unknown.</summary>
+    public long PacketPosition = -1;
+    public int PacketSize = -1;
     public long Pts = FFConst.NoPts, PktDts = FFConst.NoPts, BestEffortTimestamp = FFConst.NoPts;
     public long Duration;
     public Rational TimeBase = new(0, 1);
@@ -172,6 +177,7 @@ public sealed class Frame : IDisposable
         SampleRate = src.SampleRate;
         (Pts, PktDts, BestEffortTimestamp, Duration, TimeBase, Flags) =
             (src.Pts, src.PktDts, src.BestEffortTimestamp, src.Duration, src.TimeBase, src.Flags);
+        (PacketPosition, PacketSize, AlphaMode) = (src.PacketPosition, src.PacketSize, src.AlphaMode);
         SideData = src.SideData is null ? null : [.. src.SideData];
         Metadata = src.Metadata is null ? null : new(src.Metadata);
     }
@@ -246,6 +252,8 @@ public sealed class Frame : IDisposable
         SampleFormat = SampleFormat.None;
         ChannelLayout = default;
         Pts = PktDts = BestEffortTimestamp = FFConst.NoPts;
+        PacketPosition = PacketSize = -1;
+        AlphaMode = 0;
         Duration = 0;
         TimeBase = new(0, 1);
         Flags = FrameFlags.None;
