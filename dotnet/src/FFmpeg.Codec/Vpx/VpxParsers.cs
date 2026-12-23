@@ -60,6 +60,7 @@ namespace FFmpeg.Codec
         {
             CodecRegistry.Add(new DecoderInfo("vp7", CodecId.Vp7, static (p, o) => new Vpx.Vp8Decoder(p, o, vp7: true)));
             CodecRegistry.Add(new DecoderInfo("vp8", CodecId.Vp8, static (p, o) => new Vpx.Vp8Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("vp9", CodecId.Vp9, static (p, o) => new Vpx.Vp9Decoder(p, o)));
         }
 
         static partial void ParseVpx()
