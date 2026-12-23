@@ -34,6 +34,17 @@ public sealed class Packet : IDisposable
     /// <summary>Heap-storable view of the data; valid only while a reference to this packet's buffer is held.</summary>
     public ReadOnlyMemory<byte> Memory => _buf is null ? default : _buf.Array.AsMemory(_offset, Size);
 
+    /// <summary>The array behind Data, and the index of its first byte.</summary>
+    internal (byte[] Array, int Offset) Storage => _buf is null ? ([], 0) : (_buf.Array, _offset);
+
+    /// <summary>Takes over a buffer with at least InputPadding readable bytes behind the payload. Properties are kept.</summary>
+    public void Attach(RefBuffer buf, int offset, int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((long)offset + size + FFConst.InputPadding, buf.Length);
+        _buf?.Release();
+        (_buf, _offset, Size) = (buf, offset, size);
+    }
+
     /// <summary>av_new_packet: pooled, payload uninitialised, padding zeroed. Properties are kept.</summary>
     public Span<byte> Alloc(int size)
     {
