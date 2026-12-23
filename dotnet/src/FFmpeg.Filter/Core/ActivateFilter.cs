@@ -34,6 +34,7 @@ public abstract class ActivateFilter : Filter
     protected int QueuedSamples(int pad) => Q(pad).Count;
     /// <summary>ff_inlink_queued_frames.</summary>
     protected int QueuedFrames(int pad) => Q(pad).Frames;
+    internal (int Frames, int Samples) Queued(int pad) => _q.Length == 0 ? (0, 0) : (_q[pad].Frames, _q[pad].Count);
     /// <summary>ff_inlink_peek_frame.</summary>
     protected Frame Peek(int pad, int index = 0) => Q(pad).Peek(index);
     /// <summary>frame_count_out of the input.</summary>
@@ -44,6 +45,7 @@ public abstract class ActivateFilter : Filter
         if (f is null) return null;
         if (pad == 0) UpdateEnabled(Inputs[0]!, f, _taken[0]);
         _taken[pad]++;
+        Inputs[pad]!.SetTime(f.Pts);
         _again = true;
         return f;
     }
@@ -68,6 +70,9 @@ public abstract class ActivateFilter : Filter
 
     /// <summary>Asks for another step.</summary>
     protected void Again() => _again = true;
+
+    /// <summary>For filters that can go on forever: a frame was sent, the next one is due when it is asked for.</summary>
+    protected void Produced() => _progress++;
 
     protected override void OnFrame(int pad, Frame f)
     {

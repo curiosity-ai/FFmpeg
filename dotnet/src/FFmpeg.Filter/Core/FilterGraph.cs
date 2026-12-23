@@ -14,6 +14,7 @@ public sealed class FilterGraph : IDisposable
     private readonly List<BufferSink> _outputs = [];
     private readonly List<(Filter F, int Pad, string? Label)> _openInputs = [], _openOutputs = [];
     private int _autoCount;
+    internal IReadOnlyList<Filter> Filters => _filters;
 
     /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
     public string ScaleOptions { get; set; } = "flags=bicubic";
@@ -27,6 +28,9 @@ public sealed class FilterGraph : IDisposable
     /// <summary>ff_load_image: decodes the first picture of a file. Set by the application, as this library has no decoders.</summary>
     public static Func<string, Frame>? ImageLoader { get; set; }
     internal static Frame LoadImage(string file) => ImageLoader?.Invoke(file) ?? throw FFmpegException.InvalidArgument($"cannot load the image {file}");
+
+    /// <summary>Opens files for the movie filters. Set by the application, as this library has no demuxers.</summary>
+    public static Func<MovieRequest, IMovieReader>? MovieOpener { get; set; }
 
     internal Frame NewFrame() => _free.TryPop(out var f) ? f : new Frame();
     internal void Recycle(Frame f)

@@ -24,6 +24,11 @@ public sealed class Link
 
     /// <summary>Frames that have passed, not counting the one being processed.</summary>
     public long FrameCount;
+    /// <summary>Frames and samples that were sent through the link.</summary>
+    internal long FramesIn, SamplesIn;
+    /// <summary>current_pts_us: time of the frame that the destination took last.</summary>
+    internal long CurrentTime = FFConst.NoPts;
+    internal void SetTime(long pts) { if (pts != FFConst.NoPts) CurrentTime = MathUtil.RescaleQ(pts, TimeBase, Rational.TimeBaseQ); }
     /// <summary>The source has signalled the end; <see cref="EofPts"/> in TimeBase units.</summary>
     public bool Eof;
     public long EofPts = FFConst.NoPts;
@@ -54,6 +59,7 @@ public abstract class Filter : IDisposable
     /// <summary>AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC / _INTERNAL.</summary>
     protected virtual bool GenericTimeline => false;
     protected virtual bool InternalTimeline => false;
+    internal bool IsDisabled => !Enabled;
     /// <summary>For internal timelines: whether 'enable' holds for the current main frame.</summary>
     protected bool Enabled { get; private set; } = true;
     /// <summary>The filter's <see cref="FrameSync"/> evaluates 'enable' when it takes a frame.</summary>
@@ -135,6 +141,9 @@ public abstract class Filter : IDisposable
 
     internal void Receive(Link link, Frame f)
     {
+        link.FramesIn++;
+        link.SamplesIn += f.SampleCount;
+        if (this is not ActivateFilter) link.SetTime(f.Pts);
         if (link.DstPad == 0 && !UsesFrameSync) UpdateEnabled(link, f, link.FrameCount);
         if (NeedsWritable) MakeWritable(f);
         if (!Enabled && GenericTimeline) Send(0, f);
@@ -142,7 +151,11 @@ public abstract class Filter : IDisposable
         link.FrameCount++;
     }
 
-    internal void ReceiveEof(Link link, long pts) => OnEof(link.DstPad, pts);
+    internal void ReceiveEof(Link link, long pts)
+    {
+        link.SetTime(pts);
+        OnEof(link.DstPad, pts);
+    }
 
     /// <summary>ff_filter_frame: passes ownership of the frame downstream.</summary>
     protected void Send(int pad, Frame f)

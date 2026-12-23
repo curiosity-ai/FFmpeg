@@ -6,6 +6,7 @@ public static partial class FilterRegistry
 {
     static partial void RegisterShow()
     {
+        RegisterShared();
         Add("a3dscope", static () => new ThreeDScopeFilter());
         Add("abitscope", static () => new BitScopeFilter());
         Add("ahistogram", static () => new AudioHistogramFilter());
