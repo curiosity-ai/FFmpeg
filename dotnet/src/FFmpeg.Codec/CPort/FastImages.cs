@@ -22,6 +22,18 @@ public partial class Xpm
 
 public partial class MagicYuvEnc { public static void sort_probs(SPtr<PTable> p, int n) => AvQsort(p, n, static (a, b) => (int)(((PTable)a).prob - ((PTable)b).prob)); }
 
+public partial class AsvEnc
+{
+    /// <summary>The FDCT that C uses on x86; its results differ from the C versions.</summary>
+    public static void fdct_sse2(PS16 block)
+    {
+        Span<short> b = stackalloc short[64];
+        for (int i = 0; i < 64; i++) b[i] = block[i];
+        FFmpeg.Codec.Dsp.FdctSse2.Transform(b);
+        for (int i = 0; i < 64; i++) block[i] = b[i];
+    }
+}
+
 public partial class Dirac
 {
     private static void Copy(int w, PU8 dst, PU8 src, int stride, int h, bool avg)

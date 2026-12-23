@@ -147,7 +147,7 @@ public partial class Vc2Enc
         public SPtr<Plane> plane = SPtr<Plane>.New(6);
         public AVCodecContext avctx;
         public DiracVersionInfo ver = new();
-        public SPtr<SliceArgs> slice_args = SPtr<SliceArgs>.NewRefs(2);
+        public SPtr<SliceArray> slice_args = SPtr<SliceArray>.New(2);
         public SPtr<TransformArgs> transform_args = SPtr<TransformArgs>.New(3);
         public int diff_offset;
         public int bpp;
@@ -180,8 +180,8 @@ public partial class Vc2Enc
         public int quant_matrix;
         public uint next_parse_offset;
         public int last_parse_code;
-        public void CopyFrom(VC2EncContext o) { av_class = o.av_class; pb.CopyFrom(o.pb); plane.CopyFrom(o.plane); avctx = o.avctx; ver.CopyFrom(o.ver); slice_args.CopyFromRefs(o.slice_args); transform_args.CopyFrom(o.transform_args); diff_offset = o.diff_offset; bpp = o.bpp; bpp_idx = o.bpp_idx; picture_number = o.picture_number; base_vf = o.base_vf; level = o.level; profile = o.profile; quant.CopyFrom(o.quant); custom_quant_matrix = o.custom_quant_matrix; qmagic_lut.CopyFrom(o.qmagic_lut); num_x = o.num_x; num_y = o.num_y; prefix_bytes = o.prefix_bytes; size_scaler = o.size_scaler; chroma_x_shift = o.chroma_x_shift; chroma_y_shift = o.chroma_y_shift; frame_max_bytes = o.frame_max_bytes; slice_max_bytes = o.slice_max_bytes; slice_min_bytes = o.slice_min_bytes; q_ceil = o.q_ceil; q_avg = o.q_avg; tolerance = o.tolerance; wavelet_idx = o.wavelet_idx; wavelet_depth = o.wavelet_depth; strict_compliance = o.strict_compliance; slice_height = o.slice_height; slice_width = o.slice_width; interlaced = o.interlaced; quant_matrix = o.quant_matrix; next_parse_offset = o.next_parse_offset; last_parse_code = o.last_parse_code; }
-        public void Clear() { av_class = null; pb.Clear(); plane.Clear(6); avctx = null; ver.Clear(); slice_args.ClearRefs(2); transform_args.Clear(3); diff_offset = 0; bpp = 0; bpp_idx = 0; picture_number = 0; base_vf = 0; level = 0; profile = 0; quant.Clear(20); custom_quant_matrix = 0; qmagic_lut.Clear(232); num_x = 0; num_y = 0; prefix_bytes = 0; size_scaler = 0; chroma_x_shift = 0; chroma_y_shift = 0; frame_max_bytes = 0; slice_max_bytes = 0; slice_min_bytes = 0; q_ceil = 0; q_avg = 0; tolerance = 0; wavelet_idx = 0; wavelet_depth = 0; strict_compliance = 0; slice_height = 0; slice_width = 0; interlaced = 0; quant_matrix = 0; next_parse_offset = 0; last_parse_code = 0; }
+        public void CopyFrom(VC2EncContext o) { av_class = o.av_class; pb.CopyFrom(o.pb); plane.CopyFrom(o.plane); avctx = o.avctx; ver.CopyFrom(o.ver); slice_args.CopyFrom(o.slice_args); transform_args.CopyFrom(o.transform_args); diff_offset = o.diff_offset; bpp = o.bpp; bpp_idx = o.bpp_idx; picture_number = o.picture_number; base_vf = o.base_vf; level = o.level; profile = o.profile; quant.CopyFrom(o.quant); custom_quant_matrix = o.custom_quant_matrix; qmagic_lut.CopyFrom(o.qmagic_lut); num_x = o.num_x; num_y = o.num_y; prefix_bytes = o.prefix_bytes; size_scaler = o.size_scaler; chroma_x_shift = o.chroma_x_shift; chroma_y_shift = o.chroma_y_shift; frame_max_bytes = o.frame_max_bytes; slice_max_bytes = o.slice_max_bytes; slice_min_bytes = o.slice_min_bytes; q_ceil = o.q_ceil; q_avg = o.q_avg; tolerance = o.tolerance; wavelet_idx = o.wavelet_idx; wavelet_depth = o.wavelet_depth; strict_compliance = o.strict_compliance; slice_height = o.slice_height; slice_width = o.slice_width; interlaced = o.interlaced; quant_matrix = o.quant_matrix; next_parse_offset = o.next_parse_offset; last_parse_code = o.last_parse_code; }
+        public void Clear() { av_class = null; pb.Clear(); plane.Clear(6); avctx = null; ver.Clear(); slice_args.Clear(2); transform_args.Clear(3); diff_offset = 0; bpp = 0; bpp_idx = 0; picture_number = 0; base_vf = 0; level = 0; profile = 0; quant.Clear(20); custom_quant_matrix = 0; qmagic_lut.Clear(232); num_x = 0; num_y = 0; prefix_bytes = 0; size_scaler = 0; chroma_x_shift = 0; chroma_y_shift = 0; frame_max_bytes = 0; slice_max_bytes = 0; slice_min_bytes = 0; q_ceil = 0; q_avg = 0; tolerance = 0; wavelet_idx = 0; wavelet_depth = 0; strict_compliance = 0; slice_height = 0; slice_width = 0; interlaced = 0; quant_matrix = 0; next_parse_offset = 0; last_parse_code = 0; }
     }
 
     public sealed class Plane : ICStruct<Plane>
@@ -197,20 +197,11 @@ public partial class Vc2Enc
         public void Clear() { band.Clear(20); coef_buf = default; width = 0; height = 0; dwt_width = 0; dwt_height = 0; coef_stride = 0; }
     }
 
-    public sealed class SliceArgs : ICStruct<SliceArgs>
+    public sealed class SliceArray : ICStruct<SliceArray>
     {
-        public VC2EncContext ctx;
-        public SPtr<Plane> plane;
-        public PS32 cache = PS32.New(116);
-        public PU8 buf;
-        public int x;
-        public int y;
-        public int quant_idx;
-        public int bits_ceil;
-        public int bits_floor;
-        public int bytes;
-        public void CopyFrom(SliceArgs o) { ctx = o.ctx; plane = o.plane; cache.CopyFrom(o.cache); buf = o.buf; x = o.x; y = o.y; quant_idx = o.quant_idx; bits_ceil = o.bits_ceil; bits_floor = o.bits_floor; bytes = o.bytes; }
-        public void Clear() { ctx = null; plane = default; cache.Clear(116); buf = default; x = 0; y = 0; quant_idx = 0; bits_ceil = 0; bits_floor = 0; bytes = 0; }
+        public SPtr<SliceArgs> a;
+        public void CopyFrom(SliceArray o) { a = o.a; }
+        public void Clear() { a = default; }
     }
 
     public sealed class TransformArgs : ICStruct<TransformArgs>
@@ -233,6 +224,22 @@ public partial class Vc2Enc
         public int height;
         public void CopyFrom(SubBand o) { buf = o.buf; stride = o.stride; width = o.width; height = o.height; }
         public void Clear() { buf = default; stride = 0; width = 0; height = 0; }
+    }
+
+    public sealed class SliceArgs : ICStruct<SliceArgs>
+    {
+        public VC2EncContext ctx;
+        public SPtr<Plane> plane;
+        public PS32 cache = PS32.New(116);
+        public PU8 buf;
+        public int x;
+        public int y;
+        public int quant_idx;
+        public int bits_ceil;
+        public int bits_floor;
+        public int bytes;
+        public void CopyFrom(SliceArgs o) { ctx = o.ctx; plane = o.plane; cache.CopyFrom(o.cache); buf = o.buf; x = o.x; y = o.y; quant_idx = o.quant_idx; bits_ceil = o.bits_ceil; bits_floor = o.bits_floor; bytes = o.bytes; }
+        public void Clear() { ctx = null; plane = default; cache.Clear(116); buf = default; x = 0; y = 0; quant_idx = 0; bits_ceil = 0; bits_floor = 0; bytes = 0; }
     }
 
     /// <summary>VC-2 11.1 - parse_parameters() The level dictates what the decoder should expect in terms of resolution and allows it to quickly reject whatever it can't support. Remember, this codec kinda targets cheapo FPGAs without much memory. Unfortunately it also limits us greatly in our choice of formats, hence the flag to disable strict_compliance</summary>
@@ -692,10 +699,10 @@ public partial class Vc2Enc
         bytes_top.Clear(150);
         long total_bytes_needed = 0L;
         int slice_redist_range = imin(SLICE_REDIST_TOTAL, s.num_x * s.num_y);
-        SPtr<SliceArgs> enc_args = SPtr<SliceArgs>.One(s.slice_args[@field]);
-        SPtr<SliceArgs> last_field_args = SPtr<SliceArgs>.One(s.slice_args[@field ^ s.interlaced]);
+        SPtr<SliceArgs> enc_args = s.slice_args[@field].a;
+        SPtr<SliceArgs> last_field_args = s.slice_args[@field ^ s.interlaced].a;
         SPtr<SliceArgs> top_loc = calc_slice_sizes_top_loc;
-        top_loc.Clear(150);
+        top_loc.ClearRefs(150);
         init_quant_matrix(s);
         for (slice_y = 0; slice_y < s.num_y; slice_y++)
         {
@@ -851,7 +858,7 @@ public partial class Vc2Enc
         int slice_x = 0;
         int slice_y = 0;
         int skip = 0;
-        SPtr<SliceArgs> enc_args = SPtr<SliceArgs>.One(s.slice_args[@field]);
+        SPtr<SliceArgs> enc_args = s.slice_args[@field].a;
         flush_put_bits(s.pb);
         buf = put_bits_ptr(s.pb);
         for (slice_y = 0; slice_y < s.num_y; slice_y++)
@@ -1039,8 +1046,8 @@ public partial class Vc2Enc
             s.plane[i].coef_buf = default;
             s.plane[3 + i].coef_buf = default;
         }
-        s.slice_args.V = null;
-        s.slice_args[1] = null;
+        s.slice_args.V.a = default;
+        s.slice_args[1].a = default;
         return 0;
     }
 
@@ -1206,8 +1213,8 @@ public partial class Vc2Enc
         s.num_y = s.plane.V.dwt_height / s.slice_height;
         for (i = 0; i <= s.interlaced; i++)
         {
-            s.slice_args[i] = SPtr<SliceArgs>.Alloc((int)(ulong)(s.num_x * s.num_y)).Obj;
-            if (s.slice_args[i] == null)
+            s.slice_args[i].a = SPtr<SliceArgs>.Alloc((int)(ulong)(s.num_x * s.num_y));
+            if (s.slice_args[i].a.IsNull)
             {
                 return -ENOMEM;
             }

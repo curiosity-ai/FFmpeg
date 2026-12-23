@@ -38,8 +38,8 @@ m('Wbmp', 'wbmpdec'); m('WbmpEnc', 'wbmpenc'); m('Xbm', 'xbmdec', base='ImgBase'
 m('Xwd', 'xwddec'); m('XwdEnc', 'xwdenc')
 m('TiffEnc', 'tiffenc', base='ImgBase'); m('SimbiosisImx', 'imx'); m('FitsEnc', 'fitsenc')
 m('Dirac', 'dirac_arith dirac_vlc dirac_dwt diracdsp mpegvideoencdsp videodsp diracdec', base='ImgBase', patch={'DiracSlice *slices = ((DiracSlice *)arg) +': 'DiracSlice *slices = s->slice_params_buf +'})
-m('Vc2Enc', 'vc2enc_dwt vc2enc', base='ImgBase')
-m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint pixblockdsp asvenc', base='Mpeg12'); m('CfhdEnc', 'cfhdencdsp cfhdenc'); m('MagicYuvEnc', 'magicyuvenc', base='ImgBase', patch={
+m('Vc2Enc', 'vc2enc_dwt vc2enc', base='ImgBase', sptr=[('f', 'SliceArray', 'a')], patch={'    SliceArgs *slice_args[2];': '    struct SliceArray { SliceArgs *a; } slice_args[2];', 's->slice_args[field]': 's->slice_args[field].a', 's->slice_args[field ^ s->interlaced]': 's->slice_args[field ^ s->interlaced].a', 's->slice_args[0]': 's->slice_args[0].a', 's->slice_args[1]': 's->slice_args[1].a', 's->slice_args[i]': 's->slice_args[i].a'})
+m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint pixblockdsp asvenc', base='Mpeg12', patch={'    ff_fdctdsp_init(&a->fdsp, avctx);': '    ff_fdctdsp_init(&a->fdsp, avctx);\n    a->fdsp.fdct = fdct_sse2;', 'static av_cold int encode_init(': 'void fdct_sse2(int16_t *block);\nstatic av_cold int encode_init('}); m('CfhdEnc', 'cfhdencdsp cfhdenc'); m('MagicYuvEnc', 'magicyuvenc', base='ImgBase', patch={
     'LEFT': 'PRED_LEFT', 'GRADIENT': 'PRED_GRADIENT', 'MEDIAN': 'PRED_MEDIAN',
     'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs'])
 

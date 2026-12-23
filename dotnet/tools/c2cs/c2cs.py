@@ -1485,7 +1485,7 @@ class Tr:
                             c = self.initval(i, ft, m.reps.get(('f', t[1], f)))
                             if c not in ('0', 'default', 'null', '0u', '0UL', '0L'): self.o(ind, f'{name}.{cid(f)}{".V" if m.reps.get(("f", t[1], f)) == "box" else ""} = {c};')
                     else: self.o(ind, f'{name}.CopyFrom({self.E(ini).c});')
-                elif self.allzero(ini): self.o(ind, f'{name}.Clear({cnt});')
+                elif self.allzero(ini): self.o(ind, f'{name}.Clear{"Refs" if self.isrecptr(flat(t)[0]) else ""}({cnt});')
                 else:
                     vals = []; self.flatvals(ini, t, vals); self.o(ind, f'{name}.Init([{", ".join(vals)}]);')
             return

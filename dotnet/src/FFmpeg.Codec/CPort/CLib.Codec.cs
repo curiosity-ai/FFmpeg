@@ -251,7 +251,7 @@ public abstract partial class CLib
             if (s_desc.TryGetValue(fmt, out var r)) return r;
             if (PixelFormats.TryGet((PixelFormat)fmt) is not { } d) return null!;
             r = new() { name = d.Name, nb_components = d.NbComponents, log2_chroma_w = d.Log2ChromaW, log2_chroma_h = d.Log2ChromaH, flags = (ulong)d.Flags };
-            r.comp = SPtr<AVComponentDescriptor>.Of([.. d.Comp.Select(static c => new AVComponentDescriptor { plane = c.Plane, step = c.Step, offset = c.Offset, shift = c.Shift, depth = c.Depth })]);
+            r.comp = SPtr<AVComponentDescriptor>.Of([.. d.Comp.Select(static c => new AVComponentDescriptor { plane = c.Plane, step = c.Step, offset = c.Offset, shift = c.Shift, depth = c.Depth }), .. new AVComponentDescriptor[Math.Max(0, 4 - d.Comp.Length)].Select(static _ => new AVComponentDescriptor())]);
             return s_desc[fmt] = r;
         }
     }

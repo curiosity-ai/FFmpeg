@@ -224,9 +224,20 @@ public sealed class CDecoder : Decoder
     }
 
     /// <summary>Registers a translated decoder.</summary>
+    private static readonly HashSet<string> s_options = [];
+
+    /// <summary>Whether a registered translated codec has a private option with this name.</summary>
+    public static bool HasOption(string name) => CodecRegistry.Decoders.Count > 0 && s_options.Contains(name);
+
+    internal static void AddOptions(AVCodec c)
+    {
+        foreach (var o in c.options ?? []) if (o.Type != "CONST") s_options.Add(o.Name);
+    }
+
     public static void Add(Func<FFCodec> create)
     {
         var c = create();
+        AddOptions(c.p);
         CodecRegistry.Add(new DecoderInfo(c.p.name, (CodecId)c.p.id, (p, o) => new CDecoder(create(), p, o)));
     }
 }
@@ -321,6 +332,7 @@ public sealed class CEncoder : Encoder
             Pad(a);
         }
         Run(a);
+        _c.frame_num++;
         CLib.av_frame_unref(a);
     }
 
@@ -365,7 +377,6 @@ public sealed class CEncoder : Encoder
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
         (o.Pts, o.Dts, o.Duration, o.Flags, o.SideData) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags, p.Side);
         if (CodecDescriptors.TryGet(Par.CodecId) is { } e2 && (e2.Props & CodecProps.IntraOnly) != 0 || _audio) o.Flags |= PacketFlags.Key;
-        _c.frame_num++;
         Output(o);
         return true;
     }
@@ -383,6 +394,7 @@ public sealed class CEncoder : Encoder
     public static void Add(Func<FFCodec> create)
     {
         var c = create();
+        CDecoder.AddOptions(c.p);
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
             c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)]));

@@ -386,6 +386,7 @@ public partial class AsvEnc
         int inv_qscale = 0;
         ff_asv_common_init(avctx);
         ff_fdctdsp_init(a.fdsp, avctx);
+        a.fdsp.fdct = fdct_sse2;
         ff_pixblockdsp_init(a.pdsp, 8);
         if (avctx.global_quality <= 0)
         {
