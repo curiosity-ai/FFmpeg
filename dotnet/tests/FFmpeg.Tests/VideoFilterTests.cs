@@ -2249,4 +2249,70 @@ public class VideoFilterTests
         format=0bgr,latticepal=max_colors=2
         ! latticepal=density=65:alpha=1
         """);
+
+    [Fact]
+    public void MotionFilters() => Run("""
+        mestimate=method=esa,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=esa
+        minterpolate=fps=25:me=esa:me_mode=bidir:mb_size=8
+        mestimate=method=tss,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=tss
+        minterpolate=fps=25:me=tss:me_mode=bidir:mb_size=8
+        mestimate=method=tdls,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=tdls
+        minterpolate=fps=25:me=tdls:me_mode=bidir:mb_size=8
+        mestimate=method=ntss,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=ntss
+        minterpolate=fps=25:me=ntss:me_mode=bidir:mb_size=8
+        mestimate=method=fss,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=fss
+        minterpolate=fps=25:me=fss:me_mode=bidir:mb_size=8
+        mestimate=method=ds,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=ds
+        minterpolate=fps=25:me=ds:me_mode=bidir:mb_size=8
+        mestimate=method=hexbs,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=hexbs
+        minterpolate=fps=25:me=hexbs:me_mode=bidir:mb_size=8
+        mestimate=method=epzs,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=epzs
+        minterpolate=fps=25:me=epzs:me_mode=bidir:mb_size=8
+        mestimate=method=umh,codecview=mv_type=fp+bp
+        minterpolate=fps=25:me=umh
+        minterpolate=fps=25:me=umh:me_mode=bidir:mb_size=8
+        odd mestimate=method=epzs:mb_size=8:search_param=16,codecview=mv_type=bp
+        mestimate=method=esa:mb_size=32,codecview=mv_type=fp:frame_type=if+bf
+        mestimate=method=esa:mb_size=32,codecview=mv=pf+bf+bb
+        P mestimate=method=ds
+        ! mestimate=mb_size=200
+        codecview=qp=1
+        qp=17,codecview=qp=1
+        qp=x+y*3,codecview=qp=1:block=1
+        minterpolate=mi_mode=dup
+        minterpolate=mi_mode=blend:fps=24000/1001
+        odd minterpolate=mi_mode=blend:fps=33
+        odd minterpolate=fps=33:mb_size=8
+        minterpolate=fps=20:mc_mode=aobmc
+        minterpolate=fps=20:mc_mode=aobmc:vsbmc=1:mb_size=8
+        minterpolate=fps=20:vsbmc=1
+        minterpolate=fps=20:vsbmc=1:mb_size=4:me=ds:search_param=8
+        minterpolate=fps=20:vsbmc=1:mb_size=8:mc_mode=aobmc:me=umh:me_mode=bidir
+        minterpolate=fps=20:scd=none
+        minterpolate=fps=20:scd_threshold=0.1
+        format=yuva444p,minterpolate=fps=20
+        format=gray,minterpolate=fps=20
+        odd format=yuv410p,minterpolate=fps=20:mb_size=8
+        minterpolate=fps=4
+        ! crop=16:16:0:0,minterpolate
+        select='not(mod(n\,3))',minterpolate=fps=30
+        rotate=a=0.03*sin(n):c=gray,deshake
+        rotate=a=0.03*sin(n):c=gray,deshake=edge=blank
+        rotate=a=0.03*sin(n):c=gray,deshake=edge=original:search=less
+        rotate=a=0.03*sin(n):c=gray,deshake=edge=clamp:contrast=20:blocksize=16
+        crop=120:90:20+5*sin(n):15+7*cos(n),deshake=contrast=10
+        crop=121:91:20+5*sin(n):15+7*cos(n):exact=1,deshake=contrast=10:edge=clamp:blocksize=4
+        crop=120:90:20+5*sin(n):15+7*cos(n),deshake=contrast=10:x=20:y=10:w=80:h=60:edge=blank
+        crop=120:90:20+5*sin(n):15+7*cos(n),format=yuv444p,deshake=contrast=10:rx=0:ry=5
+        s crop=120:90:20+5*sin(n):15+7*cos(n),deshake=contrast=10:filename=@
+        ! deshake=rx=5
+        """);
 }
