@@ -32,3 +32,8 @@ python3 "$here/audio_tables.py" "$root" "$ref" "$dn"
 gcc -O1 -w -I"$root" -I"$ref" "$here/gen_probe_tables.c" -o "$ref/gen_probe_tables" "$ref"/libavformat/libavformat.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread
 "$ref/gen_probe_tables" > "$dn/src/FFmpeg.Tool/ProbeTables.g.cs"
 python3 -I "$here/probe_sections.py" "$root" > "$dn/src/FFmpeg.Tool/ProbeSections.g.cs"
+python3 -I "$here/hdcd_tables.py" "$root" > "$dn/src/FFmpeg.Filter/Audio/HdcdTables.g.cs"
+python3 -I "$here/wavelet_tables.py" "$root" > "$dn/src/FFmpeg.Filter/Audio/WaveletTables.g.cs"
+python3 -I "$here/spectrum_colors.py" "$root" > "$dn/src/FFmpeg.Filter/Show/SpectrumColors.g.cs"
+gcc -O1 -w -I"$root" -I"$ref" "$here/gen_filter_options.c" -o "$ref/gen_filter_options" "$ref"/libavfilter/libavfilter.a "$ref"/libavformat/libavformat.a "$ref"/libswscale/libswscale.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread
+"$ref/gen_filter_options" $(cat "$here/filter_options.txt") > "$dn/src/FFmpeg.Filter/Core/FilterOptionTable.g.cs"

@@ -14,19 +14,70 @@ public sealed class FilterGraph : IDisposable
     private readonly List<BufferSink> _outputs = [];
     private readonly List<(Filter F, int Pad, string? Label)> _openInputs = [], _openOutputs = [];
     private int _autoCount;
+    internal IReadOnlyList<Filter> Filters => _filters;
 
     /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
     public string ScaleOptions { get; set; } = "flags=bicubic";
     public string ResampleOptions { get; set; } = "";
+    /// <summary>avfilter_graph_set_auto_convert.</summary>
+    internal bool AutoConvert { get; set; } = true;
     public IReadOnlyList<BufferSink> Sinks => _outputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenInputs => _openInputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenOutputs => _openOutputs;
+
+    /// <summary>ff_load_image: decodes the first picture of a file. Set by the application, as this library has no decoders.</summary>
+    public static Func<string, Frame>? ImageLoader { get; set; }
+    internal static Frame LoadImage(string file) => ImageLoader?.Invoke(file) ?? throw FFmpegException.InvalidArgument($"cannot load the image {file}");
+
+    /// <summary>Opens files for the movie filters. Set by the application, as this library has no demuxers.</summary>
+    public static Func<MovieRequest, IMovieReader>? MovieOpener { get; set; }
 
     internal Frame NewFrame() => _free.TryPop(out var f) ? f : new Frame();
     internal void Recycle(Frame f)
     {
         f.Unref();
         if (_free.Count < 64) _free.Push(f);
+    }
+
+    /// <summary>avfilter_graph_send_command: target is a filter or instance name or "all"; false when no filter took the command.</summary>
+    internal bool SendCommand(string target, string cmd, string arg, bool one = false)
+    {
+        bool any = false;
+        foreach (var f in _filters)
+            if (target == "all" || target == f.Instance || target == f.Name)
+            {
+                any |= f.Command(cmd, arg);
+                if (any && one) break;
+            }
+        return any;
+    }
+
+    private bool _anyReady, _running;
+
+    /// <summary>ff_filter_set_ready.</summary>
+    internal void SetReady(ActivateFilter f, int priority)
+    {
+        f.Ready = Math.Max(f.Ready, priority);
+        _anyReady = true;
+    }
+
+    /// <summary>ff_filter_graph_run_once, until no filter is ready.</summary>
+    internal void RunReady()
+    {
+        if (_running || !_anyReady) return;
+        _running = true;
+        try
+        {
+            while (true)
+            {
+                ActivateFilter? next = null;
+                foreach (var f in _filters) if (f is ActivateFilter a && a.Ready > (next?.Ready ?? 0)) next = a;
+                if (next is null) break;
+                next.Step();
+            }
+            _anyReady = false;
+        }
+        finally { _running = false; }
     }
 
     private double[] _scratch = [];
@@ -247,17 +298,43 @@ public sealed class FilterGraph : IDisposable
 
     private void Negotiate()
     {
-        foreach (var f in _filters) Query(f);
+        // filters that need to know their input layouts wait until the links before them are merged
+        var queried = new HashSet<Filter>();
+        var merged = new HashSet<Link>();
+        while (true)
+        {
+            int before = queried.Count;
+            foreach (var f in _filters.ToArray())
+                if (!queried.Contains(f) && f.FormatsReady)
+                {
+                    Query(f);
+                    queried.Add(f);
+                }
+            Merge(queried, merged);
+            if (queried.Count == _filters.Count) return;
+            if (queried.Count == before) throw FFmpegException.InvalidArgument("The following filters could not choose their formats: " + string.Join(", ", _filters.Where(f => !queried.Contains(f)).Select(static f => f.Instance)));
+        }
+    }
+
+    private void Merge(HashSet<Filter> queried, HashSet<Link> merged)
+    {
         // merge link by link in filter order, inserting converters where the lists have nothing in common
         for (int i = 0; i < _filters.Count; i++)
             for (int j = 0; j < _filters[i].Inputs.Length; j++)
             {
                 var l = _filters[i].Inputs[j]!;
+                if (!queried.Contains(l.Src) || !queried.Contains(l.Dst) || !merged.Add(l)) continue;
                 if (TryMergeAll(l, false))
                 {
                     if (!TryMergeAll(l, true)) throw Impossible(l);
                     continue;
                 }
+                if (l.Type == MediaType.Audio)
+                {
+                    ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
+                    ValueSet<int>.MergeOpen(l.Out.SampleRates!, l.In.SampleRates!);
+                }
+                if (!AutoConvert) throw Impossible(l);
                 var conv = l.Type == MediaType.Video ? Create("scale", "", $"auto_scale_{_autoCount++}") : Create("aresample", ResampleOptions, $"auto_aresample_{_autoCount++}");
                 var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
                 int dstPad = l.DstPad;
@@ -266,8 +343,12 @@ public sealed class FilterGraph : IDisposable
                 Copy(srcOut, conv.Inputs[0]!.Out);
                 Copy(dstIn, conv.Outputs[0]!.In);
                 Query(conv);
+                queried.Add(conv);
                 foreach (var c in (ReadOnlySpan<Link>)[conv.Inputs[0]!, conv.Outputs[0]!])
+                {
+                    merged.Add(c);
                     if (!TryMergeAll(c, false) || !TryMergeAll(c, true)) throw Impossible(l);
+                }
             }
     }
 

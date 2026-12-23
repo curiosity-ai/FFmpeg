@@ -82,6 +82,19 @@ public sealed class ATempoFilter : Filter
     public ATempoFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
 
     protected internal override void Init() => _tempo = Options.Double("tempo", 0.5, 100);
+
+    /// <summary>Positions where the tempo changed last.</summary>
+    private long _originIn, _originOut;
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd != "tempo") return false;
+        Options.Set(Name, cmd, arg);
+        Init();
+        (_originIn, _originOut) = (Previous.In + _window / 2, Previous.Out + _window / 2);
+        return true;
+    }
+
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.U8, SampleFormat.S16, SampleFormat.S32, SampleFormat.Flt, SampleFormat.Dbl);
 
     protected internal override void ConfigureOutput(Link o)
@@ -222,8 +235,7 @@ public sealed class ATempoFilter : Filter
     {
         Fragment prev = Previous, f = Current;
         int half = _window / 2;
-        // the origin is only set by run-time commands
-        int drift = (int)((prev.Out + half) * _tempo - (double)(prev.In + half));
+        int drift = (int)((prev.Out - _originOut + half) * _tempo - (double)(prev.In - _originIn + half));
         Correlate(prev.Spectrum, f.Spectrum, _corrIn);
         _inverse.Transform(_corrIn, _corr);
 
