@@ -40,9 +40,7 @@ public partial class Dirac : ImgBase
     public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_GET_BUFFER_FLAG_REF = 1;
     public const int CTX_COEFF_DATA = 14;
-    public const int CTX_DELTA_Q_DATA = 20;
     public const int CTX_SIGN_ZERO = 16;
-    public const int CTX_ZERO_BLOCK = 18;
     public const int CTX_ZPZN_F1 = 0;
     public const int DATA_UNIT_HEADER_SIZE = 13;
     public const int DELAYED_PIC_REF = 4;
@@ -108,7 +106,6 @@ public partial class Dirac : ImgBase
     private SPtr<SliceCoeffs> decode_lowdelay_tmp = SPtr<SliceCoeffs>.New(5);
     private SPtr<PS16> pred_mv_pred = SPtr<PS16>.New(3);
     private SPtr<DiracArith> dirac_unpack_block_motion_data_arith = SPtr<DiracArith>.New(8);
-    private SPtr<PU8> block_mc_src = SPtr<PU8>.New(5);
     private DWTContext dirac_decode_frame_internal_d = new DWTContext();
     private PS32 dirac_decode_data_unit_ver = PS32.New(3);
 

@@ -576,124 +576,6 @@ public partial class Dirac
         buf.V = (int)coeff;
     }
 
-    /// <summary>Decode the coeffs in the rectangle defined by left, right, top, bottom [DIRAC_STD] 13.4.3.2 Codeblock unpacking loop. codeblock()</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int codeblock(DiracContext s, SubBand b, GetBitContext gb, DiracArith c, int left, int right, int top, int bottom, int blockcnt_one, int is_arith)
-    {
-        int x = 0;
-        int y = 0;
-        int zero_block = 0;
-        int qoffset = 0;
-        int qfactor = 0;
-        PU8 buf = default;
-        // check for any coded coefficients in this codeblock
-        if (blockcnt_one == 0)
-        {
-            if (is_arith != 0)
-            {
-                zero_block = dirac_get_arith_bit(c, CTX_ZERO_BLOCK);
-            }
-            else
-            {
-                zero_block = (int)get_bits1(gb);
-            }
-            if (zero_block != 0)
-            {
-                return 0;
-            }
-        }
-        if (s.codeblock_mode != 0 && !(s.old_delta_quant != 0 && blockcnt_one != 0))
-        {
-            int quant = 0;
-            if (is_arith != 0)
-            {
-                quant = dirac_get_arith_int(c, CTX_DELTA_Q_F, CTX_DELTA_Q_DATA);
-            }
-            else
-            {
-                quant = dirac_get_se_golomb(gb);
-            }
-            if (quant > INT_MAX - b.quant || b.quant + quant < 0)
-            {
-                return AVERROR_INVALIDDATA;
-            }
-            b.quant += quant;
-        }
-        if ((ulong)b.quant > 115UL)
-        {
-            b.quant = 0;
-            return AVERROR_INVALIDDATA;
-        }
-        qfactor = ff_dirac_qscale_tab[b.quant];
-        // TODO: context pointer?
-        if (s.num_refs == 0)
-        {
-            qoffset = ff_dirac_qoffset_intra_tab[b.quant] + 2;
-        }
-        else
-        {
-            qoffset = ff_dirac_qoffset_inter_tab[b.quant] + 2;
-        }
-        buf = b.ibuf + top * b.stride;
-        if (is_arith != 0)
-        {
-            for (y = top; y < bottom; y++)
-            {
-                if (c.error != 0)
-                {
-                    return c.error;
-                }
-                for (x = left; x < right; x++)
-                {
-                    if (b.pshift != 0)
-                    {
-                        coeff_unpack_arith_10(c, qfactor, qoffset, b, buf.S32() + x, x, y);
-                    }
-                    else
-                    {
-                        coeff_unpack_arith_8(c, qfactor, qoffset, b, buf.S16() + x, x, y);
-                    }
-                }
-                buf += b.stride;
-            }
-        }
-        else
-        {
-            for (y = top; y < bottom; y++)
-            {
-                if (get_bits_left(gb) < 1)
-                {
-                    return AVERROR_INVALIDDATA;
-                }
-                for (x = left; x < right; x++)
-                {
-                    int val = coeff_unpack_golomb(gb, qfactor, qoffset);
-                    if (b.pshift != 0)
-                    {
-                        AV_WN32(buf + 4 * x, (uint)val);
-                    }
-                    else
-                    {
-                        AV_WN16(buf + 2 * x, (ushort)val);
-                    }
-                }
-                buf += b.stride;
-            }
-        }
-        return 0;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int dirac_get_arith_int(DiracArith c, int follow_ctx, int data_ctx)
-    {
-        int ret = dirac_get_arith_uint(c, follow_ctx, data_ctx);
-        if (ret != 0 && dirac_get_arith_bit(c, data_ctx + 1) != 0)
-        {
-            ret = -ret;
-        }
-        return ret;
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void intra_dc_prediction_8(SubBand b)
     {
@@ -1651,6 +1533,17 @@ public partial class Dirac
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int dirac_get_arith_int(DiracArith c, int follow_ctx, int data_ctx)
+    {
+        int ret = dirac_get_arith_uint(c, follow_ctx, data_ctx);
+        if (ret != 0 && dirac_get_arith_bit(c, data_ctx + 1) != 0)
+        {
+            ret = -ret;
+        }
+        return ret;
+    }
+
     /// <summary>Copies the current block to the other blocks covered by the current superblock split mode</summary>
     public void propagate_block_data(SPtr<DiracBlock> block, int stride, int size)
     {
@@ -1935,44 +1828,6 @@ public partial class Dirac
             }
         }
         return (nplanes >> 1) + epel;
-    }
-
-    public void block_mc(DiracContext s, DiracBlock block, PU16 mctmp, PU8 obmc_weight, int plane, int dstx, int dsty)
-    {
-        Plane p = s.plane[plane];
-        SPtr<PU8> src = block_mc_src;
-        int idx = 0;
-        switch (block.@ref & 3)
-        {
-            case 0:
-                add_dc(mctmp, block.u.dc[plane], (int)p.stride, obmc_weight, p.xblen, p.yblen);
-                return;
-            case 1:
-            case 2:
-                idx = mc_subpel(s, block, src, dstx, dsty, (block.@ref & 3) - 1, plane);
-                s.put_pixels_tab[idx](s.mcscratch, src, p.stride, p.yblen);
-                if (s.weight_func != null)
-                {
-                    s.weight_func(s.mcscratch, p.stride, (int)s.weight_log2denom, s.weight.V + s.weight[1], p.yblen);
-                }
-                break;
-            case 3:
-                idx = mc_subpel(s, block, src, dstx, dsty, 0, plane);
-                s.put_pixels_tab[idx](s.mcscratch, src, p.stride, p.yblen);
-                idx = mc_subpel(s, block, src, dstx, dsty, 1, plane);
-                if (s.biweight_func != null)
-                {
-                    // fixme: +32 is a quick hack
-                    s.put_pixels_tab[idx](s.mcscratch + 32, src, p.stride, p.yblen);
-                    s.biweight_func(s.mcscratch, s.mcscratch + 32, p.stride, (int)s.weight_log2denom, s.weight.V, s.weight[1], p.yblen);
-                }
-                else
-                {
-                    s.avg_pixels_tab[idx](s.mcscratch, src, p.stride, p.yblen);
-                }
-                break;
-        }
-        s.add_obmc(mctmp, s.mcscratch, p.stride, obmc_weight, p.yblen);
     }
 
     public void mc_row(DiracContext s, SPtr<DiracBlock> block, PU16 mctmp, int plane, int dsty)

@@ -252,16 +252,21 @@ public partial class Dirac
     private static Vector256<byte> Narrow(Vector256<short> a, Vector256<short> b)
         => Vector256.NarrowWithSaturation(Vector256.Max(a, default).AsUInt16(), Vector256.Max(b, default).AsUInt16());
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Obmc(int w, PU16 dst, PU8 src, int stride, PU8 weight, int h)
     {
-        for (; h > 0; h--, dst += stride, src += stride, weight += 32)
+        int n = (h - 1) * stride + w;
+        Span<byte> d = dst.A.AsSpan(dst.O, n * 2); ReadOnlySpan<byte> s = src.A.AsSpan(src.O, n), o = weight.A.AsSpan(weight.O, (h - 1) * 32 + w);
+        for (int y = 0, k = 0; y < n; y += stride, k += 32)
         {
-            Span<byte> d = dst.A.AsSpan(dst.O, w * 2); ReadOnlySpan<byte> s = src.A.AsSpan(src.O, w), o = weight.A.AsSpan(weight.O, w);
-            for (int x = 0; x < w; x += 8)
+            if (w == 8)
             {
-                var v = Vector128.WidenLower(Vector128.CreateScalar(Load8(s[x..])).AsByte()) * Vector128.WidenLower(Vector128.CreateScalar(Load8(o[x..])).AsByte());
-                (Vector128.Create(d.Slice(2 * x, 16)).AsUInt16() + v).AsByte().CopyTo(d.Slice(2 * x, 16));
+                var v = Wide(s[y..]) * Wide(o[k..]);
+                (Vector128.Create(d.Slice(2 * y, 16)).AsUInt16() + v).AsByte().CopyTo(d.Slice(2 * y, 16));
+                continue;
             }
+            for (int x = 0; x < w; x += 16)
+                W(d, 2 * (y + x), S(d, 2 * (y + x)) + (Wide16(s, y + x) * Wide16(o, k + x)).AsInt16());
         }
     }
 
@@ -579,6 +584,7 @@ public partial class Dirac
     public void horizontal_compose_haar0i_12bit(PU8 b, PU8 t, int w) => Haar32(b, t, w, 0);
     public void horizontal_compose_haar1i_12bit(PU8 b, PU8 t, int w) => Haar32(b, t, w, 1);
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void add_dc(PU16 dst, int dc, int stride, PU8 obmc_weight, int xblen, int yblen)
     {
         ushort v = (ushort)(dc + 128); var vd = Vector128.Create(v);

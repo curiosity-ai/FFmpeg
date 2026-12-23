@@ -36,16 +36,6 @@ public partial class AsvEnc
 
 public partial class Dirac
 {
-    private static void Copy(int w, PU8 dst, PU8 src, int stride, int h, bool avg)
-    {
-        for (int y = 0; y < h; y++, dst += stride, src += stride)
-        {
-            var d = dst.A.AsSpan(dst.O, w); ReadOnlySpan<byte> s = src.A.AsSpan(src.O, w);
-            if (!avg) { s.CopyTo(d); continue; }
-            for (int i = 0; i < w; i += 8) Bytes8(d[i..], Average(Load8(d[i..]), Load8(s[i..])));
-        }
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong Load8(ReadOnlySpan<byte> s) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(s);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -54,53 +44,24 @@ public partial class Dirac
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong Average(ulong a, ulong b) => (a | b) - (((a ^ b) & 0xFEFEFEFEFEFEFEFE) >> 1);
 
-    private static void Two(int w, PU8 dst, SPtr<PU8> src, int stride, int h, bool avg)
-    {
-        PU8 a = src[0], b = src[1];
-        for (int y = 0; y < h; y++, dst += stride, a += stride, b += stride)
-        {
-            var d = dst.A.AsSpan(dst.O, w); ReadOnlySpan<byte> p = a.A.AsSpan(a.O, w), q = b.A.AsSpan(b.O, w);
-            for (int i = 0; i < w; i += 8)
-            {
-                ulong v = Average(Load8(p[i..]), Load8(q[i..]));
-                Bytes8(d[i..], avg ? Average(Load8(d[i..]), v) : v);
-            }
-        }
-    }
+    private static Planes One(SPtr<PU8> s, int n) => new() { A = s[0], B = n > 1 ? s[1] : default, C = n > 2 ? s[2] : default, D = n > 2 ? s[3] : default };
 
-    private static void Four(int w, PU8 dst, SPtr<PU8> src, int stride, int h, bool avg)
-    {
-        PU8 a = src[0], b = src[1], c = src[2], e = src[3];
-        for (int y = 0; y < h; y++, dst += stride, a += stride, b += stride, c += stride, e += stride)
-        {
-            var d = dst.A.AsSpan(dst.O, w);
-            ReadOnlySpan<byte> p = a.A.AsSpan(a.O, w), q = b.A.AsSpan(b.O, w), r = c.A.AsSpan(c.O, w), s = e.A.AsSpan(e.O, w);
-            for (int i = 0; i < w; i += 8)
-            {
-                var v = Wide(p[i..]) + Wide(q[i..]) + Wide(r[i..]) + Wide(s[i..]) + Vector128.Create((ushort)2) >>> 2;
-                ulong o = Vector128.Narrow(v, v).AsUInt64().ToScalar();
-                Bytes8(d[i..], avg ? Average(Load8(d[i..]), o) : o);
-            }
-        }
-        static Vector128<ushort> Wide(ReadOnlySpan<byte> s) => Vector128.WidenLower(Vector128.CreateScalar(Load8(s)).AsByte());
-    }
-
-    public void ff_put_dirac_pixels8_c(PU8 d, SPtr<PU8> s, long st, int h) => Copy(8, d, s[0], (int)st, h, false);
-    public void ff_put_dirac_pixels16_c(PU8 d, SPtr<PU8> s, long st, int h) => Copy(16, d, s[0], (int)st, h, false);
-    public void ff_put_dirac_pixels32_c(PU8 d, SPtr<PU8> s, long st, int h) => Copy(32, d, s[0], (int)st, h, false);
-    public void ff_avg_dirac_pixels8_c(PU8 d, SPtr<PU8> s, long st, int h) => Copy(8, d, s[0], (int)st, h, true);
-    public void ff_avg_dirac_pixels16_c(PU8 d, SPtr<PU8> s, long st, int h) => Copy(16, d, s[0], (int)st, h, true);
-    public void ff_avg_dirac_pixels32_c(PU8 d, SPtr<PU8> s, long st, int h) => Copy(32, d, s[0], (int)st, h, true);
-    public void ff_put_dirac_pixels8_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Two(8, d, s, (int)st, h, false);
-    public void ff_put_dirac_pixels16_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Two(16, d, s, (int)st, h, false);
-    public void ff_put_dirac_pixels32_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Two(32, d, s, (int)st, h, false);
-    public void ff_avg_dirac_pixels8_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Two(8, d, s, (int)st, h, true);
-    public void ff_avg_dirac_pixels16_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Two(16, d, s, (int)st, h, true);
-    public void ff_avg_dirac_pixels32_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Two(32, d, s, (int)st, h, true);
-    public void ff_put_dirac_pixels8_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Four(8, d, s, (int)st, h, false);
-    public void ff_put_dirac_pixels16_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Four(16, d, s, (int)st, h, false);
-    public void ff_put_dirac_pixels32_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Four(32, d, s, (int)st, h, false);
-    public void ff_avg_dirac_pixels8_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Four(8, d, s, (int)st, h, true);
-    public void ff_avg_dirac_pixels16_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Four(16, d, s, (int)st, h, true);
-    public void ff_avg_dirac_pixels32_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Four(32, d, s, (int)st, h, true);
+    public void ff_put_dirac_pixels8_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(0, 8, d, One(s, 1), (int)st, h, false);
+    public void ff_put_dirac_pixels16_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(0, 16, d, One(s, 1), (int)st, h, false);
+    public void ff_put_dirac_pixels32_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(0, 32, d, One(s, 1), (int)st, h, false);
+    public void ff_avg_dirac_pixels8_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(0, 8, d, One(s, 1), (int)st, h, true);
+    public void ff_avg_dirac_pixels16_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(0, 16, d, One(s, 1), (int)st, h, true);
+    public void ff_avg_dirac_pixels32_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(0, 32, d, One(s, 1), (int)st, h, true);
+    public void ff_put_dirac_pixels8_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(1, 8, d, One(s, 2), (int)st, h, false);
+    public void ff_put_dirac_pixels16_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(1, 16, d, One(s, 2), (int)st, h, false);
+    public void ff_put_dirac_pixels32_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(1, 32, d, One(s, 2), (int)st, h, false);
+    public void ff_avg_dirac_pixels8_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(1, 8, d, One(s, 2), (int)st, h, true);
+    public void ff_avg_dirac_pixels16_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(1, 16, d, One(s, 2), (int)st, h, true);
+    public void ff_avg_dirac_pixels32_l2_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(1, 32, d, One(s, 2), (int)st, h, true);
+    public void ff_put_dirac_pixels8_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(2, 8, d, One(s, 4), (int)st, h, false);
+    public void ff_put_dirac_pixels16_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(2, 16, d, One(s, 4), (int)st, h, false);
+    public void ff_put_dirac_pixels32_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(2, 32, d, One(s, 4), (int)st, h, false);
+    public void ff_avg_dirac_pixels8_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(2, 8, d, One(s, 4), (int)st, h, true);
+    public void ff_avg_dirac_pixels16_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(2, 16, d, One(s, 4), (int)st, h, true);
+    public void ff_avg_dirac_pixels32_l4_c(PU8 d, SPtr<PU8> s, long st, int h) => Pixels(2, 32, d, One(s, 4), (int)st, h, true);
 }
