@@ -89,7 +89,7 @@ internal static class Transcoder
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
                 t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
+                tb = t.EncTimeBase = t.Converter.TimeBase = par.CodecType == MediaType.Audio && par.SampleRate > 0 ? new(1, par.SampleRate) : t.In.TimeBase; // enc_open
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
