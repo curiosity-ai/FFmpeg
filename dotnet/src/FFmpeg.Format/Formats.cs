@@ -46,7 +46,7 @@ public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8, Pr
 
 /// <summary>AVFMT_* input flags and AVFMTCTX_NOHEADER, with the C meaning.</summary>
 [Flags]
-public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64 }
+public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64, SeekToPts = 128, ShowIds = 256 }
 
 /// <summary>AVChapter.</summary>
 public sealed class Chapter
