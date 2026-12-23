@@ -18,6 +18,49 @@ public class ContainerTests
 
     private static string Source(string name) => name switch { "mpeg2" => Mpeg2, "h264" => H264, "mpeg4" => Mpeg4, "dv" => Dv, "gxf" => Broadcast, _ => Fate(name) };
 
+    /// <summary>Audio containers: encoding from a stream that is resampled and cut, then demuxing the file of the reference.</summary>
+    [Theory]
+    [InlineData("voc", "pcm_s16le")]
+    [InlineData("voc", "pcm_u8")]
+    [InlineData("ircam", "pcm_s16le")]
+    [InlineData("sox", "pcm_s32le")]
+    [InlineData("ast", "pcm_s16be_planar")]
+    [InlineData("rso", "pcm_u8")]
+    [InlineData("kvag", "adpcm_ima_ssi")]
+    [InlineData("wsaud", "adpcm_ima_ws")]
+    [InlineData("mmf", "adpcm_yamaha")]
+    [InlineData("smjpeg", "pcm_s16le")]
+    [InlineData("apm", "adpcm_ima_apm")]
+    [InlineData("alp", "adpcm_ima_alp")]
+    [InlineData("argo_asf", "adpcm_argo")]
+    public void AudioMux(string format, string codec)
+    {
+        string wav = Media("cont-s24.wav", "-f lavfi -i aevalsrc=0.4*sin(2*PI*441*t)|0.3*sin(2*PI*1000*t*t):s=48000:d=2 -c:a pcm_s24le");
+        string options = $"-t 1.3 -ac 1 -ar 22050 -c:a {codec} -f {format}" + (format == "argo_asf" ? " -name test" : "");
+        AssertSame(wav, options);
+        string f = Media($"cont-{codec}.{format}", $"-i {wav} {options}");
+        AssertSame(f, Copy);
+        DemuxFuzz.Run(f, 12);
+    }
+
+    /// <summary>The resampler comes before the cut of -t and must not flush at it.</summary>
+    [Theory]
+    [InlineData("-t 1.1 -ar 44100 -f s16le")]
+    [InlineData("-ss 0.3 -t 1.1 -ar 32000 -c:a flac -f flac")]
+    public void CutAfterResampling(string options) =>
+        AssertSame(Media("cont-s24.wav", "-f lavfi -i aevalsrc=0.4*sin(2*PI*441*t)|0.3*sin(2*PI*1000*t*t):s=48000:d=2 -c:a pcm_s24le"), options);
+
+    [Theory]
+    [InlineData("2 channels (FC+LFE)")]
+    [InlineData("5.1(side)")]
+    [InlineData("3 channels (FR+FL+FC)")]
+    public void LayoutNamesCanBeReadBack(string name)
+    {
+        Assert.True(Util.ChannelLayout.TryParse(name, out var layout));
+        Assert.Equal(name, layout.Describe());
+        Assert.False(Util.ChannelLayout.TryParse("3 channels (FC+LFE)", out _));
+    }
+
     /// <summary>Muxes with both tools, then demuxes the file of the reference from the start and from the middle.</summary>
     [Theory]
     [InlineData("mpeg2", "asf", "")]
