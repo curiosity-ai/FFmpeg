@@ -1670,6 +1670,14 @@ def build(name, done):
             if nm in seen and seen[nm] != tu.idx and (d.get('storageClass') == 'static'): m.rename[(tu.idx, nm)] = f"{nm}_{os.path.basename(tu.path)[:-2]}"
             elif d['kind'] == 'VarDecl' or body(d): seen.setdefault(nm, tu.idx)
             if m.base and nm in m.base.emitted and d.get('storageClass') == 'static' and (d['kind'] == 'VarDecl' or body(d)): m.rename[(tu.idx, nm)] = f"{nm}_{os.path.basename(tu.path)[:-2]}"
+    # static tables of headers: the same name in different headers is another table
+    m.hfiles = dict(getattr(m.base, 'hfiles', {})) if m.base else {}
+    for tu in tus:
+        for nm, d in tu.top.items():
+            if d['kind'] != 'VarDecl' or d.get('storageClass') != 'static' or not d.get('L') or (tu.idx, nm) in m.rename: continue
+            f = tu.path if d['L'][0] == tu.main else d['L'][0]
+            if f.startswith('/usr') or m.hfiles.setdefault(nm, f) == f: continue
+            m.rename[(tu.idx, nm)] = f"{nm}_{re.sub(r'[^a-zA-Z0-9]', '_', os.path.basename(f)[:-2])}"
     if m.base:
         for tu in tus:
             for nm in tu.top:
@@ -1987,7 +1995,7 @@ def run(n):
     try:
         m = build(n, {b: base(b)} if b else {})
         if any(x.get('base', 'Dsp') == n for x in MODULES.values()):
-            keep = types.SimpleNamespace(**{k: getattr(m, k) for k in ('known', 'reps', 'funcs', 'fields', 'unions', 'fnames', 'delegates', 'dbase', 'allparams', 'emitted', 'exports', 'constbody')}, warn=[], unresolved=[])
+            keep = types.SimpleNamespace(**{k: getattr(m, k) for k in ('known', 'reps', 'funcs', 'fields', 'unions', 'fnames', 'delegates', 'dbase', 'allparams', 'emitted', 'exports', 'constbody', 'hfiles')}, warn=[], unresolved=[])
             pickle.dump(keep, open(f'{TMP}/{n}.pickle', 'wb'))
         out += [f'  {n}: {w}' for w in m.warn[:20]]
         if m.unresolved: out.append(f'  {n}: unresolved {" ".join(sorted(m.unresolved))}')

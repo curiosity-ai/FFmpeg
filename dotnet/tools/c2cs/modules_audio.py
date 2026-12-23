@@ -251,3 +251,5 @@ for m in ('G7231', 'Nellymoser'):
 patch('Aptx', {'for (c = &channels[NB_CHANNELS-1]; c >= channels; c--)\n            for (i = 0; i < NB_SUBBANDS; i++)':
     'for (int n = 0; n < NB_CHANNELS * NB_SUBBANDS; n++) {\n            c = &channels[NB_CHANNELS - 1 - n / NB_SUBBANDS];\n            i = n % NB_SUBBANDS;',
     'min = &c->quantize[map[i]];\n': 'min = &c->quantize[map[i]];\n        }\n'})
+# The generator clears the whole structure for a memset of its first part.
+patch('Hca', {'    memset(c, 0, offsetof(HCAContext, tx_fn));': '    av_tx_fn fn = c->tx_fn; AVTXContext *tx = c->tx_ctx; AVFloatDSPContext *f = c->fdsp;\n    memset(c, 0, sizeof(*c));\n    c->tx_fn = fn; c->tx_ctx = tx; c->fdsp = f;'})

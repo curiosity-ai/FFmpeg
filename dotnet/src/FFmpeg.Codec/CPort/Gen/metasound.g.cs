@@ -1588,6 +1588,10 @@ public partial class TwinVq
         -278, 102, -26, -55, -3531, -378, -247, 176, -202, 147, 169, 87,
     ]);
 
+    public static readonly PU16 bark_tab_s11_64_metasound_data = PU16.Of([
+        2, 1, 2, 3, 4, 6, 13, 33,
+    ]);
+
     public static readonly PS16 fcb11s = PS16.Of([
         -1148, -1134, -1000, -585, 715, 774, 626, 650, 2109, -898, -729, -239, -213, 847, 77, 371, -902, -790, 1853, -871, -816, 163, 295,
         377, 1718, -1070, -840, -791, 1612, -129, 144, 450, -830, 1909, -539, 803, -411, -188, 122, 148, 1202, 705, -696, -578, -213, -25,
@@ -1722,6 +1726,10 @@ public partial class TwinVq
         -1224, 2489, 1365, 568, 19, -1322, -736, 208, -494, -454, 990, -250, 305, -575, 206, -168, -1177, 282,
     ]);
 
+    public static readonly PU16 bark_tab_m11_256_metasound_data = PU16.Of([
+        3, 3, 4, 3, 4, 4, 5, 6, 7, 9, 11, 15, 21, 30, 48, 83,
+    ]);
+
     public static readonly PS16 fcb11m = PS16.Of([
         -453, -1087, -1133, -1125, -852, -158, 1152, 3313, 1015, -444, 1085, -465, -317, -298, -471, -238, -647, 1426, -241, 149, -300, -169,
         -19, -228, 3282, -269, -1025, -1069, -1097, -1071, -539, 1303, 1111, -933, -741, -801, -553, 98, 393, 1031, -786, -729, -835, -810,
@@ -1832,6 +1840,10 @@ public partial class TwinVq
         -464, 32, 188, 4, 15, -6068, 69, 109, 219, 75, 196, -24, -84, -218, 27, 57, -97, 8, -338, -4, 358, 23, -52, -68, 552, 4023, -255, 684,
         144, 188, 100, -293, 462, 553, 9, 665, 12, -640, -5099, -158, -245, -74, -168, 263, -355, -370, -653, -163, -473, -394, -233, 750, 17,
         -31,
+    ]);
+
+    public static readonly PU16 bark_tab_l11_512_metasound_data = PU16.Of([
+        4, 4, 5, 4, 5, 4, 5, 6, 6, 6, 7, 8, 9, 10, 12, 14, 17, 21, 27, 33, 44, 58, 82, 121,
     ]);
 
     public static readonly PS16 fcb11l = PS16.Of([
@@ -2489,6 +2501,10 @@ public partial class TwinVq
         -1258, 211, 351, 316, 414, -91, -18, -202, -74, 410, -11127, 326, 261,
     ]);
 
+    public static readonly PU16 bark_tab_s16_128_metasound_data = PU16.Of([
+        2, 2, 2, 3, 3, 5, 7, 12, 25, 67,
+    ]);
+
     public static readonly PS16 fcb16s = PS16.Of([
         1260, -1427, -1400, -996, -958, -1195, 6261, 31, 967, 752, 3776, -975, -840, -707, -696, -555, 45, 1159, 4, 358, 4718, -1471, -1464,
         -1291, -1364, -934, -878, 5198, -273, 1555, -1438, -1729, -1579, -1470, -1820, -1436, -1255, -631, 4287, 4025, 1233, -684, -748, -742,
@@ -2599,6 +2615,10 @@ public partial class TwinVq
         -142, -1764, -4548, 936, -21, -683, -88, -806, -187, 28, 78, -70, -99, -2, -493, -16, 48,
     ]);
 
+    public static readonly PU16 bark_tab_m16_512_metasound_data = PU16.Of([
+        3, 3, 3, 3, 4, 3, 4, 4, 4, 5, 5, 6, 7, 8, 10, 12, 14, 18, 24, 30, 42, 59, 89, 152,
+    ]);
+
     public static readonly PS16 fcb16m = PS16.Of([
         -940, -1197, -1190, -1200, -1192, -960, -718, 610, 3300, 3253, -1515, -1689, -1798, -1798, -1793, -1764, -1616, 33, 2377, 7778, -668,
         1745, 1501, 785, -336, -823, -708, -446, -455, -812, 8862, 159, -1141, -1261, -1323, -1299, -1261, -1227, -1214, -1090, 3584, 2092,
@@ -2698,6 +2718,10 @@ public partial class TwinVq
         -2258, 77, 744, 5, 96, 3020, -269, 49, 112, -223, 186, 48, 224, 2571, 340, -129, -39, -1900, -45, 1978, -261, 223, 294, 22, -108, -58,
         109, -31, -3252, -138, -2969, -19, -133, 190, -36, 132, -136, 63, -175, 351, -76, 232, -2708, -17, -24, -130, -474, 74, -2978, 45,
         -139, -23, 227, -42, -141, 278, 81, 8, -2491, -446, 315, -64, -167, -643, -275, 100, 0, 2484, -482, -128, -144, -206,
+    ]);
+
+    public static readonly PU16 bark_tab_l16_1024_metasound_data = PU16.Of([
+        5, 5, 5, 5, 5, 5, 5, 6, 6, 7, 7, 7, 8, 9, 10, 11, 12, 14, 17, 19, 22, 27, 33, 40, 51, 64, 84, 114, 164, 257,
     ]);
 
     public static readonly PS16 fcb16l = PS16.Of([
@@ -3327,6 +3351,10 @@ public partial class TwinVq
         -455, -579, 105, 1103, -496, -1249, -248, 46, -5771, -198, -386, 736, 15, -335, -85, -624, -124, 580, -327, -102, -18, 866, 381,
     ]);
 
+    public static readonly PU16 bark_tab_s44_128_metasound_data = PU16.Of([
+        1, 2, 1, 2, 3, 4, 6, 10, 23, 76,
+    ]);
+
     public static readonly PS16 fcb22s = PS16.Of([
         9854, -479, -1163, -1147, -1316, -1137, -991, -942, 522, 739, -1042, -1306, -1040, -126, 1147, 3526, 1880, -477, -483, -328, -899,
         1063, 1243, -610, -721, -527, -372, 171, 90, 196, 6615, -1167, -1189, -1079, -954, -817, -833, 2246, 439, 1038, -1053, -1136, -938,
@@ -3446,6 +3474,10 @@ public partial class TwinVq
         -3726, 388, 548, -457, 143, -38, 402, 255, 840, -703, -154, 776, -1038,
     ]);
 
+    public static readonly PU16 bark_tab_m44_512_metasound_data = PU16.Of([
+        3, 2, 3, 3, 3, 4, 3, 5, 4, 6, 7, 8, 10, 14, 18, 25, 36, 55, 95, 208,
+    ]);
+
     public static readonly PS16 fcb22m = PS16.Of([
         11522, 868, -1444, -1572, -1674, -1745, -1844, -1616, -1723, -1508, 27, -321, -693, -597, -374, -380, 327, 209, 611, 1182, -548, 176,
         -544, -485, -341, -376, -383, 1024, 1316, -4, 192, -649, -979, -945, -802, -183, 3749, 812, -416, -527, -734, 1059, -521, 924, -462,
@@ -3554,6 +3586,10 @@ public partial class TwinVq
         -144, 194, 167, 1323, -273, -4168, 2805, -118, -8, 136, -82, -212, 53, -259, -61, 94, 214, 11, 29, -262, -69, 24, 102, 45, -31, -186,
         58, 641, 659, -172, 3628, -192, -423, 34, 3, 45, 19, 349, 117, -5, -4923, 99, -148, 180, 631, 50, -204, 641, -92, 156, -1985, 1077,
         201, 56, -405, 710, -220, -1917, -273, -234, 100,
+    ]);
+
+    public static readonly PU16 bark_tab_l22_1024_metasound_data = PU16.Of([
+        3, 4, 3, 4, 3, 4, 4, 4, 4, 4, 5, 5, 5, 6, 7, 7, 8, 9, 11, 12, 14, 16, 20, 24, 29, 36, 45, 60, 80, 113, 173, 302,
     ]);
 
     public static readonly PS16 fcb22l = PS16.Of([
@@ -4437,6 +4473,11 @@ public partial class TwinVq
         -1118, -339, 144, -700, 1303, -207, -609, -1617, -765, 839, 505, -36, -58, -2894, 226,
     ]);
 
+    public static readonly PU16 bark_tab_l44_2048_metasound_data = PU16.Of([
+        5, 6, 5, 6, 5, 6, 6, 6, 6, 6, 7, 7, 7, 8, 8, 9, 9, 10, 11, 11, 13, 14, 16, 17, 19, 22, 25, 29, 33, 39, 46, 54, 64, 79, 98, 123, 161,
+        220, 320, 512,
+    ]);
+
     public static readonly PS16 fcb44sl = PS16.Of([
         2433, -925, -1015, -1009, -875, -276, 378, 464, 694, 795, -1044, -601, -658, 257, -898, -509, -346, 2160, 694, 952, -1302, -619, 502,
         -378, -624, -178, 349, -100, 204, 546, -1450, -1127, -1302, -1297, -1051, -840, 3426, 1346, 1577, 1723, -1267, -710, -872, 448, -1023,
@@ -5207,22 +5248,22 @@ public partial class TwinVq
 
         public static readonly TwinVQModeTab metasound_mode0808s = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s8s_64, bark_env_size = 10, bark_cb = fcb8ss, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb0808ss0, cb1 = cb0808ss1, cb_len_read = 18 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m8s_256, bark_env_size = 20, bark_cb = fcb8sm, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb0808sm0, cb1 = cb0808sm1, cb_len_read = 16 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l8s_512, bark_env_size = 30, bark_cb = fcb8sl, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb0808sl0, cb1 = cb0808sl1, cb_len_read = 17 }]), size = 512, n_lsp = 12, lspcodebook = ff_metasound_lsp8, lsp_bit0 = 1, lsp_bit1 = 5, lsp_bit2 = 3, lsp_split = 3, ppc_shape_cb = shape8s, ppc_period_bit = 8, ppc_shape_bit = 28, ppc_shape_len = 20, pgain_bit = 6, peak_per2wid = 200 };
 
-        public static readonly TwinVQModeTab metasound_mode1110 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s11_64, bark_env_size = 8, bark_cb = fcb11s, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb1110s0, cb1 = cb1110s1, cb_len_read = 21 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m11_256, bark_env_size = 16, bark_cb = fcb11m, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb1110m0, cb1 = cb1110m1, cb_len_read = 18 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l11_512, bark_env_size = 24, bark_cb = fcb11l, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb1110l0, cb1 = cb1110l1, cb_len_read = 19 }]), size = 512, n_lsp = 16, lspcodebook = ff_metasound_lsp11, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape11, ppc_period_bit = 9, ppc_shape_bit = 28, ppc_shape_len = 20, pgain_bit = 7, peak_per2wid = 200 };
+        public static readonly TwinVQModeTab metasound_mode1110 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s11_64_metasound_data, bark_env_size = 8, bark_cb = fcb11s, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb1110s0, cb1 = cb1110s1, cb_len_read = 21 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m11_256_metasound_data, bark_env_size = 16, bark_cb = fcb11m, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb1110m0, cb1 = cb1110m1, cb_len_read = 18 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l11_512_metasound_data, bark_env_size = 24, bark_cb = fcb11l, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb1110l0, cb1 = cb1110l1, cb_len_read = 19 }]), size = 512, n_lsp = 16, lspcodebook = ff_metasound_lsp11, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape11, ppc_period_bit = 9, ppc_shape_bit = 28, ppc_shape_len = 20, pgain_bit = 7, peak_per2wid = 200 };
 
         public static readonly TwinVQModeTab metasound_mode1110s = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s11s_64, bark_env_size = 10, bark_cb = fcb11ss, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb1110ss0, cb1 = cb1110ss1, cb_len_read = 21 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m11s_256, bark_env_size = 20, bark_cb = fcb11sm, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb1110sm0, cb1 = cb1110sm1, cb_len_read = 18 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l11s_512, bark_env_size = 30, bark_cb = fcb11sl, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb1110sl0, cb1 = cb1110sl1, cb_len_read = 20 }]), size = 512, n_lsp = 16, lspcodebook = ff_metasound_lsp11, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape11s, ppc_period_bit = 9, ppc_shape_bit = 36, ppc_shape_len = 30, pgain_bit = 7, peak_per2wid = 200 };
 
-        public static readonly TwinVQModeTab metasound_mode1616 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s16_128, bark_env_size = 10, bark_cb = fcb16s, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb1616s0, cb1 = cb1616s1, cb_len_read = 16 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m16_512, bark_env_size = 24, bark_cb = fcb16m, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb1616m0, cb1 = cb1616m1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l16_1024, bark_env_size = 30, bark_cb = fcb16l, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb1616l0, cb1 = cb1616l1, cb_len_read = 16 }]), size = 1024, n_lsp = 16, lspcodebook = ff_metasound_lsp16, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape16, ppc_period_bit = 9, ppc_shape_bit = 28, ppc_shape_len = 30, pgain_bit = 7, peak_per2wid = 200 };
+        public static readonly TwinVQModeTab metasound_mode1616 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s16_128_metasound_data, bark_env_size = 10, bark_cb = fcb16s, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb1616s0, cb1 = cb1616s1, cb_len_read = 16 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m16_512_metasound_data, bark_env_size = 24, bark_cb = fcb16m, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb1616m0, cb1 = cb1616m1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l16_1024_metasound_data, bark_env_size = 30, bark_cb = fcb16l, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb1616l0, cb1 = cb1616l1, cb_len_read = 16 }]), size = 1024, n_lsp = 16, lspcodebook = ff_metasound_lsp16, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape16, ppc_period_bit = 9, ppc_shape_bit = 28, ppc_shape_len = 30, pgain_bit = 7, peak_per2wid = 200 };
 
         public static readonly TwinVQModeTab metasound_mode1616s = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s16s_128, bark_env_size = 10, bark_cb = fcb16ss, bark_n_coef = 1, bark_n_bit = 5, cb0 = cb1616ss0, cb1 = cb1616ss1, cb_len_read = 16 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m16s_512, bark_env_size = 20, bark_cb = fcb16sm, bark_n_coef = 2, bark_n_bit = 5, cb0 = cb1616sm0, cb1 = cb1616sm1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l16s_1024, bark_env_size = 30, bark_cb = fcb16sl, bark_n_coef = 3, bark_n_bit = 6, cb0 = cb1616sl0, cb1 = cb1616sl1, cb_len_read = 16 }]), size = 1024, n_lsp = 16, lspcodebook = ff_metasound_lsp16, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape16s, ppc_period_bit = 9, ppc_shape_bit = 56, ppc_shape_len = 60, pgain_bit = 7, peak_per2wid = 200 };
 
-        public static readonly TwinVQModeTab metasound_mode2224 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s44_128, bark_env_size = 10, bark_cb = fcb22s, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb2224s0, cb1 = cb2224s1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m44_512, bark_env_size = 20, bark_cb = fcb22m, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb2224m0, cb1 = cb2224m1, cb_len_read = 14 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l22_1024, bark_env_size = 32, bark_cb = fcb22l, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb2224l0, cb1 = cb2224l1, cb_len_read = 15 }]), size = 1024, n_lsp = 16, lspcodebook = ff_metasound_lsp22, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape22, ppc_period_bit = 9, ppc_shape_bit = 56, ppc_shape_len = 36, pgain_bit = 7, peak_per2wid = 200 };
+        public static readonly TwinVQModeTab metasound_mode2224 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s44_128_metasound_data, bark_env_size = 10, bark_cb = fcb22s, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb2224s0, cb1 = cb2224s1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m44_512_metasound_data, bark_env_size = 20, bark_cb = fcb22m, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb2224m0, cb1 = cb2224m1, cb_len_read = 14 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l22_1024_metasound_data, bark_env_size = 32, bark_cb = fcb22l, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb2224l0, cb1 = cb2224l1, cb_len_read = 15 }]), size = 1024, n_lsp = 16, lspcodebook = ff_metasound_lsp22, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape22, ppc_period_bit = 9, ppc_shape_bit = 56, ppc_shape_len = 36, pgain_bit = 7, peak_per2wid = 200 };
 
         public static readonly TwinVQModeTab metasound_mode2224s = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 8, bark_tab = bark_tab_s22s_128, bark_env_size = 10, bark_cb = fcb22ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb2224ss0, cb1 = cb2224ss1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 2, bark_tab = bark_tab_m22s_512, bark_env_size = 20, bark_cb = fcb22sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb2224sm0, cb1 = cb2224sm1, cb_len_read = 14 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l22s_1024, bark_env_size = 32, bark_cb = fcb22sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb2224sl0, cb1 = cb2224sl1, cb_len_read = 15 }]), size = 1024, n_lsp = 16, lspcodebook = ff_metasound_lsp22, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 3, ppc_shape_cb = shape22s, ppc_period_bit = 9, ppc_shape_bit = 56, ppc_shape_len = 36, pgain_bit = 7, peak_per2wid = 200 };
 
-        public static readonly TwinVQModeTab metasound_mode4432 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 16, bark_tab = bark_tab_s44_128, bark_env_size = 10, bark_cb = fcb44ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb4432s0, cb1 = cb4432s1, cb_len_read = 23 }, new TwinVQFrameMode { sub = 4, bark_tab = bark_tab_m44_512, bark_env_size = 20, bark_cb = fcb44sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb4432m0, cb1 = cb4432m1, cb_len_read = 21 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l44_2048, bark_env_size = 40, bark_cb = fcb44sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb4432l0, cb1 = cb4432l1, cb_len_read = 22 }]), size = 2048, n_lsp = 20, lspcodebook = ff_metasound_lsp44, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 4, ppc_shape_cb = shape44s, ppc_period_bit = 9, ppc_shape_bit = 84, ppc_shape_len = 54, pgain_bit = 7, peak_per2wid = 200 };
+        public static readonly TwinVQModeTab metasound_mode4432 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 16, bark_tab = bark_tab_s44_128_metasound_data, bark_env_size = 10, bark_cb = fcb44ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb4432s0, cb1 = cb4432s1, cb_len_read = 23 }, new TwinVQFrameMode { sub = 4, bark_tab = bark_tab_m44_512_metasound_data, bark_env_size = 20, bark_cb = fcb44sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb4432m0, cb1 = cb4432m1, cb_len_read = 21 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l44_2048_metasound_data, bark_env_size = 40, bark_cb = fcb44sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb4432l0, cb1 = cb4432l1, cb_len_read = 22 }]), size = 2048, n_lsp = 20, lspcodebook = ff_metasound_lsp44, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 4, ppc_shape_cb = shape44s, ppc_period_bit = 9, ppc_shape_bit = 84, ppc_shape_len = 54, pgain_bit = 7, peak_per2wid = 200 };
 
-        public static readonly TwinVQModeTab metasound_mode4440 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 16, bark_tab = bark_tab_s44_128, bark_env_size = 10, bark_cb = fcb44ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb4440ss0, cb1 = cb4440ss1, cb_len_read = 18 }, new TwinVQFrameMode { sub = 4, bark_tab = bark_tab_m44_512, bark_env_size = 20, bark_cb = fcb44sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb4440sm0, cb1 = cb4440sm1, cb_len_read = 17 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l44_2048, bark_env_size = 40, bark_cb = fcb44sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb4440sl0, cb1 = cb4440sl1, cb_len_read = 17 }]), size = 2048, n_lsp = 20, lspcodebook = ff_metasound_lsp44, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 4, ppc_shape_cb = shape44s, ppc_period_bit = 9, ppc_shape_bit = 84, ppc_shape_len = 54, pgain_bit = 7, peak_per2wid = 200 };
+        public static readonly TwinVQModeTab metasound_mode4440 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 16, bark_tab = bark_tab_s44_128_metasound_data, bark_env_size = 10, bark_cb = fcb44ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb4440ss0, cb1 = cb4440ss1, cb_len_read = 18 }, new TwinVQFrameMode { sub = 4, bark_tab = bark_tab_m44_512_metasound_data, bark_env_size = 20, bark_cb = fcb44sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb4440sm0, cb1 = cb4440sm1, cb_len_read = 17 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l44_2048_metasound_data, bark_env_size = 40, bark_cb = fcb44sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb4440sl0, cb1 = cb4440sl1, cb_len_read = 17 }]), size = 2048, n_lsp = 20, lspcodebook = ff_metasound_lsp44, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 4, ppc_shape_cb = shape44s, ppc_period_bit = 9, ppc_shape_bit = 84, ppc_shape_len = 54, pgain_bit = 7, peak_per2wid = 200 };
 
-        public static readonly TwinVQModeTab metasound_mode4448 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 16, bark_tab = bark_tab_s44_128, bark_env_size = 10, bark_cb = fcb44ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb4448ss0, cb1 = cb4448ss1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 4, bark_tab = bark_tab_m44_512, bark_env_size = 20, bark_cb = fcb44sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb4448sm0, cb1 = cb4448sm1, cb_len_read = 14 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l44_2048, bark_env_size = 40, bark_cb = fcb44sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb4448sl0, cb1 = cb4448sl1, cb_len_read = 14 }]), size = 2048, n_lsp = 20, lspcodebook = ff_metasound_lsp44, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 4, ppc_shape_cb = shape44s, ppc_period_bit = 9, ppc_shape_bit = 84, ppc_shape_len = 54, pgain_bit = 7, peak_per2wid = 200 };
+        public static readonly TwinVQModeTab metasound_mode4448 = new TwinVQModeTab { fmode = SPtr<TwinVQFrameMode>.Of([new TwinVQFrameMode { sub = 16, bark_tab = bark_tab_s44_128_metasound_data, bark_env_size = 10, bark_cb = fcb44ss, bark_n_coef = 1, bark_n_bit = 6, cb0 = cb4448ss0, cb1 = cb4448ss1, cb_len_read = 15 }, new TwinVQFrameMode { sub = 4, bark_tab = bark_tab_m44_512_metasound_data, bark_env_size = 20, bark_cb = fcb44sm, bark_n_coef = 2, bark_n_bit = 6, cb0 = cb4448sm0, cb1 = cb4448sm1, cb_len_read = 14 }, new TwinVQFrameMode { sub = 1, bark_tab = bark_tab_l44_2048_metasound_data, bark_env_size = 40, bark_cb = fcb44sl, bark_n_coef = 4, bark_n_bit = 6, cb0 = cb4448sl0, cb1 = cb4448sl1, cb_len_read = 14 }]), size = 2048, n_lsp = 20, lspcodebook = ff_metasound_lsp44, lsp_bit0 = 1, lsp_bit1 = 6, lsp_bit2 = 4, lsp_split = 4, ppc_shape_cb = shape44s, ppc_period_bit = 9, ppc_shape_bit = 84, ppc_shape_len = 54, pgain_bit = 7, peak_per2wid = 200 };
     }
 }

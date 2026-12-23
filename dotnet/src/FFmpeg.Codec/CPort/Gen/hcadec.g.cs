@@ -196,7 +196,13 @@ public partial class Hca : Dsp
     public void init_flush(AVCodecContext avctx)
     {
         HCAContext c = As<HCAContext>(avctx.priv_data);
+        av_tx_fn fn = c.tx_fn;
+        AVTXContext tx = c.tx_ctx;
+        AVFloatDSPContext f = c.fdsp;
         c.Clear();
+        c.tx_fn = fn;
+        c.tx_ctx = tx;
+        c.fdsp = f;
     }
 
     public sealed class HCAContext : ICStruct<HCAContext>
