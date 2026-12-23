@@ -40,6 +40,13 @@ int main(void)
     printf("    /// <summary>ff_dnxhd_get_cid_table.</summary>\n    private static DnxhdCid? Load(uint cid) => cid switch\n    {\n");
     for (int i = 0; i < n; i++) printf("%s", lines[i]);
     printf("        _ => null,\n    };\n");
-    printf("}\n");
+    printf("\n    /// <summary>dnxhd_cid_table in C order: id, width, height, flags (1 interlaced, 2 MBAFF, 4 4:4:4), bit depth, 5 bit rates in Mbit/s.</summary>\n    internal static ReadOnlySpan<ushort> Variants =>\n    [\n");
+    for (int i = 0; i < n; i++) {
+        const CIDEntry *c = &dnxhd_cid_table[i];
+        printf("        %d, %d, %d, %d, %d,", c->cid, c->width, c->height, c->flags, c->bit_depth);
+        for (int j = 0; j < 5; j++) printf(" %d,", c->bit_rates[j]);
+        printf("\n");
+    }
+    printf("    ];\n}\n");
     return 0;
 }

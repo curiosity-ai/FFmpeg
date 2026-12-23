@@ -154,7 +154,7 @@ internal abstract partial class MpvEnc : Encoder
             if (v < min || v > max) throw Invalid($"Invalid matrix value {v}, must be in [{min}, {max}]");
     }
 
-    private void InitTransforms()
+    protected void InitTransforms()
     {
         (IdctAlgo, PermTranspose) = Opt.IdctAlgo switch
         {

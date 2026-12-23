@@ -18,6 +18,11 @@ internal sealed class DnxhdCid
     public readonly int[] Run = new int[1024];
     public readonly Vlc LongAc;
     private readonly byte[] _dcCodes, _dcBits;
+    /// <summary>The codes as in C, for the encoder.</summary>
+    public readonly ushort[] AcCodes, RunCodes;
+    public readonly byte[] AcLengths, RunLengths, Runs;
+    public ReadOnlySpan<byte> DcCodes => _dcCodes;
+    public ReadOnlySpan<byte> DcLengths => _dcBits;
     private Vlc? _dc8, _dc10;
 
     public DnxhdCid(int id, int width, int height, int frameSize, int codingUnitSize, int bitDepth, int indexBits, int eobIndex, int scaleNum, int scaleDen,
@@ -28,6 +33,7 @@ internal sealed class DnxhdCid
         (ScaleNum, ScaleDen) = (scaleNum, scaleDen);
         (LumaWeight, ChromaWeight, AcInfo) = (lumaWeight.ToArray(), chromaWeight.ToArray(), acInfo.ToArray());
         (_dcCodes, _dcBits) = (dcCodes.ToArray(), dcBits.ToArray());
+        (AcCodes, AcLengths, RunCodes, RunLengths, Runs) = (acCodes.ToArray(), acBits.ToArray(), runCodes.ToArray(), runBits.ToArray(), run.ToArray());
 
         Ac.AsSpan().Fill(LongCode << 8);
         for (int i = 0; i < acBits.Length; i++)

@@ -35,5 +35,6 @@ static partial class Registration
         CodecRegistry.Add(new EncoderInfo("mjpeg", CodecId.Mjpeg, static (p, t, o) => Start(new MjpegEncoder(p, t, o)), MjpegEncoder.Formats) { ColorRangesFor = o => new MpvOptions(new(o)).Strict > -1 ? full : any });
         CodecRegistry.Add(new EncoderInfo("amv", CodecId.Amv, static (p, t, o) => Start(new MjpegEncoder(p, t, o)), [PixelFormat.Yuvj420p]) { ColorRanges = full });
         CodecRegistry.Add(new EncoderInfo("ljpeg", CodecId.Ljpeg, static (p, t, o) => new LjpegEncoder(p, t, o), LjpegEncoder.Formats) { ColorRanges = any });
+        CodecRegistry.Add(new EncoderInfo("dnxhd", CodecId.Dnxhd, static (p, t, o) => new DnxhdEncoder(p, t, o), [PixelFormat.Yuv422p, PixelFormat.Yuv422p10le, PixelFormat.Yuv444p10le, PixelFormat.Gbrp10le]) { ColorRanges = limited });
     }
 }
