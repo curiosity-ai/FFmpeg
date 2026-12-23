@@ -46,6 +46,8 @@ public abstract class WavMuxerBase : Muxer
 
 public sealed class WavMuxer : WavMuxerBase
 {
+    public override bool TsNegative => false;
+
     public override bool TsNonStrict => true;
     private int _rf64, _peak, _peakBlock, _peakFormat, _peakPpv, _peakBps, _peakBlockPos, _peakChannel;
     private bool _bext;
@@ -274,6 +276,8 @@ public sealed class WavMuxer : WavMuxerBase
 /// <summary>Sony Wave64.</summary>
 public sealed class W64Muxer : WavMuxerBase
 {
+    public override bool TsNegative => false;
+
     public override bool TsNonStrict => true;
     private long Start(ReadOnlySpan<byte> guid)
     {

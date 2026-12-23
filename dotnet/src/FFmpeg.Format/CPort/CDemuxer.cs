@@ -169,7 +169,7 @@ public sealed class CMuxer(FFOutputFormat f) : Muxer
     private bool _open;
 
     public override bool TsNonStrict => (f.p.flags & 0x20000) != 0;
-    public override bool TsNegative => (f.p.flags & 0x40000) != 0;
+    public override bool TsNegative => (f.p.flags & (0x40000 | 0x80)) != 0;
     public override bool NoDimensions => (f.p.flags & 0x800) != 0;
 
     public override PacketFilter? CheckBitstream(MediaStream st, Packet pkt, out bool done) { done = true; return _s.streams[st.Index].Filter; }

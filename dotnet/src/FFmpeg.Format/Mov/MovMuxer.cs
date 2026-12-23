@@ -95,7 +95,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     private DynBuffer? _mdat;
     private FFmpegException? _flushError;
 
-    public override bool TsNegative => _mode != Mode.F4v;
+    public override bool TsNegative => _mode is not (Mode.F4v or Mode.Avif);
 
     private bool Has(MovFlags f) => (_flags & f) != 0;
 
