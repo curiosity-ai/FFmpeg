@@ -230,6 +230,7 @@ public abstract partial class CLib
     public static int put_bytes_output(PutBitContext s) => s.buf_ptr.O - s.buf.O;
     public static int put_bytes_count(PutBitContext s, int up) => s.buf_ptr.O - s.buf.O + ((64 - s.bit_left + (up != 0 ? 7 : 0)) >> 3);
     public static PU8 put_bits_ptr(PutBitContext s) => s.buf_ptr;
+    public static void put_bits_assume_flushed(PutBitContext pb) { }
     public static void flush_put_bits(PutBitContext s)
     {
         if (s.le != 0)

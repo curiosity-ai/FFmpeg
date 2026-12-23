@@ -208,6 +208,7 @@ public abstract partial class CLib
         for (int i = 0; i < v.Length; i++) p[i] = v[i];
     }
 
+    public static long llabs(long v) => v < 0 ? -v : v;
     /// <summary>av_lfg_init</summary>
     public static void av_lfg_init(AVLFG c, uint seed)
     {
@@ -222,6 +223,20 @@ public abstract partial class CLib
         c.index = 0;
     }
     public static uint av_lfg_get(AVLFG c) { uint a = c.state[c.index & 63] = c.state[(c.index - 24) & 63] + c.state[(c.index - 55) & 63]; c.index++; return a; }
+
+    public static int av_lfg_init_from_data(AVLFG c, PU8 data, uint length)
+    {
+        c.index = 0;
+        var t = av_crc_get_table(4);
+        uint crc = 1, beg = 0;
+        for (uint s = 0; s < 64; s++)
+        {
+            uint end = (s + 1) * length / 64;
+            c.state[(int)s] = crc = av_crc(t, crc, data + (int)beg, end - beg);
+            beg = end;
+        }
+        return 0;
+    }
 
     private static readonly PU32[] s_crc = new PU32[8];
     /// <summary>av_crc_get_table; the tables hold byte-swapped values, except the _LE ones.</summary>

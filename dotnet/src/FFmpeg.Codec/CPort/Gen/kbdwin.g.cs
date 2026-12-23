@@ -6,45 +6,9 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class DolbyE : Dsp
+public partial class KbdBase : Dsp
 {
-    public const int AVERROR_PATCHWELCOME = -1163346256;
-    public const int AVERROR_UNKNOWN = -1313558101;
-    public const int AVMEDIA_TYPE_AUDIO = 1;
-    public const int AV_CHANNEL_ORDER_NATIVE = 1;
-    public const int AV_CHANNEL_ORDER_UNSPEC = 0;
-    public const int AV_CHAN_BACK_CENTER = 8;
-    public const int AV_CHAN_BACK_LEFT = 4;
-    public const int AV_CHAN_BACK_RIGHT = 5;
-    public const int AV_CHAN_FRONT_CENTER = 2;
-    public const int AV_CHAN_LOW_FREQUENCY = 3;
-    public const int AV_CHAN_SIDE_LEFT = 9;
-    public const int AV_CHAN_SIDE_RIGHT = 10;
-    public const int AV_CH_LAYOUT_STEREO = 3;
-    public const int AV_CODEC_CAP_CHANNEL_CONF = 1024;
-    public const int AV_CODEC_CAP_DR1 = 2;
-    public const int AV_CODEC_ID_DOLBY_E = 86100;
-    public const int AV_SAMPLE_FMT_FLTP = 8;
-    public const int AV_TX_FLOAT_MDCT = 1;
-    public const int CHANNEL_ORDER_CODED = 1;
-    public const int CHANNEL_ORDER_DEFAULT = 0;
-    public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public const int INT_MIN = -2147483648;
-    public const int MIN_MANTISSAS = 800;
     private PF64 kbd_window_init_temp = PF64.New(513);
-    private PutBitContext ff_dolby_e_convert_input_pb = new PutBitContext();
-    private PS32 unbias_exponents_mstr_exp = PS32.New(2);
-    private PS32 unbias_exponents_bias_exp = PS32.New(50);
-    private PS32 calc_lowcomp_lwc_val = PS32.New(17);
-    private PS32 bit_allocate_msk_val = PS32.New(50);
-    private PS32 bit_allocate_psd_val = PS32.New(50);
-    private PS32 parse_bit_alloc_bap_strategy = PS32.New(8);
-    private PS32 parse_bit_alloc_fg_spc = PS32.New(8);
-    private PS32 parse_bit_alloc_fg_ofs = PS32.New(8);
-    private PS32 parse_bit_alloc_msk_mod = PS32.New(8);
-    private PS32 parse_mantissas_values = PS32.New(100);
-    private PF32 transform_buffer = PF32.New(2048);
-    private PF32 transform_result = PF32.New(1152);
 
     public void ff_kbd_window_init(PF32 window, float alpha, int n)
     {

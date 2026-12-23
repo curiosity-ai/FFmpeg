@@ -152,6 +152,8 @@ public sealed class CDecoder : Decoder
         if (_audio)
         {
             (f.SampleFormat, f.SampleCount, f.SampleRate, f.ChannelLayout) = ((SampleFormat)a.format, a.nb_samples, a.sample_rate, Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || a.ch_layout.nb_channels != Par.ChannelLayout.Channels ? a.ch_layout.Layout : Par.ChannelLayout);
+            if (a.Side is not null) (f.SideData ??= new(2)).AddRange(a.Side);
+            if (a.Downmix is not null) (f.SideData ??= new(2)).Add(a.Downmix.ToSideData());
             int planes = f.SampleFormat.IsPlanar ? a.ch_layout.nb_channels : 1;
             for (int i = 0; i < planes; i++) f.SetPlane(i, new() { Buffer = a.Buffers[i]!.AddRef(), Offset = a.data[i].O, Stride = a.linesize[0] });
         }
@@ -288,6 +290,7 @@ public sealed class CEncoder : Encoder
             case "keyint_min": c.keyint_min = int.Parse(v); break;
             case "trellis": c.trellis = int.Parse(v); break;
             case "compression_level": c.compression_level = int.Parse(v); break;
+            case "audio_service_type": c.audio_service_type = int.TryParse(v, out int st) ? st : Math.Max(0, Array.IndexOf(["ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka"], v)); break;
             case "bf": c.max_b_frames = int.Parse(v); break;
             case "strict": c.strict_std_compliance = v switch { "experimental" => -2, "unofficial" => -1, "normal" => 0, _ => int.TryParse(v, out int s) ? s : 0 }; break;
         }

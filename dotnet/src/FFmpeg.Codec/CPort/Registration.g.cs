@@ -296,6 +296,8 @@ internal static partial class Registration
 
     static partial void RegisterMiscAudioC()
     {
+        CDecoder.Add(Ac3Fixed.ff_ac3_fixed_decoder);
+        CEncoder.Add(Ac3EncFixed.ff_ac3_fixed_encoder);
         CDecoder.Add(Als.ff_als_decoder);
         CDecoder.Add(Aptx.ff_aptx_decoder);
         CDecoder.Add(Aptx.ff_aptx_hd_decoder);

@@ -1182,8 +1182,11 @@ class Tr:
         """AVClass.option: the table is emitted as AVOption[]."""
         s = strip(v)
         if s['kind'] != 'UnaryOperator': return []
-        cl = self.tu.top.get(strip(s['inner'][0])['referencedDecl']['name'])
-        if not cl: return []
+        name = strip(s['inner'][0])['referencedDecl']['name']
+        cl = self.tu.top.get(name)
+        if not cl or 'init' not in cl: # the class is in another file of the module
+            o = next((t for t in self.m.trs if 'init' in t.tu.top.get(name, ())), None)
+            return o.options(v) if o and o is not self else []
         il = next((c for c in cl.get('inner', []) if c['kind'] == 'InitListExpr'), None)
         if il is None: return []
         o = next((strip(c) for c in il['inner'] if strip(c)['kind'] == 'DeclRefExpr' and strip(c)['referencedDecl']['name'] != 'av_default_item_name' and strip(c)['referencedDecl']['kind'] == 'VarDecl'), None)
@@ -1562,22 +1565,24 @@ class Tr:
         out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []
         if first: out.append(f'        public object First => {cid(fs[0][0])};')
         if union or any(c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner']) for c in n.get('inner', [])):
-            uf = fs if union else [f for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' for f in self.tu.fieldlist(c['name'])]
-            if all(scalar(flat(t)[0]) for _, t in uf):
-                size = max(self.sizeof(t) for _, t in uf)
-                out.append(f'        private PU8 _mem = PU8.New({size});'); copy.append(f'memcpy(_mem, o._mem, {size});'); clear.append(f'memset(_mem, 0, {size});')
-                for f, t in uf:
-                    e = flat(t)[0]
-                    if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)} => _mem.{pnum(e)[1:]}();')
-                    else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => _mem.{pnum(t)[1:]}().V; set {{ var p = _mem.{pnum(t)[1:]}(); p.V = value; }} }}')
-                fs = [f for f in fs if f not in uf]
-            elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
-                f0, t0 = uf[0]
-                for f, t in uf[1:]:
-                    a, b = pnum(t0[1] if t0[1] != VOID else ('int', 8, False))[1:], pnum(t[1] if t[1] != VOID else ('int', 8, False))[1:]
-                    out.append(f'        public {self.cs(t)} {cid(f)} {{ get => {cid(f0)}' + (f'.{b}()' if a != b else '') + f'; set => {cid(f0)} = value' + (f'.{a}()' if a != b else '') + '; }')
-                fs = [f for f in fs if f not in uf[1:]]
-            else: m.warn.append(f'union {name} has members that are not numbers: they do not overlap')
+            groups = [fs] if union else [self.tu.fieldlist(c['name']) for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner'])]
+            for g, uf in enumerate(groups):
+                mem = '_mem' if g == 0 else f'_mem{g + 1}'
+                if all(scalar(flat(t)[0]) for _, t in uf):
+                    size = max(self.sizeof(t) for _, t in uf)
+                    out.append(f'        private PU8 {mem} = PU8.New({size});'); copy.append(f'memcpy({mem}, o.{mem}, {size});'); clear.append(f'memset({mem}, 0, {size});')
+                    for f, t in uf:
+                        e = flat(t)[0]
+                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)} => {mem}.{pnum(e)[1:]}();')
+                        else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => {mem}.{pnum(t)[1:]}().V; set {{ var p = {mem}.{pnum(t)[1:]}(); p.V = value; }} }}')
+                    fs = [f for f in fs if f not in uf]
+                elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
+                    f0, t0 = uf[0]
+                    for f, t in uf[1:]:
+                        a, b = pnum(t0[1] if t0[1] != VOID else ('int', 8, False))[1:], pnum(t[1] if t[1] != VOID else ('int', 8, False))[1:]
+                        out.append(f'        public {self.cs(t)} {cid(f)} {{ get => {cid(f0)}' + (f'.{b}()' if a != b else '') + f'; set => {cid(f0)} = value' + (f'.{a}()' if a != b else '') + '; }')
+                    fs = [f for f in fs if f not in uf[1:]]
+                else: m.warn.append(f'union {name} has members that are not numbers: they do not overlap')
         for f, t in fs:
             f2 = cid(f); rep = m.reps.get(('f', name, f)); e, cnt = flat(t)
             if rep == 'box':
@@ -1699,12 +1704,13 @@ def build(name, done):
     for tr in trs:
         tu = tr.tu; byname = {d['name']: d for d in tu.fdefs}
         reach = [d for d in tu.fdefs if not d.get('hdr')]; got = {d['name'] for d in reach}
-        for d in reach:
-            def v(x, p):
-                if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl':
-                    q = byname.get(x['referencedDecl']['name'])
-                    if q is not None and q['name'] not in got: got.add(q['name']); reach.append(q)
-            walk(d, v)
+        def v(x, p):
+            if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl':
+                q = byname.get(x['referencedDecl']['name'])
+                if q is not None and q['name'] not in got: got.add(q['name']); reach.append(q)
+        for d in tu.top.values(): # codec descriptions that point to functions of an included .c file
+            if d['kind'] == 'VarDecl' and d.get('L') and d['L'][0] == tu.main: walk(d, v)
+        for d in reach: walk(d, v)
         tu.fdefs = reach
         for d in reach:
             k = tr.fkey(d['name']); m.fnames.add(k)
@@ -1809,7 +1815,7 @@ def build(name, done):
             seen.add(x); st += calls.get(x, ())
         return False
     m.recursive = {f for f in calls if reaches(f)}
-    m.ctxrecs = set()
+    m.ctxrecs = set(); m.trs = trs
     for tr in trs:
         def pd(n, p):
             if n['kind'] in ('ImplicitCastExpr', 'CStyleCastExpr') and n.get('castKind') == 'BitCast' and strip(n)['kind'] == 'MemberExpr' and strip(n).get('name') == 'priv_data':

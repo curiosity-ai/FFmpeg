@@ -31,7 +31,7 @@ _MISC = {
     'Aptx': dict(src=c('aptx', 'aptxdec', 'aptxenc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
     'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc', 'dstdec')),
-    'DolbyE': dict(src=c('kbdwin', 'dolby_e_parse', 'dolby_e')),
+    'DolbyE': dict(src=c('dolby_e_parse', 'dolby_e'), base='KbdBase'),
     'Hca': dict(src=c('hcadec')),
     'On2Avc': dict(src=c('on2avcdata', 'on2avc')),
     'S302m': dict(src=c('s302m')),
@@ -253,3 +253,19 @@ patch('Aptx', {'for (c = &channels[NB_CHANNELS-1]; c >= channels; c--)\n        
     'min = &c->quantize[map[i]];\n': 'min = &c->quantize[map[i]];\n        }\n'})
 # The generator clears the whole structure for a memset of its first part.
 patch('Hca', {'    memset(c, 0, offsetof(HCAContext, tx_fn));': '    av_tx_fn fn = c->tx_fn; AVTXContext *tx = c->tx_ctx; AVFloatDSPContext *f = c->fdsp;\n    memset(c, 0, sizeof(*c));\n    c->tx_fn = fn; c->tx_ctx = tx; c->fdsp = f;'})
+MODULES['KbdBase'] = dict(src=c('kbdwin'))
+MODULES['Ac3Base'] = dict(src=['libavutil/fixed_dsp.c'] + c('ac3', 'ac3dsp', 'ac3tab', 'eac3_data', 'ac3_channel_layout_tab'), base='KbdBase', skip=['ff_ac3dsp_downmix'])
+MODULES['Ac3Fixed'] = dict(src=c('ac3_parser', 'ac3dec_data', 'ac3dec_fixed'), base='Ac3Base', hook='MiscAudioC', hide=['ff_ac3_parser'], skip=['ac3_parse_init'],
+    patch={'const FFCodecParser ff_ac3_parser': '#if 0\nconst FFCodecParser ff_ac3_parser', '    .close          = ff_parse_close,\n};': '    .close          = ff_parse_close,\n};\n#endif'},
+    incpatch={'libavcodec/ac3dec.c': {'    memset(&s->frame_type, 0, sizeof(*s) - offsetof(AC3DecodeContext, frame_type));': '    c2cs_flush(s);', 'static av_cold void ac3_decode_flush': 'void c2cs_flush(AC3DecodeContext *s);\nstatic av_cold void ac3_decode_flush'}})
+MODULES['Ac3EncFixed'] = dict(src=c('eac3enc', 'ac3enc', 'ac3enc_fixed'), base='Ac3Base', hook='MiscAudioC', hide=['ff_eac3_encoder'], skip=['ff_eac3_encode_init'],
+    incpatch={'libavcodec/ac3enc.h': {'#include "me_cmp.h"': '', '    MECmpContext mecc;\n': ''}},
+    patch={'#define AC3ENC_FLOAT 1': '#define AC3ENC_FLOAT 0', 'ff_ac3_float_encode_init(avctx)': '0', '#define OFFSET(param) offsetof(AC3EncodeContext, options.param)\n': '', ' OFFSET(': ' offsetof(AC3EncodeContext, options.', '#include "me_cmp.h"': """
+static int c2cs_sad16(const uint8_t *a, const uint8_t *b)
+{
+    int sum = 0;
+    for (int i = 0; i < 256; i++)
+        sum += abs(a[i] - b[i]);
+    return sum;
+}
+""", 's->mecc.sad[0](NULL, exp, exp - AC3_MAX_COEFS, 16, 16)': 'c2cs_sad16(exp, exp - AC3_MAX_COEFS)', 'ff_me_cmp_init(&s->mecc, avctx);': ''})

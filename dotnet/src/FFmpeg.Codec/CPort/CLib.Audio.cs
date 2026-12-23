@@ -112,6 +112,14 @@ public sealed class AudioDSPContext
     public void vector_clipf(PF32 d, PF32 s, int n, float min, float max) { for (int i = 0; i < n; i++) d[i] = s[i] > min ? s[i] < max ? s[i] : max : min; }
 }
 
+/// <summary>AVDownmixInfo: becomes side data when the frame leaves the decoder.</summary>
+public sealed class AVDownmixInfo
+{
+    public int preferred_downmix_type;
+    public double center_mix_level, center_mix_level_ltrt, surround_mix_level, surround_mix_level_ltrt, lfe_mix_level;
+    internal Util.SideData ToSideData() => new Util.DownmixInfo((Util.DownmixType)preferred_downmix_type, center_mix_level, center_mix_level_ltrt, surround_mix_level, surround_mix_level_ltrt, lfe_mix_level).ToSideData();
+}
+
 /// <summary>AudioFrameQueue on the queue of the port.</summary>
 public sealed class AudioFrameQueue
 {
@@ -120,6 +128,9 @@ public sealed class AudioFrameQueue
     public void Clear() => Q = null;
     public void CopyFrom(AudioFrameQueue o) => Q = o.Q;
     public int remaining_samples => Q?.RemainingSamples ?? 0;
+    /// <summary>Not zero once a frame was added.</summary>
+    public int frame_alloc => Q is { Used: true } ? 1 : 0;
+    public int frame_count => frame_alloc;
 }
 
 /// <summary>SwrContext for DSD to planar float PCM only.</summary>
@@ -260,6 +271,26 @@ public abstract partial class CLib
         for (int i = 0; i < channels; i++) data[i] = buf + i * (size / channels);
         return size;
     }
+    public static int av_samples_alloc(SPtr<PU8> data, object? linesize, int channels, int n, int fmt, int align)
+    {
+        var f = (SampleFormat)fmt;
+        if (!f.IsPlanar) { data[0] = PU8.New(n * channels * f.BytesPerSample); return 0; }
+        for (int i = 0; i < channels; i++) data[i] = PU8.New(n * f.BytesPerSample);
+        return 0;
+    }
+    public static int av_samples_copy(SPtr<PU8> dst, SPtr<PU8> src, int dstOffset, int srcOffset, int n, int channels, int fmt)
+    {
+        var f = (SampleFormat)fmt;
+        int block = f.BytesPerSample * (f.IsPlanar ? 1 : channels);
+        for (int i = 0; i < (f.IsPlanar ? channels : 1); i++) memcpy(dst[i] + dstOffset * block, src[i] + srcOffset * block, n * block);
+        return 0;
+    }
+    /// <summary>av_samples_set_silence</summary>
+    public static int av_samples_set_silence(SPtr<PU8> data, int offset, int n, int channels, int fmt)
+    {
+        for (int i = 0; i < (((SampleFormat)fmt).IsPlanar ? channels : 1); i++) av_samples_set_silence(ref data[i], offset, n, channels, fmt);
+        return 0;
+    }
     /// <summary>av_samples_set_silence of one plane.</summary>
     public static int av_samples_set_silence(ref PU8 data, int offset, int n, int channels, int fmt)
     {
@@ -306,13 +337,29 @@ public abstract partial class CLib
     }
     public static void av_dict_free(ref AVDictionary d) => d = null!;
     public static void av_packet_free_side_data(AVPacket p) => (p.Side, p.side_data_elems, p.side_data) = (null, 0, default);
+    public static int av_channel_layout_index_from_channel(AVChannelLayout l, int channel) => l.Layout.IndexOf(channel);
+    public static ulong av_channel_layout_subset(AVChannelLayout l, ulong mask)
+    {
+        if (l.order is 1 or 3) return l.u.mask & mask;
+        ulong r = 0;
+        for (int i = 0; i < 64; i++)
+            if ((mask & 1UL << i) != 0 && av_channel_layout_index_from_channel(l, i) >= 0) r |= 1UL << i;
+        return r;
+    }
+    public static int ff_side_data_update_matrix_encoding(AVFrame f, int encoding)
+    {
+        (f.Side ??= new(2)).Add(new(3, [(byte)encoding, 0, 0, 0]));
+        return 0;
+    }
+    public static AVDownmixInfo av_downmix_info_update_side_data(AVFrame f) => f.Downmix = new();
     public static int av_channel_layout_compare(AVChannelLayout a, AVChannelLayout b) => a.nb_channels != b.nb_channels || a.order != b.order || a.order == 1 && a.u.mask != b.u.mask ? 1 : 0;
 
     /// <summary>Only for log messages.</summary>
     public static int av_channel_layout_describe(AVChannelLayout l, PS8 buf, ulong n) => 0;
     /// <summary>Value of an AV_OPT_TYPE_CHLAYOUT option.</summary>
-    public static void SetLayout(AVChannelLayout l, string s)
+    public static void SetLayout(AVChannelLayout l, string? s)
     {
+        if (s is null) { l.Clear(); return; }
         if (!ChannelLayout.TryParse(s, out var x)) throw FFmpegException.InvalidArgument($"Invalid channel layout '{s}'");
         l.Set(x);
     }
