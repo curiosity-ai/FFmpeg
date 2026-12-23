@@ -120,6 +120,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         f.SampleAspectRatio = Par.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration) = (_pktPts, _pktDuration);
+        f.Flags |= PacketDiscardFlag;
         p.Refs = 1;
         p.Reference = reference;
         return p;
@@ -439,7 +440,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         var f = NewFrame();
         f.Ref(p.F);
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         if (timecode && _timecodeFrameStart != -1)
         {
             long tc = _timecodeFrameStart;

@@ -45,8 +45,11 @@ internal static class AudioFuzz
         {
             Assert.True(full.TryGetValue(pts, out var expected), $"no frame at {pts}");
             Assert.Equal(expected!.Length, data.Length);
-            for (int i = 0; i < data.Length; i += 4)
-                Assert.True(Math.Abs(BitConverter.ToSingle(data, i) - BitConverter.ToSingle(expected, i)) <= tolerance, $"frame {pts}, sample {i / 4}");
+            bool s16 = decoder.Par.SampleFormat is SampleFormat.S16 or SampleFormat.S16P;
+            int size = s16 ? 2 : 4;
+            double Sample(byte[] d, int i) => s16 ? BitConverter.ToInt16(d, i) / 32768.0 : BitConverter.ToSingle(d, i);
+            for (int i = 0; i < data.Length; i += size)
+                Assert.True(Math.Abs(Sample(data, i) - Sample(expected, i)) <= tolerance, $"frame {pts}, sample {i / size}");
         }
     }
 

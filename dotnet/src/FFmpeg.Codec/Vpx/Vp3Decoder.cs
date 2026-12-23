@@ -418,7 +418,7 @@ internal sealed partial class Vp3Decoder : Decoder
         (f.Width, f.Height) = (Par.Width, Par.Height);
         if ((_offsetX | _offsetY) != 0) Crop(f);
         SetTiming(f, packet);
-        f.BestEffortTimestamp = _pts[0].Guess(packet.Pts, packet.Dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _pts[0].Guess(packet.Pts, packet.Dts);
         Output(f);
     }
 

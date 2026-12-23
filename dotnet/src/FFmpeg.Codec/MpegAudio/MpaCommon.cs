@@ -17,7 +17,7 @@ internal static class MpaCommon
     public static readonly uint[] Pow43 = new uint[(8191 + 16) * 4];
     public static readonly sbyte[] Pow43Exp = new sbyte[(8191 + 16) * 4];
     /// <summary>[15][3] and [3][3].</summary>
-    public static readonly int[] ScaleFactorMult = new int[45], ScaleFactorMult2 = new int[9];
+    public static readonly int[] ScaleFactorMult = new int[45], ScaleFactorMultFixed = new int[45], ScaleFactorMult2 = new int[9];
     /// <summary>[2][2][32].</summary>
     public static readonly float[] IsTableLsf = new float[128];
     /// <summary>is_table[2][16]; entries above 6 are never used.</summary>
@@ -94,7 +94,11 @@ internal static class MpaCommon
         for (int i = 0; i < 15; i++)
         {
             int n = i + 2, norm = (int)(((1L << n) * FracOne) / ((1 << n) - 1));
-            for (int j = 0; j < 3; j++) ScaleFactorMult[i * 3 + j] = (int)((float)(third[j] * 2.0) * (float)norm);
+            for (int j = 0; j < 3; j++)
+            {
+                ScaleFactorMult[i * 3 + j] = (int)((float)(third[j] * 2.0) * (float)norm);
+                ScaleFactorMultFixed[i * 3 + j] = (int)((long)norm * (int)(third[j] * 2.0 * FracOne + 0.5) >> FracBits);
+            }
         }
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 3; j++) ScaleFactorMult2[i * 3 + j] = (int)(third[j] * group[i] * FracOne + 0.5);
