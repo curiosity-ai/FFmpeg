@@ -38,12 +38,27 @@ internal sealed class MpaDecoder
     private readonly Granule[] _granules = [new(), new(), new(), new()]; // [channel * 2 + granule]
     private readonly float[][] _synth = [new float[MpaDsp.SynthSize], new float[MpaDsp.SynthSize]];
     private readonly float[][] _sb = [new float[36 * 32], new float[36 * 32]];
+    /// <summary>Layer I and II samples, 23 fractional bits.</summary>
+    private readonly int[][] _sbInt = [new int[36 * 32], new int[36 * 32]];
+    private readonly int[][]? _synthInt;
+    private int _ditherState;
+    private readonly int[] _mult;
     private readonly float[][] _overlap = [new float[18 * 32], new float[18 * 32]];
     private readonly short[] _exponents = new short[576];
     private readonly byte[] _alloc = new byte[64], _scaleCode = new byte[64], _scale = new byte[64 * 3];
 
+    /// <param name="fixedPoint">Layers I and II as in the fixed-point decoder, see <see cref="SynthesizeFixed"/>.</param>
+    public MpaDecoder(bool fixedPoint)
+    {
+        _mult = fixedPoint ? MpaCommon.ScaleFactorMultFixed : MpaCommon.ScaleFactorMult;
+        if (fixedPoint) _synthInt = [new int[MpaDsp.SynthSize], new int[MpaDsp.SynthSize]];
+    }
+
     public void Flush()
     {
+        _ditherState = 0;
+        if (_synthInt is not null)
+            foreach (var a in _synthInt) a.AsSpan().Clear();
         foreach (var a in _synth) a.AsSpan().Clear();
         foreach (var a in _overlap) a.AsSpan().Clear();
         _lastBufSize = 0;
@@ -54,10 +69,10 @@ internal sealed class MpaDecoder
     // ---------------------------------------------------------------- layer I / II
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int L1Unscale(int n, int mant, int scaleFactor)
+    private int L1Unscale(int n, int mant, int scaleFactor)
     {
         int shift = scaleFactor / 3, mod = scaleFactor - 3 * shift;
-        long val = Math.BigMul(mant + (-1 << n) + 1, MpaCommon.ScaleFactorMult[(n - 1) * 3 + mod]);
+        long val = Math.BigMul(mant + (-1 << n) + 1, _mult[(n - 1) * 3 + mod]);
         shift += n;
         return (int)((val + (1L << (shift - 1))) >> shift);
     }
@@ -91,13 +106,13 @@ internal sealed class MpaDecoder
                 for (int ch = 0; ch < channels; ch++)
                 {
                     int n = _alloc[ch * 32 + i];
-                    _sb[ch][j * 32 + i] = n != 0 ? L1Unscale(n, (int)br.Read(n + 1), _scale[ch * 32 + i]) : 0;
+                    _sbInt[ch][j * 32 + i] = n != 0 ? L1Unscale(n, (int)br.Read(n + 1), _scale[ch * 32 + i]) : 0;
                 }
             for (int i = bound; i < SbLimit; i++)
             {
                 int n = _alloc[i], mant = n != 0 ? (int)br.Read(n + 1) : 0;
-                _sb[0][j * 32 + i] = n != 0 ? L1Unscale(n, mant, _scale[i]) : 0;
-                _sb[1][j * 32 + i] = n != 0 ? L1Unscale(n, mant, _scale[32 + i]) : 0;
+                _sbInt[0][j * 32 + i] = n != 0 ? L1Unscale(n, mant, _scale[i]) : 0;
+                _sbInt[1][j * 32 + i] = n != 0 ? L1Unscale(n, mant, _scale[32 + i]) : 0;
             }
         }
         return 12;
@@ -137,7 +152,7 @@ internal sealed class MpaDecoder
                 }
             }
 
-        for (int ch = 0; ch < channels; ch++) _sb[ch].AsSpan().Clear();
+        for (int ch = 0; ch < channels; ch++) _sbInt[ch].AsSpan().Clear();
         for (int l = 0; l < 36; l += 3)
         {
             int k = l / 12;
@@ -158,8 +173,8 @@ internal sealed class MpaDecoder
                         {
                             int mant = m == 2 ? v : v % steps;
                             v /= steps;
-                            _sb[ch][at] = L2UnscaleGroup(steps, mant, scale);
-                            if (joint) _sb[1][at] = L2UnscaleGroup(steps, mant, scale1);
+                            _sbInt[ch][at] = L2UnscaleGroup(steps, mant, scale);
+                            if (joint) _sbInt[1][at] = L2UnscaleGroup(steps, mant, scale1);
                         }
                     }
                     else
@@ -167,8 +182,8 @@ internal sealed class MpaDecoder
                         for (int m = 0; m < 3; m++, at += 32)
                         {
                             int mant = (int)br.Read(bits);
-                            _sb[ch][at] = L1Unscale(bits - 1, mant, scale);
-                            if (joint) _sb[1][at] = L1Unscale(bits - 1, mant, scale1);
+                            _sbInt[ch][at] = L1Unscale(bits - 1, mant, scale);
+                            if (joint) _sbInt[1][at] = L1Unscale(bits - 1, mant, scale1);
                         }
                     }
                 }
@@ -771,5 +786,12 @@ internal sealed class MpaDecoder
     }
 
     /// <summary>Applies the synthesis filter of one channel: slots * 32 floats.</summary>
-    public void Synthesize(int ch, int slots, Span<byte> dst) => MpaDsp.Synth(_synth[ch], _sb[ch], slots, dst);
+    public void Synthesize(int ch, int slots, Span<byte> dst)
+    {
+        if (Hdr.Layer != 3) System.Numerics.Tensors.TensorPrimitives.ConvertTruncating<int, float>(_sbInt[ch].AsSpan(0, slots * 32), _sb[ch]);
+        MpaDsp.Synth(_synth[ch], _sb[ch], slots, dst);
+    }
+
+    /// <summary>Synthesis of layers I and II in the fixed-point decoder; writes 16 bit samples.</summary>
+    public void SynthesizeFixed(int ch, int slots, Span<byte> dst) => MpaDspFixed.Synth(_synthInt![ch], _sbInt[ch], slots, dst, ref _ditherState);
 }
