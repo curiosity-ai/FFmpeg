@@ -94,6 +94,7 @@ public sealed class ToolOptions
                 case "-pix_fmt":
                     if (afterInput) o.PixelFormat = PixelFormats.FromName(Next(a)); else opts["pixel_format"] = Next(a);
                     break;
+                case "-noautoscale": break; // frames keep their size, nothing scales them automatically
                 case "-sample_fmt": o.SampleFormat = SampleFormats.FromName(Next(a)); break;
                 case "-ar": if (afterInput) o.SampleRate = int.Parse(Next(a)); else opts["sample_rate"] = Next(a); break;
                 case "-ac": if (afterInput) o.Channels = int.Parse(Next(a)); else opts["channels"] = Next(a); break;
