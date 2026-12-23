@@ -35,6 +35,20 @@ public sealed class IOReader : IDisposable
     public long Position => _bufStart + _pos;
     /// <summary>avio_size; -1 when unknown.</summary>
     public long Length => _s.CanSeek ? _s.Length : -1;
+    private long _knownLength;
+    /// <summary>
+    /// Bytes from here to the end of the stream if fewer than n are left, otherwise at least n; long.MaxValue when unknown.
+    /// Stream.Length is a system call, so it is only repeated when the last known size is too small.
+    /// </summary>
+    public long Remaining(long n)
+    {
+        if (n > _knownLength - Position)
+        {
+            if (!_s.CanSeek) return long.MaxValue;
+            _knownLength = _s.Length;
+        }
+        return _knownLength - Position;
+    }
     public bool CanSeek => _s.CanSeek;
     /// <summary>avio_feof: set after a read hit the end of the stream; cleared by Seek.</summary>
     public bool Eof { get; private set; }
@@ -134,7 +148,7 @@ public sealed class IOReader : IDisposable
     public ulong ReadU64BE() => ReadN(8, true);
     public byte[] ReadBytes(int n)
     {
-        if (Length >= 0 && n > Length - Position) throw FFmpegException.InvalidData("truncated input");
+        if (n > Remaining(n)) throw FFmpegException.InvalidData("truncated input");
         var b = new byte[n];
         int r = ReadExact(b);
         return r == n ? b : b[..r];
@@ -145,7 +159,7 @@ public sealed class IOReader : IDisposable
     {
         pkt.Position = Position;
         int want = size;
-        if (Length >= 0) size = (int)Math.Clamp(Length - Position, 0, size);
+        size = (int)Math.Clamp(Remaining(size), 0, size);
         int n = ReadExact(pkt.Alloc(size));
         if (n < want)
         {
