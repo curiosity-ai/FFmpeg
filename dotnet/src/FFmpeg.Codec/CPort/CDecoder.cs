@@ -151,7 +151,7 @@ public sealed class CDecoder : Decoder
         var f = NewFrame();
         if (_audio)
         {
-            (f.SampleFormat, f.SampleCount, f.SampleRate, f.ChannelLayout) = ((SampleFormat)a.format, a.nb_samples, a.sample_rate, a.ch_layout.nb_channels == Par.ChannelLayout.Channels ? Par.ChannelLayout : a.ch_layout.Layout);
+            (f.SampleFormat, f.SampleCount, f.SampleRate, f.ChannelLayout) = ((SampleFormat)a.format, a.nb_samples, a.sample_rate, Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || a.ch_layout.nb_channels != Par.ChannelLayout.Channels ? a.ch_layout.Layout : Par.ChannelLayout);
             int planes = f.SampleFormat.IsPlanar ? a.ch_layout.nb_channels : 1;
             for (int i = 0; i < planes; i++) f.SetPlane(i, new() { Buffer = a.Buffers[i]!.AddRef(), Offset = a.data[i].O, Stride = a.linesize[0] });
         }
@@ -391,7 +391,8 @@ public sealed class CEncoder : Encoder
         var c = create();
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
-            c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)]));
+            c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
+            { FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0 });
     }
 
     private static List<int> List(PS32 p, int end)
