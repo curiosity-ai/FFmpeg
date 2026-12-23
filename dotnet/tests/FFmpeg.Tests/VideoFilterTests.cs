@@ -733,4 +733,114 @@ public class VideoFilterTests
         flt lut1d=interp=nearest
         ! lut1d=file=/nonexistent.cube
         """);
+
+    [Fact]
+    public void Waveform() => Run("""
+        waveform=filter=lowpass
+        odd format=yuv420p,waveform=f=lowpass:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=lowpass:c=7:d=overlay:e=instant
+        odd waveform=f=lowpass:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=lowpass:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=lowpass:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=flat
+        odd format=yuv420p,waveform=f=flat:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=flat:c=7:d=overlay:e=instant
+        odd waveform=f=flat:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=flat:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=flat:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=aflat
+        odd format=yuv420p,waveform=f=aflat:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=aflat:c=7:d=overlay:e=instant
+        odd waveform=f=aflat:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=aflat:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=aflat:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=chroma
+        odd format=yuv420p,waveform=f=chroma:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=chroma:c=7:d=overlay:e=instant
+        odd waveform=f=chroma:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=chroma:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=chroma:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=color
+        odd waveform=f=color:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=color:c=7:d=overlay:e=instant
+        odd waveform=f=color:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=color:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=color:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=acolor
+        odd waveform=f=acolor:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=acolor:c=7:d=overlay:e=instant
+        odd waveform=f=acolor:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=acolor:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=acolor:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=xflat
+        odd format=yuv420p,waveform=f=xflat:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=xflat:c=7:d=overlay:e=instant
+        odd waveform=f=xflat:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=xflat:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=xflat:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=filter=yflat
+        odd format=yuv420p,waveform=f=yflat:m=row:c=7:g=green
+        format=yuv422p10le,waveform=f=yflat:c=7:d=overlay:e=instant
+        odd waveform=f=yflat:c=7:d=parade:e=peak+instant:r=0:g=orange:s=millivolts
+        format=gbrp,waveform=f=yflat:c=7:m=row:r=0:g=invert:s=ire:fl=dots+numbers:e=peak:input=all
+        format=yuva444p,waveform=f=yflat:c=15:g=invert:s=ire:fl=numbers:i=0.3
+        waveform=t0=0.4:t1=-0.3:d=stack:c=7
+        odd waveform=t0=0.4:t1=-0.3:d=stack:c=7:m=row
+        format=yuv420p,waveform=d=parade:c=7
+        odd format=yuv410p,waveform=c=7
+        odd format=yuv440p,waveform=c=7:m=row:d=parade
+        format=gray,waveform
+        format=gray10le,waveform=g=green:s=ire
+        format=yuv420p12le,waveform=c=2:g=orange:o=0.3:b=0.2:fitmode=size
+        format=gbrp10le,waveform=f=color:c=7:d=parade:fm=size:m=row:input=all
+        format=yuv420p9le,waveform=f=aflat:s=ire:g=green:c=7
+        ! format=gray,waveform=c=2
+        """);
+
+    [Fact]
+    public void Scopes() => Run("""
+        vectorscope
+        odd vectorscope=mode=color
+        odd vectorscope=mode=color2:g=green
+        vectorscope=mode=color3:g=color:f=white+black+name
+        vectorscope=mode=color4:g=invert:f=7:o=0.4
+        vectorscope=mode=color5:e=instant
+        odd vectorscope=e=peak:x=0:y=1:t0=0.2:t1=-0.3
+        odd vectorscope=e=peak+instant:x=2:y=0:m=color3:i=0.1
+        format=gbrp,vectorscope=m=color2:x=0:y=1
+        format=gbrp,vectorscope=t0=0.2:t1=-0.6:l=0.2:h=0.7
+        format=gbrp10le,vectorscope=m=color5
+        format=yuv444p10le,vectorscope=m=color4:x=1:y=2:g=color:f=7
+        format=yuv422p10le,vectorscope=m=color3:g=invert:f=7:c=601:e=3
+        format=yuv422p12le,vectorscope=g=green:f=7:c=709
+        format=yuva444p,vectorscope=b=0.6:g=invert:f=3
+        ! vectorscope=l=0.5:h=0.4
+        ciescope
+        ciescope=system=ntsc:cie=ucs:gamuts=ntsc+rec709+dcip3:s=300:i=0.01
+        ciescope=system=rec2020:cie=luv:gamuts=0xfff:s=257:i=0.1:showwhite=1
+        ciescope=corrgamma=0:contrast=0.2:gamuts=cie1931:system=cie1931
+        ciescope=fill=0:showwhite=1:cie=ucs
+        format=rgb48le,ciescope=i=0.01
+        format=rgba,ciescope=i=0.01:system=widergb
+        format=rgba64le,ciescope=i=0.01:system=240m
+        datascope=s=400x300
+        datascope=s=401x301:mode=color:axis=1:x=20:y=100
+        datascope=s=400x300:mode=color2:format=dec:components=5
+        format=yuv420p10le,datascope=s=400x300:mode=color2:axis=1:x=155:y=110
+        format=rgb24,datascope=s=400x300:mode=color2
+        format=rgb48le,datascope=s=400x300:mode=color:format=dec
+        format=gbrp,datascope=s=300x200:mode=color2:opacity=0.2
+        format=gray,datascope=s=300x200:mode=1:components=1
+        scale=640:480,pixscope
+        scale=700:500,format=gbrp,pixscope=x=0.9:y=0.9:w=20:h=31:o=0.8
+        scale=700:500,format=yuv444p10le,pixscope=x=0.1:y=0.1:wx=0.4:wy=1
+        scale=700:500,format=rgb24,pixscope=wx=-0.3
+        ! pixscope
+        oscilloscope
+        scale=640:480,oscilloscope=x=0.2:y=0.6:s=1:t=0.8
+        scale=640:480,format=gbrp,oscilloscope=tw=1:c=5:sc=0
+        scale=640:480,format=rgb24,oscilloscope=tw=1:c=7:g=0:t=0
+        scale=640:480,format=yuv422p10le,oscilloscope=tw=1:c=3:st=1:t=1
+        odd oscilloscope=st=0:th=1:ty=0:tx=0:o=0.2:c=15
+        """);
 }
