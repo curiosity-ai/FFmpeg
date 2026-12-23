@@ -1,6 +1,7 @@
 // Port of libavcodec/mpeg4videodsp.c and libavcodec/h263dsp.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Mpeg4;
@@ -29,6 +30,59 @@ internal static class Mpeg4Dsp
 
     /// <summary>ff_gmc: general affine motion of an 8 x h block; src is the plane starting at sample (0, 0).</summary>
     public static void Gmc(Span<byte> dst, int ds, ReadOnlySpan<byte> src, int ss, int h, int ox, int oy, int dxx, int dxy, int dyx, int dyy, int shift, int r, int width, int height)
+    {
+        if (Ssse3.IsSupported && GmcFast(dst, ds, src, ss, h, ox, oy, dxx, dxy, dyx, dyy, shift, r, width, height)) return;
+        GmcSlow(dst, ds, src, ss, h, ox, oy, dxx, dxy, dyx, dyy, shift, r, width, height);
+    }
+
+    /// <summary>gmc_ssse3 (libavcodec/x86/mpeg4videodsp.c): blocks whose samples all have the same whole-sample offset.</summary>
+    private static bool GmcFast(Span<byte> dst, int ds, scoped ReadOnlySpan<byte> src, int ss, int h, int ox, int oy, int dxx, int dxy, int dyx, int dyy, int shift, int r, int width, int height)
+    {
+        int full = 16 + shift, one = 1 << full, ix = ox >> full, iy = oy >> full, ox2 = ox & one - 1, oy2 = oy & one - 1;
+        int dxx2 = dxx - one, dyy2 = dyy - one, dxw = dxx2 * 7, dyh = dyy2 * (h - 1), dxh = dxy * (h - 1), dyw = dyx * 7;
+        if ((ox2 + dxw | ox2 + dxh | ox2 + dxw + dxh | oy2 + dyw | oy2 + dyh | oy2 + dyw + dyh) >> full != 0 ||
+            ((dxx | dxy | dyx | dyy) & 15) != 0 || width < 8 || height < h || h > 16) return false;
+        Span<byte> edge = stackalloc byte[17 * 16];
+        if ((uint)ix >= (uint)(width - 8) || (uint)iy >= (uint)(height - h))
+        {
+            for (int y = 0; y <= h; y++)
+            {
+                var line = src.Slice(Math.Clamp(iy + y, 0, height - 1) * ss, width);
+                var e = edge.Slice(y * 16, 16);
+                for (int x = 0; x < 9; x++) e[x] = line[Math.Clamp(ix + x, 0, width - 1)];
+            }
+            src = edge;
+            ss = 16;
+        }
+        else src = src[(ix + iy * ss)..];
+
+        var ramp = Vector128.Create((short)0, 1, 2, 3, 4, 5, 6, 7);
+        var vx = (Vector128.Create((short)(ox2 >> 4)) + ramp * (short)(dxx2 >> 4)).AsUInt16();
+        var vy = (Vector128.Create((short)(oy2 >> 4)) + ramp * (short)(dyx >> 4)).AsUInt16();
+        var (stepX, stepY) = (Vector128.Create((ushort)(short)(dxy >> 4)), Vector128.Create((ushort)(short)(dyy2 >> 4)));
+        var (s, round) = (Vector128.Create((ushort)(1 << shift)), Vector128.Create((ushort)r));
+        var top = Pairs(src);
+        for (int y = 0; y < h; y++)
+        {
+            src = src[ss..];
+            var bottom = Pairs(src);
+            var fx = vx >> 12;
+            var fy = vy >> 12;
+            var w = (s - fx | fx << 8).AsSByte();
+            var v = Ssse3.MultiplyAddAdjacent(top, w).AsUInt16() * (s - fy) + Ssse3.MultiplyAddAdjacent(bottom, w).AsUInt16() * fy + round;
+            v >>= 2 * shift;
+            BinaryPrimitives.WriteUInt64LittleEndian(dst.Slice(y * ds, 8), Vector128.Narrow(v, v).AsUInt64().ToScalar());
+            vx += stepX;
+            vy += stepY;
+            top = bottom;
+        }
+        return true;
+
+        static Vector128<byte> Pairs(ReadOnlySpan<byte> s) => Sse2.UnpackLow(
+            Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte(), Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(1, 8))).AsByte());
+    }
+
+    private static void GmcSlow(Span<byte> dst, int ds, ReadOnlySpan<byte> src, int ss, int h, int ox, int oy, int dxx, int dxy, int dyx, int dyy, int shift, int r, int width, int height)
     {
         int s = 1 << shift, s2 = shift * 2;
         width--;
@@ -76,6 +130,11 @@ internal static class Mpeg4Dsp
     public static void LoopFilter(Span<byte> pix, int pos, int step, int along, int qscale)
     {
         int strength = LoopFilterStrength[qscale];
+        if (Vector128.IsHardwareAccelerated)
+        {
+            LoopFilterVector(pix[(pos - 2 * step)..], step, along, strength);
+            return;
+        }
         for (int i = 0; i < 8; i++, pos += along)
         {
             int p0 = pix[pos - 2 * step], p1 = pix[pos - step], p2 = pix[pos], p3 = pix[pos + step];
@@ -89,5 +148,68 @@ internal static class Mpeg4Dsp
             pix[pos - 2 * step] = (byte)(p0 - d2);
             pix[pos + step] = (byte)(p3 + d2);
         }
+    }
+
+    private static void LoopFilterVector(Span<byte> pix, int step, int along, int strength)
+    {
+        Vector128<short> p0, p1, p2, p3;
+        if (along == 1) (p0, p1, p2, p3) = (Row(pix, 0), Row(pix, step), Row(pix, 2 * step), Row(pix, 3 * step));
+        else
+        {
+            // 8 rows of 4 samples to 4 vectors
+            var a = Vector128.Create(U32(pix, 0), U32(pix, along), U32(pix, 2 * along), U32(pix, 3 * along)).AsByte();
+            var b = Vector128.Create(U32(pix, 4 * along), U32(pix, 5 * along), U32(pix, 6 * along), U32(pix, 7 * along)).AsByte();
+            var t = Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+            a = Vector128.Shuffle(a, t);
+            b = Vector128.Shuffle(b, t);
+            var lo = Vector128.Create(a.AsUInt64().GetElement(0), b.AsUInt64().GetElement(0)).AsByte();  // p0 x4, p1 x4 | p0 x4, p1 x4
+            var hi = Vector128.Create(a.AsUInt64().GetElement(1), b.AsUInt64().GetElement(1)).AsByte();
+            var pick = Vector128.Create((byte)0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15);
+            lo = Vector128.Shuffle(lo, pick);
+            hi = Vector128.Shuffle(hi, pick);
+            (p0, p1) = (Vector128.WidenLower(lo).AsInt16(), Vector128.WidenUpper(lo).AsInt16());
+            (p2, p3) = (Vector128.WidenLower(hi).AsInt16(), Vector128.WidenUpper(hi).AsInt16());
+        }
+        var zero = Vector128<short>.Zero;
+        var d = p0 - p3 + ((p2 - p1) << 2);
+        d = (d + (d >> 15 & Vector128.Create((short)7))) >> 3; // rounds to zero
+        var sign = d >> 15;
+        var m = Vector128.Abs(d);
+        var s1 = Vector128.Create((short)strength);
+        // min(m, max(2 * strength - m, 0)) equals the three ranges of the C code
+        var md = Vector128.Min(m, Vector128.Max(s1 + s1 - m, zero));
+        var d1 = (md ^ sign) - sign;
+        var ad1 = md >> 1;
+        var e = p0 - p3;
+        e = (e + (e >> 15 & Vector128.Create((short)3))) >> 2;
+        var d2 = Vector128.Min(Vector128.Max(e, -ad1), ad1);
+        var max = Vector128.Create((short)255);
+        p1 = Vector128.Min(Vector128.Max(p1 + d1, zero), max);
+        p2 = Vector128.Min(Vector128.Max(p2 - d1, zero), max);
+        p0 -= d2;
+        p3 += d2;
+        var l = Vector128.Narrow(p0.AsUInt16(), p1.AsUInt16());
+        var h = Vector128.Narrow(p2.AsUInt16(), p3.AsUInt16());
+        if (along == 1)
+        {
+            BinaryPrimitives.WriteUInt64LittleEndian(pix, l.AsUInt64().GetElement(0));
+            BinaryPrimitives.WriteUInt64LittleEndian(pix[step..], l.AsUInt64().GetElement(1));
+            BinaryPrimitives.WriteUInt64LittleEndian(pix[(2 * step)..], h.AsUInt64().GetElement(0));
+            BinaryPrimitives.WriteUInt64LittleEndian(pix[(3 * step)..], h.AsUInt64().GetElement(1));
+            return;
+        }
+        var z = Vector128.Create((byte)0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
+        var x = Vector128.Shuffle(l, z).AsUInt16(); // p0 p1 pairs
+        var y = Vector128.Shuffle(h, z).AsUInt16();
+        var r0 = Vector128.WidenLower(x) | Vector128.WidenLower(y) << 16;
+        var r1 = Vector128.WidenUpper(x) | Vector128.WidenUpper(y) << 16;
+        for (int i = 0; i < 4; i++)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(pix[(i * along)..], r0.GetElement(i));
+            BinaryPrimitives.WriteUInt32LittleEndian(pix[((i + 4) * along)..], r1.GetElement(i));
+        }
+
+        static Vector128<short> Row(Span<byte> p, int o) => Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(p.Slice(o, 8))).AsByte()).AsInt16();
+        static uint U32(Span<byte> p, int o) => BinaryPrimitives.ReadUInt32LittleEndian(p.Slice(o, 4));
     }
 }
