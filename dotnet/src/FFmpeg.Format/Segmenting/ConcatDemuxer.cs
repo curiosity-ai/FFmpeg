@@ -173,7 +173,9 @@ internal sealed class ConcatDemuxer : Demuxer
         _in?.Dispose();
         _in = null;
         if (++t_depth > MaxDepth) { t_depth--; throw FFmpegException.InvalidData("concat scripts are nested too deeply"); }
-        try { _in = FormatRegistry.Open(f.Url, null, ChildMuxer.Copy(f.Options)); }
+        var options = ChildMuxer.Copy(f.Options);
+        options.TryAdd("scan_all_pmts", "0"); // only the tools turn it on
+        try { _in = FormatRegistry.Open(f.Url, null, options); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new FFmpegException(ErrorCode.IO, $"Impossible to open '{f.Url}'", e); }
         finally { t_depth--; }
         _cur = f;

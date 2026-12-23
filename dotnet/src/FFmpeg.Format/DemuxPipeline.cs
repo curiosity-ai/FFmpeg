@@ -42,7 +42,7 @@ public abstract partial class Demuxer
     protected static void RequestCodecProbe(MediaStream st, int score = 1) => st.State.RequestProbe = score;
 
     /// <summary>avformat_queue_attached_pictures.</summary>
-    protected void QueueAttachedPictures()
+    protected internal void QueueAttachedPictures()
     {
         foreach (var st in Streams)
         {

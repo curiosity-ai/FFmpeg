@@ -105,7 +105,15 @@ public abstract partial class Demuxer : IDisposable
     /// <summary>ReadPacket returned false because of an error other than the end of the file; demuxers that read several files stop then.</summary>
     protected internal bool EndedWithError;
 
-    protected MediaStream NewStream()
+    /// <summary>avformat_find_stream_info.</summary>
+    internal void Analyze()
+    {
+        Probing = true;
+        FindStreamInfo();
+        Probing = false;
+    }
+
+    protected internal MediaStream NewStream()
     {
         var st = new MediaStream(Streams.Count);
         Streams.Add(st);
@@ -256,6 +264,26 @@ public static class FormatRegistry
         catch
         {
             io.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>avformat_open_input on a reader of a demuxer that contains demuxers. It belongs to the result, also when this fails.</summary>
+    internal static Demuxer OpenNested(IOReader io, string url, DemuxerInfo info, CodecOptions options, bool analyze, Action<Demuxer>? prepare = null)
+    {
+        var d = info.Create();
+        (d.IO, d.Url, d.Options, d.Name) = (io, url, options, info.Name);
+        try
+        {
+            prepare?.Invoke(d);
+            d.ReadHeader();
+            d.HeaderDone();
+            if (analyze) d.Analyze();
+            return d;
+        }
+        catch
+        {
+            d.Dispose();
             throw;
         }
     }

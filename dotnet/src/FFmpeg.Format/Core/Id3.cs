@@ -150,12 +150,18 @@ public static class Id3
             foreach (var (k, v) in c.Metadata) ch.Metadata[k] = v;
             d.Chapters.Add(ch);
         }
+        AddPrivate(extra, d.Metadata);
+    }
+
+    /// <summary>ff_id3v2_parse_priv_dict.</summary>
+    internal static void AddPrivate(Extra extra, Dictionary<string, string> metadata)
+    {
         foreach (var (owner, data) in extra.Private)
         {
             var sb = new StringBuilder(data.Length);
             foreach (byte b in data)
                 if (b is < 32 or > 126 or (byte)'\\') sb.Append($"\\x{b:x2}"); else sb.Append((char)b);
-            SetNew(d.Metadata, "id3v2_priv." + owner, sb.ToString());
+            SetNew(metadata, "id3v2_priv." + owner, sb.ToString());
         }
     }
 

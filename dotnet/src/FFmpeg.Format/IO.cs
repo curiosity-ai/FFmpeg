@@ -53,8 +53,44 @@ public sealed class IOReader : IDisposable
     /// <summary>avio_feof: set after a read hit the end of the stream; cleared by Seek.</summary>
     public bool Eof { get; private set; }
 
+    private bool _keep;
+
+    /// <summary>
+    /// ffio_ensure_seekback for an input that cannot seek: until <see cref="Release"/> or a read far beyond the first
+    /// <paramref name="limit"/> bytes, everything from here on stays in the buffer, so that Seek can go back to it.
+    /// </summary>
+    internal void Keep(int limit)
+    {
+        if (_s.CanSeek) return;
+        Peek(1);
+        _keep = true;
+        _keepLimit = _pos + limit;
+    }
+
+    private int _keepLimit;
+
+    internal void Release() => _keep = false;
+
+    /// <summary>Fill behind the bytes that are kept.</summary>
+    private bool Append()
+    {
+        if (_end == _buf.Length)
+        {
+            var nb = ArrayPool<byte>.Shared.Rent(_end * 2);
+            _buf.AsSpan(0, _end).CopyTo(nb);
+            ArrayPool<byte>.Shared.Return(_buf);
+            _buf = nb;
+        }
+        int n = _s.Read(_buf.AsSpan(_end));
+        if (n <= 0) { Eof = true; return false; }
+        _end += n;
+        _keep &= _end < _keepLimit;
+        return true;
+    }
+
     private bool Fill()
     {
+        if (_keep) return Append();
         _bufStart += _end;
         _pos = _end = 0;
         int n = _s.Read(_buf);
@@ -68,6 +104,13 @@ public sealed class IOReader : IDisposable
     {
         if (_end - _pos < n)
         {
+            if (_keep)
+            {
+                bool eof = Eof;
+                while (_keep && _end - _pos < n && Append()) { }
+                Eof = eof;
+                if (_keep || _end - _pos >= n) return _buf.AsSpan(_pos, Math.Min(n, _end - _pos));
+            }
             if (n > _buf.Length)
             {
                 var nb = ArrayPool<byte>.Shared.Rent(n);
@@ -110,7 +153,7 @@ public sealed class IOReader : IDisposable
                 total += n;
                 dst = dst[n..];
             }
-            else if (dst.Length >= _buf.Length)
+            else if (dst.Length >= _buf.Length && !_keep)
             {   // large read: bypass the buffer
                 _bufStart += _end;
                 _pos = _end = 0;

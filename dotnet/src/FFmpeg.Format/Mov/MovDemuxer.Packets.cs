@@ -332,10 +332,29 @@ internal sealed partial class MovDemuxer
         }
     }
 
+    /// <summary>The caller replaced the input by other fragments of the same tracks (HLS): forget the indexes of the old ones.</summary>
+    private bool RestartFragments()
+    {
+        _frags.Clear();
+        (_fragCurrent, _fragsComplete) = (-1, false);
+        foreach (var st in Streams)
+        {
+            var sc = Track(st);
+            sc.LastEditDts = sc.LastShownDts = FFConst.NoPts;
+            while (sc.EditPreroll.TryDequeue(out var p)) p.Dispose();
+            SetCurrent(sc, default);
+            sc.SeekPending = false;
+            sc.StblIndexEntries = sc.StscCount = sc.StscFragmentCount = 0;
+            st.PacketIndex.Clear();
+        }
+        return SwitchRoot(-1, -1) >= 0;
+    }
+
     private bool ReadNext(Packet pkt)
     {
         while (true)
         {
+            if (!IO.CanSeek && IO.Position == 0 && !RestartFragments()) return false;
             var st = FindNextSample();
             if (st is null || _nextRootAtom != 0 && st.PacketIndex[Track(st).Current.Index].Pos > _nextRootAtom)
             {
