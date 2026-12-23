@@ -37,6 +37,7 @@ public sealed class CDecoder : Decoder
         if (o.BitExact) c.flags |= 1 << 23;
         c.pkt_timebase = PacketTimeBase;
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
+        if (_audio && o.TryGetValue("request_sample_fmt", out var rf)) c.request_sample_fmt = (int)SampleFormats.FromName(rf);
         AVOption.Apply(codec.p.options, c.priv_data, o);
         _intra = CodecDescriptors.TryGet(par.CodecId) is { } d && (d.Props & CodecProps.IntraOnly) != 0;
         _initialType = _intra && !_audio ? 1 : 0;
@@ -67,7 +68,7 @@ public sealed class CDecoder : Decoder
         if (_audio)
         {
             (Par.SampleFormat, Par.SampleRate, Par.FrameSize, Par.BlockAlign) = ((SampleFormat)c.sample_fmt, c.sample_rate, c.frame_size, c.block_align);
-            if (c.ch_layout.nb_channels != Par.ChannelLayout.Channels || c.ch_layout.order == 1 && c.ch_layout.u.mask != Par.ChannelLayout.Mask) Par.ChannelLayout = c.ch_layout.Layout;
+            if (c.ch_layout.nb_channels != Par.ChannelLayout.Channels || Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || c.ch_layout.order == 1) Par.ChannelLayout = c.ch_layout.Layout;
             return;
         }
         (Par.PixelFormat, Par.Width, Par.Height, Par.SampleAspectRatio, Par.FieldOrder) = ((PixelFormat)c.pix_fmt, c.width, c.height, c.sample_aspect_ratio, (FieldOrder)c.field_order);

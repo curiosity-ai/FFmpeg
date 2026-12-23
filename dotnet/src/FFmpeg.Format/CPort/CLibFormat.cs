@@ -608,7 +608,7 @@ public abstract partial class CLibFormat : CLib
         if ((ret = av_new_packet(pkt, 1024)) < 0) return ret;
         pkt.pos = avio_tell(s.pb);
         pkt.stream_index = 0;
-        ret = avio_read(s.pb, pkt.data, 1024);
+        ret = avio_read(s.pb, pkt.data, (int)Math.Min(1024, 32768 - (pkt.pos & 32767))); // avio_read_partial stops at the end of the I/O buffer
         if (ret < 0) { av_packet_unref(pkt); return ret; }
         av_shrink_packet(pkt, ret);
         return ret;

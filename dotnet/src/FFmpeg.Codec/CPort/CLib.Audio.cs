@@ -123,7 +123,7 @@ public sealed class AudioFrameQueue
 }
 
 /// <summary>SwrContext for DSD to planar float PCM only.</summary>
-public sealed class SwrContext { internal SwResample.Dsd2Pcm[] D = []; internal float[] Tmp = []; }
+public sealed class SwrContext { internal SwResample.Dsd2Pcm[] D = []; internal float[] Tmp = []; internal bool Planar; }
 
 /// <summary>LPCContext on the port's analysis.</summary>
 public sealed class LPCContext
@@ -270,8 +270,8 @@ public abstract partial class CLib
     }
     public static int swr_alloc_set_opts2(ref SwrContext s, AVChannelLayout ol, int of, int orate, AVChannelLayout il, int inf, int irate, int off, object log)
     {
-        if (of != (int)SampleFormat.FltP) return -22;
-        s = new() { D = [.. Enumerable.Range(0, il.nb_channels).Select(static _ => new SwResample.Dsd2Pcm())] };
+        if (of is not ((int)SampleFormat.FltP or (int)SampleFormat.Flt)) return -22;
+        s = new() { D = [.. Enumerable.Range(0, il.nb_channels).Select(static _ => new SwResample.Dsd2Pcm())], Planar = of == (int)SampleFormat.FltP };
         return 0;
     }
     public static int swr_init(SwrContext s) => 0;
@@ -282,7 +282,8 @@ public abstract partial class CLib
         for (int ch = 0; ch < s.D.Length; ch++)
         {
             s.D[ch].Translate((i[0] + ch).Bytes((n - 1) * s.D.Length + 1), s.D.Length, s.Tmp.AsSpan(0, n));
-            Put(o[ch].F32(), s.Tmp, n);
+            if (s.Planar) Put(o[ch].F32(), s.Tmp, n);
+            else { var q = o[0].F32(); for (int k = 0; k < n; k++) q[ch + k * s.D.Length] = s.Tmp[k]; }
         }
         return n;
     }

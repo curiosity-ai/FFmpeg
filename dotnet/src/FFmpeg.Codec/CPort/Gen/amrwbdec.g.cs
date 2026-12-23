@@ -119,7 +119,7 @@ public partial class AmrWb : CelpBase
         public void Clear() { adap = 0; ltp = 0; vq_gain = 0; hb_gain = 0; pul_ih.Clear(4); pul_il.Clear(4); }
     }
 
-    public void c2cs_reorder(AMRWBFrame f, PU8 data, PU8 ord)
+    public void c2cs_reorder(AMRWBFrame f, PU8 data, PU16 ord)
     {
         int field_size = 0;
         f.Clear();
@@ -1965,7 +1965,7 @@ public partial class AmrWb : CelpBase
                 buf_size -= expected_fr_size;
                 continue;
             }
-            c2cs_reorder(ctx.frame, buf + header_size, amr_bit_orderings_by_mode[ctx.fr_cur_mode].U8());
+            c2cs_reorder(ctx.frame, buf + header_size, amr_bit_orderings_by_mode[ctx.fr_cur_mode]);
             // Decode the quantized ISF vector
             if ((uint)ctx.fr_cur_mode == (uint)MODE_6k60)
             {

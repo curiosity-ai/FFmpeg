@@ -93,7 +93,7 @@ static void c2cs_set(AMRWBFrame *f, int i, int v)
     if (i == 0) s->adap = v; else if (i == 1) s->ltp = v; else if (i == 2) s->vq_gain = v; else if (i == 3) s->hb_gain = v;
     else if (i < 8) s->pul_ih[i - 4] = v; else s->pul_il[i - 8] = v;
 }
-''' + _AMR % {'F': 'AMRWBFrame'},
+''' + (_AMR % {'F': 'AMRWBFrame'}).replace('const uint8_t *ord', 'const uint16_t *ord'),
     'ff_amr_bit_reorder((uint16_t *) &ctx->frame, sizeof(AMRWBFrame),': 'c2cs_reorder(&ctx->frame,'})
 patch('Qcelp', {
     'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,': '''static void c2cs_or(QCELPFrame *f, int i, int v)
