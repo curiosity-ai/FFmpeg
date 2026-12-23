@@ -55,6 +55,11 @@ public static class Id3
     /// <summary>ff_id3v2_picture_types; "Other" for unknown types.</summary>
     internal static string PictureType(int type) => s_pictureTypes[(uint)type < (uint)s_pictureTypes.Length ? type : 0];
 
+    /// <summary>The number of a picture type; 0 for unknown ones.</summary>
+    internal static int PictureType(string name) => Math.Max(0, Array.FindIndex(s_pictureTypes, s => s.Equals(name, StringComparison.OrdinalIgnoreCase)));
+    /// <summary>The ID3v1 number of a genre name, or -1.</summary>
+    internal static int GenreNumber(string name) => Array.FindIndex(s_genres, s => s.Equals(name, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>ff_id3v2_34_metadata_conv, id3v2_2_metadata_conv and ff_id3v2_4_metadata_conv.</summary>
     private static readonly Dictionary<string, string> s_names = new(StringComparer.OrdinalIgnoreCase)
     {

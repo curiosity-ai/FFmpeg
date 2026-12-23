@@ -6,6 +6,7 @@ internal static partial class Registration
 {
     static partial void RegisterMiscVideo()
     {
+        FormatRegistry.Add(new MuxerInfo("mp3", "mp3", CodecId.Png, CodecId.Mp3, static () => new Mp3Muxer()));
         FormatRegistry.Add(new MuxerInfo("spdif", "spdif", CodecId.None, CodecId.Ac3, static () => new SpdifMuxer()));
         FormatRegistry.Add(new DemuxerInfo("swf", "", SwfDemuxer.Probe, static () => new SwfDemuxer()));
         FormatRegistry.Add(new MuxerInfo("swf", "swf", CodecId.Flv1, CodecId.Mp3, static () => new SwfMuxer(false)));

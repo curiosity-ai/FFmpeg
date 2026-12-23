@@ -17,7 +17,7 @@ internal static partial class KnownOptions
         "var_stream_map cc_stream_map master_pl_name master_pl_publish_rate http_persistent ignore_io_errors " +
         "adaptation_sets dash_segment_type extra_window_size format_options frag_duration frag_type global_sidx hls_master_name hls_playlist index_correction init_seg_name ldash lhls master_m3u8_publish_rate " +
         "max_playback_rate media_seg_name min_playback_rate mpd_profile remove_at_exit seg_duration single_file single_file_name availability_start_time_ms streaming suggested_presentation_delay target_latency " +
-        "bandwidth update_period use_template use_timeline utc_timing_url window_size write_prft lookahead_count min_frag_duration live chunk_start_index chunk_duration_ms time_shift_buffer_depth minimum_update_period " +
+        "id3v2_version write_id3v1 write_xing bandwidth update_period use_template use_timeline utc_timing_url window_size write_prft lookahead_count min_frag_duration live chunk_start_index chunk_duration_ms time_shift_buffer_depth minimum_update_period " +
         "spdif_flags dtshd_rate dtshd_fallback_time " +
         "live_start_index prefer_x_start allowed_extensions allowed_segment_extensions extension_picky max_reload m3u8_hold_counters seg_format_options seg_max_retry").Split(' ')];
 }
