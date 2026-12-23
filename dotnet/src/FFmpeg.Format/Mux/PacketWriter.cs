@@ -44,6 +44,9 @@ public sealed class PacketWriter : IDisposable
             : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset + _st[i].Shift, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset + _st[i].Shift, p.Flags);
     }
 
+    /// <summary>ff_get_muxer_ts_offset.</summary>
+    internal long TsOffset(int stream) => _st[stream].Offset + _st[stream].Shift;
+
     /// <summary>av_interleaved_write_frame. Takes the content of the packet; its StreamIndex is the output stream.</summary>
     public void WriteInterleaved(Packet p) => Write(p, true);
     /// <summary>av_write_frame. Takes the content of the packet.</summary>

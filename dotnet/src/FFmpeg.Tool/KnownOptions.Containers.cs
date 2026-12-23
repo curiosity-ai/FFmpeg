@@ -12,5 +12,12 @@ internal static partial class KnownOptions
         "individual_header_trailer write_header_trailer reset_timestamps initial_offset write_empty_segments use_fifo fifo_options attempt_recovery " +
         "drop_pkts_on_overflow fifo_format format_opts max_recovery_attempts queue_size recovery_wait_streamtime recovery_wait_time recover_any_error " +
         "restart_with_keyframe timeshift chunk_start_index header audio_chunk_duration method safe auto_convert segment_time_metadata chapter_per_file " +
+        "hls_time hls_init_time hls_list_size hls_delete_threshold hls_vtt_options hls_allow_cache hls_base_url hls_segment_filename hls_segment_options hls_segment_size hls_key_info_file " +
+        "hls_enc hls_enc_key hls_enc_key_url hls_enc_iv hls_subtitle_path hls_segment_type hls_fmp4_init_filename hls_fmp4_init_resend hls_flags strftime_mkdir hls_playlist_type hls_start_number_source " +
+        "var_stream_map cc_stream_map master_pl_name master_pl_publish_rate http_persistent ignore_io_errors " +
+        "adaptation_sets dash_segment_type extra_window_size format_options frag_duration frag_type global_sidx hls_master_name hls_playlist index_correction init_seg_name ldash lhls master_m3u8_publish_rate " +
+        "max_playback_rate media_seg_name min_playback_rate mpd_profile remove_at_exit seg_duration single_file single_file_name availability_start_time_ms streaming suggested_presentation_delay target_latency " +
+        "update_period use_template use_timeline utc_timing_url window_size write_prft lookahead_count min_frag_duration live chunk_start_index chunk_duration_ms time_shift_buffer_depth minimum_update_period " +
+        "spdif_flags dtshd_rate dtshd_fallback_time " +
         "live_start_index prefer_x_start allowed_extensions allowed_segment_extensions extension_picky max_reload m3u8_hold_counters seg_format_options seg_max_retry").Split(' ')];
 }

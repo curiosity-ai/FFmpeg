@@ -334,6 +334,7 @@ internal sealed partial class MovMuxer
             t.Entries.CopyTo(t.Written.AsSpan(t.WrittenCount));
             t.WrittenCount += t.Entry;
         }
+        if (t.Bounds is { } b) MeasureFragment(t, b);
         t.Entry = 0;
         t.EntriesFlushed = 0;
         t.EndReliable = false;
@@ -453,6 +454,7 @@ internal sealed partial class MovMuxer
                 IO.Write(_box.Data);
             }
             WriteMoovTo(IO);
+            MoovEnd = IO.Position;
             if (!Has(MovFlags.DelayMoov) && _mdat is not null)
             {
                 IO.WriteU32BE((uint)_mdat.Length + 8);

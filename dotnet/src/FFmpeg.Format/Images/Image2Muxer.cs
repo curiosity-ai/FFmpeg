@@ -89,7 +89,7 @@ internal sealed class Image2Muxer(bool pipe) : Muxer
         if (_atomic) File.Move(tmp, name, true);
     }
 
-    internal static string Strftime(string pattern, DateTime t)
+    internal static string Strftime(string pattern, DateTime t, bool keepUnknown = false)
     {
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < pattern.Length; i++)
@@ -100,6 +100,7 @@ internal sealed class Image2Muxer(bool pipe) : Muxer
                 'Y' => t.ToString("yyyy"), 'm' => t.ToString("MM"), 'd' => t.ToString("dd"), 'H' => t.ToString("HH"), 'M' => t.ToString("mm"),
                 'S' => t.ToString("ss"), 'y' => t.ToString("yy"), 'j' => t.DayOfYear.ToString("000"), 'F' => t.ToString("yyyy-MM-dd"),
                 'T' => t.ToString("HH:mm:ss"), 's' => new DateTimeOffset(t).ToUnixTimeSeconds().ToString(), '%' => "%",
+                var c when keepUnknown => "%" + c,
                 var c => throw FFmpegException.NotSupported($"strftime %{c}"),
             });
         }
