@@ -277,6 +277,16 @@ internal sealed class FilterRunner : IDisposable
         last = n;
     }
 
+    /// <summary>What the encoder and the options allow, as options of aformat.</summary>
+    private static string AudioFormatArgs(FilterOutput o)
+    {
+        var parts = new List<string>();
+        if (o.Formats is { Length: > 0 } f) parts.Add("sample_fmts=" + string.Join('|', f.Select(static x => ((SampleFormat)x).Name)));
+        if (o.SampleRates is { Length: > 0 } r) parts.Add("sample_rates=" + string.Join('|', r));
+        if (o.Layouts is { Length: > 0 } l) parts.Add("channel_layouts=" + string.Join('|', l.Select(static x => x.Describe())));
+        return string.Join(':', parts);
+    }
+
     private static string? TrimArgs(long start, long duration, bool force)
     {
         if (duration == long.MaxValue && start == FFConst.NoPts && !force) return null;
@@ -325,7 +335,12 @@ internal sealed class FilterRunner : IDisposable
             var o = Outputs[k];
             var (last, pad, _) = outputs[k];
             if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out");
-            if (TrimArgs(o.TrimStart, o.TrimDuration, false) is { } trim) Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim);
+            if (TrimArgs(o.TrimStart, o.TrimDuration, false) is { } trim)
+            {
+                // converted before the cut (configure_output_audio_filter): the resampler must not see the end of the stream there
+                if (o.Type == MediaType.Audio && AudioFormatArgs(o) is { Length: > 0 } format) Append(g, ref last, ref pad, "aformat", format);
+                Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim);
+            }
             var s = o.Sink = g.AddOutput(last, pad);
             (s.Formats, s.SampleRates, s.Layouts) = (o.Formats, o.SampleRates, o.Layouts);
             (s.ColorRanges, s.ColorSpaces, s.ChromaLocations) = (o.ColorRanges, o.ColorSpaces, o.ChromaLocations);

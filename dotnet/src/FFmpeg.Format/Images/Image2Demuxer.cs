@@ -148,6 +148,9 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
                 var data = IO.Peek(2048);
                 foreach (var (_, id, probe) in ImagesFormats.Pipes)
                     if (probe(data, Url) > 0) { st.Par.CodecId = id; break; }
+                if (st.Par.CodecId == CodecId.None)
+                    foreach (var (_, id, probe) in MoreImageProbes.Pipes)
+                        if (probe(data) > 0) { st.Par.CodecId = id; break; }
             }
             if (st.Par.CodecId == CodecId.None) st.Par.CodecId = ImageProbes.Guess(Url);
             if (st.Par.CodecId == CodecId.Ljpeg) st.Par.CodecId = CodecId.Mjpeg;

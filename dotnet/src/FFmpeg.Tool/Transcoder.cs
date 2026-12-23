@@ -169,7 +169,7 @@ public static class Transcoder
             }
         if (maps is null)
         {
-            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs) is { } v) _ = new OutputStream(file, MediaType.Video, v, null);
+            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs, file.Info.Name == "mp3") is { } v) _ = new OutputStream(file, MediaType.Video, v, null);
             if (audio && file.DefaultCodec(MediaType.Audio) != CodecId.None && BestAudio(inputs) is { } a) _ = new OutputStream(file, MediaType.Audio, a, null);
             if (subtitle && FirstSubtitle(file, inputs) is { } s) _ = new OutputStream(file, MediaType.Subtitle, s, null);
             return;
@@ -247,10 +247,11 @@ public static class Transcoder
     }
 
     /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>
-    private static InputStream? BestVideo(List<InputFile> inputs) => Best(inputs, MediaType.Video, x =>
+    private static InputStream? BestVideo(List<InputFile> inputs, bool pictures) => Best(inputs, MediaType.Video, x =>
     {
+        if (pictures && (x.St.Disposition & Disposition.AttachedPic) == 0) return -1;
         if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return -1;
-        if ((x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
+        if (!pictures && (x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
         return x.St.Par.Width * (long)x.St.Par.Height;
     });
 

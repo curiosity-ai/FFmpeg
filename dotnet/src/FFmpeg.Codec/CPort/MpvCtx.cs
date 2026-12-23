@@ -320,12 +320,12 @@ internal static partial class Lib
 
     /// <summary>emulated_edge_mc: src points to the block, whose position in the picture is x, y.</summary>
     public static void EmulatedEdgeMc(HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int bw, int bh, int x, int y, int w, int h) =>
-        Dsp.EmulatedEdge.Copy(dst.A!, dst.O, dstStride, src.A!, src.O - y * srcStride - x, srcStride, bw, bh, x, y, w, h, 1);
+        Codec.Dsp.EmulatedEdge.Copy(dst.A!, dst.O, dstStride, src.A!, src.O - y * srcStride - x, srcStride, bw, bh, x, y, w, h, 1);
 
     // BlockDSPContext and IDCTDSPContext
     public static void ClearBlock(HPtr<short> b) => b.Span(64).Clear();
     public static void ClearBlocks(HPtr<short> b) => b.Span(384).Clear();
-    public static void PutPixelsClamped(HPtr<short> b, HPtr<byte> d, int stride) => Dsp.IdctDsp.PutPixelsClamped(b.Span(64), d.Span(7 * stride + 8), stride);
-    public static void PutSignedPixelsClamped(HPtr<short> b, HPtr<byte> d, int stride) => Dsp.IdctDsp.PutSignedPixelsClamped(b.Span(64), d.Span(7 * stride + 8), stride);
-    public static void AddPixelsClamped(HPtr<short> b, HPtr<byte> d, int stride) => Dsp.IdctDsp.AddPixelsClamped(b.Span(64), d.Span(7 * stride + 8), stride);
+    public static void PutPixelsClamped(HPtr<short> b, HPtr<byte> d, int stride) => Codec.Dsp.IdctDsp.PutPixelsClamped(b.Span(64), d.Span(7 * stride + 8), stride);
+    public static void PutSignedPixelsClamped(HPtr<short> b, HPtr<byte> d, int stride) => Codec.Dsp.IdctDsp.PutSignedPixelsClamped(b.Span(64), d.Span(7 * stride + 8), stride);
+    public static void AddPixelsClamped(HPtr<short> b, HPtr<byte> d, int stride) => Codec.Dsp.IdctDsp.AddPixelsClamped(b.Span(64), d.Span(7 * stride + 8), stride);
 }

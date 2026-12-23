@@ -1,0 +1,212 @@
+// The parts of libavcodec/avcodec.h, codec_internal.h and libavutil/frame.h that translated codecs use (LGPL-2.1-or-later).
+#pragma warning disable CS8618, CS0649
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.CPort;
+
+public delegate int CodecInit(AVCodecContext avctx);
+public delegate int CodecDecode(AVCodecContext avctx, AVFrame frame, ref int got, AVPacket pkt);
+public delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
+public delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
+public delegate void CodecFlush(AVCodecContext avctx);
+
+public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; public AVOption[]? options; }
+public sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
+public sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
+
+public sealed class FFCodec
+{
+    public AVCodec p;
+    public uint caps_internal, is_decoder, color_ranges, alpha_modes, cb_type;
+    public Func<object> new_priv;
+    public SPtr<FFCodecDefault> defaults;
+    public CodecInit init, close;
+    public FFCodec_cb cb;
+    public CodecFlush flush;
+    public string bsfs;
+    public PU32 codec_tags;
+    public PS32 pix_fmts, supported_samplerates, sample_fmts, chroma_locations;
+    public SPtr<AVRational> supported_framerates;
+    public SPtr<AVChannelLayout> ch_layouts;
+    public AVOption[] options;
+    public Delegate? update_thread_context, get_supported_config;
+}
+
+public struct OptionValue { public long i64; public double dbl; public string? str; public AVRational q; }
+
+/// <summary>AVOption with a setter instead of a field offset. Rows of type CONST name the values of a unit.</summary>
+public sealed record AVOption(string Name, string Type, object? Default, string? Unit, Action<object, OptionValue>? Set)
+{
+    public static void Apply(AVOption[]? table, object priv, IReadOnlyDictionary<string, string> given)
+    {
+        if (table is null) return;
+        foreach (var o in table)
+        {
+            if (o.Set is null) continue;
+            var v = new OptionValue();
+            if (given.TryGetValue(o.Name, out var s)) v = Parse(table, o, s);
+            else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" ? new() { str = d } : Parse(table, o, d);
+            else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
+            o.Set(priv, v);
+        }
+    }
+
+    private static OptionValue Parse(AVOption[] table, AVOption o, string s)
+    {
+        switch (o.Type)
+        {
+            case "STRING" or "BINARY": return new() { str = s };
+            case "VIDEO_RATE" or "RATIONAL":
+            {
+                var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
+                return new() { q = q.Length == 2 && int.TryParse(q[0], out int n) && int.TryParse(q[1], out int m) ? new(n, m) : (AVRational)Rational.FromDouble(double.Parse(s), 1001000) };
+            }
+            case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
+            case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
+        }
+        long sum = 0;
+        foreach (var part in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == part) is { } k) sum += Convert.ToInt64(k.Default);
+            else if (part is "true" or "on" or "yes") sum |= 1;
+            else if (part is "false" or "off" or "no") { }
+            else if (part == "auto" && o.Type == "BOOL") sum = -1;
+            else if (double.TryParse(part, out double d)) { if (s == part) return new() { i64 = (long)d, dbl = d }; sum += (long)d; }
+            else throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\" for {o.Name}");
+        }
+        return new() { i64 = sum, dbl = sum };
+    }
+}
+
+public sealed class AVChannelLayout_u { public ulong mask; }
+public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
+{
+    public int order, nb_channels;
+    public AVChannelLayout_u u = new();
+    public void CopyFrom(AVChannelLayout o) => (order, nb_channels, u.mask) = (o.order, o.nb_channels, o.u.mask);
+    public void Clear() { order = nb_channels = 0; u.mask = 0; }
+    internal ChannelLayout Layout => order == 1 ? ChannelLayout.FromMask(u.mask) : ChannelLayout.Unspecified(nb_channels);
+    internal void Set(ChannelLayout l) => (order, nb_channels, u.mask) = (l.Order == ChannelOrder.Native ? 1 : 0, l.Channels, l.Order == ChannelOrder.Native ? l.Mask : 0);
+}
+
+public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
+public sealed class AVDictionaryEntry { public PS8 key, value; public int Index; }
+
+public sealed class AVBufferRef { public PU8 data; public ulong size; internal RefBuffer? Ref; }
+
+public sealed class AVFrame : ICStruct
+{
+    public SPtr<PU8> data = SPtr<PU8>.New(8), extended_data;
+    public PS32 linesize = PS32.New(8);
+    public RefBuffer?[] Buffers = new RefBuffer?[8];
+    public int width, height, nb_samples, format, pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location, alpha_mode, decode_error_flags;
+    public ulong crop_top, crop_bottom, crop_left, crop_right;
+    public AVRational sample_aspect_ratio, time_base;
+    public long pts, pkt_dts, best_effort_timestamp, duration;
+    public AVChannelLayout ch_layout = new();
+    public AVDictionary metadata;
+    public object opaque;
+    public AVFrame() { extended_data = data; Reset(); }
+    public void Clear() => CLib.av_frame_unref(this);
+
+    internal void Reset()
+    {
+        width = height = nb_samples = pict_type = flags = repeat_pict = quality = sample_rate = color_range = chroma_location = alpha_mode = 0;
+        crop_top = crop_bottom = crop_left = crop_right = 0;
+        color_primaries = color_trc = colorspace = 2;
+        format = -1;
+        sample_aspect_ratio = time_base = new(0, 1);
+        pts = pkt_dts = best_effort_timestamp = FFConst.NoPts;
+        duration = 0;
+        ch_layout.Clear();
+        data.Clear(data.A.Length);
+        linesize.Clear(8);
+        metadata = null!;
+        opaque = null!;
+    }
+
+    internal void CopyProps(AVFrame s)
+    {
+        (pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location) =
+            (s.pict_type, s.flags, s.repeat_pict, s.quality, s.sample_rate, s.color_range, s.color_primaries, s.color_trc, s.colorspace, s.chroma_location);
+        (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);
+        (sample_aspect_ratio, time_base, pts, pkt_dts, best_effort_timestamp, duration, metadata, opaque) =
+            (s.sample_aspect_ratio, s.time_base, s.pts, s.pkt_dts, s.best_effort_timestamp, s.duration, s.metadata, s.opaque);
+    }
+
+    internal void Planes(int n)
+    {
+        if (data.A.Length < n) { data = SPtr<PU8>.New(n); Buffers = new RefBuffer?[n]; }
+        extended_data = data;
+    }
+}
+
+public sealed class AVPacketSideData { public PU8 data; public ulong size; public int type; }
+
+public sealed class AVPacket : ICStruct
+{
+    public PU8 data;
+    public int size, flags, stream_index;
+    public long pts = FFConst.NoPts, dts = FFConst.NoPts, duration, pos = -1;
+    public AVRational time_base = new(0, 1);
+    public SPtr<AVPacketSideData> side_data;
+    public int side_data_elems;
+    public object opaque;
+    public List<SideData>? Side;
+    /// <summary>Set for the packet of a demuxer adapter: av_new_packet may reuse this buffer, because the adapter copies the data out.</summary>
+    public byte[]? Spare;
+    /// <summary>The packet of the port that owns the data, if any.</summary>
+    public Packet? Owner;
+    public void Clear() => CLib.av_packet_unref(this);
+    public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
+}
+
+public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; }
+
+public sealed class AVCodecContext
+{
+    public object priv_data, opaque;
+    public AVCodec codec;
+    public FFCodec FF;
+    public AVCodecInternal @internal = new();
+    public int codec_type, codec_id;
+    public uint codec_tag;
+    public PU8 extradata;
+    public int extradata_size;
+    public int width, height, coded_width, coded_height, pix_fmt = -1, sw_pix_fmt = -1, lowres, has_b_frames, profile = -99, level = -99, flags, flags2, err_recognition, skip_frame, skip_loop_filter, skip_idct, skip_alpha;
+    public int bits_per_coded_sample, bits_per_raw_sample, block_align, frame_size, sample_rate, sample_fmt = -1, request_sample_fmt = -1, thread_count = 1, active_thread_type, thread_type, slices, debug, idct_algo, dct_algo,
+        strict_std_compliance, workaround_bugs, initial_padding, seek_preroll, field_order, color_range, color_primaries = 2, color_trc = 2, colorspace = 2, chroma_sample_location, alpha_mode, ticks_per_frame = 1, delay,
+        gop_size = 12, max_b_frames, qmin = 2, qmax = 31, max_qdiff = 3, global_quality, compression_level = -1, trellis, mb_decision, me_cmp, me_sub_cmp, me_range, dia_size, keyint_min = 25, refs = 1, cutoff, skip_top, skip_bottom,
+        discard_damaged_percentage = 95, mb_lmin, mb_lmax, properties;
+    public readonly AVPacket Queued = new();
+    public long bit_rate, rc_max_rate, bit_rate_tolerance, max_pixels = int.MaxValue, max_samples = int.MaxValue, frame_num;
+    public AVRational time_base = new(0, 1), pkt_timebase = new(0, 1), framerate = new(0, 1), sample_aspect_ratio = new(0, 1);
+    public AVChannelLayout ch_layout = new();
+    public Stack<byte[]>?[] Pools = new Stack<byte[]>?[4];
+    public (int, int, int) PoolKey;
+    /// <summary>The decoder of the port behind a context that a codec opened itself.</summary>
+    public Decoder? Inner;
+    public Frame? InnerFrame;
+    public bool InnerEof;
+    public int apply_cropping;
+
+    public int execute<T>(AVCodecContext c, Func<AVCodecContext, object, int> f, SPtr<T> arg, PS32 ret, int count, int size) where T : class
+    {
+        for (int i = 0; i < count; i++) { int r = f(c, arg[i]); if (!ret.IsNull) ret[i] = r; }
+        return 0;
+    }
+    public int execute2(AVCodecContext c, Func<AVCodecContext, object, int, int, int> f, object? arg, PS32 ret, int count)
+    {
+        for (int i = 0; i < count; i++) { int r = f(c, arg!, i, 0); if (!ret.IsNull) ret[i] = r; }
+        return 0;
+    }
+}
+
+public sealed class AVComponentDescriptor { public int plane, step, offset, shift, depth; }
+public sealed class AVPixFmtDescriptor
+{
+    public string name = "";
+    public int nb_components, log2_chroma_w, log2_chroma_h;
+    public ulong flags;
+    public SPtr<AVComponentDescriptor> comp;
+}

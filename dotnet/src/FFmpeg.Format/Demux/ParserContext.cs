@@ -26,7 +26,7 @@ internal sealed class ParserContext(Parser parser)
     private long _curOffset, _flagsStart;
     private PacketFlags _lastFlags;
     public long FrameOffset, NextFrameOffset;
-    public long Pts = FFConst.NoPts, Dts = FFConst.NoPts, Pos = -1, Offset;
+    public long Pts, Dts, Pos = -1, Offset;
 
     /// <summary>cur_frame_offset[cur_frame_start_index].</summary>
     public long PacketOffset => _slots[_start].Offset;
@@ -80,9 +80,9 @@ internal sealed class ParserContext(Parser parser)
         if (_fetch)
         {
             _fetch = false;
-            Parser.LastPts = Pts;
+            (Parser.LastPts, Parser.LastDts) = (Pts, Dts);
             FetchTimestamp(0, false, false);
-            Parser.Pts = Pts;
+            (Parser.Pts, Parser.Dts) = (Pts, Dts);
         }
         int used;
         long index;
@@ -102,6 +102,7 @@ internal sealed class ParserContext(Parser parser)
         if (UseCodecTimestamps && Parser.CodecPts != FFConst.NoPts) Pts = Parser.CodecPts;
         if (Parser.UsesTimestamps) (Pts, _fetch) = (Parser.Pts, true);
         if (Parser.OverridePts != FFConst.NoPts) (Pts, Parser.OverridePts) = (Parser.OverridePts, FFConst.NoPts);
+        if (Parser.OverrideDts != FFConst.NoPts) (Dts, Parser.OverrideDts) = (Parser.OverrideDts, FFConst.NoPts);
         if (!frame.IsEmpty)
         {
             FrameOffset = NextFrameOffset;

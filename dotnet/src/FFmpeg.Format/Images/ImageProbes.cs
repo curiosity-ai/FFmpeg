@@ -16,10 +16,10 @@ internal static class ImageProbes
         (CodecId.Pgmyuv, "pgmyuv"), (CodecId.Pbm, "pbm"), (CodecId.Pam, "pam"), (CodecId.Pfm, "pfm"), (CodecId.Phm, "phm"), (CodecId.Dds, "dds"),
         (CodecId.Mpeg1video, "mpg1-img"), (CodecId.Mpeg2video, "mpg2-img"), (CodecId.Mpeg4, "mpg4-img"), (CodecId.Rawvideo, "y"), (CodecId.Rawvideo, "raw"),
         (CodecId.Bmp, "bmp"), (CodecId.Targa, "tga"), (CodecId.Tiff, "tiff"), (CodecId.Tiff, "tif"), (CodecId.Tiff, "dng"), (CodecId.Sgi, "sgi"),
-        (CodecId.Pcx, "pcx"), (CodecId.Sunrast, "sun"), (CodecId.Sunrast, "ras"), (CodecId.Sunrast, "rs"), (CodecId.Sunrast, "im1"), (CodecId.Sunrast, "im8"),
+        (CodecId.Pcx, "pcx"), (CodecId.Qdraw, "pic"), (CodecId.Qdraw, "pct"), (CodecId.Qdraw, "pict"), (CodecId.Sunrast, "sun"), (CodecId.Sunrast, "ras"), (CodecId.Sunrast, "rs"), (CodecId.Sunrast, "im1"), (CodecId.Sunrast, "im8"),
         (CodecId.Sunrast, "im24"), (CodecId.Sunrast, "im32"), (CodecId.Sunrast, "sunras"), (CodecId.Jpeg2000, "j2c"), (CodecId.Jpeg2000, "jp2"),
-        (CodecId.Jpeg2000, "jpc"), (CodecId.Jpeg2000, "j2k"), (CodecId.Dpx, "dpx"), (CodecId.Exr, "exr"), (CodecId.Webp, "webp"), (CodecId.Xbm, "xbm"),
-        (CodecId.Xpm, "xpm"), (CodecId.Xwd, "xwd"), (CodecId.Qoi, "qoi"),
+        (CodecId.Jpeg2000, "jpc"), (CodecId.Jpeg2000, "j2k"), (CodecId.Dpx, "dpx"), (CodecId.Exr, "exr"), (CodecId.V210x, "yuv10"), (CodecId.Webp, "webp"), (CodecId.Xbm, "xbm"),
+        (CodecId.Xpm, "xpm"), (CodecId.Xface, "xface"), (CodecId.Xwd, "xwd"), (CodecId.Qoi, "qoi"),
     ];
 
     public static readonly string Extensions = string.Join(',', s_tags.Select(static t => t.Ext));
@@ -167,6 +167,24 @@ internal static class ImageProbes
 
     public static int Qoi(ReadOnlySpan<byte> d) =>
         d.StartsWith("qoif"u8) && BE32(d, 4) != 0 && BE32(d, 8) != 0 && B(d, 12) is 3 or 4 && B(d, 13) <= 1 ? Max - 1 : 0;
+
+    public static int Cri(ReadOnlySpan<byte> d) => d.StartsWith("\x01\0\0\0\x04\0\0\0DVCC"u8) ? Max - 1 : 0;
+
+    public static int Vbn(ReadOnlySpan<byte> d) => d.StartsWith((ReadOnlySpan<byte>)[0x1E, 0xF1, 0x0D, 0x90, 3, 0, 0, 0, 4, 0, 0, 0]) ? Max - 1 : 0;
+
+    public static int Gem(ReadOnlySpan<byte> d)
+    {
+        if (BE16(d, 0) is < 1 or > 3 || BE16(d, 2) is < 8 or > 779 || BE16(d, 4) is 0 or > 32 || BE16(d, 6) is 0 or > 8 || BE16(d, 8) == 0 || BE16(d, 10) == 0 || BE16(d, 12) == 0 || BE16(d, 14) == 0) return 0;
+        var id = d.Length >= 20 ? d.Slice(16, 4) : default;
+        return id.SequenceEqual("STTT"u8) || id.SequenceEqual("TIMG"u8) || id.SequenceEqual("XIMG"u8) ? Ext + 1 : Ext / 4;
+    }
+
+    public static int Qdraw(ReadOnlySpan<byte> d)
+    {
+        const ulong sig = 0x001102ff0c00;
+        if (d.Length >= 528 && (BE64(d, 520) & 0xFFFFFFFFFFFF) == sig && BE16(d, 520) != 0 && BE16(d, 518) != 0) return Max * 3 / 4;
+        return (BE64(d, 8) & 0xFFFFFFFFFFFF) == sig && BE16(d, 8) != 0 && BE16(d, 6) != 0 ? Ext / 4 : 0;
+    }
 
     /// <summary>mjpeg_probe of rawdec.c.</summary>
     public static int RawMjpeg(ReadOnlySpan<byte> d)

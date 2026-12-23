@@ -12,8 +12,9 @@ public sealed class RefBuffer
     private byte[]? _array;
     private int _refs = 1;
     private bool _pooled;
+    private readonly Stack<byte[]>? _pool;
 
-    private RefBuffer(byte[] array, int length, bool pooled) => (_array, Length, _pooled) = (array, length, pooled);
+    private RefBuffer(byte[] array, int length, bool pooled, Stack<byte[]>? pool = null) => (_array, Length, _pooled, _pool) = (array, length, pooled, pool);
 
     public int Length { get; private set; }
     public byte[] Array => _array ?? throw new ObjectDisposedException(nameof(RefBuffer));
@@ -43,6 +44,13 @@ public sealed class RefBuffer
     }
     /// <summary>Wraps an array owned by the caller; it is never returned to a pool.</summary>
     public static RefBuffer Wrap(byte[] array) => new(array, array.Length, false);
+    /// <summary>av_buffer_pool_get: the array of the last released buffer, else a new zeroed one. All arrays of a pool have the same length.</summary>
+    public static RefBuffer FromPool(Stack<byte[]> pool, int length)
+    {
+        byte[]? a;
+        lock (pool) pool.TryPop(out a);
+        return new(a ?? new byte[length], length, false, pool);
+    }
 
     public RefBuffer AddRef()
     {
@@ -63,6 +71,7 @@ public sealed class RefBuffer
         _array = null;
         if (_home is not null) _home.Return(a, _plane, _generation);
         else if (_pooled) ArrayPool<byte>.Shared.Return(a);
+        else if (_pool is not null) lock (_pool) _pool.Push(a);
         return true;
     }
 }

@@ -39,21 +39,23 @@ public abstract partial class Demuxer
     }
 
     /// <summary>ff_read_frame_flush: drops buffered packets and parser state.</summary>
-    protected void FlushReader()
+    protected internal void FlushReader()
     {
         FlushPacketQueues();
-        foreach (var st in Streams)
-        {
-            var sti = st.State;
-            sti.CloseParser();
-            sti.ParsePkt.Unref();
-            sti.LastIpPts = sti.LastDtsForOrderCheck = FFConst.NoPts;
-            sti.CurDts = sti.FirstDts == FFConst.NoPts ? RelativeTsBase : FFConst.NoPts;
-            sti.ProbePackets = 2500;
-            Array.Fill(sti.PtsBuffer, FFConst.NoPts);
-            sti.SkipSamples = 0;
-            sti.SeekDiscard = false;
-        }
+        foreach (var st in Streams) FlushStream(st);
+    }
+
+    private protected static void FlushStream(MediaStream st)
+    {
+        var sti = st.State;
+        sti.CloseParser();
+        sti.ParsePkt.Unref();
+        sti.LastIpPts = sti.LastDtsForOrderCheck = FFConst.NoPts;
+        sti.CurDts = sti.FirstDts == FFConst.NoPts ? RelativeTsBase : FFConst.NoPts;
+        sti.ProbePackets = 2500;
+        Array.Fill(sti.PtsBuffer, FFConst.NoPts);
+        sti.SkipSamples = 0;
+        sti.SeekDiscard = false;
     }
 
     /// <summary>avpriv_update_cur_dts.</summary>
@@ -85,7 +87,11 @@ public abstract partial class Demuxer
         return best;
     }
 
-    private long ReadWrappedTimestamp(int stream, ref long pos, long limit) => WrapTimestamp(Streams[stream], ReadTimestamp(stream, ref pos, limit));
+    private long ReadWrappedTimestamp(int stream, ref long pos, long limit)
+    {
+        long ts = ReadTimestamp(stream, ref pos, limit);
+        return stream >= 0 ? WrapTimestamp(Streams[stream], ts) : ts;
+    }
 
     /// <summary>ff_seek_frame_binary.</summary>
     protected bool SeekBinary(int stream, long target, SeekFlags flags)

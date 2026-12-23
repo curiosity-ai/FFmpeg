@@ -22,6 +22,8 @@ public sealed class H264Parser : Parser
     private int _historyCount;
     private uint _lastMb, _state = 7;
     private bool _frameStartFound, _gotFirst, _isAvc;
+    /// <summary>picture_structure of the last picture is a frame, not a field.</summary>
+    public bool IsFrame => _structure == Pict.Frame;
     private int _nalLengthSize, _structure, _lastFrameNum = int.MaxValue, _lastStructure = StructUnknown;
 
     public H264Parser() => Par = new() { CodecType = MediaType.Video };

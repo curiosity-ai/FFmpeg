@@ -12,12 +12,12 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.Mov;
 
 /// <summary>
-/// The mov, mp4, 3gp, 3g2, psp, ipod, ismv and f4v muxers. Not implemented: IAMF, HEIF/AVIF, encryption, RTP hint tracks,
+/// The mov, mp4, 3gp, 3g2, psp, ipod, ismv and f4v muxers. Not implemented: IAMF, HEIF, RTP hint tracks,
 /// the live smooth streaming manifest and TTML paragraphs.
 /// </summary>
 internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
 {
-    internal enum Mode { Mp4 = 1, Mov = 2, Tgp = 4, Psp = 8, Tg2 = 0x10, Ipod = 0x20, Ism = 0x40, F4v = 0x80 }
+    internal enum Mode { Mp4 = 1, Mov = 2, Tgp = 4, Psp = 8, Tg2 = 0x10, Ipod = 0x20, Ism = 0x40, F4v = 0x80, Avif = 0x100 }
 
     [Flags]
     private enum MovFlags
@@ -51,6 +51,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         public Mode Mode;
         public CodecParameters Par = null!;
         public MediaStream? St;
+        public TrackEncryption? Encryption;
         public uint Tag, Timescale, TimecodeFlags;
         public MoreVideo.ApvConfig? Apv;
         public List<byte[]> ExtraData = [[]];
@@ -66,6 +67,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         public Eac3Info? Eac3;
         public VorbisPacketParser? Vorbis;
         public Packet? Cover;
+        public FragmentBounds? Bounds;
         // VC-1 headers
         public bool Vc1PacketSeq, Vc1PacketEntry, Vc1Slices, Vc1FirstSeq, Vc1FirstEntry, Vc1FirstSeen, Vc1FirstFragWritten;
         // fragments
@@ -93,7 +95,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     private DynBuffer? _mdat;
     private FFmpegException? _flushError;
 
-    public override bool TsNegative => _mode != Mode.F4v;
+    public override bool TsNegative => _mode is not (Mode.F4v or Mode.Avif);
 
     private bool Has(MovFlags f) => (_flags & f) != 0;
 
@@ -140,14 +142,16 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         _useEditList = Options.GetInt("use_editlist", -1);
         _writeBtrt = Options.GetInt("write_btrt", -1);
         _writePrft = Options.GetValueOrDefault("write_prft", "0") switch { "pts" => 2, "wallclock" => 1, var s => int.Parse(s, CultureInfo.InvariantCulture) };
-        if (Options.GetValueOrDefault("encryption_scheme", "none") != "none") throw FFmpegException.NotSupported("encryption is not implemented");
         if (Has(MovFlags.RtpHint | MovFlags.Isml)) throw FFmpegException.NotSupported("RTP hint tracks and live smooth streaming are not implemented");
 
         if (Has(MovFlags.DelayMoov)) _flags |= MovFlags.EmptyMoov;
-        if (_maxFragmentDuration != 0 || _maxFragmentSize != 0 || Has(MovFlags.EmptyMoov | MovFlags.FragKeyframe | MovFlags.FragCustom | MovFlags.FragEveryFrame)) _flags |= MovFlags.Fragment;
+        if (_mode == Mode.Avif) InitAvif();
+        if (_mode != Mode.Avif && (_maxFragmentDuration != 0 || _maxFragmentSize != 0 || Has(MovFlags.EmptyMoov | MovFlags.FragKeyframe | MovFlags.FragCustom | MovFlags.FragEveryFrame))) _flags |= MovFlags.Fragment;
         if (Has(MovFlags.HybridFragmented) && Has(MovFlags.FastStart)) throw FFmpegException.InvalidArgument("Setting both hybrid_fragmented and faststart is not supported.");
         if (Has(MovFlags.HybridFragmented)) _flags |= MovFlags.Fragment;
         if (_mode == Mode.Ism) _flags |= MovFlags.EmptyMoov | MovFlags.SeparateMoof | MovFlags.Fragment | MovFlags.NegativeCtsOffsets;
+        if (Segmented && Has(MovFlags.GlobalSidx)) _flags = _flags & ~MovFlags.GlobalSidx | MovFlags.SkipSidx;
+        if (Segmented) _flags &= ~MovFlags.HybridFragmented;
         if (Has(MovFlags.Dash)) _flags |= MovFlags.Fragment | MovFlags.EmptyMoov | MovFlags.DefaultBaseMoof;
         if (Has(MovFlags.Cmaf)) _flags |= MovFlags.Fragment | MovFlags.EmptyMoov | MovFlags.DefaultBaseMoof | MovFlags.NegativeCtsOffsets;
         if (Has(MovFlags.GlobalSidx) && Has(MovFlags.Fragment) && !Has(MovFlags.OmitTfhdOffset | MovFlags.HybridFragmented) && _mode != Mode.Ism) _flags |= MovFlags.DefaultBaseMoof;
@@ -157,6 +161,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (Has(MovFlags.EmptyMoov) && !Has(MovFlags.DelayMoov) && _useEditList != 0) Log.Warn("No meaningful edit list will be written when using empty_moov without delay_moov");
         if (Has(MovFlags.Cmaf) && _useEditList != 0) _flags &= ~MovFlags.NegativeCtsOffsets;
         if (_useEditList == 0 && AvoidNegativeTs < 0 && !Has(MovFlags.NegativeCtsOffsets)) AvoidNegativeTs = 2;
+        InitEncryption();
+        if (_encrypt && Has(MovFlags.Fragment) && Has(MovFlags.OmitTfhdOffset) && _mode != Mode.Ism) _flags |= MovFlags.DefaultBaseMoof;
         if (Has(MovFlags.DefaultBaseMoof)) _flags &= ~MovFlags.OmitTfhdOffset;
         if (_fragInterleave != 0 && Has(MovFlags.OmitTfhdOffset | MovFlags.SeparateMoof))
             throw FFmpegException.InvalidArgument("Sample interleaving in fragments is mutually exclusive with omit_tfhd_offset and separate_moof");
@@ -231,7 +237,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                     t.UnalignedRgb = par.PixelFormat is PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Pal8 or PixelFormat.Gray or PixelFormat.Monow or PixelFormat.Monob
                         || par.PixelFormat == PixelFormat.None && par.BitsPerCodedSample == 1;
                 if (id == CodecId.Vp9 && _mode != Mode.Mp4) throw FFmpegException.InvalidArgument("vp9 only supported in MP4.");
-                if (id == CodecId.Av1 && _mode != Mode.Mp4) throw FFmpegException.InvalidArgument("av1 only supported in MP4 and AVIF.");
+                if (id == CodecId.Av1 && _mode is not (Mode.Mp4 or Mode.Avif)) throw FFmpegException.InvalidArgument("av1 only supported in MP4 and AVIF.");
                 if (id == CodecId.Vp8) throw FFmpegException.NotSupported("VP8 muxing is currently not supported.");
                 if (IsCover(st)) t.Cover = new();
                 break;
@@ -258,6 +264,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (t.Height == 0) t.Height = par.Height;
         if (_mode == Mode.Ism && (par.CodecType != MediaType.Video || scale == 0)) t.Timescale = 10000000;
         st.SetTimeBase(1, (int)t.Timescale);
+        InitEncryption(t);
     }
 
     private void InitAudio(Track t, int index)
@@ -343,6 +350,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         [T(CodecId.H264, "avc1"), T(CodecId.Mpeg4, "mp4v"), T(CodecId.Aac, "mp4a"), T(CodecId.Alac, "alac"), T(CodecId.Ac3, "ac-3"), T(CodecId.Mov_text, "tx3g"), T(CodecId.Mov_text, "text")];
     private static readonly CodecTag[] s_f4vTags = [T(CodecId.Mp3, ".mp3"), T(CodecId.Aac, "mp4a"), T(CodecId.H264, "avc1"), T(CodecId.Vp6a, "VP6A"), T(CodecId.Vp6f, "VP6F")];
 
+    private static readonly CodecTag[] s_avifTags = [T(CodecId.Av1, "av01")];
+
     private static uint Upper(uint tag)
     {
         for (int i = 0; i < 32; i += 8) if ((tag >> i & 0xff) is >= 'a' and <= 'z') tag -= 0x20u << i;
@@ -359,8 +368,11 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         Mode.Tgp or Mode.Tg2 => s_3gpTags,
         Mode.Ipod => s_ipodTags,
         Mode.F4v => s_f4vTags,
+        Mode.Avif => s_avifTags,
         _ => s_movTags,
     };
+
+    internal override CodecTag[][] TagTables => _mode == Mode.Mov ? [IsomTables.VideoTags, IsomTables.AudioTags, IsomTables.SubtitleTags] : [Tags];
 
     /// <summary>mov_find_codec_tag.</summary>
     private uint FindTag(Track t)
@@ -421,7 +433,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                 FlushBox();
             }
         }
-        else
+        else if (_mode != Mode.Avif)
         {
             if (Has(MovFlags.FastStart)) _reservedHeaderPos = IO.Position;
             IO.WriteU32BE(8);
@@ -445,6 +457,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         {
             WriteMoovTo(IO);
             _moovWritten = true;
+            MoovEnd = IO.Position;
             if (Has(MovFlags.GlobalSidx)) _reservedHeaderPos = IO.Position;
         }
     }
@@ -629,6 +642,11 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     public override void WriteTrailer()
     {
         if (_flushError is not null) throw _flushError;
+        if (_mode == Mode.Avif)
+        {
+            WriteAvifTrailer();
+            return;
+        }
         for (int i = 0; i < _tracks.Count; i++)
         {
             var t = _tracks[i];
@@ -713,6 +731,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         {
             t.Mdat?.Dispose();
             t.Cover?.Dispose();
+            t.Encryption?.Dispose();
             t.Eac3?.Pkt?.Dispose();
         }
         _mdat?.Dispose();

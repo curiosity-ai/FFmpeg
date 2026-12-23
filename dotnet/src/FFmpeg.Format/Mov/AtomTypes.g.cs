@@ -2,7 +2,7 @@
 #nullable enable
 namespace FFmpeg.Format.Mov;
 
-internal static class A
+internal static partial class A
 {
     internal const uint AALP = 0x41414c50;
     internal const uint ACLR = 0x41434c52;
