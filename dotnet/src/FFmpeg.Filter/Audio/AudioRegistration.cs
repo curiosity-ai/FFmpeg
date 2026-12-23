@@ -20,6 +20,14 @@ public static partial class FilterRegistry
 
     static partial void RegisterAudioEffects()
     {
+        Add("amultiply", static () => new MultiplyFilter());
+        Add("acrossover", static () => new CrossoverFilter());
+        Add("acrossfade", static () => new CrossFadeFilter());
+        Add("aderivative", static () => new DerivativeFilter(false));
+        Add("aintegral", static () => new DerivativeFilter(true));
+        Add("atilt", static () => new TiltFilter());
+        Add("aeval", static () => new EvalFilter());
+        Add("aevalsrc", static () => new EvalSource());
         Add("extrastereo", static () => new ExtraStereoFilter());
         Add("crossfeed", static () => new CrossfeedFilter());
         Add("dcshift", static () => new DcShiftFilter());
@@ -71,6 +79,11 @@ public static partial class FilterRegistry
         Add("silencedetect", static () => new SilenceDetectFilter());
         Add("silenceremove", static () => new SilenceRemoveFilter());
         Add("volumedetect", static () => new VolumeDetectFilter());
+        Add("asdr", static () => new SdrFilter(0));
+        Add("asisdr", static () => new SdrFilter(1));
+        Add("apsnr", static () => new SdrFilter(2));
+        Add("axcorrelate", static () => new CrossCorrelateFilter());
+        Add("drmeter", static () => new DrMeterFilter());
         Add("ebur128", static () => new Ebur128Filter());
         Add("replaygain", static () => new ReplayGainFilter());
         Add("astats", static () => new StatsFilter());

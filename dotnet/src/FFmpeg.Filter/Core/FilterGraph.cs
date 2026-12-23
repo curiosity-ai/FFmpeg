@@ -319,6 +319,11 @@ public sealed class FilterGraph : IDisposable
                     if (!TryMergeAll(l, true)) throw Impossible(l);
                     continue;
                 }
+                if (l.Type == MediaType.Audio)
+                {
+                    ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
+                    ValueSet<int>.MergeOpen(l.Out.SampleRates!, l.In.SampleRates!);
+                }
                 var conv = l.Type == MediaType.Video ? Create("scale", "", $"auto_scale_{_autoCount++}") : Create("aresample", ResampleOptions, $"auto_aresample_{_autoCount++}");
                 var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
                 int dstPad = l.DstPad;
