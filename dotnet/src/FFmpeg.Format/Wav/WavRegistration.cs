@@ -1,0 +1,31 @@
+using FFmpeg.Codec;
+using FFmpeg.Format.Core;
+using FFmpeg.Format.Wav;
+namespace FFmpeg.Format;
+
+internal static partial class Registration
+{
+    static partial void RegisterWav()
+    {
+        FormatRegistry.Add(new DemuxerInfo("wav", "", WavDemuxer.ProbeWav, static () => new WavDemuxer(false)));
+        FormatRegistry.Add(new DemuxerInfo("w64", "", WavDemuxer.ProbeW64, static () => new WavDemuxer(true)));
+        FormatRegistry.Add(new MuxerInfo("wav", "wav", CodecId.None, CodecId.Pcm_s16le, static () => new WavMuxer()));
+        FormatRegistry.Add(new MuxerInfo("w64", "w64", CodecId.None, CodecId.Pcm_s16le, static () => new W64Muxer()));
+
+        (string Name, string Ext, CodecId Id)[] raw =
+        [
+            ("f64be", "", CodecId.Pcm_f64be), ("f64le", "", CodecId.Pcm_f64le), ("f32be", "", CodecId.Pcm_f32be), ("f32le", "", CodecId.Pcm_f32le),
+            ("s32be", "", CodecId.Pcm_s32be), ("s32le", "", CodecId.Pcm_s32le), ("s24be", "", CodecId.Pcm_s24be), ("s24le", "", CodecId.Pcm_s24le),
+            ("s16be", "", CodecId.Pcm_s16be), ("s16le", "sw", CodecId.Pcm_s16le), ("s8", "sb", CodecId.Pcm_s8), ("u32be", "", CodecId.Pcm_u32be),
+            ("u32le", "", CodecId.Pcm_u32le), ("u24be", "", CodecId.Pcm_u24be), ("u24le", "", CodecId.Pcm_u24le), ("u16be", "", CodecId.Pcm_u16be),
+            ("u16le", "uw", CodecId.Pcm_u16le), ("u8", "ub", CodecId.Pcm_u8), ("alaw", "al", CodecId.Pcm_alaw), ("mulaw", "ul", CodecId.Pcm_mulaw),
+            ("vidc", "", CodecId.Pcm_vidc),
+        ];
+        foreach (var (name, ext, id) in raw)
+        {
+            FormatRegistry.Add(new DemuxerInfo(name, ext, null, () => new RawPcmDemuxer(id)));
+            FormatRegistry.Add(new MuxerInfo(name, ext, CodecId.None, id, static () => new RawMuxer()));
+        }
+        FormatRegistry.Add(new DemuxerInfo("sln", "sln", null, static () => new RawPcmDemuxer(CodecId.Pcm_s16le, 8000)));
+    }
+}

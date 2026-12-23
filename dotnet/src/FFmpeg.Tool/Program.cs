@@ -101,7 +101,8 @@ public sealed class ToolOptions
                 case "-s" when !afterInput: opts["video_size"] = Next(a); break;
                 case "-r" when !afterInput: opts["framerate"] = Next(a); break;
                 case "-bitexact": opts["bitexact"] = "1"; break;
-                case "-fps_mode" or "-enc_time_base" or "-strict": Next(a); break; // passthrough / demux time base are the only behaviour
+                case "-strict": opts["strict"] = Next(a); break;
+                case "-fps_mode" or "-enc_time_base": Next(a); break; // passthrough / demux time base are the only behaviour
                 case "-ss" or "-sseof" or "-t" or "-to" or "-itsoffset" or "-stream_loop":
                     throw FFmpegException.NotSupported($"option {s} is not implemented"); // never ignore silently
                 case "-flags" or "-fflags":

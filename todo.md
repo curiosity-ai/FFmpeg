@@ -9,7 +9,10 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [x] framecrc/framemd5/md5/crc/null/rawvideo muxers, yuv4mpeg demuxer, `ffmpeg-net` CLI
 
 ## Wave 1 (in progress, one agent each)
-- [ ] Lossless audio: FLAC, ALAC, WavPack, TTA
+- [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
+  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
+  - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
+  - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
 - [ ] PCM/ADPCM, WAV/AIFF/AU/CAF, SwResample
 - [~] Transforms, AAC (LC/Main/LTP/LD/ELD/SBR/PS), MP1/2/3 decoders: within tolerance and faster than or equal to C
   - Missing: AAC encoder, ADTS muxer, LATM/LOAS, USAC, SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
