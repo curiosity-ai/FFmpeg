@@ -1,6 +1,7 @@
 // Port of libavcodec/vvc/dsp.c, dsp_template.c and videodsp.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Util;
@@ -166,7 +167,15 @@ internal sealed partial class VvcDsp<P> : VvcDsp where P : struct, IPixel
         for (int y = 0; y < h; y++, dst += stride >> P.Size - 1, res += w)
         {
             var r = res.Span(w);
-            for (int x = 0; x < r.Length; x++) dst[x] = Clip(dst[x] + r[x]);
+            int x = 0;
+            for (; x <= r.Length - 8; x += 8)
+                P.Store8(dst.A, dst.O + x * P.Size, P.Load8(dst.A, dst.O + x * P.Size) + Vector256.Create(r.Slice(x, 8)));
+            if (x <= r.Length - 4)
+            {
+                P.Store4(dst.A, dst.O + x * P.Size, P.Load4(dst.A, dst.O + x * P.Size) + Vector128.Create(r.Slice(x, 4)));
+                x += 4;
+            }
+            for (; x < r.Length; x++) dst[x] = Clip(dst[x] + r[x]);
         }
     }
 

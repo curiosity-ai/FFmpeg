@@ -641,8 +641,25 @@ internal sealed class VvcDecoder : Decoder
             }
         }
 
-        for (int stage = 0; stage < 8; stage++)
-            for (int rs = 0; rs < width * height; rs++) RunStage(lc, stage, rs, rs % width, rs / width);
+        // Rows of CTUs close together for the cache: a stage that changes samples which an earlier stage of the next row still reads
+        // runs one row behind it.
+        for (int row = 0; row < height + 3; row++)
+        {
+            RunRow(lc, 0, row, width, height);
+            RunRow(lc, 1, row, width, height);
+            RunRow(lc, 2, row, width, height);
+            RunRow(lc, 3, row - 1, width, height);
+            RunRow(lc, 4, row - 1, width, height);
+            RunRow(lc, 5, row - 1, width, height);
+            RunRow(lc, 6, row - 2, width, height);
+            RunRow(lc, 7, row - 3, width, height);
+        }
+    }
+
+    private void RunRow(VvcLocal lc, int stage, int row, int width, int height)
+    {
+        if ((uint)row >= (uint)height) return;
+        for (int rx = 0; rx < width; rx++) RunStage(lc, stage, row * width + rx, rx, row);
     }
 
     private void RunStage(VvcLocal lc, int stage, int rs, int rx, int ry)

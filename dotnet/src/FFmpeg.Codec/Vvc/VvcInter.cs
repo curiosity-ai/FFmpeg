@@ -58,6 +58,7 @@ internal static partial class Vvc
         srcStride[0] = stride;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static void EmulatedEdgeNoWrap(VvcLocal lc, HPtr<byte> dst, Ptr<HPtr<byte>> src, Ptr<int> srcStride, int xOff, int yOff, int blockW, int blockH, int extraBefore, int extraAfter, Ptr<VvcRect> subpic, Ptr<VvcRect> sb, int dmvrClip)
     {
         int ps = lc.Fc.Ps.Sps.PixelShift;
@@ -92,6 +93,7 @@ internal static partial class Vvc
         SbSetLr(sb, sb.V.L + wrap, sb.V.R + wrap);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static void EmulatedEdgeFull(VvcLocal lc, HPtr<byte> dst, Ptr<HPtr<byte>> src, Ptr<int> srcStride, VvcFrame srcFrame, int xSb, int ySb, int xOff, int yOff, int blockW, int blockH, int wrapEnabled, int isChroma, int extraBefore, int extraAfter)
     {
         VvcSps sps = srcFrame.Sps;
@@ -157,12 +159,22 @@ internal static partial class Vvc
         srcStride[0] = dstStride;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static void EmulatedEdge(VvcLocal lc, HPtr<byte> dst, Ptr<HPtr<byte>> src, Ptr<int> srcStride, VvcFrame srcFrame, int xSb, int ySb, int xOff, int yOff, int blockW, int blockH, int wrapEnabled, int isChroma, int extraBefore, int extraAfter)
     {
         if (wrapEnabled != 0 || xSb != xOff || ySb != yOff)
             EmulatedEdgeFull(lc, dst, src, srcStride, srcFrame, xSb, ySb, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, extraBefore, extraAfter);
         else
         {
+            // the common case first: the block does not touch a border
+            var pps = srcFrame.Pps;
+            int i = lc.Sc.Sh.R.CurrSubpicIdx, hs = srcFrame.Sps.Hshift[isChroma], vs = srcFrame.Sps.Vshift[isChroma];
+            int x = xOff - (pps.SubpicX[i] >> hs), y = yOff - (pps.SubpicY[i] >> vs);
+            if (x >= extraBefore && y >= extraBefore && x < (pps.SubpicWidth[i] >> hs) - blockW - extraAfter && y < (pps.SubpicHeight[i] >> vs) - blockH - extraAfter)
+            {
+                src[0] += yOff * srcStride[0] + (xOff << srcFrame.Sps.PixelShift);
+                return;
+            }
             VvcRect subpic = default;
             SubpicGetRect(new Ptr<VvcRect>(ref subpic), srcFrame, lc.Sc.Sh.R.CurrSubpicIdx, isChroma);
             EmulatedEdgeNoWrap(lc, dst, src, srcStride, xOff, yOff, blockW, blockH, extraBefore, extraAfter, new Ptr<VvcRect>(ref subpic), default, 0);

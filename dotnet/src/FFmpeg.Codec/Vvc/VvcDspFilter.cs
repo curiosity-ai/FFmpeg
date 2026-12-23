@@ -1,4 +1,5 @@
 // Port of libavcodec/vvc/filter_template.c, h26x/h2656_deblock_template.c and h26x/h2656_sao_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 using static FFmpeg.Codec.CPort.Lib;
@@ -117,11 +118,15 @@ internal sealed partial class VvcDsp<P>
 
     private void LmcsFilterLuma(Pix<P> dst, int dstStride, int width, int height, HPtr<ushort> lut)
     {
-        dstStride >>= P.Size - 1;
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++)
-                dst[x] = lut[dst[x]];
-            dst += dstStride;
+        var table = lut.Span(65536);
+        for (int y = 0; y < height; y++)
+        {
+            var row = new Span<byte>(dst.A, dst.O + y * dstStride, width * P.Size);
+            if (P.Size == 1)
+                for (int x = 0; x < row.Length; x++) row[x] = (byte)table[row[x]];
+            else
+                for (; row.Length >= 2; row = row[2..])
+                    BinaryPrimitives.WriteUInt16LittleEndian(row, table[BinaryPrimitives.ReadUInt16LittleEndian(row)]);
         }
     }
 

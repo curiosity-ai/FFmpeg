@@ -288,6 +288,7 @@ internal sealed partial class VvcDsp<P>
             }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void AvgAvx2(byte[] dst, int o, int stride, short[] a, int ao, short[] b, int bo, int w, int h)
     {
         int shift = 15 - P.Depth;
@@ -297,6 +298,7 @@ internal sealed partial class VvcDsp<P>
                 StoreClipped(dst, o + x * P.Size, Avx2.AddSaturate(Avx2.AddSaturate(Load(a, ao + x), Load(b, bo + x)), round) >> shift, w - x);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void WAvgAvx2(byte[] dst, int o, int stride, short[] a, int ao, short[] b, int bo, int w, int h, int w0, int w1, int offset, int shift)
     {
         var weights = Pair(w0, w1);
@@ -381,39 +383,47 @@ internal sealed partial class VvcDsp<P>
             t.AsSpan(p + h * Row, Row).CopyTo(t.AsSpan(p + (h + 1) * Row));
         }
         int shift = 15 - P.Depth;
-        var round = Vector128.Create(1 << (shift - 1));
-        var ones = Vector128.Create((short)1, 1, 1, 1, 1, 1, 0, 0);
+        var round = Vector256.Create(1 << (shift - 1));
         for (int y = 0; y < h; y += BdofMin)
-            for (int x = 0; x < w; x += BdofMin)
+            for (int x = 0; x < w; x += 2 * BdofMin)
             {
                 int q = y * Row + x;
-                int sgx2 = Window(t, q, ones), sgy2 = Window(t, q + Plane, ones), sgxgy = Window(t, q + 2 * Plane, ones);
-                int sgxdi = Window(t, q + 3 * Plane, ones), sgydi = Window(t, q + 4 * Plane, ones);
-                int vx = sgx2 > 0 ? Math.Clamp((sgxdi * 4) >> System.Numerics.BitOperations.Log2((uint)sgx2), -15, 15) : 0;
-                int vy = sgy2 > 0 ? Math.Clamp((sgydi * 4 - ((vx * sgxgy) >> 1)) >> System.Numerics.BitOperations.Log2((uint)sgy2), -15, 15) : 0;
-                var v = Vector128.Create((ushort)vx + (vy << 16)).AsInt16();
+                Vector256<int> ax = Windows(t, q), ay = Windows(t, q + Plane), xy = Windows(t, q + 2 * Plane);
+                Vector256<int> dx = Windows(t, q + 3 * Plane), dy = Windows(t, q + 4 * Plane);
+                int v0 = BdofVector(ax[0], ay[0], xy[0], dx[0], dy[0]), v1 = BdofVector(ax[2], ay[2], xy[2], dx[2], dy[2]);
+                var v = Vector256.Create(Vector128.Create(v0), Vector128.Create(v1)).AsInt16();
                 for (int i = 0; i < BdofMin; i++)
                 {
                     int g = (y + i) * BdofStride + x, s = (y + i) * S + x;
-                    var dh = Low4(_gh0, g) - Low4(_gh1, g);
-                    var dv = Low4(_gv0, g) - Low4(_gv1, g);
-                    var sum = Sse2.MultiplyAddAdjacent(Sse2.UnpackLow(Low4(a, ao + s), Low4(b, bo + s)), Vector128<short>.One) +
-                        Sse2.MultiplyAddAdjacent(Sse2.UnpackLow(dh, dv), v) + round;
-                    P.Store4(dst, o + (y + i) * stride + x * P.Size, sum >> shift);
+                    Vector256<short> dh = Split8(_gh0, g) - Split8(_gh1, g), dv = Split8(_gv0, g) - Split8(_gv1, g);
+                    var sum = Madd(Avx2.UnpackLow(Split8(a, ao + s), Split8(b, bo + s)), Vector256<short>.One) + Madd(Avx2.UnpackLow(dh, dv), v) + round;
+                    P.Store8(dst, o + (y + i) * stride + x * P.Size, sum >> shift);
                 }
             }
+    }
+
+    private static int BdofVector(int sgx2, int sgy2, int sgxgy, int sgxdi, int sgydi)
+    {
+        int vx = sgx2 > 0 ? Math.Clamp((sgxdi * 4) >> System.Numerics.BitOperations.Log2((uint)sgx2), -15, 15) : 0;
+        int vy = sgy2 > 0 ? Math.Clamp((sgydi * 4 - ((vx * sgxgy) >> 1)) >> System.Numerics.BitOperations.Log2((uint)sgy2), -15, 15) : 0;
+        return (ushort)vx | vy << 16;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Low4(short[] a, int i) => Vector128.Create(Vector64.Create(new ReadOnlySpan<short>(a, i, 4)), default);
 
-    /// <summary>Sum of 6x6 values.</summary>
+    /// <summary>8 values, 4 in the low half of each lane.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int Window(short[] t, int o, Vector128<short> ones)
+    private static Vector256<short> Split8(short[] a, int i) => Avx2.Permute4x64(Vector128.Create(new ReadOnlySpan<short>(a, i, 8)).ToVector256().AsInt64(), 0x10).AsInt16();
+
+    /// <summary>The sums of 6 rows of 6 values, which start at columns 0 (element 0) and 4 (element 2).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Windows(short[] t, int o)
     {
-        var s = new ReadOnlySpan<short>(t, o, 5 * 32 + 8);
-        var v = Vector128.Create(s) + Vector128.Create(s[32..]) + Vector128.Create(s[64..]) + Vector128.Create(s[96..]) + Vector128.Create(s[128..]) + Vector128.Create(s[160..]);
-        return Vector128.Sum(Sse2.MultiplyAddAdjacent(v, ones));
+        var s = new ReadOnlySpan<short>(t, o, 5 * 32 + 16);
+        var v = Vector256.Create(s) + Vector256.Create(s[32..]) + Vector256.Create(s[64..]) + Vector256.Create(s[96..]) + Vector256.Create(s[128..]) + Vector256.Create(s[160..]);
+        var p = Madd(v, Vector256<short>.One);
+        return p + Avx2.PermuteVar8x32(p, Vector256.Create(1, 2, 3, 4, 5, 6, 7, 7)) + Avx2.PermuteVar8x32(p, Vector256.Create(2, 3, 4, 5, 6, 7, 7, 7));
     }
 
     // ------------------------------------------------------------------ PROF
