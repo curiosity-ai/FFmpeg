@@ -14,6 +14,29 @@ public sealed class AVFifo { internal byte[] Data; internal int Head, Count; }
 
 public partial class SmallBase
 {
+    public static void ff_end_tag(AVIOContext pb, long start)
+    {
+        long pos = avio_tell(pb);
+        if ((pos & 1) != 0) avio_w8(pb, 0);
+        avio_seek(pb, start - 4, 0);
+        avio_wl32(pb, (uint)(pos - start));
+        avio_seek(pb, pos + (pos & 1), 0);
+    }
+
+    public static void ff_spdif_bswap_buf16(PU16 dst, PU16 src, int n)
+    {
+        for (int i = 0; i < n; i++) dst[i] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(src[i]);
+    }
+
+    public static PU8 av_base64_encode(PS8 dst, int size, PU8 src, int n)
+    {
+        var b = src.Bytes(n);
+        if (size < (n + 2) / 3 * 4 + 1) return default;
+        System.Buffers.Text.Base64.EncodeToUtf8(b, dst.U8().Bytes(size), out _, out int written);
+        dst[written] = 0;
+        return dst.U8();
+    }
+
     // --- bprint.c -----------------------------------------------------------------------------------------------
 
     public static void av_bprint_init(AVBPrint b, uint sizeInit, uint sizeMax)

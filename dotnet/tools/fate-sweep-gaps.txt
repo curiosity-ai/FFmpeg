@@ -11,3 +11,9 @@ check lcevc/L_VVC* * VVC parser not ported: size, access units and timestamps ar
 check lcevc/*_dualTrack.ts * LCEVC parser not ported: the second track has no access units
 check mkv/hdr10_plus_vp9_sample.webm * HDR10+ dynamic metadata not ported
 check mpeg4/mpeg4_sstp_dpcm.m4v * MPEG-4 studio profile not ported
+check avif/*grid.avif * HEIF tile grids (stream groups, xstack) not ported: C builds a filter graph for the whole picture
+check heif-conformance/C007.heic * HEIF tile grids (stream groups, xstack) not ported: C builds a filter graph for the whole picture
+check real/ra_cook.rm * cook parser not ported: packet durations are missing
+check real/rv30.rm * RealVideo 3/4 parser not ported: timestamps and frame types are missing
+check real/spygames-2MB.rmvb * RealVideo 3/4 parser not ported: timestamps and frame types are missing
+check sipr/sipr_5k0.rm * SIPR parser not ported: frames are not split
