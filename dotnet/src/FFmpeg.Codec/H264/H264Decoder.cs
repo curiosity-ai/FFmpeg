@@ -314,9 +314,9 @@ internal sealed partial class H264Decoder : Decoder
     }
 
     /// <summary>finalize_frame and output_frame.</summary>
-    private void FinalizeFrame(H264Picture o)
+    private bool FinalizeFrame(H264Picture o)
     {
-        if (o.Recovered == 0 && !_outputCorrupt) return; // skip_gray defaults to 0
+        if (o.Recovered == 0 && !_outputCorrupt) return false; // skip_gray defaults to 0
         if (o.FieldPoc[0] == int.MaxValue || o.FieldPoc[1] == int.MaxValue)
         {
             int field = o.FieldPoc[0] == int.MaxValue ? 1 : 0;
@@ -336,6 +336,7 @@ internal sealed partial class H264Decoder : Decoder
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
         Output(dst);
+        return true;
     }
 
     private static void ApplyCropping(Frame f)
@@ -376,13 +377,15 @@ internal sealed partial class H264Decoder : Decoder
     {
         CurPic = null;
         FirstField = false;
-        if (DelayedPic[0] is null) return false;
-        RemoveDelayed(SelectNext(out var o));
-        FrameRecovered |= o.Recovered;
-        o.Recovered |= FrameRecovered & RecoveredSei;
-        o.Reference &= ~H264Picture.DelayedRef;
-        FinalizeFrame(o);
-        return true;
+        while (DelayedPic[0] is not null)
+        {
+            RemoveDelayed(SelectNext(out var o));
+            FrameRecovered |= o.Recovered;
+            o.Recovered |= FrameRecovered & RecoveredSei;
+            o.Reference &= ~H264Picture.DelayedRef;
+            if (FinalizeFrame(o)) return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ frame setup
