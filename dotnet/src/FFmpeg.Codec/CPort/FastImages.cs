@@ -7,7 +7,7 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Xpm
 {
-    public ColorEntry find_color(PS8 name, SPtr<ColorEntry> table, int n)
+    public static ColorEntry find_color(PS8 name, SPtr<ColorEntry> table, int n)
     {
         string s = Str(name);
         for (int lo = 0, hi = n; lo < hi;)
@@ -19,6 +19,8 @@ public partial class Xpm
         return null!;
     }
 }
+
+public partial class MagicYuvEnc { public static void sort_probs(SPtr<PTable> p, int n) => AvQsort(p, n, static (a, b) => (int)(((PTable)a).prob - ((PTable)b).prob)); }
 
 public partial class Dirac
 {

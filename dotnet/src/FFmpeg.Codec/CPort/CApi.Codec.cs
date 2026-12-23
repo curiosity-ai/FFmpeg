@@ -10,7 +10,7 @@ public delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
 public delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
 public delegate void CodecFlush(AVCodecContext avctx);
 
-public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; public AVOption[]? options; }
+public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; internal bool IsEncoder; public AVOption[]? options; }
 public sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
 public sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
 

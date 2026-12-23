@@ -829,7 +829,7 @@ class Tr:
         cnt = i(a[0]) if len(a) == 1 or a[1].const == 1 and a[1].lit else f'(long){self.I(a[0]).par(90)} * {i(a[1])}'
         if len(a) == 2 and a[0].const == 1 and a[0].lit: cnt = i(a[1])
         if d[0] == 'rec' and d[1] not in VALUESTRUCTS and cnt == '1' and not old: return Ex(f'new {self.cs(d)}()', 100, t, rep='obj')
-        return Ex(f'{ty}.{"Realloc" if old else "Alloc"}({old}{cnt})', 100, t, rep='sptr' if d[0] == 'rec' else None)
+        return Ex(f'{ty}.{"Realloc" if old else "Alloc"}{"Refs" if self.isrecptr(d) else ""}({old}{cnt})', 100, t, rep='sptr' if d[0] == 'rec' else None)
 
     def x_UnaryOperator(self, n):
         op = n['opcode']; i = n['inner'][0]; t = self.T(n)
@@ -1084,7 +1084,8 @@ class Tr:
         if e[0] in ('rec', 'ptr'):
             sfx = 'P' if e[0] == 'ptr' or e[1] in VALUESTRUCTS else 'S'
             if d.rep == 'obj': return Ex(f'{d.par(100)}.Clear()' if name == 'memset' else f'{d.par(100)}.CopyFrom({self.coerce(a[1], a[1].t, "obj").c})', 100, VOID)
-            return Ex(f'{name}{sfx}({d.c}, {self.I(a[1]).c}, {cnt})', 100, VOID)
+            v = self.I(a[1]) if name == 'memset' else self.coerce(a[1], d.t, 'sptr') if e[0] == 'rec' and a[1].rep == 'obj' else self.I(a[1])
+            return Ex(f'{name}{sfx}({d.c}, {v.c}, {cnt})', 100, VOID)
         if name != 'memset':
             s = a[1]
             if s.s is not None: s = Ex(self.strp(s), 100, s.t)
@@ -1464,7 +1465,7 @@ class Tr:
             cnt = 1 if rep == 'box' else flat(t)[1] if not isrec else 0
             if t[0] == 'arr' and not cnt and 'VariableArrayType' or t[0] == 'arr' and '[' in v['type']['qualType'] and not re.search(r'\[\d+\]', v['type']['qualType']):
                 m.warn.append(f'{self.fname}: variable length array {name}: {v["type"]["qualType"]}'); cnt = VLA
-            new = f'new {ty}()' if isrec else f'{ty}.New({cnt})'
+            new = f'new {ty}()' if isrec else f'{ty}.New{"Refs" if self.isrecptr(flat(t)[0]) and rep != "box" else ""}({cnt})'
             if self.recursive: self.o(ind, f'{ty} {name} = {new};') if not self.hasgoto else self.pre.append(f'        {ty} {name} = {new};')
             else:
                 h = f'{self.fname}_{name.strip("@")}'; m.hoisted.append(f'private {ty} {h} = {new};')
@@ -1555,12 +1556,15 @@ class Tr:
         if union or any(c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner']) for c in n.get('inner', [])):
             uf = fs if union else [f for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' for f in self.tu.fieldlist(c['name'])]
             if all(scalar(flat(t)[0]) for _, t in uf):
-                size = max(self.sizeof(t) for _, t in uf)
+                size = max(self.sizeof(t) for _, t in uf); ctor = []
                 out.append(f'        private PU8 _mem = PU8.New({size});'); copy.append(f'memcpy(_mem, o._mem, {size});'); clear.append(f'memset(_mem, 0, {size});')
                 for f, t in uf:
                     e = flat(t)[0]
-                    if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)} => _mem.{pnum(e)[1:]}();')
+                    v = '_mem' + ('' if pnum(e) == 'PU8' else f'.{pnum(e)[1:]}()')
+                    if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {v};')
+                    elif pnum(t) == 'PU8': out.append(f'        public byte {cid(f)} {{ get => _mem.V; set => _mem.V = value; }}')
                     else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => _mem.{pnum(t)[1:]}().V; set {{ var p = _mem.{pnum(t)[1:]}(); p.V = value; }} }}')
+                if ctor: out.append(f'        public {name}() {{ {" ".join(ctor)} }}')
                 fs = [f for f in fs if f not in uf]
             elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
                 f0, t0 = uf[0]
@@ -1575,8 +1579,9 @@ class Tr:
                 ty = self.cs(('ptr', t), 'sptr'); out.append(f'        public {ty} {f2} = {box1(ty, t)};'); copy.append(f'{f2}.V = o.{f2}.V;'); clear.append(f'{f2}.V = {self.default(t)};')
             elif t[0] == 'arr':
                 ty = self.cs(t)
-                out.append(f'        public {ty} {f2} = {ty}.New({cnt});')
-                copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear({cnt});')
+                refs = 'Refs' if self.isrecptr(e) else ''  # an array of pointers starts with null pointers, one of structures has objects
+                out.append(f'        public {ty} {f2} = {ty}.New{refs}({cnt});')
+                copy.append(f'{f2}.CopyFrom{refs}(o.{f2});'); clear.append(f'{f2}.Clear{refs}({cnt});')
             elif t[0] == 'rec' and t[1] not in VALUESTRUCTS:
                 out.append(f'        public {self.cs(t)} {f2} = new();'); copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear();')
             else:
@@ -1616,7 +1621,7 @@ class Tr:
         if t[0] == 'arr' or t[0] == 'rec' and t[1] not in VALUESTRUCTS:
             ty = self.cs(t)
             st = 'static readonly ' if const and not fnref else ''
-            if ini is None: o.append(f'    public {ty} {cid(name)} = ' + (f'{ty}.New({cnt});' if t[0] == 'arr' else 'new();')); o.append(''); return
+            if ini is None: o.append(f'    public {ty} {cid(name)} = ' + (f'{ty}.New{"Refs" if self.isrecptr(flat(t)[0]) else ""}({cnt});' if t[0] == 'arr' else 'new();')); o.append(''); return
             if t[0] == 'arr': v = []; self.flatvals(ini, t, v); c = None
             else: c = self.initexpr(ini, t).c
             if fnref:
@@ -1853,7 +1858,7 @@ def box1(ty, t):
 
 HEAD = '''// Port of {src} (LGPL-2.1-or-later).
 // Generated by tools/c2cs/c2cs.py from the C source; do not edit. Hand-written replacements go into a partial class (see `skip` in modules.py).
-#pragma warning disable CS0162, CS0164, CS0168, CS0169, CS0219, CS0414, CS0649, CS1717, CS8600, CS8601, CS8602, CS8603, CS8604, CS8618, CS8625, CS0652, CS1522, CS8981, CS0108, CS0472, CS0675
+#pragma warning disable CS0162, CS0164, CS0168, CS0169, CS0219, CS0414, CS0649, CS1717, CS1718, CS8600, CS8601, CS8602, CS8603, CS8604, CS8618, CS8625, CS0652, CS1522, CS8981, CS0108, CS0472, CS0675
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 

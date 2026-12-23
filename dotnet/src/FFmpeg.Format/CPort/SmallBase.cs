@@ -177,7 +177,6 @@ public partial class SmallBase
         return d;
     }
     public static ulong strspn(PS8 s, string set) { int n = 0; while (s[n] != 0 && set.Contains((char)(byte)s[n])) n++; return (ulong)n; }
-    public static PU8 memchr(PU8 s, int c, ulong n) { int i = s.A.AsSpan(s.O, (int)n).IndexOf((byte)c); return i < 0 ? default : s + i; }
     public static PU8 av_x_if_null(PU8 p, PU8 x) => p.IsNull ? x : p;
     /// <summary>strtod of a decimal number; hexadecimal numbers, inf and nan are not read.</summary>
     public static double strtod(PS8 s, ref PS8 end)

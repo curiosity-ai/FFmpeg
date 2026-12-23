@@ -14,6 +14,7 @@ namespace FFmpeg.Codec.Mjpeg
 
         private void InitVariant()
         {
+            _mxPeg = Par.CodecId == CodecId.Mxpeg;
             _mjpegB = Par.CodecId is CodecId.Mjpegb or CodecId.Media100;
             _unescaped = _mjpegB || Par.CodecId == CodecId.Thp;
             _recode = Par.CodecId is CodecId.Sp5x or CodecId.Amv;

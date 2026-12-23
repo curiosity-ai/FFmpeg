@@ -39,6 +39,17 @@ public struct SPtr<T>
         if (s_struct) for (int i = 0; i < n; i++) a[i] = Activator.CreateInstance<T>();
         return new(a);
     }
+    /// <summary>An array of pointers: the elements are null.</summary>
+    public static SPtr<T> NewRefs(int n) => new(new T[n]);
+    public static SPtr<T> AllocRefs(long n) => NewRefs(n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large"));
+    public static SPtr<T> ReallocRefs(SPtr<T> old, long n)
+    {
+        var p = AllocRefs(n);
+        if (old.A is not null) Array.Copy(old.A, old.O, p.A, 0, Math.Min(old.A.Length - old.O, p.A.Length));
+        return p;
+    }
+    public void CopyFromRefs(SPtr<T> o) => o.A.AsSpan(o.O, A.Length).CopyTo(A);
+    public void ClearRefs(int n) => A.AsSpan(O, n).Clear();
     public static SPtr<T> Alloc(long n) => New(n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large"));
     public static SPtr<T> Realloc(SPtr<T> old, long n)
     {

@@ -246,6 +246,7 @@ public sealed class CEncoder : Encoder
     public CEncoder(FFCodec codec, CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
         var c = _c;
+        codec.p.IsEncoder = true;
         Par.CodecId = (CodecId)codec.p.id;
         (c.FF, c.codec, c.codec_id, c.codec_type, _audio) = (codec, codec.p, codec.p.id, codec.p.type, codec.p.type == 1);
         (c.codec_tag, c.width, c.height, c.coded_width, c.coded_height, c.pix_fmt, c.sample_aspect_ratio) = (par.CodecTag, par.Width, par.Height, par.Width, par.Height, (int)par.PixelFormat, par.SampleAspectRatio);

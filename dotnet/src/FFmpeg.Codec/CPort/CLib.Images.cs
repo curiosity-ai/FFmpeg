@@ -64,25 +64,96 @@ public abstract partial class CLib
     public static AVBufferRef av_buffer_create(PU8 data, ulong size, object? free, object? opaque, int flags) => new() { data = data, size = size };
     public static int avpriv_set_systematic_pal2(PU32 pal, int fmt)
     {
-        var p = new byte[1024];
+        Span<uint> p = stackalloc uint[256];
         if (!Images.ImageUtil.SystematicPalette(p, (PixelFormat)fmt)) return -22;
-        p.CopyTo(pal.Bytes(1024));
+        for (int i = 0; i < 256; i++) pal[i] = p[i];
         return 0;
+    }
+
+    /// <summary>AV_QSORT: the order of equal elements is part of what it does.</summary>
+    protected static void AvQsort<T>(SPtr<T> p, int num, Func<object, object, int> cmp) where T : class
+    {
+        var a = p.A.AsSpan(p.O, num);
+        Span<(int, int)> stack = stackalloc (int, int)[64];
+        int sp = 1;
+        stack[0] = (0, num - 1);
+        while (sp > 0)
+        {
+            var (start, end) = stack[--sp];
+            while (start < end)
+            {
+                if (start >= end - 1)
+                {
+                    if (cmp(a[start], a[end]) > 0) (a[start], a[end]) = (a[end], a[start]);
+                    break;
+                }
+                bool check = false;
+                int right = end - 2, left = start + 1, mid = start + (end - start >> 1);
+                if (cmp(a[start], a[end]) > 0)
+                {
+                    if (cmp(a[end], a[mid]) > 0) (a[start], a[mid]) = (a[mid], a[start]); else (a[start], a[end]) = (a[end], a[start]);
+                }
+                else if (cmp(a[start], a[mid]) > 0) (a[start], a[mid]) = (a[mid], a[start]);
+                else check = true;
+                if (cmp(a[mid], a[end]) > 0) { (a[mid], a[end]) = (a[end], a[mid]); check = false; }
+                if (start == end - 2) break;
+                (a[end - 1], a[mid]) = (a[mid], a[end - 1]);
+                while (left <= right)
+                {
+                    while (left <= right && cmp(a[left], a[end - 1]) < 0) left++;
+                    while (left <= right && cmp(a[right], a[end - 1]) > 0) right--;
+                    if (left <= right) { (a[left], a[right]) = (a[right], a[left]); left++; right--; }
+                }
+                (a[end - 1], a[left]) = (a[left], a[end - 1]);
+                if (check && (mid == left - 1 || mid == left))
+                {
+                    mid = start;
+                    while (mid < end && cmp(a[mid], a[mid + 1]) <= 0) mid++;
+                    if (mid == end) break;
+                }
+                if (end - left < left - start) { stack[sp++] = (start, right); start = left + 1; }
+                else { stack[sp++] = (left + 1, end); end = right; }
+            }
+        }
     }
 
     public static AVRational av_add_q(AVRational a, AVRational b) => (Rational)a + (Rational)b;
     public static AVRational av_sub_q(AVRational a, AVRational b) => (Rational)a - (Rational)b;
     public static int av_pix_fmt_count_planes(int f) => PixelFormats.Get((PixelFormat)f).PlaneCount;
+    public static int av_pix_fmt_get_chroma_sub_sample(int f, PS32 h, PS32 v) { int a = 0, b = 0, r = av_pix_fmt_get_chroma_sub_sample(f, ref a, ref b); (h.V, v.V) = (a, b); return r; }
+    public static int av_codec_is_encoder(AVCodec c) => c.IsEncoder ? 1 : 0;
     public static ulong av_cpu_max_align() => 64;
     public static int ff_encode_reordered_opaque(AVCodecContext c, AVPacket p, AVFrame f) => 0;
-    public static void ff_put_string(PutBitContext pb, string s, int terminate)
+    public static void ff_put_string(PutBitContext pb, PS8 s, int terminate)
     {
-        foreach (char c in s) put_bits(pb, 8, c);
+        foreach (char c in Str(s)) put_bits(pb, 8, c);
         if (terminate != 0) put_bits(pb, 8, 0);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static void put_bits_le(PutBitContext s, int n, ulong value)
+    {
+        ulong b = s.bit_buf | value << (64 - s.bit_left);
+        if (n >= s.bit_left)
+        {
+            if (s.buf_end.O - s.buf_ptr.O >= 8) { AV_WL64(s.buf_ptr, b); s.buf_ptr.O += 8; }
+            b = s.bit_left == 64 ? 0 : value >> s.bit_left;
+            s.bit_left += 64;
+        }
+        s.bit_left -= n;
+        s.bit_buf = b;
+    }
+    public static void flush_put_bits_le(PutBitContext s)
+    {
+        while (s.bit_left < 64) { s.buf_ptr.Put((byte)s.bit_buf); s.bit_buf >>= 8; s.bit_left += 8; }
+        (s.bit_left, s.bit_buf) = (64, 0);
+    }
+    public static void ff_put_string(PutBitContext pb, string s, int terminate) => ff_put_string(pb, S(s), terminate);
+
     // ---- libc and zlib ----
     public static int compress(PU8 dst, ref ulong len, PU8 src, ulong size) => compress2(dst, ref len, src, size, -1);
+    public static int strncmp(PS8 a, PS8 b, ulong n) => strncmp(a, Str(b), n);
+    public static PU8 memchr(PU8 p, int c, ulong n) { int i = p.Bytes((int)n).IndexOf((byte)c); return i < 0 ? default : p + i; }
     public static double fmax(double a, double b) => a > b ? a : b;
     public static double log10(double x) => Math.Log10(x);
     public static float floorf(float x) => MathF.Floor(x);
@@ -104,55 +175,6 @@ public abstract partial class CLib
         bool end = false;
         for (int i = 0; i < (int)n; i++) { if (!end) d[i] = s[i]; else d[i] = 0; end |= d[i] == 0; }
         return d;
-    }
-    /// <summary>sscanf for literals, white space, %d, %u and %f; the number of values read.</summary>
-    private static int Scan(PS8 s, string f, Span<double> v)
-    {
-        string t = Str(s);
-        int n = 0, i = 0;
-        for (int k = 0; k < f.Length; k++)
-        {
-            if (char.IsWhiteSpace(f[k])) { while (i < t.Length && t[i] is ' ' or >= '\t' and <= '\r') i++; continue; }
-            if (f[k] != '%') { if (i >= t.Length || t[i] != f[k]) return n; i++; continue; }
-            char c = f[++k];
-            while (i < t.Length && t[i] is ' ' or >= '\t' and <= '\r') i++;
-            int a = i;
-            if (i < t.Length && t[i] is '+' or '-') i++;
-            int d = i;
-            while (i < t.Length && char.IsAsciiDigit(t[i])) i++;
-            if (c == 'f' && i < t.Length && t[i] == '.') { i++; while (i < t.Length && char.IsAsciiDigit(t[i])) i++; }
-            if (!t.AsSpan(d, i - d).ContainsAnyInRange('0', '9')) return n;
-            if (c == 'f' && i < t.Length && t[i] is 'e' or 'E')
-            {
-                int e = i + 1;
-                if (e < t.Length && t[e] is '+' or '-') e++;
-                int b = e;
-                while (e < t.Length && char.IsAsciiDigit(t[e])) e++;
-                if (e > b) i = e;
-            }
-            v[n++] = double.Parse(t.AsSpan(a, i - a), System.Globalization.CultureInfo.InvariantCulture);
-        }
-        return n;
-    }
-    private static int Int(double d) => d is >= int.MinValue and <= uint.MaxValue ? (int)(long)d : -1;
-    protected static int sscanf(PS8 s, string f, ref float a) { Span<double> v = [0]; int n = Scan(s, f, v); if (n > 0) a = (float)v[0]; return n; }
-    protected static int sscanf(PS8 s, string f, ref int a, ref int b)
-    {
-        Span<double> v = [0, 0];
-        int n = Scan(s, f, v);
-        if (n > 0) a = Int(v[0]);
-        if (n > 1) b = Int(v[1]);
-        return n;
-    }
-    protected static int sscanf(PS8 s, string f, ref int a, ref int b, ref int c, ref int d)
-    {
-        Span<double> v = [0, 0, 0, 0];
-        int n = Scan(s, f, v);
-        if (n > 0) a = Int(v[0]);
-        if (n > 1) b = Int(v[1]);
-        if (n > 2) c = Int(v[2]);
-        if (n > 3) d = Int(v[3]);
-        return n;
     }
     public static PS8 av_strtok(PS8 s, string delim, ref PS8 save)
     {
