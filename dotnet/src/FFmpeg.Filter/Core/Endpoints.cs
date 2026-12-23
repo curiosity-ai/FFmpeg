@@ -80,7 +80,9 @@ public sealed class BufferSink : Filter
     public int[]? Formats, SampleRates, ColorRanges;
     public ChannelLayout[]? Layouts;
 
-    public BufferSink(MediaType type) => (InputTypes, OutputTypes) = ([type], []);
+    private readonly bool _discard;
+    /// <param name="discard">nullsink: frames are dropped.</param>
+    public BufferSink(MediaType type, bool discard = false) => (_discard, InputTypes, OutputTypes) = (discard, [type], []);
 
     /// <summary>Properties of the output stream (valid after Configure).</summary>
     public Link Link => In;
@@ -94,7 +96,11 @@ public sealed class BufferSink : Filter
         if (Layouts is { Length: > 0 } l) In.In.Layouts = ValueSet<ChannelLayout>.Of(l);
     }
 
-    protected override void OnFrame(int pad, Frame f) => _queue.Enqueue(f);
+    protected override void OnFrame(int pad, Frame f)
+    {
+        if (_discard) Graph.Recycle(f);
+        else _queue.Enqueue(f);
+    }
     protected override void OnEof(int pad, long pts) => Finished = true;
 
     public bool TryReceive(Frame f)

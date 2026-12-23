@@ -20,6 +20,12 @@ internal sealed class HFilter
     private readonly short[]? _pairs;
     private readonly byte[] _masks = [];
     private readonly int _maskBlocks;
+    // 12 and more taps: per block of 8 outputs, one shuffle and for every pair of taps the 16 coefficients
+    private readonly short[]? _columns;
+    // the same for blocks of 16 outputs with one 64-byte load
+    private readonly short[]? _wide;
+    private readonly byte[] _wideIndex = [];
+    private readonly int _wideBlocks;
 
     public HFilter(SwsFilter f, int srcW, int dstW)
     {
@@ -88,6 +94,8 @@ internal sealed class HFilter
                 for (_byteBlocks = 0; _byteBlocks < dstW / 8; _byteBlocks++)
                     if (f.Pos.AsSpan(_byteBlocks * 8, 8).IndexOfAnyExceptInRange(0, srcW - m) >= 0) break;
                 if (m == 8 && _shuf is null) _masks = BuildMasks(f, srcW, dstW / 8, out _maskBlocks);
+                if (n >= 12) _columns = BuildColumns(f, srcW, dstW / 8, out _masks, out _maskBlocks);
+                if (n >= 8 && Avx512Vbmi.IsSupported) _wide = BuildWide(f, srcW, dstW / 16, out _wideIndex, out _wideBlocks);
             }
         }
     }
@@ -117,15 +125,103 @@ internal sealed class HFilter
         return masks;
     }
 
-    private void KernelMask(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
+    /// <summary>For long filters: the same two taps of four consecutive outputs come from one 16-byte load, so no horizontal additions are needed.</summary>
+    private static short[]? BuildColumns(SwsFilter f, int srcW, int blocks, out byte[] masks, out int count)
     {
-        ReadOnlySpan<short> co = _pairs;
+        int n = f.Size;
+        masks = new byte[blocks * 32];
+        var co = new short[blocks * 8 * n];
+        for (count = 0; count < blocks; count++)
+        {
+            var p = f.Pos.AsSpan(count * 8, 8);
+            for (int k = 0; k < 8; k++)
+            {
+                int d = p[k] - p[k & 4];
+                if (d is < 0 or > 14 || p[k & 4] < 0 || p[k & 4] + n + 14 > srcW) return count > 0 ? co : null;
+                var m = masks.AsSpan(count * 32 + k * 4, 4);
+                (m[0], m[1], m[2], m[3]) = ((byte)d, 0x80, (byte)(d + 1), 0x80);
+                for (int j = 0; j < n; j++) co[count * 8 * n + (j >> 1) * 16 + k * 2 + (j & 1)] = f.Coeffs[(count * 8 + k) * n + j];
+            }
+        }
+        return co;
+    }
+
+    private static short[]? BuildWide(SwsFilter f, int srcW, int blocks, out byte[] index, out int count)
+    {
+        int n = f.Size;
+        index = new byte[blocks * 64];
+        var co = new short[blocks * 16 * n];
+        for (count = 0; count < blocks; count++)
+        {
+            var p = f.Pos.AsSpan(count * 16, 16);
+            for (int k = 0; k < 16; k++)
+            {
+                int d = p[k] - p[0];
+                if (d is < 0 or > 62 || p[0] < 0 || p[0] + n + 62 > srcW) return count > 0 ? co : null;
+                (index[count * 64 + k * 4], index[count * 64 + k * 4 + 2]) = ((byte)d, (byte)(d + 1));
+                for (int j = 0; j < n; j++) co[count * 16 * n + (j >> 1) * 32 + k * 2 + (j & 1)] = f.Coeffs[(count * 16 + k) * n + j];
+            }
+        }
+        return co;
+    }
+
+    private int KernelWide(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
+    {
+        int n = F.Size, i = 0;
+        ReadOnlySpan<int> pos = F.Pos;
+        bool wide = dst16.IsEmpty;
+        var (max, low, count) = (Vector512.Create((1 << 19) - 1), Vector512.Create((short)0xFF), Vector128.CreateScalar(shift));
+        ReadOnlySpan<byte> index = _wideIndex.AsSpan(0, _wideBlocks * 64);
+        for (ReadOnlySpan<short> co = _wide; index.Length >= 64; index = index.Slice(64), i += 16)
+        {
+            var idx = Vector512.Create(index);
+            var sum = Vector512<int>.Zero;
+            for (var s = src.Slice(pos[i], n + 62); s.Length >= 64; s = s.Slice(2), co = co.Slice(32))
+                sum += Avx512BW.MultiplyAddAdjacent(Avx512Vbmi.PermuteVar64x8(Vector512.Create(s), idx).AsInt16() & low, Vector512.Create(co));
+            sum = Avx512F.ShiftRightArithmetic(sum, count);
+            if (wide) Vector512.Min(sum, max).CopyTo(dst32.Slice(i));
+            else Avx512F.ConvertToVector256Int16WithSaturation(sum).CopyTo(dst16.Slice(i));
+        }
+        return i;
+    }
+
+    private void KernelColumns(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift, int first)
+    {
+        int n = F.Size;
+        if (first >= _maskBlocks * 8) return;
+        ReadOnlySpan<short> co = _columns.AsSpan(first * n);
         ReadOnlySpan<byte> masks = _masks;
         ReadOnlySpan<int> pos = F.Pos;
         bool wide = dst16.IsEmpty;
         var max = Vector256.Create((1 << 19) - 1);
         var count = Vector128.CreateScalar(shift);
-        for (int i = 0; i < _maskBlocks * 8; i += 8)
+        for (int i = first; i < _maskBlocks * 8; i += 8)
+        {
+            var mask = Vector256.Create(masks.Slice(i * 4, 32));
+            ReadOnlySpan<byte> lo = src.Slice(pos[i], n + 14), hi = src.Slice(pos[i + 4], n + 14);
+            var sum = Vector256<int>.Zero;
+            for (int j = 0; j <= lo.Length - 16 && j <= hi.Length - 16; j += 2)
+            {
+                var v = Vector256.Create(Vector128.Create(lo.Slice(j, 16)), Vector128.Create(hi.Slice(j, 16)));
+                sum += Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, mask).AsInt16(), Vector256.Create(co.Slice(j * 8, 16)));
+            }
+            co = co.Slice(n * 8);
+            sum = Avx2.ShiftRightArithmetic(sum, count);
+            if (wide) Vector256.Min(sum, max).CopyTo(dst32.Slice(i));
+            else Sse2.PackSignedSaturate(sum.GetLower(), sum.GetUpper()).CopyTo(dst16.Slice(i));
+        }
+    }
+
+    private void KernelMask(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift, int first)
+    {
+        if (first >= _maskBlocks * 8) return;
+        ReadOnlySpan<short> co = _pairs.AsSpan(first * 8);
+        ReadOnlySpan<byte> masks = _masks.AsSpan(first * 16);
+        ReadOnlySpan<int> pos = F.Pos;
+        bool wide = dst16.IsEmpty;
+        var max = Vector256.Create((1 << 19) - 1);
+        var count = Vector128.CreateScalar(shift);
+        for (int i = first; i < _maskBlocks * 8; i += 8)
         {
             var v = Vector256.Create(Vector128.Create(src.Slice(pos[i], 16)), Vector128.Create(src.Slice(pos[i + 4], 16)));
             var m = masks.Slice(0, 128);
@@ -165,8 +261,10 @@ internal sealed class HFilter
         if (_shuf is not null) i = Kernel4(src, dst, default, 7);
         else if (_pairs is not null)
         {
-            KernelMask(src, dst, default, 7);
-            i = Kernel8<byte, LoadBytes>(src, dst, default, 7, _maskBlocks, _byteBlocks);
+            if (_wide is not null) i = KernelWide(src, dst, default, 7);
+            if (_columns is not null) KernelColumns(src, dst, default, 7, i);
+            else KernelMask(src, dst, default, 7, i);
+            i = Kernel8<byte, LoadBytes>(src, dst, default, 7, Math.Max(_maskBlocks, i / 8), _byteBlocks);
         }
         for (; i < w; i++)
         {
@@ -197,8 +295,10 @@ internal sealed class HFilter
         if (_shuf is not null) i = Kernel4(src, default, dst, 3);
         else if (_pairs is not null)
         {
-            KernelMask(src, default, dst, 3);
-            i = Kernel8<byte, LoadBytes>(src, default, dst, 3, _maskBlocks, _byteBlocks);
+            if (_wide is not null) i = KernelWide(src, default, dst, 3);
+            if (_columns is not null) KernelColumns(src, default, dst, 3, i);
+            else KernelMask(src, default, dst, 3, i);
+            i = Kernel8<byte, LoadBytes>(src, default, dst, 3, Math.Max(_maskBlocks, i / 8), _byteBlocks);
         }
         ReadOnlySpan<short> co = F.Coeffs;
         ReadOnlySpan<int> pos = F.Pos;
