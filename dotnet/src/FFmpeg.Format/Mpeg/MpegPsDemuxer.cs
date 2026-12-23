@@ -172,7 +172,7 @@ internal sealed class MpegPsDemuxer : Demuxer
     }
 
     /// <summary>mpegps_read_pes_header: returns the payload size, -1 at the end of the file.</summary>
-    private int ReadPesHeader(out long position, out int startCode, out long pts, out long dts)
+    internal int ReadPesHeader(out long position, out int startCode, out long pts, out long dts)
     {
         long lastSync = IO.Position;
         position = 0;

@@ -12,7 +12,12 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     public readonly OutputFile File;
     public readonly MediaType Type;
     public readonly InputStream? Input;
+    /// <summary>Null for a stream copy and for subtitles.</summary>
     public readonly EncoderInfo? EncoderInfo;
+    private readonly SubtitleEncoderInfo? _subtitleInfo;
+    private SubtitleWriter? _subtitles;
+    private readonly Action<Packet> _writeSubtitle = null!;
+    public bool Encodes => EncoderInfo is not null || _subtitleInfo is not null;
     /// <summary>The stream as described to the muxer; the muxer's own stream object once its header is written.</summary>
     public MediaStream St;
     public Encoder? Encoder { get; private set; }
@@ -54,11 +59,11 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         foreach (var id in o.All("streamid"))
             if (id.Value.IndexOf(':') is > 0 and var c && id.Value[..c] == St.Index.ToString()) St.Id = ToolOptions.ParseInt(id.Value[(c + 1)..]);
 
-        EncoderInfo = ChooseEncoder();
-        if (EncoderInfo is null && graph is not null)
+        if (type == MediaType.Subtitle) _subtitleInfo = ChooseSubtitleEncoder(); else EncoderInfo = ChooseEncoder();
+        if (!Encodes && graph is not null)
             throw FFmpegException.InvalidArgument("Streamcopy requested for output stream fed from a complex filtergraph. Filtering and streamcopy cannot be used together.");
         Options = o.CodecOptions(file.Descriptions, St);
-        if (EncoderInfo is not null) St.Metadata["encoder"] = "Lavc " + EncoderInfo.Name;
+        if (Encodes) St.Metadata["encoder"] = "Lavc " + (EncoderInfo?.Name ?? _subtitleInfo!.Name);
         if (For("time_base") is { } tb)
         {
             var q = ParseUtils.Ratio(tb.Replace('/', ':'), int.MaxValue);
@@ -81,6 +86,12 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             SetUpFilter(graph);
             return;
         }
+        if (_subtitleInfo is not null)
+        {
+            _writeSubtitle = p => File.Mux(this, p, FFConst.NoPts);
+            SetUpSubtitles(input!, _subtitleInfo);
+            return;
+        }
         if (For("filter") is { } filter) throw FFmpegException.InvalidArgument($"Filtergraph '{filter}' was specified, but codec copy was selected. Filtering and streamcopy cannot be used together.");
         _copyInitialNonKeyFrames = For("copyinkf") is { } k && k != "0";
         _copyPriorStart = For("copypriorss") is not { } pr || pr != "0";
@@ -94,7 +105,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     private EncoderInfo? ChooseEncoder()
     {
         string? name = For("c");
-        if (name == "copy" || Type is not (MediaType.Video or MediaType.Audio or MediaType.Subtitle)) return null;
+        if (name == "copy" || Type is not (MediaType.Video or MediaType.Audio)) return null;
         if (name is null)
         {
             var id = File.DefaultCodec(Type);
@@ -107,13 +118,45 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         return e;
     }
 
+    // ----- subtitles -----
+
+    private SubtitleEncoderInfo? ChooseSubtitleEncoder()
+    {
+        string? name = For("c");
+        if (name == "copy") return null;
+        if (name is not null) return SubtitleRegistry.FindEncoder(name) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Unknown encoder '{name}'");
+        var id = File.DefaultCodec(Type);
+        if (id == CodecId.None) throw FFmpegException.InvalidArgument($"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
+        return SubtitleRegistry.FindEncoder(id) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} (codec {CodecDescriptors.GetName(id)}) is not available. Please choose an encoder manually.");
+    }
+
+    /// <summary>new_stream_subtitle and enc_open.</summary>
+    private void SetUpSubtitles(InputStream input, SubtitleEncoderInfo enc)
+    {
+        static CodecProps Kind(CodecId id) => (CodecDescriptors.TryGet(id)?.Props ?? 0) & (CodecProps.TextSub | CodecProps.BitmapSub);
+        var par = new CodecParameters { CodecType = MediaType.Subtitle, CodecId = enc.Id, CodecTag = _tag };
+        if (For("s") is { } size) (par.Width, par.Height) = ParseUtils.VideoSize(size);
+        if (Kind(input.Par.CodecId) is not 0 and var a && Kind(enc.Id) is not 0 and var b && a != b)
+            throw FFmpegException.InvalidArgument("Subtitle encoding currently only possible from text to text or bitmap to bitmap");
+        byte[] header = input.AddSubtitles(this);
+        if (par.Width == 0) (par.Width, par.Height) = (input.Par.Width, input.Par.Height);
+        _subtitles = new(enc.Create(par, header, Options), enc.Id, File.StartTime, File.RecordingTime);
+        if (St.TimeBase.Num <= 0 || St.TimeBase.Den <= 0) St.TimeBase = Rational.TimeBaseQ;
+        if (_tag != 0) _subtitles.Par.CodecTag = _tag;
+        Complete(_subtitles.Par);
+    }
+
+    public void SendSubtitle(Subtitle s)
+    {
+        if (!Finished && !_subtitles!.Encode(s, _writeSubtitle, File.Global.ExitOnError)) SendPacketEof();
+    }
+
     // ----- filtering -----
 
     /// <summary>new_stream_video, new_stream_audio and the creation of the simple graph.</summary>
     private void SetUpFilter(FilterOutput? graph)
     {
         var (enc, o) = (EncoderInfo!, File.Options);
-        if (Type == MediaType.Subtitle) throw FFmpegException.NotSupported("encoding subtitles is not implemented");
         if (graph is null)
         {
             var format = o.FormatOptions();
@@ -355,6 +398,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     public void Dispose()
     {
         Encoder?.Dispose();
+        _subtitles?.Dispose();
         Filters?.Dispose();
         if (Input is not null) _runner?.Dispose();
         _pkt.Dispose();

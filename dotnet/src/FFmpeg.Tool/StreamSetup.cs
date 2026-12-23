@@ -85,12 +85,12 @@ internal static class StreamSetup
             if (file.RecordingTime != long.MaxValue) Meta.Remove(mux.Metadata, "duration");
             foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Meta.Remove(mux.Metadata, k);
         }
-        bool Encodes(MediaType t) => file.Streams.Exists(s => s.EncoderInfo is not null && s.Type == t);
+        bool Encodes(MediaType t) => file.Streams.Exists(s => s.Encodes && s.Type == t);
         DeleteStale(mux.Metadata, Encodes(MediaType.Audio), Encodes(MediaType.Video));
         foreach (var s in file.Streams)
         {
             if (!streamsManual && s.Input is not null) Copy(s.St.Metadata, s.Input.St.Metadata);
-            bool enc = s.EncoderInfo is not null;
+            bool enc = s.Encodes;
             DeleteStale(s.St.Metadata, enc && s.Type == MediaType.Audio, enc && s.Type == MediaType.Video);
         }
 

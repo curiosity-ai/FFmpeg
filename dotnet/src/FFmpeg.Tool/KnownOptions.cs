@@ -22,6 +22,8 @@ internal static class KnownOptions
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
         "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
+        "compute_clut compute_edt data_channel data_field dvb_substream even_rows_fix forced_subs_only height ifo_palette ignore_readorder keep_ass_markup kind " +
+        "max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
         "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +
         "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +

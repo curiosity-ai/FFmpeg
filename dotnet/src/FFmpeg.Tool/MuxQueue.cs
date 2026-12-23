@@ -102,6 +102,13 @@ internal sealed class MuxQueue : IDisposable
 
     public void Flush()
     {
+        using (var p = new Packet())
+            foreach (var s in _st)
+                while (s.Filter?.Flush(p) == true)
+                {
+                    (p.StreamIndex, p.TimeBase) = (s.Stream.Index, s.Stream.TimeBase);
+                    Interleave(s, p);
+                }
         while (Array.Exists(_st, static s => s.Queue.Count > 0)) WriteFirst();
     }
 

@@ -319,6 +319,11 @@ internal sealed class InputStream : IDisposable
     // DecoderPriv
     private Decoder? _decoder;
     private readonly DecoderInfo? _decoderInfo;
+    private readonly SubtitleDecoderInfo? _subtitleInfo;
+    private SubtitleReader? _subtitles;
+    private readonly List<OutputStream> _subtitleTargets = [];
+    private readonly bool _fixDuration;
+    private Packet? _empty;
     private readonly Frame _frame = new(), _ref = new();
     private readonly AudioTimestamps _audio = new();
     private bool _unreliable;
@@ -326,7 +331,7 @@ internal sealed class InputStream : IDisposable
     private Rational _lastTb = new(1, 1);
     private long _frames, _errors;
 
-    public bool Used => _copies.Count + _targets.Count > 0;
+    public bool Used => _copies.Count + _targets.Count + _subtitleTargets.Count > 0;
     public bool Decodes => _targets.Count > 0;
     public bool Finished { get; private set; }
 
@@ -361,7 +366,18 @@ internal sealed class InputStream : IDisposable
             if (par.SideData.Find(static s => s.Type == PacketSideDataType.Displaymatrix) is { Data.Length: >= 36 } m) _matrix = new(DisplayMatrix.FrameSideDataType, m.Data);
             if (For("r") is { } rate) FrameRate = ParseUtils.VideoRate(rate);
         }
-        if (For("c") is { } name)
+        _fixDuration = FlagFor("fix_sub_duration", false);
+        if (par.CodecType == MediaType.Subtitle)
+        {
+            if (For("c") is { } sub)
+            {
+                _subtitleInfo = SubtitleRegistry.FindDecoder(sub) ?? (CodecDescriptors.FromName(sub) is { } sd ? SubtitleRegistry.FindDecoder(sd.Id) : null)
+                    ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"Unknown decoder '{sub}'");
+                par.CodecId = _subtitleInfo.Id;
+            }
+            else _subtitleInfo = SubtitleRegistry.FindDecoder(par.CodecId);
+        }
+        else if (For("c") is { } name)
         {
             _decoderInfo = CodecRegistry.FindDecoder(name) ?? (CodecDescriptors.FromName(name) is { } d ? CodecRegistry.FindDecoder(d.Id) : null)
                 ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"Unknown decoder '{name}'");
@@ -401,6 +417,22 @@ internal sealed class InputStream : IDisposable
     {
         Use("streamcopy");
         _copies.Add(o);
+    }
+
+    /// <summary>ist_use: decodes subtitles for an encoder; returns the ASS header.</summary>
+    public byte[] AddSubtitles(OutputStream o)
+    {
+        Use("decode");
+        if (_subtitles is null)
+        {
+            if (_subtitleInfo is null) throw FFmpegException.InvalidArgument($"Decoding requested, but no decoder found for: {CodecDescriptors.GetName(Par.CodecId)}");
+            _subtitles = new(_subtitleInfo, Par, St.TimeBase, _options, _fixDuration, s =>
+            {
+                foreach (var t in _subtitleTargets) t.SendSubtitle(s);
+            });
+        }
+        _subtitleTargets.Add(o);
+        return _subtitles.Header;
     }
 
     /// <summary>ist_use and ist_filter_add: decodes the stream for a graph.</summary>
@@ -503,10 +535,11 @@ internal sealed class InputStream : IDisposable
             if (c.Finished) continue;
             if (copyEof) c.SendPacketEof(); else c.SendCopy(p, Dts);
         }
-        if (_targets.Count > 0) Decode(p);
+        if (_subtitles is not null) _subtitles.Decode(p, false, File.ExitOnError);
+        else if (_targets.Count > 0) Decode(p);
     }
 
-    private void UpdateFinished() => Finished = _copies.TrueForAll(static c => c.Finished) && _targets.TrueForAll(static t => t.Finished);
+    private void UpdateFinished() => Finished = _copies.TrueForAll(static c => c.Finished) && _subtitleTargets.TrueForAll(static t => t.Finished) && _targets.TrueForAll(static t => t.Finished);
 
     // ----- decoding -----
 
@@ -590,6 +623,11 @@ internal sealed class InputStream : IDisposable
     /// <summary>Drains and resets the decoder before the input starts again; returns the end of the audio.</summary>
     public (long Ts, Rational Tb) Reset()
     {
+        if (_subtitles is not null && !Finished)
+        {
+            _subtitles.Decode(_empty ??= new(), true, File.ExitOnError);
+            _subtitles.Flush();
+        }
         if (_decoder is null || Finished) return (FFConst.NoPts, new(1, 1));
         Decode(null);
         _decoder.Flush();
@@ -599,6 +637,11 @@ internal sealed class InputStream : IDisposable
     public void SendEof()
     {
         foreach (var c in _copies) if (!c.Finished) c.SendPacketEof();
+        if (_subtitles is not null)
+        {
+            _subtitles.Decode(_empty ??= new(), true, File.ExitOnError);
+            foreach (var t in _subtitleTargets) t.SendPacketEof();
+        }
         if (_decoder is not null)
         {
             if (!_targets.TrueForAll(static t => t.Finished)) Decode(null);
@@ -609,11 +652,13 @@ internal sealed class InputStream : IDisposable
     }
 
     /// <summary>The share of packets that could not be decoded.</summary>
-    public double ErrorRate => _errors == 0 ? 0 : (float)_errors / (_frames + _errors);
+    public double ErrorRate => (_errors + (_subtitles?.Errors ?? 0), _frames + (_subtitles?.Decoded ?? 0)) is (> 0 and var e, var n) ? (float)e / (n + e) : 0;
 
     public void Dispose()
     {
         _decoder?.Dispose();
+        _subtitles?.Dispose();
+        _empty?.Dispose();
         _frame.Dispose();
         _ref.Dispose();
         _filters?.Dispose();

@@ -151,6 +151,11 @@ public abstract partial class Demuxer
     {
         var sti = st.State;
         var info = sti.Info!;
+        if (st.Par.CodecType == MediaType.Subtitle)
+        {
+            if (pkt is not null && MissingParameters(st) is not null) SubtitleProbe.Run(sti.Ctx, pkt);
+            return true;
+        }
         if (sti.Decoder is null && info.FoundDecoder <= 0 && ((int)st.Par.CodecId != -info.FoundDecoder || st.Par.CodecId == CodecId.None))
         {
             if (!OpenDecoder(sti))
@@ -342,6 +347,7 @@ public abstract partial class Demuxer
         sti.CodecProps = CodecDescriptors.TryGet(st.Par.CodecId)?.Props ?? 0;
         sti.Parser?.Parser.Configure(sti.Ctx);
         if (sti.RequestProbe <= 0) sti.CtxInited = true;
+        if (st.Par.CodecType == MediaType.Subtitle) SubtitleProbe.Run(sti.Ctx);
         if (MissingParameters(st) is not null && sti.RequestProbe <= 0) OpenDecoder(sti);
     }
 

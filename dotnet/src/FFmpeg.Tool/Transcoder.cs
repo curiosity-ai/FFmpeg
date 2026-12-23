@@ -263,8 +263,7 @@ public static class Transcoder
         const CodecProps Kinds = CodecProps.TextSub | CodecProps.BitmapSub;
         bool chosen = file.Options.All("c").Any(static c => c.Spec == "s");
         var id = file.DefaultCodec(MediaType.Subtitle);
-        // the encoders of the C tool: a stream that it would convert must not be left out silently
-        if (!chosen && id is not (CodecId.Ass or CodecId.Subrip or CodecId.Webvtt or CodecId.Mov_text or CodecId.Ttml or CodecId.Dvb_subtitle or CodecId.Dvd_subtitle or CodecId.Xsub or CodecId.Text)) return null;
+        if (!chosen && SubtitleRegistry.FindEncoder(id) is null) return null;
         var output = CodecDescriptors.TryGet(id);
         foreach (var f in inputs)
             foreach (var s in f.Streams)

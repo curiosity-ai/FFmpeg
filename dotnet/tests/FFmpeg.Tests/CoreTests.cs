@@ -102,4 +102,20 @@ public class CoreTests
         Assert.Equal(new Rational(30000, 1001), Rational.FromDouble(29.97002997, 1001000));
         Assert.Equal("5.1(side)", ChannelLayout.FromMask(0x60F).Describe());
     }
+
+    /// <summary>The folding code gives what the tables give, for every polynomial, length and start value.</summary>
+    [Fact]
+    public void CrcFolding()
+    {
+        var rnd = new Random(5);
+        var data = new byte[1100];
+        rnd.NextBytes(data);
+        foreach (var (crc, bits) in new[] { (Crc.Crc8Atm, 8), (Crc.Crc8Ebu, 8), (Crc.Crc16Ansi, 16), (Crc.Crc16Ccitt, 16), (Crc.Crc24Ieee, 24), (Crc.Crc32Ieee, 32), (Crc.Crc32IeeeLe, 32), (Crc.Crc16AnsiLe, 16) })
+            for (int n = 0; n <= 1000; n++)
+            {
+                var d = data.AsSpan(n % 67, n);
+                uint start = (uint)(rnd.NextInt64() & ((1L << bits) - 1));
+                Assert.Equal(crc.UpdateTable(start, d), crc.Update(start, d));
+            }
+    }
 }

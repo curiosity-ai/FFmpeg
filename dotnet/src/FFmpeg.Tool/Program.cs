@@ -21,11 +21,14 @@ public static class Program
                 using var stdout = Console.OpenStandardOutput();
                 return Probe.Run(args.AsSpan(1), stdout);
             }
+            if (args.Length > 0 && args[0] == "list") return ComponentList.Run(args.AsSpan(1));
             if (args.Length > 0 && args[0] == "codecs")
             {
                 LavfiDemuxer.Register();
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
                 foreach (var e in CodecRegistry.Encoders) Console.WriteLine($"E {e.Name}");
+                foreach (var d in SubtitleRegistry.Decoders) Console.WriteLine($"D {d.Name}");
+                foreach (var e in SubtitleRegistry.Encoders) Console.WriteLine($"E {e.Name}");
                 foreach (var f in FormatRegistry.Demuxers) Console.WriteLine($"< {f.Name}");
                 foreach (var f in FormatRegistry.Muxers) Console.WriteLine($"> {f.Name}");
                 return 0;

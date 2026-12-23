@@ -128,6 +128,23 @@ public class CliTests
         crc|-i MP4 -map 0:s? -an -bitexact -f framecrc
         """);
 
+    [Fact]
+    public void Subtitles()
+    {
+        Fate("sub/vobsub.sub");
+        Run("""
+            srt|-ss 10 -i fate:sub/SubRip_capability_tester.srt -t 20 -bitexact
+            srt|-i fate:sub/SubRip_capability_tester.srt -ss 10 -t 20 -bitexact
+            mkv|-i fate:sub/SubRip_capability_tester.srt -bitexact
+            mp4|-i MP4 -i fate:sub/SubRip_capability_tester.srt -c:v copy -c:a copy -bitexact
+            mkv|-i fate:sub/vobsub.idx -c:s dvbsub -bitexact
+            mkv|-i fate:sub/vobsub.idx -c:s srt -bitexact
+            mkv|-i fate:sub/SubRip_capability_tester.srt -map 0 -map 0 -c:s:0 ass -c:s:1 srt -bitexact
+            vtt|-itsoffset 3 -i fate:sub/SubRip_capability_tester.srt -bitexact
+            mkv|-fix_sub_duration -i fate:sub/dvbsubtest_filter.ts -map 0:s -c:s dvbsub -bitexact
+            """);
+    }
+
     /// <summary>The exit code is the last byte of the error code; ENOSYS and errors inside the C threads differ and are left out.</summary>
     [Fact]
     public void ExitCodes() => Run("""

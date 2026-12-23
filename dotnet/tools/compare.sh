@@ -17,5 +17,7 @@ raw=(-copyts); sync=(-fps_mode passthrough -enc_time_base demux)
 ffnet "${raw[@]}" -bitexact ${INOPTS:-} -i "$in" "${sync[@]}" -bitexact "$@" -y "$t/net" 2>"$t/net.err"; nr=$?
 if [ -n "${HASH_ONLY:-}" ]; then for f in ref net; do grep -v '^#' "$t/$f" | awk -F, '{print $1","$5","$6}' > "$t/$f.h"; mv "$t/$f.h" "$t/$f"; done; fi
 if [ $rr -ne 0 ] && [ ! -s "$t/ref" ]; then echo "REF-FAILED $in"; cat "$t/ref.err"; exit 2; fi
+if cmp -s "$t/ref" "$t/net" && [ $((rr != 0)) -ne $((nr != 0)) ]; then echo "DIFF $in: same output, but ref exit $rr, net exit $nr"; exit 1; fi
+if [ $rr -ne 0 ] && cmp -s "$t/ref" "$t/net"; then echo "BOTH-FAILED $in (ref exit $rr, net exit $nr): same partial output"; tail -1 "$t/ref.err"; exit 2; fi
 if cmp -s "$t/ref" "$t/net"; then echo "OK   $(grep -vc '^#' "$t/ref") lines  $in"; exit 0; fi
 echo "DIFF $in (ref exit $rr, net exit $nr)"; head -5 "$t/net.err"; diff "$t/ref" "$t/net" | head -${DIFF_LINES:-10}; exit 1

@@ -97,7 +97,7 @@ internal sealed class OutputFile : IDisposable
         int encoded = 0, interleaved = 0;
         foreach (var s in Streams)
         {
-            bool enc = s.EncoderInfo is not null;
+            bool enc = s.EncoderInfo is not null; // audio and video
             if (enc) encoded++;
             if (s.Type != MediaType.Attachment) interleaved++;
             limited |= s.MaxFrames < long.MaxValue;
@@ -181,7 +181,7 @@ internal sealed class OutputFile : IDisposable
         }
         mux.WriteHeader();
         _headerWritten = true;
-        _queue = new(mux, i => Streams[i.Index].EncoderInfo is null, mux.Options.GetValueOrDefault("output_ts_offset") is { } shift ? ParseUtils.Duration(shift) : 0);
+        _queue = new(mux, i => !Streams[i.Index].Encodes, mux.Options.GetValueOrDefault("output_ts_offset") is { } shift ? ParseUtils.Duration(shift) : 0);
         while (true)
         {   // what arrived before the header, in dts order
             OutputStream? best = null;
@@ -216,7 +216,7 @@ internal sealed class OutputFile : IDisposable
     {
         if (s.MuxDone || _done) return;
         bool eof = p is null;
-        if (p is not null && s.EncoderInfo is null)
+        if (p is not null && !s.Encodes)
         {
             var r = s.StreamCopy(p, dts);
             if (r == OutputStream.CopyResult.Skip) return;
