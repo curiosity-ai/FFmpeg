@@ -72,7 +72,8 @@ internal record struct TrackExtends(uint TrackId, uint StsdId, uint Duration, ui
 /// <summary>MOVFragmentStreamInfo.</summary>
 internal struct FragStreamInfo()
 {
-    public int Id, IndexBase = -1, StsdId = -1;
+    public int Id, IndexBase = -1, StsdId = -1, Samples;
+    public EncryptionIndex? Encryption;
     public long SidxPts = FFConst.NoPts, FirstTfraPts = FFConst.NoPts, TfdtDts = FFConst.NoPts, NextTrunDts = FFConst.NoPts;
 }
 
@@ -152,6 +153,14 @@ internal sealed class MovTrack
     public bool HasSidx;
     /// <summary>The track header was accepted (sc->pb is set).</summary>
     public bool Readable;
+
+    /// <summary>MOVStreamContext.cenc: defaults for encrypted samples, the index of the sample table and the last fragment used.</summary>
+    public EncryptionInfo? Encryption;
+    public EncryptionIndex? EncryptionIndex;
+    public bool IsProtected;
+    public int IvSize, EncryptionFragment;
+    public AesCtr? Ctr;
+    public System.Security.Cryptography.Aes? Cbc;
 
     public TrackReference? FindRef(uint name) => Tref.Find(t => t.Name == name);
 }

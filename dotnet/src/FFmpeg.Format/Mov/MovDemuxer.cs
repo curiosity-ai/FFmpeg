@@ -106,6 +106,13 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.cdsc or A.rndr or A.sbas: ReadTref(pb, a, true); break;
             case A.vdep: ReadTref(pb, a, false); break;
             case A.sidx: ReadSidx(pb, a); break;
+            case A.frma: ReadFrma(pb); break;
+            case A.senc: ReadSenc(pb); break;
+            case A.saiz: ReadSaiz(pb); break;
+            case A.saio: ReadSaio(pb); break;
+            case A.pssh: ReadPssh(pb); break;
+            case A.schm: ReadSchm(pb, a); break;
+            case A.tenc: ReadTenc(pb, a); break;
             case A.stps: ReadStps(pb); break;
             case A.strf: ReadStrf(pb, a); break;
             case A.stsc: ReadStsc(pb, a); break;
@@ -262,6 +269,7 @@ internal sealed partial class MovDemuxer : Demuxer
     {
         _ignoreEditList = Option("ignore_editlist", false);
         _ignoreChapters = Option("ignore_chapters", false);
+        InitEncryption();
         _useTfdt = Option("use_tfdt", true);
         _seekIndividually = Option("seek_streams_individually", true);
         _interleavedRead = Option("interleaved_read", true);

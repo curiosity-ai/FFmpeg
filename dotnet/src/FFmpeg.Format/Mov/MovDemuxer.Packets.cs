@@ -468,8 +468,9 @@ internal sealed partial class MovDemuxer
             if (edit > 0 && sc.LastShownDts != FFConst.NoPts) pkt.Dts = Math.Min(Math.Max(pkt.Dts, SatAdd(sc.LastShownDts, 1)), pkt.Pts);
             sc.LastShownDts = pkt.Dts;
         }
+        FilterEncrypted(sc, pkt, current.Index, bufferPreroll);
         var desc = SampleDesc(sc, current.Index);
-        if (discarded && continueGop && ((pkt.Flags & PacketFlags.Disposable) != 0 || st.Par.CodecId == CodecId.H264 && DisposableAvc(desc, pkt.Data))) return false;
+        if (discarded && continueGop && ((pkt.Flags & PacketFlags.Disposable) != 0 || st.Par.CodecId == CodecId.H264 && sc.Encryption is null && DisposableAvc(desc, pkt.Data))) return false;
         // a different id for the same audio configuration keeps decoder and parser state
         if (audio && desc is not null && sc.LastStsd is not null && desc != sc.LastStsd && SameAudioConfig(desc, sc.LastStsd)) desc = sc.LastStsd;
         AddStsdSideData(sc, desc, pkt);
