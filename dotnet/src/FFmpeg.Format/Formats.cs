@@ -159,6 +159,9 @@ public abstract partial class Demuxer : IDisposable
 public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySpan<byte>, int>? Probe, Func<Demuxer> Create, bool NoFile = false,
     Func<ReadOnlySpan<byte>, string, int>? ProbeFile = null)
 {
+    /// <summary>AVERROR(EAGAIN) of a probe function: more data is needed.</summary>
+    internal const int Undecided = -11;
+
     public bool MatchesExtension(string path) =>
         Extensions.Length > 0 && Extensions.Split(',').Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
 }
@@ -337,14 +340,16 @@ public static class FormatRegistry
             var data = io.Peek(size);
             bool last = data.Length < size || size >= 1 << 20;
             DemuxerInfo? best = null;
+            bool undecided = false;
             bestScore = 0;
             foreach (var d in s_demuxers)
             {
                 int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
+                undecided |= score == DemuxerInfo.Undecided;
                 if (d.ProbeFile is null && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
             }
-            if (bestScore > (last ? 0 : 25)) return best;
+            if (bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
             if (last) return null;
         }
     }
