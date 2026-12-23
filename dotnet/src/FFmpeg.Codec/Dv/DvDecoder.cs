@@ -128,7 +128,7 @@ internal sealed class DvDecoder : Decoder
             if (len < 0)
             {
                 e = vlc[(int)(cache << TexBits >> (64 + len)) + (e >> 8)];
-                len = TexBits + (sbyte)e;
+                len = TexBits - len; // like C, the size of the second table, not of the code: they differ for the unused code of (0, 0)
             }
             if (at + len > end)
             {
