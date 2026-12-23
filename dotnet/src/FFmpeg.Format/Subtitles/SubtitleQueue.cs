@@ -120,6 +120,7 @@ internal sealed class SubtitleQueue
 /// <summary>Base of the text subtitle demuxers with a single stream.</summary>
 internal abstract class SubtitleDemuxer : Demuxer
 {
+    public override ErrorCode SeekError => ErrorCode.OutOfRange;
     protected readonly SubtitleQueue Queue = new();
     protected MediaStream AddSubtitles(CodecId id, long num, long den)
     {

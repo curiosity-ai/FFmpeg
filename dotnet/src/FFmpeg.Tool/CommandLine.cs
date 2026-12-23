@@ -35,23 +35,23 @@ internal sealed class FileOptions(bool isInput)
     }
 
     /// <summary>opt_match_per_stream: the value of the last option whose specifier matches the stream.</summary>
-    public string? ForStream(string name, IReadOnlyList<MediaStream> streams, MediaStream st, IReadOnlyList<MediaProgram>? programs = null)
+    public string? ForStream(string name, IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
     {
         for (int i = Options.Count - 1; i >= 0; i--)
-            if (Options[i] is var o && o.Name == name && StreamSpecifier.Parse(o.Spec).Matches(streams, st, programs)) return o.Value;
+            if (Options[i] is var o && o.Name == name && StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) return o.Value;
         return null;
     }
 
     public bool FlagForStream(string name, bool def, IReadOnlyList<MediaStream> streams, MediaStream st) => ForStream(name, streams, st) is { } v ? v != "0" : def;
 
     /// <summary>filter_codec_opts: the library options that apply to a stream.</summary>
-    public CodecOptions CodecOptions(IReadOnlyList<MediaStream> streams, MediaStream st, IReadOnlyList<MediaProgram>? programs = null)
+    public CodecOptions CodecOptions(IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
     {
         var d = new CodecOptions();
         if (Flag("bitexact")) d["bitexact"] = "1";
         foreach (var o in Library)
         {
-            if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, programs)) continue;
+            if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) continue;
             if (o.Name == "flags") AddFlags(d, o.Name, o.Value); else d[o.Name] = o.Value;
         }
         return d;
@@ -88,7 +88,8 @@ public sealed class ToolOptions
     internal bool CopyTs, StartAtZero, ExitOnError, IgnoreUnknown, CopyUnknown;
     /// <summary>-y: true, -n: false, else null.</summary>
     internal bool? Overwrite;
-    internal double MaxErrorRate = 2.0 / 3, DtsDeltaThreshold = 10, DtsErrorThreshold = 3600 * 30, FrameDropThreshold;
+    internal float MaxErrorRate = 2f / 3;
+    internal double DtsDeltaThreshold = 10, DtsErrorThreshold = 3600 * 30, FrameDropThreshold;
 
     [Flags]
     private enum Kind { Flag = 1, Arg = 2, Global = 4, In = 8, Out = 16, File = In | Out, Missing = 32 }
@@ -107,9 +108,9 @@ public sealed class ToolOptions
         Add(Kind.File | Kind.Flag, "bitexact vn an sn dn");
         Add(Kind.In | Kind.Arg, "sseof seek_timestamp itsoffset itsscale stream_loop reinit_filter drop_changed discard display_rotation guess_layout_max apply_cropping");
         Add(Kind.In | Kind.Flag, "accurate_seek fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf muxdelay muxpreload timecode streamid bits_per_raw_sample pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
+        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
         Add(Kind.Out | Kind.Flag, "shortest copyinkf force_fps autoscale");
-        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program stream_group target readrate readrate_initial_burst readrate_catchup keep_metadata attach dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override force_key_frames hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
+        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program stream_group target readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
         Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat hwaccels");
         return d;
     }
@@ -191,7 +192,7 @@ public sealed class ToolOptions
             case "xerror": ExitOnError = on; break;
             case "ignore_unknown": IgnoreUnknown = on; break;
             case "copy_unknown": CopyUnknown = on; break;
-            case "max_error_rate": MaxErrorRate = ParseUtils.Number(v); break;
+            case "max_error_rate": MaxErrorRate = (float)ParseUtils.Number(v); break;
             case "dts_delta_threshold": DtsDeltaThreshold = ParseUtils.Number(v); break;
             case "dts_error_threshold": DtsErrorThreshold = ParseUtils.Number(v); break;
             case "frame_drop_threshold": FrameDropThreshold = ParseUtils.Number(v); break;

@@ -27,9 +27,9 @@ internal sealed partial class MpegTsMuxer
         done = true;
         ReadOnlySpan<byte> d = pkt.Data;
         var par = st.Par;
-        if (par.CodecId is not (CodecId.H264 or CodecId.Hevc) || d.Length < 5 || d.StartsWith(LongStartCode) ||
-            d.StartsWith(LongStartCode[1..]) && !(par.ExtraData.Length > 0 && par.ExtraData[0] == 1)) return null;
-        return par.CodecId == CodecId.H264 ? new H264ToAnnexBFilter(par) : new HevcToAnnexBFilter(par);
+        if (par.CodecId is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc) || d.Length < 5 || d.StartsWith(LongStartCode) ||
+            d.StartsWith(LongStartCode[1..]) && !(par.ExtraData.Length > 0 && (par.CodecId == CodecId.Vvc ? (par.ExtraData[0] & 0xF8) == 0xF8 : par.ExtraData[0] == 1))) return null;
+        return par.CodecId == CodecId.H264 ? new H264ToAnnexBFilter(par) : par.CodecId == CodecId.Vvc ? new MoreVideo.VvcToAnnexBFilter(par, true) : new HevcToAnnexBFilter(par);
     }
 
     /// <summary>Annex B parameter sets to repeat in front of key frames, or empty.</summary>

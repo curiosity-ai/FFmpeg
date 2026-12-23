@@ -81,9 +81,9 @@ internal static class Vp3Dsp
     }
 
     /// <summary>Inverse transform of a block with transposed coefficients, which is cleared; put or add to the picture.</summary>
-    public static void Idct(byte[] dst, int o, int stride, short[] block, bool add)
+    public static void Idct(byte[] dst, int o, int stride, Span<short> block, bool add)
     {
-        var s = block.AsSpan(0, 64);
+        var s = block[..64];
         Vector128<short> r0 = Vector128.Create(s), r1 = Vector128.Create(s[8..]), r2 = Vector128.Create(s[16..]), r3 = Vector128.Create(s[24..]);
         Vector128<short> r4 = Vector128.Create(s[32..]), r5 = Vector128.Create(s[40..]), r6 = Vector128.Create(s[48..]), r7 = Vector128.Create(s[56..]);
         s.Clear();
@@ -181,6 +181,26 @@ internal static class Vp3Dsp
         Filter(Simd.Widen8(lo), ref p1, ref q0, Vector128.WidenUpper(hi).AsInt16(), limit);
         var r = Simd.ZipLow(Simd.PackUs(p1, p1), Simd.PackUs(q0, q0)).AsUInt16();
         for (int i = 0; i < 8; i++, o += stride) System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(o - 1, 2), r[i]);
+    }
+
+    /// <summary>Filters the edge above o (4 columns).</summary>
+    public static void FilterV4(byte[] p, int o, int stride, int limit)
+    {
+        Vector128<short> b = Simd.Widen8(Simd.Load4(p, o - stride)), c = Simd.Widen8(Simd.Load4(p, o));
+        Filter(Simd.Widen8(Simd.Load4(p, o - 2 * stride)), ref b, ref c, Simd.Widen8(Simd.Load4(p, o + stride)), limit);
+        Simd.Store4(p, o - stride, Simd.PackUs(b, b));
+        Simd.Store4(p, o, Simd.PackUs(c, c));
+    }
+
+    /// <summary>Filters the edge left of o (4 rows).</summary>
+    public static void FilterH4(byte[] p, int o, int stride, int limit)
+    {
+        var a = Quad(p, o - 2, stride);
+        Vector128<short> lo = Simd.Widen8(a), hi = Vector128.WidenUpper(a).AsInt16();
+        Vector128<short> p1 = Vector128.Create(lo.GetUpper(), lo.GetUpper()), q0 = hi;
+        Filter(lo, ref p1, ref q0, Vector128.Create(hi.GetUpper(), hi.GetUpper()), limit);
+        var r = Simd.ZipLow(Simd.PackUs(p1, p1), Simd.PackUs(q0, q0)).AsUInt16();
+        for (int i = 0; i < 4; i++, o += stride) System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(o - 1, 2), r[i]);
     }
 
     /// <summary>Four rows of four samples, transposed.</summary>

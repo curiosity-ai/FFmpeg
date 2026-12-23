@@ -163,5 +163,27 @@ public class CliTests
         crc|-i MP4 -an -filter_complex [0:v]null[a] -bitexact -f framecrc
         crc|-i MP4 -map [x] -bitexact -f framecrc
         crc|-an -c:v mjpeg -i MP4 -bitexact -f framecrc
+        crc|-stream_loop 1 -i fate:sub/SubRip_capability_tester.srt -bitexact -f framecrc
+        flv|-i YUV -c:v rawvideo -bitexact
+        crc|-err_detect explode -i fate:lossless-audio/inside.tta -bitexact -f framecrc
+        """);
+
+    /// <summary>What the encoders support makes the graph convert between limited and full range, and tags files that did not say.</summary>
+    [Fact]
+    public void ColorRanges() => Run("""
+        mkv|-i YUV -c:v utvideo -bitexact
+        mkv|-i YUV -c:v mjpeg -q:v 4 -sws_flags bitexact -flags bitexact -bitexact
+        mkv|-i YUV -c:v mjpeg -q:v 4 -strict unofficial -flags bitexact -bitexact
+        avi|-i fate:exif/image_small.jpg -c:v ffvhuff -sws_flags bitexact -bitexact
+        """);
+
+    [Fact]
+    public void KeyFramesAndAttachments() => Run("""
+        mkv|-i YUV -c:v ffv1 -force_key_frames 0.3,0.7 -bitexact
+        mkv|-i YUV -c:v ffv1 -force_key_frames expr:gte(t,n_forced*0.4) -bitexact
+        mkv|-i YUV -c:v ffv1 -force_key_frames source -bitexact
+        mkv|-i YUV -c:v ffv1 -attach fate:sub/SubRip_capability_tester.srt -metadata:s:t mimetype=text/plain -bitexact
+        crc|-i fate:ac3/millers_crossing_4.0.ac3 -c copy -bitexact -f framecrc
+        crc|-i fate:dv/dvcprohd_1080p25.mov -map 0:g:0 -c copy -bitexact -f framecrc
         """);
 }

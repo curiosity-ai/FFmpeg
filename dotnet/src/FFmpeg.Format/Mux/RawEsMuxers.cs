@@ -14,6 +14,7 @@ internal sealed class RawEsMuxer(string name, CodecId id) : Muxer
         ("dts", "dts", CodecId.Dts, true), ("g723_1", "tco,rco", CodecId.G723_1, true), ("gsm", "gsm", CodecId.Gsm, true), ("h261", "h261", CodecId.H261, false),
         ("h264", "h264,264", CodecId.H264, false), ("hevc", "hevc,h265,265", CodecId.Hevc, false), ("mlp", "mlp", CodecId.Mlp, true), ("mp2", "mp2,m2a,mpa", CodecId.Mp2, true),
         ("sbc", "sbc,msbc", CodecId.Sbc, true), ("truehd", "thd", CodecId.Truehd, true), ("vc1", "vc1", CodecId.Vc1, false),
+        ("vvc", "vvc,h266,266", CodecId.Vvc, false),
     ];
 
     public static void Register()
@@ -26,8 +27,8 @@ internal sealed class RawEsMuxer(string name, CodecId id) : Muxer
     {
         done = true;
         var d = pkt.Data;
-        if (id is not (CodecId.H264 or CodecId.Hevc) || d is not [_, _, _, _, _, ..] or [0, 0, 1, ..] or [0, 0, 0, 1, ..]) return null;
-        return id == CodecId.H264 ? new H264ToAnnexBFilter(st.Par) : new HevcToAnnexBFilter(st.Par);
+        if (id is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc) || d is not [_, _, _, _, _, ..] or [0, 0, 1, ..] or [0, 0, 0, 1, ..]) return null;
+        return id == CodecId.H264 ? new H264ToAnnexBFilter(st.Par) : id == CodecId.Vvc ? new MoreVideo.VvcToAnnexBFilter(st.Par) : new HevcToAnnexBFilter(st.Par);
     }
 
     public override void WriteHeader()

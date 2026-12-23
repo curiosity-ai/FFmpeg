@@ -48,11 +48,12 @@ internal sealed class WavPackDsd
         }
     }
 
-    public void Unpack(int mode, ReadOnlySpan<byte> data, uint crc, Span<byte> left, Span<byte> right, int samples, int stride)
+    public void Unpack(int mode, ReadOnlySpan<byte> data, uint crc, Span<byte> left, Span<byte> right, int samples, int stride, bool check)
     {
         uint sum = mode switch { 3 => High(data, left, right, samples, stride), 1 => Fast(data, left, right, samples, stride), _ => Copy(data, left, right, samples, stride) };
         if (sum == crc) return;
         Log.Error("CRC error");
+        if (check) throw FFmpegException.InvalidData("CRC error");
         for (int i = 0; i < samples; i++)
         {
             left[i * stride] = 0x69;

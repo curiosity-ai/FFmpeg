@@ -77,8 +77,9 @@ internal sealed class PngEncoder : Encoder
     {
         int w = f.Width, h = f.Height, row = (int)(((long)w * _bitsPerPixel + 7) >> 3);
         byte[]? icc = f.SideData?.Find(d => d.Type == 15)?.Data;
+        byte[]? exif = Exif.ForFrame(f);
         long bound = ZLibEncoder.GetMaxCompressedLength(row) + 32;
-        long max = 16384 + h * (bound + 12 * ((bound + IoBuf - 1) / IoBuf)) + (icc is null ? 0 : ZLibEncoder.GetMaxCompressedLength(icc.Length) + 128);
+        long max = 16384 + h * (bound + 12 * ((bound + IoBuf - 1) / IoBuf)) + (icc is null ? 0 : ZLibEncoder.GetMaxCompressedLength(icc.Length) + 128) + (exif is null ? 0 : exif.Length + 12);
         if (max > int.MaxValue - 64) throw FFmpegException.InvalidArgument("picture too large");
         if (_crow.Length < row + 1)
             (_crow, _best, _progRow, _topRow) = (new byte[row + 1], new byte[row + 1], new byte[row], new byte[row]);
@@ -86,7 +87,7 @@ internal sealed class PngEncoder : Encoder
         var bs = new ByteWriter(pkt.Alloc((int)max));
         bs.BE32(0x89504e47);
         bs.BE32(0x0d0a1a0a);
-        Headers(ref bs, f, icc);
+        Headers(ref bs, f, icc, exif);
 
         _deflate.Reset();
         _ioFill = 0;
@@ -269,7 +270,7 @@ internal sealed class PngEncoder : Encoder
         }
     }
 
-    private void Headers(ref ByteWriter bs, Frame f, byte[]? icc)
+    private void Headers(ref ByteWriter bs, Frame f, byte[]? icc, byte[]? exif)
     {
         Span<byte> buf = stackalloc byte[1024];
         BinaryPrimitives.WriteInt32BigEndian(buf, f.Width);
@@ -280,6 +281,7 @@ internal sealed class PngEncoder : Encoder
         BinaryPrimitives.WriteInt32BigEndian(buf[4..], _dpm != 0 ? _dpm : Par.SampleAspectRatio.Den);
         buf[8] = (byte)(_dpm != 0 ? 1 : 0);
         Chunk(ref bs, 0x70485973, buf[..9]);
+        if (exif is not null) Chunk(ref bs, 0x65584966, exif);
         if (icc is { Length: > 0 })
         {
             int len = bs.Position;

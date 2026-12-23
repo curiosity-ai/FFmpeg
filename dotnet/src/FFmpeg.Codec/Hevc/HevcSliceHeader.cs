@@ -149,7 +149,7 @@ internal sealed class HevcSliceHeader
 
         if (!Dependent)
         {
-            int ret = ParseIndependent(ref gb, pps, sps, nalType, idr, pocTid0);
+            int ret = ParseIndependent(ref gb, pps, sps, nalType, idr, pocTid0, ps.Explode);
             if (ret < 0) return ret;
         }
 
@@ -185,7 +185,7 @@ internal sealed class HevcSliceHeader
 
     private int _sliceQpDelta;
 
-    private int ParseIndependent(ref H264Bits gb, HevcPps pps, HevcSps sps, int nalType, bool idr, int pocTid0)
+    private int ParseIndependent(ref H264Bits gb, HevcPps pps, HevcSps sps, int nalType, bool idr, int pocTid0, bool explode)
     {
         int ret;
         gb.Skip(pps.NumExtraSliceHeaderBits);
@@ -201,6 +201,7 @@ internal sealed class HevcSliceHeader
             PocLsb = gb.Get(sps.Log2MaxPocLsb);
             int poc = HevcParamSets.ComputePoc(sps.Log2MaxPocLsb, pocTid0, PocLsb, nalType);
             if (FirstSliceInPic) Poc = poc; // a change between slices is ignored
+            else if (poc != Poc && explode) return Err.InvalidData;
             if (gb.Get1() == 0)
             {
                 ret = HevcParamSets.DecodeShortTermRps(ref gb, _sliceRps, sps, -1);
@@ -215,7 +216,7 @@ internal sealed class HevcSliceHeader
                 if (idx >= sps.StRps.Length) return Err.InvalidData;
                 ShortRps = sps.StRps[idx];
             }
-            DecodeLongTermRps(sps, ref gb); // errors are only warnings
+            if (!DecodeLongTermRps(sps, ref gb) && explode) return Err.InvalidData; // otherwise only a warning
             TemporalMvp = sps.TemporalMvpEnabled && gb.Get1() != 0;
         }
         else

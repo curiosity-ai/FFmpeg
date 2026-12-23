@@ -171,6 +171,9 @@ internal sealed class HevcSei
     public bool AltTransferPresent;
     public int AltTransfer;
     public readonly CommonSei Common = new(true);
+    public bool HashIsMd5;
+    /// <summary>MD5 of the three planes.</summary>
+    public readonly byte[] Md5 = new byte[48];
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
     public void Reset() => Common.Reset();
@@ -196,9 +199,19 @@ internal sealed class HevcSei
             }
             if (end - pos < size) return false;
             if (prefix && !DecodePrefix(type, new H264Bits(b, pos, size * 8), b.AsSpan(pos, size), ps)) return false;
+            if (!prefix && type == 132) DecodeHash(b.AsSpan(pos, size));
             pos += size;
         } while (end - pos > 0);
         return true;
+    }
+
+    /// <summary>decode_nal_sei_decoded_picture_hash.</summary>
+    private void DecodeHash(ReadOnlySpan<byte> payload)
+    {
+        if (payload.Length == 0 || payload[0] != 0) return; // CRC and checksum are not verified
+        HashIsMd5 = true;
+        var md5 = payload.Slice(1, Math.Min(48, payload.Length - 1));
+        md5.CopyTo(Md5);
     }
 
     private bool DecodePrefix(int type, H264Bits gb, ReadOnlySpan<byte> payload, HevcParamSets ps)
@@ -246,9 +259,10 @@ internal static class HevcParseUtil
     /// <summary>ff_hevc_is_hvcc.</summary>
     public static bool IsHvcc(ReadOnlySpan<byte> d) => d.Length >= 23 && (d[0] == 1 || (d[0] == 0 && (d[1] != 0 || d[2] > 1)));
 
-    private static void DecodeNals(HevcPacket pkt, ReadOnlySpan<byte> buf, HevcParamSets ps, HevcSei sei, bool isNalff, int lengthSize, bool dispWin)
+    /// <summary>hevc_decode_nal_units; false on an error that the caller has to report.</summary>
+    private static bool DecodeNals(HevcPacket pkt, ReadOnlySpan<byte> buf, HevcParamSets ps, HevcSei sei, bool isNalff, int lengthSize, bool dispWin)
     {
-        if (!pkt.Split(buf, isNalff, lengthSize)) return;
+        if (!pkt.Split(buf, isNalff, lengthSize)) return !ps.Explode;
         for (int i = 0; i < pkt.Count; i++)
         {
             ref var nal = ref pkt.Nals[i];
@@ -260,8 +274,9 @@ internal static class HevcParseUtil
                 NalUnit.SeiPrefix or NalUnit.SeiSuffix => sei.Decode(pkt.Payload(nal), ps, nal.Type == NalUnit.SeiPrefix),
                 _ => true,
             };
-            if (!ok) return;
+            if (!ok) return !ps.Explode;
         }
+        return true;
     }
 
     /// <summary>ff_hevc_decode_extradata; false on invalid data.</summary>
@@ -271,8 +286,7 @@ internal static class HevcParseUtil
         if (!IsHvcc(data))
         {
             isNalff = false;
-            DecodeNals(pkt, data, ps, sei, false, nalLengthSize, dispWin);
-            return true;
+            return DecodeNals(pkt, data, ps, sei, false, nalLengthSize, dispWin);
         }
         isNalff = true;
         int lengthSize = (data[21] & 3) + 1, arrays = data[22], pos = 23;
@@ -286,7 +300,7 @@ internal static class HevcParseUtil
             {
                 int size = (data.Length - pos < 2 ? 0 : BinaryPrimitives.ReadUInt16BigEndian(data[pos..])) + 2;
                 if (data.Length - pos < size) return false;
-                DecodeNals(pkt, data.Slice(pos, size), ps, sei, true, 2, dispWin);
+                if (!DecodeNals(pkt, data.Slice(pos, size), ps, sei, true, 2, dispWin)) return false;
                 pos += size;
             }
         }
