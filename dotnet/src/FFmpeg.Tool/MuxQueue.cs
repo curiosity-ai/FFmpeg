@@ -15,6 +15,8 @@ internal sealed class MuxQueue : IDisposable
     private readonly Queue<Packet>[] _queues;
     private readonly long[] _lastQueued, _lastMuxDts;
     private readonly Stack<Packet> _free = new();
+    private long[]? _offsets;
+    private bool _offsetKnown;
 
     public MuxQueue(Muxer mux)
     {
@@ -31,7 +33,7 @@ internal sealed class MuxQueue : IDisposable
         FixTimestamps(p);
         if (_queues.Length == 1)
         {
-            _mux.WritePacket(p);
+            Send(p);
             return;
         }
         var q = _free.TryPop(out var f) ? f : new Packet();
@@ -70,6 +72,26 @@ internal sealed class MuxQueue : IDisposable
         if (p.Pts == FFConst.NoPts && st.Par.VideoDelay == 0) p.Pts = p.Dts;
     }
 
+    /// <summary>handle_avoid_negative_ts, then the muxer.</summary>
+    private void Send(Packet p)
+    {
+        if (!_offsetKnown && p.Dts != FFConst.NoPts)
+        {
+            _offsetKnown = true;
+            if (p.Dts < 0 && !_mux.TsNegative)
+            {
+                _offsets = new long[_queues.Length];
+                for (int i = 0; i < _offsets.Length; i++) _offsets[i] = MathUtil.RescaleQRnd(-p.Dts, _mux.Streams[p.StreamIndex].TimeBase, _mux.Streams[i].TimeBase, Rounding.Up);
+            }
+        }
+        if (_offsets is not null)
+        {
+            if (p.Dts != FFConst.NoPts) p.Dts += _offsets[p.StreamIndex];
+            if (p.Pts != FFConst.NoPts) p.Pts += _offsets[p.StreamIndex];
+        }
+        _mux.WritePacket(p);
+    }
+
     private int FindFirst()
     {
         int best = -1;
@@ -100,7 +122,7 @@ internal sealed class MuxQueue : IDisposable
     private void WriteFirst()
     {
         var p = _queues[FindFirst()].Dequeue();
-        _mux.WritePacket(p);
+        Send(p);
         p.Unref();
         _free.Push(p);
     }

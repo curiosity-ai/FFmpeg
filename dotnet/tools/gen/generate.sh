@@ -6,3 +6,8 @@ gcc -O1 -I"$root" -I"$ref" "$here/gen_tables.c" -o "$ref/gen_tables" "$ref"/liba
 "$ref/gen_tables" pixfmt > "$dn/src/FFmpeg.Util/PixelFormat.g.cs"
 "$ref/gen_tables" codec  > "$dn/src/FFmpeg.Codec/CodecId.g.cs"
 "$ref/gen_tables" chlayout > "$dn/src/FFmpeg.Util/ChannelLayout.g.cs"
+# Generators that include .c files of the library: their copies of the public symbols replace those of the archive.
+gen() { gcc -O1 -w -I"$root" -I"$ref" -Wl,--allow-multiple-definition "$here/$1.c" -o "$ref/$1" "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread; "$ref/$1" > "$dn/src/FFmpeg.Codec/$2"; }
+gen gen_mpa_tables MpegAudio/MpaTables.g.cs
+gen gen_aac_tables Aac/AacTables.g.cs
+gen gen_sbr_tables Aac/SbrTables.g.cs

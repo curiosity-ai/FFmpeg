@@ -92,6 +92,11 @@ public abstract class Decoder : IDisposable
     private int _skipSamples;
     private bool _discard;
 
+    /// <summary>Trimming (skip samples data, discard flag) applied to the next Output; decoders that delay frames save and restore it.</summary>
+    protected (byte[]? Skip, bool Discard) PacketTrim { get => (_skipData, _discard); set => (_skipData, _discard) = value; }
+    /// <summary>AVCodecInternal.skip_samples: samples to drop from the start of the following output.</summary>
+    protected void SkipNextSamples(int count) => _skipSamples = count;
+
     /// <summary>discard_samples of decode.c: applies encoder delay and padding; false when nothing remains of the frame.</summary>
     private bool DiscardSamples(Frame f)
     {

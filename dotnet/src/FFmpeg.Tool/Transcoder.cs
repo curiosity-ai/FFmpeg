@@ -53,6 +53,8 @@ internal static class Transcoder
     public static int Run(ToolOptions o)
     {
         using var demux = FormatRegistry.Open(o.Input, o.InputFormat, o.InputOptions);
+        double muxDelay = o.OutputOptions.GetDouble("muxdelay", 0.7);
+        o.OutputOptions.TryAdd("max_delay", ((int)(muxDelay * 1_000_000)).ToString());
         using var mux = FormatRegistry.CreateMuxer(o.Output, o.OutputFormat, o.OutputOptions);
         var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
         var tracks = SelectStreams(o, demux);
