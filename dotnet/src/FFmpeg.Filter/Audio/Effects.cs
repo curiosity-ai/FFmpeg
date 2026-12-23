@@ -460,21 +460,27 @@ public sealed class PulsatorFilter : AudioFilter
 
 public sealed class SoftClipFilter : AudioFilter
 {
-    private Clipper<float>? _f;
-    private Clipper<double>? _d;
+    private const int MaxOversample = 64;
+    private readonly Clipper<float>?[] _f = new Clipper<float>?[MaxOversample];
+    private readonly Clipper<double>?[] _d = new Clipper<double>?[MaxOversample];
     protected override bool GenericTimeline => true;
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.FltP, SampleFormat.DblP);
 
     protected internal override void ConfigureInput(Link l)
     {
-        if (l.SampleFormat == SampleFormat.FltP) _f = new(l.Layout.Channels, l.SampleRate, Options.I("oversample"));
-        else _d = new(l.Layout.Channels, l.SampleRate, Options.I("oversample"));
+        bool single = l.SampleFormat == SampleFormat.FltP;
+        for (int over = 1; over <= MaxOversample; over++) // every factor has its own state, a command can switch between them
+        {
+            if (single) _f[over - 1] = new(l.Layout.Channels, l.SampleRate, over);
+            else _d[over - 1] = new(l.Layout.Channels, l.SampleRate, over);
+        }
     }
 
     protected override void OnFrame(int pad, Frame f)
     {
-        if (_f is { } a) { a.Run(Options, f); Send(f, a.S); }
-        else { _d!.Run(Options, f); Send(f, _d.S); }
+        int i = Options.I("oversample") - 1;
+        if (_f[i] is { } a) { a.Run(Options, f); Send(f, a.S); }
+        else { _d[i]!.Run(Options, f); Send(f, _d[i]!.S); }
     }
 
     private sealed class Clipper<T> where T : struct, IBinaryFloatingPointIeee754<T>
