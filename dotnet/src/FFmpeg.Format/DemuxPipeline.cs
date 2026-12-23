@@ -505,7 +505,7 @@ public abstract partial class Demuxer
         }
         if (!oneInOneOut) UpdateInitialTimestamps(st, pkt.Dts, pkt.Pts, pkt);
         if (pkt.Dts > sti.CurDts) sti.CurDts = pkt.Dts;
-        if (st.Par.CodecType == MediaType.Data || (CodecDescriptors.TryGet(st.Par.CodecId)?.Props & CodecProps.IntraOnly) != 0) pkt.Flags |= PacketFlags.Key;
+        if (st.Par.CodecType == MediaType.Data || CodecDescriptors.TryGet(st.Par.CodecId) is { } d && (d.Type is not (MediaType.Video or MediaType.Audio) || (d.Props & CodecProps.IntraOnly) != 0)) pkt.Flags |= PacketFlags.Key;
     }
 
     // ---------------------------------------------------------------- parse_packet

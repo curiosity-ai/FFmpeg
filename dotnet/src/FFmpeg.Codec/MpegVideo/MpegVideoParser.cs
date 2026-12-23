@@ -25,6 +25,7 @@ public sealed class MpegVideoParser : Parser
     {
         int end = input.IsEmpty ? 0 : FindFrameEnd(input);
         frame = _combiner.Combine(input, end, out int consumed);
+        if (end < 0) foreach (byte b in _combiner.Pending) _state = _state << 8 | b; // the overread bytes start the next frame
         if (!frame.IsEmpty) ParseComplete(frame);
         return consumed;
     }
