@@ -759,6 +759,7 @@ namespace FFmpeg.Codec
             CodecRegistry.Add(new DecoderInfo("wmav2", CodecId.Wmav2, static (p, o) => new WmaDecoder(p, o, false)));
             CodecRegistry.Add(new DecoderInfo("wmalossless", CodecId.Wmalossless, static (p, o) => new WmaLosslessDecoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("wmapro", CodecId.Wmapro, static (p, o) => new WmaProDecoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("wmavoice", CodecId.Wmavoice, static (p, o) => new WmaVoiceDecoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("xma1", CodecId.Xma1, static (p, o) => new XmaDecoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("xma2", CodecId.Xma2, static (p, o) => new XmaDecoder(p, o)));
             CodecRegistry.Add(new EncoderInfo("wmav1", CodecId.Wmav1, static (p, t, o) => new WmaEncoder(p, t, o, true), SampleFormats: [SampleFormat.FltP]));

@@ -17,3 +17,6 @@
 #include libavcodec/wmaprodata.h
 * libavcodec/wmaprodata.h
 - default_decorrelation
+@ FFmpeg.Codec/Wma/WmaVoiceTables.g.cs FFmpeg.Codec.Wma WmaVoiceTables
+#include libavcodec/wmavoice_data.h
+* libavcodec/wmavoice_data.h
