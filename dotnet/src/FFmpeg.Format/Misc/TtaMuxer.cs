@@ -21,7 +21,7 @@ internal sealed class TtaMuxer : Muxer
         if (par.ExtraData.Length is > 0 and < 22) throw FFmpegException.InvalidData("Invalid TTA extradata");
         if (par.SampleRate > 0x7FFFFF) throw FFmpegException.InvalidArgument("Sample rate too large");
         _frameSize = par.SampleRate * 256 / 245;
-        Streams[0].SetTimeBase(64, 1, par.SampleRate);
+        Streams[0].SetTimeBase(1, par.SampleRate);
     }
 
     public override void WritePacket(Packet pkt)

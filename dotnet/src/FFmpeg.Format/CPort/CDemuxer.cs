@@ -249,6 +249,7 @@ public sealed class CMuxer(FFOutputFormat f) : Muxer
         var seg = pkt.Size > 0 ? pkt.Storage : default;
         (p.data, p.size, p.pts, p.dts, p.duration, p.flags, p.pos, p.Side, p.stream_index) =
             (pkt.Size > 0 ? new(seg.Array!, seg.Offset) : default, pkt.Size, pkt.Pts, pkt.Dts, pkt.Duration, (int)pkt.Flags, pkt.Position, pkt.SideData, pkt.StreamIndex);
+        p.Owner = pkt;
         var st = _s.streams[p.stream_index];
         Run("write_packet", s => f.write_packet(s, p));
         st.nb_frames++;
