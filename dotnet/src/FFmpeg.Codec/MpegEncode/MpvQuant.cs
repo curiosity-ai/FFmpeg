@@ -1012,19 +1012,38 @@ internal sealed partial class MpvContext
     /// <summary>w_c of snow_dwt.c.</summary>
     internal static int Wavelet(byte[] a, int ao, byte[] b, int bo, int stride, int w, int h, bool w53)
     {
-        Span<int> tmp = stackalloc int[32 * 32], tmp2 = stackalloc int[32];
+        Span<int> tmp = stackalloc int[32 * 32], tmp2 = stackalloc int[32 + SnowDwt.TempPadding];
         int dec = w == 8 ? 3 : 4, type = w53 ? 1 : 0, s = 0;
         for (int i = 0; i < h; i++)
-            for (int j = 0; j < w; j++) tmp[32 * i + j] = (a[ao + i * stride + j] - b[bo + i * stride + j]) * 16;
+        {
+            ReadOnlySpan<byte> ra = a.AsSpan(ao + i * stride, w), rb = b.AsSpan(bo + i * stride, w);
+            for (int j = 0; j < w; j += 8)
+            {
+                var d = Vector128.WidenLower(Vector64.Create(ra.Slice(j, 8)).ToVector128()).AsInt16() - Vector128.WidenLower(Vector64.Create(rb.Slice(j, 8)).ToVector128()).AsInt16();
+                (Vector256.WidenLower(d.ToVector256()) << 4).CopyTo(tmp.Slice(32 * i + j, 8));
+            }
+        }
         SnowDwt.Spatial(tmp, tmp2, w, h, 32, type, dec);
         var scale = WaveletScale.Slice(type * 32 + (dec - 3) * 16, 16);
+        var sum = Vector256<int>.Zero;
         for (int level = 0; level < dec; level++)
             for (int ori = level != 0 ? 1 : 0; ori < 4; ori++)
             {
                 int size = w >> (dec - level), st = 32 << (dec - level), o = ((ori & 1) != 0 ? size : 0) + ((ori & 2) != 0 ? st >> 1 : 0), k = scale[level * 4 + ori];
                 for (int i = 0; i < size; i++)
-                    for (int j = 0; j < size; j++) s += Math.Abs(tmp[o + i * st + j] * k);
+                {
+                    var r = tmp.Slice(o + i * st, size);
+                    int j = 0;
+                    for (; j <= size - 8; j += 8) sum += Vector256.Abs(Vector256.Create<int>(r.Slice(j, 8)) * k);
+                    if (j <= size - 4)
+                    {
+                        sum += Vector256.Create(Vector128.Abs(Vector128.Create<int>(r.Slice(j, 4)) * k), Vector128<int>.Zero);
+                        j += 4;
+                    }
+                    for (; j < size; j++) s += Math.Abs(r[j] * k);
+                }
             }
+        s += Vector256.Sum(sum);
         return s >> 9;
     }
 }

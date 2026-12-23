@@ -75,7 +75,7 @@ internal sealed partial class SnowEncoder : MpvEnc
         _cur = NewPicture();
         _in = NewPicture();
         _dwt = new int[w * h];
-        _dwtTemp = new int[w + 32];
+        _dwtTemp = new int[w + SnowDwt.TempPadding];
         _runs = new int[((w + 1) >> 1) * ((h + 1) >> 1) + 1];
         _out = new byte[_s.BWidth * _s.BHeight * 16 * 16 * 3 + 16384];
         int states = _s.BlockState.Length;
