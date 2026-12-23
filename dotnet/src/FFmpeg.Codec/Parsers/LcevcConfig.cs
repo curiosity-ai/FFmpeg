@@ -9,6 +9,9 @@ public sealed class LcevcConfig
 {
     private const int NonIdr = 28, Idr = 29;
     public int Profile, Level, ChromaFormat, LumaDepthMinus8, ChromaDepthMinus8, Width, Height;
+    /// <summary>sublevel_idc and the flags of the LCEVC video descriptor of MPEG-TS; not in the record.</summary>
+    public int SubLevel;
+    public bool ProcessedPlanes, PictureType, FieldType;
 
     /// <summary>ff_lcvec_parse_config_record.</summary>
     public static LcevcConfig Parse(ReadOnlySpan<byte> d)
@@ -24,6 +27,16 @@ public sealed class LcevcConfig
             return c;
         }
         if (c.Units(d, null, null) == 0) throw FFmpegException.InvalidData("no LCEVC unit");
+        return c;
+    }
+
+    /// <summary>What <see cref="Parse"/> found before it met an error.</summary>
+    public static LcevcConfig ParsePartial(ReadOnlySpan<byte> d)
+    {
+        if (d.Length >= 13 && d[0] == 1) return Parse(d);
+        var c = new LcevcConfig();
+        try { if (!d.IsEmpty && d[0] != 1) c.Units(d, null, null); }
+        catch (FFmpegException) { }
         return c;
     }
 
@@ -110,13 +123,21 @@ public sealed class LcevcConfig
             bool keep = type == 5; // additional information
             if (type == 0 && !sequence)
             {
-                (Profile, Level) = ((int)bits.Read(4), (int)bits.Read(4));
+                (Profile, Level, SubLevel) = ((int)bits.Read(4), (int)bits.Read(4), (int)bits.Read(2));
                 keep = sequence = true;
             }
             else if (type == 1 && !global)
             {
                 GlobalConfig(ref bits);
                 keep = global = Width != 0 && Height != 0;
+            }
+            else if (type == 2)
+            {
+                bool plain = bits.ReadBit();
+                bits.Skip(4);
+                PictureType = bits.ReadBit();
+                bits.Skip(plain ? 2 : 18);
+                FieldType = PictureType && bits.ReadBit();
             }
             if (keep) s.Write(raw[from[p]..from[p + (int)size]]);
             p += (int)size;
@@ -130,7 +151,7 @@ public sealed class LcevcConfig
 
     private void GlobalConfig(ref BitReader b)
     {
-        bool planes = b.Read(1) != 0;
+        bool planes = ProcessedPlanes = b.Read(1) != 0;
         int resolution = (int)b.Read(6);
         b.Skip(1);
         ChromaFormat = (int)b.Read(2);

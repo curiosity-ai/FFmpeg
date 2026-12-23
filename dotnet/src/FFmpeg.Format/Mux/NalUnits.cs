@@ -115,12 +115,4 @@ internal static class NalUnits
             return z is 0 or 32 ? 0 : (int)((1u << z) - 1 + b.Read(z));
         }
     }
-
-    /// <summary>ff_isom_write_hvcc / ff_isom_write_vvcc for input that already is a configuration record.</summary>
-    public static void WriteRecord(IOWriter io, ReadOnlySpan<byte> d, string codec)
-    {
-        if (d.Length < 6) throw FFmpegException.InvalidData($"{codec} extradata too short");
-        if (HasStartCode(d)) throw FFmpegException.NotSupported($"making a configuration record from Annex B {codec} extradata is not implemented");
-        io.Write(d);
-    }
 }

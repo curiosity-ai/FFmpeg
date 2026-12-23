@@ -289,7 +289,7 @@ internal sealed partial class MovDemuxer
             continueVideo = nextStart >= 0;
             r++;
             // finish this edit before mapping the next one from partial input
-            if (hasMore && !nextReference && (range.MediaEnd > mediaEnd || range.End == samples && !last && elst[i + 1].Time >= mediaEnd)) wait = true;
+            if (hasMore && (forwardOnly || sc.Iamf is null) && !nextReference && (range.MediaEnd > mediaEnd || range.End == samples && !last && elst[i + 1].Time >= mediaEnd)) wait = true;
         }
 
         ranges[r] = new IndexRange { Start = samples };
@@ -364,7 +364,7 @@ internal sealed partial class MovDemuxer
             ref var a = ref sc.Ranges[at];
             // while a later forward edit is still beyond the available media, append only samples that end before its start
             bool pending = a.Duration == 0 && a.FirstDts != long.MinValue && a.MediaStart == a.MediaEnd;
-            if (hasMore && st.Par.CodecType is MediaType.Audio or MediaType.Video && at + 1 == tail && a.End == sc.Ranges[tail].Start
+            if (hasMore && st.Par.CodecType is MediaType.Audio or MediaType.Video && sc.Iamf is null && at + 1 == tail && a.End == sc.Ranges[tail].Start
                 && a.End == sc.Current.Index && samples > a.End && samples <= int.MaxValue / 2
                 && (pending || a.Duration != 0 && a.MediaEnd > mediaEnd && a.End > 0 && SamplePts(sc, st, (int)a.End - 1) >= a.MediaStart))
             {
@@ -408,6 +408,7 @@ internal sealed partial class MovDemuxer
             sc.Current = new(e, sample);
             st.State.SkipSamples = skip;
         }
+        if (sc.Iamf is not null) foreach (var s in Streams) if (s.Tag == sc) (s.StartTime, s.Duration) = (st.StartTime, st.Duration);
         // map the samples indexed later again while an earlier edit can take them
         sc.ElstSamples = hasMore && sc.OpenEdit < 0 ? samples : int.MaxValue;
         if (sc.ElstSamples == int.MaxValue && !_fragsComplete) sc.Elst = null;

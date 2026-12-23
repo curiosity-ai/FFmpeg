@@ -200,6 +200,11 @@ internal sealed partial class MovDemuxer
 
     private bool SeekTo(int streamIndex, long time, SeekFlags flags)
     {
+        while (_iamfPackets.TryDequeue(out var old))
+        {
+            old.Unref();
+            _iamfFree.Push(old);
+        }
         if (streamIndex < 0 || streamIndex >= Streams.Count) return false;
         var st = Streams[streamIndex];
         // the pre-roll moved the time back; recovery is due by the request
@@ -257,7 +262,7 @@ internal sealed partial class MovDemuxer
             catch (FFmpegException) { found = -1; }
             if (found >= 0) s.State.SkipSamples = SkipSamplesAt(s, c, found);
             // reading resumes from the earliest fragment a read stream landed in
-            if (!s.Discard && _nextRootAtom != 0 && (root == 0 || _nextRootAtom < root)) root = _nextRootAtom;
+            if ((!s.Discard || c.Iamf is not null) && _nextRootAtom != 0 && (root == 0 || _nextRootAtom < root)) root = _nextRootAtom;
         }
         _nextRootAtom = root;
         return true;

@@ -4,6 +4,7 @@ namespace FFmpeg.Format.Mov;
 /// <summary>Boxes of common encryption, HEIF items and uncompressed video.</summary>
 internal static partial class A
 {
+    internal const uint iacb = 0x69616362;
     internal const uint frma = 0x66726d61;
     internal const uint pssh = 0x70737368;
     internal const uint saio = 0x7361696f;
