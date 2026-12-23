@@ -32,6 +32,12 @@ public abstract class Decoder : IDisposable
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
 
+    /// <summary>
+    /// avpriv_h264_has_num_reorder_frames: num_reorder_frames of the active H.264 SPS, or -1 when the stream does not signal it.
+    /// Lets avformat_find_stream_info trust Par.VideoDelay without decoding more frames.
+    /// </summary>
+    public virtual int NumReorderFrames => -1;
+
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);
     /// <summary>End of stream: output all delayed frames.</summary>

@@ -129,28 +129,38 @@ public sealed class Lpc
     private static Vector256<double> Reverse(Vector256<double> v) => Vector256.Shuffle(v, Vector256.Create(3L, 2, 1, 0));
 
     /// <summary>
-    /// lpc_compute_autocorr_c for lags 0..lags-1 of buf[Pad..Pad+len], buf[..Pad] being zero. Every lag keeps its own accumulator that is updated in
-    /// sample order, so vectorising over the lags gives the same rounding as the scalar code.
+    /// lpc_compute_autocorr_sse2 for lags 0..lags-1 of buf[Pad..Pad+len], buf[..Pad] being zero. The asm sums the products of even and odd samples
+    /// separately (starting from 1 and 0) and adds the two at the end; here every lag keeps those two accumulators, updated in sample order.
     /// </summary>
     internal static void Autocorrelate(double[] buf, int len, int lags, Span<double> autoc)
     {
-        for (int lag = 0; lag < lags; lag += 16)
+        for (int lag = 0; lag < lags; lag += 12)
         {
-            Vector256<double> a0 = Vector256.Create(1.0), a1 = a0, a2 = a0, a3 = a0;
-            ReadOnlySpan<double> cur = buf.AsSpan(Pad, len), old = buf.AsSpan(Pad - lag - 15, len + 15);
-            for (int i = 0; i < cur.Length; i++)
+            Vector256<double> a0 = Vector256.Create(1.0), a1 = a0, a2 = a0, b0 = default, b1 = default, b2 = default;
+            // old[k .. k + 11] are the samples lag + 11 .. lag before cur[k]
+            ReadOnlySpan<double> cur = buf.AsSpan(Pad, len), old = buf.AsSpan(Pad - lag - 11, len + 11);
+            while (cur.Length >= 2 && old.Length >= 13)
             {
-                var x = Vector256.Create(cur[i]);
-                var h = old.Slice(i, 16);
-                a3 += x * Vector256.Create(h);
-                a2 += x * Vector256.Create(h.Slice(4, 4));
-                a1 += x * Vector256.Create(h.Slice(8, 4));
-                a0 += x * Vector256.Create(h.Slice(12, 4));
+                Vector256<double> x = Vector256.Create(cur[0]), y = Vector256.Create(cur[1]);
+                a2 += x * Vector256.Create(old);
+                b2 += y * Vector256.Create(old.Slice(1, 4));
+                a1 += x * Vector256.Create(old.Slice(4, 4));
+                b1 += y * Vector256.Create(old.Slice(5, 4));
+                a0 += x * Vector256.Create(old.Slice(8, 4));
+                b0 += y * Vector256.Create(old.Slice(9, 4));
+                cur = cur[2..];
+                old = old[2..];
             }
-            Reverse(a0).CopyTo(autoc[lag..]);
-            Reverse(a1).CopyTo(autoc[(lag + 4)..]);
-            Reverse(a2).CopyTo(autoc[(lag + 8)..]);
-            Reverse(a3).CopyTo(autoc[(lag + 12)..]);
+            if (cur.Length > 0)
+            {
+                var x = Vector256.Create(cur[0]);
+                a2 += x * Vector256.Create(old);
+                a1 += x * Vector256.Create(old.Slice(4, 4));
+                a0 += x * Vector256.Create(old.Slice(8, 4));
+            }
+            Reverse(a0 + b0).CopyTo(autoc[lag..]);
+            Reverse(a1 + b1).CopyTo(autoc[(lag + 4)..]);
+            Reverse(a2 + b2).CopyTo(autoc[(lag + 8)..]);
         }
     }
 

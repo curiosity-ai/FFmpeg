@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Format.LosslessAudio;
 
-/// <summary>Vorbis comment blocks as used by FLAC, Ogg and Matroska. Chapters (CHAPTERxxx tags) are kept as plain tags.</summary>
+/// <summary>Vorbis comment blocks as used by FLAC, Ogg and Matroska.</summary>
 public static class VorbisComment
 {
     // ff_vorbis_comment_metadata_conv: native, generic
@@ -23,9 +23,10 @@ public static class VorbisComment
 
     /// <summary>
     /// ff_vorbis_comment_read: merges the tags of a comment block into <paramref name="m"/>, converted to generic names. Returns false when the
-    /// block is malformed. METADATA_BLOCK_PICTURE tags are passed (base64 decoded) to <paramref name="picture"/>.
+    /// block is malformed. METADATA_BLOCK_PICTURE tags are passed (base64 decoded) to <paramref name="picture"/>; tags for
+    /// which <paramref name="chapter"/> (see <see cref="ParseChapter"/>) returns true are left out.
     /// </summary>
-    public static bool Read(Dictionary<string, string> m, ReadOnlySpan<byte> d, Action<byte[]>? picture = null)
+    public static bool Read(Dictionary<string, string> m, ReadOnlySpan<byte> d, Action<byte[]>? picture = null, Func<string, string, bool>? chapter = null)
     {
         if (d.Length < 8) return false;
         uint n = BinaryPrimitives.ReadUInt32LittleEndian(d);
@@ -52,6 +53,7 @@ public static class VorbisComment
                 else Log.Warn("Failed to parse cover art block.");
                 continue;
             }
+            if (chapter is not null && chapter(key, val)) continue;
             // av_dict_set(AV_DICT_APPEND): the last entry takes the slot of the replaced one
             int i = tags.FindIndex(t => t.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
             if (i >= 0)
@@ -65,6 +67,39 @@ public static class VorbisComment
         m.Clear();
         foreach (var (k, v) in tags) m.TryAdd(Convert2(k, toNative: false), v);
         return true;
+    }
+
+    /// <summary>ogm_chapter: CHAPTERnnn=hh:mm:ss.ttt sets start (ms), CHAPTERnnnNAME= sets title. False when it is an ordinary tag.</summary>
+    public static bool ParseChapter(string key, string val, out int id, out long start, out string? title)
+    {
+        (id, start, title) = (0, 0, null);
+        if (key.Length < 9 || !key.StartsWith("CHAPTER", StringComparison.OrdinalIgnoreCase)) return false;
+        int p = 7;
+        if (!Num(key, ref p, 3, out id)) return false;
+        if (key.Length > 10)
+        {
+            title = val;
+            return key.EndsWith("NAME", StringComparison.OrdinalIgnoreCase);
+        }
+        p = 0;
+        if (!Num(val, ref p, 2, out int h) || !Lit(':') || !Num(val, ref p, 2, out int m) || !Lit(':') ||
+            !Num(val, ref p, 2, out int s) || !Lit('.') || !Num(val, ref p, 3, out int ms)) return false;
+        start = ms + 1000 * (s + 60 * (m + 60 * h));
+        return true;
+
+        bool Lit(char c) => p < val.Length && val[p++] == c;
+        static bool Num(string t, ref int p, int width, out int v) // sscanf("%0Nd")
+        {
+            v = 0;
+            while (p < t.Length && char.IsWhiteSpace(t[p])) p++;
+            int end = Math.Min(t.Length, p + width);
+            bool neg = p < end && t[p] == '-';
+            if (p < end && t[p] is '-' or '+') p++;
+            int first = p;
+            for (; p < end && char.IsAsciiDigit(t[p]); p++) v = v * 10 + t[p] - '0';
+            if (neg) v = -v;
+            return p > first;
+        }
     }
 
     private static string CString(ReadOnlySpan<byte> b)

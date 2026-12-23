@@ -57,9 +57,10 @@ public sealed class FlacParser : Parser
     }
 
     /// <summary>Tells the sync search about the container's STREAMINFO (flac_blocking_strategy_matches).</summary>
-    public override void SetExtraData(ReadOnlySpan<byte> extra)
+    public override void Configure(CodecParameters par)
     {
-        var si = Flac.FindStreamInfo(extra);
+        _fixedBlockStream = false;
+        var si = Flac.FindStreamInfo(par.ExtraData);
         if (si.IsEmpty) return;
         int min = si[0] << 8 | si[1], max = si[2] << 8 | si[3];
         _fixedBlockStream = min != 0 && min == max;
@@ -226,6 +227,8 @@ public sealed class FlacParser : Parser
         _par.SampleRate = h.Info.SampleRate;
         Duration = h.Info.BlockSize;
         IsKey = true;
+        if (h.Info.IsVarSize) CodecPts = h.Info.FrameOrSampleNum;
+        else if (h.BestChild is not null) CodecPts = h.Info.FrameOrSampleNum * h.Info.BlockSize;
         _bestValid = false;
         _lastValid = true;
         _last = h.Info;
@@ -235,6 +238,7 @@ public sealed class FlacParser : Parser
     public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
     {
         int readStart = 0, readEnd = 0;
+        CodecPts = FFConst.NoPts;
         if (_bestValid && _buffered >= MinHeaders) { frame = GetBestHeader(); return 0; }
 
         // remove the frame returned by the last call
@@ -323,9 +327,10 @@ public sealed class FlacParser : Parser
         IsKey = true;
         Span<byte> tmp = stackalloc byte[MaxHeaderSize + 1];
         frame[..Math.Min(frame.Length, tmp.Length)].CopyTo(tmp);
-        Duration = 0;
+        CodecPts = FFConst.NoPts;
         if (!HeaderIsValid(tmp, out var fi)) return;
         Duration = fi.BlockSize;
+        CodecPts = fi.IsVarSize ? fi.FrameOrSampleNum : fi.FrameOrSampleNum * fi.BlockSize;
         if (_par.SampleRate == 0) _par.SampleRate = fi.SampleRate;
     }
 

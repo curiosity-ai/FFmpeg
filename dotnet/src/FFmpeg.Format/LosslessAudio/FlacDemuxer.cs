@@ -10,9 +10,10 @@ public sealed class FlacDemuxer : Demuxer
 {
     private static ReadOnlySpan<ushort> HeaderlessRates => [0, 1764, 3528, 3840, 160, 320, 441, 480, 640, 882, 960, 1920, 0, 0, 0, 0];
     private const int ChunkSize = 1024;
-    private readonly Queue<Packet> _pictures = new();
-    private readonly List<(long Ts, long Pos)> _index = [];
-    private long _nextPts; // timestamp of the next chunk when known, else NoPts
+    private readonly Packet _chunk = new();
+    private bool _seekTable;
+
+    public override DemuxerFlags Flags => DemuxerFlags.GenericIndex;
 
     /// <summary>flac_probe; a leading ID3v2 tag is skipped like av_probe_input_format does.</summary>
     public static int Probe(ReadOnlySpan<byte> b)
@@ -81,19 +82,18 @@ public sealed class FlacDemuxer : Demuxer
                     }
                     break;
                 case 3:
+                    _seekTable = true;
+                    if (!FastSeek) break;
                     for (int i = 0; i + 18 <= size; i += 18)
-                    {
-                        long ts = BinaryPrimitives.ReadInt64BigEndian(b.AsSpan(i));
-                        if (ts != -1) _index.Add((ts, BinaryPrimitives.ReadInt64BigEndian(b.AsSpan(i + 8))));
-                    }
+                        st.PacketIndex.Add(BinaryPrimitives.ReadInt64BigEndian(b.AsSpan(i + 8)), BinaryPrimitives.ReadInt64BigEndian(b.AsSpan(i)), 0, 0, IndexFlags.Keyframe);
                     break;
-                case 5: CheckCueSheet(b); break;
+                case 5: ReadCueSheet(b, st.TimeBase); break;
                 case 6:
-                    if (FlacPicture.Parse(b, NewStream, IO) is { } pic) _pictures.Enqueue(pic);
+                    FlacPicture.Parse(b, NewStream, IO);
                     break;
                 case 4:
                     if (!haveInfo) throw FFmpegException.InvalidData("STREAMINFO must be the first block");
-                    if (!VorbisComment.Read(Metadata, b, p => { if (FlacPicture.Parse(p, NewStream, null) is { } q) _pictures.Enqueue(q); }))
+                    if (!VorbisComment.Read(Metadata, b, p => FlacPicture.Parse(p, NewStream, null), ReadChapter))
                         Log.Warn("error parsing VorbisComment metadata");
                     ReadChannelMask(st);
                     break;
@@ -101,11 +101,26 @@ public sealed class FlacDemuxer : Demuxer
         }
         ExportReplayGain(st);
         long start = IO.Position;
-        for (int i = 0; i < _index.Count; i++) _index[i] = (_index[i].Ts, _index[i].Pos + start);
+        foreach (ref var e in st.PacketIndex.Span)
+        {
+            if (long.MaxValue - start < e.Pos) throw FFmpegException.InvalidData("invalid seek point");
+            e.Pos += start;
+        }
     }
 
-    /// <summary>Chapters are not represented in the port yet; only the validity checks are kept.</summary>
-    private static void CheckCueSheet(ReadOnlySpan<byte> b)
+    /// <summary>AVFMT_FLAG_FAST_SEEK.</summary>
+    private bool FastSeek => Options.TryGetValue("fflags", out var f) && f.Contains("fastseek", StringComparison.Ordinal);
+
+    private bool ReadChapter(string key, string val)
+    {
+        if (!VorbisComment.ParseChapter(key, val, out int id, out long start, out var title)) return false;
+        if (title is null) return NewChapter(id, new(1, 1000), start, FFConst.NoPts, null) is not null;
+        if (Chapters.Find(c => c.Id == id) is not { } ch) return false;
+        ch.Metadata["title"] = title;
+        return true;
+    }
+
+    private void ReadCueSheet(ReadOnlySpan<byte> b, Rational timeBase)
     {
         if (b.Length < 431) throw FFmpegException.InvalidData("short cue sheet");
         int p = 395, tracks = b[p++] - 1;
@@ -115,6 +130,9 @@ public sealed class FlacDemuxer : Demuxer
             if (p + 36 > b.Length) throw FFmpegException.InvalidData("truncated cue sheet");
             int indices = b[p + 35];
             if (indices == 0) throw FFmpegException.InvalidData("cue sheet track without index");
+            var isrc = b.Slice(p + 9, 12);
+            int z = isrc.IndexOf((byte)0);
+            NewChapter(b[p + 8], timeBase, BinaryPrimitives.ReadInt64BigEndian(b[p..]), FFConst.NoPts, System.Text.Encoding.UTF8.GetString(z < 0 ? isrc : isrc[..z]));
             p += 36 + indices * 12;
         }
     }
@@ -162,24 +180,48 @@ public sealed class FlacDemuxer : Demuxer
 
     public override bool ReadPacket(Packet pkt)
     {
-        if (_pictures.TryDequeue(out var pic)) { pkt.MoveFrom(pic); return true; }
         if (!IO.ReadPacket(pkt, ChunkSize)) return false;
         pkt.StreamIndex = 0;
-        pkt.Pts = pkt.Dts = _nextPts; // streams without timestamps start at 0 (compute_pkt_fields)
-        _nextPts = FFConst.NoPts;
         return true;
     }
 
-    /// <summary>flac_seek: only via the SEEKTABLE.</summary>
+    /// <summary>flac_seek: only uses the SEEKTABLE, and only with -fflags fastseek; otherwise the generic layer bisects with ReadTimestamp.</summary>
     public override bool Seek(int streamIndex, long ts, SeekFlags flags)
     {
-        int i = _index.FindLastIndex(e => e.Ts <= ts);
-        if (i < 0 && (flags & SeekFlags.Backward) == 0) i = 0;
-        if ((flags & SeekFlags.Backward) == 0 && i < _index.Count && _index[i].Ts < ts) i++;
-        if ((uint)i >= (uint)_index.Count) return false;
-        IO.Seek(_index[i].Pos);
-        _nextPts = _index[i].Ts;
-        Streams[0].State?.Parser?.Reset();
+        if (!_seekTable || !FastSeek) return false;
+        var index = Streams[0].PacketIndex;
+        int i = index.Search(ts, flags);
+        if (i < 0) return false;
+        IO.Seek(index[i].Pos);
         return true;
+    }
+
+    protected override bool HasReadTimestamp => true;
+
+    /// <summary>flac_read_timestamp: finds the first frame at or after pos.</summary>
+    protected override long ReadTimestamp(int streamIndex, ref long pos, long limit)
+    {
+        IO.Seek(pos);
+        var parser = new FlacParser();
+        parser.Configure(Streams[streamIndex].Par);
+        long start = pos;
+        while (true)
+        {
+            bool more = IO.ReadPacket(_chunk, ChunkSize);
+            parser.Parse(more ? _chunk.Data : default, out var frame);
+            _chunk.Unref();
+            if (!frame.IsEmpty)
+            {
+                if (parser.CodecPts != FFConst.NoPts) { pos = start; return parser.CodecPts; }
+                start += frame.Length;
+            }
+            else if (!more) return FFConst.NoPts;
+        }
+    }
+
+    public override void Dispose()
+    {
+        _chunk.Dispose();
+        base.Dispose();
     }
 }
