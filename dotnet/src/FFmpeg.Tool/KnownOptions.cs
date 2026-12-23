@@ -29,7 +29,7 @@ internal static class KnownOptions
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
-        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
+        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
         "intra_penalty intra_vlc keyint_min last_pred lmax lmin luma_elim_threshold lumi_mask maxrate mb_info mbcmp mbd mblmax mblmin me_range mepc " +
         "mepre minrate motion_est mpeg_quant mpv_flags mv0_threshold noise_reduction non_linear_quant nssew obmc p_mask pre_dia_size precmp ps qblur " +
         "qcomp qdiff qsquish quantizer_noise_shaping rc_buf_aggressivity rc_eq rc_init_cplx rc_init_occupancy rc_max_vbv_use rc_min_vbv_use " +
