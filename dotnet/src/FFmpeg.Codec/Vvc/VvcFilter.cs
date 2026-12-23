@@ -525,7 +525,7 @@ internal static partial class Vvc
         var tab = fc.Tab;
         var pps = fc.Ps.Pps;
         int v = vertical ? 1 : 0, dx = 1 - v, log2Cb = fc.Ps.Sps.MinCbLog2SizeY, cbW = pps.MinCbWidth, tuW = pps.MinTuWidth, puW = pps.MinPuWidth;
-        int n = (vertical ? height : width) >> 2, sizeQ = vertical ? width : height;
+        int n = ((vertical ? height : width) + 3) >> 2, sizeQ = vertical ? width : height;
         var rplP = (lc.BoundaryFlags & (vertical ? BOUNDARY_LEFT_SLICE : BOUNDARY_UPPER_SLICE)) != 0 ? VvcGetRefList(fc, fc.Ref, x0 - v, y0 - dx) : lc.Sc.Rpl;
         // in units of 4 samples, which are those of the transform and the prediction units
         int xq = x0 >> 2, yq = y0 >> 2, q = yq * tuW + xq, step = vertical ? tuW : 1, back = vertical ? 1 : tuW;
