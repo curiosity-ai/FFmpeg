@@ -51,12 +51,12 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [ ] SwScale and video filters
 
 ## Wave 2 (MPEG-4/ProRes, AAC encoder and HEVC in progress)
-- [ ] AAC-LC encoder, ADTS muxer
+- [ ] AAC-LC encoder, ADTS muxer (packet sizes vary with rounding, so the size part of the encoder rule may need its own limit: ask the user with numbers)
 - [x] Ogg (demux+mux), Vorbis, Opus, AC-3/E-AC-3 decoders: SNR >= 97 dB, 0.4-1.2x C
 - [x] AC-3/E-AC-3 float encoders: same packet count, sizes and timestamps, SNR against the source within 0.02 dB of C, 0.7-1.2x C
-  - NOT byte-identical in general (MDCT rounding flips single mantissas; C also differs from itself with -cpuflags 0). The rules in
-    CLAUDE.md do not cover float encoders. DECISION NEEDED (user): is "same packets/sizes/timestamps, quality within 0.05 dB" acceptable?
-  - On near-pure 5.1 tones the port differs from C in 147/313 frames, C from itself in 41: suspected coupling coordinates, unproven
+  - Not byte-identical in general (MDCT rounding flips single mantissas; C also differs from itself with -cpuflags 0). Accepted by the
+    user: see the rule for lossy audio encoders in CLAUDE.md
+  - On near-pure 5.1 tones the port differs from C in 147/313 frames, C from itself in 41: suspected coupling coordinates, being investigated
   - Missing: Dirac/Theora headers in Ogg, S/PDIF AC-3 in WAV, ac3_fixed, eac3_core bsf
   - Re-check caf/opus*.caf (CAF is merged now), loewe.ts (AAC extradata), dovi-p7.ts (HEVC)
 - [ ] `ffmpeg-net` accepts -frames:a and ignores it: implement or reject

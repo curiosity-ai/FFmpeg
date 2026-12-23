@@ -16,7 +16,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
 2. **Validate against the real FFmpeg.** Every codec/format/filter needs tests that compare with the reference binary built
    from *this* tree (`dotnet/tools/build-reference.sh`). Integer codecs, demuxers, muxers, scalers: byte-identical.
    Float codecs (AAC, MP3, AC-3, Vorbis, Opus): same sample count and SNR ≥ 90 dB, max error ≤ 2^-14 full scale vs. the
-   reference float decoder. Never hard-code expected hashes that came from the port itself. Never weaken a comparison to
+   reference float decoder. Lossy audio encoders (user decision): same packet count, packet sizes and timestamps as C, and SNR against
+   the source within 0.05 dB of C; byte-identical packets are not required. Never hard-code expected hashes that came from the port itself. Never weaken a comparison to
    make it pass: record the mismatch in `todo.md`.
 3. **Speed: at most 2× the reference CPU time** (C + hand-written asm, single thread), measured with `dotnet/tools/bench.sh`.
    Report measured numbers only.
