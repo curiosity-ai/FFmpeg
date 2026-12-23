@@ -756,6 +756,7 @@ public abstract partial class Demuxer
             }
             var st = Streams[pkt.StreamIndex];
             var sti = st.State;
+            st.NewPackets = true;
             bool newExtradata = pkt.GetSideData(PacketSideDataType.NewExtradata) is not null;
             if (newExtradata)
             {

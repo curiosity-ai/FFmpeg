@@ -11,6 +11,9 @@ namespace FFmpeg.Format;
 
 internal static class FormatUtil
 {
+    /// <summary>%g.</summary>
+    public static string G(double v) => v.ToString("G6", System.Globalization.CultureInfo.InvariantCulture).Replace('E', 'e');
+
     /// <summary>ff_get_guid: the 16 bytes as they are in the file.</summary>
     public static Guid ReadGuid(this IOReader io)
     {

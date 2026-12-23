@@ -192,9 +192,38 @@ public sealed class IOReader : IDisposable
     public byte[] ReadBytes(int n)
     {
         if (n > Remaining(n)) throw FFmpegException.InvalidData("truncated input");
-        var b = new byte[n];
-        int r = ReadExact(b);
+        int r;
+        byte[] b;
+        if (n > UntrustedSize && !_s.CanSeek)
+        {
+            var t = ReadUntrusted(n, out r);
+            b = t[..r];
+            ArrayPool<byte>.Shared.Return(t);
+            return b;
+        }
+        b = new byte[n];
+        r = ReadExact(b);
         return r == n ? b : b[..r];
+    }
+
+    private const int UntrustedSize = 1 << 20;
+
+    /// <summary>Reads up to n bytes from a stream of unknown length: memory grows with the data that is really there.</summary>
+    private byte[] ReadUntrusted(int n, out int length)
+    {
+        var b = ArrayPool<byte>.Shared.Rent(UntrustedSize);
+        length = 0;
+        while (true)
+        {
+            int want = Math.Min(n, b.Length) - length;
+            int r = ReadExact(b.AsSpan(length, want));
+            length += r;
+            if (r < want || length == n) return b;
+            var larger = ArrayPool<byte>.Shared.Rent((int)Math.Min((long)b.Length * 2, n));
+            b.AsSpan(0, length).CopyTo(larger);
+            ArrayPool<byte>.Shared.Return(b);
+            b = larger;
+        }
     }
 
     /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet.</summary>
@@ -203,7 +232,14 @@ public sealed class IOReader : IDisposable
         pkt.Position = Position;
         int want = size;
         size = (int)Math.Clamp(Remaining(size), 0, size);
-        int n = ReadExact(pkt.Alloc(size));
+        int n;
+        if (size > UntrustedSize && !_s.CanSeek)
+        {
+            var b = ReadUntrusted(size, out n);
+            b.AsSpan(0, n).CopyTo(pkt.Alloc(n));
+            ArrayPool<byte>.Shared.Return(b);
+        }
+        else n = ReadExact(pkt.Alloc(size));
         if (n < want)
         {
             pkt.Shrink(n);

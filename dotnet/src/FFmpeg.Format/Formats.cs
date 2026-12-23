@@ -24,6 +24,8 @@ public sealed class MediaStream(int index)
     public Dictionary<string, string> Metadata = [];
     /// <summary>Set by demuxers whose packets need splitting or inspection by a codec parser.</summary>
     public ParseMode NeedParsing;
+    /// <summary>AVSTREAM_EVENT_FLAG_NEW_PACKETS: a packet of the stream has been read.</summary>
+    public bool NewPackets { get; internal set; }
     /// <summary>Demuxer private data.</summary>
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
