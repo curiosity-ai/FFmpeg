@@ -61,10 +61,10 @@ public partial class Bsf_vp9_raw_reorder : BsfBase
     public sealed class VP9RawReorderContext : ICStruct<VP9RawReorderContext>
     {
         public long sequence;
-        public SPtr<VP9RawReorderFrame> slot = SPtr<VP9RawReorderFrame>.New(8);
+        public SPtr<VP9RawReorderFrame> slot = SPtr<VP9RawReorderFrame>.NewRefs(8);
         public VP9RawReorderFrame next_frame;
-        public void CopyFrom(VP9RawReorderContext o) { sequence = o.sequence; slot.CopyFrom(o.slot); next_frame = o.next_frame; }
-        public void Clear() { sequence = 0; slot.Clear(8); next_frame = null; }
+        public void CopyFrom(VP9RawReorderContext o) { sequence = o.sequence; slot.CopyRefs(o.slot); next_frame = o.next_frame; }
+        public void Clear() { sequence = 0; slot.ClearRefs(8); next_frame = null; }
     }
 
     public int vp9_raw_reorder_frame_parse(AVBSFContext bsf, VP9RawReorderFrame frame)

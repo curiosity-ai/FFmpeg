@@ -27,7 +27,7 @@ public static class BitstreamFilters
     }
 
     private static readonly System.Buffers.SearchValues<char> s_key = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./");
-    private static readonly string[] s_own = ["null", "noise", "setts", "dump_extra", "extract_extradata", "aac_adtstoasc", "h264_mp4toannexb", "hevc_mp4toannexb", "vvc_mp4toannexb", "av1_frame_merge", "evc_frame_merge", "vp9_superframe", "vp9_superframe_split"];
+    private static readonly string[] s_own = ["null", "noise", "setts", "dump_extra", "extract_extradata", "aac_adtstoasc", "h264_mp4toannexb", "hevc_mp4toannexb", "vvc_mp4toannexb", "av1_frame_merge", "evc_frame_merge", "vp9_superframe", "vp9_superframe_split", "source", "sink", "lcevc_merge"];
     /// <summary>The names of all filters.</summary>
     public static IEnumerable<string> Names => s_own.Concat(CBsf.All.Keys);
 
@@ -50,6 +50,7 @@ public static class BitstreamFilters
             "vp9_superframe_split" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeSplitFilter(),
             "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "av1_frame_merge" or "evc_frame_merge" or "vp9_superframe" or "vp9_superframe_split" =>
                 throw FFmpegException.InvalidArgument($"Codec '{CodecDescriptors.GetName(par.CodecId)}' ({(int)par.CodecId}) is not supported by the bitstream filter '{name}'."),
+            "source" or "sink" or "lcevc_merge" => throw new FFmpegException(ErrorCode.NotSupported, $"Error parsing bitstream filter sequence '{name}': Operation not supported"), // only in graphs
             _ when CBsf.All.TryGetValue(name, out var create) => new TranslatedFilter(create, options, par, tb),
             _ => throw new FFmpegException(ErrorCode.FilterNotFound, $"Unknown bitstream filter '{name}'"),
         };

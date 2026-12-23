@@ -40,6 +40,10 @@ public struct SPtr<T>
         if (s_struct) for (int i = 0; i < n; i++) a[i] = Activator.CreateInstance<T>();
         return new(a);
     }
+    /// <summary>An array of pointers to structures.</summary>
+    public static SPtr<T> NewRefs(int n) => new(new T[n]);
+    public void CopyRefs(SPtr<T> o) => o.A.AsSpan(o.O, A.Length).CopyTo(A);
+    public void ClearRefs(int n) => A.AsSpan(O, n).Clear();
     public static SPtr<T> Alloc(long n) => New(n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large"));
     public static SPtr<T> Realloc(SPtr<T> old, long n)
     {

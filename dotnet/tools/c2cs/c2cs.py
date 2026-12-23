@@ -1602,6 +1602,8 @@ class Tr:
                 ty = self.cs(('ptr', t), 'sptr'); out.append(f'        public {ty} {f2} = {box1(ty, t)};'); copy.append(f'{f2}.V = o.{f2}.V;'); clear.append(f'{f2}.V = {self.default(t)};')
             elif t[0] == 'arr':
                 ty = self.cs(t)
+                if self.isrecptr(e) and ty.startswith('SPtr<') and not ty.startswith('SPtr<SPtr<'): # pointers to structures: null, and not copied by value
+                    out.append(f'        public {ty} {f2} = {ty}.NewRefs({cnt});'); copy.append(f'{f2}.CopyRefs(o.{f2});'); clear.append(f'{f2}.ClearRefs({cnt});'); continue
                 out.append(f'        public {ty} {f2} = {ty}.New({cnt});')
                 copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear({cnt});')
             elif t[0] == 'rec' and t[1] not in VALUESTRUCTS:

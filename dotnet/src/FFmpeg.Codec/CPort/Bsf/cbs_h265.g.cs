@@ -16,14 +16,14 @@ public partial class Cbs
     {
         public object First => common;
         public CodedBitstreamH2645Context common = new();
-        public SPtr<H265RawVPS> vps = SPtr<H265RawVPS>.New(16);
-        public SPtr<H265RawSPS> sps = SPtr<H265RawSPS>.New(16);
-        public SPtr<H265RawPPS> pps = SPtr<H265RawPPS>.New(64);
+        public SPtr<H265RawVPS> vps = SPtr<H265RawVPS>.NewRefs(16);
+        public SPtr<H265RawSPS> sps = SPtr<H265RawSPS>.NewRefs(16);
+        public SPtr<H265RawPPS> pps = SPtr<H265RawPPS>.NewRefs(64);
         public H265RawVPS active_vps;
         public H265RawSPS active_sps;
         public H265RawPPS active_pps;
-        public void CopyFrom(CodedBitstreamH265Context o) { common.CopyFrom(o.common); vps.CopyFrom(o.vps); sps.CopyFrom(o.sps); pps.CopyFrom(o.pps); active_vps = o.active_vps; active_sps = o.active_sps; active_pps = o.active_pps; }
-        public void Clear() { common.Clear(); vps.Clear(16); sps.Clear(16); pps.Clear(64); active_vps = null; active_sps = null; active_pps = null; }
+        public void CopyFrom(CodedBitstreamH265Context o) { common.CopyFrom(o.common); vps.CopyRefs(o.vps); sps.CopyRefs(o.sps); pps.CopyRefs(o.pps); active_vps = o.active_vps; active_sps = o.active_sps; active_pps = o.active_pps; }
+        public void Clear() { common.Clear(); vps.ClearRefs(16); sps.ClearRefs(16); pps.ClearRefs(64); active_vps = null; active_sps = null; active_pps = null; }
     }
 
     public SPtr<CodedBitstreamUnitTypeDescriptor> cbs_h265_unit_types = SPtr<CodedBitstreamUnitTypeDescriptor>.Of([
