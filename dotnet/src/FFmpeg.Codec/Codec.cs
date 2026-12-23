@@ -49,6 +49,7 @@ public abstract class Decoder : IDisposable
     {
         _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
         _discard = (packet.Flags & PacketFlags.Discard) != 0;
+        _skipUsed = MoreInPacket = false;
         Decode(packet);
     }
     public void SendEof() => Drain();
@@ -88,12 +89,18 @@ public abstract class Decoder : IDisposable
         _ready.Enqueue(frame);
     }
 
+    /// <summary>
+    /// Set before Output when more frames of the current packet follow (the packet was only partly consumed): the encoder padding
+    /// signalled by the packet belongs to its last frame, the encoder delay to its first.
+    /// </summary>
+    protected bool MoreInPacket { get; set; }
+
     private byte[]? _skipData;
     private int _skipSamples;
-    private bool _discard;
+    private bool _discard, _skipUsed;
 
     /// <summary>Trimming (skip samples data, discard flag) applied to the next Output; decoders that delay frames save and restore it.</summary>
-    protected (byte[]? Skip, bool Discard) PacketTrim { get => (_skipData, _discard); set => (_skipData, _discard) = value; }
+    protected (byte[]? Skip, bool Discard) PacketTrim { get => (_skipData, _discard); set => (_skipData, _discard, _skipUsed) = (value.Skip, value.Discard, false); }
     /// <summary>AVCodecInternal.skip_samples: samples to drop from the start of the following output.</summary>
     protected void SkipNextSamples(int count) => _skipSamples = count;
 
@@ -106,9 +113,10 @@ public abstract class Decoder : IDisposable
         {
             int skip = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(d);
             int rate = Par.SampleRate > 0 ? Par.SampleRate : f.SampleRate;
-            if (skip != 0) _skipSamples = (int)MathUtil.Rescale(skip, f.SampleRate, rate);
+            if (skip != 0 && !_skipUsed) _skipSamples = (int)MathUtil.Rescale(skip, f.SampleRate, rate);
+            _skipUsed = true;
             _skipSamples = Math.Max(0, _skipSamples);
-            padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
+            if (!MoreInPacket) padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
         }
         if (_discard)
         {
@@ -212,8 +220,14 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
 
 /// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>
 /// <param name="SampleFormats">Supported input formats in C order of preference (audio), else empty.</param>
+/// <param name="SampleRates">Supported sample rates in C order; null = any.</param>
+/// <param name="ChannelLayouts">Supported channel layouts in C order; null = any.</param>
 public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, Rational, CodecOptions, Encoder> Create,
-    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null);
+    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null, int[]? SampleRates = null, ChannelLayout[]? ChannelLayouts = null)
+{
+    /// <summary>Audio encoders whose block size defaults to the first input frame's size (they honour Par.FrameSize on creation).</summary>
+    public bool FrameSizeFromInput { get; init; }
+}
 
 /// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>
 public static class CodecRegistry

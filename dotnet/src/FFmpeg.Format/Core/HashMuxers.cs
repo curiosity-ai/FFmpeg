@@ -45,6 +45,8 @@ public sealed class FrameCrcMuxer : FrameHashBase
         "Gain Map Parameters",
     ];
 
+    public static string SideDataName(int type) => (uint)type < (uint)s_sideDataNames.Length ? s_sideDataNames[type] : "unknown";
+
     public override void WriteHeader()
     {
         foreach (var st in Streams)

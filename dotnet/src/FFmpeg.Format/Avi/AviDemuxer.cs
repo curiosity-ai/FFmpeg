@@ -610,7 +610,6 @@ public sealed class AviDemuxer : Demuxer
     private long EntryDts(int stream, int entry) =>
         MathUtil.RescaleQ(_ast[stream].Index[entry].Timestamp / Math.Max(_ast[stream].SampleSize, 1), Streams[stream].TimeBase, Rational.TimeBaseQ);
 
-
     private bool GuessNonInterleaved()
     {
         long lastStart = 0, firstEnd = long.MaxValue, old = IO.Position;

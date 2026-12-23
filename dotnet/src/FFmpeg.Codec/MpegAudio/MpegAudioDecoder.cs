@@ -85,6 +85,18 @@ internal sealed class MpegAudioDecoder : Decoder
             Par.ChannelLayout = _s.Hdr.Channels == 1 ? ChannelLayout.Mono : ChannelLayout.Stereo;
         if (Par.BitRate == 0) Par.BitRate = _s.Hdr.BitRate;
         Par.FrameSize = _s.Hdr.Samples;
+        Par.SeekPreroll = Math.Max(Par.SeekPreroll, SeekPreroll(_s.Hdr));
+    }
+
+    /// <summary>seek_preroll: synthesis history, IMDCT overlap and the bit reservoir reach.</summary>
+    private static int SeekPreroll(in MpaHeader h)
+    {
+        const int synthHistory = 512 - 32, imdctOverlap = 576;
+        if (h.Layer != 3) return synthHistory;
+        int reach = h.Lsf ? 255 : 511, sideInfo = h.Lsf ? (h.Channels == 1 ? 9 : 17) : h.Channels == 1 ? 17 : 32;
+        int minFrame = MpaTables.BitrateTab[((h.Lsf ? 3 : 0) + 2) * 15 + 1] * 144000 / (h.SampleRate << (h.Lsf ? 1 : 0));
+        int minData = minFrame - 4 - 2 - sideInfo;
+        return synthHistory + imdctOverlap + (reach + minData - 1) / minData * (h.Lsf ? 576 : 1152);
     }
 
     private bool DecodeFrame(ReadOnlySpan<byte> data, int size, Frame frame)

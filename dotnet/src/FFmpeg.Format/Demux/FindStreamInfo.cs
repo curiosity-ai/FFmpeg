@@ -29,6 +29,18 @@ public abstract partial class Demuxer
         if (sti.ExtractSupported && ExtractExtradata.Extract(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
     }
 
+    /// <summary>An error while probing only ends the analysis; the caller sees it again when it reads on.</summary>
+    private bool TryReadFrameInternal(Packet pkt)
+    {
+        try { return ReadFrameInternal(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Verbose($"probing stopped: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
+    }
+
     // ---------------------------------------------------------------- probing decoders
 
     private static bool OpenDecoder(StreamState sti)
@@ -45,6 +57,8 @@ public abstract partial class Demuxer
             return false;
         }
         SyncFromDecoder(sti);
+        var c = sti.Ctx;
+        if (c.BitRate == 0 && c.CodecType == MediaType.Audio) c.BitRate = (long)AudioUtil.BitsPerSample(c.CodecId) * c.SampleRate * c.ChannelLayout.Channels; // get_bit_rate
         return true;
     }
 
@@ -356,7 +370,7 @@ public abstract partial class Demuxer
                 break;
             }
             if (readSize >= probeSize) break;
-            if (!ReadFrameInternal(pkt1))
+            if (!TryReadFrameInternal(pkt1))
             {
                 eof = true;
                 break;

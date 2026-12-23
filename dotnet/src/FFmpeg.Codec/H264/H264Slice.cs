@@ -274,6 +274,26 @@ internal sealed partial class H264Slice
         SetupPicture();
     }
 
+    /// <summary>Points the slice at the current picture, as its last slice header may have been invalid.</summary>
+    public void PrepareConcealment()
+    {
+        CacheTables();
+        _frameMbaff = MbField = false;
+        _nnzCache.AsSpan().Clear();
+    }
+
+    /// <summary>h264_er_decode_mb: predicts a whole macroblock with one vector.</summary>
+    public void ConcealMb(int refIdx, int mv, int mbX, int mbY)
+    {
+        (MbX, MbY, MbXy) = (mbX, mbY, mbX + mbY * _mbStride + _mbBias);
+        if (refIdx >= RefCount[0] || RefList[refIdx].Buf0 is null) refIdx = 0;
+        if ((RefList[refIdx].Reference & 3) != 3) return;
+        _ref0.AsSpan(4 * MbXy, 4).Fill((sbyte)refIdx);
+        FillRect(_refCache, S0, 4, 4, (sbyte)refIdx);
+        FillRect(_mvCache, S0, 4, 4, mv);
+        HlDecodeMb();
+    }
+
     private void PredictFieldDecodingFlag()
     {
         int xy = MbX + MbY * _mbStride + _mbBias;
@@ -286,7 +306,6 @@ internal sealed partial class H264Slice
     {
         CacheTables();
         _mbSkipRun = -1;
-        _h.Er.CheckSliceStart(this);
         if (_pps.Cabac)
         {
             if (!InitCabacReader()) return;
