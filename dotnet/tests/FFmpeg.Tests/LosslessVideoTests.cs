@@ -4,7 +4,7 @@ using static FFmpeg.Tests.Reference;
 
 namespace FFmpeg.Tests;
 
-/// <summary>FFV1, HuffYUV, Ut Video, MagicYUV, Lagarith, ZMBV and ASV against the reference: decoded frames and encoded files must be identical.</summary>
+/// <summary>FFV1, HuffYUV, Ut Video, MagicYUV, Lagarith, ZMBV, ASV and CineForm against the reference: decoded frames and encoded files must be identical.</summary>
 public class LosslessVideoTests
 {
     private const string Src = "-f lavfi -i testsrc2=s=180x122:r=25:d=0.12,noise=alls=6:allf=t -strict -2 ";
@@ -95,6 +95,46 @@ public class LosslessVideoTests
     public void Asv(string codec, int q) => AssertSame(Clip($"{codec}-{q}", $"-c:v {codec} -qscale {q}"));
 
     [Theory]
+    [InlineData("yuv422p10le", "film3+")]
+    [InlineData("gbrp12le", "low")]
+    [InlineData("gbrap12le", "film1")]
+    [InlineData("bayer_rggb16le", "high")]
+    public void CineForm(string fmt, string quality)
+    {
+        string path = Media($"ll-cfhd-{fmt}.avi", "-f lavfi -i testsrc2=s=176x122:r=25:d=0.12,noise=alls=6:allf=t " + $"-pix_fmt {fmt} -c:v cfhd -quality {quality}");
+        AssertSame(path);
+        // the encoder only writes progressive pictures: clear the flag
+        byte[] file = File.ReadAllBytes(path);
+        for (int at; (at = file.AsSpan().IndexOf("\0D\0\u0001"u8)) >= 0;) file[at + 3] = 0;
+        AssertSameBytes(file);
+    }
+
+    private static void AssertSameBytes(byte[] file)
+    {
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".avi");
+        try
+        {
+            File.WriteAllBytes(path, file);
+            AssertSame(path);
+            VideoFuzz.Run(path, Fuzz);
+        }
+        finally { File.Delete(path); }
+    }
+
+    /// <summary>No encoder or sample writes the two frame (3D) transform: random coefficients.</summary>
+    [Theory]
+    [InlineData(1, 1, 10)]
+    [InlineData(1, 0, 10)]
+    [InlineData(3, 1, 12)]
+    [InlineData(4, 1, 12)]
+    [InlineData(3, 0, 12)]
+    public void CineForm3D(int format, int progressive, int bits) =>
+            AssertSameBytes(SyntheticVideo.CineForm3D(format, progressive, bits));
+
+    [Theory]
+    [InlineData("cfhd/cfhd_422.avi")]
+    [InlineData("cfhd/cfhd_444.avi")]
+    [InlineData("cfhd/cfhd_odd.mov")]
     [InlineData("utvideo/utvideo_rgb_64x48_int_gradient.avi")]
     [InlineData("utvideo/utvideo_rgb_64x48_int_median.avi")]
     [InlineData("utvideo/utvideo_rgba_gradient.avi")]
@@ -150,6 +190,8 @@ public class LosslessVideoTests
     [InlineData("magicyuv", "-pix_fmt gbrp -c:v magicyuv -pred gradient -slices 3")]
     [InlineData("zmbv", "-pix_fmt pal8 -c:v zmbv -g 2")]
     [InlineData("zmbvraw", "-pix_fmt bgr0 -c:v zmbv -g 2 -compression_level 0")]
+    [InlineData("cfhd422", "-s 64x48 -pix_fmt yuv422p10le -c:v cfhd")]
+    [InlineData("cfhdbayer", "-s 64x48 -pix_fmt bayer_rggb16le -c:v cfhd")]
     [InlineData("asv1", "-c:v asv1")]
     [InlineData("asv2", "-c:v asv2")]
     public void Damaged(string name, string args) =>
@@ -272,14 +314,98 @@ internal static class SyntheticVideo
             .. offsets, (byte)planes, .. new byte[planes * Slices], .. tables, .. data];
     }
 
+    /// <summary>Run, level, code and length of every code of a CineForm codebook, read from the C source.</summary>
+    private static (int Run, int Level, uint Code, int Len)[] CfhdBook(string name)
+    {
+        string c = File.ReadAllText(Path.Combine(Reference.DotnetDir, "../libavcodec/cfhddata.c"));
+        c = c[c.IndexOf(name + "[", StringComparison.Ordinal)..];
+        c = c[..c.IndexOf("};", StringComparison.Ordinal)];
+        var book = new List<(int, int, uint, int)>();
+        uint code = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(c, @"\{\s*(\d+),\s*(\d+),\s*(\d+)\s*\}"))
+        {
+            int run = int.Parse(m.Groups[1].Value), level = int.Parse(m.Groups[2].Value), len = int.Parse(m.Groups[3].Value);
+            bool signed = run != 0 && level != 0;
+            if (signed) len++;
+            for (int i = 0; i < (signed ? 2 : 1); i++, code += 1U << 32 - len) book.Add((run, i == 0 ? level : -level, code >> 32 - len, len));
+        }
+        return [.. book];
+    }
+
+    /// <summary>Groups of two frames in the 17 subband transform, every subband with random runs and levels.</summary>
+    public static byte[] CineForm3D(int format, int progressive, int bits)
+    {
+        const int Width = 128, Height = 64;
+        var r = new Random(format * 100 + progressive * 10 + bits);
+        (int Run, int Level, uint Code, int Len)[][] books = [CfhdBook("table_9_vlc"), CfhdBook("table_18_vlc")];
+        var packets = new List<byte[]>();
+        for (int group = 0; group < 3; group++)
+        {
+            var o = new List<byte>();
+            Tag(o, 1, 2, 10, 2, 12, 3, 14, 17, 20, Width, 21, Height, 84, format, 70, bits, 68, progressive);
+            for (int c = 0; c < (format == 4 ? 4 : 3); c++)
+            {
+                int w = (format == 1 && c > 0 ? Width / 2 : Width) / 8, h = Height / 8;
+                if (c > 0) Tag(o, 62, c);
+                Tag(o, 51, 0, 27, w, 28, h, 4, 0x0f0f);
+                for (int i = 0; i < w * h; i++) Be16(o, r.Next(100, 3500));
+                ReadOnlySpan<byte> number = [1, 2, 3, 1, 2, 3, 1, 1, 2, 3, 1, 2, 3, 1, 2, 3];
+                for (int band = 1; band <= 16; band++)
+                {
+                    int scale = band < 4 ? 1 : band < 11 ? 2 : 4, book = band == 7 ? 1 : r.Next(2);
+                    Tag(o, 48, number[band - 1], 51, band, 41, w * scale, 42, h * scale, 53, r.Next(1, 13), 72, (band == 7 ? 0 : book) | r.Next(5) / 4 << 4, 52, r.Next(3) == 0 ? 5 : 3, 55, 0);
+                    CfhdBand(o, r, books[book], h * scale * (w * scale + 7 & ~7));
+                }
+            }
+            packets.Add([.. o]);
+            var second = new List<byte>();
+            Tag(second, 1, 1, 19, 2, 23, 1, 51, 0);
+            packets.Add([.. second]);
+        }
+        return Avi("CFHD", [], packets, Width, Height);
+
+        static void Tag(List<byte> o, params ReadOnlySpan<int> values)
+        {
+            foreach (int v in values) Be16(o, v);
+        }
+        static void Be16(List<byte> o, int v)
+        {
+            o.Add((byte)(v >> 8));
+            o.Add((byte)v);
+        }
+    }
+
+    private static void CfhdBand(List<byte> o, Random r, (int Run, int Level, uint Code, int Len)[] book, int left)
+    {
+        ulong acc = 0;
+        int n = 0, start = o.Count;
+        while (left > 0)
+        {
+            var e = book[r.Next(book.Length)];
+            if (e.Run == 0 || e.Run > left || e.Run > 1 && r.Next(3) > 0 || Math.Abs(e.Level) > 12 && r.Next(20) > 0) continue;
+            Put(e.Code, e.Len);
+            left -= e.Run;
+        }
+        var end = Array.Find(book, static e => e.Run == 0);
+        Put(end.Code, end.Len);
+        Put(0, 7);
+        while ((o.Count - start & 3) != 0) o.Add(0);
+
+        void Put(uint code, int len)
+        {
+            acc = acc << len | code;
+            for (n += len; n >= 8; n -= 8) o.Add((byte)(acc >> n - 8));
+        }
+    }
+
     private static byte[] Chunk(ReadOnlySpan<byte> tag, ReadOnlySpan<byte> data) => [.. tag, .. Le((uint)data.Length), .. data, .. new byte[data.Length & 1]];
 
-    private static byte[] Avi(string tag, byte[] extra, List<byte[]> packets)
+    private static byte[] Avi(string tag, byte[] extra, List<byte[]> packets, int width = W, int height = H)
     {
         byte[] four = [.. tag.Select(static c => (byte)c)];
-        byte[] avih = [.. new uint[] { 40000, 0, 0, 0, (uint)packets.Count, 0, 1, 0, W, H, 0, 0, 0, 0 }.SelectMany(Le)];
-        byte[] strh = [.. "vids"u8, .. four, .. new uint[] { 0, 0, 0, 1, 25, 0, (uint)packets.Count, 0, 0, 0, 0, W | H << 16 }.SelectMany(Le)];
-        byte[] strf = [.. Le((uint)(40 + extra.Length)), .. Le(W), .. Le(H), 1, 0, 24, 0, .. four, .. new byte[20], .. extra];
+        byte[] avih = [.. new uint[] { 40000, 0, 0, 0, (uint)packets.Count, 0, 1, 0, (uint)width, (uint)height, 0, 0, 0, 0 }.SelectMany(Le)];
+        byte[] strh = [.. "vids"u8, .. four, .. new uint[] { 0, 0, 0, 1, 25, 0, (uint)packets.Count, 0, 0, 0, 0, (uint)(width | height << 16) }.SelectMany(Le)];
+        byte[] strf = [.. Le((uint)(40 + extra.Length)), .. Le((uint)width), .. Le((uint)height), 1, 0, 24, 0, .. four, .. new byte[20], .. extra];
         byte[] strl = Chunk("LIST"u8, [.. "strl"u8, .. Chunk("strh"u8, strh), .. Chunk("strf"u8, strf)]);
         byte[] hdrl = Chunk("LIST"u8, [.. "hdrl"u8, .. Chunk("avih"u8, avih), .. strl]);
         byte[] movi = Chunk("LIST"u8, [.. "movi"u8, .. packets.SelectMany(static p => Chunk("00dc"u8, p))]);
