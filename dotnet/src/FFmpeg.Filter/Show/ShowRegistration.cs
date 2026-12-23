@@ -19,5 +19,7 @@ public static partial class FilterRegistry
         Add("showspectrum", static () => new ShowSpectrumFilter());
         Add("showspectrumpic", static () => new ShowSpectrumPictureFilter());
         Add("spectrumsynth", static () => new SpectrumSynthFilter());
+        Add("showcqt", static () => new ShowCqtFilter());
+        Add("showcwt", static () => new ShowCwtFilter());
     }
 }
