@@ -7,7 +7,7 @@ namespace FFmpeg.Codec.Hevc;
 /// Decodes the slices of one packet, after all of its headers have been parsed. With frame threads this happens on a worker, else at
 /// the end of <see cref="HevcDecoder.Decode"/>. Everything the reconstruction changes belongs to the job or to the current picture.
 /// </summary>
-internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJob
+internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices, bool threaded) : FrameJob
 {
     private sealed class Slice
     {
@@ -29,7 +29,8 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
     public readonly HevcPacket Packet = new();
     private readonly List<Slice> _slices = [];
     private readonly List<HevcFrame> _held = [];
-    private int _count;
+    private int _count, _done, _next;
+    private bool _started;
     private HevcFrame? _cur;
     private int _bitDepth;
     private PicArrays? _pic;
@@ -40,7 +41,8 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
 
     public void Begin(HevcFrame cur, int bitDepth)
     {
-        _count = 0;
+        _count = _done = _next = 0;
+        _started = false;
         (_cur, _bitDepth) = (cur, bitDepth);
         Hold(cur);
     }
@@ -78,16 +80,32 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
 
     protected internal override void Run()
     {
-        var cur = _cur!;
-        var sps = cur.Pps!.Sps;
+        DecodePending();
+        var pps = _cur!.Pps!;
+        if (_next < pps.Sps.CtbCount) Conceal(pps, 0, pps.Sps.CtbCount);
+    }
+
+    private void Start(HevcFrame cur, HevcSps sps)
+    {
+        _started = true;
         if (_pic?.Sps != sps) _pic = new(sps);
         _pic.StartPicture();
         _slice.SetDepth(_bitDepth);
-        _slice.StartPicture(cur.Pps);
+        _slice.StartPicture(cur.Pps!);
         _slice.NextTs = 0;
-        int size = 1 << sps.Log2CtbSize, next = 0;
-        for (int i = 0; i < _count; i++)
+    }
+
+    /// <summary>Decodes the slices added since the last call; false if one of them is damaged.</summary>
+    public bool DecodePending()
+    {
+        var cur = _cur!;
+        var sps = cur.Pps!.Sps;
+        if (!_started) Start(cur, sps);
+        bool ok = true;
+        int size = 1 << sps.Log2CtbSize;
+        while (_done < _count)
         {
+            int i = _done++;
             var s = _slices[i];
             if (s.ListIndex >= 0) cur.Motion!.RplTab.AsSpan(s.Pps.CtbAddrRsToTs[s.Sh.SegmentAddr]).Fill(s.ListIndex);
             if (!s.HasData) continue;
@@ -97,26 +115,29 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
                 if (_slices[j].HasData) limit = Math.Min(limit, (_slices[j].Sh.SegmentAddr / sps.CtbWidth - 1) * size - 8);
             _slice.ReportLimit = limit;
             int start = s.Pps.CtbAddrRsToTs[s.Sh.SegmentAddr];
-            if (start > next) Conceal(s.Pps, next, start);
+            if (start > _next) Conceal(s.Pps, _next, start);
             try
             {
-                DecodeSlice(s, cur);
+                ok &= DecodeSlice(s, cur);
             }
             catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException)
             {
                 _slice.DropCurrentCtb(); // damaged slice data
+                ok = false;
             }
-            next = Math.Max(next, _slice.NextTs);
+            _next = Math.Max(_next, _slice.NextTs);
         }
-        if (next < sps.CtbCount) Conceal(cur.Pps, 0, sps.CtbCount);
+        return ok;
     }
 
     /// <summary>
     /// Damaged streams only. C leaves the CTBs of lost slices as they are in the frame buffer: zero in a new one, anything in a
-    /// recycled one. Here they are always zero, so that the output depends neither on that nor on the number of threads.
+    /// recycled one. Without threads the port does the same. With threads it depends on timing which buffer is recycled and what a
+    /// failed parallel attempt has written, so they are zero then.
     /// </summary>
     private void Conceal(HevcPps pps, int from, int to)
     {
+        if (!threaded) return;
         var (cur, pic, sps) = (_cur!, _pic!, pps.Sps);
         for (int ts = from; ts < to; ts++)
         {
@@ -139,20 +160,20 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
         }
     }
 
-    private void DecodeSlice(Slice s, HevcFrame cur)
+    private bool DecodeSlice(Slice s, HevcFrame cur)
     {
         var (pps, sh, pic) = (s.Pps, s.Sh, _pic!);
-        if (sh.Dependent && pic.SliceAddress[pps.CtbAddrTsToRs[pps.CtbAddrRsToTs[sh.SegmentAddr] - 1]] != sh.SliceAddr) return;
+        if (sh.Dependent && pic.SliceAddress[pps.CtbAddrTsToRs[pps.CtbAddrRsToTs[sh.SegmentAddr] - 1]] != sh.SliceAddr) return false;
         _slice.Bind(pps, sh, pic, cur, s.Collocated, s.Rpl);
         // Damaged slices may overlap. The order of decoding and filtering matters then.
         // What follows the data depends on where the reader of the last substream starts, so the one before must not start there too.
         if (s.EntryCount > 0 && (s.EntryCount == 1 || s.Entries[s.EntryCount - 2] + 3 <= s.DataEnd) && pic.IsEmptyFrom(pps, pps.CtbAddrRsToTs[sh.SegmentAddr]))
         {
             _substreams ??= new(slices!);
-            if (_substreams.Decode(_slice, Packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, s.Tail, _bitDepth)) return;
+            if (_substreams.Decode(_slice, Packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, s.Tail, _bitDepth)) return true;
             HevcPacket.FillTail(Packet.Rbsp, s.DataEnd, s.Tail, 0);
         }
-        _slice.Decode(Packet.Rbsp, s.DataEnd, s.Tail);
+        return _slice.Decode(Packet.Rbsp, s.DataEnd, s.Tail) >= 0;
     }
 
     protected internal override void Finish()

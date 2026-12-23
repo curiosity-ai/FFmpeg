@@ -15,12 +15,15 @@ internal sealed class H264PicContext
     public readonly int[] Ref2Frm = new int[32 * 2 * 64];
     public readonly int MbWidth, MbHeight, MbStride, BStride;
     public readonly H264ErrorResilience Er;
+    /// <summary>-err_detect explode.</summary>
+    public readonly bool Explode;
     private int _refs;
 
     public int MbBias => 2 * MbStride + 1;
 
-    public H264PicContext(int mbWidth, int mbHeight)
+    public H264PicContext(int mbWidth, int mbHeight, bool explode)
     {
+        Explode = explode;
         (MbWidth, MbHeight, MbStride, BStride) = (mbWidth, mbHeight, mbWidth + 1, 4 * mbWidth);
         int n = MbStride * (MbHeight + 3) + 2;
         SliceTable = new ushort[n];

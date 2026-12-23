@@ -160,6 +160,18 @@ internal sealed class H264ErrorResilience(H264PicContext h)
                 if ((error & VpStart) != 0) endOk = false;
             }
         }
+        if (h.Explode)
+        {   // handle missing slices
+            bool endOk = true;
+            for (int i = num - 2; i >= _w + 100; i--)
+            {
+                ref byte s = ref _status[Index2Xy(i)];
+                int error1 = s, error2 = _status[Index2Xy(i + 1)];
+                if ((error1 & VpStart) != 0) endOk = true;
+                if (error2 == (VpStart | MbError | MbEnd) && error1 != (VpStart | MbError | MbEnd) && (error1 & MbEnd) != 0) endOk = false;
+                if (!endOk) s |= MbError;
+            }
+        }
         // mark errors backwards
         int distance = 9999999;
         for (int type = 1; type <= 3; type++)

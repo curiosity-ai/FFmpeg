@@ -56,7 +56,7 @@ internal sealed partial class Vp8Decoder
         {
             if (!DecodeRow(y))
             {
-                ClearFrom(y, _missingX);
+                if (_threaded) ClearFrom(y, _missingX);
                 break;
             }
             if (_deblock) FilterRow(y);
@@ -71,8 +71,8 @@ internal sealed partial class Vp8Decoder
     private int _missingX;
 
     /// <summary>
-    /// C leaves the rest of a truncated picture as it is in the frame buffer: zero in a new one, anything in a recycled one. It is
-    /// always zero here, so that the output depends neither on that nor on the number of threads.
+    /// C leaves the rest of a truncated picture as it is in the frame buffer: zero in a new one, anything in a recycled one. Without
+    /// threads the port does the same. With threads it depends on timing which buffer is recycled, so the rest is zero then.
     /// </summary>
     private void ClearFrom(int mbY, int mbX)
     {

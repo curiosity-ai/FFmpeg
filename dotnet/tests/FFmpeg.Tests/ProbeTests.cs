@@ -101,4 +101,55 @@ public class ProbeTests
         -show_format -show_streams fate:id3v2/id3v2_priv.mp3
         -show_format -show_streams fate:gapless/gapless-itunes.mp3
         """);
+
+    [Fact]
+    public void ImageTags() => Run("""
+        -show_streams -show_packets -show_frames fate:exif/image_small.jpg
+        -show_streams -show_packets -show_frames fate:exif/image_small.tiff
+        -show_streams -show_packets -show_frames fate:jpg/Landscape_5.jpg
+        -show_streams -show_packets -show_frames fate:CCITT_fax/G31D.TIF
+        -show_streams -show_packets -show_frames fate:cover_art/luckynight_cover.wv
+        -show_streams -show_packets -show_frames fate:png1/lena-int_rgb24.png
+        """);
+
+    [Fact]
+    public void GroupsAndSubtitles() => Run("""
+        -show_format -show_streams -show_stream_groups -of json fate:dv/dvcprohd_1080p25.mov
+        -show_format -show_streams -show_stream_groups fate:mpegts/dovi-p7.ts
+        -show_streams -show_packets -show_frames -of compact fate:sub/SubRip_capability_tester.srt
+        -show_streams -show_packets -show_frames -of compact fate:sub/pgs_sub.sup
+        """);
+
+    /// <summary>The EXIF data goes into PNG files too. The compressed picture depends on the zlib in use and is left out.</summary>
+    [Theory]
+    [InlineData("exif/image_small.jpg")]
+    [InlineData("exif/image_small.tiff")]
+    [InlineData("jpg/Landscape_5.jpg")]
+    public void ExifInPng(string sample)
+    {
+        string input = Fate(sample), output = Path.Combine(Path.GetTempPath(), $"exif-{Guid.NewGuid():N}.png");
+        try
+        {
+            string[] args = ["-i", input, "-frames:v", "1", "-pix_fmt", "rgb24", "-sws_flags", "bitexact", "-y", output];
+            Assert.Equal(0, ExecAny(Path.Combine(RefDir, "ffmpeg"), ["-v", "quiet", "-nostdin", .. args]).Code);
+            string expected = Chunks(File.ReadAllBytes(output));
+            Assert.Contains("eXIf", expected);
+            Assert.Equal(0, Tool.Program.Main(args));
+            Assert.Equal(expected, Chunks(File.ReadAllBytes(output)));
+        }
+        finally { File.Delete(output); }
+    }
+
+    private static string Chunks(byte[] png)
+    {
+        var sb = new StringBuilder();
+        for (int p = 8; p < png.Length;)
+        {
+            int size = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(p));
+            string type = Encoding.ASCII.GetString(png, p + 4, 4);
+            if (type != "IDAT") sb.Append(type).Append(' ').AppendLine(Convert.ToHexString(png, p + 8, size));
+            p += size + 12;
+        }
+        return sb.ToString();
+    }
 }

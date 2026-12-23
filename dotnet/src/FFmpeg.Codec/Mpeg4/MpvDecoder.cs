@@ -517,17 +517,21 @@ internal abstract partial class MpvDecoder : Decoder
         ConcealmentFrameEnd();
         FrameEnd(packet.PaddedData, packet.Size, gb.Position);
 
-        if (PictType == PictureType.B || LowDelay) Emit(CurPic!);
-        else if (LastPic is not null) Emit(LastPic);
+        // decode_simple_internal keeps a picture that was returned together with an error, without a best effort timestamp
+        bool failed = sliceRet < 0 && Explode;
+        if (PictType == PictureType.B || LowDelay) Emit(CurPic!, false, !failed);
+        else if (LastPic is not null) Emit(LastPic, false, !failed);
+        if (failed) throw FFmpegException.InvalidData("damaged slice");
     }
 
-    private void Emit(Picture p, bool lastProps = false)
+    private void Emit(Picture p, bool lastProps = false, bool timestamp = true)
     {
         var f = NewFrame();
         f.Ref(p.F);
         if (lastProps) (f.Pts, f.Duration) = (FramePts, FrameDuration);
         f.PktDts = CurrentPacket.Dts;
-        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, f.PktDts);
+        if (!timestamp) f.Pts = f.BestEffortTimestamp = FFConst.NoPts;
+        else if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, f.PktDts);
         if (CodecTag is 0x564F4547 or 0x584F4547) // GEOV, GEOX
         {
             var pl = f.Planes;
@@ -655,6 +659,7 @@ internal abstract partial class MpvDecoder : Decoder
                     }
                     if (Log.IsEnabled(LogLevel.Verbose)) Log.Verbose($"error at MB {MbX} {MbY}");
                     AddSlice(ResyncMbX, ResyncMbY, MbX, MbY, MbError & partMask);
+                    if ((Detect & ErrorDetection.IgnoreErrors) != 0 && gb.BitsLeft > 0) continue;
                     return -1;
                 }
                 Reconstruct();
@@ -699,7 +704,8 @@ internal abstract partial class MpvDecoder : Decoder
         {
             long maxExtra = 7;
             if (MsVersion != 0 && PictType == PictureType.I) maxExtra += 17;
-            if (PaddingBugWorkaround) maxExtra += 256 * 256 * 256 * 64;
+            // buggy padding, but the frame should still end approximately at the end of the data
+            if (PaddingBugWorkaround) maxExtra += (Detect & (ErrorDetection.Buffer | ErrorDetection.Aggressive)) != 0 ? 48 : 256 * 256 * 256 * 64;
             if (!validPadding && left > maxExtra) Log.Verbose($"discarding {left} junk bits at end");
             else if (left < 0) Log.Verbose($"overreading {-left} bits");
             else AddSlice(ResyncMbX, ResyncMbY, MbX - 1, MbY, MbEnd);

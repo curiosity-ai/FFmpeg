@@ -121,28 +121,34 @@ internal sealed partial class MovDemuxer
         if (par.CodecId == CodecId.Adpcm_ms && par.ExtraData.Length > 0) st.Par.ExtraData = par.ExtraData;
     }
 
+    private void InvalidClap()
+    {
+        if (Explode) throw FFmpegException.InvalidData("Invalid clap box");
+        Log.Warn("Invalid clap box");
+    }
+
     private void ReadClap(IOReader pb)
     {
         if (CurrentStream is not { } st) return;
         int w = st.Par.Width, h = st.Par.Height;
-        if (w == 0 || h == 0) { Log.Warn("Invalid clap box"); return; }
+        if (w == 0 || h == 0) { InvalidClap(); return; }
         var aw = new Rational((int)pb.ReadU32BE(), (int)pb.ReadU32BE());
         var ah = new Rational((int)pb.ReadU32BE(), (int)pb.ReadU32BE());
         var ho = new Rational((int)pb.ReadU32BE(), (int)pb.ReadU32BE());
         var vo = new Rational((int)pb.ReadU32BE(), (int)pb.ReadU32BE());
         Rational half = new(1, 2), one = new(1, 1);
         if (aw.Num < 0 || aw.Den <= 0 || ah.Num < 0 || ah.Den <= 0 || ho.Den <= 0 || vo.Den <= 0
-            || Rational.Compare(new(w, 1), aw) < 0 || Rational.Compare(new(h, 1), ah) < 0) { Log.Warn("Invalid clap box"); return; }
+            || Rational.Compare(new(w, 1), aw) < 0 || Rational.Compare(new(h, 1), ah) < 0) { InvalidClap(); return; }
         var px = new Rational(w - 1, 1) * half + ho;
         var py = new Rational(h - 1, 1) * half + vo;
         aw = (aw - one) * half;
         ah = (ah - one) * half;
         long left = (long)(px - aw).ToDouble(), right = (long)(px + aw).ToDouble(), top = (long)(py - ah).ToDouble(), bottom = (long)(py + ah).ToDouble();
-        if (top < 0 || bottom < 0 || bottom > h - 1 || left < 0 || right < 0 || right > w - 1) { Log.Warn("Invalid clap box"); return; }
+        if (top < 0 || bottom < 0 || bottom > h - 1 || left < 0 || right < 0 || right > w - 1) { InvalidClap(); return; }
         bottom = h - 1 - bottom;
         right = w - 1 - right;
         if ((left | right | top | bottom) == 0) return;
-        if (left + right >= w || top + bottom >= h) { Log.Warn("Invalid clap box"); return; }
+        if (left + right >= w || top + bottom >= h) { InvalidClap(); return; }
         var d = new byte[16];
         BinaryPrimitives.WriteUInt32LittleEndian(d, (uint)top);
         BinaryPrimitives.WriteUInt32LittleEndian(d.AsSpan(4), (uint)bottom);

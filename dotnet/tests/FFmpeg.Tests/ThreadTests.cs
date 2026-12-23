@@ -164,8 +164,10 @@ public class ThreadTests
     }
 
     /// <summary>
-    /// The same pictures from damaged streams with any number of threads. The pixels of H.264 are the exception with frame threads: a
-    /// damaged macroblock leaves coefficients behind that C, and the port without threads, adds to a later picture.
+    /// The same pictures from damaged streams with any number of threads. There are two exceptions, in both of which C differs too:
+    /// H.264 with frame threads, as a damaged macroblock leaves coefficients behind that are added to a later picture without them; and
+    /// missing parts of HEVC and VP8 pictures, which without threads keep what was in the recycled buffer (see
+    /// <see cref="DamagedLikeC"/>). Their pixels are compared with those of <paramref name="other"/> threads.
     /// </summary>
     [Theory]
     [InlineData("h264", Slice4, true)]
@@ -175,16 +177,16 @@ public class ThreadTests
     [InlineData("h264-mbaff", Frame3, false)]
     [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Slice4, true)]
     [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Frame3, false)]
-    [InlineData("hevc", Frame3, true)]
-    [InlineData("hevc-wpp", Frame3, true)]
-    [InlineData("hevc-wpp", Slice4, true)]
-    [InlineData("hevc-conformance/TILES_A_Cisco_2.bit", Slice4, true)]
+    [InlineData("hevc", Frame3, false, "-threads 2")]
+    [InlineData("hevc-wpp", Frame3, false, Slice4)]
+    [InlineData("hevc-wpp", Slice4, false, "-threads 5 -thread_type slice")]
+    [InlineData("hevc-conformance/TILES_A_Cisco_2.bit", Slice4, false, Frame3)]
     [InlineData("vp9", Frame3, true)]
-    [InlineData("vp8", Frame3, true)]
+    [InlineData("vp8", Frame3, false, "-threads 2")]
     [InlineData("ffv1", Slice4, true)]
     [InlineData("prores", Frame3, true)]
     [InlineData("utvideo", Frame3, true)]
-    public void Damaged(string name, string threads, bool pixels)
+    public void Damaged(string name, string threads, bool pixels, string? other = null)
     {
         var packets = Packets(Sample(name), out var par);
         if (packets.Count > 30) packets.RemoveRange(30, packets.Count - 30);
@@ -194,9 +196,82 @@ public class ThreadTests
             var expected = Timed(() => Decode(par, bad, "", pixels));
             var actual = Timed(() => Decode(par, bad, threads, pixels));
             Assert.Equal(expected.Frames, actual.Frames);
+            if (other is not null) Assert.Equal(Timed(() => Decode(par, bad, other)).Frames, Timed(() => Decode(par, bad, threads)).Frames);
             // only the first error of the packets that are still in flight at the end is reported
             Assert.InRange(expected.Errors - actual.Errors, 0, 3);
         }
+    }
+
+    /// <summary>Like <see cref="Net"/> in a new process: missing parts show recycled buffers, which in this one have pictures of other tests.</summary>
+    private static byte[] NetProcess(string input) =>
+        Exec("dotnet", [Path.Combine(AppContext.BaseDirectory, "ffmpeg-net.dll"), "-copyts", "-bitexact", "-i", input,
+            "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Hash.Split(' '), "-"]);
+
+    /// <summary>Damaged streams without threads against C, where C gives the same output twice (it may show uninitialized memory).</summary>
+    [Theory]
+    [InlineData("h264")]
+    [InlineData("h264-mbaff")]
+    [InlineData("hevc-conformance/TILES_A_Cisco_2.bit")]
+    [InlineData("vp9")]
+    [InlineData("ffv1")]
+    public void DamagedLikeC(string name)
+    {
+        string f = Sample(name), bad = Path.Combine(Path.GetTempPath(), $"thr-{Guid.NewGuid():N}{Path.GetExtension(f)}");
+        int compared = 0;
+        try
+        {
+            for (int seed = 0; seed < 6; seed++)
+            {
+                byte[] d = File.ReadAllBytes(f);
+                var r = new Random(seed);
+                for (int i = 0; i < 6; i++) d[r.Next(d.Length / 10, d.Length)] = (byte)r.Next(256);
+                File.WriteAllBytes(bad, d);
+                byte[] reference = Ref(bad, Hash);
+                for (int i = 0; i < 2; i++)
+                    if (!Ref(bad, Hash).AsSpan().SequenceEqual(reference)) reference = [];
+                if (reference.Length == 0) continue;
+                Assert.Equal(reference, NetProcess(bad));
+                compared++;
+            }
+            Assert.InRange(compared, 3, 6);
+        }
+        finally
+        {
+            File.Delete(bad);
+        }
+    }
+
+    /// <summary>-err_detect: an error ends the packet, a wrong checksum is an error; both with any number of threads.</summary>
+    [Theory]
+    [InlineData("h264-slices")]
+    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264")]
+    [InlineData("hevc")]
+    [InlineData("hevc-wpp")]
+    [InlineData("hevc-conformance/TILES_A_Cisco_2.bit")]
+    public void Explode(string name)
+    {
+        const string Detect = "-err_detect crccheck+explode ";
+        string f = Sample(name);
+        byte[] reference = Ref(f, Hash, Detect);
+        var packets = Packets(f, out var par);
+        if (packets.Count > 30) packets.RemoveRange(30, packets.Count - 30);
+        int normal = 0, exploding = 0;
+        foreach (string threads in (string[])["", Frame3, Slice4])
+        {
+            Assert.Equal(reference, Net(f, Hash, Detect + threads));
+            for (int seed = 0; seed < 6; seed++)
+            {
+                var bad = Damage(packets, seed);
+                // not the pixels: missing parts keep what was in the recycled buffer, here that of any earlier test
+                var expected = Timed(() => Decode(par, bad, Detect, false));
+                var actual = Timed(() => Decode(par, bad, Detect + threads, false));
+                Assert.Equal(expected.Frames, actual.Frames);
+                Assert.Equal(expected.Errors, actual.Errors);
+                exploding += actual.Errors;
+                normal += Decode(par, bad, "").Errors;
+            }
+        }
+        Assert.True(exploding > normal, $"{exploding} errors with explode, {normal} without");
     }
 
     /// <summary>Repeated runs, to give races a chance.</summary>

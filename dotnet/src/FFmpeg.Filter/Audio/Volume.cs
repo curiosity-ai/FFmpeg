@@ -72,7 +72,7 @@ public sealed class VolumeFilter : Filter
 
     protected override void OnFrame(int pad, Frame f)
     {
-        if (!_ignoreGain) f.SideData?.RemoveAll(static s => s.Type == 4 /* AV_FRAME_DATA_REPLAYGAIN */);
+        if (!_ignoreGain) f.SideData?.RemoveAll(static s => s.Type == 5 /* AV_FRAME_DATA_REPLAYGAIN */);
         double pts = f.Pts == FFConst.NoPts ? double.NaN : f.Pts, t = pts * In.TimeBase.ToDouble();
         if (double.IsNaN(_v[VStartPts])) (_v[VStartPts], _v[VStartT]) = (pts, t);
         (_v[VPts], _v[VT], _v[VN]) = (pts, t, In.FrameCount);

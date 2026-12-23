@@ -61,6 +61,13 @@ internal static class DnxhdIdct
         Store(dst, stride, 3, 4, p34, max);
     }
 
+    /// <summary>ff_simple_idct_int16_10bit in place on a row-major block.</summary>
+    public static void Transform10(Span<short> b)
+    {
+        for (int i = 0; i < 64; i += 8) Line(b[i..], 1, W4 * b[i] + (1 << 11), 12);
+        for (int i = 0; i < 8; i++) Line(b[i..], 8, W4 * b[i] + (1 << 18), 19);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store(Span<byte> dst, int stride, int y0, int y1, Vector256<short> p, Vector256<short> max)
     {

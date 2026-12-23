@@ -278,8 +278,9 @@ public sealed class H264Sei
     }
 
     /// <summary>ff_h264_sei_decode.</summary>
-    public void Decode(ref H264Bits gb, H264ParamSets ps)
+    public bool Decode(ref H264Bits gb, H264ParamSets ps)
     {
+        bool ok = true;
         int pos = gb.Pos >> 3, end = pos + gb.Left / 8;
         byte[] b = gb.Buf;
         while (end - pos > 2 && (b[pos] | b[pos + 1]) != 0)
@@ -287,34 +288,38 @@ public sealed class H264Sei
             int type = 0, size = 0;
             do
             {
-                if (pos >= end) return;
+                if (pos >= end) return false;
                 type += b[pos];
             } while (b[pos++] == 255);
             do
             {
-                if (pos >= end) return;
+                if (pos >= end) return false;
                 size += b[pos];
             } while (b[pos++] == 255);
-            if (size > end - pos) return;
+            if (size > end - pos) return false;
             var payload = b.AsSpan(pos, size);
             var pb = new H264Bits(b, pos, size * 8);
             switch (type)
             {
+                case 0:
+                    uint id = pb.UeLong();
+                    ok &= id < 32 && ps.SpsList[id] is not null;
+                    break;
                 case 1:
-                    if (size > 40) return;
+                    if (size > 40) return false;
                     _timing.AsSpan().Clear();
                     payload.CopyTo(_timing);
                     _timingSize = size;
                     TimingPresent = true;
                     break;
                 case 5:
-                    if (size < 16) return;
+                    if (size < 16) return false;
                     DecodeUnregistered(payload);
                     Common.Decode(type, pb, payload);
                     break;
                 case 6:
                     uint cnt = pb.UeLong();
-                    if (cnt >= 1 << 16) return;
+                    if (cnt >= 1 << 16) return false;
                     RecoveryFrameCnt = (int)cnt;
                     break;
                 case 45:
@@ -329,16 +334,17 @@ public sealed class H264Sei
                     }
                     break;
                 case 147:
-                    if (size < 1) return;
+                    if (size < 1) return false;
                     AltTransferPresent = true;
                     AltTransfer = payload[0];
                     break;
                 default:
-                    if (!Common.Decode(type, pb, payload)) return;
+                    if (!Common.Decode(type, pb, payload)) return false;
                     break;
             }
             pos += size;
         }
+        return ok;
     }
 
     /// <summary>ff_h264_sei_stereo_mode.</summary>
@@ -575,9 +581,10 @@ internal static class H264ParseUtil
         return ps.DecodeSps(ref gb, true, codecTag);
     }
 
-    private static void DecodeExtradataPsMp4(ReadOnlySpan<byte> buf, H264ParamSets ps)
+    private static bool DecodeExtradataPsMp4(ReadOnlySpan<byte> buf, H264ParamSets ps, bool explode)
     {
-        if (DecodeExtradataPs(buf, ps, true) || buf.Length / 2 >= (short.MaxValue - 64) / 3) return;
+        if (DecodeExtradataPs(buf, ps, true)) return true;
+        if (explode || buf.Length / 2 >= (short.MaxValue - 64) / 3) return false;
         // invalid samples store the parameter sets unescaped: escape and retry
         var esc = new List<byte>(buf.Length * 3 / 2 + 8);
         for (int i = 0; i < buf.Length;)
@@ -592,10 +599,11 @@ internal static class H264ParseUtil
         var e = esc.ToArray();
         BinaryPrimitives.WriteUInt16BigEndian(e, (ushort)(e.Length - 2));
         DecodeExtradataPs(e, ps, true);
+        return true;
     }
 
     /// <summary>ff_h264_decode_extradata.</summary>
-    public static bool DecodeExtradata(ReadOnlySpan<byte> d, H264ParamSets ps, ref bool isAvc, ref int nalLengthSize)
+    public static bool DecodeExtradata(ReadOnlySpan<byte> d, H264ParamSets ps, ref bool isAvc, ref int nalLengthSize, bool explode = false)
     {
         if (d.IsEmpty) return false;
         if (d[0] != 1)
@@ -614,7 +622,7 @@ internal static class H264ParseUtil
                 if (d.Length - p < 2) return false;
                 int size = BinaryPrimitives.ReadUInt16BigEndian(d[p..]) + 2;
                 if (size > d.Length - p) return false;
-                DecodeExtradataPsMp4(d.Slice(p, size), ps);
+                if (!DecodeExtradataPsMp4(d.Slice(p, size), ps, explode) && explode) return false;
                 p += size;
             }
         }
