@@ -6,20 +6,20 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Lscr : Dsp
+public partial class Lscr : ImgBase
 {
-    public const int AVCOL_RANGE_JPEG = 2;
     public const int AVERROR_EXTERNAL = -542398533;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_LSCR = 237;
+    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PICTURE_TYPE_I = 1;
     public const int AV_PICTURE_TYPE_P = 2;
     public const int AV_PIX_FMT_BGR24 = 3;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int SEEK_SET = 0;
-    public delegate void Fn19(PU8 a0, PU8 a1, PU8 a2, int a3);
-    public delegate void Fn20(PU8 a0, PU8 a1, PU8 a2, int a3, int a4);
+    public delegate void Fn23(PU8 a0, PU8 a1, PU8 a2, int a3);
+    public delegate void Fn24(PU8 a0, PU8 a1, PU8 a2, int a3, int a4);
 
     public void handle_row(LSCRContext s)
     {
@@ -63,8 +63,8 @@ public partial class Lscr : Dsp
 
     public sealed class PNGDSPContext : ICStruct<PNGDSPContext>
     {
-        public Fn19 add_bytes_l2;
-        public Fn20 add_paeth_prediction;
+        public Fn23 add_bytes_l2;
+        public Fn24 add_paeth_prediction;
         public void CopyFrom(PNGDSPContext o) { add_bytes_l2 = o.add_bytes_l2; add_paeth_prediction = o.add_paeth_prediction; }
         public void Clear() { add_bytes_l2 = null; add_paeth_prediction = null; }
     }

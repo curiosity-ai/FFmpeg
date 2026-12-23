@@ -298,7 +298,7 @@ MODULES = {
     'Cpia': dict(src=['libavcodec/cpia.c']),
     'Fmvc': dict(src=['libavcodec/fmvc.c']),
     'Kgv1': dict(src=['libavcodec/kgv1dec.c']),
-    'Lscr': dict(src=['libavcodec/lscrdec.c', 'libavcodec/png.c', 'libavcodec/pngdsp.c']),
+    'Lscr': dict(src=['libavcodec/lscrdec.c', 'libavcodec/pngdsp.c'], base='ImgBase'),
     'Qpeg': dict(src=['libavcodec/qpeg.c']),
     'Rtv1': dict(src=['libavcodec/rtv1.c']),
     'Vmix': dict(src=['libavcodec/vmixdec.c'], patch={'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''}),
@@ -340,3 +340,5 @@ MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->p
 MODULES['Fmt_psxstr']['patch'] = {'pkt->buf = NULL;': ''}
 from modules_formats import MODULES as _FORMATS
 MODULES.update(_FORMATS)
+from modules_images import MODULES as _IMAGES
+MODULES.update(_IMAGES)

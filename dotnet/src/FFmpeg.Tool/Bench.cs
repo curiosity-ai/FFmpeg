@@ -103,22 +103,26 @@ internal static class Bench
             }
         if (st is null) throw FFmpegException.InvalidArgument("no such stream");
 
-        long frames = 0;
+        long frames = 0, halfFrames = 0, halfAlloc = 0;
         using var frame = new Frame();
         var r = Measure(n, () =>
         {
             frames = 0;
             using var dec = CodecRegistry.CreateDecoder(st.Par);
             dec.PacketTimeBase = st.TimeBase;
+            int k = 0;
             foreach (var p in packets)
             {
+                if (k++ == packets.Count / 2) (halfFrames, halfAlloc) = (frames, GC.GetTotalAllocatedBytes());
                 try { dec.Send(p); } catch (FFmpegException) { }
                 while (dec.TryReceive(frame)) frames++;
             }
+            // what the second half of the packets allocates: without the decoder's start-up
+            (halfFrames, halfAlloc) = (frames - halfFrames, GC.GetTotalAllocatedBytes() - halfAlloc);
             dec.SendEof();
             while (dec.TryReceive(frame)) frames++;
         });
-        Console.WriteLine($"frames={frames} best_ms={r.BestMs:F1} alloc_per_frame={r.Alloc / Math.Max(frames, 1)} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
+        Console.WriteLine($"frames={frames} best_ms={r.BestMs:F1} alloc_per_frame={r.Alloc / Math.Max(frames, 1)} alloc_steady={halfAlloc / Math.Max(halfFrames, 1)} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
         return 0;
     }
 }

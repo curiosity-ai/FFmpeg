@@ -1943,7 +1943,7 @@ def manifest():
     for d in (f'{DN}/src/FFmpeg.Codec/CPort', f'{DN}/src/FFmpeg.Format/CPort'):
         if not os.path.isdir(d): continue
         for f in os.listdir(d):
-            if not f.endswith('.cs'): continue
+            if not f.endswith('.cs') or f in ('MpvCtx.cs', 'Mss2Wmv9.cs'): continue  # not part of the library that modules see
             t = open(f'{d}/{f}').read()
             c = re.findall(r'\b(?:class|struct|delegate \w+) (\w+)', t); s |= set(c); api |= set(c)
             s |= set(re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public (?:static |const |readonly )+[\w<>\[\]?.]+ @?(\w+)', t, re.M))
@@ -1952,7 +1952,7 @@ def manifest():
                 for i, x in enumerate(re.split(r',\s+(?![^<]*>)', ps) if ps else []):
                     while len(L) <= i: L.append(set())
                     L[i].add(x)
-    s -= {'CLib'}
+    s -= {'CLib', 'H'}
     return s, api, sigs
 
 

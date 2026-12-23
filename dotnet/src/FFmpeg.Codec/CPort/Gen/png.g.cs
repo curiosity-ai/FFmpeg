@@ -6,11 +6,11 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Lscr
+public partial class ImgBase
 {
-    public static ReadOnlySpan<byte> ff_png_pass_ymask => [
+    public static readonly PU8 ff_png_pass_ymask = PU8.Of([
         128, 128, 8, 136, 34, 170, 85,
-    ];
+    ]);
 
     public int ff_png_get_nb_channels(int color_type)
     {

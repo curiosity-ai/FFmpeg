@@ -106,6 +106,9 @@ public sealed class AVFrame : ICStruct
     public AVChannelLayout ch_layout = new();
     public AVDictionary metadata;
     public object opaque;
+    internal List<AVFrameSideData>? Side;
+    /// <summary>The frame that an encoder was given.</summary>
+    internal Frame? Source;
     public AVFrame() { extended_data = data; Reset(); }
     public void Clear() => CLib.av_frame_unref(this);
 
@@ -123,6 +126,8 @@ public sealed class AVFrame : ICStruct
         linesize.Clear(8);
         metadata = null!;
         opaque = null!;
+        Side = null;
+        Source = null;
     }
 
     internal void CopyProps(AVFrame s)
@@ -132,6 +137,7 @@ public sealed class AVFrame : ICStruct
         (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);
         (sample_aspect_ratio, time_base, pts, pkt_dts, best_effort_timestamp, duration, metadata, opaque) =
             (s.sample_aspect_ratio, s.time_base, s.pts, s.pkt_dts, s.best_effort_timestamp, s.duration, s.metadata, s.opaque);
+        Side = s.Side is null ? null : [.. s.Side];
     }
 
     internal void Planes(int n)

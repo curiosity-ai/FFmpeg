@@ -12,6 +12,7 @@ public partial class Gem : Dsp
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_GEM = 253;
+    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PICTURE_TYPE_I = 1;
     public const int AV_PIX_FMT_0RGB = 118;
     public const int AV_PIX_FMT_BGR24 = 3;

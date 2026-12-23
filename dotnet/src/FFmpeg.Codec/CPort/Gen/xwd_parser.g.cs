@@ -11,6 +11,7 @@ public partial class xwd_parser : CLibParser
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_XWD = 156;
     public const int AV_PICTURE_TYPE_I = 1;
+    public const int AV_PICTURE_TYPE_NONE = 0;
 
     public int xwd_parse(AVCodecParserContext s, AVCodecContext avctx, ref PU8 poutbuf, ref int poutbuf_size, PU8 buf, int buf_size)
     {

@@ -42,11 +42,8 @@ public abstract partial class CLib
     }
 
     public static int av_get_bits_per_sample(int id) => FFmpeg.Codec.Pcm.AudioUtil.BitsPerSample((CodecId)id);
-    // The frames of the port have no side data.
-    public static int ff_frame_new_side_data(AVCodecContext c, AVFrame f, int type, ulong size, ref AVFrameSideData sd) { sd = null!; return 0; }
     public static void av_display_rotation_set(PS32 m, double angle) { }
     public static void av_display_matrix_flip(PS32 m, int h, int v) { }
-    public static AVFrameSideData av_frame_get_side_data(AVFrame f, int type) => null!;
 
     // ---- progressframe.h: one thread, so there is nothing to wait for ----
     public static int ff_progress_frame_get_buffer(AVCodecContext c, ProgressFrame p, int flags)

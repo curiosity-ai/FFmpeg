@@ -13,6 +13,7 @@ public partial class Cinepak : Dsp
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_CINEPAK = 43;
+    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PIX_FMT_PAL8 = 11;
     public const int AV_PIX_FMT_RGB24 = 2;
     public const int AV_PKT_DATA_PALETTE = 0;

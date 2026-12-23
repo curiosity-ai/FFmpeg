@@ -12,6 +12,7 @@ public partial class Fic : Dsp
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_CAP_SLICE_THREADS = 8192;
     public const int AV_CODEC_ID_FIC = 173;
+    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PICTURE_TYPE_I = 1;
     public const int AV_PICTURE_TYPE_P = 2;
     public const int AV_PIX_FMT_YUV420P = 0;

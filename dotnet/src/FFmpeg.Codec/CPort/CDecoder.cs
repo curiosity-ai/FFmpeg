@@ -167,6 +167,8 @@ public sealed class CDecoder : Decoder
             if (a.crop_top != 0 || a.crop_left != 0 || a.crop_bottom != 0 || a.crop_right != 0) Crop(f, a);
         }
         f.Flags = (FrameFlags)a.flags;
+        if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
+        if (a.metadata is { } md) foreach (var (k, v) in md.Items) (f.Metadata ??= [])[k] = v;
         (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
         f.BestEffortTimestamp = GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
@@ -301,6 +303,9 @@ public sealed class CEncoder : Encoder
         (a.width, a.height, a.nb_samples, a.format) = (f.Width, f.Height, f.SampleCount, _audio ? (int)f.SampleFormat : (int)f.PixelFormat);
         (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, _c.global_quality);
         if (_audio) { a.sample_rate = f.SampleRate; a.ch_layout.CopyFrom(_c.ch_layout); }
+        a.Source = f;
+        a.Side = f.SideData?.ConvertAll(static s => new AVFrameSideData { type = s.Type, data = new(s.Data), size = (ulong)s.Data.Length });
+        (a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location) = ((int)f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
         a.Planes(f.PlaneCount);
         for (int i = 0; i < f.PlaneCount; i++)
         {
