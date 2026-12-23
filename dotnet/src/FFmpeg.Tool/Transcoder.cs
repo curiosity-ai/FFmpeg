@@ -28,8 +28,11 @@ internal static class Transcoder
         var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
         var tracks = SelectStreams(o, demux);
         foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
+        foreach (var t in tracks) // guess_input_channel_layout
+            if (t.In.Par is { CodecType: MediaType.Audio, ChannelLayout: { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } }) t.In.Par.ChannelLayout = ChannelLayout.Default(ch);
         if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
         bool header = false;
+        Interleaver? interleaver = null;
         using var pkt = new Packet();
         using var frame = new Frame();
 
@@ -75,6 +78,7 @@ internal static class Transcoder
                 t.Out = st;
             }
             mux.WriteHeader();
+            interleaver = new(mux);
             header = true;
             // flush packets queued while waiting for the other streams, in dts order
             while (true)
@@ -93,7 +97,7 @@ internal static class Transcoder
             p.StreamIndex = t.Out!.Index;
             if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
             p.TimeBase = t.Out.TimeBase;
-            mux.WritePacket(p);
+            interleaver!.Write(p);
         }
 
         void Write(Track t, Packet p)
@@ -171,6 +175,7 @@ internal static class Transcoder
             DrainEncoder(t);
         }
         TryHeader(true);
+        interleaver?.Flush();
         mux.WriteTrailer();
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");

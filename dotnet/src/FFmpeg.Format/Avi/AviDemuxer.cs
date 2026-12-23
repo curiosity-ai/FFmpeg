@@ -709,15 +709,16 @@ public sealed class AviDemuxer : Demuxer
                 if (exitEarly) return true;
                 if (prefix == ast.Prefix) ast.PrefixCount++;
                 else (ast.Prefix, ast.PrefixCount) = (prefix, 0);
-                if (size == 0)
+                if (Probing && size == 0 || st.Discard)
                 {
-                    ast.FrameOffset += ast.GetDuration(0);
+                    ast.FrameOffset += ast.GetDuration((int)size);
+                    pb.Skip(size);
                     goto start;
                 }
                 _streamIndex = n;
                 (ast.PacketSize, ast.Remaining) = ((int)size + 8, (int)size);
                 long pos = pb.Position - 8;
-                if (ast.Index.Count == 0 || (ulong)ast.Index[ast.Index.Count - 1].Pos < (ulong)pos) ast.Index.Add(pos, ast.FrameOffset, (int)size, 0, IndexFlags.Keyframe);
+                if (size != 0 && (ast.Index.Count == 0 || (ulong)ast.Index[ast.Index.Count - 1].Pos < (ulong)pos)) ast.Index.Add(pos, ast.FrameOffset, (int)size, 0, IndexFlags.Keyframe);
                 return true;
             }
         }
@@ -766,7 +767,12 @@ public sealed class AviDemuxer : Demuxer
             size = Math.Min(size, ast.Remaining);
             if (size < 0) return false;
             _lastPktPos = IO.Position;
-            if (!IO.ReadPacket(pkt, size)) { pkt.Unref(); return false; }
+            if (size == 0)
+            {
+                pkt.Alloc(0);
+                pkt.Position = _lastPktPos;
+            }
+            else if (!IO.ReadPacket(pkt, size)) { pkt.Unref(); return false; }
             if (pkt.Size < size) pkt.Flags |= PacketFlags.Corrupt;
             if (ast.HasPal)
             {

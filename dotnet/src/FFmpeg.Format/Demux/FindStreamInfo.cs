@@ -523,7 +523,7 @@ public abstract partial class Demuxer
     }
 
     /// <summary>avcodec_pix_fmt_to_codec_tag; set by the code that owns the raw video tag table.</summary>
-    internal static Func<PixelFormat, uint>? RawVideoTag { get; set; }
+    internal static Func<PixelFormat, uint>? RawVideoTag { get; set; } = FFmpeg.Codec.Raw.RawPixelTags.Tag;
 
     // ---------------------------------------------------------------- start time, duration, bit rate
 

@@ -85,6 +85,8 @@ public abstract partial class Demuxer : IDisposable
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts;
     public long BitRate;
+    /// <summary>True until avformat_find_stream_info is done: streams still have AVDISCARD_DEFAULT (ffmpeg then sets AVDISCARD_NONE), which drops empty packets.</summary>
+    protected internal bool Probing { get; internal set; }
 
     protected MediaStream NewStream()
     {
@@ -173,7 +175,9 @@ public static class FormatRegistry
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
             d.ReadHeader();
             d.HeaderDone();
+            d.Probing = true;
             d.FindStreamInfo();
+            d.Probing = false;
             return d;
         }
         catch
