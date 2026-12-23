@@ -10,6 +10,7 @@ internal static partial class Registration
     {
         FormatRegistry.Add(new DemuxerInfo("mpeg", "", MpegPsDemuxer.Probe, static () => new MpegPsDemuxer()));
         FormatRegistry.Add(new DemuxerInfo("mpegts", "", MpegTsDemuxer.Probe, static () => new MpegTsDemuxer()));
+        FormatRegistry.Add(new DemuxerInfo("mpegtsraw", "", null, static () => new MpegTsDemuxer(true)));
         FormatRegistry.Add(new MuxerInfo("mpegts", "ts,m2t,m2ts,mts", CodecId.Mpeg2video, CodecId.Mp2, static () => new MpegTsMuxer()));
     }
 }

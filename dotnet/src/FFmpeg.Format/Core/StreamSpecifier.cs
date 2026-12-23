@@ -1,13 +1,12 @@
 // Port of stream_specifier_parse and stream_specifier_match of fftools/cmdutils.c (LGPL-2.1-or-later).
 using System.Globalization;
 using FFmpeg.Codec;
-using FFmpeg.Format;
 using FFmpeg.Util;
 
-namespace FFmpeg.Tool;
+namespace FFmpeg.Format;
 
 /// <summary>StreamSpecifier: selects streams, e.g. "a:1", "p:5:v", "#0x101", "m:language:eng", "disp:default".</summary>
-internal sealed class StreamSpecifier
+public sealed class StreamSpecifier
 {
     private static readonly StreamSpecifier s_all = new();
     private int _index = -1;
@@ -94,7 +93,7 @@ internal sealed class StreamSpecifier
                 p += 5;
                 int b = p;
                 while (p < s.Length && (char.IsAsciiLetter(s[p]) || s[p] is '_' or '+')) p++;
-                r._disposition = StreamSetup.ParseDisposition(s[b..p], 0);
+                r._disposition = ParseDisposition(s[b..p], 0);
             }
             else return Tail();
             if (p < s.Length)
@@ -171,5 +170,30 @@ internal sealed class StreamSpecifier
             MediaType.Unknown => false,
             _ => true,
         };
+    }
+
+    /// <summary>The disposition option of AVStream: "default+forced", "+dub-default", or a number.</summary>
+    public static Disposition ParseDisposition(string s, Disposition current)
+    {
+        int p = 0;
+        Disposition d = s.Length > 0 && s[0] is '+' or '-' ? current : 0;
+        while (p < s.Length)
+        {
+            char op = s[p] is '+' or '-' ? s[p++] : '+';
+            int e = s.AsSpan(p).IndexOfAny('+', '-');
+            string name = e < 0 ? s[p..] : s[p..(p + e)];
+            p += name.Length;
+            var v = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? (Disposition)n : name switch
+            {
+                "default" => Disposition.Default, "dub" => Disposition.Dub, "original" => Disposition.Original, "comment" => Disposition.Comment, "lyrics" => Disposition.Lyrics,
+                "karaoke" => Disposition.Karaoke, "forced" => Disposition.Forced, "hearing_impaired" => Disposition.HearingImpaired, "visual_impaired" => Disposition.VisualImpaired,
+                "clean_effects" => Disposition.CleanEffects, "attached_pic" => Disposition.AttachedPic, "timed_thumbnails" => Disposition.TimedThumbnails, "non_diegetic" => Disposition.NonDiegetic,
+                "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata, "dependent" => Disposition.Dependent,
+                "still_image" => Disposition.StillImage, "multilayer" => Disposition.Multilayer,
+                _ => throw FFmpegException.InvalidArgument($"Undefined constant or missing '(' in '{name}'"),
+            };
+            if (op == '-') d &= ~v; else d |= v;
+        }
+        return d;
     }
 }

@@ -536,6 +536,13 @@ internal sealed partial class MpegTsDemuxer
 
     // ---------------------------------------------------------------- descriptors
 
+    /// <summary>ff_parse_mpeg2_descriptor for a descriptor outside of a transport stream (WTV).</summary>
+    internal void ParseSingleDescriptor(MediaStream st, ReadOnlySpan<byte> data)
+    {
+        var r = new Reader(data);
+        ParseDescriptor(st, 0, ref r, data.Length, null, 0x1fff, null);
+    }
+
     /// <summary>ff_parse_mpeg2_descriptor; false to stop processing the list.</summary>
     private bool ParseDescriptor(MediaStream st, int streamType, ref Reader r, int listEnd, List<Mp4Descriptor>? mp4, int pid, TsProgram? prg)
     {

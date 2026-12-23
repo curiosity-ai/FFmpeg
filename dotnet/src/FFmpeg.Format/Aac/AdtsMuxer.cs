@@ -42,7 +42,7 @@ public sealed class AdtsMuxer : Muxer
         _apeTag = Options.GetInt("write_apetag", 0) != 0;
         _mpegId = Options.GetInt("write_mpeg2", 0) != 0 ? 1u : 0;
         if (Streams[0].Par.ExtraData is { Length: > 0 } extra) DecodeExtraData(extra);
-        if (Options.GetInt("write_id3v2", 0) != 0) TagWriter.WriteId3v24(IO, Metadata);
+        if (Options.GetInt("write_id3v2", 0) != 0) Id3Writer.WriteSimple(this, 4);
     }
 
     public override void WritePacket(Packet pkt)

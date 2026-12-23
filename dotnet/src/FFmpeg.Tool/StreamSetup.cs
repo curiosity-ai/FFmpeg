@@ -141,37 +141,12 @@ internal static class StreamSetup
         foreach (var s in list) if (s.Input is not null) s.St.Disposition = s.Input.St.Disposition;
         if (manual.Any(static m => m is not null))
         {
-            for (int i = 0; i < list.Count; i++) if (manual[i] is { } m) list[i].St.Disposition = ParseDisposition(m, list[i].St.Disposition);
+            for (int i = 0; i < list.Count; i++) if (manual[i] is { } m) list[i].St.Disposition = StreamSpecifier.ParseDisposition(m, list[i].St.Disposition);
             return;
         }
         foreach (var g in list.GroupBy(static s => s.Type))
             if (g.Count() > 1 && !g.Any(static s => (s.St.Disposition & Disposition.Default) != 0) && g.FirstOrDefault(static s => (s.St.Disposition & Disposition.AttachedPic) == 0) is { } first)
                 first.St.Disposition |= Disposition.Default;
-    }
-
-    /// <summary>The disposition option of AVStream: "default+forced", "+dub-default", or a number.</summary>
-    public static Disposition ParseDisposition(string s, Disposition current)
-    {
-        int p = 0;
-        Disposition d = s.Length > 0 && s[0] is '+' or '-' ? current : 0;
-        while (p < s.Length)
-        {
-            char op = s[p] is '+' or '-' ? s[p++] : '+';
-            int e = s.AsSpan(p).IndexOfAny('+', '-');
-            string name = e < 0 ? s[p..] : s[p..(p + e)];
-            p += name.Length;
-            var v = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? (Disposition)n : name switch
-            {
-                "default" => Disposition.Default, "dub" => Disposition.Dub, "original" => Disposition.Original, "comment" => Disposition.Comment, "lyrics" => Disposition.Lyrics,
-                "karaoke" => Disposition.Karaoke, "forced" => Disposition.Forced, "hearing_impaired" => Disposition.HearingImpaired, "visual_impaired" => Disposition.VisualImpaired,
-                "clean_effects" => Disposition.CleanEffects, "attached_pic" => Disposition.AttachedPic, "timed_thumbnails" => Disposition.TimedThumbnails, "non_diegetic" => Disposition.NonDiegetic,
-                "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata, "dependent" => Disposition.Dependent,
-                "still_image" => Disposition.StillImage, "multilayer" => Disposition.Multilayer,
-                _ => throw FFmpegException.InvalidArgument($"Undefined constant or missing '(' in '{name}'"),
-            };
-            if (op == '-') d &= ~v; else d |= v;
-        }
-        return d;
     }
 
     /// <summary>A codec tag: a number or up to four characters.</summary>

@@ -315,6 +315,7 @@ internal sealed partial class MovMuxer
             }
             else pb = (_mdat ??= new()).IO;
         }
+        else if (_mode == Mode.Avif) pb = (_mdat ??= new()).IO;
 
         int size = pkt.Size, samples = 1;
         long coded = 0;
@@ -365,7 +366,8 @@ internal sealed partial class MovMuxer
             || id is CodecId.Hevc or CodecId.Vvc && vos.Length > 6 && NalUnits.HasStartCode(vos))
         {
             size = NalUnits.Split(pkt.Data, _nals);
-            if (id == CodecId.Hevc && t.Tag == Fcc("hvc1"))
+            if (t.Encryption is { } enc) enc.WriteAnnexB(pb, pkt.Data, _nals);
+            else if (id == CodecId.Hevc && t.Tag == Fcc("hvc1"))
             {
                 // the parameter sets are in the configuration record only
                 size = 0;
@@ -380,7 +382,11 @@ internal sealed partial class MovMuxer
             }
             else NalUnits.Write(pb, pkt.Data, _nals);
         }
-        else if (id == CodecId.Av1) size = Av1Obus.Filter(pb, pkt.Data);
+        else if (id == CodecId.Av1)
+        {
+            size = Av1Obus.Filter(pb, pkt.Data);
+            if (_mode == Mode.Avif && _itemSizes[pkt.StreamIndex] == 0) _itemSizes[pkt.StreamIndex] = (uint)size;
+        }
         else if (id == CodecId.Apv)
         {
             (t.Apv ??= new()).Add(pkt.Data);
@@ -392,7 +398,8 @@ internal sealed partial class MovMuxer
         {
             if (!HandleEac3(pkt, t)) return;
             size = pkt.Size;
-            pb.Write(pkt.Data);
+            if (t.Encryption is { } enc) enc.WritePacket(pb, pkt.Data);
+            else pb.Write(pkt.Data);
         }
         else if (id == CodecId.Eia_608)
         {
@@ -403,6 +410,7 @@ internal sealed partial class MovMuxer
             pb.WriteTag("cdat");
             for (int i = 0; i + 2 < d.Length; i += 3) if (d[i] == 0xFC) pb.Write(d.Slice(i + 1, 2));
         }
+        else if (t.Encryption is { } enc) WriteEncrypted(pb, t, enc, pkt);
         else pb.Write(pkt.Data);
 
         if (t.Entry == t.Cluster.Length) Array.Resize(ref t.Cluster, Math.Max(1024, t.Entry * 2));

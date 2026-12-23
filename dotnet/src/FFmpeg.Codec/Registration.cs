@@ -71,6 +71,7 @@ internal static partial class Registration
         ParseSpeech();
         ParseMiscAudio();
         ParseMisc();
+        ParseSmallFormats();
     }
 
     static partial void RegisterRaw();
@@ -132,4 +133,5 @@ internal static partial class Registration
     static partial void ParseSpeech();
     static partial void ParseMiscAudio();
     static partial void ParseMisc();
+    static partial void ParseSmallFormats();
 }

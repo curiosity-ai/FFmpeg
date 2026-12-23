@@ -52,6 +52,7 @@ internal sealed partial class MjpegDecoder : Decoder
         Par.ColorSpace = 5; // AVCOL_SPC_BT470BG
         if (Par.FieldOrder == FieldOrder.BB) _interlacePolarity = true;
         else if (Par.FieldOrder == FieldOrder.Unknown && Par.CodecTag == Tag("MJPG"u8)) _interlacePolarity = true;
+        InitVariant();
         ReadOnlySpan<byte> x = Par.ExtraData;
         if (x.Length > 8 && BinaryPrimitives.ReadUInt32LittleEndian(x) == 0x2C && BinaryPrimitives.ReadUInt32LittleEndian(x[4..]) == 0x18) ParseAvid(x);
     }
@@ -273,6 +274,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (IsAvrn && _origHeight < height) Par.Height = _origHeight;
             _firstPicture = false;
         }
+        if (_smvFrames > 0 && (Par.Height = _codedHeight / _smvFrames) <= 0) throw FFmpegException.InvalidData("no lines for a SMV frame");
 
         if (_gotPicture && _interlaced && _bottomField == !_interlacePolarity)
         {
@@ -420,13 +422,13 @@ internal sealed partial class MjpegDecoder : Decoder
     protected override void Decode(Packet pkt)
     {
         if (pkt.Size == 0) return;
-        _packet = pkt.Memory;
+        _packet = Prepare(pkt);
         _adobeTransform = -1;
         _exif = null;
         if (_icc.Length != 0) (_icc, _iccRead) = ([], 0);
         try
         {
-            if (!DecodePacket()) return;
+            if (!(_mjpegB ? DecodeFields() : DecodePacket())) return;
         }
         catch
         {
@@ -439,7 +441,7 @@ internal sealed partial class MjpegDecoder : Decoder
         Finish(f);
         SetTiming(f, pkt);
         Images.Exif.Attach(f, _exif);
-        Output(f);
+        if (_smvFrames > 0) OutputParts(f); else Output(f);
     }
 
     /// <summary>ff_mjpeg_decode_frame_from_buf up to the_end; true when a picture is complete.</summary>

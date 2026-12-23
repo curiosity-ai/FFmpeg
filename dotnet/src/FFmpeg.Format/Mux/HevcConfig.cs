@@ -39,6 +39,14 @@ internal sealed class HevcConfig
         c.Write(io);
     }
 
+    /// <summary>ff_hevc_get_profile_tier_level.</summary>
+    public static (int Space, bool Tier, int Profile, int Level, uint Compatibility, ulong Constraints) ProfileTierLevel(ReadOnlySpan<byte> d)
+    {
+        var c = new HevcConfig(false, false);
+        c.Parse(d);
+        return (c._space, c._tier, c._profile, c._level, c._compatibility, c._constraints);
+    }
+
     private static FFmpegException Bad() => FFmpegException.InvalidData("invalid HEVC extradata");
 
     /// <summary>parse_configuration_record.</summary>
