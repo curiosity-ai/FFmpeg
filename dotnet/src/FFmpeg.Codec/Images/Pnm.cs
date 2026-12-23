@@ -290,7 +290,7 @@ internal sealed class PnmEncoder(CodecParameters par, Rational tb, CodecOptions 
         int w = f.Width, h = f.Height;
         var dst = pkt.Alloc((f.PixelFormat == PixelFormat.Monob ? checked(w * h) : PixelFormats.GetBufferSize(f.PixelFormat, w, h)) + 200);
         var wr = new ByteWriter(dst);
-        if (Par.CodecId == CodecId.Pam) Pam(ref wr, f); else Pnm(ref wr, f);
+        if (Par.CodecId == CodecId.Pam) Pam(ref wr, f); else Pnm(ref wr, f, Par.CodecId == CodecId.Phm);
         pkt.Shrink(wr.Position);
         (pkt.Pts, pkt.Dts, pkt.Duration, pkt.Flags) = (f.Pts, f.Pts, f.Duration, PacketFlags.Key);
         Output(pkt);
@@ -328,11 +328,11 @@ internal sealed class PnmEncoder(CodecParameters par, Rational tb, CodecOptions 
         }
     }
 
-    private static void Pnm(ref ByteWriter wr, Frame f)
+    private static void Pnm(ref ByteWriter wr, Frame f, bool half)
     {
         int w = f.Width, h = f.Height, h1 = h, n;
         char c;
-        bool planar = false, isFloat = false, half = Par.CodecId == CodecId.Phm;
+        bool planar = false, isFloat = false;
         switch (f.PixelFormat)
         {
             case PixelFormat.Monow: (c, n) = ('4', (w + 7) >> 3); break;
@@ -355,7 +355,7 @@ internal sealed class PnmEncoder(CodecParameters par, Rational tb, CodecOptions 
         if (half)
         {
             ReadOnlySpan<int> planes = c == 'H' ? [2, 0, 1] : [0];
-            for (int y = h - 1; y >= 0; y--)
+            for (int y = 0; y < h; y++) // unlike pfm not flipped, as in C
                 for (int x = 0; x < n; x += 4)
                     foreach (int p in planes) wr.LE16(ToHalf(BinaryPrimitives.ReadUInt32LittleEndian(f.Row(p, y, n).Slice(x, 4))));
             return;

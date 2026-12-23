@@ -108,7 +108,9 @@ public abstract partial class Demuxer : IDisposable
 /// <param name="Name">Comma separated short names, as in C.</param>
 /// <param name="Extensions">Comma separated, without dots.</param>
 /// <param name="Probe">Receives up to 1 MiB from the file start; returns 0..100 with C's scoring.</param>
-public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySpan<byte>, int>? Probe, Func<Demuxer> Create, bool NoFile = false)
+/// <param name="ProbeFile">Replaces Probe for the few formats that also look at the file name.</param>
+public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySpan<byte>, int>? Probe, Func<Demuxer> Create, bool NoFile = false,
+    Func<ReadOnlySpan<byte>, string, int>? ProbeFile = null)
 {
     public bool MatchesExtension(string path) =>
         Extensions.Length > 0 && Extensions.Split(',').Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
@@ -140,7 +142,8 @@ public abstract class Muxer : IDisposable
     public virtual void Dispose() => IO.Dispose();
 }
 
-public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false);
+public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
+    Func<string, CodecId>? GuessVideoCodec = null);
 
 public static class FormatRegistry
 {
@@ -194,8 +197,8 @@ public static class FormatRegistry
             int bestScore = 0;
             foreach (var d in s_demuxers)
             {
-                int score = d.Probe?.Invoke(data) ?? 0;
-                if (d.MatchesExtension(url)) score = d.Probe is null ? Math.Max(score, 50) : score > 0 ? Math.Max(score, data.Length >= 2048 ? 1 : 25) : score;
+                int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
+                if (d.ProbeFile is null && d.MatchesExtension(url)) score = d.Probe is null ? Math.Max(score, 50) : score > 0 ? Math.Max(score, data.Length >= 2048 ? 1 : 25) : score;
                 if (score > bestScore) (best, bestScore) = (d, score);
             }
             if (bestScore > (last ? 0 : 25)) return best;
