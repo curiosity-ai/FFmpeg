@@ -25,7 +25,6 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("mjpeg", CodecId.Mjpeg, static (p, o) => new Mjpeg.MjpegDecoder(p, o)));
         foreach (var (name, id) in new[] { ("mjpegb", CodecId.Mjpegb), ("media100", CodecId.Media100), ("thp", CodecId.Thp), ("sp5x", CodecId.Sp5x), ("amv", CodecId.Amv), ("smvjpeg", CodecId.Smvjpeg) })
             CodecRegistry.Add(new DecoderInfo(name, id, static (p, o) => new Mjpeg.MjpegDecoder(p, o)));
-        CodecRegistry.Add(new EncoderInfo("mjpeg", CodecId.Mjpeg, static (p, t, o) => new Mjpeg.MjpegEncoder(p, t, o), Mjpeg.MjpegEncoder.Formats));
 
         Pnm("pbm", CodecId.Pbm, [PixelFormat.Monow]);
         Pnm("pgm", CodecId.Pgm, [PixelFormat.Gray, PixelFormat.Gray16be]);

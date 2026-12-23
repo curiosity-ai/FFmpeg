@@ -49,6 +49,6 @@ namespace FFmpeg.Codec
 {
     internal static partial class Registration
     {
-        static partial void ParseProVideo() => ParserRegistry.Add(CodecId.Adpcm_adx, static () => new AdxParser());
+        static partial void ParseGameAudio() => ParserRegistry.Add(CodecId.Adpcm_adx, static () => new AdxParser());
     }
 }

@@ -43,13 +43,16 @@ public abstract partial class Demuxer
 
     // ---------------------------------------------------------------- probing decoders
 
-    private static bool OpenDecoder(StreamState sti)
+    private bool OpenDecoder(StreamState sti)
     {
+        if (ForcedCodec(sti.Ctx.CodecType) is not CodecId.None and var forced && forced != sti.Ctx.CodecId)
+            return false; // avcodec_open2: codec id mismatch
         if (CodecRegistry.FindDecoder(sti.Ctx.CodecId) is null) return false;
         sti.DecoderBaseline = sti.Ctx.Clone();
         try
         {
-            sti.Decoder = CodecRegistry.CreateDecoder(sti.Ctx);
+            // the other decoder options do not matter for the parameters
+            sti.Decoder = CodecRegistry.CreateDecoder(sti.Ctx, Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null);
         }
         catch (FFmpegException e)
         {
@@ -147,7 +150,7 @@ public abstract partial class Demuxer
         CodecId.Siren or CodecId.Twinvq or CodecId.Metasound or CodecId.Atrac9 or CodecId.Osq or CodecId.Rka;
 
     /// <summary>try_decode_frame; pkt null flushes. False on failure.</summary>
-    private static bool TryDecodeFrame(MediaStream st, Packet? pkt, Frame frame)
+    private bool TryDecodeFrame(MediaStream st, Packet? pkt, Frame frame)
     {
         var sti = st.State;
         var info = sti.Info!;
@@ -501,8 +504,10 @@ public abstract partial class Demuxer
         p.SideData.Add(new(PacketSideDataType.CpbProperties, d));
     }
 
-    private static void ParametersFromContext(MediaStream st)
+    private void ParametersFromContext(MediaStream st)
     {
+        // no decoder ran, and C parsers do not set the format
+        if (ForcedCodec(st.State.Ctx.CodecType) is not CodecId.None and var forced && forced != st.State.Ctx.CodecId) st.State.Ctx.PixelFormat = PixelFormat.None;
         var old = st.Par;
         var p = st.State.Ctx.Clone();
         p.SideData = old.SideData;

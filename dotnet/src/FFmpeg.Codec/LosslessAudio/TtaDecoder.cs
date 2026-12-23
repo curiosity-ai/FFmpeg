@@ -74,6 +74,15 @@ public sealed class TtaDecoder : Decoder
 
     protected override void Decode(Packet pkt)
     {
+        if ((Detect & ErrorDetection.CrcCheck) != 0)
+        {
+            if (pkt.Size < 4) throw FFmpegException.InvalidData("frame too short");
+            if ((Crc.Crc32IeeeLe.Update(uint.MaxValue, pkt.Data[..^4]) ^ uint.MaxValue) != BinaryPrimitives.ReadUInt32LittleEndian(pkt.Data[^4..]))
+            {
+                Log.Error("CRC error");
+                if (Explode) throw FFmpegException.InvalidData("CRC error");
+            }
+        }
         // Every sample takes at least one bit and a frame ends with a CRC: anything longer fails in C after decoding it.
         long bits = pkt.Size * 8L - 32;
         int n = (long)_frameLength * _channels <= bits ? _frameLength : _lastFrameLength;

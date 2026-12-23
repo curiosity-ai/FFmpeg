@@ -1,4 +1,5 @@
 // Port of the frame level of libavcodec/hevc/hevcdec.c and of refs.c (LGPL-2.1-or-later).
+using System.Security.Cryptography;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Hevc;
@@ -51,6 +52,7 @@ internal sealed class HevcDecoder : Decoder
         for (int i = 0; i < _rps.Length; i++) _rps[i] = new();
         _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
             (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
+        _ps.Detect = Detect;
         Par.PixelFormat = PixelFormat.None;
         if (Par.ExtraData.Length > 0) DecodeExtradata(Par.ExtraData, true);
     }
@@ -61,7 +63,7 @@ internal sealed class HevcDecoder : Decoder
     private void DecodeExtradata(byte[] data, bool first)
     {
         if (!HevcParseUtil.DecodeExtradata(data, _ps, _sei, ref _isNalff, ref _nalLengthSize, false))
-            throw FFmpegException.InvalidData("Invalid NAL unit size in extradata");
+            throw FFmpegException.InvalidData("Invalid extradata");
         foreach (var sps in _ps.Sps)
             if (first && sps is not null)
             {
@@ -85,6 +87,7 @@ internal sealed class HevcDecoder : Decoder
     {
         foreach (var f in _dpb) Unref(f, ~0);
         _pkt.Dispose();
+        _md5?.Dispose();
         base.Dispose(disposing);
     }
 
@@ -158,10 +161,35 @@ internal sealed class HevcDecoder : Decoder
             {
                 ret = Err.InvalidData; // damaged slice data
             }
-            if (ret < 0 && ret != Err.InvalidData)
+            if (ret < 0 && (ret != Err.InvalidData || Explode))
                 throw FFmpegException.InvalidData(ret == Err.PatchWelcome ? "unsupported HEVC feature" : "Error parsing NAL unit");
         }
+        if (_cur is null) return;
+        bool ok = (Detect & ErrorDetection.CrcCheck) == 0 || !_sei.HashIsMd5 || VerifyMd5(_cur.F);
+        if (!ok && Explode) throw FFmpegException.InvalidData("Mismatching checksum of the picture");
+        _sei.HashIsMd5 = false;
     }
+
+    /// <summary>verify_md5.</summary>
+    private bool VerifyMd5(Frame f)
+    {
+        var desc = PixelFormats.Get(f.PixelFormat);
+        bool ok = true;
+        Span<byte> digest = stackalloc byte[16];
+        _md5 ??= IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        for (int p = 0; p < f.PlaneCount; p++)
+        {
+            bool chroma = p is 1 or 2;
+            int w = (chroma ? f.Width >> desc.Log2ChromaW : f.Width) << (desc.Comp[0].Depth > 8 ? 1 : 0);
+            int h = chroma ? f.Height >> desc.Log2ChromaH : f.Height;
+            for (int y = 0; y < h; y++) _md5.AppendData(f.Row(p, y, w));
+            _md5.GetHashAndReset(digest);
+            ok &= digest.SequenceEqual(_sei.Md5.AsSpan(p * 16, 16));
+        }
+        return ok;
+    }
+
+    private IncrementalHash? _md5;
 
     private void ResetRecoveryPoint()
     {
@@ -404,7 +432,7 @@ internal sealed class HevcDecoder : Decoder
         return (_faultyPts <= _faultyDts || dts == FFConst.NoPts) && pts != FFConst.NoPts ? pts : dts;
     }
 
-    private static void ApplyCropping(Frame f)
+    internal static void ApplyCropping(Frame f)
     {
         if ((f.CropLeft | f.CropRight | f.CropTop | f.CropBottom) == 0) return;
         var d = PixelFormats.Get(f.PixelFormat);

@@ -100,7 +100,8 @@ internal sealed partial class Mpeg12Decoder
                         if (gb.Peek(24) == 0x060E2B) isD10 = true; // MXF data in the video stream
                         if (left > 32 && gb.Peek(32) == 0x201) break; // m704 alpha
                     }
-                    if (left < 0 || left > 0 && br.Peek(Math.Min(left, 23)) != 0 && !isD10) return -1;
+                    if (left < 0 || left > 0 && br.Peek(Math.Min(left, 23)) != 0 && !isD10 ||
+                        left > 8 && (Detect & (ErrorDetection.Bitstream | ErrorDetection.Aggressive)) != 0) return -1;
                     break;
                 }
                 // Some files miss the last slice when it is completely outside the visible area.

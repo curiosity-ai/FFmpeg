@@ -25,7 +25,7 @@ internal abstract partial class MpvDecoder
     }
 
     /// <summary>ff_er_frame_start.</summary>
-    private void ConcealmentFrameStart()
+    protected void ConcealmentFrameStart()
     {
         if (_errorConcealment == 0) return;
         ErrorStatus.AsSpan(0, MbStride * MbHeight).Fill(MbError | VpStart | MbEnd);
@@ -63,7 +63,7 @@ internal abstract partial class MpvDecoder
     }
 
     /// <summary>ff_er_frame_end.</summary>
-    private void ConcealmentFrameEnd()
+    protected void ConcealmentFrameEnd()
     {
         if (_errorConcealment == 0 || _errorCount == 0) return;
         var cur = CurPic!;
@@ -96,6 +96,19 @@ internal abstract partial class MpvDecoder
                 if ((error & (MvEnd | DcEnd | AcError)) != 0) endOk = true;
                 if (!endOk) s |= AcError;
                 if ((error & VpStart) != 0) endOk = false;
+            }
+        }
+        // handle missing slices
+        if (Explode)
+        {
+            bool endOk = true;
+            const int unset = VpStart | MbError | MbEnd;
+            for (int i = num - 2; i >= MbWidth + 100; i--)
+            {
+                ref byte s = ref status[xyOf[i]];
+                if ((s & VpStart) != 0) endOk = true;
+                if (status[xyOf[i + 1]] == unset && s != unset && (s & MbEnd) != 0) endOk = false;
+                if (!endOk) s |= MbError;
             }
         }
         // mark errors backwards

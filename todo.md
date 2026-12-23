@@ -9,10 +9,8 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 971 FATE samples with C. Last run: 752 identical, 205 with known gaps only
-(features or decoders that are not ported), 14 different: 8 involve codecs that are not ported (dts, vp6, pcm_dvd, s302m), 6 are open:
-cover_art/luckynight_cover.wv, h264/attachment631-small.mp4, mkv/h264_tta_undecodable.mkv, mov/empty_edit_5s.mp4,
-mpegts/mpegts_sdt_data_stream.ts, mpegts/pmtchange.ts.
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 971 FATE samples with C. Last run: 758 identical, 213 with known gaps only
+(features or decoders that are not ported), 0 unexplained.
 
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
@@ -102,7 +100,24 @@ Encoders for mpeg4, mpeg2 and dnxhd were missing. To be repeated on a quiet mach
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
 - [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
   options without an implementation are rejected
-- [~] `ffmpeg-net probe` (ffprobe, all 7 writers): some samples still differ in stream or frame details, being recounted
+- [x] `ffmpeg-net probe` (ffprobe, all 7 writers). Differences left are missing decoders/parsers, HEVC alpha/LCEVC/Dolby Vision side data
+  - The tool lacks: -copytb (rejected), view specifiers, LCEVC parser, ffmetadata muxer
+  - Damaged input: h264-slices.h264 and mpeg4-h263p.h263 differ for some seeds; -err_detect ignore_err for h263, msmpeg4v2, flv1
+  - Scaling without accurate_rnd (C's default) is byte-identical to C -cpuflags 0; against C with SIMD the maximum difference is 1, as for C
+    itself (420 to rgb24: identical to C with SIMD, C itself differs by 3)
+  - Float decoders to s16: maximum difference 1, on up to 0.065% of samples; C against itself 1, up to 0.063%
+- [x] Encoders: MPEG-1/2/4, H.261/263, FLV, MSMPEG4 v2/v3, WMV1/2, RV10/20, SpeedHQ, MJPEG/AMV/LJPEG, DNxHD/HR, DV, Snow, SVQ1; Snow decoder;
+  MPEG program stream muxers. Byte-identical packets with equal thread counts
+  - C encodes these with slice threads by default, which changes the bitstream; the port always uses one: pass -threads 1 to C to compare
+  - h263p at custom sizes with aspect ratio terms above 255: C writes a corrupt header, the port a valid one (deliberate difference)
+  - ljpeg 4:2:2 at sizes that are no multiple of the block: C codes memory outside the picture
+  - Missing: DV muxer, -target, UltraHDR gain maps, faan IDCT, dnxhd trellis
+- [~] VC-1/WMV3, MSS1/2, RV10-60, VP4/5/6, SVQ1/3, H.261, IPU, CAVS, VVC, APV decoders; EVC, AV1 (Annex B, OBU) containers and parsers:
+  77 of 77 samples that the port can open are identical (WMV and RM samples wait for the ASF and RM demuxers)
+  - **VVC is over the speed limit without AVX-512**: SAO_A_3 1.88-1.94x with, 2.03x without. Deblocking and transforms are scalar. In work
+  - VC-1 1.71-1.78x, RV40 1.51x. Interlaced VC-1 with two motion vectors allocates 68 KB per frame
+  - Missing: error concealment for VC-1 and RV30/40, VVC film grain. vc1image/wmv3image untested (no samples)
+  - av1: C itself only decodes with hardware
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have
