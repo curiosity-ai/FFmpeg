@@ -1,0 +1,23 @@
+using FFmpeg.Codec.LosslessAudio;
+using FFmpeg.Util;
+namespace FFmpeg.Codec;
+
+internal static partial class Registration
+{
+    static partial void RegisterLosslessAudio()
+    {
+        CodecRegistry.Add(new DecoderInfo("flac", CodecId.Flac, static (p, o) => new FlacDecoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo("flac", CodecId.Flac, static (p, tb, o) => new FlacEncoder(p, tb, o),
+            SampleFormats: [SampleFormat.S16, SampleFormat.S32]) { FrameSizeFromInput = true });
+        CodecRegistry.Add(new DecoderInfo("wavpack", CodecId.Wavpack, static (p, o) => new WavPackDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("tta", CodecId.Tta, static (p, o) => new TtaDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("alac", CodecId.Alac, static (p, o) => new AlacDecoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo("alac", CodecId.Alac, static (p, tb, o) => new AlacEncoder(p, tb, o),
+            SampleFormats: [SampleFormat.S32P, SampleFormat.S16P]));
+    }
+
+    static partial void ParseLosslessAudio()
+    {
+        ParserRegistry.Add(CodecId.Flac, static () => new FlacParser());
+    }
+}

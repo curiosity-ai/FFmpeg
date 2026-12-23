@@ -717,7 +717,7 @@ public abstract partial class Demuxer
         if (ParserRegistry.Create(st.Par.CodecId) is { } p)
         {
             p.Configure(sti.Ctx);
-            sti.Parser = new(p) { CompleteFrames = st.NeedParsing == ParseMode.Headers };
+            sti.Parser = new(p) { CompleteFrames = st.NeedParsing == ParseMode.Headers, UseCodecTimestamps = st.NeedParsing == ParseMode.FullRaw };
         }
         else if (st.NeedParsing != ParseMode.None && !sti.ParserMissingLogged)
         {

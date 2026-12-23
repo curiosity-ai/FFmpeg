@@ -47,6 +47,7 @@ internal static class Transcoder
             return Math.Max(_lastDuration, 1);
         }
 
+        public readonly AudioTimestamps Timestamps = new();
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
@@ -84,9 +85,9 @@ internal static class Transcoder
                 CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.Converter = FrameConverter.Create(o, enc, f, t.In);
+                t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = f.IsVideo ? t.In.TimeBase : new(1, par.SampleRate);
+                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
@@ -97,7 +98,9 @@ internal static class Transcoder
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            foreach (var (k, v) in demux.Metadata) mux.Metadata[k] = v;
+            // copy_metadata in ffmpeg_mux_init.c and avformat_write_header drop these global tags
+            foreach (var (k, v) in demux.Metadata)
+                if (k.ToLowerInvariant() is not ("encoder" or "creation_time" or "company_name" or "product_name" or "product_version")) mux.Metadata[k] = v;
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
@@ -156,7 +159,7 @@ internal static class Transcoder
                 t.Frames++;
                 if (frame.IsVideo) t.FixVideoTimestamp(frame);
                 EnsureOutput(t, frame);
-                if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
+                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
                 while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
                 frame.Unref();
@@ -174,7 +177,7 @@ internal static class Transcoder
         }
         TryHeader(false);
 
-        while (demux.ReadFrame(pkt))
+        while (ReadFrame(demux, pkt))
         {
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }
@@ -213,6 +216,18 @@ internal static class Transcoder
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;
+    }
+
+    /// <summary>An error while demuxing ends the input like the end of the file (input_thread).</summary>
+    private static bool ReadFrame(Demuxer demux, Packet pkt)
+    {
+        try { return demux.ReadFrame(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error during demuxing: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
     }
 
     /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>
