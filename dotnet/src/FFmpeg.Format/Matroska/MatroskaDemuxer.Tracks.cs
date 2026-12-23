@@ -98,7 +98,7 @@ internal sealed partial class MatroskaDemuxer
             n = BinaryPrimitives.ReadUInt32LittleEndian(d);
             d = d[4..];
             if (n > d.Length) break;
-            string s = Encoding.UTF8.GetString(d[..(int)n]);
+            string s = Utf8Text.Decode(d[..(int)n]);
             d = d[(int)n..];
             if (s.Length > key.Length && s[key.Length] == '=' && s.StartsWith(key, StringComparison.OrdinalIgnoreCase)) found = s[(key.Length + 1)..];
         }

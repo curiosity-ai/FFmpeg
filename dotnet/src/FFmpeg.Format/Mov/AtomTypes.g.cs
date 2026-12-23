@@ -110,6 +110,7 @@ internal static class A
     internal const uint uuid = 0x75756964;
     internal const uint vdep = 0x76646570;
     internal const uint vpcC = 0x76706343;
+    internal const uint hfov = 0x68666f76, vexu = 0x76657875;
     internal const uint vvcC = 0x76766343;
     internal const uint wave = 0x77617665;
     internal const uint wfex = 0x77666578;

@@ -74,7 +74,7 @@ internal static class Ebml
         io.Write(d);
     }
 
-    public static void String(IOWriter io, uint id, string s) => Binary(io, id, Encoding.UTF8.GetBytes(s));
+    public static void String(IOWriter io, uint id, string s) => Binary(io, id, Utf8Text.Encode(s));
 
     /// <summary>put_ebml_void: size includes the header and is at least 2.</summary>
     public static void Void(IOWriter io, long size)
@@ -169,7 +169,7 @@ internal sealed class EbmlTree(MatroskaMuxer mux)
     public void Uid(uint id, ulong v) => Add(id, Kind.Eight).Value = v;
     public void Float(uint id, double v) => Add(id, Kind.Eight).Value = BitConverter.DoubleToUInt64Bits(v);
     public void Binary(uint id, ReadOnlyMemory<byte> d) => Add(id, Kind.Binary).Data = d;
-    public void String(uint id, string s) => Binary(id, Encoding.UTF8.GetBytes(s));
+    public void String(uint id, string s) => Binary(id, Utf8Text.Encode(s));
     /// <summary>A pseudo element for the current block of the muxer.</summary>
     public void Block() => Add(MkvId.Block, Kind.Block);
 

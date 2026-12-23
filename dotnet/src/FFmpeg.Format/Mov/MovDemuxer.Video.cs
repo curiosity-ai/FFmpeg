@@ -148,10 +148,125 @@ internal sealed partial class MovDemuxer
             return;
         }
         // AVStereo3D: type, flags, view, primary eye, baseline, disparity adjustment, horizontal field of view
-        var d = sc.Stereo3D = new byte[36];
-        d[0] = (byte)(mode switch { 1 => 2, 2 => 1, _ => 0 });
+        (sc.Stereo3D = NewStereo())[0] = (byte)(mode switch { 1 => 2, 2 => 1, _ => 0 });
+    }
+
+    private static byte[] NewStereo()
+    {
+        var d = new byte[36];
         PutRational(d.AsSpan(20), 0, 1);
         PutRational(d.AsSpan(28), 0, 1);
+        return d;
+    }
+
+    /// <summary>The children of a box: the body reads each one completely.</summary>
+    private static void Children(IOReader pb, long size, string name, Action<uint, int> body)
+    {
+        while (size > 0)
+        {
+            int n = (int)pb.ReadU32BE();
+            if (n < 8 || n > size) throw FFmpegException.InvalidData($"Invalid child size in {name} box");
+            body(pb.ReadU32LE(), n);
+            size -= n;
+        }
+    }
+
+    private void ReadVexu(IOReader pb, MovAtom atom)
+    {
+        if (Streams.Count < 1) return;
+        if (atom.Size < 8) throw FFmpegException.InvalidData("Empty video extension usage box");
+        var sc = NeedTrack();
+        Children(pb, atom.Size, "vexu", (tag, size) =>
+        {
+            if (tag == Bytes.Tag("proj")) ReadVexuProjection(pb, sc, size - 8);
+            else if (tag == Bytes.Tag("eyes")) ReadEyes(pb, sc, size - 8);
+            else if (tag == Bytes.Tag("pack")) ReadPack(pb, sc, size - 8);
+            else pb.Skip(size - 8);
+        });
+    }
+
+    private static void ReadVexuProjection(IOReader pb, MovTrack sc, int size)
+    {
+        if (size < 16 || (int)pb.ReadU32BE() < 16) throw FFmpegException.InvalidData("Invalid size for proj box");
+        if (pb.ReadU32LE() != Bytes.Tag("prji")) throw FFmpegException.InvalidData("Invalid child box of proj box");
+        if (pb.ReadU32LE() != 0) throw FFmpegException.NotSupported("prji version");
+        uint tag = pb.ReadU32LE();
+        var d = new byte[36];
+        d[0] = tag == Bytes.Tag("rect") ? (byte)4 : tag == Bytes.Tag("equi") ? (byte)0 : tag == Bytes.Tag("hequ") ? (byte)3 : tag == Bytes.Tag("fish") ? (byte)5
+            : tag == Bytes.Tag("prim") ? (byte)6 : throw FFmpegException.InvalidData("Invalid projection type in prji box");
+        sc.Spherical = d;
+    }
+
+    private static void ReadEyes(IOReader pb, MovTrack sc, int size)
+    {
+        int flags = 0, view = 3, eye = 0, disparity = 0, den = 1;
+        uint baseline = 0;
+        bool found = false;
+        Children(pb, size, "eyes", (tag, n) =>
+        {
+            if (tag == Bytes.Tag("stri"))
+            {
+                int v = Flag(n);
+                if ((v & 8) != 0) flags |= 1;
+                view = (v & 3) switch { 3 => 0, 1 => 1, 2 => 2, _ => view };
+                found |= (v & 3) != 0;
+            }
+            else if (tag == Bytes.Tag("hero"))
+            {
+                int v = Flag(n);
+                if (v <= 2) eye = v;
+            }
+            else if (tag == Bytes.Tag("cams")) baseline = Nested(n, "blin");
+            else if (tag == Bytes.Tag("cmfy")) (disparity, den) = ((int)Nested(n, "dadj"), 10000);
+            else pb.Skip(n - 8);
+        });
+        if (!found) return;
+        var d = sc.Stereo3D ??= NewStereo();
+        if (d[0] == 0) d[0] = 8;
+        (d[4], d[8], d[12]) = ((byte)flags, (byte)view, (byte)eye);
+        BinaryPrimitives.WriteUInt32LittleEndian(d.AsSpan(16), baseline);
+        PutRational(d.AsSpan(20), disparity, den);
+
+        int Flag(int n)
+        {
+            if (n != 13) throw FFmpegException.InvalidData("Invalid size of stri or hero box");
+            pb.Skip(4);
+            return pb.ReadByte();
+        }
+
+        uint Nested(int n, string child)
+        {
+            if (n != 24 || pb.ReadU32BE() != 16 || pb.ReadU32LE() != Bytes.Tag(child)) throw FFmpegException.InvalidData($"Invalid {child} box");
+            pb.Skip(4);
+            return pb.ReadU32BE();
+        }
+    }
+
+    private static void ReadPack(IOReader pb, MovTrack sc, int size)
+    {
+        int type = 0;
+        Children(pb, size, "pack", (tag, n) =>
+        {
+            if (tag != Bytes.Tag("pkin"))
+            {
+                pb.Skip(n - 8);
+                return;
+            }
+            if (n != 16) throw FFmpegException.InvalidData("Invalid size of pkin box");
+            pb.Skip(4);
+            uint value = pb.ReadU32LE();
+            if (value == Bytes.Tag("side")) type = 1;
+            else if (value == Bytes.Tag("over")) type = 2;
+            else if (value != 0) pb.Skip(n - 8);
+        });
+        if (type != 0) (sc.Stereo3D ??= NewStereo())[0] = (byte)type;
+    }
+
+    private void ReadHfov(IOReader pb, MovAtom atom)
+    {
+        if (Streams.Count < 1) return;
+        if (atom.Size != 4) throw FFmpegException.InvalidData("Invalid size of hfov box");
+        PutRational((NeedTrack().Stereo3D ??= NewStereo()).AsSpan(28), (int)pb.ReadU32BE(), 1000);
     }
 
     private void ReadSv3d(IOReader pb, MovAtom atom)
@@ -322,7 +437,7 @@ internal sealed partial class MovDemuxer
         var d = ReadUpTo(pb, atom.Size - 4);
         int z = d.AsSpan().IndexOf((byte)0);
         if (z < 0 || z + 1 >= d.Length || d.AsSpan(z + 1).IndexOf((byte)0) < 0) throw FFmpegException.InvalidData("invalid 'kind' box");
-        string scheme = Encoding.UTF8.GetString(d, 0, z), value = Riff.RiffReader.CString(d.AsSpan(z + 1));
+        string scheme = Utf8Text.Decode(d.AsSpan(0, z)), value = Riff.RiffReader.CString(d.AsSpan(z + 1));
         if (!scheme.StartsWith("urn:mpeg:dash:role:2011", StringComparison.Ordinal)) return;
         ReadOnlySpan<(string, Disposition)> map =
         [

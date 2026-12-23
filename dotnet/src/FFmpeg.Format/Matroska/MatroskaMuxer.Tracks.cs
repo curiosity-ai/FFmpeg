@@ -243,7 +243,7 @@ internal sealed partial class MatroskaMuxer
                 else io.WriteU16LE(0x410);
                 break;
             case CodecId.H264 when !webm: NalUnits.WriteAvcC(io, ex); break;
-            case CodecId.Hevc when !webm: NalUnits.WriteRecord(io, ex, "HEVC"); break;
+            case CodecId.Hevc when !webm: HevcConfig.Write(io, ex, false); break;
             case CodecId.Vvc when !webm: NalUnits.WriteRecord(io, ex, "VVC"); break;
             case CodecId.Alac when !webm:
                 if (ex.Length < 36) throw FFmpegException.InvalidData("Invalid extradata found, ALAC expects a 36-byte QuickTime atom.");
