@@ -46,6 +46,7 @@ internal static partial class Registration
     {
         ParserRegistry.Add(CodecId.Png, static () => new PngParser());
         ParserRegistry.Add(CodecId.Mjpeg, static () => new MjpegParser());
+        ParserRegistry.Add(CodecId.Jpegls, static () => new MjpegParser());
         ParserRegistry.Add(CodecId.Bmp, static () => new BmpParser());
         ParserRegistry.Add(CodecId.Qoi, static () => new QoiParser());
         ParserRegistry.Add(CodecId.Gif, static () => new GifParser());
