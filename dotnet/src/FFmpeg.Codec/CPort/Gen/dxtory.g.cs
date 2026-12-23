@@ -260,14 +260,8 @@ public partial class Dxtory : Dsp
         V = pic.data[2];
         for (h = 0; h < height; h += 2)
         {
-            for (w = 0; w < width; w += 2)
-            {
-                AV_COPY16(Y1 + w, src);
-                AV_COPY16(Y2 + w, src + 2);
-                U[w >> 1] = (byte)(src[4] + 0x80);
-                V[w >> 1] = (byte)(src[5] + 0x80);
-                src += 6;
-            }
+            row420(Y1, Y2, U, V, src, width);
+            src += width * 3;
             if (hmargin != 0)
             {
                 Y1[width + 1] = src.V;

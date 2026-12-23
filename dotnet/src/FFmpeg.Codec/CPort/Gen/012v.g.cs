@@ -67,7 +67,13 @@ public partial class C012v : Dsp
             y = (pic.data.V + line * pic.linesize.V).U16();
             u = (pic.data[1] + line * pic.linesize[1]).U16();
             v = (pic.data[2] + line * pic.linesize[2]).U16();
-            for (x = 0; x < width; x += 6)
+            x = (int)imax(imin(width / 6, (line_end - src) / 16L), 0L);
+            groups(y, u, v, src, x);
+            src += x * 16;
+            y += x * 6;
+            u += x * 3;
+            v += x * 3;
+            for (x *= 6; x < width; x += 6)
             {
                 uint t = 0;
                 if (width - x < 6 || line_end - src < 16L)

@@ -237,6 +237,9 @@ public sealed class CEncoder : Encoder
     private readonly AVPacket _pkt = new();
     private readonly bool _delay, _audio;
     private bool _open;
+    private int _discard;
+    private long _next = FFConst.NoPts;
+    private const int FFCodecCapEofFlush = 1 << 10;
 
     public CEncoder(FFCodec codec, CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
@@ -305,7 +308,12 @@ public sealed class CEncoder : Encoder
             (a.Buffers[i], a.data[i]) = (p.Buffer!.AddRef(), new(p.Buffer.Array, p.Offset));
             if (i < 8) a.linesize[i] = p.Stride;
         }
-        if (_audio && _c.frame_size > 0 && a.nb_samples < _c.frame_size && (_c.codec.capabilities & (1 << 6)) == 0) Pad(a);
+        _discard = 0;
+        if (_audio && _c.frame_size > 0 && a.nb_samples < _c.frame_size && (_c.codec.capabilities & (1 << 6)) == 0)
+        {
+            _discard = _c.frame_size - a.nb_samples;
+            Pad(a);
+        }
         Run(a);
         CLib.av_frame_unref(a);
     }
@@ -333,13 +341,20 @@ public sealed class CEncoder : Encoder
         catch (Exception e) when (CDecoder.IsDataError(e)) { Log.Verbose($"{_c.codec.name}: {e}"); ret = -22; }
         CDecoder.Check(ret, _c.codec.name);
         if (got == 0) return false;
-        if (!_delay)
+        if (!_delay || a is not null && (_c.FF.caps_internal & FFCodecCapEofFlush) != 0)
         {
             (p.pts, p.duration) = (a!.pts, a.duration);
             if (_audio && p.duration == 0) p.duration = MathUtil.RescaleQ(a.nb_samples, new(1, _c.sample_rate), TimeBase);
             p.dts = p.pts;
+            if (p.pts != FFConst.NoPts) _next = p.pts + (_audio ? MathUtil.RescaleQ(a.nb_samples, new(1, _c.sample_rate), TimeBase) : p.duration);
+            if (_discard > 0) // encode_set_packet_props
+            {
+                if (a.duration == 0) p.duration = MathUtil.RescaleQ(a.nb_samples - _discard, new(1, _c.sample_rate), TimeBase);
+                CLib.AV_WL32(CLib.av_packet_new_side_data(p, PacketSideDataType.SkipSamples, 10) + 4, (uint)_discard);
+            }
         }
         else if (CodecDescriptors.TryGet(Par.CodecId) is { } d && (d.Props & CodecProps.Reorder) == 0) p.dts = p.pts;
+        if (a is null && _audio && p.pts == FFConst.NoPts) p.pts = p.dts = _next; // C leaves this to the muxing layer
         var o = NewPacket();
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
         (o.Pts, o.Dts, o.Duration, o.Flags, o.SideData) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags, p.Side);

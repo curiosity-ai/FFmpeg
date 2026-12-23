@@ -209,7 +209,7 @@ public partial class FlashSv2Enc : Dsp
         memcpy(s.key_frame, s.current_frame, (int)(ulong)s.frame_size);
         for (i = 0; i < s.rows * s.cols; i++)
         {
-            s.key_blocks[i].enc += (int)(s.keybuffer - s.encbuffer);
+            s.key_blocks[i].enc = s.keybuffer + (int)(s.key_blocks[i].enc - s.encbuffer);
             s.key_blocks[i].sl_begin = default;
             s.key_blocks[i].sl_end = default;
             s.key_blocks[i].data = default;
@@ -839,10 +839,10 @@ public partial class FlashSv2Enc : Dsp
     {
         public SPtr<AVRational> supported_framerates;
         public PS32 pix_fmts;
-        public AVChannelLayout ch_layouts;
+        public SPtr<AVChannelLayout> ch_layouts;
         public PS32 supported_samplerates;
         public PS32 sample_fmts;
         public void CopyFrom(FFCodec_s311 o) { supported_framerates = o.supported_framerates; pix_fmts = o.pix_fmts; ch_layouts = o.ch_layouts; supported_samplerates = o.supported_samplerates; sample_fmts = o.sample_fmts; }
-        public void Clear() { supported_framerates = default; pix_fmts = default; ch_layouts = null; supported_samplerates = default; sample_fmts = default; }
+        public void Clear() { supported_framerates = default; pix_fmts = default; ch_layouts = default; supported_samplerates = default; sample_fmts = default; }
     }
 }

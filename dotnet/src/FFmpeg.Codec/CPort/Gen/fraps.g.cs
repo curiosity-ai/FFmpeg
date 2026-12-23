@@ -354,15 +354,8 @@ public partial class Fraps : Dsp
                     luma2 = (f.data.V + (int)((y * 2L + 1L) * f.linesize.V)).U32();
                     cr = (f.data[1] + (int)(y * f.linesize[1])).U32();
                     cb = (f.data[2] + (int)(y * f.linesize[2])).U32();
-                    for (long x = 0L; x < avctx.width; x += 8L)
-                    {
-                        luma1.Put(buf32.Get());
-                        luma1.Put(buf32.Get());
-                        luma2.Put(buf32.Get());
-                        luma2.Put(buf32.Get());
-                        cr.Put(buf32.Get());
-                        cb.Put(buf32.Get());
-                    }
+                    row(luma1.U8(), luma2.U8(), cr.U8(), cb.U8(), buf32, avctx.width / 8);
+                    buf32 += avctx.width / 8 * 6;
                 }
                 break;
             case 1u:

@@ -65,7 +65,16 @@ public partial class Aura : Dsp
             U++;
             V++;
             // iterate through the remaining pixel groups (4 pixels/group)
-            for (x = 1; x < avctx.width >> 1; x++)
+            x = (avctx.width >> 1) - 1;
+            row(Y, U, V, buf, delta_table, x);
+            if (x > 0)
+            {
+                buf += 2 * x;
+                Y += 2 * x;
+                U += x;
+                V += x;
+            }
+            for (x = 1; false; x++)
             {
                 val = buf.Get();
                 U.V = (byte)(U[-1] + delta_table[val >> 4]);

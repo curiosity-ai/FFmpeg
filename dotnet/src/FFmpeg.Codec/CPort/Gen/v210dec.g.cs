@@ -58,30 +58,6 @@ public partial class V210 : Dsp
         s.unpack_frame = v210_planar_unpack_c;
     }
 
-    public void v210_planar_unpack_c(PU32 src, PU16 y, PU16 u, PU16 v, int width)
-    {
-        uint val = 0;
-        for (int i = 0; i < width - 5; i += 6)
-        {
-            val = src.Get();
-            u.Put((ushort)(val & 1023u));
-            y.Put((ushort)(val >> 10 & 1023u));
-            v.Put((ushort)(val >> 20 & 1023u));
-            val = src.Get();
-            y.Put((ushort)(val & 1023u));
-            u.Put((ushort)(val >> 10 & 1023u));
-            y.Put((ushort)(val >> 20 & 1023u));
-            val = src.Get();
-            v.Put((ushort)(val & 1023u));
-            y.Put((ushort)(val >> 10 & 1023u));
-            u.Put((ushort)(val >> 20 & 1023u));
-            val = src.Get();
-            y.Put((ushort)(val & 1023u));
-            v.Put((ushort)(val >> 10 & 1023u));
-            y.Put((ushort)(val >> 20 & 1023u));
-        }
-    }
-
     public void decode_row(PU32 src, PU16 y, PU16 u, PU16 v, int width, Fn19 unpack_frame)
     {
         uint val = 0;

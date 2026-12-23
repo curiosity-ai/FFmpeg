@@ -27,6 +27,11 @@ internal static partial class KnownOptions
         "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +
         "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
+        // options of the translated decoders, encoders and containers
+        "name aa_fixed_key change_field_order chars_per_frame continue_one_color_thresh custom_stride dither_type format frame_rate hca_highkey " +
+        "hca_lowkey hca_subkey loopend loopstart max_extra_cb_iterations max_frames max_strips merge_alpha min_strips quake3_compat reverb " +
+        "sixteen_color_thresh skip_cursor skip_empty_cb skip_frame_thresh skip_rate_check start_one_color_thresh strip_number_adaptivity " +
+        "type version_major version_minor " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
         "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +

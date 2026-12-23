@@ -33,24 +33,6 @@ public partial class CamStudio : Dsp
         }
     }
 
-    public void add_frame_default(AVFrame f, PU8 src, int linelen, int height)
-    {
-        int i = 0;
-        int j = 0;
-        int src_stride = linelen + 4 - 1 & ~3;
-        PU8 dst = f.data.V;
-        dst += (height - 1) * f.linesize.V;
-        for (i = height; i != 0; i--)
-        {
-            for (j = linelen; j != 0; j--)
-            {
-                dst.PutOp((byte)(dst.V + (byte)src.Get()));
-            }
-            src += src_stride - linelen;
-            dst -= f.linesize.V + linelen;
-        }
-    }
-
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
         PU8 buf = avpkt.data;

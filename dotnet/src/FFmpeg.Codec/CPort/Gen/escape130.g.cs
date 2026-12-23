@@ -14,7 +14,7 @@ public partial class Escape130 : Dsp
     public const int AV_PIX_FMT_YUV420P = 0;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     private GetBitContext escape130_decode_frame_gb = new GetBitContext();
-    private PU32 escape130_decode_frame_y = PU32.New(4);
+    private PU8 escape130_decode_frame_y = PU8.New(4);
 
     public static ReadOnlySpan<byte> offset_table => [
         2, 4, 10, 20,
@@ -38,10 +38,10 @@ public partial class Escape130 : Dsp
         1, 1, 0, -1, -1, -1, 0, 1, 0, 1, 1, 1, 0, -1, -1, -1,
     ];
 
-    public static ReadOnlySpan<byte> chroma_vals => [
+    public static readonly PU8 chroma_vals = PU8.Of([
         20, 28, 36, 44, 52, 60, 68, 76, 84, 92, 100, 106, 112, 116, 120, 124, 128, 132, 136, 140, 144, 150, 156, 164, 172, 180, 188, 196, 204,
         212, 220, 228,
-    ];
+    ]);
 
     public int escape130_decode_init(AVCodecContext avctx)
     {
@@ -151,7 +151,7 @@ public partial class Escape130 : Dsp
         uint total_blocks = (uint)(avctx.width * avctx.height / 4);
         uint block_index = 0;
         uint block_x = 0u;
-        PU32 y = escape130_decode_frame_y;
+        PU8 y = escape130_decode_frame_y;
         y.Clear(4);
         uint cb = 16u;
         uint cr = 16u;
@@ -213,7 +213,7 @@ public partial class Escape130 : Dsp
                     y_avg = (int)(2u * LE_get_bits(gb, 5));
                     for (i = 0; i < 4; i++)
                     {
-                        y[i] = (uint)av_clip_c(y_avg + offset_table[(int)difference_selector] * sign_table[(int)sign_selector * 4 + i], 0, 63);
+                        y[i] = (byte)av_clip_c(y_avg + offset_table[(int)difference_selector] * sign_table[(int)sign_selector * 4 + i], 0, 63);
                     }
                 }
                 else if (LE_get_bits1(gb) != 0)
@@ -229,7 +229,7 @@ public partial class Escape130 : Dsp
                     }
                     for (i = 0; i < 4; i++)
                     {
-                        y[i] = (uint)y_avg;
+                        y[i] = (byte)y_avg;
                     }
                 }
                 if (LE_get_bits1(gb) != 0)
@@ -248,10 +248,10 @@ public partial class Escape130 : Dsp
                 }
             }
             ya.Put((byte)y_avg);
-            new_y.V = (byte)y.V;
-            new_y[1] = (byte)y[1];
-            new_y[(int)new_y_stride] = (byte)y[2];
-            new_y[(int)(new_y_stride + 1u)] = (byte)y[3];
+            new_y.V = y.V;
+            new_y[1] = y[1];
+            new_y[(int)new_y_stride] = y[2];
+            new_y[(int)(new_y_stride + 1u)] = y[3];
             new_cb.V = (byte)cb;
             new_cr.V = (byte)cr;
             old_y += 2;
@@ -285,20 +285,14 @@ public partial class Escape130 : Dsp
         dstV = pic.data[2];
         for (j = 0; j < avctx.height; j++)
         {
-            for (i = 0; i < avctx.width; i++)
-            {
-                dstY[i] = (byte)(new_y[i] << 2);
-            }
+            shl2(dstY, new_y, avctx.width);
             dstY += pic.linesize.V;
             new_y += (int)new_y_stride;
         }
         for (j = 0; j < avctx.height / 2; j++)
         {
-            for (i = 0; i < avctx.width / 2; i++)
-            {
-                dstU[i] = chroma_vals[new_cb[i]];
-                dstV[i] = chroma_vals[new_cr[i]];
-            }
+            lookup(dstU, new_cb, chroma_vals, avctx.width / 2);
+            lookup(dstV, new_cr, chroma_vals, avctx.width / 2);
             dstU += pic.linesize[1];
             dstV += pic.linesize[2];
             new_cb += (int)new_cb_stride;

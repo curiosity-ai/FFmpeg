@@ -131,41 +131,6 @@ public partial class Adpcm : Dsp
         public void Clear() { predictor = 0; step_index = 0; step = 0; prev_sample = 0; sample1 = 0; sample2 = 0; coeff1 = 0; coeff2 = 0; idelta = 0; }
     }
 
-    public short ff_adpcm_ima_qt_expand_nibble(ADPCMChannelStatus c, int nibble)
-    {
-        int step_index = 0;
-        int predictor = 0;
-        int diff = 0;
-        int step = 0;
-        step = ff_adpcm_step_table[c.step_index];
-        step_index = c.step_index + ff_adpcm_index_table[nibble];
-        step_index = av_clip_c(step_index, 0, 88);
-        diff = step >> 3;
-        if ((nibble & 4) != 0)
-        {
-            diff += step;
-        }
-        if ((nibble & 2) != 0)
-        {
-            diff += step >> 1;
-        }
-        if ((nibble & 1) != 0)
-        {
-            diff += step >> 2;
-        }
-        if ((nibble & 8) != 0)
-        {
-            predictor = c.predictor - diff;
-        }
-        else
-        {
-            predictor = c.predictor + diff;
-        }
-        c.predictor = av_clip_int16_c(predictor);
-        c.step_index = (short)step_index;
-        return (short)c.predictor;
-    }
-
     public static readonly PS8 xa_adpcm_table = PS8.Of([
         0, 0, 60, 0, 115, -52, 98, -55, 122, -60,
     ]);
@@ -2900,23 +2865,12 @@ public partial class Adpcm : Dsp
                                 int index = @byte18 & 15;
                                 int factor1 = afc_coeffs[index];
                                 int factor2 = afc_coeffs[16 + index];
-                                for (int n40 = 0; n40 < 16; n40++)
-                                {
-                                    int sampledat = 0;
-                                    if ((n40 & 1) != 0)
-                                    {
-                                        sampledat = sign_extend(@byte18, 4u);
-                                    }
-                                    else
-                                    {
-                                        @byte18 = (int)bytestream2_get_byteu(gb);
-                                        sampledat = sign_extend(@byte18 >> 4, 4u);
-                                    }
-                                    sampledat = (prev1 * factor1 + prev2 * factor2 >> 11) + sampledat * scale2;
-                                    samples.V = av_clip_int16_c(sampledat);
-                                    prev2 = prev1;
-                                    prev1 = samples.Get();
-                                }
+                                c.status[channel26].sample1 = prev1;
+                                c.status[channel26].sample2 = prev2;
+                                expand_block(c.status[channel26], samples, 16, factor1, factor2, scale2, gb);
+                                samples += 16;
+                                prev1 = c.status[channel26].sample1;
+                                prev2 = c.status[channel26].sample2;
                             }
                             c.status[channel26].sample1 = prev1;
                             c.status[channel26].sample2 = prev2;
@@ -2941,9 +2895,9 @@ public partial class Adpcm : Dsp
                         bytestream2_init(tb, avctx.extradata, avctx.extradata_size);
                         for (int i19 = 0; i19 < channels; i19++)
                         {
-                            for (int n41 = 0; n41 < 16; n41++)
+                            for (int n40 = 0; n40 < 16; n40++)
                             {
-                                table[i19 * 16 + n41] = sign_extend((int)((uint)avctx.codec.id == (uint)AV_CODEC_ID_ADPCM_THP_LE ? bytestream2_get_le16u(tb) : bytestream2_get_be16u(tb)), 16u);
+                                table[i19 * 16 + n40] = sign_extend((int)((uint)avctx.codec.id == (uint)AV_CODEC_ID_ADPCM_THP_LE ? bytestream2_get_le16u(tb) : bytestream2_get_be16u(tb)), 16u);
                             }
                         }
                     }
@@ -2951,9 +2905,9 @@ public partial class Adpcm : Dsp
                     {
                         for (int i20 = 0; i20 < channels; i20++)
                         {
-                            for (int n42 = 0; n42 < 16; n42++)
+                            for (int n41 = 0; n41 < 16; n41++)
                             {
-                                table[i20 * 16 + n42] = sign_extend((int)((uint)avctx.codec.id == (uint)AV_CODEC_ID_ADPCM_THP_LE ? bytestream2_get_le16u(gb) : bytestream2_get_be16u(gb)), 16u);
+                                table[i20 * 16 + n41] = sign_extend((int)((uint)avctx.codec.id == (uint)AV_CODEC_ID_ADPCM_THP_LE ? bytestream2_get_le16u(gb) : bytestream2_get_be16u(gb)), 16u);
                             }
                         }
                         if (c.has_status == 0)
@@ -2983,23 +2937,9 @@ public partial class Adpcm : Dsp
                             long factor12 = table[ch * 16 + index2 * 2];
                             long factor22 = table[ch * 16 + (index2 * 2 + 1)];
                             // Decode 14 samples.
-                            for (int n43 = 0; n43 < 14 && i22 * 14 + n43 < nb_samples; n43++)
-                            {
-                                int sampledat2 = 0;
-                                if ((n43 & 1) != 0)
-                                {
-                                    sampledat2 = sign_extend(@byte19, 4u);
-                                }
-                                else
-                                {
-                                    @byte19 = (int)bytestream2_get_byteu(gb);
-                                    sampledat2 = sign_extend(@byte19 >> 4, 4u);
-                                }
-                                sampledat2 = (int)((c.status[ch].sample1 * factor12 + c.status[ch].sample2 * factor22 >> 11) + sampledat2 * (1 << (int)exp));
-                                samples.V = av_clip_int16_c(sampledat2);
-                                c.status[ch].sample2 = c.status[ch].sample1;
-                                c.status[ch].sample1 = samples.Get();
-                            }
+                            @byte19 = imin(14, nb_samples - i22 * 14);
+                            expand_block(c.status[ch], samples, @byte19, (int)factor12, (int)factor22, 1 << (int)exp, gb);
+                            samples += @byte19;
                         }
                     }
                     break;
@@ -3019,9 +2959,9 @@ public partial class Adpcm : Dsp
                             }
                             header = (int)bytestream2_get_byteu(gb);
                             bytestream2_skipu(gb, (uint)(3 - channel27));
-                            for (int n44 = 0; n44 < 28; n44++)
+                            for (int n42 = 0; n42 < 28; n42++)
                             {
-                                int sampledat3 = 0;
+                                int sampledat = 0;
                                 int prev = 0;
                                 switch (header >> 4)
                                 {
@@ -3042,16 +2982,16 @@ public partial class Adpcm : Dsp
                                 @byte20 = (int)bytestream2_get_byteu(gb);
                                 if (channel27 == 0)
                                 {
-                                    sampledat3 = sign_extend(@byte20, 4u);
+                                    sampledat = sign_extend(@byte20, 4u);
                                 }
                                 else
                                 {
-                                    sampledat3 = sign_extend(@byte20 >> 4, 4u);
+                                    sampledat = sign_extend(@byte20 >> 4, 4u);
                                 }
-                                sampledat3 = (sampledat3 * 4096 >> (header & 15)) * 64 + prev;
-                                samples.Put(av_clip_int16_c(sampledat3 >> 6));
+                                sampledat = (sampledat * 4096 >> (header & 15)) * 64 + prev;
+                                samples.Put(av_clip_int16_c(sampledat >> 6));
                                 c.status[channel27].sample2 = c.status[channel27].sample1;
-                                c.status[channel27].sample1 = sampledat3;
+                                c.status[channel27].sample1 = sampledat;
                             }
                         }
                         if (channel27 == 0)
@@ -3082,9 +3022,9 @@ public partial class Adpcm : Dsp
                         {
                             return AVERROR_INVALIDDATA;
                         }
-                        for (int n45 = 0; n45 < order * entries * 8; n45++)
+                        for (int n43 = 0; n43 < order * entries * 8; n43++)
                         {
-                            coefs[n45] = sign_extend((int)bytestream2_get_be16(cb), 16u);
+                            coefs[n43] = sign_extend((int)bytestream2_get_be16(cb), 16u);
                         }
                     }
                     for (int block2 = 0; block2 < avpkt.size / 9; block2++)
@@ -3177,11 +3117,11 @@ public partial class Adpcm : Dsp
                                     return AVERROR_INVALIDDATA;
                                 }
                                 flag = (int)(bytestream2_get_byteu(gb) & 7u);
-                                for (int n46 = 0; n46 < 28; n46++)
+                                for (int n44 = 0; n44 < 28; n44++)
                                 {
                                     int sample3 = 0;
                                     int scale4 = 0;
-                                    if ((n46 & 1) != 0)
+                                    if ((n44 & 1) != 0)
                                     {
                                         scale4 = sign_extend(@byte21 >> 4, 4u);
                                     }
@@ -3224,11 +3164,11 @@ public partial class Adpcm : Dsp
                             {
                                 return AVERROR_INVALIDDATA;
                             }
-                            for (int n47 = 0; n47 < nb_samples_per_block2; n47++)
+                            for (int n45 = 0; n45 < nb_samples_per_block2; n45++)
                             {
                                 int sample4 = 0;
                                 int scale5 = 0;
-                                if ((n47 & 1) != 0)
+                                if ((n45 & 1) != 0)
                                 {
                                     scale5 = sign_extend(@byte22 >> 4, 4u);
                                 }
@@ -3302,7 +3242,7 @@ public partial class Adpcm : Dsp
                             samples = samples_p[channel30] + block5 * 32;
                             control = (int)bytestream2_get_byteu(gb);
                             shift6 = (control >> 4) + 2;
-                            for (int n48 = 0; n48 < 16; n48++)
+                            for (int n46 = 0; n46 < 16; n46++)
                             {
                                 int sample5 = (int)bytestream2_get_byteu(gb);
                                 samples.Put(ff_adpcm_argo_expand_nibble(cs16, sample5 >> 4, shift6, control & 4));
@@ -3328,7 +3268,7 @@ public partial class Adpcm : Dsp
                 // They should be 0 initially.
                 // Get the control byte and decode the samples, 2 at a time.
                 {
-                    for (int n49 = 0; n49 < nb_samples; n49++)
+                    for (int n47 = 0; n47 < nb_samples; n47++)
                     {
                         for (int ch4 = 0; ch4 < channels; ch4++)
                         {
@@ -3340,16 +3280,16 @@ public partial class Adpcm : Dsp
                 break;
             case (uint)AV_CODEC_ID_ADPCM_ZORK:
                 {
-                    for (int n50 = 0; n50 < nb_samples * channels; n50++)
+                    for (int n48 = 0; n48 < nb_samples * channels; n48++)
                     {
                         int v29 = (int)bytestream2_get_byteu(gb);
-                        samples.Put(adpcm_zork_expand_nibble(c.status[n50 % channels], (byte)v29));
+                        samples.Put(adpcm_zork_expand_nibble(c.status[n48 % channels], (byte)v29));
                     }
                 }
                 break;
             case (uint)AV_CODEC_ID_ADPCM_IMA_MTF:
                 {
-                    for (int n51 = nb_samples / 2; n51 > 0; n51--)
+                    for (int n49 = nb_samples / 2; n49 > 0; n49--)
                     {
                         for (int channel31 = 0; channel31 < channels; channel31++)
                         {

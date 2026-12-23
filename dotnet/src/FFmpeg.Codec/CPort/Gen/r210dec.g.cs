@@ -51,7 +51,10 @@ public partial class R210 : Dsp
             PU16 dstg = g_line.U16();
             PU16 dstb = b_line.U16();
             PU16 dstr = r_line.U16();
-            for (w = 0; w < avctx.width; w++)
+            w = avctx.width;
+            unpack_row(r10 != 0 && (uint)avctx.codec_id != (uint)AV_CODEC_ID_R210 ? dstb : dstr, dstg, r10 != 0 && (uint)avctx.codec_id != (uint)AV_CODEC_ID_R210 ? dstr : dstb, src, w, (uint)avctx.codec_id == (uint)AV_CODEC_ID_R210 || r10 != 0 ? 0 : 2, (!((uint)avctx.codec_id == (uint)AV_CODEC_ID_AVRP || r10 != 0 || le != 0) ? 1 : 0));
+            src += w;
+            for (; w < avctx.width; w++)
             {
                 uint pixel = 0;
                 ushort r = 0;

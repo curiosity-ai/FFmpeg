@@ -263,7 +263,14 @@ public abstract partial class CLib
     public static ushort __builtin_bswap16(ushort x) => BinaryPrimitives.ReverseEndianness(x);
     public static uint __builtin_bswap32(uint x) => BinaryPrimitives.ReverseEndianness(x);
     public static ulong __builtin_bswap64(ulong x) => BinaryPrimitives.ReverseEndianness(x);
-    public static int mid_pred(int a, int b, int c) => MathUtil.MidPred(a, b, c);
+    public static int mid_pred(int a, int b, int c)
+    {   // no branches: the JIT does not use cmov in loops
+        int e = a - b, t = e & e >> 31, lo = b + t, hi = a - t;
+        e = c - lo;
+        c = lo + (e & ~(e >> 31));
+        e = c - hi;
+        return hi + (e & e >> 31);
+    }
     public static int sign_extend(int v, uint bits) => MathUtil.SignExtend(v, (int)bits);
 
     // libavutil/mathematics.h, rational.h
