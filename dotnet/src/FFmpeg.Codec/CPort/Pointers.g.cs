@@ -185,13 +185,13 @@ public struct PU16 : IBytePtr<PU16>
     public readonly bool IsNull => A is null;
     public ushort this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt16LittleEndian(A.AsSpan(O + i * 2, 2));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt16LittleEndian(A.AsSpan(O + i * 2, 2), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(A, O + i * 2, 2));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(A, O + i * 2, 2), value);
     }
     public ushort V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt16LittleEndian(A.AsSpan(O, 2));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt16LittleEndian(A.AsSpan(O, 2), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(A, O, 2));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(A, O, 2), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU16 New(int n) => new(new byte[n * 2]);
@@ -272,13 +272,13 @@ public struct PS16 : IBytePtr<PS16>
     public readonly bool IsNull => A is null;
     public short this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt16LittleEndian(A.AsSpan(O + i * 2, 2));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt16LittleEndian(A.AsSpan(O + i * 2, 2), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt16LittleEndian(new ReadOnlySpan<byte>(A, O + i * 2, 2));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt16LittleEndian(new Span<byte>(A, O + i * 2, 2), value);
     }
     public short V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt16LittleEndian(A.AsSpan(O, 2));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt16LittleEndian(A.AsSpan(O, 2), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt16LittleEndian(new ReadOnlySpan<byte>(A, O, 2));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt16LittleEndian(new Span<byte>(A, O, 2), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS16 New(int n) => new(new byte[n * 2]);
@@ -359,13 +359,13 @@ public struct PU32 : IBytePtr<PU32>
     public readonly bool IsNull => A is null;
     public uint this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt32LittleEndian(A.AsSpan(O + i * 4, 4));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt32LittleEndian(A.AsSpan(O + i * 4, 4), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(A, O + i * 4, 4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(A, O + i * 4, 4), value);
     }
     public uint V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt32LittleEndian(A.AsSpan(O, 4));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt32LittleEndian(A.AsSpan(O, 4), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(A, O, 4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(A, O, 4), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU32 New(int n) => new(new byte[n * 4]);
@@ -446,13 +446,13 @@ public struct PS32 : IBytePtr<PS32>
     public readonly bool IsNull => A is null;
     public int this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt32LittleEndian(A.AsSpan(O + i * 4, 4));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt32LittleEndian(A.AsSpan(O + i * 4, 4), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(A, O + i * 4, 4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt32LittleEndian(new Span<byte>(A, O + i * 4, 4), value);
     }
     public int V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt32LittleEndian(A.AsSpan(O, 4));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt32LittleEndian(A.AsSpan(O, 4), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt32LittleEndian(new ReadOnlySpan<byte>(A, O, 4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt32LittleEndian(new Span<byte>(A, O, 4), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS32 New(int n) => new(new byte[n * 4]);
@@ -533,13 +533,13 @@ public struct PU64 : IBytePtr<PU64>
     public readonly bool IsNull => A is null;
     public ulong this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt64LittleEndian(A.AsSpan(O + i * 8, 8));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt64LittleEndian(A.AsSpan(O + i * 8, 8), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(A, O + i * 8, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(A, O + i * 8, 8), value);
     }
     public ulong V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt64LittleEndian(A.AsSpan(O, 8));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt64LittleEndian(A.AsSpan(O, 8), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(A, O, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(A, O, 8), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU64 New(int n) => new(new byte[n * 8]);
@@ -620,13 +620,13 @@ public struct PS64 : IBytePtr<PS64>
     public readonly bool IsNull => A is null;
     public long this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt64LittleEndian(A.AsSpan(O + i * 8, 8));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt64LittleEndian(A.AsSpan(O + i * 8, 8), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt64LittleEndian(new ReadOnlySpan<byte>(A, O + i * 8, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt64LittleEndian(new Span<byte>(A, O + i * 8, 8), value);
     }
     public long V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt64LittleEndian(A.AsSpan(O, 8));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt64LittleEndian(A.AsSpan(O, 8), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadInt64LittleEndian(new ReadOnlySpan<byte>(A, O, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteInt64LittleEndian(new Span<byte>(A, O, 8), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS64 New(int n) => new(new byte[n * 8]);
@@ -707,13 +707,13 @@ public struct PF32 : IBytePtr<PF32>
     public readonly bool IsNull => A is null;
     public float this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadSingleLittleEndian(A.AsSpan(O + i * 4, 4));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteSingleLittleEndian(A.AsSpan(O + i * 4, 4), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadSingleLittleEndian(new ReadOnlySpan<byte>(A, O + i * 4, 4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteSingleLittleEndian(new Span<byte>(A, O + i * 4, 4), value);
     }
     public float V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadSingleLittleEndian(A.AsSpan(O, 4));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteSingleLittleEndian(A.AsSpan(O, 4), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadSingleLittleEndian(new ReadOnlySpan<byte>(A, O, 4));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteSingleLittleEndian(new Span<byte>(A, O, 4), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PF32 New(int n) => new(new byte[n * 4]);
@@ -794,13 +794,13 @@ public struct PF64 : IBytePtr<PF64>
     public readonly bool IsNull => A is null;
     public double this[int i]
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadDoubleLittleEndian(A.AsSpan(O + i * 8, 8));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteDoubleLittleEndian(A.AsSpan(O + i * 8, 8), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadDoubleLittleEndian(new ReadOnlySpan<byte>(A, O + i * 8, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteDoubleLittleEndian(new Span<byte>(A, O + i * 8, 8), value);
     }
     public double V
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadDoubleLittleEndian(A.AsSpan(O, 8));
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteDoubleLittleEndian(A.AsSpan(O, 8), value);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] get => BinaryPrimitives.ReadDoubleLittleEndian(new ReadOnlySpan<byte>(A, O, 8));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] set => BinaryPrimitives.WriteDoubleLittleEndian(new Span<byte>(A, O, 8), value);
     }
     /// <summary>A new zeroed array of n elements.</summary>
     public static PF64 New(int n) => new(new byte[n * 8]);

@@ -48,7 +48,6 @@ public partial class Indeo45 : Dsp
     private PS32 ivi_decode_coded_blocks_trvec = PS32.New(64);
     private PS32 ff_ivi_inverse_haar_8x8_tmp = PS32.New(64);
     private PS32 ff_ivi_inverse_haar_4x4_tmp = PS32.New(16);
-    private PS32 ff_ivi_inverse_slant_8x8_tmp = PS32.New(64);
     private PS32 ff_ivi_inverse_slant_4x4_tmp = PS32.New(16);
     private PS16 ff_ivi_mc_avg_8x8_delta_tmp = PS16.New(64);
     private PS16 ff_ivi_mc_avg_4x4_delta_tmp = PS16.New(16);

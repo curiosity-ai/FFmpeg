@@ -8,328 +8,6 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Dsp
 {
-    public void ff_simple_idct_put_int16_8bit(PU8 dest_, long line_size, PS16 block_)
-    {
-        PS16 block = block_;
-        PU8 dest = dest_;
-        int i = 0;
-        line_size = (long)((ulong)line_size / 1UL);
-        for (i = 0; i < 8; i++)
-        {
-            idctRowCondDC_int16_8bit(block + i * 8, 0);
-        }
-        for (i = 0; i < 8; i++)
-        {
-            idctSparseColPut_int16_8bit(dest + i, line_size, block + i);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void idctRowCondDC_int16_8bit(PS16 row, int extra_shift)
-    {
-        uint a0 = 0;
-        uint a1 = 0;
-        uint a2 = 0;
-        uint a3 = 0;
-        uint b0 = 0;
-        uint b1 = 0;
-        uint b2 = 0;
-        uint b3 = 0;
-        if ((AV_RN64A(row.U8()) & ~65535UL | AV_RN64A((row + 4).U8())) == 0UL)
-        {
-            ulong temp = 0;
-            if (3 - extra_shift >= 0)
-            {
-                temp = (ulong)(row.V * (1 << 3 - extra_shift) & 0xffff);
-            }
-            else
-            {
-                temp = (ulong)(row.V + (1 << extra_shift - 3 - 1) >> extra_shift - 3 & 0xffff);
-            }
-            temp += temp * 65536UL;
-            temp += temp * (1UL << 32);
-            AV_WN64A(row.U8(), temp);
-            AV_WN64A((row + 4).U8(), temp);
-            return;
-        }
-        a0 = 16383u * (uint)row.V + (uint)(1 << 11 + extra_shift - 1);
-        a1 = a0;
-        a2 = a0;
-        a3 = a0;
-        a0 += 21407u * (uint)row[2];
-        a1 += 8867u * (uint)row[2];
-        a2 -= 8867u * (uint)row[2];
-        a3 -= 21407u * (uint)row[2];
-        b0 = (uint)(22725 * row[1]);
-        b0 += (uint)(19266 * row[3]);
-        b1 = (uint)(19266 * row[1]);
-        b1 += (uint)(-4520 * row[3]);
-        b2 = (uint)(12873 * row[1]);
-        b2 += (uint)(-22725 * row[3]);
-        b3 = (uint)(4520 * row[1]);
-        b3 += (uint)(-12873 * row[3]);
-        if (AV_RN64A((row + 4).U8()) != 0)
-        {
-            a0 += 16383u * (uint)row[4] + 8867u * (uint)row[6];
-            a1 += 4294950913u * (uint)row[4] - 21407u * (uint)row[6];
-            a2 += 4294950913u * (uint)row[4] + 21407u * (uint)row[6];
-            a3 += 16383u * (uint)row[4] - 8867u * (uint)row[6];
-            b0 += (uint)(12873 * row[5]);
-            b0 += (uint)(4520 * row[7]);
-            b1 += (uint)(-22725 * row[5]);
-            b1 += (uint)(-12873 * row[7]);
-            b2 += (uint)(4520 * row[5]);
-            b2 += (uint)(19266 * row[7]);
-            b3 += (uint)(19266 * row[5]);
-            b3 += (uint)(-22725 * row[7]);
-        }
-        row.V = (short)((int)(a0 + b0) >> 11 + extra_shift);
-        row[7] = (short)((int)(a0 - b0) >> 11 + extra_shift);
-        row[1] = (short)((int)(a1 + b1) >> 11 + extra_shift);
-        row[6] = (short)((int)(a1 - b1) >> 11 + extra_shift);
-        row[2] = (short)((int)(a2 + b2) >> 11 + extra_shift);
-        row[5] = (short)((int)(a2 - b2) >> 11 + extra_shift);
-        row[3] = (short)((int)(a3 + b3) >> 11 + extra_shift);
-        row[4] = (short)((int)(a3 - b3) >> 11 + extra_shift);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void idctSparseColPut_int16_8bit(PU8 dest, long line_size, PS16 col)
-    {
-        uint a0 = 0;
-        uint a1 = 0;
-        uint a2 = 0;
-        uint a3 = 0;
-        uint b0 = 0;
-        uint b1 = 0;
-        uint b2 = 0;
-        uint b3 = 0;
-        a0 = 16383u * (uint)(col.V + 32);
-        a1 = a0;
-        a2 = a0;
-        a3 = a0;
-        a0 += 21407u * (uint)col[16];
-        a1 += 8867u * (uint)col[16];
-        a2 += 4294958429u * (uint)col[16];
-        a3 += 4294945889u * (uint)col[16];
-        b0 = (uint)(22725 * col[8]);
-        b1 = (uint)(19266 * col[8]);
-        b2 = (uint)(12873 * col[8]);
-        b3 = (uint)(4520 * col[8]);
-        b0 += (uint)(19266 * col[24]);
-        b1 += (uint)(-4520 * col[24]);
-        b2 += (uint)(-22725 * col[24]);
-        b3 += (uint)(-12873 * col[24]);
-        if (col[32] != 0)
-        {
-            a0 += 16383u * (uint)col[32];
-            a1 += 4294950913u * (uint)col[32];
-            a2 += 4294950913u * (uint)col[32];
-            a3 += 16383u * (uint)col[32];
-        }
-        if (col[40] != 0)
-        {
-            b0 += (uint)(12873 * col[40]);
-            b1 += (uint)(-22725 * col[40]);
-            b2 += (uint)(4520 * col[40]);
-            b3 += (uint)(19266 * col[40]);
-        }
-        if (col[48] != 0)
-        {
-            a0 += 8867u * (uint)col[48];
-            a1 += 4294945889u * (uint)col[48];
-            a2 += 21407u * (uint)col[48];
-            a3 += 4294958429u * (uint)col[48];
-        }
-        if (col[56] != 0)
-        {
-            b0 += (uint)(4520 * col[56]);
-            b1 += (uint)(-12873 * col[56]);
-            b2 += (uint)(19266 * col[56]);
-            b3 += (uint)(-22725 * col[56]);
-        }
-        dest.V = av_clip_uint8_c((int)(a0 + b0) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a1 + b1) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a2 + b2) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a3 + b3) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a3 - b3) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a2 - b2) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a1 - b1) >> 20);
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c((int)(a0 - b0) >> 20);
-    }
-
-    public void ff_simple_idct_add_int16_8bit(PU8 dest_, long line_size, PS16 block)
-    {
-        PU8 dest = dest_;
-        int i = 0;
-        line_size = (long)((ulong)line_size / 1UL);
-        for (i = 0; i < 8; i++)
-        {
-            idctRowCondDC_int16_8bit(block + i * 8, 0);
-        }
-        for (i = 0; i < 8; i++)
-        {
-            idctSparseColAdd_int16_8bit(dest + i, line_size, block + i);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void idctSparseColAdd_int16_8bit(PU8 dest, long line_size, PS16 col)
-    {
-        uint a0 = 0;
-        uint a1 = 0;
-        uint a2 = 0;
-        uint a3 = 0;
-        uint b0 = 0;
-        uint b1 = 0;
-        uint b2 = 0;
-        uint b3 = 0;
-        a0 = 16383u * (uint)(col.V + 32);
-        a1 = a0;
-        a2 = a0;
-        a3 = a0;
-        a0 += 21407u * (uint)col[16];
-        a1 += 8867u * (uint)col[16];
-        a2 += 4294958429u * (uint)col[16];
-        a3 += 4294945889u * (uint)col[16];
-        b0 = (uint)(22725 * col[8]);
-        b1 = (uint)(19266 * col[8]);
-        b2 = (uint)(12873 * col[8]);
-        b3 = (uint)(4520 * col[8]);
-        b0 += (uint)(19266 * col[24]);
-        b1 += (uint)(-4520 * col[24]);
-        b2 += (uint)(-22725 * col[24]);
-        b3 += (uint)(-12873 * col[24]);
-        if (col[32] != 0)
-        {
-            a0 += 16383u * (uint)col[32];
-            a1 += 4294950913u * (uint)col[32];
-            a2 += 4294950913u * (uint)col[32];
-            a3 += 16383u * (uint)col[32];
-        }
-        if (col[40] != 0)
-        {
-            b0 += (uint)(12873 * col[40]);
-            b1 += (uint)(-22725 * col[40]);
-            b2 += (uint)(4520 * col[40]);
-            b3 += (uint)(19266 * col[40]);
-        }
-        if (col[48] != 0)
-        {
-            a0 += 8867u * (uint)col[48];
-            a1 += 4294945889u * (uint)col[48];
-            a2 += 21407u * (uint)col[48];
-            a3 += 4294958429u * (uint)col[48];
-        }
-        if (col[56] != 0)
-        {
-            b0 += (uint)(4520 * col[56]);
-            b1 += (uint)(-12873 * col[56]);
-            b2 += (uint)(19266 * col[56]);
-            b3 += (uint)(-22725 * col[56]);
-        }
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a0 + b0) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a1 + b1) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a2 + b2) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a3 + b3) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a3 - b3) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a2 - b2) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a1 - b1) >> 20));
-        dest += (int)line_size;
-        dest.V = av_clip_uint8_c(dest.V + ((int)(a0 - b0) >> 20));
-    }
-
-    public void ff_simple_idct_int16_8bit(PS16 block)
-    {
-        int i = 0;
-        for (i = 0; i < 8; i++)
-        {
-            idctRowCondDC_int16_8bit(block + i * 8, 0);
-        }
-        for (i = 0; i < 8; i++)
-        {
-            idctSparseCol_int16_8bit(block + i);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void idctSparseCol_int16_8bit(PS16 col)
-    {
-        uint a0 = 0;
-        uint a1 = 0;
-        uint a2 = 0;
-        uint a3 = 0;
-        uint b0 = 0;
-        uint b1 = 0;
-        uint b2 = 0;
-        uint b3 = 0;
-        a0 = 16383u * (uint)(col.V + 32);
-        a1 = a0;
-        a2 = a0;
-        a3 = a0;
-        a0 += 21407u * (uint)col[16];
-        a1 += 8867u * (uint)col[16];
-        a2 += 4294958429u * (uint)col[16];
-        a3 += 4294945889u * (uint)col[16];
-        b0 = (uint)(22725 * col[8]);
-        b1 = (uint)(19266 * col[8]);
-        b2 = (uint)(12873 * col[8]);
-        b3 = (uint)(4520 * col[8]);
-        b0 += (uint)(19266 * col[24]);
-        b1 += (uint)(-4520 * col[24]);
-        b2 += (uint)(-22725 * col[24]);
-        b3 += (uint)(-12873 * col[24]);
-        if (col[32] != 0)
-        {
-            a0 += 16383u * (uint)col[32];
-            a1 += 4294950913u * (uint)col[32];
-            a2 += 4294950913u * (uint)col[32];
-            a3 += 16383u * (uint)col[32];
-        }
-        if (col[40] != 0)
-        {
-            b0 += (uint)(12873 * col[40]);
-            b1 += (uint)(-22725 * col[40]);
-            b2 += (uint)(4520 * col[40]);
-            b3 += (uint)(19266 * col[40]);
-        }
-        if (col[48] != 0)
-        {
-            a0 += 8867u * (uint)col[48];
-            a1 += 4294945889u * (uint)col[48];
-            a2 += 21407u * (uint)col[48];
-            a3 += 4294958429u * (uint)col[48];
-        }
-        if (col[56] != 0)
-        {
-            b0 += (uint)(4520 * col[56]);
-            b1 += (uint)(-12873 * col[56]);
-            b2 += (uint)(19266 * col[56]);
-            b3 += (uint)(-22725 * col[56]);
-        }
-        col.V = (short)((int)(a0 + b0) >> 20);
-        col[8] = (short)((int)(a1 + b1) >> 20);
-        col[16] = (short)((int)(a2 + b2) >> 20);
-        col[24] = (short)((int)(a3 + b3) >> 20);
-        col[32] = (short)((int)(a3 - b3) >> 20);
-        col[40] = (short)((int)(a2 - b2) >> 20);
-        col[48] = (short)((int)(a1 - b1) >> 20);
-        col[56] = (short)((int)(a0 - b0) >> 20);
-    }
-
     public void ff_simple_idct_put_int16_10bit(PU8 dest_, long line_size, PS16 block_)
     {
         PS16 block = block_;
@@ -1203,6 +881,75 @@ public partial class Dsp
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void idctRowCondDC_int16_8bit(PS16 row, int extra_shift)
+    {
+        uint a0 = 0;
+        uint a1 = 0;
+        uint a2 = 0;
+        uint a3 = 0;
+        uint b0 = 0;
+        uint b1 = 0;
+        uint b2 = 0;
+        uint b3 = 0;
+        if ((AV_RN64A(row.U8()) & ~65535UL | AV_RN64A((row + 4).U8())) == 0UL)
+        {
+            ulong temp = 0;
+            if (3 - extra_shift >= 0)
+            {
+                temp = (ulong)(row.V * (1 << 3 - extra_shift) & 0xffff);
+            }
+            else
+            {
+                temp = (ulong)(row.V + (1 << extra_shift - 3 - 1) >> extra_shift - 3 & 0xffff);
+            }
+            temp += temp * 65536UL;
+            temp += temp * (1UL << 32);
+            AV_WN64A(row.U8(), temp);
+            AV_WN64A((row + 4).U8(), temp);
+            return;
+        }
+        a0 = 16383u * (uint)row.V + (uint)(1 << 11 + extra_shift - 1);
+        a1 = a0;
+        a2 = a0;
+        a3 = a0;
+        a0 += 21407u * (uint)row[2];
+        a1 += 8867u * (uint)row[2];
+        a2 -= 8867u * (uint)row[2];
+        a3 -= 21407u * (uint)row[2];
+        b0 = (uint)(22725 * row[1]);
+        b0 += (uint)(19266 * row[3]);
+        b1 = (uint)(19266 * row[1]);
+        b1 += (uint)(-4520 * row[3]);
+        b2 = (uint)(12873 * row[1]);
+        b2 += (uint)(-22725 * row[3]);
+        b3 = (uint)(4520 * row[1]);
+        b3 += (uint)(-12873 * row[3]);
+        if (AV_RN64A((row + 4).U8()) != 0)
+        {
+            a0 += 16383u * (uint)row[4] + 8867u * (uint)row[6];
+            a1 += 4294950913u * (uint)row[4] - 21407u * (uint)row[6];
+            a2 += 4294950913u * (uint)row[4] + 21407u * (uint)row[6];
+            a3 += 16383u * (uint)row[4] - 8867u * (uint)row[6];
+            b0 += (uint)(12873 * row[5]);
+            b0 += (uint)(4520 * row[7]);
+            b1 += (uint)(-22725 * row[5]);
+            b1 += (uint)(-12873 * row[7]);
+            b2 += (uint)(4520 * row[5]);
+            b2 += (uint)(19266 * row[7]);
+            b3 += (uint)(19266 * row[5]);
+            b3 += (uint)(-22725 * row[7]);
+        }
+        row.V = (short)((int)(a0 + b0) >> 11 + extra_shift);
+        row[7] = (short)((int)(a0 - b0) >> 11 + extra_shift);
+        row[1] = (short)((int)(a1 + b1) >> 11 + extra_shift);
+        row[6] = (short)((int)(a1 - b1) >> 11 + extra_shift);
+        row[2] = (short)((int)(a2 + b2) >> 11 + extra_shift);
+        row[5] = (short)((int)(a2 - b2) >> 11 + extra_shift);
+        row[3] = (short)((int)(a3 + b3) >> 11 + extra_shift);
+        row[4] = (short)((int)(a3 - b3) >> 11 + extra_shift);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void idct4col_put(PU8 dest, long line_size, PS16 col)
     {
         int c0 = 0;
@@ -1311,6 +1058,78 @@ public partial class Dsp
         row[1] = (short)(c2 + c3 >> R_SHIFT);
         row[2] = (short)(c2 - c3 >> R_SHIFT);
         row[3] = (short)(c0 - c1 >> R_SHIFT);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void idctSparseColAdd_int16_8bit(PU8 dest, long line_size, PS16 col)
+    {
+        uint a0 = 0;
+        uint a1 = 0;
+        uint a2 = 0;
+        uint a3 = 0;
+        uint b0 = 0;
+        uint b1 = 0;
+        uint b2 = 0;
+        uint b3 = 0;
+        a0 = 16383u * (uint)(col.V + 32);
+        a1 = a0;
+        a2 = a0;
+        a3 = a0;
+        a0 += 21407u * (uint)col[16];
+        a1 += 8867u * (uint)col[16];
+        a2 += 4294958429u * (uint)col[16];
+        a3 += 4294945889u * (uint)col[16];
+        b0 = (uint)(22725 * col[8]);
+        b1 = (uint)(19266 * col[8]);
+        b2 = (uint)(12873 * col[8]);
+        b3 = (uint)(4520 * col[8]);
+        b0 += (uint)(19266 * col[24]);
+        b1 += (uint)(-4520 * col[24]);
+        b2 += (uint)(-22725 * col[24]);
+        b3 += (uint)(-12873 * col[24]);
+        if (col[32] != 0)
+        {
+            a0 += 16383u * (uint)col[32];
+            a1 += 4294950913u * (uint)col[32];
+            a2 += 4294950913u * (uint)col[32];
+            a3 += 16383u * (uint)col[32];
+        }
+        if (col[40] != 0)
+        {
+            b0 += (uint)(12873 * col[40]);
+            b1 += (uint)(-22725 * col[40]);
+            b2 += (uint)(4520 * col[40]);
+            b3 += (uint)(19266 * col[40]);
+        }
+        if (col[48] != 0)
+        {
+            a0 += 8867u * (uint)col[48];
+            a1 += 4294945889u * (uint)col[48];
+            a2 += 21407u * (uint)col[48];
+            a3 += 4294958429u * (uint)col[48];
+        }
+        if (col[56] != 0)
+        {
+            b0 += (uint)(4520 * col[56]);
+            b1 += (uint)(-12873 * col[56]);
+            b2 += (uint)(19266 * col[56]);
+            b3 += (uint)(-22725 * col[56]);
+        }
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a0 + b0) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a1 + b1) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a2 + b2) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a3 + b3) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a3 - b3) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a2 - b2) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a1 - b1) >> 20));
+        dest += (int)line_size;
+        dest.V = av_clip_uint8_c(dest.V + ((int)(a0 - b0) >> 20));
     }
 
     public void ff_simple_idct44_add(PU8 dest, long line_size, PS16 block)

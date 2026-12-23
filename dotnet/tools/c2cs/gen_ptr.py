@@ -18,8 +18,8 @@ for n, c, s in T:
         idx = '''    public ref byte this[int i] { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ref A[O + i]; }
     public ref byte V { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ref A[O]; }'''
     else:
-        rd = (lambda e: f'(sbyte)A[{e}]') if s == 1 else (lambda e: f'BinaryPrimitives.Read{BP[c]}LittleEndian(A.AsSpan({e}, {s}))')
-        wr = (lambda e: f'A[{e}] = (byte)value') if s == 1 else (lambda e: f'BinaryPrimitives.Write{BP[c]}LittleEndian(A.AsSpan({e}, {s}), value)')
+        rd = (lambda e: f'(sbyte)A[{e}]') if s == 1 else (lambda e: f'BinaryPrimitives.Read{BP[c]}LittleEndian(new ReadOnlySpan<byte>(A, {e}, {s}))')
+        wr = (lambda e: f'A[{e}] = (byte)value') if s == 1 else (lambda e: f'BinaryPrimitives.Write{BP[c]}LittleEndian(new Span<byte>(A, {e}, {s}), value)')
         idx = '\n'.join(f'''    public {c} {h}
     {{
         [MethodImpl(MethodImplOptions.AggressiveInlining)] get => {rd(e)};
