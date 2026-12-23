@@ -16,6 +16,8 @@ public partial class MotionPixels : Dsp
     private YuvPixel mp_decode_line_p = new YuvPixel();
     private YuvPixel mp_decode_frame_helper_p = new YuvPixel();
     private GetBitContext mp_decode_frame_gb = new GetBitContext();
+    private PU8 mp_decode_frame_lens = PU8.New(16);
+    private PU8 mp_decode_frame_syms = PU8.New(16);
 
     public int mp_decode_end(AVCodecContext avctx)
     {
@@ -403,6 +405,9 @@ public partial class MotionPixels : Dsp
         int count2 = 0;
         int sz = 0;
         int ret = 0;
+        PU8 lens = mp_decode_frame_lens;
+        PU8 syms = mp_decode_frame_syms;
+        int k = 0;
         buf = avpkt.data;
         buf_size = avpkt.size;
         mp = (MotionPixelsContext)avctx.priv_data;
@@ -460,7 +465,15 @@ public partial class MotionPixels : Dsp
         {
             // The entries of the mp->codes array are sorted from right to left
             // in the Huffman tree, hence -(int)sizeof(HuffCode).
-            ret = ff_vlc_init_from_lengths(mp.vlc, mp.max_codes_bits, mp.codes_count, ref mp.codes[mp.codes_count - 1].size, -1, ref mp.codes[mp.codes_count - 1].delta, -1, 1, 0, 0, avctx);
+            {
+                k = 0;
+                for (; k < mp.codes_count; k++)
+                {
+                    lens[k] = mp.codes[mp.codes_count - 1 - k].size;
+                    syms[k] = mp.codes[mp.codes_count - 1 - k].delta;
+                }
+            }
+            ret = ff_vlc_init_from_lengths(mp.vlc, mp.max_codes_bits, mp.codes_count, lens.S8(), 1, syms, 1, 1, 0, 0, avctx);
             if (ret < 0)
             {
                 goto end_;

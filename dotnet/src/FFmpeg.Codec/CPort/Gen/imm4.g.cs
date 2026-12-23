@@ -494,9 +494,9 @@ public partial class Imm4 : Dsp
 
     public void imm4_init_static_data()
     {
-        ff_vlc_init_table_from_lengths(cbplo_tab, 64, CBPLO_VLC_BITS, 9, ref cbplo[1], 2, ref cbplo.V, 2, 1, 0, 0);
+        ff_vlc_init_table_from_lengths(cbplo_tab, 64, CBPLO_VLC_BITS, 9, (cbplo + 1).S8(), 2, cbplo, 2, 1, 0, 0);
         ff_vlc_init_table_sparse(cbphi_tab, 64, CBPHI_VLC_BITS, 16, cbphi_bits, 1, 1, cbphi_codes, 1, 1, default, 0, 0, 0);
-        ff_vlc_init_table_from_lengths(blktype_tab, 512, BLKTYPE_VLC_BITS, 21, ref blktype[1], 2, ref blktype.V, 2, 1, 0, 0);
+        ff_vlc_init_table_from_lengths(blktype_tab, 512, BLKTYPE_VLC_BITS, 21, (blktype + 1).S8(), 2, blktype, 2, 1, 0, 0);
         ff_vlc_init_table_from_lengths(block_tab, 4096, BLOCK_VLC_BITS, 104, block_bits.S8(), 1, block_symbols.U8(), 2, 2, 0, 0);
     }
 

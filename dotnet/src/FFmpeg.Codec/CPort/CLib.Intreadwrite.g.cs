@@ -99,6 +99,7 @@ public abstract partial class CLib
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void AV_WB48(PU8 p, ulong v) { var s = p.A.AsSpan(p.O, 6); s[0] = (byte)(v >> 40); s[1] = (byte)(v >> 32); s[2] = (byte)(v >> 24); s[3] = (byte)(v >> 16); s[4] = (byte)(v >> 8); s[5] = (byte)(v); }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void AV_COPY16(PU8 d, PU8 s) => s.A.AsSpan(s.O, 2).CopyTo(d.A.AsSpan(d.O, 2));
     public static void AV_COPY16U(PU8 d, PU8 s) => s.A.AsSpan(s.O, 2).CopyTo(d.A.AsSpan(d.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void AV_COPY32(PU8 d, PU8 s) => s.A.AsSpan(s.O, 4).CopyTo(d.A.AsSpan(d.O, 4));

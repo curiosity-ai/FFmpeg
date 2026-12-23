@@ -271,6 +271,10 @@ public abstract partial class CLib
     }
     public static void av_fast_malloc<T>(ref T p, ref int size, ulong min) where T : struct, IBytePtr<T> { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
     public static void av_fast_padded_malloc<T>(ref T p, ref int size, ulong min) where T : struct, IBytePtr<T> { uint s = (uint)size; av_fast_padded_malloc(ref p, ref s, min); size = (int)s; }
+    /// <summary>For arrays of structs, where sizes count elements.</summary>
+    public static void av_fast_malloc<T>(ref SPtr<T> p, ref uint size, ulong min) { if (min <= size && !p.IsNull) return; size = (uint)min; p = SPtr<T>.Alloc((long)min); }
+    public static void av_fast_malloc<T>(ref SPtr<T> p, ref int size, ulong min) { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
+    public static void av_fast_mallocz<T>(ref SPtr<T> p, ref uint size, ulong min) => av_fast_malloc(ref p, ref size, min);
     public static int av_reallocp<T>(ref T p, ulong size) where T : struct, IBytePtr<T>
     {
         var a = new byte[AllocSize((long)size)];

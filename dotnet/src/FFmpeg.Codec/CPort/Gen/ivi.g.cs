@@ -63,19 +63,19 @@ public partial class Indeo45 : Dsp
         transforms = SPtr<Anon42>.Of([new Anon42 { inv_trans = ff_ivi_inverse_haar_8x8, dc_trans = ff_ivi_dc_haar_2d, is_2d_trans = 1 }, new Anon42 { inv_trans = ff_ivi_row_haar8, dc_trans = ff_ivi_dc_haar_2d }, new Anon42 { inv_trans = ff_ivi_col_haar8, dc_trans = ff_ivi_dc_haar_2d }, new Anon42 { inv_trans = ff_ivi_put_pixels_8x8, dc_trans = ff_ivi_put_dc_pixel_8x8, is_2d_trans = 1 }, new Anon42 { inv_trans = ff_ivi_inverse_slant_8x8, dc_trans = ff_ivi_dc_slant_2d, is_2d_trans = 1 }, new Anon42 { inv_trans = ff_ivi_row_slant8, dc_trans = ff_ivi_dc_row_slant, is_2d_trans = 1 }, new Anon42 { inv_trans = ff_ivi_col_slant8, dc_trans = ff_ivi_dc_col_slant, is_2d_trans = 1 }, new Anon42(), new Anon42(), new Anon42(), new Anon42 { inv_trans = ff_ivi_inverse_haar_4x4, dc_trans = ff_ivi_dc_haar_2d, is_2d_trans = 1 }, new Anon42 { inv_trans = ff_ivi_inverse_slant_4x4, dc_trans = ff_ivi_dc_slant_2d, is_2d_trans = 1 }, new Anon42(), new Anon42 { inv_trans = ff_ivi_row_haar4, dc_trans = ff_ivi_dc_haar_2d }, new Anon42 { inv_trans = ff_ivi_col_haar4, dc_trans = ff_ivi_dc_haar_2d }, new Anon42 { inv_trans = ff_ivi_row_slant4, dc_trans = ff_ivi_dc_row_slant }, new Anon42 { inv_trans = ff_ivi_col_slant4, dc_trans = ff_ivi_dc_col_slant }, new Anon42()]);
     }
 
-    public static ReadOnlySpan<byte> ff_ivi_vertical_scan_8x8 => [
+    public static readonly PU8 ff_ivi_vertical_scan_8x8 = PU8.Of([
         0, 8, 16, 24, 32, 40, 48, 56, 1, 9, 17, 25, 33, 41, 49, 57, 2, 10, 18, 26, 34, 42, 50, 58, 3, 11, 19, 27, 35, 43, 51, 59, 4, 12, 20,
         28, 36, 44, 52, 60, 5, 13, 21, 29, 37, 45, 53, 61, 6, 14, 22, 30, 38, 46, 54, 62, 7, 15, 23, 31, 39, 47, 55, 63,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_ivi_horizontal_scan_8x8 => [
+    public static readonly PU8 ff_ivi_horizontal_scan_8x8 = PU8.Of([
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
         36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_ivi_direct_scan_4x4 => [
+    public static readonly PU8 ff_ivi_direct_scan_4x4 = PU8.Of([
         0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15,
-    ];
+    ]);
 
     public static readonly SPtr<RVMapDesc> ff_ivi_rvmap_tabs = SPtr<RVMapDesc>.Of([
        

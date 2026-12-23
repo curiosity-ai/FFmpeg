@@ -524,9 +524,9 @@ public partial class Dsp
         public void Clear() { frame_data.Clear(); stride = 0; width = 0; height = 0; tex_data.Clear(); tex_ratio = 0; raw_ratio = 0; slice_count = 0; tex_funct = null; }
     }
 
-    public int exec_func(AVCodecContext avctx, PU8 arg, int slice, int thread_nb)
+    public int exec_func(AVCodecContext avctx, object arg, int slice, int thread_nb)
     {
-        TextureDSPThreadContext ctx = arg;
+        TextureDSPThreadContext ctx = (TextureDSPThreadContext)arg;
         PU8 d = ctx.tex_data.@out;
         long stride = ctx.stride;
         int raw_ratio = ctx.raw_ratio;

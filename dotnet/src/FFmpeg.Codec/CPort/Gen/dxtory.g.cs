@@ -262,8 +262,8 @@ public partial class Dxtory : Dsp
         {
             for (w = 0; w < width; w += 2)
             {
-                (Y1 + w).V.u16 = src.V.u16;
-                (Y2 + w).V.u16 = (src + 2).V.u16;
+                AV_COPY16(Y1 + w, src);
+                AV_COPY16(Y2 + w, src + 2);
                 U[w >> 1] = (byte)(src[4] + 0x80);
                 V[w >> 1] = (byte)(src[5] + 0x80);
                 src += 6;

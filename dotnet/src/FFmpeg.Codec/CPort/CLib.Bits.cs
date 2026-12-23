@@ -39,7 +39,14 @@ public sealed class PutByteContext : ICStruct<PutByteContext>
     public void Clear() { buffer = buffer_end = buffer_start = default; eof = 0; }
 }
 
-public struct VLCElem { public short sym, len; }
+public struct VLCElem
+{
+    public short sym, len;
+    // The RL_VLC_ELEM view of the union
+    public short level { readonly get => sym; set => sym = value; }
+    public sbyte len8 { readonly get => (sbyte)len; set => len = (short)(len & ~255 | (byte)value); }
+    public byte run { readonly get => (byte)(len >> 8); set => len = (short)(value << 8 | len & 255); }
+}
 
 public sealed class VLC : ICStruct<VLC>
 {

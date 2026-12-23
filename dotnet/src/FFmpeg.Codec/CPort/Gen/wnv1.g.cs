@@ -102,7 +102,7 @@ public partial class Wnv1 : Dsp
 
     public void wnv1_init_static()
     {
-        ff_vlc_init_table_from_lengths(code_vlc, 512, CODE_VLC_BITS, 16, ref code_tab[1], 2, ref code_tab.V, 2, 1, -7, 8);
+        ff_vlc_init_table_from_lengths(code_vlc, 512, CODE_VLC_BITS, 16, (code_tab + 1).S8(), 2, code_tab, 2, 1, -7, 8);
     }
 
     public int decode_init_init_static_once = 0;

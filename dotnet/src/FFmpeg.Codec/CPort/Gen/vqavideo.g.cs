@@ -239,7 +239,7 @@ public partial class Vqa : Dsp
                 {
                     return AVERROR_INVALIDDATA;
                 }
-                bytestream2_get_buffer(s.gb, ref dest[dest_index], (uint)count);
+                bytestream2_get_buffer(s.gb, dest + dest_index, (uint)count);
                 dest_index += count;
             }
             else
@@ -482,7 +482,7 @@ public partial class Vqa : Dsp
                 return AVERROR_INVALIDDATA;
             }
             // accumulate partial codebook
-            if (chunk_size != bytestream2_get_buffer(s.gb, ref s.next_codebook_buffer[s.next_codebook_buffer_index], chunk_size))
+            if (chunk_size != bytestream2_get_buffer(s.gb, s.next_codebook_buffer + s.next_codebook_buffer_index, chunk_size))
             {
                 return AVERROR_INVALIDDATA;
             }
@@ -506,7 +506,7 @@ public partial class Vqa : Dsp
                 return AVERROR_INVALIDDATA;
             }
             // accumulate partial codebook
-            if (chunk_size != bytestream2_get_buffer(s.gb, ref s.next_codebook_buffer[s.next_codebook_buffer_index], chunk_size))
+            if (chunk_size != bytestream2_get_buffer(s.gb, s.next_codebook_buffer + s.next_codebook_buffer_index, chunk_size))
             {
                 return AVERROR_INVALIDDATA;
             }

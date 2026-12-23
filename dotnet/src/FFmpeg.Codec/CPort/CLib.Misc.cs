@@ -101,7 +101,7 @@ public sealed class AVFrameSideData { public PU8 data; public ulong size; public
 public partial class Dsp
 {
     /// <summary>ff_huff_build_tree with a comparison that is a total order, so that the sort is unambiguous.</summary>
-    public static int ff_huff_build_tree(object? log, VLC vlc, int nb_codes, int nb_bits, SPtr<Node> nodes, Func<object, object, int> cmp, int flags)
+    public int ff_huff_build_tree(object? log, VLC vlc, int nb_codes, int nb_bits, SPtr<Node> nodes, Func<object, object, int> cmp, int flags)
     {
         long sum = 0;
         for (int i = 0; i < nb_codes; i++) { nodes[i].sym = (short)i; nodes[i].n0 = -2; sum += nodes[i].count; }
@@ -196,6 +196,16 @@ public abstract partial class CLib
     private static FFCodec Other(CodecId id) => new() { p = new() { id = (int)id, name = id.ToString() } };
     public static readonly FFCodec ff_h264_decoder = Other(CodecId.H264), ff_hevc_decoder = Other(CodecId.Hevc), ff_mjpeg_decoder = Other(CodecId.Mjpeg);
 
+    /// <summary>qsort of bytes where equal elements are identical, so that the algorithm does not matter.</summary>
+    public static void qsort(PU8 p, ulong n, ulong size, Func<PU8, PU8, int> cmp)
+    {
+        PU8 a = PU8.New(1), b = PU8.New(1);
+        var v = new byte[n];
+        for (int i = 0; i < v.Length; i++) v[i] = p[i];
+        Array.Sort(v, (x, y) => { a.V = x; b.V = y; return cmp(a, b); });
+        for (int i = 0; i < v.Length; i++) p[i] = v[i];
+    }
+
     /// <summary>av_lfg_init</summary>
     public static void av_lfg_init(AVLFG c, uint seed)
     {
@@ -226,4 +236,4 @@ public abstract partial class CLib
     }
     public static uint av_crc(PU32 t, uint crc, PU8 p, ulong n) { for (ulong i = 0; i < n; i++) crc = t[(int)((byte)crc ^ p[(int)i])] ^ (crc >> 8); return crc; }
 }
-public sealed class AVLFG { public PU32 state = PU32.New(64); public int index; }
+public sealed class AVLFG { public PU32 state = PU32.New(64); public int index; public void Clear() { state.Clear(64); index = 0; } public void CopyFrom(AVLFG o) { state.CopyFrom(o.state); index = o.index; } }

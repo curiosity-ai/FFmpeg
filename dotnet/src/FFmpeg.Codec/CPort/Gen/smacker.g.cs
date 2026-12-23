@@ -29,6 +29,8 @@ public partial class Smacker : Dsp
     private PS32 smacker_decode_header_tree_escapes = PS32.New(3);
     private DBCtx smacker_decode_header_tree_ctx = new DBCtx();
     private HuffContext smacker_decode_header_tree_h = new HuffContext();
+    private PU8 smacker_decode_header_tree_lens = PU8.New(256);
+    private PU8 smacker_decode_header_tree_syms = PU8.New(256);
     private GetBitContext decode_header_trees_gb = new GetBitContext();
     private GetByteContext decode_frame_gb2 = new GetByteContext();
     private GetBitContext decode_frame_gb = new GetBitContext();
@@ -37,6 +39,8 @@ public partial class Smacker : Dsp
     private PU8 smka_decode_frame_values = PU8.New(4);
     private PU32 smka_decode_frame_pred = PU32.New(2);
     private HuffContext smka_decode_frame_h = new HuffContext();
+    private PU8 smka_decode_frame_lens = PU8.New(256);
+    private PU8 smka_decode_frame_syms = PU8.New(256);
 
     public static ReadOnlySpan<int> block_runs => [
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
@@ -176,6 +180,9 @@ public partial class Smacker : Dsp
         int err = 0;
         int i = 0;
         HuffContext h = smacker_decode_header_tree_h;
+        PU8 lens = smacker_decode_header_tree_lens;
+        PU8 syms = smacker_decode_header_tree_syms;
+        int k = 0;
         int i2 = 0;
         vlc.Clear(2);
         if ((uint)size >= UINT_MAX >> 4)
@@ -200,7 +207,15 @@ public partial class Smacker : Dsp
                 LE_skip_bits1(gb);
                 if (h.current > 1)
                 {
-                    err = ff_vlc_init_from_lengths(vlc[i], 9, h.current, ref h.entries.V.length, 1, ref h.entries.V.value, 1, 1, 0, 8, smk.avctx);
+                    {
+                        k = 0;
+                        for (; k < h.current; k++)
+                        {
+                            lens[k] = h.entries[k].length;
+                            syms[k] = h.entries[k].value;
+                        }
+                    }
+                    err = ff_vlc_init_from_lengths(vlc[i], 9, h.current, lens.S8(), 1, syms, 1, 1, 0, 8, smk.avctx);
                     if (err < 0)
                     {
                         goto error_;
@@ -698,6 +713,9 @@ public partial class Smacker : Dsp
         uint val = 0;
         uint val2 = 0;
         HuffContext h = smka_decode_frame_h;
+        PU8 lens = smka_decode_frame_lens;
+        PU8 syms = smka_decode_frame_syms;
+        int k = 0;
         uint idx = 0;
         uint idx2 = 0;
         buf = avpkt.data;
@@ -749,7 +767,15 @@ public partial class Smacker : Dsp
             LE_skip_bits1(gb);
             if (h.current > 1)
             {
-                ret = ff_vlc_init_from_lengths(vlc[i], 9, h.current, ref h.entries.V.length, 1, ref h.entries.V.value, 1, 1, 0, 8, avctx);
+                {
+                    k = 0;
+                    for (; k < h.current; k++)
+                    {
+                        lens[k] = h.entries[k].length;
+                        syms[k] = h.entries[k].value;
+                    }
+                }
+                ret = ff_vlc_init_from_lengths(vlc[i], 9, h.current, lens.S8(), 1, syms, 1, 1, 0, 8, avctx);
                 if (ret < 0)
                 {
                     goto error_;

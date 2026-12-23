@@ -29,7 +29,7 @@ public sealed class FFCodec
     public SPtr<AVRational> supported_framerates;
     public SPtr<AVChannelLayout> ch_layouts;
     public AVOption[] options;
-    public object update_thread_context, get_supported_config;
+    public Delegate? update_thread_context, get_supported_config;
 }
 
 public struct OptionValue { public long i64; public double dbl; public string? str; public AVRational q; }
@@ -89,7 +89,7 @@ public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
     internal void Set(ChannelLayout l) => (order, nb_channels, u.mask) = (l.Order == ChannelOrder.Native ? 1 : 0, l.Channels, l.Order == ChannelOrder.Native ? l.Mask : 0);
 }
 
-public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; }
+public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
 public sealed class AVDictionaryEntry { public PS8 key, value; internal int Index; }
 
 public sealed class AVBufferRef { public PU8 data; public ulong size; internal RefBuffer? Ref; }
@@ -152,7 +152,9 @@ public sealed class AVPacket : ICStruct
     public SPtr<AVPacketSideData> side_data;
     public int side_data_elems;
     public object opaque;
-    internal List<SideData>? Side;
+    public List<SideData>? Side;
+    /// <summary>Set for the packet of a demuxer adapter: av_new_packet may reuse this buffer, because the adapter copies the data out.</summary>
+    public byte[]? Spare;
     /// <summary>The packet of the port that owns the data, if any.</summary>
     internal Packet? Owner;
     public void Clear() => CLib.av_packet_unref(this);

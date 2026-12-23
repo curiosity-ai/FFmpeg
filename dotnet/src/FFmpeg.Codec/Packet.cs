@@ -39,7 +39,7 @@ public sealed class Packet : IDisposable
     public ReadOnlyMemory<byte> Memory => _buf is null ? default : _buf.Array.AsMemory(_offset, Size);
 
     /// <summary>The array behind Data, and the index of its first byte.</summary>
-    internal (byte[] Array, int Offset) Storage => _buf is null ? ([], 0) : (_buf.Array, _offset);
+    public (byte[] Array, int Offset) Storage => _buf is null ? ([], 0) : (_buf.Array, _offset);
 
     /// <summary>Takes over a buffer with at least InputPadding readable bytes behind the payload. Properties are kept.</summary>
     public void Attach(RefBuffer buf, int offset, int size)

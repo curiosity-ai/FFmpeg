@@ -154,6 +154,8 @@ void AV_WN64A(void *p, uint64_t v);
 void AV_WL64A(void *p, uint64_t v);
 #undef AV_WB64A
 void AV_WB64A(void *p, uint64_t v);
+#undef AV_COPY16
+void AV_COPY16(void *d, const void *s);
 #undef AV_COPY16U
 void AV_COPY16U(void *d, const void *s);
 #undef AV_COPY32

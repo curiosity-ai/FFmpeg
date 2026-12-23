@@ -270,7 +270,7 @@ public partial class Hap : Dsp
         return ret;
     }
 
-    public int decompress_chunks_thread(AVCodecContext avctx, PU8 arg, int chunk_nb, int thread_nb)
+    public int decompress_chunks_thread(AVCodecContext avctx, object arg, int chunk_nb, int thread_nb)
     {
         HapContext ctx = (HapContext)avctx.priv_data;
         HapChunk chunk = ctx.chunks[chunk_nb];

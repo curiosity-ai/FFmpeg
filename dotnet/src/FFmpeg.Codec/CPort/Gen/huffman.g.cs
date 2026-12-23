@@ -140,7 +140,7 @@ public partial class Dsp
         public void Clear() { sym = 0; n0 = 0; count = 0; }
     }
 
-    public int build_huff_tree(VLC vlc, SPtr<Node> nodes, int head, int flags, int nb_bits, PU8 logctx)
+    public int build_huff_tree(VLC vlc, SPtr<Node> nodes, int head, int flags, int nb_bits, object logctx)
     {
         int no_zero_count = ((flags & 2) == 0 ? 1 : 0);
         PS8 lens = build_huff_tree_lens;

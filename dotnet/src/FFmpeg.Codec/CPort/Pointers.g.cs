@@ -35,6 +35,8 @@ public struct PU8 : IBytePtr<PU8>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PU8 FastRealloc(PU8 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PU8 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PU8 Of(ReadOnlySpan<byte> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -120,6 +122,8 @@ public struct PS8 : IBytePtr<PS8>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PS8 FastRealloc(PS8 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PS8 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PS8 Of(ReadOnlySpan<sbyte> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -205,6 +209,8 @@ public struct PU16 : IBytePtr<PU16>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PU16 FastRealloc(PU16 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PU16 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PU16 Of(ReadOnlySpan<ushort> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -290,6 +296,8 @@ public struct PS16 : IBytePtr<PS16>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PS16 FastRealloc(PS16 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PS16 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PS16 Of(ReadOnlySpan<short> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -375,6 +383,8 @@ public struct PU32 : IBytePtr<PU32>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PU32 FastRealloc(PU32 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PU32 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PU32 Of(ReadOnlySpan<uint> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -460,6 +470,8 @@ public struct PS32 : IBytePtr<PS32>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PS32 FastRealloc(PS32 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PS32 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PS32 Of(ReadOnlySpan<int> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -545,6 +557,8 @@ public struct PU64 : IBytePtr<PU64>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PU64 FastRealloc(PU64 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PU64 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PU64 Of(ReadOnlySpan<ulong> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -630,6 +644,8 @@ public struct PS64 : IBytePtr<PS64>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PS64 FastRealloc(PS64 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PS64 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PS64 Of(ReadOnlySpan<long> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -715,6 +731,8 @@ public struct PF32 : IBytePtr<PF32>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PF32 FastRealloc(PF32 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PF32 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PF32 Of(ReadOnlySpan<float> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>
@@ -800,6 +818,8 @@ public struct PF64 : IBytePtr<PF64>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static PF64 FastRealloc(PF64 old, PU32 size, long bytes) { uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }
     public static PF64 Dup(PU8 src, long bytes) { var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }
     public static PF64 Of(ReadOnlySpan<double> v) { var p = New(v.Length); p.Init(v); return p; }
     /// <summary>Copies the values to the start of the array.</summary>

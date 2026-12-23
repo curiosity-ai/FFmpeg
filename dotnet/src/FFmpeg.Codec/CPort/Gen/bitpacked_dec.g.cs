@@ -15,14 +15,18 @@ public partial class BitPacked : Dsp
     public const int AV_PIX_FMT_UYVY422 = 15;
     public const int AV_PIX_FMT_YUV422P10LE = 64;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public delegate int Fn24(AVCodecContext a0, AVFrame a1, AVPacket a2);
-    public delegate void Fn25(PU8 a0, PU16 a1, PU16 a2, PU16 a3, int a4);
+    public delegate int Fn19(AVCodecContext a0, AVFrame a1, AVPacket a2);
+    public delegate void Fn20(PU8 a0, PU16 a1, PU16 a2, PU16 a3, int a4);
+    private SPtr<PU8> bitpacked_decode_uyvy422_data = SPtr<PU8>.New(4);
+    private PS32 bitpacked_decode_uyvy422_linesize = PS32.New(4);
 
     /// <summary>For this format, it's a simple passthrough</summary>
     public int bitpacked_decode_uyvy422(AVCodecContext avctx, AVFrame frame, AVPacket avpkt)
     {
         int ret = 0;
-        ret = av_image_fill_arrays(frame.data, frame.linesize, avpkt.data, avctx.pix_fmt, avctx.width, avctx.height, 1);
+        SPtr<PU8> data = bitpacked_decode_uyvy422_data;
+        PS32 linesize = bitpacked_decode_uyvy422_linesize;
+        ret = av_image_fill_arrays(data, linesize, avpkt.data, avctx.pix_fmt, avctx.width, avctx.height, 1);
         if (ret < 0)
         {
             return ret;
@@ -33,11 +37,11 @@ public partial class BitPacked : Dsp
         }
         // there is no need to copy as the data already match
         // a known pixel format
-        frame.buf.V = av_buffer_ref(avpkt.buf);
-        if (frame.buf.V == null)
+        if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
         {
-            return -ENOMEM;
+            return ret;
         }
+        av_image_copy(frame.data, frame.linesize, data, linesize, avctx.pix_fmt, avctx.width, avctx.height);
         return 0;
     }
 
@@ -88,8 +92,8 @@ public partial class BitPacked : Dsp
 
     public sealed class BitpackedContext : ICStruct<BitpackedContext>
     {
-        public Fn24 decode;
-        public Fn25 unpack_yuv422p10;
+        public Fn19 decode;
+        public Fn20 unpack_yuv422p10;
         public void CopyFrom(BitpackedContext o) { decode = o.decode; unpack_yuv422p10 = o.unpack_yuv422p10; }
         public void Clear() { decode = null; unpack_yuv422p10 = null; }
     }

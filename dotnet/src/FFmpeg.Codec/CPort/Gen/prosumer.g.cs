@@ -329,7 +329,7 @@ public partial class ProSumer : Dsp
         {
             return -ENOMEM;
         }
-        memset(s.initial_line, 0x80u, (int)s.stride);
+        memset(s.initial_line, 128, (int)s.stride);
         fill_lut(s.lut);
         return 0;
     }

@@ -54,6 +54,8 @@ public struct {n} : IBytePtr<{n}>
         size = (uint)Math.Min(bytes + bytes / 16 + 32, int.MaxValue - 1024);
         return Realloc(old, size);
     }}
+    /// <summary>FastRealloc with a pointer to the size.</summary>
+    public static {n} FastRealloc({n} old, PU32 size, long bytes) {{ uint v = size.V; old = FastRealloc(old, ref v, bytes); size.V = v; return old; }}
     public static {n} Dup(PU8 src, long bytes) {{ var r = Alloc(bytes); src.A.AsSpan(src.O, (int)bytes).CopyTo(r.A); return r; }}
     public static {n} Of(ReadOnlySpan<{c}> v) {{ var p = New(v.Length); p.Init(v); return p; }}
     /// <summary>Copies the values to the start of the array.</summary>

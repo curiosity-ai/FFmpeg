@@ -2348,7 +2348,7 @@ public partial class Scpr : Dsp
         int q = 0;
         n.type = 6;
         n.length = (byte)a4;
-        memset(n.symbols, 1u, (int)(ulong)a4);
+        memset(n.symbols, 1, (int)(ulong)a4);
         c = m.size;
         d = 256 - c + (64 * c + 64);
         for (e = 0; d <= 2048; e++)

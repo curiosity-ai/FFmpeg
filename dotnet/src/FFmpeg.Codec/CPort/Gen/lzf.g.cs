@@ -74,7 +74,7 @@ public partial class Dsp
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int lzf_realloc(ref PU8 buf, ulong new_size, ref uint allocated_size)
     {
-        PU8 ptr = PU8.FastRealloc(buf, allocated_size, (int)new_size);
+        PU8 ptr = PU8.FastRealloc(buf, ref allocated_size, (int)new_size);
         if (ptr.IsNull)
         {
             av_freep(ref buf);

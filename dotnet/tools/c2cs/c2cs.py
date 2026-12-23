@@ -73,7 +73,7 @@ class Module:
         self.emitted = set(self.known)
         self.delegates = {}
         self.inits = []; self.records = []; self.out = {}; self.extconst = set()
-        self.unresolved = set(); self.warn = []; self.patched = set(); self.overloads = set()
+        self.unresolved = set(); self.warn = []; self.patched = set(); self.spans = set(); self.pnames = set(); self.overloads = set()
 
 
 class TU:
@@ -205,7 +205,17 @@ class TU:
 
     def enumvals(self):
         """Values of the enum constants of the main file."""
-        self.enums = {}
+        self.enums = {}; self.local = {}
+        def loc(n, p):
+            if n['kind'] != 'EnumDecl': return
+            v = -1
+            for c in n.get('inner', []):
+                if c['kind'] != 'EnumConstantDecl': continue
+                val = self.constval(c['inner'][0]) if c.get('inner') else None
+                v = val if val is not None else v + 1
+                self.local[c['name']] = v
+        for n in self.ast['inner']:
+            if n['kind'] == 'FunctionDecl' and n['L'] and n['L'][0] == self.main: walk(n, loc)
         for n in self.ast['inner']:
             if n['kind'] != 'EnumDecl': continue
             v = -1
@@ -379,11 +389,13 @@ class Tr:
             if f['kind'] == 'DeclRefExpr' and f['referencedDecl']['kind'] == 'FunctionDecl':
                 cal = self.fkey(f['referencedDecl']['name'])
                 if ('p', cal, i) in m.allparams: m.refdep.append((key, ('p', cal, i))); return
-                if self.extref(cal, self.T(c), c): return
+                if self.extref(cal, self.T(c), c, i): return
         m.cand.discard(key)
 
-    def extref(self, cal, t, a):
+    def extref(self, cal, t, a, i=None):
         """Does the hand-written function take this pointer argument by reference?"""
+        sg = CLIBSIG.get('LE_' + cal if self.tu.le and cal in LEBITS else cal)
+        if sg is not None and i is not None and i < len(sg): return any(x.startswith('ref ') for x in sg[i])
         if cal in REFVOID: return True
         if cal in ('memcpy', 'memset', 'memmove', 'memcmp') or cal.startswith('AV_') or cal in VALPTR: return False
         return t[0] == 'ptr' and (t[1][0] in ('int', 'flt', 'ptr') or t[1][0] == 'rec' and t[1][1] in VALUESTRUCTS)
@@ -411,7 +423,7 @@ class Tr:
             if amp: s['asref_if'] = key; m.boxif.append((key, self.boxkey(s['inner'][0]))); s['asref'] = True; return
             if s['kind'] == 'DeclRefExpr' and s['referencedDecl']['id'] in self.tu.pkey: m.refdep.append((key, self.tu.pkey[s['referencedDecl']['id']])); m.refdep2.append((key, self.tu.pkey[s['referencedDecl']['id']])); return
             m.cand.discard(key)
-        elif amp and self.extref(cal, self.T(s), s): s['asref'] = True
+        elif amp and self.extref(cal, self.T(s), s, i): s['asref'] = True
 
     def boxkey(self, x):
         x = noparen(x)
@@ -618,7 +630,7 @@ class Tr:
         if l.kind == 'dec': return Ex(f'{l.code}.GetDec()', 100, t)
         if l.kind == 'str': return Ex(l.code, 100, t, s=l.code)
         b = l.base
-        c = f'{b.par(100)}.V' if l.idx == '0' and not b.c.startswith('$') else f'{b.par(100)}[{self.istr(l.idx)}]'
+        c = f'{b.par(100)}.V' if l.idx == '0' and not b.c.startswith('$') and not self.isspan(b.c) else f'{b.par(100)}[{self.istr(l.idx)}]'
         if b.c.startswith('$'): c = c[1:]
         rep = 'obj' if t[0] == 'ptr' and (self.isrecptr(t) or t[1][0] == 'fn') else None
         return Ex(c, 100, t, rep=rep, var=t[0] in ('ptr', 'rec'))
@@ -673,7 +685,7 @@ class Tr:
         if t[0] == 'int' and e.const is not None and isinstance(e.const, int):
             v = wrap(e.const, t)
             if e.lit or not e.sym or v != e.const: 
-                if e.lit and v == e.const and t[1] <= 32 and t[2]: return Ex(e.c, e.p, t, const=v, lit=True)
+                if e.lit and v == e.const and t[1] <= 32 and t[2] and e.c[-1] not in 'uUlL': return Ex(e.c, e.p, t, const=v, lit=True)
                 return Ex(lit(v, t), 100 if v >= 0 else 90, t, const=v, lit=True)
         if t == f: return e
         if t[0] == 'flt' and e.const is not None and e.lit and isinstance(e.const, int): return Ex(lit(e.const, t), 100 if e.const >= 0 else 90, t)
@@ -724,6 +736,7 @@ class Tr:
     def want_enum(self, name, d):
         if name in self.m.emitted: return
         self.m.emitted.add(name)
+        if name in self.tu.local: self.m.delcode.append(f'public const int {name} = {self.tu.local[name]};'); return
         self.m.extconst.add((name, self.tu.path))
     x_MemberExpr = x_ArraySubscriptExpr = x_CompoundLiteralExpr = lambda self, n: self.read(self.L(n))
     def x_PredefinedExpr(self, n): return Ex('""', 100, self.T(n), s='""')
@@ -807,6 +820,7 @@ class Tr:
         if nm == 'av_fast_realloc':
             x = strip(nodes[1]); x = noparen(x['inner'][0]) if x['kind'] == 'UnaryOperator' and x['opcode'] == '&' else None
             if x is not None and x['kind'] in ('DeclRefExpr', 'MemberExpr') and self.m.reps.get(self.key(x)) != 'box': a[0].c = 'ref ' + self.read(self.L(x)).c
+            elif x is None and self.refof(nodes[1]): a[0].c = self.refof(nodes[1])
             return Ex(f'{ty}.FastRealloc({old}{a[0].c}, {i(a[1])})', 100, t, rep='sptr' if d[0] == 'rec' else None)
         if nm == 'av_memdup': return Ex(f'{ty}.Dup({a[0].c}, {i(a[1])})', 100, t)
         cnt = i(a[0]) if len(a) == 1 or a[1].const == 1 and a[1].lit else f'(long){self.I(a[0]).par(90)} * {i(a[1])}'
@@ -971,6 +985,10 @@ class Tr:
     def x_VAArgExpr(self, n): return Ex('0', 100, self.T(n))
     def x_InitListExpr(self, n): return self.initexpr(n, self.T(n)) if self.T(n)[0] in ('rec', 'arr') else self.E(n['inner'][0])
 
+    def isspan(self, c):
+        """Constant tables that are only indexed are spans, which have no V."""
+        return c in self.m.spans
+
     def refof(self, a, strict=True):
         """`ref x` for &x."""
         s = strip(a)
@@ -1015,12 +1033,13 @@ class Tr:
                     out.append(r); continue
                 if ext and ta[0] == 'ptr' and not self.isrecptr(ta) or ext and name in REFVOID:
                     s = strip(a)
-                    if (s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and s.get('asref') or s['kind'] == 'DeclRefExpr') and self.extref(k, self.T(s), s):
+                    if (s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and s.get('asref') or s['kind'] == 'DeclRefExpr') and self.extref(k, self.T(s), s, i):
                         r = self.refof(a)
                         if r: out.append(r); continue
                 e = self.E(a)
                 if ext and e.s is not None: out.append(self.csstring(e.s)); continue
-                out.append(self.coerce(e, ta, m.reps.get(('p', k, i)) if not ext else 'obj').c)
+                if ext and ta[0] == 'ptr' and ta[1][0] == 'ptr' and i < len(CLIBSIG.get(k, ())) and any(x.startswith('ref ') for x in CLIBSIG[k][i]): out.append(f'ref {e.par(100)}.V'); continue
+                out.append(self.coerce(e, ta, m.reps.get(('p', k, i)) if not ext else 'sptr' if clibsptr(k, i) else 'obj').c)
             if any(m.reps.get(('p', k, i)) == 'ref' for i in range(len(args))): self.signs(name, k, args)
             c = f'{cid(k)}({", ".join(out)})'
             rep = None
@@ -1152,7 +1171,7 @@ class Tr:
         if s['kind'] != 'UnaryOperator': return []
         cl = self.tu.top.get(strip(s['inner'][0])['referencedDecl']['name'])
         if not cl: return []
-        il = next((c for c in cl['inner'] if c['kind'] == 'InitListExpr'), None)
+        il = next((c for c in cl.get('inner', []) if c['kind'] == 'InitListExpr'), None)
         if il is None: return []
         o = next((strip(c) for c in il['inner'] if strip(c)['kind'] == 'DeclRefExpr' and strip(c)['referencedDecl']['name'] != 'av_default_item_name' and strip(c)['referencedDecl']['kind'] == 'VarDecl'), None)
         if o is None: return []
@@ -1568,6 +1587,7 @@ class Tr:
         if t[0] == 'arr' and scalar(e) and const and ini is not None:
             v = []; self.flatvals(ini, t, v)
             ty = csnum(e); decl = f'static ReadOnlySpan<{ty}> {cid(name)} => [' if self.onlyindexed(name, n) else f'static readonly {pnum(e)} {cid(name)} = {pnum(e)}.Of(['
+            if '=>' in decl: m.spans.add(cid(name))
             o.append('    public ' + decl); self.table(o, v); o.append('    ];' if '=>' in decl else '    ]);'); o.append(''); return
         if t[0] == 'arr' or t[0] == 'rec' and t[1] not in VALUESTRUCTS:
             ty = self.cs(t)
@@ -1596,7 +1616,7 @@ class Tr:
 
     def onlyindexed(self, name, n):
         ids = self.tu.pdecay
-        return n['id'] not in ids and name not in self.m.cfg.get('ptrtables', ())
+        return n['id'] not in ids and name not in self.m.cfg.get('ptrtables', ()) and not (n.get('storageClass') != 'static' and name in self.m.pnames)
 
 
 def build(name, done):
@@ -1632,7 +1652,7 @@ def build(name, done):
             k = tr.fkey(nm)
             if k in m.known or (tr.tu.main != d['L'][0] and nm in CLIB): continue
             if d['L'][0].startswith('/usr'): continue
-            if tr.tu.main != d['L'][0]: d['hdr'] = True
+            if tr.tu.main != d['L'][0] and not d['L'][0].endswith('texturedsp_template.c'): d['hdr'] = True
             tu.fdefs.append(d)
     # only functions reachable from the main files
     for tr in trs:
@@ -1649,6 +1669,7 @@ def build(name, done):
             k = tr.fkey(d['name']); m.fnames.add(k)
             for i, p in enumerate(params(d)):
                 tu.pkey[p['id']] = ('p', k, i); t = tu.T(p); m.allparams.add(('p', k, i))
+                if t == ('ptr', VOID) and (p.get('name') in OBJFIELDS or i == 1 and p.get('name') == 'arg' and 'AVCodecContext' in params(d)[0]['type']['qualType']): m.reps[('p', k, i)] = 'object'
                 if t[0] == 'ptr' and not tr.isrecptr(t) and t[1][0] in ('int', 'flt', 'ptr', 'rec'): m.cand.add(('p', k, i))
     m.candseen = set(m.cand)
     for tr in trs:
@@ -1670,6 +1691,7 @@ def build(name, done):
                         if not (a is not None and a['kind'] == 'UnaryOperator' and a['opcode'] == '&'): return
                 elif q is not None and q['kind'] == 'UnaryExprOrTypeTraitExpr': return
                 tu.pdecay.add(n['referencedDecl']['id'])
+                m.pnames.add(n['referencedDecl']['name'])
         for d in tu.fdefs: walk(d, dec)
         if any(x.get('base', 'Dsp') == name for x in MODULES.values()):
             for nm, d in tu.top.items():
@@ -1704,19 +1726,22 @@ def build(name, done):
         for a, b in m.refdep2:
             if (a in m.cand) != (b in m.cand): m.cand.discard(a); m.cand.discard(b); ch = True
     m.cand |= {k for k in getattr(m, 'forced', set()) if k in FORCEREF(m, k, tus, trs)}
+    m.cand -= {k for k in m.cand if m.reps.get(k) == 'object'}
     for k in m.cand: m.reps[k] = 'ref'
+    def unref(k):
+        if m.reps.get(k) == 'ref': del m.reps[k]
     ch = True
     while ch:
         ch = False
         for key, bk in m.boxif:
             if key not in m.cand and bk and bk not in m.boxes: m.boxes.add(bk); ch = True
             if key in m.cand and bk in m.boxes and key not in getattr(m, 'forced', ()) and m.reps.get(bk) != 'ref' and bk not in m.cand:
-                m.cand.discard(key); m.reps.pop(key, None); ch = True
+                m.cand.discard(key); unref(key); ch = True
         for a, b in m.refdep:
-            if a in m.cand and b in m.allparams and b not in m.cand and not (m.base and m.base.reps.get(b) == 'ref'): m.cand.discard(a); m.reps.pop(a, None); ch = True
+            if a in m.cand and b in m.allparams and b not in m.cand and not (m.base and m.base.reps.get(b) == 'ref'): m.cand.discard(a); unref(a); ch = True
         for a, b in m.refdep2:
             if (a in m.cand) != (b in m.cand):
-                for x in (a, b): m.cand.discard(x); m.reps.pop(x, None)
+                for x in (a, b): m.cand.discard(x); unref(x)
                 ch = True
     for k in m.boxes:
         if m.reps.get(k) not in ('ref',): m.reps[k] = 'box'; m.boxed.add(k)
@@ -1807,8 +1832,8 @@ namespace {ns};
 '''
 
 def write(m, trs):
-    base = m.cfg.get('base', 'Dsp'); base = MODULES[base].get('cls', base) if base else 'CLib'
-    fmt = m.cfg['src'][0].startswith('libavformat')
+    base = m.cfg.get('base', 'Dsp'); base = MODULES[base].get('cls', base) if base else m.cfg.get('root', 'CLib')
+    fmt = m.cfg['src'][-1].startswith('libavformat')
     ns = 'FFmpeg.Format.CPort' if fmt else 'FFmpeg.Codec.CPort'
     out = f"{DN}/src/{'FFmpeg.Format' if fmt else 'FFmpeg.Codec'}/CPort/{m.cfg.get('dir', 'Gen')}"; os.makedirs(out, exist_ok=True)
     for tr in trs:
@@ -1830,17 +1855,19 @@ def write(m, trs):
 
 def registration():
     """The Register* methods, from the descriptions found in the generated files."""
-    of = {os.path.basename(src)[:-2]: (cfg.get('cls', name), cfg) for name, cfg in MODULES.items() for src in cfg['src']}
+    of = {(src.startswith('libavformat') or cfg.get('root') == 'CLibFormat' or cfg.get('base') == 'FmtBase', os.path.basename(src)[:-2]): (cfg.get('cls', name), cfg) for name, cfg in MODULES.items() for src in cfg['src']}
     for proj, hook0 in (('FFmpeg.Codec', 'DesktopVideo'), ('FFmpeg.Format', 'GameFormats')):
         d = f'{DN}/src/{proj}/CPort/Gen'; by = {}
         if not os.path.isdir(d): continue
         for f in sorted(os.listdir(d)):
-            cls, cfg = of.get(f[:-5], (None, {}))
+            cls, cfg = of.get((proj == 'FFmpeg.Format', f[:-5]), (None, {}))
             if cls is None or cfg.get('noreg'): continue
-            for ty, nm in re.findall(r'public static (\w+) (\w+)\(\) => new', open(f'{d}/{f}').read()):
+            text = open(f'{d}/{f}').read()
+            for ty, nm in re.findall(r'public static (\w+) (\w+)\(\) => new', text):
                 if nm in cfg.get('hide', ()): continue
                 add = {'FFCodec': 'CEncoder' if nm.endswith('_encoder') else 'CDecoder', 'FFInputFormat': 'CDemuxer', 'FFOutputFormat': 'CMuxer'}.get(ty)
-                if add: by.setdefault(cfg.get('hook', hook0), []).append(f'        {add}.Add({cls}.{nm});')
+                file = ', true' if ty == 'FFInputFormat' and re.search(r'\bp\w*\.filename\b', text) else ''
+                if add: by.setdefault(cfg.get('hook', hook0), []).append(f'        {add}.Add({cls}.{nm}{file});')
         L = ['// <auto-generated> by tools/c2cs/c2cs.py </auto-generated>', f'using {proj}.CPort;', f'namespace {proj};', '', 'internal static partial class Registration', '{']
         for h, r in sorted(by.items()): L += [f'    static partial void Register{h}()', '    {'] + r + ['    }', '']
         L[-1] = '}'
@@ -1869,9 +1896,14 @@ def consts(m):
     return r
 
 
+def clibsptr(k, i):
+    sg = CLIBSIG.get(k, ())
+    return i < len(sg) and any(x.startswith('SPtr<') for x in sg[i])
+
+
 def manifest():
     """Names that the hand-written CLib provides."""
-    s = set(); api = set()
+    s = set(); api = set(); sigs = {}
     for d in (f'{DN}/src/FFmpeg.Codec/CPort', f'{DN}/src/FFmpeg.Format/CPort'):
         if not os.path.isdir(d): continue
         for f in os.listdir(d):
@@ -1879,14 +1911,19 @@ def manifest():
             t = open(f'{d}/{f}').read()
             c = re.findall(r'\b(?:class|struct|delegate \w+) (\w+)', t); s |= set(c); api |= set(c)
             s |= set(re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public (?:static |const |readonly )+[\w<>\[\]?.]+ @?(\w+)', t, re.M))
+            for nm, ps in re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public static [\w<>\[\]?.]+ @?(\w+)(?:<\w+>)?\(([^()]*)\)(?: where [^\n]*?)?(?: =>|\s*\{|\s*\n)', t, re.M):
+                L = sigs.setdefault(nm, [])
+                for i, x in enumerate(re.split(r',\s+(?![^<]*>)', ps) if ps else []):
+                    while len(L) <= i: L.append(set())
+                    L[i].add(x)
     s -= {'CLib'}
-    return s, api
+    return s, api, sigs
 
 
 VLA = 65536
 VALPTR = {'bytestream2_init', 'avio_read', 'init_get_bits', 'init_get_bits8', 'ffio_read_size'}
 TMP = os.environ.get('C2CS_TMP', '/tmp/c2cs'); os.makedirs(TMP, exist_ok=True)
-CLIB, APISTRUCTS = manifest()
+CLIB, APISTRUCTS, CLIBSIG = manifest()
 
 def base(n):
     """The names and representations of a base module, from the cache if possible."""

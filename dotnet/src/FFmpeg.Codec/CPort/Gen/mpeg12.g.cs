@@ -35,11 +35,11 @@ public partial class Mpeg12 : Dsp
     {
         ff_vlc_init_table_sparse(ff_dc_lum_vlc, 512, 9, 12, ff_mpeg12_vlc_dc_lum_bits, 1, 1, ff_mpeg12_vlc_dc_lum_code.U8(), 2, 2, default, 0, 0, 0);
         ff_vlc_init_table_sparse(ff_dc_chroma_vlc, 514, 9, 12, ff_mpeg12_vlc_dc_chroma_bits, 1, 1, ff_mpeg12_vlc_dc_chroma_code.U8(), 2, 2, default, 0, 0, 0);
-        ff_vlc_init_table_sparse(ff_mv_vlc, 266, 8, 17, ref ff_mpeg12_mbMotionVectorTable[1], 2, 1, ref ff_mpeg12_mbMotionVectorTable.V, 2, 1, default, 0, 0, 0);
-        ff_vlc_init_table_sparse(ff_mbincr_vlc, 538, 9, 36, ref ff_mpeg12_mbAddrIncrTable[1], 2, 1, ref ff_mpeg12_mbAddrIncrTable.V, 2, 1, default, 0, 0, 0);
-        ff_vlc_init_table_sparse(ff_mb_pat_vlc, 512, 9, 64, ref ff_mpeg12_mbPatTable[1], 2, 1, ref ff_mpeg12_mbPatTable.V, 2, 1, default, 0, 0, 0);
-        ff_vlc_init_table_sparse(ff_mb_ptype_vlc, 64, 6, 7, ref table_mb_ptype[1], 2, 1, ref table_mb_ptype.V, 2, 1, ptype2mb_type.U8(), 2, 2, 0);
-        ff_vlc_init_table_sparse(ff_mb_btype_vlc, 64, 6, 11, ref table_mb_btype[1], 2, 1, ref table_mb_btype.V, 2, 1, btype2mb_type.U8(), 2, 2, 0);
+        ff_vlc_init_table_sparse(ff_mv_vlc, 266, 8, 17, ff_mpeg12_mbMotionVectorTable + 1, 2, 1, ff_mpeg12_mbMotionVectorTable, 2, 1, default, 0, 0, 0);
+        ff_vlc_init_table_sparse(ff_mbincr_vlc, 538, 9, 36, ff_mpeg12_mbAddrIncrTable + 1, 2, 1, ff_mpeg12_mbAddrIncrTable, 2, 1, default, 0, 0, 0);
+        ff_vlc_init_table_sparse(ff_mb_pat_vlc, 512, 9, 64, ff_mpeg12_mbPatTable + 1, 2, 1, ff_mpeg12_mbPatTable, 2, 1, default, 0, 0, 0);
+        ff_vlc_init_table_sparse(ff_mb_ptype_vlc, 64, 6, 7, table_mb_ptype + 1, 2, 1, table_mb_ptype, 2, 1, ptype2mb_type.U8(), 2, 2, 0);
+        ff_vlc_init_table_sparse(ff_mb_btype_vlc, 64, 6, 11, table_mb_btype + 1, 2, 1, table_mb_btype, 2, 1, btype2mb_type.U8(), 2, 2, 0);
         ff_init_2d_vlc_rl(ff_mpeg1_vlc_table, ff_mpeg1_rl_vlc, ff_mpeg12_run, ff_mpeg12_level.U8(), 111, 680u, 0);
         ff_init_2d_vlc_rl(ff_mpeg2_vlc_table, ff_mpeg2_rl_vlc, ff_mpeg12_run, ff_mpeg12_level.U8(), 111, 674u, 0);
     }

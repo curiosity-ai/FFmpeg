@@ -243,7 +243,7 @@ public sealed class CEncoder : Encoder
         c.bit_rate = _audio ? 128000 : 200000;
         if (o.BitExact) c.flags |= 1 << 23;
         if (!codec.defaults.IsNull)
-            for (int i = 0; i < codec.defaults.A.Length && !codec.defaults[i].key is null; i++) Generic(codec.defaults[i].key!, codec.defaults[i].value!);
+            for (int i = 0; i < codec.defaults.A.Length && codec.defaults[i].key is not null; i++) Generic(codec.defaults[i].key!, codec.defaults[i].value!);
         if (par.BitRate > 0) c.bit_rate = par.BitRate;
         foreach (var (k, v) in o) Generic(k, v);
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();

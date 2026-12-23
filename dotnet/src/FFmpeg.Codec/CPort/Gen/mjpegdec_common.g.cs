@@ -8,7 +8,7 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Dsp
 {
-    public int ff_mjpeg_build_vlc(VLC vlc, PU8 bits_table, PU8 val_table, int is_ac, PU8 logctx)
+    public int ff_mjpeg_build_vlc(VLC vlc, PU8 bits_table, PU8 val_table, int is_ac, object logctx)
     {
         PU8 huff_size = ff_mjpeg_build_vlc_huff_size;
         PU16 huff_sym = ff_mjpeg_build_vlc_huff_sym;

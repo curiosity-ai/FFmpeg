@@ -23,6 +23,7 @@ public partial class Mscc : Dsp
     public const int SEEK_SET = 0;
     private GetByteContext decode_frame_gb = new GetByteContext();
     private PutByteContext decode_frame_pb = new PutByteContext();
+    private PU8 decode_frame_start = PU8.New(1);
 
     public int rle_uncompress(AVCodecContext avctx, GetByteContext gb, PutByteContext pb)
     {
@@ -165,8 +166,9 @@ public partial class Mscc : Dsp
         zstream.avail_out = s.decomp_size;
         if ((uint)avctx.codec_id == (uint)AV_CODEC_ID_MSCC)
         {
-            byte start = (byte)(avpkt.data[2] ^ avpkt.data.V);
-            zstream.next_in = PU8.Dup(&start, 1);
+            PU8 start = decode_frame_start;
+            start.Init([(byte)(avpkt.data[2] ^ avpkt.data.V)]);
+            zstream.next_in = start;
             zstream.avail_in = 1u;
             ret = inflate(zstream, 0);
             if (ret != 0 || zstream.avail_in != 0u)

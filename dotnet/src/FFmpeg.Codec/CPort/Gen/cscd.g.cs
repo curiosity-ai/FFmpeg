@@ -83,7 +83,7 @@ public partial class CamStudio : Dsp
             case 1:
                 {
                     ulong dlen = c.decomp_size;
-                    if (uncompress(c.decomp_buf, ref dlen, ref buf[2], (ulong)(buf_size - 2)) != 0 || dlen != c.decomp_size && dlen != c.decomp_size - (uint)bugdelta)
+                    if (uncompress(c.decomp_buf, ref dlen, buf + 2, (ulong)(buf_size - 2)) != 0 || dlen != c.decomp_size && dlen != c.decomp_size - (uint)bugdelta)
                     {
                         return AVERROR_INVALIDDATA;
                     }

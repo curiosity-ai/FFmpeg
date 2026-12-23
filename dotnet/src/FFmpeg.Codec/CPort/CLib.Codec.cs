@@ -319,7 +319,13 @@ public abstract partial class CLib
     public static int av_new_packet(AVPacket p, int size)
     {
         if (size < 0 || size >= int.MaxValue - 64) return -22;
-        p.data = PU8.Alloc(size);
+        if (p.Spare is not null && p.data.IsNull)
+        {
+            if (p.Spare.Length < size + 64) p.Spare = new byte[size + size / 4 + 1024];
+            p.data = new(p.Spare);
+            p.data.A.AsSpan(0, size + 64).Clear();
+        }
+        else p.data = PU8.Alloc(size);
         p.size = size;
         return 0;
     }

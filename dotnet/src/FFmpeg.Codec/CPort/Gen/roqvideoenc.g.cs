@@ -618,21 +618,21 @@ public partial class RoqEnc : Dsp
         SPtr<PU8> outp = enc.out_buf;
         if (tempData.numCB2 != 0)
         {
-            bytestream_put_le16(outp, 4098u);
-            bytestream_put_le32(outp, (uint)(tempData.numCB2 * 6 + tempData.numCB4 * 4));
-            bytestream_put_byte(outp, (uint)tempData.numCB4);
-            bytestream_put_byte(outp, (uint)tempData.numCB2);
+            bytestream_put_le16(ref outp.V, 4098u);
+            bytestream_put_le32(ref outp.V, (uint)(tempData.numCB2 * 6 + tempData.numCB4 * 4));
+            bytestream_put_byte(ref outp.V, (uint)tempData.numCB4);
+            bytestream_put_byte(ref outp.V, (uint)tempData.numCB2);
             for (i = 0; i < tempData.numCB2; i++)
             {
-                bytestream_put_buffer(outp, roq.cb2x2[tempData.f2i2[i]].y, 4u);
-                bytestream_put_byte(outp, roq.cb2x2[tempData.f2i2[i]].u);
-                bytestream_put_byte(outp, roq.cb2x2[tempData.f2i2[i]].v);
+                bytestream_put_buffer(ref outp.V, roq.cb2x2[tempData.f2i2[i]].y, 4u);
+                bytestream_put_byte(ref outp.V, roq.cb2x2[tempData.f2i2[i]].u);
+                bytestream_put_byte(ref outp.V, roq.cb2x2[tempData.f2i2[i]].v);
             }
             for (i = 0; i < tempData.numCB4; i++)
             {
                 for (j = 0; j < 4; j++)
                 {
-                    bytestream_put_byte(outp, (uint)tempData.i2f2[roq.cb4x4[tempData.f2i4[i]].idx[j]]);
+                    bytestream_put_byte(ref outp.V, (uint)tempData.i2f2[roq.cb4x4[tempData.f2i4[i]].idx[j]]);
                 }
             }
         }
@@ -653,8 +653,8 @@ public partial class RoqEnc : Dsp
         s.typeSpoolLength += 2;
         if (s.typeSpoolLength == 16)
         {
-            bytestream_put_le16(s.pout, (uint)s.typeSpool);
-            bytestream_put_buffer(s.pout, s.argumentSpool, (uint)(s.args - s.argumentSpool));
+            bytestream_put_le16(ref s.pout.V, (uint)s.typeSpool);
+            bytestream_put_buffer(ref s.pout.V, s.argumentSpool, (uint)(s.args - s.argumentSpool));
             s.typeSpoolLength = 0;
             s.typeSpool = 0;
             s.args = s.argumentSpool;

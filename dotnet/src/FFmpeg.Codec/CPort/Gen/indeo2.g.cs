@@ -274,7 +274,7 @@ public partial class Indeo2 : Dsp
 
     public void ir2_init_static()
     {
-        ff_vlc_init_table_from_lengths(ir2_vlc, 16384, CODE_VLC_BITS, 143, ref ir2_tab[1], 2, ref ir2_tab.V, 2, 1, 0, 8);
+        ff_vlc_init_table_from_lengths(ir2_vlc, 16384, CODE_VLC_BITS, 143, (ir2_tab + 1).S8(), 2, ir2_tab, 2, 1, 0, 8);
     }
 
     public static readonly PU8 ir2_tab = PU8.Of([

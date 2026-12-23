@@ -293,7 +293,7 @@ public partial class VmdVideo : Dsp
                             {
                                 return AVERROR_INVALIDDATA;
                             }
-                            bytestream2_get_bufferu(gb, ref dp[ofs], len);
+                            bytestream2_get_bufferu(gb, dp + ofs, len);
                             ofs += len;
                         }
                         else
@@ -350,7 +350,7 @@ public partial class VmdVideo : Dsp
                                 {
                                     return AVERROR_INVALIDDATA;
                                 }
-                                bytestream2_get_buffer(gb, ref dp[ofs], len);
+                                bytestream2_get_buffer(gb, dp + ofs, len);
                                 ofs += len;
                             }
                         }

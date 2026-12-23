@@ -69,7 +69,7 @@ public partial class Fraps : Dsp
             nodes[i].count = bytestream_get_le32(ref src);
         }
         size -= 1024;
-        if ((ret = ff_huff_build_tree(s.avctx, vlc, 256, VLC_BITS, nodes.Obj, huff_cmp, 2)) < 0)
+        if ((ret = ff_huff_build_tree(s.avctx, vlc, 256, VLC_BITS, nodes, huff_cmp, 2)) < 0)
         {
             return ret;
         }

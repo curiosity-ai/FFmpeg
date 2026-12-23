@@ -779,7 +779,7 @@ public partial class Flic : Dsp
                     {
                         for (y_ptr = 0L; check_pixel_ptr(y_ptr, s.avctx.width, pixel_lo, pixel_hi) == 0; y_ptr += s.frame.linesize.V)
                         {
-                            bytestream2_get_buffer(g2, ref pixels[(int)y_ptr], (uint)s.avctx.width);
+                            bytestream2_get_buffer(g2, pixels + (int)y_ptr, (uint)s.avctx.width);
                             if ((s.avctx.width & 3) != 0)
                             {
                                 bytestream2_skip(g2, (uint)(4 - (s.avctx.width & 3)));

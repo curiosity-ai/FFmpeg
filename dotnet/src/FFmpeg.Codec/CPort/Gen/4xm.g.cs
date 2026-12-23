@@ -163,7 +163,7 @@ public partial class FourXm : Dsp
         {
             for (j = 0; j < 4; j++)
             {
-                ff_vlc_init_table_sparse(block_type_vlc + (i * 128 + j * 32), 32, BLOCK_TYPE_VLC_BITS, 7, ref block_type_tab[i * 64 + j * 16 + 1], 2, 1, ref block_type_tab[i * 64 + j * 16], 2, 1, default, 0, 0, 0);
+                ff_vlc_init_table_sparse(block_type_vlc + (i * 128 + j * 32), 32, BLOCK_TYPE_VLC_BITS, 7, block_type_tab + (i * 64 + j * 16 + 1), 2, 1, block_type_tab + (i * 64 + j * 16), 2, 1, default, 0, 0, 0);
             }
         }
     }
@@ -480,7 +480,7 @@ public partial class FourXm : Dsp
         {
             val = get_xbits(f.gb, val);
         }
-        val = val * dequant_table.V + f.last_dc;
+        val = val * dequant_table[0] + f.last_dc;
         f.last_dc = block.V = (short)val;
         // AC coefs
         i = 1;
