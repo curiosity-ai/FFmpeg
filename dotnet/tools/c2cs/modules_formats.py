@@ -53,3 +53,5 @@ patch_ = {'av_fast_realloc(pc->buffer, &pc->buffer_size,': 'dirac_grow(pc->buffe
 MODULES['Parse_dirac']['patch'] = patch_
 patch('s337m', p={'void *avc': 'void *log_ctx', '(avc)': '(log_ctx)', '(avc,': '(log_ctx,'})
 patch('amvenc', p={'ffformatcontext(s)->pkt': 'av_packet_alloc()'})
+# do not allocate gigabytes for a damaged size
+patch('icodec', p={'if ((ret = av_new_packet(pkt, 14 + image->size)) < 0)': 'if (avio_size(pb) >= 0 && image->size > avio_size(pb) - avio_tell(pb))\n            return AVERROR_INVALIDDATA;\n        if ((ret = av_new_packet(pkt, 14 + image->size)) < 0)'})

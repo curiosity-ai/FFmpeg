@@ -191,6 +191,10 @@ public partial class Fmt_icodec : SmallBase
         else
         {
             PU8 buf = default;
+            if (avio_size(pb) >= 0L && image.size > avio_size(pb) - avio_tell(pb))
+            {
+                return AVERROR_INVALIDDATA;
+            }
             if ((ret = av_new_packet(pkt, 14 + image.size)) < 0)
             {
                 return ret;
