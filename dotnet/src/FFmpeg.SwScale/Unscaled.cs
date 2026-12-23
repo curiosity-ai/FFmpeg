@@ -400,6 +400,12 @@ internal sealed class Unscaled
             return;
         }
         var o = _yuv2rgb!;
+        if (o.TakesBytes)
+        {
+            for (int y = 0; y < _h; y++)
+                o.WriteBytes(dst.Data(0)[(y * dst.Stride(0))..], y, src.Row(0, y, _w), src.Row(1, (y >> 1) * cstep, cw), src.Row(2, (y >> 1) * cstep, cw));
+            return;
+        }
         ReadOnlySpan<int> zero = [0];
         ReadOnlySpan<short> one = [4096];
         for (int y = 0; y < _h; y++)

@@ -1,5 +1,7 @@
 // Port of libavfilter/af_volume.c and af_afade.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -168,11 +170,57 @@ public sealed class AFadeFilter : Filter
         {
             var gains = Graph.Scratch(n);
             long start = _out ? unchecked(end - cur) : cur - _start;
-            for (int i = 0; i < n; i++) gains[i] = Gain(_curve, _out ? start - i : start + i, _count, _silence, _unity);
+            int i = _curve == 0 ? LinearGains(gains, start, _out ? -1 : 1) : 0;
+            for (; i < n; i++) gains[i] = Gain(_curve, _out ? start - i : start + i, _count, _silence, _unity);
             Apply(d, f, gains, 0);
         }
         if (!same) { Graph.Recycle(f); f = d; }
         Send(0, f);
+    }
+
+    /// <summary>Gain() of the default curve, four at a time; returns the number done.</summary>
+    private int LinearGains(Span<double> gains, long start, int dir)
+    {
+        if (Math.Abs((double)start) > 1L << 50) return 0;
+        var (step, range, silence, span) = (Vector256.Create(0.0, dir, 2 * dir, 3 * dir), Vector256.Create((double)_count), Vector256.Create(_silence), Vector256.Create(_unity - _silence));
+        int i = 0;
+        for (; i <= gains.Length - 4; i += 4)
+        {
+            var g = Vector256.Clamp((Vector256.Create((double)(start + (long)dir * i)) + step) / range, Vector256<double>.Zero, Vector256<double>.One);
+            (silence + span * g).CopyTo(gains.Slice(i));
+        }
+        return i;
+    }
+
+    /// <summary>Gains for mono or stereo float and 16-bit samples, eight samples at a time; returns the number of gains used.</summary>
+    private static int ApplyVector<T>(Span<byte> d, ReadOnlySpan<byte> s, int group, ReadOnlySpan<double> gains) where T : struct, ISample
+    {
+        if (!Avx2.IsSupported || group > 2 || typeof(T) != typeof(SampleFlt) && typeof(T) != typeof(SampleS16)) return 0;
+        int step = 8 / group, i = 0;
+        for (; i <= gains.Length - step; i += step)
+        {
+            Vector256<double> a = Vector256.Create(gains.Slice(i, 4)), b;
+            if (group == 1) b = Vector256.Create(gains.Slice(i + 4, 4));
+            else (a, b) = (Avx2.Permute4x64(a, 0x50), Avx2.Permute4x64(a, 0xFA));
+            if (typeof(T) == typeof(SampleFlt))
+            {
+                var v = Vector256.Create(s.Slice(0, 32)).AsSingle();
+                Vector256.Narrow(Vector256.WidenLower(v) * a, Vector256.WidenUpper(v) * b).AsByte().CopyTo(d);
+                s = s.Slice(32);
+                d = d.Slice(32);
+            }
+            else
+            {
+                // gains are at most 1: the products stay in range and are truncated like in C
+                var v = Avx2.ConvertToVector256Int32(Vector128.Create(s.Slice(0, 16)).AsInt16());
+                var lo = Avx.ConvertToVector128Int32WithTruncation(Avx.ConvertToVector256Double(v.GetLower()) * a);
+                var hi = Avx.ConvertToVector128Int32WithTruncation(Avx.ConvertToVector256Double(v.GetUpper()) * b);
+                Sse2.PackSignedSaturate(lo, hi).AsByte().CopyTo(d);
+                s = s.Slice(16);
+                d = d.Slice(16);
+            }
+        }
+        return i;
     }
 
     /// <summary>Multiplies with per-sample gains, or with <paramref name="gain"/> when there are none.</summary>
@@ -197,8 +245,8 @@ public sealed class AFadeFilter : Filter
             for (int i = 0; i + T.Size <= s.Length; i += T.Size) T.Store(d[i..], T.Load(s[i..]) * gain);
             return;
         }
-        int k = 0;
-        foreach (double g in gains)
+        int done = ApplyVector<T>(d, s, group, gains), k = done * group * T.Size;
+        foreach (double g in gains[done..])
             for (int c = 0; c < group; c++, k += T.Size) T.Store(d[k..], T.Load(s[k..]) * g);
     }
 

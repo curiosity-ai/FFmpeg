@@ -376,6 +376,36 @@ internal sealed class PackedOutput
 
     // ----- LUT writers (half horizontal chroma) -----
 
+    /// <summary>True when <see cref="WriteBytes"/> can replace Write for unscaled 8-bit rows without alpha.</summary>
+    public bool TakesBytes => _kind == Kind.Lut && !_alpha && (_w & 1) == 0;
+
+    /// <summary>One row of 8-bit 4:2:x samples: the single 4096 tap of the vertical filter returns them unchanged.</summary>
+    public void WriteBytes(Span<byte> row, int y, ReadOnlySpan<byte> luma, ReadOnlySpan<byte> cu, ReadOnlySpan<byte> cv)
+    {
+        Widen(luma, _y);
+        Widen(cu, _u);
+        Widen(cv, _v);
+        WriteLut(row, y);
+
+        static void Widen(ReadOnlySpan<byte> s, Span<int> d)
+        {
+            d = d[..s.Length];
+            while (s.Length >= 32)
+            {
+                var (lo, hi) = Vector256.Widen(Vector256.Create(s));
+                var (a, b) = Vector256.Widen(lo);
+                a.AsInt32().CopyTo(d);
+                b.AsInt32().CopyTo(d.Slice(8));
+                (a, b) = Vector256.Widen(hi);
+                a.AsInt32().CopyTo(d.Slice(16));
+                b.AsInt32().CopyTo(d.Slice(24));
+                s = s.Slice(32);
+                d = d.Slice(32);
+            }
+            for (int i = 0; i < s.Length; i++) d[i] = s[i];
+        }
+    }
+
     private void WriteLut(Span<byte> row, int y)
     {
         var c = _c!;
@@ -843,7 +873,29 @@ internal static class Rgb8Kernel
             x = Vector256.Clamp(x, Vector256<int>.Zero, Vector256.Create(255));
             return Avx2.ShiftLeftLogical(Avx2.ShiftRightLogical((x + _add) * _mul, _shr), _shl);
         }
+
+        public Vector256<int> Pre => _pre;
+        public Low512 Wide() => new(Twice(_max), Twice(_add), Twice(_mul), _shr, _shl);
     }
+
+    /// <summary>Low for 16 values; the caller adds <see cref="Low.Pre"/>.</summary>
+    private readonly struct Low512(Vector512<int> max, Vector512<int> add, Vector512<int> mul, Vector128<int> shr, Vector128<int> shl)
+    {
+        private readonly Vector512<int> _max = max, _add = add, _mul = mul;
+        private readonly Vector128<int> _shr = shr, _shl = shl;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector512<int> Eval(Vector512<int> idx, Vector512<int> cy, Vector512<int> yb)
+        {
+            var x = (Vector512.Min(Vector512.Max(idx, Vector512<int>.Zero), _max) * cy + yb) >> 16;
+            x = Vector512.Min(Vector512.Max(x, Vector512<int>.Zero), Vector512.Create(255)) + _add;
+            // both factors fit in 15 bits
+            return Avx512F.ShiftLeftLogical(Avx512F.ShiftRightLogical(Avx512BW.MultiplyAddAdjacent(x.AsInt16(), _mul.AsInt16()).AsInt32(), _shr), _shl);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<int> Twice(Vector256<int> v) => Vector512.Create(v, v);
 
     /// <summary>8, 12, 15 and 16 bits per pixel, bit-exact with the lookup tables; returns the number of chroma samples done.</summary>
     public static int RunLow(Span<byte> row, ReadOnlySpan<int> ys, ReadOnlySpan<int> us, ReadOnlySpan<int> vs,
@@ -889,10 +941,28 @@ internal static class Rgb8Kernel
         var kG = Vector256.Create(c.YOffs - (int)(c.IncGU >> 9) - (int)(c.IncGV >> 9));
         var v255 = Vector256.Create(255);
         int i = 0;
+        var (zdr, zdg, zdb, zcy, zyb) = (Twice(vdr + lr.Pre + kR), Twice(vdg + lg.Pre + kG), Twice(vdb + lb.Pre + kB), Twice(cy), Twice(yb));
+        var (wr, wg, wb) = (lr.Wide(), lg.Wide(), lb.Wide());
+        var twin = Vector512.Create(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
         for (int x = 0; x <= w - 16; x += 16, i += 8)
         {
             var u = Vector256.Clamp(Vector256.Create(us.Slice(i, 8)), Vector256<int>.Zero, v255);
             var v = Vector256.Clamp(Vector256.Create(vs.Slice(i, 8)), Vector256<int>.Zero, v255);
+            if (Avx512BW.IsSupported)
+            {
+                var yy = Vector512.Create(ys.Slice(x, 16));
+                var cr = Avx512F.PermuteVar16x32(((v * incR) >> 16).ToVector512(), twin);
+                var cg = Avx512F.PermuteVar16x32((((u * incGU) >> 16) + ((v * incGV) >> 16)).ToVector512(), twin);
+                var cb = Avx512F.PermuteVar16x32(((u * incB) >> 16).ToVector512(), twin);
+                var z = wr.Eval(yy + zdr + cr, zcy, zyb) + wg.Eval(yy + zdg + cg, zcy, zyb) + wb.Eval(yy + zdb + cb, zcy, zyb);
+                if (bpp <= 8) Avx512F.ConvertToVector128Byte(z).CopyTo(row.Slice(x));
+                else
+                {
+                    var words = Avx512F.ConvertToVector256Int16(z).AsByte();
+                    (f.BE ? Avx2.Shuffle(words, Pixels.Swap16Mask256) : words).CopyTo(row.Slice(2 * x));
+                }
+                continue;
+            }
             var r = ((v * incR) >> 16) + kR;
             var g = ((u * incGU) >> 16) + ((v * incGV) >> 16) + kG;
             var b = ((u * incB) >> 16) + kB;
