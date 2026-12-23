@@ -22,6 +22,11 @@ public abstract class Parser
     public virtual void Reset() { }
     /// <summary>ff_fetch_timestamp(offset, remove, fuzzy); set by the owner. Parse may call it with an offset relative to its input.</summary>
     public Action<int, bool, bool>? FetchTimestamp { get; set; }
+    /// <summary>The parser reads (and may set) the timestamps below, which then change with every call, not with every frame.</summary>
+    public virtual bool UsesTimestamps => false;
+    /// <summary>pts and last_pts of the context; only valid if UsesTimestamps.</summary>
+    public long Pts { get; set; } = FFConst.NoPts;
+    public long LastPts { get; set; } = FFConst.NoPts;
 
     // Properties of the last returned frame.
     /// <summary>As in C, starts as I (audio and intra-only parsers never change it); set None when the type is unknown.</summary>

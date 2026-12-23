@@ -25,6 +25,7 @@ internal static class Transcoder
         public bool TsUnreliable;
         public InputTimestamps? Times;
         public InputVideo? Video;
+        public SubtitleTrack? Subtitles;
         private long _lastPts = FFConst.NoPts, _lastDuration;
         public long LastDuration => _lastDuration;
 
@@ -62,7 +63,7 @@ internal static class Transcoder
         }
 
         public readonly AudioTimestamps Timestamps = new();
-        public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
+        public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); Subtitles?.Dispose(); }
     }
 
     public static int Run(ToolOptions o)
@@ -216,6 +217,12 @@ internal static class Transcoder
         foreach (var t in tracks)
         {
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
+            if (t.In.Par.CodecType == MediaType.Subtitle)
+            {
+                t.Subtitles = new SubtitleTrack(o, t.In, muxInfo, t.CodecName);
+                t.Out = t.Subtitles.Out;
+                continue;
+            }
             if (t.In.Par.CodecType == MediaType.Video) t.Video = new(t.In);
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
@@ -228,6 +235,12 @@ internal static class Transcoder
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }
             (t.Times ??= new(clock, t.In)).Process(pkt);
+            if (t.Subtitles is not null)
+            {
+                t.Subtitles.Process(pkt, false, p => Write(t, p));
+                pkt.Unref();
+                continue;
+            }
             if (t.Decoder is null)
             {
                 if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
@@ -244,6 +257,7 @@ internal static class Transcoder
         }
         foreach (var t in tracks)
         {
+            if (t.Subtitles is not null) t.Subtitles.Process(pkt, true, p => Write(t, p));
             if (t.Decoder is null) continue;
             try { t.Decoder.SendEof(); }
             catch (FFmpegException e) { errors++; Log.Error($"Error while flushing stream #{t.In.Index}: {e.Message}"); }
@@ -282,9 +296,9 @@ internal static class Transcoder
         var list = new List<Track>();
         void Add(MediaStream s)
         {
-            string? codec = s.Par.CodecType switch { MediaType.Video => o.VideoCodec, MediaType.Audio => o.AudioCodec, _ => o.SubtitleCodec ?? "copy" };
+            string? codec = s.Par.CodecType switch { MediaType.Video => o.VideoCodec, MediaType.Audio => o.AudioCodec, MediaType.Subtitle => o.SubtitleCodec, _ => "copy" };
             if (s.Par.CodecType == MediaType.Video && o.NoVideo || s.Par.CodecType == MediaType.Audio && o.NoAudio || s.Par.CodecType == MediaType.Subtitle && o.NoSubtitle) return;
-            if (codec == "copy" || s.Par.CodecType is MediaType.Video or MediaType.Audio) list.Add(new(s) { CodecName = codec });
+            if (codec == "copy" || s.Par.CodecType is MediaType.Video or MediaType.Audio or MediaType.Subtitle) list.Add(new(s) { CodecName = codec });
         }
         if (o.Maps.Count == 0)
         {
@@ -292,14 +306,14 @@ internal static class Transcoder
             var a = d.Streams.Where(static s => s.Par.CodecType == MediaType.Audio).MaxBy(static s => s.Par.ChannelLayout.Channels + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
             if (v is not null) Add(v);
             if (a is not null) Add(a);
-            if (o.SubtitleCodec is not null && d.Streams.Find(static s => s.Par.CodecType == MediaType.Subtitle) is { } sub) Add(sub);
+            if (SubtitleTrack.SelectDefault(d, mux, o.SubtitleCodecSet) is { } sub) Add(sub);
             return list;
         }
         foreach (var m in o.Maps)
         {
             var parts = m.TrimEnd('?').Split(':');
             IEnumerable<MediaStream> q = d.Streams;
-            int i = 1;
+            int i = int.TryParse(parts[0], out _) ? 1 : 0;
             if (parts.Length > i && parts[i] is "v" or "a" or "s" or "d")
             {
                 var type = parts[i] switch { "v" => MediaType.Video, "a" => MediaType.Audio, "s" => MediaType.Subtitle, _ => MediaType.Data };

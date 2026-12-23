@@ -6,11 +6,17 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Format;
 
-/// <summary>AVBitStreamFilter with at most one output packet per input packet.</summary>
+/// <summary>AVBitStreamFilter.</summary>
 public abstract class PacketFilter
 {
     /// <summary>Changes the packet in place; false when it was kept and nothing comes out yet.</summary>
     public abstract bool Filter(Packet pkt);
+
+    /// <summary>Called after a packet came out: true when the same input gives another one.</summary>
+    public virtual bool Next(Packet pkt) => false;
+
+    /// <summary>Called until false at the end: what was kept.</summary>
+    public virtual bool Flush(Packet pkt) => false;
 }
 
 /// <summary>Removes the ADTS headers and makes the AudioSpecificConfig from the first one.</summary>

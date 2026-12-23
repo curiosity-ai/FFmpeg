@@ -80,7 +80,9 @@ internal sealed class ParserContext(Parser parser)
         if (_fetch)
         {
             _fetch = false;
+            Parser.LastPts = Pts;
             FetchTimestamp(0, false, false);
+            Parser.Pts = Pts;
         }
         int used;
         long index;
@@ -98,6 +100,7 @@ internal sealed class ParserContext(Parser parser)
             if (used == 0 && !frame.IsEmpty) index = Math.Min(0, NextFrameOffset + frame.Length - _curOffset);
         }
         if (UseCodecTimestamps && Parser.CodecPts != FFConst.NoPts) Pts = Parser.CodecPts;
+        if (Parser.UsesTimestamps) (Pts, _fetch) = (Parser.Pts, true);
         if (!frame.IsEmpty)
         {
             FrameOffset = NextFrameOffset;

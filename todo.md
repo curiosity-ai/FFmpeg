@@ -10,7 +10,7 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 
 ## Wave 1
 - [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
-  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
+  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
   - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
 - [x] PCM and ADPCM (decode+encode), WAV/W64/RF64/AIFF/AU/CAF, raw PCM, SwResample; byte-identical, 0.3-1.6x C
@@ -88,7 +88,12 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [ ] Packet discard flag is ignored by the H.264 decoder (untested)
 - [ ] `BitReader.Skip` corrupts its state on negative counts
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
-- [ ] Subtitles, ffprobe equivalent
+- [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
+  - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
+  - Deliberate size limits on damaged DVD/DVB subtitles that C does not have
+- [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
+  - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
+- [ ] ffprobe equivalent
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...), remaining codecs.
