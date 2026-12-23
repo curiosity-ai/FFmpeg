@@ -53,9 +53,21 @@ internal sealed class MuxQueue : IDisposable
         if (s.Filter is not null)
         {
             int index = p.StreamIndex;
-            if (!s.Filter.Filter(p)) return;
-            (p.StreamIndex, p.TimeBase) = (index, s.Stream.TimeBase);
+            for (bool more = s.Filter.Filter(p); more; more = s.Filter.Next(p)) WriteFiltered(s, p, index);
+            return;
         }
+        WriteCommon(s, p);
+    }
+
+    private void WriteFiltered(State s, Packet p, int index)
+    {
+        (p.StreamIndex, p.TimeBase) = (index, s.Stream.TimeBase);
+        WriteCommon(s, p);
+    }
+
+    /// <summary>write_packet_common.</summary>
+    private void WriteCommon(State s, Packet p)
+    {
         GuessDuration(s.Stream, p);
         ComputeDts(s, p);
         if (_interleaved <= 1)
@@ -72,6 +84,9 @@ internal sealed class MuxQueue : IDisposable
 
     public void Flush()
     {
+        using var p = new Packet();
+        for (int i = 0; i < _st.Length; i++)
+            while (_st[i].Filter?.Flush(p) == true) WriteFiltered(_st[i], p, i);
         while (Array.Exists(_st, static s => s.Queue.Count > 0)) WriteFirst();
     }
 

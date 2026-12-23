@@ -16,6 +16,7 @@ public static class Program
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "list") return ComponentList.Run(args.AsSpan(1));
             if (args.Length > 0 && args[0] == "probe")
             {
                 using var stdout = Console.OpenStandardOutput();
@@ -26,6 +27,8 @@ public static class Program
                 LavfiDemuxer.Register();
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
                 foreach (var e in CodecRegistry.Encoders) Console.WriteLine($"E {e.Name}");
+                foreach (var d in SubtitleRegistry.Decoders) Console.WriteLine($"D {d.Name}");
+                foreach (var e in SubtitleRegistry.Encoders) Console.WriteLine($"E {e.Name}");
                 foreach (var f in FormatRegistry.Demuxers) Console.WriteLine($"< {f.Name}");
                 foreach (var f in FormatRegistry.Muxers) Console.WriteLine($"> {f.Name}");
                 return 0;
@@ -52,11 +55,11 @@ public sealed class ToolOptions
     public string? InputFormat, OutputFormat;
     public CodecOptions InputOptions = [], OutputOptions = [];
     public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
-    public string? InputVideoCodec, InputAudioCodec;
+    public string? InputVideoCodec, InputAudioCodec, InputSubtitleCodec;
     /// <summary>key=value of the -metadata options.</summary>
     public readonly List<string> Metadata = [];
     public List<string> Maps = [];
-    public bool NoVideo, NoAudio, NoSubtitle, CopyInitialNonKeyFrames;
+    public bool NoVideo, NoAudio, NoSubtitle, SubtitleCodecSet, CopyInitialNonKeyFrames;
     public PixelFormat PixelFormat = PixelFormat.None;
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate, Channels;
@@ -91,7 +94,8 @@ public sealed class ToolOptions
                 case "-c" or "-codec": o.VideoCodec = o.AudioCodec = o.SubtitleCodec = Next(a); break;
                 case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else opts["video_codec"] = o.InputVideoCodec = Next(a); break;
                 case "-c:a" or "-acodec": if (afterInput) o.AudioCodec = Next(a); else o.InputAudioCodec = Next(a); break;
-                case "-c:s" or "-scodec": o.SubtitleCodec = Next(a); break;
+                case "-c:s" or "-scodec": if (afterInput) (o.SubtitleCodec, o.SubtitleCodecSet) = (Next(a), true); else o.InputSubtitleCodec = Next(a); break;
+                case "-fix_sub_duration": opts["fix_sub_duration"] = "1"; break;
                 case "-pix_fmt":
                     if (afterInput) o.PixelFormat = PixelFormats.FromName(Next(a)); else opts["pixel_format"] = Next(a);
                     break;

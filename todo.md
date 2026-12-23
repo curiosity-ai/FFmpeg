@@ -2,6 +2,16 @@
 
 Legend: [x] done and validated against the reference · [~] partial (see note) · [ ] not started
 
+## Definition of finished
+`dotnet/tools/coverage.sh -m` lists the components of the C build that the port lacks. At the start of wave 3: decoders 114 of 516,
+encoders 63 of 177, demuxers 106 of 374, muxers 81 of 193, filters 51 of 477 (a few are only named differently).
+Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
+measured with a ratio of at most 2.0.
+
+## Speed targets
+`dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
+Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machine, and once without AVX-512.
+
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary
@@ -10,7 +20,7 @@ Legend: [x] done and validated against the reference · [~] partial (see note) �
 
 ## Wave 1
 - [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
-  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
+  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
   - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
 - [x] PCM and ADPCM (decode+encode), WAV/W64/RF64/AIFF/AU/CAF, raw PCM, SwResample; byte-identical, 0.3-1.6x C
@@ -88,7 +98,12 @@ Legend: [x] done and validated against the reference · [~] partial (see note) �
 - [ ] Packet discard flag is ignored by the H.264 decoder (untested)
 - [ ] `BitReader.Skip` corrupts its state on negative counts
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
-- [ ] Subtitles, ffprobe equivalent
+- [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
+  - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
+  - Deliberate size limits on damaged DVD/DVB subtitles that C does not have
+- [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
+  - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
+- [ ] ffprobe equivalent
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...), remaining codecs.
