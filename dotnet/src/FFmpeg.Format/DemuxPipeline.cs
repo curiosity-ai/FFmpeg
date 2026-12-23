@@ -546,6 +546,7 @@ public abstract partial class Demuxer
             if (p.SampleRate > 0) c.SampleRate = p.SampleRate;
             if (p.ChannelLayout.Channels > 0) c.ChannelLayout = p.ChannelLayout;
             if (p.FrameSize > 0) c.FrameSize = p.FrameSize;
+            c.AudioServiceType = p.AudioServiceType;
             if (p.SampleFormat != SampleFormat.None && c.SampleFormat == SampleFormat.None) c.SampleFormat = p.SampleFormat;
             if (p.BitsPerRawSample > 0 && c.BitsPerRawSample == 0) c.BitsPerRawSample = p.BitsPerRawSample;
             return;
