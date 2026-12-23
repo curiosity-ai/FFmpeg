@@ -45,6 +45,7 @@ internal sealed class SubtitleTrack : IDisposable
             throw FFmpegException.InvalidArgument("Subtitle encoding currently only possible from text to text or bitmap to bitmap");
         _codec = enc.Id;
         _fixDuration = o.InputOptions.ContainsKey("fix_sub_duration");
+        if (dec.Id == CodecId.Dvb_subtitle) o.InputOptions.TryAdd("compute_edt", "1");
         _decoder = dec.Create(input.Par, o.InputOptions);
         _decoder.PacketTimeBase = input.TimeBase;
         var par = new CodecParameters { CodecType = MediaType.Subtitle, CodecId = enc.Id, Width = input.Par.Width, Height = input.Par.Height };
@@ -92,6 +93,7 @@ internal sealed class SubtitleTrack : IDisposable
     /// <summary>do_subtitle_out.</summary>
     private void Encode(Subtitle sub, Action<Packet> write)
     {
+        if (sub.Rects.Count == 0) return; // only ends the previous one
         if (sub.Pts == FFConst.NoPts)
         {
             Log.Error("Subtitle packets must have a pts");
@@ -99,13 +101,13 @@ internal sealed class SubtitleTrack : IDisposable
         }
         // DVB subtitles need one packet to draw them and one to clear them
         bool dvb = _codec == CodecId.Dvb_subtitle, ass = _codec == CodecId.Ass;
-        int n = dvb ? 2 : ass ? Math.Max(sub.Rects.Count, 1) : 1;
+        int n = dvb ? 2 : ass ? sub.Rects.Count : 1;
         for (int i = 0; i < n; i++)
         {
             _part.Clear();
             (_part.IsText, _part.EndDisplayTime) = (sub.IsText, sub.EndDisplayTime - sub.StartDisplayTime);
             _part.Pts = sub.Pts + MathUtil.RescaleQ(sub.StartDisplayTime, s_ms, s_us);
-            if (ass && sub.Rects.Count > 0) _part.Rects.Add(sub.Rects[i]);
+            if (ass) _part.Rects.Add(sub.Rects[i]);
             else if (!dvb || i == 0) _part.Rects.AddRange(sub.Rects);
             _out.CopyFrom(_encoder.Encode(_part));
             _out.Pts = sub.Pts;

@@ -313,7 +313,7 @@ internal static class Transcoder
         {
             var parts = m.TrimEnd('?').Split(':');
             IEnumerable<MediaStream> q = d.Streams;
-            int i = 1;
+            int i = int.TryParse(parts[0], out _) ? 1 : 0;
             if (parts.Length > i && parts[i] is "v" or "a" or "s" or "d")
             {
                 var type = parts[i] switch { "v" => MediaType.Video, "a" => MediaType.Audio, "s" => MediaType.Subtitle, _ => MediaType.Data };

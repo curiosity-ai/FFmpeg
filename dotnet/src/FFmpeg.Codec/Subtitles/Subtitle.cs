@@ -10,7 +10,8 @@ public enum SubtitleType { None, Bitmap, Text, Ass }
 public sealed class SubtitleRect
 {
     public SubtitleType Type;
-    public int X, Y, W, H, NbColors, LineSize;
+    public int X, Y, W, H, NbColors;
+    /// <summary>W * H colour indices without padding.</summary>
     public byte[] Data = [];
     /// <summary>256 ARGB entries.</summary>
     public uint[] Palette = [];
