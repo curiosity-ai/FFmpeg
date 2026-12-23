@@ -1,4 +1,4 @@
-// Port of libavcodec/vp8_parser.c and libavcodec/vp9_parser.c (LGPL-2.1-or-later).
+// Port of libavcodec/vp8_parser.c, vp9_parser.c and vp3_parser.c (LGPL-2.1-or-later).
 namespace FFmpeg.Codec.Vpx
 {
     /// <summary>One VP8 frame per packet; reads the key flag, profile and size.</summary>
@@ -50,16 +50,42 @@ namespace FFmpeg.Codec.Vpx
             PictureType = IsKey.Value ? Util.PictureType.I : Util.PictureType.P;
         }
     }
+
+    /// <summary>One frame per packet; reads the picture type.</summary>
+    internal sealed class Vp3Parser(int interFlag) : Parser
+    {
+        public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
+        {
+            ParseComplete(frame = input);
+            return input.Length;
+        }
+
+        public override void ParseComplete(ReadOnlySpan<byte> d)
+        {
+            if (!d.IsEmpty) PictureType = (d[0] & interFlag) != 0 ? Util.PictureType.P : Util.PictureType.I;
+        }
+    }
 }
 
 namespace FFmpeg.Codec
 {
     internal static partial class Registration
     {
+        static partial void RegisterVpx()
+        {
+            CodecRegistry.Add(new DecoderInfo("vp7", CodecId.Vp7, static (p, o) => new Vpx.Vp8Decoder(p, o, vp7: true)));
+            CodecRegistry.Add(new DecoderInfo("vp8", CodecId.Vp8, static (p, o) => new Vpx.Vp8Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("vp9", CodecId.Vp9, static (p, o) => new Vpx.Vp9Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("vp3", CodecId.Vp3, static (p, o) => new Vpx.Vp3Decoder(p, o, theora: false)));
+            CodecRegistry.Add(new DecoderInfo("theora", CodecId.Theora, static (p, o) => new Vpx.Vp3Decoder(p, o, theora: true)));
+        }
+
         static partial void ParseVpx()
         {
             ParserRegistry.Add(CodecId.Vp8, static () => new Vpx.Vp8Parser());
             ParserRegistry.Add(CodecId.Vp9, static () => new Vpx.Vp9Parser());
+            ParserRegistry.Add(CodecId.Vp3, static () => new Vpx.Vp3Parser(0x80));
+            ParserRegistry.Add(CodecId.Theora, static () => new Vpx.Vp3Parser(0x40));
         }
     }
 }

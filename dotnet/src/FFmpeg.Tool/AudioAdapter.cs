@@ -12,6 +12,7 @@ internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout 
     private readonly Stack<Frame> _free = new();
     private ResampleFilter? _filter;
     private (SampleFormat, int, ChannelLayout) _from;
+    private DownmixInfo? _downmix;
 
     /// <summary>True when frames in this format need no filter (the C filter graph is "meta").</summary>
     public bool IsPassThrough(Frame f) => !force && f.SampleFormat == format && f.SampleRate == rate && f.ChannelLayout == layout;
@@ -116,15 +117,28 @@ internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout 
             return;
         }
         var from = (f.SampleFormat, f.SampleRate, f.ChannelLayout);
-        if (_filter is null || _from != from)
+        var downmix = DownmixInfo.From(f.SideData);
+        if (_filter is null || _from != from || _downmix != downmix)
         {
             SendEof(output); // parameters changed: the C tool drains the old graph and configures a new one
-            _filter = IsPassThrough(f) ? null : new(new(f.ChannelLayout, f.SampleFormat, f.SampleRate, layout, format, rate, options), _free);
-            _from = from;
+            _filter = IsPassThrough(f) ? null : new(new(f.ChannelLayout, f.SampleFormat, f.SampleRate, layout, format, rate, WithDownmix(downmix)), _free);
+            (_from, _downmix) = (from, downmix);
             if (_filter is null) { Send(f, output); return; }
         }
         _filter.Send(f, new(1, f.SampleRate), output);
         f.Unref();
+    }
+
+    /// <summary>The mix levels of the source, as config_output of af_aresample.c applies them.</summary>
+    private ResamplerOptions WithDownmix(DownmixInfo? info)
+    {
+        if (info is not { } d) return options;
+        bool stereo = layout == ChannelLayout.Stereo, ltrt = stereo && d.Preferred is (DownmixType.LtRt or DownmixType.ProLogic2);
+        return options with
+        {
+            CenterMixLevel = (float)(ltrt ? d.CenterLtRt : d.Center), SurroundMixLevel = (float)(ltrt ? d.SurroundLtRt : d.Surround), LfeMixLevel = (float)d.Lfe,
+            MatrixEncoding = !ltrt ? MatrixEncoding.None : d.Preferred == DownmixType.LtRt ? MatrixEncoding.Dolby : MatrixEncoding.DolbyProLogic2,
+        };
     }
 
     public void SendEof(Queue<Frame> output) => _filter?.SendEof(output);

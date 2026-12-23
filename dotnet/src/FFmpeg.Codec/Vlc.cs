@@ -27,13 +27,36 @@ public sealed class Vlc
     }
 
     /// <summary>ff_vlc_init_sparse. Entries with length 0 are skipped. symbols empty means symbol = index.</summary>
-    public static Vlc Create(int bits, ReadOnlySpan<byte> lengths, ReadOnlySpan<uint> codes, ReadOnlySpan<int> symbols = default)
+    /// <param name="littleEndian">VLC_INIT_LE: the first bit of a code is its least significant one; for <see cref="BitReaderLE"/>.</param>
+    public static Vlc Create(int bits, ReadOnlySpan<byte> lengths, ReadOnlySpan<uint> codes, ReadOnlySpan<int> symbols = default, bool littleEndian = false)
     {
         var list = new List<Code>(lengths.Length);
         for (int i = 0; i < lengths.Length; i++)
             if (lengths[i] != 0)
-                list.Add(new(codes[i] << (32 - lengths[i]), lengths[i], symbols.IsEmpty ? i : symbols[i]));
-        return new(bits, list);
+                list.Add(new(littleEndian ? Reverse(codes[i]) : codes[i] << (32 - lengths[i]), lengths[i], symbols.IsEmpty ? i : symbols[i]));
+        var vlc = new Vlc(bits, list);
+        if (littleEndian) vlc.ReverseIndices(0, bits);
+        return vlc;
+    }
+
+    private static uint Reverse(uint v)
+    {
+        v = (v >> 1 & 0x55555555) | (v & 0x55555555) << 1;
+        v = (v >> 2 & 0x33333333) | (v & 0x33333333) << 2;
+        v = (v >> 4 & 0x0f0f0f0f) | (v & 0x0f0f0f0f) << 4;
+        return System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(v);
+    }
+
+    /// <summary>Reorders a table and its subtables for an index whose first bit is the least significant one.</summary>
+    private void ReverseIndices(int offset, int bits)
+    {
+        var t = Table.AsSpan(offset, 1 << bits);
+        for (int i = 0; i < t.Length; i++)
+        {
+            int j = (int)(Reverse((uint)i) >> (32 - bits));
+            if (i < j) (t[i], t[j]) = (t[j], t[i]);
+            if ((sbyte)t[i] < 0) ReverseIndices(t[i] >> 8, -(sbyte)t[i]);
+        }
     }
 
     /// <summary>

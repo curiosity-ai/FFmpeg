@@ -18,14 +18,13 @@ internal static class Transcoder
         public string? CodecName, EncoderName;
         public long Frames;
         public Rational EncTimeBase;
-        /// <summary>The aspect ratio of the container wins over the one of the bitstream.</summary>
-        public Rational SarOverride;
         /// <summary>av_rescale_delta state of stream copied audio.</summary>
         public long RescaleLast = FFConst.NoPts;
         public readonly Queue<Packet> Pending = new();
         /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
         public bool TsUnreliable;
         public InputTimestamps? Times;
+        public InputVideo? Video;
         private long _lastPts = FFConst.NoPts, _lastDuration;
 
         /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
@@ -35,6 +34,15 @@ internal static class Transcoder
             if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;
             _lastDuration = EstimateDuration(f);
             _lastPts = f.Pts;
+            // frames that leave a filter graph without duration get the one of its frame rate
+            if (f.Duration == 0 && GuessFrameRate(In) is { Num: > 0, Den: > 0 } fr) f.Duration = MathUtil.RescaleQ(1, fr.Invert(), In.TimeBase);
+        }
+
+        /// <summary>av_guess_frame_rate, without its case for interlaced codecs.</summary>
+        private static Rational GuessFrameRate(MediaStream st)
+        {
+            Rational fr = st.RealFrameRate, avg = st.AvgFrameRate;
+            return avg is { Num: > 0, Den: > 0 } && fr is { Num: > 0, Den: > 0 } && (double)avg.Num / avg.Den < 70 && (double)fr.Num / fr.Den > 210 ? avg : fr;
         }
 
         /// <summary>video_duration_estimate.</summary>
@@ -171,8 +179,11 @@ internal static class Transcoder
             {
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
-                if (frame.IsVideo) t.FixVideoTimestamp(frame);
-                if (frame.IsVideo && t.SarOverride.Num != 0) frame.SampleAspectRatio = t.SarOverride;
+                if (frame.IsVideo)
+                {
+                    t.FixVideoTimestamp(frame);
+                    t.Video!.Process(frame);
+                }
                 EnsureOutput(t, frame);
                 if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
@@ -188,8 +199,7 @@ internal static class Transcoder
         foreach (var t in tracks)
         {
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
-            if (t.In.SampleAspectRatio.Num != 0) t.In.Par.SampleAspectRatio = t.In.SampleAspectRatio;
-            t.SarOverride = t.In.Par.SampleAspectRatio;
+            if (t.In.Par.CodecType == MediaType.Video) t.Video = new(t.In);
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
             t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;

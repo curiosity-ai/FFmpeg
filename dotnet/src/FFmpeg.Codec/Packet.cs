@@ -176,6 +176,8 @@ public sealed class CodecParameters
     public int SampleRate;
     public int BlockAlign, FrameSize;
     public int InitialPadding, TrailingPadding, SeekPreroll;
+    /// <summary>AVCodecContext.audio_service_type (AVAudioServiceType).</summary>
+    public int AudioServiceType;
 
     public List<SideData> SideData = [];
 

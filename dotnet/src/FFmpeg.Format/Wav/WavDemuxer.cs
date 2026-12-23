@@ -100,6 +100,7 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
                 if (!gotXma2 && !gotFmt)
                 {
                     RiffReader.ReadWavHeader(io, par, size, _rifx);
+                    RequestPcmProbe(st);
                     st.NeedParsing = ParseMode.FullRaw;
                     st.SetTimeBase(1, par.SampleRate);
                 }
@@ -341,8 +342,17 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         }
         if (dataOfs == 0) throw FFmpegException.InvalidData("no data chunk found");
         if (par.SampleRate == 0 && par.CodecId == CodecId.None) throw FFmpegException.InvalidData("no fmt chunk found");
+        RequestPcmProbe(st);
         st.NeedParsing = ParseMode.FullRaw;
         io.Seek(dataOfs);
+    }
+
+    /// <summary>handle_stream_probing: 16-bit PCM may really be AC-3, DTS or MPEG audio.</summary>
+    private static void RequestPcmProbe(MediaStream st)
+    {
+        if (st.Par.CodecId != CodecId.Pcm_s16le) return;
+        RequestCodecProbe(st, 51);
+        st.State.ProbePackets = Math.Min(st.State.ProbePackets, 32);
     }
 
     /// <summary>Size of the next data chunk; -1 at the end of the file.</summary>
