@@ -198,7 +198,7 @@ internal sealed partial class MpvContext
         d._bitBuf = old._bitBuf;
         d.CodecState = old.CodecState;
         d.InitMotionEstBuffers(old);
-        d.Pb = old.Pb;
+        (d.Pb, d.Pb2, d.TexPb) = (old.Pb, old.Pb2, old.TexPb);
         return d;
     }
 

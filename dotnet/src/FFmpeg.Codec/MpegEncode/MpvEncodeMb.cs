@@ -48,11 +48,19 @@ internal sealed partial class MpvContext
     /// <summary>ff_mpv_reallocate_putbitbuffer without a limit.</summary>
     public void EnsureSpace(int bytes = MaxMbBytes)
     {
-        if (Pb.BytesLeft >= bytes) return;
-        long size = Math.Max((long)Pb.Buf.Length * 2, Pb.Pos + (long)bytes * 2);
+        Grow(ref Pb, bytes);
+        if (!PartitionedFrame) return;
+        Grow(ref Pb2, bytes);
+        Grow(ref TexPb, bytes);
+    }
+
+    private static void Grow(ref PutBits pb, int bytes)
+    {
+        if (pb.Buf is null || pb.BytesLeft >= bytes) return;
+        long size = Math.Max((long)pb.Buf.Length * 2, pb.Pos + (long)bytes * 2);
         if (size > int.MaxValue / 8) throw FFmpegException.InvalidArgument("encoded frame too large");
         var b = new byte[size];
-        Pb.Rebase(b, 0, b.Length);
+        pb.Rebase(b, 0, b.Length);
     }
 
     // ---------------------------------------------------------------- transform and quantisation of a macroblock

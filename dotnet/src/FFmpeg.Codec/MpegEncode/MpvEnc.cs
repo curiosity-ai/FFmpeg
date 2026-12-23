@@ -852,6 +852,9 @@ internal abstract partial class MpvEnc : Encoder
         return p;
     }
 
+    /// <summary>reordered_input_picture[i].</summary>
+    protected EncPic? Queued(int i) => i <= MaxBFramesLimit ? _reordered[i] : null;
+
     private void StartFrame()
     {
         var s = Main;
