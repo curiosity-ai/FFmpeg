@@ -37,11 +37,11 @@ namespace FFmpeg.Format.Images
         /// <summary>The &lt;name&gt;_pipe demuxers, in C registration order.</summary>
         public static readonly (string Name, CodecId Id, Func<ReadOnlySpan<byte>, string, int> Probe)[] Pipes =
         [
-            ("bmp", CodecId.Bmp, P(ImageProbes.Bmp)), ("gif", CodecId.Gif, P(ImageProbes.GifPipe)), ("jpeg", CodecId.Mjpeg, P(ImageProbes.Jpeg)),
+            ("bmp", CodecId.Bmp, P(ImageProbes.Bmp)), ("cri", CodecId.Cri, P(ImageProbes.Cri)), ("gem", CodecId.Gem, P(ImageProbes.Gem)), ("gif", CodecId.Gif, P(ImageProbes.GifPipe)), ("jpeg", CodecId.Mjpeg, P(ImageProbes.Jpeg)),
             ("jpegls", CodecId.Jpegls, P(ImageProbes.JpegLs)), ("pam", CodecId.Pam, P(ImageProbes.Pam)), ("pbm", CodecId.Pbm, P(ImageProbes.Pbm)),
             ("pfm", CodecId.Pfm, P(ImageProbes.Pfm)), ("pgm", CodecId.Pgm, ImageProbes.Pgm), ("pgmyuv", CodecId.Pgmyuv, ImageProbes.PgmYuv),
             ("phm", CodecId.Phm, P(ImageProbes.Phm)), ("png", CodecId.Png, P(ImageProbes.Png)), ("ppm", CodecId.Ppm, P(ImageProbes.Ppm)),
-            ("qdraw", CodecId.Qdraw, P(ImageProbes.Qdraw)), ("qoi", CodecId.Qoi, P(ImageProbes.Qoi)), ("tiff", CodecId.Tiff, P(ImageProbes.Tiff)), ("webp", CodecId.Webp, P(ImageProbes.Webp)),
+            ("qdraw", CodecId.Qdraw, P(ImageProbes.Qdraw)), ("qoi", CodecId.Qoi, P(ImageProbes.Qoi)), ("tiff", CodecId.Tiff, P(ImageProbes.Tiff)), ("vbn", CodecId.Vbn, P(ImageProbes.Vbn)), ("webp", CodecId.Webp, P(ImageProbes.Webp)),
         ];
     }
 }

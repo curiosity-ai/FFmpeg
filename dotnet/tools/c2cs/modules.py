@@ -232,6 +232,7 @@ TTY = '"ans,art,asc,diz,ice,nfo,txt,vt"'
 MODULES['Fmt_bintext']['patch'] = {'static const char tty_extensions[31] = ' + TTY + ';': '#define tty_extensions ' + TTY}
 ID3 = 'ff_id3v2_read(s, ID3v2_DEFAULT_MAGIC, &id3v2_extra_meta, size);'
 MODULES['Fmt_iff']['patch'] = {ID3: '#if 0', 'if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3': '#endif\n if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3'}
+MODULES['Fmt_ircam']['patch'] = {'ff_codec_get_id(tags, tag)': 'le ? ff_codec_get_id(ff_codec_ircam_le_tags, tag) : ff_codec_get_id(ff_codec_ircam_be_tags, tag)', 'tags        = ff_codec_ircam_le_tags;': '', 'tags        = ff_codec_ircam_be_tags;': ''}
 MODULES['Fmt_aadec']['src'].insert(0, 'libavutil/tea.c')
 MODULES['Fmt_hxvs']['patch'] = {'ff_add_index_entry(&sti->index_entries,\n                                     &sti->nb_index_entries,\n                                     &sti->index_entries_allocated_size,': 'av_add_index_entry(st,'}
 MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->priv_data);': 's->streams[i]->priv_data = NULL;'}

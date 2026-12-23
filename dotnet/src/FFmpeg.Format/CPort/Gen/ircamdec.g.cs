@@ -59,14 +59,12 @@ public partial class Fmt_ircam
             sample_rate = (uint)lrintf(av_int2float(avio_rl32(s.pb)));
             channels = avio_rl32(s.pb);
             tag = avio_rl32(s.pb);
-            tags = ff_codec_ircam_le_tags.Obj;
         }
         else if (le == 0)
         {
             sample_rate = (uint)lrintf(av_int2float(avio_rb32(s.pb)));
             channels = avio_rb32(s.pb);
             tag = avio_rb32(s.pb);
-            tags = ff_codec_ircam_be_tags.Obj;
         }
         else
         {
@@ -88,7 +86,7 @@ public partial class Fmt_ircam
             return -ENOSYS;
         }
         st.codecpar.sample_rate = (int)sample_rate;
-        st.codecpar.codec_id = ff_codec_get_id(SPtr<AVCodecTag>.One(tags), tag);
+        st.codecpar.codec_id = (int)(le != 0 ? (uint)ff_codec_get_id(ff_codec_ircam_le_tags, tag) : (uint)ff_codec_get_id(ff_codec_ircam_be_tags, tag));
         if ((uint)st.codecpar.codec_id == (uint)AV_CODEC_ID_NONE)
         {
             return AVERROR_INVALIDDATA;
