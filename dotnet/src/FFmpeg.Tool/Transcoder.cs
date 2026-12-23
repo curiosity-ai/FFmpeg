@@ -41,6 +41,8 @@ internal static class Transcoder
             {
                 par = t.In.Par.Clone();
                 tb = t.In.TimeBase;
+                // streamcopy_init
+                if (par.CodecId == CodecId.Mp3 && par.BlockAlign is 1 or 1152 or 576 || par.CodecId == CodecId.Ac3) par.BlockAlign = 0;
             }
             else
             {
@@ -55,7 +57,8 @@ internal static class Transcoder
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata };
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata,
+                Duration = t.In.Duration > 0 ? MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb) : FFConst.NoPts };
         }
 
         void TryHeader(bool force)
@@ -66,8 +69,8 @@ internal static class Transcoder
             {
                 if (t.Out is not { } src) continue;
                 var st = mux.AddStream(src.Par, src.TimeBase);
-                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata) =
-                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata);
+                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
+                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata, src.Duration);
                 t.Out = st;
             }
             mux.WriteHeader();
