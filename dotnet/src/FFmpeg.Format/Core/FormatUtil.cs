@@ -94,6 +94,30 @@ internal static class FormatUtil
         return s;
     }
 
+    /// <summary>avio_get_str with a buffer of bufLen bytes: longer text is cut, but read to its terminator or maxLen. Returns the bytes consumed.</summary>
+    public static long ReadStr(this IOReader io, long maxLen, int bufLen, out string text)
+    {
+        Span<byte> buf = stackalloc byte[Math.Min(bufLen, 1024)];
+        int n = 0;
+        long used = 0;
+        while (used < maxLen)
+        {
+            byte b = io.ReadByte();
+            used++;
+            if (b == 0) break;
+            if (n < buf.Length - 1) buf[n++] = b;
+        }
+        text = Utf8Text.Decode(buf[..n]);
+        return used;
+    }
+
+    /// <summary>A field of a length known from the stream: text, then what is left of the field is skipped.</summary>
+    public static string ReadStrField(this IOReader io, uint len, int bufLen)
+    {
+        io.Skip(len - io.ReadStr(len, bufLen, out string text));
+        return text;
+    }
+
     /// <summary>A field of a fixed size: UTF-8 text up to the first NUL.</summary>
     public static string ReadFixed(this IOReader io, int size)
     {

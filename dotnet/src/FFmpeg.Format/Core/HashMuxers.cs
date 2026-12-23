@@ -50,7 +50,7 @@ public sealed class FrameCrcMuxer : FrameHashBase
     public override void WriteHeader()
     {
         foreach (var st in Streams)
-            if (st.Par.ExtraData.Length > 0)
+            if (st.Par.HasExtraData)
                 IO.WriteUtf8($"#extradata {st.Index}: {st.Par.ExtraData.Length,8}, 0x{Adler32.Update(0, st.Par.ExtraData):x8}\n");
         WriteStreamHeaders();
     }

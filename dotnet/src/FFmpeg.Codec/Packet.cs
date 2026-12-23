@@ -161,6 +161,8 @@ public sealed class CodecParameters
     public uint CodecTag;
     /// <summary>Exact-size extradata (never null; empty when absent). Codecs needing padding must copy.</summary>
     public byte[] ExtraData = [];
+    /// <summary>extradata != NULL: also true for extradata of size 0 that a demuxer read, i.e. any array but the shared empty one.</summary>
+    public bool HasExtraData => !ReferenceEquals(ExtraData, Array.Empty<byte>());
     public long BitRate;
     public int BitsPerCodedSample, BitsPerRawSample;
     public int Profile = -99, Level = -99;
