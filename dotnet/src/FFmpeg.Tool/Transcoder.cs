@@ -58,6 +58,8 @@ internal static class Transcoder
         using var mux = FormatRegistry.CreateMuxer(o.Output, o.OutputFormat, o.OutputOptions);
         var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
         var tracks = SelectStreams(o, demux);
+        foreach (var t in tracks) // guess_input_channel_layout
+            if (t.In.Par is { CodecType: MediaType.Audio, ChannelLayout: { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } }) t.In.Par.ChannelLayout = ChannelLayout.Default(ch);
         foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
         if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
         bool header = false;

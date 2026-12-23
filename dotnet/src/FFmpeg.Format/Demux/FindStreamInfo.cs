@@ -1,5 +1,6 @@
 // Port of avformat_find_stream_info and its helpers from libavformat/demux.c (LGPL-2.1-or-later).
 using FFmpeg.Codec;
+using FFmpeg.Codec.Pcm;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format;
@@ -119,7 +120,7 @@ public abstract partial class Demuxer
 
     /// <summary>AV_CODEC_CAP_CHANNEL_CONF: codecs whose first packet must be decoded even when the container gives all parameters.</summary>
     private static bool ChannelConf(CodecId id) => CodecDescriptors.TryGet(id) is { Type: MediaType.Audio } &&
-        AudioFrameDuration.ExactBitsPerSample(id) == 0 && id is CodecId.Aac or CodecId.Aac_latm or CodecId.Ac3 or CodecId.Eac3 or CodecId.Dts or
+        AudioUtil.ExactBitsPerSample(id) == 0 && id is CodecId.Aac or CodecId.Aac_latm or CodecId.Ac3 or CodecId.Eac3 or CodecId.Dts or
         CodecId.Mp1 or CodecId.Mp2 or CodecId.Mp3 or CodecId.Flac or CodecId.Alac or CodecId.Vorbis or CodecId.Opus or CodecId.Truehd or CodecId.Mlp or
         CodecId.Wavpack or CodecId.Tta or CodecId.Tak or CodecId.Speex or CodecId.Amr_nb or CodecId.Amr_wb or CodecId.Gsm or CodecId.Gsm_ms or
         CodecId.Adpcm_g726 or CodecId.Adpcm_g726le or CodecId.Adpcm_adx or CodecId.Pcm_dvd or CodecId.Pcm_bluray or CodecId.S302m or CodecId.Shorten or
@@ -202,9 +203,9 @@ public abstract partial class Demuxer
             c.CodecId is CodecId.Mpeg2video or CodecId.Gif or CodecId.Hevc or CodecId.H264;
     }
 
-    private static void RfpsAddFrame(MediaStream st, long ts)
+    private protected static void RfpsAddFrame(MediaStream st, long ts)
     {
-        var info = st.State.Info!;
+        var info = st.State.Info ??= new();
         long last = info.LastDts;
         if (ts != FFConst.NoPts && last != FFConst.NoPts && ts > last && unchecked((ulong)ts - (ulong)last) < long.MaxValue)
         {
@@ -245,7 +246,7 @@ public abstract partial class Demuxer
         if (ts != FFConst.NoPts) info.LastDts = ts;
     }
 
-    private void RfpsCalculate()
+    private protected void RfpsCalculate()
     {
         foreach (var st in Streams)
         {
@@ -315,8 +316,9 @@ public abstract partial class Demuxer
     private void InitProbeState(MediaStream st)
     {
         var sti = st.State;
-        if (sti.Info is not null) return;
-        sti.Info = new();
+        if (sti.ProbeInited) return;
+        sti.ProbeInited = true;
+        sti.Info ??= new(); // MOV collects frame rate statistics from its index first
         if (sti.Parser is null && sti.RequestProbe <= 0) CreateParser(st);
         sti.Ctx = st.Par.Clone();
         sti.CodecProps = CodecDescriptors.TryGet(st.Par.CodecId)?.Props ?? 0;
@@ -456,6 +458,7 @@ public abstract partial class Demuxer
             }
             sti.CtxInited = false;
             sti.Info = null;
+            sti.ProbeInited = false;
             CloseDecoder(sti);
         }
     }
@@ -481,7 +484,7 @@ public abstract partial class Demuxer
         var c = sti.Ctx;
         if (c.CodecType == MediaType.Audio)
         {
-            if (c.BitsPerCodedSample == 0) c.BitsPerCodedSample = AudioFrameDuration.BitsPerSample(c.CodecId);
+            if (c.BitsPerCodedSample == 0) c.BitsPerCodedSample = AudioUtil.BitsPerSample(c.CodecId);
             foreach (var sd in st.Par.SideData)
                 if (sd.Type == PacketSideDataType.AudioServiceType && sd.Data.Length > 0)
                     st.Disposition = sd.Data[0] switch
