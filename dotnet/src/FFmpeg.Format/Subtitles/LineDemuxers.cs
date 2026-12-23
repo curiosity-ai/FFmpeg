@@ -133,7 +133,7 @@ internal sealed class SubViewerDemuxer : SubtitleDemuxer
         SkipBom(IO);
         var header = new ByteBuilder();
         bool newEvent = true, headerDone = false;
-        long start = FFConst.NoPts, pos = 0;
+        long start = FFConst.NoPts;
         int duration = -1;
         Span<byte> buf = stackalloc byte[2048];
         while (!IO.Eof)
@@ -156,19 +156,17 @@ internal sealed class SubViewerDemuxer : SubtitleDemuxer
             else if (ReadTimes(line, ref start, ref duration))
             {
                 newEvent = true;
-                pos = IO.Position;
             }
             else if (!line.IsEmpty)
             {
                 if (start == FFConst.NoPts) throw FFmpegException.InvalidData("subviewer: text without time");
                 if (!newEvent) Queue.Insert("\n"u8, true);
                 var e = Queue.Insert(line, !newEvent);
-                // the position is only known for text that directly follows its time line
+                // C forgets the position with every line
                 if (newEvent) (e.Position, e.Pts, e.Duration) = (0, start, duration);
                 newEvent = false;
             }
         }
-        
         Queue.Finish();
     }
 
