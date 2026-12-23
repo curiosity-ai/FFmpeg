@@ -24,6 +24,11 @@ public sealed class Link
 
     /// <summary>Frames that have passed, not counting the one being processed.</summary>
     public long FrameCount;
+    /// <summary>Frames and samples that were sent through the link.</summary>
+    internal long FramesIn, SamplesIn;
+    /// <summary>current_pts_us: time of the frame that the destination took last.</summary>
+    internal long CurrentTime = FFConst.NoPts;
+    internal void SetTime(long pts) { if (pts != FFConst.NoPts) CurrentTime = MathUtil.RescaleQ(pts, TimeBase, Rational.TimeBaseQ); }
     /// <summary>The source has signalled the end; <see cref="EofPts"/> in TimeBase units.</summary>
     public bool Eof;
     public long EofPts = FFConst.NoPts;
@@ -54,10 +59,11 @@ public abstract class Filter : IDisposable
     /// <summary>AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC / _INTERNAL.</summary>
     protected virtual bool GenericTimeline => false;
     protected virtual bool InternalTimeline => false;
+    internal bool IsDisabled => !Enabled;
     /// <summary>For internal timelines: whether 'enable' holds for the current main frame.</summary>
     protected bool Enabled { get; private set; } = true;
     /// <summary>The filter's <see cref="FrameSync"/> evaluates 'enable' when it takes a frame.</summary>
-    protected virtual bool UsesFrameSync => false;
+    protected virtual bool UsesFrameSync => false; // also for filters that evaluate it themselves
     /// <summary>AVFILTER_FLAG_METADATA_ONLY: sample data passes unchanged.</summary>
     protected internal virtual bool MetadataOnly => false;
     /// <summary>AVFILTERPAD_FLAG_NEEDS_WRITABLE.</summary>
@@ -67,6 +73,8 @@ public abstract class Filter : IDisposable
     protected internal virtual void Init() { }
     /// <summary>query_formats: fills the link lists; what is left unset becomes "anything, same on all pads".</summary>
     protected internal virtual void QueryFormats() { }
+    /// <summary>False while <see cref="QueryFormats"/> has to wait for the lists of the inputs (AVERROR(EAGAIN) in C).</summary>
+    protected internal virtual bool FormatsReady => true;
     /// <summary>config_props of an input pad.</summary>
     protected internal virtual void ConfigureInput(Link link) { }
     /// <summary>config_props of an output pad; the defaults were copied from the first input.</summary>
@@ -94,6 +102,32 @@ public abstract class Filter : IDisposable
         _enable = Expr.Parse(s, ["t", "n", "w", "h"]);
     }
 
+    /// <summary>avfilter_process_command; false when the filter does not know the command.</summary>
+    internal bool Command(string cmd, string arg)
+    {
+        if (cmd == "ping") return true;
+        if (cmd == "enable")
+        {
+            ParseEnable(arg);
+            return true;
+        }
+        return OnCommand(cmd, arg);
+    }
+
+    /// <summary>process_command. Default: sets options that may change at run time.</summary>
+    protected virtual bool OnCommand(string cmd, string arg)
+    {
+        if (!Options.SetRuntime(Name, cmd, arg)) return false;
+        OnOptionsChanged();
+        return true;
+    }
+
+    /// <summary>A command has changed an option: read the options again.</summary>
+    protected virtual void OnOptionsChanged() { }
+
+    /// <summary>av_log(ctx, AV_LOG_INFO).</summary>
+    protected void Info(string message) => Log.Write(LogLevel.Info, $"[{Instance} @ 0x0] {message}");
+
     /// <summary>Evaluates 'enable' for a frame of the first input.</summary>
     internal void UpdateEnabled(Link link, Frame f, long count)
     {
@@ -107,6 +141,9 @@ public abstract class Filter : IDisposable
 
     internal void Receive(Link link, Frame f)
     {
+        link.FramesIn++;
+        link.SamplesIn += f.SampleCount;
+        if (this is not ActivateFilter) link.SetTime(f.Pts);
         if (link.DstPad == 0 && !UsesFrameSync) UpdateEnabled(link, f, link.FrameCount);
         if (NeedsWritable) MakeWritable(f);
         if (!Enabled && GenericTimeline) Send(0, f);
@@ -114,7 +151,11 @@ public abstract class Filter : IDisposable
         link.FrameCount++;
     }
 
-    internal void ReceiveEof(Link link, long pts) => OnEof(link.DstPad, pts);
+    internal void ReceiveEof(Link link, long pts)
+    {
+        link.SetTime(pts);
+        OnEof(link.DstPad, pts);
+    }
 
     /// <summary>ff_filter_frame: passes ownership of the frame downstream.</summary>
     protected void Send(int pad, Frame f)
@@ -153,7 +194,12 @@ public abstract class Filter : IDisposable
     protected static long Rescale(long pts, Rational from, Rational to) => pts == FFConst.NoPts || from == to ? pts : MathUtil.RescaleQ(pts, from, to);
 
     /// <summary>ff_get_video_buffer.</summary>
-    protected Frame NewVideo(Link l) => NewVideo(l.PixelFormat, l.Width, l.Height);
+    protected Frame NewVideo(Link l)
+    {
+        var f = NewVideo(l.PixelFormat, l.Width, l.Height);
+        f.SampleAspectRatio = l.Sar;
+        return f;
+    }
     protected Frame NewVideo(PixelFormat fmt, int w, int h)
     {
         var f = Graph.NewFrame();
@@ -201,6 +247,9 @@ public abstract class Filter : IDisposable
         for (int i = 0; i < t.Length; i++) t[i] = (int)formats[i];
         SetFormats(t);
     }
+    /// <summary>ff_set_common_channel_layouts and ff_set_common_samplerates.</summary>
+    protected void SetLayouts(params ReadOnlySpan<ChannelLayout> layouts) => SetCommon(ValueSet<ChannelLayout>.Of(layouts), static (l, s) => l.Layouts ??= s);
+    protected void SetSampleRates(params ReadOnlySpan<int> rates) => SetCommon(ValueSet<int>.Of(rates), static (l, s) => l.SampleRates ??= s);
     internal void SetCommon<TSet>(TSet set, Action<LinkFormats, TSet> assign)
     {
         foreach (var l in Inputs) assign(l!.In, set);
@@ -223,7 +272,11 @@ public abstract class SourceFilter : Filter
     {
         if (_busy || AllOutputsDone) return false;
         _busy = true;
-        try { Produce(); }
+        try
+        {
+            Produce();
+            Graph.RunReady();
+        }
         finally { _busy = false; }
         return true;
     }

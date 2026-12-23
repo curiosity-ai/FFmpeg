@@ -5,7 +5,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Filter;
 
 /// <summary>Option values of one filter instance. The specification lists "name|alias=default" in C option order, separated by blanks.</summary>
-public sealed class FilterOptions
+public sealed partial class FilterOptions
 {
     private readonly Dictionary<string, string> _alias = [];
     private readonly Dictionary<string, string> _values = [];
@@ -78,6 +78,7 @@ public sealed class FilterOptions
     public void Set(string filter, string key, string value)
     {
         if (!_alias.TryGetValue(key, out var name)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Option '{key}' not found in filter '{filter}'");
+        SetNumber(name, value);
         _values[name] = value;
     }
 
