@@ -78,6 +78,24 @@ public class DesktopVideoTests
     [InlineData("lscr/lscr_compr9_short.avi")]
     public void Fate(string sample) => AssertSame(Reference.Fate(sample), "-map 0:v:0 -f framecrc");
 
+    /// <summary>Samples in ASF, copied to Matroska by the reference because ASF has no demuxer here yet.</summary>
+    [Theory]
+    [InlineData("g2m/g2m2.asf")]
+    [InlineData("g2m/g2m3.asf")]
+    [InlineData("g2m/g2m4.asf")]
+    [InlineData("mimic/mimic2-womanloveffmpeg.cam")]
+    [InlineData("mss1/screen_codec.wmv")]
+    [InlineData("mss2/mss2_2.wmv")]
+    [InlineData("mss2/msscreencodec.wmv")]
+    [InlineData("mss2/rle555.wmv")]
+    [InlineData("mss2/rle555s.wmv")]
+    [InlineData("mss2/rlepal.wmv")]
+    [InlineData("mss2/rlepals.wmv")]
+    [InlineData("mts2/ScreenCapture.xesc")]
+    [InlineData("tdsc/tdsc.asf")]
+    public void Asf(string sample) =>
+        AssertSame(Media("desktop-" + Path.GetFileNameWithoutExtension(sample) + ".mkv", $"-i {Reference.Fate(sample)} -map 0:v:0 -c copy"), "-f framecrc");
+
     /// <summary>Streams the C encoders write: codecs or depths without a FATE sample.</summary>
     [Theory]
     [InlineData("mov", "-c:v rpza")]

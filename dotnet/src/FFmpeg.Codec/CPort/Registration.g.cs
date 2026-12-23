@@ -73,6 +73,7 @@ internal static partial class Registration
         CDecoder.Add(Mscc.ff_srgc_decoder);
         CDecoder.Add(Msp2.ff_msp2_decoder);
         CDecoder.Add(Mss1.ff_mss1_decoder);
+        CDecoder.Add(Mss2.ff_mss2_decoder);
         CDecoder.Add(Mss3.ff_msa1_decoder);
         CDecoder.Add(Mss4.ff_mts2_decoder);
         CDecoder.Add(Mv30.ff_mv30_decoder);

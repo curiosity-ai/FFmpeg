@@ -84,7 +84,9 @@ MODULES = {
     'CamStudio': dict(src=['libavcodec/cscd.c'], skip=['add_frame_default']),
     'Tscc2': dict(src=['libavcodec/tscc2.c']),
     'Mss1': dict(src=['libavcodec/mss1.c']),
-    # needs the WMV9 decoder: 'Mss2': dict(src=['libavcodec/mss2.c', 'libavcodec/mss2dsp.c']),
+    'Mss2': dict(src=['libavcodec/mss2.c', 'libavcodec/mss2dsp.c'], skip=['wmv9_init', 'decode_wmv9', 'wmv9_end'], patch={
+        '    VC1Context     v;\n': '', 'ff_vc1_decode_end(avctx);': 'wmv9_end(avctx);',
+        'static av_cold int mss2_decode_end(': 'void wmv9_end(AVCodecContext *avctx);\nstatic av_cold int mss2_decode_end('}),
     'Mss3': dict(src=['libavcodec/mss3.c']),
     'Mss4': dict(src=['libavcodec/mss4.c']),
     'Mscc': dict(src=['libavcodec/mscc.c'], patch={
