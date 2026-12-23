@@ -122,7 +122,7 @@ internal abstract class VvcDsp
     internal abstract void IntraCclmPred(VvcLocal lc, int x0, int y0, int width, int height);
     internal abstract void LmcsScaleChroma(VvcLocal lc, Ptr<int> coeff, int width, int height, int x0Cu, int y0Cu);
     internal abstract void IntraPred(VvcLocal lc, int x0, int y0, int width, int height, int cIdx);
-    internal abstract void Filter(HPtr<byte> dst, int stride, int width, int height, HPtr<ushort> lut);
+    internal abstract void LmcsMap(HPtr<byte> dst, int stride, int width, int height, VvcLmcs lmcs, bool inverse);
     internal abstract void Filter(int chroma, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int width, int height, HPtr<short> filter, Ptr<short> clip, int vbPos);
     internal abstract void FilterCc(HPtr<byte> dst, int dstStride, HPtr<byte> luma, int lumaStride, int width, int height, int hs, int vs, HPtr<short> filter, int vbPos);
     internal abstract void Classify(Ptr<int> classIdx, Ptr<int> transposeIdx, HPtr<byte> src, int srcStride, int width, int height, int vbPos, Ptr<int> gradientTmp);

@@ -162,23 +162,34 @@ internal static partial class Vvc
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     internal static void EmulatedEdge(VvcLocal lc, HPtr<byte> dst, Ptr<HPtr<byte>> src, Ptr<int> srcStride, VvcFrame srcFrame, int xSb, int ySb, int xOff, int yOff, int blockW, int blockH, int wrapEnabled, int isChroma, int extraBefore, int extraAfter)
     {
-        if (wrapEnabled != 0 || xSb != xOff || ySb != yOff)
-            EmulatedEdgeFull(lc, dst, src, srcStride, srcFrame, xSb, ySb, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, extraBefore, extraAfter);
-        else
+        if (wrapEnabled != 0)
         {
-            // the common case first: the block does not touch a border
-            var pps = srcFrame.Pps;
-            int i = lc.Sc.Sh.R.CurrSubpicIdx, hs = srcFrame.Sps.Hshift[isChroma], vs = srcFrame.Sps.Vshift[isChroma];
-            int x = xOff - (pps.SubpicX[i] >> hs), y = yOff - (pps.SubpicY[i] >> vs);
-            if (x >= extraBefore && y >= extraBefore && x < (pps.SubpicWidth[i] >> hs) - blockW - extraAfter && y < (pps.SubpicHeight[i] >> vs) - blockH - extraAfter)
-            {
-                src[0] += yOff * srcStride[0] + (xOff << srcFrame.Sps.PixelShift);
-                return;
-            }
-            VvcRect subpic = default;
-            SubpicGetRect(new Ptr<VvcRect>(ref subpic), srcFrame, lc.Sc.Sh.R.CurrSubpicIdx, isChroma);
-            EmulatedEdgeNoWrap(lc, dst, src, srcStride, xOff, yOff, blockW, blockH, extraBefore, extraAfter, new Ptr<VvcRect>(ref subpic), default, 0);
+            EmulatedEdgeFull(lc, dst, src, srcStride, srcFrame, xSb, ySb, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, extraBefore, extraAfter);
+            return;
         }
+        var pps = srcFrame.Pps;
+        var sps = srcFrame.Sps;
+        int i = lc.Sc.Sh.R.CurrSubpicIdx, hs = sps.Hshift[isChroma], vs = sps.Vshift[isChroma], ps = sps.PixelShift, stride = srcStride[0];
+        int l = pps.SubpicX[i] >> hs, t = pps.SubpicY[i] >> vs, r = l + (pps.SubpicWidth[i] >> hs), b = t + (pps.SubpicHeight[i] >> vs);
+        int x = xOff - extraBefore, y = yOff - extraBefore, w = blockW + extraBefore + extraAfter, h = blockH + extraBefore + extraAfter;
+        bool clip = xSb != xOff || ySb != yOff;
+        // the common case first: the block does not touch a border
+        if (!clip && x >= l && y >= t && x + w < r && y + h < b)
+        {
+            src[0] += yOff * stride + (xOff << ps);
+            return;
+        }
+        if (clip)
+        {
+            // samples outside of the block before the refinement are not available
+            int left = xSb - extraBefore, top = ySb - extraBefore;
+            (l, r) = (Min(Max(l, left), r - 1), Max(Min(r, left + w), l + 1));
+            (t, b) = (Min(Max(t, top), b - 1), Max(Min(b, top + h), t + 1));
+        }
+        int dstStride = EmulatedEdgeStride(w, ps);
+        lc.Fc.Vdsp.EmulatedEdgeMc(dst, src[0] + (y * stride + x * (1 << ps)), dstStride, stride, w, h, x - l, y - t, r - l, b - t);
+        src[0] = dst + (extraBefore * dstStride + (extraBefore << ps));
+        srcStride[0] = dstStride;
     }
 
     internal static HPtr<byte> AffineSrc(VvcLocal lc, VvcFrame @ref, Ptr<VvcRect> bounds, HPtr<byte> src, Ptr<int> stride, int x, int y, int w, int h, int isChroma)
@@ -705,7 +716,7 @@ internal static partial class Vvc
                 int intraWeight = CiipDeriveIntraWeight(lc, x0, y0, sbw, sbh);
                 fc.Vvcdsp.Intra.IntraPred(lc, x0, y0, sbw, sbh, cIdx);
                 if (cIdx == 0 && lc.Sc.Sh.R.ShLmcsUsedFlag != 0)
-                    fc.Vvcdsp.Lmcs.Filter(inter, interStride, w, h, fc.Ps.Lmcs.FwdLut.H());
+                    fc.Vvcdsp.Lmcs.LmcsMap(inter, interStride, w, h, fc.Ps.Lmcs, false);
                 fc.Vvcdsp.Inter.PutCiip(dst, dstStride, w, h, inter, interStride, intraWeight);
             }
         }
@@ -1183,7 +1194,7 @@ internal static partial class Vvc
         if (lc.Sc.Sh.R.ShLmcsUsedFlag != 0 && cu.CiipFlag == 0)
         {
             HPtr<byte> dst0 = fc.Frame.Data[0] + ((cu.Y0 >> fc.Ps.Sps.Vshift[0]) * fc.Frame.Linesize[0] + (cu.X0 >> fc.Ps.Sps.Hshift[0] << fc.Ps.Sps.PixelShift));
-            fc.Vvcdsp.Lmcs.Filter(dst0, fc.Frame.Linesize[0], cu.CbWidth, cu.CbHeight, fc.Ps.Lmcs.FwdLut.H());
+            fc.Vvcdsp.Lmcs.LmcsMap(dst0, fc.Frame.Linesize[0], cu.CbWidth, cu.CbHeight, fc.Ps.Lmcs, false);
         }
     }
 

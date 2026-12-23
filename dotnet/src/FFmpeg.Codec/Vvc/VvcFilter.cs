@@ -332,6 +332,9 @@ internal static partial class Vvc
 
         if (curr.V.PredFlag == PF_PLT)
             return 0;
+        if (rpl == neighRpl && curr.V.PredFlag == neigh.V.PredFlag && curr.V.PredFlag != 0 && curr.V.RefIdx[0] == neigh.V.RefIdx[0] && curr.V.RefIdx[1] == neigh.V.RefIdx[1] &&
+            SameMv(curr.V.Mv[0], neigh.V.Mv[0]) && SameMv(curr.V.Mv[1], neigh.V.Mv[1]))
+            return 0;
 
         if (curr.V.PredFlag == PF_IBC)
             return Abs(neigh.V.Mv[0].X - curr.V.Mv[0].X) >= 8 || Abs(neigh.V.Mv[0].Y - curr.V.Mv[0].Y) >= 8 ? 1 : 0;
@@ -404,32 +407,6 @@ internal static partial class Vvc
         return 1;
     }
 
-    /// <summary>part of 8.8.3.3 Derivation process of transform block boundary</summary>
-    internal static void DeriveMaxFilterLengthLuma(VvcFrameCtx fc, int qx, int qy, int sizeQ, int hasSubblock, int vertical, Ptr<byte> maxLenP, Ptr<byte> maxLenQ)
-    {
-        int px = vertical != 0 ? qx - 1 : qx;
-        int py = vertical == 0 ? qy - 1 : qy;
-        HPtr<byte> tbSize = (vertical != 0 ? fc.Tab.TbWidth[0] : fc.Tab.TbHeight[0]);
-        int sizeP = tbSize[(py >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (px >> MIN_TU_LOG2)];
-        int minCbLog2 = fc.Ps.Sps.MinCbLog2SizeY;
-        int offP = (py >> minCbLog2) * fc.Ps.Pps.MinCbWidth + (px >> minCbLog2);
-
-        if (sizeP <= 4 || sizeQ <= 4)
-            maxLenP[0] = maxLenQ[0] = 1;
-        else
-        {
-            maxLenP[0] = maxLenQ[0] = 3;
-            if (sizeP >= 32)
-                maxLenP[0] = 7;
-            if (sizeQ >= 32)
-                maxLenQ[0] = 7;
-        }
-        if (hasSubblock != 0)
-            maxLenQ[0] = (byte)Min(5, maxLenQ[0]);
-        if (fc.Tab.Msf[offP] != 0 || fc.Tab.Iaf[offP] != 0)
-            maxLenP[0] = (byte)Min(5, maxLenP[0]);
-    }
-
     internal static void VvcDeblockSubblockBs(VvcLocal lc, int cb, int x0, int y0, int width, int height, int vertical)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -492,37 +469,6 @@ internal static partial class Vvc
         return -1;
     }
 
-    internal static int DeblockBsLuma(VvcLocal lc, int xP, int yP, int xQ, int yQ, CodingUnit cu, TransformUnit tu, RefPicList[] rplP, int offToCb, byte hasSubBlock)
-    {
-        VvcFrameCtx fc = lc.Fc;
-        VvcPps pps = fc.Ps.Pps;
-        int log2Cb = fc.Ps.Sps.MinCbLog2SizeY;
-        int puP = (yP >> MIN_PU_LOG2) * pps.MinPuWidth + (xP >> MIN_PU_LOG2);
-        int puQ = (yQ >> MIN_PU_LOG2) * pps.MinPuWidth + (xQ >> MIN_PU_LOG2);
-        HPtr<MvField> mvfP = fc.Tab.Mvf + puP;
-        HPtr<MvField> mvfQ = fc.Tab.Mvf + puQ;
-        int tuP = (yP >> MIN_TU_LOG2) * pps.MinTuWidth + (xP >> MIN_TU_LOG2);
-        int cbP = (yP >> log2Cb) * pps.MinCbWidth + (xP >> log2Cb);
-        int predModeP = fc.Tab.Cpm[0][cbP];
-        int bs = DeblockBsCommon(fc, cu, mvfP, mvfQ, 0, cbP, predModeP);
-
-        if (bs >= 0)
-            return bs;
-
-        if (fc.Tab.TuCodedFlag[0][tuP] != 0 || tu.CodedFlag[0] != 0)
-            return 1;
-
-        if (offToCb != 0 && (offToCb % 8 != 0 || hasSubBlock == 0))
-        {
-            return 0;    // inside a cu, not aligned to 8 or with no subblocks
-        }
-
-        if (predModeP != cu.PredMode)
-            return 1;
-
-        return BoundaryStrength(lc, mvfQ, mvfP, rplP);
-    }
-
     internal static int DeblockIsBoundary(VvcLocal lc, int boundary, int pos, int rs, int vertical)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -565,30 +511,53 @@ internal static partial class Vvc
 
         if (DeblockIsBoundary(lc, pos > 0 && (pos & mask) == 0 ? 1 : 0, pos, rs, vertical) != 0)
         {
-            int isVb = IsVirtualBoundary(fc, pos, vertical);
-            int size = vertical != 0 ? height : width;
-            int sizeQ = vertical != 0 ? width : height;
-            int off = cb - pos;
-            int flag = vertical != 0 ? BOUNDARY_LEFT_SLICE : BOUNDARY_UPPER_SLICE;
-            RefPicList[] rplP = (lc.BoundaryFlags & flag) != 0 ? VvcGetRefList(fc, fc.Ref, x0 - vertical, y0 - (vertical == 0 ? 1 : 0)) : lc.Sc.Rpl;
-
-            for (int i = 0; i < size; i += 4)
-            {
-                int x = x0 + i * (vertical == 0 ? 1 : 0);
-                int y = y0 + i * vertical;
-                byte maxLenP = 0, maxLenQ = 0;
-                int bs = isVb != 0 ? 0 : DeblockBsLuma(lc, x - vertical, y - (vertical == 0 ? 1 : 0), x, y, cu, tu, rplP, off, (byte)hasSb);
-
-                fc.Tab.Bs[vertical * 3][(y >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (x >> MIN_TU_LOG2)] = (byte)bs;
-
-                DeriveMaxFilterLengthLuma(fc, x, y, sizeQ, hasSb, vertical, new Ptr<byte>(ref maxLenP), new Ptr<byte>(ref maxLenQ));
-                fc.Tab.MaxLenP[vertical][(y >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (x >> MIN_TU_LOG2)] = maxLenP;
-                fc.Tab.MaxLenQ[vertical][(y >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (x >> MIN_TU_LOG2)] = maxLenQ;
-            }
+            BsLumaEdge(lc, x0, y0, width, height, cu, tu, vertical != 0, IsVirtualBoundary(fc, pos, vertical) != 0, cb - pos, hasSb != 0);
         }
 
         if (hasSb != 0)
             VvcDeblockSubblockBs(lc, cb, x0, y0, width, height, vertical);
+    }
+
+    /// <summary>Boundary strengths and maximum filter lengths of one luma edge, deblock_bs_luma and derive_max_filter_length_luma.</summary>
+    private static void BsLumaEdge(VvcLocal lc, int x0, int y0, int width, int height, CodingUnit cu, TransformUnit tu, bool vertical, bool isVb, int offToCb, bool hasSb)
+    {
+        var fc = lc.Fc;
+        var tab = fc.Tab;
+        var pps = fc.Ps.Pps;
+        int v = vertical ? 1 : 0, dx = 1 - v, log2Cb = fc.Ps.Sps.MinCbLog2SizeY, cbW = pps.MinCbWidth, tuW = pps.MinTuWidth, puW = pps.MinPuWidth;
+        int n = (vertical ? height : width) >> 2, sizeQ = vertical ? width : height;
+        var rplP = (lc.BoundaryFlags & (vertical ? BOUNDARY_LEFT_SLICE : BOUNDARY_UPPER_SLICE)) != 0 ? VvcGetRefList(fc, fc.Ref, x0 - v, y0 - dx) : lc.Sc.Rpl;
+        // in units of 4 samples, which are those of the transform and the prediction units
+        int xq = x0 >> 2, yq = y0 >> 2, q = yq * tuW + xq, step = vertical ? tuW : 1, back = vertical ? 1 : tuW;
+        int pq = yq * puW + xq, pStep = vertical ? puW : 1, pBack = vertical ? 1 : puW;
+        HPtr<byte> bsTab = tab.Bs[v * 3], lenP = tab.MaxLenP[v], lenQ = tab.MaxLenQ[v], tbSize = vertical ? tab.TbWidth[0] : tab.TbHeight[0];
+        HPtr<byte> cpm = tab.Cpm[0], pcmf = tab.Pcmf[0], coded = tab.TuCodedFlag[0], msf = tab.Msf, iaf = tab.Iaf;
+        var mvf = tab.Mvf;
+        bool intraQ = cu.PredMode == MODE_INTRA, codedQ = tu.CodedFlag[0] != 0, bdpcmQ = cu.BdpcmFlag[0] != 0;
+        bool inside = offToCb != 0 && (offToCb % 8 != 0 || !hasSb);
+        int maxQ = sizeQ <= 4 ? 1 : sizeQ >= 32 ? 7 : 3;
+        for (int i = 0; i < n; i++, q += step, pq += pStep)
+        {
+            int p = q - back, cbP = ((vertical ? y0 + 4 * i : y0 - 1) >> log2Cb) * cbW + ((vertical ? x0 - 1 : x0 + 4 * i) >> log2Cb);
+            int bs = 0;
+            if (!isVb && !(bdpcmQ && pcmf[cbP] != 0))
+            {
+                ref MvField mvP = ref mvf[pq - pBack], mvQ = ref mvf[pq];
+                int predP = cpm[cbP];
+                if (predP == MODE_INTRA || intraQ || mvP.CiipFlag != 0 || mvQ.CiipFlag != 0) bs = 2;
+                else if (codedQ || coded[p] != 0) bs = 1;
+                else if (inside) bs = 0; // not aligned to 8 or without subblocks
+                else if (predP != cu.PredMode) bs = 1;
+                else bs = BoundaryStrength(lc, mvf + pq, mvf + (pq - pBack), rplP);
+            }
+            bsTab[q] = (byte)bs;
+            int sizeP = tbSize[p], maxP = 1, max = 1;
+            if (sizeP > 4 && sizeQ > 4) (maxP, max) = (sizeP >= 32 ? 7 : 3, maxQ);
+            if (hasSb) max = Math.Min(5, max);
+            if ((msf[cbP] | iaf[cbP]) != 0) maxP = Math.Min(5, maxP);
+            lenP[q] = (byte)maxP;
+            lenQ[q] = (byte)max;
+        }
     }
 
     internal static void DeblockBsChroma(VvcFrameCtx fc, CodingUnit cu, TransformUnit tu, int x, int y, int vertical, int isVb, HPtr<byte> bsCb, HPtr<byte> bsCr)
@@ -1216,15 +1185,15 @@ internal static partial class Vvc
         }
     }
 
-    internal static void VvcLmcsFilter(VvcLocal lc, int x, int y)
+    internal static void VvcLmcsFilter(VvcLocal lc, int x, int y, int rowWidth)
     {
         SliceContext sc = lc.Sc;
         VvcFrameCtx fc = lc.Fc;
         int ctbSize = fc.Ps.Sps.CtbSizeY;
-        int width = Min(fc.Ps.Pps.Width - x, ctbSize);
+        int width = Min(fc.Ps.Pps.Width - x, rowWidth);
         int height = Min(fc.Ps.Pps.Height - y, ctbSize);
         HPtr<byte> data = fc.Frame.Data[0] + ((y >> fc.Ps.Sps.Vshift[0]) * fc.Frame.Linesize[0] + (x >> fc.Ps.Sps.Hshift[0] << fc.Ps.Sps.PixelShift));
         if (sc.Sh.R.ShLmcsUsedFlag != 0)
-            fc.Vvcdsp.Lmcs.Filter(data, fc.Frame.Linesize[0], width, height, fc.Ps.Lmcs.InvLut.H());
+            fc.Vvcdsp.Lmcs.LmcsMap(data, fc.Frame.Linesize[0], width, height, fc.Ps.Lmcs, true);
     }
 }

@@ -659,6 +659,17 @@ internal sealed class VvcDecoder : Decoder
     private void RunRow(VvcLocal lc, int stage, int row, int width, int height)
     {
         if ((uint)row >= (uint)height) return;
+        if (stage == 3)
+        {
+            // whole rows of samples, which the hardware can prefetch
+            int log2 = _fc.Ps.Sps.CtbLog2SizeY;
+            for (int rx = 0, end; rx < width; rx = end + 1)
+            {
+                for (end = rx; end < width && _ctuSlice[row * width + end] is { } sc && sc.Sh.R.ShLmcsUsedFlag != 0; end++) lc.Sc = sc;
+                if (end > rx) VvcLmcsFilter(lc, rx << log2, row << log2, end - rx << log2);
+            }
+            return;
+        }
         for (int rx = 0; rx < width; rx++) RunStage(lc, stage, row * width + rx, rx, row);
     }
 
@@ -676,7 +687,6 @@ internal sealed class VvcDecoder : Decoder
                 break;
             case 1: Err(VvcPredictInter(lc, rs)); break;
             case 2: Err(VvcReconstruct(lc, rs, rx, ry)); break;
-            case 3: VvcLmcsFilter(lc, x0, y0); break;
             case 4:
                 if (!deblock) break;
                 VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);
