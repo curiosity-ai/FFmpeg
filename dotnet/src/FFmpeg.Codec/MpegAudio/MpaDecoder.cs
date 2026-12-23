@@ -289,6 +289,44 @@ internal sealed class MpaDecoder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Sign(float v, uint bit) => BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(v) ^ (int)(bit << 31));
 
+    /// <summary>
+    /// One pair of the big values in the last bytes of the buffer. The bit reader of C stops 8 bits behind the end, so damaged data that
+    /// reads further sees the same bits again.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PairAtEnd(ref BitReader br, Vlc vlc, int linbits, ReadOnlySpan<float> ev, int exponent, Span<float> dst)
+    {
+        static void Clamp(ref BitReader br)
+        {
+            if (br.Position > br.SizeInBits + 8) br.Seek(br.SizeInBits + 8);
+        }
+        static float Value(ref BitReader br, int x, int linbits, ReadOnlySpan<float> ev, int exponent)
+        {
+            float r;
+            if (x < 15) r = Sign(ev[x], br.Read(1));
+            else
+            {
+                x += (int)br.Read(linbits);
+                Clamp(ref br);
+                int v = L3Unscale(x, exponent);
+                r = br.Read(1) != 0 ? -v : v;
+            }
+            Clamp(ref br);
+            return r;
+        }
+        dst.Clear();
+        int y = br.ReadVlc(vlc);
+        Clamp(ref br);
+        if (y == 0) return;
+        int x = y >> 5, low = y & 15;
+        if ((y & 16) != 0)
+        {
+            dst[0] = Value(ref br, x, linbits, ev, exponent);
+            dst[1] = Value(ref br, low, linbits, ev, exponent);
+        }
+        else dst[low != 0 ? 1 : 0] = Value(ref br, x + low, linbits, ev, exponent);
+    }
+
     private void Huffman(ref Bits b, Granule g, int endPos2)
     {
         ReadOnlySpan<short> exponents = _exponents.AsSpan(0, 576);
@@ -320,6 +358,12 @@ internal sealed class MpaDecoder
                     SwitchBuffer(ref b, ref pos, ref endPos, ref endPos2);
                     br = b.Gb;
                     if (pos >= endPos) break;
+                }
+                if (pos > br.SizeInBits + 8 - 48)
+                {
+                    PairAtEnd(ref br, vlc, linbits, expval.Slice(exponents[s] * 16, 16), exponents[s], hybrid.Slice(s, 2));
+                    s += 2;
+                    continue;
                 }
                 br.Ensure(48); // code (19) + 2 * (sign + linbits)
                 int y = br.ReadVlc(vlc);
