@@ -15,6 +15,8 @@ public sealed class Packet : IDisposable
 {
     private RefBuffer? _buf;
     private int _offset;
+    /// <summary>An empty list kept for the next side data of this packet; no other packet refers to it.</summary>
+    private List<SideData>? _spare;
 
     public int Size { get; private set; }
     public long Pts = FFConst.NoPts, Dts = FFConst.NoPts;
@@ -96,7 +98,7 @@ public sealed class Packet : IDisposable
         (WrappedFrame, src.WrappedFrame) = (src.WrappedFrame, WrappedFrame);
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase, SideData) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase, src.SideData);
-        src.SideData = null;
+        (src.SideData, src._spare, _spare) = (null, src._spare ?? _spare, src._spare is null ? null : _spare);
         src.Unref();
     }
 
@@ -104,7 +106,17 @@ public sealed class Packet : IDisposable
     {
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase);
-        SideData = src.SideData is null ? null : [.. src.SideData];
+        RecycleSideData();
+        if (src.SideData is not { } list) return;
+        (SideData, _spare) = (_spare ?? new(list.Count), null);
+        SideData.AddRange(list);
+    }
+
+    private void RecycleSideData()
+    {
+        if (SideData is null) return;
+        SideData.Clear();
+        (_spare, SideData) = (SideData, null);
     }
 
     public void RescaleTs(Rational from, Rational to)
@@ -139,11 +151,19 @@ public sealed class Packet : IDisposable
     }
 
     /// <summary>av_packet_new_side_data with replacement: one entry per type, like av_packet_side_data_add.</summary>
-    public void SetSideData(int type, byte[] data)
+    public void SetSideData(int type, byte[] data) => SetSideData(new(type, data));
+
+    /// <summary>For side data that many packets share: allocates nothing once the packet is reused.</summary>
+    public void SetSideData(SideData data)
     {
-        SideData ??= [];
-        int i = SideData.FindIndex(s => s.Type == type);
-        if (i >= 0) SideData[i] = new(type, data); else SideData.Add(new(type, data));
+        if (SideData is null) (SideData, _spare) = (_spare ?? new(1), null);
+        for (int i = 0; i < SideData.Count; i++)
+        {
+            if (SideData[i].Type != data.Type) continue;
+            SideData[i] = data;
+            return;
+        }
+        SideData.Add(data);
     }
 
     public void Unref()
@@ -158,7 +178,7 @@ public sealed class Packet : IDisposable
         StreamIndex = 0;
         Flags = PacketFlags.None;
         TimeBase = new(0, 1);
-        SideData = null;
+        RecycleSideData();
     }
 
     public void Dispose() => Unref();

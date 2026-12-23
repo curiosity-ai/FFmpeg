@@ -630,12 +630,14 @@ public abstract partial class Demuxer
                         sti.ParseSkipFiltered = !gotOutput;
                         continue;
                     }
-                    var copy = (byte[])sd.Data.Clone();
-                    if (skip)
+                    if (!skip)
                     {
-                        copy.AsSpan(0, 4).Clear();
-                        copy[8] = 0;
+                        o.SetSideData(sd); // shared, side data is never modified in place
+                        continue;
                     }
+                    var copy = (byte[])sd.Data.Clone();
+                    copy.AsSpan(0, 4).Clear();
+                    copy[8] = 0;
                     o.SetSideData(sd.Type, copy);
                 }
             }

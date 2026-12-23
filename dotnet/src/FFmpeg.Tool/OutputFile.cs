@@ -149,12 +149,18 @@ internal sealed class OutputFile : IDisposable
                 foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && x.Encoder is not null) x.Encode(null);
                 break;
             }
-            var target = Streams.Find(x => x.EncoderQueueIndex == r)!;
+            var target = ByQueue(r, true);
             target.Encode(_frame);
             _frame.Unref();
             if (target.Finished) q.Send(r, null); // the encoder has reached the recording time
         }
         foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && q.IsFinished(x.EncoderQueueIndex)) x.Finished = true;
+    }
+
+    private OutputStream ByQueue(int index, bool encoder)
+    {
+        foreach (var s in Streams) if ((encoder ? s.EncoderQueueIndex : s.MuxQueueIndex) == index) return s;
+        throw new InvalidOperationException("no stream has this queue");
     }
 
     // ----- muxer side -----
@@ -248,7 +254,7 @@ internal sealed class OutputFile : IDisposable
             int r = q.Receive(-1, _pkt);
             if (r == PacketSyncQueue.Again) break;
             if (r == PacketSyncQueue.Eof) { _done = true; return; }
-            Write(Streams.Find(x => x.MuxQueueIndex == r)!, _pkt);
+            Write(ByQueue(r, false), _pkt);
             _pkt.Unref();
             if (_done) return;
         }

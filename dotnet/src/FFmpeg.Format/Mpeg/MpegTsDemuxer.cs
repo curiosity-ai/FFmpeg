@@ -56,7 +56,7 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         public int LastSize;
         public SlConfig Sl;
         /// <summary>One byte side data, reused while the stream id stays the same.</summary>
-        public byte[] StreamIdData = [];
+        public SideData? StreamIdData;
     }
 
     private readonly Filter?[] _pids = new Filter?[MaxPid];
@@ -366,8 +366,8 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         pkt.MoveFrom(pes.Buffer);
         pkt.StreamIndex = (pes.SubStream is { } sub && pes.StreamType == 0x83 && pes.ExtendedStreamId == 0x76 ? sub : pes.Stream!).Index;
         (pkt.Pts, pkt.Dts, pkt.Position, pkt.Flags) = (pes.Pts, pes.Dts, pes.Position, pes.Flags);
-        if (pes.StreamIdData.Length == 0 || pes.StreamIdData[0] != pes.StreamId) pes.StreamIdData = [pes.StreamId];
-        pkt.SetSideData(PacketSideDataType.MpegtsStreamId, pes.StreamIdData);
+        if (pes.StreamIdData is null || pes.StreamIdData.Data[0] != pes.StreamId) pes.StreamIdData = new(PacketSideDataType.MpegtsStreamId, [pes.StreamId]);
+        pkt.SetSideData(pes.StreamIdData);
         ResetPacket(pes);
         _stop = Stop.Packet;
     }
