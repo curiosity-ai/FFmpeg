@@ -61,8 +61,8 @@ internal sealed class OptionInfo(string[] names, char kind, bool runtime, string
                 d = Eval(s);
                 break;
         }
-        if (Kind == 'f') d = (float)d;
         if (Kind != 'g' && !(d >= Min && d <= Max)) throw FFmpegException.InvalidArgument($"Value {s} for parameter '{Names[0]}' out of range [{Min} - {Max}]");
+        if (Kind == 'f') d = (float)d;
         return Kind is 'i' ? Math.Round(d, MidpointRounding.ToEven) : d;
     }
 

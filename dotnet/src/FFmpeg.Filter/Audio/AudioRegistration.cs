@@ -10,6 +10,9 @@ public static partial class FilterRegistry
         Add("sidechaingate", static () => new GateFilter(true));
         Add("alimiter", static () => new LimiterFilter());
         Add("compand", static () => new CompandFilter());
+        Add("speechnorm", static () => new SpeechNormFilter());
+        Add("dynaudnorm", static () => new DynAudNormFilter());
+        Add("deesser", static () => new DeesserFilter());
         Add("adynamicsmooth", static () => new DynamicSmoothFilter());
         Add("adynamicequalizer", static () => new DynamicEqualizerFilter());
     }
@@ -33,6 +36,17 @@ public static partial class FilterRegistry
         Add("aexciter", static () => new ExciterFilter());
         Add("apulsator", static () => new PulsatorFilter());
         Add("asoftclip", static () => new SoftClipFilter());
+        Add("haas", static () => new HaasFilter());
+        Add("stereotools", static () => new StereoToolsFilter());
+        Add("stereowiden", static () => new StereoWidenFilter());
+        Add("virtualbass", static () => new VirtualBassFilter());
+        Add("crystalizer", static () => new CrystalizerFilter());
+        Add("compensationdelay", static () => new CompensationDelayFilter());
+        Add("asubboost", static () => new SubBoostFilter());
+        Add("asubcut", static () => new SuperCutFilter(SuperCut.SubCut));
+        Add("asupercut", static () => new SuperCutFilter(SuperCut.SuperCut));
+        Add("asuperpass", static () => new SuperCutFilter(SuperCut.SuperPass));
+        Add("asuperstop", static () => new SuperCutFilter(SuperCut.SuperStop));
         Add("earwax", static () => new EarwaxFilter());
         Add("channelmap", static () => new ChannelMapFilter());
         Add("channelsplit", static () => new ChannelSplitFilter());
