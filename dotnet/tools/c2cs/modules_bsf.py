@@ -54,6 +54,11 @@ _SUBS = {'    void *ptr;\n    int old_count = list->nb_messages_allocated;': '  
     'err = (unit->type == H264_NAL_END_SEQUENCE ?\n                   cbs_h264_read_end_of_sequence :\n                   cbs_h264_read_end_of_stream)(ctx, &gbc, unit->content);':
         'if (unit->type == H264_NAL_END_SEQUENCE) err = cbs_h264_read_end_of_sequence(ctx, &gbc, unit->content); else err = cbs_h264_read_end_of_stream(ctx, &gbc, unit->content);',
     'memcmp(priv->sps[id], unit->content_ref, sizeof(*priv->sps[id]))': 'cbs_content_differs(priv->sps[id], unit->content_ref)',
+    # the type of the content is only right after the check
+    'H264RawSEI *sei = unit->content;\n            if (unit->type != H264_NAL_SEI)\n                return AVERROR(EINVAL);\n            *list = &sei->': 'if (unit->type != H264_NAL_SEI)\n                return AVERROR(EINVAL);\n            *list = &((H264RawSEI *)unit->content)->',
+    'H265RawSEI *sei = unit->content;\n            if (unit->type != HEVC_NAL_SEI_PREFIX &&\n                unit->type != HEVC_NAL_SEI_SUFFIX)\n                return AVERROR(EINVAL);\n            *list = &sei->': 'if (unit->type != HEVC_NAL_SEI_PREFIX &&\n                unit->type != HEVC_NAL_SEI_SUFFIX)\n                return AVERROR(EINVAL);\n            *list = &((H265RawSEI *)unit->content)->',
+    'H266RawSEI *sei = unit->content;\n            if (unit->type != VVC_PREFIX_SEI_NUT &&\n                unit->type != VVC_SUFFIX_SEI_NUT)\n                return AVERROR(EINVAL);\n            *list = &sei->': 'if (unit->type != VVC_PREFIX_SEI_NUT &&\n                unit->type != VVC_SUFFIX_SEI_NUT)\n                return AVERROR(EINVAL);\n            *list = &((H266RawSEI *)unit->content)->',
+    '    LCEVCRawNAL *nal = unit->content;\n    if (unit->type != LCEVC_NON_IDR_NUT': '    if (unit->type != LCEVC_NON_IDR_NUT', '*list = &nal->process_block_list;': '*list = &((LCEVCRawNAL *)unit->content)->process_block_list;',
     # the assembled fragment goes to the packet by reference
     'frag->data_ref = av_buffer_alloc(size + AV_INPUT_BUFFER_PADDING_SIZE);': 'frag->data_ref = cbs_fragment_alloc(size + AV_INPUT_BUFFER_PADDING_SIZE);'}
 _CBSINC = {'libavcodec/cbs_internal.h': {

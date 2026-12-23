@@ -2671,32 +2671,29 @@ public partial class Cbs : BsfBase
         {
             case (uint)AV_CODEC_ID_H264:
                 {
-                    H264RawSEI sei = As<H264RawSEI>(unit.content);
                     if (unit.type != (uint)H264_NAL_SEI)
                     {
                         return -EINVAL;
                     }
-                    list = sei.message_list;
+                    list = As<H264RawSEI>(unit.content).message_list;
                 }
                 break;
             case (uint)AV_CODEC_ID_HEVC:
                 {
-                    H265RawSEI sei2 = As<H265RawSEI>(unit.content);
                     if (unit.type != (uint)HEVC_NAL_SEI_PREFIX && unit.type != (uint)HEVC_NAL_SEI_SUFFIX)
                     {
                         return -EINVAL;
                     }
-                    list = sei2.message_list;
+                    list = As<H265RawSEI>(unit.content).message_list;
                 }
                 break;
             case (uint)AV_CODEC_ID_VVC:
                 {
-                    H266RawSEI sei3 = As<H266RawSEI>(unit.content);
                     if (unit.type != (uint)VVC_PREFIX_SEI_NUT && unit.type != (uint)VVC_SUFFIX_SEI_NUT)
                     {
                         return -EINVAL;
                     }
-                    list = sei3.message_list;
+                    list = As<H266RawSEI>(unit.content).message_list;
                 }
                 break;
             default:

@@ -17,7 +17,7 @@ public static class BitstreamFilters
         foreach (string item in Split(description, ','))
         {
             int eq = item.IndexOf('=');
-            var f = Create(eq < 0 ? item : item[..eq], eq < 0 ? [] : Options(item[(eq + 1)..]), p, tb);
+            var f = Create(eq < 0 ? item : item[..eq], eq < 0 ? [] : Options(item[(eq + 1)..], FirstOption(item[..eq])), p, tb);
             if (f.OutputParameters is { } o) p = o;
             if (f.OutputTimeBase is { Num: > 0 } t) tb = t;
             filters.Add(f);
@@ -26,6 +26,7 @@ public static class BitstreamFilters
         return new(filters, timeBase, tb, p);
     }
 
+    private static readonly System.Buffers.SearchValues<char> s_key = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./");
     private static readonly string[] s_own = ["null", "noise", "setts", "dump_extra", "extract_extradata", "aac_adtstoasc", "h264_mp4toannexb", "hevc_mp4toannexb", "vvc_mp4toannexb", "av1_frame_merge", "evc_frame_merge", "vp9_superframe", "vp9_superframe_split"];
     /// <summary>The names of all filters.</summary>
     public static IEnumerable<string> Names => s_own.Concat(CBsf.All.Keys);
@@ -77,12 +78,21 @@ public static class BitstreamFilters
         return list;
     }
 
-    private static Dictionary<string, string> Options(string s)
+    /// <summary>The option that may be given without its name.</summary>
+    private static string? FirstOption(string filter) => filter switch
+    {
+        "noise" => "amount", "setts" => "ts", "dump_extra" => "freq", "extract_extradata" => "remove",
+        _ => CBsf.All.TryGetValue(filter, out var f) ? f().p.options?.FirstOrDefault()?.Name : null,
+    };
+
+    private static Dictionary<string, string> Options(string s, string? first)
     {
         var d = new Dictionary<string, string>();
         foreach (string x in Split(s, ':'))
         {
             int eq = x.IndexOf('=');
+            if (first is not null && (eq <= 0 || x.AsSpan(0, eq).ContainsAnyExcept(s_key))) { d[first] = x; first = null; continue; }
+            first = null;
             if (eq <= 0) throw FFmpegException.InvalidArgument($"Missing key or no key/value separator found after key '{x}'");
             d[x[..eq]] = x[(eq + 1)..];
         }

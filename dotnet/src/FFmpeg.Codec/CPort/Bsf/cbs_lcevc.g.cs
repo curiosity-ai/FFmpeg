@@ -3660,12 +3660,11 @@ public partial class Cbs
 
     public int cbs_lcevc_get_process_block_list(CodedBitstreamContext ctx, CodedBitstreamUnit unit, ref LCEVCRawProcessBlockList list)
     {
-        LCEVCRawNAL nal = As<LCEVCRawNAL>(unit.content);
         if (unit.type != (uint)LCEVC_NON_IDR_NUT && unit.type != (uint)LCEVC_IDR_NUT)
         {
             return -EINVAL;
         }
-        list = nal.process_block_list;
+        list = As<LCEVCRawNAL>(unit.content).process_block_list;
         return 0;
     }
 

@@ -1,4 +1,4 @@
-// Port of libavcodec/bsf/{showinfo,side_data}.c and of the helpers of other files that translated bitstream filters use (LGPL-2.1-or-later).
+// Port of libavcodec/bsf/{showinfo,side_data,trace_headers}.c and of the helpers of other files that translated bitstream filters use (LGPL-2.1-or-later).
 #pragma warning disable CS8618, CS8981, IDE1006
 using FFmpeg.Util;
 
@@ -121,6 +121,47 @@ public abstract partial class CLibBsf
             }
             s.Packets++;
             return 0;
+        },
+    };
+
+    // ---- trace_headers.c ----
+    private sealed class TraceHeaders { public CodedBitstreamContext Cbc = null!; public readonly CodedBitstreamFragment Fragment = new(); }
+    internal static FFBitStreamFilter TraceHeadersFilter() => new()
+    {
+        p = new() { name = "trace_headers", codec_ids = ff_cbs_all_codec_ids }, new_priv = static () => new TraceHeaders(),
+        init = static c =>
+        {
+            var s = (TraceHeaders)c.priv_data;
+            int err = ff_cbs_init(ref s.Cbc, c.par_in.codec_id, c);
+            if (err < 0) return err;
+            (s.Cbc.trace_enable, s.Cbc.TraceLevel) = (1, LogLevel.Info);
+            if (c.par_in.extradata.IsNull) return 0;
+            Trace(s.Cbc, "Extradata");
+            err = ff_cbs_read_extradata(s.Cbc, s.Fragment, c.par_in);
+            ff_cbs_fragment_reset(s.Fragment);
+            return err;
+        },
+        close = static c => { var s = (TraceHeaders)c.priv_data; ff_cbs_fragment_free(s.Fragment); ff_cbs_close(ref s.Cbc); },
+        filter = static (c, p) =>
+        {
+            int err = ff_bsf_get_packet_ref(c, p);
+            if (err < 0) return err;
+            var s = (TraceHeaders)c.priv_data;
+            if (Log.IsEnabled(LogLevel.Info))
+                Trace(s.Cbc, $"Packet: {p.size} bytes{((p.flags & 1) != 0 ? ", key frame" : "")}{((p.flags & 2) != 0 ? ", corrupt" : "")}{(p.pts != long.MinValue ? $", pts {p.pts}" : ", no pts")}{(p.dts != long.MinValue ? $", dts {p.dts}" : ", no dts")}{(p.duration > 0 ? $", duration {p.duration}" : "")}.");
+            ulong size = 0;
+            if (!av_packet_get_side_data(p, PacketSideDataType.NewExtradata, ref size).IsNull)
+            {
+                Trace(s.Cbc, "Side data:");
+                err = ff_cbs_read_packet_side_data(s.Cbc, s.Fragment, p);
+                ff_cbs_fragment_reset(s.Fragment);
+                if (err < 0) { av_packet_unref(p); return err; }
+                Trace(s.Cbc, "Payload:");
+            }
+            err = ff_cbs_read_packet(s.Cbc, s.Fragment, p);
+            ff_cbs_fragment_reset(s.Fragment);
+            if (err < 0) av_packet_unref(p);
+            return err;
         },
     };
 

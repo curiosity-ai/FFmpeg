@@ -133,6 +133,13 @@ public abstract partial class CLibBsf : CLib
         (p.buf, p.data, p.size) = (new() { Ref = b, data = new(b.Array), size = (ulong)size + 64 }, new(b.Array), size);
         b.Array.AsSpan(size, 64).Clear();
     }
+    internal static void av_new_packet_copy(AVPacket p, PU8 data, int size)
+    {
+        var old = p.buf?.Ref;
+        Rent(p, size);
+        memcpy(p.data, data, size);
+        old?.Release();
+    }
     public new static int av_new_packet(AVPacket p, int size)
     {
         if (size < 0 || size >= int.MaxValue - 64) return -22;
@@ -247,7 +254,7 @@ public sealed class CBsf : IDisposable
     {
         var d = new Dictionary<string, Func<FFBitStreamFilter>>();
         Registration.RegisterBitstreamFilters(f => d[f().p.name] = f);
-        foreach (var f in (ReadOnlySpan<Func<FFBitStreamFilter>>)[CLibBsf.ShowInfoFilter, CLibBsf.SideDataFilter]) d[f().p.name] = f;
+        foreach (var f in (ReadOnlySpan<Func<FFBitStreamFilter>>)[CLibBsf.ShowInfoFilter, CLibBsf.SideDataFilter, CLibBsf.TraceHeadersFilter]) d[f().p.name] = f;
         return d;
     }
 
@@ -288,7 +295,7 @@ public sealed class CBsf : IDisposable
     private int Guard(Func<int> f)
     {
         try { return f(); }
-        catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or ArgumentException or OverflowException or OutOfMemoryException) { Log.Verbose($"{_f.p.name}: {e}"); return -1094995529; }
+        catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or ArgumentException or OverflowException or OutOfMemoryException or InvalidCastException) { Log.Verbose($"{_f.p.name}: {e}"); return -1094995529; }
     }
 
     private void Check(int ret)
@@ -324,7 +331,7 @@ public sealed class CBsf : IDisposable
             bool had = _c.HasInput;
             int ret;
             try { ret = _f.filter(_c, o); }
-            catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or ArgumentException or OverflowException or OutOfMemoryException)
+            catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or ArgumentException or OverflowException or OutOfMemoryException or InvalidCastException)
             {
                 Log.Verbose($"{_f.p.name}: {e}");
                 CLibBsf.av_packet_unref(o);

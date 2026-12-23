@@ -277,7 +277,12 @@ public abstract partial class CLibBsf
     {
         int err = ff_cbs_write_fragment_data(c, f);
         if (err < 0) return err;
-        var b = f.data_ref.Ref ?? throw new InvalidOperationException("fragment without a pooled buffer");
+        if (f.data_ref.Ref is not { } b) // the fragment is a unit without a change
+        {
+            Drop(ref pkt.buf);
+            av_new_packet_copy(pkt, f.data, (int)f.data_size);
+            return 0;
+        }
         b.AddRef();
         Drop(ref pkt.buf);
         (pkt.buf, pkt.data, pkt.size) = (new() { Ref = b, data = f.data_ref.data, size = f.data_ref.size }, f.data, (int)f.data_size);
