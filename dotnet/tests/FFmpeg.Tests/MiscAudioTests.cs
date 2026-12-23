@@ -110,6 +110,8 @@ public class MiscAudioTests
     [InlineData("a.msbc", 16000, 1, "-c:a sbc -msbc 1 -f sbc")]
     [InlineData("a.dfpwm", 48000, 1, "-c:a dfpwm -f dfpwm")]
     [InlineData("a.ts", 48000, 2, "-c:a s302m -strict experimental -f mpegts")]
+    [InlineData("a20.ts", 48000, 2, "-c:a s302m -strict experimental -sample_fmt s32 -bits_per_raw_sample 20 -f mpegts")]
+    [InlineData("a24.ts", 48000, 2, "-c:a s302m -strict experimental -sample_fmt s32 -bits_per_raw_sample 24 -f mpegts")]
     public void Encoded(string name, int rate, int channels, string args)
     {
         string wav = Pcm(rate, channels);

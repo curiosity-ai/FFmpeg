@@ -91,7 +91,11 @@ public partial class S302mEnc : Dsp
         put_bits(pb, 4, 0u);
         flush_put_bits(pb);
         o += AES3_HEADER_LEN;
-        if (avctx.bits_per_raw_sample == 24)
+        if (true)
+        {
+            s.framing_index = (byte)c2cs_s302m_pack(o, frame.data.V, frame.nb_samples, nb_channels, avctx.bits_per_raw_sample, s.framing_index);
+        }
+        else if (avctx.bits_per_raw_sample == 24)
         {
             PU32 samples = frame.data.V.U32();
             for (c = 0; c < frame.nb_samples; c++)

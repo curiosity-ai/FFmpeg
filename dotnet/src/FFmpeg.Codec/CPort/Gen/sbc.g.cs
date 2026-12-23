@@ -45,8 +45,6 @@ public partial class Sbc : Dsp
     private PS32 sbc_unpack_frame_bits = PS32.New(16);
     private PU32 sbc_unpack_frame_levels = PU32.New(16);
     private PS32 sbc_calc_scalefactors_j_sb_sample_j = PS32.New(32);
-    private PS32 sbc_analyze_simd_t1 = PS32.New(8);
-    private PS16 sbc_analyze_simd_t2 = PS16.New(8);
     private PutBitContext sbc_pack_frame_pb = new PutBitContext();
     private PU8 sbc_pack_frame_crc_header = PU8.New(11);
     private PS32 sbc_pack_frame_bits = PS32.New(16);

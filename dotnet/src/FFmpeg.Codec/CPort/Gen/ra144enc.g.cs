@@ -60,52 +60,6 @@ public partial class Ra144
         }
     }
 
-    public void orthogonalize(PF32 v, PF32 u)
-    {
-        int i = 0;
-        float num = 0f;
-        float den = 0f;
-        for (i = 0; i < 40; i++)
-        {
-            num += v[i] * u[i];
-            den += u[i] * u[i];
-        }
-        num /= den;
-        for (i = 0; i < 40; i++)
-        {
-            v[i] -= num * u[i];
-        }
-    }
-
-    public void get_match_score(PF32 work, PF32 coefs, PF32 vect, PF32 ortho1, PF32 ortho2, PF32 data, ref float score, ref float gain)
-    {
-        float c = 0;
-        float g = 0;
-        int i = 0;
-        ff_celp_lp_synthesis_filterf(work, coefs, vect, 40, 10);
-        if (!ortho1.IsNull)
-        {
-            orthogonalize(work, ortho1);
-        }
-        if (!ortho2.IsNull)
-        {
-            orthogonalize(work, ortho2);
-        }
-        c = g = 0f;
-        for (i = 0; i < 40; i++)
-        {
-            g += work[i] * work[i];
-            c += data[i] * work[i];
-        }
-        if (c <= 0f)
-        {
-            score = 0f;
-            return;
-        }
-        gain = c / g;
-        score = gain * c;
-    }
-
     public void create_adapt_vect(PF32 vect, PS16 cb, int lag)
     {
         int i = 0;

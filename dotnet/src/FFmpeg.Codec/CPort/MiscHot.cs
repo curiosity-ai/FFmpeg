@@ -1,4 +1,4 @@
-// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dstdec.c, aptx.h, aptx.c, s302m.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
+// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dstdec.c, aptx.h, aptx.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -285,10 +285,200 @@ public partial class S302m
 
     /// <summary>Reverses the bits of each byte.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Reverse(ulong v)
+    internal static ulong Reverse(ulong v)
     {
         v = v >> 1 & 0x5555555555555555 | (v & 0x5555555555555555) << 1;
         v = v >> 2 & 0x3333333333333333 | (v & 0x3333333333333333) << 2;
         return v >> 4 & 0x0f0f0f0f0f0f0f0f | (v & 0x0f0f0f0f0f0f0f0f) << 4;
+    }
+}
+
+public partial class S302mEnc
+{
+    /// <summary>The inverse of the decoder's loop; returns the new framing index.</summary>
+    private static int c2cs_s302m_pack(PU8 dst, PU8 src, int samples, int channels, int bits, int framing)
+    {
+        int block = (bits + 4) / 4, wide = bits == 16 ? 4 : 8, o = 0;
+        Span<byte> d = dst.A.AsSpan(dst.O), last = stackalloc byte[8];
+        ReadOnlySpan<byte> s = src.A.AsSpan(src.O, samples * (channels / 2) * wide);
+        ulong start = bits == 24 ? 1UL << 27 : bits == 20 ? 1UL << 23 : 1UL << 19;
+        for (int i = 0; i < samples; i++)
+        {
+            ulong flags = framing == 0 ? start : 0;
+            for (int c = 0; c < channels; c += 2, s = s[wide..], o += block)
+            {
+                ulong v = wide == 4 ? BinaryPrimitives.ReadUInt16LittleEndian(s) | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(s[2..]) << 20
+                    : (ulong)BinaryPrimitives.ReadUInt32LittleEndian(s) >> 32 - bits | (ulong)(BinaryPrimitives.ReadUInt32LittleEndian(s[4..]) >> 32 - bits) << bits + 4;
+                v = S302m.Reverse(v | flags);
+                if (o + 8 <= d.Length) BinaryPrimitives.WriteUInt64LittleEndian(d.Slice(o, 8), v);
+                else
+                {
+                    BinaryPrimitives.WriteUInt64LittleEndian(last, v);
+                    last[..block].CopyTo(d[o..]);
+                }
+            }
+            if (++framing >= 192) framing = 0;
+        }
+        return framing;
+    }
+}
+
+public partial class Sbc
+{
+    private static void sbc_analyze_simd(PS16 input, PS32 output, PS16 consts, uint subbands)
+    {
+        int n = (int)subbands, step = 4 * n;
+        ReadOnlySpan<byte> x = input.A.AsSpan(input.O, 5 * step), c = consts.A.AsSpan(consts.O, 5 * step + n / 2 * step);
+        Span<byte> d = output.A.AsSpan(output.O, 4 * n);
+        Vector128<int> lo = Vector128.Create(0x8000), hi = lo;
+        for (int hop = 0; hop < 5 * step; hop += step)
+        {
+            lo += Madd(Vector128.Create(x.Slice(hop, 16)).AsInt16(), Vector128.Create(c.Slice(hop, 16)).AsInt16());
+            if (n == 8) hi += Madd(Vector128.Create(x.Slice(hop + 16, 16)).AsInt16(), Vector128.Create(c.Slice(hop + 16, 16)).AsInt16());
+        }
+        // the cosine transform works on pairs of the scaled values
+        var t = Vector128.Narrow(lo >> 16, hi >> 16).AsInt32();
+        lo = hi = default;
+        c = c[(5 * step)..];
+        for (int i = 0; i < n / 2; i++, c = c[step..])
+        {
+            var pair = Vector128.Create(t[i]).AsInt16();
+            lo += Madd(pair, Vector128.Create(c[..16]).AsInt16());
+            if (n == 8) hi += Madd(pair, Vector128.Create(c.Slice(16, 16)).AsInt16());
+        }
+        lo.AsByte().CopyTo(d[..16]);
+        if (n == 8) hi.AsByte().CopyTo(d.Slice(16, 16));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Madd(Vector128<short> a, Vector128<short> b)
+    {
+        if (Sse2.IsSupported) return Sse2.MultiplyAddAdjacent(a, b);
+        var ia = a.AsInt32(); var ib = b.AsInt32();
+        return (ia << 16 >> 16) * (ib << 16 >> 16) + (ia >> 16) * (ib >> 16);
+    }
+
+    private static void sbc_calc_scalefactors(PS32 samples, PU32 factors, int blocks, int channels, int subbands)
+    {
+        for (int ch = 0; ch < channels; ch++)
+            for (int sb = 0; sb < subbands; sb += 4)
+            {
+                var x = Vector128<int>.Zero;
+                Span<byte> s = samples.Ints32(ch * 8 + sb, blocks * 16 - 12);
+                for (int b = 0; b < blocks; b++)
+                {
+                    var v = Vector128.Abs(s.V128(b * 16));
+                    x |= v + Vector128.GreaterThan(v, Vector128<int>.Zero);
+                }
+                for (int i = 0; i < 4; i++) factors[ch * 8 + sb + i] = (uint)(16 - BitOperations.LeadingZeroCount((uint)x[i] | 0x8000));
+            }
+    }
+}
+
+public partial class CelpBase
+{
+    /// <summary>Four samples at a time as in C, every sample with the operations in the order of the C code (no FMA).</summary>
+    public static void ff_celp_lp_synthesis_filterf(PF32 output, PF32 coefs, PF32 input, int length, int order)
+    {
+        ReadOnlySpan<byte> k = coefs.A.AsSpan(coefs.O, 4 * order), x = input.A.AsSpan(input.O, 4 * length);
+        Span<byte> y = output.A.AsSpan(output.O - 4 * order, 4 * (order + length));
+        int n = 0;
+        if (length >= 4)
+        {
+            float a = F(k, 0), b = F(k, 1), c = F(k, 2);
+            b -= F(k, 0) * F(k, 0);
+            c -= F(k, 1) * F(k, 0);
+            c -= F(k, 0) * b;
+            Vector128<float> k0 = Vector128.Create(F(k, 0)), k1 = Vector128.Create(F(k, 1)), k2 = Vector128.Create(F(k, 2)), k3 = Vector128.Create(F(k, 3));
+            // p1 holds the samples -4..-1, p2 the samples -8..-5
+            Vector128<float> p1 = Load(y, order - 4), p2 = order >= 8 ? Load(y, order - 8) : default;
+            for (; n <= length - 4; n += 4)
+            {
+                var v = Load(x, n);
+                v -= k2 * Next1(p1, default);
+                v -= k1 * Next2(p1, default);
+                v -= k0 * Next3(p1, default);
+                v -= k3 * p1;
+                int i = 4;
+                if (order >= 8)
+                {
+                    v -= Vector128.Create(F(k, 4)) * Next3(p2, p1);
+                    v -= Vector128.Create(F(k, 5)) * Next2(p2, p1);
+                    v -= Vector128.Create(F(k, 6)) * Next1(p2, p1);
+                    v -= Vector128.Create(F(k, 7)) * p2;
+                    i = 8;
+                }
+                for (; i < order; i++) v -= Vector128.Create(F(k, i)) * Load(y, order + n - i - 1);
+                float out0 = v[0], out1 = v[1], out2 = v[2], out3 = v[3];
+                out3 -= a * out2;
+                out2 -= a * out1;
+                out1 -= a * out0;
+                // the values before the steps above
+                out3 -= b * v[1];
+                out2 -= b * out0;
+                out3 -= c * out0;
+                p2 = p1;
+                p1 = Vector128.Create(out0, out1, out2, out3);
+                p1.AsByte().CopyTo(y.Slice(4 * (order + n), 16));
+            }
+        }
+        for (; n < length; n++)
+        {
+            float v = F(x, n);
+            for (int i = 0; i < order; i++) v -= F(k, i) * F(y, order + n - 1 - i);
+            BinaryPrimitives.WriteSingleLittleEndian(y.Slice(4 * (order + n), 4), v);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float F(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadSingleLittleEndian(s.Slice(4 * i, 4));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Load(ReadOnlySpan<byte> s, int i) => Vector128.Create(s.Slice(4 * i, 16)).AsSingle();
+    // The lanes n..3 of a, then the first n of b
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next1(Vector128<float> a, Vector128<float> b) =>
+        Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 4).AsSingle() : Vector128.Create(a[1], a[2], a[3], b[0]);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next2(Vector128<float> a, Vector128<float> b) =>
+        Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 8).AsSingle() : Vector128.Create(a[2], a[3], b[0], b[1]);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next3(Vector128<float> a, Vector128<float> b) =>
+        Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 12).AsSingle() : Vector128.Create(a[3], b[0], b[1], b[2]);
+}
+
+public partial class Ra144
+{
+    private static void orthogonalize(PF32 vp, PF32 up)
+    {
+        Span<byte> v = vp.A.AsSpan(vp.O, 160);
+        ReadOnlySpan<byte> u = up.A.AsSpan(up.O, 160);
+        float num = 0, den = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            float w = F(u, i);
+            num += F(v, i) * w;
+            den += w * w;
+        }
+        num /= den;
+        for (int i = 0; i < 160; i += 16)
+            (Vector128.Create((ReadOnlySpan<byte>)v.Slice(i, 16)).AsSingle() - Vector128.Create(num) * Vector128.Create(u.Slice(i, 16)).AsSingle()).AsByte().CopyTo(v.Slice(i, 16));
+    }
+
+    private static void get_match_score(PF32 work, PF32 coefs, PF32 vect, PF32 ortho1, PF32 ortho2, PF32 data, ref float score, ref float gain)
+    {
+        ff_celp_lp_synthesis_filterf(work, coefs, vect, 40, 10);
+        if (!ortho1.IsNull) orthogonalize(work, ortho1);
+        if (!ortho2.IsNull) orthogonalize(work, ortho2);
+        ReadOnlySpan<byte> w = work.A.AsSpan(work.O, 160), d = data.A.AsSpan(data.O, 160);
+        float c = 0, g = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            float x = F(w, i);
+            g += x * x;
+            c += F(d, i) * x;
+        }
+        if (c <= 0) { score = 0; return; }
+        gain = c / g;
+        score = gain * c;
     }
 }

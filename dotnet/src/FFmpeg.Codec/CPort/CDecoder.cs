@@ -264,7 +264,7 @@ public sealed class CEncoder : Encoder
         Par.CodecId = (CodecId)codec.p.id;
         (c.FF, c.codec, c.codec_id, c.codec_type, _audio) = (codec, codec.p, codec.p.id, codec.p.type, codec.p.type == 1);
         (c.codec_tag, c.width, c.height, c.coded_width, c.coded_height, c.pix_fmt, c.sample_aspect_ratio) = (par.CodecTag, par.Width, par.Height, par.Width, par.Height, (int)par.PixelFormat, par.SampleAspectRatio);
-        (c.sample_rate, c.sample_fmt, c.frame_size, c.block_align) = (par.SampleRate, (int)par.SampleFormat, par.FrameSize, 0);
+        (c.sample_rate, c.sample_fmt, c.frame_size, c.block_align, c.bits_per_raw_sample) = (par.SampleRate, (int)par.SampleFormat, par.FrameSize, 0, par.BitsPerRawSample);
         (c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location, c.field_order) = ((int)par.ColorRange, par.ColorPrimaries, par.ColorTransfer, par.ColorSpace, par.ChromaLocation, (int)par.FieldOrder);
         c.ch_layout.Set(par.ChannelLayout);
         c.time_base = tb;

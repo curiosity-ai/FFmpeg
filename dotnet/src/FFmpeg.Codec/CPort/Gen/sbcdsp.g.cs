@@ -197,29 +197,6 @@ public partial class Sbc
         return position;
     }
 
-    public void sbc_calc_scalefactors(PS32 sb_sample_f, PU32 scale_factor, int blocks, int channels, int subbands)
-    {
-        int ch = 0;
-        int sb = 0;
-        int blk = 0;
-        for (ch = 0; ch < channels; ch++)
-        {
-            for (sb = 0; sb < subbands; sb++)
-            {
-                uint x = 32768u;
-                for (blk = 0; blk < blocks; blk++)
-                {
-                    int tmp = sb_sample_f[blk * 16 + ch * 8 + sb] >= 0 ? sb_sample_f[blk * 16 + ch * 8 + sb] : -sb_sample_f[blk * 16 + ch * 8 + sb];
-                    if (tmp != 0)
-                    {
-                        x |= (uint)(tmp - 1);
-                    }
-                }
-                scale_factor[ch * 8 + sb] = (uint)(31 - 15 - __builtin_clz(x));
-            }
-        }
-    }
-
     public int sbc_calc_scalefactors_j(PS32 sb_sample_f, PU32 scale_factor, int blocks, int subbands)
     {
         int blk = 0;
@@ -304,47 +281,6 @@ public partial class Sbc
         }
         // bitmask with the information about subbands using joint stereo
         return joint;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void sbc_analyze_simd(PS16 @in, PS32 @out, PS16 consts, uint subbands)
-    {
-        PS32 t1 = sbc_analyze_simd_t1;
-        PS16 t2 = sbc_analyze_simd_t2;
-        int i = 0;
-        int j = 0;
-        int hop = 0;
-        // rounding coefficient
-        for (i = 0; (uint)i < subbands; i++)
-        {
-            t1[i] = 32768;
-        }
-        // low pass polyphase filter
-        for (hop = 0; (uint)hop < 10u * subbands; hop += (int)(2u * subbands))
-        {
-            for (i = 0; (uint)i < 2u * subbands; i++)
-            {
-                t1[i >> 1] += @in[hop + i] * consts[hop + i];
-            }
-        }
-        // scaling
-        for (i = 0; (uint)i < subbands; i++)
-        {
-            t2[i] = (short)(t1[i] >> 16);
-        }
-        memset(t1.U8(), 0, 32);
-        // do the cos transform
-        for (i = 0; (uint)i < subbands / 2u; i++)
-        {
-            for (j = 0; (uint)j < 2u * subbands; j++)
-            {
-                t1[j >> 1] += t2[i * 2 + (j & 1)] * consts[(int)(10u * subbands + (uint)(i * 2) * subbands + (uint)j)];
-            }
-        }
-        for (i = 0; (uint)i < subbands; i++)
-        {
-            @out[i] = t1[i] >> 0;
-        }
     }
 
     public static readonly PS16 sbcdsp_analysis_consts_fixed4_simd_odd = PS16.Of([
