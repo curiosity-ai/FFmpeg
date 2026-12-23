@@ -54,17 +54,44 @@ internal sealed partial class Vp8Decoder
         }
         for (int y = 0; y < _mbHeight; y++)
         {
-            if (!DecodeRow(y)) break;
+            if (!DecodeRow(y))
+            {
+                if (_threaded) ClearFrom(y, _missingX);
+                break;
+            }
             if (_deblock) FilterRow(y);
+            // the loop filter of the next row changes 3 lines, also of the chroma planes
+            if (_threaded) _cur.Progress.Report(16 * (y + 1) - 8);
         }
         Array.Clear(_refPlanes);
         Array.Clear(_block); // a truncated picture may leave coefficients behind
         (_y, _u, _v) = (default, default, default);
     }
 
-    /// <summary>decode_mb_row_no_filter; false at the end of the data.</summary>
+    private int _missingX;
+
+    /// <summary>
+    /// C leaves the rest of a truncated picture as it is in the frame buffer: zero in a new one, anything in a recycled one. Without
+    /// threads the port does the same. With threads it depends on timing which buffer is recycled, so the rest is zero then.
+    /// </summary>
+    private void ClearFrom(int mbY, int mbX)
+    {
+        for (int p = 0; p < 3; p++)
+        {
+            ref readonly var d = ref (p == 0 ? ref _y : ref p == 1 ? ref _u : ref _v);
+            int size = p == 0 ? 16 : 8, width = size * _mbWidth;
+            for (int y = size * mbY; y < size * _mbHeight; y++)
+            {
+                int x = y < size * (mbY + 1) ? size * mbX : 0;
+                d.Buf.AsSpan(d.Origin + y * d.Stride + x, width - x).Clear();
+            }
+        }
+    }
+
+    /// <summary>decode_mb_row_no_filter; false at the end of the data, <see cref="_missingX"/> is the first missing macroblock then.</summary>
     private bool DecodeRow(int mbY)
     {
+        _missingX = 0;
         if (_c.IsEnd()) return false;
         int cur = RowIndex(mbY), top = _vp7 ? cur - _mbStride : RowIndex(mbY + 1);
         ref var part = ref _partitions[mbY & (_numPartitions - 1)];
@@ -74,6 +101,7 @@ internal sealed partial class Vp8Decoder
         int dy = _y.Origin + 16 * mbY * _y.Stride, du = _u.Origin + 8 * mbY * _u.Stride, dv = _v.Origin + 8 * mbY * _v.Stride;
         for (int x = 0; x < _mbWidth; x++, cur++, top++, dy += 16, du += 8, dv += 8)
         {
+            _missingX = x;
             if (_c.IsEnd()) return false;
             ref var mb = ref _mbs[cur];
             if (!_vp7) DecodeMbMode(ref mb, cur, top, x, mbY, mbY * _mbWidth + x);
@@ -233,9 +261,12 @@ internal sealed partial class Vp8Decoder
         else _mc.Bilinear(dst.Buf, d, dst.Stride, buf, o, stride, w, h, mx, my);
     }
 
+    private void AwaitReference(int r, int lines) => _ref[r]!.Progress.Await(Math.Clamp(lines, 1, 16 * _mbHeight));
+
     private void McLuma(int d, int r, int mv, int x, int y, int w, int h)
     {
         int mx = (short)mv, my = mv >> 16;
+        if (_threaded) AwaitReference(r, y + (my >> 2) + h + 5);
         McPlane(_y, d, _refPlanes[r * 3], x + (mx >> 2), y + (my >> 2), w, h, 16 * _mbWidth, 16 * _mbHeight, mx * 2 & 7, my * 2 & 7);
     }
 
@@ -248,6 +279,7 @@ internal sealed partial class Vp8Decoder
         }
         x += mx >> 3;
         y += my >> 3;
+        if (_threaded) AwaitReference(r, 2 * (y + h + 5));
         McPlane(_u, du, _refPlanes[r * 3 + 1], x, y, w, h, 8 * _mbWidth, 8 * _mbHeight, mx & 7, my & 7);
         McPlane(_v, dv, _refPlanes[r * 3 + 2], x, y, w, h, 8 * _mbWidth, 8 * _mbHeight, mx & 7, my & 7);
     }

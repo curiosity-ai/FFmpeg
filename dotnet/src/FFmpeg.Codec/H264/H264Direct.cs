@@ -71,6 +71,7 @@ internal sealed partial class H264Slice
         }
         cur.Mbaff = h.MbAffFrame;
         _colFieldOff = 0;
+        _colLongRef = ref1.Parent is { LongRef: not 0 };
         if (ListCount != 2 || RefCount[1] == 0) return;
         if (h.PictureStructure == Pict.Frame)
         {
@@ -201,6 +202,7 @@ internal sealed partial class H264Slice
         }
 
         var refPic = RefList[48].Parent!;
+        if (WaitForReferences) AwaitColocated(refPic);
         var tab = refPic.Tables!;
         var col = FindColocated(tab, refPic.FieldPicture, ref mbType, ref subMbType, isB8x8, false);
         int[] mvA = tab.Mv[0], mvB = tab.Mv[1];
@@ -211,7 +213,7 @@ internal sealed partial class H264Slice
             b8 += 2;
             b4 += 2 * col.B4Stride;
         }
-        bool longRef = refPic.LongRef != 0;
+        bool longRef = _colLongRef;
         if (((mbType ^ col.Type0) & Mb.Interlaced) != 0)
         {
             int n = 0;
@@ -239,7 +241,7 @@ internal sealed partial class H264Slice
             FillRect(_refCache, 40 + S0, 4, 4, (sbyte)r1);
             if ((col.Type0 & Mb.Intra) == 0 && !longRef &&
                 ((refA[b8] == 0 && IsSmallMv(mvA[b4])) ||
-                 (refA[b8] < 0 && refB[b8] == 0 && IsSmallMv(mvB[b4]) && (uint)_h.X264Build > 33u)))
+                 (refA[b8] < 0 && refB[b8] == 0 && IsSmallMv(mvB[b4]) && (uint)_x264Build > 33u)))
             {
                 if (r0 <= 0) a = 0;
                 if (r1 <= 0) b = 0;
@@ -258,7 +260,7 @@ internal sealed partial class H264Slice
                 FillDirect8x8(i8, r0, r1, mv[0], mv[1]);
                 int l0 = refA[b8 + i8];
                 if ((col.Type0 & Mb.Intra) != 0 || longRef ||
-                    !(l0 == 0 || (l0 < 0 && refB[b8 + i8] == 0 && (uint)_h.X264Build > 33u))) continue;
+                    !(l0 == 0 || (l0 < 0 && refB[b8 + i8] == 0 && (uint)_x264Build > 33u))) continue;
                 int[] l1mv = l0 == 0 ? mvA : mvB;
                 if ((subMbType & Mb.T16x16) != 0)
                 {
@@ -292,6 +294,7 @@ internal sealed partial class H264Slice
         bool isB8x8 = (mbType & Mb.T8x8) != 0;
         int subMbType = 0;
         var refPic = RefList[48].Parent!;
+        if (WaitForReferences) AwaitColocated(refPic);
         var tab = refPic.Tables!;
         var col = FindColocated(tab, refPic.FieldPicture, ref mbType, ref subMbType, isB8x8, true);
         int[] mvA = tab.Mv[0], mvB = tab.Mv[1];

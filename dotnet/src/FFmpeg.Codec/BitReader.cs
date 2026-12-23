@@ -126,11 +126,11 @@ public ref struct BitReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void SkipUnchecked(int n) { _cache <<= n; _valid -= n; }
 
-    /// <summary>skip_bits_long: any non-negative n.</summary>
+    /// <summary>skip_bits_long: any n; negative counts go back, but not before the start of the data.</summary>
     public void Skip(int n)
     {
-        if (n < _valid) { SkipUnchecked(n); return; }
-        Seek(Position + n);
+        if (n >= 0 && n < _valid) { SkipUnchecked(n); return; }
+        Seek((int)Math.Clamp(Position + (long)n, 0, int.MaxValue - 128));
     }
 
     /// <summary>Absolute reposition in bits.</summary>
@@ -294,10 +294,11 @@ public ref struct BitReaderLE
     public bool ReadBit() => Read(1) != 0;
     public ulong ReadLong(int n) => n <= 32 ? Read(n) : Read(32) | (ulong)Read(n - 32) << 32;
 
+    /// <summary>skip_bits_long: any n; negative counts go back, but not before the start of the data.</summary>
     public void Skip(int n)
     {
-        if (n < _valid) { SkipUnchecked(n); return; }
-        Seek(Position + n);
+        if (n >= 0 && n < _valid) { SkipUnchecked(n); return; }
+        Seek((int)Math.Clamp(Position + (long)n, 0, int.MaxValue - 128));
     }
 
     public void Seek(int bitPos)

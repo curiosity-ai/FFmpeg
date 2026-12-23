@@ -1,11 +1,12 @@
 // Port of libavcodec/error_resilience.c for H.264 (LGPL-2.1-or-later).
 // Like the C code this works on bytes whatever the bit depth, and on the top left quarter of the chroma planes of 4:4:4.
 using FFmpeg.Codec.Dsp;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.H264;
 
-internal sealed class H264ErrorResilience(H264Decoder h)
+internal sealed class H264ErrorResilience(H264PicContext h)
 {
     public const int VpStart = 1, AcError = 2, DcError = 4, MvError = 8, MbError = AcError | DcError | MvError, MbEnd = 16 | 32 | 64;
     private const byte Frozen = 8, Changed = 4, Unchanged = 2, Listed = 1;
@@ -27,17 +28,10 @@ internal sealed class H264ErrorResilience(H264Decoder h)
     private int MbNum => h.MbWidth * h.MbHeight;
     private int Index2Xy(int i) => i >= MbNum ? (h.MbHeight - 1) * h.MbStride + h.MbWidth : i / h.MbWidth * h.MbStride + i % h.MbWidth;
 
-    public void Alloc()
-    {
-        _status = new byte[h.MbStride * h.MbHeight + 1];
-        _fixed = [];
-        _dcVal = [];
-        _guessColor = _guessDist = [];
-    }
-
     /// <summary>ff_er_frame_start.</summary>
     public void FrameStart()
     {
+        if (_status.Length == 0) _status = new byte[h.MbStride * h.MbHeight + 1];
         Array.Fill(_status, (byte)(MbError | VpStart | MbEnd));
         _errorCount = 3 * MbNum;
     }
@@ -64,19 +58,49 @@ internal sealed class H264ErrorResilience(H264Decoder h)
     }
 
     /// <summary>ff_er_frame_end; the references are those of the last slice, or the last short term reference if it had none.</summary>
-    public void FrameEnd(H264Picture lastPicForEc)
+    public void FrameEnd(H264Slice sl, H264Picture cur, int structure, in H264Ref lastRef)
     {
-        if (_errorCount == 0 || h.CurPic!.FieldPicture) return;
-        var sl = h.Slice;
-        bool useLast = lastPicForEc.InUse && sl.RefCount[0] == 0;
-        if (useLast) sl.RefList[0] = H264Ref.From(lastPicForEc);
-        _cur = h.CurPic;
+        ClearMissing(cur, structure);
+        if (cur.FieldPicture) return;
+        if (_errorCount == 0) return;
+        bool useLast = lastRef.Parent is not null && sl.RefCount[0] == 0;
+        if (useLast) sl.RefList[0] = lastRef;
+        _cur = cur;
         _last = Usable(sl.RefCount[0] != 0 || useLast ? sl.RefList[0].Parent : null);
         _next = Usable(sl.RefCount[1] != 0 ? sl.RefList[48].Parent : null);
+        if (sl.WaitForReferences) sl.AwaitReferences(cur);
         Conceal(sl);
         if (useLast) sl.RefList[0] = default;
         _cur = null!;
         _last = _next = null;
+    }
+
+    /// <summary>
+    /// In C missing macroblocks are left as they are in the frame buffer, unless they are concealed (never in fields): zero in a new
+    /// one, anything in a recycled one. Here they are always zero first, so that the output depends neither on that nor on the
+    /// number of threads.
+    /// </summary>
+    public void ClearMissing(H264Picture cur, int structure)
+    {
+        var planes = cur.F.Planes;
+        var d = PixelFormats.Get(cur.F.PixelFormat);
+        int size = d.Comp[0].Depth > 8 ? 2 : 1, bottom = structure == Pict.Bottom ? 1 : 0, field = structure == Pict.Frame ? 0 : 1;
+        for (int row = bottom; row < h.MbHeight; row += 1 + field)
+        {
+            var slices = h.SliceTable.AsSpan(row * h.MbStride + h.MbBias, h.MbWidth);
+            var status = _status.AsSpan(row * h.MbStride, h.MbWidth);
+            if (!slices.Contains((ushort)0xFFFF) && (field == 0 || _errorCount == 0)) continue;
+            for (int x = 0; x < h.MbWidth; x++)
+            {
+                if (slices[x] != 0xFFFF && (field == 0 || (status[x] & MbError) == 0)) continue;
+                for (int p = 0; p < cur.F.PlaneCount; p++)
+                {
+                    int bytes = (16 >> (p > 0 ? d.Log2ChromaW : 0)) * size, lines = 16 >> (p > 0 ? d.Log2ChromaH : 0), stride = planes[p].Stride;
+                    int o = planes[p].Offset + ((row >> field) * lines * (1 + field) + bottom) * stride + x * bytes;
+                    for (int y = 0; y < lines; y++, o += stride << field) planes[p].Buffer!.Array.AsSpan(o, bytes).Clear();
+                }
+            }
+        }
     }
 
     private H264Picture? Usable(H264Picture? p) =>
@@ -92,7 +116,7 @@ internal sealed class H264ErrorResilience(H264Decoder h)
         int damaged = 0;
         for (int i = 0; i < num; i++) if ((_status[Index2Xy(i)] & MbError) != 0) damaged++;
         Log.Verbose($"concealing {damaged} DC, {damaged} AC, {damaged} MV errors in {_cur.F.PictureType} frame");
-        sl.PrepareConcealment();
+        sl.PrepareConcealment(h);
 
         int guess = IntraMoreLikely(num - damaged) ? Mb.Intra4x4 : Mb.T16x16 | Mb.P0L0 | Mb.P1L0;
         for (int y = 0; y < _h; y++)

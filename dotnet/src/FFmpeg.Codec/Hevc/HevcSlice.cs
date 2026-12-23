@@ -9,6 +9,12 @@ internal sealed class CabacSnapshot
 {
     public readonly byte[] State = new byte[HevcTables.Contexts];
     public readonly byte[] StatCoeff = new byte[4];
+
+    public void CopyFrom(CabacSnapshot s)
+    {
+        s.State.CopyTo(State, 0);
+        s.StatCoeff.CopyTo(StatCoeff, 0);
+    }
 }
 
 /// <summary>HEVCLocalContext: decodes the CTBs of one slice segment.</summary>
@@ -59,12 +65,78 @@ internal sealed partial class HevcSlice
 
     private readonly short[] _coeffsY = new short[32 * 32], _coeffsC = new short[32 * 32];
 
+    /// <summary>Rows of the current picture from this one on may still change after this slice.</summary>
+    public int ReportLimit = int.MaxValue;
+    /// <summary>The CTB after the last one that was decoded, in tile scan.</summary>
+    public int NextTs;
+    private int _dspDepth;
+
+    /// <summary>The DSP object has scratch memory, so every slice decoder needs its own.</summary>
+    public void SetDepth(int depth)
+    {
+        if (_dspDepth == depth) return;
+        Dsp = HevcDsp.Create(depth)!;
+        _dspDepth = depth;
+    }
+
+    public void Bind(HevcPps pps, HevcSliceHeader sh, PicArrays pic, HevcFrame cur, HevcFrame? collocated, RefPicLists? rpl)
+    {
+        (Pps, Sps, Sh, Pic, Cur, CollocatedRef, Rpl) = (pps, pps.Sps, sh, pic, cur, collocated, rpl);
+        _mv = cur.Motion!.Mv;
+        _mvInfo = cur.Motion.Info;
+    }
+
+    /// <summary>The CTB at <see cref="NextTs"/> could not be decoded.</summary>
+    public void DropCurrentCtb() => Pic.SliceAddress[Pps.CtbAddrTsToRs[Math.Min(NextTs, Sps.CtbCount - 1)]] = -1;
+
+    // ------------------------------------------------------------------ substreams (see HevcSubstreams)
+
+    /// <summary>State at the start of a wavefront row or tile; the first one continues <paramref name="previous"/>.</summary>
+    public void StartSubstream(byte[] rbsp, int pos, int dataEnd, ulong tail, HevcSlice? previous)
+    {
+        _firstQpGroup = previous is null || !Sh.Dependent;
+        _qpYPred = previous is null || !Sh.Dependent ? Sh.SliceQp : previous._qpYPred;
+        _qpY = Pps.CuQpDeltaEnabled && previous is not null ? previous._qpY : Sh.SliceQp;
+        _cuQpOffsetCb = _cuQpOffsetCr = 0;
+        (_data, _dataPos, _dataEnd, _tail, _opened) = (rbsp, pos, dataEnd, tail, false);
+        if (previous is not null) _endOfTilesX = previous._endOfTilesX;
+    }
+
+    public int DecodeCtbAt(int ts)
+    {
+        int rs = Pps.CtbAddrTsToRs[ts];
+        var (y, x) = Math.DivRem(rs, Sps.CtbWidth);
+        return DecodeCtb(rs, ts, x << Sps.Log2CtbSize, y << Sps.Log2CtbSize);
+    }
+
+    /// <summary>Where the next substream starts according to the data.</summary>
+    public int EndOfSubstream()
+    {
+        _cc.Terminate();
+        return _cc.Position;
+    }
+
+    /// <summary>What a following dependent slice segment continues with.</summary>
+    public void CopyStateFrom(HevcSlice s)
+    {
+        (_qpY, _qpYPred, _endOfTilesX) = (s._qpY, s._qpYPred, s._endOfTilesX);
+        if (Pps.EntropyCodingSync) Snapshot.CopyFrom(s.Snapshot);
+    }
+
+    public void FilterCtbAt(int rs)
+    {
+        int size = 1 << Sps.Log2CtbSize;
+        var (y, x) = Math.DivRem(rs, Sps.CtbWidth);
+        x <<= Sps.Log2CtbSize;
+        y <<= Sps.Log2CtbSize;
+        HlsFilters(x, y, size);
+        if (x + size >= Sps.Width && y + size >= Sps.Height) HlsFilter(x, y, size);
+    }
+
     /// <summary>decode_slice_data and hls_decode_entry. Returns an <see cref="Err"/> code or the next CTB address.</summary>
     public int Decode(byte[] rbsp, int dataEnd, ulong tail)
     {
         var (pps, sps, sh) = (Pps, Sps, Sh);
-        _mv = Cur.Motion!.Mv;
-        _mvInfo = Cur.Motion.Info;
         _firstQpGroup = !sh.Dependent;
         if (!sh.Dependent) _qpYPred = sh.SliceQp;
         if (!pps.CuQpDeltaEnabled) _qpY = sh.SliceQp;
@@ -79,6 +151,7 @@ internal sealed partial class HevcSlice
         int ts = pps.CtbAddrRsToTs[sh.SegmentAddr];
         while (more != 0 && ts < sps.CtbCount)
         {
+            NextTs = ts;
             int rs = pps.CtbAddrTsToRs[ts];
             (y, x) = Math.DivRem(rs, sps.CtbWidth);
             x <<= sps.Log2CtbSize;
@@ -89,6 +162,7 @@ internal sealed partial class HevcSlice
                 Pic.SliceAddress[rs] = -1;
                 return more;
             }
+            NextTs = ts + 1;
             HlsFilters(x, y, size);
             ts++;
         }

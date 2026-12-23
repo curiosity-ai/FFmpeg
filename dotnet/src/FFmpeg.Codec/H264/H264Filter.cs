@@ -152,7 +152,7 @@ internal sealed partial class H264Slice
         var mc = _mvCache.AsSpan(b, 40);
         sbyte[] rf = list == 0 ? _ref0 : _ref1;
         int[] mv = list == 0 ? _mv0 : _mv1;
-        int[] r2f = _h.Ref2Frm;
+        int[] r2f = _ctx.Ref2Frm;
         if (Mb.UsesList(_topType, list))
         {
             int m = ((_sliceTab[_topMbXy] & 31) * 2 + list) * 64 + field;
