@@ -57,10 +57,10 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Being ported: atempo and other audio filters, drawgrid, rotate, lut3d, curves, tile, select, setpts, split, concat ...
 
 ## Wave 2
-- [~] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
-  - **Breaks the encoder rule, user decision pending.** Packets are byte-identical to the C build with -cpuflags 0, but the C asm rounds
-    differently and the encoder amplifies it: counts and timestamps are equal, sizes and SNR are not, exactly as for C against itself.
-    Own check, 10 encodes: size differs in 0-96 % of the packets, bitrate -0.33..+0.50 %, SNR -0.31..+0.21 dB
+- [x] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
+  - Encoder packets are byte-identical to the C build with -cpuflags 0, which is the rule for this encoder (user decision, CLAUDE.md).
+    Against C with SIMD, for the port and scalar C alike (10 encodes): sizes differ in 0-96 % of the packets, bitrate -0.33..+0.50 %,
+    SNR -0.31..+0.21 dB; packet counts and timestamps are equal
   - USAC SBR/complex prediction only validated with synthetic streams; 768-sample frames not at all
   - Missing: ID3 chapters/cover art in ADTS, SKIP_SAMPLES discard on encoder input
 - [x] Ogg (demux+mux), Vorbis, Opus, AC-3/E-AC-3 decoders: SNR >= 97 dB, 0.4-1.2x C
