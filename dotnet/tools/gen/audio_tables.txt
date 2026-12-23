@@ -36,3 +36,31 @@ uint8_t atrac3p_spectra_tabs
 int at9_huffman_coeffs
 int at9_huffman_sf_unsigned
 int at9_huffman_sf_signed
+@ FFmpeg.Codec/Speech/GsmTables.g.cs FFmpeg.Codec.Speech GsmTables
+#include libavcodec/gsmdec_data.c
+* libavcodec/gsmdec_data.c
+- ff_gsm_apcm_bits
+@ FFmpeg.Codec/Speech/Ra288Tables.g.cs FFmpeg.Codec.Speech Ra288Tables
+#include libavcodec/ra288.h
+#include libavcodec/g728data.h
+* libavcodec/ra288.h
+* libavcodec/g728data.h
+float syn_window
+float gain_window
+float syn_bw_tab
+float gain_bw_tab
+@ FFmpeg.Codec/Speech/Ra144Tables.g.cs FFmpeg.Codec.Speech Ra144Tables
+#include libavcodec/ra144.c
+* libavcodec/ra144.c
+- ff_lpc_refl_cb
+@ FFmpeg.Codec/Speech/TruespeechTables.g.cs FFmpeg.Codec.Speech TruespeechTables
+#include libavcodec/truespeech_data.h
+* libavcodec/truespeech_data.h
+- ts_codebook
+@ FFmpeg.Codec/Speech/NellymoserTables.g.cs FFmpeg.Codec.Speech NellymoserTables
+#include libavcodec/nellymoser.c
+#include libavcodec/nellymoserenc.c
+* libavcodec/nellymoser.c
+uint8_t sf_lut
+uint8_t sf_delta_lut
+uint8_t quant_lut
