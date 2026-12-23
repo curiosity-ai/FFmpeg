@@ -146,6 +146,67 @@ public abstract class SyncFilter : VideoFilter
     public override void Dispose() => Sync?.Dispose();
 }
 
+/// <summary>A filter that takes frames from queues at its inputs (the "activate" filters of the C library that are not based on framesync).</summary>
+public abstract class QueueFilter : VideoFilter
+{
+    private Queue<Frame>[] _queues = [];
+    private bool[] _ended = [];
+    private long[] _endPts = [];
+    private bool _busy;
+
+    protected void SetInputs(int n)
+    {
+        InputTypes = new MediaType[n];
+        Array.Fill(InputTypes, MediaType.Video);
+        _queues = new Queue<Frame>[n];
+        for (int i = 0; i < n; i++) _queues[i] = new();
+        (_ended, _endPts) = (new bool[n], new long[n]);
+    }
+
+    protected bool HasFrame(int pad) => _queues[pad].Count > 0;
+    protected Frame Take(int pad) => _queues[pad].Dequeue();
+    /// <summary>The end was signalled and all frames were taken.</summary>
+    protected bool Ended(int pad) => _ended[pad] && _queues[pad].Count == 0;
+    protected long EndPts(int pad) => _endPts[pad];
+
+    /// <summary>Makes one step of progress; false when more input is needed.</summary>
+    protected abstract bool Step();
+    /// <summary>Whether a frame of this input is needed next.</summary>
+    protected abstract bool Wants(int pad);
+
+    private void Activate()
+    {
+        if (_busy) return;
+        _busy = true;
+        try { while (!AllOutputsDone && Step()) { } }
+        finally { _busy = false; }
+    }
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        _queues[pad].Enqueue(f);
+        Activate();
+    }
+
+    protected override void OnEof(int pad, long pts)
+    {
+        (_ended[pad], _endPts[pad]) = (true, pts);
+        Activate();
+    }
+
+    protected internal override bool Request()
+    {
+        bool any = false;
+        for (int i = 0; i < _queues.Length; i++) if (Wants(i) && Inputs[i] is { Eof: false, Closed: false } l) any |= l.Src.Request();
+        return any;
+    }
+
+    public override void Dispose()
+    {
+        foreach (var q in _queues) while (q.TryDequeue(out var f)) f.Dispose();
+    }
+}
+
 /// <summary>Sample access, used as a type argument so that loops are compiled once per sample size.</summary>
 internal interface IPix
 {
@@ -237,6 +298,8 @@ internal static class Pix
                 for (; i <= a.Length - 32; i += 32) sum += Avx2.SumAbsoluteDifferences(Vector256.Create(a.Slice(i, 32)), Vector256.Create(b.Slice(i, 32))).AsUInt64();
                 total = Vector256.Sum(sum);
             }
+            if (Sse2.IsSupported)
+                for (; i <= a.Length - 16; i += 16) total += Vector128.Sum(Sse2.SumAbsoluteDifferences(Vector128.Create(a.Slice(i, 16)), Vector128.Create(b.Slice(i, 16))).AsUInt64());
             for (; i < a.Length; i++) total += (ulong)Math.Abs(a[i] - b[i]);
             return total;
         }

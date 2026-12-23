@@ -326,6 +326,35 @@ public sealed class TransposeFilter : Filter
 
 internal static class FilterUtil
 {
+    /// <summary>av_gcd_q.</summary>
+    public static Rational Gcd(Rational a, Rational b) => FrameSync.GcdQ(a, b);
+
+    /// <summary>sscanf("%d"): white space, a sign and digits; the rest is left in <paramref name="s"/>.</summary>
+    public static bool ScanLong(ref ReadOnlySpan<char> s, out long v)
+    {
+        s = s.TrimStart(" \t\n\v\f\r");
+        int n = s.Length > 0 && s[0] is '-' or '+' ? 1 : 0;
+        while (n < s.Length && char.IsAsciiDigit(s[n])) n++;
+        bool ok = long.TryParse(s[..n], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out v);
+        s = s[n..];
+        return ok;
+    }
+
+    /// <summary>sscanf("%f").</summary>
+    public static float? ScanFloat(string t)
+    {
+        var s = t.AsSpan().TrimStart();
+        for (int k = s.Length; k > 0; k--)
+            if (float.TryParse(s[..k], System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowExponent, System.Globalization.CultureInfo.InvariantCulture, out float v)) return v;
+        return null;
+    }
+
+    public static int? ScanInt(string t)
+    {
+        ReadOnlySpan<char> s = t;
+        return ScanLong(ref s, out long v) ? (int)v : null;
+    }
+
     /// <summary>av_image_fill_max_pixsteps.</summary>
     public static void MaxPixelSteps(PixFmtDescriptor d, Span<int> steps)
     {
