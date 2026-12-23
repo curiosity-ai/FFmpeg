@@ -2193,4 +2193,60 @@ public class VideoFilterTests
         ! scale=20:oh
         ! scale=20+n:20
         """);
+
+    [Fact]
+    public void PixelArt() => Run("""
+        hqx=2
+        hqx=3
+        hqx
+        hqx=4
+        odd hqx=2
+        odd hqx=3
+        odd hqx=4
+        crop=2:2,hqx
+        crop=2:2:20:20,format=bgra,crop=1:1,hqx=4
+        xbr=2
+        xbr=3
+        xbr=4
+        odd xbr=2
+        odd xbr=3
+        odd xbr=4
+        crop=2:2:20:20,format=bgr0,crop=1:2:exact=1,xbr=4
+        super2xsai
+        format=rgb24,super2xsai
+        format=rgb565le,super2xsai
+        format=bgr565be,super2xsai
+        format=rgb555be,super2xsai
+        format=bgr555le,super2xsai
+        odd format=bgra,super2xsai
+        odd format=bgr24,super2xsai
+        format=rgba,crop=1:1:exact=1,super2xsai
+        format=rgba,crop=2:3:exact=1,super2xsai
+        """);
+
+    [Fact]
+    public void LatticePal() => Run("""
+        latticepal
+        latticepal=dither=none
+        latticepal=dither=bayer
+        latticepal=dither=blue_noise
+        latticepal=refine=full:max_colors=30
+        latticepal=refine=residual:max_colors=30
+        latticepal=refine=batched:max_colors=30
+        latticepal=refine=residual:max_colors=20:dither=bayer
+        latticepal=refine=full:max_colors=20:dither=none
+        latticepal=density=60:dither=none:max_colors=256
+        latticepal=density=255:dither=none:max_colors=16
+        latticepal=density=1
+        latticepal=density=2:dither=blue_noise
+        latticepal=alpha=1
+        format=rgba,geq=r=X:g=Y:b=N*9:a=X+Y,latticepal=alpha=1
+        format=argb,geq=r=X:g=Y:b=N*9:a=X+Y,latticepal=alpha=1:refine=full:max_colors=60
+        format=abgr,geq=r=X:g=Y:b=N*9:a=X+Y,latticepal=alpha=1:refine=residual:max_colors=60:dither=blue_noise
+        format=bgra,geq=r=X:g=Y:b=N*9:a=X+Y,latticepal=alpha=1:refine=batched:max_colors=100:dither=bayer
+        odd latticepal
+        odd format=bgr24,latticepal=refine=batched:density=40
+        format=0bgr,latticepal=max_colors=2
+        ! latticepal=density=65:alpha=1
+        """);
 }
