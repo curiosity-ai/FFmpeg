@@ -259,7 +259,7 @@ internal abstract class OggMuxMapping
             h[5] = h[6] = 1;
             BinaryPrimitives.WriteUInt16BigEndian(h.AsSpan(8), (ushort)st.Par.Width);
             BinaryPrimitives.WriteUInt16BigEndian(h.AsSpan(10), (ushort)st.Par.Height);
-            var sar = st.Par.SampleAspectRatio;
+            var sar = st.SampleAspectRatio;
             BinaryPrimitives.WriteInt32BigEndian(h.AsSpan(12), sar.Num << 8);
             BinaryPrimitives.WriteInt32BigEndian(h.AsSpan(15), sar.Den << 8);
             // OggVP8 requires pts to increase by 1 per visible frame
