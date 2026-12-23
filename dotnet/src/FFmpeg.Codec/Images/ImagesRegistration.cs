@@ -1,0 +1,48 @@
+using FFmpeg.Codec.Images;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec;
+
+internal static partial class Registration
+{
+    static partial void RegisterImages()
+    {
+        CodecRegistry.Add(new DecoderInfo("png", CodecId.Png, static (p, o) => new PngDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("apng", CodecId.Apng, static (p, o) => new PngDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("bmp", CodecId.Bmp, static (p, o) => new BmpDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("targa", CodecId.Targa, static (p, o) => new TargaDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("qoi", CodecId.Qoi, static (p, o) => new QoiDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("gif", CodecId.Gif, static (p, o) => new GifDecoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo("png", CodecId.Png, static (p, t, o) => new PngEncoder(p, t, o), PngEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("bmp", CodecId.Bmp, static (p, t, o) => new BmpEncoder(p, t, o), BmpEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("targa", CodecId.Targa, static (p, t, o) => new TargaEncoder(p, t, o), TargaEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("qoi", CodecId.Qoi, static (p, t, o) => new QoiEncoder(p, t, o), QoiEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("gif", CodecId.Gif, static (p, t, o) => new GifEncoder(p, t, o), GifEncoder.Formats));
+
+        Pnm("pbm", CodecId.Pbm, [PixelFormat.Monow]);
+        Pnm("pgm", CodecId.Pgm, [PixelFormat.Gray, PixelFormat.Gray16be]);
+        Pnm("pgmyuv", CodecId.Pgmyuv, [PixelFormat.Yuv420p, PixelFormat.Yuv420p16be]);
+        Pnm("ppm", CodecId.Ppm, [PixelFormat.Rgb24, PixelFormat.Rgb48be]);
+        Pnm("pam", CodecId.Pam, [PixelFormat.Rgb24, PixelFormat.Rgba, PixelFormat.Rgb48be, PixelFormat.Rgba64be, PixelFormat.Gray, PixelFormat.Ya8,
+            PixelFormat.Gray16be, PixelFormat.Ya16be, PixelFormat.Monob]);
+        Pnm("pfm", CodecId.Pfm, [PixelFormat.Gbrpf32le, PixelFormat.Grayf32le, PixelFormat.Gbrpf32be, PixelFormat.Grayf32be]);
+        Pnm("phm", CodecId.Phm, [PixelFormat.Gbrpf32le, PixelFormat.Grayf32le]);
+    }
+
+    private static void Pnm(string name, CodecId id, PixelFormat[] encoderFormats)
+    {
+        CodecRegistry.Add(new DecoderInfo(name, id, static (p, o) => new PnmDecoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo(name, id, static (p, t, o) => new PnmEncoder(p, t, o), encoderFormats));
+    }
+
+    static partial void ParseImages()
+    {
+        ParserRegistry.Add(CodecId.Png, static () => new PngParser());
+        ParserRegistry.Add(CodecId.Mjpeg, static () => new MjpegParser());
+        ParserRegistry.Add(CodecId.Bmp, static () => new BmpParser());
+        ParserRegistry.Add(CodecId.Qoi, static () => new QoiParser());
+        ParserRegistry.Add(CodecId.Gif, static () => new GifParser());
+        foreach (var id in (ReadOnlySpan<CodecId>)[CodecId.Pgm, CodecId.Pgmyuv, CodecId.Ppm, CodecId.Pbm, CodecId.Pam, CodecId.Pfm, CodecId.Phm])
+            ParserRegistry.Add(id, () => new PnmParser(id));
+    }
+}
