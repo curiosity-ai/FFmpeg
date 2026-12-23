@@ -217,6 +217,8 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         }
         else if (enc.PixelFormats is { Length: > 0 } p) g.Formats = [.. p.Select(static x => (int)x)];
         if (enc.ColorRanges is { } r) g.ColorRanges = [.. r.Select(static x => (int)x)];
+        // mjpeg_get_supported_config: limited range needs -strict unofficial or less
+        if (enc.Name == "mjpeg" && Options.GetValueOrDefault("strict") is not ("unofficial" or "experimental" or "-1" or "-2")) g.ColorRanges = [(int)ColorRange.Jpeg];
         var sync = g.Sync = new() { DropThreshold = File.Global.FrameDropThreshold, ErrorThreshold = File.Global.DtsErrorThreshold };
         if (For("r") is { } rate) sync.FrameRate = ParseUtils.VideoRate(rate);
         if (For("fpsmax") is { } max) sync.MaxFrameRate = ParseUtils.VideoRate(max);

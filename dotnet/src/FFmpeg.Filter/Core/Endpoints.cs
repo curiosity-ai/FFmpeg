@@ -62,6 +62,12 @@ public sealed class BufferSource : Filter
         var r = Graph.NewFrame();
         r.MoveFrom(f);
         if (!r.IsVideo) r.ChannelLayout = Layout;
+        else
+        {   // what the input does not say is what the graph settled on
+            if (r.ColorSpace == 2) r.ColorSpace = Out.ColorSpace;
+            if (r.ColorRange == ColorRange.Unspecified) r.ColorRange = Out.ColorRange;
+            if (r.ChromaLocation == 0) r.ChromaLocation = Out.ChromaLocation;
+        }
         Send(0, r);
     }
 
