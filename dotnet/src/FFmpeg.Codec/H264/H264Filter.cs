@@ -232,8 +232,37 @@ internal sealed partial class H264Slice
     {
         int ia = qp + _lfA, alpha = H264Tables.Alpha[ia], beta = H264Tables.Beta[qp + _lfB];
         if (alpha == 0 || beta == 0) return;
+        if (P.Size == 1)
+        {
+            if ((byte)bs < 4)
+            {
+                if (xs == 1) H264DeblockSimd.LumaH(d, o, ys, alpha, beta, Tc(ia, bs));
+                else H264DeblockSimd.LumaV(d, o, xs, alpha, beta, Tc(ia, bs));
+            }
+            else if (xs == 1) H264DeblockSimd.LumaIntraH(d, o, ys, alpha, beta);
+            else H264DeblockSimd.LumaIntraV(d, o, xs, alpha, beta);
+            return;
+        }
         if ((byte)bs < 4) H264Deblock.Luma<P>(d, o, xs, ys, 4, alpha, beta, Tc(ia, bs));
         else H264Deblock.LumaIntra<P>(d, o, xs, ys, 16, alpha, beta);
+    }
+
+    /// <summary>The same edge of both chroma planes.</summary>
+    private void EdgeChroma<P>(int cb, int cr, int xs, int ys, int n, uint bs, int qpCb, int qpCr) where P : struct, IPixel
+    {
+        if (P.Size != 1)
+        {
+            EdgeChroma<P>(_cb, cb, xs, ys, n, bs, qpCb);
+            EdgeChroma<P>(_cr, cr, xs, ys, n, bs, qpCr);
+            return;
+        }
+        int ib = qpCb + _lfA, ir = qpCr + _lfA;
+        uint ab = (uint)(H264Tables.Alpha[ib] | H264Tables.Beta[qpCb + _lfB] << 8 | H264Tables.Alpha[ir] << 16 | H264Tables.Beta[qpCr + _lfB] << 24);
+        if (ab == 0) return;
+        bool intra = (byte)bs >= 4;
+        ulong tc = intra ? 0 : IncBytes(Tc(ib, bs)) | (ulong)IncBytes(Tc(ir, bs)) << 32;
+        if (xs == 1) H264DeblockSimd.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n);
+        else H264DeblockSimd.ChromaV(_cb, cb, _cr, cr, xs, ab, tc, intra);
     }
 
     /// <summary>filter_mb_edgecv/ch with n samples per bS value.</summary>
@@ -282,8 +311,7 @@ internal sealed partial class H264Slice
             else if (_chromaIdc != 0 && (edge & 1) == 0)
             {
                 int n = _chromaIdc == 2 ? 4 : 2;
-                EdgeChroma<P>(_cb, cb + 2 * edge * s, s, uvls, n, bs, qpCb);
-                EdgeChroma<P>(_cr, cr + 2 * edge * s, s, uvls, n, bs, qpCr);
+                EdgeChroma<P>(cb + 2 * edge * s, cr + 2 * edge * s, s, uvls, n, bs, qpCb, qpCr);
             }
             return;
         }
@@ -296,8 +324,7 @@ internal sealed partial class H264Slice
         else if (_chromaIdc == 2 || (_chromaIdc == 1 && (edge & 1) == 0))
         {
             int step = (_chromaIdc == 2 ? 4 : 2) * edge * uvls;
-            EdgeChroma<P>(_cb, cb + step, uvls, s, 2, bs, qpCb);
-            EdgeChroma<P>(_cr, cr + step, uvls, s, 2, bs, qpCr);
+            EdgeChroma<P>(cb + step, cr + step, uvls, s, 2, bs, qpCb, qpCr);
         }
     }
 
