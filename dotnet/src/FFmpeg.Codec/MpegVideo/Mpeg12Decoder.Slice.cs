@@ -19,7 +19,7 @@ internal sealed partial class Mpeg12Decoder
     private readonly int[] _fieldSelect = new int[4];
     private int _mbX, _mbY, _resyncMbX, _resyncMbY;
     private int _qscale;
-    private bool _interlacedDct, _mbIntra;
+    private bool _interlacedDct, _mbIntra, _mbSkipped;
     private MbType _mvDir;                 // Forward and/or Backward
     private MvType _mvType;
     private int _codedBlocks;              // bit 11 = block 0 ... bit 0 = block 11
@@ -190,7 +190,7 @@ internal sealed partial class Mpeg12Decoder
         {
             if (_pictType == PictureType.P)
             {
-                _mbSkipTable[mbIndex] = 1;
+                _mbSkipped = true;
                 types[mbIndex] = MbType.Skip | MbType.Forward | MbType.Mv16x16;
             }
             else
@@ -199,11 +199,9 @@ internal sealed partial class Mpeg12Decoder
                 var t = prev >= 0 ? types[prev] : 0;
                 if ((t & MbType.Intra) != 0) return false; // skip with previntra
                 types[mbIndex] = t | MbType.Skip;
-                _mbSkipTable[mbIndex] = (_mv[0] | _mv[1] | _mv[8] | _mv[9]) == 0 ? (byte)1 : (byte)0;
             }
             return true;
         }
-        _mbSkipTable[mbIndex] = 0;
 
         MbType mbType;
         if (_pictType == PictureType.I)

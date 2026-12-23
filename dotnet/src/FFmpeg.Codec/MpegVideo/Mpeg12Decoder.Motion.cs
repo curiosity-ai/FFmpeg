@@ -59,6 +59,8 @@ internal sealed partial class Mpeg12Decoder
     /// <summary>mpv_reconstruct_mb_internal: motion compensation and residual.</summary>
     private void Reconstruct()
     {
+        _mbSkipTable[_mbX + _mbY * _mbStride] = _mbSkipped || _pictType == Util.PictureType.B ? (byte)1 : (byte)0;
+        _mbSkipped = false;
         int lineSize = _picLineSize, uv = _picUvLineSize;
         int dct = _interlacedDct ? 1 : 0;
         int dctLine = lineSize << dct, dctOffset = _interlacedDct ? lineSize : lineSize * 8;
