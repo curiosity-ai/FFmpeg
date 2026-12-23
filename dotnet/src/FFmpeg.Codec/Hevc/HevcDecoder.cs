@@ -229,7 +229,7 @@ internal sealed class HevcDecoder : Decoder
         }
         var s = _slice;
         (s.Pps, s.Sps, s.Sh, s.Pic, s.Cur, s.CollocatedRef, s.Rpl, s.Dsp) = (pps, pps.Sps, sh, _pic!, cur, _collocatedRef, cur.RefPicList, _dsp!);
-        return s.Decode(_pkt.Rbsp, nal.Offset + nal.Size);
+        return s.Decode(_pkt.Rbsp, nal.End, nal.Tail);
     }
 
     // ------------------------------------------------------------------ frame set-up
@@ -376,9 +376,8 @@ internal sealed class HevcDecoder : Decoder
         dst.Ref(f.F);
         ApplyCropping(dst);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
-        dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
-        if ((dst.Flags & FrameFlags.Discard) != 0) Recycle(dst); // decoded only for its followers
-        else Output(dst);
+        if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
+        Output(dst);
     }
 
     private long GuessPts(long pts, long dts)

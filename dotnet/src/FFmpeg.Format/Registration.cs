@@ -32,6 +32,7 @@ internal static partial class Registration
         RegisterGameFormats();
         RegisterMiscAudio();
         RegisterMiscVideo();
+        RegisterMisc();
     }
 
     static partial void RegisterCore();
@@ -61,4 +62,5 @@ internal static partial class Registration
     static partial void RegisterGameFormats();
     static partial void RegisterMiscAudio();
     static partial void RegisterMiscVideo();
+    static partial void RegisterMisc();
 }
