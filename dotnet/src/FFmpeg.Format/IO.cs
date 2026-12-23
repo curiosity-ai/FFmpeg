@@ -176,7 +176,8 @@ public sealed class IOReader : IDisposable
         return pos;
     }
 
-    public void Skip(long n) => Seek(Position + n);
+    /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>
+    public void Skip(long n) { if (n != 0) Seek(Position + n); }
 
     public void Dispose()
     {

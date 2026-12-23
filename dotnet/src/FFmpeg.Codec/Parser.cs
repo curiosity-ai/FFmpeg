@@ -18,6 +18,8 @@ public abstract class Parser
     public virtual void Configure(CodecParameters par) { }
     /// <summary>Drops buffered data after a seek.</summary>
     public virtual void Reset() { }
+    /// <summary>ff_fetch_timestamp(offset, remove, fuzzy); set by the owner. Parse may call it with an offset relative to its input.</summary>
+    public Action<int, bool, bool>? FetchTimestamp { get; set; }
 
     // Properties of the last returned frame.
     /// <summary>As in C, starts as I (audio and intra-only parsers never change it); set None when the type is unknown.</summary>
