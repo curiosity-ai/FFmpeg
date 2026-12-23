@@ -175,7 +175,7 @@ namespace FFmpeg.Codec.Opus
         /// <summary>ChannelMap; Stream is -1 for a silent channel and CopyOf -1 for a channel with data of its own.</summary>
         public readonly record struct Map(int Stream, int Channel, int CopyOf);
 
-        public int Streams, StereoStreams, Gain;
+        public int Streams, StereoStreams, PreSkip, Gain;
         public Map[] Maps = [];
         public ChannelLayout Layout;
 
@@ -195,6 +195,7 @@ namespace FFmpeg.Codec.Opus
                 if (d[8] > 15) throw FFmpegException.NotSupported($"Extradata version {d[8]}");
                 channels = d[9];
                 if (channels == 0) throw FFmpegException.InvalidData("Zero channel count specified in the extradata");
+                h.PreSkip = BinaryPrimitives.ReadUInt16LittleEndian(d[10..]);
                 h.Gain = BinaryPrimitives.ReadInt16LittleEndian(d[16..]);
                 mapType = d[18];
             }

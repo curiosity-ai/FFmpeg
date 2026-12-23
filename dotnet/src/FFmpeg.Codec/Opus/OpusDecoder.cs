@@ -18,6 +18,8 @@ namespace FFmpeg.Codec.Opus
         /// <summary>The first Synced samples come from the previous packet; other streams had less delay than this one.</summary>
         public readonly float[][] Out;
         public int Synced;
+        /// <summary>Samples of the current packet, after the synced ones.</summary>
+        public int Decoded;
         /// <summary>Samples that the resampler holds back.</summary>
         public int Delayed;
         public OpusFrames Packet;
@@ -257,6 +259,7 @@ namespace FFmpeg.Codec.Opus
             Par.SampleFormat = SampleFormat.FltP;
             if (Par.SampleRate == 0) Par.SampleRate = 48000;
             Init(par.ExtraData);
+            SkipNextSamples(_head.PreSkip); // avctx->delay
         }
 
         /// <summary>opus_init_streams.</summary>
@@ -322,11 +325,9 @@ namespace FFmpeg.Codec.Opus
                     data = packet.PaddedData[at..];
                     at += s.Packet.PacketSize;
                 }
-                int n = s.Synced;
-                s.Synced = 0;
-                n += s.Decode(data, n);
-                if (ends) n += s.Decode(default, n);
-                s.Synced = n;
+                int n = s.Decode(data, s.Synced);
+                if (ends) n += s.Decode(default, s.Synced + n);
+                s.Decoded = n;
                 total = Math.Min(total, n);
             }
 
@@ -342,8 +343,10 @@ namespace FFmpeg.Codec.Opus
             // keep the extra samples until the other streams have caught up
             foreach (var s in _streams)
             {
-                s.Synced -= total;
-                if (s.Synced > 0) foreach (var o in s.Out) if (o.Length > 0) o.AsSpan(total, s.Synced).CopyTo(o);
+                // like in C, the synced samples that did not fit in the frame are lost
+                int extra = s.Decoded - total;
+                if (extra > 0) foreach (var o in s.Out) if (o.Length > 0) o.AsSpan(s.Synced + total, extra).CopyTo(o);
+                s.Synced = extra;
             }
             if (f is not null) Output(f);
         }
