@@ -35,7 +35,7 @@ internal sealed class Sweep
         {
             if (line.Length == 0 || line[0] == '#') continue;
             var f = line.Split((char[]?)null, 4, StringSplitOptions.RemoveEmptyEntries);
-            if (f is ["check" or "undefined", var sample, var check, var reason]) _gaps.Add(new(sample, check, reason));
+            if (f is ["check", var sample, var check, var reason]) _gaps.Add(new(sample, check, reason));
             else throw FFmpegException.InvalidArgument($"{gapFile}: bad line '{line}'");
         }
         FindMissingDecoders();
