@@ -244,16 +244,14 @@ public sealed class BlendFilter : SyncFilter
     {
         _temporal = Name == "tblend";
         SetInputs(_temporal ? 1 : 2);
-        for (int i = 0; i < 4; i++) if ((Options.Get($"c{i}_expr") ?? Options.Get("all_expr")) is { } e) _expr[i] = Expr.Parse(e, s_vars);
+        ParseExpressions();
     }
 
     protected internal override void QueryFormats() => SetFormats(List("blend.pix_fmts").WithoutFloat());
 
     protected internal override void ConfigureOutput(Link o)
     {
-        int all = Options.I("all_mode");
-        double opacity = Options.D("all_opacity");
-        for (int i = 0; i < 4; i++) _blend[i] = new((BlendMode)(all >= 0 ? all : Options.I($"c{i}_mode")), opacity < 1 ? opacity : Options.D($"c{i}_opacity"), Depth);
+        SetBlend();
         if (_temporal) return;
         var b = Inputs[1]!;
         if (In.Width != b.Width || In.Height != b.Height) throw Invalid($"First input link top parameters (size {In.Width}x{In.Height}) do not match the corresponding second input link bottom parameters (size {b.Width}x{b.Height})");
@@ -335,5 +333,33 @@ public sealed class BlendFilter : SyncFilter
     {
         base.Dispose();
         _prev?.Dispose();
+    }
+
+    /// <summary>The options for all planes overwrite those of each plane, but an expression only where there was none.</summary>
+    private void ParseExpressions()
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            if (Options.Get($"c{i}_expr") is null && Options.Get("all_expr") is { } all) Options.Set(Name, $"c{i}_expr", all);
+            if (Options.Get($"c{i}_expr") is { } e) _expr[i] = Expr.Parse(e, s_vars);
+        }
+    }
+
+    private void SetBlend()
+    {
+        int all = Options.I("all_mode");
+        double opacity = Options.D("all_opacity");
+        for (int i = 0; i < 4; i++)
+        {
+            if (all >= 0) Options.SetValue($"c{i}_mode", all);
+            if (opacity < 1) Options.SetValue($"c{i}_opacity", opacity);
+            _blend[i] = new((BlendMode)Options.I($"c{i}_mode"), Options.D($"c{i}_opacity"), Depth);
+        }
+    }
+
+    protected override void OnOptionsChanged()
+    {
+        SetBlend();
+        ParseExpressions();
     }
 }

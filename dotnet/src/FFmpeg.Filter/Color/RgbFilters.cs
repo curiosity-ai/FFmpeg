@@ -347,6 +347,8 @@ public sealed class ColorChannelMixerFilter : RgbFilter
             if (_alpha) a[x] = (float)(k[12] * ir + k[13] * ig + k[14] * ib + k[15] * ia);
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class HueSaturationFilter : VideoFilter
@@ -440,6 +442,8 @@ public sealed class HueSaturationFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class SelectiveColorFilter : VideoFilter

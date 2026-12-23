@@ -192,7 +192,17 @@ internal sealed class FrameMixer
     private int[][]? _sums;
     private float[][]? _floatSums;
 
-    public FrameMixer(string weights, int inputs, float scale)
+    /// <summary>The tokenizer of the C code cuts the option string after the first weight, so that a later change of 'scale' makes all weights equal.</summary>
+    public static FrameMixer Create(FilterOptions o, int inputs)
+    {
+        string w = o.Str("weights");
+        var r = new FrameMixer(w, inputs, o.F("scale"));
+        int first = w.AsSpan().IndexOfAnyExcept(' ', '|'), end = first < 0 ? -1 : w.IndexOfAny([' ', '|'], first);
+        if (end > 0) o.Set("", "weights", w[..end]);
+        return r;
+    }
+
+    private FrameMixer(string weights, int inputs, float scale)
     {
         _weights = new float[inputs];
         float sum = 0;
@@ -338,7 +348,7 @@ public sealed class MixFilter : SyncFilter
         int n = Options.I("inputs");
         SetInputs(n);
         _frames = new Frame[n];
-        _mixer = new(Options.Str("weights"), n, Options.F("scale"));
+        _mixer = FrameMixer.Create(Options, n);
     }
 
     protected internal override void QueryFormats() => SetFormats(FrameMixer.Formats());
@@ -369,6 +379,8 @@ public sealed class MixFilter : SyncFilter
             }
         Send(0, o);
     }
+
+    protected override void OnOptionsChanged() => _mixer = FrameMixer.Create(Options, _frames.Length);
 }
 
 public sealed class TMixFilter : VideoFilter
@@ -381,7 +393,7 @@ public sealed class TMixFilter : VideoFilter
     {
         int n = Options.I("frames");
         _frames = new Frame[n];
-        _mixer = new(Options.Str("weights"), n, Options.F("scale"));
+        _mixer = FrameMixer.Create(Options, n);
     }
 
     protected internal override void QueryFormats() => SetFormats(FrameMixer.Formats());
@@ -420,6 +432,8 @@ public sealed class TMixFilter : VideoFilter
     {
         for (int i = 0; i < _count; i++) _frames[i].Dispose();
     }
+
+    protected override void OnOptionsChanged() => _mixer = FrameMixer.Create(Options, _frames.Length);
 }
 
 public sealed class FrameRateFilter : VideoFilter
@@ -754,4 +768,6 @@ public sealed class AtaDenoiseFilter : VideoFilter
     {
         for (int i = 0; i < _count; i++) _q[i].Dispose();
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }

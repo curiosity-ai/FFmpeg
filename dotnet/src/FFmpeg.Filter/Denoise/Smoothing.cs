@@ -395,6 +395,8 @@ public sealed class BilateralFilter : VideoFilter
             for (; x < o.Length; x++) T.Put(d, x, (int)(long)MathF.Round(o[x]));
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class DirectionalBlurFilter : VideoFilter

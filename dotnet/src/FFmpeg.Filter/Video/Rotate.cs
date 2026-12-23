@@ -191,6 +191,13 @@ public sealed class RotateFilter : Filter
             BinaryPrimitives.WriteUInt16LittleEndian(dst, (ushort)((0x10000 - fy) * s0 + fy * s1 >> 32));
         }
     }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("angle" or "a")) return false;
+        _angle = Expr.Parse(arg, s_vars);
+        return true;
+    }
 }
 
 public sealed class TileFilter : Filter

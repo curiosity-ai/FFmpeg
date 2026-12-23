@@ -13,7 +13,7 @@ public static partial class FilterRegistry
     private static void RegisterBlur()
     {
         Add("boxblur", "luma_radius|lr=2 luma_power|lp=2 chroma_radius|cr chroma_power|cp=-1 alpha_radius|ar alpha_power|ap=-1", static () => new BoxBlurFilter());
-        Add("gblur", "sigma=0.5 steps=1 planes=15 sigmaV=-1", static () => new GBlurFilter());
+        Add("gblur", static () => new GBlurFilter());
         Add("unsharp", "luma_msize_x|lx=5 luma_msize_y|ly=5 luma_amount|la=1 chroma_msize_x|cx=5 chroma_msize_y|cy=5 chroma_amount|ca=0 alpha_msize_x|ax=5 alpha_msize_y|ay=5 alpha_amount|aa=0", static () => new UnsharpFilter());
     }
 }
@@ -253,7 +253,7 @@ public sealed class GBlurFilter : Filter
         _sigmaV = (float)Options.Double("sigmaV", -1, 1024);
         _steps = Options.Int("steps", 1, 6);
         _planes = Options.Int("planes", 0, 15);
-        if (_sigmaV < 0) _sigmaV = _sigma;
+        if (_sigmaV < 0) Options.SetValue("sigmaV", _sigmaV = _sigma);
     }
 
     protected internal override void ConfigureInput(Link l)
@@ -427,6 +427,10 @@ public sealed class GBlurFilter : Filter
             for (; x <= r.Length - 8; x += 8) Vector256.FusedMultiplyAdd(Vector256.Create(p.Slice(x, 8)), vn, Vector256.Create(r.Slice(x, 8))).CopyTo(r[x..]);
         for (; x < r.Length; x++) r[x] = MathF.FusedMultiplyAdd(p[x], nu, r[x]);
     }
+
+    /// <summary>A negative sigmaV follows sigma only when the filter starts.</summary>
+    protected override void OnOptionsChanged() =>
+        (_sigma, _sigmaV, _steps, _planes) = (Options.F("sigma"), Options.F("sigmaV"), Options.I("steps"), Options.I("planes"));
 }
 
 public sealed class UnsharpFilter : Filter

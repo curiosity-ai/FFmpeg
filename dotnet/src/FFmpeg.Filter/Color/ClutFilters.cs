@@ -246,4 +246,10 @@ public sealed class Lut1dFilter : VideoFilter
     {
         for (int x = 0; x < w * step; x += step) T.Put(r, x, t[T.Get(r, x) & t.Length - 1]);
     }
+
+    protected override void OnOptionsChanged()
+    {
+        Init();
+        ConfigureInput(In);
+    }
 }

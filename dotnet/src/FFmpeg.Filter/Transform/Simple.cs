@@ -163,6 +163,8 @@ public sealed class ShearFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class PixelizeFilter : VideoFilter
@@ -299,6 +301,8 @@ public sealed class LensCorrectionFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class EpxFilter : VideoFilter

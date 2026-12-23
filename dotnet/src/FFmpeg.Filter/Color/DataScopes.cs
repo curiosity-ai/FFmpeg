@@ -149,6 +149,8 @@ public sealed class DataScopeFilter : DataScope
             return len;
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }
 
 public sealed class PixScopeFilter : DataScope
@@ -237,6 +239,8 @@ public sealed class PixScopeFilter : DataScope
         Graph.Recycle(f);
         Send(0, o);
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }
 
 public sealed class OscilloscopeFilter : DataScope
@@ -344,4 +348,6 @@ public sealed class OscilloscopeFilter : DataScope
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }

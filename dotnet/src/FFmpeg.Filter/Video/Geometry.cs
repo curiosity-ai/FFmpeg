@@ -135,6 +135,25 @@ public sealed class CropFilter : Filter
         if (planes.Length > 3) planes[3].Offset += _y * planes[3].Stride + _x * _step[3];
         Send(0, f);
     }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("out_w" or "w" or "out_h" or "h" or "x" or "y")) return false;
+        Options.Set(Name, cmd, arg);
+        var old = (_x, _y, _w, _h);
+        try
+        {
+            Init();
+            ConfigureInput(In);
+        }
+        catch (FFmpegException)
+        {
+            (_x, _y, _w, _h) = old;
+            throw;
+        }
+        ConfigureOutput(Out);
+        return true;
+    }
 }
 
 public sealed class PadFilter : Filter

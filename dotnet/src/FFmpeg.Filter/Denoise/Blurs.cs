@@ -37,6 +37,8 @@ public sealed class GuidedFilter : SyncFilter
         (_radius, _sub, _planes, _eps) = (Options.I("radius"), Options.I("sub"), Options.I("planes"), (float)Options.D("eps"));
         if (Options.I("mode") == 0) _sub = 1;
         else _radius = _radius >= _sub ? _radius / _sub : 1;
+        Options.SetValue("radius", _radius);
+        Options.SetValue("sub", _sub);
         SetInputs(_guided ? 2 : 1);
     }
 
@@ -158,6 +160,13 @@ public sealed class GuidedFilter : SyncFilter
                     T.Store8(d, x, Vector256.ConvertToInt32Native(Vector256.Create(a.Slice(x, 8)) * Vector256.ConvertToSingle(T.Load8(s, x)) + Vector256.Create(b.Slice(x, 8)) * max));
             for (; x < width; x++) T.Put(d, x, (int)(a[x / sub] * T.Get(s, x) + b[x / sub] * max));
         }
+    }
+
+
+    protected override void OnOptionsChanged()
+    {
+        (_radius, _sub, _planes, _eps) = (Options.I("radius"), Options.I("sub"), Options.I("planes"), (float)Options.D("eps"));
+        _pad = new float[(Out.Width + 2 * _radius + 16) * Out.Height];
     }
 }
 
@@ -301,6 +310,8 @@ public sealed class VariableBlurFilter : SyncFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => (_min, _max, _planes) = (Options.I("min_r"), Options.I("max_r"), Options.I("planes"));
 }
 
 public sealed class YaepBlurFilter : VideoFilter
@@ -358,6 +369,8 @@ public sealed class YaepBlurFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => _radius = Options.I("radius");
 }
 
 public sealed class AverageBlurFilter : VideoFilter
@@ -372,6 +385,8 @@ public sealed class AverageBlurFilter : VideoFilter
         if (_ry <= 0) _ry = _rx;
         _rx = Math.Min(PlaneW(l, 1) / 2, _rx);
         _ry = Math.Min(PlaneH(l, 1) / 2, _ry);
+        Options.SetValue("sizeX", _rx);
+        Options.SetValue("sizeY", _ry);
         if (l.Desc.Comp[0].Depth <= 8) _sum = new int[l.Width + 2 * _rx + 8];
         else _wide = new long[l.Width + 2 * _rx + 8];
     }
@@ -464,4 +479,6 @@ public sealed class AverageBlurFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }

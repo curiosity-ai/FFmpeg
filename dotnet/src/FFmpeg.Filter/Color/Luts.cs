@@ -81,6 +81,8 @@ public sealed class Lut2Filter : SyncFilter
     private readonly Lut2Table _lut = new();
     private int _odepth;
 
+    protected override void OnOptionsChanged() => _lut.Configure(Options, In, Inputs[1]!.Desc.Comp[0].Depth, _odepth, In.Desc.PlaneCount);
+
     internal static int CheckDepth(int d) => d is 0 or 8 or 9 or 10 or 12 or 14 or 16 ? d : throw Invalid($"Invalid output depth {d}");
 
     protected internal override void Init()
@@ -133,6 +135,7 @@ public sealed class TemporalLut2Filter : VideoFilter
     private readonly Lut2Table _lut = new();
     private Frame? _prev;
 
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
     protected internal override void QueryFormats() => SetFormats(List("lut2.all_pix_fmts"));
     protected internal override void ConfigureOutput(Link o) => _lut.Configure(Options, In, Depth, 0, In.Desc.PlaneCount);
 
@@ -339,6 +342,18 @@ public sealed class PseudoColorFilter : VideoFilter
                     int v = lut[T.Get(i, x << upX >> downX) & 65535], q = T.Get(s, x);
                     T.Put(d, x, (uint)v <= (uint)max ? (int)(q + (v - (float)q) * opacity) : q);
                 }
+        }
+    }
+
+    protected override void OnOptionsChanged()
+    {
+        int old = _index;
+        try { ConfigureInput(In); }
+        catch (FFmpegException)
+        {
+            _index = old;
+            Options.SetValue("index", old);
+            throw;
         }
     }
 }

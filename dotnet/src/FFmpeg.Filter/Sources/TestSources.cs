@@ -11,7 +11,7 @@ public static partial class FilterRegistry
     {
         Add("testsrc", VideoSourceOptions + " decimals|n=0", static () => new TestSource());
         Add("testsrc2", VideoSourceOptions + " alpha=255", static () => new TestSource2());
-        Add("color", "color|c=black" + VideoSourceOptions, static () => new ColorSource());
+        Add("color", static () => new ColorSource());
         Add("nullsrc", VideoSourceOptions, static () => new NullSource());
         Add("sine", "frequency|f=440 beep_factor|b=0 sample_rate|r=44100 duration|d samples_per_frame=1024", static () => new SineSource());
         Add("anullsrc", "channel_layout|cl=stereo sample_rate|r=44100 nb_samples|n=1024 duration|d", static () => new ANullSource());
@@ -32,6 +32,13 @@ public abstract class VideoSource : SourceFilter
     private Rational _rate, _sar;
     private long _duration;
     private Frame? _still;
+
+    /// <summary>Forgets the picture that all frames show.</summary>
+    protected void Redraw()
+    {
+        _still?.Dispose();
+        _still = null;
+    }
 
     /// <summary>All frames show the same picture.</summary>
     protected virtual bool DrawOnce => false;
@@ -97,6 +104,7 @@ public sealed class ColorSource : VideoSource
 {
     private DrawContext _draw = null!;
     protected override bool DrawOnce => true;
+    protected override void OnOptionsChanged() => Redraw();
     protected internal override void QueryFormats() => SetFormats(DrawContext.SupportedFormats());
 
     protected internal override void ConfigureOutput(Link l)

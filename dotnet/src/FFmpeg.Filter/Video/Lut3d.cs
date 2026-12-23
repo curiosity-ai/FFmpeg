@@ -9,7 +9,7 @@ namespace FFmpeg.Filter;
 
 public static partial class FilterRegistry
 {
-    private static void RegisterLut3d() => Add("lut3d", "file clut=1 interp=tetrahedral", static () => new Lut3dFilter());
+    private static void RegisterLut3d() => Add("lut3d", static () => new Lut3dFilter());
 }
 
 public sealed class Lut3dFilter : Filter
@@ -32,6 +32,8 @@ public sealed class Lut3dFilter : Filter
         _run.Apply(f, In.Desc);
         Send(0, f);
     }
+
+    protected override void OnOptionsChanged() => _run.Mode = Options.I("interp");
 }
 
 /// <summary>Applies a 3D lut to frames in place, for lut3d and haldclut.</summary>

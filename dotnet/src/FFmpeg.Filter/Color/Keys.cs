@@ -136,6 +136,8 @@ public sealed class ChromaKeyFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 /// <summary>colorkey and colorhold.</summary>
@@ -190,6 +192,8 @@ public sealed class ColorKeyFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 /// <summary>hsvkey and hsvhold.</summary>
@@ -263,6 +267,8 @@ public sealed class HsvKeyFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class LumaKeyFilter : VideoFilter
@@ -299,6 +305,8 @@ public sealed class LumaKeyFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }
 
 public sealed class DespillFilter : VideoFilter

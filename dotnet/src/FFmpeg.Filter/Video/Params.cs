@@ -255,4 +255,15 @@ public sealed class NegateFilter : VideoFilter
         }
         Send(0, f);
     }
+
+    protected override void OnOptionsChanged()
+    {
+        int old = _planes;
+        try { ConfigureInput(In); }
+        catch (FFmpegException)
+        {
+            _planes = old;
+            throw;
+        }
+    }
 }

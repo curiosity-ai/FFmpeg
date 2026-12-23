@@ -157,6 +157,8 @@ public sealed class ColorizeFilter : VideoFilter
         }
         Send(0, f);
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }
 
 public sealed class MonochromeFilter : VideoFilter
@@ -220,6 +222,8 @@ public sealed class MonochromeFilter : VideoFilter
             Pix.Fill(f.Row(2, y, cw * T.Size), half, T.Size == 2);
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }
 
 public sealed class ColorMatrixFilter : VideoFilter

@@ -124,6 +124,8 @@ public sealed class Hqdn3dFilter : VideoFilter
             T.Put(d, x, t >> up);
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class NlMeansFilter : VideoFilter
@@ -393,6 +395,16 @@ public sealed class DebandFilter : VideoFilter
                 for (int p = 0; p < planes; p++) T.Put(o.Row(p, y, w * T.Size), x, all ? avg[p] : src[p]);
             }
     }
+
+    protected override void OnOptionsChanged()
+    {
+        if (Options.B("coupling") && (In.Desc.Log2ChromaW | In.Desc.Log2ChromaH) != 0)
+        {
+            Options.SetValue("coupling", 0);
+            throw Invalid("coupling needs a pixel format without chroma subsampling");
+        }
+        ConfigureOutput(Out);
+    }
 }
 
 public sealed class DeblockFilter : VideoFilter
@@ -476,6 +488,8 @@ public sealed class DeblockFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
 
 public sealed class MedianFilter : VideoFilter
@@ -496,6 +510,8 @@ public sealed class MedianFilter : VideoFilter
             if (PlaneW(p) < _radius * 2 + 1) _radius = (PlaneW(p) - 1) / 2;
             if (PlaneH(p) < _radiusV * 2 + 1) _radiusV = (PlaneH(p) - 1) / 2;
         }
+        Options.SetValue("radius", _radius);
+        Options.SetValue("radiusV", _radiusV);
         _t = (int)((2 * _radius * _radiusV + _radiusV + _radius) * 2f * (float)Options.D("percentile"));
         _shift = (Depth + 1) / 2;
         _bins = 1 << _shift;
@@ -607,4 +623,6 @@ public sealed class MedianFilter : VideoFilter
             }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }

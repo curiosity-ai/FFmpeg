@@ -50,6 +50,8 @@ public sealed class MaskedClampFilter : RowSyncFilter
         public Vector256<T> Do(Vector256<T> a, Vector256<T> b, Vector256<T> c, Vector256<T> d) =>
             Vector256.Min(Vector256.Max(a, Vector256.SubtractSaturate(b, under)), Vector256.AddSaturate(c, over));
     }
+
+    protected override void OnOptionsChanged() => (PlaneMask, _under, _over) = (Options.I("planes"), Options.I("undershoot") & (Depth > 8 ? 65535 : 255), Options.I("overshoot") & (Depth > 8 ? 65535 : 255));
 }
 
 public sealed class MaskedMinMaxFilter(bool max) : RowSyncFilter
@@ -81,6 +83,8 @@ public sealed class MaskedMinMaxFilter(bool max) : RowSyncFilter
         public Vector256<T> Do(Vector256<T> a, Vector256<T> b, Vector256<T> c, Vector256<T> d) =>
             Vector256.ConditionalSelect(Vector256.GreaterThan(RowOps.AbsDiff(a, c), RowOps.AbsDiff(a, b)), c, b);
     }
+
+    protected override void OnOptionsChanged() => PlaneMask = Options.I("planes");
 }
 
 public sealed class MaskedThresholdFilter : RowSyncFilter
@@ -118,6 +122,8 @@ public sealed class MaskedThresholdFilter : RowSyncFilter
         public Vector256<T> Do(Vector256<T> a, Vector256<T> b, Vector256<T> c, Vector256<T> d) =>
             Vector256.ConditionalSelect(Vector256.LessThanOrEqual(Vector256.SubtractSaturate(b, a), t), Vector256.SubtractSaturate(b, t), a);
     }
+
+    protected override void OnOptionsChanged() => (PlaneMask, _threshold) = (Options.I("planes"), Options.I("threshold"));
 }
 
 public sealed class MaskedMergeFilter : RowSyncFilter
@@ -177,6 +183,8 @@ public sealed class MaskedMergeFilter : RowSyncFilter
             return Vector256.Narrow(l, h);
         }
     }
+
+    protected override void OnOptionsChanged() => PlaneMask = Options.I("planes");
 }
 
 public sealed class ThresholdFilter : RowSyncFilter
@@ -220,6 +228,8 @@ public sealed class VideoMultiplyFilter : RowSyncFilter
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector256<float> Do(Vector256<float> a, Vector256<float> b, Vector256<float> c, Vector256<float> d) => a * ((b + Vector256.Create(offset)) * scale);
     }
+
+    protected override void OnOptionsChanged() => PlaneMask = Options.I("planes");
 }
 
 public sealed class LimitDiffFilter : RowSyncFilter
@@ -253,6 +263,8 @@ public sealed class LimitDiffFilter : RowSyncFilter
             T.Put(d, x, diff <= t1 ? v : diff >= t2 ? o : Math.Clamp(o + (v - o) * (t2 - diff) / (t2 - t1), 0, max));
         }
     }
+
+    protected override void OnOptionsChanged() => PlaneMask = Options.I("planes");
 }
 
 public sealed class MidEqualizerFilter : SyncFilter

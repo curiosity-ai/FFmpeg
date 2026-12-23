@@ -117,18 +117,35 @@ public sealed class MaskFunFilter : VideoFilter
 {
     private Frame? _empty;
     private long _maxSum;
+    private int _sum, _fill;
 
     protected internal override void ConfigureInput(Link l)
     {
         _empty?.Dispose();
         _empty = NewVideo(l);
-        int fill = Math.Min(Options.I("fill"), (1 << Depth) - 1);
+        Fill();
+        SetMaxSum();
+    }
+
+    private void Fill()
+    {
+        int fill = Math.Min(_fill = Options.I("fill"), (1 << Depth) - 1);
+        for (int p = 0; p < In.Desc.PlaneCount; p++)
+            for (int y = 0; y < PlaneH(p); y++) Pix.Fill(_empty!.Row(p, y, PlaneW(p) * (Depth > 8 ? 2 : 1)), fill, Depth > 8);
+    }
+
+    private void SetMaxSum()
+    {
+        _sum = Options.I("sum");
         _maxSum = 0;
-        for (int p = 0; p < l.Desc.PlaneCount; p++)
-        {
-            for (int y = 0; y < PlaneH(p); y++) Pix.Fill(_empty.Row(p, y, PlaneW(p) * (Depth > 8 ? 2 : 1)), fill, Depth > 8);
-            if ((Options.I("planes") >> p & 1) != 0) _maxSum += (long)Options.I("sum") * PlaneW(p) * PlaneH(p);
-        }
+        for (int p = 0; p < In.Desc.PlaneCount; p++)
+            if ((Options.I("planes") >> p & 1) != 0) _maxSum += (long)_sum * PlaneW(p) * PlaneH(p);
+    }
+
+    protected override void OnOptionsChanged()
+    {
+        if (_sum != Options.I("sum")) SetMaxSum();
+        if (_fill != Options.I("fill")) Fill();
     }
 
     protected override void OnFrame(int pad, Frame f)

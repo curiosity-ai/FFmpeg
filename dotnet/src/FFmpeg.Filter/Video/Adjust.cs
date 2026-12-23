@@ -13,10 +13,9 @@ public static partial class FilterRegistry
     {
         Add("eq", "contrast=1.0 brightness=0.0 saturation=1.0 gamma=1.0 gamma_r=1.0 gamma_g=1.0 gamma_b=1.0 gamma_weight=1.0 eval=init", static () => new EqFilter());
         Add("hue", "h s=1 H b=0", static () => new HueFilter());
-        const string lut = "c0|y|r=clipval c1|u|g=clipval c2|v|b=clipval c3|a=clipval";
-        Add("lut", lut, static () => new LutFilter(0));
-        Add("lutyuv", lut, static () => new LutFilter(1));
-        Add("lutrgb", lut, static () => new LutFilter(2));
+        Add("lut", static () => new LutFilter(0));
+        Add("lutyuv", static () => new LutFilter(1));
+        Add("lutrgb", static () => new LutFilter(2));
     }
 }
 
@@ -55,11 +54,27 @@ public sealed class EqFilter : Filter
 
     private void Evaluate()
     {
-        float g = Value(3, 0.1f, 10), gr = Value(4, 0.1f, 10), gg = Value(5, 0.1f, 10), gb = Value(6, 0.1f, 10), w = Value(7, 0, 1);
-        float c = Value(0, -1000, 1000), b = Value(1, -1, 1), s = Value(2, 0, 3);
-        Set(ref _p[0], c, b, g * gg, w);
-        Set(ref _p[1], s, 0, Math.Sqrt(gb / gg), w);
-        Set(ref _p[2], s, 0, Math.Sqrt(gr / gg), w);
+        for (int i = 0; i < 4; i++) Evaluate(i);
+    }
+
+    /// <summary>Evaluates one of the first three options, or all that concern gamma.</summary>
+    private void Evaluate(int i)
+    {
+        var (p, q, r) = (_p[0], _p[1], _p[2]);
+        switch (i)
+        {
+            case 0: p.Contrast = Value(0, -1000, 1000); break;
+            case 1: p.Brightness = Value(1, -1, 1); break;
+            case 2: q.Contrast = r.Contrast = Value(2, 0, 3); break;
+            default:
+                float g = Value(3, 0.1f, 10), gr = Value(4, 0.1f, 10), gg = Value(5, 0.1f, 10), gb = Value(6, 0.1f, 10);
+                p.GammaWeight = q.GammaWeight = r.GammaWeight = Value(7, 0, 1);
+                (p.Gamma, q.Gamma, r.Gamma) = (g * gg, Math.Sqrt(gb / gg), Math.Sqrt(gr / gg));
+                break;
+        }
+        Set(ref _p[0], p.Contrast, p.Brightness, p.Gamma, p.GammaWeight);
+        Set(ref _p[1], q.Contrast, 0, q.Gamma, q.GammaWeight);
+        Set(ref _p[2], r.Contrast, 0, r.Gamma, r.GammaWeight);
     }
 
     private static void Set(ref Param p, double contrast, double brightness, double gamma, double weight)
@@ -121,6 +136,15 @@ public sealed class EqFilter : Filter
                 }
             for (; x < w; x++) r[x] = MathUtil.ClipUInt8((r[x] * contrast >> 12) + brightness);
         }
+    }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        int i = Array.IndexOf(s_names, cmd);
+        if (i < 0) return false;
+        _e[i] = Expr.Parse(arg, s_vars);
+        if (!_perFrame) Evaluate(Math.Min(i, 3));
+        return true;
     }
 }
 
@@ -255,6 +279,20 @@ public sealed class HueFilter : Filter
             BinaryPrimitives.WriteUInt16LittleEndian(pv[x..], (ushort)Math.Clamp((s * u + c * v + biasV) >> 16, 0, 1023));
         }
     }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("h" or "H" or "s" or "b")) return false;
+        var e = Expr.Parse(arg, s_vars);
+        switch (cmd)
+        {
+            case "h": (_deg, _rad) = (e, null); break;
+            case "H": (_deg, _rad) = (null, e); break;
+            case "s": _sat = e; break;
+            default: _bri = e; break;
+        }
+        return true;
+    }
 }
 
 /// <summary>lut (kind 0), lutyuv (1) and lutrgb (2).</summary>
@@ -365,4 +403,6 @@ public sealed class LutFilter(int kind) : Filter
                 }
         }
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }

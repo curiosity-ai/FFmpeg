@@ -143,6 +143,8 @@ public sealed class SwapRectFilter : VideoFilter
         }
         Send(0, f);
     }
+
+    protected override void OnOptionsChanged() => ConfigureInput(In);
 }
 
 public sealed class PixDescTestFilter : VideoFilter
