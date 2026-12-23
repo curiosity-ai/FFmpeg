@@ -315,6 +315,7 @@ internal sealed partial class MovMuxer
             }
             else pb = (_mdat ??= new()).IO;
         }
+        else if (_mode == Mode.Avif) pb = (_mdat ??= new()).IO;
 
         int size = pkt.Size, samples = 1;
         long coded = 0;
@@ -380,7 +381,11 @@ internal sealed partial class MovMuxer
             }
             else NalUnits.Write(pb, pkt.Data, _nals);
         }
-        else if (id == CodecId.Av1) size = Av1Obus.Filter(pb, pkt.Data);
+        else if (id == CodecId.Av1)
+        {
+            size = Av1Obus.Filter(pb, pkt.Data);
+            if (_mode == Mode.Avif && _itemSizes[pkt.StreamIndex] == 0) _itemSizes[pkt.StreamIndex] = (uint)size;
+        }
         else if (id is CodecId.Ac3 or CodecId.Eac3)
         {
             if (!HandleEac3(pkt, t)) return;

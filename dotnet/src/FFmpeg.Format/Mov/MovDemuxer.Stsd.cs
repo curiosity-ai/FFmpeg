@@ -237,7 +237,7 @@ internal sealed partial class MovDemuxer
             case CodecId.Alac: FinalizeAlac(par); break;
             case CodecId.Ac3 or CodecId.Eac3 or CodecId.Mpeg1video or CodecId.Vc1 or CodecId.Vp8 or CodecId.Vp9: st.NeedParsing = ParseMode.Full; break;
             case CodecId.Prores_raw or CodecId.Prores or CodecId.Apv or CodecId.Evc or CodecId.Lcevc or CodecId.Av1 or CodecId.H264: st.NeedParsing = ParseMode.Headers; break;
-            case CodecId.Rawvideo when par.CodecTag == Bytes.Tag("uncv"): throw FFmpegException.NotSupported("uncompressed video sample entry 'uncv'");
+            case CodecId.Rawvideo when par.CodecTag == Bytes.Tag("uncv"): par.PixelFormat = UncvFormat(sc); break;
         }
     }
 

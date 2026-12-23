@@ -106,6 +106,8 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.cdsc or A.rndr or A.sbas: ReadTref(pb, a, true); break;
             case A.vdep: ReadTref(pb, a, false); break;
             case A.sidx: ReadSidx(pb, a); break;
+            case A.uncC: ReadUncC(pb, a); break;
+            case A.cmpd: ReadCmpd(pb, a); break;
             case A.pitm: ReadPitm(pb); break;
             case A.idat: (_idatOffset, _idatSize) = (pb.Position, a.Size); break;
             case A.iloc: ReadIloc(pb, a); break;

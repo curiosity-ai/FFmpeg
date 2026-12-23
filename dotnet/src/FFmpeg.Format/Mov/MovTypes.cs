@@ -159,6 +159,9 @@ internal sealed class MovTrack
     public EncryptionIndex? EncryptionIndex;
     public bool IsProtected;
     public int IvSize, EncryptionFragment;
+    /// <summary>MOVUncc and MOVCmpd: layout of uncompressed video.</summary>
+    public UncvLayout? Uncv;
+    public ushort[]? UncvTypes;
     /// <summary>heif_extents: the parts of the only sample.</summary>
     public List<(long Offset, long Length)>? Extents;
     public AesCtr? Ctr;

@@ -563,6 +563,7 @@ public abstract partial class Demuxer
         if (p.Height > 0 && c.Height <= 0) c.Height = p.Height;
         if (p.FieldOrder != FieldOrder.Unknown && c.FieldOrder == FieldOrder.Unknown) c.FieldOrder = p.FieldOrder;
         if (p.FrameRate.Num > 0) c.FrameRate = p.FrameRate;
+        if (p.PixelFormat != PixelFormat.None && c.CodecId == CodecId.Av1) c.PixelFormat = p.PixelFormat; // of the decoder in C
         if (p.VideoDelay > 0 || c.CodecId == CodecId.Mpeg4 && sti.Parser.Parser.PictureType != PictureType.None) c.VideoDelay = p.VideoDelay;
         if (p.CodecId == CodecId.Av1) // the only parser that sets these
         {
