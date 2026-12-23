@@ -565,7 +565,7 @@ internal sealed partial class Probe
         _t.Ts("duration_ts", st.Duration);
         _t.Time("duration", st.Duration, st.TimeBase);
         if (p.BitRate > 0) _t.Value("bit_rate", p.BitRate, "bit/s"); else _t.Opt("bit_rate", "N/A");
-        _t.Opt("max_bit_rate", "N/A");
+        if (s.Frames > 0 && dec is { Par.MaxRate: > 0 }) _t.Value("max_bit_rate", dec.Par.MaxRate, "bit/s"); else _t.Opt("max_bit_rate", "N/A");
         int bits = s.Frames > 0 && dec is not null ? dec.Par.BitsPerRawSample : p.BitsPerRawSample;
         if (known && bits > 0) _t.Num("bits_per_raw_sample", bits); else _t.Opt("bits_per_raw_sample", "N/A");
         Count("nb_frames", st.FrameCount);

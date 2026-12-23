@@ -23,6 +23,13 @@ public static class Reference
     /// <summary>Runs a tool, returns stdout; throws with stderr on a non-zero exit code.</summary>
     public static byte[] Exec(string file, params string[] args)
     {
+        var (code, data, err) = ExecAny(file, args);
+        return code == 0 ? data : throw new InvalidOperationException($"{file} {string.Join(' ', args)} failed ({code}): {err}");
+    }
+
+    /// <summary>Runs a tool, returns its exit code, stdout and stderr.</summary>
+    public static (int Code, byte[] Output, string Error) ExecAny(string file, params string[] args)
+    {
         var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
@@ -31,8 +38,7 @@ public static class Reference
         var ms = new MemoryStream();
         p.StandardOutput.BaseStream.CopyTo(ms);
         p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"{file} {string.Join(' ', args)} failed ({p.ExitCode}): {err.Result}");
-        return ms.ToArray();
+        return (p.ExitCode, ms.ToArray(), err.Result);
     }
 
     /// <summary>Reference ffmpeg with stdout capture.</summary>

@@ -146,7 +146,7 @@ internal sealed partial class Probe
 
     private void SetInput(string v) => _input = _input is null ? v : throw FFmpegException.InvalidArgument($"Argument '{v}' provided as input filename, but '{_input}' was already specified.");
 
-    private bool ParseOptions(ReadOnlySpan<string> args, TextFormatOptions o)
+    private bool ParseOptions(ReadOnlySpan<string> args, TextFormatOptions o, Stream stdout)
     {
         for (int i = 0; i < args.Length; i++)
         {
@@ -154,7 +154,7 @@ internal sealed partial class Probe
             if (name.Length < 2 || name[0] != '-') { SetInput(name); continue; }
             name = name[(name[1] == '-' && name.Length > 2 ? 2 : 1)..];
             if (name.IndexOf(':') is > 0 and var c) (name, spec) = (name[..c], name[(c + 1)..]);
-            if (name == "sections") { PrintSections(); return false; }
+            if (name == "sections") { PrintSections(stdout); return false; }
             if (Flag(name, o)) continue;
             if (name is "show_log" or "report" or "cpuflags" or "cpucount" or "max_alloc") throw FFmpegException.NotSupported($"-{name} is not implemented");
             string v = ++i < args.Length ? args[i] : throw FFmpegException.InvalidArgument($"Missing argument for option '{name}'.");
@@ -188,17 +188,18 @@ internal sealed partial class Probe
         return true;
     }
 
-    private static void PrintSections()
+    private static void PrintSections(Stream stdout)
     {
-        Console.Write("Sections:\nW... = Section is a wrapper (contains other sections, no local entries)\n.A.. = Section contains an array of elements of the same type\n" +
+        var text = new System.Text.StringBuilder("Sections:\nW... = Section is a wrapper (contains other sections, no local entries)\n.A.. = Section contains an array of elements of the same type\n" +
             "..V. = Section may contain a variable number of fields with variable keys\n...T = Section contain a unique type\nFLAGS NAME/UNIQUE_NAME\n----\n");
-        static void Print(SectionId id, int level)
+        void Print(SectionId id, int level)
         {
             var s = ProbeSection.All[(int)id];
-            Console.Write($"{(s.IsWrapper ? 'W' : '.')}{(s.IsArray ? 'A' : '.')}{(s.HasVariableFields ? 'V' : '.')}{(s.HasType ? 'T' : '.')}{new string(' ', Math.Max(1, level * 4))}  {s.Name}{(s.UniqueName is { } u ? "/" + u : "")}\n");
+            text.Append($"{(s.IsWrapper ? 'W' : '.')}{(s.IsArray ? 'A' : '.')}{(s.HasVariableFields ? 'V' : '.')}{(s.HasType ? 'T' : '.')}{new string(' ', Math.Max(1, level * 4))}  {s.Name}{(s.UniqueName is { } u ? "/" + u : "")}\n");
             foreach (var c in s.Children) Print(c, level + 1);
         }
         Print(SectionId.Root, 0);
+        stdout.Write(System.Text.Encoding.ASCII.GetBytes(text.ToString()));
     }
 
     // ----- main -----
@@ -209,7 +210,7 @@ internal sealed partial class Probe
         try
         {
             var o = new TextFormatOptions { IsSelected = IsSelected };
-            if (!ParseOptions(args, o)) return 0;
+            if (!ParseOptions(args, o, stdout)) return 0;
             foreach (var s in ProbeSection.All) _show[(int)s.Id] = IsShown(s.Id);
             bool versions = _show[(int)SectionId.ProgramVersion], libraries = _show[(int)SectionId.LibraryVersions], pixelFormats = _show[(int)SectionId.PixelFormats];
             if (_bitexact && (versions || libraries)) throw FFmpegException.InvalidArgument("-bitexact and -show_program_version or -show_library_versions options are incompatible");
