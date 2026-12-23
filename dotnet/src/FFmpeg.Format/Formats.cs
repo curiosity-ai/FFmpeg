@@ -212,7 +212,7 @@ public static class FormatRegistry
             foreach (var d in s_demuxers)
             {
                 int score = d.Probe?.Invoke(data) ?? 0;
-                if (d.MatchesExtension(url)) score = d.Probe is null ? Math.Max(score, 50) : score > 0 ? Math.Max(score, data.Length >= 2048 ? 1 : 25) : score;
+                if (d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
             }
             if (bestScore > (last ? 0 : 25)) return best;
