@@ -1,6 +1,7 @@
 // Port of the H264SliceContext half of libavcodec/h264dec.h and h264_slice.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.Dsp;
+using FFmpeg.Codec.Threading;
 
 namespace FFmpeg.Codec.H264;
 
@@ -91,6 +92,7 @@ internal sealed partial class H264Slice
     /// <summary>[list * 48 + ref] and [field * 96 + list * 48 + ref]</summary>
     private readonly int[] _mapCol = new int[2 * 48], _mapColField = new int[4 * 48];
     private int _colFieldOff, _colParity;
+    private bool _colLongRef;
 
     private int _mbSkipRun;
     private bool _prevMbSkipped, _nextMbSkipped;
@@ -256,28 +258,165 @@ internal sealed partial class H264Slice
         return true;
     }
 
-    private void CacheTables()
+    // ------------------------------------------------------------------ state of the decoder that the macroblock level needs
+
+    private H264Picture _cur = null!;
+    private H264PicContext _ctx = null!;
+    private int _x264Build, _seiX264Build;
+    private bool _bugDpNnz;
+    /// <summary>ref2frm of this slice.</summary>
+    public readonly int[] Ref2Frm = new int[2 * 64];
+    public bool IsMbaff => _frameMbaff;
+
+    /// <summary>Takes over what later headers may change.</summary>
+    public void Capture()
     {
         var h = _h;
-        var t = h.CurPic!.Tables!;
+        _cur = h.CurPic!;
+        _pps = h.Ps.Pps!;
+        _sps = h.Ps.Sps!;
+        _frameMbaff = h.MbAffFrame;
+        _bitDepth = h.BitDepth;
+        (_x264Build, _seiX264Build, _bugDpNnz) = (h.X264Build, h.Sei.X264Build, h.BugDpNnz);
+    }
+
+    /// <summary>Allocates the row tables if they do not fit the picture size.</summary>
+    public void PrepareTables()
+    {
+        if (_topBorders.Length != 2 * BorderSize * (_h.MbStride + 1)) ContextInit();
+    }
+
+    /// <summary>Makes this a copy of a slice whose header has been parsed, to be decoded by another thread.</summary>
+    public void CopyFrom(H264Slice s)
+    {
+        (Gb, GbDpb, GbDpc) = (s.Gb, s.GbDpb, s.GbDpc);
+        (SliceNum, SliceType, SliceTypeNos, FirstMbAddr, PictureStructure) = (s.SliceNum, s.SliceType, s.SliceTypeNos, s.FirstMbAddr, s.PictureStructure);
+        (DirectSpatialMvPred, ListCount, RefCount[0], RefCount[1]) = (s.DirectSpatialMvPred, s.ListCount, s.RefCount[0], s.RefCount[1]);
+        (CabacInitIdc, Qscale, ChromaQp0, ChromaQp1, LastQscaleDiff) = (s.CabacInitIdc, s.Qscale, s.ChromaQp0, s.ChromaQp1, s.LastQscaleDiff);
+        (DeblockingFilter, AlphaC0Offset, BetaOffset, QpThresh) = (s.DeblockingFilter, s.AlphaC0Offset, s.BetaOffset, s.QpThresh);
+        (DataPartitioning, DpbAvailable, DpcAvailable) = (s.DataPartitioning, s.DpbAvailable, s.DpcAvailable);
+        (MbX, MbY, ResyncMbX, ResyncMbY, MbField) = (s.MbX, s.MbY, s.ResyncMbX, s.ResyncMbY, s.MbField);
+        s.RefList.AsSpan().CopyTo(RefList);
+        s.Ref2Frm.AsSpan().CopyTo(Ref2Frm);
+        Pwt.CopyFrom(s.Pwt);
+        if (SliceTypeNos == TypeB)
+        {
+            s._distScale.AsSpan().CopyTo(_distScale);
+            s._distScaleField.AsSpan().CopyTo(_distScaleField);
+            s._mapCol.AsSpan().CopyTo(_mapCol);
+            s._mapColField.AsSpan().CopyTo(_mapColField);
+        }
+        (_colFieldOff, _colParity, _colLongRef) = (s._colFieldOff, s._colParity, s._colLongRef);
+        (_cur, _pps, _sps, _frameMbaff, _bitDepth) = (s._cur, s._pps, s._sps, s._frameMbaff, s._bitDepth);
+        (_x264Build, _seiX264Build, _bugDpNnz) = (s._x264Build, s._seiX264Build, s._bugDpNnz);
+        WaitForReferences = s.WaitForReferences;
+    }
+
+    // ------------------------------------------------------------------ threads
+
+    /// <summary>References may still be decoded by other threads.</summary>
+    public bool WaitForReferences;
+    /// <summary>The current picture, if its finished rows are to be reported.</summary>
+    public H264Picture? ReportTo;
+    /// <summary>Address of the macroblock (pair) after the slice, in units of FirstMbAddr, or -1 if the slice is damaged.</summary>
+    public int EndAddress { get; private set; }
+    private bool _parallel;
+    private int _erX, _erY, _erStatus;
+
+    private void ReportRows()
+    {
+        // error concealment may still replace up to 50 macroblocks before the current one, but none of the previous slices
+        int shift = PictureStructure != Pict.Frame ? 1 : 0, w = _mbWidth, pos = (MbY >> shift) * w;
+        if (shift == 0) pos = Math.Max(pos - 50, ResyncMbX + ResyncMbY * w);
+        // the deblocking filter of the next row changes three lines (of each field)
+        ReportTo!.Report(PictureStructure, pos / w * 16 - (_frameMbaff ? 8 : 4));
+    }
+
+    /// <summary>Waits until all references are complete, as error concealment may use any part of them.</summary>
+    public void AwaitReferences(H264Picture cur)
+    {
+        for (int list = 0; list < 2; list++)
+            for (int i = 0; i < Math.Max(RefCount[list], 1); i++)
+                if (RefList[list * 48 + i].Parent is { } p && p != cur)
+                {
+                    p.Progress[0].Await(RowProgress.Done);
+                    if (p.FieldPicture) p.Progress[1].Await(RowProgress.Done);
+                }
+    }
+
+    /// <summary>Waits for the lines [.., end) of a reference, in units of its lines.</summary>
+    private void AwaitReference(in H264Ref r, int end, int height)
+    {
+        if (r.Parent is not { } p || p == _cur) return;
+        // one line more for chroma vectors between fields of different parity
+        p.AwaitLines(r.Reference, MbField, Math.Clamp(end + 5, 1, height));
+    }
+
+    /// <summary>Waits for the motion of the macroblock (pair) at the current position.</summary>
+    private void AwaitColocated(H264Picture p)
+    {
+        if (p == _cur) return;
+        int field = p.FieldPicture || PictureStructure != Pict.Frame ? 1 : 0;
+        int row = field != 0 ? MbY >> 1 : _frameMbaff ? MbY | 1 : MbY;
+        if (!p.FieldPicture) p.Progress[0].Await(Math.Min((row + 1) * 16 << field, 16 * _mbHeight));
+        else
+        {
+            p.Progress[0].Await((row + 1) * 16);
+            p.Progress[1].Await((row + 1) * 16);
+        }
+    }
+
+    /// <summary>Decodes the slice while others are being decoded; edges to them are filtered by <see cref="FinishParallel"/>.</summary>
+    public void DecodeUnfiltered(H264PicContext ctx, H264Slice result)
+    {
+        if (DeblockingFilter == 1) DeblockingFilter = 0;
+        _parallel = true;
+        WaitForReferences = false;
+        try
+        {
+            DecodeSlice(ctx);
+        }
+        finally
+        {
+            _parallel = false;
+        }
+        (result.EndAddress, result._erX, result._erY, result._erStatus) = (EndAddress, _erX, _erY, _erStatus);
+    }
+
+    /// <summary>Does what depends on the slices before this one.</summary>
+    public void FinishParallel(H264PicContext ctx)
+    {
+        CacheTables(ctx);
+        Ref2Frm.AsSpan().CopyTo(ctx.Ref2Frm.AsSpan((SliceNum & 31) * 128));
+        ctx.Er.AddSlice(ResyncMbX, ResyncMbY, _erX, _erY, _erStatus);
+        if (DeblockingFilter != 1) return;
+        int step = PictureStructure != Pict.Frame || _frameMbaff ? 2 : 1, endX = EndAddress % _mbWidth, endRow = EndAddress / _mbWidth;
+        for (int row = FirstMbAddr / _mbWidth; row <= endRow; row++, MbY += step)
+        {
+            int stop = row < endRow ? _mbWidth : endX;
+            if (stop > MbX) LoopFilterRow(MbX, stop);
+            MbX = 0;
+        }
+    }
+
+    private void CacheTables(H264PicContext h)
+    {
+        _ctx = h;
+        var t = _cur.Tables!;
         (_mbType, _qscaleTab, _mv0, _mv1, _ref0, _ref1) = (t.MbType, t.Qscale, t.Mv[0], t.Mv[1], t.RefIndex[0], t.RefIndex[1]);
         (_sliceTab, _cbpTab, _nnzTab, _chromaModeTab, _directTab, _listCountTab, _mb2b, _mb2br) =
             (h.SliceTable, h.CbpTable, h.NonZeroCount, h.ChromaPredModeTable, h.DirectTable, h.ListCounts, h.Mb2bXy, h.Mb2brXy);
         (_mbStride, _bStride, _mbBias, _mbWidth, _mbHeight) = (h.MbStride, h.BStride, h.MbBias, h.MbWidth, h.MbHeight);
-        _pps = h.Ps.Pps!;
-        _sps = h.Ps.Sps!;
-        _frameMbaff = h.MbAffFrame;
         _transform8x8 = _pps.Transform8x8Mode;
         _constrainedIntra = _pps.ConstrainedIntraPred;
         _chromaIdc = _sps.ChromaFormatIdc;
-        _bitDepth = h.BitDepth;
         SetupPicture();
     }
 
     /// <summary>Points the slice at the current picture, as its last slice header may have been invalid.</summary>
-    public void PrepareConcealment()
+    public void PrepareConcealment(H264PicContext ctx)
     {
-        CacheTables();
+        CacheTables(ctx);
         _frameMbaff = MbField = false;
         _nnzCache.AsSpan().Clear();
     }
@@ -302,9 +441,11 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>decode_slice. Decoding errors end the slice, leaving the rest to error concealment.</summary>
-    public void DecodeSlice()
+    public void DecodeSlice(H264PicContext ctx)
     {
-        CacheTables();
+        CacheTables(ctx);
+        EndAddress = -1;
+        Ref2Frm.AsSpan().CopyTo(ctx.Ref2Frm.AsSpan((SliceNum & 31) * 128));
         _mbSkipRun = -1;
         if (_pps.Cabac)
         {
@@ -332,7 +473,13 @@ internal sealed partial class H264Slice
         return true;
     }
 
-    private void ErAdd(int endX, int endY, int status) => _h.Er.AddSlice(ResyncMbX, ResyncMbY, endX, endY, status);
+    private void ErAdd(int endX, int endY, int status)
+    {
+        if (status == H264ErrorResilience.MbEnd && Gb.Left >= 0)
+            EndAddress = MbX + (_frameMbaff || PictureStructure != Pict.Frame ? MbY >> 1 : MbY) * _mbWidth;
+        if (_parallel) (_erX, _erY, _erStatus) = (endX, endY, status);
+        else _ctx.Er.AddSlice(ResyncMbX, ResyncMbY, endX, endY, status);
+    }
 
     /// <summary>End of a macroblock row: filters it and moves on to the next one.</summary>
     private void FinishRow(ref int lfStart)
@@ -340,11 +487,12 @@ internal sealed partial class H264Slice
         LoopFilterRow(lfStart, MbX);
         MbX = lfStart = 0;
         ++MbY;
-        if (_h.FieldOrMbaff)
+        if (_frameMbaff || PictureStructure != Pict.Frame)
         {
             ++MbY;
             if (_frameMbaff && MbY < _mbHeight) PredictFieldDecodingFlag();
         }
+        if (ReportTo is not null) ReportRows();
     }
 
     private void RunCabac<C>() where C : struct, IMbConfig

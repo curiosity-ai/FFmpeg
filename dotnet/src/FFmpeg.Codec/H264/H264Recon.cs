@@ -23,7 +23,7 @@ internal sealed partial class H264Slice
 
     private void SetupPicture()
     {
-        var p = _h.CurPic!.F.Planes;
+        var p = _cur.F.Planes;
         (_y, _yOff, _ls) = (p[0].Buffer!.Array, p[0].Offset, p[0].Stride);
         if (p.Length > 2)
         {
@@ -277,7 +277,7 @@ internal sealed partial class H264Slice
                 bool tl = ((_topleftSamples << i) & 0x8000) != 0, tr = ((_toprightSamples << i) & 0x4000) != 0;
                 if (lossless && dir <= 1)
                 {
-                    if (_h.X264Build < 151u) H264Pred.AddLossless<P>(d, at, ls, _mb, c, 8, dir == 0);
+                    if (_x264Build < 151u) H264Pred.AddLossless<P>(d, at, ls, _mb, c, 8, dir == 0);
                     else H264Pred.AddLosslessFiltered<P>(d, at, ls, _mb, c, dir == 0, tl, tr);
                     continue;
                 }
@@ -517,6 +517,7 @@ internal sealed partial class H264Slice
         int s = P.Size, mx = (short)mv + px * 4, my = (mv >> 16) + py * 4;
         int fx = mx >> 2, fy = my >> 2, pw = 16 * _mbWidth, ph = 16 * _mbHeight >> (MbField ? 1 : 0);
         int ew = (mx & 7) != 0 ? 3 : 0, eh = (my & 7) != 0 ? 3 : 0, stride = pic.Stride;
+        if (WaitForReferences) AwaitReference(pic, fy + h, ph);
         bool emu = fx < ew || fy < eh || fx + 16 > pw - ew || fy + 16 > ph - eh;
         if (!emu) H264Qpel.Luma<P, S>(dstY, dy, dys, refY, pic.Off0 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
         else McEmuLuma<P, S>(refY, pic.Off0, stride, dstY, dy, dys, w, h, mx, my, pw, ph);

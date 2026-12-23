@@ -265,7 +265,7 @@ internal sealed partial class H264Decoder
     private void RemoveAllRefs()
     {
         for (int i = 0; i < 16; i++) RemoveLong(i, 0);
-        if (ShortRefCount != 0 && !_lastPicForEc.InUse) _lastPicForEc.Ref(ShortRef[0]!);
+        if (ShortRefCount != 0 && !_lastPicForEc.InUse) RefLastPic(ShortRef[0]!);
         for (int i = 0; i < ShortRefCount; i++)
         {
             UnreferencePic(ShortRef[i]!, 0);

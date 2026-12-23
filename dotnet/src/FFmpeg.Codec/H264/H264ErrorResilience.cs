@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.H264;
 
-internal sealed class H264ErrorResilience(H264Decoder h)
+internal sealed class H264ErrorResilience(H264PicContext h)
 {
     public const int VpStart = 1, AcError = 2, DcError = 4, MvError = 8, MbError = AcError | DcError | MvError, MbEnd = 16 | 32 | 64;
     private const byte Frozen = 8, Changed = 4, Unchanged = 2, Listed = 1;
@@ -27,17 +27,10 @@ internal sealed class H264ErrorResilience(H264Decoder h)
     private int MbNum => h.MbWidth * h.MbHeight;
     private int Index2Xy(int i) => i >= MbNum ? (h.MbHeight - 1) * h.MbStride + h.MbWidth : i / h.MbWidth * h.MbStride + i % h.MbWidth;
 
-    public void Alloc()
-    {
-        _status = new byte[h.MbStride * h.MbHeight + 1];
-        _fixed = [];
-        _dcVal = [];
-        _guessColor = _guessDist = [];
-    }
-
     /// <summary>ff_er_frame_start.</summary>
     public void FrameStart()
     {
+        if (_status.Length == 0) _status = new byte[h.MbStride * h.MbHeight + 1];
         Array.Fill(_status, (byte)(MbError | VpStart | MbEnd));
         _errorCount = 3 * MbNum;
     }
@@ -64,15 +57,15 @@ internal sealed class H264ErrorResilience(H264Decoder h)
     }
 
     /// <summary>ff_er_frame_end; the references are those of the last slice, or the last short term reference if it had none.</summary>
-    public void FrameEnd(H264Picture lastPicForEc)
+    public void FrameEnd(H264Slice sl, H264Picture cur, in H264Ref lastRef)
     {
-        if (_errorCount == 0 || h.CurPic!.FieldPicture) return;
-        var sl = h.Slice;
-        bool useLast = lastPicForEc.InUse && sl.RefCount[0] == 0;
-        if (useLast) sl.RefList[0] = H264Ref.From(lastPicForEc);
-        _cur = h.CurPic;
+        if (_errorCount == 0 || cur.FieldPicture) return;
+        bool useLast = lastRef.Parent is not null && sl.RefCount[0] == 0;
+        if (useLast) sl.RefList[0] = lastRef;
+        _cur = cur;
         _last = Usable(sl.RefCount[0] != 0 || useLast ? sl.RefList[0].Parent : null);
         _next = Usable(sl.RefCount[1] != 0 ? sl.RefList[48].Parent : null);
+        if (sl.WaitForReferences) sl.AwaitReferences(cur);
         Conceal(sl);
         if (useLast) sl.RefList[0] = default;
         _cur = null!;
@@ -92,7 +85,7 @@ internal sealed class H264ErrorResilience(H264Decoder h)
         int damaged = 0;
         for (int i = 0; i < num; i++) if ((_status[Index2Xy(i)] & MbError) != 0) damaged++;
         Log.Verbose($"concealing {damaged} DC, {damaged} AC, {damaged} MV errors in {_cur.F.PictureType} frame");
-        sl.PrepareConcealment();
+        sl.PrepareConcealment(h);
 
         int guess = IntraMoreLikely(num - damaged) ? Mb.Intra4x4 : Mb.T16x16 | Mb.P0L0 | Mb.P1L0;
         for (int y = 0; y < _h; y++)
