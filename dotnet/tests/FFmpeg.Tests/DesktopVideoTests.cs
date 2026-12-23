@@ -7,6 +7,9 @@ public class DesktopVideoTests
 {
     [Theory]
     [InlineData("012v/sample.avi")]
+    [InlineData("8bps/full9iron-partial.mov")]
+    [InlineData("quickdraw/Airplane.mov")]
+    [InlineData("rpza/rpza2.mov")]
     [InlineData("aasc/AASC-1.5MB.AVI")]
     [InlineData("auravision/SOUVIDEO.AVI")]
     [InlineData("auravision/salma-hayek-in-ugly-betty-partial-avi")]
