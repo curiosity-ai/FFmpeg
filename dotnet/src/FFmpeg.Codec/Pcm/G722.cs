@@ -2,18 +2,18 @@
 // Not ported: trellis search in the encoder.
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Pcm;
 
 internal struct G722Band
 {
-    [InlineArray(6)]
-    private struct Six { private int _e; }
-
     public int Predictor, ScaleFactor;
     private int _sZero, _part0, _part1, _prevReconst, _pole0, _pole1, _logFactor;
-    private Six _diff, _zero;
+    // the zero section: six coefficients and past differences (the last two lanes stay unused)
+    private Vector256<int> _diff, _zero;
 
     private static ReadOnlySpan<short> InvLog2 =>
     [
@@ -47,14 +47,11 @@ internal struct G722Band
         int limit = 15360 - _pole1;
         _pole0 = Math.Clamp(-192 * sg0 + (_pole0 * 255 >> 8), -limit, limit);
 
-        int zero = 0, scale = diff != 0 ? 128 : 0;
-        for (int k = 5; k >= 0; k--)
-        {
-            int x = k > 0 ? _diff[k - 1] : diff * 2;
-            _zero[k] = (short)((_zero[k] * 255 >> 8) + ((_diff[k] ^ diff) < 0 ? -scale : scale));
-            _diff[k] = x;
-            zero += x * _zero[k] >> 15;
-        }
+        var scale = Vector256.Create(diff != 0 ? 128 : 0);
+        var negative = (_diff ^ Vector256.Create(diff)) >> 31;
+        _zero = (_zero * 255 >> 8) + ((scale ^ negative) - negative);
+        _diff = (Vector256.Shuffle(_diff, Vector256.Create(0, 0, 1, 2, 3, 4, 6, 6)) & Vector256.Create(0, -1, -1, -1, -1, -1, 0, 0)) | Vector256.CreateScalar(diff * 2);
+        int zero = Vector256.Sum(_diff * _zero >> 15);
         _sZero = zero;
 
         int reconst = Clip16((Predictor + diff) * 2);
@@ -99,6 +96,16 @@ internal sealed class G722Qmf
         (_prev[_pos], _prev[_pos + 1]) = ((short)a, (short)b);
         _pos += 2;
         ReadOnlySpan<short> s = _prev.AsSpan(_pos - 24, 24);
+        if (Avx2.IsSupported)
+        {
+            var a0 = Vector256.Create(s);
+            var a1 = Vector128.Create(s[16..]);
+            var p0 = Avx2.MultiplyAddAdjacent(a0, Vector256.Create(0, -11, 0, 53, 0, -156, 0, 362, 0, -805, 0, 3876, 0, 951, 0, -210));
+            var q0 = Sse2.MultiplyAddAdjacent(a1, Vector128.Create(0, 32, 0, 12, 0, -11, 0, 3));
+            var p1 = Avx2.MultiplyAddAdjacent(a0, Vector256.Create(3, 0, -11, 0, 12, 0, 32, 0, -210, 0, 951, 0, 3876, 0, -805, 0));
+            var q1 = Sse2.MultiplyAddAdjacent(a1, Vector128.Create(362, 0, -156, 0, 53, 0, -11, 0));
+            return (Vector128.Sum(p0.GetLower() + p0.GetUpper() + q0), Vector128.Sum(p1.GetLower() + p1.GetUpper() + q1));
+        }
         return (s[1] * -11 + s[3] * 53 + s[5] * -156 + s[7] * 362 + s[9] * -805 + s[11] * 3876 + s[13] * 951 + s[15] * -210 + s[17] * 32 + s[19] * 12 + s[21] * -11 + s[23] * 3,
             s[0] * 3 + s[2] * -11 + s[4] * 12 + s[6] * 32 + s[8] * -210 + s[10] * 951 + s[12] * 3876 + s[14] * -805 + s[16] * 362 + s[18] * -156 + s[20] * 53 + s[22] * -11);
     }
