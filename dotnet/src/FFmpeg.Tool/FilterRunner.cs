@@ -114,6 +114,9 @@ internal sealed class FrameRateSync
     public VideoSync Method;
     public Rational FrameRate = new(0, 0), MaxFrameRate = new(0, 0);
     public double DropThreshold, ErrorThreshold = 3600 * 30;
+    /// <summary>framerate_supported (frame rates of the encoder; null = any) and framerate_clip.</summary>
+    public Rational[]? Supported;
+    public int Clip;
     public readonly Frame Last = new();
     private long _h0, _h1, _h2;
     private long _frames;
@@ -511,6 +514,16 @@ internal sealed class FilterRunner : IDisposable
                 Log.Warn("No information about the input framerate is available. Falling back to a default value of 25fps. Use the -r option if you want a different framerate.");
             }
             if (y.MaxFrameRate.Num != 0 && (fr.Den == 0 || fr.ToDouble() > y.MaxFrameRate.ToDouble())) fr = y.MaxFrameRate;
+        }
+        if (fr.Num > 0)
+        {
+            if (y.Supported is { Length: > 0 } rates)
+            {
+                var target = fr;
+                fr = rates[0];
+                foreach (var r in rates) if (Rational.Nearer(target, r, fr) > 0) fr = r;
+            }
+            if (y.Clip != 0) Rational.Reduce(out fr, fr.Num, fr.Den, y.Clip);
         }
         if (tb is not { Num: > 0, Den: > 0 }) tb = fr.Num > 0 && fr.Den > 0 ? fr.Invert() : f.TimeBase;
         y.FrameRate = fr;

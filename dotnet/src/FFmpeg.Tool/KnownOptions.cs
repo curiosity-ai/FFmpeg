@@ -17,7 +17,7 @@ internal static class KnownOptions
         "max_prediction_order max_size max_streams max_stts_delta max_ts_probe max_webp_delay mbs_per_slice merge_pmt_versions metadata_header_padding " +
         "min_delay min_frag_duration min_partition_order min_prediction_order mixing_level moov_size mov_gamma movflags movie_timescale mpegts_copyts " +
         "mpegts_flags mpegts_m2ts_mode mpegts_original_network_id mpegts_pcr_pid mpegts_pmt_start_pid mpegts_service_id mpegts_service_type " +
-        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period password " +
+        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period packetsize password preload " +
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
@@ -27,6 +27,15 @@ internal static class KnownOptions
         "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +
         "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
+        // mpegvideo encoders
+        "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
+        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
+        "intra_penalty intra_vlc keyint_min last_pred lmax lmin luma_elim_threshold lumi_mask maxrate mb_info mbcmp mbd mblmax mblmin me_range mepc " +
+        "mepre minrate motion_est mpeg_quant mpv_flags mv0_threshold noise_reduction non_linear_quant nssew obmc p_mask pre_dia_size precmp ps qblur " +
+        "qcomp qdiff qsquish quantizer_noise_shaping rc_buf_aggressivity rc_eq rc_init_cplx rc_init_occupancy rc_max_vbv_use rc_min_vbv_use " +
+        "rc_qmod_amp rc_qmod_freq sc_threshold scan_offset scplx_mask seq_disp_ext seq_end skip_cmp skip_exp skip_factor skip_threshold " +
+        "structured_slices subcmp subq tcplx_mask timecode_frame_start umv video_format " +
+        "iterative_dia_size memc_only motion-est no_bitstream refs " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd").Split(' ')];
 
     public static bool Contains(string name) => s_names.Contains(name);

@@ -447,7 +447,7 @@ internal abstract partial class MpvDecoder
     }
 
     /// <summary>put_obmc; s holds the blocks for the mid, top, left, right and bottom vectors.</summary>
-    private static void Overlap(Span<byte> dst, int stride, ReadOnlySpan<byte> s)
+    internal static void Overlap(Span<byte> dst, int stride, ReadOnlySpan<byte> s)
     {
         s = s[..320];
         for (int y = 0; y < 8; y++)

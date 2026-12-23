@@ -188,7 +188,12 @@ public abstract class Muxer : IDisposable
 }
 
 public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
-    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None);
+    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None)
+{
+    /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
+    public bool GlobalHeader => Name is "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
+        or "nut" or "flv" or "smjpeg" or "segment";
+}
 
 public static class FormatRegistry
 {

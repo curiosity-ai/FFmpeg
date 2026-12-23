@@ -75,6 +75,8 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (For("tag") is { } tag) _tag = StreamSetup.ParseTag(tag);
         if (For("q") is { } qs) Options["q"] = qs;
         if (For("profile") is { } profile) Options["profile"] = profile;
+        foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix"])
+            if (For(name) is { } v) Options[name] = v;
         if (For("bits_per_raw_sample") is { } bits) _bitsPerRawSample = ToolOptions.ParseInt(bits);
         if (type == MediaType.Video && For("aspect") is { } aspect)
         {
@@ -193,8 +195,9 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             g.Formats = [(int)fmt];
         }
         else if (enc.PixelFormats is { Length: > 0 } p) g.Formats = [.. p.Select(static x => (int)x)];
-        if (enc.ColorRanges is { } r) g.ColorRanges = [.. r.Select(static x => (int)x)];
-        var sync = g.Sync = new() { DropThreshold = File.Global.FrameDropThreshold, ErrorThreshold = File.Global.DtsErrorThreshold };
+        if ((enc.ColorRangesFor?.Invoke(Options) ?? enc.ColorRanges) is { } r) g.ColorRanges = [.. r.Select(static x => (int)x)];
+        g.ChromaLocations = enc.ChromaLocationsFor is { } locations ? locations(For("pix_fmt") is null ? PixelFormat.None : (PixelFormat)g.Formats![0]) : enc.ChromaLocations;
+        var sync = g.Sync = new() { DropThreshold = File.Global.FrameDropThreshold, ErrorThreshold = File.Global.DtsErrorThreshold, Supported = enc.FrameRates, Clip = enc.Id == CodecId.Mpeg4 ? 65535 : 0 };
         if (For("r") is { } rate) sync.FrameRate = ParseUtils.VideoRate(rate);
         if (For("fpsmax") is { } max) sync.MaxFrameRate = ParseUtils.VideoRate(max);
         if (sync.FrameRate.Num != 0 && sync.MaxFrameRate.Num != 0) throw FFmpegException.InvalidArgument("Only one of -fpsmax and -r can be set for a stream.");
@@ -290,6 +293,8 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             p.FieldOrder = !interlaced ? FieldOrder.Progressive : enc.Id == CodecId.Mjpeg ? (tff ? FieldOrder.TT : FieldOrder.BB) : tff ? FieldOrder.TB : FieldOrder.BT;
             if (DisplayMatrix.Of(f) is { } m) p.SideData.Add(new(PacketSideDataType.Displaymatrix, m));
         }
+        if (File.Info.GlobalHeader) Options["flags"] = Options.GetValueOrDefault("flags") + "+global_header";
+        TwoPass.ReadLog(Options, St.Index);
         Encoder = enc.Create(p, f.TimeBase, Options);
         var par = Encoder.Par;
         if (_tag != 0) par.CodecTag = _tag;
@@ -319,6 +324,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         }
         if (f is not null) return;
         _encoderDone = Finished = true;
+        TwoPass.WriteLog(Options, St.Index, Encoder.StatsOut);
         File.Mux(this, null, FFConst.NoPts);
     }
 
