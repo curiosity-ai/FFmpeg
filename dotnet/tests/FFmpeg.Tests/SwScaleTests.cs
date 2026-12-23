@@ -57,6 +57,23 @@ public class SwScaleTests
     [Fact]
     public void FastBilinear() => Compare(["yuv420p", "rgb24"], ["yuv420p", "rgb24"], "320x180", "fast_bilinear", ["330:360", "160:90", "101:57"]);
 
+    /// <summary>
+    /// yuv2rgb.c without accurate_rnd, for the formats that have no SIMD version. One thread: the C dither of rgb444 depends on the slice height.
+    /// </summary>
+    [Fact]
+    public void UnscaledYuvToRgbDefaultFlags() => FilterTests.Run("160x58\n101x58\n102x58\n103x58\n14x58", static size =>
+    {
+        int n = 0;
+        var outs = new System.Text.StringBuilder();
+        foreach (var s in (string[])["yuv420p", "yuv422p", "yuva420p"])
+            foreach (var d in "argb abgr rgb8 bgr8 rgb4 bgr4 rgb4_byte bgr4_byte bgr565le rgb565be rgb555be bgr555le rgb444le bgr444le rgb444be rgb48le bgr48be x2rgb10le gbrap monob".Split(' '))
+            {
+                if (d == "monob" && size[2] == '3' | size[2] == '1') continue; // undefined padding bits
+                outs.Append(n > 0 ? ";" : "").Append($"testsrc2=s=128x96:d=0.08:alpha=180,scale={size}:flags=accurate_rnd+bitexact,format={s},scale=flags=bicubic,format={d}[out{n++}]");
+            }
+        AssertSame(outs.ToString(), "-map 0 -f framecrc", "-filter_threads 1 -f lavfi");
+    });
+
     [Fact]
     public void FlagsAndOptions() => FilterTests.Run("""
         flags=bicubic+full_chroma_int

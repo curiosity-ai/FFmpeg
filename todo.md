@@ -16,7 +16,7 @@ mpegts/mpegts_sdt_data_stream.ts, mpegts/pmtchange.ts.
 
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
-Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machine, and once without AVX-512.
+Encoders for mpeg4, mpeg2 and dnxhd were missing. To be repeated on a quiet machine, and once without AVX-512.
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
@@ -63,10 +63,12 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
   - Missing: encryption, HEIF/AVIF, IAMF, uncv, DV audio in MOV, external dref, RTP hinting, bz2 compression
   - Matroska BitDepth of MP2 differs: C's default decoder is the fixed-point one, which is not ported
   - Demuxers allocate 110-380 B per packet
-- [x] SwScale and first video/audio filters, filter graph in `ffmpeg-net`: byte-identical, mostly 0.9-1.4x C
-  - **Over the 2x limit:** upscaling to 4K without AVX-512 is 2.06x (1.4-1.9x with it). Being worked on
-  - Differences: default-flag rgb444le/rgb48le conversions, yadif yuv420p14, nv12 boxblur; volume replaygain is not supported
-  - Being ported: atempo and other audio filters, drawgrid, rotate, lut3d, curves, tile, select, setpts, split, concat ...
+- [x] SwScale: 114,652 format conversions identical, 8 differ (gbrpNle to/from gbrapNle, where C copies half of each row); upscaling to 4K 0.84x C,
+  with and without AVX-512
+- [~] Filters: first ~75 of 477, byte-identical, 0.2-1.4x C. The rest is wave 4
+  - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
+    scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
+  - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked
 
 ## Wave 2
 - [x] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
@@ -108,4 +110,4 @@ Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machi
   - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
 
 ## Out of scope for now
-Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...), remaining codecs.
+Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...).
