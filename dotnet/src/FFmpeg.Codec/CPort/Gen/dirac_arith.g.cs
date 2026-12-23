@@ -80,8 +80,6 @@ public partial class Dirac : ImgBase
     public delegate void Fn39(PU8 a0, long a1, int a2, int a3, int a4, int a5, int a6);
     public delegate void Fn40(PU8 a0, PU8 a1, long a2, long a3, int a4, int a5, int a6, int a7, int a8, int a9);
     public delegate void Fn41(PU8 a0, long a1, int a2);
-    private LUTState ff_dirac_golomb_read_16bit_lut = new LUTState();
-    private LUTState ff_dirac_golomb_read_32bit_lut = new LUTState();
     private SPtr<PU8> spatial_compose_dd97i_dy_8bit_b = SPtr<PU8>.New(8);
     private SPtr<PU8> spatial_compose_dirac53i_dy_8bit_b = SPtr<PU8>.New(4);
     private SPtr<PU8> spatial_compose_dd137i_dy_8bit_b = SPtr<PU8>.New(10);

@@ -436,52 +436,6 @@ public partial class Dirac
         cs.y += 2;
     }
 
-    public void vertical_compose53iL0_8bit(PU8 _b0, PU8 _b1, PU8 _b2, int width)
-    {
-        int i = 0;
-        PS16 b0 = _b0.S16();
-        PS16 b1 = _b1.S16();
-        PS16 b2 = _b2.S16();
-        for (i = 0; i < width; i++)
-        {
-            b1[i] -= (short)(uint)((int)((uint)b0[i] + (uint)b2[i] + 2u) >> 2);
-        }
-    }
-
-    public void vertical_compose_dd97iH0_8bit(PU8 _b0, PU8 _b1, PU8 _b2, PU8 _b3, PU8 _b4, int width)
-    {
-        int i = 0;
-        PS16 b0 = _b0.S16();
-        PS16 b1 = _b1.S16();
-        PS16 b2 = _b2.S16();
-        PS16 b3 = _b3.S16();
-        PS16 b4 = _b4.S16();
-        for (i = 0; i < width; i++)
-        {
-            b2[i] = (short)(int)((uint)b2[i] + (uint)((int)(9u * (uint)b1[i] + 9u * (uint)b3[i] - (uint)b4[i] - (uint)b0[i] + 8u) >> 4));
-        }
-    }
-
-    public void horizontal_compose_dd97i_8bit(PU8 _b, PU8 _tmp, int w)
-    {
-        int x = 0;
-        int w2 = w >> 1;
-        PS16 b = _b.S16();
-        PS16 tmp = _tmp.S16();
-        tmp.V = (short)((uint)b.V - (uint)((int)((uint)b[w2] + (uint)b[w2] + 2u) >> 2));
-        for (x = 1; x < w2; x++)
-        {
-            tmp[x] = (short)((uint)b[x] - (uint)((int)((uint)b[x + w2 - 1] + (uint)b[x + w2] + 2u) >> 2));
-        }
-        tmp[-1] = tmp.V;
-        tmp[w2 + 1] = tmp[w2] = tmp[w2 - 1];
-        for (x = 0; x < w2; x++)
-        {
-            b[2 * x] = (short)((int)((uint)tmp[x] + 1u) >> 1);
-            b[2 * x + 1] = (short)((int)((uint)(int)((uint)b[x + w2] + (uint)((int)(9u * (uint)tmp[x] + 9u * (uint)tmp[x + 1] - (uint)tmp[x + 2] - (uint)tmp[x - 1] + 8u) >> 4)) + 1u) >> 1);
-        }
-    }
-
     public void spatial_compose_dirac53i_dy_8bit(DWTContext d, int level, int width, int height, long stride)
     {
         Fn24 vertical_compose_l0 = d.vertical_compose_l0.tap3;
@@ -511,34 +465,6 @@ public partial class Dirac
         cs.b.V = b[2];
         cs.b[1] = b[3];
         cs.y += 2;
-    }
-
-    public void vertical_compose_dirac53iH0_8bit(PU8 _b0, PU8 _b1, PU8 _b2, int width)
-    {
-        int i = 0;
-        PS16 b0 = _b0.S16();
-        PS16 b1 = _b1.S16();
-        PS16 b2 = _b2.S16();
-        for (i = 0; i < width; i++)
-        {
-            b1[i] = (short)((uint)b1[i] + (uint)((int)((uint)b0[i] + (uint)b2[i] + 1u) >> 1));
-        }
-    }
-
-    public void horizontal_compose_dirac53i_8bit(PU8 _b, PU8 _temp, int w)
-    {
-        int x = 0;
-        int w2 = w >> 1;
-        PS16 b = _b.S16();
-        PS16 temp = _temp.S16();
-        temp.V = (short)((uint)b.V - (uint)((int)((uint)b[w2] + (uint)b[w2] + 2u) >> 2));
-        for (x = 1; x < w2; x++)
-        {
-            temp[x] = (short)((uint)b[x] - (uint)((int)((uint)b[x + w2 - 1] + (uint)b[x + w2] + 2u) >> 2));
-            temp[x + w2 - 1] = (short)((uint)b[x + w2 - 1] + (uint)((int)((uint)temp[x - 1] + (uint)temp[x] + 1u) >> 1));
-        }
-        temp[w - 1] = (short)((uint)b[w - 1] + (uint)((int)((uint)temp[w2 - 1] + (uint)temp[w2 - 1] + 1u) >> 1));
-        interleave_8bit(b, temp, temp + w2, w2, 1, 1);
     }
 
     public void spatial_compose_dd137i_dy_8bit(DWTContext d, int level, int width, int height, long stride)
@@ -578,20 +504,6 @@ public partial class Dirac
         cs.y += 2;
     }
 
-    public void vertical_compose_dd137iL0_8bit(PU8 _b0, PU8 _b1, PU8 _b2, PU8 _b3, PU8 _b4, int width)
-    {
-        int i = 0;
-        PS16 b0 = _b0.S16();
-        PS16 b1 = _b1.S16();
-        PS16 b2 = _b2.S16();
-        PS16 b3 = _b3.S16();
-        PS16 b4 = _b4.S16();
-        for (i = 0; i < width; i++)
-        {
-            b2[i] = (short)(int)((uint)b2[i] - (uint)((int)(9u * (uint)b1[i] + 9u * (uint)b3[i] - (uint)b4[i] - (uint)b0[i] + 16u) >> 5));
-        }
-    }
-
     public void horizontal_compose_dd137i_8bit(PU8 _b, PU8 _tmp, int w)
     {
         int w2 = w >> 1;
@@ -624,32 +536,6 @@ public partial class Dirac
         d.horizontal_compose(b0, d.temp, width);
         d.horizontal_compose(b1, d.temp, width);
         d.cs[level].y += 2;
-    }
-
-    public void vertical_compose_haar_8bit(PU8 _b0, PU8 _b1, int width)
-    {
-        int i = 0;
-        PS16 b0 = _b0.S16();
-        PS16 b1 = _b1.S16();
-        for (i = 0; i < width; i++)
-        {
-            b0[i] = (short)(int)((uint)b0[i] - (uint)((int)((uint)b1[i] + 1u) >> 1));
-            b1[i] = (short)(int)((uint)b1[i] + (uint)b0[i]);
-        }
-    }
-
-    public void horizontal_compose_haar0i_8bit(PU8 _b, PU8 _temp, int w)
-    {
-        PS16 b = _b.S16();
-        PS16 temp = _temp.S16();
-        horizontal_compose_haari_8bit(b, temp, w, 0);
-    }
-
-    public void horizontal_compose_haar1i_8bit(PU8 _b, PU8 _temp, int w)
-    {
-        PS16 b = _b.S16();
-        PS16 temp = _temp.S16();
-        horizontal_compose_haari_8bit(b, temp, w, 1);
     }
 
     public void spatial_compose_fidelity_8bit(DWTContext d, int level, int width, int height, long stride)
@@ -946,52 +832,6 @@ public partial class Dirac
         cs.y += 2;
     }
 
-    public void vertical_compose53iL0_10bit(PU8 _b0, PU8 _b1, PU8 _b2, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        for (i = 0; i < width; i++)
-        {
-            b1[i] -= (int)(uint)((int)((uint)b0[i] + (uint)b2[i] + 2u) >> 2);
-        }
-    }
-
-    public void vertical_compose_dd97iH0_10bit(PU8 _b0, PU8 _b1, PU8 _b2, PU8 _b3, PU8 _b4, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        PS32 b3 = _b3.S32();
-        PS32 b4 = _b4.S32();
-        for (i = 0; i < width; i++)
-        {
-            b2[i] = (int)((uint)b2[i] + (uint)((int)(9u * (uint)b1[i] + 9u * (uint)b3[i] - (uint)b4[i] - (uint)b0[i] + 8u) >> 4));
-        }
-    }
-
-    public void horizontal_compose_dd97i_10bit(PU8 _b, PU8 _tmp, int w)
-    {
-        int x = 0;
-        int w2 = w >> 1;
-        PS32 b = _b.S32();
-        PS32 tmp = _tmp.S32();
-        tmp.V = (int)((uint)b.V - (uint)((int)((uint)b[w2] + (uint)b[w2] + 2u) >> 2));
-        for (x = 1; x < w2; x++)
-        {
-            tmp[x] = (int)((uint)b[x] - (uint)((int)((uint)b[x + w2 - 1] + (uint)b[x + w2] + 2u) >> 2));
-        }
-        tmp[-1] = tmp.V;
-        tmp[w2 + 1] = tmp[w2] = tmp[w2 - 1];
-        for (x = 0; x < w2; x++)
-        {
-            b[2 * x] = (int)((uint)tmp[x] + 1u) >> 1;
-            b[2 * x + 1] = (int)((uint)(int)((uint)b[x + w2] + (uint)((int)(9u * (uint)tmp[x] + 9u * (uint)tmp[x + 1] - (uint)tmp[x + 2] - (uint)tmp[x - 1] + 8u) >> 4)) + 1u) >> 1;
-        }
-    }
-
     public void spatial_compose_dirac53i_dy_10bit(DWTContext d, int level, int width, int height, long stride)
     {
         Fn24 vertical_compose_l0 = d.vertical_compose_l0.tap3;
@@ -1021,34 +861,6 @@ public partial class Dirac
         cs.b.V = b[2];
         cs.b[1] = b[3];
         cs.y += 2;
-    }
-
-    public void vertical_compose_dirac53iH0_10bit(PU8 _b0, PU8 _b1, PU8 _b2, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        for (i = 0; i < width; i++)
-        {
-            b1[i] = (int)((uint)b1[i] + (uint)((int)((uint)b0[i] + (uint)b2[i] + 1u) >> 1));
-        }
-    }
-
-    public void horizontal_compose_dirac53i_10bit(PU8 _b, PU8 _temp, int w)
-    {
-        int x = 0;
-        int w2 = w >> 1;
-        PS32 b = _b.S32();
-        PS32 temp = _temp.S32();
-        temp.V = (int)((uint)b.V - (uint)((int)((uint)b[w2] + (uint)b[w2] + 2u) >> 2));
-        for (x = 1; x < w2; x++)
-        {
-            temp[x] = (int)((uint)b[x] - (uint)((int)((uint)b[x + w2 - 1] + (uint)b[x + w2] + 2u) >> 2));
-            temp[x + w2 - 1] = (int)((uint)b[x + w2 - 1] + (uint)((int)((uint)temp[x - 1] + (uint)temp[x] + 1u) >> 1));
-        }
-        temp[w - 1] = (int)((uint)b[w - 1] + (uint)((int)((uint)temp[w2 - 1] + (uint)temp[w2 - 1] + 1u) >> 1));
-        interleave_10bit(b, temp, temp + w2, w2, 1, 1);
     }
 
     public void spatial_compose_dd137i_dy_10bit(DWTContext d, int level, int width, int height, long stride)
@@ -1088,20 +900,6 @@ public partial class Dirac
         cs.y += 2;
     }
 
-    public void vertical_compose_dd137iL0_10bit(PU8 _b0, PU8 _b1, PU8 _b2, PU8 _b3, PU8 _b4, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        PS32 b3 = _b3.S32();
-        PS32 b4 = _b4.S32();
-        for (i = 0; i < width; i++)
-        {
-            b2[i] = (int)((uint)b2[i] - (uint)((int)(9u * (uint)b1[i] + 9u * (uint)b3[i] - (uint)b4[i] - (uint)b0[i] + 16u) >> 5));
-        }
-    }
-
     public void horizontal_compose_dd137i_10bit(PU8 _b, PU8 _tmp, int w)
     {
         int w2 = w >> 1;
@@ -1134,32 +932,6 @@ public partial class Dirac
         d.horizontal_compose(b0, d.temp, width);
         d.horizontal_compose(b1, d.temp, width);
         d.cs[level].y += 2;
-    }
-
-    public void vertical_compose_haar_10bit(PU8 _b0, PU8 _b1, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        for (i = 0; i < width; i++)
-        {
-            b0[i] = (int)((uint)b0[i] - (uint)((int)((uint)b1[i] + 1u) >> 1));
-            b1[i] = (int)((uint)b1[i] + (uint)b0[i]);
-        }
-    }
-
-    public void horizontal_compose_haar0i_10bit(PU8 _b, PU8 _temp, int w)
-    {
-        PS32 b = _b.S32();
-        PS32 temp = _temp.S32();
-        horizontal_compose_haari_10bit(b, temp, w, 0);
-    }
-
-    public void horizontal_compose_haar1i_10bit(PU8 _b, PU8 _temp, int w)
-    {
-        PS32 b = _b.S32();
-        PS32 temp = _temp.S32();
-        horizontal_compose_haari_10bit(b, temp, w, 1);
     }
 
     public void spatial_compose_fidelity_10bit(DWTContext d, int level, int width, int height, long stride)
@@ -1456,52 +1228,6 @@ public partial class Dirac
         cs.y += 2;
     }
 
-    public void vertical_compose53iL0_12bit(PU8 _b0, PU8 _b1, PU8 _b2, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        for (i = 0; i < width; i++)
-        {
-            b1[i] -= (int)(uint)((int)((uint)b0[i] + (uint)b2[i] + 2u) >> 2);
-        }
-    }
-
-    public void vertical_compose_dd97iH0_12bit(PU8 _b0, PU8 _b1, PU8 _b2, PU8 _b3, PU8 _b4, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        PS32 b3 = _b3.S32();
-        PS32 b4 = _b4.S32();
-        for (i = 0; i < width; i++)
-        {
-            b2[i] = (int)((uint)b2[i] + (uint)((int)(9u * (uint)b1[i] + 9u * (uint)b3[i] - (uint)b4[i] - (uint)b0[i] + 8u) >> 4));
-        }
-    }
-
-    public void horizontal_compose_dd97i_12bit(PU8 _b, PU8 _tmp, int w)
-    {
-        int x = 0;
-        int w2 = w >> 1;
-        PS32 b = _b.S32();
-        PS32 tmp = _tmp.S32();
-        tmp.V = (int)((uint)b.V - (uint)((int)((uint)b[w2] + (uint)b[w2] + 2u) >> 2));
-        for (x = 1; x < w2; x++)
-        {
-            tmp[x] = (int)((uint)b[x] - (uint)((int)((uint)b[x + w2 - 1] + (uint)b[x + w2] + 2u) >> 2));
-        }
-        tmp[-1] = tmp.V;
-        tmp[w2 + 1] = tmp[w2] = tmp[w2 - 1];
-        for (x = 0; x < w2; x++)
-        {
-            b[2 * x] = (int)((uint)tmp[x] + 1u) >> 1;
-            b[2 * x + 1] = (int)((uint)(int)((uint)b[x + w2] + (uint)((int)(9u * (uint)tmp[x] + 9u * (uint)tmp[x + 1] - (uint)tmp[x + 2] - (uint)tmp[x - 1] + 8u) >> 4)) + 1u) >> 1;
-        }
-    }
-
     public void spatial_compose_dirac53i_dy_12bit(DWTContext d, int level, int width, int height, long stride)
     {
         Fn24 vertical_compose_l0 = d.vertical_compose_l0.tap3;
@@ -1531,34 +1257,6 @@ public partial class Dirac
         cs.b.V = b[2];
         cs.b[1] = b[3];
         cs.y += 2;
-    }
-
-    public void vertical_compose_dirac53iH0_12bit(PU8 _b0, PU8 _b1, PU8 _b2, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        for (i = 0; i < width; i++)
-        {
-            b1[i] = (int)((uint)b1[i] + (uint)((int)((uint)b0[i] + (uint)b2[i] + 1u) >> 1));
-        }
-    }
-
-    public void horizontal_compose_dirac53i_12bit(PU8 _b, PU8 _temp, int w)
-    {
-        int x = 0;
-        int w2 = w >> 1;
-        PS32 b = _b.S32();
-        PS32 temp = _temp.S32();
-        temp.V = (int)((uint)b.V - (uint)((int)((uint)b[w2] + (uint)b[w2] + 2u) >> 2));
-        for (x = 1; x < w2; x++)
-        {
-            temp[x] = (int)((uint)b[x] - (uint)((int)((uint)b[x + w2 - 1] + (uint)b[x + w2] + 2u) >> 2));
-            temp[x + w2 - 1] = (int)((uint)b[x + w2 - 1] + (uint)((int)((uint)temp[x - 1] + (uint)temp[x] + 1u) >> 1));
-        }
-        temp[w - 1] = (int)((uint)b[w - 1] + (uint)((int)((uint)temp[w2 - 1] + (uint)temp[w2 - 1] + 1u) >> 1));
-        interleave_12bit(b, temp, temp + w2, w2, 1, 1);
     }
 
     public void spatial_compose_dd137i_dy_12bit(DWTContext d, int level, int width, int height, long stride)
@@ -1598,20 +1296,6 @@ public partial class Dirac
         cs.y += 2;
     }
 
-    public void vertical_compose_dd137iL0_12bit(PU8 _b0, PU8 _b1, PU8 _b2, PU8 _b3, PU8 _b4, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        PS32 b2 = _b2.S32();
-        PS32 b3 = _b3.S32();
-        PS32 b4 = _b4.S32();
-        for (i = 0; i < width; i++)
-        {
-            b2[i] = (int)((uint)b2[i] - (uint)((int)(9u * (uint)b1[i] + 9u * (uint)b3[i] - (uint)b4[i] - (uint)b0[i] + 16u) >> 5));
-        }
-    }
-
     public void horizontal_compose_dd137i_12bit(PU8 _b, PU8 _tmp, int w)
     {
         int w2 = w >> 1;
@@ -1644,32 +1328,6 @@ public partial class Dirac
         d.horizontal_compose(b0, d.temp, width);
         d.horizontal_compose(b1, d.temp, width);
         d.cs[level].y += 2;
-    }
-
-    public void vertical_compose_haar_12bit(PU8 _b0, PU8 _b1, int width)
-    {
-        int i = 0;
-        PS32 b0 = _b0.S32();
-        PS32 b1 = _b1.S32();
-        for (i = 0; i < width; i++)
-        {
-            b0[i] = (int)((uint)b0[i] - (uint)((int)((uint)b1[i] + 1u) >> 1));
-            b1[i] = (int)((uint)b1[i] + (uint)b0[i]);
-        }
-    }
-
-    public void horizontal_compose_haar0i_12bit(PU8 _b, PU8 _temp, int w)
-    {
-        PS32 b = _b.S32();
-        PS32 temp = _temp.S32();
-        horizontal_compose_haari_12bit(b, temp, w, 0);
-    }
-
-    public void horizontal_compose_haar1i_12bit(PU8 _b, PU8 _temp, int w)
-    {
-        PS32 b = _b.S32();
-        PS32 temp = _temp.S32();
-        horizontal_compose_haari_12bit(b, temp, w, 1);
     }
 
     public void spatial_compose_fidelity_12bit(DWTContext d, int level, int width, int height, long stride)
@@ -1919,19 +1577,6 @@ public partial class Dirac
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void horizontal_compose_haari_8bit(PS16 b, PS16 temp, int w, int shift)
-    {
-        int w2 = w >> 1;
-        int x = 0;
-        for (x = 0; x < w2; x++)
-        {
-            temp[x] = (short)(int)((uint)b[x] - (uint)((int)((uint)b[x + w2] + 1u) >> 1));
-            temp[x + w2] = (short)(int)((uint)b[x + w2] + (uint)temp[x]);
-        }
-        interleave_8bit(b, temp, temp + w2, w2, shift, shift);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void interleave_10bit(PS32 dst, PS32 src0, PS32 src1, int w2, int add, int shift)
     {
         int i = 0;
@@ -1943,19 +1588,6 @@ public partial class Dirac
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void horizontal_compose_haari_10bit(PS32 b, PS32 temp, int w, int shift)
-    {
-        int w2 = w >> 1;
-        int x = 0;
-        for (x = 0; x < w2; x++)
-        {
-            temp[x] = (int)((uint)b[x] - (uint)((int)((uint)b[x + w2] + 1u) >> 1));
-            temp[x + w2] = (int)((uint)b[x + w2] + (uint)temp[x]);
-        }
-        interleave_10bit(b, temp, temp + w2, w2, shift, shift);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void interleave_12bit(PS32 dst, PS32 src0, PS32 src1, int w2, int add, int shift)
     {
         int i = 0;
@@ -1964,19 +1596,6 @@ public partial class Dirac
             dst[2 * i] = (int)((uint)src0[i] + (uint)add) >> shift;
             dst[2 * i + 1] = (int)((uint)src1[i] + (uint)add) >> shift;
         }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void horizontal_compose_haari_12bit(PS32 b, PS32 temp, int w, int shift)
-    {
-        int w2 = w >> 1;
-        int x = 0;
-        for (x = 0; x < w2; x++)
-        {
-            temp[x] = (int)((uint)b[x] - (uint)((int)((uint)b[x + w2] + 1u) >> 1));
-            temp[x + w2] = (int)((uint)b[x + w2] + (uint)temp[x]);
-        }
-        interleave_12bit(b, temp, temp + w2, w2, shift, shift);
     }
 
     public void ff_spatial_idwt_slice2(DWTContext d, int y)

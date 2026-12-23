@@ -873,90 +873,6 @@ public partial class Dirac
         return 0;
     }
 
-    public void decode_subband(DiracContext s, GetBitContext gb, int quant, int slice_x, int slice_y, int bits_end, SubBand b1, SubBand b2)
-    {
-        int left = (int)((uint)(b1.width * slice_x) / s.num_x);
-        int right = (int)((uint)(b1.width * (slice_x + 1)) / s.num_x);
-        int top = (int)((uint)(b1.height * slice_y) / s.num_y);
-        int bottom = (int)((uint)(b1.height * (slice_y + 1)) / s.num_y);
-        int qfactor = 0;
-        int qoffset = 0;
-        PU8 buf1 = b1.ibuf + top * b1.stride;
-        PU8 buf2 = b2 != null ? b2.ibuf + top * b2.stride : default(PU8);
-        int x = 0;
-        int y = 0;
-        if ((ulong)quant > 115UL)
-        {
-            return;
-        }
-        qfactor = ff_dirac_qscale_tab[quant];
-        qoffset = ff_dirac_qoffset_intra_tab[quant] + 2;
-        // we have to constantly check for overread since the spec explicitly
-        // requires this, with the meaning that all remaining coeffs are set to 0
-        if (get_bits_count(gb) >= bits_end)
-        {
-            return;
-        }
-        if (s.pshift != 0)
-        {
-            for (y = top; y < bottom; y++)
-            {
-                for (x = left; x < right; x++)
-                {
-                    PS32 buf = buf1.S32();
-                    buf[x] = coeff_unpack_golomb(gb, qfactor, qoffset);
-                    if (get_bits_count(gb) >= bits_end)
-                    {
-                        return;
-                    }
-                    if (!buf2.IsNull)
-                    {
-                        buf = buf2.S32();
-                        buf[x] = coeff_unpack_golomb(gb, qfactor, qoffset);
-                        if (get_bits_count(gb) >= bits_end)
-                        {
-                            return;
-                        }
-                    }
-                }
-                buf1 += b1.stride;
-                if (!buf2.IsNull)
-                {
-                    buf2 += b2.stride;
-                }
-            }
-        }
-        else
-        {
-            for (y = top; y < bottom; y++)
-            {
-                for (x = left; x < right; x++)
-                {
-                    PS16 buf3 = buf1.S16();
-                    buf3[x] = (short)coeff_unpack_golomb(gb, qfactor, qoffset);
-                    if (get_bits_count(gb) >= bits_end)
-                    {
-                        return;
-                    }
-                    if (!buf2.IsNull)
-                    {
-                        buf3 = buf2.S16();
-                        buf3[x] = (short)coeff_unpack_golomb(gb, qfactor, qoffset);
-                        if (get_bits_count(gb) >= bits_end)
-                        {
-                            return;
-                        }
-                    }
-                }
-                buf1 += b1.stride;
-                if (!buf2.IsNull)
-                {
-                    buf2 += b2.stride;
-                }
-            }
-        }
-    }
-
     /// <summary>Dirac Specification -&gt; 13.5.2 Slices. slice(sx,sy)</summary>
     public int decode_lowdelay_slice(AVCodecContext avctx, object arg)
     {
@@ -2019,23 +1935,6 @@ public partial class Dirac
             }
         }
         return (nplanes >> 1) + epel;
-    }
-
-    public void add_dc(PU16 dst, int dc, int stride, PU8 obmc_weight, int xblen, int yblen)
-    {
-        int x = 0;
-        int y = 0;
-        dc += 128;
-        for (y = 0; y < yblen; y++)
-        {
-            for (x = 0; x < xblen; x += 2)
-            {
-                dst[x] += (ushort)(dc * obmc_weight[x]);
-                dst[x + 1] += (ushort)(dc * obmc_weight[x + 1]);
-            }
-            dst += stride;
-            obmc_weight += MAX_BLOCKSIZE;
-        }
     }
 
     public void block_mc(DiracContext s, DiracBlock block, PU16 mctmp, PU8 obmc_weight, int plane, int dstx, int dsty)

@@ -8,81 +8,6 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Dirac
 {
-    public int ff_dirac_golomb_read_16bit(PU8 buf, int bytes, PU8 _dst, int coeffs)
-    {
-        LUTState lut = ff_dirac_golomb_read_16bit_lut;
-        lut.CopyFrom(dirac_golomb_lut[buf.Get()]);
-        PS16 dst = _dst.S16();
-        PS16 last = dst + coeffs;
-        ushort val = 0;
-        for (int i = 1; i < bytes; i++)
-        {
-            val <<= lut.val0_bits;
-            val |= (ushort)lut.val0;
-            dst.V = (short)((val - 1) * lut.sign);
-            dst[1] = lut.val1;
-            dst[2] = lut.val2;
-            dst[3] = lut.val3;
-            dst[4] = lut.val4;
-            dst[5] = 0;
-            dst[6] = 0;
-            dst[7] = 0;
-            if (lut.num != 0)
-            {
-                val = lut.val;
-            }
-            dst += lut.num;
-            if (dst >= last)
-            {
-                return coeffs;
-            }
-            lut.CopyFrom(dirac_golomb_lut[lut.state + buf.Get()]);
-        }
-        // Reader needs to be flushed
-        val <<= lut.val0_bits;
-        val |= (ushort)lut.val0;
-        dst.V = (short)((val - 1) * lut.sign);
-        dst[1] = lut.val1;
-        dst[2] = lut.val2;
-        dst[3] = lut.val3;
-        dst[4] = lut.val4;
-        dst[5] = 0;
-        dst[6] = 0;
-        dst[7] = 0;
-        if (lut.num != 0)
-        {
-            val = lut.val;
-        }
-        dst += lut.num;
-        if (dst >= last)
-        {
-            return coeffs;
-        }
-        lut.CopyFrom(dirac_golomb_lut[lut.state + buf.Get()]);
-        // Still short of coeffs - try to guess and at least output what we have
-        if (lut.state != STATE_START)
-        {
-            dst.Put((short)(-((lut.state != STATE_SIGN ? val << 1 | 1 : val) - 1)));
-        }
-        return coeffs - (int)(last - dst);
-    }
-
-    public sealed class LUTState : ICStruct<LUTState>
-    {
-        public short val0;
-        public short val1;
-        public short val2;
-        public short val3;
-        public short val4;
-        public byte val0_bits;
-        public sbyte sign;
-        public sbyte num;
-        public byte val;
-        public ushort state;
-        public void CopyFrom(LUTState o) { val0 = o.val0; val1 = o.val1; val2 = o.val2; val3 = o.val3; val4 = o.val4; val0_bits = o.val0_bits; sign = o.sign; num = o.num; val = o.val; state = o.state; }
-        public void Clear() { val0 = 0; val1 = 0; val2 = 0; val3 = 0; val4 = 0; val0_bits = 0; sign = 0; num = 0; val = 0; state = 0; }
-    }
-
     public static readonly SPtr<LUTState> dirac_golomb_lut = SPtr<LUTState>.Of([
         new LUTState { val0 = 16, val0_bits = 5, sign = 1, state = (ushort)STATE_FOLLOW },
         new LUTState { val0 = 17, val0_bits = 5, sign = 1, state = (ushort)STATE_FOLLOW },
@@ -1110,62 +1035,19 @@ public partial class Dirac
         new LUTState { sign = -1, num = 8, state = (ushort)STATE_START },
     ]);
 
-    public int ff_dirac_golomb_read_32bit(PU8 buf, int bytes, PU8 _dst, int coeffs)
+    public sealed class LUTState : ICStruct<LUTState>
     {
-        LUTState lut = ff_dirac_golomb_read_32bit_lut;
-        lut.CopyFrom(dirac_golomb_lut[buf.Get()]);
-        PS32 dst = _dst.S32();
-        PS32 last = dst + coeffs;
-        uint val = 0u;
-        for (int i = 1; i < bytes; i++)
-        {
-            val <<= lut.val0_bits;
-            val |= (uint)lut.val0;
-            dst.V = (int)((val - 1u) * (uint)lut.sign);
-            dst[1] = lut.val1;
-            dst[2] = lut.val2;
-            dst[3] = lut.val3;
-            dst[4] = lut.val4;
-            dst[5] = 0;
-            dst[6] = 0;
-            dst[7] = 0;
-            if (lut.num != 0)
-            {
-                val = lut.val;
-            }
-            dst += lut.num;
-            if (dst >= last)
-            {
-                return coeffs;
-            }
-            lut.CopyFrom(dirac_golomb_lut[lut.state + buf.Get()]);
-        }
-        // Reader needs to be flushed
-        val <<= lut.val0_bits;
-        val |= (uint)lut.val0;
-        dst.V = (int)((val - 1u) * (uint)lut.sign);
-        dst[1] = lut.val1;
-        dst[2] = lut.val2;
-        dst[3] = lut.val3;
-        dst[4] = lut.val4;
-        dst[5] = 0;
-        dst[6] = 0;
-        dst[7] = 0;
-        if (lut.num != 0)
-        {
-            val = lut.val;
-        }
-        dst += lut.num;
-        if (dst >= last)
-        {
-            return coeffs;
-        }
-        lut.CopyFrom(dirac_golomb_lut[lut.state + buf.Get()]);
-        // Still short of coeffs - try to guess and at least output what we have
-        if (lut.state != STATE_START)
-        {
-            dst.Put((int)(0u - ((lut.state != STATE_SIGN ? val << 1 | 1u : val) - 1u)));
-        }
-        return coeffs - (int)(last - dst);
+        public short val0;
+        public short val1;
+        public short val2;
+        public short val3;
+        public short val4;
+        public byte val0_bits;
+        public sbyte sign;
+        public sbyte num;
+        public byte val;
+        public ushort state;
+        public void CopyFrom(LUTState o) { val0 = o.val0; val1 = o.val1; val2 = o.val2; val3 = o.val3; val4 = o.val4; val0_bits = o.val0_bits; sign = o.sign; num = o.num; val = o.val; state = o.state; }
+        public void Clear() { val0 = 0; val1 = 0; val2 = 0; val3 = 0; val4 = 0; val0_bits = 0; sign = 0; num = 0; val = 0; state = 0; }
     }
 }
