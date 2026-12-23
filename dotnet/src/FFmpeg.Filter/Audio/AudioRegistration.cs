@@ -20,6 +20,8 @@ public static partial class FilterRegistry
 
     static partial void RegisterAudioEffects()
     {
+        Add("afftdn", static () => new FftDenoiseFilter());
+        Add("anlmdn", static () => new NlmDenoiseFilter());
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());
