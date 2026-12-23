@@ -18,6 +18,34 @@ internal static class Transcoder
         public long Frames;
         public Rational EncTimeBase;
         public readonly Queue<Packet> Pending = new();
+        /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
+        public bool TsUnreliable;
+        private long _lastPts = FFConst.NoPts, _lastDuration;
+
+        /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
+        public void FixVideoTimestamp(Frame f)
+        {
+            if (f.BestEffortTimestamp != FFConst.NoPts || TsUnreliable) f.Pts = f.BestEffortTimestamp;
+            if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;
+            _lastDuration = EstimateDuration(f);
+            _lastPts = f.Pts;
+        }
+
+        /// <summary>video_duration_estimate.</summary>
+        private long EstimateDuration(Frame f)
+        {
+            long diff = _lastPts != FFConst.NoPts ? f.Pts - _lastPts : -1, codec = 0;
+            if (f.Duration > 0 && !TsUnreliable && !(f.Duration == 1 && diff > 2)) return f.Duration;
+            var rate = Decoder!.Par.FrameRate;
+            if (rate.Num != 0 && rate.Den != 0) codec = MathUtil.RescaleQ(f.RepeatPict + 2, (rate * new Rational(2, 1)).Invert(), In.TimeBase);
+            if (codec > 0 && TsUnreliable) return codec;
+            if (diff > 0) return diff;
+            if (f.Duration > 0) return f.Duration;
+            if (codec > 0) return codec;
+            if (In.AvgFrameRate.Num != 0 && In.AvgFrameRate.Den != 0 && MathUtil.RescaleQ(1, In.AvgFrameRate.Invert(), In.TimeBase) is > 0 and var d) return d;
+            return Math.Max(_lastDuration, 1);
+        }
+
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
@@ -118,6 +146,7 @@ internal static class Transcoder
             {
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
+                if (frame.IsVideo) t.FixVideoTimestamp(frame);
                 EnsureOutput(t, frame);
                 if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
                 t.Converter!.Send(frame);
@@ -133,6 +162,7 @@ internal static class Transcoder
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
+            t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;
         }
         TryHeader(false);
 
@@ -147,6 +177,7 @@ internal static class Transcoder
                 pkt.Unref();
                 continue;
             }
+            if (t.TsUnreliable) pkt.Pts = pkt.Dts = FFConst.NoPts;
             try { t.Decoder.Send(pkt); }
             catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
             pkt.Unref();
