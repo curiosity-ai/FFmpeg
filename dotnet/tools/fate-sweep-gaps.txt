@@ -1,5 +1,6 @@
 # Known gaps: features that are not ported. Never list an unexplained difference here.
 #   check SAMPLE-GLOB CHECK-GLOB REASON
+#   undefined SAMPLE-GLOB CHECK-GLOB REASON    the output of C depends on uninitialised memory (say how this was verified)
 # Missing decoders need no line: the sweep compares the decoder lists of both tools. When a decoder that is missing here changes the demuxed
 # or muxed output (libavformat decodes the first frames), it runs the reference without the same decoders and expects identical output.
 check ac4/*.ts * AC-4 parser not ported: sample rate, channels and duration are missing
@@ -17,3 +18,4 @@ check mov/mpegh_layout16.mp4 remux.mp4 MPEG-H (mhaC) in the MP4 muxer not ported
 check mpegh3da/* remux.mp4 MPEG-H (mhaC) in the MP4 muxer not ported
 check mov/uncv-* * uncompressed video sample entry (uncv, ISO/IEC 23001-17) not ported
 check mpeg4/mpeg4_sstp_dpcm.m4v * MPEG-4 studio profile not ported
+undefined mpegts/loewe.ts decode lower half of the last (truncated) picture: no slice covers it, C shows the old content of a pooled buffer

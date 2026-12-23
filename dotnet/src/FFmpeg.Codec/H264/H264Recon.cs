@@ -277,7 +277,7 @@ internal sealed partial class H264Slice
                 bool tl = ((_topleftSamples << i) & 0x8000) != 0, tr = ((_toprightSamples << i) & 0x4000) != 0;
                 if (lossless && dir <= 1)
                 {
-                    if (_h.X264Build < 151u) H264Pred.AddLossless<P>(d, at, ls, _mb, c, 8, dir == 0);
+                    if ((uint)_h.X264Build < 151u) H264Pred.AddLossless<P>(d, at, ls, _mb, c, 8, dir == 0);
                     else H264Pred.AddLosslessFiltered<P>(d, at, ls, _mb, c, dir == 0, tl, tr);
                     continue;
                 }
