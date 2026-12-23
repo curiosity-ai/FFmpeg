@@ -14,16 +14,20 @@ public abstract class Parser
 
     /// <summary>PARSER_FLAG_COMPLETE_FRAMES: inspects one already complete frame and only updates the properties below.</summary>
     public virtual void ParseComplete(ReadOnlySpan<byte> frame) { }
+    /// <summary>Called after creation and when the stream parameters change; gives access to the extradata (e.g. avcC).</summary>
+    public virtual void Configure(CodecParameters par) { }
     /// <summary>Drops buffered data after a seek.</summary>
     public virtual void Reset() { }
 
     // Properties of the last returned frame.
-    public PictureType PictureType { get; protected set; }
+    /// <summary>As in C, starts as I (audio and intra-only parsers never change it); set None when the type is unknown.</summary>
+    public PictureType PictureType { get; protected set; } = PictureType.I;
     /// <summary>null = unknown (caller derives it from the picture type / intra-only property).</summary>
     public bool? IsKey { get; protected set; }
     /// <summary>Samples for audio, 0 if unknown.</summary>
     public int Duration { get; protected set; }
-    public int RepeatPict { get; protected set; } = 1;
+    /// <summary>AVCodecParserContext.repeat_pict: the frame lasts 1 + RepeatPict fields (0 when the parser does not know about fields).</summary>
+    public int RepeatPict { get; protected set; }
     /// <summary>Filled as far as the parser can determine (size, rate, profile, ...); null until known.</summary>
     public CodecParameters? Par { get; protected set; }
 }
