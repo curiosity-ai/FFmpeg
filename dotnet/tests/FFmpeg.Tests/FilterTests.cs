@@ -8,13 +8,13 @@ namespace FFmpeg.Tests;
 /// <summary>Every line of the lists is a filter graph (or complete output options when it starts with '-') compared byte for byte with the reference.</summary>
 public class FilterTests
 {
-    private const string Exact = "-sws_flags +accurate_rnd+bitexact ";
-    private static string Video => Media("filter_420.y4m", "-f lavfi -i testsrc2=s=160x120:r=10:d=1.2,format=yuv420p -strict -1");
+    internal const string Exact = "-sws_flags +accurate_rnd+bitexact ";
+    internal static string Video => Media("filter_420.y4m", "-f lavfi -i testsrc2=s=160x120:r=10:d=1.2,format=yuv420p -strict -1");
     /// <summary>Odd size, no subsampling.</summary>
-    private static string Odd => Media("filter_444.y4m", "-f lavfi -i testsrc=s=101x57:r=10:d=0.7,format=yuv444p -strict -1");
-    private static string Stereo => Media("filter_s16.wav", "-f lavfi -i aevalsrc=exprs='0.45*sin(440*2*PI*t)+0.4*random(0)|0.8*sin(3000*t)':s=44100:d=0.7 -c:a pcm_s16le");
-    private static string Surround => Media("filter_f32.wav", "-f lavfi -i aevalsrc=exprs='0.7*sin(500*t)|0.4*sin(3000*t)|0.2*sin(900*t)|0.9*sin(60*t)|0.3*sin(700*t)|0.5*sin(4000*t)':c=5.1:s=48000:d=0.5 -c:a pcm_f32le");
-    private static string Mono32 => Media("filter_s32.wav", "-f lavfi -i aevalsrc=exprs='1.2*sin(500*t)':s=8000:d=0.8 -c:a pcm_s32le");
+    internal static string Odd => Media("filter_444.y4m", "-f lavfi -i testsrc=s=101x57:r=10:d=0.7,format=yuv444p -strict -1");
+    internal static string Stereo => Media("filter_s16.wav", "-f lavfi -i aevalsrc=exprs='0.45*sin(440*2*PI*t)+0.4*random(0)|0.8*sin(3000*t)':s=44100:d=0.7 -c:a pcm_s16le");
+    internal static string Surround => Media("filter_f32.wav", "-f lavfi -i aevalsrc=exprs='0.7*sin(500*t)|0.4*sin(3000*t)|0.2*sin(900*t)|0.9*sin(60*t)|0.3*sin(700*t)|0.5*sin(4000*t)':c=5.1:s=48000:d=0.5 -c:a pcm_f32le");
+    internal static string Mono32 => Media("filter_s32.wav", "-f lavfi -i aevalsrc=exprs='1.2*sin(500*t)':s=8000:d=0.8 -c:a pcm_s32le");
 
     /// <summary>Compares all lines and reports every one that differs.</summary>
     internal static void Run(string lines, Action<string> compare)
@@ -28,7 +28,7 @@ public class FilterTests
         Assert.True(bad.IsEmpty, string.Join("\n", bad.Take(20)));
     }
 
-    private static void Same(string file, string line) => AssertSame(file, Exact + (line[0] == '-' ? line : "-vf " + line) + (line.Contains("yuv4mpegpipe") ? "" : " -f framecrc"));
+    internal static void Same(string file, string line) => AssertSame(file, Exact + (line[0] == '-' ? line : "-vf " + line) + (line.Contains("yuv4mpegpipe") ? "" : " -f framecrc"));
 
     [Fact]
     public void Basic() => Run(BasicList, static l => Same(Video, l));
@@ -572,7 +572,8 @@ public class FilterTests
     [Fact]
     public void MalformedGraphs()
     {
-        string[] seeds = [.. (OverlayFadeDrawList + "\n" + BasicList + "\n" + EqHueLutList + "\n" + BlurList + "\n" + AudioList + "\n" + MixList).Split('\n').Where(static l => l.Length > 0 && l[0] != '-')];
+        string[] seeds = [.. (OverlayFadeDrawList + "\n" + BasicList + "\n" + EqHueLutList + "\n" + BlurList + "\n" + AudioList + "\n" + MixList + "\n" + FilterEffectTests.EffectList + "\n" + FilterEffectTests.BiquadList
+            + "\n" + FilterEffectTests.RotateTileList + "\n" + FilterEffectTests.CurvesList + "\n" + FilterEffectTests.VignetteList + "\n" + FilterEffectTests.ConcatList).Split('\n').Where(static l => l.Length > 0 && l[0] != '-')];
         const string chars = "[]=,;:'\\@|()*+-/.0199abxyt ";
         var r = new Random(1);
         using var video = new Frame();
