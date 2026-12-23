@@ -363,3 +363,17 @@ patch('S302mEnc', {'    if (avctx->bits_per_raw_sample == 24) {\n        const u
     'static int s302m_encode2_frame(': 'int c2cs_s302m_pack(uint8_t *dst, const uint8_t *src, int samples, int channels, int bits, int framing);\nstatic int s302m_encode2_frame('})
 MODULES['Ra144']['skip'] = ['orthogonalize', 'get_match_score']
 MODULES['CelpBase'].setdefault('skip', []).append('ff_celp_lp_synthesis_filterf')
+
+# Delays above 120 make bl_intrp read in front of pitch[]: the fields before it, which are all floats. They are copied to a margin.
+patch('Evrc', {
+    '    float            pitch[ACB_SIZE + FILTER_ORDER + SUBFRAME_SIZE];': '    float            pitch_mem[32 + ACB_SIZE + FILTER_ORDER + SUBFRAME_SIZE];\n    float           *pitch;',
+    '    for (i = 0; i < ACB_SIZE; i++)': '    e->pitch = e->pitch_mem + 32;\n    for (i = 0; i < ACB_SIZE; i++)',
+    '    invl = 1.0 / ((float) length);\n    dpr = length;\n\n    /* first': """    e->pitch[-1] = e->avg_fcb_gain;
+    e->pitch[-2] = e->avg_acb_gain;
+    e->pitch[-3] = e->prev_pitch_delay;
+    e->pitch[-4] = e->pitch_delay;
+    memcpy(e->pitch - 32, e->postfilter_residual + ACB_SIZE + SUBFRAME_SIZE - 28, 28 * sizeof(float));
+    invl = 1.0 / ((float) length);
+    dpr = length;
+
+    /* first"""})

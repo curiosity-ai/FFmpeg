@@ -70,11 +70,17 @@ public abstract partial class Decoder : IDisposable
     protected abstract void Decode(Packet packet);
     /// <summary>End of stream: output all delayed frames.</summary>
     protected virtual void Drain() { }
+    /// <summary>
+    /// Decodes on in a packet of which <see cref="Decode"/> has used only a part; false when there is none. For codecs with many frames
+    /// per packet, so that they do not wait in the queue: called when the queue is empty. Errors surface in TryReceive, as in C.
+    /// </summary>
+    protected virtual bool DecodeRest() => false;
     /// <summary>Called on seek; must drop all inter-frame state.</summary>
     protected virtual void ResetState() { }
 
     public void Send(Packet packet)
     {
+        while (DecodeRest()) { }
         _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
         _discard = (packet.Flags & PacketFlags.Discard) != 0;
         _skipUsed = MoreInPacket = false;
@@ -83,6 +89,7 @@ public abstract partial class Decoder : IDisposable
     }
     public void SendEof()
     {
+        while (DecodeRest()) { }
         if (_frameThreads is null) Drain();
         else DrainThreaded();
     }
@@ -102,7 +109,8 @@ public abstract partial class Decoder : IDisposable
     /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
     public bool TryReceive(Frame frame)
     {
-        if (!_ready.TryDequeue(out var f)) return false;
+        Frame? f;
+        while (!_ready.TryDequeue(out f)) if (!DecodeRest()) return false;
         if (_intraOnly) f.Flags |= FrameFlags.Key;
         frame.MoveFrom(f);
         Recycle(f);

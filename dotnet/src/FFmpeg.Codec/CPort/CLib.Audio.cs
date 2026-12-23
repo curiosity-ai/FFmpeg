@@ -12,7 +12,7 @@ public delegate void av_tx_fn(AVTXContext s, PU8 dst, PU8 src, long stride);
 /// <summary>AVTXContext on the transforms of FFmpeg.Util.Tx.</summary>
 public sealed class AVTXContext
 {
-    internal Fft? F; internal Mdct? M; internal Rdft? R; internal Dct? D; internal MdctInt32? I;
+    internal Fft? F; internal Mdct? M; internal Rdft? R; internal Dct? D; internal MdctInt32? I; internal Aac.EncMdct? E;
     internal float[] In = [], Out = [];
     internal int[] InI = [], OutI = [];
     internal int Src;
@@ -177,6 +177,7 @@ public abstract partial class CLib
         switch (type)
         {
             case AV_TX_FLOAT_FFT: (s.F, s.In, s.Out) = (new(len, inv), new float[2 * len], new float[2 * len]); break;
+            case AV_TX_FLOAT_MDCT when !inv && len >= 32 && int.IsPow2(len): (s.E, s.In, s.Out) = (new(len, scale), new float[2 * len], new float[len]); break; // encoders: the bits of the scalar C code
             case AV_TX_FLOAT_MDCT: (s.M, s.In, s.Out) = (new(len, inv, scale, full), new float[inv ? len : 2 * len], new float[inv && full ? 2 * len : len]); break;
             case AV_TX_INT32_MDCT: (s.I, s.InI, s.OutI) = (new(len, inv, scale, full), new int[inv ? len : 2 * len], new int[inv && full ? 2 * len : len]); break;
             case AV_TX_FLOAT_RDFT: (s.R, s.In, s.Out) = (new(len, inv, scale), new float[len + 2], new float[inv ? len : len + 2]); break;
@@ -190,10 +191,11 @@ public abstract partial class CLib
     private static void TxFloat(AVTXContext c, PU8 d8, PU8 x8, long stride)
     {
         PF32 d = d8.F32(), x = x8.F32();
-        if (c.M is not null && stride != 4)
+        if ((c.M is not null || c.E is not null) && stride != 4)
             for (int i = 0; i < c.In.Length; i++) c.In[i] = x[(int)(i * stride / 4)];
         else Floats(x, Math.Min(c.In.Length, (x.A.Length - x.O) / 4), c.In);
-        if (c.M is not null) c.M.Transform(c.In, c.Out);
+        if (c.E is not null) c.E.Forward(c.In, c.Out);
+        else if (c.M is not null) c.M.Transform(c.In, c.Out);
         else if (c.F is not null) c.F.Transform(c.In, c.Out);
         else if (c.R is not null) c.R.Transform(c.In, c.Out);
         else c.D!.Transform(c.In, c.Out);
@@ -234,7 +236,7 @@ public abstract partial class CLib
         return r;
     }
     public static void ff_init_ff_sine_windows(int index) { }
-    public static void ff_sine_window_init(PF32 w, int n) { for (int i = 0; i < n; i++) w[i] = (float)Math.Sin((i + 0.5) * (Math.PI / (2.0 * n))); }
+    public static void ff_sine_window_init(PF32 w, int n) { for (int i = 0; i < n; i++) w[i] = MathF.Sin((float)((i + 0.5) * (Math.PI / (2.0 * n)))); }
     public static readonly PU8 ff_reverse = PU8.Of([.. Enumerable.Range(0, 256).Select(static i => (byte)(((ulong)i * 0x0202020202UL & 0x010884422010UL) % 1023))]);
 
     // ---- encoders ----
@@ -374,7 +376,7 @@ public abstract partial class CLib
     // ---- strings, windows ----
     public static PS8 av_strnstr(PS8 hay, string needle, ulong len)
     {
-        for (int i = 0; (ulong)(i + needle.Length) <= len && hay[i] != 0; i++)
+        for (int i = 0; (ulong)(i + needle.Length) <= len; i++)
         {
             int k = 0;
             while (k < needle.Length && hay[i + k] == needle[k]) k++;

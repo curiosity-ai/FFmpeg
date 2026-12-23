@@ -14,6 +14,8 @@ public class WmaTests
     private static string Source(int rate) => string.Format(System.Globalization.CultureInfo.InvariantCulture, Noise, rate);
 
     [Theory]
+    [InlineData("wav/FLCL_Ending_My-short.wav")] // several superframes per packet
+    [InlineData("mss1/screen_codec.wmv")]
     [InlineData("wmav2/wma2-22050-stereo.wma")]
     [InlineData("wmav2/wma2-8000-mono.wma")]
     [InlineData("wmapro/8ch_nolfe.wma")]

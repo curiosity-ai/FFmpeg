@@ -197,6 +197,16 @@ internal sealed partial class Probe
         if (_readFrames) foreach (var s in _streams) Decode(s, null);
     }
 
+    private bool Receive(Track s, Decoder decoder)
+    {
+        try { return decoder.TryReceive(_frame); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
+            return Receive(s, decoder);
+        }
+    }
+
     /// <summary>process_frame until the packet is used up; null drains the decoder.</summary>
     private void Decode(Track s, Packet? pkt)
     {
@@ -215,7 +225,7 @@ internal sealed partial class Probe
         {
             Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
         }
-        while (decoder.TryReceive(_frame))
+        while (Receive(s, decoder))
         {
             s.Frames++;
             foreach (var sd in s.StreamSideData)

@@ -27,6 +27,7 @@ public partial class Evrc : CelpBase
     public const int RATE_QUANT = 1;
     public const int RATE_QUARTER = 2;
     public const int SILENCE = 0;
+    public const int SUBFRAME_SIZE = 54;
     private PF64 decode_predictor_coeffs_lsp = PF64.New(10);
     private PF32 decode_predictor_coeffs_a = PF32.New(6);
     private PF32 decode_predictor_coeffs_b = PF32.New(6);
@@ -123,7 +124,8 @@ public partial class Evrc : CelpBase
         public float prev_pitch_delay;
         public float avg_acb_gain;
         public float avg_fcb_gain;
-        public PF32 pitch = PF32.New(192);
+        public PF32 pitch_mem = PF32.New(224);
+        public PF32 pitch;
         public PF32 pitch_back = PF32.New(128);
         public PF32 interpolation_coeffs = PF32.New(136);
         public PF32 energy_vector = PF32.New(3);
@@ -132,8 +134,8 @@ public partial class Evrc : CelpBase
         public byte prev_energy_gain;
         public byte prev_error_flag;
         public byte warned_buf_mismatch_bitrate;
-        public void CopyFrom(EVRCContext o) { @class = o.@class; postfilter = o.postfilter; gb.CopyFrom(o.gb); bitrate = o.bitrate; last_valid_bitrate = o.last_valid_bitrate; frame.CopyFrom(o.frame); lspf.CopyFrom(o.lspf); prev_lspf.CopyFrom(o.prev_lspf); synthesis.CopyFrom(o.synthesis); postfilter_fir.CopyFrom(o.postfilter_fir); postfilter_iir.CopyFrom(o.postfilter_iir); postfilter_residual.CopyFrom(o.postfilter_residual); pitch_delay = o.pitch_delay; prev_pitch_delay = o.prev_pitch_delay; avg_acb_gain = o.avg_acb_gain; avg_fcb_gain = o.avg_fcb_gain; pitch.CopyFrom(o.pitch); pitch_back.CopyFrom(o.pitch_back); interpolation_coeffs.CopyFrom(o.interpolation_coeffs); energy_vector.CopyFrom(o.energy_vector); fade_scale = o.fade_scale; last = o.last; prev_energy_gain = o.prev_energy_gain; prev_error_flag = o.prev_error_flag; warned_buf_mismatch_bitrate = o.warned_buf_mismatch_bitrate; }
-        public void Clear() { @class = null; postfilter = 0; gb.Clear(); bitrate = 0; last_valid_bitrate = 0; frame.Clear(); lspf.Clear(10); prev_lspf.Clear(10); synthesis.Clear(10); postfilter_fir.Clear(10); postfilter_iir.Clear(10); postfilter_residual.Clear(182); pitch_delay = 0; prev_pitch_delay = 0; avg_acb_gain = 0; avg_fcb_gain = 0; pitch.Clear(192); pitch_back.Clear(128); interpolation_coeffs.Clear(136); energy_vector.Clear(3); fade_scale = 0; last = 0; prev_energy_gain = 0; prev_error_flag = 0; warned_buf_mismatch_bitrate = 0; }
+        public void CopyFrom(EVRCContext o) { @class = o.@class; postfilter = o.postfilter; gb.CopyFrom(o.gb); bitrate = o.bitrate; last_valid_bitrate = o.last_valid_bitrate; frame.CopyFrom(o.frame); lspf.CopyFrom(o.lspf); prev_lspf.CopyFrom(o.prev_lspf); synthesis.CopyFrom(o.synthesis); postfilter_fir.CopyFrom(o.postfilter_fir); postfilter_iir.CopyFrom(o.postfilter_iir); postfilter_residual.CopyFrom(o.postfilter_residual); pitch_delay = o.pitch_delay; prev_pitch_delay = o.prev_pitch_delay; avg_acb_gain = o.avg_acb_gain; avg_fcb_gain = o.avg_fcb_gain; pitch_mem.CopyFrom(o.pitch_mem); pitch = o.pitch; pitch_back.CopyFrom(o.pitch_back); interpolation_coeffs.CopyFrom(o.interpolation_coeffs); energy_vector.CopyFrom(o.energy_vector); fade_scale = o.fade_scale; last = o.last; prev_energy_gain = o.prev_energy_gain; prev_error_flag = o.prev_error_flag; warned_buf_mismatch_bitrate = o.warned_buf_mismatch_bitrate; }
+        public void Clear() { @class = null; postfilter = 0; gb.Clear(); bitrate = 0; last_valid_bitrate = 0; frame.Clear(); lspf.Clear(10); prev_lspf.Clear(10); synthesis.Clear(10); postfilter_fir.Clear(10); postfilter_iir.Clear(10); postfilter_residual.Clear(182); pitch_delay = 0; prev_pitch_delay = 0; avg_acb_gain = 0; avg_fcb_gain = 0; pitch_mem.Clear(224); pitch = default; pitch_back.Clear(128); interpolation_coeffs.Clear(136); energy_vector.Clear(3); fade_scale = 0; last = 0; prev_energy_gain = 0; prev_error_flag = 0; warned_buf_mismatch_bitrate = 0; }
     }
 
     public sealed class EVRCAFrame : ICStruct<EVRCAFrame>
@@ -223,6 +225,7 @@ public partial class Evrc : CelpBase
             e.prev_lspf[i] = (float)((double)(i + 1) * 0.048000000000000001);
             e.synthesis[i] = (float)0d;
         }
+        e.pitch = e.pitch_mem + 32;
         for (i = 0; i < ACB_SIZE; i++)
         {
             e.pitch[i] = e.pitch_back[i] = (float)0d;
@@ -1303,6 +1306,11 @@ public partial class Evrc : CelpBase
         float dpr = 0;
         float invl = 0;
         int i = 0;
+        e.pitch[-1] = e.avg_fcb_gain;
+        e.pitch[-2] = e.avg_acb_gain;
+        e.pitch[-3] = e.prev_pitch_delay;
+        e.pitch[-4] = e.pitch_delay;
+        memcpy((e.pitch - 32).U8(), (e.postfilter_residual + (ACB_SIZE + SUBFRAME_SIZE - 28)).U8(), 112);
         invl = (float)(1d / (float)length);
         dpr = (float)length;
         // first at-most extra samples

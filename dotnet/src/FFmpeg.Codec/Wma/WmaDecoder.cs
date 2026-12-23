@@ -103,6 +103,7 @@ namespace FFmpeg.Codec.Wma
 
         protected override void ResetState()
         {
+            _rest.Unref();
             _pendingSamples = _lastBitOffset = _lastLen = 0;
             foreach (var o in _out) Array.Clear(o);
             SkipNextSamples(2 * _frameLen);
@@ -581,7 +582,43 @@ namespace FFmpeg.Codec.Wma
             _pending = default;
         }
 
+        /// <summary>What is left of a packet with several superframes.</summary>
+        private readonly Packet _rest = new();
+
         protected override void Decode(Packet packet)
+        {
+            DecodeSuperframe(packet);
+            if (packet.Size <= _blockAlign) return;
+            _rest.Ref(packet);
+            SkipSuperframe();
+        }
+
+        private void SkipSuperframe()
+        {
+            _rest.TrimStart(_blockAlign);
+            _rest.Pts = _rest.Dts = FFConst.NoPts;
+        }
+
+        protected override bool DecodeRest()
+        {
+            if (_rest.Size == 0) return false;
+            bool more = false;
+            try
+            {
+                DecodeSuperframe(_rest);
+                if (more = _rest.Size > _blockAlign) SkipSuperframe();
+            }
+            finally { if (!more) _rest.Unref(); }
+            return true;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            _rest.Unref();
+            base.Dispose(disposing);
+        }
+
+        private void DecodeSuperframe(Packet packet)
         {
             byte[]? side = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
             bool discard = (packet.Flags & PacketFlags.Discard) != 0;

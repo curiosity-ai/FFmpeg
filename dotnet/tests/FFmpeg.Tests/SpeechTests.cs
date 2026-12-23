@@ -49,6 +49,7 @@ public class SpeechTests
     [Theory]
     [InlineData("qcp/0036580847.QCP")]
     [InlineData("nellymoser/nellymoser.flv")]
+    [InlineData("vp5/potter512-400-partial.avi")] // Speex
     [InlineData("nellymoser/nellymoser-discont.flv")]
     [InlineData("msnsiren/msnsiren2.wav")]
     [InlineData("real/ra_288.rm")]
@@ -81,7 +82,7 @@ public class SpeechTests
     {
         AssertSame(AudioBitstreams.G728(), "-f framecrc");
         AssertSame(AudioBitstreams.Gsm(), "-f framecrc");
-        foreach (int seed in (int[])[2, 3, 4, 6]) AssertSame(AudioBitstreams.Evrc(seed), "-f framecrc");
+        for (int seed = 0; seed < 10; seed++) AssertSame(AudioBitstreams.Evrc(seed), "-f framecrc");
         MiscAudioTests.SameRelative(AudioBitstreams.Siren());
     }
 
@@ -100,14 +101,15 @@ public class SpeechTests
     [InlineData(8000, "nelly8.flv", "-c:a nellymoser")]
     [InlineData(44100, "nelly44.flv", "-c:a nellymoser")]
     [InlineData(22050, "nelly22.flv", "-c:a nellymoser -trellis 5")]
+    [InlineData(22050, "nelly22-0.flv", "-c:a nellymoser")]
+    [InlineData(16000, "nelly16.flv", "-c:a nellymoser -trellis 5")]
+    [InlineData(44100, "nelly44-5.flv", "-c:a nellymoser -trellis 5")]
     [InlineData(8000, "cng.nut", "-c:a comfortnoise")]
     public void Encoded(int rate, string name, string args)
     {
         string wav = Pcm(rate);
-        // The spectrum of Nellymoser is quantised: C with and without its assembly differs in single packets as well
-        string[] c = Lines(Ref(wav, args + " -f framecrc")), net = Lines(Net(wav, args + " -f framecrc"));
-        Assert.Equal(c.Select(NoCrc), net.Select(NoCrc));
-        Assert.InRange(c.Zip(net).Count(static p => p.First != p.Second), 0, args.Contains("nellymoser") ? 3 : 0);
+        // The Nellymoser encoder has the MDCT of the scalar C code: C itself differs in single packets with and without its assembly
+        AssertSame(wav, args + " -f framecrc", args.Contains("nellymoser") ? "-cpuflags 0" : "");
         VorbisTests.Same(Media("speech-" + name, $"-i {wav} {args}"));
     }
 

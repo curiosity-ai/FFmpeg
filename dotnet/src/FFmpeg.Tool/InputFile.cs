@@ -570,14 +570,26 @@ internal sealed class InputStream : IDisposable
             Log.Error($"Error {(p is null ? "flushing" : "decoding")} stream #{File.Index}:{St.Index}: {e.Message}");
             if (File.ExitOnError) throw;
         }
-        while (_decoder!.TryReceive(_frame))
+        while (Receive())
         {
             _frame.TimeBase = St.TimeBase;
             if (_isVideo) ProcessVideo(_frame);
             else _audio.Process(_frame, St.TimeBase);
-            if (_frames++ == 0 && !_isVideo) foreach (var t in _targets) if (t is FilterInput f) f.BitsPerRawSample = _decoder.Par.BitsPerRawSample;
+            if (_frames++ == 0 && !_isVideo) foreach (var t in _targets) if (t is FilterInput f) f.BitsPerRawSample = _decoder!.Par.BitsPerRawSample;
             Deliver(_frame);
             _frame.Unref();
+        }
+    }
+
+    private bool Receive()
+    {
+        try { return _decoder!.TryReceive(_frame); }
+        catch (FFmpegException e)
+        {
+            _errors++;
+            Log.Error($"Error decoding stream #{File.Index}:{St.Index}: {e.Message}");
+            if (File.ExitOnError) throw;
+            return Receive();
         }
     }
 
