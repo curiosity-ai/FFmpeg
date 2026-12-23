@@ -180,8 +180,7 @@ internal sealed partial class FlvMuxer
             case CodecId.Vp9: WriteVpcc(pb, par); break;
             case CodecId.Hevc:
                 if (d.Length < 6) break;
-                if (IsAnnexB(d)) throw FFmpegException.NotSupported("hevc in Annex B format in FLV");
-                pb.Write(d);
+                FFmpeg.Format.Mux.HevcConfig.Write(pb, d, false);
                 break;
             case CodecId.Vvc:
                 if (d.Length < 6) break;

@@ -99,8 +99,15 @@ public abstract class Decoder : IDisposable
             Recycle(frame);
             return;
         }
-        _ready.Enqueue(frame);
+        if (Par.CodecType == MediaType.Video && (frame.Flags & FrameFlags.Discard) != 0) Recycle(frame); // decoded only for its followers
+        else _ready.Enqueue(frame);
     }
+
+    /// <summary>
+    /// AV_PKT_FLAG_DISCARD of the current packet. Video decoders pass it on as FrameFlags.Discard with the other packet properties
+    /// (SetTiming does it); Output then drops the frame. Frames that will be dropped must not take part in the timestamp correction.
+    /// </summary>
+    protected FrameFlags PacketDiscardFlag => _discard ? FrameFlags.Discard : FrameFlags.None;
 
     /// <summary>
     /// Set before Output when more frames of the current packet follow (the packet was only partly consumed): the encoder padding
@@ -171,6 +178,8 @@ public abstract class Decoder : IDisposable
         f.PktDts = p.Dts;
         f.BestEffortTimestamp = p.Pts != FFConst.NoPts ? p.Pts : p.Dts;
         f.Duration = p.Duration;
+        if ((p.Flags & PacketFlags.Discard) != 0) f.Flags |= FrameFlags.Discard;
+        else f.Flags &= ~FrameFlags.Discard;
         (f.PacketPosition, f.PacketSize) = (p.Position, p.Size);
         if (p.SideData is not null && p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
     }

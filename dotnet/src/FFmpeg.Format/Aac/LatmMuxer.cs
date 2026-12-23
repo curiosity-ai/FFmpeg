@@ -9,9 +9,25 @@ namespace FFmpeg.Format.Aac;
 /// <summary>LOAS/LATM ("latm") for AAC, ALS and already packed LATM streams.</summary>
 internal sealed class LatmMuxer : Muxer
 {
+    private LatmPacker? _packer;
+
+    public override void WriteHeader()
+    {
+        if (Streams.Count != 1 || Streams[0].Par.CodecId is not (CodecId.Aac or CodecId.Aac_latm or CodecId.Mp4als)) throw FFmpegException.InvalidArgument("Only AAC, LATM and ALS are supported");
+        _packer = new(Streams[0].Par, Options.GetInt("smc-interval", 0x14));
+    }
+
+    public override void WritePacket(Packet pkt) => IO.Write(_packer!.Pack(pkt));
+}
+
+/// <summary>Builds one AudioSyncStream frame per packet; also used by the MPEG-TS muxer.</summary>
+internal sealed class LatmPacker
+{
+    private readonly CodecParameters _par;
     private const int MaxExtra = 1024, MaxFrame = 0x1fff;
     private readonly byte[] _buf = new byte[MaxFrame + MaxExtra + 1024];
-    private int _offset, _channelConfig, _counter, _interval = 0x14;
+    private readonly int _interval;
+    private int _offset, _channelConfig, _counter;
     private AudioObjectType _type;
     private AdtsToAsc? _toAsc;
     private bool _checked;
@@ -24,12 +40,10 @@ internal sealed class LatmMuxer : Muxer
         (_offset, _channelConfig, _type) = (m4.SpecificOffset, m4.ChannelConfig, m4.ObjectType);
     }
 
-    public override void WriteHeader()
+    public LatmPacker(CodecParameters par, int interval = 0x14)
     {
-        if (Streams.Count != 1 || Streams[0].Par.CodecId is not (CodecId.Aac or CodecId.Aac_latm or CodecId.Mp4als)) throw FFmpegException.InvalidArgument("Only AAC, LATM and ALS are supported");
-        _interval = Options.GetInt("smc-interval", 0x14);
-        if (_interval is < 1 or > 0xffff) throw FFmpegException.InvalidArgument("smc-interval is out of range");
-        var par = Streams[0].Par;
+        if (interval is < 1 or > 0xffff) throw FFmpegException.InvalidArgument("smc-interval is out of range");
+        (_par, _interval) = (par, interval);
         if (par.CodecId != CodecId.Aac_latm && par.ExtraData.Length > 0) DecodeExtraData(par.ExtraData);
     }
 
@@ -67,9 +81,10 @@ internal sealed class LatmMuxer : Muxer
         _counter = (_counter + 1) % _interval;
     }
 
-    public override void WritePacket(Packet pkt)
+    /// <summary>The bytes to write for a packet, valid until the next call.</summary>
+    public ReadOnlySpan<byte> Pack(Packet pkt)
     {
-        var par = Streams[0].Par;
+        var par = _par;
         if (!_checked)
         {
             _checked = true;
@@ -77,24 +92,17 @@ internal sealed class LatmMuxer : Muxer
         }
         _toAsc?.Filter(pkt);
         ReadOnlySpan<byte> d = pkt.Data;
-        if (par.CodecId == CodecId.Aac_latm)
-        {
-            IO.Write(d);
-            return;
-        }
+        if (par.CodecId == CodecId.Aac_latm) return d;
         if (par.ExtraData.Length == 0)
         {
             if (d.Length > 2 && d[0] == 0x56 && d[1] >> 4 == 0xe && (BinaryPrimitives.ReadUInt16BigEndian(d[1..]) & MaxFrame) + 3 == d.Length)
-            {
-                IO.Write(d);
-                return;
-            }
+                return d;
             if (pkt.GetSideData(PacketSideDataType.NewExtradata) is not { Length: > 0 } extra) throw FFmpegException.InvalidData("missing AudioSpecificConfig");
             DecodeExtraData(extra);
             par.ExtraData = extra;
         }
         if (d.Length > MaxFrame) throw TooLarge();
-        var w = new BitWriter(_buf);
+        var w = new BitWriter(_buf.AsSpan(3));
         WriteFrameHeader(ref w, par.ExtraData);
         int i = 0;
         for (; i <= d.Length - 255; i += 255) w.Write(8, 255);
@@ -108,8 +116,8 @@ internal sealed class LatmMuxer : Muxer
         w.Flush();
         int len = w.BytesWritten;
         if (len > MaxFrame) throw TooLarge();
-        IO.Write([0x56, (byte)(0xe0 | len >> 8), (byte)len]);
-        IO.Write(_buf.AsSpan(0, len));
+        (_buf[0], _buf[1], _buf[2]) = (0x56, (byte)(0xe0 | len >> 8), (byte)len);
+        return _buf.AsSpan(0, len + 3);
     }
 
     private static FFmpegException TooLarge() => FFmpegException.InvalidData("LATM packet size larger than maximum size 0x1fff");

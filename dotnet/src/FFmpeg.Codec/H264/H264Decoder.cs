@@ -342,7 +342,7 @@ internal sealed partial class H264Decoder : Decoder
         if (o.SeiRecoveryFrameCnt == 0) dst.Flags |= FrameFlags.Key;
         ApplyCropping(dst);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
-        dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
+        if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
         Output(dst);
         return true;
     }
@@ -426,6 +426,7 @@ internal sealed partial class H264Decoder : Decoder
             pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight);
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
+            f.Flags |= PacketDiscardFlag;
             f.Duration = _packet?.Duration ?? 0;
             (f.PacketPosition, f.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);
             f.SampleAspectRatio = Par.SampleAspectRatio;

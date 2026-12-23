@@ -14,6 +14,8 @@ public enum PacketFlags { None = 0, Key = 1, Corrupt = 2, Discard = 4, Trusted =
 public sealed class Packet : IDisposable
 {
     private RefBuffer? _buf;
+    // released objects of this packet, reused by the next one it holds
+    private RefBuffer? _dead;
     private int _offset;
     /// <summary>An empty list kept for the next side data of this packet; no other packet refers to it.</summary>
     private List<SideData>? _spare;
@@ -39,8 +41,8 @@ public sealed class Packet : IDisposable
     /// <summary>av_new_packet: pooled, payload uninitialised, padding zeroed. Properties are kept.</summary>
     public Span<byte> Alloc(int size)
     {
-        _buf?.Release();
-        _buf = RefBuffer.Rent(checked(size + FFConst.InputPadding));
+        ReleaseBuffer();
+        _buf = RefBuffer.Rent(checked(size + FFConst.InputPadding), ref _dead);
         _offset = 0;
         Size = size;
         _buf.Span.Slice(size, FFConst.InputPadding).Clear();
@@ -78,7 +80,8 @@ public sealed class Packet : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)offset, (uint)src.Size);
         var b = src._buf?.AddRef();
-        _buf?.Release();
+        ReleaseBuffer();
+        if (src._dead is null) (src._dead, _dead) = (_dead, null);
         (_buf, _offset, Size) = (b, src._offset + offset, src.Size - offset);
     }
 
@@ -95,6 +98,7 @@ public sealed class Packet : IDisposable
         Unref();
         (_buf, _offset, Size) = (src._buf, src._offset, src.Size);
         src._buf = null;
+        if (src._dead is null) (src._dead, _dead) = (_dead, null); // the source will be filled again
         (WrappedFrame, src.WrappedFrame) = (src.WrappedFrame, WrappedFrame);
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase, SideData) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase, src.SideData);
@@ -166,10 +170,15 @@ public sealed class Packet : IDisposable
         SideData.Add(data);
     }
 
+    private void ReleaseBuffer()
+    {
+        if (_buf is { } b && b.ReleaseLast()) _dead = b;
+        _buf = null;
+    }
+
     public void Unref()
     {
-        _buf?.Release();
-        _buf = null;
+        ReleaseBuffer();
         WrappedFrame?.Unref();
         _offset = Size = 0;
         Pts = Dts = FFConst.NoPts;

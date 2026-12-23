@@ -183,6 +183,7 @@ internal sealed class OutputFile : IDisposable
                 (d.Id, d.SampleAspectRatio, d.AvgFrameRate, d.RealFrameRate, d.Disposition, d.Metadata, d.Duration);
             Descriptions[st.Index] = st;
         }
+        mux.CheckStreams();
         mux.WriteHeader();
         _headerWritten = true;
         _queue = new(mux, i => !Streams[i.Index].Encodes, mux.Options.GetValueOrDefault("output_ts_offset") is { } shift ? ParseUtils.Duration(shift) : 0);

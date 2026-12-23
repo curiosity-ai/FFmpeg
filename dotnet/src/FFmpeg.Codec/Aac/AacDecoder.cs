@@ -29,7 +29,7 @@ internal sealed partial class AacDecoder : Decoder
         _strict = options.GetValueOrDefault("strict") is "strict" or "very" or "1" or "2";
         _targetLevel = int.Parse(options.GetValueOrDefault("target_level") ?? "0");
         _forceDmono = options.GetValueOrDefault("dual_mono_mode") switch { "main" => 1, "sub" => 2, "both" => 0, null or "auto" => -1, var s => int.Parse(s) };
-        Par.SampleFormat = SampleFormat.FltP;
+        Par.SampleFormat = par.SampleFormat = SampleFormat.FltP; // C keeps the format when opening fails
         _oc.M4.SampleRate = par.SampleRate;
         if (par.ExtraData.Length > 0)
         {

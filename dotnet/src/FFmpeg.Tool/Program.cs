@@ -16,12 +16,13 @@ public static class Program
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "list") return ComponentList.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "sweep") return Sweep.Run(args.AsSpan(1));
             if (args.Length > 0 && args[0] == "probe")
             {
                 using var stdout = Console.OpenStandardOutput();
                 return Probe.Run(args.AsSpan(1), stdout);
             }
-            if (args.Length > 0 && args[0] == "list") return ComponentList.Run(args.AsSpan(1));
             if (args.Length > 0 && args[0] == "codecs")
             {
                 LavfiDemuxer.Register();

@@ -8,11 +8,12 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.Mpeg;
 
 /// <summary>
-/// MPEG-2 transport stream muxer ("mpegts"), including m2ts and constant rate output. Not ported: LATM packing of AAC,
+/// MPEG-2 transport stream muxer ("mpegts"), including m2ts and constant rate output. Not ported:
 /// DRA audio, LCEVC stream groups, several programs. H.264/HEVC/VVC input must be in Annex B format.
 /// </summary>
 internal sealed partial class MpegTsMuxer : Muxer
 {
+    public override bool NoDimensions => true;
     private const int PacketSize = 188, PcrTimeBase = 27_000_000, ClockDivisor = 300, FirstPid = 0x20, LastPid = 0x1FFA, NullPid = 0x1FFF;
     private const byte SyncByte = 0x47, Stuffing = 0xFF;
     private const long NoPts = FFConst.NoPts;
@@ -39,6 +40,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         public long PayloadPts = NoPts, PayloadDts = NoPts, PcrPeriod, LastPcr;
         public byte[] Payload = [];
         public AdtsHeader? Adts;
+        public Aac.LatmPacker? Latm;
         public byte[]? Ac3Descriptor;
     }
 
@@ -145,8 +147,8 @@ internal sealed partial class MpegTsMuxer : Muxer
             for (int j = 0; j < i; j++) if (_streams[j].Pid == ts.Pid) throw FFmpegException.InvalidArgument($"Duplicate stream id {ts.Pid}");
             if (ts.Codec == CodecId.Aac && par.ExtraData.Length > 0)
             {
-                if ((_flags & TsFlags.Latm) != 0) throw FFmpegException.NotSupported("LATM packetization is not supported");
-                ts.Adts = new(par.ExtraData);
+                if ((_flags & TsFlags.Latm) != 0) ts.Latm = new(par.Clone());
+                else ts.Adts = new(par.ExtraData);
             }
             if (ts.Codec == CodecId.Opus && par.SampleRate > 0) ts.PendingTrim = (int)((long)par.InitialPadding * 48000 / par.SampleRate);
         }
@@ -524,7 +526,8 @@ internal sealed partial class MpegTsMuxer : Muxer
                 if (buf.Length < 2) throw FFmpegException.InvalidData("AAC packet too short");
                 if ((BinaryPrimitives.ReadUInt16BigEndian(buf) & 0xFFF0) != 0xFFF0)
                 {
-                    if (ts.Adts is null) Log.Error("AAC bitstream not in ADTS format and extradata missing");
+                    if (ts.Latm is not null) buf = ts.Latm.Pack(pkt);
+                    else if (ts.Adts is null) Log.Error("AAC bitstream not in ADTS format and extradata missing");
                     else
                     {
                         var dst = Scratch(ts.Adts.MaxSize + buf.Length);

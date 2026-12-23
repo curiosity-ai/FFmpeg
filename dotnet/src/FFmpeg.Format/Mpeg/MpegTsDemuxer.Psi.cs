@@ -339,7 +339,7 @@ internal sealed partial class MpegTsDemuxer
             }
             else
             {
-                st = Streams.Find(s => s.Id == pid) ?? (_mergePmt ? FindMatchingStream(identifier, i, old) : null);
+                st = StreamById(pid) ?? (_mergePmt ? FindMatchingStream(identifier, i, old) : null);
                 if (st is null)
                 {
                     st = NewStream();
@@ -382,7 +382,7 @@ internal sealed partial class MpegTsDemuxer
 
     private void OnScte(Filter f, ReadOnlySpan<byte> section)
     {
-        if (_pkt is null || Streams.Find(s => s.Id == f.Pid) is not { } st) return;
+        if (_pkt is null || StreamById(f.Pid) is not { } st) return;
         SetSectionPacket(section, st);
         if (FindProgramFromStream(null, st.Index) is { } prg && _pids[prg.PcrPid] is { LastPcr: not -1 } pcr)
             _pkt.Pts = _pkt.Dts = pcr.LastPcr / ClockDivisor;
