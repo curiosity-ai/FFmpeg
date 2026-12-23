@@ -255,7 +255,7 @@ patch('Aptx', {'for (c = &channels[NB_CHANNELS-1]; c >= channels; c--)\n        
 patch('Hca', {'    memset(c, 0, offsetof(HCAContext, tx_fn));': '    av_tx_fn fn = c->tx_fn; AVTXContext *tx = c->tx_ctx; AVFloatDSPContext *f = c->fdsp;\n    memset(c, 0, sizeof(*c));\n    c->tx_fn = fn; c->tx_ctx = tx; c->fdsp = f;'})
 MODULES['KbdBase'] = dict(src=c('kbdwin', 'mpeg4audio', 'mpeg4audio_sample_rates'))
 MODULES['Als'].update(src=c('bgmc', 'mlz', 'alsdec'), base='KbdBase')
-MODULES['Ac3Base'] = dict(src=['libavutil/fixed_dsp.c'] + c('ac3', 'ac3dsp', 'ac3tab', 'eac3_data', 'ac3_channel_layout_tab'), base='KbdBase', skip=['ff_ac3dsp_downmix', 'vector_fmul_c', 'vector_fmul_reverse_c', 'ac3_exponent_min_c',
+MODULES['Ac3Base'] = dict(src=['libavutil/fixed_dsp.c'] + c('ac3', 'ac3dsp', 'ac3tab', 'eac3_data', 'ac3_channel_layout_tab'), base='KbdBase', skip=['ff_ac3dsp_downmix', 'vector_fmul_c', 'vector_fmul_add_c', 'vector_fmul_reverse_c', 'ac3_exponent_min_c',
     'ac3_extract_exponents_c', 'ac3_bit_alloc_calc_bap_c'])
 MODULES['Ac3Fixed'] = dict(src=c('ac3_parser', 'ac3dec_data', 'ac3dec_fixed'), base='Ac3Base', hook='MiscAudioC', hide=['ff_ac3_parser'], skip=['ac3_parse_init'],
     patch={'const FFCodecParser ff_ac3_parser': '#if 0\nconst FFCodecParser ff_ac3_parser', '    .close          = ff_parse_close,\n};': '    .close          = ff_parse_close,\n};\n#endif'},
@@ -357,3 +357,4 @@ patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb
 patch('S302m', {'    if (s->bits == 24) {\n        uint8_t  *p': '    if (!s->non_pcm_dec) {\n        c2cs_s302m(frame->data[0], buf, buf_size, s->bits, s->non_pcm_bits);\n    } else if (s->bits == 24) {\n        uint8_t  *p',
     'static int s302m_decode_frame(': 'void c2cs_s302m(uint8_t *dst, const uint8_t *src, int size, int bits, int pcm_bits);\nstatic int s302m_decode_frame('})
 MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code']
+MODULES['AacFixed'].setdefault('skip', []).extend(['sbr_sum64x5_c', 'sbr_qmf_deint_bfly_c', 'sbr_hf_gen_c', 'autocorrelate'])

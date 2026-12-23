@@ -376,16 +376,6 @@ public partial class AacFixed
         s.hf_apply_noise[3] = sbr_hf_apply_noise_3;
     }
 
-    public void sbr_sum64x5_c(PS32 z)
-    {
-        int k = 0;
-        for (k = 0; k < 64; k++)
-        {
-            int f = z[k] + z[k + 64] + z[k + 128] + z[k + 192] + z[k + 256];
-            z[k] = f;
-        }
-    }
-
     public SoftFloat sbr_sum_square_c(PS32 x, int n)
     {
         SoftFloat ret = default;
@@ -488,53 +478,11 @@ public partial class AacFixed
         }
     }
 
-    public void sbr_qmf_deint_bfly_c(PS32 v, PS32 src0, PS32 src1)
-    {
-        int i = 0;
-        for (i = 0; i < 64; i++)
-        {
-            v[i] = (int)(0x10u + (uint)src0[i] - (uint)src1[63 - i]) >> 5;
-            v[127 - i] = (int)(0x10u + (uint)src0[i] + (uint)src1[63 - i]) >> 5;
-        }
-    }
-
     public void sbr_autocorrelate_c(PS32 x, SPtr<SoftFloat> phi)
     {
         autocorrelate(x, phi, 0);
         autocorrelate(x, phi, 1);
         autocorrelate(x, phi, 2);
-    }
-
-    public void sbr_hf_gen_c(PS32 X_high, PS32 X_low, PS32 alpha0, PS32 alpha1, int bw, int start, int end)
-    {
-        PS32 alpha = sbr_hf_gen_c_alpha;
-        int i = 0;
-        long accu = 0;
-        accu = (long)alpha0.V * bw;
-        alpha[2] = (int)(accu + 1073741824L >> 31);
-        accu = (long)alpha0[1] * bw;
-        alpha[3] = (int)(accu + 1073741824L >> 31);
-        accu = (long)bw * bw;
-        bw = (int)(accu + 1073741824L >> 31);
-        accu = (long)alpha1.V * bw;
-        alpha.V = (int)(accu + 1073741824L >> 31);
-        accu = (long)alpha1[1] * bw;
-        alpha[1] = (int)(accu + 1073741824L >> 31);
-        for (i = start; i < end; i++)
-        {
-            accu = (long)X_low[i * 2] * 536870912L;
-            accu += (long)X_low[(i - 2) * 2] * alpha.V;
-            accu -= (long)X_low[(i - 2) * 2 + 1] * alpha[1];
-            accu += (long)X_low[(i - 1) * 2] * alpha[2];
-            accu -= (long)X_low[(i - 1) * 2 + 1] * alpha[3];
-            X_high[i * 2] = (int)(accu + 268435456L >> 29);
-            accu = (long)X_low[i * 2 + 1] * 536870912L;
-            accu += (long)X_low[(i - 2) * 2 + 1] * alpha.V;
-            accu += (long)X_low[(i - 2) * 2] * alpha[1];
-            accu += (long)X_low[(i - 1) * 2 + 1] * alpha[2];
-            accu += (long)X_low[(i - 1) * 2] * alpha[3];
-            X_high[i * 2 + 1] = (int)(accu + 268435456L >> 29);
-        }
     }
 
     public void sbr_hf_g_filt_c(PS32 Y, PS32 X_high, SPtr<SoftFloat> g_filt, int m_max, long ixh)
@@ -574,61 +522,6 @@ public partial class AacFixed
     {
         int phi_sign = 1 - 2 * (kx & 1);
         sbr_hf_apply_noise(Y, s_m, q_filt, noise, (int)0d, -phi_sign, m_max);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void autocorrelate(PS32 x, SPtr<SoftFloat> phi, int lag)
-    {
-        int i = 0;
-        long real_sum = 0;
-        long imag_sum = 0;
-        long accu_re = 0L;
-        long accu_im = 0L;
-        if (lag != 0)
-        {
-            for (i = 1; i < 38; i++)
-            {
-                accu_re += (long)((ulong)x[i * 2] * (ulong)x[(i + lag) * 2]);
-                accu_re += (long)((ulong)x[i * 2 + 1] * (ulong)x[(i + lag) * 2 + 1]);
-                accu_im += (long)((ulong)x[i * 2] * (ulong)x[(i + lag) * 2 + 1]);
-                accu_im -= (long)((ulong)x[i * 2 + 1] * (ulong)x[(i + lag) * 2]);
-            }
-            real_sum = accu_re;
-            imag_sum = accu_im;
-            accu_re += (long)((ulong)x.V * (ulong)x[lag * 2]);
-            accu_re += (long)((ulong)x[1] * (ulong)x[lag * 2 + 1]);
-            accu_im += (long)((ulong)x.V * (ulong)x[lag * 2 + 1]);
-            accu_im -= (long)((ulong)x[1] * (ulong)x[lag * 2]);
-            phi[(2 - lag) * 4 + 2] = autocorr_calc(accu_re);
-            phi[(2 - lag) * 4 + 2 + 1] = autocorr_calc(accu_im);
-            if (lag == 1)
-            {
-                accu_re = real_sum;
-                accu_im = imag_sum;
-                accu_re += (long)((ulong)x[76] * (ulong)x[78]);
-                accu_re += (long)((ulong)x[76 + 1] * (ulong)x[78 + 1]);
-                accu_im += (long)((ulong)x[76] * (ulong)x[78 + 1]);
-                accu_im -= (long)((ulong)x[76 + 1] * (ulong)x[78]);
-                phi.V = autocorr_calc(accu_re);
-                phi[1] = autocorr_calc(accu_im);
-            }
-        }
-        else
-        {
-            for (i = 1; i < 38; i++)
-            {
-                accu_re += (long)((ulong)x[i * 2] * (ulong)x[i * 2]);
-                accu_re += (long)((ulong)x[i * 2 + 1] * (ulong)x[i * 2 + 1]);
-            }
-            real_sum = accu_re;
-            accu_re += (long)((ulong)x.V * (ulong)x.V);
-            accu_re += (long)((ulong)x[1] * (ulong)x[1]);
-            phi[8 + 2] = autocorr_calc(accu_re);
-            accu_re = real_sum;
-            accu_re += (long)((ulong)x[76] * (ulong)x[76]);
-            accu_re += (long)((ulong)x[76 + 1] * (ulong)x[76 + 1]);
-            phi[4] = autocorr_calc(accu_re);
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

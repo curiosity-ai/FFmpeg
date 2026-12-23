@@ -213,7 +213,6 @@ public partial class AacFixed : Ac3Base
     private PS32 stereo_processing_h = PS32.New(8);
     private PS32 stereo_processing_h_step = PS32.New(8);
     private PS32 hybrid6_cx_temp = PS32.New(16);
-    private PS32 sbr_hf_gen_c_alpha = PS32.New(4);
     private PS64 ps_hybrid_analysis_c_inre0 = PS64.New(6);
     private PS64 ps_hybrid_analysis_c_inre1 = PS64.New(6);
     private PS64 ps_hybrid_analysis_c_inim0 = PS64.New(6);

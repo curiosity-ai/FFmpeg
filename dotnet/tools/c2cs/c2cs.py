@@ -1978,7 +1978,7 @@ def manifest():
     for d in (f'{DN}/src/FFmpeg.Codec/CPort', f'{DN}/src/FFmpeg.Format/CPort'):
         if not os.path.isdir(d): continue
         for f in os.listdir(d):
-            if not f.endswith('.cs'): continue
+            if not f.endswith('.cs') or f == 'MpvCtx.cs': continue
             t = open(f'{d}/{f}').read()
             c = re.findall(r'\b(?:class|struct|delegate \w+) (\w+)', t); s |= set(c); api |= set(c)
             s |= set(re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public (?:static |const |readonly )+[\w<>\[\]?.]+ @?(\w+)', t, re.M))

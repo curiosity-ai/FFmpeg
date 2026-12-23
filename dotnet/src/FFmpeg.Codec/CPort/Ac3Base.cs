@@ -11,22 +11,33 @@ namespace FFmpeg.Codec.CPort;
 public partial class Ac3Base
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Load(PS32 p, int i) => Vector256.Create((ReadOnlySpan<byte>)p.A.AsSpan(p.O + 4 * i, 32)).AsInt32();
+    private protected static Vector256<int> Load(PS32 p, int i) => Vector256.Create((ReadOnlySpan<byte>)p.A.AsSpan(p.O + 4 * i, 32)).AsInt32();
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store(PS32 p, int i, Vector256<int> v) => v.AsByte().CopyTo(p.A.AsSpan(p.O + 4 * i, 32));
+    private protected static void Store(PS32 p, int i, Vector256<int> v) => v.AsByte().CopyTo(p.A.AsSpan(p.O + 4 * i, 32));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Odd(Vector256<int> v) => (v.AsUInt64() >>> 32).AsInt32();
+    private protected static Vector256<int> Odd(Vector256<int> v) => (v.AsUInt64() >>> 32).AsInt32();
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<long> MulEven(Vector256<int> a, Vector256<int> b) =>
+    private protected static Vector256<long> MulEven(Vector256<int> a, Vector256<int> b) =>
         Avx2.IsSupported ? Avx2.Multiply(a, b) : (a.AsInt64() << 32 >> 32) * (b.AsInt64() << 32 >> 32);
     /// <summary>Low halves of (x + 2^30) >> 31, from the products of the even and the odd lanes.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Round31(Vector256<long> even, Vector256<long> odd)
+    private protected static Vector256<int> Round31(Vector256<long> even, Vector256<long> odd)
     {
         var r = Vector256.Create(0x40000000L);
         return ((even + r).AsUInt64() >>> 31 & Vector256.Create(0xffffffffUL) | (odd + r).AsUInt64() << 1 & Vector256.Create(0xffffffff00000000)).AsInt32();
     }
-    private static Vector256<int> Reversed => Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0);
+    private protected static Vector256<int> Reversed => Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0);
+
+    public void vector_fmul_add_c(PS32 dst, PS32 src0, PS32 src1, PS32 src2, int len)
+    {
+        int i = 0;
+        for (; i <= len - 8; i += 8)
+        {
+            Vector256<int> a = Load(src0, i), b = Load(src1, i);
+            Store(dst, i, Load(src2, i) + Round31(MulEven(a, b), MulEven(Odd(a), Odd(b))));
+        }
+        for (; i < len; i++) dst[i] = src2[i] + (int)((long)src0[i] * src1[i] + 0x40000000 >> 31);
+    }
 
     /// <summary>The length is a multiple of 8, as for the callers of the C function.</summary>
     public void vector_fmul_c(PS32 dst, PS32 src0, PS32 src1, int len)
