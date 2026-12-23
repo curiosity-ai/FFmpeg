@@ -39,7 +39,7 @@ public static class BitstreamFilters
             "hevc_mp4toannexb" when par.CodecId == CodecId.Hevc => new HevcToAnnexBFilter(par),
             "vvc_mp4toannexb" when par.CodecId == CodecId.Vvc => new MoreVideo.VvcToAnnexBFilter(par),
             "av1_frame_merge" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1FrameMergeFilter(),
-            "av1_metadata" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1MetadataFilter(options.Remove("td", out var td) ? td : null, Flag(options, "delete_padding")),
+            "av1_metadata" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1MetadataFilter(par, options.Remove("td", out var td) ? td : null, Flag(options, "delete_padding")),
             "evc_frame_merge" when par.CodecId == CodecId.Evc => new MoreVideo.EvcFrameMergeFilter(),
             "vp9_superframe" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeFilter(),
             "vp9_superframe_split" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeSplitFilter(),

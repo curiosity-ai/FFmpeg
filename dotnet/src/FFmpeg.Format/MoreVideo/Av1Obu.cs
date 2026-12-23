@@ -164,25 +164,48 @@ internal sealed class Av1FrameMergeFilter : PacketFilter
 }
 
 /// <summary>av1_metadata without the options that change the sequence header.</summary>
-internal sealed class Av1MetadataFilter(string? td, bool deletePadding) : PacketFilter
+internal sealed class Av1MetadataFilter : PacketFilter
 {
     private readonly ObuBuffer _unit = new();
+    private readonly string? _td;
+    private readonly bool _deletePadding;
+
+    public override CodecParameters? OutputParameters { get; }
+
+    public Av1MetadataFilter(CodecParameters par, string? td, bool deletePadding)
+    {
+        (_td, _deletePadding) = (td, deletePadding);
+        ReadOnlySpan<byte> e = par.ExtraData;
+        if (e.IsEmpty) return;
+        if ((e[0] & 0x80) != 0) // av1C
+        {
+            if ((e[0] & 0x7f) != 1 || e.Length < 4) throw FFmpegException.InvalidData("invalid AV1 configuration record");
+            e = e[4..];
+        }
+        Rewrite(e, false);
+        OutputParameters = par.Clone();
+        OutputParameters.ExtraData = _unit.Data.ToArray();
+    }
 
     public override bool Filter(Packet pkt)
     {
-        var d = pkt.Data;
+        Rewrite(pkt.Data, true);
+        _unit.MoveTo(pkt);
+        return true;
+    }
+
+    private void Rewrite(ReadOnlySpan<byte> d, bool insert)
+    {
         _unit.Clear();
         bool first = true;
         for (; !d.IsEmpty; first = false)
         {
             int n = Obu.ReadHeader(d, false, out int type, out int start, out _);
             if (n < 0) throw FFmpegException.InvalidData("AV1: invalid OBU");
-            if (first && td == "insert" && type != Obu.TemporalDelimiter) _unit.Add([0x12, 0]);
-            if (!(type == Obu.Padding && deletePadding || first && type == Obu.TemporalDelimiter && td == "remove")) Obu.Write(_unit, type, d[..n], start);
+            if (first && insert && _td == "insert" && type != Obu.TemporalDelimiter) _unit.Add([0x12, 0]);
+            if (!(type == Obu.Padding && _deletePadding || first && type == Obu.TemporalDelimiter && _td == "remove")) Obu.Write(_unit, type, d[..n], start);
             d = d[n..];
         }
-        _unit.MoveTo(pkt);
-        return true;
     }
 }
 
@@ -394,7 +417,7 @@ internal sealed class ObuMuxer : Muxer
     public override PacketFilter? CheckBitstream(MediaStream st, Packet pkt, out bool done)
     {
         done = true;
-        return new Av1MetadataFilter("insert", false);
+        return new Av1MetadataFilter(new() { CodecId = CodecId.Av1 }, "insert", false);
     }
 
     public override void WriteHeader()
