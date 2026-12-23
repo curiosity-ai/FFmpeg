@@ -10,7 +10,7 @@ namespace FFmpeg.Codec.LosslessAudio;
 
 public sealed class TtaDecoder : Decoder
 {
-    private static ReadOnlySpan<ulong> Layouts => [0x3, 0xB, 0x33, 0, 0x3F, 0x13F, 0xFF];
+    private static ReadOnlySpan<ulong> Layouts => [0x3, 0xB, 0x33, 0, 0x3F, 0x13F, 0x6CF];
     private static ReadOnlySpan<byte> FilterShift => [10, 9, 10];
 
     private struct Channel

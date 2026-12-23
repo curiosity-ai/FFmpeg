@@ -42,11 +42,10 @@ internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout 
         int rate = o.SampleRate > 0 ? o.SampleRate : filterRate > 0 ? filterRate : enc.SampleRates is { Length: > 0 } sr && !sr.Contains(f.SampleRate) ? sr.MinBy(r => Math.Abs(r - f.SampleRate)) : f.SampleRate;
         if (enc.SampleRates is { Length: > 0 } rates && !rates.Contains(rate)) throw FFmpegException.InvalidArgument($"Specified sample rate {rate} is not supported by the {enc.Name} encoder");
         ChannelLayout layout = f.ChannelLayout;
-        if (layout.Order == ChannelOrder.Unspecified) layout = ChannelLayout.Default(layout.Channels);
         if (o.ChannelLayout is { } s) layout = ChannelLayout.TryParse(s, out var l) ? l : throw FFmpegException.InvalidArgument($"invalid channel layout '{s}'");
         else if (o.Channels > 0) layout = ChannelLayout.Unspecified(o.Channels);
-        else if (enc.ChannelLayouts is { Length: > 0 } cl) layout = PickLayout(layout, cl);
-        if (layout.Order == ChannelOrder.Unspecified) // set_channel_layout
+        else if (enc.ChannelLayouts is { Length: > 0 } cl) layout = PickLayout(layout.Order == ChannelOrder.Unspecified ? ChannelLayout.Default(layout.Channels) : layout, cl);
+        if (o.ChannelLayout is null && o.Channels > 0) // set_channel_layout; a layout the decoder left unspecified stays so
         {
             int n = layout.Channels, i = enc.ChannelLayouts is { } a ? Array.FindIndex(a, x => x.Channels == n) : -1;
             layout = i >= 0 ? enc.ChannelLayouts![i] : ChannelLayout.Default(n);

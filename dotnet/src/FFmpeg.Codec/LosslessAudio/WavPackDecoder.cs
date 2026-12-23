@@ -360,6 +360,7 @@ public sealed class WavPackDecoder : Decoder
             if (stereo) WavPackDecorrelation.Stereo(t, l, r, wide);
             else WavPackDecorrelation.Mono(t, l, wide);
         l = l[Prefix..];
+        if (terms == 0 && !stereo) l.Clear(); // damaged streams only: C's mono loop outputs 0 without a term
         if (stereo)
         {
             r = r[Prefix..];

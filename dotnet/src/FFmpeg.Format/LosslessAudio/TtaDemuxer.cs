@@ -68,6 +68,7 @@ public sealed class TtaDemuxer : Demuxer
         if (index.Length < _total) throw FFmpegException.InvalidData("Index entry disappeared");
         ref readonly var e = ref index[_current];
         if (!IO.ReadPacket(pkt, e.Size)) return false;
+        if (pkt.Size < e.Size) pkt.Flags |= PacketFlags.Corrupt;
         pkt.StreamIndex = 0;
         pkt.Dts = e.Timestamp;
         pkt.Duration = ++_current == _total ? _lastFrameSize : _frameSize;

@@ -208,12 +208,12 @@ public sealed class FlacDemuxer : Demuxer
         while (true)
         {
             bool more = IO.ReadPacket(_chunk, ChunkSize);
-            parser.Parse(more ? _chunk.Data : default, out var frame);
+            // C derives the position from what the parser has consumed (next_frame_offset - size), not from the exact frame start
+            start += parser.Parse(more ? _chunk.Data : default, out var frame);
             _chunk.Unref();
             if (!frame.IsEmpty)
             {
-                if (parser.CodecPts != FFConst.NoPts) { pos = start; return parser.CodecPts; }
-                start += frame.Length;
+                if (parser.CodecPts != FFConst.NoPts) { pos = start - frame.Length; return parser.CodecPts; }
             }
             else if (!more) return FFConst.NoPts;
         }

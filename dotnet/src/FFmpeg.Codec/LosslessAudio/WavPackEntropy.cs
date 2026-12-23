@@ -154,6 +154,7 @@ internal static class WavPackEntropy
                 }
                 Refill(data, ref cache, ref valid, ref next);
             }
+            if (hybrid && next * 8L - valid > end) return false; // the lossless tail below checks it
             bool odd = (t & 1) != 0;
             t = one ? (t >> 1) + 1 : t >> 1;
             one = odd;
@@ -206,7 +207,7 @@ internal static class WavPackEntropy
         }
         else
         {
-            int mid = (int)((uint)b * 2 + (uint)add + 1) >> 1;
+            int mid = (int)(((uint)b * 2 + (uint)add + 1) >> 1);
             while (add > c.ErrorLimit)
             {
                 if (next * 8L - valid >= end) return false;
@@ -217,7 +218,7 @@ internal static class WavPackEntropy
                     b = mid;
                 }
                 else add = mid - b - 1;
-                mid = (int)((uint)b * 2 + (uint)add + 1) >> 1;
+                mid = (int)(((uint)b * 2 + (uint)add + 1) >> 1);
             }
             ret = mid;
             if (valid < 8)

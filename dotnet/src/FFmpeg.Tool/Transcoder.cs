@@ -175,7 +175,7 @@ internal static class Transcoder
         }
         TryHeader(false);
 
-        while (demux.ReadFrame(pkt))
+        while (ReadFrame(demux, pkt))
         {
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }
@@ -214,6 +214,18 @@ internal static class Transcoder
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;
+    }
+
+    /// <summary>An error while demuxing ends the input like the end of the file (input_thread).</summary>
+    private static bool ReadFrame(Demuxer demux, Packet pkt)
+    {
+        try { return demux.ReadFrame(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error during demuxing: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
     }
 
     /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>
