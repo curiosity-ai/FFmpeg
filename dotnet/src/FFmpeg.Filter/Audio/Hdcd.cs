@@ -1,6 +1,7 @@
 // Port of libavfilter/af_hdcd.c (LGPL-2.1-or-later).
 // Copyright (c) 2010, Chris Moeller, All rights reserved; see the C file for the conditions of the decoder's original license.
 using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -309,6 +310,17 @@ public sealed class HdcdFilter : AudioFilter
         _errors += st.AlmostA + st.FailB;
     }
 
+    private static void Widen(ReadOnlySpan<byte> s, Span<int> d)
+    {
+        for (; s.Length >= 32 && d.Length >= 16; s = s[32..], d = d[16..])
+        {
+            var v = Vector256.Create(s).AsInt16();
+            Vector256.WidenLower(v).CopyTo(d);
+            Vector256.WidenUpper(v).CopyTo(d[8..]);
+        }
+        for (int i = 0; i < d.Length; i++) d[i] = BinaryPrimitives.ReadInt16LittleEndian(s[(2 * i)..]);
+    }
+
     protected override void OnFrame(int pad, Frame f)
     {
         int channels = f.ChannelLayout.Channels, n = f.SampleCount, total = n * channels, bytes = f.SampleFormat.BytesPerSample, shift = bytes == 2 ? 0 : 32 - _bits;
@@ -319,7 +331,8 @@ public sealed class HdcdFilter : AudioFilter
         {
             var d = f.AudioData(c);
             int step = planar ? channels : 1;
-            if (bytes == 2) for (int i = c, k = 0; i < total; i += step, k += 2) s[i] = BinaryPrimitives.ReadInt16LittleEndian(d[k..]);
+            if (bytes == 2 && step == 1) Widen(d, s);
+            else if (bytes == 2) for (int i = c, k = 0; i < total; i += step, k += 2) s[i] = BinaryPrimitives.ReadInt16LittleEndian(d[k..]);
             else for (int i = c, k = 0; i < total; i += step, k += 4) s[i] = BinaryPrimitives.ReadInt32LittleEndian(d[k..]) >> shift;
         }
         (_packets, _errors) = (0, 0);
@@ -335,8 +348,7 @@ public sealed class HdcdFilter : AudioFilter
         _sampleCount += total;
         var o = NewAudio(Out, n);
         o.CopyProps(f);
-        var dst = o.AudioData(0);
-        for (int i = 0; i < s.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(dst[(4 * i)..], s[i]);
+        Bytes.Write(s, o.AudioData(0));
         Graph.Recycle(f);
         Send(0, o);
     }
