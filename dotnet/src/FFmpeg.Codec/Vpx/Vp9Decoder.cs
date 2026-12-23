@@ -17,6 +17,7 @@ internal sealed partial class Vp9Decoder : Decoder
     public Vp9Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         if (options.FrameThreads && options.Threads > 1) StartJobs(options.Threads);
+        else if (options.SliceThreads && options.Threads > 1) StartSlices(options.Threads);
     }
 
     private const int SyncCode = 0x498342;
@@ -129,7 +130,7 @@ internal sealed partial class Vp9Decoder : Decoder
     private readonly byte[][] _intraPred = [[], [], []];
 
     private readonly VpxRacBuffer _racBuffer = new();
-    private readonly VpxRac[] _tileRac = new VpxRac[64];
+    private readonly VpxRac[] _tileRac = new VpxRac[4 * 64];
     private readonly Vp9Mc _mc = new();
     private readonly Vp9Intra _intra = new();
     private readonly Vp9Itxfm _itxfm = new();
@@ -148,7 +149,11 @@ internal sealed partial class Vp9Decoder : Decoder
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) ResetState();
+        if (disposing)
+        {
+            _sliceThreads?.Dispose();
+            ResetState();
+        }
         base.Dispose(disposing);
     }
 
@@ -307,13 +312,7 @@ internal sealed partial class Vp9Decoder : Decoder
         if (_refMvPair is null || _refMvPair.Frame.Width != _w || _refMvPair.Frame.Height != _h2) _refSegMap = null;
         for (int i = 0; i < 8; i++) _nextRefs[i] = (_h.RefreshRefMask >> i & 1) != 0 ? _cur : _refs[i];
 
-        _abovePartition.AsSpan().Clear();
-        _aboveSkip.AsSpan().Clear();
-        _aboveMode.AsSpan().Fill((byte)(_intraFrame ? Vp9Intra.Dc : NearestMv));
-        _aboveYNnz.AsSpan().Clear();
-        _aboveUvNnz[0].AsSpan().Clear();
-        _aboveUvNnz[1].AsSpan().Clear();
-        _aboveSegPred.AsSpan().Clear();
+        ClearAbove();
         if (_h.RefreshCtx && _h.ParallelMode)
         {
             var dst = _ctxCoef[_h.FrameCtxId];
@@ -337,6 +336,17 @@ internal sealed partial class Vp9Decoder : Decoder
         if (_work is not null) QueueWork();
         _nextRefs.CopyTo(_refs, 0);
         if (!_h.Invisible) Show(_cur, packet, pts);
+    }
+
+    private void ClearAbove()
+    {
+        _abovePartition.AsSpan().Clear();
+        _aboveSkip.AsSpan().Clear();
+        _aboveMode.AsSpan().Fill((byte)(_intraFrame ? Vp9Intra.Dc : NearestMv));
+        _aboveYNnz.AsSpan().Clear();
+        _aboveUvNnz[0].AsSpan().Clear();
+        _aboveUvNnz[1].AsSpan().Clear();
+        _aboveSegPred.AsSpan().Clear();
     }
 
     /// <summary>The part of cbs_vp9_split_fragment that rejects frames that end like a superframe.</summary>
@@ -372,45 +382,29 @@ internal sealed partial class Vp9Decoder : Decoder
             else SetupPlanes(_refs[_h.RefIdx[0]], _refs[_h.RefIdx[1]], _refs[_h.RefIdx[2]]);
         }
         int tileCols = 1 << _h.Log2TileCols, tileRows = 1 << _h.Log2TileRows;
+        int first = _racBuffer.Used;
+        if (_sliceThreads is not null && ReadTileSizes(data, pos, end, tileRows, tileCols))
+        {
+            if (TryDecodeTiles()) return;
+            // the same again from the start, one after the other
+            _cur!.SegMap.AsSpan().Clear();
+            _cur.Mv.AsSpan().Clear();
+            _counts.AsSpan(_intraFrame ? Vp9Tables.CCoef : 0).Clear();
+            ClearAbove();
+        }
+        _racBuffer.Rewind(first);
+        _lfBase = 0;
         for (int tileRow = 0; tileRow < tileRows; tileRow++)
         {
             var (rowStart, rowEnd) = TileOffset(tileRow, _h.Log2TileRows, _sbRows);
-            for (int i = 0; i < tileCols; i++)
-            {
-                long n;
-                if (i == tileCols - 1 && tileRow == tileRows - 1) n = end - pos;
-                else
-                {
-                    if (end - pos < 4) throw FFmpegException.InvalidData("tile size missing");
-                    n = BinaryPrimitives.ReadUInt32BigEndian(data[pos..]);
-                    pos += 4;
-                }
-                if (n > end - pos) throw FFmpegException.InvalidData("tile exceeds the packet");
-                _tileRac[i] = _racBuffer.Add(data, pos, (int)n);
-                if (_tileRac[i].GetBranchy(128)) throw FFmpegException.InvalidData("tile marker bit set");
-                pos += (int)n;
-            }
-
+            for (int i = 0; i < tileCols; i++) pos = StartTile(data, pos, end, i, i == tileCols - 1 && tileRow == tileRows - 1);
             for (int row = rowStart; row < rowEnd; row += 8)
             {
                 if (_work is null) Array.Clear(_lfMask);
                 for (int i = 0; i < tileCols; i++)
                 {
                     var (colStart, colEnd) = TileOffset(i, _h.Log2TileCols, _sbCols);
-                    _tileColStart = colStart;
-                    Array.Clear(_leftPartition);
-                    Array.Clear(_leftSkip);
-                    Array.Fill(_leftMode, (byte)(_intraFrame ? Vp9Intra.Dc : NearestMv));
-                    Array.Clear(_leftYNnz);
-                    Array.Clear(_leftUvNnz[0]);
-                    Array.Clear(_leftUvNnz[1]);
-                    Array.Clear(_leftSegPred);
-                    ref var c = ref _tileRac[i];
-                    for (int col = colStart; col < colEnd; col += 8)
-                    {
-                        if (c.IsEnd()) throw FFmpegException.InvalidData("tile data ended");
-                        DecodeSb<P>(ref c, row, col, 0);
-                    }
+                    DecodeTileRow<P>(ref _tileRac[i], row, colStart, colEnd);
                 }
                 if (_work is null) EndSbRow<P>(row);
                 else _work.RowEnd[row >> 3] = _work.Count;
@@ -418,21 +412,70 @@ internal sealed partial class Vp9Decoder : Decoder
         }
     }
 
+    /// <summary>Reads the size of a tile; returns the position of the next one.</summary>
+    private int StartTile(ReadOnlySpan<byte> data, int pos, int end, int index, bool last)
+    {
+        long n;
+        if (last) n = end - pos;
+        else
+        {
+            if (end - pos < 4) throw FFmpegException.InvalidData("tile size missing");
+            n = BinaryPrimitives.ReadUInt32BigEndian(data[pos..]);
+            pos += 4;
+        }
+        if (n > end - pos) throw FFmpegException.InvalidData("tile exceeds the packet");
+        _tileRac[index] = _racBuffer.Add(data, pos, (int)n);
+        if (_tileRac[index].GetBranchy(128)) throw FFmpegException.InvalidData("tile marker bit set");
+        return pos + (int)n;
+    }
+
+    /// <summary>All tiles of the frame at once; false if one is damaged.</summary>
+    private bool ReadTileSizes(ReadOnlySpan<byte> data, int pos, int end, int tileRows, int tileCols)
+    {
+        try
+        {
+            for (int i = 0; i < tileRows * tileCols; i++) pos = StartTile(data, pos, end, i, i == tileRows * tileCols - 1);
+            return true;
+        }
+        catch (FFmpegException) { return false; }
+    }
+
+    /// <summary>A row of superblocks in one tile.</summary>
+    private void DecodeTileRow<P>(ref VpxRac c, int row, int colStart, int colEnd) where P : struct, IPixel
+    {
+        _tileColStart = colStart;
+        Array.Clear(_leftPartition);
+        Array.Clear(_leftSkip);
+        Array.Fill(_leftMode, (byte)(_intraFrame ? Vp9Intra.Dc : NearestMv));
+        Array.Clear(_leftYNnz);
+        Array.Clear(_leftUvNnz[0]);
+        Array.Clear(_leftUvNnz[1]);
+        Array.Clear(_leftSegPred);
+        for (int col = colStart; col < colEnd; col += 8)
+        {
+            if (c.IsEnd()) throw FFmpegException.InvalidData("tile data ended");
+            DecodeSb<P>(ref c, row, col, 0);
+        }
+    }
+
     /// <summary>What follows the reconstruction of a row of superblocks.</summary>
     private void EndSbRow<P>(int row) where P : struct, IPixel
     {
-        if (row + 8 < _rows)
-        {
-            // the last row before the loop filter, for the intra prediction of the next superblock row
-            for (int p = 0; p < 3; p++)
-            {
-                int ssH = p == 0 ? 0 : _h.SsH, ssV = p == 0 ? 0 : _h.SsV;
-                int o = _origin[p] + (((row + 8) * 8 >> ssV) - 1) * _stride[p];
-                _buf[p].AsSpan(o, 8 * _cols * P.Size >> ssH).CopyTo(_intraPred[p]);
-            }
-        }
+        SaveIntraRow<P>(row, 0, _cols);
         if (_h.FilterLevel != 0)
             for (int col = 0; col < _cols; col += 8) FilterSb<P>(row, col);
+    }
+
+    /// <summary>Keeps the last sample row before the loop filter for the intra prediction of the next superblock row.</summary>
+    private void SaveIntraRow<P>(int row, int colStart, int colEnd) where P : struct, IPixel
+    {
+        if (row + 8 >= _rows) return;
+        for (int p = 0; p < 3; p++)
+        {
+            int ssH = p == 0 ? 0 : _h.SsH, ssV = p == 0 ? 0 : _h.SsV, from = 8 * colStart * P.Size >> ssH, to = 8 * colEnd * P.Size >> ssH;
+            int o = _origin[p] + (((row + 8) * 8 >> ssV) - 1) * _stride[p];
+            _buf[p].AsSpan(o + from, to - from).CopyTo(_intraPred[p].AsSpan(from));
+        }
     }
 
     private void DecodeSb<P>(ref VpxRac c, int row, int col, int bl) where P : struct, IPixel

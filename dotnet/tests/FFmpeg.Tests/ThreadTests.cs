@@ -39,6 +39,11 @@ public class ThreadTests
         "utvideo" => Lavfi("b.avi", "-pix_fmt yuv422p -c:v utvideo"),
         "magicyuv" => Lavfi("c.avi", "-pix_fmt yuv422p -c:v magicyuv"),
         "mpeg4" => Lavfi("d.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2"), // no threads: the option must be harmless
+        "mpeg2" => Lavfi("a.m2v", "-pix_fmt yuv420p -c:v mpeg2video -bf 2 -b:v 3M"),
+        "mpeg2-422" => Lavfi("b.m2v", "-pix_fmt yuv422p -c:v mpeg2video -bf 2 -b:v 9M -flags +ildct+ilme"),
+        "mpeg1" => Lavfi("a.m1v", "-pix_fmt yuv420p -c:v mpeg1video -bf 2 -slices 5 -b:v 3M"),
+        "mjpeg" => Lavfi("e.avi", "-pix_fmt yuvj420p -c:v mjpeg -q:v 3 -huffman default"),
+        "mjpeg-tables" => Lavfi("f.avi", "-pix_fmt yuvj422p -c:v mjpeg -q:v 5 -huffman optimal"), // each packet has its own
         _ => Fate(name),
     };
 
@@ -69,6 +74,36 @@ public class ThreadTests
     [InlineData("utvideo")]
     [InlineData("magicyuv")]
     [InlineData("mpeg4")]
+    [InlineData("mpeg1")]
+    [InlineData("mpeg2")]
+    [InlineData("mpeg2-422")]
+    [InlineData("mpeg2/mpeg2_field_encoding.ts")]
+    [InlineData("mpeg2/hhi_burst_422_short.bits")]
+    [InlineData("mpeg2/sony-ct3.bs")]
+    [InlineData("mjpeg")]
+    [InlineData("mjpeg-tables")]
+    [InlineData("mjpeg/mjpeg_field_order.avi")]
+    [InlineData("aic/small_apple_intermediate_codec.mov")]
+    [InlineData("apv/profile_422-10.apv")]
+    [InlineData("canopus/hqx422.avi")]
+    [InlineData("cllc/sample-cllc-rgb.avi")]
+    [InlineData("dxtory/dxtory_mic.avi")]
+    [InlineData("dxv/dxv3-hqwa.mov")]
+    [InlineData("fraps/fraps-v5-bouncing-balls-partial.avi")]
+    [InlineData("fraps/psclient-partial.avi")]
+    [InlineData("hap/hapy-12-chunks.mov")]
+    [InlineData("mimic/mimic2-womanloveffmpeg.cam")] // has frame threads in C, but not here
+    [InlineData("notchlc/alpha-ramp.mov")]
+    [InlineData("pixlet/pixlet_rgb.mov")]
+    [InlineData("psx-str/abc000_cut.str")]
+    [InlineData("vble/flowers-partial-2MB.avi")]
+    [InlineData("vvc-conformance/WPP_A_3.bit")]
+    [InlineData("vvc-conformance/TILE_A_2.bit")]
+    [InlineData("vvc-conformance/SLICES_A_3.bit")]
+    [InlineData("vvc-conformance/IBC_B_Tencent_2.bit")]
+    [InlineData("vvc-conformance/CodingToolsSets_A_2.bit")]
+    [InlineData("vvc-conformance/SCALING_A_1.bit")]
+    [InlineData("vvc-conformance/RAP_A_1.bit")]
     public void SameAsReference(string name)
     {
         string f = Sample(name);
@@ -182,10 +217,19 @@ public class ThreadTests
     [InlineData("hevc-wpp", Slice4, false, "-threads 5 -thread_type slice")]
     [InlineData("hevc-conformance/TILES_A_Cisco_2.bit", Slice4, false, Frame3)]
     [InlineData("vp9", Frame3, true)]
+    [InlineData("vp9", Slice4, true)]
+    [InlineData("vvc-conformance/WPP_A_3.bit", "-threads 4", true)]
+    [InlineData("vvc-conformance/TILE_A_2.bit", "-threads 4", true)]
+    [InlineData("vvc-conformance/CodingToolsSets_A_2.bit", "-threads 4", true)]
     [InlineData("vp8", Frame3, false, "-threads 2")]
     [InlineData("ffv1", Slice4, true)]
     [InlineData("prores", Frame3, true)]
     [InlineData("utvideo", Frame3, true)]
+    [InlineData("mpeg1", Slice4, true)]
+    [InlineData("mpeg2", Slice4, true)]
+    [InlineData("mpeg2-422", Slice4, true)]
+    [InlineData("mpeg2/mpeg2_field_encoding.ts", Slice4, true)]
+    [InlineData("mjpeg", Frame3, true)]
     public void Damaged(string name, string threads, bool pixels, string? other = null)
     {
         var packets = Packets(Sample(name), out var par);
@@ -325,6 +369,36 @@ public class ThreadTests
         Assert.True(exploding > normal, $"{exploding} errors with explode, {normal} without");
     }
 
+    /// <summary>MJPEG packets that use tables of the packets before.</summary>
+    [Fact]
+    public void MjpegState()
+    {
+        var a = Packets(Sample("mjpeg"), out var par);
+        var b = Packets(Sample("mjpeg-tables"), out _);
+        // without DHT segments the last tables stay valid; here they come from a packet with other ones
+        var bare = a.Select(static p =>
+        {
+            var o = new List<byte>(p);
+            for (int i = 2; i + 4 < o.Count && o[i] == 0xFF && o[i + 1] != 0xDA;)
+            {
+                int n = 2 + (o[i + 2] << 8 | o[i + 3]);
+                if (o[i + 1] == 0xC4) o.RemoveRange(i, n); else i += n;
+            }
+            return o.ToArray();
+        }).ToList();
+        foreach (var packets in (List<byte[]>[])[bare, [.. a[..9], .. b[..5], .. bare[5..12], .. a[3..9]], [.. b[..1], .. bare[..9]]])
+        {
+            var expected = Decode(par, packets, "");
+            Assert.True(expected.Frames.Count > 8);
+            foreach (string threads in (string[])[Frame3, "-threads 4"])
+            {
+                var actual = Timed(() => Decode(par, packets, threads));
+                Assert.Equal(expected.Frames, actual.Frames);
+                Assert.Equal(expected.Errors, actual.Errors);
+            }
+        }
+    }
+
     /// <summary>Repeated runs, to give races a chance.</summary>
     [Theory]
     [InlineData("h264", "-threads 4")]
@@ -333,8 +407,13 @@ public class ThreadTests
     [InlineData("hevc-wpp", "-threads 4")]
     [InlineData("hevc-wpp", Slice4)]
     [InlineData("vp9", "-threads 4")]
+    [InlineData("vp9", Slice4)]
+    [InlineData("vvc-conformance/WPP_A_3.bit", "-threads 4")]
+    [InlineData("vvc-conformance/TILE_A_2.bit", "-threads 4")]
     [InlineData("vp8", "-threads 4")]
     [InlineData("ffv1", "-threads 4")]
+    [InlineData("mpeg2", "-threads 4")]
+    [InlineData("mjpeg", "-threads 4")]
     public void Repeated(string name, string threads)
     {
         var packets = Packets(Sample(name), out var par);
@@ -392,9 +471,14 @@ public class ThreadTests
     [InlineData("hevc", Frame3)]
     [InlineData("hevc-wpp", Slice4)]
     [InlineData("vp9", Frame3)]
+    [InlineData("vp9", Slice4)]
+    [InlineData("vvc-conformance/WPP_A_3.bit", "-threads 4")]
     [InlineData("vp8", Frame3)]
     [InlineData("prores", Frame3)]
     [InlineData("ffv1", Slice4)]
+    [InlineData("mpeg2", Slice4)]
+    [InlineData("mjpeg", Frame3)]
+    [InlineData("mjpeg-tables", Frame3)]
     public void FlushAndEarlyDispose(string name, string threads)
     {
         var packets = Packets(Sample(name), out var par);

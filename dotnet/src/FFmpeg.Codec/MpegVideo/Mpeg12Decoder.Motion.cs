@@ -174,7 +174,11 @@ internal sealed partial class Mpeg12Decoder
         int dxy = (my & 1) << 1 | mx & 1;
         int srcX = _mbX * 16 + (mx >> 1), srcY = (mbY << (4 - half)) + (my >> 1);
         if ((uint)srcX >= (uint)Math.Max(_mbWidth * 16 - (mx & 1) - 15, 0) ||
-            (uint)srcY >= (uint)Math.Max((_vEdgePos >> fieldBased) - (my & 1) - h + 1, 0)) return; // vector out of the picture
+            (uint)srcY >= (uint)Math.Max((_vEdgePos >> fieldBased) - (my & 1) - h + 1, 0)) // vector out of the picture
+        {
+            if (_recording) SaveMacroblock();
+            return;
+        }
 
         int uvDxy, uvX, uvY, uvH = h >> _chromaYShift;
         if (_chromaXShift != 0)

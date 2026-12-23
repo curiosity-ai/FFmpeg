@@ -280,6 +280,8 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.
     /// </summary>
     public bool IndependentFrames { get; init; }
+    /// <summary>With <see cref="IndependentFrames"/>, for codecs that may need the packet before after all.</summary>
+    internal Func<CodecParameters, Threading.IPacketAnalyzer>? Analyzer { get; init; }
 }
 
 /// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>
