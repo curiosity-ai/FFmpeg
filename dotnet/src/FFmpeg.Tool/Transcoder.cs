@@ -21,6 +21,7 @@ internal static class Transcoder
         /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
         public bool TsUnreliable;
         public InputTimestamps? Times;
+        public InputVideo? Video;
         private long _lastPts = FFConst.NoPts, _lastDuration;
 
         /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
@@ -157,7 +158,11 @@ internal static class Transcoder
             {
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
-                if (frame.IsVideo) t.FixVideoTimestamp(frame);
+                if (frame.IsVideo)
+                {
+                    t.FixVideoTimestamp(frame);
+                    t.Video!.Process(frame);
+                }
                 EnsureOutput(t, frame);
                 if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
@@ -171,6 +176,7 @@ internal static class Transcoder
         foreach (var t in tracks)
         {
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
+            if (t.In.Par.CodecType == MediaType.Video) t.Video = new(t.In);
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
             t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;
