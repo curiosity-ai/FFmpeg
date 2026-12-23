@@ -22,6 +22,7 @@ internal static class Transcoder
         public bool TsUnreliable;
         public InputTimestamps? Times;
         private long _lastPts = FFConst.NoPts, _lastDuration;
+        public long LastDuration => _lastDuration;
 
         /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
         public void FixVideoTimestamp(Frame f)
@@ -81,18 +82,24 @@ internal static class Transcoder
             }
             else
             {
-                if (f is null) return; // never produced a frame
+                if (f is null && t.Converter is null) return; // never produced a frame
                 CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
+                if (t.Converter is null)
+                {
+                    t.Converter = FrameConverter.Create(o, enc, f!, t.In, t.Decoder!.Par);
+                    t.Converter.TimeBase = t.EncTimeBase = t.In.TimeBase;
+                    if (f!.IsVideo) return; // opened with the first filtered frame
+                }
+                else if (f is not null) t.Converter.UpdateVideoParameters(f);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
+                tb = t.EncTimeBase;
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata };
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.Converter is not null && par.CodecType == MediaType.Video ? t.Converter.OutputParameters.FrameRate : t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata };
         }
 
         void TryHeader(bool force)
@@ -153,16 +160,25 @@ internal static class Transcoder
         {
             while (t.Decoder!.TryReceive(frame))
             {
+                if (frame.IsVideo) t.FixVideoTimestamp(frame);
+                if (t.Converter is null) EnsureOutput(t, frame);
+                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
+                t.Converter!.Send(frame, t.LastDuration);
+                DrainConverter(t);
+            }
+        }
+
+        void DrainConverter(Track t)
+        {
+            while (t.Converter!.TryReceive(frame))
+            {
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
-                if (frame.IsVideo) t.FixVideoTimestamp(frame);
-                EnsureOutput(t, frame);
-                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
-                t.Converter!.Send(frame);
-                while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
-                frame.Unref();
+                if (t.Encoder is null) EnsureOutput(t, frame);
+                t.Encoder!.Send(frame);
                 DrainEncoder(t);
             }
+            frame.Unref();
         }
 
         int errors = 0;
@@ -199,12 +215,11 @@ internal static class Transcoder
             try { t.Decoder.SendEof(); }
             catch (FFmpegException e) { errors++; Log.Error($"Error while flushing stream #{t.In.Index}: {e.Message}"); }
             DrainDecoder(t);
-            if (t.Encoder is null) continue;
-            t.Converter!.SendEof();
-            while (t.Converter.TryReceive(frame)) t.Encoder.Send(frame);
-            frame.Unref();
-            DrainEncoder(t);
-            t.Encoder.SendEof();
+            if (t.Converter is null) continue;
+            t.Converter.SendEof();
+            DrainConverter(t);
+            if (t.Encoder is null) EnsureOutput(t, null); // no filtered frames: initialise anyway
+            t.Encoder!.SendEof();
             DrainEncoder(t);
         }
         TryHeader(true);

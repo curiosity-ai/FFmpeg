@@ -1,0 +1,494 @@
+// Port of libavfilter/graphparser.c and the format negotiation of libavfilter/avfiltergraph.c (LGPL-2.1-or-later).
+using System.Numerics;
+using FFmpeg.SwScale;
+using FFmpeg.Util;
+
+namespace FFmpeg.Filter;
+
+/// <summary>AVFilterGraph: parses a description, negotiates formats and runs frames through the filters.</summary>
+public sealed class FilterGraph : IDisposable
+{
+    private readonly List<Filter> _filters = [];
+    private readonly Stack<Frame> _free = new();
+    private readonly List<BufferSource> _inputs = [];
+    private readonly List<BufferSink> _outputs = [];
+    private readonly List<(Filter F, int Pad, string? Label)> _openInputs = [], _openOutputs = [];
+    private int _autoCount;
+
+    /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
+    public string ScaleOptions { get; set; } = "flags=bicubic";
+    public string ResampleOptions { get; set; } = "";
+    public IReadOnlyList<BufferSink> Sinks => _outputs;
+    public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenInputs => _openInputs;
+    public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenOutputs => _openOutputs;
+
+    internal Frame NewFrame() => _free.TryPop(out var f) ? f : new Frame();
+    internal void Recycle(Frame f)
+    {
+        f.Unref();
+        if (_free.Count < 64) _free.Push(f);
+    }
+
+    // ----- construction -----
+
+    public Filter Create(string name, string args = "", string? instance = null)
+    {
+        var f = FilterRegistry.Create(name);
+        f.Graph = this;
+        f.Instance = instance ?? name;
+        if (name == "scale" && ScaleOptions.Length > 0) f.Options.Parse(name, ScaleOptions);
+        string? enable = null;
+        if (args.Length > 0) ParseArgs(f, args, ref enable);
+        f.Init();
+        if (enable is not null) f.ParseEnable(enable);
+        (f.Inputs, f.Outputs) = (new Link?[f.InputTypes.Length], new Link?[f.OutputTypes.Length]);
+        _filters.Add(f);
+        return f;
+    }
+
+    private static void ParseArgs(Filter f, string args, ref string? enable)
+    {
+        f.Options.Parse(f.Name, args);
+        enable = f.Options.Get("enable");
+    }
+
+    public static void Connect(Filter src, int srcPad, Filter dst, int dstPad)
+    {
+        if (src.OutputTypes[srcPad] != dst.InputTypes[dstPad]) throw FFmpegException.InvalidArgument($"Media type mismatch between the '{src.Name}' filter output pad {srcPad} and the '{dst.Name}' filter input pad {dstPad}");
+        var l = new Link { Src = src, SrcPad = srcPad, Dst = dst, DstPad = dstPad, Type = src.OutputTypes[srcPad] };
+        src.Outputs[srcPad] = l;
+        dst.Inputs[dstPad] = l;
+    }
+
+    private sealed record Node(Filter Filter, List<string> In, List<string> Out);
+
+    /// <summary>avfilter_graph_segment_parse and friends. Unconnected pads end up in OpenInputs / OpenOutputs.</summary>
+    public void Parse(string s)
+    {
+        const string blanks = " \n\t\r";
+        int p = 0;
+        void Skip() { while (p < s.Length && blanks.Contains(s[p])) p++; }
+        List<string> Labels()
+        {
+            var r = new List<string>();
+            while (p < s.Length && s[p] == '[')
+            {
+                p++;
+                var n = FilterOptions.GetToken(s, ref p, "]");
+                if (n.Length == 0) throw FFmpegException.InvalidArgument($"Bad (empty?) label found in the filter graph '{s}'");
+                if (p >= s.Length) throw FFmpegException.InvalidArgument($"Mismatched '[' found in the filter graph '{s}'");
+                p++;
+                r.Add(n);
+                Skip();
+            }
+            return r;
+        }
+
+        Skip();
+        if (s.AsSpan(p).StartsWith("sws_flags="))
+        {
+            int e = s.IndexOf(';', p);
+            if (e < 0) throw FFmpegException.InvalidArgument("sws_flags not terminated with ';'");
+            ScaleOptions = s[(p + 4)..e];
+            p = e + 1;
+            Skip();
+        }
+
+        var chains = new List<List<Node>>();
+        int count = 0;
+        while (p < s.Length)
+        {
+            var chain = new List<Node>();
+            while (p < s.Length)
+            {
+                var inputs = Labels();
+                var name = FilterOptions.GetToken(s, ref p, "=,;[");
+                string? inst = null;
+                if (name.IndexOf('@') is >= 0 and var at) (name, inst) = (name[..at], name);
+                string args = "";
+                if (p < s.Length && s[p] == '=')
+                {
+                    p++;
+                    args = FilterOptions.GetToken(s, ref p, "[],;");
+                }
+                var outputs = Labels();
+                Skip();
+                var f = Create(name, args, inst ?? $"Parsed_{name}_{count}");
+                count++;
+                chain.Add(new(f, inputs, outputs));
+                if (p >= s.Length) break;
+                char c = s[p];
+                if (c is not (',' or ';')) throw FFmpegException.InvalidArgument($"Trailing garbage after a filter: {s[p..]}");
+                p++;
+                Skip();
+                if (c == ';') break;
+            }
+            chains.Add(chain);
+        }
+        if (chains.Count == 0) throw FFmpegException.InvalidArgument("No filters specified in the graph description");
+        LinkAll(chains);
+    }
+
+    private void LinkAll(List<List<Node>> chains)
+    {
+        for (int ci = 0; ci < chains.Count; ci++)
+            for (int fi = 0; fi < chains[ci].Count; fi++)
+            {
+                var n = chains[ci][fi];
+                var f = n.Filter;
+                if (f.Inputs.Length < n.In.Count) throw FFmpegException.InvalidArgument($"More input link labels specified for filter '{f.Name}' than it has inputs: {n.In.Count} > {f.Inputs.Length}");
+                if (f.Outputs.Length < n.Out.Count) throw FFmpegException.InvalidArgument($"More output link labels specified for filter '{f.Name}' than it has outputs: {n.Out.Count} > {f.Outputs.Length}");
+                for (int i = 0; i < f.Inputs.Length; i++)
+                {
+                    if (f.Inputs[i] is not null) continue;
+                    string? label = i < n.In.Count ? n.In[i] : null;
+                    if (label is not null && Find(chains, label, true, ci, fi) is { } o) Connect(o.F, o.Pad, f, i);
+                    else _openInputs.Add((f, i, label));
+                }
+                for (int i = 0; i < f.Outputs.Length; i++)
+                {
+                    if (f.Outputs[i] is not null) continue;
+                    string? label = i < n.Out.Count ? n.Out[i] : null;
+                    if (label is not null)
+                    {
+                        if (Find(chains, label, false, ci, fi) is { } d) Connect(f, i, d.F, d.Pad);
+                        else _openOutputs.Add((f, i, label));
+                        continue;
+                    }
+                    bool done = false;
+                    if (fi + 1 < chains[ci].Count)
+                    {
+                        var next = chains[ci][fi + 1];
+                        for (int j = 0; j < next.Filter.Inputs.Length && !done; j++)
+                            if (next.Filter.Inputs[j] is null && j >= next.In.Count)
+                            {
+                                Connect(f, i, next.Filter, j);
+                                done = true;
+                            }
+                    }
+                    if (!done) _openOutputs.Add((f, i, null));
+                }
+            }
+    }
+
+    private static (Filter F, int Pad)? Find(List<List<Node>> chains, string label, bool output, int ci, int fi)
+    {
+        for (; ci < chains.Count; ci++, fi = 0)
+            for (; fi < chains[ci].Count; fi++)
+            {
+                var n = chains[ci][fi];
+                var names = output ? n.Out : n.In;
+                var links = output ? n.Filter.Outputs : n.Filter.Inputs;
+                for (int i = 0; i < Math.Min(names.Count, links.Length); i++) if (links[i] is null && names[i] == label) return (n.Filter, i);
+            }
+        return null;
+    }
+
+    /// <summary>Adds a buffer source and connects it to an open input.</summary>
+    public BufferSource AddInput(BufferSource src, Filter dst, int pad)
+    {
+        src.Graph = this;
+        src.Options = new("");
+        (src.Name, src.Instance) = ("buffer", "in");
+        src.Outputs = new Link?[1];
+        _filters.Add(src);
+        Connect(src, 0, dst, pad);
+        _inputs.Add(src);
+        return src;
+    }
+
+    /// <summary>Adds a sink and connects it to an output pad.</summary>
+    public BufferSink AddOutput(Filter src, int pad)
+    {
+        var s = new BufferSink(src.OutputTypes[pad]) { Graph = this, Options = new(""), Name = "buffersink", Instance = "out" };
+        s.Inputs = new Link?[1];
+        _filters.Add(s);
+        Connect(src, pad, s, 0);
+        _outputs.Add(s);
+        return s;
+    }
+
+    // ----- negotiation -----
+
+    private static void Query(Filter f)
+    {
+        f.QueryFormats();
+        var type = f.Inputs.Length > 0 ? f.Inputs[0]!.Type : f.Outputs.Length > 0 ? f.Outputs[0]!.Type : MediaType.Video;
+        f.SetCommon(type == MediaType.Video ? ValueSet<int>.Of(FormatLists.AllPixelFormats) : ValueSet<int>.Of(FormatLists.AllSampleFormats), static (l, s) => l.Formats ??= s);
+        f.SetCommon(ValueSet<int>.Of(FormatLists.AllColorSpaces), static (l, s) => l.ColorSpaces ??= s);
+        f.SetCommon(ValueSet<int>.Of(FormatLists.AllColorRanges), static (l, s) => l.ColorRanges ??= s);
+        f.SetCommon(ValueSet<int>.Of(FormatLists.AllChromaLocations), static (l, s) => l.ChromaLocations ??= s);
+        f.SetCommon(ValueSet<int>.All, static (l, s) => l.SampleRates ??= s);
+        f.SetCommon(ValueSet<ChannelLayout>.All, static (l, s) => l.Layouts ??= s);
+    }
+
+    private static bool TryMergeAll(Link l, bool apply)
+    {
+        var (a, b) = (l.Out, l.In);
+        bool video = l.Type == MediaType.Video;
+        if (!apply)
+            return video
+                ? FormatLists.CanMergePixelFormats(a.Formats!, b.Formats!) && ValueSet<int>.Intersects(a.ColorSpaces!, b.ColorSpaces!) &&
+                  ValueSet<int>.Intersects(a.ColorRanges!, b.ColorRanges!) && ValueSet<int>.Intersects(a.ChromaLocations!, b.ChromaLocations!)
+                : ValueSet<int>.Intersects(a.Formats!, b.Formats!) && ValueSet<int>.Intersects(a.SampleRates!, b.SampleRates!) && ValueSet<ChannelLayout>.Intersects(a.Layouts!, b.Layouts!);
+        bool ok = ValueSet<int>.Merge(a.Formats!, b.Formats!);
+        if (video) ok = ok && ValueSet<int>.Merge(a.ColorSpaces!, b.ColorSpaces!) && ValueSet<int>.Merge(a.ColorRanges!, b.ColorRanges!) && ValueSet<int>.Merge(a.ChromaLocations!, b.ChromaLocations!);
+        else ok = ok && ValueSet<int>.Merge(a.SampleRates!, b.SampleRates!) && ValueSet<ChannelLayout>.Merge(a.Layouts!, b.Layouts!);
+        return ok;
+    }
+
+    private void Negotiate()
+    {
+        foreach (var f in _filters) Query(f);
+        // merge link by link in filter order, inserting converters where the lists have nothing in common
+        for (int i = 0; i < _filters.Count; i++)
+            for (int j = 0; j < _filters[i].Inputs.Length; j++)
+            {
+                var l = _filters[i].Inputs[j]!;
+                if (TryMergeAll(l, false))
+                {
+                    if (!TryMergeAll(l, true)) throw Impossible(l);
+                    continue;
+                }
+                var conv = l.Type == MediaType.Video ? Create("scale", "", $"auto_scale_{_autoCount++}") : Create("aresample", ResampleOptions, $"auto_aresample_{_autoCount++}");
+                var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
+                int dstPad = l.DstPad;
+                Connect(src, l.SrcPad, conv, 0);
+                Connect(conv, 0, dst, dstPad);
+                Copy(srcOut, conv.Inputs[0]!.Out);
+                Copy(dstIn, conv.Outputs[0]!.In);
+                Query(conv);
+                foreach (var c in (ReadOnlySpan<Link>)[conv.Inputs[0]!, conv.Outputs[0]!])
+                    if (!TryMergeAll(c, false) || !TryMergeAll(c, true)) throw Impossible(l);
+            }
+    }
+
+    private static FFmpegException Impossible(Link l) => FFmpegException.NotSupported($"Impossible to convert between the formats supported by the filter '{l.Src.Instance}' and the filter '{l.Dst.Instance}'");
+
+    private static void Copy(LinkFormats a, LinkFormats b)
+    {
+        (b.Formats, b.ColorSpaces, b.ColorRanges, b.ChromaLocations) = (a.Formats, a.ColorSpaces, a.ColorRanges, a.ChromaLocations);
+        (b.SampleRates, b.Layouts) = (a.SampleRates, a.Layouts);
+    }
+
+    private void ReduceFormats()
+    {
+        bool again;
+        do
+        {
+            again = false;
+            foreach (var f in _filters)
+            {
+                again |= Reduce(f, static l => l.Formats);
+                again |= Reduce(f, static l => l.SampleRates);
+                again |= Reduce(f, static l => l.ColorSpaces);
+                again |= Reduce(f, static l => l.ColorRanges);
+                again |= Reduce(f, static l => l.ChromaLocations);
+                again |= Reduce(f, static l => l.Layouts);
+            }
+        } while (again);
+    }
+
+    private static bool Reduce<T>(Filter f, Func<LinkFormats, ValueSet<T>?> get) where T : IEquatable<T>
+    {
+        bool any = false;
+        foreach (var i in f.Inputs)
+        {
+            if (get(i!.In)!.Items is not [var v]) continue;
+            foreach (var o in f.Outputs) if (o!.Type == i.Type) any |= get(o.Out)!.Reduce(v);
+        }
+        return any;
+    }
+
+    private static void Prefer<T>(ValueSet<T> s, T v) where T : IEquatable<T>
+    {
+        var l = s.Items!;
+        int i = l.IndexOf(v);
+        (l[0], l[i]) = (l[i], l[0]);
+    }
+
+    /// <summary>swap_sample_fmts, swap_samplerates and swap_channel_layouts.</summary>
+    private void SwapAudio()
+    {
+        foreach (var f in _filters)
+            if (Array.Find(f.Inputs, static l => l!.Type == MediaType.Audio && l.In.Formats!.IsSingle) is { } a)
+                foreach (var o in f.Outputs)
+                    if (o!.Type == MediaType.Audio && o.Out.Formats!.Items is { Count: > 1 } l)
+                        Prefer(o.Out.Formats, (int)AudioChoice.Format((SampleFormat)a.In.Formats!.Items![0], [.. l.Select(static x => (SampleFormat)x)]));
+        foreach (var f in _filters)
+            if (Array.Find(f.Inputs, static l => l!.Type == MediaType.Audio && l.In.SampleRates!.IsSingle) is { } a)
+                foreach (var o in f.Outputs)
+                    if (o!.Type == MediaType.Audio && o.Out.SampleRates!.Items is { Count: > 1 } l)
+                    {
+                        int r = a.In.SampleRates!.Items![0];
+                        Prefer(o.Out.SampleRates, l.MinBy(x => Math.Abs(x - r)));
+                    }
+        foreach (var f in _filters)
+            if (Array.Find(f.Inputs, static l => l!.Type == MediaType.Audio && l.In.Layouts!.IsSingle) is { } a)
+                foreach (var o in f.Outputs)
+                    if (o!.Type == MediaType.Audio && o.Out.Layouts!.Items is { Count: > 1 } l)
+                        Prefer(o.Out.Layouts, AudioChoice.Layout(a.In.Layouts!.Items![0], [.. l]));
+    }
+
+    private static void Pick(Link l, Link? reference)
+    {
+        if (l.Format >= 0) return;
+        var set = l.Out.Formats!;
+        if (reference is not null && reference.Type == l.Type)
+        {
+            if (l.Type == MediaType.Video)
+            {
+                bool alpha = reference.Desc.NbComponents % 2 == 0;
+                var best = PixelFormat.None;
+                foreach (int p in set.Items!) best = PixelFormatChoice.BestOf2(best, (PixelFormat)p, reference.PixelFormat, alpha);
+                set.Items = [(int)best];
+            }
+            else set.Items = [(int)AudioChoice.Format(reference.SampleFormat, [.. set.Items!.Select(static x => (SampleFormat)x)])];
+        }
+        l.Format = set.Items![0];
+        set.Items = [l.Format];
+        if (l.Type != MediaType.Video)
+        {
+            l.SampleRate = (l.Out.SampleRates!.Items ?? throw FFmpegException.InvalidArgument($"Cannot select sample rate for the link between filters {l.Src.Instance} and {l.Dst.Instance}."))[0];
+            l.Layout = (l.Out.Layouts!.Items ?? throw FFmpegException.InvalidArgument($"Cannot select channel layout for the link between filters {l.Src.Instance} and {l.Dst.Instance}."))[0];
+            l.Out.SampleRates!.Items = [l.SampleRate];
+            l.Out.Layouts!.Items = [l.Layout];
+            return;
+        }
+        var d = l.Desc;
+        if (!FormatLists.IsRegularYuv(d))
+        {
+            l.ColorRange = d.Has(PixFmtFlags.Float) ? ColorRange.Unspecified : ColorRange.Jpeg;
+            l.ColorSpace = d.Has(PixFmtFlags.Rgb) || d.Has(PixFmtFlags.Xyz) ? 0 : 2;
+        }
+        else
+        {
+            l.ColorSpace = l.Out.ColorSpaces!.Items![0];
+            l.Out.ColorSpaces.Items = [l.ColorSpace];
+            if (FormatLists.IsForcedFullRange(l.PixelFormat)) l.ColorRange = ColorRange.Jpeg;
+            else
+            {
+                l.ColorRange = (ColorRange)l.Out.ColorRanges!.Items![0];
+                l.Out.ColorRanges.Items = [(int)l.ColorRange];
+            }
+        }
+        if ((d.Log2ChromaW | d.Log2ChromaH) != 0)
+        {
+            l.ChromaLocation = l.Out.ChromaLocations!.Items![0];
+            l.Out.ChromaLocations.Items = [l.ChromaLocation];
+        }
+    }
+
+    private void PickFormats()
+    {
+        bool change;
+        do
+        {
+            change = false;
+            foreach (var f in _filters)
+            {
+                foreach (var l in f.Inputs) if (l!.Format < 0 && l.Out.Formats!.IsSingle) { Pick(l, null); change = true; }
+                foreach (var l in f.Outputs) if (l!.Format < 0 && l.Out.Formats!.IsSingle) { Pick(l, null); change = true; }
+                if (f.Inputs.Length == 0 || f.Inputs[0]!.Format < 0) continue;
+                foreach (var l in f.Outputs) if (l!.Format < 0) { Pick(l, f.Inputs[0]); change = true; }
+            }
+        } while (change);
+        foreach (var f in _filters)
+        {
+            foreach (var l in f.Inputs) Pick(l!, null);
+            foreach (var l in f.Outputs) Pick(l!, null);
+        }
+    }
+
+    /// <summary>avfilter_config_links.</summary>
+    private static void ConfigureLinks(Filter f)
+    {
+        foreach (var l in f.Inputs)
+        {
+            if (l is null || l.Configured) continue;
+            l.Configured = true;
+            ConfigureLinks(l.Src);
+            if (l.Src.Inputs.Length > 0 && l.Src.Inputs[0] is { } i)
+            {
+                (l.TimeBase, l.FrameRate) = (i.TimeBase, i.FrameRate);
+                if (l.Type == MediaType.Video && i.Type == MediaType.Video) (l.Width, l.Height, l.Sar) = (i.Width, i.Height, i.Sar);
+            }
+            if (l.Type == MediaType.Audio && l.Src.Inputs.Length > 0) l.TimeBase = l.Src.Inputs[0]!.TimeBase;
+            l.Src.ConfigureOutput(l);
+            if (l.TimeBase is { Num: 0 }) l.TimeBase = l.Type == MediaType.Audio ? new(1, l.SampleRate) : Rational.TimeBaseQ;
+            l.Dst.ConfigureInput(l);
+        }
+    }
+
+    /// <summary>avfilter_graph_config.</summary>
+    public void Configure()
+    {
+        foreach (var f in _filters)
+            if (Array.IndexOf(f.Inputs, null) >= 0 || Array.IndexOf(f.Outputs, null) >= 0) throw FFmpegException.InvalidArgument($"a pad of filter '{f.Instance}' is not connected to any source or destination");
+        Negotiate();
+        ReduceFormats();
+        SwapAudio();
+        PickFormats();
+        foreach (var f in _filters.ToArray()) if (f.Outputs.Length == 0) ConfigureLinks(f);
+        if (Log.IsEnabled(LogLevel.Debug)) foreach (var f in _filters) foreach (var l in f.Outputs) Log.Write(LogLevel.Debug, Describe(l!));
+    }
+
+    private static string Describe(Link l) => $"[{l.Src.Instance}:{l.SrcPad}] -> [{l.Dst.Instance}:{l.DstPad}] " + (l.Type == MediaType.Video
+        ? $"{PixelFormats.GetName(l.PixelFormat)} {l.Width}x{l.Height} sar {l.Sar} tb {l.TimeBase} range {l.ColorRange} csp {l.ColorSpace}"
+        : $"{l.SampleFormat.Name} {l.SampleRate} {l.Layout} tb {l.TimeBase}");
+
+    public void Dispose()
+    {
+        foreach (var f in _filters) f.Dispose();
+        while (_free.TryPop(out var f)) f.Dispose();
+    }
+}
+
+/// <summary>swap_sample_fmts_on_filter and swap_channel_layouts_on_filter.</summary>
+public static class AudioChoice
+{
+    public static SampleFormat Format(SampleFormat input, ReadOnlySpan<SampleFormat> allowed)
+    {
+        int bps = input.BytesPerSample, best = int.MinValue;
+        var result = allowed[0];
+        foreach (var f in allowed)
+        {
+            int obps = f.BytesPerSample;
+            if (f.ToPacked() == input || f.ToPlanar() == input || bps == 4 && obps == 8) return f;
+            int score = -Math.Abs(obps - bps) + (obps >= bps ? int.MaxValue / 2 : 0);
+            if (score > best) (best, result) = (score, f);
+        }
+        return result;
+    }
+
+    private const ulong Front = 0x3, Center = 0xC0, Wide = 0x180000000, FC = 0x4, Side = 0x600, Direct = 0x600000000, Back = 0x30, BC = 0x100, Lfe = 0x8;
+    private static readonly (ulong, ulong)[] s_subst =
+    [
+        (Front, Center), (Front, Wide), (Front, FC), (Center, Front), (Center, Wide), (Center, FC), (Wide, Front), (Wide, Center), (Wide, FC), (FC, Front), (FC, Center), (FC, Wide),
+        (Side, Direct), (Side, Back), (Side, BC), (Back, Direct), (Back, Side), (Back, BC), (BC, Back), (BC, Direct), (BC, Side),
+    ];
+
+    public static ChannelLayout Layout(ChannelLayout input, ReadOnlySpan<ChannelLayout> allowed)
+    {
+        int bestScore = int.MinValue, bestDiff = int.MaxValue;
+        var best = allowed[0];
+        foreach (var l in allowed)
+        {
+            ulong i = input.Mask, o = l.Mask;
+            int score = 100000, diff = l.Channels - input.Channels;
+            foreach (var (a, b) in s_subst)
+                if ((i & a) != 0 && (o & a) == 0 && (o & b) != 0 && (i & b) == 0)
+                {
+                    i &= ~a;
+                    o &= ~b;
+                    score += 10 * BitOperations.PopCount(b) - 2;
+                }
+            if ((i & o & Lfe) != 0) score += 10;
+            i &= ~Lfe;
+            o &= ~Lfe;
+            score += 10 * BitOperations.PopCount(i & o) - 5 * BitOperations.PopCount(o & ~i);
+            if (score > bestScore || diff < bestDiff && score == bestScore) (best, bestScore, bestDiff) = (l, score, diff);
+        }
+        return best;
+    }
+}

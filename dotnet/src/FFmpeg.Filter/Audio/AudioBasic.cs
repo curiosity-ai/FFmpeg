@@ -1,0 +1,110 @@
+// Port of libavfilter/af_anull.c, af_aformat.c, af_aresample.c and af_volume.c (LGPL-2.1-or-later).
+using System.Runtime.InteropServices;
+using FFmpeg.SwResample;
+using FFmpeg.Util;
+
+namespace FFmpeg.Filter;
+
+public static partial class FilterRegistry
+{
+    static partial void RegisterAudio()
+    {
+        Add("anull", "", static () => new ANullFilter());
+        Add("acopy", "", static () => new ANullFilter());
+        Add("aformat", "sample_fmts|f sample_rates|r channel_layouts|cl", static () => new AFormatFilter());
+        Add("aresample", "sample_rate=0 osr|out_sample_rate osf|out_sample_fmt ochl|out_chlayout isr|in_sample_rate isf|in_sample_fmt ichl|in_chlayout tsf|internal_sample_fmt " +
+            "clev|center_mix_level slev|surround_mix_level lfe_mix_level rmvol|rematrix_volume rematrix_maxval swr_flags dither_scale dither_method filter_size phase_shift " +
+            "linear_interp exact_rational cutoff resample_cutoff min_comp min_hard_comp comp_duration max_soft_comp async first_pts matrix_encoding filter_type kaiser_beta output_sample_bits", static () => new AResampleFilter());
+        RegisterAudioMore();
+    }
+
+    static partial void RegisterAudioMore();
+}
+
+public sealed class ANullFilter : Filter
+{
+    public ANullFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
+    protected override void OnFrame(int pad, Frame f) => Send(0, f);
+}
+
+public sealed class AFormatFilter : Filter
+{
+    public AFormatFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
+
+    protected internal override void QueryFormats()
+    {
+        if (Options.Str("sample_fmts") is { Length: > 0 } f)
+            SetSampleFormats([.. f.Split('|').Select(static s => SampleFormats.FromName(s) is { } x && x != SampleFormat.None ? x : throw FFmpegException.InvalidArgument($"Error parsing sample format: {s}."))]);
+        if (Options.Str("sample_rates") is { Length: > 0 } r) SetCommon(ValueSet<int>.Of([.. r.Split('|').Select(static s => (int)ParseUtils.Number(s))]), static (l, s) => l.SampleRates = s);
+        if (Options.Str("channel_layouts") is { Length: > 0 } c)
+            SetCommon(ValueSet<ChannelLayout>.Of([.. c.Split('|').Select(static s => ChannelLayout.TryParse(s, out var l) ? l : throw FFmpegException.InvalidArgument($"Error parsing channel layout: {s}."))]), static (l, s) => l.Layouts = s);
+    }
+
+    protected override void OnFrame(int pad, Frame f) => Send(0, f);
+}
+
+public sealed class AResampleFilter : Filter
+{
+    private ResamplerOptions _opts = new();
+    private int _rate;
+    private SampleFormat _format = SampleFormat.None;
+    private ChannelLayout? _layout;
+    private ResampleFilter? _swr;
+    private readonly Queue<Frame> _queue = new();
+    private readonly Stack<Frame> _free = new();
+
+    public AResampleFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
+
+    protected internal override void Init()
+    {
+        foreach (var (k, v) in Options.Values)
+            switch (k)
+            {
+                case "sample_rate" or "osr":
+                    if ((int)ParseUtils.Number(v) is > 0 and var r) _rate = r;
+                    break;
+                case "osf": _format = SampleFormats.FromName(v); break;
+                case "ochl": _layout = ChannelLayout.TryParse(v, out var l) ? l : throw FFmpegException.InvalidArgument($"invalid channel layout '{v}'"); break;
+                case "enable": break;
+                default: _opts = _opts.With(k, v) ?? throw FFmpegException.NotSupported($"aresample option '{k}'"); break;
+            }
+    }
+
+    protected internal override void QueryFormats()
+    {
+        In.In.Formats = ValueSet<int>.Of(FormatLists.AllSampleFormats);
+        Out.Out.Formats = _format != SampleFormat.None ? ValueSet<int>.Of((int)_format) : ValueSet<int>.Of(FormatLists.AllSampleFormats);
+        In.In.SampleRates = ValueSet<int>.All;
+        Out.Out.SampleRates = _rate > 0 ? ValueSet<int>.Of(_rate) : ValueSet<int>.All;
+        In.In.Layouts = ValueSet<ChannelLayout>.All;
+        Out.Out.Layouts = _layout is { } l ? ValueSet<ChannelLayout>.Of(l) : ValueSet<ChannelLayout>.All;
+    }
+
+    protected internal override void ConfigureOutput(Link o)
+    {
+        o.TimeBase = new(1, o.SampleRate);
+        _swr = new(new(In.Layout, In.SampleFormat, In.SampleRate, o.Layout, o.SampleFormat, o.SampleRate, _opts), _free);
+    }
+
+    private void Forward()
+    {
+        while (_queue.TryDequeue(out var f)) Send(0, f);
+    }
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        if (_free.Count == 0) _free.Push(Graph.NewFrame());
+        _swr!.Send(f, In.TimeBase, _queue);
+        Graph.Recycle(f);
+        Forward();
+    }
+
+    protected override void OnEof(int pad, long pts)
+    {
+        _swr!.SendEof(_queue);
+        Forward();
+        SendEof(0, Rescale(pts, In.TimeBase, Out.TimeBase));
+    }
+
+    public override void Dispose() => _swr?.Dispose();
+}
