@@ -18,7 +18,7 @@ internal interface ISampleOps<T> where T : unmanaged
     static abstract int ResampleLinear<TOps>(FilterBank<T, TOps> c, Span<T> dst, ReadOnlySpan<T> src, bool update) where TOps : ISampleOps<T>;
     static abstract void Mix1(Span<T> o, ReadOnlySpan<T> a, Rematrix m, int ia);
     static abstract void Mix2(Span<T> o, ReadOnlySpan<T> a, ReadOnlySpan<T> b, Rematrix m, int ia, int ib);
-    /// <summary>Weighted sum of three or more inputs; <paramref name="rowSpan"/> lists (channel, coefficient index).</summary>
+    /// <summary>Weighted sum of three or more inputs; <paramref name="outCh"/> lists (channel, coefficient index).</summary>
     static abstract void MixN(Span<T> o, Channel<T>[] inputs, Rematrix m, int outCh);
     /// <summary>The 5.1/7.1 to stereo special cases; same result as MixN except for the order of float additions.</summary>
     static abstract void MixToStereo(Span<T> l, Span<T> r, Channel<T>[] inputs, Rematrix m);

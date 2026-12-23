@@ -260,7 +260,12 @@ internal sealed class Engine<T, TOps> : Engine where T : unmanaged where TOps : 
         }
         else
         {
-            if (_s.Matrix is not null && inCount > 0) { _midbuf.Reserve(inCount); Mix(_midbuf.Channels, postin, inCount, mid = _pre); }
+            if (_s.Matrix is not null)
+            {
+                _midbuf.Reserve(inCount);
+                mid = _midbuf.Channels;
+                if (inCount > 0) Mix(_midbuf.Channels, postin, inCount, mid = _pre);
+            }
             pre = mid;
             if (_bank is not null)
             {
