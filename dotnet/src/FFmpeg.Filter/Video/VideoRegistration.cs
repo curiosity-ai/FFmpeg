@@ -6,5 +6,6 @@ public static partial class FilterRegistry
     {
         RegisterGeometry();
         RegisterDrawing();
+        RegisterAdjust();
     }
 }

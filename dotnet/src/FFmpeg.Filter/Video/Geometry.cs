@@ -333,6 +333,30 @@ internal static class FilterUtil
         foreach (var c in d.Comp) steps[c.Plane] = Math.Max(steps[c.Plane], c.Step);
     }
 
+    /// <summary>(int)x with the x86 result for values out of range.</summary>
+    public static int ToInt(double x) => x is > -2147483649.0 and < 2147483648.0 ? (int)x : int.MinValue;
+
+    public static void Lookup(Span<byte> r, byte[] table)
+    {
+        var t = table.AsSpan(0, 256);
+        for (; r.Length >= 8; r = r[8..])
+        {
+            ulong v = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(r);
+            uint a = t[(byte)v] | (uint)t[(byte)(v >> 8)] << 8 | (uint)t[(byte)(v >> 16)] << 16 | (uint)t[(byte)(v >> 24)] << 24;
+            uint b = t[(byte)(v >> 32)] | (uint)t[(byte)(v >> 40)] << 8 | (uint)t[(byte)(v >> 48)] << 16 | (uint)t[(byte)(v >> 56)] << 24;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(r, a | (ulong)b << 32);
+        }
+        for (int x = 0; x < r.Length; x++) r[x] = t[r[x]];
+    }
+
+    /// <summary>The same for rows of little-endian 16-bit samples.</summary>
+    public static void Lookup16(Span<byte> r, ushort[] table)
+    {
+        var t = table.AsSpan(0, 65536);
+        for (; r.Length >= 2; r = r[2..])
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(r, t[System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r)]);
+    }
+
     /// <summary>ff_fill_rgba_map for packed formats: byte offsets of r, g, b, a.</summary>
     public static void RgbaMap(PixFmtDescriptor d, Span<int> map)
     {
