@@ -277,69 +277,133 @@ internal sealed class Rv34Dsp
     private static ReadOnlySpan<byte> DitherL => [0x40, 0x50, 0x20, 0x60, 0x30, 0x50, 0x40, 0x30, 0x50, 0x40, 0x50, 0x30, 0x60, 0x20, 0x50, 0x40];
     private static ReadOnlySpan<byte> DitherR => [0x40, 0x30, 0x60, 0x20, 0x50, 0x30, 0x30, 0x40, 0x40, 0x40, 0x50, 0x30, 0x20, 0x60, 0x30, 0x40];
 
-    /// <summary>rv40_adaptive_loop_filter.</summary>
+    /// <summary>rv40_adaptive_loop_filter: strength decision and both filters for four samples along the edge.</summary>
     public static void Adaptive(HPtr<byte> src, int stride, int dmode, int limQ1, int limP1, int alpha, int beta, int beta2, bool chroma, bool edge, int dir)
     {
         byte[] s = src.A!;
-        int o = src.O, step = dir == 0 ? stride : 1, next = dir == 0 ? 1 : stride;
-        int p1p0 = 0, q1q0 = 0;
-        for (int i = 0, p = o; i < 4; i++, p += next)
+        int o = src.O;
+        Vector128<byte> c, d;
+        if (dir == 0)
         {
-            p1p0 += s[p - 2 * step] - s[p - step];
-            q1q0 += s[p + step] - s[p];
+            c = Vector128.Create(R(s, o - 4 * stride), R(s, o - 3 * stride), R(s, o - 2 * stride), R(s, o - stride)).AsByte();
+            d = Vector128.Create(R(s, o), R(s, o + stride), R(s, o + 2 * stride), R(s, o + 3 * stride)).AsByte();
         }
-        bool fp1 = Math.Abs(p1p0) < beta << 2, fq1 = Math.Abs(q1q0) < beta << 2, strong = false;
-        int lims = (fp1 ? 1 : 0) + (fq1 ? 1 : 0) + (limQ1 + limP1 >> 1) + 1;
+        else
+        {
+            Vector128<byte> r0 = Simd.Load8(s, o - 4), r1 = Simd.Load8(s, o - 4 + stride), r2 = Simd.Load8(s, o - 4 + 2 * stride), r3 = Simd.Load8(s, o - 4 + 3 * stride);
+            Vector128<byte> x = Simd.ZipLow(r0, r2), y = Simd.ZipLow(r1, r3);
+            (c, d) = (Simd.ZipLow(x, y), Simd.ZipHigh(x, y));
+        }
+        // two lines of four samples per vector, from the outside in
+        Vector128<short> p32 = Simd.Widen8(c), q01 = Simd.Widen8(d);
+        Vector128<short> p10 = Vector128.WidenUpper(c).AsInt16(), q23 = Vector128.WidenUpper(d).AsInt16();
+        Vector128<short> p01 = Swap(p10);
+        // [p1 - p0 | q1 - q0]
+        var inner = Lows(p10, Swap(q01)) - Lows(p01, q01);
+        var sums = Vector128.Abs(Sum4(inner));
+        bool fp1 = sums.ToScalar() < beta << 2, fq1 = sums.GetElement(1) < beta << 2;
         if (!fp1 && !fq1) return;
-        if (edge && fp1 && fq1)
+        int lims = (fp1 ? 1 : 0) + (fq1 ? 1 : 0) + (limQ1 + limP1 >> 1) + 1;
+        bool both = fp1 && fq1;
+        Vector128<short> p1 = p10, p0 = p01, q0 = q01, q1 = Swap(q01), p2 = Swap(p32), q2 = q23;
+        var t = q0 - p0;
+        var flag = Vector128.Abs(t) * (short)alpha >>> 7;
+        if (both && edge)
         {
-            int p1p2 = 0, q1q2 = 0;
-            for (int i = 0, p = o; i < 4; i++, p += next)
+            sums = Vector128.Abs(Sum4(Lows(p1, q1) - Lows(p2, q2)));
+            if (sums.ToScalar() < beta2 && sums.GetElement(1) < beta2)
             {
-                p1p2 += s[p - 2 * step] - s[p - 3 * step];
-                q1q2 += s[p + step] - s[p + 2 * step];
+                var m = ~Vector128.Equals(t, Vector128<short>.Zero) & Vector128.LessThan(flag, Vector128.Create((short)2));
+                if ((m.AsInt64().ToScalar()) == 0) return;
+                Vector128<short> p3 = p32, q3 = Swap(q23), lim = Vector128.Create((short)lims) | Vector128.Equals(flag, Vector128<short>.Zero) & Vector128.Create((short)255);
+                Vector128<short> dl = Dither(DitherL, dmode), dr = Dither(DitherR, dmode);
+                var mid = (p1 + p0 + q0) * 26;
+                var np0 = Limit(mid + (p2 + q1) * 25 + dl >>> 7, p0, lim);
+                var nq0 = Limit((p0 + q0 + q1) * 26 + (p1 + q2) * 25 + dr >>> 7, q0, lim);
+                var np1 = Limit((p2 + p1 + np0) * 26 + (p3 + q0) * 25 + dl >>> 7, p1, lim);
+                var nq1 = Limit((nq0 + q1 + q2) * 26 + (p0 + q3) * 25 + dr >>> 7, q1, lim);
+                if (!chroma)
+                {
+                    var half = Vector128.Create((short)64);
+                    p2 = Vector128.ConditionalSelect(m, np0 * 25 + (np1 + p3) * 26 + p2 * 51 + half >>> 7, p2);
+                    q2 = Vector128.ConditionalSelect(m, nq0 * 25 + (nq1 + q3) * 26 + q2 * 51 + half >>> 7, q2);
+                }
+                p1 = Vector128.ConditionalSelect(m, np1, p1);
+                p0 = Vector128.ConditionalSelect(m, np0, p0);
+                q0 = Vector128.ConditionalSelect(m, nq0, q0);
+                q1 = Vector128.ConditionalSelect(m, nq1, q1);
+                c = Simd.PackUs(Lows(p3, p2), Lows(p1, p0));
+                d = Simd.PackUs(Lows(q0, q1), Lows(q2, q3));
+                Write(s, o, stride, dir, c, d, 3);
+                return;
             }
-            strong = Math.Abs(p1p2) < beta2 && Math.Abs(q1q2) < beta2;
         }
-        if (strong) Strong(s, o, step, next, alpha, lims, dmode, chroma);
-        else if (fp1 && fq1) Weak(s, o, step, next, true, true, alpha, beta, lims, limQ1, limP1);
-        else Weak(s, o, step, next, fp1, fq1, alpha, beta, lims >> 1, limQ1 >> 1, limP1 >> 1);
+        {
+            var m = ~Vector128.Equals(t, Vector128<short>.Zero) & Vector128.LessThan(flag, Vector128.Create((short)(both ? 3 : 4)));
+            if ((m.AsInt64().ToScalar()) == 0) return;
+            if (!both) (lims, limQ1, limP1) = (lims >> 1, limQ1 >> 1, limP1 >> 1);
+            t <<= 2;
+            if (both) t += p1 - q1;
+            var lim = Vector128.Create((short)lims);
+            var diff = Vector128.Min(Vector128.Max(t + Vector128.Create((short)4) >> 3, -lim), lim) & m;
+            Vector128<short> np1 = p1, nq1 = q1, b = Vector128.Create((short)beta);
+            if (fp1)
+            {
+                var l = Vector128.Create((short)limP1);
+                var e = p1 - p2;
+                np1 = p1 - (Vector128.Min(Vector128.Max(p1 - p0 + e - diff >> 1, -l), l) & m & Vector128.LessThanOrEqual(Vector128.Abs(e), b));
+            }
+            if (fq1)
+            {
+                var l = Vector128.Create((short)limQ1);
+                var e = q1 - q2;
+                nq1 = q1 - (Vector128.Min(Vector128.Max(q1 - q0 + e + diff >> 1, -l), l) & m & Vector128.LessThanOrEqual(Vector128.Abs(e), b));
+            }
+            c = Simd.PackUs(p32, Lows(np1, p0 + diff));
+            d = Simd.PackUs(Lows(q0 - diff, nq1), q23);
+            Write(s, o, stride, dir, c, d, 2);
+        }
     }
 
-    private static void Weak(byte[] s, int o, int step, int next, bool fp1, bool fq1, int alpha, int beta, int limP0Q0, int limQ1, int limP1)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static uint R(byte[] s, int o) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(o, 4));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static void W4(byte[] s, int o, uint v) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(s.AsSpan(o, 4), v);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Swap(Vector128<short> v) => Vector128.Shuffle(v.AsInt64(), Vector128.Create(1L, 0L)).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Lows(Vector128<short> a, Vector128<short> b) => Vector128.Create(a.GetLower(), b.GetLower());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Limit(Vector128<short> v, Vector128<short> p, Vector128<short> lim) => Vector128.Min(Vector128.Max(v, p - lim), p + lim);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Dither(ReadOnlySpan<byte> t, int mode) => Simd.Widen8(Vector128.CreateScalar(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(t.Slice(mode, 4))).AsByte());
+
+    /// <summary>The sums of the lower and of the upper four elements.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Sum4(Vector128<short> v)
     {
-        for (int i = 0; i < 4; i++, o += next)
-        {
-            int p2 = s[o - 3 * step], p1 = s[o - 2 * step], p0 = s[o - step], q0 = s[o], q1 = s[o + step], q2 = s[o + 2 * step], t = q0 - p0;
-            if (t == 0 || alpha * Math.Abs(t) >> 7 > (fp1 && fq1 ? 2 : 3)) continue;
-            t *= 4;
-            if (fp1 && fq1) t += p1 - q1;
-            int diff = Math.Clamp(t + 4 >> 3, -limP0Q0, limP0Q0);
-            s[o - step] = ClipUInt8(p0 + diff);
-            s[o] = ClipUInt8(q0 - diff);
-            if (fp1 && Math.Abs(p1 - p2) <= beta) s[o - 2 * step] = ClipUInt8(p1 - Math.Clamp(p1 - p0 + p1 - p2 - diff >> 1, -limP1, limP1));
-            if (fq1 && Math.Abs(q1 - q2) <= beta) s[o + step] = ClipUInt8(q1 - Math.Clamp(q1 - q0 + q1 - q2 + diff >> 1, -limQ1, limQ1));
-        }
+        var x = Simd.MulAddPairs(v, Vector128<short>.One);
+        return Vector128.Shuffle(x, Vector128.Create(0, 2, 0, 2)) + Vector128.Shuffle(x, Vector128.Create(1, 3, 1, 3));
     }
 
-    private static void Strong(byte[] s, int o, int step, int next, int alpha, int lims, int dmode, bool chroma)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Write(byte[] s, int o, int stride, int dir, Vector128<byte> c, Vector128<byte> d, int lines)
     {
-        for (int i = 0; i < 4; i++, o += next)
+        if (dir == 0)
         {
-            int p3 = s[o - 4 * step], p2 = s[o - 3 * step], p1 = s[o - 2 * step], p0 = s[o - step], q0 = s[o], q1 = s[o + step], q2 = s[o + 2 * step], q3 = s[o + 3 * step], t = q0 - p0;
-            if (t == 0) continue;
-            int flag = alpha * Math.Abs(t) >> 7;
-            if (flag > 1) continue;
-            int dl = DitherL[dmode + i], dr = DitherR[dmode + i];
-            int np0 = 25 * p2 + 26 * p1 + 26 * p0 + 26 * q0 + 25 * q1 + dl >> 7, nq0 = 25 * p1 + 26 * p0 + 26 * q0 + 26 * q1 + 25 * q2 + dr >> 7;
-            if (flag != 0) (np0, nq0) = (Math.Clamp(np0, p0 - lims, p0 + lims), Math.Clamp(nq0, q0 - lims, q0 + lims));
-            int np1 = 25 * p3 + 26 * p2 + 26 * p1 + 26 * np0 + 25 * q0 + dl >> 7, nq1 = 25 * p0 + 26 * nq0 + 26 * q1 + 26 * q2 + 25 * q3 + dr >> 7;
-            if (flag != 0) (np1, nq1) = (Math.Clamp(np1, p1 - lims, p1 + lims), Math.Clamp(nq1, q1 - lims, q1 + lims));
-            (s[o - 2 * step], s[o - step], s[o], s[o + step]) = ((byte)np1, (byte)np0, (byte)nq0, (byte)nq1);
-            if (chroma) continue;
-            s[o - 3 * step] = (byte)(25 * (byte)np0 + 26 * (byte)np1 + 51 * p2 + 26 * p3 + 64 >> 7);
-            s[o + 2 * step] = (byte)(25 * (byte)nq0 + 26 * (byte)nq1 + 51 * q2 + 26 * q3 + 64 >> 7);
+            Vector128<uint> p = c.AsUInt32(), q = d.AsUInt32();
+            if (lines == 3)
+            {
+                W4(s, o - 3 * stride, p.GetElement(1));
+                W4(s, o + 2 * stride, q.GetElement(2));
+            }
+            W4(s, o - 2 * stride, p.GetElement(2));
+            W4(s, o - stride, p.GetElement(3));
+            W4(s, o, q.ToScalar());
+            W4(s, o + stride, q.GetElement(1));
+            return;
         }
+        var order = Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+        Vector128<int> x = Vector128.Shuffle(c, order).AsInt32(), y = Vector128.Shuffle(d, order).AsInt32();
+        Vector128<byte> a = Simd.ZipLow(x, y).AsByte(), b = Simd.ZipHigh(x, y).AsByte();
+        Simd.Store8(s, o - 4, a);
+        Simd.Store8(s, o - 4 + stride, Vector128.Shuffle(a.AsInt64(), Vector128.Create(1L, 0L)).AsByte());
+        Simd.Store8(s, o - 4 + 2 * stride, b);
+        Simd.Store8(s, o - 4 + 3 * stride, Vector128.Shuffle(b.AsInt64(), Vector128.Create(1L, 0L)).AsByte());
     }
 }
 
