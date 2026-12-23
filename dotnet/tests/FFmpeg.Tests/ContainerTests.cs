@@ -188,6 +188,14 @@ public class ContainerTests
         finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
     }
 
+    [Theory]
+    [InlineData("-map 0 -c copy -encryption_scheme cenc-aes-ctr -f mp4")]
+    [InlineData("-map 0 -c copy -encryption_scheme cenc-aes-ctr -movflags faststart -f mp4")]
+    [InlineData("-map 0 -c copy -encryption_scheme cenc-aes-ctr -movflags frag_keyframe+empty_moov -f mp4")]
+    [InlineData("-map 0 -c copy -encryption_scheme cenc-aes-ctr -movflags hybrid_fragmented -f mp4")]
+    [InlineData("-map 0:a -c copy -encryption_scheme cenc-aes-cbc -encryption_iv 00112233445566778899aabbccddeeff -f mp4")]
+    public void MovEncryption(string args) => AssertSame(H264, args + " -encryption_key 76a6c65c5ea762046bd749a2e632ccbb -encryption_kid a7e61c373e219033c21091fa607bf3b8 -fflags +bitexact");
+
     /// <summary>Damaged playlists. The end marker stays: without it the playlist is live, and the reader waits for more, as in C.</summary>
     [Fact]
     public void HlsDamage()

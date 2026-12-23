@@ -276,6 +276,11 @@ internal sealed partial class MovMuxer
         WriteStsc(pb, t);
         WriteStsz(pb, t);
         WriteStco(pb, t);
+        if (t.Encryption is { } c && t.Entry != 0)
+        {
+            c.WriteTables(pb, _moovFileOffset, true);
+            if (!Has(MovFlags.HybridFragmented)) c.TotalNeeded = false;
+        }
         if (par.CodecId is CodecId.Opus or CodecId.Aac) WritePreroll(pb, t);
         End(pb, pos);
     }
@@ -804,6 +809,7 @@ internal sealed partial class MovMuxer
     private void WriteMoovTo(IOWriter pb)
     {
         _box.Reset();
+        _moovFileOffset = pb.Position;
         WriteMoov(_box.IO);
         pb.Write(_box.Data);
     }

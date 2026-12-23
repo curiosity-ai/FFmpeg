@@ -118,6 +118,7 @@ internal sealed partial class MovMuxer
                     Fill(pb, size);
                 }
             }
+            t.Encryption?.WriteTables(pb, -pos, false);
             End(pb, traf);
         }
         End(pb, pos);
@@ -334,6 +335,7 @@ internal sealed partial class MovMuxer
             t.Entries.CopyTo(t.Written.AsSpan(t.WrittenCount));
             t.WrittenCount += t.Entry;
         }
+        t.Encryption?.Flush();
         if (t.Bounds is { } b) MeasureFragment(t, b);
         t.Entry = 0;
         t.EntriesFlushed = 0;
@@ -382,6 +384,7 @@ internal sealed partial class MovMuxer
         bool changed;
         do
         {
+            _moovFileOffset = pos;
             int size = MoovSize();
             changed = false;
             foreach (var t in _tracks)

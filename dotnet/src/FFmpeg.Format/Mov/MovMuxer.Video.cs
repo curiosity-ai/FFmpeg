@@ -555,7 +555,7 @@ internal sealed partial class MovMuxer
         bool ycbcr = id == CodecId.V210 || raw && par.PixelFormat is PixelFormat.Uyvy422 or PixelFormat.Yuyv422 or PixelFormat.Vyu444 or PixelFormat.Uyva or PixelFormat.V30xle;
         long pos = pb.Position;
         pb.WriteU32BE(0);
-        pb.WriteU32LE(t.Tag);
+        pb.WriteU32LE(_encrypt ? Fcc("encv") : t.Tag);
         pb.WriteU32BE(0);
         pb.WriteU32BE(1);
         pb.WriteU16BE((ushort)(ycbcr ? 2 : 0));
@@ -732,6 +732,7 @@ internal sealed partial class MovMuxer
             if ((top | bottom | left | right) != 0) WriteClap(pb, t, top, bottom, left, right);
         }
         else if (ycbcr) WriteClap(pb, t, 0, 0, 0, 0);
+        t.Encryption?.WriteSinf(pb, t.Tag, _encryptionKid);
         if (_writeBtrt != 0) WriteBtrt(pb, t);
         if (avid) pb.WriteU32BE(0);
         if (_mode == Mode.Avif)
