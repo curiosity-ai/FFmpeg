@@ -17,6 +17,8 @@ internal sealed class OptionReader(CodecOptions options)
 
     private static double Eval(string name, string s, ReadOnlySpan<(string Name, int Value)> consts)
     {
+        foreach (var (n, v) in consts)
+            if (n == s) return v;
         var names = new string[consts.Length];
         var values = new double[consts.Length];
         for (int i = 0; i < names.Length; i++) (names[i], values[i]) = consts[i];
@@ -181,7 +183,7 @@ internal sealed class MpvOptions
         Threads = r.Int("threads", 1, 0, int.MaxValue, ("auto", 0));
         MaxVbvUse = r.Flt("rc_max_vbv_use", 0, 0);
         MinVbvUse = r.Flt("rc_min_vbv_use", 3, 0);
-        Profile = r.Int("profile", -99, int.MinValue, int.MaxValue, ("unknown", -99), ("main10", 2), ("mpeg4_sp", 0), ("mpeg4_core", 2), ("mpeg4_main", 3), ("mpeg4_asp", 15),
+        Profile = r.Int("profile", -99, int.MinValue, int.MaxValue, ("unknown", -99), ("main10", 2), ("422", 0), ("high", 1), ("ss", 2), ("snr", 3), ("main", 4), ("simple", 5), ("mpeg4_sp", 0), ("mpeg4_core", 2), ("mpeg4_main", 3), ("mpeg4_asp", 15),
             ("422", 0), ("high", 1), ("ss", 2), ("snr", 3), ("main", 4), ("simple", 5),
             ("dnxhd", 0), ("dnxhr_lb", 1), ("dnxhr_sq", 2), ("dnxhr_hq", 3), ("dnxhr_hqx", 4), ("dnxhr_444", 5));
         Level = r.Int("level", -99, int.MinValue, int.MaxValue, ("unknown", -99), ("high", 4), ("high1440", 6), ("main", 8), ("low", 10));

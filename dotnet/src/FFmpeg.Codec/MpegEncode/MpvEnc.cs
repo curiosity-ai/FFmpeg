@@ -17,7 +17,7 @@ internal abstract partial class MpvEnc : Encoder
     public readonly MpvOptions Opt;
     protected readonly OptionReader Reader;
     public readonly MpvContext Main = new();
-    private MpvContext[] _slices = [];
+    protected MpvContext[] _slices = [];
 
     // ---- set by the codec in Setup
     public CodecId Id => Par.CodecId;
@@ -602,7 +602,7 @@ internal abstract partial class MpvEnc : Encoder
     }
 
     protected virtual void LoadFrameProperties(EncPic p, Frame f) =>
-        (p.Interlaced, p.TopFieldFirst, p.RepeatPict) = ((f.Flags & FrameFlags.Interlaced) != 0, (f.Flags & FrameFlags.TopFieldFirst) != 0, f.RepeatPict);
+        (p.Interlaced, p.TopFieldFirst, p.RepeatPict, p.SideData) = ((f.Flags & FrameFlags.Interlaced) != 0, (f.Flags & FrameFlags.TopFieldFirst) != 0, f.RepeatPict, f.SideData);
 
     private void LoadInput(Frame? f, PictureType type, int quality)
     {
@@ -842,7 +842,7 @@ internal abstract partial class MpvEnc : Encoder
         foreach (var r in _recon)
             if (r != s.Last && r != s.Next) cur = r;
         (cur!.Type, cur.Quality, cur.Pts, cur.Duration, cur.DisplayNumber, cur.CodedNumber) = (p.Type, p.Quality, p.Pts, p.Duration, p.DisplayNumber, p.CodedNumber);
-        (cur.Interlaced, cur.TopFieldFirst, cur.RepeatPict, cur.Opaque) = (p.Interlaced, p.TopFieldFirst, p.RepeatPict, p.Opaque);
+        (cur.Interlaced, cur.TopFieldFirst, cur.RepeatPict, cur.Opaque, cur.SideData) = (p.Interlaced, p.TopFieldFirst, p.RepeatPict, p.Opaque, p.SideData);
         cur.Reference = p.Type != PictureType.B;
         cur.MotionVal.AsSpan().Clear();
         cur.MotionVal1.AsSpan().Clear();

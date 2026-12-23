@@ -49,6 +49,7 @@ internal sealed class EncPic
     public object? Opaque;
     public bool Interlaced, TopFieldFirst;
     public int RepeatPict;
+    public List<SideData>? SideData;
 
     // per macroblock tables; see MpvEnc for the index origins
     public sbyte[] QScale = [];
