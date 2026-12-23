@@ -18,6 +18,7 @@ internal sealed class Ac3Options
 /// <summary>AC3DecodeContext: everything a flush clears. Decodes frames into <see cref="Pcm"/>.</summary>
 internal sealed partial class Ac3Core(Ac3Options opt)
 {
+    public ErrorDetection Detect { get; init; }
     public const int MaxChannels = 7, Eac3MaxChannels = 16, MaxCoefs = 256, BlockSize = 256, MaxBlocks = 6, FrameSamples = MaxBlocks * BlockSize;
     private const int MaxCplBands = 18, SpxMaxBands = 17, FrameBufferSize = 32768;
     private const int ExpReuse = 0, ExpD45 = 3;
@@ -209,6 +210,12 @@ internal sealed partial class Ac3Core(Ac3Options opt)
             {
                 case Ac3Error.None:
                     if (_frameSize > bufSize) { Log.Error("incomplete frame"); err = Ac3Error.FrameSize; }
+                    else if ((Detect & (ErrorDetection.CrcCheck | ErrorDetection.Careful)) != 0 && Crc.Crc16Ansi.Update(0, input[(pos + 2)..(pos + _frameSize)]) != 0)
+                    {
+                        Log.Error("frame CRC mismatch");
+                        if ((Detect & ErrorDetection.Explode) != 0) throw FFmpegException.InvalidData("frame CRC mismatch");
+                        err = Ac3Error.Crc;
+                    }
                     break;
                 case Ac3Error.Sync: throw FFmpegException.InvalidData("frame sync error");
                 case Ac3Error.FrameType:

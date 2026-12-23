@@ -126,6 +126,17 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
             }
             uint length = gb.BE32();
             if (length > 0x7fffffff || length + 8 > (uint)gb.Left) throw FFmpegException.InvalidData("chunk too big");
+            if ((Detect & (ErrorDetection.CrcCheck | ErrorDetection.IgnoreErrors)) != 0)
+            {
+                var chunk = gb.Rest;
+                if ((Crc.Crc32IeeeLe.Update(uint.MaxValue, chunk[..((int)length + 4)]) ^ uint.MaxValue) != System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(chunk[((int)length + 4)..]))
+                {
+                    Log.Error("CRC mismatch in chunk");
+                    if (Explode) throw FFmpegException.InvalidData("CRC mismatch in chunk");
+                    gb.Skip((int)length + 8);
+                    continue;
+                }
+            }
             uint tag = gb.BE32();
             var c = new ByteReader(gb.Rest[..(int)length]);
             gb.Skip((int)length + 4);

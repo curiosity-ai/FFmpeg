@@ -660,7 +660,7 @@ internal sealed class InputStream : IDisposable
     }
 
     /// <summary>The share of packets that could not be decoded.</summary>
-    public double ErrorRate => (_errors + (_subtitles?.Errors ?? 0), _frames + (_subtitles?.Decoded ?? 0)) is (> 0 and var e, var n) ? (float)e / (n + e) : 0;
+    public float ErrorRate => (_errors + (_subtitles?.Errors ?? 0), _frames + (_subtitles?.Decoded ?? 0)) is (> 0 and var e, var n) ? (float)e / (n + e) : 0;
 
     public void Dispose()
     {

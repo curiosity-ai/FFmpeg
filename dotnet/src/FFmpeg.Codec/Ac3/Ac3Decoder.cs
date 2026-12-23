@@ -24,7 +24,7 @@ namespace FFmpeg.Codec.Ac3
             _opt.TargetLevel = (int)Range("target_level", 0, -31, 0);
             _opt.HeavyCompression = Range("heavy_compr", 0, 0, 1) != 0;
             _opt.ConsistentNoise = Range("cons_noisegen", 0, 0, 1) != 0;
-            _core = new(_opt);
+            _core = new(_opt) { Detect = Detect };
             Par.SampleFormat = SampleFormat.FltP;
             ApplyDownmix();
 
@@ -54,7 +54,7 @@ namespace FFmpeg.Codec.Ac3
                 Par.ChannelLayout = _opt.DownmixChannels == 1 ? ChannelLayout.Mono : ChannelLayout.Stereo;
         }
 
-        protected override void ResetState() => _core = new(_opt);
+        protected override void ResetState() => _core = new(_opt) { Detect = Detect };
 
         protected override void Decode(Packet packet)
         {

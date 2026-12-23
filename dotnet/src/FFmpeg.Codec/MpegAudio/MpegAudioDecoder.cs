@@ -13,7 +13,7 @@ internal sealed class MpegAudioDecoder : Decoder
     public MpegAudioDecoder(CodecParameters par, CodecOptions options, bool fixedPoint = false) : base(par, options)
     {
         _fixed = fixedPoint;
-        _s = new MpaDecoder(fixedPoint);
+        _s = new MpaDecoder(fixedPoint) { Detect = Detect };
         _s.AduMode = par.CodecId == CodecId.Mp3adu;
         Par.SampleFormat = fixedPoint ? SampleFormat.S16P : SampleFormat.FltP;
     }

@@ -80,7 +80,7 @@ public static class Transcoder
 
     private static bool RateExceeded(ToolOptions o, List<InputFile> inputs)
     {
-        double rate = inputs.Where(static i => i.Finished).SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
+        float rate = inputs.Where(static i => i.Finished).SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
         if (rate <= o.MaxErrorRate) return false;
         Log.Error(FormattableString.Invariant($"Decode error rate {rate:G6} exceeds maximum {o.MaxErrorRate:G6}"));
         return true;

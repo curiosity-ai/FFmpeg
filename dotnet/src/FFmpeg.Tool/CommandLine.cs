@@ -88,7 +88,8 @@ public sealed class ToolOptions
     internal bool CopyTs, StartAtZero, ExitOnError, IgnoreUnknown, CopyUnknown;
     /// <summary>-y: true, -n: false, else null.</summary>
     internal bool? Overwrite;
-    internal double MaxErrorRate = 2.0 / 3, DtsDeltaThreshold = 10, DtsErrorThreshold = 3600 * 30, FrameDropThreshold;
+    internal float MaxErrorRate = 2f / 3;
+    internal double DtsDeltaThreshold = 10, DtsErrorThreshold = 3600 * 30, FrameDropThreshold;
 
     [Flags]
     private enum Kind { Flag = 1, Arg = 2, Global = 4, In = 8, Out = 16, File = In | Out, Missing = 32 }
@@ -191,7 +192,7 @@ public sealed class ToolOptions
             case "xerror": ExitOnError = on; break;
             case "ignore_unknown": IgnoreUnknown = on; break;
             case "copy_unknown": CopyUnknown = on; break;
-            case "max_error_rate": MaxErrorRate = ParseUtils.Number(v); break;
+            case "max_error_rate": MaxErrorRate = (float)ParseUtils.Number(v); break;
             case "dts_delta_threshold": DtsDeltaThreshold = ParseUtils.Number(v); break;
             case "dts_error_threshold": DtsErrorThreshold = ParseUtils.Number(v); break;
             case "frame_drop_threshold": FrameDropThreshold = ParseUtils.Number(v); break;

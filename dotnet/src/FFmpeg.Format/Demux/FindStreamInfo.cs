@@ -51,7 +51,8 @@ public abstract partial class Demuxer
         sti.DecoderBaseline = sti.Ctx.Clone();
         try
         {
-            sti.Decoder = CodecRegistry.CreateDecoder(sti.Ctx);
+            // the other decoder options do not matter for the parameters
+            sti.Decoder = CodecRegistry.CreateDecoder(sti.Ctx, Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null);
         }
         catch (FFmpegException e)
         {
