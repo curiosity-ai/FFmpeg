@@ -1,4 +1,4 @@
-// Port of libavcodec/gsm_parser.c, amr_parser.c, cavs_parser.c and prores_parser.c, and the registration of this folder (LGPL-2.1-or-later).
+// Port of libavcodec/gsm_parser.c, amr_parser.c, cavs_parser.c, dvd_nav_parser.c and prores_parser.c, and the registration of this folder (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Codec.Parsers;
@@ -163,6 +163,45 @@ namespace FFmpeg.Codec.Parsers
         }
     }
 
+    /// <summary>Joins the PCI and DSI packets of a navigation pack.</summary>
+    internal sealed class DvdNavParser : Parser
+    {
+        private const int PciSize = 980, DsiSize = 1018;
+        private readonly byte[] _buffer = new byte[PciSize + DsiSize];
+        private uint _lba = uint.MaxValue;
+        private bool _hasPci;
+
+        public DvdNavParser() => PictureType = PictureType.None;
+        public override bool IgnoresCompleteFrames => true;
+
+        public override int Parse(ReadOnlySpan<byte> d, out ReadOnlySpan<byte> frame)
+        {
+            frame = default;
+            if (d.Length == PciSize && d[0] == 0)
+            {
+                uint start = BinaryPrimitives.ReadUInt32BigEndian(d[0x0D..]), end = BinaryPrimitives.ReadUInt32BigEndian(d[0x11..]);
+                if (end > start)
+                {
+                    _lba = BinaryPrimitives.ReadUInt32BigEndian(d[1..]);
+                    OverridePts = start;
+                    Duration = (int)(end - start);
+                    d.CopyTo(_buffer);
+                    _hasPci = true;
+                    return d.Length;
+                }
+            }
+            else if (d.Length == DsiSize && d[0] == 1 && _hasPci && BinaryPrimitives.ReadUInt32BigEndian(d[5..]) == _lba)
+            {
+                d.CopyTo(_buffer.AsSpan(PciSize));
+                frame = _buffer;
+            }
+            (_lba, _hasPci) = (uint.MaxValue, false);
+            return d.Length;
+        }
+
+        public override void Reset() => (_lba, _hasPci) = (uint.MaxValue, false);
+    }
+
     /// <summary>Only looks at complete frames.</summary>
     internal sealed class ProResParser : Parser
     {
@@ -199,6 +238,7 @@ namespace FFmpeg.Codec
             ParserRegistry.Add(CodecId.Amr_nb, () => new AmrParser(false));
             ParserRegistry.Add(CodecId.Amr_wb, () => new AmrParser(true));
             ParserRegistry.Add(CodecId.Cavs, () => new CavsParser());
+            ParserRegistry.Add(CodecId.Dvd_nav_packet, () => new DvdNavParser());
             ParserRegistry.Add(CodecId.Prores, () => new ProResParser());
         }
     }

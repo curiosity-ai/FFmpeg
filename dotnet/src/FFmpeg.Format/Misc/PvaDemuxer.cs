@@ -29,7 +29,7 @@ internal sealed class PvaDemuxer : Demuxer
         {
             var st = NewStream();
             (st.Par.CodecType, st.Par.CodecId, st.NeedParsing) = (type, id, ParseMode.Full);
-            st.SetTimeBase(wrap, 1, 90000);
+            st.SetTimeBase(1, 90000, wrap);
             AddIndexEntry(st, 0, 0, 0, 0, IndexFlags.Keyframe);
         }
     }

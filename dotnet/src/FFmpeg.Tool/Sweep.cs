@@ -24,7 +24,6 @@ internal sealed class Sweep
 
     private readonly string _ref, _fate, _work, _cache;
     private readonly List<Gap> _gaps = [];
-    private readonly Dictionary<string, string> _missingCodecs = [];
     private readonly HashSet<string> _checks;
     private readonly bool _verbose;
 
@@ -36,10 +35,10 @@ internal sealed class Sweep
         {
             if (line.Length == 0 || line[0] == '#') continue;
             var f = line.Split((char[]?)null, 4, StringSplitOptions.RemoveEmptyEntries);
-            if (f is ["codec", var codec, ..]) _missingCodecs[codec] = string.Join(' ', f[2..]);
-            else if (f is ["check", var sample, var check, var reason]) _gaps.Add(new(sample, check, reason));
+            if (f is ["check", var sample, var check, var reason]) _gaps.Add(new(sample, check, reason));
             else throw FFmpegException.InvalidArgument($"{gapFile}: bad line '{line}'");
         }
+        FindMissingDecoders();
     }
 
     public static int Run(ReadOnlySpan<string> a)
@@ -82,6 +81,7 @@ internal sealed class Sweep
         Console.WriteLine($"\n{samples.Length} samples: {clean} identical, {gapped} with known gaps only, {different} with unexplained differences");
         foreach (var g in totals.GroupBy(static t => t.Key.Item1).OrderBy(static g => g.Key))
             Console.WriteLine($"  {g.Key,-7} " + string.Join(", ", g.OrderBy(static t => t.Key.Item2).Select(static t => $"{t.Value} {t.Key.Item2.ToString().ToLowerInvariant()}")));
+        Console.WriteLine("  decoders that are not ported, and the number of samples: " + string.Join(", ", sweep._missingUsed.OrderByDescending(static m => m.Value).ThenBy(static m => m.Key, StringComparer.Ordinal).Select(static m => $"{m.Key} {m.Value}")));
         if (patterns.Count == 0 && checks.Count == 3)
             foreach (var g in sweep._gaps.Where(static g => g.Uses == 0)) Console.WriteLine($"  unused gap: {g.Sample} {g.Check} {g.Reason}");
         return different > 0 ? 1 : 0;
@@ -149,12 +149,17 @@ internal sealed class Sweep
     private static readonly string[] s_refIn = ["-v", "error", "-nostdin", "-copyts", "-threads", "1", "-noautorotate", "-bitexact", "-i"],
         s_refOut = ["-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact"];
 
-    private string[]? _whitelist;
+    private readonly HashSet<string> _missingCodecs = [];
+    private readonly ConcurrentDictionary<string, int> _missingUsed = [];
+    private string[] _portedDecoders = [];
 
-    /// <summary>-codec_whitelist with all decoders of the reference except those of the codecs that are not ported.</summary>
-    private string[] PortedDecoders()
+    /// <summary>
+    /// Compares the decoders of both tools. _portedDecoders becomes the -codec_whitelist with all decoders of the reference except those of
+    /// the codecs that are not ported.
+    /// </summary>
+    private void FindMissingDecoders()
     {
-        if (_whitelist is not null) return _whitelist;
+        var ported = Enum.GetValues<CodecId>().Where(static id => CodecRegistry.FindDecoder(id) is not null).Select(CodecDescriptors.GetName).ToHashSet();
         var psi = new ProcessStartInfo(_ref) { RedirectStandardOutput = true };
         foreach (var x in (string[])["-v", "quiet", "-decoders"]) psi.ArgumentList.Add(x);
         using var p = Process.Start(psi)!;
@@ -165,20 +170,21 @@ internal sealed class Sweep
             if (f.Length < 2) continue;
             int at = line.IndexOf("(codec ", StringComparison.Ordinal);
             string codec = at < 0 ? f[1] : line[(at + 7)..line.IndexOf(')', at)];
-            if (!_missingCodecs.ContainsKey(codec)) names.Add(f[1]);
+            if (ported.Contains(codec)) names.Add(f[1]);
+            else _missingCodecs.Add(codec);
         }
         p.WaitForExit();
-        return _whitelist = ["-codec_whitelist", string.Join(',', names)];
+        _portedDecoders = ["-codec_whitelist", string.Join(',', names)];
     }
 
     /// <summary>The codecs of a sample whose decoders are not ported, or "".</summary>
     private string MissingDecoders(string path) => string.Join(", ", ReferenceText(path, s_demux, s_demuxExtra).Text.Split('\n')
-        .Where(static l => l.StartsWith("#codec_id ", StringComparison.Ordinal)).Select(static l => l[(l.IndexOf(": ", StringComparison.Ordinal) + 2)..]).Where(_missingCodecs.ContainsKey).Distinct());
+        .Where(static l => l.StartsWith("#codec_id ", StringComparison.Ordinal)).Select(static l => l[(l.IndexOf(": ", StringComparison.Ordinal) + 2)..]).Where(_missingCodecs.Contains).Distinct());
 
     private Output RunReference(string path, string[] args, string file, string[]? extra = null, bool portedOnly = false)
     {
         var psi = new ProcessStartInfo(_ref) { RedirectStandardError = true };
-        foreach (var x in (string[])[.. portedOnly ? PortedDecoders() : [], .. s_refIn, path, .. s_refOut, .. extra ?? [], .. args, "-y", file]) psi.ArgumentList.Add(x);
+        foreach (var x in (string[])[.. portedOnly ? _portedDecoders : [], .. s_refIn, path, .. s_refOut, .. extra ?? [], .. args, "-y", file]) psi.ArgumentList.Add(x);
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(TimeoutMs)) p.Kill();
@@ -223,7 +229,7 @@ internal sealed class Sweep
 
     private (int Exit, string Text) ReferenceText(string path, string[] args, string[] extra, bool portedOnly = false)
     {
-        string s = CachedReference(path, (portedOnly ? PortedDecoders()[1] : "") + string.Join(' ', extra) + "|" + string.Join(' ', args), () =>
+        string s = CachedReference(path, (portedOnly ? _portedDecoders[1] : "") + string.Join(' ', extra) + "|" + string.Join(' ', args), () =>
         {
             string tmp = TempFile("ref");
             var r = RunReference(path, args, tmp, extra, portedOnly);
@@ -249,8 +255,13 @@ internal sealed class Sweep
         if (net.Exit < 0) return new(check, Status.Diff, FirstLine(net.Error), net.Error);
         if (net.Exit == 0) return null;
         if (!refHasOutput) return new(check, Status.Ok, "both fail");
-        foreach (var (codec, reason) in _missingCodecs)
-            if (net.Error == $"DecoderNotFound: no decoder for {codec}") return new(check, Status.Gap, $"{codec}: {reason}");
+        const string prefix = "DecoderNotFound: no decoder for ";
+        if (net.Error.StartsWith(prefix, StringComparison.Ordinal) && _missingCodecs.Contains(net.Error[prefix.Length..]))
+        {
+            string codec = net.Error[prefix.Length..];
+            _missingUsed.AddOrUpdate(codec, 1, static (_, n) => n + 1);
+            return new(check, Status.Gap, $"decoder of {codec} is not ported");
+        }
         return new(check, Status.Diff, FirstLine(net.Error));
     }
 
@@ -370,7 +381,7 @@ internal sealed class Sweep
         }
         finally { File.Delete(file); }
 
-        string Reference(bool portedOnly) => CachedReference(path, (portedOnly ? PortedDecoders()[1] : "") + string.Join(' ', args), () =>
+        string Reference(bool portedOnly) => CachedReference(path, (portedOnly ? _portedDecoders[1] : "") + string.Join(' ', args), () =>
         {
             string tmp = TempFile("ref");
             var o = RunReference(path, args, tmp, null, portedOnly);

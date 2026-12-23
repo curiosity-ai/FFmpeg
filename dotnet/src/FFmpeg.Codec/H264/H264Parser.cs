@@ -17,6 +17,8 @@ public sealed class H264Parser : Parser
     private byte[] _rbsp = [];
     private byte[] _extradata = [];
     private H264Poc _poc;
+    private int _picPoc;
+    private bool _reset;
     private int _historyCount;
     private uint _lastMb, _state = 7;
     private bool _frameStartFound, _gotFirst, _isAvc;
@@ -178,9 +180,14 @@ public sealed class H264Parser : Parser
 
             if (firstField)
             {
-                if (type is NalType.Slice or NalType.IdrSlice or NalType.Dpa && IsSecondField(gb))
+                if (type is NalType.Slice or NalType.IdrSlice or NalType.Dpa && IsSecondField(gb, type, refIdc, out int second))
                 {
                     RepeatPict++;
+                    bool known = !_reset && refIdc != 0 && !(_ps.Sps!.PicStructPresent && _sei.TimingPresent && (_sei.CtType & 3) == 1) &&
+                        second != int.MaxValue && second != _picPoc;
+                    Par!.FieldOrder = !known ? FieldOrder.Unknown : _structure == Pict.Top
+                        ? _picPoc < second ? FieldOrder.TT : FieldOrder.TB
+                        : _picPoc < second ? FieldOrder.BB : FieldOrder.BT;
                     break;
                 }
                 if (type is not (NalType.Sps or NalType.Pps)) continue;
@@ -217,16 +224,31 @@ public sealed class H264Parser : Parser
         return firstField;
     }
 
-    private bool IsSecondField(H264Bits gb)
+    /// <summary>parse_second_field; poc is int.MaxValue when unknown.</summary>
+    private bool IsSecondField(H264Bits gb, int type, int refIdc, out int poc)
     {
+        poc = int.MaxValue;
         if (gb.UeLong() != 0) return false;
         gb.Ue31();
         uint id = (uint)gb.Ue();
         if (id >= H264ParamSets.MaxPps || _ps.PpsList[id] is not { } pps) return false;
         var sps = pps.Sps;
         if (sps.ResidualColorTransform) gb.Skip(2);
-        if (gb.Get(sps.Log2MaxFrameNum) != _poc.PrevFrameNum || sps.FrameMbsOnly != 0 || gb.Get1() == 0) return false;
-        return Pict.Top + gb.Get1() != _structure && gb.Left >= 0;
+        var state = _poc; // the state of the first field does not change
+        state.FrameNum = gb.Get(sps.Log2MaxFrameNum);
+        if (state.FrameNum != _poc.PrevFrameNum || sps.FrameMbsOnly != 0 || gb.Get1() == 0) return false;
+        int structure = Pict.Top + gb.Get1();
+        if (structure == _structure || gb.Left < 0) return false;
+        if (type == NalType.IdrSlice)
+        {
+            state.PrevFrameNum = state.PrevFrameNumOffset = state.PrevPocMsb = state.PrevPocLsb = 0;
+            gb.UeLong();
+        }
+        if (sps.PocType == 0) state.PocLsb = gb.Get(sps.Log2MaxPocLsb);
+        if (sps.PocType == 1 && !sps.DeltaPicOrderAlwaysZero) state.DeltaPoc0 = gb.Se();
+        Span<int> fieldPoc = [int.MaxValue, int.MaxValue];
+        if (sps == _ps.Sps && gb.Left >= 0 && state.Init(fieldPoc, out int p, sps, structure, refIdc)) poc = p;
+        return true;
     }
 
     private bool ParseSliceHeader(ref H264Bits gb, int nalType, int refIdc)
@@ -283,13 +305,13 @@ public sealed class H264Parser : Parser
             if (pps.PicOrderPresent == 1 && _structure == Pict.Frame) _poc.DeltaPoc1 = gb.Se();
         }
         _fieldPoc[0] = _fieldPoc[1] = int.MaxValue;
-        if (!_poc.Init(_fieldPoc, out _, sps, _structure, refIdc)) return false;
-        bool reset = false;
-        if (refIdc != 0 && nalType != NalType.IdrSlice && !ScanMmcoReset(ref gb, sps, pps, out reset)) return false;
-        _poc.PrevFrameNum = reset ? 0 : _poc.FrameNum;
-        _poc.PrevFrameNumOffset = reset ? 0 : _poc.FrameNumOffset;
+        if (!_poc.Init(_fieldPoc, out _picPoc, sps, _structure, refIdc)) return false;
+        _reset = false;
+        if (refIdc != 0 && nalType != NalType.IdrSlice && !ScanMmcoReset(ref gb, sps, pps, out _reset)) return false;
+        _poc.PrevFrameNum = _reset ? 0 : _poc.FrameNum;
+        _poc.PrevFrameNumOffset = _reset ? 0 : _poc.FrameNumOffset;
         if (refIdc != 0)
-            (_poc.PrevPocMsb, _poc.PrevPocLsb) = !reset ? (_poc.PocMsb, _poc.PocLsb) : (0, _structure == Pict.Bottom ? 0 : _fieldPoc[0]);
+            (_poc.PrevPocMsb, _poc.PrevPocLsb) = !_reset ? (_poc.PocMsb, _poc.PocLsb) : (0, _structure == Pict.Bottom ? 0 : _fieldPoc[0]);
 
         if (_sei.TimingPresent && !_sei.ProcessPictureTiming(sps)) _sei.TimingPresent = false;
         bool timing = sps.PicStructPresent && _sei.TimingPresent;
