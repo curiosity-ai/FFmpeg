@@ -551,7 +551,8 @@ public abstract partial class Demuxer
         if (c.CodecType == MediaType.Audio)
         {
             if (p.SampleRate > 0) c.SampleRate = p.SampleRate;
-            if (p.ChannelLayout.Channels > 0) c.ChannelLayout = p.ChannelLayout;
+            // an unspecified layout of the same size is what the parser was configured with, before the decoder found a better one
+            if (p.ChannelLayout.Channels > 0 && (p.ChannelLayout.Order != ChannelOrder.Unspecified || p.ChannelLayout.Channels != c.ChannelLayout.Channels)) c.ChannelLayout = p.ChannelLayout;
             if (p.FrameSize > 0) c.FrameSize = p.FrameSize;
             c.AudioServiceType = p.AudioServiceType;
             if (p.SampleFormat != SampleFormat.None && c.SampleFormat == SampleFormat.None) c.SampleFormat = p.SampleFormat;
@@ -640,12 +641,14 @@ public abstract partial class Demuxer
                         sti.ParseSkipFiltered = !gotOutput;
                         continue;
                     }
-                    var copy = (byte[])sd.Data.Clone();
-                    if (skip)
+                    if (!skip)
                     {
-                        copy.AsSpan(0, 4).Clear();
-                        copy[8] = 0;
+                        o.SetSideData(sd); // shared, side data is never modified in place
+                        continue;
                     }
+                    var copy = (byte[])sd.Data.Clone();
+                    copy.AsSpan(0, 4).Clear();
+                    copy[8] = 0;
                     o.SetSideData(sd.Type, copy);
                 }
             }

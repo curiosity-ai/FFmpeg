@@ -194,8 +194,7 @@ internal sealed class Sweep
 
     private Output RunPort(string path, string[] args, string file)
     {
-        var o = ToolOptions.Parse([ "-bitexact", "-i", path, "-bitexact", .. args, "-y", file]);
-        o.InputOptions["autorotate"] = "0";
+        var o = ToolOptions.Parse(["-copyts", "-noautorotate", "-bitexact", "-i", path, .. s_refOut, .. args, "-y", file]);
         int exit = -1;
         string error = "";
         var t = new Thread(() =>
@@ -270,7 +269,7 @@ internal sealed class Sweep
         if (net.Exit < 0) return new(check, Status.Diff, FirstLine(net.Error), net.Error);
         if (net.Exit == 0) return null;
         if (!refHasOutput) return new(check, Status.Ok, "both fail");
-        const string prefix = "DecoderNotFound: no decoder for ";
+        const string prefix = "InvalidArgument: Decoding requested, but no decoder found for: ";
         if (net.Error.StartsWith(prefix, StringComparison.Ordinal) && _missingCodecs.Contains(net.Error[prefix.Length..]))
         {
             string codec = net.Error[prefix.Length..];

@@ -16,8 +16,9 @@ public sealed class Packet : IDisposable
     private RefBuffer? _buf;
     // released objects of this packet, reused by the next one it holds
     private RefBuffer? _dead;
-    private List<SideData>? _deadSideData;
     private int _offset;
+    /// <summary>An empty list kept for the next side data of this packet; no other packet refers to it.</summary>
+    private List<SideData>? _spare;
 
     public int Size { get; private set; }
     public long Pts = FFConst.NoPts, Dts = FFConst.NoPts;
@@ -85,6 +86,14 @@ public sealed class Packet : IDisposable
         (_buf, _offset, Size) = (b, src._offset + offset, src.Size - offset);
     }
 
+    /// <summary>A reference to some bytes of the source, with its properties. What follows them in the buffer is not zeroed.</summary>
+    public void RefPart(Packet src, int offset, int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)size, (uint)(src.Size - offset));
+        Ref(src);
+        (_offset, Size) = (_offset + offset, size);
+    }
+
     public void MoveFrom(Packet src)
     {
         Unref();
@@ -94,8 +103,7 @@ public sealed class Packet : IDisposable
         (WrappedFrame, src.WrappedFrame) = (src.WrappedFrame, WrappedFrame);
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase, SideData) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase, src.SideData);
-        src.SideData = null;
-        if (src._deadSideData is null) (src._deadSideData, _deadSideData) = (_deadSideData, null);
+        (src.SideData, src._spare, _spare) = (null, src._spare ?? _spare, src._spare is null ? null : _spare);
         src.Unref();
     }
 
@@ -103,7 +111,17 @@ public sealed class Packet : IDisposable
     {
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase);
-        SideData = src.SideData is null ? null : [.. src.SideData];
+        RecycleSideData();
+        if (src.SideData is not { } list) return;
+        (SideData, _spare) = (_spare ?? new(list.Count), null);
+        SideData.AddRange(list);
+    }
+
+    private void RecycleSideData()
+    {
+        if (SideData is null) return;
+        SideData.Clear();
+        (_spare, SideData) = (SideData, null);
     }
 
     public void RescaleTs(Rational from, Rational to)
@@ -119,23 +137,38 @@ public sealed class Packet : IDisposable
         return null;
     }
 
-    /// <summary>av_packet_new_side_data with replacement: one entry per type, like av_packet_side_data_add.</summary>
-    public void SetSideData(int type, byte[] data)
+    /// <summary>av_packet_unpack_dictionary: pairs of zero terminated strings.</summary>
+    public static Dictionary<string, string> UnpackDictionary(ReadOnlySpan<byte> d)
     {
-        SetSideData(new SideData(type, data));
+        var tags = new Dictionary<string, string>();
+        while (!d.IsEmpty)
+        {
+            int k = d.IndexOf((byte)0);
+            if (k <= 0) break;
+            string key = Utf8Text.Decode(d[..k]);
+            d = d[(k + 1)..];
+            int v = d.IndexOf((byte)0);
+            if (v < 0) break;
+            tags[key] = Utf8Text.Decode(d[..v]);
+            d = d[(v + 1)..];
+        }
+        return tags;
     }
 
-    /// <summary>Same with an object that may be shared by many packets.</summary>
-    public void SetSideData(SideData item)
+    /// <summary>av_packet_new_side_data with replacement: one entry per type, like av_packet_side_data_add.</summary>
+    public void SetSideData(int type, byte[] data) => SetSideData(new(type, data));
+
+    /// <summary>For side data that many packets share: allocates nothing once the packet is reused.</summary>
+    public void SetSideData(SideData data)
     {
-        if (SideData is null) (SideData, _deadSideData) = (_deadSideData ?? [], null);
+        if (SideData is null) (SideData, _spare) = (_spare ?? new(1), null);
         for (int i = 0; i < SideData.Count; i++)
-            if (SideData[i].Type == item.Type)
-            {
-                SideData[i] = item;
-                return;
-            }
-        SideData.Add(item);
+        {
+            if (SideData[i].Type != data.Type) continue;
+            SideData[i] = data;
+            return;
+        }
+        SideData.Add(data);
     }
 
     private void ReleaseBuffer()
@@ -155,11 +188,7 @@ public sealed class Packet : IDisposable
         StreamIndex = 0;
         Flags = PacketFlags.None;
         TimeBase = new(0, 1);
-        if (SideData is { } l)
-        {
-            l.Clear();
-            (_deadSideData, SideData) = (l, null);
-        }
+        RecycleSideData();
     }
 
     public void Dispose() => Unref();
@@ -210,6 +239,8 @@ public sealed class CodecParameters
     public int InitialPadding, TrailingPadding, SeekPreroll;
     /// <summary>AVCodecContext.audio_service_type (AVAudioServiceType).</summary>
     public int AudioServiceType;
+    /// <summary>AVCodecContext.rc_max_rate and rc_buffer_size as found by a decoder or parser; streams carry them as CPB side data.</summary>
+    public long MaxRate, RateBufferSize;
 
     public List<SideData> SideData = [];
 

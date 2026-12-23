@@ -108,6 +108,7 @@ public sealed class CafDemuxer : Demuxer
         _frameCnt = -priming;
         st.Par.InitialPadding = priming;
         frames += (long)priming + _remainder;
+        st.FrameCount = frames;
         if (st.Par.CodecId == CodecId.Opus && st.Par.ExtraData.Length > 0) SetOpusPreSkip(st.Par);
         if (_bytesPerPacket > 0 && _framesPerPacket > 0)
         {
@@ -211,7 +212,11 @@ public sealed class CafDemuxer : Demuxer
             }
         }
         if (!found) throw FFmpegException.InvalidData("no data chunk");
-        if (_bytesPerPacket <= 0 || _framesPerPacket <= 0)
+        if (_bytesPerPacket > 0 && _framesPerPacket > 0)
+        {
+            if (_dataSize > 0 && _dataSize / _bytesPerPacket < long.MaxValue / _framesPerPacket) Streams[0].FrameCount = _dataSize / _bytesPerPacket * _framesPerPacket;
+        }
+        else
         {
             if (st.State.Index.Count == 0 || _duration <= 0) throw FFmpegException.InvalidData("Missing packet table. It is required when block size or frame size are variable.");
             if (par.SampleRate != 0 && _dataSize / _duration > long.MaxValue / par.SampleRate / 8) throw FFmpegException.InvalidData("Overflow during bit rate calculation");

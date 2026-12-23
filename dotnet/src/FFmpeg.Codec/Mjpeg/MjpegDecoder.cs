@@ -126,6 +126,8 @@ internal sealed partial class MjpegDecoder : Decoder
 
     private static bool Is(ReadOnlySpan<byte> d, ReadOnlySpan<byte> id) => d.StartsWith(id);
 
+    private int _orientation;
+
     private void DecodeApp(int code)
     {
         var d = Segment("app");
@@ -149,6 +151,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (_gotPicture && (rgb != _rgb || rct != _pegasusRct)) Log.Warn("Mismatching LJIF tag");
             else (_rgb, _pegasusRct) = (rgb, rct);
         }
+        else if (code == 0xE1 && Is(d, "Exif"u8) && _orientation == 0 && d.Length > 6) _orientation = Images.Exif.Orientation(d[6..]);
         else if (code == 0xE2 && Is(d, "ICC_PROFILE"u8) && d.Length >= 14) AddIcc(d[12], d[13], d[14..]);
     }
 
@@ -394,7 +397,7 @@ internal sealed partial class MjpegDecoder : Decoder
         (_pic.Width, _pic.Height) = (w, h);
         ImageUtil.SetProps(_pic, Par);
         ImageUtil.SetIntra(_pic);
-        if (_interlaced) _pic.Flags |= FrameFlags.Interlaced | (_interlacePolarity ? 0 : FrameFlags.TopFieldFirst);
+        // C also sets the interlaced flags, but on a frame that ff_get_buffer resets afterwards.
         bool swap = Par.PixelFormat is PixelFormat.Gbrp; // C exchanges the plane pointers of the finished picture
         (_plane[0], _plane[1], _plane[2]) = swap ? (2, 0, 1) : (0, 1, 2);
         for (int i = 0; i < _pic.PlaneCount; i++)
@@ -413,6 +416,7 @@ internal sealed partial class MjpegDecoder : Decoder
         if (pkt.Size == 0) return;
         _packet = pkt.Memory;
         _adobeTransform = -1;
+        _orientation = 0;
         if (_icc.Length != 0) (_icc, _iccRead) = ([], 0);
         try
         {
@@ -428,6 +432,7 @@ internal sealed partial class MjpegDecoder : Decoder
         _pic = null;
         Finish(f);
         SetTiming(f, pkt);
+        Images.Exif.Attach(f, _orientation);
         Output(f);
     }
 

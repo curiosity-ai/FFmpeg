@@ -24,3 +24,6 @@ gen gen_mpeg4_tables Mpeg4/Mpeg4Tables.g.cs
 gen gen_dnxhd_tables Dnxhd/DnxhdTables.g.cs
 gen gen_dv_tables Dv/DvTables.g.cs
 gen gen_canopus_tables MiscVideo/CanopusTables.g.cs
+gcc -O1 -w -I"$root" -I"$ref" "$here/gen_probe_tables.c" -o "$ref/gen_probe_tables" "$ref"/libavformat/libavformat.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread
+"$ref/gen_probe_tables" > "$dn/src/FFmpeg.Tool/ProbeTables.g.cs"
+python3 -I "$here/probe_sections.py" "$root" > "$dn/src/FFmpeg.Tool/ProbeSections.g.cs"

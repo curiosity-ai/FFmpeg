@@ -170,9 +170,10 @@ internal sealed class HevcSei
     public int ActiveSpsId;
     public bool AltTransferPresent;
     public int AltTransfer;
+    public readonly CommonSei Common = new(true);
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
-    public void Reset() { }
+    public void Reset() => Common.Reset();
 
     /// <summary>ff_hevc_decode_nal_sei; false on invalid data.</summary>
     public bool Decode(H264Bits gb, HevcParamSets ps, bool prefix)
@@ -235,7 +236,7 @@ internal sealed class HevcSei
                 AltTransfer = payload[0];
                 return true;
             default:
-                return true;
+                return Common.Decode(type, gb, payload);
         }
     }
 }

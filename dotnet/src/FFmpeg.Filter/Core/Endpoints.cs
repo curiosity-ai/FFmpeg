@@ -24,7 +24,6 @@ public sealed class BufferSource : Filter
         _type = f.IsVideo ? MediaType.Video : MediaType.Audio;
         if (f.IsVideo) (PixelFormat, Width, Height, Sar, ColorSpace, ColorRange, ChromaLocation) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation);
         else (SampleFormat, SampleRate, Layout) = (f.SampleFormat, f.SampleRate, f.ChannelLayout);
-        if (Layout.Order == ChannelOrder.Unspecified && Layout.Channels > 0) Layout = ChannelLayout.Default(Layout.Channels);
         InputTypes = [];
         OutputTypes = [_type];
     }

@@ -227,7 +227,7 @@ internal abstract partial class MpvDecoder : Decoder
     {
         f.SampleAspectRatio = Par.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (f.Pts, f.Duration) = (FramePts, FrameDuration);
+        (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (FramePts, FrameDuration, CurrentPacket.Position, CurrentPacket.Size);
         f.Flags |= PacketDiscardFlag;
     }
 
