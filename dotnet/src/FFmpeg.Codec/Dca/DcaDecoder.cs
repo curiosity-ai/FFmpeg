@@ -162,7 +162,13 @@ namespace FFmpeg.Codec
 {
     internal static partial class Registration
     {
-        static partial void RegisterDca() => CodecRegistry.Add(new DecoderInfo("dca", CodecId.Dts, static (p, o) => new DcaDecoder(p, o)));
+        static partial void RegisterDca()
+        {
+            CodecRegistry.Add(new DecoderInfo("dca", CodecId.Dts, static (p, o) => new DcaDecoder(p, o)));
+            CodecRegistry.Add(new EncoderInfo("dca", CodecId.Dts, static (p, t, o) => new DcaEncoder(p, t, o),
+                SampleFormats: [SampleFormat.S32], SampleRates: DcaEncoder.Rates, ChannelLayouts: DcaEncoder.Layouts));
+        }
+
         static partial void ParseDca() => ParserRegistry.Add(CodecId.Dts, static () => new DcaParser());
     }
 }

@@ -225,6 +225,24 @@ public class DcaTests
         return stream.ToArray();
     }
 
+    /// <summary>The encoder is fixed point: identical packets.</summary>
+    [Theory]
+    [InlineData("mono", 32000, "-b:a 256k -dca_adpcm 1", 1)]
+    [InlineData("mono", 8000, "-b:a 64k", 1)]
+    [InlineData("stereo", 44100, "", 2)]
+    [InlineData("stereo", 48000, "-b:a 384k -dca_adpcm 1", 2)]
+    [InlineData("quad(side)", 48000, "-b:a 768k", 4)]
+    [InlineData("5.0(side)", 24000, "-b:a 1000k", 5)]
+    [InlineData("5.1(side)", 48000, "-b:a 1509k -dca_adpcm 1", 6)]
+    [InlineData("5.1(side)", 48000, "-b:a 3840k", 6)]
+    public void Encode(string layout, int rate, string options, int channels)
+    {
+        string[] e = ["0.3*sin(2*PI*440*t)+0.05*random(0)", "0.28*sin(2*PI*440*t)", "0.2*random(2)*sin(3*t)", "0.4*sin(2*PI*50*t)", "0.2*sin(2*PI*(200+900*t)*t)", "0"];
+        string f = Media($"dcaenc-{channels}-{rate}.wav", $"-f lavfi -i aevalsrc=exprs={string.Join('|', e.Take(channels))}:s={rate}:c={layout}:d=0.7 -c:a pcm_s32le");
+        AssertSame(f, $"-c:a dca -strict -2 {options} -f framecrc");
+        AssertSame(f, $"-c:a dca -strict -2 {options} -f dts");
+    }
+
     [Fact]
     public void Fuzz()
     {
