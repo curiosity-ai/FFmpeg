@@ -13,5 +13,6 @@ public static partial class FilterRegistry
         RegisterCurves();
         RegisterVignette();
         RegisterConcat();
+        RegisterLut3d();
     }
 }
