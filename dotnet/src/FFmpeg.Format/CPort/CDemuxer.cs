@@ -109,7 +109,7 @@ public sealed class CDemuxer(FFInputFormat f) : Demuxer
 
     public override bool Seek(int streamIndex, long ts, SeekFlags flags)
     {
-        if (f.read_seek is null) return false;
+        if (f.read_seek is null) { _s.io_repositioned = 1; return false; }
         try
         {
             bool ok = f.read_seek(_s, streamIndex, ts, (int)flags) >= 0;
@@ -171,6 +171,8 @@ public sealed class CMuxer(FFOutputFormat f) : Muxer
     public override bool TsNonStrict => (f.p.flags & 0x20000) != 0;
     public override bool TsNegative => (f.p.flags & 0x40000) != 0;
     public override bool NoDimensions => (f.p.flags & 0x800) != 0;
+
+    public override PacketFilter? CheckBitstream(MediaStream st, Packet pkt, out bool done) { done = true; return _s.streams[st.Index].Filter; }
 
     private void Run(string what, FmtCall c)
     {
