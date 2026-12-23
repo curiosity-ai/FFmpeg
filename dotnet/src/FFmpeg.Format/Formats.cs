@@ -191,6 +191,7 @@ public abstract class Muxer : IDisposable
         {
             var par = st.Par;
             if (par.CodecType == MediaType.Audio && par.SampleRate <= 0) throw FFmpegException.InvalidArgument("sample rate not set");
+            if (par.CodecType == MediaType.Audio && par.BlockAlign == 0) par.BlockAlign = par.ChannelLayout.Channels * Codec.Pcm.AudioUtil.BitsPerSample(par.CodecId) >> 3;
             if (par.CodecType != MediaType.Video) continue;
             if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw FFmpegException.InvalidArgument("dimensions not set");
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
