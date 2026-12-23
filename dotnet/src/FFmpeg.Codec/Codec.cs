@@ -207,8 +207,10 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
 
 /// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>
 /// <param name="SampleFormats">Supported input formats in C order of preference (audio), else empty.</param>
+/// <param name="SampleRates">Supported sample rates in C order; null = any.</param>
+/// <param name="ChannelLayouts">Supported channel layouts in C order; null = any.</param>
 public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, Rational, CodecOptions, Encoder> Create,
-    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null)
+    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null, int[]? SampleRates = null, ChannelLayout[]? ChannelLayouts = null)
 {
     /// <summary>Audio encoders whose block size defaults to the first input frame's size (they honour Par.FrameSize on creation).</summary>
     public bool FrameSizeFromInput { get; init; }

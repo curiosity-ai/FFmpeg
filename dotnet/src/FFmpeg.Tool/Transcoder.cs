@@ -10,7 +10,6 @@ internal static class Transcoder
     private sealed class Track(MediaStream input) : IDisposable
     {
         public readonly MediaStream In = input;
-        public readonly StreamClock Clock = new(input);
         public MediaStream? Out;
         public Decoder? Decoder;
         public Encoder? Encoder;
@@ -48,6 +47,7 @@ internal static class Transcoder
             return Math.Max(_lastDuration, 1);
         }
 
+        public readonly AudioTimestamps Timestamps = new();
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
@@ -83,9 +83,9 @@ internal static class Transcoder
                 CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.Converter = FrameConverter.Create(o, enc, f, t.In);
+                t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = f.IsVideo ? t.In.TimeBase : new(1, par.SampleRate);
+                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
@@ -157,7 +157,7 @@ internal static class Transcoder
                 t.Frames++;
                 if (frame.IsVideo) t.FixVideoTimestamp(frame);
                 EnsureOutput(t, frame);
-                if (!frame.IsVideo) t.Clock.FixAudioFrame(frame);
+                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
                 while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
                 frame.Unref();
