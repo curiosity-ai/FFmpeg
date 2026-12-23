@@ -65,6 +65,12 @@ internal static class Transcoder
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
             foreach (var (k, v) in demux.Metadata) mux.Metadata[k] = v;
+            foreach (var m in o.Metadata)
+                if (m.IndexOf('=') is > 0 and var eq)
+                {
+                    if (eq + 1 < m.Length) mux.Metadata[m[..eq]] = m[(eq + 1)..];
+                    else mux.Metadata.Remove(m[..eq]);
+                }
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
