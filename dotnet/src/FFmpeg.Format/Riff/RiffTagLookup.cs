@@ -58,11 +58,9 @@ public static partial class RiffTags
     public static uint ResolveMuxTag(ReadOnlySpan<CodecTag> table, CodecParameters par)
     {
         uint own = GetTag(table, par.CodecId);
-        if (par.CodecTag != 0)
-        {
-            uint up = Upper(par.CodecTag);
-            foreach (var t in table) if (t.Id == par.CodecId && Upper(t.Tag) == up) return par.CodecTag;
-        }
+        if (par.CodecTag == 0) return own;
+        var id = GetId(table, par.CodecTag);
+        if (id == par.CodecId || own == 0 && id == CodecId.None) return par.CodecTag;
         return own;
     }
 
