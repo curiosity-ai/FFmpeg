@@ -35,7 +35,9 @@ public static class Transcoder
             {
                 var file = new OutputFile(o, f, outputs.Count);
                 outputs.Add(file);
+                file.FirstStream = outputs.Sum(static f => f.Streams.Count);
                 CreateStreams(file, graphs, inputs);
+                AddAttachments(file);
                 file.Open(inputs);
             }
             foreach (var g in graphs)
@@ -184,6 +186,19 @@ public static class Transcoder
                 continue;
             }
             _ = new OutputStream(file, type, ist, null);
+        }
+    }
+
+    /// <summary>of_add_attachments.</summary>
+    private static void AddAttachments(OutputFile file)
+    {
+        foreach (var o in file.Options.All("attach"))
+        {
+            byte[] data = File.ReadAllBytes(o.Value);
+            if (data.Length == 0) throw FFmpegException.InvalidData($"Could not get size of the attachment {o.Value}.");
+            var s = new OutputStream(file, MediaType.Attachment, null, null, data);
+            string name = o.Value[(o.Value.LastIndexOf('/') + 1)..];
+            Meta.Set(s.St.Metadata, "filename", name.Length > 0 ? name : o.Value, overwrite: false);
         }
     }
 

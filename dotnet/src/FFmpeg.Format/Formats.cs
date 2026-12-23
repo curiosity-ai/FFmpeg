@@ -87,6 +87,8 @@ public abstract partial class Demuxer : IDisposable
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
     public virtual (string Name, string Value)[] ExportedOptions => [];
+    /// <summary>The error code of C when a seek fails.</summary>
+    public virtual ErrorCode SeekError => ErrorCode.Failed;
     /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
     protected virtual bool MissingStreams => false;
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
@@ -170,7 +172,12 @@ public abstract class Muxer : IDisposable
 }
 
 public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
-    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None);
+    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None)
+{
+    /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
+    public bool GlobalHeader => Name is "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
+        or "nut" or "flv" or "smjpeg" or "segment";
+}
 
 public static class FormatRegistry
 {

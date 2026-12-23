@@ -29,6 +29,8 @@ internal sealed class OutputFile : IDisposable
 
     /// <summary>AVFMT_VARIABLE_FPS.</summary>
     public bool VariableFrameRate => s_variableFrameRate.Contains(Info.Name);
+    /// <summary>Number of streams in the output files before this one.</summary>
+    public int FirstStream;
     public bool Finished => _done || Streams.TrueForAll(static s => s.MuxDone);
     private bool _done;
 
@@ -84,6 +86,8 @@ internal sealed class OutputFile : IDisposable
         opts["max_delay"] = ((int)(Options.Number("muxdelay", 0.7) * 1_000_000)).ToString();
         _mux = FormatRegistry.CreateMuxer(url, Info.Name.Split(',')[0], opts);
         StreamSetup.CopyMetadata(this, _mux, inputs);
+        foreach (var s in Streams)
+            if (s.EncoderInfo is not null && s.Type == MediaType.Video && Options.ForStream("force_key_frames", Descriptions, s.St) is { } spec) s.KeyFrames = new(spec, _mux.Chapters);
         SetUpQueues();
         _opened = true;
         TryWriteHeader();

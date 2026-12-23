@@ -107,9 +107,9 @@ public sealed class ToolOptions
         Add(Kind.File | Kind.Flag, "bitexact vn an sn dn");
         Add(Kind.In | Kind.Arg, "sseof seek_timestamp itsoffset itsscale stream_loop reinit_filter drop_changed discard display_rotation guess_layout_max apply_cropping");
         Add(Kind.In | Kind.Flag, "accurate_seek fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf muxdelay muxpreload timecode streamid bits_per_raw_sample");
+        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile");
         Add(Kind.Out | Kind.Flag, "shortest copyinkf force_fps autoscale");
-        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program stream_group target readrate readrate_initial_burst readrate_catchup keep_metadata attach dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override pass passlogfile intra_matrix inter_matrix chroma_intra_matrix force_key_frames hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
+        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program stream_group target readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override intra_matrix inter_matrix chroma_intra_matrix hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
         Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat hwaccels");
         return d;
     }

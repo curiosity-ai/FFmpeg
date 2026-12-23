@@ -149,7 +149,12 @@ internal sealed class InputFile : IDisposable
         if (!Read())
         {
             foreach (var s in Streams) if (s.Used) s.FlushFilters(_filtered);
-            if (_loop != 0 && Restart()) return;
+            if (_loop != 0)
+            {
+                if (Restart()) return;
+                Finish();
+                throw new FFmpegException(Demuxer.SeekError, "could not seek to the start of the file");
+            }
             Finish();
             return;
         }
