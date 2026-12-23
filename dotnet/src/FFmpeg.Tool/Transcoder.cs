@@ -34,6 +34,15 @@ internal static class Transcoder
             if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;
             _lastDuration = EstimateDuration(f);
             _lastPts = f.Pts;
+            // frames that leave a filter graph without duration get the one of its frame rate
+            if (f.Duration == 0 && GuessFrameRate(In) is { Num: > 0, Den: > 0 } fr) f.Duration = MathUtil.RescaleQ(1, fr.Invert(), In.TimeBase);
+        }
+
+        /// <summary>av_guess_frame_rate, without its case for interlaced codecs.</summary>
+        private static Rational GuessFrameRate(MediaStream st)
+        {
+            Rational fr = st.RealFrameRate, avg = st.AvgFrameRate;
+            return avg is { Num: > 0, Den: > 0 } && fr is { Num: > 0, Den: > 0 } && (double)avg.Num / avg.Den < 70 && (double)fr.Num / fr.Den > 210 ? avg : fr;
         }
 
         /// <summary>video_duration_estimate.</summary>

@@ -490,7 +490,8 @@ internal sealed class Vp9Mc
         for (int y = 0, t = 0; y < h; y++, d += ds)
         {
             var f = filters.Slice(my * 8, 8);
-            if (w <= 8 || !Avx2.IsSupported) VerticalRow<P, S>(dst, d, t, w, f, max);
+            if (my == 0) Copy<S>(dst, d, ds, _tmp, t + 3 * TmpStride, TmpStride, w * P.Size, 1, P.Size); // the tap of 128 does not fit in a signed byte
+            else if (w <= 8 || !Avx2.IsSupported) VerticalRow<P, S>(dst, d, t, w, f, max);
             else Vertical<P, S>(dst, d, ds, _tmp, t + 3 * TmpStride, TmpStride, w, 1, f);
             my += dy;
             t += (my >> 4) * TmpStride;
