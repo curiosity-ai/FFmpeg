@@ -87,14 +87,14 @@ public abstract partial class CLib
     public static long strtol(PS8 s, object? _, int radix) { PS8 e = default; return strtol(s, ref e, radix); }
     public static long strtol(PS8 s, ref PS8 end, int radix)
     {
-        string t = Str(s);
+        ReadOnlySpan<byte> t = s.A.AsSpan(s.O);
         int i = 0;
-        while (i < t.Length && (t[i] == ' ' || t[i] is >= '\t' and <= '\r')) i++;
+        while (i < t.Length && (t[i] == ' ' || t[i] is >= (byte)'\t' and <= (byte)'\r')) i++;
         bool neg = i < t.Length && t[i] == '-';
-        if (i < t.Length && t[i] is '-' or '+') i++;
+        if (i < t.Length && t[i] is (byte)'-' or (byte)'+') i++;
         int first = i;
-        System.Numerics.BigInteger v = 0;
-        for (; i < t.Length && t[i] is >= '0' and <= '9'; i++) v = v * 10 + (t[i] - '0');
+        Int128 v = 0;
+        for (; i < t.Length && t[i] is >= (byte)'0' and <= (byte)'9'; i++) if (v <= long.MaxValue) v = v * 10 + (t[i] - '0');
         end = i == first ? s : s + i;
         if (neg) v = -v;
         return v > long.MaxValue ? long.MaxValue : v < long.MinValue ? long.MinValue : (long)v;

@@ -351,7 +351,12 @@ public partial class Xbm : ImgBase
         for (i = 0; i < avctx.height; i++)
         {
             dst = p.data.V + i * p.linesize.V;
-            for (j = 0; j < linesize; j++)
+            ptr = decode_row(ptr, end, dst, linesize);
+            if (ptr.IsNull)
+            {
+                return AVERROR_INVALIDDATA;
+            }
+            for (j = linesize; j < linesize; j++)
             {
                 byte nib = 0;
                 byte val = 0;

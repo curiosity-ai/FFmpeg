@@ -887,7 +887,10 @@ public partial class Dpx : Dsp
         ff_thread_finish_setup(avctx);
         // Start
         {
-            unpack_frame(avctx, p, buf, dpx.components, dpx.endian);
+            if (unpack_fast(avctx, dpx, p, buf, dpx.components, dpx.endian) == 0)
+            {
+                unpack_frame(avctx, p, buf, dpx.components, dpx.endian);
+            }
         }
         p.pict_type = AV_PICTURE_TYPE_I;
         p.flags |= AV_FRAME_FLAG_KEY;
