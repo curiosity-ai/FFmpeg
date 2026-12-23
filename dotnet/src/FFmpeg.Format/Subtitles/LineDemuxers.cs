@@ -168,7 +168,7 @@ internal sealed class SubViewerDemuxer : SubtitleDemuxer
                 newEvent = false;
             }
         }
-        _ = pos;
+        
         Queue.Finish();
     }
 
