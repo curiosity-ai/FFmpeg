@@ -149,6 +149,8 @@ public abstract class Muxer : IDisposable
         done = true;
         return null;
     }
+    /// <summary>ff_interleaved_peek: pts, dts and flags of the next packet waiting for a stream, with the offset of avoid_negative_ts. Set by the caller that interleaves.</summary>
+    public Func<int, (long Pts, long Dts, PacketFlags Flags)?>? PeekQueued;
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>

@@ -49,4 +49,11 @@ internal static class Languages
 
     /// <summary>ff_convert_lang_to(lang, AV_LANG_ISO639_2_BIBL); null for unknown codes.</summary>
     public static string? ToBibliographic(string code) => s_map.GetValueOrDefault(code);
+
+    private static readonly FrozenDictionary<string, string> s_terminology =
+        "alb:sqi arm:hye baq:eus bur:mya chi:zho cze:ces dut:nld fre:fra geo:kat ger:deu gre:ell ice:isl mac:mkd mao:mri may:msa per:fas rum:ron slo:slk tib:bod wel:cym"
+            .Split(' ').ToFrozenDictionary(static s => s[..3], static s => s[4..]);
+
+    /// <summary>ff_convert_lang_to(lang, AV_LANG_ISO639_2_TERM); null for unknown codes.</summary>
+    public static string? ToTerminology(string code) => ToBibliographic(code) is { } b ? s_terminology.GetValueOrDefault(b, b) : null;
 }

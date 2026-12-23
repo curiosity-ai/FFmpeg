@@ -39,6 +39,8 @@ internal sealed class MuxQueue : IDisposable
         _st = [.. mux.Streams.Select(s => new State(s, copied(s)))];
         _interleaved = mux.Streams.Count(static s => s.Par.CodecType != MediaType.Attachment && s.Par.CodecId != CodecId.Smpte_2038);
         _offsetKnown = mux.AvoidNegativeTs == 0 || mux.AvoidNegativeTs < 0 && mux.TsNegative;
+        mux.PeekQueued = i => !_st[i].Queue.TryPeek(out var p) ? null
+            : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset, p.Flags);
     }
 
     /// <summary>av_interleaved_write_frame. Takes the content of the packet; its StreamIndex is the output stream.</summary>
