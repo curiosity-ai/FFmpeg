@@ -17,6 +17,7 @@ internal static class RawDemuxers
         Video("avs2", "avs,avs2", CodecId.Avs2, Avs2);
         FormatRegistry.Add(new DemuxerInfo("avs3", "avs3", null, static () => new RawEsDemuxer(MediaType.Video, CodecId.Avs3), ProbeFile: Avs3));
         Video("mjpeg_2000", "j2k", CodecId.Jpeg2000, Mjpeg2000);
+        Video("lcevc", "lcevc", CodecId.Lcevc, Lcevc);
         FormatRegistry.Add(new DemuxerInfo("dvbtxt", "", Dvbtxt, static () => new RawDataDemuxer(MediaType.Subtitle, CodecId.Dvb_teletext)));
         FormatRegistry.Add(new DemuxerInfo("data", "", null, static () => new RawDataDemuxer(MediaType.Data, CodecId.None)));
         FormatRegistry.Add(new DemuxerInfo("dfpwm", "dfpwm", null, static () => new DfpwmDemuxer()));
@@ -87,6 +88,19 @@ internal static class RawDemuxers
             else if (c is 0xb4 or > 0xb7) return 0;
         }
         return sequences > 0 && pictures > 0 ? Max : 0;
+    }
+
+    private static int Lcevc(ReadOnlySpan<byte> d)
+    {
+        bool key = false;
+        for (int p = 0; p < d.Length - 4;)
+        {
+            int i = d[p..].IndexOf("\0\0\u0001"u8);
+            if (i < 0 || (p += i + 3) >= d.Length - 1) break;
+            if ((d[p] & 0xC1) != 0x41 || d[p + 1] != 0xff) return 0;
+            key |= (d[p] >> 1 & 31) == 29;
+        }
+        return key ? Ext + 1 : 0;
     }
 
     private static int Mjpeg2000(ReadOnlySpan<byte> d)
