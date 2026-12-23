@@ -30,7 +30,10 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - HEVC/VVC-in-TS muxing is untested; AC-3/HEVC/Opus/AAC copies from PS/TS need a re-check once those parsers are merged
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
   - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
-- [ ] H.264
+- [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.2-1.6x C single threaded
+  - Missing: slice/frame threading; SIMD for mixed MBAFF edges, 14-bit deblocking, chroma MC above 8 bits; 12/14-bit untested
+  - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
+  - 4 FATE reinit samples + extradata-reload-multi-stsd.mov need the tool to insert a scaler when parameters change mid-stream
 - [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
 - [~] WebP (lossless only), TIFF (decoder, no tiles/JPEG/DNG)
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
@@ -42,7 +45,7 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
 
-## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9 and AAC encoder in progress)
+## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9, AAC encoder and HEVC in progress)
 - [ ] AAC-LC encoder, ADTS muxer
 - [ ] AC-3/E-AC-3, Vorbis, Opus, Ogg
 - [ ] MPEG-4 Part 2/H.263, HEVC, VP8, VP9, ProRes

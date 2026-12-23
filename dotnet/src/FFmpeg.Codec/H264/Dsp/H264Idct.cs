@@ -1,4 +1,5 @@
 // Port of libavcodec/h264idct_template.c and h264addpx_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -6,11 +7,153 @@ using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
 
-/// <summary>Inverse transforms on 32 bit coefficients. Every function clears the coefficients it used.</summary>
+/// <summary>
+/// Inverse transforms on coefficients stored as 32 bit. Every function clears the coefficients it used. The 8 bit variants
+/// calculate with 16 bit like the C code and its assembly (h264_idct.asm), so that overflows in damaged streams agree too.
+/// </summary>
 internal static class H264Idct
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Row(ReadOnlySpan<int> b, int i) =>
+        Simd.PackSs(Vector128.Create(b.Slice(i, 4)), Vector128.Create(b.Slice(i + 4, 4)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Row2(ReadOnlySpan<int> b, int i) =>
+        Simd.PackSs(Vector128.Create(b.Slice(i, 4)), Vector128.Create(b.Slice(i + 16, 4)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly4(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3)
+    {
+        var z0 = r0 + r2;
+        var z1 = r0 - r2;
+        var z2 = (r1 >> 1) - r3;
+        var z3 = r1 + (r3 >> 1);
+        r0 = z0 + z3;
+        r1 = z1 + z2;
+        r2 = z1 - z2;
+        r3 = z0 - z3;
+    }
+
+    /// <summary>h264_add8x4_idct_sse2: two horizontally adjacent 4x4 blocks of 8 bit video.</summary>
+    public static void Add4Pair8(byte[] dst, int o, int stride, int[] coef, int c)
+    {
+        var blk = coef.AsSpan(c, 32);
+        Vector128<short> r0 = Row2(blk, 0), r1 = Row2(blk, 4), r2 = Row2(blk, 8), r3 = Row2(blk, 12);
+        blk.Clear();
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        // transpose both halves
+        Vector128<int> a = Simd.ZipLow(r0, r1).AsInt32(), b = Simd.ZipLow(r2, r3).AsInt32();
+        Vector128<int> d = Simd.ZipHigh(r0, r1).AsInt32(), e = Simd.ZipHigh(r2, r3).AsInt32();
+        Vector128<int> a0 = Simd.ZipLow(a, b), a1 = Simd.ZipHigh(a, b), d0 = Simd.ZipLow(d, e), d1 = Simd.ZipHigh(d, e);
+        r0 = Simd.Low64(a0, d0).AsInt16() + Vector128.Create((short)32);
+        r1 = Simd.High64(a0, d0).AsInt16();
+        r2 = Simd.Low64(a1, d1).AsInt16();
+        r3 = Simd.High64(a1, d1).AsInt16();
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        AddRows8(dst, o, stride, r0, r1);
+        AddRows8(dst, o + 2 * stride, stride, r2, r3);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddRows8(byte[] dst, int o, int stride, Vector128<short> r0, Vector128<short> r1)
+    {
+        var v = Simd.PackUs(Simd.Widen8(Simd.Load8(dst, o)) + (r0 >> 6), Simd.Widen8(Simd.Load8(dst, o + stride)) + (r1 >> 6)).AsUInt64();
+        BinaryPrimitives.WriteUInt64LittleEndian(dst.AsSpan(o, 8), v.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(dst.AsSpan(o + stride, 8), v.GetElement(1));
+    }
+
+    private static void Add4Px8(byte[] dst, int o, int stride, int[] coef, int c)
+    {
+        var blk = coef.AsSpan(c, 16);
+        Vector128<short> r01 = Row(blk, 0), r23 = Row(blk, 8);
+        blk.Clear();
+        Vector128<short> r0 = r01, r1 = Vector128.Shuffle(r01.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+        Vector128<short> r2 = r23, r3 = Vector128.Shuffle(r23.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        Vector128<int> a = Simd.ZipLow(r0, r1).AsInt32(), b = Simd.ZipLow(r2, r3).AsInt32();
+        r0 = Simd.ZipLow(a, b).AsInt16();
+        r2 = Simd.ZipHigh(a, b).AsInt16();
+        r1 = Vector128.Shuffle(r0.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+        r3 = Vector128.Shuffle(r2.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+        r0 += Vector128.Create((short)32);
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        var p01 = Simd.ZipLow(Simd.Load4(dst, o).AsInt32(), Simd.Load4(dst, o + stride).AsInt32()).AsByte();
+        var p23 = Simd.ZipLow(Simd.Load4(dst, o + 2 * stride).AsInt32(), Simd.Load4(dst, o + 3 * stride).AsInt32()).AsByte();
+        var d01 = Simd.Low64(r0.AsInt32(), r1.AsInt32()).AsInt16() >> 6;
+        var d23 = Simd.Low64(r2.AsInt32(), r3.AsInt32()).AsInt16() >> 6;
+        var v = Simd.PackUs(Simd.Widen8(p01) + d01, Simd.Widen8(p23) + d23).AsUInt32();
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o, 4), v.ToScalar());
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o + stride, 4), v.GetElement(1));
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o + 2 * stride, 4), v.GetElement(2));
+        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o + 3 * stride, 4), v.GetElement(3));
+    }
+
+    /// <summary>h264_idct_dc_add8_sse2: the DC of two adjacent blocks.</summary>
+    public static void Dc4Pair8(byte[] dst, int o, int stride, int[] coef, int c)
+    {
+        var d = Vector128.Create(Vector64.Create((short)((coef[c] + 32) >> 6)), Vector64.Create((short)((coef[c + 16] + 32) >> 6)));
+        coef[c] = 0;
+        coef[c + 16] = 0;
+        for (int i = 0; i < 4; i++, o += stride)
+        {
+            var v = Simd.Widen8(Simd.Load8(dst, o)) + d;
+            Simd.Store8(dst, o, Simd.PackUs(v, v));
+        }
+    }
+
+    private static void Add8Px8(byte[] dst, int o, int stride, int[] coef, int c)
+    {
+        var blk = coef.AsSpan(c, 64);
+        Vector128<short> r0 = Row(blk, 0), r1 = Row(blk, 8), r2 = Row(blk, 16), r3 = Row(blk, 24);
+        Vector128<short> r4 = Row(blk, 32), r5 = Row(blk, 40), r6 = Row(blk, 48), r7 = Row(blk, 56);
+        blk.Clear();
+        Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        r0 += Vector128.Create((short)32);
+        Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        AddRows8(dst, o, stride, r0, r1);
+        AddRows8(dst, o + 2 * stride, stride, r2, r3);
+        AddRows8(dst, o + 4 * stride, stride, r4, r5);
+        AddRows8(dst, o + 6 * stride, stride, r6, r7);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly8(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,
+        ref Vector128<short> r4, ref Vector128<short> r5, ref Vector128<short> r6, ref Vector128<short> r7)
+    {
+        var a0 = r0 + r4;
+        var a2 = r0 - r4;
+        var a4 = (r2 >> 1) - r6;
+        var a6 = (r6 >> 1) + r2;
+        var b0 = a0 + a6;
+        var b2 = a2 + a4;
+        var b4 = a2 - a4;
+        var b6 = a0 - a6;
+        var a1 = r5 - r3 - r7 - (r7 >> 1);
+        var a3 = r1 + r7 - r3 - (r3 >> 1);
+        var a5 = r7 - r1 + r5 + (r5 >> 1);
+        var a7 = r3 + r5 + r1 + (r1 >> 1);
+        var b1 = (a7 >> 2) + a1;
+        var b3 = a3 + (a5 >> 2);
+        var b5 = (a3 >> 2) - a5;
+        var b7 = a7 - (a1 >> 2);
+        r0 = b0 + b7;
+        r7 = b0 - b7;
+        r1 = b2 + b5;
+        r6 = b2 - b5;
+        r2 = b4 + b3;
+        r5 = b4 - b3;
+        r3 = b6 + b1;
+        r4 = b6 - b1;
+    }
+
     public static void Add4<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
     {
+        if (P.Size == 1)
+        {
+            Add4Px8(dst, o, stride, coef, c);
+            return;
+        }
         var blk = coef.AsSpan(c, 16);
         blk[0] += 32;
         var r0 = Vector128.Create<int>(blk);
@@ -59,6 +202,11 @@ internal static class H264Idct
 
     public static void Add8<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
     {
+        if (P.Size == 1)
+        {
+            Add8Px8(dst, o, stride, coef, c);
+            return;
+        }
         var blk = coef.AsSpan(c, 64);
         blk[0] += 32;
         var r0 = Vector256.Create<int>(blk);
@@ -200,10 +348,10 @@ internal static class H264Idct
         {
             int o = ((i & 1) * 2 + (i >> 1) * 8) * 16;
             int z0 = t[i] + t[8 + i], z1 = t[i] - t[8 + i], z2 = t[4 + i] - t[12 + i], z3 = t[4 + i] + t[12 + i];
-            output[o] = Wrap(((z0 + z3) * qmul + 128) >> 8, wide);
-            output[o + 16] = Wrap(((z1 + z2) * qmul + 128) >> 8, wide);
-            output[o + 64] = Wrap(((z1 - z2) * qmul + 128) >> 8, wide);
-            output[o + 80] = Wrap(((z0 - z3) * qmul + 128) >> 8, wide);
+            output[o] = Wrap((Wrap(z0 + z3, wide) * qmul + 128) >> 8, wide);
+            output[o + 16] = Wrap((Wrap(z1 + z2, wide) * qmul + 128) >> 8, wide);
+            output[o + 64] = Wrap((Wrap(z1 - z2, wide) * qmul + 128) >> 8, wide);
+            output[o + 80] = Wrap((Wrap(z0 - z3, wide) * qmul + 128) >> 8, wide);
         }
     }
 
