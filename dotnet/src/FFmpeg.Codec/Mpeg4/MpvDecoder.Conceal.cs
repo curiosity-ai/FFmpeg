@@ -25,7 +25,7 @@ internal abstract partial class MpvDecoder
     }
 
     /// <summary>ff_er_frame_start.</summary>
-    private void ConcealmentFrameStart()
+    protected void ConcealmentFrameStart()
     {
         if (_errorConcealment == 0) return;
         ErrorStatus.AsSpan(0, MbStride * MbHeight).Fill(MbError | VpStart | MbEnd);
@@ -63,7 +63,7 @@ internal abstract partial class MpvDecoder
     }
 
     /// <summary>ff_er_frame_end.</summary>
-    private void ConcealmentFrameEnd()
+    protected void ConcealmentFrameEnd()
     {
         if (_errorConcealment == 0 || _errorCount == 0) return;
         var cur = CurPic!;

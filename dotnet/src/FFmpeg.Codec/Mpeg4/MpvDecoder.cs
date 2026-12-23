@@ -173,7 +173,7 @@ internal abstract partial class MpvDecoder : Decoder
 
     // ---------------------------------------------------------------- pictures
 
-    private void Unref(ref Picture? p)
+    protected void Unref(ref Picture? p)
     {
         var x = p;
         p = null;
@@ -242,7 +242,7 @@ internal abstract partial class MpvDecoder : Decoder
     }
 
     /// <summary>ff_mpv_frame_start.</summary>
-    private void FrameStart()
+    protected void FrameStart()
     {
         MbSkipped = false;
         Unref(ref CurPic);
@@ -389,7 +389,7 @@ internal abstract partial class MpvDecoder : Decoder
     }
 
     /// <summary>ff_h263_update_motion_val.</summary>
-    private void UpdateMotionVal()
+    protected void UpdateMotionVal()
     {
         if (MvType == Mv8x8) return;
         int xy = BlockIndex[0] + MvOff, wrap = B8Stride, v = 0;
@@ -520,7 +520,7 @@ internal abstract partial class MpvDecoder : Decoder
         else if (LastPic is not null) Emit(LastPic);
     }
 
-    private void Emit(Picture p, bool lastProps = false)
+    protected void Emit(Picture p, bool lastProps = false)
     {
         var f = NewFrame();
         f.Ref(p.F);

@@ -7,6 +7,8 @@ internal static partial class Registration
 {
     static partial void RegisterReal()
     {
+        CodecRegistry.Add(new DecoderInfo("rv10", CodecId.Rv10, static (p, o) => new Rv10Decoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("rv20", CodecId.Rv20, static (p, o) => new Rv10Decoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("rv30", CodecId.Rv30, static (p, o) => new Rv34Decoder(p, o, true)));
         CodecRegistry.Add(new DecoderInfo("rv40", CodecId.Rv40, static (p, o) => new Rv34Decoder(p, o, false)));
     }
