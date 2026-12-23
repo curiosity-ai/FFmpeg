@@ -37,6 +37,7 @@ internal sealed partial class H264Decoder : Decoder
     public int HasBFrames { get => Par.VideoDelay; private set => Par.VideoDelay = value; }
     public override int NumReorderFrames => Ps.Sps?.NumReorderFrames ?? -1;
     private readonly int _hasBFramesFromCaller;
+    private readonly bool _outputCorrupt;
     private int _widthFromCaller, _heightFromCaller;
     private int _codedWidth, _codedHeight;
     private int _frameWidth, _frameHeight, _cropLeft, _cropRight, _cropTop, _cropBottom;
@@ -89,6 +90,8 @@ internal sealed partial class H264Decoder : Decoder
         for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
         Slice = new(this);
         Er = new(this);
+        _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
+            (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
         _widthFromCaller = Par.Width;
         _heightFromCaller = Par.Height;
         _hasBFramesFromCaller = Par.VideoDelay;
@@ -313,7 +316,7 @@ internal sealed partial class H264Decoder : Decoder
     /// <summary>finalize_frame and output_frame.</summary>
     private void FinalizeFrame(H264Picture o)
     {
-        // skip_gray defaults to 0 and AV_CODEC_FLAG_OUTPUT_CORRUPT is set by the command line tool
+        if (o.Recovered == 0 && !_outputCorrupt) return; // skip_gray defaults to 0
         if (o.FieldPoc[0] == int.MaxValue || o.FieldPoc[1] == int.MaxValue)
         {
             int field = o.FieldPoc[0] == int.MaxValue ? 1 : 0;
@@ -691,7 +694,11 @@ internal sealed partial class H264Decoder : Decoder
             _nextOutputedPoc = idx == 0 && DelayedPic[0] is { } d && (d.F.IsKey || d.MmcoReset) ? int.MinValue : o.Poc;
             FrameRecovered |= o.Recovered;
             o.Recovered |= FrameRecovered & RecoveredSei;
-            if (o.Recovered == 0) o.F.Flags |= FrameFlags.Corrupt;
+            if (o.Recovered == 0)
+            {
+                if (_outputCorrupt) o.F.Flags |= FrameFlags.Corrupt;
+                else _nextOutputPic = null;
+            }
         }
     }
 
