@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Collections.Frozen;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Aac;
 using FFmpeg.Codec.Pcm;
 using FFmpeg.Format.Riff;
 using FFmpeg.Util;
@@ -78,30 +79,35 @@ internal static class Isom
         if (len == 0 || len > 1 << 30) throw FFmpegException.InvalidData("invalid decoder specific info size");
         par.ExtraData = RiffReader.ReadExtraData(pb, len);
         if (par.CodecId != CodecId.Aac) return;
-        Mpeg4AudioConfig.Parse(par.ExtraData, true, out var cfg);
+        if (!Mpeg4AudioConfig.TryParse(par.ExtraData, true, out var cfg)) throw FFmpegException.InvalidData("invalid AudioSpecificConfig");
         if (cfg.Channels != par.ChannelLayout.Channels) par.ChannelLayout = ChannelLayout.Unspecified(cfg.Channels);
-        if (cfg.ObjectType == 29 && cfg.SamplingIndex < 3) par.SampleRate = cfg.SamplingIndex switch { 0 => 44100, 1 => 48000, _ => 32000 };
+        if (cfg.ObjectType == AudioObjectType.Ps && cfg.SamplingIndex < 3) par.SampleRate = cfg.SamplingIndex switch { 0 => 44100, 1 => 48000, _ => 32000 };
         else par.SampleRate = cfg.ExtSampleRate != 0 ? cfg.ExtSampleRate : cfg.SampleRate;
         par.CodecId = cfg.ObjectType switch
         {
-            Mpeg4AudioConfig.Ps or Mpeg4AudioConfig.L3 => CodecId.Mp3on4,
-            Mpeg4AudioConfig.L1 => CodecId.Mp1,
-            Mpeg4AudioConfig.L2 => CodecId.Mp2,
-            Mpeg4AudioConfig.Als => CodecId.Mp4als,
+            AudioObjectType.Ps or AudioObjectType.L3 => CodecId.Mp3on4,
+            AudioObjectType.L1 => CodecId.Mp1,
+            AudioObjectType.L2 => CodecId.Mp2,
+            AudioObjectType.Als => CodecId.Mp4als,
             _ => CodecId.Aac,
         };
         switch (cfg.ObjectType)
         {
-            case Mpeg4AudioConfig.AacMain or Mpeg4AudioConfig.AacLc or Mpeg4AudioConfig.AacSsr or Mpeg4AudioConfig.AacLtp or Mpeg4AudioConfig.ErAacLc
-                or Mpeg4AudioConfig.ErAacLd or Mpeg4AudioConfig.ErAacEld or Mpeg4AudioConfig.Usac:
-                par.FrameSize = cfg.OutputFrameLength;
+            case AudioObjectType.AacMain or AudioObjectType.AacLc or AudioObjectType.AacSsr or AudioObjectType.AacLtp or AudioObjectType.ErAacLc
+                or AudioObjectType.ErAacLd or AudioObjectType.ErAacEld or AudioObjectType.Usac:
+                par.FrameSize = AudioFrameLength(cfg);
                 break;
-            case Mpeg4AudioConfig.L1 or Mpeg4AudioConfig.L2:
+            case AudioObjectType.L1 or AudioObjectType.L2:
                 par.FrameSize = AudioUtil.FrameDuration(par, 0);
                 par.ExtraData = [];
                 break;
         }
     }
+
+    /// <summary>ff_mov_audio_frame_length.</summary>
+    private static int AudioFrameLength(in Mpeg4AudioConfig c) =>
+        c.ObjectType is not (AudioObjectType.ErAacEld or AudioObjectType.Usac) && c.SampleRate > 0 && c.ExtSampleRate > c.SampleRate
+            ? (int)Math.Min(MathUtil.Rescale(c.FrameLength, c.ExtSampleRate, c.SampleRate), int.MaxValue) : c.FrameLength;
 
     /// <summary>ff_mov_read_esds.</summary>
     internal static void ReadEsds(MediaStream st, IOReader pb)

@@ -76,3 +76,5 @@ tools/fate-get.sh h264-conformance/aud_mw_e.264  # fetch a FATE sample  (-l DIR/
   keep cold paths `NoInlining`. Split huge methods: the JIT gives up optimising methods with too many locals.
 - `System.Numerics.Tensors.TensorPrimitives` for whole-array float math (scale, add, dot product, min/max).
 - C integer semantics: arithmetic is unchecked; `>>` on int is arithmetic; shift counts are masked (`x << 32 == x`).
+- Recursive float filters (IIR, LPC/LTP synthesis): do the operations in exactly the order of the C code, without FMA/`MultiplyAddEstimate`.
+  Streams can make them unstable, and then any different rounding grows without bound (Opus SILK went from 134 dB to 5 dB).

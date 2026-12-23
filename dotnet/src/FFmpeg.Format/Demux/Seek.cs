@@ -6,6 +6,20 @@ namespace FFmpeg.Format;
 
 public abstract partial class Demuxer
 {
+    /// <summary>True when <see cref="Seek2"/> replaces <see cref="Seek"/>.</summary>
+    protected virtual bool HasSeek2 => false;
+    /// <summary>read_seek2: seeks to ts within [min, max], in the time base of the stream, or in AV_TIME_BASE units for stream -1.</summary>
+    protected virtual bool Seek2(int streamIndex, long min, long ts, long max, SeekFlags flags) => false;
+
+    /// <summary>ff_rescale_interval.</summary>
+    protected static void RescaleInterval(Rational from, Rational to, ref long min, ref long ts, ref long max)
+    {
+        ts = MathUtil.RescaleQ(ts, from, to);
+        min = MathUtil.RescaleQRnd(min, from, to, Rounding.Up | Rounding.PassMinMax);
+        max = MathUtil.RescaleQRnd(max, from, to, Rounding.Down | Rounding.PassMinMax);
+        ts = Math.Max(Math.Min(ts, max), min); // rounding to the nearest can take the target out of the interval
+    }
+
     /// <summary>True when <see cref="ReadTimestamp"/> is implemented (enables the binary search seek).</summary>
     protected virtual bool HasReadTimestamp => false;
     /// <summary>read_timestamp: finds the next timestamp of the stream at or after pos (before limit), updating pos; NoPts if none.</summary>
@@ -249,6 +263,14 @@ public abstract partial class Demuxer
     public bool SeekFrame(int stream, long ts, SeekFlags flags)
     {
         if (stream < -1 || stream >= Streams.Count) return false;
+        if (HasSeek2)
+        {
+            long lo = long.MinValue, hi = long.MaxValue;
+            if ((flags & SeekFlags.Backward) != 0) hi = ts;
+            else if ((flags & SeekFlags.Preroll) != 0 && (flags & (SeekFlags.Byte | SeekFlags.Frame)) == 0) lo = PrerollTarget(stream, long.MinValue, ts);
+            else lo = ts;
+            return SeekFile(stream, lo, ts, hi, flags & ~SeekFlags.Backward);
+        }
         bool preroll = (flags & SeekFlags.Preroll) != 0, saved = SeekHasPreroll;
         var (savedTs, savedMin, savedTb) = (SeekTs, SeekMinTs, SeekTimeBase);
         long target = ts;
@@ -269,6 +291,18 @@ public abstract partial class Demuxer
 
     private bool SeekFileInternal(int stream, long min, long ts, long max, SeekFlags flags)
     {
+        if (HasSeek2)
+        {
+            FlushReader();
+            if (stream == -1 && Streams.Count == 1 && (flags & SeekFlags.Byte) == 0)
+            {
+                RescaleInterval(Rational.TimeBaseQ, Streams[0].TimeBase, ref min, ref ts, ref max);
+                stream = 0;
+            }
+            if (!Seek2(stream, min, ts, max, flags)) return false;
+            QueueAttachedPictures();
+            return true;
+        }
         var dir = unchecked((ulong)ts - (ulong)min > (ulong)max - (ulong)ts) ? SeekFlags.Backward : 0;
         bool ok = SeekFrame(stream, ts, flags | dir);
         if (!ok && ts != min && max != ts)

@@ -116,9 +116,9 @@ public static class Reference
     /// <summary>
     /// For float codecs: decodes both to f32le and returns (max absolute difference, SNR in dB). Lengths must match exactly.
     /// </summary>
-    public static (double MaxDiff, double Snr) CompareFloat(string input, string extraOut = "", string? refDecoder = null)
+    public static (double MaxDiff, double Snr) CompareFloat(string input, string extraOut = "", string? refDecoder = null, string inArgs = "")
     {
-        byte[] r = Ref(input, extraOut + " -c:a pcm_f32le -f f32le", refDecoder is null ? "" : "-c:a " + refDecoder), n = Net(input, extraOut + " -c:a pcm_f32le -f f32le");
+        byte[] r = Ref(input, extraOut + " -c:a pcm_f32le -f f32le", refDecoder is null ? inArgs : inArgs + " -c:a " + refDecoder), n = Net(input, extraOut + " -c:a pcm_f32le -f f32le", inArgs);
         Assert.NotEmpty(r);
         Assert.Equal(r.Length, n.Length);
         double max = 0, sig = 0, err = 0;
