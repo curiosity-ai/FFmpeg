@@ -410,40 +410,6 @@ internal sealed class Mpeg4Decoder : MpvDecoder
         return LevelDc(n, PredDc(n, out top), level);
     }
 
-    /// <summary>ff_mpeg4_pred_ac.</summary>
-    private void PredAc(Span<short> block, int n, bool top)
-    {
-        block = block[..64];
-        int xy = BlockIndex[n] + ValOff, q = QScale;
-        ReadOnlySpan<byte> perm = Permutation.AsSpan(0, 64);
-        if (AcPred)
-        {
-            int mb = MbX + MbY * MbStride;
-            if (!top)
-            {
-                var src = AcVal.AsSpan((xy - 1) * 16, 8);
-                int o = MbX == 0 || n is 1 or 3 ? q : CurPic!.QScale[mb - 1];
-                if (o == q) for (int i = 1; i < src.Length; i++) block[perm[i << 3]] += src[i];
-                else for (int i = 1; i < src.Length; i++) block[perm[i << 3]] += (short)RoundedDiv(src[i] * o, q);
-            }
-            else
-            {
-                var src = AcVal.AsSpan((xy - (n < 4 ? B8Stride : MbStride)) * 16 + 8, 8);
-                int o = MbY == 0 || n is 2 or 3 ? q : CurPic!.QScale[mb - MbStride];
-                if (o == q) for (int i = 1; i < src.Length; i++) block[perm[i]] += src[i];
-                else for (int i = 1; i < src.Length; i++) block[perm[i]] += (short)RoundedDiv(src[i] * o, q);
-            }
-        }
-        var ac = AcVal.AsSpan(xy * 16, 16);
-        for (int i = 1; i < 8; i++)
-        {
-            ac[i] = block[perm[i << 3]];
-            ac[8 + i] = block[perm[i]];
-        }
-    }
-
-    private static int RoundedDiv(int a, int b) => (a >= 0 ? a + (b >> 1) : a - (b >> 1)) / b;
-
     // ---------------------------------------------------------------- blocks
 
     /// <summary>mpeg4_decode_block; the reader does not advance when the coefficients are damaged.</summary>

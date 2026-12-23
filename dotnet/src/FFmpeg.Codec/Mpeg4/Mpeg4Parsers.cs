@@ -147,6 +147,10 @@ namespace FFmpeg.Codec
             CodecRegistry.Add(new DecoderInfo("h263p", CodecId.H263p, static (p, o) => new H263Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("h263i", CodecId.H263i, static (p, o) => new H263Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("flv", CodecId.Flv1, static (p, o) => new H263Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("msmpeg4v1", CodecId.Msmpeg4v1, static (p, o) => new MsMpeg4Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("msmpeg4v2", CodecId.Msmpeg4v2, static (p, o) => new MsMpeg4Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("msmpeg4", CodecId.Msmpeg4v3, static (p, o) => new MsMpeg4Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("wmv1", CodecId.Wmv1, static (p, o) => new MsMpeg4Decoder(p, o)));
         }
 
         static partial void ParseMpeg4()
