@@ -10,6 +10,7 @@ public sealed class RawVideoEncoder : Encoder
     {
         Par.CodecId = CodecId.Rawvideo;
         Par.BitsPerCodedSample = PixelFormats.Get(par.PixelFormat).BitsPerPixel;
+        if (Par.CodecTag == 0) Par.CodecTag = RawPixelTags.Tag(par.PixelFormat);
     }
 
     protected override void Encode(Frame f)
