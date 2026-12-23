@@ -99,7 +99,7 @@ internal sealed partial class MovDemuxer
         }
         long d = version == 1 ? (long)pb.ReadU64BE() : pb.ReadU32BE();
         st.Duration = d == (version == 1 ? -1 : uint.MaxValue) ? 0 : d;
-        if (Isom.Language(pb.ReadU16BE()) is { } lang) Meta.Set(st.Metadata, "language", lang);
+        if (Isom.Language(pb.ReadU16BE()) is { Length: > 0 } lang) Meta.Set(st.Metadata, "language", lang);
         pb.ReadU16BE();
     }
 
