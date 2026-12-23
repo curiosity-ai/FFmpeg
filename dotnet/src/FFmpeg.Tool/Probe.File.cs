@@ -13,6 +13,7 @@ internal sealed partial class Probe
     {
         public readonly MediaStream St = st;
         public Decoder? Decoder;
+        public SubtitleDecoder? Subtitles;
         public bool Selected, HasCaptions, HasFilmGrain;
         public long Frames, Packets;
         /// <summary>The side data of the stream which decoders repeat in every frame, last one first (ff_sd_global_map).</summary>
@@ -32,6 +33,9 @@ internal sealed partial class Probe
     private static readonly StreamSections
         s_plain = new(SectionId.Stream, SectionId.StreamDisposition, SectionId.StreamTags, SectionId.StreamSideDataList, SectionId.StreamSideData),
         s_program = new(SectionId.ProgramStream, SectionId.ProgramStreamDisposition, SectionId.ProgramStreamTags, SectionId.ProgramStreamSideDataList, SectionId.ProgramStreamSideData);
+
+    private static readonly StreamSections s_group = new(SectionId.StreamGroupStream, SectionId.StreamGroupStreamDisposition, SectionId.StreamGroupStreamTags,
+        SectionId.StreamGroupStreamSideDataList, SectionId.StreamGroupStreamSideData);
 
     private Demuxer _d = null!;
     private readonly List<Track> _streams = [];
@@ -57,8 +61,9 @@ internal sealed partial class Probe
             var select = _select is null ? null : StreamSpecifier.Parse(_select);
             foreach (var st in d.Streams)
             {
-                var s = new Track(st) { Selected = select is null || select.Matches(d.Streams, st, d.Programs) };
+                var s = new Track(st) { Selected = select is null || select.Matches(d.Streams, st, d) };
                 s.Decoder = CreateDecoder(st);
+                if (st.Par.CodecType == MediaType.Subtitle) s.Subtitles = CreateSubtitleDecoder(st);
                 st.Discard = !s.Selected;
                 _streams.Add(s);
             }
@@ -73,6 +78,7 @@ internal sealed partial class Probe
             if (Show(SectionId.StreamGroups))
             {
                 _t.Begin(SectionId.StreamGroups);
+                for (int i = 0; i < d.StreamGroups.Count; i++) ShowGroup(d.StreamGroups[i], i);
                 _t.End();
             }
             if (Show(SectionId.Streams))
@@ -87,7 +93,11 @@ internal sealed partial class Probe
         finally
         {
             _frame.Dispose();
-            foreach (var s in _streams) s.Decoder?.Dispose();
+            foreach (var s in _streams) 
+            {
+                s.Decoder?.Dispose();
+                s.Subtitles?.Dispose();
+            }
         }
     }
 
@@ -97,12 +107,29 @@ internal sealed partial class Probe
         var info = _decoders.TryGetValue(type, out var name) ? CodecRegistry.FindDecoder(name) : CodecRegistry.FindDecoder(st.Par.CodecId);
         if (info is null)
         {
+            if (type == 's') return null;
             Log.Warn($"Unsupported codec with id {(int)st.Par.CodecId} for input stream {st.Index}");
             return null;
         }
         try
         {
-            var decoder = info.Create(st.Par, _file.CodecOptions(_d.Streams, st, _d.Programs));
+            var decoder = info.Create(st.Par, _file.CodecOptions(_d.Streams, st, _d));
+            decoder.PacketTimeBase = st.TimeBase;
+            return decoder;
+        }
+        catch (FFmpegException e)
+        {
+            Log.Warn($"Could not open codec for input stream {st.Index}: {e.Message}");
+            return null;
+        }
+    }
+
+    private SubtitleDecoder? CreateSubtitleDecoder(MediaStream st)
+    {
+        var info = _decoders.TryGetValue('s', out var name) ? SubtitleRegistry.FindDecoder(name) : SubtitleRegistry.FindDecoder(st.Par.CodecId);
+        try
+        {
+            var decoder = (info ?? throw FFmpegException.NotSupported("no decoder")).Create(st.Par, _file.CodecOptions(_d.Streams, st, _d));
             decoder.PacketTimeBase = st.TimeBase;
             return decoder;
         }
@@ -122,7 +149,12 @@ internal sealed partial class Probe
         if (_intervals.Count == 0) ReadInterval(default, packets, ref now);
         for (int i = 0; i < _intervals.Count; i++)
         {
-            if (i > 0 && _readFrames) foreach (var s in _streams) s.Decoder?.Flush();
+            if (i > 0 && _readFrames)
+                foreach (var s in _streams)
+                {
+                    s.Decoder?.Flush();
+                    s.Subtitles?.Flush();
+                }
             ReadInterval(_intervals[i], packets, ref now);
         }
     }
@@ -168,6 +200,11 @@ internal sealed partial class Probe
     /// <summary>process_frame until the packet is used up; null drains the decoder.</summary>
     private void Decode(Track s, Packet? pkt)
     {
+        if (s.Subtitles is not null)
+        {
+            if (pkt is { Size: > 0 } || pkt is null && s.Subtitles.HasDelay) DecodeSubtitle(s, pkt ?? _empty);
+            return;
+        }
         if (s.Decoder is not { } decoder || pkt is { Size: 0 }) return;
         try
         {
@@ -196,7 +233,34 @@ internal sealed partial class Probe
         }
     }
 
-    private const int FrameA53Cc = 1, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21;
+    private readonly Packet _empty = new();
+    private readonly Subtitle _subtitle = new();
+
+    private void DecodeSubtitle(Track s, Packet pkt)
+    {
+        try
+        {
+            if (!s.Subtitles!.TryDecode(pkt, _subtitle)) return;
+        }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
+            return;
+        }
+        s.Frames++;
+        if (!ShowFrames) return;
+        _t.Begin(SectionId.Subtitle);
+        _t.Str("media_type", "subtitle");
+        _t.Ts("pts", _subtitle.Pts);
+        _t.Time("pts_time", _subtitle.Pts, Rational.TimeBaseQ);
+        _t.Int("format", _subtitle.IsText ? 1 : 0);
+        _t.Num("start_display_time", _subtitle.StartDisplayTime);
+        _t.Num("end_display_time", _subtitle.EndDisplayTime);
+        _t.Int("num_rects", _subtitle.Rects.Count);
+        _t.End();
+    }
+
+    private const int FrameA53Cc = 1, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameExif = 31;
 
     private static string? TypeName(MediaType t) => t switch
     {
@@ -372,7 +436,9 @@ internal sealed partial class Probe
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
             case 26 when d.Length >= 24: ShowAmbient(d); break;
-            case FrameIcc: _t.Int("size", d.Length); break;
+            case FrameIcc or FrameExif:
+                if (sd.Name is not null) _t.Str("name", sd.Name);
+                _t.Int("size", d.Length); break;
         }
         _t.End();
     }
@@ -613,6 +679,46 @@ internal sealed partial class Probe
         _t.End();
     }
 
+    private void ShowGroup(StreamGroup g, int index)
+    {
+        string type = g.Type switch
+        {
+            StreamGroupType.TrackReference => "Track Reference",
+            StreamGroupType.Lcevc => "LCEVC (Split video and enhancement)",
+            _ => "Dolby Vision (Split base and enhancement layer)",
+        };
+        _t.Begin(SectionId.StreamGroup);
+        _t.Int("index", index);
+        if ((_d.Flags & DemuxerFlags.ShowIds) != 0) _t.Str("id", $"0x{g.Id:x}"); else _t.Opt("id", "N/A");
+        _t.Int("nb_streams", g.StreamIndexes.Count);
+        _t.Str("type", type);
+        if (_show[(int)SectionId.StreamGroupComponents])
+        {
+            _t.Begin(SectionId.StreamGroupComponents);
+            if (g.Type != StreamGroupType.TrackReference)
+            {
+                _t.Begin(SectionId.StreamGroupComponent, type);
+                _t.Int("el_index", g.EnhancementIndex);
+                _t.Int("width", g.Width);
+                _t.Int("height", g.Height);
+                _t.End();
+            }
+            _t.End();
+        }
+        if (_show[(int)SectionId.StreamGroupDisposition])
+        {
+            _t.Begin(SectionId.StreamGroupDisposition);
+            for (int i = 0; i < 32; i++) if (ProbeTables.DispositionBit(i) is { } name) _t.Int(name, 0);
+            _t.End();
+        }
+        _t.Begin(SectionId.StreamGroupStreamGroups);
+        _t.End();
+        _t.Begin(SectionId.StreamGroupStreams);
+        foreach (int i in g.StreamIndexes) if (i < _streams.Count && _streams[i].Selected) ShowStream(_streams[i], s_group);
+        _t.End();
+        _t.End();
+    }
+
     private void ShowChapters()
     {
         _t.Begin(SectionId.Chapters);
@@ -637,7 +743,7 @@ internal sealed partial class Probe
         _t.Tag("filename", _printName ?? _input!);
         _t.Int("nb_streams", _d.Streams.Count);
         _t.Int("nb_programs", _d.Programs.Count);
-        _t.Int("nb_stream_groups", 0);
+        _t.Int("nb_stream_groups", _d.StreamGroups.Count);
         _t.Str("format_name", _d.Name);
         if (!_bitexact) _t.Name("format_long_name", ProbeTables.FormatLongName(_d.Name));
         _t.Time("start_time", _d.StartTime, Rational.TimeBaseQ);

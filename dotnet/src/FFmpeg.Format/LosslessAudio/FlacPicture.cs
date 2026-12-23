@@ -29,13 +29,17 @@ public static class FlacPicture
     /// ff_flac_parse_picture: adds an attached picture stream from <paramref name="newStream"/>; false for unusable blocks.
     /// <paramref name="io"/> is only read when a muxer truncated the block size to 24 bits.
     /// </summary>
-    public static bool Parse(ReadOnlySpan<byte> b, Func<MediaStream> newStream, IOReader? io)
+    public static bool Parse(ReadOnlySpan<byte> b, Func<MediaStream> newStream, IOReader? io, bool explode = false)
     {
-        if (b.Length < 34) return false;
+        if (b.Length < 34) return Unusable(explode);
         uint type = U32(ref b);
-        if (type >= PictureTypes.Length) type = 0;
+        if (type >= PictureTypes.Length)
+        {
+            Unusable(explode);
+            type = 0;
+        }
         uint len = U32(ref b);
-        if (len is 0 or >= 64 || len + 24 > b.Length) return false;
+        if (len is 0 or >= 64 || len + 24 > b.Length) return Unusable(explode);
         string mime = Encoding.Latin1.GetString(b[..(int)len]).Split('\0')[0];
         b = b[(int)len..];
         int m = Array.FindIndex(MimeTypes, x => x.Mime == mime);
@@ -46,7 +50,7 @@ public static class FlacPicture
         }
         var id = MimeTypes[m].Id;
         len = U32(ref b);
-        if (b.Length < 20 || len > b.Length - 20) return false;
+        if (b.Length < 20 || len > b.Length - 20) return Unusable(explode);
         string? desc = len > 0 ? Encoding.UTF8.GetString(b[..(int)len]).Split('\0')[0] : null;
         b = b[(int)len..];
         int width = (int)U32(ref b), height = (int)U32(ref b);
@@ -55,7 +59,7 @@ public static class FlacPicture
         var pkt = new Packet();
         if (len == 0 || len > b.Length)
         {
-            if (len > 500 * 1024 * 1024 || io is null || len <= b.Length || (len & 0xFFFFFF) != b.Length) return false;
+            if (len > 500 * 1024 * 1024 || io is null || len <= b.Length || (len & 0xFFFFFF) != b.Length) return Unusable(explode);
             if (io.Length >= 0 && len - b.Length > io.Length - io.Position) throw FFmpegException.InvalidData("truncated picture");
             var d = pkt.Alloc((int)len);
             b.CopyTo(d);
@@ -74,6 +78,8 @@ public static class FlacPicture
         st.AttachedPic = pkt;
         return true;
     }
+
+    private static bool Unusable(bool explode) => explode ? throw FFmpegException.InvalidData("Error parsing attached picture") : false;
 
     private static uint U32(ref ReadOnlySpan<byte> b)
     {

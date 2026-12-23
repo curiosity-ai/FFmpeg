@@ -70,7 +70,7 @@ internal static class StreamSetup
             if (index < 0) continue;
             var d = inputs[index].Demuxer;
             var from = tin != 's' ? Target(tin, iin, d.Metadata, d.Chapters, d.Programs)
-                : d.Streams.Find(s => StreamSpecifier.Parse(sin).Matches(d.Streams, s, d.Programs))?.Metadata ?? throw FFmpegException.InvalidArgument($"Stream specifier {sin} does not match  any streams.");
+                : d.Streams.Find(s => StreamSpecifier.Parse(sin).Matches(d.Streams, s, d))?.Metadata ?? throw FFmpegException.InvalidArgument($"Stream specifier {sin} does not match  any streams.");
             if (tout == 's') foreach (var s in streams) { if (StreamSpecifier.Parse(sout).Matches(streams, s, null)) Copy(s.Metadata, from); }
             else Copy(Target(tout, iout, mux.Metadata, mux.Chapters, null), from);
         }

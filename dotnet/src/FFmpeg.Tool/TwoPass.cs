@@ -1,6 +1,7 @@
 // Port of the -pass / -passlogfile handling of fftools/ffmpeg_mux_init.c and fftools/ffmpeg_enc.c (LGPL-2.1-or-later).
 using System.Globalization;
 using FFmpeg.Codec;
+using FFmpeg.Util;
 
 namespace FFmpeg.Tool;
 
@@ -12,7 +13,9 @@ internal static class TwoPass
 
     public static void ReadLog(CodecOptions o, int index)
     {
-        if ((Pass(o) & 2) != 0) o["stats_in"] = File.ReadAllText(LogName(o, index));
+        if ((Pass(o) & 2) == 0) return;
+        try { o["stats_in"] = File.ReadAllText(LogName(o, index)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new FFmpegException(ErrorCode.IO, $"Error reading log file '{LogName(o, index)}' for pass-2 encoding"); }
     }
 
     public static void WriteLog(CodecOptions o, int index, string? stats)

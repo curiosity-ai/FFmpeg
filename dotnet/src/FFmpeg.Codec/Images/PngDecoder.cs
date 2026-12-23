@@ -21,13 +21,16 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
     private readonly byte[] _transparent = new byte[6];
     private Dictionary<string, string> _metadata = [];
     private byte[]? _iccp;
+    private string _iccpName = "";
+    /// <summary>Not for the first picture: C reads it twice, the first time without its ICC profile to find the parameters of the stream.</summary>
+    private bool _colorsSet;
     private bool _haveChrm, _haveSrgb, _haveCicp, _hasTrns, _streamEnd, _subframePacked;
     private readonly uint[] _chrm = new uint[8];
     private int _gamma, _cicpPrimaries, _cicpTrc, _cicpRange, _significantBits;
     private int _hdrState, _picState, _width, _height, _curW, _curH, _xOff, _yOff, _dispose, _blend;
     private int _bitDepth, _colorType, _interlace, _filterType, _channels, _bitsPerPixel, _bpp;
     private int _pass, _y, _rowSize, _passRowSize, _crowSize, _filled;
-    private int _orientation;
+    private byte[]? _exif;
     private byte[] _buffer = [], _lastRow = [], _tmpRow = [];
 
     protected override void Dispose(bool disposing)
@@ -47,7 +50,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         if (pkt.Size == 0) return;
         var f = NewFrame();
         bool ok = false;
-        _orientation = 0;
+        _exif = null;
         try
         {
             if (_apng) DecodeApng(pkt, f); else DecodePng(pkt, f);
@@ -55,7 +58,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         }
         finally { if (!ok) Recycle(f); }
         SetTiming(f, pkt);
-        Exif.Attach(f, _orientation);
+        if (_exif is not null) Exif.Attach(f, Exif.Parse(_exif), _exif);
         Output(f);
     }
 
@@ -126,6 +129,17 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
             }
             uint length = gb.BE32();
             if (length > 0x7fffffff || length + 8 > (uint)gb.Left) throw FFmpegException.InvalidData("chunk too big");
+            if ((Detect & (ErrorDetection.CrcCheck | ErrorDetection.IgnoreErrors)) != 0)
+            {
+                var chunk = gb.Rest;
+                if ((Crc.Crc32IeeeLe.Update(uint.MaxValue, chunk[..((int)length + 4)]) ^ uint.MaxValue) != System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(chunk[((int)length + 4)..]))
+                {
+                    Log.Error("CRC mismatch in chunk");
+                    if (Explode) throw FFmpegException.InvalidData("CRC mismatch in chunk");
+                    gb.Skip((int)length + 8);
+                    continue;
+                }
+            }
             uint tag = gb.BE32();
             var c = new ByteReader(gb.Rest[..(int)length]);
             gb.Skip((int)length + 4);
@@ -172,7 +186,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                     break;
                 case 0x65584966: // eXIf
                     if ((_hdrState & Ihdr) == 0) throw FFmpegException.InvalidData("eXIf before IHDR");
-                    _orientation = Exif.Orientation(c.Rest);
+                    _exif = c.Rest.ToArray();
                     break;
                 case 0x49454E44: // IEND
                     if ((_picState & AllImage) == 0) Log.Error("IEND without all image");
@@ -334,6 +348,29 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         }
     }
 
+    /// <summary>decode_text_to_exif: ImageMagick stores EXIF data as "\nexif\n(length)\n(hexadecimal digits)".</summary>
+    private static byte[]? TextToExif(ReadOnlySpan<byte> t)
+    {
+        int p = t.IndexOf((byte)'\n') + 1, digit;
+        if (p == 0 || !t[p..].StartsWith("exif"u8)) return null;
+        p += 4;
+        while (p < t.Length && t[p] is <= 32 or >= 127) p++;
+        long size = 0;
+        for (; p < t.Length && char.IsAsciiDigit((char)t[p]) && size < int.MaxValue; p++) size = size * 10 + t[p] - '0';
+        while (p < t.Length && t[p] is <= 32 or >= 127) p++;
+        if (p >= t.Length || size < 10 || t.Length - p < 2 * size) return null;
+        p += 12; // "Exif\0\0"
+        var d = new byte[size - 6];
+        for (int i = 0; i < 2 * d.Length; i++)
+        {
+            do digit = p < t.Length ? t[p] switch { >= (byte)'0' and <= (byte)'9' and var c => c - '0', >= (byte)'a' and <= (byte)'f' and var c => c - 'a' + 10, _ => -1 } : 0;
+            while (p++ < t.Length && digit < 0);
+            if (p > t.Length + 1) return null;
+            d[i >> 1] |= (byte)(digit << ((~i & 1) << 2));
+        }
+        return d;
+    }
+
     private void ReadText(ref ByteReader c, bool compressed)
     {
         var d = c.Rest;
@@ -348,17 +385,21 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
                 text = InflateAll(text[1..]);
             }
             int end = text.IndexOf((byte)0);
-            _metadata[Encoding.Latin1.GetString(d[..z])] = Encoding.Latin1.GetString(end < 0 ? text : text[..end]);
+            text = end < 0 ? text : text[..end];
+            if (d[..z].SequenceEqual("Raw profile type exif"u8) && TextToExif(text) is { } exif) _exif = exif;
+            else _metadata[Encoding.Latin1.GetString(d[..z])] = Encoding.Latin1.GetString(text);
         }
         catch (FFmpegException) { Log.Warn(compressed ? "Broken zTXt chunk" : "Broken tEXt chunk"); }
     }
 
     private void ReadIccp(ref ByteReader c)
     {
+        var name = c.Rest;
         int n = 1;
         while (c.U8() != 0 && n < 81) n++;
         if (n > 80) throw FFmpegException.InvalidData("iCCP with invalid name!");
         if (c.U8() != 0) throw FFmpegException.InvalidData("iCCP with invalid compression!");
+        _iccpName = Encoding.Latin1.GetString(name[..(n - 1)]);
         _iccp = InflateAll(c.Rest);
     }
 
@@ -387,15 +428,20 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
             if (_cicpRange == 0) Par.ColorRange = ColorRange.Mpeg;
             else if (_cicpRange != 1) Par.ColorRange = ColorRange.Unspecified;
         }
-        else if (_iccp is not null) (f.SideData ??= []).Add(new(15, _iccp)); // AV_FRAME_DATA_ICC_PROFILE
+        else if (_iccp is not null && _colorsSet) { }
         else if (_haveSrgb) (Par.ColorPrimaries, Par.ColorTransfer) = (1, 13);
         else if (_haveChrm)
         {
             int prim = PrimariesFromChrm(_chrm);
             if (prim != 2) Par.ColorPrimaries = prim; else Log.Warn("unknown cHRM primaries");
         }
-        if (_iccp is not null || _haveSrgb || _haveCicp) _metadata.Remove("gamma");
-        else if (_gamma != 0)
+        if (_iccp is not null)
+        {
+            if (!_haveCicp) (f.SideData ??= []).Add(new(15, _iccp) { Name = _iccpName }); // AV_FRAME_DATA_ICC_PROFILE
+            _metadata.Remove("gamma");
+        }
+        if (_haveSrgb || _haveCicp) _metadata.Remove("gamma");
+        else if (_gamma != 0 && (_iccp is null || !_colorsSet))
             Par.ColorTransfer = _gamma switch
             {
                 > 45355 and < 45555 => 4,
@@ -406,6 +452,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
             };
         Par.ColorSpace = 0;
         if (!_haveCicp || _cicpRange == 1) Par.ColorRange = ColorRange.Jpeg;
+        _colorsSet = true;
         if (!_hasTrns && _significantBits > 0) Par.BitsPerRawSample = _significantBits;
         ImageUtil.SetProps(f, Par);
         if (_colorType is 4 or 6) f.AlphaMode = 2; // straight
