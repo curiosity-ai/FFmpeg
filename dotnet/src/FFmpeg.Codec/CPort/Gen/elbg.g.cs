@@ -149,7 +149,7 @@ public partial class Dsp
     public sealed class cell_s : ICStruct<cell_s>
     {
         public int index;
-        public SPtr<cell_s> next = SPtr<cell_s>.New(1);
+        public SPtr<cell_s> next = new(new cell_s[1]);
         public void CopyFrom(cell_s o) { index = o.index; next.V = o.next.V; }
         public void Clear() { index = 0; next.V = null; }
     }

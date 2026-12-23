@@ -534,7 +534,8 @@ public abstract partial class Demuxer
             return;
         }
         if (c.CodecType != MediaType.Video) return;
-        if (c.CodecId == CodecId.Rawvideo && c.CodecTag == 0 && c.BitsPerCodedSample == 0 && RawVideoTag is { } tagOf) c.CodecTag = tagOf(c.PixelFormat);
+        if (c.CodecId == CodecId.Rawvideo && c.CodecTag == 0 && c.BitsPerCodedSample == 0 && RawVideoTag is { } tagOf && FFmpeg.Codec.Raw.RawPixelTags.Find(tagOf(c.PixelFormat)) == c.PixelFormat)
+            c.CodecTag = tagOf(c.PixelFormat); // a tag that means another format (yuvj) is not used
         if (info.CodecInfoDurationFields != 0 && st.AvgFrameRate.Num == 0 && info.FpsDuration != 0)
         {
             if (info.FpsDuration >= long.MaxValue / st.TimeBase.Num / 2 || info.CodecInfoDurationFields >= long.MaxValue / st.TimeBase.Den || info.FpsDuration < 0) return;

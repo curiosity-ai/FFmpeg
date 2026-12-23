@@ -147,7 +147,7 @@ public partial class RoqEnc : Dsp
         public SPtr<motion_vect> last_motion8;
         public uint framesSinceKeyframe;
         public AVFrame frame_to_enc;
-        public SPtr<PU8> out_buf = SPtr<PU8>.New(1);
+        public SPtr<PU8> out_buf = new(new PU8[1]);
         public RoqTempData tmp_data = new();
         public SPtr<roq_cell> results4 = SPtr<roq_cell>.New(1024);
         public PS32 tmp_codebook_buf = PS32.New(6144);
@@ -1106,10 +1106,10 @@ public partial class RoqEnc : Dsp
     {
         public SPtr<AVRational> supported_framerates;
         public PS32 pix_fmts;
-        public AVChannelLayout ch_layouts;
+        public SPtr<AVChannelLayout> ch_layouts;
         public PS32 supported_samplerates;
         public PS32 sample_fmts;
         public void CopyFrom(FFCodec_s311 o) { supported_framerates = o.supported_framerates; pix_fmts = o.pix_fmts; ch_layouts = o.ch_layouts; supported_samplerates = o.supported_samplerates; sample_fmts = o.sample_fmts; }
-        public void Clear() { supported_framerates = default; pix_fmts = default; ch_layouts = null; supported_samplerates = default; sample_fmts = default; }
+        public void Clear() { supported_framerates = default; pix_fmts = default; ch_layouts = default; supported_samplerates = default; sample_fmts = default; }
     }
 }

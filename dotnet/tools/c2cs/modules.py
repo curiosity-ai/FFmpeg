@@ -8,7 +8,7 @@ MODULES = {
     'Dsp': dict(src=['libavcodec/' + f + '.c' for f in (
         'blockdsp bswapdsp hpeldsp idctdsp faanidct xvididct simple_idct jrevdct aandcttab mathtables jpegtables jpegquanttables mjpegdec_common lzf '
         'lossless_videodsp binkdsp texturedsp texturedspenc hashtable snappy cga_data huffman elbg msrledec mss12 mss34dsp roqvideo eaidct xface '
-        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['ff_huff_build_tree'], patch={
+        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['ff_huff_build_tree'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
         'int *up;\n    uint16_t *map;': 'int *up = av_malloc_array(stats_size, 2 * sizeof(*up));\n    uint16_t *map = av_malloc_array(stats_size, sizeof(*map));',
         'uint8_t *len;\n    HeapElem *h = av_malloc_array(stats_size,\n                                  sizeof(*h) + 2 * sizeof(up) + 2 * sizeof(len) + sizeof(map));':
             'uint8_t *len = av_malloc_array(stats_size, 2);\n    HeapElem *h = av_malloc_array(stats_size, sizeof(*h));',
