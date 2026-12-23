@@ -217,6 +217,7 @@ public static class FormatRegistry
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
             d.ProbeScore = score;
+            d.SetForcedCodecs();
             d.ReadHeader();
             d.HeaderDone();
             d.Probing = true;

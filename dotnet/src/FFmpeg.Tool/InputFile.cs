@@ -20,6 +20,7 @@ internal sealed class InputFile : IDisposable
     public readonly long RecordingTime = long.MaxValue;
     public readonly long InputTsOffset;
     public long TsOffset, StartTimeEffective;
+    private static readonly (string Spec, string Name)[] s_forcedCodecs = [("v", "video_codec"), ("a", "audio_codec"), ("s", "subtitle_codec"), ("d", "data_codec")];
     private readonly bool _accurateSeek;
     private int _loop;
     private long _offsetDiscont, _lastTs = FFConst.NoPts, _duration;
@@ -64,7 +65,9 @@ internal sealed class InputFile : IDisposable
         if (o.Get("ar") is { } ar) opts["sample_rate"] = ar;
         if (o.Get("ac") is { } ac) opts["channels"] = ac;
         if (o.Get("ch_layout") is { } cl) opts["ch_layout"] = cl;
-        foreach (var c in o.All("c")) if (c.Spec is "" or "v") opts["video_codec"] = c.Value;
+        foreach (var c in o.All("c"))
+            foreach (var (spec, name) in s_forcedCodecs)
+                if (c.Spec.Length == 0 || c.Spec == spec) opts[name] = c.Value;
         Demuxer = FormatRegistry.Open(o.Url == "-" ? "pipe:" : o.Url, format, opts);
         try
         {

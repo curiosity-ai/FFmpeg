@@ -52,24 +52,22 @@ public static class Transcoder
             catch (Exception e) when (Program.ExitCode(e) != 0)
             {   // as in C, what was written before the error is completed
                 foreach (var f in outputs) try { f.Close(); } catch (Exception x) when (Program.ExitCode(x) != 0) { }
-                throw;
+                if (!RateExceeded(o, inputs)) throw;
+                Log.Error(e.Message);
+                return ErrorRateExceeded; // the first error counts: it stopped the filters
             }
-            double rate = inputs.SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
+            bool exceeded = RateExceeded(o, inputs);
             Exception? failure = null;
             foreach (var f in outputs)
             {
                 try { f.Close(); }
                 catch (Exception e) when (Program.ExitCode(e) != 0)
                 {
-                    if (failure is not null || rate > o.MaxErrorRate) Log.Error(e.Message);
+                    if (failure is not null || exceeded) Log.Error(e.Message);
                     failure ??= e;
                 }
             }
-            if (rate > o.MaxErrorRate)
-            {
-                Log.Error(FormattableString.Invariant($"Decode error rate {rate:G6} exceeds maximum {o.MaxErrorRate:G6}"));
-                return ErrorRateExceeded;
-            }
+            if (exceeded) return ErrorRateExceeded;
             return failure is null ? 0 : throw failure;
         }
         finally
@@ -78,6 +76,14 @@ public static class Transcoder
             foreach (var g in graphs) g.Dispose();
             foreach (var i in inputs) i.Dispose();
         }
+    }
+
+    private static bool RateExceeded(ToolOptions o, List<InputFile> inputs)
+    {
+        double rate = inputs.Where(static i => i.Finished).SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
+        if (rate <= o.MaxErrorRate) return false;
+        Log.Error(FormattableString.Invariant($"Decode error rate {rate:G6} exceeds maximum {o.MaxErrorRate:G6}"));
+        return true;
     }
 
     private static void Loop(List<FilterRunner> graphs, List<InputFile> inputs, List<OutputFile> outputs)

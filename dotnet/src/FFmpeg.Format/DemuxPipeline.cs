@@ -154,6 +154,7 @@ public abstract partial class Demuxer
             var s = Streams[pkt.StreamIndex];
             if ((pkt.Flags & PacketFlags.Corrupt) != 0) Log.Warn($"Packet corrupt (stream = {pkt.StreamIndex}, dts = {pkt.Dts}).");
             UpdateTimestamps(s, pkt);
+            ForceCodecId(s);
             if (s.State.RequestProbe <= 0 && RawQueue.Count == 0) return true;
             int size = pkt.Size;
             var q = RawQueue.Put(pkt);
@@ -161,6 +162,29 @@ public abstract partial class Demuxer
             ProbeCodec(s, q);
         }
     }
+
+    /// <summary>video_codec_id etc.: decoders the user chose with the options video_codec, audio_codec, subtitle_codec, data_codec; None if not.</summary>
+    private CodecId _videoCodec, _audioCodec, _subtitleCodec, _dataCodec;
+
+    internal void SetForcedCodecs()
+    {
+        CodecId Find(string option) => !Options.TryGetValue(option, out var name) ? CodecId.None
+            : CodecRegistry.FindDecoder(name)?.Id ?? SubtitleRegistry.FindDecoder(name)?.Id ?? CodecDescriptors.FromName(name)?.Id ?? CodecId.None;
+        (_videoCodec, _audioCodec, _subtitleCodec, _dataCodec) = (Find("video_codec"), Find("audio_codec"), Find("subtitle_codec"), Find("data_codec"));
+    }
+
+    /// <summary>force_codec_ids.</summary>
+    private void ForceCodecId(MediaStream st)
+    {
+        var id = ForcedCodec(st.Par.CodecType);
+        if (id != CodecId.None) st.Par.CodecId = id; // the codec context keeps the old one, as in C
+    }
+
+    private CodecId ForcedCodec(MediaType type) => type switch
+    {
+        MediaType.Video => _videoCodec, MediaType.Audio => _audioCodec, MediaType.Subtitle => _subtitleCodec, MediaType.Data => _dataCodec,
+        _ => CodecId.None,
+    };
 
     private void ProbeCodec(MediaStream st, Packet? pkt)
     {
@@ -190,6 +214,7 @@ public abstract partial class Demuxer
             sti.RequestProbe = -1;
             if (st.Par.CodecId == CodecId.None) Log.Warn($"probed stream {st.Index} failed");
         }
+        ForceCodecId(st);
     }
 
     private static (string, CodecId, MediaType)[] ProbeFormats { get; } =
