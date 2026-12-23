@@ -25,6 +25,7 @@ internal static partial class Registration
         RegisterVpx();
         RegisterProRes();
         RegisterMpeg4();
+        RegisterMiscVideo();
     }
 
     internal static void RegisterParsers()
@@ -61,6 +62,7 @@ internal static partial class Registration
     static partial void RegisterVpx();
     static partial void RegisterProRes();
     static partial void RegisterMpeg4();
+    static partial void RegisterMiscVideo();
     static partial void ParseLosslessAudio();
     static partial void ParseAac();
     static partial void ParseMpegAudio();
