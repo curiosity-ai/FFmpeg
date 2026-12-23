@@ -1,4 +1,5 @@
 // Port of the deblocking and SAO filters of libavcodec/hevc/dsp_template.c and h26x/h2656_*_template.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Hevc;
@@ -18,17 +19,29 @@ internal abstract partial class HevcDsp
 
 internal sealed partial class HevcDsp<T>
 {
-    public override void LumaVertical(byte[] buf, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ) =>
-        LumaScalar(buf, off, T.Size, stride, beta, tc0, tc1, noP, noQ);
+    public override void LumaVertical(byte[] buf, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ)
+    {
+        if (Ssse3.IsSupported && T.Depth <= 10) LumaVerticalSimd(buf, off, stride, beta, tc0, tc1, noP, noQ);
+        else LumaScalar(buf, off, T.Size, stride, beta, tc0, tc1, noP, noQ);
+    }
 
-    public override void LumaHorizontal(byte[] buf, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ) =>
-        LumaScalar(buf, off, stride, T.Size, beta, tc0, tc1, noP, noQ);
+    public override void LumaHorizontal(byte[] buf, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ)
+    {
+        if (Ssse3.IsSupported && T.Depth <= 10) LumaHorizontalSimd(buf, off, stride, beta, tc0, tc1, noP, noQ);
+        else LumaScalar(buf, off, stride, T.Size, beta, tc0, tc1, noP, noQ);
+    }
 
-    public override void ChromaVertical(byte[] buf, int off, int stride, int tc0, int tc1, int noP, int noQ) =>
-        ChromaScalar(buf, off, T.Size, stride, tc0, tc1, noP, noQ);
+    public override void ChromaVertical(byte[] buf, int off, int stride, int tc0, int tc1, int noP, int noQ)
+    {
+        if (Ssse3.IsSupported) ChromaVerticalSimd(buf, off, stride, tc0, tc1, noP, noQ);
+        else ChromaScalar(buf, off, T.Size, stride, tc0, tc1, noP, noQ);
+    }
 
-    public override void ChromaHorizontal(byte[] buf, int off, int stride, int tc0, int tc1, int noP, int noQ) =>
-        ChromaScalar(buf, off, stride, T.Size, tc0, tc1, noP, noQ);
+    public override void ChromaHorizontal(byte[] buf, int off, int stride, int tc0, int tc1, int noP, int noQ)
+    {
+        if (Ssse3.IsSupported) ChromaHorizontalSimd(buf, off, stride, tc0, tc1, noP, noQ);
+        else ChromaScalar(buf, off, stride, T.Size, tc0, tc1, noP, noQ);
+    }
 
     /// <summary>hevc_loop_filter_luma: x crosses the edge, y runs along it.</summary>
     private static void LumaScalar(byte[] a, int off, int xs, int ys, int beta, int tc0, int tc1, int noPs, int noQs)
@@ -100,6 +113,11 @@ internal sealed partial class HevcDsp<T>
         Span<short> table = stackalloc short[32];
         table.Clear();
         for (int k = 0; k < 4; k++) table[(k + band) & 31] = val[k + 1];
+        if (Avx2.IsSupported)
+        {
+            SaoBandSimd(dst, off, stride, src, srcOff, srcStride, table, w, h);
+            return;
+        }
         for (int y = 0; y < h; y++, off += stride, srcOff += srcStride)
             for (int x = 0; x < w; x++)
             {
@@ -113,6 +131,11 @@ internal sealed partial class HevcDsp<T>
     {
         int a = eo switch { 0 => -T.Size, 1 => -srcStride, 2 => -srcStride - T.Size, _ => -srcStride + T.Size };
         ReadOnlySpan<short> table = [val[1], val[2], val[0], val[3], val[4]];
+        if (Avx2.IsSupported)
+        {
+            SaoEdgeSimd(dst, off, stride, src, srcOff, srcStride, table, a, w, h);
+            return;
+        }
         for (int y = 0; y < h; y++, off += stride, srcOff += srcStride)
             for (int x = 0; x < w; x++)
             {
