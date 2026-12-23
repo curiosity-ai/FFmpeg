@@ -106,6 +106,15 @@ public class AacTests
     }
 
     [Fact]
+    public void Seek()
+    {
+        AudioFuzz.SeekMatches(Aac("lc22mono.aac", "-ar 22050 -ac 1 -b:a 32k"), 2.5, 2, 1);
+        AudioFuzz.SeekMatches(Fate("aac/al04_44.mp4"), 3, 2, 1e-6);
+        AudioFuzz.SeekMatches(Fate("audiomatch/tones_faac_44100_stereo_aac_lc.adts"), 1, 2, 1e-6);
+        AudioFuzz.SeekMatches(Fate("aac/al_sbr_ps_06_new.mp4"), 5, 4, 1); // the SBR noise phase depends on the start
+    }
+
+    [Fact]
     public void Damaged()
     {
         AudioFuzz.Run(Aac("lc44.aac", "-b:a 128k"));
