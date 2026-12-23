@@ -31,6 +31,8 @@ public static partial class FilterRegistry
         Add("adeclick", static () => new DeclickFilter(false));
         Add("adeclip", static () => new DeclickFilter(true));
         Add("afir", static () => new FirFilter());
+        Add("firequalizer", static () => new FirEqualizerFilter());
+        Add("aiir", static () => new IirFilter());
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());
