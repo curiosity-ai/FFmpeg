@@ -138,7 +138,8 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
             st.StartTime = 0;
             st.Duration = _last - _first + 1;
         }
-        if (codec != CodecId.None) st.Par.CodecId = codec;
+        if (Options.TryGetValue("video_codec", out var vc) && CodecRegistry.FindDecoder(vc) is { } dec) st.Par.CodecId = dec.Id;
+        else if (codec != CodecId.None) st.Par.CodecId = codec;
         else
         {
             _splitPlanes = Url.EndsWith(".y", StringComparison.OrdinalIgnoreCase);

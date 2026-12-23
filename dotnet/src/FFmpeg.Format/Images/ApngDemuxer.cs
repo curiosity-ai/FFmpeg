@@ -102,7 +102,8 @@ internal sealed class ApngDemuxer : Demuxer
                 if (_ignoreLoop || _numPlay >= 1 && _loop == _numPlay) return false;
                 _expected = 0;
                 IO.Seek(Streams[0].Par.ExtraData.Length + 8);
-                continue;
+                pkt.StreamIndex = 0;
+                return true; // C returns an empty packet here, which takes one frame duration
             }
             if (tag != Fctl) throw FFmpegException.NotSupported($"In-stream tag={tag:X8} len={len}");
             if (len != 26) throw FFmpegException.InvalidData("invalid fcTL size");

@@ -127,6 +127,8 @@ internal static class Transcoder
             }
         }
 
+        bool AllDone() => tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames);
+
         int errors = 0;
         foreach (var t in tracks)
         {
@@ -143,15 +145,17 @@ internal static class Transcoder
             pkt.TimeBase = t.In.TimeBase;
             if (t.Decoder is null)
             {
-                if (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames) Write(t, pkt);
+                bool copy = t.Frames > 0 || (pkt.Flags & PacketFlags.Key) != 0 || t.In.Par.CodecType != MediaType.Video; // no -copyinkf
+                if (copy && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
                 pkt.Unref();
+                if (AllDone()) break;
                 continue;
             }
             try { t.Decoder.Send(pkt); }
             catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
             pkt.Unref();
             DrainDecoder(t);
-            if (tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames)) break;
+            if (AllDone()) break;
         }
         foreach (var t in tracks)
         {
