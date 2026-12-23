@@ -8,7 +8,7 @@ MODULES = {
     'Dsp': dict(src=['libavcodec/' + f + '.c' for f in (
         'blockdsp bswapdsp hpeldsp idctdsp faanidct xvididct simple_idct jrevdct aandcttab mathtables jpegtables jpegquanttables mjpegdec_common lzf '
         'lossless_videodsp binkdsp texturedsp texturedspenc hashtable snappy cga_data huffman elbg msrledec mss12 mss34dsp roqvideo eaidct xface '
-        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['ff_huff_build_tree', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
+        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['ff_huff_build_tree', 'ff_draw_pc_font', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
         'int *up;\n    uint16_t *map;': 'int *up = av_malloc_array(stats_size, 2 * sizeof(*up));\n    uint16_t *map = av_malloc_array(stats_size, sizeof(*map));',
         'uint8_t *len;\n    HeapElem *h = av_malloc_array(stats_size,\n                                  sizeof(*h) + 2 * sizeof(up) + 2 * sizeof(len) + sizeof(map));':
             'uint8_t *len = av_malloc_array(stats_size, 2);\n    HeapElem *h = av_malloc_array(stats_size, sizeof(*h));',
@@ -19,7 +19,34 @@ MODULES = {
     # QuickTime and AVI era
     'Cinepak': dict(src=['libavcodec/cinepak.c']),
     'CinepakEnc': dict(src=['libavcodec/cinepakenc.c']),
-    'Rpza': dict(src=['libavcodec/rpza.c']),
+    'Rpza': dict(src=['libavcodec/rpza.c'], patch={
+        'static int rpza_decode_stream(': 'void block4(uint16_t *dst, int stride, const uint16_t *color, GetByteContext *gb);\nvoid block1(uint16_t *dst, int stride, unsigned color);\nint block16(uint16_t *dst, int stride, unsigned first, GetByteContext *gb);\nstatic int rpza_decode_stream(',
+        '''for (pixel_y = 0; pixel_y < 4; pixel_y++) {
+                    for (pixel_x = 0; pixel_x < 4; pixel_x++){
+                        pixels[block_ptr] = colorA;
+                        block_ptr++;
+                    }
+                    block_ptr += row_inc;
+                }''': 'block1(pixels + block_ptr, stride, colorA);',
+        '''for (pixel_y = 0; pixel_y < 4; pixel_y++) {
+                for (pixel_x = 0; pixel_x < 4; pixel_x++){
+                    /* We already have color of upper left pixel */
+                    if ((pixel_y != 0) || (pixel_x != 0))
+                        colorA = bytestream2_get_be16u(&s->gb);
+                    pixels[block_ptr] = colorA;
+                    block_ptr++;
+                }
+                block_ptr += row_inc;
+            }''': 'colorA = block16(pixels + block_ptr, stride, colorA, &s->gb);',
+        '''for (pixel_y = 0; pixel_y < 4; pixel_y++) {
+                    uint8_t index = bytestream2_get_byteu(&s->gb);
+                    for (pixel_x = 0; pixel_x < 4; pixel_x++){
+                        uint8_t idx = (index >> (2 * (3 - pixel_x))) & 0x03;
+                        pixels[block_ptr] = color4[idx];
+                        block_ptr++;
+                    }
+                    block_ptr += row_inc;
+                }''': 'block4(pixels + block_ptr, stride, color4, &s->gb);'}),
     'RpzaEnc': dict(src=['libavcodec/rpzaenc.c']),
     'Smc': dict(src=['libavcodec/smc.c']),
     'SmcEnc': dict(src=['libavcodec/smcenc.c']),
@@ -30,7 +57,20 @@ MODULES = {
     'Indeo3': dict(src=['libavcodec/indeo3.c']),
     'Indeo45': dict(src=['libavcodec/ivi.c', 'libavcodec/ivi_dsp.c', 'libavcodec/indeo4.c', 'libavcodec/indeo5.c'], skip=['ff_ivi_inverse_slant_8x8']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
-    'TrueMotion2': dict(src=['libavcodec/truemotion2.c']),
+    'TrueMotion2': dict(src=['libavcodec/truemotion2.c'], skip=['GET_TOK', 'tm2_apply_deltas'], patch={
+        'static inline void tm2_hi_res_block(': 'void get_deltas(TM2Context *ctx, int type, int *deltas);\nvoid yuv_row(uint8_t *dst, const int *Y, const int *U, const int *V, int w);\nstatic inline void tm2_hi_res_block(',
+        'for (i = 0; i < 16; i++)\n        deltas[i] = GET_TOK(ctx, TM2_L_HI);': 'get_deltas(ctx, TM2_L_HI, deltas);',
+        '''for (i = 0; i < w; i++) {
+            unsigned y = Y[i], u = U[i >> 1], v = V[i >> 1];
+            dst[3*i+0] = av_clip_uint8(y + v);
+            dst[3*i+1] = av_clip_uint8(y);
+            dst[3*i+2] = av_clip_uint8(y + u);
+        }''': 'yuv_row(dst, Y, U, V, w);',
+        'static int tm2_read_stream(': 'int read_tokens(TM2Context *ctx, TM2Codes *codes, int *tokens, int toks, int limit);\nstatic int tm2_read_stream(',
+        '''for (i = 0; i < toks; i++) {
+            if (get_bits_left(&ctx->gb) <= 0) {''': '''i = read_tokens(ctx, &codes, ctx->tokens[stream_id], toks, stream_id <= TM2_MOT ? TM2_DELTAS : INT_MAX);
+        for (; i < toks; i++) {
+            if (get_bits_left(&ctx->gb) <= 0) {'''}),
     'TrueMotion2Rt': dict(src=['libavcodec/truemotion2rt.c']),
     'FlashSv': dict(src=['libavcodec/flashsv.c'], patch={'av_buffer_replace(&s->keyframedata_buf, avpkt->buf)': '0', 's->keyframedata = avpkt->data;': 's->keyframedata = av_memdup(avpkt->data, avpkt->size + AV_INPUT_BUFFER_PADDING_SIZE);'}),
     'FlashSvEnc': dict(src=['libavcodec/flashsvenc.c'], patch={
@@ -99,19 +139,25 @@ MODULES = {
         'unsigned y[4] = { 0 }, cb': 'uint8_t y[4] = { 0 }; unsigned cb', 'for (i = 0; i < avctx->width; i++)\n            dstY[i] = new_y[i] << 2;': 'shl2(dstY, new_y, avctx->width);',
         'for (i = 0; i < avctx->width / 2; i++) {\n            dstU[i] = chroma_vals[new_cb[i]];\n            dstV[i] = chroma_vals[new_cr[i]];\n        }': 'lookup(dstU, new_cb, chroma_vals, avctx->width / 2); lookup(dstV, new_cr, chroma_vals, avctx->width / 2);'}),
     'Flic': dict(src=['libavcodec/flicvideo.c']),
-    'Mvc': dict(src=['libavcodec/mvcdec.c']),
+    'Mvc': dict(src=['libavcodec/mvcdec.c'], skip=['decode_mvc1', 'set_4x4_block', 'mvc2_block'], patch={
+        'static int decode_mvc2(': 'void mvc2_block(uint8_t *dst, int linesize, const uint32_t *v, int mask);\nstatic int decode_mvc2(',
+        '    MVC2_BLOCK\n ': '    mvc2_block(dst_start + y * linesize + x * 4, linesize, v, mask);\n '}),
     'G2Meet': dict(src=['libavcodec/g2meet.c', 'libavcodec/elsdec.c'], patch={'struct Ladder {': 'struct LadderEntry {', 'ePICPixHashElem *bucket[EPIC_HASH_SIZE];': 'struct { ePICPixHashElem *e; } bucket[EPIC_HASH_SIZE];',
         'hash->bucket[idx]': 'hash->bucket[idx].e', 'hash->bucket[i]': 'hash->bucket[i].e', 'sizeof(**hash->bucket)': 'sizeof(ePICPixHashElem)', '(uint8_t *) ur->rem_rung_list': 'ur->rem_rung_list'}),
     'Scpr': dict(src=['libavcodec/scpr.c']),
     # Raw pixels
-    'V210': dict(src=['libavcodec/v210dec.c']),
-    'V210Enc': dict(src=['libavcodec/v210enc.c']),
+    'V210': dict(src=['libavcodec/v210dec.c'], skip=['v210_planar_unpack_c']),
+    'V210Enc': dict(src=['libavcodec/v210enc.c'], skip=['v210_planar_pack_8_c', 'v210_planar_pack_10_c']),
     'V210x': dict(src=['libavcodec/v210x.c']),
-    'R210': dict(src=['libavcodec/r210dec.c']),
+    'R210': dict(src=['libavcodec/r210dec.c'], patch={
+        'static int decode_frame(': 'void unpack_row(uint16_t *hi, uint16_t *mid, uint16_t *lo, const uint32_t *src, int n, int shift, int swap);\nstatic int decode_frame(',
+        'for (w = 0; w < avctx->width; w++) {': 'w = avctx->width;\n        unpack_row(r10 && avctx->codec_id != AV_CODEC_ID_R210 ? dstb : dstr, dstg, r10 && avctx->codec_id != AV_CODEC_ID_R210 ? dstr : dstb, src, w, avctx->codec_id == AV_CODEC_ID_R210 || r10 ? 0 : 2, !(avctx->codec_id == AV_CODEC_ID_AVRP || r10 || le));\n        src += w;\n        for (; w < avctx->width; w++) {'}),
     'R210Enc': dict(src=['libavcodec/r210enc.c']),
     'Y41p': dict(src=['libavcodec/y41pdec.c']),
     'Y41pEnc': dict(src=['libavcodec/y41penc.c']),
-    'Yuv4': dict(src=['libavcodec/yuv4dec.c']),
+    'Yuv4': dict(src=['libavcodec/yuv4dec.c'], patch={
+        'static int yuv4_decode_frame(': 'void unpack_rows(uint8_t *y1, uint8_t *y2, uint8_t *u, uint8_t *v, const uint8_t *src, int n);\nstatic int yuv4_decode_frame(',
+        'for (j = 0; j < (avctx->width + 1) >> 1; j++) {': 'j = (avctx->width + 1) >> 1;\n        unpack_rows(y, y + pic->linesize[0], u, v, src, j);\n        src += 6 * j;\n        for (; j < (avctx->width + 1) >> 1; j++) {'}),
     'Yuv4Enc': dict(src=['libavcodec/yuv4enc.c']),
     'C012v': dict(src=['libavcodec/012v.c'], patch={'static int zero12v_decode_frame(': 'void groups(uint16_t *y, uint16_t *u, uint16_t *v, const uint8_t *src, int n);\nstatic int zero12v_decode_frame(',
         'for (x = 0; x < width; x += 6) {': 'x = FFMAX(FFMIN(width / 6, (line_end - src) / 16), 0);\n groups(y, u, v, src, x); src += x * 16; y += x * 6; u += x * 3; v += x * 3;\n for (x *= 6; x < width; x += 6) {'}),

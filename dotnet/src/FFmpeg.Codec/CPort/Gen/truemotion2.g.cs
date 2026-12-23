@@ -364,7 +364,8 @@ public partial class TrueMotion2 : Dsp
                 goto end_;
             }
             init_get_bits(ctx.gb, buf + pos, (skip - pos) * 8);
-            for (i = 0; i < toks; i++)
+            i = read_tokens(ctx, codes, ctx.tokens[stream_id], toks, stream_id <= TM2_MOT ? TM2_DELTAS : INT_MAX);
+            for (; i < toks; i++)
             {
                 if (get_bits_left(ctx.gb) <= 0)
                 {
@@ -400,48 +401,6 @@ public partial class TrueMotion2 : Dsp
     end_:
         tm2_free_codes(codes);
         return ret;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int GET_TOK(TM2Context ctx, int type)
-    {
-        if (ctx.tok_ptrs[type] >= ctx.tok_lens[type])
-        {
-            ctx.error = 1;
-            return 0;
-        }
-        if (type <= TM2_MOT)
-        {
-            if (ctx.tokens[type][ctx.tok_ptrs[type]] >= TM2_DELTAS)
-            {
-                return 0;
-            }
-            return ctx.deltas[type * 64 + ctx.tokens[type][ctx.tok_ptrs[type]++]];
-        }
-        return ctx.tokens[type][ctx.tok_ptrs[type]++];
-    }
-
-    /// <summary>common operations - add deltas to 4x4 block of luma or 2x2 blocks of chroma</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void tm2_apply_deltas(TM2Context ctx, PS32 Y, int stride, PS32 deltas, PS32 last)
-    {
-        uint ct = 0;
-        uint d = 0;
-        int i = 0;
-        int j = 0;
-        for (j = 0; j < 4; j++)
-        {
-            ct = (uint)ctx.D[j];
-            for (i = 0; i < 4; i++)
-            {
-                d = (uint)deltas[i + j * 4];
-                ct += d;
-                last[i] += (int)ct;
-                Y[i] = av_clip_uint8_c(last[i]);
-            }
-            Y += stride;
-            ctx.D[j] = (int)ct;
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -513,10 +472,7 @@ public partial class TrueMotion2 : Dsp
         tm2_high_chroma(U, Ustride, clast, ctx.CD.U32(), deltas);
         tm2_high_chroma(V, Vstride, clast + 2, (ctx.CD + 2).U32(), deltas + 4);
         // hi-res luma
-        for (i = 0; i < 16; i++)
-        {
-            deltas[i] = GET_TOK(ctx, TM2_L_HI);
-        }
+        get_deltas(ctx, TM2_L_HI, deltas);
         tm2_apply_deltas(ctx, Y, Ystride, deltas, last);
     }
 
@@ -549,10 +505,7 @@ public partial class TrueMotion2 : Dsp
         deltas[1] = deltas[2] = deltas[3] = 0;
         tm2_low_chroma(V, Vstride, clast + 2, (ctx.CD + 2).U32(), deltas, bx);
         // hi-res luma
-        for (i = 0; i < 16; i++)
-        {
-            deltas[i] = GET_TOK(ctx, TM2_L_HI);
-        }
+        get_deltas(ctx, TM2_L_HI, deltas);
         tm2_apply_deltas(ctx, Y, Ystride, deltas, last);
     }
 
@@ -1002,15 +955,7 @@ public partial class TrueMotion2 : Dsp
         dst = p.data.V;
         for (j = 0; j < h; j++)
         {
-            for (i = 0; i < w; i++)
-            {
-                uint y = (uint)Y[i];
-                uint u = (uint)U[i >> 1];
-                uint v = (uint)V[i >> 1];
-                dst[3 * i + 0] = av_clip_uint8_c((int)(y + v));
-                dst[3 * i + 1] = av_clip_uint8_c((int)y);
-                dst[3 * i + 2] = av_clip_uint8_c((int)(y + u));
-            }
+            yuv_row(dst, Y, U, V, w);
             // horizontal edge extension
             Y[-4] = Y[-3] = Y[-2] = Y[-1] = Y.V;
             Y[w + 3] = Y[w + 2] = Y[w + 1] = Y[w] = Y[w - 1];

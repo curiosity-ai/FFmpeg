@@ -22,18 +22,4 @@ public partial class Dsp
         4283825920u, 4283826090u, 4294923520u, 4294923690u, 4294967040u, 4294967210u, 4283782485u, 4283782655u, 4283826005u, 4283826175u,
         4294923605u, 4294923775u, 4294967125u, 4294967295u,
     ]);
-
-    public void ff_draw_pc_font(PU8 dst, int linesize, PU8 font, int font_height, int ch, int fg, int bg)
-    {
-        int char_y = 0;
-        int mask = 0;
-        for (char_y = 0; char_y < font_height; char_y++)
-        {
-            for (mask = 128; mask != 0; mask >>= 1)
-            {
-                dst.Put((byte)((font[ch * font_height + char_y] & mask) != 0 ? fg : bg));
-            }
-            dst += linesize - 8;
-        }
-    }
 }

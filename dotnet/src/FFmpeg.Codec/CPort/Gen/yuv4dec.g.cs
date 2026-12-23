@@ -43,7 +43,10 @@ public partial class Yuv4 : Dsp
         v = pic.data[2];
         for (i = 0; i < avctx.height + 1 >> 1; i++)
         {
-            for (j = 0; j < avctx.width + 1 >> 1; j++)
+            j = avctx.width + 1 >> 1;
+            unpack_rows(y, y + pic.linesize.V, u, v, src, j);
+            src += 6 * j;
+            for (; j < avctx.width + 1 >> 1; j++)
             {
                 u[j] = (byte)(src.Get() ^ 0x80);
                 v[j] = (byte)(src.Get() ^ 0x80);
