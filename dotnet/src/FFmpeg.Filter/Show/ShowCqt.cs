@@ -278,7 +278,25 @@ public sealed class ShowCqtFilter : ActivateFilter
         {
             var (start, u) = coefficients[k];
             float ar = 0, ai = 0, br = 0, bi = 0;
-            for (int x = 0; x < u.Length; x++)
+            int x = 0, last = 2 * (length - start) + 2;
+            if (Vector256.IsHardwareAccelerated && last - 2 * u.Length >= 0)
+            {
+                Vector256<float> a = default, b = default;
+                for (; x <= u.Length - 8; x += 8)
+                {
+                    var v = Vector256.Create<float>(u.AsSpan(x, 8));
+                    Vector256<float> l = Vector256.Shuffle(v, Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3)), h = Vector256.Shuffle(v, Vector256.Create(4, 4, 5, 5, 6, 6, 7, 7));
+                    var i = s.Slice(2 * (start + x), 16);
+                    var j = s.Slice(last - 2 * x - 16, 16);
+                    a = Vector256.MultiplyAddEstimate(l, Vector256.Create(i), a);
+                    a = Vector256.MultiplyAddEstimate(h, Vector256.Create(i[8..]), a);
+                    b = Vector256.MultiplyAddEstimate(Vector256.Shuffle(l.AsDouble(), Vector256.Create(3L, 2, 1, 0)).AsSingle(), Vector256.Create(j[8..]), b);
+                    b = Vector256.MultiplyAddEstimate(Vector256.Shuffle(h.AsDouble(), Vector256.Create(3L, 2, 1, 0)).AsSingle(), Vector256.Create(j), b);
+                }
+                Vector128<float> p = a.GetLower() + a.GetUpper(), q = b.GetLower() + b.GetUpper();
+                (ar, ai, br, bi) = (p[0] + p[2], p[1] + p[3], q[0] + q[2], q[1] + q[3]);
+            }
+            for (; x < u.Length; x++)
             {
                 int i = 2 * (start + x), j = 2 * (length - start - x);
                 if (j < 0) break;
@@ -354,8 +372,10 @@ public sealed class ShowCqtFilter : ActivateFilter
         }
     }
 
+    /// <summary>lrintf for small values.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static byte Round(float v) => (byte)Vector128.ConvertToInt32(Vector128.CreateScalar(MathF.Round(v, MidpointRounding.ToEven)))[0];
+    private static byte Round(float v) => System.Runtime.Intrinsics.X86.Sse.IsSupported
+        ? (byte)System.Runtime.Intrinsics.X86.Sse.ConvertToInt32(Vector128.CreateScalar(v)) : (byte)(int)MathF.Round(v, MidpointRounding.ToEven);
 
     private void DrawBar(Frame o)
     {
