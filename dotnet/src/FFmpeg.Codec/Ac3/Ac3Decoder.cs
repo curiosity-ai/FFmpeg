@@ -103,6 +103,8 @@ namespace FFmpeg.Codec
         {
             CodecRegistry.Add(new DecoderInfo("ac3", CodecId.Ac3, static (p, o) => new Ac3Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("eac3", CodecId.Eac3, static (p, o) => new Ac3Decoder(p, o)));
+            CodecRegistry.Add(Ac3Encoders.Info("ac3", CodecId.Ac3));
+            CodecRegistry.Add(Ac3Encoders.Info("eac3", CodecId.Eac3));
         }
 
         static partial void ParseAc3()
