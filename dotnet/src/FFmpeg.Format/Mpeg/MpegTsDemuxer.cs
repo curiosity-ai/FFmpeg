@@ -370,16 +370,16 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         pkt.SetSideData(pes.StreamIdData);
         ResetPacket(pes);
         _stop = Stop.Packet;
-        if (pes.Stream!.Par.CodecId == CodecId.Timed_id3) UpdateId3Metadata(pes.Stream, pkt);
+        if (pes.Stream!.Par.CodecId == CodecId.Timed_id3) UpdateMetadata(pes.Stream, pkt);
     }
 
-    /// <summary>timed_id3_update_metadata.</summary>
-    private static void UpdateId3Metadata(MediaStream st, Packet pkt)
+    /// <summary>timed_id3_update_metadata: the tags of the latest packet become those of the stream.</summary>
+    private static void UpdateMetadata(MediaStream st, Packet pkt)
     {
-        using var io = new IOReader(new MemoryStream(pkt.Data.ToArray()), 4096);
-        var metadata = new Dictionary<string, string>();
-        Id3.AddPrivate(Id3.ReadV2(io, metadata), metadata);
-        foreach (var (k, v) in metadata) st.Metadata[k] = v;
+        using var io = new IOReader(new MemoryStream(pkt.Data.ToArray()));
+        Dictionary<string, string> tags = [];
+        Id3.AddPrivate(Id3.ReadV2(io, tags), tags);
+        foreach (var (k, v) in tags) Meta.Set(st.Metadata, k, v);
     }
 
     private static void ResetPacket(Pes pes)

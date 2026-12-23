@@ -71,11 +71,23 @@ internal sealed class Av1Parser : Parser
         }
 
         Par ??= new() { CodecType = MediaType.Video, CodecId = CodecId.Av1 };
-        // C also derives a pixel format here, but only AV_CODEC_PROP_ENHANCEMENT codecs use that of the parser
+        // C takes the pixel format from its AV1 decoder, which derives the same one from the same header
+        Par.PixelFormat = Format(s);
         (Par.Profile, Par.Level) = (s.Profile, s.Level);
         (Par.ColorSpace, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorRange) = (s.Matrix, s.Primaries, s.Transfer, s.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg);
         if (s.FrameRate.Num != 0) Par.FrameRate = s.FrameRate;
     }
+
+    private static PixelFormat Format(Sequence s) => (s.Mono, s.SubX, s.SubY, s.BitDepth) switch
+    {
+        (true, _, _, 8) => PixelFormat.Gray, (true, _, _, 10) => PixelFormat.Gray10le, (true, _, _, _) => PixelFormat.Gray12le,
+        (_, 0, _, 8) => IsRgb(s) ? PixelFormat.Gbrp : PixelFormat.Yuv444p, (_, 0, _, 10) => IsRgb(s) ? PixelFormat.Gbrp10le : PixelFormat.Yuv444p10le,
+        (_, 0, _, _) => IsRgb(s) ? PixelFormat.Gbrp12le : PixelFormat.Yuv444p12le,
+        (_, _, 0, 8) => PixelFormat.Yuv422p, (_, _, 0, 10) => PixelFormat.Yuv422p10le, (_, _, 0, _) => PixelFormat.Yuv422p12le,
+        (_, _, _, 8) => PixelFormat.Yuv420p, (_, _, _, 10) => PixelFormat.Yuv420p10le, _ => PixelFormat.Yuv420p12le,
+    };
+
+    private static bool IsRgb(Sequence s) => s is { Matrix: 0, Primaries: 1, Transfer: 13 };
 
     /// <summary>cbs_av1_split_fragment + cbs_av1_read_unit; false when the data is damaged.</summary>
     private bool ReadUnits(ReadOnlySpan<byte> d, bool frames)

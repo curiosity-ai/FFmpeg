@@ -34,7 +34,7 @@ public abstract partial class CLibFormat : CLib
 
     public static int avio_read(AVIOContext s, PU8 buf, int size)
     {
-        if (size <= 0) return size < 0 ? EInval : 0;
+        if (size <= 0) return size < 0 ? EInval : avio_feof(s) != 0 ? Eof : 0;
         int n = s.R.ReadExact(buf.A.AsSpan(buf.O, size));
         return n == 0 ? Eof : n;
     }

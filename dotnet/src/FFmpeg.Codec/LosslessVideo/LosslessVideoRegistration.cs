@@ -1,4 +1,6 @@
 using FFmpeg.Codec.LosslessVideo;
+using FFmpeg.Util;
+
 namespace FFmpeg.Codec;
 
 internal static partial class Registration
@@ -17,9 +19,9 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("cfhd", CodecId.Cfhd, static (p, o) => new CfhdDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("asv1", CodecId.Asv1, static (p, o) => new AsvDecoder(CodecId.Asv1, p, o)));
         CodecRegistry.Add(new DecoderInfo("asv2", CodecId.Asv2, static (p, o) => new AsvDecoder(CodecId.Asv2, p, o)));
-        CodecRegistry.Add(new EncoderInfo("huffyuv", CodecId.Huffyuv, static (p, tb, o) => new HuffYuvEncoder(CodecId.Huffyuv, p, tb, o), PixelFormats: HuffYuvEncoder.HuffYuvFormats));
-        CodecRegistry.Add(new EncoderInfo("ffvhuff", CodecId.Ffvhuff, static (p, tb, o) => new HuffYuvEncoder(CodecId.Ffvhuff, p, tb, o), PixelFormats: HuffYuvEncoder.FfvhuffFormats));
-        CodecRegistry.Add(new EncoderInfo("ffv1", CodecId.Ffv1, static (p, tb, o) => new Ffv1Encoder(p, tb, o), PixelFormats: Ffv1Encoder.Formats));
-        CodecRegistry.Add(new EncoderInfo("utvideo", CodecId.Utvideo, static (p, tb, o) => new UtVideoEncoder(p, tb, o), PixelFormats: UtVideoEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("huffyuv", CodecId.Huffyuv, static (p, tb, o) => new HuffYuvEncoder(CodecId.Huffyuv, p, tb, o), PixelFormats: HuffYuvEncoder.HuffYuvFormats) { ColorRanges = [ColorRange.Mpeg] });
+        CodecRegistry.Add(new EncoderInfo("ffvhuff", CodecId.Ffvhuff, static (p, tb, o) => new HuffYuvEncoder(CodecId.Ffvhuff, p, tb, o), PixelFormats: HuffYuvEncoder.FfvhuffFormats) { ColorRanges = [ColorRange.Mpeg] });
+        CodecRegistry.Add(new EncoderInfo("ffv1", CodecId.Ffv1, static (p, tb, o) => new Ffv1Encoder(p, tb, o), PixelFormats: Ffv1Encoder.Formats) { ColorRanges = [ColorRange.Mpeg] });
+        CodecRegistry.Add(new EncoderInfo("utvideo", CodecId.Utvideo, static (p, tb, o) => new UtVideoEncoder(p, tb, o), PixelFormats: UtVideoEncoder.Formats) { ColorRanges = [ColorRange.Mpeg] });
     }
 }

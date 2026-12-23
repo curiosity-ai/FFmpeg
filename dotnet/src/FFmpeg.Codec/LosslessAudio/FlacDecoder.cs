@@ -92,7 +92,12 @@ public sealed class FlacDecoder : Decoder
         br.Skip(header * 8);
         for (int c = 0; c < _si.Channels; c++) DecodeSubframe(padded, ref br, c);
         br.AlignToByte();
-        int read = br.Position / 8 + 2; // CRC-16, not verified (like C without -err_detect)
+        int read = br.Position / 8 + 2; // with the CRC-16
+        if ((Detect & (ErrorDetection.CrcCheck | ErrorDetection.Compliant)) != 0 && Crc.Crc16Ansi.Update(0, padded[..Math.Min(read, padded.Length)]) != 0)
+        {
+            Log.Error($"CRC error at PTS {pkt.Pts}");
+            if (Explode) throw FFmpegException.InvalidData("CRC error");
+        }
         if (read > size) throw FFmpegException.InvalidData($"overread: {read - size}");
 
         var f = NewFrame();

@@ -56,7 +56,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
         switch (o.Type)
         {
             case "STRING" or "BINARY" or "CHLAYOUT": return new() { str = s };
-            case "VIDEO_RATE":
+            case "VIDEO_RATE" or "RATIONAL":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
                 return new() { q = q.Length == 2 && int.TryParse(q[0], out int n) && int.TryParse(q[1], out int m) ? new(n, m) : (AVRational)Rational.FromDouble(double.Parse(s), 1001000) };
@@ -156,7 +156,7 @@ public sealed class AVPacket : ICStruct
     /// <summary>Set for the packet of a demuxer adapter: av_new_packet may reuse this buffer, because the adapter copies the data out.</summary>
     public byte[]? Spare;
     /// <summary>The packet of the port that owns the data, if any.</summary>
-    internal Packet? Owner;
+    public Packet? Owner;
     public void Clear() => CLib.av_packet_unref(this);
     public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
 }

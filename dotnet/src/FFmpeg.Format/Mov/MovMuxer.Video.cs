@@ -482,7 +482,8 @@ internal sealed partial class MovMuxer
             }
             Log.Verbose("no ICC profile found, will write nclx/nclc colour info instead");
         }
-        int pri = Code(par.ColorPrimaries, false), trc = Code(par.ColorTransfer, false), mat = Code(par.ColorSpace, !mov);
+        bool avif = t.Mode == Mode.Avif;
+        int pri = avif ? par.ColorPrimaries : Code(par.ColorPrimaries, false), trc = avif ? par.ColorTransfer : Code(par.ColorTransfer, false), mat = avif ? par.ColorSpace : Code(par.ColorSpace, !mov);
         if (mov) // ff_mov_csp_translate
         {
             if (pri == 7) pri = 6;
@@ -533,7 +534,7 @@ internal sealed partial class MovMuxer
     private static byte[] Compressor(Track t)
     {
         var par = t.Par;
-        if (t.Mode is Mode.Mov or Mode.Mp4 && Meta.Get(t.St!.Metadata, "encoder") is { } enc)
+        if (t.Mode is Mode.Mov or Mode.Mp4 or Mode.Avif && Meta.Get(t.St!.Metadata, "encoder") is { } enc)
         {
             var b = Utf8Text.Encode(enc);
             int n = Math.Min(b.Length, 31);
@@ -641,12 +642,8 @@ internal sealed partial class MovMuxer
                 throw FFmpegException.NotSupported($"{CodecDescriptors.GetName(id)} in MP4 is not implemented");
             case CodecId.Vp9: WriteVpcC(pb, t); break;
             case CodecId.Av1:
-            {
-                long p = Begin(pb, "av1C");
-                Attempt(() => Av1Obus.WriteAv1C(pb, vos, true));
-                End(pb, p);
+                WriteAv1C(pb, t);
                 break;
-            }
             case CodecId.Vc1 when vos.Length > 0: WriteDvc1(pb, t); break;
             case CodecId.Vp6f or CodecId.Vp6a: break;
             case CodecId.R10k:
@@ -672,12 +669,12 @@ internal sealed partial class MovMuxer
             else Log.Warn("Not writing 'gama' atom. Format is not MOV.");
         }
         bool mp4 = t.Mode == Mode.Mp4;
-        if (mov || mp4)
+        if (mov || mp4 || _mode == Mode.Avif)
         {
             bool color = par.ColorPrimaries != 2 && par.ColorTransfer != 2 && par.ColorSpace != 2;
             if (color || Has(MovFlags.WriteColr) || SideOf(t, PacketSideDataType.IccProfile) is not null) WriteColr(pb, t, Has(MovFlags.PreferIcc) || !color);
             else if (mov && !Has(MovFlags.WriteGama) && par.ColorTransfer is 4 or 5) WriteGama(pb, t, 0);
-            WriteHdr(pb, t);
+            if (_mode != Mode.Avif) WriteHdr(pb, t);
         }
         else if (Has(MovFlags.WriteColr)) Log.Warn("Not writing 'colr' atom. Format is not MOV or MP4 or AVIF.");
 
@@ -737,6 +734,11 @@ internal sealed partial class MovMuxer
         else if (ycbcr) WriteClap(pb, t, 0, 0, 0, 0);
         if (_writeBtrt != 0) WriteBtrt(pb, t);
         if (avid) pb.WriteU32BE(0);
+        if (_mode == Mode.Avif)
+        {
+            WriteCcst(pb);
+            if (t != _tracks[0]) WriteAuxType(pb, "auxi");
+        }
         End(pb, pos);
     }
 

@@ -325,6 +325,7 @@ internal sealed partial class MovDemuxer
             }
             if (item.Icc is { } icc) SetCoded(st.Par, PacketSideDataType.IccProfile, icc);
             if (item.Id == _primaryItem) st.Disposition |= Disposition.Default;
+            if (st.Par.CodecId == CodecId.Av1 && st.Par.ExtraData.Length >= 4) SetAv1Format(st.Par);
             BuildIndex(st, sc);
         }
         foreach (var (item, ids) in _heifGroups)
@@ -336,6 +337,17 @@ internal sealed partial class MovDemuxer
                 if (id != _primaryItem) st.Disposition |= Disposition.Dependent;
             }
         }
+    }
+
+    /// <summary>What C learns from its AV1 decoder: these streams are not parsed.</summary>
+    private static void SetAv1Format(CodecParameters par)
+    {
+        byte[] d = par.ExtraData;
+        if (d[0] != 0x81) return;
+        (par.Profile, par.Level) = (d[1] >> 5, d[1] & 31);
+        int depth = 8 + (d[2] >> 5 & 2) + (d[2] >> 4 & 2);
+        string bits = depth == 8 ? "" : $"{depth}";
+        par.PixelFormat = PixelFormats.FromName((d[2] & 0x10) != 0 ? $"gray{bits}" : $"yuv4{((d[2] & 8) == 0 ? "44" : (d[2] & 4) == 0 ? "22" : "20")}p{bits}");
     }
 
     /// <summary>Reads a sample that is stored in several places.</summary>

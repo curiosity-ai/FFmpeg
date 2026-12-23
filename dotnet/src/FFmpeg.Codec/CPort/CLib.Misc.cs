@@ -5,7 +5,13 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public sealed class ProgressFrame { public AVFrame f; internal int[]? Refs; public void Clear() => (f, Refs) = (null!, null); }
+public sealed class ProgressFrame : ICStruct<ProgressFrame>
+{
+    public AVFrame f;
+    internal int[]? Refs;
+    public void Clear() => (f, Refs) = (null!, null);
+    public void CopyFrom(ProgressFrame o) => (f, Refs) = (o.f, o.Refs);
+}
 
 public abstract partial class CLib
 {
@@ -107,6 +113,9 @@ public abstract partial class CLib
             if (i < 8) a.linesize[i] = p.Stride;
         }
         (c.width, c.height, c.pix_fmt) = (f.Width, f.Height, (int)f.PixelFormat);
+        var q = c.Inner!.Par;
+        (c.sample_aspect_ratio, c.has_b_frames, c.colorspace, c.color_range, c.color_trc, c.color_primaries, c.chroma_sample_location, c.bit_rate) =
+            (q.SampleAspectRatio, q.VideoDelay, q.ColorSpace, (int)q.ColorRange, q.ColorTransfer, q.ColorPrimaries, q.ChromaLocation, q.BitRate);
         f.Unref();
         return 0;
     }

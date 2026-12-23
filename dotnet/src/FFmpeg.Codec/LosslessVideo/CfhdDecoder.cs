@@ -136,6 +136,8 @@ public sealed class CfhdDecoder : Decoder
         _allocTransform = NoTransform;
     }
 
+    public override (int Width, int Height) CodedSize => (_setWidth, _setHeight);
+
     private void SetDimensions(int w, int h)
     {
         if (w <= 0 || h <= 0 || (w + 128L) * (h + 128L) > int.MaxValue / 8) throw Bad("invalid picture size");
@@ -214,8 +216,7 @@ public sealed class CfhdDecoder : Decoder
             if (e is ArgumentOutOfRangeException or IndexOutOfRangeException) throw Bad("subband sizes do not match");
             throw;
         }
-        f.PictureType = PictureType.I;
-        f.IsKey = true;
+        (f.PictureType, f.IsKey) = (PictureType.None, false); // C sets neither
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) =
             (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         f.SampleAspectRatio = Par.SampleAspectRatio;

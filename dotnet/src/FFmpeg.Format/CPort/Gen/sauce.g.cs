@@ -14,12 +14,15 @@ public partial class Fmt_bintext : FmtBase
     public const int AV_CODEC_ID_IDF = 98309;
     public const int AV_CODEC_ID_XBIN = 98308;
     public const int AV_PKT_FLAG_KEY = 1;
+    public const int AVFMT_GENERIC_INDEX = 256;
+    public const int AV_CODEC_ID_ANSI = 141;
     private PS8 ff_sauce_read_buf = PS8.New(36);
     private PS8 next_tag_read_buf = PS8.New(36);
     private AVCodecParameters bin_probe_par = new AVCodecParameters();
     private PS32 bintext_read_header_got_width = PS32.New(1);
     private PS32 adf_read_header_got_width = PS32.New(1);
     private PS32 idf_read_header_got_width = PS32.New(1);
+    private PS8 efi_read_buf = PS8.New(37);
 
     public int ff_sauce_read(AVFormatContext avctx, ref ulong fsize, PS32 got_width, int get_height)
     {

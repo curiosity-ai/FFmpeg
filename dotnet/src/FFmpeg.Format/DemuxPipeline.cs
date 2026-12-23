@@ -161,6 +161,7 @@ public abstract partial class Demuxer
             var s = Streams[pkt.StreamIndex];
             if ((pkt.Flags & PacketFlags.Corrupt) != 0) Log.Warn($"Packet corrupt (stream = {pkt.StreamIndex}, dts = {pkt.Dts}).");
             UpdateTimestamps(s, pkt);
+            ForceCodecId(s);
             if (s.State.RequestProbe <= 0 && RawQueue.Count == 0) return true;
             int size = pkt.Size;
             var q = RawQueue.Put(pkt);
@@ -168,6 +169,29 @@ public abstract partial class Demuxer
             ProbeCodec(s, q);
         }
     }
+
+    /// <summary>video_codec_id etc.: decoders the user chose with the options video_codec, audio_codec, subtitle_codec, data_codec; None if not.</summary>
+    private CodecId _videoCodec, _audioCodec, _subtitleCodec, _dataCodec;
+
+    internal void SetForcedCodecs()
+    {
+        CodecId Find(string option) => !Options.TryGetValue(option, out var name) ? CodecId.None
+            : CodecRegistry.FindDecoder(name)?.Id ?? SubtitleRegistry.FindDecoder(name)?.Id ?? CodecDescriptors.FromName(name)?.Id ?? CodecId.None;
+        (_videoCodec, _audioCodec, _subtitleCodec, _dataCodec) = (Find("video_codec"), Find("audio_codec"), Find("subtitle_codec"), Find("data_codec"));
+    }
+
+    /// <summary>force_codec_ids.</summary>
+    private void ForceCodecId(MediaStream st)
+    {
+        var id = ForcedCodec(st.Par.CodecType);
+        if (id != CodecId.None) st.Par.CodecId = id; // the codec context keeps the old one, as in C
+    }
+
+    private CodecId ForcedCodec(MediaType type) => type switch
+    {
+        MediaType.Video => _videoCodec, MediaType.Audio => _audioCodec, MediaType.Subtitle => _subtitleCodec, MediaType.Data => _dataCodec,
+        _ => CodecId.None,
+    };
 
     private void ProbeCodec(MediaStream st, Packet? pkt)
     {
@@ -197,6 +221,7 @@ public abstract partial class Demuxer
             sti.RequestProbe = -1;
             if (st.Par.CodecId == CodecId.None) Log.Warn($"probed stream {st.Index} failed");
         }
+        ForceCodecId(st);
     }
 
     private static (string, CodecId, MediaType)[] ProbeFormats { get; } =
@@ -268,7 +293,7 @@ public abstract partial class Demuxer
         return sti.NbDecodedFrames >= (delay < 3 ? 7 : delay < 4 ? 18 : 20);
     }
 
-    private static bool OneInOneOut(CodecId id) => id is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc);
+    private static bool OneInOneOut(CodecId id) => id is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc or CodecId.Imm6);
 
     private static long SelectFromPtsBuffer(MediaStream st, ReadOnlySpan<long> buffer, long dts)
     {
@@ -545,7 +570,8 @@ public abstract partial class Demuxer
         if (sti.Parser!.Parser.Par is not { } p) return;
         var c = sti.Ctx;
         if (p.CodecId != CodecId.None) c.CodecId = p.CodecId;
-        if (p.Profile != -99) c.Profile = p.Profile;
+        // the ADTS parser leaves the profile alone once it is known; the decoder may have found HE-AAC
+        if (p.Profile != -99 && (c.CodecId != CodecId.Aac || c.Profile == -99)) c.Profile = p.Profile;
         if (p.Level != -99) c.Level = p.Level;
         if (p.BitRate > 0) c.BitRate = p.BitRate;
         if (c.CodecType == MediaType.Audio)
@@ -563,9 +589,11 @@ public abstract partial class Demuxer
         if (p.Height > 0 && c.Height <= 0) c.Height = p.Height;
         if (p.FieldOrder != FieldOrder.Unknown && c.FieldOrder == FieldOrder.Unknown) c.FieldOrder = p.FieldOrder;
         if (p.FrameRate.Num > 0) c.FrameRate = p.FrameRate;
+        if (p.PixelFormat != PixelFormat.None && c.CodecId == CodecId.Av1) c.PixelFormat = p.PixelFormat; // of the decoder in C
         if (p.VideoDelay > 0 || c.CodecId == CodecId.Mpeg4 && sti.Parser.Parser.PictureType != PictureType.None) c.VideoDelay = p.VideoDelay;
-        if (p.CodecId == CodecId.Av1) // the only parser that sets these
+        if (p.CodecId is CodecId.Av1 or CodecId.Apv) // the only parsers that set these
         {
+            c.ChromaLocation = p.ChromaLocation;
             if (p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
             (c.ColorSpace, c.ColorPrimaries, c.ColorTransfer, c.ColorRange) = (p.ColorSpace, p.ColorPrimaries, p.ColorTransfer, p.ColorRange);
         }

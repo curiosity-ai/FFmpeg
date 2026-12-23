@@ -461,7 +461,7 @@ public sealed partial class OggDemuxer : Demuxer
         DataOffset = 0;
         do
         {
-            if (!NextPacket(out _)) throw FFmpegException.InvalidData("End of file");
+            if (!NextPacket(out _)) throw new FFmpegException(ErrorCode.EndOfFile, "End of file");
         }
         while (!_headers);
         for (int i = 0; i < _st.Count; i++)

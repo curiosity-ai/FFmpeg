@@ -55,7 +55,11 @@ public class AVIOContext
     public AVIOContext pub => this;
     public int eof_reached { get => R is not null && R.Eof ? 1 : 0; set { } }
 }
-public sealed class FFIOContext : AVIOContext { }
+public sealed class FFIOContext : AVIOContext, ICStruct<FFIOContext>
+{
+    public void Clear() => (R, W, Memory, error) = (null!, null!, null, 0);
+    public void CopyFrom(FFIOContext o) => (R, W, Memory, error, seekable) = (o.R, o.W, o.Memory, o.error, o.seekable);
+}
 
 /// <summary>AVCodecParameters. Copied to and from <see cref="CodecParameters"/> when its fields change.</summary>
 public sealed class AVCodecParameters
@@ -125,6 +129,8 @@ public class AVStream
     public long start_time = FFConst.NoPts, duration = FFConst.NoPts, nb_frames;
     public AVDictionary metadata;
     public AVPacket attached_pic = new();
+    /// <summary>The filter that the muxer added in its init function.</summary>
+    internal PacketFilter? Filter;
     private (int Id, int Disp, AVRational Tb, int Wrap, AVRational Sar, AVRational Avg, AVRational R, long Start, long Dur, long Frames, int Parse, int Meta) _last;
 
     private (int, int, AVRational, int, AVRational, AVRational, AVRational, long, long, long, int, int) Now() =>
@@ -213,7 +219,7 @@ public class AVFormatContext
     public SPtr<AVStream> streams;
     public uint nb_streams, nb_chapters, packet_size;
     public SPtr<AVChapter> chapters;
-    public int ctx_flags, flags, event_flags, strict_std_compliance, error_recognition, max_streams = 1000, audio_codec_id;
+    public int ctx_flags, flags, event_flags, io_repositioned, strict_std_compliance, error_recognition, max_streams = 1000, audio_codec_id;
     public long duration = FFConst.NoPts, start_time = FFConst.NoPts, bit_rate, probesize = 5000000;
     public AVInputFormat iformat;
     public AVOutputFormat oformat;

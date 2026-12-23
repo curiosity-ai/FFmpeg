@@ -166,7 +166,7 @@ public static class Id3
     }
 
     /// <summary>ff_id3v2_parse_priv_dict.</summary>
-    internal static void AddPrivate(Extra extra, Dictionary<string, string> metadata)
+    public static void AddPrivate(Extra extra, Dictionary<string, string> metadata)
     {
         foreach (var (owner, data) in extra.Private)
         {
@@ -517,7 +517,7 @@ public static class Id3
             byte c;
             while ((c = io.ReadByte()) is >= 0x20 and <= 0x7e && key.Length < 1023) key.Append((char)c);
             if (c != 0 || len > file - io.Position) break;
-            if ((itemFlags & 2) != 0 && newStream is not null) ApeBinary(io.ReadBytes((int)len), key.ToString(), newStream());
+            if ((itemFlags & 2) != 0 && newStream is not null) ApeBinary(io.Position, io.ReadBytes((int)len), key.ToString(), newStream());
             else if ((itemFlags & 2) != 0) io.Skip(len);
             else
             {
@@ -529,7 +529,7 @@ public static class Id3
     }
 
     /// <summary>A binary APE item: file name, NUL, data.</summary>
-    private static void ApeBinary(byte[] d, string key, MediaStream st)
+    private static void ApeBinary(long position, byte[] d, string key, MediaStream st)
     {
         int n = Array.IndexOf(d, (byte)0);
         if (n < 0 || n + 1 >= d.Length) { Log.Warn($"Skipping binary tag '{key}'."); return; }
@@ -550,6 +550,7 @@ public static class Id3
         st.Disposition |= Disposition.AttachedPic;
         var pkt = new Packet { StreamIndex = st.Index, Flags = PacketFlags.Key };
         pkt.CopyFrom(data);
+        pkt.Position = position + n + 1;
         st.AttachedPic = pkt;
     }
 

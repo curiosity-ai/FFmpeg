@@ -60,7 +60,9 @@ public static partial class RiffTags
         uint own = GetTag(table, par.CodecId);
         if (par.CodecTag == 0) return own;
         var id = GetId(table, par.CodecTag); // the first codec with this tag, e.g. AAC for mp4a even if the codec is MP3
-        return id == par.CodecId || own == 0 && id == CodecId.None ? par.CodecTag : own;
+        if (id == par.CodecId) return par.CodecTag;
+        foreach (var e in table) if (e.Id == par.CodecId) return own; // may be 0, as for raw video in the RIFF table
+        return id == CodecId.None ? par.CodecTag : own;
     }
 
     /// <summary>av_codec_get_id: the first table that knows the tag decides.</summary>

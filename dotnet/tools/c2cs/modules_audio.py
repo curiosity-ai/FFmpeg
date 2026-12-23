@@ -236,8 +236,8 @@ offsets('Qcelp', 'libavcodec/qcelpdata.h', r'QCELP_OF\((\w+)\s*(?:\[\s*(\d+)\s*\
 
 # Raw and simple containers
 def f(*n): return ['libavformat/' + x + '.c' for x in n]
-for m in ('amr', 'aptxdec', 'sbcdec', 'dfpwmdec', 'bit', 'mpc', 'mpc8', 'takdec', 'shortendec', 'dsf/demuxer dsf/muxer', 'qoadec', 'osq', 'wavarc', 'rka', 'bonk', 's337m',
-          'g723_1', 'g729dec', 'ilbc', 'ac4dec', 'ac4enc'):
+for m in ('amr', 'aptxdec', 'sbcdec', 'mpc', 'mpc8', 'takdec', 'shortendec', 'dsf/demuxer dsf/muxer', 'qoadec', 'osq', 'wavarc', 'rka', 'bonk', 's337m',
+          'g723_1', 'g729dec', 'ilbc'):
     n = 'Fmt_' + m.split()[0].replace('/demuxer', '')
     MODULES[n] = dict(src=f(*m.split()), base='FmtBase', cls=n)
 MODULES['Fmt_takdec']['src'].insert(0, 'libavcodec/tak.c')

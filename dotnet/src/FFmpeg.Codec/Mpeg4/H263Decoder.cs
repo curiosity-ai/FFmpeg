@@ -460,6 +460,7 @@ internal sealed class H263Decoder : MpvDecoder
         else if (intra)
         {
             int dc = (int)gb.Read(8);
+            if ((dc & 0x7F) == 0 && (Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0) return -1;
             if (dc == 255) dc = 128;
             block[0] = (short)dc;
             i = 1;

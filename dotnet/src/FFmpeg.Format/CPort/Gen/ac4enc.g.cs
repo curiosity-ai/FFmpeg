@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ac4enc : FmtBase
+public partial class Fmt_ac4enc : SmallBase
 {
     public const int AVFMT_NOTIMESTAMPS = 128;
     public const int AV_CODEC_ID_AC4 = 86119;

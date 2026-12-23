@@ -27,12 +27,16 @@ public abstract class Decoder : IDisposable
     protected Decoder(CodecParameters par, CodecOptions options)
     {
         (Par, Options) = (par.Clone(), options);
+        Detect = ErrorDetectionOption.Get(options, ErrorDetection.None);
         _intraOnly = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
     /// <summary>Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known.</summary>
     public CodecParameters Par { get; }
     protected CodecOptions Options { get; }
+    /// <summary>err_recognition.</summary>
+    protected internal ErrorDetection Detect { get; }
+    protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
 
@@ -213,6 +217,8 @@ public abstract class Encoder : IDisposable
     protected CodecOptions Options { get; }
     /// <summary>Samples per frame the caller must deliver (0 = any). The last frame may be shorter.</summary>
     public int FrameSize => Par.FrameSize;
+    /// <summary>All AVCodecContext.stats_out text so far, of an encoder running with -pass 1.</summary>
+    public virtual string? StatsOut => null;
 
     protected abstract void Encode(Frame frame);
     protected virtual void Drain() { }
@@ -255,6 +261,14 @@ public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public bool FrameSizeFromInput { get; init; }
     /// <summary>FFCodec.color_ranges; null = any.</summary>
     public ColorRange[]? ColorRanges { get; init; }
+    /// <summary>Codec.get_supported_config: colour ranges that depend on the options; replaces <see cref="ColorRanges"/>.</summary>
+    public Func<CodecOptions, ColorRange[]?>? ColorRangesFor { get; init; }
+    /// <summary>AVCodec chroma_locations (AVCHROMA_LOC_*); null = any.</summary>
+    public int[]? ChromaLocations { get; init; }
+    /// <summary>Chroma locations for the pixel format that was asked for (None if there was none); replaces <see cref="ChromaLocations"/>.</summary>
+    public Func<PixelFormat, int[]?>? ChromaLocationsFor { get; init; }
+    /// <summary>FFCodec.supported_framerates; null = any.</summary>
+    public Rational[]? FrameRates { get; init; }
 }
 
 /// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>

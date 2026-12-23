@@ -17,7 +17,7 @@ namespace FFmpeg.Format.Mov;
 /// </summary>
 internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
 {
-    internal enum Mode { Mp4 = 1, Mov = 2, Tgp = 4, Psp = 8, Tg2 = 0x10, Ipod = 0x20, Ism = 0x40, F4v = 0x80 }
+    internal enum Mode { Mp4 = 1, Mov = 2, Tgp = 4, Psp = 8, Tg2 = 0x10, Ipod = 0x20, Ism = 0x40, F4v = 0x80, Avif = 0x100 }
 
     [Flags]
     private enum MovFlags
@@ -144,7 +144,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (Has(MovFlags.RtpHint | MovFlags.Isml)) throw FFmpegException.NotSupported("RTP hint tracks and live smooth streaming are not implemented");
 
         if (Has(MovFlags.DelayMoov)) _flags |= MovFlags.EmptyMoov;
-        if (_maxFragmentDuration != 0 || _maxFragmentSize != 0 || Has(MovFlags.EmptyMoov | MovFlags.FragKeyframe | MovFlags.FragCustom | MovFlags.FragEveryFrame)) _flags |= MovFlags.Fragment;
+        if (_mode == Mode.Avif) InitAvif();
+        if (_mode != Mode.Avif && (_maxFragmentDuration != 0 || _maxFragmentSize != 0 || Has(MovFlags.EmptyMoov | MovFlags.FragKeyframe | MovFlags.FragCustom | MovFlags.FragEveryFrame))) _flags |= MovFlags.Fragment;
         if (Has(MovFlags.HybridFragmented) && Has(MovFlags.FastStart)) throw FFmpegException.InvalidArgument("Setting both hybrid_fragmented and faststart is not supported.");
         if (Has(MovFlags.HybridFragmented)) _flags |= MovFlags.Fragment;
         if (_mode == Mode.Ism) _flags |= MovFlags.EmptyMoov | MovFlags.SeparateMoof | MovFlags.Fragment | MovFlags.NegativeCtsOffsets;
@@ -233,7 +234,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                     t.UnalignedRgb = par.PixelFormat is PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Pal8 or PixelFormat.Gray or PixelFormat.Monow or PixelFormat.Monob
                         || par.PixelFormat == PixelFormat.None && par.BitsPerCodedSample == 1;
                 if (id == CodecId.Vp9 && _mode != Mode.Mp4) throw FFmpegException.InvalidArgument("vp9 only supported in MP4.");
-                if (id == CodecId.Av1 && _mode != Mode.Mp4) throw FFmpegException.InvalidArgument("av1 only supported in MP4 and AVIF.");
+                if (id == CodecId.Av1 && _mode is not (Mode.Mp4 or Mode.Avif)) throw FFmpegException.InvalidArgument("av1 only supported in MP4 and AVIF.");
                 if (id == CodecId.Vp8) throw FFmpegException.NotSupported("VP8 muxing is currently not supported.");
                 if (IsCover(st)) t.Cover = new();
                 break;
@@ -345,6 +346,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         [T(CodecId.H264, "avc1"), T(CodecId.Mpeg4, "mp4v"), T(CodecId.Aac, "mp4a"), T(CodecId.Alac, "alac"), T(CodecId.Ac3, "ac-3"), T(CodecId.Mov_text, "tx3g"), T(CodecId.Mov_text, "text")];
     private static readonly CodecTag[] s_f4vTags = [T(CodecId.Mp3, ".mp3"), T(CodecId.Aac, "mp4a"), T(CodecId.H264, "avc1"), T(CodecId.Vp6a, "VP6A"), T(CodecId.Vp6f, "VP6F")];
 
+    private static readonly CodecTag[] s_avifTags = [T(CodecId.Av1, "av01")];
+
     private static uint Upper(uint tag)
     {
         for (int i = 0; i < 32; i += 8) if ((tag >> i & 0xff) is >= 'a' and <= 'z') tag -= 0x20u << i;
@@ -361,6 +364,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         Mode.Tgp or Mode.Tg2 => s_3gpTags,
         Mode.Ipod => s_ipodTags,
         Mode.F4v => s_f4vTags,
+        Mode.Avif => s_avifTags,
         _ => s_movTags,
     };
 
@@ -425,7 +429,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                 FlushBox();
             }
         }
-        else
+        else if (_mode != Mode.Avif)
         {
             if (Has(MovFlags.FastStart)) _reservedHeaderPos = IO.Position;
             IO.WriteU32BE(8);
@@ -634,6 +638,11 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     public override void WriteTrailer()
     {
         if (_flushError is not null) throw _flushError;
+        if (_mode == Mode.Avif)
+        {
+            WriteAvifTrailer();
+            return;
+        }
         for (int i = 0; i < _tracks.Count; i++)
         {
             var t = _tracks[i];

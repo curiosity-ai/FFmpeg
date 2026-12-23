@@ -36,7 +36,7 @@ public sealed class ApeDecoder : Decoder
 
     // interim mode detection; the names are those of C
     private int _interimMode, _curInterim, _rangeMode, _rangeStart, _callMode, _diverged, _trackCrc, _preRange;
-    private uint _preCrc;
+    private uint _preCrc, _outputCrc;
 
     public ApeDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
@@ -520,11 +520,40 @@ public sealed class ApeDecoder : Decoder
             Store(src.AsSpan(_buffered ? _framePos - _restStart : 0, count), frame.AudioData(ch));
         }
         SetTiming(frame, pkt);
+        if ((Detect & ErrorDetection.CrcCheck) != 0 && _version >= 3900 && OutputCrcMismatch(frame, count))
+        {
+            Log.Error("CRC mismatch! Previously decoded frames may have been affected as well.");
+            if (Explode)
+            {
+                frame.Unref();
+                throw FFmpegException.InvalidData("CRC mismatch");
+            }
+        }
         if (_framePos != 0) frame.Pts = frame.PktDts = frame.BestEffortTimestamp = FFConst.NoPts;
         _samples -= count;
         _framePos += count;
         MoreInPacket = _samples > 0;
         Output(frame);
+    }
+
+    /// <summary>The CRC of the samples as they are output; true if it is wrong at the end of the frame.</summary>
+    private bool OutputCrcMismatch(Frame frame, int count)
+    {
+        if (_framePos == 0) _outputCrc = uint.MaxValue;
+        int bytes = _bps >> 3, stride = _bps == 24 ? 4 : bytes, offset = _bps == 24 ? 1 : 0;
+        Span<byte> buf = stackalloc byte[256 * 3 * 2];
+        for (int i = 0; i < count; i += 256)
+        {
+            int n = Math.Min(count - i, 256), o = 0;
+            for (int j = i; j < i + n; j++)
+                for (int ch = 0; ch < _channels; ch++)
+                {
+                    frame.AudioData(ch).Slice(j * stride + offset, bytes).CopyTo(buf[o..]);
+                    o += bytes;
+                }
+            _outputCrc = Crc.Crc32IeeeLe.Update(_outputCrc, buf[..o]);
+        }
+        return count == _samples && (~_outputCrc >> 1) != _crc;
     }
 
     /// <summary>bswap_buf.</summary>

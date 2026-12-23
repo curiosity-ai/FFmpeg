@@ -129,6 +129,7 @@ public static class ParseUtils
         int i = 0;
         bool negative = s.StartsWith('-');
         if (negative) i++;
+        if (i < s.Length && s[i] == '+' && !s.Contains(':')) i++; // strtoll takes a sign
         long Number()
         {
             int b = i;

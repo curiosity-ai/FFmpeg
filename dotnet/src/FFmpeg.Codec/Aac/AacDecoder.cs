@@ -273,6 +273,7 @@ internal sealed partial class AacDecoder : Decoder
         }
         var f = NewFrame();
         f.AllocAudio(SampleFormat.FltP, held.ChannelLayout, _heldDelay, held.SampleRate);
+        (f.PacketPosition, f.PacketSize) = (held.PacketPosition, held.PacketSize);
         for (int ch = 0; ch < f.PlaneCount; ch++) held.AudioData(ch)[..f.AudioData(ch).Length].CopyTo(f.AudioData(ch));
         f.Flags = held.Flags;
         (f.Pts, f.PktDts) = (held.Pts, held.PktDts);

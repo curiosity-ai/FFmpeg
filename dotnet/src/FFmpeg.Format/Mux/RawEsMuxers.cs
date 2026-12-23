@@ -14,6 +14,7 @@ internal sealed class RawEsMuxer(string name, CodecId id) : Muxer
         ("dts", "dts", CodecId.Dts, true), ("g723_1", "tco,rco", CodecId.G723_1, true), ("gsm", "gsm", CodecId.Gsm, true), ("h261", "h261", CodecId.H261, false),
         ("h264", "h264,264", CodecId.H264, false), ("hevc", "hevc,h265,265", CodecId.Hevc, false), ("mlp", "mlp", CodecId.Mlp, true), ("mp2", "mp2,m2a,mpa", CodecId.Mp2, true),
         ("sbc", "sbc,msbc", CodecId.Sbc, true), ("truehd", "thd", CodecId.Truehd, true), ("vc1", "vc1", CodecId.Vc1, false),
+        ("adx", "adx", CodecId.Adpcm_adx, true), ("evc", "evc", CodecId.Evc, false), ("lcevc", "lcevc", CodecId.Lcevc, false), ("obu", "obu", CodecId.Av1, false), ("vvc", "vvc,h266,266", CodecId.Vvc, false),
     ];
 
     public static void Register()
@@ -35,5 +36,21 @@ internal sealed class RawEsMuxer(string name, CodecId id) : Muxer
         if (Streams.Count != 1 || Streams[0].Par.CodecId != id) throw FFmpegException.InvalidArgument($"{name} muxer supports only one stream, of codec {CodecDescriptors.GetName(id)}");
     }
 
-    public override void WritePacket(Packet p) => IO.Write(p.Data);
+    public override void WritePacket(Packet p)
+    {
+        var d = p.Data;
+        if (id is CodecId.Vvc or CodecId.Lcevc && d is [_, _, _, _, _, ..] and not [0, 0, 1, ..] and not [0, 0, 0, 1, ..]) throw FFmpegException.NotSupported($"{name}: conversion to a stream with start codes");
+        if (id == CodecId.Av1 && !d.IsEmpty && (d[0] >> 3 & 15) != 2) IO.Write([0x12, 0]); // av1_metadata=td=insert
+        IO.Write(d);
+    }
+
+    public override void WriteTrailer()
+    {
+        if (id != CodecId.Adpcm_adx || !IO.CanSeek) return;
+        long end = IO.Position, samples = (long)((ulong)(end - 36) / (ulong)Streams[0].Par.ChannelLayout.Channels / 18 * 32);
+        if ((ulong)samples > uint.MaxValue) return;
+        IO.Seek(12);
+        IO.WriteU32BE((uint)samples);
+        IO.Seek(end);
+    }
 }

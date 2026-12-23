@@ -107,6 +107,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (pr > 1 || d.Length < n || index >= 4) throw FFmpegException.InvalidData("invalid dqt");
             var q = _quant[index];
             for (int i = 0; i < 64; i++) q[i] = pr != 0 ? BinaryPrimitives.ReadUInt16BigEndian(d[(1 + 2 * i)..]) : d[1 + i];
+            if (Explode && q.AsSpan(0, 64).Contains((ushort)0)) throw FFmpegException.InvalidData("dqt: 0 quant value");
             d = d[n..];
         }
     }
@@ -127,7 +128,7 @@ internal sealed partial class MjpegDecoder : Decoder
 
     private static bool Is(ReadOnlySpan<byte> d, ReadOnlySpan<byte> id) => d.StartsWith(id);
 
-    private int _orientation;
+    private List<Images.Exif.Entry>? _exif;
 
     private void DecodeApp(int code)
     {
@@ -152,7 +153,12 @@ internal sealed partial class MjpegDecoder : Decoder
             if (_gotPicture && (rgb != _rgb || rct != _pegasusRct)) Log.Warn("Mismatching LJIF tag");
             else (_rgb, _pegasusRct) = (rgb, rct);
         }
-        else if (code == 0xE1 && Is(d, "Exif"u8) && _orientation == 0 && d.Length > 6) _orientation = Images.Exif.Orientation(d[6..]);
+        else if (code == 0xE1 && Is(d, "Exif"u8) && d.Length > 6)
+        {
+            if (_exif is not null) Log.Warn("multiple EXIF");
+            else if (Images.Exif.Parse(d[6..]) is not { } exif) Log.Warn("unable to parse EXIF buffer");
+            else if (exif.Count > 0) _exif = exif;
+        }
         else if (code == 0xE2 && Is(d, "ICC_PROFILE"u8) && d.Length >= 14) AddIcc(d[12], d[13], d[14..]);
     }
 
@@ -418,7 +424,7 @@ internal sealed partial class MjpegDecoder : Decoder
         if (pkt.Size == 0) return;
         _packet = Prepare(pkt);
         _adobeTransform = -1;
-        _orientation = 0;
+        _exif = null;
         if (_icc.Length != 0) (_icc, _iccRead) = ([], 0);
         try
         {
@@ -434,7 +440,7 @@ internal sealed partial class MjpegDecoder : Decoder
         _pic = null;
         Finish(f);
         SetTiming(f, pkt);
-        Images.Exif.Attach(f, _orientation);
+        Images.Exif.Attach(f, _exif);
         if (_smvFrames > 0) OutputParts(f); else Output(f);
     }
 
@@ -469,7 +475,7 @@ internal sealed partial class MjpegDecoder : Decoder
                 case 0xDA:
                     _curScan++;
                     try { DecodeSos(); }
-                    catch (FFmpegException e) { Log.Error(e.Message); }
+                    catch (FFmpegException e) when (!Explode) { Log.Error(e.Message); }
                     break;
                 case 0xDD:
                     var d = Rest;
