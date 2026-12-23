@@ -159,6 +159,24 @@ public abstract class Muxer : IDisposable
     }
     /// <summary>ff_interleaved_peek: pts, dts and flags of the next packet waiting for a stream, with the offset of avoid_negative_ts. Set by the caller that interleaves.</summary>
     public Func<int, (long Pts, long Dts, PacketFlags Flags)?>? PeekQueued;
+    /// <summary>AVFMT_NODIMENSIONS: video streams without a size are accepted.</summary>
+    public virtual bool NoDimensions => false;
+    /// <summary>The sanity checks of init_muxer; call before WriteHeader.</summary>
+    public void CheckStreams()
+    {
+        if (Streams.Count == 0) throw FFmpegException.InvalidArgument("No streams to mux were specified");
+        foreach (var st in Streams)
+        {
+            var par = st.Par;
+            if (par.CodecType == MediaType.Audio && par.SampleRate <= 0) throw FFmpegException.InvalidArgument("sample rate not set");
+            if (par.CodecType != MediaType.Video) continue;
+            if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw FFmpegException.InvalidArgument("dimensions not set");
+            Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
+            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
+                throw FFmpegException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
+        }
+    }
+
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>

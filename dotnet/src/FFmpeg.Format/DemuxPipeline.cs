@@ -71,6 +71,13 @@ public abstract partial class Demuxer
         return ts;
     }
 
+    /// <summary>The first stream with this id.</summary>
+    protected MediaStream? StreamById(int id)
+    {
+        foreach (var st in Streams) if (st.Id == id) return st;
+        return null;
+    }
+
     /// <summary>av_find_program_from_stream.</summary>
     protected MediaProgram? FindProgramFromStream(MediaProgram? last, int stream)
     {
@@ -195,8 +202,8 @@ public abstract partial class Demuxer
     private static (string, CodecId, MediaType)[] ProbeFormats { get; } =
     [
         ("aac", CodecId.Aac, MediaType.Audio), ("ac3", CodecId.Ac3, MediaType.Audio), ("aptx", CodecId.Aptx, MediaType.Audio),
-        ("av1", CodecId.Av1, MediaType.Video), ("dts", CodecId.Dts, MediaType.Audio), ("dvbsub", CodecId.Dvb_subtitle, MediaType.Subtitle),
-        ("dvbtxt", CodecId.Dvb_teletext, MediaType.Subtitle), ("eac3", CodecId.Eac3, MediaType.Audio), ("h264", CodecId.H264, MediaType.Video),
+        ("av1", CodecId.Av1, MediaType.Video), ("dra", CodecId.Dra, MediaType.Audio), ("dts", CodecId.Dts, MediaType.Audio), ("dvbsub", CodecId.Dvb_subtitle, MediaType.Subtitle),
+        ("dvbtxt", CodecId.Dvb_teletext, MediaType.Subtitle), ("eac3", CodecId.Eac3, MediaType.Audio), ("evc", CodecId.Evc, MediaType.Video), ("h264", CodecId.H264, MediaType.Video),
         ("hevc", CodecId.Hevc, MediaType.Video), ("loas", CodecId.Aac_latm, MediaType.Audio), ("m4v", CodecId.Mpeg4, MediaType.Video),
         ("mp3", CodecId.Mp3, MediaType.Audio), ("mpegvideo", CodecId.Mpeg2video, MediaType.Video), ("truehd", CodecId.Truehd, MediaType.Audio),
         ("vvc", CodecId.Vvc, MediaType.Video),
@@ -556,7 +563,11 @@ public abstract partial class Demuxer
         if (p.FieldOrder != FieldOrder.Unknown && c.FieldOrder == FieldOrder.Unknown) c.FieldOrder = p.FieldOrder;
         if (p.FrameRate.Num > 0) c.FrameRate = p.FrameRate;
         if (p.VideoDelay > 0 || c.CodecId == CodecId.Mpeg4 && sti.Parser.Parser.PictureType != PictureType.None) c.VideoDelay = p.VideoDelay;
-        if (p.PixelFormat != PixelFormat.None && c.PixelFormat == PixelFormat.None) c.PixelFormat = p.PixelFormat;
+        if (p.CodecId == CodecId.Av1) // the only parser that sets these
+        {
+            if (p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
+            (c.ColorSpace, c.ColorPrimaries, c.ColorTransfer, c.ColorRange) = (p.ColorSpace, p.ColorPrimaries, p.ColorTransfer, p.ColorRange);
+        }
     }
 
     private enum ParseInput { Packet, Eof, Extradata }

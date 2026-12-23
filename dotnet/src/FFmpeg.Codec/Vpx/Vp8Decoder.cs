@@ -481,7 +481,7 @@ internal sealed partial class Vp8Decoder : Decoder
         var f = NewFrame();
         f.Ref(pic);
         SetTiming(f, packet);
-        f.BestEffortTimestamp = _ptsCorrection.Guess(packet.Pts, packet.Dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(packet.Pts, packet.Dts);
         Output(f);
     }
 

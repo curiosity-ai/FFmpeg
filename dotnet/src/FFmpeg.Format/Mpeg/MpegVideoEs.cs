@@ -1,4 +1,4 @@
-// Port of libavformat/mpegvideodec.c and the MPEG video parts of rawenc.c (LGPL-2.1-or-later).
+// Port of libavformat/mpegvideodec.c, cavsvideodec.c and the MPEG video parts of rawenc.c (LGPL-2.1-or-later).
 using FFmpeg.Codec;
 using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Format.Mpeg;
@@ -48,6 +48,34 @@ namespace FFmpeg.Format.Mpeg
             return videoPes != 0 ? 12 : pic > 1 ? 51 : 25;
         }
 
+        /// <summary>cavsvideo_probe.</summary>
+        public static int ProbeCavs(ReadOnlySpan<byte> buf)
+        {
+            uint code = uint.MaxValue, slice = 0;
+            int pic = 0, seq = 0;
+            bool seqAtStart = false;
+            for (int pos = 0; pos < buf.Length;)
+            {
+                pos = StartCode.Find(buf, pos, ref code);
+                if ((code & 0xffffff00) != 0x100) continue;
+                if (code < 0x1b0)
+                {
+                    if (code < slice) return 0; // slices have to be consecutive
+                    slice = code;
+                }
+                else slice = 0;
+                if (code == 0x1b0)
+                {
+                    seq++;
+                    if (pos == 4) seqAtStart = true;
+                    if (pos >= buf.Length || buf[pos] is not (0x20 or 0x48)) return 0;
+                }
+                else if (code is 0x1b3 or 0x1b6) pic++;
+                else if (code is 0x1b4 or > 0x1b7) return 0;
+            }
+            return seq != 0 && seq * 9 <= pic * 10 ? seqAtStart ? 51 : 25 : 0;
+        }
+
         private static bool ValidSequence(ReadOnlySpan<byte> buf, int pos)
         {
             static int At(ReadOnlySpan<byte> b, int i) => i < b.Length ? b[i] : 0; // C reads zero padding
@@ -71,6 +99,7 @@ namespace FFmpeg.Format
         static partial void RegisterRawVideoEs()
         {
             FormatRegistry.Add(new DemuxerInfo("mpegvideo", "", MpegVideoEs.Probe, static () => new RawEsDemuxer(MediaType.Video, CodecId.Mpeg1video)));
+            FormatRegistry.Add(new DemuxerInfo("cavsvideo", "avs", MpegVideoEs.ProbeCavs, static () => new RawEsDemuxer(MediaType.Video, CodecId.Cavs)));
             FormatRegistry.Add(new MuxerInfo("mpeg1video", "mpg,mpeg,m1v", CodecId.Mpeg1video, CodecId.None, static () => new RawVideoEsMuxer()));
             FormatRegistry.Add(new MuxerInfo("mpeg2video", "m2v", CodecId.Mpeg2video, CodecId.None, static () => new RawVideoEsMuxer()));
         }

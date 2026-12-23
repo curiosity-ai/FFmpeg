@@ -11,7 +11,7 @@ public abstract class FrameHashBase : Muxer
     protected static string TypeName(MediaType t) => t switch
     {
         MediaType.Video => "video", MediaType.Audio => "audio", MediaType.Data => "data",
-        MediaType.Subtitle => "subtitle", MediaType.Attachment => "attachment", _ => "unknown",
+        MediaType.Subtitle => "subtitle", MediaType.Attachment => "attachment", _ => "(null)", // printf("%s", NULL)
     };
 
     protected void WriteStreamHeaders()
@@ -31,6 +31,7 @@ public abstract class FrameHashBase : Muxer
 
 public sealed class FrameCrcMuxer : FrameHashBase
 {
+    public override bool NoDimensions => true;
     /// <summary>av_packet_side_data_name, indexed by AVPacketSideDataType.</summary>
     private static readonly string[] s_sideDataNames =
     [

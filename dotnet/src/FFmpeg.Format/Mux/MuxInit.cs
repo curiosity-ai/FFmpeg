@@ -10,6 +10,7 @@ public static class MuxInit
     /// <summary>What avformat_init_output does to the streams of every muxer. Call it right before WriteHeader.</summary>
     public static void Prepare(Muxer m)
     {
+        if (m.Streams.Count > 0) m.CheckStreams(); // the caller decides whether a muxer may have none
         foreach (var st in m.Streams)
         {
             var par = st.Par;
@@ -20,7 +21,6 @@ public static class MuxInit
                 else st.SetTimeBase(1, 90000, 33);
             }
             if (!audio) continue;
-            if (par.SampleRate <= 0) throw FFmpegException.InvalidArgument("sample rate not set");
             if (par.BlockAlign == 0) par.BlockAlign = (int)Math.Min((long)par.ChannelLayout.Channels * AudioUtil.BitsPerSample(par.CodecId) >> 3, int.MaxValue);
         }
     }

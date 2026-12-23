@@ -59,10 +59,8 @@ public static partial class RiffTags
     {
         uint own = GetTag(table, par.CodecId);
         if (par.CodecTag == 0) return own;
-        uint up = Upper(par.CodecTag);
-        foreach (var t in table) if (t.Id == par.CodecId && Upper(t.Tag) == up) return par.CodecTag;
-        if (own == 0 && GetId(table, par.CodecTag) == CodecId.None) return par.CodecTag;
-        return own;
+        var id = GetId(table, par.CodecTag); // the first codec with this tag, e.g. AAC for mp4a even if the codec is MP3
+        return id == par.CodecId || own == 0 && id == CodecId.None ? par.CodecTag : own;
     }
 
     /// <summary>av_codec_get_id: the first table that knows the tag decides.</summary>

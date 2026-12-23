@@ -48,7 +48,7 @@ internal sealed class AdtsToAscFilter(CodecParameters par) : PacketFilter
     }
 
     /// <summary>ff_copy_pce_data.</summary>
-    private static byte[] CopyPce(ReadOnlySpan<byte> d, out int used)
+    internal static byte[] CopyPce(ReadOnlySpan<byte> d, out int used)
     {
         var br = new BitReader(d);
         if (br.Read(3) != 5) throw FFmpegException.NotSupported("PCE-based channel configuration without PCE as first syntax element");
