@@ -7,6 +7,7 @@ internal static partial class Registration
     static partial void RegisterCore()
     {
         FormatRegistry.Add(new DemuxerInfo("yuv4mpegpipe", "y4m", Yuv4MpegDemuxer.Probe, static () => new Yuv4MpegDemuxer()));
+        FormatRegistry.Add(new MuxerInfo("yuv4mpegpipe", "y4m", CodecId.Rawvideo, CodecId.None, static () => new Yuv4MpegMuxer()));
         FormatRegistry.Add(new MuxerInfo("framecrc", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new FrameCrcMuxer()));
         FormatRegistry.Add(new MuxerInfo("framemd5", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new FrameHashMuxer("MD5")));
         FormatRegistry.Add(new MuxerInfo("framehash", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new FrameHashMuxer("SHA256")));

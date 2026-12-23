@@ -227,6 +227,8 @@ public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, 
 {
     /// <summary>Audio encoders whose block size defaults to the first input frame's size (they honour Par.FrameSize on creation).</summary>
     public bool FrameSizeFromInput { get; init; }
+    /// <summary>FFCodec.color_ranges; null = any.</summary>
+    public ColorRange[]? ColorRanges { get; init; }
 }
 
 /// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>
