@@ -120,6 +120,24 @@ public sealed class Packet : IDisposable
         return null;
     }
 
+    /// <summary>av_packet_unpack_dictionary: pairs of zero terminated strings.</summary>
+    public static Dictionary<string, string> UnpackDictionary(ReadOnlySpan<byte> d)
+    {
+        var tags = new Dictionary<string, string>();
+        while (!d.IsEmpty)
+        {
+            int k = d.IndexOf((byte)0);
+            if (k <= 0) break;
+            string key = Utf8Text.Decode(d[..k]);
+            d = d[(k + 1)..];
+            int v = d.IndexOf((byte)0);
+            if (v < 0) break;
+            tags[key] = Utf8Text.Decode(d[..v]);
+            d = d[(v + 1)..];
+        }
+        return tags;
+    }
+
     /// <summary>av_packet_new_side_data with replacement: one entry per type, like av_packet_side_data_add.</summary>
     public void SetSideData(int type, byte[] data)
     {

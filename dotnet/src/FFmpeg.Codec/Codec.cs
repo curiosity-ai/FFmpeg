@@ -24,7 +24,11 @@ public abstract class Decoder : IDisposable
     private readonly Queue<Frame> _ready = new();
     private readonly Stack<Frame> _free = new();
 
-    protected Decoder(CodecParameters par, CodecOptions options) => (Par, Options) = (par.Clone(), options);
+    protected Decoder(CodecParameters par, CodecOptions options)
+    {
+        (Par, Options) = (par.Clone(), options);
+        _intraOnly = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
+    }
 
     /// <summary>Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known.</summary>
     public CodecParameters Par { get; }
@@ -66,10 +70,14 @@ public abstract class Decoder : IDisposable
         ResetState();
     }
 
+    /// <summary>Every frame of a codec without prediction between frames is a key frame.</summary>
+    private readonly bool _intraOnly;
+
     /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
     public bool TryReceive(Frame frame)
     {
         if (!_ready.TryDequeue(out var f)) return false;
+        if (_intraOnly) f.Flags |= FrameFlags.Key;
         frame.MoveFrom(f);
         Recycle(f);
         return true;
@@ -163,6 +171,8 @@ public abstract class Decoder : IDisposable
         f.PktDts = p.Dts;
         f.BestEffortTimestamp = p.Pts != FFConst.NoPts ? p.Pts : p.Dts;
         f.Duration = p.Duration;
+        (f.PacketPosition, f.PacketSize) = (p.Position, p.Size);
+        if (p.SideData is not null && p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
     }
 
     protected virtual void Dispose(bool disposing)

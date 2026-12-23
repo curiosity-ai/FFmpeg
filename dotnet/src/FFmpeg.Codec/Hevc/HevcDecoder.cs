@@ -318,6 +318,7 @@ internal sealed class HevcDecoder : Decoder
             v.AllocVideo(sps.PixFmt, sps.Width, sps.Height);
             v.Pts = _packet?.Pts ?? FFConst.NoPts;
             v.Duration = _packet?.Duration ?? 0;
+            (v.PacketPosition, v.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);
             v.SampleAspectRatio = Par.SampleAspectRatio;
             (v.ColorRange, v.ColorPrimaries, v.ColorTransfer, v.ColorSpace, v.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);

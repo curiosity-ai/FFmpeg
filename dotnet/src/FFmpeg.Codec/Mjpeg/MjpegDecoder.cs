@@ -397,7 +397,7 @@ internal sealed partial class MjpegDecoder : Decoder
         (_pic.Width, _pic.Height) = (w, h);
         ImageUtil.SetProps(_pic, Par);
         ImageUtil.SetIntra(_pic);
-        if (_interlaced) _pic.Flags |= FrameFlags.Interlaced | (_interlacePolarity ? 0 : FrameFlags.TopFieldFirst);
+        // C also sets the interlaced flags, but on a frame that ff_get_buffer resets afterwards.
         bool swap = Par.PixelFormat is PixelFormat.Gbrp; // C exchanges the plane pointers of the finished picture
         (_plane[0], _plane[1], _plane[2]) = swap ? (2, 0, 1) : (0, 1, 2);
         for (int i = 0; i < _pic.PlaneCount; i++)

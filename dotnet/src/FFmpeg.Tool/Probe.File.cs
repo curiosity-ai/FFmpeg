@@ -9,18 +9,22 @@ namespace FFmpeg.Tool;
 
 internal sealed partial class Probe
 {
-    /// <summary>Position and size of a packet given to a decoder, to be found again from the frame.</summary>
-    private readonly record struct Sent(long Dts, long Pts, long Position, int Size);
-
     private sealed class Track(MediaStream st)
     {
         public readonly MediaStream St = st;
         public Decoder? Decoder;
         public bool Selected, HasCaptions, HasFilmGrain;
         public long Frames, Packets;
-        public readonly Sent[] Sent = new Sent[256];
-        public int SentCount;
+        /// <summary>The side data of the stream which decoders repeat in every frame, last one first (ff_sd_global_map).</summary>
+        public readonly SideData[] StreamSideData = [.. s_frameTypes.Reverse().SelectMany(t => st.Par.SideData.Where(s => s.Type == t.Packet).Select(s => new SideData(t.Frame, s.Data)))];
     }
+
+    private static readonly (int Packet, int Frame)[] s_frameTypes =
+    [
+        (PacketSideDataType.Replaygain, 5), (PacketSideDataType.Displaymatrix, DisplayMatrix.FrameSideDataType), (PacketSideDataType.Spherical, 13), (PacketSideDataType.Stereo3d, 2),
+        (PacketSideDataType.AudioServiceType, 10), (PacketSideDataType.MasteringDisplayMetadata, FrameMastering), (PacketSideDataType.ContentLightLevel, FrameContentLight),
+        (PacketSideDataType.IccProfile, FrameIcc), (PacketSideDataType.AmbientViewingEnvironment, 26),
+    ];
 
     /// <summary>The sections of one kind of stream listing.</summary>
     private readonly record struct StreamSections(SectionId Stream, SectionId Disposition, SectionId Tags, SectionId SideDataList, SectionId SideData);
@@ -168,11 +172,7 @@ internal sealed partial class Probe
         try
         {
             if (pkt is null) decoder.SendEof();
-            else
-            {
-                s.Sent[s.SentCount++ & 255] = new(pkt.Dts, pkt.Pts, pkt.Position, pkt.Size);
-                decoder.Send(pkt);
-            }
+            else decoder.Send(pkt);
         }
         catch (FFmpegException e)
         {
@@ -181,6 +181,8 @@ internal sealed partial class Probe
         while (decoder.TryReceive(_frame))
         {
             s.Frames++;
+            foreach (var sd in s.StreamSideData)
+                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(0, sd);
             if (ShowFrames) ShowFrame(s, _frame);
             if (_frame.SideData is { } list)
             {
@@ -195,24 +197,6 @@ internal sealed partial class Probe
     }
 
     private const int FrameA53Cc = 1, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21;
-
-    /// <summary>
-    /// The packet a frame was decoded from. C copies its position with the packet properties; here it is found by the time
-    /// stamps, which the decoders copy from the same packet.
-    /// </summary>
-    private static Sent SourceOf(Track s, Frame f)
-    {
-        int n = Math.Min(s.SentCount, 256);
-        if (n == 0) return new(0, 0, -1, -1);
-        for (int i = 1; i <= n; i++)
-        {
-            var p = s.Sent[(s.SentCount - i) & 255];
-            if (p.Pts == f.Pts && p.Pts != FFConst.NoPts) return p;
-        }
-        if (f.PktDts != FFConst.NoPts)
-            for (int i = 1; i <= n; i++) if (s.Sent[(s.SentCount - i) & 255] is var p && p.Dts == f.PktDts) return p;
-        return s.Sent[(s.SentCount - 1) & 255];
-    }
 
     private static string? TypeName(MediaType t) => t switch
     {
@@ -237,28 +221,10 @@ internal sealed partial class Probe
         _t.DataHash("data_hash", p.Data);
         if (p.SideData is { Count: > 0 } list)
         {
-            if (_show[(int)SectionId.PacketTags] && p.GetSideData(PacketSideDataType.StringsMetadata) is { Length: > 0 } strings) ShowTags(Unpack(strings), SectionId.PacketTags);
+            if (_show[(int)SectionId.PacketTags] && p.GetSideData(PacketSideDataType.StringsMetadata) is { Length: > 0 } strings) ShowTags(Packet.UnpackDictionary(strings), SectionId.PacketTags);
             ShowSideData(list, SectionId.PacketSideDataList, SectionId.PacketSideData, st.Par);
         }
         _t.End();
-    }
-
-    /// <summary>av_packet_unpack_dictionary: pairs of zero terminated strings.</summary>
-    private static Dictionary<string, string> Unpack(ReadOnlySpan<byte> d)
-    {
-        var tags = new Dictionary<string, string>();
-        while (!d.IsEmpty)
-        {
-            int k = d.IndexOf((byte)0);
-            if (k <= 0) break;
-            string key = Utf8Text.Decode(d[..k]);
-            d = d[(k + 1)..];
-            int v = d.IndexOf((byte)0);
-            if (v < 0) break;
-            tags[key] = Utf8Text.Decode(d[..v]);
-            d = d[(v + 1)..];
-        }
-        return tags;
     }
 
     private void ShowFrame(Track s, Frame f)
@@ -276,9 +242,8 @@ internal sealed partial class Probe
         _t.Time("best_effort_timestamp_time", f.BestEffortTimestamp, tb);
         _t.Ts("duration", f.Duration, true);
         _t.Time("duration_time", f.Duration, tb, true);
-        var source = SourceOf(s, f);
-        if (source.Position != -1) _t.Num("pkt_pos", source.Position); else _t.Opt("pkt_pos", "N/A");
-        if (source.Size != -1) _t.Value("pkt_size", source.Size, "byte", ValueFormat.Byte); else _t.Opt("pkt_size", "N/A");
+        if (f.PacketPosition != -1) _t.Num("pkt_pos", f.PacketPosition); else _t.Opt("pkt_pos", "N/A");
+        if (f.PacketSize != -1) _t.Value("pkt_size", f.PacketSize, "byte", ValueFormat.Byte); else _t.Opt("pkt_size", "N/A");
         if (st.Par.CodecType == MediaType.Video)
         {
             _t.Int("width", f.Width);
@@ -299,7 +264,7 @@ internal sealed partial class Probe
             _t.Name("color_primaries", ProbeTables.ColorPrimaries(f.ColorPrimaries));
             _t.Name("color_transfer", ProbeTables.ColorTransfer(f.ColorTransfer));
             _t.Name("chroma_location", ProbeTables.ChromaLocation(f.ChromaLocation), "unspecified");
-            _t.Opt("alpha_mode", "unspecified");
+            _t.Name("alpha_mode", f.AlphaMode switch { 1 => "premultiplied", 2 => "straight", _ => null }, "unspecified");
         }
         else if (st.Par.CodecType == MediaType.Audio)
         {
@@ -375,6 +340,13 @@ internal sealed partial class Probe
         _t.Int("max_average", (uint)I32(d, 4));
     }
 
+    private void ShowAmbient(ReadOnlySpan<byte> d)
+    {
+        Ratio("ambient_illuminance", d, 0);
+        Ratio("ambient_light_x", d, 8);
+        Ratio("ambient_light_y", d, 16);
+    }
+
     private void ShowFrameSideData(SideData sd)
     {
         string name = ProbeTables.FrameSideData(sd.Type) ?? "unknown";
@@ -399,6 +371,7 @@ internal sealed partial class Probe
                 break;
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
+            case 26 when d.Length >= 24: ShowAmbient(d); break;
             case FrameIcc: _t.Int("size", d.Length); break;
         }
         _t.End();
@@ -461,9 +434,7 @@ internal sealed partial class Probe
             case PacketSideDataType.MasteringDisplayMetadata when d.Length >= 88: ShowMastering(d); break;
             case PacketSideDataType.ContentLightLevel when d.Length >= 8: ShowContentLight(d); break;
             case PacketSideDataType.AmbientViewingEnvironment when d.Length >= 24:
-                Ratio("ambient_illuminance", d, 0);
-                Ratio("ambient_light_x", d, 8);
-                Ratio("ambient_light_y", d, 16);
+                ShowAmbient(d);
                 break;
             case PacketSideDataType.DoviConf when d.Length >= 9:
                 ReadOnlySpan<string> keys = ["dv_version_major", "dv_version_minor", "dv_profile", "dv_level", "rpu_present_flag", "el_present_flag", "bl_present_flag", "dv_bl_signal_compatibility_id"];

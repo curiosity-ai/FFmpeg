@@ -427,6 +427,7 @@ internal sealed partial class H264Decoder : Decoder
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Duration = _packet?.Duration ?? 0;
+            (f.PacketPosition, f.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);
             f.SampleAspectRatio = Par.SampleAspectRatio;
             (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);

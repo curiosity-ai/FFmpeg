@@ -408,6 +408,7 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         if (!_haveCicp || _cicpRange == 1) Par.ColorRange = ColorRange.Jpeg;
         if (!_hasTrns && _significantBits > 0) Par.BitsPerRawSample = _significantBits;
         ImageUtil.SetProps(f, Par);
+        if (_colorType is 4 or 6) f.AlphaMode = 2; // straight
     }
 
     /// <summary>av_csp_primaries_id_from_desc on 1/100000 units: {id, wp, r, g, b}.</summary>
