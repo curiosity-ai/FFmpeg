@@ -255,6 +255,8 @@ public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public bool FrameSizeFromInput { get; init; }
     /// <summary>FFCodec.color_ranges; null = any.</summary>
     public ColorRange[]? ColorRanges { get; init; }
+    /// <summary>Codec.get_supported_config: colour ranges that depend on the options; replaces <see cref="ColorRanges"/>.</summary>
+    public Func<CodecOptions, ColorRange[]?>? ColorRangesFor { get; init; }
     /// <summary>AVCodec chroma_locations (AVCHROMA_LOC_*); null = any.</summary>
     public int[]? ChromaLocations { get; init; }
     /// <summary>FFCodec.supported_framerates; null = any.</summary>

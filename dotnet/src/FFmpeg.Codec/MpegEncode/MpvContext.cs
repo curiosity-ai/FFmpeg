@@ -121,6 +121,8 @@ internal sealed partial class MpvContext
     // ---- bit output and statistics
     public PutBits Pb, Pb2, TexPb;
     public int PtrLastGob;
+    /// <summary>Start of the bytes that MJPEG still has to escape.</summary>
+    public int EscPos;
     public int MvBits, ITexBits, PTexBits, ICount, MiscBits, LastBits, MbSkipRun, Esc3LevelLength;
     public int[] LastDc = new int[3];
     public long[] EncodingError = new long[3];

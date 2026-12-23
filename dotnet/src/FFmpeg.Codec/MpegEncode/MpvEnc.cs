@@ -115,6 +115,8 @@ internal abstract partial class MpvEnc : Encoder
     protected virtual void CleanQScales() { }
     protected virtual void WriteTrailer(MpvContext s) { }
     protected virtual void AddSideData(Packet p) { }
+    /// <summary>Row of the input frame that becomes row y of a plane.</summary>
+    protected virtual int SourceRow(int y, int height) => y;
 
     // ---------------------------------------------------------------- initialisation
 
@@ -594,7 +596,7 @@ internal abstract partial class MpvEnc : Encoder
         for (int i = 0; i < 3; i++)
         {
             int hs = i == 0 ? 0 : s.ChromaXShift, vs = i == 0 ? 0 : s.ChromaYShift, w = (s.Width + (1 << hs) - 1) >> hs, h = (s.Height + (1 << vs) - 1) >> vs, o = p.Plane(i), stride = p.Stride(i);
-            for (int y = 0; y < h; y++) f.Row(i, y, w).CopyTo(p.B.AsSpan(o + y * stride));
+            for (int y = 0; y < h; y++) f.Row(i, SourceRow(y, h), w).CopyTo(p.B.AsSpan(o + y * stride));
             if (pad) DrawEdges(p.B, o, stride, w, h, 16 >> hs, vpad >> vs, false);
         }
         (p.Type, p.Quality, p.Pts, p.Duration, p.DisplayNumber, p.BFrameScore) = (type, quality, pts, f.Duration, number, 0);

@@ -31,5 +31,9 @@ static partial class Registration
         CodecRegistry.Add(new EncoderInfo("rv10", CodecId.Rv10, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("rv20", CodecId.Rv20, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("speedhq", CodecId.Speedhq, static (p, t, o) => Start(new SpeedHqEncoder(p, t, o)), [PixelFormat.Yuv420p, PixelFormat.Yuv422p, PixelFormat.Yuv444p]) { ColorRanges = limited });
+        ColorRange[] full = [ColorRange.Jpeg], any = [ColorRange.Mpeg, ColorRange.Jpeg];
+        CodecRegistry.Add(new EncoderInfo("mjpeg", CodecId.Mjpeg, static (p, t, o) => Start(new MjpegEncoder(p, t, o)), MjpegEncoder.Formats) { ColorRangesFor = o => new MpvOptions(new(o)).Strict > -1 ? full : any });
+        CodecRegistry.Add(new EncoderInfo("amv", CodecId.Amv, static (p, t, o) => Start(new MjpegEncoder(p, t, o)), [PixelFormat.Yuvj420p]) { ColorRanges = full });
+        CodecRegistry.Add(new EncoderInfo("ljpeg", CodecId.Ljpeg, static (p, t, o) => new LjpegEncoder(p, t, o), LjpegEncoder.Formats) { ColorRanges = any });
     }
 }
