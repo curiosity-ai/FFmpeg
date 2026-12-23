@@ -1,4 +1,4 @@
-// Port of inner loops of libavcodec/{mvcdec,r210dec,rpza,cga_data,truemotion2,yuv4dec}.c and v210{dec,enc}_init.h (LGPL-2.1-or-later).
+// Port of inner loops of libavcodec/{mvcdec,r210dec,rpza,cga_data,truemotion2,yuv4dec,adpcm}.c and v210{dec,enc}_init.h (LGPL-2.1-or-later).
 // Hand-written replacements for translated loops that were more than twice as slow as C.
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -416,5 +416,59 @@ public partial class V210Enc
             vs = vs[3..];
             d = d[16..];
         }
+    }
+}
+
+public partial class Adpcm
+{
+    // For each of 89 step indices and 16 nibbles: the change of the predictor, and the next step index times 16
+    private static readonly int[] s_qtDiff = new int[89 * 16];
+    private static readonly short[] s_qtNext = new short[89 * 16];
+
+    static Adpcm()
+    {
+        for (int i = 0; i < s_qtDiff.Length; i++)
+        {
+            int step = ff_adpcm_step_table[i >> 4], diff = step >> 3;
+            if ((i & 4) != 0) diff += step;
+            if ((i & 2) != 0) diff += step >> 1;
+            if ((i & 1) != 0) diff += step >> 2;
+            s_qtDiff[i] = (i & 8) != 0 ? -diff : diff;
+            s_qtNext[i] = (short)Math.Clamp((i >> 4) + ff_adpcm_index_table[i & 15], 0, 88);
+        }
+    }
+
+    public short ff_adpcm_ima_qt_expand_nibble(ADPCMChannelStatus c, int nibble)
+    {
+        int i = c.step_index * 16 + nibble;
+        int v = Math.Clamp(c.predictor + s_qtDiff[i], short.MinValue, short.MaxValue);
+        c.predictor = v;
+        c.step_index = s_qtNext[i];
+        return (short)v;
+    }
+
+    /// <summary>n samples of 4 bits with a second order predictor (THP, AFC).</summary>
+    public void expand_block(ADPCMChannelStatus c, PS16 dst, int n, int factor1, int factor2, int scale, GetByteContext gb)
+    {
+        int bytes = n + 1 >> 1;
+        ReadOnlySpan<byte> s = gb.buffer.A.AsSpan(gb.buffer.O, bytes);
+        gb.buffer += bytes;
+        var d = dst.A.AsSpan(dst.O, n * 2);
+        int prev1 = c.sample1, prev2 = c.sample2;
+        for (int i = 0; i < s.Length; i++)
+        {
+            int b = (sbyte)s[i];
+            prev2 = (int)Math.Clamp((prev1 * (long)factor1 + prev2 * (long)factor2 >> 11) + (b >> 4) * scale, short.MinValue, short.MaxValue);
+            BinaryPrimitives.WriteInt16LittleEndian(d, (short)prev2);
+            if (d.Length < 4)
+            {
+                (prev1, prev2) = (prev2, prev1);
+                break;
+            }
+            prev1 = (int)Math.Clamp((prev2 * (long)factor1 + prev1 * (long)factor2 >> 11) + (b << 28 >> 28) * scale, short.MinValue, short.MaxValue);
+            BinaryPrimitives.WriteInt16LittleEndian(d[2..], (short)prev1);
+            d = d[4..];
+        }
+        (c.sample1, c.sample2) = (prev1, prev2);
     }
 }

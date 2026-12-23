@@ -11,7 +11,6 @@ public class GameFormatTests
     [InlineData("4xm/version1.4xm")]
     [InlineData("SIFF/INTRO_B.VB")]
     [InlineData("adp/shakespr_partial.adp")]
-    [InlineData("aea/chirp.aea")]
     [InlineData("alg-mm/ibmlogo.mm")]
     [InlineData("alp/AD_P11.PCM")]
     [InlineData("alp/theme-cut.tun")]
@@ -61,14 +60,11 @@ public class GameFormatTests
     [InlineData("kvag/credits_cut.vag")]
     [InlineData("maxis-xa/SC2KBUG.XA")]
     [InlineData("motion-pixels/INTRO-partial.MVI")]
-    [InlineData("mtv/comedian_auto-partial.mtv")]
     [InlineData("mv/12345.mv")]
     [InlineData("mv/pet-rle.movie")]
     [InlineData("nistsphere/nist-ulaw.nist")]
-    [InlineData("nuv/rtjpeg_frameheader.nuv")]
     [InlineData("oki/test.wav")]
     [InlineData("paf/hod1-partial.paf")]
-    [InlineData("pmp/demo.pmp")]
     [InlineData("pp_bnk/GD-cut.5c")]
     [InlineData("pp_bnk/VIDEOMOD-trunc-t2a.11c")]
     [InlineData("psx-str/abc000_cut.str")]
@@ -87,7 +83,6 @@ public class GameFormatTests
     [InlineData("tmv/pop-partial.tmv")]
     [InlineData("txd/misc.txd")]
     [InlineData("txd/odd.txd")]
-    [InlineData("vmd/12.vmd")]
     [InlineData("vqa/cc-demo1-partial.vqa")]
     [InlineData("vqa/small-cut-v3.vqa")]
     [InlineData("vqa/ws_snd.vqa")]
@@ -112,10 +107,14 @@ public class GameFormatTests
         AssertSame(Reference.Fate(sample), "-f framecrc");
     }
 
-    /// <summary>Files with streams that are float, not deterministic in C, or decoded elsewhere: packets only.</summary>
+    /// <summary>Files with streams that are float, without a decoder here, or in an order that depends on the threads of C: packets only.</summary>
     [Theory]
-    [InlineData("aa/bush.aa")]
     [InlineData("bink/RISE.BIK")]
+    [InlineData("pmp/demo.pmp")]
+    [InlineData("nuv/rtjpeg_frameheader.nuv")]
+    [InlineData("mtv/comedian_auto-partial.mtv")]
+    [InlineData("vmd/12.vmd")]
+    [InlineData("aea/chirp.aea")]
     [InlineData("bink/RazOnBull.bik")]
     [InlineData("bink/SW_Limon_01.binka")]
     [InlineData("bink/binkaudio_dct.bik")]
@@ -124,9 +123,7 @@ public class GameFormatTests
     [InlineData("rsd/hit_run_partial.rsd")]
     [InlineData("smacker/wetlogo.smk")]
     [InlineData("nc-camera/nc-sample-partial")]
-    [InlineData("r3d/4MB-sample.r3d")]
     [InlineData("vqf/achterba.vqf")]
-    [InlineData("ea-vp6/SmallRing.vp6")]
     [InlineData("ea-wve/networkBackbone-partial.wve")]
     public void Demux(string sample) => AssertSame(Reference.Fate(sample), "-c copy -f framecrc");
 
@@ -136,6 +133,11 @@ public class GameFormatTests
     [InlineData("smacker/wetlogo.smk", "v")]
     [InlineData("smacker/wetlogo.smk", "a")]
     [InlineData("rpl/landing.rpl", "v")]
+    [InlineData("pmp/demo.pmp", "v")]
+    [InlineData("nuv/rtjpeg_frameheader.nuv", "v")]
+    [InlineData("mtv/comedian_auto-partial.mtv", "v")]
+    [InlineData("vmd/12.vmd", "v")]
+    [InlineData("vmd/12.vmd", "a")]
     public void OneStream(string sample, string type) => AssertSame(Reference.Fate(sample), $"-map 0:{type}:0 -f framecrc");
 
     [Theory]

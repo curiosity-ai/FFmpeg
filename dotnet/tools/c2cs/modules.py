@@ -231,7 +231,40 @@ MODULES = {
     'VmdAudio': dict(src=['libavcodec/vmdaudio.c'], hook='GameAudio'),
     'BmvAudio': dict(src=['libavcodec/bmvaudio.c'], hook='GameAudio'),
     'DsicinAudio': dict(src=['libavcodec/dsicinaudio.c'], hook='GameAudio'),
-    'Adpcm': dict(src=['libavcodec/adpcm.c'], hook='GameAudio', patch={
+    'Adpcm': dict(src=['libavcodec/adpcm.c'], hook='GameAudio', skip=['ff_adpcm_ima_qt_expand_nibble'], patch={
+        'static int adpcm_decode_frame(': 'void expand_block(ADPCMChannelStatus *c, int16_t *dst, int n, int factor1, int factor2, int scale, GetByteContext *gb);\nstatic int adpcm_decode_frame(',
+        '''for (int n = 0; n < 14 && (i * 14 + n < nb_samples); n++) {
+                    int32_t sampledat;
+
+                    if (n & 1) {
+                        sampledat = sign_extend(byte, 4);
+                    } else {
+                        byte = bytestream2_get_byteu(&gb);
+                        sampledat = sign_extend(byte >> 4, 4);
+                    }
+
+                    sampledat = ((c->status[ch].sample1 * factor1
+                                + c->status[ch].sample2 * factor2) >> 11) + sampledat * (1 << exp);
+                    *samples = av_clip_int16(sampledat);
+                    c->status[ch].sample2 = c->status[ch].sample1;
+                    c->status[ch].sample1 = *samples++;
+                }''': 'byte = FFMIN(14, nb_samples - i * 14);\n                expand_block(&c->status[ch], samples, byte, factor1, factor2, 1 << exp, &gb);\n                samples += byte;',
+        '''for (int n = 0; n < 16; n++) {
+                        int32_t sampledat;
+
+                        if (n & 1) {
+                            sampledat = sign_extend(byte, 4);
+                        } else {
+                            byte = bytestream2_get_byteu(&gb);
+                            sampledat = sign_extend(byte >> 4, 4);
+                        }
+
+                        sampledat = ((prev1 * factor1 + prev2 * factor2) >> 11) +
+                                    sampledat * scale;
+                        *samples = av_clip_int16(sampledat);
+                        prev2 = prev1;
+                        prev1 = *samples++;
+                    }''': 'c->status[channel].sample1 = prev1;\n                    c->status[channel].sample2 = prev2;\n                    expand_block(&c->status[channel], samples, 16, factor1, factor2, scale, &gb);\n                    samples += 16;\n                    prev1 = c->status[channel].sample1;\n                    prev2 = c->status[channel].sample2;',
         'if (cs->step_index == step_index) {\n                int diff = predictor - cs->predictor;\n                if (diff < 0)\n                    diff = - diff;\n                if (diff > 0x7f)\n                    goto update;\n            } else {\n            update:':
             'if (cs->step_index != step_index || FFABS(predictor - cs->predictor) > 0x7f) {'}),
     'PafAudio': dict(src=['libavcodec/pafaudio.c'], hook='GameAudio'),
