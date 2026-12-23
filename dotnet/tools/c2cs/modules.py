@@ -191,7 +191,7 @@ MODULES = {
 }
 
 # Formats. The shared base has the PCM helpers, the RIFF tag tables and the VOC blocks.
-MODULES['FmtBase'] = dict(src=['libavformat/pcm.c', 'libavformat/riff.c', 'libavformat/voc.c', 'libavformat/vocdec.c', 'libavformat/ast.c', 'libavformat/rso.c', 'libavformat/smjpeg.c'], base=None, root='CLibFormat')
+MODULES['FmtBase'] = dict(src=['libavformat/pcm.c', 'libavformat/riff.c', 'libavformat/voc.c', 'libavformat/voc_packet.c', 'libavformat/vocdec.c', 'libavformat/ast.c', 'libavformat/rso.c', 'libavformat/smjpeg.c'], base=None, root='CLibFormat')
 FORMATS = """4xm aadec adp ads adxdec aeadec aeaenc afc aixdec alp anm apc apm argo_asf,argo_brp argo_cvg astdec astenc avs bethsoftvid bfi binka bink bmv boadec brstm c93
 cdg cdxl cinedec dcstr derf dfa dhav dsicin dxa electronicarts eacdata epafdec filmstripdec filmstripenc flic fsb gdv genh hca hcom hnm hxvs idcin idroqdec idroqenc
 ifv imx ipmovie iss jvdec kvag lafdec luodatdec lvfdec mca mgsts mm mmf mods moflex msf mtaf mtv musx mvdec mvi mxg nistspheredec ncdec nspdec nuv paf pmpdec pp_bnk
@@ -201,3 +201,5 @@ for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='FmtBase', cls='Fmt_' + f.split(',')[0])
 MODULES['Fmt_aadec']['src'].insert(0, 'libavutil/tea.c')
 MODULES['Fmt_hxvs']['patch'] = {'ff_add_index_entry(&sti->index_entries,\n                                     &sti->nb_index_entries,\n                                     &sti->index_entries_allocated_size,': 'av_add_index_entry(st,'}
+MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->priv_data);': 's->streams[i]->priv_data = NULL;'}
+MODULES['Fmt_psxstr']['patch'] = {'pkt->buf = NULL;': ''}

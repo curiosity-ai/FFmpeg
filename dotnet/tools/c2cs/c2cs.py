@@ -1038,7 +1038,7 @@ class Tr:
                         if r: out.append(r); continue
                 e = self.E(a)
                 if ext and e.s is not None: out.append(self.csstring(e.s)); continue
-                if ext and ta[0] == 'ptr' and ta[1][0] == 'ptr' and i < len(CLIBSIG.get(k, ())) and any(x.startswith('ref ') for x in CLIBSIG[k][i]): out.append(f'ref {e.par(100)}.V'); continue
+                if ext and not e.nul and ta[0] == 'ptr' and ta[1][0] == 'ptr' and i < len(CLIBSIG.get(k, ())) and any(x.startswith('ref ') for x in CLIBSIG[k][i]): out.append(f'ref {e.par(100)}.V'); continue
                 out.append(self.coerce(e, ta, m.reps.get(('p', k, i)) if not ext else 'sptr' if clibsptr(k, i) else 'obj').c)
             if any(m.reps.get(('p', k, i)) == 'ref' for i in range(len(args))): self.signs(name, k, args)
             c = f'{cid(k)}({", ".join(out)})'
@@ -1142,6 +1142,14 @@ class Tr:
                 if m: parts.append(m.group(1))
                 continue
             if fn == 'priv_class': parts += self.options(v); continue
+            if fn == 'codec_tag' and rec == 'AVInputFormat': continue
+            if fn == 'codec_tag' and rec == 'AVOutputFormat':
+                names = []
+                walk(v, lambda x, p: names.append(x['referencedDecl']['name']) if x['kind'] == 'DeclRefExpr' else None)
+                lists = [strip(c)['referencedDecl']['name'] for nm in names if nm in self.tu.top for i in self.tu.top[nm].get('inner', []) if i['kind'] == 'InitListExpr' for c in i['inner'] if strip(c)['kind'] == 'DeclRefExpr']
+                names = {'ff_ast_codec_tags_list': ['ff_codec_ast_tags'], 'ff_rso_codec_tags_list': ['ff_codec_rso_tags'], 'ff_voc_codec_tags_list': ['ff_voc_codec_tags']}.get(names[0], names)
+                for nm in names: self.want_global(nm, nm) if nm in self.tu.top else None
+                parts.append(f'codec_tag = SPtr<SPtr<AVCodecTag>>.Of([{", ".join(names)}, default])'); continue
             if fn == 'priv_data_size':
                 a = strip(v)
                 if a['kind'] == 'UnaryExprOrTypeTraitExpr': parts.append(f'new_priv = static () => new {self.cs(self.types_arg(a))}()')
@@ -1199,8 +1207,9 @@ class Tr:
                 if ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
                 elif ft[0] == 'rec': setter = f'static (o, v) => (({rec})o).{fld} = v.q'
+                elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = v.str.Length / 2; }}'
                 else: setter = f'static (o, v) => (({rec})o).{fld} = S(v.str)'
-            if typ == 'STRING' : val = val if val.startswith('"') else 'null'
+            if typ in ('STRING', 'BINARY'): val = val if val.startswith('"') else 'null'
             elif val == 'null' or val == 'default': val = '0'
             out.append(f'            new({nm}, "{typ}", {val}, {unit}, {setter}),')
         return ['options = [\n' + '\n'.join(out) + '\n        ]']

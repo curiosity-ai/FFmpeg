@@ -90,7 +90,7 @@ public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
 }
 
 public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
-public sealed class AVDictionaryEntry { public PS8 key, value; internal int Index; }
+public sealed class AVDictionaryEntry { public PS8 key, value; public int Index; }
 
 public sealed class AVBufferRef { public PU8 data; public ulong size; internal RefBuffer? Ref; }
 
