@@ -188,6 +188,32 @@ public class ContainerTests
         finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
     }
 
+    /// <summary>Damaged playlists. The end marker stays: without it the playlist is live, and the reader waits for more, as in C.</summary>
+    [Fact]
+    public void HlsDamage()
+    {
+        string dir = AssertSameFiles(H264, "-c copy -hls_time 1 -hls_list_size 0 -hls_segment_type fmp4 -f hls", "out.m3u8"), list = Path.Combine(dir, "out.m3u8"), bad = Path.Combine(dir, "bad.m3u8");
+        byte[] data = File.ReadAllBytes(list);
+        try
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                var rnd = new Random(i);
+                byte[] d = i % 5 == 4 ? data[..rnd.Next(data.Length)] : [.. data];
+                for (int n = i % 5 * 2; n > 0 && i % 5 != 4; n--) d[rnd.Next(d.Length)] = (byte)rnd.Next(32, 127);
+                File.WriteAllBytes(bad, [.. d, .. "\n#EXT-X-ENDLIST\n"u8]);
+                try
+                {
+                    using var demux = Format.FormatRegistry.Open(bad);
+                    using var pkt = new Codec.Packet();
+                    for (int n = 0; n < 10_000 && demux.ReadFrame(pkt); n++) pkt.Unref();
+                }
+                catch (Util.FFmpegException) { }
+            }
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
+    }
+
     [Theory]
     [InlineData("-c copy -f segment -segment_time 1 -reset_timestamps 1 -segment_list DIR/list.csv", "s%03d.ts")]
     [InlineData("-c copy -f segment -segment_time 1 -segment_format mp4", "s%03d.mp4")]
