@@ -73,8 +73,9 @@ namespace FFmpeg.Codec.Mpeg4
         public override void ParseComplete(ReadOnlySpan<byte> frame)
         {
             if (_first && _extraData.Length != 0) Header(_extraData, true);
-            Header(frame, false);
+            int ret = Header(frame, false);
             var par = Par!;
+            CodecPts = ret >= 0 && par.FrameRate.Num > 0 ? MathUtil.RescaleQ(_header.Time, new(1, par.FrameRate.Num), new(1, 1200000)) : FFConst.NoPts;
             par.VideoDelay = _header.LowDelay ? 0 : 1;
             if (_header.Width != 0 && (par.Width == 0 || par.Height == 0)) (par.Width, par.Height) = (_header.Width, _header.Height);
             PictureType = _header.PictType;

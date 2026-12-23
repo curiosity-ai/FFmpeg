@@ -130,6 +130,9 @@ internal static class Transcoder
             p.StreamIndex = t.Out!.Index;
             if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
             p.TimeBase = t.Out.TimeBase;
+            // guess_pkt_duration in libavformat/mux.c
+            if (p.Duration == 0 && t.Out is { Par.CodecType: MediaType.Video, AvgFrameRate: { Num: > 0, Den: > 0 } rate })
+                p.Duration = MathUtil.RescaleQ(1, rate.Invert(), t.Out.TimeBase);
             queue!.Write(p);
         }
 

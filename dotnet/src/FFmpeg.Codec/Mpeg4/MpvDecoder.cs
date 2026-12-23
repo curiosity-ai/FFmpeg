@@ -115,7 +115,8 @@ internal abstract partial class MpvDecoder : Decoder
         PaddingBugWorkaround = (WorkaroundBugs & BugNoPadding) != 0;
         _errorConcealment = options.GetInt("ec", 3);
         BitExact = options.BitExact;
-        Par.PixelFormat = PixelFormat.Yuv420p;
+        // the others learn it from the first frame, as in C, where it makes the stream analysis decode a frame
+        if (par.CodecId is not (CodecId.H263 or CodecId.H263p or CodecId.Mpeg4)) Par.PixelFormat = PixelFormat.Yuv420p;
         InitIdct(false);
     }
 
@@ -427,6 +428,7 @@ internal abstract partial class MpvDecoder : Decoder
         if (ret < 0) throw FFmpegException.InvalidData("header damaged");
         if (!ContextInitialized)
         {
+            Par.PixelFormat = PixelFormat.Yuv420p;
             InitContext();
             (_codedWidth, _codedHeight) = (0, 0); // the C code initialises twice in this case
         }
