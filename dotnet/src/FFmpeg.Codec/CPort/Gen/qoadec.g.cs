@@ -127,16 +127,7 @@ public partial class Qoa : Dsp
                 int scalefactor = (int)(slice >> 60 & 15UL);
                 int slice_start = sample_index * nb_channels + ch2;
                 int slice_end = av_clip_c(sample_index + QOA_SLICE_LEN, 0, frame.nb_samples) * nb_channels + ch2;
-                for (int si = slice_start; si < slice_end; si += nb_channels)
-                {
-                    int predicted = qoa_lms_predict(lms);
-                    int quantized = (int)(slice >> 57 & 7UL);
-                    int dequantized = qoa_dequant_tab[scalefactor * 8 + quantized];
-                    int reconstructed = av_clip_int16_c(predicted + dequantized);
-                    samples[si] = (short)reconstructed;
-                    slice <<= 3;
-                    qoa_lms_update(lms, reconstructed, dequantized);
-                }
+                c2cs_qoa_slice(lms, samples, slice_start, slice_end, nb_channels, slice, scalefactor);
             }
         }
         got_frame_ptr = 1;

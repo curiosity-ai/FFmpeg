@@ -847,16 +847,7 @@ public partial class Rka : Dsp
                 }
                 last_val = val;
                 src = ctx.buf1 + (off + (-1));
-                for (int i = 0; (uint)i < filt.size && i < 15; i++)
-                {
-                    sum += (int)((uint)filt.coeffs[i] * (uint)src[-i]);
-                }
-                sum = (int)((uint)sum * 2u);
-                for (int i2 = 15; (uint)i2 < filt.size; i2++)
-                {
-                    sum += (int)((uint)filt.coeffs[i2] * (uint)src[-i2]);
-                }
-                sum = sum >> 6;
+                sum = c2cs_rka_predict(filt.coeffs, src, filt.size);
                 if (ctx.qfactor == 0)
                 {
                     if (bits == 0u)
@@ -890,7 +881,7 @@ public partial class Rka : Dsp
             if (ctx.vrq != 0)
             {
                 int sum2 = 0;
-                for (uint i3 = (m << 6) / rsize; i3 > 0u; i3 = i3 >> 1)
+                for (uint i = (m << 6) / rsize; i > 0u; i = i >> 1)
                 {
                     sum2++;
                 }

@@ -102,6 +102,25 @@ public struct SoftFloat
     public SoftFloat(int m, int e) => (mant, exp) = (m, e);
 }
 
+/// <summary>A run of equal bits in Bonk.</summary>
+public struct BitCount
+{
+    public byte bit;
+    public uint count;
+}
+
+/// <summary>Dictionary entry of the masked Lempel-Ziv coder.</summary>
+public struct MLZDict
+{
+    public int string_code, parent_code, char_code, match_len;
+}
+
+public struct SoftFloat_IEEE754
+{
+    public int sign, exp;
+    public ulong mant;
+}
+
 /// <summary>A structure whose first member is a structure: C code may cast a pointer to it to a pointer to that member.</summary>
 public interface IFirst { object First { get; } }
 

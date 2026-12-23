@@ -299,36 +299,6 @@ public partial class Dsd
         return (byte)((ff_reverse[c & 127] >> 1) + 1);
     }
 
-    public int build_filter(PS16 table, Table fsets)
-    {
-        int i = 0;
-        int j = 0;
-        int k = 0;
-        int l = 0;
-        for (i = 0; (uint)i < fsets.elements; i++)
-        {
-            int length = (int)fsets.length[i];
-            for (j = 0; j < 16; j++)
-            {
-                int total = av_clip_c(length - j * 8, 0, 8);
-                for (k = 0; k < 256; k++)
-                {
-                    long v = 0L;
-                    for (l = 0; l < total; l++)
-                    {
-                        v += ((k >> l & 1) * 2 - 1) * fsets.coeff[i * 128 + (j * 8 + l)];
-                    }
-                    if ((short)v != v)
-                    {
-                        return AVERROR_INVALIDDATA;
-                    }
-                    table[i * 4096 + j * 256 + k] = (short)v;
-                }
-            }
-        }
-        return 0;
-    }
-
     public int decode_frame_dstdec(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket avpkt)
     {
         uint samples_per_frame = 0;
@@ -347,15 +317,6 @@ public partial class Dsd
         int ret = 0;
         uint total = 0;
         uint n = 0;
-        uint felem = 0;
-        PS16 filter = default;
-        PU8 status = default;
-        int prob = 0;
-        int residual = 0;
-        int v = 0;
-        short predict = 0;
-        uint pelem = 0;
-        uint index = 0;
         samples_per_frame = (uint)(588L * (avctx.sample_rate * 8L / 44100L));
         channels = avctx.ch_layout.nb_channels;
         s = As<DSTContext>(avctx.priv_data);
@@ -464,31 +425,7 @@ public partial class Dsd
         memset(s.status, 0xAA, 96);
         memset(dsd, 0, (int)(ulong)(frame.nb_samples * channels));
         ac_get(ac, gb, prob_dst_x_bit(s.fsets.coeff.V), ref dst_x_bit);
-        for (i = 0u; i < samples_per_frame; i++)
-        {
-            for (ch = 0u; ch < (uint)channels; ch++)
-            {
-                felem = map_ch_to_felem[(int)ch];
-                filter = s.filter + (int)felem * 4096;
-                status = s.status + (int)ch * 16;
-                predict = (short)(filter[status.V] + filter[256 + status[1]] + filter[512 + status[2]] + filter[768 + status[3]] + filter[1024 + status[4]] + filter[1280 + status[5]] + filter[1536 + status[6]] + filter[1792 + status[7]] + filter[2048 + status[8]] + filter[2304 + status[9]] + filter[2560 + status[10]] + filter[2816 + status[11]] + filter[3072 + status[12]] + filter[3328 + status[13]] + filter[3584 + status[14]] + filter[3840 + status[15]]);
-                if (half_prob[(int)ch] == 0 || i >= s.fsets.length[(int)felem])
-                {
-                    pelem = map_ch_to_pelem[(int)ch];
-                    index = (uint)((predict >= 0 ? predict : -predict) >> 3);
-                    prob = s.probs.coeff[(int)pelem * 128 + (int)imin(index, s.probs.length[(int)pelem] - 1u)];
-                }
-                else
-                {
-                    prob = 128;
-                }
-                ac_get(ac, gb, prob, ref residual);
-                v = (predict >> 15 ^ residual) & 1;
-                dsd[(int)((i >> 3) * (uint)channels + ch)] |= (byte)(v << (int)(7u - (i & 7u)));
-                AV_WL64A(status + 8, AV_RL64A(status + 8) << 1 | AV_RL64A(status) >> 63 & 1UL);
-                AV_WL64A(status, AV_RL64A(status) << 1 | (ulong)v);
-            }
-        }
+        c2cs_dst_decode(s, gb, ac, dsd, samples_per_frame, channels, map_ch_to_felem, map_ch_to_pelem, half_prob);
     done_:
         if (s.swr != null)
         {

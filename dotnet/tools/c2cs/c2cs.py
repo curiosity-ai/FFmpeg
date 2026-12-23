@@ -21,7 +21,7 @@ KEYWORDS = set('abstract as base bool byte catch char checked class const decima
 ALLOC = {'av_malloc', 'av_mallocz', 'av_calloc', 'av_malloc_array', 'av_realloc', 'av_realloc_array', 'av_realloc_f', 'av_memdup', 'av_fast_realloc', 'av_reallocp_array'}
 REFVOID = {'av_freep', 'av_fast_malloc', 'av_fast_mallocz', 'av_fast_padded_malloc', 'av_fast_padded_mallocz', 'av_reallocp', 'av_reallocp_array'}
 LOG = ['-DC2CS_LOG'] if os.environ.get('C2CS_LOG') else []
-VALUESTRUCTS = {'AVRational', 'VLCElem', 'SoftFloat'}
+VALUESTRUCTS = {'AVRational', 'VLCElem', 'SoftFloat', 'SoftFloat_IEEE754', 'BitCount', 'MLZDict'}
 LEBITS = {'get_bits', 'get_bits1', 'show_bits', 'skip_bits', 'skip_bits1', 'get_sbits', 'get_bits_long', 'get_bitsz', 'get_vlc2', 'get_bits64', 'show_bits_long', 'get_unary', 'show_bits1', 'get_sbits_long', 'get_xbits', 'decode012', 'decode210'}
 OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_private'}
 

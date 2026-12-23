@@ -287,3 +287,73 @@ MODULES['AacFixed'] = dict(src=['libavcodec/aac/aacdec.c', 'libavcodec/aac/aacde
 """: '    if (scratch) sbr = c2cs_copy_sbr(sbr);\n', 'memcmp(&old_spectrum_params, &sbr->spectrum_params, sizeof(SpectrumParameters))': 'c2cs_params_differ(&old_spectrum_params, &sbr->spectrum_params)', '&((ExtChannelElement*)ch)->sbr': '&((ExtChannelElement*)ch->opaque)->sbr', '    *che = &ext->ch;\n': '    *che = &ext->ch;\n    ext->ch.opaque = ext;\n',
                                                '    memset(sbr, 0, offsetof(SpectralBandReplication, mdct_ana));': '    c2cs_reset_sbr(sbr);',
                                                'static inline SpectralBandReplication *get_sbr': 'int c2cs_params_differ(SpectrumParameters *a, SpectrumParameters *b);\nvoid c2cs_reset_sbr(SpectralBandReplication *sbr);\nSpectralBandReplication *c2cs_copy_sbr(SpectralBandReplication *sbr);\nstatic inline SpectralBandReplication *get_sbr'}})
+
+# Hand-written inner loops (MiscHot.cs)
+MODULES['Bonk']['skip'] = ['predictor_calc_error']
+MODULES['Aptx']['skip'] = ['aptx_qmf_convolution', 'aptx_prediction_filtering']
+MODULES['Dsd']['skip'] = ['build_filter']
+patch('Als', {"""    for (; raw_samples < raw_samples_end; raw_samples++) {
+        y = 1 << 19;
+
+        for (sb = -opt_order; sb < 0; sb++)
+            y += (uint64_t)MUL64(lpc_cof[sb], raw_samples[sb]);
+
+        *raw_samples -= y >> 20;
+    }
+""": '    c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);\n', 'static int decode_var_block_data(': 'void c2cs_als_lpc(int32_t *p, int32_t *end, int32_t *c, int order);\nstatic int decode_var_block_data('})
+patch('Rka', {"""            for (int i = 0; i < filt.size && i < 15; i++)
+                sum += filt.coeffs[i] * (unsigned)src[-i];
+            sum = sum * 2U;
+            for (int i = 15; i < filt.size; i++)
+                sum += filt.coeffs[i] * (unsigned)src[-i];
+            sum = sum >> 6;
+""": '            sum = c2cs_rka_predict(filt.coeffs, src, filt.size);\n', 'static int decode_filter(': 'int c2cs_rka_predict(int *c, int *src, unsigned size);\nstatic int decode_filter('})
+patch('Dsd', {"""    for (i = 0; i < samples_per_frame; i++) {
+        for (ch = 0; ch < channels; ch++) {
+            const unsigned felem = map_ch_to_felem[ch];
+            int16_t (*filter)[256] = s->filter[felem];
+            uint8_t *status = s->status[ch];
+            int prob, residual, v;
+
+#define F(x) filter[(x)][status[(x)]]
+            const int16_t predict = F( 0) + F( 1) + F( 2) + F( 3) +
+                                    F( 4) + F( 5) + F( 6) + F( 7) +
+                                    F( 8) + F( 9) + F(10) + F(11) +
+                                    F(12) + F(13) + F(14) + F(15);
+#undef F
+
+            if (!half_prob[ch] || i >= s->fsets.length[felem]) {
+                unsigned pelem = map_ch_to_pelem[ch];
+                unsigned index = FFABS(predict) >> 3;
+                prob = s->probs.coeff[pelem][FFMIN(index, s->probs.length[pelem] - 1)];
+            } else {
+                prob = 128;
+            }
+
+            ac_get(ac, gb, prob, &residual);
+            v = ((predict >> 15) ^ residual) & 1;
+            dsd[(i >> 3) * channels + ch] |= v << (7 - (i & 0x7 ));
+
+            AV_WL64A(status + 8, (AV_RL64A(status + 8) << 1) | ((AV_RL64A(status) >> 63) & 1));
+            AV_WL64A(status, (AV_RL64A(status) << 1) | v);
+        }
+    }
+
+""": '    c2cs_dst_decode(s, gb, ac, dsd, samples_per_frame, channels, map_ch_to_felem, map_ch_to_pelem, half_prob);\n\n',
+    'static int decode_frame(AVCodecContext *avctx, AVFrame *frame,\n                        int *got_frame_ptr, AVPacket *avpkt)\n{\n    unsigned samples': 'void c2cs_dst_decode(DSTContext *s, GetBitContext *gb, ArithCoder *ac, uint8_t *dsd, unsigned samples, int channels, unsigned *felems, unsigned *pelems, unsigned *half);\nstatic int decode_frame(AVCodecContext *avctx, AVFrame *frame,\n                        int *got_frame_ptr, AVPacket *avpkt)\n{\n    unsigned samples'})
+patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb_channels) {
+                int predicted = qoa_lms_predict(lms);
+                int quantized = (slice >> 57) & 0x7;
+                int dequantized = qoa_dequant_tab[scalefactor][quantized];
+                int reconstructed = av_clip_int16(predicted + dequantized);
+
+                samples[si] = reconstructed;
+                slice <<= 3;
+
+                qoa_lms_update(lms, reconstructed, dequantized);
+            }
+""": '            c2cs_qoa_slice(lms, samples, slice_start, slice_end, nb_channels, slice, scalefactor);\n',
+    'static int qoa_decode_frame(': 'void c2cs_qoa_slice(QOAChannel *lms, int16_t *samples, int start, int end, int step, uint64_t slice, int scalefactor);\nstatic int qoa_decode_frame('})
+patch('S302m', {'    if (s->bits == 24) {\n        uint8_t  *p': '    if (!s->non_pcm_dec) {\n        c2cs_s302m(frame->data[0], buf, buf_size, s->bits, s->non_pcm_bits);\n    } else if (s->bits == 24) {\n        uint8_t  *p',
+    'static int s302m_decode_frame(': 'void c2cs_s302m(uint8_t *dst, const uint8_t *src, int size, int bits, int pcm_bits);\nstatic int s302m_decode_frame('})
+MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code']

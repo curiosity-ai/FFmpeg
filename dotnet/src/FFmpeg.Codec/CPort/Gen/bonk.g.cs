@@ -55,14 +55,6 @@ public partial class Bonk : Dsp
         public void Clear() { gb.Clear(); skip = 0; bitstream = default; max_framesize = 0; bitstream_size = 0; bitstream_index = 0; nb_samples = 0; lossless = 0; mid_side = 0; n_taps = 0; down_sampling = 0; samples_per_packet = 0; state.Clear(4096); k.Clear(2048); samples.Clear(2); input_samples = default; quant.Clear(2048); bits = default; }
     }
 
-    public sealed class BitCount : ICStruct<BitCount>
-    {
-        public byte bit;
-        public uint count;
-        public void CopyFrom(BitCount o) { bit = o.bit; count = o.count; }
-        public void Clear() { bit = 0; count = 0; }
-    }
-
     public int bonk_init(AVCodecContext avctx)
     {
         BonkContext s = As<BonkContext>(avctx.priv_data);
@@ -288,25 +280,6 @@ public partial class Bonk : Dsp
     public int shift(int a, int b)
     {
         return a + (1 << b - 1) >> b;
-    }
-
-    public int predictor_calc_error(PS32 k, PS32 state, int order, int error)
-    {
-        int i = 0;
-        int x = (int)((uint)error - (uint)shift_down((int)((uint)k[order - 1] * (uint)state[order - 1]), LATTICE_SHIFT));
-        PS32 k_ptr = k + (order - 2);
-        PS32 state_ptr = state + (order - 2);
-        for (i = order - 2; i >= 0; i--, k_ptr--, state_ptr--)
-        {
-            uint k_value = (uint)k_ptr.V;
-            uint state_value = (uint)state_ptr.V;
-            x -= (int)(uint)shift_down((int)(k_value * state_value), LATTICE_SHIFT);
-            state_ptr[1] = (int)(state_value + (uint)shift_down((int)(k_value * (uint)x), LATTICE_SHIFT));
-        }
-        // don't drift too far, to avoid overflows
-        x = av_clip_c(x, -(SAMPLE_FACTOR << 16), SAMPLE_FACTOR << 16);
-        state.V = x;
-        return x;
     }
 
     public void predictor_init_state(PS32 k, PU32 state, int order)

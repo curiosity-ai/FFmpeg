@@ -114,6 +114,22 @@ internal sealed partial class MpaDecoder
 
     private readonly byte[] _header = new byte[HeaderSize];
 
+    /// <summary>The checked bit reader of C never gets further than 8 bits behind the end.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Clamp(ref BitReader br)
+    {
+        if (br.BitsLeft < -8) br.Seek(br.SizeInBits + 8);
+    }
+
+    /// <summary>get_bits with the clamp.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ReadClamped(ref BitReader br, int n)
+    {
+        uint r = br.Read(n);
+        Clamp(ref br);
+        return r;
+    }
+
     private int Layer1(ref BitReader br)
     {
         int channels = Hdr.Channels, bound = Hdr.Mode == MpaHeader.JointStereo ? (Hdr.ModeExt + 1) * 4 : SbLimit;
@@ -349,10 +365,6 @@ internal sealed partial class MpaDecoder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void PairAtEnd<T, TOps>(ref BitReader br, Vlc vlc, int linbits, ReadOnlySpan<T> ev, int exponent, Span<T> dst) where T : struct where TOps : ISample<T>
     {
-        static void Clamp(ref BitReader br)
-        {
-            if (br.Position > br.SizeInBits + 8) br.Seek(br.SizeInBits + 8);
-        }
         static T Value(ref BitReader br, int x, int linbits, ReadOnlySpan<T> ev, int exponent)
         {
             T r;
@@ -483,6 +495,14 @@ internal sealed partial class MpaDecoder
             }
             lastPos = pos;
             int code = br.ReadVlc(quad);
+            if (br.BitsLeft < 0)
+            {   // behind the end: the same bits are read again
+                Clamp(ref br);
+                for (int i = 0; i < 4; i++)
+                    hybrid[s + i] = (code & 8 >> i) != 0 ? TOps.Sign(expTab[exponents[s + i]], ReadClamped(ref br, 1)) : default;
+                s += 4;
+                continue;
+            }
             for (int i = 0; i < 4; i++)
                 hybrid[s + i] = (code & 8 >> i) != 0 ? TOps.Sign(expTab[exponents[s + i]], br.Read(1)) : default;
             s += 4;
@@ -688,13 +708,13 @@ internal sealed partial class MpaDecoder
         if (Hdr.Lsf)
         {
             mainDataBegin = (int)b.Gb.Read(8);
-            b.Gb.Skip(channels);
+            SkipLong(ref b.Gb, channels);
             granules = 1;
         }
         else
         {
             mainDataBegin = (int)b.Gb.Read(9);
-            b.Gb.Skip(channels == 2 ? 3 : 5);
+            SkipLong(ref b.Gb, channels == 2 ? 3 : 5);
             granules = 2;
             for (int ch = 0; ch < channels; ch++)
             {
@@ -773,35 +793,35 @@ internal sealed partial class MpaDecoder
 
     private bool SideInfo(ref BitReader br, Granule g)
     {
-        g.Part23Length = (int)br.Read(12);
-        g.BigValues = (int)br.Read(9);
+        g.Part23Length = (int)ReadClamped(ref br, 12);
+        g.BigValues = (int)ReadClamped(ref br, 9);
         if (g.BigValues > 288) return false;
-        g.GlobalGain = (int)br.Read(8);
+        g.GlobalGain = (int)ReadClamped(ref br, 8);
         // if MS stereo only is selected, we precompute the 1/sqrt(2) renormalization factor
         if ((Hdr.ModeExt & (MpaHeader.ModeExtMs | MpaHeader.ModeExtI)) == MpaHeader.ModeExtMs) g.GlobalGain -= 2;
-        g.ScalefacCompress = (int)br.Read(Hdr.Lsf ? 9 : 4);
-        bool split = br.ReadBit();
+        g.ScalefacCompress = (int)ReadClamped(ref br, Hdr.Lsf ? 9 : 4);
+        bool split = ReadClamped(ref br, 1) != 0;
         int ra1 = 0, ra2 = 0;
         if (split)
         {
-            g.BlockType = (byte)br.Read(2);
+            g.BlockType = (byte)ReadClamped(ref br, 2);
             if (g.BlockType == 0) return false;
-            g.SwitchPoint = br.ReadBit();
-            for (int i = 0; i < 2; i++) g.TableSelect[i] = (int)br.Read(5);
-            for (int i = 0; i < 3; i++) g.SubblockGain[i] = (int)br.Read(3);
+            g.SwitchPoint = ReadClamped(ref br, 1) != 0;
+            for (int i = 0; i < 2; i++) g.TableSelect[i] = (int)ReadClamped(ref br, 5);
+            for (int i = 0; i < 3; i++) g.SubblockGain[i] = (int)ReadClamped(ref br, 3);
         }
         else
         {
             g.BlockType = 0;
             g.SwitchPoint = false;
-            for (int i = 0; i < 3; i++) g.TableSelect[i] = (int)br.Read(5);
-            ra1 = (int)br.Read(4);
-            ra2 = (int)br.Read(3);
+            for (int i = 0; i < 3; i++) g.TableSelect[i] = (int)ReadClamped(ref br, 5);
+            ra1 = (int)ReadClamped(ref br, 4);
+            ra2 = (int)ReadClamped(ref br, 3);
         }
         InitRegions(g, split, ra1, ra2);
-        g.Preflag = !Hdr.Lsf && br.ReadBit();
-        g.ScalefacScale = br.ReadBit();
-        g.Count1Table = br.ReadBit1();
+        g.Preflag = !Hdr.Lsf && ReadClamped(ref br, 1) != 0;
+        g.ScalefacScale = ReadClamped(ref br, 1) != 0;
+        g.Count1Table = (int)ReadClamped(ref br, 1);
         return true;
     }
 
@@ -813,8 +833,8 @@ internal sealed partial class MpaDecoder
         if (g.BlockType == 2)
         {
             int n = g.SwitchPoint ? 17 : 18;
-            for (int i = 0; i < n; i++) sf[j++] = (byte)br.Read(slen1);
-            for (int i = 0; i < 18; i++) sf[j++] = (byte)br.Read(slen2);
+            for (int i = 0; i < n; i++) sf[j++] = (byte)ReadClamped(ref br, slen1);
+            for (int i = 0; i < 18; i++) sf[j++] = (byte)ReadClamped(ref br, slen2);
             for (int i = 0; i < 3; i++) sf[j++] = 0;
             return;
         }
@@ -822,7 +842,7 @@ internal sealed partial class MpaDecoder
         {
             int n = k == 0 ? 6 : 5, slen = k < 2 ? slen1 : slen2;
             bool copy = (g.Scfsi & 8 >> k) != 0;
-            for (int i = 0; i < n; i++, j++) sf[j] = copy ? previous[j] : (byte)br.Read(slen);
+            for (int i = 0; i < n; i++, j++) sf[j] = copy ? previous[j] : (byte)ReadClamped(ref br, slen);
         }
         sf[j] = 0;
     }
@@ -853,7 +873,7 @@ internal sealed partial class MpaDecoder
             int n = MpaTables.LsfNsfTable[(tindex2 * 3 + tindex) * 4 + k], sl = slen[k];
             for (int i = 0; i < n; i++, j++)
             {
-                g.ScaleFactors[j] = (byte)br.Read(sl);
+                g.ScaleFactors[j] = (byte)ReadClamped(ref br, sl);
                 // the maximum value is an illegal intensity position
                 if (sl != 0 && g.ScaleFactors[j] == (1 << sl) - 1) g.IsIllegal |= 1UL << j;
             }
@@ -870,7 +890,7 @@ internal sealed partial class MpaDecoder
         var payload = padded[HeaderSize..];
         int len = size - HeaderSize;
         var b = new Bits { Gb = new(payload, len) };
-        if (Hdr.ErrorProtection) b.Gb.Skip(16);
+        if (Hdr.ErrorProtection) SkipLong(ref b.Gb, 16);
         if (Hdr.Layer == 1) return CheckCrc(payload, Hdr.Channels == 1 ? 8 * 16 : 8 * 32) ? Layer1(ref b.Gb) : -1;
         if (Hdr.Layer == 2) return Layer2(ref b.Gb, payload);
 
@@ -879,6 +899,7 @@ internal sealed partial class MpaDecoder
         if (b.HasIn)
         {
             b.Gb.AlignToByte();
+            Clamp(ref b.Gb);
             i = (b.Gb.BitsLeft >> 3) - b.Extra;
             if (i is >= 0 and <= BackstepSize)
             {
@@ -890,6 +911,7 @@ internal sealed partial class MpaDecoder
             b.Extra = 0;
         }
         b.Gb.AlignToByte();
+        Clamp(ref b.Gb);
         i = (b.Gb.BitsLeft >> 3) - b.Extra;
         if (i is < 0 or > BackstepSize || slots < 0)
         {

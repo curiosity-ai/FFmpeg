@@ -44,7 +44,12 @@ public sealed class AVFloatDSPContext
         for (; i < n; i++) d[i] = a[i] * b[i];
     }
     public void vector_fmul_reverse(PF32 d, PF32 a, PF32 b, int n) { for (int i = 0; i < n; i++) d[i] = a[i] * b[n - 1 - i]; }
-    public void vector_fmul_add(PF32 d, PF32 a, PF32 b, PF32 c, int n) { for (int i = 0; i < n; i++) d[i] = a[i] * b[i] + c[i]; }
+    public void vector_fmul_add(PF32 d, PF32 a, PF32 b, PF32 c, int n)
+    {
+        int i = 0;
+        for (; i <= n - 8; i += 8) CLib.Store8(d, i, CLib.Load8(a, i) * CLib.Load8(b, i) + CLib.Load8(c, i));
+        for (; i < n; i++) d[i] = a[i] * b[i] + c[i];
+    }
     public void vector_fmul_scalar(PF32 d, PF32 a, float mul, int n)
     {
         int i = 0;

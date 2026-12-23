@@ -465,7 +465,11 @@ public partial class S302m : Dsp
             buf_size = frame.nb_samples * channels / 2 * block_size;
             avctx.bit_rate = 48000 * s.channels * ((s.non_pcm_bits != 0 ? s.non_pcm_bits : s.bits) + 4) + 32 * 48000 / frame.nb_samples;
         }
-        if (s.bits == 24)
+        if (s.non_pcm_dec == 0)
+        {
+            c2cs_s302m(frame.data.V, buf, buf_size, s.bits, s.non_pcm_bits);
+        }
+        else if (s.bits == 24)
         {
             PU8 p = default;
             PU32 f32 = default;

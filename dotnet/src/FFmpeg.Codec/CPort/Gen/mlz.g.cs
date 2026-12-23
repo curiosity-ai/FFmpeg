@@ -39,16 +39,6 @@ public partial class Als
         public void Clear() { dic_code_bit = 0; current_dic_index_max = 0; bump_code = 0; flush_code = 0; next_code = 0; freeze_flag = 0; dict = default; context = default; }
     }
 
-    public sealed class MLZDict : ICStruct<MLZDict>
-    {
-        public int string_code;
-        public int parent_code;
-        public int char_code;
-        public int match_len;
-        public void CopyFrom(MLZDict o) { string_code = o.string_code; parent_code = o.parent_code; char_code = o.char_code; match_len = o.match_len; }
-        public void Clear() { string_code = 0; parent_code = 0; char_code = 0; match_len = 0; }
-    }
-
     public void ff_mlz_flush_dict(MLZ mlz)
     {
         SPtr<MLZDict> dict = mlz.dict;
@@ -160,17 +150,6 @@ public partial class Als
             }
         }
         return (int)output_chars;
-    }
-
-    public int input_code(GetBitContext gb, int len)
-    {
-        int tmp_code = 0;
-        int i = 0;
-        for (i = 0; i < len; ++i)
-        {
-            tmp_code |= (int)(get_bits1(gb) << i);
-        }
-        return tmp_code;
     }
 
     public int decode_string(MLZ mlz, PU8 buff, int string_code, ref int first_char_code, ulong bufsize)

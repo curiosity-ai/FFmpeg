@@ -138,15 +138,6 @@ public partial class Als
         public void Clear() { stop_flag = 0; master_channel = 0; time_diff_flag = 0; time_diff_sign = 0; time_diff_index = 0; weighting.Clear(6); }
     }
 
-    public sealed class SoftFloat_IEEE754 : ICStruct<SoftFloat_IEEE754>
-    {
-        public int sign;
-        public ulong mant;
-        public int exp;
-        public void CopyFrom(SoftFloat_IEEE754 o) { sign = o.sign; mant = o.mant; exp = o.exp; }
-        public void Clear() { sign = 0; mant = 0; exp = 0; }
-    }
-
     /// <summary>Read an ALSSpecificConfig from a buffer into the output struct.</summary>
     public int read_specific_config(ALSDecContext ctx)
     {
@@ -879,15 +870,7 @@ public partial class Als
         // reconstruct raw samples
         raw_samples = bd.raw_samples + (int)smp;
         lpc_cof = lpc_cof_reversed + opt_order;
-        for (; raw_samples < raw_samples_end; raw_samples++)
-        {
-            y = 524288L;
-            for (sb = -opt_order; sb < 0; sb++)
-            {
-                y += (long)(ulong)((long)lpc_cof[sb] * (long)raw_samples[sb]);
-            }
-            raw_samples.V -= (int)(y >> 20);
-        }
+        c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);
         raw_samples = bd.raw_samples;
         // restore previous samples in case that they have been altered
         if (bd.store_prev_samples.V != 0)
@@ -1309,8 +1292,7 @@ public partial class Als
         PS32 nbits = ctx.nbits;
         PU8 larray = ctx.larray;
         int frame_length = (int)ctx.cur_frame_length;
-        SoftFloat_IEEE754 scale = read_diff_float_data_scale;
-        scale.CopyFrom(av_int2sf_ieee754(1L, 23));
+        SoftFloat_IEEE754 scale = av_int2sf_ieee754(1L, 23);
         uint partA_flag = 0;
         uint highest_byte = 0;
         uint shift_amp = 0;
@@ -1352,11 +1334,11 @@ public partial class Als
                 {
                     tmp_32 = (uint)last_acf_mantissa[c];
                 }
-                acf[c].CopyFrom(av_bits2sf_ieee754(tmp_32));
+                acf[c] = av_bits2sf_ieee754(tmp_32);
             }
             else
             {
-                acf[c].CopyFrom(FLOAT_1);
+                acf[c] = FLOAT_1;
             }
             highest_byte = get_bits(gb, 2);
             partA_flag = get_bits1(gb);
@@ -1487,14 +1469,13 @@ public partial class Als
             }
             for (i = 0; i < frame_length; ++i)
             {
-                SoftFloat_IEEE754 pcm_sf = read_diff_float_data_pcm_sf;
-                pcm_sf.CopyFrom(av_int2sf_ieee754(ctx.raw_samples[c][i], 0));
-                pcm_sf.CopyFrom(av_div_sf_ieee754(pcm_sf, scale));
+                SoftFloat_IEEE754 pcm_sf = av_int2sf_ieee754(ctx.raw_samples[c][i], 0);
+                pcm_sf = av_div_sf_ieee754(pcm_sf, scale);
                 if (ctx.raw_samples[c][i] != 0)
                 {
                     if (av_cmp_sf_ieee754(acf[c], FLOAT_1) == 0)
                     {
-                        pcm_sf.CopyFrom(multiply(acf[c], pcm_sf));
+                        pcm_sf = multiply(acf[c], pcm_sf);
                     }
                     sign = (uint)pcm_sf.sign;
                     e = (uint)pcm_sf.exp;
@@ -1543,8 +1524,8 @@ public partial class Als
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int av_cmp_sf_ieee754(SoftFloat_IEEE754 a, SoftFloat_IEEE754 b)
     {
-        a.CopyFrom(av_normalize_sf_ieee754(a));
-        b.CopyFrom(av_normalize_sf_ieee754(b));
+        a = av_normalize_sf_ieee754(a);
+        b = av_normalize_sf_ieee754(b);
         if (a.sign != b.sign)
         {
             return 0;
@@ -1566,24 +1547,12 @@ public partial class Als
         int mant = 0;
         int exp = 0;
         int sign = 0;
-        a.CopyFrom(av_normalize_sf_ieee754(a));
-        b.CopyFrom(av_normalize_sf_ieee754(b));
+        a = av_normalize_sf_ieee754(a);
+        b = av_normalize_sf_ieee754(b);
         sign = a.sign ^ b.sign;
         mant = (int)(((a.mant | 0x00800000UL) << 23) / (b.mant | 0x00800000UL));
         exp = a.exp - b.exp;
         return av_normalize_sf_ieee754(new SoftFloat_IEEE754 { sign = sign, mant = (ulong)mant, exp = exp });
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public SoftFloat_IEEE754 av_normalize_sf_ieee754(SoftFloat_IEEE754 sf)
-    {
-        while (sf.mant >= 0x1000000UL)
-        {
-            sf.exp++;
-            sf.mant >>= 1;
-        }
-        sf.mant &= 8388607UL;
-        return sf;
     }
 
     /// <summary>Read the frame data.</summary>

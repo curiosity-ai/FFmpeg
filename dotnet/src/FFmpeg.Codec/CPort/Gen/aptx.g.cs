@@ -366,29 +366,6 @@ public partial class Aptx : Dsp
         return (value + rounding >> shift) - ((value & mask) == rounding ? 1 : 0);
     }
 
-    public void aptx_prediction_filtering(Prediction prediction, int reconstructed_difference, int order)
-    {
-        int reconstructed_sample = 0;
-        int predictor = 0;
-        int srd0 = 0;
-        PS32 reconstructed_differences = default;
-        long predicted_difference = 0L;
-        int i = 0;
-        reconstructed_sample = av_clip_intp2_c(reconstructed_difference + prediction.predicted_sample, 23);
-        predictor = av_clip_intp2_c((int)((long)prediction.s_weight.V * (long)prediction.previous_reconstructed_sample + (long)prediction.s_weight[1] * (long)reconstructed_sample >> 22), 23);
-        prediction.previous_reconstructed_sample = reconstructed_sample;
-        reconstructed_differences = aptx_reconstructed_differences_update(prediction, reconstructed_difference, order);
-        srd0 = ((reconstructed_difference > 0 ? 1 : 0) - (reconstructed_difference < 0 ? 1 : 0)) * (1 << 23);
-        for (i = 0; i < order; i++)
-        {
-            int srd = reconstructed_differences[-i - 1] >> 31 | 1;
-            prediction.d_weight[i] -= rshift32(prediction.d_weight[i] - srd * srd0, 8);
-            predicted_difference += (long)reconstructed_differences[-i] * (long)prediction.d_weight[i];
-        }
-        prediction.predicted_difference = av_clip_intp2_c((int)(predicted_difference >> 22), 23);
-        prediction.predicted_sample = av_clip_intp2_c(predictor + prediction.predicted_difference, 23);
-    }
-
     public sealed class FilterSignal : ICStruct<FilterSignal>
     {
         public int pos;
@@ -407,17 +384,6 @@ public partial class Aptx : Dsp
         2048, 2093, 2139, 2186, 2233, 2282, 2332, 2383, 2435, 2489, 2543, 2599, 2656, 2714, 2774, 2834, 2896, 2960, 3025, 3091, 3158, 3228,
         3298, 3371, 3444, 3520, 3597, 3676, 3756, 3838, 3922, 4008,
     ];
-
-    public PS32 aptx_reconstructed_differences_update(Prediction prediction, int reconstructed_difference, int order)
-    {
-        PS32 rd1 = prediction.reconstructed_differences;
-        PS32 rd2 = rd1 + order;
-        int p = prediction.pos;
-        rd1[p] = rd2[p];
-        prediction.pos = p = (p + 1) % order;
-        rd2[p] = reconstructed_difference;
-        return rd2 + p;
-    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public long rshift64(long value, int shift)
@@ -481,5 +447,16 @@ public partial class Aptx : Dsp
         public SPtr<Channel> channels = SPtr<Channel>.New(2);
         public void CopyFrom(AptXContext o) { hd = o.hd; block_size = o.block_size; sync_idx = o.sync_idx; channels.CopyFrom(o.channels); }
         public void Clear() { hd = 0; block_size = 0; sync_idx = 0; channels.Clear(2); }
+    }
+
+    public PS32 aptx_reconstructed_differences_update(Prediction prediction, int reconstructed_difference, int order)
+    {
+        PS32 rd1 = prediction.reconstructed_differences;
+        PS32 rd2 = rd1 + order;
+        int p = prediction.pos;
+        rd1[p] = rd2[p];
+        prediction.pos = p = (p + 1) % order;
+        rd2[p] = reconstructed_difference;
+        return rd2 + p;
     }
 }

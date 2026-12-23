@@ -39,8 +39,6 @@ public partial class Als : KbdBase
     private PU32 read_var_block_data_k2 = PU32.New(8);
     private ALSBlockData decode_blocks_ind_bd = new ALSBlockData();
     private SPtr<ALSBlockData> decode_blocks_bd = SPtr<ALSBlockData>.New(2);
-    private SoftFloat_IEEE754 read_diff_float_data_scale = new SoftFloat_IEEE754();
-    private SoftFloat_IEEE754 read_diff_float_data_pcm_sf = new SoftFloat_IEEE754();
     private PU32 read_frame_data_div_blocks = PU32.New(32);
     private PU32 read_frame_data_js_blocks = PU32.New(2);
     private ALSBlockData read_frame_data_bd = new ALSBlockData();

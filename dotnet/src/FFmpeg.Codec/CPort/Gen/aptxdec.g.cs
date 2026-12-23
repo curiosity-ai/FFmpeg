@@ -31,19 +31,6 @@ public partial class Aptx
         signal.pos = signal.pos + 1 & 15;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int aptx_qmf_convolution(FilterSignal signal, PS32 coeffs, int shift)
-    {
-        PS32 sig = signal.buffer + signal.pos;
-        long e = 0L;
-        int i = 0;
-        for (i = 0; i < 16; i++)
-        {
-            e += (long)sig[i] * (long)coeffs[i];
-        }
-        return (int)rshift64_clip24(e, shift);
-    }
-
     /// <summary>Two stage QMF synthesis tree. Join 4 subbands and upsample by 4. So for each 4 subbands sample that goes in, a group of 4 samples goes out.</summary>
     public void aptx_qmf_tree_synthesis(QMFAnalysis qmf, PS32 subband_samples, PS32 samples)
     {
