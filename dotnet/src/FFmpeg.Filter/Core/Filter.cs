@@ -57,7 +57,7 @@ public abstract class Filter : IDisposable
     /// <summary>For internal timelines: whether 'enable' holds for the current main frame.</summary>
     protected bool Enabled { get; private set; } = true;
     /// <summary>The filter's <see cref="FrameSync"/> evaluates 'enable' when it takes a frame.</summary>
-    protected virtual bool UsesFrameSync => false;
+    protected virtual bool UsesFrameSync => false; // also for filters that evaluate it themselves
     /// <summary>AVFILTER_FLAG_METADATA_ONLY: sample data passes unchanged.</summary>
     protected internal virtual bool MetadataOnly => false;
     /// <summary>AVFILTERPAD_FLAG_NEEDS_WRITABLE.</summary>
@@ -67,6 +67,8 @@ public abstract class Filter : IDisposable
     protected internal virtual void Init() { }
     /// <summary>query_formats: fills the link lists; what is left unset becomes "anything, same on all pads".</summary>
     protected internal virtual void QueryFormats() { }
+    /// <summary>False while <see cref="QueryFormats"/> has to wait for the lists of the inputs (AVERROR(EAGAIN) in C).</summary>
+    protected internal virtual bool FormatsReady => true;
     /// <summary>config_props of an input pad.</summary>
     protected internal virtual void ConfigureInput(Link link) { }
     /// <summary>config_props of an output pad; the defaults were copied from the first input.</summary>
@@ -93,6 +95,32 @@ public abstract class Filter : IDisposable
         if (!GenericTimeline && !InternalTimeline) throw FFmpegException.NotSupported($"Timeline ('enable' option) not supported with filter '{Name}'");
         _enable = Expr.Parse(s, ["t", "n", "w", "h"]);
     }
+
+    /// <summary>avfilter_process_command; false when the filter does not know the command.</summary>
+    internal bool Command(string cmd, string arg)
+    {
+        if (cmd == "ping") return true;
+        if (cmd == "enable")
+        {
+            ParseEnable(arg);
+            return true;
+        }
+        return OnCommand(cmd, arg);
+    }
+
+    /// <summary>process_command. Default: sets options that may change at run time.</summary>
+    protected virtual bool OnCommand(string cmd, string arg)
+    {
+        if (!Options.SetRuntime(Name, cmd, arg)) return false;
+        OnOptionsChanged();
+        return true;
+    }
+
+    /// <summary>A command has changed an option: read the options again.</summary>
+    protected virtual void OnOptionsChanged() { }
+
+    /// <summary>av_log(ctx, AV_LOG_INFO).</summary>
+    protected void Info(string message) => Log.Write(LogLevel.Info, $"[{Instance} @ 0x0] {message}");
 
     /// <summary>Evaluates 'enable' for a frame of the first input.</summary>
     internal void UpdateEnabled(Link link, Frame f, long count)
@@ -201,6 +229,9 @@ public abstract class Filter : IDisposable
         for (int i = 0; i < t.Length; i++) t[i] = (int)formats[i];
         SetFormats(t);
     }
+    /// <summary>ff_set_common_channel_layouts and ff_set_common_samplerates.</summary>
+    protected void SetLayouts(params ReadOnlySpan<ChannelLayout> layouts) => SetCommon(ValueSet<ChannelLayout>.Of(layouts), static (l, s) => l.Layouts ??= s);
+    protected void SetSampleRates(params ReadOnlySpan<int> rates) => SetCommon(ValueSet<int>.Of(rates), static (l, s) => l.SampleRates ??= s);
     internal void SetCommon<TSet>(TSet set, Action<LinkFormats, TSet> assign)
     {
         foreach (var l in Inputs) assign(l!.In, set);
@@ -223,7 +254,11 @@ public abstract class SourceFilter : Filter
     {
         if (_busy || AllOutputsDone) return false;
         _busy = true;
-        try { Produce(); }
+        try
+        {
+            Produce();
+            Graph.RunReady();
+        }
         finally { _busy = false; }
         return true;
     }
