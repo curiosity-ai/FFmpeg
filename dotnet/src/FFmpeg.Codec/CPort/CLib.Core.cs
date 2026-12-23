@@ -175,6 +175,25 @@ public abstract partial class CLib
     public static int strcmp(PS8 a, PS8 b) => string.CompareOrdinal(Str(a), Str(b));
     /// <summary>av_log() of modules translated with C2CS_LOG=1 (debugging only)</summary>
     public static void c2cs_log(string s) => Console.Error.Write(s);
+    public static int strncmp(PS8 a, string b, ulong n) { string x = Str(a); return string.CompareOrdinal(x[..(int)Math.Min((ulong)x.Length, n)], b[..(int)Math.Min((ulong)b.Length, n)]); }
+    public static int __builtin_add_overflow(long a, long b, ref long r) { r = a + b; return ((a ^ r) & (b ^ r)) < 0 ? 1 : 0; }
+    public static uint av_q2intfloat(AVRational q)
+    {
+        long num = q.num, den = q.den;
+        uint sign = 0;
+        if (den < 0) (den, num) = (-den, -num);
+        if (num < 0) (num, sign) = (-num, 1U << 31);
+        if (num == 0 && den == 0) return 0xFFC00000;
+        if (num == 0) return 0;
+        if (den == 0) return sign | 0x7F800000;
+        int shift = 23 + av_log2((uint)den) - av_log2((uint)num);
+        long n = shift >= 0 ? MathUtil.Rescale(num, 1L << shift, den) : MathUtil.Rescale(num, 1, den << -shift);
+        if (n >= 1 << 24) shift--;
+        if (n < 1 << 23) shift++;
+        n = shift >= 0 ? MathUtil.Rescale(num, 1L << shift, den) : MathUtil.Rescale(num, 1, den << -shift);
+        return sign | (uint)(150 - shift) << 23 | (uint)(n - (1 << 23));
+    }
+    public static void __builtin_unreachable() { }
     public static int strcmp(PS8 a, string b) => string.CompareOrdinal(Str(a), b);
     public static int strcmp(string a, string b) => string.CompareOrdinal(a, b);
 
@@ -268,6 +287,8 @@ public abstract partial class CLib
     // libavutil/mem.h
     public static PU8 av_malloc(ulong n) => PU8.Alloc((long)n);
     public static PU8 av_mallocz(ulong n) => PU8.Alloc((long)n);
+    public static PU8 av_malloc_array(ulong n, ulong size) => PU8.Alloc((long)(n * size));
+    public static void av_free<T>(T p) { }
     public static void av_freep<T>(ref T p) => p = default;
     public static void av_fast_malloc<T>(ref T p, ref uint size, ulong min) where T : struct, IBytePtr<T>
     {
@@ -289,6 +310,8 @@ public abstract partial class CLib
     public static void av_fast_malloc<T>(ref T p, ref int size, ulong min) where T : struct, IBytePtr<T> { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
     public static void av_fast_padded_malloc<T>(ref T p, ref int size, ulong min) where T : struct, IBytePtr<T> { uint s = (uint)size; av_fast_padded_malloc(ref p, ref s, min); size = (int)s; }
     /// <summary>For arrays of structs, where sizes count elements.</summary>
+    public static void av_fast_padded_malloc<T>(ref SPtr<T> p, ref uint size, ulong min) => av_fast_malloc(ref p, ref size, min);
+    public static void av_fast_padded_malloc<T>(ref SPtr<T> p, ref int size, ulong min) { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
     public static void av_fast_malloc<T>(ref SPtr<T> p, ref uint size, ulong min) { if (min <= size && !p.IsNull) return; size = (uint)min; p = SPtr<T>.Alloc((long)min); }
     public static void av_fast_malloc<T>(ref SPtr<T> p, ref int size, ulong min) { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
     public static void av_fast_mallocz<T>(ref SPtr<T> p, ref uint size, ulong min) => av_fast_malloc(ref p, ref size, min);

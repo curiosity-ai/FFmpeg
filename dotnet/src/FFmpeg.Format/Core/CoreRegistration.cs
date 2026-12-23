@@ -16,6 +16,7 @@ internal static partial class Registration
         FormatRegistry.Add(new MuxerInfo("null", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new NullMuxer(), NoFile: true));
         FormatRegistry.Add(new MuxerInfo("rawvideo", "yuv,rgb", CodecId.Rawvideo, CodecId.None, static () => new RawMuxer()));
         RawEsMuxer.Register();
+        RawVideoDemuxer.Register();
         FormatRegistry.Add(new MuxerInfo("data", "", CodecId.None, CodecId.None, static () => new RawMuxer()));
     }
 }

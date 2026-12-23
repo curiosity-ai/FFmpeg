@@ -107,7 +107,7 @@ public partial class FourXm : Dsp
             z12 = block[8 * 1 + i] - block[8 * 7 + i];
             tmp7 = z11 + z13;
             tmp11 = (int)((uint)(z11 - z13) * (uint)FIX_1_414213562) >> 16;
-            z5 = (int)((uint)(z10 + z12) * (uint)FIX_1_847759065) >> 16;
+            z5 = (int)((uint)(z10 + z12) * 121095u) >> 16;
             tmp10 = ((int)((uint)z12 * (uint)FIX_1_082392200) >> 16) - z5;
             tmp12 = ((int)((uint)z10 * 4294796042u) >> 16) + z5;
             tmp6 = tmp12 - tmp7;
@@ -138,7 +138,7 @@ public partial class FourXm : Dsp
             z12 = temp[1 + i] - temp[7 + i];
             tmp7 = z11 + z13;
             tmp11 = (int)((uint)(z11 - z13) * (uint)FIX_1_414213562) >> 16;
-            z5 = (int)((uint)(z10 + z12) * (uint)FIX_1_847759065) >> 16;
+            z5 = (int)((uint)(z10 + z12) * 121095u) >> 16;
             tmp10 = ((int)((uint)z12 * (uint)FIX_1_082392200) >> 16) - z5;
             tmp12 = ((int)((uint)z10 * 4294796042u) >> 16) + z5;
             tmp6 = tmp12 - tmp7;

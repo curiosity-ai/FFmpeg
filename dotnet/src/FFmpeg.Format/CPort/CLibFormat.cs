@@ -233,6 +233,16 @@ public abstract class CLibFormat : CLib
     }
 
     // ---- streams ----
+    public static int ff_raw_video_read_header(AVFormatContext s)
+    {
+        var st = avformat_new_stream(s, null);
+        st.codecpar.codec_type = 0;
+        st.codecpar.codec_id = s.Demuxer.Input.raw_codec_id;
+        ffstream(st).need_parsing = 5; // AVSTREAM_PARSE_FULL_RAW
+        st.avg_frame_rate = new(25, 1);
+        avpriv_set_pts_info(st, 64, 1, 1200000);
+        return 0;
+    }
     public static AVStream avformat_new_stream(AVFormatContext s, object? codec)
     {
         if (s.nb_streams >= s.max_streams) return null!;
@@ -390,12 +400,10 @@ public abstract class CLibFormat : CLib
     }
     public static PS8 av_basename(PS8 p) => Utf8(Path.GetFileName(Text(p)));
 
-    public static int av_get_bits_per_sample(int id) => AudioUtil.BitsPerSample((CodecId)id);
     public static int av_stricmp(string a, string b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
     public static int av_strcasecmp(PS8 a, PS8 b) => av_stricmp(Str(a), Str(b));
     public static int av_strcasecmp(PS8 a, string b) => av_stricmp(Str(a), b);
     public static int av_strncasecmp(PS8 a, string b, ulong n) { string x = Str(a); return av_stricmp(x.Length > (int)n ? x[..(int)n] : x, b.Length > (int)n ? b[..(int)n] : b); }
-    public static int strncmp(PS8 a, string b, ulong n) { string x = Str(a); return string.CompareOrdinal(x.Length > (int)n ? x[..(int)n] : x, b.Length > (int)n ? b[..(int)n] : b); }
     public static int strncmp(string a, PS8 b, ulong n) => strncmp(b, a, n);
     public static int strncmp(PU8 a, string b, ulong n) => strncmp(a.S8(), b, n);
     public static int strncmp(string a, PU8 b, ulong n) => strncmp(b.S8(), a, n);
@@ -516,6 +524,20 @@ public abstract class CLibFormat : CLib
     public static int sscanf(PS8 s, string f, PS8 a) { var r = Scan(Str(s), f); if (r.Count > 0) Put(a, r[0]); return r.Count; }
     public static int sscanf(PS8 s, string f, PS8 a, PS8 b) { var r = Scan(Str(s), f); if (r.Count > 0) Put(a, r[0]); if (r.Count > 1) Put(b, r[1]); return r.Count; }
 
+    /// <summary>%d with optional zero padding and width.</summary>
+    public static int snprintf(PS8 d, ulong n, string f, params ReadOnlySpan<long> v)
+    {
+        var b = new System.Text.StringBuilder();
+        for (int i = 0, k = 0; i < f.Length; i++)
+        {
+            if (f[i] != '%') { b.Append(f[i]); continue; }
+            int w = 0;
+            for (i++; char.IsAsciiDigit(f[i]); i++) w = w * 10 + f[i] - '0';
+            b.Append(v[k++].ToString("D" + w, System.Globalization.CultureInfo.InvariantCulture));
+        }
+        av_strlcpy(d, Utf8(b.ToString()), n);
+        return b.Length;
+    }
     public static int snprintf(PS8 d, ulong n, string f, double v)
     {
         string s = v.ToString("F6", System.Globalization.CultureInfo.InvariantCulture);

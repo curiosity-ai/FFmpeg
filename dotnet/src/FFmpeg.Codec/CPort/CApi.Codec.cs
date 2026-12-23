@@ -99,7 +99,7 @@ public sealed class AVFrame : ICStruct
     public SPtr<PU8> data = SPtr<PU8>.New(8), extended_data;
     public PS32 linesize = PS32.New(8);
     public RefBuffer?[] Buffers = new RefBuffer?[8];
-    public int width, height, nb_samples, format, pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location, alpha_mode;
+    public int width, height, nb_samples, format, pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location, alpha_mode, decode_error_flags;
     public ulong crop_top, crop_bottom, crop_left, crop_right;
     public AVRational sample_aspect_ratio, time_base;
     public long pts, pkt_dts, best_effort_timestamp, duration;
