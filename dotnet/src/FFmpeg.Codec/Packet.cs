@@ -136,6 +136,20 @@ public sealed class Packet : IDisposable
         return null;
     }
 
+    /// <summary>av_packet_pack_dictionary.</summary>
+    public static byte[] PackDictionary(Dictionary<string, string> d)
+    {
+        using var ms = new MemoryStream();
+        foreach (var (k, v) in d)
+        {
+            ms.Write(Utf8Text.Encode(k));
+            ms.WriteByte(0);
+            ms.Write(Utf8Text.Encode(v));
+            ms.WriteByte(0);
+        }
+        return ms.ToArray();
+    }
+
     /// <summary>av_packet_unpack_dictionary: pairs of zero terminated strings.</summary>
     public static Dictionary<string, string> UnpackDictionary(ReadOnlySpan<byte> d)
     {

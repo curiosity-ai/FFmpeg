@@ -11,5 +11,5 @@ internal static partial class KnownOptions
         "segment_frames segment_wrap segment_list_entry_prefix segment_start_number segment_wrap_number strftime increment_tc break_non_keyframes " +
         "individual_header_trailer write_header_trailer reset_timestamps initial_offset write_empty_segments use_fifo fifo_options attempt_recovery " +
         "drop_pkts_on_overflow fifo_format format_opts max_recovery_attempts queue_size recovery_wait_streamtime recovery_wait_time recover_any_error " +
-        "restart_with_keyframe timeshift chunk_start_index header audio_chunk_duration method").Split(' ')];
+        "restart_with_keyframe timeshift chunk_start_index header audio_chunk_duration method safe auto_convert segment_time_metadata chapter_per_file").Split(' ')];
 }

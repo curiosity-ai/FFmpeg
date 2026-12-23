@@ -8,6 +8,7 @@ internal static partial class Registration
     static partial void RegisterSegmenting()
     {
         FormatRegistry.Add(new DemuxerInfo("ffmetadata", "", FFMetadataDemuxer.Probe, static () => new FFMetadataDemuxer()));
+        FormatRegistry.Add(new DemuxerInfo("concat", "", ConcatDemuxer.Probe, static () => new ConcatDemuxer()));
         FormatRegistry.Add(new MuxerInfo("ffmetadata", "ffmeta", CodecId.None, CodecId.None, static () => new FFMetadataMuxer(), NoStreams: true));
         FormatRegistry.Add(new MuxerInfo("segment", "", CodecId.None, CodecId.None, static () => new SegmentMuxer(), NoFile: true));
         FormatRegistry.Add(new MuxerInfo("stream_segment,ssegment", "", CodecId.None, CodecId.None, static () => new SegmentMuxer(), NoFile: true));

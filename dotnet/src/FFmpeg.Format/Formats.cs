@@ -102,6 +102,9 @@ public abstract partial class Demuxer : IDisposable
     /// <summary>True until avformat_find_stream_info is done: streams still have AVDISCARD_DEFAULT (ffmpeg then sets AVDISCARD_NONE), which drops empty packets.</summary>
     protected internal bool Probing { get; internal set; }
 
+    /// <summary>ReadPacket returned false because of an error other than the end of the file; demuxers that read several files stop then.</summary>
+    protected internal bool EndedWithError;
+
     protected MediaStream NewStream()
     {
         var st = new MediaStream(Streams.Count);

@@ -168,6 +168,7 @@ internal sealed class GxfDemuxer : Demuxer
             if (!PacketHeader(out var type, out int len))
             {
                 if (!IO.Eof) Log.Error("GXF: sync lost");
+                EndedWithError = true; // also at the end of the file, as in C
                 return false;
             }
             if (type == GxfPacket.Flt)
