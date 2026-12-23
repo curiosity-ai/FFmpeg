@@ -7,6 +7,7 @@ namespace FFmpeg.Format.Core;
 
 public abstract class FrameHashBase : Muxer
 {
+    public override bool TsNonStrict => true;
     protected static string TypeName(MediaType t) => t switch
     {
         MediaType.Video => "video", MediaType.Audio => "audio", MediaType.Data => "data",

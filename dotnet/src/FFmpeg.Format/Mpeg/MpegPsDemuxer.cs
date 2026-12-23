@@ -16,7 +16,7 @@ internal sealed class MpegPsDemuxer : Demuxer
     private int _sofdec;
     private bool _dvd, _cctv, _rawAc3;
 
-    public override DemuxerFlags Flags => DemuxerFlags.NoHeader;
+    public override DemuxerFlags Flags => DemuxerFlags.NoHeader | DemuxerFlags.TsDiscont;
     protected override bool HasReadTimestamp => true;
 
     // ---------------------------------------------------------------- probing

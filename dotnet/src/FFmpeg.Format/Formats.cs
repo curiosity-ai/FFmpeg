@@ -46,7 +46,7 @@ public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8, Pr
 
 /// <summary>AVFMT_* input flags and AVFMTCTX_NOHEADER, with the C meaning.</summary>
 [Flags]
-public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64 }
+public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64, TsDiscont = 128 }
 
 /// <summary>AVChapter.</summary>
 public sealed class Chapter
@@ -133,6 +133,8 @@ public abstract class Muxer : IDisposable
     }
 
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
+    /// <summary>AVFMT_TS_NONSTRICT: equal decoding times of consecutive packets are allowed.</summary>
+    public virtual bool TsNonStrict => false;
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
     public abstract void WritePacket(Packet pkt);

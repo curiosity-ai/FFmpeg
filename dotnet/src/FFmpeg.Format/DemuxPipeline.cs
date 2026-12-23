@@ -708,8 +708,9 @@ public abstract partial class Demuxer
         foreach (var st in Streams) if (st.State.NeedContextUpdate) UpdateContext(st, false);
     }
 
-    private static void CreateParser(MediaStream st)
+    private void CreateParser(MediaStream st)
     {
+        if (Options.TryGetValue("fflags", out var fflags) && fflags.Contains("noparse")) return; // AVFMT_FLAG_NOPARSE
         var sti = st.State;
         sti.ParseSkipFiltered = false;
         if (ParserRegistry.Create(st.Par.CodecId) is { } p)

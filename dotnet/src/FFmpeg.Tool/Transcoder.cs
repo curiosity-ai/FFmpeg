@@ -20,6 +20,7 @@ internal static class Transcoder
         public readonly Queue<Packet> Pending = new();
         /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
         public bool TsUnreliable;
+        public InputTimestamps? Times;
         private long _lastPts = FFConst.NoPts, _lastDuration;
 
         /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
@@ -58,6 +59,8 @@ internal static class Transcoder
         foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
         if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
         bool header = false;
+        MuxQueue? queue = null;
+        var clock = new InputClock(demux);
         using var pkt = new Packet();
         using var frame = new Frame();
 
@@ -100,6 +103,7 @@ internal static class Transcoder
                 t.Out = st;
             }
             mux.WriteHeader();
+            queue = new MuxQueue(mux);
             header = true;
             // flush packets queued while waiting for the other streams, in dts order
             while (true)
@@ -118,7 +122,7 @@ internal static class Transcoder
             p.StreamIndex = t.Out!.Index;
             if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
             p.TimeBase = t.Out.TimeBase;
-            mux.WritePacket(p);
+            queue!.Write(p);
         }
 
         void Write(Track t, Packet p)
@@ -170,10 +174,10 @@ internal static class Transcoder
         {
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }
-            pkt.TimeBase = t.In.TimeBase;
+            (t.Times ??= new(clock, t.In)).Process(pkt);
             if (t.Decoder is null)
             {
-                if (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames) Write(t, pkt);
+                if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
                 pkt.Unref();
                 continue;
             }
@@ -199,7 +203,9 @@ internal static class Transcoder
             DrainEncoder(t);
         }
         TryHeader(true);
+        queue?.Flush();
         mux.WriteTrailer();
+        queue?.Dispose();
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;

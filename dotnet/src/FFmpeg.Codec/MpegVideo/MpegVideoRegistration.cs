@@ -15,5 +15,6 @@ internal static partial class Registration
     {
         ParserRegistry.Add(CodecId.Mpeg1video, static () => new MpegVideoParser());
         ParserRegistry.Add(CodecId.Mpeg2video, static () => new MpegVideoParser());
+        ParserRegistry.Add(CodecId.Dvd_subtitle, static () => new DvdSubParser());
     }
 }

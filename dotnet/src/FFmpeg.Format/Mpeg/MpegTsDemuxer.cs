@@ -69,7 +69,7 @@ internal sealed partial class MpegTsDemuxer : Demuxer
     /// <summary>The packet to fill; null while reading the header.</summary>
     private Packet? _pkt;
 
-    public override DemuxerFlags Flags => _noHeader ? DemuxerFlags.NoHeader | DemuxerFlags.PreferCodecFrameRate : DemuxerFlags.PreferCodecFrameRate;
+    public override DemuxerFlags Flags => (_noHeader ? DemuxerFlags.NoHeader : 0) | DemuxerFlags.PreferCodecFrameRate | DemuxerFlags.TsDiscont;
     protected override bool HasReadTimestamp => true;
 
     // ---------------------------------------------------------------- probing
