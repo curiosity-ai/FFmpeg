@@ -16,6 +16,7 @@ internal static partial class Registration
         FormatRegistry.Add(new MuxerInfo("tee", "", CodecId.None, CodecId.None, static () => new TeeMuxer(), NoFile: true));
         FormatRegistry.Add(new MuxerInfo("fifo", "", CodecId.None, CodecId.None, static () => new FifoMuxer(), NoFile: true));
         FormatRegistry.Add(new MuxerInfo("webm_chunk", "chk", CodecId.None, CodecId.None, static () => new WebmChunkMuxer(), NoFile: true));
+        FormatRegistry.Add(new MuxerInfo("dash", "mpd", CodecId.H264, CodecId.Aac, static () => new DashMuxer(), NoFile: true));
         FormatRegistry.Add(new MuxerInfo("hls", "m3u8", CodecId.H264, CodecId.Aac, static () => new HlsMuxer(), NoFile: true, SubtitleCodec: CodecId.Webvtt));
         FormatRegistry.Add(new MuxerInfo("mkvtimestamp_v2", "", CodecId.Rawvideo, CodecId.None, static () => new MkvTimestampMuxer()));
         FormatRegistry.Add(new MuxerInfo("uncodedframecrc", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new UncodedFrameCrcMuxer()));
