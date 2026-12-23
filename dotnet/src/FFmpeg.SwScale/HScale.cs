@@ -22,7 +22,7 @@ internal sealed class HFilter
     private readonly int _maskBlocks;
     // 4 taps and 12 or more: per block of 8 outputs, one shuffle and for every pair of taps the 16 coefficients
     private readonly short[]? _columns;
-    private readonly byte[] _wordMasks = [], _masks4 = [];
+    private readonly byte[] _wordMasks = [];
     private readonly int _wordBlocks;
     // leading outputs that use only the first two of 4 taps (bilinear)
     private readonly int _twoTaps;
@@ -110,10 +110,6 @@ internal sealed class HFilter
                 {
                     while (_closeWordBlocks < _wordBlocks && CloseWords(_wordMasks.AsSpan(_closeWordBlocks * 32, 32))) _closeWordBlocks++;
                     while (_twoTaps < dstW && f.Coeffs[_twoTaps * 4 + 2] == 0 && f.Coeffs[_twoTaps * 4 + 3] == 0) _twoTaps++;
-                    // all 4 taps of four outputs come from one load: the masks of taps 2 and 3 follow those of 0 and 1
-                    _masks4 = new byte[masks.Length * 2];
-                    for (int i = 0; i < masks.Length; i++) _masks4[(i & ~31) * 2 + (i & 31)] = masks[i];
-                    for (int i = 0; i < masks.Length; i++) _masks4[(i & ~31) * 2 + 32 + (i & 31)] = (byte)(masks[i] == 0x80 ? 0x80 : masks[i] + 2);
                 }
                 if (Avx512Vbmi.IsSupported) _wide = BuildWide(f, srcW, dstW / 16, out _wideIndex, out _wideBlocks, out _wideWordBlocks);
             }
@@ -347,30 +343,44 @@ internal sealed class HFilter
         }
     }
 
+    private readonly struct Two;
+    private readonly struct Four;
+
     /// <summary>KernelColumns for 4 taps and 15-bit output, 16 outputs per iteration.</summary>
     private int KernelColumns4(ReadOnlySpan<byte> src, Span<short> dst)
     {
-        ReadOnlySpan<int> pos = F.Pos.AsSpan(0, Math.Min(_blocks, _maskBlocks) * 8 & ~15);
-        ReadOnlySpan<byte> masks = _masks4;
-        ReadOnlySpan<short> co = _columns;
-        int i = 0, twoTaps = _twoTaps;
-        for (; pos.Length >= 16; pos = pos.Slice(16), i += 16)
+        int w = Math.Min(_blocks, _maskBlocks) * 8 & ~15, two = Math.Min(w, _twoTaps & ~15);
+        Columns4<Two>(src, dst, 0, two);
+        Columns4<Four>(src, dst, two, w);
+        return w;
+    }
+
+    private void Columns4<TTaps>(ReadOnlySpan<byte> src, Span<short> dst, int first, int end) where TTaps : struct
+    {
+        // every span shrinks: with indices the loop runs out of registers
+        ReadOnlySpan<int> pos = F.Pos.AsSpan(first, end - first);
+        ReadOnlySpan<byte> masks = _masks.AsSpan(first * 4);
+        ReadOnlySpan<short> co = _columns.AsSpan(first * 4);
+        dst = dst[first..];
+        while (pos.Length >= 16 && masks.Length >= 64 && co.Length >= 64 && dst.Length >= 16)
         {
-            var m = masks.Slice(i * 8, 128);
-            var c = co.Slice(i * 4, 64);
-            bool two = i + 16 <= twoTaps;
-            var a = Four(src.Slice(pos[0], 16), src.Slice(pos[4], 16), m, c, two);
-            var b = Four(src.Slice(pos[8], 16), src.Slice(pos[12], 16), m.Slice(64), c.Slice(32), two);
-            Avx2.Permute4x64(Avx2.PackSignedSaturate(a, b).AsInt64(), 0xD8).AsInt16().CopyTo(dst.Slice(i));
+            var a = Sum(src.Slice(pos[0], 16), src.Slice(pos[4], 16), Vector256.Create(masks), co);
+            var b = Sum(src.Slice(pos[8], 16), src.Slice(pos[12], 16), Vector256.Create(masks[32..]), co[32..]);
+            Avx2.Permute4x64(Avx2.PackSignedSaturate(a, b).AsInt64(), 0xD8).AsInt16().CopyTo(dst);
+            pos = pos[16..];
+            masks = masks[64..];
+            co = co[64..];
+            dst = dst[16..];
         }
-        return i;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector256<int> Four(ReadOnlySpan<byte> lo, ReadOnlySpan<byte> hi, ReadOnlySpan<byte> m, ReadOnlySpan<short> c, bool two)
+        static Vector256<int> Sum(ReadOnlySpan<byte> lo, ReadOnlySpan<byte> hi, Vector256<byte> mask, ReadOnlySpan<short> c)
         {
             var v = Vector256.Create(Vector128.Create(lo), Vector128.Create(hi));
-            var sum = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create(m)).AsInt16(), Vector256.Create(c));
-            if (!two) sum += Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create(m.Slice(32))).AsInt16(), Vector256.Create(c.Slice(16)));
+            var sum = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, mask).AsInt16(), Vector256.Create(c));
+            // the masks of taps 2 and 3 follow by addition; the zeroing bytes stay above 0x7F
+            if (typeof(TTaps) == typeof(Four))
+                sum += Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, mask + Vector256.Create((byte)2)).AsInt16(), Vector256.Create(c[16..]));
             return sum >> 7;
         }
     }
