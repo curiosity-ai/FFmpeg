@@ -55,12 +55,20 @@ public class MiscAudioTests
     [InlineData("dolby_e/16-11")]
     [InlineData("xma2/xma2-multistream-tail.xma")]
     [InlineData("vp7/potter-40.vp7")]
+    [InlineData("CSCD/sample_video.avi")] // MP3 with truncated packets
     public void Float(string path) => VorbisTests.Same(Reference.Fate(path));
 
     [Theory]
     [InlineData("s302m/s302_20bits_DolbyE_16bits.ts")]
     [InlineData("s302m/s302_24bits_DolbyE_20bits.ts")]
     public void S302m(string path) => AssertSame(Reference.Fate(path), "-map 0:a:0 -f framecrc", "-non_pcm_mode copy");
+
+    [Fact]
+    public void S302mDolbyE() => VorbisTests.Same(Reference.Fate("s302m/s302_24bits_DolbyE_20bits.ts"));
+
+    /// <summary>MP3 with random byte errors: the bit reservoir has to go wrong in the same way.</summary>
+    [Fact]
+    public void Mp3Noise() => VorbisTests.Same(Media("misc-noise.mkv", $"-i {Media("misc-joint.mp3", $"-i {Pcm(44100)} -c:a libmp3lame -b:a 128k", systemFFmpeg: true)} -c copy -bsf:a noise=amount=2000"));
 
     [Theory]
     [InlineData("VOXi", 8, 1, 8000)]
