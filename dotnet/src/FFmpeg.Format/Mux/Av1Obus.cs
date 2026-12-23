@@ -81,8 +81,47 @@ internal static class Av1Obus
         }
     }
 
-    /// <summary>parse_sequence_header and the first four bytes of the record.</summary>
+    /// <summary>AV1SequenceParameters.</summary>
+    internal struct SequenceInfo
+    {
+        public int Profile, Level, Tier, BitDepth, SubX, SubY, Position, Primaries, Transfer, Matrix;
+        public bool Mono, HasColor, FullRange;
+    }
+
+    /// <summary>ff_av1_parse_seq_header: from units or a configuration record.</summary>
+    public static SequenceInfo Sequence(ReadOnlySpan<byte> d)
+    {
+        bool record = !d.IsEmpty && (d[0] & 0x80) != 0;
+        SequenceInfo q = default;
+        if (record)
+        {
+            if ((d[0] & 0x7f) != 1 || d.Length < 4) throw FFmpegException.InvalidData("invalid AV1 configuration record");
+            q = new()
+            {
+                Profile = d[1] >> 5, Level = d[1] & 31, Tier = d[2] >> 7, BitDepth = 8 + (d[2] >> 5 & 2) + (d[2] >> 4 & 2), Mono = (d[2] & 0x10) != 0,
+                SubX = d[2] >> 3 & 1, SubY = d[2] >> 2 & 1, Position = d[2] & 3, Primaries = 2, Transfer = 2, Matrix = 2,
+            };
+            d = d[4..];
+        }
+        while (!d.IsEmpty)
+        {
+            int len = ParseHeader(d, out int type, out int start);
+            if (len < 0 || type == 1 && len == start) throw FFmpegException.InvalidData("invalid AV1 extradata");
+            if (type == 1) return ParseSequence(d[start..len]);
+            d = d[len..];
+        }
+        return record ? q : throw FFmpegException.InvalidData("AV1 sequence header missing");
+    }
+
+    /// <summary>The first four bytes of the record.</summary>
     private static byte[] Configuration(ReadOnlySpan<byte> d)
+    {
+        var q = ParseSequence(d);
+        return [0x81, (byte)(q.Profile << 5 | q.Level), (byte)(q.Tier << 7 | (q.BitDepth > 8 ? 0x40 : 0) | (q.BitDepth > 10 ? 0x20 : 0) | (q.Mono ? 0x10 : 0) | q.SubX << 3 | q.SubY << 2 | q.Position), 0];
+    }
+
+    /// <summary>parse_sequence_header.</summary>
+    private static SequenceInfo ParseSequence(ReadOnlySpan<byte> d)
     {
         var br = new BitReader(d);
         int profile = (int)br.Read(3), level = 0, tier = 0;
@@ -135,12 +174,13 @@ internal static class Av1Obus
         // parse_color_config
         bool high = br.ReadBit(), twelve = profile == 2 && high && br.ReadBit(), mono = profile != 1 && br.ReadBit();
         int pri = 2, trc = 2, mat = 2, sx = 1, sy = 1, pos = 0;
-        if (br.ReadBit()) (pri, trc, mat) = ((int)br.Read(8), (int)br.Read(8), (int)br.Read(8));
-        if (mono) br.Skip(1);
+        bool described = br.ReadBit(), full = false;
+        if (described) (pri, trc, mat) = ((int)br.Read(8), (int)br.Read(8), (int)br.Read(8));
+        if (mono) full = br.ReadBit();
         else if (pri == 1 && trc == 13 && mat == 0) sx = sy = 0;
         else
         {
-            br.Skip(1);
+            full = br.ReadBit();
             if (profile == 1) sx = sy = 0;
             else if (profile != 0)
             {
@@ -153,6 +193,10 @@ internal static class Av1Obus
             }
             if (sx != 0 && sy != 0) pos = (int)br.Read(2);
         }
-        return [0x81, (byte)(profile << 5 | level), (byte)(tier << 7 | (high ? 0x40 : 0) | (twelve ? 0x20 : 0) | (mono ? 0x10 : 0) | sx << 3 | sy << 2 | pos), 0];
+        return new()
+        {
+            Profile = profile, Level = level, Tier = tier, BitDepth = twelve ? 12 : high ? 10 : 8, SubX = sx, SubY = sy, Position = pos, Primaries = pri, Transfer = trc, Matrix = mat,
+            Mono = mono, HasColor = described, FullRange = full,
+        };
     }
 }

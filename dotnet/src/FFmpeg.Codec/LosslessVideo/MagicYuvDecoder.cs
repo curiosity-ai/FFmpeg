@@ -1,12 +1,13 @@
 // Port of libavcodec/magicyuv.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.LosslessVideo;
 
 /// <summary>MagicYUV decoder (version 7 bitstreams).</summary>
-public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decoder(par, o)
+public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decoder(par, o), ISliceWork
 {
     private const int PredLeft = 1, PredGradient = 2, PredMedian = 3;
 
@@ -20,6 +21,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
     private readonly int[][] _pairs = [new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits]];
     private readonly byte[] _len = new byte[1 << 14];
     private readonly Work?[] _work = new Work?[Math.Max(1, o.Threads)];
+    private readonly SliceThreads _threads = new(o.Threads);
     private (int Start, int Size)[] _slices = [];
     private PixFmtDescriptor _desc = null!;
     private int _bps, _planes, _nbSlices, _sliceHeight, _width, _height;
@@ -99,9 +101,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
             throw;
         }
         (_pkt, _frame) = (pkt, f);
-        if (_work.Length > 1 && _nbSlices > 1) DecodeParallel();
-        else
-            for (int j = 0; j < _nbSlices; j++) DecodeSlice(j, _work[0] ??= new());
+        _threads.Execute(this, _nbSlices);
         _pkt = null!;
         _frame = null!;
 
@@ -119,13 +119,12 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
         Output(f);
     }
 
-    private void DecodeParallel()
+    void ISliceWork.RunSlice(int index, int thread) => DecodeSlice(index, _work[thread] ??= new());
+
+    protected override void Dispose(bool disposing)
     {
-        int n = _work.Length;
-        Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = n }, t =>
-        {
-            for (int j = _nbSlices * t / n; j < _nbSlices * (t + 1) / n; j++) DecodeSlice(j, _work[t] ??= new());
-        });
+        _threads.Dispose();
+        base.Dispose(disposing);
     }
 
     private static uint U32(ReadOnlySpan<byte> d, int pos) => BinaryPrimitives.ReadUInt32LittleEndian(d[pos..]);

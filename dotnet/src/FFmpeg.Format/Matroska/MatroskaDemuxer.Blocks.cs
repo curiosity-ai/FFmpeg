@@ -15,6 +15,7 @@ internal sealed partial class MatroskaDemuxer
 
     public override bool ReadPacket(Packet pkt)
     {
+        if (Manifest) return false;
         while (!_queue.TryGet(pkt))
         {
             if (_done) return false;

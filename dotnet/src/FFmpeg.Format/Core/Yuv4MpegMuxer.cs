@@ -9,6 +9,8 @@ namespace FFmpeg.Format.Core;
 /// <summary>YUV4MPEG2 pipe format; takes rawvideo packets (the C tool passes the same picture as a wrapped AVFrame).</summary>
 public sealed class Yuv4MpegMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private static string? ColorSpace(CodecParameters p) => p.PixelFormat switch
     {
         Gray => " Cmono", Gray9le => " Cmono9", Gray10le => " Cmono10", Gray12le => " Cmono12", Gray16le => " Cmono16",

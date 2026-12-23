@@ -384,7 +384,7 @@ internal sealed partial class H264Slice
             if (_mbSkipRun == -1)
             {
                 uint run = Gb.UeLong();
-                if (run > (uint)_h.MbNum) return false;
+                if (run > (uint)(_mbWidth * _mbHeight)) return false;
                 _mbSkipRun = (int)run;
             }
             if (_mbSkipRun-- != 0)

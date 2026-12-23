@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using FFmpeg.Codec.Images;
 using FFmpeg.Codec.MpegVideo;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Vpx;
@@ -17,6 +18,14 @@ internal sealed partial class Vp8Decoder : Decoder
         public readonly Frame Frame = new();
         public byte[] SegMap = [];
         public bool InUse;
+        /// <summary>Finished lines, if frame threads are used.</summary>
+        public readonly RowProgress Progress = new();
+        private int _holds;
+
+        public bool Held => Volatile.Read(ref _holds) != 0;
+        /// <summary>A job needs the picture.</summary>
+        public void AddHold() => Interlocked.Increment(ref _holds);
+        public void ReleaseHold() => Interlocked.Decrement(ref _holds);
 
         public void Release()
         {
@@ -63,7 +72,7 @@ internal sealed partial class Vp8Decoder : Decoder
     private readonly bool _webp;
     /// <summary>Format of new pictures: YUV 4:2:0, with an alpha plane that is left uninitialised for WebP.</summary>
     public PixelFormat OutputFormat = PixelFormat.Yuv420p;
-    private readonly Picture[] _pictures = [new(), new(), new(), new(), new()];
+    private readonly List<Picture> _pictures = [new(), new(), new(), new(), new()];
     private readonly Picture?[] _ref = new Picture?[4], _next = new Picture?[4];
     private Picture _cur;
     private Picture? _prev;
@@ -84,7 +93,7 @@ internal sealed partial class Vp8Decoder : Decoder
 
     private Probs _prob = new(), _savedProb = new();
     private VpxRac _c;
-    private readonly VpxRacBuffer _racBuffer = new();
+    private VpxRacBuffer _racBuffer = new();
     private readonly VpxRac[] _partitions = new VpxRac[8];
     private int _numPartitions;
     private bool _updateLast, _updateProbabilities, _colorspace, _fullRange;
@@ -101,6 +110,7 @@ internal sealed partial class Vp8Decoder : Decoder
         _cur = _pictures[0];
         if (!webp) Par.PixelFormat = PixelFormat.Yuv420p;
         Zigzag.CopyTo(_prob.Scan);
+        if (!vp7 && !webp && options.FrameThreads && options.Threads > 1) StartJobs(options.Threads);
     }
 
     /// <summary>The colour range signalled by the last key frame.</summary>
@@ -120,6 +130,7 @@ internal sealed partial class Vp8Decoder : Decoder
 
     protected override void Dispose(bool disposing)
     {
+        if (disposing) WaitForJobs();
         ReleaseAll();
         base.Dispose(disposing);
     }
@@ -127,12 +138,14 @@ internal sealed partial class Vp8Decoder : Decoder
     private Picture FindFreePicture()
     {
         foreach (var p in _pictures)
-            if (p != _ref[FrameCurrent] && p != _ref[FramePrevious] && p != _ref[FrameGolden] && p != _ref[FrameAltref])
+            if (!p.Held && p != _ref[FrameCurrent] && p != _ref[FramePrevious] && p != _ref[FrameGolden] && p != _ref[FrameAltref])
             {
                 p.Release();
                 return p;
             }
-        throw new InvalidOperationException("ran out of free frames");
+        var added = new Picture();
+        _pictures.Add(added);
+        return added;
     }
 
     private void AllocPicture(Picture p)
@@ -143,12 +156,14 @@ internal sealed partial class Vp8Decoder : Decoder
         int n = _mbWidth * _mbHeight;
         if (p.SegMap.Length != n) p.SegMap = new byte[n]; else Array.Clear(p.SegMap);
         p.InUse = true;
+        p.Progress.Reset();
     }
 
     private void UpdateDimensions(int width, int height)
     {
         if (width != Par.Width || height != Par.Height || _haveBuffers && ((width + 15) / 16 != _mbWidth || (height + 15) / 16 != _mbHeight))
         {
+            WaitForJobs();
             ReleaseAll();
             _haveBuffers = false;
             Par.Width = Par.Height = 0;
@@ -494,7 +509,7 @@ internal sealed partial class Vp8Decoder : Decoder
         _prev = _ref[FrameCurrent];
         _deblock = _filterLevel != 0;
         foreach (var p in _pictures)
-            if (p.InUse && p != _prev && p != _ref[FramePrevious] && p != _ref[FrameGolden] && p != _ref[FrameAltref]) p.Release();
+            if (p.InUse && !p.Held && p != _prev && p != _ref[FramePrevious] && p != _ref[FrameGolden] && p != _ref[FrameAltref]) p.Release();
         if (!_colorspace) Par.ColorSpace = 5; // AVCOL_SPC_BT470BG
         Par.ColorRange = CodedRange;
         if (!_keyframe && (_ref[FramePrevious] is null || _ref[FrameGolden] is null || _ref[FrameAltref] is null))
@@ -513,7 +528,15 @@ internal sealed partial class Vp8Decoder : Decoder
         _next[FrameCurrent] = _cur;
 
         // a truncated picture is still shown, only a VP7 mode partition error is reported
-        DecodeMacroblocks();
+        if (_jobs is null) DecodeMacroblocks();
+        else
+        {
+            // as many packets are in flight as there are jobs, so the next one in turn has ended
+            var job = _jobs[_nextJob];
+            _nextJob = (_nextJob + 1) % _jobs.Length;
+            job.Prepare();
+            SubmitJob(job);
+        }
         _next.CopyTo(_ref, 0);
         if (!_updateProbabilities) (_prob, _savedProb) = (_savedProb, _prob);
         return _invisible ? null : f;

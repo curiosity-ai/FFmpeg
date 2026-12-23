@@ -222,6 +222,8 @@ public sealed class AiffDemuxer : PcmDemuxerBase
 
 public sealed class AiffMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private long _frames, _ssnd;
     private int _audio;
 

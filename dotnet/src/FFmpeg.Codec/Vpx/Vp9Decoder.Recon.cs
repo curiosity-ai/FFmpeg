@@ -28,12 +28,14 @@ internal sealed partial class Vp9Decoder
     private const int EmuStride = 320;
     private readonly byte[] _emu = new byte[EmuStride * 144 + 64];
 
-    private void SetupReferences()
+    private void SetupPlanes(Picture? r0, Picture? r1, Picture? r2)
     {
-        if (_intraFrame) return;
+        var cur = _cur!.Frame;
+        for (int p = 0; p < 3; p++) (_buf[p], _origin[p], _stride[p]) = (cur.Planes[p].Buffer!.Array, cur.Planes[p].Offset, cur.Planes[p].Stride);
+        if (r0 is null) return;
         for (int i = 0; i < 3; i++)
         {
-            var f = _refs[_h.RefIdx[i]]!.Frame;
+            var f = (i == 0 ? r0 : i == 1 ? r1 : r2)!.Frame;
             for (int p = 0; p < 3; p++)
             {
                 ref var r = ref _refPlane[i * 3 + p];
@@ -80,10 +82,22 @@ internal sealed partial class Vp9Decoder
             }
         }
 
+        if (_work is null) ReconstructBlock<P>(hasCoeffs);
+        else
+        {
+            if (!_isIntra && HasInvalidScale) _badReference = true;
+            StoreBlock(hasCoeffs);
+        }
+    }
+
+    private bool HasInvalidScale => _scaleX[_ref0] == InvalidScale || _comp && _scaleX[_ref1] == InvalidScale;
+
+    private void ReconstructBlock<P>(bool hasCoeffs) where P : struct, IPixel
+    {
         if (_isIntra) IntraRecon<P>(hasCoeffs);
         else
         {
-            if (_scaleX[_ref0] == InvalidScale || _comp && _scaleX[_ref1] == InvalidScale)
+            if (HasInvalidScale)
             {
                 _badReference = true;
                 if (hasCoeffs) DropCoeffs();
@@ -107,8 +121,8 @@ internal sealed partial class Vp9Decoder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void AddTransform<P>(int plane, int tx, int type, byte[] a, int d, int stride, int n) where P : struct, IPixel
     {
-        int e = _eob[plane][n];
-        if (e != 0) _itxfm.Add<P>(_h.Lossless ? 4 : tx, tx == 3 ? 0 : type, a, d, stride, _coef[plane], 16 * n, e & ~LargeFlag, e < LargeFlag);
+        int at = _coefBase[plane], e = _eob[plane][(at >> 4) + n];
+        if (e != 0) _itxfm.Add<P>(_h.Lossless ? 4 : tx, tx == 3 ? 0 : type, a, d, stride, _coef[plane], at + 16 * n, e & ~LargeFlag, e < LargeFlag);
     }
 
     private void AddResidual<P>() where P : struct, IPixel
@@ -345,6 +359,7 @@ internal sealed partial class Vp9Decoder
         y += my >> 4;
         mx &= 15;
         my &= 15;
+        if (_awaited is not null) AwaitReference(rf, y + bh + 5, ssV);
         var src = r.Buf;
         int s = r.Origin + y * r.Stride + x * P.Size, stride = r.Stride;
         int hx = mx != 0 ? 1 : 0, hy = my != 0 ? 1 : 0;
@@ -370,6 +385,7 @@ internal sealed partial class Vp9Decoder
         mx &= 15;
         my &= 15;
         int lastX = (bw - 1) * stepX + mx >> 4, lastY = (bh - 1) * stepY + my >> 4;
+        if (_awaited is not null) AwaitReference(rf, y + lastY + 6, ssV);
         var src = r.Buf;
         int s = r.Origin + y * r.Stride + x * P.Size, stride = r.Stride;
         if (x < 3 || y < 3 || x + 4 >= r.W - lastX || y + 5 >= r.H - lastY)

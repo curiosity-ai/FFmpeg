@@ -1,5 +1,4 @@
 // Ports of libavformat/framehash.c, framecrcenc.c, hashenc.c, crcenc.c, rawenc.c and nullenc.c (LGPL-2.1-or-later).
-using System.Security.Cryptography;
 using FFmpeg.Codec;
 using FFmpeg.Util;
 
@@ -51,7 +50,7 @@ public sealed class FrameCrcMuxer : FrameHashBase
     public override void WriteHeader()
     {
         foreach (var st in Streams)
-            if (st.Par.ExtraData.Length > 0)
+            if (st.Par.HasExtraData)
                 IO.WriteUtf8($"#extradata {st.Index}: {st.Par.ExtraData.Length,8}, 0x{Adler32.Update(0, st.Par.ExtraData):x8}\n");
         WriteStreamHeaders();
     }
@@ -73,51 +72,98 @@ public sealed class FrameCrcMuxer : FrameHashBase
     }
 }
 
-public sealed class FrameHashMuxer(string hash) : FrameHashBase
+/// <summary>hashenc.c: "framehash", "streamhash" and "hash" with SHA256, "framemd5" and "md5" with MD5.</summary>
+public abstract class HashBase(string defaultHash) : FrameHashBase
 {
-    private readonly IncrementalHash _h = CreateHash(hash);
+    private protected HashContext Context = null!;
+    private protected int Version = 2;
+    private protected string HashName = "";
 
-    internal static IncrementalHash CreateHash(string name) => IncrementalHash.CreateHash(name switch
+    private protected void Init()
     {
-        "MD5" => HashAlgorithmName.MD5, "SHA160" => HashAlgorithmName.SHA1, "SHA256" => HashAlgorithmName.SHA256, "SHA512" => HashAlgorithmName.SHA512,
-        _ => throw FFmpegException.NotSupported($"hash {name}"),
-    });
-
-    private string Hash(ReadOnlySpan<byte> d)
-    {
-        Span<byte> r = stackalloc byte[64];
-        _h.AppendData(d);
-        return Convert.ToHexStringLower(r[.._h.GetHashAndReset(r)]);
+        Context = new(HashName = Options.GetValueOrDefault("hash", defaultHash));
+        if ((Version = Options.GetInt("format_version", 2)) is < 1 or > 2) throw FFmpegException.InvalidArgument("format_version must be 1 or 2");
     }
 
+    private protected string Hash(ReadOnlySpan<byte> d)
+    {
+        Context.Update(d);
+        return Context.FinalHex();
+    }
+
+    private protected void WriteFormat(string what)
+    {
+        IO.WriteUtf8($"#format: {what} checksums\n#version: {Version}\n#hash: {Context.Name}\n");
+        foreach (var st in Streams)
+            if (st.Par.HasExtraData) IO.WriteUtf8($"#extradata {st.Index}, {st.Par.ExtraData.Length,31}, {Hash(st.Par.ExtraData)}\n");
+        WriteStreamHeaders();
+    }
+
+    private protected void WriteSideData(List<SideData>? sd)
+    {
+        if (sd is not { Count: > 0 }) return;
+        IO.WriteUtf8($", S={sd.Count}");
+        foreach (var s in sd) IO.WriteUtf8($", {s.Data.Length,8}, {Hash(s.Type is >= 32 and <= 34 ? [] : s.Data)}"); // IAMF parameters are not hashed
+    }
+}
+
+public sealed class FrameHashMuxer(string hash) : HashBase(hash)
+{
     public override void WriteHeader()
     {
-        IO.WriteUtf8($"#format: frame checksums\n#version: 2\n#hash: {hash}\n");
-        foreach (var st in Streams)
-            if (st.Par.ExtraData.Length > 0) IO.WriteUtf8($"#extradata {st.Index}, {st.Par.ExtraData.Length,31}, {Hash(st.Par.ExtraData)}\n");
-        WriteStreamHeaders();
+        Init();
+        WriteFormat("frame");
         IO.WriteUtf8("#stream#, dts,        pts, duration,     size, hash\n");
     }
 
     public override void WritePacket(Packet p)
     {
         IO.WriteUtf8($"{p.StreamIndex}, {p.Dts,10}, {p.Pts,10}, {p.Duration,8}, {p.Size,8}, {Hash(p.Data)}");
-        if (p.SideData is { Count: > 0 } sd)
-        {
-            IO.WriteUtf8($", S={sd.Count}");
-            foreach (var s in sd) IO.WriteUtf8($", {s.Data.Length,8}, {Hash(s.Data)}");
-        }
+        if (Version > 1) WriteSideData(p.SideData);
         IO.WriteUtf8("\n");
     }
 }
 
-/// <summary>"md5" muxer: one hash over all packets.</summary>
-public sealed class Md5Muxer : Muxer
+public sealed class StreamHashMuxer() : HashBase("sha256")
 {
-    private readonly IncrementalHash _h = FrameHashMuxer.CreateHash("MD5");
-    public override void WriteHeader() { }
-    public override void WritePacket(Packet p) => _h.AppendData(p.Data);
-    public override void WriteTrailer() => IO.WriteUtf8($"MD5={Convert.ToHexStringLower(_h.GetHashAndReset())}\n");
+    private (HashContext Hash, long Size)[] _s = [];
+
+    public override void WriteHeader()
+    {
+        Init();
+        _s = [.. Streams.Select(_ => (new HashContext(HashName), 0L))];
+        if (Version < 2) return;
+        WriteFormat("stream");
+        IO.WriteUtf8("#stream#, size, hash\n");
+    }
+
+    public override void WritePacket(Packet p)
+    {
+        ref var s = ref _s[p.StreamIndex];
+        s.Hash.Update(p.Data);
+        s.Size += p.Size;
+    }
+
+    public override void WriteTrailer()
+    {
+        foreach (var st in Streams)
+        {
+            var (h, size) = _s[st.Index];
+            char type = st.Par.CodecType switch { MediaType.Video => 'v', MediaType.Audio => 'a', MediaType.Data => 'd', MediaType.Subtitle => 's', MediaType.Attachment => 't', _ => '?' };
+            IO.WriteUtf8(Version < 2 ? $"{st.Index},{type},{h.Name}=" : $"{st.Index}, {size,11}, ");
+            IO.WriteUtf8(h.FinalHex());
+            if (Version >= 2) WriteSideData(st.Par.SideData);
+            IO.WriteUtf8("\n");
+        }
+    }
+}
+
+/// <summary>One hash over all packets.</summary>
+public sealed class HashMuxer(string hash) : HashBase(hash)
+{
+    public override void WriteHeader() => Init();
+    public override void WritePacket(Packet p) => Context.Update(p.Data);
+    public override void WriteTrailer() => IO.WriteUtf8($"{Context.Name}={Context.FinalHex()}\n");
 }
 
 public sealed class CrcMuxer : Muxer
@@ -139,4 +185,11 @@ public sealed class NullMuxer : Muxer
 {
     public override void WriteHeader() { }
     public override void WritePacket(Packet p) { }
+}
+
+/// <summary>uncodedframecrcenc.c: it accepts frames only, so every packet is an error, also in C.</summary>
+public sealed class UncodedFrameCrcMuxer : FrameHashBase
+{
+    public override void WriteHeader() => WriteStreamHeaders();
+    public override void WritePacket(Packet p) => throw FFmpegException.NotSupported("Function not implemented");
 }

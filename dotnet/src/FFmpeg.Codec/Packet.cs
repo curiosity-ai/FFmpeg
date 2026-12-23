@@ -39,6 +39,17 @@ public sealed class Packet : IDisposable
     /// <summary>Heap-storable view of the data; valid only while a reference to this packet's buffer is held.</summary>
     public ReadOnlyMemory<byte> Memory => _buf is null ? default : _buf.Array.AsMemory(_offset, Size);
 
+    /// <summary>The array behind Data, and the index of its first byte.</summary>
+    public (byte[] Array, int Offset) Storage => _buf is null ? ([], 0) : (_buf.Array, _offset);
+
+    /// <summary>Takes over a buffer with at least InputPadding readable bytes behind the payload. Properties are kept.</summary>
+    public void Attach(RefBuffer buf, int offset, int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((long)offset + size + FFConst.InputPadding, buf.Length);
+        _buf?.Release();
+        (_buf, _offset, Size) = (buf, offset, size);
+    }
+
     /// <summary>av_new_packet: pooled, payload uninitialised, padding zeroed. Properties are kept.</summary>
     public Span<byte> Alloc(int size)
     {
@@ -137,6 +148,20 @@ public sealed class Packet : IDisposable
         return null;
     }
 
+    /// <summary>av_packet_pack_dictionary.</summary>
+    public static byte[] PackDictionary(Dictionary<string, string> d)
+    {
+        using var ms = new MemoryStream();
+        foreach (var (k, v) in d)
+        {
+            ms.Write(Utf8Text.Encode(k));
+            ms.WriteByte(0);
+            ms.Write(Utf8Text.Encode(v));
+            ms.WriteByte(0);
+        }
+        return ms.ToArray();
+    }
+
     /// <summary>av_packet_unpack_dictionary: pairs of zero terminated strings.</summary>
     public static Dictionary<string, string> UnpackDictionary(ReadOnlySpan<byte> d)
     {
@@ -217,6 +242,8 @@ public sealed class CodecParameters
     public uint CodecTag;
     /// <summary>Exact-size extradata (never null; empty when absent). Codecs needing padding must copy.</summary>
     public byte[] ExtraData = [];
+    /// <summary>extradata != NULL: also true for extradata of size 0 that a demuxer read, i.e. any array but the shared empty one.</summary>
+    public bool HasExtraData => !ReferenceEquals(ExtraData, Array.Empty<byte>());
     public long BitRate;
     public int BitsPerCodedSample, BitsPerRawSample;
     public int Profile = -99, Level = -99;
@@ -243,6 +270,18 @@ public sealed class CodecParameters
     public long MaxRate, RateBufferSize;
 
     public List<SideData> SideData = [];
+
+    /// <summary>Copies every field without allocating; the side data list is shared.</summary>
+    internal void CopyFrom(CodecParameters s)
+    {
+        (CodecType, CodecId, CodecTag, ExtraData, BitRate) = (s.CodecType, s.CodecId, s.CodecTag, s.ExtraData, s.BitRate);
+        (BitsPerCodedSample, BitsPerRawSample, Profile, Level) = (s.BitsPerCodedSample, s.BitsPerRawSample, s.Profile, s.Level);
+        (PixelFormat, Width, Height, SampleAspectRatio, FrameRate) = (s.PixelFormat, s.Width, s.Height, s.SampleAspectRatio, s.FrameRate);
+        (FieldOrder, ColorRange, ColorPrimaries, ColorTransfer, ColorSpace) = (s.FieldOrder, s.ColorRange, s.ColorPrimaries, s.ColorTransfer, s.ColorSpace);
+        (ChromaLocation, VideoDelay, SampleFormat, ChannelLayout, SampleRate) = (s.ChromaLocation, s.VideoDelay, s.SampleFormat, s.ChannelLayout, s.SampleRate);
+        (BlockAlign, FrameSize, InitialPadding, TrailingPadding, SeekPreroll) = (s.BlockAlign, s.FrameSize, s.InitialPadding, s.TrailingPadding, s.SeekPreroll);
+        (AudioServiceType, SideData) = (s.AudioServiceType, s.SideData);
+    }
 
     public CodecParameters Clone()
     {

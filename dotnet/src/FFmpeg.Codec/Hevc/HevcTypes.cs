@@ -1,5 +1,6 @@
 // Port of the data structures of libavcodec/hevc/hevc.h and hevcdec.h (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Hevc;
@@ -99,8 +100,9 @@ internal sealed class MotionTables
 
     public static MotionTables Get(Stack<MotionTables> pool, int puCount, int ctbCount)
     {
-        while (pool.TryPop(out var t))
-            if (t.Mv.Length == puCount && t.RplTab.Length == ctbCount) return t;
+        lock (pool)
+            while (pool.TryPop(out var t))
+                if (t.Mv.Length == puCount && t.RplTab.Length == ctbCount) return t;
         return new() { Mv = new ulong[puCount], Info = new ushort[puCount], RplTab = new int[ctbCount] };
     }
 }
@@ -120,6 +122,13 @@ internal sealed class HevcFrame
     public RefPicLists? RefPicList;
     public readonly byte[][] Buf = [[], [], []];
     public readonly int[] Off = new int[3], Stride = new int[3];
+    /// <summary>Number of finished lines.</summary>
+    public readonly RowProgress Progress = new();
+    /// <summary>The buffer slot and the jobs that use this picture.</summary>
+    private int _refs;
+
+    public void AddRef() => Interlocked.Increment(ref _refs);
+    public bool Release() => Interlocked.Decrement(ref _refs) == 0;
 
     public void SetPlanes()
     {
@@ -196,5 +205,56 @@ internal sealed class PicArrays
         CbfLuma.AsSpan().Clear();
         IsPcm.AsSpan().Clear();
         SliceAddress.AsSpan().Fill(-1);
+    }
+
+    /// <summary>Neutral values for a CTB that is missing.</summary>
+    public void ForgetCtb(int rs, int x, int y, int w, int h)
+    {
+        SaoTypes.AsSpan(rs * 3, 3).Clear();
+        BetaOffset[rs] = TcOffset[rs] = 0;
+        FilterSliceEdges[rs] = false;
+        Clear(QpY, Sps.MinCbWidth, Sps.Log2MinCbSize);
+        Clear(SkipFlag, Sps.MinCbWidth, Sps.Log2MinCbSize);
+        Clear(CtDepth, Sps.MinCbWidth, Sps.Log2MinCbSize);
+        Clear(Ipm, Sps.MinPuWidth, Sps.Log2MinPuSize);
+        Clear(IsPcm, Sps.MinPuWidth, Sps.Log2MinPuSize);
+        Clear(CbfLuma, Sps.MinTbWidth, Sps.Log2MinTbSize);
+        Clear(HorizontalBs, BsWidth, 2);
+        Clear(VerticalBs, BsWidth, 2);
+
+        void Clear<T>(T[] a, int stride, int log2)
+        {
+            for (int j = y >> log2; j < (y + h) >> log2; j++) a.AsSpan(j * stride + (x >> log2), w >> log2).Clear();
+        }
+    }
+
+    /// <summary>True if nothing from CTB <paramref name="ts"/> on (in tile scan) has been decoded.</summary>
+    public bool IsEmptyFrom(HevcPps pps, int ts)
+    {
+        for (; ts < Sps.CtbCount; ts++)
+            if (SliceAddress[pps.CtbAddrTsToRs[ts]] >= 0) return false;
+        return true;
+    }
+
+    /// <summary>Restores the state of <see cref="StartPicture"/> for the CTBs from <paramref name="ts"/> on.</summary>
+    public void ClearFrom(HevcPps pps, int ts)
+    {
+        var sps = Sps;
+        int size = 1 << sps.Log2CtbSize;
+        for (; ts < sps.CtbCount; ts++)
+        {
+            int rs = pps.CtbAddrTsToRs[ts], x = rs % sps.CtbWidth * size, y = rs / sps.CtbWidth * size;
+            int w = Math.Min(size, sps.Width - x), h = Math.Min(size, sps.Height - y);
+            SliceAddress[rs] = -1;
+            Clear(HorizontalBs, BsWidth, 2);
+            Clear(VerticalBs, BsWidth, 2);
+            Clear(CbfLuma, sps.MinTbWidth, sps.Log2MinTbSize);
+            Clear(IsPcm, sps.MinPuWidth, sps.Log2MinPuSize);
+
+            void Clear(byte[] a, int stride, int log2)
+            {
+                for (int j = y >> log2; j < (y + h) >> log2; j++) a.AsSpan(j * stride + (x >> log2), w >> log2).Clear();
+            }
+        }
     }
 }
