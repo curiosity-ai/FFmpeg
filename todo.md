@@ -11,8 +11,18 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 ## Wave 1 (in progress, one agent each)
 - [ ] Lossless audio: FLAC, ALAC, WavPack, TTA
 - [ ] PCM/ADPCM, WAV/AIFF/AU/CAF, SwResample
-- [ ] Transforms (FFT/MDCT/DCT), AAC, MP1/2/3
-- [ ] MPEG-1/2 video, IDCT, MPEG-PS/TS
+- [~] Transforms, AAC (LC/Main/LTP/LD/ELD/SBR/PS), MP1/2/3 decoders: within tolerance and faster than or equal to C
+  - Missing: AAC encoder, ADTS muxer, LATM/LOAS, USAC, SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
+  - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
+  - RDFT and DCT-II 512 are 2.4x C in microbenchmarks (unused so far; optimise before Opus/filters use them)
+  - Damaged MP3/MP2 files: some damaged frames differ from C
+- [ ] `ffmpeg-net`: -ss/-t/-to (currently rejected with an error)
+- [ ] Merge Format/Mov/Mpeg4AudioConfig.cs with Codec/Aac/Mpeg4AudioConfig.cs
+- [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
+  - Missing: MP4-to-Annex-B filter (H.264 from MP4 to TS fails with a clear error); LATM/DRA/multi-program TS muxing
+  - HEVC/VVC-in-TS muxing is untested; AC-3/HEVC/Opus/AAC copies from PS/TS need a re-check once those parsers are merged
+  - mpeg2_field_encoding.ts: last, truncated picture differs from C
+  - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
 - [ ] H.264
 - [ ] PNG, BMP, PNM, GIF, MJPEG, image2
 - [ ] FFV1, HuffYUV, UtVideo, AVI
