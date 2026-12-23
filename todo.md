@@ -8,7 +8,7 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [x] Rational, Frame/Packet pools, PixelFormats, ChannelLayout, CRC/Adler, BitReader/Writer, Vlc, Golomb
 - [x] framecrc/framemd5/md5/crc/null/rawvideo muxers, yuv4mpeg demuxer, `ffmpeg-net` CLI
 
-## Wave 1 (in progress, one agent each)
+## Wave 1
 - [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
   - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
@@ -19,21 +19,19 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Re-check ac3-in-wav once the AC-3 demuxer is merged
   - An aresample output format the encoder rejects is refused; C inserts a second conversion
 - [~] Transforms, AAC (LC/Main/LTP/LD/ELD/SBR/PS), MP1/2/3 decoders: within tolerance and faster than or equal to C
-  - Missing: AAC encoder, ADTS muxer, LATM/LOAS, USAC, SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
+  - Missing: USAC MPS212 (C outputs the downmix), SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
   - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
   - RDFT and DCT-II 512 are 2.4x C in microbenchmarks (unused so far; optimise before Opus/filters use them)
   - Damaged MP3/MP2 files: some damaged frames differ from C
 - [ ] `ffmpeg-net`: -ss/-t/-to (currently rejected with an error)
 - [ ] Merge Format/Mov/Mpeg4AudioConfig.cs with Codec/Aac/Mpeg4AudioConfig.cs
 - [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
-  - Missing: MP4-to-Annex-B filter (H.264 from MP4 to TS fails with a clear error); LATM/DRA/multi-program TS muxing
+  - Missing: MP4-to-Annex-B filter (H.264/HEVC from MP4 to TS fails with a clear error); LATM (LatmMuxer exists now)/DRA/multi-program TS muxing
   - HEVC/VVC-in-TS muxing is untested; AC-3/HEVC/Opus/AAC copies from PS/TS need a re-check once those parsers are merged
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
-  - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
 - [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.2-1.6x C single threaded
   - Missing: slice/frame threading; SIMD for mixed MBAFF edges, 14-bit deblocking, chroma MC above 8 bits; 12/14-bit untested
   - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
-  - 4 FATE reinit samples + extradata-reload-multi-stsd.mov need the tool to insert a scaler when parameters change mid-stream
 - [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
 - [~] TIFF (decoder, no tiles/JPEG/DNG)
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
@@ -47,29 +45,50 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Missing: ASV/ZMBV/MagicYUV/CineForm encoders, FFV1 two-pass
   - No samples for: FFV1 v4 PCM fallback, HuffYUV HYMT and classic v0/v1 tables
   - Differences: truncated MagicYUV slices; FFV1 grayf16 -coder 0 matches C only with -threads 1 (C is thread dependent)
-- [ ] MOV/MP4, Matroska, generic demux layer
-- [ ] SwScale and video filters
+- [x] MOV/MP4 (incl. fragmented), Matroska/WebM, generic demux layer: 28/28 own remuxes identical; 0.8-1.3x C against a plain C read/write loop
+  - Many FATE remux differences were caused by codecs that have been merged since: re-run
+  - To check: rot.mp4, rot90.mp4, v_prores_ks.mov, prores_bz2/zlib.mkv, end_discard.mkv, h264 cropdetect1/invalid_elst SAR, mov-t35-*
+  - Missing: encryption, HEIF/AVIF, IAMF, uncv, DV audio in MOV, external dref, RTP hinting, bz2 compression
+  - Matroska BitDepth of MP2 differs: C's default decoder is the fixed-point one, which is not ported
+  - Demuxers allocate 110-380 B per packet
+- [x] SwScale and first video/audio filters, filter graph in `ffmpeg-net`: byte-identical, mostly 0.9-1.4x C
+  - **Over the 2x limit:** upscaling to 4K without AVX-512 is 2.06x (1.4-1.9x with it). Being worked on
+  - Differences: default-flag rgb444le/rgb48le conversions, yadif yuv420p14, nv12 boxblur; volume replaygain is not supported
+  - Being ported: atempo and other audio filters, drawgrid, rotate, lut3d, curves, tile, select, setpts, split, concat ...
 
-## Wave 2 (MPEG-4/ProRes, AAC encoder and HEVC in progress)
-- [ ] AAC-LC encoder, ADTS muxer (packet sizes vary with rounding, so the size part of the encoder rule may need its own limit: ask the user with numbers)
+## Wave 2
+- [x] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
+  - Encoder packets are byte-identical to the C build with -cpuflags 0, which is the rule for this encoder (user decision, CLAUDE.md).
+    Against C with SIMD, for the port and scalar C alike (10 encodes): sizes differ in 0-96 % of the packets, bitrate -0.33..+0.50 %,
+    SNR -0.31..+0.21 dB; packet counts and timestamps are equal
+  - USAC SBR/complex prediction only validated with synthetic streams; 768-sample frames not at all
+  - Missing: ID3 chapters/cover art in ADTS, SKIP_SAMPLES discard on encoder input
 - [x] Ogg (demux+mux), Vorbis, Opus, AC-3/E-AC-3 decoders: SNR >= 97 dB, 0.4-1.2x C
 - [x] AC-3/E-AC-3 float encoders: same packet count, sizes and timestamps, SNR against the source within 0.02 dB of C, 0.7-1.2x C
   - Not byte-identical in general (MDCT rounding flips single mantissas; C also differs from itself with -cpuflags 0). Accepted by the
     user: see the rule for lossy audio encoders in CLAUDE.md
-  - On near-pure 5.1 tones the port differs from C in 147/313 frames, C from itself in 41: suspected coupling coordinates, being investigated
+  - Differences on near-pure 5.1 tones (147/313 frames) are MDCT rounding only: fed with C's coefficients the packets are identical
   - Missing: Dirac/Theora headers in Ogg, S/PDIF AC-3 in WAV, ac3_fixed, eac3_core bsf
-  - Re-check caf/opus*.caf (CAF is merged now), loewe.ts (AAC extradata), dovi-p7.ts (HEVC)
+  - Re-check loewe.ts (AAC-LATM), dovi-p7.ts (HEVC)
 - [ ] `ffmpeg-net` accepts -frames:a and ignores it: implement or reject
 - [x] VP7, VP8, VP9 (profiles 0-3), VP3/Theora, lossy and animated WebP decoders; 0.8-1.6x C
-  - FATE vpx.mak: VP9 224/228, VP8 19/20, VP7 1/1, Theora 3/4 identical. Not verified: vp8-size-change, vp9-05-resize (need the scaler),
+  - FATE vpx.mak: VP9 224/228, VP8 19/20, VP7 1/1, Theora 3/4 identical. Not verified:
     trim-preroll and superframe-bsf (need -bsf), encparams (needs venc_data), frame-threads-qps
   - VP9 scaled references with synthetic random sizes: 13/33 differ at high quantizers (suspected out-of-range IDCT input, not traced)
   - Damaged VP8 streams: frame counts match, pixels identical in only 1/8
   - Missing: VP4, EXIF of still WebP, frame threading
-  - When the scaler is merged: scale to the first frame's size by default, honour -noautoscale and output -s (now ignored silently)
-- [ ] MPEG-4 Part 2/H.263, HEVC, ProRes
-- [ ] FLV, IVF, subtitles
-- [ ] Filter graph + SwScale/SwResample wired into `ffmpeg-net`, ffprobe equivalent
+- [x] HEVC decoder, parser, raw demuxer: 166/166 conformance streams identical; 1.0-1.2x C single threaded
+  - Allocates 100-220 KB per frame: breaks the no-garbage rule, fix
+  - Missing: threading, alpha layer (hevc/alpha.mp4), MV-HEVC, SCC, extended_precision; 12-bit SIMD
+  - Differences: damaged two_first_slice.mp4, last frame of loewe.ts
+- [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
+  - Missing: MPEG-4 studio profile, ProRes parser, FLV Annex B HEVC and ADTS PCE
+  - MPEG-4/H.263 decoding allocates 25-32 KB per frame
+- [ ] Autorotation from the display matrix (dv84.mov, atc-sei-reset)
+- [ ] Packet discard flag is ignored by the H.264 decoder (untested)
+- [ ] `BitReader.Skip` corrupts its state on negative counts
+- [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
+- [ ] Subtitles, ffprobe equivalent
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...), remaining codecs.

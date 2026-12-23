@@ -17,7 +17,10 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    from *this* tree (`dotnet/tools/build-reference.sh`). Integer codecs, demuxers, muxers, scalers: byte-identical.
    Float codecs (AAC, MP3, AC-3, Vorbis, Opus): same sample count and SNR ≥ 90 dB, max error ≤ 2^-14 full scale vs. the
    reference float decoder. Lossy audio encoders (user decision): same packet count, packet sizes and timestamps as C, and SNR against
-   the source within 0.05 dB of C; byte-identical packets are not required. Never hard-code expected hashes that came from the port itself. Never weaken a comparison to
+   the source within 0.05 dB of C; byte-identical packets are not required. Exception, AAC encoder (user decision): packets
+   byte-identical to C run with `-cpuflags 0`, given the same input samples, because C's own SIMD changes its output.
+   In general (user decision) SIMD code may differ slightly "within acceptable margins case by case": only where C's own SIMD and
+   scalar code differ too, with the measured margins (port vs. C, C vs. itself) written in `todo.md`. Never hard-code expected hashes that came from the port itself. Never weaken a comparison to
    make it pass: record the mismatch in `todo.md`.
 3. **Speed: at most 2× the reference CPU time** (C + hand-written asm, single thread), measured with `dotnet/tools/bench.sh`.
    Report measured numbers only.

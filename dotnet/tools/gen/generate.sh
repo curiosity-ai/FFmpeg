@@ -11,9 +11,15 @@ gen() { gcc -O1 -w -I"$root" -I"$ref" -Wl,--allow-multiple-definition "$here/$1.
 gen gen_mpa_tables MpegAudio/MpaTables.g.cs
 gen gen_aac_tables Aac/AacTables.g.cs
 gen gen_sbr_tables Aac/SbrTables.g.cs
+gen gen_aacenc_tables Aac/AacEncTables.g.cs
+gen gen_usac_tables Aac/UsacTables.g.cs
 gen gen_vorbis_tables Vorbis/VorbisTables.g.cs
 gen gen_ac3_tables Ac3/Ac3Tables.g.cs
 gen gen_opus_tables Opus/OpusTables.g.cs
 gen gen_vp8_tables Vpx/Vp8Tables.g.cs
 gen gen_vp9_tables Vpx/Vp9Tables.g.cs
 gen gen_vp3_tables Vpx/Vp3Tables.g.cs
+python3 -I "$here/hevc_tables.py" "$root" > "$dn/src/FFmpeg.Codec/Hevc/HevcTables.g.cs"
+gen gen_mpeg4_tables Mpeg4/Mpeg4Tables.g.cs
+gen gen_dnxhd_tables Dnxhd/DnxhdTables.g.cs
+gen gen_dv_tables Dv/DvTables.g.cs

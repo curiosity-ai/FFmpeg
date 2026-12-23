@@ -221,6 +221,6 @@ public static class RiffReader
     internal static string CString(ReadOnlySpan<byte> b)
     {
         int z = b.IndexOf((byte)0);
-        return Encoding.UTF8.GetString(z < 0 ? b : b[..z]);
+        return Utf8Text.Decode(z < 0 ? b : b[..z]);
     }
 }

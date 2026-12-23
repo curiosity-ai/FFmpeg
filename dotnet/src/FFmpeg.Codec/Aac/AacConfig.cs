@@ -284,6 +284,9 @@ internal sealed partial class AacDecoder
                 if (live) ConfigureOutput(map[..tags], ConfigStatus.GlobalHeader);
                 if (br.Read(2) != 0) throw FFmpegException.NotSupported("AAC error protection");
                 break;
+            case AudioObjectType.Usac when live:
+                ReadUsacConfig(oc, ref br);
+                break;
             default:
                 throw FFmpegException.NotSupported($"Audio object type {m4.ObjectType}");
         }

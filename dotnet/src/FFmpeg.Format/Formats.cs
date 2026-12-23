@@ -85,6 +85,8 @@ public abstract partial class Demuxer : IDisposable
     public string Name { get; internal set; } = "";
     /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
+    /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
+    protected virtual bool MissingStreams => false;
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts;
     public long BitRate;

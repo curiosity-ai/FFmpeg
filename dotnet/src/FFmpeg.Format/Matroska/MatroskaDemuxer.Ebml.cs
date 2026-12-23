@@ -140,14 +140,14 @@ internal sealed partial class MatroskaDemuxer
     private byte[]? ReadExactly(int size)
     {
         if (size == 0) return [];
-        long left = IO.Length >= 0 ? IO.Length - IO.Position : long.MaxValue;
+        long left = IO.Remaining(size);
         if (left < size)
         {
             if (left > 0) IO.Skip(left);
             IO.ReadByte(); // sets Eof
             return null;
         }
-        if (IO.Length >= 0 || size <= 1 << 20)
+        if (left != long.MaxValue || size <= 1 << 20)
         {
             var b = new byte[size];
             return IO.ReadExact(b) == size ? b : null;
@@ -167,8 +167,8 @@ internal sealed partial class MatroskaDemuxer
     private int ReadIntoPacket(Packet pkt, int size, long pos)
     {
         pkt.Position = pos;
-        long left = IO.Length >= 0 ? IO.Length - IO.Position : long.MaxValue;
-        if (left >= size && (IO.Length >= 0 || size <= 1 << 20)) return IO.ReadExact(pkt.Alloc(size)) == size ? 0 : NeedsChecking;
+        long left = IO.Remaining(size);
+        if (left >= size && (left != long.MaxValue || size <= 1 << 20)) return IO.ReadExact(pkt.Alloc(size)) == size ? 0 : NeedsChecking;
         if (ReadExactly(size) is not { } b) return NeedsChecking;
         pkt.CopyFrom(b);
         return 0;
@@ -356,7 +356,7 @@ internal sealed partial class MatroskaDemuxer
                 res = 0;
                 if (length != 0)
                 {
-                    if (length > int.MaxValue || length > 1 && pb.Length >= 0 && pb.Length - pb.Position < (long)length) return ErrIO;
+                    if (length > int.MaxValue || length > 1 && pb.Remaining((long)length) < (long)length) return ErrIO;
                     pb.Skip((long)length - 1);
                     pb.ReadByte(); // the end of file flag tells whether the element was skipped completely
                     res = NeedsChecking;

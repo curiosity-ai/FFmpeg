@@ -4,9 +4,9 @@ using static FFmpeg.Tests.Reference;
 namespace FFmpeg.Tests;
 
 /// <summary>
-/// The float encoders are not bit exact by design: rounding of the MDCT flips single mantissas or coupling coordinates, and the
-/// reference itself differs from its own output under -cpuflags 0 in a similar share of the frames. The tests require the same
-/// packets (count, size, timestamps), a minimum share of byte-identical packets, and the same quality against the input.
+/// The float encoders are not bit exact by design: rounding of the MDCT flips single mantissas, also between the reference and
+/// itself under -cpuflags 0. Given the MDCT output of C, the port writes identical files. The tests require the same packets
+/// (count, size, timestamps), SNR against the input within 0.05 dB of C, and, where it holds, a share of byte-identical packets.
 /// </summary>
 public class Ac3EncoderTests
 {
@@ -27,10 +27,10 @@ public class Ac3EncoderTests
     }
 
     /// <summary>SNR against the input of the reference's and the port's stream, both decoded by the reference.</summary>
-    private static void SameQuality(string input, string encoder, string args, int channels)
+    private static void SameQuality(string input, string encoder, string args, int channels, string layout = "")
     {
-        var original = Samples(Reference.FFmpeg("-i", input, "-f", "f32le", "-"));
-        double r = Quality(Ref(input, $"-c:a {encoder} {args} -f {encoder}")), n = Quality(Net(input, $"-c:a {encoder} {args} -f {encoder}"));
+        var original = Samples(Reference.FFmpeg(["-i", input, .. layout.Split(' ', StringSplitOptions.RemoveEmptyEntries), "-f", "f32le", "-"]));
+        double r = Quality(Ref(input, $"-c:a {encoder} {args} {layout} -f {encoder}")), n = Quality(Net(input, $"-c:a {encoder} {args} {layout} -f {encoder}"));
         Assert.True(Math.Abs(r - n) < 0.05, $"SNR reference {r}, port {n}");
 
         double Quality(byte[] stream)
@@ -97,23 +97,27 @@ public class Ac3EncoderTests
         string f = Wav(int.Parse(channels), int.Parse(rate));
         Same(f, "-c:a ac3 -b:a 192k");
         Same(f, "-c:a eac3 -b:a 192k");
+        SameQuality(f, "ac3", "-b:a 192k", int.Parse(channels));
+        SameQuality(f, "eac3", "-b:a 192k", int.Parse(channels));
     }
 
     [Theory]
-    [InlineData("2.1")]
-    [InlineData("3.0")]
-    [InlineData("3.0(back)")]
-    [InlineData("4.0")]
-    [InlineData("quad")]
-    [InlineData("quad(side)")]
-    [InlineData("3.1")]
-    [InlineData("4.1")]
-    [InlineData("5.0")]
-    [InlineData("5.1(side)")]
-    public void Layouts(string layout)
+    [InlineData("2.1", 3)]
+    [InlineData("3.0", 3)]
+    [InlineData("3.0(back)", 3)]
+    [InlineData("4.0", 4)]
+    [InlineData("quad", 4)]
+    [InlineData("quad(side)", 4)]
+    [InlineData("3.1", 4)]
+    [InlineData("4.1", 5)]
+    [InlineData("5.0", 5)]
+    [InlineData("5.1(side)", 6)]
+    public void Layouts(string layout, int channels)
     {
         Same(Wav(6), "-c:a ac3 -channel_layout " + layout);
         Same(Wav(6), "-c:a eac3 -channel_layout " + layout);
+        SameQuality(Wav(6), "ac3", "", channels, "-channel_layout " + layout);
+        SameQuality(Wav(6), "eac3", "", channels, "-channel_layout " + layout);
     }
 
     [Theory]
@@ -129,7 +133,27 @@ public class Ac3EncoderTests
     [InlineData("ac3", 6, "-dmix_mode loro -ltrt_cmixlev 0.707 -ltrt_surmixlev 0.5 -loro_cmixlev 1.0 -loro_surmixlev 0")]
     [InlineData("ac3", 6, "-dsurex_mode on")]
     [InlineData("eac3", 6, "-dmix_mode loro -ltrt_cmixlev 0.707 -dsurex_mode dpliiz -mixing_level 100")]
-    public void Options(string encoder, int channels, string args) => Same(Wav(channels), $"-c:a {encoder} {args}");
+    public void Options(string encoder, int channels, string args)
+    {
+        Same(Wav(channels), $"-c:a {encoder} {args}");
+        SameQuality(Wav(channels), encoder, args, channels);
+    }
+
+    /// <summary>
+    /// Pure tones: the center channel repeats exactly every 25 frames, so one coefficient at a rounding threshold differs again and
+    /// again. No minimum of identical packets here.
+    /// </summary>
+    [Theory]
+    [InlineData("ac3", "", 6)]
+    [InlineData("eac3", "", 6)]
+    [InlineData("ac3", "-b:a 224k", 6)]
+    [InlineData("ac3", "-b:a 640k", 6)]
+    public void Tones(string encoder, string args, int channels)
+    {
+        string f = Media("ac3enc-tones.wav", "-f lavfi -i aevalsrc=exprs=0.4*sin(2*PI*(220+30*sin(2*t))*t)+0.1*random(0)*gt(sin(3*t)\\,0)|0.3*sin(2*PI*(300+400*t)*t)+0.05*random(1)|0.3*sin(2*PI*880*t)|0.3*sin(2*PI*50*t)|0.2*sin(2*PI*440*t)*sin(5*t)|0.15*random(2)*sin(2*t):s=48000:c=5.1:d=10 -c:a pcm_s16le");
+        Same(f, $"-c:a {encoder} {args}", 0);
+        SameQuality(f, encoder, args, channels);
+    }
 
     /// <summary>A real 5.1 recording gives byte-identical files, muxing included.</summary>
     [Theory]

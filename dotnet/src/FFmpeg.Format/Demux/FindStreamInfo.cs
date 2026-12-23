@@ -105,6 +105,7 @@ public abstract partial class Demuxer
         S(ref c.FrameSize, ref b.FrameSize, d.FrameSize);
         S(ref c.InitialPadding, ref b.InitialPadding, d.InitialPadding);
         S(ref c.SeekPreroll, ref b.SeekPreroll, d.SeekPreroll);
+        S(ref c.ExtraData, ref b.ExtraData, d.ExtraData); // aac_latm finds it in the stream
         S(ref c.AudioServiceType, ref b.AudioServiceType, d.AudioServiceType);
     }
 
@@ -364,7 +365,7 @@ public abstract partial class Demuxer
         {
             UpdateStreamContexts();
             foreach (var s in Streams) s.State.Info ??= new(); // streams that appeared while reading
-            bool analyzedAll = AllStreamsKnown();
+            bool analyzedAll = AllStreamsKnown() && !MissingStreams;
             if (analyzedAll && (Flags & DemuxerFlags.NoHeader) == 0)
             {
                 flushCodecs = false;
@@ -434,6 +435,7 @@ public abstract partial class Demuxer
             sti.CodecInfoNbFrames++;
         }
 
+        foreach (var s in Streams) s.State.Info ??= new(); // a stream that appeared in the last, failed read
         if (eof)
         {
             UpdateStreamContexts();

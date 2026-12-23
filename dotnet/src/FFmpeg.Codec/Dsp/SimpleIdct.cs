@@ -149,7 +149,7 @@ public static class SimpleIdct
 
     /// <summary>8x8 transpose of a block held as two rows per vector.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Transpose(ref Vector256<short> v01, ref Vector256<short> v23, ref Vector256<short> v45, ref Vector256<short> v67)
+    internal static void Transpose(ref Vector256<short> v01, ref Vector256<short> v23, ref Vector256<short> v45, ref Vector256<short> v67)
     {
         // pair rows 0/4, 1/5, 2/6, 3/7 so that the two lanes never interact until the end
         var r04 = Avx2.Permute2x128(v01, v45, 0x20);

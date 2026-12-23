@@ -27,6 +27,7 @@ internal sealed partial class AacDecoder : Decoder
         if (par.SampleRate > 96000) throw FFmpegException.InvalidData("unsupported sample rate");
         _codedOrder = options.GetValueOrDefault("channel_order") is "coded" or "1";
         _strict = options.GetValueOrDefault("strict") is "strict" or "very" or "1" or "2";
+        _targetLevel = int.Parse(options.GetValueOrDefault("target_level") ?? "0");
         _forceDmono = options.GetValueOrDefault("dual_mono_mode") switch { "main" => 1, "sub" => 2, "both" => 0, null or "auto" => -1, var s => int.Parse(s) };
         Par.SampleFormat = SampleFormat.FltP;
         _oc.M4.SampleRate = par.SampleRate;
@@ -58,6 +59,7 @@ internal sealed partial class AacDecoder : Decoder
     {
         ref var m4 = ref _oc.M4;
         int frame = m4.FrameLengthShort ? 960 : 1024, frames = m4.Sbr == 1 ? 2 : 1;
+        if (m4.ObjectType == AudioObjectType.Usac) frame = m4.FrameLengthShort ? 768 : 1024;
         if (m4.ObjectType is AudioObjectType.ErAacLd or AudioObjectType.ErAacEld) frame >>= 1;
         if (m4.ObjectType == AudioObjectType.ErAacEld) frames += 2;
         return frame * frames << (m4.Sbr == 1 && m4.ExtSampleRate > m4.SampleRate ? 1 : 0);
@@ -72,6 +74,7 @@ internal sealed partial class AacDecoder : Decoder
             Array.Clear(che.Ch1.Saved);
             che.ResetSbr();
         }
+        ResetUsac();
         _probe = null;
         ReleaseHeld();
         _pendingConfig = null;
@@ -95,6 +98,11 @@ internal sealed partial class AacDecoder : Decoder
 
     protected override void Decode(Packet packet)
     {
+        if (_latm is not null)
+        {
+            DecodeLatm(_latm, packet);
+            return;
+        }
         var config = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.NewExtradata);
         var dual = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.JpDualmono);
         if (packet.Size != 0) config ??= _pendingConfig;
@@ -124,11 +132,17 @@ internal sealed partial class AacDecoder : Decoder
     /// <summary>A new AudioSpecificConfig arrived with a packet.</summary>
     private void ChangeConfig(byte[] data, Packet packet)
     {
-        if (!Mpeg4AudioConfig.TryParse(data, true, out _)) throw FFmpegException.InvalidData("invalid AudioSpecificConfig");
+        if (!Mpeg4AudioConfig.TryParse(data, true, out var m4)) throw FFmpegException.InvalidData("invalid AudioSpecificConfig");
         var next = new OutputConfiguration();
         var br = new BitReader(data);
-        DecodeSpecificConfig(false, next, ref br, 0, true);
-        bool? changed = ConfigChanged(next);
+        bool? changed = true;
+        if (m4.ObjectType != AudioObjectType.Usac)
+        {
+            DecodeSpecificConfig(false, next, ref br, 0, true);
+            changed = ConfigChanged(next);
+        }
+        else if (_heldDelay != 0) // validate before the held access unit is completed
+            new AacDecoder(new() { CodecType = MediaType.Audio, CodecId = CodecId.Aac, ExtraData = data }, Options).Dispose();
         if (_heldDelay != 0 && changed == false && next.M4.Sbr < 0 && next.M4.ExtObjectType != AudioObjectType.Sbr) changed = AmbiguousConfigChanged(packet, data);
         if (changed is null)
         {
@@ -194,7 +208,7 @@ internal sealed partial class AacDecoder : Decoder
             if (_outputs[source] is { } o) Bytes.Write(o.Output.AsSpan(0, samples), f.AudioData(ch));
             else f.AudioData(ch).Clear();
         }
-        f.IsKey = true;
+        f.IsKey = _frameKey;
         return f;
     }
 

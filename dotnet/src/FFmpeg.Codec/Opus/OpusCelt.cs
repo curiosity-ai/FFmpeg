@@ -208,25 +208,41 @@ internal sealed partial class OpusCelt
         return rc.Tell;
     }
 
-    /// <summary>Cross-fades between two filters. The periods are at least 15 when the gains are not zero, so 8 samples are independent.</summary>
+    /// <summary>
+    /// celt_postfilter_apply_transition: cross-fades between two filters, in the operation order and precision (double) of C. The periods
+    /// are at least 15 when the gains are not zero, so 8 samples are independent.
+    /// </summary>
     private static void PostfilterTransition(Block block, int at)
     {
         if (block.Gains[0] == 0 && block.GainsOld[0] == 0) return;
-        Vector256<float> g00 = Vector256.Create(block.GainsOld[0]), g01 = Vector256.Create(block.GainsOld[1]), g02 = Vector256.Create(block.GainsOld[2]);
-        Vector256<float> g10 = Vector256.Create(block.Gains[0]), g11 = Vector256.Create(block.Gains[1]), g12 = Vector256.Create(block.Gains[2]);
+        Vector256<double> g00 = Vector256.Create((double)block.GainsOld[0]), g01 = Vector256.Create((double)block.GainsOld[1]), g02 = Vector256.Create((double)block.GainsOld[2]);
+        Vector128<float> g10 = Vector128.Create(block.Gains[0]), g11 = Vector128.Create(block.Gains[1]), g12 = Vector128.Create(block.Gains[2]);
         var data = block.Buffer.AsSpan(at, Overlap);
         ReadOnlySpan<float> old = block.Buffer.AsSpan(at - block.PeriodOld - 2, Overlap + 4), cur = block.Buffer.AsSpan(at - block.Period - 2, Overlap + 4);
-        for (int i = 0; i < Overlap; i += 8)
+        for (int i = 0; i < Overlap; i += 4)
         {
-            Vector256<float> w = Vector256.Create(Window2.Slice(i, 8)), v = Vector256<float>.One - w;
-            ReadOnlySpan<float> o = old.Slice(i, 12), c = cur.Slice(i, 12);
-            var a = g00 * Vector256.Create(o.Slice(2, 8)) + g01 * (Vector256.Create(o.Slice(1, 8)) + Vector256.Create(o.Slice(3, 8))) + g02 * (Vector256.Create(o[..8]) + Vector256.Create(o.Slice(4, 8)));
-            var b = g10 * Vector256.Create(c.Slice(2, 8)) + g11 * (Vector256.Create(c.Slice(1, 8)) + Vector256.Create(c.Slice(3, 8))) + g12 * (Vector256.Create(c[..8]) + Vector256.Create(c.Slice(4, 8)));
-            (Vector256.Create((ReadOnlySpan<float>)data.Slice(i, 8)) + v * a + w * b).CopyTo(data.Slice(i, 8));
+            var w = Vector128.Create(Window2.Slice(i, 4));
+            var v = Vector256<double>.One - Wide(w);
+            ReadOnlySpan<float> o = old.Slice(i, 8), c = cur.Slice(i, 8);
+            var sum = v * g00 * Wide(Vector128.Create(o.Slice(2, 4)));
+            sum += v * g01 * Wide(Vector128.Create(o.Slice(1, 4)) + Vector128.Create(o.Slice(3, 4)));
+            sum += v * g02 * Wide(Vector128.Create(o[..4]) + Vector128.Create(o.Slice(4, 4)));
+            sum += Wide(w * g10 * Vector128.Create(c.Slice(2, 4)));
+            sum += Wide(w * g11 * (Vector128.Create(c.Slice(3, 4)) + Vector128.Create(c.Slice(1, 4))));
+            sum += Wide(w * g12 * (Vector128.Create(c.Slice(4, 4)) + Vector128.Create(c[..4])));
+            sum += Wide(Vector128.Create((ReadOnlySpan<float>)data.Slice(i, 4)));
+            Vector128.Narrow(sum.GetLower(), sum.GetUpper()).CopyTo(data.Slice(i, 4));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<double> Wide(Vector128<float> f)
+        {
+            var (lo, hi) = Vector128.Widen(f);
+            return Vector256.Create(lo, hi);
         }
     }
 
-    /// <summary>opus_postfilter; the length is a multiple of 8.</summary>
+    /// <summary>opus_postfilter in the operation order of x86/opusdsp.asm, which uses FMA; the length is a multiple of 8.</summary>
     private static void PostfilterRun(Block block, int at, int len)
     {
         Vector256<float> g0 = Vector256.Create(block.Gains[0]), g1 = Vector256.Create(block.Gains[1]), g2 = Vector256.Create(block.Gains[2]);
@@ -235,9 +251,9 @@ internal sealed partial class OpusCelt
         for (int i = 0; i + 8 <= data.Length; i += 8)
         {
             var p = past.Slice(i, 12);
-            var sum = Vector256.MultiplyAddEstimate(g0, Vector256.Create(p.Slice(2, 8)), Vector256.Create((ReadOnlySpan<float>)data.Slice(i, 8)));
-            sum = Vector256.MultiplyAddEstimate(g1, Vector256.Create(p.Slice(1, 8)) + Vector256.Create(p.Slice(3, 8)), sum);
-            Vector256.MultiplyAddEstimate(g2, Vector256.Create(p[..8]) + Vector256.Create(p.Slice(4, 8)), sum).CopyTo(data.Slice(i, 8));
+            var sum = Vector256.MultiplyAddEstimate(Vector256.Create(p.Slice(4, 8)), g2, Vector256.Create(p[..8]) * g2);
+            sum = Vector256.MultiplyAddEstimate(Vector256.Create(p.Slice(3, 8)) + Vector256.Create(p.Slice(1, 8)), g1, sum);
+            (Vector256.MultiplyAddEstimate(Vector256.Create(p.Slice(2, 8)), g0, Vector256.Create((ReadOnlySpan<float>)data.Slice(i, 8))) + sum).CopyTo(data.Slice(i, 8));
         }
     }
 
@@ -258,12 +274,12 @@ internal sealed partial class OpusCelt
         b.Buffer.AsSpan(len, BufferStart + Overlap / 2).CopyTo(b.Buffer);
     }
 
-    /// <summary>opus_deemphasis: y[i] = x[i] + c * y[i - 1], 4 samples at a time.</summary>
+    /// <summary>opus_deemphasis: y[i] = x[i] + c * y[i - 1], 4 samples at a time in the operation order of x86/opusdsp.asm (with FMA).</summary>
     private static float Deemphasis(Span<float> dst, ReadOnlySpan<float> src, float state)
     {
-        const float C1 = 0.8500061035f, C2 = C1 * C1, C3 = C2 * C1, C4 = C2 * C2;
-        var c = Vector128.Create(C1, C2, C3, C4);
-        Vector128<float> w1 = Vector128.Create(0, C1, C1, C1), w2 = Vector128.Create(0, 0, C2, C2), w3 = Vector128.Create(0, 0, 0, C3), s = Vector128.Create(state);
+        var c = Vector128.Create(DeemphWeights[..4]);
+        float c1 = c[0], c2 = c[1], c3 = c[2];
+        Vector128<float> w1 = Vector128.Create(0, c1, c1, c1), w2 = Vector128.Create(0, 0, c2, c2), w3 = Vector128.Create(0, 0, 0, c3), s = Vector128.Create(state);
         for (int i = 0; i + 4 <= dst.Length; i += 4)
         {
             var x = Vector128.Create(src.Slice(i, 4));
