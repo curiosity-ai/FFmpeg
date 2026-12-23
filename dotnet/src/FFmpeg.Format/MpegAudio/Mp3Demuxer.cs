@@ -243,6 +243,7 @@ internal sealed class Mp3Demuxer : Demuxer
         int size = PacketSize;
         if (_fileSize > Id3.V1TagSize && IO.Position < _fileSize) size = (int)Math.Min(size, _fileSize - IO.Position);
         if (!IO.ReadPacket(pkt, size)) return false;
+        pkt.Flags &= ~PacketFlags.Corrupt;
         pkt.StreamIndex = 0;
         return true;
     }

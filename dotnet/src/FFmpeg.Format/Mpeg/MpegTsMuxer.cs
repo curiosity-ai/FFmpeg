@@ -174,7 +174,7 @@ internal sealed partial class MpegTsMuxer : Muxer
             long period = 0;
             if (ts.Type == MediaType.Audio)
             {
-                int size = AudioFrameDuration.Get(ts.St.Par, 0);
+                int size = Codec.Pcm.AudioUtil.FrameDuration(ts.St.Par, 0);
                 if (size == 0) size = 512;
                 if (ts.St.Par.SampleRate > 0) period = MathUtil.RescaleRnd(size, PcrTimeBase, ts.St.Par.SampleRate, Rounding.Up);
             }

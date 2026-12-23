@@ -880,6 +880,7 @@ public class RawEsDemuxer(MediaType type, CodecId id, int chunk = 1024) : Demuxe
     public override bool ReadPacket(Packet pkt)
     {
         if (!IO.ReadPacket(pkt, chunk)) return false;
+        pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not mark short reads
         pkt.StreamIndex = 0;
         return true;
     }

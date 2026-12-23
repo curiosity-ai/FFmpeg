@@ -80,6 +80,37 @@ public class MpegPsTsTests
         finally { File.Delete(tmp); }
     }
 
+    /// <summary>The transport stream muxer writes the same file as C.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("-mpegts_m2ts_mode 1")]
+    [InlineData("-mpegts_m2ts_mode 1 -muxrate 8000000")]
+    [InlineData("-muxrate 6000000 -mpegts_pcr_pid 500 -pcr_period 30")]
+    [InlineData("-muxrate 6000000 -mpegts_flags +system_b+nit+initial_discontinuity")]
+    [InlineData("-mpegts_flags +pat_pmt_at_frames+omit_rai+resend_headers -muxdelay 0")]
+    [InlineData("-mpegts_copyts 1 -omit_video_pes_length 0 -pes_payload_size 500 -pat_period 1 -sdt_period 2 -tables_version 5")]
+    [InlineData("-mpegts_service_type hevc_digital_hdtv -mpegts_service_id 77 -mpegts_start_pid 300 -mpegts_pmt_start_pid 600")]
+    public void MuxOptions(string args) => SameFile(Vob, args);
+
+    [Theory]
+    [InlineData("aac.mp4", "-c:v mpeg4 -bf 2 -c:a aac -metadata:s:a:0 language=eng", "")]
+    [InlineData("opus.mp4", "-c:v mpeg4 -c:a libopus -ac 2", "")]
+    [InlineData("ac3.mp4", "-c:v mpeg4 -c:a ac3", "")]
+    [InlineData("ac3.mp4", "-c:v mpeg4 -c:a ac3", "-mpegts_flags system_b")]
+    [InlineData("ac3.mp4", "-c:v mpeg4 -c:a ac3", "-mpegts_m2ts_mode 1")]
+    public void MuxCodecs(string name, string encoder, string args) => SameFile(Mux(name, encoder), args);
+
+    [Fact]
+    public void MuxH264() => SameFile(Reference.Fate("mpegts/h264small.ts"), "");
+
+    private static void SameFile(string input, string args)
+    {
+        args = "-map 0 -c copy " + args + " -f mpegts";
+        byte[] expected = Ref(input, args), actual = Net(input, args);
+        Assert.NotEmpty(expected);
+        Assert.True(expected.AsSpan().SequenceEqual(actual), $"{input} {args}: sizes {expected.Length} {actual.Length}, first difference at {expected.AsSpan().CommonPrefixLength(actual)}");
+    }
+
     [Fact]
     public void Fuzz()
     {
