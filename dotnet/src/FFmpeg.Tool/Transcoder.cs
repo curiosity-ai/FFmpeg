@@ -1,4 +1,5 @@
 using FFmpeg.Codec;
+using FFmpeg.Codec.Pcm;
 using FFmpeg.Format;
 using FFmpeg.Util;
 
@@ -17,6 +18,10 @@ internal static class Transcoder
         public string? CodecName;
         public long Frames;
         public Rational EncTimeBase;
+        /// <summary>The aspect ratio of the container wins over the one of the bitstream.</summary>
+        public Rational SarOverride;
+        /// <summary>av_rescale_delta state of stream copied audio.</summary>
+        public long RescaleLast = FFConst.NoPts;
         public readonly Queue<Packet> Pending = new();
         /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
         public bool TsUnreliable;
@@ -128,7 +133,13 @@ internal static class Transcoder
         void WriteNow(Track t, Packet p)
         {
             p.StreamIndex = t.Out!.Index;
-            if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
+            if (t.CodecName == "copy" && t.Out.Par is { CodecType: MediaType.Audio, SampleRate: > 0 } par && p.TimeBase.Num != 0 && p.Dts != FFConst.NoPts)
+            {   // keeps the accuracy with coarse input time bases
+                int samples = AudioUtil.FrameDuration(par, p.Size);
+                p.Pts = p.Dts = MathUtil.RescaleDelta(p.TimeBase, p.Dts, new Rational(1, par.SampleRate), samples != 0 ? samples : par.FrameSize, ref t.RescaleLast, t.Out.TimeBase);
+                p.Duration = MathUtil.RescaleQ(p.Duration, p.TimeBase, t.Out.TimeBase);
+            }
+            else if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
             p.TimeBase = t.Out.TimeBase;
             queue!.Write(p);
         }
@@ -159,6 +170,7 @@ internal static class Transcoder
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
                 if (frame.IsVideo) t.FixVideoTimestamp(frame);
+                if (frame.IsVideo && t.SarOverride.Num != 0) frame.SampleAspectRatio = t.SarOverride;
                 EnsureOutput(t, frame);
                 if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
@@ -174,6 +186,8 @@ internal static class Transcoder
         foreach (var t in tracks)
         {
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
+            if (t.In.SampleAspectRatio.Num != 0) t.In.Par.SampleAspectRatio = t.In.SampleAspectRatio;
+            t.SarOverride = t.In.Par.SampleAspectRatio;
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
             t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;

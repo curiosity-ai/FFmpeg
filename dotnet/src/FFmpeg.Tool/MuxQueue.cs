@@ -1,5 +1,6 @@
 // Port of mux_fixup_ts (fftools/ffmpeg_mux.c) and ff_interleave_packet_per_dts (libavformat/mux.c) (LGPL-2.1-or-later).
 using FFmpeg.Codec;
+using FFmpeg.Codec.Pcm;
 using FFmpeg.Format;
 using FFmpeg.Util;
 
@@ -31,6 +32,7 @@ internal sealed class MuxQueue : IDisposable
     public void Write(Packet p)
     {
         FixTimestamps(p);
+        GuessDuration(p);
         if (_queues.Length == 1)
         {
             Send(p);
@@ -70,6 +72,21 @@ internal sealed class MuxQueue : IDisposable
         }
         last = p.Dts;
         if (p.Pts == FFConst.NoPts && st.Par.VideoDelay == 0) p.Pts = p.Dts;
+    }
+
+    /// <summary>guess_pkt_duration of libavformat/mux.c.</summary>
+    private void GuessDuration(Packet p)
+    {
+        var st = _mux.Streams[p.StreamIndex];
+        if (p.Duration < 0 && st.Par.CodecType != MediaType.Subtitle) p.Duration = 0;
+        if (p.Duration != 0) return;
+        if (st.Par.CodecType == MediaType.Video)
+        {
+            if (st.AvgFrameRate is { Num: > 0, Den: > 0 } rate) p.Duration = MathUtil.RescaleQ(1, new Rational(rate.Den, rate.Num), st.TimeBase);
+            else if (st.TimeBase.Num * 1000L > st.TimeBase.Den) p.Duration = 1;
+        }
+        else if (st.Par.CodecType == MediaType.Audio && st.Par.SampleRate != 0 && AudioUtil.FrameDuration(st.Par, p.Size) is > 0 and int samples)
+            p.Duration = MathUtil.RescaleQ(samples, new Rational(1, st.Par.SampleRate), st.TimeBase);
     }
 
     /// <summary>handle_avoid_negative_ts, then the muxer.</summary>

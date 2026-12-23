@@ -41,7 +41,12 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
   - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
   - Tool/Interleaver.cs is unused: remove
-- [ ] FFV1, HuffYUV, UtVideo, AVI
+- [x] AVI (demux+mux, OpenDML); FFV1, HuffYUV/FFVHUFF, Ut Video (decode+encode); MagicYUV, Lagarith, ZMBV, ASV1/2, CineForm (decode); byte-identical, 0.8-1.7x C
+  - FATE AVI stream copy: 118/129 framecrc, 115/129 remux identical. Most failures look like codecs that are not ported
+    (canopus, cllc, imm6, cram, msrle, rscc): re-check when they are. qpeg/Clock.avi fails on a non-UTF-8 `strn`
+  - Missing: ASV/ZMBV/MagicYUV/CineForm encoders, FFV1 two-pass
+  - No samples for: FFV1 v4 PCM fallback, HuffYUV HYMT and classic v0/v1 tables
+  - Differences: truncated MagicYUV slices; FFV1 grayf16 -coder 0 matches C only with -threads 1 (C is thread dependent)
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
 
