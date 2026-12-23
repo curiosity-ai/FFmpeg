@@ -77,11 +77,11 @@ internal sealed class H264ErrorResilience(H264PicContext h)
 
     /// <summary>
     /// In C missing macroblocks are left as they are in the frame buffer, unless they are concealed (never in fields): zero in a new
-    /// one, anything in a recycled one. Here they are always zero first, so that the output depends neither on that nor on the
-    /// number of threads.
+    /// one, anything in a recycled one. With threads it depends on timing which one is recycled, so they are zero first then.
     /// </summary>
     public void ClearMissing(H264Picture cur, int structure)
     {
+        if (!h.Threaded) return;
         var planes = cur.F.Planes;
         var d = PixelFormats.Get(cur.F.PixelFormat);
         int size = d.Comp[0].Depth > 8 ? 2 : 1, bottom = structure == Pict.Bottom ? 1 : 0, field = structure == Pict.Frame ? 0 : 1;

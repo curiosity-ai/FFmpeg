@@ -524,6 +524,7 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ClearFailedMb(int second)
     {
+        if (!_ctx.Threaded) return;
         var f = _cur.F;
         var d = FFmpeg.Util.PixelFormats.Get(f.PixelFormat);
         bool field = PictureStructure != Pict.Frame, pair = _frameMbaff;

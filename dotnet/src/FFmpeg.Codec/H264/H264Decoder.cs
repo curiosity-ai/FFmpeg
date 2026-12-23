@@ -573,7 +573,7 @@ internal sealed partial class H264Decoder : Decoder
         lock (_contextPool)
             while (_contextPool.TryPop(out _ctx!))
                 if (_ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) break;
-        _ctx ??= new(MbWidth, MbHeight, Explode);
+        _ctx ??= new(MbWidth, MbHeight, Explode, _deferred);
         _ctx.AddRef();
     }
 
@@ -763,7 +763,7 @@ internal sealed partial class H264Decoder : Decoder
     private void AllocTables()
     {
         if (_deferred) _spareTables.Clear();
-        else _ctx = new(MbWidth, MbHeight, Explode);
+        else _ctx = new(MbWidth, MbHeight, Explode, _deferred);
         _tablePool = new();
     }
 

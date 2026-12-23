@@ -166,16 +166,16 @@ public class ThreadTests
     /// <summary>
     /// The same pictures from damaged streams with any number of threads. There are two exceptions, in both of which C differs too:
     /// H.264 with frame threads, as a damaged macroblock leaves coefficients behind that are added to a later picture without them; and
-    /// missing parts of HEVC and VP8 pictures, which without threads keep what was in the recycled buffer (see
+    /// missing parts of H.264, HEVC and VP8 pictures, which without threads keep what was in the recycled buffer (see
     /// <see cref="DamagedLikeC"/>). Their pixels are compared with those of <paramref name="other"/> threads.
     /// </summary>
     [Theory]
-    [InlineData("h264", Slice4, true)]
+    [InlineData("h264", Slice4, false, "-threads 2 -thread_type slice")]
     [InlineData("h264", Frame3, false)]
-    [InlineData("h264-slices", Slice4, true)]
-    [InlineData("h264-mbaff", Slice4, true)]
+    [InlineData("h264-slices", Slice4, false, "-threads 2 -thread_type slice")]
+    [InlineData("h264-mbaff", Slice4, false, "-threads 2 -thread_type slice")]
     [InlineData("h264-mbaff", Frame3, false)]
-    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Slice4, true)]
+    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Slice4, false, "-threads 2 -thread_type slice")]
     [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Frame3, false)]
     [InlineData("hevc", Frame3, false, "-threads 2")]
     [InlineData("hevc-wpp", Frame3, false, Slice4)]
@@ -202,17 +202,23 @@ public class ThreadTests
         }
     }
 
-    /// <summary>Damaged streams without threads against C, where C gives the same output twice (it may show uninitialized memory).</summary>
+    /// <summary>
+    /// Damaged streams without threads against C. Missing parts of a picture show what was in the recycled buffer, and which one that is depends
+    /// on the timing of the threads of the C tool; as the reverse filter holds all pictures, nothing is recycled on either side.
+    /// CVPA1_TOSHIBA_B is not in the list because the deblocking of C differs from its own scalar code there, which the port follows: SSE2 also
+    /// compares the motion inside macroblocks marked as 16x16, which only differs in damaged direct ones.
+    /// </summary>
     [Theory]
     [InlineData("h264")]
     [InlineData("h264-mbaff")]
+    [InlineData("h264-conformance/CI1_FT_B.264")]
     [InlineData("hevc-conformance/TILES_A_Cisco_2.bit")]
     [InlineData("vp9")]
     [InlineData("ffv1")]
     public void DamagedLikeC(string name)
     {
         string f = Sample(name), bad = Path.Combine(Path.GetTempPath(), $"thr-{Guid.NewGuid():N}{Path.GetExtension(f)}");
-        int compared = 0;
+        string output = "-vf reverse " + Hash;
         try
         {
             for (int seed = 0; seed < 6; seed++)
@@ -221,14 +227,8 @@ public class ThreadTests
                 var r = new Random(seed);
                 for (int i = 0; i < 6; i++) d[r.Next(d.Length / 10, d.Length)] = (byte)r.Next(256);
                 File.WriteAllBytes(bad, d);
-                byte[] reference = Ref(bad, Hash);
-                for (int i = 0; i < 2; i++)
-                    if (!Ref(bad, Hash).AsSpan().SequenceEqual(reference)) reference = [];
-                if (reference.Length == 0) continue;
-                Assert.Equal(reference, Net(bad, Hash));
-                compared++;
+                Assert.Equal(Ref(bad, output), Net(bad, output));
             }
-            Assert.InRange(compared, 3, 6);
         }
         finally
         {
