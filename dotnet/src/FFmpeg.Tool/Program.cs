@@ -88,7 +88,7 @@ public sealed class ToolOptions
                 case "-sn": o.NoSubtitle = true; break;
                 case "-dn": break;
                 case "-c" or "-codec": o.VideoCodec = o.AudioCodec = o.SubtitleCodec = Next(a); break;
-                case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else o.InputVideoCodec = Next(a); break;
+                case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else opts["video_codec"] = o.InputVideoCodec = Next(a); break;
                 case "-c:a" or "-acodec": if (afterInput) o.AudioCodec = Next(a); else o.InputAudioCodec = Next(a); break;
                 case "-c:s" or "-scodec": o.SubtitleCodec = Next(a); break;
                 case "-pix_fmt":

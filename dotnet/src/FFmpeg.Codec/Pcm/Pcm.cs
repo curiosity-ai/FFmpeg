@@ -41,9 +41,9 @@ public sealed class PcmEncoder : Encoder
             case CodecId.Pcm_u16le: PcmDsp.FlipSign(src, dst, 2); break;
             case CodecId.Pcm_u32le: PcmDsp.FlipSign(src, dst, 4); break;
             case CodecId.Pcm_s16be or CodecId.Pcm_s16be_planar: PcmDsp.Swap16(src, dst); break;
-            case CodecId.Pcm_u16be: PcmDsp.Swap16(src, dst, 0x8000); break;
+            case CodecId.Pcm_u16be: PcmDsp.Swap16(src, dst, 0x0080); break;
             case CodecId.Pcm_s32be or CodecId.Pcm_f32be: PcmDsp.Swap32(src, dst); break;
-            case CodecId.Pcm_u32be: PcmDsp.Swap32(src, dst, 0x80000000); break;
+            case CodecId.Pcm_u32be: PcmDsp.Swap32(src, dst, 0x00000080); break;
             case CodecId.Pcm_s64be or CodecId.Pcm_f64be: PcmDsp.Swap64(src, dst); break;
             case CodecId.Pcm_s24le or CodecId.Pcm_s24le_planar: PcmDsp.Pack24(src, dst, false); break;
             case CodecId.Pcm_s24be: PcmDsp.Pack24(src, dst, true); break;

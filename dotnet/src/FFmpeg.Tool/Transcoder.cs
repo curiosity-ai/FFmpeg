@@ -1,4 +1,5 @@
 using FFmpeg.Codec;
+using FFmpeg.Codec.Pcm;
 using FFmpeg.Format;
 using FFmpeg.Util;
 
@@ -17,6 +18,10 @@ internal static class Transcoder
         public string? CodecName, EncoderName;
         public long Frames;
         public Rational EncTimeBase;
+        /// <summary>The aspect ratio of the container wins over the one of the bitstream.</summary>
+        public Rational SarOverride;
+        /// <summary>av_rescale_delta state of stream copied audio.</summary>
+        public long RescaleLast = FFConst.NoPts;
         public readonly Queue<Packet> Pending = new();
         /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
         public bool TsUnreliable;
@@ -83,7 +88,7 @@ internal static class Transcoder
             else
             {
                 if (f is null) return; // never produced a frame
-                CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
+                CodecId def = t.In.Par.CodecType != MediaType.Video ? muxInfo.AudioCodec : muxInfo.GuessVideoCodec?.Invoke(o.Output) is { } g and not CodecId.None ? g : muxInfo.VideoCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
                 t.EncoderName = enc.Name;
@@ -167,6 +172,7 @@ internal static class Transcoder
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
                 if (frame.IsVideo) t.FixVideoTimestamp(frame);
+                if (frame.IsVideo && t.SarOverride.Num != 0) frame.SampleAspectRatio = t.SarOverride;
                 EnsureOutput(t, frame);
                 if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
@@ -176,10 +182,14 @@ internal static class Transcoder
             }
         }
 
+        bool AllDone() => tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames);
+
         int errors = 0;
         foreach (var t in tracks)
         {
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
+            if (t.In.SampleAspectRatio.Num != 0) t.In.Par.SampleAspectRatio = t.In.SampleAspectRatio;
+            t.SarOverride = t.In.Par.SampleAspectRatio;
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
             t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;
@@ -195,6 +205,7 @@ internal static class Transcoder
             {
                 if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
                 pkt.Unref();
+                if (AllDone()) break;
                 continue;
             }
             if (t.TsUnreliable) pkt.Pts = pkt.Dts = FFConst.NoPts;
@@ -202,7 +213,7 @@ internal static class Transcoder
             catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
             pkt.Unref();
             DrainDecoder(t);
-            if (tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames)) break;
+            if (AllDone()) break;
         }
         foreach (var t in tracks)
         {

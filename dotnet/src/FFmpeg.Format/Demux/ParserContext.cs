@@ -84,7 +84,7 @@ internal sealed class ParserContext(Parser parser)
         }
         int used;
         long index;
-        if (CompleteFrames)
+        if (CompleteFrames && !Parser.IgnoresCompleteFrames)
         {
             frame = data;
             if (!data.IsEmpty) Parser.ParseComplete(data);

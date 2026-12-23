@@ -13,7 +13,11 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
   - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
-- [ ] PCM/ADPCM, WAV/AIFF/AU/CAF, SwResample
+- [x] PCM and ADPCM (decode+encode), WAV/W64/RF64/AIFF/AU/CAF, raw PCM, SwResample; byte-identical, 0.3-1.6x C
+  - Missing: S/PDIF and SMV in WAV, gsm parser, AIFF cover art/ID3/replaygain, AMR in CAF, g722 trellis, game ADPCM variants, pcm_dvd/bluray
+  - Ported but never exercised by a real input: pcm_f16le/f24le/lxf/sga/s24daud, adpcm aica
+  - Re-check ac3-in-wav once the AC-3 demuxer is merged
+  - An aresample output format the encoder rejects is refused; C inserts a second conversion
 - [~] Transforms, AAC (LC/Main/LTP/LD/ELD/SBR/PS), MP1/2/3 decoders: within tolerance and faster than or equal to C
   - Missing: AAC encoder, ADTS muxer, LATM/LOAS, USAC, SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
   - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
@@ -26,13 +30,28 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - HEVC/VVC-in-TS muxing is untested; AC-3/HEVC/Opus/AAC copies from PS/TS need a re-check once those parsers are merged
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
   - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
-- [ ] H.264
-- [ ] PNG, BMP, PNM, GIF, MJPEG, image2
-- [ ] FFV1, HuffYUV, UtVideo, AVI
+- [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.2-1.6x C single threaded
+  - Missing: slice/frame threading; SIMD for mixed MBAFF edges, 14-bit deblocking, chroma MC above 8 bits; 12/14-bit untested
+  - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
+  - 4 FATE reinit samples + extradata-reload-multi-stsd.mov need the tool to insert a scaler when parameters change mid-stream
+- [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
+- [~] WebP (lossless only), TIFF (decoder, no tiles/JPEG/DNG)
+  - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
+  - Missing: lossy WebP (needs VP8), animated WebP, WebP/TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
+  - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
+  - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
+  - Tool/Interleaver.cs is unused: remove
+- [x] AVI (demux+mux, OpenDML); FFV1, HuffYUV/FFVHUFF, Ut Video (decode+encode); MagicYUV, Lagarith, ZMBV, ASV1/2, CineForm (decode); byte-identical, 0.8-1.7x C
+  - FATE AVI stream copy: 118/129 framecrc, 115/129 remux identical. Most failures look like codecs that are not ported
+    (canopus, cllc, imm6, cram, msrle, rscc): re-check when they are. qpeg/Clock.avi fails on a non-UTF-8 `strn`
+  - Missing: ASV/ZMBV/MagicYUV/CineForm encoders, FFV1 two-pass
+  - No samples for: FFV1 v4 PCM fallback, HuffYUV HYMT and classic v0/v1 tables
+  - Differences: truncated MagicYUV slices; FFV1 grayf16 -coder 0 matches C only with -threads 1 (C is thread dependent)
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
 
-## Wave 2
+## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9, AAC encoder and HEVC in progress)
+- [ ] AAC-LC encoder, ADTS muxer
 - [ ] AC-3/E-AC-3, Vorbis, Opus, Ogg
 - [ ] MPEG-4 Part 2/H.263, HEVC, VP8, VP9, ProRes
 - [ ] FLV, IVF, subtitles

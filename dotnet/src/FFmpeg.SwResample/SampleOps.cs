@@ -115,7 +115,14 @@ internal readonly struct FloatOps : ISampleOps<float>
             var taps = w.Taps;
             var s = src.Slice(w.Sample, taps.Length);
             var m = Vector256<float>.Zero;
-            while (taps.Length >= 8)
+            while (taps.Length >= 16 && s.Length >= 16)
+            {
+                m = MulAdd(Vector256.Create(s), Vector256.Create(taps), m);
+                m = MulAdd(Vector256.Create(s[8..]), Vector256.Create(taps[8..]), m);
+                s = s[16..];
+                taps = taps[16..];
+            }
+            if (taps.Length >= 8)
             {
                 m = MulAdd(Vector256.Create(s), Vector256.Create(taps), m);
                 s = s[8..];
@@ -252,7 +259,14 @@ internal readonly struct DoubleOps : ISampleOps<double>
             var taps = w.Taps[..len];
             var s = src.Slice(w.Sample, len);
             var m = Vector256<double>.Zero;
-            while (taps.Length >= 4)
+            while (taps.Length >= 8 && s.Length >= 8)
+            {
+                m = MulAdd(Vector256.Create(s), Vector256.Create(taps), m);
+                m = MulAdd(Vector256.Create(s[4..]), Vector256.Create(taps[4..]), m);
+                s = s[8..];
+                taps = taps[8..];
+            }
+            if (taps.Length >= 4)
             {
                 m = MulAdd(Vector256.Create(s), Vector256.Create(taps), m);
                 s = s[4..];
@@ -398,6 +412,23 @@ internal readonly struct Int16Ops : ISampleOps<short>
         if (Sse2.IsSupported)
         {
             var m = Vector128<int>.Zero;
+            if (Avx2.IsSupported)
+            {
+                var w = Vector256<int>.Zero;
+                while (t.Length >= 32 && s.Length >= 32)
+                {
+                    w += Avx2.MultiplyAddAdjacent(Vector256.Create(s), Vector256.Create(t)) + Avx2.MultiplyAddAdjacent(Vector256.Create(s[16..]), Vector256.Create(t[16..]));
+                    s = s[32..];
+                    t = t[32..];
+                }
+                while (t.Length >= 16 && s.Length >= 16)
+                {
+                    w += Avx2.MultiplyAddAdjacent(Vector256.Create(s), Vector256.Create(t));
+                    s = s[16..];
+                    t = t[16..];
+                }
+                m = w.GetLower() + w.GetUpper();
+            }
             while (t.Length >= 8)
             {
                 m += Sse2.MultiplyAddAdjacent(Vector128.Create(s), Vector128.Create(t));
