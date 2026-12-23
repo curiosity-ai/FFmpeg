@@ -89,10 +89,10 @@ internal sealed class DnxhdEncoder : MpvEnc
         _vlc = new uint[2 * _vlcBias + 4];
         InitVlc();
 
-        par.Profile = _profile;
-        par.BitRate = Opt.BitRate;
-        par.BitsPerRawSample = _depth;
-        if (_hr) par.CodecTag = Bytes.Tag("AVdh");
+        Par.Profile = _profile;
+        Par.BitRate = Opt.BitRate;
+        Par.BitsPerRawSample = _depth;
+        if (_hr) Par.CodecTag = Bytes.Tag("AVdh");
     }
 
     protected override MpvEnc NewInstance(CodecParameters par, Rational timeBase, CodecOptions options) => new DnxhdEncoder(par, timeBase, options);
