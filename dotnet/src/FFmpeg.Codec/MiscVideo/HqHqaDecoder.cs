@@ -43,7 +43,7 @@ public sealed class HqHqaDecoder(CodecParameters par, CodecOptions o) : Decoder(
         var p = CanopusTables.HqProfiles.Slice(6 * number, 6);
         int slices = p[3], tabW = p[4], tabH = p[5], next = 0;
         if (d.Length - 4 < 3 * (slices + 1)) throw FFmpegException.InvalidData("hq: frame too small");
-        Canopus.Allocate(f, Par, p[1], p[2], PixelFormat.Yuv422p, 8);
+        Canopus.Allocate(f, Par, p[1], p[2], PixelFormat.Yuv422p, 8, Pictures);
         // offsets are relative to the start of the tag
         var perm = CanopusTables.HqPermutation[p[0]..];
         for (int s = 0; s < slices; s++)
@@ -88,7 +88,7 @@ public sealed class HqHqaDecoder(CodecParameters par, CodecOptions o) : Decoder(
         int w = BinaryPrimitives.ReadUInt16BigEndian(d[4..]), h = BinaryPrimitives.ReadUInt16BigEndian(d[6..]), quant = d[8];
         if (!ImageUtil.SizeOk(w, h)) throw FFmpegException.InvalidData($"Picture size {w}x{h} is invalid");
         if (quant >= 16) throw FFmpegException.InvalidData($"Invalid quantization matrix {quant}.");
-        Canopus.Allocate(f, Par, w, h, PixelFormat.Yuva422p, 8);
+        Canopus.Allocate(f, Par, w, h, PixelFormat.Yuva422p, 8, Pictures);
         for (int s = 0; s < Slices; s++)
         {
             uint from = BinaryPrimitives.ReadUInt32BigEndian(d[(12 + 4 * s)..]), to = BinaryPrimitives.ReadUInt32BigEndian(d[(16 + 4 * s)..]);

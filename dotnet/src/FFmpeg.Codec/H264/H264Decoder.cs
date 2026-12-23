@@ -639,7 +639,7 @@ internal sealed partial class H264Decoder : Decoder
         if (prev is not null) pic.F.Ref(prev.F);
         else
         {
-            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight);
+            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: Pictures);
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Flags |= PacketDiscardFlag;

@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Util;
 
@@ -22,23 +21,12 @@ public sealed class RefBuffer
     public bool IsWritable => Volatile.Read(ref _refs) == 1;
 
     public static RefBuffer Rent(int length) => new(ArrayPool<byte>.Shared.Rent(Math.Max(length, 1)), length, true);
-    /// <summary>
-    /// Rent for the planes of pictures, like the pools of C with av_buffer_allocz: zero the first time an array is used, whatever was in
-    /// it later. New arrays of the shared pool are uninitialized memory, which damaged pictures would show.
-    /// </summary>
-    public static RefBuffer RentPlane(int length)
-    {
-        var b = Rent(length);
-        if (!s_initialized.TryGetValue(b.Array, out _))
-        {
-            b.Array.AsSpan().Clear();
-            s_initialized.AddOrUpdate(b.Array, s_initialized);
-        }
-        return b;
-    }
+    /// <summary>A buffer that goes back to <paramref name="pool"/>.</summary>
+    internal static RefBuffer FromPool(byte[] array, PicturePool pool, int plane, int generation) =>
+        new(array, array.Length, false) { _home = pool, _plane = plane, _generation = generation };
 
-    /// <summary>The arrays that have been handed out as planes; does not keep them alive.</summary>
-    private static readonly ConditionalWeakTable<byte[], object> s_initialized = [];
+    private PicturePool? _home;
+    private int _plane, _generation;
 
     /// <summary>
     /// Rent that takes a dead object, if there is one, instead of creating a new one. <paramref name="dead"/> must be a buffer whose last
@@ -73,7 +61,8 @@ public sealed class RefBuffer
         if (left < 0) throw new InvalidOperationException("RefBuffer released too many times");
         var a = _array!;
         _array = null;
-        if (_pooled) ArrayPool<byte>.Shared.Return(a);
+        if (_home is not null) _home.Return(a, _plane, _generation);
+        else if (_pooled) ArrayPool<byte>.Shared.Return(a);
         return true;
     }
 }

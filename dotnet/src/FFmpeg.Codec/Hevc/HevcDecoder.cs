@@ -382,7 +382,7 @@ internal sealed class HevcDecoder : Decoder
         {
             if (f.InUse) continue;
             var v = f.F;
-            v.AllocVideo(sps.PixFmt, sps.Width, sps.Height);
+            v.AllocVideo(sps.PixFmt, sps.Width, sps.Height, pool: Pictures);
             v.Pts = _packet?.Pts ?? FFConst.NoPts;
             v.Duration = _packet?.Duration ?? 0;
             (v.PacketPosition, v.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);

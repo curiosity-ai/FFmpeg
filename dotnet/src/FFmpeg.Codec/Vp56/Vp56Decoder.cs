@@ -225,7 +225,7 @@ internal sealed class Vp56Decoder : Decoder
         }
         var f = p.Frame;
         int flags = p.Flags;
-        f.AllocVideo(Par.PixelFormat, Math.Max(avctx.Width, avctx.CodedWidth), Math.Max(avctx.Height, avctx.CodedHeight), 32);
+        f.AllocVideo(Par.PixelFormat, Math.Max(avctx.Width, avctx.CodedWidth), Math.Max(avctx.Height, avctx.CodedHeight), 32, pool: Pictures);
         (f.Width, f.Height) = (avctx.Width, avctx.Height);
         p.Attach();
         p.Flags = flags;

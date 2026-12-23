@@ -194,7 +194,7 @@ internal abstract partial class MpvDecoder : Decoder
     {
         var p = _pool.TryPop(out var q) ? q : new Picture();
         var f = p.F;
-        f.AllocVideo(PixelFormat.Yuv420p, MbWidth * 16, MbHeight * 16);
+        f.AllocVideo(PixelFormat.Yuv420p, MbWidth * 16, MbHeight * 16, pool: Pictures);
         (f.Width, f.Height) = (Width, Height);
         var pl = f.Planes;
         (p.B0, p.B1, p.B2) = (pl[0].Buffer!.Array, pl[1].Buffer!.Array, pl[2].Buffer!.Array);

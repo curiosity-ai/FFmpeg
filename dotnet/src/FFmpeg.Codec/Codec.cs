@@ -117,6 +117,9 @@ public abstract partial class Decoder : IDisposable
         if (_free.Count < 32) _free.Push(f);
     }
 
+    /// <summary>The pool for all pictures of this decoder (<see cref="Frame.AllocVideo"/>).</summary>
+    protected internal PicturePool Pictures { get; } = new();
+
     /// <summary>Queues a frame obtained from NewFrame; ownership moves to the queue.</summary>
     protected void Output(Frame frame)
     {
@@ -214,6 +217,7 @@ public abstract partial class Decoder : IDisposable
     protected virtual void Dispose(bool disposing)
     {
         while (_ready.TryDequeue(out var f)) f.Dispose();
+        Pictures.Dispose();
     }
 
     public void Dispose()

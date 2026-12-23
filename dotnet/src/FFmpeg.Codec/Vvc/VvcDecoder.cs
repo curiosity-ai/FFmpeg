@@ -265,7 +265,7 @@ internal sealed class VvcDecoder : Decoder
         {
             if (frame.InUse != 0) continue;
             var v = frame.Frame.Frame;
-            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height);
+            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height, pool: Pictures);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();

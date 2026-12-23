@@ -172,7 +172,7 @@ internal sealed partial class Vp9Decoder : Decoder
             if (!p.InUse) { pic = p; break; }
         if (pic is null) _pictures.Add(pic = new());
         int aw = (_w + 63) & ~63, ah = (_h2 + 63) & ~63;
-        pic.Frame.AllocVideo(_h.Format, aw, ah);
+        pic.Frame.AllocVideo(_h.Format, aw, ah, pool: Pictures);
         (pic.Frame.Width, pic.Frame.Height) = (_w, _h2);
         pic.InUse = true;
         pic.Progress.Reset();

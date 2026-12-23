@@ -202,11 +202,6 @@ public class ThreadTests
         }
     }
 
-    /// <summary>Like <see cref="Net"/> in a new process: missing parts show recycled buffers, which in this one have pictures of other tests.</summary>
-    private static byte[] NetProcess(string input) =>
-        Exec("dotnet", [Path.Combine(AppContext.BaseDirectory, "ffmpeg-net.dll"), "-copyts", "-bitexact", "-i", input,
-            "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Hash.Split(' '), "-"]);
-
     /// <summary>Damaged streams without threads against C, where C gives the same output twice (it may show uninitialized memory).</summary>
     [Theory]
     [InlineData("h264")]
@@ -230,7 +225,7 @@ public class ThreadTests
                 for (int i = 0; i < 2; i++)
                     if (!Ref(bad, Hash).AsSpan().SequenceEqual(reference)) reference = [];
                 if (reference.Length == 0) continue;
-                Assert.Equal(reference, NetProcess(bad));
+                Assert.Equal(reference, Net(bad, Hash));
                 compared++;
             }
             Assert.InRange(compared, 3, 6);
@@ -238,6 +233,63 @@ public class ThreadTests
         finally
         {
             File.Delete(bad);
+        }
+    }
+
+    /// <summary>
+    /// Picture buffers belong to one decoder: a damaged stream gives the same pictures whatever has been decoded in this process, and new
+    /// buffers are zero. Disposing the decoder does not touch the pictures that are still in use.
+    /// </summary>
+    [Fact]
+    public void PicturePools()
+    {
+        using (var pool = new PicturePool())
+        {
+            var (a, b) = (new Frame(), new Frame());
+            a.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            for (int p = 0; p < 3; p++) Assert.Equal(-1, a.Data(p).IndexOfAnyExcept((byte)0));
+            a.Data(0).Fill(7);
+            byte[] first = a.Planes[0].Buffer!.Array;
+            b.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.NotSame(first, b.Planes[0].Buffer!.Array);
+            a.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.Same(first, a.Planes[0].Buffer!.Array);
+            Assert.Equal(-1, a.Data(0).IndexOfAnyExcept((byte)7)); // recycled
+            a.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, 128, 48, pool: pool); // drops the buffers of the old size
+            b.Unref();
+            b.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.Equal(-1, b.Data(0).IndexOfAnyExcept((byte)0));
+            b.Data(0).Fill(9);
+            pool.Dispose();
+            Assert.Equal(-1, b.Data(0).IndexOfAnyExcept((byte)9));
+            a.Unref();
+            b.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.Equal(-1, a.Data(0).IndexOfAnyExcept((byte)0));
+        }
+        foreach (string name in (string[])["hevc-conformance/TILES_A_Cisco_2.bit", "vp8", "h264"])
+        {
+            var bad = Damage(Packets(Sample(name), out var par), 1);
+            var expected = Decode(par, bad, "").Frames;
+            Decode(par, Packets(Sample(name), out _), "");
+            Assert.Equal(expected, Decode(par, bad, "").Frames);
+        }
+    }
+
+    /// <summary>The scaler that the tool inserts when the picture size changes. Without accurate_rnd C's SIMD code differs from its C code.</summary>
+    [Theory]
+    [InlineData("vp9-test-vectors/vp90-2-05-resize.ivf")]
+    [InlineData("vp8/frame_size_change.webm")]
+    public void SizeChange(string name)
+    {
+        string f = Fate(name);
+        foreach (string threads in (string[])["", Frame3])
+        {
+            const string Exact = "-map 0:v:0 -sws_flags +accurate_rnd+bitexact -f framecrc";
+            Assert.Equal(Ref(f, Exact), Net(f, Exact, threads));
+            Assert.Equal(Ref(f, Hash, "-cpuflags 0"), Net(f, Hash, threads));
         }
     }
 
@@ -262,9 +314,8 @@ public class ThreadTests
             for (int seed = 0; seed < 6; seed++)
             {
                 var bad = Damage(packets, seed);
-                // not the pixels: missing parts keep what was in the recycled buffer, here that of any earlier test
-                var expected = Timed(() => Decode(par, bad, Detect, false));
-                var actual = Timed(() => Decode(par, bad, Detect + threads, false));
+                var expected = Timed(() => Decode(par, bad, Detect));
+                var actual = Timed(() => Decode(par, bad, Detect + threads));
                 Assert.Equal(expected.Frames, actual.Frames);
                 Assert.Equal(expected.Errors, actual.Errors);
                 exploding += actual.Errors;

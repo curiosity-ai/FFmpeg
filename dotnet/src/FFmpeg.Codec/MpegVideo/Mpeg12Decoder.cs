@@ -113,7 +113,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     {
         var p = _picturePool.TryPop(out var q) ? q : new Picture();
         var f = p.F;
-        f.AllocVideo(Par.PixelFormat, _mbWidth * 16, _mbHeight * 16);
+        f.AllocVideo(Par.PixelFormat, _mbWidth * 16, _mbHeight * 16, pool: Pictures);
         (f.Width, f.Height) = (_codedWidth, _codedHeight);
         var pl = f.Planes;
         (p.B0, p.B1, p.B2) = (pl[0].Buffer!.Array, pl[1].Buffer!.Array, pl[2].Buffer!.Array);

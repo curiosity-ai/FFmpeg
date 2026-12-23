@@ -166,7 +166,7 @@ internal sealed class PnmDecoder(CodecParameters par, CodecOptions o) : ImageDec
         data = data[hd.Position..];
         int w = Par.Width, h = Par.Height, max = hd.MaxVal;
         if ((long)w * h / 8 > data.Length) throw FFmpegException.InvalidData("PNM data too short");
-        ImageUtil.GetBuffer(f, Par);
+        ImageUtil.GetBuffer(f, Par, Pictures);
         Par.BitsPerRawSample = MathUtil.Log2((uint)max) + 1;
         switch (Par.PixelFormat)
         {
