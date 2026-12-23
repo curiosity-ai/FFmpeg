@@ -13,12 +13,12 @@ public static class Program
 {
     public static int Main(string[] args)
     {
-        LavfiDemuxer.Register();
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
             if (args.Length > 0 && args[0] == "codecs")
             {
+                LavfiDemuxer.Register();
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
                 foreach (var e in CodecRegistry.Encoders) Console.WriteLine($"E {e.Name}");
                 foreach (var f in FormatRegistry.Demuxers) Console.WriteLine($"< {f.Name}");

@@ -33,7 +33,7 @@ internal sealed class FrameConverter : IDisposable
             var chain = FilterChain.CreateVideo(o, enc, f, st);
             var l = chain.Link;
             p.CodecType = MediaType.Video;
-            (p.Width, p.Height, p.PixelFormat, p.SampleAspectRatio, p.FrameRate) = (l.Width, l.Height, l.PixelFormat, l.Sar, l.FrameRate);
+            (p.Width, p.Height, p.PixelFormat, p.SampleAspectRatio, p.FrameRate) = (l.Width, l.Height, l.PixelFormat, CheckedSar(l.Width, l.Height, l.Sar), l.FrameRate);
             (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (l.ColorRange, f.ColorPrimaries, f.ColorTransfer, l.ColorSpace, l.ChromaLocation);
             p.BitsPerRawSample = chain.IsMetadataOnly ? st.Par.BitsPerRawSample : 0;
             return new(p) { _chain = chain };
@@ -59,6 +59,15 @@ internal sealed class FrameConverter : IDisposable
         return c;
     }
 
+    /// <summary>avcodec_open2 drops aspect ratios that av_image_check_sar refuses.</summary>
+    private static Rational CheckedSar(int w, int h, Rational sar)
+    {
+        if (sar.Den <= 0 || sar.Num < 0) return new(0, 1);
+        if (sar.Num == 0 || sar.Num == sar.Den) return sar;
+        long scaled = sar.Num < sar.Den ? MathUtil.RescaleRnd(w, sar.Num, sar.Den, Rounding.Zero) : MathUtil.RescaleRnd(h, sar.Den, sar.Num, Rounding.Zero);
+        return scaled > 0 ? sar : new(0, 1);
+    }
+
     private FilterChain? _chain;
     private Rational _frameTimeBase;
     private Stack<Frame>? _pool;
@@ -67,7 +76,7 @@ internal sealed class FrameConverter : IDisposable
     public void UpdateVideoParameters(Frame f)
     {
         var p = OutputParameters;
-        (p.Width, p.Height, p.SampleAspectRatio) = (f.Width, f.Height, f.SampleAspectRatio);
+        (p.Width, p.Height, p.SampleAspectRatio) = (f.Width, f.Height, CheckedSar(f.Width, f.Height, f.SampleAspectRatio));
         (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
     }
 

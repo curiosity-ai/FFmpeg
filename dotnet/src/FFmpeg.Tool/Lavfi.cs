@@ -13,10 +13,10 @@ internal sealed class LavfiDemuxer : Demuxer
     /// <summary>Sinks by stream index.</summary>
     private BufferSink[] _sinks = [];
 
-    public static void Register()
-    {
-        if (FormatRegistry.FindDemuxer("lavfi") is null) FormatRegistry.Add(new DemuxerInfo("lavfi", "", null, static () => new LavfiDemuxer(), NoFile: true));
-    }
+    static LavfiDemuxer() => FormatRegistry.Add(new DemuxerInfo("lavfi", "", null, static () => new LavfiDemuxer(), NoFile: true));
+
+    /// <summary>Makes the format known (once).</summary>
+    public static void Register() { }
 
     public override void ReadHeader()
     {

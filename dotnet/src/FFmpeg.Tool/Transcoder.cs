@@ -54,6 +54,7 @@ internal static class Transcoder
 
     public static int Run(ToolOptions o)
     {
+        LavfiDemuxer.Register();
         using var demux = FormatRegistry.Open(o.Input, o.InputFormat, o.InputOptions);
         double muxDelay = o.OutputOptions.GetDouble("muxdelay", 0.7);
         o.OutputOptions.TryAdd("max_delay", ((int)(muxDelay * 1_000_000)).ToString());
