@@ -34,5 +34,10 @@ internal static partial class Registration
             FormatRegistry.Add(new MuxerInfo(name, ext, CodecId.None, id, static () => new RawMuxer()));
         }
         FormatRegistry.Add(new DemuxerInfo("sln", "sln", null, static () => new RawPcmDemuxer(CodecId.Pcm_s16le, 8000)));
+        foreach (var (name, ext, id) in (ReadOnlySpan<(string, string, CodecId)>)[("g722", "g722,722", CodecId.Adpcm_g722), ("g726", "", CodecId.Adpcm_g726), ("g726le", "", CodecId.Adpcm_g726le)])
+        {
+            FormatRegistry.Add(new DemuxerInfo(name, ext, null, () => new RawG72xDemuxer(id)));
+            FormatRegistry.Add(new MuxerInfo(name, name == "g722" ? name : "", CodecId.None, id, static () => new RawMuxer()));
+        }
     }
 }

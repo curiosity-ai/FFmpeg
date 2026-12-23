@@ -75,3 +75,34 @@ public sealed class RawPcmDemuxer(CodecId id, int defaultRate = 44100) : PcmDemu
 
     public override bool ReadPacket(Packet pkt) => ReadChunk(pkt, _size, true);
 }
+
+/// <summary>Raw G.722 (g722.c) and G.726 (g726.c, options code_size and sample_rate).</summary>
+public sealed class RawG72xDemuxer(CodecId id) : Demuxer
+{
+    private bool IsG722 => id == CodecId.Adpcm_g722;
+    public override DemuxerFlags Flags => IsG722 ? DemuxerFlags.GenericIndex : 0;
+
+    public override void ReadHeader()
+    {
+        var st = NewStream();
+        var par = st.Par;
+        (par.CodecType, par.CodecId) = (MediaType.Audio, id);
+        if (IsG722)
+        {
+            (par.SampleRate, par.BitsPerCodedSample, par.ChannelLayout) = (16000, 4, ChannelLayout.Mono);
+            st.SetTimeBase(1, 16000);
+            return;
+        }
+        int size = Options.GetInt("code_size", 4);
+        if (size is < 2 or > 5) throw FFmpegException.InvalidArgument("code_size must be 2 to 5");
+        (par.SampleRate, par.BitsPerCodedSample, par.BitRate, par.ChannelLayout) = (Options.GetInt("sample_rate", 8000), size, size * 8000, ChannelLayout.Unspecified(1));
+    }
+
+    public override bool ReadPacket(Packet pkt)
+    {
+        if (!IO.ReadPacket(pkt, IsG722 ? 1024 : 1020)) return false;
+        if (IsG722) pkt.Flags &= ~PacketFlags.Corrupt;
+        pkt.StreamIndex = 0;
+        return true;
+    }
+}
