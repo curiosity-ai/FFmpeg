@@ -13,6 +13,7 @@ public static partial class FilterRegistry
         Add("speechnorm", static () => new SpeechNormFilter());
         Add("dynaudnorm", static () => new DynAudNormFilter());
         Add("deesser", static () => new DeesserFilter());
+        Add("mcompand", static () => new MultibandCompandFilter());
         Add("adynamicsmooth", static () => new DynamicSmoothFilter());
         Add("adynamicequalizer", static () => new DynamicEqualizerFilter());
     }
@@ -47,6 +48,14 @@ public static partial class FilterRegistry
         Add("asupercut", static () => new SuperCutFilter(SuperCut.SuperCut));
         Add("asuperpass", static () => new SuperCutFilter(SuperCut.SuperPass));
         Add("asuperstop", static () => new SuperCutFilter(SuperCut.SuperStop));
+        Add("afreqshift", static () => new FrequencyShiftFilter(false));
+        Add("aphaseshift", static () => new FrequencyShiftFilter(true));
+        Add("anequalizer", static () => new NEqualizerFilter());
+        Add("superequalizer", static () => new SuperEqualizerFilter());
+        Add("arls", static () => new ArlsFilter());
+        Add("anlms", static () => new AnlmsFilter(false));
+        Add("anlmf", static () => new AnlmsFilter(true));
+        Add("aap", static () => new AapFilter());
         Add("earwax", static () => new EarwaxFilter());
         Add("channelmap", static () => new ChannelMapFilter());
         Add("channelsplit", static () => new ChannelSplitFilter());

@@ -391,69 +391,18 @@ public sealed class LimiterFilter : AudioFilter
     }
 }
 
-public sealed class CompandFilter : AudioFilter
+/// <summary>The curve of compand and mcompand: line and parabola segments in the logarithmic domain.</summary>
+internal sealed class TransferFunction
 {
     private struct Segment { public double X, Y, A, B; }
 
-    private Segment[] _seg = [];
-    private double[] _attack = [], _decay = [], _volume = [];
-    private double[][] _delay = [];
-    private double _inMin, _outMin;
-    private int _count, _index;
-    private long _pts = FFConst.NoPts;
-    private readonly Samples<double> _s = new(), _o = new();
+    private readonly Segment[] _seg;
+    private readonly double _inMin, _outMin;
 
-    protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.DblP);
-
-    private static string[] Items(string s) => s.Split([' ', '|'], StringSplitOptions.RemoveEmptyEntries);
-
-    private double[] Times(string option, int channels, out int parsed)
+    public TransferFunction(string points, char[] separators, double curve, double radius, double gain)
     {
-        string s = Options.Str(option);
-        int count = Math.Min(1 + s.Count(static c => c is ' ' or '|'), channels);
-        var items = Items(s);
-        if (items.Length < count) throw FFmpegException.InvalidArgument($"compand: invalid {option}");
-        var r = new double[channels];
-        parsed = 0;
-        for (int i = 0; i < count; i++)
-        {
-            double v = Expr.Strtod(items[i], out int n);
-            if (n == 0) continue;
-            r[i] = v;
-            parsed++;
-            if (v < 0) throw FFmpegException.InvalidArgument($"compand: negative {option}");
-        }
-        return r;
-    }
-
-    protected internal override void ConfigureOutput(Link o)
-    {
-        int ch = o.Layout.Channels, rate = o.SampleRate;
-        double curve = Options.D("soft-knee"), radius = curve * 2.30258509299404568402 / 20.0;
-        _attack = Times("attacks", ch, out int na);
-        _decay = Times("decays", ch, out int nd);
-        if (na != nd) throw FFmpegException.InvalidArgument($"Number of attacks {na} differs from number of decays {nd}.");
-        for (int i = nd; i < ch; i++) (_attack[i], _decay[i]) = nd > 0 ? (_attack[nd - 1], _decay[nd - 1]) : default;
-        BuildSegments(Options.Str("points"), curve, radius, Options.D("gain"));
-        _volume = new double[ch];
-        for (int i = 0; i < ch; i++)
-        {
-            _attack[i] = Coefficient(_attack[i], rate);
-            _decay[i] = Coefficient(_decay[i], rate);
-            _volume[i] = CMath.Exp10(Options.D("volume") / 20);
-        }
-        int delay = (int)(Options.D("delay") * rate);
-        if (delay <= 0) return;
-        _delay = new double[ch][];
-        for (int i = 0; i < ch; i++) _delay[i] = new double[delay];
-    }
-
-    private static double Coefficient(double t, int rate) => t > 1.0 / rate ? 1.0 - Math.Exp(-1.0 / (rate * t)) : 1.0;
-
-    private void BuildSegments(string points, double curve, double radius, double gain)
-    {
-        int count = 1 + points.Count(static c => c is ' ' or '|'), num;
-        var items = Items(points);
+        int count = 1 + points.AsSpan().CountAny(separators), num;
+        var items = points.Split(separators, StringSplitOptions.RemoveEmptyEntries);
         var seg = _seg = new Segment[(count + 4) * 2];
         for (int i = 0; i < count; i++)
         {
@@ -511,15 +460,10 @@ public sealed class CompandFilter : AudioFilter
         _outMin = Math.Exp(seg[1].Y);
     }
 
-    private double Update(double volume, double v, int c)
+    /// <summary>With <paramref name="closed"/> the lowest level itself also gets the lowest gain.</summary>
+    public double Gain(double v, bool closed = false)
     {
-        double delta = v - volume;
-        return volume + (delta > 0.0 ? delta * _attack[c] : delta * _decay[c]);
-    }
-
-    private double Gain(double v)
-    {
-        if (v < _inMin) return _outMin;
+        if (closed ? v <= _inMin : v < _inMin) return _outMin;
         double l = Math.Log(v);
         var seg = _seg;
         int i;
@@ -527,6 +471,69 @@ public sealed class CompandFilter : AudioFilter
         ref readonly var s = ref seg[i - 1];
         l -= s.X;
         return Math.Exp(s.Y + l * (s.A * l + s.B));
+    }
+}
+
+public sealed class CompandFilter : AudioFilter
+{
+    private TransferFunction _curve = null!;
+    private double[] _attack = [], _decay = [], _volume = [];
+    private double[][] _delay = [];
+    private int _count, _index;
+    private long _pts = FFConst.NoPts;
+    private readonly Samples<double> _s = new(), _o = new();
+
+    protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.DblP);
+
+    private static string[] Items(string s) => s.Split([' ', '|'], StringSplitOptions.RemoveEmptyEntries);
+
+    private double[] Times(string option, int channels, out int parsed)
+    {
+        string s = Options.Str(option);
+        int count = Math.Min(1 + s.Count(static c => c is ' ' or '|'), channels);
+        var items = Items(s);
+        if (items.Length < count) throw FFmpegException.InvalidArgument($"compand: invalid {option}");
+        var r = new double[channels];
+        parsed = 0;
+        for (int i = 0; i < count; i++)
+        {
+            double v = Expr.Strtod(items[i], out int n);
+            if (n == 0) continue;
+            r[i] = v;
+            parsed++;
+            if (v < 0) throw FFmpegException.InvalidArgument($"compand: negative {option}");
+        }
+        return r;
+    }
+
+    protected internal override void ConfigureOutput(Link o)
+    {
+        int ch = o.Layout.Channels, rate = o.SampleRate;
+        double curve = Options.D("soft-knee"), radius = curve * 2.30258509299404568402 / 20.0;
+        _attack = Times("attacks", ch, out int na);
+        _decay = Times("decays", ch, out int nd);
+        if (na != nd) throw FFmpegException.InvalidArgument($"Number of attacks {na} differs from number of decays {nd}.");
+        for (int i = nd; i < ch; i++) (_attack[i], _decay[i]) = nd > 0 ? (_attack[nd - 1], _decay[nd - 1]) : default;
+        _curve = new(Options.Str("points"), [' ', '|'], curve, radius, Options.D("gain"));
+        _volume = new double[ch];
+        for (int i = 0; i < ch; i++)
+        {
+            _attack[i] = Coefficient(_attack[i], rate);
+            _decay[i] = Coefficient(_decay[i], rate);
+            _volume[i] = CMath.Exp10(Options.D("volume") / 20);
+        }
+        int delay = (int)(Options.D("delay") * rate);
+        if (delay <= 0) return;
+        _delay = new double[ch][];
+        for (int i = 0; i < ch; i++) _delay[i] = new double[delay];
+    }
+
+    private static double Coefficient(double t, int rate) => t > 1.0 / rate ? 1.0 - Math.Exp(-1.0 / (rate * t)) : 1.0;
+
+    private double Update(double volume, double v, int c)
+    {
+        double delta = v - volume;
+        return volume + (delta > 0.0 ? delta * _attack[c] : delta * _decay[c]);
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -542,7 +549,7 @@ public sealed class CompandFilter : AudioFilter
                 for (int i = 0; i < d.Length; i++)
                 {
                     vol = Update(vol, Math.Abs(d[i]), c);
-                    d[i] *= Gain(vol);
+                    d[i] *= _curve.Gain(vol);
                 }
                 _volume[c] = vol;
             }
@@ -562,7 +569,7 @@ public sealed class CompandFilter : AudioFilter
             {
                 double v = s[i];
                 vol = Update(vol, Math.Abs(v), c);
-                if (count >= size) o[k++] = d[index] * Gain(vol);
+                if (count >= size) o[k++] = d[index] * _curve.Gain(vol);
                 else count++;
                 d[index] = v;
                 if (++index >= size) index = 0;
@@ -593,7 +600,7 @@ public sealed class CompandFilter : AudioFilter
                 index = _index;
                 var o = _o.Span(c);
                 var d = _delay[c];
-                double g = Gain(_volume[c]);
+                double g = _curve.Gain(_volume[c]);
                 for (int i = 0; i < o.Length; i++)
                 {
                     o[i] = d[index] * g;

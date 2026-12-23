@@ -550,7 +550,7 @@ public sealed class PhaserFilter : AudioFilter
     }
 }
 
-public sealed class DelayFilter : AudioFilter
+public sealed class DelayFilter : ActivateAudioFilter
 {
     /// <summary>A ring of the last samples of one channel; Fill counts them until it is full.</summary>
     private sealed class Channel
@@ -562,6 +562,7 @@ public sealed class DelayFilter : AudioFilter
     private Channel[] _ch = [];
     private long _padding, _offset, _next = FFConst.NoPts;
     private int _max, _size;
+    private Frame? _input;
 
     protected override bool InternalTimeline => true;
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.U8P, SampleFormat.S16P, SampleFormat.S32P, SampleFormat.FltP, SampleFormat.DblP);
@@ -691,21 +692,44 @@ public sealed class DelayFilter : AudioFilter
         return f;
     }
 
-    private void Pad()
+    protected override bool Activate()
     {
-        while (_padding > 0 && !Out.Closed)
+        _input ??= TakeFrame(0);
+        bool eof = Ended(0, out long pts);
+        if (_next == FFConst.NoPts) _next = _input?.Pts ?? pts;
+        if (_padding > 0)
         {
+            if (_input is null && !eof) return false;
             int n = (int)Math.Min(_padding, 2048);
             _padding -= n;
             Send(0, Silent(n));
+            return true;
         }
+        if (_input is { } f)
+        {
+            _input = null;
+            Process(f);
+            return true;
+        }
+        if (!eof) return false;
+        if (_max > 0)
+        {
+            int n = Math.Min(_max, 2048);
+            _max -= n;
+            Process(Silent(n));
+            return true;
+        }
+        SendEof(0, _next);
+        return false;
     }
 
-    protected override void OnFrame(int pad, Frame f)
+    private void Process(Frame f)
     {
-        if (_next == FFConst.NoPts) _next = f.Pts;
-        Pad();
-        if (!Enabled || !Options.Has("delays") || Options.Str("delays").Length == 0) { Send(0, f); return; }
+        if (!Enabled || Options.Str("delays").Length == 0)
+        {
+            Send(0, f);
+            return;
+        }
         _next = f.Pts;
         var o = NewAudio(Out, f.SampleCount);
         o.CopyProps(f);
@@ -717,18 +741,5 @@ public sealed class DelayFilter : AudioFilter
         _next = unchecked(_next + o.Duration);
         Graph.Recycle(f);
         Send(0, o);
-    }
-
-    protected override void OnEof(int pad, long pts)
-    {
-        if (_next == FFConst.NoPts) _next = pts;
-        Pad();
-        while (_max > 0 && !Out.Closed)
-        {
-            int n = Math.Min(_max, 2048);
-            _max -= n;
-            OnFrame(0, Silent(n));
-        }
-        SendEof(0, _next);
     }
 }

@@ -87,6 +87,9 @@ public static partial class CMath
     /// <summary>C's NAN, which prints as "nan"; the result of 0 / 0 and double.NaN print as "-nan".</summary>
     public static readonly double NaN = BitConverter.UInt64BitsToDouble(0x7ff8000000000000);
 
+    /// <summary>(int)x of C on x86: int.MinValue when out of range or NaN.</summary>
+    public static int ToInt(double x) => x > -2147483649.0 && x < 2147483648.0 ? (int)x : int.MinValue;
+
     /// <summary>llrint and lrint on x86-64: what does not fit gives the smallest value.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static long LlRint(double x) => x >= -9223372036854775808.0 && x < 9223372036854775808.0 ? (long)Math.Round(x) : long.MinValue;
