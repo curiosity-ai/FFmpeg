@@ -11,6 +11,8 @@ internal struct HevcNal
     public int Type, LayerId, TemporalId;
     /// <summary>Unescaped NAL, header included, in <see cref="HevcPacket.Rbsp"/>.</summary>
     public int Offset, Size, SizeBits;
+    /// <summary>The escaped NAL in the packet.</summary>
+    public int RawOffset, RawSize;
 }
 
 /// <summary>H2645Packet for HEVC.</summary>
@@ -84,13 +86,14 @@ internal sealed class HevcPacket : IDisposable
             Reserve(used, used + extract + 2 * Padding);
             int consumed = H264Packet.ExtractRbsp(buf.Slice(pos, extract), Rbsp.AsSpan(used), out int size);
             Rbsp.AsSpan(used + size, Padding).Clear();
+            int rawOffset = pos;
             pos += consumed;
             bool skipZeros = !(buf.Length - pos >= 4 && BinaryPrimitives.ReadUInt32BigEndian(buf[pos..]) == 0x1E0);
             int bits = BitLength(Rbsp.AsSpan(used, size), skipZeros);
             if (size <= 0 || bits <= 0) continue;
             int hdr = Rbsp[used] << 8 | Rbsp[used + 1];
             if ((hdr & 0x8000) != 0 || (hdr & 7) == 0) continue;
-            var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits };
+            var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits, RawOffset = rawOffset, RawSize = consumed };
             // HEVC_MAX_NUH_LAYER_ID: reserved, to be ignored
             if (nal.LayerId == 63) continue;
             used += size + Padding;
