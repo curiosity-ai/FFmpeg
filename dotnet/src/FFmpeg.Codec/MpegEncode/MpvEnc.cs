@@ -70,7 +70,8 @@ internal abstract partial class MpvEnc : Encoder
     private int _bStrategy;
     private int _inputNumber, _codedNumber, _pictureInGop, _nextLambda;
     private long _userPts = FFConst.NoPts, _dtsDelta, _reorderedPts;
-    private PictureType _lastPictType, _lastNonBType;
+    private PictureType _lastPictType;
+    protected PictureType _lastNonBType;
     private readonly int[] _lastLambdaFor = new int[5];
     protected int _headerBits, _frameBits, _stuffingBits, VbvDelayPos;
     private long _totalBits, _mbVarSum, _mcMbVarSum;

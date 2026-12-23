@@ -1,4 +1,4 @@
-// Port of libavcodec/mpeg4videoenc.c and ff_mpeg4_clean_buffers of libavcodec/mpeg4video.c (LGPL-2.1-or-later).
+// Port of libavcodec/mpeg4videoenc.c (LGPL-2.1-or-later).
 using System.Numerics;
 using FFmpeg.Codec.Mpeg4;
 using FFmpeg.Codec.MpegVideo;
@@ -383,12 +383,7 @@ internal sealed class Mpeg4Encoder : MpvEnc
         s.Pb.Put(s.MbNum <= 1 ? 1 : BitOperations.Log2((uint)s.MbNum - 1) + 1, s.MbX + s.MbY * s.MbWidth);
         s.Pb.Put(5, s.QScale);
         s.Pb.Put(1, 0);
-        // ff_mpeg4_clean_buffers
-        int l = s.B8Stride, c = s.MbStride, u = s.BIdx + 2 * s.MbHeight * l + s.MbY * c + s.MbX - 1;
-        s.AcVal.AsSpan((s.BIdx + (2 * s.MbY - 1) * l + s.MbX * 2 - 1) * 16, (2 * l + 1) * 16).Clear();
-        s.AcVal.AsSpan(u * 16, (c + 1) * 16).Clear();
-        s.AcVal.AsSpan((u + c * (s.MbHeight + 1)) * 16, (c + 1) * 16).Clear();
-        s.LastMv[0] = s.LastMv[1] = s.LastMv[4] = s.LastMv[5] = 0;
+        s.CleanAc();
         s.ResetDc();
     }
 

@@ -859,12 +859,22 @@ internal sealed partial class MpvContext
         block[63] ^= (short)(~y & 1);
     }
 
+    /// <summary>Wmv2Dsp takes column-major blocks. The encoder uses C's row order because partial dequantisation depends on it.</summary>
+    private static Span<short> Transposed(Span<short> block)
+    {
+        block = block[..64];
+        for (int y = 0; y < 8; y++)
+            for (int x = y + 1; x < 8; x++) (block[8 * y + x], block[8 * x + y]) = (block[8 * x + y], block[8 * y + x]);
+        return block;
+    }
+
     private void IdctPut(Span<short> block, Span<byte> dst, int stride)
     {
         switch (M.IdctAlgo)
         {
             case IdctKind.Simple: SimpleIdct.PutTransposed(block, dst, stride); break;
             case IdctKind.Xvid: XvidIdct.Put(block, dst, stride); break;
+            case IdctKind.Wmv2: Wmv2Dsp.Put(Transposed(block), dst, stride); break;
             default: JRevDct.Put(block, dst, stride); break;
         }
     }
@@ -875,6 +885,7 @@ internal sealed partial class MpvContext
         {
             case IdctKind.Simple: SimpleIdct.AddTransposed(block, dst, stride); break;
             case IdctKind.Xvid: XvidIdct.Add(block, dst, stride); break;
+            case IdctKind.Wmv2: Wmv2Dsp.Add(Transposed(block), dst, stride); break;
             default: JRevDct.Add(block, dst, stride); break;
         }
     }
