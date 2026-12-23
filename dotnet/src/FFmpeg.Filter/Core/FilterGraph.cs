@@ -18,6 +18,8 @@ public sealed class FilterGraph : IDisposable
     /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
     public string ScaleOptions { get; set; } = "flags=bicubic";
     public string ResampleOptions { get; set; } = "";
+    /// <summary>avfilter_graph_set_auto_convert.</summary>
+    internal bool AutoConvert { get; set; } = true;
     public IReadOnlyList<BufferSink> Sinks => _outputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenInputs => _openInputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenOutputs => _openOutputs;
@@ -324,6 +326,7 @@ public sealed class FilterGraph : IDisposable
                     ValueSet<ChannelLayout>.MergeOpen(l.Out.Layouts!, l.In.Layouts!);
                     ValueSet<int>.MergeOpen(l.Out.SampleRates!, l.In.SampleRates!);
                 }
+                if (!AutoConvert) throw Impossible(l);
                 var conv = l.Type == MediaType.Video ? Create("scale", "", $"auto_scale_{_autoCount++}") : Create("aresample", ResampleOptions, $"auto_aresample_{_autoCount++}");
                 var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
                 int dstPad = l.DstPad;

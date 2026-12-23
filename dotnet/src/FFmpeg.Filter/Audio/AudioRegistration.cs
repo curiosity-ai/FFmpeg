@@ -27,6 +27,9 @@ public static partial class FilterRegistry
         Add("apsyclip", static () => new PsyClipFilter());
         Add("aspectralstats", static () => new SpectralStatsFilter());
         Add("afftfilt", static () => new FftFilterFilter());
+        Add("hdcd", static () => new HdcdFilter());
+        Add("adeclick", static () => new DeclickFilter(false));
+        Add("adeclip", static () => new DeclickFilter(true));
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());
