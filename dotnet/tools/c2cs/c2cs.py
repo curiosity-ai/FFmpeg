@@ -20,6 +20,7 @@ OPP = {'*': 80, '/': 80, '%': 80, '+': 70, '-': 70, '<<': 60, '>>': 60, '<': 50,
 KEYWORDS = set('abstract as base bool byte catch char checked class const decimal delegate event explicit extern false finally fixed foreach implicit in interface internal is lock long namespace new null object operator out override params private protected public readonly ref sbyte sealed short stackalloc static string struct this throw true try typeof uint ulong unchecked unsafe ushort using virtual void field'.split())
 ALLOC = {'av_malloc', 'av_mallocz', 'av_calloc', 'av_malloc_array', 'av_realloc', 'av_realloc_array', 'av_realloc_f', 'av_memdup', 'av_fast_realloc', 'av_reallocp_array'}
 REFVOID = {'av_freep', 'av_fast_malloc', 'av_fast_mallocz', 'av_fast_padded_malloc', 'av_fast_padded_mallocz', 'av_reallocp', 'av_reallocp_array'}
+LOG = ['-DC2CS_LOG'] if os.environ.get('C2CS_LOG') else []
 VALUESTRUCTS = {'AVRational', 'VLCElem'}
 LEBITS = {'get_bits', 'get_bits1', 'show_bits', 'skip_bits', 'skip_bits1', 'get_sbits', 'get_bits_long', 'get_bitsz', 'get_vlc2', 'get_bits64', 'show_bits_long', 'get_unary', 'show_bits1', 'get_sbits_long', 'get_xbits', 'decode012', 'decode210'}
 OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_private'}
@@ -73,6 +74,7 @@ class Module:
         self.emitted = set(self.known)
         self.delegates = {}
         self.inits = []; self.records = []; self.out = {}; self.extconst = set()
+        self.constbody = dict(getattr(base, 'constbody', {})) if (base := locals().get('base') or getattr(self, 'base', None)) else {}
         self.unresolved = set(); self.warn = []; self.patched = set(); self.late = []; self.spans = set(); self.pnames = set(); self.overloads = set()
 
 
@@ -95,7 +97,7 @@ class TU:
         tmp = f'{TMP}/{mod.name}_{idx}.c'
         open(tmp, 'w', encoding='latin1').write(src)
         self.main = tmp
-        cmd = ['clang', '-fsyntax-only', '-Xclang', '-ast-dump=json', '-w', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', f'-I{TMP}/{mod.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(path)}',
+        cmd = ['clang', '-fsyntax-only', '-Xclang', '-ast-dump=json', '-w', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{mod.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(path)}',
                '-I' + HERE, *(['-DC2CS_FORMAT'] if path.startswith('libavformat') else []), *mod.cfg.get('defs', []), '-include', 'prelude.h', tmp]
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         if r.returncode: print(r.stderr[:3000], file=sys.stderr); raise ValueError(f'clang failed on {path}')
@@ -105,8 +107,7 @@ class TU:
         self.locate(self.ast)
         self.collect()
 
-    @staticmethod
-    def consts(src):
+    def consts(self, src):
         """`#define NAME 123` -> an enum constant, so that the name survives."""
         done = set()
         ifs = ' '.join(re.findall(r'^[ \t]*#[ \t]*(?:el)?if.*$', src, re.M))
@@ -122,6 +123,7 @@ class TU:
             try: v = eval(re.sub(r'(\d)[uUlL]+\b', r'\1', re.sub(r'\b0+(\d)', r'0o\1', body)) if not ids else '0')
             except Exception: return m.group(0)
             if not isinstance(v, int) or not -2**31 <= v < 2**31 or re.search(r'\d[uUlL]', body): return m.group(0)
+            if self.mod.constbody.setdefault(n, (body, self.path))[0] != body: return m.group(0) # another file of the class has another value
             done.add(n)
             return f'enum {{ {n} = {body} }};'
         return re.sub(r'^#[ \t]*define[ \t]+(\w+)[ \t]+((?:[^\n\\])+)$', f, src, flags=re.M)
@@ -1868,7 +1870,13 @@ def write(m, trs):
             if m.inits: L += ['', f'    public {m.cls}()', '    {'] + ['        ' + x for x in m.inits] + ['    }']
             L.append('')
         L += m.code[i]
-        for _, _, o in sorted((x for x in m.late if x[0] == i), key=lambda x: x[1]): L += o
+        late = [o for _, _, o in sorted((x for x in m.late if x[0] == i), key=lambda x: x[1])]
+        if late: # tables of pointers to other tables: a nested class, so that they are initialised after all others, whatever the order of the files
+            lc = 'Late_' + re.sub(r'\W', '_', os.path.basename(src)[:-2]); body = [x for o in late for x in o]
+            for x in body:
+                if q := re.match(r'    public static readonly (\S+(?: \S+)*?) (@?\w+) = ', x): L.append(f'    public static {q[1]} {q[2]} => {lc}.{q[2]};')
+            while body[-1] == '': body.pop()
+            L += ['', f'    private static class {lc}', '    {'] + ['    ' + x if x else x for x in body] + ['    }', '']
         while L[-1] == '': L.pop()
         L.append('}')
         p = f"{out}/{os.path.basename(src)[:-2]}.g.cs"
@@ -1908,7 +1916,7 @@ def consts(m):
         c = f'{TMP}/{m.name}_{idx}_k.c'
         src = open(f'{TMP}/{m.name}_{idx}.c', encoding='latin1').read()
         open(c, 'w', encoding='latin1').write(src + '\n' + '\n'.join(f'const long long k_v_{n} = (long long)({n});' for n in names) + '\n')
-        q = subprocess.run(['clang', '-w', '-O0', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', f'-I{TMP}/{m.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(p)}', '-I' + HERE, *(['-DC2CS_FORMAT'] if p.startswith('libavformat') else []), *m.cfg.get('defs', []), '-include', 'prelude.h', '-S', '-emit-llvm', '-o', '-', c], capture_output=True, text=True, cwd=ROOT)
+        q = subprocess.run(['clang', '-w', '-O0', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{m.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(p)}', '-I' + HERE, *(['-DC2CS_FORMAT'] if p.startswith('libavformat') else []), *m.cfg.get('defs', []), '-include', 'prelude.h', '-S', '-emit-llvm', '-o', '-', c], capture_output=True, text=True, cwd=ROOT)
         if q.returncode: raise ValueError('constants: ' + q.stderr[:1500])
         vals = dict(re.findall(r'^@k_v_(\w+) = .*?constant i64 (-?\d+)', q.stdout, re.M))
         for n in names:

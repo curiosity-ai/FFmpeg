@@ -46,7 +46,12 @@ uint8_t AV_RB8(const void *p); void AV_WB8(void *p, unsigned v);
 #define av_assert0(x) ((void)0)
 #define av_assert1(x) ((void)0)
 #define av_assert2(x) ((void)0)
+#ifdef C2CS_LOG /* debugging aid: print the message formats */
+void c2cs_log(const char *s);
+#define av_log(c, l, f, ...) c2cs_log(f)
+#else
 #define av_log(...) ((void)0)
+#endif
 #define av_log_once(...) ((void)0)
 #define avpriv_request_sample(...) ((void)0)
 #define avpriv_report_missing_feature(...) ((void)0)

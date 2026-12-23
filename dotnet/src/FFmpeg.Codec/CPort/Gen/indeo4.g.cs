@@ -730,10 +730,15 @@ public partial class Indeo45
     public static FFCodec ff_indeo4_decoder() => new Indeo45().ff_indeo4_decoder_();
     private FFCodec ff_indeo4_decoder_() => new FFCodec { p = new AVCodec { name = "indeo4", long_name = "Intel Indeo Video Interactive 4", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_INDEO4, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new IVI45DecContext(), init = decode_init, cb = new FFCodec_cb { decode = ff_ivi_decode_frame }, close = ff_ivi_decode_close };
 
-    public static readonly SPtr<PU8> scan_index_to_tab = SPtr<PU8>.Of([
-        ff_zigzag_direct, ivi4_alternate_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_vertical_scan_8x8, ff_zigzag_direct,
-        ff_ivi_direct_scan_4x4, ivi4_alternate_scan_4x4, ivi4_vertical_scan_4x4, ivi4_horizontal_scan_4x4, ff_ivi_direct_scan_4x4,
-        ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8,
-        ff_ivi_horizontal_scan_8x8,
-    ]);
+    public static SPtr<PU8> scan_index_to_tab => Late_indeo4.scan_index_to_tab;
+
+    private static class Late_indeo4
+    {
+        public static readonly SPtr<PU8> scan_index_to_tab = SPtr<PU8>.Of([
+            ff_zigzag_direct, ivi4_alternate_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_vertical_scan_8x8, ff_zigzag_direct,
+            ff_ivi_direct_scan_4x4, ivi4_alternate_scan_4x4, ivi4_vertical_scan_4x4, ivi4_horizontal_scan_4x4, ff_ivi_direct_scan_4x4,
+            ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8,
+            ff_ivi_horizontal_scan_8x8,
+        ]);
+    }
 }

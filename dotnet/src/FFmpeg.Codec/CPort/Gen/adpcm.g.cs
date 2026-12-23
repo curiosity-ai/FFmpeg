@@ -3657,7 +3657,12 @@ public partial class Adpcm : Dsp
     public static FFCodec ff_adpcm_zork_decoder() => new Adpcm().ff_adpcm_zork_decoder_();
     private FFCodec ff_adpcm_zork_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_zork", long_name = "ADPCM Zork", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_ZORK, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
-    public static readonly SPtr<PS8> adpcm_index_tables = SPtr<PS8>.Of([
-        adpcm_index_table2, adpcm_index_table3, ff_adpcm_index_table, adpcm_index_table5,
-    ]);
+    public static SPtr<PS8> adpcm_index_tables => Late_adpcm.adpcm_index_tables;
+
+    private static class Late_adpcm
+    {
+        public static readonly SPtr<PS8> adpcm_index_tables = SPtr<PS8>.Of([
+            adpcm_index_table2, adpcm_index_table3, ff_adpcm_index_table, adpcm_index_table5,
+        ]);
+    }
 }

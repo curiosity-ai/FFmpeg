@@ -71,6 +71,7 @@ public sealed class CDecoder : Decoder
             return;
         }
         (Par.PixelFormat, Par.Width, Par.Height, Par.SampleAspectRatio, Par.FieldOrder) = ((PixelFormat)c.pix_fmt, c.width, c.height, c.sample_aspect_ratio, (FieldOrder)c.field_order);
+        Par.FrameRate = c.framerate;
         (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation, Par.VideoDelay) = ((ColorRange)c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location, c.has_b_frames);
     }
 
@@ -91,7 +92,7 @@ public sealed class CDecoder : Decoder
         _c.pkt_timebase = PacketTimeBase;
         var last = _c.@internal.last_pkt_props;
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
-        if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.@internal.in_pkt, p); Receive(); return; }
+        if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
         while (p.size > 0)
         {
             bool got = Run(out int consumed);
@@ -113,7 +114,7 @@ public sealed class CDecoder : Decoder
             _f.flags |= _intra ? 2 : 0;
             int ret = Guard(_c.FF, (f, c) => f.cb.receive_frame(c, _f));
             if (ret == -11 || ret == -541478725) return;
-            if (ret < 0) { CLib.av_frame_unref(_f); CLib.av_packet_unref(_c.@internal.in_pkt); Check(ret, _c.codec.name); }
+            if (ret < 0) { CLib.av_frame_unref(_f); CLib.av_packet_unref(_c.Queued); Check(ret, _c.codec.name); }
             Emit();
         }
     }

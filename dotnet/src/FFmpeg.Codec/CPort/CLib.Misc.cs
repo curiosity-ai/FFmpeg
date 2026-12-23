@@ -177,7 +177,7 @@ public abstract partial class CLib
 
     public static int ff_decode_get_packet(AVCodecContext c, AVPacket p)
     {
-        var i = c.@internal.in_pkt;
+        var i = c.Queued;
         if (i.size == 0) return c.InnerEof ? -541478725 : -11;
         av_packet_move_ref(p, i);
         return 0;

@@ -1576,30 +1576,35 @@ public partial class Indeo3 : Dsp
     public static FFCodec ff_indeo3_decoder() => new Indeo3().ff_indeo3_decoder_();
     private FFCodec ff_indeo3_decoder_() => new FFCodec { p = new AVCodec { name = "indeo3", long_name = "Intel Indeo 3", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_INDEO3, capabilities = AV_CODEC_CAP_DR1 }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new Indeo3DecodeContext(), init = decode_init, cb = new FFCodec_cb { decode = decode_frame }, close = decode_close };
 
-    public static readonly SPtr<vqEntry> vq_tab = SPtr<vqEntry>.Of([
-        new vqEntry { deltas = delta_tab_1_1, deltas_m10 = delta_tab_1_1_m10, num_dyads = 195, quad_exp = 7 },
-        new vqEntry { deltas = delta_tab_1_2, deltas_m10 = delta_tab_1_2_m10, num_dyads = 159, quad_exp = 9 },
-        new vqEntry { deltas = delta_tab_1_3, deltas_m10 = delta_tab_1_3_m10, num_dyads = 133, quad_exp = 10 },
-        new vqEntry { deltas = delta_tab_1_4, deltas_m10 = delta_tab_1_4_m10, num_dyads = 115, quad_exp = 11 },
-        new vqEntry { deltas = delta_tab_1_5, deltas_m10 = delta_tab_1_5_m10, num_dyads = 101, quad_exp = 12 },
-        new vqEntry { deltas = delta_tab_1_6, deltas_m10 = delta_tab_1_6_m10, num_dyads = 93, quad_exp = 12 },
-        new vqEntry { deltas = delta_tab_1_7, deltas_m10 = delta_tab_1_7_m10, num_dyads = 87, quad_exp = 12 },
-        new vqEntry { deltas = delta_tab_1_8, deltas_m10 = delta_tab_1_8_m10, num_dyads = 77, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_2_1, deltas_m10 = delta_tab_2_1_m10, num_dyads = 195, quad_exp = 7 },
-        new vqEntry { deltas = delta_tab_2_2, deltas_m10 = delta_tab_2_2_m10, num_dyads = 159, quad_exp = 9 },
-        new vqEntry { deltas = delta_tab_2_3, deltas_m10 = delta_tab_2_3_m10, num_dyads = 133, quad_exp = 10 },
-        new vqEntry { deltas = delta_tab_2_4, deltas_m10 = delta_tab_2_4_m10, num_dyads = 115, quad_exp = 11 },
-        new vqEntry { deltas = delta_tab_2_5, deltas_m10 = delta_tab_2_5_m10, num_dyads = 101, quad_exp = 12 },
-        new vqEntry { deltas = delta_tab_2_6, deltas_m10 = delta_tab_2_6_m10, num_dyads = 93, quad_exp = 12 },
-        new vqEntry { deltas = delta_tab_2_7, deltas_m10 = delta_tab_2_7_m10, num_dyads = 87, quad_exp = 12 },
-        new vqEntry { deltas = delta_tab_2_8, deltas_m10 = delta_tab_2_8_m10, num_dyads = 77, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_1, deltas_m10 = delta_tab_3_1_m10, num_dyads = 128, quad_exp = 11 },
-        new vqEntry { deltas = delta_tab_3_2, deltas_m10 = delta_tab_3_2_m10, num_dyads = 79, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_3, deltas_m10 = delta_tab_3_3_m10, num_dyads = 79, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_4, deltas_m10 = delta_tab_3_4_m10, num_dyads = 79, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
-        new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
-    ]);
+    public static SPtr<vqEntry> vq_tab => Late_indeo3.vq_tab;
+
+    private static class Late_indeo3
+    {
+        public static readonly SPtr<vqEntry> vq_tab = SPtr<vqEntry>.Of([
+            new vqEntry { deltas = delta_tab_1_1, deltas_m10 = delta_tab_1_1_m10, num_dyads = 195, quad_exp = 7 },
+            new vqEntry { deltas = delta_tab_1_2, deltas_m10 = delta_tab_1_2_m10, num_dyads = 159, quad_exp = 9 },
+            new vqEntry { deltas = delta_tab_1_3, deltas_m10 = delta_tab_1_3_m10, num_dyads = 133, quad_exp = 10 },
+            new vqEntry { deltas = delta_tab_1_4, deltas_m10 = delta_tab_1_4_m10, num_dyads = 115, quad_exp = 11 },
+            new vqEntry { deltas = delta_tab_1_5, deltas_m10 = delta_tab_1_5_m10, num_dyads = 101, quad_exp = 12 },
+            new vqEntry { deltas = delta_tab_1_6, deltas_m10 = delta_tab_1_6_m10, num_dyads = 93, quad_exp = 12 },
+            new vqEntry { deltas = delta_tab_1_7, deltas_m10 = delta_tab_1_7_m10, num_dyads = 87, quad_exp = 12 },
+            new vqEntry { deltas = delta_tab_1_8, deltas_m10 = delta_tab_1_8_m10, num_dyads = 77, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_2_1, deltas_m10 = delta_tab_2_1_m10, num_dyads = 195, quad_exp = 7 },
+            new vqEntry { deltas = delta_tab_2_2, deltas_m10 = delta_tab_2_2_m10, num_dyads = 159, quad_exp = 9 },
+            new vqEntry { deltas = delta_tab_2_3, deltas_m10 = delta_tab_2_3_m10, num_dyads = 133, quad_exp = 10 },
+            new vqEntry { deltas = delta_tab_2_4, deltas_m10 = delta_tab_2_4_m10, num_dyads = 115, quad_exp = 11 },
+            new vqEntry { deltas = delta_tab_2_5, deltas_m10 = delta_tab_2_5_m10, num_dyads = 101, quad_exp = 12 },
+            new vqEntry { deltas = delta_tab_2_6, deltas_m10 = delta_tab_2_6_m10, num_dyads = 93, quad_exp = 12 },
+            new vqEntry { deltas = delta_tab_2_7, deltas_m10 = delta_tab_2_7_m10, num_dyads = 87, quad_exp = 12 },
+            new vqEntry { deltas = delta_tab_2_8, deltas_m10 = delta_tab_2_8_m10, num_dyads = 77, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_1, deltas_m10 = delta_tab_3_1_m10, num_dyads = 128, quad_exp = 11 },
+            new vqEntry { deltas = delta_tab_3_2, deltas_m10 = delta_tab_3_2_m10, num_dyads = 79, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_3, deltas_m10 = delta_tab_3_3_m10, num_dyads = 79, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_4, deltas_m10 = delta_tab_3_4_m10, num_dyads = 79, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
+            new vqEntry { deltas = delta_tab_3_5, deltas_m10 = delta_tab_3_5_m10, num_dyads = 79, quad_exp = 13 },
+        ]);
+    }
 }

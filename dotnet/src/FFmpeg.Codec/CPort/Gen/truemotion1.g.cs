@@ -2604,23 +2604,32 @@ public partial class TrueMotion1 : Dsp
     public static FFCodec ff_truemotion1_decoder() => new TrueMotion1().ff_truemotion1_decoder_();
     private FFCodec ff_truemotion1_decoder_() => new FFCodec { p = new AVCodec { name = "truemotion1", long_name = "Duck TrueMotion 1.0", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_TRUEMOTION1, capabilities = AV_CODEC_CAP_DR1 }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new TrueMotion1Context(), init = truemotion1_decode_init, cb = new FFCodec_cb { decode = truemotion1_decode_frame }, close = truemotion1_decode_end };
 
-    public static readonly SPtr<PS16> ydts = SPtr<PS16>.Of([
-        ydt1, ydt2, ydt3, ydt4, default,
-    ]);
+    public static SPtr<PS16> ydts => Late_truemotion1.ydts;
+    public static SPtr<PS16> fat_ydts => Late_truemotion1.fat_ydts;
+    public static SPtr<PS16> cdts => Late_truemotion1.cdts;
+    public static SPtr<PS16> fat_cdts => Late_truemotion1.fat_cdts;
+    public static SPtr<PU8> tables => Late_truemotion1.tables;
 
-    public static readonly SPtr<PS16> fat_ydts = SPtr<PS16>.Of([
-        fat_ydt3, fat_ydt3, fat_ydt3, fat_ydt4, default,
-    ]);
+    private static class Late_truemotion1
+    {
+        public static readonly SPtr<PS16> ydts = SPtr<PS16>.Of([
+            ydt1, ydt2, ydt3, ydt4, default,
+        ]);
 
-    public static readonly SPtr<PS16> cdts = SPtr<PS16>.Of([
-        cdt1, cdt1, cdt2, cdt3, default,
-    ]);
+        public static readonly SPtr<PS16> fat_ydts = SPtr<PS16>.Of([
+            fat_ydt3, fat_ydt3, fat_ydt3, fat_ydt4, default,
+        ]);
 
-    public static readonly SPtr<PS16> fat_cdts = SPtr<PS16>.Of([
-        fat_cdt2, fat_cdt2, fat_cdt2, fat_ydt4, default,
-    ]);
+        public static readonly SPtr<PS16> cdts = SPtr<PS16>.Of([
+            cdt1, cdt1, cdt2, cdt3, default,
+        ]);
 
-    public static readonly SPtr<PU8> tables = SPtr<PU8>.Of([
-        pc_tbl2, pc_tbl3, pc_tbl4,
-    ]);
+        public static readonly SPtr<PS16> fat_cdts = SPtr<PS16>.Of([
+            fat_cdt2, fat_cdt2, fat_cdt2, fat_ydt4, default,
+        ]);
+
+        public static readonly SPtr<PU8> tables = SPtr<PU8>.Of([
+            pc_tbl2, pc_tbl3, pc_tbl4,
+        ]);
+    }
 }

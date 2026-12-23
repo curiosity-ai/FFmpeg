@@ -14,7 +14,12 @@ public partial class FmtBase
         new AVCodecTag { id = AV_CODEC_ID_NONE },
     ]);
 
-    public static readonly SPtr<AVCodecTag> ff_rso_codec_tags_list = SPtr<AVCodecTag>.Of([
-        ff_codec_rso_tags.Obj, null,
-    ]);
+    public static SPtr<AVCodecTag> ff_rso_codec_tags_list => Late_rso.ff_rso_codec_tags_list;
+
+    private static class Late_rso
+    {
+        public static readonly SPtr<AVCodecTag> ff_rso_codec_tags_list = SPtr<AVCodecTag>.Of([
+            ff_codec_rso_tags.Obj, null,
+        ]);
+    }
 }

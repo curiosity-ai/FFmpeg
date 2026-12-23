@@ -228,7 +228,12 @@ public partial class Vima : Adpcm
     public static FFCodec ff_adpcm_vima_decoder() => new Vima().ff_adpcm_vima_decoder_();
     private FFCodec ff_adpcm_vima_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_vima", long_name = "LucasArts VIMA audio", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_VIMA, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_CHANNEL_CONF }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, init = decode_init, cb = new FFCodec_cb { decode = decode_frame } };
 
-    public static readonly SPtr<PS8> step_index_tables = SPtr<PS8>.Of([
-        index_table1, index_table2, index_table3, index_table4, index_table5, index_table6,
-    ]);
+    public static SPtr<PS8> step_index_tables => Late_vima.step_index_tables;
+
+    private static class Late_vima
+    {
+        public static readonly SPtr<PS8> step_index_tables = SPtr<PS8>.Of([
+            index_table1, index_table2, index_table3, index_table4, index_table5, index_table6,
+        ]);
+    }
 }

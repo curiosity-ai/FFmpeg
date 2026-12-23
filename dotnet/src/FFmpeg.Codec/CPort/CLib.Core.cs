@@ -173,6 +173,8 @@ public abstract partial class CLib
     public static ulong strlen(PS8 s) => (ulong)Str(s).Length;
     public static ulong strlen(string s) => (ulong)s.Length;
     public static int strcmp(PS8 a, PS8 b) => string.CompareOrdinal(Str(a), Str(b));
+    /// <summary>av_log() of modules translated with C2CS_LOG=1 (debugging only)</summary>
+    public static void c2cs_log(string s) => Console.Error.Write(s);
     public static int strcmp(PS8 a, string b) => string.CompareOrdinal(Str(a), b);
     public static int strcmp(string a, string b) => string.CompareOrdinal(a, b);
 

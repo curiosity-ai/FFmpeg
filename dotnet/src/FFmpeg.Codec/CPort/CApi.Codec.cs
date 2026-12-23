@@ -45,7 +45,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
             if (o.Set is null) continue;
             var v = new OptionValue();
             if (given.TryGetValue(o.Name, out var s)) v = Parse(table, o, s);
-            else if (o.Default is string d) v = o.Type == "STRING" ? new() { str = d } : Parse(table, o, d);
+            else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
             o.Set(priv, v);
         }
@@ -55,7 +55,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
     {
         switch (o.Type)
         {
-            case "STRING": return new() { str = s };
+            case "STRING" or "BINARY": return new() { str = s };
             case "VIDEO_RATE":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
@@ -178,6 +178,7 @@ public sealed class AVCodecContext
         strict_std_compliance, workaround_bugs, initial_padding, seek_preroll, field_order, color_range, color_primaries = 2, color_trc = 2, colorspace = 2, chroma_sample_location, alpha_mode, ticks_per_frame = 1, delay,
         gop_size = 12, max_b_frames, qmin = 2, qmax = 31, max_qdiff = 3, global_quality, compression_level = -99, trellis, mb_decision, me_cmp, me_sub_cmp, me_range, dia_size, keyint_min = 25, refs = 1, cutoff, skip_top, skip_bottom,
         discard_damaged_percentage = 95, mb_lmin, mb_lmax, properties;
+    public readonly AVPacket Queued = new();
     public long bit_rate, rc_max_rate, bit_rate_tolerance, max_pixels = int.MaxValue, max_samples = int.MaxValue, frame_num;
     public AVRational time_base = new(0, 1), pkt_timebase = new(0, 1), framerate = new(0, 1), sample_aspect_ratio = new(0, 1);
     public AVChannelLayout ch_layout = new();

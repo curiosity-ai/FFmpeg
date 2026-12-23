@@ -224,7 +224,12 @@ public partial class TrueMotion2Rt : Dsp
     public static FFCodec ff_truemotion2rt_decoder() => new TrueMotion2Rt().ff_truemotion2rt_decoder_();
     private FFCodec ff_truemotion2rt_decoder_() => new FFCodec { p = new AVCodec { name = "truemotion2rt", long_name = "Duck TrueMotion 2.0 Real Time", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_TRUEMOTION2RT, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new TrueMotion2RTContext(), init = truemotion2rt_decode_init, cb = new FFCodec_cb { decode = truemotion2rt_decode_frame } };
 
-    public static readonly SPtr<PS16> delta_tabs = SPtr<PS16>.Of([
-        delta_tab2, delta_tab3, delta_tab4,
-    ]);
+    public static SPtr<PS16> delta_tabs => Late_truemotion2rt.delta_tabs;
+
+    private static class Late_truemotion2rt
+    {
+        public static readonly SPtr<PS16> delta_tabs = SPtr<PS16>.Of([
+            delta_tab2, delta_tab3, delta_tab4,
+        ]);
+    }
 }

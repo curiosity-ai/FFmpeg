@@ -612,11 +612,17 @@ public partial class FmtBase
         public void Clear() { id = 0; guid.Clear(16); }
     }
 
-    public static readonly SPtr<AVCodecTag> ff_riff_codec_tags_list = SPtr<AVCodecTag>.Of([
-        ff_codec_bmp_tags.Obj, ff_codec_wav_tags.Obj, null,
-    ]);
+    public static SPtr<AVCodecTag> ff_riff_codec_tags_list => Late_riff.ff_riff_codec_tags_list;
+    public static SPtr<AVCodecTag> ff_wav_codec_tags_list => Late_riff.ff_wav_codec_tags_list;
 
-    public static readonly SPtr<AVCodecTag> ff_wav_codec_tags_list = SPtr<AVCodecTag>.Of([
-        ff_codec_wav_tags.Obj, null,
-    ]);
+    private static class Late_riff
+    {
+        public static readonly SPtr<AVCodecTag> ff_riff_codec_tags_list = SPtr<AVCodecTag>.Of([
+            ff_codec_bmp_tags.Obj, ff_codec_wav_tags.Obj, null,
+        ]);
+
+        public static readonly SPtr<AVCodecTag> ff_wav_codec_tags_list = SPtr<AVCodecTag>.Of([
+            ff_codec_wav_tags.Obj, null,
+        ]);
+    }
 }
