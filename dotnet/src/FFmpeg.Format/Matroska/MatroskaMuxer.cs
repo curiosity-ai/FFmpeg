@@ -13,6 +13,16 @@ namespace FFmpeg.Format.Matroska;
 /// <summary>The matroska and webm muxers. Dynamic HDR side data (HDR10+, SMPTE 2094-50) is not written.</summary>
 internal sealed partial class MatroskaMuxer(bool webm) : Muxer
 {
+    private const uint NoTag = 0xFFFFFFFF;
+    private static readonly Riff.CodecTag[] s_additionalAudio =
+    [
+        new(CodecId.Alac, NoTag), new(CodecId.Atrac1, NoTag), new(CodecId.Mlp, NoTag), new(CodecId.Opus, NoTag), new(CodecId.Pcm_s16be, NoTag), new(CodecId.Pcm_s24be, NoTag),
+        new(CodecId.Pcm_s32be, NoTag), new(CodecId.Qdmc, NoTag), new(CodecId.Qdm2, NoTag), new(CodecId.Ra_144, NoTag), new(CodecId.Truehd, NoTag),
+    ];
+    private static readonly Riff.CodecTag[] s_additionalSubtitles =
+        [new(CodecId.Dvb_subtitle, NoTag), new(CodecId.Dvd_subtitle, NoTag), new(CodecId.Hdmv_pgs_subtitle, NoTag), new(CodecId.Arib_caption, NoTag)];
+    internal override Riff.CodecTag[][]? TagTables => webm ? null : [Riff.RiffTags.Video, Riff.RiffTags.Audio, s_additionalAudio, s_additionalSubtitles];
+
     private enum Payload { Plain, NalUnits, WavPack, Av1, WebVtt }
 
     private sealed class Track
@@ -152,7 +162,7 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         WriteChapters();
         if (!webm) WriteAttachments();
         WriteTags();
-        if (!_seekable && IO.CanSeek) WriteSeekHead(IO.Position);
+        if (!_seekable) WriteSeekHead(IO.Position);
         int padding = Options.GetInt("metadata_header_padding", -1);
         if (padding > 0) Ebml.Void(IO, Math.Max(padding, 2));
         if (_reserveCues != 0 || _cuesToFront)
@@ -290,7 +300,7 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
 
     private void WriteSeekHead(long destination)
     {
-        IO.Seek(_seekHeadPos);
+        if (!IO.TrySeek(_seekHeadPos)) return;
         var b = StartCrcMaster();
         foreach (var (id, pos) in _seekHead)
         {
@@ -639,6 +649,12 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         // an audio packet waits for the next packet, so that the cluster of a video keyframe holds the audio of the same time
         if (type != MediaType.Audio) WritePacketInternal(pkt);
         else if (pkt.Size > 0) _audioPkt.Ref(pkt);
+    }
+
+    internal override bool FlushPackets()
+    {
+        if (_clusterPos != -1) EndCluster();
+        return true;
     }
 
     private void FlushAudio()

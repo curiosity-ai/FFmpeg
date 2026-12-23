@@ -1,7 +1,7 @@
 namespace FFmpeg.Tool;
 
 /// <summary>The options that the codecs, containers and the scaler of the port read. Any other name is an error, so that nothing is ignored silently.</summary>
-internal static class KnownOptions
+internal static partial class KnownOptions
 {
     private static readonly HashSet<string> s_names = [.. (
         "aac_allow_71wide aac_coder aac_is aac_ms aac_nmr_speed aac_pce aac_pns aac_rc aac_tns ab ad_conv_type allow_raw_vfw alpha_bits alpha_mode " +
@@ -43,5 +43,5 @@ internal static class KnownOptions
         "iterative_dia_size memc_only motion-est no_bitstream refs " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd").Split(' ')];
 
-    public static bool Contains(string name) => s_names.Contains(name);
+    public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name);
 }

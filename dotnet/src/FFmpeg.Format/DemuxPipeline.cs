@@ -42,7 +42,7 @@ public abstract partial class Demuxer
     protected static void RequestCodecProbe(MediaStream st, int score = 1) => st.State.RequestProbe = score;
 
     /// <summary>avformat_queue_attached_pictures.</summary>
-    protected void QueueAttachedPictures()
+    protected internal void QueueAttachedPictures()
     {
         foreach (var st in Streams)
         {
@@ -589,9 +589,11 @@ public abstract partial class Demuxer
         if (p.Height > 0 && c.Height <= 0) c.Height = p.Height;
         if (p.FieldOrder != FieldOrder.Unknown && c.FieldOrder == FieldOrder.Unknown) c.FieldOrder = p.FieldOrder;
         if (p.FrameRate.Num > 0) c.FrameRate = p.FrameRate;
+        if (p.PixelFormat != PixelFormat.None && c.CodecId is CodecId.Av1 or CodecId.Lcevc or CodecId.Jpegxl or CodecId.Jpegxl_anim) c.PixelFormat = p.PixelFormat; // of the decoder in C
         if (p.VideoDelay > 0 || c.CodecId == CodecId.Mpeg4 && sti.Parser.Parser.PictureType != PictureType.None) c.VideoDelay = p.VideoDelay;
-        if (p.CodecId == CodecId.Av1) // the only parser that sets these
+        if (p.CodecId is CodecId.Av1 or CodecId.Apv or CodecId.Jpegxl or CodecId.Jpegxl_anim) // the only parsers that set these
         {
+            c.ChromaLocation = p.ChromaLocation;
             if (p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
             (c.ColorSpace, c.ColorPrimaries, c.ColorTransfer, c.ColorRange) = (p.ColorSpace, p.ColorPrimaries, p.ColorTransfer, p.ColorRange);
         }

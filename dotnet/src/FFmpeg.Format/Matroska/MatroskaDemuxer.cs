@@ -49,6 +49,7 @@ internal sealed partial class MatroskaDemuxer : Demuxer
     public override void ReadHeader()
     {
         _cuesDeferred = 1;
+        _live = Manifest && Options.GetInt("live", 0) != 0;
         _bestFit = Options.GetInt("best_fit_ts", 0) != 0;
         var ebml = new EbmlHeader();
         if (Parse(MkvSyntax.Ebml, ebml) != 0 || ebml.DocType is null) throw FFmpegException.InvalidData("EBML header parsing failed");
@@ -90,6 +91,7 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         AddChapters();
         AddIndexEntries();
         ConvertTags();
+        if (Manifest) DescribeManifest();
         AddDolbyVisionGroup();
     }
 

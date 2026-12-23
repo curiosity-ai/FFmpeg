@@ -169,4 +169,41 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_xwma.ff_xwma_demuxer);
         CDemuxer.Add(Fmt_yop.ff_yop_demuxer);
     }
+
+    static partial void RegisterSmallFormats()
+    {
+        CMuxer.Add(Fmt_a64.ff_a64_muxer);
+        CDemuxer.Add(Fmt_ac4dec.ff_ac4_demuxer);
+        CMuxer.Add(Fmt_ac4enc.ff_ac4_muxer);
+        CMuxer.Add(Fmt_amvenc.ff_amv_muxer);
+        CMuxer.Add(Fmt_apngenc.ff_apng_muxer);
+        CDemuxer.Add(Fmt_apvdec.ff_apv_demuxer);
+        CDemuxer.Add(Fmt_astcdec.ff_astc_demuxer);
+        CMuxer.Add(Fmt_astcenc.ff_astc_muxer);
+        CDemuxer.Add(Fmt_avr.ff_avr_demuxer);
+        CDemuxer.Add(Fmt_bit.ff_bit_demuxer);
+        CMuxer.Add(Fmt_bit.ff_bit_muxer);
+        CDemuxer.Add(Fmt_dauddec.ff_daud_demuxer);
+        CMuxer.Add(Fmt_daudenc.ff_daud_muxer);
+        CMuxer.Add(Fmt_dvenc.ff_dv_muxer);
+        CDemuxer.Add(Fmt_fitsdec.ff_fits_demuxer);
+        CMuxer.Add(Fmt_fitsenc.ff_fits_muxer);
+        CDemuxer.Add(Fmt_icodec.ff_ico_demuxer);
+        CMuxer.Add(Fmt_icoenc.ff_ico_muxer);
+        CMuxer.Add(Fmt_iterm2enc.ff_iterm2_muxer);
+        CDemuxer.Add(Fmt_ktxdec.ff_ktx_demuxer);
+        CMuxer.Add(Fmt_ktxenc.ff_ktx_muxer);
+        CDemuxer.Add(Fmt_mccdec.ff_mcc_demuxer);
+        CMuxer.Add(Fmt_mccenc.ff_mcc_muxer);
+        CDemuxer.Add(Fmt_mlvdec.ff_mlv_demuxer);
+        CMuxer.Add(Fmt_mpjpeg.ff_mpjpeg_muxer);
+        CDemuxer.Add(Fmt_mpjpegdec.ff_mpjpeg_demuxer);
+        CDemuxer.Add(Fmt_msnwc_tcp.ff_msnwc_tcp_demuxer);
+        CDemuxer.Add(Fmt_mvrdec.ff_mvr_demuxer);
+        CDemuxer.Add(Fmt_s337m.ff_s337m_demuxer);
+        CDemuxer.Add(Fmt_sbgdec.ff_sbg_demuxer);
+        CDemuxer.Add(Fmt_tedcaptionsdec.ff_tedcaptions_demuxer);
+        CMuxer.Add(Fmt_webpenc.ff_webp_muxer);
+        CMuxer.Add(Fmt_wvenc.ff_wv_muxer);
+    }
 }

@@ -235,18 +235,25 @@ public abstract partial class CLib
     }
     public static uint av_lfg_get(AVLFG c) { uint a = c.state[c.index & 63] = c.state[(c.index - 24) & 63] + c.state[(c.index - 55) & 63]; c.index++; return a; }
 
-    /// <summary>av_crc_get_table(AV_CRC_32_IEEE)</summary>
+    private static readonly PU32[] s_crc = new PU32[8];
+
+    /// <summary>av_crc_get_table for the AVCRCId values.</summary>
     public static PU32 av_crc_get_table(int id)
     {
-        if (id != 3) throw new NotSupportedException();
+        if (!s_crc[id].IsNull) return s_crc[id];
+        var (le, bits, poly) = id switch
+        {
+            0 => (false, 8, 0x07u), 1 => (false, 16, 0x8005u), 2 => (false, 16, 0x1021u), 3 => (false, 32, 0x04C11DB7u), 4 => (true, 32, 0xEDB88320u), 5 => (true, 16, 0xA001u), 6 => (false, 24, 0x864CFBu), 7 => (false, 8, 0x1Du),
+            _ => throw new NotSupportedException(),
+        };
         var t = PU32.New(256);
         for (uint i = 0; i < 256; i++)
         {
-            uint c = i << 24;
-            for (int j = 0; j < 8; j++) c = (c << 1) ^ (0x04C11DB7u & (uint)((int)c >> 31));
-            t[(int)i] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(c);
+            uint c = le ? i : i << 24;
+            for (int j = 0; j < 8; j++) c = le ? c >> 1 ^ (poly & 0u - (c & 1)) : c << 1 ^ (poly << 32 - bits & (uint)((int)c >> 31));
+            t[(int)i] = le ? c : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(c);
         }
-        return t;
+        return s_crc[id] = t;
     }
     public static uint av_crc(PU32 t, uint crc, PU8 p, ulong n) { for (ulong i = 0; i < n; i++) crc = t[(int)((byte)crc ^ p[(int)i])] ^ (crc >> 8); return crc; }
 }

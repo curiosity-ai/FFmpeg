@@ -53,8 +53,44 @@ public sealed class IOReader : IDisposable
     /// <summary>avio_feof: set after a read hit the end of the stream; cleared by Seek.</summary>
     public bool Eof { get; private set; }
 
+    private bool _keep;
+
+    /// <summary>
+    /// ffio_ensure_seekback for an input that cannot seek: until <see cref="Release"/> or a read far beyond the first
+    /// <paramref name="limit"/> bytes, everything from here on stays in the buffer, so that Seek can go back to it.
+    /// </summary>
+    internal void Keep(int limit)
+    {
+        if (_s.CanSeek) return;
+        Peek(1);
+        _keep = true;
+        _keepLimit = _pos + limit;
+    }
+
+    private int _keepLimit;
+
+    internal void Release() => _keep = false;
+
+    /// <summary>Fill behind the bytes that are kept.</summary>
+    private bool Append()
+    {
+        if (_end == _buf.Length)
+        {
+            var nb = ArrayPool<byte>.Shared.Rent(_end * 2);
+            _buf.AsSpan(0, _end).CopyTo(nb);
+            ArrayPool<byte>.Shared.Return(_buf);
+            _buf = nb;
+        }
+        int n = _s.Read(_buf.AsSpan(_end));
+        if (n <= 0) { Eof = true; return false; }
+        _end += n;
+        _keep &= _end < _keepLimit;
+        return true;
+    }
+
     private bool Fill()
     {
+        if (_keep) return Append();
         _bufStart += _end;
         _pos = _end = 0;
         int n = _s.Read(_buf);
@@ -68,6 +104,13 @@ public sealed class IOReader : IDisposable
     {
         if (_end - _pos < n)
         {
+            if (_keep)
+            {
+                bool eof = Eof;
+                while (_keep && _end - _pos < n && Append()) { }
+                Eof = eof;
+                if (_keep || _end - _pos >= n) return _buf.AsSpan(_pos, Math.Min(n, _end - _pos));
+            }
             if (n > _buf.Length)
             {
                 var nb = ArrayPool<byte>.Shared.Rent(n);
@@ -110,7 +153,7 @@ public sealed class IOReader : IDisposable
                 total += n;
                 dst = dst[n..];
             }
-            else if (dst.Length >= _buf.Length)
+            else if (dst.Length >= _buf.Length && !_keep)
             {   // large read: bypass the buffer
                 _bufStart += _end;
                 _pos = _end = 0;
@@ -149,9 +192,38 @@ public sealed class IOReader : IDisposable
     public byte[] ReadBytes(int n)
     {
         if (n > Remaining(n)) throw FFmpegException.InvalidData("truncated input");
-        var b = new byte[n];
-        int r = ReadExact(b);
+        int r;
+        byte[] b;
+        if (n > UntrustedSize && !_s.CanSeek)
+        {
+            var t = ReadUntrusted(n, out r);
+            b = t[..r];
+            ArrayPool<byte>.Shared.Return(t);
+            return b;
+        }
+        b = new byte[n];
+        r = ReadExact(b);
         return r == n ? b : b[..r];
+    }
+
+    private const int UntrustedSize = 1 << 20;
+
+    /// <summary>Reads up to n bytes from a stream of unknown length: memory grows with the data that is really there.</summary>
+    private byte[] ReadUntrusted(int n, out int length)
+    {
+        var b = ArrayPool<byte>.Shared.Rent(UntrustedSize);
+        length = 0;
+        while (true)
+        {
+            int want = Math.Min(n, b.Length) - length;
+            int r = ReadExact(b.AsSpan(length, want));
+            length += r;
+            if (r < want || length == n) return b;
+            var larger = ArrayPool<byte>.Shared.Rent((int)Math.Min((long)b.Length * 2, n));
+            b.AsSpan(0, length).CopyTo(larger);
+            ArrayPool<byte>.Shared.Return(b);
+            b = larger;
+        }
     }
 
     /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet.</summary>
@@ -160,7 +232,14 @@ public sealed class IOReader : IDisposable
         pkt.Position = Position;
         int want = size;
         size = (int)Math.Clamp(Remaining(size), 0, size);
-        int n = ReadExact(pkt.Alloc(size));
+        int n;
+        if (size > UntrustedSize && !_s.CanSeek)
+        {
+            var b = ReadUntrusted(size, out n);
+            b.AsSpan(0, n).CopyTo(pkt.Alloc(n));
+            ArrayPool<byte>.Shared.Return(b);
+        }
+        else n = ReadExact(pkt.Alloc(size));
         if (n < want)
         {
             pkt.Shrink(n);
@@ -222,7 +301,10 @@ public sealed class IOWriter : IDisposable
         new(new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
 
     public long Position => _base + _n;
-    public bool CanSeek => _s.CanSeek;
+    public bool CanSeek => !_sequential && _s.CanSeek;
+    private bool _sequential;
+    /// <summary>pb-&gt;seekable = 0: the muxer must not go back, although the file would allow it.</summary>
+    internal void DisableSeek() => _sequential = true;
 
     /// <summary>Contiguous scratch of n bytes that is committed immediately.</summary>
     private Span<byte> Take(int n)
@@ -265,9 +347,25 @@ public sealed class IOWriter : IDisposable
 
     public void Flush()
     {
-        _s.Write(_buf, 0, _n);
-        _base += _n;
-        _n = 0;
+        int n = Math.Max(_n, _max);
+        _s.Write(_buf, 0, n);
+        _base += n;
+        _n = _max = 0;
+    }
+
+    private int _max;
+    /// <summary>avio_seek: a stream that cannot seek allows it within what is still in the buffer. False when that is not enough.</summary>
+    public bool TrySeek(long pos)
+    {
+        if (CanSeek)
+        {
+            Seek(pos);
+            return true;
+        }
+        int end = Math.Max(_n, _max);
+        if (pos < _base || pos > _base + end) return false;
+        (_max, _n) = (end, (int)(pos - _base));
+        return true;
     }
 
     /// <summary>ff_format_shift_data: moves everything from pos on to the right. The position is at the end afterwards.</summary>
@@ -290,6 +388,11 @@ public sealed class IOWriter : IDisposable
 
     public void Seek(long pos)
     {
+        if (!CanSeek)
+        {
+            if (!TrySeek(pos)) throw new FFmpegException(ErrorCode.IO, "The output is not seekable");
+            return;
+        }
         Flush();
         _s.Position = pos;
         _base = pos;

@@ -37,6 +37,11 @@ public abstract class Parser
     public long CodecPts { get; protected set; } = FFConst.NoPts;
     /// <summary>Set by the few parsers that assign AVCodecParserContext.pts themselves (time base of the stream); applied and cleared by the owner.</summary>
     public long OverridePts { get; set; } = FFConst.NoPts;
+    /// <summary>dts of the current and of the previous frame, set before Parse like <see cref="Pts"/>.</summary>
+    public long Dts { get; set; } = FFConst.NoPts;
+    public long LastDts { get; set; } = FFConst.NoPts;
+    /// <summary>A dts chosen by the parser.</summary>
+    public long OverrideDts { get; set; } = FFConst.NoPts;
     /// <summary>Samples for audio, 0 if unknown.</summary>
     public int Duration { get; protected set; }
     /// <summary>AVCodecParserContext.repeat_pict: the frame lasts 1 + RepeatPict fields (0 when the parser does not know about fields).</summary>

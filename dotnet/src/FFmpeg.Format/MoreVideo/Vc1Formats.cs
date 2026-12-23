@@ -111,6 +111,8 @@ internal sealed class Vc1TestDemuxer : Demuxer
 
 internal sealed class Vc1TestMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private int _frames;
 
     public override void WriteHeader()

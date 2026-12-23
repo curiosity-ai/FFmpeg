@@ -148,6 +148,20 @@ public sealed class Packet : IDisposable
         return null;
     }
 
+    /// <summary>av_packet_pack_dictionary.</summary>
+    public static byte[] PackDictionary(Dictionary<string, string> d)
+    {
+        using var ms = new MemoryStream();
+        foreach (var (k, v) in d)
+        {
+            ms.Write(Utf8Text.Encode(k));
+            ms.WriteByte(0);
+            ms.Write(Utf8Text.Encode(v));
+            ms.WriteByte(0);
+        }
+        return ms.ToArray();
+    }
+
     /// <summary>av_packet_unpack_dictionary: pairs of zero terminated strings.</summary>
     public static Dictionary<string, string> UnpackDictionary(ReadOnlySpan<byte> d)
     {
@@ -228,6 +242,8 @@ public sealed class CodecParameters
     public uint CodecTag;
     /// <summary>Exact-size extradata (never null; empty when absent). Codecs needing padding must copy.</summary>
     public byte[] ExtraData = [];
+    /// <summary>extradata != NULL: also true for extradata of size 0 that a demuxer read, i.e. any array but the shared empty one.</summary>
+    public bool HasExtraData => !ReferenceEquals(ExtraData, Array.Empty<byte>());
     public long BitRate;
     public int BitsPerCodedSample, BitsPerRawSample;
     public int Profile = -99, Level = -99;

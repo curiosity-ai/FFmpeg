@@ -4,6 +4,21 @@ namespace FFmpeg.Codec;
 
 internal static partial class Registration
 {
+    static partial void ParseSmallFormats()
+    {
+        CParser.Add(avs2_parser.ff_avs2_parser);
+        CParser.Add(avs3_parser.ff_avs3_parser);
+        CParser.Add(cri_parser.ff_cri_parser);
+        CParser.Add(dirac_parser.ff_dirac_parser);
+        CParser.Add(dpx_parser.ff_dpx_parser);
+        CParser.Add(hdr_parser.ff_hdr_parser);
+        CParser.Add(jpeg2000_parser.ff_jpeg2000_parser);
+        CParser.Add(jpegxl_parser.ff_jpegxl_parser);
+        CParser.Add(jpegxs_parser.ff_jpegxs_parser);
+        CParser.Add(xbm_parser.ff_xbm_parser);
+        CParser.Add(xwd_parser.ff_xwd_parser);
+    }
+
     static partial void RegisterDesktopVideo()
     {
         CDecoder.Add(C012v.ff_zero12v_decoder);
@@ -38,6 +53,7 @@ internal static partial class Registration
         CDecoder.Add(Escape124.ff_escape124_decoder);
         CDecoder.Add(Escape130.ff_escape130_decoder);
         CDecoder.Add(Fic.ff_fic_decoder);
+        CDecoder.Add(Fits.ff_fits_decoder);
         CDecoder.Add(FlashSv.ff_flashsv_decoder);
         CDecoder.Add(FlashSv.ff_flashsv2_decoder);
         CEncoder.Add(FlashSv2Enc.ff_flashsv2_encoder);
