@@ -70,6 +70,31 @@ public static partial class RiffTags
         return CodecId.None;
     }
 
+    /// <summary>av_codec_get_tag2.</summary>
+    public static uint? FindTag(ReadOnlySpan<CodecTag[]> tables, CodecId id)
+    {
+        foreach (var t in tables) foreach (var e in t) if (e.Id == id) return e.Tag;
+        return null;
+    }
+
+    /// <summary>validate_codec_tag of libavformat/mux.c.</summary>
+    public static bool IsValid(ReadOnlySpan<CodecTag[]> tables, CodecParameters par, bool strict)
+    {
+        uint tag = Upper(par.CodecTag);
+        bool other = false, known = false;
+        foreach (var t in tables)
+            foreach (var e in t)
+            {
+                if (Upper(e.Tag) == tag)
+                {
+                    if (e.Id == par.CodecId) return true;
+                    other = true;
+                }
+                known |= e.Id == par.CodecId;
+            }
+        return !other && !(known && strict);
+    }
+
     /// <summary>The same for a muxer with several tables, where a tag can mean different codecs: the first table decides, as in the stream copy of ffmpeg.</summary>
     public static uint ResolveMuxTag(ReadOnlySpan<CodecTag[]> tables, CodecParameters par)
     {

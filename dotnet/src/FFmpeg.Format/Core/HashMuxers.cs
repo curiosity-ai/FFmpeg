@@ -186,3 +186,10 @@ public sealed class NullMuxer : Muxer
     public override void WriteHeader() { }
     public override void WritePacket(Packet p) { }
 }
+
+/// <summary>uncodedframecrcenc.c: it accepts frames only, so every packet is an error, also in C.</summary>
+public sealed class UncodedFrameCrcMuxer : FrameHashBase
+{
+    public override void WriteHeader() => WriteStreamHeaders();
+    public override void WritePacket(Packet p) => throw FFmpegException.NotSupported("Function not implemented");
+}

@@ -32,11 +32,12 @@ public sealed class PacketWriter : IDisposable
 
     /// <param name="mux">Its header is written.</param>
     /// <param name="shift">-output_ts_offset in microseconds.</param>
-    public PacketWriter(Muxer mux, long shift = 0)
+    /// <param name="filters">-fflags autobsf.</param>
+    public PacketWriter(Muxer mux, long shift = 0, bool filters = true)
     {
         _mux = mux;
         _st = [.. mux.Streams.Select(static s => new State(s))];
-        foreach (var s in _st) s.Shift = MathUtil.RescaleQ(shift, s_us, s.Stream.TimeBase);
+        foreach (var s in _st) (s.Checked, s.Shift) = (!filters, MathUtil.RescaleQ(shift, s_us, s.Stream.TimeBase));
         _interleaved = mux.Streams.Count(static s => s.Par.CodecType != MediaType.Attachment && s.Par.CodecId != CodecId.Smpte_2038);
         _offsetKnown = mux.AvoidNegativeTs == 0 || mux.AvoidNegativeTs < 0 && mux.TsNegative;
         mux.PeekQueued = i => !_st[i].Queue.TryPeek(out var p) ? null

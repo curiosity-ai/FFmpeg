@@ -8,7 +8,11 @@ namespace FFmpeg.Tool;
 /// <summary>OutputFile and Muxer: collects the streams, writes the header when all are known, then interleaves the packets.</summary>
 internal sealed class OutputFile : IDisposable
 {
-    private static readonly HashSet<string> s_variableFrameRate = ["framecrc", "framehash", "framemd5", "md5", "hash", "flv", "gif", "matroska", "webm", "mov", "mp4", "mpegts", "null"];
+    private static readonly HashSet<string> s_variableFrameRate =
+    [
+        "apng", "flv", "framecrc", "framehash", "framemd5", "gif", "hash", "lrc", "matroska", "md5", "mov", "mp4", "mpegts", "null", "nut", "rcwt", "scc", "srt", "streamhash", "sup", "ttml",
+        "uncodedframecrc", "webm", "webp", "webvtt",
+    ];
 
     public readonly ToolOptions Global;
     public readonly FileOptions Options;
@@ -59,13 +63,17 @@ internal sealed class OutputFile : IDisposable
     }
 
     /// <summary>av_guess_codec.</summary>
-    public CodecId DefaultCodec(MediaType type) => type switch
+    public CodecId DefaultCodec(MediaType type)
     {
-        MediaType.Video => Info.GuessVideoCodec?.Invoke(Options.Url) is { } g and not CodecId.None ? g : Info.VideoCodec,
-        MediaType.Audio => Info.AudioCodec,
-        MediaType.Subtitle => Info.SubtitleCodec,
-        _ => CodecId.None,
-    };
+        var info = Info.Name is "segment" or "stream_segment,ssegment" && FormatRegistry.GuessMuxer(Options.Url) is { } inner ? inner : Info;
+        return type switch
+        {
+            MediaType.Video => info.GuessVideoCodec?.Invoke(Options.Url) is { } g and not CodecId.None ? g : info.VideoCodec,
+            MediaType.Audio => info.AudioCodec,
+            MediaType.Subtitle => info.SubtitleCodec,
+            _ => CodecId.None,
+        };
+    }
 
     /// <summary>Second half of of_open.</summary>
     public void Open(IReadOnlyList<InputFile> inputs)

@@ -394,6 +394,12 @@ internal sealed partial class MovMuxer
         static bool Wide(Track t) => t.Entry > 0 && t.Cluster[t.Entry - 1].Pos + t.DataOffset > uint.MaxValue;
     }
 
+    internal override bool FlushPackets()
+    {
+        Flush(true, false);
+        return !(Has(MovFlags.Fragment) && _mdatSize != 0);
+    }
+
     /// <summary>mov_auto_flush_fragment.</summary>
     private void AutoFlush(bool force, bool trailer)
     {

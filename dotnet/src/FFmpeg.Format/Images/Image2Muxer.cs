@@ -89,7 +89,7 @@ internal sealed class Image2Muxer(bool pipe) : Muxer
         if (_atomic) File.Move(tmp, name, true);
     }
 
-    private static string Strftime(string pattern, DateTime t)
+    internal static string Strftime(string pattern, DateTime t)
     {
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < pattern.Length; i++)

@@ -170,6 +170,8 @@ public abstract class Muxer : IDisposable
     public Func<int, (long Pts, long Dts, PacketFlags Flags)?>? PeekQueued;
     /// <summary>interleave_packet: null for the usual order by decoding time. Read after WriteHeader.</summary>
     public virtual Mux.PacketInterleaver? Interleaver => null;
+    /// <summary>AVOutputFormat.codec_tag; null when any tag is accepted.</summary>
+    internal virtual Riff.CodecTag[][]? TagTables => null;
     /// <summary>AVFMT_NODIMENSIONS: video streams without a size are accepted.</summary>
     public virtual bool NoDimensions => false;
     /// <summary>The sanity checks of init_muxer; call before WriteHeader.</summary>
@@ -193,6 +195,10 @@ public abstract class Muxer : IDisposable
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
     public abstract void WritePacket(Packet pkt);
     public virtual void WriteTrailer() { }
+    /// <summary>write_packet without a packet (AVFMT_ALLOW_FLUSH): writes what the muxer holds back. False when it must be called again.</summary>
+    internal virtual bool FlushPackets() => true;
+    /// <summary>mpegts_flags +resend_headers, which muxers that start a new file set on their inner muxer.</summary>
+    internal virtual void ResendHeaders() { }
     public virtual void Dispose() => IO.Dispose();
 }
 

@@ -1,4 +1,5 @@
 using FFmpeg.Codec;
+using FFmpeg.Format.Core;
 using FFmpeg.Format.Segmenting;
 namespace FFmpeg.Format;
 
@@ -8,5 +9,12 @@ internal static partial class Registration
     {
         FormatRegistry.Add(new DemuxerInfo("ffmetadata", "", FFMetadataDemuxer.Probe, static () => new FFMetadataDemuxer()));
         FormatRegistry.Add(new MuxerInfo("ffmetadata", "ffmeta", CodecId.None, CodecId.None, static () => new FFMetadataMuxer(), NoStreams: true));
+        FormatRegistry.Add(new MuxerInfo("segment", "", CodecId.None, CodecId.None, static () => new SegmentMuxer(), NoFile: true));
+        FormatRegistry.Add(new MuxerInfo("stream_segment,ssegment", "", CodecId.None, CodecId.None, static () => new SegmentMuxer(), NoFile: true));
+        FormatRegistry.Add(new MuxerInfo("tee", "", CodecId.None, CodecId.None, static () => new TeeMuxer(), NoFile: true));
+        FormatRegistry.Add(new MuxerInfo("fifo", "", CodecId.None, CodecId.None, static () => new FifoMuxer(), NoFile: true));
+        FormatRegistry.Add(new MuxerInfo("webm_chunk", "chk", CodecId.None, CodecId.None, static () => new WebmChunkMuxer(), NoFile: true));
+        FormatRegistry.Add(new MuxerInfo("mkvtimestamp_v2", "", CodecId.Rawvideo, CodecId.None, static () => new MkvTimestampMuxer()));
+        FormatRegistry.Add(new MuxerInfo("uncodedframecrc", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new UncodedFrameCrcMuxer()));
     }
 }

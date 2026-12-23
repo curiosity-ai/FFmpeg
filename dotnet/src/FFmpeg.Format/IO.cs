@@ -222,7 +222,10 @@ public sealed class IOWriter : IDisposable
         new(new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
 
     public long Position => _base + _n;
-    public bool CanSeek => _s.CanSeek;
+    public bool CanSeek => !_sequential && _s.CanSeek;
+    private bool _sequential;
+    /// <summary>pb-&gt;seekable = 0: the muxer must not go back, although the file would allow it.</summary>
+    internal void DisableSeek() => _sequential = true;
 
     /// <summary>Contiguous scratch of n bytes that is committed immediately.</summary>
     private Span<byte> Take(int n)
@@ -265,9 +268,25 @@ public sealed class IOWriter : IDisposable
 
     public void Flush()
     {
-        _s.Write(_buf, 0, _n);
-        _base += _n;
-        _n = 0;
+        int n = Math.Max(_n, _max);
+        _s.Write(_buf, 0, n);
+        _base += n;
+        _n = _max = 0;
+    }
+
+    private int _max;
+    /// <summary>avio_seek: a stream that cannot seek allows it within what is still in the buffer. False when that is not enough.</summary>
+    public bool TrySeek(long pos)
+    {
+        if (CanSeek)
+        {
+            Seek(pos);
+            return true;
+        }
+        int end = Math.Max(_n, _max);
+        if (pos < _base || pos > _base + end) return false;
+        (_max, _n) = (end, (int)(pos - _base));
+        return true;
     }
 
     /// <summary>ff_format_shift_data: moves everything from pos on to the right. The position is at the end afterwards.</summary>
@@ -290,6 +309,11 @@ public sealed class IOWriter : IDisposable
 
     public void Seek(long pos)
     {
+        if (!CanSeek)
+        {
+            if (!TrySeek(pos)) throw new FFmpegException(ErrorCode.IO, "The output is not seekable");
+            return;
+        }
         Flush();
         _s.Position = pos;
         _base = pos;

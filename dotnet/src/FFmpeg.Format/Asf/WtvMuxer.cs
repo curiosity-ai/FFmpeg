@@ -19,6 +19,7 @@ public sealed class WtvMuxer : Muxer
     ];
 
     private static readonly Guid s_subWtv = new([0x8C, 0xC3, 0xD2, 0xC2, 0x7E, 0x9A, 0xDA, 0x11, 0x8B, 0xF7, 0x00, 0x07, 0xE9, 0x5E, 0xAD, 0x8D]);
+    internal override CodecTag[][] TagTables => [s_tags];
     private static readonly CodecTag[] s_tags = FormatUtil.Concat(RiffTags.Video, RiffTags.Audio);
 
     private readonly (ulong Length, int Depth, uint First)[] _files = new (ulong, int, uint)[(int)FileIndex.Count];

@@ -16,6 +16,7 @@ public sealed class AsfMuxer(bool streamed) : Muxer
 
     private sealed class Track { public int Num; public byte Seq; public int LanguageIndex; }
 
+    internal override CodecTag[][] TagTables => [s_tags];
     private static readonly CodecTag[] s_tags = FormatUtil.Concat(
         [new(CodecId.Mpeg4, Bytes.Tag("M4S2")), new(CodecId.Mpeg4, Bytes.Tag("MP4S")), new(CodecId.Msmpeg4v3, Bytes.Tag("MP43"))], RiffTags.Video, RiffTags.Audio);
 

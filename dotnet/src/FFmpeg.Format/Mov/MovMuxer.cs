@@ -361,6 +361,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         _ => s_movTags,
     };
 
+    internal override CodecTag[][] TagTables => _mode == Mode.Mov ? [IsomTables.VideoTags, IsomTables.AudioTags, IsomTables.SubtitleTags] : [Tags];
+
     /// <summary>mov_find_codec_tag.</summary>
     private uint FindTag(Track t)
     {

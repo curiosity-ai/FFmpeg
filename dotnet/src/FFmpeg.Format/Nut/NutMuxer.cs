@@ -14,6 +14,7 @@ public sealed class NutMuxer : Muxer
 {
     private const int MaxDistance = 1024 * 32 - 1;
     private static readonly byte[][] s_headers = [[], [0, 0, 1], [0, 0, 1, 0xB6], [0xFF, 0xFA], [0xFF, 0xFB], [0xFF, 0xFC], [0xFF, 0xFD], []];
+    internal override CodecTag[][] TagTables => s_tags;
     private static readonly CodecTag[][] s_tags = [NutTables.Video, NutTables.Audio, NutTables.Subtitle, RiffTags.Video, RiffTags.Audio, NutTables.AudioExtra, NutTables.Data];
 
     /// <summary>ff_mpa_bitrate_tab without layer 1.</summary>
