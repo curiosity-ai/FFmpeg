@@ -1,0 +1,535 @@
+// Port of the frame level of libavcodec/hevc/hevcdec.c and of refs.c (LGPL-2.1-or-later).
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.Hevc;
+
+/// <summary>HEVCContext for the base layer: parameter sets, decoded picture buffer and output order.</summary>
+internal sealed class HevcDecoder : Decoder
+{
+    private const int RecoveryUnspecified = int.MaxValue, RecoveryEnd = int.MinValue;
+    private const int StCurrBef = 0, StCurrAft = 1, StFoll = 2, LtCurr = 3, LtFoll = 4;
+
+    private sealed class RefSet
+    {
+        public readonly int[] Poc = new int[16];
+        public readonly HevcFrame[] Ref = new HevcFrame[16];
+        public int Count;
+    }
+
+    private readonly HevcParamSets _ps = new();
+    private readonly HevcSei _sei = new();
+    private readonly HevcPacket _pkt = new();
+    private readonly HevcSliceHeader _sh = new();
+    private readonly HevcSlice _slice = new();
+    private readonly HevcFrame[] _dpb = new HevcFrame[32];
+    private readonly RefSet[] _rps = new RefSet[5];
+    private readonly Stack<MotionTables> _motionPool = new();
+    private HevcSps? _sps;
+    private HevcPps? _pps;
+    private PicArrays? _pic;
+    private HevcDsp? _dsp;
+    private HevcFrame? _cur, _collocatedRef;
+
+    private bool _isNalff;
+    private int _nalLengthSize;
+    private readonly bool _outputCorrupt;
+    private int _nalType, _temporalId, _firstNalType, _sliceIdx;
+    private int _poc, _pocTid0, _recoveryPoc = RecoveryUnspecified;
+    private bool _eos = true, _lastEos, _noRaslOutput, _skippingFrame, _sliceInitialized;
+    private Packet? _packet;
+
+    // guess_correct_pts
+    private long _lastPts = long.MinValue, _lastDts = long.MinValue, _faultyPts, _faultyDts;
+
+    public HevcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
+    {
+        for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
+        for (int i = 0; i < _rps.Length; i++) _rps[i] = new();
+        _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
+            (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
+        Par.PixelFormat = PixelFormat.None;
+        if (Par.ExtraData.Length > 0) DecodeExtradata(Par.ExtraData, true);
+    }
+
+    private bool Recovering => _recoveryPoc is not (RecoveryUnspecified or RecoveryEnd);
+
+    /// <summary>hevc_decode_extradata: the first SPS already determines the stream parameters.</summary>
+    private void DecodeExtradata(byte[] data, bool first)
+    {
+        if (!HevcParseUtil.DecodeExtradata(data, _ps, _sei, ref _isNalff, ref _nalLengthSize, false))
+            throw FFmpegException.InvalidData("Invalid NAL unit size in extradata");
+        foreach (var sps in _ps.Sps)
+            if (first && sps is not null)
+            {
+                ExportStreamParams(sps);
+                break;
+            }
+        ExportSeiParams();
+    }
+
+    protected override void ResetState()
+    {
+        foreach (var f in _dpb) Unref(f, ~0);
+        _cur = _collocatedRef = null;
+        _eos = true;
+        _skippingFrame = false;
+        _lastPts = _lastDts = long.MinValue;
+        _faultyPts = _faultyDts = 0;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        foreach (var f in _dpb) Unref(f, ~0);
+        _pkt.Dispose();
+        base.Dispose(disposing);
+    }
+
+    protected override void Drain()
+    {
+        _packet = null;
+        OutputFrames(0, 0, false);
+    }
+
+    protected override void Decode(Packet packet)
+    {
+        _packet = packet;
+        if (packet.GetSideData(1) is { Length: > 0 } extra) DecodeExtradata(extra, false);
+        DecodeNalUnits(packet.Data);
+    }
+
+    // ------------------------------------------------------------------ stream parameters
+
+    /// <summary>export_stream_params.</summary>
+    private void ExportStreamParams(HevcSps sps)
+    {
+        Par.PixelFormat = sps.PixFmt;
+        (Par.Width, Par.Height) = (sps.DisplayWidth, sps.DisplayHeight);
+        Par.VideoDelay = sps.TemporalLayer[sps.MaxSubLayers - 1].NumReorderPics;
+        (Par.Profile, Par.Level) = (sps.ProfileIdc, sps.LevelIdc);
+        Par.SampleAspectRatio = sps.Sar;
+        Par.ColorRange = sps.VideoSignalTypePresent && sps.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg;
+        (Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace) =
+            sps.ColourDescriptionPresent ? (sps.ColourPrimaries, sps.Transfer, sps.Matrix) : (2, 2, 2);
+        Par.ChromaLocation = sps.ChromaLocation;
+        if (HevcParamSets.FrameRate(sps) is { } rate) Par.FrameRate = rate;
+    }
+
+    /// <summary>export_stream_params_from_sei.</summary>
+    private void ExportSeiParams()
+    {
+        if (_sei.AltTransferPresent && _sei.AltTransfer is >= 0 and <= 18 and not 2) Par.ColorTransfer = _sei.AltTransfer;
+    }
+
+    // ------------------------------------------------------------------ packets and NAL units
+
+    /// <summary>decode_nal_units.</summary>
+    private void DecodeNalUnits(ReadOnlySpan<byte> buf)
+    {
+        _cur = _collocatedRef = null;
+        _lastEos = _eos;
+        _eos = false;
+        _sliceInitialized = false;
+        if (_lastEos) ResetRecoveryPoint();
+        if (!_pkt.Split(buf, _isNalff, _nalLengthSize)) throw FFmpegException.InvalidData("Error splitting the input into NAL units");
+        bool atStart = true;
+        for (int i = 0; i < _pkt.Count; i++)
+        {
+            if (_pkt.Nals[i].Type is not (NalUnit.Eob or NalUnit.Eos)) atStart = false;
+            else if (atStart)
+            {
+                _lastEos = true;
+                ResetRecoveryPoint();
+            }
+            else _eos = true;
+        }
+        for (int i = 0; i < _pkt.Count; i++)
+        {
+            int ret;
+            try
+            {
+                ret = DecodeNalUnit(_pkt.Nals[i]);
+            }
+            catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException)
+            {
+                ret = Err.InvalidData; // damaged slice data
+            }
+            if (ret < 0 && ret != Err.InvalidData)
+                throw FFmpegException.InvalidData(ret == Err.PatchWelcome ? "unsupported HEVC feature" : "Error parsing NAL unit");
+        }
+    }
+
+    private void ResetRecoveryPoint()
+    {
+        _recoveryPoc = RecoveryUnspecified;
+        _sei.HasRecoveryPoc = false;
+    }
+
+    private int DecodeNalUnit(in HevcNal nal)
+    {
+        _nalType = nal.Type;
+        _temporalId = nal.TemporalId;
+        switch (nal.Type)
+        {
+            case NalUnit.Vps: return _ps.DecodeVps(_pkt.Payload(nal), _pkt.Raw(nal));
+            case NalUnit.Sps: return _ps.DecodeSps(_pkt.Payload(nal), _pkt.Raw(nal), nal.LayerId, false);
+            case NalUnit.Pps: return _ps.DecodePps(_pkt.Payload(nal), _pkt.Raw(nal));
+            case NalUnit.SeiPrefix or NalUnit.SeiSuffix:
+                return _sei.Decode(_pkt.Payload(nal), _ps, nal.Type == NalUnit.SeiPrefix) ? 0 : Err.InvalidData;
+            default:
+                return NalUnit.IsSlice(nal.Type) && nal.LayerId == 0 ? DecodeSlice(nal) : 0;
+        }
+    }
+
+    /// <summary>decode_slice.</summary>
+    private int DecodeSlice(in HevcNal nal)
+    {
+        var gb = _pkt.Payload(nal);
+        if (_skippingFrame && gb.Peek(1) == 0) return 0;
+        int ret = _sh.Parse(ref gb, _ps, _pps, nal.Type, _lastEos, _sliceInitialized, _pocTid0);
+        _sliceInitialized = false;
+        if (ret < 0) return ret;
+        if (nal.Type is (NalUnit.RaslR or NalUnit.RaslN) && _noRaslOutput)
+        {
+            if (_sh.FirstSliceInPic) _skippingFrame = true;
+            return 0;
+        }
+        if (_sh.FirstSliceInPic) _skippingFrame = false;
+        if (_sh.FirstSliceInPic)
+        {
+            if (_cur is not null) return Err.InvalidData;
+            ret = FrameStart();
+            if (ret < 0)
+            {
+                if (_cur is not null) Unref(_cur, ~0);
+                _cur = _collocatedRef = null;
+                return ret;
+            }
+        }
+        else if (_cur is null) return Err.InvalidData;
+        if (nal.Type != _firstNalType) return Err.InvalidData;
+        return DecodeSliceData(nal);
+    }
+
+    /// <summary>decode_slice_data.</summary>
+    private int DecodeSliceData(in HevcNal nal)
+    {
+        var (pps, sh, cur) = (_pps!, _sh, _cur!);
+        if (!sh.FirstSliceInPic && !sh.Dependent) _sliceIdx++;
+        if (!sh.Dependent && sh.Type != SliceType.I)
+        {
+            int ret = SliceRpl();
+            if (ret < 0) return ret;
+        }
+        _sliceInitialized = true;
+        if (pps.Sps.ProfileIdc == 9 || pps.CurrPicRef) return Err.PatchWelcome; // SCC
+        if (sh.Dependent)
+        {
+            int prev = pps.CtbAddrTsToRs[pps.CtbAddrRsToTs[sh.SegmentAddr] - 1];
+            if (_pic!.SliceAddress[prev] != sh.SliceAddr) return Err.InvalidData;
+        }
+        var s = _slice;
+        (s.Pps, s.Sps, s.Sh, s.Pic, s.Cur, s.CollocatedRef, s.Rpl, s.Dsp) = (pps, pps.Sps, sh, _pic!, cur, _collocatedRef, cur.RefPicList, _dsp!);
+        return s.Decode(_pkt.Rbsp, nal.Offset + nal.Size);
+    }
+
+    // ------------------------------------------------------------------ frame set-up
+
+    /// <summary>hevc_frame_start.</summary>
+    private int FrameStart()
+    {
+        var pps = _ps.Pps[_sh.PpsId]!;
+        var sps = pps.Sps;
+        bool idr = NalUnit.IsIdr(_nalType), bla = NalUnit.IsBla(_nalType), irap = NalUnit.IsIrap(_nalType);
+        bool newSequence = idr || bla || _lastEos;
+        _pps = pps;
+        if (_sps != sps)
+        {
+            ClearRefs();
+            _dsp = sps.BitDepthChroma == sps.BitDepth ? HevcDsp.Create(sps.BitDepth) : null;
+            _sps = null;
+            if (_dsp is null) return Err.PatchWelcome;
+            _pic = new(sps);
+            _sps = sps;
+            ExportStreamParams(sps);
+            newSequence = true;
+        }
+        _pic!.StartPicture();
+        if (idr) ClearRefs();
+        _sliceIdx = 0;
+        _firstNalType = _nalType;
+        _poc = _sh.Poc;
+        if (irap)
+        {
+            _noRaslOutput = idr || bla || (_nalType == NalUnit.Cra && _lastEos);
+            _recoveryPoc = RecoveryEnd;
+        }
+        if (_recoveryPoc != RecoveryEnd && _sei.HasRecoveryPoc)
+        {
+            if (_recoveryPoc == RecoveryUnspecified) _recoveryPoc = _poc + _sei.RecoveryPocCnt;
+            else if (_poc >= _recoveryPoc) _recoveryPoc = RecoveryEnd;
+        }
+        if (NalUnit.IsPrevTid0(_nalType, _temporalId)) _pocTid0 = _poc;
+        _slice.StartPicture(pps);
+        if (newSequence) OutputFrames(0, 0, _sh.NoOutputOfPriorPics);
+        ExportSeiParams();
+        _sei.AltTransferPresent = false;
+
+        int ret = SetNewRef(irap);
+        if (ret < 0 || (ret = FrameRps(irap)) < 0) return ret;
+        var f = _cur!.F;
+        f.IsKey = irap;
+        f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
+        ref readonly var layer = ref sps.TemporalLayer[sps.MaxSubLayers - 1];
+        OutputFrames(layer.NumReorderPics, layer.MaxDecPicBuffering, false);
+        return 0;
+    }
+
+    private void Unref(HevcFrame f, int flags)
+    {
+        f.Flags &= ~flags;
+        if ((f.Flags & ~HevcFrame.FlagCorrupt) == 0) f.Flags = 0;
+        if (f.Flags != 0 || !f.InUse) return;
+        f.InUse = false;
+        f.F.Unref();
+        f.Pps = null;
+        f.RefPicList = null;
+        if (f.Motion is not null) _motionPool.Push(f.Motion);
+        f.Motion = null;
+    }
+
+    private void ClearRefs()
+    {
+        foreach (var f in _dpb) Unref(f, HevcFrame.FlagShortRef | HevcFrame.FlagLongRef);
+    }
+
+    private HevcFrame? AllocFrame()
+    {
+        var sps = _sps!;
+        foreach (var f in _dpb)
+        {
+            if (f.InUse) continue;
+            var v = f.F;
+            v.AllocVideo(sps.PixFmt, sps.Width, sps.Height);
+            v.Pts = _packet?.Pts ?? FFConst.NoPts;
+            v.Duration = _packet?.Duration ?? 0;
+            v.SampleAspectRatio = Par.SampleAspectRatio;
+            (v.ColorRange, v.ColorPrimaries, v.ColorTransfer, v.ColorSpace, v.ChromaLocation) =
+                (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
+            if (_sei.PictureStruct == HevcSei.StructTop) v.Flags |= FrameFlags.TopFieldFirst;
+            if (_sei.PictureStruct is HevcSei.StructTop or HevcSei.StructBottom) v.Flags |= FrameFlags.Interlaced;
+            f.SetPlanes();
+            f.Motion = MotionTables.Get(_motionPool, sps.MinPuWidth * sps.MinPuHeight, sps.CtbCount);
+            f.Motion.RplTab.AsSpan().Clear();
+            f.Motion.SetListCount(1);
+            f.Pps = _pps;
+            f.InUse = true;
+            return f;
+        }
+        return null;
+    }
+
+    /// <summary>ff_hevc_set_new_ref.</summary>
+    private int SetNewRef(bool irap)
+    {
+        foreach (var f in _dpb)
+            if (f.InUse && f.Poc == _poc) return Err.InvalidData;
+        if (AllocFrame() is not { } r) return Err.Other;
+        _cur = r;
+        _collocatedRef = null;
+        bool noOutput = !irap && _poc < _recoveryPoc && Recovering && !_outputCorrupt;
+        r.Flags = HevcFrame.FlagShortRef | (_sh.PicOutput && !noOutput ? HevcFrame.FlagOutput : 0);
+        r.Poc = _poc;
+        var w = _sps!.OutputWindow;
+        (r.F.CropLeft, r.F.CropRight, r.F.CropTop, r.F.CropBottom) = (w.Left, w.Right, w.Top, w.Bottom);
+        return 0;
+    }
+
+    // ------------------------------------------------------------------ output
+
+    /// <summary>ff_hevc_output_frames.</summary>
+    private void OutputFrames(int maxOutput, int maxDpb, bool discard)
+    {
+        while (true)
+        {
+            int output = 0, dpb = 0;
+            HevcFrame? min = null;
+            foreach (var f in _dpb)
+            {
+                if ((f.Flags & HevcFrame.FlagOutput) != 0)
+                {
+                    output++;
+                    if (min is null || f.Poc < min.Poc) min = f;
+                }
+                if (f.Flags != 0) dpb++;
+            }
+            if (min is null || !(output > maxOutput || dpb > maxDpb)) return;
+            if (!discard) Emit(min);
+            Unref(min, HevcFrame.FlagOutput);
+        }
+    }
+
+    private void Emit(HevcFrame f)
+    {
+        if ((f.Flags & HevcFrame.FlagCorrupt) != 0) f.F.Flags |= FrameFlags.Corrupt;
+        var dst = NewFrame();
+        dst.Ref(f.F);
+        ApplyCropping(dst);
+        dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
+        dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
+        Output(dst);
+    }
+
+    private long GuessPts(long pts, long dts)
+    {
+        if (dts != FFConst.NoPts)
+        {
+            if (dts <= _lastDts) _faultyDts++;
+            _lastDts = dts;
+        }
+        else if (pts != FFConst.NoPts) _lastDts = pts;
+        if (pts != FFConst.NoPts)
+        {
+            if (pts <= _lastPts) _faultyPts++;
+            _lastPts = pts;
+        }
+        else if (dts != FFConst.NoPts) _lastPts = dts;
+        return (_faultyPts <= _faultyDts || dts == FFConst.NoPts) && pts != FFConst.NoPts ? pts : dts;
+    }
+
+    private static void ApplyCropping(Frame f)
+    {
+        if ((f.CropLeft | f.CropRight | f.CropTop | f.CropBottom) == 0) return;
+        var d = PixelFormats.Get(f.PixelFormat);
+        if (f.CropLeft + f.CropRight < f.Width && f.CropTop + f.CropBottom < f.Height)
+        {
+            var planes = f.Planes;
+            for (int p = 0; p < planes.Length; p++)
+            {
+                bool c = p is 1 or 2;
+                planes[p].Offset += (f.CropTop >> (c ? d.Log2ChromaH : 0)) * planes[p].Stride + (f.CropLeft >> (c ? d.Log2ChromaW : 0)) * d.Comp[0].Step;
+            }
+            f.Width -= f.CropLeft + f.CropRight;
+            f.Height -= f.CropTop + f.CropBottom;
+        }
+        f.CropLeft = f.CropRight = f.CropTop = f.CropBottom = 0;
+    }
+
+    // ------------------------------------------------------------------ reference pictures
+
+    private static void MarkRef(HevcFrame f, int flag) => f.Flags = (f.Flags & ~(HevcFrame.FlagLongRef | HevcFrame.FlagShortRef)) | flag;
+
+    private HevcFrame? FindRef(int poc, bool useMsb)
+    {
+        int mask = useMsb ? ~0 : (1 << _sps!.Log2MaxPocLsb) - 1;
+        foreach (var f in _dpb)
+            if (f.InUse && (f.Poc & mask) == poc && (useMsb || f.Poc != _poc)) return f;
+        return null;
+    }
+
+    /// <summary>generate_missing_ref.</summary>
+    private HevcFrame? GenerateMissingRef(int poc)
+    {
+        if (AllocFrame() is not { } f) return null;
+        var sps = _sps!;
+        int v = 1 << (sps.BitDepth - 1);
+        for (int p = 0; p < f.F.PlaneCount; p++)
+        {
+            var plane = f.F.Planes[p];
+            var d = PixelFormats.Get(f.F.PixelFormat);
+            var span = plane.Buffer!.Array.AsSpan(plane.Offset, plane.Stride * d.PlaneHeight(p, sps.Height));
+            if (sps.PixelShift == 0) span.Fill((byte)v);
+            else
+                for (int i = 0; i < span.Length; i += 2) (span[i], span[i + 1]) = ((byte)v, (byte)(v >> 8));
+        }
+        f.Motion!.Info.AsSpan().Clear();
+        f.Poc = poc;
+        f.Flags = HevcFrame.FlagUnavailable;
+        return f;
+    }
+
+    private int AddCandidateRef(int list, int poc, int flag, bool useMsb, bool irap)
+    {
+        var rps = _rps[list];
+        var f = FindRef(poc, useMsb);
+        if (f == _cur || rps.Count >= HevcParamSets.MaxRefs) return Err.InvalidData;
+        if (!irap && list is not (StFoll or LtFoll))
+        {
+            bool corrupt = f is null || (f.Flags & (HevcFrame.FlagCorrupt | HevcFrame.FlagUnavailable)) != 0;
+            if (corrupt && !Recovering)
+            {
+                if (!_outputCorrupt) return Err.InvalidData;
+                _cur!.Flags |= HevcFrame.FlagCorrupt;
+            }
+        }
+        f ??= GenerateMissingRef(poc);
+        if (f is null) return Err.Other;
+        rps.Poc[rps.Count] = f.Poc;
+        rps.Ref[rps.Count++] = f;
+        MarkRef(f, flag);
+        return 0;
+    }
+
+    /// <summary>ff_hevc_frame_rps.</summary>
+    private int FrameRps(bool irap)
+    {
+        foreach (var f in _dpb)
+            if ((f.Flags & HevcFrame.FlagUnavailable) != 0) Unref(f, ~0);
+        foreach (var f in _dpb)
+            if (f != _cur) MarkRef(f, 0);
+        foreach (var r in _rps) r.Count = 0;
+        int ret = 0;
+        if (_sh.ShortRps is { } st)
+        {
+            for (int i = 0; i < st.NumDelta && ret >= 0; i++)
+            {
+                int list = (st.Used >> i & 1) == 0 ? StFoll : i < st.NumNegative ? StCurrBef : StCurrAft;
+                ret = AddCandidateRef(list, _poc + st.DeltaPoc[i], HevcFrame.FlagShortRef, true, irap);
+            }
+            var lt = _sh.LongRps;
+            for (int i = 0; i < lt.Count && ret >= 0; i++)
+                ret = AddCandidateRef(lt.Used[i] ? LtCurr : LtFoll, lt.Poc[i], HevcFrame.FlagLongRef, lt.MsbPresent[i], irap);
+        }
+        foreach (var f in _dpb) Unref(f, 0);
+        return ret;
+    }
+
+    /// <summary>ff_hevc_slice_rpl.</summary>
+    private int SliceRpl()
+    {
+        var (sh, cur) = (_sh, _cur!);
+        var motion = cur.Motion!;
+        if (_sliceIdx >= _pkt.Count) return Err.InvalidData;
+        motion.SetListCount(_sliceIdx + 1);
+        motion.RplTab.AsSpan(_pps!.CtbAddrRsToTs[sh.SegmentAddr]).Fill(_sliceIdx);
+        var rpl = cur.RefPicList = motion.Rpl[_sliceIdx];
+        if (_rps[StCurrBef].Count + _rps[StCurrAft].Count + _rps[LtCurr].Count == 0) return Err.InvalidData;
+
+        Span<int> poc = stackalloc int[16];
+        Span<int> source = stackalloc int[16]; // set * 16 + index
+        for (int list = 0; list < (sh.Type == SliceType.B ? 2 : 1); list++)
+        {
+            int n = 0;
+            ReadOnlySpan<int> order = list == 0 ? [StCurrBef, StCurrAft, LtCurr] : [StCurrAft, StCurrBef, LtCurr];
+            while (n < sh.NbRefs[list])
+                foreach (int set in order)
+                    for (int j = 0; j < _rps[set].Count && n < HevcParamSets.MaxRefs; j++)
+                    {
+                        poc[n] = _rps[set].Poc[j];
+                        source[n++] = set * 16 + j;
+                    }
+            int count = Math.Min(n, sh.NbRefs[list]);
+            for (int i = 0; i < count; i++)
+            {
+                int idx = sh.RplModification[list] ? sh.ListEntry[list * 16 + i] : i, k = list * 16 + i;
+                if (idx >= n) return Err.InvalidData;
+                rpl.Poc[k] = poc[idx];
+                rpl.Ref[k] = _rps[source[idx] >> 4].Ref[source[idx] & 15];
+                rpl.LongTerm[k] = source[idx] >> 4 == LtCurr;
+                rpl.Count[list] = i + 1;
+            }
+            rpl.Count[list] = count;
+            if (sh.CollocatedList == list && sh.CollocatedRefIdx < count) _collocatedRef = rpl.Ref[list * 16 + sh.CollocatedRefIdx];
+        }
+        return 0;
+    }
+}
