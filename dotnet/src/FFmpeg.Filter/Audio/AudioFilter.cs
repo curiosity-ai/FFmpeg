@@ -23,6 +23,17 @@ internal sealed class Samples<T> where T : struct
         return this;
     }
 
+    /// <summary>Appends zeros.</summary>
+    public void Pad(int length)
+    {
+        for (int i = 0; i < Planes; i++)
+        {
+            if (_p[i].Length < length) Array.Resize(ref _p[i], length);
+            _p[i].AsSpan(Length, length - Length).Clear();
+        }
+        Length = length;
+    }
+
     public Samples<T> AllocLike(Samples<T> s) => Alloc(s.Planes, s.Length);
 
     public Samples<T> Load(Frame f)

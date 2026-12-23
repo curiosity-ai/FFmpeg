@@ -33,6 +33,9 @@ public static partial class FilterRegistry
         Add("afir", static () => new FirFilter());
         Add("firequalizer", static () => new FirEqualizerFilter());
         Add("aiir", static () => new IirFilter());
+        Add("afwtdn", static () => new WaveletDenoiseFilter());
+        Add("headphone", static () => new HeadphoneFilter());
+        Add("surround", static () => new SurroundFilter());
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());
