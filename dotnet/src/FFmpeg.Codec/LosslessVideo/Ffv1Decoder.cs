@@ -2,11 +2,12 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.LosslessVideo;
 
-public sealed class Ffv1Decoder : Decoder
+public sealed class Ffv1Decoder : Decoder, ISliceWork
 {
     private sealed class Slice : Ffv1Slice
     {
@@ -24,7 +25,7 @@ public sealed class Ffv1Decoder : Decoder
     private bool _keyFrameOk;
     private bool[] _sliceDamaged = [];  // survives until the next keyframe
     private readonly Frame _picture = new(), _last = new();
-    private readonly int _threads;
+    private readonly SliceThreads _threads;
     private ReadOnlyMemory<byte> _data;
 
     public Ffv1Decoder(CodecParameters par, CodecOptions o) : base(par, o)
@@ -36,7 +37,7 @@ public sealed class Ffv1Decoder : Decoder
         _f.MaxSliceCount = _f.NumHSlices * _f.NumVSlices;
         _slices = new Slice[_f.MaxSliceCount];
         for (int i = 0; i < _slices.Length; i++) _f.InitSlice(_slices[i] = new(), i);
-        _threads = o.Threads;
+        _threads = new(o.Threads);
         _initOk = true;
     }
 
@@ -49,6 +50,7 @@ public sealed class Ffv1Decoder : Decoder
 
     protected override void Dispose(bool disposing)
     {
+        _threads.Dispose();
         _picture.Dispose();
         _last.Dispose();
         base.Dispose(disposing);
@@ -209,10 +211,7 @@ public sealed class Ffv1Decoder : Decoder
         }
 
         _data = pkt.Memory;
-        if (_threads > 1 && f.SliceCount > 1)
-            Parallel.For(0, f.SliceCount, new ParallelOptions { MaxDegreeOfParallelism = _threads }, i => DecodeSliceSafe(i));
-        else
-            for (int i = 0; i < f.SliceCount; i++) DecodeSliceSafe(i);
+        _threads.Execute(this, f.SliceCount);
         _data = default;
 
         Slice? header = null;
@@ -257,7 +256,7 @@ public sealed class Ffv1Decoder : Decoder
         }
     }
 
-    private void DecodeSliceSafe(int i)
+    void ISliceWork.RunSlice(int i, int thread)
     {
         var sc = _slices[i];
         try
