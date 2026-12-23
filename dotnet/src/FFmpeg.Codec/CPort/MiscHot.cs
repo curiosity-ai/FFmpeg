@@ -1,4 +1,4 @@
-// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dstdec.c, aptx.h, aptx.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
+// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dstdec.c, dolby_e.c, aptx.h, aptx.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -165,41 +165,214 @@ public partial class Dsd
         Span<byte> dst = dsd.A.AsSpan(dsd.O, (int)(samples >> 3) * channels);
         Span<ulong> status = stackalloc ulong[2 * channels];
         for (int i = 0; i < status.Length; i++) status[i] = BinaryPrimitives.ReadUInt64LittleEndian(s.status.A.AsSpan(s.status.O + i * 8));
-        for (uint i = 0; i < samples; i++)
+        // per channel: the number of samples without a probability table, the offset of the filter, that of the probabilities and the last of them
+        Span<int> ways = stackalloc int[4 * channels];
+        for (int ch = 0; ch < channels; ch++)
         {
-            for (int ch = 0; ch < channels; ch++)
+            int felem = (int)felems[ch], pelem = (int)pelems[ch];
+            (ways[4 * ch], ways[4 * ch + 1]) = (half[ch] == 0 ? 0 : (int)Math.Min(s.fsets.length[felem], int.MaxValue), s.filter.O + felem * 8192);
+            (ways[4 * ch + 2], ways[4 * ch + 3]) = (s.probs.coeff.O + pelem * 512, (int)Math.Min(s.probs.length[pelem] - 1u, int.MaxValue));
+        }
+        byte[] filters = s.filter.A, probs = s.probs.coeff.A;
+        ulong bits = 0; // the next bits, from the top
+        int left = 0;
+        for (int i = 0; i < (int)samples; i += 8)
+        {
+            for (int bit = 0; bit < 8; bit++)
             {
-                int felem = (int)felems[ch];
-                ReadOnlySpan<byte> f = s.filter.A.AsSpan(s.filter.O + felem * 8192, 8192);
-                ulong lo = status[2 * ch], hi = status[2 * ch + 1];
-                int sum = 0;
-                for (int j = 0; j < 8; j++) 
-                    sum += BinaryPrimitives.ReadInt16LittleEndian(f.Slice(j << 9 | ((int)(lo >> 8 * j) & 255) << 1, 2))
-                        + BinaryPrimitives.ReadInt16LittleEndian(f.Slice(4096 | j << 9 | ((int)(hi >> 8 * j) & 255) << 1, 2));
-                short predict = (short)sum;
-                int prob = 128;
-                if (half[ch] == 0 || i >= s.fsets.length[felem])
+                for (int ch = 0; ch < channels; ch++)
                 {
-                    int pelem = (int)pelems[ch];
-                    prob = s.probs.coeff[pelem * 128 + (int)Math.Min((uint)Math.Abs((int)predict) >> 3, s.probs.length[pelem] - 1u)];
+                    ReadOnlySpan<int> way = ways.Slice(4 * ch, 4);
+                    int predict = (short)Predict(filters.AsSpan(way[1], 8192), status[2 * ch], status[2 * ch + 1]), prob = 128;
+                    if (i + bit >= way[0]) prob = BinaryPrimitives.ReadInt32LittleEndian(probs.AsSpan(way[2] + 4 * Math.Min(Math.Abs(predict) >> 3, way[3]), 4));
+                    uint q = (a >> 8 | a >> 7 & 1) * (uint)prob, rest = a - q;
+                    // all ones when the residual is 1
+                    uint one = (uint)((int)((long)c - rest >> 32));
+                    a = one & rest | ~one & q;
+                    c -= rest & ~one;
+                    if (a < 2048)
+                    {
+                        int n = BitOperations.LeadingZeroCount(a | 1) - 20;
+                        if (left < n)
+                        {
+                            bits = Cache(gb);
+                            left = 56;
+                        }
+                        a <<= n;
+                        c = c << n | (uint)(bits >> 1 >> 63 - n);
+                        bits <<= n;
+                        left -= n;
+                        skip_bits(gb, n);
+                    }
+                    ref ulong lo = ref status[2 * ch];
+                    status[2 * ch + 1] = status[2 * ch + 1] << 1 | lo >> 63;
+                    lo = lo << 1 | (uint)(predict >> 31) & 1 ^ one & 1;
                 }
-                uint q = (a >> 8 | a >> 7 & 1) * (uint)prob, rest = a - q;
-                int residual = 0;
-                if (c < rest) { residual = 1; a = rest; }
-                else { a = q; c -= rest; }
-                if (a < 2048)
-                {
-                    int n = BitOperations.LeadingZeroCount(a | 1) - 20;
-                    a <<= n;
-                    c = c << n | get_bits(gb, n);
-                }
-                uint v = (uint)(predict >> 15 ^ residual) & 1;
-                dst[(int)(i >> 3) * channels + ch] |= (byte)(v << (int)(7 - (i & 7)));
-                status[2 * ch + 1] = hi << 1 | lo >> 63;
-                status[2 * ch] = lo << 1 | v;
             }
+            for (int ch = 0; ch < channels; ch++) dst[(i >> 3) * channels + ch] = (byte)status[2 * ch];
         }
         (ac.a, ac.c) = (a, c);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Predict(ReadOnlySpan<byte> f, ulong lo, ulong hi)
+    {
+        f = f[..8192];
+        return At(f, 0, lo) + At(f, 1, lo >> 8) + At(f, 2, lo >> 16) + At(f, 3, lo >> 24) + At(f, 4, lo >> 32) + At(f, 5, lo >> 40) + At(f, 6, lo >> 48) + At(f, 7, lo >> 56)
+            + At(f, 8, hi) + At(f, 9, hi >> 8) + At(f, 10, hi >> 16) + At(f, 11, hi >> 24) + At(f, 12, hi >> 32) + At(f, 13, hi >> 40) + At(f, 14, hi >> 48) + At(f, 15, hi >> 56);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int At(ReadOnlySpan<byte> f, int table, ulong status) => BinaryPrimitives.ReadInt16LittleEndian(f.Slice(table << 9 | (int)((uint)(byte)status << 1), 2));
+}
+
+public partial class DolbyE
+{
+    /// <summary>The bits of a channel, kept in registers.</summary>
+    private ref struct Bits(GetBitContext gb)
+    {
+        private readonly ReadOnlySpan<byte> _s = gb.buffer.A.AsSpan(gb.buffer.O);
+        public int Index = gb.index;
+        private readonly int _max = gb.size_in_bits_plus8;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int Signed(int n)
+        {
+            int p = Index >> 3;
+            uint v = (uint)(p + 4) <= (uint)_s.Length ? BinaryPrimitives.ReadUInt32BigEndian(_s.Slice(p, 4)) : 0;
+            v <<= Index & 7;
+            Index = Math.Min(_max, Index + n);
+            return (int)v >> 32 - n;
+        }
+    }
+
+    private int parse_mantissas(DBEContext s, DBEChannel c)
+    {
+        var bits = new Bits(s.gb);
+        int limit = s.gb.size_in_bits;
+        Span<byte> bap = c.bap.Ints32(0, 304), idx = c.idx.Ints32(0, 304), exponents = c.exponents.Ints32(0, 304);
+        Span<byte> all = c.mantissas.A.AsSpan(c.mantissas.O, 4096);
+        Span<int> values = stackalloc int[100];
+        for (int i = 0; i < c.nb_groups; i++)
+        {
+            var g = c.groups[i];
+            int at = g.mnt_ofs, j = 0;
+            for (; j < g.nb_exponent; j++)
+            {
+                int e = g.exp_ofs + j, way = bap.I(e) * 4 + idx.I(e), size1 = mantissa_size1[way], count = g.nb_mantissa[j];
+                Span<byte> mnt = all.Slice(4 * at, 4 * count);
+                at += count;
+                if (size1 == 0) { mnt.Clear(); continue; }
+                float exp = exponent_tab[exponents.I(e)], scale = mantissa_tab1[size1 * 4 + (way & 3)] * exp;
+                if ((way & 3) == 0)
+                {
+                    if (i == c.nb_groups - 1 && count * size1 > limit - bits.Index && limit >= bits.Index && at - count >= 800 /* MIN_MANTISSAS */)
+                    {
+                        at -= count;
+                        break;
+                    }
+                    for (int k = 0; k < mnt.Length; k += 4) BinaryPrimitives.WriteSingleLittleEndian(mnt.Slice(k, 4), bits.Signed(size1) * scale);
+                    continue;
+                }
+                Span<int> v = values[..count];
+                int escape = -(1 << size1 - 1);
+                for (int k = 0; k < v.Length; k++) v[k] = bits.Signed(size1);
+                for (int k = 0; k < v.Length; k++)
+                {
+                    float r = v[k] * scale;
+                    if (v[k] == escape)
+                    {
+                        int size2 = mantissa_size2[way], value = bits.Signed(size2);
+                        float a = mantissa_tab2[size2 * 4 + (way & 3)], b = mantissa_tab3[size2 * 4 + (way & 3)];
+                        r = value < 0 ? ((value + 1) * a - b) * exp : (value * a + b) * exp;
+                    }
+                    BinaryPrimitives.WriteSingleLittleEndian(mnt.Slice(4 * k, 4), r);
+                }
+            }
+            for (; j < g.nb_exponent + c.bw_code; j++)
+            {
+                all.Slice(4 * at, 4 * g.nb_mantissa[j]).Clear();
+                at += g.nb_mantissa[j];
+            }
+        }
+        s.gb.index = bits.Index;
+        return 0;
+    }
+
+    private readonly PF32 _buffer = PF32.New(2048), _result = PF32.New(1152);
+
+    private void transform(DBEDecodeContext s1, DBEChannel c, PF32 history, PF32 output)
+    {
+        PF32 result = _result;
+        Span<byte> r = result.A.AsSpan(result.O, 4608), o = output.A.AsSpan(output.O, 3584), h = history.A.AsSpan(history.O, 1024);
+        r.Clear();
+        for (int i = 0; i < c.nb_groups; i++)
+        {
+            var g = c.groups[i];
+            imdct_calc(s1, g, _buffer, c.mantissas + g.mnt_ofs);
+            PF32 dst = result + g.dst_ofs;
+            s1.fdsp.vector_fmul_add(dst, _buffer + g.src_ofs, window + g.win_ofs, dst, g.win_len);
+        }
+        for (int i = 0; i < 256; i += 8) Store8(output, i, Load8(history, i) + Load8(result, i));
+        r[1024..3584].CopyTo(o[1024..]);
+        r[3584..].CopyTo(h);
+    }
+
+    private static void bit_allocate(int nb_exponent, int nb_code, int fr_code, PS32 expp, PS32 bapp, int fg_spc, int fg_ofs, int msk_mod, int snr_ofs)
+    {
+        if (nb_exponent <= 0) return;
+        Span<int> psd = stackalloc int[50], msk = stackalloc int[50];
+        psd = psd[..nb_exponent];
+        msk = msk[..nb_exponent];
+        ReadOnlySpan<byte> exp = expp.Ints32(0, nb_exponent), log = log_add_tab;
+        int dc_code = dc_code_tab[fr_code - 1], ht_code = ht_code_tab[fr_code - 1], fast_gain = fast_gain_tab[fg_ofs];
+        int slow_decay = slow_decay_tab[dc_code * 2 + msk_mod], misc_decay = misc_decay_tab[nb_code * 4 + dc_code * 2 + msk_mod];
+        ReadOnlySpan<byte> slow_gain = Shorts(slow_gain_tab, nb_code * 100 + msk_mod * 50, nb_exponent), fast_decay = Shorts(fast_decay_tab, nb_code * 200 + dc_code * 100 + msk_mod * 50, nb_exponent);
+        ReadOnlySpan<byte> fast_gain_adj = Shorts(fast_gain_adj_tab, nb_code * 124 + dc_code * 62 + band_ofs_tab[nb_code * 4 + fg_spc], nb_exponent), hearing = Shorts(hearing_thresh_tab, nb_code * 150 + ht_code * 50, nb_exponent);
+        int fast = 0, slow = 0;
+        for (int i = 0; i < psd.Length; i++)
+        {
+            int p = (48 - BinaryPrimitives.ReadInt32LittleEndian(exp.Slice(4 * i, 4))) * 64;
+            psd[i] = p;
+            fast = LogAdd(log, fast - S(fast_decay, i), p - fast_gain + S(fast_gain_adj, i));
+            slow = LogAdd(log, slow - slow_decay, p - S(slow_gain, i));
+            msk[i] = Math.Max(fast, slow);
+        }
+        fast = 0;
+        for (int i = nb_exponent - 1; i > band_low_tab[nb_code]; i--)
+        {
+            fast = LogAdd(log, fast - misc_decay, psd[i] - fast_gain);
+            msk[i] = Math.Max(msk[i], fast);
+        }
+        for (int i = 0; i < msk.Length; i++) msk[i] = Math.Max(msk[i], S(hearing, i));
+        if (nb_code == 0) LowComp(msk, log);
+        for (int i = 0; i < psd.Length; i++) bapp[i] = bap_tab[Math.Clamp(16 * (snr_ofs - 64) + psd[i] - msk[i] >> 5, 0, 63)];
+    }
+
+    private static ReadOnlySpan<byte> Shorts(PU16 p, int from, int n) => p.A.AsSpan(p.O + 2 * from, 2 * n);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int S(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(2 * i, 2));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int LogAdd(ReadOnlySpan<byte> log, int a, int b) => Math.Max(a, b) + log[Math.Min(Math.Abs(a - b) >> 1, 211)];
+
+    /// <summary>calc_lowcomp</summary>
+    private static void LowComp(Span<int> msk, ReadOnlySpan<byte> log)
+    {
+        Span<int> lwc = stackalloc int[17];
+        lwc.Clear();
+        for (int i = 0; i < 11; i++)
+        {
+            int max_j = 0, max_v = int.MinValue, thr = 0;
+            for (int j = Math.Max(i - 3, 0), k = 0; j <= i + 3; j++, k++)
+            {
+                int v = msk[j] + lwc_gain_tab[i * 7 + k];
+                if (v > max_v) (max_j, max_v) = (j, v);
+                thr = LogAdd(log, thr, v);
+            }
+            if (msk[i] >= thr) continue;
+            for (int j = Math.Max(max_j - 3, 0), k = Math.Max(3 - max_j, 0); j <= max_j + 3; j++, k++) lwc[j] += lwc_adj_tab[k];
+        }
+        for (int i = 0; i < 16; i++) msk[i] = Math.Max(msk[i] + Math.Max(lwc[i], -512), 0);
     }
 }
 
@@ -464,21 +637,226 @@ public partial class Ra144
             (Vector128.Create((ReadOnlySpan<byte>)v.Slice(i, 16)).AsSingle() - Vector128.Create(num) * Vector128.Create(u.Slice(i, 16)).AsSingle()).AsByte().CopyTo(v.Slice(i, 16));
     }
 
-    private static void get_match_score(PF32 work, PF32 coefs, PF32 vect, PF32 ortho1, PF32 ortho2, PF32 data, ref float score, ref float gain)
+    /// <summary>Several vectors at once, one per lane: the filtered one (behind its history) and the excitation.</summary>
+    private readonly Vector256<float>[] _lanes = new Vector256<float>[50], _excitation = new Vector256<float>[40];
+
+    /// <summary>get_match_score of 8 vectors, with the operations and the order of the C code in every lane.</summary>
+    private void Match(PF32 work, PF32 coefs, PF32 ortho1, PF32 ortho2, PF32 data, out Vector256<float> score, out Vector256<float> gain)
     {
-        ff_celp_lp_synthesis_filterf(work, coefs, vect, 40, 10);
-        if (!ortho1.IsNull) orthogonalize(work, ortho1);
-        if (!ortho2.IsNull) orthogonalize(work, ortho2);
-        ReadOnlySpan<byte> w = work.A.AsSpan(work.O, 160), d = data.A.AsSpan(data.O, 160);
-        float c = 0, g = 0;
-        for (int i = 0; i < 40; i++)
+        Span<Vector256<float>> y = _lanes.AsSpan(0, 50), x = _excitation.AsSpan(0, 40);
+        Span<Vector256<float>> k = stackalloc Vector256<float>[10];
+        for (int i = 0; i < 10; i++) (y[i], k[i]) = (Vector256.Create(work[i - 10]), Vector256.Create(coefs[i]));
+        float f0 = coefs[0], fb = coefs[1], fc = coefs[2];
+        fb -= f0 * f0;
+        fc -= coefs[1] * f0;
+        fc -= f0 * fb;
+        Vector256<float> k0 = k[0], k1 = k[1], k2 = k[2], k3 = k[3], b = Vector256.Create(fb), c = Vector256.Create(fc);
+        for (int n = 0; n < 40; n += 4)
         {
-            float x = F(w, i);
-            g += x * x;
-            c += F(d, i) * x;
+            var h = y.Slice(n, 14);
+            Vector256<float> o0 = x[n], o1 = x[n + 1], o2 = x[n + 2], o3 = x[n + 3];
+            o0 -= k2 * h[7]; o1 -= k2 * h[8]; o2 -= k2 * h[9];
+            o0 -= k1 * h[8]; o1 -= k1 * h[9];
+            o0 -= k0 * h[9];
+            o0 -= k3 * h[6]; o1 -= k3 * h[7]; o2 -= k3 * h[8]; o3 -= k3 * h[9];
+            for (int i = 4; i < k.Length; i++)
+            {
+                var v = k[i];
+                o0 -= v * h[9 - i]; o1 -= v * h[10 - i]; o2 -= v * h[11 - i]; o3 -= v * h[12 - i];
+            }
+            Vector256<float> t1 = o1;
+            o3 -= k0 * o2; o2 -= k0 * o1; o1 -= k0 * o0;
+            o3 -= b * t1; o2 -= b * o0;
+            o3 -= c * o0;
+            (h[10], h[11], h[12], h[13]) = (o0, o1, o2, o3);
         }
-        if (c <= 0) { score = 0; return; }
-        gain = c / g;
-        score = gain * c;
+        y = y[10..];
+        if (!ortho1.IsNull) Orthogonalize(y, ortho1);
+        if (!ortho2.IsNull) Orthogonalize(y, ortho2);
+        ReadOnlySpan<byte> d = data.A.AsSpan(data.O, 160);
+        Vector256<float> cross = default, energy = default;
+        for (int i = 0; i < y.Length; i++)
+        {
+            energy += y[i] * y[i];
+            cross += Vector256.Create(F(d, i)) * y[i];
+        }
+        gain = cross / energy;
+        score = Vector256.ConditionalSelect(Vector256.LessThanOrEqual(cross, default), default, gain * cross);
+    }
+
+    private static void Orthogonalize(Span<Vector256<float>> v, PF32 up)
+    {
+        ReadOnlySpan<byte> u = up.A.AsSpan(up.O, 160);
+        float den = 0;
+        Vector256<float> num = default;
+        for (int i = 0; i < v.Length; i++)
+        {
+            float w = F(u, i);
+            num += v[i] * w;
+            den += w * w;
+        }
+        num /= Vector256.Create(den);
+        for (int i = 0; i < v.Length; i++) v[i] -= num * F(u, i);
+    }
+
+    private void find_best_vect(PF32 work, PF32 coefs, PS8 cb, PF32 ortho1, PF32 ortho2, PF32 data, ref int idx, ref float gain)
+    {
+        float best = 0;
+        (idx, gain) = (0, 0);
+        ReadOnlySpan<byte> table = cb.A.AsSpan(cb.O, 128 * 40);
+        for (int i = 0; i < 128; i += 8)
+        {
+            var v = table.Slice(i * 40, 320);
+            for (int j = 0; j < 40; j++)
+                _excitation[j] = Vector256.ConvertToSingle(Vector256.Create((int)(sbyte)v[j], (sbyte)v[40 + j], (sbyte)v[80 + j], (sbyte)v[120 + j], (sbyte)v[160 + j], (sbyte)v[200 + j], (sbyte)v[240 + j], (sbyte)v[280 + j]));
+            Match(work, coefs, ortho1, ortho2, data, out var score, out var gains);
+            for (int l = 0; l < 8; l++) if (score[l] > best) (best, idx, gain) = (score[l], i + l, gains[l]);
+        }
+    }
+
+    private int adaptive_cb_search(PS16 adapt_cb, PF32 work, PF32 coefs, PF32 data)
+    {
+        const int first = 20, count = 146 - first + 1;
+        float best = 0, bestGain = 0;
+        int vect = 0;
+        ReadOnlySpan<byte> cb = adapt_cb.A.AsSpan(adapt_cb.O, 292);
+        Span<float> lanes = stackalloc float[8];
+        for (int i = 0; i < count; i += 8)
+        {
+            int n = Math.Min(8, count - i);
+            for (int j = 0; j < 40; j++)
+            {
+                for (int l = 0; l < n; l++)
+                {
+                    int lag = first + i + l; // at most two periods fit
+                    lanes[l] = BinaryPrimitives.ReadInt16LittleEndian(cb.Slice(2 * (146 - lag + (j < lag ? j : j - lag)), 2));
+                }
+                _excitation[j] = Vector256.Create<float>(lanes);
+            }
+            Match(work, coefs, default, default, data, out var score, out var gains);
+            for (int l = 0; l < n; l++) if (score[l] > best) (best, vect, bestGain) = (score[l], first + i + l, gains[l]);
+        }
+        if (best == 0) return 0;
+        // The contribution of the best vector is removed from the data
+        PF32 exc = _exc;
+        create_adapt_vect(exc, adapt_cb, vect);
+        ff_celp_lp_synthesis_filterf(work, coefs, exc, 40, 10);
+        for (int i = 0; i < 40; i++) data[i] -= bestGain * work[i];
+        return vect - 19;
+    }
+    private readonly PF32 _exc = PF32.New(40);
+}
+
+public partial class TwinVq
+{
+    /// <summary>For 8 frequencies at once.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<float> eval_lpc_spectrum(PF32 lsp, Vector256<float> cos, int order)
+    {
+        ReadOnlySpan<byte> l = lsp.A.AsSpan(lsp.O, 4 * order);
+        Vector256<float> p = Vector256.Create(0.5f), q = p, w = Vector256.Create(2f) * cos;
+        for (; l.Length >= 8; l = l[8..])
+        {
+            q *= Vector256.Create(F(l, 0)) - w;
+            p *= Vector256.Create(F(l, 1)) - w;
+        }
+        p *= p * (Vector256.Create(2f) - w);
+        q *= q * (Vector256.Create(2f) + w);
+        // 0.5 / in double precision, then rounded, gives the same float: both operands are floats
+        return Vector256.Create(0.5f) / (p + q);
+    }
+
+    private static float eval_lpc_spectrum(PF32 lsp, float cos, int order)
+    {
+        ReadOnlySpan<byte> l = lsp.A.AsSpan(lsp.O, 4 * order);
+        float p = 0.5f, q = 0.5f, w = 2f * cos;
+        for (; l.Length >= 8; l = l[8..])
+        {
+            q *= F(l, 0) - w;
+            p *= F(l, 1) - w;
+        }
+        p *= p * (2f - w);
+        q *= q * (2f + w);
+        return 0.5f / (p + q);
+    }
+
+    private static void eval_lpcenv(TwinVQContext tctx, PF32 cos_vals, PF32 lpc)
+    {
+        var mtab = tctx.mtab;
+        int n = mtab.size / mtab.fmode[TWINVQ_FT_SHORT].sub, i = 0;
+        PF32 cos = tctx.cos_tabs.V;
+        var reverse = Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0);
+        for (; i + 8 <= n / 2; i += 8)
+        {
+            var c = Load8(cos, i);
+            Store8(lpc, i, eval_lpc_spectrum(cos_vals, c, mtab.n_lsp));
+            Store8(lpc, n - i - 8, Vector256.Shuffle(eval_lpc_spectrum(cos_vals, -c, mtab.n_lsp), reverse));
+        }
+        for (; i < n / 2; i++)
+        {
+            lpc[i] = eval_lpc_spectrum(cos_vals, cos[i], mtab.n_lsp);
+            lpc[n - i - 1] = eval_lpc_spectrum(cos_vals, -cos[i], mtab.n_lsp);
+        }
+    }
+
+    private void eval_lpcenv_or_interp(TwinVQContext tctx, int ftype, PF32 output, PF32 lsp, int size, int step, int part)
+    {
+        int order = tctx.mtab.n_lsp;
+        PF32 cos = tctx.cos_tabs[ftype];
+        for (int i = 0; i < size; i += 8 * step)
+        {
+            int n = Math.Min(8, (size - i + step - 1) / step);
+            var c = Vector256<float>.Zero;
+            for (int l = 0; l < n; l++) c = c.WithElement(l, get_cos(i + l * step, part, cos, size));
+            var r = eval_lpc_spectrum(lsp, c, order);
+            for (int l = 0; l < n; l++) output[i + l * step] = r[l];
+        }
+        for (int i = step; i <= size - 2 * step; i += step)
+        {
+            float before = output[i - step], here = output[i], after = output[i + step];
+            if (after + before > 1.95 * here || after >= before) interpolate(output + (i - step + 1), here, before, step - 1);
+            else
+            {
+                float middle = output[i - step / 2] = eval_lpc_spectrum(lsp, get_cos(i - step / 2, part, cos, size), order);
+                interpolate(output + (i - step + 1), middle, before, step / 2 - 1);
+                interpolate(output + (i - step / 2 + 1), here, middle, step / 2 - 1);
+            }
+        }
+        interpolate(output + (size - 2 * step + 1), output[size - step], output[size - 2 * step], step - 1);
+    }
+
+    private static void interpolate(PF32 output, float v1, float v2, int size)
+    {
+        if (size <= 0) return;
+        float step = (v1 - v2) / (size + 1);
+        for (Span<byte> o = output.A.AsSpan(output.O, 4 * size); o.Length >= 4; o = o[4..]) BinaryPrimitives.WriteSingleLittleEndian(o, v2 += step);
+    }
+
+    private static void twinvq_memset_float(PF32 buf, float val, int size)
+    {
+        int i = 0;
+        for (var v = Vector256.Create(val); i + 8 <= size; i += 8) Store8(buf, i, v);
+        for (; i < size; i++) buf[i] = val;
+    }
+
+    private static void dequant(TwinVQContext tctx, PU8 cb_bits, PF32 output, int ftype, PS16 cb0, PS16 cb1, int cb_len)
+    {
+        ReadOnlySpan<byte> permut = tctx.permut.A.AsSpan(tctx.permut.O + ftype * 8192, 8192);
+        Span<byte> o = output.A.AsSpan(output.O);
+        int blocks = tctx.n_div[ftype];
+        for (int i = 0; i < blocks; i++)
+        {
+            int length = tctx.length[ftype * 2 + (i >= tctx.length_change[ftype] ? 1 : 0)], second = i >= tctx.bits_main_spec_change[ftype] ? 1 : 0;
+            int tmp0 = cb_bits[2 * i], tmp1 = cb_bits[2 * i + 1], sign0 = 0, sign1 = 0;
+            if (tctx.bits_main_spec[ftype * 2 + second] == 7) (sign0, tmp0) = (-(tmp0 >> 6 & 1), tmp0 & 63);
+            if (tctx.bits_main_spec[8 + ftype * 2 + second] == 7) (sign1, tmp1) = (-(tmp1 >> 6 & 1), tmp1 & 63);
+            ReadOnlySpan<byte> tab0 = cb0.A.AsSpan(cb0.O + 2 * tmp0 * cb_len, 2 * length), tab1 = cb1.A.AsSpan(cb1.O + 2 * tmp1 * cb_len, 2 * length), p = permut[..(2 * length)];
+            permut = permut[(2 * length)..];
+            for (int j = 0; j < p.Length; j += 2)
+            {
+                int a = BinaryPrimitives.ReadInt16LittleEndian(tab0.Slice(j, 2)), b = BinaryPrimitives.ReadInt16LittleEndian(tab1.Slice(j, 2));
+                BinaryPrimitives.WriteSingleLittleEndian(o.Slice(4 * BinaryPrimitives.ReadInt16LittleEndian(p.Slice(j, 2)), 4), (a ^ sign0) - sign0 + ((b ^ sign1) - sign1));
+            }
+        }
     }
 }

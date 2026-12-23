@@ -1520,51 +1520,6 @@ public partial class TwinVq : CelpBase
         public void Clear() { sub = 0; bark_tab = default; bark_env_size = 0; bark_cb = default; bark_n_coef = 0; bark_n_bit = 0; cb0 = default; cb1 = default; cb_len_read = 0; }
     }
 
-    public void dequant(TwinVQContext tctx, PU8 cb_bits, PF32 @out, int ftype, PS16 cb0, PS16 cb1, int cb_len)
-    {
-        int pos = 0;
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < tctx.n_div[ftype]; i++)
-        {
-            int tmp0 = 0;
-            int tmp1 = 0;
-            int sign0 = 1;
-            int sign1 = 1;
-            PS16 tab0 = default;
-            PS16 tab1 = default;
-            int length = tctx.length[ftype * 2 + (i >= tctx.length_change[ftype] ? 1 : 0)];
-            int bitstream_second_part = (i >= tctx.bits_main_spec_change[ftype] ? 1 : 0);
-            int bits = tctx.bits_main_spec[ftype * 2 + bitstream_second_part];
-            tmp0 = cb_bits.Get();
-            if (bits == 7)
-            {
-                if ((tmp0 & 0x40) != 0)
-                {
-                    sign0 = -1;
-                }
-                tmp0 &= 63;
-            }
-            bits = tctx.bits_main_spec[8 + ftype * 2 + bitstream_second_part];
-            tmp1 = cb_bits.Get();
-            if (bits == 7)
-            {
-                if ((tmp1 & 0x40) != 0)
-                {
-                    sign1 = -1;
-                }
-                tmp1 &= 63;
-            }
-            tab0 = cb0 + tmp0 * cb_len;
-            tab1 = cb1 + tmp1 * cb_len;
-            for (j = 0; j < length; j++)
-            {
-                @out[tctx.permut[ftype * 4096 + (pos + j)]] = (float)(sign0 * tab0[j] + sign1 * tab1[j]);
-            }
-            pos += length;
-        }
-    }
-
     public void dec_gain(TwinVQContext tctx, int ftype, PF32 @out)
     {
         TwinVQModeTab mtab = tctx.mtab;
@@ -1720,95 +1675,9 @@ public partial class TwinVq : CelpBase
         twinvq_memset_float(lpc + (size - 2 * step + 1), lpc[size - 2 * step], 2 * step - 1);
     }
 
-    public void eval_lpcenv(TwinVQContext tctx, PF32 cos_vals, PF32 lpc)
-    {
-        int i = 0;
-        TwinVQModeTab mtab = tctx.mtab;
-        int size_s = mtab.size / mtab.fmode[TWINVQ_FT_SHORT].sub;
-        for (i = 0; i < size_s / 2; i++)
-        {
-            float cos_i = tctx.cos_tabs.V[i];
-            lpc[i] = eval_lpc_spectrum(cos_vals, cos_i, mtab.n_lsp);
-            lpc[size_s - i - 1] = eval_lpc_spectrum(cos_vals, -cos_i, mtab.n_lsp);
-        }
-    }
-
     public static ReadOnlySpan<byte> wtype_to_wsize => [
         0, 0, 2, 2, 2, 1, 0, 1, 1,
     ];
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void eval_lpcenv_or_interp(TwinVQContext tctx, int ftype, PF32 @out, PF32 @in, int size, int step, int part)
-    {
-        int i = 0;
-        TwinVQModeTab mtab = tctx.mtab;
-        PF32 cos_tab = tctx.cos_tabs[ftype];
-        // Fill the 's'
-        for (i = 0; i < size; i += step)
-        {
-            @out[i] = eval_lpc_spectrum(@in, get_cos(i, part, cos_tab, size), mtab.n_lsp);
-        }
-        // Fill the 'iiiibiiii'
-        for (i = step; i <= size - 2 * step; i += step)
-        {
-            if (@out[i + step] + @out[i - step] > 1.95 * @out[i] || @out[i + step] >= @out[i - step])
-            {
-                interpolate(@out + (i - step + 1), @out[i], @out[i - step], step - 1);
-            }
-            else
-            {
-                @out[i - step / 2] = eval_lpc_spectrum(@in, get_cos(i - step / 2, part, cos_tab, size), mtab.n_lsp);
-                interpolate(@out + (i - step + 1), @out[i - step / 2], @out[i - step], step / 2 - 1);
-                interpolate(@out + (i - step / 2 + 1), @out[i], @out[i - step / 2], step / 2 - 1);
-            }
-        }
-        interpolate(@out + (size - 2 * step + 1), @out[size - step], @out[size - 2 * step], step - 1);
-    }
-
-    public void interpolate(PF32 @out, float v1, float v2, int size)
-    {
-        int i = 0;
-        float step = (v1 - v2) / (float)(size + 1);
-        for (i = 0; i < size; i++)
-        {
-            v2 += step;
-            @out[i] = v2;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void twinvq_memset_float(PF32 buf, float val, int size)
-    {
-        while (size-- != 0)
-        {
-            buf.Put(val);
-        }
-    }
-
-    public float eval_lpc_spectrum(PF32 lsp, float cos_val, int order)
-    {
-        int j = 0;
-        float p = 0.5f;
-        float q = 0.5f;
-        float two_cos_w = 2f * cos_val;
-        for (j = 0; j + 1 < order; j += 4)
-        {
-            // Unroll the loop once since order is a multiple of four
-            q *= lsp[j] - two_cos_w;
-            p *= lsp[j + 1] - two_cos_w;
-            q *= lsp[j + 2] - two_cos_w;
-            p *= lsp[j + 3] - two_cos_w;
-        }
-        p *= p * (2f - two_cos_w);
-        q *= q * (2f + two_cos_w);
-        return (float)(0.5 / (p + q));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float get_cos(int idx, int part, PF32 cos_tab, int size)
-    {
-        return part != 0 ? -cos_tab[size - idx - 1] : cos_tab[idx];
-    }
 
     public int ff_twinvq_decode_close(AVCodecContext avctx)
     {
@@ -2047,5 +1916,11 @@ public partial class TwinVq : CelpBase
         {
             @out[i] = (short)(block_size * (@in[i] % n_blocks) + @in[i] / n_blocks);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float get_cos(int idx, int part, PF32 cos_tab, int size)
+    {
+        return part != 0 ? -cos_tab[size - idx - 1] : cos_tab[idx];
     }
 }

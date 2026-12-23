@@ -29,21 +29,13 @@ public partial class DolbyE : KbdBase
     public const int CHANNEL_ORDER_CODED = 1;
     public const int CHANNEL_ORDER_DEFAULT = 0;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public const int INT_MIN = -2147483648;
-    public const int MIN_MANTISSAS = 800;
     private PutBitContext ff_dolby_e_convert_input_pb = new PutBitContext();
     private PS32 unbias_exponents_mstr_exp = PS32.New(2);
     private PS32 unbias_exponents_bias_exp = PS32.New(50);
-    private PS32 calc_lowcomp_lwc_val = PS32.New(17);
-    private PS32 bit_allocate_msk_val = PS32.New(50);
-    private PS32 bit_allocate_psd_val = PS32.New(50);
     private PS32 parse_bit_alloc_bap_strategy = PS32.New(8);
     private PS32 parse_bit_alloc_fg_spc = PS32.New(8);
     private PS32 parse_bit_alloc_fg_ofs = PS32.New(8);
     private PS32 parse_bit_alloc_msk_mod = PS32.New(8);
-    private PS32 parse_mantissas_values = PS32.New(100);
-    private PF32 transform_buffer = PF32.New(2048);
-    private PF32 transform_result = PF32.New(1152);
 
     public int ff_dolby_e_convert_input(DBEContext s, int nb_words, int key)
     {

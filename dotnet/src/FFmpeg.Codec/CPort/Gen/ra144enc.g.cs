@@ -77,67 +77,6 @@ public partial class Ra144
         }
     }
 
-    public int adaptive_cb_search(PS16 adapt_cb, PF32 work, PF32 coefs, PF32 data)
-    {
-        int i = 0;
-        int best_vect = 0;
-        float score = 0;
-        float gain = 0;
-        float best_score = 0;
-        float best_gain = 0;
-        PF32 exc = adaptive_cb_search_exc;
-        gain = best_score = 0f;
-        for (i = 20; i <= 146; i++)
-        {
-            create_adapt_vect(exc, adapt_cb, i);
-            get_match_score(work, coefs, exc, default, default, data, ref score, ref gain);
-            if (score > best_score)
-            {
-                best_score = score;
-                best_vect = i;
-                best_gain = gain;
-            }
-        }
-        if (best_score == 0)
-        {
-            return 0;
-        }
-        // Re-calculate the filtered vector from the vector with maximum match score
-        // and remove its contribution from input data.
-        create_adapt_vect(exc, adapt_cb, best_vect);
-        ff_celp_lp_synthesis_filterf(work, coefs, exc, 40, 10);
-        for (i = 0; i < 40; i++)
-        {
-            data[i] -= best_gain * work[i];
-        }
-        return best_vect - 20 + 1;
-    }
-
-    public void find_best_vect(PF32 work, PF32 coefs, PS8 cb, PF32 ortho1, PF32 ortho2, PF32 data, ref int idx, ref float gain)
-    {
-        int i = 0;
-        int j = 0;
-        float g = 0;
-        float score = 0;
-        float best_score = 0;
-        PF32 vect = find_best_vect_vect;
-        idx = (int)(gain = best_score = 0f);
-        for (i = 0; i < 128; i++)
-        {
-            for (j = 0; j < 40; j++)
-            {
-                vect[j] = (float)cb[i * 40 + j];
-            }
-            get_match_score(work, coefs, vect, ortho1, ortho2, data, ref score, ref g);
-            if (score > best_score)
-            {
-                best_score = score;
-                idx = i;
-                gain = g;
-            }
-        }
-    }
-
     public void fixed_cb_search(PF32 work, PF32 coefs, PF32 data, int cba_idx, ref int cb1_idx, ref int cb2_idx)
     {
         int i = 0;

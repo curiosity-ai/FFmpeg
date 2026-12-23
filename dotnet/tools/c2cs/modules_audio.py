@@ -361,7 +361,7 @@ MODULES['AacFixed'].setdefault('skip', []).extend(['sbr_sum64x5_c', 'sbr_qmf_dei
 MODULES['Sbc']['skip'] = ['sbc_analyze_simd', 'sbc_calc_scalefactors']
 patch('S302mEnc', {'    if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples': '    if (1) {\n        s->framing_index = c2cs_s302m_pack(o, frame->data[0], frame->nb_samples, nb_channels, avctx->bits_per_raw_sample, s->framing_index);\n    } else if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples',
     'static int s302m_encode2_frame(': 'int c2cs_s302m_pack(uint8_t *dst, const uint8_t *src, int samples, int channels, int bits, int framing);\nstatic int s302m_encode2_frame('})
-MODULES['Ra144']['skip'] = ['orthogonalize', 'get_match_score']
+MODULES['Ra144']['skip'] = ['orthogonalize', 'get_match_score', 'find_best_vect', 'adaptive_cb_search']
 MODULES['CelpBase'].setdefault('skip', []).append('ff_celp_lp_synthesis_filterf')
 
 # Delays above 120 make bl_intrp read in front of pitch[]: the fields before it, which are all floats. They are copied to a margin.
@@ -377,3 +377,5 @@ patch('Evrc', {
     dpr = length;
 
     /* first"""})
+MODULES['DolbyE'].setdefault('skip', []).extend(['parse_mantissas', 'transform', 'bit_allocate', 'calc_lowcomp', 'log_add'])
+MODULES['TwinVq'].setdefault('skip', []).extend(['eval_lpc_spectrum', 'eval_lpcenv', 'eval_lpcenv_or_interp', 'interpolate', 'twinvq_memset_float', 'dequant'])
