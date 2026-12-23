@@ -5,8 +5,8 @@ using FFmpeg.Util;
 namespace FFmpeg.Tool;
 
 /// <summary>
-/// Adapts decoded frames to what an encoder accepts. Audio: SwResample through <see cref="AudioAdapter"/> and
-/// re-chunking to the encoder's frame size. SwScale / Filter are plugged in here when they are available.
+/// Adapts decoded frames to what an encoder accepts. Audio: SwResample through <see cref="AudioAdapter"/>, or
+/// a filter graph with -af, and re-chunking to the encoder's frame size. Video: always a filter graph (<see cref="FilterChain"/>).
 /// </summary>
 internal sealed class FrameConverter : IDisposable
 {
@@ -23,8 +23,7 @@ internal sealed class FrameConverter : IDisposable
     /// <summary>Encoder time base for audio frames.</summary>
     public Rational TimeBase { get; set; } = new(0, 1);
 
-    /// <summary>-reinit_filter 0: frames of another format reach the encoder unchanged.</summary>
-    private bool _keepFormat;
+    private ToolOptions? _options;
 
     private FrameConverter(CodecParameters p) => OutputParameters = p;
 
@@ -33,26 +32,34 @@ internal sealed class FrameConverter : IDisposable
         var p = new CodecParameters { SampleAspectRatio = f.SampleAspectRatio, FrameRate = st.AvgFrameRate, CodecId = enc.Id };
         if (f.IsVideo)
         {
+            var chain = FilterChain.CreateVideo(o, enc, f, st);
+            var l = chain.Link;
             p.CodecType = MediaType.Video;
-            (p.Width, p.Height, p.PixelFormat) = (f.Width, f.Height, o.PixelFormat != PixelFormat.None ? o.PixelFormat : f.PixelFormat);
-            (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
-            p.BitsPerRawSample = st.Par.BitsPerRawSample;
-            bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0, mjpeg = enc.Id == CodecId.Mjpeg;
-            bool interlaced = (f.Flags & FrameFlags.Interlaced) != 0 || o.OutputOptions.TryGetValue("flags", out var fl) && (fl.Contains("ilme") || fl.Contains("ildct"));
-            p.FieldOrder = !interlaced ? FieldOrder.Progressive
-                : mjpeg ? (tff ? FieldOrder.TT : FieldOrder.BB) : tff ? FieldOrder.TB : FieldOrder.BT;
-            if (enc.PixelFormats is { } pf && !pf.Contains(p.PixelFormat)) throw FFmpegException.NotSupported($"encoder {enc.Name} does not accept {PixelFormats.GetName(p.PixelFormat)}");
+            (p.Width, p.Height, p.PixelFormat, p.SampleAspectRatio, p.FrameRate) = (l.Width, l.Height, l.PixelFormat, CheckedSar(l.Width, l.Height, l.Sar), l.FrameRate);
+            (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (l.ColorRange, f.ColorPrimaries, f.ColorTransfer, l.ColorSpace, l.ChromaLocation);
+            p.BitsPerRawSample = chain.IsMetadataOnly ? st.Par.BitsPerRawSample : 0;
+            return new(p) { _chain = chain, _options = o };
+        }
+        p.CodecType = MediaType.Audio;
+        FrameConverter c;
+        if (o.AudioFilter is not null)
+        {
+            c = new(p) { _chain = FilterChain.CreateAudio(o, enc, f), _pool = new() };
+            var l = c._chain.Link;
+            (p.SampleFormat, p.SampleRate, p.ChannelLayout) = (l.SampleFormat, l.SampleRate, l.Layout);
+            c._frameTimeBase = l.TimeBase;
+            p.BitsPerRawSample = c._chain.IsMetadataOnly ? Math.Min((decoder ?? st.Par).BitsPerRawSample, p.SampleFormat.BytesPerSample * 8) : 0;
         }
         else
         {
-            p.CodecType = MediaType.Audio;
-            var c = new FrameConverter(p) { _audio = AudioAdapter.Create(o, enc, f, p) };
+            c = new(p) { _audio = AudioAdapter.Create(o, enc, f, p) };
+            c._frameTimeBase = new(1, p.SampleRate);
             p.BitsPerRawSample = c._audio.IsPassThrough(f) ? Math.Min((decoder ?? st.Par).BitsPerRawSample, p.SampleFormat.BytesPerSample * 8) : 0;
-            // encoders without AV_CODEC_CAP_VARIABLE_FRAME_SIZE get the size of the first frame unless -frame_size is given
             if (enc.FrameSizeFromInput) p.FrameSize = o.OutputOptions.GetInt("frame_size", c._audio.IsPassThrough(f) ? f.SampleCount : ConvertedSize(o, enc, f, st.Par));
-            return c;
         }
-        return new(p) { _keepFormat = o.InputOptions.GetInt("reinit_filter", 1) == 0 };
+        // encoders without AV_CODEC_CAP_VARIABLE_FRAME_SIZE get the size of the first frame unless -frame_size is given
+        if (enc.FrameSizeFromInput && p.FrameSize == 0) p.FrameSize = o.OutputOptions.GetInt("frame_size", f.SampleCount);
+        return c;
     }
 
     /// <summary>Samples in the first converted frame, found with a trial conversion.</summary>
@@ -68,29 +75,74 @@ internal sealed class FrameConverter : IDisposable
         return size;
     }
 
-    public void Send(Frame f)
+    /// <summary>avcodec_open2 drops aspect ratios that av_image_check_sar refuses.</summary>
+    private static Rational CheckedSar(int w, int h, Rational sar)
     {
-        if (f.IsVideo)
+        if (sar.Den <= 0 || sar.Num < 0) return new(0, 1);
+        if (sar.Num == 0 || sar.Num == sar.Den) return sar;
+        long scaled = sar.Num < sar.Den ? MathUtil.RescaleRnd(w, sar.Num, sar.Den, Rounding.Zero) : MathUtil.RescaleRnd(h, sar.Den, sar.Num, Rounding.Zero);
+        return scaled > 0 ? sar : new(0, 1);
+    }
+
+    private FilterChain? _chain;
+    private Rational _frameTimeBase;
+    private Stack<Frame>? _pool;
+
+    /// <summary>Copies what the encoder takes from the first frame it gets (enc_open).</summary>
+    public void UpdateVideoParameters(Frame f)
+    {
+        var p = OutputParameters;
+        (p.Width, p.Height, p.SampleAspectRatio) = (f.Width, f.Height, CheckedSar(f.Width, f.Height, f.SampleAspectRatio));
+        (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
+        bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0, mjpeg = p.CodecId == CodecId.Mjpeg;
+        bool interlaced = (f.Flags & FrameFlags.Interlaced) != 0 || _options!.OutputOptions.TryGetValue("flags", out var fl) && (fl.Contains("ilme") || fl.Contains("ildct"));
+        p.FieldOrder = !interlaced ? FieldOrder.Progressive : mjpeg ? (tff ? FieldOrder.TT : FieldOrder.BB) : tff ? FieldOrder.TB : FieldOrder.BT;
+    }
+
+    /// <summary>Takes over the frame. <paramref name="duration"/> is the time it covers, in its own time base.</summary>
+    public void Send(Frame f, long duration)
+    {
+        if (_chain is null)
         {
-            var r = new Frame();
-            if (f.PixelFormat != OutputParameters.PixelFormat && !_keepFormat) throw FFmpegException.NotSupported($"pixel format conversion {PixelFormats.GetName(f.PixelFormat)} -> {PixelFormats.GetName(OutputParameters.PixelFormat)} is not wired up yet");
-            r.MoveFrom(f);
-            _out.Enqueue(r);
+            _audio!.Send(f, _converted);
+            ForwardAudio();
             return;
         }
-        _audio!.Send(f, _converted);
+        _chain.OutputTimeBase = f.IsVideo ? TimeBase : new(0, 1);
+        _chain.InputEnd = f.Pts == FFConst.NoPts ? f.Pts : f.Pts + (f.IsVideo ? duration : f.SampleCount);
+        _chain.Send(f);
+        PullAudioChain();
+    }
+
+    private Frame NewFrame() => _audio?.NewFrame() ?? (_pool!.TryPop(out var f) ? f : new());
+    private void Recycle(Frame f)
+    {
+        if (_audio is not null) { _audio.Recycle(f); return; }
+        f.Unref();
+        _pool?.Push(f);
+    }
+
+    private void PullAudioChain()
+    {
+        if (OutputParameters.CodecType != MediaType.Audio) return;
+        while (true)
+        {
+            var r = NewFrame();
+            if (!_chain!.TryReceive(r)) { Recycle(r); break; }
+            _converted.Enqueue(r);
+        }
         ForwardAudio();
     }
 
     private void ForwardAudio()
     {
-        var tb = new Rational(1, OutputParameters.SampleRate);
+        var tb = _frameTimeBase;
         while (_converted.TryDequeue(out var c))
         {
             if (TimeBase.Num != 0 && TimeBase != tb && c.Pts != FFConst.NoPts) c.Pts = MathUtil.RescaleQ(c.Pts, tb, TimeBase);
             if (FrameSize <= 0 || _fifoSamples == 0 && c.SampleCount == FrameSize) { _out.Enqueue(c); continue; }
             Rechunk(c);
-            _audio!.Recycle(c);
+            Recycle(c);
         }
     }
 
@@ -116,7 +168,7 @@ internal sealed class FrameConverter : IDisposable
 
     private void EmitFifo()
     {
-        var r = _audio!.NewFrame();
+        var r = NewFrame();
         r.AllocAudio(OutputParameters.SampleFormat, OutputParameters.ChannelLayout, _fifoSamples, OutputParameters.SampleRate);
         for (int p = 0; p < _fifo.Length; p++) _fifo[p].AsSpan(0, _fifoSamples * UnitBytes).CopyTo(r.AudioData(p));
         r.Pts = _fifoPts;
@@ -127,6 +179,11 @@ internal sealed class FrameConverter : IDisposable
 
     public void SendEof()
     {
+        if (_chain is not null)
+        {
+            _chain.SendEof();
+            PullAudioChain();
+        }
         _audio?.SendEof(_converted);
         ForwardAudio();
         if (_fifoSamples > 0) EmitFifo();
@@ -134,9 +191,10 @@ internal sealed class FrameConverter : IDisposable
 
     public bool TryReceive(Frame f)
     {
+        if (OutputParameters.CodecType == MediaType.Video) return _chain!.TryReceive(f);
         if (!_out.TryDequeue(out var r)) return false;
         f.MoveFrom(r);
-        _audio?.Recycle(r);
+        Recycle(r);
         return true;
     }
 
@@ -144,5 +202,6 @@ internal sealed class FrameConverter : IDisposable
     {
         while (_out.TryDequeue(out var f)) f.Dispose();
         _audio?.Dispose();
+        _chain?.Dispose();
     }
 }

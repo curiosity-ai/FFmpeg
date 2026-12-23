@@ -1,0 +1,465 @@
+// Port of libavfilter/vf_crop.c, vf_pad.c, vf_hflip.c, vf_vflip.c and vf_transpose.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using FFmpeg.Util;
+
+namespace FFmpeg.Filter;
+
+public static partial class FilterRegistry
+{
+    private static void RegisterGeometry()
+    {
+        Add("crop", "out_w|w=iw out_h|h=ih x=(in_w-out_w)/2 y=(in_h-out_h)/2 keep_aspect=0 exact=0", static () => new CropFilter());
+        Add("pad", "width|w=iw height|h=ih x=0 y=0 color=black eval=init aspect=0", static () => new PadFilter());
+        Add("hflip", "", static () => new HFlipFilter());
+        Add("vflip", "", static () => new VFlipFilter());
+        Add("transpose", "dir=0 passthrough=0", static () => new TransposeFilter());
+    }
+}
+
+public sealed class CropFilter : Filter
+{
+    private static readonly string[] s_vars = ["in_w", "iw", "in_h", "ih", "out_w", "ow", "out_h", "oh", "a", "sar", "dar", "hsub", "vsub", "x", "y", "n", "t"];
+    private readonly double[] _v = new double[s_vars.Length];
+    private Expr _we = null!, _he = null!, _xe = null!, _ye = null!;
+    private bool _keepAspect, _exact;
+    private int _x, _y, _w, _h, _inW, _inH, _hsub, _vsub;
+    private Rational _sar;
+    private readonly int[] _step = new int[4];
+
+    protected internal override void Init()
+    {
+        _we = Expr.Parse(Options.Str("out_w"), s_vars);
+        _he = Expr.Parse(Options.Str("out_h"), s_vars);
+        _xe = Expr.Parse(Options.Str("x"), s_vars);
+        _ye = Expr.Parse(Options.Str("y"), s_vars);
+        (_keepAspect, _exact) = (Options.Bool("keep_aspect"), Options.Bool("exact"));
+    }
+
+    protected internal override void QueryFormats() => SetFormats(FormatLists.Where(static d =>
+        !d.Has(PixFmtFlags.Bitstream) && (d.Has(PixFmtFlags.Planar) || (d.Log2ChromaW | d.Log2ChromaH) == 0)));
+
+    /// <summary>normalize_double.</summary>
+    private static bool Normalize(ref int n, double d)
+    {
+        if (double.IsNaN(d)) return false;
+        if (d is > int.MaxValue or < int.MinValue)
+        {
+            n = d > 0 ? int.MaxValue : int.MinValue;
+            return false;
+        }
+        n = (int)Math.Round(d, MidpointRounding.ToEven);
+        return true;
+    }
+
+    private void Area(Link l)
+    {
+        var d = l.Desc;
+        _v[0] = _v[1] = l.Width;
+        _v[2] = _v[3] = l.Height;
+        _v[8] = (float)l.Width / l.Height;
+        _v[9] = l.Sar.Num != 0 ? l.Sar.ToDouble() : 1;
+        _v[10] = _v[8] * _v[9];
+        _v[11] = 1 << d.Log2ChromaW;
+        _v[12] = 1 << d.Log2ChromaH;
+        _v[4] = _v[5] = _v[6] = _v[7] = double.NaN;
+        _v[15] = 0;
+        _v[16] = double.NaN;
+        FilterUtil.MaxPixelSteps(d, _step);
+        (_hsub, _vsub) = (d.Log2ChromaW, d.Log2ChromaH);
+        _v[4] = _v[5] = _we.Eval(_v);
+        _v[6] = _v[7] = _he.Eval(_v);
+        _v[4] = _v[5] = _we.Eval(_v);
+        if (!Normalize(ref _w, _v[4]) || !Normalize(ref _h, _v[6])) throw FFmpegException.InvalidArgument("crop: Too big value or invalid expression for out_w/ow or out_h/oh.");
+        if (!_exact)
+        {
+            _w &= -(1 << _hsub);
+            _h &= -(1 << _vsub);
+        }
+        if (_keepAspect)
+        {
+            var dar = l.Sar * new Rational(l.Width, l.Height);
+            _sar = ScaleFilter.Reduce((long)dar.Num * _h, (long)dar.Den * _w);
+        }
+        else _sar = l.Sar;
+        if (_w <= 0 || _h <= 0 || _w > l.Width || _h > l.Height) throw FFmpegException.InvalidArgument($"crop: Invalid too big or non positive size for width '{_w}' or height '{_h}'");
+        _x = (l.Width - _w) / 2;
+        _y = (l.Height - _h) / 2;
+        if (!_exact)
+        {
+            _x &= -(1 << _hsub);
+            _y &= -(1 << _vsub);
+        }
+        (_inW, _inH) = (l.Width, l.Height);
+    }
+
+    protected internal override void ConfigureInput(Link link)
+    {
+        _v[13] = _v[14] = double.NaN;
+        Area(link);
+    }
+
+    protected internal override void ConfigureOutput(Link link) => (link.Width, link.Height, link.Sar) = (_w, _h, _sar);
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        var l = In;
+        if (f.Width != _inW || f.Height != _inH)
+        {
+            (l.Width, l.Height) = (f.Width, f.Height);
+            Area(l);
+            ConfigureOutput(Out);
+        }
+        _v[15] = l.FrameCount;
+        _v[16] = f.Pts == FFConst.NoPts ? double.NaN : f.Pts * l.TimeBase.ToDouble();
+        _v[13] = _xe.Eval(_v);
+        _v[14] = _ye.Eval(_v);
+        _v[13] = _xe.Eval(_v);
+        Normalize(ref _x, _v[13]);
+        Normalize(ref _y, _v[14]);
+        _x = Math.Max(_x, 0);
+        _y = Math.Max(_y, 0);
+        if ((uint)_x + (uint)_w > l.Width) _x = l.Width - _w;
+        if ((uint)_y + (uint)_h > l.Height) _y = l.Height - _h;
+        if (!_exact)
+        {
+            _x &= -(1 << _hsub);
+            _y &= -(1 << _vsub);
+        }
+        (f.Width, f.Height) = (_w, _h);
+        var planes = f.Planes;
+        planes[0].Offset += _y * planes[0].Stride + _x * _step[0];
+        if (!l.Desc.Has(PixFmtFlags.Palette))
+            for (int i = 1; i < Math.Min(3, planes.Length); i++) planes[i].Offset += (_y >> _vsub) * planes[i].Stride + (_x * _step[i] >> _hsub);
+        if (planes.Length > 3) planes[3].Offset += _y * planes[3].Stride + _x * _step[3];
+        Send(0, f);
+    }
+}
+
+public sealed class PadFilter : Filter
+{
+    private static readonly string[] s_vars = ["in_w", "iw", "in_h", "ih", "out_w", "ow", "out_h", "oh", "x", "y", "a", "sar", "dar", "hsub", "vsub"];
+    private Expr _we = null!, _he = null!, _xe = null!, _ye = null!;
+    private int _w, _h, _x, _y, _inW, _inH, _linkW, _linkH;
+    private Rational _aspect;
+    private uint _rgba;
+    private bool _perFrame;
+    private DrawContext _draw = null!;
+    private DrawContext.Color _color = null!;
+
+    protected internal override void Init()
+    {
+        _we = Expr.Parse(Options.Str("width"), s_vars);
+        _he = Expr.Parse(Options.Str("height"), s_vars);
+        _xe = Expr.Parse(Options.Str("x"), s_vars);
+        _ye = Expr.Parse(Options.Str("y"), s_vars);
+        _aspect = Options.Ratio("aspect");
+        _rgba = Options.Color("color");
+        _perFrame = Options.Int("eval", 0, 1, ("init", 0), ("frame", 1)) == 1;
+    }
+
+    protected internal override void QueryFormats() => SetFormats(DrawContext.SupportedFormats());
+
+    protected internal override void ConfigureInput(Link l)
+    {
+        _draw = DrawContext.Create(l);
+        _color = _draw.MakeColor(_rgba);
+        Span<double> v = stackalloc double[s_vars.Length];
+        v.Clear();
+        v[0] = v[1] = l.Width;
+        v[2] = v[3] = l.Height;
+        v[4] = v[5] = v[6] = v[7] = double.NaN;
+        v[10] = (double)l.Width / l.Height;
+        v[11] = l.Sar.Num != 0 ? (double)l.Sar.Num / l.Sar.Den : 1;
+        v[12] = v[10] * v[11];
+        v[13] = 1 << _draw.HSubMax;
+        v[14] = 1 << _draw.VSubMax;
+        v[4] = v[5] = _w = ToInt(_we.Eval(v));
+        v[6] = v[7] = _h = ToInt(_he.Eval(v));
+        if (_h == 0) v[6] = v[7] = _h = l.Height;
+        v[4] = v[5] = _w = ToInt(_we.Eval(v));
+        if (_w == 0) v[4] = v[5] = _w = l.Width;
+        if (_aspect.Num != 0 && _aspect.Den != 0)
+        {
+            var a = _aspect / l.Sar;
+            if (a.Num == 0 || a.Den == 0) throw FFmpegException.InvalidArgument("pad: invalid aspect");
+            if (_h < MathUtil.Rescale(_w, a.Den, a.Num)) v[6] = v[7] = _h = (int)MathUtil.Rescale(_w, a.Den, a.Num);
+            else v[4] = v[5] = _w = (int)MathUtil.Rescale(_h, a.Num, a.Den);
+        }
+        v[8] = _x = ToInt(_xe.Eval(v));
+        v[9] = _y = ToInt(_ye.Eval(v));
+        v[8] = _x = ToInt(_xe.Eval(v));
+        if (_x < 0 || (long)_x + l.Width > _w) _x = (int)(((long)_w - l.Width) / 2);
+        if (_y < 0 || (long)_y + l.Height > _h) _y = (int)(((long)_h - l.Height) / 2);
+        _w = _draw.RoundDown(false, _w);
+        _h = _draw.RoundDown(true, _h);
+        if (_w < l.Width || _h < l.Height) throw FFmpegException.InvalidArgument("pad: Padded dimensions cannot be smaller than input dimensions.");
+        _x = _draw.RoundDown(false, _x);
+        _y = _draw.RoundDown(true, _y);
+        _inW = _draw.RoundDown(false, l.Width);
+        _inH = _draw.RoundDown(true, l.Height);
+        (_linkW, _linkH) = (l.Width, l.Height);
+        if (_x < 0 || _y < 0 || _w <= 0 || _h <= 0 || (uint)_x + (uint)l.Width > _w || (uint)_y + (uint)l.Height > _h)
+            throw FFmpegException.InvalidArgument($"pad: Input area {_x}:{_y}:{_x + l.Width}:{_y + l.Height} not within the padded area 0:0:{_w}:{_h} or zero-sized");
+    }
+
+    private static int ToInt(double d) => double.IsNaN(d) || d is >= 2147483648.0 or < -2147483648.0 ? int.MinValue : (int)d;
+
+    protected internal override void ConfigureOutput(Link l) => (l.Width, l.Height) = (_w, _h);
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        if (_perFrame && (f.Width != _linkW || f.Height != _linkH || f.SampleAspectRatio != Out.Sar))
+        {
+            (In.Width, In.Height, In.Sar) = (f.Width, f.Height, f.SampleAspectRatio);
+            ConfigureInput(In);
+            ConfigureOutput(Out);
+        }
+        else if (!_perFrame && (f.Width != _linkW || f.Height != _linkH)) throw FFmpegException.InvalidArgument("Changing video frame properties on the fly is not supported by all filters");
+        var o = NewVideo(Out.PixelFormat, _w, _h);
+        o.CopyProps(f);
+        if (_y != 0) _draw.Fill(o, _color, 0, 0, _w, _y);
+        if (_h > _y + _inH) _draw.Fill(o, _color, 0, _y + _inH, _w, _h - _y - _inH);
+        _draw.Fill(o, _color, 0, _y, _x, f.Height);
+        _draw.Copy(o, f, _x, _y, 0, 0, f.Width, f.Height);
+        _draw.Fill(o, _color, _x + _inW, _y, _w - _x - _inW, f.Height);
+        Graph.Recycle(f);
+        Send(0, o);
+    }
+}
+
+public sealed class HFlipFilter : Filter
+{
+    protected override bool GenericTimeline => true;
+    private readonly int[] _step = new int[4];
+
+    protected internal override void QueryFormats() => SetFormats(FormatLists.Where(static d =>
+        !d.Has(PixFmtFlags.Bitstream) && !(d.Log2ChromaW != d.Log2ChromaH && d.Comp.Length > 1 && d.Comp[0].Plane == d.Comp[1].Plane)));
+
+    protected internal override void ConfigureInput(Link l) => FilterUtil.MaxPixelSteps(l.Desc, _step);
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        var o = NewVideo(Out);
+        o.CopyProps(f);
+        var d = In.Desc;
+        bool pal = d.Has(PixFmtFlags.Palette), bayer = d.Has(PixFmtFlags.Bayer) && (f.Width & 1) == 0;
+        if (pal) f.Row(1, 0, 1024).CopyTo(o.Row(1, 0, 1024));
+        int planes = pal ? 1 : f.PlaneCount;
+        for (int p = 0; p < planes; p++)
+        {
+            bool chroma = p is 1 or 2;
+            int w = chroma ? MathUtil.CeilRShift(f.Width, d.Log2ChromaW) : f.Width, h = d.PlaneHeight(p, f.Height), step = _step[p];
+            if (bayer) (w, step) = (w / 2, step * 2);
+            for (int y = 0; y < h; y++) FilterUtil.Reverse(f.Row(p, y, w * step), o.Row(p, y, w * step), step);
+        }
+        Graph.Recycle(f);
+        Send(0, o);
+    }
+}
+
+public sealed class VFlipFilter : Filter
+{
+    protected override bool GenericTimeline => true;
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        var d = In.Desc;
+        if (d.Has(PixFmtFlags.Bayer)) throw FFmpegException.NotSupported("vflip of bayer formats");
+        int n = d.Has(PixFmtFlags.Palette) ? 1 : f.PlaneCount;
+        for (int p = 0; p < n; p++)
+        {
+            ref var pl = ref f.Planes[p];
+            pl.Offset += (d.PlaneHeight(p, In.Height) - 1) * pl.Stride;
+            pl.Stride = -pl.Stride;
+        }
+        Send(0, f);
+    }
+}
+
+public sealed class TransposeFilter : Filter
+{
+    private int _dir, _passthrough;
+    private readonly int[] _step = new int[4];
+
+    protected internal override void Init()
+    {
+        _dir = Options.Int("dir", 0, 7, ("cclock_flip", 0), ("clock", 1), ("cclock", 2), ("clock_flip", 3));
+        _passthrough = Options.Int("passthrough", 0, int.MaxValue, ("none", 0), ("portrait", 2), ("landscape", 1));
+    }
+
+    protected internal override void QueryFormats() => SetFormats(FormatLists.Where(static d =>
+        !d.Has(PixFmtFlags.Palette) && !d.Has(PixFmtFlags.Bitstream) && d.Log2ChromaW == d.Log2ChromaH));
+
+    protected internal override void ConfigureOutput(Link o)
+    {
+        var i = In;
+        if ((_dir & 4) != 0) (_dir, _passthrough) = (_dir & 3, 1);
+        if (i.Width >= i.Height && _passthrough == 1 || i.Width <= i.Height && _passthrough == 2) return;
+        _passthrough = 0;
+        FilterUtil.MaxPixelSteps(o.Desc, _step);
+        (o.Width, o.Height) = (i.Height, i.Width);
+        o.Sar = i.Sar.Num != 0 ? new(i.Sar.Den, i.Sar.Num) : i.Sar;
+    }
+
+    protected override void OnFrame(int pad, Frame f)
+    {
+        if (_passthrough != 0) { Send(0, f); return; }
+        var o = NewVideo(Out);
+        o.CopyProps(f);
+        o.SampleAspectRatio = f.SampleAspectRatio.Num == 0 ? f.SampleAspectRatio : new(f.SampleAspectRatio.Den, f.SampleAspectRatio.Num);
+        var d = Out.Desc;
+        for (int p = 0; p < f.PlaneCount; p++)
+        {
+            int step = _step[p], inH = d.PlaneHeight(p, f.Height), outW = inH, outH = d.PlaneHeight(p, o.Height);
+            var (sp, dp) = (f.Planes[p], o.Planes[p]);
+            int so = sp.Offset, ss = sp.Stride, dO = dp.Offset, ds = dp.Stride;
+            if ((_dir & 1) != 0) (so, ss) = (so + ss * (inH - 1), -ss);
+            if ((_dir & 2) != 0) (dO, ds) = (dO + ds * (outH - 1), -ds);
+            FilterUtil.Transpose(sp.Buffer!.Span, so, ss, dp.Buffer!.Span, dO, ds, outW, outH, step);
+        }
+        Graph.Recycle(f);
+        Send(0, o);
+    }
+}
+
+internal static class FilterUtil
+{
+    /// <summary>av_image_fill_max_pixsteps.</summary>
+    public static void MaxPixelSteps(PixFmtDescriptor d, Span<int> steps)
+    {
+        steps.Clear();
+        foreach (var c in d.Comp) steps[c.Plane] = Math.Max(steps[c.Plane], c.Step);
+    }
+
+    /// <summary>(int)x with the x86 result for values out of range.</summary>
+    public static int ToInt(double x) => x is > -2147483649.0 and < 2147483648.0 ? (int)x : int.MinValue;
+
+    public static void Lookup(Span<byte> r, byte[] table)
+    {
+        var t = table.AsSpan(0, 256);
+        for (; r.Length >= 8; r = r[8..])
+        {
+            ulong v = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(r);
+            uint a = t[(byte)v] | (uint)t[(byte)(v >> 8)] << 8 | (uint)t[(byte)(v >> 16)] << 16 | (uint)t[(byte)(v >> 24)] << 24;
+            uint b = t[(byte)(v >> 32)] | (uint)t[(byte)(v >> 40)] << 8 | (uint)t[(byte)(v >> 48)] << 16 | (uint)t[(byte)(v >> 56)] << 24;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(r, a | (ulong)b << 32);
+        }
+        for (int x = 0; x < r.Length; x++) r[x] = t[r[x]];
+    }
+
+    /// <summary>The same for rows of little-endian 16-bit samples.</summary>
+    public static void Lookup16(Span<byte> r, ushort[] table)
+    {
+        var t = table.AsSpan(0, 65536);
+        for (; r.Length >= 2; r = r[2..])
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(r, t[System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r)]);
+    }
+
+    /// <summary>ff_fill_rgba_map for packed formats: byte offsets of r, g, b, a.</summary>
+    public static void RgbaMap(PixFmtDescriptor d, Span<int> map)
+    {
+        for (int i = 0; i < d.Comp.Length; i++) map[i] = d.Comp[i].Offset;
+    }
+
+    /// <summary>Copies pixels of <paramref name="step"/> bytes in reverse order.</summary>
+    public static void Reverse(ReadOnlySpan<byte> s, Span<byte> d, int step)
+    {
+        int n = s.Length, i = 0;
+        if (Vector256.IsHardwareAccelerated && 32 % step == 0)
+        {
+            var idx = step switch
+            {
+                1 => Vector256.Create((byte)15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+                2 => Vector256.Create((byte)14, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1, 14, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1),
+                4 => Vector256.Create((byte)12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3),
+                8 => Vector256.Create((byte)8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7),
+                _ => Vector256.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15),
+            };
+            for (; i <= n - 32; i += 32)
+            {
+                var x = Vector256.Create(s.Slice(n - 32 - i, 32));
+                var v = Avx2.IsSupported ? Avx2.Shuffle(x, idx) : Vector256.Create(Vector128.ShuffleNative(x.GetLower(), idx.GetLower()), Vector128.ShuffleNative(x.GetUpper(), idx.GetLower()));
+                Vector256.Create(v.GetUpper(), v.GetLower()).CopyTo(d[i..]);
+            }
+        }
+        if (step == 1) for (; i < n; i++) d[i] = s[n - 1 - i];
+        else for (; i <= n - step; i += step) s.Slice(n - step - i, step).CopyTo(d.Slice(i, step));
+    }
+
+    public static void Transpose(ReadOnlySpan<byte> src, int so, int ss, Span<byte> dst, int dO, int ds, int w, int h, int step)
+    {
+        int y0 = 0;
+        if (step is 1 or 2 && Vector128.IsHardwareAccelerated)
+        {
+            int block = 16 / step;
+            for (; y0 <= h - block; y0 += block)
+            {
+                int x = 0;
+                for (; x <= w - block; x += block)
+                    if (step == 1) Block8(src, so + x * ss + y0, ss, dst, dO + y0 * ds + x, ds);
+                    else Block16(src, so + x * ss + y0 * 2, ss, dst, dO + y0 * ds + 2 * x, ds);
+                if (x < w) Scalar(src, so + x * ss + y0 * step, ss, dst, dO + y0 * ds + x * step, ds, w - x, block, step);
+            }
+            if (y0 < h) Scalar(src, so + y0 * step, ss, dst, dO + y0 * ds, ds, w, h - y0, step);
+            return;
+        }
+        for (; y0 < h; y0 += 8)
+            for (int x = 0; x < w; x += 8)
+                Scalar(src, so + x * ss + y0 * step, ss, dst, dO + y0 * ds + x * step, ds, Math.Min(8, w - x), Math.Min(8, h - y0), step);
+    }
+
+    private static void Scalar(ReadOnlySpan<byte> src, int so, int ss, Span<byte> dst, int dO, int ds, int w, int h, int step)
+    {
+        for (int y = 0; y < h; y++, so += step, dO += ds)
+        {
+            var d = dst.Slice(dO, w * step);
+            int s = so;
+            switch (step)
+            {
+                case 1: for (int x = 0; x < d.Length; x++, s += ss) d[x] = src[s]; break;
+                case 4: for (int x = 0; x <= d.Length - 4; x += 4, s += ss) BinaryPrimitives.WriteUInt32LittleEndian(d[x..], BinaryPrimitives.ReadUInt32LittleEndian(src[s..])); break;
+                case 8: for (int x = 0; x <= d.Length - 8; x += 8, s += ss) BinaryPrimitives.WriteUInt64LittleEndian(d[x..], BinaryPrimitives.ReadUInt64LittleEndian(src[s..])); break;
+                default: for (int x = 0; x < d.Length; x += step, s += ss) src.Slice(s, step).CopyTo(d[x..]); break;
+            }
+        }
+    }
+
+    private static void Block8(ReadOnlySpan<byte> s, int so, int ss, Span<byte> d, int dO, int ds)
+    {
+        Span<Vector128<byte>> a = stackalloc Vector128<byte>[16], b = stackalloc Vector128<byte>[16];
+        for (int i = 0; i < 16; i++) a[i] = Vector128.Create(s.Slice(so + i * ss, 16));
+        // four perfect shuffles of the row index transpose the block
+        for (int pass = 0; pass < 4; pass++)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                b[2 * i] = Vector128.ZipLower(a[i], a[i + 8]);
+                b[2 * i + 1] = Vector128.ZipUpper(a[i], a[i + 8]);
+            }
+            var t = a;
+            a = b;
+            b = t;
+        }
+        for (int i = 0; i < 16; i++) a[i].CopyTo(d.Slice(dO + i * ds, 16));
+    }
+
+    private static void Block16(ReadOnlySpan<byte> s, int so, int ss, Span<byte> d, int dO, int ds)
+    {
+        Span<Vector128<ushort>> a = stackalloc Vector128<ushort>[8], b = stackalloc Vector128<ushort>[8];
+        for (int i = 0; i < 8; i++) a[i] = Vector128.Create(s.Slice(so + i * ss, 16)).AsUInt16();
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                b[2 * i] = Vector128.ZipLower(a[i], a[i + 4]);
+                b[2 * i + 1] = Vector128.ZipUpper(a[i], a[i + 4]);
+            }
+            var t = a;
+            a = b;
+            b = t;
+        }
+        for (int i = 0; i < 8; i++) a[i].AsByte().CopyTo(d.Slice(dO + i * ds, 16));
+    }
+}

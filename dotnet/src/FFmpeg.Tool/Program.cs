@@ -23,6 +23,7 @@ public static class Program
             }
             if (args.Length > 0 && args[0] == "codecs")
             {
+                LavfiDemuxer.Register();
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
                 foreach (var e in CodecRegistry.Encoders) Console.WriteLine($"E {e.Name}");
                 foreach (var f in FormatRegistry.Demuxers) Console.WriteLine($"< {f.Name}");
@@ -94,7 +95,8 @@ public sealed class ToolOptions
                 case "-pix_fmt":
                     if (afterInput) o.PixelFormat = PixelFormats.FromName(Next(a)); else opts["pixel_format"] = Next(a);
                     break;
-                case "-noautoscale": break; // frames keep their size, nothing scales them automatically
+                case "-noautoscale": opts["autoscale"] = "0"; break;
+                case "-autoscale": opts["autoscale"] = Next(a); break;
                 case "-sample_fmt": o.SampleFormat = SampleFormats.FromName(Next(a)); break;
                 case "-ar": if (afterInput) o.SampleRate = int.Parse(Next(a)); else opts["sample_rate"] = Next(a); break;
                 case "-ac": if (afterInput) o.Channels = int.Parse(Next(a)); else opts["channels"] = Next(a); break;

@@ -168,11 +168,18 @@ public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCode
 
 public static class FormatRegistry
 {
-    private static readonly List<DemuxerInfo> s_demuxers = [];
+    private static volatile List<DemuxerInfo> s_demuxers = [];
     private static readonly List<MuxerInfo> s_muxers = [];
     static FormatRegistry() => Registration.RegisterAll();
 
-    public static void Add(DemuxerInfo d) => s_demuxers.Add(d);
+    private static readonly Lock s_lock = new();
+
+    /// <summary>Replaces the list, so that formats may be added while other threads probe.</summary>
+    public static void Add(DemuxerInfo d)
+    {
+        lock (s_lock) s_demuxers = [.. s_demuxers, d];
+    }
+
     public static void Add(MuxerInfo m) => s_muxers.Add(m);
     public static IReadOnlyList<DemuxerInfo> Demuxers => s_demuxers;
     public static IReadOnlyList<MuxerInfo> Muxers => s_muxers;

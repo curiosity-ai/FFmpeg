@@ -28,6 +28,8 @@ public sealed record ResamplerOptions
     public double[]? Matrix { get; init; }
     /// <summary>swr_set_channel_mapping: input channel of every used channel, -1 = silence.</summary>
     public int[]? ChannelMap { get; init; }
+    /// <summary>uchl / used_chlayout: layout of the channels selected by <see cref="ChannelMap"/>.</summary>
+    public ChannelLayout? UsedLayout { get; init; }
     /// <summary>SWR_FLAG_RESAMPLE.</summary>
     public bool ForceResample { get; init; }
     public DitherMethod Dither { get; init; }
