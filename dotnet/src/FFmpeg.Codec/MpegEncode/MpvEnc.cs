@@ -24,9 +24,8 @@ internal abstract partial class MpvEnc : Encoder
     public OutFormat Format;
     public int MsVersion;
     public bool LowDelay = true, IntraOnly, QuarterSample, Obmc, H263Aic, ModifiedQuant, UmvPlus, AltInterVlc, SliceStructured, FlipFlopRounding, LoopFilter, RtpMode, MpegQuant,
-        DataPartitioning, AlternateScan, QScaleType, HasDcVal, TopFieldFirst, ProgressiveSequence, SeqEnd;
+        DataPartitioning, AlternateScan, QScaleType, HasDcVal, ProgressiveSequence, SeqEnd;
     protected bool CanDelay, CanSlice;
-    protected int Delay;
     public int RtpPayload, IntraDcPrecision, GobIndex = 1, MbInfo;
     public int MpvFlags, IntraPenalty, MotionEstMode;
     public bool BitExact, AdaptiveQuant, FixedQScale;
@@ -852,8 +851,26 @@ internal abstract partial class MpvEnc : Encoder
         cur.MotionVal1.AsSpan().Clear();
         s.New = p;
         s.Cur = cur;
+        if (InPlace) CopyLastRow(p, cur);
         s.PictureNumber = p.DisplayNumber;
         return p;
+    }
+
+    /// <summary>
+    /// Interlaced MPEG-2 can have a macroblock row that is completely below the picture, whose source is the repeated last row. Without a
+    /// rate control buffer, C reconstructs into the buffer of the source, moved by 16 samples, so that this row holds reconstructed samples
+    /// by then. The last row of the source in the same place of the reconstructed picture gives the same result.
+    /// </summary>
+    internal bool InPlace => Id == CodecId.Mpeg2video && Opt.BufferSize == 0 && Main.MbHeight * 16 - Main.Height >= 16;
+
+    private void CopyLastRow(EncPic src, EncPic cur)
+    {
+        var s = Main;
+        for (int i = 0; i < 3; i++)
+        {
+            int hs = i == 0 ? 0 : s.ChromaXShift, vs = i == 0 ? 0 : s.ChromaYShift, h = (s.Height + (1 << vs) - 1) >> vs, o = (h - 1) * cur.Stride(i);
+            src.B.AsSpan(src.Plane(i) + o, (s.Width + (1 << hs) - 1) >> hs).CopyTo(cur.B.AsSpan(cur.Plane(i) + o + 16));
+        }
     }
 
     /// <summary>reordered_input_picture[i].</summary>

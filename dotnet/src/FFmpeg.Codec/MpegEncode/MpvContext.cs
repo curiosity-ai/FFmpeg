@@ -135,16 +135,13 @@ internal sealed partial class MpvContext
 
     // ---- MPEG-4 timing and flags
     public long Time, LastNonBTime;
-    public int PpTime, PbTime, PpFieldTime, PbFieldTime, TimeBase, LastTimeBase;
-    public bool PartitionedFrame, HedPartition;
+    public int PpTime, PbTime, TimeBase, LastTimeBase;
+    public bool PartitionedFrame;
     public bool AcPred;
     public int H263Pred;
 
     // ---- MPEG-1/2
     public bool ProgressiveFrame, FramePredFrameDct;
-
-    // ---- MSMPEG4
-    public int SliceHeight, RlTableIndex, RlChromaTableIndex, MvTableIndex, DcTableIndex, UseSkipMbCode, PerMbRlTable;
 
     // ---- scratch
     /// <summary>me.scratchpad and me.temp, rd_scratchpad, edge emulation buffer.</summary>

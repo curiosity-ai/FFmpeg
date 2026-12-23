@@ -176,9 +176,12 @@ internal sealed partial class MpvContext
         if ((mbx * 16 + 16 > Width || mby * 16 + 16 > Height) && M.Id != CodecId.Amv)
         {
             int cw = (Width + ChromaXShift) >> ChromaXShift, ch = (Height + ChromaYShift) >> ChromaYShift;
-            EmulatedEdge.Copy(EmuIn, 0, wrapY, src, New.O0, wrapY, 16, 16, mbx * 16, mby * 16, Width, Height, 1);
-            EmulatedEdge.Copy(EmuIn, 16 * wrapY, wrapC, src, New.O1, wrapC, mbW, mbH, mbx * mbW, mby * mbH, cw, ch, 1);
-            EmulatedEdge.Copy(EmuIn, 16 * wrapY + 16, wrapC, src, New.O2, wrapC, mbW, mbH, mbx * mbW, mby * mbH, cw, ch, 1);
+            // see MpvEnc.CopyLastRow
+            var (from, shift) = M.InPlace && mby * 16 >= Height ? (Cur, 16) : (New, 0);
+            src = from.B;
+            EmulatedEdge.Copy(EmuIn, 0, wrapY, src, from.O0 + shift, wrapY, 16, 16, mbx * 16, mby * 16, Width, Height, 1);
+            EmulatedEdge.Copy(EmuIn, 16 * wrapY, wrapC, src, from.O1 + shift, wrapC, mbW, mbH, mbx * mbW, mby * mbH, cw, ch, 1);
+            EmulatedEdge.Copy(EmuIn, 16 * wrapY + 16, wrapC, src, from.O2 + shift, wrapC, mbW, mbH, mbx * mbW, mby * mbH, cw, ch, 1);
             src = EmuIn;
             (py, pcb, pcr) = (0, 16 * wrapY, 16 * wrapY + 16);
         }
@@ -688,16 +691,16 @@ internal sealed partial class MpvContext
             MvType = MvField;
             for (int i = 0; i < 2; i++)
             {
-                int fs = Next.FieldRef[xy * 2 + i], pp, pb;
+                int fs = Next.FieldRef[xy * 2 + i];
                 FieldSelect[i] = fs;
                 FieldSelect[2 + i] = i;
-                if (M.TopFieldFirst) (pp, pb) = ((ushort)(PpFieldTime - fs + i), (ushort)(PbFieldTime - fs + i));
-                else (pp, pb) = ((ushort)(PpFieldTime + fs - i), (ushort)(PbFieldTime + fs - i));
+                // the encoder of C never sets pp_field_time and pb_field_time: both distances are fs - i, and 0 is a division by zero
+                if (fs == i) throw FFmpegException.NotSupported("direct prediction from the field of the same parity");
                 var p = PFieldMvTable[i * 2][MvO + xy];
-                Mv[2 * i] = p.X * pb / pp + mx;
-                Mv[2 * i + 1] = p.Y * pb / pp + my;
-                Mv[8 + 2 * i] = mx != 0 ? Mv[2 * i] - p.X : p.X * (pb - pp) / pp;
-                Mv[8 + 2 * i + 1] = my != 0 ? Mv[2 * i + 1] - p.Y : p.Y * (pb - pp) / pp;
+                Mv[2 * i] = p.X + mx;
+                Mv[2 * i + 1] = p.Y + my;
+                Mv[8 + 2 * i] = mx;
+                Mv[8 + 2 * i + 1] = my;
             }
         }
         else

@@ -196,7 +196,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         }
         else if (enc.PixelFormats is { Length: > 0 } p) g.Formats = [.. p.Select(static x => (int)x)];
         if ((enc.ColorRangesFor?.Invoke(Options) ?? enc.ColorRanges) is { } r) g.ColorRanges = [.. r.Select(static x => (int)x)];
-        g.ChromaLocations = enc.ChromaLocations;
+        g.ChromaLocations = enc.ChromaLocationsFor is { } locations ? locations(For("pix_fmt") is null ? PixelFormat.None : (PixelFormat)g.Formats![0]) : enc.ChromaLocations;
         var sync = g.Sync = new() { DropThreshold = File.Global.FrameDropThreshold, ErrorThreshold = File.Global.DtsErrorThreshold, Supported = enc.FrameRates, Clip = enc.Id == CodecId.Mpeg4 ? 65535 : 0 };
         if (For("r") is { } rate) sync.FrameRate = ParseUtils.VideoRate(rate);
         if (For("fpsmax") is { } max) sync.MaxFrameRate = ParseUtils.VideoRate(max);
