@@ -6,6 +6,7 @@ namespace FFmpeg.Format.Images;
 
 internal sealed class Image2Muxer(bool pipe) : Muxer
 {
+    public override bool NoDimensions => true;
     private bool _split, _gif, _update, _framePts, _atomic, _strftime;
     private long _number, _start;
     private bool On(string name) => Options.TryGetValue(name, out var v) && v is not ("0" or "false" or "no" or "n" or "off" or "disable");

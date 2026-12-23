@@ -52,6 +52,7 @@ internal sealed partial class Vp3Decoder : Decoder
     private readonly short[] _block = new short[64];
     private readonly byte[] _emu = new byte[9 * 16 + 16];
 
+    public override (int Width, int Height) CodedSize => (_width, _height);
     private int _ySbWidth, _ySbHeight, _cSbWidth, _cSbHeight, _sbCount, _mbWidth, _mbHeight;
     private readonly int[] _fragWidth = new int[2], _fragHeight = new int[2], _fragStart = new int[3];
     private int _fragCount;
@@ -418,7 +419,7 @@ internal sealed partial class Vp3Decoder : Decoder
         (f.Width, f.Height) = (Par.Width, Par.Height);
         if ((_offsetX | _offsetY) != 0) Crop(f);
         SetTiming(f, packet);
-        f.BestEffortTimestamp = _pts[0].Guess(packet.Pts, packet.Dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _pts[0].Guess(packet.Pts, packet.Dts);
         Output(f);
     }
 

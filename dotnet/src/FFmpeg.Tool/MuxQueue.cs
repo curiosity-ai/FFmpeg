@@ -26,6 +26,8 @@ internal sealed class MuxQueue : IDisposable
         public readonly bool IntraOnly = CodecDescriptors.TryGet(stream.Par.CodecId) is { } d && (d.Type is not (MediaType.Video or MediaType.Audio) || (d.Props & CodecProps.IntraOnly) != 0);
         public readonly Queue<Packet> Queue = new();
         public long LastQueued, LastMuxDts = FFConst.NoPts, RescaleLast = FFConst.NoPts, Offset;
+        /// <summary>-output_ts_offset in the time base of the stream.</summary>
+        public long Shift;
         public PacketFilter? Filter;
         public bool Checked;
         public long[]? PtsBuffer;
@@ -33,14 +35,16 @@ internal sealed class MuxQueue : IDisposable
 
     /// <param name="mux">Its header is written.</param>
     /// <param name="copied">Whether the output stream is a stream copy.</param>
-    public MuxQueue(Muxer mux, Func<MediaStream, bool> copied)
+    /// <param name="shift">-output_ts_offset in microseconds.</param>
+    public MuxQueue(Muxer mux, Func<MediaStream, bool> copied, long shift = 0)
     {
         _mux = mux;
         _st = [.. mux.Streams.Select(s => new State(s, copied(s)))];
+        foreach (var s in _st) s.Shift = MathUtil.RescaleQ(shift, s_us, s.Stream.TimeBase);
         _interleaved = mux.Streams.Count(static s => s.Par.CodecType != MediaType.Attachment && s.Par.CodecId != CodecId.Smpte_2038);
         _offsetKnown = mux.AvoidNegativeTs == 0 || mux.AvoidNegativeTs < 0 && mux.TsNegative;
         mux.PeekQueued = i => !_st[i].Queue.TryPeek(out var p) ? null
-            : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset, p.Flags);
+            : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset + _st[i].Shift, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset + _st[i].Shift, p.Flags);
     }
 
     /// <summary>av_interleaved_write_frame. Takes the content of the packet; its StreamIndex is the output stream.</summary>
@@ -49,24 +53,38 @@ internal sealed class MuxQueue : IDisposable
         var s = _st[p.StreamIndex];
         FixTimestamps(s, p);
         if (s.IntraOnly) p.Flags |= PacketFlags.Key;
-        if (!s.Checked) s.Filter ??= _mux.CheckBitstream(s.Stream, p, out s.Checked);
-        if (s.Filter is not null)
+        if (!s.Checked && s.Filter is null)
         {
-            int index = p.StreamIndex;
-            for (bool more = s.Filter.Filter(p); more; more = s.Filter.Next(p)) WriteFiltered(s, p, index);
+            s.Filter = _mux.CheckBitstream(s.Stream, p, out s.Checked);
+            if (s.Filter?.OutputParameters is { } par) s.Stream.Par.ExtraData = par.ExtraData;
+        }
+        if (s.Filter is null)
+        {
+            Interleave(s, p);
             return;
         }
-        WriteCommon(s, p);
+        bool more = Apply(s.Filter, p, false);
+        while (more)
+        {
+            (p.StreamIndex, p.TimeBase) = (s.Stream.Index, s.Stream.TimeBase);
+            Interleave(s, p);
+            more = Apply(s.Filter, p, true);
+        }
     }
 
-    private void WriteFiltered(State s, Packet p, int index)
+    /// <summary>A packet that the filter does not understand is lost, as in write_packets_from_bsfs.</summary>
+    private static bool Apply(PacketFilter f, Packet p, bool next)
     {
-        (p.StreamIndex, p.TimeBase) = (index, s.Stream.TimeBase);
-        WriteCommon(s, p);
+        try { return next ? f.Next(p) : f.Filter(p); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error applying bitstream filters to an output packet: {e.Message}");
+            p.Unref();
+            return false;
+        }
     }
 
-    /// <summary>write_packet_common.</summary>
-    private void WriteCommon(State s, Packet p)
+    private void Interleave(State s, Packet p)
     {
         GuessDuration(s.Stream, p);
         ComputeDts(s, p);
@@ -84,9 +102,13 @@ internal sealed class MuxQueue : IDisposable
 
     public void Flush()
     {
-        using var p = new Packet();
-        for (int i = 0; i < _st.Length; i++)
-            while (_st[i].Filter?.Flush(p) == true) WriteFiltered(_st[i], p, i);
+        using (var p = new Packet())
+            foreach (var s in _st)
+                while (s.Filter?.Flush(p) == true)
+                {
+                    (p.StreamIndex, p.TimeBase) = (s.Stream.Index, s.Stream.TimeBase);
+                    Interleave(s, p);
+                }
         while (Array.Exists(_st, static s => s.Queue.Count > 0)) WriteFirst();
     }
 
@@ -156,6 +178,11 @@ internal sealed class MuxQueue : IDisposable
     /// <summary>handle_avoid_negative_ts, then the muxer.</summary>
     private void Send(State s, Packet p)
     {
+        if (s.Shift != 0)
+        {
+            if (p.Dts != FFConst.NoPts) p.Dts += s.Shift;
+            if (p.Pts != FFConst.NoPts) p.Pts += s.Shift;
+        }
         long ts = _mux.AvoidNegativeTsUsePts ? p.Pts : p.Dts;
         if (!_offsetKnown && ts != FFConst.NoPts)
         {
@@ -167,7 +194,7 @@ internal sealed class MuxQueue : IDisposable
                 {
                     long t = _mux.AvoidNegativeTsUsePts ? q.Pts : q.Dts;
                     if (t == FFConst.NoPts) continue;
-                    t -= o.Stream.LowestTsAllowed;
+                    t += o.Shift - o.Stream.LowestTsAllowed;
                     if (MathUtil.CompareTs(t, o.Stream.TimeBase, ts, tb) < 0) (ts, tb) = (t, o.Stream.TimeBase);
                 }
             if (ts < 0 || ts > 0 && _mux.AvoidNegativeTs == 2)
@@ -219,6 +246,10 @@ internal sealed class MuxQueue : IDisposable
 
     public void Dispose()
     {
-        foreach (var s in _st) while (s.Queue.TryDequeue(out var p)) p.Dispose();
+        foreach (var s in _st)
+        {
+            while (s.Queue.TryDequeue(out var p)) p.Dispose();
+            s.Filter?.Dispose();
+        }
     }
 }

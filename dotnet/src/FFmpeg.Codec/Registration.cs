@@ -42,6 +42,7 @@ internal static partial class Registration
         RegisterAtrac();
         RegisterSpeech();
         RegisterMiscAudio();
+        RegisterMiscVideo();
     }
 
     internal static void RegisterParsers()
@@ -67,6 +68,7 @@ internal static partial class Registration
         ParseMlp();
         ParseSpeech();
         ParseMiscAudio();
+        ParseMisc();
     }
 
     static partial void RegisterRaw();
@@ -103,6 +105,7 @@ internal static partial class Registration
     static partial void RegisterAtrac();
     static partial void RegisterSpeech();
     static partial void RegisterMiscAudio();
+    static partial void RegisterMiscVideo();
     static partial void ParseLosslessAudio();
     static partial void ParseAac();
     static partial void ParseMpegAudio();
@@ -124,4 +127,5 @@ internal static partial class Registration
     static partial void ParseMlp();
     static partial void ParseSpeech();
     static partial void ParseMiscAudio();
+    static partial void ParseMisc();
 }

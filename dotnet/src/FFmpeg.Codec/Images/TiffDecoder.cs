@@ -78,6 +78,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
         if (!strips) throw FFmpegException.NotSupported("tiled TIFF"); // C outputs an unset picture
         if (_compression is Jpeg or NewJpeg) throw FFmpegException.NotSupported("JPEG in TIFF"); // same here
         DecodeStrips(d, f);
+        Exif.Attach(f, Exif.Orientation(d));
         return true;
     }
 

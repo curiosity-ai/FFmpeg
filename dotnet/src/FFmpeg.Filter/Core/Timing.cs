@@ -207,8 +207,12 @@ public sealed class SetTbFilter : Filter
     }
 }
 
-public sealed class TrimFilter : Filter
+public sealed class TrimFilter : Filter, ITrim
 {
+    public long DurationEndPts => _r.DurationEndPts;
+    public Rational LimitTimeBase => In.TimeBase;
+    public void SetEndPts(long pts) => _r.EndPts = pts;
+
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;
     private long _startFrame, _endFrame, _n;
@@ -245,9 +249,19 @@ public sealed class TrimFilter : Filter
     }
 }
 
+/// <summary>The time limits of (a)trim, for callers that rebuild a graph and must keep the cutoff the first one chose.</summary>
+public interface ITrim
+{
+    /// <summary>duration_end_pts in <see cref="LimitTimeBase"/>, or NoPts.</summary>
+    long DurationEndPts { get; }
+    Rational LimitTimeBase { get; }
+    void SetEndPts(long pts);
+}
+
 internal struct TrimRange
 {
     public long StartPts, EndPts, Duration, FirstPts = FFConst.NoPts;
+    public readonly long DurationEndPts => Duration == 0 || FirstPts == FFConst.NoPts ? FFConst.NoPts : FirstPts + Duration;
 
     public TrimRange(FilterOptions o) => (StartPts, EndPts) = (o.Long("start_pts", FFConst.NoPts), o.Long("end_pts", FFConst.NoPts));
 
@@ -260,8 +274,12 @@ internal struct TrimRange
     }
 }
 
-public sealed class ATrimFilter : Filter
+public sealed class ATrimFilter : Filter, ITrim
 {
+    public long DurationEndPts => _r.DurationEndPts;
+    public Rational LimitTimeBase => new(1, In.SampleRate);
+    public void SetEndPts(long pts) => _r.EndPts = pts;
+
     protected internal override bool MetadataOnly => true;
     private TrimRange _r;
     private long _startSample, _endSample, _n, _next = FFConst.NoPts;

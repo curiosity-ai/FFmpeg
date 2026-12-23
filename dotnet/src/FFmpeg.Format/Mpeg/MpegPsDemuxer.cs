@@ -16,7 +16,7 @@ internal sealed class MpegPsDemuxer : Demuxer
     private int _sofdec;
     private bool _dvd, _cctv, _rawAc3;
 
-    public override DemuxerFlags Flags => DemuxerFlags.NoHeader | DemuxerFlags.TsDiscont;
+    public override DemuxerFlags Flags => DemuxerFlags.NoHeader | DemuxerFlags.TsDiscont | DemuxerFlags.ShowIds;
     protected override bool HasReadTimestamp => true;
 
     // ---------------------------------------------------------------- probing
@@ -330,7 +330,7 @@ internal sealed class MpegPsDemuxer : Demuxer
                     }
                 }
             }
-            var st = Streams.Find(s => s.Id == code) ?? AddStream(code, len, pcmDvd, pcmDvda);
+            var st = StreamById(code) ?? AddStream(code, len, pcmDvd, pcmDvda);
             if (st is null || st.Discard) { IO.Skip(len); continue; }
             if (lpcm)
             {

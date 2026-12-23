@@ -35,6 +35,18 @@ namespace FFmpeg.Codec.Ac3
             }
         }
 
+        /// <summary>Zero (the C init code clears the defaults) until a header was read.</summary>
+        public override (string Name, string Value)[] ExportedOptions
+        {
+            get
+            {
+                static string Level(double v) => ((float)v).ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
+                if (_infoData is null) return [("dmix_mode", "0"), ("ltrt_cmixlev", "0.000000"), ("ltrt_surmixlev", "0.000000"), ("loro_cmixlev", "0.000000"), ("loro_surmixlev", "0.000000")];
+                return [("dmix_mode", ((int)_info.Preferred).ToString()), ("ltrt_cmixlev", Level(_info.CenterLtRt)), ("ltrt_surmixlev", Level(_info.SurroundLtRt)),
+                    ("loro_cmixlev", Level(_info.Center)), ("loro_surmixlev", Level(_info.Surround))];
+            }
+        }
+
         /// <summary>ac3_downmix.</summary>
         private void ApplyDownmix()
         {
