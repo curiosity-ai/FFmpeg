@@ -27,6 +27,7 @@ internal static class Transcoder
         using var mux = FormatRegistry.CreateMuxer(o.Output, o.OutputFormat, o.OutputOptions);
         var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
         var tracks = SelectStreams(o, demux);
+        foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
         if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
         bool header = false;
         using var pkt = new Packet();
@@ -57,7 +58,7 @@ internal static class Transcoder
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata,
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata,
                 Duration = t.In.Duration > 0 ? MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb) : FFConst.NoPts };
         }
 

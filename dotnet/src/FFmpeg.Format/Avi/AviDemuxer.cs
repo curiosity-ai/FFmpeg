@@ -15,9 +15,9 @@ public sealed class AviDemuxer : Demuxer
     private const long HalfMax = long.MaxValue / 2;
 
     /// <summary>AVIStream.</summary>
-    private sealed class AviStream
+    private sealed class AviStream(MediaStream st)
     {
-        public readonly StreamIndex Index = new();
+        public readonly StreamIndex Index = st.PacketIndex;
         public long FrameOffset;    // current frame (video) or byte (audio) counter, used to compute the pts
         public int Remaining, PacketSize;
         public uint Handler, Scale, Rate;
@@ -222,7 +222,7 @@ public sealed class AviDemuxer : Demuxer
         streamIndex++;
         var st = NewStream();
         st.Id = streamIndex;
-        var ast = new AviStream { Handler = handler };
+        var ast = new AviStream(st) { Handler = handler };
         _ast.Add(ast);
         if (amv) type = streamIndex != 0 ? T("auds") : T("vids");
         if (type == T("iavs") || type == T("ivas")) throw FFmpegException.NotSupported("DV type-1 AVI is not supported");
@@ -437,7 +437,7 @@ public sealed class AviDemuxer : Demuxer
                 _odmlRead += 8;
                 if (pb.Eof) return false;
                 if (lastPos == pos || pos == pbase - 8) _nonInterleaved = true;
-                if (lastPos != pos && len != 0) ast.Index.Add(pos, ast.CumLen, len, key);
+                if (lastPos != pos && len != 0) ast.Index.Add(pos, ast.CumLen, len, 0, key ? IndexFlags.Keyframe : 0);
                 ast.CumLen += ast.GetDuration(len);
                 lastPos = pos;
             }
@@ -474,7 +474,7 @@ public sealed class AviDemuxer : Demuxer
             if (ast.Index.Count != 1 || max == 0) continue;
             while (max < 1024) max += max;
             var (pos, size, ts) = (ast.Index[0].Pos, ast.Index[0].Size, ast.Index[0].Timestamp);
-            for (long j = 0; j < size; j += max) ast.Index.Add(pos + j, ts + j, (int)Math.Min(max, size - j), true);
+            for (long j = 0; j < size; j += max) ast.Index.Add(pos + j, ts + j, (int)Math.Min(max, size - j), 0, IndexFlags.Keyframe);
         }
     }
 
@@ -538,7 +538,7 @@ public sealed class AviDemuxer : Demuxer
             if (lastPos == pos) _nonInterleaved = true;
             if (lastIdx != pos && len != 0)
             {
-                ast.Index.Add(pos, ast.CumLen, (int)len, (flags & IndexKeyFrame) != 0);
+                ast.Index.Add(pos, ast.CumLen, (int)len, 0, (flags & IndexKeyFrame) != 0 ? IndexFlags.Keyframe : 0);
                 lastIdx = (uint)pos;
             }
             ast.CumLen += ast.GetDuration((int)len);
@@ -547,7 +547,7 @@ public sealed class AviDemuxer : Demuxer
         }
         if (anyKey == 0)
             foreach (var ast in _ast)
-                if (ast.Index.Count > 0) ast.Index[0].Key = true;
+                if (ast.Index.Count > 0) ast.Index[0].Flags |= IndexFlags.Keyframe;
         return true;
     }
 
@@ -717,7 +717,7 @@ public sealed class AviDemuxer : Demuxer
                 _streamIndex = n;
                 (ast.PacketSize, ast.Remaining) = ((int)size + 8, (int)size);
                 long pos = pb.Position - 8;
-                if (ast.Index.Count == 0 || (ulong)ast.Index[ast.Index.Count - 1].Pos < (ulong)pos) ast.Index.Add(pos, ast.FrameOffset, (int)size, true);
+                if (ast.Index.Count == 0 || (ulong)ast.Index[ast.Index.Count - 1].Pos < (ulong)pos) ast.Index.Add(pos, ast.FrameOffset, (int)size, 0, IndexFlags.Keyframe);
                 return true;
             }
         }
@@ -783,8 +783,8 @@ public sealed class AviDemuxer : Demuxer
                 int index = ast.Index.Search(ast.FrameOffset, SeekFlags.Any);
                 if (index >= 0 && ast.Index[index].Timestamp == ast.FrameOffset)
                 {
-                    if (index == ast.Index.Count - 1 && st.Par.CodecId == CodecId.Mpeg4 && !IsMpeg4Key(pkt.Data)) ast.Index[index].Key = false;
-                    if (ast.Index[index].Key) pkt.Flags |= PacketFlags.Key;
+                    if (index == ast.Index.Count - 1 && st.Par.CodecId == CodecId.Mpeg4 && !IsMpeg4Key(pkt.Data)) ast.Index[index].Flags &= ~IndexFlags.Keyframe;
+                    if ((ast.Index[index].Flags & IndexFlags.Keyframe) != 0) pkt.Flags |= PacketFlags.Key;
                 }
             }
             else pkt.Flags |= PacketFlags.Key;
