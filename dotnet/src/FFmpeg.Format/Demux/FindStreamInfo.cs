@@ -45,6 +45,8 @@ public abstract partial class Demuxer
             return false;
         }
         SyncFromDecoder(sti);
+        var c = sti.Ctx;
+        if (c.BitRate == 0 && c.CodecType == MediaType.Audio) c.BitRate = (long)AudioUtil.BitsPerSample(c.CodecId) * c.SampleRate * c.ChannelLayout.Channels; // get_bit_rate
         return true;
     }
 

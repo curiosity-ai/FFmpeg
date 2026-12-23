@@ -19,7 +19,7 @@ public sealed class MediaStream(int index)
     public CodecParameters Par = new();
     public Rational TimeBase = new(1, 90000);
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts, FrameCount;
-    public Rational SampleAspectRatio = new(0, 1), AvgFrameRate = new(0, 1), RealFrameRate = new(0, 1);
+    public Rational SampleAspectRatio = new(0, 1), AvgFrameRate = new(0, 0), RealFrameRate = new(0, 0);
     public Disposition Disposition;
     public Dictionary<string, string> Metadata = [];
     /// <summary>Set by demuxers whose packets need splitting or inspection by a codec parser.</summary>

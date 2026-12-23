@@ -431,7 +431,7 @@ internal sealed partial class MovDemuxer
         }
         else if (sc.EditPreroll.Count > 0 && sc.EditPrerollLast < current.Index)
             while (sc.EditPreroll.TryDequeue(out var old)) old.Unref();
-        if (st.Par.CodecId == CodecId.Mp3 && st.NeedParsing == ParseMode.None && pkt.Size > 4 && !MpegAudioHeaderValid(BinaryPrimitives.ReadUInt32BigEndian(pkt.Data)))
+        if (st.Par.CodecId == CodecId.Mp3 && st.NeedParsing == ParseMode.None && pkt.Size > 4 && !FFmpeg.Codec.MpegAudio.MpaHeader.Check(BinaryPrimitives.ReadUInt32BigEndian(pkt.Data)))
             st.NeedParsing = ParseMode.Full;
 
         FinalizePacket(st, sc, e, current.Index, trim, pkt);
@@ -466,8 +466,4 @@ internal sealed partial class MovDemuxer
         if (decodeEdit >= 0 && video) sc.LastEditDts = pkt.Dts;
         return true;
     }
-
-    /// <summary>ff_mpa_check_header.</summary>
-    private static bool MpegAudioHeaderValid(uint h) =>
-        (h & 0xffe00000) == 0xffe00000 && (h & (3 << 19)) != 1 << 19 && (h & (3 << 17)) != 0 && (h & (0xf << 12)) != 0xf << 12 && (h & (3 << 10)) != 3 << 10;
 }

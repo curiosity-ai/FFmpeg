@@ -16,6 +16,11 @@ public static class Program
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "probe")
+            {
+                using var stdout = Console.OpenStandardOutput();
+                return Probe.Run(args.AsSpan(1), stdout);
+            }
             if (args.Length > 0 && args[0] == "codecs")
             {
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
