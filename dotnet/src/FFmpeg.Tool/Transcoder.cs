@@ -141,6 +141,7 @@ internal static class Transcoder
                 t.Out = st;
             }
             StreamSetup.SetDispositions(mux);
+            mux.CheckStreams();
             mux.WriteHeader();
             queue = new MuxQueue(mux, s => tracks.Exists(t => t.Out == s && t.Encoder is null));
             header = true;
@@ -248,8 +249,13 @@ internal static class Transcoder
             try { t.Decoder.SendEof(); }
             catch (FFmpegException e) { errors++; Log.Error($"Error while flushing stream #{t.In.Index}: {e.Message}"); }
             DrainDecoder(t);
-            if (t.Converter is null) continue;
-            t.Converter.SendEof();
+            if (t.Converter is null) // not a single frame: configure everything from the stream parameters
+            {
+                using var fallback = StreamSetup.FallbackFrame(t.Decoder.Par) ?? throw FFmpegException.InvalidData($"Cannot determine format of input stream #{t.In.Index} after EOF");
+                EnsureOutput(t, fallback);
+                t.Converter!.TimeBase = t.EncTimeBase = fallback.IsVideo ? new(1, 1_000_000) : new(1, t.Converter.OutputParameters.SampleRate);
+            }
+            t.Converter!.SendEof();
             DrainConverter(t);
             if (t.Encoder is null) EnsureOutput(t, null); // no filtered frames: initialise anyway
             t.Encoder!.SendEof();

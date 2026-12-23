@@ -51,6 +51,23 @@ internal static class StreamSetup
         return d;
     }
 
+    /// <summary>InputFilterPriv.opts.fallback: a frame with the parameters of the decoder, null if they are incomplete.</summary>
+    public static Frame? FallbackFrame(CodecParameters p)
+    {
+        var f = new Frame();
+        if (p.CodecType == MediaType.Video)
+        {
+            if (p.PixelFormat == PixelFormat.None || p.Width <= 0 || p.Height <= 0) return null;
+            f.AllocVideo(p.PixelFormat, p.Width, p.Height);
+            f.SampleAspectRatio = p.SampleAspectRatio;
+            (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation);
+            return f;
+        }
+        if (p.SampleFormat == SampleFormat.None || p.SampleRate <= 0 || p.ChannelLayout.Channels <= 0) return null;
+        f.AllocAudio(p.SampleFormat, p.ChannelLayout, 1, p.SampleRate);
+        return f;
+    }
+
     /// <summary>streamcopy_init.</summary>
     public static CodecParameters CopyParameters(CodecParameters input)
     {

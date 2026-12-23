@@ -23,6 +23,7 @@ internal static partial class Registration
         RegisterIvf();
         RegisterHevc();
         RegisterSubtitles();
+        RegisterMisc();
     }
 
     static partial void RegisterCore();
@@ -43,4 +44,5 @@ internal static partial class Registration
     static partial void RegisterIvf();
     static partial void RegisterHevc();
     static partial void RegisterSubtitles();
+    static partial void RegisterMisc();
 }

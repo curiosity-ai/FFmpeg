@@ -221,7 +221,7 @@ internal sealed class Sweep
         if (net.Exit == 0) return null;
         if (!refHasOutput) return new(check, Status.Ok, "both fail");
         foreach (var (codec, reason) in _missingCodecs)
-            if (net.Error.EndsWith($"'{codec}'", StringComparison.Ordinal)) return new(check, Status.Gap, $"{codec}: {reason}");
+            if (net.Error == $"DecoderNotFound: no decoder for {codec}") return new(check, Status.Gap, $"{codec}: {reason}");
         return new(check, Status.Diff, FirstLine(net.Error));
     }
 
@@ -262,10 +262,11 @@ internal sealed class Sweep
         string n = ReadAndDelete(tmp);
         if (Failure(check, net, r.Contains('\n')) is { } f) return f;
         if (r == n) return new(check, Status.Ok, "");
+        if (Regroup(r) is var (order, single) && single && order == Regroup(n).Item1) return new(check, Status.Ok, "cover art position varies between runs of C");
         // float codecs: everything but the checksums of the audio frames must match, and the samples within the tolerance
         var audio = new HashSet<string>();
         foreach (var line in r.Split('\n')) if (line.StartsWith("#media_type ", StringComparison.Ordinal) && line.EndsWith(": audio", StringComparison.Ordinal)) audio.Add(line[12..^7]);
-        if (audio.Count == 0 || Mask(r) != Mask(n)) return Different(check, r, n);
+        if (audio.Count == 0 || Mask(r) != Mask(n) && !(Regroup(Mask(r)) is var (mr, one) && one && mr == Regroup(Mask(n)).Item1)) return Different(check, r, n);
         string[] fargs = ["-map", "0:a:0", "-c:a", "pcm_f32le", "-f", "f32le"];
         string rf = TempFile("ref"), nf = TempFile("net");
         try
@@ -282,6 +283,13 @@ internal sealed class Sweep
         {
             File.Delete(rf);
             File.Delete(nf);
+        }
+
+        // lines sorted by stream, and whether some stream has only one packet
+        static (string, bool) Regroup(string s)
+        {
+            var g = s.Split('\n').Where(static l => l.Length > 0 && l[0] != '#').GroupBy(static l => l[..Math.Max(0, l.IndexOf(','))]).OrderBy(static g => g.Key, StringComparer.Ordinal).ToArray();
+            return (string.Join('\n', g.SelectMany(static x => x)), g.Any(static x => x.Count() == 1));
         }
 
         string Mask(string s) => string.Join('\n', s.Split('\n').Select(l => l.Length > 0 && l[0] != '#' && l.IndexOf(',') is > 0 and var c && audio.Contains(l[..c]) ? l[..l.LastIndexOf(',')] : l));

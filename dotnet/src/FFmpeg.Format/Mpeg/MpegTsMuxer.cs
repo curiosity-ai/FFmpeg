@@ -13,6 +13,7 @@ namespace FFmpeg.Format.Mpeg;
 /// </summary>
 internal sealed partial class MpegTsMuxer : Muxer
 {
+    public override bool NoDimensions => true;
     private const int PacketSize = 188, PcrTimeBase = 27_000_000, ClockDivisor = 300, FirstPid = 0x20, LastPid = 0x1FFA, NullPid = 0x1FFF;
     private const byte SyncByte = 0x47, Stuffing = 0xFF;
     private const long NoPts = FFConst.NoPts;

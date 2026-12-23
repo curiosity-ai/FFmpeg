@@ -376,9 +376,8 @@ internal sealed class HevcDecoder : Decoder
         dst.Ref(f.F);
         ApplyCropping(dst);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
-        dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
-        if ((dst.Flags & FrameFlags.Discard) != 0) Recycle(dst); // decoded only for its followers
-        else Output(dst);
+        if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
+        Output(dst);
     }
 
     private long GuessPts(long pts, long dts)

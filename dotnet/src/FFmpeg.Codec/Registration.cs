@@ -41,6 +41,7 @@ internal static partial class Registration
         ParseHevc();
         ParseVpx();
         ParseMpeg4();
+        ParseMisc();
     }
 
     static partial void RegisterRaw();
@@ -72,4 +73,5 @@ internal static partial class Registration
     static partial void ParseHevc();
     static partial void ParseVpx();
     static partial void ParseMpeg4();
+    static partial void ParseMisc();
 }
