@@ -1,6 +1,8 @@
 // Port of libavutil/des.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("FFmpeg.Tests")]
+
 namespace FFmpeg.Format.MiscAudio;
 
 /// <summary>DES and triple DES (the runtime needs OpenSSL's legacy provider for them).</summary>

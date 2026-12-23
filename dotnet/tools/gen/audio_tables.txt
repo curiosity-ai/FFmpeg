@@ -23,3 +23,16 @@
 @ FFmpeg.Codec/Atrac/Atrac3Tables.g.cs FFmpeg.Codec.Atrac Atrac3Tables
 #include libavcodec/atrac3data.h
 * libavcodec/atrac3data.h
+@ FFmpeg.Codec/Atrac/Atrac3PlusTables.g.cs FFmpeg.Codec.Atrac Atrac3PlusTables
+#include libavcodec/atrac3plus_data.h
+#include libavcodec/atrac3plusdsp.c
+* libavcodec/atrac3plus_data.h
+uint8_t atrac3p_spectra_tabs
+* libavcodec/atrac3plusdsp.c
+- mod23_lut
+@ FFmpeg.Codec/Atrac/Atrac9Tables.g.cs FFmpeg.Codec.Atrac Atrac9Tables
+#include libavcodec/atrac9tab.h
+* libavcodec/atrac9tab.h
+int at9_huffman_coeffs
+int at9_huffman_sf_unsigned
+int at9_huffman_sf_signed
