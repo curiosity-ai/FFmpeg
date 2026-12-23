@@ -224,23 +224,13 @@ public sealed class ScaleFilter : Filter
             return;
         }
         var d = NewVideo(o);
-        if (pal)
-        {
-            SystematicPalette(d.Row(1, 0, 1024));
-            d.PixelFormat = PixelFormat.Bgr8;
-        }
+        if (pal) d.PixelFormat = PixelFormat.Bgr8;
         _scaler.Scale(f, d);
         d.PixelFormat = o.PixelFormat;
         d.CopyProps(f);
         (d.ColorRange, d.ColorSpace, d.AlphaMode, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, o.AlphaMode, loc, sar);
         Graph.Recycle(f);
         Send(0, d);
-    }
-
-    /// <summary>avpriv_set_systematic_pal2 for bgr8.</summary>
-    private static void SystematicPalette(Span<byte> pal)
-    {
-        for (int i = 0; i < 256; i++) (pal[4 * i], pal[4 * i + 1], pal[4 * i + 2], pal[4 * i + 3]) = ((byte)((i >> 6) * 85), (byte)((i >> 3 & 7) * 36), (byte)((i & 7) * 36), 255);
     }
 
     internal static Rational Reduce(long n, long d) => d == 0 ? new(0, 0) : Rational.Reduce(n, d);

@@ -540,4 +540,197 @@ public class VideoFilterTests
         odd format=gbrap,rgbashift=3:-4:-7:11:9:-1:5:5
         odd format=gbrap16le,rgbashift=3:-4:-7:11:9:-1:5:5:wrap
         """);
+
+    [Fact]
+    public void ColorSpaces() => Run("""
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt601-6-625
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=smpte240m
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt2020:format=yuv420p10
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt2020:format=yuv444p12
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt2020:format=yuv422p
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt470m:wpadapt=vonkries
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt470m:wpadapt=identity:clipgamut=rgb
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt601-6-525:fast=1
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt601-6-525:fast=1:format=yuv422p10
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt709
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt709:format=yuv444p
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt709:range=pc
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt470bg:dither=fsb
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt470bg:dither=fsb:format=yuv444p
+        setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt470bg:dither=fsb:format=yuv422p10
+        format=yuv422p10le,colorspace=iall=bt2020:all=bt709
+        format=yuv422p10le,colorspace=iall=bt2020:all=bt709:fast=1
+        format=yuv422p12le,colorspace=iall=bt2020:all=bt709:fast=1:format=yuv422p
+        format=yuv444p10le,colorspace=iall=bt2020:all=bt709:trc=srgb:dither=fsb:format=yuv420p
+        format=yuv444p12le,colorspace=iall=bt2020:space=ycgco:primaries=smpte432:trc=linear
+        format=yuv422p,colorspace=iall=bt470bg:space=gbr:primaries=smpte428:trc=gamma28:irange=pc:range=tv
+        format=yuv420p12le,colorspace=ispace=fcc:iprimaries=film:itrc=xvycc:space=bt2020nc:primaries=smpte431:trc=bt2020-12
+        P setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709,colorspace=bt2020:format=yuv420p12
+        ! odd colorspace=iall=bt2020:all=bt709
+        ! colorspace=bt709
+        ! colorspace=iall=bt709
+        """);
+
+    [Fact]
+    public void LookupTables() => Run("""
+        split[a][b];[b]hflip[c];[a][c]lut2=c0=(x+y)/2:c1=max(x\,y):c2=abs(x-y)
+        split[a][b];[b]hflip[c];[a][c]lut2=c0=x-y:c1=x*y:d=10
+        split[a][b];[b]hflip,trim=end_frame=4[c];[a][c]lut2=c0=if(gt(x\,y)\,x\,y):eof_action=pass
+        split[a][b];[b]hflip,format=yuv420p10le[c];[a]format=yuv420p10le[d];[d][c]lut2=c0=x-y/2+w:c1=bdx*y
+        split[a][b];[b]hflip,format=yuv420p10le[c];[a][c]lut2=c0=x+y:d=12
+        split[a][b];[b]hflip,format=yuv420p10le[c];[c][a]lut2=c0=(x+y)/4:d=8
+        split[a][b];[b]hflip,format=yuv420p10le[c];[c][a]lut2=c0=(x+y)*4:c1=5:d=16
+        odd split[a][b];[b]format=gbrp[c];[a]format=gbrp[d];[c][d]lut2=c0=x:c1=255-y
+        split[a][b];[b]vflip[c];[a][c]lut2=c0=x+y:enable='lt(n,4)'
+        split[a][b];[b]format=yuv444p[c];[a][c]lut2
+        ! split[a][b];[b]crop=40:40[c];[a][c]lut2
+        ! split[a][b];[a][b]lut2=d=11
+        ! split[a][b];[a][b]lut2=c0=0/0
+        tlut2=c0=(x+y)/2:c1=y:c2=x-y+128
+        tlut2=c0=if(gt(abs(x-y)\,5)\,x\,0):enable='gt(n,3)'
+        format=gbrp10le,tlut2=c0=x-y
+        pseudocolor=c0=val*2:c1=255-val:c2=if(gt(val\,ymax)\,ymax\,vmin)
+        pseudocolor=c0=val*2:c1=255-val:c2=-1:opacity=0.4
+        pseudocolor=c0=val:c1=val:c2=val:index=1
+        format=yuv422p10le,pseudocolor=c0=val:c1=val/2:c2=val+w:index=2
+        format=yuva420p,pseudocolor=c0=val/2:c3=255-val:index=0
+        pseudocolor=preset=magma
+        pseudocolor=preset=inferno:opacity=0.7
+        odd pseudocolor=preset=plasma
+        format=gbrp,pseudocolor=preset=viridis
+        format=yuv444p16le,pseudocolor=preset=turbo
+        format=gray,pseudocolor=preset=cividis
+        pseudocolor=preset=range1
+        pseudocolor=preset=range2
+        format=gbrp10le,pseudocolor=preset=range2
+        pseudocolor=preset=shadows:opacity=0.3
+        pseudocolor=preset=highlights
+        pseudocolor=preset=solar
+        pseudocolor=preset=nominal
+        pseudocolor=preset=preferred
+        pseudocolor=preset=total
+        format=yuv420p12le,pseudocolor=preset=total
+        pseudocolor=preset=spectral
+        pseudocolor=preset=cool
+        format=gbrp,pseudocolor=preset=cool
+        pseudocolor=preset=heat
+        pseudocolor=preset=fiery
+        format=gbrp12le,pseudocolor=preset=fiery
+        pseudocolor=preset=blues
+        pseudocolor=preset=green
+        pseudocolor=preset=helix
+        ! format=gray,pseudocolor=index=2
+        ! pseudocolor=c0=0/0
+        flt tonemap
+        flt tonemap=linear:param=2:peak=3
+        flt tonemap=gamma
+        flt tonemap=gamma:param=2.2:peak=2
+        flt tonemap=clip:param=1.4:desat=0
+        flt tonemap=reinhard:param=0.4:peak=4
+        flt tonemap=reinhard
+        flt setparams=colorspace=bt709:color_trc=smpte2084,tonemap=hable
+        flt setparams=colorspace=bt2020nc,tonemap=hable:desat=0.3:peak=5
+        flt setparams=colorspace=bt2020nc,tonemap=mobius:desat=0.5:peak=1.5
+        flt tonemap=mobius:param=0.1:peak=10
+        colordetect
+        format=yuva420p,colordetect
+        """);
+
+    [Fact]
+    public void Histograms() => Run("""
+        histogram
+        odd histogram
+        format=gray,histogram
+        format=gbrp,histogram
+        format=yuva444p,histogram=components=15
+        format=yuv420p10le,histogram
+        format=gbrp12le,histogram=level_height=60:scale_height=5
+        histogram=display_mode=overlay
+        histogram=display_mode=parade:components=5
+        histogram=levels_mode=logarithmic
+        histogram=level_height=100:scale_height=0:fgopacity=0.3:bgopacity=0.9
+        format=gbrp,histogram=d=1:levels_mode=1
+        histogram=colors_mode=blackonwhite
+        histogram=colors_mode=whiteongray
+        histogram=colors_mode=blackongray
+        format=yuva420p,histogram=components=15:colors_mode=coloronblack
+        format=yuva420p,histogram=components=15:colors_mode=coloronwhite
+        format=yuva420p,histogram=components=15:colors_mode=colorongray
+        format=yuva420p,histogram=components=15:colors_mode=blackoncolor
+        format=yuva420p,histogram=components=15:colors_mode=whiteoncolor
+        format=yuva420p,histogram=components=15:colors_mode=grayoncolor
+        format=gbrp,histogram=colors_mode=coloronblack
+        format=gbrp,histogram=colors_mode=whiteoncolor
+        thistogram
+        thistogram=width=5:slide=frame
+        thistogram=width=5:slide=replace:envelope=1
+        thistogram=width=5:slide=scroll
+        thistogram=width=5:slide=rscroll
+        thistogram=width=5:slide=picture
+        thistogram=width=40:display_mode=parade:levels_mode=logarithmic:envelope=1:ecolor=red@0.4
+        format=gbrp10le,thistogram=width=40:components=6:envelope=1
+        format=gray,thistogram=width=40:display_mode=overlay:bgopacity=0.2
+        """);
+
+    [Fact]
+    public void Palettes() => Run("""
+        palettegen
+        odd palettegen
+        palettegen=max_colors=20:reserve_transparent=0
+        palettegen=max_colors=2:reserve_transparent=0
+        palettegen=stats_mode=diff:transparency_color=red
+        palettegen=stats_mode=single:max_colors=32
+        P trim=end_frame=2,format=bgra,palettegen=stats_mode=single
+        ! palettegen=max_colors=2
+        split[a][b];[b]palettegen[c];[a][c]paletteuse
+        odd split[a][b];[b]palettegen[c];[a][c]paletteuse
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=none
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=bayer
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=bayer:bayer_scale=5
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=bayer:bayer_scale=0:diff_mode=rectangle
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=heckbert
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=floyd_steinberg
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=sierra2
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=sierra2_4a
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=sierra3:diff_mode=rectangle
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=burkes
+        split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=dither=atkinson:diff_mode=rectangle
+        split[a][b];[b]format=gray[c];[a][c]alphamerge,split[a][b];[b]palettegen=max_colors=16[c];[a][c]paletteuse=alpha_threshold=60
+        format=yuva420p,fade=out:0:12:alpha=1,split[a][b];[b]palettegen[c];[a][c]paletteuse=alpha_threshold=200
+        format=yuva420p,fade=out:0:12:alpha=1,split[a][b];[b]palettegen=reserve_transparent=0[c];[a][c]paletteuse
+        split[a][b];[b]palettegen=stats_mode=single[c];[a][c]paletteuse=new=1
+        split[a][b];[b]scale=16:16[c];[a][c]paletteuse
+        ! split[a][b];[a][b]paletteuse
+        format=pal8,showpalette
+        format=pal8,showpalette=3
+        elbg=seed=5
+        elbg=l=7:n=3:seed=10
+        elbg=l=30:n=10:seed=1
+        odd elbg=l=200:n=2:seed=3:pal8=1
+        odd elbg=l=20:n=4:seed=3:pal8=1
+        format=rgb24,elbg=l=1:seed=5
+        format=argb,elbg=l=16:seed=5:use_alpha=1
+        format=yuva420p,fade=out:0:12:alpha=1,format=abgr,elbg=l=16:seed=5:use_alpha=1
+        elbg=l=2000:n=2:seed=9
+        ! elbg=l=300:pal8=1
+        split[a][b];[b]scale=64:64[c];[a][c]haldclut
+        split[a][b];[b]scale=64:64,format=gbrp[c];[a]format=gbrp[d];[d][c]haldclut=interp=trilinear
+        odd split[a][b];[b]scale=64:64,format=gbrp10le[c];[a]format=gbrp10le[d];[d][c]haldclut=interp=nearest
+        split[a][b];[b]scale=64:64,format=rgb48le[c];[a]format=rgb48le[d];[d][c]haldclut=interp=pyramid
+        split[a][b];[b]scale=27:33,trim=end_frame=2[c];[a][c]haldclut=interp=prism:repeatlast=0
+        split[a][b];[b]scale=27:27[c];[a][c]haldclut=clut=first
+        split[a][b];[b]scale=64:64,format=gbrp16le[c];[a]format=gbrp16le[d];[d][c]haldclut
+        ! split[a][b];[b]scale=60:60[c];[a][c]haldclut
+        lut1d
+        lut1d=interp=nearest
+        odd lut1d=interp=cosine
+        format=gbrp10le,lut1d=interp=cubic
+        format=rgba64le,lut1d=interp=spline
+        flt lut1d
+        flt lut1d=interp=cosine
+        flt lut1d=interp=cubic
+        flt lut1d=interp=spline
+        flt lut1d=interp=nearest
+        ! lut1d=file=/nonexistent.cube
+        """);
 }

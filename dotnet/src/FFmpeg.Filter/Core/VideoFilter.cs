@@ -51,6 +51,14 @@ public abstract class VideoFilter : Filter
         return o;
     }
 
+    /// <summary>av_frame_side_data_remove_by_props(AV_SIDE_DATA_PROP_COLOR_DEPENDENT).</summary>
+    protected static void DropColorSideData(Frame f) => f.SideData?.RemoveAll(static s => s.Type is 17 or 25 or 32 or 23 or 24 or 11 or 14 or 15 or 36 or 38);
+
+    /// <summary>C's conversion of a double to int on x86 (int.MinValue outside the range).</summary>
+    protected static int ToInt32(double v) => v is > -2147483649.0 and < 2147483648.0 ? (int)v : int.MinValue;
+    /// <summary>lrint as an int.</summary>
+    protected static int Round(double v) => ToInt32(Math.Round(v));
+
     protected static void Meta(Frame f, string key, string value) => (f.Metadata ??= [])[key] = value;
     protected static void Meta(Frame f, string key, long value) => Meta(f, key, value.ToString(CultureInfo.InvariantCulture));
     protected static string Inv(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
@@ -177,6 +185,38 @@ internal readonly struct U16 : IPix
 
 internal static class Pix
 {
+    /// <summary>pmaddwd.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> MulAdd(Vector256<short> a, Vector256<short> b)
+    {
+        if (Avx2.IsSupported) return Avx2.MultiplyAddAdjacent(a, b);
+        var (x, y) = (a.AsInt32(), b.AsInt32());
+        return (x << 16 >> 16) * (y << 16 >> 16) + (x >> 16) * (y >> 16);
+    }
+
+    /// <summary>A factor for <see cref="Mul"/>.</summary>
+    public static Vector256<int> Factor(int f) => Vector256.Create(f & 0xffff);
+    /// <summary>Products of values that fit into 16 bits, faster than a 32-bit multiplication.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Mul(Vector256<int> v, Vector256<int> factor) => MulAdd(v.AsInt16(), factor.AsInt16());
+
+    /// <summary>Squares of values that fit into 16 bits.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Square(Vector256<int> v) => MulAdd(v.AsInt16(), (v & Vector256.Create(0xffff)).AsInt16());
+
+    /// <summary>Widens a row of samples to ints.</summary>
+    public static void Load<T>(ReadOnlySpan<byte> s, Span<int> d) where T : struct, IPix
+    {
+        int x = 0;
+        for (; x <= d.Length - 8; x += 8) T.Load8(s, x).CopyTo(d[x..]);
+        for (; x < d.Length; x++) d[x] = T.Get(s, x);
+    }
+
+    /// <summary>Stores a row of values that are in range.</summary>
+    public static void Store<T>(ReadOnlySpan<int> s, Span<byte> d) where T : struct, IPix
+    {
+        int x = 0;
+        for (; x <= s.Length - 8; x += 8) T.Store8(d, x, Vector256.Create(s.Slice(x, 8)));
+        for (; x < s.Length; x++) T.Put(d, x, s[x]);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Widen(Vector128<ushort> v) =>
         Avx2.IsSupported ? Avx2.ConvertToVector256Int32(v) : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).AsInt32();
 
@@ -222,6 +262,9 @@ internal static class Pix
     public static int RgbToYCcir(int r, int g, int b) => (263 * r + 516 * g + 100 * b + (512 + 16384)) >> 10;
     public static int RgbToUCcir(int r, int g, int b) => ((-152 * r - 298 * g + 450 * b + 512 - 1) >> 10) + 128;
     public static int RgbToVCcir(int r, int g, int b) => ((450 * r - 377 * g - 73 * b + 512 - 1) >> 10) + 128;
+    public static int RgbToYBt709(int r, int g, int b) => (187 * r + 629 * g + 63 * b + (512 + 16384)) >> 10;
+    public static int RgbToUBt709(int r, int g, int b) => ((-103 * r - 347 * g + 450 * b + 512 - 1) >> 10) + 128;
+    public static int RgbToVBt709(int r, int g, int b) => ((450 * r - 409 * g - 41 * b + 512 - 1) >> 10) + 128;
 
     /// <summary>Fills a row with one sample value.</summary>
     public static void Fill(Span<byte> row, int v, bool wide)

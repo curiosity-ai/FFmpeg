@@ -1,4 +1,5 @@
 // A compact push/pull version of libavfilter/avfilter.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -166,7 +167,15 @@ public abstract class Filter : IDisposable
     {
         var f = Graph.NewFrame();
         f.AllocVideo(fmt, w, h);
+        if (fmt == PixelFormat.Pal8) SystematicPalette(f.Row(1, 0, 1024));
         return f;
+    }
+
+    /// <summary>avpriv_set_systematic_pal2 for BGR8, the first palette of every new PAL8 frame.</summary>
+    private protected static void SystematicPalette(Span<byte> pal)
+    {
+        for (int i = 0; i < 256; i++)
+            BinaryPrimitives.WriteUInt32LittleEndian(pal.Slice(4 * i, 4), 0xff000000 | (uint)((i & 7) * 36) << 16 | (uint)((i >> 3 & 7) * 36) << 8 | (uint)((i >> 6) * 85));
     }
 
     protected Frame NewAudio(Link l, int samples)
