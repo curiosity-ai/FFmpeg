@@ -16,6 +16,7 @@ public static partial class FilterRegistry
         Add("split", "outputs=2", static () => new SplitFilter(MediaType.Video));
         Add("asplit", "outputs=2", static () => new SplitFilter(MediaType.Audio));
         Add("nullsink", "", static () => new BufferSink(MediaType.Video, true));
+        Add("anullsink", "", static () => new BufferSink(MediaType.Audio, true));
         Add("scale", "w|width h|height flags interl=0 size|s in_color_matrix=auto out_color_matrix=2 in_range=auto out_range=auto in_chroma_loc=auto out_chroma_loc=auto " +
             "in_primaries out_primaries in_transfer out_transfer in_v_chr_pos=-513 in_h_chr_pos=-513 out_v_chr_pos=-513 out_h_chr_pos=-513 " +
             "force_original_aspect_ratio=0 force_divisible_by=1 reset_sar=0 param0 param1 eval=init sws_dither", static () => new ScaleFilter());

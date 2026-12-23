@@ -40,7 +40,7 @@ internal sealed class FrameConverter : IDisposable
         }
         p.CodecType = MediaType.Audio;
         FrameConverter c;
-        if (o.AudioFilter is { } af && !(af.StartsWith("aresample") && !af.Contains(',')))
+        if (o.AudioFilter is not null)
         {
             c = new(p) { _chain = FilterChain.CreateAudio(o, enc, f), _pool = new() };
             var l = c._chain.Link;

@@ -46,6 +46,7 @@ public sealed class Resampler : IDisposable
         if (used is 0 or > MaxChannels) throw FFmpegException.InvalidArgument("invalid channel map");
         if (o.ChannelMap is { } map) foreach (int c in map) if (c >= _inLayout.Channels) throw FFmpegException.InvalidArgument($"Channel map selects channel {c} of {_inLayout.Channels} input channels");
         ChannelLayout inl = _inLayout, outl = _outLayout;
+        if (o.UsedLayout is { } ul && ul.Channels == used) inl = ul;
         if (inl.Channels != used || inl.Order == ChannelOrder.Unspecified) inl = ChannelLayout.Default(used);
         if (outl.Order == ChannelOrder.Unspecified) outl = ChannelLayout.Default(outl.Channels);
 

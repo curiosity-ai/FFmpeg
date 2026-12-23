@@ -29,6 +29,14 @@ public sealed class FilterGraph : IDisposable
         if (_free.Count < 64) _free.Push(f);
     }
 
+    private double[] _scratch = [];
+    /// <summary>A work buffer that is valid until the next call.</summary>
+    internal Span<double> Scratch(int count)
+    {
+        if (_scratch.Length < count) _scratch = new double[Math.Max(count, 2 * _scratch.Length)];
+        return _scratch.AsSpan(0, count);
+    }
+
     // ----- construction -----
 
     public Filter Create(string name, string args = "", string? instance = null)
@@ -343,7 +351,12 @@ public sealed class FilterGraph : IDisposable
                 foreach (int p in set.Items!) best = PixelFormatChoice.BestOf2(best, (PixelFormat)p, reference.PixelFormat, alpha);
                 set.Items = [(int)best];
             }
-            else set.Items = [(int)AudioChoice.Format(reference.SampleFormat, [.. set.Items!.Select(static x => (SampleFormat)x)])];
+            else
+            {
+                var best = SampleFormat.None;
+                foreach (int p in set.Items!) best = AudioChoice.BestOf2(best, (SampleFormat)p, reference.SampleFormat);
+                set.Items = [(int)best];
+            }
         }
         l.Format = set.Items![0];
         set.Items = [l.Format];
@@ -462,6 +475,21 @@ public static class AudioChoice
             if (score > best) (best, result) = (score, f);
         }
         return result;
+    }
+
+    /// <summary>find_best_sample_fmt_of_2.</summary>
+    public static SampleFormat BestOf2(SampleFormat a, SampleFormat b, SampleFormat src)
+    {
+        return Score(a) < Score(b) ? a : b;
+        int Score(SampleFormat d)
+        {
+            if (d == SampleFormat.None) return int.MaxValue;
+            int score = d.IsPlanar != src.IsPlanar ? 1 : 0, diff = d.BytesPerSample - src.BytesPerSample;
+            score += diff < 0 ? -100 * diff : 10 * diff;
+            if (d.ToPacked() == SampleFormat.S32 && src.ToPacked() == SampleFormat.Flt) score += 20;
+            if (d.ToPacked() == SampleFormat.Flt && src.ToPacked() == SampleFormat.S32) score += 2;
+            return score;
+        }
     }
 
     private const ulong Front = 0x3, Center = 0xC0, Wide = 0x180000000, FC = 0x4, Side = 0x600, Direct = 0x600000000, Back = 0x30, BC = 0x100, Lfe = 0x8;
