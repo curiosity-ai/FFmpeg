@@ -207,6 +207,27 @@ internal sealed class PicArrays
         SliceAddress.AsSpan().Fill(-1);
     }
 
+    /// <summary>Neutral values for a CTB that is missing.</summary>
+    public void ForgetCtb(int rs, int x, int y, int w, int h)
+    {
+        SaoTypes.AsSpan(rs * 3, 3).Clear();
+        BetaOffset[rs] = TcOffset[rs] = 0;
+        FilterSliceEdges[rs] = false;
+        Clear(QpY, Sps.MinCbWidth, Sps.Log2MinCbSize);
+        Clear(SkipFlag, Sps.MinCbWidth, Sps.Log2MinCbSize);
+        Clear(CtDepth, Sps.MinCbWidth, Sps.Log2MinCbSize);
+        Clear(Ipm, Sps.MinPuWidth, Sps.Log2MinPuSize);
+        Clear(IsPcm, Sps.MinPuWidth, Sps.Log2MinPuSize);
+        Clear(CbfLuma, Sps.MinTbWidth, Sps.Log2MinTbSize);
+        Clear(HorizontalBs, BsWidth, 2);
+        Clear(VerticalBs, BsWidth, 2);
+
+        void Clear<T>(T[] a, int stride, int log2)
+        {
+            for (int j = y >> log2; j < (y + h) >> log2; j++) a.AsSpan(j * stride + (x >> log2), w >> log2).Clear();
+        }
+    }
+
     /// <summary>Restores the state of <see cref="StartPicture"/> for the CTBs from <paramref name="ts"/> on.</summary>
     public void ClearFrom(HevcPps pps, int ts)
     {

@@ -65,6 +65,8 @@ internal sealed partial class HevcSlice
 
     /// <summary>Rows of the current picture from this one on may still change after this slice.</summary>
     public int ReportLimit = int.MaxValue;
+    /// <summary>The CTB after the last one that was decoded, in tile scan.</summary>
+    public int NextTs;
     private int _dspDepth;
 
     /// <summary>The DSP object has scratch memory, so every slice decoder needs its own.</summary>
@@ -81,6 +83,9 @@ internal sealed partial class HevcSlice
         _mv = cur.Motion!.Mv;
         _mvInfo = cur.Motion.Info;
     }
+
+    /// <summary>The CTB at <see cref="NextTs"/> could not be decoded.</summary>
+    public void DropCurrentCtb() => Pic.SliceAddress[Pps.CtbAddrTsToRs[Math.Min(NextTs, Sps.CtbCount - 1)]] = -1;
 
     // ------------------------------------------------------------------ substreams (see HevcSubstreams)
 
@@ -143,6 +148,7 @@ internal sealed partial class HevcSlice
         int ts = pps.CtbAddrRsToTs[sh.SegmentAddr];
         while (more != 0 && ts < sps.CtbCount)
         {
+            NextTs = ts;
             int rs = pps.CtbAddrTsToRs[ts];
             (y, x) = Math.DivRem(rs, sps.CtbWidth);
             x <<= sps.Log2CtbSize;
@@ -153,6 +159,7 @@ internal sealed partial class HevcSlice
                 Pic.SliceAddress[rs] = -1;
                 return more;
             }
+            NextTs = ts + 1;
             HlsFilters(x, y, size);
             ts++;
         }

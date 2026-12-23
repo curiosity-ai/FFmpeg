@@ -82,7 +82,8 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
         _pic.StartPicture();
         _slice.SetDepth(_bitDepth);
         _slice.StartPicture(cur.Pps);
-        int size = 1 << sps.Log2CtbSize;
+        _slice.NextTs = 0;
+        int size = 1 << sps.Log2CtbSize, next = 0;
         for (int i = 0; i < _count; i++)
         {
             var s = _slices[i];
@@ -93,13 +94,51 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
             for (int j = i + 1; j < _count; j++)
                 if (_slices[j].HasData) limit = Math.Min(limit, (_slices[j].Sh.SegmentAddr / sps.CtbWidth - 1) * size - 8);
             _slice.ReportLimit = limit;
+            int start = s.Pps.CtbAddrRsToTs[s.Sh.SegmentAddr];
+            if (start > next) Conceal(s.Pps, next, start);
             try
             {
                 DecodeSlice(s, cur);
             }
             catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException or OverflowException)
             {
-                // damaged slice data
+                _slice.DropCurrentCtb(); // damaged slice data
+            }
+            next = Math.Max(next, _slice.NextTs);
+        }
+        if (next < sps.CtbCount) Conceal(cur.Pps, 0, sps.CtbCount);
+    }
+
+    /// <summary>
+    /// Damaged streams only. C leaves the CTBs of lost slices as they are in the recycled buffer, so its output depends on chance and
+    /// on the number of threads. Copying them from the first reference picture gives always the same output.
+    /// </summary>
+    private void Conceal(HevcPps pps, int from, int to)
+    {
+        var (cur, pic, sps) = (_cur!, _pic!, pps.Sps);
+        HevcFrame? source = _held.Count > 1 && _held[1].InUse && _held[1].F.Width == cur.F.Width && _held[1].F.Height == cur.F.Height && _held[1].F.PixelFormat == cur.F.PixelFormat ? _held[1] : null;
+        for (int ts = from; ts < to; ts++)
+        {
+            int rs = pps.CtbAddrTsToRs[ts];
+            if (pic.SliceAddress[rs] >= 0) continue;
+            source?.Progress.Await(RowProgress.Done);
+            int size = 1 << sps.Log2CtbSize, x = rs % sps.CtbWidth * size, y = rs / sps.CtbWidth * size;
+            int w = Math.Min(size, sps.Width - x), h = Math.Min(size, sps.Height - y);
+            pic.ForgetCtb(rs, x, y, w, h);
+            int log2 = sps.Log2MinPuSize;
+            for (int j = y >> log2; j < (y + h) >> log2; j++) cur.Motion!.Info.AsSpan(j * sps.MinPuWidth + (x >> log2), w >> log2).Clear();
+            for (int c = 0; c < (sps.ChromaFormatIdc != 0 ? 3 : 1); c++)
+            {
+                int hs = c > 0 ? sps.HShift : 0, vs = c > 0 ? sps.VShift : 0, bytes = w >> hs << sps.PixelShift;
+                for (int j = 0; j < h >> vs; j++)
+                {
+                    int o = ((y >> vs) + j) * cur.Stride[c] + (x >> hs << sps.PixelShift);
+                    var dst = cur.Buf[c].AsSpan(cur.Off[c] + o, bytes);
+                    if (source is not null) source.Buf[c].AsSpan(source.Off[c] + o + ((y >> vs) + j) * (source.Stride[c] - cur.Stride[c]), bytes).CopyTo(dst);
+                    else if (sps.PixelShift == 0) dst.Fill(128);
+                    else
+                        for (int i = 0; i < bytes; i += 2) (dst[i], dst[i + 1]) = (0, (byte)(1 << (sps.BitDepth - 9)));
+                }
             }
         }
     }
@@ -273,6 +312,7 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
         if (!_wpp && ts < sps.CtbCount) return false;
         _endTs = ts;
         _main.CopyStateFrom(lane);
+        _main.NextTs = ts;
         return true;
     }
 

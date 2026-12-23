@@ -50,6 +50,15 @@ internal sealed class HevcPacket : IDisposable
     /// <summary>ff_h2645_packet_split.</summary>
     public bool Split(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize)
     {
+        bool ok = SplitNals(buf, isNalff, nalLengthSize);
+        // CABAC reads on after the end of truncated slices: that must not depend on what was in the buffer before
+        int end = Count > 0 ? Nals[Count - 1].Offset + Nals[Count - 1].Size : 0;
+        Rbsp.AsSpan(end).Clear();
+        return ok;
+    }
+
+    private bool SplitNals(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize)
+    {
         Count = 0;
         if (buf.Length > 200 << 20) return false;
         int next = isNalff ? 0 : buf.Length, used = 0, pos = 0;
