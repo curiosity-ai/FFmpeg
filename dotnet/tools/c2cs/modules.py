@@ -36,7 +36,7 @@ MODULES = {
     'FlashSvEnc': dict(src=['libavcodec/flashsvenc.c'], patch={
         'AVBufferRef    *prev_frame_buf;': 'AVFrame *prev_frame_buf;', 'av_buffer_unref(&s->prev_frame_buf);': 'av_frame_free(&s->prev_frame_buf);',
         'res = av_buffer_replace(&s->prev_frame_buf, pict->buf[0]);': 'if (!s->prev_frame_buf) s->prev_frame_buf = av_frame_alloc();\n    res = av_frame_replace(s->prev_frame_buf, pict);'}),
-    'FlashSv2Enc': dict(src=['libavcodec/flashsv2enc.c'], patch={'int *buf_size, z_stream *zstream)': 'unsigned *buf_size, z_stream *zstream)'}),
+    'FlashSv2Enc': dict(src=['libavcodec/flashsv2enc.c'], patch={'int *buf_size, z_stream *zstream)': 'unsigned *buf_size, z_stream *zstream)', 's->key_blocks[i].enc += (s->keybuffer - s->encbuffer);': 's->key_blocks[i].enc = s->keybuffer + (s->key_blocks[i].enc - s->encbuffer);'}),
     'Loco': dict(src=['libavcodec/loco.c']),
     'Lcl': dict(src=['libavcodec/lcldec.c']),
     'LclEnc': dict(src=['libavcodec/lclenc.c']),
