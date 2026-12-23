@@ -69,6 +69,7 @@ internal sealed partial class MjpegDecoder
         }
         d = d[(1 + 2 * n)..];
         (_ss, _se, _ah, _al) = (d[0], d[1], d[2] >> 4, d[2] & 15);
+        if (_skipToSod > 0) _pos = Math.Min(_pos + _skipToSod, _packet.Length);
         int size = _lossless ? 1 : 8;
         int hs = _hMax * size, vs = _vMax * size;
         if (n == 1)
@@ -102,6 +103,7 @@ internal sealed partial class MjpegDecoder
     private JpegBits Unescape()
     {
         var src = Rest;
+        if (_unescaped) return new JpegBits(Raw(src), _scanSize = src.Length);
         if (_scanData.Length < src.Length + 32) _scanData = new byte[src.Length + src.Length / 8 + 64];
         Span<byte> dst = _scanData;
         int from = 0, p = 0, w = 0;
@@ -268,6 +270,7 @@ internal sealed partial class MjpegDecoder
                     }
                 }
             }
+            if (_unescaped) { _pos += (int)((_scanSize * 8L - bits.BitsLeft + 7) / 8); break; }
             // AVRn: the second field follows without headers
             var all = _packet.Span;
             if (!_interlaced || all.Length - _pos <= 2 || _pos <= 2 || all[_pos - 2] != 0xFF || all[_pos - 1] != 0xD1 || _fieldPos == _pos) break;

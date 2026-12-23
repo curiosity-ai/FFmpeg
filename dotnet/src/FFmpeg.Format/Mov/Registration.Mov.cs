@@ -18,6 +18,7 @@ internal static partial class Registration
         Add("ipod", "m4v,m4a,m4b", video, CodecId.Aac, MovMuxer.Mode.Ipod);
         Add("ismv", "ismv,isma", video, CodecId.Aac, MovMuxer.Mode.Ism);
         Add("f4v", "f4v", CodecId.H264, CodecId.Aac, MovMuxer.Mode.F4v);
+        Add("avif", "avif", CodecId.Av1, CodecId.None, MovMuxer.Mode.Avif);
 
         static void Add(string name, string extensions, CodecId video, CodecId audio, MovMuxer.Mode mode) =>
             FormatRegistry.Add(new MuxerInfo(name, extensions, video, audio, () => new MovMuxer(mode)));

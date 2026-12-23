@@ -9,6 +9,8 @@ namespace FFmpeg.Format.Avi;
 
 public sealed class AviMuxer : Muxer
 {
+    internal override Riff.CodecTag[][] TagTables => [Riff.RiffTags.Video, Riff.RiffTags.Audio];
+    public override bool TsNegative => false;
     private const int MasterPrefix = 8 + 2 + 1 + 1 + 4 + 8 + 4 + 4, MasterEntry = 16, MaxStreams = 100;
     private const long MaxRiffSize = 0x40000000;
 
