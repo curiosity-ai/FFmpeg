@@ -279,7 +279,7 @@ internal sealed class HevcParamSets
     public readonly HevcSps?[] Sps = new HevcSps?[MaxSps];
     public readonly HevcPps?[] Pps = new HevcPps?[MaxPps];
 
-    private static readonly (int Num, int Den)[] s_pixelAspect =
+    internal static readonly (int Num, int Den)[] PixelAspect =
         [(0, 1), (1, 1), (12, 11), (10, 11), (16, 11), (40, 33), (24, 11), (20, 11), (32, 11), (80, 33), (18, 11), (15, 11), (64, 33), (160, 99), (4, 3), (3, 2), (2, 1)];
 
     private void RemoveSps(int id)
@@ -645,7 +645,7 @@ internal sealed class HevcParamSets
         if (gb.Get1() != 0)
         {
             int idc = gb.Get(8);
-            if (idc < s_pixelAspect.Length) sps.Sar = new(s_pixelAspect[idc].Num, s_pixelAspect[idc].Den);
+            if (idc < PixelAspect.Length) sps.Sar = new(PixelAspect[idc].Num, PixelAspect[idc].Den);
             else if (idc == 255)
             {
                 int n = gb.Get(16), d = gb.Get(16);

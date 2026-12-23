@@ -137,6 +137,7 @@ internal static class VideoFuzz
         string tmp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + Path.GetExtension(input));
         try
         {
+            variants *= int.Parse(Environment.GetEnvironmentVariable("FUZZ") ?? "1");
             for (int v = 0; v < variants; v++)
             {
                 var rnd = new Random(v);

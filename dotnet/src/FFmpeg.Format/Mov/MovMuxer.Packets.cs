@@ -387,6 +387,13 @@ internal sealed partial class MovMuxer
             size = Av1Obus.Filter(pb, pkt.Data);
             if (_mode == Mode.Avif && _itemSizes[pkt.StreamIndex] == 0) _itemSizes[pkt.StreamIndex] = (uint)size;
         }
+        else if (id == CodecId.Apv)
+        {
+            (t.Apv ??= new()).Add(pkt.Data);
+            pb.WriteU32BE((uint)size);
+            pb.Write(pkt.Data);
+            size += 4;
+        }
         else if (id is CodecId.Ac3 or CodecId.Eac3)
         {
             if (!HandleEac3(pkt, t)) return;
