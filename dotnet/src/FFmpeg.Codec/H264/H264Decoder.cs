@@ -18,7 +18,9 @@ internal sealed partial class H264Decoder : Decoder
 
     private readonly H264Picture[] _dpb = new H264Picture[MaxPictureCount];
     private readonly H264Picture _lastPicForEc = new();
-    private readonly Stack<PicTables> _tablePool = new();
+    private Stack<PicTables> _tablePool = new();
+    /// <summary>The reference held by h->cur_pic, released when the next picture has been allocated.</summary>
+    private PicTables? _curTables;
     public H264Picture? CurPic;
     private H264Picture? _nextOutputPic;
 
@@ -128,7 +130,7 @@ internal sealed partial class H264Decoder : Decoder
                 if (DelayedPic[i] != CurPic) DelayedPic[j++] = DelayedPic[i];
             DelayedPic[j] = null;
         }
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
         FirstField = false;
         RecoveryFrame = -1;
         FrameRecovered = 0;
@@ -141,7 +143,9 @@ internal sealed partial class H264Decoder : Decoder
         Array.Clear(DelayedPic);
         FlushChange();
         Sei.Reset();
-        foreach (var p in _dpb) p.Unref(_tablePool);
+        foreach (var p in _dpb) p.Unref();
+        _curTables?.Release();
+        _curTables = null;
         CurPic = null;
         NonGray = false;
         ContextInitialized = false;
@@ -153,8 +157,8 @@ internal sealed partial class H264Decoder : Decoder
     protected override void Dispose(bool disposing)
     {
         Array.Clear(DelayedPic);
-        foreach (var p in _dpb) p.Unref(_tablePool);
-        _lastPicForEc.Unref(_tablePool);
+        foreach (var p in _dpb) p.Unref();
+        _lastPicForEc.Unref();
         _pkt.Dispose();
         base.Dispose(disposing);
     }
@@ -162,14 +166,14 @@ internal sealed partial class H264Decoder : Decoder
     protected override void Drain()
     {
         _packet = null;
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
         while (SendNextDelayedFrame()) { }
     }
 
     protected override void Decode(Packet packet)
     {
         _packet = packet;
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
         ReadOnlySpan<byte> buf = packet.Data;
         if (buf.IsEmpty)
         {
@@ -196,7 +200,7 @@ internal sealed partial class H264Decoder : Decoder
         }
         FieldEnd(false);
         if (_nextOutputPic is not null) FinalizeFrame(_nextOutputPic);
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
     }
 
     private bool DecodeSpsNal(in H264Nal nal, ReadOnlySpan<byte> buf) =>
@@ -393,7 +397,7 @@ internal sealed partial class H264Decoder : Decoder
     private void ReleaseUnusedPictures(bool removeCurrent)
     {
         foreach (var p in _dpb)
-            if (p.InUse && p.Reference == 0 && (removeCurrent || p != CurPic)) p.Unref(_tablePool);
+            if (p.InUse && p.Reference == 0 && (removeCurrent || p != CurPic)) p.Unref();
     }
 
     /// <summary>h264_frame_start and alloc_picture.</summary>
@@ -432,12 +436,9 @@ internal sealed partial class H264Decoder : Decoder
         pic.F.Flags &= ~FrameFlags.Key;
         pic.F.PictureType = (PictureType)Slice.SliceType;
         (pic.F.CropLeft, pic.F.CropRight, pic.F.CropTop, pic.F.CropBottom) = (_cropLeft, _cropRight, _cropTop, _cropBottom);
-        PicTables? t = null;
-        while (_tablePool.TryPop(out t))
-            if (t.MbStride == MbStride && t.MbHeight == MbHeight) break;
-        t ??= new PicTables(MbStride, MbHeight, BStride);
-        t.Refs = 1;
-        pic.Tables = t;
+        pic.Tables = PicTables.Get(_tablePool, MbStride, MbHeight, BStride);
+        _curTables?.Release();
+        _curTables = pic.Tables.AddRef();
         pic.Pps = Ps.Pps;
         CurPic = pic;
         Er.FrameStart();
@@ -543,6 +544,7 @@ internal sealed partial class H264Decoder : Decoder
                 Mb2bXy[xy + MbBias] = 4 * x + 4 * y * BStride;
                 Mb2brXy[xy + MbBias] = 8 * (xy % (2 * MbStride));
             }
+        _tablePool = new();
         Er.Alloc();
     }
 
@@ -773,7 +775,6 @@ internal sealed partial class H264Decoder : Decoder
             Poc.PrevFrameNum = (Poc.PrevFrameNum + 1) % maxFrameNum;
             CurPic!.FrameNum = Poc.PrevFrameNum;
             CurPic.InvalidGap = !sps.GapsInFrameNumAllowed;
-            CurPic.Tables!.MbType.AsSpan().Clear();
             ExplicitRefMarking = false;
             ExecuteRefPicMarking();
             if (ShortRefCount != 0)

@@ -99,8 +99,8 @@ public sealed class H264Packet : IDisposable
     {
         if (buf.Length > 200 << 20) return false;
         int nextAvc = isAvc ? 0 : buf.Length;
-        // every NAL is followed by 64 zero bytes; a NAL takes at least 4 input bytes
-        int used = 0, pos = 0;
+        // every NAL is followed by 256 bytes of padding; a NAL takes at least 4 input bytes
+        int used = 0, pos = 0, escapedSize = 0;
         Reserve(buf.Length + 1024);
         Count = 0;
         while (buf.Length - pos >= 4)
@@ -133,16 +133,24 @@ public sealed class H264Packet : IDisposable
                 extract = nextAvc - pos;
             }
 
-            if (used + extract + 256 > Rbsp.Length)
+            if (used + extract + 258 > Rbsp.Length)
             {
-                var bigger = ArrayPool<byte>.Shared.Rent(Math.Max(Rbsp.Length * 2, used + extract + 256));
+                var bigger = ArrayPool<byte>.Shared.Rent(Math.Max(Rbsp.Length * 2, used + extract + 258));
                 Rbsp.AsSpan(0, used).CopyTo(bigger);
                 ArrayPool<byte>.Shared.Return(Rbsp);
                 Rbsp = bigger;
             }
             var src = buf.Slice(pos, extract);
-            int consumed = ExtractRbsp(src, Rbsp.AsSpan(used), out int size);
-            Rbsp.AsSpan(used + size, 256).Clear();
+            // C reads NALs without escapes in place. Damaged slices are read past their end, so the bytes that follow matter,
+            // as does the parity of the address (see CabacOverread).
+            int consumed = ExtractRbsp(src, Rbsp.AsSpan(used + 1), out int size);
+            bool escaped = consumed != size;
+            if (((used ^ (escaped ? escapedSize : pos)) & 1) != 0) used++;
+            else Rbsp.AsSpan(used + 1, size).CopyTo(Rbsp.AsSpan(used));
+            var pad = Rbsp.AsSpan(used + size, 256);
+            pad.Clear();
+            if (escaped) escapedSize += consumed;
+            else buf.Slice(pos + consumed, Math.Min(200, buf.Length - pos - consumed)).CopyTo(pad);
             var nal = new H264Nal { Offset = used, Size = size, RawOffset = pos, RawSize = consumed };
             pos += consumed;
             bool skipZeros = !(buf.Length - pos >= 4 && BinaryPrimitives.ReadUInt32BigEndian(buf[pos..]) == 0x1E0);
@@ -152,7 +160,7 @@ public sealed class H264Packet : IDisposable
             if ((hdr & 0x80) != 0) continue;
             nal.RefIdc = hdr >> 5 & 3;
             nal.Type = hdr & 31;
-            used += size + 64;
+            used += size + 256;
             if (Count == Nals.Length) Array.Resize(ref Nals, Count * 2);
             Nals[Count++] = nal;
         }

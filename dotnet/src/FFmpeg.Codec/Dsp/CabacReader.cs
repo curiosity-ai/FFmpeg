@@ -8,8 +8,7 @@ namespace FFmpeg.Codec.Dsp;
 
 /// <summary>
 /// CABAC decoding engine for H.264 and HEVC. The arithmetic is that of the C code with CABAC_BITS = 48 and 64 bit
-/// registers, so the refill branch is rarely taken. Copy the struct to a local in hot loops; it has only four fields so that
-/// the JIT keeps all of them in registers. The array needs 8 readable bytes after the payload.
+/// registers, so the refill branch is rarely taken. Copy the struct to a local in hot loops; the array needs 8 readable bytes after the payload.
 /// </summary>
 internal struct CabacReader
 {
@@ -20,6 +19,7 @@ internal struct CabacReader
     private ulong _low;
     private uint _range;
     private int _pos;
+    private int _start;
 
     /// <summary>ff_init_cabac_decoder; false if the first bits are invalid.</summary>
     public bool Init(byte[] buf, int pos)
@@ -27,6 +27,7 @@ internal struct CabacReader
         _buf = buf;
         // 56 bits, the first nine of which are the integer part; the lowest set bit marks the end of the loaded data
         _low = (BinaryPrimitives.ReadUInt64BigEndian(buf.AsSpan(pos, 8)) >> 8 << 2) | 2;
+        _start = pos;
         _pos = pos + 7;
         _range = 0x1FE;
         return (ulong)_range << (Bits + 1) >= _low;
@@ -34,6 +35,19 @@ internal struct CabacReader
 
     /// <summary>Offset of the first byte not consumed yet: where PCM samples start after a terminating bin.</summary>
     public readonly int Position => _pos - ((Bits - BitOperations.TrailingZeroCount(_low)) >> 3);
+
+    /// <summary>
+    /// Where the C code, which fetches two bytes at a time at even addresses, would have its read pointer. Offsets into the
+    /// buffer must have the parity of the addresses in C.
+    /// </summary>
+    public readonly int FetchPosition
+    {
+        get
+        {
+            int bits = BitOperations.TrailingZeroCount(_low) - 1 + 8 * (_pos - _start - 7);
+            return (_start & 1) == 0 ? _start + 2 + 2 * ((bits + 9) >> 4) : _start + 3 + 2 * ((bits + 1) >> 4);
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Refill()

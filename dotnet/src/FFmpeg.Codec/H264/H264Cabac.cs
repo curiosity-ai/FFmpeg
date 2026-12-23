@@ -15,10 +15,11 @@ internal sealed partial class H264Slice
     {
         Gb.Pos = (Gb.Pos + 7) & ~7;
         _cabacEnd = (Gb.Pos >> 3) + ((Gb.Left + 7) >> 3);
-        return Gb.Left > 0 && _cabac.Init(Gb.Buf, Gb.Pos >> 3);
+        return _cabac.Init(Gb.Buf, Gb.Pos >> 3);
     }
 
-    private bool CabacOverread => _cabac.Position > _cabacEnd + 1;
+    /// <summary>bytestream > bytestream_end + 4</summary>
+    private bool CabacOverread => _cabac.FetchPosition > _cabacEnd + 4;
 
     private void InitCabacStates()
     {

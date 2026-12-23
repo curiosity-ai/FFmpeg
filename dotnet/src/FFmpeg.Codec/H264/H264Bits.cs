@@ -40,7 +40,7 @@ public struct H264Bits
     public readonly int Peek(int n) => (int)(Cache() >> (32 - n));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Skip(int n) => Pos = Math.Min(Pos + n, End + 8);
+    public void Skip(int n) => Pos = Math.Min(Pos + n, (Buf.Length - 8) * 8);
 
     /// <summary>get_bits, 1..25 bits.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
