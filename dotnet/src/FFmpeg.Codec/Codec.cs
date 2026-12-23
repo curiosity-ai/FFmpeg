@@ -136,8 +136,10 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
 
 /// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>
 /// <param name="SampleFormats">Supported input formats in C order of preference (audio), else empty.</param>
+/// <param name="SampleRates">Supported sample rates in C order; null = any.</param>
+/// <param name="ChannelLayouts">Supported channel layouts in C order; null = any.</param>
 public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, Rational, CodecOptions, Encoder> Create,
-    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null);
+    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null, int[]? SampleRates = null, ChannelLayout[]? ChannelLayouts = null);
 
 /// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>
 public static class CodecRegistry

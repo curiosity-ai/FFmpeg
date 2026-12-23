@@ -18,6 +18,7 @@ internal static class Transcoder
         public long Frames;
         public Rational EncTimeBase;
         public readonly Queue<Packet> Pending = new();
+        public readonly AudioTimestamps Timestamps = new();
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
@@ -50,9 +51,9 @@ internal static class Transcoder
                 CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.Converter = FrameConverter.Create(o, enc, f, t.In);
+                t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = f.IsVideo ? t.In.TimeBase : new(1, par.SampleRate);
+                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
@@ -120,7 +121,7 @@ internal static class Transcoder
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
                 EnsureOutput(t, frame);
-                if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
+                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
                 while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
                 frame.Unref();
