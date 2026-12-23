@@ -18,8 +18,8 @@ static partial class Registration
         }
 
         CodecRegistry.Add(new EncoderInfo("mpeg4", CodecId.Mpeg4, static (p, t, o) => Start(new Mpeg4Encoder(p, t, o)), yuv420) { ColorRanges = limited, ChromaLocations = [1] });
-        CodecRegistry.Add(new EncoderInfo("mpeg2video", CodecId.Mpeg2video, static (p, t, o) => Start(new Mpeg12Encoder(p, t, o)), [PixelFormat.Yuv420p, PixelFormat.Yuv422p]) { ColorRanges = limited, ChromaLocations = [1] });
-        CodecRegistry.Add(new EncoderInfo("mpeg1video", CodecId.Mpeg1video, static (p, t, o) => Start(new Mpeg12Encoder(p, t, o)), yuv420) { ColorRanges = limited, ChromaLocations = [2] });
+        CodecRegistry.Add(new EncoderInfo("mpeg2video", CodecId.Mpeg2video, static (p, t, o) => Start(new Mpeg12Encoder(p, t, o)), [PixelFormat.Yuv420p, PixelFormat.Yuv422p]) { ColorRanges = limited, ChromaLocations = [1], FrameRates = Mpeg12Encoder.Rates2 });
+        CodecRegistry.Add(new EncoderInfo("mpeg1video", CodecId.Mpeg1video, static (p, t, o) => Start(new Mpeg12Encoder(p, t, o)), yuv420) { ColorRanges = limited, ChromaLocations = [2], FrameRates = Mpeg12Encoder.Rates1 });
         CodecRegistry.Add(new EncoderInfo("msmpeg4v2", CodecId.Msmpeg4v2, static (p, t, o) => Start(new MsMpeg4Encoder(p, t, o, 2)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("msmpeg4", CodecId.Msmpeg4v3, static (p, t, o) => Start(new MsMpeg4Encoder(p, t, o, 3)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("wmv1", CodecId.Wmv1, static (p, t, o) => Start(new MsMpeg4Encoder(p, t, o, 4)), yuv420) { ColorRanges = limited });

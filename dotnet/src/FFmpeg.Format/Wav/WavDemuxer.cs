@@ -1,9 +1,10 @@
 // Port of libavformat/wavdec.c and w64.c (LGPL-2.1-or-later).
-// Not ported: S/PDIF payload detection, SMV video.
+// Not ported: SMV video.
 using System.Buffers.Binary;
 using System.Text;
 using FFmpeg.Codec;
 using FFmpeg.Codec.Pcm;
+using FFmpeg.Format.Misc;
 using FFmpeg.Format.Riff;
 using FFmpeg.Util;
 
@@ -25,7 +26,7 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         [("description", "comment"), ("originator", "encoded_by"), ("origination_date", "date"), ("origination_time", "creation_time")];
 
     private long _dataEnd;
-    private bool _rifx, _ignoreLength;
+    private bool _spdif, _rifx, _ignoreLength;
     private int _unaligned, _maxSize;
 
     public static int ProbeWav(ReadOnlySpan<byte> b)
@@ -49,6 +50,11 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         if (Streams[0].Par.CodecId == CodecId.Pcm_s16le) RequestCodecProbe(Streams[0], 51); // handle_stream_probing: at most 32 packets
         RiffTags.ToGeneric(Metadata, s_wavConv);
         RiffTags.ToGeneric(Metadata, RiffTags.InfoConv);
+        if (Streams[0].Par.CodecTag == 1 && SpdifDemuxer.Probe(IO.Peek(1 << 16), out var id) > 50) // set_spdif
+        {
+            _spdif = true;
+            Streams[0].Par.CodecId = id;
+        }
         if (_maxSize <= 0)
         {
             int m = DefaultPacketSize(Streams[0].Par);
@@ -386,6 +392,13 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
 
     public override bool ReadPacket(Packet pkt)
     {
+        if (_spdif)
+        {
+            if (!SpdifDemuxer.Read(IO, pkt, out var id)) return false;
+            if (id != Streams[0].Par.CodecId) throw FFmpegException.NotSupported("codec change in IEC 61937");
+            pkt.StreamIndex = 0;
+            return true;
+        }
         long left = _ignoreLength ? int.MaxValue : _dataEnd - IO.Position;
         if (left <= 0)
         {

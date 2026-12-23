@@ -85,11 +85,15 @@ public abstract partial class Demuxer : IDisposable
     public string Name { get; internal set; } = "";
     /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
+    /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
+    public virtual (string Name, string Value)[] ExportedOptions => [];
     /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
     protected virtual bool MissingStreams => false;
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts;
     public long BitRate;
+    /// <summary>AVFormatContext.probe_score: 0 when the format was forced.</summary>
+    public int ProbeScore { get; internal set; }
     /// <summary>True until avformat_find_stream_info is done: streams still have AVDISCARD_DEFAULT (ffmpeg then sets AVDISCARD_NONE), which drops empty packets.</summary>
     protected internal bool Probing { get; internal set; }
 
@@ -157,6 +161,24 @@ public abstract class Muxer : IDisposable
     }
     /// <summary>ff_interleaved_peek: pts, dts and flags of the next packet waiting for a stream, with the offset of avoid_negative_ts. Set by the caller that interleaves.</summary>
     public Func<int, (long Pts, long Dts, PacketFlags Flags)?>? PeekQueued;
+    /// <summary>AVFMT_NODIMENSIONS: video streams without a size are accepted.</summary>
+    public virtual bool NoDimensions => false;
+    /// <summary>The sanity checks of init_muxer; call before WriteHeader.</summary>
+    public void CheckStreams()
+    {
+        if (Streams.Count == 0) throw FFmpegException.InvalidArgument("No streams to mux were specified");
+        foreach (var st in Streams)
+        {
+            var par = st.Par;
+            if (par.CodecType == MediaType.Audio && par.SampleRate <= 0) throw FFmpegException.InvalidArgument("sample rate not set");
+            if (par.CodecType != MediaType.Video) continue;
+            if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw FFmpegException.InvalidArgument("dimensions not set");
+            Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
+            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
+                throw FFmpegException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
+        }
+    }
+
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
@@ -201,14 +223,16 @@ public static class FormatRegistry
     /// <summary>avformat_open_input: probes (unless a format name is forced), creates the demuxer and reads the header.</summary>
     public static Demuxer Open(string url, string? format = null, CodecOptions? options = null)
     {
-        DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw new FFmpegException(ErrorCode.DemuxerNotFound, $"unknown input format '{format}'");
+        DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'");
         if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
         var io = info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url);
         try
         {
-            info ??= Probe(io, url) ?? throw FFmpegException.InvalidData($"{url}: Invalid data found when processing input");
+            int score = 0;
+            info ??= Probe(io, url, out score) ?? throw FFmpegException.InvalidData($"{url}: Invalid data found when processing input");
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
+            d.ProbeScore = score;
             d.ReadHeader();
             d.HeaderDone();
             d.Probing = true;
@@ -224,12 +248,14 @@ public static class FormatRegistry
     }
 
     /// <summary>av_probe_input_format3 with growing buffers.</summary>
-    public static DemuxerInfo? Probe(IOReader io, string url)
+    public static DemuxerInfo? Probe(IOReader io, string url) => Probe(io, url, out _);
+
+    private static DemuxerInfo? Probe(IOReader io, string url, out int score)
     {
         long start = io.Position, payload = Id3.SkipV2(io);
         try
         {
-            return ProbePayload(io, url);
+            return ProbePayload(io, url, out score);
         }
         finally
         {
@@ -237,14 +263,14 @@ public static class FormatRegistry
         }
     }
 
-    private static DemuxerInfo? ProbePayload(IOReader io, string url)
+    private static DemuxerInfo? ProbePayload(IOReader io, string url, out int bestScore)
     {
         for (int size = 2048; ; size *= 2)
         {
             var data = io.Peek(size);
             bool last = data.Length < size || size >= 1 << 20;
             DemuxerInfo? best = null;
-            int bestScore = 0;
+            bestScore = 0;
             foreach (var d in s_demuxers)
             {
                 int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;

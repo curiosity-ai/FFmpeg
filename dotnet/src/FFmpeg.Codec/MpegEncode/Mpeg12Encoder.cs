@@ -123,6 +123,11 @@ internal sealed partial class Mpeg12Encoder : MpvEnc
 
     // ---------------------------------------------------------------- tables
 
+    /// <summary>ff_mpeg12_frame_rate_tab and ff_mpeg2_frame_rate_tab.</summary>
+    public static readonly Rational[] Rates1 = Mpeg12Data.FrameRates[1..14];
+    public static readonly Rational[] Rates2 = [.. ((ReadOnlySpan<int>)[1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 18, 20, 24, 25, 30, 32, 36, 40, 45, 48, 50, 60, 72, 75, 80, 90, 96, 100, 120, 150, 180, 200, 240]).ToArray().Select(static n => new Rational(n, 1)),
+        .. ((ReadOnlySpan<int>)[750, 800, 960, 1000, 1200, 1250, 1500, 1600, 1875, 2000, 2400, 2500, 3000, 3750, 4000, 4800, 5000, 6000, 7500, 8000, 10000, 12000, 15000, 20000, 24000, 30000, 60000]).ToArray().Select(static n => new Rational(n, 1001))];
+
     private static byte[][] Penalties()
     {
         var t = new byte[MpvContext.MaxFCode + 1][];

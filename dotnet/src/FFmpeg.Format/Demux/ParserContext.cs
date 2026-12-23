@@ -101,6 +101,7 @@ internal sealed class ParserContext(Parser parser)
         }
         if (UseCodecTimestamps && Parser.CodecPts != FFConst.NoPts) Pts = Parser.CodecPts;
         if (Parser.UsesTimestamps) (Pts, _fetch) = (Parser.Pts, true);
+        if (Parser.OverridePts != FFConst.NoPts) (Pts, Parser.OverridePts) = (Parser.OverridePts, FFConst.NoPts);
         if (!frame.IsEmpty)
         {
             FrameOffset = NextFrameOffset;

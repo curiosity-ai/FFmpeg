@@ -1,331 +1,277 @@
+// Port of the stream mapping of fftools/ffmpeg_mux_init.c and ffmpeg_opt.c, and of the main loop of fftools/ffmpeg.c and ffmpeg_sched.c (LGPL-2.1-or-later).
 using FFmpeg.Codec;
-using FFmpeg.Codec.Pcm;
 using FFmpeg.Format;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;
 
-/// <summary>demux -> (copy | decode -> convert -> encode) -> mux. Timestamps are passed through in the demuxer time base (like -copyts -fps_mode passthrough -enc_time_base demux).</summary>
-internal static class Transcoder
+/// <summary>
+/// ffmpeg: connects inputs, filter graphs and outputs. Everything runs on one thread: a packet that is read is pushed through its
+/// decoder, graph, encoder and muxer before the next one is read. The input that is furthest behind is read first.
+/// </summary>
+public static class Transcoder
 {
-    private sealed class Track(MediaStream input) : IDisposable
-    {
-        public readonly MediaStream In = input;
-        public MediaStream? Out;
-        public Decoder? Decoder;
-        public Encoder? Encoder;
-        public FrameConverter? Converter;
-        public string? CodecName, EncoderName;
-        public long Frames;
-        public Rational EncTimeBase;
-        /// <summary>av_rescale_delta state of stream copied audio.</summary>
-        public long RescaleLast = FFConst.NoPts;
-        public readonly Queue<Packet> Pending = new();
-        /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
-        public bool TsUnreliable;
-        public InputTimestamps? Times;
-        public InputVideo? Video;
-        public SubtitleTrack? Subtitles;
-        private long _lastPts = FFConst.NoPts, _lastDuration;
-        public long LastDuration => _lastDuration;
+    /// <summary>FFMPEG_ERROR_RATE_EXCEEDED.</summary>
+    private const int ErrorRateExceeded = 69;
 
-        /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
-        public void FixVideoTimestamp(Frame f)
-        {
-            if (f.BestEffortTimestamp != FFConst.NoPts || TsUnreliable) f.Pts = f.BestEffortTimestamp;
-            if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;
-            _lastDuration = EstimateDuration(f);
-            _lastPts = f.Pts;
-            // frames that leave a filter graph without duration get the one of its frame rate
-            if (f.Duration == 0 && GuessFrameRate(In) is { Num: > 0, Den: > 0 } fr) f.Duration = MathUtil.RescaleQ(1, fr.Invert(), In.TimeBase);
-        }
-
-        /// <summary>av_guess_frame_rate, without its case for interlaced codecs.</summary>
-        private static Rational GuessFrameRate(MediaStream st)
-        {
-            Rational fr = st.RealFrameRate, avg = st.AvgFrameRate;
-            return avg is { Num: > 0, Den: > 0 } && fr is { Num: > 0, Den: > 0 } && (double)avg.Num / avg.Den < 70 && (double)fr.Num / fr.Den > 210 ? avg : fr;
-        }
-
-        /// <summary>video_duration_estimate.</summary>
-        private long EstimateDuration(Frame f)
-        {
-            long diff = _lastPts != FFConst.NoPts ? f.Pts - _lastPts : -1, codec = 0;
-            if (f.Duration > 0 && !TsUnreliable && !(f.Duration == 1 && diff > 2)) return f.Duration;
-            var rate = Decoder!.Par.FrameRate;
-            if (rate.Num != 0 && rate.Den != 0) codec = MathUtil.RescaleQ(f.RepeatPict + 2, (rate * new Rational(2, 1)).Invert(), In.TimeBase);
-            if (codec > 0 && TsUnreliable) return codec;
-            if (diff > 0) return diff;
-            if (f.Duration > 0) return f.Duration;
-            if (codec > 0) return codec;
-            if (In.AvgFrameRate.Num != 0 && In.AvgFrameRate.Den != 0 && MathUtil.RescaleQ(1, In.AvgFrameRate.Invert(), In.TimeBase) is > 0 and var d) return d;
-            return Math.Max(_lastDuration, 1);
-        }
-
-        public readonly AudioTimestamps Timestamps = new();
-        public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); Subtitles?.Dispose(); }
-    }
-
+    /// <summary>Returns the exit status. Errors that stop the run are thrown.</summary>
     public static int Run(ToolOptions o)
     {
         LavfiDemuxer.Register();
-        using var demux = FormatRegistry.Open(o.Input, o.InputFormat, o.InputOptions);
-        double muxDelay = o.OutputOptions.GetDouble("muxdelay", 0.7);
-        o.OutputOptions.TryAdd("max_delay", ((int)(muxDelay * 1_000_000)).ToString());
-        using var mux = FormatRegistry.CreateMuxer(o.Output, o.OutputFormat, o.OutputOptions);
-        var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
-        var tracks = SelectStreams(o, demux, muxInfo);
-        foreach (var t in tracks) // guess_input_channel_layout
-            if (t.In.Par is { CodecType: MediaType.Audio, ChannelLayout: { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } }) t.In.Par.ChannelLayout = ChannelLayout.Default(ch);
-        foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
-        if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
-        bool header = false;
-        MuxQueue? queue = null;
-        var clock = new InputClock(demux);
-        using var pkt = new Packet();
-        using var frame = new Frame();
-
-        void EnsureOutput(Track t, Frame? f)
+        if (o.Outputs.Count == 0)
         {
-            if (t.Out is not null) return;
-            CodecParameters par;
-            Rational tb;
-            if (t.CodecName == "copy")
+            Log.Error("At least one output file must be specified");
+            return 1;
+        }
+        var graphs = new List<FilterRunner>();
+        var inputs = new List<InputFile>();
+        var outputs = new List<OutputFile>();
+        try
+        {
+            foreach (var g in o.ComplexFilters) graphs.Add(new(g, false));
+            foreach (var i in o.Inputs) inputs.Add(new(o, i, inputs.Count));
+            foreach (var g in graphs) BindInputs(g, graphs, inputs);
+            foreach (var f in o.Outputs)
             {
-                par = StreamSetup.CopyParameters(t.In.Par);
-                tb = t.In.TimeBase;
-                if (t.In.SampleAspectRatio.Num != 0) par.SampleAspectRatio = t.In.SampleAspectRatio;
+                var file = new OutputFile(o, f, outputs.Count);
+                outputs.Add(file);
+                CreateStreams(file, graphs, inputs);
+                file.Open(inputs);
+            }
+            foreach (var g in graphs)
+                foreach (var x in g.Outputs)
+                    if (x.Target is null) throw FFmpegException.InvalidArgument($"Filter output '{x.Label ?? "unlabeled"}' of the complex filtergraph is not connected to anything");
+            foreach (var i in inputs)
+            {
+                i.CorrectStartTime();
+                i.Start();
+            }
+            try { Loop(graphs, inputs, outputs); }
+            catch (Exception e) when (Program.ExitCode(e) != 0)
+            {   // as in C, what was written before the error is completed
+                foreach (var f in outputs) try { f.Close(); } catch (Exception x) when (Program.ExitCode(x) != 0) { }
+                throw;
+            }
+            double rate = inputs.SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
+            Exception? failure = null;
+            foreach (var f in outputs)
+            {
+                try { f.Close(); }
+                catch (Exception e) when (Program.ExitCode(e) != 0)
+                {
+                    if (failure is not null || rate > o.MaxErrorRate) Log.Error(e.Message);
+                    failure ??= e;
+                }
+            }
+            if (rate > o.MaxErrorRate)
+            {
+                Log.Error(FormattableString.Invariant($"Decode error rate {rate:G6} exceeds maximum {o.MaxErrorRate:G6}"));
+                return ErrorRateExceeded;
+            }
+            return failure is null ? 0 : throw failure;
+        }
+        finally
+        {
+            foreach (var f in outputs) f.Dispose();
+            foreach (var g in graphs) g.Dispose();
+            foreach (var i in inputs) i.Dispose();
+        }
+    }
+
+    private static void Loop(List<FilterRunner> graphs, List<InputFile> inputs, List<OutputFile> outputs)
+    {
+        var sources = graphs.FindAll(static g => g.Inputs.Count == 0);
+        while (!outputs.TrueForAll(static f => f.Finished))
+        {
+            InputFile? file = null;
+            foreach (var i in inputs) if (!i.Finished && (file is null || i.Progress < file.Progress)) file = i;
+            FilterRunner? graph = null;
+            foreach (var g in sources) if (!g.Finished && (graph is null || g.Progress < graph.Progress)) graph = g;
+            if (graph is not null && (file is null || graph.Progress < file.Progress)) graph.Step();
+            else if (file is not null) file.Step();
+            else break;
+        }
+    }
+
+    // ----- complex graphs -----
+
+    private static FilterOutput? FindOutput(List<FilterRunner> graphs, FilterRunner? except, string? label)
+    {
+        foreach (var g in graphs)
+            if (g != except)
+                foreach (var x in g.Outputs)
+                    if (x.Target is null && (label is null || x.Label == label)) return x;
+        return null;
+    }
+
+    /// <summary>fg_complex_bind_input.</summary>
+    private static void BindInputs(FilterRunner g, List<FilterRunner> graphs, List<InputFile> inputs)
+    {
+        foreach (var i in g.Inputs)
+        {
+            if (FindOutput(graphs, g, i.Label) is { } source)
+            {
+                source.Target = i;
+                source.Sync = source.Type == MediaType.Video ? new() { Method = VideoSync.PassThrough } : null;
+                source.EncoderTimeBase = "filter";
+                i.Bound = true;
+                continue;
+            }
+            InputStream? ist = null;
+            if (i.Label is { } label)
+            {
+                var (file, spec) = SplitFileIndex(label);
+                if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid file index {file} in filtergraph description, label [{label}].");
+                var d = inputs[file].Demuxer;
+                var s = StreamSpecifier.Parse(spec);
+                ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d.Programs))
+                    ?? throw FFmpegException.InvalidArgument($"Stream specifier '{spec}' in filtergraph description matches no streams.");
             }
             else
             {
-                if (f is null && t.Converter is null) return; // never produced a frame
-                CodecId def = t.In.Par.CodecType != MediaType.Video ? muxInfo.AudioCodec : muxInfo.GuessVideoCodec?.Invoke(o.Output) is { } g and not CodecId.None ? g : muxInfo.VideoCodec;
-                var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
-                    ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.EncoderName = enc.Name;
-                if (t.Converter is null)
-                {
-                    t.Converter = FrameConverter.Create(o, enc, f!, t.In, t.Decoder!.Par);
-                    t.Converter.TimeBase = t.EncTimeBase = t.In.TimeBase;
-                    if (f!.IsVideo) return; // opened with the first filtered frame
-                }
-                else if (f is not null) t.Converter.UpdateVideoParameters(f);
-                par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase;
-                if (muxInfo.GlobalHeader) o.OutputOptions["flags"] = (o.OutputOptions.GetValueOrDefault("flags") ?? "") + "+global_header";
-                if (f?.IsVideo == true) TwoPass.ReadLog(o.OutputOptions, tracks.IndexOf(t));
-                t.Encoder = enc.Create(par, tb, o.OutputOptions);
-                t.Converter.FrameSize = t.Encoder.FrameSize;
-                par = t.Encoder.Par;
+                foreach (var f in inputs) ist ??= f.Streams.Find(x => x.Par.CodecType == i.Type && !x.Disabled && !x.Used);
+                if (ist is null) throw FFmpegException.InvalidArgument($"Cannot find an unused {i.Type.ToString().ToLowerInvariant()} input stream to feed the unlabeled input pad.");
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = par.SampleAspectRatio, AvgFrameRate = t.Converter is not null && par.CodecType == MediaType.Video ? t.Converter.OutputParameters.FrameRate : t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition,
-                Duration = t.In.Duration == FFConst.NoPts ? FFConst.NoPts : MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb),
-                Metadata = StreamSetup.StreamMetadata(t.In, t.CodecName == "copy" ? null : t.EncoderName) };
-        }
-
-        void TryHeader(bool force)
-        {
-            if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            StreamSetup.CopyGlobal(demux, mux, tracks.Exists(static t => t.Encoder is not null && t.In.Par.CodecType == MediaType.Audio), tracks.Exists(static t => t.Encoder is not null && t.In.Par.CodecType == MediaType.Video));
-            foreach (var kv in o.Metadata)
-            {
-                int eq = kv.IndexOf('=');
-                if (eq < 0) throw FFmpegException.InvalidArgument($"No '=' character in metadata string {kv}.");
-                if (eq + 1 < kv.Length) Meta.Set(mux.Metadata, kv[..eq], kv[(eq + 1)..]);
-                else Meta.Remove(mux.Metadata, kv[..eq]);
-            }
-            StreamSetup.Identify(mux);
-            foreach (var t in tracks)
-            {
-                if (t.Out is not { } src) continue;
-                var st = mux.AddStream(src.Par, src.TimeBase);
-                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
-                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata, src.Duration);
-                t.Out = st;
-            }
-            StreamSetup.SetDispositions(mux);
-            mux.WriteHeader();
-            queue = new MuxQueue(mux, s => tracks.Exists(t => t.Out == s && t.Encoder is null));
-            header = true;
-            // flush packets queued while waiting for the other streams, in dts order
-            while (true)
-            {
-                Track? best = null;
-                foreach (var t in tracks)
-                    if (t.Pending.TryPeek(out var p) && (best is null || MathUtil.CompareTs(p.Dts, p.TimeBase, best.Pending.Peek().Dts, best.Pending.Peek().TimeBase) < 0)) best = t;
-                if (best is null) break;
-                using var q = best.Pending.Dequeue();
-                WriteNow(best, q);
-            }
-        }
-
-        void WriteNow(Track t, Packet p)
-        {
-            p.StreamIndex = t.Out!.Index;
-            queue!.Write(p);
-        }
-
-        void Write(Track t, Packet p)
-        {
-            if (header) { WriteNow(t, p); return; }
-            var q = new Packet();
-            q.MoveFrom(p);
-            t.Pending.Enqueue(q);
-            TryHeader(false);
-        }
-
-        void DrainEncoder(Track t)
-        {
-            while (t.Encoder!.TryReceive(pkt))
-            {
-                pkt.TimeBase = t.EncTimeBase;
-                Write(t, pkt);
-                pkt.Unref();
-            }
-        }
-
-        void DrainDecoder(Track t)
-        {
-            while (t.Decoder!.TryReceive(frame))
-            {
-                if (frame.IsVideo)
-                {
-                    t.FixVideoTimestamp(frame);
-                    t.Video!.Process(frame);
-                }
-                if (t.Converter is null) EnsureOutput(t, frame);
-                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
-                t.Converter!.Send(frame, t.LastDuration);
-                DrainConverter(t);
-            }
-        }
-
-        void DrainConverter(Track t)
-        {
-            while (t.Converter!.TryReceive(frame))
-            {
-                if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
-                t.Frames++;
-                if (t.Encoder is null) EnsureOutput(t, frame);
-                t.Encoder!.Send(frame);
-                DrainEncoder(t);
-            }
-            frame.Unref();
-        }
-
-        bool AllDone() => tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames);
-
-        int errors = 0;
-        foreach (var t in tracks)
-        {
-            if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
-            if (t.In.Par.CodecType == MediaType.Subtitle)
-            {
-                t.Subtitles = new SubtitleTrack(o, t.In, muxInfo, t.CodecName);
-                t.Out = t.Subtitles.Out;
-                continue;
-            }
-            if (t.In.Par.CodecType == MediaType.Video) t.Video = new(t.In);
-            t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
-            t.Decoder.PacketTimeBase = t.In.TimeBase;
-            t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;
-        }
-        TryHeader(false);
-
-        while (ReadFrame(demux, pkt))
-        {
-            var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
-            if (t is null) { pkt.Unref(); continue; }
-            (t.Times ??= new(clock, t.In)).Process(pkt);
-            if (t.Subtitles is not null)
-            {
-                t.Subtitles.Process(pkt, false, p => Write(t, p));
-                pkt.Unref();
-                continue;
-            }
-            if (t.Decoder is null)
-            {
-                if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
-                pkt.Unref();
-                if (AllDone()) break;
-                continue;
-            }
-            if (t.TsUnreliable) pkt.Pts = pkt.Dts = FFConst.NoPts;
-            try { t.Decoder.Send(pkt); }
-            catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
-            pkt.Unref();
-            DrainDecoder(t);
-            if (AllDone()) break;
-        }
-        foreach (var t in tracks)
-        {
-            if (t.Subtitles is not null) t.Subtitles.Process(pkt, true, p => Write(t, p));
-            if (t.Decoder is null) continue;
-            try { t.Decoder.SendEof(); }
-            catch (FFmpegException e) { errors++; Log.Error($"Error while flushing stream #{t.In.Index}: {e.Message}"); }
-            DrainDecoder(t);
-            if (t.Converter is null) continue;
-            t.Converter.SendEof();
-            DrainConverter(t);
-            if (t.Encoder is null) EnsureOutput(t, null); // no filtered frames: initialise anyway
-            t.Encoder!.SendEof();
-            DrainEncoder(t);
-            if (t.In.Par.CodecType == MediaType.Video) TwoPass.WriteLog(o.OutputOptions, tracks.IndexOf(t), t.Encoder.StatsOut);
-        }
-        TryHeader(true);
-        queue?.Flush();
-        mux.WriteTrailer();
-        queue?.Dispose();
-        foreach (var t in tracks) t.Dispose();
-        if (errors > 0) Log.Warn($"{errors} decoding errors");
-        return 0;
-    }
-
-    /// <summary>An error while demuxing ends the input like the end of the file (input_thread).</summary>
-    private static bool ReadFrame(Demuxer demux, Packet pkt)
-    {
-        try { return demux.ReadFrame(pkt); }
-        catch (FFmpegException e)
-        {
-            Log.Error($"Error during demuxing: {e.Message}");
-            pkt.Unref();
-            return false;
+            ist.AddFilter(i);
         }
     }
 
-    /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>
-    private static List<Track> SelectStreams(ToolOptions o, Demuxer d, MuxerInfo mux)
+    private static (int File, string Spec) SplitFileIndex(string s)
     {
-        var list = new List<Track>();
-        void Add(MediaStream s)
-        {
-            string? codec = s.Par.CodecType switch { MediaType.Video => o.VideoCodec, MediaType.Audio => o.AudioCodec, MediaType.Subtitle => o.SubtitleCodec, _ => "copy" };
-            if (s.Par.CodecType == MediaType.Video && o.NoVideo || s.Par.CodecType == MediaType.Audio && o.NoAudio || s.Par.CodecType == MediaType.Subtitle && o.NoSubtitle) return;
-            if (codec == "copy" || s.Par.CodecType is MediaType.Video or MediaType.Audio or MediaType.Subtitle) list.Add(new(s) { CodecName = codec });
-        }
-        if (o.Maps.Count == 0)
-        {
-            var v = d.Streams.Where(static s => s.Par.CodecType == MediaType.Video).MaxBy(static s => (s.Disposition & Disposition.AttachedPic) != 0 ? 1 : (long)s.Par.Width * s.Par.Height + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
-            var a = d.Streams.Where(static s => s.Par.CodecType == MediaType.Audio).MaxBy(static s => s.Par.ChannelLayout.Channels + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
-            if (v is not null) Add(v);
-            if (a is not null) Add(a);
-            if (SubtitleTrack.SelectDefault(d, mux, o.SubtitleCodecSet) is { } sub) Add(sub);
-            return list;
-        }
-        foreach (var m in o.Maps)
-        {
-            var parts = m.TrimEnd('?').Split(':');
-            IEnumerable<MediaStream> q = d.Streams;
-            int i = int.TryParse(parts[0], out _) ? 1 : 0;
-            if (parts.Length > i && parts[i] is "v" or "a" or "s" or "d")
+        int n = 0;
+        while (n < s.Length && char.IsAsciiDigit(s[n])) n++;
+        if (n == 0 || !int.TryParse(s.AsSpan(0, n), out int file)) return (s.StartsWith('-') ? -1 : 0, s);
+        return (file, n < s.Length && s[n] == ':' ? s[(n + 1)..] : s[n..]);
+    }
+
+    // ----- mapping -----
+
+    /// <summary>create_streams.</summary>
+    private static void CreateStreams(OutputFile file, List<FilterRunner> graphs, List<InputFile> inputs)
+    {
+        var o = file.Options;
+        bool video = !o.Flag("vn"), audio = !o.Flag("an"), subtitle = !o.Flag("sn");
+        var maps = ParseMaps(o, inputs);
+        foreach (var g in graphs)
+            foreach (var x in g.Outputs)
             {
-                var type = parts[i] switch { "v" => MediaType.Video, "a" => MediaType.Audio, "s" => MediaType.Subtitle, _ => MediaType.Data };
-                q = q.Where(s => s.Par.CodecType == type);
-                i++;
+                if (x.Label is not null || x.Target is not null) continue;
+                if (x.Type == MediaType.Video) video = false; else audio = false;
+                _ = new OutputStream(file, x.Type, null, x);
             }
-            if (parts.Length > i) q = q.Skip(int.Parse(parts[i])).Take(1);
-            foreach (var s in q) Add(s);
+        if (maps is null)
+        {
+            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs) is { } v) _ = new OutputStream(file, MediaType.Video, v, null);
+            if (audio && file.DefaultCodec(MediaType.Audio) != CodecId.None && BestAudio(inputs) is { } a) _ = new OutputStream(file, MediaType.Audio, a, null);
+            if (subtitle && FirstSubtitle(file, inputs) is { } s) _ = new OutputStream(file, MediaType.Subtitle, s, null);
+            return;
         }
-        return list;
+        foreach (var (label, ist) in maps)
+        {
+            if (label is not null)
+            {
+                var x = FindOutput(graphs, null, label) ?? throw FFmpegException.InvalidArgument($"Output with label '{label}' does not exist in any defined filter graph, or was already used elsewhere.");
+                _ = new OutputStream(file, x.Type, null, x);
+                continue;
+            }
+            var type = ist!.Par.CodecType;
+            if (type switch { MediaType.Subtitle => o.Flag("sn"), MediaType.Audio => o.Flag("an"), MediaType.Video => o.Flag("vn"), MediaType.Data => o.Flag("dn"), _ => false }) continue;
+            if (type == MediaType.Unknown && !file.Global.CopyUnknown)
+            {
+                string message = $"Cannot map stream #{ist.File.Index}:{ist.St.Index} - unsupported type.";
+                if (!file.Global.IgnoreUnknown) throw FFmpegException.InvalidArgument(message + " Use -ignore_unknown to ignore such streams, or -copy_unknown to copy them.");
+                Log.Warn(message);
+                continue;
+            }
+            _ = new OutputStream(file, type, ist, null);
+        }
+    }
+
+    /// <summary>opt_map: null when no -map option named a stream.</summary>
+    private static List<(string? Label, InputStream? Stream)>? ParseMaps(FileOptions o, List<InputFile> inputs)
+    {
+        var list = new List<(string? Label, InputStream? Stream)>();
+        bool named = false;
+        foreach (var m in o.All("map"))
+        {
+            string s = m.Value;
+            bool negative = s.StartsWith('-');
+            if (negative) s = s[1..];
+            if (s.StartsWith('['))
+            {
+                int end = s.IndexOf(']');
+                list.Add(end > 1 ? (s[1..end], null) : throw FFmpegException.InvalidArgument($"Invalid output link label: {s}."));
+                named = true;
+                continue;
+            }
+            var (file, rest) = SplitFileIndex(s);
+            if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid input file index: {file}.");
+            var spec = StreamSpecifier.Parse(rest, true);
+            if (spec.Rest is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {spec.Rest}");
+            var d = inputs[file].Demuxer;
+            var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d.Programs));
+            if (negative)
+            {
+                bool any = list.Count > 0;
+                list.RemoveAll(x => x.Stream is not null && matches.Contains(x.Stream));
+                if (!any && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
+                continue;
+            }
+            int count = list.Count;
+            foreach (var x in matches) if (!x.Disabled) list.Add((null, x));
+            if (list.Count == count && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches {(matches.Count > 0 ? "disabled" : "no")} streams. To ignore this, add a trailing '?' to the map.");
+            named |= list.Count > count;
+        }
+        return named ? list : null;
+    }
+
+    /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>
+    private static InputStream? BestVideo(List<InputFile> inputs) => Best(inputs, MediaType.Video, x =>
+    {
+        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return 0;
+        if ((x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
+        return x.St.Par.Width * (long)x.St.Par.Height;
+    });
+
+    /// <summary>map_auto_audio: the most channels.</summary>
+    private static InputStream? BestAudio(List<InputFile> inputs) => Best(inputs, MediaType.Audio, static x => x.St.Par.ChannelLayout.Channels);
+
+    private static InputStream? Best(List<InputFile> inputs, MediaType type, Func<InputStream, long> score)
+    {
+        const long DefaultBonus = 5_000_000;
+        InputStream? best = null;
+        long bestScore = 0;
+        foreach (var f in inputs)
+        {
+            InputStream? fileBest = null;
+            long fileScore = 0, plain = 0;
+            foreach (var s in f.Streams)
+            {
+                if (s.Disabled || s.St.Par.CodecType != type) continue;
+                bool apic = type == MediaType.Video && (s.St.Disposition & Disposition.AttachedPic) != 0;
+                long n = score(s), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
+                if (total > fileScore) (fileBest, fileScore, plain) = (s, total, n);
+            }
+            if (fileBest is not null && plain > bestScore) (best, bestScore) = (fileBest, plain);
+        }
+        return best;
+    }
+
+    /// <summary>map_auto_subtitle: the first one that the default codec of the format can represent, or any if a codec was given.</summary>
+    private static InputStream? FirstSubtitle(OutputFile file, List<InputFile> inputs)
+    {
+        const CodecProps Kinds = CodecProps.TextSub | CodecProps.BitmapSub;
+        bool chosen = file.Options.All("c").Any(static c => c.Spec == "s");
+        var id = file.DefaultCodec(MediaType.Subtitle);
+        if (!chosen && SubtitleRegistry.FindEncoder(id) is null) return null;
+        var output = CodecDescriptors.TryGet(id);
+        foreach (var f in inputs)
+            foreach (var s in f.Streams)
+            {
+                if (s.Disabled || s.St.Par.CodecType != MediaType.Subtitle) continue;
+                var input = CodecDescriptors.TryGet(s.St.Par.CodecId);
+                if (chosen || input is not null && output is not null && ((input.Props & output.Props & Kinds) != 0 || input.Props == 0 || output.Props == 0)) return s;
+            }
+        return null;
     }
 }

@@ -89,14 +89,12 @@ public static class Id3
 
     private static void SetNew(Dictionary<string, string> d, string key, string value) => d.TryAdd(key, value);
 
+    /// <summary>ff_metadata_conv; the order stays. Of entries that get the same name only the first is kept (C keeps all, av_dict_get returns the first).</summary>
     private static void Convert(Dictionary<string, string> d)
     {
-        foreach (var key in d.Keys.ToArray())
-            if (s_names.TryGetValue(key, out var name) && name != key)
-            {
-                d[name] = d[key];
-                d.Remove(key);
-            }
+        var all = d.ToArray();
+        d.Clear();
+        foreach (var (k, v) in all) d.TryAdd(s_names.GetValueOrDefault(k, k), v);
     }
 
     /// <summary>
@@ -408,8 +406,8 @@ public static class Id3
             foreach (var k in (string[])[a, b])
                 if (m.TryGetValue(k, out var v) && v.Length == 4 && v.All(char.IsAsciiDigit))
                 {
-                    m.Remove(a);
-                    m.Remove(b);
+                    Meta.Remove(m, a);
+                    Meta.Remove(m, b);
                     return v;
                 }
             return null;
@@ -420,7 +418,7 @@ public static class Id3
             date += $"-{md[2..]}-{md[..2]}";
             if (Take("TIME", "TIM") is { } t) date += $" {t[..2]}:{t[2..]}";
         }
-        m["date"] = date;
+        Meta.Set(m, "date", date);
     }
 
     /// <summary>ff_id3v1_read: reads the 128 byte trailer; the position is restored.</summary>

@@ -56,11 +56,12 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         public int LastSize;
         public SlConfig Sl;
         /// <summary>One byte side data, reused while the stream id stays the same.</summary>
-        public byte[] StreamIdData = [];
+        public SideData? StreamIdData;
     }
 
     private readonly Filter?[] _pids = new Filter?[MaxPid];
-    private int _rawSize = PacketSize, _currentPid;
+    private int _rawSize = PacketSize, _currentPid, _transportId;
+    public override (string Name, string Value)[] ExportedOptions => [("ts_id", _transportId.ToString()), ("ts_packetsize", _rawSize.ToString())];
     private long _pos47, _lastPos;
     private bool _autoGuess, _noHeader;
     private bool _fixTeletext, _skipChanges, _skipClear, _skipUnknownPmt, _mergePmt, _scanAllPmts;
@@ -69,7 +70,7 @@ internal sealed partial class MpegTsDemuxer : Demuxer
     /// <summary>The packet to fill; null while reading the header.</summary>
     private Packet? _pkt;
 
-    public override DemuxerFlags Flags => (_noHeader ? DemuxerFlags.NoHeader : 0) | DemuxerFlags.PreferCodecFrameRate | DemuxerFlags.TsDiscont;
+    public override DemuxerFlags Flags => (_noHeader ? DemuxerFlags.NoHeader : 0) | DemuxerFlags.PreferCodecFrameRate | DemuxerFlags.TsDiscont | DemuxerFlags.ShowIds;
     protected override bool HasReadTimestamp => true;
 
     // ---------------------------------------------------------------- probing
@@ -365,8 +366,8 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         pkt.MoveFrom(pes.Buffer);
         pkt.StreamIndex = (pes.SubStream is { } sub && pes.StreamType == 0x83 && pes.ExtendedStreamId == 0x76 ? sub : pes.Stream!).Index;
         (pkt.Pts, pkt.Dts, pkt.Position, pkt.Flags) = (pes.Pts, pes.Dts, pes.Position, pes.Flags);
-        if (pes.StreamIdData.Length == 0 || pes.StreamIdData[0] != pes.StreamId) pes.StreamIdData = [pes.StreamId];
-        pkt.SetSideData(PacketSideDataType.MpegtsStreamId, pes.StreamIdData);
+        if (pes.StreamIdData is null || pes.StreamIdData.Data[0] != pes.StreamId) pes.StreamIdData = new(PacketSideDataType.MpegtsStreamId, [pes.StreamId]);
+        pkt.SetSideData(pes.StreamIdData);
         ResetPacket(pes);
         _stop = Stop.Packet;
     }

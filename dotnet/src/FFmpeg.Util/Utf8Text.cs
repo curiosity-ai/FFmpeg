@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Unicode;
 
-namespace FFmpeg.Format;
+namespace FFmpeg.Util;
 
 /// <summary>UTF-8 text that may hold invalid bytes, as the C strings of the metadata do. Such a byte b becomes the lone surrogate 0xDC00 + b, so copying keeps it.</summary>
 public static class Utf8Text

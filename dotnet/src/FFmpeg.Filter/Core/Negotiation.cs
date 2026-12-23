@@ -63,7 +63,7 @@ public static class FormatLists
     private static int[]? s_all;
     /// <summary>All software pixel formats in table order.</summary>
     public static int[] AllPixelFormats => s_all ??= [.. Enumerable.Range(0, 1024).Where(static i => PixelFormats.TryGet((PixelFormat)i) is { } d && !d.Has(PixFmtFlags.HwAccel))];
-    public static readonly int[] AllSampleFormats = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    public static readonly int[] AllSampleFormats = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     public static readonly int[] AllColorSpaces = [2, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
     public static readonly int[] AllColorRanges = [0, 1, 2];
     public static readonly int[] AllChromaLocations = [0, 1, 2, 3, 4, 5, 6];
