@@ -7,12 +7,12 @@ namespace FFmpeg.Format;
 public static class ExtractExtradata
 {
     public static bool Supports(CodecId id) => id is CodecId.Av1 or CodecId.Avs2 or CodecId.Avs3 or CodecId.Cavs or CodecId.H264 or CodecId.Hevc or
-        CodecId.Mpeg1video or CodecId.Mpeg2video or CodecId.Mpeg4 or CodecId.Vc1;
+        CodecId.Mpeg1video or CodecId.Mpeg2video or CodecId.Mpeg4 or CodecId.Vc1 or CodecId.Vvc;
 
     /// <summary>The extradata, or null when the packet has none.</summary>
     public static byte[]? Extract(CodecId id, ReadOnlySpan<byte> d) => id switch
     {
-        CodecId.H264 or CodecId.Hevc => H2645(id, d),
+        CodecId.H264 or CodecId.Hevc or CodecId.Vvc => H2645(id, d),
         CodecId.Mpeg1video or CodecId.Mpeg2video => Mpeg12(d),
         CodecId.Mpeg4 or CodecId.Cavs or CodecId.Avs2 or CodecId.Avs3 => Mpeg4(d),
         CodecId.Vc1 => Vc1(d),
@@ -77,7 +77,7 @@ public static class ExtractExtradata
     internal static byte[]? Remove(CodecId id, ReadOnlySpan<byte> d, MemoryStream rest)
     {
         rest.SetLength(0);
-        if (id is CodecId.H264 or CodecId.Hevc) return H2645(id, d, rest);
+        if (id is CodecId.H264 or CodecId.Hevc or CodecId.Vvc) return H2645(id, d, rest);
         var e = Extract(id, d);
         if (e is not null) rest.Write(d[e.Length..]);
         return e;
@@ -85,7 +85,7 @@ public static class ExtractExtradata
 
     private static byte[]? H2645(CodecId id, ReadOnlySpan<byte> d, MemoryStream? others = null)
     {
-        bool hevc = id == CodecId.Hevc, sps = false, vps = false;
+        bool hevc = id == CodecId.Hevc, vvc = id == CodecId.Vvc, sps = false, vps = false;
         MemoryStream? o = null;
         int p = 0;
         while (d.Length - p >= 4)
@@ -110,18 +110,20 @@ public static class ExtractExtradata
             }
             var nal = rest[..len];
             p += len;
-            if (nal.Length < (hevc ? 2 : 1) || (nal[0] & 0x80) != 0) continue;
-            int type = hevc ? nal[0] >> 1 & 0x3F : nal[0] & 0x1F;
+            if (nal.Length < (hevc || vvc ? 2 : 1) || (nal[0] & 0x80) != 0) continue;
+            int type = vvc ? nal[1] >> 3 : hevc ? nal[0] >> 1 & 0x3F : nal[0] & 0x1F;
+            if (vvc && ((nal[1] & 7) == 0 || type is >= 7 and <= 11 && (nal[1] & 7) != 1)) continue;
             if (hevc && ((nal[0] & 1) << 5 | nal[1] >> 3) == 63) continue;
-            if (hevc ? type is not (32 or 33 or 34) : type is not (7 or 8))
+            if (vvc ? type is not (14 or 15 or 16) : hevc ? type is not (32 or 33 or 34) : type is not (7 or 8))
             {
                 if (others is null) continue;
                 if (others.Length == 0) others.WriteByte(0);
+                else if (vvc && type is >= 12 and <= 18) others.WriteByte(0);
                 others.Write([0, 0, 1]);
                 others.Write(nal);
                 continue;
             }
-            if (type == (hevc ? 33 : 7)) sps = true;
+            if (type == (vvc ? 15 : hevc ? 33 : 7)) sps = true;
             if (hevc && type == 32) vps = true;
             o ??= new();
             o.Write([0, 0, 0, 1]);

@@ -47,12 +47,14 @@ internal sealed class VvcToAnnexBFilter : PacketFilter
 
     public override CodecParameters? OutputParameters { get; }
 
-    public VvcToAnnexBFilter(CodecParameters par)
+    /// <param name="automatic">Inserted by a muxer, which keeps the original parameters then (as in C).</param>
+    public VvcToAnnexBFilter(CodecParameters par, bool automatic = false)
     {
         var e = par.ExtraData;
         if (e.Length < 23 || e is [0, 0, 1, ..] or [0, 0, 0, 1, ..]) return;
         _lengthSize = (e[0] >> 1 & 3) + 1;
         _headers = ParseExtradata(e);
+        if (automatic) return;
         var o = par.Clone();
         o.ExtraData = _headers;
         OutputParameters = o;

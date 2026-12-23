@@ -71,12 +71,17 @@ internal sealed class VvcDecoder : Decoder
     private int _nbSlices, _temporalId, _pocTid0, _dspDepth;
     private bool _eos = true;
     private Frame? _output;
+    // C decodes up to this many pictures at the same time and outputs their frames that much later: the frames then have
+    // the decoding timestamp of a later packet, which decides the output timestamps of streams with bad timestamps.
+    private readonly int _delay;
+    private readonly Queue<Frame?> _delayed = new();
     private (int, int) _codedSize;
     public override (int Width, int Height) CodedSize => _codedSize;
 
     public VvcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _pkt = new(_cbs);
+        _delay = options.TryGetValue("flags", out var f0) && f0.Contains("low_delay") ? 1 : Math.Min(Environment.ProcessorCount, 16);
         _s = new() { AllocFrame = AllocFrame, GdrRecoveryPointPoc = INV_POC };
         _s.OutputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
             (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall")) ? 1 : 0;
@@ -94,6 +99,7 @@ internal sealed class VvcDecoder : Decoder
 
     protected override void ResetState()
     {
+        DropDelayed();
         _sei.Reset();
         VvcFlushDpb(_fc);
         _ps.SpsIdUsed = 0;
@@ -105,6 +111,7 @@ internal sealed class VvcDecoder : Decoder
     {
         if (disposing)
         {
+            DropDelayed();
             VvcFlushDpb(_fc);
             _pkt.Dispose();
         }
@@ -112,6 +119,12 @@ internal sealed class VvcDecoder : Decoder
     }
 
     // ------------------------------------------------------------------ output
+
+    private void DropDelayed()
+    {
+        while (_delayed.TryDequeue(out var f))
+            if (f is not null) Recycle(f);
+    }
 
     private void Emit(Frame o)
     {
@@ -156,6 +169,8 @@ internal sealed class VvcDecoder : Decoder
     protected override void Drain()
     {
         _packet = null;
+        while (_delayed.TryDequeue(out var f))
+            if (f is not null) Emit(f);
         while (OutputFrame(false, true) is { } o) Emit(o);
     }
 
@@ -513,14 +528,12 @@ internal sealed class VvcDecoder : Decoder
             DecodeUnits(packet);
             if (_fc.Ref is null) return;
             RunFrame();
-            if (_output is null) return;
-            var o = _output;
+            _delayed.Enqueue(_output);
             _output = null;
-            Emit(o);
+            if (_delayed.Count >= _delay && _delayed.Dequeue() is { } o) Emit(o);
         }
         catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException or NullReferenceException or OverflowException)
         {
-            Console.Error.WriteLine(e); //DBG
             throw FFmpegException.InvalidData("damaged frame");
         }
         finally
