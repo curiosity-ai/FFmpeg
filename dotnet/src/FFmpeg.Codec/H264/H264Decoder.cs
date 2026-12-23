@@ -33,7 +33,9 @@ internal sealed partial class H264Decoder : Decoder
     public bool ExplicitRefMarking, MmcoReset;
     public H264Poc Poc;
 
-    public int HasBFrames;
+    /// <summary>avctx->has_b_frames.</summary>
+    public int HasBFrames { get => Par.VideoDelay; private set => Par.VideoDelay = value; }
+    public override int NumReorderFrames => Ps.Sps?.NumReorderFrames ?? -1;
     private readonly int _hasBFramesFromCaller;
     private int _widthFromCaller, _heightFromCaller;
     private int _codedWidth, _codedHeight;
@@ -89,7 +91,7 @@ internal sealed partial class H264Decoder : Decoder
         Er = new(this);
         _widthFromCaller = Par.Width;
         _heightFromCaller = Par.Height;
-        HasBFrames = _hasBFramesFromCaller = Par.VideoDelay;
+        _hasBFramesFromCaller = Par.VideoDelay;
         Par.PixelFormat = PixelFormat.None;
         Poc.PrevPocMsb = 1 << 16;
         Poc.PrevFrameNum = -1;
