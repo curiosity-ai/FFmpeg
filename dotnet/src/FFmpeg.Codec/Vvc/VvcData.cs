@@ -1343,6 +1343,7 @@ internal sealed partial class VVCLocalContextAlf
     public readonly byte[] BufferLuma = new byte[55296];
     public readonly byte[] BufferChroma = new byte[55296];
     public readonly int[] GradientTmp = new int[17424];
+    public readonly int[] ClassIdx = new int[1024], TransposeIdx = new int[1024];
     public readonly short[] CoeffTmp = new short[12288];
     public readonly short[] ClipTmp = new short[24576];
 }

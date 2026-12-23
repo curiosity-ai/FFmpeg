@@ -1950,8 +1950,11 @@ internal static partial class Vvc
             i = 0;
         }
 
-        (hmvp + i).CopyFrom(hmvp + (i + 1), numHmvp[0] - i);
-        hmvp[numHmvp[0]++] = mvf[0];
+        // element by element: overlapping blocks take a slow path of memmove
+        var list = hmvp.Span(numHmvp[0] + 1);
+        for (; i + 1 < list.Length; i++) list[i] = list[i + 1];
+        list[^1] = mvf[0];
+        numHmvp[0]++;
     }
 
     internal static int CompareL0Mv(HPtr<MvField> n, HPtr<MvField> o)

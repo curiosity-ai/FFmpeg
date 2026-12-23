@@ -804,6 +804,11 @@ internal sealed partial class VvcDsp<P>
         Pix<P> dst = new Pix<P>(_dst);
         Pix<P> src = new Pix<P>(_src);
         Span<int> offsetTable = stackalloc int[32];
+        if (Simd256)
+        {
+            SaoBandAvx2(_dst.A!, _dst.O, strideDst, _src.A!, _src.O, strideSrc, saoOffsetVal.Span(5), saoLeftClass, width, height);
+            return;
+        }
         int k, y, x;
         int shift  = P.Depth - 5;
 
@@ -830,6 +835,11 @@ internal sealed partial class VvcDsp<P>
         ReadOnlySpan<byte> edgeIdx = [1, 2, 0, 3, 4];
         Span<int> offsets = stackalloc int[5];
         for (int i = 0; i < 5; i++) offsets[i] = saoOffsetVal[edgeIdx[i]];
+        if (Simd256)
+        {
+            SaoEdgeAvx2(_dst.A!, _dst.O, strideDst << P.Size - 1, _src.A!, _src.O, StrideBytes, step * P.Size, offsets, width, height);
+            return;
+        }
         for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < width; x++)

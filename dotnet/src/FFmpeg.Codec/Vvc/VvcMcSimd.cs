@@ -31,6 +31,8 @@ internal sealed partial class VvcDsp<P>
     private static void Store(short[] a, int i, Vector256<short> v, int n)
     {
         if (n >= 16) v.CopyTo(new Span<short>(a, i, 16));
+        else if (n == 8) v.GetLower().CopyTo(new Span<short>(a, i, 8));
+        else if (n == 4) v.GetLower().GetLower().CopyTo(new Span<short>(a, i, 4));
         else StorePart(new Span<short>(a, i, n), v);
     }
 
@@ -412,6 +414,20 @@ internal sealed partial class VvcDsp<P>
         var s = new ReadOnlySpan<short>(t, o, 5 * 32 + 8);
         var v = Vector128.Create(s) + Vector128.Create(s[32..]) + Vector128.Create(s[64..]) + Vector128.Create(s[96..]) + Vector128.Create(s[128..]) + Vector128.Create(s[160..]);
         return Vector128.Sum(Sse2.MultiplyAddAdjacent(v, ones));
+    }
+
+    // ------------------------------------------------------------------ PROF
+
+    /// <summary>One refined row of 4 samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> ProfRow(short[] a, int o, HPtr<short> diffX, HPtr<short> diffY, int i)
+    {
+        var gh = (Low4(a, o + 1) >> 6) - (Low4(a, o - 1) >> 6);
+        var gv = (Low4(a, o + S) >> 6) - (Low4(a, o - S) >> 6);
+        var d = Sse2.UnpackLow(Low4(diffX.A!, diffX.O + i), Low4(diffY.A!, diffY.O + i));
+        var limit = Vector128.Create(1 << Math.Max(13, P.Depth + 1));
+        var r = Vector128.Min(Vector128.Max(Sse2.MultiplyAddAdjacent(Sse2.UnpackLow(gh, gv), d), -limit), limit - Vector128<int>.One);
+        return r + Sse41.ConvertToVector128Int32(Low4(a, o));
     }
 
     // ------------------------------------------------------------------ DMVR

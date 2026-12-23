@@ -975,22 +975,22 @@ internal static partial class Vvc
         AlfFillBorderV(dst2, dstStride, src2, dst2 + -((1 << ps)), borderPixels, height, ps, edges, edges[2]);
     }
 
+    private static readonly byte[] s_fixedClipSet = new byte[300];
+
     internal static void AlfGetCoeffAndClip(VvcLocal lc, HPtr<short> coeff, HPtr<short> clip, HPtr<byte> src, int srcStride, int width, int height, int vbPos, AlfParams alf)
     {
         VvcFrameCtx fc = lc.Fc;
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
-        Span<byte> fixedClipSet = stackalloc byte[300];
         HPtr<short> coeffSet = default;
         scoped Ptr<byte> clipIdxSet = default;
         HPtr<byte> classToFilt = default;
         int size = width * height / ALF_BLOCK_SIZE / ALF_BLOCK_SIZE;
-        Span<int> classIdx = stackalloc int[1024];
-        Span<int> transposeIdx = stackalloc int[1024];
+        int[] classIdx = lc.Alf.ClassIdx, transposeIdx = lc.Alf.TransposeIdx;
 
         if (alf.CtbFiltSetIdxY < 16)
         {
             coeffSet = VvcAlfFixFiltCoeff.H();
-            clipIdxSet = fixedClipSet.P();
+            clipIdxSet = s_fixedClipSet;
             classToFilt = VvcAlfClassToFiltMap.H(alf.CtbFiltSetIdxY * 25);
         }
         else
@@ -1001,8 +1001,8 @@ internal static partial class Vvc
             clipIdxSet = aps.LumaClipIdx.H();
             classToFilt = VvcAlfApsClassToFiltMap.H();
         }
-        fc.Vvcdsp.Alf.Classify(classIdx.P(), transposeIdx.P(), src, srcStride, width, height, vbPos, lc.Alf.GradientTmp.H());
-        fc.Vvcdsp.Alf.ReconCoeffAndClip(coeff, clip, classIdx.P(), transposeIdx.P(), size, coeffSet, clipIdxSet, classToFilt);
+        fc.Vvcdsp.Alf.Classify(classIdx, transposeIdx, src, srcStride, width, height, vbPos, lc.Alf.GradientTmp.H());
+        fc.Vvcdsp.Alf.ReconCoeffAndClip(coeff, clip, classIdx, transposeIdx, size, coeffSet, clipIdxSet, classToFilt);
     }
 
     internal static void AlfFilterLuma(VvcLocal lc, HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int x0, int y0, int width, int height, int vbPos, AlfParams alf)

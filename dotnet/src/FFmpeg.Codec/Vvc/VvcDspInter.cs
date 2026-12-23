@@ -1,5 +1,6 @@
 // Port of libavcodec/vvc/inter_template.c and h26x/h2656_inter_template.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.Vvc.Vvc;
@@ -273,6 +274,15 @@ internal sealed partial class VvcDsp<P>
 
     internal override void ApplyProf(HPtr<short> _dst, HPtr<short> src, HPtr<short> diffX, HPtr<short> diffY)
     {
+        if (Simd256)
+        {
+            for (int y = 0; y < 4; y++)
+            {
+                var v = ProfRow(src.A!, src.O + y * S, diffX, diffY, 4 * y);
+                Vector128.Narrow(v, v).GetLower().CopyTo(new Span<short>(_dst.A!, _dst.O + y * S, 4));
+            }
+            return;
+        }
         Span<int> r = stackalloc int[16];
         Prof(r, new Tmp<P>(src), diffX, diffY);
         var dst = new Tmp<P>(_dst);
@@ -281,6 +291,15 @@ internal sealed partial class VvcDsp<P>
 
     internal override void ApplyProfUni(HPtr<byte> _dst, int dstStride, HPtr<short> src, HPtr<short> diffX, HPtr<short> diffY)
     {
+        if (Simd256)
+        {
+            for (int y = 0; y < 4; y++)
+            {
+                var v = ProfRow(src.A!, src.O + y * S, diffX, diffY, 4 * y);
+                P.Store4(_dst.A!, _dst.O + y * dstStride, (v + Vector128.Create(1 << (13 - P.Depth))) >> (14 - P.Depth));
+            }
+            return;
+        }
         Span<int> r = stackalloc int[16];
         Prof(r, new Tmp<P>(src), diffX, diffY);
         var dst = new Pix<P>(_dst);
@@ -291,6 +310,14 @@ internal sealed partial class VvcDsp<P>
 
     internal override void ApplyProfUniW(HPtr<byte> _dst, int dstStride, HPtr<short> src, HPtr<short> diffX, HPtr<short> diffY, int denom, int wx, int ox)
     {
+        if (Simd256)
+        {
+            int sh = denom + 14 - P.Depth;
+            Vector128<int> w = Vector128.Create(wx), add = Vector128.Create(1 << (sh - 1)), o = Vector128.Create(ox << (P.Depth - 8));
+            for (int y = 0; y < 4; y++)
+                P.Store4(_dst.A!, _dst.O + y * dstStride, ((ProfRow(src.A!, src.O + y * S, diffX, diffY, 4 * y) * w + add) >> sh) + o);
+            return;
+        }
         Span<int> r = stackalloc int[16];
         Prof(r, new Tmp<P>(src), diffX, diffY);
         var dst = new Pix<P>(_dst);

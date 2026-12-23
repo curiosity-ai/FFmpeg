@@ -247,4 +247,39 @@ internal sealed partial class VvcDsp<P>
             Ssse3.Shuffle(clipBytes, Sse2.UnpackHigh(k, k1)).AsInt16().GetLower().CopyTo(o[8..]);
         }
     }
+
+    // ------------------------------------------------------------------ SAO
+
+    /// <summary>Adds the element of a table with 5 entries that <paramref name="idx"/> selects.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> SaoAdd(Vector256<short> v, Vector256<short> idx, Vector256<byte> table) =>
+        v + Avx2.Shuffle(table, (idx * Vector256.Create((short)0x0202) + Vector256.Create((short)0x0100)).AsByte()).AsInt16();
+
+    private static void SaoEdgeAvx2(byte[] d, int o, int stride, byte[] s, int so, int sStride, int step, ReadOnlySpan<int> offsets, int w, int h)
+    {
+        var t = Vector128.Create((short)offsets[0], (short)offsets[1], (short)offsets[2], (short)offsets[3], (short)offsets[4], 0, 0, 0).AsByte();
+        var table = Vector256.Create(t, t);
+        var two = Vector256.Create((short)2);
+        for (int y = 0; y < h; y++, o += stride, so += sStride)
+            for (int x = 0; x < w; x += 16)
+            {
+                int p = so + x * P.Size;
+                Vector256<short> c = Load(s, p), a = Load(s, p - step), b = Load(s, p + step);
+                var idx = two + Avx2.CompareGreaterThan(a, c) - Avx2.CompareGreaterThan(c, a) + Avx2.CompareGreaterThan(b, c) - Avx2.CompareGreaterThan(c, b);
+                StoreClipped(d, o + x * P.Size, SaoAdd(c, idx, table), w - x);
+            }
+    }
+
+    private static void SaoBandAvx2(byte[] d, int o, int stride, byte[] s, int so, int sStride, ReadOnlySpan<short> offsets, int left, int w, int h)
+    {
+        var t = Vector128.Create(offsets[1], offsets[2], offsets[3], offsets[4], 0, 0, 0, 0).AsByte();
+        var table = Vector256.Create(t, t);
+        Vector256<short> first = Vector256.Create((short)left), mask = Vector256.Create((short)31), four = Vector256.Create((short)4);
+        for (int y = 0; y < h; y++, o += stride, so += sStride)
+            for (int x = 0; x < w; x += 16)
+            {
+                var v = Load(s, so + x * P.Size);
+                StoreClipped(d, o + x * P.Size, SaoAdd(v, Vector256.Min((v >> (P.Depth - 5)) - first & mask, four), table), w - x);
+            }
+    }
 }

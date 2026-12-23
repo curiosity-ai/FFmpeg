@@ -39,6 +39,7 @@ internal sealed class PaletteSet
 
 internal sealed partial class VvcLocal
 {
+    public readonly byte[] ScaleTmp = new byte[4096];
     public readonly VvcPool<CodingUnit> CuPool = new();
     public readonly VvcPool<TransformUnit> TuPool = new();
     public readonly VvcPool<PaletteSet> PalettePool = new();

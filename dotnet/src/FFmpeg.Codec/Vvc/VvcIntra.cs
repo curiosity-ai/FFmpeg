@@ -375,10 +375,9 @@ internal static partial class Vvc
 
     internal static void Dequant(VvcLocal lc, TransformUnit tu, TransformBlock tb)
     {
-        Span<byte> tmp = stackalloc byte[4096];
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
         VvcSps sps = lc.Fc.Ps.Sps;
-        Ptr<byte> scaleM = DeriveScaleM(lc, tb, tmp.P());
+        Ptr<byte> scaleM = DeriveScaleM(lc, tb, lc.ScaleTmp.P());
         int scale = 0;
 
         DeriveQp(lc, tu, tb);
