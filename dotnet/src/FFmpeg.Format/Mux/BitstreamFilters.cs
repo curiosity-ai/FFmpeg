@@ -37,9 +37,10 @@ public static class BitstreamFilters
             "aac_adtstoasc" when par.CodecId == CodecId.Aac => new AdtsToAscFilter(par),
             "h264_mp4toannexb" when par.CodecId == CodecId.H264 => new H264ToAnnexBFilter(par),
             "hevc_mp4toannexb" when par.CodecId == CodecId.Hevc => new HevcToAnnexBFilter(par),
+            "vvc_mp4toannexb" when par.CodecId == CodecId.Vvc => new MoreVideo.VvcToAnnexBFilter(par),
             "vp9_superframe" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeFilter(),
             "vp9_superframe_split" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeSplitFilter(),
-            "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vp9_superframe" or "vp9_superframe_split" =>
+            "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "vp9_superframe" or "vp9_superframe_split" =>
                 throw FFmpegException.InvalidArgument($"Codec '{CodecDescriptors.GetName(par.CodecId)}' ({(int)par.CodecId}) is not supported by the bitstream filter '{name}'."),
             _ => throw new FFmpegException(ErrorCode.FilterNotFound, $"Unknown bitstream filter '{name}'"),
         };
