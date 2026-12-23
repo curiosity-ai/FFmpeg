@@ -14,6 +14,8 @@ public abstract class Parser
 
     /// <summary>PARSER_FLAG_COMPLETE_FRAMES: inspects one already complete frame and only updates the properties below.</summary>
     public virtual void ParseComplete(ReadOnlySpan<byte> frame) { }
+    /// <summary>True for the few C parsers (PNG, BMP, PNM) that ignore PARSER_FLAG_COMPLETE_FRAMES and still split and combine.</summary>
+    public virtual bool IgnoresCompleteFrames => false;
     /// <summary>Called after creation and when the stream parameters change; gives access to the extradata (e.g. avcC).</summary>
     public virtual void Configure(CodecParameters par) { }
     /// <summary>Drops buffered data after a seek.</summary>

@@ -16,6 +16,11 @@ public static class Program
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));
+            if (args.Length > 0 && args[0] == "probe")
+            {
+                using var stdout = Console.OpenStandardOutput();
+                return Probe.Run(args.AsSpan(1), stdout);
+            }
             if (args.Length > 0 && args[0] == "codecs")
             {
                 foreach (var d in CodecRegistry.Decoders) Console.WriteLine($"D {d.Name}");
@@ -81,7 +86,7 @@ public sealed class ToolOptions
                 case "-an": o.NoAudio = true; break;
                 case "-sn" or "-dn": break;
                 case "-c" or "-codec": o.VideoCodec = o.AudioCodec = o.SubtitleCodec = Next(a); break;
-                case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else o.InputVideoCodec = Next(a); break;
+                case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else opts["video_codec"] = o.InputVideoCodec = Next(a); break;
                 case "-c:a" or "-acodec": if (afterInput) o.AudioCodec = Next(a); else o.InputAudioCodec = Next(a); break;
                 case "-c:s" or "-scodec": o.SubtitleCodec = Next(a); break;
                 case "-pix_fmt":

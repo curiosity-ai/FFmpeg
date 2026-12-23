@@ -27,7 +27,14 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
   - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
 - [ ] H.264
-- [ ] PNG, BMP, PNM, GIF, MJPEG, image2
+- [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
+- [~] WebP (lossless only), TIFF (decoder, no tiles/JPEG/DNG)
+  - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
+  - Missing: lossy WebP (needs VP8), animated WebP, WebP/TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
+  - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
+  - BMP and PPM decode-only looked > 2x C (106 ms vs ~27 ms) on runs too short to be reliable: re-measure
+  - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
+  - Tool/Interleaver.cs is unused: remove
 - [ ] FFV1, HuffYUV, UtVideo, AVI
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
