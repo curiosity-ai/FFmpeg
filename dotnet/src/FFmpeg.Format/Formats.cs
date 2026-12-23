@@ -41,7 +41,12 @@ public sealed class MediaStream(int index)
     public long LowestTsAllowed;
 
     /// <summary>avpriv_set_pts_info. Pass the number of significant timestamp bits when it is not 64.</summary>
-    public void SetTimeBase(long num, long den, int wrapBits = 64) => (TimeBase, PtsWrapBits) = (Rational.Reduce(num, den), wrapBits);
+    /// <summary>avpriv_set_pts_info; an invalid time base is ignored.</summary>
+    public void SetTimeBase(long num, long den, int wrapBits = 64)
+    {
+        var tb = Rational.Reduce(num, den);
+        if (tb.Num > 0 && tb.Den > 0) (TimeBase, PtsWrapBits) = (tb, wrapBits);
+    }
 }
 
 [Flags]
