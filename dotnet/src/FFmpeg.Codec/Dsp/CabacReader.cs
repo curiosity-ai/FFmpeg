@@ -100,6 +100,59 @@ internal struct CabacReader
         return (val ^ mask) - mask;
     }
 
+    /// <summary>
+    /// <paramref name="n"/> (at most 23) bypass bins, first one in the highest bit. A run of bypass bins is the quotient of low by
+    /// the scaled range.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int BypassBits(int n)
+    {
+        ulong low = _low;
+        uint range = _range;
+        int avail = Bits - BitOperations.TrailingZeroCount(low);
+        if (n <= avail)
+        {
+            uint q = (uint)(low >> (Bits + 1 - n)) / range;
+            low = (low << n) - ((ulong)(q * range) << (Bits + 1));
+            _low = low;
+            if (low << Drop == 0) Refill();
+            return (int)q;
+        }
+        int v = 0;
+        do v = v << 1 | Bypass();
+        while (--n > 0);
+        return v;
+    }
+
+    /// <summary>coeff_abs_level_remaining of HEVC; an over-long prefix yields 0.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int CoeffRemaining(int rice)
+    {
+        ulong low = _low;
+        uint range = _range;
+        int n = Math.Min(Bits - BitOperations.TrailingZeroCount(low), 16);
+        uint q = (uint)(low >> (Bits + 1 - n)) / range;
+        uint zeros = ~q << (32 - n);
+        int prefix = BitOperations.LeadingZeroCount(zeros), suffix = prefix < 3 ? rice : prefix - 3 + rice;
+        int used = prefix + 1 + suffix;
+        if (used <= n)
+        {
+            q >>= n - used;
+            low = (low << used) - ((ulong)(q * range) << (Bits + 1));
+            _low = low;
+            if (low << Drop == 0) Refill();
+            int bits = (int)(q & ((1u << suffix) - 1));
+            return ((prefix < 3 ? prefix : (1 << (prefix - 3)) + 2) << rice) + bits;
+        }
+        prefix = 0;
+        while (prefix < 31 && Bypass() != 0) prefix++;
+        suffix = prefix < 3 ? rice : prefix - 3 + rice;
+        if (prefix == 31 || suffix > 22) return 0;
+        int v = 0;
+        for (; suffix > 0; suffix--) v = v << 1 | Bypass();
+        return ((prefix < 3 ? prefix : (1 << (prefix - 3)) + 2) << rice) + v;
+    }
+
     /// <summary>get_cabac_terminate.</summary>
     public bool Terminate()
     {

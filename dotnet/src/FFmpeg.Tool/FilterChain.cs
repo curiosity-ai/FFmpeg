@@ -12,7 +12,7 @@ internal sealed class FilterChain : IDisposable
     private readonly string _description, _scale, _resample;
     private int[]? _formats, _rates;
     private readonly bool _autoScale, _reinit;
-    private int[]? _ranges;
+    private int[]? _ranges, _spaces, _locations;
     private ChannelLayout[]? _layouts;
     private readonly Rational _frameRate;
     private int _width, _height;
@@ -86,7 +86,7 @@ internal sealed class FilterChain : IDisposable
         }
         _out = g.AddOutput(src, outPad);
         (_out.Formats, _out.SampleRates, _out.Layouts) = (_formats, _rates, _layouts);
-        _out.ColorRanges = _ranges;
+        (_out.ColorRanges, _out.ColorSpaces, _out.ChromaLocations) = (_ranges, _spaces, _locations);
         g.Configure();
         if (!f.IsVideo)
         {
@@ -95,7 +95,10 @@ internal sealed class FilterChain : IDisposable
         }
         // configure_filtergraph: rebuilt graphs deliver what the first one did
         if (_autoScale) (_width, _height) = (Link.Width, Link.Height);
-        (_formats, _ranges) = ([(int)Link.PixelFormat], [(int)Link.ColorRange]);
+        _formats = [(int)Link.PixelFormat];
+        if (Link.ColorRange != 0) _ranges = [(int)Link.ColorRange];
+        if ((int)Link.ColorSpace != 2) _spaces = [(int)Link.ColorSpace]; // 2 = unspecified
+        if ((int)Link.ChromaLocation != 0) _locations = [(int)Link.ChromaLocation];
     }
 
     public void Send(Frame f)
