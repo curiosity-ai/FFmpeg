@@ -8,12 +8,19 @@ internal sealed class MpegAudioDecoder : Decoder
 {
     private readonly MpaDecoder _s;
     private readonly bool _fixed;
+    private const int AhxSize = 1044;
+    private readonly byte[]? _ahx;
 
-    /// <param name="fixedPoint">mp1 and mp2, the default decoders of layers I and II: 16 bit output.</param>
+    /// <param name="fixedPoint">mp1, mp2, mp3 and mp3adu instead of the decoders that end in float: 16 bit output.</param>
     public MpegAudioDecoder(CodecParameters par, CodecOptions options, bool fixedPoint = false) : base(par, options)
     {
         _fixed = fixedPoint;
         _s = new MpaDecoder(fixedPoint) { Detect = Detect };
+        if (par.CodecId == CodecId.Ahx)
+        {
+            if (par.SampleRate <= 0) throw FFmpegException.InvalidData("Sample rate must be set for AHX");
+            _ahx = new byte[AhxSize + FFConst.InputPadding];
+        }
         _s.AduMode = par.CodecId == CodecId.Mp3adu;
         Par.SampleFormat = fixedPoint ? SampleFormat.S16P : SampleFormat.FltP;
     }
@@ -22,14 +29,22 @@ internal sealed class MpegAudioDecoder : Decoder
 
     protected override void Decode(Packet packet)
     {
-        int at = 0;
+        int at = 0, size = packet.Size;
         bool first = true;
-        while (at < packet.Size)
+        var data = packet.PaddedData;
+        if (_ahx is not null && size < AhxSize)
+        {   // the bitstream filter ahx_to_mp2
+            data[..size].CopyTo(_ahx);
+            _ahx.AsSpan(size).Clear();
+            data = _ahx;
+            size = AhxSize;
+        }
+        while (at < size)
         {
             var frame = NewFrame();
             try
             {
-                int used = _s.AduMode ? DecodeAdu(packet.PaddedData, packet.Size, frame) : DecodeOne(packet.PaddedData[at..], packet.Size - at, frame);
+                int used = _s.AduMode ? DecodeAdu(data, size, frame) : DecodeOne(data[at..], size - at, frame);
                 if (frame.SampleCount == 0) Recycle(frame);
                 else
                 {
@@ -84,7 +99,7 @@ internal sealed class MpegAudioDecoder : Decoder
 
     private void UpdateParameters()
     {
-        Par.SampleRate = _s.Hdr.SampleRate;
+        if (_ahx is null) Par.SampleRate = _s.Hdr.SampleRate;
         if (Par.ChannelLayout.Channels != _s.Hdr.Channels || Par.ChannelLayout.Mask == 0)
             Par.ChannelLayout = _s.Hdr.Channels == 1 ? ChannelLayout.Mono : ChannelLayout.Stereo;
         if (Par.BitRate == 0) Par.BitRate = _s.Hdr.BitRate;
@@ -113,22 +128,8 @@ internal sealed class MpegAudioDecoder : Decoder
         {
             var dst = frame.AudioData(ch);
             if (!_fixed) _s.Synthesize(ch, slots, dst);
-            else if (_s.Hdr.Layer != 3) _s.SynthesizeFixed(ch, slots, dst);
-            else Layer3To16(ch, slots, dst);
+            else _s.SynthesizeFixed(ch, slots, dst);
         }
         return true;
-    }
-
-    /// <summary>
-    /// Layer III in a stream that is declared as layer I or II (the parser normally changes the codec to mp3, which has a float decoder).
-    /// The fixed-point layer III decoder is not ported: this rounds the float result, so it differs from C by about one unit of 16 bits.
-    /// </summary>
-    private void Layer3To16(int ch, int slots, Span<byte> dst)
-    {
-        var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(slots * 128);
-        _s.Synthesize(ch, slots, bytes);
-        for (int i = 0; i < slots * 32; i++)
-            BinaryPrimitives.WriteInt16LittleEndian(dst[(2 * i)..], (short)Math.Clamp(MathF.Round(BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(4 * i)) * 32768), -32768, 32767));
-        System.Buffers.ArrayPool<byte>.Shared.Return(bytes);
     }
 }

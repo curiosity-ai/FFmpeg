@@ -2,7 +2,7 @@
 namespace FFmpeg.SwResample;
 
 /// <summary>DSDContext: 1-bit DSD to float PCM at 1/8 of the bit rate, 96 tap low pass filter.</summary>
-internal sealed class Dsd2Pcm
+public sealed class Dsd2Pcm
 {
     private const int Tables = 6, FifoSize = 16, FifoMask = FifoSize - 1;
     private static readonly double[] s_htaps =

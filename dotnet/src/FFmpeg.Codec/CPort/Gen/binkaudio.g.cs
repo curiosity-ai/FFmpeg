@@ -15,6 +15,7 @@ public partial class BinkAudio : Dsp
     public const int AV_SAMPLE_FMT_FLT = 3;
     public const int AV_SAMPLE_FMT_FLTP = 8;
     public const int AV_TX_FLOAT_DCT = 9;
+    public const int AV_TX_FLOAT_RDFT = 6;
     public const int FF_CODEC_CB_TYPE_RECEIVE_FRAME = 2;
     public const int MAX_CHANNELS = 2;
     public const int MAX_DCT_CHANNELS = 6;

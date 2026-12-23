@@ -243,7 +243,7 @@ internal static class MpaDsp
         for (int i = 0; i < 6; i++)
         {
             dst[(i + 6) * 32] = o[i] * win[i] + ov[(i + 6) * 32];
-            ov[(i + 12) * 32] = o[i + 6] * win[i + 6] + ov[(i + 12) * 32];
+            ov[(i + 12) * 32] = o[i + 6] * win[i + 6]; // C drops the previous overlap, which is zero after a start block
         }
         Imdct12(o, x[1..]);
         for (int i = 0; i < 6; i++)
