@@ -340,3 +340,5 @@ MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->p
 MODULES['Fmt_psxstr']['patch'] = {'pkt->buf = NULL;': ''}
 from modules_formats import MODULES as _FORMATS
 MODULES.update(_FORMATS)
+from modules_bsf import MODULES as _BSFS
+MODULES.update(_BSFS)

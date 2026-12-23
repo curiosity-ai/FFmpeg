@@ -24,6 +24,7 @@ LOG = ['-DC2CS_LOG'] if os.environ.get('C2CS_LOG') else []
 VALUESTRUCTS = {'AVRational', 'VLCElem'}
 LEBITS = {'get_bits', 'get_bits1', 'show_bits', 'skip_bits', 'skip_bits1', 'get_sbits', 'get_bits_long', 'get_bitsz', 'get_vlc2', 'get_bits64', 'show_bits_long', 'get_unary', 'show_bits1', 'get_sbits_long', 'get_xbits', 'decode012', 'decode210'}
 OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_private'}
+OBJFIELDS0 = set(OBJFIELDS)
 
 
 class Ex:
@@ -243,7 +244,7 @@ class TU:
     def addrec(self, n):
         for c in n.get('inner', []):
             if c['kind'] == 'RecordDecl' and c.get('completeDefinition'): self.addrec(c)
-        self.top.setdefault('struct ' + n['name'], n)
+        if 'name' in n: self.top.setdefault('struct ' + n['name'], n)
 
     def fieldlist(self, name):
         """(name, type, bits) of a record; members of anonymous records are merged in."""
@@ -446,6 +447,8 @@ class Tr:
         k = t[0]
         if scalar(t): return csnum(t)
         if k == 'void': return 'void'
+        if k == 'cstr': return 'string'
+        if k == 'cfac': return 'Func<object>'
         if k == 'rec': self.want('struct ' + t[1]); return t[1]
         if k == 'arr': return self.cs(('ptr', t[1]), 'sptr')
         if k == 'fn': return self.delegate(t)
@@ -756,6 +759,7 @@ class Tr:
     def types_arg(self, n): return self.tu.types.parse(n['argType']['qualType']) if 'argType' in n else self.T(noparen(n['inner'][0]))
 
     def x_ImplicitCastExpr(self, n, explicit=False):
+        if self.T(n)[0] in ('cstr', 'cfac'): return self.E(n['inner'][0])
         ck = n.get('castKind'); i = n['inner'][0]; t = self.T(n)
         if ck in ('LValueToRValue', 'NoOp', 'BuiltinFnToFnPtr', 'FunctionToPointerDecay', 'AtomicToNonAtomic', 'LValueBitCast'):
             e = self.E(i)
@@ -801,6 +805,7 @@ class Tr:
         if d[0] == 'ptr' and s[0] == 'ptr' and scalar(flat(d[1])[0]) and scalar(flat(s[1])[0]) and self.cs(d) != self.cs(s): return Ex(f'ptrs_{self.cs(d)}({e.c})', 100, t)
         if s[0] in ('rec', 'ptr') and d[0] == 'void': return Ex(e.c, e.p, e.t, rep=e.rep if s[0] == 'rec' else None, pb=e.pb, po=e.po, var=e.var)
         if s == VOID and d == VOID: return e
+        if s == VOID and e.rep == 'object' and d == ('int', 8, False): return Ex(f'Unbox({e.c})', 100, t)
         if s == VOID and e.rep == 'object': return Ex(f'Unbox({e.c}).{pnum(d)[1:]}()' if scalar(d) else f'({self.cs(t)}){e.par(90)}', 100 if scalar(d) else 90, t)
         if d[0] in ('rec', 'ptr') or s[0] in ('rec', 'ptr'):
             if d[0] == 'rec' and s == VOID or d[0] == 'ptr' and s == VOID: self.m.warn.append(f'{self.fname}: cast of {e.c} to {t}')
@@ -1033,12 +1038,14 @@ class Tr:
                     r = self.refof(a)
                     if r is None: m.warn.append(f'{self.fname}: argument {i} of {k} should be a reference'); r = self.E(a).c
                     out.append(r); continue
+                if not ext and strip(a)['kind'] == 'StringLiteral' and self.funcparam(name, i) == ('cstr',): out.append(self.csstring(self.E(a).s)); continue
                 if ext and ta[0] == 'ptr' and not self.isrecptr(ta) or ext and name in REFVOID:
                     s = strip(a)
                     if (s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and s.get('asref') or s['kind'] == 'DeclRefExpr') and self.extref(k, self.T(s), s, i):
                         r = self.refof(a)
                         if r: out.append(r); continue
                 e = self.E(a)
+                if name == 'cbs_subs' and i > 1: out.append(self.cast(e, INT).c); continue
                 if ext and e.s is not None: out.append(self.csstring(e.s)); continue
                 if ext and not e.nul and ta[0] == 'ptr' and ta[1][0] == 'ptr' and i < len(CLIBSIG.get(k, ())) and any(x.startswith('ref ') for x in CLIBSIG[k][i]): out.append(f'ref {e.par(100)}.V'); continue
                 out.append(self.coerce(e, ta, m.reps.get(('p', k, i)) if not ext else 'sptr' if clibsptr(k, i) else 'obj').c)
@@ -1046,11 +1053,19 @@ class Tr:
             c = f'{cid(k)}({", ".join(out)})'
             rep = None
             if self.isrecptr(t): rep = m.reps.get(('ret', k)) or 'obj'
+            if k == 'av_refstruct_alloc_ext': rep = 'object'
+            if k == 'av_refstruct_ref':
+                e = self.E(args[0])
+                return Ex(c, 100, t if e.rep == 'object' else e.t, rep=e.rep)
             return Ex(c, 100, t, rep=rep)
         e = self.E(n['inner'][0]); sig = self.sig(self.T(n['inner'][0]))
         out = []
         for i, a in enumerate(args): out.append(self.coerce(self.E(a), self.T(a), m.reps.get(('sig', sig, i))).c)
         return Ex(f'{e.par(100)}({", ".join(out)})', 100, t, rep='obj' if self.isrecptr(t) else None)
+
+    def funcparam(self, name, i):
+        d = self.tu.top.get(name); ps = params(d) if d else []
+        return self.T(ps[i]) if i < len(ps) else None
 
     def signs(self, name, k, args):
         """`ref` needs the exact type: adds an overload where C passes `unsigned *` for `int *` or the reverse."""
@@ -1079,7 +1094,8 @@ class Tr:
         a = [self.E(x) for x in args]
         d = a[0]; e = flat(d.t[1])[0] if d.t[0] == 'ptr' else d.t
         cnt = self.istr(self.idxc(a[2]))
-        if d.rep == 'object': d = Ex(f'((ICStruct){d.par(90)})', 100, d.t, rep='obj')
+        if d.rep == 'object' and name != 'memset' and self.isrecptr(a[1].t): d = Ex(f'As<{self.cs(a[1].t[1])}>({d.c})', 100, a[1].t, rep='obj'); e = a[1].t[1]
+        elif d.rep == 'object': d = Ex(f'((ICStruct){d.par(90)})', 100, d.t, rep='obj')
         if e[0] in ('rec', 'ptr'):
             sfx = 'P' if e[0] == 'ptr' or e[1] in VALUESTRUCTS else 'S'
             if d.rep == 'obj': return Ex(f'{d.par(100)}.Clear()' if name == 'memset' else f'{d.par(100)}.CopyFrom({self.coerce(a[1], a[1].t, "obj").c})', 100, VOID)
@@ -1119,6 +1135,9 @@ class Tr:
         return [self.default(t) if t[0] != 'rec' or t[1] in VALUESTRUCTS else f'new {t[1]}()']
 
     def initval(self, n, t, rep=None):
+        if t == ('cfac',):
+            a = strip(n)
+            return f'static () => new {self.cs(self.types_arg(a))}()' if a['kind'] == 'UnaryExprOrTypeTraitExpr' else 'null'
         if t[0] == 'rec': return self.initexpr(n, t).c
         if n['kind'] == 'InitListExpr' and scalar(t): n = n['inner'][0]
         e = self.E(n)
@@ -1205,15 +1224,20 @@ class Tr:
                 while L['kind'] != 'OffsetOfExpr' and L.get('inner'): L = L['inner'][0]
                 R = L['R']; txt = self.tu.text(R[0])[R[2]:R[2] + 200]
                 fld = re.match(r'\w+\s*\(([^)]*)\)', txt).group(1).split(',')[-1].strip()
+                if txt.startswith('BSF_ELEMENT_OPTIONS_PIR'): fld = re.search(r',\s*(\w+),\s*\w+\)', txt).group(1)
                 rec, ft = self.optrec(L, fld)
                 if ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
                 elif ft[0] == 'rec': setter = f'static (o, v) => (({rec})o).{fld} = v.q'
-                elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = v.str.Length / 2; }}'
+                elif typ == 'COLOR': setter = f'static (o, v) => ParseColor((({rec})o).{fld}, v.str)'
+                elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = (v.str?.Length ?? 0) / 2; }}'
                 else: setter = f'static (o, v) => (({rec})o).{fld} = S(v.str)'
-            if typ in ('STRING', 'BINARY'): val = val if val.startswith('"') else 'null'
+            if typ in ('STRING', 'BINARY', 'COLOR'): val = val if val.startswith('"') else 'null'
             elif val == 'null' or val == 'default': val = '0'
-            out.append(f'            new({nm}, "{typ}", {val}, {unit}, {setter}),')
+            rng = ''
+            if self.m.cfg.get('ranges') and typ not in ('CONST', 'STRING', 'BINARY', 'COLOR'): # setters without a range check are kept for the older modules
+                lo, hi = (self.I(self.E(x)) for x in f[5:7]); rng = f' {{ Min = {lo.c}, Max = {hi.c} }}'
+            out.append(f'            new({nm}, "{typ}", {val}, {unit}, {setter}){rng},')
         return ['options = [\n' + '\n'.join(out) + '\n        ]']
 
     def optrec(self, n, fld):
@@ -1595,7 +1619,7 @@ class Tr:
             if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl': fnref.append(x)
         if ini: walk(ini, fr)
         key = ('v', self.tu.idx, n['id'])
-        if t[0] == 'rec' and t[1] in ('FFCodec', 'FFInputFormat', 'FFOutputFormat', 'AVInputFormat', 'AVCodecParser', 'FFCodecParser', 'FFBitStreamFilter'):
+        if t[0] == 'rec' and t[1] in ('FFCodec', 'FFInputFormat', 'FFOutputFormat', 'AVInputFormat', 'AVCodecParser', 'FFCodecParser', 'FFBitStreamFilter', 'CodedBitstreamType'):
             c = self.initexpr(ini, t).c
             o.append(f'    /// <summary>A new instance of the module with its description.</summary>')
             o.append(f'    public static {t[1]} {name}() => new {m.cls}().{name}_();'); o.append(f'    private {t[1]} {name}_() => {c};'); o.append('')
@@ -1643,6 +1667,9 @@ class Tr:
 
 
 def build(name, done):
+    OBJFIELDS.clear(); OBJFIELDS.update(OBJFIELDS0)
+    x = name
+    while x: OBJFIELDS.update(MODULES[x].get('objfields', ())); x = MODULES[x].get('base', 'Dsp')
     cfg = MODULES[name]; m = Module(name, cfg, done); m.cls = cfg.get('cls', name)
     m.flows, m.boxes, m.boxif, m.refdep, m.refdep2, m.taken = [], set(), [], [], [], {}
     m.cand, m.candseen, m.allparams, m.fnames = set(), set(), set(), set(m.base.fnames) if m.base else set()
@@ -1687,6 +1714,12 @@ def build(name, done):
                     q = byname.get(x['referencedDecl']['name'])
                     if q is not None and q['name'] not in got: got.add(q['name']); reach.append(q)
             walk(d, v)
+        if cfg.get('objfields'): # functions of templates that are only used in tables
+            n = 0
+            for d in tu.top.values():
+                if d['kind'] == 'VarDecl' and 'init' in d and d.get('L') and d['L'][0] == tu.main: walk(d, v)
+                if d['kind'] == 'FunctionDecl' and d in tu.fdefs and d.get('storageClass') != 'static' and d['L'][0].endswith('_template.c') and d['name'] not in got: got.add(d['name']); reach.append(d)
+            while n < len(reach): walk(reach[n], v); n += 1
         tu.fdefs = reach
         for d in reach:
             k = tr.fkey(d['name']); m.fnames.add(k)
@@ -1892,19 +1925,21 @@ def registration():
     """The Register* methods, from the descriptions found in the generated files."""
     of = {(src.startswith('libavformat') or cfg.get('root') == 'CLibFormat' or cfg.get('base') == 'FmtBase', os.path.basename(src)[:-2]): (cfg.get('cls', name), cfg) for name, cfg in MODULES.items() for src in cfg['src']}
     for proj, hook0 in (('FFmpeg.Codec', 'DesktopVideo'), ('FFmpeg.Format', 'GameFormats')):
-        d = f'{DN}/src/{proj}/CPort/Gen'; by = {}
+        d = f'{DN}/src/{proj}/CPort/Gen'; by = {}; bsfs = []
         if not os.path.isdir(d): continue
         for f in sorted(os.listdir(d)):
             cls, cfg = of.get((proj == 'FFmpeg.Format', f[:-5]), (None, {}))
             if cls is None or cfg.get('noreg'): continue
             text = open(f'{d}/{f}').read()
             for ty, nm in re.findall(r'public static (\w+) (\w+)\(\) => new', text):
+                if ty == 'FFBitStreamFilter': bsfs.append(f'        add({cls}.{nm});'); continue
                 if nm in cfg.get('hide', ()): continue
                 add = {'FFCodec': 'CEncoder' if nm.endswith('_encoder') else 'CDecoder', 'FFInputFormat': 'CDemuxer', 'FFOutputFormat': 'CMuxer', 'FFCodecParser': 'CParser'}.get(ty)
                 file = ', true' if ty == 'FFInputFormat' and re.search(r'\bp\w*\.filename\b', text) else ''
                 if add: by.setdefault(('Parse' if add == 'CParser' else 'Register') + cfg.get('hook', hook0), []).append(f'        {add}.Add({cls}.{nm}{file});')
         L = ['// <auto-generated> by tools/c2cs/c2cs.py </auto-generated>', f'using {proj}.CPort;', f'namespace {proj};', '', 'internal static partial class Registration', '{']
         for h, r in sorted(by.items()): L += [f'    static partial void {h}()', '    {'] + r + ['    }', '']
+        if bsfs: L += ['    internal static void RegisterBitstreamFilters(Action<Func<FFBitStreamFilter>> add)', '    {'] + bsfs + ['    }', '']
         L[-1] = '}'
         open(f'{DN}/src/{proj}/CPort/Registration.g.cs', 'w').write('\n'.join(L) + '\n')
 

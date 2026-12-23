@@ -1,6 +1,7 @@
 // Port of libavcodec/bsf.c (av_bsf_list) and of libavcodec/bsf/{null,noise,setts,dump_extradata,vp9_superframe_split,extract_extradata}.c (LGPL-2.1-or-later).
 using System.Text;
 using FFmpeg.Codec;
+using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format;
@@ -25,6 +26,10 @@ public static class BitstreamFilters
         return new(filters, timeBase, tb, p);
     }
 
+    private static readonly string[] s_own = ["null", "noise", "setts", "dump_extra", "extract_extradata", "aac_adtstoasc", "h264_mp4toannexb", "hevc_mp4toannexb", "vvc_mp4toannexb", "av1_frame_merge", "evc_frame_merge", "vp9_superframe", "vp9_superframe_split"];
+    /// <summary>The names of all filters.</summary>
+    public static IEnumerable<string> Names => s_own.Concat(CBsf.All.Keys);
+
     public static PacketFilter Create(string name, Dictionary<string, string> options, CodecParameters par, Rational tb)
     {
         PacketFilter f = name switch
@@ -39,12 +44,12 @@ public static class BitstreamFilters
             "hevc_mp4toannexb" when par.CodecId == CodecId.Hevc => new HevcToAnnexBFilter(par),
             "vvc_mp4toannexb" when par.CodecId == CodecId.Vvc => new MoreVideo.VvcToAnnexBFilter(par),
             "av1_frame_merge" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1FrameMergeFilter(),
-            "av1_metadata" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1MetadataFilter(par, options.Remove("td", out var td) ? td : null, Flag(options, "delete_padding")),
             "evc_frame_merge" when par.CodecId == CodecId.Evc => new MoreVideo.EvcFrameMergeFilter(),
             "vp9_superframe" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeFilter(),
             "vp9_superframe_split" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeSplitFilter(),
-            "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "av1_frame_merge" or "av1_metadata" or "evc_frame_merge" or "vp9_superframe" or "vp9_superframe_split" =>
+            "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "av1_frame_merge" or "evc_frame_merge" or "vp9_superframe" or "vp9_superframe_split" =>
                 throw FFmpegException.InvalidArgument($"Codec '{CodecDescriptors.GetName(par.CodecId)}' ({(int)par.CodecId}) is not supported by the bitstream filter '{name}'."),
+            _ when CBsf.All.TryGetValue(name, out var create) => new TranslatedFilter(create, options, par, tb),
             _ => throw new FFmpegException(ErrorCode.FilterNotFound, $"Unknown bitstream filter '{name}'"),
         };
         if (options.Count > 0) throw new FFmpegException(ErrorCode.OptionNotFound, $"Bitstream filter '{name}' has no option '{options.First().Key}'");
@@ -166,6 +171,26 @@ public sealed class BitstreamFilterChain : IDisposable
         foreach (var s in _stages) s.Filter.Dispose();
         _input.Dispose();
     }
+}
+
+/// <summary>A filter that was translated from C.</summary>
+internal sealed class TranslatedFilter(Func<FFBitStreamFilter> create, Dictionary<string, string> options, CodecParameters par, Rational tb) : PacketFilter
+{
+    private readonly CBsf _bsf = new(create, options, par, tb);
+    public override CodecParameters? OutputParameters => _bsf.Parameters;
+    public override Rational? OutputTimeBase => _bsf.TimeBase;
+    public override bool Filter(Packet pkt)
+    {
+        _bsf.Send(pkt);
+        return _bsf.TryReceive(pkt);
+    }
+    public override bool Next(Packet pkt) => _bsf.TryReceive(pkt);
+    public override bool Flush(Packet pkt)
+    {
+        _bsf.Send(null);
+        return _bsf.TryReceive(pkt);
+    }
+    public override void Dispose() => _bsf.Dispose();
 }
 
 internal sealed class NullFilter : PacketFilter
