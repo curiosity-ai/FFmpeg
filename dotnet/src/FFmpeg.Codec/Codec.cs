@@ -231,6 +231,8 @@ public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public bool FrameSizeFromInput { get; init; }
     /// <summary>FFCodec.color_ranges; null = any.</summary>
     public ColorRange[]? ColorRanges { get; init; }
+    /// <summary>AVCodec chroma_locations (AVCHROMA_LOC_*); null = any.</summary>
+    public int[]? ChromaLocations { get; init; }
 }
 
 /// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>

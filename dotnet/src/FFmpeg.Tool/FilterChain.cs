@@ -33,6 +33,7 @@ internal sealed class FilterChain : IDisposable
     {
         (_description, TimeBase, _frameRate, _width, _height, _formats, _rates, _layouts) = (description, timeBase, frameRate, width, height, formats, rates, layouts);
         _ranges = enc.ColorRanges is { } r ? [.. r.Select(static x => (int)x)] : null;
+        _locations = enc.ChromaLocations;
         _scale = "flags=" + (options.TryGetValue("sws_flags", out var f) ? f : "bicubic");
         if (options.TryGetValue("sws_dither", out var d)) _scale += ":sws_dither=" + d;
         _resample = string.Join(':', options.Where(static o => SwResampleOption(o.Key)).Select(static o => $"{o.Key}={o.Value}"));

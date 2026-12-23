@@ -17,7 +17,7 @@ static partial class Registration
             return e;
         }
 
-        CodecRegistry.Add(new EncoderInfo("mpeg4", CodecId.Mpeg4, static (p, t, o) => Start(new Mpeg4Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("mpeg4", CodecId.Mpeg4, static (p, t, o) => Start(new Mpeg4Encoder(p, t, o)), yuv420) { ColorRanges = limited, ChromaLocations = [1] });
         CodecRegistry.Add(new EncoderInfo("flv", CodecId.Flv1, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("h263", CodecId.H263, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("h263p", CodecId.H263p, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
