@@ -32,8 +32,8 @@ internal sealed class Unscaled
         if (run == Yuv2RgbRun)
         {
             _coeffs = yuv2rgb;
-            if (d.Fmt == Gbrp) return;
-            _yuv2rgb = new PackedOutput(d, w, false, SwsDither.Bayer, s.IsAlpha && d.IsAlpha, yuv2rgb);
+            if (d.Fmt is Gbrp or Monob || IsRgb48(d.Fmt)) return;
+            _yuv2rgb = new PackedOutput(d, w, false, SwsDither.Bayer, s.IsAlpha && d.IsAlpha, yuv2rgb) { Unscaled = true };
             _lineY = new short[w + 2 * Vertical.Pad];
             _lineU = new short[w + 2 * Vertical.Pad];
             _lineV = new short[w + 2 * Vertical.Pad];
@@ -69,7 +69,7 @@ internal sealed class Unscaled
         if (d == Yuv420p && (s is Nv12 or Nv21)) r = SemiToPlanar;
         if (d == Yuv444p && (s is Nv24 or Nv42)) r = SemiToPlanar;
         if ((s is Yuv420p or Yuv422p or Yuva420p) && di.IsAnyRgb && (flags & SwsFlags.AccurateRnd) == 0 && (_dither is SwsDither.Bayer or SwsDither.Auto) &&
-            (_h & 1) == 0 && (HasYuv2Rgb(d) || (d == Gbrp && Avx2.IsSupported && _w >= 16))) r = Yuv2RgbRun;
+            (_h & 1) == 0 && HasYuv2Rgb(d)) r = Yuv2RgbRun;
         if ((s is Yuv420p10le or Yuva420p10le or Yuv420p12le or Yuv420p14le or Yuv420p16le or Yuva420p16le) && (d is P010le or P016le)) r = PlanarToP01x;
         if ((s is Yuv420p or Yuva420p) && (d is P010le or P016le)) r = PlanarToP01x;
         if (s == Yuv410p && (_h & 3) == 0 && (d is Yuv420p or Yuva420p) && (flags & SwsFlags.BitExact) == 0) r = Yvu9ToYv12;
@@ -106,7 +106,7 @@ internal sealed class Unscaled
 
     private static bool HasYuv2Rgb(PixelFormat d) => d is Rgb48le or Bgr48le or Rgb48be or Bgr48be or Argb or Rgba or Abgr or Bgra or Rgb24 or Bgr24 or
         Rgb565le or Bgr565le or Rgb555le or Bgr555le or Rgb444le or Bgr444le or Rgb8 or Bgr8 or Rgb4 or Bgr4 or Rgb4_byte or Bgr4_byte or
-        Rgb565be or Bgr565be or Rgb555be or Bgr555be or Rgb444be or Bgr444be or X2rgb10le or X2bgr10le or Monob;
+        Rgb565be or Bgr565be or Rgb555be or Bgr555be or Monob or Gbrp;
 
     private readonly Yuv2Rgb? _coeffs;
 
@@ -385,8 +385,7 @@ internal sealed class Unscaled
 
     private void Yuv2RgbRun(Frame src, Frame dst)
     {
-        int cw = (_w + 1) >> 1, cstep = _s.Fmt == Yuv422p ? 2 : 1;
-        int vs = 2 - cstep;
+        int cw = (_w + 1) >> 1, vs = _s.Fmt == Yuv422p ? 0 : 1;
         if (Avx2.IsSupported && _w >= 16 && (_d.Fmt is Rgb24 or Bgr24 or Bgra or Rgba or Rgb565le or Rgb555le or Gbrp))
         {
             for (int y = 0; y < _h; y++)
@@ -399,11 +398,29 @@ internal sealed class Unscaled
             }
             return;
         }
-        var o = _yuv2rgb!;
+        if (_d.Fmt == Monob)
+        {
+            for (int y = 0; y < _h; y += 2)
+                MonoRows(src.Row(0, y, _w), src.Row(0, y + 1, _w), dst.Row(0, y, (_w + 7) >> 3), dst.Row(0, y + 1, (_w + 7) >> 3), y);
+            return;
+        }
+        if (_yuv2rgb is null)
+        {
+            for (int y = 0; y < _h; y++)
+            {
+                var ya = src.Row(0, y, _w);
+                var u = src.Row(1, y >> vs, cw);
+                var v = src.Row(2, y >> vs, cw);
+                if (_d.Fmt == Gbrp) LutPlanar(ya, u, v, dst.Row(0, y, _w), dst.Row(1, y, _w), dst.Row(2, y, _w));
+                else Lut48(ya, u, v, dst.Row(0, y, _w * 6), _d.Desc.Comp[0].Offset == 0);
+            }
+            return;
+        }
+        var o = _yuv2rgb;
         if (o.TakesBytes)
         {
             for (int y = 0; y < _h; y++)
-                o.WriteBytes(dst.Data(0)[(y * dst.Stride(0))..], y, src.Row(0, y, _w), src.Row(1, (y >> 1) * cstep, cw), src.Row(2, (y >> 1) * cstep, cw));
+                o.WriteBytes(dst.Data(0)[(y * dst.Stride(0))..], y, src.Row(0, y, _w), src.Row(1, y >> vs, cw), src.Row(2, y >> vs, cw));
             return;
         }
         ReadOnlySpan<int> zero = [0];
@@ -411,10 +428,10 @@ internal sealed class Unscaled
         for (int y = 0; y < _h; y++)
         {
             Load(src.Row(0, y, _w), _lineY!);
-            if ((y & 1) == 0)
+            if ((y & vs) == 0)
             {
-                Load(src.Row(1, (y >> 1) * cstep, cw), _lineU!);
-                Load(src.Row(2, (y >> 1) * cstep, cw), _lineV!);
+                Load(src.Row(1, y >> vs, cw), _lineU!);
+                Load(src.Row(2, y >> vs, cw), _lineV!);
             }
             VLines alpha = default;
             if (_s.IsAlpha && _d.IsAlpha)
@@ -440,6 +457,85 @@ internal sealed class Unscaled
     }
 
     private short[]? _alphaLine;
+
+    private const int LutMask = Yuv2Rgb.PlaneSize - 1;
+
+    /// <summary>PUTGBRP: planar output through the lookup tables.</summary>
+    private void LutPlanar(ReadOnlySpan<byte> ys, ReadOnlySpan<byte> us, ReadOnlySpan<byte> vs, Span<byte> dg, Span<byte> db, Span<byte> dr)
+    {
+        var c = _coeffs!;
+        for (int x = 0; x < ys.Length; x++)
+        {
+            int u = us[x >> 1] + Yuv2Rgb.Headroom, v = vs[x >> 1] + Yuv2Rgb.Headroom, y = ys[x];
+            dr[x] = (byte)c.R[(y + c.OffR[v]) & LutMask];
+            dg[x] = (byte)c.G[(y + c.OffGU[u] + c.OffGV[v]) & LutMask];
+            db[x] = (byte)c.B[(y + c.OffB[u]) & LutMask];
+        }
+    }
+
+    /// <summary>PUTRGB48/PUTBGR48: the 8-bit value is written to both bytes of each component.</summary>
+    private void Lut48(ReadOnlySpan<byte> ys, ReadOnlySpan<byte> us, ReadOnlySpan<byte> vs, Span<byte> d, bool rgb)
+    {
+        var c = _coeffs!;
+        ReadOnlySpan<uint> first = (rgb ? c.R : c.B).AsSpan(0, Yuv2Rgb.PlaneSize), green = c.G.AsSpan(0, Yuv2Rgb.PlaneSize),
+            last = (rgb ? c.B : c.R).AsSpan(0, Yuv2Rgb.PlaneSize);
+        int x = 0;
+        for (int i = 0; i < us.Length; i++)
+        {
+            int u = us[i] + Yuv2Rgb.Headroom, v = vs[i] + Yuv2Rgb.Headroom;
+            int o0 = rgb ? c.OffR[v] : c.OffB[u], o1 = c.OffGU[u] + c.OffGV[v], o2 = rgb ? c.OffB[u] : c.OffR[v];
+            for (int k = 0; k < 2 && x < ys.Length; k++, x++)
+            {
+                int y = ys[x];
+                var p = d.Slice(x * 6, 6);
+                p[0] = p[1] = (byte)first[(y + o0) & LutMask];
+                p[2] = p[3] = (byte)green[(y + o1) & LutMask];
+                p[4] = p[5] = (byte)last[(y + o2) & LutMask];
+            }
+        }
+    }
+
+    /// <summary>
+    /// yuv2rgb_c_1_ordered_dither for a pair of rows. The incomplete last byte is filled like the C code does: its pixel pairs are taken in
+    /// the unrolled order over both rows until width % 8 pairs are used, the rest is black.
+    /// </summary>
+    private void MonoRows(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> da, Span<byte> db, int y)
+    {
+        var c = _coeffs!;
+        int off = c.OffGU[128 + Yuv2Rgb.Headroom] + c.OffGV[128 + Yuv2Rgb.Headroom];
+        var t = c.G.AsSpan(off, 256 + 220);
+        var dith = Tables.Dither8x8_220.Slice((y & 7) * 8, 16);
+        int full = a.Length >> 3;
+        for (int i = 0; i < full; i++)
+        {
+            var pa = a.Slice(i * 8, 8);
+            var pb = b.Slice(i * 8, 8);
+            uint oa = 0, ob = 0;
+            for (int k = 0; k < 8; k++)
+            {
+                oa = oa * 2 + t[pa[k] + dith[k]];
+                ob = ob * 2 + t[pb[k] + dith[k + 8]];
+            }
+            da[i] = (byte)oa;
+            db[i] = (byte)ob;
+        }
+        int left = a.Length & 7;
+        if (left == 0) return;
+        uint ta = 0, tb = 0;
+        ReadOnlySpan<byte> order = [0, 8, 9, 1, 2, 10, 11, 3]; // pair index, +8 for the second row
+        for (int n = 0; n < Math.Min(left, 8); n++)
+        {
+            bool second = order[n] >= 8;
+            var row = second ? b : a;
+            for (int k = (order[n] & 7) * 2, e = k + 2; k < e; k++)
+            {
+                uint bit = t[row[Math.Min(full * 8 + k, row.Length - 1)] + dith[k + (second ? 8 : 0)]] << (7 - k);
+                if (second) tb |= bit; else ta |= bit;
+            }
+        }
+        da[full] = (byte)ta;
+        db[full] = (byte)tb;
+    }
 
     // ----- RGB to RGB -----
 

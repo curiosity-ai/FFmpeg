@@ -26,6 +26,9 @@ internal sealed class PackedOutput
     /// <summary>True when no chroma lines are needed.</summary>
     public bool LumaOnly => _kind is Kind.Mono or Kind.Ya8 or Kind.Ya16;
 
+    /// <summary>Uses the dither arrangement of yuv2rgb.c instead of the one of output.c.</summary>
+    public bool Unscaled { get; init; }
+
     public PackedOutput(FmtInfo f, int w, bool fullChroma, SwsDither dither, bool needAlpha, Yuv2Rgb? coeffs)
     {
         _f = f;
@@ -115,7 +118,7 @@ internal sealed class PackedOutput
                 Vertical.Sum(cv, _v, cw, b, 19);
                 if (_alpha)
                 {
-                    if (mode == 1 && uvalpha == 0)
+                    if (mode == 1 && uvalpha == 0 && !Unscaled)
                     {
                         var s = alp.S15.Slice(alp.Offs[0], w);
                         for (int i = 0; i < s.Length; i++) _a[i] = MathUtil.ClipUInt8((s[i] * 255 + 16384) >> 15);
@@ -460,6 +463,11 @@ internal sealed class PackedOutput
             int m = bpp <= 8 ? k : k & 1;
             pdr[k] = dr[m];
             pdb[k] = db[m];
+            if (Unscaled && bpp == 12)
+            {
+                pdr[k] = pdg[k] = pdb[k] = dr[k];
+                continue;
+            }
             pdg[k] = bpp == 15 ? Tables.Dither2x2_8[(y & 1) * 8 + (m ^ 1)] : dg[bpp == 12 ? m ^ 1 : m];
         }
         pr = pr[..Yuv2Rgb.PlaneSize];
@@ -482,12 +490,22 @@ internal sealed class PackedOutput
                 Put16(row, x, (ushort)p0);
                 if (x + 1 < w) Put16(row, x + 1, (ushort)p1);
             }
-            else if (pack4) row[i] = (byte)(p0 + (p1 << 4));
+            else if (pack4) row[i] = (byte)(Unscaled && x + 1 == w ? p0 << 4 : p0 + (p1 << 4));
             else
             {
                 row[x] = (byte)p0;
                 if (x + 1 < w) row[x + 1] = (byte)p1;
             }
+        }
+        if (Unscaled && bpp <= 8 && (w & 6) == 6)
+        {
+            // yuv2rgb.c converts the last 7 pixels in blocks of 4, 2 and 1; the block of 2 starts again with the first dither column
+            int x = (w & ~7) + 4, u = us[x >> 1] + 512, v = vs[x >> 1] + 512;
+            int or = offR[v], og = offGU[u] + offGV[v], ob = offB[u];
+            uint p0 = pr[(ys[x] + pdr[0] + or) & Mask] + pg[(ys[x] + pdg[0] + og) & Mask] + pb[(ys[x] + pdb[0] + ob) & Mask];
+            uint p1 = pr[(ys[x + 1] + pdr[1] + or) & Mask] + pg[(ys[x + 1] + pdg[1] + og) & Mask] + pb[(ys[x + 1] + pdb[1] + ob) & Mask];
+            if (pack4) row[x >> 1] = (byte)(p0 + (p1 << 4));
+            else (row[x], row[x + 1]) = ((byte)p0, (byte)p1);
         }
     }
 
