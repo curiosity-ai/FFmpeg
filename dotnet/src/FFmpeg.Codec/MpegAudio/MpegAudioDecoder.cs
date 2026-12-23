@@ -9,7 +9,7 @@ internal sealed class MpegAudioDecoder : Decoder
     private readonly MpaDecoder _s;
     private readonly bool _fixed;
 
-    /// <param name="fixedPoint">mp1 and mp2, the default decoders of layers I and II: 16 bit output.</param>
+    /// <param name="fixedPoint">mp1, mp2, mp3 and mp3adu instead of the decoders that end in float: 16 bit output.</param>
     public MpegAudioDecoder(CodecParameters par, CodecOptions options, bool fixedPoint = false) : base(par, options)
     {
         _fixed = fixedPoint;
@@ -113,22 +113,8 @@ internal sealed class MpegAudioDecoder : Decoder
         {
             var dst = frame.AudioData(ch);
             if (!_fixed) _s.Synthesize(ch, slots, dst);
-            else if (_s.Hdr.Layer != 3) _s.SynthesizeFixed(ch, slots, dst);
-            else Layer3To16(ch, slots, dst);
+            else _s.SynthesizeFixed(ch, slots, dst);
         }
         return true;
-    }
-
-    /// <summary>
-    /// Layer III in a stream that is declared as layer I or II (the parser normally changes the codec to mp3, which has a float decoder).
-    /// The fixed-point layer III decoder is not ported: this rounds the float result, so it differs from C by about one unit of 16 bits.
-    /// </summary>
-    private void Layer3To16(int ch, int slots, Span<byte> dst)
-    {
-        var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(slots * 128);
-        _s.Synthesize(ch, slots, bytes);
-        for (int i = 0; i < slots * 32; i++)
-            BinaryPrimitives.WriteInt16LittleEndian(dst[(2 * i)..], (short)Math.Clamp(MathF.Round(BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(4 * i)) * 32768), -32768, 32767));
-        System.Buffers.ArrayPool<byte>.Shared.Return(bytes);
     }
 }
