@@ -11,6 +11,7 @@ namespace FFmpeg.Format
         {
             FormatRegistry.Add(new DemuxerInfo("apng", "", ImageProbes.Apng, static () => new ApngDemuxer()));
             FormatRegistry.Add(new DemuxerInfo("gif", "gif", ImageProbes.Gif, static () => new GifDemuxer()));
+            FormatRegistry.Add(new DemuxerInfo("webp_anim", "", WebpAnimDemuxer.Probe, static () => new WebpAnimDemuxer()));
             FormatRegistry.Add(new DemuxerInfo("image2", ImageProbes.Extensions, null, static () => new Image2Demuxer(false), NoFile: true, ProbeFile: ImageProbes.Image2));
             FormatRegistry.Add(new DemuxerInfo("image2pipe", "", null, static () => new Image2Demuxer(true)));
             FormatRegistry.Add(new DemuxerInfo("mjpeg", "mjpg,mjpeg,mpo", ImageProbes.RawMjpeg, static () => new RawEsDemuxer(MediaType.Video, CodecId.Mjpeg)));

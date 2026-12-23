@@ -35,9 +35,9 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
   - 4 FATE reinit samples + extradata-reload-multi-stsd.mov need the tool to insert a scaler when parameters change mid-stream
 - [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
-- [~] WebP (lossless only), TIFF (decoder, no tiles/JPEG/DNG)
+- [~] TIFF (decoder, no tiles/JPEG/DNG)
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
-  - Missing: lossy WebP (needs VP8), animated WebP, WebP/TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
+  - Missing: TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
   - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
   - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
   - Tool/Interleaver.cs is unused: remove
@@ -50,7 +50,7 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
 
-## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9, AAC encoder and HEVC in progress)
+## Wave 2 (MPEG-4/ProRes, AAC encoder and HEVC in progress)
 - [ ] AAC-LC encoder, ADTS muxer
 - [x] Ogg (demux+mux), Vorbis, Opus, AC-3/E-AC-3 decoders: SNR >= 97 dB, 0.4-1.2x C
 - [x] AC-3/E-AC-3 float encoders: same packet count, sizes and timestamps, SNR against the source within 0.02 dB of C, 0.7-1.2x C
@@ -60,7 +60,14 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Missing: Dirac/Theora headers in Ogg, S/PDIF AC-3 in WAV, ac3_fixed, eac3_core bsf
   - Re-check caf/opus*.caf (CAF is merged now), loewe.ts (AAC extradata), dovi-p7.ts (HEVC)
 - [ ] `ffmpeg-net` accepts -frames:a and ignores it: implement or reject
-- [ ] MPEG-4 Part 2/H.263, HEVC, VP8, VP9, ProRes
+- [x] VP7, VP8, VP9 (profiles 0-3), VP3/Theora, lossy and animated WebP decoders; 0.8-1.6x C
+  - FATE vpx.mak: VP9 224/228, VP8 19/20, VP7 1/1, Theora 3/4 identical. Not verified: vp8-size-change, vp9-05-resize (need the scaler),
+    trim-preroll and superframe-bsf (need -bsf), encparams (needs venc_data), frame-threads-qps
+  - VP9 scaled references with synthetic random sizes: 13/33 differ at high quantizers (suspected out-of-range IDCT input, not traced)
+  - Damaged VP8 streams: frame counts match, pixels identical in only 1/8
+  - Missing: VP4, EXIF of still WebP, frame threading
+  - When the scaler is merged: scale to the first frame's size by default, honour -noautoscale and output -s (now ignored silently)
+- [ ] MPEG-4 Part 2/H.263, HEVC, ProRes
 - [ ] FLV, IVF, subtitles
 - [ ] Filter graph + SwScale/SwResample wired into `ffmpeg-net`, ffprobe equivalent
 

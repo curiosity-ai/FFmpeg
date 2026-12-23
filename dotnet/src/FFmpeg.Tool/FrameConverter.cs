@@ -23,6 +23,9 @@ internal sealed class FrameConverter : IDisposable
     /// <summary>Encoder time base for audio frames.</summary>
     public Rational TimeBase { get; set; } = new(0, 1);
 
+    /// <summary>-reinit_filter 0: frames of another format reach the encoder unchanged.</summary>
+    private bool _keepFormat;
+
     private FrameConverter(CodecParameters p) => OutputParameters = p;
 
     public static FrameConverter Create(ToolOptions o, EncoderInfo enc, Frame f, MediaStream st, CodecParameters? decoder = null)
@@ -49,7 +52,7 @@ internal sealed class FrameConverter : IDisposable
             if (enc.FrameSizeFromInput) p.FrameSize = o.OutputOptions.GetInt("frame_size", c._audio.IsPassThrough(f) ? f.SampleCount : ConvertedSize(o, enc, f, st.Par));
             return c;
         }
-        return new(p);
+        return new(p) { _keepFormat = o.InputOptions.GetInt("reinit_filter", 1) == 0 };
     }
 
     /// <summary>Samples in the first converted frame, found with a trial conversion.</summary>
@@ -70,7 +73,7 @@ internal sealed class FrameConverter : IDisposable
         if (f.IsVideo)
         {
             var r = new Frame();
-            if (f.PixelFormat != OutputParameters.PixelFormat) throw FFmpegException.NotSupported($"pixel format conversion {PixelFormats.GetName(f.PixelFormat)} -> {PixelFormats.GetName(OutputParameters.PixelFormat)} is not wired up yet");
+            if (f.PixelFormat != OutputParameters.PixelFormat && !_keepFormat) throw FFmpegException.NotSupported($"pixel format conversion {PixelFormats.GetName(f.PixelFormat)} -> {PixelFormats.GetName(OutputParameters.PixelFormat)} is not wired up yet");
             r.MoveFrom(f);
             _out.Enqueue(r);
             return;
