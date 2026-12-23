@@ -30,6 +30,9 @@ internal sealed class FrameConverter : IDisposable
             (p.Width, p.Height, p.PixelFormat) = (f.Width, f.Height, o.PixelFormat != PixelFormat.None ? o.PixelFormat : f.PixelFormat);
             (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
             p.BitsPerRawSample = st.Par.BitsPerRawSample;
+            bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0, mjpeg = enc.Id == CodecId.Mjpeg;
+            p.FieldOrder = (f.Flags & FrameFlags.Interlaced) == 0 ? FieldOrder.Progressive
+                : mjpeg ? (tff ? FieldOrder.TT : FieldOrder.BB) : tff ? FieldOrder.TB : FieldOrder.BT;
             if (enc.PixelFormats is { } pf && !pf.Contains(p.PixelFormat)) throw FFmpegException.NotSupported($"encoder {enc.Name} does not accept {PixelFormats.GetName(p.PixelFormat)}");
         }
         else

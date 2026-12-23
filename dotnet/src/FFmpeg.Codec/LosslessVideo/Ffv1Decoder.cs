@@ -860,4 +860,90 @@ internal static class PixelIO
             BinaryPrimitives.WriteInt32LittleEndian(dst[(x * 4)..], vb + (vg << 8) + (vr << 16) + (a[x] << 24));
         }
     }
+
+    /// <summary>Widens every step-th byte.</summary>
+    public static void LoadBytes(ReadOnlySpan<byte> src, Span<int> dst, int step)
+    {
+        int x = 0;
+        if (step == 1)
+        {
+            src = src[..dst.Length];
+            for (; x + 32 <= dst.Length; x += 32)
+            {
+                var (lo, hi) = Vector256.Widen(Vector256.Create(src.Slice(x, 32)));
+                var d = dst.Slice(x, 32);
+                Vector256.WidenLower(lo).AsInt32().CopyTo(d);
+                Vector256.WidenUpper(lo).AsInt32().CopyTo(d[8..]);
+                Vector256.WidenLower(hi).AsInt32().CopyTo(d[16..]);
+                Vector256.WidenUpper(hi).AsInt32().CopyTo(d[24..]);
+            }
+        }
+        for (; x < dst.Length; x++) dst[x] = src[x * step];
+    }
+
+    /// <summary>Widens every step-th little-endian 16 bit word and shifts it right.</summary>
+    public static void LoadU16(ReadOnlySpan<byte> src, Span<int> dst, int step, int shift)
+    {
+        int x = 0;
+        if (step == 1)
+            for (; x + 16 <= dst.Length; x += 16)
+            {
+                var v = Vector256.Create(src.Slice(x * 2, 32)).AsUInt16() >> shift;
+                Vector256.WidenLower(v).AsInt32().CopyTo(dst[x..]);
+                Vector256.WidenUpper(v).AsInt32().CopyTo(dst[(x + 8)..]);
+            }
+        for (; x < dst.Length; x++) dst[x] = BinaryPrimitives.ReadUInt16LittleEndian(src[(x * step * 2)..]) >> shift;
+    }
+
+    public static void SplitBgra(ReadOnlySpan<byte> src, Span<int> g, Span<int> b, Span<int> r, Span<int> a)
+    {
+        int n = g.Length, x = 0;
+        b = b[..n]; r = r[..n]; a = a[..n]; src = src[..(n * 4)];
+        var m = Vector256.Create(0xFFu);
+        for (; x + 8 <= n; x += 8)
+        {
+            var v = Vector256.Create(src.Slice(x * 4, 32)).AsUInt32();
+            (v & m).AsInt32().CopyTo(b[x..]);
+            ((v >> 8) & m).AsInt32().CopyTo(g[x..]);
+            ((v >> 16) & m).AsInt32().CopyTo(r[x..]);
+            (v >> 24).AsInt32().CopyTo(a[x..]);
+        }
+        for (; x < n; x++) (b[x], g[x], r[x], a[x]) = (src[x * 4], src[x * 4 + 1], src[x * 4 + 2], src[x * 4 + 3]);
+    }
+
+    /// <summary>The forward RCT (or a copy when rct is false); wrap truncates to int16 like the C sample type.</summary>
+    public static void ForwardRct(ReadOnlySpan<int> g, ReadOnlySpan<int> b, ReadOnlySpan<int> r, bool rct, int offset, int by, int ry, bool wrap,
+        Span<int> og, Span<int> ob, Span<int> or)
+    {
+        int n = g.Length, x = 0, sh = wrap ? 16 : 0, m = rct ? -1 : 0;
+        b = b[..n]; r = r[..n]; og = og[..n]; ob = ob[..n]; or = or[..n];
+        for (; x + 8 <= n; x += 8)
+        {
+            var vg = Vector256.Create(g.Slice(x, 8));
+            var sub = vg & Vector256.Create(m);
+            var vb = Vector256.Create(b.Slice(x, 8)) - sub;
+            var vr = Vector256.Create(r.Slice(x, 8)) - sub;
+            vg += (vb * by + vr * ry) >> 2;
+            (vg << sh >> sh).CopyTo(og[x..]);
+            ((vb + Vector256.Create(offset)) << sh >> sh).CopyTo(ob[x..]);
+            ((vr + Vector256.Create(offset)) << sh >> sh).CopyTo(or[x..]);
+        }
+        for (; x < n; x++)
+        {
+            int vg = g[x], vb = b[x] - (vg & m), vr = r[x] - (vg & m);
+            vg += (vb * by + vr * ry) >> 2;
+            (og[x], ob[x], or[x]) = (vg << sh >> sh, (vb + offset) << sh >> sh, (vr + offset) << sh >> sh);
+        }
+    }
+
+    /// <summary>The forward 2x2 Bayer RCT: gm, gd, b, r.</summary>
+    public static void BayerRct(ReadOnlySpan<int> r, ReadOnlySpan<int> gr, ReadOnlySpan<int> gb, ReadOnlySpan<int> b, int offset, int by, int ry,
+        Span<int> ogm, Span<int> ogd, Span<int> ob, Span<int> or)
+    {
+        for (int x = 0; x < r.Length; x++)
+        {
+            int gd = gr[x] - gb[x], gm = gb[x] + (gd >> 1), vb = b[x] - gm, vr = r[x] - gm;
+            (ogm[x], ogd[x], ob[x], or[x]) = (gm + ((vb * by + vr * ry) >> 2), gd + offset, vb + offset, vr + offset);
+        }
+    }
 }
