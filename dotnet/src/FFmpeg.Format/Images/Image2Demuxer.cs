@@ -208,7 +208,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         }
         if (par.CodecId == CodecId.Rawvideo && par.Width == 0) InferSize(par, pkt.Size);
         pkt.StreamIndex = 0;
-        pkt.Flags |= PacketFlags.Key;
+        pkt.Flags = PacketFlags.Key; // avio_read: a short read is not marked corrupt
         pkt.Pts = _pts++;
         pkt.Position = -1;
         _number++;
@@ -234,7 +234,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
             if (!IO.ReadPacket(pkt, size)) return false;
         }
         pkt.StreamIndex = 0;
-        pkt.Flags |= PacketFlags.Key;
+        pkt.Flags = PacketFlags.Key; // avio_read: a short read is not marked corrupt
         pkt.Position = pos;
         return true;
     }

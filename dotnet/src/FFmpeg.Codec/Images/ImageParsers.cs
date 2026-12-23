@@ -89,6 +89,7 @@ internal abstract class ImageParser : Parser
 
 internal sealed class PngParser : ImageParser
 {
+    public override bool IgnoresCompleteFrames => true;
     private const ulong PngSig = 0x89504e470d0a1a0a, MngSig = 0x8a4d4e470d0a1a0a;
     private const uint Iend = 0x49454E44;
     private uint _chunkPos, _chunkLength, _remaining;
@@ -97,6 +98,7 @@ internal sealed class PngParser : ImageParser
 
     public override int Parse(ReadOnlySpan<byte> buf, out ReadOnlySpan<byte> frame)
     {
+        PictureType = PictureType.None;
         int next = ParseContext.EndNotFound, i = 0;
         uint size = (uint)buf.Length;
         bool flush = false;
@@ -219,6 +221,7 @@ internal sealed class MjpegParser : ImageParser
 
 internal sealed class BmpParser : ImageParser
 {
+    public override bool IgnoresCompleteFrames => true;
     private uint _fsize, _remaining;
 
     public override void Reset() { base.Reset(); _fsize = _remaining = 0; }
@@ -280,6 +283,7 @@ internal sealed class QoiParser : ImageParser
 {
     public override int Parse(ReadOnlySpan<byte> buf, out ReadOnlySpan<byte> frame)
     {
+        PictureType = PictureType.None;
         ulong state = Pc.State64;
         int next = ParseContext.EndNotFound;
         Duration = 1;
@@ -295,6 +299,7 @@ internal sealed class QoiParser : ImageParser
 
 internal sealed class PnmParser(CodecId id) : ImageParser
 {
+    public override bool IgnoresCompleteFrames => true;
     private readonly CodecParameters _par = new() { CodecId = id };
     private int _remaining, _asciiScan;
 

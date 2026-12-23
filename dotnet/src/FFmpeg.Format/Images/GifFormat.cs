@@ -115,6 +115,7 @@ internal sealed class GifDemuxer : Demuxer
         long pos = IO.Position;
         if (IO.CanSeek && !_ignoreLoop && pos >= IO.Length && (_totalIter < 0 || ++_iter < _totalIter)) IO.Seek(pos = 0);
         if (!IO.ReadPacket(pkt, 1024)) return false;
+        pkt.Flags = PacketFlags.None; // avio_read_partial: a short read is not marked corrupt
         pkt.StreamIndex = 0;
         pkt.Position = pos;
         return true;
