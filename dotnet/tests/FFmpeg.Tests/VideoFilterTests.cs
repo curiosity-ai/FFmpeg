@@ -2510,4 +2510,30 @@ public class VideoFilterTests
         crop=144:96,uspp=qp=6:quality=4
         crop=144:96,uspp=qp=20:quality=6
         """);
+
+    [Fact]
+    public void ScaleRef() => Run("""
+        split[a][b];[b]crop=50:41[c];[a][c]scale=rw:rh
+        split[a][b];[b]crop=50+4*n:40[c];[a][c]scale=rw*2:-1
+        split[a][b];[b]crop=50+4*n:40[c];[a][c]scale=ref_w+ref_n:rh*ref_sar+ref_t*10:eval=frame
+        split[a][b];[b]trim=start=0.4:end=0.8,crop=70:40[c];[a][c]scale=rw:rh*rdar/ref_a/ref_dar*ref_a:eof_action=pass
+        split[a][b];[b]trim=start=0.4:end=0.8,crop=70:40[c];[a][c]scale=rw:rh:eof_action=endall
+        split[a][b];[b]fps=3,scale=60:60+10*n:eval=frame[c];[a][c]scale=rw:rh:shortest=1:eval=frame
+        split[a][b];[b]scale=61:33,format=yuv444p[c];[a][c]scale=rw*ref_hsub:rh*ref_vsub:force_original_aspect_ratio=decrease
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2:h=ih/2[d][e];[e]nullsink;[d]null
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2:h=ih/2[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40,setsar=2[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=oh*mdar:h=ih/4:reset_sar=1[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=main_w*main_a+main_sar+main_dar:h=main_h*2+main_hsub*main_vsub[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2+n*2+main_n:h=ih/2+t*10+main_t:eval=frame[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40[c];[a]crop=100:90,rotate=n/10,scale=100+n*2:90:eval=frame[a];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=rw/2:h=rh/2:eval=frame[d][e];[e]nullsink;[d]scale=80:80
+        ! split[a][b];[a][b]scale=main_w:rh
+        ! scale=pos:eval=frame
+        ! scale=main_w
+        ! split[a][b];[a][b]scale2ref=n:ih[c][d];[c]nullsink;[d]null
+        ! split[a][b];[b]crop=64:40[c];[c][a]scale2ref=w=iw/2:h=ih*n[d][e];[e]nullsink;[d]null
+        split[a][b];[b]crop=64:40[c];[a]setpts=2*N[a];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2+n*4:h=ih/2+t*10+main_t:eval=frame[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40,trim=end=0.5[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2+n*4:h=ih/2+t*10+main_t:eval=frame[d][e];[e][d]overlay
+        sendcmd=c='0.3¶scale¶w¶rw*2;0.5¶scale¶h¶70',split[a][b];[b]crop=64:40[c];[a][c]scale=rw:rh
+        sendcmd=c='0.3¶scale¶w¶rw*2;0.5¶scale¶h¶70',scale=50:60
+        """);
 }
