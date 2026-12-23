@@ -260,14 +260,8 @@ public sealed class AacEncoder : Encoder
         hb.Flush();
         ReadOnlySpan<byte> data = ext[..hb.BytesWritten];
         pb.Write(8, (uint)data.Length + 1);
-        uint crc = 0xff;
-        foreach (byte b in data)
-        {
-            pb.Write(8, b);
-            crc ^= b;
-            for (int k = 0; k < 8; k++) crc = (crc & 0x80) != 0 ? crc << 1 ^ 0x07 : crc << 1;
-        }
-        pb.Write(8, crc & 0xff);
+        foreach (byte b in data) pb.Write(8, b);
+        pb.Write(8, Crc.Crc8Atm.Update(0xff, data) & 0xff);
     }
 
     // ---------------------------------------------------------------- frames
