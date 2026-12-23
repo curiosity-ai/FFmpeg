@@ -30,6 +30,7 @@ public sealed class Packet : IDisposable
     public bool IsKey => (Flags & PacketFlags.Key) != 0;
     public Span<byte> Data => _buf is null ? default : _buf.Array.AsSpan(_offset, Size);
     /// <summary>Data plus the zeroed padding that follows it.</summary>
+    internal CPort.HPtr<byte> Pointer => _buf is null ? default : new(_buf.Array, _offset);
     public ReadOnlySpan<byte> PaddedData => _buf is null ? default : _buf.Array.AsSpan(_offset, Size + FFConst.InputPadding);
     /// <summary>Heap-storable view of the data; valid only while a reference to this packet's buffer is held.</summary>
     public ReadOnlyMemory<byte> Memory => _buf is null ? default : _buf.Array.AsMemory(_offset, Size);
