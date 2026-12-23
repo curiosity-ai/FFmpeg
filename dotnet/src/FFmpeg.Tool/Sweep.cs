@@ -213,6 +213,21 @@ internal sealed class Sweep
         return t.Join(TimeoutMs) ? new(exit, error, file) : new(-3, "HANG", file);
     }
 
+    /// <summary>
+    /// Damaged pictures can show the old content of frame buffers. The jobs of this process share the buffer pool, so such a sample is
+    /// decoded again alone.
+    /// </summary>
+    private static string? RunFreshProcess(string path, string[] args, string file)
+    {
+        var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardError = true };
+        if (Path.GetFileNameWithoutExtension(psi.FileName) == "dotnet") psi.ArgumentList.Add(typeof(Sweep).Assembly.Location);
+        foreach (var a in (string[])["-v", "quiet", "-autorotate", "0", "-bitexact", "-i", path, "-bitexact", .. args, "-y", file]) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        return p.ExitCode == 0 ? ReadAndDelete(file) : null;
+    }
+
     private string TempFile(string ext) => Path.Combine(_work, $"tmp-{Environment.ProcessId}-{Guid.NewGuid():N}.{ext}");
 
     /// <summary>Output text of the reference, preceded by its exit code; cached.</summary>
@@ -306,6 +321,7 @@ internal sealed class Sweep
         var net = RunPort(path, args, tmp);
         string n = ReadAndDelete(tmp);
         if (Failure(check, net, r.Contains('\n')) is { } f) return f;
+        if (r != n && Failure(check, net, true) is null) n = RunFreshProcess(path, args, tmp) ?? n;
         if (r == n) return new(check, Status.Ok, "");
         if (Regroup(r) is var (order, single) && single && order == Regroup(n).Item1) return new(check, Status.Ok, "cover art position varies between runs of C");
         // float codecs: everything but the checksums of the audio frames must match, and the samples within the tolerance
