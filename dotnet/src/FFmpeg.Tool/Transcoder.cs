@@ -14,7 +14,7 @@ internal static class Transcoder
         public Decoder? Decoder;
         public Encoder? Encoder;
         public FrameConverter? Converter;
-        public string? CodecName;
+        public string? CodecName, EncoderName;
         public long Frames;
         public Rational EncTimeBase;
         public readonly Queue<Packet> Pending = new();
@@ -57,7 +57,7 @@ internal static class Transcoder
         o.OutputOptions.TryAdd("max_delay", ((int)(muxDelay * 1_000_000)).ToString());
         using var mux = FormatRegistry.CreateMuxer(o.Output, o.OutputFormat, o.OutputOptions);
         var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
-        var tracks = SelectStreams(o, demux);
+        var tracks = SelectStreams(o, demux, muxInfo);
         foreach (var t in tracks) // guess_input_channel_layout
             if (t.In.Par is { CodecType: MediaType.Audio, ChannelLayout: { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } }) t.In.Par.ChannelLayout = ChannelLayout.Default(ch);
         foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
@@ -75,7 +75,7 @@ internal static class Transcoder
             Rational tb;
             if (t.CodecName == "copy")
             {
-                par = t.In.Par.Clone();
+                par = StreamSetup.CopyParameters(t.In.Par);
                 tb = t.In.TimeBase;
             }
             else
@@ -84,6 +84,7 @@ internal static class Transcoder
                 CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
+                t.EncoderName = enc.Name;
                 t.Converter = FrameConverter.Create(o, enc, f, t.In);
                 par = t.Converter.OutputParameters;
                 tb = t.EncTimeBase = f.IsVideo ? t.In.TimeBase : new(1, par.SampleRate);
@@ -91,23 +92,26 @@ internal static class Transcoder
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata };
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition,
+                Duration = t.In.Duration == FFConst.NoPts ? FFConst.NoPts : MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb),
+                Metadata = StreamSetup.StreamMetadata(t.In, t.CodecName == "copy" ? null : t.EncoderName) };
         }
 
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            foreach (var (k, v) in demux.Metadata) mux.Metadata[k] = v;
+            StreamSetup.CopyGlobal(demux, mux, tracks.Exists(static t => t.Encoder is not null && t.In.Par.CodecType == MediaType.Audio), tracks.Exists(static t => t.Encoder is not null && t.In.Par.CodecType == MediaType.Video));
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
                 var st = mux.AddStream(src.Par, src.TimeBase);
-                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata) =
-                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata);
+                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
+                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata, src.Duration);
                 t.Out = st;
             }
+            StreamSetup.SetDispositions(mux);
             mux.WriteHeader();
-            queue = new MuxQueue(mux);
+            queue = new MuxQueue(mux, s => tracks.Exists(t => t.Out == s && t.Encoder is null));
             header = true;
             // flush packets queued while waiting for the other streams, in dts order
             while (true)
@@ -124,8 +128,6 @@ internal static class Transcoder
         void WriteNow(Track t, Packet p)
         {
             p.StreamIndex = t.Out!.Index;
-            if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
-            p.TimeBase = t.Out.TimeBase;
             queue!.Write(p);
         }
 
@@ -216,21 +218,22 @@ internal static class Transcoder
     }
 
     /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>
-    private static List<Track> SelectStreams(ToolOptions o, Demuxer d)
+    private static List<Track> SelectStreams(ToolOptions o, Demuxer d, MuxerInfo mux)
     {
         var list = new List<Track>();
         void Add(MediaStream s)
         {
             string? codec = s.Par.CodecType switch { MediaType.Video => o.VideoCodec, MediaType.Audio => o.AudioCodec, _ => o.SubtitleCodec ?? "copy" };
-            if (s.Par.CodecType == MediaType.Video && o.NoVideo || s.Par.CodecType == MediaType.Audio && o.NoAudio) return;
+            if (s.Par.CodecType == MediaType.Video && o.NoVideo || s.Par.CodecType == MediaType.Audio && o.NoAudio || s.Par.CodecType == MediaType.Subtitle && o.NoSubtitle) return;
             if (codec == "copy" || s.Par.CodecType is MediaType.Video or MediaType.Audio) list.Add(new(s) { CodecName = codec });
         }
         if (o.Maps.Count == 0)
         {
-            var v = d.Streams.Where(static s => s.Par.CodecType == MediaType.Video).MaxBy(static s => (long)s.Par.Width * s.Par.Height);
-            var a = d.Streams.Where(static s => s.Par.CodecType == MediaType.Audio).MaxBy(static s => s.Par.ChannelLayout.Channels);
+            var v = d.Streams.Where(static s => s.Par.CodecType == MediaType.Video).MaxBy(static s => (s.Disposition & Disposition.AttachedPic) != 0 ? 1 : (long)s.Par.Width * s.Par.Height + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
+            var a = d.Streams.Where(static s => s.Par.CodecType == MediaType.Audio).MaxBy(static s => s.Par.ChannelLayout.Channels + ((s.Disposition & Disposition.Default) != 0 ? 5000000 : 0));
             if (v is not null) Add(v);
             if (a is not null) Add(a);
+            if (o.SubtitleCodec is not null && d.Streams.Find(static s => s.Par.CodecType == MediaType.Subtitle) is { } sub) Add(sub);
             return list;
         }
         foreach (var m in o.Maps)

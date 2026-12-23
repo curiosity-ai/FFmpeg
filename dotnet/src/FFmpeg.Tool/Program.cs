@@ -53,7 +53,7 @@ public sealed class ToolOptions
     public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
     public string? InputVideoCodec, InputAudioCodec;
     public List<string> Maps = [];
-    public bool NoVideo, NoAudio, CopyInitialNonKeyFrames;
+    public bool NoVideo, NoAudio, NoSubtitle, CopyInitialNonKeyFrames;
     public PixelFormat PixelFormat = PixelFormat.None;
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate, Channels;
@@ -82,7 +82,8 @@ public sealed class ToolOptions
                 case "-copyinkf": o.CopyInitialNonKeyFrames = true; break;
                 case "-vn": o.NoVideo = true; break;
                 case "-an": o.NoAudio = true; break;
-                case "-sn" or "-dn": break;
+                case "-sn": o.NoSubtitle = true; break;
+                case "-dn": break;
                 case "-c" or "-codec": o.VideoCodec = o.AudioCodec = o.SubtitleCodec = Next(a); break;
                 case "-c:v" or "-vcodec": if (afterInput) o.VideoCodec = Next(a); else o.InputVideoCodec = Next(a); break;
                 case "-c:a" or "-acodec": if (afterInput) o.AudioCodec = Next(a); else o.InputAudioCodec = Next(a); break;

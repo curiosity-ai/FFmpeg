@@ -37,6 +37,9 @@ public sealed class MediaStream(int index)
     /// <summary>AVIndexEntry list used for seeking.</summary>
     public StreamIndex PacketIndex => State.Index;
 
+    /// <summary>Muxing: lowest_ts_allowed in TimeBase units.</summary>
+    public long LowestTsAllowed;
+
     /// <summary>avpriv_set_pts_info. Pass the number of significant timestamp bits when it is not 64.</summary>
     public void SetTimeBase(long num, long den, int wrapBits = 64) => (TimeBase, PtsWrapBits) = (Rational.Reduce(num, den), wrapBits);
 }
@@ -122,6 +125,10 @@ public abstract class Muxer : IDisposable
     public CodecOptions Options { get; internal set; } = [];
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
+    public List<Chapter> Chapters { get; } = [];
+    /// <summary>avoid_negative_ts: -1 auto, 0 disabled, 1 make_non_negative, 2 make_zero; and whether it looks at pts instead of dts.</summary>
+    public int AvoidNegativeTs = -1;
+    public bool AvoidNegativeTsUsePts;
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
 
@@ -136,6 +143,12 @@ public abstract class Muxer : IDisposable
     public virtual bool TsNonStrict => false;
     /// <summary>AVFMT_TS_NEGATIVE: when false, the caller shifts all streams so that the first decoding time is not negative.</summary>
     public virtual bool TsNegative => true;
+    /// <summary>check_bitstream: the filter this stream needs, if any. Called for every packet of the stream until done is set.</summary>
+    public virtual PacketFilter? CheckBitstream(MediaStream st, Packet pkt, out bool done)
+    {
+        done = true;
+        return null;
+    }
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
@@ -144,7 +157,7 @@ public abstract class Muxer : IDisposable
     public virtual void Dispose() => IO.Dispose();
 }
 
-public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false);
+public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false, CodecId SubtitleCodec = CodecId.None);
 
 public static class FormatRegistry
 {
@@ -238,6 +251,11 @@ public static class FormatRegistry
         var info = (format is null ? GuessMuxer(url) : FindMuxer(format)) ?? throw new FFmpegException(ErrorCode.MuxerNotFound, $"no muxer for {format ?? url}");
         var m = info.Create();
         (m.IO, m.Url, m.Options) = (info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options ?? []);
+        m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
+        {
+            "auto" or "-1" => -1, "disabled" or "0" => 0, "make_non_negative" or "1" => 1, "make_zero" or "2" => 2,
+            var x => throw FFmpegException.InvalidArgument($"invalid avoid_negative_ts '{x}'"),
+        };
         return m;
     }
 }
