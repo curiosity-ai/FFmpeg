@@ -30,6 +30,7 @@ public static partial class FilterRegistry
         Add("hdcd", static () => new HdcdFilter());
         Add("adeclick", static () => new DeclickFilter(false));
         Add("adeclip", static () => new DeclickFilter(true));
+        Add("afir", static () => new FirFilter());
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());
