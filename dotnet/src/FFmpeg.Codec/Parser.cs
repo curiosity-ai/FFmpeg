@@ -14,6 +14,8 @@ public abstract class Parser
 
     /// <summary>PARSER_FLAG_COMPLETE_FRAMES: inspects one already complete frame and only updates the properties below.</summary>
     public virtual void ParseComplete(ReadOnlySpan<byte> frame) { }
+    /// <summary>True for the few C parsers (PNG, BMP, PNM) that ignore PARSER_FLAG_COMPLETE_FRAMES and still split and combine.</summary>
+    public virtual bool IgnoresCompleteFrames => false;
     /// <summary>Called after creation and when the stream parameters change; gives access to the extradata (e.g. avcC).</summary>
     public virtual void Configure(CodecParameters par) { }
     /// <summary>Drops buffered data after a seek.</summary>
@@ -26,6 +28,8 @@ public abstract class Parser
     public PictureType PictureType { get; protected set; } = PictureType.I;
     /// <summary>null = unknown (caller derives it from the picture type / intra-only property).</summary>
     public bool? IsKey { get; protected set; }
+    /// <summary>Timestamp stored in the bitstream in units of 1/sample rate or NoPts; only used for ParseMode.FullRaw (PARSER_FLAG_USE_CODEC_TS).</summary>
+    public long CodecPts { get; protected set; } = FFConst.NoPts;
     /// <summary>Samples for audio, 0 if unknown.</summary>
     public int Duration { get; protected set; }
     /// <summary>AVCodecParserContext.repeat_pict: the frame lasts 1 + RepeatPict fields (0 when the parser does not know about fields).</summary>

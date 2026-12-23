@@ -9,7 +9,10 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [x] framecrc/framemd5/md5/crc/null/rawvideo muxers, yuv4mpeg demuxer, `ffmpeg-net` CLI
 
 ## Wave 1 (in progress, one agent each)
-- [ ] Lossless audio: FLAC, ALAC, WavPack, TTA
+- [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
+  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
+  - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
+  - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
 - [ ] PCM/ADPCM, WAV/AIFF/AU/CAF, SwResample
 - [~] Transforms, AAC (LC/Main/LTP/LD/ELD/SBR/PS), MP1/2/3 decoders: within tolerance and faster than or equal to C
   - Missing: AAC encoder, ADTS muxer, LATM/LOAS, USAC, SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
@@ -24,7 +27,13 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
   - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
 - [ ] H.264
-- [ ] PNG, BMP, PNM, GIF, MJPEG, image2
+- [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
+- [~] WebP (lossless only), TIFF (decoder, no tiles/JPEG/DNG)
+  - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
+  - Missing: lossy WebP (needs VP8), animated WebP, WebP/TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
+  - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
+  - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
+  - Tool/Interleaver.cs is unused: remove
 - [ ] FFV1, HuffYUV, UtVideo, AVI
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters

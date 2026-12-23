@@ -18,6 +18,8 @@ internal sealed class ParserContext(Parser parser)
 
     public readonly Parser Parser = parser;
     public bool CompleteFrames;
+    /// <summary>PARSER_FLAG_USE_CODEC_TS.</summary>
+    public bool UseCodecTimestamps;
     private Slots _slots;
     private int _start;
     private bool _fetchedOffset, _fetch = true;
@@ -82,7 +84,7 @@ internal sealed class ParserContext(Parser parser)
         }
         int used;
         long index;
-        if (CompleteFrames)
+        if (CompleteFrames && !Parser.IgnoresCompleteFrames)
         {
             frame = data;
             if (!data.IsEmpty) Parser.ParseComplete(data);
@@ -95,6 +97,7 @@ internal sealed class ParserContext(Parser parser)
             // C reports a negative index when the frame ended inside data buffered earlier; frames are contiguous, so derive it from the size.
             if (used == 0 && !frame.IsEmpty) index = Math.Min(0, NextFrameOffset + frame.Length - _curOffset);
         }
+        if (UseCodecTimestamps && Parser.CodecPts != FFConst.NoPts) Pts = Parser.CodecPts;
         if (!frame.IsEmpty)
         {
             FrameOffset = NextFrameOffset;

@@ -47,6 +47,7 @@ internal static class Transcoder
             return Math.Max(_lastDuration, 1);
         }
 
+        public readonly AudioTimestamps Timestamps = new();
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
@@ -77,33 +78,38 @@ internal static class Transcoder
             {
                 par = t.In.Par.Clone();
                 tb = t.In.TimeBase;
+                // streamcopy_init
+                if (par.CodecId == CodecId.Mp3 && par.BlockAlign is 1 or 1152 or 576 || par.CodecId == CodecId.Ac3) par.BlockAlign = 0;
             }
             else
             {
                 if (f is null) return; // never produced a frame
-                CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
+                CodecId def = t.In.Par.CodecType != MediaType.Video ? muxInfo.AudioCodec : muxInfo.GuessVideoCodec?.Invoke(o.Output) is { } g and not CodecId.None ? g : muxInfo.VideoCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.Converter = FrameConverter.Create(o, enc, f, t.In);
+                t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = f.IsVideo ? t.In.TimeBase : new(1, par.SampleRate);
+                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata };
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition, Metadata = t.In.Metadata,
+                Duration = t.In.Duration > 0 ? MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb) : FFConst.NoPts };
         }
 
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            foreach (var (k, v) in demux.Metadata) mux.Metadata[k] = v;
+            // copy_metadata in ffmpeg_mux_init.c and avformat_write_header drop these global tags
+            foreach (var (k, v) in demux.Metadata)
+                if (k.ToLowerInvariant() is not ("encoder" or "creation_time" or "company_name" or "product_name" or "product_version")) mux.Metadata[k] = v;
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
                 var st = mux.AddStream(src.Par, src.TimeBase);
-                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata) =
-                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata);
+                (st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
+                    (src.SampleAspectRatio, src.AvgFrameRate, src.RealFrameRate, src.Disposition, src.Metadata, src.Duration);
                 t.Out = st;
             }
             mux.WriteHeader();
@@ -156,13 +162,15 @@ internal static class Transcoder
                 t.Frames++;
                 if (frame.IsVideo) t.FixVideoTimestamp(frame);
                 EnsureOutput(t, frame);
-                if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
+                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
                 while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
                 frame.Unref();
                 DrainEncoder(t);
             }
         }
+
+        bool AllDone() => tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames);
 
         int errors = 0;
         foreach (var t in tracks)
@@ -174,7 +182,7 @@ internal static class Transcoder
         }
         TryHeader(false);
 
-        while (demux.ReadFrame(pkt))
+        while (ReadFrame(demux, pkt))
         {
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }
@@ -183,6 +191,7 @@ internal static class Transcoder
             {
                 if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
                 pkt.Unref();
+                if (AllDone()) break;
                 continue;
             }
             if (t.TsUnreliable) pkt.Pts = pkt.Dts = FFConst.NoPts;
@@ -190,7 +199,7 @@ internal static class Transcoder
             catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
             pkt.Unref();
             DrainDecoder(t);
-            if (tracks.TrueForAll(x => x.In.Par.CodecType == MediaType.Video && x.Frames >= o.MaxVideoFrames)) break;
+            if (AllDone()) break;
         }
         foreach (var t in tracks)
         {
@@ -213,6 +222,18 @@ internal static class Transcoder
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;
+    }
+
+    /// <summary>An error while demuxing ends the input like the end of the file (input_thread).</summary>
+    private static bool ReadFrame(Demuxer demux, Packet pkt)
+    {
+        try { return demux.ReadFrame(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error during demuxing: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
     }
 
     /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>

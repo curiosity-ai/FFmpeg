@@ -14,7 +14,6 @@ internal static partial class Registration
         FormatRegistry.Add(new MuxerInfo("crc", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new CrcMuxer()));
         FormatRegistry.Add(new MuxerInfo("null", "", CodecId.Rawvideo, CodecId.Pcm_s16le, static () => new NullMuxer(), NoFile: true));
         FormatRegistry.Add(new MuxerInfo("rawvideo", "yuv,rgb", CodecId.Rawvideo, CodecId.None, static () => new RawMuxer()));
-        foreach (var (name, id) in new[] { ("s16le", CodecId.Pcm_s16le), ("s24le", CodecId.Pcm_s24le), ("s32le", CodecId.Pcm_s32le), ("f32le", CodecId.Pcm_f32le), ("f64le", CodecId.Pcm_f64le), ("u8", CodecId.Pcm_u8), ("data", CodecId.None) })
-            FormatRegistry.Add(new MuxerInfo(name, "", CodecId.None, id, static () => new RawMuxer()));
+        FormatRegistry.Add(new MuxerInfo("data", "", CodecId.None, CodecId.None, static () => new RawMuxer()));
     }
 }
