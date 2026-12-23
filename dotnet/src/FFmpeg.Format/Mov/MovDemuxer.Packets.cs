@@ -398,7 +398,7 @@ internal sealed partial class MovDemuxer
         e.Timestamp = EditDts(sc, decodeEdit, e.Timestamp);
         sc.SeekPending = false;
         NextSample(sc);
-        if (_nextRootAtom != 0)
+        if (_nextRootAtom != 0 && sc.Extents is null)
         {
             e.Pos = Math.Min(e.Pos, _nextRootAtom);
             e.Size = (int)Math.Min(e.Size, _nextRootAtom - e.Pos);
@@ -431,6 +431,7 @@ internal sealed partial class MovDemuxer
             {
                 if (!ReadEia608(IO, pkt, e.Size)) throw FFmpegException.InvalidData("invalid c608 sample");
             }
+            else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
             else
             {
                 int size = e.Size;

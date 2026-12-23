@@ -125,6 +125,7 @@ internal sealed partial class MovDemuxer
     {
         if (CurrentStream is not { } st) return;
         int w = st.Par.Width, h = st.Par.Height;
+        if ((w == 0 || h == 0) && Item(_currentItem) is { } item) (w, h) = (item.Width, item.Height);
         if (w == 0 || h == 0) { Log.Warn("Invalid clap box"); return; }
         var aw = new Rational((int)pb.ReadU32BE(), (int)pb.ReadU32BE());
         var ah = new Rational((int)pb.ReadU32BE(), (int)pb.ReadU32BE());
@@ -193,11 +194,19 @@ internal sealed partial class MovDemuxer
 
     private void ReadColr(IOReader pb, MovAtom atom)
     {
-        if (CurrentStream is not { } st) return;
+        var st = CurrentStream;
+        var item = st is null ? Item(_currentItem) : null;
+        if (st is null && item is null) return;
         uint type = FourCC(ReadSize(pb, 4));
         if (type == Bytes.Tag("prof"))
         {
-            SetCoded(st.Par, PacketSideDataType.IccProfile, ReadSize(pb, atom.Size - 4));
+            var icc = ReadSize(pb, atom.Size - 4);
+            if (st is null)
+            {
+                item!.Icc = icc;
+                return;
+            }
+            SetCoded(st.Par, PacketSideDataType.IccProfile, icc);
             Track(st).StsdColrTrc = 1;
             return;
         }
@@ -206,6 +215,7 @@ internal sealed partial class MovDemuxer
             Log.Warn($"unsupported color_parameter_type {FourCCString(type)}");
             return;
         }
+        if (st is null) return;
         int pri = pb.ReadU16BE(), trc = pb.ReadU16BE(), mat = pb.ReadU16BE();
         if (type == Bytes.Tag("nclx")) st.Par.ColorRange = pb.ReadByte() >> 7 != 0 ? ColorRange.Jpeg : ColorRange.Mpeg;
         if (pri is not ((>= 1 and <= 12 and not 3) or 22 or 256)) pri = 2;

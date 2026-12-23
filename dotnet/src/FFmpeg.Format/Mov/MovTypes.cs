@@ -159,6 +159,8 @@ internal sealed class MovTrack
     public EncryptionIndex? EncryptionIndex;
     public bool IsProtected;
     public int IvSize, EncryptionFragment;
+    /// <summary>heif_extents: the parts of the only sample.</summary>
+    public List<(long Offset, long Length)>? Extents;
     public AesCtr? Ctr;
     public System.Security.Cryptography.Aes? Cbc;
 
