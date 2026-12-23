@@ -12,7 +12,11 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [ ] Lossless audio: FLAC, ALAC, WavPack, TTA
 - [ ] PCM/ADPCM, WAV/AIFF/AU/CAF, SwResample
 - [ ] Transforms (FFT/MDCT/DCT), AAC, MP1/2/3
-- [ ] MPEG-1/2 video, IDCT, MPEG-PS/TS
+- [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
+  - Missing: MP4-to-Annex-B filter (H.264 from MP4 to TS fails with a clear error); LATM/DRA/multi-program TS muxing
+  - HEVC/VVC-in-TS muxing is untested; AC-3/HEVC/Opus/AAC copies from PS/TS need a re-check once those parsers are merged
+  - mpeg2_field_encoding.ts: last, truncated picture differs from C
+  - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
 - [ ] H.264
 - [ ] PNG, BMP, PNM, GIF, MJPEG, image2
 - [ ] FFV1, HuffYUV, UtVideo, AVI
