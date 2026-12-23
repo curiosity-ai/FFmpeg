@@ -268,6 +268,26 @@ public ref struct BitReaderLE
         return r;
     }
 
+    /// <summary>get_vlc2, with a table created for little-endian codes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int ReadVlc(Vlc vlc)
+    {
+        if (_valid < 32) Refill();
+        int bits = vlc.Bits;
+        ReadOnlySpan<int> t = vlc.Table;
+        int e = t[(int)_cache & ((1 << bits) - 1)];
+        int len = (sbyte)e;
+        while (len < 0)
+        {
+            SkipUnchecked(bits);
+            bits = -len;
+            e = t[(e >> 8) + ((int)_cache & ((1 << bits) - 1))];
+            len = (sbyte)e;
+        }
+        SkipUnchecked(len);
+        return e >> 8;
+    }
+
     public int ReadSigned(int n) => n == 0 ? 0 : (int)(Read(n) << (32 - n)) >> (32 - n);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
