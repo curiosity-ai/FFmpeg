@@ -78,6 +78,7 @@ internal static class Transcoder
             {
                 par = StreamSetup.CopyParameters(t.In.Par);
                 tb = t.In.TimeBase;
+                if (t.In.SampleAspectRatio.Num != 0) par.SampleAspectRatio = t.In.SampleAspectRatio;
             }
             else
             {
@@ -93,7 +94,7 @@ internal static class Transcoder
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
             }
-            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = t.CodecName == "copy" && t.In.SampleAspectRatio.Num != 0 ? t.In.SampleAspectRatio : par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition,
+            t.Out = new MediaStream(0) { Par = par, TimeBase = tb, SampleAspectRatio = par.SampleAspectRatio, AvgFrameRate = t.In.AvgFrameRate, RealFrameRate = t.In.RealFrameRate, Disposition = t.In.Disposition,
                 Duration = t.In.Duration == FFConst.NoPts ? FFConst.NoPts : MathUtil.RescaleQ(t.In.Duration, t.In.TimeBase, tb),
                 Metadata = StreamSetup.StreamMetadata(t.In, t.CodecName == "copy" ? null : t.EncoderName) };
         }
