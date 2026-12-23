@@ -17,12 +17,22 @@ public class VideoFilterTests
     private static string Float => Reference.Media("filter_float.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt gbrpf32le");
     private static string GrayFloat => Reference.Media("filter_gfloat.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt grayf32le");
 
+    /// <summary>Pictures that filters load themselves.</summary>
+    private static string Picture(string name) => Reference.Media(name, name switch
+    {
+        "filter_object.pgm" => "-f lavfi -i testsrc2=s=160x120:d=0.04,format=yuv420p,extractplanes=y,crop=26:18:44:50 -frames:v 1",
+        "filter_cover.jpg" => "-f lavfi -i mandelbrot=s=26x18:r=1,format=yuvj420p -frames:v 1 -bitexact",
+        "filter_logo.pgm" => "-f lavfi -i color=black:s=160x120,format=gray,drawbox=20:10:31:17:white:fill,drawbox=100:80:20:20:white:3 -frames:v 1",
+        _ => "-f lavfi -i color=black:s=160x120,format=rgb24,drawbox=20:10:31:17:red:fill,drawbox=100:80:20:20:white:3 -frames:v 1",
+    });
+
     /// <summary>Filters that make new frames lose the time base of the demuxer.</summary>
     private static string Encode(string l) => (l[0] == '-' ? l : "-vf " + l) + " -enc_time_base filter";
 
     internal static void Check(string l)
     {
         l = l.Replace('¶', '\n');
+        if (l.Contains('{')) l = l.Replace("{object}", Picture("filter_object.pgm")).Replace("{cover}", Picture("filter_cover.jpg")).Replace("{logo}", Picture("filter_logo.pgm")).Replace("{rgblogo}", Picture("filter_logo.png"));
         bool fails = l.StartsWith("! ");
         if (fails) l = l[2..];
         void Compare()
@@ -1521,5 +1531,183 @@ public class VideoFilterTests
         P format=yuv420p10le,split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:compute_chroma=1
         P format=gbrp,split[a][b];[b]hflip[c];[a][c]ssim360=use_tape=1:heatmap_str='x¶1,1,0,2¶2,3,4,5':default_heatmap_width=2:default_heatmap_height=2
         s split[a][b];[b]boxblur=2[c];[a][c]ssim360=use_tape=1:stats_file=@
+        """);
+
+    [Fact]
+    public void Neighbours() => Run("""
+        erosion
+        odd erosion=coordinates=90:threshold0=30
+        format=yuv420p10le,erosion=threshold0=40:threshold1=0
+        dilation
+        odd dilation=coordinates=165:threshold1=10:threshold2=0
+        format=gbrap12le,dilation=threshold0=300
+        scale=1:20:flags=neighbor,format=yuv444p,dilation
+        deflate
+        odd deflate=threshold0=3
+        format=gray16le,deflate
+        inflate
+        format=yuv420p10le,inflate=threshold0=9
+        inflate=enable='between(n,2,5)'
+        split[a][b];[a]curves=all='0/0'[c];[c][b]hysteresis
+        split[a][b];[a]negate[c];[c][b]hysteresis=threshold=100:planes=1
+        scale=101:57:flags=neighbor,format=gbrp10le,split[a][b];[a]hflip[c];[c][b]hysteresis=threshold=500
+        split[a][b];[a]negate[c];[c][b]hysteresis=enable='gt(n,4)':threshold=80
+        ! split[a][b];[b]scale=80:60[c];[a][c]hysteresis
+        format=yuv444p,floodfill=20:20:-1:-1:-1:-1:10:200:30
+        format=gray,floodfill=90:50:-1:0:0:0:77
+        format=gbrp10le,floodfill=5:5:-1:-1:-1:-1:1000:500:20
+        format=gray16le,floodfill=90:50:3:0:0:0:77
+        format=gray,floodfill=1000:50:-1:0:0:0:77
+        scroll=h=0.01:v=0.03
+        odd scroll=horizontal=-0.05:vertical=-0.02:hpos=0.3:vpos=0.7
+        format=yuv420p10le,scroll=h=0.013
+        shear=0.4
+        odd shear=0.4:-0.3:fillcolor=red
+        shear=shx=-1:shy=0.2:interp=nearest:c=blue@0.5
+        format=yuv422p10le,shear=0.1:0.2
+        format=gbrap,shear=0.1:0.2:interp=nearest:c=green
+        pixelize
+        odd pixelize=w=7:h=5:mode=min
+        format=yuv420p10le,pixelize=w=9:h=33:mode=max:planes=5
+        format=gbrp16le,pixelize=w=1:h=3
+        lenscorrection=k1=-0.2:k2=0.1
+        lenscorrection=k1=0.3:k2=0.2:cx=0.3:cy=0.7:i=bilinear:fc=red
+        odd lenscorrection=k1=0.3:k2=-0.4:i=1:fc=blue@0.3
+        format=gbrap,lenscorrection=k1=0.3:k2=-0.4:i=1:fc=yellow@0.3
+        format=yuv422p12le,lenscorrection=k1=-0.5:k2=0.5:i=1
+        format=gray16le,lenscorrection=k1=-0.5
+        format=rgba,epx=2
+        format=bgra,epx=3
+        scale=9:7:flags=neighbor,format=argb,epx
+        perspective=x0=10:y0=5:x1=W-20:y1=0:x2=0:y2=H-10:x3=W:y3=H-3
+        perspective=x0=10:y0=5:x1=W-20:y1=0:x2=0:y2=H-10:x3=W:y3=H-3:interpolation=cubic
+        odd perspective=x0=-10:y0=5:x1=W+20:y1=0:x2=0:y2=H-10:x3=W:y3=H+3:sense=destination
+        odd perspective=x0=-10:y0=5:x1=W+20:y1=0:x2=0:y2=H-10:x3=W:y3=H+3:sense=1:interpolation=1
+        perspective=x0=in:y0=on*2:eval=frame
+        perspective=x0=0:y0=0:x1=0:y1=0:x2=0:y2=0:x3=0:y3=0
+        ! perspective=x0=foo
+        amplify
+        odd amplify=radius=1:factor=5:threshold=50:tolerance=2:low=20:high=30
+        format=yuv420p10le,amplify=radius=3:factor=3:threshold=100
+        amplify=radius=2:planes=1:factor=4:enable='gt(n,7)'
+        P blockdetect
+        P scale=flags=bitexact+accurate_rnd,format=yuv444p,blockdetect=period_min=5:period_max=12:planes=7
+        P scale=16:16:flags=neighbor,scale=101:57:flags=neighbor,blockdetect=planes=3
+        P addroi=10:10:20:iw/2:0.3
+        """);
+
+    [Fact]
+    public void Logos() => Run("""
+        P find_rect={object}
+        P find_rect={object}:threshold=0.2:mipmaps=1:xmax=100
+        P find_rect={object}:threshold=0.05:mipmaps=5:discard=1
+        find_rect={object},cover_rect
+        find_rect={object}:mipmaps=2,cover_rect=mode=blur
+        find_rect={object},cover_rect={cover}:cover
+        cover_rect
+        ! cover_rect=mode=cover
+        ! find_rect
+        ! find_rect={cover}
+        ! find_rect=/nonexistent
+        delogo=x=10:y=20:w=50:h=31
+        delogo=x=11:y=21:w=50:h=30:show=1
+        odd delogo=x=11:y=21:w=50:h=30
+        format=yuv422p,delogo=x=11:y=21:w=51:h=31
+        delogo=x=10+n:y=20+t*3:w=50-n:h=31+n
+        setsar=4/3,delogo=x=1:y=1:w=158:h=100
+        delogo=x=11:y=21:w=50:h=30:enable='lt(n,5)'
+        ! delogo=x=10:y=20:w=500:h=31
+        ! delogo=x=10:y=20
+        ! delogo=x=0:y=20:w=20:h=20
+        removelogo={logo}
+        removelogo={rgblogo}
+        removelogo={logo}:enable='gt(n,3)'
+        ! scale=80:60,removelogo={logo}
+        ! removelogo
+        """);
+
+    [Fact]
+    public void Stereo() => Run("""
+        split[a][b];[b]hflip[c];[a][c]framepack
+        split[a][b];[b]hflip[c];[a][c]framepack=tab
+        split[a][b];[b]hflip[c];[a][c]framepack=frameseq
+        split[a][b];[b]hflip[c];[a][c]framepack=lines
+        split[a][b];[b]hflip[c];[a][c]framepack=columns
+        odd split[a][b];[b]hflip[c];[a][c]framepack=columns
+        scale=101:57:flags=neighbor,split[a][b];[b]hflip[c];[a][c]framepack=sbs
+        format=yuv420p10le,split[a][b];[b]hflip[c];[a][c]framepack=columns
+        format=yuv422p10le,split[a][b];[b]hflip[c];[a][c]framepack=lines
+        split[a][b];[b]trim=end_frame=5[c];[a][c]framepack
+        ! split[a][b];[b]scale=80:60[c];[a][c]framepack
+        ! split[a][b];[b]fps=5[c];[a][c]framepack
+        stereo3d
+        format=bgr24,stereo3d=sbsl:arcg
+        stereo3d=sbsr:arch
+        stereo3d=ab2l:arcc
+        stereo3d=abr:agmg
+        stereo3d=irl:agmh
+        stereo3d=irr:agmc
+        stereo3d=icl:agmd
+        stereo3d=icr:aybg
+        stereo3d=al:aybh
+        stereo3d=ar:aybc
+        stereo3d=sbs2l:aybd
+        stereo3d=sbs2r:arbg
+        stereo3d=sbsl:argg
+        stereo3d=sbsl:abl
+        stereo3d=sbsl:sbsr
+        stereo3d=sbsl:sbsl
+        stereo3d=abl:sbs2r
+        stereo3d=abr:ab2l
+        stereo3d=abl:irl
+        stereo3d=irl:irr
+        stereo3d=irl:sbsl
+        stereo3d=irr:abl
+        stereo3d=irl:ml
+        stereo3d=irl:mr
+        stereo3d=irr:mr
+        stereo3d=sbsl:ml
+        stereo3d=sbsl:mr
+        stereo3d=abr:ml
+        stereo3d=abr:mr
+        stereo3d=icl:ml
+        stereo3d=icl:mr
+        stereo3d=icr:mr
+        stereo3d=al:ml
+        stereo3d=al:mr
+        stereo3d=ar:ml
+        stereo3d=al:ar
+        stereo3d=ar:al
+        stereo3d=al:sbsl
+        stereo3d=ar:abl
+        stereo3d=sbsl:al
+        stereo3d=sbsl:ar
+        stereo3d=irl:al
+        stereo3d=abr:ar
+        stereo3d=icl:al
+        stereo3d=icr:al
+        stereo3d=sbsl:chl
+        stereo3d=sbsl:chr
+        stereo3d=irl:chl
+        stereo3d=irr:chr
+        stereo3d=icl:chr
+        stereo3d=icr:chr
+        stereo3d=abl:icl
+        stereo3d=abl:icr
+        stereo3d=icl:icr
+        stereo3d=irl:icl
+        stereo3d=icl:sbsr
+        stereo3d=icl:irl
+        stereo3d=icl:abl
+        format=yuv420p10le,stereo3d=sbsl:chl
+        format=rgb24,stereo3d=sbsl:chl
+        format=rgba,stereo3d=abl:icr
+        format=rgb48le,stereo3d=icl:abl
+        format=rgba64le,stereo3d=sbsl:chr
+        format=yuv444p,stereo3d=irr:chl
+        scale=32:1440:flags=neighbor,stereo3d=abl:hdmi
+        ! stereo3d=sbsl:hdmi
+        ! scale=101:58,stereo3d
+        ! scale=102:57,stereo3d=abl:ml
         """);
 }

@@ -22,6 +22,10 @@ public sealed class FilterGraph : IDisposable
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenInputs => _openInputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenOutputs => _openOutputs;
 
+    /// <summary>ff_load_image: decodes the first picture of a file. Set by the application, as this library has no decoders.</summary>
+    public static Func<string, Frame>? ImageLoader { get; set; }
+    internal static Frame LoadImage(string file) => ImageLoader?.Invoke(file) ?? throw FFmpegException.InvalidArgument($"cannot load the image {file}");
+
     internal Frame NewFrame() => _free.TryPop(out var f) ? f : new Frame();
     internal void Recycle(Frame f)
     {

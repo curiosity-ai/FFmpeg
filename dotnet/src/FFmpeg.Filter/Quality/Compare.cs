@@ -243,6 +243,8 @@ public sealed class CorrFilter : ScoreFilter
                 s2 += (uint)T.Get(b, x);
             }
         }
+        // the reference keeps the sums as float
+        (s1, s2) = ((ulong)(float)s1, (ulong)(float)s2);
         float scale = 1f / Max[p], m1 = (float)((double)scale * (s1 / (double)(w * h))), m2 = (float)((double)scale * (s2 / (double)(w * h)));
         float s12 = 0, q1 = 0, q2 = 0;
         for (int y = 0; y < h; y++)

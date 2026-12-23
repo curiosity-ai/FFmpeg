@@ -47,17 +47,17 @@ internal static class RowOps
     }
 
     /// <summary>
-    /// Runs an operation over a plane. Neighbours outside the plane are the border samples, or with <paramref name="mirror"/> the samples one inside the border.
+    /// Runs an operation over a plane. Neighbours outside the plane are the border samples, or with <paramref name="mirrorX"/> and <paramref name="mirrorY"/> the samples one inside the border.
     /// </summary>
-    public static void Neighbours<T, TOp>(in TOp op, Frame src, Frame dst, int p, int w, int h, bool mirror, byte[] scratch) where T : unmanaged, INumber<T> where TOp : struct, INeighbourOp<T>
+    public static void Neighbours<T, TOp>(in TOp op, Frame src, Frame dst, int p, int w, int h, bool mirrorX, bool mirrorY, byte[] scratch) where T : unmanaged, INumber<T> where TOp : struct, INeighbourOp<T>
     {
         int s = SizeOf<T>(), n = w * s, stride = (n + 2 * s + 32 + 31) & ~31;
         if (scratch.Length < 3 * stride + 64) throw new ArgumentException("scratch");
         Span<byte> r0 = scratch.AsSpan(0, stride), r1 = scratch.AsSpan(stride, stride), r2 = scratch.AsSpan(2 * stride, stride);
-        int at = mirror ? Math.Min(1, w - 1) : 0;
+        int at = mirrorX ? Math.Min(1, w - 1) : 0;
         void Fill(Span<byte> r, int y)
         {
-            y = y < 0 ? mirror ? Math.Min(1, h - 1) : 0 : y >= h ? mirror ? Math.Max(h - 2, 0) : h - 1 : y;
+            y = y < 0 ? mirrorY ? Math.Min(1, h - 1) : 0 : y >= h ? mirrorY ? Math.Max(h - 2, 0) : h - 1 : y;
             var row = src.Row(p, y, n);
             row.CopyTo(r[s..]);
             row.Slice(at * s, s).CopyTo(r);
