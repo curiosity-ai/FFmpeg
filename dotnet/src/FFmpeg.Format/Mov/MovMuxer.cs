@@ -189,7 +189,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
 
     private int AddTrack()
     {
-        _tracks.Add(new());
+        _tracks.Add(new() { StartDts = 0, StartCts = 0, EndPts = 0, DtsShift = 0 }); // these tracks have no stream: all their times count from 0
         return _tracks.Count - 1;
     }
 
@@ -510,7 +510,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         foreach (var c in Chapters)
         {
             if (Meta.Get(c.Metadata, "title") is not { } title || c.End == FFConst.NoPts) continue;
-            var text = Encoding.UTF8.GetBytes(title);
+            var text = Utf8Text.Encode(title);
             var d = _pkt.Alloc(text.Length + 14);
             BinaryPrimitives.WriteUInt16BigEndian(d, (ushort)text.Length);
             text.CopyTo(d[2..]);

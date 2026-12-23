@@ -322,7 +322,7 @@ internal sealed partial class MovDemuxer
         var d = ReadUpTo(pb, atom.Size - 4);
         int z = d.AsSpan().IndexOf((byte)0);
         if (z < 0 || z + 1 >= d.Length || d.AsSpan(z + 1).IndexOf((byte)0) < 0) throw FFmpegException.InvalidData("invalid 'kind' box");
-        string scheme = Encoding.UTF8.GetString(d, 0, z), value = Riff.RiffReader.CString(d.AsSpan(z + 1));
+        string scheme = Utf8Text.Decode(d.AsSpan(0, z)), value = Riff.RiffReader.CString(d.AsSpan(z + 1));
         if (!scheme.StartsWith("urn:mpeg:dash:role:2011", StringComparison.Ordinal)) return;
         ReadOnlySpan<(string, Disposition)> map =
         [

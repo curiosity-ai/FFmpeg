@@ -535,7 +535,7 @@ internal sealed partial class MovMuxer
         var par = t.Par;
         if (t.Mode is Mode.Mov or Mode.Mp4 && Meta.Get(t.St!.Metadata, "encoder") is { } enc)
         {
-            var b = Encoding.UTF8.GetBytes(enc);
+            var b = Utf8Text.Encode(enc);
             int n = Math.Min(b.Length, 31);
             while (n > 0 && n < b.Length && (b[n] & 0xC0) == 0x80) n--;
             return b[..n];
@@ -543,7 +543,7 @@ internal sealed partial class MovMuxer
         if (par.CodecId != CodecId.Mpeg2video || (par.Width, par.Height) is not ((1280, 720) or (1440, 1080) or (1920, 1080))) return [];
         bool i = par.FieldOrder > FieldOrder.Progressive;
         string kind = par.PixelFormat == PixelFormat.Yuv422p ? "HD422" : par.Width == 1440 ? "HD" : "EX";
-        return Encoding.UTF8.GetBytes($"XDCAM {kind} {par.Height}{(i ? 'i' : 'p')}{FrameRate(t) * (i ? 2 : 1)}");
+        return Utf8Text.Encode($"XDCAM {kind} {par.Height}{(i ? 'i' : 'p')}{FrameRate(t) * (i ? 2 : 1)}");
     }
 
     private void WriteVideo(IOWriter pb, Track t)
@@ -787,7 +787,7 @@ internal sealed partial class MovMuxer
         pb.WriteByte(0);
         if (t.Mode != Mode.Mp4 && Meta.Get(t.St.Metadata, "reel_name") is { Length: > 0 } reel)
         {
-            var b = Encoding.UTF8.GetBytes(reel);
+            var b = Utf8Text.Encode(reel);
             if (b.Length >= 65535) pb.WriteU16BE(0);
             else
             {

@@ -244,7 +244,7 @@ public sealed class IOWriter : IDisposable
     public void WriteUtf8(string s)
     {
         int max = Encoding.UTF8.GetMaxByteCount(s.Length);
-        if (max > _buf.Length) { Write(Encoding.UTF8.GetBytes(s)); return; }
+        if (max > _buf.Length || Utf8Text.HasRawBytes(s)) { Write(Utf8Text.Encode(s)); return; }
         if (_buf.Length - _n < max) Flush();
         _n += Encoding.UTF8.GetBytes(s, _buf.AsSpan(_n));
     }

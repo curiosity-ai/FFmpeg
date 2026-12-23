@@ -86,7 +86,7 @@ internal sealed partial class MovMuxer
     private bool WriteString(IOWriter pb, string name, string key, bool qt = false)
     {
         if (Localized(Metadata, key, out int lang) is not { } value) return false;
-        var b = Encoding.UTF8.GetBytes(value);
+        var b = Utf8Text.Encode(value);
         if (b.Length == 0) return false;
         if (qt && b.Length > ushort.MaxValue)
         {
@@ -194,7 +194,7 @@ internal sealed partial class MovMuxer
             pb.Write("mean\0\0\0\0com.apple.iTunes"u8);
             pb.WriteU32BE(12 + 12);
             pb.Write("name\0\0\0\0DISCSUBTITLE"u8);
-            WriteData(pb, Encoding.UTF8.GetBytes(sub));
+            WriteData(pb, Utf8Text.Encode(sub));
             End(pb, p);
         }
         End(pb, pos);
@@ -228,7 +228,7 @@ internal sealed partial class MovMuxer
             ok = type == 21 || v is >= 0 and <= 255;
         if (!ok)
         {
-            WriteData(pb, Encoding.UTF8.GetBytes(value));
+            WriteData(pb, Utf8Text.Encode(value));
             return;
         }
         Span<byte> b = stackalloc byte[size];
@@ -248,7 +248,7 @@ internal sealed partial class MovMuxer
             pb.WriteU32BE((uint)Metadata.Count);
             foreach (var k in Metadata.Keys)
             {
-                pb.WriteU32BE((uint)Encoding.UTF8.GetByteCount(k) + 8);
+                pb.WriteU32BE((uint)Utf8Text.Encode(k).Length + 8);
                 pb.WriteTag("mdta");
                 pb.WriteUtf8(k);
             }
@@ -283,7 +283,7 @@ internal sealed partial class MovMuxer
         foreach (var c in Chapters.Take(n))
         {
             pb.WriteU64BE((ulong)MathUtil.RescaleQ(c.Start, c.TimeBase, new(1, 10000000)));
-            var b = Encoding.UTF8.GetBytes(Meta.Get(c.Metadata, "title") ?? "");
+            var b = Utf8Text.Encode(Meta.Get(c.Metadata, "title") ?? "");
             int len = Math.Min(b.Length, 255);
             while (len > 0 && len < b.Length && (b[len] & 0xC0) == 0x80) len--;
             pb.WriteByte((byte)len);

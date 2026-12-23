@@ -356,7 +356,7 @@ internal sealed partial class MovMuxer
         else pb.WriteU32BE(0);
         pb.WriteTag(type);
         Fill(pb, 12);
-        var b = Encoding.UTF8.GetBytes(descr);
+        var b = Utf8Text.Encode(descr);
         if (t is null || t.Mode == Mode.Mov) pb.WriteByte((byte)b.Length);
         pb.Write(b);
         if (t is not null && t.Mode != Mode.Mov) pb.WriteByte(0);
@@ -612,7 +612,7 @@ internal sealed partial class MovMuxer
 
     private void WriteTrackUdta(IOWriter pb, MediaStream? st)
     {
-        if (st is null || _mode is not (Mode.Mp4 or Mode.Mov or Mode.Tgp) || _mode == Mode.Tgp && Meta.Get(st.Metadata, "title") is null) return;
+        if (st is null || _mode is not (Mode.Mp4 or Mode.Mov or Mode.Tgp or Mode.Tg2) || _mode is Mode.Tgp or Mode.Tg2 && Meta.Get(st.Metadata, "title") is null) return;
         using var buf = new DynBuffer();
         Write3gpString(buf.IO, st.Metadata, _mode == Mode.Mov ? "tnam" : "titl", "title");
         if (_mode == Mode.Mp4)

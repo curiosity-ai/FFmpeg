@@ -113,7 +113,7 @@ internal sealed partial class MovDemuxer
         len -= used;
         int cut = Math.Min(raw.Count, 99);
         while (cut > 0 && cut < raw.Count && (raw[cut] & 0xc0) == 0x80) cut--;
-        string place = Encoding.UTF8.GetString([.. raw.Take(cut)]);
+        string place = Utf8Text.Decode([.. raw.Take(cut)]);
         if (len < 1) throw FFmpegException.InvalidData("place name too long");
         pb.Skip(1);
         if (--len < 12) throw FFmpegException.InvalidData($"loci too short ({len} bytes left, need at least 12)");
@@ -151,7 +151,7 @@ internal sealed partial class MovDemuxer
         else
         {
             int z = d.AsSpan().IndexOf((byte)0);
-            s = Encoding.UTF8.GetString(d.AsSpan(0, z < 0 ? d.Length : z));
+            s = Utf8Text.Decode(d.AsSpan(0, z < 0 ? d.Length : z));
             rest = z < 0 ? d.Length : z + 1;
         }
         Meta.Set(metadata, key, s);
