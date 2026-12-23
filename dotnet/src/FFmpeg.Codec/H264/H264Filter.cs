@@ -243,6 +243,17 @@ internal sealed partial class H264Slice
             else H264DeblockSimd.LumaIntraV(d, o, xs, alpha, beta);
             return;
         }
+        if (P.Depth <= 12)
+        {
+            if ((byte)bs < 4)
+            {
+                if (xs == 2) H264DeblockHigh.LumaH(d, o, ys, alpha, beta, Tc(ia, bs), P.Depth);
+                else H264DeblockHigh.LumaV(d, o, xs, alpha, beta, Tc(ia, bs), P.Depth);
+            }
+            else if (xs == 2) H264DeblockHigh.LumaIntraH(d, o, ys, alpha, beta, P.Depth);
+            else H264DeblockHigh.LumaIntraV(d, o, xs, alpha, beta, P.Depth);
+            return;
+        }
         if ((byte)bs < 4) H264Deblock.Luma<P>(d, o, xs, ys, 4, alpha, beta, Tc(ia, bs));
         else H264Deblock.LumaIntra<P>(d, o, xs, ys, 16, alpha, beta);
     }
@@ -250,7 +261,7 @@ internal sealed partial class H264Slice
     /// <summary>The same edge of both chroma planes.</summary>
     private void EdgeChroma<P>(int cb, int cr, int xs, int ys, int n, uint bs, int qpCb, int qpCr) where P : struct, IPixel
     {
-        if (P.Size != 1)
+        if (P.Depth > 12)
         {
             EdgeChroma<P>(_cb, cb, xs, ys, n, bs, qpCb);
             EdgeChroma<P>(_cr, cr, xs, ys, n, bs, qpCr);
@@ -261,7 +272,12 @@ internal sealed partial class H264Slice
         if (ab == 0) return;
         bool intra = (byte)bs >= 4;
         ulong tc = intra ? 0 : IncBytes(Tc(ib, bs)) | (ulong)IncBytes(Tc(ir, bs)) << 32;
-        if (xs == 1) H264DeblockSimd.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n);
+        if (P.Size == 2)
+        {
+            if (xs == 2) H264DeblockHigh.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n, P.Depth);
+            else H264DeblockHigh.ChromaV(_cb, cb, _cr, cr, xs, ab, tc, intra, P.Depth);
+        }
+        else if (xs == 1) H264DeblockSimd.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n);
         else H264DeblockSimd.ChromaV(_cb, cb, _cr, cr, xs, ab, tc, intra);
     }
 
