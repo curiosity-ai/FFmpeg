@@ -55,6 +55,13 @@ public class LosslessVideoTests
     }
 
     [Theory]
+    [InlineData("huffyuv", "left")]
+    [InlineData("huffyuv", "plane")]
+    [InlineData("ffvhuff", "plane -context 1")]
+    public void HuffYuvRgb24(string codec, string pred) =>
+        AssertSame(Media("ll-rgb24.mov", Src.Replace("-strict -2 ", "") + "-pix_fmt rgb24 -c:v rawvideo"), $"-c:v {codec} -pred {pred} -f avi");
+
+    [Theory]
     [InlineData("yuv420p", "left")]
     [InlineData("yuv420p", "median -slices 5")]
     [InlineData("yuv422p", "none -slices 3")]
