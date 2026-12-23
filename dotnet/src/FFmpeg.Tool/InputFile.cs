@@ -347,7 +347,7 @@ internal sealed class InputStream : IDisposable
     public InputStream(InputFile file, MediaStream st)
     {
         (File, St) = (file, st);
-        var (o, streams, programs, par) = (file.Options, file.Demuxer.Streams, file.Demuxer.Programs, st.Par);
+        var (o, streams, programs, par) = (file.Options, file.Demuxer.Streams, file.Demuxer, st.Par);
         string? For(string name) => o.ForStream(name, streams, st, programs);
         bool FlagFor(string name, bool def) => For(name) is { } v ? v != "0" : def;
         if (For("itsscale") is { } scale) TsScale = ParseUtils.Number(scale);

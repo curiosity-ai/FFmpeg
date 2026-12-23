@@ -132,7 +132,7 @@ public static class Transcoder
                 if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid file index {file} in filtergraph description, label [{label}].");
                 var d = inputs[file].Demuxer;
                 var s = StreamSpecifier.Parse(spec);
-                ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d.Programs))
+                ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d))
                     ?? throw FFmpegException.InvalidArgument($"Stream specifier '{spec}' in filtergraph description matches no streams.");
             }
             else
@@ -230,7 +230,7 @@ public static class Transcoder
             var spec = StreamSpecifier.Parse(rest, true);
             if (spec.Rest is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {spec.Rest}");
             var d = inputs[file].Demuxer;
-            var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d.Programs));
+            var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d));
             if (negative)
             {
                 bool any = list.Count > 0;

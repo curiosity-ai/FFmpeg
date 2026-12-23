@@ -10,6 +10,7 @@ namespace FFmpeg.Codec.Ac3
         private readonly Ac3Options _opt = new();
         private Ac3Core _core;
         private DownmixInfo _info;
+        private bool _hasInfo;
         private SideData? _infoData, _matrixData;
         private int _matrix;
 
@@ -41,7 +42,7 @@ namespace FFmpeg.Codec.Ac3
             get
             {
                 static string Level(double v) => ((float)v).ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
-                if (_infoData is null) return [("dmix_mode", "0"), ("ltrt_cmixlev", "0.000000"), ("ltrt_surmixlev", "0.000000"), ("loro_cmixlev", "0.000000"), ("loro_surmixlev", "0.000000")];
+                if (!_hasInfo) return [("dmix_mode", "0"), ("ltrt_cmixlev", "0.000000"), ("ltrt_surmixlev", "0.000000"), ("loro_cmixlev", "0.000000"), ("loro_surmixlev", "0.000000")];
                 return [("dmix_mode", ((int)_info.Preferred).ToString()), ("ltrt_cmixlev", Level(_info.CenterLtRt)), ("ltrt_surmixlev", Level(_info.SurroundLtRt)),
                     ("loro_cmixlev", Level(_info.Center)), ("loro_surmixlev", Level(_info.Surround))];
             }
@@ -93,9 +94,12 @@ namespace FFmpeg.Codec.Ac3
                 if (m != _matrix) (_matrix, _matrixData) = (m, new(MatrixEncodingSideData, [(byte)m, 0, 0, 0]));
                 (f.SideData ??= new(2)).Add(_matrixData!);
             }
-            if (c.TryGetDownmixInfo(out var info))
+            var info = c.GetDownmixInfo();
+            if (info != _info) (_info, _infoData) = (info, null);
+            _hasInfo = true;
+            if (c.HasDownmixInfo)
             {
-                if (_infoData is null || info != _info) (_info, _infoData) = (info, info.ToSideData());
+                _infoData ??= info.ToSideData();
                 (f.SideData ??= new(2)).Add(_infoData);
             }
             if (first) SetTiming(f, packet);

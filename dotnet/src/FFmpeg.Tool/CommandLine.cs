@@ -35,23 +35,23 @@ internal sealed class FileOptions(bool isInput)
     }
 
     /// <summary>opt_match_per_stream: the value of the last option whose specifier matches the stream.</summary>
-    public string? ForStream(string name, IReadOnlyList<MediaStream> streams, MediaStream st, IReadOnlyList<MediaProgram>? programs = null)
+    public string? ForStream(string name, IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
     {
         for (int i = Options.Count - 1; i >= 0; i--)
-            if (Options[i] is var o && o.Name == name && StreamSpecifier.Parse(o.Spec).Matches(streams, st, programs)) return o.Value;
+            if (Options[i] is var o && o.Name == name && StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) return o.Value;
         return null;
     }
 
     public bool FlagForStream(string name, bool def, IReadOnlyList<MediaStream> streams, MediaStream st) => ForStream(name, streams, st) is { } v ? v != "0" : def;
 
     /// <summary>filter_codec_opts: the library options that apply to a stream.</summary>
-    public CodecOptions CodecOptions(IReadOnlyList<MediaStream> streams, MediaStream st, IReadOnlyList<MediaProgram>? programs = null)
+    public CodecOptions CodecOptions(IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
     {
         var d = new CodecOptions();
         if (Flag("bitexact")) d["bitexact"] = "1";
         foreach (var o in Library)
         {
-            if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, programs)) continue;
+            if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) continue;
             if (o.Name == "flags") AddFlags(d, o.Name, o.Value); else d[o.Name] = o.Value;
         }
         return d;

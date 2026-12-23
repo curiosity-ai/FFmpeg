@@ -108,14 +108,14 @@ internal sealed partial class Ac3Core(Ac3Options opt)
         }
     }
 
-    public bool TryGetDownmixInfo(out DownmixInfo info)
+    /// <summary>Whether frames carry the downmix levels as side data.</summary>
+    public bool HasDownmixInfo => _channelMode > 2 && (_outputMode & ~OutputLfe) > 2;
+
+    public DownmixInfo GetDownmixInfo()
     {
-        info = default;
-        if (_channelMode <= 2 || (_outputMode & ~OutputLfe) <= 2) return false;
         var g = Ac3Tables.GainLevels;
-        info = new(_preferredDownmix switch { 1 => DownmixType.LtRt, 2 => DownmixType.LoRo, 3 => DownmixType.ProLogic2, _ => DownmixType.Unknown },
+        return new(_preferredDownmix switch { 1 => DownmixType.LtRt, 2 => DownmixType.LoRo, 3 => DownmixType.ProLogic2, _ => DownmixType.Unknown },
             g[_centerMix], g[_centerMixLtRt], g[_surroundMix], g[_surroundMixLtRt], _lfeMixExists ? Ac3Tables.GainLevelsLfe[_lfeMixLevel] : 0);
-        return true;
     }
 
     private const int OutputLfe = 8;

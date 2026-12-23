@@ -24,6 +24,8 @@ public sealed class SideData(int type, byte[] data)
     /// <summary>AVPacketSideDataType / AVFrameSideDataType value (same numeric value as C).</summary>
     public int Type { get; } = type;
     public byte[] Data { get; } = data;
+    /// <summary>The "name" entry of the metadata of AVFrameSideData (ICC profiles).</summary>
+    public string? Name { get; init; }
 }
 
 /// <summary>

@@ -570,7 +570,8 @@ public abstract partial class Demuxer
         if (sti.Parser!.Parser.Par is not { } p) return;
         var c = sti.Ctx;
         if (p.CodecId != CodecId.None) c.CodecId = p.CodecId;
-        if (p.Profile != -99) c.Profile = p.Profile;
+        // the ADTS parser leaves the profile alone once it is known; the decoder may have found HE-AAC
+        if (p.Profile != -99 && (c.CodecId != CodecId.Aac || c.Profile == -99)) c.Profile = p.Profile;
         if (p.Level != -99) c.Level = p.Level;
         if (p.BitRate > 0) c.BitRate = p.BitRate;
         if (c.CodecType == MediaType.Audio)

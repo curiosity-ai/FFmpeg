@@ -16,6 +16,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
     private ref struct Reader(ReadOnlySpan<byte> data, bool le)
     {
         private readonly ReadOnlySpan<byte> _d = data;
+        public readonly ReadOnlySpan<byte> Data => _d;
         private readonly bool _le = le;
         public int Pos;
         public readonly int Left => _d.Length - Pos;
@@ -48,6 +49,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
     protected override bool DecodeImage(Packet pkt, Frame f)
     {
         ReadOnlySpan<byte> d = pkt.Data;
+        _tags = null;
         if (d.Length < 8 || d[0] != d[1] || d[0] != 'I' && d[0] != 'M') throw FFmpegException.InvalidData("Invalid TIFF header");
         _le = d[0] == 'I';
         var gb = new Reader(d, _le) { Pos = 2 };
@@ -78,7 +80,8 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
         if (!strips) throw FFmpegException.NotSupported("tiled TIFF"); // C outputs an unset picture
         if (_compression is Jpeg or NewJpeg) throw FFmpegException.NotSupported("JPEG in TIFF"); // same here
         DecodeStrips(d, f);
-        Exif.Attach(f, Exif.Orientation(d));
+        f.Metadata = _tags;
+        Exif.Attach(f, Exif.Parse(d));
         return true;
     }
 
@@ -211,11 +214,41 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
                 break;
             case 0x124 when _compression == FaxDecoder.G3: _faxOptions = Positive(value); break;
             case 0x125 when _compression == FaxDecoder.G4: _faxOptions = Positive(value); break;
-            case 0x129 when type == 3: _page = gb.U16(); break;
+            case 0x129:
+                var again = gb;
+                AddTag(ref gb, tag, type, count);
+                _page = again.U16();
+                break;
+            case 0x10d or 0x10e or 0x10f or 0x110 or 0x11d or 0x131 or 0x132 or 0x13b or 0x13c or 0x8298: AddTag(ref gb, tag, type, count); break;
             default:
                 if (Explode && !KnownTags.Contains((ushort)tag)) throw FFmpegException.InvalidData($"Unknown or unsupported tag {tag}/0x{tag:X}");
                 break;
         }
+    }
+
+    private Dictionary<string, string>? _tags;
+
+    /// <summary>add_metadata.</summary>
+    private void AddTag(ref Reader gb, uint tag, uint type, uint count)
+    {
+        if (type is not (2 or 3 or 12) || count > int.MaxValue / 8 || type != 2 && count == 0 || (uint)gb.Left < count * (type == 2 ? 1 : TypeSizes[(int)type])) throw FFmpegException.InvalidData("invalid TIFF text");
+        if (type == 12) return; // no sample stores these as floating point numbers
+        string name = tag switch
+        {
+            0x10d => "document_name", 0x10e => "description", 0x10f => "make", 0x110 => "model", 0x11d => "page_name", 0x129 => "page_number",
+            0x131 => "software", 0x132 => "date", 0x13b => "artist", 0x13c => "computer", _ => "copyright",
+        };
+        var sb = new System.Text.StringBuilder();
+        if (type == 2)
+        {
+            var s = gb.Data.Slice(gb.Pos, (int)count);
+            int end = s.IndexOf((byte)0);
+            sb.Append(System.Text.Encoding.UTF8.GetString(end < 0 ? s : s[..end]));
+        }
+        else
+            for (uint i = 0; i < count; i++)
+                sb.Append(tag == 0x129 ? i > 0 ? " / " : "" : i % 8 != 0 ? ", " : count > 8 ? "\n" : "").Append(System.Globalization.CultureInfo.InvariantCulture, $"{gb.U16(),5}");
+        (_tags ??= [])[name] = sb.ToString();
     }
 
     /// <summary>The tags with a case in tiff_decode_tag.</summary>

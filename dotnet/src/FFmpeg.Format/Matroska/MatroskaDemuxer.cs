@@ -90,6 +90,23 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         AddChapters();
         AddIndexEntries();
         ConvertTags();
+        AddDolbyVisionGroup();
+    }
+
+    /// <summary>matroska_parse_dovi_streams: one profile 7 enhancement layer and one other HEVC track belong together.</summary>
+    private void AddDolbyVisionGroup()
+    {
+        if (Streams.Count <= 1) return;
+        MediaStream? bl = null, el = null;
+        foreach (var st in Streams)
+        {
+            if (st.Par.CodecId != CodecId.Hevc) continue;
+            bool enhancement = st.Par.SideData.Find(static s => s.Type == PacketSideDataType.DoviConf) is { Data: [_, _, 7, _, _, not 0, ..] };
+            if ((enhancement ? el : bl) is not null) return;
+            if (enhancement) el = st; else bl = st;
+        }
+        if (bl is null || el is null) return;
+        StreamGroups.Add(new StreamGroup(StreamGroupType.DolbyVision, el.Id) { StreamIndexes = { bl.Index, el.Index }, EnhancementIndex = 1, Width = bl.Par.Width, Height = bl.Par.Height });
     }
 
     private void AddAttachments()

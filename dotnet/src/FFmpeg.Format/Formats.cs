@@ -73,6 +73,18 @@ public sealed class MediaProgram(int id)
     internal int WrapBehavior;
 }
 
+public enum StreamGroupType { TrackReference, Lcevc, DolbyVision }
+
+/// <summary>AVStreamGroup with the parameters of AVStreamGroupLayeredVideo: streams that belong together.</summary>
+public sealed class StreamGroup(StreamGroupType type, int id)
+{
+    public StreamGroupType Type { get; } = type;
+    public int Id { get; } = id;
+    public List<int> StreamIndexes { get; } = [];
+    /// <summary>Size of the presented picture and position of the enhancement layer in StreamIndexes.</summary>
+    public int Width, Height, EnhancementIndex;
+}
+
 /// <summary>AVInputFormat instance. Implementations add streams in ReadHeader (or later) and fill packets in ReadPacket.</summary>
 public abstract partial class Demuxer : IDisposable
 {
@@ -86,6 +98,7 @@ public abstract partial class Demuxer : IDisposable
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];
     public List<MediaProgram> Programs { get; } = [];
+    public List<StreamGroup> StreamGroups { get; } = [];
     /// <summary>Short names of the format (AVInputFormat.name); set by the registry.</summary>
     public string Name { get; internal set; } = "";
     /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
