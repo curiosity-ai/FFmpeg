@@ -256,7 +256,7 @@ internal sealed class OmaMuxer : Muxer
         int index = 0;
         while (OmaDemuxer.Rates[index] * 100 != par.SampleRate)
             if (OmaDemuxer.Rates[++index] == 0) throw FFmpegException.InvalidArgument($"Sample rate {par.SampleRate} not supported in OpenMG audio");
-        TagWriter.WriteId3v23(IO, Metadata, "ea3"u8);
+        Id3Writer.WriteSimple(this, 3, "ea3");
         Span<byte> h = stackalloc byte[OmaDemuxer.HeaderSize];
         h.Clear();
         "EA3"u8.CopyTo(h);

@@ -106,6 +106,22 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.cdsc or A.rndr or A.sbas: ReadTref(pb, a, true); break;
             case A.vdep: ReadTref(pb, a, false); break;
             case A.sidx: ReadSidx(pb, a); break;
+            case A.pitm: ReadPitm(pb); break;
+            case A.idat: (_idatOffset, _idatSize) = (pb.Position, a.Size); break;
+            case A.iloc: ReadIloc(pb, a); break;
+            case A.iinf: ReadIinf(pb, a); break;
+            case A.iref: ReadIref(pb, a); break;
+            case A.iprp: ReadIprp(pb, a); break;
+            case A.ispe: ReadIspe(pb); break;
+            case A.irot: ReadIrot(pb); break;
+            case A.imir: ReadImir(pb); break;
+            case A.frma: ReadFrma(pb); break;
+            case A.senc: ReadSenc(pb); break;
+            case A.saiz: ReadSaiz(pb); break;
+            case A.saio: ReadSaio(pb); break;
+            case A.pssh: ReadPssh(pb); break;
+            case A.schm: ReadSchm(pb, a); break;
+            case A.tenc: ReadTenc(pb, a); break;
             case A.stps: ReadStps(pb); break;
             case A.strf: ReadStrf(pb, a); break;
             case A.stsc: ReadStsc(pb, a); break;
@@ -262,6 +278,7 @@ internal sealed partial class MovDemuxer : Demuxer
     {
         _ignoreEditList = Option("ignore_editlist", false);
         _ignoreChapters = Option("ignore_chapters", false);
+        InitEncryption();
         _useTfdt = Option("use_tfdt", true);
         _seekIndividually = Option("seek_streams_individually", true);
         _interleavedRead = Option("interleaved_read", true);
@@ -273,13 +290,15 @@ internal sealed partial class MovDemuxer : Demuxer
         var pb = IO;
         var root = new MovAtom(s_root, pb.CanSeek ? pb.Length : long.MaxValue);
         ReadDefault(pb, root);
-        if (pb.CanSeek && !_foundMoov)
+        if (pb.CanSeek && !_foundMoov && !(_foundIloc && _foundIinf))
         {
             _moovRetry = true;
             pb.Seek(0);
             ReadDefault(pb, root);
         }
-        if (!_foundMoov) throw FFmpegException.InvalidData("moov atom not found");
+        if (!_foundMoov && !_foundIloc && !_foundIinf) throw FFmpegException.InvalidData("moov atom not found");
+        if (_foundIloc && _foundIinf) ParseHeifItems();
+        _foundIloc = _foundIinf = true;
 
         foreach (var st in Streams) UpdateEditTimeline(st, Track(st));
         if (pb.CanSeek)

@@ -108,21 +108,21 @@ public partial class DfpwmEnc : Dsp
 
     public sealed class FFCodec_s311_s319 : ICStruct<FFCodec_s311_s319>
     {
-        public AVChannelLayout ch_layouts;
+        public SPtr<AVChannelLayout> ch_layouts;
         public PS32 supported_samplerates;
         public PS32 sample_fmts;
         public void CopyFrom(FFCodec_s311_s319 o) { ch_layouts = o.ch_layouts; supported_samplerates = o.supported_samplerates; sample_fmts = o.sample_fmts; }
-        public void Clear() { ch_layouts = null; supported_samplerates = default; sample_fmts = default; }
+        public void Clear() { ch_layouts = default; supported_samplerates = default; sample_fmts = default; }
     }
 
     public sealed class FFCodec_s311 : ICStruct<FFCodec_s311>
     {
         public SPtr<AVRational> supported_framerates;
         public PS32 pix_fmts;
-        public AVChannelLayout ch_layouts;
+        public SPtr<AVChannelLayout> ch_layouts;
         public PS32 supported_samplerates;
         public PS32 sample_fmts;
         public void CopyFrom(FFCodec_s311 o) { supported_framerates = o.supported_framerates; pix_fmts = o.pix_fmts; ch_layouts = o.ch_layouts; supported_samplerates = o.supported_samplerates; sample_fmts = o.sample_fmts; }
-        public void Clear() { supported_framerates = default; pix_fmts = default; ch_layouts = null; supported_samplerates = default; sample_fmts = default; }
+        public void Clear() { supported_framerates = default; pix_fmts = default; ch_layouts = default; supported_samplerates = default; sample_fmts = default; }
     }
 }

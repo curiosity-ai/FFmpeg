@@ -65,6 +65,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         public Eac3Info? Eac3;
         public VorbisPacketParser? Vorbis;
         public Packet? Cover;
+        public FragmentBounds? Bounds;
         // VC-1 headers
         public bool Vc1PacketSeq, Vc1PacketEntry, Vc1Slices, Vc1FirstSeq, Vc1FirstEntry, Vc1FirstSeen, Vc1FirstFragWritten;
         // fragments
@@ -147,6 +148,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (Has(MovFlags.HybridFragmented) && Has(MovFlags.FastStart)) throw FFmpegException.InvalidArgument("Setting both hybrid_fragmented and faststart is not supported.");
         if (Has(MovFlags.HybridFragmented)) _flags |= MovFlags.Fragment;
         if (_mode == Mode.Ism) _flags |= MovFlags.EmptyMoov | MovFlags.SeparateMoof | MovFlags.Fragment | MovFlags.NegativeCtsOffsets;
+        if (Segmented && Has(MovFlags.GlobalSidx)) _flags = _flags & ~MovFlags.GlobalSidx | MovFlags.SkipSidx;
+        if (Segmented) _flags &= ~MovFlags.HybridFragmented;
         if (Has(MovFlags.Dash)) _flags |= MovFlags.Fragment | MovFlags.EmptyMoov | MovFlags.DefaultBaseMoof;
         if (Has(MovFlags.Cmaf)) _flags |= MovFlags.Fragment | MovFlags.EmptyMoov | MovFlags.DefaultBaseMoof | MovFlags.NegativeCtsOffsets;
         if (Has(MovFlags.GlobalSidx) && Has(MovFlags.Fragment) && !Has(MovFlags.OmitTfhdOffset | MovFlags.HybridFragmented) && _mode != Mode.Ism) _flags |= MovFlags.DefaultBaseMoof;
@@ -361,6 +364,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         _ => s_movTags,
     };
 
+    internal override CodecTag[][] TagTables => _mode == Mode.Mov ? [IsomTables.VideoTags, IsomTables.AudioTags, IsomTables.SubtitleTags] : [Tags];
+
     /// <summary>mov_find_codec_tag.</summary>
     private uint FindTag(Track t)
     {
@@ -444,6 +449,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         {
             WriteMoovTo(IO);
             _moovWritten = true;
+            MoovEnd = IO.Position;
             if (Has(MovFlags.GlobalSidx)) _reservedHeaderPos = IO.Position;
         }
     }

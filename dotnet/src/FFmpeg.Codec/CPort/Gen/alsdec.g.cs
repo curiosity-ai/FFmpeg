@@ -1144,7 +1144,7 @@ public partial class Als
     /// <summary>Recursively reverts the inter-channel correlation for a block.</summary>
     public int revert_channel_correlation(ALSDecContext ctx, ALSBlockData bd, SPtr<ALSChannelData> cd, PS32 reverted, uint offset, int c)
     {
-        SPtr<ALSChannelData> ch = SPtr<ALSChannelData>.One(cd[c]);
+        SPtr<ALSChannelData> ch = ctx.chan_data_buffer + c * ctx.avctx.ch_layout.nb_channels;
         uint dep = 0u;
         uint channels = (uint)ctx.avctx.ch_layout.nb_channels;
         uint channel_size = (uint)(ctx.sconf.frame_length + ctx.sconf.max_order);
@@ -1700,7 +1700,7 @@ public partial class Als
                     {
                         return ret2;
                     }
-                    if ((ret2 = read_channel_data(ctx, SPtr<ALSChannelData>.One(ctx.chan_data[c]), c)) < 0)
+                    if ((ret2 = read_channel_data(ctx, ctx.chan_data_buffer + c * channels, c)) < 0)
                     {
                         return ret2;
                     }

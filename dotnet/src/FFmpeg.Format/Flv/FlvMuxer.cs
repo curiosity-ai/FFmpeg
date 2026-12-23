@@ -9,6 +9,20 @@ namespace FFmpeg.Format.Flv;
 
 internal sealed partial class FlvMuxer : Muxer
 {
+    private static uint Fcc(char a, char b, char c, char d) => (uint)(a << 24 | b << 16 | c << 8 | d);
+    private static readonly Riff.CodecTag[] s_videoTags =
+    [
+        new(CodecId.Flv1, 2), new(CodecId.H263, 8), new(CodecId.Mpeg4, 9), new(CodecId.Flashsv, 3), new(CodecId.Flashsv2, 6), new(CodecId.Vp6f, 4), new(CodecId.Vp6, 4), new(CodecId.Vp6a, 5),
+        new(CodecId.H264, 7), new(CodecId.Hevc, Fcc('h', 'v', 'c', '1')), new(CodecId.Vvc, Fcc('v', 'v', 'c', '1')), new(CodecId.Av1, Fcc('a', 'v', '0', '1')), new(CodecId.Vp9, Fcc('v', 'p', '0', '9')),
+    ];
+    private static readonly Riff.CodecTag[] s_audioTags =
+    [
+        new(CodecId.Mp3, 2), new(CodecId.Pcm_u8, 0), new(CodecId.Pcm_s16be, 0), new(CodecId.Pcm_s16le, 3), new(CodecId.Adpcm_swf, 1), new(CodecId.Aac, 10), new(CodecId.Nellymoser, 6),
+        new(CodecId.Pcm_mulaw, 8), new(CodecId.Pcm_alaw, 7), new(CodecId.Speex, 11), new(CodecId.Opus, Fcc('O', 'p', 'u', 's')), new(CodecId.Flac, Fcc('f', 'L', 'a', 'C')),
+        new(CodecId.Ac3, Fcc('a', 'c', '-', '3')), new(CodecId.Eac3, Fcc('e', 'c', '-', '3')),
+    ];
+    internal override Riff.CodecTag[][] TagTables => [s_videoTags, s_audioTags];
+
     private const int FlagAacDetect = 1, FlagNoSequenceEnd = 2, FlagKeyframeIndex = 4, FlagNoMetadata = 8, FlagNoDurationFilesize = 16;
 
     private int _flags, _reserved;

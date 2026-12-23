@@ -161,7 +161,7 @@ public static class Transcoder
             }
         if (maps is null)
         {
-            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs) is { } v) _ = new OutputStream(file, MediaType.Video, v, null);
+            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs, file.Info.Name == "mp3") is { } v) _ = new OutputStream(file, MediaType.Video, v, null);
             if (audio && file.DefaultCodec(MediaType.Audio) != CodecId.None && BestAudio(inputs) is { } a) _ = new OutputStream(file, MediaType.Audio, a, null);
             if (subtitle && FirstSubtitle(file, inputs) is { } s) _ = new OutputStream(file, MediaType.Subtitle, s, null);
             return;
@@ -226,15 +226,18 @@ public static class Transcoder
     }
 
     /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>
-    private static InputStream? BestVideo(List<InputFile> inputs) => Best(inputs, MediaType.Video, x =>
+    private static InputStream? BestVideo(List<InputFile> inputs, bool pictures) => Best(inputs, MediaType.Video, x =>
     {
-        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return 0;
-        if ((x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
-        return x.St.Par.Width * (long)x.St.Par.Height;
+        if (pictures && (x.St.Disposition & Disposition.AttachedPic) == 0) return -1;
+        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return -1;
+        if (!pictures && (x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
+        return x.St.Par.Width * (long)x.St.Par.Height + (x.St.NewPackets ? NewPacketsBonus : 0);
     });
 
     /// <summary>map_auto_audio: the most channels.</summary>
-    private static InputStream? BestAudio(List<InputFile> inputs) => Best(inputs, MediaType.Audio, static x => x.St.Par.ChannelLayout.Channels);
+    private static InputStream? BestAudio(List<InputFile> inputs) => Best(inputs, MediaType.Audio, static x => x.St.Par.ChannelLayout.Channels + (x.St.NewPackets ? NewPacketsBonus : 0));
+
+    private const long NewPacketsBonus = 100_000_000;
 
     private static InputStream? Best(List<InputFile> inputs, MediaType type, Func<InputStream, long> score)
     {
@@ -249,7 +252,7 @@ public static class Transcoder
             {
                 if (s.Disabled || s.St.Par.CodecType != type) continue;
                 bool apic = type == MediaType.Video && (s.St.Disposition & Disposition.AttachedPic) != 0;
-                long n = score(s), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
+                long n = score(s), total = n >= 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
                 if (total > fileScore) (fileBest, fileScore, plain) = (s, total, n);
             }
             if (fileBest is not null && plain > bestScore) (best, bestScore) = (fileBest, plain);

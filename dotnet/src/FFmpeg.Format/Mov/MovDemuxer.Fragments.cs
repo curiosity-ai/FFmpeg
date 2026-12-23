@@ -358,6 +358,7 @@ internal sealed partial class MovDemuxer
             if (k >= 0 && _frags[i].Streams[k].IndexBase >= 0) _frags[i].Streams[k].IndexBase += entries;
         }
         CheckEof(pb, "TRUN");
+        if (HasFragStream) FragStream.Samples += entries;
         _implicitOffset = offset;
         sc.TrackEnd = dts;
         sc.MediaDuration = Math.Max(sc.MediaDuration, dts);

@@ -24,6 +24,8 @@ public sealed class MediaStream(int index)
     public Dictionary<string, string> Metadata = [];
     /// <summary>Set by demuxers whose packets need splitting or inspection by a codec parser.</summary>
     public ParseMode NeedParsing;
+    /// <summary>AVSTREAM_EVENT_FLAG_NEW_PACKETS: a packet of the stream has been read.</summary>
+    public bool NewPackets { get; internal set; }
     /// <summary>Demuxer private data.</summary>
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
@@ -41,7 +43,12 @@ public sealed class MediaStream(int index)
     public long LowestTsAllowed;
 
     /// <summary>avpriv_set_pts_info. Pass the number of significant timestamp bits when it is not 64.</summary>
-    public void SetTimeBase(long num, long den, int wrapBits = 64) => (TimeBase, PtsWrapBits) = (Rational.Reduce(num, den), wrapBits);
+    /// <summary>avpriv_set_pts_info; an invalid time base is ignored.</summary>
+    public void SetTimeBase(long num, long den, int wrapBits = 64)
+    {
+        var tb = Rational.Reduce(num, den);
+        if (tb.Num > 0 && tb.Den > 0) (TimeBase, PtsWrapBits) = (tb, wrapBits);
+    }
 }
 
 [Flags]
@@ -97,7 +104,18 @@ public abstract partial class Demuxer : IDisposable
     /// <summary>True until avformat_find_stream_info is done: streams still have AVDISCARD_DEFAULT (ffmpeg then sets AVDISCARD_NONE), which drops empty packets.</summary>
     protected internal bool Probing { get; internal set; }
 
-    protected MediaStream NewStream()
+    /// <summary>ReadPacket returned false because of an error other than the end of the file; demuxers that read several files stop then.</summary>
+    protected internal bool EndedWithError;
+
+    /// <summary>avformat_find_stream_info.</summary>
+    internal void Analyze()
+    {
+        Probing = true;
+        FindStreamInfo();
+        Probing = false;
+    }
+
+    protected internal MediaStream NewStream()
     {
         var st = new MediaStream(Streams.Count);
         Streams.Add(st);
@@ -139,6 +157,8 @@ public abstract class Muxer : IDisposable
     /// <summary>avoid_negative_ts: -1 auto, 0 disabled, 1 make_non_negative, 2 make_zero; and whether it looks at pts instead of dts.</summary>
     public int AvoidNegativeTs = -1;
     public bool AvoidNegativeTsUsePts;
+    /// <summary>max_interleave_delta in microseconds: how long a stream without packets may hold up the others; 0 = until it has one.</summary>
+    public long MaxInterleaveDelta = 10_000_000;
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
 
@@ -161,6 +181,10 @@ public abstract class Muxer : IDisposable
     }
     /// <summary>ff_interleaved_peek: pts, dts and flags of the next packet waiting for a stream, with the offset of avoid_negative_ts. Set by the caller that interleaves.</summary>
     public Func<int, (long Pts, long Dts, PacketFlags Flags)?>? PeekQueued;
+    /// <summary>interleave_packet: null for the usual order by decoding time. Read after WriteHeader.</summary>
+    public virtual Mux.PacketInterleaver? Interleaver => null;
+    /// <summary>AVOutputFormat.codec_tag; null when any tag is accepted.</summary>
+    internal virtual Riff.CodecTag[][]? TagTables => null;
     /// <summary>AVFMT_NODIMENSIONS: video streams without a size are accepted.</summary>
     public virtual bool NoDimensions => false;
     /// <summary>The sanity checks of init_muxer; call before WriteHeader.</summary>
@@ -184,11 +208,15 @@ public abstract class Muxer : IDisposable
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
     public abstract void WritePacket(Packet pkt);
     public virtual void WriteTrailer() { }
+    /// <summary>write_packet without a packet (AVFMT_ALLOW_FLUSH): writes what the muxer holds back. False when it must be called again.</summary>
+    internal virtual bool FlushPackets() => true;
+    /// <summary>mpegts_flags +resend_headers, which muxers that start a new file set on their inner muxer.</summary>
+    internal virtual void ResendHeaders() { }
     public virtual void Dispose() => IO.Dispose();
 }
 
 public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
-    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None);
+    Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None, bool NoStreams = false);
 
 public static class FormatRegistry
 {
@@ -238,6 +266,26 @@ public static class FormatRegistry
         catch
         {
             io.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>avformat_open_input on a reader of a demuxer that contains demuxers. It belongs to the result, also when this fails.</summary>
+    internal static Demuxer OpenNested(IOReader io, string url, DemuxerInfo info, CodecOptions options, bool analyze, Action<Demuxer>? prepare = null)
+    {
+        var d = info.Create();
+        (d.IO, d.Url, d.Options, d.Name) = (io, url, options, info.Name);
+        try
+        {
+            prepare?.Invoke(d);
+            d.ReadHeader();
+            d.HeaderDone();
+            if (analyze) d.Analyze();
+            return d;
+        }
+        catch
+        {
+            d.Dispose();
             throw;
         }
     }
@@ -295,6 +343,7 @@ public static class FormatRegistry
         var info = (format is null ? GuessMuxer(url) : FindMuxer(format)) ?? throw new FFmpegException(ErrorCode.MuxerNotFound, $"no muxer for {format ?? url}");
         var m = info.Create();
         (m.IO, m.Url, m.Options) = (info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options ?? []);
+        if (m.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) m.MaxInterleaveDelta = d;
         m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
         {
             "auto" or "-1" => -1, "disabled" or "0" => 0, "make_non_negative" or "1" => 1, "make_zero" or "2" => 2,

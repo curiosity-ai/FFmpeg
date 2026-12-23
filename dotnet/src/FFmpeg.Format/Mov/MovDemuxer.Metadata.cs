@@ -63,7 +63,7 @@ internal sealed partial class MovDemuxer
     }
 
     /// <summary>Stream being parsed (get_curr_st), or null outside a trak.</summary>
-    private MediaStream? CurrentStream => Streams.Count < 1 || _trakIndex < 0 ? null : Streams[^1];
+    private MediaStream? CurrentStream => Streams.Count < 1 ? null : _currentItem != -1 ? Item(_currentItem)?.Stream : _trakIndex < 0 ? null : Streams[^1];
     private MediaStream? LastStream => Streams.Count < 1 ? null : Streams[^1];
     private static MovTrack Track(MediaStream st) => (MovTrack)st.Tag!;
 

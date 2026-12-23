@@ -370,6 +370,16 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         pkt.SetSideData(pes.StreamIdData);
         ResetPacket(pes);
         _stop = Stop.Packet;
+        if (pes.Stream!.Par.CodecId == CodecId.Timed_id3) UpdateId3Metadata(pes.Stream, pkt);
+    }
+
+    /// <summary>timed_id3_update_metadata.</summary>
+    private static void UpdateId3Metadata(MediaStream st, Packet pkt)
+    {
+        using var io = new IOReader(new MemoryStream(pkt.Data.ToArray()), 4096);
+        var metadata = new Dictionary<string, string>();
+        Id3.AddPrivate(Id3.ReadV2(io, metadata), metadata);
+        foreach (var (k, v) in metadata) st.Metadata[k] = v;
     }
 
     private static void ResetPacket(Pes pes)
@@ -564,6 +574,7 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         _skipClear = Option("skip_clear", false);
 
         long pos = IO.Position;
+        IO.Keep((int)Math.Clamp(ProbeSize, _resyncSize, 1 << 28));
         _rawSize = DetectPacketSize();
         if (_rawSize == 0)
         {
@@ -577,7 +588,9 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         HandlePackets(Math.Max(ProbeSize / _rawSize, 1));
         _autoGuess = true;
         _noHeader = true;
-        if (IO.CanSeek || pos == IO.Position) IO.Seek(pos);
+        IO.Release();
+        try { IO.Seek(pos); }
+        catch (FFmpegException) when (!IO.CanSeek) { } // it was too far
     }
 
     public override bool ReadPacket(Packet pkt)

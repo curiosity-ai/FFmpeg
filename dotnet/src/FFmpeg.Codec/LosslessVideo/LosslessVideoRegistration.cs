@@ -5,6 +5,7 @@ internal static partial class Registration
 {
     static partial void RegisterLosslessVideo()
     {
+        ParserRegistry.Add(CodecId.Ffv1, static () => new Ffv1Parser());
         CodecRegistry.Add(new DecoderInfo("ffv1", CodecId.Ffv1, static (p, o) => new Ffv1Decoder(p, o)));
         foreach (var (name, id) in new[] { ("huffyuv", CodecId.Huffyuv), ("ffvhuff", CodecId.Ffvhuff), ("hymt", CodecId.Hymt) })
             CodecRegistry.Add(new DecoderInfo(name, id, static (p, o) => new HuffYuvDecoder(p, o)));

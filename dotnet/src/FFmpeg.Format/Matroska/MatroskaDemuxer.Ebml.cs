@@ -226,7 +226,7 @@ internal sealed partial class MatroskaDemuxer
                     _numLevels--;
                     return LevelEnded;
                 }
-                return res;
+                return _live && pb.Eof && res == ErrEof ? 1 : res;
             }
             _currentId = (uint)id64 | 1u << 7 * res;
             posAlt = pos + res;

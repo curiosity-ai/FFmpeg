@@ -42,7 +42,7 @@ public abstract partial class Demuxer
     protected static void RequestCodecProbe(MediaStream st, int score = 1) => st.State.RequestProbe = score;
 
     /// <summary>avformat_queue_attached_pictures.</summary>
-    protected void QueueAttachedPictures()
+    protected internal void QueueAttachedPictures()
     {
         foreach (var st in Streams)
         {
@@ -756,6 +756,7 @@ public abstract partial class Demuxer
             }
             var st = Streams[pkt.StreamIndex];
             var sti = st.State;
+            st.NewPackets = true;
             bool newExtradata = pkt.GetSideData(PacketSideDataType.NewExtradata) is not null;
             if (newExtradata)
             {

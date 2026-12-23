@@ -160,7 +160,7 @@ check:
 
     *got_frame_ptr = 1;
 """})
-patch('Als', {'if (ctx->chan_data[c] < ctx->chan_data_buffer) {': 'if (0) {', 'ff_mlz_init_dict(avctx, ': 'ff_mlz_init_dict(NULL, '})
+patch('Als', {'if (ctx->chan_data[c] < ctx->chan_data_buffer) {': 'if (0) {', 'ALSChannelData *ch = cd[c];': 'ALSChannelData *ch = ctx->chan_data_buffer + c * ctx->avctx->ch_layout.nb_channels;', 'read_channel_data(ctx, ctx->chan_data[c], c)': 'read_channel_data(ctx, ctx->chan_data_buffer + c * channels, c)', 'ff_mlz_init_dict(avctx, ': 'ff_mlz_init_dict(NULL, '})
 patch('DolbyE', {'s->dectx.avctx = s->avctx = avctx;': 's->avctx = avctx;', '(s->avctx, AV_LOG': '(NULL, AV_LOG',
     'c->groups[i] = frm_ofs_tab[seg_id][c->gr_code][i];': 'const DBEGroup *gt = frm_ofs_tab[seg_id][c->gr_code]; c->groups[i] = gt[i];'})
 MODULES['DolbyE']['patch'] = {k: v.replace('frm_ofs_tab[seg_id][c->gr_code]', 'c2cs_groups(seg_id * 4 + c->gr_code)') for k, v in MODULES['DolbyE']['patch'].items()}
@@ -218,3 +218,18 @@ check:
 
     frame->nb_samples = s->nb_samples;
 """})
+
+
+# offsetof in table initialisers: numbers.
+def offsets(module, header, macro, at):
+    import os, re
+    text = open(os.path.join(os.path.dirname(__file__), '../../..', header), encoding='latin1').read()
+    uses = {m.group(0): m for m in re.finditer(macro, text)}
+    MODULES[module]['incpatch'] = {header: {k: at(m) for k, m in sorted(uses.items(), key=lambda x: -len(x[0]))}}
+_NB = {'p_lag': 0, 'p_gain': 1, 'fixed_gain': 2, 'pulses': 3}
+_WB = {'adap': 0, 'ltp': 1, 'vq_gain': 2, 'hb_gain': 3, 'pul_ih': 4, 'pul_il': 8}
+_QC = {'cbsign': 0, 'cbgain': 16, 'cindex': 32, 'plag': 48, 'pfrac': 52, 'pgain': 56, 'lspv': 60, 'reserved': 70}
+_USE = r'AMR_(?:BIT\((?P<b>lsf|isp_id|vad)|OF\(\s*(?P<s>\d)\s*,\s*(?P<f>\w+))\s*(?:\[\s*(?P<i>\d+)\s*\])?\s*\)'
+offsets('AmrNb', 'libavcodec/amrnbdata.h', _USE, lambda m: str(2 * (int(m['i'] or 0) + (0 if m['b'] else 5 + 13 * int(m['s']) + _NB[m['f']]))))
+offsets('AmrWb', 'libavcodec/amrwbdata.h', _USE, lambda m: str(2 * (int(m['i'] or 0) + (m['b'] == 'isp_id' if m['b'] else 8 + 12 * int(m['s']) + _WB[m['f']]))))
+offsets('Qcelp', 'libavcodec/qcelpdata.h', r'QCELP_OF\((\w+)\s*(?:\[\s*(\d+)\s*\])?, *(\d), *(\d)\)', lambda m: '{%d, %s, %s}' % (_QC[m[1]] + int(m[2] or 0), m[3], m[4]))

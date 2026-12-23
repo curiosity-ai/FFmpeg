@@ -339,7 +339,6 @@ public abstract partial class CLib
     }
 
     // ---- libm ----
-    public static void __builtin_unreachable() => throw new InvalidDataException();
     public static double exp2(double x) => Math.Pow(2, x);
     public static float log10f(float x) => MathF.Log10(x);
     public static float log2f(float x) => MathF.Log2(x);
