@@ -186,6 +186,19 @@ public static class FormatRegistry
     /// <summary>av_probe_input_format3 with growing buffers.</summary>
     public static DemuxerInfo? Probe(IOReader io, string url)
     {
+        long start = io.Position, payload = Id3.SkipV2(io);
+        try
+        {
+            return ProbePayload(io, url);
+        }
+        finally
+        {
+            if (payload != start) io.Seek(start);
+        }
+    }
+
+    private static DemuxerInfo? ProbePayload(IOReader io, string url)
+    {
         for (int size = 2048; ; size *= 2)
         {
             var data = io.Peek(size);

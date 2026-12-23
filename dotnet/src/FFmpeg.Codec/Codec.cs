@@ -47,7 +47,7 @@ public abstract class Decoder : IDisposable
 
     public void Send(Packet packet)
     {
-        _skipData = packet.SideData is null ? null : packet.GetSideData(11); // AV_PKT_DATA_SKIP_SAMPLES
+        _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
         _discard = (packet.Flags & PacketFlags.Discard) != 0;
         Decode(packet);
     }

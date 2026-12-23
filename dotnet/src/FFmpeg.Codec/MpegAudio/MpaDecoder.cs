@@ -387,7 +387,7 @@ internal sealed class MpaDecoder
     private void ReorderBlock(Granule g)
     {
         if (g.BlockType != 2) return;
-        Span<float> tmp = stackalloc float[192];
+        Span<float> tmp = stackalloc float[3 * 66];
         var ptr = g.Hybrid.AsSpan(g.SwitchPoint ? Hdr.SampleRateIndex != 8 ? 36 : 72 : 0);
         for (int i = g.ShortStart; i < 13; i++)
         {
