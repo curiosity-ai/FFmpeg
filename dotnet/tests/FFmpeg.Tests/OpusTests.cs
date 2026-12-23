@@ -78,10 +78,32 @@ public class OpusTests
     [InlineData("mkv/opus-rate44100.mka")]
     [InlineData("ogg/intro-partial.opus")]
     [InlineData("ogg-opus/chained-meta.ogg")]
+    [InlineData("caf/opus.caf")]
+    [InlineData("caf/opus-large-priming.caf")]
     [InlineData("mov/opus-timescale1000-full.mp4")]
     [InlineData("mov/opus-timescale1000-trim.mp4")]
     [InlineData("mov/opus-timescale32000-trim.mp4")]
     public void Fate(string path) => VorbisTests.Same(Reference.Fate(path));
+
+    /// <summary>
+    /// Loud periodic input with damaged payloads: extreme gains and unstable prediction in the recursive filters. A difference in
+    /// their rounding would grow here. The output peaks far above 1.0, so only the SNR is checked, not the absolute difference.
+    /// </summary>
+    [Theory]
+    [InlineData("celt", "-application lowdelay -b:a 48k", 30)]
+    [InlineData("celt", "-application lowdelay -b:a 48k", 1000)]
+    [InlineData("short", "-application lowdelay -b:a 96k -frame_duration 2.5", 30)]
+    [InlineData("silk", "-application voip -b:a 14k", 30)]
+    [InlineData("silk", "-application voip -b:a 14k", 200)]
+    [InlineData("hybrid", "-application voip -b:a 36k", 30)]
+    public void DamagedLoudInput(string name, string args, int noise)
+    {
+        string clean = Media($"opus-loud-{name}.mkv", "-f lavfi -i aevalsrc=exprs=0.99*(2*mod(t*330\\,1)-1)|0.99*sgn(sin(2*PI*440*t)):s=48000:d=4 -c:a libopus " + args, systemFFmpeg: true);
+        VorbisTests.Same(clean);
+        string damaged = Media($"opus-loud-{name}-{noise}.mkv", $"-i {clean} -c copy -bsf:a noise=amount={noise}", systemFFmpeg: true);
+        double snr = CompareFloat(damaged).Snr;
+        Assert.True(snr >= 110, $"SNR {snr}");
+    }
 
     [Fact]
     public void PhaseInversionOption() => VorbisTests.Same(Reference.Fate("opus/testvector11.mka"), inArgs: "-apply_phase_inv 0");
