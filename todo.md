@@ -9,11 +9,14 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run: 1270 identical, 316 with known gaps only
-(features or decoders that are not ported), 80 different. About 60 of those are audio formats that are not merged yet (AMR, ATRAC, DTS, G.723.1, G.728,
-MLP/TrueHD, Musepack, QOA, OMA ...). Open besides them:
-- VVC Annex B to Matroska is not implemented; MSS2 to Matroska lacks 11 bytes; mp3 after truncated packets (CSCD/sample_video.avi, 47 dB)
-- vmd/12.vmd; bink/RISE.BIK, 4xm/version2.4xm, dxa/meetsquid.dxa and ea-wve/networkBackbone (C varies between its own runs there)
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/audiodec): 1428 identical, 215 with
+known gaps only (features or decoders that are not ported), 23 different:
+- wmav2 loses about half of the frames: mss1/screen_codec.wmv, wav/FLCL_Ending_My-short.wav
+- speex in AVI (vp5/potter512-400-partial.avi): decoder does not open
+- wmv8/wmv_drm.wmv (encrypted WMV3): C conceals the damaged frames, the port rejects them
+- VVC Annex B to Matroska is not implemented (6 samples); MSS2 to Matroska lacks 11 bytes (6 samples); SACD demuxer missing (1)
+- wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
+- vmd/12.vmd; bink/RISE.BIK, 4xm/version2.4xm, dxa/meetsquid.dxa and ea-wve/networkBackbone (C reported to vary between its own runs there)
 
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every row below 2x except VVC
@@ -66,7 +69,20 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
   - Demuxers allocate 110-380 B per packet
 - [x] SwScale: 114,652 format conversions identical, 8 differ (gbrpNle to/from gbrapNle, where C copies half of each row); upscaling to 4K 0.84x C,
   with and without AVX-512
-- [~] Filters: first ~75 of 477, byte-identical, 0.2-1.4x C. The rest is wave 4
+- [x] Audio decoders: DTS, TrueHD/MLP, WMA (all), ATRAC, AMR, G.72x, Cook, SIPR, RealAudio, Musepack, Dolby E, fixed-point AAC/AC-3/MP3 and more, with
+  parsers and raw containers; encoders dca, mlp, truehd, wmav1/2, ac3_fixed, g723_1, real_144, nellymoser, aptx, sbc, s302m, dfpwm
+  - Over the speed limit: ALS als_07 whole command 2.46x (decoder 1.64x). Close: dst 1.93, s302m encoder 1.90 (short references). In work
+  - Test tolerances to replace: Nellymoser encoder allows 3 differing packets of about 520 (C with against without SIMD: 1); EVRC random bits
+    use selected seeds, because C reads before its buffer for others
+  - ffwavesynth compiles but is untested; DTS downmix side data and CRC checks missing
+- [x] Audio filters, audio sources, audio visualisers and the shared f_* filters: all of the C build. Byte-identical, except
+  - identical to C -cpuflags 0 only (port vs default C, SNR): superequalizer 130-135 dB, afftdn 141-144, afir 136-174, aiir/firequalizer >= 118,
+    surround 67 (as C against itself), sinc phase=0/100 39/25 (C differs from itself too); showwaves/showspectrum/showcqt +-1 per pixel
+  - arnndn 128-147 dB; showspectrum of 5.1 float with mode=separate and an FFT that is no power of 2: +-1, also against scalar C. Open
+  - graphmonitor counts queues differently in graphs with splits; hue ignores run-time commands
+  - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
+  - Speed: at most 2.0x; slowest afir minp=1024 1.95, agraphmonitor 1.92, adecorrelate 1.83
+- [~] Video filters: ~75, byte-identical, 0.2-1.4x C. The rest is in work
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
   - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked

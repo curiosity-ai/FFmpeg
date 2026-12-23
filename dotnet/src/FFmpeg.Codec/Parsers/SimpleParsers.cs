@@ -233,7 +233,6 @@ namespace FFmpeg.Codec
         static partial void ParseMisc()
         {
             ParserRegistry.Add(CodecId.Av1, () => new Av1Parser());
-            ParserRegistry.Add(CodecId.Dts, () => new DcaParser());
             ParserRegistry.Add(CodecId.Lcevc, () => new LcevcParser());
             ParserRegistry.Add(CodecId.Adpcm_adx, () => new AdxParser());
             ParserRegistry.Add(CodecId.Gsm, () => new GsmParser(false));

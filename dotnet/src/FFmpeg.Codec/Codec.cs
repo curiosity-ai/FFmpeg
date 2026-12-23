@@ -150,6 +150,8 @@ public abstract partial class Decoder : IDisposable
     protected (byte[]? Skip, bool Discard) PacketTrim { get => (_skipData, _discard); set => (_skipData, _discard, _skipUsed) = (value.Skip, value.Discard, false); }
     /// <summary>AVCodecInternal.skip_samples: samples to drop from the start of the following output.</summary>
     protected void SkipNextSamples(int count) => _skipSamples = count;
+    /// <summary>AVCodecInternal.skip_samples: what is still to be dropped.</summary>
+    protected int PendingSkipSamples => _skipSamples;
 
     /// <summary>discard_samples of decode.c: applies encoder delay and padding; false when nothing remains of the frame.</summary>
     private bool DiscardSamples(Frame f)

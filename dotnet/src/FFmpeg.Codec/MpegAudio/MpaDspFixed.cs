@@ -124,6 +124,23 @@ internal static class MpaDspFixed
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> MulHigh(Vector256<int> a, Vector256<int> b)
+    {
+        var even = MulEven(a, b).AsUInt64() >>> 32;
+        var odd = MulEven(Odd(a), Odd(b)).AsUInt64() & Vector256.Create(0xffffffff00000000);
+        return (even | odd).AsInt32();
+    }
+
+    /// <summary>MULL with 23 fractional bits.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> MulShift23(Vector256<int> a, Vector256<int> b)
+    {
+        var even = MulEven(a, b).AsUInt64() >>> 23 & Vector256.Create(0xffffffffUL);
+        var odd = MulEven(Odd(a), Odd(b)).AsUInt64() >>> 23 << 32;
+        return (even | odd).AsInt32();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<int> Load(ReadOnlySpan<int> s, int k) => Vector256.Create(s.Slice(k * 8, 8));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

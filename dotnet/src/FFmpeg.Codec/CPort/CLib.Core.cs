@@ -95,6 +95,32 @@ public struct AVRational
     public static implicit operator AVRational(Rational r) => new(r.Num, r.Den);
 }
 
+/// <summary>libavutil/softfloat.h</summary>
+public struct SoftFloat
+{
+    public int mant, exp;
+    public SoftFloat(int m, int e) => (mant, exp) = (m, e);
+}
+
+/// <summary>A run of equal bits in Bonk.</summary>
+public struct BitCount
+{
+    public byte bit;
+    public uint count;
+}
+
+/// <summary>Dictionary entry of the masked Lempel-Ziv coder.</summary>
+public struct MLZDict
+{
+    public int string_code, parent_code, char_code, match_len;
+}
+
+public struct SoftFloat_IEEE754
+{
+    public int sign, exp;
+    public ulong mant;
+}
+
 /// <summary>A structure whose first member is a structure: C code may cast a pointer to it to a pointer to that member.</summary>
 public interface IFirst { object First { get; } }
 
@@ -176,6 +202,8 @@ public abstract partial class CLib
     /// <summary>av_log() of modules translated with C2CS_LOG=1 (debugging only)</summary>
     public static void c2cs_log(string s) => Console.Error.Write(s);
     public static int strncmp(PS8 a, string b, ulong n) { string x = Str(a); return string.CompareOrdinal(x[..(int)Math.Min((ulong)x.Length, n)], b[..(int)Math.Min((ulong)b.Length, n)]); }
+    public static int __builtin_sub_overflow(long a, long b, ref long r) { r = a - b; return ((a ^ b) & (a ^ r)) < 0 ? 1 : 0; }
+    public static void abort() => throw new InvalidDataException("abort");
     public static int __builtin_add_overflow(long a, long b, ref long r) { r = a + b; return ((a ^ r) & (b ^ r)) < 0 ? 1 : 0; }
     public static uint av_q2intfloat(AVRational q)
     {
