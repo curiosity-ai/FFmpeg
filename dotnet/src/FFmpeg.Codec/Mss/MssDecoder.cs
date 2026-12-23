@@ -138,6 +138,7 @@ internal sealed class Mss2Decoder : Decoder
         // wmv9_init
         _c.Avctx.CodecId = (int)CodecId.Mss2;
         var s = new MpvCtx(_c.Avctx, static _ => { });
+        s.Er.Options = Options;
         _v = new VC1Context { S = s, Pq = 0xff, Profile = 1, FrmrtqPostproc = 7, BitrtqPostproc = 31, ResFasttx = 1, Dquant = 1, Vstransform = 1, ResRtmFlag = 1 };
         (_v.Zz8x4, _v.Zz4x8) = (Vc1Tables.Wmv2ScantableA.H(), Vc1Tables.Wmv2ScantableB.H());
         Vc1Dec.Vc1InitTransposedScantables(_v);
@@ -399,6 +400,7 @@ internal sealed class Mss2Decoder : Decoder
         if ((v.Respic & 1) != 0) v.EndMbX = v.EndMbX + 1 >> 1;
         if ((v.Respic & 2) != 0) s.EndMbY = s.EndMbY + 1 >> 1;
         Vc1Dec.Vc1DecodeBlocks(v);
+        if (v.EndMbX == s.MbWidth && s.EndMbY == s.MbHeight) s.Er.FrameEnd();
         if (v.Respic == 3)
         {
             Upsample(s.CurPic.Data[0], s.CurPic.Linesize[0], r.W, r.H);
