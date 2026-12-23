@@ -103,6 +103,14 @@ internal static class Transcoder
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
             StreamSetup.CopyGlobal(demux, mux, tracks.Exists(static t => t.Encoder is not null && t.In.Par.CodecType == MediaType.Audio), tracks.Exists(static t => t.Encoder is not null && t.In.Par.CodecType == MediaType.Video));
+            foreach (var kv in o.Metadata)
+            {
+                int eq = kv.IndexOf('=');
+                if (eq < 0) throw FFmpegException.InvalidArgument($"No '=' character in metadata string {kv}.");
+                if (eq + 1 < kv.Length) Meta.Set(mux.Metadata, kv[..eq], kv[(eq + 1)..]);
+                else Meta.Remove(mux.Metadata, kv[..eq]);
+            }
+            StreamSetup.Identify(mux);
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;

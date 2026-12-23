@@ -23,17 +23,22 @@ internal static class StreamSetup
         foreach (var k in (ReadOnlySpan<string>)["major_brand", "minor_version", "compatible_brands"]) if (d.ContainsKey(k)) Meta.Remove(d, k);
     }
 
-    /// <summary>copy_meta for the global metadata and the chapters, and the identification of init_muxer.</summary>
+    /// <summary>copy_meta for the global metadata and the chapters.</summary>
     public static void CopyGlobal(Demuxer d, Muxer m, bool encodesAudio, bool encodesVideo)
     {
         foreach (var (k, v) in d.Metadata) Meta.Set(m.Metadata, k, v, overwrite: false);
         foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Meta.Remove(m.Metadata, k);
         DeleteStale(m.Metadata, encodesAudio, encodesVideo);
+        foreach (var c in d.Chapters)
+            if (c.End >= 0) m.Chapters.Add(new() { Id = c.Id, TimeBase = c.TimeBase, Start = Math.Max(0, c.Start), End = c.End, Metadata = c.Metadata });
+    }
+
+    /// <summary>The identification of init_muxer, after all other metadata.</summary>
+    public static void Identify(Muxer m)
+    {
         if (m.BitExact) Meta.Remove(m.Metadata, "encoder");
         else Meta.Set(m.Metadata, "encoder", "Lavf");
         while (m.Metadata.Keys.FirstOrDefault(static k => k.StartsWith("encoder-", StringComparison.OrdinalIgnoreCase)) is { } k) Meta.Remove(m.Metadata, k);
-        foreach (var c in d.Chapters)
-            if (c.End >= 0) m.Chapters.Add(new() { Id = c.Id, TimeBase = c.TimeBase, Start = Math.Max(0, c.Start), End = c.End, Metadata = c.Metadata });
     }
 
     /// <summary>Metadata of an output stream; encoder is the name of its encoder, or null for a stream copy.</summary>

@@ -52,6 +52,8 @@ public sealed class ToolOptions
     public CodecOptions InputOptions = [], OutputOptions = [];
     public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
     public string? InputVideoCodec, InputAudioCodec;
+    /// <summary>key=value of the -metadata options.</summary>
+    public readonly List<string> Metadata = [];
     public List<string> Maps = [];
     public bool NoVideo, NoAudio, NoSubtitle, CopyInitialNonKeyFrames;
     public PixelFormat PixelFormat = PixelFormat.None;
@@ -79,6 +81,7 @@ public sealed class ToolOptions
                     break;
                 case "-f": if (afterInput) o.OutputFormat = Next(a); else o.InputFormat = Next(a); break;
                 case "-map": o.Maps.Add(Next(a)); break;
+                case "-metadata": o.Metadata.Add(Next(a)); break;
                 case "-copyinkf": o.CopyInitialNonKeyFrames = true; break;
                 case "-vn": o.NoVideo = true; break;
                 case "-an": o.NoAudio = true; break;
