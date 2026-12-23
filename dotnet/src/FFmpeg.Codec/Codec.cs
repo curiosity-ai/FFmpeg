@@ -37,6 +37,11 @@ public abstract class Decoder : IDisposable
     /// Lets avformat_find_stream_info trust Par.VideoDelay without decoding more frames.
     /// </summary>
     public virtual int NumReorderFrames => -1;
+    /// <summary>AVCodecContext.refs and coded_width/height when the decoder sets them; a zero size stands for that of Par. For ffprobe.</summary>
+    public virtual int References => 1;
+    public virtual (int Width, int Height) CodedSize => default;
+    /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
+    public virtual (string Name, string Value)[] ExportedOptions => [];
 
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);

@@ -38,6 +38,10 @@ internal sealed partial class H264Decoder : Decoder
     /// <summary>avctx->has_b_frames.</summary>
     public int HasBFrames { get => Par.VideoDelay; private set => Par.VideoDelay = value; }
     public override int NumReorderFrames => Ps.Sps?.NumReorderFrames ?? -1;
+    public override int References => Ps.Sps?.RefFrameCount ?? 1;
+    public override (int Width, int Height) CodedSize => Ps.Sps is { } s ? (16 * s.MbWidth, 16 * s.MbHeight) : default;
+    public override (string Name, string Value)[] ExportedOptions =>
+        [("is_avc", _isAvc ? "true" : "false"), ("nal_length_size", _nalLengthSize.ToString(System.Globalization.CultureInfo.InvariantCulture))];
     private readonly int _hasBFramesFromCaller;
     private readonly bool _outputCorrupt;
     private int _widthFromCaller, _heightFromCaller;
@@ -650,7 +654,7 @@ internal sealed partial class H264Decoder : Decoder
         else if (interlaced) tff = true;
         if (interlaced) o.Flags |= FrameFlags.Interlaced;
         if (tff) o.Flags |= FrameFlags.TopFieldFirst;
-        Sei.Orientation.Attach(o);
+        Sei.Common.Attach(o);
     }
 
     /// <summary>h264_select_output_frame.</summary>

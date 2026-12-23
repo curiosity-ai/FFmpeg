@@ -191,6 +191,8 @@ public sealed class CodecParameters
     public int InitialPadding, TrailingPadding, SeekPreroll;
     /// <summary>AVCodecContext.audio_service_type (AVAudioServiceType).</summary>
     public int AudioServiceType;
+    /// <summary>AVCodecContext.rc_max_rate and rc_buffer_size as found by a decoder or parser; streams carry them as CPB side data.</summary>
+    public long MaxRate, RateBufferSize;
 
     public List<SideData> SideData = [];
 

@@ -204,7 +204,7 @@ public struct DisplayOrientation
 
 public sealed class H264Sei
 {
-    public DisplayOrientation Orientation;
+    public readonly CommonSei Common = new(false);
     public int RecoveryFrameCnt = -1;
     // picture timing
     private readonly byte[] _timing = new byte[40 + 8];
@@ -223,7 +223,7 @@ public sealed class H264Sei
         RecoveryFrameCnt = -1;
         TimingPresent = false;
         AltTransferPresent = false;
-        Orientation = default;
+        Common.Reset();
     }
 
     private static ReadOnlySpan<byte> NumClockTs => [1, 1, 1, 2, 2, 3, 3, 2, 3];
@@ -310,6 +310,7 @@ public sealed class H264Sei
                 case 5:
                     if (size < 16) return;
                     DecodeUnregistered(payload);
+                    Common.Decode(type, pb, payload);
                     break;
                 case 6:
                     uint cnt = pb.UeLong();
@@ -317,6 +318,7 @@ public sealed class H264Sei
                     RecoveryFrameCnt = (int)cnt;
                     break;
                 case 45:
+                    Common.Decode(type, pb, payload);
                     pb.UeLong();
                     FpaCancel = pb.Get1();
                     if (FpaCancel == 0)
@@ -326,13 +328,13 @@ public sealed class H264Sei
                         FpaInterpretation = pb.Get(6);
                     }
                     break;
-                case 47:
-                    Orientation.Decode(ref pb);
-                    break;
                 case 147:
                     if (size < 1) return;
                     AltTransferPresent = true;
                     AltTransfer = payload[0];
+                    break;
+                default:
+                    if (!Common.Decode(type, pb, payload)) return;
                     break;
             }
             pos += size;

@@ -189,7 +189,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (_frameRateIndex is 0 or > 13) _frameRateIndex = 1;
         _bitRate = br.Read(18) * 400L;
         if (!br.ReadBit()) return; // marker
-        br.Skip(11); // vbv buffer size, constrained parameters
+        Par.RateBufferSize = br.Read(10) * 16384L;
+        br.Skip(1); // constrained parameters
         if (br.ReadBit()) LoadMatrix(ref br, _chromaIntraMatrix, _intraMatrix, true);
         else DefaultMatrix(true, _intraMatrix, _chromaIntraMatrix);
         if (br.ReadBit()) LoadMatrix(ref br, _chromaInterMatrix, _interMatrix, false);
@@ -219,7 +220,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
         _width |= (int)br.Read(2) << 12;
         _height |= (int)br.Read(2) << 12;
         _bitRate += ((long)br.Read(12) << 18) * 400;
-        br.Skip(1 + 8); // marker, vbv buffer size extension
+        br.Skip(1); // marker
+        Par.RateBufferSize += (long)br.Read(8) << 24;
         _lowDelay = br.ReadBit() | LowDelayFlag;
         _frameRateExt = new((int)br.Read(2) + 1, (int)br.Read(5) + 1);
         _mpeg2 = true;
@@ -332,7 +334,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
 
         CommonEnd();
         if ((long)(_width + 128) * (_height + 128) >= int.MaxValue / 8) throw FFmpegException.InvalidData($"invalid picture size {_width}x{_height}");
-        if (_mpeg2) { if (_bitRate != 0 && _bitRate != 0x3FFFF * 400L) MaxRate = _bitRate; }
+        if (_mpeg2) { if (_bitRate != 0 && _bitRate != 0x3FFFF * 400L) Par.MaxRate = _bitRate; }
         else if (_bitRate != 0 && (_bitRate != 0x3FFFF * 400L || _vbvDelay != 0xFFFF)) Par.BitRate = _bitRate;
         _saveProgressiveSequence = _progressiveSequence;
         _saveChromaFormat = _chromaFormat;
@@ -344,9 +346,6 @@ internal sealed partial class Mpeg12Decoder : Decoder
         Par.ChromaLocation = !_mpeg2 ? 2 : _chromaFormat == 1 ? 1 : 3; // center, left, top left
         CommonInit();
     }
-
-    /// <summary>rc_max_rate, from the MPEG-2 sequence extension.</summary>
-    internal long MaxRate { get; private set; }
 
     private static bool CheckSar(int w, int h, Rational sar)
     {

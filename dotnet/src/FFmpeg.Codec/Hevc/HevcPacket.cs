@@ -118,10 +118,10 @@ internal sealed class HevcSei
     public int ActiveSpsId;
     public bool AltTransferPresent;
     public int AltTransfer;
-    public DisplayOrientation Orientation;
+    public readonly CommonSei Common = new(true);
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
-    public void Reset() { }
+    public void Reset() => Common.Reset();
 
     /// <summary>ff_hevc_decode_nal_sei; false on invalid data.</summary>
     public bool Decode(H264Bits gb, HevcParamSets ps, bool prefix)
@@ -178,16 +178,13 @@ internal sealed class HevcSei
                 if (id >= HevcParamSets.MaxSps) return false;
                 ActiveSpsId = (int)id;
                 return true;
-            case 47:
-                Orientation.Decode(ref gb);
-                return true;
             case 147:
                 if (payload.Length < 1) return false;
                 AltTransferPresent = true;
                 AltTransfer = payload[0];
                 return true;
             default:
-                return true;
+                return Common.Decode(type, gb, payload);
         }
     }
 }

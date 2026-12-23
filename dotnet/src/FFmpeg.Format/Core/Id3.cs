@@ -91,12 +91,9 @@ public static class Id3
 
     private static void Convert(Dictionary<string, string> d)
     {
-        foreach (var key in d.Keys.ToArray())
-            if (s_names.TryGetValue(key, out var name) && name != key)
-            {
-                d[name] = d[key];
-                d.Remove(key);
-            }
+        var old = d.ToArray();
+        d.Clear();
+        foreach (var (key, value) in old) d[s_names.GetValueOrDefault(key, key)] = value;
     }
 
     /// <summary>

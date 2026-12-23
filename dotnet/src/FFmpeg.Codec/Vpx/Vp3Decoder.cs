@@ -52,6 +52,7 @@ internal sealed partial class Vp3Decoder : Decoder
     private readonly short[] _block = new short[64];
     private readonly byte[] _emu = new byte[9 * 16 + 16];
 
+    public override (int Width, int Height) CodedSize => (_width, _height);
     private int _ySbWidth, _ySbHeight, _cSbWidth, _cSbHeight, _sbCount, _mbWidth, _mbHeight;
     private readonly int[] _fragWidth = new int[2], _fragHeight = new int[2], _fragStart = new int[3];
     private int _fragCount;
