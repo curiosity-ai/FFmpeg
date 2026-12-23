@@ -65,6 +65,9 @@ public class CliTests
         crc|-i YUV -frames:v 5 -bitexact -f framecrc
         mkv|-ss 1 -i MP4 -c copy -bitexact
         mp4|-ss 1 -t 0.5 -i MP4 -c copy -bitexact
+        mp4|-i MP4 -c copy -output_ts_offset 3 -bitexact
+        mkv|-i MP4 -c copy -output_ts_offset 1.5 -bitexact
+        ts|-i MP4 -c copy -output_ts_offset 1.5 -muxdelay 0.1 -muxpreload 0.2 -bitexact
         crc|-ss 100 -i MP4 -bitexact -f framecrc
         """);
 

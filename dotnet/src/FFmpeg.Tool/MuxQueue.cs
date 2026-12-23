@@ -26,6 +26,8 @@ internal sealed class MuxQueue : IDisposable
         public readonly bool IntraOnly = CodecDescriptors.TryGet(stream.Par.CodecId) is { } d && (d.Type is not (MediaType.Video or MediaType.Audio) || (d.Props & CodecProps.IntraOnly) != 0);
         public readonly Queue<Packet> Queue = new();
         public long LastQueued, LastMuxDts = FFConst.NoPts, RescaleLast = FFConst.NoPts, Offset;
+        /// <summary>-output_ts_offset in the time base of the stream.</summary>
+        public long Shift;
         public PacketFilter? Filter;
         public bool Checked;
         public long[]? PtsBuffer;
@@ -33,14 +35,16 @@ internal sealed class MuxQueue : IDisposable
 
     /// <param name="mux">Its header is written.</param>
     /// <param name="copied">Whether the output stream is a stream copy.</param>
-    public MuxQueue(Muxer mux, Func<MediaStream, bool> copied)
+    /// <param name="shift">-output_ts_offset in microseconds.</param>
+    public MuxQueue(Muxer mux, Func<MediaStream, bool> copied, long shift = 0)
     {
         _mux = mux;
         _st = [.. mux.Streams.Select(s => new State(s, copied(s)))];
+        foreach (var s in _st) s.Shift = MathUtil.RescaleQ(shift, s_us, s.Stream.TimeBase);
         _interleaved = mux.Streams.Count(static s => s.Par.CodecType != MediaType.Attachment && s.Par.CodecId != CodecId.Smpte_2038);
         _offsetKnown = mux.AvoidNegativeTs == 0 || mux.AvoidNegativeTs < 0 && mux.TsNegative;
         mux.PeekQueued = i => !_st[i].Queue.TryPeek(out var p) ? null
-            : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset, p.Flags);
+            : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset + _st[i].Shift, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset + _st[i].Shift, p.Flags);
     }
 
     /// <summary>av_interleaved_write_frame. Takes the content of the packet; its StreamIndex is the output stream.</summary>
@@ -167,6 +171,11 @@ internal sealed class MuxQueue : IDisposable
     /// <summary>handle_avoid_negative_ts, then the muxer.</summary>
     private void Send(State s, Packet p)
     {
+        if (s.Shift != 0)
+        {
+            if (p.Dts != FFConst.NoPts) p.Dts += s.Shift;
+            if (p.Pts != FFConst.NoPts) p.Pts += s.Shift;
+        }
         long ts = _mux.AvoidNegativeTsUsePts ? p.Pts : p.Dts;
         if (!_offsetKnown && ts != FFConst.NoPts)
         {
@@ -178,7 +187,7 @@ internal sealed class MuxQueue : IDisposable
                 {
                     long t = _mux.AvoidNegativeTsUsePts ? q.Pts : q.Dts;
                     if (t == FFConst.NoPts) continue;
-                    t -= o.Stream.LowestTsAllowed;
+                    t += o.Shift - o.Stream.LowestTsAllowed;
                     if (MathUtil.CompareTs(t, o.Stream.TimeBase, ts, tb) < 0) (ts, tb) = (t, o.Stream.TimeBase);
                 }
             if (ts < 0 || ts > 0 && _mux.AvoidNegativeTs == 2)

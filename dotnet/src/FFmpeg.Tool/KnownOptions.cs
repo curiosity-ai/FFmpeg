@@ -5,7 +5,7 @@ internal static class KnownOptions
 {
     private static readonly HashSet<string> s_names = [.. (
         "aac_allow_71wide aac_coder aac_is aac_ms aac_nmr_speed aac_pce aac_pns aac_rc aac_tns ab ad_conv_type allow_raw_vfw alpha_bits alpha_mode " +
-        "analyzeduration apply_phase_inv aq audio_service_type avoid_negative_ts b best_fit_ts bits_per_codeword bits_per_mb block_size brand bt bug " +
+        "analyzeduration apply_phase_inv aq audio_service_type avoid_negative_ts output_ts_offset b best_fit_ts bits_per_codeword bits_per_mb block_size brand bt bug " +
         "cc_format center_mixlev ch_layout ch_mode channel_coupling channel_layout channel_order channels cluster_size_limit cluster_time_limit " +
         "code_size coder compression_level cons_noisegen copyright context cpl_start_band cues_to_front cutoff dash " +
         "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm drc_scale dsur_mode dsurex_mode " +

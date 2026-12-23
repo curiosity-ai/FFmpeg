@@ -51,7 +51,7 @@ internal sealed class OutputFile : IDisposable
         }
         if (RecordingTime < 0) throw FFmpegException.InvalidArgument("-t value must be non-negative; aborting.");
         if (o.Get("fs") is { } fs) _limitFileSize = ToolOptions.ParseLong(fs);
-        if (o.Get("muxpreload") is { } preload && ParseUtils.Number(preload) != 0) throw FFmpegException.NotSupported("-muxpreload is not implemented");
+        // -muxpreload is an option of the MPEG program stream muxers only, which do not exist here; the others ignore it as in C
         string? format = o.Get("f");
         Info = (format is null ? FormatRegistry.GuessMuxer(o.Url) : FormatRegistry.FindMuxer(format))
             ?? (format is null ? throw FFmpegException.InvalidArgument($"Unable to choose an output format for '{o.Url}'; use a standard extension for the filename or specify the format manually.")
@@ -175,7 +175,7 @@ internal sealed class OutputFile : IDisposable
         }
         mux.WriteHeader();
         _headerWritten = true;
-        _queue = new(mux, i => Streams[i.Index].EncoderInfo is null);
+        _queue = new(mux, i => Streams[i.Index].EncoderInfo is null, mux.Options.GetValueOrDefault("output_ts_offset") is { } shift ? ParseUtils.Duration(shift) : 0);
         while (true)
         {   // what arrived before the header, in dts order
             OutputStream? best = null;
