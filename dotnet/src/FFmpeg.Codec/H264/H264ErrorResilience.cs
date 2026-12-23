@@ -60,11 +60,8 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     /// <summary>ff_er_frame_end; the references are those of the last slice, or the last short term reference if it had none.</summary>
     public void FrameEnd(H264Slice sl, H264Picture cur, int structure, in H264Ref lastRef)
     {
-        if (cur.FieldPicture)
-        {
-            ClearMissing(cur, structure);
-            return;
-        }
+        ClearMissing(cur, structure);
+        if (cur.FieldPicture) return;
         if (_errorCount == 0) return;
         bool useLast = lastRef.Parent is not null && sl.RefCount[0] == 0;
         if (useLast) sl.RefList[0] = lastRef;
@@ -79,26 +76,31 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     }
 
     /// <summary>
-    /// C does not conceal errors in fields: missing macroblocks stay as they are in the frame buffer, zero in a new one, anything in a
-    /// recycled one. Here they are always zero, so that the output depends neither on that nor on the number of threads.
+    /// In C missing macroblocks are left as they are in the frame buffer, unless they are concealed (never in fields): zero in a new
+    /// one, anything in a recycled one. Here they are always zero first, so that the output depends neither on that nor on the
+    /// number of threads.
     /// </summary>
-    private void ClearMissing(H264Picture cur, int structure)
+    public void ClearMissing(H264Picture cur, int structure)
     {
         var planes = cur.F.Planes;
         var d = PixelFormats.Get(cur.F.PixelFormat);
-        int size = d.Comp[0].Depth > 8 ? 2 : 1, bottom = structure == Pict.Bottom ? 1 : 0;
-        for (int row = bottom; row < h.MbHeight; row += 2)
+        int size = d.Comp[0].Depth > 8 ? 2 : 1, bottom = structure == Pict.Bottom ? 1 : 0, field = structure == Pict.Frame ? 0 : 1;
+        for (int row = bottom; row < h.MbHeight; row += 1 + field)
+        {
+            var slices = h.SliceTable.AsSpan(row * h.MbStride + h.MbBias, h.MbWidth);
+            var status = _status.AsSpan(row * h.MbStride, h.MbWidth);
+            if (!slices.Contains((ushort)0xFFFF) && (field == 0 || _errorCount == 0)) continue;
             for (int x = 0; x < h.MbWidth; x++)
             {
-                int xy = x + row * h.MbStride;
-                if (h.SliceTable[xy + h.MbBias] != 0xFFFF && (_status[xy] & MbError) == 0) continue;
+                if (slices[x] != 0xFFFF && (field == 0 || (status[x] & MbError) == 0)) continue;
                 for (int p = 0; p < cur.F.PlaneCount; p++)
                 {
                     int bytes = (16 >> (p > 0 ? d.Log2ChromaW : 0)) * size, lines = 16 >> (p > 0 ? d.Log2ChromaH : 0), stride = planes[p].Stride;
-                    int o = planes[p].Offset + ((row >> 1) * lines * 2 + bottom) * stride + x * bytes;
-                    for (int y = 0; y < lines; y++, o += 2 * stride) planes[p].Buffer!.Array.AsSpan(o, bytes).Clear();
+                    int o = planes[p].Offset + ((row >> field) * lines * (1 + field) + bottom) * stride + x * bytes;
+                    for (int y = 0; y < lines; y++, o += stride << field) planes[p].Buffer!.Array.AsSpan(o, bytes).Clear();
                 }
             }
+        }
     }
 
     private H264Picture? Usable(H264Picture? p) =>

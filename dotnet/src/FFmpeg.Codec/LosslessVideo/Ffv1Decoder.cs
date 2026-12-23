@@ -183,6 +183,7 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         var f = _f;
         ReadOnlySpan<byte> data = pkt.Data;
         int end = data.Length;
+        bool damaged = false;
         for (int i = f.SliceCount - 1; i >= 0; i--)
         {
             var sc = _slices[i];
@@ -192,14 +193,19 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
                 int trailer = 3 + (f.Ec != 0 ? 5 : 0);
                 len = trailer > end ? int.MaxValue : Rb24(data, end - trailer) + trailer;
             }
-            if (end < len) throw FFmpegException.InvalidData("Slice pointer chain broken");
+            if (end < len)
+            {
+                ClearPicture(); // damaged slices of the next picture are copied from it
+                throw FFmpegException.InvalidData("Slice pointer chain broken");
+            }
             int pos = i != 0 ? end - (int)len : 0;
             end -= (int)len;
             sc.Damaged = sc.HeaderValid = false;
+            damaged |= _sliceDamaged[i];
             if (f.Ec != 0 && Crc.Crc32Ieee.Update(f.CrcRef, data.Slice(pos, (int)len)) != f.CrcRef)
             {
                 Log.Error("slice CRC mismatch!");
-                sc.Damaged = true;
+                sc.Damaged = damaged = true;
             }
             (sc.BufStart, sc.BufEnd) = (pos, pos + (int)len);
             if (i != 0) sc.C.Init(data[pos..sc.BufEnd]);
@@ -211,7 +217,14 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         }
 
         _data = pkt.Memory;
-        _threads.Execute(this, f.SliceCount);
+        if (damaged)
+        {
+            // Damaged slices may miss their place or be on top of others (chroma of odd slices always is): start with zeros like C with a new buffer, and keep the order.
+            // Without checksums this is not known here, but the last picture still replaces slices that turn out to be damaged.
+            ClearPicture();
+            for (int i = 0; i < f.SliceCount; i++) ((ISliceWork)this).RunSlice(i, 0);
+        }
+        else _threads.Execute(this, f.SliceCount);
         _data = default;
 
         Slice? header = null;
@@ -239,6 +252,24 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         if (sar.Den <= 0 || sar.Num < 0) return false;
         if (sar.Num == 0 || sar.Num == sar.Den) return true;
         return (sar.Num < sar.Den ? MathUtil.RescaleRnd(w, sar.Num, sar.Den, Rounding.Zero) : MathUtil.RescaleRnd(h, sar.Den, sar.Num, Rounding.Zero)) > 0;
+    }
+
+    private void ClearPicture()
+    {
+        var d = PixelFormats.Get(_picture.PixelFormat);
+        for (int p = 0; p < _picture.PlaneCount; p++)
+            for (int y = 0; y < d.PlaneHeight(p, _picture.Height); y++) _picture.Row(p, y, d.LineSize(p, _picture.Width)).Clear();
+    }
+
+    /// <summary>The rows of an RGB or Bayer slice from <paramref name="first"/> on, which have no data.</summary>
+    private static void ClearRows(Frame pic, Slice sc, int first)
+    {
+        var d = PixelFormats.Get(pic.PixelFormat);
+        for (int p = 0; p < pic.PlaneCount; p++)
+        {
+            int x = d.LineSize(p, sc.X), end = d.LineSize(p, sc.X + sc.Width);
+            for (int y = sc.Y + first; y < sc.Y + sc.Height; y++) pic.Row(p, y, end)[x..].Clear();
+        }
     }
 
     private void CopyFromLast(Slice sc)
@@ -650,14 +681,30 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         if (byteOut) bits = 8;
         bool wrap16 = bits >= 16;
         int cur = Pad, last = w + 6 + Pad;
+        // Slices with an odd size share a column or row of chroma with the next one, which has the last word without threads.
+        int outW = w, outH = h;
+        if (dataPlane is 1 or 2)
+        {
+            int right = sc.X + sc.Width, below = sc.Y + sc.Height;
+            if (right < f.Width && (right & ((1 << f.ChromaHShift) - 1)) != 0) outW--;
+            if (below < f.Height && (below & ((1 << f.ChromaVShift) - 1)) != 0) outH--;
+        }
+        bool ended = false;
         sc.RunIndex = 0;
         sc.Samples.AsSpan(0, 2 * (w + 6)).Clear();
         int shift = f.PackedAtLsb || raw == 16 ? 0 : 16 - raw;
         for (int y = 0; y < h; y++)
         {
             (cur, last) = (last, cur);
-            if (!DecodeLine(sc, ref gb, buf, w, cur, last, planeIndex, bits, wrap16, ac)) return;
             Span<int> row = sc.Samples.AsSpan(cur, w);
+            if (ended) row.Clear();
+            else if (!DecodeLine(sc, ref gb, buf, w, cur, last, planeIndex, bits, wrap16, ac))
+            {
+                // C leaves the rest as it is in the buffer; here it is defined
+                ended = true;
+                row.Clear();
+            }
+            if (y >= outH) continue;
             var dst = _picture.Data(dataPlane)[((yStart + y) * _picture.Stride(dataPlane) + xBytes)..];
             Span<int> src = row;
             if (sc.Remap != 0)
@@ -666,14 +713,15 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
                 src = byteOut ? row : sc.Samples.AsSpan(2 * (w + 6), w);
                 for (int x = 0; x < w; x++) src[x] = map[row[x] & mask];
             }
+            src = src[..outW];
             if (byteOut) PixelIO.StoreBytes(src, dst, pixelStride);
             else
             {
                 if (shift != 0)
                 {
                     var tmp = sc.Samples.AsSpan(2 * (w + 6), w);
-                    for (int x = 0; x < w; x++) tmp[x] = src[x] << shift | (ushort)src[x] >> (2 * raw - 16);
-                    src = tmp;
+                    for (int x = 0; x < src.Length; x++) tmp[x] = src[x] << shift | (ushort)src[x] >> (2 * raw - 16);
+                    src = tmp[..outW];
                 }
                 PixelIO.StoreU16(src, dst, pixelStride);
             }
@@ -696,7 +744,11 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         {
             int cur = (y & 1) != 0 ? 0 : 1, last = cur ^ 1;
             for (int p = 0; p < planes; p++)
-                if (!DecodeLine(sc, ref gb, buf, w, (p * 2 + cur) * step + Pad, (p * 2 + last) * step + Pad, (p + 1) / 2, bits[p], wrap && bits[p] >= 16, ac)) return;
+                if (!DecodeLine(sc, ref gb, buf, w, (p * 2 + cur) * step + Pad, (p * 2 + last) * step + Pad, (p + 1) / 2, bits[p], wrap && bits[p] >= 16, ac))
+                {
+                    ClearRows(pic, sc, y);
+                    return;
+                }
             ReadOnlySpan<int> g = s.AsSpan(cur * step + Pad, w), b = s.AsSpan((2 + cur) * step + Pad, w), r = s.AsSpan((4 + cur) * step + Pad, w), a = s.AsSpan((6 + cur) * step + Pad, w);
             int yy = sc.Y + y, xb = ps * sc.X;
             if (raw <= 8 && sc.Remap == 0)
@@ -754,7 +806,11 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         {
             int cur = (y & 2) != 0 ? 0 : 1, last = cur ^ 1;
             for (int p = 0; p < 4; p++)
-                if (!DecodeLine(sc, ref gb, buf, w, (p * 2 + cur) * step + Pad, (p * 2 + last) * step + Pad, p == 1 ? 2 : p > 1 ? 1 : 0, bits[p], false, ac)) return;
+                if (!DecodeLine(sc, ref gb, buf, w, (p * 2 + cur) * step + Pad, (p * 2 + last) * step + Pad, p == 1 ? 2 : p > 1 ? 1 : 0, bits[p], false, ac))
+                {
+                    ClearRows(pic, sc, y);
+                    return;
+                }
             ReadOnlySpan<int> r0 = s.AsSpan(cur * step + Pad, w), r1 = s.AsSpan((2 + cur) * step + Pad, w), r2 = s.AsSpan((4 + cur) * step + Pad, w), r3 = s.AsSpan((6 + cur) * step + Pad, w);
             var l0 = pic.Row(0, sc.Y + y, (sc.X + 2 * w) * 2)[(sc.X * 2)..];
             var l1 = pic.Row(0, sc.Y + y + 1, (sc.X + 2 * w) * 2)[(sc.X * 2)..];

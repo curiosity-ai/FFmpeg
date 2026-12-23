@@ -318,11 +318,17 @@ internal sealed partial class H264Slice
     /// Damaged macroblocks leave coefficients behind which, as in C, are added to later ones. The slices of a job hand them on like
     /// a single slice decoder would. (Not to the next picture: it is being decoded already. C with frame threads does not either.)
     /// </summary>
-    public void SetResidue(int[] mb, bool any)
+    public void SetResidue(int[] mb, bool any, int cbp = 0)
     {
+        _cbp = cbp;
         if (any) mb.CopyTo(_mb, 0);
         else Array.Clear(_mb);
     }
+
+    /// <summary>The coded block pattern of the last macroblock: error concealment uses it for the coefficients that are left.</summary>
+    public int LastCbp => _cbp;
+
+    public bool HasResidue => _mb.AsSpan().ContainsAnyExcept(0);
 
     /// <summary>True if there are coefficients left.</summary>
     public bool GetResidue(int[] mb)
@@ -513,6 +519,42 @@ internal sealed partial class H264Slice
         if (ReportTo is not null) ReportRows();
     }
 
+    /// <summary>
+    /// The current macroblock (or macroblock <paramref name="second"/> of the pair) is damaged and will not be reconstructed. Later slices
+    /// may filter their edges to it, so it must not keep what was in the recycled buffers.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ClearFailedMb(int second)
+    {
+        var f = _cur.F;
+        var d = FFmpeg.Util.PixelFormats.Get(f.PixelFormat);
+        bool field = PictureStructure != Pict.Frame, pair = _frameMbaff;
+        for (int i = second; i < (pair ? 2 : 1); i++)
+        {
+            int xy = MbX + (MbY + i) * _mbStride + _mbBias;
+            _ctx.NonZeroCount.AsSpan(xy * 48, 48).Clear();
+            _ctx.CbpTable[xy] = 0;
+        }
+        for (int p = 0; p < f.PlaneCount; p++)
+        {
+            var plane = f.Planes[p];
+            int lines = 16 >> (p > 0 ? d.Log2ChromaH : 0), bytes = d.LineSize(p, 16), o = plane.Offset + MbX * bytes, step = plane.Stride, count = lines;
+            if (field)
+            {
+                o += ((MbY >> 1) * lines * 2 + (MbY & 1)) * step;
+                step *= 2;
+            }
+            else
+            {
+                o += MbY * lines * step;
+                if (pair && second == 0) count = 2 * lines;
+                else if (pair && MbField) (o, step) = (o + step, 2 * step);
+                else if (pair) o += lines * step;
+            }
+            for (; count > 0; count--, o += step) plane.Buffer!.Array.AsSpan(o, bytes).Clear();
+        }
+    }
+
     private void RunCabac<C>() where C : struct, IMbConfig
     {
         int lfStart = MbX;
@@ -521,12 +563,14 @@ internal sealed partial class H264Slice
             if (!CheckOverlap()) return;
             bool ok = DecodeMbCabac<C>();
             if (ok) HlDecodeMb();
+            else ClearFailedMb(0);
             if (ok && C.Mbaff)
             {
                 MbY++;
                 ok = DecodeMbCabac<C>();
                 if (ok) HlDecodeMb();
                 MbY--;
+                if (!ok) ClearFailedMb(1);
             }
             bool eos = _cabac.Terminate();
             if (!ok || CabacOverread)
@@ -552,12 +596,14 @@ internal sealed partial class H264Slice
             if (!CheckOverlap()) return;
             bool ok = DecodeMbCavlc<C>();
             if (ok) HlDecodeMb();
+            else ClearFailedMb(0);
             if (ok && C.Mbaff)
             {
                 MbY++;
                 ok = DecodeMbCavlc<C>();
                 if (ok) HlDecodeMb();
                 MbY--;
+                if (!ok) ClearFailedMb(1);
             }
             if (!ok)
             {

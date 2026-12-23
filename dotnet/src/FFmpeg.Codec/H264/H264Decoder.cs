@@ -85,7 +85,8 @@ internal sealed partial class H264Decoder : Decoder
     private readonly Stack<H264Picture> _picturePool = new();
     /// <summary>The last picture for which a job was queued; its second field may be missing.</summary>
     private H264Picture? _openPic;
-    private bool _syncAfterSubmit;
+    /// <summary>A frame that is output with one field. The other one may still come, but must not change what was output.</summary>
+    private Frame? _unpaired;
 
     // timing (guess_correct_pts)
     private long _lastPts = long.MinValue, _lastDts = long.MinValue;
@@ -198,7 +199,7 @@ internal sealed partial class H264Decoder : Decoder
         _job = _jobs[_nextJob];
         _nextJob = (_nextJob + 1) % _jobs.Length;
         _pkt = _job.Packet;
-        _syncAfterSubmit = false;
+        _unpaired = null;
         try
         {
             DecodePacket(packet);
@@ -210,12 +211,13 @@ internal sealed partial class H264Decoder : Decoder
                 if (HasFrameThreads)
                 {
                     SubmitJob(_job);
-                    if (_syncAfterSubmit) WaitForJobs();
+                    if (_unpaired is not null) WaitForJobs();
                 }
                 else
                     try { _job.Run(); }
                     finally { _job.Finish(); }
             }
+            _unpaired?.MakeWritable();
         }
     }
 
@@ -255,12 +257,26 @@ internal sealed partial class H264Decoder : Decoder
     /// <summary>ff_er_frame_end, after the last slice of a frame or field.</summary>
     private void ConcealErrors(bool useReferences)
     {
+        _undecoded = null;
         Slice.Capture();
         if (!useReferences) Slice.RefCount[0] = 0;
         var last = _lastPicForEc.InUse ? H264Ref.From(_lastPicForEc) : default;
         if (last.Parent is not null && FieldPic) last.AsField(PictureStructure);
         if (_deferred) _job.AddConcealment(CopySlice(), last, _lastPicForEc.Origin);
         else _ctx.Er.FrameEnd(Slice, CurPic!, PictureStructure, last);
+    }
+
+    /// <summary>The picture that has been started, until its slices have been queued.</summary>
+    private H264Picture? _undecoded;
+
+    /// <summary>Gives a picture without any valid slice a defined content.</summary>
+    private void ClearUndecoded()
+    {
+        if (_undecoded is not { } p) return;
+        _undecoded = null;
+        if (!p.InUse) return;
+        if (_deferred) _job.AddClear();
+        else _ctx.Er.ClearMissing(p, PictureStructure);
     }
 
     private bool DecodeSpsNal(in H264Nal nal, ReadOnlySpan<byte> buf) =>
@@ -344,6 +360,7 @@ internal sealed partial class H264Decoder : Decoder
         }
     end:
         if (CurrentSlice != 0 && CurPic is not null) ConcealErrors(Slice.RefCount[0] != 0);
+        ClearUndecoded();
         if (failed) throw FFmpegException.InvalidData("Invalid inter IDR frame");
     }
 
@@ -383,19 +400,16 @@ internal sealed partial class H264Decoder : Decoder
     private bool FinalizeFrame(H264Picture o)
     {
         if (o.Recovered == 0 && !_outputCorrupt) return false; // skip_gray defaults to 0
+        var dst = NewFrame();
         if (o.FieldPoc[0] == int.MaxValue || o.FieldPoc[1] == int.MaxValue)
         {
             int field = o.FieldPoc[0] == int.MaxValue ? Pict.Bottom : Pict.Top;
             // The other jobs that use the picture must see it as they would without threads.
             if (_deferred) WaitForJobs();
-            if (_deferred && !_job.IsEmpty)
-            {
-                _job.AddRepeatField(o, field);
-                _syncAfterSubmit = true;
-            }
+            if (_deferred && !_job.IsEmpty) _job.AddRepeatField(o, field);
             else RepeatField(o, field);
+            if (HasFrameThreads) _unpaired = dst;
         }
-        var dst = NewFrame();
         dst.Ref(o.F);
         if (Sei.StereoMode is { } mode) (dst.Metadata ??= [])["stereo_mode"] = mode;
         if (o.SeiRecoveryFrameCnt == 0) dst.Flags |= FrameFlags.Key;
@@ -537,6 +551,7 @@ internal sealed partial class H264Decoder : Decoder
     private void NextContext()
     {
         if (!_deferred) return;
+        if (_sliceThreads is not null && _ctx is not null && _ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) return;
         if (_ctx is not null) ReleaseContext(_ctx);
         lock (_contextPool)
             while (_contextPool.TryPop(out _ctx!))
@@ -574,6 +589,7 @@ internal sealed partial class H264Decoder : Decoder
     private void StartPicture(bool newFrame)
     {
         var cur = CurPic!;
+        _undecoded = cur;
         cur.Started |= PictureStructure;
         _openPic = cur;
         if (_deferred)
@@ -1075,6 +1091,7 @@ internal sealed partial class H264Decoder : Decoder
                 }
                 else if (CurPic is not null && !FieldPic && !FirstField && _nalUnitType == NalType.IdrSlice)
                 {
+                    ClearUndecoded();
                     FieldEnd(true);
                     CurPic = null;
                 }

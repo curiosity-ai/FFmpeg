@@ -115,22 +115,26 @@ internal sealed class PicTables(Stack<PicTables> pool, int mbStride, int mbHeigh
 
     private int Rows => (Qscale.Length - 2) / mbStride - 3;
 
-    /// <summary>Puts markers into the entries of a frame or field, from macroblock <paramref name="start"/> on.</summary>
-    public void MarkUnwritten(int structure, bool mbaff = false, int start = 0)
+    /// <summary>
+    /// Puts markers into the entries of a frame or field, from macroblock <paramref name="start"/> on. New tables have no predecessor
+    /// and are zero: they need it only (<paramref name="again"/>) if something has been written already.
+    /// </summary>
+    public void MarkUnwritten(int structure, bool mbaff = false, int start = 0, bool again = false)
     {
-        if (Predecessor is null) return;
+        bool isNew = Predecessor is null;
+        if (isNew && !again) return;
         int w = mbStride - 1, bias = 2 * mbStride + 1, step = structure == Pict.Frame ? 1 : 2, rows = Rows;
         int first = start / w * (mbaff ? 2 : 1);
         for (int row = first, y = row * step + (structure == Pict.Bottom ? 1 : 0); y < rows; y += step, row++)
         {
             int x = row < first + (mbaff ? 2 : 1) ? start % w : 0;
             int xy = bias + y * mbStride + x, n = w - x;
-            Qscale.AsSpan(xy, n).Fill(NoQscale);
-            MbType.AsSpan(xy, n).Fill(NoMbType);
+            Qscale.AsSpan(xy, n).Fill(isNew ? (byte)0 : NoQscale);
+            MbType.AsSpan(xy, n).Fill(isNew ? 0 : NoMbType);
             for (int list = 0; list < 2; list++)
             {
-                RefIndex[list].AsSpan(4 * xy, 4 * n).Fill(NoRef);
-                for (int j = 0; j < 4; j++) Mv[list].AsSpan((4 * y + j) * bStride + 4 * x, 4 * n).Fill(NoMv);
+                RefIndex[list].AsSpan(4 * xy, 4 * n).Fill(isNew ? (sbyte)0 : NoRef);
+                for (int j = 0; j < 4; j++) Mv[list].AsSpan((4 * y + j) * bStride + 4 * x, 4 * n).Fill(isNew ? 0 : NoMv);
             }
         }
     }

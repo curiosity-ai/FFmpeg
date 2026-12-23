@@ -75,7 +75,7 @@ internal sealed class H264PicContext
 /// </summary>
 internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJob, ISliceWork
 {
-    private enum Step { Picture, Slice, Conceal, MissingField, RepeatField }
+    private enum Step { Picture, Slice, Conceal, Clear, MissingField, RepeatField }
 
     private struct Item
     {
@@ -100,6 +100,7 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
     /// <summary>See <see cref="H264Slice.SetResidue"/>.</summary>
     private readonly int[] _residue = new int[3 * 256 + 64];
     private bool _hasResidue;
+    private int _cbp;
 
     // slices decoded in parallel
     private const int MaxBatch = 31; // see H264PicContext.Ref2Frm
@@ -166,6 +167,9 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         Hold(lastPicture!);
     }
 
+    /// <summary>The last picture has no slices.</summary>
+    public void AddClear() => Add(Step.Clear);
+
     /// <summary>The other field of a picture did not arrive.</summary>
     public void AddMissingField(H264Picture pic, int structure)
     {
@@ -209,8 +213,14 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
                     {
                         Merge();
                         i.Slice!.WaitForReferences = true;
+                        i.Slice.SetResidue(_residue, _hasResidue, _cbp);
                         _items[_picture].Context!.Er.FrameEnd(i.Slice!, _items[_picture].Pic!, _items[_picture].Structure, i.LastRef);
+                        _hasResidue = i.Slice.GetResidue(_residue);
                     }
+                    _current++;
+                    break;
+                case Step.Clear:
+                    if (_picture >= 0) _items[_picture].Context!.Er.ClearMissing(_items[_picture].Pic!, _items[_picture].Structure);
                     _current++;
                     break;
                 case Step.MissingField:
@@ -279,11 +289,14 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         bool report = _nextMb >= 0 && s.FirstMbAddr == _nextMb;
         s.ReportTo = report ? p.Pic : null;
         s.WaitForReferences = true;
-        s.SetResidue(_residue, _hasResidue);
+        s.SetResidue(_residue, _hasResidue, _cbp);
         s.DecodeSlice(p.Context!);
         _hasResidue = s.GetResidue(_residue);
+        _cbp = s.LastCbp;
         s.ReportTo = null;
         _nextMb = report ? s.EndAddress : -1;
+        // The entries of the damaged macroblock are still markers, but the loop filter of other slices may look at them.
+        if (s.EndAddress < 0) Merge();
         if (_nextMb < 0) return;
         int w = p.Context!.MbWidth, rows = p.Context.MbHeight >> (s.IsMbaff || p.Structure != Pict.Frame ? 1 : 0), size = s.IsMbaff ? 32 : 16;
         p.Pic!.Report(p.Structure, _nextMb >= w * rows ? size * rows : _nextMb / w * size - 8);
@@ -319,7 +332,7 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
             }
             if (ok) continue;
             p.Context!.StartFieldFrom(p.Structure, first.IsMbaff, start);
-            p.Pic!.Tables!.MarkUnwritten(p.Structure, first.IsMbaff, start);
+            p.Pic!.Tables!.MarkUnwritten(p.Structure, first.IsMbaff, start, true);
             _nextMb = -1;
             return false;
         }
@@ -337,7 +350,7 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         lane.CopyFrom(s);
         lane.SetResidue(_residue, false);
         lane.DecodeUnfiltered(_items[_picture].Context!, s);
-        _sliceOk[index] = true;
+        _sliceOk[index] = !lane.HasResidue; // the next slice would need it
     }
 
     // ------------------------------------------------------------------ clean-up

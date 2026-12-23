@@ -1,0 +1,359 @@
+using System.Security.Cryptography;
+using FFmpeg.Codec;
+using FFmpeg.Codec.Threading;
+using FFmpeg.Format;
+using FFmpeg.Util;
+using static FFmpeg.Tests.Reference;
+
+namespace FFmpeg.Tests;
+
+/// <summary>Not in parallel with other tests: some of them count the threads of the process.</summary>
+[CollectionDefinition(nameof(ThreadTests), DisableParallelization = true)]
+public sealed class ThreadCollection;
+
+/// <summary>Threads must not change anything: neither the output, its order and timestamps, nor the errors.</summary>
+[Collection(nameof(ThreadTests))]
+public class ThreadTests
+{
+    private const string Hash = "-map 0:v:0 -f framecrc";
+    private const string Frame3 = "-threads 3", Slice4 = "-threads 4 -thread_type slice";
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(60);
+
+    private static string Lavfi(string name, string args, string size = "400x240", string noise = "10") =>
+        Media("thr-" + name, $"-f lavfi -i testsrc2=s={size}:r=25,noise=alls={noise}:allf=t:all_seed=1 -frames:v 25 {args}", systemFFmpeg: true);
+
+    /// <summary>A sample by name: created here or a FATE sample.</summary>
+    private static string Sample(string name) => name switch
+    {
+        "h264" => Lavfi("a.h264", "-pix_fmt yuv420p -c:v libx264 -preset medium"),
+        "h264-slices" => Lavfi("b.h264", "-pix_fmt yuv420p -c:v libx264 -slices 4"),
+        "h264-mbaff" => Lavfi("c.h264", "-pix_fmt yuv420p -c:v libx264 -flags +ildct+ilme -x264opts tff=1"),
+        "hevc" => Lavfi("a.hevc", "-pix_fmt yuv420p -c:v libx265 -x265-params log-level=none:pools=1:wpp=0:slices=1"),
+        "hevc-wpp" => Lavfi("b.hevc", "-pix_fmt yuv420p -c:v libx265 -x265-params log-level=none:pools=1:wpp=1:slices=1"),
+        "vp9" => Lavfi("a.webm", "-pix_fmt yuv420p -c:v libvpx-vp9 -deadline realtime -cpu-used 5 -b:v 900k -tile-columns 2 -auto-alt-ref 1 -lag-in-frames 10", "1100x300"),
+        "vp8" => Lavfi("b.webm", "-pix_fmt yuv420p -c:v libvpx -deadline realtime -cpu-used 5 -b:v 900k -slices 4"),
+        "ffv1" => Lavfi("a.mkv", "-pix_fmt yuv420p -c:v ffv1 -level 3 -slices 9"),
+        "prores" => Lavfi("a.mov", "-pix_fmt yuv422p10le -c:v prores_ks"),
+        "dnxhd" => Lavfi("b.mov", "-pix_fmt yuv422p -c:v dnxhd -b:v 120M", "1920x1080"),
+        "huffyuv" => Lavfi("a.avi", "-pix_fmt yuv422p -c:v huffyuv"),
+        "utvideo" => Lavfi("b.avi", "-pix_fmt yuv422p -c:v utvideo"),
+        "magicyuv" => Lavfi("c.avi", "-pix_fmt yuv422p -c:v magicyuv"),
+        "mpeg4" => Lavfi("d.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2"), // no threads: the option must be harmless
+        _ => Fate(name),
+    };
+
+    [Theory]
+    [InlineData("h264")]
+    [InlineData("h264-slices")]
+    [InlineData("h264-mbaff")]
+    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264")]      // unpaired fields
+    [InlineData("h264-conformance/MR9_BT_B.h264")]            // MMCO, MBAFF, multiple slices
+    [InlineData("h264-conformance/CAPAMA3_Sand_F.264")]       // PAFF and MBAFF
+    [InlineData("h264-conformance/CI1_FT_B.264")]             // data partitioning
+    [InlineData("h264-conformance/FRext/HPCVFL_BRCM_A.264")]
+    [InlineData("hevc")]
+    [InlineData("hevc-wpp")]
+    [InlineData("hevc-conformance/TILES_A_Cisco_2.bit")]
+    [InlineData("hevc-conformance/ENTP_A_Qualcomm_1.bit")]
+    [InlineData("hevc-conformance/WPP_C_ericsson_MAIN_2.bit")]
+    [InlineData("hevc-conformance/RAP_B_Bossen_1.bit")]
+    [InlineData("vp9")]
+    [InlineData("vp9-test-vectors/vp91-2-04-yuv444.webm")]
+    [InlineData("vp8")]
+    [InlineData("vp8-test-vectors-r1/vp80-00-comprehensive-005.ivf")]
+    [InlineData("vp8/sintel-signbias.ivf")]
+    [InlineData("ffv1")]
+    [InlineData("prores")]
+    [InlineData("dnxhd")]
+    [InlineData("huffyuv")]
+    [InlineData("utvideo")]
+    [InlineData("magicyuv")]
+    [InlineData("mpeg4")]
+    public void SameAsReference(string name)
+    {
+        string f = Sample(name);
+        byte[] reference = Ref(f, Hash);
+        Assert.NotEmpty(reference);
+        foreach (string threads in (string[])["-threads 1", Frame3, "-threads auto", Slice4]) Assert.Equal(reference, Net(f, Hash, threads));
+    }
+
+    private sealed record Result(List<string> Frames, int Errors);
+
+    private static List<byte[]> Packets(string path, out CodecParameters par)
+    {
+        using var d = FormatRegistry.Open(path);
+        var s = d.Streams.First(static s => s.Par.CodecType == MediaType.Video);
+        par = s.Par.Clone();
+        var list = new List<byte[]>();
+        using var p = new Packet();
+        while (d.ReadFrame(p))
+        {
+            if (p.StreamIndex == s.Index) list.Add(p.Data.ToArray());
+            p.Unref();
+        }
+        return list;
+    }
+
+    private static Decoder Create(CodecParameters par, string options)
+    {
+        var o = new CodecOptions();
+        var a = options.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < a.Length; i += 2) o[a[i][1..]] = a[i + 1];
+        return CodecRegistry.CreateDecoder(par, o);
+    }
+
+    private static string Describe(Frame f, bool pixels)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        var d = PixelFormats.Get(f.PixelFormat);
+        for (int p = 0; pixels && p < f.PlaneCount; p++)
+            for (int y = 0; y < d.PlaneHeight(p, f.Height); y++) hash.AppendData(f.Row(p, y, d.LineSize(p, f.Width)));
+        return $"{f.Pts} {f.Width}x{f.Height} {f.PixelFormat} {f.PictureType} {Convert.ToHexString(hash.GetHashAndReset())}";
+    }
+
+    private static Result Decode(CodecParameters par, List<byte[]> packets, string options, bool pixels = true)
+    {
+        using var dec = Create(par, options);
+        var frames = new List<string>();
+        int errors = 0;
+        using var f = new Frame();
+        void Receive()
+        {
+            while (dec.TryReceive(f))
+            {
+                frames.Add(Describe(f, pixels));
+                f.Unref();
+            }
+        }
+        for (int i = 0; i < packets.Count; i++)
+        {
+            using var p = new Packet();
+            p.CopyFrom(packets[i]);
+            (p.Pts, p.Dts) = (i, i);
+            try { dec.Send(p); } catch (FFmpegException) { errors++; }
+            Receive();
+        }
+        try { dec.SendEof(); } catch (FFmpegException) { errors++; }
+        Receive();
+        return new(frames, errors);
+    }
+
+    /// <summary>A deadlock must fail the test, not block it.</summary>
+    private static T Timed<T>(Func<T> run)
+    {
+        var t = Task.Run(run);
+        Assert.True(t.Wait(Limit), "deadlock");
+        return t.Result;
+    }
+
+    private static List<byte[]> Damage(List<byte[]> packets, int seed)
+    {
+        var r = new Random(seed);
+        var list = new List<byte[]>();
+        foreach (var p in packets)
+        {
+            int kind = r.Next(12);
+            if (kind == 0 && list.Count > 0) continue; // lost
+            byte[] d = [.. p];
+            if (kind == 1 && list.Count > 0) d = d[..r.Next(1, d.Length + 1)];
+            if (kind is 2 or 3)
+                for (int i = r.Next(1, 6); i > 0; i--) d[r.Next(d.Length)] = (byte)r.Next(256);
+            list.Add(d);
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// The same pictures from damaged streams with any number of threads. The pixels of H.264 are the exception with frame threads: a
+    /// damaged macroblock leaves coefficients behind that C, and the port without threads, adds to a later picture.
+    /// </summary>
+    [Theory]
+    [InlineData("h264", Slice4, true)]
+    [InlineData("h264", Frame3, false)]
+    [InlineData("h264-slices", Slice4, true)]
+    [InlineData("h264-mbaff", Slice4, true)]
+    [InlineData("h264-mbaff", Frame3, false)]
+    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Slice4, true)]
+    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Frame3, false)]
+    [InlineData("hevc", Frame3, true)]
+    [InlineData("hevc-wpp", Frame3, true)]
+    [InlineData("hevc-wpp", Slice4, true)]
+    [InlineData("hevc-conformance/TILES_A_Cisco_2.bit", Slice4, true)]
+    [InlineData("vp9", Frame3, true)]
+    [InlineData("vp8", Frame3, true)]
+    [InlineData("ffv1", Slice4, true)]
+    [InlineData("prores", Frame3, true)]
+    [InlineData("utvideo", Frame3, true)]
+    public void Damaged(string name, string threads, bool pixels)
+    {
+        var packets = Packets(Sample(name), out var par);
+        if (packets.Count > 30) packets.RemoveRange(30, packets.Count - 30);
+        for (int seed = 0; seed < 12; seed++)
+        {
+            var bad = Damage(packets, seed);
+            var expected = Timed(() => Decode(par, bad, "", pixels));
+            var actual = Timed(() => Decode(par, bad, threads, pixels));
+            Assert.Equal(expected.Frames, actual.Frames);
+            // only the first error of the packets that are still in flight at the end is reported
+            Assert.InRange(expected.Errors - actual.Errors, 0, 3);
+        }
+    }
+
+    /// <summary>Repeated runs, to give races a chance.</summary>
+    [Theory]
+    [InlineData("h264", "-threads 4")]
+    [InlineData("h264-slices", Slice4)]
+    [InlineData("h264-mbaff", "-threads 4")]
+    [InlineData("hevc-wpp", "-threads 4")]
+    [InlineData("hevc-wpp", Slice4)]
+    [InlineData("vp9", "-threads 4")]
+    [InlineData("vp8", "-threads 4")]
+    [InlineData("ffv1", "-threads 4")]
+    public void Repeated(string name, string threads)
+    {
+        var packets = Packets(Sample(name), out var par);
+        var expected = Decode(par, packets, "");
+        Assert.Equal(0, expected.Errors);
+        for (int i = 0; i < 12; i++) Assert.Equal(expected.Frames, Timed(() => Decode(par, packets, threads)).Frames);
+    }
+
+    private static int WorkerCount()
+    {
+        int n = 0;
+        foreach (string dir in Directory.GetDirectories("/proc/self/task"))
+            try { if (File.ReadAllText(dir + "/comm").StartsWith("ffnet:", StringComparison.Ordinal)) n++; }
+            catch (IOException) { } // has just ended
+        return n;
+    }
+
+    /// <summary>Decodes some packets, flushes, and returns what comes out when the stream starts again.</summary>
+    private static List<string> DecodeAfterFlush(CodecParameters par, List<byte[]> packets, string options)
+    {
+        using var dec = Create(par, options);
+        using var f = new Frame();
+        var frames = new List<string>();
+        for (int i = 0; i < 9 + packets.Count; i++)
+        {
+            if (i == 9)
+            {
+                dec.Flush();
+                Assert.False(dec.TryReceive(f));
+            }
+            using var p = new Packet();
+            p.CopyFrom(packets[i < 9 ? i : i - 9]);
+            (p.Pts, p.Dts) = (i, i);
+            dec.Send(p);
+            if (i >= 9) Receive();
+        }
+        dec.SendEof();
+        Receive();
+        Assert.NotEmpty(frames);
+        return frames;
+
+        void Receive()
+        {
+            while (dec.TryReceive(f))
+            {
+                frames.Add(Describe(f, true));
+                f.Unref();
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("h264", Frame3)]
+    [InlineData("h264-slices", Slice4)]
+    [InlineData("hevc", Frame3)]
+    [InlineData("hevc-wpp", Slice4)]
+    [InlineData("vp9", Frame3)]
+    [InlineData("vp8", Frame3)]
+    [InlineData("prores", Frame3)]
+    [InlineData("ffv1", Slice4)]
+    public void FlushAndEarlyDispose(string name, string threads)
+    {
+        var packets = Packets(Sample(name), out var par);
+        int before = WorkerCount();
+        Assert.Equal(DecodeAfterFlush(par, packets, ""), Timed(() => DecodeAfterFlush(par, packets, threads)));
+        for (int n = 1; n < 10; n++)
+            Assert.True(Timed(() =>
+            {
+                using var dec = Create(par, threads);
+                for (int i = 0; i < n; i++)
+                {
+                    using var p = new Packet();
+                    p.CopyFrom(packets[i]);
+                    dec.Send(p);
+                }
+                if (n > 2) Assert.True(WorkerCount() > before, "no workers");
+                return true;
+            }));
+        for (int i = 0; i < 100 && WorkerCount() > before; i++) Thread.Sleep(10); // the kernel removes joined threads a little later
+        Assert.Equal(before, WorkerCount());
+    }
+
+    /// <summary>The frames of a packet come out when N - 1 more packets have been sent, as in C.</summary>
+    [Fact]
+    public void Delay()
+    {
+        var packets = Packets(Sample("prores"), out var par);
+        using var dec = Create(par, "-threads 3");
+        using var f = new Frame();
+        for (int i = 0; i < 6; i++)
+        {
+            using var p = new Packet();
+            p.CopyFrom(packets[i]);
+            p.Pts = i;
+            dec.Send(p);
+            Assert.Equal(i >= 2, dec.TryReceive(f));
+            if (i >= 2) Assert.Equal(i - 2, f.Pts);
+        }
+    }
+
+    private sealed class Sum(int failAt = int.MaxValue) : ISliceWork
+    {
+        public readonly int[] Runs = new int[1000];
+        public void RunSlice(int index, int thread)
+        {
+            Interlocked.Increment(ref Runs[index]);
+            if (index >= failAt) throw new InvalidOperationException(index.ToString());
+        }
+    }
+
+    [Fact]
+    public void SliceThreadsRunEverythingOnce()
+    {
+        using var t = new SliceThreads(4);
+        var w = new Sum();
+        t.Execute(w, 1000);
+        for (int i = 0; i < 2000; i++) t.Execute(w, i % 7);
+        for (int i = 0; i < 1000; i++) Assert.Equal(1 + Enumerable.Range(0, 2000).Count(k => i < k % 7), w.Runs[i]);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 2000; i++) t.Execute(w, 8);
+        // nothing per job; the runtime may allocate something once when a monitor is contended for the first time
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 2000);
+        // the error of the lowest index is reported, and the threads stay usable
+        for (int i = 0; i < 50; i++) Assert.Equal("5", Assert.Throws<InvalidOperationException>(() => t.Execute(new Sum(5), 100)).Message);
+        t.Execute(w, 10);
+    }
+
+    [Fact]
+    public void RowProgressWakesWaiters()
+    {
+        var p = new RowProgress();
+        int seen = 0;
+        var threads = Enumerable.Range(0, 4).Select(_ => new Thread(() =>
+        {
+            for (int i = 0; i < 5000; i++)
+            {
+                p.Await(i);
+                if (p.Value >= i) Interlocked.Increment(ref seen);
+            }
+            p.Await(RowProgress.Done);
+        }) { IsBackground = true }).ToArray();
+        foreach (var t in threads) t.Start();
+        for (int i = 0; i < 5000; i++) p.Report(i);
+        p.Complete();
+        foreach (var t in threads) Assert.True(t.Join(Limit));
+        Assert.Equal(20000, seen);
+    }
+}
