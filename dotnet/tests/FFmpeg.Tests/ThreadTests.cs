@@ -38,7 +38,12 @@ public class ThreadTests
         "huffyuv" => Lavfi("a.avi", "-pix_fmt yuv422p -c:v huffyuv"),
         "utvideo" => Lavfi("b.avi", "-pix_fmt yuv422p -c:v utvideo"),
         "magicyuv" => Lavfi("c.avi", "-pix_fmt yuv422p -c:v magicyuv"),
-        "mpeg4" => Lavfi("d.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2"), // no threads: the option must be harmless
+        "mpeg4" => Lavfi("d.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2"),
+        "mpeg4-qpel" => Lavfi("g.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 1 -flags +qpel+mv4 -q:v 4"),
+        "mpeg4-field" => Lavfi("h.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2 -flags +ildct+ilme -mpeg_quant 1"),
+        "mpeg4-packets" => Lavfi("i.avi", "-pix_fmt yuv420p -c:v mpeg4 -ps 800"),
+        "mpeg4-partitions" => Lavfi("j.avi", "-pix_fmt yuv420p -c:v mpeg4 -ps 800 -data_partitioning 1"),
+        "mpeg4-gmc" => Lavfi("k.avi", "-pix_fmt yuv420p -c:v libxvid -gmc 1 -bf 1", noise: "0"),
         "mpeg2" => Lavfi("a.m2v", "-pix_fmt yuv420p -c:v mpeg2video -bf 2 -b:v 3M"),
         "mpeg2-422" => Lavfi("b.m2v", "-pix_fmt yuv422p -c:v mpeg2video -bf 2 -b:v 9M -flags +ildct+ilme"),
         "mpeg1" => Lavfi("a.m1v", "-pix_fmt yuv420p -c:v mpeg1video -bf 2 -slices 5 -b:v 3M"),
@@ -74,6 +79,12 @@ public class ThreadTests
     [InlineData("utvideo")]
     [InlineData("magicyuv")]
     [InlineData("mpeg4")]
+    [InlineData("mpeg4-qpel")]
+    [InlineData("mpeg4-field")]
+    [InlineData("mpeg4-packets")]
+    [InlineData("mpeg4-partitions")]
+    [InlineData("mpeg4-gmc")]
+    [InlineData("mpeg4/packed_bframes.avi")]
     [InlineData("mpeg1")]
     [InlineData("mpeg2")]
     [InlineData("mpeg2-422")]
@@ -201,7 +212,8 @@ public class ThreadTests
     /// <summary>
     /// The same pictures from damaged streams with any number of threads. There are two exceptions, in both of which C differs too:
     /// H.264 with frame threads, as a damaged macroblock leaves coefficients behind that are added to a later picture without them; and
-    /// missing parts of H.264, HEVC and VP8 pictures, which without threads keep what was in the recycled buffer (see
+    /// missing parts of H.264, HEVC, VP8 and partitioned MPEG-4 pictures (there the interpolation of DC values reads them, and with cleared
+    /// buffers the result is the same), which without threads keep what was in the recycled buffer (see
     /// <see cref="DamagedLikeC"/>). Their pixels are compared with those of <paramref name="other"/> threads.
     /// </summary>
     [Theory]
@@ -225,6 +237,13 @@ public class ThreadTests
     [InlineData("ffv1", Slice4, true)]
     [InlineData("prores", Frame3, true)]
     [InlineData("utvideo", Frame3, true)]
+    [InlineData("mpeg4", Frame3, true)]
+    [InlineData("mpeg4-qpel", Frame3, true)]
+    [InlineData("mpeg4-field", Frame3, true)]
+    [InlineData("mpeg4-packets", Frame3, true)]
+    [InlineData("mpeg4-partitions", Frame3, false)]
+    [InlineData("mpeg4-gmc", Frame3, true)]
+    [InlineData("mpeg4/packed_bframes.avi", Frame3, true)]
     [InlineData("mpeg1", Slice4, true)]
     [InlineData("mpeg2", Slice4, true)]
     [InlineData("mpeg2-422", Slice4, true)]
@@ -412,6 +431,8 @@ public class ThreadTests
     [InlineData("vvc-conformance/TILE_A_2.bit", "-threads 4")]
     [InlineData("vp8", "-threads 4")]
     [InlineData("ffv1", "-threads 4")]
+    [InlineData("mpeg4", "-threads 4")]
+    [InlineData("mpeg4-packets", "-threads 4")]
     [InlineData("mpeg2", "-threads 4")]
     [InlineData("mjpeg", "-threads 4")]
     public void Repeated(string name, string threads)
@@ -476,6 +497,7 @@ public class ThreadTests
     [InlineData("vp8", Frame3)]
     [InlineData("prores", Frame3)]
     [InlineData("ffv1", Slice4)]
+    [InlineData("mpeg4", Frame3)]
     [InlineData("mpeg2", Slice4)]
     [InlineData("mjpeg", Frame3)]
     [InlineData("mjpeg-tables", Frame3)]
