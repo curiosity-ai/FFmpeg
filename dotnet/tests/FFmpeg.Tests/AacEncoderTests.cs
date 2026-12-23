@@ -112,7 +112,7 @@ public class AacEncoderTests
 
     /// <summary>
     /// Against the reference with its default (assembly) settings: both decoders accept the stream, the bitrate is within 1 %
-    /// and neither the SNR nor the segmental SNR is more than 0.1 dB worse.
+    /// and neither the SNR nor the segmental SNR is more than 0.05 dB worse.
     /// </summary>
     [Theory]
     [InlineData("speech_16000_mono", "-b:a 32k")]
@@ -134,7 +134,9 @@ public class AacEncoderTests
             string c = Path.Combine(dir, "c.aac"), n = Path.Combine(dir, "n.aac");
             File.WriteAllBytes(c, Ref(wav, $"-c:a aac {options} -f adts"));
             File.WriteAllBytes(n, Net(wav, $"-c:a aac {options} -f adts"));
+            // The sizes of single packets depend on rounding: C with SIMD differs from its own scalar code, which the other tests match exactly.
             Assert.InRange(new FileInfo(n).Length / (double)new FileInfo(c).Length, 0.99, 1.01);
+            Assert.Equal(Times(Ref(wav, $"-c:a aac {options} -f framecrc")), Times(Net(wav, $"-c:a aac {options} -f framecrc")));
             byte[] src = Ref(wav, "-c:a pcm_f32le -f f32le"), a = Decode(c), b = Decode(n);
             Assert.Equal(a.Length, b.Length);
             var (max, snr) = CompareFloat(n);
@@ -142,10 +144,11 @@ public class AacEncoderTests
             int channels = name.EndsWith("7.1") ? 8 : name.EndsWith("5.1") ? 6 : name.EndsWith("mono") ? 1 : 2;
             var (cs, cseg) = Snr(src, a, channels);
             var (ns, nseg) = Snr(src, b, channels);
-            Assert.True(ns >= cs - 0.1 && nseg >= cseg - 0.1, $"SNR {ns:F2} vs. {cs:F2}, segmental {nseg:F2} vs. {cseg:F2}");
+            Assert.True(ns >= cs - 0.05 && nseg >= cseg - 0.05, $"SNR {ns:F2} vs. {cs:F2}, segmental {nseg:F2} vs. {cseg:F2}");
         }
         finally { Directory.Delete(dir, true); }
 
+        static string[] Times(byte[] crc) => [.. System.Text.Encoding.Latin1.GetString(crc).Split('\n').Where(l => l != "").Select(l => l[0] == '#' ? l : string.Join(',', l.Split(',')[..4]))];
         static byte[] Decode(string path) => Reference.FFmpeg("-xerror", "-err_detect", "explode", "-i", path, "-c:a", "pcm_f32le", "-f", "f32le", "-");
     }
 

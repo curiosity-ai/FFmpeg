@@ -447,6 +447,10 @@ internal sealed partial class SbrContext
         var tiny = Vector256.Create(1.17549435082228750797e-38f);
         int bands = _m;
         Span<float> limit = w.Limit;
+        // The limiter table may end before the last band (its last border is dropped if the last patch was removed). The reference
+        // leaves the values of the bands behind it as they are, and the vectors below also write behind the last band.
+        int covered = Math.Clamp(_lim[_limCount] - _kx, 0, bands), tail = (bands + 7 & ~7) - covered;
+        Span<float> keep = stackalloc float[3 * GainStride];
         for (int e = 0; e < d.EnvCount; e++)
         {
             bool delta = e != d.Ea && e != d.EaPrevious;
@@ -454,6 +458,9 @@ internal sealed partial class SbrContext
             Span<float> qm = w.QM.AsSpan(e * GainStride, GainStride), sm = w.SM.AsSpan(e * GainStride, GainStride), gain = w.Gain.AsSpan(e * GainStride, GainStride);
             Span<float> mapped = w.SMapped.AsSpan(e * GainStride, GainStride), index = w.SIndex.AsSpan(e * GainStride, GainStride);
             var noiseMask = delta ? Vector256<float>.AllBitsSet : default;
+            qm.Slice(covered, tail).CopyTo(keep);
+            sm.Slice(covered, tail).CopyTo(keep[GainStride..]);
+            gain.Slice(covered, tail).CopyTo(keep[(2 * GainStride)..]);
             for (int m = 0; m < bands; m += 8)
             {
                 Vector256<float> orig = L(eo, m), noise = L(q, m), noise1 = one + noise, temp = orig / noise1, curr1 = one + L(ec, m);
@@ -502,6 +509,9 @@ internal sealed partial class SbrContext
                 S(L(qm, m) * boost, qm, m);
                 S(L(sm, m) * boost, sm, m);
             }
+            keep[..tail].CopyTo(qm[covered..]);
+            keep.Slice(GainStride, tail).CopyTo(sm[covered..]);
+            keep.Slice(2 * GainStride, tail).CopyTo(gain[covered..]);
         }
     }
 
@@ -562,12 +572,16 @@ internal sealed partial class SbrContext
                 float sign = (kx & 1) != 0 ? -1 : 1;
                 var (sineRe, sineIm) = sineIndex switch { 0 => (1f, 0f), 1 => (0f, sign), 2 => (-1f, 0f), _ => (0f, -sign) };
                 Vector256<float> phiRe = Vector256.Create(sineRe), phiIm = alternate * sineIm, noiseMask = transient ? default : Vector256<float>.AllBitsSet;
+                // Only the bands of this frame may change: gaps between the envelopes of two frames show older rows.
+                Vector256<float> behindRe = L(y, kx + bands), behindIm = L(y, kx + bands + HighIm);
                 for (int m = 0; m < bands; m += 8)
                 {
                     Vector256<float> g = L(gFilt, m), s = L(sm, m), q = L(qFilt, m) & noiseMask & Vector256.Equals(s, default);
                     S(Mla(L(x, kx + m), g, Mla(q, L(noise, m), s * phiRe)), y, kx + m);
                     S(Mla(L(x, kx + m + HighIm), g, Mla(q, L(noise, m + NoiseTable), s * phiIm)), y, kx + m + HighIm);
                 }
+                S(behindRe, y, kx + bands);
+                S(behindIm, y, kx + bands + HighIm);
                 noiseIndex = noiseIndex + bands & 0x1ff;
                 sineIndex = sineIndex + 1 & 3;
             }
