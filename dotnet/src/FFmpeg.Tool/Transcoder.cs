@@ -47,6 +47,7 @@ internal static class Transcoder
             return Math.Max(_lastDuration, 1);
         }
 
+        public readonly AudioTimestamps Timestamps = new();
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
@@ -84,9 +85,9 @@ internal static class Transcoder
                 CodecId def = t.In.Par.CodecType == MediaType.Video ? muxInfo.VideoCodec : muxInfo.AudioCodec;
                 var enc = (t.CodecName is { } n ? CodecRegistry.FindEncoder(n) : CodecRegistry.FindEncoder(def))
                     ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"no encoder '{t.CodecName ?? CodecDescriptors.GetName(def)}'");
-                t.Converter = FrameConverter.Create(o, enc, f, t.In);
+                t.Converter = FrameConverter.Create(o, enc, f, t.In, t.Decoder!.Par);
                 par = t.Converter.OutputParameters;
-                tb = t.EncTimeBase = f.IsVideo ? t.In.TimeBase : new(1, par.SampleRate);
+                tb = t.EncTimeBase = t.Converter.TimeBase = t.In.TimeBase;
                 t.Encoder = enc.Create(par, tb, o.OutputOptions);
                 t.Converter.FrameSize = t.Encoder.FrameSize;
                 par = t.Encoder.Par;
@@ -97,7 +98,7 @@ internal static class Transcoder
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            foreach (var (k, v) in demux.Metadata) mux.Metadata[k] = v;
+            SetMetadata(mux.Metadata, demux.Metadata, o.Metadata);
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
@@ -156,7 +157,7 @@ internal static class Transcoder
                 t.Frames++;
                 if (frame.IsVideo) t.FixVideoTimestamp(frame);
                 EnsureOutput(t, frame);
-                if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
+                if (!frame.IsVideo) t.Timestamps.Process(frame, t.In.TimeBase);
                 t.Converter!.Send(frame);
                 while (t.Converter.TryReceive(frame)) t.Encoder!.Send(frame);
                 frame.Unref();
@@ -213,6 +214,35 @@ internal static class Transcoder
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;
+    }
+
+    /// <summary>
+    /// copy_meta, of_add_metadata and the start of avformat_write_header with av_dict_set semantics, including the resulting order
+    /// (a replaced or deleted entry is overwritten by the last one).
+    /// </summary>
+    private static void SetMetadata(Dictionary<string, string> dst, Dictionary<string, string> input, List<string> assignments)
+    {
+        var list = input.ToList();
+        foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Set(k, "");
+        foreach (var m in assignments)
+        {
+            int eq = m.IndexOf('=');
+            if (eq <= 0) throw FFmpegException.InvalidArgument($"no '=' character in metadata string {m}");
+            Set(m[..eq], m[(eq + 1)..]);
+        }
+        Set("encoder", "");
+        foreach (var (k, v) in list) dst[k] = v;
+
+        void Set(string key, string value)
+        {
+            int i = list.FindIndex(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0)
+            {
+                list[i] = list[^1];
+                list.RemoveAt(list.Count - 1);
+            }
+            if (value.Length > 0) list.Add(new(key, value));
+        }
     }
 
     /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>
