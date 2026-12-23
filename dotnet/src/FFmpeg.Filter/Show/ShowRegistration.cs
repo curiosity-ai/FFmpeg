@@ -1,0 +1,15 @@
+using FFmpeg.Util;
+
+namespace FFmpeg.Filter;
+
+public static partial class FilterRegistry
+{
+    static partial void RegisterShow()
+    {
+        Add("a3dscope", static () => new ThreeDScopeFilter());
+        Add("abitscope", static () => new BitScopeFilter());
+        Add("ahistogram", static () => new AudioHistogramFilter());
+        Add("avectorscope", static () => new VectorScopeFilter());
+        Add("showvolume", static () => new ShowVolumeFilter());
+    }
+}
