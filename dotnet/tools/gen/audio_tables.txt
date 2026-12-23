@@ -20,3 +20,6 @@
 @ FFmpeg.Codec/Wma/WmaVoiceTables.g.cs FFmpeg.Codec.Wma WmaVoiceTables
 #include libavcodec/wmavoice_data.h
 * libavcodec/wmavoice_data.h
+@ FFmpeg.Codec/Atrac/Atrac3Tables.g.cs FFmpeg.Codec.Atrac Atrac3Tables
+#include libavcodec/atrac3data.h
+* libavcodec/atrac3data.h

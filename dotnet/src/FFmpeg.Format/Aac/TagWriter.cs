@@ -111,6 +111,89 @@ internal static class TagWriter
         io.Write(tag.ToArray());
     }
 
+    /// <summary>ff_id3v2_write_simple(s, 3, magic) without chapters.</summary>
+    public static void WriteId3v23(IOWriter io, Dictionary<string, string> metadata, ReadOnlySpan<byte> magic)
+    {
+        var tag = new MemoryStream();
+        var list = new List<(string Key, string Value)>();
+        foreach (var (k, v) in metadata)
+        {
+            string key = s_v23Names.Contains(k) ? s_id3Names[k] : k;
+            int i = 0;
+            while (i < v.Length && char.IsAsciiDigit(v[i])) i++;
+            if (!key.Equals("date", StringComparison.OrdinalIgnoreCase) || i < v.Length && v[i] != '-')
+            {
+                list.Add((key, v));
+                continue;
+            }
+            list.Add(("TYER", v[..Math.Min(4, v.Length)]));
+            var r = v.AsSpan(i);
+            if (r.Length >= 6 && r[1] is '0' or '1' && char.IsAsciiDigit(r[2]) && r[3] == '-' && r[4] is >= '0' and <= '3' && char.IsAsciiDigit(r[5]) && (r.Length == 6 || r[6] == ' '))
+                list.Add(("TDAT", $"{r[4..6]}{r[1..3]}"));
+        }
+        foreach (var (key, value) in list)
+        {
+            var one = new MemoryStream();
+            if (LangFrame(one, key, value) || PrivateFrame(one, key, value))
+            {
+                // the frame was made for 2.4: UTF-8 and a synchsafe size
+                byte[] b = one.ToArray();
+                string id = Encoding.ASCII.GetString(b, 0, 4);
+                var body = b.AsSpan(Id3.V2HeaderSize);
+                if (id == "PRIV") Frame23(tag, id, body);
+                else
+                {
+                    string text = Encoding.UTF8.GetString(body[4..]), descr = text[..text.IndexOf('\0')];
+                    byte[] strings = Strings(out byte e, descr, value);
+                    Frame23(tag, id, [e, .. body[1..4], .. strings]);
+                }
+                continue;
+            }
+            bool known = key.Length == 4 && (s_v23Frames.Contains(key) || Array.IndexOf(s_v24Only, key) < 0 && s_textFrames.Contains(key));
+            byte[] t = known ? Strings(out byte enc, value) : Strings(out enc, key, value);
+            Frame23(tag, known ? key : "TXXX", [enc, .. t]);
+        }
+        tag.Write(stackalloc byte[10]); // padding
+        Span<byte> size = stackalloc byte[4];
+        PutSize(size, (int)tag.Length);
+        io.Write(magic);
+        io.Write([3, 0, 0]);
+        io.Write(size);
+        io.Write(tag.ToArray());
+    }
+
+    private static readonly HashSet<string> s_v23Names = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "comment", "album", "composer", "genre", "copyright", "encoded_by", "title", "language", "artist", "album_artist", "performer", "disc",
+        "publisher", "track", "encoder", "lyrics",
+    };
+    private static readonly HashSet<string> s_v23Frames = ["TDAT", "TIME", "TORY", "TRDA", "TSIZ", "TYER"];
+    private static readonly string[] s_v24Only = ["TDEN", "TDOR", "TDRC", "TDRL", "TDTG", "TIPL", "TMCL", "TMOO", "TPRO", "TSOA", "TSOP", "TSOT", "TSST"];
+
+    private static byte[] Strings(out byte encoding, params ReadOnlySpan<string> strings)
+    {
+        bool ascii = true;
+        foreach (string s in strings) ascii &= Ascii.IsValid(s);
+        encoding = (byte)(ascii ? 0 : 1);
+        var o = new MemoryStream();
+        foreach (string s in strings)
+        {
+            if (!ascii) o.Write([0xFF, 0xFE]);
+            o.Write((ascii ? Encoding.ASCII : Encoding.Unicode).GetBytes(s + "\0"));
+        }
+        return o.ToArray();
+    }
+
+    private static void Frame23(MemoryStream tag, string id, ReadOnlySpan<byte> body)
+    {
+        Span<byte> h = stackalloc byte[Id3.V2HeaderSize];
+        h.Clear();
+        Encoding.ASCII.GetBytes(id, h);
+        BinaryPrimitives.WriteInt32BigEndian(h[4..], body.Length);
+        tag.Write(h);
+        tag.Write(body);
+    }
+
     /// <summary>ff_ape_write_tag.</summary>
     public static void WriteApe(IOWriter io, Dictionary<string, string> metadata)
     {
