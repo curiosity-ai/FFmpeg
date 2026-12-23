@@ -342,7 +342,7 @@ internal sealed partial class Vp9Decoder
         Par.ColorSpace = _h.ColorSpace;
         Par.ColorRange = (ColorRange)_h.ColorRange;
         (_w, _h2) = (w, hgt);
-        if (_h.Sharpness != _lastSharpness) _lf.SetSharpness(_lastSharpness = _h.Sharpness);
+        SetSharpness();
         int cols = w + 7 >> 3, rows = hgt + 7 >> 3, sb = w + 63 >> 6;
         (_cols, _rows, _sbRows) = (cols, rows, hgt + 63 >> 6);
         _size = _h.Bpp > 8 ? 2 : 1;
@@ -361,9 +361,20 @@ internal sealed partial class Vp9Decoder
         _aboveUvNnz[0] = new byte[sb * 16];
         _aboveUvNnz[1] = new byte[sb * 16];
         _aboveMv = new int[sb * 32];
-        for (int p = 0; p < 3; p++) _intraPred[p] = new byte[sb * 128 + 64];
-        _lfLevel = new byte[sb * 64];
-        _lfMask = new byte[sb * 128];
+        AllocReconstruction();
+    }
+
+    private void SetSharpness()
+    {
+        if (_h.Sharpness != _lastSharpness) _lf.SetSharpness(_lastSharpness = _h.Sharpness);
+    }
+
+    /// <summary>Row buffers of the second pass.</summary>
+    private void AllocReconstruction()
+    {
+        for (int p = 0; p < 3; p++) _intraPred[p] = new byte[_sbCols * 128 + 64];
+        _lfLevel = new byte[_sbCols * 64];
+        _lfMask = new byte[_sbCols * 128];
     }
 
     private void ReadCompressedHeader(ref VpxRac c, Header h, int ctx, bool intra)

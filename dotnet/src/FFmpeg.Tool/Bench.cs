@@ -8,10 +8,12 @@ namespace FFmpeg.Tool;
 
 /// <summary>
 /// In-process CPU time measurements that exclude start-up and JIT compilation.
-///   ffmpeg-net bench [-n passes] [-map a|v] -i FILE      decode one stream, demuxed to memory beforehand (tools/bench.sh)
+///   ffmpeg-net bench [-n passes] [-map a|v] [-threads N] [-thread_type T] -i FILE      decode one stream, demuxed to memory beforehand (tools/bench.sh)
 ///   ffmpeg-net bench run [-n passes] -- ARGS...          a whole ffmpeg-net command line: encode, scale, remux... (tools/bench-cmd.sh)
 /// Every measurement first runs untimed warm-up passes until tiered compilation has settled for several passes in a row. Timed passes
 /// in which the JIT still ran are repeated. jit_ms is the JIT time inside the best pass; it must be ~0 for the result to count.
+/// alloc_per_frame is the steady state: garbage of the second half of the stream per frame. alloc_pass is everything, including the
+/// creation of the decoder. wall_ms is the best elapsed time.
 /// </summary>
 internal static class Bench
 {
@@ -19,7 +21,7 @@ internal static class Bench
     private static readonly TimeSpan s_minWarmup = TimeSpan.FromSeconds(1.5), s_maxWarmup = TimeSpan.FromSeconds(20), s_maxTimed = TimeSpan.FromSeconds(10);
 
     /// <summary>Warms up, then returns the best CPU time (user + system) in ms, allocated bytes of the last pass, and JIT ms inside timed passes.</summary>
-    private static (double BestMs, long Alloc, double JitMs, int Warmups) Measure(int passes, Action pass)
+    private static (double BestMs, double WallMs, long Alloc, double JitMs, int Warmups) Measure(int passes, Action pass)
     {
         long start = Stopwatch.GetTimestamp();
         int warmups = 0, quiet = 0;
@@ -37,7 +39,7 @@ internal static class Bench
             if (elapsed > s_maxWarmup || quiet >= 3 && warmups >= MinWarmupPasses && elapsed > s_minWarmup) break;
         }
 
-        double best = double.MaxValue;
+        double best = double.MaxValue, wall = double.MaxValue;
         long alloc = 0;
         double bestJit = 0, bestDirty = double.MaxValue, dirtyJit = 0;
         int clean = 0;
@@ -49,7 +51,9 @@ internal static class Bench
             var jit = JitInfo.GetCompilationTime();
             proc.Refresh();
             var t0 = proc.TotalProcessorTime;
+            long w0 = Stopwatch.GetTimestamp();
             pass();
+            wall = Math.Min(wall, Stopwatch.GetElapsedTime(w0).TotalMilliseconds);
             proc.Refresh();
             double ms = (proc.TotalProcessorTime - t0).TotalMilliseconds, jitMs = (JitInfo.GetCompilationTime() - jit).TotalMilliseconds;
             if (jitMs > ms * 0.01)
@@ -64,7 +68,7 @@ internal static class Bench
             }
             alloc = GC.GetTotalAllocatedBytes() - a0;
         }
-        return clean > 0 ? (best, alloc, bestJit, warmups) : (bestDirty, alloc, dirtyJit, warmups);
+        return clean > 0 ? (best, wall, alloc, bestJit, warmups) : (bestDirty, wall, alloc, dirtyJit, warmups);
     }
 
     private static int RunCommand(ReadOnlySpan<string> a)
@@ -86,8 +90,9 @@ internal static class Bench
         if (a.Length > 0 && a[0] == "sys") return MachineInfo.Run(a.Length > 1 ? a[1] : null);
         int n = 8;
         string input = "", map = "";
+        var options = new CodecOptions();
         for (int i = 0; i + 1 < a.Length; i += 2)
-            switch (a[i]) { case "-n": n = int.Parse(a[i + 1]); break; case "-i": input = a[i + 1]; break; case "-map": map = a[i + 1]; break; }
+            switch (a[i]) { case "-n": n = int.Parse(a[i + 1]); break; case "-i": input = a[i + 1]; break; case "-map": map = a[i + 1]; break; default: options[a[i][1..]] = a[i + 1]; break; }
         using var d = FormatRegistry.Open(input);
         var type = map == "a" ? MediaType.Audio : map == "v" || d.Streams.Exists(static s => s.Par.CodecType == MediaType.Video) ? MediaType.Video : MediaType.Audio;
         MediaStream? st = d.Streams.Find(s => s.Par.CodecType == type);
@@ -103,22 +108,25 @@ internal static class Bench
             }
         if (st is null) throw FFmpegException.InvalidArgument("no such stream");
 
-        long frames = 0;
+        long frames = 0, steadyAlloc = 0, steadyFrames = 0;
         using var frame = new Frame();
         var r = Measure(n, () =>
         {
             frames = 0;
-            using var dec = CodecRegistry.CreateDecoder(st.Par);
+            using var dec = CodecRegistry.CreateDecoder(st.Par, options);
             dec.PacketTimeBase = st.TimeBase;
+            int left = packets.Count;
             foreach (var p in packets)
             {
+                if (left-- == packets.Count / 2) (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true), frames);
                 try { dec.Send(p); } catch (FFmpegException) { }
                 while (dec.TryReceive(frame)) frames++;
             }
             dec.SendEof();
             while (dec.TryReceive(frame)) frames++;
+            (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true) - steadyAlloc, frames - steadyFrames);
         });
-        Console.WriteLine($"frames={frames} best_ms={r.BestMs:F1} alloc_per_frame={r.Alloc / Math.Max(frames, 1)} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
+        Console.WriteLine($"frames={frames} best_ms={r.BestMs:F1} wall_ms={r.WallMs:F1} alloc_per_frame={steadyAlloc / Math.Max(steadyFrames, 1)} alloc_pass={r.Alloc} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
         return 0;
     }
 }
