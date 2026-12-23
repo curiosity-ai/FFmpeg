@@ -2,12 +2,11 @@
 MODULES = {'SmallBase': dict(src=['libavutil/timecode.c', 'libavcodec/smpte_436m.c', 'libavformat/subtitles.c'], base='FmtBase', noreg=True,
     skip=('ff_text_init_avio', 'ff_subtitles_queue_insert', 'ff_subtitles_queue_finalize', 'cmp_pkt_sub_ts_pos', 'cmp_pkt_sub_pos_ts', 'ff_smil_get_attr_ptr', 'ff_smil_extract_next_text_chunk'))}
 FORMATS = """ac4dec ac4enc apvdec astcdec astcenc avr bit dauddec daudenc icodec icoenc ktxdec ktxenc fitsdec fitsenc
-mccdec mccenc mlvdec mpjpeg mpjpegdec mvrdec sbgdec tedcaptionsdec  wvenc,wv webpenc apngenc dvenc jpegxl_anim_dec""".split()
+mccdec mccenc mlvdec mpjpeg mpjpegdec mvrdec sbgdec tedcaptionsdec  wvenc,wv webpenc apngenc dvenc""".split()
 for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='SmallBase', cls='Fmt_' + f.split(',')[0], hook='SmallFormats')
 MODULES['Fmt_fitsdec']['src'].insert(0, 'libavcodec/fits.c')
 MODULES['Fmt_dvenc']['src'].insert(0, 'libavcodec/dv_profile.c')
-MODULES['Fmt_jpegxl_anim_dec']['src'].insert(0, 'libavformat/jpegxl_parse.c')
 
 def patch(f, skip=(), **kw):
     MODULES['Fmt_' + f]['skip'] = skip
@@ -45,5 +44,9 @@ patch('fitsenc', p={'void *value, int *lines_written': 'double value, int *lines
                     **{f'"{n}", &': f'"{n}", ' for n in 'BITPIX NAXIS NAXIS1 NAXIS2 NAXIS3 PCOUNT GCOUNT DATAMIN DATAMAX BZERO'.split()}})
 patch('webpenc', p={'w->last_pkt = ffformatcontext(s)->pkt;': 'w->last_pkt = av_packet_alloc();'})
 patch('fitsdec', p={'avcl': 'log_ctx'})
-patch('jpegxl_anim_dec', p={'int copied = 0, ret;': 'int copied[1] = { 0 }, ret;', 'int copied = 0;': 'int copied[1] = { 0 };', '&copied': 'copied', '|| copied <= 0': '|| copied[0] <= 0', '+= copied;': '+= copied[0];', 'header(buffer, copied,': 'header(buffer, copied[0],'})
 MODULES['Fits'] = dict(src=['libavcodec/fits.c', 'libavcodec/fitsdec.c'], patch={'avcl': 'log_ctx', 'ptr8, &metadata)': 'ptr8, NULL)', 'p->metadata = NULL;': '', 'fits_read_header(avctx, &ptr8, &header, end, &p->metadata)': 'fits_read_header(avctx, &ptr8, &header, end, NULL)'})
+for f in 'dirac avs2 avs3 jpeg2000 xbm xwd hdr dpx cri jpegxs h261'.split():
+    MODULES['Parse_' + f] = dict(src=[f'libavcodec/{f}_parser.c'], base=None, root='CLibParser', cls=f'{f}_parser', hook='SmallFormats')
+MODULES['Parse_avs2']['src'].insert(0, 'libavcodec/avs2.c')
+patch_ = {'av_fast_realloc(pc->buffer, &pc->buffer_size,': 'dirac_grow(pc->buffer, ', '#include "parser_internal.h"': '#include "parser_internal.h"\nvoid *dirac_grow(const uint8_t *p, int size);'}
+MODULES['Parse_dirac']['patch'] = patch_

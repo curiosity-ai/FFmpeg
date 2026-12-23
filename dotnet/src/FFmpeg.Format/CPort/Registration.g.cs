@@ -188,7 +188,6 @@ internal static partial class Registration
         CMuxer.Add(Fmt_fitsenc.ff_fits_muxer);
         CDemuxer.Add(Fmt_icodec.ff_ico_demuxer);
         CMuxer.Add(Fmt_icoenc.ff_ico_muxer);
-        CDemuxer.Add(Fmt_jpegxl_anim_dec.ff_jpegxl_anim_demuxer);
         CDemuxer.Add(Fmt_ktxdec.ff_ktx_demuxer);
         CMuxer.Add(Fmt_ktxenc.ff_ktx_muxer);
         CDemuxer.Add(Fmt_mccdec.ff_mcc_demuxer);
