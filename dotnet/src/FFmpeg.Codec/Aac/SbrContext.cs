@@ -510,8 +510,8 @@ internal sealed partial class SbrContext(ElementType type)
                 {
                     int k = same ? j : res != 0 ? (j + odd) >> 1 : j != 0 ? 2 * j - odd : 0;
                     byte v = (byte)(previous[k] + delta * br.ReadVlc(time));
+                    env[j] = v; // also stored if invalid, as in the reference
                     if (v > 127) return Fail($"env_facs_q {v} is invalid");
-                    env[j] = v;
                 }
             }
             else
@@ -521,7 +521,7 @@ internal sealed partial class SbrContext(ElementType type)
                 {
                     env[j] = v;
                     if (++j >= n) break;
-                    v = (byte)(v + delta * br.ReadVlc(freq));
+                    env[j] = v = (byte)(v + delta * br.ReadVlc(freq));
                     if (v > 127) return Fail($"env_facs_q {v} is invalid");
                 }
             }
@@ -538,7 +538,7 @@ internal sealed partial class SbrContext(ElementType type)
         for (int i = 0; i < d.NoiseCount; i++)
         {
             var q = d.NoiseQ.AsSpan((i + 1) * 5, _noiseCount);
-            if (q.IsEmpty && !d.DeltaNoise[i]) br.Skip(5);
+            if (q.IsEmpty && !d.DeltaNoise[i]) d.NoiseQ[(i + 1) * 5] = (byte)(delta * (int)br.Read(5)); // there even without a band
             for (int j = 0; j < q.Length; j++)
             {
                 byte v;
@@ -549,8 +549,8 @@ internal sealed partial class SbrContext(ElementType type)
                     continue;
                 }
                 else v = (byte)(q[j - 1] + delta * br.ReadVlc(freq));
-                if (v > 30) return Fail($"noise_facs_q {v} is invalid");
                 q[j] = v;
+                if (v > 30) return Fail($"noise_facs_q {v} is invalid");
             }
         }
         d.NoiseQ.AsSpan(d.NoiseCount * 5, 5).CopyTo(d.NoiseQ);

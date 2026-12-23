@@ -116,7 +116,6 @@ internal sealed class UsacChannel
         {
             var br = reader;
             var ac = new UsacArithmetic(ref br);
-            int start = reader.Position;
             Span<byte> last = _last;
             ReadOnlySpan<float> cbrt43 = AacCommon.Cbrt43;
             uint state = (uint)last[0] << 12;
@@ -145,8 +144,8 @@ internal sealed class UsacChannel
                 (c3, c2, c1) = (c2, c1, current);
                 last[i] = (byte)current;
             }
-            // the arithmetic decoder has read 14 bits too many
-            reader.Skip(br.Position - start - 14);
+            // The arithmetic decoder has read 14 bits too many. Behind the end of the data, the position of the reference stops after 8 bits.
+            reader.Seek(Math.Max(Math.Min(br.Position, reader.Position + Math.Max(reader.BitsLeft, 0) + 8) - 14, 0));
         }
         _last.AsSpan(i, n / 2 - i).Fill(1);
         _last.AsSpan(n / 2).Clear();
