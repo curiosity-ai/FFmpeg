@@ -96,15 +96,7 @@ internal static class Transcoder
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            // copy_metadata in ffmpeg_mux_init.c and avformat_write_header drop these global tags
-            foreach (var (k, v) in demux.Metadata)
-                if (k.ToLowerInvariant() is not ("encoder" or "creation_time" or "company_name" or "product_name" or "product_version")) mux.Metadata[k] = v;
-            foreach (var m in o.Metadata)
-                if (m.IndexOf('=') is > 0 and var eq)
-                {
-                    if (eq + 1 < m.Length) mux.Metadata[m[..eq]] = m[(eq + 1)..];
-                    else mux.Metadata.Remove(m[..eq]);
-                }
+            SetMetadata(mux.Metadata, demux.Metadata, o.Metadata);
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
@@ -220,6 +212,35 @@ internal static class Transcoder
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;
+    }
+
+    /// <summary>
+    /// copy_meta, of_add_metadata and the start of avformat_write_header with av_dict_set semantics, including the resulting order
+    /// (a replaced or deleted entry is overwritten by the last one).
+    /// </summary>
+    private static void SetMetadata(Dictionary<string, string> dst, Dictionary<string, string> input, List<string> assignments)
+    {
+        var list = input.ToList();
+        foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Set(k, "");
+        foreach (var m in assignments)
+        {
+            int eq = m.IndexOf('=');
+            if (eq <= 0) throw FFmpegException.InvalidArgument($"no '=' character in metadata string {m}");
+            Set(m[..eq], m[(eq + 1)..]);
+        }
+        Set("encoder", "");
+        foreach (var (k, v) in list) dst[k] = v;
+
+        void Set(string key, string value)
+        {
+            int i = list.FindIndex(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (i >= 0)
+            {
+                list[i] = list[^1];
+                list.RemoveAt(list.Count - 1);
+            }
+            if (value.Length > 0) list.Add(new(key, value));
+        }
     }
 
     /// <summary>-map file:type:index | file:index, or the default: best video and best audio stream.</summary>
