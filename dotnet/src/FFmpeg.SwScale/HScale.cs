@@ -15,15 +15,24 @@ internal sealed class HFilter
     public readonly bool Identity;
     // 4 and 8 tap byte sources: per block of 8 outputs, two 16-byte loads and a shuffle
     private readonly byte[]? _shuf;
-    private readonly int _blocks;
+    private readonly int _blocks, _byteBlocks;
+    // taps padded to multiples of 8: coefficients of outputs k and k + 4 side by side
+    private readonly short[]? _pairs;
+    private readonly byte[] _masks = [];
+    private readonly int _maskBlocks;
 
     public HFilter(SwsFilter f, int srcW, int dstW)
     {
         F = f;
         SrcW = srcW;
         DstW = dstW;
-        Identity = f.Size == 1;
-        for (int i = 0; Identity && i < dstW; i++) Identity = f.Pos[i] == i && f.Coeffs[i] == 1 << 14;
+        Identity = srcW == dstW;
+        for (int i = 0; Identity && i < dstW; i++)
+        {
+            int k = i - f.Pos[i];
+            Identity = k >= 0 && k < f.Size && f.Coeffs[i * f.Size + k] == 1 << 14 && f.Coeffs.AsSpan(i * f.Size, f.Size).IndexOfAnyExcept((short)0) == k &&
+                f.Coeffs.AsSpan(i * f.Size + k + 1, f.Size - k - 1).IndexOfAnyExcept((short)0) < 0;
+        }
         if (!Identity && f.Size == 4 && Avx2.IsSupported)
         {
             // leading blocks whose two groups of four outputs each fit in one 16-byte load
@@ -48,6 +57,89 @@ internal sealed class HFilter
             _blocks = b;
             if (b > 0) _shuf = shuf;
         }
+        if (!Identity && (f.Size & 3) == 0 && Avx2.IsSupported)
+        {
+            int n = f.Size, m = (n + 7) & ~7, d = 0;
+            bool exact = true;
+            for (int i = 0; i < dstW && exact; i++)
+            {
+                int sum = 0;
+                foreach (short c in f.Coeffs.AsSpan(i * n, n)) sum += c;
+                exact = sum == 1 << 14;
+            }
+            if (exact)
+            {
+                var pairs = new short[dstW / 8 * 8 * m];
+                Span<short> tap = stackalloc short[8];
+                for (int b = 0; b < dstW / 8; b++)
+                {
+                    for (int j = 0; j < m; j += 8)
+                    {
+                        for (int k = 0; k < 8; k++, d += 8)
+                        {
+                            tap.Clear();
+                            f.Coeffs.AsSpan((b * 8 + (k >> 1) + (k & 1) * 4) * n + j, Math.Min(8, n - j)).CopyTo(tap);
+                            tap.CopyTo(pairs.AsSpan(d));
+                        }
+                    }
+                }
+                _pairs = pairs;
+                // byte rows may end right after the picture: stop before any 8-byte load would cross it
+                for (_byteBlocks = 0; _byteBlocks < dstW / 8; _byteBlocks++)
+                    if (f.Pos.AsSpan(_byteBlocks * 8, 8).IndexOfAnyExceptInRange(0, srcW - m) >= 0) break;
+                if (m == 8 && _shuf is null) _masks = BuildMasks(f, srcW, dstW / 8, out _maskBlocks);
+            }
+        }
+    }
+
+    /// <summary>For 8 taps: when the windows of four consecutive outputs fit in 16 bytes, one load serves all of them.</summary>
+    private static byte[] BuildMasks(SwsFilter f, int srcW, int blocks, out int count)
+    {
+        var masks = new byte[blocks * 128];
+        for (count = 0; count < blocks; count++)
+        {
+            for (int h = 0; h < 2; h++)
+            {
+                var p = f.Pos.AsSpan(count * 8 + h * 4, 4);
+                if (p[0] < 0 || p[0] + 16 > srcW) return masks;
+                for (int k = 0; k < 4; k++)
+                {
+                    int d = p[k] - p[0];
+                    if (d < 0 || d + 8 > 16) return masks;
+                    for (int t = 0; t < 8; t++)
+                    {
+                        masks[count * 128 + k * 32 + h * 16 + 2 * t] = (byte)(d + t);
+                        masks[count * 128 + k * 32 + h * 16 + 2 * t + 1] = 0x80;
+                    }
+                }
+            }
+        }
+        return masks;
+    }
+
+    private void KernelMask(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
+    {
+        ReadOnlySpan<short> co = _pairs;
+        ReadOnlySpan<byte> masks = _masks;
+        ReadOnlySpan<int> pos = F.Pos;
+        bool wide = dst16.IsEmpty;
+        var max = Vector256.Create((1 << 19) - 1);
+        var count = Vector128.CreateScalar(shift);
+        for (int i = 0; i < _maskBlocks * 8; i += 8)
+        {
+            var v = Vector256.Create(Vector128.Create(src.Slice(pos[i], 16)), Vector128.Create(src.Slice(pos[i + 4], 16)));
+            var m = masks.Slice(0, 128);
+            var k = co.Slice(0, 64);
+            masks = masks.Slice(128);
+            co = co.Slice(64);
+            var a = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create(m)).AsInt16(), Vector256.Create(k));
+            var b = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create(m.Slice(32))).AsInt16(), Vector256.Create(k.Slice(16)));
+            var c = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create(m.Slice(64))).AsInt16(), Vector256.Create(k.Slice(32)));
+            var d = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create(m.Slice(96))).AsInt16(), Vector256.Create(k.Slice(48)));
+            var r = Avx2.ShiftRightArithmetic(Avx2.HorizontalAdd(Avx2.HorizontalAdd(a, b), Avx2.HorizontalAdd(c, d)), count);
+            if (wide) Vector256.Min(r, max).CopyTo(dst32.Slice(i));
+            else Sse2.PackSignedSaturate(r.GetLower(), r.GetUpper()).CopyTo(dst16.Slice(i));
+        }
     }
 
     // ----- 8-bit sources -----
@@ -71,7 +163,11 @@ internal sealed class HFilter
         ReadOnlySpan<short> co = F.Coeffs;
         ReadOnlySpan<int> pos = F.Pos;
         if (_shuf is not null) i = Kernel4(src, dst, default, 7);
-        else if (Avx2.IsSupported && n >= 4 && (n & 3) == 0) i = KernelN(src, dst, default, 7);
+        else if (_pairs is not null)
+        {
+            KernelMask(src, dst, default, 7);
+            i = Kernel8<byte, LoadBytes>(src, dst, default, 7, _maskBlocks, _byteBlocks);
+        }
         for (; i < w; i++)
         {
             int val = 0;
@@ -87,12 +183,23 @@ internal sealed class HFilter
         int w = DstW, n = F.Size;
         if (Identity)
         {
-            for (int k = 0; k < w; k++) dst[k] = src[k] << 11;
+            int k = 0;
+            for (; k <= w - 16; k += 16)
+            {
+                var v = Vector256.WidenLower(Vector256.Create(Vector128.Create(src.Slice(k, 16)), Vector128<byte>.Zero));
+                (Vector256.WidenLower(v) << 11).AsInt32().CopyTo(dst.Slice(k));
+                (Vector256.WidenUpper(v) << 11).AsInt32().CopyTo(dst.Slice(k + 8));
+            }
+            for (; k < w; k++) dst[k] = src[k] << 11;
             return;
         }
         int i = 0;
         if (_shuf is not null) i = Kernel4(src, default, dst, 3);
-        else if (Avx2.IsSupported && n >= 4 && (n & 3) == 0) i = KernelN(src, default, dst, 3);
+        else if (_pairs is not null)
+        {
+            KernelMask(src, default, dst, 3);
+            i = Kernel8<byte, LoadBytes>(src, default, dst, 3, _maskBlocks, _byteBlocks);
+        }
         ReadOnlySpan<short> co = F.Coeffs;
         ReadOnlySpan<int> pos = F.Pos;
         for (; i < w; i++)
@@ -103,6 +210,59 @@ internal sealed class HFilter
             for (int j = 0; j < s.Length; j++) val += s[j] * c[j];
             dst[i] = Math.Min(val >> 3, (1 << 19) - 1);
         }
+    }
+
+    private interface ILoad<T>
+    {
+        static abstract int Bias { get; }
+        static abstract Vector256<short> Load(ReadOnlySpan<T> a, ReadOnlySpan<T> b);
+    }
+
+    private readonly struct LoadBytes : ILoad<byte>
+    {
+        public static int Bias => 0;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<short> Load(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
+            Avx2.ConvertToVector256Int16(Vector128.Create(BinaryPrimitives.ReadInt64LittleEndian(a), BinaryPrimitives.ReadInt64LittleEndian(b)).AsByte());
+    }
+
+    /// <summary>Unsigned samples are offset by -32768; the coefficients sum to 1 &lt;&lt; 14, so the correction is constant.</summary>
+    private readonly struct LoadWords : ILoad<ushort>
+    {
+        public static int Bias => 1 << 29;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<short> Load(ReadOnlySpan<ushort> a, ReadOnlySpan<ushort> b) =>
+            Vector256.Create(Vector128.Create(a.Slice(0, 8)), Vector128.Create(b.Slice(0, 8))).AsInt16() ^ Vector256.Create((short)-32768);
+    }
+
+    /// <summary>Eight outputs per iteration; the taps are padded to a multiple of eight. Word sources are padded buffers.</summary>
+    private int Kernel8<T, TLoad>(ReadOnlySpan<T> src, Span<short> dst16, Span<int> dst32, int shift, int first, int blocks) where TLoad : struct, ILoad<T>
+    {
+        int n = (F.Size + 7) & ~7, w = blocks * 8;
+        ReadOnlySpan<short> co = _pairs.AsSpan(first * 8 * n);
+        ReadOnlySpan<int> pos = F.Pos;
+        bool wide = dst16.IsEmpty;
+        var max = Vector256.Create((1 << 19) - 1);
+        var bias = Vector256.Create(TLoad.Bias);
+        for (int i = first * 8; i < w; i += 8)
+        {
+            var p = pos.Slice(i, 8);
+            Vector256<int> a = default, b = default, c = default, d = default;
+            for (int j = 0; j < n; j += 8)
+            {
+                var k = co.Slice(0, 64);
+                co = co.Slice(64);
+                a += Avx2.MultiplyAddAdjacent(TLoad.Load(src.Slice(p[0] + j), src.Slice(p[4] + j)), Vector256.Create(k));
+                b += Avx2.MultiplyAddAdjacent(TLoad.Load(src.Slice(p[1] + j), src.Slice(p[5] + j)), Vector256.Create(k.Slice(16)));
+                c += Avx2.MultiplyAddAdjacent(TLoad.Load(src.Slice(p[2] + j), src.Slice(p[6] + j)), Vector256.Create(k.Slice(32)));
+                d += Avx2.MultiplyAddAdjacent(TLoad.Load(src.Slice(p[3] + j), src.Slice(p[7] + j)), Vector256.Create(k.Slice(48)));
+            }
+            var r = Avx2.HorizontalAdd(Avx2.HorizontalAdd(a, b), Avx2.HorizontalAdd(c, d)) + bias;
+            r = Avx2.ShiftRightArithmetic(r, Vector128.CreateScalar(shift));
+            if (wide) Vector256.Min(r, max).CopyTo(dst32.Slice(i));
+            else Sse2.PackSignedSaturate(r.GetLower(), r.GetUpper()).CopyTo(dst16.Slice(i));
+        }
+        return Math.Max(w, first * 8);
     }
 
     private int Kernel4(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
@@ -123,79 +283,13 @@ internal sealed class HFilter
             var c = Avx2.MultiplyAddAdjacent(Avx2.ConvertToVector256Int16(v.GetUpper()), Vector256.Create(co.Slice(i * 4 + 16, 16)));
             // hadd -> [0 1 4 5 | 2 3 6 7]
             var r = Avx2.Permute4x64(Avx2.HorizontalAdd(a, c).AsInt64(), 0xD8).AsInt32();
-            r = Vector256.ShiftRightArithmetic(r, shift);
+            r = Shift.A(r, shift);
             if (wide) Vector256.Min(r, max).CopyTo(dst32.Slice(i));
             else Sse2.PackSignedSaturate(r.GetLower(), r.GetUpper()).CopyTo(dst16.Slice(i));
         }
         return b * 8;
     }
 
-    private int KernelN(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
-    {
-        int n = F.Size, w = DstW & ~3, i = 0;
-        ReadOnlySpan<short> co = F.Coeffs;
-        ReadOnlySpan<int> pos = F.Pos;
-        bool wide = dst16.IsEmpty;
-        var max = Vector128.Create((1 << 19) - 1);
-        if (n == 4)
-        {
-            for (; i < w; i += 4)
-            {
-                var p = pos.Slice(i, 4);
-                var x = Vector128.Create(BinaryPrimitives.ReadInt32LittleEndian(src[p[0]..]), BinaryPrimitives.ReadInt32LittleEndian(src[p[1]..]),
-                    BinaryPrimitives.ReadInt32LittleEndian(src[p[2]..]), BinaryPrimitives.ReadInt32LittleEndian(src[p[3]..])).AsByte();
-                var a = Avx2.MultiplyAddAdjacent(Avx2.ConvertToVector256Int16(x), Vector256.Create(co.Slice(i * 4, 16)));
-                Store(Ssse3.HorizontalAdd(a.GetLower(), a.GetUpper()), dst16, dst32, i, shift, wide, max);
-            }
-            return i;
-        }
-        for (; i < w; i += 4)
-        {
-            var s0 = Vector128<int>.Zero;
-            var s1 = s0;
-            var s2 = s0;
-            var s3 = s0;
-            var c = co.Slice(i * n, 4 * n);
-            var p = pos.Slice(i, 4);
-            var r0 = src.Slice(p[0], n);
-            var r1 = src.Slice(p[1], n);
-            var r2 = src.Slice(p[2], n);
-            var r3 = src.Slice(p[3], n);
-            int j = 0;
-            for (; j <= n - 8; j += 8)
-            {
-                s0 += Sse2.MultiplyAddAdjacent(Load8(r0, j), Vector128.Create(c.Slice(j, 8)));
-                s1 += Sse2.MultiplyAddAdjacent(Load8(r1, j), Vector128.Create(c.Slice(n + j, 8)));
-                s2 += Sse2.MultiplyAddAdjacent(Load8(r2, j), Vector128.Create(c.Slice(2 * n + j, 8)));
-                s3 += Sse2.MultiplyAddAdjacent(Load8(r3, j), Vector128.Create(c.Slice(3 * n + j, 8)));
-            }
-            if (j < n)
-            {
-                s0 += Sse2.MultiplyAddAdjacent(Load4(r0, j), Vector64.Create(c.Slice(j, 4)).AsInt16().ToVector128());
-                s1 += Sse2.MultiplyAddAdjacent(Load4(r1, j), Vector64.Create(c.Slice(n + j, 4)).AsInt16().ToVector128());
-                s2 += Sse2.MultiplyAddAdjacent(Load4(r2, j), Vector64.Create(c.Slice(2 * n + j, 4)).AsInt16().ToVector128());
-                s3 += Sse2.MultiplyAddAdjacent(Load4(r3, j), Vector64.Create(c.Slice(3 * n + j, 4)).AsInt16().ToVector128());
-            }
-            Store(Ssse3.HorizontalAdd(Ssse3.HorizontalAdd(s0, s1), Ssse3.HorizontalAdd(s2, s3)), dst16, dst32, i, shift, wide, max);
-        }
-        return i;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store(Vector128<int> r, Span<short> dst16, Span<int> dst32, int i, int shift, bool wide, Vector128<int> max)
-    {
-        r = Vector128.ShiftRightArithmetic(r, shift);
-        if (wide) Vector128.Min(r, max).CopyTo(dst32.Slice(i));
-        else Sse2.PackSignedSaturate(r, r).GetLower().CopyTo(dst16.Slice(i));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load8(ReadOnlySpan<byte> s, int j) =>
-        Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadInt64LittleEndian(s.Slice(j, 8))).AsByte()).AsInt16();
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<byte> s, int j) =>
-        Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadInt32LittleEndian(s.Slice(j, 4))).AsByte()).AsInt16();
 
     // ----- 16-bit sources -----
 
@@ -214,18 +308,14 @@ internal sealed class HFilter
             else
             {
                 int l = 14 - sh;
-                var lim = Vector256.Create((ushort)(32767 >> l));
-                var max = Vector256.Create((short)32767);
-                for (; i <= w - 16; i += 16)
-                {
-                    var v = Vector256.Create(src.Slice(i, 16));
-                    Vector256.ConditionalSelect(Vector256.GreaterThan(v, lim).AsInt16(), max, (v << l).AsInt16()).CopyTo(dst.Slice(i));
-                }
+                var lim = Vector256.Create((ushort)((32767 >> l) + 1));
+                var max = Vector256.Create((ushort)32767);
+                for (; i <= w - 16; i += 16) Vector256.Min(Shift.L(Vector256.Min(Vector256.Create(src.Slice(i, 16)), lim), l), max).AsInt16().CopyTo(dst.Slice(i));
             }
             for (; i < w; i++) dst[i] = (short)Math.Min((src[i] << 14) >> sh, 32767);
             return;
         }
-        if (Avx2.IsSupported && (n & 3) == 0) i = Kernel16(src, dst, default, sh);
+        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, dst, default, sh, 0, DstW / 8);
         for (; i < w; i++)
         {
             int val = 0;
@@ -241,12 +331,19 @@ internal sealed class HFilter
         int w = DstW, n = F.Size, i = 0;
         if (Identity)
         {
+            var cap = Vector256.Create((1 << 19) - 1);
+            for (; i <= w - 16; i += 16)
+            {
+                var (lo, hi) = Vector256.Widen(Vector256.Create(src.Slice(i, 16)));
+                Vector256.Min(Shift.A((lo << 14).AsInt32(), sh), cap).CopyTo(dst.Slice(i));
+                Vector256.Min(Shift.A((hi << 14).AsInt32(), sh), cap).CopyTo(dst.Slice(i + 8));
+            }
             for (; i < w; i++) dst[i] = Math.Min((src[i] << 14) >> sh, (1 << 19) - 1);
             return;
         }
         ReadOnlySpan<short> co = F.Coeffs;
         ReadOnlySpan<int> pos = F.Pos;
-        if (Avx2.IsSupported && (n & 3) == 0) i = Kernel16(src, default, dst, sh);
+        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, default, dst, sh, 0, DstW / 8);
         for (; i < w; i++)
         {
             int val = 0;
@@ -256,54 +353,6 @@ internal sealed class HFilter
             dst[i] = Math.Min(val >> sh, (1 << 19) - 1);
         }
     }
-
-    private int Kernel16(ReadOnlySpan<ushort> src, Span<short> dst16, Span<int> dst32, int sh)
-    {
-        // unsigned samples: subtract 32768 and add 32768 * sum(coeffs) back
-        int n = F.Size, w = DstW & ~3, i = 0;
-        ReadOnlySpan<short> co = F.Coeffs;
-        ReadOnlySpan<int> pos = F.Pos;
-        bool wide = dst16.IsEmpty;
-        var max = Vector128.Create((1 << 19) - 1);
-        var bias = Vector128.Create((short)-32768);
-        var ones = Vector128.Create((short)1);
-        for (; i < w; i += 4)
-        {
-            Vector128<int> s0 = default, s1 = default, s2 = default, s3 = default;
-            var c = co.Slice(i * n, 4 * n);
-            var p = pos.Slice(i, 4);
-            var r0 = src.Slice(p[0], n);
-            var r1 = src.Slice(p[1], n);
-            var r2 = src.Slice(p[2], n);
-            var r3 = src.Slice(p[3], n);
-            int j = 0;
-            for (; j <= n - 8; j += 8)
-            {
-                s0 += Mad(Vector128.Create(r0.Slice(j, 8)).AsInt16(), Vector128.Create(c.Slice(j, 8)), bias, ones);
-                s1 += Mad(Vector128.Create(r1.Slice(j, 8)).AsInt16(), Vector128.Create(c.Slice(n + j, 8)), bias, ones);
-                s2 += Mad(Vector128.Create(r2.Slice(j, 8)).AsInt16(), Vector128.Create(c.Slice(2 * n + j, 8)), bias, ones);
-                s3 += Mad(Vector128.Create(r3.Slice(j, 8)).AsInt16(), Vector128.Create(c.Slice(3 * n + j, 8)), bias, ones);
-            }
-            if (j < n)
-            {
-                s0 += Mad(Load4(r0, j), Load4(c, j), bias, ones);
-                s1 += Mad(Load4(r1, j), Load4(c, n + j), bias, ones);
-                s2 += Mad(Load4(r2, j), Load4(c, 2 * n + j), bias, ones);
-                s3 += Mad(Load4(r3, j), Load4(c, 3 * n + j), bias, ones);
-            }
-            Store(Ssse3.HorizontalAdd(Ssse3.HorizontalAdd(s0, s1), Ssse3.HorizontalAdd(s2, s3)), dst16, dst32, i, sh, wide, max);
-        }
-        return i;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<ushort> s, int j) => Vector64.Create(s.Slice(j, 4)).AsInt16().ToVector128();
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<short> s, int j) => Vector64.Create(s.Slice(j, 4)).AsInt16().ToVector128();
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> Mad(Vector128<short> v, Vector128<short> c, Vector128<short> bias, Vector128<short> ones) =>
-        Sse2.MultiplyAddAdjacent(v ^ bias, c) + (Sse2.MultiplyAddAdjacent(c, ones) << 15);
 }
 
 /// <summary>ff_sws_init_range_convert.</summary>

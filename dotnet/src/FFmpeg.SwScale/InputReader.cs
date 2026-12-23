@@ -222,6 +222,19 @@ internal sealed class InputReader
         int i = 0;
         if (average)
         {
+            if (Avx2.IsSupported)
+            {
+                var low = Vector256.Create(0xffff);
+                for (; i < n; i += 16)
+                {
+                    var a = Vector256.Create(d.AsSpan(2 * i, 16)).AsInt32();
+                    var b = Vector256.Create(d.AsSpan(2 * i + 16, 16)).AsInt32();
+                    a = ((a & low) + (a >>> 16) + Vector256<int>.One) >>> 1;
+                    b = ((b & low) + (b >>> 16) + Vector256<int>.One) >>> 1;
+                    Avx2.Permute4x64(Avx2.PackUnsignedSaturate(a, b).AsInt64(), 0xD8).AsUInt16().CopyTo(d.AsSpan(i));
+                }
+                return;
+            }
             for (; i < n; i++) d[i] = (ushort)((d[2 * i] + d[2 * i + 1] + 1) >> 1);
             return;
         }
@@ -261,7 +274,25 @@ internal sealed class InputReader
                 var e = Vector256.Create(b.Slice(i, 16)).AsInt16();
                 var lo = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, c), rg) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(e, Vector256<short>.Zero), bo) + vr;
                 var hi = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, c), rg) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(e, Vector256<short>.Zero), bo) + vr;
-                Avx2.PackSignedSaturate(Vector256.ShiftRightArithmetic(lo, sh), Vector256.ShiftRightArithmetic(hi, sh)).AsUInt16().CopyTo(dst.Slice(i));
+                Avx2.PackSignedSaturate(Shift.A(lo, sh), Shift.A(hi, sh)).AsUInt16().CopyTo(dst.Slice(i));
+            }
+        }
+        else if (Avx2.IsSupported)
+        {
+            // 16-bit samples: unsigned 32-bit wrap-around arithmetic, always below 65536 after the shift
+            var vr = Vector256.Create(rnd);
+            var mr = Vector256.Create(cr);
+            var mg = Vector256.Create(cg);
+            var mb = Vector256.Create(cb);
+            var low = Vector256.Create(0xffff);
+            for (; i <= w - 16; i += 16)
+            {
+                var (r0, r1) = Vector256.Widen(Vector256.Create(r.Slice(i, 16)));
+                var (g0, g1) = Vector256.Widen(Vector256.Create(g.Slice(i, 16)));
+                var (b0, b1) = Vector256.Widen(Vector256.Create(b.Slice(i, 16)));
+                var x = Shift.A(r0.AsInt32() * mr + g0.AsInt32() * mg + b0.AsInt32() * mb + vr, sh) & low;
+                var z = Shift.A(r1.AsInt32() * mr + g1.AsInt32() * mg + b1.AsInt32() * mb + vr, sh) & low;
+                Avx2.Permute4x64(Avx2.PackUnsignedSaturate(x, z).AsInt64(), 0xD8).AsUInt16().CopyTo(dst.Slice(i));
             }
         }
         for (; i < w; i++) dst[i] = (ushort)((cr * r[i] + cg * g[i] + cb * b[i] + rnd) >> sh);
@@ -302,6 +333,26 @@ internal sealed class InputReader
                     x.CopyTo(dst.Slice(i));
                 }
             }
+        }
+        if (Avx2.IsSupported && c.Step == 8 && c.Shift == 0 && c.Depth == 16)
+        {
+            var pick = c.Offset == 0 ? 0 : 8 * c.Offset;
+            for (; i <= w - 16 && s.Length >= 8 * i + 128; i += 16)
+            {
+                var a0 = Word(s.Slice(8 * i, 32), pick);
+                var a1 = Word(s.Slice(8 * i + 32, 32), pick);
+                var a2 = Word(s.Slice(8 * i + 64, 32), pick);
+                var a3 = Word(s.Slice(8 * i + 96, 32), pick);
+                // qwords 0 1 | 2 3 per source -> packed dwords -> words
+                var x = Avx2.PackUnsignedSaturate(a0.AsInt32(), a1.AsInt32()); // a0q0 a0q1 a1q0 a1q1 with zero words between
+                var z = Avx2.PackUnsignedSaturate(a2.AsInt32(), a3.AsInt32());
+                var q = Avx2.PackUnsignedSaturate(x.AsInt32(), z.AsInt32()).AsInt32();
+                var v = Avx2.PermuteVar8x32(q, Vector256.Create(0, 4, 1, 5, 2, 6, 3, 7)).AsByte();
+                if (be) v = Avx2.Shuffle(v, Pixels.Swap16Mask256);
+                v.AsUInt16().CopyTo(dst.Slice(i));
+            }
+            static Vector256<ulong> Word(ReadOnlySpan<byte> p, int shift) =>
+                Avx2.ShiftRightLogical(Vector256.Create(p).AsUInt64(), Vector128.CreateScalar((ulong)shift)) & Vector256.Create(0xffffUL);
         }
         // packed RGB fields need the mask; everything else is used as stored, like the C readers
         int fieldMask = c.Shift != 0 && c.Shift + c.Depth < 16 || c.Step == 4 && c.Depth == 10 || (_kind == Kind.Rgb && !_f.IsPlanar) ? (1 << c.Depth) - 1 : 0xffff;

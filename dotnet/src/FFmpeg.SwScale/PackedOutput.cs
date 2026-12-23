@@ -388,55 +388,80 @@ internal sealed class PackedOutput
         ReadOnlySpan<byte> dr, dg, db;
         switch (bpp)
         {
-            case 15: dr = Tables.Dither2x2_8.Slice((y & 1) * 8, 8); dg = Tables.Dither2x2_8.Slice((y & 1) * 8 + 1, 7); db = Tables.Dither2x2_8.Slice(((y & 1) ^ 1) * 8, 8); break;
+            case 15: dr = Tables.Dither2x2_8.Slice((y & 1) * 8, 8); dg = dr; db = Tables.Dither2x2_8.Slice(((y & 1) ^ 1) * 8, 8); break;
             case 16: dr = Tables.Dither2x2_8.Slice((y & 1) * 8, 8); dg = Tables.Dither2x2_4.Slice((y & 1) * 8, 8); db = Tables.Dither2x2_8.Slice(((y & 1) ^ 1) * 8, 8); break;
             case 12: dr = Tables.Dither4x4_16.Slice((y & 3) * 8, 8); dg = dr; db = Tables.Dither4x4_16.Slice(((y & 3) ^ 3) * 8, 8); break;
             case 8: dr = dg = Tables.Dither8x8_32.Slice((y & 7) * 8, 8); db = Tables.Dither8x8_73.Slice((y & 7) * 8, 8); break;
             case 4: dr = db = Tables.Dither8x8_220.Slice((y & 7) * 8, 8); dg = Tables.Dither8x8_73.Slice((y & 7) * 8, 8); break;
             default: dr = dg = db = Zero8; break;
         }
-        bool swapG = bpp is 12 or 15;
-        bool pack4 = _f.Fmt is Rgb4 or Bgr4;
         int alphaShift = _f.Fmt is Abgr or Argb ? 0 : 24;
-        for (; i < cw; i++)
+        if (bpp is 24 or 30 or 32)
+        {
+            for (; i < cw; i++)
+            {
+                int u = Math.Clamp(us[i], -512, 767) + 512, v = Math.Clamp(vs[i], -512, 767) + 512;
+                int or = offR[v], og = offGU[u] + offGV[v], ob = offB[u];
+                for (int x = 2 * i; x < Math.Min(2 * i + 2, w); x++)
+                {
+                    int yy = ys[x];
+                    uint r = pr[(yy + or) & Mask], g = pg[(yy + og) & Mask], b = pb[(yy + ob) & Mask];
+                    if (bpp == 24)
+                    {
+                        row[3 * x + _ro] = (byte)r;
+                        row[3 * x + _go] = (byte)g;
+                        row[3 * x + _bo] = (byte)b;
+                        continue;
+                    }
+                    uint px = r + g + b;
+                    if (_alpha && bpp == 32) px += (uint)_a[x] << alphaShift;
+                    if (_f.BE) BinaryPrimitives.WriteUInt32BigEndian(row[(4 * x)..], px); else BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * x)..], px);
+                }
+            }
+            return;
+        }
+
+        // dithers of the 8 pixel phases, with the even/odd arrangement of each depth
+        Span<int> pdr = stackalloc int[8];
+        Span<int> pdg = stackalloc int[8];
+        Span<int> pdb = stackalloc int[8];
+        for (int k = 0; k < 8; k++)
+        {
+            int m = bpp <= 8 ? k : k & 1;
+            pdr[k] = dr[m];
+            pdb[k] = db[m];
+            pdg[k] = bpp == 15 ? Tables.Dither2x2_8[(y & 1) * 8 + (m ^ 1)] : dg[bpp == 12 ? m ^ 1 : m];
+        }
+        pr = pr[..Yuv2Rgb.PlaneSize];
+        pg = pg[..Yuv2Rgb.PlaneSize];
+        pb = pb[..Yuv2Rgb.PlaneSize];
+        bool pack4 = _f.Fmt is Rgb4 or Bgr4;
+        if (Avx2.IsSupported && !pack4) i = Rgb8Kernel.RunLow(row, ys, us, vs, pdr, pdg, pdb, c, w, bpp, _f);
+        us = us[..cw];
+        vs = vs[..cw];
+        for (; i < us.Length; i++)
         {
             int u = Math.Clamp(us[i], -512, 767) + 512, v = Math.Clamp(vs[i], -512, 767) + 512;
-            int or = offR[v], og = offGU[u] + offGV[v], ob = offB[u];
-            uint first = 0;
-            for (int k = 0; k < 2; k++)
+            int or = offR[v], og = offGU[u] + offGV[v], ob = offB[u], x = 2 * i, m = x & 6;
+            int y0 = ys[x], y1 = ys[x + 1];
+            uint p0 = pr[(y0 + pdr[m] + or) & Mask] + pg[(y0 + pdg[m] + og) & Mask] + pb[(y0 + pdb[m] + ob) & Mask];
+            m++;
+            uint p1 = pr[(y1 + pdr[m & 7] + or) & Mask] + pg[(y1 + pdg[m & 7] + og) & Mask] + pb[(y1 + pdb[m & 7] + ob) & Mask];
+            if (bpp > 8)
             {
-                int x = 2 * i + k, yy = ys[x], m = x & 7;
-                int gk = swapG ? (k ^ 1) : m;
-                if (bpp is 12 or 15 or 16) m = k;
-                if (bpp == 16) gk = k;
-                int dgv = bpp == 15 ? Tables.Dither2x2_8[(y & 1) * 8 + (k ^ 1)] : dg[gk];
-                uint px = pr[Math.Clamp(yy + dr[m] + or, 0, Yuv2Rgb.PlaneSize - 1)] + pg[Math.Clamp(yy + dgv + og, 0, Yuv2Rgb.PlaneSize - 1)] +
-                          pb[Math.Clamp(yy + db[m] + ob, 0, Yuv2Rgb.PlaneSize - 1)];
-                switch (bpp)
-                {
-                    case 24:
-                        if (x >= w) break;
-                        row[3 * x + _ro] = (byte)pr[Math.Clamp(yy + or, 0, Yuv2Rgb.PlaneSize - 1)];
-                        row[3 * x + _go] = (byte)pg[Math.Clamp(yy + og, 0, Yuv2Rgb.PlaneSize - 1)];
-                        row[3 * x + _bo] = (byte)pb[Math.Clamp(yy + ob, 0, Yuv2Rgb.PlaneSize - 1)];
-                        break;
-                    case 32 or 30:
-                        if (x >= w) break;
-                        if (_alpha && bpp == 32) px += (uint)_a[x] << alphaShift;
-                        if (_f.BE) BinaryPrimitives.WriteUInt32BigEndian(row[(4 * x)..], px); else BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * x)..], px);
-                        break;
-                    case 12 or 15 or 16:
-                        if (x < w) Put16(row, x, (ushort)px);
-                        break;
-                    default:
-                        if (!pack4) { if (x < w) row[x] = (byte)px; }
-                        else if (k == 0) first = px;
-                        else row[i] = (byte)(first + (px << 4));
-                        break;
-                }
+                Put16(row, x, (ushort)p0);
+                if (x + 1 < w) Put16(row, x + 1, (ushort)p1);
+            }
+            else if (pack4) row[i] = (byte)(p0 + (p1 << 4));
+            else
+            {
+                row[x] = (byte)p0;
+                if (x + 1 < w) row[x + 1] = (byte)p1;
             }
         }
     }
+
+    private const int Mask = Yuv2Rgb.PlaneSize - 1;
 
     private static ReadOnlySpan<byte> Zero8 => [0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -597,6 +622,57 @@ internal sealed class PackedOutput
             // duplicate chroma in place, back to front
             for (int k = w - 1; k >= 0; k--) { _u[k] = _u[k >> 1]; _v[k] = _v[k >> 1]; }
         }
+        if (Avx2.IsSupported)
+        {
+            // clip16((x >> 14) + (1 << 15)) == saturate16(x >> 14) ^ 0x8000
+            var vyo = Vector256.Create(yo);
+            var vyc = Vector256.Create(yc);
+            var rnd = Vector256.Create((1 << 13) - (1 << 29));
+            var flip = Vector256.Create((short)-32768);
+            var alpha = Vector256.Create((short)-1);
+            for (; i <= w - 8; i += 8)
+            {
+                var yv = (Vector256.Create(_y.AsSpan(i, 8)) - vyo) * vyc + rnd;
+                var u = Vector256.Create(_u.AsSpan(i, 8));
+                var v = Vector256.Create(_v.AsSpan(i, 8));
+                var r = (yv + v * Vector256.Create(c.V2R)) >> 14;
+                var g = (yv + v * Vector256.Create(c.V2G) + u * Vector256.Create(c.U2G)) >> 14;
+                var b = (yv + u * Vector256.Create(c.U2B)) >> 14;
+                if (_ro != 0) (r, b) = (b, r);
+                var rb = Avx2.PackSignedSaturate(r, b) ^ flip; // r0-3 b0-3 | r4-7 b4-7
+                Vector256<short> ga;
+                if (a4 && _alpha)
+                {
+                    var a = Vector256.Clamp(Vector256.Create(_a.AsSpan(i, 8)), Vector256<int>.Zero, Vector256.Create((1 << 30) - 1)) >> 14;
+                    ga = Vector256.ConditionalSelect(Vector256.Create(0L, -1L, 0L, -1L).AsInt16(), Avx2.PackUnsignedSaturate(a, a).AsInt16(), Avx2.PackSignedSaturate(g, g) ^ flip);
+                }
+                else ga = Vector256.ConditionalSelect(Vector256.Create(0L, -1L, 0L, -1L).AsInt16(), alpha, Avx2.PackSignedSaturate(g, g) ^ flip);
+                var rg = Avx2.UnpackLow(rb, ga);
+                var ba = Avx2.UnpackHigh(rb, ga);
+                var lo = Avx2.UnpackLow(rg.AsInt32(), ba.AsInt32()).AsByte(); // px 0 1 | 4 5
+                var hi = Avx2.UnpackHigh(rg.AsInt32(), ba.AsInt32()).AsByte(); // px 2 3 | 6 7
+                if (_f.BE)
+                {
+                    lo = Avx2.Shuffle(lo, Pixels.Swap16Mask256);
+                    hi = Avx2.Shuffle(hi, Pixels.Swap16Mask256);
+                }
+                if (a4)
+                {
+                    Avx2.Permute2x128(lo, hi, 0x20).CopyTo(row.Slice(8 * i));
+                    Avx2.Permute2x128(lo, hi, 0x31).CopyTo(row.Slice(8 * i + 32));
+                    continue;
+                }
+                var drop = Vector256.Create((byte)0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 0x80, 0x80, 0x80, 0x80, 0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 0x80, 0x80, 0x80, 0x80);
+                lo = Avx2.Shuffle(lo, drop);
+                hi = Avx2.Shuffle(hi, drop);
+                var d = row.Slice(6 * i, 48);
+                lo.GetLower().CopyTo(d);
+                hi.GetLower().CopyTo(d.Slice(12));
+                lo.GetUpper().CopyTo(d.Slice(24));
+                hi.GetUpper().GetLower().CopyTo(d.Slice(36));
+                BinaryPrimitives.WriteInt32LittleEndian(d.Slice(44), hi.GetUpper().AsInt32().GetElement(2));
+            }
+        }
         for (; i < w; i++)
         {
             int yy = (_y[i] - yo) * yc + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
@@ -752,6 +828,88 @@ internal static class Rgb8Kernel
             var p = Avx2.Permute4x64(Avx2.PackSignedSaturate(p0, p1).AsInt64(), 0xD8).AsInt16();
             return Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
         }
+    }
+
+    /// <summary>One component of the low-depth tables: ((clip8(luma(clamp(i + pre))) + add) * mul >> shr) &lt;&lt; shl.</summary>
+    private readonly struct Low(int pre, int max, int add, int mul, int shr, int shl)
+    {
+        private readonly Vector256<int> _pre = Vector256.Create(pre), _max = Vector256.Create(max), _add = Vector256.Create(add), _mul = Vector256.Create(mul);
+        private readonly Vector128<int> _shr = Vector128.CreateScalar(shr), _shl = Vector128.CreateScalar(shl);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<int> Eval(Vector256<int> idx, Vector256<int> cy, Vector256<int> yb)
+        {
+            var x = (Vector256.Clamp(idx + _pre, Vector256<int>.Zero, _max) * cy + yb) >> 16;
+            x = Vector256.Clamp(x, Vector256<int>.Zero, Vector256.Create(255));
+            return Avx2.ShiftLeftLogical(Avx2.ShiftRightLogical((x + _add) * _mul, _shr), _shl);
+        }
+    }
+
+    /// <summary>8, 12, 15 and 16 bits per pixel, bit-exact with the lookup tables; returns the number of chroma samples done.</summary>
+    public static int RunLow(Span<byte> row, ReadOnlySpan<int> ys, ReadOnlySpan<int> us, ReadOnlySpan<int> vs,
+        ReadOnlySpan<int> dr, ReadOnlySpan<int> dg, ReadOnlySpan<int> db, Yuv2Rgb c, int w, int bpp, FmtInfo f)
+    {
+        const int P = Yuv2Rgb.PlaneSize - 1;
+        bool rgb = f.IsRgbInInt;
+        Low lr, lg, lb;
+        switch (bpp)
+        {
+            case 4:
+                lr = new(-110, P, 0, 1, 7, rgb ? 3 : 0);
+                lg = new(-37, P - 110, 43, 772, 16, 1);
+                lb = new(-110, P, 0, 1, 7, rgb ? 0 : 3);
+                break;
+            case 8:
+                lr = new(-16, P - 38, 18, 1821, 16, rgb ? 5 : 0);
+                lg = new(-16, P - 38, 18, 1821, 16, rgb ? 2 : 3);
+                lb = new(-37, P - 38, 43, 772, 16, rgb ? 0 : 6);
+                break;
+            case 12:
+                lr = new(0, P, 0, 1, 4, rgb ? 8 : 0);
+                lg = new(0, P, 0, 1, 4, 4);
+                lb = new(0, P, 0, 1, 4, rgb ? 0 : 8);
+                break;
+            default:
+                lr = new(0, P, 0, 1, 3, rgb ? bpp - 5 : 0);
+                lg = new(0, P, 0, 1, 18 - bpp, 5);
+                lb = new(0, P, 0, 1, 3, rgb ? 0 : bpp - 5);
+                break;
+        }
+        var vdr = Vector256.Create(dr);
+        var vdg = Vector256.Create(dg);
+        var vdb = Vector256.Create(db);
+        var cy = Vector256.Create((int)c.Cy);
+        var yb = Vector256.Create((int)c.Yb + 0x8000);
+        var incR = Vector256.Create((int)c.IncR);
+        var incB = Vector256.Create((int)c.IncB);
+        var incGU = Vector256.Create((int)c.IncGU);
+        var incGV = Vector256.Create((int)c.IncGV);
+        var kR = Vector256.Create(c.YOffs - (int)(c.IncR >> 9));
+        var kB = Vector256.Create(c.YOffs - (int)(c.IncB >> 9));
+        var kG = Vector256.Create(c.YOffs - (int)(c.IncGU >> 9) - (int)(c.IncGV >> 9));
+        var v255 = Vector256.Create(255);
+        int i = 0;
+        for (int x = 0; x <= w - 16; x += 16, i += 8)
+        {
+            var u = Vector256.Clamp(Vector256.Create(us.Slice(i, 8)), Vector256<int>.Zero, v255);
+            var v = Vector256.Clamp(Vector256.Create(vs.Slice(i, 8)), Vector256<int>.Zero, v255);
+            var r = ((v * incR) >> 16) + kR;
+            var g = ((u * incGU) >> 16) + ((v * incGV) >> 16) + kG;
+            var b = ((u * incB) >> 16) + kB;
+            Vector256<int> p0 = default, p1 = default;
+            for (int k = 0; k < 2; k++)
+            {
+                var ord = k == 0 ? Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3) : Vector256.Create(4, 4, 5, 5, 6, 6, 7, 7);
+                var y = Vector256.Create(ys.Slice(x + 8 * k, 8));
+                var p = lr.Eval(y + vdr + Avx2.PermuteVar8x32(r, ord), cy, yb) + lg.Eval(y + vdg + Avx2.PermuteVar8x32(g, ord), cy, yb) +
+                    lb.Eval(y + vdb + Avx2.PermuteVar8x32(b, ord), cy, yb);
+                if (k == 0) p0 = p; else p1 = p;
+            }
+            var q = Avx2.Permute4x64(Avx2.PackUnsignedSaturate(p0, p1).AsInt64(), 0xD8);
+            if (bpp <= 8) Sse2.PackUnsignedSaturate(q.GetLower().AsInt16(), q.GetUpper().AsInt16()).CopyTo(row.Slice(x));
+            else (f.BE ? Avx2.Shuffle(q.AsByte(), Pixels.Swap16Mask256) : q.AsByte()).CopyTo(row.Slice(2 * x));
+        }
+        return i;
     }
 
     /// <summary>Stores 16 pixels of 32-bit RGB; the alpha byte takes the remaining position.</summary>

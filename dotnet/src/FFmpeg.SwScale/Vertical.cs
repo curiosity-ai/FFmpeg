@@ -129,6 +129,8 @@ internal static class Vertical
                     Avx2.Permute4x64(Avx2.PackUnsignedSaturate(x, y).AsInt64(), 0xD8).AsByte().CopyTo(dst.Slice(i));
                 }
             }
+            else if (offs.Length is > 2 and <= 4) i = Kernel4(ring, offs, coefs, dst, w, dl, dh);
+            else if (offs.Length is > 4 and <= 8) i = Kernel8(ring, offs, coefs, dst, w, dl, dh);
             for (; i <= w - 32; i += 32)
             {
                 Vector256<int> a0 = dl, a1 = dh, b0 = dl, b1 = dh;
@@ -176,6 +178,83 @@ internal static class Vertical
         var x = Vector256.Create(l0.Slice(i, 16));
         var y = Vector256.Create(l1.Slice(i, 16));
         return Avx2.PackSignedSaturate((Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(x, y), c) + dl) >> 19, (Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(x, y), c) + dh) >> 19);
+    }
+
+    /// <summary>Up to 4 taps with the line spans and coefficient pairs held in locals.</summary>
+    private static int Kernel4(ReadOnlySpan<short> ring, ReadOnlySpan<int> offs, ReadOnlySpan<short> coefs, Span<byte> dst, int w, Vector256<int> dl, Vector256<int> dh)
+    {
+        Span<int> o = stackalloc int[4];
+        Span<short> c = stackalloc short[4];
+        o.Fill(offs[0]);
+        c.Clear();
+        offs.CopyTo(o);
+        coefs[..offs.Length].CopyTo(c);
+        int n = w & ~31, i = 0;
+        var l0 = ring.Slice(o[0], n);
+        var l1 = ring.Slice(o[1], n);
+        var l2 = ring.Slice(o[2], n);
+        var l3 = ring.Slice(o[3], n);
+        var c0 = CoefPair(c[0], c[1]);
+        var c1 = CoefPair(c[2], c[3]);
+        for (; i <= n - 32; i += 32)
+        {
+            Vector256<int> xl = dl, xh = dh;
+            Mad(Vector256.Create(l0.Slice(i, 16)), Vector256.Create(l1.Slice(i, 16)), c0, ref xl, ref xh);
+            Mad(Vector256.Create(l2.Slice(i, 16)), Vector256.Create(l3.Slice(i, 16)), c1, ref xl, ref xh);
+            Vector256<int> yl = dl, yh = dh;
+            Mad(Vector256.Create(l0.Slice(i + 16, 16)), Vector256.Create(l1.Slice(i + 16, 16)), c0, ref yl, ref yh);
+            Mad(Vector256.Create(l2.Slice(i + 16, 16)), Vector256.Create(l3.Slice(i + 16, 16)), c1, ref yl, ref yh);
+            var r = Avx2.PackUnsignedSaturate(Avx2.PackSignedSaturate(xl >> 19, xh >> 19), Avx2.PackSignedSaturate(yl >> 19, yh >> 19));
+            Avx2.Permute4x64(r.AsInt64(), 0xD8).AsByte().CopyTo(dst.Slice(i));
+        }
+        return i;
+    }
+
+    /// <summary>Up to 8 taps with the line spans and coefficient pairs held in locals.</summary>
+    private static int Kernel8(ReadOnlySpan<short> ring, ReadOnlySpan<int> offs, ReadOnlySpan<short> coefs, Span<byte> dst, int w, Vector256<int> dl, Vector256<int> dh)
+    {
+        Span<int> o = stackalloc int[8];
+        Span<short> c = stackalloc short[8];
+        o.Fill(offs[0]);
+        c.Clear();
+        offs.CopyTo(o);
+        coefs[..offs.Length].CopyTo(c);
+        int n = w & ~31, i = 0;
+        var l0 = ring.Slice(o[0], n);
+        var l1 = ring.Slice(o[1], n);
+        var l2 = ring.Slice(o[2], n);
+        var l3 = ring.Slice(o[3], n);
+        var l4 = ring.Slice(o[4], n);
+        var l5 = ring.Slice(o[5], n);
+        var l6 = ring.Slice(o[6], n);
+        var l7 = ring.Slice(o[7], n);
+        var c0 = CoefPair(c[0], c[1]);
+        var c1 = CoefPair(c[2], c[3]);
+        var c2 = CoefPair(c[4], c[5]);
+        var c3 = CoefPair(c[6], c[7]);
+        for (; i <= n - 32; i += 32)
+        {
+            Vector256<int> xl = dl, xh = dh;
+            Mad(Vector256.Create(l0.Slice(i, 16)), Vector256.Create(l1.Slice(i, 16)), c0, ref xl, ref xh);
+            Mad(Vector256.Create(l2.Slice(i, 16)), Vector256.Create(l3.Slice(i, 16)), c1, ref xl, ref xh);
+            Mad(Vector256.Create(l4.Slice(i, 16)), Vector256.Create(l5.Slice(i, 16)), c2, ref xl, ref xh);
+            Mad(Vector256.Create(l6.Slice(i, 16)), Vector256.Create(l7.Slice(i, 16)), c3, ref xl, ref xh);
+            Vector256<int> yl = dl, yh = dh;
+            Mad(Vector256.Create(l0.Slice(i + 16, 16)), Vector256.Create(l1.Slice(i + 16, 16)), c0, ref yl, ref yh);
+            Mad(Vector256.Create(l2.Slice(i + 16, 16)), Vector256.Create(l3.Slice(i + 16, 16)), c1, ref yl, ref yh);
+            Mad(Vector256.Create(l4.Slice(i + 16, 16)), Vector256.Create(l5.Slice(i + 16, 16)), c2, ref yl, ref yh);
+            Mad(Vector256.Create(l6.Slice(i + 16, 16)), Vector256.Create(l7.Slice(i + 16, 16)), c3, ref yl, ref yh);
+            var r = Avx2.PackUnsignedSaturate(Avx2.PackSignedSaturate(xl >> 19, xh >> 19), Avx2.PackSignedSaturate(yl >> 19, yh >> 19));
+            Avx2.Permute4x64(r.AsInt64(), 0xD8).AsByte().CopyTo(dst.Slice(i));
+        }
+        return i;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Mad(Vector256<short> a, Vector256<short> b, Vector256<short> c, ref Vector256<int> lo, ref Vector256<int> hi)
+    {
+        lo += Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), c);
+        hi += Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), c);
     }
 
     /// <summary>yuv2planeX_{9,10,12,14}, the MSB variants and P01x luma: clip to <paramref name="bits"/>, shift left, store.</summary>

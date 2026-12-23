@@ -165,3 +165,16 @@ internal static class Pixels
             BinaryPrimitives.WriteUInt32LittleEndian(d[i..], BinaryPrimitives.ReadUInt32BigEndian(s[i..]));
     }
 }
+
+/// <summary>Whole-vector shifts by a run-time amount (the operators are slow for non-constant 16-bit counts).</summary>
+internal static class Shift
+{
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static Vector256<ushort> L(Vector256<ushort> v, int n) => Avx2.IsSupported ? Avx2.ShiftLeftLogical(v, Vector128.CreateScalar((ushort)n)) : v << n;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static Vector256<ushort> R(Vector256<ushort> v, int n) => Avx2.IsSupported ? Avx2.ShiftRightLogical(v, Vector128.CreateScalar((ushort)n)) : v >>> n;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static Vector256<short> A(Vector256<short> v, int n) => Avx2.IsSupported ? Avx2.ShiftRightArithmetic(v, Vector128.CreateScalar((short)n)) : v >> n;
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> A(Vector256<int> v, int n) => Avx2.IsSupported ? Avx2.ShiftRightArithmetic(v, Vector128.CreateScalar(n)) : v >> n;
+}

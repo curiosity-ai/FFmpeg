@@ -31,6 +31,8 @@ internal sealed class Unscaled
         found = run is not null;
         if (run == Yuv2RgbRun)
         {
+            _coeffs = yuv2rgb;
+            if (d.Fmt == Gbrp) return;
             _yuv2rgb = new PackedOutput(d, w, false, SwsDither.Bayer, s.IsAlpha && d.IsAlpha, yuv2rgb);
             _lineY = new short[w + 2 * Vertical.Pad];
             _lineU = new short[w + 2 * Vertical.Pad];
@@ -67,7 +69,7 @@ internal sealed class Unscaled
         if (d == Yuv420p && (s is Nv12 or Nv21)) r = SemiToPlanar;
         if (d == Yuv444p && (s is Nv24 or Nv42)) r = SemiToPlanar;
         if ((s is Yuv420p or Yuv422p or Yuva420p) && di.IsAnyRgb && (flags & SwsFlags.AccurateRnd) == 0 && (_dither is SwsDither.Bayer or SwsDither.Auto) &&
-            (_h & 1) == 0 && HasYuv2Rgb(d)) r = Yuv2RgbRun;
+            (_h & 1) == 0 && (HasYuv2Rgb(d) || (d == Gbrp && Avx2.IsSupported && _w >= 16))) r = Yuv2RgbRun;
         if ((s is Yuv420p10le or Yuva420p10le or Yuv420p12le or Yuv420p14le or Yuv420p16le or Yuva420p16le) && (d is P010le or P016le)) r = PlanarToP01x;
         if ((s is Yuv420p or Yuva420p) && (d is P010le or P016le)) r = PlanarToP01x;
         if (s == Yuv410p && (_h & 3) == 0 && (d is Yuv420p or Yuva420p) && (flags & SwsFlags.BitExact) == 0) r = Yvu9ToYv12;
@@ -105,6 +107,8 @@ internal sealed class Unscaled
     private static bool HasYuv2Rgb(PixelFormat d) => d is Rgb48le or Bgr48le or Rgb48be or Bgr48be or Argb or Rgba or Abgr or Bgra or Rgb24 or Bgr24 or
         Rgb565le or Bgr565le or Rgb555le or Bgr555le or Rgb444le or Bgr444le or Rgb8 or Bgr8 or Rgb4 or Bgr4 or Rgb4_byte or Bgr4_byte or
         Rgb565be or Bgr565be or Rgb555be or Bgr555be or Rgb444be or Bgr444be or X2rgb10le or X2bgr10le or Monob;
+
+    private readonly Yuv2Rgb? _coeffs;
 
     private static bool Bswap16Listed(FmtInfo f)
     {
@@ -382,6 +386,19 @@ internal sealed class Unscaled
     private void Yuv2RgbRun(Frame src, Frame dst)
     {
         int cw = (_w + 1) >> 1, cstep = _s.Fmt == Yuv422p ? 2 : 1;
+        int vs = 2 - cstep;
+        if (Avx2.IsSupported && _w >= 16 && (_d.Fmt is Rgb24 or Bgr24 or Bgra or Rgba or Rgb565le or Rgb555le or Gbrp))
+        {
+            for (int y = 0; y < _h; y++)
+            {
+                var ya = src.Row(0, y, _w);
+                var u = src.Row(1, y >> vs, cw);
+                var v = src.Row(2, y >> vs, cw);
+                if (_d.Fmt == Gbrp) { FastYuv.PlanarRow(ya, u, v, dst.Row(0, y, _w), dst.Row(1, y, _w), dst.Row(2, y, _w), _coeffs!); continue; }
+                FastYuv.Row(ya, u, v, _s.IsAlpha && _d.IsAlpha ? src.Row(3, y, _w) : default, dst.Row(0, y, _d.Desc.LineSize(0, _w)), _coeffs!, _d.Fmt, y);
+            }
+            return;
+        }
         var o = _yuv2rgb!;
         ReadOnlySpan<int> zero = [0];
         ReadOnlySpan<short> one = [4096];
