@@ -100,7 +100,7 @@ public sealed class H264Packet : IDisposable
         if (buf.Length > 200 << 20) return false;
         int nextAvc = isAvc ? 0 : buf.Length;
         // every NAL is followed by 256 bytes of padding; a NAL takes at least 4 input bytes
-        int used = 0, pos = 0, escapedSize = 0;
+        int used = 0, pos = 0, escapedSize = 0, escapedTail = 0;
         Reserve(buf.Length + 1024);
         Count = 0;
         while (buf.Length - pos >= 4)
@@ -149,7 +149,13 @@ public sealed class H264Packet : IDisposable
             else Rbsp.AsSpan(used + 1, size).CopyTo(Rbsp.AsSpan(used));
             var pad = Rbsp.AsSpan(used + size, 256);
             pad.Clear();
-            if (escaped) escapedSize += consumed;
+            if (escaped)
+            {
+                // unescaped NALs follow each other in the C buffer, at the distance of their escaped sizes
+                if (escapedTail > 0) Rbsp.AsSpan(used, Math.Min(size, 200)).CopyTo(Rbsp.AsSpan(escapedTail));
+                escapedTail = consumed - size <= 50 ? used + consumed : 0;
+                escapedSize += consumed;
+            }
             else buf.Slice(pos + consumed, Math.Min(200, buf.Length - pos - consumed)).CopyTo(pad);
             var nal = new H264Nal { Offset = used, Size = size, RawOffset = pos, RawSize = consumed };
             pos += consumed;
