@@ -18,5 +18,12 @@ internal static partial class Registration
         FormatRegistry.Add(new DemuxerInfo("vvc", "h266,266,vvc", VvcProbe.Probe, static () => new RawEsDemuxer(MediaType.Video, CodecId.Vvc)));
         FormatRegistry.Add(new DemuxerInfo("ipu", "ipu", IpuDemuxer.Probe, static () => new IpuDemuxer()));
         FormatRegistry.Add(new MuxerInfo("cavsvideo", "cavs", CodecId.Cavs, CodecId.None, static () => new Mpeg.RawVideoEsMuxer()));
+        FormatRegistry.Add(new DemuxerInfo("av1", "obu", Av1AnnexBDemuxer.Probe, static () => new Av1AnnexBDemuxer()));
+        FormatRegistry.Add(new DemuxerInfo("obu", "obu", ObuDemuxer.Probe, static () => new ObuDemuxer()));
+        FormatRegistry.Add(new MuxerInfo("obu", "obu", CodecId.Av1, CodecId.None, static () => new ObuMuxer()));
+        FormatRegistry.Add(new DemuxerInfo("evc", "evc", EvcDemuxer.Probe, static () => new EvcDemuxer()));
+        FormatRegistry.Add(new MuxerInfo("evc", "evc", CodecId.Evc, CodecId.None, static () => new Mpeg.RawVideoEsMuxer()));
+        FormatRegistry.Add(new DemuxerInfo("apv", "apv", ApvDemuxer.Probe, static () => new ApvDemuxer()));
+        FormatRegistry.Add(new MuxerInfo("apv", "apv", CodecId.Apv, CodecId.None, static () => new ApvMuxer()));
     }
 }

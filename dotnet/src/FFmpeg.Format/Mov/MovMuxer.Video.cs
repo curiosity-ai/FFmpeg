@@ -637,7 +637,22 @@ internal sealed partial class MovMuxer
                 }
                 break;
             }
-            case CodecId.Evc or CodecId.Lcevc or CodecId.Apv or CodecId.Avs3:
+            case CodecId.Evc:
+            {
+                long p = Begin(pb, "evcC");
+                Attempt(() => MoreVideo.EvcConfig.Write(pb, vos, t.Tag == Fcc("evc1")));
+                End(pb, p);
+                break;
+            }
+            case CodecId.Apv:
+            {
+                long p = Begin(pb, "apvC");
+                pb.WriteU32BE(0);
+                (t.Apv ?? new()).Write(pb);
+                End(pb, p);
+                break;
+            }
+            case CodecId.Lcevc or CodecId.Avs3:
                 throw FFmpegException.NotSupported($"{CodecDescriptors.GetName(id)} in MP4 is not implemented");
             case CodecId.Vp9: WriteVpcC(pb, t); break;
             case CodecId.Av1:
