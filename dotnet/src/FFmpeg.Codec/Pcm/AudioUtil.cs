@@ -240,4 +240,12 @@ public static class AudioUtil
             return (int)(bytes * 8L * sr / bitrate);
         return 0;
     }
+
+    /// <summary>-b:a with the usual k and M suffixes; AVCodecContext.bit_rate defaults to 128000.</summary>
+    public static long BitRateOption(CodecOptions o, long def = 128000)
+    {
+        if (!o.TryGetValue("b", out var s) || s.Length == 0) return def;
+        double mul = s[^1] switch { 'k' or 'K' => 1e3, 'M' => 1e6, _ => 1 };
+        return double.TryParse(mul > 1 ? s[..^1] : s, System.Globalization.CultureInfo.InvariantCulture, out double v) ? (long)(v * mul) : def;
+    }
 }

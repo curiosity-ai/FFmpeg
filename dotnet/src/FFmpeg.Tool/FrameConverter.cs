@@ -45,10 +45,23 @@ internal sealed class FrameConverter : IDisposable
             var c = new FrameConverter(p) { _audio = AudioAdapter.Create(o, enc, f, p) };
             p.BitsPerRawSample = c._audio.IsPassThrough(f) ? Math.Min((decoder ?? st.Par).BitsPerRawSample, p.SampleFormat.BytesPerSample * 8) : 0;
             // encoders without AV_CODEC_CAP_VARIABLE_FRAME_SIZE get the size of the first frame unless -frame_size is given
-            if (enc.FrameSizeFromInput) p.FrameSize = o.OutputOptions.GetInt("frame_size", f.SampleCount);
+            if (enc.FrameSizeFromInput) p.FrameSize = o.OutputOptions.GetInt("frame_size", c._audio.IsPassThrough(f) ? f.SampleCount : ConvertedSize(o, enc, f, st.Par));
             return c;
         }
         return new(p);
+    }
+
+    /// <summary>Samples in the first converted frame, found with a trial conversion.</summary>
+    private static int ConvertedSize(ToolOptions o, EncoderInfo enc, Frame f, CodecParameters par)
+    {
+        using var trial = AudioAdapter.Create(o, enc, f, par.Clone());
+        using var copy = new Frame();
+        copy.Ref(f);
+        var q = new Queue<Frame>();
+        trial.Send(copy, q);
+        int size = q.TryPeek(out var first) ? first.SampleCount : f.SampleCount;
+        foreach (var x in q) x.Dispose();
+        return size;
     }
 
     public void Send(Frame f)

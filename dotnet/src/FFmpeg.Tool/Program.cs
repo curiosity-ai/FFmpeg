@@ -53,6 +53,8 @@ public sealed class ToolOptions
     public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
     public string? InputVideoCodec, InputAudioCodec;
     public List<string> Maps = [];
+    /// <summary>-metadata key=value for the output file; an empty value deletes the key.</summary>
+    public List<string> Metadata = [];
     public bool NoVideo, NoAudio, CopyInitialNonKeyFrames;
     public PixelFormat PixelFormat = PixelFormat.None;
     public SampleFormat SampleFormat = SampleFormat.None;
@@ -99,6 +101,7 @@ public sealed class ToolOptions
                 case "-frames:v" or "-vframes": o.MaxVideoFrames = long.Parse(Next(a)); break;
                 case "-s" when !afterInput: opts["video_size"] = Next(a); break;
                 case "-r" when !afterInput: opts["framerate"] = Next(a); break;
+                case "-metadata": o.Metadata.Add(Next(a)); break;
                 case "-bitexact": opts["bitexact"] = "1"; break;
                 case "-strict": opts["strict"] = Next(a); break;
                 case "-fps_mode" or "-enc_time_base": Next(a); break; // passthrough / demux time base are the only behaviour

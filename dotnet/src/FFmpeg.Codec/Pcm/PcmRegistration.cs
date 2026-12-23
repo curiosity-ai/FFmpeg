@@ -26,5 +26,23 @@ internal static partial class Registration
             CodecRegistry.Add(new DecoderInfo(name, id, (p, o) => new PcmDecoder(p, o, id, fmt)));
             if (enc) CodecRegistry.Add(new EncoderInfo(name, id, (p, tb, o) => new PcmEncoder(p, tb, o, id, fmt), SampleFormats: [fmt]));
         }
+
+        foreach (var id in (ReadOnlySpan<CodecId>)[CodecId.Adpcm_ima_wav, CodecId.Adpcm_ima_qt, CodecId.Adpcm_ima_xbox, CodecId.Adpcm_ima_dk3, CodecId.Adpcm_ima_dk4,
+            CodecId.Adpcm_ima_oki, CodecId.Adpcm_ms, CodecId.Adpcm_swf, CodecId.Adpcm_yamaha, CodecId.Adpcm_aica, CodecId.Adpcm_ct])
+            CodecRegistry.Add(new DecoderInfo(CodecDescriptors.GetName(id), id, (p, o) => new AdpcmDecoder(p, o, id)));
+        ChannelLayout[] monoStereo = [ChannelLayout.Mono, ChannelLayout.Stereo];
+        foreach (var (id, fmt) in (ReadOnlySpan<(CodecId, SampleFormat)>)[(CodecId.Adpcm_ima_wav, SampleFormat.S16P), (CodecId.Adpcm_ima_qt, SampleFormat.S16P),
+            (CodecId.Adpcm_ms, SampleFormat.S16), (CodecId.Adpcm_swf, SampleFormat.S16), (CodecId.Adpcm_yamaha, SampleFormat.S16)])
+            CodecRegistry.Add(new EncoderInfo(CodecDescriptors.GetName(id), id, (p, tb, o) => new AdpcmEncoder(p, tb, o, id), SampleFormats: [fmt],
+                SampleRates: id == CodecId.Adpcm_swf ? [11025, 22050, 44100] : null, ChannelLayouts: monoStereo));
+
+        CodecRegistry.Add(new DecoderInfo("g722", CodecId.Adpcm_g722, static (p, o) => new G722Decoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo("g722", CodecId.Adpcm_g722, static (p, tb, o) => new G722Encoder(p, tb, o), SampleFormats: [SampleFormat.S16], ChannelLayouts: [ChannelLayout.Mono]) { FrameSizeFromInput = true });
+        foreach (bool le in (ReadOnlySpan<bool>)[false, true])
+        {
+            var (name, id) = le ? ("g726le", CodecId.Adpcm_g726le) : ("g726", CodecId.Adpcm_g726);
+            CodecRegistry.Add(new DecoderInfo(name, id, (p, o) => new G726Decoder(p, o, le)));
+            CodecRegistry.Add(new EncoderInfo(name, id, (p, tb, o) => new G726Encoder(p, tb, o, le), SampleFormats: [SampleFormat.S16]));
+        }
     }
 }
