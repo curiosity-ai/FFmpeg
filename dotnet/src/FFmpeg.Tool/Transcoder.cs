@@ -12,7 +12,7 @@ namespace FFmpeg.Tool;
 public static class Transcoder
 {
     /// <summary>FFMPEG_ERROR_RATE_EXCEEDED.</summary>
-    private const int ErrorRateExceeded = 69;
+    public const int ErrorRateExceeded = 69;
 
     /// <summary>Returns the exit status. Errors that stop the run are thrown.</summary>
     public static int Run(ToolOptions o)
@@ -249,7 +249,7 @@ public static class Transcoder
     /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>
     private static InputStream? BestVideo(List<InputFile> inputs) => Best(inputs, MediaType.Video, x =>
     {
-        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return 0;
+        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return -1;
         if ((x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
         return x.St.Par.Width * (long)x.St.Par.Height;
     });
@@ -259,7 +259,7 @@ public static class Transcoder
 
     private static InputStream? Best(List<InputFile> inputs, MediaType type, Func<InputStream, long> score)
     {
-        const long DefaultBonus = 5_000_000;
+        const long DefaultBonus = 5_000_000, NewPacketsBonus = 100_000_000;
         InputStream? best = null;
         long bestScore = 0;
         foreach (var f in inputs)
@@ -270,7 +270,8 @@ public static class Transcoder
             {
                 if (s.Disabled || s.St.Par.CodecType != type) continue;
                 bool apic = type == MediaType.Video && (s.St.Disposition & Disposition.AttachedPic) != 0;
-                long n = score(s), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
+                if (score(s) is not (>= 0 and var own)) continue;
+                long n = own + (!apic && s.St.NewPackets ? NewPacketsBonus : 0), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
                 if (total > fileScore) (fileBest, fileScore, plain) = (s, total, n);
             }
             if (fileBest is not null && plain > bestScore) (best, bestScore) = (fileBest, plain);

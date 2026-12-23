@@ -28,6 +28,8 @@ public sealed class MediaStream(int index)
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
     public bool Discard;
+    /// <summary>AVSTREAM_EVENT_FLAG_NEW_PACKETS: a packet of this stream was read (also while the file was opened).</summary>
+    public bool NewPackets { get; internal set; }
     /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
     public int PtsWrapBits = 33;
     /// <summary>AVStream.attached_pic: queued by the generic layer after opening and after each seek.</summary>

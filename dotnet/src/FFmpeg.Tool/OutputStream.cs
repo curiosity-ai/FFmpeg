@@ -132,7 +132,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (name is null)
         {
             var id = File.DefaultCodec(Type);
-            if (id == CodecId.None) throw FFmpegException.InvalidArgument($"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
+            if (id == CodecId.None) throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
             return CodecRegistry.FindEncoder(id) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} (codec {CodecDescriptors.GetName(id)}) is not available. Please choose an encoder manually.");
         }
         var e = CodecRegistry.FindEncoder(name) ?? (CodecDescriptors.FromName(name) is { } d ? CodecRegistry.FindEncoder(d.Id) : null)
@@ -149,7 +149,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (name == "copy") return null;
         if (name is not null) return SubtitleRegistry.FindEncoder(name) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Unknown encoder '{name}'");
         var id = File.DefaultCodec(Type);
-        if (id == CodecId.None) throw FFmpegException.InvalidArgument($"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
+        if (id == CodecId.None) throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
         return SubtitleRegistry.FindEncoder(id) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} (codec {CodecDescriptors.GetName(id)}) is not available. Please choose an encoder manually.");
     }
 

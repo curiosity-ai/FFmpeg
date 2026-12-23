@@ -424,6 +424,7 @@ internal sealed class FilterRunner : IDisposable
                 if (f.PixelFormat == PixelFormat.None && f.SampleFormat == SampleFormat.None || i.Type == MediaType.Audio && f.SampleRate <= 0 || i.Type == MediaType.Video && f.Width <= 0)
                     throw FFmpegException.InvalidData($"Cannot determine format of input {i.Label ?? "stream"} after EOF");
                 SetParameters(i, f, null, null);
+                if (i.DecoderTimeBase is { Num: > 0, Den: > 0 }) i.TimeBase = i.DecoderTimeBase;
             }
             if (Inputs.Exists(static x => x.Format is null)) return;
             Configure();
