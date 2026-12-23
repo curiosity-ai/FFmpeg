@@ -117,10 +117,12 @@ internal static class Simd
         Sse2.IsSupported ? Sse2.UnpackHigh(a, b) : Vector128.Create(a[2], b[2], a[3], b[3]);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector128<int> Low64(Vector128<int> a, Vector128<int> b) => Vector128.Create(a.GetLower(), b.GetLower());
+    public static Vector128<int> Low64(Vector128<int> a, Vector128<int> b) =>
+        Sse2.IsSupported ? Sse2.UnpackLow(a.AsInt64(), b.AsInt64()).AsInt32() : Vector128.Create(a.GetLower(), b.GetLower());
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector128<int> High64(Vector128<int> a, Vector128<int> b) => Vector128.Create(a.GetUpper(), b.GetUpper());
+    public static Vector128<int> High64(Vector128<int> a, Vector128<int> b) =>
+        Sse2.IsSupported ? Sse2.UnpackHigh(a.AsInt64(), b.AsInt64()).AsInt32() : Vector128.Create(a.GetUpper(), b.GetUpper());
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Transpose4(ref Vector128<int> a, ref Vector128<int> b, ref Vector128<int> c, ref Vector128<int> d)
@@ -133,6 +135,24 @@ internal static class Simd
         b = High64(t0, t2);
         c = Low64(t1, t3);
         d = High64(t1, t3);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Transpose8(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,
+        ref Vector128<short> r4, ref Vector128<short> r5, ref Vector128<short> r6, ref Vector128<short> r7)
+    {
+        Vector128<int> a0 = ZipLow(r0, r1).AsInt32(), a1 = ZipHigh(r0, r1).AsInt32(), a2 = ZipLow(r2, r3).AsInt32(), a3 = ZipHigh(r2, r3).AsInt32();
+        Vector128<int> a4 = ZipLow(r4, r5).AsInt32(), a5 = ZipHigh(r4, r5).AsInt32(), a6 = ZipLow(r6, r7).AsInt32(), a7 = ZipHigh(r6, r7).AsInt32();
+        Vector128<int> b0 = ZipLow(a0, a2), b1 = ZipHigh(a0, a2), b2 = ZipLow(a4, a6), b3 = ZipHigh(a4, a6);
+        Vector128<int> b4 = ZipLow(a1, a3), b5 = ZipHigh(a1, a3), b6 = ZipLow(a5, a7), b7 = ZipHigh(a5, a7);
+        r0 = Low64(b0, b2).AsInt16();
+        r1 = High64(b0, b2).AsInt16();
+        r2 = Low64(b1, b3).AsInt16();
+        r3 = High64(b1, b3).AsInt16();
+        r4 = Low64(b4, b6).AsInt16();
+        r5 = High64(b4, b6).AsInt16();
+        r6 = Low64(b5, b7).AsInt16();
+        r7 = High64(b5, b7).AsInt16();
     }
 
     /// <summary>a * x + b * y for interleaved 16 bit pairs.</summary>

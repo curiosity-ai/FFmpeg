@@ -36,15 +36,40 @@ internal readonly struct CavlcMbaff : IMbConfig { public static bool Cabac => fa
 internal readonly struct CabacMbaff : IMbConfig { public static bool Cabac => true; public static bool Mbaff => true; }
 
 /// <summary>Per-picture macroblock tables, shared by reference count between picture references.</summary>
-internal sealed class PicTables(int mbStride, int mbHeight, int bStride)
+/// <summary>
+/// The per picture tables of one H264Picture. Like the buffer pools of the C code they are recycled last in, first out and not
+/// cleared: concealment and direct prediction in damaged streams see what an earlier picture left behind.
+/// </summary>
+internal sealed class PicTables(Stack<PicTables> pool, int mbStride, int mbHeight, int bStride)
 {
-    public readonly int MbStride = mbStride, MbHeight = mbHeight;
+    private readonly Stack<PicTables> _pool = pool;
     /// <summary>All per-MB tables are indexed with the biased mb_xy (see <see cref="H264Decoder.MbBias"/>).</summary>
     public readonly byte[] Qscale = new byte[mbStride * (mbHeight + 3) + 2];
     public readonly int[] MbType = new int[mbStride * (mbHeight + 3) + 2];
     public readonly int[][] Mv = [new int[bStride * mbHeight * 4 + 8], new int[bStride * mbHeight * 4 + 8]];
     public readonly sbyte[][] RefIndex = [new sbyte[4 * (mbStride * (mbHeight + 3) + 2)], new sbyte[4 * (mbStride * (mbHeight + 3) + 2)]];
-    public int Refs;
+    private int _refs = 1;
+
+    public static PicTables Get(Stack<PicTables> pool, int mbStride, int mbHeight, int bStride)
+    {
+        if (!pool.TryPop(out var t)) return new(pool, mbStride, mbHeight, bStride);
+        t._refs = 1;
+        // both lists share a pool in C and are released in order
+        (t.Mv[0], t.Mv[1]) = (t.Mv[1], t.Mv[0]);
+        (t.RefIndex[0], t.RefIndex[1]) = (t.RefIndex[1], t.RefIndex[0]);
+        return t;
+    }
+
+    public PicTables AddRef()
+    {
+        _refs++;
+        return this;
+    }
+
+    public void Release()
+    {
+        if (--_refs == 0) _pool.Push(this);
+    }
 }
 
 internal sealed class H264Picture
@@ -72,11 +97,11 @@ internal sealed class H264Picture
     public RefBuffer? Buffer0 => F.HasBuffers ? F.Planes[0].Buffer : null;
 
     /// <summary>ff_h264_unref_picture.</summary>
-    public void Unref(Stack<PicTables> pool)
+    public void Unref()
     {
         if (!F.HasBuffers) return;
         F.Unref();
-        if (Tables is not null && --Tables.Refs == 0 && pool.Count < 40) pool.Push(Tables);
+        Tables?.Release();
         Tables = null;
         Pps = null;
         FieldPoc.AsSpan().Clear();
@@ -90,8 +115,7 @@ internal sealed class H264Picture
     public void Ref(H264Picture s)
     {
         F.Ref(s.F);
-        Tables = s.Tables;
-        if (Tables is not null) Tables.Refs++;
+        Tables = s.Tables?.AddRef();
         Pps = s.Pps;
         s.FieldPoc.CopyTo(FieldPoc, 0);
         s.RefPoc.CopyTo(RefPoc, 0);

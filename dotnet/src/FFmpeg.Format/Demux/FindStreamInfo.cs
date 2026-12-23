@@ -57,6 +57,8 @@ public abstract partial class Demuxer
             return false;
         }
         SyncFromDecoder(sti);
+        var c = sti.Ctx;
+        if (c.BitRate == 0 && c.CodecType == MediaType.Audio) c.BitRate = (long)AudioUtil.BitsPerSample(c.CodecId) * c.SampleRate * c.ChannelLayout.Channels; // get_bit_rate
         return true;
     }
 
@@ -538,7 +540,7 @@ public abstract partial class Demuxer
     }
 
     /// <summary>avcodec_pix_fmt_to_codec_tag; set by the code that owns the raw video tag table.</summary>
-    internal static Func<PixelFormat, uint>? RawVideoTag { get; set; }
+    internal static Func<PixelFormat, uint>? RawVideoTag { get; set; } = FFmpeg.Codec.Raw.RawPixelTags.Tag;
 
     // ---------------------------------------------------------------- start time, duration, bit rate
 

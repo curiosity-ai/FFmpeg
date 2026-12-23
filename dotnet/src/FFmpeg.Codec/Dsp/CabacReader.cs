@@ -8,13 +8,15 @@ namespace FFmpeg.Codec.Dsp;
 
 /// <summary>
 /// CABAC decoding engine for H.264 and HEVC. The arithmetic is that of the C code with CABAC_BITS = 48 and 64 bit
-/// registers, so the refill branch is rarely taken. Copy the struct to a local in hot loops; it has only four fields so that
-/// the JIT keeps all of them in registers. The array needs 8 readable bytes after the payload.
+/// registers, so the refill branch is rarely taken. Copy the struct to a local in hot loops and never pass that by reference, so
+/// that its four fields (the most the JIT promotes) live in registers. The array needs 8 readable bytes after the payload.
 /// </summary>
 internal struct CabacReader
 {
     private const int Bits = 48;
     private const ulong Mask = (1UL << Bits) - 1;
+    /// <summary>Shift by which only the fraction of low, i.e. bits still loaded, remains.</summary>
+    private const int Drop = 64 - Bits;
 
     private byte[] _buf;
     private ulong _low;
@@ -35,6 +37,16 @@ internal struct CabacReader
     /// <summary>Offset of the first byte not consumed yet: where PCM samples start after a terminating bin.</summary>
     public readonly int Position => _pos - ((Bits - BitOperations.TrailingZeroCount(_low)) >> 3);
 
+    /// <summary>
+    /// Where the C code, which fetches two bytes at a time at even addresses, would have its read pointer. Offsets into the
+    /// buffer must have the parity of the addresses in C.
+    /// </summary>
+    public readonly int FetchPosition(int start)
+    {
+        int bits = BitOperations.TrailingZeroCount(_low) - 1 + 8 * (_pos - start - 7);
+        return (start & 1) == 0 ? start + 2 + 2 * ((bits + 9) >> 4) : start + 3 + 2 * ((bits + 1) >> 4);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Refill()
     {
@@ -49,23 +61,23 @@ internal struct CabacReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int Get(ref byte state)
     {
-        var t = H264Tables.CabacTables;
-        int s = state;
+        ulong e = H264Tables.CabacStates[state & 127];
         uint range = _range;
         ulong low = _low;
-        uint lps = t[512 + (int)((2 * (range & 0xC0) + (uint)s) & 511)];
+        uint lps = (byte)(e >> (int)((range >> 3) & 24));
         range -= lps;
         ulong scaled = (ulong)range << (Bits + 1);
-        long mask = (long)(scaled - low) >> 63;
+        long mask = (long)(scaled - low) >> 63; // -1 for the less probable symbol
         low -= scaled & (ulong)mask;
         range += (lps - range) & (uint)mask;
-        s ^= (int)mask;
-        state = t[1024 + ((128 + s) & 255)];
+        int bin = (state ^ (int)mask) & 1;
+        state = (byte)(e >> (32 + ((int)mask & 8)));
         int shift = BitOperations.LeadingZeroCount(range) - 23;
+        low <<= shift;
         _range = range << shift;
-        _low = low << shift;
-        if ((_low & Mask) == 0) Refill();
-        return s & 1;
+        _low = low;
+        if (low << Drop == 0) Refill();
+        return bin;
     }
 
     /// <summary>get_cabac_bypass.</summary>
@@ -73,7 +85,7 @@ internal struct CabacReader
     public int Bypass()
     {
         _low <<= 1;
-        if ((_low & Mask) == 0) Refill();
+        if (_low << Drop == 0) Refill();
         ulong scaled = (ulong)_range << (Bits + 1);
         long mask = (long)(scaled - _low) >> 63;
         _low -= scaled & (ulong)mask;
@@ -96,7 +108,7 @@ internal struct CabacReader
         int shift = (int)((_range - 0x100) >> 31);
         _range <<= shift;
         _low <<= shift;
-        if ((_low & Mask) == 0) Refill();
+        if (_low << Drop == 0) Refill();
         return false;
     }
 }
