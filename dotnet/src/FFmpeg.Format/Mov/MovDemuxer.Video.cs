@@ -301,13 +301,17 @@ internal sealed partial class MovDemuxer
     private void ReadDvcc(IOReader pb, MovAtom atom)
     {
         if (LastStream is not { } st) return;
-        var b = ReadSize(pb, Math.Min(atom.Size, 24));
+        SetCoded(st.Par, PacketSideDataType.DoviConf, DoviConfig(ReadSize(pb, Math.Min(atom.Size, 24))));
+    }
+
+    internal static byte[] DoviConfig(ReadOnlySpan<byte> b)
+    {
         if (b.Length < 4) throw FFmpegException.InvalidData("invalid Dolby Vision configuration");
         int v = b[2] << 8 | b[3];
         var d = new byte[9];
         (d[0], d[1], d[2], d[3], d[4], d[5], d[6]) = (b[0], b[1], (byte)(v >> 9 & 0x7f), (byte)(v >> 3 & 0x3f), (byte)(v >> 2 & 1), (byte)(v >> 1 & 1), (byte)(v & 1));
         if (b.Length >= 5) (d[7], d[8]) = ((byte)(b[4] >> 4), (byte)(b[4] >> 2 & 3));
-        SetCoded(st.Par, PacketSideDataType.DoviConf, d);
+        return d;
     }
 
     private void ReadKind(IOReader pb, MovAtom atom)
