@@ -9,6 +9,7 @@ internal static partial class Registration
     {
         SubtitleRegistry.Add("ssa", CodecId.Ass, static (p, o) => new AssDecoder(p, o));
         SubtitleRegistry.Add("ass", CodecId.Ass, static (p, o) => new AssDecoder(p, o));
+        SubtitleRegistry.Add("cc_dec", CodecId.Eia_608, static (p, o) => new ClosedCaptionDecoder(p, o));
         SubtitleRegistry.Add("jacosub", CodecId.Jacosub, static (p, o) => new JacosubDecoder(p, o));
         SubtitleRegistry.Add("microdvd", CodecId.Microdvd, static (p, o) => new MicroDvdDecoder(p, o));
         SubtitleRegistry.Add("mov_text", CodecId.Mov_text, static (p, o) => new MovTextDecoder(p, o));
