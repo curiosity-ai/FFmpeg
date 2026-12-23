@@ -325,6 +325,13 @@ internal sealed class Sweep
         if (r != n && Failure(check, net, true) is null) n = RunFreshProcess(path, args, tmp) ?? n;
         if (r == n) return new(check, Status.Ok, "");
         if (Regroup(r) is var (order, single) && single && order == Regroup(n).Item1) return new(check, Status.Ok, "cover art position varies between runs of C");
+        // C decodes the streams in threads: when only the order of the streams differs, see whether C has more than one order
+        if (Regroup(r) is var (inC, _) && inC == Regroup(n).Item1)
+            for (int i = 0; i < 6; i++)
+            {
+                RunReference(path, args, tmp, ["-dn"], false);
+                if (ReadAndDelete(tmp) is var again && (again == n || again.Length == r.Length && again != r)) return new(check, Status.Ok, "the order of the streams varies between runs of C");
+            }
         // float codecs: everything but the checksums of the audio frames must match, and the samples within the tolerance
         var audio = new HashSet<string>();
         foreach (var line in r.Split('\n')) if (line.StartsWith("#media_type ", StringComparison.Ordinal) && line.EndsWith(": audio", StringComparison.Ordinal)) audio.Add(line[12..^7]);
