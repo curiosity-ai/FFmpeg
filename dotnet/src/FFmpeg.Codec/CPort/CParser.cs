@@ -158,6 +158,11 @@ public sealed class CParser : Parser
         if (_s.height > 0 && _c.height <= 0) _c.height = _s.height;
         if (_c.width <= 0 && _c.sample_rate <= 0 && _c.framerate.num <= 0 && _c.has_b_frames == 0) return;
         (_par.Width, _par.Height, _par.SampleRate, _par.FrameRate, _par.VideoDelay, _par.PixelFormat) = (_c.width, _c.height, _c.sample_rate, _c.framerate, _c.has_b_frames, (PixelFormat)_c.pix_fmt);
+        if (_c.codec_id is (int)CodecId.Jpegxl or (int)CodecId.Jpegxl_anim)
+        {
+            _par.CodecId = (CodecId)_c.codec_id;
+            (_par.ColorSpace, _par.ColorPrimaries, _par.ColorTransfer, _par.PixelFormat) = (_c.colorspace, _c.color_primaries, _c.color_trc, (PixelFormat)_s.format);
+        }
         Par = _par;
     }
 }

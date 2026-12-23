@@ -124,6 +124,8 @@ internal sealed class GifDemuxer : Demuxer
 
 internal sealed class GifMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private readonly Packet _prev = new();
     private bool _have, _haveEnd, _started;
     private int _loop, _lastDelay, _duration;

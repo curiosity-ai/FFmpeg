@@ -1561,7 +1561,7 @@ class Tr:
 
     def record(self, n):
         name = n['name']; m = self.m; union = n.get('tagUsed') == 'union'
-        if name in VALUESTRUCTS: return
+        if name in VALUESTRUCTS or name.split('_s')[0] in VALUESTRUCTS: return
         fs = self.tu.fieldlist(name)
         first = not union and fs and fs[0][1][0] == 'rec' and fs[0][1][1] not in VALUESTRUCTS and m.reps.get(('f', name, fs[0][0])) != 'box'
         out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []; ctor = []

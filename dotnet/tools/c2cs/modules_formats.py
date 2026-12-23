@@ -2,6 +2,7 @@
 MODULES = {'SmallBase': dict(src=['libavutil/timecode.c', 'libavcodec/smpte_436m.c', 'libavformat/subtitles.c'], base='FmtBase', noreg=True,
     skip=('ff_text_init_avio', 'ff_subtitles_queue_insert', 'ff_subtitles_queue_finalize', 'cmp_pkt_sub_ts_pos', 'cmp_pkt_sub_pos_ts', 'ff_smil_get_attr_ptr', 'ff_smil_extract_next_text_chunk'))}
 FORMATS = """ac4dec ac4enc apvdec astcdec astcenc avr bit dauddec daudenc icodec icoenc ktxdec ktxenc fitsdec fitsenc
+a64 amvenc iterm2enc s337m msnwc_tcp
 mccdec mccenc mlvdec mpjpeg mpjpegdec mvrdec sbgdec tedcaptionsdec  wvenc,wv webpenc apngenc dvenc""".split()
 for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='SmallBase', cls='Fmt_' + f.split(',')[0], hook='SmallFormats')
@@ -50,3 +51,10 @@ for f in 'dirac avs2 avs3 jpeg2000 xbm xwd hdr dpx cri jpegxs'.split():
 MODULES['Parse_avs2']['src'].insert(0, 'libavcodec/avs2.c')
 patch_ = {'av_fast_realloc(pc->buffer, &pc->buffer_size,': 'dirac_grow(pc->buffer, ', '#include "parser_internal.h"': '#include "parser_internal.h"\nvoid *dirac_grow(const uint8_t *p, int size);'}
 MODULES['Parse_dirac']['patch'] = patch_
+patch('s337m', p={'void *avc': 'void *log_ctx', '(avc)': '(log_ctx)', '(avc,': '(log_ctx,'})
+patch('amvenc', p={'ffformatcontext(s)->pkt': 'av_packet_alloc()'})
+# do not allocate gigabytes for a damaged size
+patch('icodec', p={'if ((ret = av_new_packet(pkt, 14 + image->size)) < 0)': 'if (avio_size(pb) >= 0 && image->size > avio_size(pb) - avio_tell(pb))\n            return AVERROR_INVALIDDATA;\n        if ((ret = av_new_packet(pkt, 14 + image->size)) < 0)'})
+MODULES['Parse_jpegxl'] = dict(src=['libavcodec/jpegxl_parse.c', 'libavcodec/jpegxl_parser.c'], base=None, root='CLibParser', cls='jpegxl_parser', hook='SmallFormats',
+    patch={'av_calloc(bundle->num_clusters, sizeof(JXLSymbolDistribution))': 'av_mallocz(bundle->num_clusters * sizeof(JXLSymbolDistribution))',
+           'void *avctx': 'AVCodecContext *avctx'})

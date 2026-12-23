@@ -9,12 +9,13 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 971 FATE samples with C. Last run: 758 identical, 213 with known gaps only
-(features or decoders that are not ported), 0 unexplained.
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1231 FATE samples with C. Last run: 964 identical, 264 with known gaps only
+(features or decoders that are not ported), 3 different: CSCD/sample_video.avi (mp3 after truncated packets: C's bit reader stops 8 bits past the
+end, 47 dB), an lcevc sample (VVC Annex B to Matroska not implemented), sipr/sipr_8k5.rm (parser not ported).
 
 ## Speed targets
-`dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
-Encoders for mpeg4, mpeg2 and dnxhd were missing. To be repeated on a quiet machine, and once without AVX-512.
+`dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every row below 2x except VVC
+without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX-512.
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
@@ -112,6 +113,17 @@ Encoders for mpeg4, mpeg2 and dnxhd were missing. To be repeated on a quiet mach
   - h263p at custom sizes with aspect ratio terms above 255: C writes a corrupt header, the port a valid one (deliberate difference)
   - ljpeg 4:2:2 at sizes that are no multiple of the block: C codes memory outside the picture
   - Missing: DV muxer, -target, UltraHDR gain maps, faan IDCT, dnxhd trellis
+- [~] VC-1/WMV3, MSS1/2, RV10-60, VP4/5/6, SVQ1/3, H.261, IPU, CAVS, VVC, APV decoders; EVC, AV1 (Annex B, OBU) containers and parsers:
+  all 90 samples are identical that C can decode
+  - **VVC is over the speed limit without AVX-512**: SAO_A_3 1.88-1.94x with, 2.03x without. Deblocking and transforms are scalar. In work
+  - VC-1 1.71-1.78x, RV40 1.51x. Interlaced VC-1 with two motion vectors allocates 68 KB per frame
+  - Missing: error concealment for VC-1 and RV30/40, VVC film grain. vc1image/wmv3image untested (no samples)
+  - av1: C itself only decodes with hardware
+- [x] Containers: ASF, WTV, RealMedia, MXF, GXF, NUT, NSV, HLS, DASH, Smooth Streaming, HDS, segment, tee, fifo, concat, spdif, SWF, AVIF/HEIF, CENC and
+  about 100 small ones, mostly translated from the C source by `tools/c2cs`
+  - Ported but never compared (no sample): ivr, mvr, msnwctcp, a64, uncodedframecrc, nist, pvf, sds, sdx, dhav, ifv, ser, vpk; HLS live reload
+  - Missing: IAMF, -stream_group (HEIF tile grids), LCEVC track merging, cbcs/AV1/VP9 encryption in MP4, HLS SAMPLE-AES, VVC Annex B to Matroska
+  - Smooth Streaming with -b:a 0 writes another bitrate; HLS and DASH muxers do not pool their buffers (33-35 MB)
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have

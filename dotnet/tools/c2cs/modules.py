@@ -235,6 +235,7 @@ MODULES['Fmt_iff']['patch'] = {ID3: '#if 0', 'if (size < avio_tell(pb) - orig_po
 MODULES['Fmt_aadec']['src'].insert(0, 'libavutil/tea.c')
 MODULES['Fmt_hxvs']['patch'] = {'ff_add_index_entry(&sti->index_entries,\n                                     &sti->nb_index_entries,\n                                     &sti->index_entries_allocated_size,': 'av_add_index_entry(st,'}
 MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->priv_data);': 's->streams[i]->priv_data = NULL;'}
+MODULES['Fmt_ircam']['patch'] = {'ff_codec_get_id(tags, tag)': 'ff_codec_get_id(tags + 0, tag)'}  # makes tags a pointer into the table
 MODULES['Fmt_psxstr']['patch'] = {'pkt->buf = NULL;': ''}
 from modules_audio import MODULES as _AUDIO
 MODULES.update(_AUDIO)

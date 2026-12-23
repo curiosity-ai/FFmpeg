@@ -12,7 +12,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.Mov;
 
 /// <summary>
-/// The mov, mp4, 3gp, 3g2, psp, ipod, ismv and f4v muxers. Not implemented: IAMF, HEIF/AVIF, encryption, RTP hint tracks,
+/// The mov, mp4, 3gp, 3g2, psp, ipod, ismv and f4v muxers. Not implemented: IAMF, HEIF, RTP hint tracks,
 /// the live smooth streaming manifest and TTML paragraphs.
 /// </summary>
 internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
@@ -51,7 +51,9 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         public Mode Mode;
         public CodecParameters Par = null!;
         public MediaStream? St;
+        public TrackEncryption? Encryption;
         public uint Tag, Timescale, TimecodeFlags;
+        public MoreVideo.ApvConfig? Apv;
         public List<byte[]> ExtraData = [[]];
         public int StsdIndex, EntryVersion, Entry, ChunkCount, SampleSize, Height, HasKeyframes, Language, TrackId, Frames;
         public long SampleCount, Time, TrackDuration, DataOffset;
@@ -93,7 +95,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     private DynBuffer? _mdat;
     private FFmpegException? _flushError;
 
-    public override bool TsNegative => _mode != Mode.F4v;
+    public override bool TsNegative => _mode is not (Mode.F4v or Mode.Avif);
 
     private bool Has(MovFlags f) => (_flags & f) != 0;
 
@@ -140,7 +142,6 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         _useEditList = Options.GetInt("use_editlist", -1);
         _writeBtrt = Options.GetInt("write_btrt", -1);
         _writePrft = Options.GetValueOrDefault("write_prft", "0") switch { "pts" => 2, "wallclock" => 1, var s => int.Parse(s, CultureInfo.InvariantCulture) };
-        if (Options.GetValueOrDefault("encryption_scheme", "none") != "none") throw FFmpegException.NotSupported("encryption is not implemented");
         if (Has(MovFlags.RtpHint | MovFlags.Isml)) throw FFmpegException.NotSupported("RTP hint tracks and live smooth streaming are not implemented");
 
         if (Has(MovFlags.DelayMoov)) _flags |= MovFlags.EmptyMoov;
@@ -160,6 +161,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (Has(MovFlags.EmptyMoov) && !Has(MovFlags.DelayMoov) && _useEditList != 0) Log.Warn("No meaningful edit list will be written when using empty_moov without delay_moov");
         if (Has(MovFlags.Cmaf) && _useEditList != 0) _flags &= ~MovFlags.NegativeCtsOffsets;
         if (_useEditList == 0 && AvoidNegativeTs < 0 && !Has(MovFlags.NegativeCtsOffsets)) AvoidNegativeTs = 2;
+        InitEncryption();
+        if (_encrypt && Has(MovFlags.Fragment) && Has(MovFlags.OmitTfhdOffset) && _mode != Mode.Ism) _flags |= MovFlags.DefaultBaseMoof;
         if (Has(MovFlags.DefaultBaseMoof)) _flags &= ~MovFlags.OmitTfhdOffset;
         if (_fragInterleave != 0 && Has(MovFlags.OmitTfhdOffset | MovFlags.SeparateMoof))
             throw FFmpegException.InvalidArgument("Sample interleaving in fragments is mutually exclusive with omit_tfhd_offset and separate_moof");
@@ -261,6 +264,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (t.Height == 0) t.Height = par.Height;
         if (_mode == Mode.Ism && (par.CodecType != MediaType.Video || scale == 0)) t.Timescale = 10000000;
         st.SetTimeBase(1, (int)t.Timescale);
+        InitEncryption(t);
     }
 
     private void InitAudio(Track t, int index)
@@ -727,6 +731,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         {
             t.Mdat?.Dispose();
             t.Cover?.Dispose();
+            t.Encryption?.Dispose();
             t.Eac3?.Pkt?.Dispose();
         }
         _mdat?.Dispose();

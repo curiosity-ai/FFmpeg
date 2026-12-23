@@ -462,7 +462,7 @@ internal sealed partial class MovMuxer
 
         long pos = pb.Position;
         pb.WriteU32BE(0);
-        pb.WriteU32LE(tag);
+        pb.WriteU32LE(_encrypt ? Fcc("enca") : tag);
         pb.WriteU32BE(0);
         pb.WriteU16BE(0);
         pb.WriteU16BE(1);
@@ -554,6 +554,7 @@ internal sealed partial class MovMuxer
 
         if (t.Mode == Mode.Mp4) WriteSa3d(pb, t);
         if (mov) WriteChan(pb, t);
+        t.Encryption?.WriteSinf(pb, t.Tag, _encryptionKid);
         if (_writeBtrt != 0) WriteBtrt(pb, t);
         if (t.Mode == Mode.Mp4) t.EntryVersion = version;
         End(pb, pos);

@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_s337m : FmtBase
+public partial class Fmt_s337m : SmallBase
 {
-    public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AVSTREAM_PARSE_HEADERS = 2;
@@ -17,7 +16,7 @@ public partial class Fmt_s337m : FmtBase
     private PS32 s337m_probe_markers = PS32.New(3);
     private PS32 s337m_read_packet_codec = PS32.New(1);
 
-    public int s337m_get_offset_and_codec(PU8 avc, ulong state, int data_type, int data_size, ref int offset, PS32 codec)
+    public int s337m_get_offset_and_codec(object log_ctx, ulong state, int data_type, int data_size, ref int offset, PS32 codec)
     {
         int word_bits = 0;
         if ((state & 4294967295UL) == (ulong)MARKER_16LE)
@@ -37,7 +36,7 @@ public partial class Fmt_s337m : FmtBase
         }
         if ((data_type & 0x1F) != 0x1C)
         {
-            if (!avc.IsNull)
+            if (log_ctx != null)
             {
             }
             return AVERROR_PATCHWELCOME;
@@ -61,7 +60,7 @@ public partial class Fmt_s337m : FmtBase
                 offset = 1601;
                 break;
             default:
-                if (!avc.IsNull)
+                if (log_ctx != null)
                 {
                 }
                 return AVERROR_PATCHWELCOME;
@@ -102,7 +101,7 @@ public partial class Fmt_s337m : FmtBase
                 data_type = (int)AV_RL24(buf);
                 data_size = (int)AV_RL24(buf + 3);
             }
-            if (s337m_get_offset_and_codec(default, state, data_type, data_size, ref offset, default) != 0)
+            if (s337m_get_offset_and_codec(null, state, data_type, data_size, ref offset, default) != 0)
             {
                 continue;
             }
@@ -174,7 +173,7 @@ public partial class Fmt_s337m : FmtBase
             data_type = (int)avio_rl24(pb);
             data_size = (int)avio_rl24(pb);
         }
-        if ((ret = s337m_get_offset_and_codec(default, state, data_type, data_size, ref offset, codec)) < 0)
+        if ((ret = s337m_get_offset_and_codec(s, state, data_type, data_size, ref offset, codec)) < 0)
         {
             return ret;
         }

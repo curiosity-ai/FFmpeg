@@ -74,6 +74,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         _ccFormat = options.TryGetValue("cc_format", out var s) ? s switch { "a53" => 1, "scte20" => 2, "dvd" => 3, "dish" => 4, _ => 0 } : 0;
         _concealment = options.GetInt("ec", 3) != 0;
         SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
+        if (par.CodecId == CodecId.Ipu) InitIpu();
     }
 
     private static uint UpperTag(uint t)
@@ -415,6 +416,11 @@ internal sealed partial class Mpeg12Decoder : Decoder
     protected override void Decode(Packet packet)
     {
         if (packet.Size == 0) return;
+        if (_ipuBlock is not null)
+        {
+            DecodeIpu(packet);
+            return;
+        }
         var data = packet.Data;
         if (data is [0, 0, 1, 0xb7]) { OutputNext(packet.Dts); return; }
         if (!_contextInitialized && _codecTag is TagVcr2 or TagBw10 && !_contextInitialized) InitVcr2();

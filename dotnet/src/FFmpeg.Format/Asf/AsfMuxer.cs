@@ -9,6 +9,8 @@ namespace FFmpeg.Format.Asf;
 /// <param name="streamed">The asf_stream muxer: every packet is wrapped in an MMS chunk.</param>
 public sealed class AsfMuxer(bool streamed) : Muxer
 {
+    public override bool TsNegative => false;
+
     private const int IndexInterval = 10000000, PayloadsPerPacket = 63, PrerollTime = 3100, DataHeaderSize = 50;
     private const int PacketHeaderMin = 1 + 2 + 1 + 1 + 4 + 2, SingleHeader = 1 + 1 + 4 + 1 + 8, MultiHeader = SingleHeader + 2;
 

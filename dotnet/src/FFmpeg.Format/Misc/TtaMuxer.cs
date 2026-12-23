@@ -9,6 +9,8 @@ namespace FFmpeg.Format.Misc;
 /// <summary>True Audio. The frames follow a table of their sizes, so they are kept until the end.</summary>
 internal sealed class TtaMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private readonly MemoryStream _frames = new(), _sizes = new();
     private uint _samples;
     private int _frameSize;

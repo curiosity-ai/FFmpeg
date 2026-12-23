@@ -113,10 +113,15 @@ public readonly partial struct ChannelLayout : IEquatable<ChannelLayout>
             layout = Ambisonic(order, extra);
             return true;
         }
-        var parts = s.Split('+');
+        // "2 channels (FC+LFE)", as Describe writes it
+        string list = s;
+        int count = -1, open = s.IndexOf(" channels (", StringComparison.Ordinal);
+        if (open > 0 && s.EndsWith(')') && int.TryParse(s.AsSpan(0, open), out int named)) (count, list) = (named, s[(open + 11)..^1]);
+        var parts = list.Split('+');
         var ids = Array.ConvertAll(parts, ChannelFromName);
         if (!ids.Contains(ChanNone))
         {
+            if (count >= 0 && count != ids.Length) return false;
             ulong mask = 0;
             bool ordered = true;
             int prev = -1;

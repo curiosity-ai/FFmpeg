@@ -1,4 +1,5 @@
 // Port of libavcodec/gsm_parser.c, amr_parser.c, cavs_parser.c, dvd_nav_parser.c and prores_parser.c, and the registration of this folder (LGPL-2.1-or-later).
+using FFmpeg.Codec.CPort;
 using System.Buffers.Binary;
 using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Codec.Parsers;
@@ -232,7 +233,8 @@ namespace FFmpeg.Codec
         static partial void ParseMisc()
         {
             ParserRegistry.Add(CodecId.Av1, () => new Av1Parser());
-            ParserRegistry.Add(CodecId.Apv, () => new ApvParser());
+            ParserRegistry.Add(CodecId.Lcevc, () => new LcevcParser());
+            ParserRegistry.Add(CodecId.Adpcm_adx, () => new AdxParser());
             ParserRegistry.Add(CodecId.Gsm, () => new GsmParser(false));
             ParserRegistry.Add(CodecId.Gsm_ms, () => new GsmParser(true));
             ParserRegistry.Add(CodecId.Amr_nb, () => new AmrParser(false));

@@ -52,6 +52,8 @@ internal sealed class IvfDemuxer : Demuxer
 
 internal sealed class IvfMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private uint _frames;
     private Vp9Superframe? _superframe;
 

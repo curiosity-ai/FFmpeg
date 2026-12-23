@@ -159,6 +159,9 @@ public abstract partial class Demuxer : IDisposable
 public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySpan<byte>, int>? Probe, Func<Demuxer> Create, bool NoFile = false,
     Func<ReadOnlySpan<byte>, string, int>? ProbeFile = null)
 {
+    /// <summary>AVERROR(EAGAIN) of a probe function: more data is needed.</summary>
+    internal const int Undecided = -11;
+
     public bool MatchesExtension(string path) =>
         Extensions.Length > 0 && Extensions.Split(',').Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
 }
@@ -238,7 +241,7 @@ public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCode
 {
     /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
     public bool GlobalHeader => Name is "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
-        or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "webm_chunk";
+        or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "hds" or "webm_chunk";
 }
 
 public static class FormatRegistry
@@ -337,14 +340,16 @@ public static class FormatRegistry
             var data = io.Peek(size);
             bool last = data.Length < size || size >= 1 << 20;
             DemuxerInfo? best = null;
+            bool undecided = false;
             bestScore = 0;
             foreach (var d in s_demuxers)
             {
                 int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
+                undecided |= score == DemuxerInfo.Undecided;
                 if (d.ProbeFile is null && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
             }
-            if (bestScore > (last ? 0 : 25)) return best;
+            if (bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
             if (last) return null;
         }
     }

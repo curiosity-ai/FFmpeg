@@ -555,7 +555,7 @@ internal sealed partial class MovMuxer
         bool ycbcr = id == CodecId.V210 || raw && par.PixelFormat is PixelFormat.Uyvy422 or PixelFormat.Yuyv422 or PixelFormat.Vyu444 or PixelFormat.Uyva or PixelFormat.V30xle;
         long pos = pb.Position;
         pb.WriteU32BE(0);
-        pb.WriteU32LE(t.Tag);
+        pb.WriteU32LE(_encrypt ? Fcc("encv") : t.Tag);
         pb.WriteU32BE(0);
         pb.WriteU32BE(1);
         pb.WriteU16BE((ushort)(ycbcr ? 2 : 0));
@@ -638,7 +638,22 @@ internal sealed partial class MovMuxer
                 }
                 break;
             }
-            case CodecId.Evc or CodecId.Lcevc or CodecId.Apv or CodecId.Avs3:
+            case CodecId.Evc:
+            {
+                long p = Begin(pb, "evcC");
+                Attempt(() => MoreVideo.EvcConfig.Write(pb, vos, t.Tag == Fcc("evc1")));
+                End(pb, p);
+                break;
+            }
+            case CodecId.Apv:
+            {
+                long p = Begin(pb, "apvC");
+                pb.WriteU32BE(0);
+                (t.Apv ?? new()).Write(pb);
+                End(pb, p);
+                break;
+            }
+            case CodecId.Lcevc or CodecId.Avs3:
                 throw FFmpegException.NotSupported($"{CodecDescriptors.GetName(id)} in MP4 is not implemented");
             case CodecId.Vp9: WriteVpcC(pb, t); break;
             case CodecId.Av1:
@@ -732,6 +747,7 @@ internal sealed partial class MovMuxer
             if ((top | bottom | left | right) != 0) WriteClap(pb, t, top, bottom, left, right);
         }
         else if (ycbcr) WriteClap(pb, t, 0, 0, 0, 0);
+        t.Encryption?.WriteSinf(pb, t.Tag, _encryptionKid);
         if (_writeBtrt != 0) WriteBtrt(pb, t);
         if (avid) pb.WriteU32BE(0);
         if (_mode == Mode.Avif)

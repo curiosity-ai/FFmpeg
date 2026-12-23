@@ -467,7 +467,7 @@ internal abstract partial class MpvDecoder
     // ---------------------------------------------------------------- loop filter
 
     /// <summary>ff_h263_loop_filter.</summary>
-    private void LoopFilter()
+    protected void LoopFilter()
     {
         var cur = CurPic!;
         int line = LineSize, uv = UvLineSize, xy = MbY * MbStride + MbX, stride = MbStride, dy = Dest0;
