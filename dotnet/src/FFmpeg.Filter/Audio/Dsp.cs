@@ -13,7 +13,7 @@ internal static class Dsp<T> where T : struct, IBinaryFloatingPointIeee754<T>
         : typeof(T) == typeof(float) ? Fma.MultiplyAdd(a.AsSingle(), b.AsSingle(), sum.AsSingle()).As<float, T>()
         : Fma.MultiplyAdd(a.AsDouble(), b.AsDouble(), sum.AsDouble()).As<double, T>();
 
-    /// <summary>scalarproduct_float and scalarproduct_double; the length is a multiple of 16.</summary>
+    /// <summary>scalarproduct_float and scalarproduct_double; the length is a multiple of 16, or of 4 for float.</summary>
     public static T Dot(ReadOnlySpan<T> a, ReadOnlySpan<T> b)
     {
         b = b[..a.Length];
@@ -50,7 +50,21 @@ internal static class Dsp<T> where T : struct, IBinaryFloatingPointIeee754<T>
             m1 = Mla(m1, Vector256.Create(a[w..]), Vector256.Create(b[w..]));
         }
         m0 += m1;
+        int rest = a.Length & 15;
+        a = a[^rest..];
+        b = b[^rest..];
+        if (a.Length >= 8 && b.Length >= 8)
+        {
+            m0 = Mla(m0, Vector256.Create(a), Vector256.Create(b));
+            a = a[8..];
+            b = b[8..];
+        }
         var x = m0.GetLower() + m0.GetUpper();
+        if (a.Length >= 4 && b.Length >= 4)
+        {
+            Vector128<T> p = Vector128.Create(a), q = Vector128.Create(b);
+            x = Fma.IsSupported ? Fma.MultiplyAdd(p.AsSingle(), q.AsSingle(), x.AsSingle()).As<float, T>() : x + p * q;
+        }
         return x[1] + x[3] + (x[0] + x[2]);
     }
 

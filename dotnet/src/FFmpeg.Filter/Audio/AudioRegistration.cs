@@ -36,6 +36,14 @@ public static partial class FilterRegistry
         Add("afwtdn", static () => new WaveletDenoiseFilter());
         Add("headphone", static () => new HeadphoneFilter());
         Add("surround", static () => new SurroundFilter());
+        Add("arnndn", static () => new RnnDenoiseFilter());
+        Add("aphasemeter", static () => new PhaseMeterFilter());
+        Add("afdelaysrc", static () => new FractionalDelaySource());
+        Add("hilbert", static () => new HilbertSource());
+        Add("sinc", static () => new SincSource());
+        Add("afirsrc", static () => new FirSource());
+        Add("afireqsrc", static () => new FirEqualizerSource());
+        Add("anoisesrc", static () => new NoiseSource());
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());

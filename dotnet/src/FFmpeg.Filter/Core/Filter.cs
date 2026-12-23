@@ -181,7 +181,12 @@ public abstract class Filter : IDisposable
     protected static long Rescale(long pts, Rational from, Rational to) => pts == FFConst.NoPts || from == to ? pts : MathUtil.RescaleQ(pts, from, to);
 
     /// <summary>ff_get_video_buffer.</summary>
-    protected Frame NewVideo(Link l) => NewVideo(l.PixelFormat, l.Width, l.Height);
+    protected Frame NewVideo(Link l)
+    {
+        var f = NewVideo(l.PixelFormat, l.Width, l.Height);
+        f.SampleAspectRatio = l.Sar;
+        return f;
+    }
     protected Frame NewVideo(PixelFormat fmt, int w, int h)
     {
         var f = Graph.NewFrame();

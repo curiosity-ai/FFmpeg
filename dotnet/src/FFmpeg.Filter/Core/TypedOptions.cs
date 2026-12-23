@@ -1,5 +1,6 @@
 // Port of the typed option handling of libavutil/opt.c for filters listed in FilterOptionTable (LGPL-2.1-or-later).
 using System.Globalization;
+using System.Text.RegularExpressions;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -21,7 +22,8 @@ internal sealed class OptionInfo(string[] names, char kind, bool runtime, string
         foreach (var line in table.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var f = line.Split('\t');
-            var consts = f[6].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(static c => c.LastIndexOf('=') is var e ? (c[..e], (int)long.Parse(c.AsSpan(e + 1), NumberStyles.Integer, CultureInfo.InvariantCulture)) : default);
+            // names may contain spaces: "a=1 b c=2 "
+            var consts = Regex.Matches(f[6], @"(\S.*?)=(-?\d+) ").Select(static m => (m.Groups[1].Value, (int)long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)));
             r.Add(new(f[0].Split('|'), f[1][0], f[2] == "R", f[3], double.Parse(f[4], CultureInfo.InvariantCulture), double.Parse(f[5], CultureInfo.InvariantCulture), [.. consts]));
         }
         return [.. r];
