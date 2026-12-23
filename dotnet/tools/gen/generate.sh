@@ -16,3 +16,4 @@ gen gen_ac3_tables Ac3/Ac3Tables.g.cs
 gen gen_opus_tables Opus/OpusTables.g.cs
 gen gen_vp8_tables Vpx/Vp8Tables.g.cs
 gen gen_vp9_tables Vpx/Vp9Tables.g.cs
+gen gen_vp3_tables Vpx/Vp3Tables.g.cs
