@@ -213,10 +213,10 @@ internal sealed class MpvOptions
         BStrategy = r.Int("b_strategy", 0, 0, 2);
         BSensitivity = r.Int("b_sensitivity", 40, 1);
         BrdScale = r.Int("brd_scale", 0, 0, 3);
-        MotionEst = r.Int("motion_est", 1, 0, 2, ("zero", 0), ("epzs", 1), ("xone", 2));
+        MotionEst = r.Int("motion_est", 1, 0, 3, ("zero", 0), ("epzs", 1), ("xone", 2), ("iter", 3));
         MePenaltyCompensation = r.Int("mepc", 256);
         MePre = r.Int("mepre", 0);
-        IntraPenalty = r.Int("intra_penalty", 0, 0, int.MaxValue / 2);
+        IntraPenalty = r.Int("intra_penalty", 0, 0);
         ScThreshold = r.Int("sc_threshold", 0);
         StatsIn = r.Str("stats_in");
     }

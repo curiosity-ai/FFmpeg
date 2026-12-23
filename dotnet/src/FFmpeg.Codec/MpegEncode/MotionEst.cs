@@ -83,6 +83,11 @@ internal sealed partial class MpvContext
     /// <summary>me.hpel_put[size][dxy]; the tables follow no_rounding.</summary>
     private void HpelPut(int size, int dxy, byte[] d, int dof, byte[] s, int so, int stride, int h)
     {
+        if (Snow)
+        {
+            SnowPut(size, (dxy & 1) << 1, dxy & 2, d, dof, s, so, stride, h);
+            return;
+        }
         if (size == 0)
         {
             if (NoRndHpel) HpelDsp.PutNoRnd16(d.AsSpan(dof), stride, s.AsSpan(so), stride, h, dxy);
@@ -104,7 +109,8 @@ internal sealed partial class MpvContext
 
     private void QpelPut(int size, int dxy, byte[] d, int dof, byte[] s, int so, int stride)
     {
-        if (NoRndHpel) QpelDsp.PutNoRnd(size == 0 ? 16 : 8, d.AsSpan(dof), stride, s.AsSpan(so), stride, dxy, _qpelTmp);
+        if (Snow) SnowPut(size, dxy & 3, dxy >> 2, d, dof, s, so, stride, 16 >> size);
+        else if (NoRndHpel) QpelDsp.PutNoRnd(size == 0 ? 16 : 8, d.AsSpan(dof), stride, s.AsSpan(so), stride, dxy, _qpelTmp);
         else QpelDsp.Put(size == 0 ? 16 : 8, d.AsSpan(dof), stride, s.AsSpan(so), stride, dxy, _qpelTmp);
     }
 
@@ -113,7 +119,7 @@ internal sealed partial class MpvContext
 
     private void InitRef(EncPic src, EncPic? r, EncPic? r2, int x, int y, int refIndex)
     {
-        int o = y * _stride + x, uv = (y * _uvStride + x) >> 1;
+        int o = y * _stride + x, uv = (y * _uvStride + x) >> (Snow ? ChromaXShift : 1);
         Set(_src, 0, src);
         if (r != null) Set(_ref, 0, r);
         if (refIndex != 0) Set(_ref, refIndex * 3, r2!);
@@ -211,7 +217,7 @@ internal sealed partial class MpvContext
             }
             else
             {
-                if (type == Cmp.Sad && !NoRndHpel && (flags & FlagChroma) == 0)
+                if (type == Cmp.Sad && !NoRndHpel && !Snow && (flags & FlagChroma) == 0)
                 {
                     // the same as interpolating into the scratch buffer first
                     return size == 0 ? MeCmp.Sad16Hpel(s0.B, s0.O, r0.B, ro, stride, h, dxy, false) : MeCmp.Sad8Hpel(s0.B, s0.O, r0.B, ro, stride, h, dxy, false);
@@ -1150,6 +1156,7 @@ internal sealed partial class MpvContext
             Cmp.W53 => 4 * lambda >> 7,
             Cmp.W97 or Cmp.Satd or Cmp.Dct264 => 2 * lambda >> 7,
             Cmp.Rd or Cmp.Psnr or Cmp.Sse or Cmp.Nsse => lambda2 >> 7,
+            Cmp.MedianSad when Snow => lambda >> 7,
             Cmp.Bit or Cmp.MedianSad => 1,
             _ => lambda >> 7,
         };

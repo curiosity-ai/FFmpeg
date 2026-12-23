@@ -219,7 +219,7 @@ internal abstract partial class MpvEnc : Encoder
     }
 
     /// <summary>ff_me_init.</summary>
-    private void InitMotionEstimation()
+    protected void InitMotionEstimation()
     {
         var s = Main;
         if (Math.Min(Opt.DiaSize, Opt.PreDiaSize) < -64) throw Invalid("ME_MAP size is too small for SAB diamond");
@@ -251,6 +251,7 @@ internal abstract partial class MpvEnc : Encoder
             Opt.GopSize = 600;
         }
         _gopSize = Opt.GopSize;
+        if (Opt.MotionEst > 2) throw Invalid("motion_est iter is an option of the snow encoder");
         if (Opt.MaxBFrames > MaxBFramesLimit) Opt.MaxBFrames = MaxBFramesLimit;
         else if (Opt.MaxBFrames < 0) throw Invalid("max b frames must be 0 or positive for mpegvideo based encoders");
         _maxBFrames = Opt.MaxBFrames;
@@ -573,7 +574,7 @@ internal abstract partial class MpvEnc : Encoder
         return EncodePictureCore(f, type, quality);
     }
 
-    private static void DrawEdges(byte[] b, int o, int stride, int w, int h, int pw, int ph, bool top)
+    protected static void DrawEdges(byte[] b, int o, int stride, int w, int h, int pw, int ph, bool top)
     {
         for (int y = 0; y < h; y++)
         {

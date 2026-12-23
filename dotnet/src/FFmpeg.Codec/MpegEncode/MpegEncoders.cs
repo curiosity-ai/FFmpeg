@@ -37,6 +37,7 @@ static partial class Registration
         CodecRegistry.Add(new EncoderInfo("ljpeg", CodecId.Ljpeg, static (p, t, o) => new LjpegEncoder(p, t, o), LjpegEncoder.Formats) { ColorRanges = any });
         CodecRegistry.Add(new EncoderInfo("dnxhd", CodecId.Dnxhd, static (p, t, o) => new DnxhdEncoder(p, t, o), [PixelFormat.Yuv422p, PixelFormat.Yuv422p10le, PixelFormat.Yuv444p10le, PixelFormat.Gbrp10le]) { ColorRanges = limited });
         CodecRegistry.Add(new DecoderInfo("snow", CodecId.Snow, static (p, o) => new Snow.SnowDecoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo("snow", CodecId.Snow, static (p, t, o) => new Snow.SnowEncoder(p, t, o), Snow.SnowEncoder.Formats) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("dvvideo", CodecId.Dvvideo, static (p, t, o) => new Dv.DvEncoder(p, t, o), [PixelFormat.Yuv411p, PixelFormat.Yuv422p, PixelFormat.Yuv420p]) { ColorRanges = limited, ChromaLocations = [3] });
     }
 }
