@@ -20,7 +20,7 @@ public static partial class FilterRegistry
 }
 
 /// <summary>Common to the scopes: whole planes, and text of 8x8 glyphs over them.</summary>
-public abstract class ScopeFilter : VideoFilter
+public abstract class VideoScopeFilter : VideoFilter
 {
     /// <summary>The samples of a plane from its first row on, and the distance of its rows in samples.</summary>
     private protected static Span<byte> Whole(Frame f, int plane) => f.Planes[plane].Buffer!.Span[f.Planes[plane].Offset..];
@@ -44,7 +44,7 @@ public abstract class ScopeFilter : VideoFilter
     }
 }
 
-public sealed class VectorscopeFilter : ScopeFilter
+public sealed class VectorscopeFilter : VideoScopeFilter
 {
     private int _mode, _x, _y, _pd, _size, _tmin, _tmax, _intensity, _envelope, _tint0, _tint1;
     private readonly int[] _bg = new int[4];
@@ -250,7 +250,7 @@ public sealed class VectorscopeFilter : ScopeFilter
                 for (int k = 0; k < s_names[i].Length; k++)
                     for (int r = 0; r < 8; r++)
                         for (int b = 0; b < 8; b++)
-                            if ((VgaFont.Cga8[s_names[i][k] * 8 + 7 - r] & 0x80 >> b) != 0) Blend<T>(s, (y + r) * stride + x + k * 8 + b, op, f, color[p], kind == 3);
+                            if ((VgaFont.Cga[s_names[i][k] * 8 + 7 - r] & 0x80 >> b) != 0) Blend<T>(s, (y + r) * stride + x + k * 8 + b, op, f, color[p], kind == 3);
             }
         }
     }

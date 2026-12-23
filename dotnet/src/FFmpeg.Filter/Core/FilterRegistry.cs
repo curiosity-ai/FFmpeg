@@ -5,7 +5,7 @@ namespace FFmpeg.Filter;
 /// <summary>Known filters: name, option specification (C order; first name is canonical) and constructor.</summary>
 public static partial class FilterRegistry
 {
-    private static readonly Dictionary<string, (string Spec, Func<Filter> Create)> s_filters = [];
+    private static readonly Dictionary<string, (string? Spec, Func<Filter> Create)> s_filters = [];
 
     static FilterRegistry()
     {
@@ -46,9 +46,8 @@ public static partial class FilterRegistry
 
     private static void Add(string name, string spec, Func<Filter> create) => s_filters.Add(name, (spec, create));
     /// <summary>A filter whose options, flags and formats are described by FilterTables.g.cs.</summary>
-    private static void Add(string name, Func<Filter> create) => s_filters.Add(name, (Table, create));
-    private const string Table = "\t";
-    private static FilterOptions NewOptions(string name, string spec) => spec == Table ? new(FilterSpec.Get(name)) : new(spec + " enable");
+    private static void Add(string name, Func<Filter> create) => s_filters.Add(name, (null, create));
+    private static FilterOptions NewOptions(string name, string? spec) => spec is null ? new(FilterSpec.Get(name)) : new(spec + " enable");
     public static IEnumerable<string> Names => s_filters.Keys;
 
     /// <summary>True when the filter has an option of that name.</summary>

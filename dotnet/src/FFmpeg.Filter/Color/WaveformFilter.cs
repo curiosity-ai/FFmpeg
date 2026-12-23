@@ -4,7 +4,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
 
-public sealed class WaveformFilter : ScopeFilter
+public sealed class WaveformFilter : VideoScopeFilter
 {
     private const int Lowpass = 0, Flat = 1, AFlat = 2, Chroma = 3, Color = 4, AColor = 5, XFlat = 6, YFlat = 7;
 
@@ -365,7 +365,7 @@ public sealed class WaveformFilter : ScopeFilter
             for (int k = 0; k < text.Length; k++)
                 for (int r = 0; r < 8; r++)
                 {
-                    int bits = VgaFont.Cga8[text[k] * 8 + r];
+                    int bits = VgaFont.Cga[text[k] * 8 + r];
                     for (int b = 0; b < 8; b++)
                     {
                         if ((bits & 0x80 >> b) == 0) continue;

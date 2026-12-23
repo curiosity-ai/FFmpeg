@@ -22,7 +22,7 @@ public static partial class FilterRegistry
 
     private static void RegisterDenoiseThird()
     {
-        Add("fftdnoiz", static () => new FftDenoiseFilter());
+        Add("fftdnoiz", static () => new FftDnoizFilter());
         Add("dctdnoiz", static () => new DctDenoiseFilter());
         Add("bm3d", static () => new Bm3dFilter());
         Add("spp", static () => new SppFilter());

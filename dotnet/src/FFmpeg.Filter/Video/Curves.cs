@@ -105,7 +105,7 @@ public sealed class CurvesFilter : Filter
         }
     }
 
-    private static ushort Clip(double v, int max) => (ushort)Math.Clamp(FilterUtil.ToInt(v), 0, max);
+    private static ushort Clip(double v, int max) => (ushort)Math.Clamp(CMath.ToInt(v), 0, max);
 
     private static void Natural(Span<ushort> y, (double X, double Y)[] p, int scale)
     {

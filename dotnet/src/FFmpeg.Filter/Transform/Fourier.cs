@@ -11,7 +11,7 @@ public static partial class FilterRegistry
         Add("convolve", static () => new ConvolveFilter(0));
         Add("deconvolve", static () => new ConvolveFilter(1));
         Add("xcorrelate", static () => new ConvolveFilter(2));
-        Add("fftfilt", static () => new FftFilterFilter());
+        Add("fftfilt", static () => new FftFiltFilter());
         RegisterTransformLast();
     }
 
@@ -248,7 +248,7 @@ public sealed class ConvolveFilter(int mode) : SyncFilter
     }
 }
 
-public sealed class FftFilterFilter : VideoFilter
+public sealed class FftFiltFilter : VideoFilter
 {
     private static readonly string[] s_names = ["X", "Y", "W", "H", "N", "WS", "HS"], s_weights = ["weight_Y", "weight_U", "weight_V"];
     private readonly Expr[] _exprs = new Expr[3];

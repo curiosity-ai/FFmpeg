@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
 
-public abstract class DataScope : ScopeFilter
+public abstract class DataScope : VideoScopeFilter
 {
     private protected DrawContext Draw = null!;
     private protected DrawContext.Color Picked = new();
@@ -21,7 +21,7 @@ public abstract class DataScope : ScopeFilter
     {
         for (int x = x0; text.Length > 0; text = text[1..])
         {
-            Draw.BlendMask(f, color, VgaFont.Cga8.Slice(text[0] * 8, 8), 1, 8, 8, 0, x, y0);
+            Draw.BlendMask(f, color, VgaFont.Cga.Slice(text[0] * 8, 8), 1, 8, 8, 0, x, y0);
             if (vertical) y0 += 8;
             else x += 8;
         }

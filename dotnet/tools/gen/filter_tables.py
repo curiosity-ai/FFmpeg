@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the C program that prints FilterTables.g.cs: options, flags and format lists of the video filters.
+"""Writes the C program that prints FilterTables.g.cs: options and flags of the filters, format lists of the video filters.
 
 usage: filter_tables.py ROOT > gen_filter_tables.c      (compiled and run by generate.sh)
 """
@@ -63,9 +63,8 @@ int main(void)
     printf("    public const string Filters = \"\"\"");
     while ((f = av_filter_iterate(&it))) {
         const FFFilter *ff = fffilter(f);
-        int video = ff->nb_inputs ? f->inputs[0].type == AVMEDIA_TYPE_VIDEO : ff->nb_outputs ? f->outputs[0].type == AVMEDIA_TYPE_VIDEO : 1;
         const AVClass *child; void *ci = NULL;
-        if (!video || !strcmp(f->name, "drawtext")) continue;
+        if (!strcmp(f->name, "drawtext")) continue;
         printf("\n%s\t", f->name);
         if (f->flags & AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC) printf("g");
         if (f->flags & AVFILTER_FLAG_SUPPORT_TIMELINE_INTERNAL) printf("i");

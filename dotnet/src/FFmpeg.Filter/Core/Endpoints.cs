@@ -75,9 +75,14 @@ public sealed class BufferSource : Filter
             if (r.ChromaLocation == 0) r.ChromaLocation = Out.ChromaLocation;
         }
         Send(0, r);
+        Graph.RunReady();
     }
 
-    public void Close(long pts = FFConst.NoPts) => SendEof(0, pts);
+    public void Close(long pts = FFConst.NoPts)
+    {
+        SendEof(0, pts);
+        Graph.RunReady();
+    }
     protected override void OnFrame(int pad, Frame f) => throw new InvalidOperationException();
     protected internal override bool Request() => false;
 }
@@ -124,17 +129,26 @@ public sealed class BufferSink : Filter
         return true;
     }
 
+    private bool Ask()
+    {
+        Graph.RunReady();
+        if (_queue.Count > 0 || Finished) return true;
+        bool any = base.Request();
+        Graph.RunReady();
+        return any || _queue.Count > 0 || Finished;
+    }
+
     /// <summary>Pulls until a frame is available; false when sources need input or everything ended.</summary>
     public bool Pull(Frame f)
     {
-        while (_queue.Count == 0 && !Finished) if (!base.Request()) break;
+        while (_queue.Count == 0 && !Finished) if (!Ask()) break;
         return TryReceive(f);
     }
 
     /// <summary>The next frame, which stays queued; null at the end.</summary>
     public Frame? Peek()
     {
-        while (_queue.Count == 0 && !Finished) if (!base.Request()) break;
+        while (_queue.Count == 0 && !Finished) if (!Ask()) break;
         return _queue.TryPeek(out var f) ? f : null;
     }
 

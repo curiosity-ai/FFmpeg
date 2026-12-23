@@ -175,10 +175,10 @@ public sealed class PadFilter : Filter
         v[12] = v[10] * v[11];
         v[13] = 1 << _draw.HSubMax;
         v[14] = 1 << _draw.VSubMax;
-        v[4] = v[5] = _w = ToInt(_we.Eval(v));
-        v[6] = v[7] = _h = ToInt(_he.Eval(v));
+        v[4] = v[5] = _w = CMath.ToInt(_we.Eval(v));
+        v[6] = v[7] = _h = CMath.ToInt(_he.Eval(v));
         if (_h == 0) v[6] = v[7] = _h = l.Height;
-        v[4] = v[5] = _w = ToInt(_we.Eval(v));
+        v[4] = v[5] = _w = CMath.ToInt(_we.Eval(v));
         if (_w == 0) v[4] = v[5] = _w = l.Width;
         if (_aspect.Num != 0 && _aspect.Den != 0)
         {
@@ -187,9 +187,9 @@ public sealed class PadFilter : Filter
             if (_h < MathUtil.Rescale(_w, a.Den, a.Num)) v[6] = v[7] = _h = (int)MathUtil.Rescale(_w, a.Den, a.Num);
             else v[4] = v[5] = _w = (int)MathUtil.Rescale(_h, a.Num, a.Den);
         }
-        v[8] = _x = ToInt(_xe.Eval(v));
-        v[9] = _y = ToInt(_ye.Eval(v));
-        v[8] = _x = ToInt(_xe.Eval(v));
+        v[8] = _x = CMath.ToInt(_xe.Eval(v));
+        v[9] = _y = CMath.ToInt(_ye.Eval(v));
+        v[8] = _x = CMath.ToInt(_xe.Eval(v));
         if (_x < 0 || (long)_x + l.Width > _w) _x = (int)(((long)_w - l.Width) / 2);
         if (_y < 0 || (long)_y + l.Height > _h) _y = (int)(((long)_h - l.Height) / 2);
         _w = _draw.RoundDown(false, _w);
@@ -203,8 +203,6 @@ public sealed class PadFilter : Filter
         if (_x < 0 || _y < 0 || _w <= 0 || _h <= 0 || (uint)_x + (uint)l.Width > _w || (uint)_y + (uint)l.Height > _h)
             throw FFmpegException.InvalidArgument($"pad: Input area {_x}:{_y}:{_x + l.Width}:{_y + l.Height} not within the padded area 0:0:{_w}:{_h} or zero-sized");
     }
-
-    private static int ToInt(double d) => double.IsNaN(d) || d is >= 2147483648.0 or < -2147483648.0 ? int.MinValue : (int)d;
 
     protected internal override void ConfigureOutput(Link l) => (l.Width, l.Height) = (_w, _h);
 
@@ -365,7 +363,6 @@ internal static class FilterUtil
     /// <summary>(int)x with the x86 result for values out of range.</summary>
     /// <summary>(int64_t)x with the x86 result for values out of range.</summary>
     public static long ToLong(double x) => x is >= -9223372036854775808.0 and < 9223372036854775808.0 ? (long)x : long.MinValue;
-    public static int ToInt(double x) => x is > -2147483649.0 and < 2147483648.0 ? (int)x : int.MinValue;
 
     public static void Lookup(Span<byte> r, byte[] table)
     {

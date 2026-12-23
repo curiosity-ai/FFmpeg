@@ -37,7 +37,7 @@ public sealed class BoxBlurFilter : Filter
         string luma = Options.Str("luma_radius");
         int Radius(string? e, int limit)
         {
-            int r = FilterUtil.ToInt(Expr.Evaluate(e ?? luma, s_vars, v));
+            int r = CMath.ToInt(Expr.Evaluate(e ?? luma, s_vars, v));
             return r >= 0 && 2L * r < limit ? r : throw FFmpegException.InvalidArgument($"{Name}: invalid radius value {r}, must be >= 0 and < {limit / 2}");
         }
         int Power(string o) => Options.Int(o, -1) is var p && p < 0 ? power : p;

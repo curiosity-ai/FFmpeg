@@ -39,7 +39,17 @@ public sealed class VolumeFilter : Filter
         int gain = Options.Int("replaygain", 0, 3, ("drop", 0), ("ignore", 1), ("track", 2), ("album", 3));
         if (gain > 1) throw FFmpegException.NotSupported("volume: applying replaygain is not implemented");
         _ignoreGain = gain == 1;
-        _expr = Expr.Parse(Options.Str("volume"), ["n", "nb_channels", "nb_consumed_samples", "nb_samples", "pts", "sample_rate", "startpts", "startt", "t", "tb", "volume"]);
+        SetExpression(Options.Str("volume"));
+    }
+
+    private void SetExpression(string s) => _expr = Expr.Parse(s, ["n", "nb_channels", "nb_consumed_samples", "nb_samples", "pts", "sample_rate", "startpts", "startt", "t", "tb", "volume"]);
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd != "volume") return false;
+        SetExpression(arg);
+        if (!_perFrame) SetVolume();
+        return true;
     }
 
     protected internal override void QueryFormats() => SetSampleFormats(_precision switch
@@ -66,7 +76,7 @@ public sealed class VolumeFilter : Filter
         }
         _v[VVolume] = _volume;
         if (_precision != Precision.Fixed) return;
-        _fixed = FilterUtil.ToInt(_volume * 256 + 0.5);
+        _fixed = CMath.ToInt(_volume * 256 + 0.5);
         _volume = _fixed / 256.0;
     }
 
@@ -142,6 +152,15 @@ public sealed class AFadeFilter : Filter
         _silence = Options.Double("silence", 0, 1);
         _unity = Options.Double("unity", 0, 1);
         if (_start < 0 || _count < 1 || long.MaxValue - _count < _start || Options.Duration("start_time", 0) < 0 || Options.Duration("duration", 0) < 0) throw FFmpegException.InvalidArgument("afade: invalid range");
+    }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd == "enable" || !Options.IsKnown(cmd)) return false;
+        Options.Set(Name, cmd, arg);
+        Init();
+        ConfigureOutput(Out);
+        return true;
     }
 
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.S16, SampleFormat.S16P, SampleFormat.S32, SampleFormat.S32P, SampleFormat.Flt, SampleFormat.FltP, SampleFormat.Dbl, SampleFormat.DblP);

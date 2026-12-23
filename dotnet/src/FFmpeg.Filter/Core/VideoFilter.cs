@@ -65,7 +65,6 @@ public abstract class VideoFilter : Filter
     /// <summary>printf("%f").</summary>
     protected static string CFloat(double v, int digits = 6) => double.IsNaN(v) ? double.IsNegative(v) ? "-nan" : "nan" : double.IsInfinity(v) ? v < 0 ? "-inf" : "inf" : v.ToString("F" + digits, CultureInfo.InvariantCulture);
     protected static bool WantInfo => Log.IsEnabled(LogLevel.Info);
-    protected void Info(string s) => Log.Write(LogLevel.Info, $"[{Instance}] {s}");
 
     /// <summary>av_ts2timestr.</summary>
     protected static string TimeString(long ts, Rational tb)

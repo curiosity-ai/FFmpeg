@@ -5,7 +5,7 @@ using FFmpeg.Util.Tx;
 
 namespace FFmpeg.Filter;
 
-public sealed class FftDenoiseFilter : VideoFilter
+public sealed class FftDnoizFilter : VideoFilter
 {
     private int _b, _o, _prevCount, _nextCount;
     private Fft _fft = null!, _ifft = null!;

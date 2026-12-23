@@ -75,8 +75,18 @@ public sealed class ConcatFilter : Filter
         }
     }
 
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd != "next") return false;
+        if (_current + _outputs >= _in.Length) throw FFmpegException.InvalidArgument("There is no next segment");
+        NextSegment();
+        Activate();
+        return true;
+    }
+
     protected override void OnFrame(int pad, Frame f)
     {
+        if (pad < _current) { Graph.Recycle(f); return; }
         if (pad / _outputs * _outputs == _current && !_running && _in[pad].Queue is not { Count: > 0 }) Push(pad, f);
         else
         {

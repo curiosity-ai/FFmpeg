@@ -108,6 +108,16 @@ public sealed partial class FilterOptions
     /// <summary>The option may be changed while the filter runs.</summary>
     public bool IsRuntime(string name) => _alias.TryGetValue(name, out var n) && _defs.TryGetValue(n, out var o) && o.Runtime;
 
+    /// <summary>ff_filter_process_command: sets an option that may change at run time.</summary>
+    internal bool SetRuntime(string filter, string key, string value)
+    {
+        if (!IsRuntime(key)) return false;
+        Set(filter, key, value);
+        return true;
+    }
+
+    public void SetValue(string name, double v) => _numbers[name] = v;
+
     /// <summary>av_opt_set for an option of the table: checks and converts the value at once.</summary>
     private void Convert(string name, string value)
     {

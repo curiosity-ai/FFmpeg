@@ -32,6 +32,23 @@ public sealed class AMixFilter : Filter
         _transition = (float)Options.Double("dropout_transition", 0, int.MaxValue);
         _normalize = Options.Bool("normalize");
         _weights = new float[_count];
+        ParseWeights();
+    }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("weights" or "normalize")) return false;
+        Options.Set(Name, cmd, arg);
+        _normalize = Options.Bool("normalize");
+        ParseWeights();
+        for (int i = 0; i < _count; i++) _norm[i] = _weightSum / MathF.Abs(_weights[i]);
+        CalculateScales(0);
+        return true;
+    }
+
+    private void ParseWeights()
+    {
+        _weightSum = 0;
         ReadOnlySpan<char> s = Options.Get("weights") ?? "1 1";
         float last = 1;
         int i = 0;

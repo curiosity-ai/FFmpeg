@@ -17,7 +17,7 @@ public static partial class FilterRegistry
         Add("maskedthreshold", static () => new MaskedThresholdFilter());
         Add("maskedmerge", static () => new MaskedMergeFilter());
         Add("threshold", static () => new ThresholdFilter());
-        Add("multiply", static () => new MultiplyFilter());
+        Add("multiply", static () => new VideoMultiplyFilter());
         Add("limitdiff", static () => new LimitDiffFilter());
         Add("midequalizer", static () => new MidEqualizerFilter());
         RegisterMultiFrame();
@@ -202,7 +202,7 @@ public sealed class ThresholdFilter : RowSyncFilter
     }
 }
 
-public sealed class MultiplyFilter : RowSyncFilter
+public sealed class VideoMultiplyFilter : RowSyncFilter
 {
     protected override int CopyFrom => 1;
 

@@ -28,7 +28,7 @@ internal readonly struct SampleS32 : ISample
 {
     public static int Size => 4;
     public static double Load(ReadOnlySpan<byte> s) => BinaryPrimitives.ReadInt32LittleEndian(s);
-    public static void Store(Span<byte> d, double v) => BinaryPrimitives.WriteInt32LittleEndian(d, FilterUtil.ToInt(v));
+    public static void Store(Span<byte> d, double v) => BinaryPrimitives.WriteInt32LittleEndian(d, CMath.ToInt(v));
 }
 
 internal readonly struct SampleFlt : ISample

@@ -60,7 +60,7 @@ public sealed class RotateFilter : Filter
         _v[4] = _v[5] = width.Eval(_v);
         _v[6] = _v[7] = Size(Parse("out_h").Eval(_v));
         _v[4] = _v[5] = Size(width.Eval(_v));
-        (o.Width, o.Height) = (FilterUtil.ToInt(_v[4] + 0.5), FilterUtil.ToInt(_v[6] + 0.5));
+        (o.Width, o.Height) = (CMath.ToInt(_v[4] + 0.5), CMath.ToInt(_v[6] + 0.5));
 
         static double Size(double v) => double.IsFinite(v) && v > 0 ? v : throw FFmpegException.InvalidArgument($"rotate: non-positive or indefinite output size {v}");
     }
@@ -89,7 +89,7 @@ public sealed class RotateFilter : Filter
         _v[10] = In.FrameCount;
         _v[11] = f.Pts == FFConst.NoPts ? double.NaN : f.Pts * In.TimeBase.ToDouble();
         double angle = _angle.Eval(_v);
-        int a = FilterUtil.ToInt(angle * 65536 * 16), s = IntSin(a), c = IntSin((long)unchecked(a + IntPi / 2));
+        int a = CMath.ToInt(angle * 65536 * 16), s = IntSin(a), c = IntSin((long)unchecked(a + IntPi / 2));
         if (_color is not null) _draw.Fill(d, _color, 0, 0, Out.Width, Out.Height);
         bool wide = In.Desc.Comp[0].Depth > 8;
         for (int p = 0; p < _draw.Planes; p++)

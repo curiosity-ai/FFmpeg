@@ -242,7 +242,7 @@ public sealed class MandelbrotSource : ComputedSource
                 case 3:
                     zr /= _bailout;
                     zi /= _bailout;
-                    c = (uint)((FilterUtil.ToInt(zr * 128 + 128) & 0xFF) * 256 + (FilterUtil.ToInt(zi * 128 + 128) & 0xFF));
+                    c = (uint)((CMath.ToInt(zr * 128 + 128) & 0xFF) * 256 + (CMath.ToInt(zi * 128 + 128) & 0xFF));
                     break;
             }
             break;
@@ -682,7 +682,7 @@ public sealed class PerlinSource : ComputedSource
 
     private static double Noise(ReadOnlySpan<byte> p, double x, double y, double z)
     {
-        int ix = FilterUtil.ToInt(x), iy = FilterUtil.ToInt(y), iz = FilterUtil.ToInt(z), xi = ix & 255, yi = iy & 255, zi = iz & 255;
+        int ix = CMath.ToInt(x), iy = CMath.ToInt(y), iz = CMath.ToInt(z), xi = ix & 255, yi = iy & 255, zi = iz & 255;
         double xf = x - ix, yf = y - iy, zf = z - iz, u = Fade(xf), v = Fade(yf), w = Fade(zf);
         p = p[..512];
         int a = p[xi], b = p[xi + 1], aa = p[a + yi], ab = p[a + yi + 1], ba = p[b + yi], bb = p[b + yi + 1];
@@ -711,7 +711,7 @@ public sealed class PerlinSource : ComputedSource
                     amplitude *= persistence;
                     frequency *= 2;
                 }
-                d[j] = (byte)FilterUtil.ToInt(total / max * 255);
+                d[j] = (byte)CMath.ToInt(total / max * 255);
             }
         }
     }

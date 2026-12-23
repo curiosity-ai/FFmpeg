@@ -16,7 +16,11 @@ internal sealed class LavfiDemuxer : Demuxer
     static LavfiDemuxer() => FormatRegistry.Add(new DemuxerInfo("lavfi", "", null, static () => new LavfiDemuxer(), NoFile: true));
 
     /// <summary>Makes the format known (once).</summary>
-    public static void Register() => FilterGraph.ImageLoader = ImageFile.Load;
+    public static void Register()
+    {
+        FilterGraph.ImageLoader = ImageFile.Load;
+        MovieReader.Register();
+    }
 
     public override void ReadHeader()
     {

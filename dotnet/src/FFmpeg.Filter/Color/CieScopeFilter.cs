@@ -3,7 +3,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
 
-public sealed class CieScopeFilter : ScopeFilter
+public sealed class CieScopeFilter : VideoScopeFilter
 {
     private static ReadOnlySpan<float> Spectrum =>
     [

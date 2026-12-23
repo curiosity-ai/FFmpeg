@@ -26,7 +26,29 @@ public sealed class ValueSet<T> where T : IEquatable<T>
     public List<T>? Items { get => Root._items; set => Root._items = value; }
     public bool IsSingle => Items is { Count: 1 };
 
-    public static bool Intersects(ValueSet<T> a, ValueSet<T> b) => a.Items is not { } x || b.Items is not { } y || x.Exists(y.Contains);
+    public static bool Intersects(ValueSet<T> a, ValueSet<T> b) => a.Items is not { } x || b.Items is not { } y || Common(x, y).Count > 0;
+
+    /// <summary>The values in both lists. A channel count without layout also stands for all layouts with that many channels.</summary>
+    private static List<T> Common(List<T> a, List<T> b)
+    {
+        if (a is not List<ChannelLayout> x || b is not List<ChannelLayout> y || !x.Exists(static l => !Known(l)) && !y.Exists(static l => !Known(l))) return a.FindAll(b.Contains);
+        List<ChannelLayout> r = x.FindAll(l => Known(l) && y.Contains(l));
+        r.AddRange(x.FindAll(l => Known(l) && y.Contains(ChannelLayout.Unspecified(l.Channels))));
+        r.AddRange(y.FindAll(l => Known(l) && x.Contains(ChannelLayout.Unspecified(l.Channels))));
+        r.AddRange(x.FindAll(l => !Known(l) && y.Contains(l)));
+        return (List<T>)(object)r;
+
+        static bool Known(ChannelLayout l) => l.Order != ChannelOrder.Unspecified;
+    }
+
+    /// <summary>
+    /// can_merge_channel_layouts and can_merge_samplerates of C already merge when one side accepts everything, so the two sides stay
+    /// connected even when a converter is inserted between them.
+    /// </summary>
+    public static void MergeOpen(ValueSet<T> a, ValueSet<T> b)
+    {
+        if (a.Items is null || b.Items is null) Merge(a, b);
+    }
 
     /// <summary>Intersects and unifies both sets (order of <paramref name="a"/>); false leaves them unchanged.</summary>
     public static bool Merge(ValueSet<T> a, ValueSet<T> b)
@@ -34,7 +56,7 @@ public sealed class ValueSet<T> where T : IEquatable<T>
         (a, b) = (a.Root, b.Root);
         if (a == b) return true;
         if (!Intersects(a, b)) return false;
-        a._items = a._items is null ? b._items : b._items is null ? a._items : a._items.FindAll(b._items.Contains);
+        a._items = a._items is null ? b._items : b._items is null ? a._items : Common(a._items, b._items);
         b._parent = a;
         b._items = null;
         return true;

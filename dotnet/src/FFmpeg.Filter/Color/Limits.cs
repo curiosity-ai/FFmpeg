@@ -10,7 +10,7 @@ public static partial class FilterRegistry
 {
     static partial void RegisterSpectra()
     {
-        Add("limiter", static () => new LimiterFilter());
+        Add("limiter", static () => new VideoLimiterFilter());
         Add("lagfun", static () => new LagFunFilter());
         Add("maskfun", static () => new MaskFunFilter());
         Add("tmidequalizer", static () => new TMidEqualizerFilter());
@@ -20,7 +20,7 @@ public static partial class FilterRegistry
     static partial void RegisterColorEnd();
 }
 
-public sealed class LimiterFilter : VideoFilter
+public sealed class VideoLimiterFilter : VideoFilter
 {
     protected override void OnFrame(int pad, Frame f)
     {

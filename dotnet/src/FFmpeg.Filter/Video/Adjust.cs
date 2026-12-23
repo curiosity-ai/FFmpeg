@@ -159,12 +159,12 @@ public sealed class HueFilter : Filter
         _v[0] = In.FrameCount;
         (_v[1], _v[3]) = f.Pts == FFConst.NoPts ? (double.NaN, double.NaN) : (f.Pts, f.Pts * In.TimeBase.ToDouble());
         float sat = (float)_sat.Eval(_v), bri = (float)_bri.Eval(_v), hue = 0;
-        if (sat is < -10 or > 10) sat = Math.Clamp(FilterUtil.ToInt(sat), -10, 10);
+        if (sat is < -10 or > 10) sat = Math.Clamp(CMath.ToInt(sat), -10, 10);
         if (bri < -10) bri = -10;
         if (bri > 10) bri = 10;
         if (_deg is not null) hue = (float)((float)_deg.Eval(_v) * Math.PI / 180);
         else if (_rad is not null) hue = (float)_rad.Eval(_v);
-        int sin = FilterUtil.ToInt(Math.Round(Math.Sin(hue) * (1 << 16) * sat)), cos = FilterUtil.ToInt(Math.Round(Math.Cos(hue) * (1 << 16) * sat));
+        int sin = CMath.ToInt(Math.Round(Math.Sin(hue) * (1 << 16) * sat)), cos = CMath.ToInt(Math.Round(Math.Cos(hue) * (1 << 16) * sat));
         var d = In.Desc;
         bool wide = d.Comp[0].Depth > 8;
         int w = MathUtil.CeilRShift(In.Width, d.Log2ChromaW), h = MathUtil.CeilRShift(In.Height, d.Log2ChromaH);
@@ -183,12 +183,12 @@ public sealed class HueFilter : Filter
             if (wide)
             {
                 _lut16 ??= new ushort[65536];
-                for (int i = 0; i < 65536; i++) _lut16[i] = (ushort)Math.Clamp(FilterUtil.ToInt(i + b * 102.4), 0, 1023);
+                for (int i = 0; i < 65536; i++) _lut16[i] = (ushort)Math.Clamp(CMath.ToInt(i + b * 102.4), 0, 1023);
             }
             else
             {
                 _lut ??= new byte[256];
-                for (int i = 0; i < 256; i++) _lut[i] = MathUtil.ClipUInt8(FilterUtil.ToInt(i + b * 25.5));
+                for (int i = 0; i < 256; i++) _lut[i] = MathUtil.ClipUInt8(CMath.ToInt(i + b * 25.5));
             }
         }
         for (int y = 0; y < f.Height; y++)
@@ -300,7 +300,7 @@ public sealed class LutFilter(int kind) : Filter
         {
             int min = studio && c < 3 ? 16 << (depth - 8) : 0, max = studio && c < 3 ? (c == 0 ? 235 : 240) << (depth - 8) : alphaMax;
             (_v[3], _v[4]) = (max, min);
-            var e = Expr.Parse(Options.Str(s_names[c]), s_vars, [("clip", x => Math.Clamp(FilterUtil.ToInt(x), min, max)), ("gammaval", Gamma), ("gammaval709", Gamma709)]);
+            var e = Expr.Parse(Options.Str(s_names[c]), s_vars, [("clip", x => Math.Clamp(CMath.ToInt(x), min, max)), ("gammaval", Gamma), ("gammaval709", Gamma709)]);
             if (wide) _lut16[c] ??= new ushort[65536];
             else _lut[c] ??= new byte[256];
             for (int i = 0; i < (wide ? 65536 : 256); i++)
@@ -308,7 +308,7 @@ public sealed class LutFilter(int kind) : Filter
                 (_v[2], _v[6], _v[5]) = (i, Math.Clamp(i, min, max), Math.Clamp(min + max - i, min, max));
                 double r = e.Eval(_v);
                 if (double.IsNaN(r)) throw FFmpegException.InvalidArgument($"{Name}: Error when evaluating the expression for the value {i} for component {c}");
-                int q = Math.Clamp(FilterUtil.ToInt(r), 0, alphaMax);
+                int q = Math.Clamp(CMath.ToInt(r), 0, alphaMax);
                 if (wide) _lut16[c][i] = (ushort)q;
                 else _lut[c][i] = (byte)q;
             }

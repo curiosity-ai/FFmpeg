@@ -43,7 +43,7 @@ public class VideoFilterTests
             else if (l.StartsWith("~ ")) Near(l[2..], 0.2);
             else if (l.StartsWith("~20 ")) Near(l[4..], 20);
             else if (l.StartsWith("s ")) Stats(l[2..]);
-            else if (l.StartsWith("0 ")) ReferenceAsserts.AssertSame(l.StartsWith("0 odd ") ? Odd : Video, "-sws_flags +accurate_rnd+bitexact " + Encode(l[(l.StartsWith("0 odd ") ? 6 : 2)..]) + " -f framecrc", "-cpuflags 0");
+            else if (l.StartsWith("0 ")) Reference.AssertSame(l.StartsWith("0 odd ") ? Odd : Video, "-sws_flags +accurate_rnd+bitexact " + Encode(l[(l.StartsWith("0 odd ") ? 6 : 2)..]) + " -f framecrc", "-cpuflags 0");
             else if (l.StartsWith("odd ")) Same(Odd, Encode(l[4..]));
             else if (l.StartsWith("flt ")) Same(Float, Encode(l[4..]));
             else if (l.StartsWith("gfl ")) Same(GrayFloat, Encode(l[4..]));
