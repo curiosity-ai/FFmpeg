@@ -12,6 +12,8 @@ namespace FFmpeg.Tool;
 /// ffmpeg-net sweep: compares demuxing, decoding and remuxing of FATE samples with the reference binary (tools/fate-sweep.sh).
 /// The port runs in process, so a thousand samples do not cost a thousand JIT warm-ups; results of the reference are cached.
 /// A difference that a line of the gap file explains is reported as GAP, everything else as DIFF.
+/// libavformat decodes the first frames to find stream parameters, so a decoder that is not ported also changes what is demuxed and
+/// muxed. That is only accepted as a gap when the output is identical to that of the reference running without the same decoders.
 /// </summary>
 internal sealed class Sweep
 {
@@ -93,7 +95,7 @@ internal sealed class Sweep
         string path = Path.Combine(_fate, sample);
         var results = new List<Result>();
         if (!File.Exists(path)) return [new("fetch", Status.Diff, "sample missing")];
-        if (_checks.Contains("demux")) results.Add(Explain(sample, CompareText(path, "demux", ["-map", "0", "-c", "copy", "-f", "framecrc"], ["-copy_unknown"])));
+        if (_checks.Contains("demux")) results.Add(Explain(sample, CompareText(path, "demux", s_demux, s_demuxExtra)));
         if (_checks.Contains("decode")) results.Add(Explain(sample, CompareDecoded(path)));
         if (_checks.Contains("remux"))
             foreach (string fmt in RemuxFormats(sample)) results.Add(Explain(sample, CompareFile(path, fmt)));
@@ -143,13 +145,40 @@ internal sealed class Sweep
 
     private sealed record Output(int Exit, string Error, string File);
 
+    private static readonly string[] s_demux = ["-map", "0", "-c", "copy", "-f", "framecrc"], s_demuxExtra = ["-copy_unknown"];
     private static readonly string[] s_refIn = ["-v", "error", "-nostdin", "-copyts", "-threads", "1", "-noautorotate", "-bitexact", "-i"],
         s_refOut = ["-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact"];
 
-    private Output RunReference(string path, string[] args, string file, params string[] extra)
+    private string[]? _whitelist;
+
+    /// <summary>-codec_whitelist with all decoders of the reference except those of the codecs that are not ported.</summary>
+    private string[] PortedDecoders()
+    {
+        if (_whitelist is not null) return _whitelist;
+        var psi = new ProcessStartInfo(_ref) { RedirectStandardOutput = true };
+        foreach (var x in (string[])["-v", "quiet", "-decoders"]) psi.ArgumentList.Add(x);
+        using var p = Process.Start(psi)!;
+        var names = new List<string>();
+        foreach (var line in p.StandardOutput.ReadToEnd().Split('\n').SkipWhile(static l => !l.Contains("------")).Skip(1))
+        {
+            var f = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (f.Length < 2) continue;
+            int at = line.IndexOf("(codec ", StringComparison.Ordinal);
+            string codec = at < 0 ? f[1] : line[(at + 7)..line.IndexOf(')', at)];
+            if (!_missingCodecs.ContainsKey(codec)) names.Add(f[1]);
+        }
+        p.WaitForExit();
+        return _whitelist = ["-codec_whitelist", string.Join(',', names)];
+    }
+
+    /// <summary>The codecs of a sample whose decoders are not ported, or "".</summary>
+    private string MissingDecoders(string path) => string.Join(", ", ReferenceText(path, s_demux, s_demuxExtra).Text.Split('\n')
+        .Where(static l => l.StartsWith("#codec_id ", StringComparison.Ordinal)).Select(static l => l[(l.IndexOf(": ", StringComparison.Ordinal) + 2)..]).Where(_missingCodecs.ContainsKey).Distinct());
+
+    private Output RunReference(string path, string[] args, string file, string[]? extra = null, bool portedOnly = false)
     {
         var psi = new ProcessStartInfo(_ref) { RedirectStandardError = true };
-        foreach (var x in (string[])[.. s_refIn, path, .. s_refOut, .. extra, .. args, "-y", file]) psi.ArgumentList.Add(x);
+        foreach (var x in (string[])[.. portedOnly ? PortedDecoders() : [], .. s_refIn, path, .. s_refOut, .. extra ?? [], .. args, "-y", file]) psi.ArgumentList.Add(x);
         using var p = Process.Start(psi)!;
         var err = p.StandardError.ReadToEndAsync();
         if (!p.WaitForExit(TimeoutMs)) p.Kill();
@@ -192,12 +221,12 @@ internal sealed class Sweep
         return text;
     }
 
-    private (int Exit, string Text) ReferenceText(string path, string[] args, string[] extra)
+    private (int Exit, string Text) ReferenceText(string path, string[] args, string[] extra, bool portedOnly = false)
     {
-        string s = CachedReference(path, string.Join(' ', extra) + "|" + string.Join(' ', args), () =>
+        string s = CachedReference(path, (portedOnly ? PortedDecoders()[1] : "") + string.Join(' ', extra) + "|" + string.Join(' ', args), () =>
         {
             string tmp = TempFile("ref");
-            var r = RunReference(path, args, tmp, extra);
+            var r = RunReference(path, args, tmp, extra, portedOnly);
             string text = r.Exit + "\n" + ReadAndDelete(tmp);
             return text;
         });
@@ -234,8 +263,12 @@ internal sealed class Sweep
         var net = RunPort(path, args, tmp);
         string n = ReadAndDelete(tmp);
         bool refOk = r.AsSpan().ContainsAny('\n', '#');
-        if (Failure(check, net, refOk) is { } f) return f;
-        return r == n ? new(check, Status.Ok, "") : Different(check, r, n);
+        var failure = Failure(check, net, refOk);
+        if (failure is { Status: not Status.Diff }) return failure;
+        if (failure is null && r == n) return new(check, Status.Ok, "");
+        if (net.Exit >= 0 && MissingDecoders(path) is { Length: > 0 } missing && ReferenceText(path, args, extra, true) is var (exit, text) &&
+            (net.Exit == 0 ? text == n : exit != 0)) return new(check, Status.Gap, $"as C without the decoder of {missing}");
+        return failure ?? Different(check, r, n);
     }
 
     private static Result Different(string check, string r, string n)
@@ -267,14 +300,19 @@ internal sealed class Sweep
         var audio = new HashSet<string>();
         foreach (var line in r.Split('\n')) if (line.StartsWith("#media_type ", StringComparison.Ordinal) && line.EndsWith(": audio", StringComparison.Ordinal)) audio.Add(line[12..^7]);
         if (audio.Count == 0 || Mask(r) != Mask(n) && !(Regroup(Mask(r)) is var (mr, one) && one && mr == Regroup(Mask(n)).Item1)) return Different(check, r, n);
-        string[] fargs = ["-map", "0:a:0", "-c:a", "pcm_f32le", "-f", "f32le"];
         string rf = TempFile("ref"), nf = TempFile("net");
         try
         {
-            RunReference(path, fargs, rf);
-            net = RunPort(path, fargs, nf);
-            if (Failure(check, net, true) is { } e) return e;
-            var (max, snr) = CompareFloat(rf, nf);
+            double max = 0, snr = double.PositiveInfinity;
+            for (int i = 0; i < audio.Count; i++)
+            {
+                string[] fargs = ["-map", $"0:a:{i}", "-c:a", "pcm_f32le", "-f", "f32le"];
+                RunReference(path, fargs, rf);
+                net = RunPort(path, fargs, nf);
+                if (Failure(check, net, true) is { } e) return e;
+                var (m, q) = CompareFloat(rf, nf);
+                (max, snr) = (Math.Max(max, m), Math.Min(snr, q));
+            }
             string note = $"snr {snr:0} dB, max {max:0.0e+0}";
             // a stream whose integer output differs although the float output is the same is worth a look, too
             return new(check, snr >= 90 && max <= 1.0 / 16384 ? Status.Ok : Status.Diff, note);
@@ -314,25 +352,32 @@ internal sealed class Sweep
     {
         string check = "remux." + format;
         string[] args = ["-c", "copy", "-f", format];
-        string r = CachedReference(path, string.Join(' ', args), () =>
-        {
-            string tmp = TempFile("ref");
-            var o = RunReference(path, args, tmp);
-            string s = o.Exit != 0 ? "failed: " + o.Error : HashFile(tmp);
-            File.Delete(tmp);
-            return s;
-        });
+        string r = Reference(false);
         string file = TempFile("net");
         try
         {
             var net = RunPort(path, args, file);
             bool refOk = !r.StartsWith("failed", StringComparison.Ordinal);
-            if (Failure(check, net, refOk) is { } f) return f;
+            var failure = Failure(check, net, refOk);
+            if (failure is { Status: not Status.Diff }) return failure;
+            string n = net.Exit == 0 ? HashFile(file) : "failed";
+            if (r == n) return new(check, Status.Ok, "");
+            if (net.Exit >= 0 && MissingDecoders(path) is { Length: > 0 } missing && Reference(true) is var w && (n == "failed" ? w.StartsWith(n, StringComparison.Ordinal) : w == n))
+                return new(check, Status.Gap, $"as C without the decoder of {missing}");
+            if (failure is not null) return failure;
             if (!refOk) return new(check, Status.Diff, "only C refuses this", r);
-            string n = HashFile(file);
-            return r == n ? new(check, Status.Ok, "") : new(check, Status.Diff, $"C {r.Split(' ')[0]} bytes, here {n.Split(' ')[0]}");
+            return new(check, Status.Diff, $"C {r.Split(' ')[0]} bytes, here {n.Split(' ')[0]}");
         }
         finally { File.Delete(file); }
+
+        string Reference(bool portedOnly) => CachedReference(path, (portedOnly ? PortedDecoders()[1] : "") + string.Join(' ', args), () =>
+        {
+            string tmp = TempFile("ref");
+            var o = RunReference(path, args, tmp, null, portedOnly);
+            string s = o.Exit != 0 ? "failed: " + o.Error : HashFile(tmp);
+            File.Delete(tmp);
+            return s;
+        });
     }
 
     private static string HashFile(string file)

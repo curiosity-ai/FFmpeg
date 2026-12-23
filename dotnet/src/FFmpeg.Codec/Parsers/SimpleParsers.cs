@@ -166,12 +166,6 @@ namespace FFmpeg.Codec.Parsers
     /// <summary>Only looks at complete frames.</summary>
     internal sealed class ProResParser : Parser
     {
-        private uint _tag;
-
-        public ProResParser() => (PictureType, IsKey) = (PictureType.I, null);
-
-        public override void Configure(CodecParameters par) => _tag = par.CodecTag;
-
         public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
         {
             frame = input;
@@ -187,27 +181,7 @@ namespace FFmpeg.Codec.Parsers
             (Par.Width, Par.Height) = (BinaryPrimitives.ReadUInt16BigEndian(d[16..]), BinaryPrimitives.ReadUInt16BigEndian(d[18..]));
             int flags = d[20];
             Par.FieldOrder = (flags >> 2 & 3) switch { 0 => FieldOrder.Progressive, 1 => FieldOrder.TT, 2 => FieldOrder.BB, _ => Par.FieldOrder };
-            int depth = _tag switch
-            {
-                0x6F637061 or 0x73637061 or 0x6E637061 or 0x68637061 => 10, // apco, apcs, apcn, apch
-                0x68347061 or 0x78347061 => 12, // ap4h, ap4x
-                _ => 0,
-            };
-            if (depth == 0 || flags >> 6 < 2) return;
-            int alpha = d[25] & 15;
-            if (alpha > 2) return;
-            bool full = flags >> 6 == 3;
-            Par.PixelFormat = (depth, full, alpha > 0) switch
-            {
-                (10, false, false) => PixelFormat.Yuv422p10le,
-                (10, false, true) => PixelFormat.Yuva422p10le,
-                (10, true, false) => PixelFormat.Yuv444p10le,
-                (10, true, true) => PixelFormat.Yuva444p10le,
-                (_, false, false) => PixelFormat.Yuv422p12le,
-                (_, false, true) => PixelFormat.Yuva422p12le,
-                (_, true, false) => PixelFormat.Yuv444p12le,
-                _ => PixelFormat.Yuva444p12le,
-            };
+            // C also derives a pixel format here, but only AV_CODEC_PROP_ENHANCEMENT codecs use that of the parser
         }
     }
 }

@@ -71,14 +71,7 @@ internal sealed class Av1Parser : Parser
         }
 
         Par ??= new() { CodecType = MediaType.Video, CodecId = CodecId.Av1 };
-        bool rgb = s.SubX == 0 && s.SubY == 0 && !s.Mono && s.Matrix == 0 && s.Primaries == 1 && s.Transfer == 13;
-        Par.PixelFormat = _bitDepth switch
-        {
-            8 => s.Mono ? PixelFormat.Gray : rgb ? PixelFormat.Gbrp : Pick(PixelFormat.Yuv420p, PixelFormat.Yuv422p, PixelFormat.Yuv444p),
-            10 => s.Mono ? PixelFormat.Gray10le : rgb ? PixelFormat.Gbrp10le : Pick(PixelFormat.Yuv420p10le, PixelFormat.Yuv422p10le, PixelFormat.Yuv444p10le),
-            _ => s.Mono ? PixelFormat.Gray12le : rgb ? PixelFormat.Gbrp12le : Pick(PixelFormat.Yuv420p12le, PixelFormat.Yuv422p12le, PixelFormat.Yuv444p12le),
-        };
-        PixelFormat Pick(PixelFormat f420, PixelFormat f422, PixelFormat f444) => s.SubX == 0 ? f444 : s.SubY == 0 ? f422 : f420;
+        // C also derives a pixel format here, but only AV_CODEC_PROP_ENHANCEMENT codecs use that of the parser
         (Par.Profile, Par.Level) = (s.Profile, s.Level);
         (Par.ColorSpace, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorRange) = (s.Matrix, s.Primaries, s.Transfer, s.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg);
         if (s.FrameRate.Num != 0) Par.FrameRate = s.FrameRate;
