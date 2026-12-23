@@ -208,14 +208,15 @@ public sealed class FlacDemuxer : Demuxer
         while (true)
         {
             bool more = IO.ReadPacket(_chunk, ChunkSize);
-            parser.Parse(more ? _chunk.Data : default, out var frame);
+            int used = parser.Parse(more ? _chunk.Data : default, out var frame);
             _chunk.Unref();
             if (!frame.IsEmpty)
             {
-                if (parser.CodecPts != FFConst.NoPts) { pos = start; return parser.CodecPts; }
-                start += frame.Length;
+                // near the end of the file the parser drops the first frame after junk: only the end offset is reliable
+                if (parser.CodecPts != FFConst.NoPts) { pos = start + parser.FrameEnd - frame.Length; return parser.CodecPts; }
             }
             else if (!more) return FFConst.NoPts;
+            start += used;
         }
     }
 

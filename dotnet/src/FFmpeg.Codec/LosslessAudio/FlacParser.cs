@@ -220,6 +220,12 @@ public sealed class FlacParser : Parser
             }
     }
 
+    /// <summary>
+    /// End of the returned frame relative to the start of the input of that Parse call; negative when more had been read before
+    /// (the index flac_parse returns).
+    /// </summary>
+    public int FrameEnd { get; private set; }
+
     private ReadOnlySpan<byte> GetBestHeader()
     {
         var h = _best!;
@@ -233,6 +239,7 @@ public sealed class FlacParser : Parser
         _bestValid = false;
         _lastValid = true;
         _last = h.Info;
+        FrameEnd = h.BestChild is { } child ? child.Offset - FifoSize : 0;
         return At(h.Offset)[..size];
     }
 
@@ -314,6 +321,7 @@ public sealed class FlacParser : Parser
                 Duration = 0;
                 IsKey = true;
                 frame = At(0)[.._best.Offset];
+                FrameEnd = eof ? _best.Offset - FifoSize : readEnd;
                 return readEnd;
             }
             if (eof) { frame = GetBestHeader(); return 0; }
