@@ -1224,4 +1224,51 @@ public class VideoFilterTests
         format=gray16le,median=2
         format=gbrp9le,trim=end_frame=2,median=7
         """);
+
+    [Fact]
+    public void Smoothing() => Run("""
+        smartblur
+        smartblur=lr=2.5:ls=0.7:lt=10
+        odd smartblur=lr=5:ls=-0.8:lt=-12:cr=1:cs=1:ct=20
+        smartblur=lr=0.1
+        format=yuva420p,smartblur=ar=3:as=-1:at=5
+        format=gray,smartblur=2:-0.5:0
+        sab
+        sab=lr=2.5:lpfr=2:ls=20:cr=1:cpfr=0.1:cs=3
+        odd sab=lr=4:lpfr=1.5:ls=100
+        gradfun
+        gradfun=10:4
+        odd gradfun=64:32
+        format=gbrp,gradfun=0.51:9
+        dedot
+        odd dedot=lt=0.02:tl=0.3:tc=0.4:ct=0.001
+        dedot=enable=between(n\,3\,6):lt=0.02:tl=0.3:tc=0.4:ct=0.001
+        format=yuv420p10le,dedot=dotcrawl:lt=0.01:tl=0.4
+        format=yuva444p,dedot=rainbows:tc=0.4:ct=0
+        trim=end_frame=2,dedot
+        trim=end_frame=1,dedot
+        bilateral
+        bilateral=sigmaS=5:sigmaR=0.3:planes=15
+        odd bilateral=sigmaS=100:sigmaR=1:planes=6
+        format=gbrp12le,bilateral=sigmaS=5:sigmaR=0.1:planes=7
+        bilateral=sigmaR=0
+        dblur
+        dblur=angle=120:radius=20
+        odd dblur=0:3:planes=2
+        format=yuv420p10le,dblur=angle=250
+        flt dblur=angle=30:radius=3
+        gfl dblur=angle=100:radius=100
+        owdenoise
+        owdenoise=ls=10:cs=0
+        odd owdenoise=ls=3:cs=100:depth=16
+        format=yuv420p10le,owdenoise=ls=20:cs=5
+        scale=16:9,owdenoise
+        vaguedenoiser
+        odd vaguedenoiser=threshold=20:method=hard:percent=100
+        vaguedenoiser=threshold=8:method=soft:nsteps=3:percent=60
+        vaguedenoiser=threshold=20:type=bayes:method=soft
+        odd vaguedenoiser=threshold=5:type=bayes:planes=1
+        format=gbrp16le,vaguedenoiser=30
+        scale=5:120,vaguedenoiser
+        """);
 }
