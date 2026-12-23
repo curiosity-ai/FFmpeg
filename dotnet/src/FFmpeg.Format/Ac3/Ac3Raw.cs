@@ -74,6 +74,7 @@ namespace FFmpeg.Format.Ac3
         {
             if (!IO.ReadPacket(pkt, Options.GetInt("raw_packet_size", 1024))) return false;
             pkt.StreamIndex = 0;
+            pkt.Flags &= ~PacketFlags.Corrupt; // ff_raw_read_partial_packet does not flag the short last read
             return true;
         }
     }

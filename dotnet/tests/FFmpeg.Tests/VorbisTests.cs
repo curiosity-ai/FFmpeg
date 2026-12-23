@@ -10,11 +10,11 @@ public class VorbisTests
     private static string Make(string name, string args) => Media("vorbis-" + name, Source + args + " -c:a libvorbis", systemFFmpeg: true);
 
     /// <summary>Samples within the tolerance of the float codecs, and the same frame timing.</summary>
-    internal static void Same(string path, string args = "-map 0:a:0", double maxDiff = 1.0 / 16384)
+    internal static void Same(string path, string args = "-map 0:a:0", double maxDiff = 1.0 / 16384, string inArgs = "")
     {
-        var (max, snr) = CompareFloat(path, args);
+        var (max, snr) = CompareFloat(path, args, inArgs: inArgs);
         Assert.True(max <= maxDiff && snr >= 90, $"{path}: max {max}, snr {snr}");
-        Assert.Equal(Timing(Ref(path, args + " -f framecrc")), Timing(Net(path, args + " -f framecrc")));
+        Assert.Equal(Timing(Ref(path, args + " -f framecrc", inArgs)), Timing(Net(path, args + " -f framecrc", inArgs)));
         static string Timing(byte[] b) => string.Join('\n', Encoding.Latin1.GetString(b).Split('\n').Select(static l => l.StartsWith('#') ? l : l[..Math.Max(l.LastIndexOf(','), 0)]));
     }
 
