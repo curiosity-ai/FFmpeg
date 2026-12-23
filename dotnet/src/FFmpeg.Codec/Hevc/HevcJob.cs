@@ -110,18 +110,16 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
     }
 
     /// <summary>
-    /// Damaged streams only. C leaves the CTBs of lost slices as they are in the recycled buffer, so its output depends on chance and
-    /// on the number of threads. Copying them from the first reference picture gives always the same output.
+    /// Damaged streams only. C leaves the CTBs of lost slices as they are in the frame buffer: zero in a new one, anything in a
+    /// recycled one. Here they are always zero, so that the output depends neither on that nor on the number of threads.
     /// </summary>
     private void Conceal(HevcPps pps, int from, int to)
     {
         var (cur, pic, sps) = (_cur!, _pic!, pps.Sps);
-        HevcFrame? source = _held.Count > 1 && _held[1].InUse && _held[1].F.Width == cur.F.Width && _held[1].F.Height == cur.F.Height && _held[1].F.PixelFormat == cur.F.PixelFormat ? _held[1] : null;
         for (int ts = from; ts < to; ts++)
         {
             int rs = pps.CtbAddrTsToRs[ts];
             if (pic.SliceAddress[rs] >= 0) continue;
-            source?.Progress.Await(RowProgress.Done);
             int size = 1 << sps.Log2CtbSize, x = rs % sps.CtbWidth * size, y = rs / sps.CtbWidth * size;
             int w = Math.Min(size, sps.Width - x), h = Math.Min(size, sps.Height - y);
             pic.ForgetCtb(rs, x, y, w, h);
@@ -133,11 +131,7 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
                 for (int j = 0; j < h >> vs; j++)
                 {
                     int o = ((y >> vs) + j) * cur.Stride[c] + (x >> hs << sps.PixelShift);
-                    var dst = cur.Buf[c].AsSpan(cur.Off[c] + o, bytes);
-                    if (source is not null) source.Buf[c].AsSpan(source.Off[c] + o + ((y >> vs) + j) * (source.Stride[c] - cur.Stride[c]), bytes).CopyTo(dst);
-                    else if (sps.PixelShift == 0) dst.Fill(128);
-                    else
-                        for (int i = 0; i < bytes; i += 2) (dst[i], dst[i + 1]) = (0, (byte)(1 << (sps.BitDepth - 9)));
+                    cur.Buf[c].AsSpan(cur.Off[c] + o, bytes).Clear();
                 }
             }
         }
@@ -148,7 +142,8 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
         var (pps, sh, pic) = (s.Pps, s.Sh, _pic!);
         if (sh.Dependent && pic.SliceAddress[pps.CtbAddrTsToRs[pps.CtbAddrRsToTs[sh.SegmentAddr] - 1]] != sh.SliceAddr) return;
         _slice.Bind(pps, sh, pic, cur, s.Collocated, s.Rpl);
-        if (s.EntryCount > 0)
+        // Damaged slices may overlap. The order of decoding and filtering matters then.
+        if (s.EntryCount > 0 && pic.IsEmptyFrom(pps, pps.CtbAddrRsToTs[sh.SegmentAddr]))
         {
             _substreams ??= new(slices!);
             if (_substreams.Decode(_slice, Packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, _bitDepth)) return;
@@ -172,7 +167,7 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
     private readonly HevcSlice[] _lanes = new HevcSlice[threads.Count];
     private readonly List<RowProgress> _rows = [];
     private readonly List<CabacSnapshot> _snapshots = [];
-    private HevcSlice _main = null!;
+    private HevcSlice _main = null!, _last = null!;
     private byte[] _rbsp = [];
     private int[] _entries = [];
     private int _count, _dataEnd, _startTs, _firstRow, _endTs;
@@ -245,6 +240,8 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
             main.Pic.ClearFrom(pps, _startTs);
             return false;
         }
+        main.CopyStateFrom(_last);
+        main.NextTs = _endTs;
         if (!_wpp) main.TileEdgeStrengths();
         _filter = true;
         int lastRow = _wpp ? pps.CtbAddrTsToRs[_endTs - 1] / sps.CtbWidth : sps.CtbHeight - 1;
@@ -311,8 +308,7 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
         if (more != 0 && ts < sps.CtbCount) return false;
         if (!_wpp && ts < sps.CtbCount) return false;
         _endTs = ts;
-        _main.CopyStateFrom(lane);
-        _main.NextTs = ts;
+        _last = lane;
         return true;
     }
 

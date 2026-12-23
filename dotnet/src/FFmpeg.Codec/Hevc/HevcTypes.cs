@@ -228,6 +228,14 @@ internal sealed class PicArrays
         }
     }
 
+    /// <summary>True if nothing from CTB <paramref name="ts"/> on (in tile scan) has been decoded.</summary>
+    public bool IsEmptyFrom(HevcPps pps, int ts)
+    {
+        for (; ts < Sps.CtbCount; ts++)
+            if (SliceAddress[pps.CtbAddrTsToRs[ts]] >= 0) return false;
+        return true;
+    }
+
     /// <summary>Restores the state of <see cref="StartPicture"/> for the CTBs from <paramref name="ts"/> on.</summary>
     public void ClearFrom(HevcPps pps, int ts)
     {

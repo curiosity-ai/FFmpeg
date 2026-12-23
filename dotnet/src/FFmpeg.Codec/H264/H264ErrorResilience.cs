@@ -62,7 +62,7 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     {
         if (cur.FieldPicture)
         {
-            ConcealField(sl, cur, structure, sl.RefCount[0] != 0 ? sl.RefList[0] : lastRef);
+            ClearMissing(cur, structure);
             return;
         }
         if (_errorCount == 0) return;
@@ -79,40 +79,26 @@ internal sealed class H264ErrorResilience(H264PicContext h)
     }
 
     /// <summary>
-    /// C does not conceal errors in fields: it shows what the recycled frame buffer contained. To get an output that does not depend
-    /// on chance or on the number of threads, the missing macroblocks are copied from the first reference, or become grey.
+    /// C does not conceal errors in fields: missing macroblocks stay as they are in the frame buffer, zero in a new one, anything in a
+    /// recycled one. Here they are always zero, so that the output depends neither on that nor on the number of threads.
     /// </summary>
-    private void ConcealField(H264Slice sl, H264Picture cur, int structure, H264Ref source)
+    private void ClearMissing(H264Picture cur, int structure)
     {
-        _cur = cur;
-        bool copy = Usable(source.Parent) is not null, waited = false;
         var planes = cur.F.Planes;
         var d = PixelFormats.Get(cur.F.PixelFormat);
-        int depth = d.Comp[0].Depth, size = depth > 8 ? 2 : 1, bottom = structure == Pict.Bottom ? 1 : 0;
+        int size = d.Comp[0].Depth > 8 ? 2 : 1, bottom = structure == Pict.Bottom ? 1 : 0;
         for (int row = bottom; row < h.MbHeight; row += 2)
             for (int x = 0; x < h.MbWidth; x++)
             {
                 int xy = x + row * h.MbStride;
                 if (h.SliceTable[xy + h.MbBias] != 0xFFFF && (_status[xy] & MbError) == 0) continue;
-                if (sl.WaitForReferences && copy && !waited && source.Parent != cur) source.Parent!.AwaitLines(source.Reference, true, RowProgress.Done >> 1);
-                waited = true;
-                for (int p = 0; p < planes.Length; p++)
+                for (int p = 0; p < cur.F.PlaneCount; p++)
                 {
-                    int w = 16 >> (p > 0 ? d.Log2ChromaW : 0), lines = 16 >> (p > 0 ? d.Log2ChromaH : 0), bytes = w * size, stride = planes[p].Stride;
-                    int to = planes[p].Offset + bottom * stride + x * bytes;
-                    int from = (p == 0 ? source.Off0 : p == 1 ? source.Off1 : source.Off2) + x * bytes, fromStride = p == 0 ? source.Stride : source.UvStride;
-                    byte[]? src = p == 0 ? source.Buf0 : p == 1 ? source.Buf1 : source.Buf2;
-                    for (int y = (row >> 1) * lines, end = y + lines; y < end; y++)
-                    {
-                        var dst = planes[p].Buffer!.Array.AsSpan(to + 2 * y * stride, bytes);
-                        if (copy) src.AsSpan(from + y * fromStride, bytes).CopyTo(dst);
-                        else if (size == 1) dst.Fill(128);
-                        else
-                            for (int i = 0; i < bytes; i += 2) (dst[i], dst[i + 1]) = (0, (byte)(1 << (depth - 9)));
-                    }
+                    int bytes = (16 >> (p > 0 ? d.Log2ChromaW : 0)) * size, lines = 16 >> (p > 0 ? d.Log2ChromaH : 0), stride = planes[p].Stride;
+                    int o = planes[p].Offset + ((row >> 1) * lines * 2 + bottom) * stride + x * bytes;
+                    for (int y = 0; y < lines; y++, o += 2 * stride) planes[p].Buffer!.Array.AsSpan(o, bytes).Clear();
                 }
             }
-        _cur = null!;
     }
 
     private H264Picture? Usable(H264Picture? p) =>
