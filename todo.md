@@ -13,7 +13,11 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
   - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
-- [ ] PCM/ADPCM, WAV/AIFF/AU/CAF, SwResample
+- [x] PCM and ADPCM (decode+encode), WAV/W64/RF64/AIFF/AU/CAF, raw PCM, SwResample; byte-identical, 0.3-1.6x C
+  - Missing: S/PDIF and SMV in WAV, gsm parser, AIFF cover art/ID3/replaygain, AMR in CAF, g722 trellis, game ADPCM variants, pcm_dvd/bluray
+  - Ported but never exercised by a real input: pcm_f16le/f24le/lxf/sga/s24daud, adpcm aica
+  - Re-check ac3-in-wav once the AC-3 demuxer is merged
+  - An aresample output format the encoder rejects is refused; C inserts a second conversion
 - [~] Transforms, AAC (LC/Main/LTP/LD/ELD/SBR/PS), MP1/2/3 decoders: within tolerance and faster than or equal to C
   - Missing: AAC encoder, ADTS muxer, LATM/LOAS, USAC, SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
   - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
@@ -38,7 +42,8 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
 
-## Wave 2
+## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9 and AAC encoder in progress)
+- [ ] AAC-LC encoder, ADTS muxer
 - [ ] AC-3/E-AC-3, Vorbis, Opus, Ogg
 - [ ] MPEG-4 Part 2/H.263, HEVC, VP8, VP9, ProRes
 - [ ] FLV, IVF, subtitles
