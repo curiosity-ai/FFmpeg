@@ -843,4 +843,59 @@ public class VideoFilterTests
         scale=640:480,format=yuv422p10le,oscilloscope=tw=1:c=3:st=1:t=1
         odd oscilloscope=st=0:th=1:ty=0:tx=0:o=0.2:c=15
         """);
+
+    [Fact]
+    public void Masked() => Run("""
+        split=3[a][b][c];[b]negate[d];[c]hflip[e];[a][d][e]maskedclamp
+        split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedclamp=undershoot=10:overshoot=20:planes=5
+        format=yuv422p10le,split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedclamp=undershoot=100:overshoot=20:enable=gt(n\,3)
+        odd split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmin
+        split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmax=planes=3
+        format=gbrp12le,split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmin
+        format=gray16le,split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmax
+        flt split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmax
+        flt split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmin=planes=6
+        odd split[a][b];[b]hflip[c];[a][c]maskedthreshold=threshold=40
+        split[a][b];[b]hflip[c];[a][c]maskedthreshold=threshold=40:mode=diff:planes=1
+        format=yuv420p10le,split[a][b];[b]hflip[c];[a][c]maskedthreshold=threshold=40:mode=diff
+        format=yuv420p10le,split[a][b];[b]hflip[c];[a][c]maskedthreshold=threshold=400
+        split[a][b];[b]hflip[c];[a][c]maskedthreshold=threshold=4000
+        split[a][b];[b]hflip[c];[a][c]maskedthreshold=threshold=4000:mode=diff
+        odd split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmerge
+        split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmerge=planes=2
+        format=yuv444p10le,split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmerge
+        format=yuv420p16le,split=3[a][b][c];[b]vflip,negate[d];[c]hflip[e];[a][d][e]maskedmerge
+        flt split=3[a][b][c];[b]vflip[d];[c]hflip[e];[a][d][e]maskedmerge
+        odd split=4[a][b][c][d];[b]vflip[e];[c]negate[f];[d]hflip[g];[a][e][f][g]threshold
+        format=yuv420p12le,split=4[a][b][c][d];[b]vflip[e];[c]negate[f];[d]hflip[g];[a][e][f][g]threshold=planes=5
+        flt split[a][b];[b]hflip[c];[a][c]multiply=scale=0.7:offset=0.2
+        flt split[a][b];[b]hflip[c];[a][c]multiply=scale=2:planes=3
+        split[a][b];[b]gblur=2[c];[c][a]limitdiff
+        odd split[a][b];[b]gblur=2[c];[c][a]limitdiff=threshold=0.05:elasticity=8:planes=6
+        format=yuv422p10le,split[a][b];[b]gblur=2[c];[c][a]limitdiff=threshold=0.05:elasticity=3
+        split=3[a][b][d];[b]gblur=2[c];[d]hflip[e];[c][a][e]limitdiff=threshold=0.05:elasticity=8:reference=1
+        split[a][b];[b]hflip,eq=brightness=0.2,scale=80:60[c];[a][c]midequalizer
+        format=yuv420p10le,split[a][b];[b]negate[c];[a][c]midequalizer=planes=3
+        limiter
+        odd limiter=min=30:max=100:planes=6
+        format=yuv420p10le,limiter
+        format=yuv420p10le,setrange=tv,limiter
+        setrange=tv,limiter
+        format=gbrp,limiter=min=40
+        format=yuv444p16le,limiter=max=40000:enable=lt(n\,4)
+        ! limiter=min=100:max=30
+        lagfun
+        odd lagfun=decay=0.5:planes=6
+        format=yuv422p10le,lagfun=enable=gt(n\,4)
+        flt lagfun=0.3
+        maskfun
+        odd maskfun=low=50:high=100:planes=5
+        maskfun=sum=20:fill=77
+        format=yuv420p10le,maskfun=low=50:high=600:fill=400:sum=300
+        format=yuv420p10le,maskfun=low=300:high=200
+        tmidequalizer
+        odd tmidequalizer=radius=2:sigma=0.3:planes=5
+        format=yuv420p10le,tmidequalizer=radius=30
+        tmidequalizer=radius=2:enable=gt(n\,4)
+        """);
 }
