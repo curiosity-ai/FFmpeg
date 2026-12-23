@@ -237,6 +237,13 @@ public sealed class TileFilter : Filter
             _out = NewVideo(Out);
             _out.CopyProps(f);
             if (_margin != 0 || _padding != 0 || _initPadding != 0) _draw.Fill(_out, _blank, 0, 0, Out.Width, Out.Height);
+            else if (_frames < _w * _h)
+            {
+                // tiles that are never written: the frame pool of C hands out zeroed memory
+                var desc = PixelFormats.Get(Out.PixelFormat);
+                for (int p = 0; p < desc.PlaneCount; p++)
+                    for (int r = 0; r < desc.PlaneHeight(p, Out.Height); r++) _out.Row(p, r, desc.LineSize(p, Out.Width)).Clear();
+            }
             _initPadding = 0;
         }
         if (_prev is not null)

@@ -313,7 +313,10 @@ public sealed class BiquadFilter : Filter
             var dst = d.AudioData(c);
             if (!_filtered[c])
             {
-                if (eof) dst.Clear(); else src.CopyTo(dst);
+                // C starts from a silent buffer and copies only the samples of this block
+                int n = eof ? 0 : src.Length;
+                src[..n].CopyTo(dst);
+                dst[n..].Clear();
                 continue;
             }
             Span<byte> b0 = _blocks[c][0], b1 = _blocks[c][1], b2 = _blocks[c][2];
