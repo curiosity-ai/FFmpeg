@@ -62,7 +62,11 @@ internal sealed class AdtsDemuxer : Demuxer
         while (IO.Position - start < ProbeSize)
         {
             var b = IO.Peek(2);
-            if (b.Length < 2) return false;
+            if (b.Length < 2)
+            {
+                IO.Skip(b.Length);
+                return false;
+            }
             if (b[0] == 0xff && b[1] >> 4 == 0xf) return true;
             IO.Skip(1);
         }

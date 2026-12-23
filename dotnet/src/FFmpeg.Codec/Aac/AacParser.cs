@@ -12,9 +12,10 @@ internal sealed class AacParser : Parser
     private long _remaining, _durationRem;
     private ulong _state;
     private bool _needHeader, _spliced;
-    private int _frames, _ctxFrameSize, _ctxSampleRate;
+    private int _frames;
+    private CodecParameters? _ctx; // read live: the frame size is only known once a frame was decoded
 
-    public override void Configure(CodecParameters par) => (_ctxFrameSize, _ctxSampleRate) = (par.FrameSize, par.SampleRate);
+    public override void Configure(CodecParameters par) => _ctx = par;
 
     public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
     {
@@ -91,9 +92,9 @@ internal sealed class AacParser : Parser
     /// <summary>set_spliced_adts_duration: duration of a frame that does not match the probed stream.</summary>
     private void SetSplicedDuration(in AdtsHeader h)
     {
-        if (_ctxFrameSize <= 0 || _ctxSampleRate <= 0) return;
-        long num = (long)h.Samples * _ctxSampleRate;
-        bool mismatch = num / h.FrameCount != (long)_ctxFrameSize * h.SampleRate;
+        if (_ctx is not { FrameSize: > 0, SampleRate: > 0 } ctx) return;
+        long num = (long)h.Samples * ctx.SampleRate;
+        bool mismatch = num / h.FrameCount != (long)ctx.FrameSize * h.SampleRate;
         if (mismatch)
         {
             if (!_spliced) Log.Warn($"ADTS frame duration changed mid-stream to {h.Samples} samples at {h.SampleRate} Hz");
