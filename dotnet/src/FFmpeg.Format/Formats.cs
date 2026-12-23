@@ -238,7 +238,7 @@ public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCode
 {
     /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
     public bool GlobalHeader => Name is "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
-        or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "webm_chunk";
+        or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "hds" or "webm_chunk";
 }
 
 public static class FormatRegistry

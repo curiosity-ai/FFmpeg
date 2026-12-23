@@ -198,6 +198,7 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_mlvdec.ff_mlv_demuxer);
         CMuxer.Add(Fmt_mpjpeg.ff_mpjpeg_muxer);
         CDemuxer.Add(Fmt_mpjpegdec.ff_mpjpeg_demuxer);
+        CDemuxer.Add(Fmt_msnwc_tcp.ff_msnwc_tcp_demuxer);
         CDemuxer.Add(Fmt_mvrdec.ff_mvr_demuxer);
         CDemuxer.Add(Fmt_s337m.ff_s337m_demuxer);
         CDemuxer.Add(Fmt_sbgdec.ff_sbg_demuxer);

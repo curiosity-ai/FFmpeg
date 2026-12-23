@@ -2,7 +2,7 @@
 MODULES = {'SmallBase': dict(src=['libavutil/timecode.c', 'libavcodec/smpte_436m.c', 'libavformat/subtitles.c'], base='FmtBase', noreg=True,
     skip=('ff_text_init_avio', 'ff_subtitles_queue_insert', 'ff_subtitles_queue_finalize', 'cmp_pkt_sub_ts_pos', 'cmp_pkt_sub_pos_ts', 'ff_smil_get_attr_ptr', 'ff_smil_extract_next_text_chunk'))}
 FORMATS = """ac4dec ac4enc apvdec astcdec astcenc avr bit dauddec daudenc icodec icoenc ktxdec ktxenc fitsdec fitsenc
-a64 amvenc iterm2enc s337m
+a64 amvenc iterm2enc s337m msnwc_tcp
 mccdec mccenc mlvdec mpjpeg mpjpegdec mvrdec sbgdec tedcaptionsdec  wvenc,wv webpenc apngenc dvenc""".split()
 for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='SmallBase', cls='Fmt_' + f.split(',')[0], hook='SmallFormats')
