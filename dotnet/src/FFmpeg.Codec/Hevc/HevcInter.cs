@@ -372,7 +372,7 @@ internal sealed partial class HevcSlice
 
     private const int EmuStride = 176;
     private readonly byte[] _emu0 = new byte[EmuStride * 74], _emu1 = new byte[EmuStride * 74];
-    private readonly short[] _predTmp = new short[64 * 64];
+    private readonly short[] _predTmp = new short[64 * 65];
 
     /// <summary>Locates a reference block, copying it if the filter would reach outside of the picture.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
