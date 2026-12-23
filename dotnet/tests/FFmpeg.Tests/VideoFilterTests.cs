@@ -1097,4 +1097,88 @@ public class VideoFilterTests
         }
         finally { File.Delete(map); }
     }
+
+    [Fact]
+    public void Deinterlacers() => Run("""
+        w3fdif
+        w3fdif=filter=simple
+        odd w3fdif=mode=frame:parity=bff
+        setfield=bff,w3fdif
+        P setfield=tff,w3fdif
+        w3fdif=deint=interlaced
+        w3fdif=enable=between(n\,3\,6)
+        format=yuv420p10le,w3fdif
+        format=yuv444p16le,w3fdif=simple
+        format=yuva422p,w3fdif
+        format=gray12le,w3fdif
+        ! scale=20:2,w3fdif
+        estdif
+        odd estdif=mode=frame:parity=bff
+        P setfield=tff,estdif
+        setfield=bff,estdif=interp=2p
+        setfield=bff,estdif=interp=2
+        estdif=interp=0:rslope=3:redge=0
+        odd estdif=interp=2:rslope=15:redge=15:dcost=0:ecost=1
+        estdif=rslope=4:redge=4:mcost=7:dcost=50:ecost=50
+        estdif=enable=between(n\,3\,6)
+        format=yuv420p10le,estdif
+        format=yuv444p16le,estdif=rslope=2:ecost=50
+        format=gbrap,estdif=mode=frame
+        scale=9:40,estdif=interp=2:rslope=9
+        pullup
+        telecine,pullup
+        telecine,pullup=sb=1
+        telecine,pullup=sb=-1
+        telecine=first_field=bottom,pullup=mp=u:jl=0:jr=0:jt=1:jb=1
+        odd telecine,pullup=jt=2:jb=2
+        format=gray,telecine=pattern=2332,pullup
+        setfield=bff,telecine,pullup
+        ! pullup=jl=30
+        fieldmatch
+        telecine,fieldmatch
+        telecine,fieldmatch,decimate
+        odd telecine,fieldmatch
+        P telecine,fieldmatch
+        telecine,fieldmatch=order=bff
+        telecine=first_field=bottom,fieldmatch=order=bff:mode=pc
+        telecine,fieldmatch=order=tff:field=bottom:mode=pc_n_ub:combmatch=full
+        telecine,fieldmatch=mode=pcn
+        telecine,fieldmatch=mode=pcn_ub:combmatch=full
+        telecine,fieldmatch=mode=pc_u:combmatch=full:combpel=2000:blockx=64:blocky=64
+        telecine,fieldmatch=mode=pc_n_ub:combmatch=full:chroma=1:cthresh=2
+        format=yuv444p,telecine,fieldmatch=combmatch=full:chroma=1:blockx=4:blocky=8:combpel=10
+        format=yuv422p,telecine,fieldmatch=combmatch=full:chroma=1:mchroma=0
+        format=yuv411p,telecine,fieldmatch=combmatch=full:chroma=1:cthresh=-1
+        format=yuv410p,telecine,fieldmatch=combmatch=full:chroma=1:y0=20:y1=90
+        telecine,fieldmatch=combmatch=none:scthresh=0
+        telecine,fieldmatch=combdbg=pcnub:scthresh=1
+        tinterlace=interleave_top,fieldmatch=combmatch=full
+        split[a][b];[b]format=yuv420p10le[c];[a]scale=80:60[d];[d][c]fieldmatch=ppsrc=1
+        split[a][b];[a]telecine[a1];[b]telecine,negate[b1];[a1][b1]fieldmatch=ppsrc=1:combmatch=full
+        split[a][b];[a]trim=end_frame=5[a1];[a1][b]fieldmatch=ppsrc=1
+        split[a][b];[a]trim=end_frame=5[a1];[b][a1]fieldmatch=ppsrc=1
+        ! fieldmatch=blockx=15
+        ! fieldmatch=combpel=257
+        ! nnedi=weights=nothere
+        """);
+
+    /// <summary>The real weights are not distributed with FFmpeg; both programs read the same random numbers.</summary>
+    [Fact]
+    public void Nnedi()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            var w = new float[13574928 / 4];
+            var r = new Random(1);
+            for (int i = 0; i < w.Length; i++) w[i] = (float)(r.NextDouble() - 0.5) * (i < 2000 ? 1 : 0.2f);
+            using (var o = new BinaryWriter(File.Create(file))) foreach (float f in w) o.Write(f);
+            foreach (string s in (string[])["", ":pscrn=none:nsize=s8x6", ":pscrn=original:field=af:nsize=s16x6", ":pscrn=new2:field=tf:nns=n16:nsize=s32x6", ":pscrn=new3:field=b:qual=slow:nsize=s8x4", ":etype=mse:nns=n64:nsize=s16x4:planes=1", ":nsize=s48x6:nns=n16:deint=interlaced"])
+                Check("trim=end_frame=3,scale=80:60,nnedi=weights=" + file + s);
+            Check("odd trim=end_frame=3,setfield=tff,nnedi=field=bf:weights=" + file);
+            Check("trim=end_frame=3,setfield=bff,format=yuv420p10le,nnedi=weights=" + file);
+            Check("trim=end_frame=3,scale=80:60,format=gbrp16le,nnedi=pscrn=none:weights=" + file);
+        }
+        finally { File.Delete(file); }
+    }
 }
