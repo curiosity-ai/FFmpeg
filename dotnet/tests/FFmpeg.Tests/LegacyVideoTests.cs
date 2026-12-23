@@ -1,6 +1,6 @@
 namespace FFmpeg.Tests;
 
-/// <summary>VP4 to VP6, SVQ1, SVQ3, H.261 and IPU against the reference decoders.</summary>
+/// <summary>VP4 to VP6, SVQ1, SVQ3, H.261, IPU and CAVS against the reference decoders.</summary>
 public class LegacyVideoTests
 {
     private static void Check(string file, int variants)
@@ -46,6 +46,20 @@ public class LegacyVideoTests
         Reference.AssertSame(f, "-c copy -f framecrc");
         Reference.AssertSame(f, "-c copy -f h261");
     }
+
+    [Theory]
+    [InlineData("bunny.mp4")]
+    [InlineData("avsplus-1080i-testcard.ts")]
+    [InlineData("avsplus-awq-qp-clip.ts")]
+    [InlineData("avsplus-user-data.ts")]
+    [InlineData("guangdian-aec-cif.avs")]
+    [InlineData("guangdian-aec-field.avs")]
+    [InlineData("jizhun-field-cesi.avs")]
+    [InlineData("jizhun-lowdelay-broadcom.avs")]
+    public void Cavs(string name) => Check(Reference.Fate("cavs/" + name), 4);
+
+    [Fact]
+    public void CavsProgramStream() => Reference.AssertSame(Reference.Fate("cavs/cavs.mpg"), "-map 0:v:0 -f framecrc");
 
     [Fact]
     public void Svq1Encoded() =>

@@ -1,4 +1,5 @@
 // Port of the codec entries of H.261, IPU, Sorenson Video and CAVS in libavcodec (LGPL-2.1-or-later).
+using FFmpeg.Codec.Cavs;
 using FFmpeg.Codec.LegacyVideo;
 using FFmpeg.Codec.MpegVideo;
 
@@ -8,6 +9,7 @@ internal static partial class Registration
 {
     static partial void RegisterLegacyVideo()
     {
+        CodecRegistry.Add(new DecoderInfo("cavs", CodecId.Cavs, static (p, o) => new CavsDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("h261", CodecId.H261, static (p, o) => new H261Decoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("ipu", CodecId.Ipu, static (p, o) => new Mpeg12Decoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("mpegvideo", CodecId.Mpeg2video, static (p, o) => new Mpeg12Decoder(p, o)));

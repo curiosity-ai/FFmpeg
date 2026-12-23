@@ -18,6 +18,7 @@ internal sealed class BitCtx
     private int _limit;
     /// <summary>First byte of the data in Buf.</summary>
     public int Start;
+    public HPtr<byte> Buffer => new(Buf, Start);
 
     public void Init(HPtr<byte> p, int sizeBits)
     {
