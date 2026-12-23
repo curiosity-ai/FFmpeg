@@ -48,7 +48,11 @@ internal sealed class MuxQueue : IDisposable
         var s = _st[p.StreamIndex];
         FixTimestamps(s, p);
         if (s.IntraOnly) p.Flags |= PacketFlags.Key;
-        if (!s.Checked) s.Filter ??= _mux.CheckBitstream(s.Stream, p, out s.Checked);
+        if (!s.Checked && s.Filter is null)
+        {
+            s.Filter = _mux.CheckBitstream(s.Stream, p, out s.Checked);
+            if (s.Filter?.OutputParameters is { } par) s.Stream.Par.ExtraData = par.ExtraData;
+        }
         if (s.Filter is not null)
         {
             int index = p.StreamIndex;
@@ -69,6 +73,12 @@ internal sealed class MuxQueue : IDisposable
     {
         GuessDuration(s.Stream, p);
         ComputeDts(s, p);
+        if (_mux.Interleaver is { } own)
+        {
+            own.Add(p);
+            while (own.TryGet(p, false)) Send(_st[p.StreamIndex], p);
+            return;
+        }
         if (_interleaved <= 1)
         {
             Send(s, p);
@@ -86,6 +96,7 @@ internal sealed class MuxQueue : IDisposable
         using var p = new Packet();
         for (int i = 0; i < _st.Length; i++)
             while (_st[i].Filter?.Flush(p) == true) WriteFiltered(_st[i], p, i);
+        if (_mux.Interleaver is { } own) while (own.TryGet(p, true)) Send(_st[p.StreamIndex], p);
         while (Array.Exists(_st, static s => s.Queue.Count > 0)) WriteFirst();
     }
 

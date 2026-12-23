@@ -162,6 +162,21 @@ internal static class FormatUtil
         DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date)
         ? (date - DateTime.UnixEpoch).Ticks / 10 : null;
 
+    /// <summary>-strict: 2 very ... -2 experimental.</summary>
+    public static int Strictness(CodecOptions o) => o.GetValueOrDefault("strict") switch
+    {
+        null or "normal" => 0, "very" => 2, "strict" => 1, "unofficial" => -1, "experimental" => -2,
+        var s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : throw FFmpegException.InvalidArgument("invalid value for option strict"),
+    };
+
+    /// <summary>A rational option: num/den, num:den or a number.</summary>
+    public static Rational ParseRational(string s)
+    {
+        int slash = s.AsSpan().IndexOfAny('/', ':');
+        if (slash > 0 && int.TryParse(s[..slash], CultureInfo.InvariantCulture, out int n) && int.TryParse(s[(slash + 1)..], CultureInfo.InvariantCulture, out int d)) return Rational.Reduce(n, d, int.MaxValue);
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? Rational.FromDouble(v, int.MaxValue) : throw FFmpegException.InvalidArgument($"invalid number {s}");
+    }
+
     /// <summary>ff_metadata_conv: demuxing renames native keys to generic ones, muxing the opposite.</summary>
     public static void Convert(Dictionary<string, string> d, ReadOnlySpan<(string Native, string Generic)> conv, bool toNative)
     {

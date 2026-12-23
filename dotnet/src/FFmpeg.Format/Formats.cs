@@ -159,6 +159,8 @@ public abstract class Muxer : IDisposable
     }
     /// <summary>ff_interleaved_peek: pts, dts and flags of the next packet waiting for a stream, with the offset of avoid_negative_ts. Set by the caller that interleaves.</summary>
     public Func<int, (long Pts, long Dts, PacketFlags Flags)?>? PeekQueued;
+    /// <summary>interleave_packet: null for the usual order by decoding time. Read after WriteHeader.</summary>
+    public virtual Mux.PacketInterleaver? Interleaver => null;
     /// <summary>AVFMT_NODIMENSIONS: video streams without a size are accepted.</summary>
     public virtual bool NoDimensions => false;
     /// <summary>The sanity checks of init_muxer; call before WriteHeader.</summary>
