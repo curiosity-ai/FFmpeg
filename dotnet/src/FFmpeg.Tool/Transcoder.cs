@@ -1,6 +1,7 @@
 using FFmpeg.Codec;
 using FFmpeg.Codec.Pcm;
 using FFmpeg.Format;
+using FFmpeg.Format.Mux;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;
@@ -142,6 +143,7 @@ internal static class Transcoder
                 t.Out = st;
             }
             StreamSetup.SetDispositions(mux);
+            MuxInit.Prepare(mux);
             mux.WriteHeader();
             queue = new MuxQueue(mux, s => tracks.Exists(t => t.Out == s && t.Encoder is null));
             header = true;

@@ -65,6 +65,21 @@ public static partial class RiffTags
         return own;
     }
 
+    /// <summary>av_codec_get_id: the first table that knows the tag decides.</summary>
+    public static CodecId GetId(ReadOnlySpan<CodecTag[]> tables, uint tag)
+    {
+        foreach (var t in tables) if (GetId(t, tag) is not CodecId.None and var id) return id;
+        return CodecId.None;
+    }
+
+    /// <summary>The same for a muxer with several tables, where a tag can mean different codecs: the first table decides, as in the stream copy of ffmpeg.</summary>
+    public static uint ResolveMuxTag(ReadOnlySpan<CodecTag[]> tables, CodecParameters par)
+    {
+        if (par.CodecTag != 0 && GetId(tables, par.CodecTag) == par.CodecId) return par.CodecTag;
+        foreach (var t in tables) foreach (var e in t) if (e.Id == par.CodecId) return e.Tag;
+        return par.CodecTag;
+    }
+
     /// <summary>ff_riff_info_conv.</summary>
     public static readonly (string Native, string Generic)[] InfoConv =
     [

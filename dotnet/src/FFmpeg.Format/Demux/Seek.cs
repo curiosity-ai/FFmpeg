@@ -85,7 +85,11 @@ public abstract partial class Demuxer
         return best;
     }
 
-    private long ReadWrappedTimestamp(int stream, ref long pos, long limit) => WrapTimestamp(Streams[stream], ReadTimestamp(stream, ref pos, limit));
+    private long ReadWrappedTimestamp(int stream, ref long pos, long limit)
+    {
+        long ts = ReadTimestamp(stream, ref pos, limit);
+        return stream >= 0 ? WrapTimestamp(Streams[stream], ts) : ts;
+    }
 
     /// <summary>ff_seek_frame_binary.</summary>
     protected bool SeekBinary(int stream, long target, SeekFlags flags)
