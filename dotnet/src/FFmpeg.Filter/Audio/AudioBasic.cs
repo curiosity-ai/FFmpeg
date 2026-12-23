@@ -16,9 +16,11 @@ public static partial class FilterRegistry
             "clev|center_mix_level slev|surround_mix_level lfe_mix_level rmvol|rematrix_volume rematrix_maxval swr_flags dither_scale dither_method filter_size phase_shift " +
             "linear_interp exact_rational cutoff resample_cutoff min_comp min_hard_comp comp_duration max_soft_comp async first_pts matrix_encoding filter_type kaiser_beta output_sample_bits", static () => new AResampleFilter());
         RegisterAudioMore();
+        RegisterEchoTempoBiquads();
     }
 
     static partial void RegisterAudioMore();
+    static partial void RegisterEchoTempoBiquads();
 }
 
 public sealed class ANullFilter : Filter
