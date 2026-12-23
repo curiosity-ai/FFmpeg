@@ -55,7 +55,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
     {
         switch (o.Type)
         {
-            case "STRING" or "BINARY": return new() { str = s };
+            case "STRING" or "BINARY" or "CHLAYOUT": return new() { str = s };
             case "VIDEO_RATE":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];

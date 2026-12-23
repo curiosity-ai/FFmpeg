@@ -233,3 +233,14 @@ _USE = r'AMR_(?:BIT\((?P<b>lsf|isp_id|vad)|OF\(\s*(?P<s>\d)\s*,\s*(?P<f>\w+))\s*
 offsets('AmrNb', 'libavcodec/amrnbdata.h', _USE, lambda m: str(2 * (int(m['i'] or 0) + (0 if m['b'] else 5 + 13 * int(m['s']) + _NB[m['f']]))))
 offsets('AmrWb', 'libavcodec/amrwbdata.h', _USE, lambda m: str(2 * (int(m['i'] or 0) + (m['b'] == 'isp_id' if m['b'] else 8 + 12 * int(m['s']) + _WB[m['f']]))))
 offsets('Qcelp', 'libavcodec/qcelpdata.h', r'QCELP_OF\((\w+)\s*(?:\[\s*(\d+)\s*\])?, *(\d), *(\d)\)', lambda m: '{%d, %s, %s}' % (_QC[m[1]] + int(m[2] or 0), m[3], m[4]))
+
+# Raw and simple containers
+def f(*n): return ['libavformat/' + x + '.c' for x in n]
+for m in ('amr', 'aptxdec', 'sbcdec', 'dfpwmdec', 'bit', 'mpc', 'mpc8', 'takdec', 'shortendec', 'dsf/demuxer dsf/muxer', 'qoadec', 'osq', 'wavarc', 'rka', 'bonk', 's337m',
+          'g723_1', 'g729dec', 'ilbc', 'ac4dec', 'ac4enc'):
+    n = 'Fmt_' + m.split()[0].replace('/demuxer', '')
+    MODULES[n] = dict(src=f(*m.split()), base='FmtBase', cls=n)
+MODULES['Fmt_takdec']['src'].insert(0, 'libavcodec/tak.c')
+patch('Fmt_takdec', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''})
+patch('Fmt_dsf', {'    .query_codec      = dsf_query_codec,': ''})
+patch('Fmt_s337m', {'s337m_get_offset_and_codec(s, ': 's337m_get_offset_and_codec(NULL, '})

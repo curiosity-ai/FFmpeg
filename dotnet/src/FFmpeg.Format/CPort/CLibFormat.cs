@@ -10,7 +10,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.CPort;
 
 /// <summary>Base class of translated demuxers and muxers.</summary>
-public abstract class CLibFormat : CLib
+public abstract partial class CLibFormat : CLib
 {
     private const int Eof = -541478725, Invalid = -1094995529, EInval = -22, EIO = -5;
 

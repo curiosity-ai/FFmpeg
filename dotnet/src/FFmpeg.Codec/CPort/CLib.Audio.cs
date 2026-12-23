@@ -307,6 +307,15 @@ public abstract partial class CLib
     public static void av_packet_free_side_data(AVPacket p) => (p.Side, p.side_data_elems, p.side_data) = (null, 0, default);
     public static int av_channel_layout_compare(AVChannelLayout a, AVChannelLayout b) => a.nb_channels != b.nb_channels || a.order != b.order || a.order == 1 && a.u.mask != b.u.mask ? 1 : 0;
 
+    /// <summary>Only for log messages.</summary>
+    public static int av_channel_layout_describe(AVChannelLayout l, PS8 buf, ulong n) => 0;
+    /// <summary>Value of an AV_OPT_TYPE_CHLAYOUT option.</summary>
+    public static void SetLayout(AVChannelLayout l, string s)
+    {
+        if (!ChannelLayout.TryParse(s, out var x)) throw FFmpegException.InvalidArgument($"Invalid channel layout '{s}'");
+        l.Set(x);
+    }
+
     // ---- strings, windows ----
     public static PS8 av_strnstr(PS8 hay, string needle, ulong len)
     {
