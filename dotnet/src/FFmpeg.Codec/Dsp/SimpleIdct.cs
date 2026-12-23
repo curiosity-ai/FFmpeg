@@ -253,7 +253,7 @@ public static class SimpleIdct
     }
 
     /// <summary>Portable version; also the model the SIMD version is tested against.</summary>
-    internal static void Scalar(Span<short> block, bool transposed)
+    public static void Scalar(Span<short> block, bool transposed)
     {
         block = block[..64];
         if (transposed)
