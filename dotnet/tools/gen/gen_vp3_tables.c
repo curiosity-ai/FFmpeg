@@ -2,6 +2,7 @@
 #include "emit.h"
 #include "libavcodec/jpegquanttables.h"
 #include "libavcodec/vp3data.h"
+#include "libavcodec/vp4data.h"
 #define N(t) (sizeof(t) / sizeof((t)[0]))
 int main(void)
 {
@@ -36,6 +37,16 @@ int main(void)
     E(uint16_t, "CoeffOffsets", offsets);
     E(int16_t, "CoeffValues", used);
     E(uint8_t, "Bias", vp3_bias);
+    E(uint8_t, "Vp4Dequant", vp4_generic_dequant);
+    E(uint8_t, "Vp4YDcScaleFactor", vp4_y_dc_scale_factor);
+    E(uint8_t, "Vp4UvDcScaleFactor", vp4_uv_dc_scale_factor);
+    E(uint16_t, "Vp4AcScaleFactor", vp4_ac_scale_factor);
+    E(uint8_t, "Vp4FilterLimitValues", vp4_filter_limit_values);
+    E(uint8_t, "Vp4PatternTable", vp4_block_pattern_table_selector);
+    E(uint8_t, "Vp4PatternVlc", vp4_block_pattern_vlc);
+    E(uint8_t, "Vp4MvTable", vp4_mv_table_selector);
+    E(uint8_t, "Vp4MvVlc", vp4_mv_vlc);
+    E(uint8_t, "Vp4Bias", vp4_bias);
     FOOTER();
     return 0;
 }

@@ -8,7 +8,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Vpx;
 
-/// <summary>On2 VP3 and Theora. VP4, which shares the C file, is not supported.</summary>
+/// <summary>On2 VP3, VP4 and Theora.</summary>
 internal sealed partial class Vp3Decoder : Decoder
 {
     private const int MaxLongBitRun = 4129;
@@ -17,7 +17,8 @@ internal sealed partial class Vp3Decoder : Decoder
     /// <summary>What the headers define.</summary>
     private sealed class Setup
     {
-        public readonly ushort[] DcScale = new ushort[64];
+        /// <summary>Luma, then chroma.</summary>
+        public readonly ushort[] DcScale = new ushort[2 * 64];
         public readonly uint[] AcScale = new uint[64];
         public readonly byte[] BaseMatrix = new byte[384 * 64];
         /// <summary>Indexed by inter * 3 + plane, then the range.</summary>
@@ -29,7 +30,7 @@ internal sealed partial class Vp3Decoder : Decoder
 
     private static readonly Vlc s_superblockRun = LengthVlc(6, Vp3Tables.SuperblockRunLens, 1), s_fragmentRun = LengthVlc(5, Vp3Tables.FragmentRunLens, 0);
     private static readonly Vlc s_modeCode = LengthVlc(4, Vp3Tables.ModeCodeLens, 0), s_motionVector = PairVlc(6, Vp3Tables.MotionVectorVlc, -31);
-    private static Setup? s_vp31;
+    private static Setup? s_vp31, s_vp4;
 
     private static ReadOnlySpan<byte> HilbertX => [0, 1, 1, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 2, 2, 3];
     private static ReadOnlySpan<byte> HilbertY => [0, 0, 1, 1, 2, 3, 3, 2, 2, 3, 3, 2, 1, 1, 0, 0];
@@ -68,7 +69,7 @@ internal sealed partial class Vp3Decoder : Decoder
         if (theora) InitFromHeaders(Par.ExtraData);
         else
         {
-            _version = Par.CodecTag == 0x30335056 ? 0 : 1; // VP30
+            _version = Par.CodecTag switch { 0x30335056 => 0, 0x30345056 => 3, _ => 1 }; // VP30, VP40
             Init();
         }
     }
@@ -96,21 +97,26 @@ internal sealed partial class Vp3Decoder : Decoder
         return Vlc.FromLengths(bits, l, s, offset);
     }
 
-    private static Setup Vp31Setup()
+    private static Setup DefaultSetup(bool vp4)
     {
         var s = new Setup();
-        Vp3Tables.IntraYDequant.CopyTo(s.BaseMatrix);
-        Vp3Tables.IntraCDequant.CopyTo(s.BaseMatrix.AsSpan(64));
-        Vp3Tables.InterDequant.CopyTo(s.BaseMatrix.AsSpan(128));
-        Vp3Tables.FilterLimitValues.CopyTo(s.FilterLimit);
-        for (int i = 0; i < 64; i++) (s.DcScale[i], s.AcScale[i]) = (Vp3Tables.DcScaleFactor[i], Vp3Tables.AcScaleFactor[i]);
+        (vp4 ? Vp3Tables.Vp4Dequant : Vp3Tables.IntraYDequant).CopyTo(s.BaseMatrix);
+        (vp4 ? Vp3Tables.Vp4Dequant : Vp3Tables.IntraCDequant).CopyTo(s.BaseMatrix.AsSpan(64));
+        (vp4 ? Vp3Tables.Vp4Dequant : Vp3Tables.InterDequant).CopyTo(s.BaseMatrix.AsSpan(128));
+        (vp4 ? Vp3Tables.Vp4FilterLimitValues : Vp3Tables.FilterLimitValues).CopyTo(s.FilterLimit);
+        for (int i = 0; i < 64; i++)
+        {
+            s.DcScale[i] = (vp4 ? Vp3Tables.Vp4YDcScaleFactor : Vp3Tables.DcScaleFactor)[i];
+            s.DcScale[64 + i] = (vp4 ? Vp3Tables.Vp4UvDcScaleFactor : Vp3Tables.DcScaleFactor)[i];
+            s.AcScale[i] = (vp4 ? Vp3Tables.Vp4AcScaleFactor : Vp3Tables.AcScaleFactor)[i];
+        }
         for (int k = 0; k < 6; k++)
         {
             s.RangeCount[k] = 1;
             s.RangeSize[k * 64] = 63;
             s.RangeBase[k * 64] = s.RangeBase[k * 64 + 1] = (ushort)(k >= 3 ? 2 : k > 0 ? 1 : 0);
         }
-        for (int i = 0; i < 80; i++) s.CoeffVlc[i] = PairVlc(11, Vp3Tables.Bias.Slice(i * 64, 64), 0);
+        for (int i = 0; i < 80; i++) s.CoeffVlc[i] = PairVlc(11, (vp4 ? Vp3Tables.Vp4Bias : Vp3Tables.Bias).Slice(i * 64, 64), 0);
         return s;
     }
 
@@ -134,7 +140,7 @@ internal sealed partial class Vp3Decoder : Decoder
         int y = _fragWidth[0] * _fragHeight[0], c = _fragWidth[1] * _fragHeight[1];
         _fragCount = y + 2 * c;
         (_fragStart[1], _fragStart[2]) = (y, y + c);
-        if (!_theoraTables) _setup = s_vp31 ??= Vp31Setup();
+        if (!_theoraTables) _setup = _version >= 2 ? s_vp4 ??= DefaultSetup(true) : s_vp31 ??= DefaultSetup(false);
         AllocTables();
         _initialized = true;
     }
@@ -275,7 +281,7 @@ internal sealed partial class Vp3Decoder : Decoder
         int n = alpha3 ? (int)br.Read(4) + 1 : 16;
         for (int i = 0; i < 64; i++) s.AcScale[i] = br.Read(n);
         n = alpha3 ? (int)br.Read(4) + 1 : 16;
-        for (int i = 0; i < 64; i++) s.DcScale[i] = (ushort)br.Read(n);
+        for (int i = 0; i < 64; i++) s.DcScale[i] = s.DcScale[64 + i] = (ushort)br.Read(n);
         int matrices = alpha3 ? (int)br.Read(9) + 1 : 3;
         if (matrices > 384) throw FFmpegException.InvalidData("invalid number of base matrixes");
         for (int i = 0; i < matrices * 64; i++) s.BaseMatrix[i] = (byte)br.Read(8);
@@ -371,10 +377,10 @@ internal sealed partial class Vp3Decoder : Decoder
     private void InitDequantizer(int index)
     {
         var s = _setup;
-        int q = _qps[index], acScale = (int)s.AcScale[q], dcScale = s.DcScale[q];
+        int q = _qps[index], acScale = (int)s.AcScale[q];
         for (int k = 0; k < 6; k++)
         {
-            int inter = k / 3, sum = 0, r = 0;
+            int inter = k / 3, sum = 0, r = 0, dcScale = s.DcScale[(k % 3 != 0 ? 64 : 0) + q], bias = (1 + inter) * 3;
             for (; r < s.RangeCount[k]; r++)
             {
                 sum += s.RangeSize[k * 64 + r];
@@ -386,7 +392,7 @@ internal sealed partial class Vp3Decoder : Decoder
             {
                 int coeff = (2 * (sum - q) * s.BaseMatrix[a + i] - 2 * (start - q) * s.BaseMatrix[b + i] + size) / (2 * size);
                 int min = 8 << (inter + (i == 0 ? 1 : 0));
-                m[i >> 3 | (i & 7) << 3] = (short)Math.Clamp((i != 0 ? acScale : dcScale) * coeff / 100 * 4, min, 4096);
+                m[i >> 3 | (i & 7) << 3] = (short)(i == 0 || _version < 2 ? Math.Clamp((i != 0 ? acScale : dcScale) * coeff / 100 * 4, min, 4096) : (acScale * (coeff - bias) / 100 + bias) * 4);
             }
             m[0] = _qmat[k * 64]; // all DC coefficients use the same quantizer
         }
@@ -453,13 +459,13 @@ internal sealed partial class Vp3Decoder : Decoder
                     if (_version != 0)
                     {
                         _version = (int)br.Read(5);
-                        if (_version >= 2) throw FFmpegException.NotSupported("VP4");
                     }
                 }
                 if (_version != 0 || _isTheora)
                 {
                     if (br.ReadBit()) Log.Error("Warning, unsupported keyframe coding type?!");
                     br.Skip(2);
+                    if (_version >= 2 && !_isTheora) br.Skip(8 + 8 + 16 + 2); // size in macroblocks, scaling, reserved
                 }
                 var old = _golden;
                 _golden = _current;
@@ -476,12 +482,14 @@ internal sealed partial class Vp3Decoder : Decoder
             Array.Clear(_dc);
             Array.Clear(_method);
             Array.Clear(_qpi);
-            UnpackSuperblocks(ref br);
+            bool vp4 = _version >= 2;
+            if (vp4) UnpackVp4Macroblocks(ref br); else UnpackSuperblocks(ref br);
             UnpackModes(ref br);
             UnpackVectors(ref br);
             UnpackBlockQpis(ref br);
-            UnpackCoefficients(ref br);
+            if (vp4) UnpackVp4Coefficients(ref br); else UnpackCoefficients(ref br);
             for (int i = 0; i < _cSbHeight; i++) RenderSlice(i);
+            if (vp4) return;
             for (int i = 0; i < 3; i++)
             {
                 int row = (_height >> (3 + (i > 0 ? _shiftY : 0))) - 1;
@@ -509,7 +517,7 @@ internal sealed partial class Vp3Decoder : Decoder
             for (int sbY = slice << shift; sbY < (slice << shift) + 1 + shift; sbY++)
             {
                 RenderSuperblockRow(plane, sbY, width, height, cur, last, golden);
-                if (_limit != 0) LoopFilter(plane, 4 * sbY - (sbY != 0 ? 1 : 0), Math.Min(4 * sbY + 3, _fragHeight[c] - 1));
+                if (_limit != 0 && _version < 2) LoopFilter(plane, 4 * sbY - (sbY != 0 ? 1 : 0), Math.Min(4 * sbY + 3, _fragHeight[c] - 1));
             }
         }
     }
@@ -544,8 +552,12 @@ internal sealed partial class Vp3Decoder : Decoder
                 if (method == UsingGolden) Vp3Dsp.Copy8(dst, o, ds, src, s, ss);
                 else
                 {
-                    int mx = mvs[2 * fragment], my = mvs[2 * fragment + 1], sx = (mx >> 1) + 8 * x, sy = (my >> 1) + 8 * y;
-                    if (sx < 0 || sy < 0 || sx + 9 >= width || sy + 9 >= height)
+                    int mx = mvs[2 * fragment], my = mvs[2 * fragment + 1];
+                    bool filtered = false;
+                    if (_version >= 2) filtered = Vp4Motion(r, plane, x, y, width, height, ref mx, ref my);
+                    int sx = (mx >> 1) + 8 * x, sy = (my >> 1) + 8 * y;
+                    if (filtered) (src, s, ss) = (_emu, 0, 16);
+                    else if (sx < 0 || sy < 0 || sx + 9 >= width || sy + 9 >= height)
                     {
                         // positions far outside give the same samples as those just outside
                         EmulatedEdge.Copy(_emu, 0, 16, src, r.Origin, ss, 9, 9, sx, sy, width, height, 1);
