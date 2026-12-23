@@ -49,18 +49,7 @@ float syn_window
 float gain_window
 float syn_bw_tab
 float gain_bw_tab
-@ FFmpeg.Codec/Speech/Ra144Tables.g.cs FFmpeg.Codec.Speech Ra144Tables
-#include libavcodec/ra144.c
-* libavcodec/ra144.c
-- ff_lpc_refl_cb
 @ FFmpeg.Codec/Speech/TruespeechTables.g.cs FFmpeg.Codec.Speech TruespeechTables
 #include libavcodec/truespeech_data.h
 * libavcodec/truespeech_data.h
 - ts_codebook
-@ FFmpeg.Codec/Speech/NellymoserTables.g.cs FFmpeg.Codec.Speech NellymoserTables
-#include libavcodec/nellymoser.c
-#include libavcodec/nellymoserenc.c
-* libavcodec/nellymoser.c
-uint8_t sf_lut
-uint8_t sf_delta_lut
-uint8_t quant_lut
