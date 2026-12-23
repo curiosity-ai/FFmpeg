@@ -135,7 +135,7 @@ internal static class Transcoder
         }
         TryHeader(false);
 
-        while (demux.ReadPacket(pkt))
+        while (demux.ReadFrame(pkt))
         {
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }

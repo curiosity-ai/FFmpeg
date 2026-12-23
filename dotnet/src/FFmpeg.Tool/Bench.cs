@@ -22,7 +22,7 @@ internal static class Bench
         MediaStream? st = d.Streams.Find(s => s.Par.CodecType == type);
         var packets = new List<Packet>();
         using (var p = new Packet())
-            while (d.ReadPacket(p))
+            while (d.ReadFrame(p))
             {
                 st ??= d.Streams.Find(s => s.Par.CodecType == type);
                 if (st is null || p.StreamIndex != st.Index) { p.Unref(); continue; }

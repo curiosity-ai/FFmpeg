@@ -12,6 +12,11 @@ public abstract class Parser
     /// </summary>
     public abstract int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame);
 
+    /// <summary>PARSER_FLAG_COMPLETE_FRAMES: inspects one already complete frame and only updates the properties below.</summary>
+    public virtual void ParseComplete(ReadOnlySpan<byte> frame) { }
+    /// <summary>Drops buffered data after a seek.</summary>
+    public virtual void Reset() { }
+
     // Properties of the last returned frame.
     public PictureType PictureType { get; protected set; }
     /// <summary>null = unknown (caller derives it from the picture type / intra-only property).</summary>

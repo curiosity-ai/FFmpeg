@@ -25,6 +25,8 @@ public sealed class MediaStream(int index)
     public ParseMode NeedParsing;
     /// <summary>Demuxer private data.</summary>
     public object? Tag;
+    /// <summary>Generic layer private state (DemuxPipeline.cs).</summary>
+    internal StreamState? State;
 
     /// <summary>avpriv_set_pts_info.</summary>
     public void SetTimeBase(long num, long den) => TimeBase = Rational.Reduce(num, den);
@@ -34,7 +36,7 @@ public sealed class MediaStream(int index)
 public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8 }
 
 /// <summary>AVInputFormat instance. Implementations add streams in ReadHeader (or later) and fill packets in ReadPacket.</summary>
-public abstract class Demuxer : IDisposable
+public abstract partial class Demuxer : IDisposable
 {
     public IOReader IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
@@ -128,6 +130,7 @@ public static class FormatRegistry
             var d = info.Create();
             (d.IO, d.Url, d.Options) = (io, url, options ?? []);
             d.ReadHeader();
+            d.FindStreamInfo();
             return d;
         }
         catch
