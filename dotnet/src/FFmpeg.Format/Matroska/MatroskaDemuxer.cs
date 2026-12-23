@@ -54,7 +54,11 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         if (Parse(MkvSyntax.Ebml, ebml) != 0 || ebml.DocType is null) throw FFmpegException.InvalidData("EBML header parsing failed");
         if (ebml.Version > 1 || ebml.MaxSize > 8 || ebml.IdLength > 4 || ebml.DocTypeVersion > 3)
             throw FFmpegException.NotSupported($"EBML version {ebml.Version}, doctype {ebml.DocType}, doc version {ebml.DocTypeVersion}");
-        if (ebml.DocType is not ("matroska" or "webm")) Log.Warn($"Unknown EBML doctype '{ebml.DocType}'");
+        if (ebml.DocType is not ("matroska" or "webm"))
+        {
+            if (Explode) throw FFmpegException.InvalidData($"Unknown EBML doctype '{ebml.DocType}'");
+            Log.Warn($"Unknown EBML doctype '{ebml.DocType}'");
+        }
         _isWebM = ebml.DocType == "webm";
 
         long pos = IO.Position;

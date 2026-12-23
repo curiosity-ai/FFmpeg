@@ -29,6 +29,8 @@ public sealed class TtaDemuxer : Demuxer
         uint samples = BinaryPrimitives.ReadUInt32LittleEndian(h.AsSpan(14));
         if (rate is <= 0 or > 1000000) throw FFmpegException.InvalidData("nonsense samplerate");
         if (samples == 0) throw FFmpegException.InvalidData("invalid number of samples");
+        bool check = (Detect & ErrorDetection.CrcCheck) != 0;
+        if (check && ~Crc.Crc32IeeeLe.Update(uint.MaxValue, h.AsSpan(0, 18)) != BinaryPrimitives.ReadUInt32LittleEndian(h.AsSpan(18))) throw FFmpegException.InvalidData("Header CRC error");
         _frameSize = rate * 256 / 245;
         _lastFrameSize = (int)(samples % (uint)_frameSize);
         if (_lastFrameSize == 0) _lastFrameSize = _frameSize;
@@ -44,14 +46,18 @@ public sealed class TtaDemuxer : Demuxer
         if (channels > 0) par.ChannelLayout = ChannelLayout.Unspecified(channels);
 
         long pos = IO.Position + 4L * _total + 4;
+        uint crc = uint.MaxValue;
+        Span<byte> entry = stackalloc byte[4];
         for (int i = 0; i < _total; i++)
         {
             uint size = IO.ReadU32LE();
             if (IO.Eof || size > 0x3FFFFFFF) throw FFmpegException.InvalidData("invalid seek table");
             st.PacketIndex.Add(pos, i * (long)_frameSize, (int)size, 0, IndexFlags.Keyframe);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry, size);
+            crc = Crc.Crc32IeeeLe.Update(crc, entry);
             pos += size;
         }
-        IO.Skip(4); // CRC of the seek table, only checked with -err_detect in C
+        if (~crc != IO.ReadU32LE() && check) throw FFmpegException.InvalidData("Seek table CRC error");
         if (IO.CanSeek)
         {
             pos = IO.Position;

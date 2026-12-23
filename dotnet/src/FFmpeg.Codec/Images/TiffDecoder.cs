@@ -212,8 +212,20 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
             case 0x124 when _compression == FaxDecoder.G3: _faxOptions = Positive(value); break;
             case 0x125 when _compression == FaxDecoder.G4: _faxOptions = Positive(value); break;
             case 0x129 when type == 3: _page = gb.U16(); break;
+            default:
+                if (Explode && !KnownTags.Contains((ushort)tag)) throw FFmpegException.InvalidData($"Unknown or unsupported tag {tag}/0x{tag:X}");
+                break;
         }
     }
+
+    /// <summary>The tags with a case in tiff_decode_tag.</summary>
+    private static ReadOnlySpan<ushort> KnownTags =>
+    [
+        0xfe, 0x100, 0x101, 0x102, 0x103, 0x106, 0x10a, 0x10d, 0x10e, 0x10f, 0x110, 0x111, 0x115, 0x116, 0x117, 0x11a, 0x11b, 0x11c, 0x11d, 0x123,
+        0x124, 0x125, 0x129, 0x131, 0x132, 0x13b, 0x13c, 0x13d, 0x140, 0x142, 0x143, 0x144, 0x145, 0x14a, 0x212, 0x828d, 0x828e, 0x8298, 0x830e,
+        0x8480, 0x8482, 0x8773, 0x87af, 0x87b0, 0x87b1, 0xc612, 0xc618, 0xc61a, 0xc61d, 0xc621, 0xc622, 0xc623, 0xc624, 0xc627, 0xc628, 0xc629,
+        0xc763, 0xc764, 0xc772, 0xc789, 0xc7a1,
+    ];
 
     private void ReadPalette(ref Reader gb, uint type, uint count)
     {
@@ -322,6 +334,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
                 if (off > (uint)d.Length || size > (uint)d.Length - off || size > remaining) throw FFmpegException.InvalidData("Invalid strip size/offset");
                 remaining -= size;
                 if (Unpack(f, target, d.Slice((int)off, (int)size), y, Math.Min(_rps, _height - y), width)) continue;
+                if (Explode) throw FFmpegException.InvalidData("damaged TIFF strip");
                 Log.Error("damaged TIFF strip"); // the rest of the plane stays as it is
                 break;
             }

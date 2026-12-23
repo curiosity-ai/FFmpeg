@@ -379,6 +379,9 @@ internal sealed class Mpeg4Decoder : MpvDecoder
         return top ? c : a;
     }
 
+    /// <summary>AVERROR_INVALIDDATA: C stores its low 16 bits when the DC is coded like the AC coefficients.</summary>
+    private const int InvalidData = -1094995529;
+
     /// <summary>mpeg4_get_level_dc.</summary>
     private int LevelDc(int n, int pred, int level)
     {
@@ -388,6 +391,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
         level *= scale;
         if ((level & ~2047) != 0)
         {
+            if ((Detect & (ErrorDetection.Bitstream | ErrorDetection.Aggressive)) != 0 && (level < 0 || level > 2048 + scale)) return InvalidData;
             if (level < 0) level = 0;
             else if ((WorkaroundBugs & BugDcClip) == 0) level = 2047;
         }
@@ -473,7 +477,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
                 int sign = -(int)br.ReadUnchecked(1);
                 level = (level ^ sign) - sign;
             }
-            else if (!DecodeEscape(ref br, sym, vlc, rl, rvlc, qmul, qadd, out run, out level)) return -1;
+            else if (!DecodeEscape(ref br, Detect, sym, vlc, rl, rvlc, qmul, qadd, out run, out level)) return -1;
             i += run;
             if (i > 62)
             {
@@ -501,7 +505,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool DecodeEscape(ref BitReader br, int sym, Vlc vlc, RlTable rl, bool rvlc, int qmul, int qadd, out int run, out int level)
+    private static bool DecodeEscape(ref BitReader br, ErrorDetection detect, int sym, Vlc vlc, RlTable rl, bool rvlc, int qmul, int qadd, out int run, out int level)
     {
         run = level = 0;
         if (sym < 0) return false;
@@ -521,10 +525,12 @@ internal sealed class Mpeg4Decoder : MpvDecoder
         {
             run = br.ReadBit() ? 193 : 1;
             run += (int)br.Read(6);
-            if (!br.ReadBit()) return false;
+            bool ignore = (detect & ErrorDetection.IgnoreErrors) != 0;
+            if (!br.ReadBit() && (!ignore || br.BitsLeft <= 0)) return false;
             level = br.ReadSigned(12);
-            if (!br.ReadBit()) return false;
+            if (!br.ReadBit() && (!ignore || br.BitsLeft <= 0)) return false;
             level = level > 0 ? level * qmul + qadd : level * qmul - qadd;
+            if (level is > 2560 or < -2560 && (detect & (ErrorDetection.Bitstream | ErrorDetection.Aggressive)) != 0) return false;
             level = Math.Clamp(level, -2048, 2047);
             return true;
         }
@@ -926,6 +932,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
     {
         int next = IsResync(ref gb);
         if (next == 0) return SliceOk;
+        if (MbX + MbY * MbWidth + 1 > next && (Detect & ErrorDetection.Aggressive) != 0) return SliceError;
         if (MbX + MbY * MbWidth + 1 >= next) return SliceEnd;
         return PictType == PictureType.B && NextPic!.MbSkip[xy + (MbX + 1 == MbWidth ? 2 : 1)] != 0 ? SliceOk : SliceEnd;
     }

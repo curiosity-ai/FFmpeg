@@ -89,7 +89,7 @@ public sealed class FlacDemuxer : Demuxer
                     break;
                 case 5: ReadCueSheet(b, st.TimeBase); break;
                 case 6:
-                    FlacPicture.Parse(b, NewStream, IO);
+                    FlacPicture.Parse(b, NewStream, IO, Explode);
                     break;
                 case 4:
                     if (!haveInfo) throw FFmpegException.InvalidData("STREAMINFO must be the first block");

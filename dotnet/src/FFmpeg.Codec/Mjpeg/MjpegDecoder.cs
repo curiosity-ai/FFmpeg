@@ -106,6 +106,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (pr > 1 || d.Length < n || index >= 4) throw FFmpegException.InvalidData("invalid dqt");
             var q = _quant[index];
             for (int i = 0; i < 64; i++) q[i] = pr != 0 ? BinaryPrimitives.ReadUInt16BigEndian(d[(1 + 2 * i)..]) : d[1 + i];
+            if (Explode && q.AsSpan(0, 64).Contains((ushort)0)) throw FFmpegException.InvalidData("dqt: 0 quant value");
             d = d[n..];
         }
     }
@@ -467,7 +468,7 @@ internal sealed partial class MjpegDecoder : Decoder
                 case 0xDA:
                     _curScan++;
                     try { DecodeSos(); }
-                    catch (FFmpegException e) { Log.Error(e.Message); }
+                    catch (FFmpegException e) when (!Explode) { Log.Error(e.Message); }
                     break;
                 case 0xDD:
                     var d = Rest;

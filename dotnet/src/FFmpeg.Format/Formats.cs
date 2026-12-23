@@ -79,6 +79,9 @@ public abstract partial class Demuxer : IDisposable
     public IOReader IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
     public CodecOptions Options { get; internal set; } = [];
+    /// <summary>-err_detect; unlike decoders, demuxers check CRCs unless told otherwise.</summary>
+    protected ErrorDetection Detect => ErrorDetectionOption.Get(Options, ErrorDetection.CrcCheck);
+    protected bool Explode => (Detect & ErrorDetection.Explode) != 0;
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];
