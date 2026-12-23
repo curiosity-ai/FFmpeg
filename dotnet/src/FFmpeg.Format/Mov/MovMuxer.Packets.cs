@@ -29,9 +29,14 @@ internal sealed partial class MovMuxer
     public override void WritePacket(Packet pkt)
     {
         if (_flushError is not null) throw _flushError;
-        var t = _tracks[pkt.StreamIndex];
+        var t = _streamTracks[pkt.StreamIndex];
         var par = t.Par;
         if (pkt.Size != 0 && par.CodecId is CodecId.Amr_nb or CodecId.Amr_wb) CheckAmr(par.CodecId, pkt.Data);
+        if (t.Iamf is { } iamf)
+        {
+            if (iamf.Add(pkt, Streams[pkt.StreamIndex]) is not { } sample) return;
+            pkt = sample;
+        }
         if (t.Cover is not null)
         {
             if (t.Frames == 1) Log.Warn($"Got more than one picture in stream {pkt.StreamIndex}, ignoring.");
@@ -179,7 +184,7 @@ internal sealed partial class MovMuxer
         for (int i = 0; i < Streams.Count; i++)
         {
             var o = Streams[i];
-            var t = _tracks[i];
+            var t = _streamTracks[i];
             if (i == pkt.StreamIndex || o.Par.CodecType is not (MediaType.Audio or MediaType.Video) || IsCover(o)) continue;
             long pts;
             if (t.StartDts != FFConst.NoPts)
@@ -203,12 +208,12 @@ internal sealed partial class MovMuxer
     /// <summary>mov_write_single_packet.</summary>
     private void WriteSingle(Packet pkt)
     {
-        var t = _tracks[pkt.StreamIndex];
+        var t = _streamTracks[pkt.StreamIndex];
         var par = t.Par;
         CheckPacket(t, pkt, false);
         if (Has(MovFlags.FragDiscont))
         {
-            for (int i = 0; i < Streams.Count; i++) _tracks[i].FragDiscont = true;
+            foreach (var x in _streamTracks) x.FragDiscont = true;
             _flags &= ~MovFlags.FragDiscont;
         }
         if (Has(MovFlags.NegativeCtsOffsets))
@@ -363,7 +368,7 @@ internal sealed partial class MovMuxer
 
         var vos = t.Vos;
         if (id == CodecId.H264 && vos.Length > 0 && vos[0] != 1 && !IsAvci(t.Tag)
-            || id is CodecId.Hevc or CodecId.Vvc && vos.Length > 6 && NalUnits.HasStartCode(vos))
+            || id is CodecId.Hevc or CodecId.Vvc && vos.Length > 6 && NalUnits.HasStartCode(vos) || id == CodecId.Lcevc && vos.Length > 0 && vos[0] != 1)
         {
             size = NalUnits.Split(pkt.Data, _nals);
             if (t.Encryption is { } enc) enc.WriteAnnexB(pb, pkt.Data, _nals);
@@ -513,7 +518,8 @@ internal sealed partial class MovMuxer
         }
         else if (discard != 0 || pkt.Duration == 0)
         {
-            if (t.SampleSize != 0 && !t.AudioVbr) coded = samples;
+            if (t.Iamf is not null) coded = par.FrameSize; // a sample has one frame of each substream
+            else if (t.SampleSize != 0 && !t.AudioVbr) coded = samples;
             else
             {
                 var p = par;
