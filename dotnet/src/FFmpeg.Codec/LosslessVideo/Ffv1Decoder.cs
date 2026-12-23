@@ -29,6 +29,7 @@ public sealed class Ffv1Decoder : Decoder
 
     public Ffv1Decoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
+        if (Par.Width <= 0 || Par.Height <= 0 || (long)Par.Width * Par.Height > int.MaxValue / 8) throw FFmpegException.InvalidData("ffv1: invalid picture size");
         (_f.Width, _f.Height, _f.BitsPerRawSample) = (Par.Width, Par.Height, Par.BitsPerRawSample);
         if (_f.Width <= 0 || _f.Height <= 0) throw FFmpegException.InvalidData("ffv1: missing picture size");
         if (Par.ExtraData.Length > 0) _f.ReadExtraHeader(Par.ExtraData);

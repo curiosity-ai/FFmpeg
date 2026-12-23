@@ -110,7 +110,7 @@ public sealed class ZmbvDecoder : Decoder
             {
                 for (int n; len < _buf.Length && (n = _inflate!.Read(_buf, len, _buf.Length - len)) > 0;) len += n;
             }
-            catch (InvalidDataException e) { throw FFmpegException.InvalidData("inflate error: " + e.Message); }
+            catch (Exception e) when (e is InvalidDataException or IOException) { throw FFmpegException.InvalidData("inflate error: " + e.Message); }
             finally { _input.Packet = null; }
         }
         if (expected > len || key && expected < len) throw FFmpegException.InvalidData($"decompressed size {len} is incorrect, expected {expected}");
