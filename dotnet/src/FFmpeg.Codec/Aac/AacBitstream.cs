@@ -19,6 +19,7 @@ internal sealed partial class AacDecoder
     private bool DecodeFrame(ref BitReader br)
     {
         _frameDelay = _frameDmono = 0;
+        _frameKey = true;
         if (_oc.M4.ObjectType is AudioObjectType.ErAacLc or AudioObjectType.ErAacLtp or AudioObjectType.ErAacLd or AudioObjectType.ErAacEld)
         {
             DecodeErrorResilient(ref br);
@@ -26,10 +27,10 @@ internal sealed partial class AacDecoder
         }
         try
         {
-            if (br.Peek(12) == 0xfff) ReadAdtsHeader(ref br);
+            if (_oc.M4.ObjectType != AudioObjectType.Usac && br.Peek(12) == 0xfff) ReadAdtsHeader(ref br);
             Par.Profile = (int)_oc.M4.ObjectType - 1;
             _tagsMapped = 0;
-            return DecodeRawDataBlock(ref br);
+            return _oc.M4.ObjectType == AudioObjectType.Usac ? DecodeUsac(ref br) : DecodeRawDataBlock(ref br);
         }
         catch (FFmpegException)
         {
@@ -391,7 +392,8 @@ internal sealed partial class AacDecoder
     private void ReadTns(TemporalNoiseShaping tns, IndividualChannelStream ics, ref BitReader br)
     {
         int is8 = ics.Sequence == WindowSequence.EightShort ? 1 : 0;
-        int maxOrder = is8 != 0 ? 7 : _oc.M4.ObjectType == AudioObjectType.AacMain ? 20 : 12;
+        bool usac = _oc.M4.ObjectType == AudioObjectType.Usac;
+        int maxOrder = usac ? 15 : is8 != 0 ? 7 : _oc.M4.ObjectType == AudioObjectType.AacMain ? 20 : 12;
         for (int w = 0; w < ics.WindowCount; w++)
         {
             int filters = tns.FilterCount[w] = (int)br.Read(2 - is8);
@@ -400,7 +402,7 @@ internal sealed partial class AacDecoder
             for (int f = w * 4; f < w * 4 + filters; f++)
             {
                 tns.Length[f] = (int)br.Read(6 - 2 * is8);
-                int order = tns.Order[f] = (int)br.Read(5 - 2 * is8);
+                int order = tns.Order[f] = (int)br.Read(usac ? 4 - is8 : 5 - 2 * is8);
                 if (order > maxOrder)
                 {
                     tns.Order[f] = 0;

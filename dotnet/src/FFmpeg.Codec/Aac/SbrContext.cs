@@ -103,7 +103,7 @@ internal sealed partial class SbrContext(ElementType type)
     {
         var c = new SbrContext((ElementType)_type)
         {
-            SampleRate = SampleRate, _start = _start, _ready = _ready, _reset = _reset, _pushed = _pushed, _ampResHeader = _ampResHeader, _coupling = _coupling,
+            SampleRate = SampleRate, _usac = _usac, _start = _start, _ready = _ready, _reset = _reset, _pushed = _pushed, _ampResHeader = _ampResHeader, _coupling = _coupling,
             _interpolate = _interpolate, _smoothing = _smoothing, _spectrum = _spectrum, _limiterBands = _limiterBands, _limiterGains = _limiterGains,
             _k0 = _k0, _k1 = _k1, _k2 = _k2, _kxOld = _kxOld, _kx = _kx, _mOld = _mOld, _m = _m, _masterCount = _masterCount, _lowCount = _lowCount, _highCount = _highCount,
             _noiseCount = _noiseCount, _limCount = _limCount, _patchCount = _patchCount,
@@ -116,9 +116,9 @@ internal sealed partial class SbrContext(ElementType type)
     }
 
     /// <summary>Places SBR in pure upsampling mode.</summary>
-    private void TurnOff()
+    public void TurnOff()
     {
-        _start = _ready = false;
+        _start = _ready = _usac = false;
         _kx = 32; // typo in the specification, kx' inits to 32
         _m = 0;
         _ch0.Ea = _ch1.Ea = -1;
@@ -355,19 +355,24 @@ internal sealed partial class SbrContext(ElementType type)
 
     // ---------------------------------------------------------------- bitstream
 
-    private void ReadHeader(ref BitReader br)
+    private void SetSpectrum(SpectrumParameters sp)
+    {
+        if (sp != _spectrum) _reset = true;
+        _spectrum = sp;
+    }
+
+    private void ReadHeader(ref BitReader br, bool usac)
     {
         int oldLimiterBands = _limiterBands;
         _start = true;
         _ready = false;
-        _ampResHeader = br.ReadBit();
-        var old = _spectrum;
-        SpectrumParameters sp = new((int)br.Read(4), (int)br.Read(4), (int)br.Read(3), 2, 1, 2);
+        _usac = usac;
+        if (!usac) _ampResHeader = br.ReadBit();
+        SpectrumParameters sp = new((int)br.Read(4), (int)br.Read(4), usac ? _spectrum.XoverBand : (int)br.Read(3), 2, 1, 2);
         br.Skip(2); // bs_reserved
         bool extra1 = br.ReadBit(), extra2 = br.ReadBit();
         if (extra1) sp = sp with { FreqScale = (int)br.Read(2), AlterScale = br.ReadBit1(), NoiseBands = (int)br.Read(2) };
-        _spectrum = sp;
-        if (sp != old) _reset = true;
+        SetSpectrum(sp);
         (_limiterBands, _limiterGains, _interpolate, _smoothing) = extra2 ? ((int)br.Read(2), (int)br.Read(2), br.ReadBit(), !br.ReadBit()) : (2, 2, true, false);
         if (_limiterBands != oldLimiterBands && !_reset) MakeLimiterTable();
     }
@@ -395,7 +400,7 @@ internal sealed partial class SbrContext(ElementType type)
         {
             case 0: // FIXFIX
                 n = 1 << (int)br.Read(2);
-                if (n > 5) return Fail($"Invalid bitstream, too many SBR envelopes in FIXFIX type SBR frame: {n}");
+                if (n > (_usac ? 8 : 5)) return Fail($"Invalid bitstream, too many SBR envelopes in FIXFIX type SBR frame: {n}");
                 d.EnvCount = n;
                 if (n == 1) d.AmpRes = false;
                 t[0] = 0;
@@ -471,10 +476,13 @@ internal sealed partial class SbrContext(ElementType type)
         (d.EnvCount, d.AmpRes, d.NoiseCount, d.FrameClass, d.Ea) = (s.EnvCount, s.AmpRes, s.NoiseCount, s.FrameClass, s.Ea);
     }
 
-    private static void ReadDelta(ref BitReader br, SbrChannel d)
+    /// <summary>read_sbr_dtdf; the first values of an independent USAC frame are not delta coded in time.</summary>
+    private void ReadDelta(ref BitReader br, SbrChannel d, bool independent)
     {
-        ReadBits(ref br, d.DeltaEnv.AsSpan(0, d.EnvCount));
-        ReadBits(ref br, d.DeltaNoise.AsSpan(0, d.NoiseCount));
+        int first = independent && _usac ? 1 : 0; // a failed reset clears _usac
+        d.DeltaEnv[0] = d.DeltaNoise[0] = false;
+        ReadBits(ref br, d.DeltaEnv.AsSpan(first, d.EnvCount - first));
+        ReadBits(ref br, d.DeltaNoise.AsSpan(first, d.NoiseCount - first));
     }
 
     private void ReadInverseFiltering(ref BitReader br, SbrChannel d)
@@ -494,7 +502,7 @@ internal sealed partial class SbrContext(ElementType type)
         for (int i = 0; i < d.EnvCount; i++)
         {
             int res = d.FreqRes[i + 1], n = res != 0 ? _highCount : _lowCount;
-            Span<byte> env = d.EnvQ.AsSpan((i + 1) * B, n), previous = d.EnvQ.AsSpan(i * B, B);
+            Span<byte> env = d.EnvQ.AsSpan((i + 1) * B, Math.Max(n, 1)) /* the start value is there even without a band */, previous = d.EnvQ.AsSpan(i * B, B);
             if (d.DeltaEnv[i])
             {
                 bool same = res == d.FreqRes[i];
@@ -502,8 +510,8 @@ internal sealed partial class SbrContext(ElementType type)
                 {
                     int k = same ? j : res != 0 ? (j + odd) >> 1 : j != 0 ? 2 * j - odd : 0;
                     byte v = (byte)(previous[k] + delta * br.ReadVlc(time));
+                    env[j] = v; // also stored if invalid, as in the reference
                     if (v > 127) return Fail($"env_facs_q {v} is invalid");
-                    env[j] = v;
                 }
             }
             else
@@ -513,7 +521,7 @@ internal sealed partial class SbrContext(ElementType type)
                 {
                     env[j] = v;
                     if (++j >= n) break;
-                    v = (byte)(v + delta * br.ReadVlc(freq));
+                    env[j] = v = (byte)(v + delta * br.ReadVlc(freq));
                     if (v > 127) return Fail($"env_facs_q {v} is invalid");
                 }
             }
@@ -530,6 +538,7 @@ internal sealed partial class SbrContext(ElementType type)
         for (int i = 0; i < d.NoiseCount; i++)
         {
             var q = d.NoiseQ.AsSpan((i + 1) * 5, _noiseCount);
+            if (q.IsEmpty && !d.DeltaNoise[i]) d.NoiseQ[(i + 1) * 5] = (byte)(delta * (int)br.Read(5)); // there even without a band
             for (int j = 0; j < q.Length; j++)
             {
                 byte v;
@@ -540,8 +549,8 @@ internal sealed partial class SbrContext(ElementType type)
                     continue;
                 }
                 else v = (byte)(q[j - 1] + delta * br.ReadVlc(freq));
-                if (v > 30) return Fail($"noise_facs_q {v} is invalid");
                 q[j] = v;
+                if (v > 30) return Fail($"noise_facs_q {v} is invalid");
             }
         }
         d.NoiseQ.AsSpan(d.NoiseCount * 5, 5).CopyTo(d.NoiseQ);
@@ -556,8 +565,13 @@ internal sealed partial class SbrContext(ElementType type)
     private bool ReadSingle(ref BitReader br, int slots)
     {
         if (br.ReadBit()) br.Skip(4); // bs_data_extra: bs_reserved
+        return ReadSingleData(ref br, slots, false);
+    }
+
+    private bool ReadSingleData(ref BitReader br, int slots, bool independent)
+    {
         if (!ReadGrid(ref br, _ch0, slots)) return false;
-        ReadDelta(ref br, _ch0);
+        ReadDelta(ref br, _ch0, independent);
         ReadInverseFiltering(ref br, _ch0);
         if (!ReadEnvelope(ref br, _ch0, false) || !ReadNoise(ref br, _ch0, false)) return false;
         ReadHarmonics(ref br, _ch0);
@@ -567,12 +581,17 @@ internal sealed partial class SbrContext(ElementType type)
     private bool ReadPair(ref BitReader br, int slots)
     {
         if (br.ReadBit()) br.Skip(8); // bs_data_extra: bs_reserved
+        return ReadPairData(ref br, slots, false);
+    }
+
+    private bool ReadPairData(ref BitReader br, int slots, bool independent)
+    {
         if (_coupling = br.ReadBit())
         {
             if (!ReadGrid(ref br, _ch0, slots)) return false;
             CopyGrid(_ch1, _ch0);
-            ReadDelta(ref br, _ch0);
-            ReadDelta(ref br, _ch1);
+            ReadDelta(ref br, _ch0, independent);
+            ReadDelta(ref br, _ch1, independent);
             ReadInverseFiltering(ref br, _ch0);
             _ch1.InvfMode.AsSpan(0, 5).CopyTo(_ch1.InvfMode.AsSpan(5));
             _ch0.InvfMode.AsSpan(0, 5).CopyTo(_ch1.InvfMode);
@@ -581,8 +600,8 @@ internal sealed partial class SbrContext(ElementType type)
         else
         {
             if (!ReadGrid(ref br, _ch0, slots) || !ReadGrid(ref br, _ch1, slots)) return false;
-            ReadDelta(ref br, _ch0);
-            ReadDelta(ref br, _ch1);
+            ReadDelta(ref br, _ch0, independent);
+            ReadDelta(ref br, _ch1, independent);
             ReadInverseFiltering(ref br, _ch0);
             ReadInverseFiltering(ref br, _ch1);
             if (!ReadEnvelope(ref br, _ch0, false) || !ReadEnvelope(ref br, _ch1, true) || !ReadNoise(ref br, _ch0, false) || !ReadNoise(ref br, _ch1, true)) return false;
@@ -629,6 +648,14 @@ internal sealed partial class SbrContext(ElementType type)
         else br.Skip(left);
     }
 
+    /// <summary>sbr_reset</summary>
+    private void Rebuild()
+    {
+        if (MakeMasterTable() && MakeDerivedTables()) return;
+        Log.Error("SBR reset failed. Switching SBR to pure upsampling mode.");
+        TurnOff();
+    }
+
     /// <summary>ff_sbr_decode_extension: reads the SBR data of a fill element of count bytes.</summary>
     public void ReadExtension(BitReader br, bool crc, int count, ElementType type, bool short960, bool psAllowed, ref bool psFound)
     {
@@ -637,12 +664,8 @@ internal sealed partial class SbrContext(ElementType type)
         if (crc) br.Skip(10); // bs_sbr_crc_bits
         // Save some state from the previous frame.
         (_kxOld, _mOld, _pushed) = (_kx, _m, true);
-        if (br.ReadBit()) ReadHeader(ref br); // bs_header_flag
-        if (_reset && !(MakeMasterTable() && MakeDerivedTables()))
-        {
-            Log.Error("SBR reset failed. Switching SBR to pure upsampling mode.");
-            TurnOff();
-        }
+        if (br.ReadBit()) ReadHeader(ref br, false); // bs_header_flag
+        if (_reset) Rebuild();
         if (_start) ReadData(ref br, type, short960 ? 15 : 16, psAllowed, ref psFound);
         int bits = br.Position - start, read = (bits + ((count << 3) - 4 - bits & 7) + 4) >> 3;
         if (read <= count) return;

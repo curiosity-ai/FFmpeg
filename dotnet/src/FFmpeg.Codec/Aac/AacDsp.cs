@@ -60,6 +60,9 @@ internal sealed partial class AacDecoder
         {
             case AudioObjectType.ErAacLd: ImdctLd(sce); break;
             case AudioObjectType.ErAacEld: ImdctEld(sce); break;
+            case AudioObjectType.Usac when _oc.M4.FrameLengthShort:
+                Imdct(sce, Imdct(ref _mdct768, 768), Imdct(ref _mdct96, 96), 768, AacCommon.Kbd768, AacCommon.Sine768, AacCommon.Kbd96, AacCommon.Sine96);
+                break;
             default:
                 if (_oc.M4.FrameLengthShort) Imdct(sce, Imdct(ref _mdct960, 960), Imdct(ref _mdct120, 120), 960, AacCommon.Kbd960, AacCommon.Sine960, AacCommon.Kbd120, AacCommon.Sine120);
                 else Imdct(sce, Imdct(ref _mdct1024, 1024), Imdct(ref _mdct128, 128), 1024, AacCommon.Kbd1024, AacCommon.Sine1024, AacCommon.Kbd128, AacCommon.Sine128);
@@ -212,19 +215,32 @@ internal sealed partial class AacDecoder
         }
     }
 
-    /// <summary>All-pole filter in transposed form: the state holds the pending contributions of the previous outputs.</summary>
+    /// <summary>
+    /// All-pole filter. The filters of a stream may be unstable, which amplifies every rounding difference: the products must be
+    /// subtracted one by one in the order of the reference (nearest sample first), without fused operations.
+    /// </summary>
     private static void FilterAr(Span<float> c, ReadOnlySpan<float> lpc, bool backward)
     {
-        Span<float> state = stackalloc float[AacCommon.TnsMaxOrder + 1];
-        state.Clear();
-        int n = lpc.Length, at = backward ? c.Length - 1 : 0, step = backward ? -1 : 1;
-        state = state[..(n + 1)];
-        for (int m = 0; m < c.Length; m++, at += step)
-        {
-            float y = c[at] - state[0];
-            c[at] = y;
-            for (int i = 0; i < lpc.Length; i++) state[i] = state[i + 1] + lpc[i] * y;
-        }
+        if (backward)
+            for (int at = c.Length - 1; at >= 0; at--)
+            {
+                float y = c[at];
+                var past = c[(at + 1)..];
+                int n = Math.Min(past.Length, lpc.Length);
+                past = past[..n];
+                var l = lpc[..n];
+                for (int i = 0; i < l.Length; i++) y -= past[i] * l[i];
+                c[at] = y;
+            }
+        else
+            for (int at = 0; at < c.Length; at++)
+            {
+                float y = c[at];
+                var l = lpc[..Math.Min(at, lpc.Length)];
+                var past = c.Slice(at - l.Length, l.Length);
+                for (int i = 0, k = past.Length - 1; i < l.Length; i++, k--) y -= past[k] * l[i];
+                c[at] = y;
+            }
     }
 
     private static void FilterMa(Span<float> c, ReadOnlySpan<float> lpc, bool backward)

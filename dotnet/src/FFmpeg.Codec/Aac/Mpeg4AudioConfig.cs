@@ -29,6 +29,8 @@ public struct Mpeg4AudioConfig
     public bool FrameLengthShort;
     /// <summary>Samples per frame. For ELD with LD-SBR, counted at ExtSampleRate.</summary>
     public int FrameLength;
+    /// <summary>Bit position of the codec specific part (GASpecificConfig, ...) in the parsed data.</summary>
+    public int SpecificOffset;
 
     /// <summary>ff_mpeg4audio_sample_rates.</summary>
     public static ReadOnlySpan<int> SampleRates => [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350, 0, 0, 0];
@@ -153,6 +155,6 @@ public struct Mpeg4AudioConfig
         if (Sbr == 0) Ps = 0; // PS requires SBR
         // limit implicit PS to the HE-AACv2 profile
         if (Ps == -1 && ObjectType != AudioObjectType.AacLc || (Channels & ~1) != 0) Ps = 0;
-        return specific - start;
+        return SpecificOffset = specific - start;
     }
 }

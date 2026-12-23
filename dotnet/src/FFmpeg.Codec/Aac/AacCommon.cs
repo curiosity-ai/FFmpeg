@@ -24,6 +24,8 @@ internal static class AacCommon
 
     public static readonly float[] Sine1024 = Sine(1024), Sine128 = Sine(128), Sine960 = Sine(960), Sine120 = Sine(120), Sine512 = Sine(512);
     public static readonly float[] Kbd1024 = FFmpeg.Util.Kbd.Window(4, 1024), Kbd128 = FFmpeg.Util.Kbd.Window(6, 128), Kbd960 = FFmpeg.Util.Kbd.Window(4, 960), Kbd120 = FFmpeg.Util.Kbd.Window(6, 120);
+    // The reference declares the windows of 768 sample USAC frames but never fills them, so that these frames are nearly silent there.
+    public static readonly float[] Sine768 = Sine(768), Sine96 = Sine(96), Kbd768 = FFmpeg.Util.Kbd.Window(4, 768), Kbd96 = FFmpeg.Util.Kbd.Window(6, 96);
 
     public static readonly Vlc ScalefactorVlc = Vlc.Create(7, AacTables.ScalefactorBits, AacTables.ScalefactorCode);
     /// <summary>One table per codebook; the symbols are the packed indices of <see cref="AacTables.CodebookIdx"/>.</summary>
