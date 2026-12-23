@@ -12,7 +12,6 @@ public partial class Qpeg : Dsp
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_QPEG = 60;
-    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_GET_BUFFER_FLAG_REF = 1;
     public const int AV_PICTURE_TYPE_I = 1;
     public const int AV_PICTURE_TYPE_P = 2;

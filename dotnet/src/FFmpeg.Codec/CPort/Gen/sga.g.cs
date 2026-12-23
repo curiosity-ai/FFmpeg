@@ -12,7 +12,6 @@ public partial class Sga : Dsp
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_SGA_VIDEO = 252;
-    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PICTURE_TYPE_I = 1;
     public const int AV_PIX_FMT_PAL8 = 11;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;

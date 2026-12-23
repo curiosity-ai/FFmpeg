@@ -29,10 +29,10 @@ OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_privat
 class Ex:
     """An expression: code, precedence, C type; b: C# bool; rep: representation of a struct pointer (obj/sptr/object);
     const: known value; var: assignable variable; pb/po: base and offset of pointer sums; nul: null pointer."""
-    __slots__ = ('c', 'p', 't', 'b', 'rep', 'const', 'var', 'pb', 'po', 'nul', 'sym', 's', 'lit')
+    __slots__ = ('c', 'p', 't', 'b', 'rep', 'const', 'var', 'pb', 'po', 'nul', 'sym', 's', 'lit', 'decay')
     def __init__(self, c, p, t, **k):
         self.c, self.p, self.t = c, p, t
-        self.b = self.var = self.nul = self.sym = self.lit = False; self.rep = self.const = self.pb = self.po = self.s = None
+        self.b = self.decay = self.var = self.nul = self.sym = self.lit = False; self.rep = self.const = self.pb = self.po = self.s = None
         for a, v in k.items(): setattr(self, a, v)
     def par(self, prec): return self.c if self.p >= prec else '(' + self.c + ')'
 
@@ -663,6 +663,7 @@ class Tr:
                     if e.rep == 'obj': return Ex(f'SPtr<{self.cs(t[1])}>.One({e.c})', 100, t, rep='sptr')
                 elif e.rep == 'sptr':
                     if e.pb is not None and isinstance(e.po, (str, Ex)): return Ex(f'{e.pb.par(100)}[{self.istr(e.po)}]', 100, t, rep='obj')
+                    if e.decay: self.m.warn.append(f'{self.fname}: array {e.c} decays to a pointer to its first element only; add its destination to sptr if it is indexed later')
                     return Ex(f'{e.par(100)}.Obj', 100, t, rep='obj')
             return e
         if t[0] == 'rec': return e
@@ -772,7 +773,7 @@ class Tr:
         if ck == 'ArrayToPointerDecay':
             e = self.E(i)
             if e.s is not None: return Ex(e.c, 100, t, s=e.s)
-            r = Ex(e.c, e.p, t, rep='sptr' if flat(t[1])[0][0] == 'rec' else None, var=e.var or e.c[-1:] == ']' or re.fullmatch(r'[@\w.$]+', e.c) is not None)
+            r = Ex(e.c, e.p, t, rep='sptr' if flat(t[1])[0][0] == 'rec' else None, decay=e.t[0] == 'arr' and e.t[2] != 1, var=e.var or e.c[-1:] == ']' or re.fullmatch(r'[@\w.$]+', e.c) is not None)
             # an element of a nested array is a sum on the outer pointer
             l = self.L(i) if noparen(i)['kind'] in ('ArraySubscriptExpr', 'UnaryOperator') else None
             if l and l.kind == 'idx':

@@ -16,7 +16,6 @@ public partial class Pixlet : Dsp
     public const int AV_CODEC_ID_PIXLET = 216;
     public const int AV_PIX_FMT_YUV420P16LE = 45;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public const int H = 0;
     public const int NB_LEVELS = 4;
     public const int V = 1;
 

@@ -13,7 +13,6 @@ public partial class Sanm : Dsp
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_SANM = 179;
     public const int AV_FRAME_FLAG_CORRUPT = 1;
-    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PICTURE_TYPE_I = 1;
     public const int AV_PICTURE_TYPE_P = 2;
     public const int AV_PIX_FMT_PAL8 = 11;

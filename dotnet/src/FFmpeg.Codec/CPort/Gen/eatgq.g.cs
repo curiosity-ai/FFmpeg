@@ -12,7 +12,6 @@ public partial class EaTgq : Dsp
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_FLAG_GRAY = 8192;
     public const int AV_CODEC_ID_TGQ = 121;
-    public const int AV_FRAME_FLAG_KEY = 2;
     public const int AV_PIX_FMT_YUV420P = 0;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     private GetBitContext tgq_decode_mb_gb = new GetBitContext();
