@@ -119,6 +119,8 @@ internal sealed class HevcFrame
     public bool InUse;
     public int Flags, Poc;
     public HevcPps? Pps;
+    /// <summary>For the second layer: the slot of the base layer picture of the same access unit.</summary>
+    public HevcFrame? BaseLayerFrame;
     public MotionTables? Motion;
     /// <summary>Lists of the current slice.</summary>
     public RefPicLists? RefPicList;

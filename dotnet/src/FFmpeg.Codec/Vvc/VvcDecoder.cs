@@ -62,6 +62,7 @@ internal static partial class Vvc
 /// <summary>VVC (H.266), single layer.</summary>
 internal sealed class VvcDecoder : Decoder
 {
+    private readonly FramePool _framePool = new();
     private readonly VvcCbs _cbs = new();
     private readonly VvcPacket _pkt;
     private readonly VvcCtx _s;
@@ -272,7 +273,7 @@ internal sealed class VvcDecoder : Decoder
         {
             if (frame.InUse != 0) continue;
             var v = frame.Frame.Frame;
-            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height);
+            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height, pool: _framePool);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();
@@ -439,7 +440,7 @@ internal sealed class VvcDecoder : Decoder
         else if (grain.Persistent && grain.Supports(f.PixelFormat) && grain.Matches(f, source))
         {
             r.Grain = grain;
-            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height);
+            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: _framePool);
             r.GrainFrame.CopyProps(f);
         }
     }

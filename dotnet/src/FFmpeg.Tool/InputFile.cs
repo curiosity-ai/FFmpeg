@@ -315,6 +315,9 @@ internal sealed class InputStream : IDisposable
     private readonly BitstreamFilterChain? _filters;
     private readonly List<OutputStream> _copies = [];
     private readonly List<IFrameTarget> _targets = [];
+    /// <summary>The decoder output (view) that each target gets.</summary>
+    private readonly List<int> _targetOutputs = [];
+    private readonly ViewSelection _views;
     private readonly CodecOptions _options;
     private readonly SideData? _matrix;
     private readonly bool _isVideo;
@@ -353,6 +356,7 @@ internal sealed class InputStream : IDisposable
         if (For("itsscale") is { } scale) TsScale = ParseUtils.Number(scale);
         if (For("tag") is { } tag) par.CodecTag = StreamSetup.ParseTag(tag);
         _isVideo = par.CodecType == MediaType.Video;
+        _views = new(file.ExitOnError);
         _autoRotate = FlagFor("autorotate", true);
         _reinit = FlagFor("reinit_filter", true);
         _dropChanged = FlagFor("drop_changed", false);
@@ -444,17 +448,24 @@ internal sealed class InputStream : IDisposable
     }
 
     /// <summary>ist_use and ist_filter_add: decodes the stream for a graph.</summary>
-    public void AddFilter(FilterInput f)
+    public void AddFilter(FilterInput f, ViewSpecifier view = default)
     {
         Use("decode");
+        bool manual = _options.ContainsKey("view_ids");
+        if (manual && view.Type != ViewSpecifierType.None)
+            throw FFmpegException.InvalidArgument("Manually selecting views with -view_ids cannot be combined with view selection via stream specifiers. It is strongly recommended you always use stream specifiers only.");
+        int output = manual || !_isVideo ? 0 : _views.Request(view);
         if (_decoder is null)
         {
             if (_decoderInfo is null) throw FFmpegException.InvalidArgument($"Decoding requested, but no decoder found for: {CodecDescriptors.GetName(Par.CodecId)}");
             _decoder = _decoderInfo.Create(Par, _options);
             _decoder.PacketTimeBase = St.TimeBase;
             _unreliable = File.NoTimestamps;
+            if (_decoder.HasViews && !manual) _decoder.SelectViews = _views.Select;
         }
+        if (_views.NeedsViews && !_decoder.HasViews) throw FFmpegException.NotSupported($"Multiview decoding requested, but decoder '{_decoderInfo!.Name}' does not support it");
         _targets.Add(f);
+        _targetOutputs.Add(output);
         f.Bound = true;
         if (_isVideo)
         {
@@ -581,12 +592,17 @@ internal sealed class InputStream : IDisposable
         }
     }
 
+    /// <summary>AV_FRAME_DATA_VIEW_ID.</summary>
+    private const int ViewIdSideData = 29;
+
     private void Deliver(Frame f)
     {
+        ulong outputs = 1;
+        if (_views.NeedsViews) outputs = _views.OutputsOf(f.SideData?.Find(static s => s.Type == ViewIdSideData) is { Data: { Length: >= 4 } id } ? BinaryPrimitives.ReadInt32LittleEndian(id) : 0);
         for (int i = 0; i < _targets.Count; i++)
         {
             var t = _targets[i];
-            if (t.Finished) continue;
+            if (t.Finished || (outputs >> _targetOutputs[i] & 1) == 0) continue;
             if (i == _targets.Count - 1) { t.SendFrame(f); break; }
             _ref.Ref(f);
             t.SendFrame(_ref);

@@ -7,6 +7,7 @@ namespace FFmpeg.Codec.H264;
 /// <summary>H264Context: parameter sets, DPB, reference marking and output order.</summary>
 internal sealed partial class H264Decoder : Decoder
 {
+    private readonly FramePool _framePool = new();
     public const int MaxPictureCount = 36, MaxDpbFrames = 16;
     public const int RecoveredIdr = 1, RecoveredSei = 2, RecoveredHeuristic = 4;
 
@@ -437,7 +438,7 @@ internal sealed partial class H264Decoder : Decoder
         if (prev is not null) pic.F.Ref(prev.F);
         else
         {
-            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight);
+            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: _framePool);
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Flags |= PacketDiscardFlag;
@@ -448,7 +449,7 @@ internal sealed partial class H264Decoder : Decoder
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         }
         pic.NeedsGrain = prev is null && !ExportFilmGrain && Sei.Common.Grain?.Supports(pic.F.PixelFormat) == true;
-        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height);
+        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height, pool: _framePool);
         pic.Reference = Droppable ? 0 : PictureStructure;
         pic.FieldPicture = FieldPic;
         pic.FrameNum = Poc.FrameNum;

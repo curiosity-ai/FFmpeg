@@ -14,6 +14,7 @@ internal sealed class LongTermRps
 internal sealed class HevcSliceHeader
 {
     public int PpsId, SegmentAddr, SliceAddr, Type, PocLsb, Poc;
+    public bool InterLayerPred;
     public bool FirstSliceInPic, Dependent, PicOutput, NoOutputOfPriorPics, TemporalMvp;
     public ShortTermRps? ShortRps;
     private readonly ShortTermRps _sliceRps = new();
@@ -112,10 +113,10 @@ internal sealed class HevcSliceHeader
         return true;
     }
 
-    /// <summary>ff_hevc_frame_nb_refs for the base layer.</summary>
+    /// <summary>ff_hevc_frame_nb_refs.</summary>
     private int FrameRefCount(HevcPps pps)
     {
-        int n = pps.CurrPicRef ? 1 : 0;
+        int n = (pps.CurrPicRef ? 1 : 0) + (InterLayerPred ? 1 : 0);
         if (ShortRps is { } r)
             for (int i = 0; i < r.NumDelta; i++) n += (int)(r.Used >> i & 1);
         for (int i = 0; i < LongRps.Count; i++)
@@ -124,7 +125,7 @@ internal sealed class HevcSliceHeader
     }
 
     /// <summary>hls_slice_header. Returns 0 or an <see cref="Err"/> code.</summary>
-    public int Parse(ref H264Bits gb, HevcParamSets ps, HevcPps? curPps, int nalType, bool lastEos, bool sliceInitialized, int pocTid0)
+    public int Parse(ref H264Bits gb, HevcParamSets ps, HevcPps? curPps, int nalType, int nuhLayerId, bool lastEos, bool sliceInitialized, int pocTid0)
     {
         bool idr = NalUnit.IsIdr(nalType);
         FirstSliceInPic = gb.Get1() != 0;
@@ -134,6 +135,7 @@ internal sealed class HevcSliceHeader
         if (!FirstSliceInPic && pps != curPps) return Err.InvalidData;
         PpsId = (int)id;
         var sps = pps.Sps;
+        if (sps.Vps!.LayerIndex(nuhLayerId) < 0) return Err.InvalidData;
         if (nalType == NalUnit.Cra && lastEos) NoOutputOfPriorPics = true;
 
         Dependent = false;
@@ -149,7 +151,7 @@ internal sealed class HevcSliceHeader
 
         if (!Dependent)
         {
-            int ret = ParseIndependent(ref gb, pps, sps, nalType, idr, pocTid0, ps.Explode);
+            int ret = ParseIndependent(ref gb, pps, sps, nalType, nuhLayerId, idr, pocTid0, ps.Explode);
             if (ret < 0) return ret;
         }
 
@@ -185,23 +187,27 @@ internal sealed class HevcSliceHeader
 
     private int _sliceQpDelta;
 
-    private int ParseIndependent(ref H264Bits gb, HevcPps pps, HevcSps sps, int nalType, bool idr, int pocTid0, bool explode)
+    private int ParseIndependent(ref H264Bits gb, HevcPps pps, HevcSps sps, int nalType, int nuhLayerId, bool idr, int pocTid0, bool explode)
     {
         int ret;
         gb.Skip(pps.NumExtraSliceHeaderBits);
         uint type = gb.UeLong();
         Type = (int)Math.Min(type, 3);
         if (type > 2) return Err.InvalidData;
-        if (NalUnit.IsIrap(nalType) && Type != SliceType.I && !pps.CurrPicRef) return Err.InvalidData;
+        if (NalUnit.IsIrap(nalType) && Type != SliceType.I && !pps.CurrPicRef && nuhLayerId == 0) return Err.InvalidData;
         PicOutput = !pps.OutputFlagPresent || gb.Get1() != 0;
         if (sps.SeparateColourPlane) gb.Skip(2);
 
-        if (!idr)
+        var vps = sps.Vps!;
+        if (!idr || (nuhLayerId > 0 && (vps.PocLsbNotPresent & 1 << vps.LayerIndex(nuhLayerId)) == 0))
         {
             PocLsb = gb.Get(sps.Log2MaxPocLsb);
             int poc = HevcParamSets.ComputePoc(sps.Log2MaxPocLsb, pocTid0, PocLsb, nalType);
             if (FirstSliceInPic) Poc = poc; // a change between slices is ignored
             else if (poc != Poc && explode) return Err.InvalidData;
+        }
+        if (!idr)
+        {
             if (gb.Get1() == 0)
             {
                 ret = HevcParamSets.DecodeShortTermRps(ref gb, _sliceRps, sps, -1);
@@ -226,6 +232,8 @@ internal sealed class HevcSliceHeader
             LongRps.Count = 0;
             TemporalMvp = false;
         }
+
+        InterLayerPred = nuhLayerId > 0 && vps.LayerIndex(nuhLayerId) == 1 && vps.NumDirectRefLayers1 != 0 && (vps.DefaultRefLayersActive || gb.Get1() != 0);
 
         SaoLuma = SaoChroma = false;
         if (sps.SaoEnabled)

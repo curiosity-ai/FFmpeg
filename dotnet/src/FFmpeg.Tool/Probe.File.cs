@@ -229,8 +229,10 @@ internal sealed partial class Probe
         while (decoder.TryReceive(_frame))
         {
             s.Frames++;
+            // the data of a view precedes that of the stream
+            int at = _frame.SideData is [{ Type: FrameViewId }, ..] views ? views is [_, { Type: FrameStereo3d }, ..] ? 2 : 1 : 0;
             foreach (var sd in s.StreamSideData)
-                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(0, sd);
+                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(at, sd);
             if (ShowFrames) ShowFrame(s, _frame);
             if (_frame.SideData is { } list)
             {
@@ -271,7 +273,7 @@ internal sealed partial class Probe
         _t.End();
     }
 
-    private const int FrameA53Cc = 1, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameExif = 31;
+    private const int FrameA53Cc = 1, FrameStereo3d = 2, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameViewId = 29, FrameExif = 31;
 
     private static string? TypeName(MediaType t) => t switch
     {
@@ -446,6 +448,7 @@ internal sealed partial class Probe
                 break;
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
+            case FrameViewId when d.Length >= 4: _t.Int("view_id", BinaryPrimitives.ReadInt32LittleEndian(d)); break;
             case 26 when d.Length >= 24: ShowAmbient(d); break;
             case FrameFilmGrain when d.Length >= 10848: ShowFilmGrain(d); break;
             case FrameIcc or FrameExif:

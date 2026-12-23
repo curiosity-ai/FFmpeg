@@ -127,6 +127,24 @@ internal sealed class HevcVps
     public int PocLsbNotPresent;
     public ulong Ols1;
     public readonly int[] ViewId = new int[2];
+    public bool DefaultRefLayersActive;
+    public HevcSubLayer DpbSize;
+    /// <summary>The picture format that parameter sets of the second layer refer to.</summary>
+    public HevcRepFormat RepFormat;
+
+    /// <summary>layer_idx: the layer of a nuh_layer_id, -1 if it is unknown.</summary>
+    public int LayerIndex(int nuhLayerId) => nuhLayerId == 0 ? 0 : nuhLayerId == Layer1IdInNuh ? 1 : -1;
+
+    /// <summary>ff_hevc_is_alpha_video.</summary>
+    public bool IsAlphaVideo => NbLayers == 2 && Layer1IdInNuh != 0 && (ScalabilityMask & 1 << 12) != 0;
+}
+
+/// <summary>RepFormat of the VPS extension.</summary>
+internal struct HevcRepFormat
+{
+    public int Width, Height, ChromaFormatIdc, BitDepth;
+    public bool SeparateColourPlane;
+    public HevcWindow ConfWin;
 }
 
 internal struct HevcSubLayer
@@ -526,7 +544,7 @@ internal sealed class HevcParamSets
             sub1 = gb.Get(3) + 1;
         }
         if (gb.Get1() != 0) gb.Skip(3);
-        gb.Get1(); // default_ref_layers_active
+        vps.DefaultRefLayersActive = gb.Get1() != 0;
         int nbPtl = gb.Ue() + 1;
         for (int i = 2; i < nbPtl; i++)
         {
@@ -543,14 +561,15 @@ internal sealed class HevcParamSets
             for (int j = 0; j < BitOperations.PopCount(vps.Ols1); j++)
                 if (gb.GetLong(CeilLog2(nbPtl)) >= nbPtl) return Err.InvalidData;
         if (gb.Ue31() != 0) return Err.PatchWelcome;
-        int w = gb.Get(16), h = gb.Get(16);
+        ref var rf = ref vps.RepFormat;
+        (rf.Width, rf.Height) = (gb.Get(16), gb.Get(16));
         if (gb.Get1() == 0) return Err.InvalidData;
-        int chroma = gb.Get(2);
-        if (chroma == 3) gb.Get1();
-        int bl = gb.Get(4) + 8, bc = gb.Get(4) + 8;
-        if (bl > 16 || bc > 16 || bl != bc) return Err.PatchWelcome;
-        HevcWindow win = default;
-        if (gb.Get1() != 0 && !win.Read(ref gb, chroma, w, h)) return Err.InvalidData;
+        rf.ChromaFormatIdc = gb.Get(2);
+        if (rf.ChromaFormatIdc == 3) rf.SeparateColourPlane = gb.Get1() != 0;
+        rf.BitDepth = gb.Get(4) + 8;
+        int bc = gb.Get(4) + 8;
+        if (rf.BitDepth > 16 || bc > 16 || rf.BitDepth != bc) return Err.PatchWelcome;
+        if (gb.Get1() != 0 && !rf.ConfWin.Read(ref gb, rf.ChromaFormatIdc, rf.Width, rf.Height)) return Err.InvalidData;
         gb.Get1(); // max_one_active_ref_layer
         gb.Get1(); // poc_lsb_aligned
         if (vps.NumDirectRefLayers1 == 0) vps.PocLsbNotPresent = gb.Get1() << 1;
@@ -558,7 +577,9 @@ internal sealed class HevcParamSets
         for (int j = 0; j < Math.Max(sub0, sub1); j++)
         {
             if (j > 0 && subInfo && gb.Get1() == 0) continue;
-            for (int k = BitOperations.PopCount(vps.Ols1) + 2; k > 0; k--) gb.UeLong();
+            for (int k = BitOperations.PopCount(vps.Ols1); k > 0; k--) vps.DpbSize.MaxDecPicBuffering = (int)(gb.UeLong() + 1);
+            vps.DpbSize.NumReorderPics = (int)gb.UeLong();
+            vps.DpbSize.MaxLatencyIncrease = (int)(gb.UeLong() - 1);
         }
         int depLen = gb.Ue31() + 2;
         if (depLen > 32) return Err.InvalidData;
@@ -754,23 +775,8 @@ internal sealed class HevcParamSets
         return stride < int.MaxValue && (UInt128)(ulong)stride * (h + 128UL) < int.MaxValue;
     }
 
-    /// <summary>ff_hevc_parse_sps for base layer parameter sets.</summary>
-    private int ParseSps(HevcSps sps, ref H264Bits gb, int nuhLayerId, bool applyDefDispWin)
+    private static int ParsePictureFormat(HevcSps sps, ref H264Bits gb)
     {
-        sps.VpsId = gb.Get(4);
-        if (Vps[sps.VpsId] is not { } vps) return Err.InvalidData;
-        sps.Vps = vps;
-        sps.MaxSubLayers = gb.Get(3) + 1;
-        if (nuhLayerId > 0 && sps.MaxSubLayers == 8) return Err.Other; // multilayer extension: enhancement layers are not decoded
-        if (sps.MaxSubLayers > vps.MaxSubLayers) return Err.InvalidData;
-        gb.Get1();
-        Ptl ptl = default;
-        int ret = ParsePtl(ref gb, true, ref ptl, sps.MaxSubLayers);
-        if (ret < 0) return ret;
-        (sps.ProfileIdc, sps.LevelIdc, sps.ProfileCompat) = (ptl.ProfileIdc, ptl.LevelIdc, ptl.Compat);
-        uint id = gb.UeLong();
-        if (id >= MaxSps) return Err.InvalidData;
-        sps.SpsId = (int)id;
         uint chroma = gb.UeLong();
         if (chroma > 3) return Err.InvalidData;
         sps.ChromaFormatIdc = (int)chroma;
@@ -784,7 +790,45 @@ internal sealed class HevcParamSets
         if (sps.BitDepth > 16) return Err.InvalidData;
         sps.BitDepthChroma = gb.Ue31() + 8;
         if (sps.BitDepthChroma > 16) return Err.InvalidData;
-        if (sps.ChromaFormatIdc != 0 && sps.BitDepthChroma != sps.BitDepth) return Err.InvalidData;
+        return sps.ChromaFormatIdc != 0 && sps.BitDepthChroma != sps.BitDepth ? Err.InvalidData : 0;
+    }
+
+    /// <summary>The picture format of an SPS with the multilayer extension comes from the VPS. The chroma bit depth stays 0, as in C.</summary>
+    private static int ApplyRepFormat(HevcSps sps, HevcVps vps, ref H264Bits gb)
+    {
+        ref var rf = ref vps.RepFormat;
+        if (vps.NbLayers == 1) return Err.Other;
+        if (gb.Get1() != 0 && gb.Get(8) != 0) return Err.PatchWelcome;
+        sps.SeparateColourPlane = rf.SeparateColourPlane;
+        sps.ChromaFormatIdc = rf.SeparateColourPlane ? 0 : rf.ChromaFormatIdc;
+        (sps.BitDepth, sps.Width, sps.Height, sps.PicConfWin) = (rf.BitDepth, rf.Width, rf.Height, rf.ConfWin);
+        return CheckSize((uint)rf.Width, (uint)rf.Height) ? 0 : Err.Other;
+    }
+
+    /// <summary>ff_hevc_parse_sps.</summary>
+    private int ParseSps(HevcSps sps, ref H264Bits gb, int nuhLayerId, bool applyDefDispWin)
+    {
+        sps.VpsId = gb.Get(4);
+        if (Vps[sps.VpsId] is not { } vps) return Err.InvalidData;
+        sps.Vps = vps;
+        sps.MaxSubLayers = gb.Get(3) + 1;
+        bool layerExt = nuhLayerId > 0 && sps.MaxSubLayers == 8;
+        if (layerExt) sps.MaxSubLayers = vps.MaxSubLayers;
+        if (sps.MaxSubLayers > vps.MaxSubLayers) return Err.InvalidData;
+        int ret;
+        if (!layerExt)
+        {
+            gb.Get1();
+            Ptl ptl = default;
+            ret = ParsePtl(ref gb, true, ref ptl, sps.MaxSubLayers);
+            if (ret < 0) return ret;
+            (sps.ProfileIdc, sps.LevelIdc, sps.ProfileCompat) = (ptl.ProfileIdc, ptl.LevelIdc, ptl.Compat);
+        }
+        uint id = gb.UeLong();
+        if (id >= MaxSps) return Err.InvalidData;
+        sps.SpsId = (int)id;
+        ret = layerExt ? ApplyRepFormat(sps, vps, ref gb) : ParsePictureFormat(sps, ref gb);
+        if (ret < 0) return ret;
         sps.OutputWindow = sps.PicConfWin;
         sps.PixFmt = MapPixelFormat(sps.BitDepth, sps.ChromaFormatIdc);
         if (sps.PixFmt == PixelFormat.None) return Err.InvalidData;
@@ -794,7 +838,8 @@ internal sealed class HevcParamSets
         if (pocLsb > 16) return Err.InvalidData;
         sps.Log2MaxPocLsb = (int)pocLsb;
 
-        int start = gb.Get1() != 0 ? 0 : sps.MaxSubLayers - 1;
+        int start = layerExt ? sps.MaxSubLayers : gb.Get1() != 0 ? 0 : sps.MaxSubLayers - 1;
+        if (layerExt) sps.TemporalLayer.AsSpan().Fill(vps.DpbSize);
         for (int i = start; i < sps.MaxSubLayers; i++)
         {
             uint buffering = gb.UeLong() + 1, reorder = gb.UeLong(), latency = gb.UeLong() - 1;
@@ -806,7 +851,7 @@ internal sealed class HevcParamSets
             }
             sps.TemporalLayer[i] = new() { MaxDecPicBuffering = (int)buffering, NumReorderPics = (int)reorder, MaxLatencyIncrease = (int)latency };
         }
-        for (int i = 0; i < start; i++) sps.TemporalLayer[i] = sps.TemporalLayer[start];
+        for (int i = 0; i < start && !layerExt; i++) sps.TemporalLayer[i] = sps.TemporalLayer[start];
 
         uint minCb = gb.UeLong() + 3, diffCb = gb.UeLong(), minTb = gb.UeLong() + 2, diffTb = gb.UeLong();
         if (minCb is < 3 or > 30 || diffCb > 30 || minTb >= minCb || minTb < 2 || diffTb > 30) return Err.InvalidData;
@@ -817,6 +862,7 @@ internal sealed class HevcParamSets
         if (sps.ScalingListEnabled)
         {
             sps.ScalingList.SetDefault();
+            if (layerExt && gb.Get1() != 0) return Err.PatchWelcome; // sps_infer_scaling_list_flag
             if (gb.Get1() != 0 && (ret = sps.ScalingList.Read(ref gb, sps.ChromaFormatIdc)) < 0) return ret;
         }
         sps.AmpEnabled = gb.Get1() != 0;

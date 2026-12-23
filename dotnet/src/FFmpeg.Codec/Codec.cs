@@ -53,6 +53,14 @@ public abstract class Decoder : IDisposable
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
     public virtual (string Name, string Value)[] ExportedOptions => [];
 
+    /// <summary>The decoder can output several views of a frame (options view_ids, view_ids_available); each has view ID side data.</summary>
+    public virtual bool HasViews => false;
+    /// <summary>
+    /// Called at the start of a sequence with the available view IDs and their positions (AVStereo3DView); both can be empty. Returns the
+    /// views to decode, a single -1 for all, nothing for the base view. Without it the option view_ids counts.
+    /// </summary>
+    public Func<int[], int[], int[]>? SelectViews { get; set; }
+
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);
     /// <summary>End of stream: output all delayed frames.</summary>
