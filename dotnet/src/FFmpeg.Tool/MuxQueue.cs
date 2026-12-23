@@ -30,6 +30,7 @@ internal sealed class MuxQueue : IDisposable
     /// <summary>Takes the content of the packet; its StreamIndex is the output stream.</summary>
     public void Write(Packet p)
     {
+        GuessDuration(p);
         FixTimestamps(p);
         if (_queues.Length == 1)
         {
@@ -46,6 +47,15 @@ internal sealed class MuxQueue : IDisposable
     public void Flush()
     {
         while (Array.Exists(_queues, static q => q.Count > 0)) WriteFirst();
+    }
+
+    /// <summary>guess_pkt_duration for video.</summary>
+    private void GuessDuration(Packet p)
+    {
+        var st = _mux.Streams[p.StreamIndex];
+        if (p.Duration != 0 || st.Par.CodecType != MediaType.Video) return;
+        if (st.AvgFrameRate is { Num: > 0, Den: > 0 } r) p.Duration = MathUtil.RescaleQ(1, r.Invert(), st.TimeBase);
+        else if (st.TimeBase.Num * 1000L > st.TimeBase.Den) p.Duration = 1;
     }
 
     private void FixTimestamps(Packet p)

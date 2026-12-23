@@ -23,12 +23,14 @@ public static partial class FilterRegistry
 
 public sealed class ANullFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     public ANullFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
     protected override void OnFrame(int pad, Frame f) => Send(0, f);
 }
 
 public sealed class AFormatFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     public AFormatFilter() => (InputTypes, OutputTypes) = ([MediaType.Audio], [MediaType.Audio]);
 
     protected internal override void QueryFormats()

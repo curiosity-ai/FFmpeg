@@ -25,6 +25,7 @@ public static partial class FilterRegistry
 
 public sealed class FpsFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private Rounding _round;
     private bool _pass, _status, _hasStart, _lastTrimmed;
     private double _start;
@@ -120,6 +121,7 @@ public sealed class FpsFilter : Filter
 
 public sealed class SetPtsFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private static readonly string[] s_vars = ["FRAME_RATE", "INTERLACED", "N", "NB_CONSUMED_SAMPLES", "NB_SAMPLES", "PREV_INPTS", "PREV_INT", "PREV_OUTPTS", "PREV_OUTT", "PTS",
         "SAMPLE_RATE", "STARTPTS", "STARTT", "T", "TB", "RTCTIME", "RTCSTART", "S", "SR", "FR", "T_CHANGE"];
     private readonly double[] _v = new double[s_vars.Length];
@@ -187,6 +189,7 @@ public sealed class SetPtsFilter : Filter
 
 public sealed class SetTbFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     public SetTbFilter(MediaType t) => (InputTypes, OutputTypes) = ([t], [t]);
 
     protected internal override void ConfigureOutput(Link o)
@@ -206,6 +209,7 @@ public sealed class SetTbFilter : Filter
 
 public sealed class TrimFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private TrimRange _r;
     private long _startFrame, _endFrame, _n;
 
@@ -258,6 +262,7 @@ internal struct TrimRange
 
 public sealed class ATrimFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private TrimRange _r;
     private long _startSample, _endSample, _n, _next = FFConst.NoPts;
 
@@ -341,6 +346,7 @@ public sealed class ATrimFilter : Filter
 
 public sealed class SelectFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private static readonly string[] s_vars =
     [
         "TB", "pts", "start_pts", "prev_pts", "prev_selected_pts", "t", "start_t", "prev_t", "prev_selected_t", "pict_type", "I", "P", "B", "S", "SI", "SP", "BI",

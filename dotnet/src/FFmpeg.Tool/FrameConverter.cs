@@ -35,7 +35,7 @@ internal sealed class FrameConverter : IDisposable
             p.CodecType = MediaType.Video;
             (p.Width, p.Height, p.PixelFormat, p.SampleAspectRatio, p.FrameRate) = (l.Width, l.Height, l.PixelFormat, l.Sar, l.FrameRate);
             (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (l.ColorRange, f.ColorPrimaries, f.ColorTransfer, l.ColorSpace, l.ChromaLocation);
-            p.BitsPerRawSample = st.Par.BitsPerRawSample;
+            p.BitsPerRawSample = chain.IsMetadataOnly ? st.Par.BitsPerRawSample : 0;
             return new(p) { _chain = chain };
         }
         p.CodecType = MediaType.Audio;
@@ -46,6 +46,7 @@ internal sealed class FrameConverter : IDisposable
             var l = c._chain.Link;
             (p.SampleFormat, p.SampleRate, p.ChannelLayout) = (l.SampleFormat, l.SampleRate, l.Layout);
             c._frameTimeBase = l.TimeBase;
+            p.BitsPerRawSample = c._chain.IsMetadataOnly ? Math.Min((decoder ?? st.Par).BitsPerRawSample, p.SampleFormat.BytesPerSample * 8) : 0;
         }
         else
         {

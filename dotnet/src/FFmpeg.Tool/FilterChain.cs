@@ -21,6 +21,7 @@ internal sealed class FilterChain : IDisposable
 
     /// <summary>Output properties.</summary>
     public Link Link => _out.Link;
+    public bool IsMetadataOnly => _graph.IsMetadataOnly;
     public Rational TimeBase { get; private set; }
     /// <summary>Time base of the encoder: output frames are converted to it. 0/1 keeps the filter time base.</summary>
     public Rational OutputTimeBase = new(0, 1);
@@ -100,6 +101,7 @@ internal sealed class FilterChain : IDisposable
     {
         if (!_out.Pull(f)) return false;
         var (tb, to) = (Link.TimeBase, OutputTimeBase);
+        if (f.IsVideo && f.Duration == 0 && Link.FrameRate is { Num: > 0, Den: > 0 } fr) f.Duration = MathUtil.RescaleQ(1, fr.Invert(), tb);
         if (to.Num == 0 || to == tb) return true;
         if (f.Pts != FFConst.NoPts) f.Pts = MathUtil.RescaleQ(f.Pts, tb, to);
         f.Duration = f.IsVideo ? (long)Math.Round(f.Duration * tb.ToDouble() / to.ToDouble(), MidpointRounding.ToEven) : MathUtil.RescaleQ(f.Duration, tb, to);

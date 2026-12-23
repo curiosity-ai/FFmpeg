@@ -56,6 +56,8 @@ public abstract class Filter : IDisposable
     protected virtual bool InternalTimeline => false;
     /// <summary>For internal timelines: whether 'enable' holds for the current main frame.</summary>
     protected bool Enabled { get; private set; } = true;
+    /// <summary>AVFILTER_FLAG_METADATA_ONLY: sample data passes unchanged.</summary>
+    protected internal virtual bool MetadataOnly => false;
     /// <summary>AVFILTERPAD_FLAG_NEEDS_WRITABLE.</summary>
     protected virtual bool NeedsWritable => false;
 

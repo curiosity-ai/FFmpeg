@@ -6,6 +6,7 @@ namespace FFmpeg.Filter;
 /// <summary>Feeds external frames into a graph.</summary>
 public sealed class BufferSource : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private readonly MediaType _type;
     public PixelFormat PixelFormat = PixelFormat.None;
     public int Width, Height, ColorSpace = 2, ChromaLocation;
@@ -73,6 +74,7 @@ public sealed class BufferSource : Filter
 /// <summary>Collects the output of a graph.</summary>
 public sealed class BufferSink : Filter
 {
+    protected internal override bool MetadataOnly => true;
     private readonly Queue<Frame> _queue = new();
     /// <summary>Accepted formats, null for any.</summary>
     public int[]? Formats, SampleRates, ColorRanges;

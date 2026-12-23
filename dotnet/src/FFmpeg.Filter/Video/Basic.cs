@@ -24,11 +24,13 @@ public static partial class FilterRegistry
 
 public sealed class NullFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     protected override void OnFrame(int pad, Frame f) => Send(0, f);
 }
 
 public sealed class SplitFilter : Filter
 {
+    protected internal override bool MetadataOnly => true;
     public SplitFilter(MediaType t) => (InputTypes, OutputTypes) = ([t], [t]);
 
     protected internal override void Init()
@@ -47,6 +49,7 @@ public sealed class SplitFilter : Filter
 
 public sealed class FormatFilter(bool invert) : Filter
 {
+    protected internal override bool MetadataOnly => true;
     public static readonly Dictionary<string, int> Ranges = new() { ["unspecified"] = 0, ["unknown"] = 0, ["tv"] = 1, ["mpeg"] = 1, ["limited"] = 1, ["pc"] = 2, ["jpeg"] = 2, ["full"] = 2 };
     public static readonly Dictionary<string, int> Spaces = new()
     {
@@ -131,7 +134,7 @@ public sealed class ScaleFilter : Filter
     protected internal override void QueryFormats()
     {
         In.In.Formats = ValueSet<int>.Of(FormatLists.AllPixelFormats.Where(static f => Scaler.IsSupportedInput((PixelFormat)f)));
-        Out.Out.Formats = ValueSet<int>.Of(FormatLists.AllPixelFormats.Where(static f => Scaler.IsSupportedOutput((PixelFormat)f)));
+        Out.Out.Formats = ValueSet<int>.Of(FormatLists.AllPixelFormats.Where(static f => (PixelFormat)f == PixelFormat.Pal8 || Scaler.IsSupportedOutput((PixelFormat)f)));
         int[] all = [.. FormatLists.AllColorSpaces.Where(static c => c is 0 or 1 or 2 or 4 or 5 or 6 or 7 or 9)];
         In.In.ColorSpaces = ValueSet<int>.Of(all);
         In.In.ColorRanges = ValueSet<int>.Of(FormatLists.AllColorRanges);
@@ -198,30 +201,43 @@ public sealed class ScaleFilter : Filter
         if (_inRange != 0) f.ColorRange = (ColorRange)_inRange;
         if (_inLoc != 0) f.ChromaLocation = _inLoc;
         int loc = _outLoc != 0 ? _outLoc : o.ChromaLocation != 0 ? o.ChromaLocation : f.ChromaLocation;
+        bool pal = o.PixelFormat == PixelFormat.Pal8; // written as bgr8 with the matching palette
         var key = (f.Width, f.Height, f.PixelFormat, f.ColorSpace, f.ColorRange, f.ChromaLocation, o.Width * 65536 + o.Height);
         if (_scaler is null || key != _key)
         {
             _scaler?.Dispose();
             _key = key;
             if (_interlaced == 1 || _interlaced == -1 && (f.Flags & FrameFlags.Interlaced) != 0) throw FFmpegException.NotSupported("scale: interlaced scaling");
-            _scaler = new(f.Width, f.Height, f.PixelFormat, o.Width, o.Height, o.PixelFormat, _sws with
+            _scaler = new(f.Width, f.Height, f.PixelFormat, o.Width, o.Height, pal ? PixelFormat.Bgr8 : o.PixelFormat, _sws with
             {
                 SrcColorSpace = f.ColorSpace, DstColorSpace = o.ColorSpace, SrcRange = f.ColorRange, DstRange = o.ColorRange, SrcChromaLocation = f.ChromaLocation, DstChromaLocation = loc,
             });
         }
         Rational sar = _resetSar ? o.Sar : Reduce(f.SampleAspectRatio.Num * (long)o.Height * f.Width, f.SampleAspectRatio.Den * (long)o.Width * f.Height);
-        if (_scaler.IsNoop)
+        if (_scaler.IsNoop && !pal)
         {
             f.ChromaLocation = loc;
             Send(0, f);
             return;
         }
         var d = NewVideo(o);
+        if (pal)
+        {
+            SystematicPalette(d.Row(1, 0, 1024));
+            d.PixelFormat = PixelFormat.Bgr8;
+        }
         _scaler.Scale(f, d);
+        d.PixelFormat = o.PixelFormat;
         d.CopyProps(f);
         (d.ColorRange, d.ColorSpace, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, loc, sar);
         Graph.Recycle(f);
         Send(0, d);
+    }
+
+    /// <summary>avpriv_set_systematic_pal2 for bgr8.</summary>
+    private static void SystematicPalette(Span<byte> pal)
+    {
+        for (int i = 0; i < 256; i++) (pal[4 * i], pal[4 * i + 1], pal[4 * i + 2], pal[4 * i + 3]) = ((byte)((i >> 6) * 85), (byte)((i >> 3 & 7) * 36), (byte)((i & 7) * 36), 255);
     }
 
     internal static Rational Reduce(long n, long d) => d == 0 ? new(0, 0) : Rational.Reduce(n, d);

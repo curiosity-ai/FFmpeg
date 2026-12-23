@@ -433,6 +433,9 @@ public sealed class FilterGraph : IDisposable
         if (Log.IsEnabled(LogLevel.Debug)) foreach (var f in _filters) foreach (var l in f.Outputs) Log.Write(LogLevel.Debug, Describe(l!));
     }
 
+    /// <summary>graph_is_meta.</summary>
+    public bool IsMetadataOnly => _filters.TrueForAll(static f => f.MetadataOnly);
+
     private static string Describe(Link l) => $"[{l.Src.Instance}:{l.SrcPad}] -> [{l.Dst.Instance}:{l.DstPad}] " + (l.Type == MediaType.Video
         ? $"{PixelFormats.GetName(l.PixelFormat)} {l.Width}x{l.Height} sar {l.Sar} tb {l.TimeBase} range {l.ColorRange} csp {l.ColorSpace}"
         : $"{l.SampleFormat.Name} {l.SampleRate} {l.Layout} tb {l.TimeBase}");

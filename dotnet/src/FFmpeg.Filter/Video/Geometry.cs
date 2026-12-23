@@ -1,6 +1,7 @@
 // Port of libavfilter/vf_crop.c, vf_pad.c, vf_hflip.c, vf_vflip.c and vf_transpose.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -348,7 +349,8 @@ internal static class FilterUtil
             };
             for (; i <= n - 32; i += 32)
             {
-                var v = Vector256.ShuffleNative(Vector256.Create(s.Slice(n - 32 - i, 32)), idx);
+                var x = Vector256.Create(s.Slice(n - 32 - i, 32));
+                var v = Avx2.IsSupported ? Avx2.Shuffle(x, idx) : Vector256.Create(Vector128.ShuffleNative(x.GetLower(), idx.GetLower()), Vector128.ShuffleNative(x.GetUpper(), idx.GetLower()));
                 Vector256.Create(v.GetUpper(), v.GetLower()).CopyTo(d[i..]);
             }
         }
