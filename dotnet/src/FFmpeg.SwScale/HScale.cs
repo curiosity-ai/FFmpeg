@@ -22,10 +22,10 @@ internal sealed class HFilter
     private readonly int _maskBlocks;
     // 12 and more taps: per block of 8 outputs, one shuffle and for every pair of taps the 16 coefficients
     private readonly short[]? _columns;
-    // the same for blocks of 16 outputs with one 64-byte load
+    // the same for blocks of 16 outputs with one 64-byte load (64 byte samples or 32 word samples)
     private readonly short[]? _wide;
     private readonly byte[] _wideIndex = [];
-    private readonly int _wideBlocks;
+    private readonly int _wideBlocks, _wideWordBlocks;
 
     public HFilter(SwsFilter f, int srcW, int dstW)
     {
@@ -95,7 +95,7 @@ internal sealed class HFilter
                     if (f.Pos.AsSpan(_byteBlocks * 8, 8).IndexOfAnyExceptInRange(0, srcW - m) >= 0) break;
                 if (m == 8 && _shuf is null) _masks = BuildMasks(f, srcW, dstW / 8, out _maskBlocks);
                 if (n >= 12) _columns = BuildColumns(f, srcW, dstW / 8, out _masks, out _maskBlocks);
-                if (n >= 8 && Avx512Vbmi.IsSupported) _wide = BuildWide(f, srcW, dstW / 16, out _wideIndex, out _wideBlocks);
+                if (Avx512Vbmi.IsSupported) _wide = BuildWide(f, srcW, dstW / 16, out _wideIndex, out _wideBlocks, out _wideWordBlocks);
             }
         }
     }
@@ -146,23 +146,52 @@ internal sealed class HFilter
         return co;
     }
 
-    private static short[]? BuildWide(SwsFilter f, int srcW, int blocks, out byte[] index, out int count)
+    private static short[]? BuildWide(SwsFilter f, int srcW, int blocks, out byte[] index, out int byteBlocks, out int wordBlocks)
     {
         int n = f.Size;
         index = new byte[blocks * 64];
         var co = new short[blocks * 16 * n];
-        for (count = 0; count < blocks; count++)
+        byteBlocks = wordBlocks = -1;
+        for (int b = 0; b < blocks && (byteBlocks < 0 || wordBlocks < 0); b++)
         {
-            var p = f.Pos.AsSpan(count * 16, 16);
+            var p = f.Pos.AsSpan(b * 16, 16);
+            int max = 0;
             for (int k = 0; k < 16; k++)
             {
                 int d = p[k] - p[0];
-                if (d is < 0 or > 62 || p[0] < 0 || p[0] + n + 62 > srcW) return count > 0 ? co : null;
-                (index[count * 64 + k * 4], index[count * 64 + k * 4 + 2]) = ((byte)d, (byte)(d + 1));
-                for (int j = 0; j < n; j++) co[count * 16 * n + (j >> 1) * 32 + k * 2 + (j & 1)] = f.Coeffs[(count * 16 + k) * n + j];
+                if (d < 0) max = 64;
+                max = Math.Max(max, d);
+                if (max > 62) break;
+                (index[b * 64 + k * 4], index[b * 64 + k * 4 + 2]) = ((byte)d, (byte)(d + 1));
+                for (int j = 0; j < n; j++) co[b * 16 * n + (j >> 1) * 32 + k * 2 + (j & 1)] = f.Coeffs[(b * 16 + k) * n + j];
             }
+            if (byteBlocks < 0 && (max > 62 || p[0] < 0 || p[0] + n + 62 > srcW)) byteBlocks = b;
+            if (wordBlocks < 0 && (max > 30 || p[0] < 0 || p[0] + n + 30 > srcW)) wordBlocks = b;
         }
-        return co;
+        if (byteBlocks < 0) byteBlocks = blocks;
+        if (wordBlocks < 0) wordBlocks = blocks;
+        return byteBlocks + wordBlocks > 0 ? co : null;
+    }
+
+    /// <summary>KernelWide for word samples, which are offset like in LoadWords.</summary>
+    private int KernelWideWords(ReadOnlySpan<ushort> src, Span<short> dst16, Span<int> dst32, int shift)
+    {
+        int n = F.Size, i = 0;
+        ReadOnlySpan<int> pos = F.Pos;
+        bool wide = dst16.IsEmpty;
+        var (max, sign, bias, count) = (Vector512.Create((1 << 19) - 1), Vector512.Create((short)-32768), Vector512.Create(1 << 29), Vector128.CreateScalar(shift));
+        ReadOnlySpan<byte> index = _wideIndex.AsSpan(0, _wideWordBlocks * 64);
+        for (ReadOnlySpan<short> co = _wide; index.Length >= 64; index = index.Slice(64), i += 16)
+        {
+            var idx = Vector512.Create(index).AsInt16();
+            var sum = bias;
+            for (var s = src.Slice(pos[i], n + 30); s.Length >= 32; s = s.Slice(2), co = co.Slice(32))
+                sum += Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(Vector512.Create(s).AsInt16(), idx) ^ sign, Vector512.Create(co));
+            sum = Avx512F.ShiftRightArithmetic(sum, count);
+            if (wide) Vector512.Min(sum, max).CopyTo(dst32.Slice(i));
+            else Avx512F.ConvertToVector256Int16WithSaturation(sum).CopyTo(dst16.Slice(i));
+        }
+        return i;
     }
 
     private int KernelWide(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
@@ -415,7 +444,7 @@ internal sealed class HFilter
             for (; i < w; i++) dst[i] = (short)Math.Min((src[i] << 14) >> sh, 32767);
             return;
         }
-        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, dst, default, sh, 0, DstW / 8);
+        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, dst, default, sh, _wide is null ? 0 : KernelWideWords(src, dst, default, sh) / 8, DstW / 8);
         for (; i < w; i++)
         {
             int val = 0;
@@ -443,7 +472,7 @@ internal sealed class HFilter
         }
         ReadOnlySpan<short> co = F.Coeffs;
         ReadOnlySpan<int> pos = F.Pos;
-        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, default, dst, sh, 0, DstW / 8);
+        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, default, dst, sh, _wide is null ? 0 : KernelWideWords(src, default, dst, sh) / 8, DstW / 8);
         for (; i < w; i++)
         {
             int val = 0;
