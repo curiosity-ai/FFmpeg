@@ -1,0 +1,8 @@
+// Table specs of audio_tables.py (audio codecs of the third wave).
+@ FFmpeg.Codec/Dca/DcaTables.g.cs FFmpeg.Codec.Dca DcaTables
+#include libavcodec/dcadata.c
+#include libavcodec/dca.c
+#include libavcodec/dcahuff.c
+* libavcodec/dcadata.c
+* libavcodec/dca.c
+* libavcodec/dcahuff.c
