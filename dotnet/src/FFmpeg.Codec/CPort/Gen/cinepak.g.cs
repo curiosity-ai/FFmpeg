@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Cinepak : CLib
+public partial class Cinepak : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
@@ -18,7 +17,6 @@ public partial class Cinepak : CLib
     public const int AV_PIX_FMT_PAL8 = 11;
     public const int AV_PIX_FMT_RGB24 = 2;
     public const int AV_PKT_DATA_PALETTE = 0;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int MAX_STRIPS = 32;
 
@@ -398,7 +396,7 @@ public partial class Cinepak : CLib
         frame_flags = s.data.V;
         num_strips = AV_RB16(s.data + 8);
         s.data += 10 + s.sega_film_skip_bytes;
-        num_strips = Math.Min(num_strips, MAX_STRIPS);
+        num_strips = imin(num_strips, MAX_STRIPS);
         s.frame.flags &= ~AV_FRAME_FLAG_KEY;
         for (i = 0; i < num_strips; i++)
         {

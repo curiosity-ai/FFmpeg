@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class QtrleEnc : CLib
+public partial class QtrleEnc : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
@@ -19,9 +19,7 @@ public partial class QtrleEnc : CLib
     public const int AV_PIX_FMT_RGB555BE = 38;
     public const int AV_PKT_FLAG_KEY = 1;
     public const int EINVAL = 22;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    public const int INT_MAX = 2147483647;
     public const int MAX_RLE_BULK = 127;
     public const int MAX_RLE_REPEAT = 128;
     public const int MAX_RLE_SKIP = 254;
@@ -107,7 +105,7 @@ public partial class QtrleEnc : CLib
         uint skipcount = 0;
         // This will be the number of consecutive equal pixels in the current
         // frame, starting from the ith one also
-        uint repeatcount = repeatcount;
+        uint repeatcount = 0;
         // The cost of the three different possibilities
         int total_skip_cost = 0;
         int total_repeat_cost = 0;
@@ -136,7 +134,7 @@ public partial class QtrleEnc : CLib
             prev_line -= s.pixel_size;
             // If our lowest bulk cost index is too far away, replace it
             // with the next lowest bulk cost
-            if (Math.Min(width, i + MAX_RLE_BULK) < lowest_bulk_cost_index)
+            if (imin(width, i + MAX_RLE_BULK) < lowest_bulk_cost_index)
             {
                 lowest_bulk_cost = sec_lowest_bulk_cost;
                 lowest_bulk_cost_index = sec_lowest_bulk_cost_index;
@@ -175,7 +173,7 @@ public partial class QtrleEnc : CLib
             }
             if (s.key_frame == 0 && memcmp(this_line, prev_line, (ulong)s.pixel_size) == 0)
             {
-                skipcount = Math.Min(skipcount + 1u, (uint)MAX_RLE_SKIP);
+                skipcount = imin(skipcount + 1u, (uint)MAX_RLE_SKIP);
             }
             else
             {
@@ -185,7 +183,7 @@ public partial class QtrleEnc : CLib
             s.skip_table[i] = (byte)skipcount;
             if (i < width - 1 && memcmp(this_line, this_line + s.pixel_size, (ulong)s.pixel_size) == 0)
             {
-                repeatcount = Math.Min(repeatcount + 1u, (uint)MAX_RLE_REPEAT);
+                repeatcount = imin(repeatcount + 1u, (uint)MAX_RLE_REPEAT);
             }
             else
             {

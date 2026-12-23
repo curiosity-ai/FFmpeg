@@ -6,14 +6,12 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Rpza : CLib
+public partial class Rpza : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_RPZA = 42;
     public const int AV_PIX_FMT_RGB555LE = 39;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     private PU16 rpza_decode_stream_color4 = PU16.New(4);
 
@@ -78,7 +76,7 @@ public partial class Rpza : CLib
                     n_blocks = 1;
                 }
             }
-            n_blocks = Math.Min(n_blocks, total_blocks);
+            n_blocks = imin(n_blocks, total_blocks);
             switch (opcode & 0xe0)
             {
                 case 0x80:
@@ -144,18 +142,18 @@ public partial class Rpza : CLib
                     // red components
                     ta = (ushort)(colorA >> 10 & 0x1F);
                     tb = (ushort)(colorB >> 10 & 0x1F);
-                    color4[1] |= ta + 3 * tb >> 2 << 10;
-                    color4[2] |= 3 * ta + tb >> 2 << 10;
+                    color4[1] |= (ushort)(ta + 3 * tb >> 2 << 10);
+                    color4[2] |= (ushort)(3 * ta + tb >> 2 << 10);
                     // green components
                     ta = (ushort)(colorA >> 5 & 0x1F);
                     tb = (ushort)(colorB >> 5 & 0x1F);
-                    color4[1] |= ta + 3 * tb >> 2 << 5;
-                    color4[2] |= 3 * ta + tb >> 2 << 5;
+                    color4[1] |= (ushort)(ta + 3 * tb >> 2 << 5);
+                    color4[2] |= (ushort)(3 * ta + tb >> 2 << 5);
                     // blue components
                     ta = (ushort)(colorA & 0x1F);
                     tb = (ushort)(colorB & 0x1F);
-                    color4[1] |= ta + 3 * tb >> 2;
-                    color4[2] |= 3 * ta + tb >> 2;
+                    color4[1] |= (ushort)(ta + 3 * tb >> 2);
+                    color4[2] |= (ushort)(3 * ta + tb >> 2);
                     if (bytestream2_get_bytes_left(s.gb) < n_blocks * 4)
                     {
                         return AVERROR_INVALIDDATA;

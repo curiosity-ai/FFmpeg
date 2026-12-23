@@ -10,9 +10,9 @@ public delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
 public delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
 public delegate void CodecFlush(AVCodecContext avctx);
 
-public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; }
+public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; public AVOption[]? options; }
 public sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
-public sealed class FFCodecDefault : ICStruct { public PS8 key, value; public void Clear() { } }
+public sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
 
 public sealed class FFCodec
 {
@@ -156,6 +156,7 @@ public sealed class AVPacket : ICStruct
     /// <summary>The packet of the port that owns the data, if any.</summary>
     internal Packet? Owner;
     public void Clear() => CLib.av_packet_unref(this);
+    public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
 }
 
 public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; }
@@ -180,6 +181,22 @@ public sealed class AVCodecContext
     public AVChannelLayout ch_layout = new();
     public Stack<byte[]>?[] Pools = new Stack<byte[]>?[4];
     public (int, int, int) PoolKey;
+    /// <summary>The decoder of the port behind a context that a codec opened itself.</summary>
+    public Decoder? Inner;
+    public Frame? InnerFrame;
+    public bool InnerEof;
+    public int apply_cropping;
+
+    public int execute<T>(AVCodecContext c, Func<AVCodecContext, object, int> f, SPtr<T> arg, PS32 ret, int count, int size) where T : class
+    {
+        for (int i = 0; i < count; i++) { int r = f(c, arg[i]); if (!ret.IsNull) ret[i] = r; }
+        return 0;
+    }
+    public int execute2(AVCodecContext c, Func<AVCodecContext, object, int, int, int> f, object? arg, PS32 ret, int count)
+    {
+        for (int i = 0; i < count; i++) { int r = f(c, arg!, i, 0); if (!ret.IsNull) ret[i] = r; }
+        return 0;
+    }
 }
 
 public sealed class AVComponentDescriptor { public int plane, step, offset, shift, depth; }

@@ -6,15 +6,13 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo2 : CLib
+public partial class Indeo2 : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_INDEO2 = 75;
     public const int AV_PIX_FMT_YUV410P = 6;
     public const int CODE_VLC_BITS = 14;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
 
     public SPtr<VLCElem> ir2_vlc = SPtr<VLCElem>.New(16384);

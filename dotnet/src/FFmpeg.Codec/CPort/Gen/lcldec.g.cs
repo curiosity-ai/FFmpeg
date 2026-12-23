@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Lcl : CLib
+public partial class Lcl : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_UNKNOWN = -1313558101;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
@@ -20,10 +19,7 @@ public partial class Lcl : CLib
     public const int AV_PIX_FMT_YUV420P = 0;
     public const int AV_PIX_FMT_YUV422P = 4;
     public const int AV_PIX_FMT_YUV444P = 5;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public delegate PU8 Fn1(PU8 a0, uint a1, uint a2);
-    public delegate void Fn2(PU8 a0, PU8 a1);
 
     /// <summary>@param srcptr compressed source buffer, must be padded with at least 5 extra bytes @param destptr must be padded sufficiently for av_memcpy_backptr</summary>
     public uint mszh_decomp(PU8 srcptr, int srclen, PU8 destptr, uint destsize)
@@ -46,9 +42,9 @@ public partial class Lcl : CLib
                 uint ofs = bytestream_get_le16(ref srcptr);
                 uint cnt = (ofs >> 11) + 1u;
                 ofs &= 2047u;
-                ofs = (uint)Math.Min(ofs, destptr - destptr_bak);
+                ofs = (uint)imin(ofs, destptr - destptr_bak);
                 cnt *= 4u;
-                cnt = (uint)Math.Min(cnt, destptr_end - destptr);
+                cnt = (uint)imin(cnt, destptr_end - destptr);
                 if (ofs != 0)
                 {
                     av_memcpy_backptr(destptr, (int)ofs, (int)cnt);
@@ -129,34 +125,6 @@ public partial class Lcl : CLib
         public void Clear() { imgtype = 0; compression = 0; flags = 0; decomp_size = 0; decomp_buf = default; zstream.Clear(); }
     }
 
-    public sealed class z_stream_s : ICStruct<z_stream_s>
-    {
-        public PU8 next_in;
-        public uint avail_in;
-        public ulong total_in;
-        public PU8 next_out;
-        public uint avail_out;
-        public ulong total_out;
-        public PS8 msg;
-        public internal_state state;
-        public Fn1 zalloc;
-        public Fn2 zfree;
-        public object opaque;
-        public int data_type;
-        public ulong adler;
-        public ulong reserved;
-        public void CopyFrom(z_stream_s o) { next_in = o.next_in; avail_in = o.avail_in; total_in = o.total_in; next_out = o.next_out; avail_out = o.avail_out; total_out = o.total_out; msg = o.msg; state = o.state; zalloc = o.zalloc; zfree = o.zfree; opaque = o.opaque; data_type = o.data_type; adler = o.adler; reserved = o.reserved; }
-        public void Clear() { next_in = default; avail_in = 0; total_in = 0; next_out = default; avail_out = 0; total_out = 0; msg = default; state = null; zalloc = null; zfree = null; opaque = null; data_type = 0; adler = 0; reserved = 0; }
-    }
-
-    public sealed class FFZStream : ICStruct<FFZStream>
-    {
-        public z_stream_s zstream = new();
-        public int inited;
-        public void CopyFrom(FFZStream o) { zstream.CopyFrom(o.zstream); inited = o.inited; }
-        public void Clear() { zstream.Clear(); inited = 0; }
-    }
-
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
         PU8 buf = avpkt.data;
@@ -206,7 +174,7 @@ public partial class Lcl : CLib
                                 return AVERROR_INVALIDDATA;
                             }
                             mthread_outlen = AV_RL32(buf + 4);
-                            mthread_outlen = Math.Min(mthread_outlen, c.decomp_size);
+                            mthread_outlen = imin(mthread_outlen, c.decomp_size);
                             mszh_dlen = mszh_decomp(buf + 8, (int)mthread_inlen, c.decomp_buf, c.decomp_size);
                             if (mthread_outlen != mszh_dlen)
                             {
@@ -293,9 +261,9 @@ public partial class Lcl : CLib
                         return AVERROR_INVALIDDATA;
                     }
                     mthread_inlen = AV_RL32(buf);
-                    mthread_inlen = Math.Min(mthread_inlen, len - 8u);
+                    mthread_inlen = imin(mthread_inlen, len - 8u);
                     mthread_outlen = AV_RL32(buf + 4);
-                    mthread_outlen = Math.Min(mthread_outlen, c.decomp_size);
+                    mthread_outlen = imin(mthread_outlen, c.decomp_size);
                     ret = zlib_decomp(avctx, buf + 8, (int)mthread_inlen, 0, (int)mthread_outlen);
                     if (ret < 0)
                     {
@@ -338,7 +306,7 @@ public partial class Lcl : CLib
                         pixel_ptr += 2L;
                         for (col = 1; col < width; col++)
                         {
-                            encoded[(int)pixel_ptr] = yq -= encoded[(int)pixel_ptr];
+                            encoded[(int)pixel_ptr] = yq -= (byte)encoded[(int)pixel_ptr];
                             uqvq -= AV_RL16(encoded + ((int)pixel_ptr + 1));
                             AV_WL16(encoded + ((int)pixel_ptr + 1), (ushort)uqvq);
                             pixel_ptr += 3L;
@@ -352,14 +320,14 @@ public partial class Lcl : CLib
                         yq = uq = vq = 0;
                         for (col = 0; col < width / 4; col++)
                         {
-                            encoded[(int)pixel_ptr] = yq -= encoded[(int)pixel_ptr];
-                            encoded[(int)(pixel_ptr + 1L)] = yq -= encoded[(int)(pixel_ptr + 1L)];
-                            encoded[(int)(pixel_ptr + 2L)] = yq -= encoded[(int)(pixel_ptr + 2L)];
-                            encoded[(int)(pixel_ptr + 3L)] = yq -= encoded[(int)(pixel_ptr + 3L)];
-                            encoded[(int)(pixel_ptr + 4L)] = uq -= encoded[(int)(pixel_ptr + 4L)];
-                            encoded[(int)(pixel_ptr + 5L)] = uq -= encoded[(int)(pixel_ptr + 5L)];
-                            encoded[(int)(pixel_ptr + 6L)] = vq -= encoded[(int)(pixel_ptr + 6L)];
-                            encoded[(int)(pixel_ptr + 7L)] = vq -= encoded[(int)(pixel_ptr + 7L)];
+                            encoded[(int)pixel_ptr] = yq -= (byte)encoded[(int)pixel_ptr];
+                            encoded[(int)(pixel_ptr + 1L)] = yq -= (byte)encoded[(int)(pixel_ptr + 1L)];
+                            encoded[(int)(pixel_ptr + 2L)] = yq -= (byte)encoded[(int)(pixel_ptr + 2L)];
+                            encoded[(int)(pixel_ptr + 3L)] = yq -= (byte)encoded[(int)(pixel_ptr + 3L)];
+                            encoded[(int)(pixel_ptr + 4L)] = uq -= (byte)encoded[(int)(pixel_ptr + 4L)];
+                            encoded[(int)(pixel_ptr + 5L)] = uq -= (byte)encoded[(int)(pixel_ptr + 5L)];
+                            encoded[(int)(pixel_ptr + 6L)] = vq -= (byte)encoded[(int)(pixel_ptr + 6L)];
+                            encoded[(int)(pixel_ptr + 7L)] = vq -= (byte)encoded[(int)(pixel_ptr + 7L)];
                             pixel_ptr += 8L;
                         }
                     }
@@ -371,12 +339,12 @@ public partial class Lcl : CLib
                         yq = uq = vq = 0;
                         for (col = 0; col < width / 4; col++)
                         {
-                            encoded[(int)pixel_ptr] = yq -= encoded[(int)pixel_ptr];
-                            encoded[(int)(pixel_ptr + 1L)] = yq -= encoded[(int)(pixel_ptr + 1L)];
-                            encoded[(int)(pixel_ptr + 2L)] = yq -= encoded[(int)(pixel_ptr + 2L)];
-                            encoded[(int)(pixel_ptr + 3L)] = yq -= encoded[(int)(pixel_ptr + 3L)];
-                            encoded[(int)(pixel_ptr + 4L)] = uq -= encoded[(int)(pixel_ptr + 4L)];
-                            encoded[(int)(pixel_ptr + 5L)] = vq -= encoded[(int)(pixel_ptr + 5L)];
+                            encoded[(int)pixel_ptr] = yq -= (byte)encoded[(int)pixel_ptr];
+                            encoded[(int)(pixel_ptr + 1L)] = yq -= (byte)encoded[(int)(pixel_ptr + 1L)];
+                            encoded[(int)(pixel_ptr + 2L)] = yq -= (byte)encoded[(int)(pixel_ptr + 2L)];
+                            encoded[(int)(pixel_ptr + 3L)] = yq -= (byte)encoded[(int)(pixel_ptr + 3L)];
+                            encoded[(int)(pixel_ptr + 4L)] = uq -= (byte)encoded[(int)(pixel_ptr + 4L)];
+                            encoded[(int)(pixel_ptr + 5L)] = vq -= (byte)encoded[(int)(pixel_ptr + 5L)];
                             pixel_ptr += 6L;
                         }
                     }
@@ -388,10 +356,10 @@ public partial class Lcl : CLib
                         yq = uq = vq = 0;
                         for (col = 0; col < width / 2; col++)
                         {
-                            encoded[(int)pixel_ptr] = yq -= encoded[(int)pixel_ptr];
-                            encoded[(int)(pixel_ptr + 1L)] = yq -= encoded[(int)(pixel_ptr + 1L)];
-                            encoded[(int)(pixel_ptr + 2L)] = uq -= encoded[(int)(pixel_ptr + 2L)];
-                            encoded[(int)(pixel_ptr + 3L)] = vq -= encoded[(int)(pixel_ptr + 3L)];
+                            encoded[(int)pixel_ptr] = yq -= (byte)encoded[(int)pixel_ptr];
+                            encoded[(int)(pixel_ptr + 1L)] = yq -= (byte)encoded[(int)(pixel_ptr + 1L)];
+                            encoded[(int)(pixel_ptr + 2L)] = uq -= (byte)encoded[(int)(pixel_ptr + 2L)];
+                            encoded[(int)(pixel_ptr + 3L)] = vq -= (byte)encoded[(int)(pixel_ptr + 3L)];
                             pixel_ptr += 4L;
                         }
                     }
@@ -403,12 +371,12 @@ public partial class Lcl : CLib
                         yq = y1q = uq = vq = 0;
                         for (col = 0; col < width / 2; col++)
                         {
-                            encoded[(int)pixel_ptr] = yq -= encoded[(int)pixel_ptr];
-                            encoded[(int)(pixel_ptr + 1L)] = yq -= encoded[(int)(pixel_ptr + 1L)];
-                            encoded[(int)(pixel_ptr + 2L)] = y1q -= encoded[(int)(pixel_ptr + 2L)];
-                            encoded[(int)(pixel_ptr + 3L)] = y1q -= encoded[(int)(pixel_ptr + 3L)];
-                            encoded[(int)(pixel_ptr + 4L)] = uq -= encoded[(int)(pixel_ptr + 4L)];
-                            encoded[(int)(pixel_ptr + 5L)] = vq -= encoded[(int)(pixel_ptr + 5L)];
+                            encoded[(int)pixel_ptr] = yq -= (byte)encoded[(int)pixel_ptr];
+                            encoded[(int)(pixel_ptr + 1L)] = yq -= (byte)encoded[(int)(pixel_ptr + 1L)];
+                            encoded[(int)(pixel_ptr + 2L)] = y1q -= (byte)encoded[(int)(pixel_ptr + 2L)];
+                            encoded[(int)(pixel_ptr + 3L)] = y1q -= (byte)encoded[(int)(pixel_ptr + 3L)];
+                            encoded[(int)(pixel_ptr + 4L)] = uq -= (byte)encoded[(int)(pixel_ptr + 4L)];
+                            encoded[(int)(pixel_ptr + 5L)] = vq -= (byte)encoded[(int)(pixel_ptr + 5L)];
                             pixel_ptr += 6L;
                         }
                     }

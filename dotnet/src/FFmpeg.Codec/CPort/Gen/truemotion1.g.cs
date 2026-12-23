@@ -6,13 +6,12 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class TrueMotion1 : CLib
+public partial class TrueMotion1 : Dsp
 {
     public const int ALGO_NOP = 0;
     public const int ALGO_RGB16H = 2;
     public const int ALGO_RGB16V = 1;
     public const int ALGO_RGB24H = 3;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
@@ -23,7 +22,6 @@ public partial class TrueMotion1 : CLib
     public const int BLOCK_2x4 = 1;
     public const int BLOCK_4x2 = 2;
     public const int BLOCK_4x4 = 3;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int FF_DEBUG_PICT_INFO = 1;
     public const int FLAG_INTERFRAME = 8;
@@ -80,8 +78,8 @@ public partial class TrueMotion1 : CLib
         {
             // drop the lsb before dividing by 2-- net effect: round down
             // when dividing a negative number (e.g., -3/2 = -2, not -1)
-            s.ydt[i] &= 65534;
-            s.ydt[i] /= 2;
+            s.ydt[i] &= -2;
+            s.ydt[i] = (short)(s.ydt[i] / 2);
         }
     }
 

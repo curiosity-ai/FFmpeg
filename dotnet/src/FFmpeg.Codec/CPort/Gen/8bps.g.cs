@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class EightBps : CLib
+public partial class EightBps : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_CAP_DR1 = 2;

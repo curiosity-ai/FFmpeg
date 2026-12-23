@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Smc : CLib
+public partial class Smc : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_CAP_DR1 = 2;
@@ -18,7 +17,6 @@ public partial class Smc : CLib
     public const int COLORS_PER_TABLE = 256;
     public const int CPAIR = 2;
     public const int CQUAD = 4;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     private GetByteContext smc_decode_frame_gb = new GetByteContext();
 

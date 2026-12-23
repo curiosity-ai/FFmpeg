@@ -37,7 +37,7 @@ public sealed class CDecoder : Decoder
         if (o.BitExact) c.flags |= 1 << 23;
         c.pkt_timebase = PacketTimeBase;
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
-        AVOption.Apply(codec.options, c.priv_data, o);
+        AVOption.Apply(codec.p.options, c.priv_data, o);
         _intra = CodecDescriptors.TryGet(par.CodecId) is { } d && (d.Props & CodecProps.IntraOnly) != 0;
         _initialType = _intra && !_audio ? 1 : 0;
         _delay = (codec.p.capabilities & (1 << 5)) != 0;
@@ -84,7 +84,7 @@ public sealed class CDecoder : Decoder
         _c.pkt_timebase = PacketTimeBase;
         var last = _c.@internal.last_pkt_props;
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
-        if (_c.FF.cb.receive_frame is not null) { CLib.av_packet_ref(_c.@internal.in_pkt, p); Receive(); return; }
+        if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.@internal.in_pkt, p); Receive(); return; }
         while (p.size > 0)
         {
             bool got = Run(out int consumed);
@@ -187,7 +187,8 @@ public sealed class CDecoder : Decoder
 
     protected override void Drain()
     {
-        if (!_delay || _c.FF.cb.decode is null) return;
+        if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = true; Receive(); return; }
+        if (!_delay) return;
         while (true)
         {
             CLib.av_packet_unref(_pkt);
@@ -242,11 +243,11 @@ public sealed class CEncoder : Encoder
         c.bit_rate = _audio ? 128000 : 200000;
         if (o.BitExact) c.flags |= 1 << 23;
         if (!codec.defaults.IsNull)
-            for (int i = 0; i < codec.defaults.A.Length && !codec.defaults[i].key.IsNull; i++) Generic(CLib.Str(codec.defaults[i].key), CLib.Str(codec.defaults[i].value));
+            for (int i = 0; i < codec.defaults.A.Length && !codec.defaults[i].key is null; i++) Generic(codec.defaults[i].key!, codec.defaults[i].value!);
         if (par.BitRate > 0) c.bit_rate = par.BitRate;
         foreach (var (k, v) in o) Generic(k, v);
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
-        AVOption.Apply(codec.options, c.priv_data, o);
+        AVOption.Apply(codec.p.options, c.priv_data, o);
         _delay = (codec.p.capabilities & (1 << 5)) != 0;
         if (codec.init is not null)
         {

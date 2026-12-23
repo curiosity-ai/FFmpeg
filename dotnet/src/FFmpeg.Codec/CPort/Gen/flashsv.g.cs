@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class FlashSv : CLib
+public partial class FlashSv : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVERROR_UNKNOWN = -1313558101;
     public const int AVMEDIA_TYPE_VIDEO = 0;
@@ -17,10 +16,7 @@ public partial class FlashSv : CLib
     public const int AV_CODEC_ID_FLASHSV2 = 131;
     public const int AV_PIX_FMT_BGR24 = 3;
     public const int AV_PKT_FLAG_KEY = 1;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public delegate PU8 Fn1(PU8 a0, uint a1, uint a2);
-    public delegate void Fn2(PU8 a0, PU8 a1);
     private PU8 flashsv2_prime_header = PU8.New(5);
     private GetBitContext flashsv_decode_frame_gb = new GetBitContext();
 
@@ -113,34 +109,6 @@ public partial class FlashSv : CLib
         public void Clear() { pos = default; size = 0; }
     }
 
-    public sealed class FFZStream : ICStruct<FFZStream>
-    {
-        public z_stream_s zstream = new();
-        public int inited;
-        public void CopyFrom(FFZStream o) { zstream.CopyFrom(o.zstream); inited = o.inited; }
-        public void Clear() { zstream.Clear(); inited = 0; }
-    }
-
-    public sealed class z_stream_s : ICStruct<z_stream_s>
-    {
-        public PU8 next_in;
-        public uint avail_in;
-        public ulong total_in;
-        public PU8 next_out;
-        public uint avail_out;
-        public ulong total_out;
-        public PS8 msg;
-        public internal_state state;
-        public Fn1 zalloc;
-        public Fn2 zfree;
-        public object opaque;
-        public int data_type;
-        public ulong adler;
-        public ulong reserved;
-        public void CopyFrom(z_stream_s o) { next_in = o.next_in; avail_in = o.avail_in; total_in = o.total_in; next_out = o.next_out; avail_out = o.avail_out; total_out = o.total_out; msg = o.msg; state = o.state; zalloc = o.zalloc; zfree = o.zfree; opaque = o.opaque; data_type = o.data_type; adler = o.adler; reserved = o.reserved; }
-        public void Clear() { next_in = default; avail_in = 0; total_in = 0; next_out = default; avail_out = 0; total_out = 0; msg = default; state = null; zalloc = null; zfree = null; opaque = null; data_type = 0; adler = 0; reserved = 0; }
-    }
-
     public int flashsv_decode_init(AVCodecContext avctx)
     {
         FlashSVContext s = (FlashSVContext)avctx.priv_data;
@@ -197,7 +165,7 @@ public partial class FlashSv : CLib
         }
         while (remaining > 0u)
         {
-            uint block_size = Math.Min(65535u, remaining);
+            uint block_size = imin(65535u, remaining);
             PU8 header = flashsv2_prime_header;
             // Bit 0: Non-last-block, bits 1-2: BTYPE for uncompressed block
             header.V = 0;
@@ -353,7 +321,7 @@ public partial class FlashSv : CLib
         {
             int tmpblock_size = 3 * s.block_width * s.block_height;
             int err = 0;
-            if ((err = av_reallocp(ref s.tmpblock, (ulong)tmpblock_size)) < 0)
+            if ((err = ok0(s.tmpblock = PU8.Realloc(s.tmpblock, (int)(ulong)tmpblock_size))) < 0)
             {
                 s.block_size = 0;
                 return err;
@@ -377,12 +345,12 @@ public partial class FlashSv : CLib
         s.is_keyframe = ((avpkt.flags & AV_PKT_FLAG_KEY) != 0 && s.ver == 2 ? 1 : 0);
         if (s.is_keyframe != 0)
         {
-            int err2 = av_buffer_replace(ref s.keyframedata_buf, avpkt.buf);
+            int err2 = 0;
             if (err2 < 0)
             {
                 return err2;
             }
-            s.keyframedata = avpkt.data;
+            s.keyframedata = PU8.Dup(avpkt.data, (int)(ulong)(avpkt.size + AV_INPUT_BUFFER_PADDING_SIZE));
             if (!s.blocks.IsNull)
             {
                 memsetS(s.blocks, 0, (int)((ulong)((v_blocks + (!(v_part == 0) ? 1 : 0)) * (h_blocks + (!(h_part == 0) ? 1 : 0))) * 1UL));

@@ -6,8 +6,24 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Tscc
+public partial class Dsp
 {
+    public int ff_msrle_decode(AVCodecContext avctx, AVFrame pic, int depth, GetByteContext gb)
+    {
+        switch (depth)
+        {
+            case 4:
+                return msrle_decode_pal4(avctx, pic, gb);
+            case 8:
+            case 16:
+            case 24:
+            case 32:
+                return msrle_decode_8_16_24_32(avctx, pic, depth, gb);
+            default:
+                return -1;
+        }
+    }
+
     public int msrle_decode_pal4(AVCodecContext avctx, AVFrame pic, GetByteContext gb)
     {
         byte rle_code = 0;
@@ -258,21 +274,5 @@ public partial class Tscc
             }
         }
         return 0;
-    }
-
-    public int ff_msrle_decode(AVCodecContext avctx, AVFrame pic, int depth, GetByteContext gb)
-    {
-        switch (depth)
-        {
-            case 4:
-                return msrle_decode_pal4(avctx, pic, gb);
-            case 8:
-            case 16:
-            case 24:
-            case 32:
-                return msrle_decode_8_16_24_32(avctx, pic, depth, gb);
-            default:
-                return -1;
-        }
     }
 }

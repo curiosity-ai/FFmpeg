@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class FlashSv2Enc : CLib
+public partial class FlashSv2Enc : Dsp
 {
     public const int AVERROR_EXTERNAL = -542398533;
     public const int AVMEDIA_TYPE_VIDEO = 0;
@@ -18,14 +18,11 @@ public partial class FlashSv2Enc : CLib
     public const int AV_PKT_FLAG_KEY = 1;
     public const int COLORSPACE_15_7 = 16;
     public const int EINVAL = 22;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
     public const int HAS_DIFF_BLOCKS = 4;
     public const int HAS_PALLET_INFO = 1;
     public const int ZLIB_PRIME_COMPRESS_CURRENT = 2;
     public const int ZLIB_PRIME_COMPRESS_PREVIOUS = 1;
-    public delegate PU8 Fn1(PU8 a0, uint a1, uint a2);
-    public delegate void Fn2(PU8 a0, PU8 a1);
     private PutBitContext write_header_pb = new PutBitContext();
 
     public void cleanup(FlashSV2Context s)
@@ -100,34 +97,6 @@ public partial class FlashSv2Enc : CLib
         public PU8 index = PU8.New(32768);
         public void CopyFrom(Palette o) { colors.CopyFrom(o.colors); index.CopyFrom(o.index); }
         public void Clear() { colors.Clear(128); index.Clear(32768); }
-    }
-
-    public sealed class FFZStream : ICStruct<FFZStream>
-    {
-        public z_stream_s zstream = new();
-        public int inited;
-        public void CopyFrom(FFZStream o) { zstream.CopyFrom(o.zstream); inited = o.inited; }
-        public void Clear() { zstream.Clear(); inited = 0; }
-    }
-
-    public sealed class z_stream_s : ICStruct<z_stream_s>
-    {
-        public PU8 next_in;
-        public uint avail_in;
-        public ulong total_in;
-        public PU8 next_out;
-        public uint avail_out;
-        public ulong total_out;
-        public PS8 msg;
-        public internal_state state;
-        public Fn1 zalloc;
-        public Fn2 zfree;
-        public object opaque;
-        public int data_type;
-        public ulong adler;
-        public ulong reserved;
-        public void CopyFrom(z_stream_s o) { next_in = o.next_in; avail_in = o.avail_in; total_in = o.total_in; next_out = o.next_out; avail_out = o.avail_out; total_out = o.total_out; msg = o.msg; state = o.state; zalloc = o.zalloc; zfree = o.zfree; opaque = o.opaque; data_type = o.data_type; adler = o.adler; reserved = o.reserved; }
-        public void Clear() { next_in = default; avail_in = 0; total_in = 0; next_out = default; avail_out = 0; total_out = 0; msg = default; state = null; zalloc = null; zfree = null; opaque = null; data_type = 0; adler = 0; reserved = 0; }
     }
 
     public void init_blocks(FlashSV2Context s, SPtr<Block> blocks, PU8 encbuf, PU8 databuf)
@@ -265,10 +234,10 @@ public partial class FlashSv2Enc : CLib
             return -1;
         }
         init_put_bits(pb, buf, buf_size);
-        put_bits(pb, 4, (ulong)((s.block_width >> 4) - 1));
-        put_bits(pb, 12, (ulong)s.image_width);
-        put_bits(pb, 4, (ulong)((s.block_height >> 4) - 1));
-        put_bits(pb, 12, (ulong)s.image_height);
+        put_bits(pb, 4, (uint)((s.block_width >> 4) - 1));
+        put_bits(pb, 12, (uint)s.image_width);
+        put_bits(pb, 4, (uint)((s.block_height >> 4) - 1));
+        put_bits(pb, 12, (uint)s.image_height);
         flush_put_bits(pb);
         buf_pos = 4;
         buf[buf_pos++] = s.flags;
@@ -347,7 +316,7 @@ public partial class FlashSv2Enc : CLib
         return 0;
     }
 
-    public int encode_zlibprime(Block b, Block prime, PU8 buf, ref int buf_size, z_stream_s zstream)
+    public int encode_zlibprime(Block b, Block prime, PU8 buf, ref uint buf_size, z_stream_s zstream)
     {
         int res = 0;
         if (deflateReset(zstream) != 0)
@@ -359,7 +328,7 @@ public partial class FlashSv2Enc : CLib
         while (zstream.avail_in > 0u)
         {
             zstream.next_out = buf;
-            zstream.avail_out = (uint)buf_size;
+            zstream.avail_out = buf_size;
             res = deflate(zstream, 2);
             if (res < 0)
             {
@@ -369,9 +338,9 @@ public partial class FlashSv2Enc : CLib
         zstream.next_in = b.sl_begin;
         zstream.avail_in = (uint)(b.sl_end - b.sl_begin);
         zstream.next_out = buf;
-        zstream.avail_out = (uint)buf_size;
+        zstream.avail_out = buf_size;
         res = deflate(zstream, 4);
-        buf_size -= (int)zstream.avail_out;
+        buf_size -= zstream.avail_out;
         if (res != 1)
         {
             return -1;
@@ -580,7 +549,7 @@ public partial class FlashSv2Enc : CLib
                 {
                     b.data_size = buf_size;
                     memcpy(b.data, buf, (int)buf_size);
-                    b.flags |= ZLIB_PRIME_COMPRESS_PREVIOUS;
+                    b.flags |= (byte)ZLIB_PRIME_COMPRESS_PREVIOUS;
                 }
             }
         }
@@ -660,7 +629,7 @@ public partial class FlashSv2Enc : CLib
                 }
                 else if (b.start != 0 || b.len != b.height)
                 {
-                    b.flags |= HAS_DIFF_BLOCKS;
+                    b.flags |= (byte)HAS_DIFF_BLOCKS;
                 }
                 data = s.current_frame + (s.image_width * 3 * s.block_height * row + s.block_width * col * 3);
                 res = encode_block(s, s.palette, b, prev, data, s.image_width * 3, s.dist, keyframe);

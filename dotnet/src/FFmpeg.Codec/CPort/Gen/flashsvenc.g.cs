@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class FlashSvEnc : CLib
+public partial class FlashSvEnc : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE = 1048576;
@@ -45,7 +44,7 @@ public partial class FlashSvEnc : CLib
     public int flashsv_encode_end(AVCodecContext avctx)
     {
         FlashSVContext s = (FlashSVContext)avctx.priv_data;
-        av_buffer_unref(ref s.prev_frame_buf);
+        av_frame_free(ref s.prev_frame_buf);
         return 0;
     }
 
@@ -54,7 +53,7 @@ public partial class FlashSvEnc : CLib
         public AVCodecContext avctx;
         public PU8 previous_frame;
         public int previous_linesize;
-        public AVBufferRef prev_frame_buf;
+        public AVFrame prev_frame_buf;
         public int image_width;
         public int image_height;
         public uint packet_size;
@@ -100,10 +99,10 @@ public partial class FlashSvEnc : CLib
         int res = 0;
         int pred_blocks = 0;
         init_put_bits(pb, buf, buf_size);
-        put_bits(pb, 4, (ulong)(block_width / 16 - 1));
-        put_bits(pb, 12, (ulong)s.image_width);
-        put_bits(pb, 4, (ulong)(block_height / 16 - 1));
-        put_bits(pb, 12, (ulong)s.image_height);
+        put_bits(pb, 4, (uint)(block_width / 16 - 1));
+        put_bits(pb, 12, (uint)s.image_width);
+        put_bits(pb, 4, (uint)(block_height / 16 - 1));
+        put_bits(pb, 12, (uint)s.image_height);
         flush_put_bits(pb);
         buf_pos = 4;
         h_blocks = s.image_width / block_width;
@@ -192,7 +191,11 @@ public partial class FlashSvEnc : CLib
         }
         got_packet = 1;
         // save the current frame
-        res = av_buffer_replace(ref s.prev_frame_buf, pict.buf.V);
+        if (s.prev_frame_buf == null)
+        {
+            s.prev_frame_buf = av_frame_alloc();
+        }
+        res = av_frame_replace(s.prev_frame_buf, pict);
         if (res < 0)
         {
             return res;

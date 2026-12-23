@@ -954,26 +954,6 @@ public partial class Indeo45
         }
     }
 
-    public void ff_ivi_dc_row_slant(PS32 @in, PS16 @out, long pitch, int blk_size)
-    {
-        int x = 0;
-        int y = 0;
-        short dc_coeff = 0;
-        dc_coeff = (short)(@in.V + 1 >> 1);
-        for (x = 0; x < blk_size; x++)
-        {
-            @out[x] = dc_coeff;
-        }
-        @out += (int)pitch;
-        for (y = 1; y < blk_size; @out += (int)pitch, y++)
-        {
-            for (x = 0; x < blk_size; x++)
-            {
-                @out[x] = 0;
-            }
-        }
-    }
-
     public void ff_ivi_col_slant8(PS32 @in, PS16 @out, long pitch, PU8 flags)
     {
         int i = 0;
@@ -1052,22 +1032,6 @@ public partial class Indeo45
             }
             @in++;
             @out++;
-        }
-    }
-
-    public void ff_ivi_dc_col_slant(PS32 @in, PS16 @out, long pitch, int blk_size)
-    {
-        int x = 0;
-        int y = 0;
-        short dc_coeff = 0;
-        dc_coeff = (short)(@in.V + 1 >> 1);
-        for (y = 0; y < blk_size; @out += (int)pitch, y++)
-        {
-            @out.V = dc_coeff;
-            for (x = 1; x < blk_size; x++)
-            {
-                @out[x] = 0;
-            }
         }
     }
 
@@ -1153,6 +1117,42 @@ public partial class Indeo45
         }
     }
 
+    public void ff_ivi_dc_row_slant(PS32 @in, PS16 @out, long pitch, int blk_size)
+    {
+        int x = 0;
+        int y = 0;
+        short dc_coeff = 0;
+        dc_coeff = (short)(@in.V + 1 >> 1);
+        for (x = 0; x < blk_size; x++)
+        {
+            @out[x] = dc_coeff;
+        }
+        @out += (int)pitch;
+        for (y = 1; y < blk_size; @out += (int)pitch, y++)
+        {
+            for (x = 0; x < blk_size; x++)
+            {
+                @out[x] = 0;
+            }
+        }
+    }
+
+    public void ff_ivi_dc_col_slant(PS32 @in, PS16 @out, long pitch, int blk_size)
+    {
+        int x = 0;
+        int y = 0;
+        short dc_coeff = 0;
+        dc_coeff = (short)(@in.V + 1 >> 1);
+        for (y = 0; y < blk_size; @out += (int)pitch, y++)
+        {
+            @out.V = dc_coeff;
+            for (x = 1; x < blk_size; x++)
+            {
+                @out[x] = 0;
+            }
+        }
+    }
+
     public void ff_ivi_put_pixels_8x8(PS32 @in, PS16 @out, long pitch, PU8 flags)
     {
         int x = 0;
@@ -1175,6 +1175,112 @@ public partial class Indeo45
         for (y = 1; y < 8; @out += (int)pitch, y++)
         {
             memset(@out.U8(), 0, 16);
+        }
+    }
+
+    public void ff_ivi_mc_8x8_delta(PS16 buf, PS16 ref_buf, long pitch, int mc_type)
+    {
+        ivi_mc_8x8_delta(buf, pitch, ref_buf, pitch, mc_type);
+    }
+
+    public void ivi_mc_8x8_delta(PS16 buf, long dpitch, PS16 ref_buf, long pitch, int mc_type)
+    {
+        int i = 0;
+        int j = 0;
+        PS16 wptr = default;
+        switch (mc_type)
+        {
+            case 0:
+                for (i = 0; i < 8; i++, buf += (int)dpitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 8; j++)
+                    {
+                        buf[j] += (short)ref_buf[j];
+                    }
+                }
+                break;
+            case 1:
+                for (i = 0; i < 8; i++, buf += (int)dpitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 8; j++)
+                    {
+                        buf[j] += (short)(ref_buf[j] + ref_buf[j + 1] >> 1);
+                    }
+                }
+                break;
+            case 2:
+                wptr = ref_buf + (int)pitch;
+                for (i = 0; i < 8; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 8; j++)
+                    {
+                        buf[j] += (short)(ref_buf[j] + wptr[j] >> 1);
+                    }
+                }
+                break;
+            case 3:
+                wptr = ref_buf + (int)pitch;
+                for (i = 0; i < 8; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 8; j++)
+                    {
+                        buf[j] += (short)(ref_buf[j] + ref_buf[j + 1] + wptr[j] + wptr[j + 1] >> 2);
+                    }
+                }
+                break;
+        }
+    }
+
+    public void ff_ivi_mc_4x4_delta(PS16 buf, PS16 ref_buf, long pitch, int mc_type)
+    {
+        ivi_mc_4x4_delta(buf, pitch, ref_buf, pitch, mc_type);
+    }
+
+    public void ivi_mc_4x4_delta(PS16 buf, long dpitch, PS16 ref_buf, long pitch, int mc_type)
+    {
+        int i = 0;
+        int j = 0;
+        PS16 wptr = default;
+        switch (mc_type)
+        {
+            case 0:
+                for (i = 0; i < 4; i++, buf += (int)dpitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 4; j++)
+                    {
+                        buf[j] += (short)ref_buf[j];
+                    }
+                }
+                break;
+            case 1:
+                for (i = 0; i < 4; i++, buf += (int)dpitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 4; j++)
+                    {
+                        buf[j] += (short)(ref_buf[j] + ref_buf[j + 1] >> 1);
+                    }
+                }
+                break;
+            case 2:
+                wptr = ref_buf + (int)pitch;
+                for (i = 0; i < 4; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 4; j++)
+                    {
+                        buf[j] += (short)(ref_buf[j] + wptr[j] >> 1);
+                    }
+                }
+                break;
+            case 3:
+                wptr = ref_buf + (int)pitch;
+                for (i = 0; i < 4; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
+                {
+                    for (j = 0; j < 4; j++)
+                    {
+                        buf[j] += (short)(ref_buf[j] + ref_buf[j + 1] + wptr[j] + wptr[j + 1] >> 2);
+                    }
+                }
+                break;
         }
     }
 
@@ -1225,59 +1331,6 @@ public partial class Indeo45
                     for (j = 0; j < 8; j++)
                     {
                         buf[j] = (short)(ref_buf[j] + ref_buf[j + 1] + wptr[j] + wptr[j + 1] >> 2);
-                    }
-                }
-                break;
-        }
-    }
-
-    public void ff_ivi_mc_8x8_delta(PS16 buf, PS16 ref_buf, long pitch, int mc_type)
-    {
-        ivi_mc_8x8_delta(buf, pitch, ref_buf, pitch, mc_type);
-    }
-
-    public void ivi_mc_8x8_delta(PS16 buf, long dpitch, PS16 ref_buf, long pitch, int mc_type)
-    {
-        int i = 0;
-        int j = 0;
-        PS16 wptr = default;
-        switch (mc_type)
-        {
-            case 0:
-                for (i = 0; i < 8; i++, buf += (int)dpitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 8; j++)
-                    {
-                        buf[j] += ref_buf[j];
-                    }
-                }
-                break;
-            case 1:
-                for (i = 0; i < 8; i++, buf += (int)dpitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 8; j++)
-                    {
-                        buf[j] += ref_buf[j] + ref_buf[j + 1] >> 1;
-                    }
-                }
-                break;
-            case 2:
-                wptr = ref_buf + (int)pitch;
-                for (i = 0; i < 8; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 8; j++)
-                    {
-                        buf[j] += ref_buf[j] + wptr[j] >> 1;
-                    }
-                }
-                break;
-            case 3:
-                wptr = ref_buf + (int)pitch;
-                for (i = 0; i < 8; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 8; j++)
-                    {
-                        buf[j] += ref_buf[j] + ref_buf[j + 1] + wptr[j] + wptr[j + 1] >> 2;
                     }
                 }
                 break;
@@ -1337,56 +1390,35 @@ public partial class Indeo45
         }
     }
 
-    public void ff_ivi_mc_4x4_delta(PS16 buf, PS16 ref_buf, long pitch, int mc_type)
+    public void ff_ivi_mc_avg_8x8_delta(PS16 buf, PS16 ref_buf, PS16 ref_buf2, long pitch, int mc_type, int mc_type2)
     {
-        ivi_mc_4x4_delta(buf, pitch, ref_buf, pitch, mc_type);
-    }
-
-    public void ivi_mc_4x4_delta(PS16 buf, long dpitch, PS16 ref_buf, long pitch, int mc_type)
-    {
+        PS16 tmp = ff_ivi_mc_avg_8x8_delta_tmp;
         int i = 0;
         int j = 0;
-        PS16 wptr = default;
-        switch (mc_type)
+        ivi_mc_8x8_no_delta(tmp, 8L, ref_buf, pitch, mc_type);
+        ivi_mc_8x8_delta(tmp, 8L, ref_buf2, pitch, mc_type2);
+        for (i = 0; i < 8; i++, buf += (int)pitch)
         {
-            case 0:
-                for (i = 0; i < 4; i++, buf += (int)dpitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 4; j++)
-                    {
-                        buf[j] += ref_buf[j];
-                    }
-                }
-                break;
-            case 1:
-                for (i = 0; i < 4; i++, buf += (int)dpitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 4; j++)
-                    {
-                        buf[j] += ref_buf[j] + ref_buf[j + 1] >> 1;
-                    }
-                }
-                break;
-            case 2:
-                wptr = ref_buf + (int)pitch;
-                for (i = 0; i < 4; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 4; j++)
-                    {
-                        buf[j] += ref_buf[j] + wptr[j] >> 1;
-                    }
-                }
-                break;
-            case 3:
-                wptr = ref_buf + (int)pitch;
-                for (i = 0; i < 4; i++, buf += (int)dpitch, wptr += (int)pitch, ref_buf += (int)pitch)
-                {
-                    for (j = 0; j < 4; j++)
-                    {
-                        buf[j] += ref_buf[j] + ref_buf[j + 1] + wptr[j] + wptr[j + 1] >> 2;
-                    }
-                }
-                break;
+            for (j = 0; j < 8; j++)
+            {
+                buf[j] += (short)(tmp[i * 8 + j] >> 1);
+            }
+        }
+    }
+
+    public void ff_ivi_mc_avg_4x4_delta(PS16 buf, PS16 ref_buf, PS16 ref_buf2, long pitch, int mc_type, int mc_type2)
+    {
+        PS16 tmp = ff_ivi_mc_avg_4x4_delta_tmp;
+        int i = 0;
+        int j = 0;
+        ivi_mc_4x4_no_delta(tmp, 4L, ref_buf, pitch, mc_type);
+        ivi_mc_4x4_delta(tmp, 4L, ref_buf2, pitch, mc_type2);
+        for (i = 0; i < 4; i++, buf += (int)pitch)
+        {
+            for (j = 0; j < 4; j++)
+            {
+                buf[j] += (short)(tmp[i * 4 + j] >> 1);
+            }
         }
     }
 
@@ -1406,22 +1438,6 @@ public partial class Indeo45
         }
     }
 
-    public void ff_ivi_mc_avg_8x8_delta(PS16 buf, PS16 ref_buf, PS16 ref_buf2, long pitch, int mc_type, int mc_type2)
-    {
-        PS16 tmp = ff_ivi_mc_avg_8x8_delta_tmp;
-        int i = 0;
-        int j = 0;
-        ivi_mc_8x8_no_delta(tmp, 8L, ref_buf, pitch, mc_type);
-        ivi_mc_8x8_delta(tmp, 8L, ref_buf2, pitch, mc_type2);
-        for (i = 0; i < 8; i++, buf += (int)pitch)
-        {
-            for (j = 0; j < 8; j++)
-            {
-                buf[j] += tmp[i * 8 + j] >> 1;
-            }
-        }
-    }
-
     public void ff_ivi_mc_avg_4x4_no_delta(PS16 buf, PS16 ref_buf, PS16 ref_buf2, long pitch, int mc_type, int mc_type2)
     {
         PS16 tmp = ff_ivi_mc_avg_4x4_no_delta_tmp;
@@ -1434,22 +1450,6 @@ public partial class Indeo45
             for (j = 0; j < 4; j++)
             {
                 buf[j] = (short)(tmp[i * 4 + j] >> 1);
-            }
-        }
-    }
-
-    public void ff_ivi_mc_avg_4x4_delta(PS16 buf, PS16 ref_buf, PS16 ref_buf2, long pitch, int mc_type, int mc_type2)
-    {
-        PS16 tmp = ff_ivi_mc_avg_4x4_delta_tmp;
-        int i = 0;
-        int j = 0;
-        ivi_mc_4x4_no_delta(tmp, 4L, ref_buf, pitch, mc_type);
-        ivi_mc_4x4_delta(tmp, 4L, ref_buf2, pitch, mc_type2);
-        for (i = 0; i < 4; i++, buf += (int)pitch)
-        {
-            for (j = 0; j < 4; j++)
-            {
-                buf[j] += tmp[i * 4 + j] >> 1;
             }
         }
     }

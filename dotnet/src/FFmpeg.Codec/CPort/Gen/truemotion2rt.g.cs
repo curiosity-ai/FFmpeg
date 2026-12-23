@@ -6,9 +6,8 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class TrueMotion2Rt : CLib
+public partial class TrueMotion2Rt : Dsp
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_TRUEMOTION2RT = 210;
@@ -178,7 +177,7 @@ public partial class TrueMotion2Rt : CLib
         {
             for (x = 0; x < avctx.width >> 2; x++)
             {
-                dst[x] += (dst[x] - 128) / 8;
+                dst[x] += (byte)((dst[x] - 128) / 8);
             }
             dst += p.linesize[1];
         }
@@ -210,7 +209,7 @@ public partial class TrueMotion2Rt : CLib
         {
             for (x = 0; x < avctx.width >> 2; x++)
             {
-                dst[x] += (dst[x] - 128) / 8;
+                dst[x] += (byte)((dst[x] - 128) / 8);
             }
             dst += p.linesize[2];
         }

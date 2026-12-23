@@ -6,20 +6,16 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class LclEnc : CLib
+public partial class LclEnc : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE = 1048576;
     public const int AV_CODEC_CAP_FRAME_THREADS = 4096;
     public const int AV_CODEC_ID_ZLIB = 54;
-    public const int AV_INPUT_BUFFER_PADDING_SIZE = 64;
     public const int AV_PIX_FMT_BGR24 = 3;
     public const int AV_PIX_FMT_NONE = -1;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    public delegate PU8 Fn1(PU8 a0, uint a1, uint a2);
-    public delegate void Fn2(PU8 a0, PU8 a1);
 
     public int encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame p, ref int got_packet)
     {
@@ -73,34 +69,6 @@ public partial class LclEnc : CLib
         public FFZStream zstream = new();
         public void CopyFrom(LclEncContext o) { avctx = o.avctx; imgtype = o.imgtype; compression = o.compression; flags = o.flags; zstream.CopyFrom(o.zstream); }
         public void Clear() { avctx = null; imgtype = 0; compression = 0; flags = 0; zstream.Clear(); }
-    }
-
-    public sealed class z_stream_s : ICStruct<z_stream_s>
-    {
-        public PU8 next_in;
-        public uint avail_in;
-        public ulong total_in;
-        public PU8 next_out;
-        public uint avail_out;
-        public ulong total_out;
-        public PS8 msg;
-        public internal_state state;
-        public Fn1 zalloc;
-        public Fn2 zfree;
-        public object opaque;
-        public int data_type;
-        public ulong adler;
-        public ulong reserved;
-        public void CopyFrom(z_stream_s o) { next_in = o.next_in; avail_in = o.avail_in; total_in = o.total_in; next_out = o.next_out; avail_out = o.avail_out; total_out = o.total_out; msg = o.msg; state = o.state; zalloc = o.zalloc; zfree = o.zfree; opaque = o.opaque; data_type = o.data_type; adler = o.adler; reserved = o.reserved; }
-        public void Clear() { next_in = default; avail_in = 0; total_in = 0; next_out = default; avail_out = 0; total_out = 0; msg = default; state = null; zalloc = null; zfree = null; opaque = null; data_type = 0; adler = 0; reserved = 0; }
-    }
-
-    public sealed class FFZStream : ICStruct<FFZStream>
-    {
-        public z_stream_s zstream = new();
-        public int inited;
-        public void CopyFrom(FFZStream o) { zstream.CopyFrom(o.zstream); inited = o.inited; }
-        public void Clear() { zstream.Clear(); inited = 0; }
     }
 
     public int encode_init(AVCodecContext avctx)

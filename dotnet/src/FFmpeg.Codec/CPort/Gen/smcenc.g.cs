@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class SmcEnc : CLib
+public partial class SmcEnc : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
@@ -21,7 +21,6 @@ public partial class SmcEnc : CLib
     public const int COLORS_PER_TABLE = 256;
     public const int CPAIR = 2;
     public const int CQUAD = 4;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
     private PU8 smc_encode_stream_block_values = PU8.New(16);
     private PU8 smc_encode_stream_quad = PU8.New(4);
@@ -87,8 +86,8 @@ public partial class SmcEnc : CLib
             int frame_x = cur_x;
             while (!prev_pixels.IsNull && s.key_frame == 0 && block_counter + inter_skip_blocks < total_blocks)
             {
-                int y_size = Math.Min(4, height - cur_y);
-                int x_size = Math.Min(4, width - cur_x);
+                int y_size = imin(4, height - cur_y);
+                int x_size = imin(4, width - cur_x);
                 int compare = 0;
                 for (int y = 0; y < y_size; y++)
                 {
@@ -129,13 +128,13 @@ public partial class SmcEnc : CLib
             cur_x = frame_x;
             while (block_counter > 0 && block_counter + intra_skip_blocks < total_blocks)
             {
-                int y_size2 = Math.Min(4, height - cur_y);
-                int x_size2 = Math.Min(4, width - cur_x);
+                int y_size2 = imin(4, height - cur_y);
+                int x_size2 = imin(4, width - cur_x);
                 long offset = xpixel_ptr - src_pixels;
                 int sy = (int)(offset / stride);
                 int sx = (int)(offset % stride);
-                int ny = sx < 4 ? Math.Max(sy - 4, 0) : sy;
-                int nx = sx < 4 ? Math.Max(width - 4 + (width & 3), 0) : sx - 4;
+                int ny = sx < 4 ? imax(sy - 4, 0) : sy;
+                int nx = sx < 4 ? imax(width - 4 + (width & 3), 0) : sx - 4;
                 PU8 old_pixel_ptr = src_pixels + (nx + (int)(ny * stride));
                 int compare2 = 0;
                 for (int y2 = 0; y2 < y_size2; y2++)
@@ -176,8 +175,8 @@ public partial class SmcEnc : CLib
             cur_x = frame_x;
             while (block_counter + coded_blocks < total_blocks && coded_blocks < 256)
             {
-                int y_size3 = Math.Min(4, height - cur_y);
-                int x_size3 = Math.Min(4, width - cur_x);
+                int y_size3 = imin(4, height - cur_y);
+                int x_size3 = imin(4, width - cur_x);
                 int nb_elements = x_size3 * y_size3;
                 PU8 block_values = smc_encode_stream_block_values;
                 block_values.Clear(16);
@@ -313,8 +312,8 @@ public partial class SmcEnc : CLib
                     }
                     for (int i3 = 0; i3 < blocks; i3++)
                     {
-                        int y_size4 = Math.Min(4, height - cur_y);
-                        int x_size4 = Math.Min(4, width - cur_x);
+                        int y_size4 = imin(4, height - cur_y);
+                        int x_size4 = imin(4, width - cur_x);
                         byte value = s.color_pairs[color_table_index * 2 + 1];
                         ushort flags = 0;
                         int shift = 15;
@@ -322,7 +321,7 @@ public partial class SmcEnc : CLib
                         {
                             for (int x = 0; x < x_size4; x++)
                             {
-                                flags |= (value == pixel_ptr[(int)(x + y4 * stride)] ? 1 : 0) << shift;
+                                flags |= (ushort)((value == pixel_ptr[(int)(x + y4 * stride)] ? 1 : 0) << shift);
                                 shift--;
                             }
                             shift -= 4 - x_size4;
@@ -378,8 +377,8 @@ public partial class SmcEnc : CLib
                     }
                     for (int i6 = 0; i6 < blocks; i6++)
                     {
-                        int y_size5 = Math.Min(4, height - cur_y);
-                        int x_size5 = Math.Min(4, width - cur_x);
+                        int y_size5 = imin(4, height - cur_y);
+                        int x_size5 = imin(4, width - cur_x);
                         uint flags2 = 0u;
                         PU8 quad = smc_encode_stream_quad;
                         int shift2 = 30;
@@ -459,8 +458,8 @@ public partial class SmcEnc : CLib
                     }
                     for (int i9 = 0; i9 < blocks; i9++)
                     {
-                        int y_size6 = Math.Min(4, height - cur_y);
-                        int x_size6 = Math.Min(4, width - cur_x);
+                        int y_size6 = imin(4, height - cur_y);
+                        int x_size6 = imin(4, width - cur_x);
                         ulong flags3 = 0UL;
                         PU8 octet = smc_encode_stream_octet;
                         int shift3 = 45;
@@ -510,8 +509,8 @@ public partial class SmcEnc : CLib
                     bytestream2_put_byte(pb, (uint)(0xE0 | blocks - 1));
                     for (int i10 = 0; i10 < blocks; i10++)
                     {
-                        int y_size7 = Math.Min(4, height - cur_y);
-                        int x_size7 = Math.Min(4, width - cur_x);
+                        int y_size7 = imin(4, height - cur_y);
+                        int x_size7 = imin(4, width - cur_x);
                         for (int y7 = 0; y7 < y_size7; y7++)
                         {
                             for (int x4 = 0; x4 < x_size7; x4++)

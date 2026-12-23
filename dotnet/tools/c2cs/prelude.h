@@ -1,4 +1,14 @@
 /* Included before every translated C file: keeps helpers visible as calls and constants visible by name. */
+#include "config.h"
+/* Portable C only. */
+#undef ARCH_X86
+#define ARCH_X86 0
+#undef ARCH_X86_64
+#define ARCH_X86_64 0
+#undef HAVE_INLINE_ASM
+#define HAVE_INLINE_ASM 0
+#undef HAVE_X86ASM
+#define HAVE_X86ASM 0
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -20,10 +30,12 @@
 #include "libavcodec/bytestream.h"
 #include "libavcodec/avcodec.h"
 #include "libavcodec/internal.h"
+#ifdef C2CS_FORMAT
 #include "libavformat/avformat.h"
 #include "libavformat/internal.h"
 #include "libavformat/demux.h"
 #include "libavformat/mux.h"
+#endif
 #undef AV_RB8
 #undef AV_WB8
 uint8_t AV_RB8(const void *p); void AV_WB8(void *p, unsigned v);

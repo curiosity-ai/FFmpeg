@@ -6,11 +6,10 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo3 : CLib
+public partial class Indeo3 : Dsp
 {
     public const int AVDISCARD_NONKEY = 32;
     public const int AVDISCARD_NONREF = 8;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
@@ -23,7 +22,6 @@ public partial class Indeo3 : CLib
     public const int BS_MV_Y_HALF = 16;
     public const int BS_NONREF = 256;
     public const int CELL_STACK_MAX = 20;
-    public const int ENOMEM = 12;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int H_SPLIT = 0;
     public const int INTER_DATA = 3;
@@ -42,7 +40,6 @@ public partial class Indeo3 : CLib
     public const int RLE_ESC_FE = 254;
     public const int RLE_ESC_FF = 255;
     public const int V_SPLIT = 1;
-    public delegate void Fn1(PU8 a0, PU8 a1, long a2, int a3);
     private PS32 decode_cell_swap_quads = PS32.New(2);
     private SPtr<vqEntry> decode_cell_delta = SPtr<vqEntry>.New(2);
     private Cell decode_plane_curr_cell = new Cell();
@@ -131,16 +128,6 @@ public partial class Indeo3 : CLib
         public SPtr<Plane> planes = SPtr<Plane>.New(3);
         public void CopyFrom(Indeo3DecodeContext o) { avctx = o.avctx; hdsp.CopyFrom(o.hdsp); gb.CopyFrom(o.gb); need_resync = o.need_resync; skip_bits = o.skip_bits; next_cell_data = o.next_cell_data; last_byte = o.last_byte; mc_vectors = o.mc_vectors; num_vectors = o.num_vectors; width = o.width; height = o.height; frame_num = o.frame_num; data_size = o.data_size; frame_flags = o.frame_flags; cb_offset = o.cb_offset; buf_sel = o.buf_sel; y_data_ptr = o.y_data_ptr; v_data_ptr = o.v_data_ptr; u_data_ptr = o.u_data_ptr; y_data_size = o.y_data_size; v_data_size = o.v_data_size; u_data_size = o.u_data_size; alt_quant = o.alt_quant; planes.CopyFrom(o.planes); }
         public void Clear() { avctx = null; hdsp.Clear(); gb.Clear(); need_resync = 0; skip_bits = 0; next_cell_data = default; last_byte = default; mc_vectors = default; num_vectors = 0; width = 0; height = 0; frame_num = 0; data_size = 0; frame_flags = 0; cb_offset = 0; buf_sel = 0; y_data_ptr = default; v_data_ptr = default; u_data_ptr = default; y_data_size = 0; v_data_size = 0; u_data_size = 0; alt_quant = default; planes.Clear(3); }
-    }
-
-    public sealed class HpelDSPContext : ICStruct<HpelDSPContext>
-    {
-        public SPtr<Fn1> put_pixels_tab = SPtr<Fn1>.New(16);
-        public SPtr<Fn1> avg_pixels_tab = SPtr<Fn1>.New(16);
-        public SPtr<Fn1> put_no_rnd_pixels_tab = SPtr<Fn1>.New(12);
-        public SPtr<Fn1> avg_no_rnd_pixels_tab = SPtr<Fn1>.New(4);
-        public void CopyFrom(HpelDSPContext o) { put_pixels_tab.CopyFrom(o.put_pixels_tab); avg_pixels_tab.CopyFrom(o.avg_pixels_tab); put_no_rnd_pixels_tab.CopyFrom(o.put_no_rnd_pixels_tab); avg_no_rnd_pixels_tab.CopyFrom(o.avg_no_rnd_pixels_tab); }
-        public void Clear() { put_pixels_tab.Clear(16); avg_pixels_tab.Clear(16); put_no_rnd_pixels_tab.Clear(12); avg_no_rnd_pixels_tab.Clear(4); }
     }
 
     public sealed class Plane : ICStruct<Plane>
@@ -392,7 +379,7 @@ public partial class Indeo3 : CLib
                             else
                             {
                                 // process QUADS
-                                code -= delta_tab.num_dyads;
+                                code -= (byte)delta_tab.num_dyads;
                                 dyad1 = (uint)(code / delta_tab.quad_exp);
                                 dyad2 = (uint)(code % delta_tab.quad_exp);
                                 if (swap_quads[line & 1] != 0)
@@ -1244,8 +1231,8 @@ public partial class Indeo3 : CLib
         if (code == H_SPLIT)
         {
             curr_cell.height = (short)(ref_cell.height > 2 ? ref_cell.height + 2 >> 2 << 1 : 1);
-            ref_cell.ypos += curr_cell.height;
-            ref_cell.height -= curr_cell.height;
+            ref_cell.ypos += (short)curr_cell.height;
+            ref_cell.height -= (short)curr_cell.height;
             if (ref_cell.height <= 0 || curr_cell.height <= 0)
             {
                 return AVERROR_INVALIDDATA;
@@ -1262,8 +1249,8 @@ public partial class Indeo3 : CLib
             {
                 curr_cell.width = (short)(ref_cell.width > 2 ? ref_cell.width + 2 >> 2 << 1 : 1);
             }
-            ref_cell.xpos += curr_cell.width;
-            ref_cell.width -= curr_cell.width;
+            ref_cell.xpos += (short)curr_cell.width;
+            ref_cell.width -= (short)curr_cell.width;
             if (ref_cell.width <= 0 || curr_cell.width <= 0)
             {
                 return AVERROR_INVALIDDATA;
@@ -1442,7 +1429,7 @@ public partial class Indeo3 : CLib
         {
             return 4;
         }
-        ctx.data_size = Math.Min(ctx.data_size, buf_size - 16);
+        ctx.data_size = imin(ctx.data_size, buf_size - 16);
         bytestream2_skip(gb, 3u);
         // check frame dimensions
         height = (ushort)bytestream2_get_le16(gb);
@@ -1491,7 +1478,7 @@ public partial class Indeo3 : CLib
         ctx.y_data_size = (int)(ends.V - starts.V);
         ctx.v_data_size = (int)(ends[1] - starts[1]);
         ctx.u_data_size = (int)(ends[2] - starts[2]);
-        if (Math.Min(Math.Min(y_offset, v_offset), u_offset) < 0 || Math.Max(Math.Max(y_offset, v_offset), u_offset) >= ctx.data_size - 16 || Math.Min(Math.Min(y_offset, v_offset), u_offset) < gb.buffer - bs_hdr + 16L || Math.Min(Math.Min(ctx.y_data_size, ctx.v_data_size), ctx.u_data_size) <= 0)
+        if (imin(imin(y_offset, v_offset), u_offset) < 0 || imax(imax(y_offset, v_offset), u_offset) >= ctx.data_size - 16 || imin(imin(y_offset, v_offset), u_offset) < gb.buffer - bs_hdr + 16L || imin(imin(ctx.y_data_size, ctx.v_data_size), ctx.u_data_size) <= 0)
         {
             return AVERROR_INVALIDDATA;
         }
@@ -1520,7 +1507,7 @@ public partial class Indeo3 : CLib
         int y = 0;
         PU8 src = plane.pixels[buf_sel];
         long pitch = plane.pitch;
-        dst_height = (int)Math.Min((uint)dst_height, plane.height);
+        dst_height = (int)imin((uint)dst_height, plane.height);
         for (y = 0; y < dst_height; y++)
         {
             // convert four pixels at once using SWAR
