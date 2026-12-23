@@ -8,8 +8,20 @@ public sealed class CodecOptions : Dictionary<string, string>
 {
     public int GetInt(string name, int def) => TryGetValue(name, out var s) ? int.Parse(s) : def;
     public double GetDouble(string name, double def) => TryGetValue(name, out var s) ? double.Parse(s) : def;
-    /// <summary>1 = single threaded (default, and what benchmarks use).</summary>
-    public int Threads => GetInt("threads", 1);
+    /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>
+    public int Threads
+    {
+        get
+        {
+            if (!TryGetValue("threads", out var s)) return 1;
+            int n = s == "auto" ? 0 : int.Parse(s);
+            if (n != 0) return Math.Clamp(n, 1, 128);
+            return Environment.ProcessorCount > 1 ? Math.Min(Environment.ProcessorCount + 1, 16) : 1;
+        }
+    }
+    /// <summary>-thread_type: "frame" and/or "slice" (default both; frame threading is preferred when a decoder has it).</summary>
+    public bool FrameThreads => !TryGetValue("thread_type", out var t) || t.Contains("frame");
+    public bool SliceThreads => !TryGetValue("thread_type", out var t) || t.Contains("slice");
     /// <summary>-bitexact.</summary>
     public bool BitExact => GetInt("bitexact", 0) != 0;
 }
@@ -37,6 +49,14 @@ public abstract class Decoder : IDisposable
     /// Lets avformat_find_stream_info trust Par.VideoDelay without decoding more frames.
     /// </summary>
     public virtual int NumReorderFrames => -1;
+
+    /// <summary>
+    /// True when Output can deliver a picture of an earlier packet. Such decoders set <see cref="FrameFlags.Discard"/> on the pictures
+    /// they allocate while <see cref="PacketDiscarded"/>; for the others Output drops the frames of discarded packets itself.
+    /// </summary>
+    protected virtual bool ReordersFrames => false;
+    /// <summary>AV_PKT_FLAG_DISCARD of the current packet.</summary>
+    protected bool PacketDiscarded => _discard;
 
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);
@@ -82,6 +102,12 @@ public abstract class Decoder : IDisposable
     protected void Output(Frame frame)
     {
         if (Par.CodecType == MediaType.Audio && (_skipSamples > 0 || _discard || _skipData is not null) && !DiscardSamples(frame))
+        {
+            Recycle(frame);
+            return;
+        }
+        // AV_FRAME_FLAG_DISCARD: decoded only because other frames refer to it
+        if (Par.CodecType == MediaType.Video && ((frame.Flags & FrameFlags.Discard) != 0 || _discard && !ReordersFrames))
         {
             Recycle(frame);
             return;

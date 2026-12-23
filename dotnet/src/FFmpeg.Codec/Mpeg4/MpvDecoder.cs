@@ -228,6 +228,7 @@ internal abstract partial class MpvDecoder : Decoder
         f.SampleAspectRatio = Par.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration) = (FramePts, FrameDuration);
+        if (PacketDiscarded) f.Flags |= FrameFlags.Discard;
     }
 
     private Picture AllocDummy()
@@ -447,6 +448,8 @@ internal abstract partial class MpvDecoder : Decoder
     protected static int RoundedDiv(int a, int b) => (a >= 0 ? a + (b >> 1) : a - (b >> 1)) / b;
 
     // ---------------------------------------------------------------- frames
+
+    protected override bool ReordersFrames => true;
 
     protected override void Decode(Packet packet)
     {

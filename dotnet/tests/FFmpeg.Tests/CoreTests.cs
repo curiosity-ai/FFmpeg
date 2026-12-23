@@ -46,6 +46,41 @@ public class CoreTests
     }
 
     [Fact]
+    public void BitReaderSkipsBackAndSaturates()
+    {
+        var rnd = new Random(2);
+        var data = new byte[300];
+        rnd.NextBytes(data);
+        var br = new BitReader(data);
+        var le = new BitReaderLE(data);
+        int p = 0;
+        for (int i = 0; i < 20000; i++)
+        {
+            int n = rnd.Next(-90, 91);
+            br.Skip(n);
+            le.Skip(n);
+            p = Math.Clamp(p + n, 0, data.Length * 8);
+            if (br.Position > p) { br.Seek(p); le.Seek(p); }
+            Assert.Equal(p, br.Position);
+            Assert.Equal(p, le.Position);
+            var a = new BitReader(data);
+            var b = new BitReaderLE(data);
+            a.Seek(p);
+            b.Seek(p);
+            Assert.Equal(a.Read(25), br.Read(25));
+            Assert.Equal(b.Read(25), le.Read(25));
+            p += 25;
+        }
+        br.Skip(int.MinValue);
+        Assert.Equal(0, br.Position);
+        Assert.Equal((uint)data[0], br.Read(8));
+        br.Skip(int.MaxValue);
+        br.Skip(int.MaxValue);
+        Assert.True(br.BitsLeft < 0);
+        Assert.Equal(0u, br.Read(32));
+    }
+
+    [Fact]
     public void GolombAndWriterRoundTrip()
     {
         var buf = new byte[1 << 16];

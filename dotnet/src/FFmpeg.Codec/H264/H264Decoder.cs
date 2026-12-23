@@ -37,6 +37,7 @@ internal sealed partial class H264Decoder : Decoder
 
     /// <summary>avctx->has_b_frames.</summary>
     public int HasBFrames { get => Par.VideoDelay; private set => Par.VideoDelay = value; }
+    protected override bool ReordersFrames => true;
     public override int NumReorderFrames => Ps.Sps?.NumReorderFrames ?? -1;
     private readonly int _hasBFramesFromCaller;
     private readonly bool _outputCorrupt;
@@ -423,6 +424,7 @@ internal sealed partial class H264Decoder : Decoder
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Duration = _packet?.Duration ?? 0;
+            if (PacketDiscarded) f.Flags |= FrameFlags.Discard;
             f.SampleAspectRatio = Par.SampleAspectRatio;
             (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);

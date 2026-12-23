@@ -120,6 +120,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         f.SampleAspectRatio = Par.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration) = (_pktPts, _pktDuration);
+        if (PacketDiscarded) f.Flags |= FrameFlags.Discard;
         p.Refs = 1;
         p.Reference = reference;
         return p;
@@ -400,6 +401,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
     }
 
     // ---------------------------------------------------------------- packets
+
+    protected override bool ReordersFrames => true;
 
     protected override void Decode(Packet packet)
     {
