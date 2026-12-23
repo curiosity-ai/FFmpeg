@@ -6,6 +6,7 @@ namespace FFmpeg.Tests;
 /// <summary>
 /// Filter graphs compared with the reference. Lines starting with "odd " use the 101x57 yuv444p input, "flt " and "gfl " a picture with float samples, "p " is a complete lavfi graph whose frames, flags and metadata
 /// are compared as ffprobe text ("P " puts the usual test source in front), and "! " means that both programs must refuse the graph.
+/// "~ " is for float filters whose output the SIMD code of the reference changes too: samples may differ by 1, at most 1 of 5000 of them.
 /// </summary>
 public class VideoFilterTests
 {
@@ -25,6 +26,7 @@ public class VideoFilterTests
         void Compare()
         {
             if (l[0] is 'P' or 'p' && l[1] == ' ') ProbeCompare.Same("-bitexact", "-f", "lavfi", "-i", (l[0] == 'P' ? Source : "") + l[2..], "-show_entries", "frame=pts,duration,width,height,pix_fmt,sample_aspect_ratio,interlaced_frame,top_field_first,key_frame,pict_type,color_range,color_space,color_primaries,color_transfer,chroma_location,alpha_mode:frame_tags:stream=width,height,pix_fmt,r_frame_rate,time_base,color_range,color_space,chroma_location,alpha_mode", "-of", "compact");
+            else if (l.StartsWith("~ ")) Near(l[2..]);
             else if (l.StartsWith("odd ")) Same(Odd, Encode(l[4..]));
             else if (l.StartsWith("flt ")) Same(Float, Encode(l[4..]));
             else if (l.StartsWith("gfl ")) Same(GrayFloat, Encode(l[4..]));
@@ -38,6 +40,22 @@ public class VideoFilterTests
         try { code = Tool.Transcoder.Run(Tool.ToolOptions.Parse([.. a, "-f", "null", "-"])); }
         catch (Util.FFmpegException) { return; }
         Assert.True(code != 0, "the port accepts the graph");
+    }
+
+    private static void Near(string l)
+    {
+        string args = "-sws_flags +accurate_rnd+bitexact " + Encode(l) + " -f rawvideo";
+        byte[] a = Reference.Ref(Video, args), b = Reference.Net(Video, args);
+        Assert.Equal(a.Length, b.Length);
+        int size = l.Contains("10le") || l.Contains("16le") ? 2 : 1, changed = 0;
+        for (int i = 0; i < a.Length; i += size)
+        {
+            int d = size == 1 ? a[i] - b[i] : BitConverter.ToUInt16(a, i) - BitConverter.ToUInt16(b, i);
+            if (d == 0) continue;
+            changed++;
+            Assert.InRange(d, -1, 1);
+        }
+        Assert.InRange(changed, 0, a.Length / size / 5000);
     }
 
     private static void Run(string lines) => FilterTests.Run(lines, Check);
@@ -1270,5 +1288,52 @@ public class VideoFilterTests
         odd vaguedenoiser=threshold=5:type=bayes:planes=1
         format=gbrp16le,vaguedenoiser=30
         scale=5:120,vaguedenoiser
+        """);
+
+    [Fact]
+    public void BlockDenoisers() => Run("""
+        ~ fftdnoiz
+        odd fftdnoiz=sigma=20:block=16:overlap=0.7:prev=1
+        ~ fftdnoiz=sigma=10:prev=1:next=1:method=hard:window=sine
+        ~ fftdnoiz=sigma=100:amount=0.5:next=1:planes=5:block=64
+        fftdnoiz=sigma=30:next=1:prev=1:enable=between(n\,3\,6)
+        ~ format=yuv420p10le,fftdnoiz=sigma=50:block=8:overlap=0.2
+        scale=20:20,fftdnoiz=sigma=20:block=256
+        dctdnoiz=5
+        dctdnoiz=20:n=4
+        format=gbrp,dctdnoiz=s=10:overlap=3
+        format=rgb24,dctdnoiz=e=gte(c\,30)
+        format=bgr24,dctdnoiz=n=4:overlap=9:e=if(lt(c\,20)\,0.5\,1.1)
+        ! dctdnoiz=overlap=8
+        bm3d
+        bm3d=sigma=200:block=8:bstep=4:group=8:range=2:thmse=20
+        bm3d=sigma=100:block=16:bstep=16
+        odd bm3d=sigma=100:block=8:bstep=3:group=16:range=1:thmse=10:planes=3
+        p testsrc2=s=64x48:d=0.2,split[a][b];[a]bm3d=sigma=100:block=8:bstep=8[c];[b][c]bm3d=sigma=50:block=8:bstep=4:estim=final
+        format=yuv420p10le,bm3d=sigma=10:block=8:bstep=8:group=4:hdthr=1:thmse=100
+        ! scale=10:10,bm3d
+        spp=qp=20
+        spp
+        odd spp=qp=40:quality=5:mode=soft
+        spp=6:63
+        spp=quality=0:qp=10
+        format=yuv420p10le,spp=qp=30:quality=4
+        format=gbrp9le,spp=qp=63:mode=soft
+        qp=30,spp
+        odd qp=if(known\,qp+4\,x*4+y*2),spp=quality=2
+        qp=x*3,qp=qp+20,spp=use_bframe_qp=1
+        fspp=qp=20
+        odd fspp=qp=40:quality=5
+        fspp=4:60:10
+        fspp=5:64:-15
+        fspp=qp=10:strength=32
+        qp=x*3+y*2,fspp
+        scale=300:40,format=gbrp,qp=10+x*2,fspp=5
+        fspp
+        pp7=qp=20
+        odd pp7=qp=40:mode=hard
+        pp7=64:soft
+        odd qp=x*5+y*2,pp7
+        pp7=qp=1
         """);
 }

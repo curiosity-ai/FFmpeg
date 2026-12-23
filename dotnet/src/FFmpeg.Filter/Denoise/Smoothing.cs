@@ -20,7 +20,19 @@ public static partial class FilterRegistry
         RegisterDenoiseThird();
     }
 
-    static partial void RegisterDenoiseThird();
+    private static void RegisterDenoiseThird()
+    {
+        Add("fftdnoiz", static () => new FftDenoiseFilter());
+        Add("dctdnoiz", static () => new DctDenoiseFilter());
+        Add("bm3d", static () => new Bm3dFilter());
+        Add("spp", static () => new SppFilter());
+        Add("fspp", static () => new FastSppFilter());
+        Add("pp7", static () => new Pp7Filter());
+        Add("qp", static () => new QpFilter());
+        RegisterDenoiseEnd();
+    }
+
+    static partial void RegisterDenoiseEnd();
 }
 
 public sealed class GradfunFilter : VideoFilter
