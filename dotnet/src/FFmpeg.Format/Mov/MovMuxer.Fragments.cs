@@ -251,7 +251,7 @@ internal sealed partial class MovMuxer
         pb.WriteTag("prft");
         pb.WriteU32BE(1u << 24 | flags & 0xffffff);
         pb.WriteU32BE((uint)t.TrackId);
-        pb.WriteU64BE((ulong)(us / 1000000) << 32 | (ulong)((us % 1000000 << 32) / 1000000));
+        pb.WriteU64BE((ulong)(us / 1000000) << 32 | (ulong)(us % 1000000 * 0xFFFFFFFF / 1000000));
         pb.WriteU64BE((ulong)t.Cluster[0].Pts);
     }
 

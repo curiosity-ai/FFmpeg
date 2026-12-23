@@ -33,6 +33,9 @@ internal sealed class FrameConverter : IDisposable
             p.CodecType = MediaType.Video;
             (p.Width, p.Height, p.PixelFormat) = (f.Width, f.Height, o.PixelFormat != PixelFormat.None ? o.PixelFormat : f.PixelFormat);
             (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
+            bool top = (f.Flags & FrameFlags.TopFieldFirst) != 0;
+            p.FieldOrder = (f.Flags & FrameFlags.Interlaced) == 0 ? FieldOrder.Progressive
+                : enc.Id == CodecId.Mjpeg ? top ? FieldOrder.TT : FieldOrder.BB : top ? FieldOrder.TB : FieldOrder.BT;
             p.BitsPerRawSample = st.Par.BitsPerRawSample;
             if (enc.PixelFormats is { } pf && !pf.Contains(p.PixelFormat)) throw FFmpegException.NotSupported($"encoder {enc.Name} does not accept {PixelFormats.GetName(p.PixelFormat)}");
         }

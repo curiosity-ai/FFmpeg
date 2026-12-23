@@ -144,6 +144,8 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.dfLa: ReadDfla(pb, a); break;
             case A.st3d: ReadSt3d(pb, a); break;
             case A.sv3d: ReadSv3d(pb, a); break;
+            case A.vexu: ReadVexu(pb, a); break;
+            case A.hfov: ReadHfov(pb, a); break;
             case A.dOps: ReadDops(pb, a); break;
             case A.dmlp: ReadDmlp(pb, a); break;
             case A.SmDm: ReadSmdm(pb, a); break;
