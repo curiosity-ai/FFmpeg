@@ -1,5 +1,7 @@
-// Port of libavformat/m4vdec.c, h263dec.c and the m4v and h263 parts of rawenc.c (LGPL-2.1-or-later).
+// Port of libavformat/m4vdec.c, h263dec.c, dnxhddec.c and the m4v, h263 and dnxhd parts of rawenc.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Dnxhd;
 using FFmpeg.Format.Mpeg;
 using FFmpeg.Util;
 
@@ -65,8 +67,18 @@ internal static class RawMpeg4
         return valid > 2 * invalid + 2 * change + 3 ? 50 : valid > 2 * invalid ? 25 : 0;
     }
 
+    /// <summary>dnxhd_probe.</summary>
+    private static int ProbeDnxhd(ReadOnlySpan<byte> d)
+    {
+        if (d.Length < 0x2c || !DnxhdTables.IsPrefix(DnxhdTables.Prefix(d))) return 0;
+        if (BinaryPrimitives.ReadUInt16BigEndian(d[0x18..]) == 0 || BinaryPrimitives.ReadUInt16BigEndian(d[0x1a..]) == 0) return 0;
+        return BinaryPrimitives.ReadUInt32BigEndian(d[0x28..]) is (>= 1235 and <= 1260) or (>= 1270 and <= 1274) ? 100 : 0;
+    }
+
     public static void Register()
     {
+        FormatRegistry.Add(new DemuxerInfo("dnxhd", "", ProbeDnxhd, static () => new RawEsDemuxer(MediaType.Video, CodecId.Dnxhd)));
+        FormatRegistry.Add(new MuxerInfo("dnxhd", "dnxhd,dnxhr", CodecId.Dnxhd, CodecId.None, static () => new RawVideoEsMuxer()));
         FormatRegistry.Add(new DemuxerInfo("m4v", "m4v", ProbeM4v, static () => new RawEsDemuxer(MediaType.Video, CodecId.Mpeg4)));
         FormatRegistry.Add(new DemuxerInfo("h263", "", ProbeH263, static () => new RawEsDemuxer(MediaType.Video, CodecId.H263)));
         FormatRegistry.Add(new MuxerInfo("m4v", "m4v", CodecId.Mpeg4, CodecId.None, static () => new RawVideoEsMuxer()));

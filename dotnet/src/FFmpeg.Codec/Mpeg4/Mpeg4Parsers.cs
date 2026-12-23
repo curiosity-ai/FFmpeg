@@ -150,6 +150,7 @@ namespace FFmpeg.Codec
             CodecRegistry.Add(new DecoderInfo("msmpeg4v1", CodecId.Msmpeg4v1, static (p, o) => new MsMpeg4Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("msmpeg4v2", CodecId.Msmpeg4v2, static (p, o) => new MsMpeg4Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("msmpeg4", CodecId.Msmpeg4v3, static (p, o) => new MsMpeg4Decoder(p, o)));
+            CodecRegistry.Add(new DecoderInfo("dnxhd", CodecId.Dnxhd, static (p, o) => new Dnxhd.DnxhdDecoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("wmv1", CodecId.Wmv1, static (p, o) => new MsMpeg4Decoder(p, o)));
         }
 
@@ -157,6 +158,7 @@ namespace FFmpeg.Codec
         {
             ParserRegistry.Add(CodecId.Mpeg4, static () => new Mpeg4VideoParser());
             ParserRegistry.Add(CodecId.H263, static () => new H263Parser());
+            Dnxhd.DnxhdParser.Register();
         }
     }
 }
