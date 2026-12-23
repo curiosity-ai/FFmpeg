@@ -70,7 +70,7 @@ internal sealed partial class AacDecoder : Decoder
             if (che is null) continue;
             Array.Clear(che.Ch0.Saved);
             Array.Clear(che.Ch1.Saved);
-            che.Sbr.Reset();
+            che.ResetSbr();
         }
         _probe = null;
         ReleaseHeld();

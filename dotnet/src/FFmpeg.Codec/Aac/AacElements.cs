@@ -88,7 +88,9 @@ internal sealed class ChannelElement(ElementType type)
     public readonly bool[] MsMask = new bool[128];
     public readonly SingleChannelElement Ch0 = new(), Ch1 = new();
     public readonly ChannelCoupling Coupling = new();
-    public SbrContext Sbr = new(type);
+    public SbrContext Sbr => _sbr ??= new(type);
+    private SbrContext? _sbr;
+    public void ResetSbr() => _sbr?.Reset();
 }
 
 /// <summary>enum OCStatus.</summary>
