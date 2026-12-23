@@ -79,12 +79,18 @@ public sealed class VignetteFilter : Filter
                     v = c * c * (c * c);
                 }
                 if (_mode == 1) v = v > 1.0 / 256 ? 1.0 / v : 256;
-                row.Slice(x * n, n).Fill((float)v);
+                if (n == 1) row[x] = (float)v;
+                else row.Slice(x * n, n).Fill((float)v);
             }
         }
         if (_chroma.Length == 0) return;
         int hs = In.Desc.Log2ChromaW, vs = In.Desc.Log2ChromaH, cw = MathUtil.CeilRShift(w, hs);
-        for (int i = 0; i < _chroma.Length; i++) _chroma[i] = _map[(i / cw << vs) * w + (i % cw << hs)];
+        for (int y = 0; y * cw < _chroma.Length; y++)
+        {
+            var row = _chroma.AsSpan(y * cw, cw);
+            var src = _map.AsSpan((y << vs) * w, w);
+            for (int x = 0; x < row.Length; x++) row[x] = src[x << hs];
+        }
     }
 
     protected override void OnFrame(int pad, Frame f)

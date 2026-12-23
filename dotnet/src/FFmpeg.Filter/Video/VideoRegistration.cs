@@ -12,5 +12,6 @@ public static partial class FilterRegistry
         RegisterRotate();
         RegisterCurves();
         RegisterVignette();
+        RegisterConcat();
     }
 }
