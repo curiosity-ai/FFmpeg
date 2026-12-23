@@ -30,6 +30,11 @@ internal sealed class FrameConverter : IDisposable
             (p.Width, p.Height, p.PixelFormat) = (f.Width, f.Height, o.PixelFormat != PixelFormat.None ? o.PixelFormat : f.PixelFormat);
             (p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation) = (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
             p.BitsPerRawSample = st.Par.BitsPerRawSample;
+            if (o.OutputOptions.TryGetValue("s", out var size))
+            {
+                var wh = size.Split('x');
+                (p.Width, p.Height) = (int.Parse(wh[0]), int.Parse(wh[1]));
+            }
             if (enc.PixelFormats is { } pf && !pf.Contains(p.PixelFormat)) throw FFmpegException.NotSupported($"encoder {enc.Name} does not accept {PixelFormats.GetName(p.PixelFormat)}");
         }
         else
@@ -42,15 +47,28 @@ internal sealed class FrameConverter : IDisposable
                 want = sf.Contains(want.ToPacked()) ? want.ToPacked() : sf.Contains(want.ToPlanar()) ? want.ToPlanar() : sf[0];
             p.SampleFormat = want;
         }
-        return new(p);
+        return new(p) { _scaleOptions = new() { Flags = o.OutputOptions.TryGetValue("sws_flags", out var sf2) ? SwScale.ScalerOptions.ParseFlags(sf2) : SwScale.SwsFlags.Bicubic } };
     }
+    private SwScale.ScalerOptions? _scaleOptions;
+    private SwScale.Scaler? _scaler;
 
     public void Send(Frame f)
     {
         var r = new Frame();
         if (f.IsVideo)
         {
-            if (f.PixelFormat != OutputParameters.PixelFormat) throw FFmpegException.NotSupported($"pixel format conversion {PixelFormats.GetName(f.PixelFormat)} -> {PixelFormats.GetName(OutputParameters.PixelFormat)} is not wired up yet");
+            if (f.PixelFormat != OutputParameters.PixelFormat || f.Width != OutputParameters.Width || f.Height != OutputParameters.Height)
+            {
+                var op = OutputParameters;
+                _scaler ??= new(f.Width, f.Height, f.PixelFormat, op.Width, op.Height, op.PixelFormat, _scaleOptions! with { SrcRange = f.ColorRange, DstRange = f.ColorRange,
+                    SrcColorSpace = f.ColorSpace, DstColorSpace = f.ColorSpace, SrcChromaLocation = f.ChromaLocation, DstChromaLocation = f.ChromaLocation });
+                r.AllocVideo(op.PixelFormat, op.Width, op.Height);
+                _scaler.Scale(f, r);
+                r.CopyProps(f);
+                f.Unref();
+                _out.Enqueue(r);
+                return;
+            }
             r.MoveFrom(f);
             _out.Enqueue(r);
             return;

@@ -1,0 +1,794 @@
+// The packed and planar-RGB writers of libswscale/output.c. Vertical filtering produces integer component rows
+// (Vertical.Sum) with the rounding constants of the matching C template; the writers below only do per-pixel work.
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using FFmpeg.Util;
+using static FFmpeg.Util.PixelFormat;
+
+namespace FFmpeg.SwScale;
+
+internal sealed class PackedOutput
+{
+    private enum Kind { Lut, Full8, Rgb64, Rgb64Full, GbrpN, Gbrp16, Mono, Yuv422, Ya8, Ya16, Ayuv8, Vyu444, Ayuv64, V30, Xv36, Y21x, Y216 }
+
+    private readonly FmtInfo _f;
+    private readonly Kind _kind;
+    private readonly int _w, _cw;
+    private readonly SwsDither _dither;
+    private readonly bool _alpha;
+    private readonly Yuv2Rgb? _c;
+    private readonly int[] _y, _u, _v, _a;
+    private readonly int[][] _err = new int[3][];
+    private readonly int _ro, _go, _bo, _ao, _step; // byte offsets for 8-bit packed output, sample offsets for 16-bit
+
+    /// <summary>True when no chroma lines are needed.</summary>
+    public bool LumaOnly => _kind is Kind.Mono or Kind.Ya8 or Kind.Ya16;
+
+    public PackedOutput(FmtInfo f, int w, bool fullChroma, SwsDither dither, bool needAlpha, Yuv2Rgb? coeffs)
+    {
+        _f = f;
+        _w = w;
+        _dither = dither;
+        _alpha = needAlpha;
+        _c = coeffs;
+        var fmt = f.Fmt;
+        _kind = fmt switch
+        {
+            Monow or Monob => Kind.Mono,
+            Yuyv422 or Yvyu422 or Uyvy422 => Kind.Yuv422,
+            Ya8 => Kind.Ya8,
+            Ya16le or Ya16be => Kind.Ya16,
+            Ayuv or Vuya or Vuyx or Uyva => Kind.Ayuv8,
+            Vyu444 => Kind.Vyu444,
+            Ayuv64le or Ayuv64be or Xv48le or Xv48be => Kind.Ayuv64,
+            Xv30le or V30xle => Kind.V30,
+            Xv36le or Xv36be => Kind.Xv36,
+            Y210le or Y212le => Kind.Y21x,
+            Y216le => Kind.Y216,
+            Rgb48le or Rgb48be or Bgr48le or Bgr48be or Rgba64le or Rgba64be or Bgra64le or Bgra64be => fullChroma ? Kind.Rgb64Full : Kind.Rgb64,
+            _ when f.IsPlanarRgb && !f.IsFloat => f.Depth == 16 ? Kind.Gbrp16 : Kind.GbrpN,
+            _ when f.IsPackedRgb && !f.IsFloat => fullChroma ? Kind.Full8 : Kind.Lut,
+            _ => throw FFmpegException.NotSupported($"{f.Desc.Name} as scaler output"),
+        };
+        _cw = _kind is Kind.Lut or Kind.Rgb64 or Kind.Yuv422 or Kind.Y21x or Kind.Y216 ? (w + 1) >> 1 : w;
+        _y = new int[w + Vertical.Pad];
+        _u = new int[w + Vertical.Pad];
+        _v = new int[w + Vertical.Pad];
+        _a = new int[w + Vertical.Pad];
+        for (int i = 0; i < 3; i++) _err[i] = new int[w + 4];
+        var c = f.Desc.Comp;
+        if (c.Length >= 3)
+        {
+            int unit = _kind is Kind.Rgb64 or Kind.Rgb64Full or Kind.Ayuv64 or Kind.Xv36 or Kind.Y21x or Kind.Y216 ? 2 : 1;
+            _step = c[0].Step / unit;
+            (_ro, _go, _bo) = (c[0].Offset / unit, c[1].Offset / unit, c[2].Offset / unit);
+            _ao = c.Length > 3 ? c[3].Offset / unit : -1;
+            if (fmt is Xv36le or Xv36be or Xv48le or Xv48be or Vuyx) _ao = 3;
+        }
+    }
+
+    public void ResetErrors()
+    {
+        foreach (var e in _err) Array.Clear(e);
+    }
+
+    /// <summary>Writes one output row; alpha lines are only valid when the scaler needs alpha.</summary>
+    public void Write(Frame dst, int y, VLines lum, VLines cu, VLines cv, VLines alp)
+    {
+        int mode = 0, uvalpha = 0; // 0 = X, 1 = packed1, 2 = packed2
+        bool has12 = _kind is Kind.Lut or Kind.Full8 or Kind.Rgb64 or Kind.Rgb64Full or Kind.Mono or Kind.Yuv422 or Kind.Ya8 or Kind.Ya16 or Kind.Ayuv8 or Kind.Vyu444;
+        if (has12)
+        {
+            var cc = cu.Coefs;
+            bool blend = cu.Count == 2 && (ushort)cc[0] + (ushort)cc[1] == 4096;
+            if (lum.Count == 1 && cu.Count == 1) mode = 1;
+            else if (lum.Count == 1 && blend) (mode, uvalpha) = (1, cc[1]);
+            else if (lum.Count == 2 && blend && (ushort)lum.Coefs[0] + (ushort)lum.Coefs[1] == 4096) mode = 2;
+        }
+        int w = _w, cw = _cw;
+        const int Round = 1 << 18;
+        var row = dst.Data(0)[(y * dst.Stride(0))..];
+        ReadOnlySpan<short> half = [2048, 2048];
+        ReadOnlySpan<short> single = [4096];
+        if (mode == 1 && (_kind is Kind.Yuv422 or Kind.Ayuv8 or Kind.Vyu444))
+        {
+            if (uvalpha >= 2048)
+            {
+                cu = new VLines(cu.S15, cu.S19, cu.Offs, half);
+                cv = new VLines(cv.S15, cv.S19, cv.Offs, half);
+            }
+            else
+            {
+                cu = new VLines(cu.S15, cu.S19, cu.Offs[..1], single);
+                cv = new VLines(cv.S15, cv.S19, cv.Offs[..1], single);
+            }
+        }
+        switch (_kind)
+        {
+            case Kind.Lut:
+            {
+                int b = mode == 2 ? 0 : Round;
+                Vertical.Sum(lum, _y, w + 1, b, 19);
+                Vertical.Sum(cu, _u, cw, b, 19);
+                Vertical.Sum(cv, _v, cw, b, 19);
+                if (_alpha)
+                {
+                    if (mode == 1 && uvalpha == 0)
+                    {
+                        var s = alp.S15.Slice(alp.Offs[0], w);
+                        for (int i = 0; i < s.Length; i++) _a[i] = MathUtil.ClipUInt8((s[i] * 255 + 16384) >> 15);
+                    }
+                    else
+                    {
+                        Vertical.Sum(alp, _a, w, b, 19);
+                        for (int i = 0; i < w; i++) _a[i] = MathUtil.ClipUInt8(_a[i]);
+                    }
+                }
+                WriteLut(row, y);
+                break;
+            }
+            case Kind.Full8:
+            {
+                int b = mode == 2 || (mode == 1 && uvalpha != 0) ? 0 : 1 << 9;
+                Vertical.Sum(lum, _y, w, mode == 2 ? 0 : 1 << 9, 10);
+                Vertical.Sum(cu, _u, w, b - (128 << 19), 10);
+                Vertical.Sum(cv, _v, w, b - (128 << 19), 10);
+                if (_alpha) Vertical.Sum(alp, _a, w, Round, 19);
+                WriteFull(row, y);
+                break;
+            }
+            case Kind.Rgb64 or Kind.Rgb64Full or Kind.Gbrp16:
+                Vertical.Sum(lum, _y, w, -0x40000000, 14, 0x10000);
+                Vertical.Sum(cu, _u, cw, -(128 << 23), 14);
+                Vertical.Sum(cv, _v, cw, -(128 << 23), 14);
+                if (_alpha) Vertical.Sum(alp, _a, w, -0x40000000, 1, 0x20002000);
+                if (_kind == Kind.Gbrp16) WriteGbrp16(dst, y); else WriteRgb64(row);
+                break;
+            case Kind.GbrpN:
+                Vertical.Sum(lum, _y, w, 1 << 9, 10);
+                Vertical.Sum(cu, _u, w, (1 << 9) - (128 << 19), 10);
+                Vertical.Sum(cv, _v, w, (1 << 9) - (128 << 19), 10);
+                if (_alpha) Vertical.Sum(alp, _a, w, 1 << (26 - _f.Depth), 0);
+                WriteGbrpN(dst, y);
+                break;
+            case Kind.Mono:
+                Vertical.Sum(lum, _y, w + 7, mode == 2 ? 0 : Round, 19);
+                WriteMono(row, y, mode);
+                break;
+            case Kind.Yuv422:
+            {
+                int b = mode == 2 ? 0 : Round;
+                Vertical.Sum(lum, _y, w + 1, b, 19);
+                Vertical.Sum(cu, _u, cw, b, 19);
+                Vertical.Sum(cv, _v, cw, b, 19);
+                Write422(row);
+                break;
+            }
+            case Kind.Ya8:
+            {
+                int b = mode == 2 ? 0 : Round;
+                Vertical.Sum(lum, _y, w, b, 19);
+                if (_alpha) Vertical.Sum(alp, _a, w, b, 19); else _a.AsSpan().Fill(255);
+                for (int i = 0; i < w; i++)
+                {
+                    row[2 * i] = MathUtil.ClipUInt8(_y[i]);
+                    row[2 * i + 1] = MathUtil.ClipUInt8(_a[i]);
+                }
+                break;
+            }
+            case Kind.Ya16:
+                Vertical.Sum(lum, _y, w, -0x40000000, 15, 0x8000 + (mode == 0 ? 8 : 0));
+                if (_alpha) Vertical.Sum(alp, _a, w, -0x40000000 + (mode == 0 ? 1 << 14 : 0), 15, 0x8000); else _a.AsSpan().Fill(65535);
+                for (int i = 0; i < w; i++)
+                {
+                    Put16(row, 2 * i, MathUtil.ClipUInt16(_y[i]));
+                    Put16(row, 2 * i + 1, MathUtil.ClipUInt16(_a[i]));
+                }
+                break;
+            case Kind.Ayuv8 or Kind.Vyu444:
+            {
+                int b = mode == 2 ? 0 : Round;
+                Vertical.Sum(lum, _y, w, b, 19);
+                Vertical.Sum(cu, _u, w, b, 19);
+                Vertical.Sum(cv, _v, w, b, 19);
+                if (_alpha) Vertical.Sum(alp, _a, w, b, 19); else _a.AsSpan().Fill(255);
+                int yo = _ro, uo = _go, vo = _bo, ao = _kind == Kind.Vyu444 ? -1 : _ao, st = _step;
+                for (int i = 0, p = 0; i < w; i++, p += st)
+                {
+                    row[p + yo] = MathUtil.ClipUInt8(_y[i]);
+                    row[p + uo] = MathUtil.ClipUInt8(_u[i]);
+                    row[p + vo] = MathUtil.ClipUInt8(_v[i]);
+                    if (ao >= 0) row[p + ao] = MathUtil.ClipUInt8(_a[i]);
+                }
+                break;
+            }
+            case Kind.Ayuv64:
+            {
+                const int B = (1 << 14) - 0x40000000;
+                Vertical.Sum(lum, _y, w, B, 15);
+                Vertical.Sum(cu, _u, w, B, 15);
+                Vertical.Sum(cv, _v, w, B, 15);
+                if (_alpha) Vertical.Sum(alp, _a, w, B, 15); else _a.AsSpan().Fill(32767);
+                for (int i = 0; i < w; i++)
+                {
+                    Put16(row, 4 * i + _ro, 0x8000 + MathUtil.ClipInt16(_y[i]));
+                    Put16(row, 4 * i + _go, 0x8000 + MathUtil.ClipInt16(_u[i]));
+                    Put16(row, 4 * i + _bo, 0x8000 + MathUtil.ClipInt16(_v[i]));
+                    Put16(row, 4 * i + _ao, 0x8000 + MathUtil.ClipInt16(_a[i]));
+                }
+                break;
+            }
+            case Kind.Y216:
+            {
+                const int B = (1 << 14) - 0x40000000;
+                Vertical.Sum(lum, _y, w + 1, B, 15);
+                Vertical.Sum(cu, _u, cw, B, 15);
+                Vertical.Sum(cv, _v, cw, B, 15);
+                for (int i = 0; i < cw; i++)
+                {
+                    Put16(row, 4 * i, 0x8000 + MathUtil.ClipInt16(_y[2 * i]));
+                    Put16(row, 4 * i + 1, 0x8000 + MathUtil.ClipInt16(_u[i]));
+                    Put16(row, 4 * i + 2, 0x8000 + MathUtil.ClipInt16(_y[2 * i + 1]));
+                    Put16(row, 4 * i + 3, 0x8000 + MathUtil.ClipInt16(_v[i]));
+                }
+                break;
+            }
+            case Kind.V30:
+            {
+                Vertical.Sum(lum, _y, w, 1 << 16, 17);
+                Vertical.Sum(cu, _u, w, 1 << 16, 17);
+                Vertical.Sum(cv, _v, w, 1 << 16, 17);
+                int sh = _f.Fmt == V30xle ? 2 : 0;
+                uint a = sh != 0 ? 3u : 3u << 30;
+                for (int i = 0; i < w; i++)
+                    BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * i)..], (uint)Math.Clamp(_u[i], 0, 1023) << sh |
+                        (uint)Math.Clamp(_y[i], 0, 1023) << (sh + 10) | (uint)Math.Clamp(_v[i], 0, 1023) << (sh + 20) | a);
+                break;
+            }
+            case Kind.Xv36:
+                Vertical.Sum(lum, _y, w, 1 << 14, 15);
+                Vertical.Sum(cu, _u, w, 1 << 14, 15);
+                Vertical.Sum(cv, _v, w, 1 << 14, 15);
+                for (int i = 0; i < w; i++)
+                {
+                    Put16(row, 4 * i + 1, Math.Clamp(_y[i], 0, 4095) << 4);
+                    Put16(row, 4 * i, Math.Clamp(_u[i], 0, 4095) << 4);
+                    Put16(row, 4 * i + 2, Math.Clamp(_v[i], 0, 4095) << 4);
+                    Put16(row, 4 * i + 3, 4095 << 4);
+                }
+                break;
+            case Kind.Y21x:
+            {
+                int sh = 27 - _f.Depth, os = 16 - _f.Depth, max = (1 << _f.Depth) - 1;
+                Vertical.Sum(lum, _y, w + 1, 1 << (sh - 1), sh);
+                Vertical.Sum(cu, _u, cw, 1 << (sh - 1), sh);
+                Vertical.Sum(cv, _v, cw, 1 << (sh - 1), sh);
+                for (int i = 0; i < cw; i++)
+                {
+                    Put16(row, 4 * i, Math.Clamp(_y[2 * i], 0, max) << os);
+                    Put16(row, 4 * i + 1, Math.Clamp(_u[i], 0, max) << os);
+                    Put16(row, 4 * i + 2, Math.Clamp(_y[2 * i + 1], 0, max) << os);
+                    Put16(row, 4 * i + 3, Math.Clamp(_v[i], 0, max) << os);
+                }
+                break;
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Put16(Span<byte> d, int index, int v)
+    {
+        if (_f.BE) BinaryPrimitives.WriteUInt16BigEndian(d[(2 * index)..], (ushort)v);
+        else BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * index)..], (ushort)v);
+    }
+
+    private void Write422(Span<byte> row)
+    {
+        int cw = _cw;
+        int yo = _f.Desc.Comp[0].Offset, uo = _f.Desc.Comp[1].Offset, vo = _f.Desc.Comp[2].Offset, i = 0;
+        ReadOnlySpan<int> ys = _y, us = _u, vs = _v;
+        if (Avx2.IsSupported)
+        {
+            for (; i <= cw - 16; i += 16)
+            {
+                var y = PackBytes(ys.Slice(2 * i, 32));
+                var u = PackBytes16(us.Slice(i, 16));
+                var v = PackBytes16(vs.Slice(i, 16));
+                var c = uo < vo ? Vector256.Create(Sse2.UnpackLow(u, v), Sse2.UnpackHigh(u, v)) : Vector256.Create(Sse2.UnpackLow(v, u), Sse2.UnpackHigh(v, u));
+                var a = yo == 0 ? y : c;
+                var b = yo == 0 ? c : y;
+                var lo = Avx2.UnpackLow(a, b);
+                var hi = Avx2.UnpackHigh(a, b);
+                Avx2.Permute2x128(lo, hi, 0x20).CopyTo(row.Slice(4 * i));
+                Avx2.Permute2x128(lo, hi, 0x31).CopyTo(row.Slice(4 * i + 32));
+            }
+        }
+        for (; i < cw; i++)
+        {
+            row[4 * i + yo] = MathUtil.ClipUInt8(ys[2 * i]);
+            row[4 * i + yo + 2] = MathUtil.ClipUInt8(ys[2 * i + 1]);
+            row[4 * i + uo] = MathUtil.ClipUInt8(us[i]);
+            row[4 * i + vo] = MathUtil.ClipUInt8(vs[i]);
+        }
+    }
+
+    private static Vector256<byte> PackBytes(ReadOnlySpan<int> s)
+    {
+        var a = Avx2.PackSignedSaturate(Vector256.Create(s), Vector256.Create(s.Slice(8)));
+        var b = Avx2.PackSignedSaturate(Vector256.Create(s.Slice(16)), Vector256.Create(s.Slice(24)));
+        return Avx2.PermuteVar8x32(Avx2.PackUnsignedSaturate(a, b).AsInt32(), Vector256.Create(0, 4, 1, 5, 2, 6, 3, 7)).AsByte();
+    }
+
+    private static Vector128<byte> PackBytes16(ReadOnlySpan<int> s)
+    {
+        var a = Avx2.Permute4x64(Avx2.PackSignedSaturate(Vector256.Create(s), Vector256.Create(s.Slice(8))).AsInt64(), 0xD8).AsInt16();
+        return Sse2.PackUnsignedSaturate(a.GetLower(), a.GetUpper());
+    }
+
+    private void WriteMono(Span<byte> row, int y, int mode)
+    {
+        int w = _w, d = 0, i = 0;
+        uint acc = 0;
+        byte inv = (byte)(_f.Fmt == Monow ? 0xff : 0);
+        if (_dither == SwsDither.ErrorDiffusion)
+        {
+            var e = _err[0];
+            int err = 0;
+            for (; i < w; i += 2)
+            {
+                int y1 = _y[i], y2 = _y[i + 1];
+                if (mode == 0) (y1, y2) = (MathUtil.ClipUInt8(y1), MathUtil.ClipUInt8(y2));
+                y1 += (7 * err + e[i] + 5 * e[i + 1] + 3 * e[i + 2] + 8 - 256) >> 4;
+                e[i] = err;
+                acc = 2 * acc + (y1 >= 128 ? 1u : 0);
+                y1 -= 220 * (int)(acc & 1);
+                err = y2 + ((7 * y1 + e[i + 1] + 5 * e[i + 2] + 3 * e[i + 3] + 8 - 256) >> 4);
+                e[i + 1] = y1;
+                acc = 2 * acc + (err >= 128 ? 1u : 0);
+                err -= 220 * (int)(acc & 1);
+                if ((i & 7) == 6) row[d++] = (byte)(acc ^ inv);
+            }
+            e[i] = err;
+            if ((i & 6) != 0) row[d] = (byte)((mode == 0 ? acc : acc << (8 - (i & 7))) ^ inv);
+            return;
+        }
+        var dt = Tables.Dither8x8_220.Slice((y & 7) * 8, 8);
+        if (mode == 0)
+        {
+            for (; i < w; i += 2)
+            {
+                acc = 2 * acc + (_y[i] + dt[i & 7] >= 234 ? 1u : 0);
+                acc = 2 * acc + (_y[i + 1] + dt[(i + 1) & 7] >= 234 ? 1u : 0);
+                if ((i & 7) == 6) row[d++] = (byte)(acc ^ inv);
+            }
+            if ((i & 6) != 0) row[d] = (byte)(acc ^ inv);
+            return;
+        }
+        for (; i < w; i += 8)
+        {
+            acc = 0;
+            for (int k = 0; k < 8; k++) acc = 2 * acc + (_y[i + k] + dt[k] >= 234 ? 1u : 0);
+            row[d++] = (byte)(acc ^ inv);
+        }
+    }
+
+    // ----- LUT writers (half horizontal chroma) -----
+
+    private void WriteLut(Span<byte> row, int y)
+    {
+        var c = _c!;
+        int w = _w, cw = _cw, bpp = _f.Bpp, i = 0;
+        ReadOnlySpan<int> ys = _y, us = _u, vs = _v;
+        if (Avx2.IsSupported && bpp is 24 or 32)
+            i = Rgb8Kernel.Run(row, ys, us, vs, _alpha ? _a : default, c, w, _step, _ro, _go, _bo, _ao);
+        ReadOnlySpan<uint> pr = c.R, pg = c.G, pb = c.B;
+        ReadOnlySpan<int> offR = c.OffR, offGU = c.OffGU, offGV = c.OffGV, offB = c.OffB;
+        ReadOnlySpan<byte> dr, dg, db;
+        switch (bpp)
+        {
+            case 15: dr = Tables.Dither2x2_8.Slice((y & 1) * 8, 8); dg = Tables.Dither2x2_8.Slice((y & 1) * 8 + 1, 7); db = Tables.Dither2x2_8.Slice(((y & 1) ^ 1) * 8, 8); break;
+            case 16: dr = Tables.Dither2x2_8.Slice((y & 1) * 8, 8); dg = Tables.Dither2x2_4.Slice((y & 1) * 8, 8); db = Tables.Dither2x2_8.Slice(((y & 1) ^ 1) * 8, 8); break;
+            case 12: dr = Tables.Dither4x4_16.Slice((y & 3) * 8, 8); dg = dr; db = Tables.Dither4x4_16.Slice(((y & 3) ^ 3) * 8, 8); break;
+            case 8: dr = dg = Tables.Dither8x8_32.Slice((y & 7) * 8, 8); db = Tables.Dither8x8_73.Slice((y & 7) * 8, 8); break;
+            case 4: dr = db = Tables.Dither8x8_220.Slice((y & 7) * 8, 8); dg = Tables.Dither8x8_73.Slice((y & 7) * 8, 8); break;
+            default: dr = dg = db = Zero8; break;
+        }
+        bool swapG = bpp is 12 or 15;
+        bool pack4 = _f.Fmt is Rgb4 or Bgr4;
+        int alphaShift = _f.Fmt is Abgr or Argb ? 0 : 24;
+        for (; i < cw; i++)
+        {
+            int u = Math.Clamp(us[i], -512, 767) + 512, v = Math.Clamp(vs[i], -512, 767) + 512;
+            int or = offR[v], og = offGU[u] + offGV[v], ob = offB[u];
+            uint first = 0;
+            for (int k = 0; k < 2; k++)
+            {
+                int x = 2 * i + k, yy = ys[x], m = x & 7;
+                int gk = swapG ? (k ^ 1) : m;
+                if (bpp is 12 or 15 or 16) m = k;
+                if (bpp == 16) gk = k;
+                int dgv = bpp == 15 ? Tables.Dither2x2_8[(y & 1) * 8 + (k ^ 1)] : dg[gk];
+                uint px = pr[Math.Clamp(yy + dr[m] + or, 0, Yuv2Rgb.PlaneSize - 1)] + pg[Math.Clamp(yy + dgv + og, 0, Yuv2Rgb.PlaneSize - 1)] +
+                          pb[Math.Clamp(yy + db[m] + ob, 0, Yuv2Rgb.PlaneSize - 1)];
+                switch (bpp)
+                {
+                    case 24:
+                        if (x >= w) break;
+                        row[3 * x + _ro] = (byte)pr[Math.Clamp(yy + or, 0, Yuv2Rgb.PlaneSize - 1)];
+                        row[3 * x + _go] = (byte)pg[Math.Clamp(yy + og, 0, Yuv2Rgb.PlaneSize - 1)];
+                        row[3 * x + _bo] = (byte)pb[Math.Clamp(yy + ob, 0, Yuv2Rgb.PlaneSize - 1)];
+                        break;
+                    case 32 or 30:
+                        if (x >= w) break;
+                        if (_alpha && bpp == 32) px += (uint)_a[x] << alphaShift;
+                        if (_f.BE) BinaryPrimitives.WriteUInt32BigEndian(row[(4 * x)..], px); else BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * x)..], px);
+                        break;
+                    case 12 or 15 or 16:
+                        if (x < w) Put16(row, x, (ushort)px);
+                        break;
+                    default:
+                        if (!pack4) { if (x < w) row[x] = (byte)px; }
+                        else if (k == 0) first = px;
+                        else row[i] = (byte)(first + (px << 4));
+                        break;
+                }
+            }
+        }
+    }
+
+    private static ReadOnlySpan<byte> Zero8 => [0, 0, 0, 0, 0, 0, 0, 0];
+
+    // ----- full horizontal chroma, 8-bit and 10-bit packed -----
+
+    private void WriteFull(Span<byte> row, int y)
+    {
+        var c = _c!;
+        int w = _w, i = 0;
+        ReadOnlySpan<int> ys = _y, us = _u, vs = _v;
+        int yo = c.YOffset, yc = c.YCoeff, v2r = c.V2R, v2g = c.V2G, u2g = c.U2G, u2b = c.U2B;
+        var fmt = _f.Fmt;
+        const int Max30 = (1 << 30) - 1;
+        if (fmt is Rgb8 or Bgr8 or Rgb4_byte or Bgr4_byte)
+        {
+            WriteFullLow(row, y);
+            return;
+        }
+        bool ten = fmt is X2rgb10le or X2bgr10le;
+        if (Avx2.IsSupported && !ten)
+        {
+            var vyo = Vector256.Create(yo);
+            var vyc = Vector256.Create(yc);
+            var rnd = Vector256.Create(1 << 21);
+            var a = Vector128.Create((byte)255);
+            // R, G, B bytes for 16 pixels, then interleave
+            for (; i <= w - 16; i += 16)
+            {
+                Comp(ys.Slice(i, 8), us.Slice(i, 8), vs.Slice(i, 8), out var r0, out var g0, out var b0);
+                Comp(ys.Slice(i + 8, 8), us.Slice(i + 8, 8), vs.Slice(i + 8, 8), out var r1, out var g1, out var b1);
+                var r = Pack(r0, r1);
+                var g = Pack(g0, g1);
+                var b = Pack(b0, b1);
+                if (_step == 4)
+                {
+                    if (_alpha) a = PackBytes16(_a.AsSpan(i, 16));
+                    Rgb8Kernel.Store32(row.Slice(i * 4, 64), r, g, b, a, _ro, _go, _bo);
+                }
+                else if (row.Length >= i * 3 + 48)
+                    Rgb8Kernel.Store24(row.Slice(i * 3), r, g, b, _ro == 0);
+            }
+
+            void Comp(ReadOnlySpan<int> yy, ReadOnlySpan<int> uu, ReadOnlySpan<int> vv, out Vector256<int> r, out Vector256<int> g, out Vector256<int> b)
+            {
+                var yv = (Vector256.Create(yy) - vyo) * vyc + rnd;
+                var u = Vector256.Create(uu);
+                var v = Vector256.Create(vv);
+                r = (yv + v * Vector256.Create(v2r)) >> 22;
+                g = (yv + v * Vector256.Create(v2g) + u * Vector256.Create(u2g)) >> 22;
+                b = (yv + u * Vector256.Create(u2b)) >> 22;
+            }
+            static Vector128<byte> Pack(Vector256<int> a, Vector256<int> b)
+            {
+                var p = Avx2.Permute4x64(Avx2.PackSignedSaturate(a, b).AsInt64(), 0xD8).AsInt16();
+                return Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
+            }
+        }
+        for (; i < w; i++)
+        {
+            int yy = (ys[i] - yo) * yc + (1 << 21), u = us[i], v = vs[i];
+            int r = yy + v * v2r, g = yy + v * v2g + u * u2g, b = yy + u * u2b;
+            r = Math.Clamp(r, 0, Max30);
+            g = Math.Clamp(g, 0, Max30);
+            b = Math.Clamp(b, 0, Max30);
+            if (ten)
+            {
+                (r, g, b) = (r >> 20, g >> 20, b >> 20);
+                BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * i)..], fmt == X2rgb10le
+                    ? (3u << 30) + (uint)((r << 20) + (g << 10) + b) : (3u << 30) + (uint)((b << 20) + (g << 10) + r));
+                continue;
+            }
+            int p = i * _step;
+            row[p + _ro] = (byte)(r >> 22);
+            row[p + _go] = (byte)(g >> 22);
+            row[p + _bo] = (byte)(b >> 22);
+            if (_step == 4) row[p + 6 - _ro - _go - _bo] = _alpha ? MathUtil.ClipUInt8(_a[i]) : (byte)255;
+        }
+    }
+
+    private void WriteFullLow(Span<byte> row, int y)
+    {
+        var c = _c!;
+        var fmt = _f.Fmt;
+        bool rgb8 = fmt is Rgb8 or Bgr8;
+        const int Max30 = (1 << 30) - 1;
+        int e0 = 0, e1 = 0, e2 = 0, i;
+        int[] d0 = _err[0], d1 = _err[1], d2 = _err[2];
+        for (i = 0; i < _w; i++)
+        {
+            int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << 21), u = _u[i], v = _v[i];
+            int R = Math.Clamp(yy + v * c.V2R, 0, Max30), G = Math.Clamp(yy + v * c.V2G + u * c.U2G, 0, Max30), B = Math.Clamp(yy + u * c.U2B, 0, Max30);
+            int r, g, b;
+            switch (_dither)
+            {
+                case SwsDither.None:
+                    if (rgb8) (r, g, b) = (Math.Clamp(R >> 27, 0, 7), Math.Clamp(G >> 27, 0, 7), Math.Clamp(B >> 28, 0, 3));
+                    else (r, g, b) = (Math.Clamp(R >> 29, 0, 1), Math.Clamp(G >> 28, 0, 3), Math.Clamp(B >> 29, 0, 1));
+                    break;
+                case SwsDither.ADither or SwsDither.XDither:
+                {
+                    bool x = _dither == SwsDither.XDither;
+                    int D(int uu) => x ? (((uu ^ (y * 237)) * 181) & 0x1ff) / 2 : ((uu + y * 236) * 119) & 0xff;
+                    if (rgb8)
+                    {
+                        r = Math.Clamp(((R >> 19) + D(i) - 96) >> 8, 0, 7);
+                        g = Math.Clamp(((G >> 19) + D(i + 17) - 96) >> 8, 0, 7);
+                        b = Math.Clamp(((B >> 20) + D(i + 34) - 96) >> 8, 0, 3);
+                    }
+                    else
+                    {
+                        r = Math.Clamp(((R >> 21) + D(i) - 256) >> 8, 0, 1);
+                        g = Math.Clamp(((G >> 19) + D(i + 17) - 256) >> 8, 0, 3);
+                        b = Math.Clamp(((B >> 21) + D(i + 34) - 256) >> 8, 0, 1);
+                    }
+                    break;
+                }
+                default:
+                    R >>= 22;
+                    G >>= 22;
+                    B >>= 22;
+                    R += (7 * e0 + d0[i] + 5 * d0[i + 1] + 3 * d0[i + 2]) >> 4;
+                    G += (7 * e1 + d1[i] + 5 * d1[i + 1] + 3 * d1[i + 2]) >> 4;
+                    B += (7 * e2 + d2[i] + 5 * d2[i + 1] + 3 * d2[i + 2]) >> 4;
+                    d0[i] = e0;
+                    d1[i] = e1;
+                    d2[i] = e2;
+                    r = Math.Clamp(R >> (rgb8 ? 5 : 7), 0, rgb8 ? 7 : 1);
+                    g = Math.Clamp(G >> (rgb8 ? 5 : 6), 0, rgb8 ? 7 : 3);
+                    b = Math.Clamp(B >> (rgb8 ? 6 : 7), 0, rgb8 ? 3 : 1);
+                    e0 = R - r * (rgb8 ? 36 : 255);
+                    e1 = G - g * (rgb8 ? 36 : 85);
+                    e2 = B - b * (rgb8 ? 85 : 255);
+                    break;
+            }
+            row[i] = (byte)(fmt switch
+            {
+                Bgr4_byte => r + 2 * g + 8 * b,
+                Rgb4_byte => b + 2 * g + 8 * r,
+                Bgr8 => r + 8 * g + 64 * b,
+                _ => b + 4 * g + 32 * r,
+            });
+        }
+        d0[i] = e0;
+        d1[i] = e1;
+        d2[i] = e2;
+    }
+
+    // ----- 16-bit RGB -----
+
+    private void WriteRgb64(Span<byte> row)
+    {
+        var c = _c!;
+        int w = _w, i = 0, hs = _kind == Kind.Rgb64 ? 1 : 0;
+        int yo = c.YOffset, yc = c.YCoeff;
+        bool a4 = _step == 4;
+        if (hs == 1)
+        {
+            // duplicate chroma in place, back to front
+            for (int k = w - 1; k >= 0; k--) { _u[k] = _u[k >> 1]; _v[k] = _v[k >> 1]; }
+        }
+        for (; i < w; i++)
+        {
+            int yy = (_y[i] - yo) * yc + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
+            int r = ((yy + v * c.V2R) >> 14) + (1 << 15), g = ((yy + v * c.V2G + u * c.U2G) >> 14) + (1 << 15), b = ((yy + u * c.U2B) >> 14) + (1 << 15);
+            int p = i * _step;
+            Put16(row, p + _ro, MathUtil.ClipUInt16(r));
+            Put16(row, p + _go, MathUtil.ClipUInt16(g));
+            Put16(row, p + _bo, MathUtil.ClipUInt16(b));
+            if (a4) Put16(row, p + 3, _alpha ? Math.Clamp(_a[i], 0, (1 << 30) - 1) >> 14 : 0xffff);
+        }
+    }
+
+    private void WriteGbrp16(Frame dst, int y)
+    {
+        var c = _c!;
+        int w = _w;
+        var pg = dst.Data(0)[(y * dst.Stride(0))..];
+        var pb = dst.Data(1)[(y * dst.Stride(1))..];
+        var pr = dst.Data(2)[(y * dst.Stride(2))..];
+        for (int i = 0; i < w; i++)
+        {
+            int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
+            Put16(pr, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2R)) >> 14) + (1 << 15)));
+            Put16(pg, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2G + u * c.U2G)) >> 14) + (1 << 15)));
+            Put16(pb, i, MathUtil.ClipUInt16((int)((yy + (long)(u * c.U2B)) >> 14) + (1 << 15)));
+        }
+        if (_alpha)
+        {
+            var pa = dst.Data(3)[(y * dst.Stride(3))..];
+            for (int i = 0; i < w; i++) Put16(pa, i, Math.Clamp(_a[i], 0, (1 << 30) - 1) >> 14);
+        }
+    }
+
+    private void WriteGbrpN(Frame dst, int y)
+    {
+        var c = _c!;
+        int w = _w, i = 0, depth = _f.Depth, sh = 30 - depth, msb = _f.Desc.Comp[0].Shift;
+        var pg = dst.Data(0)[(y * dst.Stride(0))..];
+        var pb = dst.Data(1)[(y * dst.Stride(1))..];
+        var pr = dst.Data(2)[(y * dst.Stride(2))..];
+        const int Max30 = (1 << 30) - 1;
+        if (Avx2.IsSupported)
+        {
+            var vyo = Vector256.Create(c.YOffset);
+            var vyc = Vector256.Create(c.YCoeff);
+            var rnd = Vector256.Create(1 << (sh - 1));
+            var max = Vector256.Create(Max30);
+            for (; i <= w - 16; i += 16)
+            {
+                Vector256<int> r0 = default, r1 = default, g0 = default, g1 = default, b0 = default, b1 = default;
+                for (int k = 0; k < 2; k++)
+                {
+                    var yv = (Vector256.Create(_y.AsSpan(i + 8 * k, 8)) - vyo) * vyc + rnd;
+                    var u = Vector256.Create(_u.AsSpan(i + 8 * k, 8));
+                    var v = Vector256.Create(_v.AsSpan(i + 8 * k, 8));
+                    var r = Vector256.Clamp(yv + v * Vector256.Create(c.V2R), Vector256<int>.Zero, max) >> sh;
+                    var g = Vector256.Clamp(yv + v * Vector256.Create(c.V2G) + u * Vector256.Create(c.U2G), Vector256<int>.Zero, max) >> sh;
+                    var b = Vector256.Clamp(yv + u * Vector256.Create(c.U2B), Vector256<int>.Zero, max) >> sh;
+                    if (k == 0) (r0, g0, b0) = (r, g, b); else (r1, g1, b1) = (r, g, b);
+                }
+                Store(pr, i, r0, r1);
+                Store(pg, i, g0, g1);
+                Store(pb, i, b0, b1);
+            }
+        }
+        void Store(Span<byte> d, int x, Vector256<int> a, Vector256<int> b)
+        {
+            var v = Avx2.Permute4x64(Avx2.PackUnsignedSaturate(a, b).AsInt64(), 0xD8).AsUInt16();
+            if (depth == 8) { Sse2.PackUnsignedSaturate(v.GetLower().AsInt16(), v.GetUpper().AsInt16()).CopyTo(d.Slice(x)); return; }
+            v <<= msb;
+            var q = v.AsByte();
+            if (_f.BE) q = Avx2.Shuffle(q, Pixels.Swap16Mask256);
+            q.CopyTo(d.Slice(2 * x));
+        }
+        for (; i < w; i++)
+        {
+            int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << (sh - 1)), u = _u[i], v = _v[i];
+            int r = Math.Clamp(yy + v * c.V2R, 0, Max30) >> sh, g = Math.Clamp(yy + v * c.V2G + u * c.U2G, 0, Max30) >> sh, b = Math.Clamp(yy + u * c.U2B, 0, Max30) >> sh;
+            if (depth == 8) (pg[i], pb[i], pr[i]) = ((byte)g, (byte)b, (byte)r);
+            else
+            {
+                Put16(pg, i, g << msb);
+                Put16(pb, i, b << msb);
+                Put16(pr, i, r << msb);
+            }
+        }
+        if (_alpha)
+        {
+            var pa = dst.Data(3)[(y * dst.Stride(3))..];
+            for (i = 0; i < w; i++)
+            {
+                int a = Math.Clamp(_a[i], 0, (1 << 27) - 1) >> (sh - 3);
+                if (depth == 8) pa[i] = (byte)a; else Put16(pa, i, a << msb);
+            }
+        }
+    }
+}
+
+/// <summary>Vector kernel for 24/32-bit output with shared chroma, bit-exact with the lookup tables.</summary>
+internal static class Rgb8Kernel
+{
+    public static int Run(Span<byte> row, ReadOnlySpan<int> ys, ReadOnlySpan<int> us, ReadOnlySpan<int> vs, ReadOnlySpan<int> alpha,
+        Yuv2Rgb c, int w, int step, int ro, int go, int bo, int ao)
+    {
+        int i = 0, x = 0;
+        var cy = Vector256.Create((int)c.Cy);
+        var yb = Vector256.Create((int)c.Yb + 0x8000);
+        var incR = Vector256.Create((int)c.IncR);
+        var incB = Vector256.Create((int)c.IncB);
+        var incGU = Vector256.Create((int)c.IncGU);
+        var incGV = Vector256.Create((int)c.IncGV);
+        var kR = Vector256.Create(c.YOffs - (int)(c.IncR >> 9));
+        var kB = Vector256.Create(c.YOffs - (int)(c.IncB >> 9));
+        var kG = Vector256.Create(c.YOffs - (int)(c.IncGU >> 9) - (int)(c.IncGV >> 9));
+        var v255 = Vector256.Create(255);
+        var hi = Vector256.Create(2047);
+        var a = Vector128.Create((byte)255);
+        for (; x <= w - 16; x += 16, i += 8)
+        {
+            if (step == 3 && row.Length < x * 3 + 48) break;
+            var u = Vector256.Clamp(Vector256.Create(us.Slice(i, 8)), Vector256<int>.Zero, v255);
+            var v = Vector256.Clamp(Vector256.Create(vs.Slice(i, 8)), Vector256<int>.Zero, v255);
+            var r = ((v * incR) >> 16) + kR;
+            var g = ((u * incGU) >> 16) + ((v * incGV) >> 16) + kG;
+            var b = ((u * incB) >> 16) + kB;
+            var y0 = Vector256.Create(ys.Slice(x, 8));
+            var y1 = Vector256.Create(ys.Slice(x + 8, 8));
+            var rb = Comp(r, y0, y1);
+            var gb = Comp(g, y0, y1);
+            var bb = Comp(b, y0, y1);
+            if (step == 4)
+            {
+                if (!alpha.IsEmpty)
+                {
+                    var p = Avx2.Permute4x64(Avx2.PackSignedSaturate(Vector256.Create(alpha.Slice(x, 8)), Vector256.Create(alpha.Slice(x + 8, 8))).AsInt64(), 0xD8).AsInt16();
+                    a = Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
+                }
+                Store32(row.Slice(x * 4, 64), rb, gb, bb, a, ro, go, bo);
+            }
+            else Store24(row.Slice(x * 3), rb, gb, bb, ro == 0);
+        }
+        return i;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        Vector128<byte> Comp(Vector256<int> off, Vector256<int> y0, Vector256<int> y1)
+        {
+            var lo = Avx2.UnpackLow(off, off);
+            var hh = Avx2.UnpackHigh(off, off);
+            var o0 = Avx2.Permute2x128(lo, hh, 0x20);
+            var o1 = Avx2.Permute2x128(lo, hh, 0x31);
+            var p0 = (Vector256.Clamp(y0 + o0, Vector256<int>.Zero, hi) * cy + yb) >> 16;
+            var p1 = (Vector256.Clamp(y1 + o1, Vector256<int>.Zero, hi) * cy + yb) >> 16;
+            var p = Avx2.Permute4x64(Avx2.PackSignedSaturate(p0, p1).AsInt64(), 0xD8).AsInt16();
+            return Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
+        }
+    }
+
+    /// <summary>Stores 16 pixels of 32-bit RGB; the alpha byte takes the remaining position.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Store32(Span<byte> d, Vector128<byte> r, Vector128<byte> g, Vector128<byte> b, Vector128<byte> a, int ro, int go, int bo)
+    {
+        Vector128<byte> c0, c1, c2, c3;
+        if (ro == 0) (c0, c1, c2, c3) = (r, g, b, a);
+        else if (bo == 0) (c0, c1, c2, c3) = (b, g, r, a);
+        else if (ro == 1) (c0, c1, c2, c3) = (a, r, g, b);
+        else (c0, c1, c2, c3) = (a, b, g, r);
+        var l01 = Sse2.UnpackLow(c0, c1).AsUInt16();
+        var h01 = Sse2.UnpackHigh(c0, c1).AsUInt16();
+        var l23 = Sse2.UnpackLow(c2, c3).AsUInt16();
+        var h23 = Sse2.UnpackHigh(c2, c3).AsUInt16();
+        Sse2.UnpackLow(l01, l23).AsByte().CopyTo(d);
+        Sse2.UnpackHigh(l01, l23).AsByte().CopyTo(d.Slice(16));
+        Sse2.UnpackLow(h01, h23).AsByte().CopyTo(d.Slice(32));
+        Sse2.UnpackHigh(h01, h23).AsByte().CopyTo(d.Slice(48));
+    }
+
+    /// <summary>Stores 16 pixels (48 bytes) of RGB24 (or BGR24 when <paramref name="rgb"/> is false).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Store24(Span<byte> d, Vector128<byte> r, Vector128<byte> g, Vector128<byte> b, bool rgb)
+    {
+        var x = rgb ? r : b;
+        var z = rgb ? b : r;
+        const byte N = 0x80;
+        d = d.Slice(0, 48);
+        (Ssse3.Shuffle(x, Vector128.Create((byte)0, N, N, 1, N, N, 2, N, N, 3, N, N, 4, N, N, 5)) |
+         Ssse3.Shuffle(g, Vector128.Create(N, 0, N, N, 1, N, N, 2, N, N, 3, N, N, 4, N, N)) |
+         Ssse3.Shuffle(z, Vector128.Create(N, N, 0, N, N, 1, N, N, 2, N, N, 3, N, N, 4, N))).CopyTo(d);
+        (Ssse3.Shuffle(x, Vector128.Create(N, N, 6, N, N, 7, N, N, 8, N, N, 9, N, N, 10, N)) |
+         Ssse3.Shuffle(g, Vector128.Create((byte)5, N, N, 6, N, N, 7, N, N, 8, N, N, 9, N, N, 10)) |
+         Ssse3.Shuffle(z, Vector128.Create(N, 5, N, N, 6, N, N, 7, N, N, 8, N, N, 9, N, N))).CopyTo(d.Slice(16));
+        (Ssse3.Shuffle(x, Vector128.Create(N, 11, N, N, 12, N, N, 13, N, N, 14, N, N, 15, N, N)) |
+         Ssse3.Shuffle(g, Vector128.Create(N, N, 11, N, N, 12, N, N, 13, N, N, 14, N, N, 15, N)) |
+         Ssse3.Shuffle(z, Vector128.Create((byte)10, N, N, 11, N, N, 12, N, N, 13, N, N, 14, N, N, 15))).CopyTo(d.Slice(32));
+    }
+}

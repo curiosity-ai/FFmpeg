@@ -1,0 +1,338 @@
+// Input conversion of libswscale/input.c: turns source rows into 8-bit or 16-bit component lines.
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using FFmpeg.Util;
+using static FFmpeg.Util.PixelFormat;
+
+namespace FFmpeg.SwScale;
+
+/// <summary>
+/// Reads one source row at a time. 8-bit YUV sources produce <c>byte</c> lines (often directly the frame memory),
+/// every other source produces <c>ushort</c> lines.
+/// </summary>
+internal sealed class InputReader
+{
+    private enum Kind { Component, Rgb, Pal, Mono, Uyyvyy }
+
+    private readonly FmtInfo _f;
+    private readonly Kind _kind;
+    private readonly Rgb2Yuv _m;
+    private readonly ushort[] _r, _g, _b;
+    private readonly uint[]? _palYuv;
+    private readonly int _rgbDepth; // depth after scaling (8..14 or 16)
+    private readonly int _shR, _shG, _shB;
+    private readonly bool _half;
+    public readonly bool Is8;
+
+    public InputReader(FmtInfo f, Rgb2Yuv matrix, int srcW, bool is8, bool half)
+    {
+        _f = f;
+        _m = matrix;
+        _half = half;
+        Is8 = is8;
+        if (f.IsFloat) throw FFmpegException.NotSupported($"{f.Desc.Name} as scaler input");
+        if (f.IsMono) _kind = Kind.Mono;
+        else if (f.Fmt is Pal8 or Rgb8 or Bgr8 or Rgb4_byte or Bgr4_byte) _kind = Kind.Pal;
+        else if (f.Fmt == Uyyvyy411) _kind = Kind.Uyyvyy;
+        else if (f.IsAnyRgb || f.Desc.Has(PixFmtFlags.Xyz))
+        {
+            _kind = Kind.Rgb;
+            _rgbDepth = Math.Max(f.Depth, 8);
+            if (f.Desc.Has(PixFmtFlags.Xyz)) _rgbDepth = 16;
+            _shR = Math.Max(8 - f.Desc.Comp[0].Depth, 0);
+            _shG = Math.Max(8 - f.Desc.Comp[1].Depth, 0);
+            _shB = Math.Max(8 - f.Desc.Comp[2].Depth, 0);
+        }
+        int n = _kind == Kind.Rgb ? srcW + 64 : 0;
+        _r = new ushort[n];
+        _g = new ushort[n];
+        _b = new ushort[n];
+        if (_kind == Kind.Pal) _palYuv = new uint[256];
+    }
+
+    /// <summary>ff_update_palette (the pal_yuv half).</summary>
+    public void BeginFrame(Frame src)
+    {
+        if (_kind != Kind.Pal) return;
+        var pal = _f.Fmt == Pal8 ? src.Data(1) : default;
+        for (int i = 0; i < 256; i++)
+        {
+            Palette.Entry(_f.Fmt, pal, i, out int r, out int g, out int b, out int a);
+            int y = MathUtil.ClipUInt8((_m.RY * r + _m.GY * g + _m.BY * b + (33 << 14)) >> 15);
+            int u = MathUtil.ClipUInt8((_m.RU * r + _m.GU * g + _m.BU * b + (257 << 14)) >> 15);
+            int v = MathUtil.ClipUInt8((_m.RV * r + _m.GV * g + _m.BV * b + (257 << 14)) >> 15);
+            _palYuv![i] = (uint)(y | u << 8 | v << 16 | a << 24);
+        }
+    }
+
+    private static ReadOnlySpan<byte> Row(Frame f, int plane, int y) => f.Data(plane)[(y * f.Stride(plane))..];
+
+    // ----- 8-bit lines -----
+
+    /// <summary>Returns the luma line; may point into the frame.</summary>
+    public ReadOnlySpan<byte> Luma8(Frame src, int y, int w, Span<byte> buf)
+    {
+        if (_kind == Kind.Uyyvyy)
+        {
+            var s = Row(src, 0, y);
+            for (int i = 0; i < w; i++) buf[i] = s[3 * (i >> 1) + 1 + (i & 1)];
+            return buf;
+        }
+        return Comp8(src, _f.Desc.Comp[0], y, w, buf);
+    }
+
+    public ReadOnlySpan<byte> Alpha8(Frame src, int y, int w, Span<byte> buf) => Comp8(src, _f.Desc.Comp[^1], y, w, buf);
+
+    public void Chroma8(Frame src, int y, int w, Span<byte> ub, Span<byte> vb, out ReadOnlySpan<byte> u, out ReadOnlySpan<byte> v)
+    {
+        var cu = _f.Desc.Comp[1];
+        var cv = _f.Desc.Comp[2];
+        if (cu.Step == 2 && cu.Plane == cv.Plane && Math.Min(cu.Offset, cv.Offset) == 0)
+        {
+            if (cu.Offset == 0) Pixels.Deinterleave(Row(src, cu.Plane, y), ub, vb, w);
+            else Pixels.Deinterleave(Row(src, cu.Plane, y), vb, ub, w);
+            u = ub;
+            v = vb;
+            return;
+        }
+        u = Comp8(src, cu, y, w, ub);
+        v = Comp8(src, cv, y, w, vb);
+    }
+
+    private static ReadOnlySpan<byte> Comp8(Frame src, ComponentDescriptor c, int y, int w, Span<byte> buf)
+    {
+        var s = Row(src, c.Plane, y);
+        if (c.Step == 1) return s;
+        Pixels.Gather8(s, c.Offset, c.Step, buf, w);
+        return buf;
+    }
+
+    // ----- 16-bit lines -----
+
+    public void Luma16(Frame src, int y, int w, Span<ushort> dst)
+    {
+        switch (_kind)
+        {
+            case Kind.Mono:
+            {
+                var s = Row(src, 0, y);
+                int inv = _f.Fmt == Monow ? 0xff : 0;
+                for (int i = 0; i < w; i++) dst[i] = (ushort)((((s[i >> 3] ^ inv) >> (7 - (i & 7))) & 1) * 16383);
+                break;
+            }
+            case Kind.Pal:
+            {
+                var s = Row(src, 0, y)[..w];
+                var pal = _palYuv!;
+                for (int i = 0; i < s.Length; i++) dst[i] = (ushort)((pal[s[i]] & 0xff) << 6);
+                break;
+            }
+            case Kind.Rgb:
+                LoadRgb(src, y, w, false);
+                Matrix(w, _m.RY, _m.GY, _m.BY, 16, false, dst);
+                break;
+            default:
+                Read16(src, _f.Desc.Comp[0], y, w, dst);
+                break;
+        }
+    }
+
+    public void Alpha16(Frame src, int y, int w, Span<ushort> dst)
+    {
+        if (_kind == Kind.Pal)
+        {
+            var s = Row(src, 0, y)[..w];
+            var pal = _palYuv!;
+            for (int i = 0; i < s.Length; i++) dst[i] = (ushort)(pal[s[i]] >> 24 << 6 | pal[s[i]] >> 26);
+            return;
+        }
+        var c = _f.Desc.Comp[^1];
+        Read16(src, c, y, w, dst);
+        if (_kind != Kind.Rgb) return;
+        if (_f.Depth == 8)
+        {
+            if (_f.IsPlanar) for (int i = 0; i < w; i++) dst[i] = (ushort)(dst[i] << 6);
+            else for (int i = 0; i < w; i++) dst[i] = (ushort)(dst[i] << 6 | dst[i] >> 2);
+        }
+        else if (_f.Depth < 14) for (int i = 0; i < w; i++) dst[i] = (ushort)(dst[i] << (14 - _f.Depth));
+    }
+
+    /// <summary>Reads a chroma line of width <paramref name="w"/> (already halved when the reader averages pairs).</summary>
+    public void Chroma16(Frame src, int y, int w, Span<ushort> u, Span<ushort> v)
+    {
+        switch (_kind)
+        {
+            case Kind.Pal:
+            {
+                var s = Row(src, 0, y)[..w];
+                var pal = _palYuv!;
+                for (int i = 0; i < s.Length; i++)
+                {
+                    uint p = pal[s[i]];
+                    u[i] = (ushort)((p >> 8 & 0xff) << 6);
+                    v[i] = (ushort)((p >> 16 & 0xff) << 6);
+                }
+                break;
+            }
+            case Kind.Rgb:
+                LoadRgb(src, y, _half ? 2 * w : w, _half);
+                Matrix(w, _m.RU, _m.GU, _m.BU, 128, _half && _rgbDepth < 16, u);
+                Matrix(w, _m.RV, _m.GV, _m.BV, 128, _half && _rgbDepth < 16, v);
+                break;
+            default:
+                Read16(src, _f.Desc.Comp[1], y, w, u);
+                Read16(src, _f.Desc.Comp[2], y, w, v);
+                break;
+        }
+    }
+
+    private void LoadRgb(Frame src, int y, int w, bool half)
+    {
+        var c = _f.Desc.Comp;
+        if (_f.Depth == 8 && !_f.IsPlanar && c[0].Step is 3 or 4)
+            Pixels.Split8To16(Row(src, 0, y), c[0].Step, c[0].Offset, c[1].Offset, c[2].Offset, _r, _g, _b, w);
+        else
+        {
+            Read16(src, c[0], y, w, _r);
+            Read16(src, c[1], y, w, _g);
+            Read16(src, c[2], y, w, _b);
+        }
+        if (_f.Desc.Has(PixFmtFlags.Xyz)) { Shl(_r, w, 4); Shl(_g, w, 4); Shl(_b, w, 4); }
+        if (_shR > 0) Shl(_r, w, _shR);
+        if (_shG > 0) Shl(_g, w, _shG);
+        if (_shB > 0) Shl(_b, w, _shB);
+        if (half)
+        {
+            Halve(_r, w >> 1, _rgbDepth == 16);
+            Halve(_g, w >> 1, _rgbDepth == 16);
+            Halve(_b, w >> 1, _rgbDepth == 16);
+        }
+    }
+
+    private static void Shl(Span<ushort> d, int w, int s)
+    {
+        d = d[..w];
+        for (int i = 0; i < d.Length; i++) d[i] = (ushort)(d[i] << s);
+    }
+
+    private static void Halve(ushort[] d, int n, bool average)
+    {
+        int i = 0;
+        if (average)
+        {
+            for (; i < n; i++) d[i] = (ushort)((d[2 * i] + d[2 * i + 1] + 1) >> 1);
+            return;
+        }
+        if (Avx2.IsSupported)
+        {
+            // the buffers are padded by 64 samples
+            var one = Vector256.Create((short)1);
+            for (; i < n; i += 16)
+            {
+                var a = Avx2.MultiplyAddAdjacent(Vector256.Create(d.AsSpan(2 * i, 16)).AsInt16(), one);
+                var b = Avx2.MultiplyAddAdjacent(Vector256.Create(d.AsSpan(2 * i + 16, 16)).AsInt16(), one);
+                Avx2.Permute4x64(Avx2.PackUnsignedSaturate(a, b).AsInt64(), 0xD8).AsUInt16().CopyTo(d.AsSpan(i));
+            }
+            return;
+        }
+        for (; i < n; i++) d[i] = (ushort)(d[2 * i] + d[2 * i + 1]);
+    }
+
+    /// <summary>Applies one matrix row; <paramref name="bias8"/> is 16 for luma and 128 for chroma.</summary>
+    private void Matrix(int w, int cr, int cg, int cb, int bias8, bool sums, Span<ushort> dst)
+    {
+        int n = _rgbDepth, sh, rnd;
+        if (n == 16) (rnd, sh) = ((bias8 << 23) + (1 << 14), 15);
+        else (rnd, sh) = ((bias8 << (15 + n - 8)) + (1 << n), n + 1);
+        if (sums) { rnd <<= 1; sh++; }
+        ReadOnlySpan<ushort> r = _r, g = _g, b = _b;
+        int i = 0;
+        if (Avx2.IsSupported && n <= 14)
+        {
+            var rg = Vector256.Create((ushort)cr | cg << 16).AsInt16();
+            var bo = Vector256.Create((ushort)cb).AsInt32().AsInt16() & Vector256.Create(0xffff).AsInt16();
+            var vr = Vector256.Create(rnd);
+            for (; i <= w - 16; i += 16)
+            {
+                var a = Vector256.Create(r.Slice(i, 16)).AsInt16();
+                var c = Vector256.Create(g.Slice(i, 16)).AsInt16();
+                var e = Vector256.Create(b.Slice(i, 16)).AsInt16();
+                var lo = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, c), rg) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(e, Vector256<short>.Zero), bo) + vr;
+                var hi = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, c), rg) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(e, Vector256<short>.Zero), bo) + vr;
+                Avx2.PackSignedSaturate(Vector256.ShiftRightArithmetic(lo, sh), Vector256.ShiftRightArithmetic(hi, sh)).AsUInt16().CopyTo(dst.Slice(i));
+            }
+        }
+        for (; i < w; i++) dst[i] = (ushort)((cr * r[i] + cg * g[i] + cb * b[i] + rnd) >> sh);
+    }
+
+    /// <summary>av_read_image_line for one component, without the depth mask on byte-aligned 16-bit data.</summary>
+    private void Read16(Frame src, ComponentDescriptor c, int y, int w, Span<ushort> dst)
+    {
+        var s = Row(src, c.Plane, y);
+        bool be = _f.BE;
+        int i = 0;
+        if (c.Shift + c.Depth <= 8)
+        {
+            int off = c.Offset + (be ? 1 : 0), mask = (1 << c.Depth) - 1;
+            if (c.Step == 1 && c.Shift == 0 && c.Depth == 8)
+            {
+                Pixels.Widen(s, dst, w);
+                return;
+            }
+            for (int p = off; i < w; i++, p += c.Step) dst[i] = (ushort)(s[p] >> c.Shift & mask);
+            return;
+        }
+        if (c.Step == 2 && c.Offset == 0)
+        {
+            // planar 9..16 bit and 5-6-5 style green
+            if (Avx2.IsSupported)
+            {
+                var swap = Pixels.Swap16Mask256;
+                var sh = Vector128.CreateScalar((ushort)c.Shift);
+                var m = Vector256.Create((ushort)((1 << c.Depth) - 1));
+                bool masked = _kind == Kind.Rgb && !_f.IsPlanar;
+                for (; i <= w - 16; i += 16)
+                {
+                    var v = Vector256.Create(s.Slice(2 * i, 32));
+                    if (be) v = Avx2.Shuffle(v, swap);
+                    var x = Avx2.ShiftRightLogical(v.AsUInt16(), sh);
+                    if (masked) x &= m;
+                    x.CopyTo(dst.Slice(i));
+                }
+            }
+        }
+        // packed RGB fields need the mask; everything else is used as stored, like the C readers
+        int fieldMask = c.Shift != 0 && c.Shift + c.Depth < 16 || c.Step == 4 && c.Depth == 10 || (_kind == Kind.Rgb && !_f.IsPlanar) ? (1 << c.Depth) - 1 : 0xffff;
+        for (int p = c.Offset + i * c.Step; i < w; i++, p += c.Step)
+        {
+            int v = be ? BinaryPrimitives.ReadUInt16BigEndian(s[p..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[p..]);
+            dst[i] = (ushort)(v >> c.Shift & fieldMask);
+        }
+    }
+}
+
+/// <summary>Palette expansion shared by the scaler input and the pal-to-RGB converters.</summary>
+internal static class Palette
+{
+    public static void Entry(PixelFormat f, ReadOnlySpan<byte> pal, int i, out int r, out int g, out int b, out int a)
+    {
+        a = 0xff;
+        switch (f)
+        {
+            case Pal8:
+                uint p = BinaryPrimitives.ReadUInt32LittleEndian(pal[(4 * i)..]);
+                a = (int)(p >> 24);
+                r = (int)(p >> 16 & 0xff);
+                g = (int)(p >> 8 & 0xff);
+                b = (int)(p & 0xff);
+                break;
+            case Rgb8: r = (i >> 5) * 36; g = (i >> 2 & 7) * 36; b = (i & 3) * 85; break;
+            case Bgr8: b = (i >> 6) * 85; g = (i >> 3 & 7) * 36; r = (i & 7) * 36; break;
+            case Rgb4_byte: r = (i >> 3) * 255; g = (i >> 1 & 3) * 85; b = (i & 1) * 255; break;
+            case Bgr4_byte: b = (i >> 3) * 255; g = (i >> 1 & 3) * 85; r = (i & 1) * 255; break;
+            default: r = g = b = i; break;
+        }
+    }
+}
