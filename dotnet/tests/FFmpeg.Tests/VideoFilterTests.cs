@@ -4,12 +4,16 @@ using static FFmpeg.Tests.FilterTests;
 namespace FFmpeg.Tests;
 
 /// <summary>
-/// Filter graphs compared with the reference. Lines starting with "odd " use the 101x57 yuv444p input, "p " is a complete lavfi graph whose frames, flags and metadata
+/// Filter graphs compared with the reference. Lines starting with "odd " use the 101x57 yuv444p input, "flt " and "gfl " a picture with float samples, "p " is a complete lavfi graph whose frames, flags and metadata
 /// are compared as ffprobe text ("P " puts the usual test source in front), and "! " means that both programs must refuse the graph.
 /// </summary>
 public class VideoFilterTests
 {
     private const string Source = "testsrc2=s=160x120:r=10:d=1.2,format=yuv420p,";
+
+    /// <summary>One picture in gbrpf32le and grayf32le ("flt " and "gfl ").</summary>
+    private static string Float => Media("filter_float.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt gbrpf32le");
+    private static string GrayFloat => Media("filter_gfloat.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt grayf32le");
 
     /// <summary>Filters that make new frames lose the time base of the demuxer.</summary>
     private static string Encode(string l) => (l[0] == '-' ? l : "-vf " + l) + " -enc_time_base filter";
@@ -22,6 +26,8 @@ public class VideoFilterTests
         {
             if (l[0] is 'P' or 'p' && l[1] == ' ') ProbeCompare.Same("-bitexact", "-f", "lavfi", "-i", (l[0] == 'P' ? Source : "") + l[2..], "-show_entries", "frame=pts,duration,width,height,pix_fmt,sample_aspect_ratio,interlaced_frame,top_field_first,key_frame,pict_type,color_range,color_space,color_primaries,color_transfer,chroma_location,alpha_mode:frame_tags:stream=width,height,pix_fmt,r_frame_rate,time_base,color_range,color_space,chroma_location,alpha_mode", "-of", "compact");
             else if (l.StartsWith("odd ")) Same(Odd, Encode(l[4..]));
+            else if (l.StartsWith("flt ")) Same(Float, Encode(l[4..]));
+            else if (l.StartsWith("gfl ")) Same(GrayFloat, Encode(l[4..]));
             else Same(Video, Encode(l));
         }
         if (!fails) { Compare(); return; }
@@ -328,5 +334,210 @@ public class VideoFilterTests
         mpdecimate=hi=2000:lo=640:frac=0.8
         fps=20,format=yuv420p10le,mpdecimate=hi=3000:lo=1000:frac=0.5
         P showinfo
+        """);
+
+    private static readonly string[] s_blendModes = "addition grainmerge and average burn darken difference grainextract divide dodge exclusion extremity freeze glow hardlight hardmix heat lighten linearlight multiply multiply128 negation normal or overlay phoenix pinlight reflect screen softlight subtract vividlight xor softdifference geometric harmonic bleach stain interpolate hardoverlay".Split(' ');
+
+    [Fact]
+    public void BlendModes() => Run(string.Join('\n', s_blendModes.SelectMany(static m => (string[])[$"tblend=all_mode={m}", $"tblend=all_mode={m}:all_opacity=0.37", $"format=yuv444p10le,tblend=all_mode={m}",
+        $"odd format=yuv444p10le,tblend=all_mode={m}:all_opacity=0.7", $"format=yuv422p16le,tblend=all_mode={m}", $"format=gbrp12le,tblend=c0_mode={m}:c1_opacity=0.2:c2_mode={m}:c2_opacity=0"])));
+
+    [Fact]
+    public void Blend() => Run("""
+        split[a][b];[b]hflip[c];[a][c]blend=all_mode=screen
+        split[a][b];[b]hflip[c];[a][c]blend=c0_mode=addition:c1_opacity=0.4:c2_mode=and
+        split[a][b];[b]hflip[c];[a][c]blend=all_expr='A*(X/W)+B*(1-X/W)'
+        split[a][b];[b]hflip[c];[a][c]blend=c0_expr='if(gte(Y,H/2),A,B)*SW':c1_expr='mod(N*20+T*10,255)-128+TOP':all_expr=BOTTOM/SH
+        odd split[a][b];[b]hflip[c];[a][c]blend=c0_mode=phoenix
+        format=yuv420p10le,split[a][b];[b]vflip[c];[a][c]blend=all_expr='(A+B)*0.7'
+        split[a][b];[b]trim=0.3:0.7[c];[a][c]blend=all_mode=average:shortest=1
+        split[a][b];[b]trim=0.3:0.7[c];[a][c]blend=all_mode=average:eof_action=pass
+        split[a][b];[b]trim=0.3:0.7[c];[a][c]blend=all_mode=average:repeatlast=0
+        split[a][b];[b]hflip[c];[a][c]blend=all_mode=difference:enable=between(t\,0.3\,0.6)
+        ! split[a][b];[b]scale=80:60[c];[a][c]blend
+        ! split[a][b];[a][b]blend=all_mode=nosuch
+        tblend=all_expr='A-B+N'
+        tblend=all_mode=grainextract:enable=gt(t\,0.5)
+        """);
+
+    [Fact]
+    public void Keys() => Run("""
+        chromakey=red
+        chromakey=red:0.2:0.1
+        chromakey=0x40a0c0:0.15:0.3:yuv=1
+        odd chromakey=blue:0.3
+        odd chromakey=blue:0.3:0.2
+        format=yuva422p10le,chromakey=green:0.25:0.1
+        format=yuva444p16le,chromakey=green:0.25
+        chromahold=red:0.2
+        chromahold=red:0.2:0.2
+        odd chromahold=0x808040:0.1:0.05:yuv=1
+        format=yuv420p10le,chromahold=yellow:0.2:0.1
+        format=yuv420p12le,chromahold=yellow:0.2
+        colorkey=red
+        colorkey=red:0.3:0.2
+        format=bgra,colorkey=0x3366cc:0.4:0.4
+        format=rgba64le,colorkey=red:0.3:0.2
+        colorhold=red:0.3
+        colorhold=red:0.3:0.2
+        format=argb,colorhold=blue:0.4:0.1
+        format=bgra64le,colorhold=red:0.3:0.2
+        hsvkey=20:0.6:0.7:similarity=0.2
+        hsvkey=-120:-0.6:0.7:similarity=0.2:blend=0.3
+        odd hsvkey=200:0.3:-0.7:similarity=0.4:blend=0.1
+        format=yuva420p10le,hsvkey=20:0.6:0.7:similarity=0.2:blend=0.2
+        hsvhold=20:0.6:0.7:similarity=0.2
+        odd hsvhold=-120:0.6:0.7:similarity=0.2:blend=0.3
+        format=yuv422p12le,hsvhold=60:0.6:0.7:similarity=0.2:blend=0.3
+        lumakey=0.2
+        lumakey=0.5:0.1:0.2
+        format=yuva444p12le,lumakey=0.5:0.1:0.2
+        despill
+        despill=blue:0.3:0.2:0.4:-0.8:0.2:0.1:alpha=1
+        format=abgr,despill=type=green:mix=0.8:expand=0.4:alpha=1
+        backgroundkey
+        backgroundkey=0.02:0.05:0.8
+        odd backgroundkey=threshold=0.2:similarity=0.02
+        format=yuva420p10le,backgroundkey=0.02:0.05:0.8
+        chromakey=red:0.2:enable=lt(t\,0.5)
+        """);
+
+    private static readonly string[] s_transitions = "fade wipeleft wiperight wipeup wipedown slideleft slideright slideup slidedown circlecrop rectcrop distance fadeblack fadewhite radial smoothleft smoothright smoothup smoothdown circleopen circleclose vertopen vertclose horzopen horzclose dissolve pixelize diagtl diagtr diagbl diagbr hlslice hrslice vuslice vdslice hblur fadegrays wipetl wipetr wipebl wipebr squeezeh squeezev zoomin fadefast fadeslow hlwind hrwind vuwind vdwind coverleft coverright coverup coverdown revealleft revealright revealup revealdown".Split(' ');
+
+    [Fact]
+    public void Transitions() => Run(string.Join('\n', s_transitions.SelectMany(static m => (string[])[$"format=yuv444p,split[a][b];[b]hflip,negate[c];[a][c]xfade={m}:0.5:0.2",
+        $"odd format=gbrp10le,split[a][b];[b]hflip,negate[c];[a][c]xfade={m}:0.5:0.2"])));
+
+    [Fact]
+    public void XFade() => Run("""
+        format=yuva444p,split[a][b];[b]hflip,negate[c];[a][c]xfade=fadegrays:0.4:0.1
+        format=yuv444p,split[a][b];[b]hflip,negate[c];[a][c]xfade=custom:0.4:0.2:expr='if(gt(X\,W*P)\,A\,B)'
+        format=yuv444p12le,split[a][b];[b]hflip,negate[c];[a][c]xfade=custom:0.4:0.2:expr='a0(X\,Y)*P+b1(X+4\,Y-2)*(1-P)+PLANE*0'
+        format=yuv444p,split[a][b];[b]trim=0.2:0.6[c];[a][c]xfade=fade:0.4:0.2
+        format=yuv444p,split[a][b];[a]trim=0:0.4[d];[b]hflip[c];[d][c]xfade=fade:0.4:0.2
+        format=yuv444p,split[a][b];[a]trim=0:0.4[d];[b]hflip[c];[d][c]xfade=fade:0.2:5
+        format=yuv444p,split[a][b];[b]trim=0:0.1[c];[a][c]xfade=fade:0.4:0.2
+        format=yuv444p,split[a][b];[b]hflip[c];[a][c]xfade=duration=0
+        ! format=yuv444p,split[a][b];[b]hflip[c];[a][c]xfade=custom
+        ! format=yuv444p,split[a][b];[b]fps=5[c];[a][c]xfade
+        ! format=yuv444p,split[a][b];[b]scale=80:60[c];[a][c]xfade
+        """);
+
+    [Fact]
+    public void RgbColour() => Run("""
+        colorcontrast=rc=0.4:gm=-0.3:by=0.6:rcw=0.3:gmw=0.8:byw=1
+        colorcontrast=rc=0.4:gm=-0.3:by=0.6:rcw=0.3:gmw=0.8:byw=1:pl=0.5
+        colorcontrast
+        format=gbrp,colorcontrast=rc=0.4:rcw=1:pl=1
+        odd format=bgra,colorcontrast=rc=-0.4:by=1:rcw=1:byw=0.4:pl=1
+        format=0rgb,colorcontrast=rc=-0.4:by=1:rcw=1:byw=0.4
+        odd format=gbrp10le,colorcontrast=rc=-0.4:by=1:rcw=1:byw=0.4:pl=0.2
+        format=rgb48le,colorcontrast=rc=-0.4:by=1:rcw=1:byw=0.4
+        format=bgra64le,colorcontrast=rc=-0.4:by=1:rcw=1:byw=0.4
+        colortemperature=3000
+        colortemperature=12000:0.7:0.4
+        format=gbrp,colortemperature=1500:pl=1
+        odd format=gbrap12le,colortemperature=8000:0.9
+        format=rgb48le,colortemperature=2500
+        flt colortemperature=2500:pl=0.4
+        flt exposure=1.3:0.1
+        flt exposure=-0.7
+        vibrance=0.8
+        vibrance=-0.7:1.2:0.4:0.8
+        odd vibrance=1.5:alternate=1
+        format=gbrp12le,vibrance=0.9
+        format=rgba64le,vibrance=0.9:rlum=0.5
+        format=bgr0,vibrance=-1.9:alternate=1
+        colorlevels=rimin=0.1:gimin=0.05:bimax=0.8:romin=0.1:gomax=0.7
+        odd format=rgba,colorlevels=rimin=0.1:gimin=0.05:bimax=0.8:romin=0.1:gomax=0.7:aomax=0.6
+        format=rgb24,colorlevels=rimin=-1:rimax=-1:gimin=-0.5:bimax=-0.1
+        format=bgra64le,colorlevels=rimin=-1:rimax=-1:gimin=-0.5:bimax=-0.1
+        format=gbrp,colorlevels=rimin=0.1:gimax=0.5:preserve=lum
+        format=rgb24,colorlevels=rimin=0.1:gimax=0.5:preserve=max
+        format=rgb24,colorlevels=rimin=0.1:gimax=0.5:preserve=avg
+        format=gbrp10le,colorlevels=rimin=0.1:gimax=0.5:preserve=sum
+        format=rgb48le,colorlevels=rimin=0.1:gimax=0.5:preserve=nrm
+        format=gbrp,colorlevels=rimin=0.1:gimax=0.5:bomin=0.4:preserve=pwr
+        format=gbrp12le,colorlevels=rimin=0.1:gimax=0.5
+        format=rgb24,colorlevels=rimin=0.5:rimax=0.5
+        flt colorlevels=rimin=0.1:gimax=0.5:bomin=0.4
+        flt colorlevels=rimin=0.1:gimax=0.5:bomin=0.4:preserve=lum
+        flt grayworld
+        colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131
+        odd format=rgba,colorchannelmixer=.393:.769:.189:0.1:.349:.686:.168:-0.2:.272:.534:.131:0.3:0.5:0:0:0.4
+        format=bgr0,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5
+        format=gbrp,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=lum:pa=0.7
+        format=rgb24,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=max:pa=1
+        format=rgb48le,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=avg:pa=1
+        format=gbrp10le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=sum:pa=1
+        format=gbrap16le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=nrm:pa=1
+        format=rgba64le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=pwr:pa=1
+        flt colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3
+        flt colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=pwr:pa=0.8
+        huesaturation=60
+        huesaturation=60:0.5:-0.1
+        odd huesaturation=-60:-0.5:0.3:colors=r+c
+        huesaturation=-60:-0.5:0.3:colors=y+b+m:strength=20
+        huesaturation=100:strength=100
+        format=rgb48le,huesaturation=60:0.5:-0.1
+        format=bgra64le,huesaturation=60:0.5:-0.1:strength=100:lightness=1
+        format=0bgr,huesaturation=60:0.5:-0.1:rw=0.2:gw=0.7:bw=0.1:lightness=1
+        selectivecolor=greens=.5	0	-.33	0:blues=0	.27
+        selectivecolor=greens=.5	0	-.33	0:blues=0	.27:correction_method=relative
+        odd selectivecolor=reds=.5	0.4	-.33	0.1:yellows=0	.27:cyans=-1	1	0	0.2:magentas=0.1	0.2	0.3	0.4:whites=0.1:neutrals=0	-0.2	0.5:blacks=0	0	0	-0.6
+        format=rgba64le,selectivecolor=reds=.5	0.4	-.33	0.1:yellows=0	.27:cyans=-1	1	0	0.2:magentas=0.1	0.2	0.3	0.4:whites=0.1:neutrals=0	-0.2	0.5:blacks=0	0	0	-0.6
+        ! selectivecolor=reds=2
+        flt split=3[a][b][c];[b]crop=16:8:0:0[d];[c]crop=16:8:40:20[e];[a][d][e]colormap=8x8
+        flt split=3[a][b][c];[b]crop=16:16:0:0[d];[c]crop=16:16:40:20[e];[a][d][e]colormap=8x8
+        flt split=3[a][b][c];[b]crop=24:8:20:5[d];[c]crop=24:8:40:20[e];[a][d][e]colormap=8x8
+        flt split=3[a][b][c];[b]crop=8:8:20:5[d];[c]crop=8:8:40:20[e];[a][d][e]colormap=8x8
+        flt split=3[a][b][c];[b]crop=64:32:0:0[d];[c]crop=64:32:10:10[e];[a][d][e]colormap=8x8:type=relative:kernel=weuclidean
+        flt split=3[a][b][c];[b]crop=64:32:0:0[d];[c]crop=64:32:10:10[e];[a][d][e]colormap=8x8:nb_patches=9
+        """);
+
+    [Fact]
+    public void YuvColour() => Run("""
+        colorcorrect=0.1:-0.2:0.3:0.05:1.4
+        colorcorrect=analyze=average
+        colorcorrect=analyze=minmax:saturation=2
+        odd colorcorrect=analyze=median
+        format=yuv422p10le,colorcorrect=analyze=average
+        format=yuv444p12le,colorcorrect=0.1:-0.2:0.3:0.05:-1.4
+        colorize
+        colorize=200:0.7:0.3:0.5
+        odd colorize=30:0:0.8:0
+        format=yuv422p10le,colorize=200:0.7:0.3:0.5
+        monochrome
+        monochrome=0.2:-0.3:0.4:0.5
+        odd monochrome=-0.7:0.3:3:1
+        format=yuv420p12le,monochrome=0.2:-0.3:0.4:0.5
+        colormatrix=bt601:bt709
+        colormatrix=bt709:smpte240m
+        odd colormatrix=fcc:bt2020
+        format=yuv422p,colormatrix=bt2020:fcc
+        format=uyvy422,colormatrix=bt2020:bt601
+        setparams=colorspace=bt709,colormatrix=dst=bt601
+        P setparams=colorspace=smpte170m,colormatrix=dst=bt709
+        ! colormatrix=bt601:bt601
+        ! colormatrix=src=bt601
+        chromanr
+        chromanr=100:7:3
+        chromanr=50:4:4:2:3
+        chromanr=50:4:4:1:3
+        chromanr=60:threy=20:threu=30:threv=10
+        chromanr=60:distance=euclidean
+        chromanr=60:threy=20:threu=30:threv=10:distance=euclidean
+        odd chromanr=80:12:9
+        format=yuv422p10le,chromanr=100:4:3
+        format=yuv444p12le,chromanr=100:4:3:distance=1
+        chromashift=3:-4:-7:11
+        chromashift=3:-4:-7:11:edge=wrap
+        chromashift=-200:200:100:-100
+        odd chromashift=3:-4:-7:11:wrap
+        format=yuv422p10le,chromashift=3:-4:-7:11
+        rgbashift=3:-4:-7:11:9:-1
+        rgbashift=3:-4:-7:11:9:-1:edge=wrap
+        odd format=gbrap,rgbashift=3:-4:-7:11:9:-1:5:5
+        odd format=gbrap16le,rgbashift=3:-4:-7:11:9:-1:5:5:wrap
         """);
 }

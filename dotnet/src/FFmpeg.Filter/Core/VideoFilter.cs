@@ -144,6 +144,10 @@ internal interface IPix
     static abstract int Size { get; }
     static abstract int Get(ReadOnlySpan<byte> s, int i);
     static abstract void Put(Span<byte> s, int i, int v);
+    /// <summary>Eight samples from index i.</summary>
+    static abstract Vector256<int> Load8(ReadOnlySpan<byte> s, int i);
+    /// <summary>Stores the low bits of eight values.</summary>
+    static abstract void Store8(Span<byte> s, int i, Vector256<int> v);
 }
 
 internal readonly struct U8 : IPix
@@ -151,6 +155,13 @@ internal readonly struct U8 : IPix
     public static int Size => 1;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Get(ReadOnlySpan<byte> s, int i) => s[i];
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> s, int i, int v) => s[i] = (byte)v;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Load8(ReadOnlySpan<byte> s, int i) =>
+        Pix.Widen(Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(i, 8))).AsByte()));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Store8(Span<byte> s, int i, Vector256<int> v)
+    {
+        var w = Vector128.Narrow(v.GetLower(), v.GetUpper()).AsUInt16();
+        BinaryPrimitives.WriteUInt64LittleEndian(s.Slice(i, 8), Vector128.Narrow(w, w).AsUInt64().ToScalar());
+    }
 }
 
 internal readonly struct U16 : IPix
@@ -158,10 +169,17 @@ internal readonly struct U16 : IPix
     public static int Size => 2;
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Get(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(2 * i, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> s, int i, int v) => BinaryPrimitives.WriteUInt16LittleEndian(s.Slice(2 * i, 2), (ushort)v);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Load8(ReadOnlySpan<byte> s, int i) =>
+        Pix.Widen(Vector128.Create(s.Slice(2 * i, 16)).AsUInt16());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Store8(Span<byte> s, int i, Vector256<int> v) =>
+        Vector128.Narrow(v.GetLower(), v.GetUpper()).AsByte().CopyTo(s.Slice(2 * i, 16));
 }
 
 internal static class Pix
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Widen(Vector128<ushort> v) =>
+        Avx2.IsSupported ? Avx2.ConvertToVector256Int32(v) : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).AsInt32();
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static float F32(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadSingleLittleEndian(s.Slice(4 * i, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void F32(Span<byte> s, int i, float v) => BinaryPrimitives.WriteSingleLittleEndian(s.Slice(4 * i, 4), v);
 
@@ -211,4 +229,11 @@ internal static class Pix
         if (!wide) { row.Fill((byte)v); return; }
         for (int i = 0; i + 1 < row.Length; i += 2) BinaryPrimitives.WriteUInt16LittleEndian(row[i..], (ushort)v);
     }
+}
+
+/// <summary>Loops over the samples of a frame for filters that are specialised by sample size.</summary>
+internal static class FormatExtensions
+{
+    /// <summary>The port has no conversions to or from float formats yet, and filters without a float version leave them out.</summary>
+    public static int[] WithoutFloat(this int[] f) => Array.FindAll(f, static i => !PixelFormats.Get((PixelFormat)i).Has(PixFmtFlags.Float));
 }
