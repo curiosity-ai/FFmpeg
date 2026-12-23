@@ -310,7 +310,10 @@ internal sealed partial class MovDemuxer : Demuxer
                 if (st.Par.CodecTag == s_tmcd) ReadTimecodeTrack(st);
                 else if (st.Par.CodecTag == Bytes.Tag("rtmd")) ReadRtmdTrack(st);
         }
+        AddReferenceGroups(Bytes.Tag("cdsc"), Bytes.Tag("rndr"));
         ExportTimecodes();
+        AddLcevcGroups();
+        AddDolbyVisionGroups();
 
         foreach (var st in Streams)
         {
@@ -518,9 +521,19 @@ internal sealed partial class MovDemuxer : Demuxer
     {
         foreach (var st in Streams)
         {
-            if (st.Par.CodecTag != s_tmcd || Meta.Get(st.Metadata, "timecode") is not { } tc) continue;
+            if (st.Par.CodecTag != s_tmcd) continue;
+            var tc = Meta.Get(st.Metadata, "timecode");
+            var group = new StreamGroup(StreamGroupType.TrackReference, st.Id);
             foreach (var other in Streams)
-                if (Track(other).FindRef(s_tmcd) is { } r && r.Ids.Contains((uint)st.Id)) Meta.Set(other.Metadata, "timecode", tc, overwrite: false);
+            {
+                if (Track(other).FindRef(s_tmcd) is not { } r || !r.Ids.Contains((uint)st.Id)) continue;
+                if (group.StreamIndexes.Contains(other.Index)) continue;
+                group.StreamIndexes.Add(other.Index);
+                if (tc is not null) Meta.Set(other.Metadata, "timecode", tc, overwrite: false);
+            }
+            if (group.StreamIndexes.Count == 0) continue;
+            group.StreamIndexes.Add(st.Index);
+            StreamGroups.Add(group);
         }
         foreach (var st in Streams)
         {
@@ -528,6 +541,75 @@ internal sealed partial class MovDemuxer : Demuxer
             if (Meta.Get(st.Metadata, "timecode") is not { } tc) continue;
             Meta.Set(Metadata, "timecode", tc);
             break;
+        }
+    }
+
+    /// <summary>mov_find_reference_track.</summary>
+    private MediaStream? ReferencedStream(MediaStream st, TrackReference tag, int first = 0)
+    {
+        for (int i = first; i < Streams.Count; i++) if (i != st.Index && tag.Ids.Contains((uint)Streams[i].Id)) return Streams[i];
+        return null;
+    }
+
+    /// <summary>mov_parse_cdsc_and_rndr_streams.</summary>
+    private void AddReferenceGroups(params ReadOnlySpan<uint> tags)
+    {
+        if (Streams.Count <= 1) return;
+        foreach (var st in Streams)
+            foreach (uint name in tags)
+            {
+                if (Track(st).FindRef(name) is not { } tag) continue;
+                if (ReferencedStream(st, tag) is not { } target)
+                {
+                    Log.Warn("Failed to find referenced stream");
+                    continue;
+                }
+                StreamGroups.Add(new StreamGroup(StreamGroupType.TrackReference, target.Id) { StreamIndexes = { target.Index, st.Index } });
+            }
+    }
+
+    private void NoBaseStream(string kind)
+    {
+        string text = $"Failed to find base {kind} stream";
+        if (Explode) throw FFmpegException.InvalidData(text);
+        Log.Warn(text);
+    }
+
+    /// <summary>mov_parse_lcevc_streams.</summary>
+    private void AddLcevcGroups()
+    {
+        if (Streams.Count <= 1) return;
+        foreach (var st in Streams)
+        {
+            if (st.Par.CodecId != CodecId.Lcevc || Track(st).FindRef(Bytes.Tag("sbas")) is not { } tag) continue;
+            var group = new StreamGroup(StreamGroupType.Lcevc, st.Id) { Width = st.Par.Width, Height = st.Par.Height };
+            for (int next = 0; ReferencedStream(st, tag, next) is { } b; next = b.Index + 1) group.StreamIndexes.Add(b.Index);
+            if (group.StreamIndexes.Count == 0)
+            {
+                NoBaseStream("stream for LCEVC");
+                continue;
+            }
+            group.EnhancementIndex = group.StreamIndexes.Count;
+            group.StreamIndexes.Add(st.Index);
+            StreamGroups.Add(group);
+        }
+    }
+
+    /// <summary>mov_parse_dovi_streams: profile 7 with the enhancement layer in its own track.</summary>
+    private void AddDolbyVisionGroups()
+    {
+        if (Streams.Count <= 1) return;
+        foreach (var st in Streams)
+        {
+            if (st.Par.CodecId != CodecId.Hevc || Track(st).FindRef(Bytes.Tag("vdep")) is not { } tag) continue;
+            if (st.Par.CodecTag != Bytes.Tag("dvhe") && st.Par.CodecTag != Bytes.Tag("dvh1")) continue;
+            if (st.Par.SideData.Find(static s => s.Type == PacketSideDataType.DoviConf) is not { Data: [_, _, 7, _, not 0, not 0, 0, ..] }) continue;
+            if (ReferencedStream(st, tag) is not { } b)
+            {
+                NoBaseStream("layer for Dolby Vision EL");
+                continue;
+            }
+            StreamGroups.Add(new StreamGroup(StreamGroupType.DolbyVision, st.Id) { StreamIndexes = { b.Index, st.Index }, EnhancementIndex = 1, Width = b.Par.Width, Height = b.Par.Height });
         }
     }
 }

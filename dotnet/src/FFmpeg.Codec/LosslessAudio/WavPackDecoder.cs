@@ -293,7 +293,7 @@ public sealed class WavPackDecoder : Decoder
         if (_chOffset + (stereo ? 1 : 0) >= channels)
         {
             Log.Warn("Too many channels coded in a packet.");
-            if (_chOffset == 0) throw FFmpegException.InvalidData("Too many channels coded in a packet.");
+            if (_chOffset == 0 || Explode) throw FFmpegException.InvalidData("Too many channels coded in a packet.");
             return;
         }
         int first = _chOffset;
@@ -301,10 +301,12 @@ public sealed class WavPackDecoder : Decoder
         if (gotDsd)
         {
             var dst = (_swr is null ? frame : _dsdFrame!).AudioData(0);
-            (_dsd ??= new()).Unpack(dsdMode, dsd, crc, dst[first..], stereoIn ? dst[(first + 1)..] : default, samples, channels);
+            (_dsd ??= new()).Unpack(dsdMode, dsd, crc, dst[first..], stereoIn ? dst[(first + 1)..] : default, samples, channels, (Detect & ErrorDetection.CrcCheck) != 0);
             if (stereo && !stereoIn) for (int i = 0; i < samples; i++) dst[i * channels + first + 1] = dst[i * channels + first];
             return;
         }
+        _checkCrc = (Detect & ErrorDetection.CrcCheck) != 0;
+        (_blockCrc, _extraCrc) = (crc, uint.MaxValue);
         UnpackPcm(frame, fmt, first, pcm, pcmSize, terms, stereoIn, bitrate, (flags & JointStereo) != 0, gotExtra ? extra : default, extraSize);
         if (stereo && !stereoIn) frame.AudioData(first)[..(bpp * samples)].CopyTo(frame.AudioData(first + 1));
 
@@ -346,6 +348,10 @@ public sealed class WavPackDecoder : Decoder
         else frame.AllocAudio(fmt, layout, _samples, (int)rate);
     }
 
+    // wv_check_crc: only with -err_detect crccheck
+    private bool _checkCrc;
+    private uint _blockCrc, _extraCrc;
+
     private void UnpackPcm(Frame frame, SampleFormat fmt, int channel, ReadOnlySpan<byte> data, int size, int terms, bool stereo, bool bitrate, bool joint, ReadOnlySpan<byte> extra, int extraSize)
     {
         int n = _samples;
@@ -368,12 +374,24 @@ public sealed class WavPackDecoder : Decoder
             if (joint) JointStereoUndo(l, r);
         }
 
+        bool badCrc = false;
+        if (_checkCrc)
+        {
+            uint sum = uint.MaxValue;
+            for (int i = 0; i < count; i++)
+            {
+                sum = sum * 3 + (uint)l[i];
+                if (stereo) sum = sum * 3 + (uint)r[i];
+            }
+            badCrc = sum != _blockCrc;
+        }
+        uint storedExtra = 0;
         var reader = default(BitReaderLE);
         bool hasExtra = !extra.IsEmpty;
         if (hasExtra)
         {
             reader = new BitReaderLE(extra, extraSize);
-            reader.Skip(32); // CRC of the extra bits, only checked with -err_detect in C
+            storedExtra = reader.Read(32);
         }
         Span<byte> dl = frame.AudioData(channel)[..(n * fmt.BytesPerSample)], dr = stereo ? frame.AudioData(channel + 1)[..(n * fmt.BytesPerSample)] : default;
         dl[(count * fmt.BytesPerSample)..].Clear();
@@ -385,6 +403,7 @@ public sealed class WavPackDecoder : Decoder
                 BinaryPrimitives.WriteUInt32LittleEndian(dl[(4 * i)..], FloatValue(ref reader, hasExtra, l[i]));
                 if (stereo) BinaryPrimitives.WriteUInt32LittleEndian(dr[(4 * i)..], FloatValue(ref reader, hasExtra, r[i]));
             }
+            CheckCrc();
             return;
         }
         if (_extraBits != 0)
@@ -397,6 +416,16 @@ public sealed class WavPackDecoder : Decoder
         }
         Store(l, dl, wide);
         if (stereo) Store(r, dr, wide);
+        CheckCrc();
+
+        void CheckCrc()
+        {
+            if (!_checkCrc) return;
+            if (badCrc) Log.Error("CRC error");
+            else if (hasExtra && _extraCrc != storedExtra) Log.Error("Extra bits CRC error");
+            else return;
+            if (stereo || Explode) throw FFmpegException.InvalidData("CRC error"); // mono blocks only fail with explode
+        }
     }
 
     /// <summary>The "sample too large" check of 16-bit stereo, which rejects the packet.</summary>
@@ -435,7 +464,11 @@ public sealed class WavPackDecoder : Decoder
     private int AddExtra(ref BitReaderLE reader, bool has, int s)
     {
         s <<= _extraBits;
-        if (has && reader.BitsLeft >= _extraBits) s |= (int)reader.Read(_extraBits);
+        if (has && reader.BitsLeft >= _extraBits)
+        {
+            s |= (int)reader.Read(_extraBits);
+            if (_checkCrc) _extraCrc = _extraCrc * 9 + (uint)(s & 0xffff) * 3 + ((uint)s >> 16);
+        }
         return s;
     }
 
@@ -525,6 +558,7 @@ public sealed class WavPackDecoder : Decoder
             }
             else if ((_floatFlag & ZeroSign) != 0) sign = ReadClamped(ref x, 1);
         }
+        if (_checkCrc) _extraCrc = _extraCrc * 27 + (uint)s * 9 + (uint)exp * 3 + sign;
         return sign << 31 | (uint)exp << 23 | (uint)s;
     }
 }

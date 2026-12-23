@@ -80,10 +80,11 @@ internal sealed partial class MovDemuxer
                 pb.Skip(len);
                 return;
         }
+        long pos = pb.Position;
         var data = ReadUpTo(pb, len);
         if (data.Length == 0 && len > 0) throw new FFmpegException(ErrorCode.EndOfFile, "Error parsing cover art.");
         var st = NewStream();
-        var pkt = new Packet { StreamIndex = st.Index, Flags = PacketFlags.Key };
+        var pkt = new Packet { StreamIndex = st.Index, Flags = PacketFlags.Key, Position = pos };
         pkt.CopyFrom(data);
         st.AttachedPic = pkt;
         st.Disposition |= Disposition.AttachedPic;

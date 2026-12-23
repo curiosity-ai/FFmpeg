@@ -185,8 +185,13 @@ internal sealed partial class Mpeg12Decoder : Decoder
     {
         var br = new BitReader(buf);
         int width = (int)br.Read(12), height = (int)br.Read(12);
+        if ((width == 0 || height == 0) && Strict) return;
         _aspectRatioInfo = (int)br.Read(4);
-        if (_aspectRatioInfo == 0) Log.Error("aspect ratio has forbidden 0 value");
+        if (_aspectRatioInfo == 0)
+        {
+            Log.Error("aspect ratio has forbidden 0 value");
+            if (Strict) return;
+        }
         _frameRateIndex = (int)br.Read(4);
         if (_frameRateIndex is 0 or > 13) _frameRateIndex = 1;
         _bitRate = br.Read(18) * 400L;
@@ -263,6 +268,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         for (int i = 0; i < 4; i++) _fCode[i] = Math.Max((int)br.Read(4), 1);
         if (_pictType == PictureType.None && _contextInitialized)
         {
+            if (Explode) throw FFmpegException.InvalidData("Missing picture start code");
             Log.Error("Missing picture start code, guessing the picture type from f_code");
             _pictType = _fCode[2] == 15 && _fCode[3] == 15 ? _fCode[0] == 15 && _fCode[1] == 15 ? PictureType.I : PictureType.P : PictureType.B;
         }
@@ -292,12 +298,16 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (type >= 2)
         {
             _fullPel[0] = br.ReadBit();
-            _fCode[0] = _fCode[1] = Math.Max((int)br.Read(3), 1);
+            int code = (int)br.Read(3);
+            if (code == 0 && Strict) return false;
+            _fCode[0] = _fCode[1] = Math.Max(code, 1);
         }
         if (type == 3)
         {
             _fullPel[1] = br.ReadBit();
-            _fCode[2] = _fCode[3] = Math.Max((int)br.Read(3), 1);
+            int code = (int)br.Read(3);
+            if (code == 0 && Strict) return false;
+            _fCode[2] = _fCode[3] = Math.Max(code, 1);
         }
         return true;
     }
@@ -416,7 +426,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
             _extradataDecoded = true;
             var ed = new byte[Par.ExtraData.Length + FFConst.InputPadding];
             Par.ExtraData.CopyTo(ed, 0);
-            try { DecodeChunks(ed, Par.ExtraData.Length, true, packet.Dts); } catch (FFmpegException) { }
+            try { DecodeChunks(ed, Par.ExtraData.Length, true, packet.Dts); }
+            catch (FFmpegException) when (!Explode) { }
         }
         try { DecodeChunks(packet.PaddedData, packet.Size, false, packet.Dts); }
         catch
@@ -436,12 +447,13 @@ internal sealed partial class Mpeg12Decoder : Decoder
         Unref(ref _next);
     }
 
-    private void Emit(Picture p, long dts, bool timecode)
+    private void Emit(Picture p, long dts, bool timecode, bool timestamp = true)
     {
         var f = NewFrame();
         f.Ref(p.F);
         f.PktDts = dts;
-        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if (!timestamp) f.Pts = f.BestEffortTimestamp = FFConst.NoPts; // the tool takes the pts if only the best effort is missing
+        else if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         if (timecode && _timecodeFrameStart != -1)
         {
             long tc = _timecodeFrameStart;
@@ -465,9 +477,16 @@ internal sealed partial class Mpeg12Decoder : Decoder
             pos = StartCode.Find(buf, pos, ref code);
             if (code > 0x1ff)
             {
-                bool got = !skipFrame && SliceEnd(extradata, dts);
+                var output = skipFrame ? null : SliceEnd(extradata);
                 _pictType = PictureType.None;
-                if (got) Unref(ref _cur);
+                if (output is not null)
+                {
+                    bool error = Explode && _errorCount != 0;
+                    Emit(output, dts, true, !error);
+                    Unref(ref _cur);
+                }
+                // decode_simple_internal keeps a picture that was returned together with an error, without a best effort timestamp
+                if (Explode && _errorCount != 0) throw FFmpegException.InvalidData("damaged picture");
                 return;
             }
             var chunk = padded[pos..];
@@ -480,7 +499,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
                         DecodeSequence(chunk);
                         if (!extradata) _sync = true;
                     }
-                    else Log.Error($"ignoring SEQ_START_CODE after {lastCode:X}");
+                    else Ignore("SEQ_START_CODE", lastCode);
                     break;
                 case PictureStart:
                     if (pictureSeen && _pictureStructure == PictFrame)
@@ -507,7 +526,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
                         _firstSlice = true;
                         lastCode = PictureStart;
                     }
-                    else Log.Error($"ignoring pic after {lastCode:X}");
+                    else Ignore("pic", lastCode);
                     break;
                 case ExtStart:
                     DecodeExtension(chunk, lastCode);
@@ -524,7 +543,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
                         _closedGop = br.ReadBit();
                         _sync = true;
                     }
-                    else Log.Error($"ignoring GOP_START_CODE after {lastCode:X}");
+                    else Ignore("GOP_START_CODE", lastCode);
                     break;
                 case >= SliceMin and <= SliceMax:
                     if (lastCode == PictureStart) PrepareFirstSlice();
@@ -542,7 +561,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         switch (br.Read(4))
         {
             case 1:
-                if (lastCode == 0) DecodeSequenceExtension(ref br); else Log.Error($"ignoring seq ext after {lastCode:X}");
+                if (lastCode == 0) DecodeSequenceExtension(ref br); else Ignore("seq ext", lastCode);
                 break;
             case 2:
                 DecodeSequenceDisplayExtension(ref br);
@@ -557,7 +576,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
                 DecodePictureDisplayExtension(ref br);
                 break;
             case 8:
-                if (lastCode == PictureStart) DecodePictureCodingExtension(ref br); else Log.Error($"ignoring pic cod ext after {lastCode:X}");
+                if (lastCode == PictureStart) DecodePictureCodingExtension(ref br); else Ignore("pic cod ext", lastCode);
                 break;
         }
     }
@@ -602,7 +621,11 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (_pictType == PictureType.I || ShowAll) _sync = true;
         if (_next is null && _pictType == PictureType.P && !_sync) { skipFrame = true; return pos; }
         if (!_contextInitialized) return pos;
-        if (_pictType == PictureType.None) { Log.Error("Missing picture start code"); return pos; }
+        if (_pictType == PictureType.None) 
+        {
+            Log.Error("Missing picture start code");
+            return Explode ? throw FFmpegException.InvalidData("Missing picture start code") : pos;
+        }
         if (_firstSlice)
         {
             skipFrame = false;
@@ -616,12 +639,22 @@ internal sealed partial class Mpeg12Decoder : Decoder
         catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException) { ret = -1; } // damaged vectors that pass the C checks
         if (ret < 0)
         {
+            if (Explode) throw FFmpegException.InvalidData("damaged slice");
             if (_resyncMbX >= 0 && _resyncMbY >= 0) AddSlice(_resyncMbX, _resyncMbY, _mbX, _mbY, false);
             return pos;
         }
         AddSlice(_resyncMbX, _resyncMbY, _mbX - 1, _mbY, true);
         return pos + ret;
     }
+
+    /// <summary>A unit at the wrong place: skipped, or an error.</summary>
+    private void Ignore(string unit, uint lastCode)
+    {
+        Log.Error($"ignoring {unit} after {lastCode:X}");
+        if (Explode) throw FFmpegException.InvalidData($"{unit} at the wrong place");
+    }
+
+    private bool Strict => (Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0;
 
     private bool ShowAll => Options.TryGetValue("flags2", out var f) && f.Contains("showall");
 
@@ -653,15 +686,13 @@ internal sealed partial class Mpeg12Decoder : Decoder
         SetupPlanes(secondField);
     }
 
-    /// <summary>slice_end; true when a frame was output.</summary>
-    private bool SliceEnd(bool extradata, long dts)
+    /// <summary>slice_end; the picture to output, if there is one.</summary>
+    private Picture? SliceEnd(bool extradata)
     {
-        if (!_contextInitialized || _cur is null || _firstField || _firstSlice) return false;
+        if (!_contextInitialized || _cur is null || _firstField || _firstSlice) return null;
         ConcealmentFrameEnd();
         var p = _pictType == PictureType.B || _lowDelay ? _cur : _last is { Dummy: false } ? _last : null;
-        if (p is null || extradata) return false;
-        Emit(p, dts, true);
-        return true;
+        return extradata ? null : p;
     }
 
     protected override void ResetState()

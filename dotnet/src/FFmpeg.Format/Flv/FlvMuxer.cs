@@ -152,7 +152,7 @@ internal sealed partial class FlvMuxer : Muxer
                     _track[st.Index] = videos++;
                     if (_video is not null && (_flags & FlagKeyframeIndex) != 0) throw FFmpegException.InvalidArgument("at most one video stream is supported in flv with keyframe index");
                     _video ??= par;
-                    if (VideoTag(par.CodecId) == 0) throw FFmpegException.NotSupported($"Video codec {CodecDescriptors.GetName(par.CodecId)} not compatible with flv");
+                    if (VideoTag(par.CodecId) == 0) throw new FFmpegException(ErrorCode.NotImplemented, $"Video codec {CodecDescriptors.GetName(par.CodecId)} not compatible with flv");
                     if (par.CodecId is CodecId.Mpeg4 or CodecId.H263)
                     {
                         string strict = Options.TryGetValue("strict", out var sv) ? sv : Options.TryGetValue("vstrict", out sv) ? sv : "0";

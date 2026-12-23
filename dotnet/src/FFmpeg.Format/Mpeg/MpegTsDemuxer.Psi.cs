@@ -18,6 +18,7 @@ internal sealed partial class MpegTsDemuxer
         public readonly List<int> Pids = [];
         public List<(int Stream, int Identifier)> Streams = [];
         public bool PmtFound;
+        public List<TsGroup> Groups = [];
 
         public void AddPid(int pid)
         {
@@ -29,7 +30,27 @@ internal sealed partial class MpegTsDemuxer
             Pids.Clear();
             Streams = [];
             PmtFound = false;
+            Groups = [];
         }
+
+        /// <summary>The group with this id, made when it is new; null when there are too many.</summary>
+        public TsGroup? Group(StreamGroupType type, int id)
+        {
+            if (Groups.Find(g => g.Type == type && g.Id == id) is { } old) return old;
+            if (Groups.Count == MaxStreams) return null;
+            var g = new TsGroup(type, id);
+            Groups.Add(g);
+            return g;
+        }
+    }
+
+    /// <summary>struct StreamGroup; DependencyPid is the base layer of a Dolby Vision group that is not known yet.</summary>
+    private sealed class TsGroup(StreamGroupType type, int id)
+    {
+        public readonly StreamGroupType Type = type;
+        public readonly int Id = id;
+        public readonly List<MediaStream> Streams = [];
+        public int DependencyPid;
     }
 
     private readonly List<TsProgram> _programs = [];
@@ -282,18 +303,59 @@ internal sealed partial class MpegTsDemuxer
         if (!_skipClear) program?.StreamIndexes.Clear();
         prg?.Clear();
         prg?.AddPid(_currentPid);
+        ParsePmt(section, r, end, prg, program, old, out uint registration, h.Version);
+        if (prg is null) return;
+        if (registration == s_hdmv) FindDiscDolbyVision(prg);
+        AddStreamGroups(prg);
+    }
 
+    /// <summary>detect_bdmv_dovi_group: UHD Blu-ray signals the enhancement layer only with its fixed PID.</summary>
+    private void FindDiscDolbyVision(TsProgram prg)
+    {
+        if (prg.Groups.Count >= MaxStreams || prg.Groups.Exists(static g => g.Type == StreamGroupType.DolbyVision)) return;
+        MediaStream? Find(int pid) => prg.Streams.Exists(x => x.Stream < Streams.Count && Streams[x.Stream] is { Par.CodecId: CodecId.Hevc } st && st.Id == pid) ? StreamById(pid) : null;
+        if (Find(0x1011) is not { } bl || Find(0x1015) is not { } el) return;
+        prg.Groups.Add(new TsGroup(StreamGroupType.DolbyVision, el.Id) { Streams = { bl, el } });
+    }
+
+    /// <summary>create_stream_groups.</summary>
+    private void AddStreamGroups(TsProgram prg)
+    {
+        foreach (var g in prg.Groups)
+        {
+            if (g.Type == StreamGroupType.DolbyVision && g.Streams.Count == 1)
+                foreach (var (index, _) in prg.Streams)
+                    if (index < Streams.Count && Streams[index] is var b && b != g.Streams[0] && b.Id == g.DependencyPid)
+                    {
+                        g.Streams.Insert(0, b);
+                        break;
+                    }
+            if (g.Streams.Count < 2 || StreamGroups.Exists(s => s.Id == g.Id)) continue;
+            var group = new StreamGroup(g.Type, g.Id);
+            foreach (var st in g.Streams)
+            {
+                if (group.StreamIndexes.Contains(st.Index)) continue;
+                if (g.Type == StreamGroupType.DolbyVision && group.StreamIndexes.Count == 0) (group.Width, group.Height) = (st.Par.Width, st.Par.Height);
+                if (g.Type == StreamGroupType.DolbyVision || st.Par.CodecId == CodecId.Lcevc) group.EnhancementIndex = group.StreamIndexes.Count;
+                group.StreamIndexes.Add(st.Index);
+            }
+            StreamGroups.Add(group);
+        }
+    }
+
+    private void ParsePmt(ReadOnlySpan<byte> section, Reader r, int end, TsProgram? prg, MediaProgram? program, List<(int Stream, int Identifier)> old, out uint registration, int version)
+    {
+        registration = 0;
         int pcrPid = r.Get16(end);
         if (pcrPid < 0) return;
         pcrPid &= 0x1fff;
         prg?.AddPid(pcrPid);
         program?.PcrPid = pcrPid;
-        program?.PmtVersion = h.Version;
+        program?.PmtVersion = version;
 
         int infoLen = r.Get16(end);
         if (infoLen < 0 || (infoLen & 0xfff) > end - r.Pos) return;
         infoLen &= 0xfff;
-        uint registration = 0;
         List<Mp4Descriptor>? mp4 = null;
         while (infoLen >= 2)
         {
@@ -361,7 +423,7 @@ internal sealed partial class MpegTsDemuxer
             if (listLen < 0) return;
             int listEnd = r.Pos + (listLen & 0xfff);
             if (listEnd > end) return;
-            while (ParseDescriptor(st, type, ref r, listEnd, mp4, pid))
+            while (ParseDescriptor(st, type, ref r, listEnd, mp4, pid, prg))
             {
                 if (registration != s_hdmv || type != 0x83 || pes?.SubStream is not { } sub) continue;
                 if (program is not null && !program.StreamIndexes.Contains(sub.Index)) program.StreamIndexes.Add(sub.Index);
@@ -478,11 +540,11 @@ internal sealed partial class MpegTsDemuxer
     internal void ParseSingleDescriptor(MediaStream st, ReadOnlySpan<byte> data)
     {
         var r = new Reader(data);
-        ParseDescriptor(st, 0, ref r, data.Length, null, 0x1fff);
+        ParseDescriptor(st, 0, ref r, data.Length, null, 0x1fff, null);
     }
 
     /// <summary>ff_parse_mpeg2_descriptor; false to stop processing the list.</summary>
-    private bool ParseDescriptor(MediaStream st, int streamType, ref Reader r, int listEnd, List<Mp4Descriptor>? mp4, int pid)
+    private bool ParseDescriptor(MediaStream st, int streamType, ref Reader r, int listEnd, List<Mp4Descriptor>? mp4, int pid, TsProgram? prg)
     {
         int tag = r.Get8(listEnd), len = r.Get8(listEnd);
         if (len < 0) return false;
@@ -570,7 +632,7 @@ internal sealed partial class MpegTsDemuxer
                 if (par.CodecId == CodecId.None) FindType(st, par.CodecTag, s_metadata);
                 break;
             }
-            case 0x7f: return ParseDvbExtension(st, d);
+            case 0x7f: return ParseDvbExtension(st, d, prg);
             case 0x6a or 0x7a: // (E-)AC-3
                 if (len >= 2 && (d[0] & 0x80) != 0 && (d[1] >> 3 & 7) == 2) st.Disposition |= Disposition.Descriptions;
                 break;
@@ -591,7 +653,7 @@ internal sealed partial class MpegTsDemuxer
                 st.NeedParsing = ParseMode.None;
                 break;
             }
-            case 0xb0: return ParseDolbyVision(st, d);
+            case 0xb0: return ParseDolbyVision(st, d, prg);
         }
         return true;
     }
@@ -631,7 +693,7 @@ internal sealed partial class MpegTsDemuxer
     private static ReadOnlySpan<byte> OpusStreams => [1, 1, 1, 2, 2, 3, 4, 4, 5];
     private static readonly byte[][] s_opusMap = [[0], [0, 1], [0, 2, 1], [0, 1, 2, 3], [0, 4, 1, 2, 3], [0, 4, 1, 2, 3, 5], [0, 4, 1, 2, 3, 5, 6], [0, 6, 1, 2, 3, 4, 5, 7]];
 
-    private static bool ParseDvbExtension(MediaStream st, ReadOnlySpan<byte> d)
+    private static bool ParseDvbExtension(MediaStream st, ReadOnlySpan<byte> d, TsProgram? prg)
     {
         if (d.IsEmpty) return false;
         var par = st.Par;
@@ -675,12 +737,31 @@ internal sealed partial class MpegTsDemuxer
                 if (d.Length >= 5 && Language(d.Slice(2, 3)) is { } text) st.Metadata["language"] = text;
             }
         }
+        else if (d[0] == 0x17 && prg is not null) // LCEVC video: the enhancement stream of a group
+        {
+            if (par.CodecId != CodecId.Lcevc || prg.Group(StreamGroupType.Lcevc, d.Length > 1 ? d[1] : -1) is not { } g) return false;
+            int i = g.Streams.FindIndex(static s => s.Par.CodecId == CodecId.Lcevc);
+            if (i >= 0) g.Streams[i] = st;
+            else if (g.Streams.Count == MaxStreams) return false;
+            else g.Streams.Add(st);
+        }
+        else if (d[0] == 0x18 && prg is not null) // LCEVC linkage: the groups for which this is a base stream
+        {
+            if (par.CodecId == CodecId.Lcevc) return false;
+            for (int i = 0, n = d.Length > 1 ? d[1] : 0; i < n; i++)
+            {
+                if (prg.Group(StreamGroupType.Lcevc, i + 2 < d.Length ? d[i + 2] : -1) is not { } g) return false;
+                if (g.Streams.Contains(st)) continue;
+                if (g.Streams.Count == MaxStreams) return false;
+                g.Streams.Add(st);
+            }
+        }
         else if (d[0] == 0x15) (par.CodecId, par.CodecType) = (CodecId.Ac4, MediaType.Audio);
         return true;
     }
 
     /// <summary>Dolby Vision configuration; the side data is the nine byte AVDOVIDecoderConfigurationRecord.</summary>
-    private static bool ParseDolbyVision(MediaStream st, ReadOnlySpan<byte> d)
+    private static bool ParseDolbyVision(MediaStream st, ReadOnlySpan<byte> d, TsProgram? prg)
     {
         if (d.Length < 4) return false;
         int v = d[2] << 8 | d[3];
@@ -689,6 +770,15 @@ internal sealed partial class MpegTsDemuxer
         byte[] conf = [d[0], d[1], (byte)(v >> 9 & 0x7f), (byte)(v >> 3 & 0x3f), (byte)(v >> 2 & 1), (byte)(v >> 1 & 1), (byte)(v & 1), (byte)(last >> 4), (byte)(last >> 2 & 3)];
         st.Par.SideData.RemoveAll(static s => s.Type == PacketSideDataType.DoviConf);
         st.Par.SideData.Add(new SideData(PacketSideDataType.DoviConf, conf));
+        if (prg is null || conf is not [_, _, 7, _, _, not 0, 0, ..] || d.Length < 6) return true;
+        // the enhancement layer names its base layer, which may follow later in the table
+        var group = prg.Groups.Find(g => g.Type == StreamGroupType.DolbyVision && g.Streams.Count > 0 && g.Streams[0] == st);
+        if (group is null)
+        {
+            if (prg.Groups.Count == MaxStreams) return false;
+            prg.Groups.Add(group = new TsGroup(StreamGroupType.DolbyVision, st.Id) { Streams = { st } });
+        }
+        group.DependencyPid = (d[4] << 8 | d[5]) >> 3;
         return true;
     }
 }

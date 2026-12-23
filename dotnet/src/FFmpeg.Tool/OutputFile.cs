@@ -33,6 +33,8 @@ internal sealed class OutputFile : IDisposable
 
     /// <summary>AVFMT_VARIABLE_FPS.</summary>
     public bool VariableFrameRate => s_variableFrameRate.Contains(Info.Name);
+    /// <summary>Number of streams in the output files before this one.</summary>
+    public int FirstStream;
     public bool Finished => _done || Streams.TrueForAll(static s => s.MuxDone);
     private bool _done;
 
@@ -55,7 +57,6 @@ internal sealed class OutputFile : IDisposable
         }
         if (RecordingTime < 0) throw FFmpegException.InvalidArgument("-t value must be non-negative; aborting.");
         if (o.Get("fs") is { } fs) _limitFileSize = ToolOptions.ParseLong(fs);
-        // -muxpreload is an option of the MPEG program stream muxers only, which do not exist here; the others ignore it as in C
         string? format = o.Get("f");
         Info = (format is null ? FormatRegistry.GuessMuxer(o.Url) : FormatRegistry.FindMuxer(format))
             ?? (format is null ? throw FFmpegException.InvalidArgument($"Unable to choose an output format for '{o.Url}'; use a standard extension for the filename or specify the format manually.")
@@ -90,8 +91,11 @@ internal sealed class OutputFile : IDisposable
         // muxers may read codec options that were given for one stream only (as "strict")
         foreach (var o in Options.Library) if (o.Name != "flags" && o.Name != "fflags") opts.TryAdd(o.Name, o.Value);
         opts["max_delay"] = ((int)(Options.Number("muxdelay", 0.7) * 1_000_000)).ToString();
+        if (Options.Number("muxpreload", 0) is var preload and not 0) opts["preload"] = ((long)(preload * 1_000_000)).ToString(); // only the MPEG program stream muxers have it
         _mux = FormatRegistry.CreateMuxer(url, Info.Name.Split(',')[0], opts);
         StreamSetup.CopyMetadata(this, _mux, inputs);
+        foreach (var s in Streams)
+            if (s.EncoderInfo is not null && s.Type == MediaType.Video && Options.ForStream("force_key_frames", Descriptions, s.St) is { } spec) s.KeyFrames = new(spec, _mux.Chapters);
         SetUpQueues();
         _opened = true;
         TryWriteHeader();

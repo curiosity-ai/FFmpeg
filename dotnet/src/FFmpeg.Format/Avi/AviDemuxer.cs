@@ -149,7 +149,7 @@ public sealed class AviDemuxer : Demuxer
                     break;
                 case "indx":
                     long pos = pb.Position;
-                    if (pb.CanSeek && Options.GetInt("use_odml", 1) != 0) ReadOdmlIndex(0);
+                    if (pb.CanSeek && Options.GetInt("use_odml", 1) != 0 && !ReadOdmlIndex(0) && Explode) throw FFmpegException.InvalidData("invalid OpenDML index");
                     TrySeek(pos + size);
                     break;
                 case "vprp":
@@ -172,6 +172,7 @@ public sealed class AviDemuxer : Demuxer
                     if (size > 1000000 && tag != T("idx1"))
                     {
                         Log.Error($"Something went wrong during header parsing, tag {TagName(tag)} has size {size}, I will ignore it and try to continue anyway.");
+                        if (Explode) throw FFmpegException.InvalidData("AVI header parsing failed");
                         _moviList = pb.Position - 4;
                         _moviEnd = _fsize;
                         done = true;
@@ -253,7 +254,11 @@ public sealed class AviDemuxer : Demuxer
         else if (type == T("auds")) codecType = (int)MediaType.Audio;
         else if (type == T("txts")) codecType = (int)MediaType.Subtitle;
         else if (type == T("dats")) codecType = (int)MediaType.Data;
-        if (ast.SampleSize < 0) ast.SampleSize = 0;
+        if (ast.SampleSize < 0)
+        {
+            if (Explode) throw FFmpegException.InvalidData($"Invalid sample_size {ast.SampleSize}");
+            ast.SampleSize = 0;
+        }
         if (ast.SampleSize == 0)
         {
             st.Duration = st.FrameCount;

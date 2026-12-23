@@ -451,6 +451,7 @@ internal class MsMpeg4Decoder : MpvDecoder
                 if ((i & ~63) != 0)
                 {
                     if (gb.BitsLeft < 0) return -1;
+                    if ((Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0 && !(i + 192 == 64 && level / qmul == -1)) return -1;
                     i = 63; // the C code ignores the overflow
                     break;
                 }

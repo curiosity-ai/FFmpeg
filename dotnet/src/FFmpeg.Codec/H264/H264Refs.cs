@@ -176,7 +176,11 @@ internal sealed partial class H264Decoder
                     r = LongRef[longIdx];
                     i = r is not null && (r.Reference & structure) != 0 ? 0 : -1;
                 }
-                if (i < 0 || MismatchesRef(r!)) rl[index] = default;
+                if (i < 0 || MismatchesRef(r!))
+                {
+                    if (Explode) return false;
+                    rl[index] = default;
+                }
                 else
                 {
                     for (i = index; i + 1 < sl.RefCount[list]; i++)
@@ -194,6 +198,7 @@ internal sealed partial class H264Decoder
                 ref var e = ref sl.RefList[list * 48 + index];
                 if (e.Parent is null || (!FieldPic && (e.Reference & 3) != 3))
                 {
+                    if (Explode) return false;
                     LastPocs.AsSpan().Fill(int.MinValue);
                     if (!UsableDefault(list)) return false;
                     e = DefaultRef[list];
@@ -294,10 +299,10 @@ internal sealed partial class H264Decoder
         }
     }
 
-    /// <summary>ff_h264_execute_ref_pic_marking. Errors only affect the recovery heuristic.</summary>
-    private void ExecuteRefPicMarking()
+    /// <summary>ff_h264_execute_ref_pic_marking. False on errors, which only affect the recovery heuristic without -err_detect explode.</summary>
+    private bool ExecuteRefPicMarking()
     {
-        if (Ps.Sps is not { } sps) return;
+        if (Ps.Sps is not { } sps) return false;
         var cur = CurPic!;
         bool err = false, assigned = false;
         if (!ExplicitRefMarking) GenerateSlidingWindowMmcos();
@@ -405,6 +410,7 @@ internal sealed partial class H264Decoder
             cur.Recovered |= RecoveredHeuristic;
             if (HasBFrames == 0) FrameRecovered |= RecoveredHeuristic;
         }
+        return !err;
     }
 }
 
@@ -430,7 +436,7 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>ff_h264_decode_ref_pic_marking.</summary>
-    private void DecodeRefPicMarking(int nalType)
+    private bool DecodeRefPicMarking(int nalType)
     {
         NbMmco = 0;
         if (nalType == NalType.IdrSlice)
@@ -442,10 +448,10 @@ internal sealed partial class H264Slice
                 NbMmco = 1;
             }
             ExplicitRefMarking = true;
-            return;
+            return true;
         }
         ExplicitRefMarking = Gb.Get1() != 0;
-        if (!ExplicitRefMarking) return;
+        if (!ExplicitRefMarking) return true;
         int i;
         for (i = 0; i < Mmcos.Length; i++)
         {
@@ -461,17 +467,18 @@ internal sealed partial class H264Slice
                                   !(op == Mmco.Long2Unused && PictureStructure != Pict.Frame)))
                 {
                     NbMmco = i;
-                    return;
+                    return false;
                 }
                 m.LongArg = (int)arg;
             }
             if (op > Mmco.Long)
             {
                 NbMmco = i;
-                return;
+                return false;
             }
             if (op == Mmco.End) break;
         }
         NbMmco = i;
+        return true;
     }
 }
