@@ -11,6 +11,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    `updated-memory-safety-rules`, so `unsafe`, pointers, `Unsafe.*`, `MemoryMarshal.Cast/Read/AsBytes/GetReference/CreateSpan`,
    `Vector*.LoadUnsafe/StoreUnsafe`, `GC.AllocateUninitializedArray`, `[SkipLocalsInit]` and P/Invoke are compile errors
    (CS9362 etc.). Never override these settings, never suppress the errors, never reference a package to get around them.
+   `MemoryMarshal.Cast` stays banned for now (user decision, open to revisiting). If it is the measured reason a codec misses
+   the 2x target, record the numbers in `todo.md` and ask the user; do not add an exception yourself.
 2. **Validate against the real FFmpeg.** Every codec/format/filter needs tests that compare with the reference binary built
    from *this* tree (`dotnet/tools/build-reference.sh`). Integer codecs, demuxers, muxers, scalers: byte-identical.
    Float codecs (AAC, MP3, AC-3, Vorbis, Opus): same sample count and SNR ≥ 90 dB, max error ≤ 2^-14 full scale vs. the
@@ -18,6 +20,11 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    make it pass: record the mismatch in `todo.md`.
 3. **Speed: at most 2× the reference CPU time** (C + hand-written asm, single thread), measured with `dotnet/tools/bench.sh`.
    Report measured numbers only.
+   Always warm up first so JIT compilation is not measured: `bench.sh` (decoders) and `bench-cmd.sh` (encode, scale, filter,
+   remux) do this and print `jit_ms`, which must be ~0. Never compare the wall/CPU time of a fresh `ffmpeg-net` process
+   against C, except when start-up cost itself is the subject, and then say so.
+   Both scripts first print the machine (CPU model, ISA, load) and a synthetic SIMD/memory benchmark checked against a stored
+   baseline. If they warn, the VM changed or is throttled/busy: re-measure C and C# together, never compare with old numbers.
 4. **No per-frame/per-block garbage.** Hot paths allocate nothing. Frames/packets come from pools; scratch buffers are
    fields or `ArrayPool`; small temporaries are `stackalloc`.
 5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or GPL if the C file is).
@@ -49,6 +56,7 @@ dotnet test --project tests/FFmpeg.Tests -c Release
 dotnet test --project tests/FFmpeg.Tests -c Release -- --filter-class "*FlacTests"
 tools/compare.sh FILE [-c copy] -f framecrc      # same command through C and C#, diffed
 tools/bench.sh FILE v|a                          # CPU time ratio, port / C
+tools/bench-cmd.sh -i IN [options] OUT          # same, for a whole command line (warmed up)
 tools/fate-get.sh h264-conformance/aud_mw_e.264  # fetch a FATE sample  (-l DIR/ lists)
 ```
 
