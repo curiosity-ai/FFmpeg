@@ -5,13 +5,16 @@
 #   compare.sh clip.mkv -c copy -f framecrc        demuxer check (timestamps, flags, side data, packet bytes)
 #   HASH_ONLY=1 compare.sh ...                     ignore headers and timestamps; compare size+hash only
 #   INOPTS="-f s16le -ar 44100"                    options placed before -i for both tools
+#   DEFAULTS=1 compare.sh ...                      without -copyts -fps_mode passthrough -enc_time_base demux
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 in="$1"; shift
 [ $# -gt 0 ] || set -- -f framemd5
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-"$FFREF" -v error -nostdin -copyts -threads 1 -bitexact ${INOPTS:-} -i "$in" -fps_mode passthrough -enc_time_base demux -bitexact "$@" -y "$t/ref" 2>"$t/ref.err"; rr=$?
-ffnet ${INOPTS:-} -bitexact -i "$in" -bitexact "$@" -y "$t/net" 2>"$t/net.err"; nr=$?
+raw=(-copyts); sync=(-fps_mode passthrough -enc_time_base demux)
+[ -z "${DEFAULTS:-}" ] || { raw=(); sync=(); }
+"$FFREF" -v error -nostdin "${raw[@]}" -threads 1 -bitexact ${INOPTS:-} -i "$in" "${sync[@]}" -bitexact "$@" -y "$t/ref" 2>"$t/ref.err"; rr=$?
+ffnet "${raw[@]}" -bitexact ${INOPTS:-} -i "$in" "${sync[@]}" -bitexact "$@" -y "$t/net" 2>"$t/net.err"; nr=$?
 if [ -n "${HASH_ONLY:-}" ]; then for f in ref net; do grep -v '^#' "$t/$f" | awk -F, '{print $1","$5","$6}' > "$t/$f.h"; mv "$t/$f.h" "$t/$f"; done; fi
 if [ $rr -ne 0 ] && [ ! -s "$t/ref" ]; then echo "REF-FAILED $in"; cat "$t/ref.err"; exit 2; fi
 if cmp -s "$t/ref" "$t/net"; then echo "OK   $(grep -vc '^#' "$t/ref") lines  $in"; exit 0; fi

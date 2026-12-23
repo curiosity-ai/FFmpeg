@@ -80,6 +80,14 @@ public sealed class Packet : IDisposable
         (_buf, _offset, Size) = (b, src._offset + offset, src.Size - offset);
     }
 
+    /// <summary>A reference to some bytes of the source, with its properties. What follows them in the buffer is not zeroed.</summary>
+    public void RefPart(Packet src, int offset, int size)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)size, (uint)(src.Size - offset));
+        Ref(src);
+        (_offset, Size) = (_offset + offset, size);
+    }
+
     public void MoveFrom(Packet src)
     {
         Unref();

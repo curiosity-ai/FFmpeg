@@ -83,7 +83,7 @@ public static class Reference
         string tmp = Path.GetTempFileName();
         try
         {
-            string[] a = [.. Split(inArgs), "-bitexact", "-i", input, "-bitexact", .. Split(outArgs), "-y", tmp];
+            string[] a = ["-copyts", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp];
             Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(a)));
             return File.ReadAllBytes(tmp);
         }

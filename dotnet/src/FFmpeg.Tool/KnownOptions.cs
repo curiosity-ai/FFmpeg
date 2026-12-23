@@ -1,0 +1,31 @@
+namespace FFmpeg.Tool;
+
+/// <summary>The options that the codecs, containers and the scaler of the port read. Any other name is an error, so that nothing is ignored silently.</summary>
+internal static class KnownOptions
+{
+    private static readonly HashSet<string> s_names = [.. (
+        "aac_allow_71wide aac_coder aac_is aac_ms aac_nmr_speed aac_pce aac_pns aac_rc aac_tns ab ad_conv_type allow_raw_vfw alpha_bits alpha_mode " +
+        "analyzeduration apply_phase_inv aq audio_service_type avoid_negative_ts b best_fit_ts bits_per_codeword bits_per_mb block_size brand bt bug " +
+        "cc_format center_mixlev ch_layout ch_mode channel_coupling channel_layout channel_order channels cluster_size_limit cluster_time_limit " +
+        "code_size coder compression_level context cpl_start_band cues_to_front cutoff dash " +
+        "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm dsur_mode dsurex_mode " +
+        "dual_mono_mode ec empty_hdlr_name encryption_scheme exact_rice_parameters extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
+        "flipped_raw_rgb flv_full_metadata flv_ignore_prevtag flv_metadata flvflags fpsprobesize frag_duration frag_interleave frag_size fragment_index " +
+        "frame_size framerate g gifflags gifimage global_palette global_quality graph heavy_compr huffman idct ignore_chapters ignore_editlist " +
+        "ignore_length ignore_loop interleaved_read iods_audio_profile iods_video_profile ism_lookahead level live loop loro_cmixlev " +
+        "loro_surmixlev lpc_coeff_precision lpc_type ltrt_cmixlev ltrt_surmixlev max_delay max_fps max_packet_size max_partition_order " +
+        "max_prediction_order max_size max_streams max_stts_delta max_ts_probe max_webp_delay mbs_per_slice merge_pmt_versions metadata_header_padding " +
+        "min_delay min_frag_duration min_partition_order min_prediction_order mixing_level moov_size mov_gamma movflags movie_timescale mpegts_copyts " +
+        "mpegts_flags mpegts_m2ts_mode mpegts_original_network_id mpegts_pcr_pid mpegts_pmt_start_pid mpegts_service_id mpegts_service_type " +
+        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period password " +
+        "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
+        "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
+        "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
+        "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
+        "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +
+        "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
+        "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
+        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd").Split(' ')];
+
+    public static bool Contains(string name) => s_names.Contains(name);
+}

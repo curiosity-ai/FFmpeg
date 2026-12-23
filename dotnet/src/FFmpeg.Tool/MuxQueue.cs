@@ -49,13 +49,39 @@ internal sealed class MuxQueue : IDisposable
         var s = _st[p.StreamIndex];
         FixTimestamps(s, p);
         if (s.IntraOnly) p.Flags |= PacketFlags.Key;
-        if (!s.Checked) s.Filter ??= _mux.CheckBitstream(s.Stream, p, out s.Checked);
-        if (s.Filter is not null)
+        if (!s.Checked && s.Filter is null)
         {
-            int index = p.StreamIndex;
-            if (!s.Filter.Filter(p)) return;
-            (p.StreamIndex, p.TimeBase) = (index, s.Stream.TimeBase);
+            s.Filter = _mux.CheckBitstream(s.Stream, p, out s.Checked);
+            if (s.Filter?.OutputParameters is { } par) s.Stream.Par.ExtraData = par.ExtraData;
         }
+        if (s.Filter is null)
+        {
+            Interleave(s, p);
+            return;
+        }
+        bool more = Apply(s.Filter, p, false);
+        while (more)
+        {
+            (p.StreamIndex, p.TimeBase) = (s.Stream.Index, s.Stream.TimeBase);
+            Interleave(s, p);
+            more = Apply(s.Filter, p, true);
+        }
+    }
+
+    /// <summary>A packet that the filter does not understand is lost, as in write_packets_from_bsfs.</summary>
+    private static bool Apply(PacketFilter f, Packet p, bool next)
+    {
+        try { return next ? f.Next(p) : f.Filter(p); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error applying bitstream filters to an output packet: {e.Message}");
+            p.Unref();
+            return false;
+        }
+    }
+
+    private void Interleave(State s, Packet p)
+    {
         GuessDuration(s.Stream, p);
         ComputeDts(s, p);
         if (_interleaved <= 1)
@@ -204,6 +230,10 @@ internal sealed class MuxQueue : IDisposable
 
     public void Dispose()
     {
-        foreach (var s in _st) while (s.Queue.TryDequeue(out var p)) p.Dispose();
+        foreach (var s in _st)
+        {
+            while (s.Queue.TryDequeue(out var p)) p.Dispose();
+            s.Filter?.Dispose();
+        }
     }
 }
