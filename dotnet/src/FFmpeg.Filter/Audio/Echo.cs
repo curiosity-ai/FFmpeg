@@ -7,7 +7,7 @@ namespace FFmpeg.Filter;
 
 public static partial class FilterRegistry
 {
-    static partial void RegisterAudioEffects()
+    static partial void RegisterEchoTempoBiquads()
     {
         Add("aecho", "in_gain=0.6 out_gain=0.3 delays=1000 decays=0.5", static () => new AEchoFilter());
         Add("areverse", "", static () => new ReverseFilter(MediaType.Audio));
