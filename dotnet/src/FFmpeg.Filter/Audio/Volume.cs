@@ -76,7 +76,7 @@ public sealed class VolumeFilter : Filter
         }
         _v[VVolume] = _volume;
         if (_precision != Precision.Fixed) return;
-        _fixed = FilterUtil.ToInt(_volume * 256 + 0.5);
+        _fixed = CMath.ToInt(_volume * 256 + 0.5);
         _volume = _fixed / 256.0;
     }
 

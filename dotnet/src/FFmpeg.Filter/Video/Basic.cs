@@ -57,6 +57,7 @@ public sealed class FormatFilter(bool invert) : Filter
         ["gbr"] = 0, ["bt709"] = 1, ["unknown"] = 2, ["fcc"] = 4, ["bt470bg"] = 5, ["smpte170m"] = 6, ["smpte240m"] = 7, ["ycgco"] = 8, ["bt2020nc"] = 9, ["bt2020c"] = 10,
         ["smpte2085"] = 11, ["chroma-derived-nc"] = 12, ["chroma-derived-c"] = 13, ["ictcp"] = 14, ["ipt-c2"] = 15, ["ycgco-re"] = 16, ["ycgco-ro"] = 17,
     };
+    public static readonly Dictionary<string, int> AlphaModes = new() { ["unspecified"] = 0, ["premultiplied"] = 1, ["straight"] = 2 };
     public static readonly Dictionary<string, int> Locations = new() { ["unspecified"] = 0, ["left"] = 1, ["center"] = 2, ["topleft"] = 3, ["top"] = 4, ["bottomleft"] = 5, ["bottom"] = 6 };
 
     public static int Lookup(Dictionary<string, int> d, string s) => d.TryGetValue(s, out int v) || int.TryParse(s, out v) ? v : throw FFmpegException.InvalidArgument($"Invalid value '{s}'");
@@ -77,6 +78,7 @@ public sealed class FormatFilter(bool invert) : Filter
         Set(List("color_spaces", static s => Lookup(Spaces, s), FormatLists.AllColorSpaces), static (l, s) => l.ColorSpaces = s);
         Set(List("color_ranges", static s => Lookup(Ranges, s), FormatLists.AllColorRanges), static (l, s) => l.ColorRanges = s);
         Set(List("chroma_locations", static s => Lookup(Locations, s), FormatLists.AllChromaLocations), static (l, s) => l.ChromaLocations = s);
+        Set(List("alpha_modes", static s => Lookup(AlphaModes, s), FormatLists.AllAlphaModes), static (l, s) => l.AlphaModes = s);
     }
 
     protected override void OnFrame(int pad, Frame f) => Send(0, f);
@@ -92,6 +94,7 @@ public sealed class ScaleFilter : Filter
     private Expr _w = null!, _h = null!;
     private int _interlaced, _inMatrix, _outMatrix, _inRange, _outRange, _inLoc, _outLoc, _oar, _div;
     private bool _resetSar, _perFrame;
+    private int _outW, _outH;
     private ScalerOptions _sws = new();
     private Scaler? _scaler;
     private (int, int, PixelFormat, int, ColorRange, int, int) _key;
@@ -123,6 +126,7 @@ public sealed class ScaleFilter : Filter
         _div = Options.Int("force_divisible_by", 1, 256);
         _resetSar = Options.Bool("reset_sar");
         _perFrame = Options.Int("eval", 0, 1, ("init", 0), ("frame", 1)) == 1;
+        CheckExpressions();
         _sws = new()
         {
             Flags = Options.Str("flags") is { Length: > 0 } f ? ScalerOptions.ParseFlags(f, SwsFlags.Bicubic) : SwsFlags.Bicubic,
@@ -143,6 +147,14 @@ public sealed class ScaleFilter : Filter
         Out.Out.ColorSpaces = _outMatrix != 2 ? ValueSet<int>.Of(_outMatrix) : ValueSet<int>.Of(all);
         Out.Out.ColorRanges = _outRange != 0 ? ValueSet<int>.Of(_outRange) : ValueSet<int>.Of(FormatLists.AllColorRanges);
         Out.Out.ChromaLocations = _outLoc != 0 ? ValueSet<int>.Of(_outLoc) : ValueSet<int>.Of(FormatLists.AllChromaLocations);
+    }
+
+    private static bool Timed(Expr e) => e.UsesConstant(15) || e.UsesConstant(16);
+
+    private void CheckExpressions()
+    {
+        if (_w.UsesConstant(4) || _w.UsesConstant(5) || _h.UsesConstant(6) || _h.UsesConstant(7)) throw FFmpegException.InvalidArgument("scale: a size expression cannot be self-referencing");
+        if (!_perFrame && (Timed(_w) || Timed(_h) || _w.UsesConstant(17) || _h.UsesConstant(17))) throw FFmpegException.InvalidArgument("scale: expressions with frame variables 'n', 't', 'pos' are not valid in init eval_mode");
     }
 
     private static int ToDim(double res, int input) => res is >= int.MinValue and <= int.MaxValue ? (int)res == 0 ? input : (int)res : throw FFmpegException.InvalidArgument("scale: error when evaluating the size expression");
@@ -166,6 +178,7 @@ public sealed class ScaleFilter : Filter
         _v[6] = _v[7] = h;
         int w = ToDim(_w.Eval(_v), i.Width);
         _v[4] = _v[5] = w;
+        (_outW, _outH) = (w, h);
         Adjust(i, ref w, ref h, _oar, _div, _resetSar ? _v[9] : 1);
         (o.Width, o.Height) = (w, h);
         o.Sar = _resetSar ? new(1, 1) : i.Sar.Num != 0 ? new Rational(i.Width, i.Height) / new Rational(w, h) * i.Sar : i.Sar;
@@ -191,9 +204,12 @@ public sealed class ScaleFilter : Filter
     protected override void OnFrame(int pad, Frame f)
     {
         var (i, o) = (In, Out);
-        if (_perFrame || f.Width != i.Width || f.Height != i.Height || f.PixelFormat != i.PixelFormat || f.SampleAspectRatio != i.Sar)
+        bool changed = f.Width != i.Width || f.Height != i.Height || f.PixelFormat != i.PixelFormat || f.SampleAspectRatio != i.Sar;
+        if (changed || _perFrame && (Timed(_w) || Timed(_h)))
         {
-            _v[15] = i.FrameCount;
+            // the size of the first frame stays unless eval=frame
+            if (!_perFrame) (_w, _h) = (Expr.Parse(_outW.ToString(), s_vars), Expr.Parse(_outH.ToString(), s_vars));
+            _v[15] = i.FrameCount + 1; // counts the frame itself, because the C filter has an activate function
             _v[16] = f.Pts == FFConst.NoPts ? double.NaN : f.Pts * i.TimeBase.ToDouble();
             (i.Width, i.Height, i.PixelFormat, i.Sar) = (f.Width, f.Height, f.PixelFormat, f.SampleAspectRatio);
             ConfigureOutput(o);
@@ -222,25 +238,33 @@ public sealed class ScaleFilter : Filter
             return;
         }
         var d = NewVideo(o);
-        if (pal)
-        {
-            SystematicPalette(d.Row(1, 0, 1024));
-            d.PixelFormat = PixelFormat.Bgr8;
-        }
+        if (pal) d.PixelFormat = PixelFormat.Bgr8;
         _scaler.Scale(f, d);
         d.PixelFormat = o.PixelFormat;
         d.CopyProps(f);
-        (d.ColorRange, d.ColorSpace, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, loc, sar);
+        (d.ColorRange, d.ColorSpace, d.AlphaMode, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, o.AlphaMode, loc, sar);
         Graph.Recycle(f);
         Send(0, d);
     }
 
-    /// <summary>avpriv_set_systematic_pal2 for bgr8.</summary>
-    private static void SystematicPalette(Span<byte> pal)
-    {
-        for (int i = 0; i < 256; i++) (pal[4 * i], pal[4 * i + 1], pal[4 * i + 2], pal[4 * i + 3]) = ((byte)((i >> 6) * 85), (byte)((i >> 3 & 7) * 36), (byte)((i & 7) * 36), 255);
-    }
-
     internal static Rational Reduce(long n, long d) => d == 0 ? new(0, 0) : Rational.Reduce(n, d);
     public override void Dispose() => _scaler?.Dispose();
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("w" or "width" or "h" or "height")) return false;
+        var old = (_w, _h);
+        try
+        {
+            if (cmd[0] == 'w') _w = Expr.Parse(arg, s_vars); else _h = Expr.Parse(arg, s_vars);
+            CheckExpressions();
+            ConfigureOutput(Out);
+        }
+        catch (FFmpegException)
+        {
+            (_w, _h) = old;
+            throw;
+        }
+        return true;
+    }
 }

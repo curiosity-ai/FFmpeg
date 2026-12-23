@@ -13,8 +13,8 @@ public static partial class FilterRegistry
     {
         Add("overlay", "x=0 y=0 eof_action=0 eval=frame shortest=0 format=yuv420 repeatlast=1 alpha=auto ts_sync_mode=default", static () => new OverlayFilter());
         Add("fade", "type|t=0 start_frame|s=0 nb_frames|n=25 alpha=0 start_time|st=0 duration|d=0 color|c=black", static () => new FadeFilter());
-        Add("drawbox", "x=0 y=0 width|w=0 height|h=0 color|c=black thickness|t=3 replace=0 box_source", static () => new DrawBoxFilter(false));
-        Add("drawgrid", "x=0 y=0 width|w=0 height|h=0 color|c=black thickness|t=1 replace=0", static () => new DrawBoxFilter(true));
+        Add("drawbox", static () => new DrawBoxFilter(false));
+        Add("drawgrid", static () => new DrawBoxFilter(true));
     }
 }
 
@@ -58,7 +58,11 @@ public sealed class FadeFilter : Filter
         _blackFade = _color == 0xFF;
     }
 
-    protected internal override void QueryFormats() => SetFormats(FormatLists.Of(_alpha ? _blackFade ? s_alpha : s_rgba : _blackFade ? s_black : s_rgb));
+    protected internal override void QueryFormats()
+    {
+        SetFormats(FormatLists.Of(_alpha ? _blackFade ? s_alpha : s_rgba : _blackFade ? s_black : s_rgb));
+        if (_alpha || !_blackFade) SetCommon(ValueSet<int>.Of(0, 2), static (l, s) => l.AlphaModes = s);
+    }
 
     protected internal override void ConfigureInput(Link l)
     {
@@ -313,5 +317,26 @@ public sealed class DrawBoxFilter(bool grid) : Filter
     {
         var lut = table.AsSpan(0, 256);
         for (int x = 0; x < r.Length; x++) r[x] = lut[r[x]];
+    }
+
+    /// <summary>A command that fails leaves everything as it was.</summary>
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (!Options.IsRuntime(cmd)) return false;
+        string? old = Options.Get(cmd);
+        try
+        {
+            Options.Set(Name, cmd, arg);
+            Init();
+            ConfigureInput(In);
+        }
+        catch (FFmpegException) when (old is not null)
+        {
+            Options.Set(Name, cmd, old);
+            Init();
+            ConfigureInput(In);
+            throw;
+        }
+        return true;
     }
 }
