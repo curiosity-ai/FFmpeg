@@ -321,10 +321,10 @@ internal sealed partial class FlvMuxer : Muxer
         if (d.Length <= skip) throw FFmpegException.InvalidData("Input packet too small");
         if (!_adtsDone[pkt.StreamIndex])
         {
-            if (channels == 0) throw FFmpegException.NotSupported("AAC ADTS with a program config element in FLV");
-            var config = new byte[2];
-            BinaryPrimitives.WriteUInt16BigEndian(config, (ushort)(objectType << 11 | rate << 7 | channels << 3));
-            UpdateExtradata(par, config, pkt);
+            int asc = objectType << 11 | rate << 7 | channels << 3, used = 0;
+            byte[] pce = channels == 0 ? AdtsToAscFilter.CopyPce(d[skip..], out used) : [];
+            skip += used;
+            UpdateExtradata(par, [(byte)(asc >> 8), (byte)asc, .. pce], pkt);
             _adtsDone[pkt.StreamIndex] = true;
         }
         return d[skip..];
@@ -368,8 +368,8 @@ internal sealed partial class FlvMuxer : Muxer
         if ((nal || id is CodecId.Mpeg4 or CodecId.Av1 or CodecId.Vp9) && pkt.Pts == FFConst.NoPts) throw FFmpegException.InvalidArgument("Packet is missing PTS");
         uint ts = (uint)pkt.Dts;
 
-        if (id is CodecId.H264 or CodecId.Mpeg4 && par.ExtraData.Length > 0 && par.ExtraData[0] != 1) data = ToMp4(data);
-        else if (id == CodecId.Hevc && par.ExtraData.Length > 0 && par.ExtraData[0] != 1 || id == CodecId.Vvc && par.ExtraData.Length > 0 && (par.ExtraData[0] & 0xF8) != 0xF8)
+        if (id is CodecId.H264 or CodecId.Mpeg4 or CodecId.Hevc && par.ExtraData.Length > 0 && par.ExtraData[0] != 1) data = ToMp4(data);
+        else if (id == CodecId.Vvc && par.ExtraData.Length > 0 && (par.ExtraData[0] & 0xF8) != 0xF8)
             throw FFmpegException.NotSupported($"{CodecDescriptors.GetName(id)} in Annex B format in FLV");
         if (_lastTs[pkt.StreamIndex] < ts) _lastTs[pkt.StreamIndex] = ts;
         if (data.Length + headerSize >= 1 << 24) throw FFmpegException.InvalidArgument($"Too large packet with size {data.Length + headerSize} >= {1 << 24}");
