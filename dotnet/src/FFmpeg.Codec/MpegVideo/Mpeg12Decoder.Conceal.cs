@@ -75,6 +75,19 @@ internal sealed partial class Mpeg12Decoder
                 if ((error & VpStart) != 0) endOk = false;
             }
         }
+        // handle missing slices
+        if (Explode)
+        {
+            bool endOk = true;
+            const int unset = VpStart | MbError | MbEnd;
+            for (int i = num - 2; i >= w + 100; i--)
+            {
+                ref byte s = ref status[Index2Xy(i)];
+                if ((s & VpStart) != 0) endOk = true;
+                if (status[Index2Xy(i + 1)] == unset && s != unset && (s & MbEnd) != 0) endOk = false;
+                if (!endOk) s |= MbError;
+            }
+        }
         // mark errors backwards
         int distance = 9999999;
         for (int type = 1; type <= 3; type++)
