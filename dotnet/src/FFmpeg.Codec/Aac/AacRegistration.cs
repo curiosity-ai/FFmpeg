@@ -1,11 +1,16 @@
 using FFmpeg.Codec.Aac;
+using FFmpeg.Util;
 
 namespace FFmpeg.Codec;
 
 internal static partial class Registration
 {
-    static partial void RegisterAac() =>
+    static partial void RegisterAac()
+    {
         CodecRegistry.Add(new DecoderInfo("aac", CodecId.Aac, static (p, o) => new AacDecoder(p, o)));
+        CodecRegistry.Add(new EncoderInfo("aac", CodecId.Aac, static (p, t, o) => new AacEncoder(p, t, o),
+            SampleFormats: [SampleFormat.FltP], SampleRates: AacEncoder.SampleRates));
+    }
 
     static partial void ParseAac() => ParserRegistry.Add(CodecId.Aac, static () => new AacParser());
 }

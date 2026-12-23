@@ -11,3 +11,4 @@ gen() { gcc -O1 -w -I"$root" -I"$ref" -Wl,--allow-multiple-definition "$here/$1.
 gen gen_mpa_tables MpegAudio/MpaTables.g.cs
 gen gen_aac_tables Aac/AacTables.g.cs
 gen gen_sbr_tables Aac/SbrTables.g.cs
+gen gen_aacenc_tables Aac/AacEncTables.g.cs
