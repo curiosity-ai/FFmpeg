@@ -7,6 +7,7 @@ namespace FFmpeg.Format.Core;
 
 public abstract class FrameHashBase : Muxer
 {
+    public override bool TsNonStrict => true;
     protected static string TypeName(MediaType t) => t switch
     {
         MediaType.Video => "video", MediaType.Audio => "audio", MediaType.Data => "data",
@@ -30,6 +31,20 @@ public abstract class FrameHashBase : Muxer
 
 public sealed class FrameCrcMuxer : FrameHashBase
 {
+    /// <summary>av_packet_side_data_name, indexed by AVPacketSideDataType.</summary>
+    private static readonly string[] s_sideDataNames =
+    [
+        "Palette", "New Extradata", "Param Change", "H263 MB Info", "Replay Gain", "Display Matrix", "Stereo 3D", "Audio Service Type",
+        "Quality stats", "Fallback track", "CPB properties", "Skip Samples", "JP Dual Mono", "Strings Metadata", "Subtitle Position",
+        "Matroska BlockAdditional", "WebVTT ID", "WebVTT Settings", "Metadata Update", "MPEGTS Stream ID", "Mastering display metadata",
+        "Spherical Mapping", "Content light level metadata", "A53 Closed Captions", "Encryption initialization data", "Encryption info",
+        "Active Format Description data", "Producer Reference Time", "ICC Profile", "DOVI configuration record", "SMPTE ST 12-1:2014 timecode",
+        "HDR10+ Dynamic Metadata (SMPTE 2094-40)", "IAMF Mix Gain Parameter Data", "IAMF Demixing Info Parameter Data",
+        "IAMF Recon Gain Info Parameter Data", "Ambient viewing environment", "Frame Cropping", "LCEVC NAL data", "3D Reference Displays Info",
+        "RTCP Sender Report", "EXIF metadata", "HDR Dynamic Metadata (SMPTE 2094-50)", "HEVC enhancement-layer decoder configuration",
+        "Gain Map Parameters",
+    ];
+
     public override void WriteHeader()
     {
         foreach (var st in Streams)
@@ -45,7 +60,11 @@ public sealed class FrameCrcMuxer : FrameHashBase
         if (p.SideData is { Count: > 0 } sd)
         {
             IO.WriteUtf8($", S={sd.Count}");
-            foreach (var s in sd) IO.WriteUtf8($", {s.Data.Length,8}, 0x{Adler32.Update(0, s.Data):x8}");
+            foreach (var s in sd)
+            {
+                uint crc = s.Type is >= 32 and <= 34 ? 0 : Adler32.Update(0, s.Data); // IAMF parameters are not hashed
+                IO.WriteUtf8($", {s_sideDataNames[s.Type]}, {s.Data.Length,8}, 0x{crc:x8}");
+            }
         }
         IO.WriteUtf8("\n");
     }

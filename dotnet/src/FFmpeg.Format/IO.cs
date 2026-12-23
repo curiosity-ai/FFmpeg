@@ -144,9 +144,14 @@ public sealed class IOReader : IDisposable
     public bool ReadPacket(Packet pkt, int size)
     {
         pkt.Position = Position;
+        int want = size;
         if (Length >= 0) size = (int)Math.Clamp(Length - Position, 0, size);
         int n = ReadExact(pkt.Alloc(size));
-        if (n < size) pkt.Shrink(n);
+        if (n < want)
+        {
+            pkt.Shrink(n);
+            pkt.Flags |= PacketFlags.Corrupt; // av_get_packet
+        }
         if (n == 0) Eof = true;
         return n > 0;
     }
@@ -176,7 +181,8 @@ public sealed class IOReader : IDisposable
         return pos;
     }
 
-    public void Skip(long n) => Seek(Position + n);
+    /// <summary>avio_skip; like in C, skipping 0 bytes does not clear <see cref="Eof"/>.</summary>
+    public void Skip(long n) { if (n != 0) Seek(Position + n); }
 
     public void Dispose()
     {

@@ -68,12 +68,23 @@ public sealed class Packet : IDisposable
         CopyProps(src);
     }
 
+    /// <summary>Shares the last bytes of the source buffer (its zero padding still follows). Properties are not touched.</summary>
+    public void RefTail(Packet src, int offset)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)offset, (uint)src.Size);
+        var b = src._buf?.AddRef();
+        _buf?.Release();
+        (_buf, _offset, Size) = (b, src._offset + offset, src.Size - offset);
+    }
+
     public void MoveFrom(Packet src)
     {
         Unref();
         (_buf, _offset, Size) = (src._buf, src._offset, src.Size);
         src._buf = null;
-        CopyProps(src);
+        (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase, SideData) =
+            (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase, src.SideData);
+        src.SideData = null;
         src.Unref();
     }
 
@@ -97,6 +108,14 @@ public sealed class Packet : IDisposable
         return null;
     }
 
+    /// <summary>av_packet_new_side_data with replacement: one entry per type, like av_packet_side_data_add.</summary>
+    public void SetSideData(int type, byte[] data)
+    {
+        SideData ??= [];
+        int i = SideData.FindIndex(s => s.Type == type);
+        if (i >= 0) SideData[i] = new(type, data); else SideData.Add(new(type, data));
+    }
+
     public void Unref()
     {
         _buf?.Release();
@@ -112,6 +131,19 @@ public sealed class Packet : IDisposable
     }
 
     public void Dispose() => Unref();
+}
+
+/// <summary>AVPacketSideDataType values used by the port.</summary>
+public static class PacketSideDataType
+{
+    public const int Palette = 0, NewExtradata = 1, ParamChange = 2, H263MbInfo = 3, Replaygain = 4, Displaymatrix = 5,
+        Stereo3d = 6, AudioServiceType = 7, QualityStats = 8, FallbackTrack = 9, CpbProperties = 10, SkipSamples = 11,
+        JpDualmono = 12, StringsMetadata = 13, SubtitlePosition = 14, MatroskaBlockadditional = 15, WebvttIdentifier = 16, WebvttSettings = 17,
+        MetadataUpdate = 18, MpegtsStreamId = 19, MasteringDisplayMetadata = 20, Spherical = 21, ContentLightLevel = 22, A53Cc = 23,
+        EncryptionInitInfo = 24, EncryptionInfo = 25, Afd = 26, Prft = 27, IccProfile = 28, DoviConf = 29,
+        S12mTimecode = 30, DynamicHdr10Plus = 31, IamfMixGainParam = 32, IamfDemixingInfoParam = 33, IamfReconGainInfoParam = 34, AmbientViewingEnvironment = 35,
+        FrameCropping = 36, Lcevc = 37, ReferenceDisplays3d = 38, RtcpSr = 39, Exif = 40, DynamicHdrSmpte2094App5 = 41,
+        HevcConf = 42, GainMapParams = 43;
 }
 
 public enum FieldOrder { Unknown, Progressive, TT, BB, TB, BT }
