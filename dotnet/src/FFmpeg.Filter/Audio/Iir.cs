@@ -601,6 +601,7 @@ public sealed class IirFilter : AudioFilter
         delay[0] = delay[1];
         var f = _video = NewVideo(link);
         f.Pts = FFConst.NoPts;
+        f.SampleAspectRatio = new(0, 1); // C allocates the picture before it sets the ratio of the link
         for (int y = 0; y < h; y++) f.Row(0, y, 4 * w).Clear();
         Span<int> prev = [-1, -1, -1], cur = stackalloc int[3];
         ReadOnlySpan<uint> colors = [0xFFFF00FF, 0xFF00FF00, 0xFF00FFFF];

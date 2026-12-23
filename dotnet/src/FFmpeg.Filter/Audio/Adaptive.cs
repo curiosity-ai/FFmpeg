@@ -39,6 +39,7 @@ public abstract class AdaptiveFilter() : ActivateAudioFilter(2)
 
     protected internal override void ConfigureOutput(Link o)
     {
+        OnOptionsChanged();
         Order = Options.I("order");
         Kernel = MathUtil.Align(Order, 16);
         _state = o.SampleFormat == SampleFormat.FltP ? Create<float>(o.Layout.Channels) : Create<double>(o.Layout.Channels);
@@ -121,6 +122,9 @@ public abstract class AdaptiveFilter() : ActivateAudioFilter(2)
 
 public sealed class ArlsFilter : AdaptiveFilter
 {
+    private float _lambda;
+    protected override void OnOptionsChanged() => _lambda = Options.F("lambda");
+
     private protected override void Setup<T>(Channel<T> c)
     {
         c.Offset = Order - 1;
@@ -133,7 +137,7 @@ public sealed class ArlsFilter : AdaptiveFilter
     private protected override T Step<T>(Channel<T> c, T input, T desired)
     {
         int order = Order, offset = c.Offset;
-        T lambda = FMath<T>.C(Options.F("lambda")), g = lambda, output = Fir(c, input), e = desired - output;
+        T lambda = FMath<T>.C(_lambda), g = lambda, output = Fir(c, input), e = desired - output;
         Span<T> u = c.Tmp.AsSpan(0, order), gains = c.Gains;
         ReadOnlySpan<T> delay = c.Delay.AsSpan(offset, order);
         // P is symmetric, so that the sums over its rows can be done for all rows at once
@@ -168,14 +172,16 @@ public sealed class ArlsFilter : AdaptiveFilter
 
 public sealed class AnlmsFilter(bool fourth) : AdaptiveFilter
 {
+    private float _leakage, _mu, _eps;
+    protected override void OnOptionsChanged() => (_leakage, _mu, _eps) = (Options.F("leakage"), Options.F("mu"), Options.F("eps"));
     private protected override void Setup<T>(Channel<T> c) { }
 
     private protected override T Step<T>(Channel<T> c, T input, T desired)
     {
-        T leakage = FMath<T>.C(Options.F("leakage")), mu = FMath<T>.C(Options.F("mu")), a = T.One - leakage;
+        T leakage = FMath<T>.C(_leakage), mu = FMath<T>.C(_mu), a = T.One - leakage;
         int offset = c.Offset;
         T output = Fir(c, input), e = desired - output;
-        T sum = Dsp<T>.Dot(c.Delay.AsSpan(0, Kernel), c.Delay.AsSpan(0, Kernel)), norm = FMath<T>.C(Options.F("eps")) + sum, b = mu * e / norm;
+        T sum = Dsp<T>.Dot(c.Delay.AsSpan(0, Kernel), c.Delay.AsSpan(0, Kernel)), norm = FMath<T>.C(_eps) + sum, b = mu * e / norm;
         if (fourth) b *= e * e;
         c.Delay.AsSpan(offset, Order).CopyTo(c.Tmp);
         var k = c.Coeffs.AsSpan(0, Kernel);
@@ -189,6 +195,8 @@ public sealed class AnlmsFilter(bool fourth) : AdaptiveFilter
 public sealed class AapFilter : AdaptiveFilter
 {
     private int _projection;
+    private float _mu, _delta;
+    protected override void OnOptionsChanged() => (_mu, _delta) = (Options.F("mu"), Options.F("delta"));
 
     private protected override void Setup<T>(Channel<T> c)
     {
@@ -265,7 +273,7 @@ public sealed class AapFilter : AdaptiveFilter
         if (!_rows.TryGetValue(c, out var saved)) _rows[c] = saved = c.M.Clone();
         var rows = (T[][])saved;
         c.X[o2 + length] = c.X[o2] = input;
-        T output = Fir(c, input), delta = FMath<T>.C(Options.F("delta")), mu = FMath<T>.C(Options.F("mu"));
+        T output = Fir(c, input), delta = FMath<T>.C(_delta), mu = FMath<T>.C(_mu);
         c.E[o1] = c.E[o1 + n] = desired - output;
         ReadOnlySpan<T> x = c.X.AsSpan(o2, length);
         for (int i = 0; i < n; i++)

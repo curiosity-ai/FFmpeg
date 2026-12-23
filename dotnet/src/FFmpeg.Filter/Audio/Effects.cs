@@ -1,8 +1,10 @@
 // Port of libavfilter/af_acrusher.c, af_adecorrelate.c, af_adenorm.c, af_aemphasis.c, af_aexciter.c, af_apulsator.c, af_asoftclip.c and
 // af_earwax.c (LGPL-2.1-or-later).
 using System.Numerics;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -206,10 +208,15 @@ public sealed class DenormFilter : AudioFilter
         s.Load(f);
         for (int c = 0; c < s.Planes; c++)
         {
+            if (type == 0)
+            {
+                TensorPrimitives.Add(s.Span(c), dc, s.Span(c));
+                continue;
+            }
             long n = start;
             foreach (ref T v in s.Span(c))
             {
-                v += type switch { 0 => dc, 1 => (n & 1) != 0 ? -dc : dc, 2 => (n >> 8 & 1) != 0 ? -dc : dc, _ => (n & 255) != 0 ? dc * T.Zero : dc };
+                v += type switch { 1 => (n & 1) != 0 ? -dc : dc, 2 => (n >> 8 & 1) != 0 ? -dc : dc, _ => (n & 255) != 0 ? dc * T.Zero : dc };
                 n++;
             }
         }
@@ -625,12 +632,14 @@ public sealed class EarwaxFilter : AudioFilter
 
     private static int Dot(ReadOnlySpan<short> s, ReadOnlySpan<short> f)
     {
-        int sum = 0;
-        for (int i = 0; i < Taps; i += 16)
-        {
-            var (x, y) = (Vector256.Create(s[i..]), Vector256.Create(f[i..]));
-            sum += Vector256.Sum(Vector256.WidenLower(x) * Vector256.WidenLower(y)) + Vector256.Sum(Vector256.WidenUpper(x) * Vector256.WidenUpper(y));
-        }
-        return sum;
+        s = s[..Taps];
+        f = f[..Taps];
+        return Vector256.Sum(MultiplyAdd(Vector256.Create(s), Vector256.Create(f)) + MultiplyAdd(Vector256.Create(s[16..]), Vector256.Create(f[16..])));
+    }
+
+    private static Vector256<int> MultiplyAdd(Vector256<short> x, Vector256<short> y)
+    {
+        if (Avx2.IsSupported) return Avx2.MultiplyAddAdjacent(x, y);
+        return Vector256.WidenLower(x) * Vector256.WidenLower(y) + Vector256.WidenUpper(x) * Vector256.WidenUpper(y);
     }
 }

@@ -88,6 +88,7 @@ public static partial class CMath
     public static readonly double NaN = BitConverter.UInt64BitsToDouble(0x7ff8000000000000);
 
     /// <summary>(int)x of C on x86: int.MinValue when out of range or NaN.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static int ToInt(double x) => x > -2147483649.0 && x < 2147483648.0 ? (int)x : int.MinValue;
 
     /// <summary>llrint and lrint on x86-64: what does not fit gives the smallest value.</summary>

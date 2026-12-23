@@ -66,17 +66,18 @@ public sealed class ThreeDScopeFilter : ScopeFilter
                 float angle = (float)(c / (channels - 1) * Math.PI);
                 int r = CMath.ToInt(128f + 127f * MathF.Sin(angle)), g = CMath.ToInt(128f + 127f * c / (channels - 1)), b = CMath.ToInt(128f + 127f * MathF.Cos(angle));
                 var src = h.Span(c);
-                float vy = c - (channels - 1) * 0.5f;
+                float vy = c - (channels - 1) * 0.5f, xy = vy * m.R1.X, yy = vy * m.R1.Y, wy = vy * m.R1.W;
+                var color = Vector128.Create(r, g, b, 255f);
+                var (r0, r2, r3) = (m.R0, m.R2, m.R3);
                 for (int n = src.Length - 1, nn = BlockSize * k; n >= 0; n--, nn++)
                 {
                     float vx = src[n], vz = -0.1f + -nn * scale;
-                    float dx = vx * m.R0.X + vy * m.R1.X + vz * m.R2.X + m.R3.X, dy = vx * m.R0.Y + vy * m.R1.Y + vz * m.R2.Y + m.R3.Y;
-                    float dw = vx * m.R0.W + vy * m.R1.W + vz * m.R2.W + m.R3.W;
+                    float dx = vx * r0.X + xy + vz * r2.X + r3.X, dy = vx * r0.Y + yy + vz * r2.Y + r3.Y, dw = vx * r0.W + wy + vz * r2.W + r3.W;
                     int x = CMath.ToInt(dx / dw * halfW + halfW), y = CMath.ToInt(dy / dw * halfH + halfH);
                     if ((uint)x >= (uint)Width || (uint)y >= (uint)Height) continue;
                     float z = CMath.Clip(1f / dw, 0f, 1f);
-                    var p = d.Slice(y * stride + x * 4, 4);
-                    (p[0], p[1], p[2], p[3]) = ((byte)CMath.ToInt(r * z), (byte)CMath.ToInt(g * z), (byte)CMath.ToInt(b * z), (byte)CMath.ToInt(255 * z));
+                    var v = Vector128.ConvertToInt32(color * z).AsByte();
+                    BinaryPrimitives.WriteUInt32LittleEndian(d[(y * stride + x * 4)..], Vector128.Shuffle(v, Vector128.Create((byte)0, 4, 8, 12, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255)).AsUInt32()[0]);
                 }
             }
         }
@@ -123,6 +124,17 @@ public sealed class BitScopeFilter : ScopeFilter
     private void Count(ReadOnlySpan<byte> s, int size)
     {
         Array.Clear(_counts);
+        if (size == 2 && Vector256.IsHardwareAccelerated)
+            for (int n; s.Length >= 32; s = s[n..])
+            {
+                n = Math.Min(s.Length & ~31, 32 * 65535);
+                for (int b = 0; b < 16; b++)
+                {
+                    var (sum, bit) = (Vector256<ushort>.Zero, Vector256.Create((ushort)(1 << b)));
+                    for (var t = s[..n]; t.Length >= 32; t = t[32..]) sum -= Vector256.Equals(Vector256.Create(t).AsUInt16() & bit, bit);
+                    _counts[b] += Vector256.Sum(Vector256.WidenLower(sum) + Vector256.WidenUpper(sum));
+                }
+            }
         for (; s.Length >= size; s = s[size..])
         {
             ulong x = size switch { 1 => s[0], 2 => BinaryPrimitives.ReadUInt16LittleEndian(s), 4 => BinaryPrimitives.ReadUInt32LittleEndian(s), _ => BinaryPrimitives.ReadUInt64LittleEndian(s) };

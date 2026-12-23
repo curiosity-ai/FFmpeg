@@ -1,6 +1,7 @@
 // Port of libavfilter/f_ebur128.c and af_replaygain.c (LGPL-2.1-or-later).
 using System.Text;
 using FFmpeg.SwResample;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -557,41 +558,42 @@ public sealed class ReplayGainFilter : ActivateAudioFilter
     private double[] _table = [];
     private readonly History _yule = new(10, 1), _butter = new(2, 23);
 
-    /// <summary>A stereo IIR filter with the histories of C: 256 values that are moved down when full.</summary>
-    private sealed class History(int order, int offset)
+    /// <summary>
+    /// A stereo IIR filter. As in C, the histories are 256 values that are moved down when full and are cleared when their end is almost silent.
+    /// They are held as pairs of double, which the sums need.
+    /// </summary>
+    private sealed class History(int taps, int offset)
     {
-        private readonly float[] _a = new float[256], _b = new float[256];
-        private int _i = 2 * order;
+        private readonly Vector128<double>[] _a = new Vector128<double>[128], _b = new Vector128<double>[128], _ca = new Vector128<double>[taps], _cb = new Vector128<double>[taps];
+        private int _i = taps;
 
         public void Run(double[] table, ReadOnlySpan<float> s, Span<float> d)
         {
-            int n = 2 * order, i = _i, j = i - n;
-            while (j < i && !(MathF.Abs(_a[j]) > 1e-10f) && !(MathF.Abs(_b[j]) > 1e-10f)) j++;
-            if (j == i)
+            int i = _i, order = _ca.Length;
+            bool loud = false;
+            for (int k = i - order; k < i; k++) loud |= Vector128.GreaterThanAny(Vector128.Max(Vector128.Abs(_a[k]), Vector128.Abs(_b[k])), Vector128.Create((double)1e-10f));
+            if (!loud)
             {
                 Array.Clear(_a);
                 Array.Clear(_b);
             }
-            var cb = table.AsSpan(offset, order + 1);
-            var ca = table.AsSpan(offset + order + 1, order + 1);
+            for (int k = 0; k < order; k++) (_ca[k], _cb[k]) = (Vector128.Create(table[offset + 2 * order + 1 - k]), Vector128.Create(table[offset + order - k]));
+            var first = Vector128.Create(table[offset]);
             d = d[..s.Length];
-            for (int k = 0; k + 1 < s.Length; k += 2)
+            for (; s.Length >= 2 && d.Length >= 2; s = s[2..], d = d[2..])
             {
-                double l = (_b[i] = s[k]) * cb[0], r = (_b[i + 1] = s[k + 1]) * cb[0];
-                var ha = _a.AsSpan(i - n, n);
-                var hb = _b.AsSpan(i - n, n);
-                for (int o = 1, p = n - 2; o < cb.Length && o < ca.Length && (uint)(p + 1) < (uint)ha.Length && (uint)(p + 1) < (uint)hb.Length; o++, p -= 2)
+                ReadOnlySpan<Vector128<double>> ha = _a.AsSpan(i - order, order), hb = _b.AsSpan(i - order, order), ca = _ca.AsSpan(0, ha.Length), cb = _cb.AsSpan(0, ha.Length);
+                hb = hb[..ha.Length];
+                var x = _b[i] = Vector128.Create((double)s[0], s[1]);
+                x *= first;
+                for (int k = ha.Length - 1; k >= 0; k--) x += hb[k] * cb[k] - ha[k] * ca[k];
+                (d[0], d[1]) = ((float)x[0], (float)x[1]);
+                _a[i] = Vector128.Create((double)d[0], d[1]);
+                if (++i == 128)
                 {
-                    l += hb[p] * cb[o] - ha[p] * ca[o];
-                    r += hb[p + 1] * cb[o] - ha[p + 1] * ca[o];
-                }
-                d[k] = _a[i] = (float)l;
-                d[k + 1] = _a[i + 1] = (float)r;
-                if ((i += 2) == 256)
-                {
-                    _a.AsSpan(256 - n).CopyTo(_a);
-                    _b.AsSpan(256 - n).CopyTo(_b);
-                    i = n;
+                    _a.AsSpan(128 - order).CopyTo(_a);
+                    _b.AsSpan(128 - order).CopyTo(_b);
+                    i = order;
                 }
             }
             _i = i;
