@@ -417,7 +417,7 @@ internal sealed partial class MovDemuxer
     }
 
     /// <summary>ff_mpa_cicp_channel_layout_masks.</summary>
-    private static ReadOnlySpan<ulong> CicpLayouts =>
+    internal static ReadOnlySpan<ulong> CicpLayouts =>
     [
         0, 0x4, 0x3, 0x7, 0x107, 0x607, 0x60F, 0x6CF, 0, 0x103, 0x603, 0x70F, 0x63F, 0x1F80003FFFF, 0x560F, 0x80001563F, 0x2D60F, 0x2FE0F, 0x2FE3F, 0x2D63F,
     ];

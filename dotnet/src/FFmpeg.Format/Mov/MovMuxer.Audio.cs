@@ -250,6 +250,23 @@ internal sealed partial class MovMuxer
         pb.Write(t.Vos);
     }
 
+    private static void WriteMhac(IOWriter pb, Track t)
+    {
+        if (t.Vos.Length is 0 or > ushort.MaxValue) throw FFmpegException.InvalidArgument("mhaC: missing extradata");
+        var par = t.St!.Par;
+        long pos = Begin(pb, "mhaC");
+        pb.WriteByte(1);
+        pb.WriteByte((byte)(par.Profile * 5 + par.Level));
+        int layout = 0;
+        if (par.ChannelLayout.Order == ChannelOrder.Native)
+            for (int i = 0; i < MovDemuxer.CicpLayouts.Length && layout == 0; i++)
+                if (MovDemuxer.CicpLayouts[i] != 0 && MovDemuxer.CicpLayouts[i] == par.ChannelLayout.Mask) layout = i;
+        pb.WriteByte((byte)layout);
+        pb.WriteU16BE((ushort)t.Vos.Length);
+        pb.Write(t.Vos);
+        End(pb, pos);
+    }
+
     private static void WriteDops(IOWriter pb, Track t)
     {
         var d = t.Vos;
@@ -516,7 +533,7 @@ internal sealed partial class MovMuxer
         else if (id == CodecId.Flac) WriteDfla(pb, t);
         else if (id == CodecId.Opus) WriteDops(pb, t);
         else if (id == CodecId.Truehd) WriteDmlp(pb, t);
-        else if (id == CodecId.Mpegh_3d_audio) throw FFmpegException.NotSupported("MPEG-H audio in MP4 is not implemented");
+        else if (id == CodecId.Mpegh_3d_audio) WriteMhac(pb, t);
         else if (tag == Fcc("ipcm") || tag == Fcc("fpcm"))
         {
             if (par.SampleRate > 65535)
