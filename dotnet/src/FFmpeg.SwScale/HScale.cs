@@ -27,6 +27,8 @@ internal sealed class HFilter
     // leading outputs that use only the first two of 4 taps (bilinear)
     private readonly int _twoTaps;
     private readonly bool _closeWindows;
+    // leading blocks of 8 outputs with all 4 word taps of four outputs in one 16-byte load
+    private readonly int _closeWordBlocks;
     // the same for blocks of 16 outputs with one 64-byte load (64 byte samples or 32 word samples)
     private readonly short[]? _wide;
     private readonly byte[] _wideIndex = [];
@@ -106,6 +108,7 @@ internal sealed class HFilter
                 for (int i = 0; i < maskBlocks * 32; i += 2) _closeWindows &= masks[i] <= 13;
                 if (n == 4 && _shuf is not null)
                 {
+                    while (_closeWordBlocks < _wordBlocks && CloseWords(_wordMasks.AsSpan(_closeWordBlocks * 32, 32))) _closeWordBlocks++;
                     while (_twoTaps < dstW && f.Coeffs[_twoTaps * 4 + 2] == 0 && f.Coeffs[_twoTaps * 4 + 3] == 0) _twoTaps++;
                     // all 4 taps of four outputs come from one load: the masks of taps 2 and 3 follow those of 0 and 1
                     _masks4 = new byte[masks.Length * 2];
@@ -220,6 +223,73 @@ internal sealed class HFilter
             else Avx512F.ConvertToVector256Int16WithSaturation(sum).CopyTo(dst16.Slice(i));
         }
         return i;
+    }
+
+    private static bool CloseWords(ReadOnlySpan<byte> masks)
+    {
+        for (int i = 0; i < masks.Length; i += 4)
+            if (masks[i] > 8) return false;
+        return true;
+    }
+
+    /// <summary>KernelWideWords for 4 taps and 15-bit output, 32 outputs per iteration.</summary>
+    private int KernelWideWords4(ReadOnlySpan<ushort> src, Span<short> dst, int shift)
+    {
+        int i = 0, twoTaps = _twoTaps;
+        ReadOnlySpan<int> pos = F.Pos.AsSpan(0, _wideWordBlocks * 16 & ~31);
+        ReadOnlySpan<byte> index = _wideIndex;
+        ReadOnlySpan<short> co = _wide;
+        var count = Vector128.CreateScalar(shift);
+        for (; i < pos.Length; i += 32)
+        {
+            var ix = index.Slice(i * 4, 128);
+            var c = co.Slice(i * 4, 128);
+            bool two = i + 32 <= twoTaps;
+            var a = Four(src.Slice(pos[i], 34), Vector512.Create(ix), c, count, two);
+            var b = Four(src.Slice(pos[i + 16], 34), Vector512.Create(ix.Slice(64)), c.Slice(64), count, two);
+            var r = Avx512BW.PackSignedSaturate(a, b).AsInt64();
+            Avx512F.PermuteVar8x64(r, Vector512.Create(0L, 2, 4, 6, 1, 3, 5, 7)).AsInt16().CopyTo(dst.Slice(i));
+        }
+        return i;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector512<int> Four(ReadOnlySpan<ushort> s, Vector512<byte> index, ReadOnlySpan<short> c, Vector128<int> count, bool two)
+        {
+            var (idx, sign) = (index.AsInt16(), Vector512.Create((short)-32768));
+            var sum = Vector512.Create(1 << 29) + Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(Vector512.Create(s).AsInt16(), idx) ^ sign, Vector512.Create(c));
+            if (!two) sum += Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(Vector512.Create(s.Slice(2)).AsInt16(), idx) ^ sign, Vector512.Create(c.Slice(32)));
+            return Avx512F.ShiftRightArithmetic(sum, count);
+        }
+    }
+
+    /// <summary>KernelColumnsWords for 4 taps and 15-bit output, 16 outputs per iteration, starting at a multiple of 16.</summary>
+    private int KernelColumnsWords4(ReadOnlySpan<ushort> src, Span<short> dst, int shift, int first)
+    {
+        int i = first, twoTaps = _twoTaps, w = _closeWordBlocks * 8 & ~15;
+        ReadOnlySpan<int> pos = F.Pos;
+        ReadOnlySpan<byte> masks = _wordMasks;
+        ReadOnlySpan<short> co = _columns;
+        var count = Vector128.CreateScalar(shift);
+        for (; i < w; i += 16)
+        {
+            var p = pos.Slice(i, 16);
+            var m = masks.Slice(i * 4, 64);
+            var c = co.Slice(i * 4, 64);
+            bool two = i + 16 <= twoTaps;
+            var a = Four(src.Slice(p[0], 8), src.Slice(p[4], 8), Vector256.Create(m), c, count, two);
+            var b = Four(src.Slice(p[8], 8), src.Slice(p[12], 8), Vector256.Create(m.Slice(32)), c.Slice(32), count, two);
+            Avx2.Permute4x64(Avx2.PackSignedSaturate(a, b).AsInt64(), 0xD8).AsInt16().CopyTo(dst.Slice(i));
+        }
+        return i;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Four(ReadOnlySpan<ushort> lo, ReadOnlySpan<ushort> hi, Vector256<byte> mask, ReadOnlySpan<short> c, Vector128<int> count, bool two)
+        {
+            var v = (Vector256.Create(Vector128.Create(lo), Vector128.Create(hi)) ^ Vector256.Create((ushort)0x8000)).AsByte();
+            var sum = Vector256.Create(1 << 29) + Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, mask).AsInt16(), Vector256.Create(c));
+            if (!two) sum += Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, mask + Vector256.Create((byte)4)).AsInt16(), Vector256.Create(c.Slice(16)));
+            return Avx2.ShiftRightArithmetic(sum, count);
+        }
     }
 
     private int KernelWide(ReadOnlySpan<byte> src, Span<short> dst16, Span<int> dst32, int shift)
@@ -583,7 +653,16 @@ internal sealed class HFilter
             for (; i < w; i++) dst[i] = (short)Math.Min((src[i] << 14) >> sh, 32767);
             return;
         }
-        if (_pairs is not null) i = Kernel8<ushort, LoadWords>(src, dst, default, sh, KernelColumnsWords(src, dst, default, sh, _wide is null ? 0 : KernelWideWords(src, dst, default, sh)) / 8, DstW / 8);
+        if (_pairs is not null)
+        {
+            if (_closeWordBlocks > 0)
+            {
+                if (_wide is not null) i = KernelWideWords4(src, dst, sh);
+                i = KernelColumnsWords4(src, dst, sh, i);
+            }
+            else if (_wide is not null) i = KernelWideWords(src, dst, default, sh);
+            i = Kernel8<ushort, LoadWords>(src, dst, default, sh, KernelColumnsWords(src, dst, default, sh, i) / 8, DstW / 8);
+        }
         for (; i < w; i++)
         {
             int val = 0;
