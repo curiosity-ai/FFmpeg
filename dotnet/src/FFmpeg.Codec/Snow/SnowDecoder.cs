@@ -389,9 +389,9 @@ public sealed class SnowDecoder : Decoder
     {
         var s = _s;
         int size = pkt.Data.Length;
-        if (_data.Length != size) _data = new byte[size];
+        if (_data.Length < size) _data = new byte[size + size / 2];
         pkt.Data.CopyTo(_data);
-        _c.Init(_data);
+        _c.Init(_data.AsSpan(0, size));
         DecodeHeader();
         if (_current.HasBuffers && _current.PixelFormat != Par.PixelFormat) throw FFmpegException.NotSupported("snow: pixel format changed");
         s.InitAfterHeader();
