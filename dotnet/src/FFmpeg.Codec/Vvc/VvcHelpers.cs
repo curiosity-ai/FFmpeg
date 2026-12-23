@@ -110,7 +110,10 @@ internal static partial class Vvc
     internal static void SkipPayloadExtension(BitCtx rw, uint size, int pos)
     {
         int left = (int)(size * 8) - pos;
-        if (left > 0) rw.Move(left);
+        if (left <= 0 || left <= 7 && ((int)(rw.Cache(rw.Index) >> (32 - left)) & (1 << (left - 1)) - 1) == 0) return;
+        int n = Math.Min(left, 8), last = (int)(rw.Cache(rw.Index + left - n) >> (32 - n));
+        if (last == 0) throw FFmpegException.InvalidData("no payload_bit_equal_to_one");
+        rw.Move(left - System.Numerics.BitOperations.TrailingZeroCount(last) - 1);
     }
 
     // ------------------------------------------------------------------ parameter sets
@@ -211,6 +214,8 @@ internal static partial class Vvc
     // ------------------------------------------------------------------ inter
 
     private static int HasInterLuma(CodingUnit cu) => cu.PredMode != MODE_INTRA && cu.PredMode != MODE_PLT && cu.TreeType != DUAL_TREE_CHROMA ? 1 : 0;
+
+    private static bool IsInterLuma(CodingUnit cu) => (cu.PredMode is MODE_INTER or MODE_SKIP) && cu.TreeType != DUAL_TREE_CHROMA;
 
     private static long Sign(long a) => a > 0 ? 1 : -1;
 

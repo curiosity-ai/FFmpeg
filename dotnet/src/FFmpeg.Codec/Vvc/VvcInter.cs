@@ -1185,7 +1185,7 @@ internal static partial class Vvc
         while (cu != null)
         {
             lc.Cu = cu;
-            if (HasInterLuma(cu) != 0)
+            if (IsInterLuma(cu))
                 PredictInter(lc);
             cu = cu.Next;
         }

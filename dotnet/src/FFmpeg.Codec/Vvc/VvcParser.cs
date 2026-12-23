@@ -139,7 +139,7 @@ internal sealed class VvcParser : Parser
         }
         catch (Exception e) when (e is FFmpegException or IndexOutOfRangeException)
         {
-            return default;
+            Console.Error.WriteLine(e); return default; //DBG
         }
         bool haveHeader = false;
         for (int i = 0; i < _pkt.Count; i++)

@@ -1505,6 +1505,7 @@ internal static partial class Vvc
     internal const int SPLIT_QT = 5;
     internal const int MODE_INTER = 0;
     internal const int MODE_INTRA = 1;
+    internal const int MODE_SKIP = 2;
     internal const int NON_INTER_FLAG = 44;
     internal const int PRED_MODE_FLAG = 52;
     internal const int PRED_MODE_PLT_FLAG = 54;
