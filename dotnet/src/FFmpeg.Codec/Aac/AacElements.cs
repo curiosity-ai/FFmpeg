@@ -78,6 +78,7 @@ internal sealed class SingleChannelElement
     public readonly float[] Coeffs = new float[1024], Saved = new float[1536], Output = new float[2048];
     public float[]? LtpState;
     public PredictorState[]? Predictors;
+    public UsacChannel? Usac;
 }
 
 /// <summary>ChannelElement: a SCE, CPE, CCE or LFE.</summary>
@@ -88,6 +89,7 @@ internal sealed class ChannelElement(ElementType type)
     public readonly bool[] MsMask = new bool[128];
     public readonly SingleChannelElement Ch0 = new(), Ch1 = new();
     public readonly ChannelCoupling Coupling = new();
+    public UsacStereo? UsacStereo;
     public SbrContext Sbr => _sbr ??= new(type);
     private SbrContext? _sbr;
     public void ResetSbr() => _sbr?.Reset();
@@ -109,11 +111,12 @@ internal sealed class OutputConfiguration
     public int TagCount;
     public ChannelLayout Layout;
     public ConfigStatus Status;
+    public UsacConfig? Usac;
     public ReadOnlySpan<LayoutTag> Tags => Map.AsSpan(0, TagCount);
 
     public void CopyFrom(OutputConfiguration s)
     {
-        (M4, TagCount, Layout, Status) = (s.M4, s.TagCount, s.Layout, s.Status);
+        (M4, TagCount, Layout, Status, Usac) = (s.M4, s.TagCount, s.Layout, s.Status, s.Usac);
         s.Map.CopyTo(Map, 0);
     }
 }

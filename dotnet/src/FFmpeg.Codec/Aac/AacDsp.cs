@@ -60,6 +60,9 @@ internal sealed partial class AacDecoder
         {
             case AudioObjectType.ErAacLd: ImdctLd(sce); break;
             case AudioObjectType.ErAacEld: ImdctEld(sce); break;
+            case AudioObjectType.Usac when _oc.M4.FrameLengthShort:
+                Imdct(sce, Imdct(ref _mdct768, 768), Imdct(ref _mdct96, 96), 768, AacCommon.Kbd768, AacCommon.Sine768, AacCommon.Kbd96, AacCommon.Sine96);
+                break;
             default:
                 if (_oc.M4.FrameLengthShort) Imdct(sce, Imdct(ref _mdct960, 960), Imdct(ref _mdct120, 120), 960, AacCommon.Kbd960, AacCommon.Sine960, AacCommon.Kbd120, AacCommon.Sine120);
                 else Imdct(sce, Imdct(ref _mdct1024, 1024), Imdct(ref _mdct128, 128), 1024, AacCommon.Kbd1024, AacCommon.Sine1024, AacCommon.Kbd128, AacCommon.Sine128);
