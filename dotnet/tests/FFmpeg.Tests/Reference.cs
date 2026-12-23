@@ -23,6 +23,13 @@ public static class Reference
     /// <summary>Runs a tool, returns stdout; throws with stderr on a non-zero exit code.</summary>
     public static byte[] Exec(string file, params string[] args)
     {
+        var (code, data, err) = ExecAny(file, args);
+        return code == 0 ? data : throw new InvalidOperationException($"{file} {string.Join(' ', args)} failed ({code}): {err}");
+    }
+
+    /// <summary>Runs a tool, returns its exit code, stdout and stderr.</summary>
+    public static (int Code, byte[] Output, string Error) ExecAny(string file, params string[] args)
+    {
         var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
@@ -31,8 +38,7 @@ public static class Reference
         var ms = new MemoryStream();
         p.StandardOutput.BaseStream.CopyTo(ms);
         p.WaitForExit();
-        if (p.ExitCode != 0) throw new InvalidOperationException($"{file} {string.Join(' ', args)} failed ({p.ExitCode}): {err.Result}");
-        return ms.ToArray();
+        return (p.ExitCode, ms.ToArray(), err.Result);
     }
 
     /// <summary>Reference ffmpeg with stdout capture.</summary>
@@ -77,13 +83,21 @@ public static class Reference
         }
     }
 
+    /// <summary>The options of the port: -cpuflags only concerns the C library.</summary>
+    private static string[] PortOptions(string s)
+    {
+        string[] a = Split(s);
+        int i = Array.IndexOf(a, "-cpuflags");
+        return i < 0 ? a : [.. a[..i], .. a[(i + 2)..]];
+    }
+
     /// <summary>Output of the port (in process) for "-i input outArgs".</summary>
     public static byte[] Net(string input, string outArgs, string inArgs = "")
     {
         string tmp = Path.GetTempFileName();
         try
         {
-            string[] a = [.. Split(inArgs), "-bitexact", "-i", input, "-bitexact", .. Split(outArgs), "-y", tmp];
+            string[] a = ["-copyts", "-bitexact", .. PortOptions(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp];
             Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(a)));
             return File.ReadAllBytes(tmp);
         }

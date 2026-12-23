@@ -77,7 +77,7 @@ public sealed class FilterOptions
 
     public void Set(string filter, string key, string value)
     {
-        if (!_alias.TryGetValue(key, out var name)) throw FFmpegException.InvalidArgument($"Option '{key}' not found in filter '{filter}'");
+        if (!_alias.TryGetValue(key, out var name)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Option '{key}' not found in filter '{filter}'");
         _values[name] = value;
     }
 

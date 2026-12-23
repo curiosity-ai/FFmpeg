@@ -255,6 +255,11 @@ public class SubtitleTests
         return [.. list];
     }
 
+    /// <summary>CPU time of this thread, which other load on the machine does not change (Linux; elapsed time elsewhere).</summary>
+    private static double ThreadCpuMs() => File.Exists("/proc/thread-self/schedstat")
+        ? long.Parse(File.ReadAllText("/proc/thread-self/schedstat").Split(' ')[0]) / 1e6
+        : Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+
     /// <summary>Eight times the input must not take much more than eight times the time.</summary>
     [Theory]
     [InlineData("srt", "1\n00:00:01,000 --> 00:00:02,000\n", "<")]
@@ -283,9 +288,10 @@ public class SubtitleTests
                 foreach (int size in (int[])[100_000, 800_000])
                 {
                     File.WriteAllText(tmp, head + string.Concat(Enumerable.Repeat(unit, size / unit.Length)));
-                    var time = Stopwatch.StartNew();
+                    double start = ThreadCpuMs();
                     try { DecodeAll(tmp); } catch (FFmpegException) { }
-                    if (size == 100_000) small = time.Elapsed.TotalMilliseconds; else large = time.Elapsed.TotalMilliseconds;
+                    double ms = ThreadCpuMs() - start;
+                    if (size == 100_000) small = ms; else large = ms;
                 }
             Assert.True(large < 500 || large < small * 24, $"{small:0} ms, then {large:0} ms for eight times the size");
         }

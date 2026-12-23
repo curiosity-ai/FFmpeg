@@ -23,6 +23,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
     private readonly Mpeg4Header _h;
     private readonly bool _autoIdct;
     private int _matrixVersion;
+    public override (string Name, string Value)[] ExportedOptions => [("quarter_sample", QuarterSample ? "true" : "false"), ("divx_packed", DivxPacked ? "true" : "false")];
     private byte[] _packed = [];
     private int _packedSize = -1;
     private bool _usingPacked, _gmc;

@@ -11,8 +11,8 @@ internal static class ComponentList
     {
         IEnumerable<string>? names = (args.Length == 1 ? args[0] : "") switch
         {
-            "decoders" => CodecRegistry.Decoders.Select(static d => d.Name),
-            "encoders" => CodecRegistry.Encoders.Select(static e => e.Name),
+            "decoders" => CodecRegistry.Decoders.Select(static d => d.Name).Concat(SubtitleRegistry.Decoders.Select(static d => d.Name)),
+            "encoders" => CodecRegistry.Encoders.Select(static e => e.Name).Concat(SubtitleRegistry.Encoders.Select(static e => e.Name)),
             "demuxers" => FormatRegistry.Demuxers.Select(static d => d.Name),
             "muxers" => FormatRegistry.Muxers.Select(static m => m.Name),
             "filters" => FilterRegistry.Names,

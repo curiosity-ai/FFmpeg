@@ -47,6 +47,10 @@ public class HevcTests
     [InlineData("multiview.mov")]
     public void FateSample(string file) => AssertSame(Fate("hevc/" + file), Decode);
 
+    /// <summary>The file ends in the middle of a slice: CABAC decoding runs on behind the end of the data.</summary>
+    [Fact]
+    public void TruncatedSlice() => AssertSame(Fate("mpegts/loewe.ts"), "-map 0:v -fps_mode passthrough -f framecrc");
+
     /// <summary>The last frame carries the discard flag of the edit list.</summary>
     [Fact]
     public void DiscardedFrame() => AssertSame(Fate("mov/elst_ends_betn_b_and_i.mp4"), Decode);

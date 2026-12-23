@@ -11,17 +11,30 @@ public sealed class RefBuffer
 {
     private byte[]? _array;
     private int _refs = 1;
-    private readonly bool _pooled;
+    private bool _pooled;
     private readonly Stack<byte[]>? _pool;
 
     private RefBuffer(byte[] array, int length, bool pooled, Stack<byte[]>? pool = null) => (_array, Length, _pooled, _pool) = (array, length, pooled, pool);
 
-    public int Length { get; }
+    public int Length { get; private set; }
     public byte[] Array => _array ?? throw new ObjectDisposedException(nameof(RefBuffer));
     public Span<byte> Span => Array.AsSpan(0, Length);
     public bool IsWritable => Volatile.Read(ref _refs) == 1;
 
     public static RefBuffer Rent(int length) => new(ArrayPool<byte>.Shared.Rent(Math.Max(length, 1)), length, true);
+    /// <summary>
+    /// Rent that takes a dead object, if there is one, instead of creating a new one. <paramref name="dead"/> must be a buffer whose last
+    /// reference the caller has released (<see cref="ReleaseLast"/>) and that nobody else can still see; it is cleared.
+    /// </summary>
+    public static RefBuffer Rent(int length, ref RefBuffer? dead)
+    {
+        if (dead is not { } b) return Rent(length);
+        dead = null;
+        if (b._array is not null || b._refs != 0) throw new InvalidOperationException("RefBuffer is still in use");
+        b._array = ArrayPool<byte>.Shared.Rent(Math.Max(length, 1));
+        (b.Length, b._pooled, b._refs) = (length, true, 1);
+        return b;
+    }
     /// <summary>Wraps an array owned by the caller; it is never returned to a pool.</summary>
     public static RefBuffer Wrap(byte[] array) => new(array, array.Length, false);
     /// <summary>av_buffer_pool_get: the array of the last released buffer, else a new zeroed one. All arrays of a pool have the same length.</summary>
@@ -39,15 +52,19 @@ public sealed class RefBuffer
         return this;
     }
 
-    public void Release()
+    public void Release() => ReleaseLast();
+
+    /// <summary>Release that tells whether this was the last reference.</summary>
+    public bool ReleaseLast()
     {
         int left = Interlocked.Decrement(ref _refs);
-        if (left > 0) return;
+        if (left > 0) return false;
         if (left < 0) throw new InvalidOperationException("RefBuffer released too many times");
         var a = _array!;
         _array = null;
         if (_pooled) ArrayPool<byte>.Shared.Return(a);
         if (_pool is not null) lock (_pool) _pool.Push(a);
+        return true;
     }
 }
 

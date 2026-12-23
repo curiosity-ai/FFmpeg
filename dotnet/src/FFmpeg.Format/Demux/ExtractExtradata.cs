@@ -73,7 +73,17 @@ public static class ExtractExtradata
         return null;
     }
 
-    private static byte[]? H2645(CodecId id, ReadOnlySpan<byte> d)
+    /// <summary>The extradata as Extract; what remains of the packet without it goes to <paramref name="rest"/> (option remove).</summary>
+    internal static byte[]? Remove(CodecId id, ReadOnlySpan<byte> d, MemoryStream rest)
+    {
+        rest.SetLength(0);
+        if (id is CodecId.H264 or CodecId.Hevc) return H2645(id, d, rest);
+        var e = Extract(id, d);
+        if (e is not null) rest.Write(d[e.Length..]);
+        return e;
+    }
+
+    private static byte[]? H2645(CodecId id, ReadOnlySpan<byte> d, MemoryStream? others = null)
     {
         bool hevc = id == CodecId.Hevc, sps = false, vps = false;
         MemoryStream? o = null;
@@ -102,8 +112,15 @@ public static class ExtractExtradata
             p += len;
             if (nal.Length < (hevc ? 2 : 1) || (nal[0] & 0x80) != 0) continue;
             int type = hevc ? nal[0] >> 1 & 0x3F : nal[0] & 0x1F;
-            if (hevc ? type is not (32 or 33 or 34) : type is not (7 or 8)) continue;
             if (hevc && ((nal[0] & 1) << 5 | nal[1] >> 3) == 63) continue;
+            if (hevc ? type is not (32 or 33 or 34) : type is not (7 or 8))
+            {
+                if (others is null) continue;
+                if (others.Length == 0) others.WriteByte(0);
+                others.Write([0, 0, 1]);
+                others.Write(nal);
+                continue;
+            }
             if (type == (hevc ? 33 : 7)) sps = true;
             if (hevc && type == 32) vps = true;
             o ??= new();

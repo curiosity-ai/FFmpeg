@@ -205,11 +205,12 @@ public static class RiffWriter
     /// <summary>ff_riff_write_info_tag.</summary>
     public static void WriteInfoTag(IOWriter io, string tag, string value)
     {
-        int len = Encoding.UTF8.GetByteCount(value);
+        var text = Utf8Text.Encode(value);
+        int len = text.Length;
         if (len == 0) return;
         io.WriteTag(tag);
         io.WriteU32LE((uint)++len);
-        io.WriteUtf8(value);
+        io.Write(text);
         io.WriteByte(0);
         if ((len & 1) != 0) io.WriteByte(0);
     }

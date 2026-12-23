@@ -9,6 +9,8 @@ namespace FFmpeg.Codec.Dnxhd;
 /// <summary>Avid DNxHD and DNxHR (SMPTE VC-3): 4:2:2 and 4:4:4, 8, 10 and 12 bit, YCbCr and RGB, progressive, interlaced and MBAFF.</summary>
 internal sealed class DnxhdDecoder(CodecParameters par, CodecOptions options) : Decoder(par, options)
 {
+    public override (int Width, int Height) CodedSize => (MathUtil.Align(Par.Width, 16), MathUtil.Align(Par.Height, 16));
+
     private readonly byte[] _scan = MakeScan();
     private readonly short[] _block = new short[64];
     // dequantisation: (level * scale + add) >> shift, for luma and chroma
