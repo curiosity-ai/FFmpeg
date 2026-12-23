@@ -85,6 +85,7 @@ public sealed class MpegVideoParser : Parser
         var par = Par!;
         int pos = 0, bitRate = 0, vbvDelay = 0, pictureExtensions = 0;
         bool sizeSet = false;
+        FieldOrder first = FieldOrder.Unknown, order = FieldOrder.Unknown;
         while (pos < buf.Length)
         {
             uint code = uint.MaxValue;
@@ -122,11 +123,19 @@ public sealed class MpegVideoParser : Parser
                 case ExtStart when b.Length >= 5 && b[0] >> 4 == 8:
                     bool topFirst = (b[3] & 0x80) != 0, repeatFirst = (b[3] & 2) != 0, progressive = (b[4] & 0x80) != 0;
                     RepeatPict = !repeatFirst ? 1 : _progressiveSequence ? topFirst ? 5 : 3 : progressive ? 2 : 1;
+                    order = _progressiveSequence || progressive ? FieldOrder.Progressive : topFirst ? FieldOrder.TT : FieldOrder.BB;
+                    if (pictureExtensions == 0) first = (b[2] & 3) switch { 2 => FieldOrder.BB, 1 => FieldOrder.TT, _ => first };
                     pictureExtensions++;
                     break;
             }
         }
+        if (par.CodecId == CodecId.Mpeg2video && bitRate is not (0 or 0x3FFFF)) par.MaxRate = 400L * bitRate;
         if (bitRate != 0 && (par.CodecId == CodecId.Mpeg1video && bitRate != 0x3FFFF || vbvDelay != 0xFFFF)) par.BitRate = 400L * bitRate;
-        if (par.CodecId == CodecId.Mpeg1video || pictureExtensions > 1) RepeatPict = 1;
+        if (par.CodecId == CodecId.Mpeg1video || pictureExtensions > 1)
+        {
+            RepeatPict = 1;
+            order = pictureExtensions > 1 ? first : FieldOrder.Progressive;
+        }
+        if (par.FieldOrder == FieldOrder.Unknown) par.FieldOrder = order;
     }
 }

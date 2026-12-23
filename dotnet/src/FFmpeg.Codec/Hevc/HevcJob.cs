@@ -16,6 +16,8 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
         public RefPicLists? Rpl;
         public HevcFrame? Collocated;
         public int DataEnd;
+        /// <summary>See <see cref="HevcNal.Tail"/>.</summary>
+        public ulong Tail;
         /// <summary>Index of the reference lists to enter for the rest of the picture, or -1.</summary>
         public int ListIndex;
         public bool HasData;
@@ -66,7 +68,7 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
     public void AddSlice(HevcPps pps, HevcSliceHeader sh, RefPicLists? rpl, HevcFrame? collocated, in HevcNal nal, ReadOnlySpan<byte> packet)
     {
         var s = Next();
-        (s.Pps, s.Rpl, s.Collocated, s.DataEnd, s.ListIndex, s.HasData) = (pps, rpl, collocated, nal.Offset + nal.Size, -1, true);
+        (s.Pps, s.Rpl, s.Collocated, s.DataEnd, s.Tail, s.ListIndex, s.HasData) = (pps, rpl, collocated, nal.End, nal.Tail, -1, true);
         s.Sh.CopyFrom(sh);
         s.EntryCount = 0;
         if (slices is null || !HevcSubstreams.Supports(pps, sh)) return;
@@ -143,12 +145,14 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices) : FrameJo
         if (sh.Dependent && pic.SliceAddress[pps.CtbAddrTsToRs[pps.CtbAddrRsToTs[sh.SegmentAddr] - 1]] != sh.SliceAddr) return;
         _slice.Bind(pps, sh, pic, cur, s.Collocated, s.Rpl);
         // Damaged slices may overlap. The order of decoding and filtering matters then.
-        if (s.EntryCount > 0 && pic.IsEmptyFrom(pps, pps.CtbAddrRsToTs[sh.SegmentAddr]))
+        // What follows the data depends on where the reader of the last substream starts, so the one before must not start there too.
+        if (s.EntryCount > 0 && (s.EntryCount == 1 || s.Entries[s.EntryCount - 2] + 3 <= s.DataEnd) && pic.IsEmptyFrom(pps, pps.CtbAddrRsToTs[sh.SegmentAddr]))
         {
             _substreams ??= new(slices!);
-            if (_substreams.Decode(_slice, Packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, _bitDepth)) return;
+            if (_substreams.Decode(_slice, Packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, s.Tail, _bitDepth)) return;
+            HevcPacket.FillTail(Packet.Rbsp, s.DataEnd, s.Tail, 0);
         }
-        _slice.Decode(Packet.Rbsp, s.DataEnd);
+        _slice.Decode(Packet.Rbsp, s.DataEnd, s.Tail);
     }
 
     protected internal override void Finish()
@@ -171,6 +175,7 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
     private byte[] _rbsp = [];
     private int[] _entries = [];
     private int _count, _dataEnd, _startTs, _firstRow, _endTs;
+    private ulong _tail;
     private bool _wpp, _filter;
     private volatile bool _failed;
 
@@ -209,9 +214,9 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
     }
 
     /// <summary>False if the entry points do not agree with the data; the slice then has to be decoded sequentially.</summary>
-    public bool Decode(HevcSlice main, byte[] rbsp, int[] entries, int count, int dataEnd, int bitDepth)
+    public bool Decode(HevcSlice main, byte[] rbsp, int[] entries, int count, int dataEnd, ulong tail, int bitDepth)
     {
-        (_main, _rbsp, _entries, _count, _dataEnd) = (main, rbsp, entries, count + 1, dataEnd);
+        (_main, _rbsp, _entries, _count, _dataEnd, _tail) = (main, rbsp, entries, count + 1, dataEnd, tail);
         var (pps, sps, sh) = (main.Pps, main.Sps, main.Sh);
         _wpp = pps.EntropyCodingSync;
         _startTs = pps.CtbAddrRsToTs[sh.SegmentAddr];
@@ -272,7 +277,7 @@ internal sealed class HevcSubstreams(SliceThreads threads) : ISliceWork
     {
         var (pps, sps) = (_main.Pps, _main.Sps);
         int w = sps.CtbWidth, ts;
-        lane.StartSubstream(_rbsp, index == 0 ? _main.Sh.DataOffset : _entries[index - 1], _dataEnd, index == 0 ? _main : null);
+        lane.StartSubstream(_rbsp, index == 0 ? _main.Sh.DataOffset : _entries[index - 1], _dataEnd, _tail, index == 0 ? _main : null);
         if (_wpp)
         {
             ts = _startTs + index * w;

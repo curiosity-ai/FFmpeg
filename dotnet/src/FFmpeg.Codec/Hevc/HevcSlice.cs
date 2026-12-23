@@ -42,6 +42,8 @@ internal sealed partial class HevcSlice
     private byte[] _data = [];
     private int _dataPos, _dataEnd;
     private bool _opened, _firstQpGroup;
+    private int _ccStart;
+    private ulong _tail;
     private int _qpY, _qpYPred, _cuQpOffsetCb, _cuQpOffsetCr;
 
     // coding unit
@@ -90,13 +92,13 @@ internal sealed partial class HevcSlice
     // ------------------------------------------------------------------ substreams (see HevcSubstreams)
 
     /// <summary>State at the start of a wavefront row or tile; the first one continues <paramref name="previous"/>.</summary>
-    public void StartSubstream(byte[] rbsp, int pos, int dataEnd, HevcSlice? previous)
+    public void StartSubstream(byte[] rbsp, int pos, int dataEnd, ulong tail, HevcSlice? previous)
     {
         _firstQpGroup = previous is null || !Sh.Dependent;
         _qpYPred = previous is null || !Sh.Dependent ? Sh.SliceQp : previous._qpYPred;
         _qpY = Pps.CuQpDeltaEnabled && previous is not null ? previous._qpY : Sh.SliceQp;
         _cuQpOffsetCb = _cuQpOffsetCr = 0;
-        (_data, _dataPos, _dataEnd, _opened) = (rbsp, pos, dataEnd, false);
+        (_data, _dataPos, _dataEnd, _tail, _opened) = (rbsp, pos, dataEnd, tail, false);
         if (previous is not null) _endOfTilesX = previous._endOfTilesX;
     }
 
@@ -132,7 +134,7 @@ internal sealed partial class HevcSlice
     }
 
     /// <summary>decode_slice_data and hls_decode_entry. Returns an <see cref="Err"/> code or the next CTB address.</summary>
-    public int Decode(byte[] rbsp, int dataEnd)
+    public int Decode(byte[] rbsp, int dataEnd, ulong tail)
     {
         var (pps, sps, sh) = (Pps, Sps, Sh);
         _firstQpGroup = !sh.Dependent;
@@ -142,6 +144,7 @@ internal sealed partial class HevcSlice
         _data = rbsp;
         _dataPos = sh.DataOffset;
         _dataEnd = dataEnd;
+        _tail = tail;
         _opened = false;
 
         int more = 1, x = 0, y = 0, size = 1 << sps.Log2CtbSize;
@@ -175,6 +178,7 @@ internal sealed partial class HevcSlice
     private int DecodeCtb(int rs, int ts, int x, int y)
     {
         DecodeNeighbour(x, y, rs, ts);
+        _cc.ClampOverread(_dataEnd);
         if (!CabacInit(ts)) return Err.InvalidData;
         SaoParams(rs, x, y);
         Pic.BetaOffset[rs] = (sbyte)Sh.BetaOffset;
@@ -266,12 +270,15 @@ internal sealed partial class HevcSlice
 
     private bool InitReader(int pos)
     {
-        if (pos > _dataEnd || !_cc.Init(_data, pos)) return false;
+        if (pos > _dataEnd) return false;
+        if (pos + 3 > _dataEnd) HevcPacket.FillTail(_data, _dataEnd, _tail, (pos + 3) & ~1);
+        if (!_cc.Init(_data, pos)) return false;
         _opened = true;
+        _ccStart = pos;
         return true;
     }
 
-    private bool ContinueSubstream() => InitReader(_opened ? _cc.Position : _dataPos);
+    private bool ContinueSubstream() => InitReader(_opened ? _cc.CheckedPosition(_ccStart, _dataEnd) : _dataPos);
 
     /// <summary>ff_hevc_cabac_init.</summary>
     private bool CabacInit(int ts)
@@ -577,7 +584,7 @@ internal sealed partial class HevcSlice
         var sps = Sps;
         int size = 1 << log2, cw = size >> sps.HShift, ch = size >> sps.VShift;
         int length = size * size * sps.PcmBitDepth + (sps.ChromaFormatIdc != 0 ? 2 * cw * ch * sps.PcmBitDepthChroma : 0);
-        int pos = _cc.Position, end = pos + ((length + 7) >> 3);
+        int pos = _cc.CheckedPosition(_ccStart, _dataEnd), end = pos + ((length + 7) >> 3);
         if (end > _dataEnd) return false;
         if (!InitReader(end)) return false;
         if (!Sh.DisableDeblocking) BoundaryStrengths(x0, y0, log2);

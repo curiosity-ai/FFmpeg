@@ -36,7 +36,11 @@ public abstract partial class Decoder : IDisposable
     private readonly Queue<Frame> _ready = new();
     private readonly Stack<Frame> _free = new();
 
-    protected Decoder(CodecParameters par, CodecOptions options) => (Par, Options) = (par.Clone(), options);
+    protected Decoder(CodecParameters par, CodecOptions options)
+    {
+        (Par, Options) = (par.Clone(), options);
+        _intraOnly = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
+    }
 
     /// <summary>
     /// Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known. With frame threads the
@@ -52,14 +56,11 @@ public abstract partial class Decoder : IDisposable
     /// Lets avformat_find_stream_info trust Par.VideoDelay without decoding more frames.
     /// </summary>
     public virtual int NumReorderFrames => -1;
-
-    /// <summary>
-    /// True when Output can deliver a picture of an earlier packet. Such decoders set <see cref="FrameFlags.Discard"/> on the pictures
-    /// they allocate while <see cref="PacketDiscarded"/>; for the others Output drops the frames of discarded packets itself.
-    /// </summary>
-    protected virtual bool ReordersFrames => false;
-    /// <summary>AV_PKT_FLAG_DISCARD of the current packet.</summary>
-    protected bool PacketDiscarded => _discard;
+    /// <summary>AVCodecContext.refs and coded_width/height when the decoder sets them; a zero size stands for that of Par. For ffprobe.</summary>
+    public virtual int References => 1;
+    public virtual (int Width, int Height) CodedSize => default;
+    /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
+    public virtual (string Name, string Value)[] ExportedOptions => [];
 
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);
@@ -91,10 +92,14 @@ public abstract partial class Decoder : IDisposable
         if (_frameThreads is not null) EndFlushThreaded();
     }
 
+    /// <summary>Every frame of a codec without prediction between frames is a key frame.</summary>
+    private readonly bool _intraOnly;
+
     /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
     public bool TryReceive(Frame frame)
     {
         if (!_ready.TryDequeue(out var f)) return false;
+        if (_intraOnly) f.Flags |= FrameFlags.Key;
         frame.MoveFrom(f);
         Recycle(f);
         return true;
@@ -116,15 +121,16 @@ public abstract partial class Decoder : IDisposable
             Recycle(frame);
             return;
         }
-        // AV_FRAME_FLAG_DISCARD: decoded only because other frames refer to it
-        if (Par.CodecType == MediaType.Video && ((frame.Flags & FrameFlags.Discard) != 0 || _discard && !ReordersFrames))
-        {
-            Recycle(frame);
-            return;
-        }
-        if (_open is null) _ready.Enqueue(frame);
+        if (Par.CodecType == MediaType.Video && (frame.Flags & FrameFlags.Discard) != 0) Recycle(frame); // decoded only for its followers
+        else if (_open is null) _ready.Enqueue(frame);
         else _open.Frames.Enqueue(frame);
     }
+
+    /// <summary>
+    /// AV_PKT_FLAG_DISCARD of the current packet. Video decoders pass it on as FrameFlags.Discard with the other packet properties
+    /// (SetTiming does it); Output then drops the frame. Frames that will be dropped must not take part in the timestamp correction.
+    /// </summary>
+    protected FrameFlags PacketDiscardFlag => _discard ? FrameFlags.Discard : FrameFlags.None;
 
     /// <summary>
     /// Set before Output when more frames of the current packet follow (the packet was only partly consumed): the encoder padding
@@ -195,6 +201,10 @@ public abstract partial class Decoder : IDisposable
         f.PktDts = p.Dts;
         f.BestEffortTimestamp = p.Pts != FFConst.NoPts ? p.Pts : p.Dts;
         f.Duration = p.Duration;
+        if ((p.Flags & PacketFlags.Discard) != 0) f.Flags |= FrameFlags.Discard;
+        else f.Flags &= ~FrameFlags.Discard;
+        (f.PacketPosition, f.PacketSize) = (p.Position, p.Size);
+        if (p.SideData is not null && p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
     }
 
     protected virtual void Dispose(bool disposing)

@@ -1,0 +1,160 @@
+// Port of stream_specifier_parse and stream_specifier_match of fftools/cmdutils.c (LGPL-2.1-or-later).
+using System.Globalization;
+using FFmpeg.Codec;
+using FFmpeg.Format;
+using FFmpeg.Util;
+
+namespace FFmpeg.Tool;
+
+/// <summary>StreamSpecifier: selects streams, e.g. "a:1", "p:5:v", "#0x101", "m:language:eng", "disp:default".</summary>
+internal sealed class StreamSpecifier
+{
+    private static readonly StreamSpecifier s_all = new();
+    private int _index = -1;
+    private long _id = -1, _program = -1;
+    private MediaType? _type;
+    private bool _noAttachedPictures, _usable;
+    private Disposition _disposition;
+    private string? _key, _value;
+    /// <summary>What follows the specifier when trailing text is allowed.</summary>
+    public string Rest { get; private set; } = "";
+    public MediaType? Type => _type;
+
+    public static StreamSpecifier Parse(string s, bool allowRest = false)
+    {
+        if (s.Length == 0) return s_all;
+        var r = new StreamSpecifier();
+        int p = 0;
+        FFmpegException Bad() => FFmpegException.InvalidArgument($"Invalid stream specifier: {s}");
+        bool Number(out long v)
+        {
+            int b = p;
+            if (p + 2 < s.Length && s[p] == '0' && s[p + 1] is 'x' or 'X')
+            {
+                for (p += 2; p < s.Length && char.IsAsciiHexDigit(s[p]);) p++;
+                return long.TryParse(s.AsSpan(b + 2, p - b - 2), NumberStyles.AllowHexSpecifier, null, out v);
+            }
+            while (p < s.Length && char.IsAsciiDigit(s[p])) p++;
+            return long.TryParse(s.AsSpan(b, p - b), out v);
+        }
+        while (p < s.Length)
+        {
+            char c = s[p];
+            if (char.IsAsciiDigit(c))
+            {
+                if (!Number(out long v)) throw Bad();
+                r._index = (int)Math.Min(v, int.MaxValue);
+                if (allowRest && p < s.Length) { p += s[p] == ':' ? 1 : 0; r.Rest = s[p..]; return r; }
+                if (p < s.Length) throw Bad();
+                return r;
+            }
+            bool single = p + 1 == s.Length || !char.IsAsciiLetterOrDigit(s[p + 1]);
+            if (c is 'v' or 'a' or 's' or 'd' or 't' or 'V' && single)
+            {
+                if (r._type is not null) throw FFmpegException.InvalidArgument("Stream type specified multiple times");
+                r._type = c switch { 'v' or 'V' => MediaType.Video, 'a' => MediaType.Audio, 's' => MediaType.Subtitle, 'd' => MediaType.Data, _ => MediaType.Attachment };
+                r._noAttachedPictures = c == 'V';
+                p++;
+            }
+            else if (c == 'p' && p + 1 < s.Length && s[p + 1] == ':')
+            {
+                p += 2;
+                if (!Number(out r._program)) throw Bad();
+            }
+            else if (c == 'g' && p + 1 < s.Length && s[p + 1] == ':') throw FFmpegException.NotSupported("stream groups in specifiers are not implemented");
+            else if (c == '#' || c == 'i' && p + 1 < s.Length && s[p + 1] == ':')
+            {
+                p += c == '#' ? 1 : 2;
+                if (!Number(out r._id)) throw Bad();
+                return p < s.Length ? Tail() : r;
+            }
+            else if (c == 'm' && p + 1 < s.Length && s[p + 1] == ':')
+            {
+                p += 2;
+                r._key = Token();
+                if (p < s.Length && s[p] == ':') { p++; r._value = Token(); }
+                return p < s.Length ? Tail() : r;
+            }
+            else if (c == 'u' && single)
+            {
+                r._usable = true;
+                p++;
+                return p < s.Length ? Tail() : r;
+            }
+            else if (s.AsSpan(p).StartsWith("disp:"))
+            {
+                p += 5;
+                int b = p;
+                while (p < s.Length && (char.IsAsciiLetter(s[p]) || s[p] is '_' or '+')) p++;
+                r._disposition = StreamSetup.ParseDisposition(s[b..p], 0);
+            }
+            else return Tail();
+            if (p < s.Length)
+            {
+                if (s[p] != ':') return Tail();
+                p++;
+            }
+        }
+        return r;
+
+        StreamSpecifier Tail()
+        {
+            if (!allowRest) throw Bad();
+            r.Rest = s[p..].TrimStart(':');
+            return r;
+        }
+
+        string Token()
+        {
+            var sb = new System.Text.StringBuilder();
+            while (p < s.Length && s[p] != ':')
+            {
+                if (s[p] == '\\' && p + 1 < s.Length) p++;
+                sb.Append(s[p++]);
+            }
+            return sb.ToString();
+        }
+    }
+
+    public bool Matches(IReadOnlyList<MediaStream> streams, MediaStream st, IReadOnlyList<MediaProgram>? programs = null)
+    {
+        if (ReferenceEquals(this, s_all)) return true;
+        if (_id >= 0) return st.Id == _id;
+        if (_program >= 0)
+        {
+            if (programs is not null)
+                foreach (var p in programs)
+                    if (p.Id == _program) return Matches(st, p.StreamIndexes.Count, (streams, p.StreamIndexes), static (s, i) => s.streams.FirstOrDefault(x => x.Index == s.StreamIndexes[i]));
+            return false;
+        }
+        return Matches(st, streams.Count, streams, static (s, i) => s[i]);
+    }
+
+    private bool Matches<T>(MediaStream st, int count, T state, Func<T, int, MediaStream?> get)
+    {
+        int matched = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (get(state, i) is not { } c || !MatchesProperties(c)) continue;
+            if (c == st) return _index < 0 || _index == matched;
+            matched++;
+        }
+        return false;
+    }
+
+    private bool MatchesProperties(MediaStream c)
+    {
+        var par = c.Par;
+        if (_type is { } t && (par.CodecType != t || _noAttachedPictures && (c.Disposition & (Disposition.AttachedPic | Disposition.TimedThumbnails)) != 0)) return false;
+        if (_key is not null && (Meta.Get(c.Metadata, _key) is not { } v || _value is not null && _value != v)) return false;
+        if ((c.Disposition & _disposition) != _disposition) return false;
+        if (!_usable) return true;
+        return par.CodecId != CodecId.None && par.CodecType switch
+        {
+            MediaType.Audio => par.SampleRate != 0 && par.ChannelLayout.Channels != 0 && par.SampleFormat != SampleFormat.None,
+            MediaType.Video => par.Width != 0 && par.Height != 0 && par.PixelFormat != PixelFormat.None,
+            MediaType.Unknown => false,
+            _ => true,
+        };
+    }
+}

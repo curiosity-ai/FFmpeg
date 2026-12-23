@@ -13,12 +13,20 @@ internal struct HevcNal
     public int Offset, Size, SizeBits;
     /// <summary>The escaped NAL in the packet.</summary>
     public int RawOffset, RawSize;
+    /// <summary>The eight bytes that follow <see cref="End"/> in memory in C.</summary>
+    public ulong Tail;
+    /// <summary>Position after the last byte with payload bits, where the CABAC decoder of C stops to advance.</summary>
+    public readonly int End => Offset + ((SizeBits + 7) >> 3);
 }
 
 /// <summary>H2645Packet for HEVC.</summary>
 internal sealed class HevcPacket : IDisposable
 {
-    private const int Padding = 64;
+    /// <summary>
+    /// Bytes after every unit. CABAC decoding of a damaged slice runs on, and C then fetches the same two bytes, those at the first even address
+    /// after the end, again and again; <see cref="FillTail"/> repeats them here.
+    /// </summary>
+    internal const int Padding = 8192;
     public HevcNal[] Nals = new HevcNal[16];
     public int Count;
     public byte[] Rbsp = [];
@@ -47,21 +55,30 @@ internal sealed class HevcPacket : IDisposable
         Rbsp = bigger;
     }
 
-    /// <summary>ff_h2645_packet_split.</summary>
-    public bool Split(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize)
+    private void SetTail(ref HevcNal n)
     {
-        bool ok = SplitNals(buf, isNalff, nalLengthSize);
-        // CABAC reads on after the end of truncated slices: that must not depend on what was in the buffer before
-        int end = Count > 0 ? Nals[Count - 1].Offset + Nals[Count - 1].Size : 0;
-        Rbsp.AsSpan(end).Clear();
-        return ok;
+        n.Tail = BinaryPrimitives.ReadUInt64LittleEndian(Rbsp.AsSpan(n.End));
+        FillTail(Rbsp, n.End, n.Tail, 0);
     }
 
-    private bool SplitNals(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize)
+    /// <summary>Writes what C reads after <paramref name="end"/> if the first two byte fetch is at <paramref name="fetch"/> (even) or later.</summary>
+    public static void FillTail(byte[] rbsp, int end, ulong following, int fetch)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(rbsp.AsSpan(end), following);
+        fetch = Math.Max(fetch, (end + 1) & ~1);
+        var tail = rbsp.AsSpan(fetch, end + Padding - fetch);
+        if ((tail[0] | tail[1]) == 0) tail.Clear();
+        else for (int i = 2; i < tail.Length; i++) tail[i] = tail[i - 2];
+    }
+
+    /// <summary>ff_h2645_packet_split.</summary>
+    public bool Split(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize)
     {
         Count = 0;
         if (buf.Length > 200 << 20) return false;
         int next = isNalff ? 0 : buf.Length, used = 0, pos = 0;
+        // size of rbsp_buffer in C, which holds only the units with escapes, and the last such unit with the zeros that follow it there
+        int rbspSize = 0, escapedNal = -1, escapedZeros = 0;
         Reserve(0, buf.Length + 1024);
         while (buf.Length - pos >= 4)
         {
@@ -92,22 +109,47 @@ internal sealed class HevcPacket : IDisposable
                 extract = next - pos;
             }
 
-            Reserve(used, used + extract + 2 * Padding);
-            int consumed = H264Packet.ExtractRbsp(buf.Slice(pos, extract), Rbsp.AsSpan(used), out int size);
-            Rbsp.AsSpan(used + size, Padding).Clear();
-            int rawOffset = pos;
+            Reserve(used, used + extract + 2 * Padding + 2);
+            int start = pos, consumed = H264Packet.ExtractRbsp(buf.Slice(pos, extract), Rbsp.AsSpan(used), out int size);
+            // C decodes units without escapes in place; the offset here gets the parity of the address there
+            bool escaped = size != consumed;
+            if (((used ^ (escaped ? rbspSize : pos)) & 1) != 0)
+            {
+                Rbsp.AsSpan(used, size).CopyTo(Rbsp.AsSpan(used + 1));
+                used++;
+            }
             pos += consumed;
+            var tail = Rbsp.AsSpan(used + size, Padding);
+            tail[..8].Clear();
+            if (!escaped) buf.Slice(start + size, Math.Min(8, buf.Length - start - size)).CopyTo(tail);
+            else
+            {
+                rbspSize += consumed;
+                if (escapedNal >= 0 && escapedZeros < 8)
+                {
+                    // this unit overwrites the zeros after the previous one
+                    ref var last = ref Nals[escapedNal];
+                    int at = last.Offset + last.Size;
+                    BinaryPrimitives.WriteUInt64LittleEndian(Rbsp.AsSpan(last.End), last.Tail);
+                    Rbsp.AsSpan(at, 8).Clear();
+                    Rbsp.AsSpan(used, Math.Min(size, 8 - escapedZeros)).CopyTo(Rbsp.AsSpan(at + escapedZeros));
+                    SetTail(ref last);
+                }
+                escapedNal = -1;
+            }
             bool skipZeros = !(buf.Length - pos >= 4 && BinaryPrimitives.ReadUInt32BigEndian(buf[pos..]) == 0x1E0);
             int bits = BitLength(Rbsp.AsSpan(used, size), skipZeros);
             if (size <= 0 || bits <= 0) continue;
             int hdr = Rbsp[used] << 8 | Rbsp[used + 1];
             if ((hdr & 0x8000) != 0 || (hdr & 7) == 0) continue;
-            var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits, RawOffset = rawOffset, RawSize = consumed };
+            var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits, RawOffset = start, RawSize = consumed };
             // HEVC_MAX_NUH_LAYER_ID: reserved, to be ignored
             if (nal.LayerId == 63) continue;
             used += size + Padding;
             if (Count == Nals.Length) Array.Resize(ref Nals, Count * 2);
+            SetTail(ref nal);
             Nals[Count++] = nal;
+            if (escaped) (escapedNal, escapedZeros) = (Count - 1, consumed - size);
         }
         return true;
     }
@@ -130,9 +172,10 @@ internal sealed class HevcSei
     public int ActiveSpsId;
     public bool AltTransferPresent;
     public int AltTransfer;
+    public readonly CommonSei Common = new(true);
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
-    public void Reset() { }
+    public void Reset() => Common.Reset();
 
     /// <summary>ff_hevc_decode_nal_sei; false on invalid data.</summary>
     public bool Decode(H264Bits gb, HevcParamSets ps, bool prefix)
@@ -195,7 +238,7 @@ internal sealed class HevcSei
                 AltTransfer = payload[0];
                 return true;
             default:
-                return true;
+                return Common.Decode(type, gb, payload);
         }
     }
 }

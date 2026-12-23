@@ -1,0 +1,48 @@
+// Port of ff_reget_buffer and ff_copy_palette of libavcodec/decode.c (LGPL-2.1-or-later).
+using FFmpeg.Codec.Images;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.MiscVideo;
+
+/// <summary>Base of decoders that change parts of one kept picture per packet.</summary>
+public abstract class KeptFrameDecoder(CodecParameters par, CodecOptions o) : Decoder(par, o)
+{
+    protected Frame Kept { get; } = new();
+    /// <summary>256 entries in memory order of PAL8 (B, G, R, A).</summary>
+    protected byte[] Palette { get; } = new byte[1024];
+
+    /// <summary>ff_reget_buffer: afterwards the kept picture may be written and has its old content.</summary>
+    protected void Reget()
+    {
+        if (Kept.HasBuffers && (Kept.Width != Par.Width || Kept.Height != Par.Height || Kept.PixelFormat != Par.PixelFormat)) Kept.Unref();
+        if (Kept.HasBuffers) Kept.MakeWritable();
+        else ImageUtil.GetBuffer(Kept, Par);
+    }
+
+    /// <summary>ff_copy_palette: takes over the palette of the container; true if there is one.</summary>
+    protected bool CopyPalette(Packet pkt)
+    {
+        if (pkt.GetSideData(PacketSideDataType.Palette) is not { Length: 1024 } s) return false;
+        s.CopyTo(Palette, 0);
+        return true;
+    }
+
+    protected void OutputKept(Packet pkt, bool key = false, PictureType type = PictureType.None)
+    {
+        var f = NewFrame();
+        f.Ref(Kept);
+        ImageUtil.SetProps(f, Par);
+        f.IsKey = key;
+        f.PictureType = type;
+        SetTiming(f, pkt);
+        Output(f);
+    }
+
+    protected override void ResetState() => Kept.Unref();
+
+    protected override void Dispose(bool disposing)
+    {
+        Kept.Dispose();
+        base.Dispose(disposing);
+    }
+}

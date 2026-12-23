@@ -185,6 +185,8 @@ public sealed class AviMuxer : Muxer
             }
             RiffWriter.EndTag(pb, strf);
             if (st.Metadata.TryGetValue("title", out var title)) RiffWriter.WriteInfoTag(pb, "strn", title);
+            if (xsub && st.Metadata.TryGetValue("language", out var language) && TwoLetterLanguages.Convert(language) is { } code)
+                RiffWriter.WriteInfoTag(pb, "strn", $"Subtitle - {code}-xx;02");
         }
         if (pb.CanSeek) WriteOdmlMaster(i);
         if (par.CodecType == MediaType.Video && st.SampleAspectRatio is { Num: > 0, Den: > 0 }) WriteVideoProperties(st);

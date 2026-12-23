@@ -61,8 +61,8 @@ public class AacUsacTests
             {
                 File.WriteAllBytes(path, RandomMp4(new Random(seed), channels, sbr, 120, 500));
                 const string In = "-max_error_rate 1";
-                Assert.Equal(Times(Ref(path, "-c:a pcm_f32le -f framecrc", In)), Times(Net(path, "-c:a pcm_f32le -f framecrc")));
-                byte[] c = Ref(path, "-c:a pcm_f32le -f f32le", In), scalar = Ref(path, "-c:a pcm_f32le -f f32le", In + " -cpuflags 0"), net = Net(path, "-c:a pcm_f32le -f f32le");
+                Assert.Equal(Times(Ref(path, "-c:a pcm_f32le -f framecrc", In)), Times(Net(path, "-c:a pcm_f32le -f framecrc", In)));
+                byte[] c = Ref(path, "-c:a pcm_f32le -f f32le", In), scalar = Ref(path, "-c:a pcm_f32le -f f32le", In + " -cpuflags 0"), net = Net(path, "-c:a pcm_f32le -f f32le", In);
                 Assert.Equal(c.Length, net.Length);
                 int size = 4 * channels * (sbr ? 2048 : 1024);
                 for (int at = 0; at < c.Length; at += size)

@@ -21,6 +21,17 @@ internal sealed partial class MpegTsMuxer
         Log.Warn($"{name} bitstream error, startcode missing, size {d.Length}");
     }
 
+    /// <summary>mpegts_check_bitstream.</summary>
+    public override PacketFilter? CheckBitstream(MediaStream st, Packet pkt, out bool done)
+    {
+        done = true;
+        ReadOnlySpan<byte> d = pkt.Data;
+        var par = st.Par;
+        if (par.CodecId is not (CodecId.H264 or CodecId.Hevc) || d.Length < 5 || d.StartsWith(LongStartCode) ||
+            d.StartsWith(LongStartCode[1..]) && !(par.ExtraData.Length > 0 && par.ExtraData[0] == 1)) return null;
+        return par.CodecId == CodecId.H264 ? new H264ToAnnexBFilter(par) : new HevcToAnnexBFilter(par);
+    }
+
     /// <summary>Annex B parameter sets to repeat in front of key frames, or empty.</summary>
     private static ReadOnlySpan<byte> ExtraData(TsStream ts, bool key)
     {

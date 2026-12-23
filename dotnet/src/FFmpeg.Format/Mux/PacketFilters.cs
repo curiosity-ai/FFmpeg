@@ -6,11 +6,20 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Format;
 
-/// <summary>AVBitStreamFilter with at most one output packet per input packet.</summary>
-public abstract class PacketFilter
+/// <summary>AVBitStreamFilter. Filters with more than one output packet per input packet deliver the others from <see cref="Next"/>.</summary>
+public abstract class PacketFilter : IDisposable
 {
-    /// <summary>Changes the packet in place; false when it was kept and nothing comes out yet.</summary>
+    /// <summary>Changes the packet in place; false when it was kept or dropped and nothing comes out yet.</summary>
     public abstract bool Filter(Packet pkt);
+    /// <summary>Another output packet of the last input packet.</summary>
+    public virtual bool Next(Packet pkt) => false;
+    /// <summary>A packet that was held back, after the last input packet.</summary>
+    public virtual bool Flush(Packet pkt) => false;
+    /// <summary>Stream parameters after the filter, if it changes them.</summary>
+    public virtual CodecParameters? OutputParameters => null;
+    /// <summary>Time base after the filter, if it changes it.</summary>
+    public virtual Rational? OutputTimeBase => null;
+    public virtual void Dispose() { }
 }
 
 /// <summary>Removes the ADTS headers and makes the AudioSpecificConfig from the first one.</summary>
@@ -42,7 +51,7 @@ internal sealed class AdtsToAscFilter(CodecParameters par) : PacketFilter
     }
 
     /// <summary>ff_copy_pce_data.</summary>
-    private static byte[] CopyPce(ReadOnlySpan<byte> d, out int used)
+    internal static byte[] CopyPce(ReadOnlySpan<byte> d, out int used)
     {
         var br = new BitReader(d);
         if (br.Read(3) != 5) throw FFmpegException.NotSupported("PCE-based channel configuration without PCE as first syntax element");

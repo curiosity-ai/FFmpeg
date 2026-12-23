@@ -29,8 +29,7 @@ internal sealed class IndependentFrameDecoder : Decoder
         UseFrameThreads(_workers.Length);
     }
 
-    /// <summary>The instances have already dropped the frames of discarded packets.</summary>
-    protected override bool ReordersFrames => true;
+    public override (int Width, int Height) CodedSize => _workers[0].Decoder.CodedSize;
 
     protected override void Decode(Packet packet)
     {

@@ -10,6 +10,10 @@ internal sealed class AudioTimestamps
     private Rational _lastTb = new(1, 1);
     private long _lastPts = FFConst.NoPts, _lastDuration, _delta = FFConst.NoPts;
 
+    /// <summary>End of the last frame in <see cref="TimeBase"/> units, or NoPts.</summary>
+    public long End => _lastPts == FFConst.NoPts ? FFConst.NoPts : _lastPts + _lastDuration;
+    public Rational TimeBase => _lastTb;
+
     /// <summary>Converts frame.Pts from <paramref name="tb"/> to 1/SampleRate.</summary>
     public void Process(Frame f, Rational tb)
     {
@@ -23,6 +27,7 @@ internal sealed class AudioTimestamps
         _lastDuration = MathUtil.RescaleQ(f.SampleCount, filterTb, t);
         f.Pts = MathUtil.RescaleQ(f.Pts, t, filterTb);
         f.Duration = f.SampleCount;
+        f.TimeBase = filterTb;
     }
 
     private Rational UpdateRate(int rate, Rational frameTb)

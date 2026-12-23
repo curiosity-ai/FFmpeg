@@ -192,6 +192,7 @@ internal sealed class WebpDecoder : ImageDecoder
         bool got = false;
         byte[]? icc = null;
         string? xmp = null;
+        bool exif = false;
         _pic.Reset(0, 0);
         while (WebpPicture.NextChunk(d, ref pos, out uint type, out int start, out int size))
         {
@@ -224,7 +225,10 @@ internal sealed class WebpDecoder : ImageDecoder
                         xmp = Encoding.UTF8.GetString(end < 0 ? chunk : chunk[..end]);
                     }
                     break;
-                case WebpPicture.Exif: Log.Verbose("webp: EXIF chunk ignored"); break;
+                case WebpPicture.Exif:
+                    if (!exif) Exif.Attach(f, Exif.Orientation(chunk));
+                    exif = true;
+                    break;
             }
         }
         if (!got) throw FFmpegException.InvalidData("image data not found");

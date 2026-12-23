@@ -6,6 +6,8 @@ internal static partial class Registration
 {
     static partial void RegisterMpegAudio()
     {
+        CodecRegistry.Add(new DecoderInfo("mp1", CodecId.Mp1, static (p, o) => new MpegAudioDecoder(p, o, true)));
+        CodecRegistry.Add(new DecoderInfo("mp2", CodecId.Mp2, static (p, o) => new MpegAudioDecoder(p, o, true)));
         CodecRegistry.Add(new DecoderInfo("mp1float", CodecId.Mp1, static (p, o) => new MpegAudioDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("mp2float", CodecId.Mp2, static (p, o) => new MpegAudioDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("mp3float", CodecId.Mp3, static (p, o) => new MpegAudioDecoder(p, o)));

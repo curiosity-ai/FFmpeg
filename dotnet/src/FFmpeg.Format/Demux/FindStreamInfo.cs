@@ -106,6 +106,8 @@ public abstract partial class Demuxer
         S(ref c.InitialPadding, ref b.InitialPadding, d.InitialPadding);
         S(ref c.SeekPreroll, ref b.SeekPreroll, d.SeekPreroll);
         S(ref c.ExtraData, ref b.ExtraData, d.ExtraData); // aac_latm finds it in the stream
+        S(ref c.MaxRate, ref b.MaxRate, d.MaxRate);
+        S(ref c.RateBufferSize, ref b.RateBufferSize, d.RateBufferSize);
         S(ref c.AudioServiceType, ref b.AudioServiceType, d.AudioServiceType);
     }
 
@@ -149,6 +151,11 @@ public abstract partial class Demuxer
     {
         var sti = st.State;
         var info = sti.Info!;
+        if (st.Par.CodecType == MediaType.Subtitle)
+        {
+            if (pkt is not null && MissingParameters(st) is not null) SubtitleProbe.Run(sti.Ctx, pkt);
+            return true;
+        }
         if (sti.Decoder is null && info.FoundDecoder <= 0 && ((int)st.Par.CodecId != -info.FoundDecoder || st.Par.CodecId == CodecId.None))
         {
             if (!OpenDecoder(sti))
@@ -340,6 +347,7 @@ public abstract partial class Demuxer
         sti.CodecProps = CodecDescriptors.TryGet(st.Par.CodecId)?.Props ?? 0;
         sti.Parser?.Parser.Configure(sti.Ctx);
         if (sti.RequestProbe <= 0) sti.CtxInited = true;
+        if (st.Par.CodecType == MediaType.Subtitle) SubtitleProbe.Run(sti.Ctx);
         if (MissingParameters(st) is not null && sti.RequestProbe <= 0) OpenDecoder(sti);
     }
 
@@ -472,12 +480,25 @@ public abstract partial class Demuxer
                 int oldRate = st.Par.SampleRate;
                 ParametersFromContext(st);
                 if (oldRate > 0 && st.Par.SampleRate > 0) RescaleProbedTrims(st, oldRate);
+                AddCpbProperties(st.Par);
             }
             sti.CtxInited = false;
             sti.Info = null;
             sti.ProbeInited = false;
             CloseDecoder(sti);
         }
+    }
+
+    /// <summary>The rates a decoder or parser found, as AVCPBProperties.</summary>
+    private static void AddCpbProperties(CodecParameters p)
+    {
+        if (p.MaxRate <= 0 && p.RateBufferSize <= 0) return;
+        var d = new byte[40];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(d, Math.Max(p.MaxRate, 0));
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(d.AsSpan(24), Math.Max(p.RateBufferSize, 0));
+        d.AsSpan(32).Fill(255); // vbv_delay is unknown
+        p.SideData.RemoveAll(static s => s.Type == PacketSideDataType.CpbProperties);
+        p.SideData.Add(new(PacketSideDataType.CpbProperties, d));
     }
 
     private static void ParametersFromContext(MediaStream st)

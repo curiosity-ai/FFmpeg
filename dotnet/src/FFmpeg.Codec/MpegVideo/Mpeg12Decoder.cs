@@ -62,7 +62,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
     private int _afd = -1, _stereo3d = -1;
 
     private bool _extradataDecoded;
-    private long _pktPts, _pktDuration;
+    private long _pktPts, _pktDuration, _pktPosition;
+    private int _pktSize;
     private PtsCorrection _ptsCorrection = new();
 
     public Mpeg12Decoder(CodecParameters par, CodecOptions options) : base(par, options)
@@ -119,8 +120,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
         (_lineSize, _uvLineSize) = (pl[0].Stride, pl[1].Stride);
         f.SampleAspectRatio = Par.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (f.Pts, f.Duration) = (_pktPts, _pktDuration);
-        if (PacketDiscarded) f.Flags |= FrameFlags.Discard;
+        (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pktPts, _pktDuration, _pktPosition, _pktSize);
+        f.Flags |= PacketDiscardFlag;
         p.Refs = 1;
         p.Reference = reference;
         return p;
@@ -190,7 +191,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (_frameRateIndex is 0 or > 13) _frameRateIndex = 1;
         _bitRate = br.Read(18) * 400L;
         if (!br.ReadBit()) return; // marker
-        br.Skip(11); // vbv buffer size, constrained parameters
+        Par.RateBufferSize = br.Read(10) * 16384L;
+        br.Skip(1); // constrained parameters
         if (br.ReadBit()) LoadMatrix(ref br, _chromaIntraMatrix, _intraMatrix, true);
         else DefaultMatrix(true, _intraMatrix, _chromaIntraMatrix);
         if (br.ReadBit()) LoadMatrix(ref br, _chromaInterMatrix, _interMatrix, false);
@@ -220,7 +222,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
         _width |= (int)br.Read(2) << 12;
         _height |= (int)br.Read(2) << 12;
         _bitRate += ((long)br.Read(12) << 18) * 400;
-        br.Skip(1 + 8); // marker, vbv buffer size extension
+        br.Skip(1); // marker
+        Par.RateBufferSize += (long)br.Read(8) << 24;
         _lowDelay = br.ReadBit() | LowDelayFlag;
         _frameRateExt = new((int)br.Read(2) + 1, (int)br.Read(5) + 1);
         _mpeg2 = true;
@@ -333,7 +336,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
 
         CommonEnd();
         if ((long)(_width + 128) * (_height + 128) >= int.MaxValue / 8) throw FFmpegException.InvalidData($"invalid picture size {_width}x{_height}");
-        if (_mpeg2) { if (_bitRate != 0 && _bitRate != 0x3FFFF * 400L) MaxRate = _bitRate; }
+        if (_mpeg2) { if (_bitRate != 0 && _bitRate != 0x3FFFF * 400L) Par.MaxRate = _bitRate; }
         else if (_bitRate != 0 && (_bitRate != 0x3FFFF * 400L || _vbvDelay != 0xFFFF)) Par.BitRate = _bitRate;
         _saveProgressiveSequence = _progressiveSequence;
         _saveChromaFormat = _chromaFormat;
@@ -345,9 +348,6 @@ internal sealed partial class Mpeg12Decoder : Decoder
         Par.ChromaLocation = !_mpeg2 ? 2 : _chromaFormat == 1 ? 1 : 3; // center, left, top left
         CommonInit();
     }
-
-    /// <summary>rc_max_rate, from the MPEG-2 sequence extension.</summary>
-    internal long MaxRate { get; private set; }
 
     private static bool CheckSar(int w, int h, Rational sar)
     {
@@ -402,7 +402,6 @@ internal sealed partial class Mpeg12Decoder : Decoder
 
     // ---------------------------------------------------------------- packets
 
-    protected override bool ReordersFrames => true;
 
     protected override void Decode(Packet packet)
     {
@@ -412,6 +411,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         if (!_contextInitialized && _codecTag is TagVcr2 or TagBw10 && !_contextInitialized) InitVcr2();
         _pktPts = packet.Pts;
         _pktDuration = packet.Duration;
+        (_pktPosition, _pktSize) = (packet.Position, packet.Size);
         if (Par.ExtraData.Length > 0 && !_extradataDecoded)
         {
             _extradataDecoded = true;
@@ -442,7 +442,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         var f = NewFrame();
         f.Ref(p.F);
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         if (timecode && _timecodeFrameStart != -1)
         {
             long tc = _timecodeFrameStart;

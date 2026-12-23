@@ -26,6 +26,9 @@ internal sealed class PackedOutput
     /// <summary>True when no chroma lines are needed.</summary>
     public bool LumaOnly => _kind is Kind.Mono or Kind.Ya8 or Kind.Ya16;
 
+    /// <summary>Uses the dither arrangement of yuv2rgb.c instead of the one of output.c.</summary>
+    public bool Unscaled { get; init; }
+
     public PackedOutput(FmtInfo f, int w, bool fullChroma, SwsDither dither, bool needAlpha, Yuv2Rgb? coeffs)
     {
         _f = f;
@@ -115,7 +118,7 @@ internal sealed class PackedOutput
                 Vertical.Sum(cv, _v, cw, b, 19);
                 if (_alpha)
                 {
-                    if (mode == 1 && uvalpha == 0)
+                    if (mode == 1 && uvalpha == 0 && !Unscaled)
                     {
                         var s = alp.S15.Slice(alp.Offs[0], w);
                         for (int i = 0; i < s.Length; i++) _a[i] = MathUtil.ClipUInt8((s[i] * 255 + 16384) >> 15);
@@ -460,6 +463,11 @@ internal sealed class PackedOutput
             int m = bpp <= 8 ? k : k & 1;
             pdr[k] = dr[m];
             pdb[k] = db[m];
+            if (Unscaled && bpp == 12)
+            {
+                pdr[k] = pdg[k] = pdb[k] = dr[k];
+                continue;
+            }
             pdg[k] = bpp == 15 ? Tables.Dither2x2_8[(y & 1) * 8 + (m ^ 1)] : dg[bpp == 12 ? m ^ 1 : m];
         }
         pr = pr[..Yuv2Rgb.PlaneSize];
@@ -482,12 +490,22 @@ internal sealed class PackedOutput
                 Put16(row, x, (ushort)p0);
                 if (x + 1 < w) Put16(row, x + 1, (ushort)p1);
             }
-            else if (pack4) row[i] = (byte)(p0 + (p1 << 4));
+            else if (pack4) row[i] = (byte)(Unscaled && x + 1 == w ? p0 << 4 : p0 + (p1 << 4));
             else
             {
                 row[x] = (byte)p0;
                 if (x + 1 < w) row[x + 1] = (byte)p1;
             }
+        }
+        if (Unscaled && bpp <= 8 && (w & 6) == 6)
+        {
+            // yuv2rgb.c converts the last 7 pixels in blocks of 4, 2 and 1; the block of 2 starts again with the first dither column
+            int x = (w & ~7) + 4, u = us[x >> 1] + 512, v = vs[x >> 1] + 512;
+            int or = offR[v], og = offGU[u] + offGV[v], ob = offB[u];
+            uint p0 = pr[(ys[x] + pdr[0] + or) & Mask] + pg[(ys[x] + pdg[0] + og) & Mask] + pb[(ys[x] + pdb[0] + ob) & Mask];
+            uint p1 = pr[(ys[x + 1] + pdr[1] + or) & Mask] + pg[(ys[x + 1] + pdg[1] + og) & Mask] + pb[(ys[x + 1] + pdb[1] + ob) & Mask];
+            if (pack4) row[x >> 1] = (byte)(p0 + (p1 << 4));
+            else (row[x], row[x + 1]) = ((byte)p0, (byte)p1);
         }
     }
 
@@ -722,7 +740,24 @@ internal sealed class PackedOutput
         var pg = dst.Data(0)[(y * dst.Stride(0))..];
         var pb = dst.Data(1)[(y * dst.Stride(1))..];
         var pr = dst.Data(2)[(y * dst.Stride(2))..];
-        for (int i = 0; i < w; i++)
+        int i = 0;
+        if (Avx2.IsSupported)
+        {
+            // the sums of C are 64 bits wide: values that saturate 32 bits saturate the result as well
+            var (vyo, vyc, rnd) = (Vector256.Create(c.YOffset), Vector256.Create(c.YCoeff), Vector256.Create((1 << 13) - (1 << 29)));
+            var (v2r, v2g, u2g, u2b) = (Vector256.Create(c.V2R), Vector256.Create(c.V2G), Vector256.Create(c.U2G), Vector256.Create(c.U2B));
+            for (; i <= w - 16; i += 16)
+            {
+                var y0 = (Vector256.Create(_y.AsSpan(i, 8)) - vyo) * vyc + rnd;
+                var y1 = (Vector256.Create(_y.AsSpan(i + 8, 8)) - vyo) * vyc + rnd;
+                var (u0, u1) = (Vector256.Create(_u.AsSpan(i, 8)), Vector256.Create(_u.AsSpan(i + 8, 8)));
+                var (v0, v1) = (Vector256.Create(_v.AsSpan(i, 8)), Vector256.Create(_v.AsSpan(i + 8, 8)));
+                Pack(y0, v0 * v2r, y1, v1 * v2r).CopyTo(pr.Slice(2 * i));
+                Pack(y0, v0 * v2g + u0 * u2g, y1, v1 * v2g + u1 * u2g).CopyTo(pg.Slice(2 * i));
+                Pack(y0, u0 * u2b, y1, u1 * u2b).CopyTo(pb.Slice(2 * i));
+            }
+        }
+        for (; i < w; i++)
         {
             int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
             Put16(pr, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2R)) >> 14) + (1 << 15)));
@@ -732,8 +767,24 @@ internal sealed class PackedOutput
         if (_alpha)
         {
             var pa = dst.Data(3)[(y * dst.Stride(3))..];
-            for (int i = 0; i < w; i++) Put16(pa, i, Math.Clamp(_a[i], 0, (1 << 30) - 1) >> 14);
+            i = 0;
+            if (Avx2.IsSupported)
+                for (; i <= w - 16; i += 16)
+                {
+                    var p = Avx2.PackUnsignedSaturate(Vector256.Max(Vector256.Create(_a.AsSpan(i, 8)), Vector256<int>.Zero) >> 14, Vector256.Max(Vector256.Create(_a.AsSpan(i + 8, 8)), Vector256<int>.Zero) >> 14);
+                    Order(p.AsInt64()).CopyTo(pa.Slice(2 * i));
+                }
+            for (; i < w; i++) Put16(pa, i, Math.Clamp(_a[i], 0, (1 << 30) - 1) >> 14);
         }
+
+        Vector256<byte> Order(Vector256<long> v)
+        {
+            var b = Avx2.Permute4x64(v, 0xD8).AsByte();
+            return _f.BE ? Avx2.Shuffle(b, Pixels.Swap16Mask256) : b;
+        }
+
+        Vector256<byte> Pack(Vector256<int> y0, Vector256<int> a, Vector256<int> y1, Vector256<int> b) =>
+            Order((Avx2.PackSignedSaturate(Vector256.AddSaturate(y0, a) >> 14, Vector256.AddSaturate(y1, b) >> 14) ^ Vector256.Create((short)-32768)).AsInt64());
     }
 
     private void WriteGbrpN(Frame dst, int y)
@@ -792,7 +843,14 @@ internal sealed class PackedOutput
         if (_alpha)
         {
             var pa = dst.Data(3)[(y * dst.Stride(3))..];
-            for (i = 0; i < w; i++)
+            i = 0;
+            if (Avx2.IsSupported)
+            {
+                var max = Vector256.Create((1 << 27) - 1);
+                for (; i <= w - 16; i += 16)
+                    Store(pa, i, Vector256.Clamp(Vector256.Create(_a.AsSpan(i, 8)), Vector256<int>.Zero, max) >> (sh - 3), Vector256.Clamp(Vector256.Create(_a.AsSpan(i + 8, 8)), Vector256<int>.Zero, max) >> (sh - 3));
+            }
+            for (; i < w; i++)
             {
                 int a = Math.Clamp(_a[i], 0, (1 << 27) - 1) >> (sh - 3);
                 if (depth == 8) pa[i] = (byte)a; else Put16(pa, i, a << msb);

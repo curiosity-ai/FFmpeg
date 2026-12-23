@@ -227,8 +227,8 @@ internal abstract partial class MpvDecoder : Decoder
     {
         f.SampleAspectRatio = Par.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (f.Pts, f.Duration) = (FramePts, FrameDuration);
-        if (PacketDiscarded) f.Flags |= FrameFlags.Discard;
+        (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (FramePts, FrameDuration, CurrentPacket.Position, CurrentPacket.Size);
+        f.Flags |= PacketDiscardFlag;
     }
 
     private Picture AllocDummy()
@@ -449,7 +449,6 @@ internal abstract partial class MpvDecoder : Decoder
 
     // ---------------------------------------------------------------- frames
 
-    protected override bool ReordersFrames => true;
 
     protected override void Decode(Packet packet)
     {
@@ -528,7 +527,7 @@ internal abstract partial class MpvDecoder : Decoder
         f.Ref(p.F);
         if (lastProps) (f.Pts, f.Duration) = (FramePts, FrameDuration);
         f.PktDts = CurrentPacket.Dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, f.PktDts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, f.PktDts);
         if (CodecTag is 0x564F4547 or 0x584F4547) // GEOV, GEOX
         {
             var pl = f.Planes;
@@ -549,7 +548,7 @@ internal abstract partial class MpvDecoder : Decoder
         f.Ref(NextPic.F);
         if (SkippedLastFrame) (f.Pts, f.Duration) = (_lastPts, _lastDuration);
         f.PktDts = FFConst.NoPts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, FFConst.NoPts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, FFConst.NoPts);
         Output(f);
         Unref(ref NextPic);
     }

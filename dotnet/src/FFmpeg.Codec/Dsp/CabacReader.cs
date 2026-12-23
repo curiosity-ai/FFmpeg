@@ -38,6 +38,22 @@ internal struct CabacReader
     public readonly int Position => _pos - ((Bits - BitOperations.TrailingZeroCount(_low)) >> 3);
 
     /// <summary>
+    /// Keeps the read position near <paramref name="end"/> once it is far behind that. The bytes from there on must be zero, so the decoded
+    /// bins do not change; <see cref="FetchPosition"/> keeps its parity.
+    /// </summary>
+    public void ClampOverread(int end)
+    {
+        if (_pos > end + 64) _pos -= (_pos - end - 32) & ~1;
+    }
+
+    /// <summary>Position of skip_bytes for the checked reader of HEVC, whose read pointer stops at the first fetch at or after the end.</summary>
+    public readonly int CheckedPosition(int start, int end)
+    {
+        int fetch = FetchPosition(start), stop = Math.Max(end + ((fetch ^ end) & 1), (start + 3) & ~1);
+        return Position - Math.Max(fetch - stop, 0);
+    }
+
+    /// <summary>
     /// Where the C code, which fetches two bytes at a time at even addresses, would have its read pointer. Offsets into the
     /// buffer must have the parity of the addresses in C.
     /// </summary>

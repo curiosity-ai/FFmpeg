@@ -437,7 +437,7 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         done = true;
         if (!webm && st.Par.CodecId == CodecId.Aac) return pkt.Size > 2 && (BinaryPrimitives.ReadUInt16BigEndian(pkt.Data) & 0xfff0) == 0xfff0 ? new AdtsToAscFilter(st.Par) : null;
         if (st.Par.CodecId == CodecId.Vp9) return new Vp9SuperframeFilter();
-        if (!webm && st.Par.CodecId == CodecId.Hdmv_pgs_subtitle) Log.Warn("PGS segments are not merged into frames");
+        if (!webm && st.Par.CodecId == CodecId.Hdmv_pgs_subtitle) return new PgsFrameMergeFilter();
         return null;
     }
 

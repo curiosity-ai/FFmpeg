@@ -22,6 +22,11 @@ public abstract class Parser
     public virtual void Reset() { }
     /// <summary>ff_fetch_timestamp(offset, remove, fuzzy); set by the owner. Parse may call it with an offset relative to its input.</summary>
     public Action<int, bool, bool>? FetchTimestamp { get; set; }
+    /// <summary>The parser reads (and may set) the timestamps below, which then change with every call, not with every frame.</summary>
+    public virtual bool UsesTimestamps => false;
+    /// <summary>pts and last_pts of the context; only valid if UsesTimestamps.</summary>
+    public long Pts { get; set; } = FFConst.NoPts;
+    public long LastPts { get; set; } = FFConst.NoPts;
 
     // Properties of the last returned frame.
     /// <summary>As in C, starts as I (audio and intra-only parsers never change it); set None when the type is unknown.</summary>
@@ -30,6 +35,8 @@ public abstract class Parser
     public bool? IsKey { get; protected set; }
     /// <summary>Timestamp stored in the bitstream in units of 1/sample rate or NoPts; only used for ParseMode.FullRaw (PARSER_FLAG_USE_CODEC_TS).</summary>
     public long CodecPts { get; protected set; } = FFConst.NoPts;
+    /// <summary>Set by the few parsers that assign AVCodecParserContext.pts themselves (time base of the stream); applied and cleared by the owner.</summary>
+    public long OverridePts { get; set; } = FFConst.NoPts;
     /// <summary>Samples for audio, 0 if unknown.</summary>
     public int Duration { get; protected set; }
     /// <summary>AVCodecParserContext.repeat_pict: the frame lasts 1 + RepeatPict fields (0 when the parser does not know about fields).</summary>

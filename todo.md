@@ -2,6 +2,22 @@
 
 Legend: [x] done and validated against the reference Â· [~] partial (see note) Â· [ ] not started
 
+## Definition of finished
+`dotnet/tools/coverage.sh -m` lists the components of the C build that the port lacks. At the start of wave 3: decoders 114 of 516,
+encoders 63 of 177, demuxers 106 of 374, muxers 81 of 193, filters 51 of 477 (a few are only named differently).
+Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
+measured with a ratio of at most 2.0.
+
+## Sample sweep
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 971 FATE samples with C. Last run: 752 identical, 205 with known gaps only
+(features or decoders that are not ported), 14 different: 8 involve codecs that are not ported (dts, vp6, pcm_dvd, s302m), 6 are open:
+cover_art/luckynight_cover.wv, h264/attachment631-small.mp4, mkv/h264_tta_undecodable.mkv, mov/empty_edit_5s.mp4,
+mpegts/mpegts_sdt_data_stream.ts, mpegts/pmtchange.ts.
+
+## Speed targets
+`dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
+Encoders for mpeg4, mpeg2 and dnxhd were missing. To be repeated on a quiet machine, and once without AVX-512.
+
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary
@@ -10,9 +26,8 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 
 ## Wave 1
 - [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
-  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; Monkey's Audio; FLAC chapters/cuesheet/pictures unchecked
+  - Missing: FLAC cholesky LPC, -err_detect, ID3v2 before FLAC; FLAC chapters/cuesheet/pictures unchecked
   - Truncated packets from MOV (and other demuxers using IO.ReadPacket) lack the CORRUPT flag
-  - `ffmpeg-net` exits 0 without output when every frame fails to decode; C writes headers and exits 69
 - [x] PCM and ADPCM (decode+encode), WAV/W64/RF64/AIFF/AU/CAF, raw PCM, SwResample; byte-identical, 0.3-1.6x C
   - Missing: S/PDIF and SMV in WAV, gsm parser, AIFF cover art/ID3/replaygain, AMR in CAF, g722 trellis, game ADPCM variants, pcm_dvd/bluray
   - Ported but never exercised by a real input: pcm_f16le/f24le/lxf/sga/s24daud, adpcm aica
@@ -23,7 +38,6 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
   - RDFT and DCT-II 512 are 2.4x C in microbenchmarks (unused so far; optimise before Opus/filters use them)
   - Damaged MP3/MP2 files: some damaged frames differ from C
-- [ ] `ffmpeg-net`: -ss/-t/-to (currently rejected with an error)
 - [ ] Merge Format/Mov/Mpeg4AudioConfig.cs with Codec/Aac/Mpeg4AudioConfig.cs
 - [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
   - Missing: MP4-to-Annex-B filter (H.264/HEVC from MP4 to TS fails with a clear error); LATM (LatmMuxer exists now)/DRA/multi-program TS muxing
@@ -36,9 +50,7 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [~] TIFF (decoder, no tiles/JPEG/DNG)
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
   - Missing: TIFF metadata, TIFF encoder, MJPEG rate control/trellis/slices, AVRn/SP5X/AMV
-  - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
   - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
-  - Tool/Interleaver.cs is unused: remove
 - [x] AVI (demux+mux, OpenDML); FFV1, HuffYUV/FFVHUFF, Ut Video (decode+encode); MagicYUV, Lagarith, ZMBV, ASV1/2, CineForm (decode); byte-identical, 0.8-1.7x C
   - FATE AVI stream copy: 118/129 framecrc, 115/129 remux identical. Most failures look like codecs that are not ported
     (canopus, cllc, imm6, cram, msrle, rscc): re-check when they are. qpeg/Clock.avi fails on a non-UTF-8 `strn`
@@ -51,16 +63,18 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Missing: encryption, HEIF/AVIF, IAMF, uncv, DV audio in MOV, external dref, RTP hinting, bz2 compression
   - Matroska BitDepth of MP2 differs: C's default decoder is the fixed-point one, which is not ported
   - Demuxers allocate 110-380 B per packet
-- [x] SwScale and first video/audio filters, filter graph in `ffmpeg-net`: byte-identical, mostly 0.9-1.4x C
-  - **Over the 2x limit:** upscaling to 4K without AVX-512 is 2.06x (1.4-1.9x with it). Being worked on
-  - Differences: default-flag rgb444le/rgb48le conversions, yadif yuv420p14, nv12 boxblur; volume replaygain is not supported
-  - Being ported: atempo and other audio filters, drawgrid, rotate, lut3d, curves, tile, select, setpts, split, concat ...
+- [x] SwScale: 114,652 format conversions identical, 8 differ (gbrpNle to/from gbrapNle, where C copies half of each row); upscaling to 4K 0.84x C,
+  with and without AVX-512
+- [~] Filters: first ~75 of 477, byte-identical, 0.2-1.4x C. The rest is wave 4
+  - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
+    scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
+  - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked
 
 ## Wave 2
-- [~] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
-  - **Breaks the encoder rule, user decision pending.** Packets are byte-identical to the C build with -cpuflags 0, but the C asm rounds
-    differently and the encoder amplifies it: counts and timestamps are equal, sizes and SNR are not, exactly as for C against itself.
-    Own check, 10 encodes: size differs in 0-96 % of the packets, bitrate -0.33..+0.50 %, SNR -0.31..+0.21 dB
+- [x] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
+  - Encoder packets are byte-identical to the C build with -cpuflags 0, which is the rule for this encoder (user decision, CLAUDE.md).
+    Against C with SIMD, for the port and scalar C alike (10 encodes): sizes differ in 0-96 % of the packets, bitrate -0.33..+0.50 %,
+    SNR -0.31..+0.21 dB; packet counts and timestamps are equal
   - USAC SBR/complex prediction only validated with synthetic streams; 768-sample frames not at all
   - Missing: ID3 chapters/cover art in ADTS, SKIP_SAMPLES discard on encoder input
 - [x] Ogg (demux+mux), Vorbis, Opus, AC-3/E-AC-3 decoders: SNR >= 97 dB, 0.4-1.2x C
@@ -70,7 +84,6 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - Differences on near-pure 5.1 tones (147/313 frames) are MDCT rounding only: fed with C's coefficients the packets are identical
   - Missing: Dirac/Theora headers in Ogg, S/PDIF AC-3 in WAV, ac3_fixed, eac3_core bsf
   - Re-check loewe.ts (AAC-LATM), dovi-p7.ts (HEVC)
-- [ ] `ffmpeg-net` accepts -frames:a and ignores it: implement or reject
 - [x] VP7, VP8, VP9 (profiles 0-3), VP3/Theora, lossy and animated WebP decoders; 0.8-1.6x C
   - FATE vpx.mak: VP9 224/228, VP8 19/20, VP7 1/1, Theora 3/4 identical. Not verified:
     trim-preroll and superframe-bsf (need -bsf), encparams (needs venc_data), frame-threads-qps
@@ -84,11 +97,17 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
   - Missing: MPEG-4 studio profile, ProRes parser, FLV Annex B HEVC and ADTS PCE
   - MPEG-4/H.263 decoding allocates 25-32 KB per frame
-- [ ] Autorotation from the display matrix (dv84.mov, atc-sei-reset)
 - [ ] Packet discard flag is ignored by the H.264 decoder (untested)
 - [ ] `BitReader.Skip` corrupts its state on negative counts
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
-- [ ] Subtitles, ffprobe equivalent
+- [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
+  options without an implementation are rejected
+- [~] `ffmpeg-net probe` (ffprobe, all 7 writers): some samples still differ in stream or frame details, being recounted
+- [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
+  - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
+  - Deliberate size limits on damaged DVD/DVB subtitles that C does not have
+- [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
+  - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
 
 ## Out of scope for now
-Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...), remaining codecs.
+Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...).

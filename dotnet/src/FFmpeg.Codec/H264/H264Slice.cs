@@ -262,7 +262,7 @@ internal sealed partial class H264Slice
 
     private H264Picture _cur = null!;
     private H264PicContext _ctx = null!;
-    private int _x264Build, _seiX264Build;
+    private int _x264Build;
     private bool _bugDpNnz;
     /// <summary>ref2frm of this slice.</summary>
     public readonly int[] Ref2Frm = new int[2 * 64];
@@ -277,7 +277,7 @@ internal sealed partial class H264Slice
         _sps = h.Ps.Sps!;
         _frameMbaff = h.MbAffFrame;
         _bitDepth = h.BitDepth;
-        (_x264Build, _seiX264Build, _bugDpNnz) = (h.X264Build, h.Sei.X264Build, h.BugDpNnz);
+        (_x264Build, _bugDpNnz) = (h.X264Build, h.BugDpNnz);
     }
 
     /// <summary>Allocates the row tables if they do not fit the picture size.</summary>
@@ -308,7 +308,7 @@ internal sealed partial class H264Slice
         }
         (_colFieldOff, _colParity, _colLongRef) = (s._colFieldOff, s._colParity, s._colLongRef);
         (_cur, _pps, _sps, _frameMbaff, _bitDepth) = (s._cur, s._pps, s._sps, s._frameMbaff, s._bitDepth);
-        (_x264Build, _seiX264Build, _bugDpNnz) = (s._x264Build, s._seiX264Build, s._bugDpNnz);
+        (_x264Build, _bugDpNnz) = (s._x264Build, s._bugDpNnz);
         WaitForReferences = s.WaitForReferences;
     }
 

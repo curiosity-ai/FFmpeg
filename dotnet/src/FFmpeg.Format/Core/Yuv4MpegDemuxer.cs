@@ -116,9 +116,21 @@ public sealed class Yuv4MpegDemuxer : Demuxer
     public override bool ReadPacket(Packet pkt)
     {
         long pos = IO.Position;
-        var line = ReadLine(80);
-        if (line.Length == 0 && IO.Eof) return false;
-        if (!line.StartsWith("FRAME", StringComparison.Ordinal)) throw FFmpegException.InvalidData("missing FRAME header");
+        // a line of at most 80 characters that starts with FRAME
+        bool magic = true;
+        for (int n = 0; ; n++)
+        {
+            byte c = IO.ReadByte();
+            if (IO.Eof) return false;
+            if (c == '\n')
+            {
+                magic &= n >= 5;
+                break;
+            }
+            if (n < 5) magic &= c == "FRAME"u8[n];
+            if (n == 80) throw FFmpegException.InvalidData("Header too large.");
+        }
+        if (!magic) throw FFmpegException.InvalidData("missing FRAME header");
         if (!IO.ReadPacket(pkt, _packetSize) || pkt.Size != _packetSize) return false;
         pkt.StreamIndex = 0;
         pkt.Pts = pkt.Dts = (pos - _dataOffset) / (_packetSize + 6);

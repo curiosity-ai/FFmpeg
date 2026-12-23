@@ -13,7 +13,7 @@ while IFS='|' read -r name inopts file; do
   if [ ! -s "$t/$name.ref" ]; then
     "$FFREF" -v error -nostdin -copyts -threads 1 -bitexact $inopts -i "$f" -fps_mode passthrough -enc_time_base demux -bitexact -f framecrc -y "$t/$name.ref" 2>/dev/null
   fi
-  timeout 120 dotnet "$FFNET_DLL" ${DECODER_OPTS:-} $inopts -bitexact -i "$f" -bitexact -f framecrc -y "$t/$name.$$.net" 2>"$t/$name.$$.err"
+  timeout 120 dotnet "$FFNET_DLL" -copyts ${DECODER_OPTS:-} $inopts -bitexact -i "$f" -fps_mode passthrough -enc_time_base demux -bitexact -f framecrc -y "$t/$name.$$.net" 2>"$t/$name.$$.err"
   if cmp -s "$t/$name.ref" "$t/$name.$$.net"; then pass=$((pass+1)); rm -f "$t/$name.$$.net" "$t/$name.$$.err"
   else
     failed+=("$name")

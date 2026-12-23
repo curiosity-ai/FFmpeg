@@ -276,7 +276,7 @@ internal sealed partial class Vp9Decoder : Decoder
         f.Ref(pic.Frame);
         SetTiming(f, packet);
         f.Pts = pts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(pts, packet.Dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(pts, packet.Dts);
         Output(f);
     }
 

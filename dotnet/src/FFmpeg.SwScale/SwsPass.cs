@@ -105,6 +105,7 @@ internal sealed class SwsPass : IDisposable
 
         // chroma subsampling decisions
         int chrSrcH = _s.Desc.Log2ChromaW, chrSrcV = _s.Desc.Log2ChromaH, chrDstH = _d.Desc.Log2ChromaW, chrDstV = _d.Desc.Log2ChromaH;
+        _resetErrors = (flags & SwsFlags.BitExact) != 0;
         if (_d.IsAnyRgb && (flags & SwsFlags.FullChromaInt) == 0)
         {
             if ((_dstW & 1) != 0) flags |= SwsFlags.FullChromaInt;
@@ -338,10 +339,13 @@ internal sealed class SwsPass : IDisposable
 
     private static VLines Lines(Ring r, ReadOnlySpan<int> offs, ReadOnlySpan<short> coefs) => new(r.S, r.L, offs, coefs);
 
+    /// <summary>Error diffusion carries over from frame to frame unless SWS_BITEXACT is set.</summary>
+    private readonly bool _resetErrors;
+
     private void Scale(Frame src, Frame dst)
     {
         _in.BeginFrame(src);
-        _packed?.ResetErrors();
+        if (_resetErrors) _packed?.ResetErrors();
         int lastLum = -1, lastChr = -1, ls = _vLum.Size, cs = _vChr.Size;
         bool chroma = _chromaScale && !(_packed?.LumaOnly ?? false) && !(_packed is null && _d.Desc.NbComponents < 3);
         bool dith = _s.IsN || _s.Is16;

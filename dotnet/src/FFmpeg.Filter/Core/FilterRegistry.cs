@@ -13,12 +13,36 @@ public static partial class FilterRegistry
         RegisterVideo();
         RegisterAudio();
         RegisterSources();
+        RegisterAudioEffects();
+        RegisterAudioDynamics();
+        RegisterAudioAnalysis();
+        RegisterColor();
+        RegisterFields();
+        RegisterDenoise();
+        RegisterQuality();
+        RegisterMulti();
+        RegisterTemporal();
+        RegisterTransform();
+        RegisterStylize();
+        RegisterShow();
     }
 
     static partial void RegisterBasic();
     static partial void RegisterVideo();
     static partial void RegisterAudio();
     static partial void RegisterSources();
+    static partial void RegisterAudioEffects();
+    static partial void RegisterAudioDynamics();
+    static partial void RegisterAudioAnalysis();
+    static partial void RegisterColor();
+    static partial void RegisterFields();
+    static partial void RegisterDenoise();
+    static partial void RegisterQuality();
+    static partial void RegisterMulti();
+    static partial void RegisterTemporal();
+    static partial void RegisterTransform();
+    static partial void RegisterStylize();
+    static partial void RegisterShow();
 
     private static void Add(string name, string spec, Func<Filter> create) => s_filters.Add(name, (spec, create));
     public static IEnumerable<string> Names => s_filters.Keys;
@@ -28,7 +52,7 @@ public static partial class FilterRegistry
 
     public static Filter Create(string name)
     {
-        if (!s_filters.TryGetValue(name, out var e)) throw new FFmpegException(ErrorCode.NotSupported, $"No such filter: '{name}'");
+        if (!s_filters.TryGetValue(name, out var e)) throw new FFmpegException(ErrorCode.FilterNotFound, $"No such filter: '{name}'");
         var f = e.Create();
         f.Name = name;
         f.Options = new(e.Spec + " enable");
