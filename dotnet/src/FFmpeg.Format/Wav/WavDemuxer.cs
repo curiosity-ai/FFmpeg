@@ -1,5 +1,5 @@
 // Port of libavformat/wavdec.c and w64.c (LGPL-2.1-or-later).
-// Not ported: S/PDIF payload detection, SMV video, codec probing of mislabelled s16le data, ID3 and cue chapters.
+// Not ported: S/PDIF payload detection, SMV video.
 using System.Buffers.Binary;
 using System.Text;
 using FFmpeg.Codec;
@@ -43,7 +43,10 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
     {
         _ignoreLength = Options.GetInt("ignore_length", 0) != 0;
         _maxSize = Options.GetInt("max_size", 0);
+        var id3 = w64 ? null : Id3.ReadV2(IO, Metadata);
         if (w64) ReadW64Header(); else ReadWavHeader();
+        if (id3 is not null) Id3.Apply(id3, this, NewStream);
+        if (Streams[0].Par.CodecId == CodecId.Pcm_s16le) RequestCodecProbe(Streams[0], 51); // handle_stream_probing: at most 32 packets
         RiffTags.ToGeneric(Metadata, s_wavConv);
         RiffTags.ToGeneric(Metadata, RiffTags.InfoConv);
         if (_maxSize <= 0)
@@ -147,7 +150,24 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
             else if (tag == Bytes.Tag("LIST") || tag == Bytes.Tag("list"))
             {
                 if (size < 4) throw FFmpegException.InvalidData("too short LIST tag");
-                if (io.ReadU32LE() == Bytes.Tag("INFO")) RiffReader.ReadInfo(io, Metadata, size - 4);
+                uint list = io.ReadU32LE();
+                if (list == Bytes.Tag("INFO")) RiffReader.ReadInfo(io, Metadata, size - 4);
+                else if (list == Bytes.Tag("adtl") && Chapters.Count > 0) ReadLabels(next);
+            }
+            else if (tag == Bytes.Tag("ID3 ") || tag == Bytes.Tag("id3 ")) Id3.Apply(Id3.ReadV2(io, Metadata), this, NewStream);
+            else if (tag == Bytes.Tag("cue ") && size >= 4 && gotFmt && par.SampleRate > 0)
+            {
+                uint n = io.ReadU32LE();
+                for (uint i = 0; i < n && size >= n * 24L + 4; i++)
+                {
+                    int id = (int)io.ReadU32LE();
+                    if (io.Eof) throw FFmpegException.InvalidData("truncated cue chunk");
+                    io.Skip(16);
+                    uint offset = io.ReadU32LE();
+                    var c = Chapters.Find(x => x.Id == id);
+                    if (c is null) Chapters.Add(c = new() { Id = id });
+                    (c.TimeBase, c.Start, c.End) = (new(1, par.SampleRate), offset, FFConst.NoPts);
+                }
             }
             if (stop) break;
             // seek to next tag unless we know that we'll run into EOF
@@ -181,7 +201,21 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         else if (par.CodecId == CodecId.Adpcm_ms && ch > 2 && par.BlockAlign < int.MaxValue / ch) par.BlockAlign *= ch;
     }
 
-    private static long SatAdd(long a, long b) => a > long.MaxValue - b ? long.MaxValue : a + b;
+    /// <summary>LIST adtl: chapter titles.</summary>
+    private void ReadLabels(long end)
+    {
+        while (IO.Position < end && !IO.Eof)
+        {
+            if (IO.ReadU32LE() != Bytes.Tag("labl")) break;
+            uint size = IO.ReadU32LE();
+            if (size < 5) break;
+            int id = (int)IO.ReadU32LE();
+            long next = IO.Position + size - 4;
+            var b = RiffReader.ReadExtraData(IO, (int)Math.Min(size - 4, 511));
+            IO.Seek(next + (next & 1));
+            if (Chapters.Find(x => x.Id == id) is { } c) c.Metadata["title"] = RiffReader.CString(b);
+        }
+    }
 
     private void ReadXma2(MediaStream st, long size)
     {

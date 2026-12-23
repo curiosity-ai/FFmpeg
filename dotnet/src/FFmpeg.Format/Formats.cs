@@ -8,7 +8,8 @@ namespace FFmpeg.Format;
 public enum ParseMode { None, Full, Headers, Timestamps, FullOnce, FullRaw }
 
 [Flags]
-public enum Disposition { None = 0, Default = 1, Dub = 2, Original = 4, Comment = 8, Lyrics = 16, Karaoke = 32, Forced = 64, HearingImpaired = 128, VisualImpaired = 256, CleanEffects = 512, AttachedPic = 1024 }
+public enum Disposition { None = 0, Default = 1, Dub = 2, Original = 4, Comment = 8, Lyrics = 16, Karaoke = 32, Forced = 64, HearingImpaired = 128, VisualImpaired = 256, CleanEffects = 512, AttachedPic = 1024,
+    TimedThumbnails = 2048, NonDiegetic = 4096, Captions = 0x10000, Descriptions = 0x20000, Metadata = 0x40000, Dependent = 0x80000, StillImage = 0x100000, Multilayer = 0x200000 }
 
 /// <summary>AVStream.</summary>
 public sealed class MediaStream(int index)
@@ -25,15 +26,47 @@ public sealed class MediaStream(int index)
     public ParseMode NeedParsing;
     /// <summary>Demuxer private data.</summary>
     public object? Tag;
-    /// <summary>Generic layer private state (DemuxPipeline.cs).</summary>
-    internal StreamState? State;
+    /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
+    public bool Discard;
+    /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
+    public int PtsWrapBits = 33;
+    /// <summary>AVStream.attached_pic: queued by the generic layer after opening and after each seek.</summary>
+    public Packet? AttachedPic;
+    /// <summary>Generic layer state (DemuxPipeline.cs).</summary>
+    internal StreamState State = new();
+    /// <summary>AVIndexEntry list used for seeking.</summary>
+    public StreamIndex PacketIndex => State.Index;
 
-    /// <summary>avpriv_set_pts_info.</summary>
-    public void SetTimeBase(long num, long den) => TimeBase = Rational.Reduce(num, den);
+    /// <summary>avpriv_set_pts_info. Pass the number of significant timestamp bits when it is not 64.</summary>
+    public void SetTimeBase(long num, long den, int wrapBits = 64) => (TimeBase, PtsWrapBits) = (Rational.Reduce(num, den), wrapBits);
 }
 
 [Flags]
-public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8 }
+public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8, Preroll = 16 }
+
+/// <summary>AVFMT_* input flags and AVFMTCTX_NOHEADER, with the C meaning.</summary>
+[Flags]
+public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64, TsDiscont = 128, SeekToPts = 256, ShowIds = 512 }
+
+/// <summary>AVChapter.</summary>
+public sealed class Chapter
+{
+    public long Id, Start, End = FFConst.NoPts;
+    public Rational TimeBase;
+    public Dictionary<string, string> Metadata = [];
+}
+
+/// <summary>AVProgram.</summary>
+public sealed class MediaProgram(int id)
+{
+    public int Id { get; } = id;
+    public List<int> StreamIndexes { get; } = [];
+    public Dictionary<string, string> Metadata = [];
+    public int PmtPid, PcrPid, PmtVersion = -1;
+    public long StartTime = FFConst.NoPts, EndTime = FFConst.NoPts;
+    internal long WrapReference = FFConst.NoPts;
+    internal int WrapBehavior;
+}
 
 /// <summary>AVInputFormat instance. Implementations add streams in ReadHeader (or later) and fill packets in ReadPacket.</summary>
 public abstract partial class Demuxer : IDisposable
@@ -43,6 +76,12 @@ public abstract partial class Demuxer : IDisposable
     public CodecOptions Options { get; internal set; } = [];
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
+    public List<Chapter> Chapters { get; } = [];
+    public List<MediaProgram> Programs { get; } = [];
+    /// <summary>Short names of the format (AVInputFormat.name); set by the registry.</summary>
+    public string Name { get; internal set; } = "";
+    /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
+    public virtual DemuxerFlags Flags => DemuxerFlags.None;
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
     public long StartTime = FFConst.NoPts, Duration = FFConst.NoPts;
     public long BitRate;
@@ -58,7 +97,10 @@ public abstract partial class Demuxer : IDisposable
     public abstract void ReadHeader();
     /// <summary>Fills an empty packet (timestamps in the stream's TimeBase); false at end of file.</summary>
     public abstract bool ReadPacket(Packet pkt);
-    /// <summary>Seeks to ts in the time base of the stream; false if unsupported.</summary>
+    /// <summary>
+    /// read_seek: seeks to ts in the time base of the stream; false if unsupported or failed. Applications call SeekFile, which also
+    /// flushes the generic layer and falls back to the binary or generic index search.
+    /// </summary>
     public virtual bool Seek(int streamIndex, long ts, SeekFlags flags) => false;
     public virtual void Dispose() => IO.Dispose();
 }
@@ -91,6 +133,8 @@ public abstract class Muxer : IDisposable
     }
 
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
+    /// <summary>AVFMT_TS_NONSTRICT: equal decoding times of consecutive packets are allowed.</summary>
+    public virtual bool TsNonStrict => false;
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
     public abstract void WritePacket(Packet pkt);
@@ -128,8 +172,9 @@ public static class FormatRegistry
         {
             info ??= Probe(io, url) ?? throw FFmpegException.InvalidData($"{url}: Invalid data found when processing input");
             var d = info.Create();
-            (d.IO, d.Url, d.Options) = (io, url, options ?? []);
+            (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
             d.ReadHeader();
+            d.HeaderDone();
             d.FindStreamInfo();
             return d;
         }
@@ -142,6 +187,19 @@ public static class FormatRegistry
 
     /// <summary>av_probe_input_format3 with growing buffers.</summary>
     public static DemuxerInfo? Probe(IOReader io, string url)
+    {
+        long start = io.Position, payload = Id3.SkipV2(io);
+        try
+        {
+            return ProbePayload(io, url);
+        }
+        finally
+        {
+            if (payload != start) io.Seek(start);
+        }
+    }
+
+    private static DemuxerInfo? ProbePayload(IOReader io, string url)
     {
         for (int size = 2048; ; size *= 2)
         {
@@ -158,6 +216,19 @@ public static class FormatRegistry
             if (bestScore > (last ? 0 : 25)) return best;
             if (last) return null;
         }
+    }
+
+    /// <summary>av_probe_input_format3 on stream payload (no file name).</summary>
+    internal static (DemuxerInfo?, int Score) ProbeData(ReadOnlySpan<byte> data)
+    {
+        DemuxerInfo? best = null;
+        int bestScore = 0;
+        foreach (var d in s_demuxers)
+        {
+            int score = d.Probe?.Invoke(data) ?? 0;
+            if (score > bestScore) (best, bestScore) = (d, score);
+        }
+        return (best, bestScore);
     }
 
     public static Muxer CreateMuxer(string url, string? format = null, CodecOptions? options = null)

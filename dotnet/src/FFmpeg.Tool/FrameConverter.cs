@@ -41,6 +41,8 @@ internal sealed class FrameConverter : IDisposable
             p.CodecType = MediaType.Audio;
             var c = new FrameConverter(p) { _audio = AudioAdapter.Create(o, enc, f, p) };
             p.BitsPerRawSample = c._audio.IsPassThrough(f) ? Math.Min((decoder ?? st.Par).BitsPerRawSample, p.SampleFormat.BytesPerSample * 8) : 0;
+            // encoders without AV_CODEC_CAP_VARIABLE_FRAME_SIZE get the size of the first frame unless -frame_size is given
+            if (enc.FrameSizeFromInput) p.FrameSize = o.OutputOptions.GetInt("frame_size", f.SampleCount);
             return c;
         }
         return new(p);

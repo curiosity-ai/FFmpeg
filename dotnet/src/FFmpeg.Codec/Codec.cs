@@ -32,6 +32,12 @@ public abstract class Decoder : IDisposable
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
 
+    /// <summary>
+    /// avpriv_h264_has_num_reorder_frames: num_reorder_frames of the active H.264 SPS, or -1 when the stream does not signal it.
+    /// Lets avformat_find_stream_info trust Par.VideoDelay without decoding more frames.
+    /// </summary>
+    public virtual int NumReorderFrames => -1;
+
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);
     /// <summary>End of stream: output all delayed frames.</summary>
@@ -39,11 +45,18 @@ public abstract class Decoder : IDisposable
     /// <summary>Called on seek; must drop all inter-frame state.</summary>
     protected virtual void ResetState() { }
 
-    public void Send(Packet packet) => Decode(packet);
+    public void Send(Packet packet)
+    {
+        _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
+        _discard = (packet.Flags & PacketFlags.Discard) != 0;
+        Decode(packet);
+    }
     public void SendEof() => Drain();
     public void Flush()
     {
         while (_ready.TryDequeue(out var f)) Recycle(f);
+        _skipSamples = 0;
+        _skipData = null;
         ResetState();
     }
 
@@ -65,7 +78,65 @@ public abstract class Decoder : IDisposable
     }
 
     /// <summary>Queues a frame obtained from NewFrame; ownership moves to the queue.</summary>
-    protected void Output(Frame frame) => _ready.Enqueue(frame);
+    protected void Output(Frame frame)
+    {
+        if (Par.CodecType == MediaType.Audio && (_skipSamples > 0 || _discard || _skipData is not null) && !DiscardSamples(frame))
+        {
+            Recycle(frame);
+            return;
+        }
+        _ready.Enqueue(frame);
+    }
+
+    private byte[]? _skipData;
+    private int _skipSamples;
+    private bool _discard;
+
+    /// <summary>discard_samples of decode.c: applies encoder delay and padding; false when nothing remains of the frame.</summary>
+    private bool DiscardSamples(Frame f)
+    {
+        uint padding = 0;
+        int total = f.SampleCount;
+        if (_skipData is { Length: >= 10 } d)
+        {
+            int skip = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(d);
+            int rate = Par.SampleRate > 0 ? Par.SampleRate : f.SampleRate;
+            if (skip != 0) _skipSamples = (int)MathUtil.Rescale(skip, f.SampleRate, rate);
+            _skipSamples = Math.Max(0, _skipSamples);
+            padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
+        }
+        if (_discard)
+        {
+            _skipSamples = Math.Max(0, _skipSamples - total);
+            return false;
+        }
+        bool timed = PacketTimeBase.Num != 0 && f.SampleRate > 0;
+        if (_skipSamples > 0)
+        {
+            if (total <= _skipSamples)
+            {
+                _skipSamples -= total;
+                return false;
+            }
+            int bytes = _skipSamples * f.SampleFormat.BytesPerSample * (f.SampleFormat.IsPlanar ? 1 : f.ChannelLayout.Channels);
+            foreach (ref var p in f.Planes) p.Offset += bytes;
+            if (timed)
+            {
+                long diff = MathUtil.RescaleQ(_skipSamples, new(1, f.SampleRate), PacketTimeBase);
+                if (f.Pts != FFConst.NoPts) f.Pts += diff;
+                if (f.PktDts != FFConst.NoPts) f.PktDts += diff;
+                if (f.BestEffortTimestamp != FFConst.NoPts) f.BestEffortTimestamp += diff;
+                if (f.Duration >= diff) f.Duration -= diff;
+            }
+            f.SampleCount -= _skipSamples;
+            _skipSamples = 0;
+        }
+        if (padding == 0 || padding > total) return true;
+        if (padding >= f.SampleCount) return false;
+        f.SampleCount -= (int)padding;
+        if (timed) f.Duration = MathUtil.RescaleQ(f.SampleCount, new(1, f.SampleRate), PacketTimeBase);
+        return true;
+    }
 
     /// <summary>Copies timing from the packet for codecs without reordering (Pts, PktDts, Duration, BestEffortTimestamp).</summary>
     protected static void SetTiming(Frame f, Packet p)
@@ -139,7 +210,11 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
 /// <param name="SampleRates">Supported sample rates in C order; null = any.</param>
 /// <param name="ChannelLayouts">Supported channel layouts in C order; null = any.</param>
 public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, Rational, CodecOptions, Encoder> Create,
-    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null, int[]? SampleRates = null, ChannelLayout[]? ChannelLayouts = null);
+    PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null, int[]? SampleRates = null, ChannelLayout[]? ChannelLayouts = null)
+{
+    /// <summary>Audio encoders whose block size defaults to the first input frame's size (they honour Par.FrameSize on creation).</summary>
+    public bool FrameSizeFromInput { get; init; }
+}
 
 /// <summary>Codec lookup. Each codec family adds itself in its own Register method, called from <see cref="Registration"/>.</summary>
 public static class CodecRegistry

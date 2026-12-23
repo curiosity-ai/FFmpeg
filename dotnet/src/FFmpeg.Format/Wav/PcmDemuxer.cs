@@ -8,10 +8,6 @@ namespace FFmpeg.Format.Wav;
 /// <summary>Shared behaviour of the single stream, constant bit rate demuxers (WAV, AIFF, AU, CAF, raw PCM).</summary>
 public abstract class PcmDemuxerBase : Demuxer
 {
-    private bool? _stamp;
-    private long _next;
-    /// <summary>File offset of the first sample byte (FFFormatContext.data_offset).</summary>
-    protected long DataOffset { get; set; }
 
     /// <summary>ff_pcm_default_packet_size; -1 when block_align is not known.</summary>
     protected static int DefaultPacketSize(CodecParameters par)
@@ -32,31 +28,8 @@ public abstract class PcmDemuxerBase : Demuxer
         if (!IO.ReadPacket(pkt, size)) return false;
         if (pkt.Size < size && !allowPartial) pkt.Flags |= PacketFlags.Corrupt;
         pkt.StreamIndex = 0;
-        Stamp(pkt);
         return true;
     }
-
-    /// <summary>
-    /// The timestamps compute_pkt_fields derives for streams without parser: counted from 0 with the duration implied by the packet size.
-    /// </summary>
-    protected void Stamp(Packet pkt)
-    {
-        var st = Streams[0];
-        _stamp ??= st.NeedParsing == ParseMode.None || ParserRegistry.Create(st.Par.CodecId) is null;
-        if (_stamp == false) return;
-        if (pkt.Duration == 0)
-        {
-            int n = AudioUtil.FrameDuration(st.Par, pkt.Size);
-            if (n > 0) pkt.Duration = st.TimeBase == new Rational(1, st.Par.SampleRate) ? n : MathUtil.RescaleRnd(n, st.TimeBase.Den, (long)st.TimeBase.Num * st.Par.SampleRate, Rounding.Down);
-        }
-        pkt.Flags |= PacketFlags.Key;
-        if (pkt.Duration <= 0) return;
-        pkt.Pts = pkt.Dts = _next;
-        _next += pkt.Duration;
-    }
-
-    /// <summary>Resets the running timestamp after a seek (cur_dts).</summary>
-    protected void SetPosition(long ts) => _next = ts;
 
     /// <summary>ff_pcm_read_seek.</summary>
     public override bool Seek(int streamIndex, long ts, SeekFlags flags)
@@ -69,7 +42,7 @@ public abstract class PcmDemuxerBase : Demuxer
         long pos = MathUtil.RescaleRnd(ts * rate, st.TimeBase.Num, st.TimeBase.Den * (long)ba, (flags & SeekFlags.Backward) != 0 ? Rounding.Down : Rounding.Up);
         if (pos > (long.MaxValue - Math.Max(DataOffset, 0)) / ba) return false;
         pos *= ba;
-        SetPosition(MathUtil.Rescale(pos, st.TimeBase.Den, rate * st.TimeBase.Num));
+        UpdateCurDts(st, MathUtil.Rescale(pos, st.TimeBase.Den, rate * st.TimeBase.Num));
         IO.Seek(pos + DataOffset);
         return true;
     }
