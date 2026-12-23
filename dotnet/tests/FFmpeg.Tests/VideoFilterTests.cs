@@ -13,8 +13,8 @@ public class VideoFilterTests
     private const string Source = "testsrc2=s=160x120:r=10:d=1.2,format=yuv420p,";
 
     /// <summary>One picture in gbrpf32le and grayf32le ("flt " and "gfl ").</summary>
-    private static string Float => Media("filter_float.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt gbrpf32le");
-    private static string GrayFloat => Media("filter_gfloat.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt grayf32le");
+    private static string Float => Reference.Media("filter_float.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt gbrpf32le");
+    private static string GrayFloat => Reference.Media("filter_gfloat.pfm", "-f lavfi -i testsrc2=s=83x46:d=0.04,format=gbrp,scale=flags=accurate_rnd+bitexact -frames:v 1 -pix_fmt grayf32le");
 
     /// <summary>Filters that make new frames lose the time base of the demuxer.</summary>
     private static string Encode(string l) => (l[0] == '-' ? l : "-vf " + l) + " -enc_time_base filter";
