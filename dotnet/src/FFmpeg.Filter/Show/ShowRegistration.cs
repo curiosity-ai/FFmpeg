@@ -11,5 +11,10 @@ public static partial class FilterRegistry
         Add("ahistogram", static () => new AudioHistogramFilter());
         Add("avectorscope", static () => new VectorScopeFilter());
         Add("showvolume", static () => new ShowVolumeFilter());
+        Add("showwaves", static () => new ShowWavesFilter());
+        Add("showwavespic", static () => new ShowWavesPictureFilter());
+        Add("showfreqs", static () => new ShowFreqsFilter());
+        Add("showspatial", static () => new ShowSpatialFilter());
+        Add("avsynctest", static () => new SyncTestSource());
     }
 }
