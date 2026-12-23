@@ -173,6 +173,10 @@ internal sealed class Vp56Decoder : Decoder
         {
             DecodeFrame(packet);
         }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            throw FFmpegException.InvalidData("damaged frame"); // vectors that make C read or write outside of the frame
+        }
         finally
         {
             (Par.Width, Par.Height) = (_avctx.Width, _avctx.Height);

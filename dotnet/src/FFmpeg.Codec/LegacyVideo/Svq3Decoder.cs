@@ -231,6 +231,18 @@ internal sealed class Svq3Decoder : Decoder
 
     protected override void Decode(Packet packet)
     {
+        try
+        {
+            DecodeFrame(packet);
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            throw FFmpegException.InvalidData("damaged frame"); // C ignores invalid 4x4 prediction modes and then reads outside of the frame
+        }
+    }
+
+    private void DecodeFrame(Packet packet)
+    {
         if (packet.Size == 0)
         {
             Drain();
