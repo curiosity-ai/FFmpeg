@@ -1,4 +1,4 @@
-// Shared 8x8 float transposition for the audio DSP code.
+// Shared 8x8 transposition of 32 bit samples (float or int) for the audio DSP code.
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -8,7 +8,7 @@ namespace FFmpeg.Util.Tx;
 public static class FloatTranspose
 {
     /// <summary>dst[j * dstStride + i] = src[i * srcStride + j] for i, j in 0..7.</summary>
-    public static void Block8x8(ReadOnlySpan<float> src, int srcStride, Span<float> dst, int dstStride)
+    public static void Block8x8<T>(ReadOnlySpan<T> src, int srcStride, Span<T> dst, int dstStride) where T : struct
     {
         if (!Avx.IsSupported)
         {
@@ -45,7 +45,7 @@ public static class FloatTranspose
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<float> Load(ReadOnlySpan<float> s, int i) => Vector256.Create(s.Slice(i, 8));
+    private static Vector256<float> Load<T>(ReadOnlySpan<T> s, int i) where T : struct => Vector256.Create(s.Slice(i, 8)).AsSingle();
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store(Vector256<float> v, Span<float> d, int i) => v.CopyTo(d.Slice(i, 8));
+    private static void Store<T>(Vector256<float> v, Span<T> d, int i) where T : struct => v.As<float, T>().CopyTo(d.Slice(i, 8));
 }

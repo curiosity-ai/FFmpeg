@@ -6,12 +6,16 @@ namespace FFmpeg.Codec.MpegAudio;
 
 internal sealed class MpegAudioDecoder : Decoder
 {
-    private readonly MpaDecoder _s = new();
+    private readonly MpaDecoder _s;
+    private readonly bool _fixed;
 
-    public MpegAudioDecoder(CodecParameters par, CodecOptions options) : base(par, options)
+    /// <param name="fixedPoint">mp1 and mp2, the default decoders of layers I and II: 16 bit output.</param>
+    public MpegAudioDecoder(CodecParameters par, CodecOptions options, bool fixedPoint = false) : base(par, options)
     {
+        _fixed = fixedPoint;
+        _s = new MpaDecoder(fixedPoint);
         _s.AduMode = par.CodecId == CodecId.Mp3adu;
-        Par.SampleFormat = SampleFormat.FltP;
+        Par.SampleFormat = fixedPoint ? SampleFormat.S16P : SampleFormat.FltP;
     }
 
     protected override void ResetState() => _s.Flush();
@@ -104,8 +108,27 @@ internal sealed class MpegAudioDecoder : Decoder
         int slots = _s.DecodeSubbands(data, size);
         if (slots < 0) return false;
         int samples = _s.Hdr.Samples;
-        frame.AllocAudio(SampleFormat.FltP, Par.ChannelLayout, samples, Par.SampleRate);
-        for (int ch = 0; ch < _s.Hdr.Channels; ch++) _s.Synthesize(ch, slots, frame.AudioData(ch));
+        frame.AllocAudio(Par.SampleFormat, Par.ChannelLayout, samples, Par.SampleRate);
+        for (int ch = 0; ch < _s.Hdr.Channels; ch++)
+        {
+            var dst = frame.AudioData(ch);
+            if (!_fixed) _s.Synthesize(ch, slots, dst);
+            else if (_s.Hdr.Layer != 3) _s.SynthesizeFixed(ch, slots, dst);
+            else Layer3To16(ch, slots, dst);
+        }
         return true;
+    }
+
+    /// <summary>
+    /// Layer III in a stream that is declared as layer I or II (the parser normally changes the codec to mp3, which has a float decoder).
+    /// The fixed-point layer III decoder is not ported: this rounds the float result, so it differs from C by about one unit of 16 bits.
+    /// </summary>
+    private void Layer3To16(int ch, int slots, Span<byte> dst)
+    {
+        var bytes = System.Buffers.ArrayPool<byte>.Shared.Rent(slots * 128);
+        _s.Synthesize(ch, slots, bytes);
+        for (int i = 0; i < slots * 32; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(dst[(2 * i)..], (short)Math.Clamp(MathF.Round(BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(4 * i)) * 32768), -32768, 32767));
+        System.Buffers.ArrayPool<byte>.Shared.Return(bytes);
     }
 }

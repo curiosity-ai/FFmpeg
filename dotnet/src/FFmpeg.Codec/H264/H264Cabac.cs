@@ -630,7 +630,7 @@ internal sealed partial class H264Slice
     private void FixNnz444(int mbType)
     {
         var c = _nnzCache;
-        bool old = _h.Sei.X264Build < 151u, intra = (mbType & Mb.Intra) != 0;
+        bool old = (uint)_h.X264Build < 151u, intra = (mbType & Mb.Intra) != 0;
         for (int i = 0; i < 2; i++)
         {
             int t = i == 0 ? _leftType0 : _leftType1, p = 3 + 8 + 16 * i;

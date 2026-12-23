@@ -61,6 +61,8 @@ dotnet test --project tests/FFmpeg.Tests -c Release -- --filter-class "*FlacTest
 tools/compare.sh FILE [-c copy] -f framecrc      # same command through C and C#, diffed
 tools/bench.sh FILE v|a                          # CPU time ratio, port / C
 tools/bench-cmd.sh -i IN [options] OUT          # same, for a whole command line (warmed up)
+tools/perf-report.sh [regex]                     # all speed targets as a table, exit 1 if any ratio > 2.0
+tools/coverage.sh -m [decoders|filters|...]      # components of the C build the port lacks
 tools/fate-get.sh h264-conformance/aud_mw_e.264  # fetch a FATE sample  (-l DIR/ lists)
 ```
 

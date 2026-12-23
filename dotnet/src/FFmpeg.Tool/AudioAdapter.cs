@@ -103,7 +103,7 @@ internal sealed class AudioAdapter(SampleFormat format, int rate, ChannelLayout 
         var downmix = DownmixInfo.From(f.SideData);
         if (_filter is null || _from != from || _downmix != downmix)
         {
-            SendEof(output); // parameters changed: the C tool drains the old graph and configures a new one
+            _filter?.Dispose(); // parameters changed: the C tool configures a new graph; samples that the old one still holds are lost
             _filter = IsPassThrough(f) ? null : new(new(f.ChannelLayout, f.SampleFormat, f.SampleRate, layout, format, rate, WithDownmix(downmix)), _free);
             (_from, _downmix) = (from, downmix);
             if (_filter is null) { Send(f, output); return; }

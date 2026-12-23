@@ -8,6 +8,10 @@ encoders 63 of 177, demuxers 106 of 374, muxers 81 of 193, filters 51 of 477 (a 
 Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
 measured with a ratio of at most 2.0.
 
+## Speed targets
+`dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every measurable row at most 1.7x C.
+Encoders for mpeg4, mpeg2 and dnxhd are missing. To be repeated on a quiet machine, and once without AVX-512.
+
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary

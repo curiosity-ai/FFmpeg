@@ -229,7 +229,9 @@ public sealed class Frame : IDisposable
     /// <summary>av_frame_unref: releases buffers and resets every field to its default.</summary>
     public void Unref()
     {
-        for (int i = 0; i < PlaneCount; i++) _planes[i].Buffer?.Release();
+        // Last plane first: the pool is a stack, so the next frame of this size gets the same arrays for the same planes as in C (parts of
+        // damaged pictures that no slice covers show the old content).
+        for (int i = PlaneCount; --i >= 0;) _planes[i].Buffer?.Release();
         Array.Clear(_planes);
         PlaneCount = 0;
         Width = Height = 0;

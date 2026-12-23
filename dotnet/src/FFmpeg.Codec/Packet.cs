@@ -14,6 +14,9 @@ public enum PacketFlags { None = 0, Key = 1, Corrupt = 2, Discard = 4, Trusted =
 public sealed class Packet : IDisposable
 {
     private RefBuffer? _buf;
+    // released objects of this packet, reused by the next one it holds
+    private RefBuffer? _dead;
+    private List<SideData>? _deadSideData;
     private int _offset;
 
     public int Size { get; private set; }
@@ -38,8 +41,8 @@ public sealed class Packet : IDisposable
     /// <summary>av_new_packet: pooled, payload uninitialised, padding zeroed. Properties are kept.</summary>
     public Span<byte> Alloc(int size)
     {
-        _buf?.Release();
-        _buf = RefBuffer.Rent(checked(size + FFConst.InputPadding));
+        ReleaseBuffer();
+        _buf = RefBuffer.Rent(checked(size + FFConst.InputPadding), ref _dead);
         _offset = 0;
         Size = size;
         _buf.Span.Slice(size, FFConst.InputPadding).Clear();
@@ -77,7 +80,8 @@ public sealed class Packet : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)offset, (uint)src.Size);
         var b = src._buf?.AddRef();
-        _buf?.Release();
+        ReleaseBuffer();
+        if (src._dead is null) (src._dead, _dead) = (_dead, null);
         (_buf, _offset, Size) = (b, src._offset + offset, src.Size - offset);
     }
 
@@ -86,10 +90,12 @@ public sealed class Packet : IDisposable
         Unref();
         (_buf, _offset, Size) = (src._buf, src._offset, src.Size);
         src._buf = null;
+        if (src._dead is null) (src._dead, _dead) = (_dead, null); // the source will be filled again
         (WrappedFrame, src.WrappedFrame) = (src.WrappedFrame, WrappedFrame);
         (Pts, Dts, Duration, Position, StreamIndex, Flags, TimeBase, SideData) =
             (src.Pts, src.Dts, src.Duration, src.Position, src.StreamIndex, src.Flags, src.TimeBase, src.SideData);
         src.SideData = null;
+        if (src._deadSideData is null) (src._deadSideData, _deadSideData) = (_deadSideData, null);
         src.Unref();
     }
 
@@ -116,15 +122,31 @@ public sealed class Packet : IDisposable
     /// <summary>av_packet_new_side_data with replacement: one entry per type, like av_packet_side_data_add.</summary>
     public void SetSideData(int type, byte[] data)
     {
-        SideData ??= [];
-        int i = SideData.FindIndex(s => s.Type == type);
-        if (i >= 0) SideData[i] = new(type, data); else SideData.Add(new(type, data));
+        SetSideData(new SideData(type, data));
+    }
+
+    /// <summary>Same with an object that may be shared by many packets.</summary>
+    public void SetSideData(SideData item)
+    {
+        if (SideData is null) (SideData, _deadSideData) = (_deadSideData ?? [], null);
+        for (int i = 0; i < SideData.Count; i++)
+            if (SideData[i].Type == item.Type)
+            {
+                SideData[i] = item;
+                return;
+            }
+        SideData.Add(item);
+    }
+
+    private void ReleaseBuffer()
+    {
+        if (_buf is { } b && b.ReleaseLast()) _dead = b;
+        _buf = null;
     }
 
     public void Unref()
     {
-        _buf?.Release();
-        _buf = null;
+        ReleaseBuffer();
         WrappedFrame?.Unref();
         _offset = Size = 0;
         Pts = Dts = FFConst.NoPts;
@@ -133,7 +155,11 @@ public sealed class Packet : IDisposable
         StreamIndex = 0;
         Flags = PacketFlags.None;
         TimeBase = new(0, 1);
-        SideData = null;
+        if (SideData is { } l)
+        {
+            l.Clear();
+            (_deadSideData, SideData) = (l, null);
+        }
     }
 
     public void Dispose() => Unref();
