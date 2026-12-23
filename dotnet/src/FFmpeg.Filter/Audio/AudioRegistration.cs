@@ -22,6 +22,11 @@ public static partial class FilterRegistry
     {
         Add("afftdn", static () => new FftDenoiseFilter());
         Add("anlmdn", static () => new NlmDenoiseFilter());
+        Add("dialoguenhance", static () => new DialogueEnhanceFilter());
+        Add("adrc", static () => new AdrcFilter());
+        Add("apsyclip", static () => new PsyClipFilter());
+        Add("aspectralstats", static () => new SpectralStatsFilter());
+        Add("afftfilt", static () => new FftFilterFilter());
         Add("amultiply", static () => new MultiplyFilter());
         Add("acrossover", static () => new CrossoverFilter());
         Add("acrossfade", static () => new CrossFadeFilter());
