@@ -71,6 +71,8 @@ public static partial class FilterRegistry
         Add("silencedetect", static () => new SilenceDetectFilter());
         Add("silenceremove", static () => new SilenceRemoveFilter());
         Add("volumedetect", static () => new VolumeDetectFilter());
+        Add("ebur128", static () => new Ebur128Filter());
+        Add("replaygain", static () => new ReplayGainFilter());
         Add("astats", static () => new StatsFilter());
     }
 }
