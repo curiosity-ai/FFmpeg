@@ -46,7 +46,7 @@ public enum SeekFlags { None = 0, Backward = 1, Byte = 2, Any = 4, Frame = 8, Pr
 
 /// <summary>AVFMT_* input flags and AVFMTCTX_NOHEADER, with the C meaning.</summary>
 [Flags]
-public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64 }
+public enum DemuxerFlags { None = 0, NoTimestamps = 1, GenericIndex = 2, NoBinSearch = 4, NoGenSearch = 8, NoByteSeek = 16, NoHeader = 32, PreferCodecFrameRate = 64, TsDiscont = 128, SeekToPts = 256, ShowIds = 512 }
 
 /// <summary>AVChapter.</summary>
 public sealed class Chapter
@@ -134,6 +134,10 @@ public abstract class Muxer : IDisposable
         return st;
     }
 
+    /// <summary>AVFMT_TS_NONSTRICT: equal decoding times of consecutive packets are allowed.</summary>
+    public virtual bool TsNonStrict => false;
+    /// <summary>AVFMT_TS_NEGATIVE: when false, the caller shifts all streams so that the first decoding time is not negative.</summary>
+    public virtual bool TsNegative => true;
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
@@ -190,6 +194,19 @@ public static class FormatRegistry
     /// <summary>av_probe_input_format3 with growing buffers.</summary>
     public static DemuxerInfo? Probe(IOReader io, string url)
     {
+        long start = io.Position, payload = Id3.SkipV2(io);
+        try
+        {
+            return ProbePayload(io, url);
+        }
+        finally
+        {
+            if (payload != start) io.Seek(start);
+        }
+    }
+
+    private static DemuxerInfo? ProbePayload(IOReader io, string url)
+    {
         for (int size = 2048; ; size *= 2)
         {
             var data = io.Peek(size);
@@ -199,7 +216,7 @@ public static class FormatRegistry
             foreach (var d in s_demuxers)
             {
                 int score = d.Probe?.Invoke(data) ?? 0;
-                if (d.MatchesExtension(url)) score = d.Probe is null ? Math.Max(score, 50) : score > 0 ? Math.Max(score, data.Length >= 2048 ? 1 : 25) : score;
+                if (d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
             }
             if (bestScore > (last ? 0 : 25)) return best;

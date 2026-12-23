@@ -1,0 +1,23 @@
+using FFmpeg.Codec.MpegAudio;
+
+namespace FFmpeg.Codec;
+
+internal static partial class Registration
+{
+    static partial void RegisterMpegAudio()
+    {
+        CodecRegistry.Add(new DecoderInfo("mp1float", CodecId.Mp1, static (p, o) => new MpegAudioDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("mp2float", CodecId.Mp2, static (p, o) => new MpegAudioDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("mp3float", CodecId.Mp3, static (p, o) => new MpegAudioDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("mp3adufloat", CodecId.Mp3adu, static (p, o) => new MpegAudioDecoder(p, o)));
+    }
+
+    static partial void ParseMpegAudio()
+    {
+        foreach (var id in (ReadOnlySpan<CodecId>)[CodecId.Mp1, CodecId.Mp2, CodecId.Mp3, CodecId.Mp3adu])
+        {
+            var captured = id;
+            ParserRegistry.Add(id, () => new MpegAudioParser(captured));
+        }
+    }
+}

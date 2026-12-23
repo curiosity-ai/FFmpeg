@@ -181,7 +181,6 @@ public sealed class WavDemuxer(bool w64) : PcmDemuxerBase
         else if (par.CodecId == CodecId.Adpcm_ms && ch > 2 && par.BlockAlign < int.MaxValue / ch) par.BlockAlign *= ch;
     }
 
-    private static long SatAdd(long a, long b) => a > long.MaxValue - b ? long.MaxValue : a + b;
 
     private void ReadXma2(MediaStream st, long size)
     {

@@ -48,7 +48,7 @@ public sealed class ToolOptions
     public string? VideoCodec, AudioCodec, SubtitleCodec, VideoFilter, AudioFilter;
     public string? InputVideoCodec, InputAudioCodec;
     public List<string> Maps = [];
-    public bool NoVideo, NoAudio;
+    public bool NoVideo, NoAudio, CopyInitialNonKeyFrames;
     public PixelFormat PixelFormat = PixelFormat.None;
     public SampleFormat SampleFormat = SampleFormat.None;
     public int SampleRate, Channels;
@@ -74,6 +74,7 @@ public sealed class ToolOptions
                     break;
                 case "-f": if (afterInput) o.OutputFormat = Next(a); else o.InputFormat = Next(a); break;
                 case "-map": o.Maps.Add(Next(a)); break;
+                case "-copyinkf": o.CopyInitialNonKeyFrames = true; break;
                 case "-vn": o.NoVideo = true; break;
                 case "-an": o.NoAudio = true; break;
                 case "-sn" or "-dn": break;
@@ -95,6 +96,8 @@ public sealed class ToolOptions
                 case "-r" when !afterInput: opts["framerate"] = Next(a); break;
                 case "-bitexact": opts["bitexact"] = "1"; break;
                 case "-fps_mode" or "-enc_time_base" or "-strict": Next(a); break; // passthrough / demux time base are the only behaviour
+                case "-ss" or "-sseof" or "-t" or "-to" or "-itsoffset" or "-stream_loop":
+                    throw FFmpegException.NotSupported($"option {s} is not implemented"); // never ignore silently
                 case "-flags" or "-fflags":
                     var fl = Next(a);
                     if (fl.Contains("bitexact")) opts["bitexact"] = "1"; else opts[s[1..]] = fl;

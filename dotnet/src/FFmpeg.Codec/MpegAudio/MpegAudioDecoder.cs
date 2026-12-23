@@ -1,0 +1,99 @@
+// Port of decode_frame / decode_frame_adu of libavcodec/mpegaudiodec_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using FFmpeg.Util;
+
+namespace FFmpeg.Codec.MpegAudio;
+
+internal sealed class MpegAudioDecoder : Decoder
+{
+    private readonly MpaDecoder _s = new();
+
+    public MpegAudioDecoder(CodecParameters par, CodecOptions options) : base(par, options)
+    {
+        _s.AduMode = par.CodecId == CodecId.Mp3adu;
+        Par.SampleFormat = SampleFormat.FltP;
+    }
+
+    protected override void ResetState() => _s.Flush();
+
+    protected override void Decode(Packet packet)
+    {
+        int at = 0;
+        bool first = true;
+        while (at < packet.Size)
+        {
+            var frame = NewFrame();
+            try
+            {
+                int used = _s.AduMode ? DecodeAdu(packet.PaddedData, packet.Size, frame) : DecodeOne(packet.PaddedData[at..], packet.Size - at, frame);
+                if (frame.SampleCount == 0) Recycle(frame);
+                else
+                {
+                    if (first) SetTiming(frame, packet);
+                    else frame.Duration = packet.Duration;
+                    frame.IsKey = true;
+                    Output(frame);
+                }
+                at += used;
+                first = false;
+            }
+            catch
+            {
+                Recycle(frame);
+                throw;
+            }
+        }
+    }
+
+    private int DecodeOne(ReadOnlySpan<byte> data, int size, Frame frame)
+    {
+        int skipped = 0, total = size;
+        while (size > 0 && data[0] == 0)
+        {
+            data = data[1..];
+            size--;
+            skipped++;
+        }
+        if (size < 4) throw FFmpegException.InvalidData("MPEG audio packet too small");
+        uint header = BinaryPrimitives.ReadUInt32BigEndian(data);
+        if (header >> 8 == 0x544147) return size + skipped; // "TAG"
+        if (MpaHeader.Decode(header, out _s.Hdr) != 0) throw FFmpegException.InvalidData("Header missing");
+        UpdateParameters();
+        if (_s.Hdr.FrameSize <= 4) throw FFmpegException.InvalidData("incomplete frame");
+        size = Math.Min(size, _s.Hdr.FrameSize);
+        if (!DecodeFrame(data, size, frame))
+        {
+            if (size == total) throw FFmpegException.InvalidData("Error while decoding MPEG audio frame.");
+            Log.Error("Error while decoding MPEG audio frame.");
+        }
+        return size + skipped;
+    }
+
+    private int DecodeAdu(ReadOnlySpan<byte> data, int size, Frame frame)
+    {
+        if (size < 4) throw FFmpegException.InvalidData("Packet is too small");
+        if (MpaHeader.Decode(BinaryPrimitives.ReadUInt32BigEndian(data) | 0xffe00000, out _s.Hdr) < 0) throw FFmpegException.InvalidData("Invalid frame header");
+        UpdateParameters();
+        if (!DecodeFrame(data, size, frame)) throw FFmpegException.InvalidData("Error while decoding MPEG audio frame.");
+        return size;
+    }
+
+    private void UpdateParameters()
+    {
+        Par.SampleRate = _s.Hdr.SampleRate;
+        if (Par.ChannelLayout.Channels != _s.Hdr.Channels || Par.ChannelLayout.Mask == 0)
+            Par.ChannelLayout = _s.Hdr.Channels == 1 ? ChannelLayout.Mono : ChannelLayout.Stereo;
+        if (Par.BitRate == 0) Par.BitRate = _s.Hdr.BitRate;
+        Par.FrameSize = _s.Hdr.Samples;
+    }
+
+    private bool DecodeFrame(ReadOnlySpan<byte> data, int size, Frame frame)
+    {
+        int slots = _s.DecodeSubbands(data, size);
+        if (slots < 0) return false;
+        int samples = _s.Hdr.Samples;
+        frame.AllocAudio(SampleFormat.FltP, Par.ChannelLayout, samples, Par.SampleRate);
+        for (int ch = 0; ch < _s.Hdr.Channels; ch++) _s.Synthesize(ch, slots, frame.AudioData(ch));
+        return true;
+    }
+}

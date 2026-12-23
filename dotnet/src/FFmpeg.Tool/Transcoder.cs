@@ -18,21 +18,53 @@ internal static class Transcoder
         public long Frames;
         public Rational EncTimeBase;
         public readonly Queue<Packet> Pending = new();
+        /// <summary>DECODER_FLAG_TS_UNRELIABLE: raw elementary streams, whose packet times are made up.</summary>
+        public bool TsUnreliable;
+        public InputTimestamps? Times;
+        private long _lastPts = FFConst.NoPts, _lastDuration;
+
+        /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
+        public void FixVideoTimestamp(Frame f)
+        {
+            if (f.BestEffortTimestamp != FFConst.NoPts || TsUnreliable) f.Pts = f.BestEffortTimestamp;
+            if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;
+            _lastDuration = EstimateDuration(f);
+            _lastPts = f.Pts;
+        }
+
+        /// <summary>video_duration_estimate.</summary>
+        private long EstimateDuration(Frame f)
+        {
+            long diff = _lastPts != FFConst.NoPts ? f.Pts - _lastPts : -1, codec = 0;
+            if (f.Duration > 0 && !TsUnreliable && !(f.Duration == 1 && diff > 2)) return f.Duration;
+            var rate = Decoder!.Par.FrameRate;
+            if (rate.Num != 0 && rate.Den != 0) codec = MathUtil.RescaleQ(f.RepeatPict + 2, (rate * new Rational(2, 1)).Invert(), In.TimeBase);
+            if (codec > 0 && TsUnreliable) return codec;
+            if (diff > 0) return diff;
+            if (f.Duration > 0) return f.Duration;
+            if (codec > 0) return codec;
+            if (In.AvgFrameRate.Num != 0 && In.AvgFrameRate.Den != 0 && MathUtil.RescaleQ(1, In.AvgFrameRate.Invert(), In.TimeBase) is > 0 and var d) return d;
+            return Math.Max(_lastDuration, 1);
+        }
+
         public void Dispose() { Decoder?.Dispose(); Encoder?.Dispose(); Converter?.Dispose(); }
     }
 
     public static int Run(ToolOptions o)
     {
         using var demux = FormatRegistry.Open(o.Input, o.InputFormat, o.InputOptions);
+        double muxDelay = o.OutputOptions.GetDouble("muxdelay", 0.7);
+        o.OutputOptions.TryAdd("max_delay", ((int)(muxDelay * 1_000_000)).ToString());
         using var mux = FormatRegistry.CreateMuxer(o.Output, o.OutputFormat, o.OutputOptions);
         var muxInfo = o.OutputFormat is null ? FormatRegistry.GuessMuxer(o.Output)! : FormatRegistry.FindMuxer(o.OutputFormat)!;
         var tracks = SelectStreams(o, demux);
-        foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
         foreach (var t in tracks) // guess_input_channel_layout
             if (t.In.Par is { CodecType: MediaType.Audio, ChannelLayout: { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } }) t.In.Par.ChannelLayout = ChannelLayout.Default(ch);
+        foreach (var s in demux.Streams) s.Discard = !tracks.Exists(t => t.In == s);
         if (tracks.Count == 0) throw FFmpegException.InvalidArgument("Output file does not contain any stream");
         bool header = false;
-        Interleaver? interleaver = null;
+        MuxQueue? queue = null;
+        var clock = new InputClock(demux);
         using var pkt = new Packet();
         using var frame = new Frame();
 
@@ -78,7 +110,7 @@ internal static class Transcoder
                 t.Out = st;
             }
             mux.WriteHeader();
-            interleaver = new(mux);
+            queue = new MuxQueue(mux);
             header = true;
             // flush packets queued while waiting for the other streams, in dts order
             while (true)
@@ -97,7 +129,7 @@ internal static class Transcoder
             p.StreamIndex = t.Out!.Index;
             if (p.TimeBase.Num != 0 && p.TimeBase != t.Out.TimeBase) p.RescaleTs(p.TimeBase, t.Out.TimeBase);
             p.TimeBase = t.Out.TimeBase;
-            interleaver!.Write(p);
+            queue!.Write(p);
         }
 
         void Write(Track t, Packet p)
@@ -125,6 +157,7 @@ internal static class Transcoder
             {
                 if (frame.IsVideo && t.Frames >= o.MaxVideoFrames) { frame.Unref(); continue; }
                 t.Frames++;
+                if (frame.IsVideo) t.FixVideoTimestamp(frame);
                 EnsureOutput(t, frame);
                 if (!frame.IsVideo && frame.Pts != FFConst.NoPts) frame.Pts = MathUtil.RescaleQ(frame.Pts, t.In.TimeBase, t.EncTimeBase);
                 t.Converter!.Send(frame);
@@ -140,6 +173,7 @@ internal static class Transcoder
             if (t.CodecName == "copy") { EnsureOutput(t, null); continue; }
             t.Decoder = CodecRegistry.CreateDecoder(t.In.Par, o.InputOptions);
             t.Decoder.PacketTimeBase = t.In.TimeBase;
+            t.TsUnreliable = t.In.Par.CodecType == MediaType.Video && (demux.Flags & DemuxerFlags.NoTimestamps) != 0;
         }
         TryHeader(false);
 
@@ -147,13 +181,14 @@ internal static class Transcoder
         {
             var t = tracks.Find(x => x.In.Index == pkt.StreamIndex);
             if (t is null) { pkt.Unref(); continue; }
-            pkt.TimeBase = t.In.TimeBase;
+            (t.Times ??= new(clock, t.In)).Process(pkt);
             if (t.Decoder is null)
             {
-                if (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames) Write(t, pkt);
+                if (t.Times.StreamCopy(pkt, o.CopyInitialNonKeyFrames) && (t.In.Par.CodecType != MediaType.Video || t.Frames++ < o.MaxVideoFrames)) Write(t, pkt);
                 pkt.Unref();
                 continue;
             }
+            if (t.TsUnreliable) pkt.Pts = pkt.Dts = FFConst.NoPts;
             try { t.Decoder.Send(pkt); }
             catch (FFmpegException e) { errors++; Log.Error($"Error while decoding stream #{t.In.Index}: {e.Message}"); }
             pkt.Unref();
@@ -175,8 +210,9 @@ internal static class Transcoder
             DrainEncoder(t);
         }
         TryHeader(true);
-        interleaver?.Flush();
+        queue?.Flush();
         mux.WriteTrailer();
+        queue?.Dispose();
         foreach (var t in tracks) t.Dispose();
         if (errors > 0) Log.Warn($"{errors} decoding errors");
         return 0;

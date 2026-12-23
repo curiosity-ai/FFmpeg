@@ -30,15 +30,16 @@ internal sealed class ParserContext(Parser parser)
     public long PacketOffset => _slots[_start].Offset;
     public int RepeatPict => Parser.RepeatPict;
 
-    private void FetchTimestamp()
+    private void FetchTimestamp(int off, bool remove, bool fuzzy)
     {
-        (Dts, Pts, Pos, Offset) = (FFConst.NoPts, FFConst.NoPts, -1, 0);
+        if (!fuzzy) (Dts, Pts, Pos, Offset) = (FFConst.NoPts, FFConst.NoPts, -1, 0);
         for (int i = 0; i < N; i++)
         {
             ref var s = ref _slots[i];
-            if (_curOffset < s.Offset || !(FrameOffset < s.Offset || FrameOffset == 0 && NextFrameOffset == 0) || s.End == 0) continue;
-            (Dts, Pts, Pos, Offset) = (s.Dts, s.Pts, s.Pos, NextFrameOffset - s.Offset);
-            if (_curOffset < s.End) break;
+            if (_curOffset + off < s.Offset || !(FrameOffset < s.Offset || FrameOffset == 0 && NextFrameOffset == 0) || s.End == 0) continue;
+            if (!fuzzy || s.Dts != FFConst.NoPts) (Dts, Pts, Pos, Offset) = (s.Dts, s.Pts, s.Pos, NextFrameOffset - s.Offset);
+            if (remove) s.Offset = long.MaxValue;
+            if (_curOffset + off < s.End) break;
         }
     }
 
@@ -77,7 +78,7 @@ internal sealed class ParserContext(Parser parser)
         if (_fetch)
         {
             _fetch = false;
-            FetchTimestamp();
+            FetchTimestamp(0, false, false);
         }
         int used;
         long index;
@@ -89,6 +90,7 @@ internal sealed class ParserContext(Parser parser)
         }
         else
         {
+            Parser.FetchTimestamp ??= FetchTimestamp;
             index = used = Parser.Parse(data, out frame);
             // C reports a negative index when the frame ended inside data buffered earlier; frames are contiguous, so derive it from the size.
             if (used == 0 && !frame.IsEmpty) index = Math.Min(0, NextFrameOffset + frame.Length - _curOffset);
