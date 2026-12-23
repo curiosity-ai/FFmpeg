@@ -15,7 +15,7 @@ public sealed class Link
 
     // negotiated properties
     public PixelFormat PixelFormat = PixelFormat.None;
-    public int Width, Height, ColorSpace = 2, ChromaLocation;
+    public int Width, Height, ColorSpace = 2, ChromaLocation, AlphaMode;
     public ColorRange ColorRange;
     public Rational Sar = new(0, 1), TimeBase = new(0, 1), FrameRate = new(0, 0);
     public SampleFormat SampleFormat = SampleFormat.None;
@@ -65,6 +65,8 @@ public abstract class Filter : IDisposable
 
     /// <summary>Reads the options; may change the pad types.</summary>
     protected internal virtual void Init() { }
+    /// <summary>False while the formats of this filter still depend on lists of its neighbours (AVERROR(EAGAIN)).</summary>
+    protected internal virtual bool FormatsReady => true;
     /// <summary>query_formats: fills the link lists; what is left unset becomes "anything, same on all pads".</summary>
     protected internal virtual void QueryFormats() { }
     /// <summary>config_props of an input pad.</summary>
@@ -153,7 +155,13 @@ public abstract class Filter : IDisposable
     protected static long Rescale(long pts, Rational from, Rational to) => pts == FFConst.NoPts || from == to ? pts : MathUtil.RescaleQ(pts, from, to);
 
     /// <summary>ff_get_video_buffer.</summary>
-    protected Frame NewVideo(Link l) => NewVideo(l.PixelFormat, l.Width, l.Height);
+    /// <summary>ff_get_video_buffer: a frame with the properties of the link.</summary>
+    protected Frame NewVideo(Link l)
+    {
+        var f = NewVideo(l.PixelFormat, l.Width, l.Height);
+        (f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.AlphaMode, f.ChromaLocation) = (l.Sar, l.ColorSpace, l.ColorRange, l.AlphaMode, l.ChromaLocation);
+        return f;
+    }
     protected Frame NewVideo(PixelFormat fmt, int w, int h)
     {
         var f = Graph.NewFrame();

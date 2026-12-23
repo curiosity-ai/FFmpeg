@@ -225,57 +225,87 @@ public sealed class FilterGraph : IDisposable
         f.SetCommon(type == MediaType.Video ? ValueSet<int>.Of(FormatLists.AllPixelFormats) : ValueSet<int>.Of(FormatLists.AllSampleFormats), static (l, s) => l.Formats ??= s);
         f.SetCommon(ValueSet<int>.Of(FormatLists.AllColorSpaces), static (l, s) => l.ColorSpaces ??= s);
         f.SetCommon(ValueSet<int>.Of(FormatLists.AllColorRanges), static (l, s) => l.ColorRanges ??= s);
+        f.SetCommon(ValueSet<int>.Of(FormatLists.AllAlphaModes), static (l, s) => l.AlphaModes ??= s);
         f.SetCommon(ValueSet<int>.Of(FormatLists.AllChromaLocations), static (l, s) => l.ChromaLocations ??= s);
         f.SetCommon(ValueSet<int>.All, static (l, s) => l.SampleRates ??= s);
         f.SetCommon(ValueSet<ChannelLayout>.All, static (l, s) => l.Layouts ??= s);
     }
 
-    private static bool TryMergeAll(Link l, bool apply)
+    private static bool TryMerge(ValueSet<int>? a, ValueSet<int>? b, bool apply) => apply ? ValueSet<int>.Merge(a!, b!) : ValueSet<int>.Intersects(a!, b!);
+
+    /// <summary>The lists that scale or aresample can convert.</summary>
+    private static bool TryMergeFormats(Link l, bool apply)
     {
         var (a, b) = (l.Out, l.In);
-        bool video = l.Type == MediaType.Video;
-        if (!apply)
-            return video
-                ? FormatLists.CanMergePixelFormats(a.Formats!, b.Formats!) && ValueSet<int>.Intersects(a.ColorSpaces!, b.ColorSpaces!) &&
-                  ValueSet<int>.Intersects(a.ColorRanges!, b.ColorRanges!) && ValueSet<int>.Intersects(a.ChromaLocations!, b.ChromaLocations!)
-                : ValueSet<int>.Intersects(a.Formats!, b.Formats!) && ValueSet<int>.Intersects(a.SampleRates!, b.SampleRates!) && ValueSet<ChannelLayout>.Intersects(a.Layouts!, b.Layouts!);
-        bool ok = ValueSet<int>.Merge(a.Formats!, b.Formats!);
-        if (video) ok = ok && ValueSet<int>.Merge(a.ColorSpaces!, b.ColorSpaces!) && ValueSet<int>.Merge(a.ColorRanges!, b.ColorRanges!) && ValueSet<int>.Merge(a.ChromaLocations!, b.ChromaLocations!);
-        else ok = ok && ValueSet<int>.Merge(a.SampleRates!, b.SampleRates!) && ValueSet<ChannelLayout>.Merge(a.Layouts!, b.Layouts!);
-        return ok;
+        if (l.Type == MediaType.Video)
+            return (apply ? ValueSet<int>.Merge(a.Formats!, b.Formats!) : FormatLists.CanMergePixelFormats(a.Formats!, b.Formats!)) && TryMerge(a.ColorSpaces, b.ColorSpaces, apply) &&
+                TryMerge(a.ColorRanges, b.ColorRanges, apply) && TryMerge(a.ChromaLocations, b.ChromaLocations, apply);
+        return TryMerge(a.Formats, b.Formats, apply) && TryMerge(a.SampleRates, b.SampleRates, apply) && (apply ? ValueSet<ChannelLayout>.Merge(a.Layouts!, b.Layouts!) : ValueSet<ChannelLayout>.Intersects(a.Layouts!, b.Layouts!));
     }
+
+    private static bool TryMergeAlpha(Link l, bool apply) => l.Type != MediaType.Video || TryMerge(l.Out.AlphaModes, l.In.AlphaModes, apply);
 
     private void Negotiate()
     {
-        foreach (var f in _filters) Query(f);
-        // merge link by link in filter order, inserting converters where the lists have nothing in common
-        for (int i = 0; i < _filters.Count; i++)
-            for (int j = 0; j < _filters[i].Inputs.Length; j++)
+        var pending = new List<Filter>(_filters);
+        while (pending.Count > 0)
+        {
+            var ready = pending.FindAll(static f => f.FormatsReady);
+            if (ready.Count == 0) throw FFmpegException.NotSupported("The following filters could not choose their formats: " + string.Join(", ", pending.Select(static f => f.Instance)));
+            foreach (var f in ready) Query(f);
+            pending.RemoveAll(ready.Contains);
+            MergeLinks(pending);
+        }
+    }
+
+    /// <summary>Merges link by link in filter order, inserting converters where the lists have nothing in common.</summary>
+    private void MergeLinks(List<Filter> pending)
+    {
+        while (MergeUntilConversion(pending)) { }
+    }
+
+    /// <summary>As in C, everything starts again after an insertion: what the converters do not convert is merged then.</summary>
+    private bool MergeUntilConversion(List<Filter> pending)
+    {
+        foreach (var f in _filters)
+            foreach (var input in f.Inputs)
             {
-                var l = _filters[i].Inputs[j]!;
-                if (TryMergeAll(l, false))
+                var l = input!;
+                if (pending.Count > 0 && (pending.Contains(l.Src) || pending.Contains(l.Dst))) continue;
+                bool formats = TryMergeFormats(l, false), alpha = TryMergeAlpha(l, false);
+                if (formats && alpha)
                 {
-                    if (!TryMergeAll(l, true)) throw Impossible(l);
+                    if (!TryMergeFormats(l, true) || !TryMergeAlpha(l, true)) throw Impossible(l);
                     continue;
                 }
-                var conv = l.Type == MediaType.Video ? Create("scale", "", $"auto_scale_{_autoCount++}") : Create("aresample", ResampleOptions, $"auto_aresample_{_autoCount++}");
-                var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
-                int dstPad = l.DstPad;
-                Connect(src, l.SrcPad, conv, 0);
-                Connect(conv, 0, dst, dstPad);
-                Copy(srcOut, conv.Inputs[0]!.Out);
-                Copy(dstIn, conv.Outputs[0]!.In);
-                Query(conv);
-                foreach (var c in (ReadOnlySpan<Link>)[conv.Inputs[0]!, conv.Outputs[0]!])
-                    if (!TryMergeAll(c, false) || !TryMergeAll(c, true)) throw Impossible(l);
+                if (!alpha) l = Insert(l, "premultiply_dynamic", "").Inputs[0]!;
+                if (!formats) Insert(l, l.Type == MediaType.Video ? "scale" : "aresample", l.Type == MediaType.Video ? "" : ResampleOptions);
+                return true;
             }
+        return false;
+    }
+
+    /// <summary>avfilter_insert_filter with the merging of the lists that the converter is for.</summary>
+    private Filter Insert(Link l, string name, string options)
+    {
+        var conv = Create(name, options, $"auto_{name}_{_autoCount++}");
+        var (src, dst, dstIn, srcOut) = (l.Src, l.Dst, l.In, l.Out);
+        int dstPad = l.DstPad;
+        Connect(src, l.SrcPad, conv, 0);
+        Connect(conv, 0, dst, dstPad);
+        Copy(srcOut, conv.Inputs[0]!.Out);
+        Copy(dstIn, conv.Outputs[0]!.In);
+        Query(conv);
+        foreach (var c in (ReadOnlySpan<Link>)[conv.Inputs[0]!, conv.Outputs[0]!])
+            if (name == "premultiply_dynamic" ? !TryMergeAlpha(c, true) : !TryMergeFormats(c, true)) throw Impossible(l);
+        return conv;
     }
 
     private static FFmpegException Impossible(Link l) => FFmpegException.NotSupported($"Impossible to convert between the formats supported by the filter '{l.Src.Instance}' and the filter '{l.Dst.Instance}'");
 
     private static void Copy(LinkFormats a, LinkFormats b)
     {
-        (b.Formats, b.ColorSpaces, b.ColorRanges, b.ChromaLocations) = (a.Formats, a.ColorSpaces, a.ColorRanges, a.ChromaLocations);
+        (b.Formats, b.ColorSpaces, b.ColorRanges, b.AlphaModes, b.ChromaLocations) = (a.Formats, a.ColorSpaces, a.ColorRanges, a.AlphaModes, a.ChromaLocations);
         (b.SampleRates, b.Layouts) = (a.SampleRates, a.Layouts);
     }
 
@@ -291,6 +321,7 @@ public sealed class FilterGraph : IDisposable
                 again |= Reduce(f, static l => l.SampleRates);
                 again |= Reduce(f, static l => l.ColorSpaces);
                 again |= Reduce(f, static l => l.ColorRanges);
+                again |= Reduce(f, static l => l.AlphaModes);
                 again |= Reduce(f, static l => l.ChromaLocations);
                 again |= Reduce(f, static l => l.Layouts);
             }
@@ -384,6 +415,11 @@ public sealed class FilterGraph : IDisposable
                 l.ColorRange = (ColorRange)l.Out.ColorRanges!.Items![0];
                 l.Out.ColorRanges.Items = [(int)l.ColorRange];
             }
+        }
+        if (d.Has(PixFmtFlags.Alpha))
+        {
+            l.AlphaMode = l.Out.AlphaModes!.Items![0];
+            l.Out.AlphaModes.Items = [l.AlphaMode];
         }
         if ((d.Log2ChromaW | d.Log2ChromaH) != 0)
         {

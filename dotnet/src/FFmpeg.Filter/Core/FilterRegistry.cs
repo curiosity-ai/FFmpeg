@@ -45,17 +45,21 @@ public static partial class FilterRegistry
     static partial void RegisterShow();
 
     private static void Add(string name, string spec, Func<Filter> create) => s_filters.Add(name, (spec, create));
+    /// <summary>A filter whose options, flags and formats are described by FilterTables.g.cs.</summary>
+    private static void Add(string name, Func<Filter> create) => s_filters.Add(name, (Table, create));
+    private const string Table = "\t";
+    private static FilterOptions NewOptions(string name, string spec) => spec == Table ? new(FilterSpec.Get(name)) : new(spec + " enable");
     public static IEnumerable<string> Names => s_filters.Keys;
 
     /// <summary>True when the filter has an option of that name.</summary>
-    public static bool IsOption(string filter, string option) => s_filters.TryGetValue(filter, out var e) && new FilterOptions(e.Spec).IsKnown(option);
+    public static bool IsOption(string filter, string option) => s_filters.TryGetValue(filter, out var e) && NewOptions(filter, e.Spec).IsKnown(option);
 
     public static Filter Create(string name)
     {
         if (!s_filters.TryGetValue(name, out var e)) throw new FFmpegException(ErrorCode.FilterNotFound, $"No such filter: '{name}'");
         var f = e.Create();
         f.Name = name;
-        f.Options = new(e.Spec + " enable");
+        f.Options = NewOptions(name, e.Spec);
         return f;
     }
 }

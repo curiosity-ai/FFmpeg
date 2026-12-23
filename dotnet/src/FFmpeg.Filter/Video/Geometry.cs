@@ -334,6 +334,8 @@ internal static class FilterUtil
     }
 
     /// <summary>(int)x with the x86 result for values out of range.</summary>
+    /// <summary>(int64_t)x with the x86 result for values out of range.</summary>
+    public static long ToLong(double x) => x is >= -9223372036854775808.0 and < 9223372036854775808.0 ? (long)x : long.MinValue;
     public static int ToInt(double x) => x is > -2147483649.0 and < 2147483648.0 ? (int)x : int.MinValue;
 
     public static void Lookup(Span<byte> r, byte[] table)

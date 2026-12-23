@@ -58,7 +58,11 @@ public sealed class FadeFilter : Filter
         _blackFade = _color == 0xFF;
     }
 
-    protected internal override void QueryFormats() => SetFormats(FormatLists.Of(_alpha ? _blackFade ? s_alpha : s_rgba : _blackFade ? s_black : s_rgb));
+    protected internal override void QueryFormats()
+    {
+        SetFormats(FormatLists.Of(_alpha ? _blackFade ? s_alpha : s_rgba : _blackFade ? s_black : s_rgb));
+        if (_alpha || !_blackFade) SetCommon(ValueSet<int>.Of(0, 2), static (l, s) => l.AlphaModes = s);
+    }
 
     protected internal override void ConfigureInput(Link l)
     {

@@ -5,7 +5,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Filter;
 
 /// <summary>Option values of one filter instance. The specification lists "name|alias=default" in C option order, separated by blanks.</summary>
-public sealed class FilterOptions
+public sealed partial class FilterOptions
 {
     private readonly Dictionary<string, string> _alias = [];
     private readonly Dictionary<string, string> _values = [];
@@ -78,12 +78,14 @@ public sealed class FilterOptions
     public void Set(string filter, string key, string value)
     {
         if (!_alias.TryGetValue(key, out var name)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Option '{key}' not found in filter '{filter}'");
+        if (Spec is not null) Convert(name, value);
         _values[name] = value;
     }
 
     public bool TrySet(string key, string value)
     {
         if (!_alias.TryGetValue(key, out var name)) return false;
+        if (Spec is not null) Convert(name, value);
         _values[name] = value;
         return true;
     }
@@ -92,8 +94,8 @@ public sealed class FilterOptions
     public IEnumerable<(string Name, string Value)> Values => _order.Where(_values.ContainsKey).Select(k => (k, _values[k]));
     public bool IsKnown(string key) => _alias.ContainsKey(key);
     public bool Has(string name) => _values.ContainsKey(name);
-    public string? Get(string name) => _values.GetValueOrDefault(name);
-    public string Str(string name) => _values.GetValueOrDefault(name) ?? "";
+    public string? Get(string name) => _values.TryGetValue(name, out var v) || _alias.TryGetValue(name, out var n) && _values.TryGetValue(n, out v) ? v : null;
+    public string Str(string name) => Get(name) ?? "";
     public uint Color(string name) => ParseUtils.Color(Str(name));
     public Rational Rate(string name) => ParseUtils.VideoRate(Str(name));
     public Rational Ratio(string name) => ParseUtils.Ratio(Str(name), int.MaxValue);

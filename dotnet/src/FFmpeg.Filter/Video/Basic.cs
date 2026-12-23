@@ -57,6 +57,7 @@ public sealed class FormatFilter(bool invert) : Filter
         ["gbr"] = 0, ["bt709"] = 1, ["unknown"] = 2, ["fcc"] = 4, ["bt470bg"] = 5, ["smpte170m"] = 6, ["smpte240m"] = 7, ["ycgco"] = 8, ["bt2020nc"] = 9, ["bt2020c"] = 10,
         ["smpte2085"] = 11, ["chroma-derived-nc"] = 12, ["chroma-derived-c"] = 13, ["ictcp"] = 14, ["ipt-c2"] = 15, ["ycgco-re"] = 16, ["ycgco-ro"] = 17,
     };
+    public static readonly Dictionary<string, int> AlphaModes = new() { ["unspecified"] = 0, ["premultiplied"] = 1, ["straight"] = 2 };
     public static readonly Dictionary<string, int> Locations = new() { ["unspecified"] = 0, ["left"] = 1, ["center"] = 2, ["topleft"] = 3, ["top"] = 4, ["bottomleft"] = 5, ["bottom"] = 6 };
 
     public static int Lookup(Dictionary<string, int> d, string s) => d.TryGetValue(s, out int v) || int.TryParse(s, out v) ? v : throw FFmpegException.InvalidArgument($"Invalid value '{s}'");
@@ -77,6 +78,7 @@ public sealed class FormatFilter(bool invert) : Filter
         Set(List("color_spaces", static s => Lookup(Spaces, s), FormatLists.AllColorSpaces), static (l, s) => l.ColorSpaces = s);
         Set(List("color_ranges", static s => Lookup(Ranges, s), FormatLists.AllColorRanges), static (l, s) => l.ColorRanges = s);
         Set(List("chroma_locations", static s => Lookup(Locations, s), FormatLists.AllChromaLocations), static (l, s) => l.ChromaLocations = s);
+        Set(List("alpha_modes", static s => Lookup(AlphaModes, s), FormatLists.AllAlphaModes), static (l, s) => l.AlphaModes = s);
     }
 
     protected override void OnFrame(int pad, Frame f) => Send(0, f);
@@ -230,7 +232,7 @@ public sealed class ScaleFilter : Filter
         _scaler.Scale(f, d);
         d.PixelFormat = o.PixelFormat;
         d.CopyProps(f);
-        (d.ColorRange, d.ColorSpace, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, loc, sar);
+        (d.ColorRange, d.ColorSpace, d.AlphaMode, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, o.AlphaMode, loc, sar);
         Graph.Recycle(f);
         Send(0, d);
     }

@@ -73,6 +73,7 @@ internal sealed class LavfiDemuxer : Demuxer
         long pts = w.Pts;
         if (w.IsVideo)
         {
+            if (w.Metadata is { Count: > 1 } m) w.Metadata = Reapply(m);
             pkt.Alloc(8).Clear();
             pkt.Flags |= PacketFlags.Trusted;
         }
@@ -83,6 +84,22 @@ internal sealed class LavfiDemuxer : Demuxer
         }
         (pkt.StreamIndex, pkt.Pts) = (index, pts);
         return true;
+    }
+
+    /// <summary>
+    /// The metadata travels a second time as packet side data, and the decoder sets each entry again: av_dict_set puts the last entry in the place of the one it
+    /// replaces and appends the new one. This only changes the order.
+    /// </summary>
+    private static Dictionary<string, string> Reapply(Dictionary<string, string> m)
+    {
+        var l = new List<KeyValuePair<string, string>>(m);
+        foreach (var e in m)
+        {
+            int i = l.FindIndex(x => x.Key == e.Key);
+            l[i] = l[^1];
+            l[^1] = e;
+        }
+        return new(l);
     }
 
     public override void Dispose()

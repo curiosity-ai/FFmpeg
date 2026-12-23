@@ -1,0 +1,214 @@
+// Shared base of the filters described by FilterTables.g.cs, and helpers that several C filters define for themselves (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using FFmpeg.Util;
+
+namespace FFmpeg.Filter;
+
+/// <summary>A filter whose flags, options and pixel formats come from the C library's declarations.</summary>
+public abstract class VideoFilter : Filter
+{
+    private bool HasFlag(char c) => Options.Spec!.Flags.Contains(c);
+    protected override bool GenericTimeline => HasFlag('g');
+    protected override bool InternalTimeline => HasFlag('i');
+    protected internal override bool MetadataOnly => HasFlag('m');
+    protected override bool NeedsWritable => HasFlag('w');
+
+    protected internal override void QueryFormats()
+    {
+        if (Options.Spec!.PixelFormats is { } f) SetFormats(f);
+    }
+
+    /// <summary>A format array of the C sources ("blend.pix_fmts").</summary>
+    protected static int[] List(string name) => FilterSpec.List(name);
+
+    /// <summary>ff_formats_pixdesc_filter.</summary>
+    protected static int[] Formats(PixFmtFlags want, PixFmtFlags reject) => FormatLists.Where(d => (d.Flags & want) == want && (d.Flags & reject) == 0);
+
+    protected static FFmpegException Invalid(string s) => FFmpegException.InvalidArgument(s);
+
+    /// <summary>Samples per row and rows of plane p of a link.</summary>
+    protected static int PlaneW(Link l, int p) => p is 1 or 2 ? MathUtil.CeilRShift(l.Width, l.Desc.Log2ChromaW) : l.Width;
+    protected static int PlaneH(Link l, int p) => p is 1 or 2 ? MathUtil.CeilRShift(l.Height, l.Desc.Log2ChromaH) : l.Height;
+    protected int PlaneW(int p) => PlaneW(In, p);
+    protected int PlaneH(int p) => PlaneH(In, p);
+    protected int Depth => In.Desc.Comp[0].Depth;
+
+    /// <summary>av_image_copy_plane.</summary>
+    protected static void CopyPlane(Frame d, int dp, Frame s, int sp, int bytes, int rows)
+    {
+        for (int y = 0; y < rows; y++) s.Row(sp, y, bytes).CopyTo(d.Row(dp, y, bytes));
+    }
+
+    /// <summary>A new frame for the output with the properties of <paramref name="f"/>.</summary>
+    protected Frame NewLike(Frame f)
+    {
+        var o = NewVideo(Out);
+        o.CopyProps(f);
+        return o;
+    }
+
+    protected static void Meta(Frame f, string key, string value) => (f.Metadata ??= [])[key] = value;
+    protected static void Meta(Frame f, string key, long value) => Meta(f, key, value.ToString(CultureInfo.InvariantCulture));
+    protected static string Inv(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+    /// <summary>printf("%f").</summary>
+    protected static string CFloat(double v, int digits = 6) => double.IsNaN(v) ? double.IsNegative(v) ? "-nan" : "nan" : double.IsInfinity(v) ? v < 0 ? "-inf" : "inf" : v.ToString("F" + digits, CultureInfo.InvariantCulture);
+    protected static bool WantInfo => Log.IsEnabled(LogLevel.Info);
+    protected void Info(string s) => Log.Write(LogLevel.Info, $"[{Instance}] {s}");
+
+    /// <summary>av_ts2timestr.</summary>
+    protected static string TimeString(long ts, Rational tb)
+    {
+        if (ts == FFConst.NoPts) return "NOPTS";
+        double v = tb.ToDouble() * ts, log = v == 0 ? double.NegativeInfinity : Math.Floor(Math.Log10(Math.Abs(v)));
+        string s = v.ToString("F" + (double.IsFinite(log) && log < 0 ? (int)-log + 5 : 6), CultureInfo.InvariantCulture);
+        s = s.TrimEnd('0');
+        return s.EndsWith('.') ? s[..^1] : s;
+    }
+
+    protected static string PtsString(long ts) => ts == FFConst.NoPts ? "NOPTS" : ts.ToString(CultureInfo.InvariantCulture);
+
+    protected static char TypeChar(PictureType t) => t switch { PictureType.I => 'I', PictureType.P => 'P', PictureType.B => 'B', PictureType.S => 'S', PictureType.SI => 'i', PictureType.SP => 'p', PictureType.BI => 'b', _ => '?' };
+
+    /// <summary>printf("%g") with the given precision.</summary>
+    protected static string G(double v, int precision = 6)
+    {
+        if (double.IsNaN(v)) return double.IsNegative(v) ? "-nan" : "nan";
+        if (double.IsInfinity(v)) return v < 0 ? "-inf" : "inf";
+        if (v == 0) return double.IsNegative(v) ? "-0" : "0";
+        string e = v.ToString("E" + (precision - 1), CultureInfo.InvariantCulture);
+        int at = e.IndexOf('E'), x = int.Parse(e.AsSpan(at + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        static string Trim(string s) => s.Contains('.') ? s.TrimEnd('0').TrimEnd('.') : s;
+        if (x >= -4 && x < precision) return Trim(v.ToString("F" + (precision - 1 - x), CultureInfo.InvariantCulture));
+        return Trim(e[..at]) + "e" + (x < 0 ? "-" : "+") + Math.Abs(x).ToString("00", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>av_div_q.</summary>
+    protected static Rational Div(Rational a, Rational b) => Rational.Reduce(a.Num * (long)b.Den, a.Den * (long)b.Num);
+    protected static double Seconds(long pts, Rational tb) => pts == FFConst.NoPts ? double.NaN : pts * tb.ToDouble();
+}
+
+/// <summary>A filter with several inputs that are joined by a <see cref="FrameSync"/>.</summary>
+public abstract class SyncFilter : VideoFilter
+{
+    protected FrameSync Sync = null!;
+    protected override bool UsesFrameSync => true;
+
+    /// <summary>Declares n video inputs and creates the synchroniser.</summary>
+    protected void SetInputs(int n)
+    {
+        InputTypes = new MediaType[n];
+        Array.Fill(InputTypes, MediaType.Video);
+        Sync = new(this, n, i => Inputs[i]!.Src.Request(), OnEvent, pts => SendEof(0, Rescale(pts, Sync.TimeBase, Out.TimeBase)));
+    }
+
+    /// <summary>The usual set-up of filters that are not "dual input": all inputs at the same level.</summary>
+    protected void ConfigureAll(SyncExtend before, SyncExtend after, uint sync = 1)
+    {
+        for (int i = 0; i < Inputs.Length; i++) (Sync[i].TimeBase, Sync[i].Sync, Sync[i].Before, Sync[i].After) = (Inputs[i]!.TimeBase, sync, before, after);
+    }
+
+    protected abstract void OnEvent();
+
+    protected override void OnFrame(int pad, Frame f) => Sync.Push(pad, f);
+    protected override void OnEof(int pad, long pts) => Sync.PushEof(pad, pts);
+    protected internal override bool Request() => !Sync.Finished && Sync.Request();
+
+    protected long SyncPts => Rescale(Sync.Pts, Sync.TimeBase, Out.TimeBase);
+
+    /// <summary>ff_framesync_dualinput_get: the second frame is null while the filter is disabled.</summary>
+    protected Frame DualGet(out Frame? second)
+    {
+        var m = Sync.Take(0)!;
+        m.Pts = SyncPts;
+        second = Enabled ? Sync.Peek(1) : null;
+        return m;
+    }
+
+    protected Frame DualGetWritable(out Frame? second)
+    {
+        var m = DualGet(out second);
+        MakeWritable(m);
+        return m;
+    }
+
+    public override void Dispose() => Sync?.Dispose();
+}
+
+/// <summary>Sample access, used as a type argument so that loops are compiled once per sample size.</summary>
+internal interface IPix
+{
+    static abstract int Size { get; }
+    static abstract int Get(ReadOnlySpan<byte> s, int i);
+    static abstract void Put(Span<byte> s, int i, int v);
+}
+
+internal readonly struct U8 : IPix
+{
+    public static int Size => 1;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Get(ReadOnlySpan<byte> s, int i) => s[i];
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> s, int i, int v) => s[i] = (byte)v;
+}
+
+internal readonly struct U16 : IPix
+{
+    public static int Size => 2;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Get(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(2 * i, 2));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> s, int i, int v) => BinaryPrimitives.WriteUInt16LittleEndian(s.Slice(2 * i, 2), (ushort)v);
+}
+
+internal static class Pix
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static float F32(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadSingleLittleEndian(s.Slice(4 * i, 4));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void F32(Span<byte> s, int i, float v) => BinaryPrimitives.WriteSingleLittleEndian(s.Slice(4 * i, 4), v);
+
+    /// <summary>ff_scene_sad: sum of absolute differences of two rows.</summary>
+    public static ulong Sad(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, bool wide)
+    {
+        ulong total = 0;
+        int i = 0;
+        b = b[..a.Length];
+        if (!wide)
+        {
+            if (Avx2.IsSupported)
+            {
+                var sum = Vector256<ulong>.Zero;
+                for (; i <= a.Length - 32; i += 32) sum += Avx2.SumAbsoluteDifferences(Vector256.Create(a.Slice(i, 32)), Vector256.Create(b.Slice(i, 32))).AsUInt64();
+                total = Vector256.Sum(sum);
+            }
+            for (; i < a.Length; i++) total += (ulong)Math.Abs(a[i] - b[i]);
+            return total;
+        }
+        for (; i <= a.Length - 32;)
+        {
+            // at most 32768 / 2 sums of two 16-bit values fit into 32 bits
+            var sum = Vector256<uint>.Zero;
+            int end = Math.Min(a.Length - 32, i + 32 * 16384);
+            for (; i <= end; i += 32)
+            {
+                var (x, y) = (Vector256.Create(a.Slice(i, 32)).AsUInt16(), Vector256.Create(b.Slice(i, 32)).AsUInt16());
+                var d = Vector256.Max(x, y) - Vector256.Min(x, y);
+                sum += (d.AsUInt32() >> 16) + (d.AsUInt32() & Vector256.Create(0xFFFFu));
+            }
+            var (l, h) = Vector256.Widen(sum);
+            total += Vector256.Sum(l + h);
+        }
+        for (; i + 1 < a.Length; i += 2) total += (ulong)Math.Abs(U16.Get(a, i >> 1) - U16.Get(b, i >> 1));
+        return total;
+    }
+
+    /// <summary>RGB_TO_Y_CCIR and friends of libavutil/colorspace.h.</summary>
+    public static int RgbToYCcir(int r, int g, int b) => (263 * r + 516 * g + 100 * b + (512 + 16384)) >> 10;
+    public static int RgbToUCcir(int r, int g, int b) => ((-152 * r - 298 * g + 450 * b + 512 - 1) >> 10) + 128;
+    public static int RgbToVCcir(int r, int g, int b) => ((450 * r - 377 * g - 73 * b + 512 - 1) >> 10) + 128;
+
+    /// <summary>Fills a row with one sample value.</summary>
+    public static void Fill(Span<byte> row, int v, bool wide)
+    {
+        if (!wide) { row.Fill((byte)v); return; }
+        for (int i = 0; i + 1 < row.Length; i += 2) BinaryPrimitives.WriteUInt16LittleEndian(row[i..], (ushort)v);
+    }
+}
