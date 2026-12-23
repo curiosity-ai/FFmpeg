@@ -29,7 +29,7 @@ public sealed class LcevcMerge : IDisposable
     public LcevcMerge(MediaStream stream, MediaStream enhancement)
     {
         (_base.TimeBase, _enhancement.TimeBase) = (stream.TimeBase, enhancement.TimeBase);
-        if (enhancement.Par.Extradata is { Length: > 4 } e && e[0] != 0) _lengthSize = (e[4] >> 6) + 1;
+        if (enhancement.Par.ExtraData is { Length: > 4 } e && e[0] != 0) _lengthSize = (e[4] >> 6) + 1;
     }
 
     /// <summary>Takes a reference to the packet; null is the end of that stream. False: the end was given before.</summary>
@@ -141,7 +141,8 @@ public sealed class LcevcMerge : IDisposable
             int n = UnitSize(d);
             BinaryPrimitives.WriteInt32BigEndian(w, 1); // start code
             d.Slice(_lengthSize, n).CopyTo(w[4..]);
-            (w, d) = (w[(n + 4)..], d[(_lengthSize + n)..]);
+            w = w[(n + 4)..];
+            d = d[(_lengthSize + n)..];
         }
         p.SetSideData(PacketSideDataType.Lcevc, o);
     }

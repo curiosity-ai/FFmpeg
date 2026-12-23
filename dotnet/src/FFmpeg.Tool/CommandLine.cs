@@ -108,17 +108,17 @@ public sealed class ToolOptions
     {
         var d = new Dictionary<string, Kind>();
         void Add(Kind k, string names) { foreach (var n in names.Split(' ')) d[n] = k; }
-        Add(Kind.Global | Kind.Flag, "y n ignore_unknown copy_unknown copyts start_at_zero xerror hide_banner stats stdin");
+        Add(Kind.Global | Kind.Flag, "y n auto_conversion_filters ignore_unknown copy_unknown copyts start_at_zero xerror hide_banner stats stdin");
         Add(Kind.Global | Kind.Arg, "v loglevel max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold filter_complex lavfi filter_threads filter_complex_threads");
-        Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats auto_conversion_filters print_graphs find_stream_info");
+        Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats print_graphs find_stream_info");
         Add(Kind.Global | Kind.Arg | Kind.Missing, "copytb progress timelimit abort_on stats_period vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags");
         Add(Kind.File | Kind.Arg, "f c t to ss r s pix_fmt ar ac ch_layout");
         Add(Kind.File | Kind.Flag, "bitexact vn an sn dn");
         Add(Kind.In | Kind.Arg, "sseof seek_timestamp itsoffset itsscale stream_loop reinit_filter drop_changed discard display_rotation guess_layout_max apply_cropping");
         Add(Kind.In | Kind.Flag, "accurate_seek fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
+        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf stream_group muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
         Add(Kind.Out | Kind.Flag, "shortest copyinkf force_fps autoscale");
-        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program stream_group target readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
+        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program target readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
         Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat hwaccels");
         return d;
     }
@@ -147,6 +147,8 @@ public sealed class ToolOptions
             }
             string name = s[1..], spec = "";
             if (name[0] == '-' && name.Length > 1) name = name[1..];
+            bool fromFile = name[0] == '/' && name.Length > 1;
+            if (fromFile) name = name[1..];
             if (name.IndexOf(':') is > 0 and var c) (name, spec) = (name[..c], name[(c + 1)..]);
             if (name is "i")
             {
@@ -161,9 +163,18 @@ public sealed class ToolOptions
                 (canonical, negate) = (canonical[2..], true);
             if (kind != 0 && (kind & Kind.Missing) != 0) throw FFmpegException.NotSupported($"option -{name} is not implemented");
             string value;
-            if ((kind & Kind.Flag) != 0) value = negate ? "0" : "1";
+            if ((kind & Kind.Flag) != 0)
+            {
+                if (fromFile) throw FFmpegException.InvalidArgument($"Requested to load an argument from file for an option '{name}' which does not take an argument");
+                value = negate ? "0" : "1";
+            }
             else if (++i < a.Length) value = a[i];
             else throw FFmpegException.InvalidArgument($"Missing argument for option '{name}'.");
+            if (fromFile)
+            {
+                try { value = File.ReadAllText(value); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw FFmpegException.InvalidArgument($"Error reading the value for option '{name}' from file: {value}"); }
+            }
             if ((kind & Kind.Global) != 0) { o.SetGlobal(canonical, value); continue; }
             if (canonical is "qscale") (canonical, spec) = ("q", spec.Length > 0 ? spec : "v");
             if (canonical is "profile" or "b" && spec.Length == 0) spec = "v";
@@ -193,6 +204,7 @@ public sealed class ToolOptions
         bool on = v != "0";
         switch (name)
         {
+            case "auto_conversion_filters" when !on: throw FFmpegException.NotSupported("option -noauto_conversion_filters is not implemented");
             case "y": Overwrite = true; break;
             case "n": Overwrite = false; break;
             case "copyts": CopyTs = on; break;

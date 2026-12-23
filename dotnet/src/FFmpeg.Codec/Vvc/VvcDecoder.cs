@@ -357,7 +357,11 @@ internal sealed class VvcDecoder : Decoder
         Par.Width = pps.Width - ((pps.R.PpsConfWinLeftOffset + pps.R.PpsConfWinRightOffset) << sps.Hshift[1]);
         Par.Height = pps.Height - ((pps.R.PpsConfWinTopOffset + pps.R.PpsConfWinBottomOffset) << sps.Vshift[1]);
         Par.VideoDelay = r.SpsDpbParams.DpbMaxNumReorderPics[r.SpsMaxSublayersMinus1] != 0 ? 1 : 0;
-        if (r.SpsVuiParametersPresentFlag == 0) return;
+        if (r.SpsVuiParametersPresentFlag == 0)
+        {
+            if (Par.ColorRange == ColorRange.Unspecified) Par.ColorRange = ColorRange.Mpeg; // in C the parser sets it, in the same context
+            return;
+        }
         var vui = r.Vui;
         Rational sar = new(0, 1);
         if (vui.VuiAspectRatioInfoPresentFlag != 0)

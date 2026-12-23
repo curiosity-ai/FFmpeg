@@ -23,6 +23,8 @@ internal sealed class LcevcParser : Parser
         4096, 2160, 4096, 3072, 5120, 2880, 5120, 3200, 5120, 4096, 6400, 4096, 6400, 4800, 7680, 4320, 7680, 4800,
     ];
 
+    internal static (int Width, int Height) Resolution(int type) => type * 2 < Sizes.Length ? (Sizes[type * 2], Sizes[type * 2 + 1]) : (0, 0);
+
     private static readonly PixelFormat[] s_formats =
     [
         PixelFormat.Gray, PixelFormat.Yuv420p, PixelFormat.Yuv422p, PixelFormat.Yuv444p, PixelFormat.Gray10le, PixelFormat.Yuv420p10le, PixelFormat.Yuv422p10le, PixelFormat.Yuv444p10le,
@@ -133,7 +135,7 @@ internal sealed class LcevcParser : Parser
         Par!.PixelFormat = s_formats[(d[1] >> 2 & 3) * 4 + (d[1] >> 6)];
         if (resolution < 63)
         {
-            (Par.Width, Par.Height) = resolution * 2 < Sizes.Length ? (Sizes[resolution * 2], Sizes[resolution * 2 + 1]) : (0, 0);
+            (Par.Width, Par.Height) = Resolution(resolution);
             return;
         }
         // the syntax elements before the size

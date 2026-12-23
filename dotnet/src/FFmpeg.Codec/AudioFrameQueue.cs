@@ -21,6 +21,9 @@ internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int ini
     public void Add(Frame f)
     {
         int n = f.SampleCount;
+        if (f.SideData is { } l)
+            foreach (var s in l) // AV_FRAME_DATA_SKIP_SAMPLES
+                if (s.Type == 9 && s.Data.Length >= 10 && BinaryPrimitives.ReadInt32LittleEndian(s.Data.AsSpan(4)) is > 0 and var d && d < n) n -= d;
         long pts = f.Pts == FFConst.NoPts ? f.Pts : MathUtil.RescaleQ(f.Pts, timeBase, SampleTb) - _remainingDelay;
         if (pts != FFConst.NoPts && _frames.Count > 0 && _frames[^1].Pts >= pts) Log.Warn("Queue input is backward in time");
         _frames.Add((pts, n + _remainingDelay));

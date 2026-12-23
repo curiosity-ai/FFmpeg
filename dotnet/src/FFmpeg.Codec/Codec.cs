@@ -155,6 +155,12 @@ public abstract partial class Decoder : IDisposable
     private bool DiscardSamples(Frame f)
     {
         uint padding = 0;
+        if (_skipData is { Length: >= 10 } && f.SideData is { Count: > 1 } side && side.FindIndex(static s => s.Type is 28 or >= 33 and <= 35) is >= 0 and var first && first < side.Count - 1)
+        {   // C removes the skip data, which comes before these, and puts the last entry in its place
+            var last = side[^1];
+            side.RemoveAt(side.Count - 1);
+            side.Insert(first, last);
+        }
         int total = f.SampleCount;
         if (_skipData is { Length: >= 10 } d)
         {
@@ -208,7 +214,35 @@ public abstract partial class Decoder : IDisposable
         if ((p.Flags & PacketFlags.Discard) != 0) f.Flags |= FrameFlags.Discard;
         else f.Flags &= ~FrameFlags.Discard;
         (f.PacketPosition, f.PacketSize) = (p.Position, p.Size);
-        if (p.SideData is not null && p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
+        CopySideData(f, p);
+    }
+
+    /// <summary>ff_sd_global_map and the map of ff_decode_frame_props_from_pkt: types of packets and frames. Skipped samples are handled by Output.</summary>
+    private static ReadOnlySpan<byte> SideDataMap =>
+    [
+        PacketSideDataType.Replaygain, 5, PacketSideDataType.Displaymatrix, 6, PacketSideDataType.Spherical, 13, PacketSideDataType.Stereo3d, 2, PacketSideDataType.AudioServiceType, 10,
+        PacketSideDataType.MasteringDisplayMetadata, 11, PacketSideDataType.ContentLightLevel, 14, PacketSideDataType.IccProfile, 15, PacketSideDataType.AmbientViewingEnvironment, 26,
+        PacketSideDataType.ReferenceDisplays3d, 30, PacketSideDataType.Exif, 31, PacketSideDataType.GainMapParams, GainMapParams.FrameSideDataType,
+        PacketSideDataType.A53Cc, 1, PacketSideDataType.Afd, 7, PacketSideDataType.DynamicHdr10Plus, 17, PacketSideDataType.DynamicHdrSmpte2094App5, 32, PacketSideDataType.S12mTimecode, 16,
+        PacketSideDataType.Lcevc, 28, PacketSideDataType.IamfMixGainParam, 33, PacketSideDataType.IamfDemixingInfoParam, 34, PacketSideDataType.IamfReconGainInfoParam, 35,
+    ];
+
+    /// <summary>The part of ff_decode_frame_props_from_pkt for side data: what the packet says about the picture or the samples.</summary>
+    protected static void CopySideData(Frame f, Packet p)
+    {
+        if (p.SideData is not { Count: > 0 } list) return;
+        var map = SideDataMap;
+        for (int i = 0; i < map.Length; i += 2)
+        {
+            foreach (var s in list)
+            {
+                if (s.Type != map[i]) continue;
+                byte type = map[i + 1];
+                if (f.SideData is null || !f.SideData.Exists(x => x.Type == type)) (f.SideData ??= []).Add(new(type, s.Data));
+                break;
+            }
+        }
+        if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
     }
 
     protected virtual void Dispose(bool disposing)

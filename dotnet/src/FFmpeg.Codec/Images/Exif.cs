@@ -78,7 +78,7 @@ public static class Exif
     }
 
     /// <summary>av_exif_parse_buffer for data with a TIFF header; null when it is damaged.</summary>
-    public static List<Entry>? Parse(ReadOnlySpan<byte> d)
+    internal static List<Entry>? Parse(ReadOnlySpan<byte> d)
     {
         var r = new Reader(d);
         if (d.Length < 8 || d[0] != d[1] || d[0] is not ((byte)'I' or (byte)'M')) return null;
@@ -399,7 +399,7 @@ public static class Exif
     // ---------------------------------------------------------------- frames
 
     /// <summary>ff_decode_exif_attach_ifd, or _buffer when the data is given: it stays as it is if it has no orientation.</summary>
-    public static void Attach(Frame f, List<Entry>? ifd, byte[]? data = null)
+    internal static void Attach(Frame f, List<Entry>? ifd, byte[]? data = null)
     {
         if (ifd is null) return;
         if (ifd.Find(static e => e.Has(OrientationTag, Short)) is { } o)
