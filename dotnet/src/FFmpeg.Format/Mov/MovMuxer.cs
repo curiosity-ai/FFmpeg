@@ -52,6 +52,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         public CodecParameters Par = null!;
         public MediaStream? St;
         public uint Tag, Timescale, TimecodeFlags;
+        public MoreVideo.ApvConfig? Apv;
         public List<byte[]> ExtraData = [[]];
         public int StsdIndex, EntryVersion, Entry, ChunkCount, SampleSize, Height, HasKeyframes, Language, TrackId, Frames;
         public long SampleCount, Time, TrackDuration, DataOffset;

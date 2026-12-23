@@ -28,6 +28,7 @@ internal static partial class Registration
         RegisterVc1();
         RegisterReal();
         RegisterVp56();
+        RegisterLegacyVideo();
         RegisterVvc();
         RegisterJpeg2000();
         RegisterMpegEncoders();
@@ -62,6 +63,7 @@ internal static partial class Registration
         ParseSubtitles();
         ParseVc1();
         ParseReal();
+        ParseLegacyVideo();
         ParseVvc();
         ParseProVideo();
         ParseDca();
@@ -91,6 +93,7 @@ internal static partial class Registration
     static partial void RegisterVc1();
     static partial void RegisterReal();
     static partial void RegisterVp56();
+    static partial void RegisterLegacyVideo();
     static partial void RegisterVvc();
     static partial void RegisterJpeg2000();
     static partial void RegisterMpegEncoders();
@@ -121,6 +124,7 @@ internal static partial class Registration
     static partial void ParseSubtitles();
     static partial void ParseVc1();
     static partial void ParseReal();
+    static partial void ParseLegacyVideo();
     static partial void ParseVvc();
     static partial void ParseProVideo();
     static partial void ParseDca();

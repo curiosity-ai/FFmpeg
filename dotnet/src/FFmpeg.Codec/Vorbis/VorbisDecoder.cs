@@ -16,6 +16,8 @@ namespace FFmpeg.Codec.Vorbis
         private byte[] _noResidue = [], _doNotDecode = [], _resChan = [];
         private int _previousWindow = -1;
         private bool _firstDone;
+        /// <summary>Tags of the first packet, whose samples are dropped; they go to the next frame.</summary>
+        private Dictionary<string, string>? _pendingMetadata;
 
         public VorbisDecoder(CodecParameters par, CodecOptions options) : base(par, options)
         {
@@ -72,6 +74,7 @@ namespace FFmpeg.Codec.Vorbis
             _saved.AsSpan().Clear();
             _previousWindow = -1;
             _firstDone = false;
+            _pendingMetadata = null;
         }
 
         protected override void Decode(Packet packet)
@@ -119,6 +122,12 @@ namespace FFmpeg.Codec.Vorbis
             {
                 _firstDone = true;
                 SkipNextSamples(len);
+                (_pendingMetadata, f.Metadata) = (f.Metadata, null);
+            }
+            else if (_pendingMetadata is { } pending)
+            {
+                if (f.Metadata is { } own) foreach (var (k, v) in own) pending[k] = v;
+                (f.Metadata, _pendingMetadata) = (pending, null);
             }
             Output(f);
         }

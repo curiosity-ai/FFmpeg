@@ -95,7 +95,7 @@ internal sealed class Sweep
         string path = Path.Combine(_fate, sample);
         var results = new List<Result>();
         if (!File.Exists(path)) return [new("fetch", Status.Diff, "sample missing")];
-        if (_checks.Contains("demux")) results.Add(Explain(sample, CompareText(path, "demux", s_demux, s_demuxExtra)));
+        if (_checks.Contains("demux")) results.Add(Explain(sample, CompareText(path, "demux", s_demux, [])));
         if (_checks.Contains("decode")) results.Add(Explain(sample, CompareDecoded(path)));
         if (_checks.Contains("remux"))
             foreach (string fmt in RemuxFormats(sample)) results.Add(Explain(sample, CompareFile(path, fmt)));
@@ -145,9 +145,9 @@ internal sealed class Sweep
 
     private sealed record Output(int Exit, string Error, string File);
 
-    private static readonly string[] s_demux = ["-map", "0", "-c", "copy", "-f", "framecrc"], s_demuxExtra = ["-copy_unknown"];
+    private static readonly string[] s_demux = ["-map", "0", "-c", "copy", "-copy_unknown", "-f", "framecrc"];
     private static readonly string[] s_refIn = ["-v", "error", "-nostdin", "-copyts", "-threads", "1", "-noautorotate", "-bitexact", "-i"],
-        s_refOut = ["-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact"];
+        s_netIn = ["-copyts", "-noautorotate", "-bitexact", "-i"], s_refOut = ["-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact"];
 
     private readonly HashSet<string> _missingCodecs = [];
     private readonly ConcurrentDictionary<string, int> _missingUsed = [];
@@ -178,7 +178,7 @@ internal sealed class Sweep
     }
 
     /// <summary>The codecs of a sample whose decoders are not ported, or "".</summary>
-    private string MissingDecoders(string path) => string.Join(", ", ReferenceText(path, s_demux, s_demuxExtra).Text.Split('\n')
+    private string MissingDecoders(string path) => string.Join(", ", ReferenceText(path, s_demux, []).Text.Split('\n')
         .Where(static l => l.StartsWith("#codec_id ", StringComparison.Ordinal)).Select(static l => l[(l.IndexOf(": ", StringComparison.Ordinal) + 2)..]).Where(_missingCodecs.Contains).Distinct());
 
     private Output RunReference(string path, string[] args, string file, string[]? extra = null, bool portedOnly = false)
@@ -194,7 +194,7 @@ internal sealed class Sweep
 
     private Output RunPort(string path, string[] args, string file)
     {
-        var o = ToolOptions.Parse(["-copyts", "-noautorotate", "-bitexact", "-i", path, .. s_refOut, .. args, "-y", file]);
+        var o = ToolOptions.Parse([.. s_netIn, path, .. s_refOut, .. args, "-y", file]);
         int exit = -1;
         string error = "";
         var t = new Thread(() =>
@@ -220,7 +220,7 @@ internal sealed class Sweep
     {
         var psi = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardError = true };
         if (Path.GetFileNameWithoutExtension(psi.FileName) == "dotnet") psi.ArgumentList.Add(typeof(Sweep).Assembly.Location);
-        foreach (var a in (string[])["-v", "quiet", "-autorotate", "0", "-bitexact", "-i", path, "-bitexact", .. args, "-y", file]) psi.ArgumentList.Add(a);
+        foreach (var a in (string[])["-v", "quiet", .. s_netIn, path, .. s_refOut, .. args, "-y", file]) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         p.StandardError.ReadToEnd();
         p.WaitForExit();
@@ -315,10 +315,12 @@ internal sealed class Sweep
         const string check = "decode";
         // Frames that change their size are scaled; without this flag the assembly of C rounds differently than its C code.
         string[] args = ["-sn", "-sws_flags", "bitexact", "-f", "framecrc"];
-        var (_, r) = ReferenceText(path, args, ["-dn"]);
+        var (refExit, r) = ReferenceText(path, args, ["-dn"]);
         string tmp = TempFile("net");
         var net = RunPort(path, args, tmp);
         string n = ReadAndDelete(tmp);
+        // 69: too many frames of a stream do not decode, but the output is complete
+        if (net.Exit == Transcoder.ErrorRateExceeded && refExit == net.Exit) net = net with { Exit = 0 };
         if (Failure(check, net, r.Contains('\n')) is { } f) return f;
         if (r != n && Failure(check, net, true) is null) n = RunFreshProcess(path, args, tmp) ?? n;
         if (r == n) return new(check, Status.Ok, "");

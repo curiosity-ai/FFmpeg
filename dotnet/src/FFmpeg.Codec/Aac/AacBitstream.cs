@@ -235,7 +235,11 @@ internal sealed partial class AacDecoder
         int index = m4.SamplingIndex;
         if (aot != AudioObjectType.ErAacEld)
         {
-            if (br.ReadBit()) Log.Error("Reserved bit set.");
+            if (br.ReadBit())
+            {
+                if ((Detect & ErrorDetection.Bitstream) != 0) throw FFmpegException.InvalidData("Reserved bit set.");
+                Log.Error("Reserved bit set.");
+            }
             ics.PreviousSequence = ics.Sequence;
             ics.Sequence = (WindowSequence)br.Read(2);
             if (aot == AudioObjectType.ErAacLd && ics.Sequence != WindowSequence.OnlyLong)

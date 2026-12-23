@@ -28,6 +28,8 @@ public sealed class MediaStream(int index)
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
     public bool Discard;
+    /// <summary>AVSTREAM_EVENT_FLAG_NEW_PACKETS: a packet of this stream was read (also while the file was opened).</summary>
+    public bool NewPackets { get; internal set; }
     /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
     public int PtsWrapBits = 33;
     /// <summary>AVStream.attached_pic: queued by the generic layer after opening and after each seek.</summary>
@@ -71,22 +73,40 @@ public sealed class MediaProgram(int id)
     internal int WrapBehavior;
 }
 
+public enum StreamGroupType { TrackReference, Lcevc, DolbyVision }
+
+/// <summary>AVStreamGroup with the parameters of AVStreamGroupLayeredVideo: streams that belong together.</summary>
+public sealed class StreamGroup(StreamGroupType type, int id)
+{
+    public StreamGroupType Type { get; } = type;
+    public int Id { get; } = id;
+    public List<int> StreamIndexes { get; } = [];
+    /// <summary>Size of the presented picture and position of the enhancement layer in StreamIndexes.</summary>
+    public int Width, Height, EnhancementIndex;
+}
+
 /// <summary>AVInputFormat instance. Implementations add streams in ReadHeader (or later) and fill packets in ReadPacket.</summary>
 public abstract partial class Demuxer : IDisposable
 {
     public IOReader IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
     public CodecOptions Options { get; internal set; } = [];
+    /// <summary>-err_detect; unlike decoders, demuxers check CRCs unless told otherwise.</summary>
+    protected ErrorDetection Detect => ErrorDetectionOption.Get(Options, ErrorDetection.CrcCheck);
+    protected bool Explode => (Detect & ErrorDetection.Explode) != 0;
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];
     public List<MediaProgram> Programs { get; } = [];
+    public List<StreamGroup> StreamGroups { get; } = [];
     /// <summary>Short names of the format (AVInputFormat.name); set by the registry.</summary>
     public string Name { get; internal set; } = "";
     /// <summary>May change while reading (NoHeader is cleared once all streams are known).</summary>
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
     public virtual (string Name, string Value)[] ExportedOptions => [];
+    /// <summary>The error code of C when a seek fails.</summary>
+    public virtual ErrorCode SeekError => ErrorCode.Failed;
     /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
     protected virtual bool MissingStreams => false;
     /// <summary>In AV_TIME_BASE units, or NoPts.</summary>
@@ -233,6 +253,7 @@ public static class FormatRegistry
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);
             d.ProbeScore = score;
+            d.SetForcedCodecs();
             d.ReadHeader();
             d.HeaderDone();
             d.Probing = true;

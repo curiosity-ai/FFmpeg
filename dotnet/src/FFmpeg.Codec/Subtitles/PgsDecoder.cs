@@ -48,10 +48,17 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
                 0x80 => got ? "Duplicate display segment" : Display(sub, ref got),
                 _ => $"Unknown subtitle segment type 0x{type:x}, length {len}",
             };
-            if (error is not null) Log.Error(error);
+            if (error is not null) Report(error);
             d = d.From(len);
         }
         return got;
+    }
+
+    /// <summary>An error that only matters with -err_detect explode.</summary>
+    private void Report(string error)
+    {
+        if (Explode) throw FFmpegException.InvalidData(error);
+        Log.Error(error);
     }
 
     private string? ParsePalette(ReadOnlySpan<byte> p, int len)
@@ -119,8 +126,9 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
         (_paletteId, _count) = (p.At(9), p.At(10));
         if (_count > MaxReferences)
         {
-            Log.Error($"Invalid number of presentation objects {_count}");
+            int count = _count;
             _count = MaxReferences;
+            Report($"Invalid number of presentation objects {count}");
         }
         for (int i = 0, at = 11; i < _count; i++, at += 8)
         {
@@ -133,7 +141,7 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
             if ((flags & 0x80) != 0) at += 8; // cropping is not applied
             if (x > Par.Width || y > Par.Height)
             {
-                Log.Error($"Subtitle out of video bounds. x = {x}, y = {y}, video width = {Par.Width}, video height = {Par.Height}.");
+                Report($"Subtitle out of video bounds. x = {x}, y = {y}, video width = {Par.Width}, video height = {Par.Height}.");
                 x = y = 0;
             }
             _references[i] = new(U16(p, (flags & 0x80) != 0 ? at - 8 : at), x, y, (flags & 0x40) != 0);
@@ -164,18 +172,18 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
             sub.Rects.Add(rect);
             if (_objects.Find(x => x.Id == r.Id) is not { } obj)
             {
-                Log.Error($"Invalid object id {r.Id}");
+                Report($"Invalid object id {r.Id}");
                 continue;
             }
             (rect.Forced, rect.X, rect.Y) = (r.Forced, r.X, r.Y);
             if (obj.Rle is null) continue;
-            if (obj.Remaining > 0) Log.Error($"RLE data length {obj.Length} is {obj.Remaining} bytes shorter than expected");
+            if (obj.Remaining > 0) Report($"RLE data length {obj.Length} is {obj.Remaining} bytes shorter than expected");
             if (DecodeRle(obj) is { } data) (rect.W, rect.H, rect.Data) = (obj.W, obj.H, data);
         }
         return null;
     }
 
-    private static byte[]? DecodeRle(PgsObject obj)
+    private byte[]? DecodeRle(PgsObject obj)
     {
         ReadOnlySpan<byte> s = obj.Rle.AsSpan(0, obj.Length);
         int area = obj.W * obj.H, pixels = 0, lines = 0;
@@ -195,7 +203,7 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
                 }
                 if (run == 0)
                 {
-                    if (pixels % obj.W > 0) Log.Error($"Decoded {pixels % obj.W} pixels, when line should be {obj.W} pixels");
+                    if (pixels % obj.W > 0) Report($"Decoded {pixels % obj.W} pixels, when line should be {obj.W} pixels");
                     lines++;
                 }
                 else if (pixels + run <= area)
@@ -206,7 +214,7 @@ internal sealed class PgsDecoder(CodecParameters par, CodecOptions o) : Subtitle
             }
             if (pixels == area) return d;
         }
-        Log.Error("Insufficient RLE data for subtitle");
+        Report("Insufficient RLE data for subtitle");
         return null;
     }
 }

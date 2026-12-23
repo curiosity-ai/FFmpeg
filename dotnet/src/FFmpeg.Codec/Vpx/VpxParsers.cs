@@ -77,6 +77,7 @@ namespace FFmpeg.Codec
             CodecRegistry.Add(new DecoderInfo("vp8", CodecId.Vp8, static (p, o) => new Vpx.Vp8Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("vp9", CodecId.Vp9, static (p, o) => new Vpx.Vp9Decoder(p, o)));
             CodecRegistry.Add(new DecoderInfo("vp3", CodecId.Vp3, static (p, o) => new Vpx.Vp3Decoder(p, o, theora: false)));
+            CodecRegistry.Add(new DecoderInfo("vp4", CodecId.Vp4, static (p, o) => new Vpx.Vp3Decoder(p, o, theora: false)));
             CodecRegistry.Add(new DecoderInfo("theora", CodecId.Theora, static (p, o) => new Vpx.Vp3Decoder(p, o, theora: true)));
         }
 

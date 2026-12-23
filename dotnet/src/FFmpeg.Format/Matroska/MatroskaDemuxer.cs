@@ -54,7 +54,11 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         if (Parse(MkvSyntax.Ebml, ebml) != 0 || ebml.DocType is null) throw FFmpegException.InvalidData("EBML header parsing failed");
         if (ebml.Version > 1 || ebml.MaxSize > 8 || ebml.IdLength > 4 || ebml.DocTypeVersion > 3)
             throw FFmpegException.NotSupported($"EBML version {ebml.Version}, doctype {ebml.DocType}, doc version {ebml.DocTypeVersion}");
-        if (ebml.DocType is not ("matroska" or "webm")) Log.Warn($"Unknown EBML doctype '{ebml.DocType}'");
+        if (ebml.DocType is not ("matroska" or "webm"))
+        {
+            if (Explode) throw FFmpegException.InvalidData($"Unknown EBML doctype '{ebml.DocType}'");
+            Log.Warn($"Unknown EBML doctype '{ebml.DocType}'");
+        }
         _isWebM = ebml.DocType == "webm";
 
         long pos = IO.Position;
@@ -86,6 +90,23 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         AddChapters();
         AddIndexEntries();
         ConvertTags();
+        AddDolbyVisionGroup();
+    }
+
+    /// <summary>matroska_parse_dovi_streams: one profile 7 enhancement layer and one other HEVC track belong together.</summary>
+    private void AddDolbyVisionGroup()
+    {
+        if (Streams.Count <= 1) return;
+        MediaStream? bl = null, el = null;
+        foreach (var st in Streams)
+        {
+            if (st.Par.CodecId != CodecId.Hevc) continue;
+            bool enhancement = st.Par.SideData.Find(static s => s.Type == PacketSideDataType.DoviConf) is { Data: [_, _, 7, _, _, not 0, ..] };
+            if ((enhancement ? el : bl) is not null) return;
+            if (enhancement) el = st; else bl = st;
+        }
+        if (bl is null || el is null) return;
+        StreamGroups.Add(new StreamGroup(StreamGroupType.DolbyVision, el.Id) { StreamIndexes = { bl.Index, el.Index }, EnhancementIndex = 1, Width = bl.Par.Width, Height = bl.Par.Height });
     }
 
     private void AddAttachments()

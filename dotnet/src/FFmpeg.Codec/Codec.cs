@@ -27,12 +27,16 @@ public abstract class Decoder : IDisposable
     protected Decoder(CodecParameters par, CodecOptions options)
     {
         (Par, Options) = (par.Clone(), options);
+        Detect = ErrorDetectionOption.Get(options, ErrorDetection.None);
         _intraOnly = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
     /// <summary>Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known.</summary>
     public CodecParameters Par { get; }
     protected CodecOptions Options { get; }
+    /// <summary>err_recognition.</summary>
+    protected internal ErrorDetection Detect { get; }
+    protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
 

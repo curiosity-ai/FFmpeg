@@ -105,7 +105,8 @@ internal sealed partial class H264Decoder : Decoder
         Poc.PrevPocMsb = 1 << 16;
         Poc.PrevFrameNum = -1;
         LastPocs.AsSpan().Fill(int.MinValue);
-        if (Par.ExtraData.Length > 0) H264ParseUtil.DecodeExtradata(Par.ExtraData, Ps, ref _isAvc, ref _nalLengthSize);
+        if (Par.ExtraData.Length > 0 && !H264ParseUtil.DecodeExtradata(Par.ExtraData, Ps, ref _isAvc, ref _nalLengthSize, Explode) && Explode)
+            throw FFmpegException.InvalidData("Error decoding the extradata");
         FlushChange();
     }
 
@@ -185,10 +186,10 @@ internal sealed partial class H264Decoder : Decoder
             return;
         }
         if (packet.GetSideData(1) is { } extra) // AV_PKT_DATA_NEW_EXTRADATA
-            H264ParseUtil.DecodeExtradata(extra, Ps, ref _isAvc, ref _nalLengthSize);
+            H264ParseUtil.DecodeExtradata(extra, Ps, ref _isAvc, ref _nalLengthSize, Explode);
         if (_isAvc && buf.Length >= 9 && buf[0] == 1 && buf[2] == 0 && (buf[4] & 0xFC) == 0xFC && H264ParseUtil.IsAvccExtradata(buf))
         {
-            if (!H264ParseUtil.DecodeExtradata(buf, Ps, ref _isAvc, ref _nalLengthSize)) throw FFmpegException.InvalidData("invalid avcC packet");
+            if (!H264ParseUtil.DecodeExtradata(buf, Ps, ref _isAvc, ref _nalLengthSize, Explode)) throw FFmpegException.InvalidData("invalid avcC packet");
             return;
         }
         DecodeNalUnits(buf);
@@ -202,7 +203,7 @@ internal sealed partial class H264Decoder : Decoder
             if (buf.Length >= 4 && buf[..4].SequenceEqual("Q264"u8)) return;
             throw FFmpegException.InvalidData("no frame!");
         }
-        FieldEnd(false);
+        if (!FieldEnd(false)) throw FFmpegException.InvalidData("error in the reference picture marking");
         if (_nextOutputPic is not null) FinalizeFrame(_nextOutputPic);
         _lastPicForEc.Unref();
     }
@@ -231,7 +232,7 @@ internal sealed partial class H264Decoder : Decoder
         }
         if (!_pkt.Split(buf, _isAvc, _nalLengthSize)) throw FFmpegException.InvalidData("Error splitting the input into NAL units");
 
-        bool failed = false;
+        string? failed = null;
         for (int i = 0; i < _pkt.Count; i++)
         {
             ref var nal = ref _pkt.Nals[i];
@@ -242,7 +243,7 @@ internal sealed partial class H264Decoder : Decoder
                     if ((_pkt.Rbsp[nal.Offset + 1] & 0xFC) == 0x98)
                     {
                         _nextOutputedPoc = int.MinValue;
-                        failed = true;
+                        failed = "Invalid inter IDR frame";
                         goto end;
                     }
                     if (!idrCleared) Idr();
@@ -258,20 +259,25 @@ internal sealed partial class H264Decoder : Decoder
                     if (r <= 0)
                     {
                         if (r < 0) Slice.RefCount[0] = Slice.RefCount[1] = 0;
-                        break;
+                        if (r == 0 || !Explode) break;
+                        failed = "decode_slice_header error";
+                        goto end;
                     }
                     if (nal.Type == NalType.Dpa)
                         while (i + 1 < _pkt.Count && _pkt.Nals[i + 1].Type is NalType.Dpb or NalType.Dpc &&
                                Slice.AttachPartition(_pkt.Payload(_pkt.Nals[i + 1]), _pkt.Nals[i + 1].Type)) i++;
-                    Slice.DecodeSlice();
-                    break;
+                    if (Slice.DecodeSlice() || !Explode) break;
+                    failed = "error decoding a slice";
+                    goto end;
                 }
                 case NalType.Sei:
                 {
                     var gb = _pkt.Payload(nal);
-                    Sei.Decode(ref gb, Ps);
+                    bool ok = Sei.Decode(ref gb, Ps);
                     HasRecoveryPoint |= Sei.RecoveryFrameCnt != -1;
-                    break;
+                    if (ok || !Explode) break;
+                    failed = "invalid SEI";
+                    goto end;
                 }
                 case NalType.Sps:
                     DecodeSpsNal(nal, buf);
@@ -279,29 +285,32 @@ internal sealed partial class H264Decoder : Decoder
                 case NalType.Pps:
                 {
                     var gb = _pkt.Payload(nal);
-                    Ps.DecodePps(ref gb);
-                    break;
+                    if (Ps.DecodePps(ref gb) || !Explode) break;
+                    failed = "invalid picture parameter set";
+                    goto end;
                 }
             }
         }
     end:
         if (!FieldPic && CurrentSlice != 0 && CurPic is not null) Er.FrameEnd(_lastPicForEc);
-        if (failed) throw FFmpegException.InvalidData("Invalid inter IDR frame");
+        if (failed is not null) throw FFmpegException.InvalidData(failed);
     }
 
-    /// <summary>ff_h264_field_end.</summary>
-    private void FieldEnd(bool inSetup)
+    /// <summary>ff_h264_field_end; false on an error that must not be ignored.</summary>
+    private bool FieldEnd(bool inSetup)
     {
         _ = inSetup;
+        bool ok = true;
         if (!Droppable)
         {
-            ExecuteRefPicMarking();
+            ok = ExecuteRefPicMarking() || !Explode;
             Poc.PrevPocMsb = Poc.PocMsb;
             Poc.PrevPocLsb = Poc.PocLsb;
         }
         Poc.PrevFrameNumOffset = Poc.FrameNumOffset;
         Poc.PrevFrameNum = Poc.FrameNum;
         CurrentSlice = 0;
+        return ok;
     }
 
     private long GuessPts(long pts, long dts)
@@ -628,7 +637,7 @@ internal sealed partial class H264Decoder : Decoder
         return true;
     }
 
-    private void ExportFrameProps()
+    private bool ExportFrameProps()
     {
         var sps = Ps.Sps!;
         var cur = CurPic!;
@@ -636,7 +645,11 @@ internal sealed partial class H264Decoder : Decoder
         bool interlaced = false, tff = false;
         o.Flags &= ~FrameFlags.Interlaced;
         o.RepeatPict = 0;
-        if (Sei.TimingPresent && !Sei.ProcessPictureTiming(sps)) Sei.TimingPresent = false;
+        if (Sei.TimingPresent && !Sei.ProcessPictureTiming(sps))
+        {
+            if (Explode) return false;
+            Sei.TimingPresent = false;
+        }
         if (sps.PicStructPresent && Sei.TimingPresent)
         {
             switch (Sei.PicStruct)
@@ -657,6 +670,7 @@ internal sealed partial class H264Decoder : Decoder
         if (interlaced) o.Flags |= FrameFlags.Interlaced;
         if (tff) o.Flags |= FrameFlags.TopFieldFirst;
         Sei.Common.Attach(o);
+        return true;
     }
 
     /// <summary>h264_select_output_frame.</summary>
@@ -783,7 +797,7 @@ internal sealed partial class H264Decoder : Decoder
             CurPic!.FrameNum = Poc.PrevFrameNum;
             CurPic.InvalidGap = !sps.GapsInFrameNumAllowed;
             ExplicitRefMarking = false;
-            ExecuteRefPicMarking();
+            if (!ExecuteRefPicMarking() && Explode) return false;
             if (ShortRefCount != 0)
             {
                 var s0 = ShortRef[0]!;
@@ -868,7 +882,7 @@ internal sealed partial class H264Decoder : Decoder
 
         if (!FieldPic || !FirstField || _missingFields > 1)
         {
-            ExportFrameProps();
+            if (!ExportFrameProps()) return false;
             SelectOutputFrame();
         }
         return true;
@@ -892,7 +906,10 @@ internal sealed partial class H264Decoder : Decoder
         {
             if (CurrentSlice != 0)
             {
-                if (CurPic is not null && FieldPic && FirstField) FieldEnd(true);
+                if (CurPic is not null && FieldPic && FirstField)
+                {
+                    if (!FieldEnd(true)) return -1;
+                }
                 else if (CurPic is not null && !FieldPic && !FirstField && _nalUnitType == NalType.IdrSlice)
                 {
                     FieldEnd(true);

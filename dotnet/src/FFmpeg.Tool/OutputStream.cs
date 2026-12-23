@@ -28,6 +28,10 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     private readonly string? _filterSpec;
     private readonly uint _tag;
     private readonly int _bitsPerRawSample;
+    /// <summary>With -pass: the number of the stream among those of all files.</summary>
+    private readonly int _globalIndex = -1;
+    /// <summary>-force_key_frames.</summary>
+    public ForcedKeyFrames? KeyFrames;
     private readonly Rational _aspect = new(0, 1);
     private FilterRunner? _runner;
     private bool _copyStarted, _encoderDone;
@@ -47,7 +51,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     private string? For(string name) => File.Options.ForStream(name, File.Descriptions, St);
 
     /// <summary>ost_add.</summary>
-    public OutputStream(OutputFile file, MediaType type, InputStream? input, FilterOutput? graph)
+    public OutputStream(OutputFile file, MediaType type, InputStream? input, FilterOutput? graph, byte[]? attachment = null)
     {
         (File, Type, Input) = (file, type, input);
         St = new MediaStream(file.Streams.Count) { TimeBase = new(0, 1) };
@@ -63,6 +67,19 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (!Encodes && graph is not null)
             throw FFmpegException.InvalidArgument("Streamcopy requested for output stream fed from a complex filtergraph. Filtering and streamcopy cannot be used together.");
         Options = o.CodecOptions(file.Descriptions, St);
+        if (EncoderInfo is not null)
+        {
+            if (file.Info.GlobalHeader) Options["flags"] = Options.GetValueOrDefault("flags") + "+global_header";
+            if (For("passlogfile") is { } log) Options["passlogfile"] = log;
+            if (For("pass") is { } pass && ToolOptions.ParseInt(pass) != 0)
+            {
+                if (EncoderInfo.Id is CodecId.Ffv1 or CodecId.Huffyuv or CodecId.Ffvhuff) throw FFmpegException.NotSupported($"-pass is not implemented for {EncoderInfo.Name}");
+                Options["pass"] = pass;
+                _globalIndex = file.FirstStream + St.Index;
+                TwoPass.ReadLog(Options, _globalIndex);
+                TwoPass.WriteLog(Options, _globalIndex, "");
+            }
+        }
         if (Encodes) St.Metadata["encoder"] = "Lavc " + (EncoderInfo?.Name ?? _subtitleInfo!.Name);
         if (For("time_base") is { } tb)
         {
@@ -88,6 +105,12 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             SetUpFilter(graph);
             return;
         }
+        if (attachment is not null)
+        {   // has no source
+            St.Par.ExtraData = attachment;
+            Finished = MuxDone = Ready = true;
+            return;
+        }
         if (_subtitleInfo is not null)
         {
             _writeSubtitle = p => File.Mux(this, p, FFConst.NoPts);
@@ -111,7 +134,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (name is null)
         {
             var id = File.DefaultCodec(Type);
-            if (id == CodecId.None) throw FFmpegException.InvalidArgument($"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
+            if (id == CodecId.None) throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
             return CodecRegistry.FindEncoder(id) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} (codec {CodecDescriptors.GetName(id)}) is not available. Please choose an encoder manually.");
         }
         var e = CodecRegistry.FindEncoder(name) ?? (CodecDescriptors.FromName(name) is { } d ? CodecRegistry.FindEncoder(d.Id) : null)
@@ -128,7 +151,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (name == "copy") return null;
         if (name is not null) return SubtitleRegistry.FindEncoder(name) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Unknown encoder '{name}'");
         var id = File.DefaultCodec(Type);
-        if (id == CodecId.None) throw FFmpegException.InvalidArgument($"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
+        if (id == CodecId.None) throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} is probably disabled. Please choose an encoder manually.");
         return SubtitleRegistry.FindEncoder(id) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} (codec {CodecDescriptors.GetName(id)}) is not available. Please choose an encoder manually.");
     }
 
@@ -294,7 +317,6 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             if (DisplayMatrix.Of(f) is { } m) p.SideData.Add(new(PacketSideDataType.Displaymatrix, m));
         }
         if (File.Info.GlobalHeader) Options["flags"] = Options.GetValueOrDefault("flags") + "+global_header";
-        TwoPass.ReadLog(Options, St.Index);
         Encoder = enc.Create(p, f.TimeBase, Options);
         var par = Encoder.Par;
         if (_tag != 0) par.CodecTag = _tag;
@@ -312,7 +334,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (f is not null && File.RecordingTime != long.MaxValue && MathUtil.CompareTs(f.Pts, f.TimeBase, File.RecordingTime, Rational.TimeBaseQ) >= 0) f = null;
         if (f is not null)
         {
-            if (f.IsVideo) f.PictureType = PictureType.None;
+            if (f.IsVideo) f.PictureType = KeyFrames?.Apply(f) ?? PictureType.None;
             Encoder!.Send(f);
         }
         else Encoder!.SendEof();
@@ -324,7 +346,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         }
         if (f is not null) return;
         _encoderDone = Finished = true;
-        TwoPass.WriteLog(Options, St.Index, Encoder.StatsOut);
+        if (_globalIndex >= 0) TwoPass.WriteLog(Options, _globalIndex, Encoder.StatsOut);
         File.Mux(this, null, FFConst.NoPts);
     }
 

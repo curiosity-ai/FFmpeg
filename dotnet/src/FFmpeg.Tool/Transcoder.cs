@@ -12,7 +12,7 @@ namespace FFmpeg.Tool;
 public static class Transcoder
 {
     /// <summary>FFMPEG_ERROR_RATE_EXCEEDED.</summary>
-    private const int ErrorRateExceeded = 69;
+    public const int ErrorRateExceeded = 69;
 
     /// <summary>Returns the exit status. Errors that stop the run are thrown.</summary>
     public static int Run(ToolOptions o)
@@ -35,7 +35,9 @@ public static class Transcoder
             {
                 var file = new OutputFile(o, f, outputs.Count);
                 outputs.Add(file);
+                file.FirstStream = outputs.Sum(static f => f.Streams.Count);
                 CreateStreams(file, graphs, inputs);
+                AddAttachments(file);
                 file.Open(inputs);
             }
             foreach (var g in graphs)
@@ -50,24 +52,22 @@ public static class Transcoder
             catch (Exception e) when (Program.ExitCode(e) != 0)
             {   // as in C, what was written before the error is completed
                 foreach (var f in outputs) try { f.Close(); } catch (Exception x) when (Program.ExitCode(x) != 0) { }
-                throw;
+                if (!RateExceeded(o, inputs)) throw;
+                Log.Error(e.Message);
+                return ErrorRateExceeded; // the first error counts: it stopped the filters
             }
-            double rate = inputs.SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
+            bool exceeded = RateExceeded(o, inputs);
             Exception? failure = null;
             foreach (var f in outputs)
             {
                 try { f.Close(); }
                 catch (Exception e) when (Program.ExitCode(e) != 0)
                 {
-                    if (failure is not null || rate > o.MaxErrorRate) Log.Error(e.Message);
+                    if (failure is not null || exceeded) Log.Error(e.Message);
                     failure ??= e;
                 }
             }
-            if (rate > o.MaxErrorRate)
-            {
-                Log.Error(FormattableString.Invariant($"Decode error rate {rate:G6} exceeds maximum {o.MaxErrorRate:G6}"));
-                return ErrorRateExceeded;
-            }
+            if (exceeded) return ErrorRateExceeded;
             return failure is null ? 0 : throw failure;
         }
         finally
@@ -76,6 +76,14 @@ public static class Transcoder
             foreach (var g in graphs) g.Dispose();
             foreach (var i in inputs) i.Dispose();
         }
+    }
+
+    private static bool RateExceeded(ToolOptions o, List<InputFile> inputs)
+    {
+        float rate = inputs.Where(static i => i.Finished).SelectMany(static i => i.Streams).Select(static s => s.ErrorRate).DefaultIfEmpty().Max();
+        if (rate <= o.MaxErrorRate) return false;
+        Log.Error(FormattableString.Invariant($"Decode error rate {rate:G6} exceeds maximum {o.MaxErrorRate:G6}"));
+        return true;
     }
 
     private static void Loop(List<FilterRunner> graphs, List<InputFile> inputs, List<OutputFile> outputs)
@@ -124,7 +132,7 @@ public static class Transcoder
                 if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid file index {file} in filtergraph description, label [{label}].");
                 var d = inputs[file].Demuxer;
                 var s = StreamSpecifier.Parse(spec);
-                ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d.Programs))
+                ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d))
                     ?? throw FFmpegException.InvalidArgument($"Stream specifier '{spec}' in filtergraph description matches no streams.");
             }
             else
@@ -187,6 +195,19 @@ public static class Transcoder
         }
     }
 
+    /// <summary>of_add_attachments.</summary>
+    private static void AddAttachments(OutputFile file)
+    {
+        foreach (var o in file.Options.All("attach"))
+        {
+            byte[] data = File.ReadAllBytes(o.Value);
+            if (data.Length == 0) throw FFmpegException.InvalidData($"Could not get size of the attachment {o.Value}.");
+            var s = new OutputStream(file, MediaType.Attachment, null, null, data);
+            string name = o.Value[(o.Value.LastIndexOf('/') + 1)..];
+            Meta.Set(s.St.Metadata, "filename", name.Length > 0 ? name : o.Value, overwrite: false);
+        }
+    }
+
     /// <summary>opt_map: null when no -map option named a stream.</summary>
     private static List<(string? Label, InputStream? Stream)>? ParseMaps(FileOptions o, List<InputFile> inputs)
     {
@@ -209,7 +230,7 @@ public static class Transcoder
             var spec = StreamSpecifier.Parse(rest, true);
             if (spec.Rest is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {spec.Rest}");
             var d = inputs[file].Demuxer;
-            var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d.Programs));
+            var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d));
             if (negative)
             {
                 bool any = list.Count > 0;
@@ -228,7 +249,7 @@ public static class Transcoder
     /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>
     private static InputStream? BestVideo(List<InputFile> inputs) => Best(inputs, MediaType.Video, x =>
     {
-        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return 0;
+        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return -1;
         if ((x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
         return x.St.Par.Width * (long)x.St.Par.Height;
     });
@@ -238,7 +259,7 @@ public static class Transcoder
 
     private static InputStream? Best(List<InputFile> inputs, MediaType type, Func<InputStream, long> score)
     {
-        const long DefaultBonus = 5_000_000;
+        const long DefaultBonus = 5_000_000, NewPacketsBonus = 100_000_000;
         InputStream? best = null;
         long bestScore = 0;
         foreach (var f in inputs)
@@ -249,7 +270,8 @@ public static class Transcoder
             {
                 if (s.Disabled || s.St.Par.CodecType != type) continue;
                 bool apic = type == MediaType.Video && (s.St.Disposition & Disposition.AttachedPic) != 0;
-                long n = score(s), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
+                if (score(s) is not (>= 0 and var own)) continue;
+                long n = own + (!apic && s.St.NewPackets ? NewPacketsBonus : 0), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
                 if (total > fileScore) (fileBest, fileScore, plain) = (s, total, n);
             }
             if (fileBest is not null && plain > bestScore) (best, bestScore) = (fileBest, plain);

@@ -49,6 +49,8 @@ public abstract class SubtitleDecoder : IDisposable
     public CodecParameters Par { get; }
     protected CodecOptions Options { get; }
     public Rational PacketTimeBase { get; set; } = new(0, 1);
+    /// <summary>-err_detect explode.</summary>
+    protected bool Explode { get; }
     /// <summary>subtitle_header: the ASS script header of text decoders, for the encoder.</summary>
     public byte[] Header { get; protected set; } = [];
     /// <summary>AV_CODEC_CAP_DELAY: wants an empty packet at the end.</summary>
@@ -57,6 +59,7 @@ public abstract class SubtitleDecoder : IDisposable
     protected SubtitleDecoder(CodecParameters par, CodecOptions options)
     {
         (Par, Options) = (par.Clone(), options);
+        Explode = (ErrorDetectionOption.Get(options, ErrorDetection.None) & ErrorDetection.Explode) != 0;
         string mode = options.GetValueOrDefault("sub_charenc_mode", "auto");
         _checkUtf8 = mode != "ignore";
         if (!options.TryGetValue("sub_charenc", out var name)) return;

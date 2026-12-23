@@ -4,10 +4,10 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Mpeg4;
 
-/// <summary>H.263, H.263+, Intel H.263 and Sorenson Spark (FLV1).</summary>
-internal sealed class H263Decoder : MpvDecoder
+/// <summary>H.263, H.263+, Intel H.263 and Sorenson Spark (FLV1); base of RealVideo 1 and 2.</summary>
+internal class H263Decoder : MpvDecoder
 {
-    private static readonly byte[] ChromaTable = Mpeg4Tables.H263ChromaQscale.ToArray(), AicTable = Mpeg4Tables.AicDcScale.ToArray();
+    protected static readonly byte[] ChromaTable = Mpeg4Tables.H263ChromaQscale.ToArray(), AicTable = Mpeg4Tables.AicDcScale.ToArray();
 
     private static readonly Vlc MbTypeB = H263Vlc.Pairs(6, Mpeg4Tables.H263MbTypeBTab,
     [
@@ -19,8 +19,9 @@ internal sealed class H263Decoder : MpvDecoder
     ]);
 
     private readonly bool _ehc;
+    protected bool ModifiedQuant;
     private int _flv, _pbFrame, _gobIndex;
-    private bool _umvPlus, _altInterVlc, _modifiedQuant, _sliceStructured, _customPcf;
+    private bool _umvPlus, _altInterVlc, _sliceStructured, _customPcf;
 
     public H263Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
@@ -173,8 +174,8 @@ internal sealed class H263Decoder : MpvDecoder
                 _sliceStructured = gb.ReadBit();
                 gb.Skip(2);
                 _altInterVlc = gb.ReadBit();
-                _modifiedQuant = gb.ReadBit();
-                if (_modifiedQuant) ChromaQScaleTable = ChromaTable;
+                ModifiedQuant = gb.ReadBit();
+                if (ModifiedQuant) ChromaQScaleTable = ChromaTable;
                 gb.Skip(4);
             }
             else if (ufep != 0) return -1;
@@ -257,7 +258,7 @@ internal sealed class H263Decoder : MpvDecoder
         return 0;
     }
 
-    private void DecodeMba(ref BitReader gb, int mbWidth, int mbNum)
+    protected void DecodeMba(ref BitReader gb, int mbWidth, int mbNum)
     {
         int i = 0;
         while (i < 6 && mbNum - 1 > Mpeg4Tables.MbaMax[i]) i++;
@@ -370,7 +371,7 @@ internal sealed class H263Decoder : MpvDecoder
         else
         {
             gb.ReadVlc(H263Vlc.Cbpy);
-            if ((cbpc & 8) != 0) gb.Skip(_modifiedQuant ? gb.ReadBit() ? 1 : 5 : 2);
+            if ((cbpc & 8) != 0) gb.Skip(ModifiedQuant ? gb.ReadBit() ? 1 : 5 : 2);
             if ((cbpc & 16) == 0)
             {
                 cur.MbType[xy] = Mb16x16 | MbForward;
@@ -398,7 +399,7 @@ internal sealed class H263Decoder : MpvDecoder
     private void DecodeDquant(ref BitReader gb)
     {
         ReadOnlySpan<sbyte> tab = [-1, -2, 1, 2];
-        if (!_modifiedQuant) SetQScale(QScale + tab[(int)gb.Read(2)]);
+        if (!ModifiedQuant) SetQScale(QScale + tab[(int)gb.Read(2)]);
         else SetQScale(gb.ReadBit() ? Mpeg4Tables.ModifiedQuant[gb.ReadBit1() * 32 + QScale] : (int)gb.Read(5));
     }
 
@@ -443,6 +444,14 @@ internal sealed class H263Decoder : MpvDecoder
         }
     }
 
+    /// <summary>The first coefficient of intra blocks; negative for damaged codes.</summary>
+    protected virtual int DecodeIntraDc(ref BitReader gb, int n)
+    {
+        int dc = (int)gb.Read(8);
+        if ((dc & 0x7F) == 0 && Par.CodecId != CodecId.Rv10 && (Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0) return -1;
+        return dc == 255 ? 128 : dc;
+    }
+
     /// <summary>h263_decode_block.</summary>
     private int DecodeBlock(ref BitReader gb, scoped Span<short> block, int n, bool coded)
     {
@@ -459,8 +468,8 @@ internal sealed class H263Decoder : MpvDecoder
         }
         else if (intra)
         {
-            int dc = (int)gb.Read(8);
-            if (dc == 255) dc = 128;
+            int dc = DecodeIntraDc(ref gb, n);
+            if (dc < 0) return -1;
             block[0] = (short)dc;
             i = 1;
         }
@@ -495,8 +504,12 @@ internal sealed class H263Decoder : MpvDecoder
                         level = br.ReadSigned(8);
                         if (level == -128)
                         {
-                            level = (int)br.Read(5);
-                            level |= br.ReadSigned(6) << 5;
+                            if (Par.CodecId == CodecId.Rv10) level = br.ReadSigned(12);
+                            else
+                            {
+                                level = (int)br.Read(5);
+                                level |= br.ReadSigned(6) << 5;
+                            }
                         }
                     }
                 }
