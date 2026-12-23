@@ -6,3 +6,10 @@
 * libavcodec/dcadata.c
 * libavcodec/dca.c
 * libavcodec/dcahuff.c
+@ FFmpeg.Codec/Wma/WmaTables.g.cs FFmpeg.Codec.Wma WmaTables
+#include libavcodec/wma.h
+#include libavcodec/wmadata.h
+#include libavcodec/wma_freqs.c
+* libavcodec/wmadata.h
+* libavcodec/wma_freqs.c
+- coef_vlcs

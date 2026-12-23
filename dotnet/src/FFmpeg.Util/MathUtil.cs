@@ -19,6 +19,20 @@ public enum Rounding { Zero = 0, Inf = 1, Down = 2, Up = 3, NearInf = 5, PassMin
 
 public static class MathUtil
 {
+    /// <summary>av_sat_add64.</summary>
+    public static long SatAdd(long a, long b)
+    {
+        long r = unchecked(a + b);
+        return ((a ^ r) & (b ^ r)) >= 0 ? r : a < 0 ? long.MinValue : long.MaxValue;
+    }
+
+    /// <summary>av_sat_sub64.</summary>
+    public static long SatSub(long a, long b)
+    {
+        long r = unchecked(a - b);
+        return ((a ^ b) & (a ^ r)) >= 0 ? r : a < 0 ? long.MinValue : long.MaxValue;
+    }
+
     public static long Gcd(long a, long b)
     {
         a = Math.Abs(a);
