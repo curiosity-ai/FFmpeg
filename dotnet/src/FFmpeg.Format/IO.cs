@@ -144,9 +144,14 @@ public sealed class IOReader : IDisposable
     public bool ReadPacket(Packet pkt, int size)
     {
         pkt.Position = Position;
+        int want = size;
         if (Length >= 0) size = (int)Math.Clamp(Length - Position, 0, size);
         int n = ReadExact(pkt.Alloc(size));
-        if (n < size) pkt.Shrink(n);
+        if (n < want)
+        {
+            pkt.Shrink(n);
+            pkt.Flags |= PacketFlags.Corrupt; // av_get_packet
+        }
         if (n == 0) Eof = true;
         return n > 0;
     }

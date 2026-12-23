@@ -415,4 +415,21 @@ internal sealed partial class MovDemuxer
         pb.Skip(40);
         st.Par.ExtraData = ReadSize(pb, atom.Size - 40);
     }
+
+    /// <summary>ff_mpa_cicp_channel_layout_masks.</summary>
+    private static ReadOnlySpan<ulong> CicpLayouts =>
+    [
+        0, 0x4, 0x3, 0x7, 0x107, 0x607, 0x60F, 0x6CF, 0, 0x103, 0x603, 0x70F, 0x63F, 0x1F80003FFFF, 0x560F, 0x80001563F, 0x2D60F, 0x2FE0F, 0x2FE3F, 0x2D63F,
+    ];
+
+    private void ReadMhac(IOReader pb, MovAtom atom)
+    {
+        if (LastStream is not { Par.CodecType: MediaType.Audio } st || pb.ReadByte() != 1) return;
+        int level = pb.ReadByte();
+        (st.Par.Profile, st.Par.Level) = ((level - 1) / 5, (level - 1) % 5 + 1);
+        int layout = pb.ReadByte(), size = pb.ReadU16BE();
+        if (size != 0) st.Par.ExtraData = RiffReader.ReadExtraData(pb, size);
+        if (layout == 0 || layout >= CicpLayouts.Length) Log.Warn($"Unknown referenceChannelLayout value: {layout}");
+        else st.Par.ChannelLayout = ChannelLayout.FromMask(CicpLayouts[layout]);
+    }
 }

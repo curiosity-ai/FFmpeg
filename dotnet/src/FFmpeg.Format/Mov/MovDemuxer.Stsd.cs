@@ -320,6 +320,7 @@ internal sealed partial class MovDemuxer
                 d.SampleRate = StsdSampleRate(st, sc);
                 d.FrameSize = par.FrameSize;
                 d.ExtraData = par.ExtraData;
+                if (par.CodecId == CodecId.Vorbis) d.Vorbis = FFmpeg.Codec.Vorbis.VorbisPacketParser.Create(d.ExtraData);
                 par.ExtraData = [];
             }
             sc.StsdCount++;
