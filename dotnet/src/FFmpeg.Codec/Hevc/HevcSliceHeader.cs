@@ -187,6 +187,22 @@ internal sealed class HevcSliceHeader
 
     private int _sliceQpDelta;
 
+    /// <summary>Copies what is needed to decode the slice data.</summary>
+    public void CopyFrom(HevcSliceHeader s)
+    {
+        (PpsId, SegmentAddr, SliceAddr, Type, PocLsb, Poc) = (s.PpsId, s.SegmentAddr, s.SliceAddr, s.Type, s.PocLsb, s.Poc);
+        (FirstSliceInPic, Dependent, TemporalMvp, SaoLuma, SaoChroma) = (s.FirstSliceInPic, s.Dependent, s.TemporalMvp, s.SaoLuma, s.SaoChroma);
+        (NbRefs[0], NbRefs[1], MvdL1Zero, CabacInit) = (s.NbRefs[0], s.NbRefs[1], s.MvdL1Zero, s.CabacInit);
+        (CuChromaQpOffsetEnabled, DisableDeblocking, LoopFilterAcrossSlices) = (s.CuChromaQpOffsetEnabled, s.DisableDeblocking, s.LoopFilterAcrossSlices);
+        (CollocatedList, CollocatedRefIdx, MaxNumMergeCand) = (s.CollocatedList, s.CollocatedRefIdx, s.MaxNumMergeCand);
+        (CbQpOffset, CrQpOffset, BetaOffset, TcOffset, SliceQp) = (s.CbQpOffset, s.CrQpOffset, s.BetaOffset, s.TcOffset, s.SliceQp);
+        (LumaLog2Denom, ChromaLog2Denom, NumEntryPoints, DataOffset) = (s.LumaLog2Denom, s.ChromaLog2Denom, s.NumEntryPoints, s.DataOffset);
+        s.LumaWeight.CopyTo(LumaWeight, 0);
+        s.LumaOffset.CopyTo(LumaOffset, 0);
+        s.ChromaWeight.CopyTo(ChromaWeight, 0);
+        s.ChromaOffset.CopyTo(ChromaOffset, 0);
+    }
+
     private int ParseIndependent(ref H264Bits gb, HevcPps pps, HevcSps sps, int nalType, int nuhLayerId, bool idr, int pocTid0, bool explode)
     {
         int ret;

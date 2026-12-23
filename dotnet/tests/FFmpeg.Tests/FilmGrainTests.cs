@@ -25,6 +25,7 @@ public class FilmGrainTests
     {
         string f = Insert(sample, persistent, color);
         Reference.AssertSame(f, "-frames:v 60 -f framecrc");
+        Assert.Equal(Reference.Net(f, "-frames:v 60 -f framecrc"), Reference.Net(f, "-frames:v 60 -f framecrc", "-threads 3"));
         if (sample.Contains("CONFWIN")) return; // ffprobe leaves the left border of such pictures uncropped
         ProbeCompare.Same("-show_frames", "-read_intervals", "%+#8", f);
         ProbeCompare.Same("-show_frames", "-export_side_data", "film_grain", "-read_intervals", "%+#8", f);

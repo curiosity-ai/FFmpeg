@@ -393,6 +393,18 @@ public sealed class H264PredWeight
     /// <summary>[(ref0 * 48 + ref1) * 2 + mb_y &amp; 1]</summary>
     public readonly short[] Implicit = new short[48 * 48 * 2];
 
+    public void CopyFrom(H264PredWeight s)
+    {
+        (UseWeight, UseWeightChroma, LumaLog2Denom, ChromaLog2Denom) = (s.UseWeight, s.UseWeightChroma, s.LumaLog2Denom, s.ChromaLog2Denom);
+        for (int i = 0; i < 2; i++) (LumaFlag[i], ChromaFlag[i]) = (s.LumaFlag[i], s.ChromaFlag[i]);
+        if (UseWeight == 2) s.Implicit.CopyTo(Implicit, 0);
+        else if (UseWeight != 0 || UseWeightChroma)
+        {
+            s.Luma.CopyTo(Luma, 0);
+            s.Chroma.CopyTo(Chroma, 0);
+        }
+    }
+
     /// <summary>ff_h264_pred_weight_table. <paramref name="b"/>: B slice.</summary>
     public bool Parse(ref H264Bits gb, H264Sps sps, int refCount0, int refCount1, bool b, bool frame)
     {
@@ -463,16 +475,6 @@ public sealed class H264PredWeight
         }
         if (UseWeightChroma) UseWeight = 1;
         return true;
-    }
-
-    public void CopyFrom(H264PredWeight s)
-    {
-        (UseWeight, UseWeightChroma, LumaLog2Denom, ChromaLog2Denom) = (s.UseWeight, s.UseWeightChroma, s.LumaLog2Denom, s.ChromaLog2Denom);
-        s.LumaFlag.CopyTo(LumaFlag, 0);
-        s.ChromaFlag.CopyTo(ChromaFlag, 0);
-        s.Luma.CopyTo(Luma, 0);
-        s.Chroma.CopyTo(Chroma, 0);
-        s.Implicit.CopyTo(Implicit, 0);
     }
 }
 

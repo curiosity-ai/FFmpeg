@@ -1,5 +1,6 @@
 // Port of the frame level of libavcodec/hevc/hevcdec.c and of refs.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using FFmpeg.Codec.Threading;
 using System.Security.Cryptography;
 using FFmpeg.Codec.H264;
 using FFmpeg.Util;
@@ -25,7 +26,6 @@ internal sealed class HevcDecoder : Decoder
         public readonly HevcFrame[] Dpb = new HevcFrame[32];
         public HevcFrame? Cur;
         public HevcSps? Sps;
-        public PicArrays? Pic;
 
         public Layer()
         {
@@ -36,9 +36,7 @@ internal sealed class HevcDecoder : Decoder
     private readonly HevcParamSets _ps = new();
     private readonly FramePool _framePool = new();
     private readonly HevcSei _sei = new();
-    private readonly HevcPacket _pkt = new();
     private readonly HevcSliceHeader _sh = new();
-    private readonly HevcSlice _slice = new();
     private readonly Layer[] _layers = [new(), new()];
     /// <summary>cur_layer; the layer of the current picture.</summary>
     private int _curLayer;
@@ -47,6 +45,13 @@ internal sealed class HevcDecoder : Decoder
     private HevcVps? _vps;
     private readonly int[] _viewIds = [];
     private int[] _viewIdsAvailable = [], _viewPosAvailable = [];
+    /// <summary>One per packet in flight, used in turn; <see cref="_job"/> is the current one.</summary>
+    private readonly HevcJob[] _jobs;
+    private readonly SliceThreads? _sliceThreads;
+    private int _nextJob;
+    private HevcJob _job = null!;
+    private HevcPacket _pkt = null!;
+    private readonly Stack<HevcFrame> _freeFrames = new();
     private readonly RefSet[] _rps = new RefSet[7];
     private readonly Stack<MotionTables> _motionPool = new();
     private (int, int) _codedSize;
@@ -55,7 +60,6 @@ internal sealed class HevcDecoder : Decoder
         [("view_ids_available", string.Join(',', _viewIdsAvailable)), ("view_pos_available", string.Join(',', _viewPosAvailable))];
     public override bool HasViews => true;
     private HevcPps? _pps;
-    private HevcDsp? _dsp;
     private HevcFrame? _cur, _collocatedRef;
 
     private bool _isNalff;
@@ -71,6 +75,13 @@ internal sealed class HevcDecoder : Decoder
 
     public HevcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
+        // An error must end the packet at once with -err_detect explode, before the next slice is parsed
+        // and a checksum needs the finished picture.
+        bool threads = (Detect & (ErrorDetection.Explode | ErrorDetection.CrcCheck)) == 0;
+        if (threads && options.FrameThreads) UseFrameThreads(options.Threads);
+        else if (threads && options.SliceThreads && options.Threads > 1) _sliceThreads = new(options.Threads);
+        _jobs = new HevcJob[FrameThreadCount];
+        for (int i = 0; i < _jobs.Length; i++) _jobs[i] = new(this, _sliceThreads, HasFrameThreads || _sliceThreads is not null);
         for (int i = 0; i < _rps.Length; i++) _rps[i] = new();
         _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
             (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
@@ -117,7 +128,8 @@ internal sealed class HevcDecoder : Decoder
     {
         foreach (var l in _layers)
             foreach (var f in l.Dpb) Unref(f, ~0);
-        _pkt.Dispose();
+        foreach (var j in _jobs) j.Packet.Dispose();
+        _sliceThreads?.Dispose();
         _md5?.Dispose();
         base.Dispose(disposing);
     }
@@ -132,7 +144,24 @@ internal sealed class HevcDecoder : Decoder
     {
         _packet = packet;
         if (packet.GetSideData(1) is { Length: > 0 } extra) DecodeExtradata(extra, false);
-        DecodeNalUnits(packet.Data);
+        // as many packets are in flight as there are jobs, so the next one in turn has ended
+        _job = _jobs[_nextJob];
+        _nextJob = (_nextJob + 1) % _jobs.Length;
+        _pkt = _job.Packet;
+        try
+        {
+            DecodeNalUnits(packet.Data);
+        }
+        finally
+        {
+            if (_job.HasPicture)
+            {
+                if (HasFrameThreads) SubmitJob(_job);
+                else
+                    try { _job.Run(); }
+                    finally { _job.Finish(); }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ stream parameters
@@ -250,11 +279,15 @@ internal sealed class HevcDecoder : Decoder
             if (ret < 0 && (ret != Err.InvalidData || Explode))
                 throw FFmpegException.InvalidData(ret == Err.PatchWelcome ? "unsupported HEVC feature" : "Error parsing NAL unit");
         }
-        foreach (var l in _layers)
+        for (int i = 0; i < _layers.Length; i++)
         {
-            if (l.Cur is not { } cur) continue;
-            cur.Grain?.Apply(cur.GrainFrame, cur.F, cur.Poc);
-            bool ok = (Detect & ErrorDetection.CrcCheck) == 0 || !_sei.HashIsMd5 || VerifyMd5(cur.F);
+            if (_layers[i].Cur is not { } cur) continue;
+            bool ok = true;
+            if ((Detect & ErrorDetection.CrcCheck) != 0 && _sei.HashIsMd5 && _job[i].Active)
+            {
+                _job[i].Run();
+                ok = VerifyMd5(cur.F);
+            }
             if (!ok && Explode) throw FFmpegException.InvalidData("Mismatching checksum of the picture");
             _sei.HashIsMd5 = false;
         }
@@ -329,13 +362,13 @@ internal sealed class HevcDecoder : Decoder
         }
         else if (l.Cur is null || l.Cur != _cur) return Err.InvalidData;
         if (nal.Type != _firstNalType) return Err.InvalidData;
-        return DecodeSliceData(l, nal);
+        return DecodeSliceData(nal);
     }
 
     /// <summary>decode_slice_data.</summary>
-    private int DecodeSliceData(Layer l, in HevcNal nal)
+    private int DecodeSliceData(in HevcNal nal)
     {
-        var (pps, sh, cur, pic) = (_pps!, _sh, _cur!, l.Pic!);
+        var (pps, sh, cur) = (_pps!, _sh, _cur!);
         if (!sh.FirstSliceInPic && !sh.Dependent) _sliceIdx++;
         if (!sh.Dependent && sh.Type != SliceType.I)
         {
@@ -343,15 +376,10 @@ internal sealed class HevcDecoder : Decoder
             if (ret < 0) return ret;
         }
         _sliceInitialized = true;
-        if (Par.Profile == 9 || pps.CurrPicRef) return Err.PatchWelcome; // SCC
-        if (sh.Dependent)
-        {
-            int prev = pps.CtbAddrTsToRs[pps.CtbAddrRsToTs[sh.SegmentAddr] - 1];
-            if (pic.SliceAddress[prev] != sh.SliceAddr) return Err.InvalidData;
-        }
-        var s = _slice;
-        (s.Pps, s.Sps, s.Sh, s.Pic, s.Cur, s.CollocatedRef, s.Rpl, s.Dsp) = (pps, pps.Sps, sh, pic, cur, _collocatedRef, cur.RefPicList, _dsp!);
-        return s.Decode(_pkt.Rbsp, nal.End, nal.Tail);
+        if (pps.Sps.ProfileIdc == 9 || pps.CurrPicRef) return Err.PatchWelcome; // SCC
+        var work = _job[_curLayer];
+        work.AddSlice(pps, sh, cur.RefPicList, _collocatedRef, nal, _packet!.Data);
+        return Explode && !work.DecodePending() ? Err.InvalidData : 0;
     }
 
     // ------------------------------------------------------------------ frame set-up
@@ -368,7 +396,7 @@ internal sealed class HevcDecoder : Decoder
         {
             if (sps.Vps != _vps)
             {
-                (l.Sps, l.Pic) = (null, null);
+                l.Sps = null;
                 return Err.InvalidData;
             }
             if (_vps!.IsAlphaVideo && _layers[0].Cur is null) return Err.InvalidData;
@@ -379,25 +407,23 @@ internal sealed class HevcDecoder : Decoder
             int check = CheckLayerSps(sps);
             if (check < 0) return check;
             ClearRefs(l);
-            (l.Sps, l.Pic) = (sps, new(sps));
+            l.Sps = sps;
         }
         if (isBase && l.Sps != sps)
         {
-            (_layers[1].Sps, _layers[1].Pic) = (null, null);
+            _layers[1].Sps = null;
             ClearRefs(l);
-            _dsp = sps.BitDepthChroma == sps.BitDepth ? HevcDsp.Create(sps.BitDepth) : null;
-            (l.Sps, l.Pic) = (null, null);
-            if (_dsp is null) return Err.PatchWelcome;
-            (l.Sps, l.Pic, _vps) = (sps, new(sps), sps.Vps);
+            l.Sps = null;
+            if (sps.BitDepthChroma != sps.BitDepth || !HevcDsp.Supports(sps.BitDepth)) return Err.PatchWelcome;
+            (l.Sps, _vps) = (sps, sps.Vps);
             ExportStreamParams(sps);
             if (!SetupMultilayer(sps))
             {
-                (l.Sps, l.Pic) = (null, null);
+                l.Sps = null;
                 return Err.Other;
             }
             newSequence = true;
         }
-        l.Pic!.StartPicture();
         if (idr) ClearRefs(l);
         _sliceIdx = 0;
         _firstNalType = _nalType;
@@ -413,7 +439,6 @@ internal sealed class HevcDecoder : Decoder
             else if (_poc >= _recoveryPoc) _recoveryPoc = RecoveryEnd;
         }
         if (NalUnit.IsPrevTid0(_nalType, _temporalId)) _pocTid0 = _poc;
-        _slice.StartPicture(pps);
         if (newSequence) OutputFrames(prevDecode, prevOutput, 0, 0, _sh.NoOutputOfPriorPics);
         ExportSeiParams();
         _sei.AltTransferPresent = false;
@@ -425,6 +450,11 @@ internal sealed class HevcDecoder : Decoder
             l.Cur = _cur = _collocatedRef = null;
             return ret;
         }
+        var work = _job[_curLayer];
+        work.Begin(_cur!, sps.BitDepth);
+        for (int i = 0; i < _rps.Length; i++)
+            if (i is not (StFoll or LtFoll))
+                for (int j = 0; j < _rps[i].Count; j++) work.Hold(_rps[i].Ref[j]);
         var f = _cur!.F;
         f.IsKey = irap;
         _sei.Common.Attach(f, irap && _noRaslOutput);
@@ -465,14 +495,31 @@ internal sealed class HevcDecoder : Decoder
         f.Flags &= ~flags;
         if ((f.Flags & ~HevcFrame.FlagCorrupt) == 0) f.Flags = 0;
         if (f.Flags != 0 || !f.InUse) return;
+        // a job may still need the picture, so the slot gets another object
+        foreach (var l in _layers)
+        {
+            int slot = Array.IndexOf(l.Dpb, f);
+            if (slot < 0) continue;
+            lock (_freeFrames) l.Dpb[slot] = _freeFrames.TryPop(out var free) ? free : new();
+            break;
+        }
+        Release(f);
+    }
+
+    /// <summary>Drops one reference; also called by the workers.</summary>
+    internal void Release(HevcFrame f)
+    {
+        if (!f.Release()) return;
         f.InUse = false;
         f.F.Unref();
         f.GrainFrame.Unref();
         f.Grain = null;
         f.Pps = null;
         f.RefPicList = null;
-        if (f.Motion is not null) _motionPool.Push(f.Motion);
+        if (f.Motion is not null)
+            lock (_motionPool) _motionPool.Push(f.Motion);
         f.Motion = null;
+        lock (_freeFrames) _freeFrames.Push(f);
     }
 
     private void ClearRefs(Layer l)
@@ -495,7 +542,7 @@ internal sealed class HevcDecoder : Decoder
             v.SampleAspectRatio = Par.SampleAspectRatio;
             (v.ColorRange, v.ColorPrimaries, v.ColorTransfer, v.ColorSpace, v.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-            if (_packet is not null && (_packet.Flags & PacketFlags.Discard) != 0) v.Flags |= FrameFlags.Discard;
+            v.Flags |= PacketDiscardFlag;
             if (_sei.PictureStruct == HevcSei.StructTop) v.Flags |= FrameFlags.TopFieldFirst;
             if (_sei.PictureStruct is HevcSei.StructTop or HevcSei.StructBottom) v.Flags |= FrameFlags.Interlaced;
             if (_vps!.IsAlphaVideo)
@@ -514,6 +561,8 @@ internal sealed class HevcDecoder : Decoder
             f.Motion.SetListCount(1);
             f.Pps = _pps;
             f.InUse = true;
+            f.Progress.Reset();
+            f.AddRef();
             return f;
         }
         return null;
@@ -542,7 +591,7 @@ internal sealed class HevcDecoder : Decoder
             if (f.InUse && f.Poc == _poc) return Err.InvalidData;
         if (AllocFrame(l) is not { } r) return Err.Other;
         _cur = l.Cur = r;
-        r.BaseLayerFrame = l != _layers[0] ? _layers[0].Cur : null;
+        r.BaseLayerSlot = l != _layers[0] && _layers[0].Cur is { } b ? Array.IndexOf(_layers[0].Dpb, b) : -1;
         _collocatedRef = null;
         bool noOutput = !irap && _poc < _recoveryPoc && Recovering && !_outputCorrupt;
         r.Flags = HevcFrame.FlagShortRef | (_sh.PicOutput && !noOutput ? HevcFrame.FlagOutput : 0);
@@ -572,7 +621,7 @@ internal sealed class HevcDecoder : Decoder
                     dpb++;
                     if ((f.Flags & HevcFrame.FlagOutput) == 0) continue;
                     // access units are counted, not frames
-                    if (f.BaseLayerFrame is not { } b || (b.Flags & HevcFrame.FlagOutput) == 0) output++;
+                    if (f.BaseLayerSlot < 0 || (_layers[0].Dpb[f.BaseLayerSlot].Flags & HevcFrame.FlagOutput) == 0) output++;
                     if (min is null || f.Poc < min.Poc) (min, minLayer) = (f, layer);
                 }
                 full |= dpb > maxDpb;
@@ -658,6 +707,7 @@ internal sealed class HevcDecoder : Decoder
                 for (int i = 0; i < span.Length; i += 2) (span[i], span[i + 1]) = ((byte)v, (byte)(v >> 8));
         }
         f.Motion!.Info.AsSpan().Clear();
+        f.Progress.Complete();
         f.Poc = poc;
         f.Flags = HevcFrame.FlagUnavailable;
         return f;
@@ -719,7 +769,7 @@ internal sealed class HevcDecoder : Decoder
         var motion = cur.Motion!;
         if (_sliceIdx >= _pkt.Count) return Err.InvalidData;
         motion.SetListCount(_sliceIdx + 1);
-        motion.RplTab.AsSpan(_pps!.CtbAddrRsToTs[sh.SegmentAddr]).Fill(_sliceIdx);
+        _job[_curLayer].AddListIndex(_pps!, sh, _sliceIdx);
         var rpl = cur.RefPicList = motion.Rpl[_sliceIdx];
         if (_rps[StCurrBef].Count + _rps[StCurrAft].Count + _rps[LtCurr].Count + _rps[InterLayer0].Count + _rps[InterLayer1].Count == 0) return Err.InvalidData;
 

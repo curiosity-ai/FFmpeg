@@ -48,6 +48,10 @@ public class Vc1Tests
     [InlineData("vc1/SMM0015.rcv", 1, 2, 3, 4, 5, 6)]
     public void Concealed(string name, params int[] seeds) => VideoFuzz.Concealed(Reference.Fate(name), seeds);
 
+    /// <summary>Encrypted, so to the decoder every picture is damaged.</summary>
+    [Fact]
+    public void Encrypted() => Reference.AssertSame(Reference.Fate("wmv8/wmv_drm.wmv"), "-map 0:v -f framecrc");
+
     [Theory]
     [InlineData("mss1/screen_codec.wmv")]
     [InlineData("mss2/msscreencodec.wmv")]

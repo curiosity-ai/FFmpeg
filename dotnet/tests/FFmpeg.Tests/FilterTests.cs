@@ -570,17 +570,20 @@ public class FilterTests
 
     /// <summary>Damaged descriptions may only raise FFmpegException.</summary>
     [Fact]
-    public void MalformedGraphs()
+    public void MalformedGraphs() => Fuzz(OverlayFadeDrawList + "\n" + BasicList + "\n" + EqHueLutList + "\n" + BlurList + "\n" + AudioList + "\n" + MixList + "\n" + FilterEffectTests.EffectList + "\n" + FilterEffectTests.BiquadList
+        + "\n" + FilterEffectTests.RotateTileList + "\n" + FilterEffectTests.CurvesList + "\n" + FilterEffectTests.VignetteList + "\n" + FilterEffectTests.ConcatList, 6000);
+
+    /// <summary>Damaged filter graphs either work or raise <see cref="FFmpegException"/>.</summary>
+    internal static void Fuzz(string lines, int count)
     {
-        string[] seeds = [.. (OverlayFadeDrawList + "\n" + BasicList + "\n" + EqHueLutList + "\n" + BlurList + "\n" + AudioList + "\n" + MixList + "\n" + FilterEffectTests.EffectList + "\n" + FilterEffectTests.BiquadList
-            + "\n" + FilterEffectTests.RotateTileList + "\n" + FilterEffectTests.CurvesList + "\n" + FilterEffectTests.VignetteList + "\n" + FilterEffectTests.ConcatList).Split('\n').Where(static l => l.Length > 0 && l[0] != '-')];
+        string[] seeds = [.. lines.Split('\n').Where(static l => l.Length > 0 && l[0] != '-').Select(static l => l.StartsWith("@[0:a]") ? l[6..] : l.StartsWith("@[0:v]") ? l[6..] : l)];
         const string chars = "[]=,;:'\\@|()*+-/.0199abxyt ";
         var r = new Random(1);
         using var video = new Frame();
         video.AllocVideo(PixelFormat.Yuv420p, 32, 32);
         using var audio = new Frame();
         audio.AllocAudio(SampleFormat.S16, ChannelLayout.Stereo, 256, 8000);
-        for (int i = 0; i < 6000; i++)
+        for (int i = 0; i < count; i++)
         {
             string seed = seeds[r.Next(seeds.Length)];
             var s = new System.Text.StringBuilder(seed);

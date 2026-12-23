@@ -1,5 +1,6 @@
 // Port of libavcodec/h264dec.c and the frame-level half of h264_slice.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.H264;
@@ -13,13 +14,13 @@ internal sealed partial class H264Decoder : Decoder
 
     public readonly H264ParamSets Ps = new();
     public readonly H264Sei Sei = new();
-    private readonly H264Packet _pkt = new();
+    private H264Packet _pkt;
     public readonly H264Slice Slice;
-    internal readonly H264ErrorResilience Er;
 
     private readonly H264Picture[] _dpb = new H264Picture[MaxPictureCount];
     private readonly H264Picture _lastPicForEc = new();
     private Stack<PicTables> _tablePool = new();
+    private readonly List<PicTables> _spareTables = [];
     /// <summary>The reference held by h->cur_pic, released when the next picture has been allocated.</summary>
     private PicTables? _curTables;
     public H264Picture? CurPic;
@@ -73,22 +74,29 @@ internal sealed partial class H264Decoder : Decoder
     private uint _spsActiveCrc;
     private bool _spsCanReset = true;
 
-    // tables indexed by the biased mb_xy
-    public ushort[] SliceTable = [];
-    public byte[] NonZeroCount = [];
-    public ushort[] CbpTable = [];
-    public byte[] ChromaPredModeTable = [], DirectTable = [];
-    public byte[] ListCounts = [];
-    public int[] Mb2bXy = [], Mb2brXy = [];
-    /// <summary>[((slice &amp; 31) * 2 + list) * 64 + 2 + ref]; MBAFF entries start at 20.</summary>
-    public readonly int[] Ref2Frm = new int[32 * 2 * 64];
+    /// <summary>Tables of the current picture. Without threads this is always the same object.</summary>
+    private H264PicContext _ctx = null!;
+
+    // threads
+    private readonly SliceThreads? _sliceThreads;
+    /// <summary>The packets are only parsed here, <see cref="_job"/> does the rest.</summary>
+    private readonly bool _deferred;
+    private readonly H264Job[] _jobs;
+    private H264Job _job;
+    private int _nextJob;
+    private readonly Stack<H264Slice> _slicePool = new();
+    private readonly Stack<H264PicContext> _contextPool = new();
+    private readonly Stack<H264Picture> _picturePool = new();
+    /// <summary>The last picture for which a job was queued; its second field may be missing.</summary>
+    private H264Picture? _openPic;
+    /// <summary>A frame that is output with one field. The other one may still come, but must not change what was output.</summary>
+    private Frame? _unpaired;
 
     // timing (guess_correct_pts)
     private long _lastPts = long.MinValue, _lastDts = long.MinValue;
     private long _faultyPts, _faultyDts;
     private Packet? _packet;
 
-    public int MbBias => 2 * MbStride + 1;
     public bool FieldPic => PictureStructure != Pict.Frame;
     public bool FieldOrMbaff => MbAffFrame || PictureStructure != Pict.Frame;
 
@@ -96,7 +104,15 @@ internal sealed partial class H264Decoder : Decoder
     {
         for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
         Slice = new(this);
-        Er = new(this);
+        // An error must end the packet at once with -err_detect explode, before the next slice is parsed
+        bool threads = !Explode;
+        if (threads && options.FrameThreads) UseFrameThreads(options.Threads);
+        else if (threads && options.SliceThreads && options.Threads > 1) _sliceThreads = new(options.Threads);
+        _deferred = HasFrameThreads || _sliceThreads is not null;
+        _jobs = new H264Job[FrameThreadCount];
+        for (int i = 0; i < _jobs.Length; i++) _jobs[i] = new(this, _sliceThreads);
+        _job = _jobs[0];
+        _pkt = _job.Packet;
         _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
             (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
         _widthFromCaller = Par.Width;
@@ -136,7 +152,7 @@ internal sealed partial class H264Decoder : Decoder
                 if (DelayedPic[i] != CurPic) DelayedPic[j++] = DelayedPic[i];
             DelayedPic[j] = null;
         }
-        _lastPicForEc.Unref();
+        UnrefLastPic();
         FirstField = false;
         RecoveryFrame = -1;
         FrameRecovered = 0;
@@ -146,10 +162,11 @@ internal sealed partial class H264Decoder : Decoder
 
     protected override void ResetState()
     {
+        CloseOpenPicture();
         Array.Clear(DelayedPic);
         FlushChange();
         Sei.Reset();
-        foreach (var p in _dpb) p.Unref();
+        foreach (ref var p in _dpb.AsSpan()) Unref(ref p);
         _curTables?.Release();
         _curTables = null;
         CurPic = null;
@@ -163,23 +180,58 @@ internal sealed partial class H264Decoder : Decoder
     protected override void Dispose(bool disposing)
     {
         Array.Clear(DelayedPic);
-        foreach (var p in _dpb) p.Unref();
-        _lastPicForEc.Unref();
-        _pkt.Dispose();
+        foreach (ref var p in _dpb.AsSpan()) Unref(ref p);
+        UnrefLastPic();
+        foreach (var j in _jobs) j.Packet.Dispose();
+        _sliceThreads?.Dispose();
         base.Dispose(disposing);
     }
 
     protected override void Drain()
     {
         _packet = null;
-        _lastPicForEc.Unref();
+        CloseOpenPicture();
+        UnrefLastPic();
         while (SendNextDelayedFrame()) { }
     }
 
     protected override void Decode(Packet packet)
     {
+        if (!_deferred)
+        {
+            DecodePacket(packet);
+            return;
+        }
+        // as many packets are in flight as there are jobs, so the next one in turn has ended
+        _job = _jobs[_nextJob];
+        _nextJob = (_nextJob + 1) % _jobs.Length;
+        _pkt = _job.Packet;
+        _unpaired = null;
+        try
+        {
+            DecodePacket(packet);
+        }
+        finally
+        {
+            if (!_job.IsEmpty)
+            {
+                if (HasFrameThreads)
+                {
+                    SubmitJob(_job);
+                    if (_unpaired is not null) WaitForJobs();
+                }
+                else
+                    try { _job.Run(); }
+                    finally { _job.Finish(); }
+            }
+            _unpaired?.MakeWritable();
+        }
+    }
+
+    private void DecodePacket(Packet packet)
+    {
         _packet = packet;
-        _lastPicForEc.Unref();
+        UnrefLastPic();
         ReadOnlySpan<byte> buf = packet.Data;
         if (buf.IsEmpty)
         {
@@ -206,7 +258,32 @@ internal sealed partial class H264Decoder : Decoder
         }
         if (!FieldEnd(false)) throw FFmpegException.InvalidData("error in the reference picture marking");
         if (_nextOutputPic is not null) FinalizeFrame(_nextOutputPic);
-        _lastPicForEc.Unref();
+        UnrefLastPic();
+    }
+
+    /// <summary>ff_er_frame_end, after the last slice of a frame or field.</summary>
+    private void ConcealErrors(bool useReferences)
+    {
+        _undecoded = null;
+        Slice.Capture();
+        if (!useReferences) Slice.RefCount[0] = 0;
+        var last = _lastPicForEc.InUse ? H264Ref.From(_lastPicForEc) : default;
+        if (last.Parent is not null && FieldPic) last.AsField(PictureStructure);
+        if (_deferred) _job.AddConcealment(CopySlice(), last, _lastPicForEc.Origin);
+        else _ctx.Er.FrameEnd(Slice, CurPic!, PictureStructure, last);
+    }
+
+    /// <summary>The picture that has been started, until its slices have been queued.</summary>
+    private H264Picture? _undecoded;
+
+    /// <summary>Gives a picture without any valid slice a defined content.</summary>
+    private void ClearUndecoded()
+    {
+        if (_undecoded is not { } p) return;
+        _undecoded = null;
+        if (!p.InUse) return;
+        if (_deferred) _job.AddClear();
+        else _ctx.Er.ClearMissing(p, PictureStructure);
     }
 
     private bool DecodeSpsNal(in H264Nal nal, ReadOnlySpan<byte> buf) =>
@@ -267,9 +344,14 @@ internal sealed partial class H264Decoder : Decoder
                     if (nal.Type == NalType.Dpa)
                         while (i + 1 < _pkt.Count && _pkt.Nals[i + 1].Type is NalType.Dpb or NalType.Dpc &&
                                Slice.AttachPartition(_pkt.Payload(_pkt.Nals[i + 1]), _pkt.Nals[i + 1].Type)) i++;
-                    if (Slice.DecodeSlice() || !Explode) break;
-                    failed = "error decoding a slice";
-                    goto end;
+                    Slice.Capture();
+                    if (_deferred) _job.AddSlice(CopySlice());
+                    else if (!Slice.DecodeSlice(_ctx) && Explode)
+                    {
+                        failed = "error decoding a slice";
+                        goto end;
+                    }
+                    break;
                 }
                 case NalType.Sei:
                 {
@@ -293,7 +375,8 @@ internal sealed partial class H264Decoder : Decoder
             }
         }
     end:
-        if (!FieldPic && CurrentSlice != 0 && CurPic is not null) Er.FrameEnd(_lastPicForEc);
+        if (CurrentSlice != 0 && CurPic is not null) ConcealErrors(Slice.RefCount[0] != 0);
+        ClearUndecoded();
         if (failed is not null) throw FFmpegException.InvalidData(failed);
     }
 
@@ -312,8 +395,8 @@ internal sealed partial class H264Decoder : Decoder
         CurrentSlice = 0;
         if (!inSetup && CurPic is { NeedsGrain: true } cur && (!FieldPic || !FirstField))
         {
-            if (cur.Grain is not null) cur.Grain.Apply(cur.GrainFrame, cur.F, cur.GrainSeed);
-            else cur.F.CopyDataTo(cur.GrainFrame);
+            if (_deferred) _job.AddGrain(cur);
+            else cur.ApplyGrain();
         }
         return ok;
     }
@@ -339,18 +422,16 @@ internal sealed partial class H264Decoder : Decoder
     private bool FinalizeFrame(H264Picture o)
     {
         if (o.Recovered == 0 && !_outputCorrupt) return false; // skip_gray defaults to 0
+        var dst = NewFrame();
         if (o.FieldPoc[0] == int.MaxValue || o.FieldPoc[1] == int.MaxValue)
         {
-            int field = o.FieldPoc[0] == int.MaxValue ? 1 : 0;
-            var d = PixelFormats.Get(o.F.PixelFormat);
-            for (int p = 0; p < o.F.PlaneCount; p++)
-            {
-                int line = d.LineSize(p, o.F.Width);
-                int rows = d.PlaneHeight(p, o.F.Height >> 1);
-                for (int y = 0; y < rows; y++) o.F.Row(p, 2 * y + field, line).CopyTo(o.F.Row(p, 2 * y + (field ^ 1), line));
-            }
+            int field = o.FieldPoc[0] == int.MaxValue ? Pict.Bottom : Pict.Top;
+            // The other jobs that use the picture must see it as they would without threads.
+            if (_deferred) WaitForJobs();
+            if (_deferred && !_job.IsEmpty) _job.AddRepeatField(o, field);
+            else RepeatField(o, field);
+            if (HasFrameThreads) _unpaired = dst;
         }
-        var dst = NewFrame();
         dst.Ref(o.NeedsGrain ? o.GrainFrame : o.F);
         if (o.NeedsGrain) dst.CopyProps(o.F);
         if (Sei.StereoMode is { } mode) (dst.Metadata ??= [])["stereo_mode"] = mode;
@@ -360,6 +441,19 @@ internal sealed partial class H264Decoder : Decoder
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
         Output(dst);
         return true;
+    }
+
+    /// <summary>Copies the only field of a frame, <paramref name="structure"/>, into the lines of the other one.</summary>
+    public static void RepeatField(H264Picture o, int structure)
+    {
+        int field = structure == Pict.Bottom ? 1 : 0;
+        var d = PixelFormats.Get(o.F.PixelFormat);
+        for (int p = 0; p < o.F.PlaneCount; p++)
+        {
+            int line = d.LineSize(p, o.F.Width);
+            int rows = d.PlaneHeight(p, o.F.Height >> 1);
+            for (int y = 0; y < rows; y++) o.F.Row(p, 2 * y + field, line).CopyTo(o.F.Row(p, 2 * y + (field ^ 1), line));
+        }
     }
 
     private static void ApplyCropping(Frame f)
@@ -415,13 +509,126 @@ internal sealed partial class H264Decoder : Decoder
 
     private void ReleaseUnusedPictures(bool removeCurrent)
     {
-        foreach (var p in _dpb)
-            if (p.InUse && p.Reference == 0 && (removeCurrent || p != CurPic)) p.Unref();
+        foreach (ref var p in _dpb.AsSpan())
+            if (p.InUse && p.Reference == 0 && (removeCurrent || p != CurPic)) Unref(ref p);
+    }
+
+    // ------------------------------------------------------------------ objects shared with jobs
+
+    /// <summary>Empties a slot of the DPB. If a job still uses the picture the slot gets another object.</summary>
+    private void Unref(ref H264Picture slot)
+    {
+        if (!slot.InUse) return;
+        if (!_deferred)
+        {
+            slot.Unref();
+            return;
+        }
+        var p = slot;
+        lock (_picturePool) slot = _picturePool.TryPop(out var free) ? free : new();
+        p.Retire();
+        ReleaseHold(p);
+    }
+
+    internal void ReleaseHold(H264Picture p)
+    {
+        if (!p.ReleaseHold()) return;
+        p.Unref();
+        lock (_picturePool) _picturePool.Push(p);
+    }
+
+    private void UnrefLastPic()
+    {
+        if (_lastPicForEc.Origin is { } o)
+        {
+            _lastPicForEc.Origin = null;
+            ReleaseHold(o);
+        }
+        _lastPicForEc.Unref();
+    }
+
+    private void RefLastPic(H264Picture p)
+    {
+        _lastPicForEc.Ref(p);
+        if (!_deferred) return;
+        p.AddHold();
+        _lastPicForEc.Origin = p;
+    }
+
+    private H264Slice CopySlice()
+    {
+        H264Slice? s;
+        lock (_slicePool) _slicePool.TryPop(out s);
+        s ??= new(this);
+        s.PrepareTables();
+        s.CopyFrom(Slice);
+        return s;
+    }
+
+    internal void RecycleSlice(H264Slice s)
+    {
+        lock (_slicePool) _slicePool.Push(s);
+    }
+
+    /// <summary>Context for a new frame.</summary>
+    private void NextContext()
+    {
+        if (!_deferred) return;
+        if (_sliceThreads is not null && _ctx is not null && _ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) return;
+        if (_ctx is not null) ReleaseContext(_ctx);
+        lock (_contextPool)
+            while (_contextPool.TryPop(out _ctx!))
+                if (_ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) break;
+        _ctx ??= new(MbWidth, MbHeight, Explode);
+        _ctx.AddRef();
+    }
+
+    internal void ReleaseContext(H264PicContext c)
+    {
+        if (!c.Release()) return;
+        lock (_contextPool) _contextPool.Push(c);
+    }
+
+    /// <summary>
+    /// Pictures must be completed even if one of their fields never arrives, or others would wait for it for ever. Without a
+    /// <paramref name="job"/> it is done at once.
+    /// </summary>
+    private void CloseOpenPicture(H264Job? job = null)
+    {
+        if (_openPic is not { } p) return;
+        _openPic = null;
+        int missing = Pict.Frame & ~p.Started;
+        if (missing == 0 || !p.InUse) return;
+        if (!_deferred) RepeatField(p, p.Started);
+        else if (job is not null) job.AddMissingField(p, missing);
+        else
+        {
+            WaitForJobs();
+            H264Job.CompleteField(p, missing);
+        }
+    }
+
+    /// <summary>Starts decoding a frame or field whose first slice header has been parsed.</summary>
+    private void StartPicture(bool newFrame)
+    {
+        var cur = CurPic!;
+        _undecoded = cur;
+        cur.Started |= PictureStructure;
+        _openPic = cur;
+        if (_deferred)
+        {
+            _job.AddPicture(cur, PictureStructure, newFrame, _ctx);
+            return;
+        }
+        if (newFrame) _ctx.Er.FrameStart();
+        _ctx.StartField(PictureStructure);
     }
 
     /// <summary>h264_frame_start and alloc_picture.</summary>
-    private bool FrameStart(H264Picture? prev)
+    private bool FrameStart(H264Picture? prev, bool gap)
     {
+        CloseOpenPicture(_job);
+        if (_deferred && gap) WaitForJobs();
         ReleaseUnusedPictures(true);
         CurPic = null;
         H264Picture? pic = null;
@@ -459,12 +666,25 @@ internal sealed partial class H264Decoder : Decoder
         pic.F.Flags &= ~FrameFlags.Key;
         pic.F.PictureType = (PictureType)Slice.SliceType;
         (pic.F.CropLeft, pic.F.CropRight, pic.F.CropTop, pic.F.CropBottom) = (_cropLeft, _cropRight, _cropTop, _cropBottom);
-        pic.Tables = PicTables.Get(_tablePool, MbStride, MbHeight, BStride);
+        if (_deferred)
+        {
+            pic.Tables = PicTables.GetThreaded(_tablePool, _spareTables, MbStride, MbHeight, BStride, _sliceThreads is not null && !gap);
+            pic.AddHold();
+            pic.Progress[0].Reset();
+            pic.Progress[1].Reset();
+            if (gap)
+            {
+                pic.Complete(Pict.Frame);
+                pic.Tables.Complete(Pict.Frame);
+            }
+        }
+        else pic.Tables = PicTables.Get(_tablePool, MbStride, MbHeight, BStride);
         _curTables?.Release();
         _curTables = pic.Tables.AddRef();
         pic.Pps = Ps.Pps;
+        pic.Started = gap ? Pict.Frame : 0;
         CurPic = pic;
-        Er.FrameStart();
+        if (!gap) NextContext();
         // non-reference until decoding succeeded, so that it can be released after an error
         pic.Reference = 0;
         pic.FieldPoc[0] = pic.FieldPoc[1] = int.MaxValue;
@@ -550,25 +770,9 @@ internal sealed partial class H264Decoder : Decoder
 
     private void AllocTables()
     {
-        int n = MbStride * (MbHeight + 3) + 2;
-        SliceTable = new ushort[n];
-        SliceTable.AsSpan().Fill(0xFFFF);
-        NonZeroCount = new byte[n * 48];
-        CbpTable = new ushort[n];
-        ChromaPredModeTable = new byte[n];
-        DirectTable = new byte[n * 4];
-        ListCounts = new byte[n];
-        Mb2bXy = new int[n];
-        Mb2brXy = new int[n];
-        for (int y = 0; y < MbHeight; y++)
-            for (int x = 0; x < MbWidth; x++)
-            {
-                int xy = x + y * MbStride;
-                Mb2bXy[xy + MbBias] = 4 * x + 4 * y * BStride;
-                Mb2brXy[xy + MbBias] = 8 * (xy % (2 * MbStride));
-            }
+        if (_deferred) _spareTables.Clear();
+        else _ctx = new(MbWidth, MbHeight, Explode);
         _tablePool = new();
-        Er.Alloc();
     }
 
     private void UpdateSpsDepth(H264Sps sps)
@@ -824,7 +1028,7 @@ internal sealed partial class H264Decoder : Decoder
             if (!sps.GapsInFrameNumAllowed) LastPocs.AsSpan().Fill(int.MinValue);
             if (prev is not null && (prev.F.Width != _frameWidth || prev.F.Height != _frameHeight || prev.F.PixelFormat != Par.PixelFormat))
                 prev = null;
-            if (!FrameStart(prev))
+            if (!FrameStart(prev, true))
             {
                 FirstField = false;
                 return false;
@@ -843,10 +1047,10 @@ internal sealed partial class H264Decoder : Decoder
                     s0.FieldPoc[0] = s0.FieldPoc[1] = s0.Poc;
                     s0.Gray = prev.Gray;
                 }
-                else if (FrameRecovered == 0)
+                else
                 {
                     ColorFrame(s0.F, sps.BitDepthLuma);
-                    s0.Gray = true;
+                    if (FrameRecovered == 0) s0.Gray = true; // C leaves the frame undefined otherwise
                 }
                 s0.FrameNum = Poc.PrevFrameNum;
             }
@@ -871,7 +1075,7 @@ internal sealed partial class H264Decoder : Decoder
 
         if (!FieldPic || FirstField)
         {
-            if (!FrameStart(null))
+            if (!FrameStart(null, false))
             {
                 FirstField = false;
                 return false;
@@ -879,12 +1083,7 @@ internal sealed partial class H264Decoder : Decoder
         }
         else ReleaseUnusedPictures(false);
 
-        if (FieldPic)
-        {
-            for (int i = PictureStructure == Pict.Bottom ? 1 : 0; i < MbHeight; i++)
-                SliceTable.AsSpan(MbBias + i * MbStride, MbStride - (i + 1 == MbHeight ? 1 : 0)).Fill(0xFFFF);
-        }
-        else SliceTable.AsSpan(MbBias, MbHeight * MbStride - 1).Fill(0xFFFF);
+        StartPicture(!FieldPic || FirstField);
 
         var cur = CurPic!;
         if (!Poc.Init(cur.FieldPoc, out cur.Poc, sps, PictureStructure, nal.RefIdc)) return false;
@@ -944,10 +1143,15 @@ internal sealed partial class H264Decoder : Decoder
             {
                 if (CurPic is not null && FieldPic && FirstField)
                 {
+                    // the slice header is that of the next field already
+                    int refs = sl.RefCount[0];
+                    ConcealErrors(false);
+                    sl.RefCount[0] = refs;
                     if (!FieldEnd(true)) return -1;
                 }
                 else if (CurPic is not null && !FieldPic && !FirstField && _nalUnitType == NalType.IdrSlice)
                 {
+                    ClearUndecoded();
                     FieldEnd(true);
                     CurPic = null;
                 }
@@ -1054,7 +1258,7 @@ internal sealed partial class H264Decoder : Decoder
         Span<int> ids = stackalloc int[16];
         for (int j = 0; j < 2; j++)
         {
-            var map = Ref2Frm.AsSpan(((sl.SliceNum & 31) * 2 + j) * 64, 64);
+            var map = sl.Ref2Frm.AsSpan(j * 64, 64);
             for (int i = 0; i < 16; i++)
             {
                 ids[i] = 60;

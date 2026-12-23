@@ -11,6 +11,8 @@ internal struct HevcNal
     public int Type, LayerId, TemporalId;
     /// <summary>Unescaped NAL, header included, in <see cref="HevcPacket.Rbsp"/>.</summary>
     public int Offset, Size, SizeBits;
+    /// <summary>The escaped NAL in the packet.</summary>
+    public int RawOffset, RawSize;
     /// <summary>The eight bytes that follow <see cref="End"/> in memory in C.</summary>
     public ulong Tail;
     /// <summary>Position after the last byte with payload bits, where the CABAC decoder of C stops to advance.</summary>
@@ -140,7 +142,7 @@ internal sealed class HevcPacket : IDisposable
             if (size <= 0 || bits <= 0) continue;
             int hdr = Rbsp[used] << 8 | Rbsp[used + 1];
             if ((hdr & 0x8000) != 0 || (hdr & 7) == 0) continue;
-            var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits };
+            var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits, RawOffset = start, RawSize = consumed };
             // HEVC_MAX_NUH_LAYER_ID: reserved, to be ignored
             if (nal.LayerId == 63) continue;
             used += size + Padding;

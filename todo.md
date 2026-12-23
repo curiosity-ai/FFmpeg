@@ -66,7 +66,14 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
   - Demuxers allocate 110-380 B per packet
 - [x] SwScale: 114,652 format conversions identical, 8 differ (gbrpNle to/from gbrapNle, where C copies half of each row); upscaling to 4K 0.84x C,
   with and without AVX-512
-- [~] Filters: first ~75 of 477, byte-identical, 0.2-1.4x C. The rest is wave 4
+- [x] Audio filters, audio sources, audio visualisers and the shared f_* filters: all of the C build. Byte-identical, except
+  - identical to C -cpuflags 0 only (port vs default C, SNR): superequalizer 130-135 dB, afftdn 141-144, afir 136-174, aiir/firequalizer >= 118,
+    surround 67 (as C against itself), sinc phase=0/100 39/25 (C differs from itself too); showwaves/showspectrum/showcqt +-1 per pixel
+  - arnndn 128-147 dB; showspectrum of 5.1 float with mode=separate and an FFT that is no power of 2: +-1, also against scalar C. Open
+  - graphmonitor counts queues differently in graphs with splits; hue ignores run-time commands
+  - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
+  - Speed: at most 2.0x; slowest afir minp=1024 1.95, agraphmonitor 1.92, adecorrelate 1.83
+- [~] Video filters: ~75, byte-identical, 0.2-1.4x C. The rest is in work
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
   - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked
@@ -98,8 +105,6 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
   - Missing: MPEG-4 studio profile, ProRes parser, FLV Annex B HEVC and ADTS PCE
   - MPEG-4/H.263 decoding allocates 25-32 KB per frame
-- [ ] Packet discard flag is ignored by the H.264 decoder (untested)
-- [ ] `BitReader.Skip` corrupts its state on negative counts
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
 - [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
   options without an implementation are rejected
@@ -132,6 +137,10 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
   - zlib, flashsv, flashsv2 and pdv encoders: other compressed bytes than C (.NET's deflate), identical pictures
   - Garbage per frame: truemotion2, dxtory, hap 315-366 KB, idcin 216 KB, aic 112 KB. In work
   - Close to the speed limit: v210 720p 1.99 (one frame), roq 1.96, truemotion1 1.91, escape124 1.90 (short references). In work
+- [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
+  HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
+  - Damaged streams can differ between 1 and N threads, as in C
+  - Missing: MPEG-1/2/4, MJPEG, VVC, VP9 slice threads. Scaling still has to be measured on a quiet machine (tools/bench-threads.sh)
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have

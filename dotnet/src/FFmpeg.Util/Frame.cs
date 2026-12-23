@@ -100,7 +100,7 @@ public sealed class Frame : IDisposable
             }
             int stride = MathUtil.Align(d.LineSize(p, width), FFConst.StrideAlign) + 2 * ex;
             int rows = d.PlaneHeight(p, height) + 2 * ey;
-            _planes[p] = new() { Buffer = pool is null ? RefBuffer.Rent(checked(stride * rows + 64)) : pool.Rent(p, stride, rows), Offset = ey * stride + ex, Stride = stride };
+            _planes[p] = new() { Buffer = pool is null ? RefBuffer.RentPlane(checked(stride * rows + 64)) : pool.Rent(p, stride, rows), Offset = ey * stride + ex, Stride = stride };
         }
     }
 

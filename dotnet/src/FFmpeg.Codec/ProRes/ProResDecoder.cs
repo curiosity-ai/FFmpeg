@@ -206,6 +206,7 @@ internal sealed class ProResDecoder : Decoder
         if (vSize < 0 || headerSize + ySize + uSize + vSize > slice.Size)
         {
             Log.Error("invalid plane data size");
+            ClearSlice(slice, frame, 0);
             return false;
         }
         buf = buf[headerSize..];
@@ -226,13 +227,30 @@ internal sealed class ProResDecoder : Decoder
             chromaPos += frame.Stride(1);
         }
 
-        if (!DecodePlane(buf, ySize, slice.MbCount, 2, true, luma, frame.Data(0)[lumaPos..], lumaStride)) return false;
+        if (!DecodePlane(buf, ySize, slice.MbCount, 2, true, luma, frame.Data(0)[lumaPos..], lumaStride)) return ClearSlice(slice, frame, 0);
         int log2Blocks = _chroma444 ? 2 : 1;
         // some encodes have empty chroma scans to simulate grayscale
-        if (!DecodePlane(buf[ySize..], uSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(1)[chromaPos..], chromaStride)) return false;
-        if (!DecodePlane(buf[(ySize + uSize)..], vSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(2)[chromaPos..], chromaStride)) return false;
+        if (!DecodePlane(buf[ySize..], uSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(1)[chromaPos..], chromaStride)) return ClearSlice(slice, frame, 1);
+        if (!DecodePlane(buf[(ySize + uSize)..], vSize, slice.MbCount, log2Blocks, false, chroma, frame.Data(2)[chromaPos..], chromaStride)) return ClearSlice(slice, frame, 2);
         if (_alphaInfo != 0 && aSize != 0) DecodeAlpha(buf[(ySize + uSize + vSize)..], aSize, slice.MbCount, frame.Data(3)[lumaPos..], lumaStride);
+        else if (_alphaInfo != 0) ClearSlice(slice, frame, 3);
         return true;
+    }
+
+    /// <summary>
+    /// The planes of a damaged slice from <paramref name="plane"/> on. C leaves them as they are in the buffer: zero in a new one,
+    /// anything in a recycled one. Always zero here, so that the output is reproducible.
+    /// </summary>
+    private bool ClearSlice(in Slice slice, Frame frame, int plane)
+    {
+        var d = PixelFormats.Get(frame.PixelFormat);
+        int field = _frameType != 0 ? 1 : 0, first = field != 0 && _firstField != _topFieldFirst ? 1 : 0;
+        for (int p = plane; p < frame.PlaneCount; p++)
+        {
+            int stride = frame.Stride(p), line = d.LineSize(p, slice.MbCount * 16), pos = d.LineSize(p, slice.MbX * 16);
+            for (int y = 0; y < 16; y++) frame.Data(p).Slice((((slice.MbY * 16 + y) << field) + first) * stride + pos, line).Clear();
+        }
+        return false;
     }
 
     /// <summary>decode_slice_luma and decode_slice_chroma, which differ in the order of the blocks.</summary>

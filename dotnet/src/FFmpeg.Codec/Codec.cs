@@ -8,8 +8,20 @@ public sealed class CodecOptions : Dictionary<string, string>
 {
     public int GetInt(string name, int def) => TryGetValue(name, out var s) ? int.Parse(s) : def;
     public double GetDouble(string name, double def) => TryGetValue(name, out var s) ? double.Parse(s) : def;
-    /// <summary>1 = single threaded (default, and what benchmarks use).</summary>
-    public int Threads => GetInt("threads", 1);
+    /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>
+    public int Threads
+    {
+        get
+        {
+            if (!TryGetValue("threads", out var s)) return 1;
+            int n = s == "auto" ? 0 : int.Parse(s);
+            if (n != 0) return Math.Clamp(n, 1, 128);
+            return Environment.ProcessorCount > 1 ? Math.Min(Environment.ProcessorCount + 1, 16) : 1;
+        }
+    }
+    /// <summary>-thread_type: "frame" and/or "slice" (default both; frame threading is preferred when a decoder has it).</summary>
+    public bool FrameThreads => !TryGetValue("thread_type", out var t) || t.Contains("frame");
+    public bool SliceThreads => !TryGetValue("thread_type", out var t) || t.Contains("slice");
     /// <summary>-bitexact.</summary>
     public bool BitExact => GetInt("bitexact", 0) != 0;
 }
@@ -19,7 +31,7 @@ public sealed class CodecOptions : Dictionary<string, string>
 /// presentation order. The base class owns queueing. Corrupt packets: throw FFmpegException(InvalidData); the caller logs and
 /// continues with the next packet, like fftools does.
 /// </summary>
-public abstract class Decoder : IDisposable
+public abstract partial class Decoder : IDisposable
 {
     private readonly Queue<Frame> _ready = new();
     private readonly Stack<Frame> _free = new();
@@ -31,8 +43,11 @@ public abstract class Decoder : IDisposable
         AllKeyFrames = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
-    /// <summary>Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known.</summary>
-    public CodecParameters Par { get; }
+    /// <summary>
+    /// Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known. With frame threads the
+    /// caller sees the state of the packet whose frames it is receiving.
+    /// </summary>
+    public CodecParameters Par { get; private set; }
     protected CodecOptions Options { get; }
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
@@ -73,15 +88,22 @@ public abstract class Decoder : IDisposable
         _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
         _discard = (packet.Flags & PacketFlags.Discard) != 0;
         _skipUsed = MoreInPacket = false;
-        Decode(packet);
+        if (_frameThreads is null) Decode(packet);
+        else SendThreaded(packet);
     }
-    public void SendEof() => Drain();
+    public void SendEof()
+    {
+        if (_frameThreads is null) Drain();
+        else DrainThreaded();
+    }
     public void Flush()
     {
+        if (_frameThreads is not null) FlushThreaded();
         while (_ready.TryDequeue(out var f)) Recycle(f);
         _skipSamples = 0;
         _skipData = null;
         ResetState();
+        if (_frameThreads is not null) EndFlushThreaded();
     }
 
     /// <summary>Every frame of a codec without prediction between frames is a key frame.</summary>
@@ -115,7 +137,8 @@ public abstract class Decoder : IDisposable
             return;
         }
         if (Par.CodecType == MediaType.Video && (frame.Flags & FrameFlags.Discard) != 0) Recycle(frame); // decoded only for its followers
-        else _ready.Enqueue(frame);
+        else if (_open is null) _ready.Enqueue(frame);
+        else _open.Frames.Enqueue(frame);
     }
 
     /// <summary>
@@ -206,6 +229,7 @@ public abstract class Decoder : IDisposable
 
     public void Dispose()
     {
+        StopThreads();
         Dispose(true);
         GC.SuppressFinalize(this);
     }
@@ -257,7 +281,13 @@ public abstract class Encoder : IDisposable
     }
 }
 
-public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, CodecOptions, Decoder> Create);
+public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, CodecOptions, Decoder> Create)
+{
+    /// <summary>
+    /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.
+    /// </summary>
+    public bool IndependentFrames { get; init; }
+}
 
 /// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>
 /// <param name="SampleFormats">Supported input formats in C order of preference (audio), else empty.</param>
@@ -300,6 +330,8 @@ public static class CodecRegistry
     public static Decoder CreateDecoder(CodecParameters par, CodecOptions? options = null)
     {
         var d = FindDecoder(par.CodecId) ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"no decoder for {CodecDescriptors.GetName(par.CodecId)}");
-        return d.Create(par, options ?? []);
+        options ??= [];
+        return d.IndependentFrames && options.FrameThreads && options.Threads > 1
+            ? new Threading.IndependentFrameDecoder(d, par, options) : d.Create(par, options);
     }
 }

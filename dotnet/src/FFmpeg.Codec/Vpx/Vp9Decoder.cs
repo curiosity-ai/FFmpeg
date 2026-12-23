@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.Images;
 using FFmpeg.Codec.MpegVideo;
+using FFmpeg.Codec.Threading;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Vpx;
@@ -11,8 +12,13 @@ namespace FFmpeg.Codec.Vpx;
 /// VP9 decoder, profiles 0 to 3. Pictures are allocated with whole 64x64 superblocks, so blocks that overhang the picture are
 /// reconstructed in place.
 /// </summary>
-internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions options) : Decoder(par, options)
+internal sealed partial class Vp9Decoder : Decoder
 {
+    public Vp9Decoder(CodecParameters par, CodecOptions options) : base(par, options)
+    {
+        if (options.FrameThreads && options.Threads > 1) StartJobs(options.Threads);
+    }
+
     private const int SyncCode = 0x498342;
     private const int TxSwitchable = 4, FilterSwitchable = 4;
     private const int PredSingleRef = 0, PredCompRef = 1, PredSwitchable = 2;
@@ -32,6 +38,14 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
         public byte[] SegMap = [];
         public MvRef[] Mv = [];
         public bool InUse;
+        /// <summary>Finished lines, if frame threads are used.</summary>
+        public readonly RowProgress Progress = new();
+        private int _holds;
+
+        public bool Held => Volatile.Read(ref _holds) != 0;
+        /// <summary>A job needs the picture.</summary>
+        public void AddHold() => Interlocked.Increment(ref _holds);
+        public void ReleaseHold() => Interlocked.Decrement(ref _holds);
     }
 
     /// <summary>Features and derived values of one segment.</summary>
@@ -145,7 +159,7 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
     {
         foreach (var p in _pictures)
         {
-            if (!p.InUse || p == _cur || p == _refSegMap || p == _refMvPair || Array.IndexOf(_refs, p) >= 0) continue;
+            if (!p.InUse || p.Held || p == _cur || p == _refSegMap || p == _refMvPair || Array.IndexOf(_refs, p) >= 0) continue;
             p.Frame.Unref();
             p.InUse = false;
         }
@@ -161,6 +175,7 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
         pic.Frame.AllocVideo(_h.Format, aw, ah);
         (pic.Frame.Width, pic.Frame.Height) = (_w, _h2);
         pic.InUse = true;
+        pic.Progress.Reset();
         ImageUtil.SetProps(pic.Frame, Par);
         int n = 64 * _sbCols * _sbRows;
         // unset entries are read (as reference 0 with a zero vector), so they must be cleared
@@ -180,6 +195,24 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
     // --- packets ---
 
     protected override void Decode(Packet packet)
+    {
+        if (_jobs is null)
+        {
+            DecodePacket(packet);
+            return;
+        }
+        // as many packets are in flight as there are jobs, so the next one in turn has ended
+        _job = _jobs[_nextJob];
+        _nextJob = (_nextJob + 1) % _jobs.Length;
+        try { DecodePacket(packet); }
+        finally
+        {
+            DropWork();
+            if (_job.Works.Count > 0) SubmitJob(_job);
+        }
+    }
+
+    private void DecodePacket(Packet packet)
     {
         var data = packet.PaddedData;
         int size = packet.Size;
@@ -290,12 +323,18 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
         }
 
         _badReference = false;
+        if (_jobs is not null)
+        {
+            DropWork(); // of a broken frame in the same packet
+            StartWork();
+        }
         if (_h.Bpp == 8) DecodeTiles<Px8>(data, headerSize, size);
         else if (_h.Bpp == 10) DecodeTiles<Px10>(data, headerSize, size);
         else DecodeTiles<Px12>(data, headerSize, size);
         if (_h.RefreshCtx && !_h.ParallelMode) AdaptProbs();
         if (_badReference) throw FFmpegException.InvalidData("Bitstream not supported, reference frame has invalid dimensions");
 
+        if (_work is not null) QueueWork();
         _nextRefs.CopyTo(_refs, 0);
         if (!_h.Invisible) Show(_cur, packet, pts);
     }
@@ -327,9 +366,11 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
     /// <summary>decode_tiles.</summary>
     private void DecodeTiles<P>(ReadOnlySpan<byte> data, int pos, int end) where P : struct, IPixel
     {
-        var f = _cur!.Frame;
-        for (int p = 0; p < 3; p++) (_buf[p], _origin[p], _stride[p]) = (f.Planes[p].Buffer!.Array, f.Planes[p].Offset, f.Planes[p].Stride);
-        SetupReferences();
+        if (_work is null)
+        {
+            if (_intraFrame) SetupPlanes(null, null, null);
+            else SetupPlanes(_refs[_h.RefIdx[0]], _refs[_h.RefIdx[1]], _refs[_h.RefIdx[2]]);
+        }
         int tileCols = 1 << _h.Log2TileCols, tileRows = 1 << _h.Log2TileRows;
         for (int tileRow = 0; tileRow < tileRows; tileRow++)
         {
@@ -352,7 +393,7 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
 
             for (int row = rowStart; row < rowEnd; row += 8)
             {
-                Array.Clear(_lfMask);
+                if (_work is null) Array.Clear(_lfMask);
                 for (int i = 0; i < tileCols; i++)
                 {
                     var (colStart, colEnd) = TileOffset(i, _h.Log2TileCols, _sbCols);
@@ -371,20 +412,27 @@ internal sealed partial class Vp9Decoder(CodecParameters par, CodecOptions optio
                         DecodeSb<P>(ref c, row, col, 0);
                     }
                 }
-                if (row + 8 < _rows)
-                {
-                    // the last row before the loop filter, for the intra prediction of the next superblock row
-                    for (int p = 0; p < 3; p++)
-                    {
-                        int ssH = p == 0 ? 0 : _h.SsH, ssV = p == 0 ? 0 : _h.SsV;
-                        int o = _origin[p] + (((row + 8) * 8 >> ssV) - 1) * _stride[p];
-                        _buf[p].AsSpan(o, 8 * _cols * P.Size >> ssH).CopyTo(_intraPred[p]);
-                    }
-                }
-                if (_h.FilterLevel != 0)
-                    for (int col = 0; col < _cols; col += 8) FilterSb<P>(row, col);
+                if (_work is null) EndSbRow<P>(row);
+                else _work.RowEnd[row >> 3] = _work.Count;
             }
         }
+    }
+
+    /// <summary>What follows the reconstruction of a row of superblocks.</summary>
+    private void EndSbRow<P>(int row) where P : struct, IPixel
+    {
+        if (row + 8 < _rows)
+        {
+            // the last row before the loop filter, for the intra prediction of the next superblock row
+            for (int p = 0; p < 3; p++)
+            {
+                int ssH = p == 0 ? 0 : _h.SsH, ssV = p == 0 ? 0 : _h.SsV;
+                int o = _origin[p] + (((row + 8) * 8 >> ssV) - 1) * _stride[p];
+                _buf[p].AsSpan(o, 8 * _cols * P.Size >> ssH).CopyTo(_intraPred[p]);
+            }
+        }
+        if (_h.FilterLevel != 0)
+            for (int col = 0; col < _cols; col += 8) FilterSb<P>(row, col);
     }
 
     private void DecodeSb<P>(ref VpxRac c, int row, int col, int bl) where P : struct, IPixel
