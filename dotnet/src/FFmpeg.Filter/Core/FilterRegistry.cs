@@ -17,12 +17,12 @@ public static partial class FilterRegistry
         RegisterAudioDynamics();
         RegisterAudioAnalysis();
         RegisterColor();
-        RegisterDeinterlace();
+        RegisterFields();
         RegisterDenoise();
         RegisterQuality();
         RegisterMulti();
         RegisterTemporal();
-        RegisterGeometry();
+        RegisterTransform();
         RegisterStylize();
         RegisterShow();
     }
@@ -35,12 +35,12 @@ public static partial class FilterRegistry
     static partial void RegisterAudioDynamics();
     static partial void RegisterAudioAnalysis();
     static partial void RegisterColor();
-    static partial void RegisterDeinterlace();
+    static partial void RegisterFields();
     static partial void RegisterDenoise();
     static partial void RegisterQuality();
     static partial void RegisterMulti();
     static partial void RegisterTemporal();
-    static partial void RegisterGeometry();
+    static partial void RegisterTransform();
     static partial void RegisterStylize();
     static partial void RegisterShow();
 
