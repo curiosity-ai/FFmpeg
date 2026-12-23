@@ -108,9 +108,6 @@ public partial class Dsp : CLib
     private PU16 ff_mjpeg_build_vlc_huff_sym = PU16.New(256);
     private PS32 bink_idct_put_c_temp = PS32.New(64);
     private PS32 bink_idct_c_temp = PS32.New(64);
-    private PS32 rgtc1_block_internal_color_table = PS32.New(8);
-    private PU8 rgtc2_block_internal_c0 = PU8.New(64);
-    private PU8 rgtc2_block_internal_c1 = PU8.New(64);
     private PU8 rgtc_block_internal_indices = PU8.New(16);
     private PU8 dxt5ys_block_texturedspenc_reorder = PU8.New(64);
     private PF32 optimize_colors_covf = PF32.New(6);
