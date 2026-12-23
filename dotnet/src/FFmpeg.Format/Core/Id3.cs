@@ -473,8 +473,8 @@ public static class Id3
         return size > 0 && (flags & 1u << 31) != 0 ? size + 32 : size;
     }
 
-    /// <summary>ff_ape_parse_tag for text items; returns the start of the tag, or 0. Moves the position.</summary>
-    public static long ReadApe(IOReader io, Dictionary<string, string> metadata)
+    /// <summary>ff_ape_parse_tag; returns the start of the tag, or 0. Binary items become streams if newStream is given. Moves the position.</summary>
+    public static long ReadApe(IOReader io, Dictionary<string, string> metadata, Func<MediaStream>? newStream = null)
     {
         long file = io.Length, size = ApeFooter(io, file, out int fields, out uint flags);
         if (size <= 0) return 0;
@@ -487,7 +487,8 @@ public static class Id3
             byte c;
             while ((c = io.ReadByte()) is >= 0x20 and <= 0x7e && key.Length < 1023) key.Append((char)c);
             if (c != 0 || len > file - io.Position) break;
-            if ((itemFlags & 2) != 0) io.Skip(len);
+            if ((itemFlags & 2) != 0 && newStream is not null) ApeBinary(io.ReadBytes((int)len), key.ToString(), newStream());
+            else if ((itemFlags & 2) != 0) io.Skip(len);
             else
             {
                 var v = io.ReadBytes((int)len);
@@ -495,6 +496,31 @@ public static class Id3
             }
         }
         return file - size - ((flags & 1u << 31) != 0 ? 32 : 0);
+    }
+
+    /// <summary>A binary APE item: file name, NUL, data.</summary>
+    private static void ApeBinary(byte[] d, string key, MediaStream st)
+    {
+        int n = Array.IndexOf(d, (byte)0);
+        if (n < 0 || n + 1 >= d.Length) { Log.Warn($"Skipping binary tag '{key}'."); return; }
+        string name = Encoding.UTF8.GetString(d, 0, n);
+        st.Metadata[key] = name;
+        var data = d.AsSpan(n + 1);
+        var id = Path.GetExtension(name).ToLowerInvariant() switch // ff_guess_image2_codec, usual cover formats
+        {
+            ".jpg" or ".jpeg" or ".jps" or ".mpo" => CodecId.Mjpeg, ".png" or ".pns" or ".mng" => CodecId.Png, ".bmp" => CodecId.Bmp,
+            ".gif" => CodecId.Gif, ".webp" => CodecId.Webp, ".tif" or ".tiff" => CodecId.Tiff, _ => CodecId.None,
+        };
+        if (id == CodecId.None)
+        {
+            (st.Par.CodecType, st.Par.ExtraData) = (MediaType.Attachment, data.ToArray());
+            return;
+        }
+        (st.Par.CodecType, st.Par.CodecId) = (MediaType.Video, id);
+        st.Disposition |= Disposition.AttachedPic;
+        var pkt = new Packet { StreamIndex = st.Index, Flags = PacketFlags.Key };
+        pkt.CopyFrom(data);
+        st.AttachedPic = pkt;
     }
 
     /// <summary>ff_itunes_parse_smpb.</summary>
