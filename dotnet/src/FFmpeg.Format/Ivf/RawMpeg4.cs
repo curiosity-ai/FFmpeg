@@ -76,5 +76,10 @@ internal static class RawMpeg4
 
 internal static partial class Registration
 {
-    static partial void RegisterIvf() => RawMpeg4.Register();
+    static partial void RegisterIvf()
+    {
+        RawMpeg4.Register();
+        FormatRegistry.Add(new DemuxerInfo("ivf", "", Ivf.IvfDemuxer.Probe, static () => new Ivf.IvfDemuxer()));
+        FormatRegistry.Add(new MuxerInfo("ivf", "ivf", CodecId.Vp8, CodecId.None, static () => new Ivf.IvfMuxer()));
+    }
 }

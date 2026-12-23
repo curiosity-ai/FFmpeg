@@ -106,7 +106,7 @@ internal static class Transcoder
         void TryHeader(bool force)
         {
             if (header || !force && tracks.Any(static t => t.Out is null)) return;
-            SetMetadata(mux.Metadata, demux.Metadata, o.Metadata);
+            SetMetadata(mux.Metadata, demux.Metadata, o.Metadata, tracks);
             foreach (var t in tracks)
             {
                 if (t.Out is not { } src) continue;
@@ -238,14 +238,26 @@ internal static class Transcoder
         return 0;
     }
 
+    private static readonly string[] s_statisticsKeys = ["BPS", "DURATION", "NUMBER_OF_BYTES", "NUMBER_OF_FRAMES", "_STATISTICS_TAGS", "_STATISTICS_WRITING_APP", "_STATISTICS_WRITING_DATE_UTC"];
+
     /// <summary>
     /// copy_meta, of_add_metadata and the start of avformat_write_header with av_dict_set semantics, including the resulting order
     /// (a replaced or deleted entry is overwritten by the last one).
     /// </summary>
-    private static void SetMetadata(Dictionary<string, string> dst, Dictionary<string, string> input, List<string> assignments)
+    private static void SetMetadata(Dictionary<string, string> dst, Dictionary<string, string> input, List<string> assignments, List<Track> tracks)
     {
         var list = input.ToList();
         foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Set(k, "");
+        // reenc_delete_stale_metadata: entries that describe the source file or its encoder
+        bool any = tracks.Exists(static t => t.CodecName != "copy"), audio = tracks.Exists(static t => t.CodecName != "copy" && t.In.Par.CodecType == MediaType.Audio);
+        foreach (var (k, _) in list.ToArray())
+        {
+            bool stale = k is "major_brand" or "minor_version" or "compatible_brands" ||
+                audio && k is "iTunPGAP" or "comment-iTunPGAP-eng" or "iTunSMPB" or "comment-iTunSMPB-eng" or "gapless_playback" or "iTunNORM" or "comment-iTunNORM-eng" ||
+                any && (k is "encoded_by" or "encoding_tool" or "vendor_id" ||
+                    Array.Exists(s_statisticsKeys, p => k.StartsWith(p, StringComparison.Ordinal)));
+            if (stale && !assignments.Exists(m => m.StartsWith(k + "=", StringComparison.Ordinal))) Set(k, "");
+        }
         foreach (var m in assignments)
         {
             int eq = m.IndexOf('=');

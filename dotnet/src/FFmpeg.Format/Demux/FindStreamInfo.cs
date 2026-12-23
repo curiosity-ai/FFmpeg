@@ -363,7 +363,7 @@ public abstract partial class Demuxer
         {
             UpdateStreamContexts();
             foreach (var s in Streams) s.State.Info ??= new(); // streams that appeared while reading
-            bool analyzedAll = AllStreamsKnown();
+            bool analyzedAll = AllStreamsKnown() && !MissingStreams;
             if (analyzedAll && (Flags & DemuxerFlags.NoHeader) == 0)
             {
                 flushCodecs = false;
@@ -433,6 +433,7 @@ public abstract partial class Demuxer
             sti.CodecInfoNbFrames++;
         }
 
+        foreach (var s in Streams) s.State.Info ??= new(); // a stream that appeared in the last, failed read
         if (eof)
         {
             UpdateStreamContexts();
