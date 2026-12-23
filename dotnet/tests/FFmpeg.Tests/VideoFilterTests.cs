@@ -1851,4 +1851,153 @@ public class VideoFilterTests
         ! flt split[a][b];[a][b]gainmap
         ! flt setparams=color_trc=bt709:color_primaries=bt709,split[a][b];[a][b]gainmap=min=3:max=2
         """);
+
+    [Fact]
+    public void GeneratedPatterns() => Run("""
+        nullsink;smptebars=d=0.2
+        nullsink;smptebars=s=101x57:d=0.1,format=yuv422p
+        nullsink;smptehdbars=d=0.1
+        nullsink;smptehdbars=s=333x217:d=0.1,format=yuv410p
+        nullsink;smptehdbars=s=20x5:d=0.1,format=yuv411p
+        nullsink;smptebars=s=3x2:d=0.1,format=yuv444p
+        nullsink;pal75bars=d=0.1,format=yuv440p
+        nullsink;pal100bars=d=0.1:s=99x33:r=30
+        nullsink;allyuv=d=0.04
+        nullsink;allyuv=d=0.04,format=gbrp
+        nullsink;allrgb=d=0.04
+        nullsink;colorspectrum=s=83x46:d=0.04
+        nullsink;colorspectrum=s=83x46:d=0.04:type=white
+        nullsink;colorspectrum=s=83x46:d=0.04:type=all
+        nullsink;colorchart=d=0.1
+        nullsink;colorchart=preset=skintones:patch_size=17x9:d=0.1
+        nullsink;haldclutsrc=2:d=0.04,format=rgb24
+        nullsink;haldclutsrc=3:d=0.04,format=argb
+        nullsink;haldclutsrc=3:d=0.04,format=0rgb
+        nullsink;haldclutsrc=3:d=0.04,format=bgr0
+        nullsink;haldclutsrc=4:d=0.04,format=bgra64le
+        nullsink;haldclutsrc=4:d=0.04,format=rgb48le
+        nullsink;haldclutsrc=5:d=0.04,format=gbrap10le
+        nullsink;haldclutsrc=d=0.04,format=gbrp14le
+        nullsink;haldclutsrc=2:d=0.04,format=gbrap
+        nullsink;zoneplate=s=160x90:d=0.3:ky=20:kt=30:kx2=100:kyt=7
+        nullsink;zoneplate=s=161x91:d=0.3:kx=20:kxt=3:kxy=40:ky2=100:kt2=3:ku=100:kv=200:xo=13:yo=9:to=5:k0=11:precision=6
+        nullsink;zoneplate=s=160x90:d=0.3:ky2=512:kx2=512,format=yuv444p9le
+        nullsink;zoneplate=s=160x90:d=0.3:ky2=512:kx2=512:precision=16,format=yuv444p12le
+        nullsink;zoneplate=s=160x90:d=0.3:ky2=512:kx2=512:precision=16,format=yuv444p16le
+        nullsink;mptestsrc=m=3,trim=end_frame=32
+        nullsink;mptestsrc=t=freq_luma:d=0.2
+        nullsink;mptestsrc=t=dc_chroma:d=0.2
+        nullsink;mptestsrc=t=ring2:d=0.6
+        nullsink;mptestsrc=t=ring1:d=0.6:r=30
+        nullsink;mptestsrc=t=amp_luma:d=0.2
+        nullsink;mptestsrc=t=cbp:d=0.2
+        nullsink;mptestsrc=t=mv:d=0.5
+        p smptebars=d=0.1
+        p smptehdbars=d=0.1:sar=4/3
+        p zoneplate=s=16x16:d=0.1
+        p mptestsrc=d=0.1
+        p colorchart=d=0.1
+        """);
+
+    [Fact]
+    public void GeneratedRamps() => Run("""
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=rgba
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=argb
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=bgra
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=abgr
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=bgr24
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=rgb24
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=rgb48le
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=bgr48le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=rgba64le
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=bgra64le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=gbrp
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=gbrp9le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=gbrp10le
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=gbrp12le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=gbrp14le
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=gbrp16le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=gbrap
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=gbrap10le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=gbrap12le
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=gbrap14le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=gbrap16le
+        nullsink;rgbtestsrc=s=83x46:d=0.04:co=1,format=x2rgb10le
+        nullsink;rgbtestsrc=s=83x46:d=0.04,format=x2bgr10le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuvj444p
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p9le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p10le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p12le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p14le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p16le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=vyu444
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuva444p
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuva444p9le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuva444p10le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuva444p12le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuva444p16le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p10msble
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=yuv444p12msble
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=ayuv
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=uyva
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=ayuv64le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=vuya
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=vuyx
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=xv48le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=xv30le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=v30xle
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=xv36le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=nv24
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=nv42
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=p410le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=p412le
+        nullsink;yuvtestsrc=s=83x46:d=0.04,format=p416le
+        """);
+
+    [Fact]
+    public void GeneratedFractals() => Run("""
+        nullsink;mandelbrot=s=96x64,trim=end_frame=6
+        nullsink;mandelbrot=s=96x64:inner=period:outer=iteration_count,trim=end_frame=3
+        nullsink;mandelbrot=s=97x65:inner=convergence:outer=outz,trim=end_frame=3
+        nullsink;mandelbrot=s=96x64:inner=black:outer=white:maxiter=50,trim=end_frame=3
+        nullsink;mandelbrot=s=64x48:morphamp=0.05:maxiter=500,trim=end_frame=4
+        nullsink;mandelbrot=s=64x48:start_scale=1:end_scale=0.001:end_pts=5:bailout=3:maxiter=9000,trim=end_frame=8
+        nullsink;mandelbrot=s=16x16:maxiter=5,trim=end_frame=2
+        nullsink;sierpinski=s=160x90:seed=3,trim=end_frame=5
+        nullsink;sierpinski=s=161x91:seed=30:type=triangle:jump=2,trim=end_frame=12
+        nullsink;sierpinski=s=200x91:seed=7:jump=1,trim=end_frame=20
+        nullsink;life=seed=5,trim=end_frame=6
+        nullsink;life=s=101x57:seed=5:stitch=0:rule=B36/S23:ratio=0.3,trim=end_frame=12
+        nullsink;life=s=101x57:seed=5:mold=10:life_color=red:death_color=blue:mold_color=yellow,trim=end_frame=25
+        nullsink;life=s=101x57:seed=5:death_color=0x102030,trim=end_frame=4
+        nullsink;life=s=2x1:seed=5,trim=end_frame=4
+        nullsink;life=s=60x40:seed=9:rule=6152,trim=end_frame=9
+        nullsink;life=s=60x40:seed=9:rule=s23/b3,trim=end_frame=4
+        nullsink;life=f={logo}:s=300x200,trim=end_frame=4
+        ! nullsink;life=rule=B3/X2
+        ! nullsink;life=rule=12a
+        nullsink;cellauto=seed=5,trim=end_frame=6
+        nullsink;cellauto=s=61x20:seed=5:rule=30,trim=end_frame=40
+        nullsink;cellauto=s=61x20:seed=5:rule=90:full=1:stitch=0,trim=end_frame=10
+        nullsink;cellauto=s=61x20:seed=5:rule=18:scroll=0:ratio=0.1,trim=end_frame=40
+        nullsink;cellauto=p='@@_x@yy@@__@@':rule=22,trim=end_frame=30
+        nullsink;cellauto=p='@':rule=18:s=51x30,trim=end_frame=30
+        ! nullsink;cellauto=p='@@@@@@':s=5x5
+        nullsink;gradients=s=160x90:seed=2:c0=red:c1=blue,trim=end_frame=5
+        nullsink;gradients=s=161x91:seed=2:c0=red:c1=blue:c2=white@0.3:n=3:type=radial:speed=0.5,trim=end_frame=5
+        nullsink;gradients=s=161x91:c0=red:c1=blue:c2=white@0.3:c3=green:n=4:type=circular:x0=10:x1=30:y0=20:y1=60:speed=0.5,trim=end_frame=5
+        nullsink;gradients=s=161x91:c0=red:c1=blue:c2=white@0.3:n=3:type=spiral:x0=10:x1=30:y0=20:y1=60:speed=0.5,trim=end_frame=5
+        nullsink;gradients=s=161x91:c0=red:c1=blue:type=square:x0=10:x1=30:y0=20:y1=60:d=0.2
+        nullsink;gradients=s=161x91:c0=red:c1=blue:type=square:x0=10:x1=30:y0=20:y1=60:d=0.2,format=rgba64le
+        nullsink;gradients=s=161x91:c0=red:c1=blue:c2=0x445566:n=3:type=linear:x0=10:x1=30:y0=20:y1=60:d=0.2,format=rgba64le
+        nullsink;gradients=s=161x91:c0=red:c1=blue:c2=0x445566:n=3:type=circular:x0=10:x1=30:y0=20:y1=60:d=0.2,format=gbrapf32le
+        nullsink;gradients=s=61x31:c0=red:c1=blue:x0=10:x1=10:y0=20:y1=20:d=0.2
+        nullsink;perlin=random_mode=ken,trim=end_frame=4
+        nullsink;perlin=random_mode=seed:seed=5:s=101x57:octaves=4:persistence=0.6:xscale=5:yscale=3.3:tscale=7,trim=end_frame=4
+        nullsink;perlin=random_mode=seed:seed=77:s=101x57:xscale=1000:yscale=3e10,trim=end_frame=2
+        p mandelbrot=s=16x16,trim=end_frame=2
+        p gradients=s=16x16:c0=red:c1=blue:d=0.1
+        p life=s=16x16:seed=1,trim=end_frame=2
+        """);
 }

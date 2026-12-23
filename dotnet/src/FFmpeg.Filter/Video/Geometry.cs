@@ -393,7 +393,7 @@ internal static class FilterUtil
     {
         bool planar = d.Has(PixFmtFlags.Planar);
         for (int i = 0; i < d.Comp.Length; i++) map[i] = planar ? d.Comp[i].Plane : d.Comp[i].Offset / ((d.Comp[i].Depth + 7) / 8);
-        if (planar && d.Comp.Length < 4 && map.Length > 3) map[3] = 3;
+        if (d.NbComponents == 3 && map.Length > 3) map[3] = planar || map[0] == 0 || map[1] == 0 || map[2] == 0 ? 3 : 0;
     }
 
     /// <summary>av_clipd_c.</summary>

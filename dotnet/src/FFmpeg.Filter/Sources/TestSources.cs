@@ -15,7 +15,12 @@ public static partial class FilterRegistry
         Add("nullsrc", VideoSourceOptions, static () => new NullSource());
         Add("sine", "frequency|f=440 beep_factor|b=0 sample_rate|r=44100 duration|d samples_per_frame=1024", static () => new SineSource());
         Add("anullsrc", "channel_layout|cl=stereo sample_rate|r=44100 nb_samples|n=1024 duration|d", static () => new ANullSource());
+        RegisterPatterns();
+        RegisterFractals();
     }
+
+    static partial void RegisterPatterns();
+    static partial void RegisterFractals();
 }
 
 /// <summary>TestSourceContext: timing and frame properties of the generated video.</summary>
@@ -30,17 +35,19 @@ public abstract class VideoSource : SourceFilter
 
     /// <summary>All frames show the same picture.</summary>
     protected virtual bool DrawOnce => false;
+    /// <summary>The testsrc family marks its frames as intra pictures, the other sources do not.</summary>
+    protected virtual PictureType Type => PictureType.I;
     protected abstract void Draw(Frame f);
 
     protected VideoSource() => (InputTypes, OutputTypes) = ([], [MediaType.Video]);
 
     protected internal override void Init()
     {
-        (Width, Height) = ParseUtils.VideoSize(Options.Str("size"));
+        if (Options.Has("size")) (Width, Height) = ParseUtils.VideoSize(Options.Str("size"));
         _rate = Options.Rate("rate");
-        _duration = Options.Duration("duration", -1);
+        _duration = Options.Str("duration") == "-1" && !Options.Given("duration") ? -1 : Options.Duration("duration", -1);
         if (_duration < -1) throw FFmpegException.InvalidArgument("negative duration");
-        _sar = Options.Ratio("sar");
+        _sar = Options.IsKnown("sar") ? Options.Ratio("sar") : new(1, 1);
         TimeBase = _rate.Invert();
     }
 
@@ -57,6 +64,11 @@ public abstract class VideoSource : SourceFilter
             SendEof(0, Pts);
             return;
         }
+        Next();
+    }
+
+    protected void Next()
+    {
         Frame f;
         if (DrawOnce)
         {
@@ -64,7 +76,7 @@ public abstract class VideoSource : SourceFilter
             f = Clone(_still);
         }
         else Draw(f = NewVideo(Out));
-        (f.Pts, f.Duration, f.IsKey, f.PictureType, f.SampleAspectRatio) = (Pts, 1, true, PictureType.I, _sar);
+        (f.Pts, f.Duration, f.IsKey, f.PictureType, f.SampleAspectRatio) = (Pts, 1, Type == PictureType.I, Type, _sar);
         (f.ColorSpace, f.ColorRange, f.ChromaLocation) = (Out.ColorSpace, Out.ColorRange, Out.ChromaLocation);
         Pts++;
         Send(0, f);
