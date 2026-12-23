@@ -999,8 +999,8 @@ public class VideoFilterTests
         P telecine=first_field=b,detelecine=first_field=b:start_frame=2
         detelecine=pattern=2332:start_frame=3,negate
         odd detelecine=pattern=32222,negate
-        telecine=first_field=b,detelecine=first_field=b:start_frame=2,negate
-        telecine,detelecine,negate
+        telecine=first_field=b,setpts=N,fps=10,detelecine=first_field=b:start_frame=2,negate
+        telecine,setpts=N,fps=10,detelecine,negate
         P detelecine=pattern=41
         phase
         phase=mode=t
