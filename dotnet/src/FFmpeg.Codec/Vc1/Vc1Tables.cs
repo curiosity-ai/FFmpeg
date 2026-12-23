@@ -246,7 +246,6 @@ internal static partial class Vc1Tables
     internal const int PROFILE_COMPLEX = 2;
     internal const int PROFILE_ADVANCED = 3;
     internal const int PROFILE_SIMPLE = 0;
-    internal const int AVDISCARD_ALL = 48;
     internal const int PROGRESSIVE = 0;
     internal const int AV_CODEC_ID_MSS2 = 165;
     internal const int QUANT_FRAME_IMPLICIT = 0;
@@ -288,7 +287,6 @@ internal static partial class Vc1Tables
     internal const int CS_LOW_MOT_INTER = 3;
     internal const int CS_HIGH_MOT_INTER = 1;
     internal const int CS_MID_RATE_INTER = 5;
-    internal const int AVDISCARD_NONKEY = 32;
     internal const int CONDOVER_ALL = 1;
     internal const int LEFT_EDGE = 1;
     internal const int TOP_EDGE = 4;

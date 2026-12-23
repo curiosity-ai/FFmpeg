@@ -16,12 +16,15 @@ internal sealed class AvCtx
 {
     public int SkipLoopFilter { get; init; }
     public int CodecId, Width, Height, CodedWidth, CodedHeight, Flags, MaxBFrames, HasBFrames;
+    public byte[] Extradata = [];
+    public int ExtradataSize => Extradata.Length;
     public AvRational Framerate = new(0, 1), SampleAspectRatio = new(0, 1);
 }
 
 internal static class MpvConst
 {
     public const int AV_PICTURE_TYPE_NONE = 0, AV_PICTURE_TYPE_I = 1, AV_PICTURE_TYPE_P = 2, AV_PICTURE_TYPE_B = 3, AV_PICTURE_TYPE_S = 4, AV_PICTURE_TYPE_SI = 5, AV_PICTURE_TYPE_SP = 6, AV_PICTURE_TYPE_BI = 7;
+    public const int AV_FRAME_FLAG_KEY = 2, AV_FRAME_FLAG_INTERLACED = 8, AVDISCARD_NONKEY = 32, AVDISCARD_ALL = 48;
     public const int PICT_TOP_FIELD = 1, PICT_BOTTOM_FIELD = 2, PICT_FRAME = 3;
 }
 
@@ -29,14 +32,14 @@ internal static class MpvConst
 internal sealed class MpvFrame
 {
     public readonly Frame Frame = new();
-    public readonly HPtr<byte>[] Data = new HPtr<byte>[3];
-    public readonly int[] Linesize = new int[3];
-    public int PictType;
+    public readonly HPtr<byte>[] Data = new HPtr<byte>[4];
+    public readonly int[] Linesize = new int[4];
+    public int PictType, Flags;
 
     public void Attach()
     {
         var pl = Frame.Planes;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
             (Data[i], Linesize[i]) = i < pl.Length ? (new HPtr<byte>(pl[i].Buffer!.Array, pl[i].Offset), pl[i].Stride) : (default, 0);
     }
 }
@@ -56,8 +59,8 @@ internal sealed class MpvPicture
 /// <summary>MPVWorkPicture.</summary>
 internal sealed class MpvWorkPic
 {
-    public readonly HPtr<byte>[] Data = new HPtr<byte>[3];
-    public readonly int[] Linesize = new int[3];
+    public readonly HPtr<byte>[] Data = new HPtr<byte>[4];
+    public readonly int[] Linesize = new int[4];
     public MpvPicture? PtrOrNull;
     public MpvPicture Ptr => PtrOrNull!;
     public HPtr<sbyte> QscaleTable;
