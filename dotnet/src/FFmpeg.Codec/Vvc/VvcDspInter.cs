@@ -39,6 +39,11 @@ internal sealed partial class VvcDsp<P>
 
     private void Interpolate(Tmp<P> dst, Pix<P> src, int stride, int h, HPtr<sbyte> hf, HPtr<sbyte> vf, int w, int chroma, int mx, int my)
     {
+        if (Simd256)
+        {
+            InterpolateAvx2(dst.A, dst.O, src.A, src.O, stride << P.Size - 1, h, hf, vf, w, chroma != 0, mx, my);
+            return;
+        }
         if ((mx | my) == 0)
         {
             for (int y = 0; y < h; y++, src += stride, dst += MAX_PB_SIZE)
@@ -91,6 +96,11 @@ internal sealed partial class VvcDsp<P>
     private static void Round(Pix<P> dst, int dstStride, Tmp<P> src, int w, int h)
     {
         int shift = InterShift, offset = 1 << (shift - 1);
+        if (Simd256)
+        {
+            RoundAvx2(dst.A, dst.O, dstStride << P.Size - 1, src.A, src.O, w, h);
+            return;
+        }
         for (int y = 0; y < h; y++, src += MAX_PB_SIZE, dst += dstStride)
             for (int x = 0; x < w; x++) dst[x] = Clip((src[x] + offset) >> shift);
     }
@@ -99,6 +109,11 @@ internal sealed partial class VvcDsp<P>
     {
         int shift = denom + InterShift, offset = 1 << (shift - 1);
         ox *= 1 << (P.Depth - 8);
+        if (Simd256)
+        {
+            RoundWeightedAvx2(dst.A, dst.O, dstStride << P.Size - 1, src.A, src.O, w, h, wx, offset, shift, ox);
+            return;
+        }
         for (int y = 0; y < h; y++, src += MAX_PB_SIZE, dst += dstStride)
             for (int x = 0; x < w; x++) dst[x] = Clip(((src[x] * wx + offset) >> shift) + ox);
     }
@@ -156,6 +171,11 @@ internal sealed partial class VvcDsp<P>
 
     internal override void Avg(HPtr<byte> _dst, int dstStride, HPtr<short> _src0, HPtr<short> _src1, int w, int h)
     {
+        if (Simd256)
+        {
+            AvgAvx2(_dst.A!, _dst.O, dstStride, _src0.A!, _src0.O, _src1.A!, _src1.O, w, h);
+            return;
+        }
         Tmp<P> a = new(_src0), b = new(_src1);
         var dst = new Pix<P>(_dst);
         dstStride >>= P.Size - 1;
@@ -170,6 +190,11 @@ internal sealed partial class VvcDsp<P>
         var dst = new Pix<P>(_dst);
         dstStride >>= P.Size - 1;
         int shift = denom + Math.Max(3, 15 - P.Depth), offset = (o * (1 << (P.Depth - 8)) + 1) * (1 << (shift - 1));
+        if (Simd256)
+        {
+            WAvgAvx2(_dst.A!, _dst.O, dstStride << P.Size - 1, _src0.A!, _src0.O, _src1.A!, _src1.O, w, h, w0, w1, offset, shift);
+            return;
+        }
         for (int y = 0; y < h; y++, a += MAX_PB_SIZE, b += MAX_PB_SIZE, dst += dstStride)
             for (int x = 0; x < w; x++) dst[x] = Clip((a[x] * w0 + b[x] * w1 + offset) >> shift);
     }
@@ -184,6 +209,11 @@ internal sealed partial class VvcDsp<P>
 
     internal override void PutGpm(HPtr<byte> _dst, int dstStride, int w, int h, HPtr<short> _src0, HPtr<short> _src1, HPtr<byte> weights, int stepX, int stepY)
     {
+        if (Simd256)
+        {
+            GpmAvx2(_dst.A!, _dst.O, dstStride, w, h, _src0.A!, _src0.O, _src1.A!, _src1.O, weights, stepX, stepY);
+            return;
+        }
         Tmp<P> a = new(_src0), b = new(_src1);
         var dst = new Pix<P>(_dst);
         dstStride >>= P.Size - 1;
@@ -299,6 +329,11 @@ internal sealed partial class VvcDsp<P>
 
     internal override void ApplyBdof(HPtr<byte> _dst, int dstStride, HPtr<short> _src0, HPtr<short> _src1, int w, int h)
     {
+        if (Simd256)
+        {
+            ApplyBdofAvx2(_dst.A!, _dst.O, dstStride, _src0.A!, _src0.O, _src1.A!, _src1.O, w, h);
+            return;
+        }
         Tmp<P> src0 = new(_src0), src1 = new(_src1), gh0 = new(_gh0), gv0 = new(_gv0), gh1 = new(_gh1), gv1 = new(_gv1);
         var dst = new Pix<P>(_dst);
         dstStride >>= P.Size - 1;
@@ -323,6 +358,13 @@ internal sealed partial class VvcDsp<P>
 
     internal override void Dmvr(int my, int mx, HPtr<short> dst, HPtr<byte> _src, int srcStride, int h, long fx, long fy, int w)
     {
+        if (Simd256 && P.Depth <= 10)
+        {
+            ReadOnlySpan<sbyte> f = VvcInterLumaDmvrFilters;
+            int ix = (int)fx * 2, iy = (int)fy * 2;
+            DmvrAvx2(dst.A!, dst.O, _src.A!, _src.O, srcStride, w, h, mx, my, f[ix], f[ix + 1], f[iy], f[iy + 1]);
+            return;
+        }
         srcStride >>= P.Size - 1;
         var src = new Pix<P>(_src);
         int shift = P.Depth - 6, offset = 1 << (shift - 1);
@@ -363,6 +405,7 @@ internal sealed partial class VvcDsp<P>
         dy -= 2;
         src0 += (2 + dy) * MAX_PB_SIZE + 2 + dx;
         src1 += (2 - dy) * MAX_PB_SIZE + 2 - dx;
+        if (Simd256) return SadAvx2(src0.A!, src0.O, src1.A!, src1.O, w, h);
         for (int y = 0; y < h; y += 2, src0 += 2 * MAX_PB_SIZE, src1 += 2 * MAX_PB_SIZE)
         {
             ReadOnlySpan<short> a = src0.Span(w), b = src1.Span(w)[..a.Length];

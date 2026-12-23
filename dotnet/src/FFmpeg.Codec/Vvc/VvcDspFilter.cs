@@ -26,7 +26,12 @@ internal sealed partial class VvcDsp<P>
     internal override void Filter(int chroma, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int width, int height, HPtr<short> filter,
         Ptr<short> clip, int vbPos)
     {
-        if (chroma == 0) AlfFilterLuma(dst, dstStride, src, srcStride, width, height, filter, clip, vbPos);
+        if (Simd256)
+        {
+            if (chroma != 0) AlfFilterChromaAvx2(dst.A!, dst.O, dstStride, src.A!, src.O, srcStride, width, height, filter.Span(6), clip.Span(6), vbPos);
+            else AlfFilterLumaAvx2(dst.A!, dst.O, dstStride, src.A!, src.O, srcStride, width, height, filter.Span(width * height * 3 / 4), clip.Span(width * height * 3 / 4), vbPos);
+        }
+        else if (chroma == 0) AlfFilterLuma(dst, dstStride, src, srcStride, width, height, filter, clip, vbPos);
         else AlfFilterChroma(dst, dstStride, src, srcStride, width, height, filter, clip, vbPos);
     }
 
@@ -319,6 +324,12 @@ internal sealed partial class VvcDsp<P>
             else if (pos == vbPos - 1 || pos == vbPos)
                 s3 = s2 = s0 = s1;
 
+            if (Simd256 && hs == 1)
+            {
+                AlfCcRowAvx2(dst.A, dst.O, s0.A, s0.O, s1.O, s2.O, s3.O, width, filter.Span(7), centerCoeff);
+                continue;
+            }
+
             for (int x = 0; x < width; x++) {
                 int sx = x << hs;
                 int sum = c0 * s0[sx] + c1 * s1[sx - 1] + c2 * s1[sx + 1] +
@@ -364,6 +375,11 @@ internal sealed partial class VvcDsp<P>
         HPtr<byte> _src, int _srcStride, int width, int height,
         int vbPos, Ptr<int> gradientTmp)
     {
+        if (Simd256)
+        {
+            ClassifyAvx2(classIdx.Span(width * height >> 4), transposeIdx.Span(width * height >> 4), _src.A!, _src.O, _srcStride, width, height, vbPos);
+            return;
+        }
         Ptr<int> grad;
 
         int h = height + ALF_GRADIENT_BORDER * 2;
@@ -455,6 +471,12 @@ internal sealed partial class VvcDsp<P>
     internal override void ReconCoeffAndClip(Ptr<short> coeff, Ptr<short> clip, Ptr<int> classIdx, Ptr<int> transposeIdx, int size,
         Ptr<short> coeffSet, Ptr<byte> clipIdxSet, Ptr<byte> classToFilt)
     {
+        // 128 is possible in damaged streams and does not fit into 8 bits
+        if (Simd256 && !coeffSet.Rest().Contains((short)128))
+        {
+            ReconAvx2(coeff.Span(12 * size), clip.Span(12 * size), classIdx.Span(size), transposeIdx.Span(size), coeffSet.Rest(), clipIdxSet.Span(25 * 12), classToFilt.Span(25));
+            return;
+        }
         Span<int> clipSet = [1 << P.Depth, 1 << (P.Depth - 3), 1 << (P.Depth - 5), 1 << (P.Depth - 7)];
         for (int i = 0, offset = 0; i < size; i++, offset += ALF_NUM_COEFF_LUMA)
         {
