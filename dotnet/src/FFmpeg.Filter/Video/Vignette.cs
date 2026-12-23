@@ -66,23 +66,40 @@ public sealed class VignetteFilter : Filter
         float a = (float)_a;
         _a = a > 0 ? Math.Min(a, (float)(Math.PI / 2)) : 0f;
         int w = In.Width, h = In.Height, n = _map.Length / (w * h);
+        double k = _a, max = _dmax;
+        bool inverse = _mode == 1;
         for (int y = 0; y < h; y++)
         {
             var row = _map.AsSpan(y * w * n, w * n);
-            double yy = FilterUtil.ToInt((y - _cy) * _yScale);
+            // rows and columns at the same distance on both sides of the centre are equal
+            int yy = Distance(y, _cy, _yScale), my = Mirror(_cy, y);
+            if (my >= 0 && my < y && Distance(my, _cy, _yScale) == -yy)
+            {
+                _map.AsSpan(my * w * n, w * n).CopyTo(row);
+                continue;
+            }
             for (int x = 0; x < w; x++)
             {
-                double xx = FilterUtil.ToInt((x - _cx) * _xScale), d = Math.Sqrt(xx * xx + yy * yy) / _dmax, v = 0;
-                if (!(d > 1))
+                int xx = Distance(x, _cx, _xScale), mx = Mirror(_cx, x);
+                float gain;
+                if (mx >= 0 && mx < x && Distance(mx, _cx, _xScale) == -xx) gain = row[mx * n];
+                else
                 {
-                    double c = Math.Cos(_a * d);
-                    v = c * c * (c * c);
+                    double d = Math.Sqrt((double)xx * xx + (double)yy * yy) / max, v = 0;
+                    if (!(d > 1))
+                    {
+                        double c = Math.Cos(k * d);
+                        v = c * c * (c * c);
+                    }
+                    if (inverse) v = v > 1.0 / 256 ? 1.0 / v : 256;
+                    gain = (float)v;
                 }
-                if (_mode == 1) v = v > 1.0 / 256 ? 1.0 / v : 256;
-                if (n == 1) row[x] = (float)v;
-                else row.Slice(x * n, n).Fill((float)v);
+                for (int i = 0; i < n; i++) row[x * n + i] = gain;
             }
         }
+
+        static int Distance(int x, double centre, float scale) => FilterUtil.ToInt((x - centre) * scale);
+        static int Mirror(double centre, int x) => FilterUtil.ToInt(2 * centre) - x;
         if (_chroma.Length == 0) return;
         int hs = In.Desc.Log2ChromaW, vs = In.Desc.Log2ChromaH, cw = MathUtil.CeilRShift(w, hs);
         for (int y = 0; y * cw < _chroma.Length; y++)

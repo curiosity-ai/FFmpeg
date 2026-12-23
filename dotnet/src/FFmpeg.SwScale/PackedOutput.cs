@@ -740,7 +740,24 @@ internal sealed class PackedOutput
         var pg = dst.Data(0)[(y * dst.Stride(0))..];
         var pb = dst.Data(1)[(y * dst.Stride(1))..];
         var pr = dst.Data(2)[(y * dst.Stride(2))..];
-        for (int i = 0; i < w; i++)
+        int i = 0;
+        if (Avx2.IsSupported)
+        {
+            // the sums of C are 64 bits wide: values that saturate 32 bits saturate the result as well
+            var (vyo, vyc, rnd) = (Vector256.Create(c.YOffset), Vector256.Create(c.YCoeff), Vector256.Create((1 << 13) - (1 << 29)));
+            var (v2r, v2g, u2g, u2b) = (Vector256.Create(c.V2R), Vector256.Create(c.V2G), Vector256.Create(c.U2G), Vector256.Create(c.U2B));
+            for (; i <= w - 16; i += 16)
+            {
+                var y0 = (Vector256.Create(_y.AsSpan(i, 8)) - vyo) * vyc + rnd;
+                var y1 = (Vector256.Create(_y.AsSpan(i + 8, 8)) - vyo) * vyc + rnd;
+                var (u0, u1) = (Vector256.Create(_u.AsSpan(i, 8)), Vector256.Create(_u.AsSpan(i + 8, 8)));
+                var (v0, v1) = (Vector256.Create(_v.AsSpan(i, 8)), Vector256.Create(_v.AsSpan(i + 8, 8)));
+                Pack(y0, v0 * v2r, y1, v1 * v2r).CopyTo(pr.Slice(2 * i));
+                Pack(y0, v0 * v2g + u0 * u2g, y1, v1 * v2g + u1 * u2g).CopyTo(pg.Slice(2 * i));
+                Pack(y0, u0 * u2b, y1, u1 * u2b).CopyTo(pb.Slice(2 * i));
+            }
+        }
+        for (; i < w; i++)
         {
             int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
             Put16(pr, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2R)) >> 14) + (1 << 15)));
@@ -750,8 +767,24 @@ internal sealed class PackedOutput
         if (_alpha)
         {
             var pa = dst.Data(3)[(y * dst.Stride(3))..];
-            for (int i = 0; i < w; i++) Put16(pa, i, Math.Clamp(_a[i], 0, (1 << 30) - 1) >> 14);
+            i = 0;
+            if (Avx2.IsSupported)
+                for (; i <= w - 16; i += 16)
+                {
+                    var p = Avx2.PackUnsignedSaturate(Vector256.Max(Vector256.Create(_a.AsSpan(i, 8)), Vector256<int>.Zero) >> 14, Vector256.Max(Vector256.Create(_a.AsSpan(i + 8, 8)), Vector256<int>.Zero) >> 14);
+                    Order(p.AsInt64()).CopyTo(pa.Slice(2 * i));
+                }
+            for (; i < w; i++) Put16(pa, i, Math.Clamp(_a[i], 0, (1 << 30) - 1) >> 14);
         }
+
+        Vector256<byte> Order(Vector256<long> v)
+        {
+            var b = Avx2.Permute4x64(v, 0xD8).AsByte();
+            return _f.BE ? Avx2.Shuffle(b, Pixels.Swap16Mask256) : b;
+        }
+
+        Vector256<byte> Pack(Vector256<int> y0, Vector256<int> a, Vector256<int> y1, Vector256<int> b) =>
+            Order((Avx2.PackSignedSaturate(Vector256.AddSaturate(y0, a) >> 14, Vector256.AddSaturate(y1, b) >> 14) ^ Vector256.Create((short)-32768)).AsInt64());
     }
 
     private void WriteGbrpN(Frame dst, int y)
@@ -810,7 +843,14 @@ internal sealed class PackedOutput
         if (_alpha)
         {
             var pa = dst.Data(3)[(y * dst.Stride(3))..];
-            for (i = 0; i < w; i++)
+            i = 0;
+            if (Avx2.IsSupported)
+            {
+                var max = Vector256.Create((1 << 27) - 1);
+                for (; i <= w - 16; i += 16)
+                    Store(pa, i, Vector256.Clamp(Vector256.Create(_a.AsSpan(i, 8)), Vector256<int>.Zero, max) >> (sh - 3), Vector256.Clamp(Vector256.Create(_a.AsSpan(i + 8, 8)), Vector256<int>.Zero, max) >> (sh - 3));
+            }
+            for (; i < w; i++)
             {
                 int a = Math.Clamp(_a[i], 0, (1 << 27) - 1) >> (sh - 3);
                 if (depth == 8) pa[i] = (byte)a; else Put16(pa, i, a << msb);

@@ -473,14 +473,49 @@ internal sealed class Unscaled
         }
     }
 
+    private int[]? _wide;
+    private byte[]? _bytes;
+
+    private static void Widen(ReadOnlySpan<byte> s, Span<int> d)
+    {
+        for (; s.Length >= 16; s = s[16..], d = d[16..])
+        {
+            var (lo, hi) = Vector256.Widen(Vector256.WidenLower(Vector128.Create(s).ToVector256()).AsInt16());
+            lo.CopyTo(d);
+            hi.CopyTo(d[8..]);
+        }
+        for (int i = 0; i < s.Length; i++) d[i] = s[i];
+    }
+
     /// <summary>PUTRGB48/PUTBGR48: the 8-bit value is written to both bytes of each component.</summary>
     private void Lut48(ReadOnlySpan<byte> ys, ReadOnlySpan<byte> us, ReadOnlySpan<byte> vs, Span<byte> d, bool rgb)
     {
         var c = _coeffs!;
         ReadOnlySpan<uint> first = (rgb ? c.R : c.B).AsSpan(0, Yuv2Rgb.PlaneSize), green = c.G.AsSpan(0, Yuv2Rgb.PlaneSize),
             last = (rgb ? c.B : c.R).AsSpan(0, Yuv2Rgb.PlaneSize);
-        int x = 0;
-        for (int i = 0; i < us.Length; i++)
+        int x = 0, done = 0;
+        if (Avx2.IsSupported && ys.Length >= 32)
+        {
+            // 24-bit output with every byte doubled
+            int n = ys.Length, cn = us.Length;
+            _wide ??= new int[n + 2 * cn];
+            var bytes = (_bytes ??= new byte[3 * n + 16]).AsSpan();
+            Span<int> wy = _wide.AsSpan(0, n), wu = _wide.AsSpan(n, cn), wv = _wide.AsSpan(n + cn, cn);
+            Widen(ys, wy);
+            Widen(us, wu);
+            Widen(vs, wv);
+            done = Rgb8Kernel.Run(bytes, wy, wu, wv, default, c, n, 3, rgb ? 0 : 2, 1, rgb ? 2 : 0, -1);
+            x = 2 * done;
+            int k = 0;
+            for (; k <= 6 * done - 32; k += 32)
+            {
+                var b = Avx2.Permute4x64(Vector256.Create((ReadOnlySpan<byte>)bytes.Slice(k, 32)).AsInt64(), 0xD8).AsByte();
+                Avx2.UnpackLow(b, b).CopyTo(d.Slice(2 * k));
+                Avx2.UnpackHigh(b, b).CopyTo(d.Slice(2 * k + 32));
+            }
+            for (; k < 6 * done; k++) d[2 * k] = d[2 * k + 1] = bytes[k];
+        }
+        for (int i = done; i < us.Length; i++)
         {
             int u = us[i] + Yuv2Rgb.Headroom, v = vs[i] + Yuv2Rgb.Headroom;
             int o0 = rgb ? c.OffR[v] : c.OffB[u], o1 = c.OffGU[u] + c.OffGV[v], o2 = rgb ? c.OffB[u] : c.OffR[v];
