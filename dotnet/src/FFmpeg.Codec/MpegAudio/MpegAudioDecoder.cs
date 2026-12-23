@@ -8,12 +8,19 @@ internal sealed class MpegAudioDecoder : Decoder
 {
     private readonly MpaDecoder _s;
     private readonly bool _fixed;
+    private const int AhxSize = 1044;
+    private readonly byte[]? _ahx;
 
     /// <param name="fixedPoint">mp1, mp2, mp3 and mp3adu instead of the decoders that end in float: 16 bit output.</param>
     public MpegAudioDecoder(CodecParameters par, CodecOptions options, bool fixedPoint = false) : base(par, options)
     {
         _fixed = fixedPoint;
         _s = new MpaDecoder(fixedPoint) { Detect = Detect };
+        if (par.CodecId == CodecId.Ahx)
+        {
+            if (par.SampleRate <= 0) throw FFmpegException.InvalidData("Sample rate must be set for AHX");
+            _ahx = new byte[AhxSize + FFConst.InputPadding];
+        }
         _s.AduMode = par.CodecId == CodecId.Mp3adu;
         Par.SampleFormat = fixedPoint ? SampleFormat.S16P : SampleFormat.FltP;
     }
@@ -22,14 +29,22 @@ internal sealed class MpegAudioDecoder : Decoder
 
     protected override void Decode(Packet packet)
     {
-        int at = 0;
+        int at = 0, size = packet.Size;
         bool first = true;
-        while (at < packet.Size)
+        var data = packet.PaddedData;
+        if (_ahx is not null && size < AhxSize)
+        {   // the bitstream filter ahx_to_mp2
+            data[..size].CopyTo(_ahx);
+            _ahx.AsSpan(size).Clear();
+            data = _ahx;
+            size = AhxSize;
+        }
+        while (at < size)
         {
             var frame = NewFrame();
             try
             {
-                int used = _s.AduMode ? DecodeAdu(packet.PaddedData, packet.Size, frame) : DecodeOne(packet.PaddedData[at..], packet.Size - at, frame);
+                int used = _s.AduMode ? DecodeAdu(data, size, frame) : DecodeOne(data[at..], size - at, frame);
                 if (frame.SampleCount == 0) Recycle(frame);
                 else
                 {
@@ -84,7 +99,7 @@ internal sealed class MpegAudioDecoder : Decoder
 
     private void UpdateParameters()
     {
-        Par.SampleRate = _s.Hdr.SampleRate;
+        if (_ahx is null) Par.SampleRate = _s.Hdr.SampleRate;
         if (Par.ChannelLayout.Channels != _s.Hdr.Channels || Par.ChannelLayout.Mask == 0)
             Par.ChannelLayout = _s.Hdr.Channels == 1 ? ChannelLayout.Mono : ChannelLayout.Stereo;
         if (Par.BitRate == 0) Par.BitRate = _s.Hdr.BitRate;

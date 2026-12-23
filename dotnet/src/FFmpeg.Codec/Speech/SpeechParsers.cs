@@ -1,4 +1,4 @@
-// Port of libavcodec/sipr_parser.c, g723_1_parser.c, g729_parser.c, cook_parser.c, sbc_parser.c, tak_parser.c and dolby_e_parser.c (LGPL-2.1-or-later).
+// Port of libavcodec/sipr_parser.c, g723_1_parser.c, g729_parser.c, cook_parser.c, sbc_parser.c, tak_parser.c, dolby_e_parser.c, xma_parser.c and ahx_parser.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Speech;
@@ -21,6 +21,67 @@ namespace FFmpeg.Codec.Speech
             return consumed;
         }
         public override void Reset() => _combiner.Reset();
+    }
+
+    /// <summary>Finds the duration of XMA2 packets, blocks of 2048 bytes.</summary>
+    internal sealed class XmaParser : Parser
+    {
+        private int _skip;
+
+        public override bool IgnoresCompleteFrames => true;
+
+        public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
+        {
+            frame = input;
+            if (input.Length % 2048 != 0) return input.Length;
+            int duration = 0;
+            for (var b = input; !b.IsEmpty; b = b[2048..])
+            {
+                if (_skip == 0)
+                {
+                    duration += b[0] * 128;
+                    _skip = b[3] + 1;
+                }
+                _skip--;
+            }
+            Duration = duration;
+            IsKey = duration != 0;
+            return input.Length;
+        }
+
+        public override void Reset() => _skip = 0;
+    }
+
+    /// <summary>AHX frames end where the four bytes that the first one starts with come again.</summary>
+    internal sealed class AhxParser : Parser
+    {
+        private readonly FrameCombiner _combiner = new();
+        private uint _header, _state = uint.MaxValue;
+        private int _size;
+
+        public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
+        {
+            int next = input.IsEmpty ? 0 : int.MaxValue;
+            for (int i = 0; i < input.Length; i++)
+            {
+                _state = _state << 8 | input[i];
+                _size++;
+                if (_size == 4 && _header == 0) _header = _state;
+                if (_size <= 4 || _state != _header) continue;
+                next = i - 3;
+                _size = 0;
+                break;
+            }
+            frame = _combiner.Combine(input, next, out int consumed);
+            if (!frame.IsEmpty) Duration = 1152;
+            return consumed;
+        }
+
+        public override void Reset()
+        {
+            _combiner.Reset();
+            (_header, _state, _size) = (0, uint.MaxValue, 0);
+        }
     }
 
     internal sealed class G7231Parser : Parser
@@ -282,6 +343,8 @@ namespace FFmpeg.Codec
 
         static partial void ParseMiscAudio()
         {
+            ParserRegistry.Add(CodecId.Xma2, static () => new XmaParser());
+            ParserRegistry.Add(CodecId.Ahx, static () => new AhxParser());
             ParserRegistry.Add(CodecId.Cook, static () => new CookParser());
             ParserRegistry.Add(CodecId.Sbc, static () => new SbcParser());
             ParserRegistry.Add(CodecId.Tak, static () => new TakParser());
