@@ -47,6 +47,15 @@ internal static partial class Lib
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int PopCount(uint v) => BitOperations.PopCount(v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int MidPred(int a, int b, int c) => MathUtil.MidPred(a, b, c);
 
+    /// <summary>av_image_check_size.</summary>
+    public static int AvImageCheckSize(uint w, uint h, int logOffset, AvCtx ctx) => (int)w <= 0 || (int)h <= 0 || (long)(w + 128) * (h + 128) >= int.MaxValue / 8 ? ErrInval : 0;
+    /// <summary>fill_rectangle; strides are in elements.</summary>
+    public static void FillRectangle<T>(HPtr<T> p, int w, int h, int stride, uint val, int size) where T : struct, System.Numerics.INumberBase<T>
+    {
+        var v = T.CreateTruncating(val);
+        for (int y = 0; y < h; y++, p += stride) p.Span(w).Fill(v);
+    }
+
     /// <summary>median4: mean of the two middle values.</summary>
     public static int Median4(int a, int b, int c, int d) => a < b ? c < d ? (Math.Min(b, d) + Math.Max(a, c)) / 2 : (Math.Min(b, c) + Math.Max(a, d)) / 2
         : c < d ? (Math.Min(a, d) + Math.Max(b, c)) / 2 : (Math.Min(a, c) + Math.Max(b, d)) / 2;

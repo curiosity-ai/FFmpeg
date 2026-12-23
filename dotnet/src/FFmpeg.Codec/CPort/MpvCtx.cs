@@ -102,7 +102,7 @@ internal sealed class MpvCtx
     /// <summary>ac_val holds 16 values per block.</summary>
     public HPtr<short> DcVal, AcVal;
     public int[] MbIndex2xy = [];
-    public int YDcScale, AcPred, PictType;
+    public int YDcScale, AcPred, PictType, Qscale, ResyncMbX, ResyncMbY;
     /// <summary>mv[dir][block][xy].</summary>
     public readonly int[] Mv = new int[16];
     public int MbX, MbY, MbIntra, MbSkipped;
