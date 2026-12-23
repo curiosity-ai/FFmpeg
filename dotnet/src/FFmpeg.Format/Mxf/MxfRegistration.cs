@@ -1,3 +1,4 @@
+using FFmpeg.Codec;
 using FFmpeg.Format.Mxf;
 namespace FFmpeg.Format;
 
@@ -7,5 +8,7 @@ internal static partial class Registration
     {
         FormatRegistry.Add(new DemuxerInfo("mxf", "", MxfDemuxer.Probe, static () => new MxfDemuxer()));
         MxfMuxer.Register();
+        FormatRegistry.Add(new DemuxerInfo("gxf", "", GxfDemuxer.Probe, static () => new GxfDemuxer()));
+        FormatRegistry.Add(new MuxerInfo("gxf", "gxf", CodecId.Mpeg2video, CodecId.Pcm_s16le, static () => new GxfMuxer()));
     }
 }

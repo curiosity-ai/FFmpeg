@@ -9,6 +9,14 @@ internal static partial class SmpteTimecode
     [GeneratedRegex(@"^\s*([+-]?\d+):\s*([+-]?\d+):\s*([+-]?\d+)(.)\s*([+-]?\d+)", RegexOptions.Singleline)]
     private static partial Regex Syntax();
 
+    /// <summary>The fields of hh:mm:ss[:;.]ff.</summary>
+    public static (int H, int M, int S, char Separator, int F)? Split(string text)
+    {
+        var m = Syntax().Match(text);
+        return m.Success && int.TryParse(m.Groups[1].Value, out int h) && int.TryParse(m.Groups[2].Value, out int min) && int.TryParse(m.Groups[3].Value, out int s) &&
+            int.TryParse(m.Groups[5].Value, out int f) ? (h, min, s, m.Groups[4].Value[0], f) : null;
+    }
+
     /// <summary>av_timecode_init_from_string, or av_timecode_init without a text.</summary>
     public static (int Start, int Fps, bool Drop) Create(Rational rate, string? text)
     {
