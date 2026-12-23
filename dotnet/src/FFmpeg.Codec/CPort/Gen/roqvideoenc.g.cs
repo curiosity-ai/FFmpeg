@@ -84,17 +84,6 @@ public partial class RoqEnc : Dsp
         return x * x;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int eval_sse(PU8 a, PU8 b, int count)
-    {
-        int diff = 0;
-        while (count-- != 0)
-        {
-            diff += square(b.Get() - a.Get());
-        }
-        return diff;
-    }
-
     /// <summary>just for motion estimation).</summary>
     public int block_sse(SPtr<PU8> buf1, SPtr<PU8> buf2, int x1, int y1, int x2, int y2, PS32 stride1, PS32 stride2, int size)
     {
@@ -147,7 +136,7 @@ public partial class RoqEnc : Dsp
         public SPtr<motion_vect> last_motion8;
         public uint framesSinceKeyframe;
         public AVFrame frame_to_enc;
-        public SPtr<PU8> out_buf = SPtr<PU8>.New(1);
+        public SPtr<PU8> out_buf = new(new PU8[1]);
         public RoqTempData tmp_data = new();
         public SPtr<roq_cell> results4 = SPtr<roq_cell>.New(1024);
         public PS32 tmp_codebook_buf = PS32.New(6144);
@@ -218,22 +207,6 @@ public partial class RoqEnc : Dsp
         public PS32 cbEntry = PS32.New(1);
         public void CopyFrom(SubcelEvaluation o) { eval_dist.CopyFrom(o.eval_dist); best_bit_use = o.best_bit_use; best_coding = o.best_coding; subCels.CopyFrom(o.subCels); motion.CopyFrom(o.motion); cbEntry.V = o.cbEntry.V; }
         public void Clear() { eval_dist.Clear(4); best_bit_use = 0; best_coding = 0; subCels.Clear(4); motion.Clear(); cbEntry.V = 0; }
-    }
-
-    /// <summary>@return distortion between two macroblocks</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int squared_diff_macroblock(PU8 a, PU8 b, int size)
-    {
-        int cp = 0;
-        int sdiff = 0;
-        for (cp = 0; cp < 3; cp++)
-        {
-            int bias = cp != 0 ? CHROMA_BIAS : 4;
-            sdiff += bias * eval_sse(a, b, size * size);
-            a += size * size;
-            b += size * size;
-        }
-        return sdiff;
     }
 
     /// <summary>Initialize cel evaluators and set their source coordinates</summary>

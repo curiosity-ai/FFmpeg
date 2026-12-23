@@ -16,7 +16,6 @@ public partial class Mvc : Dsp
     public const int AV_PIX_FMT_BGRA = 28;
     public const int AV_PIX_FMT_RGB555LE = 39;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    private PU16 decode_mvc1_v = PU16.New(8);
     private PU32 decode_mvc2_color = PU32.New(128);
     private PU32 decode_mvc2_v = PU32.New(8);
     private GetByteContext mvc_decode_frame_gb = new GetByteContext();
@@ -48,111 +47,6 @@ public partial class Mvc : Dsp
         public int vflip;
         public void CopyFrom(MvcContext o) { vflip = o.vflip; }
         public void Clear() { vflip = 0; }
-    }
-
-    public int decode_mvc1(AVCodecContext avctx, GetByteContext gb, PU8 dst_start, int width, int height, int linesize)
-    {
-        PU8 dst = default;
-        PU16 v = decode_mvc1_v;
-        int mask = 0;
-        int x = 0;
-        int y = 0;
-        int i = 0;
-        for (y = 0; y < height; y += 4)
-        {
-            for (x = 0; x < width; x += 4)
-            {
-                if (bytestream2_get_bytes_left(gb) < 6)
-                {
-                    return 0;
-                }
-                mask = (int)bytestream2_get_be16u(gb);
-                v.V = (ushort)bytestream2_get_be16u(gb);
-                v[1] = (ushort)bytestream2_get_be16u(gb);
-                if ((v.V & 0x8000) != 0)
-                {
-                    if (bytestream2_get_bytes_left(gb) < 12)
-                    {
-                        return AVERROR_INVALIDDATA;
-                    }
-                    for (i = 2; i < 8; i++)
-                    {
-                        v[i] = (ushort)bytestream2_get_be16u(gb);
-                    }
-                }
-                else
-                {
-                    v[2] = v[4] = v[6] = v.V;
-                    v[3] = v[5] = v[7] = v[1];
-                }
-                dst = dst_start + ((y + 0) * linesize + x * 2);
-                i = (mask & 1) != 0 ? 0 : 1;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 2) != 0 ? 0 : 1;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 4) != 0 ? 2 : 3;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 8) != 0 ? 2 : 3;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                dst = dst_start + ((y + 1) * linesize + x * 2);
-                i = (mask & 16) != 0 ? 0 : 1;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 32) != 0 ? 0 : 1;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 64) != 0 ? 2 : 3;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 128) != 0 ? 2 : 3;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                dst = dst_start + ((y + 2) * linesize + x * 2);
-                i = (mask & 256) != 0 ? 4 : 5;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 512) != 0 ? 4 : 5;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 1024) != 0 ? 6 : 7;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 2048) != 0 ? 6 : 7;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                dst = dst_start + ((y + 3) * linesize + x * 2);
-                i = (mask & 4096) != 0 ? 4 : 5;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 8192) != 0 ? 4 : 5;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 16384) != 0 ? 6 : 7;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-                i = (mask & 32768) != 0 ? 6 : 7;
-                AV_WN16A(dst, (ushort)(v[i] & 32767));
-                dst += 2;
-            }
-        }
-        return 0;
-    }
-
-    public void set_4x4_block(PU8 dst, int linesize, uint pixel)
-    {
-        int i = 0;
-        int j = 0;
-        for (j = 0; j < 4; j++)
-        {
-            for (i = 0; i < 4; i++)
-            {
-                AV_WN32A(dst + (j * linesize + i * 4), pixel);
-            }
-        }
     }
 
     public int decode_mvc2(AVCodecContext avctx, GetByteContext gb, PU8 dst_start, int width, int height, int linesize, int vflip)
@@ -250,42 +144,7 @@ public partial class Mvc : Dsp
                         v.V = v[2] = v[4] = v[6] = color[p0 & 0x7F];
                         v[1] = v[3] = v[5] = v[7] = color[p1 & 0x7F];
                         mask = (int)bytestream2_get_le16u(gb);
-                        dst = dst_start + ((y + 0) * linesize + x * 4);
-                        AV_WN32A(dst, (mask & 1) != 0 ? v[1] : v.V);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 2) != 0 ? v[1] : v.V);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 4) != 0 ? v[3] : v[2]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 8) != 0 ? v[3] : v[2]);
-                        dst += 4;
-                        dst = dst_start + ((y + 1) * linesize + x * 4);
-                        AV_WN32A(dst, (mask & 16) != 0 ? v[1] : v.V);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 32) != 0 ? v[1] : v.V);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 64) != 0 ? v[3] : v[2]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 128) != 0 ? v[3] : v[2]);
-                        dst += 4;
-                        dst = dst_start + ((y + 2) * linesize + x * 4);
-                        AV_WN32A(dst, (mask & 256) != 0 ? v[5] : v[4]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 512) != 0 ? v[5] : v[4]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 1024) != 0 ? v[7] : v[6]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 2048) != 0 ? v[7] : v[6]);
-                        dst += 4;
-                        dst = dst_start + ((y + 3) * linesize + x * 4);
-                        AV_WN32A(dst, (mask & 4096) != 0 ? v[5] : v[4]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 8192) != 0 ? v[5] : v[4]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 16384) != 0 ? v[7] : v[6]);
-                        dst += 4;
-                        AV_WN32A(dst, (mask & 32768) != 0 ? v[7] : v[6]);
-                        dst += 4;
+                        mvc2_block(dst_start + (y * linesize + x * 4), linesize, v, mask);
                     }
                 }
                 else
@@ -301,42 +160,7 @@ public partial class Mvc : Dsp
                         v[i] = color[(int)(bytestream2_get_byteu(gb) & 127u)];
                     }
                     mask = (int)bytestream2_get_le16u(gb);
-                    dst = dst_start + ((y + 0) * linesize + x * 4);
-                    AV_WN32A(dst, (mask & 1) != 0 ? v[1] : v.V);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 2) != 0 ? v[1] : v.V);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 4) != 0 ? v[3] : v[2]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 8) != 0 ? v[3] : v[2]);
-                    dst += 4;
-                    dst = dst_start + ((y + 1) * linesize + x * 4);
-                    AV_WN32A(dst, (mask & 16) != 0 ? v[1] : v.V);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 32) != 0 ? v[1] : v.V);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 64) != 0 ? v[3] : v[2]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 128) != 0 ? v[3] : v[2]);
-                    dst += 4;
-                    dst = dst_start + ((y + 2) * linesize + x * 4);
-                    AV_WN32A(dst, (mask & 256) != 0 ? v[5] : v[4]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 512) != 0 ? v[5] : v[4]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 1024) != 0 ? v[7] : v[6]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 2048) != 0 ? v[7] : v[6]);
-                    dst += 4;
-                    dst = dst_start + ((y + 3) * linesize + x * 4);
-                    AV_WN32A(dst, (mask & 4096) != 0 ? v[5] : v[4]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 8192) != 0 ? v[5] : v[4]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 16384) != 0 ? v[7] : v[6]);
-                    dst += 4;
-                    AV_WN32A(dst, (mask & 32768) != 0 ? v[7] : v[6]);
-                    dst += 4;
+                    mvc2_block(dst_start + (y * linesize + x * 4), linesize, v, mask);
                 }
             }
             x += 4;

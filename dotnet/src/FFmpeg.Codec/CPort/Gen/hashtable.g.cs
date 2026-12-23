@@ -50,9 +50,9 @@ public partial class Dsp
         public ulong nb_entries;
         public PU32 crc;
         public PU8 table;
-        public PU8 swapbuf = PU8.New(0);
+        public PU8 swapbuf = PU8.New(64);
         public void CopyFrom(FFHashtableContext o) { key_size = o.key_size; val_size = o.val_size; entry_size = o.entry_size; max_entries = o.max_entries; nb_entries = o.nb_entries; crc = o.crc; table = o.table; swapbuf.CopyFrom(o.swapbuf); }
-        public void Clear() { key_size = 0; val_size = 0; entry_size = 0; max_entries = 0; nb_entries = 0; crc = default; table = default; swapbuf.Clear(0); }
+        public void Clear() { key_size = 0; val_size = 0; entry_size = 0; max_entries = 0; nb_entries = 0; crc = default; table = default; swapbuf.Clear(64); }
     }
 
     public void ff_hashtable_freep(ref FFHashtableContext ctx)

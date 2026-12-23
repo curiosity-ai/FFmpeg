@@ -70,16 +70,16 @@ public abstract partial class CLib
 {
     // ---- get_bits.h ----
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Cache(GetBitContext g)
+    protected static ulong Cache(GetBitContext g)
     {
         int p = g.buffer.O + (g.index >> 3); var a = g.buffer.A;
-        return ((uint)(p + 8) <= (uint)a.Length && p >= 0 ? BinaryPrimitives.ReadUInt64BigEndian(a.AsSpan(p, 8)) : CacheSlow(a, p, true)) << (g.index & 7);
+        return ((uint)(p + 8) <= (uint)a.Length && p >= 0 ? BinaryPrimitives.ReadUInt64BigEndian(new ReadOnlySpan<byte>(a, p, 8)) : CacheSlow(a, p, true)) << (g.index & 7);
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong CacheLE(GetBitContext g)
     {
         int p = g.buffer.O + (g.index >> 3); var a = g.buffer.A;
-        return ((uint)(p + 8) <= (uint)a.Length && p >= 0 ? BinaryPrimitives.ReadUInt64LittleEndian(a.AsSpan(p, 8)) : CacheSlow(a, p, false)) >> (g.index & 7);
+        return ((uint)(p + 8) <= (uint)a.Length && p >= 0 ? BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(a, p, 8)) : CacheSlow(a, p, false)) >> (g.index & 7);
     }
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static ulong CacheSlow(byte[] a, int p, bool be)
@@ -143,7 +143,9 @@ public abstract partial class CLib
     public static int decode210(GetBitContext g) => get_bits1(g) != 0 ? 0 : 2 - (int)get_bits1(g);
     public static int get_unary(GetBitContext g, int stop, int len)
     {
-        int i;
+        ulong c = Cache(g);
+        int i = System.Numerics.BitOperations.LeadingZeroCount(stop != 0 ? c : ~c);
+        if (i < 57) { i = Math.Min(i, len); Advance(g, i < len ? i + 1 : i); return i; }
         for (i = 0; i < len && get_bits1(g) != stop; i++) { }
         return i;
     }

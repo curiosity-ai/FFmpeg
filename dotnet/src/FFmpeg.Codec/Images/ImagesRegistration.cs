@@ -7,7 +7,7 @@ internal static partial class Registration
 {
     static partial void RegisterImages()
     {
-        CodecRegistry.Add(new DecoderInfo("png", CodecId.Png, static (p, o) => new PngDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("png", CodecId.Png, static (p, o) => new PngDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("apng", CodecId.Apng, static (p, o) => new PngDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("bmp", CodecId.Bmp, static (p, o) => new BmpDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("targa", CodecId.Targa, static (p, o) => new TargaDecoder(p, o)));
@@ -15,7 +15,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("gif", CodecId.Gif, static (p, o) => new GifDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("webp", CodecId.Webp, static (p, o) => new WebpDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("webp_anim", CodecId.Webp_anim, static (p, o) => new WebpAnimDecoder(p, o)));
-        CodecRegistry.Add(new DecoderInfo("tiff", CodecId.Tiff, static (p, o) => new TiffDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("tiff", CodecId.Tiff, static (p, o) => new TiffDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new EncoderInfo("png", CodecId.Png, static (p, t, o) => new PngEncoder(p, t, o), PngEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("bmp", CodecId.Bmp, static (p, t, o) => new BmpEncoder(p, t, o), BmpEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("targa", CodecId.Targa, static (p, t, o) => new TargaEncoder(p, t, o), TargaEncoder.Formats));

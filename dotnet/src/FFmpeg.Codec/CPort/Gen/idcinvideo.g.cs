@@ -130,45 +130,6 @@ public partial class Idcin : Dsp
         return 0;
     }
 
-    public int idcin_decode_vlcs(IdcinContext s, AVFrame frame)
-    {
-        SPtr<hnode> hnodes = default;
-        long x = 0;
-        long y = 0;
-        int prev = 0;
-        byte v = 0;
-        int bit_pos = 0;
-        int node_num = 0;
-        int dat_pos = 0;
-        prev = bit_pos = dat_pos = 0;
-        for (y = 0L; y < frame.linesize.V * s.avctx.height; y += frame.linesize.V)
-        {
-            for (x = y; x < y + s.avctx.width; x++)
-            {
-                node_num = s.num_huff_nodes[prev];
-                hnodes = s.huff_nodes + prev * 512;
-                while (node_num >= HUF_TOKENS)
-                {
-                    if (bit_pos == 0)
-                    {
-                        if (dat_pos >= s.size)
-                        {
-                            return -1;
-                        }
-                        bit_pos = 8;
-                        v = s.buf[dat_pos++];
-                    }
-                    node_num = hnodes[node_num].children[v & 0x01];
-                    v = (byte)(v >> 1);
-                    bit_pos--;
-                }
-                frame.data.V[(int)x] = (byte)node_num;
-                prev = node_num;
-            }
-        }
-        return 0;
-    }
-
     public int idcin_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
         PU8 buf = avpkt.data;

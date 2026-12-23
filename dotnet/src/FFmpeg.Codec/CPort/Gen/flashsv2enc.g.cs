@@ -209,7 +209,7 @@ public partial class FlashSv2Enc : Dsp
         memcpy(s.key_frame, s.current_frame, (int)(ulong)s.frame_size);
         for (i = 0; i < s.rows * s.cols; i++)
         {
-            s.key_blocks[i].enc += (int)(s.keybuffer - s.encbuffer);
+            s.key_blocks[i].enc = s.keybuffer + (int)(s.key_blocks[i].enc - s.encbuffer);
             s.key_blocks[i].sl_begin = default;
             s.key_blocks[i].sl_end = default;
             s.key_blocks[i].data = default;

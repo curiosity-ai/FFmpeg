@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Util;
 
@@ -22,6 +23,24 @@ public sealed class RefBuffer
     public bool IsWritable => Volatile.Read(ref _refs) == 1;
 
     public static RefBuffer Rent(int length) => new(ArrayPool<byte>.Shared.Rent(Math.Max(length, 1)), length, true);
+    /// <summary>
+    /// Rent for the planes of pictures, like the pools of C with av_buffer_allocz: zero the first time an array is used, whatever was in
+    /// it later. New arrays of the shared pool are uninitialized memory, which damaged pictures would show.
+    /// </summary>
+    public static RefBuffer RentPlane(int length)
+    {
+        var b = Rent(length);
+        if (!s_initialized.TryGetValue(b.Array, out _))
+        {
+            b.Array.AsSpan().Clear();
+            s_initialized.AddOrUpdate(b.Array, s_initialized);
+        }
+        return b;
+    }
+
+    /// <summary>The arrays that have been handed out as planes; does not keep them alive.</summary>
+    private static readonly ConditionalWeakTable<byte[], object> s_initialized = [];
+
     /// <summary>
     /// Rent that takes a dead object, if there is one, instead of creating a new one. <paramref name="dead"/> must be a buffer whose last
     /// reference the caller has released (<see cref="ReleaseLast"/>) and that nobody else can still see; it is cleared.

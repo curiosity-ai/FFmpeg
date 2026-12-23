@@ -185,6 +185,7 @@ internal sealed partial class Vp9Decoder
             var bands = tx == 0 ? Bands4 : Bands8;
             var coef = _coef[plane];
             var eobs = _eob[plane];
+            int at = _coefBase[plane];
             if (step > 1)
             {
                 Merge(l, endY, step);
@@ -196,13 +197,13 @@ internal sealed partial class Vp9Decoder
                 for (int x = 0; x < endX; x += step, n += step * step)
                 {
                     if (perBlock) type = Vp9Tables.IntraTxfmType[_mode[n & 3]];
-                    var block = coef.AsSpan(16 * n, 16 * step * step);
+                    var block = coef.AsSpan(at + 16 * n, 16 * step * step);
                     int e = tx == 3
                         ? DecodeBlockCoeffs<P, Tx32>(ref c, block, set, a[x] + l[y], Vp9Tables.Scans[scanSet + type], Vp9Tables.ScansNb[scanSet + type], bands, dc, ac)
                         : DecodeBlockCoeffs<P, TxNormal>(ref c, block, set, a[x] + l[y], Vp9Tables.Scans[scanSet + type], Vp9Tables.ScansNb[scanSet + type], bands, dc, ac);
                     a[x] = l[y] = (byte)(e != 0 ? 1 : 0);
                     any |= e != 0;
-                    eobs[n] = (ushort)e;
+                    eobs[(at >> 4) + n] = (ushort)e;
                 }
             if (step > 1)
             {

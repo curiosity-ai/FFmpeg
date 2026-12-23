@@ -33,9 +33,13 @@ internal sealed partial class HevcSlice
         return far ? (byte)1 : (byte)0;
     }
 
+    /// <summary>The tiles left of and above this one may not have been decoded yet.</summary>
+    public bool ParallelTiles;
+
     private bool Filterable(int pos, int ctbMask, int sliceFlag, int tileFlag)
     {
         if (pos <= 0 || (pos & 7) != 0) return false;
+        if (ParallelTiles && (pos & ctbMask) == 0 && (_boundaryFlags & tileFlag) != 0) return false;
         return (pos & ctbMask) != 0 ||
             !((!Sh.LoopFilterAcrossSlices && (_boundaryFlags & sliceFlag) != 0) || (!Pps.LoopFilterAcrossTiles && (_boundaryFlags & tileFlag) != 0));
     }
@@ -102,6 +106,26 @@ internal sealed partial class HevcSlice
                 int a = row + ((x0 + i * 4) >> log2Pu), b = row + ((x0 + i * 4 - 1) >> log2Pu);
                 vbs[pos + j * bsw + i] = info[a] == info[b] && mv[a] == mv[b] ? (byte)0 : Strength(rpl, mv[a], info[a], mv[b], info[b], rpl);
             }
+        }
+    }
+
+    /// <summary>
+    /// Tiles decoded in parallel cannot look at the blocks of the tiles left and above. This adds the strengths of the edges between
+    /// tiles, which depend only on the position, not on the transform block sizes.
+    /// </summary>
+    public void TileEdgeStrengths()
+    {
+        var (pps, sps) = (Pps, Sps);
+        if (Sh.DisableDeblocking || !pps.LoopFilterAcrossTiles) return;
+        int size = 1 << sps.Log2CtbSize, w = sps.CtbWidth, bsw = Pic.BsWidth;
+        for (int rs = 0; rs < sps.CtbCount; rs++)
+        {
+            int xc = rs % w, yc = rs / w, x = xc << sps.Log2CtbSize, y = yc << sps.Log2CtbSize, tile = pps.TileId[pps.CtbAddrRsToTs[rs]];
+            int pos = (y >> 2) * bsw + (x >> 2);
+            if (yc > 0 && pps.TileId[pps.CtbAddrRsToTs[rs - w]] != tile)
+                EdgeStrengths(Pic.HorizontalBs, pos, 1, Math.Min(size, sps.Width - x) >> 2, x, y, false, Rpl);
+            if (xc > 0 && pps.TileId[pps.CtbAddrRsToTs[rs - 1]] != tile)
+                EdgeStrengths(Pic.VerticalBs, pos, bsw, Math.Min(size, sps.Height - y) >> 2, x, y, true, Rpl);
         }
     }
 
@@ -346,7 +370,11 @@ internal sealed partial class HevcSlice
         var sps = Sps;
         bool xEnd = x >= sps.Width - size, yEnd = y >= sps.Height - size;
         DeblockCtb(x, y);
-        if (!sps.SaoEnabled) return;
+        if (!sps.SaoEnabled)
+        {
+            if (xEnd) Report(yEnd ? sps.Height : y + size - 4);
+            return;
+        }
         // horizontal chroma edges in the last columns are filtered with the next CTB
         int xSao = x - (size == 16 && sps.HShift != 0 ? 2 * size : size);
         if (y != 0 && xSao >= 0) SaoCtb(xSao, y - size);
@@ -355,7 +383,11 @@ internal sealed partial class HevcSlice
             for (int x0 = Math.Max(xSao + size, 0); x0 <= x; x0 += size) SaoCtb(x0, y - size);
         if (xEnd && yEnd)
             for (int x0 = Math.Max(xSao + size, 0); x0 <= x; x0 += size) SaoCtb(x0, y);
+        if (xEnd) Report(yEnd ? sps.Height : y);
     }
+
+    /// <summary>The first <paramref name="rows"/> lines are final and may be used by other pictures.</summary>
+    private void Report(int rows) => Cur.Progress.Report(Math.Min(rows, ReportLimit));
 
     /// <summary>ff_hevc_hls_filters: called after every CTB, filters the one up and left of it.</summary>
     private void HlsFilters(int x, int y, int size)

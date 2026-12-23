@@ -73,6 +73,7 @@ public sealed class AviMuxer : Muxer
         RiffWriter.EndTag(IO, t.IndxStart);
     }
 
+
     public override void WriteHeader()
     {
         var pb = IO;

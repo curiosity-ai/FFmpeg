@@ -168,6 +168,17 @@ internal static class ImageProbes
     public static int Qoi(ReadOnlySpan<byte> d) =>
         d.StartsWith("qoif"u8) && BE32(d, 4) != 0 && BE32(d, 8) != 0 && B(d, 12) is 3 or 4 && B(d, 13) <= 1 ? Max - 1 : 0;
 
+    public static int Cri(ReadOnlySpan<byte> d) => d.StartsWith("\x01\0\0\0\x04\0\0\0DVCC"u8) ? Max - 1 : 0;
+
+    public static int Vbn(ReadOnlySpan<byte> d) => d.StartsWith((ReadOnlySpan<byte>)[0x1E, 0xF1, 0x0D, 0x90, 3, 0, 0, 0, 4, 0, 0, 0]) ? Max - 1 : 0;
+
+    public static int Gem(ReadOnlySpan<byte> d)
+    {
+        if (BE16(d, 0) is < 1 or > 3 || BE16(d, 2) is < 8 or > 779 || BE16(d, 4) is 0 or > 32 || BE16(d, 6) is 0 or > 8 || BE16(d, 8) == 0 || BE16(d, 10) == 0 || BE16(d, 12) == 0 || BE16(d, 14) == 0) return 0;
+        var id = d.Length >= 20 ? d.Slice(16, 4) : default;
+        return id.SequenceEqual("STTT"u8) || id.SequenceEqual("TIMG"u8) || id.SequenceEqual("XIMG"u8) ? Ext + 1 : Ext / 4;
+    }
+
     public static int Qdraw(ReadOnlySpan<byte> d)
     {
         const ulong sig = 0x001102ff0c00;

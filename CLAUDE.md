@@ -32,6 +32,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
 4. **No per-frame/per-block garbage.** Hot paths allocate nothing. Frames/packets come from pools; scratch buffers are
    fields or `ArrayPool`; small temporaries are `stackalloc`.
 5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or GPL if the C file is).
+6. Machine-translated code (`dotnet/tools/c2cs`, output in `CPort/Gen/*.g.cs`) is fine for now (user decision); refactoring it to idiomatic
+   C# comes later. Rules 1-4 apply to it as well.
 
 ## Layout
 

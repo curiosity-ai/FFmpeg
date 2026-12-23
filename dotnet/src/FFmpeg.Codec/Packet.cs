@@ -271,6 +271,18 @@ public sealed class CodecParameters
 
     public List<SideData> SideData = [];
 
+    /// <summary>Copies every field without allocating; the side data list is shared.</summary>
+    internal void CopyFrom(CodecParameters s)
+    {
+        (CodecType, CodecId, CodecTag, ExtraData, BitRate) = (s.CodecType, s.CodecId, s.CodecTag, s.ExtraData, s.BitRate);
+        (BitsPerCodedSample, BitsPerRawSample, Profile, Level) = (s.BitsPerCodedSample, s.BitsPerRawSample, s.Profile, s.Level);
+        (PixelFormat, Width, Height, SampleAspectRatio, FrameRate) = (s.PixelFormat, s.Width, s.Height, s.SampleAspectRatio, s.FrameRate);
+        (FieldOrder, ColorRange, ColorPrimaries, ColorTransfer, ColorSpace) = (s.FieldOrder, s.ColorRange, s.ColorPrimaries, s.ColorTransfer, s.ColorSpace);
+        (ChromaLocation, VideoDelay, SampleFormat, ChannelLayout, SampleRate) = (s.ChromaLocation, s.VideoDelay, s.SampleFormat, s.ChannelLayout, s.SampleRate);
+        (BlockAlign, FrameSize, InitialPadding, TrailingPadding, SeekPreroll) = (s.BlockAlign, s.FrameSize, s.InitialPadding, s.TrailingPadding, s.SeekPreroll);
+        (AudioServiceType, SideData) = (s.AudioServiceType, s.SideData);
+    }
+
     public CodecParameters Clone()
     {
         var c = (CodecParameters)MemberwiseClone();

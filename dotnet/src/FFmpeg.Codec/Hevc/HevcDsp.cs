@@ -8,6 +8,8 @@ namespace FFmpeg.Codec.Hevc;
 /// <summary>Bit depth dependent functions. All plane offsets and strides are in bytes.</summary>
 internal abstract partial class HevcDsp
 {
+    public static bool Supports(int depth) => depth is 8 or 9 or 10 or 12;
+
     public static HevcDsp? Create(int depth) => depth switch
     {
         8 => new HevcDsp<Px8>(),

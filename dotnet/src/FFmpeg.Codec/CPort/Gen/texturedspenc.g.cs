@@ -587,7 +587,48 @@ public partial class Dsp
 
     public int ff_texturedsp_exec_compress_threads(AVCodecContext avctx, TextureDSPThreadContext ctx)
     {
-        return avctx.execute2(avctx, exec_func, ctx, default, ctx.slice_count);
+        return avctx.execute2(avctx, exec_func_texturedspenc, ctx, default, ctx.slice_count);
+    }
+
+    public int exec_func_texturedspenc(AVCodecContext avctx, object arg, int slice, int thread_nb)
+    {
+        TextureDSPThreadContext ctx = As<TextureDSPThreadContext>(arg);
+        PU8 d = ctx.tex_data.@out;
+        long stride = ctx.stride;
+        int raw_ratio = ctx.raw_ratio;
+        int tex_ratio = ctx.tex_ratio;
+        int full_w_blocks = ctx.width / 4;
+        int full_h_blocks = ctx.height / 4;
+        int w_block = (ctx.width + 4 - 1 & ~3) / 4;
+        int h_block = (ctx.height + 4 - 1 & ~3) / 4;
+        int x = 0;
+        int y = 0;
+        int start_slice = 0;
+        int end_slice = 0;
+        int base_blocks_per_slice = h_block / ctx.slice_count;
+        int remainder_blocks = h_block % ctx.slice_count;
+        start_slice = slice * base_blocks_per_slice;
+        start_slice += imin(slice, remainder_blocks);
+        end_slice = start_slice + base_blocks_per_slice;
+        if (slice < remainder_blocks)
+        {
+            end_slice++;
+        }
+        for (y = start_slice; y < end_slice; y++)
+        {
+            PU8 p = ctx.frame_data.@out + (int)(y * stride * 4L);
+            int off = y * w_block;
+            int direct_blocks = y < full_h_blocks ? full_w_blocks : 0;
+            for (x = 0; x < direct_blocks; x++)
+            {
+                ctx.tex_funct(d + (off + x) * tex_ratio, stride, p + x * raw_ratio);
+            }
+            for (; x < w_block; x++)
+            {
+                compress_partial_block(ctx, d + (off + x) * tex_ratio, p + x * raw_ratio, ctx.width - x * 4, ctx.height - y * 4);
+            }
+        }
+        return 0;
     }
 
     /// <summary>Repeat the last visible column and row for a partial RGBA block.</summary>

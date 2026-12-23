@@ -198,58 +198,6 @@ public partial class Dsp
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void dxt1_block_internal(PU8 dst, long stride, PU8 block, byte alpha)
-    {
-        int x = 0;
-        int y = 0;
-        PU32 colors = dxt1_block_internal_colors;
-        ushort color0 = AV_RL16(block);
-        ushort color1 = AV_RL16(block + 2);
-        uint code = AV_RL32(block + 4);
-        extract_color(colors, color0, color1, 0, alpha);
-        for (y = 0; y < 4; y++)
-        {
-            for (x = 0; x < 4; x++)
-            {
-                uint pixel = colors[(int)(code & 3u)];
-                code >>= 2;
-                AV_WL32(dst + x * 4, pixel);
-            }
-            dst += (int)stride;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void dxt3_block_internal(PU8 dst, long stride, PU8 block)
-    {
-        int x = 0;
-        int y = 0;
-        PU32 colors = dxt3_block_internal_colors;
-        ushort color0 = AV_RL16(block + 8);
-        ushort color1 = AV_RL16(block + 10);
-        uint code = AV_RL32(block + 12);
-        extract_color(colors, color0, color1, 1, 0);
-        for (y = 0; y < 4; y++)
-        {
-            ushort alpha_code = AV_RL16(block + 2 * y);
-            PU8 alpha_values = dxt3_block_internal_alpha_values;
-            alpha_values.V = (byte)((alpha_code >> 0 & 0x0F) * 17);
-            alpha_values[1] = (byte)((alpha_code >> 4 & 0x0F) * 17);
-            alpha_values[2] = (byte)((alpha_code >> 8 & 0x0F) * 17);
-            alpha_values[3] = (byte)((alpha_code >> 12 & 0x0F) * 17);
-            for (x = 0; x < 4; x++)
-            {
-                byte alpha = alpha_values[x];
-                uint pixel = colors[(int)(code & 3u)] | (uint)alpha << 24;
-                code >>= 2;
-                AV_WL32(dst + x * 4, pixel);
-            }
-            dst += (int)stride;
-        }
-    }
-
-    /// <summary>Convert a premultiplied alpha pixel to a straight alpha pixel.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void premult2straight(PU8 src)
     {
         int r = src.V;
@@ -263,65 +211,6 @@ public partial class Dsp
         src.V = (byte)imin(r * 255 / a, 255);
         src[1] = (byte)imin(g * 255 / a, 255);
         src[2] = (byte)imin(b * 255 / a, 255);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void dxt5_block_internal(PU8 dst, long stride, PU8 block)
-    {
-        int x = 0;
-        int y = 0;
-        PU32 colors = dxt5_block_internal_colors;
-        PU8 alpha_indices = dxt5_block_internal_alpha_indices;
-        ushort color0 = AV_RL16(block + 8);
-        ushort color1 = AV_RL16(block + 10);
-        uint code = AV_RL32(block + 12);
-        byte alpha0 = block.V;
-        byte alpha1 = block[1];
-        decompress_indices(alpha_indices, block + 2);
-        extract_color(colors, color0, color1, 1, 0);
-        for (y = 0; y < 4; y++)
-        {
-            for (x = 0; x < 4; x++)
-            {
-                int alpha_code = alpha_indices[x + y * 4];
-                uint pixel = 0;
-                byte alpha = 0;
-                if (alpha_code == 0)
-                {
-                    alpha = alpha0;
-                }
-                else if (alpha_code == 1)
-                {
-                    alpha = alpha1;
-                }
-                else
-                {
-                    if (alpha0 > alpha1)
-                    {
-                        alpha = (byte)(((8 - alpha_code) * alpha0 + (alpha_code - 1) * alpha1) / 7);
-                    }
-                    else
-                    {
-                        if (alpha_code == 6)
-                        {
-                            alpha = 0;
-                        }
-                        else if (alpha_code == 7)
-                        {
-                            alpha = 255;
-                        }
-                        else
-                        {
-                            alpha = (byte)(((6 - alpha_code) * alpha0 + (alpha_code - 1) * alpha1) / 5);
-                        }
-                    }
-                }
-                pixel = colors[(int)(code & 3u)] | (uint)alpha << 24;
-                code >>= 2;
-                AV_WL32(dst + x * 4, pixel);
-            }
-            dst += (int)stride;
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -418,62 +307,6 @@ public partial class Dsp
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void extract_color(PU32 colors, ushort color0, ushort color1, int dxtn, int alpha)
-    {
-        int tmp = 0;
-        byte r0 = 0;
-        byte g0 = 0;
-        byte b0 = 0;
-        byte r1 = 0;
-        byte g1 = 0;
-        byte b1 = 0;
-        byte a = (byte)(dxtn != 0 ? 0 : 255);
-        tmp = (color0 >> 11) * 255 + 16;
-        r0 = (byte)((tmp / 32 + tmp) / 32);
-        tmp = ((color0 & 0x07E0) >> 5) * 255 + 32;
-        g0 = (byte)((tmp / 64 + tmp) / 64);
-        tmp = (color0 & 0x001F) * 255 + 16;
-        b0 = (byte)((tmp / 32 + tmp) / 32);
-        tmp = (color1 >> 11) * 255 + 16;
-        r1 = (byte)((tmp / 32 + tmp) / 32);
-        tmp = ((color1 & 0x07E0) >> 5) * 255 + 32;
-        g1 = (byte)((tmp / 64 + tmp) / 64);
-        tmp = (color1 & 0x001F) * 255 + 16;
-        b1 = (byte)((tmp / 32 + tmp) / 32);
-        if (dxtn != 0 || color0 > color1)
-        {
-            colors.V = (uint)(r0 << 0 | g0 << 8 | b0 << 16) | (uint)a << 24;
-            colors[1] = (uint)(r1 << 0 | g1 << 8 | b1 << 16) | (uint)a << 24;
-            colors[2] = (uint)((byte)((2 * r0 + r1) / 3) << 0 | (byte)((2 * g0 + g1) / 3) << 8 | (byte)((2 * b0 + b1) / 3) << 16) | (uint)a << 24;
-            colors[3] = (uint)((byte)((2 * r1 + r0) / 3) << 0 | (byte)((2 * g1 + g0) / 3) << 8 | (byte)((2 * b1 + b0) / 3) << 16) | (uint)a << 24;
-        }
-        else
-        {
-            colors.V = (uint)(r0 << 0 | g0 << 8 | b0 << 16) | (uint)a << 24;
-            colors[1] = (uint)(r1 << 0 | g1 << 8 | b1 << 16) | (uint)a << 24;
-            colors[2] = (uint)((byte)((r0 + r1) / 2) << 0 | (byte)((g0 + g1) / 2) << 8 | (byte)((b0 + b1) / 2) << 16) | (uint)a << 24;
-            colors[3] = 0u | (uint)(byte)alpha << 24;
-        }
-    }
-
-    public void decompress_indices(PU8 dst, PU8 src)
-    {
-        int block = 0;
-        int i = 0;
-        for (block = 0; block < 2; block++)
-        {
-            int tmp = (int)AV_RL24(src);
-            // Unpack 8x3 bit from last 3 byte block
-            for (i = 0; i < 8; i++)
-            {
-                dst[i] = (byte)(tmp >> i * 3 & 0x7);
-            }
-            src += 3;
-            dst += 8;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void rgtc_block_internal(PU8 dst, long stride, PU8 block, PS32 color_tab, int mono, int offset, int pix_size)
     {
         PU8 indices = rgtc_block_internal_indices;
@@ -501,6 +334,23 @@ public partial class Dsp
                     AV_WL32(dst + (x * pix_size + (int)(y * stride)), pixel);
                 }
             }
+        }
+    }
+
+    public void decompress_indices(PU8 dst, PU8 src)
+    {
+        int block = 0;
+        int i = 0;
+        for (block = 0; block < 2; block++)
+        {
+            int tmp = (int)AV_RL24(src);
+            // Unpack 8x3 bit from last 3 byte block
+            for (i = 0; i < 8; i++)
+            {
+                dst[i] = (byte)(tmp >> i * 3 & 0x7);
+            }
+            src += 3;
+            dst += 8;
         }
     }
 
@@ -574,5 +424,44 @@ public partial class Dsp
         public PU8 @in;
         public void CopyFrom(TextureDSPThreadContext_tex_data o) { @in = o.@in; }
         public void Clear() { @in = default; }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void extract_color(PU32 colors, ushort color0, ushort color1, int dxtn, int alpha)
+    {
+        int tmp = 0;
+        byte r0 = 0;
+        byte g0 = 0;
+        byte b0 = 0;
+        byte r1 = 0;
+        byte g1 = 0;
+        byte b1 = 0;
+        byte a = (byte)(dxtn != 0 ? 0 : 255);
+        tmp = (color0 >> 11) * 255 + 16;
+        r0 = (byte)((tmp / 32 + tmp) / 32);
+        tmp = ((color0 & 0x07E0) >> 5) * 255 + 32;
+        g0 = (byte)((tmp / 64 + tmp) / 64);
+        tmp = (color0 & 0x001F) * 255 + 16;
+        b0 = (byte)((tmp / 32 + tmp) / 32);
+        tmp = (color1 >> 11) * 255 + 16;
+        r1 = (byte)((tmp / 32 + tmp) / 32);
+        tmp = ((color1 & 0x07E0) >> 5) * 255 + 32;
+        g1 = (byte)((tmp / 64 + tmp) / 64);
+        tmp = (color1 & 0x001F) * 255 + 16;
+        b1 = (byte)((tmp / 32 + tmp) / 32);
+        if (dxtn != 0 || color0 > color1)
+        {
+            colors.V = (uint)(r0 << 0 | g0 << 8 | b0 << 16) | (uint)a << 24;
+            colors[1] = (uint)(r1 << 0 | g1 << 8 | b1 << 16) | (uint)a << 24;
+            colors[2] = (uint)((byte)((2 * r0 + r1) / 3) << 0 | (byte)((2 * g0 + g1) / 3) << 8 | (byte)((2 * b0 + b1) / 3) << 16) | (uint)a << 24;
+            colors[3] = (uint)((byte)((2 * r1 + r0) / 3) << 0 | (byte)((2 * g1 + g0) / 3) << 8 | (byte)((2 * b1 + b0) / 3) << 16) | (uint)a << 24;
+        }
+        else
+        {
+            colors.V = (uint)(r0 << 0 | g0 << 8 | b0 << 16) | (uint)a << 24;
+            colors[1] = (uint)(r1 << 0 | g1 << 8 | b1 << 16) | (uint)a << 24;
+            colors[2] = (uint)((byte)((r0 + r1) / 2) << 0 | (byte)((g0 + g1) / 2) << 8 | (byte)((b0 + b1) / 2) << 16) | (uint)a << 24;
+            colors[3] = 0u | (uint)(byte)alpha << 24;
+        }
     }
 }

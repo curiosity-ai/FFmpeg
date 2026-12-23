@@ -9,9 +9,11 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1231 FATE samples with C. Last run: 964 identical, 264 with known gaps only
-(features or decoders that are not ported), 3 different: CSCD/sample_video.avi (mp3 after truncated packets: C's bit reader stops 8 bits past the
-end, 47 dB), an lcevc sample (VVC Annex B to Matroska not implemented), sipr/sipr_8k5.rm (parser not ported).
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run: 1270 identical, 316 with known gaps only
+(features or decoders that are not ported), 80 different. About 60 of those are audio formats that are not merged yet (AMR, ATRAC, DTS, G.723.1, G.728,
+MLP/TrueHD, Musepack, QOA, OMA ...). Open besides them:
+- VVC Annex B to Matroska is not implemented; MSS2 to Matroska lacks 11 bytes; mp3 after truncated packets (CSCD/sample_video.avi, 47 dB)
+- vmd/12.vmd; bink/RISE.BIK, 4xm/version2.4xm, dxa/meetsquid.dxa and ea-wve/networkBackbone (C varies between its own runs there)
 
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every row below 2x except VVC
@@ -96,8 +98,6 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
   - Missing: MPEG-4 studio profile, ProRes parser, FLV Annex B HEVC and ADTS PCE
   - MPEG-4/H.263 decoding allocates 25-32 KB per frame
-- [ ] Packet discard flag is ignored by the H.264 decoder (untested)
-- [ ] `BitReader.Skip` corrupts its state on negative counts
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
 - [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
   options without an implementation are rejected
@@ -124,11 +124,25 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
   - Ported but never compared (no sample): ivr, mvr, msnwctcp, a64, uncodedframecrc, nist, pvf, sds, sdx, dhav, ifv, ser, vpk; HLS live reload
   - Missing: IAMF, -stream_group (HEIF tile grids), LCEVC track merging, cbcs/AV1/VP9 encryption in MP4, HLS SAMPLE-AES, VVC Annex B to Matroska
   - Smooth Streaming with -b:a 0 writes another bitrate; HLS and DASH muxers do not pool their buffers (33-35 MB)
+- [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
+  - Ported but never compared (no sample): about 60 codecs (agm, arbc, argo, bintext, cdtoons, clearvideo, cpia, cri, gdv, gem, hnm4, imm4/5, m101,
+    mobiclip, msa1, mscc, msp2, mv30, mvdv, mvha, mwsc, prosumer, rasc, rtv1, scpr, sga, sheervideo, vmix, wcmv, xl, ylc ...) and about 60 demuxers
+  - zlib, flashsv, flashsv2 and pdv encoders: other compressed bytes than C (.NET's deflate), identical pictures
+  - Garbage per frame: truemotion2, dxtory, hap 315-366 KB, idcin 216 KB, aic 112 KB. In work
+  - Close to the speed limit: v210 720p 1.99 (one frame), roq 1.96, truemotion1 1.91, escape124 1.90 (short references). In work
+- [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
+  HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
+  - Damaged streams can differ between 1 and N threads, as in C
+  - Missing: MPEG-1/2/4, MJPEG, VVC, VP9 slice threads. Scaling still has to be measured on a quiet machine (tools/bench-threads.sh)
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have
 - [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
   - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
+
+## Later: refactoring
+- [ ] Rewrite the machine-translated code (`src/FFmpeg.Codec/CPort/Gen`, `src/FFmpeg.Format/CPort/Gen`, about 110,000 lines for codecs) as idiomatic C#,
+  most used components first; the comparisons with C stay as the safety net
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...).

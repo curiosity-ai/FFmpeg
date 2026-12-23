@@ -255,6 +255,8 @@ public sealed class CEncoder : Encoder
     private readonly bool _delay, _audio;
     private bool _open;
     private int _padding;
+    private long _next = FFConst.NoPts;
+    private const int FFCodecCapEofFlush = 1 << 10;
 
     public CEncoder(FFCodec codec, CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
@@ -358,8 +360,13 @@ public sealed class CEncoder : Encoder
         catch (Exception e) when (CDecoder.IsDataError(e)) { Log.Verbose($"{_c.codec.name}: {e}"); ret = -22; }
         CDecoder.Check(ret, _c.codec.name);
         if (got == 0) return false;
-        if (!_delay) SetProps(p, a!);
+        if (!_delay || a is not null && (_c.FF.caps_internal & FFCodecCapEofFlush) != 0)
+        {
+            SetProps(p, a!);
+            if (p.pts != FFConst.NoPts) _next = p.pts + (_audio ? Samples(a!.nb_samples) : p.duration);
+        }
         else if (CodecDescriptors.TryGet(Par.CodecId) is { } d && (d.Props & CodecProps.Reorder) == 0) p.dts = p.pts;
+        if (a is null && _audio && p.pts == FFConst.NoPts) p.pts = p.dts = _next; // C leaves this to the muxing layer
         var o = NewPacket();
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
         (o.Pts, o.Dts, o.Duration, o.Flags, o.SideData) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags, p.Side);

@@ -183,7 +183,7 @@ public sealed class AVCodecContext
     public int width, height, coded_width, coded_height, pix_fmt = -1, sw_pix_fmt = -1, lowres, has_b_frames, profile = -99, level = -99, flags, flags2, err_recognition, skip_frame, skip_loop_filter, skip_idct, skip_alpha;
     public int bits_per_coded_sample, bits_per_raw_sample, block_align, frame_size, sample_rate, sample_fmt = -1, request_sample_fmt = -1, thread_count = 1, active_thread_type, thread_type, slices, debug, idct_algo, dct_algo,
         strict_std_compliance, workaround_bugs, initial_padding, seek_preroll, field_order, color_range, color_primaries = 2, color_trc = 2, colorspace = 2, chroma_sample_location, alpha_mode, ticks_per_frame = 1, delay,
-        gop_size = 12, max_b_frames, qmin = 2, qmax = 31, max_qdiff = 3, global_quality, compression_level = -99, trellis, mb_decision, me_cmp, me_sub_cmp, me_range, dia_size, keyint_min = 25, refs = 1, cutoff, skip_top, skip_bottom,
+        gop_size = 12, max_b_frames, qmin = 2, qmax = 31, max_qdiff = 3, global_quality, compression_level = -1, trellis, mb_decision, me_cmp, me_sub_cmp, me_range, dia_size, keyint_min = 25, refs = 1, cutoff, skip_top, skip_bottom,
         discard_damaged_percentage = 95, mb_lmin, mb_lmax, properties, audio_service_type;
     public readonly AVPacket Queued = new();
     public long bit_rate, rc_max_rate, bit_rate_tolerance, max_pixels = int.MaxValue, max_samples = int.MaxValue, frame_num;
