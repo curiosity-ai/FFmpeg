@@ -158,7 +158,7 @@ public sealed class ToolOptions
             if ((kind & Kind.Global) != 0) { o.SetGlobal(canonical, value); continue; }
             if (canonical is "qscale") (canonical, spec) = ("q", spec.Length > 0 ? spec : "v");
             if (canonical is "profile" or "b" && spec.Length == 0) spec = "v";
-            if (kind == 0 && !IsLibraryOption(canonical)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Unrecognized option '{name}'.");
+            if (kind == 0 && !IsLibraryOption(canonical)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Unrecognized or unsupported option '{name}'.");
             pending.Add((new(canonical, spec, value), kind, kind != 0));
         }
         if (pending.Count > 0) Log.Warn("Trailing option(s) found in the command: may be ignored.");

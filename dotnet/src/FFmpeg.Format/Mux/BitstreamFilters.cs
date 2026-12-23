@@ -33,7 +33,7 @@ public static class BitstreamFilters
             "noise" => new NoiseFilter(options, tb),
             "setts" => new SetTsFilter(options, par, tb),
             "dump_extra" => new DumpExtraFilter(options, par),
-            "extract_extradata" when ExtractExtradata.Supports(par.CodecId) => new ExtractExtradataFilter(par),
+            "extract_extradata" when ExtractExtradata.Supports(par.CodecId) => new ExtractExtradataFilter(par, Flag(options, "remove")),
             "aac_adtstoasc" when par.CodecId == CodecId.Aac => new AdtsToAscFilter(par),
             "h264_mp4toannexb" when par.CodecId == CodecId.H264 => new H264ToAnnexBFilter(par),
             "hevc_mp4toannexb" when par.CodecId == CodecId.Hevc => new HevcToAnnexBFilter(par),
@@ -46,6 +46,9 @@ public static class BitstreamFilters
         if (options.Count > 0) throw new FFmpegException(ErrorCode.OptionNotFound, $"Bitstream filter '{name}' has no option '{options.First().Key}'");
         return f;
     }
+
+    private static bool Flag(Dictionary<string, string> options, string name) =>
+        options.Remove(name, out var v) && v switch { "1" or "true" or "y" or "yes" or "enable" or "enabled" or "on" => true, "0" or "false" or "n" or "no" or "disable" or "disabled" or "off" => false, _ => throw FFmpegException.InvalidArgument($"Invalid value '{v}' for option '{name}'") };
 
     /// <summary>av_get_token with one separator: quotes and backslashes protect it.</summary>
     private static List<string> Split(string s, char separator)
@@ -166,11 +169,20 @@ internal sealed class NullFilter : PacketFilter
     public override bool Filter(Packet pkt) => true;
 }
 
-internal sealed class ExtractExtradataFilter(CodecParameters par) : PacketFilter
+internal sealed class ExtractExtradataFilter(CodecParameters par, bool remove) : PacketFilter
 {
+    private readonly MemoryStream? _rest = !remove ? null : par.CodecId != CodecId.Av1 ? new() : throw FFmpegException.NotSupported("extract_extradata: remove=1 is not implemented for AV1");
+
     public override bool Filter(Packet pkt)
     {
-        if (ExtractExtradata.Extract(par.CodecId, pkt.Data) is { } e) pkt.SetSideData(PacketSideDataType.NewExtradata, e);
+        var e = _rest is null ? ExtractExtradata.Extract(par.CodecId, pkt.Data) : ExtractExtradata.Remove(par.CodecId, pkt.Data, _rest);
+        if (e is null) return true;
+        if (_rest is not null)
+        {
+            pkt.Shrink(0);
+            _rest.GetBuffer().AsSpan(0, (int)_rest.Length).CopyTo(pkt.Alloc((int)_rest.Length));
+        }
+        pkt.SetSideData(PacketSideDataType.NewExtradata, e);
         return true;
     }
 }

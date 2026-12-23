@@ -187,13 +187,13 @@ public static class Transcoder
         }
     }
 
-    /// <summary>opt_map: null without any -map option.</summary>
+    /// <summary>opt_map: null when no -map option named a stream.</summary>
     private static List<(string? Label, InputStream? Stream)>? ParseMaps(FileOptions o, List<InputFile> inputs)
     {
-        List<(string? Label, InputStream? Stream)>? list = null;
+        var list = new List<(string? Label, InputStream? Stream)>();
+        bool named = false;
         foreach (var m in o.All("map"))
         {
-            list ??= [];
             string s = m.Value;
             bool negative = s.StartsWith('-');
             if (negative) s = s[1..];
@@ -201,6 +201,7 @@ public static class Transcoder
             {
                 int end = s.IndexOf(']');
                 list.Add(end > 1 ? (s[1..end], null) : throw FFmpegException.InvalidArgument($"Invalid output link label: {s}."));
+                named = true;
                 continue;
             }
             var (file, rest) = SplitFileIndex(s);
@@ -219,8 +220,9 @@ public static class Transcoder
             int count = list.Count;
             foreach (var x in matches) if (!x.Disabled) list.Add((null, x));
             if (list.Count == count && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches {(matches.Count > 0 ? "disabled" : "no")} streams. To ignore this, add a trailing '?' to the map.");
+            named |= list.Count > count;
         }
-        return list;
+        return named ? list : null;
     }
 
     /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>

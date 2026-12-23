@@ -196,7 +196,7 @@ public static class FormatRegistry
     /// <summary>avformat_open_input: probes (unless a format name is forced), creates the demuxer and reads the header.</summary>
     public static Demuxer Open(string url, string? format = null, CodecOptions? options = null)
     {
-        DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw new FFmpegException(ErrorCode.DemuxerNotFound, $"unknown input format '{format}'");
+        DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'");
         if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
         var io = info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url);
         try

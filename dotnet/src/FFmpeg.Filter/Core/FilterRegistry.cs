@@ -28,7 +28,7 @@ public static partial class FilterRegistry
 
     public static Filter Create(string name)
     {
-        if (!s_filters.TryGetValue(name, out var e)) throw new FFmpegException(ErrorCode.NotSupported, $"No such filter: '{name}'");
+        if (!s_filters.TryGetValue(name, out var e)) throw new FFmpegException(ErrorCode.FilterNotFound, $"No such filter: '{name}'");
         var f = e.Create();
         f.Name = name;
         f.Options = new(e.Spec + " enable");
