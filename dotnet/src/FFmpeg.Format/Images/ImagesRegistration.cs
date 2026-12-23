@@ -41,7 +41,7 @@ namespace FFmpeg.Format.Images
             ("jpegls", CodecId.Jpegls, P(ImageProbes.JpegLs)), ("pam", CodecId.Pam, P(ImageProbes.Pam)), ("pbm", CodecId.Pbm, P(ImageProbes.Pbm)),
             ("pfm", CodecId.Pfm, P(ImageProbes.Pfm)), ("pgm", CodecId.Pgm, ImageProbes.Pgm), ("pgmyuv", CodecId.Pgmyuv, ImageProbes.PgmYuv),
             ("phm", CodecId.Phm, P(ImageProbes.Phm)), ("png", CodecId.Png, P(ImageProbes.Png)), ("ppm", CodecId.Ppm, P(ImageProbes.Ppm)),
-            ("qoi", CodecId.Qoi, P(ImageProbes.Qoi)), ("tiff", CodecId.Tiff, P(ImageProbes.Tiff)), ("webp", CodecId.Webp, P(ImageProbes.Webp)),
+            ("qdraw", CodecId.Qdraw, P(ImageProbes.Qdraw)), ("qoi", CodecId.Qoi, P(ImageProbes.Qoi)), ("tiff", CodecId.Tiff, P(ImageProbes.Tiff)), ("webp", CodecId.Webp, P(ImageProbes.Webp)),
         ];
     }
 }
