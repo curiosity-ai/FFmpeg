@@ -20,7 +20,7 @@ internal static class AudioFuzz
                 var d = (byte[])original.Clone();
                 if (v % 4 == 3) d = d[..rnd.Next(1, d.Length)];
                 int errors = v % 4 == 3 ? 0 : d.Length / (v % 4 == 0 ? 5000 : v % 4 == 1 ? 300 : 40);
-                for (int i = 0; i < errors; i++) d[rnd.Next(v % 2 == 0 ? 0 : 1000, d.Length)] = (byte)rnd.Next(256);
+                for (int i = 0; i < errors; i++) d[rnd.Next(v % 2 == 0 ? 0 : Math.Min(1000, d.Length / 4), d.Length)] = (byte)rnd.Next(256);
                 File.WriteAllBytes(tmp, d);
                 DecodeAll(tmp, codec);
             }

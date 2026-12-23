@@ -115,8 +115,8 @@ public class MiscAudioTests
     [Fact]
     public void Dsf()
     {
-        string dff = Reference.Fate("dst/dst-64fs44-2ch.dff"), dsf = Media("misc-dst.dsf", $"-i {dff} -c:a dsd_lsbf_planar");
-        AssertSame(dff, "-c:a dsd_lsbf_planar -f dsf");
+        string dff = Reference.Fate("dst/dst-64fs44-2ch.dff"), dsf = Media("misc-dst.dsf", $"-request_sample_fmt dsd -i {dff} -c:a dsd_lsbf_planar");
+        AssertSame(dff, "-c:a dsd_lsbf_planar -f dsf", "-request_sample_fmt dsd");
         AssertSame(dsf, "-f framecrc");
         AssertSame(dsf, "-c copy -f framecrc");
     }
@@ -172,6 +172,7 @@ public class MiscAudioTests
         VorbisTests.Same(f, inArgs: "-c:a mp3on4float");
         if (config == 2)
         {
+            f = AudioBitstreams.Mp3On4(stereo, mono, config, "adu.mp4", true);
             AssertSame(f, "-f framecrc", "-c:a mp3adu");
             VorbisTests.Same(f, inArgs: "-c:a mp3adufloat");
         }

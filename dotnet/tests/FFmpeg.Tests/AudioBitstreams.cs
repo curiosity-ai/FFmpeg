@@ -61,11 +61,12 @@ internal static class AudioBitstreams
 
     public static string Siren() => Save("siren.wav", Wav(0x28e, 1, 16000, 40, 0, [0x40, 1], Random(new(1), 40 * 200)));
 
-    public static string Evrc()
+    /// <summary>EVRC frames. The C decoder reads before its excitation buffer for some random delays, which has no defined result: the seed has to avoid that.</summary>
+    public static string Evrc(int seed)
     {
-        var r = new Random(5);
+        var r = new Random(seed);
         var d = new MemoryStream();
-        for (int i = 0; i < 400; i++)
+        for (int i = 0; i < 100; i++)
         {
             byte mode = (byte)((ReadOnlySpan<byte>)[1, 3, 4, 4, 4, 4])[r.Next(6)];
             d.WriteByte(mode);
@@ -74,8 +75,8 @@ internal static class AudioBitstreams
         var w = new Writer();
         w.Tag("RIFF").Le32(0).Tag("QLCMfmt ").Le32(150).U8(1, 0, 0x8d, 0xd4, 0x89, 0xe6, 0x76, 0x90, 0xb5, 0x46, 0x91, 0xef, 0x73, 0x6a, 0x51, 0, 0xce, 0xb4, 0, 0).Tag("EVRC").U8(new byte[76]);
         w.Le16(9600).Le16(0).Le16(160).Le16(8000).Le16(16).Le32(4).U8(0x16, 4, 0x0a, 3, 2, 1, 0, 0).U8(new byte[28]);
-        w.Tag("vrat").Le32(8).Le32(1).Le32(400).Tag("data").Le32((int)d.Length).U8(d.ToArray());
-        return Save("evrc.qcp", w.ToArray());
+        w.Tag("vrat").Le32(8).Le32(1).Le32(100).Tag("data").Le32((int)d.Length).U8(d.ToArray());
+        return Save($"evrc{seed}.qcp", w.ToArray());
     }
 
     public static string Hca(string name, int channels, int block, int version, byte total, byte basis, byte stereo, byte hfr, int ath)
@@ -102,7 +103,7 @@ internal static class AudioBitstreams
     {
         var body = Random(new(type[0]), 30000);
         var w = new Writer();
-        w.Tag("\x05a.wav\0" + type).Le32(0).Le32(body.Length).Le32(0).Le32(0).Tag("RIFF").Le32(36 + 100000).Tag("WAVEfmt ").Le32(16);
+        w.Tag("\u0005a.wav\0" + type).Le32(0).Le32(body.Length).Le32(0).Le32(0).Tag("RIFF").Le32(36 + 100000).Tag("WAVEfmt ").Le32(16);
         w.Le16(1).Le16(2).Le32(22050).Le32(22050 * bits / 4).Le16(bits / 4).Le16(bits).Tag("data").Le32(100000).U8(body);
         return Save($"{type}_{bits}.wa", w.ToArray());
     }
@@ -129,7 +130,7 @@ internal static class AudioBitstreams
     }
 
     /// <summary>MP3onMP4 of a channel configuration from CBR files without a bit reservoir.</summary>
-    public static string Mp3On4(string stereo, string mono, int config, string name)
+    public static string Mp3On4(string stereo, string mono, int config, string name, bool keepHeader = false)
     {
         List<byte[]> f2 = Frames(stereo), f1 = Frames(mono);
         string layout = ((string[])["", "1", "2", "12", "121", "122", "1221", "12221"])[config];
@@ -140,7 +141,8 @@ internal static class AudioBitstreams
             foreach (char c in layout)
             {
                 var f = (c == '1' ? f1 : f2)[i];
-                p.Be16(f.Length << 4 | f[1] & 15).U8(f[2..]);
+                if (keepHeader) p.U8(f); // as in ADUs of their own
+                else p.Be16(f.Length << 4 | f[1] & 15).U8(f[2..]);
             }
             packets.Add(p.ToArray());
         }

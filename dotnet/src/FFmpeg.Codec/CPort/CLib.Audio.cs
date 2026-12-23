@@ -164,7 +164,7 @@ public abstract partial class CLib
     public static int av_tx_init(ref AVTXContext s, ref av_tx_fn fn, int type, int inv, int len, ref float scale, ulong flags) => TxInit(ref s, ref fn, type, inv != 0, len, scale, (flags & AV_TX_FULL_IMDCT) != 0);
     public static int av_tx_init(ref AVTXContext s, ref av_tx_fn fn, int type, int inv, int len, object? scale, ulong flags) => TxInit(ref s, ref fn, type, inv != 0, len, 1f, (flags & AV_TX_FULL_IMDCT) != 0);
 
-    public static int av_tx_init(ref AVTXContext s, ref av_tx_fn fn, int type, int inv, int len, PU8 scale, ulong flags) => TxInit(ref s, ref fn, type, inv != 0, len, scale.F32().V, (flags & AV_TX_FULL_IMDCT) != 0);
+    public static int av_tx_init(ref AVTXContext s, ref av_tx_fn fn, int type, int inv, int len, PU8 scale, ulong flags) => TxInit(ref s, ref fn, type, inv != 0, len, scale.IsNull ? 1f : scale.F32().V, (flags & AV_TX_FULL_IMDCT) != 0);
 
     private static int TxInit(ref AVTXContext s, ref av_tx_fn fn, int type, bool inv, int len, float scale, bool full)
     {
