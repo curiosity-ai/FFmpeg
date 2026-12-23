@@ -126,16 +126,15 @@ public partial class Aptx
         if (aptx_check_parity(channels, ref idx) != 0)
         {
             int i = 0;
-            SPtr<Channel> c = default;
+            Channel c = null;
             Quantize min = channels[NB_CHANNELS - 1].quantize[aptx_insert_sync_map[0]];
-            for (c = channels + (NB_CHANNELS - 1); c >= channels; c--)
+            for (int n = 0; n < NB_CHANNELS * NB_SUBBANDS; n++)
             {
-                for (i = 0; i < NB_SUBBANDS; i++)
+                c = channels[NB_CHANNELS - 1 - n / NB_SUBBANDS];
+                i = n % NB_SUBBANDS;
+                if (c.quantize[aptx_insert_sync_map[i]].error < min.error)
                 {
-                    if (c.V.quantize[aptx_insert_sync_map[i]].error < min.error)
-                    {
-                        min = c.V.quantize[aptx_insert_sync_map[i]];
-                    }
+                    min = c.quantize[aptx_insert_sync_map[i]];
                 }
             }
             // Forcing the desired parity is done by offsetting by 1 the quantized

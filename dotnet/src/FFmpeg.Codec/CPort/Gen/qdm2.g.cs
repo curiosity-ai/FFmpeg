@@ -14,6 +14,7 @@ public partial class Qdm2 : Dsp
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_ID_QDM2 = 86035;
     public const int AV_SAMPLE_FMT_S16 = 1;
+    public const int AV_TX_FLOAT_RDFT = 6;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int QDM2_MAX_FRAME_SIZE = 512;
     public delegate void Fn19(PF32 a0, PF32 a1, PS32 a2, PF32 a3, long a4);

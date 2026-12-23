@@ -19,6 +19,7 @@ public partial class Aptx : Dsp
     public const int AV_SAMPLE_FMT_NONE = -1;
     public const int AV_SAMPLE_FMT_S32P = 7;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
+    public new const int LEFT = 0;
     public const int RIGHT = 1;
     public const int AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE = 1048576;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;

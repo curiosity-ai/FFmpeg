@@ -8,6 +8,7 @@ namespace FFmpeg.Codec;
 internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int initialPadding)
 {
     private readonly List<(long Pts, int Duration)> _frames = [];
+    private long _stale = FFConst.NoPts;
     private int _remainingDelay = initialPadding, _outputDelay = initialPadding;
 
     public int RemainingSamples { get; private set; } = initialPadding;
@@ -33,7 +34,7 @@ internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int ini
     public void Remove(int samples, Packet pkt)
     {
         int frameSize = samples, removed = 0, i;
-        long outPts = _frames.Count > 0 ? _frames[0].Pts : FFConst.NoPts;
+        long outPts = _frames.Count > 0 ? _frames[0].Pts : _stale;
         pkt.Pts = ToTimeBase(outPts);
         for (i = 0; samples > 0 && i < _frames.Count; i++)
         {
@@ -45,7 +46,10 @@ internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int ini
         }
         RemainingSamples -= removed;
         if (i > 0 && _frames[i - 1].Duration > 0) i--;
+        // C looks at the first array element even when the queue is empty.
+        if (i == _frames.Count && i > 0) _stale = _frames[0].Pts;
         _frames.RemoveRange(0, i);
+        if (samples > 0 && _stale != FFConst.NoPts) _stale += samples;
 
         pkt.Duration = ToTimeBase(removed);
         if ((Int128)timeBase.Num * sampleRate <= timeBase.Den && pkt.Pts != FFConst.NoPts && outPts <= long.MaxValue - removed)

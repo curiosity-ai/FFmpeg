@@ -736,7 +736,10 @@ class Tr:
             return Ex(cid(k), 100, self.T(n), rep='obj')
         return self.read(self.L(n))
     def want_enum(self, name, d):
-        if name in self.m.emitted: return
+        if name in self.m.emitted:
+            # Another file may define a constant of this name with another value; consts() compares them.
+            if self.m.base and name in self.m.base.emitted and name not in CLIB: self.m.extconst.add((name, self.tu.path))
+            return
         self.m.emitted.add(name)
         if name in self.tu.local: self.m.delcode.append(f'public const int {name} = {self.tu.local[name]};'); return
         self.m.extconst.add((name, self.tu.path))
@@ -1915,7 +1918,12 @@ def registration():
 def consts(m):
     """Values of the enum constants, computed by the C compiler."""
     if not m.extconst: return []
-    by = {}
+    by = {}; inherited = {}; b = m.cfg.get('base', 'Dsp') if m.base else None
+    while b:
+        for p in MODULES[b]['src']:
+            f = f"{DN}/src/{'FFmpeg.Format' if p.startswith('libavformat') else 'FFmpeg.Codec'}/CPort/Gen/{os.path.basename(p)[:-2]}.g.cs"
+            if os.path.exists(f): inherited.update(re.findall(r'public const \w+ (\w+) = (-?\d+);', open(f).read()))
+        b = MODULES[b].get('base', 'Dsp' if b != 'Dsp' else None)
     for n, p in sorted(m.extconst): by.setdefault(p, []).append(n)
     r = []
     for idx, p in enumerate(m.cfg['src']):
@@ -1930,7 +1938,10 @@ def consts(m):
         for n in names:
             if n not in vals: raise ValueError(f'no value for {n}')
             v = int(vals[n]); ty = 'int' if -2**31 <= v < 2**31 else 'uint' if 0 <= v < 2**32 else 'long'
-            r.append(f'public const {ty} {n} = {v};')
+            if n in m.base.emitted if m.base else False:
+                if int(inherited.get(n, v)) == v: continue
+                r.append(f'public new const {ty} {n} = {v};')
+            else: r.append(f'public const {ty} {n} = {v};')
     return r
 
 

@@ -244,3 +244,10 @@ MODULES['Fmt_takdec']['src'].insert(0, 'libavcodec/tak.c')
 patch('Fmt_takdec', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''})
 patch('Fmt_dsf', {'    .query_codec      = dsf_query_codec,': ''})
 patch('Fmt_s337m', {'s337m_get_offset_and_codec(s, ': 's337m_get_offset_and_codec(NULL, '})
+# These write little-endian bitstreams (BITSTREAM_WRITER_LE).
+for m in ('G7231', 'Nellymoser'):
+    MODULES[m].setdefault('incpatch', {})['libavcodec/put_bits.h'] = {'    int bit_left;': '    int bit_left, le;'}
+    patch(m, {'    init_put_bits(&pb, ': '    pb.le = 1;\n    init_put_bits(&pb, '})
+patch('Aptx', {'for (c = &channels[NB_CHANNELS-1]; c >= channels; c--)\n            for (i = 0; i < NB_SUBBANDS; i++)':
+    'for (int n = 0; n < NB_CHANNELS * NB_SUBBANDS; n++) {\n            c = &channels[NB_CHANNELS - 1 - n / NB_SUBBANDS];\n            i = n % NB_SUBBANDS;',
+    'min = &c->quantize[map[i]];\n': 'min = &c->quantize[map[i]];\n        }\n'})
