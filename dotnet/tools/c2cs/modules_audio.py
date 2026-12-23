@@ -253,7 +253,8 @@ patch('Aptx', {'for (c = &channels[NB_CHANNELS-1]; c >= channels; c--)\n        
     'min = &c->quantize[map[i]];\n': 'min = &c->quantize[map[i]];\n        }\n'})
 # The generator clears the whole structure for a memset of its first part.
 patch('Hca', {'    memset(c, 0, offsetof(HCAContext, tx_fn));': '    av_tx_fn fn = c->tx_fn; AVTXContext *tx = c->tx_ctx; AVFloatDSPContext *f = c->fdsp;\n    memset(c, 0, sizeof(*c));\n    c->tx_fn = fn; c->tx_ctx = tx; c->fdsp = f;'})
-MODULES['KbdBase'] = dict(src=c('kbdwin'))
+MODULES['KbdBase'] = dict(src=c('kbdwin', 'mpeg4audio', 'mpeg4audio_sample_rates'))
+MODULES['Als'].update(src=c('bgmc', 'mlz', 'alsdec'), base='KbdBase')
 MODULES['Ac3Base'] = dict(src=['libavutil/fixed_dsp.c'] + c('ac3', 'ac3dsp', 'ac3tab', 'eac3_data', 'ac3_channel_layout_tab'), base='KbdBase', skip=['ff_ac3dsp_downmix', 'vector_fmul_c', 'vector_fmul_reverse_c', 'ac3_exponent_min_c',
     'ac3_extract_exponents_c', 'ac3_bit_alloc_calc_bap_c'])
 MODULES['Ac3Fixed'] = dict(src=c('ac3_parser', 'ac3dec_data', 'ac3dec_fixed'), base='Ac3Base', hook='MiscAudioC', hide=['ff_ac3_parser'], skip=['ac3_parse_init'],
@@ -262,3 +263,27 @@ MODULES['Ac3Fixed'] = dict(src=c('ac3_parser', 'ac3dec_data', 'ac3dec_fixed'), b
 MODULES['Ac3EncFixed'] = dict(src=c('eac3enc', 'ac3enc', 'ac3enc_fixed'), base='Ac3Base', hook='MiscAudioC', hide=['ff_eac3_encoder'], skip=['ff_eac3_encode_init'],
     incpatch={'libavcodec/ac3enc.h': {'#include "me_cmp.h"': '', '    MECmpContext mecc;\n': ''}},
     patch={'#define AC3ENC_FLOAT 1': '#define AC3ENC_FLOAT 0', 'ff_ac3_float_encode_init(avctx)': '0', '#define OFFSET(param) offsetof(AC3EncodeContext, options.param)\n': '', ' OFFSET(': ' offsetof(AC3EncodeContext, options.', '#include "me_cmp.h"': 'int c2cs_sad16(const uint8_t *a, const uint8_t *b);', 's->mecc.sad[0](NULL, exp, exp - AC3_MAX_COEFS, 16, 16)': 'c2cs_sad16(exp, exp - AC3_MAX_COEFS)', 'ff_me_cmp_init(&s->mecc, avctx);': ''})
+
+# get_sbr() casts a pointer to the first member back to its struct: keep the struct in a field.
+MODULES['AacFixed'] = dict(src=['libavcodec/aac/aacdec.c', 'libavcodec/aac/aacdec_fixed.c', 'libavcodec/aac/aacdec_tab.c'] + c('aacsbr_fixed', 'aacsbr_common', 'aacps_common', 'aacps_fixed', 'sbrdsp_fixed',
+    'aacpsdsp_fixed', 'aactab', 'adts_header'), base='Ac3Base', hook='MiscAudioC', nullptrs=True, defs=['-Ilibavcodec/aac', '-Ilibavcodec'],
+    patch={'    MDCT_INIT(ac->mdct96,   ac->mdct96_fn,     96, 1.0/96);\n': '', '    MDCT_INIT(ac->mdct768,  ac->mdct768_fn,   768, 1.0/768);\n': '', # USAC only
+           'held->buf[0]': 'held->data[0]', '    .p.profiles      = NULL_IF_CONFIG_SMALL(ff_aac_profiles),': '', 'av_refstruct_replace(&dst_e->ext.pl_buf, src_e->ext.pl_buf);': '', 'av_refstruct_unref(&dst->usac.elems[i].ext.pl_buf);': '', 'av_refstruct_unref(&ec->ext.pl_buf);': '',
+           'decode_audio_specific_config_gb(': 'decode_audio_specific_config_bits(', 'preserve_sbr ? &sbr_state : NULL': 'preserve_sbr ? ac : NULL', '    av_free(sbr_state);\n': '', '    void *sbr_state = NULL;\n': ''},
+    incpatch={'config_components.h': {'#define CONFIG_AAC_DECODER 1': '#define CONFIG_AAC_DECODER 0', '#define CONFIG_AAC_LATM_DECODER 1': '#define CONFIG_AAC_LATM_DECODER 0'}, 'libavcodec/aacsbr.h': {'void **scratch': 'AACDecContext *scratch'},
+              'libavcodec/cbrt_data.h': {'extern union CBRT': 'extern uint32_t ff_cbrt_tab_fixed[LUT_SIZE];\nextern union CBRT', '#define ff_cbrt_tab_fixed ff_cbrt_tab_internal_fixed.cbrt_tab': ''},
+              'libavcodec/aac/aacdec.h': {'typedef struct ChannelElement {\n': 'typedef struct ChannelElement {\n    void *opaque;\n', 'void **scratch': 'AACDecContext *scratch',
+                  '    union {\n        struct PredictorStateFixed *RENAME_FIXED(predictor_state);\n        struct PredictorState      *predictor_state;\n    };': '    struct PredictorStateFixed *RENAME_FIXED(predictor_state);'},
+              'libavcodec/aac/aacdec_fixed_dequant.h': {'void *log_context': 'AVCodecContext *log_context'},
+              'libavcodec/aac/aacdec_dsp_template.c': {'    for (int j = 0; j < samples; j++){\n        che->ch[0]': '    int *c2cs_o0 = che->ch[0].output_fixed, *c2cs_o1 = che->ch[1].output_fixed;\n    for (int j = 0; j < samples; j++){\n        che->ch[0]', 'che->ch[0].output_fixed[j]': 'c2cs_o0[j]', 'che->ch[1].output_fixed[j]': 'c2cs_o1[j]'},
+              'libavcodec/aac/aacdec_proc_template.c': {'    union { unsigned u; int s; } v = { previous_val * 1664525u + 1013904223 };\n    return v.s;': '    return (int)(previous_val * 1664525u + 1013904223);'},
+              'libavcodec/aacsbr_template.c': {'void **scratch': 'AACDecContext *scratch', """    if (scratch) {
+        if (!*scratch)
+            *scratch = av_malloc(sizeof(*sbr));
+        if (!*scratch)
+            return AVERROR(ENOMEM);
+        sbr = memcpy(*scratch, sbr, sizeof(*sbr));
+    }
+""": '    if (scratch) sbr = c2cs_copy_sbr(sbr);\n', 'memcmp(&old_spectrum_params, &sbr->spectrum_params, sizeof(SpectrumParameters))': 'c2cs_params_differ(&old_spectrum_params, &sbr->spectrum_params)', '&((ExtChannelElement*)ch)->sbr': '&((ExtChannelElement*)ch->opaque)->sbr', '    *che = &ext->ch;\n': '    *che = &ext->ch;\n    ext->ch.opaque = ext;\n',
+                                               '    memset(sbr, 0, offsetof(SpectralBandReplication, mdct_ana));': '    c2cs_reset_sbr(sbr);',
+                                               'static inline SpectralBandReplication *get_sbr': 'int c2cs_params_differ(SpectrumParameters *a, SpectrumParameters *b);\nvoid c2cs_reset_sbr(SpectralBandReplication *sbr);\nSpectralBandReplication *c2cs_copy_sbr(SpectralBandReplication *sbr);\nstatic inline SpectralBandReplication *get_sbr'}})

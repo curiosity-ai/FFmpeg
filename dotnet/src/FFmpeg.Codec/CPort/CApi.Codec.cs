@@ -109,6 +109,8 @@ public sealed class AVFrame : ICStruct
     /// <summary>Side data of decoded audio.</summary>
     public List<SideData>? Side;
     public AVDownmixInfo? Downmix;
+    /// <summary>AV_FRAME_DATA_SKIP_SAMPLES.</summary>
+    public byte[]? Trim;
     public AVFrame() { extended_data = data; Reset(); }
     public void Clear() => CLib.av_frame_unref(this);
 
@@ -121,7 +123,7 @@ public sealed class AVFrame : ICStruct
         sample_aspect_ratio = time_base = new(0, 1);
         pts = pkt_dts = best_effort_timestamp = FFConst.NoPts;
         duration = 0;
-        (Side, Downmix) = (null, null);
+        (Side, Downmix, Trim) = (null, null, null);
         ch_layout.Clear();
         data.Clear(data.A.Length);
         linesize.Clear(8);
@@ -131,6 +133,7 @@ public sealed class AVFrame : ICStruct
 
     internal void CopyProps(AVFrame s)
     {
+        Trim = s.Trim;
         (pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location) =
             (s.pict_type, s.flags, s.repeat_pict, s.quality, s.sample_rate, s.color_range, s.color_primaries, s.color_trc, s.colorspace, s.chroma_location);
         (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);
@@ -165,7 +168,7 @@ public sealed class AVPacket : ICStruct
     public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
 }
 
-public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples; }
+public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples, skip_samples, draining; public byte[]? Trim; }
 
 public sealed class AVCodecContext
 {

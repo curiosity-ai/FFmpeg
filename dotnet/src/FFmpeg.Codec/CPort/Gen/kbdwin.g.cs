@@ -8,7 +8,22 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class KbdBase : Dsp
 {
+    public const int AOT_AAC_LC = 2;
+    public const int AOT_AAC_LTP = 4;
+    public const int AOT_AAC_MAIN = 1;
+    public const int AOT_AAC_SSR = 3;
+    public const int AOT_ALS = 36;
+    public const int AOT_ER_AAC_ELD = 39;
+    public const int AOT_ER_AAC_LC = 17;
+    public const int AOT_ER_AAC_LD = 23;
+    public const int AOT_ER_BSAC = 22;
+    public const int AOT_ESCAPE = 31;
+    public const int AOT_NULL = 0;
+    public const int AOT_PS = 29;
+    public const int AOT_SBR = 5;
+    public const int AOT_USAC = 42;
     private PF64 kbd_window_init_temp = PF64.New(513);
+    private GetBitContext avpriv_mpeg4audio_get_config2_gb = new GetBitContext();
 
     public void ff_kbd_window_init(PF32 window, float alpha, int n)
     {

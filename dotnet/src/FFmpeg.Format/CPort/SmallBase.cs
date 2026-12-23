@@ -359,5 +359,4 @@ public partial class Fmt_sbgdec
         size++;
         return r;
     }
-    private static int __builtin_sub_overflow(long a, long b, ref long r) { r = unchecked(a - b); return ((a ^ b) & (a ^ r)) < 0 ? 1 : 0; }
 }

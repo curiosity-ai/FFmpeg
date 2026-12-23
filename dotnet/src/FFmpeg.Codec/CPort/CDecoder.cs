@@ -9,7 +9,7 @@ public sealed class CDecoder : Decoder
     private readonly AVCodecContext _c = new();
     private readonly AVFrame _f = new();
     private readonly AVPacket _pkt = new();
-    private readonly bool _intra, _delay, _audio;
+    private readonly bool _intra, _delay, _audio, _ownTrim;
     private readonly int _initialType;
     private long _lastPts = long.MinValue, _lastDts = long.MinValue, _badPts, _badDts;
     private int _drainErrors;
@@ -42,6 +42,7 @@ public sealed class CDecoder : Decoder
         _intra = CodecDescriptors.TryGet(par.CodecId) is { } d && (d.Props & CodecProps.IntraOnly) != 0;
         _initialType = _intra && !_audio ? 1 : 0;
         _delay = (codec.p.capabilities & (1 << 5)) != 0;
+        _ownTrim = _audio && _delay && (codec.caps_internal & 4) != 0;
         if (!_audio && (c.width != 0 || c.height != 0) && CLib.av_image_check_size2((uint)c.width, (uint)c.height, c.max_pixels, -1, 0, null) < 0) (c.width, c.height, c.coded_width, c.coded_height) = (0, 0, 0, 0);
         if (codec.init is not null) Check(Guard(codec, static (f, c) => f.init(c)), "init");
         _open = true;
@@ -94,6 +95,7 @@ public sealed class CDecoder : Decoder
         var last = _c.@internal.last_pkt_props;
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
+        if (_ownTrim) _c.@internal.Trim = pkt.GetSideData(PacketSideDataType.SkipSamples)?.AsSpan().ToArray();
         while (p.size > 0)
         {
             bool got = Run(out int consumed);
@@ -134,6 +136,8 @@ public sealed class CDecoder : Decoder
         if ((_c.FF.caps_internal & 4) == 0) _f.pkt_dts = _pkt.dts; // FF_CODEC_CAP_SETS_PKT_DTS
         if (consumed < 0) got = 0;
         if (got == 0 || (_f.flags & 4) != 0 && !_audio) { CLib.av_frame_unref(_f); return got != 0; }
+        // The leading skip is already attached to this frame.
+        if (_f.Trim is not null && consumed < _pkt.size && _c.@internal.Trim is { Length: >= 10 } t) { t = (byte[])t.Clone(); t.AsSpan(0, 4).Clear(); _c.@internal.Trim = t; }
         Emit();
         return true;
     }
@@ -173,8 +177,15 @@ public sealed class CDecoder : Decoder
         (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
         f.BestEffortTimestamp = GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
+        var (trim, discard) = (a.Trim, (a.flags & 4) != 0);
         CLib.av_frame_unref(a);
         c.frame_num++;
+        if (_ownTrim)
+        {
+            PacketTrim = (trim, discard);
+            if (c.@internal.skip_samples != 0) SkipNextSamples(c.@internal.skip_samples);
+            c.@internal.skip_samples = 0;
+        }
         Output(f);
     }
 
@@ -201,6 +212,8 @@ public sealed class CDecoder : Decoder
     {
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = true; Receive(); return; }
         if (!_delay) return;
+        _c.@internal.draining = 1;
+        _c.@internal.Trim = null;
         while (true)
         {
             CLib.av_packet_unref(_pkt);
@@ -213,6 +226,7 @@ public sealed class CDecoder : Decoder
     protected override void ResetState()
     {
         (_lastPts, _lastDts, _badPts, _badDts) = (long.MinValue, long.MinValue, 0, 0);
+        (_c.@internal.draining, _c.@internal.skip_samples) = (0, 0);
         _c.FF.flush?.Invoke(_c);
     }
 

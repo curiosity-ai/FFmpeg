@@ -21,7 +21,7 @@ KEYWORDS = set('abstract as base bool byte catch char checked class const decima
 ALLOC = {'av_malloc', 'av_mallocz', 'av_calloc', 'av_malloc_array', 'av_realloc', 'av_realloc_array', 'av_realloc_f', 'av_memdup', 'av_fast_realloc', 'av_reallocp_array'}
 REFVOID = {'av_freep', 'av_fast_malloc', 'av_fast_mallocz', 'av_fast_padded_malloc', 'av_fast_padded_mallocz', 'av_reallocp', 'av_reallocp_array'}
 LOG = ['-DC2CS_LOG'] if os.environ.get('C2CS_LOG') else []
-VALUESTRUCTS = {'AVRational', 'VLCElem'}
+VALUESTRUCTS = {'AVRational', 'VLCElem', 'SoftFloat'}
 LEBITS = {'get_bits', 'get_bits1', 'show_bits', 'skip_bits', 'skip_bits1', 'get_sbits', 'get_bits_long', 'get_bitsz', 'get_vlc2', 'get_bits64', 'show_bits_long', 'get_unary', 'show_bits1', 'get_sbits_long', 'get_xbits', 'decode012', 'decode210'}
 OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_private'}
 
@@ -87,11 +87,13 @@ class TU:
             if a in src: src = src.replace(a, b); mod.patched.add(a)
         inc = f'{TMP}/{mod.name}.d'; os.makedirs(inc, exist_ok=True)
         for f, ch in mod.cfg.get('incpatch', {}).items():
-            t = open(f'{ROOT}/{f}', encoding='latin1').read()
+            t = open(f'{ROOT}/{f}' if os.path.exists(f'{ROOT}/{f}') else f'{REF}/{f}', encoding='latin1').read()
             for a, b in ch.items():
                 if a not in t: raise ValueError(f'{f}: nothing to patch: {a}')
                 t = t.replace(a, b)
-            open(f'{inc}/{os.path.basename(f)}', 'w', encoding='latin1').write(t)
+            for o in {os.path.basename(f), f.split('/', 1)[-1], f}: # found by a plain name, relative to the library and in full
+                os.makedirs(os.path.dirname(f'{inc}/{o}'), exist_ok=True)
+                open(f'{inc}/{o}', 'w', encoding='latin1').write(t)
         src = self.consts(src)
         self.src = {path: src}
         tmp = f'{TMP}/{mod.name}_{idx}.c'
@@ -1562,7 +1564,7 @@ class Tr:
         if name in VALUESTRUCTS: return
         fs = self.tu.fieldlist(name)
         first = not union and fs and fs[0][1][0] == 'rec' and fs[0][1][1] not in VALUESTRUCTS and m.reps.get(('f', name, fs[0][0])) != 'box'
-        out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []
+        out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []; ctor = []
         if first: out.append(f'        public object First => {cid(fs[0][0])};')
         if union or any(c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner']) for c in n.get('inner', [])):
             groups = [fs] if union else [self.tu.fieldlist(c['name']) for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner'])]
@@ -1573,7 +1575,7 @@ class Tr:
                     out.append(f'        private PU8 {mem} = PU8.New({size});'); copy.append(f'memcpy({mem}, o.{mem}, {size});'); clear.append(f'memset({mem}, 0, {size});')
                     for f, t in uf:
                         e = flat(t)[0]
-                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)} => {mem}.{pnum(e)[1:]}();')
+                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {mem}.{pnum(e)[1:]}();')
                         else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => {mem}.{pnum(t)[1:]}().V; set {{ var p = {mem}.{pnum(t)[1:]}(); p.V = value; }} }}')
                     fs = [f for f in fs if f not in uf]
                 elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
@@ -1587,6 +1589,10 @@ class Tr:
             f2 = cid(f); rep = m.reps.get(('f', name, f)); e, cnt = flat(t)
             if rep == 'box':
                 ty = self.cs(('ptr', t), 'sptr'); out.append(f'        public {ty} {f2} = {ty}.New(1);'); copy.append(f'{f2}.V = o.{f2}.V;'); clear.append(f'{f2}.V = {self.default(t)};')
+            elif t[0] == 'arr' and m.cfg.get('nullptrs') and e[0] == 'ptr' and self.isrecptr(e): # C starts with null pointers, not with objects
+                ty = self.cs(t)
+                out.append(f'        public {ty} {f2} = new(new {self.cs(e)}[{cnt}]);')
+                copy.append(f'Array.Copy(o.{f2}.A, o.{f2}.O, {f2}.A, {f2}.O, {cnt});'); clear.append(f'Array.Clear({f2}.A, {f2}.O, {cnt});')
             elif t[0] == 'arr':
                 ty = self.cs(t)
                 out.append(f'        public {ty} {f2} = {ty}.New({cnt});')
@@ -1596,6 +1602,7 @@ class Tr:
             else:
                 r = 'object' if f in OBJFIELDS and t == ('ptr', VOID) else rep
                 out.append(f'        public {self.cs(t, r)} {f2};'); copy.append(f'{f2} = o.{f2};'); clear.append(f'{f2} = {self.default(t, r)};')
+        if ctor: out.append(f'        public {name}() {{ {" ".join(ctor)} }}')
         out += [f'        public void CopyFrom({name} o) {{ {" ".join(copy)} }}', f'        public void Clear() {{ {" ".join(clear)} }}', '    }', '']
         m.code[self.tu.idx] += out
 
@@ -1703,7 +1710,8 @@ def build(name, done):
     # only functions reachable from the main files
     for tr in trs:
         tu = tr.tu; byname = {d['name']: d for d in tu.fdefs}
-        reach = [d for d in tu.fdefs if not d.get('hdr')]; got = {d['name'] for d in reach}
+        # also what an included .c file exports
+        reach = [d for d in tu.fdefs if not d.get('hdr') or d['L'][0].endswith('.c') and d.get('storageClass') != 'static']; got = {d['name'] for d in reach}
         def v(x, p):
             if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl':
                 q = byname.get(x['referencedDecl']['name'])

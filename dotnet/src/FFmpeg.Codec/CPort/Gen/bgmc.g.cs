@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Als : Dsp
+public partial class Als : KbdBase
 {
     public const int FIRST_QTR = 65536;
     public const int FREQ_BITS = 14;
@@ -17,20 +17,6 @@ public partial class Als : Dsp
     public const int THIRD_QTR = 196608;
     public const int TOP_VALUE = 262143;
     public const int VALUE_BITS = 18;
-    public const int AOT_AAC_LC = 2;
-    public const int AOT_AAC_LTP = 4;
-    public const int AOT_AAC_MAIN = 1;
-    public const int AOT_AAC_SSR = 3;
-    public const int AOT_ALS = 36;
-    public const int AOT_ER_AAC_ELD = 39;
-    public const int AOT_ER_AAC_LC = 17;
-    public const int AOT_ER_AAC_LD = 23;
-    public const int AOT_ER_BSAC = 22;
-    public const int AOT_ESCAPE = 31;
-    public const int AOT_NULL = 0;
-    public const int AOT_PS = 29;
-    public const int AOT_SBR = 5;
-    public const int AOT_USAC = 42;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_AUDIO = 1;
     public const int AV_CHANNEL_ORDER_UNSPEC = 0;
@@ -45,7 +31,6 @@ public partial class Als : Dsp
     public const int AV_SAMPLE_FMT_S32 = 2;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int RA_FLAG_FRAMES = 1;
-    private GetBitContext avpriv_mpeg4audio_get_config2_gb = new GetBitContext();
     private GetBitContext read_specific_config_gb = new GetBitContext();
     private MPEG4AudioConfig read_specific_config_m4ac = new MPEG4AudioConfig();
     private PU32 read_var_block_data_s = PU32.New(8);

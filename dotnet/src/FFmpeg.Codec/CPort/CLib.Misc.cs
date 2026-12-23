@@ -42,11 +42,19 @@ public abstract partial class CLib
     }
 
     public static int av_get_bits_per_sample(int id) => FFmpeg.Codec.Pcm.AudioUtil.BitsPerSample((CodecId)id);
-    // The frames of the port have no side data.
+    // Frames only have the side data that a decoder reads back: the trimming (AV_FRAME_DATA_SKIP_SAMPLES).
     public static int ff_frame_new_side_data(AVCodecContext c, AVFrame f, int type, ulong size, ref AVFrameSideData sd) { sd = null!; return 0; }
     public static void av_display_rotation_set(PS32 m, double angle) { }
     public static void av_display_matrix_flip(PS32 m, int h, int v) { }
-    public static AVFrameSideData av_frame_get_side_data(AVFrame f, int type) => null!;
+    private const int SkipSamples = 9;
+    public static AVFrameSideData av_frame_get_side_data(AVFrame f, int type) => type == SkipSamples && f.Trim is { } t ? new() { data = new(t), size = (ulong)t.Length, type = type } : null!;
+    public static AVFrameSideData av_frame_new_side_data(AVFrame f, int type, ulong size)
+    {
+        if (type != SkipSamples) return null!;
+        f.Trim = new byte[size];
+        return av_frame_get_side_data(f, type);
+    }
+    public static void av_frame_remove_side_data(AVFrame f, int type) { if (type == SkipSamples) f.Trim = null; }
 
     // ---- progressframe.h: one thread, so there is nothing to wait for ----
     public static int ff_progress_frame_get_buffer(AVCodecContext c, ProgressFrame p, int flags)
