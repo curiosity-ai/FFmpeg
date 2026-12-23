@@ -28,7 +28,6 @@ public partial class Loco : Dsp
     public const int LOCO_UYVY = 2;
     public const int LOCO_YUY2 = 1;
     public const int LOCO_YV12 = 5;
-    private RICEContext loco_decode_plane_rc = new RICEContext();
 
     public int loco_get_rice_param(RICEContext r)
     {
@@ -222,78 +221,6 @@ public partial class Loco : Dsp
         return median3_c(a, a + b - c, b);
     }
 
-    public int loco_decode_plane(LOCOContext l, PU8 data, int width, int height, int stride, PU8 buf, int buf_size)
-    {
-        RICEContext rc = loco_decode_plane_rc;
-        uint val = 0;
-        int ret = 0;
-        int i = 0;
-        int j = 0;
-        if (buf_size <= 0)
-        {
-            return -1;
-        }
-        if ((ret = init_get_bits8(rc.gb, buf, buf_size)) < 0)
-        {
-            return ret;
-        }
-        rc.save = 0;
-        rc.run = 0;
-        rc.run2 = 0;
-        rc.lossy = l.lossy;
-        rc.sum = 8;
-        rc.count = 1;
-        // restore top left pixel
-        val = (uint)loco_get_rice(rc);
-        if (val == 2147483648u)
-        {
-            return AVERROR_INVALIDDATA;
-        }
-        data.V = (byte)(128u + val);
-        // restore top line
-        for (i = 1; i < width; i++)
-        {
-            val = (uint)loco_get_rice(rc);
-            if (val == 2147483648u)
-            {
-                return AVERROR_INVALIDDATA;
-            }
-            data[i] = (byte)(data[i - 1] + val);
-        }
-        data += stride;
-        for (j = 1; j < height; j++)
-        {
-            // restore left column
-            val = (uint)loco_get_rice(rc);
-            if (val == 2147483648u)
-            {
-                return AVERROR_INVALIDDATA;
-            }
-            data.V = (byte)(data[-stride] + val);
-            // restore all other pixels
-            for (i = 1; i < width; i++)
-            {
-                val = (uint)loco_get_rice(rc);
-                if (val == 2147483648u)
-                {
-                    return -1;
-                }
-                data[i] = (byte)((uint)loco_predict(data + i, stride) + val);
-            }
-            data += stride;
-        }
-        return get_bits_count(rc.gb) + 7 >> 3;
-    }
-
-    public sealed class LOCOContext : ICStruct<LOCOContext>
-    {
-        public AVCodecContext avctx;
-        public int lossy;
-        public int mode;
-        public void CopyFrom(LOCOContext o) { avctx = o.avctx; lossy = o.lossy; mode = o.mode; }
-        public void Clear() { avctx = null; lossy = 0; mode = 0; }
-    }
-
     public void rotate_faulty_loco(PU8 data, int width, int height, int stride)
     {
         int y = 0;
@@ -424,6 +351,15 @@ public partial class Loco : Dsp
         return avpkt.size - buf_size;
     buf_too_small_:
         return -EINVAL;
+    }
+
+    public sealed class LOCOContext : ICStruct<LOCOContext>
+    {
+        public AVCodecContext avctx;
+        public int lossy;
+        public int mode;
+        public void CopyFrom(LOCOContext o) { avctx = o.avctx; lossy = o.lossy; mode = o.mode; }
+        public void Clear() { avctx = null; lossy = 0; mode = 0; }
     }
 
     public int decode_init(AVCodecContext avctx)

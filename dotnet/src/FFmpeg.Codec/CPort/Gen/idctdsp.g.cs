@@ -224,33 +224,6 @@ public partial class Dsp
         dest.V = av_clip_uint8_c(dest.V + (block.V + 4 >> 3));
     }
 
-    public void put_signed_pixels_clamped_c(PS16 block, PU8 pixels, long line_size)
-    {
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < 8; i++)
-        {
-            for (j = 0; j < 8; j++)
-            {
-                if (block.V < -128)
-                {
-                    pixels.V = 0;
-                }
-                else if (block.V > 127)
-                {
-                    pixels.V = 255;
-                }
-                else
-                {
-                    pixels.V = (byte)(block.V + 128);
-                }
-                block++;
-                pixels++;
-            }
-            pixels += (int)(line_size - 8L);
-        }
-    }
-
     public void put_pixels_clamped4_c(PS16 block, PU8 pixels, int line_size)
     {
         int i = 0;

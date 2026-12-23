@@ -11,77 +11,77 @@ public abstract partial class CLib
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void AV_WB8(PU8 p, uint v) => p.A[p.O] = (byte)v;
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ushort AV_RL16(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(p.A.AsSpan(p.O, 2));
+    public static ushort AV_RL16(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WL16(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(p.A.AsSpan(p.O, 2), v);
+    public static void AV_WL16(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(p.A, p.O, 2), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ushort AV_RN16(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(p.A.AsSpan(p.O, 2));
+    public static ushort AV_RN16(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WN16(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(p.A.AsSpan(p.O, 2), v);
+    public static void AV_WN16(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(p.A, p.O, 2), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ushort AV_RN16A(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(p.A.AsSpan(p.O, 2));
+    public static ushort AV_RN16A(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WN16A(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(p.A.AsSpan(p.O, 2), v);
+    public static void AV_WN16A(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(p.A, p.O, 2), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ushort AV_RL16A(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(p.A.AsSpan(p.O, 2));
+    public static ushort AV_RL16A(PU8 p) => BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WL16A(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(p.A.AsSpan(p.O, 2), v);
+    public static void AV_WL16A(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(p.A, p.O, 2), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ushort AV_RB16(PU8 p) => BinaryPrimitives.ReadUInt16BigEndian(p.A.AsSpan(p.O, 2));
+    public static ushort AV_RB16(PU8 p) => BinaryPrimitives.ReadUInt16BigEndian(new ReadOnlySpan<byte>(p.A, p.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WB16(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16BigEndian(p.A.AsSpan(p.O, 2), v);
+    public static void AV_WB16(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16BigEndian(new Span<byte>(p.A, p.O, 2), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ushort AV_RB16A(PU8 p) => BinaryPrimitives.ReadUInt16BigEndian(p.A.AsSpan(p.O, 2));
+    public static ushort AV_RB16A(PU8 p) => BinaryPrimitives.ReadUInt16BigEndian(new ReadOnlySpan<byte>(p.A, p.O, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WB16A(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16BigEndian(p.A.AsSpan(p.O, 2), v);
+    public static void AV_WB16A(PU8 p, ushort v) => BinaryPrimitives.WriteUInt16BigEndian(new Span<byte>(p.A, p.O, 2), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint AV_RL32(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(p.A.AsSpan(p.O, 4));
+    public static uint AV_RL32(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WL32(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(p.A.AsSpan(p.O, 4), v);
+    public static void AV_WL32(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(p.A, p.O, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint AV_RN32(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(p.A.AsSpan(p.O, 4));
+    public static uint AV_RN32(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WN32(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(p.A.AsSpan(p.O, 4), v);
+    public static void AV_WN32(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(p.A, p.O, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint AV_RN32A(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(p.A.AsSpan(p.O, 4));
+    public static uint AV_RN32A(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WN32A(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(p.A.AsSpan(p.O, 4), v);
+    public static void AV_WN32A(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(p.A, p.O, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint AV_RL32A(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(p.A.AsSpan(p.O, 4));
+    public static uint AV_RL32A(PU8 p) => BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WL32A(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(p.A.AsSpan(p.O, 4), v);
+    public static void AV_WL32A(PU8 p, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(p.A, p.O, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint AV_RB32(PU8 p) => BinaryPrimitives.ReadUInt32BigEndian(p.A.AsSpan(p.O, 4));
+    public static uint AV_RB32(PU8 p) => BinaryPrimitives.ReadUInt32BigEndian(new ReadOnlySpan<byte>(p.A, p.O, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WB32(PU8 p, uint v) => BinaryPrimitives.WriteUInt32BigEndian(p.A.AsSpan(p.O, 4), v);
+    public static void AV_WB32(PU8 p, uint v) => BinaryPrimitives.WriteUInt32BigEndian(new Span<byte>(p.A, p.O, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static uint AV_RB32A(PU8 p) => BinaryPrimitives.ReadUInt32BigEndian(p.A.AsSpan(p.O, 4));
+    public static uint AV_RB32A(PU8 p) => BinaryPrimitives.ReadUInt32BigEndian(new ReadOnlySpan<byte>(p.A, p.O, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WB32A(PU8 p, uint v) => BinaryPrimitives.WriteUInt32BigEndian(p.A.AsSpan(p.O, 4), v);
+    public static void AV_WB32A(PU8 p, uint v) => BinaryPrimitives.WriteUInt32BigEndian(new Span<byte>(p.A, p.O, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong AV_RL64(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(p.A.AsSpan(p.O, 8));
+    public static ulong AV_RL64(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WL64(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(p.A.AsSpan(p.O, 8), v);
+    public static void AV_WL64(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(p.A, p.O, 8), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong AV_RN64(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(p.A.AsSpan(p.O, 8));
+    public static ulong AV_RN64(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WN64(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(p.A.AsSpan(p.O, 8), v);
+    public static void AV_WN64(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(p.A, p.O, 8), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong AV_RN64A(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(p.A.AsSpan(p.O, 8));
+    public static ulong AV_RN64A(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WN64A(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(p.A.AsSpan(p.O, 8), v);
+    public static void AV_WN64A(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(p.A, p.O, 8), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong AV_RL64A(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(p.A.AsSpan(p.O, 8));
+    public static ulong AV_RL64A(PU8 p) => BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(p.A, p.O, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WL64A(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(p.A.AsSpan(p.O, 8), v);
+    public static void AV_WL64A(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(p.A, p.O, 8), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong AV_RB64(PU8 p) => BinaryPrimitives.ReadUInt64BigEndian(p.A.AsSpan(p.O, 8));
+    public static ulong AV_RB64(PU8 p) => BinaryPrimitives.ReadUInt64BigEndian(new ReadOnlySpan<byte>(p.A, p.O, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WB64(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64BigEndian(p.A.AsSpan(p.O, 8), v);
+    public static void AV_WB64(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64BigEndian(new Span<byte>(p.A, p.O, 8), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong AV_RB64A(PU8 p) => BinaryPrimitives.ReadUInt64BigEndian(p.A.AsSpan(p.O, 8));
+    public static ulong AV_RB64A(PU8 p) => BinaryPrimitives.ReadUInt64BigEndian(new ReadOnlySpan<byte>(p.A, p.O, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void AV_WB64A(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64BigEndian(p.A.AsSpan(p.O, 8), v);
+    public static void AV_WB64A(PU8 p, ulong v) => BinaryPrimitives.WriteUInt64BigEndian(new Span<byte>(p.A, p.O, 8), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint AV_RL24(PU8 p) { var s = p.A.AsSpan(p.O, 3); return (uint)s[0] | (uint)s[1] << 8 | (uint)s[2] << 16; }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

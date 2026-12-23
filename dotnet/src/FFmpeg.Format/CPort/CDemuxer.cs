@@ -194,6 +194,9 @@ public sealed class CMuxer(FFOutputFormat f) : Muxer
     {
         var s = _s;
         (s.Muxer, s.oformat, s.pb) = (this, f.p, new FFIOContext { W = IO, seekable = IO.CanSeek ? 1 : 0 });
+        var url = System.Text.Encoding.UTF8.GetBytes(Url + "\0");
+        s.url = PS8.New(url.Length);
+        url.CopyTo(s.url.A, 0);
         if (BitExact) s.flags |= 0x400;
         s.metadata = CLibFormat.LoadMetadata(Metadata);
         s.streams = SPtr<AVStream>.New(Streams.Count);

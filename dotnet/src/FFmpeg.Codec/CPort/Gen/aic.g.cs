@@ -217,33 +217,6 @@ public partial class Aic : Dsp
         return 0;
     }
 
-    public void recombine_block(PS16 dst, PU8 scan, ref PS16 @base, ref PS16 ext)
-    {
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < 4; i++)
-        {
-            for (j = 0; j < 4; j++)
-            {
-                dst[scan[i * 8 + j]] = @base[j];
-            }
-            for (j = 0; j < 4; j++)
-            {
-                dst[scan[i * 8 + j + 4]] = ext[j];
-            }
-            @base += 4;
-            ext += 4;
-        }
-        for (; i < 8; i++)
-        {
-            for (j = 0; j < 8; j++)
-            {
-                dst[scan[i * 8 + j]] = ext[j];
-            }
-            ext += 8;
-        }
-    }
-
     public void recombine_block_il(PS16 dst, PU8 scan, ref PS16 @base, ref PS16 ext, int block_no)
     {
         int i = 0;
@@ -271,19 +244,6 @@ public partial class Aic : Dsp
                 dst[scan[i]] = ext[i];
             }
             ext += 64;
-        }
-    }
-
-    public void unquant_block(PS16 block, int q, PU8 quant_matrix)
-    {
-        int i = 0;
-        for (i = 0; i < 64; i++)
-        {
-            int val = (ushort)block[i];
-            int sign = val & 1;
-            // Scale the magnitude before restoring the sign.
-            val = (val + 1 >> 1) * q * quant_matrix[i] >> 4;
-            block[i] = (short)((val ^ (-sign)) + sign);
         }
     }
 

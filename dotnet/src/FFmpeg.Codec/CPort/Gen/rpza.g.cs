@@ -108,15 +108,7 @@ public partial class Rpza : Dsp
                             return AVERROR_INVALIDDATA;
                         }
                         block_ptr = row_ptr + pixel_ptr;
-                        for (pixel_y = 0; pixel_y < 4; pixel_y++)
-                        {
-                            for (pixel_x = 0; pixel_x < 4; pixel_x++)
-                            {
-                                pixels[block_ptr] = colorA;
-                                block_ptr++;
-                            }
-                            block_ptr += row_inc;
-                        }
+                        block1(pixels + block_ptr, stride, colorA);
                         {
                             pixel_ptr += 4;
                             if (pixel_ptr >= width)
@@ -165,17 +157,7 @@ public partial class Rpza : Dsp
                             return AVERROR_INVALIDDATA;
                         }
                         block_ptr = row_ptr + pixel_ptr;
-                        for (pixel_y = 0; pixel_y < 4; pixel_y++)
-                        {
-                            byte index = (byte)bytestream2_get_byteu(s.gb);
-                            for (pixel_x = 0; pixel_x < 4; pixel_x++)
-                            {
-                                byte idx = (byte)(index >> 2 * (3 - pixel_x) & 0x03);
-                                pixels[block_ptr] = color4[idx];
-                                block_ptr++;
-                            }
-                            block_ptr += row_inc;
-                        }
+                        block4(pixels + block_ptr, stride, color4, s.gb);
                         {
                             pixel_ptr += 4;
                             if (pixel_ptr >= width)
@@ -198,20 +180,7 @@ public partial class Rpza : Dsp
                         return AVERROR_INVALIDDATA;
                     }
                     block_ptr = row_ptr + pixel_ptr;
-                    for (pixel_y = 0; pixel_y < 4; pixel_y++)
-                    {
-                        for (pixel_x = 0; pixel_x < 4; pixel_x++)
-                        {
-                            // We already have color of upper left pixel
-                            if (pixel_y != 0 || pixel_x != 0)
-                            {
-                                colorA = (ushort)bytestream2_get_be16u(s.gb);
-                            }
-                            pixels[block_ptr] = colorA;
-                            block_ptr++;
-                        }
-                        block_ptr += row_inc;
-                    }
+                    colorA = (ushort)block16(pixels + block_ptr, stride, colorA, s.gb);
                     {
                         pixel_ptr += 4;
                         if (pixel_ptr >= width)
