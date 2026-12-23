@@ -1,0 +1,97 @@
+// Port of the tables of mov_read_udta_string and mac_to_unicode in libavformat/mov.c (LGPL-2.1-or-later). Generated from the C source.
+#nullable enable
+namespace FFmpeg.Format.Mov;
+
+internal enum MetaParse { None, Int8, Int8Padded, TrackOrDisc, Genre }
+
+/// <param name="Raw">The atom has no string length and language.</param>
+/// <param name="Tgp">May be a 3GPP TS 26.244 user data box.</param>
+internal readonly record struct MovMetaKey(string? Key, bool Raw = false, bool Tgp = false, MetaParse Parse = MetaParse.None)
+{
+    internal const string MacToUnicode = "\u00C4\u00C5\u00C7\u00C9\u00D1\u00D6\u00DC\u00E1\u00E0\u00E2\u00E4\u00E3\u00E5\u00E7\u00E9\u00E8\u00EA\u00EB\u00ED\u00EC\u00EE\u00EF\u00F1\u00F3\u00F2\u00F4\u00F6\u00F5\u00FA\u00F9\u00FB\u00FC\u2020\u00B0\u00A2\u00A3\u00A7\u2022\u00B6\u00DF\u00AE\u00A9\u2122\u00B4\u00A8\u2260\u00C6\u00D8\u221E\u00B1\u2264\u2265\u00A5\u00B5\u2202\u2211\u220F\u03C0\u222B\u00AA\u00BA\u03A9\u00E6\u00F8\u00BF\u00A1\u00AC\u221A\u0192\u2248\u2206\u00AB\u00BB\u2026\u00A0\u00C0\u00C3\u00D5\u0152\u0153\u2013\u2014\u201C\u201D\u2018\u2019\u00F7\u25CA\u00FF\u0178\u2044\u20AC\u2039\u203A\uFB01\uFB02\u2021\u00B7\u201A\u201E\u2030\u00C2\u00CA\u00C1\u00CB\u00C8\u00CD\u00CE\u00CF\u00CC\u00D3\u00D4\uF8FF\u00D2\u00DA\u00DB\u00D9\u0131\u02C6\u02DC\u00AF\u02D8\u02D9\u02DA\u00B8\u02DD\u02DB\u02C7";
+
+    /// <summary>The key for an atom type spelled in Latin-1.</summary>
+    internal static MovMetaKey Find(string type) =>
+        type switch
+        {
+            "@PRM" => new("premiere_version", Raw: true),
+            "@PRQ" => new("quicktime_version", Raw: true),
+            "aART" => new("album_artist"),
+            "akID" => new("account_type", Parse: MetaParse.Int8),
+            "albm" => new("album", Tgp: true),
+            "apID" => new("account_id"),
+            "auth" => new("author", Tgp: true),
+            "catg" => new("category"),
+            "cpil" => new("compilation", Parse: MetaParse.Int8),
+            "cprt" => new("copyright", Tgp: true),
+            "desc" => new("description"),
+            "dscp" => new("comment", Tgp: true),
+            "egid" => new("episode_uid", Parse: MetaParse.Int8),
+            "FIRM" => new("firmware", Raw: true),
+            "disk" => new("disc", Parse: MetaParse.TrackOrDisc),
+            "trkn" => new("track", Parse: MetaParse.TrackOrDisc),
+            "gnre" => new("genre", Tgp: true, Parse: MetaParse.Genre),
+            "hdvd" => new("hd_video", Parse: MetaParse.Int8),
+            "keyw" => new("keywords"),
+            "ldes" => new("synopsis"),
+            "manu" => new("make"),
+            "modl" => new("model"),
+            "name" => new("name"),
+            "pcst" => new("podcast", Parse: MetaParse.Int8),
+            "perf" => new("artist", Tgp: true),
+            "pgap" => new("gapless_playback", Parse: MetaParse.Int8),
+            "purd" => new("purchase_date"),
+            "rtng" => new("rating", Parse: MetaParse.Int8),
+            "soaa" => new("sort_album_artist"),
+            "soal" => new("sort_album"),
+            "soar" => new("sort_artist"),
+            "soco" => new("sort_composer"),
+            "sonm" => new("sort_name"),
+            "sosn" => new("sort_show"),
+            "stik" => new("media_type", Parse: MetaParse.Int8),
+            "titl" => new("title", Tgp: true),
+            "tnam" => new("title", Tgp: true),
+            "tven" => new("episode_id"),
+            "tves" => new("episode_sort", Parse: MetaParse.Int8Padded),
+            "tvnn" => new("network"),
+            "tvsh" => new("show"),
+            "tvsn" => new("season_number", Parse: MetaParse.Int8Padded),
+            "yrrc" => new("date", Tgp: true),
+            "©ART" => new("artist"),
+            "©PRD" => new("producer"),
+            "©alb" => new("album"),
+            "©aut" => new("artist"),
+            "©chp" => new("chapter"),
+            "©cmt" => new("comment"),
+            "©com" => new("composer"),
+            "©cpy" => new("copyright"),
+            "©day" => new("date"),
+            "©dir" => new("director"),
+            "©dis" => new("disclaimer"),
+            "©ed1" => new("edit_date"),
+            "©enc" => new("encoder"),
+            "©fmt" => new("original_format"),
+            "©gen" => new("genre"),
+            "©grp" => new("grouping"),
+            "©hst" => new("host_computer"),
+            "©inf" => new("comment"),
+            "©lyr" => new("lyrics"),
+            "©mak" => new("make"),
+            "©mod" => new("model"),
+            "©nam" => new("title"),
+            "©ope" => new("original_artist"),
+            "©prd" => new("producer"),
+            "©prf" => new("performers"),
+            "©req" => new("playback_requirements"),
+            "©src" => new("original_source"),
+            "©st3" => new("subtitle"),
+            "©swr" => new("encoder"),
+            "©too" => new("encoder"),
+            "©trk" => new("track"),
+            "©url" => new("URL"),
+            "©wrn" => new("warning"),
+            "©wrt" => new("composer"),
+            "©xyz" => new("location"),
+            _ => default,
+        };
+}

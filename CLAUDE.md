@@ -11,6 +11,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    `updated-memory-safety-rules`, so `unsafe`, pointers, `Unsafe.*`, `MemoryMarshal.Cast/Read/AsBytes/GetReference/CreateSpan`,
    `Vector*.LoadUnsafe/StoreUnsafe`, `GC.AllocateUninitializedArray`, `[SkipLocalsInit]` and P/Invoke are compile errors
    (CS9362 etc.). Never override these settings, never suppress the errors, never reference a package to get around them.
+   `MemoryMarshal.Cast` stays banned for now (user decision, open to revisiting). If it is the measured reason a codec misses
+   the 2x target, record the numbers in `todo.md` and ask the user; do not add an exception yourself.
 2. **Validate against the real FFmpeg.** Every codec/format/filter needs tests that compare with the reference binary built
    from *this* tree (`dotnet/tools/build-reference.sh`). Integer codecs, demuxers, muxers, scalers: byte-identical.
    Float codecs (AAC, MP3, AC-3, Vorbis, Opus): same sample count and SNR ≥ 90 dB, max error ≤ 2^-14 full scale vs. the
