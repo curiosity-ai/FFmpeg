@@ -315,6 +315,7 @@ internal sealed class HevcDecoder : Decoder
             v.SampleAspectRatio = Par.SampleAspectRatio;
             (v.ColorRange, v.ColorPrimaries, v.ColorTransfer, v.ColorSpace, v.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
+            if (_packet is not null && (_packet.Flags & PacketFlags.Discard) != 0) v.Flags |= FrameFlags.Discard;
             if (_sei.PictureStruct == HevcSei.StructTop) v.Flags |= FrameFlags.TopFieldFirst;
             if (_sei.PictureStruct is HevcSei.StructTop or HevcSei.StructBottom) v.Flags |= FrameFlags.Interlaced;
             f.SetPlanes();
@@ -376,7 +377,8 @@ internal sealed class HevcDecoder : Decoder
         ApplyCropping(dst);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
-        Output(dst);
+        if ((dst.Flags & FrameFlags.Discard) != 0) Recycle(dst); // decoded only for its followers
+        else Output(dst);
     }
 
     private long GuessPts(long pts, long dts)

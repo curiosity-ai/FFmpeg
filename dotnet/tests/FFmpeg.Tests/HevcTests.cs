@@ -1,0 +1,135 @@
+using FFmpeg.Codec;
+using FFmpeg.Format;
+using FFmpeg.Util;
+using static FFmpeg.Tests.Reference;
+
+namespace FFmpeg.Tests;
+
+/// <summary>Subset of the comparisons; tools/hevc-conformance.sh runs all JCT-VC streams of tests/fate/hevc.mak.</summary>
+public class HevcTests
+{
+    private const string Decode = "-map 0:v:0 -f framecrc", Copy = "-map 0:v:0 -c copy -f framecrc";
+
+    [Theory]
+    [InlineData("CIP_A_Panasonic_3.bit")]           // constrained intra prediction
+    [InlineData("TSKIP_A_MS_3.bit")]                // transform skip
+    [InlineData("SLIST_A_Sony_4.bit")]              // scaling lists
+    [InlineData("MAXBINS_A_TI_4.bit")]
+    [InlineData("WPP_B_ericsson_MAIN_2.bit")]       // entry points, one slice per row
+    [InlineData("WPP_F_ericsson_MAIN10_2.bit")]     // dependent slices, 10 bit
+    [InlineData("ENTP_A_Qualcomm_1.bit")]           // slice header extension, offsets
+    [InlineData("LTRPSPS_A_Qualcomm_1.bit")]        // long-term references
+    [InlineData("RAP_A_docomo_4.bit")]              // starts with a CRA picture: skipped RASL
+    [InlineData("RAP_B_Bossen_1.bit")]              // missing references
+    [InlineData("NoOutPrior_A_Qualcomm_1.bit")]
+    [InlineData("ipcm_B_NEC_3.bit")]
+    [InlineData("CONFWIN_A_Sony_1.bit")]            // cropping
+    [InlineData("TSCL_A_VIDYO_5.bit")]              // temporal layers
+    [InlineData("TMVP_A_MS_3.bit")]
+    [InlineData("WP_B_Toshiba_3.bit")]              // weighted prediction
+    [InlineData("INITQP_B_Sony_1.bit")]             // 10 bit, negative QP
+    [InlineData("Main_422_10_A_RExt_Sony_1.bin")]
+    [InlineData("IPCM_B_RExt_NEC.bit")]
+    [InlineData("MVHEVCS_A.bit")]                   // base layer of a multiview stream
+    public void Conformance(string file) => AssertSame(Fate("hevc-conformance/" + file), Decode);
+
+    [Theory]
+    [InlineData("12bit-444-qp74.hevc")]
+    [InlineData("cbf_cr_cb_TUDepth_4_circle.h265")]
+    [InlineData("tiles_nodeblock.hevc")]
+    [InlineData("tile_row_order_multislice.hevc")]
+    [InlineData("tile_row_order_dslice.hevc")]
+    [InlineData("flush-reuse.hevc")]
+    [InlineData("pir.hevc")]
+    [InlineData("paired_fields.hevc")]
+    [InlineData("hevc-monochrome.hevc")]
+    [InlineData("mv_nuh_layer_id.bit")]
+    [InlineData("multiview.mov")]
+    public void FateSample(string file) => AssertSame(Fate("hevc/" + file), Decode);
+
+    /// <summary>The last frame carries the discard flag of the edit list.</summary>
+    [Fact]
+    public void DiscardedFrame() => AssertSame(Fate("mov/elst_ends_betn_b_and_i.mp4"), Decode);
+
+    private static string X265(string name, string args = "info=0", string format = "yuv420p", string size = "400x226", string options = "") => Media("hevc-" + name,
+        $"-f lavfi -i testsrc2=s={size}:r=25,noise=alls=10:allf=t:all_seed=1 -frames:v 25 -pix_fmt {format} -c:v libx265 {options} -x265-params log-level=none:pools=2:{args}",
+        systemFFmpeg: true);
+
+    [Theory]
+    [InlineData("medium.hevc", "info=0", "yuv420p")]
+    [InlineData("slow.hevc", "rect=1:amp=1:tskip=1:weightb=1:bframes=5:ref=5:rd=4", "yuv420p")]
+    [InlineData("lossless.hevc", "lossless=1", "yuv420p")]
+    [InlineData("wpp.hevc", "wpp=1:slices=2:ctu=32", "yuv420p")]
+    [InlineData("ctu16.hevc", "ctu=16:min-cu-size=8", "yuv420p")]
+    [InlineData("lists.hevc", "scaling-list=default:cu-lossless=1:constrained-intra=1", "yuv420p")]
+    [InlineData("strong.hevc", "deblock=6,6:crf=45", "yuv420p")]
+    [InlineData("10bit.hevc", "weightb=1", "yuv420p10le")]
+    [InlineData("12bit.hevc", "weightb=1", "yuv420p12le")]
+    [InlineData("422.hevc", "scaling-list=default", "yuv422p")]
+    [InlineData("422-10bit.hevc", "info=0", "yuv422p10le")]
+    [InlineData("422-12bit.hevc", "info=0", "yuv422p12le")]
+    [InlineData("444.hevc", "info=0", "yuv444p")]
+    [InlineData("444-10bit.hevc", "scaling-list=default", "yuv444p10le")]
+    [InlineData("444-12bit.hevc", "info=0", "yuv444p12le")]
+    [InlineData("gray.hevc", "info=0", "gray")]
+    [InlineData("gray10.hevc", "info=0", "gray10le")]
+    [InlineData("opengop.mp4", "keyint=8:open-gop=1", "yuv420p")]
+    [InlineData("opengop.ts", "keyint=8:open-gop=1", "yuv420p10le")]
+    public void Libx265(string name, string args, string format) => AssertSame(X265(name, args, format), Decode);
+
+    [Theory]
+    [InlineData("medium.hevc", "info=0", "yuv420p")]
+    [InlineData("wpp.hevc", "wpp=1:slices=2:ctu=32", "yuv420p")]
+    [InlineData("opengop.mp4", "keyint=8:open-gop=1", "yuv420p")]
+    [InlineData("opengop.ts", "keyint=8:open-gop=1", "yuv420p10le")]
+    public void ParserAndStreamCopy(string name, string args, string format) => AssertSame(X265(name, args, format), Copy);
+
+    /// <summary>Damaged streams may only raise FFmpegException, and must come to an end.</summary>
+    [Theory]
+    [InlineData("medium.hevc", "info=0", "yuv420p")]
+    [InlineData("slow.hevc", "rect=1:amp=1:tskip=1:weightb=1:bframes=5:ref=5:rd=4", "yuv420p")]
+    [InlineData("wpp.hevc", "wpp=1:slices=2:ctu=32", "yuv420p")]
+    [InlineData("422-10bit.hevc", "info=0", "yuv422p10le")]
+    [InlineData("444-12bit.hevc", "info=0", "yuv444p12le")]
+    public void Damaged(string name, string args, string format)
+    {
+        byte[] good = File.ReadAllBytes(X265(name, args, format));
+        string tmp = Path.GetTempFileName();
+        try
+        {
+            for (int seed = 0; seed < 24; seed++)
+            {
+                var r = new Random(seed);
+                byte[] d = [.. good];
+                int from = seed % 4 == 3 ? 0 : 120; // every fourth run also damages the parameter sets
+                for (int i = r.Next(1, 30); i > 0; i--) d[r.Next(from, from == 0 ? 120 : d.Length)] = (byte)r.Next(256);
+                if (seed % 3 == 0) d = d[..r.Next(d.Length / 3, d.Length)];
+                File.WriteAllBytes(tmp, d);
+                DecodeAll(tmp);
+            }
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    private static void DecodeAll(string path)
+    {
+        try
+        {
+            using var d = FormatRegistry.Open(path, "hevc");
+            using var dec = CodecRegistry.CreateDecoder(d.Streams[0].Par);
+            using var p = new Packet();
+            using var f = new Frame();
+            int frames = 0;
+            while (d.ReadFrame(p))
+            {
+                try { dec.Send(p); } catch (FFmpegException) { }
+                while (dec.TryReceive(f)) frames++;
+                p.Unref();
+            }
+            dec.SendEof();
+            while (dec.TryReceive(f)) frames++;
+            Assert.InRange(frames, 0, 1000);
+        }
+        catch (FFmpegException) { }
+    }
+}

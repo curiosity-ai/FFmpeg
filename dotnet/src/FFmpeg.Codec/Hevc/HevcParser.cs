@@ -140,7 +140,6 @@ internal sealed class HevcParser : Parser
     {
         var par = Par!;
         bool first = gb.Get1() != 0;
-        if (_sei.PictureStruct <= (int)FieldOrder.BT) par.FieldOrder = (FieldOrder)_sei.PictureStruct;
         if (NalUnit.IsIrap(nal.Type))
         {
             IsKey = true;
@@ -149,7 +148,6 @@ internal sealed class HevcParser : Parser
         uint id = (uint)gb.Ue();
         if (id >= HevcParamSets.MaxPps || _ps.Pps[id] is not { } pps) return true;
         var sps = pps.Sps;
-        (par.Width, par.Height, par.PixelFormat) = (sps.DisplayWidth, sps.DisplayHeight, sps.PixFmt);
         (par.Profile, par.Level) = (sps.ProfileIdc, sps.LevelIdc);
         if (HevcParamSets.FrameRate(sps) is { } rate) par.FrameRate = rate;
         if (!first)

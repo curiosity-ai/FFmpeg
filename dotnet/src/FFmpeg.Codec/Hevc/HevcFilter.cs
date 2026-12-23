@@ -180,7 +180,8 @@ internal sealed partial class HevcSlice
             {
                 int bs0 = vbs[row + (x >> 2)], bs1 = vbs[row + v * bsw + (x >> 2)];
                 if (((bs0 | bs1) & 2) == 0) continue;
-                int qp0 = (QpAt(x - 1, y) + QpAt(x, y) + 1) >> 1, qp1 = (QpAt(x - 1, y + 4 * v) + QpAt(x, y + 4 * v) + 1) >> 1;
+                int qp0 = bs0 == 2 ? (QpAt(x - 1, y) + QpAt(x, y) + 1) >> 1 : 0;
+                int qp1 = bs1 == 2 ? (QpAt(x - 1, y + 4 * v) + QpAt(x, y + 4 * v) + 1) >> 1 : 0;
                 if (pcm)
                 {
                     noP = PcmAt(x - 1, y) | PcmAt(x - 1, y + 4 * v) << 1;
