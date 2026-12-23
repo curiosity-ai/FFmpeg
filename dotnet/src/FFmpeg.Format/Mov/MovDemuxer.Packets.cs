@@ -332,10 +332,29 @@ internal sealed partial class MovDemuxer
         }
     }
 
+    /// <summary>The caller replaced the input by other fragments of the same tracks (HLS): forget the indexes of the old ones.</summary>
+    private bool RestartFragments()
+    {
+        _frags.Clear();
+        (_fragCurrent, _fragsComplete) = (-1, false);
+        foreach (var st in Streams)
+        {
+            var sc = Track(st);
+            sc.LastEditDts = sc.LastShownDts = FFConst.NoPts;
+            while (sc.EditPreroll.TryDequeue(out var p)) p.Dispose();
+            SetCurrent(sc, default);
+            sc.SeekPending = false;
+            sc.StblIndexEntries = sc.StscCount = sc.StscFragmentCount = 0;
+            st.PacketIndex.Clear();
+        }
+        return SwitchRoot(-1, -1) >= 0;
+    }
+
     private bool ReadNext(Packet pkt)
     {
         while (true)
         {
+            if (!IO.CanSeek && IO.Position == 0 && !RestartFragments()) return false;
             var st = FindNextSample();
             if (st is null || _nextRootAtom != 0 && st.PacketIndex[Track(st).Current.Index].Pos > _nextRootAtom)
             {
@@ -379,7 +398,7 @@ internal sealed partial class MovDemuxer
         e.Timestamp = EditDts(sc, decodeEdit, e.Timestamp);
         sc.SeekPending = false;
         NextSample(sc);
-        if (_nextRootAtom != 0)
+        if (_nextRootAtom != 0 && sc.Extents is null)
         {
             e.Pos = Math.Min(e.Pos, _nextRootAtom);
             e.Size = (int)Math.Min(e.Size, _nextRootAtom - e.Pos);
@@ -412,6 +431,7 @@ internal sealed partial class MovDemuxer
             {
                 if (!ReadEia608(IO, pkt, e.Size)) throw FFmpegException.InvalidData("invalid c608 sample");
             }
+            else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
             else
             {
                 int size = e.Size;
@@ -449,8 +469,9 @@ internal sealed partial class MovDemuxer
             if (edit > 0 && sc.LastShownDts != FFConst.NoPts) pkt.Dts = Math.Min(Math.Max(pkt.Dts, SatAdd(sc.LastShownDts, 1)), pkt.Pts);
             sc.LastShownDts = pkt.Dts;
         }
+        FilterEncrypted(sc, pkt, current.Index, bufferPreroll);
         var desc = SampleDesc(sc, current.Index);
-        if (discarded && continueGop && ((pkt.Flags & PacketFlags.Disposable) != 0 || st.Par.CodecId == CodecId.H264 && DisposableAvc(desc, pkt.Data))) return false;
+        if (discarded && continueGop && ((pkt.Flags & PacketFlags.Disposable) != 0 || st.Par.CodecId == CodecId.H264 && sc.Encryption is null && DisposableAvc(desc, pkt.Data))) return false;
         // a different id for the same audio configuration keeps decoder and parser state
         if (audio && desc is not null && sc.LastStsd is not null && desc != sc.LastStsd && SameAudioConfig(desc, sc.LastStsd)) desc = sc.LastStsd;
         AddStsdSideData(sc, desc, pkt);

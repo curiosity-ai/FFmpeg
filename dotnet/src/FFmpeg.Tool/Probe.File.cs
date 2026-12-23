@@ -174,7 +174,7 @@ internal sealed partial class Probe
             if (!_d.SeekFile(-1, -long.MaxValue, target, long.MaxValue, SeekFlags.None)) throw FFmpegException.InvalidArgument($"Could not seek to position {interval.Start}");
         }
         using var pkt = new Packet();
-        for (; _d.ReadFrame(pkt); pkt.Unref())
+        for (; ReadPacket(pkt); pkt.Unref())
         {
             if (pkt.StreamIndex >= _streams.Count || !_streams[pkt.StreamIndex].Selected) continue;
             var s = _streams[pkt.StreamIndex];
@@ -195,6 +195,17 @@ internal sealed partial class Probe
             if (_readFrames) Decode(s, pkt);
         }
         if (_readFrames) foreach (var s in _streams) Decode(s, null);
+    }
+
+    /// <summary>av_read_frame; an error ends the input, and the frames decoded so far are still shown.</summary>
+    private bool ReadPacket(Packet pkt)
+    {
+        try { return _d.ReadFrame(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Error(e.Message);
+            return false;
+        }
     }
 
     /// <summary>process_frame until the packet is used up; null drains the decoder.</summary>

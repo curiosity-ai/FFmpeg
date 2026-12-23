@@ -29,7 +29,7 @@ internal sealed partial class MovMuxer
         return s.Length == 0 ? -1 : (s[0] - 0x60) << 10 | (s[1] - 0x60) << 5 | (s[2] - 0x60);
     }
 
-    private static int Atoi(string s)
+    internal static int Atoi(string s)
     {
         s = s.TrimStart(' ', '\t', '\n', '\v', '\f', '\r');
         int n = s.Length > 0 && s[0] is '+' or '-' ? 1 : 0, start = n;

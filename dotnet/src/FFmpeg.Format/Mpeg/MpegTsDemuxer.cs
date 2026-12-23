@@ -6,7 +6,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.Mpeg;
 
 /// <summary>MPEG-2 transport streams with 188, 192 (M2TS/DVHS) or 204 byte (FEC) packets.</summary>
-internal sealed partial class MpegTsDemuxer : Demuxer
+internal sealed partial class MpegTsDemuxer(bool raw = false) : Demuxer
 {
     internal const int PacketSize = 188, DvhsPacketSize = 192, FecPacketSize = 204;
     private const int ProbeBuffer = 8192, ProbeMargin = 5, MaxPid = 8192, MaxSection = 4096, NullPid = 0x1fff;
@@ -574,11 +574,17 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         _skipClear = Option("skip_clear", false);
 
         long pos = IO.Position;
+        IO.Keep((int)Math.Clamp(ProbeSize, _resyncSize, 1 << 28));
         _rawSize = DetectPacketSize();
         if (_rawSize == 0)
         {
             Log.Warn("Could not detect TS packet size, defaulting to non-FEC/DVHS");
             _rawSize = PacketSize;
+        }
+        if (raw)
+        {
+            ReadRawHeader(pos);
+            return;
         }
         OpenSection(SdtPid, OnSdt);
         OpenSection(0, OnPat);
@@ -587,11 +593,14 @@ internal sealed partial class MpegTsDemuxer : Demuxer
         HandlePackets(Math.Max(ProbeSize / _rawSize, 1));
         _autoGuess = true;
         _noHeader = true;
-        if (IO.CanSeek || pos == IO.Position) IO.Seek(pos);
+        IO.Release();
+        try { IO.Seek(pos); }
+        catch (FFmpegException) when (!IO.CanSeek) { } // it was too far
     }
 
     public override bool ReadPacket(Packet pkt)
     {
+        if (raw) return ReadRawPacket(pkt);
         _pkt = pkt;
         try
         {

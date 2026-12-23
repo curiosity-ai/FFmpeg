@@ -10,6 +10,8 @@ namespace FFmpeg.Format.Wav;
 
 public sealed class CafMuxer : Muxer
 {
+    public override bool TsNegative => false;
+
     private long _data, _duration, _packets;
     private int _frameSize;
     private readonly List<byte> _table = [];

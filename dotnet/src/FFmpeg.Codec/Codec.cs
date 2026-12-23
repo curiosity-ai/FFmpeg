@@ -28,7 +28,7 @@ public abstract class Decoder : IDisposable
     {
         (Par, Options) = (par.Clone(), options);
         Detect = ErrorDetectionOption.Get(options, ErrorDetection.None);
-        _intraOnly = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
+        AllKeyFrames = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
     /// <summary>Private copy of the stream parameters. The decoder updates it (format, size, layout, ...) once known.</summary>
@@ -77,13 +77,14 @@ public abstract class Decoder : IDisposable
     }
 
     /// <summary>Every frame of a codec without prediction between frames is a key frame.</summary>
-    private readonly bool _intraOnly;
+    /// <summary>Set for intra-only codecs. Decoders that decide themselves which pictures are key frames clear it.</summary>
+    protected bool AllKeyFrames { get; set; }
 
     /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
     public bool TryReceive(Frame frame)
     {
         if (!_ready.TryDequeue(out var f)) return false;
-        if (_intraOnly) f.Flags |= FrameFlags.Key;
+        if (AllKeyFrames) f.Flags |= FrameFlags.Key;
         frame.MoveFrom(f);
         Recycle(f);
         return true;

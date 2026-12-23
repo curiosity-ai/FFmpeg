@@ -128,6 +128,8 @@ internal sealed class Mss2Decoder : Decoder
 
     public Mss2Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
+        AllKeyFrames = false;
+        Par.ChromaLocation = 1; // set by the embedded WMV9 decoder
         _c = Mss12.Init(Par, 1, _sc0, _sc1);
         int w = Par.Width, h = Par.Height;
         _stride = w * 3 + 3;
@@ -587,6 +589,7 @@ internal sealed class Mss2Decoder : Decoder
         for (int y = 0; y < h; y++) target.AsSpan(y * _stride, row).CopyTo(f.Data(0)[(y * f.Stride(0))..]);
         f.IsKey = key;
         f.PictureType = key ? PictureType.I : PictureType.P;
+        f.ChromaLocation = Par.ChromaLocation;
         SetTiming(f, packet);
         Output(f);
 

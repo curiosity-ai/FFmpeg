@@ -5,15 +5,12 @@
 check ac4/*.ts * AC-4 parser not ported: sample rate, channels and duration are missing
 check dra/*.ts * DRA parser not ported: sample rate, channels and duration are missing
 check hevc/alpha.mp4 decode HEVC alpha layer (multilayer decoding) not ported
-check isom/vc1-wmapro.ism * VC-1 parser not ported: aspect ratio and frame types are missing
-check lcevc/*.mp4 * LCEVC tracks (lvc1) and the LCEVC parser not ported
-check lcevc/L_VVC* * VVC parser not ported: size, access units and timestamps are missing
-check lcevc/*_dualTrack.ts * LCEVC parser not ported: the second track has no access units
+check lcevc/*_dualTrack.* * ffmpeg merges an LCEVC track into the base stream (lcevc_merge in stream group graphs): not ported
 check mkv/hdr10_plus_vp9_sample.webm * HDR10+ dynamic metadata not ported
-check mov/mixed_two_mdats.mp4 * HEIF items (iloc, iinf) not ported: the still picture track is missing
-check mov/*encrypted* * common encryption (sinf, tenc, senc) not ported
-check mov/mov-piff-cenc-hybrid.mp4 * common encryption (sinf, tenc, senc) not ported
-check mov/mpegh_layout16.mp4 remux.mp4 MPEG-H (mhaC) in the MP4 muxer not ported
-check mpegh3da/* remux.mp4 MPEG-H (mhaC) in the MP4 muxer not ported
-check mov/uncv-* * uncompressed video sample entry (uncv, ISO/IEC 23001-17) not ported
 check mpeg4/mpeg4_sstp_dpcm.m4v * MPEG-4 studio profile not ported
+check avif/*grid.avif * HEIF tile grids (stream groups, xstack) not ported: C builds a filter graph for the whole picture
+check heif-conformance/C007.heic * HEIF tile grids (stream groups, xstack) not ported: C builds a filter graph for the whole picture
+check real/ra_cook.rm * cook parser not ported: packet durations are missing
+check real/rv30.rm * cook parser not ported: packet durations of the audio are missing
+check real/spygames-2MB.rmvb * cook parser not ported: packet durations of the audio are missing
+check sipr/sipr_5k0.rm * SIPR parser not ported: frames are not split

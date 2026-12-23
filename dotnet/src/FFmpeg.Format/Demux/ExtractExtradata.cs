@@ -7,7 +7,7 @@ namespace FFmpeg.Format;
 public static class ExtractExtradata
 {
     public static bool Supports(CodecId id) => id is CodecId.Av1 or CodecId.Avs2 or CodecId.Avs3 or CodecId.Cavs or CodecId.H264 or CodecId.Hevc or
-        CodecId.Mpeg1video or CodecId.Mpeg2video or CodecId.Mpeg4 or CodecId.Vc1 or CodecId.Vvc;
+        CodecId.Mpeg1video or CodecId.Mpeg2video or CodecId.Mpeg4 or CodecId.Vc1 or CodecId.Vvc or CodecId.Lcevc;
 
     /// <summary>The extradata, or null when the packet has none.</summary>
     public static byte[]? Extract(CodecId id, ReadOnlySpan<byte> d) => id switch
@@ -17,8 +17,67 @@ public static class ExtractExtradata
         CodecId.Mpeg4 or CodecId.Cavs or CodecId.Avs2 or CodecId.Avs3 => Mpeg4(d),
         CodecId.Vc1 => Vc1(d),
         CodecId.Av1 => Av1(d),
+        CodecId.Lcevc => Lcevc(d),
         _ => null,
     };
+
+    /// <summary>
+    /// extract_extradata_lcevc: a unit with the sequence, global and additional information blocks of each unit. The blocks count
+    /// bytes without emulation prevention, but keep it in the copy.
+    /// </summary>
+    private static byte[]? Lcevc(ReadOnlySpan<byte> d)
+    {
+        List<byte> result = [];
+        for (int start = d.IndexOf("\0\0\u0001"u8); start >= 0;)
+        {
+            var unit = d[(start + 3)..];
+            int next = unit.IndexOf("\0\0\u0001"u8);
+            start = next < 0 ? -1 : start + 3 + next;
+            if (next >= 0) unit = unit[..next];
+            while (unit.Length > 0 && unit[^1] == 0) unit = unit[..^1];
+            if (unit.Length < 2 || (unit[0] >> 1 & 31) is not (28 or 29)) continue;
+            int p = 2, zeros = 0, last = unit.Length - 1; // the last byte is the trailing bit
+            bool any = false, config = false;
+            while (p < last)
+            {
+                int block = p, code = Next(unit, ref p, ref zeros), size = code >> 5;
+                if (size == 6) return null;
+                if (size == 7)
+                {
+                    long n = 0;
+                    for (int i = 0, b = 128; i < 10 && (b & 128) != 0; i++)
+                    {
+                        if (p >= unit.Length) return null;
+                        b = Next(unit, ref p, ref zeros);
+                        n = Math.Min(n << 7 | (uint)b & 127, int.MaxValue);
+                    }
+                    size = (int)n;
+                }
+                if (size > last - p) return null;
+                for (int i = 0; i < size; i++)
+                {
+                    if (p >= last) return null;
+                    Next(unit, ref p, ref zeros);
+                }
+                if ((code & 31) is not (0 or 1 or 5)) continue;
+                if (!any) result.AddRange(result.Count == 0 ? [0, 0, 0, 1, unit[0], unit[1]] : (ReadOnlySpan<byte>)[0, 0, 1, unit[0], unit[1]]);
+                (any, config) = (true, config | (code & 31) != 5);
+                result.AddRange(unit[block..p]);
+            }
+            if (any && !config) return null;
+            if (any) result.Add(0x80);
+        }
+        return result.Count == 0 ? null : [.. result];
+
+        // the next byte of the payload, without an emulation prevention byte before it
+        static int Next(ReadOnlySpan<byte> u, ref int p, ref int zeros)
+        {
+            if (zeros >= 2 && u[p] == 3 && p + 1 < u.Length) (p, zeros) = (p + 1, 0);
+            int b = u[p++];
+            zeros = b == 0 ? zeros + 1 : 0;
+            return b;
+        }
+    }
 
     /// <summary>avpriv_find_start_code: returns the position after the 4 byte code (or the end) and the last four bytes seen.</summary>
     internal static int FindStartCode(ReadOnlySpan<byte> d, int p, ref uint state)

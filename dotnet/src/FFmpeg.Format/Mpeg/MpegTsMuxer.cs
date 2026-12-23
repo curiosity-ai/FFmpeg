@@ -566,6 +566,15 @@ internal sealed partial class MpegTsMuxer : Muxer
     }
 
     /// <summary>mpegts_write_flush.</summary>
+    internal override void ResendHeaders() => _flags |= TsFlags.ResendHeaders;
+    /// <summary>mpegts_flags is set to resend_headers, without the flags from the options.</summary>
+    internal void OnlyResendHeaders() => _flags = TsFlags.ResendHeaders;
+    internal override bool FlushPackets()
+    {
+        WriteTrailer();
+        return true;
+    }
+
     public override void WriteTrailer()
     {
         foreach (var ts in _streams) FlushAudio(ts, -1);

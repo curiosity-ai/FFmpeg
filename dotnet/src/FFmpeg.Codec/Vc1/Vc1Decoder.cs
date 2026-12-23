@@ -143,7 +143,8 @@ internal sealed class Vc1Decoder : Decoder
     private readonly bool _image, _advanced;
     private readonly List<Slice> _slices = [];
     private byte[] _buf = [];
-    private long _pts, _duration, _dts;
+    private long _pts, _duration, _dts, _position;
+    private int _size;
     private PtsCorrection _ptsCorrection = new();
 
     public Vc1Decoder(CodecParameters par, CodecOptions options) : base(par, options)
@@ -221,7 +222,7 @@ internal sealed class Vc1Decoder : Decoder
     {
         f.SampleAspectRatio = _avctx.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (f.Pts, f.Duration) = (_pts, _duration);
+        (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
     }
 
     private void Emit(Frame src, long dts)
@@ -269,7 +270,7 @@ internal sealed class Vc1Decoder : Decoder
     {
         var (v, a) = (_v, _avctx);
         var s = v.S;
-        (_pts, _duration, _dts) = (packet.Pts, packet.Duration, packet.Dts);
+        (_pts, _duration, _dts, _position, _size) = (packet.Pts, packet.Duration, packet.Dts, packet.Position, packet.Size);
         ReadOnlySpan<byte> buf = packet.Data;
         v.SecondField = 0;
         if (buf.Length >= 4 && Rb32(buf[^4..]) == 0x10A) buf = buf[..^4];

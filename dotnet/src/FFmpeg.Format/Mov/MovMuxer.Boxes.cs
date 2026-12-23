@@ -276,6 +276,11 @@ internal sealed partial class MovMuxer
         WriteStsc(pb, t);
         WriteStsz(pb, t);
         WriteStco(pb, t);
+        if (t.Encryption is { } c && t.Entry != 0)
+        {
+            c.WriteTables(pb, _moovFileOffset, true);
+            if (!Has(MovFlags.HybridFragmented)) c.TotalNeeded = false;
+        }
         if (par.CodecId is CodecId.Opus or CodecId.Aac) WritePreroll(pb, t);
         End(pb, pos);
     }
@@ -336,6 +341,7 @@ internal sealed partial class MovMuxer
             uint ctag = t.Par.CodecTag;
             (type, descr) = t.Par.CodecType switch
             {
+                MediaType.Video when _mode == Mode.Avif => (t == _tracks[0] ? "pict" : "auxv", "PictureHandler"),
                 MediaType.Video => ("vide", "VideoHandler"),
                 MediaType.Audio => ("soun", "SoundHandler"),
                 MediaType.Subtitle when IsClcp(t) => ("clcp", "ClosedCaptionHandler"),
@@ -467,8 +473,9 @@ internal sealed partial class MovMuxer
     private void WriteTkhd(IOWriter pb, Track t, MediaStream? st)
     {
         long duration = MathUtil.RescaleRnd(PtsDuration(t), _movieTimescale, t.Timescale, Rounding.Up);
+        if (_mode == Mode.Avif) duration = _loop == 0 ? long.MaxValue : duration * _loop;
         int group = st is null ? 0 : _perStreamGrouping ? st.Index : _mode != Mode.Mp4 || Streams.Count > 1 ? (int)st.Par.CodecType : 0;
-        uint flags = 2 | 4 | (_mode == Mode.Mov ? 8u : 0) | (t.Enabled ? 1u : 0);
+        uint flags = (_mode == Mode.Avif && t != _tracks[0] ? 0u : 6) | (_mode == Mode.Mov ? 8u : 0) | (t.Enabled ? 1u : 0);
         int v = BoxVersion(t, duration);
         pb.WriteU32BE(v == 1 ? 104u : 92);
         pb.WriteTag("tkhd");
@@ -489,7 +496,7 @@ internal sealed partial class MovMuxer
         if (st is not null && t.Par.CodecType is MediaType.Video or MediaType.Subtitle)
         {
             long full = t.Par.Width * 0x10000L, w = full;
-            if (t.Mode != Mode.Mov)
+            if (t.Mode is not (Mode.Mov or Mode.Avif))
             {
                 var sar = st!.SampleAspectRatio;
                 w = sar.Den == 0 ? 1L << 32 : MathUtil.Rescale(sar.Num, full, sar.Den);
@@ -530,13 +537,15 @@ internal sealed partial class MovMuxer
             if (dts != c.Dts || ct != c.Cts && c.Dts >= 0) (dts, ct) = (c.Dts, c.Cts);
         }
         long delay = MathUtil.RescaleRnd(dts + ct, _movieTimescale, t.Timescale, Rounding.Down);
+        bool avif = _mode == Mode.Avif;
+        if (avif) (delay, ct) = (0, 0);
         if (delay >= int.MaxValue) version = 1;
         int size = 24 + (delay > 0 ? 2 : 1) * (version == 1 ? 20 : 12);
         pb.WriteU32BE((uint)size);
         pb.WriteTag("edts");
         pb.WriteU32BE((uint)size - 8);
         pb.WriteTag("elst");
-        pb.WriteU32BE((uint)version << 24);
+        pb.WriteU32BE((uint)version << 24 | (avif && _loop != 1 ? 1u : 0));
         pb.WriteU32BE(delay > 0 ? 2u : 1);
         if (delay > 0)
         {
@@ -544,7 +553,7 @@ internal sealed partial class MovMuxer
             WriteTimes(pb, version, -1);
             pb.WriteU32BE(0x10000);
         }
-        else
+        else if (!avif)
         {
             ct = -Math.Min(dts, 0);
             duration += delay;
@@ -569,6 +578,7 @@ internal sealed partial class MovMuxer
             if (_useEditList != 0) WriteEdts(pb, t);
             else if (t.Entry != 0 && t.Cluster[0].Dts != 0 || t.Mode == Mode.Psp || IsClcp(t)) Log.Warn("Not writing any edit list even though one would have been required");
         }
+        if (_animated) WriteEdts(pb, t);
         if (t.References.Count != 0)
         {
             long p = Begin(pb, "tref");
@@ -696,7 +706,7 @@ internal sealed partial class MovMuxer
             }
         }
         WriteMvhd(pb);
-        if (_mode != Mode.Mov && Options.GetInt("skip_iods", 1) == 0) WriteIods(pb);
+        if (_mode is not (Mode.Mov or Mode.Avif) && Options.GetInt("skip_iods", 1) == 0) WriteIods(pb);
         for (int i = 0; i < _tracks.Count; i++)
             if (_tracks[i].Entry > 0 || Has(MovFlags.Fragment)) WriteTrak(pb, _tracks[i], i < Streams.Count ? _tracks[i].St : null);
         if (Has(MovFlags.Fragment) && !(Has(MovFlags.HybridFragmented) && _moovWritten))
@@ -714,8 +724,38 @@ internal sealed partial class MovMuxer
             }
         }
         if (_mode == Mode.Psp) WriteUuidUsmt(pb);
-        else WriteMovieUdta(pb);
+        else if (_mode != Mode.Avif) WriteMovieUdta(pb);
+        foreach (var st in Streams) WritePssh(pb, st);
         End(pb, pos);
+    }
+
+    /// <summary>mov_write_pssh_tag: the AV_PKT_DATA_ENCRYPTION_INIT_INFO side data, a count followed by blocks of four sizes and their data.</summary>
+    private static void WritePssh(IOWriter pb, MediaStream st)
+    {
+        int index = st.Par.SideData.FindIndex(static s => s.Type == (int)PacketSideDataType.EncryptionInitInfo);
+        if (index < 0) return;
+        var d = st.Par.SideData[index].Data.AsSpan();
+        int count = d.Length >= 4 ? BinaryPrimitives.ReadInt32BigEndian(d) : 0;
+        d = d[Math.Min(4, d.Length)..];
+        for (; count > 0 && d.Length >= 16; count--)
+        {
+            int system = BinaryPrimitives.ReadInt32BigEndian(d), keys = BinaryPrimitives.ReadInt32BigEndian(d[4..]), key = BinaryPrimitives.ReadInt32BigEndian(d[8..]),
+                size = BinaryPrimitives.ReadInt32BigEndian(d[12..]);
+            d = d[16..];
+            long total = (long)system + (long)keys * key + size;
+            if ((system | keys | key | size) < 0 || total > d.Length) return;
+            var info = d[..(int)total];
+            d = d[(int)total..];
+            if (size == 0 && keys == 0) continue;
+            long pos = Begin(pb, "pssh");
+            pb.WriteU32BE(1 << 24);
+            pb.Write(info[..system]);
+            pb.WriteU32BE((uint)keys);
+            pb.Write(info[system..^size]);
+            pb.WriteU32BE((uint)size);
+            pb.Write(info[^size..]);
+            End(pb, pos);
+        }
     }
 
     private void WriteIods(IOWriter pb)
@@ -769,6 +809,7 @@ internal sealed partial class MovMuxer
     private void WriteMoovTo(IOWriter pb)
     {
         _box.Reset();
+        _moovFileOffset = pb.Position;
         WriteMoov(_box.IO);
         pb.Write(_box.Data);
     }
@@ -800,6 +841,7 @@ internal sealed partial class MovMuxer
                 Mode.Ipod => (video ? "M4V " : "M4A ", minor),
                 Mode.Ism => ("isml", minor),
                 Mode.F4v => ("f4v ", minor),
+                Mode.Avif => (_animated ? "avis" : "avif", 0u),
                 _ => ("qt  ", minor),
             };
         long pos = Begin(pb, "ftyp");
@@ -807,6 +849,7 @@ internal sealed partial class MovMuxer
         pb.WriteU32BE(minor);
         pb.WriteTag(major);
         if (_mode == Mode.Ism) pb.WriteTag("piff");
+        else if (_mode == Mode.Avif) WriteAvifBrands(pb);
         else if (_mode != Mode.Mov)
         {
             if (mp4)
