@@ -17,7 +17,7 @@ internal static class KnownOptions
         "max_prediction_order max_size max_streams max_stts_delta max_ts_probe max_webp_delay mbs_per_slice merge_pmt_versions metadata_header_padding " +
         "min_delay min_frag_duration min_partition_order min_prediction_order mixing_level moov_size mov_gamma movflags movie_timescale mpegts_copyts " +
         "mpegts_flags mpegts_m2ts_mode mpegts_original_network_id mpegts_pcr_pid mpegts_pmt_start_pid mpegts_service_id mpegts_service_type " +
-        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period password " +
+        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period packetsize password preload " +
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
