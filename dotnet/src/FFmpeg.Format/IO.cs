@@ -256,6 +256,24 @@ public sealed class IOWriter : IDisposable
         _n = 0;
     }
 
+    /// <summary>ff_format_shift_data: moves everything from pos on to the right. The position is at the end afterwards.</summary>
+    public void ShiftData(long pos, long shift)
+    {
+        Flush();
+        var block = ArrayPool<byte>.Shared.Rent(1 << 20);
+        for (long end = _s.Length; end > pos;)
+        {
+            int n = (int)Math.Min(block.Length, end - pos);
+            end -= n;
+            _s.Position = end;
+            _s.ReadExactly(block, 0, n);
+            _s.Position = end + shift;
+            _s.Write(block, 0, n);
+        }
+        ArrayPool<byte>.Shared.Return(block);
+        Seek(_s.Length);
+    }
+
     public void Seek(long pos)
     {
         Flush();

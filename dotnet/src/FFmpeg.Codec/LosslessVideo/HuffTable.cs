@@ -29,7 +29,7 @@ internal sealed class HuffTable
         count.Clear();
         foreach (byte l in len) count[l]++;
         GenerateCodes(count, codes);
-        Fill(len, codes, default);
+        Fill(len, codes, default, false);
     }
 
     /// <summary>The first code of every length.</summary>
@@ -44,6 +44,32 @@ internal sealed class HuffTable
         }
     }
 
+    /// <summary>
+    /// ff_vlc_init_from_lengths for a tree whose longest codes are leftmost; symbols of equal length are ascending or descending from left to right.
+    /// Unlike <see cref="Build(ReadOnlySpan{byte})"/> the tree may be incomplete.
+    /// </summary>
+    public void BuildTree(ReadOnlySpan<byte> len, bool descending)
+    {
+        Span<uint> first = stackalloc uint[33];
+        Span<int> count = _count;
+        count.Clear();
+        foreach (byte l in len) count[l]++;
+        ulong code = 0;
+        for (int l = 32; l > 0; l--)
+        {
+            first[l] = (uint)(code >> (32 - l));
+            if (count[l] == 0) continue;
+            if ((code & ((1UL << (32 - l)) - 1)) != 0) throw FFmpegException.InvalidData("Invalid VLC");
+            code += (ulong)count[l] << (32 - l);
+            if (code > 1UL << 32) throw FFmpegException.InvalidData("Overdetermined VLC tree");
+        }
+        Complete = code == 1UL << 32;
+        Fill(len, first, default, descending);
+    }
+
+    /// <summary>Set by <see cref="BuildTree"/>: false when some bit patterns are no valid code.</summary>
+    public bool Complete { get; private set; }
+
     /// <summary>For the fixed tables of old streams: explicit codes, still contiguous per length.</summary>
     public void Build(ReadOnlySpan<byte> len, ReadOnlySpan<byte> code)
     {
@@ -56,10 +82,10 @@ internal sealed class HuffTable
             count[len[i]]++;
             first[len[i]] = Math.Min(first[len[i]], code[i]);
         }
-        Fill(len, first, code);
+        Fill(len, first, code, false);
     }
 
-    private void Fill(ReadOnlySpan<byte> len, ReadOnlySpan<uint> first, ReadOnlySpan<byte> code)
+    private void Fill(ReadOnlySpan<byte> len, ReadOnlySpan<uint> first, ReadOnlySpan<byte> code, bool descending)
     {
         if (_sorted.Length < len.Length) _sorted = new int[len.Length];
         Span<int> next = stackalloc int[33];
@@ -74,9 +100,9 @@ internal sealed class HuffTable
             if (first[l] + (ulong)_count[l] > 1UL << l) throw FFmpegException.InvalidData("invalid huffman code");
             _start[l] = first[l] << (32 - l);
         }
-        for (int i = 0; i < len.Length; i++)
+        for (int k = 0; k < len.Length; k++)
         {
-            int l = len[i];
+            int i = descending ? len.Length - 1 - k : k, l = len[i];
             if (l == 0) continue;
             if (code.IsEmpty) _sorted[next[l]++] = i;
             else _sorted[_offset[l] + code[i] - (int)first[l]] = i;
@@ -198,5 +224,36 @@ internal sealed class HuffTable
         dst[(2 * i)..(2 * count)].Clear();
         if ((dst.Length & 1) != 0) dst[^1] = br.BitsLeft > 0 ? (ushort)t.Read(ref br) : (ushort)0;
         reader = br;
+    }
+
+    /// <summary>ReadRow for decoders that reject rows with invalid codes.</summary>
+    public static void ReadRowStrict(ref BitReader br, int[] pairs, HuffTable t, Span<byte> dst)
+    {
+        if (t.Complete)
+        {
+            ReadRow(ref br, pairs, t, dst);
+            return;
+        }
+        for (int i = 0; i < dst.Length; i++)
+        {
+            int v = br.BitsLeft > 0 ? t.Read(ref br) : 0;
+            if (v < 0 && i < dst.Length - 7) throw FFmpegException.InvalidData("invalid huffman code");
+            dst[i] = (byte)v;
+        }
+    }
+
+    public static void ReadRowStrict(ref BitReader br, int[] pairs, HuffTable t, Span<ushort> dst)
+    {
+        if (t.Complete)
+        {
+            ReadRow(ref br, pairs, t, dst);
+            return;
+        }
+        for (int i = 0; i < dst.Length; i++)
+        {
+            int v = br.BitsLeft > 0 ? t.Read(ref br) : 0;
+            if (v < 0 && i < dst.Length - 3) throw FFmpegException.InvalidData("invalid huffman code");
+            dst[i] = (ushort)v;
+        }
     }
 }

@@ -30,7 +30,10 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - HEVC/VVC-in-TS muxing is untested; AC-3/HEVC/Opus/AAC copies from PS/TS need a re-check once those parsers are merged
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
   - TS-to-TS remux of ~400 MB is 2.6x C, mostly fixed startup/JIT (1.4x at 1.2 GB)
-- [ ] H.264
+- [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.2-1.6x C single threaded
+  - Missing: slice/frame threading; SIMD for mixed MBAFF edges, 14-bit deblocking, chroma MC above 8 bits; 12/14-bit untested
+  - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
+  - 4 FATE reinit samples + extradata-reload-multi-stsd.mov need the tool to insert a scaler when parameters change mid-stream
 - [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C
 - [~] WebP (lossless only), TIFF (decoder, no tiles/JPEG/DNG)
   - PNG encoder: same filtered data as C, compressed bytes differ (.NET zlib)
@@ -38,13 +41,25 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
   - EXIF auto-rotation (C's CLI default) is not implemented; PNG stereo3d/cLLI/mDCV/eXIf side data missing
   - Differences: damaged JPEG scans, `-ignore_loop 0 -c copy` on APNG, input -r, pictures that change size mid-stream
   - Tool/Interleaver.cs is unused: remove
-- [ ] FFV1, HuffYUV, UtVideo, AVI
+- [x] AVI (demux+mux, OpenDML); FFV1, HuffYUV/FFVHUFF, Ut Video (decode+encode); MagicYUV, Lagarith, ZMBV, ASV1/2, CineForm (decode); byte-identical, 0.8-1.7x C
+  - FATE AVI stream copy: 118/129 framecrc, 115/129 remux identical. Most failures look like codecs that are not ported
+    (canopus, cllc, imm6, cram, msrle, rscc): re-check when they are. qpeg/Clock.avi fails on a non-UTF-8 `strn`
+  - Missing: ASV/ZMBV/MagicYUV/CineForm encoders, FFV1 two-pass
+  - No samples for: FFV1 v4 PCM fallback, HuffYUV HYMT and classic v0/v1 tables
+  - Differences: truncated MagicYUV slices; FFV1 grayf16 -coder 0 matches C only with -threads 1 (C is thread dependent)
 - [ ] MOV/MP4, Matroska, generic demux layer
 - [ ] SwScale and video filters
 
-## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9 and AAC encoder in progress)
+## Wave 2 (AC-3/Vorbis/Opus, MPEG-4/ProRes, VP8/VP9, AAC encoder and HEVC in progress)
 - [ ] AAC-LC encoder, ADTS muxer
-- [ ] AC-3/E-AC-3, Vorbis, Opus, Ogg
+- [x] Ogg (demux+mux), Vorbis, Opus, AC-3/E-AC-3 decoders: SNR >= 97 dB, 0.4-1.2x C
+- [x] AC-3/E-AC-3 float encoders: same packet count, sizes and timestamps, SNR against the source within 0.02 dB of C, 0.7-1.2x C
+  - NOT byte-identical in general (MDCT rounding flips single mantissas; C also differs from itself with -cpuflags 0). The rules in
+    CLAUDE.md do not cover float encoders. DECISION NEEDED (user): is "same packets/sizes/timestamps, quality within 0.05 dB" acceptable?
+  - On near-pure 5.1 tones the port differs from C in 147/313 frames, C from itself in 41: suspected coupling coordinates, unproven
+  - Missing: Dirac/Theora headers in Ogg, S/PDIF AC-3 in WAV, ac3_fixed, eac3_core bsf
+  - Re-check caf/opus*.caf (CAF is merged now), loewe.ts (AAC extradata), dovi-p7.ts (HEVC)
+- [ ] `ffmpeg-net` accepts -frames:a and ignores it: implement or reject
 - [ ] MPEG-4 Part 2/H.263, HEVC, VP8, VP9, ProRes
 - [ ] FLV, IVF, subtitles
 - [ ] Filter graph + SwScale/SwResample wired into `ffmpeg-net`, ffprobe equivalent

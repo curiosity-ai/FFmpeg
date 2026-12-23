@@ -1,5 +1,6 @@
 // Port of mux_fixup_ts (fftools/ffmpeg_mux.c) and ff_interleave_packet_per_dts (libavformat/mux.c) (LGPL-2.1-or-later).
 using FFmpeg.Codec;
+using FFmpeg.Codec.Pcm;
 using FFmpeg.Format;
 using FFmpeg.Util;
 
@@ -12,46 +13,83 @@ internal sealed class MuxQueue : IDisposable
     private static readonly Rational s_us = new(1, 1_000_000);
 
     private readonly Muxer _mux;
-    private readonly Queue<Packet>[] _queues;
-    private readonly long[] _lastQueued, _lastMuxDts;
+    private readonly State[] _st;
     private readonly Stack<Packet> _free = new();
-    private long[]? _offsets;
+    private readonly int _interleaved;
     private bool _offsetKnown;
 
-    public MuxQueue(Muxer mux)
+    private sealed class State(MediaStream stream, bool copied)
     {
-        _mux = mux;
-        int n = mux.Streams.Count;
-        (_queues, _lastQueued, _lastMuxDts) = (new Queue<Packet>[n], new long[n], new long[n]);
-        for (int i = 0; i < n; i++) _queues[i] = new();
-        Array.Fill(_lastMuxDts, FFConst.NoPts);
+        public readonly MediaStream Stream = stream;
+        /// <summary>Stream copied audio: rescaled without accumulating the error of a coarse input time base.</summary>
+        public readonly bool CopiedAudio = copied && stream.Par.CodecType == MediaType.Audio && stream.Par.SampleRate > 0;
+        public readonly bool IntraOnly = CodecDescriptors.TryGet(stream.Par.CodecId) is { } d && (d.Type is not (MediaType.Video or MediaType.Audio) || (d.Props & CodecProps.IntraOnly) != 0);
+        public readonly Queue<Packet> Queue = new();
+        public long LastQueued, LastMuxDts = FFConst.NoPts, RescaleLast = FFConst.NoPts, Offset;
+        public PacketFilter? Filter;
+        public bool Checked;
+        public long[]? PtsBuffer;
     }
 
-    /// <summary>Takes the content of the packet; its StreamIndex is the output stream.</summary>
+    /// <param name="mux">Its header is written.</param>
+    /// <param name="copied">Whether the output stream is a stream copy.</param>
+    public MuxQueue(Muxer mux, Func<MediaStream, bool> copied)
+    {
+        _mux = mux;
+        _st = [.. mux.Streams.Select(s => new State(s, copied(s)))];
+        _interleaved = mux.Streams.Count(static s => s.Par.CodecType != MediaType.Attachment && s.Par.CodecId != CodecId.Smpte_2038);
+        _offsetKnown = mux.AvoidNegativeTs == 0 || mux.AvoidNegativeTs < 0 && mux.TsNegative;
+        mux.PeekQueued = i => !_st[i].Queue.TryPeek(out var p) ? null
+            : (p.Pts == FFConst.NoPts ? p.Pts : p.Pts + _st[i].Offset, p.Dts == FFConst.NoPts ? p.Dts : p.Dts + _st[i].Offset, p.Flags);
+    }
+
+    /// <summary>av_interleaved_write_frame. Takes the content of the packet; its StreamIndex is the output stream.</summary>
     public void Write(Packet p)
     {
-        FixTimestamps(p);
-        if (_queues.Length == 1)
+        var s = _st[p.StreamIndex];
+        FixTimestamps(s, p);
+        if (s.IntraOnly) p.Flags |= PacketFlags.Key;
+        if (!s.Checked) s.Filter ??= _mux.CheckBitstream(s.Stream, p, out s.Checked);
+        if (s.Filter is not null)
         {
-            Send(p);
+            int index = p.StreamIndex;
+            if (!s.Filter.Filter(p)) return;
+            (p.StreamIndex, p.TimeBase) = (index, s.Stream.TimeBase);
+        }
+        GuessDuration(s.Stream, p);
+        ComputeDts(s, p);
+        if (_interleaved <= 1)
+        {
+            Send(s, p);
             return;
         }
         var q = _free.TryPop(out var f) ? f : new Packet();
         q.MoveFrom(p);
-        _lastQueued[q.StreamIndex] = q.Dts;
-        _queues[q.StreamIndex].Enqueue(q);
+        s.LastQueued = q.Dts;
+        s.Queue.Enqueue(q);
         while (CanWrite()) WriteFirst();
     }
 
     public void Flush()
     {
-        while (Array.Exists(_queues, static q => q.Count > 0)) WriteFirst();
+        while (Array.Exists(_st, static s => s.Queue.Count > 0)) WriteFirst();
     }
 
-    private void FixTimestamps(Packet p)
+    /// <summary>mux_fixup_ts.</summary>
+    private void FixTimestamps(State s, Packet p)
     {
-        var st = _mux.Streams[p.StreamIndex];
-        ref long last = ref _lastMuxDts[p.StreamIndex];
+        var st = s.Stream;
+        if (p.TimeBase.Num == 0) p.TimeBase = st.TimeBase;
+        if (s.CopiedAudio && p.Dts != FFConst.NoPts)
+        {
+            int duration = AudioUtil.FrameDuration(st.Par, p.Size);
+            if (duration == 0) duration = st.Par.FrameSize;
+            p.Dts = p.Pts = MathUtil.RescaleDelta(p.TimeBase, p.Dts, new(1, st.Par.SampleRate), duration, ref s.RescaleLast, st.TimeBase);
+            p.Duration = MathUtil.RescaleQ(p.Duration, p.TimeBase, st.TimeBase);
+        }
+        else if (p.TimeBase != st.TimeBase) p.RescaleTs(p.TimeBase, st.TimeBase);
+        p.TimeBase = st.TimeBase;
+        ref long last = ref s.LastMuxDts;
         if (p.Dts != FFConst.NoPts && p.Pts != FFConst.NoPts && p.Dts > p.Pts)
         {
             Log.Warn($"Invalid DTS: {p.Dts} PTS: {p.Pts}, replacing by guess");
@@ -63,31 +101,67 @@ internal sealed class MuxQueue : IDisposable
             long max = last + (_mux.TsNonStrict ? 0 : 1);
             if (p.Dts < max)
             {
-                Log.Warn($"Non-monotonic DTS; previous: {last}, current: {p.Dts}; changing to {max}");
+                if (max - p.Dts > 2 || st.Par.CodecType == MediaType.Video) Log.Warn($"Non-monotonic DTS; previous: {last}, current: {p.Dts}; changing to {max}");
                 if (p.Pts >= p.Dts) p.Pts = Math.Max(p.Pts, max);
                 p.Dts = max;
             }
         }
         last = p.Dts;
-        if (p.Pts == FFConst.NoPts && st.Par.VideoDelay == 0) p.Pts = p.Dts;
+    }
+
+    private static void GuessDuration(MediaStream st, Packet p)
+    {
+        if (p.Duration < 0 && st.Par.CodecType != MediaType.Subtitle) p.Duration = 0;
+        if (p.Duration != 0) return;
+        if (st.Par.CodecType == MediaType.Video)
+        {
+            if (st.AvgFrameRate is { Num: > 0, Den: > 0 }) p.Duration = MathUtil.RescaleQ(1, st.AvgFrameRate.Invert(), st.TimeBase);
+            else if (st.TimeBase.Num * 1000L > st.TimeBase.Den) p.Duration = 1;
+        }
+        else if (st.Par.CodecType == MediaType.Audio && st.Par.SampleRate > 0 && AudioUtil.FrameDuration(st.Par, p.Size) is not 0 and var n)
+            p.Duration = MathUtil.RescaleQ(n, new(1, st.Par.SampleRate), st.TimeBase);
+    }
+
+    /// <summary>compute_muxer_pkt_fields.</summary>
+    private static void ComputeDts(State s, Packet p)
+    {
+        int delay = s.Stream.Par.VideoDelay;
+        if (p.Pts == FFConst.NoPts && p.Dts != FFConst.NoPts && delay == 0) p.Pts = p.Dts;
+        if (p.Pts != FFConst.NoPts && p.Dts == FFConst.NoPts && delay <= 16)
+        {
+            if (s.PtsBuffer is null) Array.Fill(s.PtsBuffer = new long[17], FFConst.NoPts);
+            var b = s.PtsBuffer;
+            b[0] = p.Pts;
+            for (int i = 1; i <= delay && b[i] == FFConst.NoPts; i++) b[i] = p.Pts + (i - delay - 1) * p.Duration;
+            for (int i = 0; i < delay && b[i] > b[i + 1]; i++) (b[i], b[i + 1]) = (b[i + 1], b[i]);
+            p.Dts = b[0];
+        }
     }
 
     /// <summary>handle_avoid_negative_ts, then the muxer.</summary>
-    private void Send(Packet p)
+    private void Send(State s, Packet p)
     {
-        if (!_offsetKnown && p.Dts != FFConst.NoPts)
+        long ts = _mux.AvoidNegativeTsUsePts ? p.Pts : p.Dts;
+        if (!_offsetKnown && ts != FFConst.NoPts)
         {
             _offsetKnown = true;
-            if (p.Dts < 0 && !_mux.TsNegative)
-            {
-                _offsets = new long[_queues.Length];
-                for (int i = 0; i < _offsets.Length; i++) _offsets[i] = MathUtil.RescaleQRnd(-p.Dts, _mux.Streams[p.StreamIndex].TimeBase, _mux.Streams[i].TimeBase, Rounding.Up);
-            }
+            ts -= s.Stream.LowestTsAllowed;
+            var tb = s.Stream.TimeBase;
+            foreach (var o in _st)
+                foreach (var q in o.Queue)
+                {
+                    long t = _mux.AvoidNegativeTsUsePts ? q.Pts : q.Dts;
+                    if (t == FFConst.NoPts) continue;
+                    t -= o.Stream.LowestTsAllowed;
+                    if (MathUtil.CompareTs(t, o.Stream.TimeBase, ts, tb) < 0) (ts, tb) = (t, o.Stream.TimeBase);
+                }
+            if (ts < 0 || ts > 0 && _mux.AvoidNegativeTs == 2)
+                foreach (var o in _st) o.Offset = MathUtil.RescaleQRnd(-ts, tb, o.Stream.TimeBase, Rounding.Up);
         }
-        if (_offsets is not null)
+        if (s.Offset != 0)
         {
-            if (p.Dts != FFConst.NoPts) p.Dts += _offsets[p.StreamIndex];
-            if (p.Pts != FFConst.NoPts) p.Pts += _offsets[p.StreamIndex];
+            if (p.Dts != FFConst.NoPts) p.Dts += s.Offset;
+            if (p.Pts != FFConst.NoPts) p.Pts += s.Offset;
         }
         _mux.WritePacket(p);
     }
@@ -95,40 +169,41 @@ internal sealed class MuxQueue : IDisposable
     private int FindFirst()
     {
         int best = -1;
-        for (int i = 0; i < _queues.Length; i++)
-            if (_queues[i].TryPeek(out var p) && (best < 0 || MathUtil.CompareTs(p.Dts, p.TimeBase, _queues[best].Peek().Dts, _queues[best].Peek().TimeBase) < 0)) best = i;
+        for (int i = 0; i < _st.Length; i++)
+            if (_st[i].Queue.TryPeek(out var p) && (best < 0 || _st[best].Queue.Peek() is var b && MathUtil.CompareTs(p.Dts, p.TimeBase, b.Dts, b.TimeBase) < 0)) best = i;
         return best;
     }
 
     private bool CanWrite()
     {
-        bool missing = false, allowDelta = true;
-        for (int i = 0; i < _queues.Length; i++)
+        bool allowDelta = true;
+        int waiting = 0;
+        foreach (var s in _st)
         {
-            if (_queues[i].Count > 0) continue;
-            missing = true;
-            allowDelta &= _mux.Streams[i].Par.CodecId is not (CodecId.Vp8 or CodecId.Vp9 or CodecId.Smpte_2038);
+            if (s.Queue.Count > 0) waiting++;
+            else allowDelta &= s.Stream.Par.CodecType == MediaType.Attachment || s.Stream.Par.CodecId is not (CodecId.Vp8 or CodecId.Vp9 or CodecId.Smpte_2038);
         }
-        if (!missing) return true;
+        if (waiting == _interleaved) return true;
         int first = FindFirst();
-        if (first < 0 || !allowDelta || _queues[first].Peek() is not { Dts: not FFConst.NoPts } top) return false;
+        if (first < 0 || !allowDelta || _st[first].Queue.Peek() is not { Dts: not FFConst.NoPts } top) return false;
         long start = MathUtil.RescaleQ(top.Dts, top.TimeBase, s_us), delta = long.MinValue;
-        for (int i = 0; i < _queues.Length; i++)
-            if (_queues[i].Count > 0 && _mux.Streams[i].Par.CodecType != MediaType.Subtitle)
-                delta = Math.Max(delta, MathUtil.RescaleQ(_lastQueued[i], _mux.Streams[i].TimeBase, s_us) - start);
+        foreach (var s in _st)
+            if (s.Queue.Count > 0 && s.Stream.Par.CodecType != MediaType.Subtitle)
+                delta = Math.Max(delta, MathUtil.RescaleQ(s.LastQueued, s.Stream.TimeBase, s_us) - start);
         return delta > MaxInterleaveDelta;
     }
 
     private void WriteFirst()
     {
-        var p = _queues[FindFirst()].Dequeue();
-        Send(p);
+        var s = _st[FindFirst()];
+        var p = s.Queue.Dequeue();
+        Send(s, p);
         p.Unref();
         _free.Push(p);
     }
 
     public void Dispose()
     {
-        foreach (var q in _queues) while (q.TryDequeue(out var p)) p.Dispose();
+        foreach (var s in _st) while (s.Queue.TryDequeue(out var p)) p.Dispose();
     }
 }

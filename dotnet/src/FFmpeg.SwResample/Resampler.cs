@@ -123,6 +123,12 @@ public sealed class Resampler : IDisposable
         output.SampleCount = Run(input, input?.SampleCount ?? 0, notFlush, output, capacity);
     }
 
+    /// <summary>
+    /// swr_convert with frames that are already allocated: inCount samples from the start of <paramref name="input"/>, up to outCount samples to the start
+    /// of <paramref name="output"/>. No input flushes, except with <paramref name="silence"/>, which feeds inCount zero samples.
+    /// </summary>
+    public int ConvertRaw(Frame? input, int inCount, bool silence, Frame? output, int outCount) => Run(input, inCount, silence, output, outCount);
+
     /// <summary>swr_convert.</summary>
     private int Run(Frame? input, int inCount, bool silence, Frame? output, int outCount)
     {

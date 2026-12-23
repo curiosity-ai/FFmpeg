@@ -78,7 +78,8 @@ internal static class H264Scans
 {
     private static byte[] T4(ReadOnlySpan<byte> s)
     {
-        var r = new byte[16];
+        // damaged 15 coefficient blocks reach one entry further, which in the C struct is the first entry of the next table: 0
+        var r = new byte[17];
         for (int i = 0; i < 16; i++) r[i] = (byte)((s[i] >> 2) | ((s[i] << 2) & 0xF));
         return r;
     }
@@ -93,7 +94,7 @@ internal static class H264Scans
     public static readonly byte[] Zigzag = T4(H264Tables.ZigzagScan), Field = T4(H264Tables.FieldScan);
     public static readonly byte[] Zigzag8 = T8(H264Tables.ZigzagDirect), Field8 = T8(H264Tables.FieldScan8x8);
     public static readonly byte[] Zigzag8Cavlc = T8(H264Tables.ZigzagScan8x8Cavlc), Field8Cavlc = T8(H264Tables.FieldScan8x8Cavlc);
-    public static readonly byte[] ZigzagRaw = H264Tables.ZigzagScan[..16].ToArray(), FieldRaw = H264Tables.FieldScan[..16].ToArray();
+    public static readonly byte[] ZigzagRaw = [.. H264Tables.ZigzagScan[..16], 0], FieldRaw = [.. H264Tables.FieldScan[..16], 0];
     public static readonly byte[] Zigzag8Raw = H264Tables.ZigzagDirect[..64].ToArray(), Field8Raw = H264Tables.FieldScan8x8[..64].ToArray();
     public static readonly byte[] Zigzag8CavlcRaw = H264Tables.ZigzagScan8x8Cavlc[..64].ToArray(), Field8CavlcRaw = H264Tables.FieldScan8x8Cavlc[..64].ToArray();
     public static readonly byte[] ChromaDc = [0, 16, 32, 48];
@@ -139,7 +140,7 @@ internal sealed partial class H264Slice
     {
         byte[] buf = gb.Buf;
         int pos = gb.Pos;
-        if (pos > gb.End) return false;
+        if (pos > gb.End + 1400) return false; // stay inside the padding; the overread is reported after the macroblock
         int token, s8 = Scan8[n & 63];
         if (maxCoeff <= 8)
             token = maxCoeff == 4 ? GetVlc(buf, ref pos, CavlcTables.ChromaDcToken, 8) : GetVlc(buf, ref pos, CavlcTables.Chroma422DcToken, 13);

@@ -106,6 +106,7 @@ public abstract partial class Demuxer
         S(ref c.InitialPadding, ref b.InitialPadding, d.InitialPadding);
         S(ref c.SeekPreroll, ref b.SeekPreroll, d.SeekPreroll);
         S(ref c.ExtraData, ref b.ExtraData, d.ExtraData); // aac_latm finds it in the stream
+        S(ref c.AudioServiceType, ref b.AudioServiceType, d.AudioServiceType);
     }
 
     private static string? MissingParameters(MediaStream st)
@@ -500,13 +501,14 @@ public abstract partial class Demuxer
         if (c.CodecType == MediaType.Audio)
         {
             if (c.BitsPerCodedSample == 0) c.BitsPerCodedSample = AudioUtil.BitsPerSample(c.CodecId);
+            int service = c.AudioServiceType;
             foreach (var sd in st.Par.SideData)
-                if (sd.Type == PacketSideDataType.AudioServiceType && sd.Data.Length > 0)
-                    st.Disposition = sd.Data[0] switch
-                    {
-                        1 => Disposition.CleanEffects, 2 => Disposition.VisualImpaired, 3 => Disposition.HearingImpaired,
-                        5 => Disposition.Comment, 8 => Disposition.Karaoke, _ => st.Disposition,
-                    };
+                if (service == 0 && sd.Type == PacketSideDataType.AudioServiceType && sd.Data.Length > 0) service = sd.Data[0];
+            st.Disposition = service switch
+            {
+                1 => Disposition.CleanEffects, 2 => Disposition.VisualImpaired, 3 => Disposition.HearingImpaired,
+                5 => Disposition.Comment, 8 => Disposition.Karaoke, _ => st.Disposition,
+            };
             return;
         }
         if (c.CodecType != MediaType.Video) return;

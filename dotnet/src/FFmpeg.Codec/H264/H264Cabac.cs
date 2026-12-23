@@ -7,7 +7,7 @@ namespace FFmpeg.Codec.H264;
 internal sealed partial class H264Slice
 {
     private CabacReader _cabac;
-    private int _cabacEnd;
+    private int _cabacEnd, _cabacStart;
     private readonly byte[] _cs = new byte[1024];
     private readonly byte[] _sigIndex = new byte[64];
 
@@ -15,10 +15,11 @@ internal sealed partial class H264Slice
     {
         Gb.Pos = (Gb.Pos + 7) & ~7;
         _cabacEnd = (Gb.Pos >> 3) + ((Gb.Left + 7) >> 3);
-        return Gb.Left > 0 && _cabac.Init(Gb.Buf, Gb.Pos >> 3);
+        return _cabac.Init(Gb.Buf, _cabacStart = Gb.Pos >> 3);
     }
 
-    private bool CabacOverread => _cabac.Position > _cabacEnd + 1;
+    /// <summary>bytestream > bytestream_end + 4</summary>
+    private bool CabacOverread => _cabac.FetchPosition(_cabacStart) > _cabacEnd + 4;
 
     private void InitCabacStates()
     {
@@ -232,18 +233,6 @@ internal sealed partial class H264Slice
         return ctx;
     }
 
-    private static int DecodeLevel(ref CabacReader c, Span<byte> abs, int ctx)
-    {
-        int v = 2;
-        while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
-        if (v < 15) return v;
-        int j = 0;
-        while (c.Bypass() != 0 && j < 16 + 7) j++;
-        v = 1;
-        while (j-- != 0) v += v + c.Bypass();
-        return v + 14;
-    }
-
     /// <summary>decode_cabac_residual_dc including the coded block flag; <paramref name="bit"/> is the cbp bit of the block.</summary>
     private void ResidualDc(Span<int> block, int cat, int n, int bit, ReadOnlySpan<byte> scan, int max)
     {
@@ -280,8 +269,11 @@ internal sealed partial class H264Slice
             if (c.Get(ref abs[LevelCtx[node]]) == 0) node = LevelTransition[node];
             else
             {
-                v = DecodeLevel(ref c, abs, LevelCtx[gt1 + node]);
+                int ctx = LevelCtx[gt1 + node];
                 node = LevelTransition[8 + node];
+                v = 2;
+                while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
+                if (v >= 15) (c, v) = Escape(c);
             }
             v = c.BypassSign(-v);
             block[j] = hi ? v : (short)v;
@@ -290,51 +282,75 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>decode_cabac_residual_nondc for 4x4 blocks.</summary>
-    private void Residual4x4(int cat, int n, int blk, ReadOnlySpan<byte> scan, ReadOnlySpan<int> qmul, int max)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Residual4x4(int cat, int n, int blk, byte[] scanTable, int first, int[] qmul, int qoff)
     {
         int cbf = CbfCtx(cat, n);
         var c = _cabac;
-        if (c.Get(ref _cs[cbf]) == 0)
+        byte[] cs = _cs;
+        if (c.Get(ref cs[cbf]) == 0)
         {
             _cabac = c;
             _nnzCache[Scan8[n & 63]] = 0;
             return;
         }
-        int f = MbField ? 14 : 0, count = 0, last = 0;
-        var sig = _cs.AsSpan(H264Tables.SigCoeffOffset[f + cat], 15);
-        var lst = _cs.AsSpan(H264Tables.LastCoeffOffset[f + cat], 15);
+        int f = MbField ? 14 : 0, count = 0, end = 15 - first, last = 0;
+        var sig = cs.AsSpan(H264Tables.SigCoeffOffset[f + cat], 16);
+        var lst = cs.AsSpan(H264Tables.LastCoeffOffset[f + cat], 16);
         var idx = _sigIndex.AsSpan(0, 16);
-        for (; last < max - 1; last++)
+        var scan = scanTable.AsSpan(first, 16);
+        for (; last < end; last++)
         {
-            if (c.Get(ref sig[last]) == 0) continue;
-            idx[count++ & 15] = scan[last];
-            if (c.Get(ref lst[last]) != 0) goto done;
+            if (c.Get(ref sig[last & 15]) == 0) continue;
+            idx[count++ & 15] = scan[last & 15];
+            if (c.Get(ref lst[last & 15]) != 0) goto done;
         }
-        idx[count++ & 15] = scan[last];
+        idx[count++ & 15] = scan[last & 15];
     done:
         _nnzCache[Scan8[n & 63]] = (byte)count;
-        StoreLevels(ref c, _mb.AsSpan(blk, 16), idx, count, cat, qmul);
+        var block = _mb.AsSpan(blk, 16);
+        var q = qmul.AsSpan(qoff, 16);
+        var abs = cs.AsSpan(H264Tables.AbsLevelOffset[cat], 16);
+        int node = 0;
+        bool hi = _bitDepth > 8;
+        do
+        {
+            int j = idx[--count & 15] & 15, v = 1;
+            if (c.Get(ref abs[LevelCtx[node & 7] & 15]) == 0) node = LevelTransition[node & 7];
+            else
+            {
+                int ctx = LevelCtx[8 + (node & 7)] & 15;
+                node = LevelTransition[8 + (node & 7)];
+                v = 2;
+                while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
+                if (v >= 15) (c, v) = Escape(c);
+            }
+            v = (int)((uint)c.BypassSign(-v) * (uint)q[j] + 32) >> 6;
+            block[j] = hi ? v : (short)v;
+        } while (count > 0);
         _cabac = c;
     }
 
     /// <summary>decode_cabac_residual_nondc for 8x8 blocks.</summary>
-    private void Residual8x8(int cat, int n, ReadOnlySpan<byte> scan, ReadOnlySpan<int> qmul)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Residual8x8(int cat, int n, byte[] scanTable, int[] qmul, int qoff)
     {
         int s8 = Scan8[n & 63], f = MbField ? 1 : 0, count = 0, last = 0;
         int cbf = _chromaIdc == 3 ? CbfCtx(cat, n) : -1;
         var c = _cabac;
-        if (cbf >= 0 && c.Get(ref _cs[cbf]) == 0)
+        byte[] cs = _cs;
+        if (cbf >= 0 && c.Get(ref cs[cbf]) == 0)
         {
             _cabac = c;
             _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = 0;
             return;
         }
-        var sig = _cs.AsSpan(H264Tables.SigCoeffOffset[f * 14 + cat], 16);
-        var lst = _cs.AsSpan(H264Tables.LastCoeffOffset[f * 14 + cat], 16);
+        var sig = cs.AsSpan(H264Tables.SigCoeffOffset[f * 14 + cat], 16);
+        var lst = cs.AsSpan(H264Tables.LastCoeffOffset[f * 14 + cat], 16);
         var sigOff = H264Tables.SigCoeffOffset8x8.Slice(f * 63, 63);
         var lastOff = H264Tables.CabacTables.Slice(1280, 63);
         var idx = _sigIndex.AsSpan(0, 64);
-        scan = scan[..64];
+        var scan = scanTable.AsSpan(0, 64);
         for (; last < sigOff.Length; last++)
         {
             if (c.Get(ref sig[sigOff[last] & 15]) == 0) continue;
@@ -344,44 +360,36 @@ internal sealed partial class H264Slice
         idx[count++ & 63] = scan[last];
     done:
         _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = (byte)count;
-        StoreLevels(ref c, _mb.AsSpan(n * 16, 64), idx, count, cat, qmul);
-        _cabac = c;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void StoreLevels(ref CabacReader reader, Span<int> block, Span<byte> idx, int count, int cat, ReadOnlySpan<int> qmul)
-    {
-        var c = reader;
-        var abs = _cs.AsSpan(H264Tables.AbsLevelOffset[cat], 10);
+        var block = _mb.AsSpan(n * 16, 64);
+        var q = qmul.AsSpan(qoff, 64);
+        var abs = cs.AsSpan(H264Tables.AbsLevelOffset[cat], 16);
         int node = 0;
         bool hi = _bitDepth > 8;
         do
         {
-            int j = idx[--count], v = 1;
-            if (c.Get(ref abs[LevelCtx[node & 7]]) == 0) node = LevelTransition[node & 7];
+            int j = idx[--count & 63] & 63, v = 1;
+            if (c.Get(ref abs[LevelCtx[node & 7] & 15]) == 0) node = LevelTransition[node & 7];
             else
             {
-                int ctx = LevelCtx[8 + (node & 7)];
+                int ctx = LevelCtx[8 + (node & 7)] & 15;
                 node = LevelTransition[8 + (node & 7)];
                 v = 2;
                 while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
-                if (v >= 15) v = Escape(ref c);
+                if (v >= 15) (c, v) = Escape(c);
             }
-            v = (int)((uint)c.BypassSign(-v) * (uint)qmul[j] + 32) >> 6;
+            v = (int)((uint)c.BypassSign(-v) * (uint)q[j] + 32) >> 6;
             block[j] = hi ? v : (short)v;
-        } while (count != 0);
-        reader = c;
+        } while (count > 0);
+        _cabac = c;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int Escape(ref CabacReader r)
+    private static (CabacReader, int) Escape(CabacReader c)
     {
-        var c = r;
         int j = 0, v = 1;
         while (c.Bypass() != 0 && j < 16 + 7) j++;
         while (j-- != 0) v += v + c.Bypass();
-        r = c;
-        return v + 14;
+        return (c, v + 14);
     }
 
     private void LumaResidualCabac(byte[] scan, byte[] scan8x8, int mbType, int cbp, int p)
@@ -395,8 +403,7 @@ internal sealed partial class H264Slice
             ResidualDc(dc, cats[p], LumaDcIndex + p, 0x100 << p, scan, 16);
             if ((cbp & 15) != 0)
             {
-                ReadOnlySpan<int> q = _pps.Dequant4[p].AsSpan(qp * 16, 16);
-                for (int i = 0; i < 16; i++) Residual4x4(cats[4 + p], 16 * p + i, 256 * p + 16 * i, scan.AsSpan(1), q, 15);
+                for (int i = 0; i < 16; i++) Residual4x4(cats[4 + p], 16 * p + i, 256 * p + 16 * i, scan, 1, _pps.Dequant4[p], qp * 16);
             }
             else ClearNnz(Scan8[16 * p]);
             return;
@@ -410,11 +417,10 @@ internal sealed partial class H264Slice
                 int s = Scan8[n];
                 _nnzCache[s] = _nnzCache[s + 1] = _nnzCache[s + 8] = _nnzCache[s + 9] = 0;
             }
-            else if ((mbType & Mb.Dct8x8) != 0) Residual8x8(cats[12 + p], n, scan8x8, _pps.Dequant8[cqm].AsSpan(qp * 64, 64));
+            else if ((mbType & Mb.Dct8x8) != 0) Residual8x8(cats[12 + p], n, scan8x8, _pps.Dequant8[cqm], qp * 64);
             else
             {
-                ReadOnlySpan<int> q = _pps.Dequant4[cqm].AsSpan(qp * 16, 16);
-                for (int i = 0; i < 4; i++) Residual4x4(cats[8 + p], n + i, 16 * (n + i), scan, q, 16);
+                for (int i = 0; i < 4; i++) Residual4x4(cats[8 + p], n + i, 16 * (n + i), scan, 0, _pps.Dequant4[cqm], qp * 16);
             }
         }
     }
@@ -463,8 +469,9 @@ internal sealed partial class H264Slice
         if ((cbp & 0x20) != 0)
             for (int c = 0; c < 2; c++)
             {
-                ReadOnlySpan<int> q = _pps.Dequant4[c + 1 + ((mbType & Mb.Intra) != 0 ? 0 : 3)].AsSpan((c == 0 ? ChromaQp0 : ChromaQp1) * 16, 16);
-                for (int i = 0; i < n; i++) Residual4x4(4, 16 + 16 * c + i + (i & 4), 256 * (1 + c) + 16 * i, scan.AsSpan(1), q, 15);
+                int[] q = _pps.Dequant4[c + 1 + ((mbType & Mb.Intra) != 0 ? 0 : 3)];
+                int qp = c == 0 ? ChromaQp0 : ChromaQp1;
+                for (int i = 0; i < n; i++) Residual4x4(4, 16 + 16 * c + i + (i & 4), 256 * (1 + c) + 16 * i, scan, 1, q, qp * 16);
             }
         else
         {
@@ -609,7 +616,7 @@ internal sealed partial class H264Slice
         if (_cabacEnd - ptr < size) return false;
         _pcmBuf = Gb.Buf;
         _pcmPos = ptr * 8;
-        if (!_cabac.Init(Gb.Buf, ptr + size)) return false;
+        if (!_cabac.Init(Gb.Buf, _cabacStart = ptr + size)) return false;
         _cbpTab[MbXy] = 0xf7ef;
         _chromaModeTab[MbXy] = 0;
         _qscaleTab[MbXy] = 0;

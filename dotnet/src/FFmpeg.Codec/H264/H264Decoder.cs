@@ -18,7 +18,9 @@ internal sealed partial class H264Decoder : Decoder
 
     private readonly H264Picture[] _dpb = new H264Picture[MaxPictureCount];
     private readonly H264Picture _lastPicForEc = new();
-    private readonly Stack<PicTables> _tablePool = new();
+    private Stack<PicTables> _tablePool = new();
+    /// <summary>The reference held by h->cur_pic, released when the next picture has been allocated.</summary>
+    private PicTables? _curTables;
     public H264Picture? CurPic;
     private H264Picture? _nextOutputPic;
 
@@ -34,9 +36,10 @@ internal sealed partial class H264Decoder : Decoder
     public H264Poc Poc;
 
     /// <summary>avctx->has_b_frames.</summary>
-    public int HasBFrames { get => Par.VideoDelay; set => Par.VideoDelay = value; }
+    public int HasBFrames { get => Par.VideoDelay; private set => Par.VideoDelay = value; }
     public override int NumReorderFrames => Ps.Sps?.NumReorderFrames ?? -1;
     private readonly int _hasBFramesFromCaller;
+    private readonly bool _outputCorrupt;
     private int _widthFromCaller, _heightFromCaller;
     private int _codedWidth, _codedHeight;
     private int _frameWidth, _frameHeight, _cropLeft, _cropRight, _cropTop, _cropBottom;
@@ -89,9 +92,11 @@ internal sealed partial class H264Decoder : Decoder
         for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
         Slice = new(this);
         Er = new(this);
+        _outputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
+            (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall"));
         _widthFromCaller = Par.Width;
         _heightFromCaller = Par.Height;
-        HasBFrames = _hasBFramesFromCaller = Par.VideoDelay;
+        _hasBFramesFromCaller = Par.VideoDelay;
         Par.PixelFormat = PixelFormat.None;
         Poc.PrevPocMsb = 1 << 16;
         Poc.PrevFrameNum = -1;
@@ -125,7 +130,7 @@ internal sealed partial class H264Decoder : Decoder
                 if (DelayedPic[i] != CurPic) DelayedPic[j++] = DelayedPic[i];
             DelayedPic[j] = null;
         }
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
         FirstField = false;
         RecoveryFrame = -1;
         FrameRecovered = 0;
@@ -138,7 +143,9 @@ internal sealed partial class H264Decoder : Decoder
         Array.Clear(DelayedPic);
         FlushChange();
         Sei.Reset();
-        foreach (var p in _dpb) p.Unref(_tablePool);
+        foreach (var p in _dpb) p.Unref();
+        _curTables?.Release();
+        _curTables = null;
         CurPic = null;
         NonGray = false;
         ContextInitialized = false;
@@ -150,8 +157,8 @@ internal sealed partial class H264Decoder : Decoder
     protected override void Dispose(bool disposing)
     {
         Array.Clear(DelayedPic);
-        foreach (var p in _dpb) p.Unref(_tablePool);
-        _lastPicForEc.Unref(_tablePool);
+        foreach (var p in _dpb) p.Unref();
+        _lastPicForEc.Unref();
         _pkt.Dispose();
         base.Dispose(disposing);
     }
@@ -159,14 +166,14 @@ internal sealed partial class H264Decoder : Decoder
     protected override void Drain()
     {
         _packet = null;
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
         while (SendNextDelayedFrame()) { }
     }
 
     protected override void Decode(Packet packet)
     {
         _packet = packet;
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
         ReadOnlySpan<byte> buf = packet.Data;
         if (buf.IsEmpty)
         {
@@ -193,7 +200,7 @@ internal sealed partial class H264Decoder : Decoder
         }
         FieldEnd(false);
         if (_nextOutputPic is not null) FinalizeFrame(_nextOutputPic);
-        _lastPicForEc.Unref(_tablePool);
+        _lastPicForEc.Unref();
     }
 
     private bool DecodeSpsNal(in H264Nal nal, ReadOnlySpan<byte> buf) =>
@@ -311,9 +318,9 @@ internal sealed partial class H264Decoder : Decoder
     }
 
     /// <summary>finalize_frame and output_frame.</summary>
-    private void FinalizeFrame(H264Picture o)
+    private bool FinalizeFrame(H264Picture o)
     {
-        // skip_gray defaults to 0 and AV_CODEC_FLAG_OUTPUT_CORRUPT is set by the command line tool
+        if (o.Recovered == 0 && !_outputCorrupt) return false; // skip_gray defaults to 0
         if (o.FieldPoc[0] == int.MaxValue || o.FieldPoc[1] == int.MaxValue)
         {
             int field = o.FieldPoc[0] == int.MaxValue ? 1 : 0;
@@ -333,6 +340,7 @@ internal sealed partial class H264Decoder : Decoder
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
         Output(dst);
+        return true;
     }
 
     private static void ApplyCropping(Frame f)
@@ -373,13 +381,15 @@ internal sealed partial class H264Decoder : Decoder
     {
         CurPic = null;
         FirstField = false;
-        if (DelayedPic[0] is null) return false;
-        RemoveDelayed(SelectNext(out var o));
-        FrameRecovered |= o.Recovered;
-        o.Recovered |= FrameRecovered & RecoveredSei;
-        o.Reference &= ~H264Picture.DelayedRef;
-        FinalizeFrame(o);
-        return true;
+        while (DelayedPic[0] is not null)
+        {
+            RemoveDelayed(SelectNext(out var o));
+            FrameRecovered |= o.Recovered;
+            o.Recovered |= FrameRecovered & RecoveredSei;
+            o.Reference &= ~H264Picture.DelayedRef;
+            if (FinalizeFrame(o)) return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ frame setup
@@ -387,7 +397,7 @@ internal sealed partial class H264Decoder : Decoder
     private void ReleaseUnusedPictures(bool removeCurrent)
     {
         foreach (var p in _dpb)
-            if (p.InUse && p.Reference == 0 && (removeCurrent || p != CurPic)) p.Unref(_tablePool);
+            if (p.InUse && p.Reference == 0 && (removeCurrent || p != CurPic)) p.Unref();
     }
 
     /// <summary>h264_frame_start and alloc_picture.</summary>
@@ -426,12 +436,9 @@ internal sealed partial class H264Decoder : Decoder
         pic.F.Flags &= ~FrameFlags.Key;
         pic.F.PictureType = (PictureType)Slice.SliceType;
         (pic.F.CropLeft, pic.F.CropRight, pic.F.CropTop, pic.F.CropBottom) = (_cropLeft, _cropRight, _cropTop, _cropBottom);
-        PicTables? t = null;
-        while (_tablePool.TryPop(out t))
-            if (t.MbStride == MbStride && t.MbHeight == MbHeight) break;
-        t ??= new PicTables(MbStride, MbHeight, BStride);
-        t.Refs = 1;
-        pic.Tables = t;
+        pic.Tables = PicTables.Get(_tablePool, MbStride, MbHeight, BStride);
+        _curTables?.Release();
+        _curTables = pic.Tables.AddRef();
         pic.Pps = Ps.Pps;
         CurPic = pic;
         Er.FrameStart();
@@ -537,6 +544,7 @@ internal sealed partial class H264Decoder : Decoder
                 Mb2bXy[xy + MbBias] = 4 * x + 4 * y * BStride;
                 Mb2brXy[xy + MbBias] = 8 * (xy % (2 * MbStride));
             }
+        _tablePool = new();
         Er.Alloc();
     }
 
@@ -691,7 +699,11 @@ internal sealed partial class H264Decoder : Decoder
             _nextOutputedPoc = idx == 0 && DelayedPic[0] is { } d && (d.F.IsKey || d.MmcoReset) ? int.MinValue : o.Poc;
             FrameRecovered |= o.Recovered;
             o.Recovered |= FrameRecovered & RecoveredSei;
-            if (o.Recovered == 0) o.F.Flags |= FrameFlags.Corrupt;
+            if (o.Recovered == 0)
+            {
+                if (_outputCorrupt) o.F.Flags |= FrameFlags.Corrupt;
+                else _nextOutputPic = null;
+            }
         }
     }
 
@@ -763,7 +775,6 @@ internal sealed partial class H264Decoder : Decoder
             Poc.PrevFrameNum = (Poc.PrevFrameNum + 1) % maxFrameNum;
             CurPic!.FrameNum = Poc.PrevFrameNum;
             CurPic.InvalidGap = !sps.GapsInFrameNumAllowed;
-            CurPic.Tables!.MbType.AsSpan().Clear();
             ExplicitRefMarking = false;
             ExecuteRefPicMarking();
             if (ShortRefCount != 0)

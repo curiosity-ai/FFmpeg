@@ -155,25 +155,3 @@ internal sealed class MovTrack
 
     public TrackReference? FindRef(uint name) => Tref.Find(t => t.Name == name);
 }
-
-/// <summary>AVDictionary semantics on a plain dictionary: keys compare case-insensitively.</summary>
-internal static class Meta
-{
-    public static string? Get(Dictionary<string, string> d, string key)
-    {
-        if (d.TryGetValue(key, out var v)) return v;
-        foreach (var (k, x) in d) if (k.Equals(key, StringComparison.OrdinalIgnoreCase)) return x;
-        return null;
-    }
-
-    public static void Set(Dictionary<string, string> d, string key, string value, bool append = false, bool overwrite = true)
-    {
-        if (Get(d, key) is { } old)
-        {
-            if (!overwrite) return;
-            if (append) value = old + value;
-            if (!d.Remove(key)) d.Remove(d.Keys.First(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)));
-        }
-        d[key] = value;
-    }
-}

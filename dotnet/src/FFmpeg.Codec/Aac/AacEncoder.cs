@@ -92,7 +92,7 @@ public sealed class AacEncoder : Encoder
         _samples = new float[_channels][];
         for (int i = 0; i < _channels; i++) _samples[i] = new float[3 * FrameLength];
         _windows = new WindowInfo[_channels];
-        _queue = new AudioFrameQueue(TimeBase, Par.SampleRate, FrameLength);
+        _queue = new AudioFrameQueue(Par.SampleRate, TimeBase, FrameLength);
     }
 
     // ---------------------------------------------------------------- configuration
@@ -278,7 +278,7 @@ public sealed class AacEncoder : Encoder
 
     protected override void Drain()
     {
-        for (int i = 0; !_queue.Empty; i++)
+        for (int i = 0; _queue.RemainingSamples > 0; i++)
         {
             CopySamples(null);
             if (_frameNum == 0) return;

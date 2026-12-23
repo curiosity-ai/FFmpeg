@@ -23,9 +23,9 @@ internal static class AacCommon
     public static readonly float[] Cbrt43 = new float[8192];
 
     public static readonly float[] Sine1024 = Sine(1024), Sine128 = Sine(128), Sine960 = Sine(960), Sine120 = Sine(120), Sine512 = Sine(512);
-    public static readonly float[] Kbd1024 = Kbd(4, 1024), Kbd128 = Kbd(6, 128), Kbd960 = Kbd(4, 960), Kbd120 = Kbd(6, 120);
+    public static readonly float[] Kbd1024 = FFmpeg.Util.Kbd.Window(4, 1024), Kbd128 = FFmpeg.Util.Kbd.Window(6, 128), Kbd960 = FFmpeg.Util.Kbd.Window(4, 960), Kbd120 = FFmpeg.Util.Kbd.Window(6, 120);
     // The reference declares the windows of 768 sample USAC frames but never fills them, so that these frames are nearly silent there.
-    public static readonly float[] Sine768 = Sine(768), Sine96 = Sine(96), Kbd768 = Kbd(4, 768), Kbd96 = Kbd(6, 96);
+    public static readonly float[] Sine768 = Sine(768), Sine96 = Sine(96), Kbd768 = FFmpeg.Util.Kbd.Window(4, 768), Kbd96 = FFmpeg.Util.Kbd.Window(6, 96);
 
     public static readonly Vlc ScalefactorVlc = Vlc.Create(7, AacTables.ScalefactorBits, AacTables.ScalefactorCode);
     /// <summary>One table per codebook; the symbols are the packed indices of <see cref="AacTables.CodebookIdx"/>.</summary>
@@ -83,37 +83,6 @@ internal static class AacCommon
         var w = new float[n];
         for (int i = 0; i < n; i++) w[i] = MathF.Sin((float)((i + 0.5) * (Math.PI / (2.0 * n))));
         return w;
-    }
-
-    /// <summary>ff_kbd_window_init.</summary>
-    private static float[] Kbd(double alpha, int n)
-    {
-        var temp = new double[n / 2 + 1];
-        double alpha2 = 4 * (alpha * Math.PI / n) * (alpha * Math.PI / n), scale = 0, sum = 0;
-        for (int i = 0; i <= n / 2; i++)
-        {
-            temp[i] = BesselI0(Math.Sqrt(i * (double)(n - i) * alpha2));
-            scale += temp[i] * (i != 0 && i < n / 2 ? 2 : 1);
-        }
-        scale = 1 / (scale + 1);
-        var w = new float[n];
-        for (int i = 0; i < n; i++)
-        {
-            sum += temp[i <= n / 2 ? i : n - i];
-            w[i] = (float)Math.Sqrt(sum * scale);
-        }
-        return w;
-    }
-
-    private static double BesselI0(double x)
-    {
-        double sum = 1, term = 1, q = x * x / 4;
-        for (int k = 1; term > sum * 1e-18; k++)
-        {
-            term *= q / ((double)k * k);
-            sum += term;
-        }
-        return sum;
     }
 
     /// <summary>ff_aac_sample_rate_idx.</summary>
