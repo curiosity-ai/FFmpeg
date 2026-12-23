@@ -25,6 +25,23 @@ internal static partial class Registration
         RegisterVpx();
         RegisterProRes();
         RegisterMpeg4();
+        RegisterVc1();
+        RegisterReal();
+        RegisterVp56();
+        RegisterVvc();
+        RegisterJpeg2000();
+        RegisterMpegEncoders();
+        RegisterDesktopVideo();
+        RegisterGameVideo();
+        RegisterProVideo();
+        RegisterMoreImages();
+        RegisterGameAudio();
+        RegisterWma();
+        RegisterDca();
+        RegisterMlp();
+        RegisterAtrac();
+        RegisterSpeech();
+        RegisterMiscAudio();
     }
 
     internal static void RegisterParsers()
@@ -42,6 +59,14 @@ internal static partial class Registration
         ParseVpx();
         ParseMpeg4();
         ParseSubtitles();
+        ParseVc1();
+        ParseReal();
+        ParseVvc();
+        ParseProVideo();
+        ParseDca();
+        ParseMlp();
+        ParseSpeech();
+        ParseMiscAudio();
     }
 
     static partial void RegisterRaw();
@@ -61,6 +86,23 @@ internal static partial class Registration
     static partial void RegisterVpx();
     static partial void RegisterProRes();
     static partial void RegisterMpeg4();
+    static partial void RegisterVc1();
+    static partial void RegisterReal();
+    static partial void RegisterVp56();
+    static partial void RegisterVvc();
+    static partial void RegisterJpeg2000();
+    static partial void RegisterMpegEncoders();
+    static partial void RegisterDesktopVideo();
+    static partial void RegisterGameVideo();
+    static partial void RegisterProVideo();
+    static partial void RegisterMoreImages();
+    static partial void RegisterGameAudio();
+    static partial void RegisterWma();
+    static partial void RegisterDca();
+    static partial void RegisterMlp();
+    static partial void RegisterAtrac();
+    static partial void RegisterSpeech();
+    static partial void RegisterMiscAudio();
     static partial void ParseLosslessAudio();
     static partial void ParseAac();
     static partial void ParseMpegAudio();
@@ -74,4 +116,12 @@ internal static partial class Registration
     static partial void ParseVpx();
     static partial void ParseMpeg4();
     static partial void ParseSubtitles();
+    static partial void ParseVc1();
+    static partial void ParseReal();
+    static partial void ParseVvc();
+    static partial void ParseProVideo();
+    static partial void ParseDca();
+    static partial void ParseMlp();
+    static partial void ParseSpeech();
+    static partial void ParseMiscAudio();
 }

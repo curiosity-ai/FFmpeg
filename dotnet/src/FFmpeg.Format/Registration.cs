@@ -23,6 +23,15 @@ internal static partial class Registration
         RegisterIvf();
         RegisterHevc();
         RegisterSubtitles();
+        RegisterAsf();
+        RegisterMxf();
+        RegisterNut();
+        RegisterReal();
+        RegisterMpegMuxers();
+        RegisterSegmenting();
+        RegisterGameFormats();
+        RegisterMiscAudio();
+        RegisterMiscVideo();
     }
 
     static partial void RegisterCore();
@@ -43,4 +52,13 @@ internal static partial class Registration
     static partial void RegisterIvf();
     static partial void RegisterHevc();
     static partial void RegisterSubtitles();
+    static partial void RegisterAsf();
+    static partial void RegisterMxf();
+    static partial void RegisterNut();
+    static partial void RegisterReal();
+    static partial void RegisterMpegMuxers();
+    static partial void RegisterSegmenting();
+    static partial void RegisterGameFormats();
+    static partial void RegisterMiscAudio();
+    static partial void RegisterMiscVideo();
 }

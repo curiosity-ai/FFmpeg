@@ -13,12 +13,36 @@ public static partial class FilterRegistry
         RegisterVideo();
         RegisterAudio();
         RegisterSources();
+        RegisterAudioEffects();
+        RegisterAudioDynamics();
+        RegisterAudioAnalysis();
+        RegisterColor();
+        RegisterDeinterlace();
+        RegisterDenoise();
+        RegisterQuality();
+        RegisterMulti();
+        RegisterTemporal();
+        RegisterGeometry();
+        RegisterStylize();
+        RegisterShow();
     }
 
     static partial void RegisterBasic();
     static partial void RegisterVideo();
     static partial void RegisterAudio();
     static partial void RegisterSources();
+    static partial void RegisterAudioEffects();
+    static partial void RegisterAudioDynamics();
+    static partial void RegisterAudioAnalysis();
+    static partial void RegisterColor();
+    static partial void RegisterDeinterlace();
+    static partial void RegisterDenoise();
+    static partial void RegisterQuality();
+    static partial void RegisterMulti();
+    static partial void RegisterTemporal();
+    static partial void RegisterGeometry();
+    static partial void RegisterStylize();
+    static partial void RegisterShow();
 
     private static void Add(string name, string spec, Func<Filter> create) => s_filters.Add(name, (spec, create));
     public static IEnumerable<string> Names => s_filters.Keys;

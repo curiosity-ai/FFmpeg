@@ -2,6 +2,12 @@
 
 Legend: [x] done and validated against the reference · [~] partial (see note) · [ ] not started
 
+## Definition of finished
+`dotnet/tools/coverage.sh -m` lists the components of the C build that the port lacks. At the start of wave 3: decoders 114 of 516,
+encoders 63 of 177, demuxers 106 of 374, muxers 81 of 193, filters 51 of 477 (a few are only named differently).
+Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
+measured with a ratio of at most 2.0.
+
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary
