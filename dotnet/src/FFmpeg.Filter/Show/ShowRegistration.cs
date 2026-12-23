@@ -16,5 +16,8 @@ public static partial class FilterRegistry
         Add("showfreqs", static () => new ShowFreqsFilter());
         Add("showspatial", static () => new ShowSpatialFilter());
         Add("avsynctest", static () => new SyncTestSource());
+        Add("showspectrum", static () => new ShowSpectrumFilter());
+        Add("showspectrumpic", static () => new ShowSpectrumPictureFilter());
+        Add("spectrumsynth", static () => new SpectrumSynthFilter());
     }
 }
