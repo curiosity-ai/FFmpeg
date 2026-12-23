@@ -30,16 +30,19 @@ public class ImageTests
         .. from f in (string[])["monob", "gray", "gray16be", "ya8", "ya16be", "rgb24", "rgba", "rgb48be", "rgba64be"] select ($"{f}.pam", f, ""),
         .. from f in (string[])["bgr24", "bgra", "rgb555le", "gray", "pal8"] from r in (int[])[0, 1] select ($"{f}{r}.tga", f, $"-c:v targa -rle {r}"),
         ("a.qoi", "rgb24", ""), ("b.qoi", "rgba", ""),
+        .. from f in (string[])["monob", "monow", "pal8", "gray", "ya8", "gray16le", "rgb24", "rgba", "rgb48le", "rgba64le", "yuv444p", "yuv422p", "yuv411p", "yuv420p"]
+           from c in (string[])["raw", "packbits", "lzw", "deflate"]
+           select ($"{f}-{c}.tif", f, $"-compression_algo {c}"),
     ];
 
-    [Theory, InlineData("png"), InlineData("bmp"), InlineData("p?m*"), InlineData("tga"), InlineData("qoi")]
+    [Theory, InlineData("png"), InlineData("bmp"), InlineData("p?m*"), InlineData("tga"), InlineData("qoi"), InlineData("tif")]
     public void Decode(string kind)
     {
         foreach (var (file, fmt, opt) in Files)
         {
             if (!System.IO.Enumeration.FileSystemName.MatchesSimpleExpression("*." + kind, file)) continue;
             foreach (int w in (int[])[93, 7])
-                if (w == 93 || !file.EndsWith(".pgmyuv")) Reference.AssertSame(Make(file, fmt, opt, w));
+                if (w == 93 || !file.EndsWith(".pgmyuv") && !file.StartsWith("yuv")) Reference.AssertSame(Make(file, fmt, opt, w)); // the reference rejects odd strips
         }
     }
 
@@ -53,6 +56,9 @@ public class ImageTests
             "png1/feed_4x_concat.png", "png1/55c99e750a5fd6_50314226.png",
             .. from f in (string[])["CBW8", "CCM8", "CTC16", "CTC24", "CTC32", "UBW8", "UCM8", "UTC16", "UTC24", "UTC32"] select $"targa-conformance/{f}.TGA",
             "targa/lena-top-to-bottom.tga",
+            .. from f in (string[])["rgb_lossless", "rgb_lena_lossless", "rgba_lossless", "dual_transform"] select $"webp/{f}.webp",
+            .. from c in (string[])["uncompressed", "lzw", "zip"] from f in (string[])["rgbf32le", "rgbaf32le"] select $"tiff/{c}_{f}.tif",
+            .. from f in (string[])["G31D", "G31DS", "G4", "G4S"] select $"CCITT_fax/{f}.TIF",
         ];
         foreach (string f in files) Reference.AssertSame(Reference.Fate(f));
     }
@@ -183,6 +189,8 @@ public class ImageTests
             Make("rgb24.png", "rgb24"), Make("rgba64be-i.png", "rgba64be", "-flags ildct"), Make("pal8-i.png", "pal8", "-flags ildct"), Make("a.pgmyuv", "yuv420p"), Make("a.phm", "gbrpf32le"), Make("ya8.pam", "ya8"),
             Make("a.qoi", "rgb24"), Make("bgra1.tga", "bgra", "-c:v targa -rle 1"), Make("pal81.tga", "pal8", "-c:v targa -rle 1"),
             Reference.Fate("bmp/testcompress4.bmp"), Reference.Fate("bmp/testcompress8.bmp"), Reference.Fate("bmp/test16bf565.bmp"), Reference.Fate("bmp/test4os2v2.bmp"),
+            Make("pal8-lzw.tif", "pal8", "-compression_algo lzw"), Make("rgb24-packbits.tif", "rgb24", "-compression_algo packbits"), Make("yuv420p-deflate.tif", "yuv420p", "-compression_algo deflate"),
+            Reference.Fate("CCITT_fax/G31DS.TIF"), Reference.Fate("CCITT_fax/G4.TIF"), Reference.Fate("webp/rgb_lena_lossless.webp"), Reference.Fate("webp/dual_transform.webp"),
             Reference.Fate("gif/m4nb.gif"), Reference.Fate("gif/banner2.gif"), Reference.Fate("apng/015.png"), Reference.Fate("apng/clock.png"),
         ];
         foreach (string f in files) Fuzz.Run(f, 60);
