@@ -224,10 +224,12 @@ cdg cdxl cinedec dcstr derf dfa dhav dsicin dxa electronicarts eacdata epafdec f
 ifv imx ipmovie iss jvdec kvag lafdec luodatdec lvfdec mca mgsts mm mmf mods moflex msf mtaf mtv musx mvdec mvi mxg nistspheredec ncdec nspdec nuv paf pmpdec pp_bnk
 psxstr pvfdec qcp r3d redspark rl2 rpl rsd rsodec rsoenc scd sdns sdr2 sdsdec sdxdec segafilm segafilmenc serdec sga sierravmd siff smacker smjpegdec smjpegenc smush sol svag svs
 thp tiertexseq tmv txd ty usmdec vag vividas vivo vocenc vpk vqf wady wc3movie westwood_aud westwood_audenc westwood_vqa wsddec wvedec xa xmd xmv xvag xwma yop act
-3dostr aaxdec acm bintext fwse iff ingenientdec ircam,ircamdec,ircamenc mspdec pdvdec pdvenc soxdec soxenc frmdec""".split()
+3dostr aaxdec acm bintext,tty fwse iff ingenientdec ircam,ircamdec,ircamenc mspdec pdvdec pdvenc soxdec soxenc  frmdec""".split()
 for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='FmtBase', cls='Fmt_' + f.split(',')[0])
 MODULES['Fmt_bintext']['src'].insert(0, 'libavformat/sauce.c')
+TTY = '"ans,art,asc,diz,ice,nfo,txt,vt"'
+MODULES['Fmt_bintext']['patch'] = {'static const char tty_extensions[31] = ' + TTY + ';': '#define tty_extensions ' + TTY}
 ID3 = 'ff_id3v2_read(s, ID3v2_DEFAULT_MAGIC, &id3v2_extra_meta, size);'
 MODULES['Fmt_iff']['patch'] = {ID3: '#if 0', 'if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3': '#endif\n if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3'}
 MODULES['Fmt_aadec']['src'].insert(0, 'libavutil/tea.c')

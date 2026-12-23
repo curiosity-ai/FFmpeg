@@ -144,6 +144,7 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_thp.ff_thp_demuxer);
         CDemuxer.Add(Fmt_tiertexseq.ff_tiertexseq_demuxer);
         CDemuxer.Add(Fmt_tmv.ff_tmv_demuxer);
+        CDemuxer.Add(Fmt_bintext.ff_tty_demuxer, true);
         CDemuxer.Add(Fmt_txd.ff_txd_demuxer);
         CDemuxer.Add(Fmt_ty.ff_ty_demuxer);
         CDemuxer.Add(Fmt_usmdec.ff_usm_demuxer);

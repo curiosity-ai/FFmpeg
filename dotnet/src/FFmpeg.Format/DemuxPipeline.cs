@@ -268,7 +268,7 @@ public abstract partial class Demuxer
         return sti.NbDecodedFrames >= (delay < 3 ? 7 : delay < 4 ? 18 : 20);
     }
 
-    private static bool OneInOneOut(CodecId id) => id is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc);
+    private static bool OneInOneOut(CodecId id) => id is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc or CodecId.Imm6);
 
     private static long SelectFromPtsBuffer(MediaStream st, ReadOnlySpan<long> buffer, long dts)
     {

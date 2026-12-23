@@ -28,7 +28,7 @@ internal sealed class Inflater
     private ulong _bits;
     private int _n;
     private S _s;
-    private bool _last;
+    private bool _last, _starved;
     private int _len, _dist;
     private uint _adler = 1;
     // Decoding tables: 2^15 entries for (symbol << 4 | length)
@@ -83,9 +83,10 @@ internal sealed class Inflater
         var src = z.avail_in == 0 ? default : z.next_in.Bytes((int)z.avail_in);
         var dst = z.avail_out == 0 ? default : z.next_out.Bytes((int)z.avail_out);
         int i = 0, o = 0;
+        _starved = false;
         Loop(src, dst, ref i, ref o);
-        // Unused whole bytes go back to the input.
-        while (_n >= 8 && i > 0) { _n -= 8; i--; }
+        // Unused whole bytes go back to the input, but not the start of a code that the input splits.
+        while (!_starved && _n >= 8 && i > 0) { _n -= 8; i--; }
         _bits &= (1UL << _n) - 1;
         if (o > 0)
         {
@@ -113,7 +114,7 @@ internal sealed class Inflater
     {
         while (_n < n)
         {
-            if (i >= src.Length) return false;
+            if (i >= src.Length) { _starved = true; return false; }
             _bits |= (ulong)src[i++] << _n;
             _n += 8;
         }
@@ -259,7 +260,7 @@ internal sealed class Inflater
                 else while (n <= 56 && i < src.Length) { bits |= (ulong)src[i++] << n; n += 8; }
             }
             int e = lit[(int)bits & (lit.Length - 1)], l = e & 15, s = e >> 4;
-            if (l == 0 || l > n) { if (l == 0 && n >= _litBits) { _s = S.Bad; r = true; } break; }
+            if (l == 0 || l > n) { if (l == 0 && n >= _litBits) { _s = S.Bad; r = true; } else _starved = true; break; }
             if (s < 256)
             {
                 if ((uint)o >= (uint)dst.Length) break;
@@ -272,13 +273,13 @@ internal sealed class Inflater
             int used = l, x = LenExtra[s], len = LenBase[s] + ((int)(bits >> used) & ((1 << x) - 1));
             used += x;
             int d = dt[(int)(bits >> used) & (dt.Length - 1)], dl = d & 15, ds = d >> 4;
-            if (used > n || dl == 0 || used + dl > n) { if (used <= n && dl == 0 && n - used >= _dstBits) { _s = S.Bad; r = true; } break; }
+            if (used > n || dl == 0 || used + dl > n) { if (used <= n && dl == 0 && n - used >= _dstBits) { _s = S.Bad; r = true; } else _starved = true; break; }
             used += dl;
             if (ds >= 30) { _s = S.Bad; r = true; break; }
             x = DistExtra[ds];
             int dist = DistBase[ds] + ((int)(bits >> used) & ((1 << x) - 1));
             used += x;
-            if (used > n) break;
+            if (used > n) { _starved = true; break; }
             if (o >= dst.Length) break;
             if (dist > o + _wlen) { _s = S.Bad; r = true; break; }
             bits >>= used; n -= used;
