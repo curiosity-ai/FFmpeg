@@ -465,7 +465,7 @@ public partial class Mss4 : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        MSS4Context c = (MSS4Context)avctx.priv_data;
+        MSS4Context c = As<MSS4Context>(avctx.priv_data);
         GetBitContext gb = mss4_decode_frame_gb;
         GetByteContext bc = mss4_decode_frame_bc;
         SPtr<PU8> dst = mss4_decode_frame_dst;
@@ -600,7 +600,7 @@ public partial class Mss4 : Dsp
 
     public int mss4_decode_end(AVCodecContext avctx)
     {
-        MSS4Context c = (MSS4Context)avctx.priv_data;
+        MSS4Context c = As<MSS4Context>(avctx.priv_data);
         int i = 0;
         av_frame_free(ref c.pic);
         for (i = 0; i < 3; i++)
@@ -614,7 +614,7 @@ public partial class Mss4 : Dsp
 
     public int mss4_decode_init(AVCodecContext avctx)
     {
-        MSS4Context c = (MSS4Context)avctx.priv_data;
+        MSS4Context c = As<MSS4Context>(avctx.priv_data);
         int i = 0;
         for (i = 0; i < 3; i++)
         {

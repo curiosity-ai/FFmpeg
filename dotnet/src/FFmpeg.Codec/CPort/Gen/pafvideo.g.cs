@@ -26,7 +26,7 @@ public partial class PafVideo : Dsp
 
     public int paf_video_close(AVCodecContext avctx)
     {
-        PAFVideoDecContext c = (PAFVideoDecContext)avctx.priv_data;
+        PAFVideoDecContext c = As<PAFVideoDecContext>(avctx.priv_data);
         int i = 0;
         av_frame_free(ref c.pic);
         for (i = 0; i < 4; i++)
@@ -54,7 +54,7 @@ public partial class PafVideo : Dsp
 
     public int paf_video_init(AVCodecContext avctx)
     {
-        PAFVideoDecContext c = (PAFVideoDecContext)avctx.priv_data;
+        PAFVideoDecContext c = As<PAFVideoDecContext>(avctx.priv_data);
         int i = 0;
         int ret = 0;
         c.width = avctx.width;
@@ -296,7 +296,7 @@ public partial class PafVideo : Dsp
 
     public int paf_video_decode(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket pkt)
     {
-        PAFVideoDecContext c = (PAFVideoDecContext)avctx.priv_data;
+        PAFVideoDecContext c = As<PAFVideoDecContext>(avctx.priv_data);
         byte code = 0;
         PU8 dst = default;
         PU8 end = default;

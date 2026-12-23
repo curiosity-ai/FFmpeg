@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_vividas : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_PKT_FLAG_KEY = 1;
@@ -533,7 +531,7 @@ public partial class Fmt_vividas : FmtBase
 
     public int viv_read_header(AVFormatContext s)
     {
-        VividasDemuxContext viv = (VividasDemuxContext)s.priv_data;
+        VividasDemuxContext viv = As<VividasDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         long header_end = 0;
         int num_tracks = 0;
@@ -639,7 +637,7 @@ public partial class Fmt_vividas : FmtBase
 
     public int viv_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        VividasDemuxContext viv = (VividasDemuxContext)s.priv_data;
+        VividasDemuxContext viv = As<VividasDemuxContext>(s.priv_data);
         AVIOContext pb = null;
         long off = 0;
         int ret = 0;
@@ -767,7 +765,7 @@ public partial class Fmt_vividas : FmtBase
 
     public int viv_read_close(AVFormatContext s)
     {
-        VividasDemuxContext viv = (VividasDemuxContext)s.priv_data;
+        VividasDemuxContext viv = As<VividasDemuxContext>(s.priv_data);
         viv.sb_pb = null;
         viv.sb_buf = default;
         viv.sb_blocks = default;
@@ -777,7 +775,7 @@ public partial class Fmt_vividas : FmtBase
 
     public int viv_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        VividasDemuxContext viv = (VividasDemuxContext)s.priv_data;
+        VividasDemuxContext viv = As<VividasDemuxContext>(s.priv_data);
         long frame = 0;
         int ret = 0;
         if (stream_index == 0)

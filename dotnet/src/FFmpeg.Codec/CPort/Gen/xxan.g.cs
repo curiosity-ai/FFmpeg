@@ -19,7 +19,7 @@ public partial class Xxan : Dsp
 
     public int xan_decode_end(AVCodecContext avctx)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         av_frame_free(ref s.pic);
         s.y_buffer = default;
         s.scratch_buffer = default;
@@ -40,7 +40,7 @@ public partial class Xxan : Dsp
 
     public int xan_decode_init(AVCodecContext avctx)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_YUV420P;
         if (avctx.height < 8)
@@ -191,7 +191,7 @@ public partial class Xxan : Dsp
 
     public int xan_decode_chroma(AVCodecContext avctx, uint chroma_off)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         PU8 U = default;
         PU8 V = default;
         int val = 0;
@@ -311,7 +311,7 @@ public partial class Xxan : Dsp
 
     public int xan_decode_frame_type0(AVCodecContext avctx)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         PU8 ybuf = default;
         PU8 prev_buf = default;
         PU8 src = s.scratch_buffer;
@@ -400,7 +400,7 @@ public partial class Xxan : Dsp
 
     public int xan_decode_frame_type1(AVCodecContext avctx)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         PU8 ybuf = default;
         PU8 src = s.scratch_buffer;
         int cur = 0;
@@ -449,7 +449,7 @@ public partial class Xxan : Dsp
 
     public int xan_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         int ftype = 0;
         int ret = 0;
         if ((ret = ff_reget_buffer(avctx, s.pic, 0)) < 0)

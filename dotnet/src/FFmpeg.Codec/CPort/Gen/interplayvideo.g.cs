@@ -1201,7 +1201,7 @@ public partial class InterplayVideo : Dsp
 
     public int ipvideo_decode_init(AVCodecContext avctx)
     {
-        IpvideoContext s = (IpvideoContext)avctx.priv_data;
+        IpvideoContext s = As<IpvideoContext>(avctx.priv_data);
         s.avctx = avctx;
         s.is_16bpp = (avctx.bits_per_coded_sample == 16 ? 1 : 0);
         avctx.pix_fmt = s.is_16bpp != 0 ? AV_PIX_FMT_RGB555LE : AV_PIX_FMT_PAL8;
@@ -1227,7 +1227,7 @@ public partial class InterplayVideo : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        IpvideoContext s = (IpvideoContext)avctx.priv_data;
+        IpvideoContext s = As<IpvideoContext>(avctx.priv_data);
         int ret = 0;
         int send_buffer = 0;
         int frame_format = 0;
@@ -1373,7 +1373,7 @@ public partial class InterplayVideo : Dsp
 
     public int ipvideo_decode_end(AVCodecContext avctx)
     {
-        IpvideoContext s = (IpvideoContext)avctx.priv_data;
+        IpvideoContext s = As<IpvideoContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
         av_frame_free(ref s.second_last_frame);
         av_frame_free(ref s.cur_decode_frame);

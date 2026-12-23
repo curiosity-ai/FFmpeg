@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_afc : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
     public const int AVFMT_NOBINSEARCH = 8192;
     public const int AVFMT_NOGENSEARCH = 16384;
     public const int AVFMT_NO_BYTE_SEEK = 32768;
@@ -17,7 +16,7 @@ public partial class Fmt_afc : FmtBase
 
     public int afc_read_header(AVFormatContext s)
     {
-        AFCDemuxContext c = (AFCDemuxContext)s.priv_data;
+        AFCDemuxContext c = As<AFCDemuxContext>(s.priv_data);
         AVStream st = null;
         int ret = 0;
         st = avformat_new_stream(s, null);
@@ -50,7 +49,7 @@ public partial class Fmt_afc : FmtBase
 
     public int afc_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        AFCDemuxContext c = (AFCDemuxContext)s.priv_data;
+        AFCDemuxContext c = As<AFCDemuxContext>(s.priv_data);
         long size = c.data_end - avio_tell(s.pb);
         int ret = 0;
         size = imin(size, 2304L);

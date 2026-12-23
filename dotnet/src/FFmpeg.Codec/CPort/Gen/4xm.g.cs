@@ -820,7 +820,7 @@ public partial class FourXm : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        FourXContext f = (FourXContext)avctx.priv_data;
+        FourXContext f = As<FourXContext>(avctx.priv_data);
         int i = 0;
         int frame_4cc = 0;
         int frame_size = 0;
@@ -974,7 +974,7 @@ public partial class FourXm : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        FourXContext f = (FourXContext)avctx.priv_data;
+        FourXContext f = As<FourXContext>(avctx.priv_data);
         int i = 0;
         f.frame_buffer = default;
         f.last_frame_buffer = default;
@@ -993,7 +993,7 @@ public partial class FourXm : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        FourXContext f = (FourXContext)avctx.priv_data;
+        FourXContext f = As<FourXContext>(avctx.priv_data);
         int ret = 0;
         if (avctx.extradata_size != 4 || avctx.extradata.IsNull)
         {

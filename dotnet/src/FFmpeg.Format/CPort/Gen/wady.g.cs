@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_wady : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CODEC_ID_WADY_DPCM = 81927;
     public const int AV_SAMPLE_FMT_S16 = 1;

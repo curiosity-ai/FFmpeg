@@ -23,7 +23,7 @@ public partial class Dfa : Dsp
 
     public int dfa_decode_init(AVCodecContext avctx)
     {
-        DfaContext s = (DfaContext)avctx.priv_data;
+        DfaContext s = As<DfaContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         if (avctx.width == 0 || avctx.height == 0 || imax(avctx.width, avctx.height) >= 1 << 16)
         {
@@ -420,7 +420,7 @@ public partial class Dfa : Dsp
 
     public int dfa_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        DfaContext s = (DfaContext)avctx.priv_data;
+        DfaContext s = As<DfaContext>(avctx.priv_data);
         GetByteContext gb = dfa_decode_frame_gb;
         PU8 buf = avpkt.data;
         uint chunk_type = 0;
@@ -504,7 +504,7 @@ public partial class Dfa : Dsp
 
     public int dfa_decode_end(AVCodecContext avctx)
     {
-        DfaContext s = (DfaContext)avctx.priv_data;
+        DfaContext s = As<DfaContext>(avctx.priv_data);
         s.frame_buf = default;
         return 0;
     }

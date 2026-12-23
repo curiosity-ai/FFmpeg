@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_tiertexseq : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -204,7 +202,7 @@ public partial class Fmt_tiertexseq : FmtBase
     public int seq_read_close(AVFormatContext s)
     {
         int i = 0;
-        SeqDemuxContext seq = (SeqDemuxContext)s.priv_data;
+        SeqDemuxContext seq = As<SeqDemuxContext>(s.priv_data);
         for (i = 0; i < SEQ_NUM_FRAME_BUFFERS; i++)
         {
             seq.frame_buffers[i].data = default;
@@ -216,7 +214,7 @@ public partial class Fmt_tiertexseq : FmtBase
     {
         int i = 0;
         int rc = 0;
-        SeqDemuxContext seq = (SeqDemuxContext)s.priv_data;
+        SeqDemuxContext seq = As<SeqDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         // init internal buffers
@@ -273,7 +271,7 @@ public partial class Fmt_tiertexseq : FmtBase
     public int seq_read_packet(AVFormatContext s, AVPacket pkt)
     {
         int rc = 0;
-        SeqDemuxContext seq = (SeqDemuxContext)s.priv_data;
+        SeqDemuxContext seq = As<SeqDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         if (seq.audio_buffer_full == 0)
         {

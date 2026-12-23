@@ -27,7 +27,7 @@ public partial class Wcmv : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        WCMVContext s = (WCMVContext)avctx.priv_data;
+        WCMVContext s = As<WCMVContext>(avctx.priv_data);
         z_stream_s zstream = s.zstream.zstream;
         int skip = 0;
         int blocks = 0;
@@ -229,7 +229,7 @@ public partial class Wcmv : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        WCMVContext s = (WCMVContext)avctx.priv_data;
+        WCMVContext s = As<WCMVContext>(avctx.priv_data);
         switch (avctx.bits_per_coded_sample)
         {
             case 16:
@@ -255,7 +255,7 @@ public partial class Wcmv : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        WCMVContext s = (WCMVContext)avctx.priv_data;
+        WCMVContext s = As<WCMVContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         ff_inflate_end(s.zstream);
         return 0;

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_vivo : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_SIREN = 86108;
 
@@ -50,7 +48,7 @@ public partial class Fmt_vivo : FmtBase
 
     public int vivo_get_packet_header(AVFormatContext s)
     {
-        VivoContext vivo = (VivoContext)s.priv_data;
+        VivoContext vivo = As<VivoContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint c = 0;
         uint get_length = 0u;
@@ -117,7 +115,7 @@ public partial class Fmt_vivo : FmtBase
 
     public int vivo_read_header(AVFormatContext s)
     {
-        VivoContext vivo = (VivoContext)s.priv_data;
+        VivoContext vivo = As<VivoContext>(s.priv_data);
         AVRational fps = new AVRational();
         AVStream ast = null;
         AVStream vst = null;
@@ -295,7 +293,7 @@ public partial class Fmt_vivo : FmtBase
         int stream_index = 0;
         int duration = 0;
         int ret = 0;
-        vivo = (VivoContext)s.priv_data;
+        vivo = As<VivoContext>(s.priv_data);
         pb = s.pb;
         old_sequence = (uint)vivo.sequence;
         old_type = (uint)vivo.type;

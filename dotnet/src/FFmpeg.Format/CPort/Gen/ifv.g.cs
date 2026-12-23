@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_ifv : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSEEK_FLAG_ANY = 4;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
@@ -30,7 +28,7 @@ public partial class Fmt_ifv : FmtBase
 
     public int read_index(AVFormatContext s, int frame_type, uint start_index)
     {
-        IFVContext ifv = (IFVContext)s.priv_data;
+        IFVContext ifv = As<IFVContext>(s.priv_data);
         AVStream st = null;
         long pos = 0;
         long size = 0;
@@ -86,7 +84,7 @@ public partial class Fmt_ifv : FmtBase
 
     public int parse_header(AVFormatContext s)
     {
-        IFVContext ifv = (IFVContext)s.priv_data;
+        IFVContext ifv = As<IFVContext>(s.priv_data);
         uint aud_magic = 0;
         uint vid_magic = 0;
         avio_skip(s.pb, 52L);
@@ -121,7 +119,7 @@ public partial class Fmt_ifv : FmtBase
 
     public int ifv_read_header(AVFormatContext s)
     {
-        IFVContext ifv = (IFVContext)s.priv_data;
+        IFVContext ifv = As<IFVContext>(s.priv_data);
         AVStream st = null;
         int ret = 0;
         ret = parse_header(s);
@@ -179,7 +177,7 @@ public partial class Fmt_ifv : FmtBase
 
     public int ifv_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        IFVContext ifv = (IFVContext)s.priv_data;
+        IFVContext ifv = As<IFVContext>(s.priv_data);
         AVIndexEntry ev = null;
         AVIndexEntry ea = null;
         AVIndexEntry e_next = null;
@@ -293,7 +291,7 @@ public partial class Fmt_ifv : FmtBase
 
     public int ifv_read_seek(AVFormatContext s, int stream_index, long ts, int flags)
     {
-        IFVContext ifv = (IFVContext)s.priv_data;
+        IFVContext ifv = As<IFVContext>(s.priv_data);
         for (uint i = 0u; i < s.nb_streams; i++)
         {
             int index = av_index_search_timestamp(s.streams[(int)i], ts, AVSEEK_FLAG_ANY);

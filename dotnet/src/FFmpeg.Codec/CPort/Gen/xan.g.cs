@@ -27,7 +27,7 @@ public partial class Xan : Dsp
 
     public int xan_decode_end(AVCodecContext avctx)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
         s.buffer1 = default;
         s.buffer2 = default;
@@ -55,7 +55,7 @@ public partial class Xan : Dsp
 
     public int xan_decode_init(AVCodecContext avctx)
     {
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         s.avctx = avctx;
         s.frame_size = 0;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
@@ -441,7 +441,7 @@ public partial class Xan : Dsp
         PU8 buf = avpkt.data;
         int ret = 0;
         int buf_size = avpkt.size;
-        XanContext s = (XanContext)avctx.priv_data;
+        XanContext s = As<XanContext>(avctx.priv_data);
         GetByteContext ctx = xan_decode_frame_ctx;
         int tag = 0;
         bytestream2_init(ctx, buf, buf_size);

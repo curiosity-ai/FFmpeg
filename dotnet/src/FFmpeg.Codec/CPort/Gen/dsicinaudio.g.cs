@@ -32,7 +32,7 @@ public partial class DsicinAudio : Dsp
 
     public int cinaudio_decode_init(AVCodecContext avctx)
     {
-        CinAudioContext cin = (CinAudioContext)avctx.priv_data;
+        CinAudioContext cin = As<CinAudioContext>(avctx.priv_data);
         cin.initial_decode_frame = 1;
         cin.delta = 0;
         avctx.sample_fmt = AV_SAMPLE_FMT_S16;
@@ -56,7 +56,7 @@ public partial class DsicinAudio : Dsp
     public int cinaudio_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket avpkt)
     {
         PU8 buf = avpkt.data;
-        CinAudioContext cin = (CinAudioContext)avctx.priv_data;
+        CinAudioContext cin = As<CinAudioContext>(avctx.priv_data);
         PU8 buf_end = buf + avpkt.size;
         PS16 samples = default;
         int delta = 0;

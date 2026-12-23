@@ -30,7 +30,7 @@ public partial class Fraps : Dsp
     /// <summary>initializes decoder @param avctx codec context @return 0 on success or negative if fails</summary>
     public int decode_init(AVCodecContext avctx)
     {
-        FrapsContext s = (FrapsContext)avctx.priv_data;
+        FrapsContext s = As<FrapsContext>(avctx.priv_data);
         s.avctx = avctx;
         s.tmpbuf = default;
         ff_bswapdsp_init(s.bdsp);
@@ -50,8 +50,8 @@ public partial class Fraps : Dsp
     /// <summary>Comparator - our nodes should ascend by count but with preserved symbol order</summary>
     public int huff_cmp(object va, object vb)
     {
-        Node a = (Node)va;
-        Node b = (Node)vb;
+        Node a = As<Node>(va);
+        Node b = As<Node>(vb);
         return (int)((a.count - b.count) * 256u + (uint)a.sym - (uint)b.sym);
     }
 
@@ -241,7 +241,7 @@ public partial class Fraps : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame f, ref int got_frame, AVPacket avpkt)
     {
-        FrapsContext s = (FrapsContext)avctx.priv_data;
+        FrapsContext s = As<FrapsContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         uint header = 0;
@@ -433,7 +433,7 @@ public partial class Fraps : Dsp
     /// <summary>closes decoder @param avctx codec context @return 0 on success or negative if fails</summary>
     public int decode_end(AVCodecContext avctx)
     {
-        FrapsContext s = (FrapsContext)avctx.priv_data;
+        FrapsContext s = As<FrapsContext>(avctx.priv_data);
         s.tmpbuf = default;
         return 0;
     }

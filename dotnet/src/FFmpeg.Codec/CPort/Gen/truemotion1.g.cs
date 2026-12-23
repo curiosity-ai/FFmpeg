@@ -118,22 +118,6 @@ public partial class TrueMotion1 : Dsp
         public void Clear() { avctx = null; frame = null; buf = default; size = 0; mb_change_bits = default; mb_change_bits_row_size = 0; index_stream = default; index_stream_size = 0; flags = 0; x = 0; y = 0; w = 0; h = 0; y_predictor_table.Clear(1024); c_predictor_table.Clear(1024); fat_y_predictor_table.Clear(1024); fat_c_predictor_table.Clear(1024); compression = 0; block_type = 0; block_width = 0; block_height = 0; ydt.Clear(8); cdt.Clear(8); fat_ydt.Clear(8); fat_cdt.Clear(8); last_deltaset = 0; last_vectable = 0; vert_pred = default; vert_pred_size = 0; }
     }
 
-    public static readonly SPtr<PS16> ydts = SPtr<PS16>.Of([
-        ydt1, ydt2, ydt3, ydt4, default,
-    ]);
-
-    public static readonly SPtr<PS16> cdts = SPtr<PS16>.Of([
-        cdt1, cdt1, cdt2, cdt3, default,
-    ]);
-
-    public static readonly SPtr<PS16> fat_ydts = SPtr<PS16>.Of([
-        fat_ydt3, fat_ydt3, fat_ydt3, fat_ydt4, default,
-    ]);
-
-    public static readonly SPtr<PS16> fat_cdts = SPtr<PS16>.Of([
-        fat_cdt2, fat_cdt2, fat_cdt2, fat_ydt4, default,
-    ]);
-
     public static readonly PS16 ydt1 = PS16.Of([
         0, -2, 2, -6, 6, -12, 12, -12,
     ]);
@@ -526,10 +510,6 @@ public partial class TrueMotion1 : Dsp
         38, 2, 54, 2, 70, 2, 86, 2, 102,
     ]);
 
-    public static readonly SPtr<PU8> tables = SPtr<PU8>.Of([
-        pc_tbl2, pc_tbl3, pc_tbl4,
-    ]);
-
     public static readonly PU8 pc_tbl3 = PU8.Of([
         6, 0, 0, 0, 6, 0, 0, 0, 6, 0, 0, 1, 6, 0, 0, 16, 6, 0, 0, 17, 6, 0, 1, 0, 6, 0, 1, 1, 6, 0, 1, 16, 6, 0, 1, 17, 6, 0, 16, 0, 6, 0, 16,
         1, 6, 0, 16, 16, 6, 0, 16, 17, 6, 0, 17, 0, 6, 0, 17, 1, 6, 0, 17, 16, 6, 0, 17, 17, 6, 1, 0, 0, 6, 1, 0, 1, 6, 1, 0, 16, 6, 1, 0, 17,
@@ -578,7 +558,7 @@ public partial class TrueMotion1 : Dsp
 
     public int truemotion1_decode_init(AVCodecContext avctx)
     {
-        TrueMotion1Context s = (TrueMotion1Context)avctx.priv_data;
+        TrueMotion1Context s = As<TrueMotion1Context>(avctx.priv_data);
         s.avctx = avctx;
         // FIXME: it may change ?
         // if (avctx->bits_per_sample == 24)
@@ -2584,7 +2564,7 @@ public partial class TrueMotion1 : Dsp
         PU8 buf = avpkt.data;
         int ret = 0;
         int buf_size = avpkt.size;
-        TrueMotion1Context s = (TrueMotion1Context)avctx.priv_data;
+        TrueMotion1Context s = As<TrueMotion1Context>(avctx.priv_data);
         s.buf = buf;
         s.size = buf_size;
         if ((ret = truemotion1_decode_header(s)) < 0)
@@ -2614,7 +2594,7 @@ public partial class TrueMotion1 : Dsp
 
     public int truemotion1_decode_end(AVCodecContext avctx)
     {
-        TrueMotion1Context s = (TrueMotion1Context)avctx.priv_data;
+        TrueMotion1Context s = As<TrueMotion1Context>(avctx.priv_data);
         av_frame_free(ref s.frame);
         s.vert_pred = default;
         return 0;
@@ -2623,4 +2603,24 @@ public partial class TrueMotion1 : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_truemotion1_decoder() => new TrueMotion1().ff_truemotion1_decoder_();
     private FFCodec ff_truemotion1_decoder_() => new FFCodec { p = new AVCodec { name = "truemotion1", long_name = "Duck TrueMotion 1.0", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_TRUEMOTION1, capabilities = AV_CODEC_CAP_DR1 }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new TrueMotion1Context(), init = truemotion1_decode_init, cb = new FFCodec_cb { decode = truemotion1_decode_frame }, close = truemotion1_decode_end };
+
+    public static readonly SPtr<PS16> ydts = SPtr<PS16>.Of([
+        ydt1, ydt2, ydt3, ydt4, default,
+    ]);
+
+    public static readonly SPtr<PS16> fat_ydts = SPtr<PS16>.Of([
+        fat_ydt3, fat_ydt3, fat_ydt3, fat_ydt4, default,
+    ]);
+
+    public static readonly SPtr<PS16> cdts = SPtr<PS16>.Of([
+        cdt1, cdt1, cdt2, cdt3, default,
+    ]);
+
+    public static readonly SPtr<PS16> fat_cdts = SPtr<PS16>.Of([
+        fat_cdt2, fat_cdt2, fat_cdt2, fat_ydt4, default,
+    ]);
+
+    public static readonly SPtr<PU8> tables = SPtr<PU8>.Of([
+        pc_tbl2, pc_tbl3, pc_tbl4,
+    ]);
 }

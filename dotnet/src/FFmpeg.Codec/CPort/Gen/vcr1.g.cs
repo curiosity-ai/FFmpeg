@@ -27,7 +27,7 @@ public partial class Vcr1 : Dsp
 
     public int vcr1_decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket avpkt)
     {
-        VCR1Context a = (VCR1Context)avctx.priv_data;
+        VCR1Context a = As<VCR1Context>(avctx.priv_data);
         PU8 bytestream = avpkt.data;
         PU8 bytestream_end = bytestream + avpkt.size;
         int i = 0;

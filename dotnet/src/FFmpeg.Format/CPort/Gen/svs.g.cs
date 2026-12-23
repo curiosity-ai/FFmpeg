@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_svs : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_STEREO = 3;
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;

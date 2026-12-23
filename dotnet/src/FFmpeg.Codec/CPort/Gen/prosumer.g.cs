@@ -144,7 +144,7 @@ public partial class ProSumer : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        ProSumerContext s = (ProSumerContext)avctx.priv_data;
+        ProSumerContext s = As<ProSumerContext>(avctx.priv_data);
         int ret = 0;
         if (avpkt.size <= 32)
         {
@@ -195,8 +195,9 @@ public partial class ProSumer : Dsp
         return avpkt.size;
     }
 
-    public sealed class ProSumerContext : ICStruct<ProSumerContext>
+    public sealed class ProSumerContext : ICStruct<ProSumerContext>, IFirst
     {
+        public object First => gb;
         public GetByteContext gb = new();
         public PutByteContext pb = new();
         public uint stride;
@@ -319,7 +320,7 @@ public partial class ProSumer : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        ProSumerContext s = (ProSumerContext)avctx.priv_data;
+        ProSumerContext s = As<ProSumerContext>(avctx.priv_data);
         s.stride = (uint)(3L * (avctx.width + 8 - 1 & ~7) >> 1);
         s.size = (uint)avctx.height * s.stride;
         avctx.pix_fmt = AV_PIX_FMT_YUV411P;
@@ -336,7 +337,7 @@ public partial class ProSumer : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        ProSumerContext s = (ProSumerContext)avctx.priv_data;
+        ProSumerContext s = As<ProSumerContext>(avctx.priv_data);
         s.initial_line = default;
         s.decbuffer = default;
         return 0;

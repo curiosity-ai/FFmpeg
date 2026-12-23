@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_sol : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
     public const int AV_CODEC_ID_SOL_DPCM = 81923;
     public const int MAX_SIZE = 4096;
     public const int SOL_16BIT = 4;

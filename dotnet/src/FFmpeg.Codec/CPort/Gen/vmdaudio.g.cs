@@ -30,7 +30,7 @@ public partial class VmdAudio : Dsp
 
     public int vmdaudio_decode_init(AVCodecContext avctx)
     {
-        VmdAudioContext s = (VmdAudioContext)avctx.priv_data;
+        VmdAudioContext s = As<VmdAudioContext>(avctx.priv_data);
         int channels = avctx.ch_layout.nb_channels;
         if (channels < 1 || channels > 2)
         {
@@ -100,7 +100,7 @@ public partial class VmdAudio : Dsp
         PU8 buf = avpkt.data;
         PU8 buf_end = default;
         int buf_size = avpkt.size;
-        VmdAudioContext s = (VmdAudioContext)avctx.priv_data;
+        VmdAudioContext s = As<VmdAudioContext>(avctx.priv_data);
         int block_type = 0;
         int silent_chunks = 0;
         int audio_chunks = 0;

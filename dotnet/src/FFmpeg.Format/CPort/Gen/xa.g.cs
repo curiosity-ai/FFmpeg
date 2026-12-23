@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_xa : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_ADPCM_EA_MAXIS_XA = 69658;
 
@@ -43,7 +41,7 @@ public partial class Fmt_xa : FmtBase
 
     public int xa_read_header(AVFormatContext s)
     {
-        MaxisXADemuxContext xa = (MaxisXADemuxContext)s.priv_data;
+        MaxisXADemuxContext xa = As<MaxisXADemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         // Set up the XA Audio Decoder
@@ -82,7 +80,7 @@ public partial class Fmt_xa : FmtBase
 
     public int xa_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        MaxisXADemuxContext xa = (MaxisXADemuxContext)s.priv_data;
+        MaxisXADemuxContext xa = As<MaxisXADemuxContext>(s.priv_data);
         AVStream st = s.streams.V;
         AVIOContext pb = s.pb;
         uint packet_size = 0;

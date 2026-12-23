@@ -763,7 +763,7 @@ public partial class RpzaEnc : Dsp
 
     public int rpza_encode_init(AVCodecContext avctx)
     {
-        RpzaContext s = (RpzaContext)avctx.priv_data;
+        RpzaContext s = As<RpzaContext>(avctx.priv_data);
         s.frame_width = avctx.width;
         s.frame_height = avctx.height;
         s.prev_frame = av_frame_alloc();
@@ -776,7 +776,7 @@ public partial class RpzaEnc : Dsp
 
     public int rpza_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame pict, ref int got_packet)
     {
-        RpzaContext s = (RpzaContext)avctx.priv_data;
+        RpzaContext s = As<RpzaContext>(avctx.priv_data);
         PU8 buf = default;
         int ret = ff_alloc_packet(avctx, pkt, 4L + 6L * imax(avctx.height, 4) * imax(avctx.width, 4));
         if (ret < 0)
@@ -816,7 +816,7 @@ public partial class RpzaEnc : Dsp
 
     public int rpza_encode_end(AVCodecContext avctx)
     {
-        RpzaContext s = (RpzaContext)avctx.priv_data;
+        RpzaContext s = As<RpzaContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         return 0;
     }

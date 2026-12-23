@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_bmv : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_STEREO = 3;
@@ -24,7 +22,7 @@ public partial class Fmt_bmv : FmtBase
     {
         AVStream st = null;
         AVStream ast = null;
-        BMVContext c = (BMVContext)s.priv_data;
+        BMVContext c = As<BMVContext>(s.priv_data);
         st = avformat_new_stream(s, null);
         if (st == null)
         {
@@ -63,7 +61,7 @@ public partial class Fmt_bmv : FmtBase
 
     public int bmv_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        BMVContext c = (BMVContext)s.priv_data;
+        BMVContext c = As<BMVContext>(s.priv_data);
         int type = 0;
         int err = 0;
         while (c.get_next != 0)
@@ -131,7 +129,7 @@ public partial class Fmt_bmv : FmtBase
 
     public int bmv_read_close(AVFormatContext s)
     {
-        BMVContext c = (BMVContext)s.priv_data;
+        BMVContext c = As<BMVContext>(s.priv_data);
         c.packet = default;
         return 0;
     }

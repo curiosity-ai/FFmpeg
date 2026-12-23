@@ -171,7 +171,7 @@ public partial class Hap : Dsp
 
     public int hap_parse_frame_header(AVCodecContext avctx)
     {
-        HapContext ctx = (HapContext)avctx.priv_data;
+        HapContext ctx = As<HapContext>(avctx.priv_data);
         GetByteContext gbc = ctx.gbc;
         int section_size = 0;
         int section_type = 0;
@@ -272,7 +272,7 @@ public partial class Hap : Dsp
 
     public int decompress_chunks_thread(AVCodecContext avctx, object arg, int chunk_nb, int thread_nb)
     {
-        HapContext ctx = (HapContext)avctx.priv_data;
+        HapContext ctx = As<HapContext>(avctx.priv_data);
         HapChunk chunk = ctx.chunks[chunk_nb];
         GetByteContext gbc = decompress_chunks_thread_gbc;
         PU8 dst = ctx.tex_buf + chunk.uncompressed_offset;
@@ -297,7 +297,7 @@ public partial class Hap : Dsp
 
     public int hap_decode(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        HapContext ctx = (HapContext)avctx.priv_data;
+        HapContext ctx = As<HapContext>(avctx.priv_data);
         int ret = 0;
         int i = 0;
         int t = 0;
@@ -383,7 +383,7 @@ public partial class Hap : Dsp
 
     public int hap_init(AVCodecContext avctx)
     {
-        HapContext ctx = (HapContext)avctx.priv_data;
+        HapContext ctx = As<HapContext>(avctx.priv_data);
         TextureDSPContext dxtc = hap_init_dxtc;
         PS8 texture_name = default;
         int ret = av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx);
@@ -444,7 +444,7 @@ public partial class Hap : Dsp
 
     public int hap_close(AVCodecContext avctx)
     {
-        HapContext ctx = (HapContext)avctx.priv_data;
+        HapContext ctx = As<HapContext>(avctx.priv_data);
         ff_hap_free_context(ctx);
         return 0;
     }

@@ -8,9 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_segafilm : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSTREAM_PARSE_FULL = 1;
     public const int AV_CODEC_ID_ADPCM_ADX = 69641;
@@ -36,7 +33,7 @@ public partial class Fmt_segafilm : FmtBase
 
     public int film_read_close(AVFormatContext s)
     {
-        FilmDemuxContext film = (FilmDemuxContext)s.priv_data;
+        FilmDemuxContext film = As<FilmDemuxContext>(s.priv_data);
         film.sample_table = default;
         return 0;
     }
@@ -72,7 +69,7 @@ public partial class Fmt_segafilm : FmtBase
 
     public int film_read_header(AVFormatContext s)
     {
-        FilmDemuxContext film = (FilmDemuxContext)s.priv_data;
+        FilmDemuxContext film = As<FilmDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         PU8 scratch = film_read_header_scratch;
@@ -291,7 +288,7 @@ public partial class Fmt_segafilm : FmtBase
 
     public int film_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        FilmDemuxContext film = (FilmDemuxContext)s.priv_data;
+        FilmDemuxContext film = As<FilmDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         film_sample sample = null;
         film_sample next_sample = null;
@@ -339,7 +336,7 @@ public partial class Fmt_segafilm : FmtBase
 
     public int film_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        FilmDemuxContext film = (FilmDemuxContext)s.priv_data;
+        FilmDemuxContext film = As<FilmDemuxContext>(s.priv_data);
         AVStream st = s.streams[stream_index];
         long pos = 0;
         int ret = av_index_search_timestamp(st, timestamp, flags);

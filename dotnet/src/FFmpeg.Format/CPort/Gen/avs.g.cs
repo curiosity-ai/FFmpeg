@@ -35,7 +35,7 @@ public partial class Fmt_avs : FmtBase
 
     public int avs_read_header(AVFormatContext s)
     {
-        avs_format avs = (avs_format)s.priv_data;
+        avs_format avs = As<avs_format>(s.priv_data);
         s.ctx_flags |= AVFMTCTX_NOHEADER;
         avio_skip(s.pb, 4L);
         avs.width = (int)avio_rl16(s.pb);
@@ -52,8 +52,9 @@ public partial class Fmt_avs : FmtBase
         return 0;
     }
 
-    public sealed class avs_format : ICStruct<avs_format>
+    public sealed class avs_format : ICStruct<avs_format>, IFirst
     {
+        public object First => voc;
         public voc_dec_context voc = new();
         public AVStream st_video;
         public AVStream st_audio;
@@ -70,7 +71,7 @@ public partial class Fmt_avs : FmtBase
 
     public int avs_read_video_packet(AVFormatContext s, AVPacket pkt, int type, int sub_type, int size, PU8 palette, int palette_size)
     {
-        avs_format avs = (avs_format)s.priv_data;
+        avs_format avs = As<avs_format>(s.priv_data);
         int ret = 0;
         ret = av_new_packet(pkt, size + palette_size);
         if (ret < 0)
@@ -105,7 +106,7 @@ public partial class Fmt_avs : FmtBase
 
     public int avs_read_audio_packet(AVFormatContext s, AVPacket pkt)
     {
-        avs_format avs = (avs_format)s.priv_data;
+        avs_format avs = As<avs_format>(s.priv_data);
         int ret = 0;
         long size = 0;
         size = avio_tell(s.pb);
@@ -132,7 +133,7 @@ public partial class Fmt_avs : FmtBase
 
     public int avs_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        avs_format avs = (avs_format)s.priv_data;
+        avs_format avs = As<avs_format>(s.priv_data);
         int sub_type = 0;
         int size = 0;
         int type = AVS_NONE;

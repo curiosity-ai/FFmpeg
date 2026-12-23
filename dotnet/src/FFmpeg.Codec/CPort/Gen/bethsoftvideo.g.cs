@@ -22,7 +22,7 @@ public partial class Bethsoft : Dsp
 
     public int bethsoftvid_decode_init(AVCodecContext avctx)
     {
-        BethsoftvidContext vid = (BethsoftvidContext)avctx.priv_data;
+        BethsoftvidContext vid = As<BethsoftvidContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         vid.frame = av_frame_alloc();
         if (vid.frame == null)
@@ -69,7 +69,7 @@ public partial class Bethsoft : Dsp
         int yoffset = 0;
         GetByteContext g = bethsoftvid_decode_frame_g;
         int length = 0;
-        vid = (BethsoftvidContext)avctx.priv_data;
+        vid = As<BethsoftvidContext>(avctx.priv_data);
         remaining = avctx.width;
         bytestream2_init(vid.g, avpkt.data, avpkt.size);
         block_type = (sbyte)bytestream2_get_byte(vid.g);
@@ -163,7 +163,7 @@ public partial class Bethsoft : Dsp
 
     public int bethsoftvid_decode_end(AVCodecContext avctx)
     {
-        BethsoftvidContext vid = (BethsoftvidContext)avctx.priv_data;
+        BethsoftvidContext vid = As<BethsoftvidContext>(avctx.priv_data);
         av_frame_free(ref vid.frame);
         return 0;
     }

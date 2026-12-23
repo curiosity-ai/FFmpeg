@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_kvag : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_ADPCM_IMA_SSI = 69675;
     public const int AV_SAMPLE_FMT_S16 = 1;

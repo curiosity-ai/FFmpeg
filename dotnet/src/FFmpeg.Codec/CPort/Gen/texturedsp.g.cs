@@ -509,8 +509,9 @@ public partial class Dsp
         return avctx.execute2(avctx, exec_func, ctx, default, ctx.slice_count);
     }
 
-    public sealed class TextureDSPThreadContext : ICStruct<TextureDSPThreadContext>
+    public sealed class TextureDSPThreadContext : ICStruct<TextureDSPThreadContext>, IFirst
     {
+        public object First => frame_data;
         public TextureDSPThreadContext_frame_data frame_data = new();
         public long stride;
         public int width;
@@ -526,7 +527,7 @@ public partial class Dsp
 
     public int exec_func(AVCodecContext avctx, object arg, int slice, int thread_nb)
     {
-        TextureDSPThreadContext ctx = (TextureDSPThreadContext)arg;
+        TextureDSPThreadContext ctx = As<TextureDSPThreadContext>(arg);
         PU8 d = ctx.tex_data.@out;
         long stride = ctx.stride;
         int raw_ratio = ctx.raw_ratio;
@@ -561,17 +562,17 @@ public partial class Dsp
 
     public sealed class TextureDSPThreadContext_frame_data : ICStruct<TextureDSPThreadContext_frame_data>
     {
+        public PU8 @out { get => @in; set => @in = value; }
         public PU8 @in;
-        public PU8 @out;
-        public void CopyFrom(TextureDSPThreadContext_frame_data o) { @in = o.@in; @out = o.@out; }
-        public void Clear() { @in = default; @out = default; }
+        public void CopyFrom(TextureDSPThreadContext_frame_data o) { @in = o.@in; }
+        public void Clear() { @in = default; }
     }
 
     public sealed class TextureDSPThreadContext_tex_data : ICStruct<TextureDSPThreadContext_tex_data>
     {
+        public PU8 @out { get => @in; set => @in = value; }
         public PU8 @in;
-        public PU8 @out;
-        public void CopyFrom(TextureDSPThreadContext_tex_data o) { @in = o.@in; @out = o.@out; }
-        public void Clear() { @in = default; @out = default; }
+        public void CopyFrom(TextureDSPThreadContext_tex_data o) { @in = o.@in; }
+        public void Clear() { @in = default; }
     }
 }

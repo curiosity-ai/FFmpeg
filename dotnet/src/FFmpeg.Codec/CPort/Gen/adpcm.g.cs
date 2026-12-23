@@ -201,10 +201,6 @@ public partial class Adpcm : Dsp
         -1, -1, -1, -1, -1, -1, -1, -1, 1, 2, 4, 6, 8, 10, 13, 16, -1, -1, -1, -1, -1, -1, -1, -1, 1, 2, 4, 6, 8, 10, 13, 16,
     ]);
 
-    public static readonly SPtr<PS8> adpcm_index_tables = SPtr<PS8>.Of([
-        adpcm_index_table2, adpcm_index_table3, ff_adpcm_index_table, adpcm_index_table5,
-    ]);
-
     public static ReadOnlySpan<short> mtaf_stepsize => [
         1, 5, 9, 13, 16, 20, 24, 28, -1, -5, -9, -13, -16, -20, -24, -28, 2, 6, 11, 15, 20, 24, 29, 33, -2, -6, -11, -15, -20, -24, -29, -33,
         2, 7, 13, 18, 23, 28, 34, 39, -2, -7, -13, -18, -23, -28, -34, -39, 3, 9, 15, 21, 28, 34, 40, 46, -3, -9, -15, -21, -28, -34, -40,
@@ -266,7 +262,7 @@ public partial class Adpcm : Dsp
 
     public void adpcm_flush(AVCodecContext avctx)
     {
-        ADPCMDecodeContext c = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext c = As<ADPCMDecodeContext>(avctx.priv_data);
         // Just nuke the entire state and re-init.
         c.Clear();
         switch ((uint)avctx.codec_id)
@@ -315,7 +311,7 @@ public partial class Adpcm : Dsp
 
     public int adpcm_decode_init(AVCodecContext avctx)
     {
-        ADPCMDecodeContext c = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext c = As<ADPCMDecodeContext>(avctx.priv_data);
         uint min_channels = 1u;
         uint max_channels = 2u;
         adpcm_flush(avctx);
@@ -687,7 +683,7 @@ public partial class Adpcm : Dsp
 
     public void decode_adpcm_ima_hvqm2(AVCodecContext avctx, PS16 outbuf, int samples_to_do, int frame_format, GetByteContext gb)
     {
-        ADPCMDecodeContext c = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext c = As<ADPCMDecodeContext>(avctx.priv_data);
         int st = (avctx.ch_layout.nb_channels == 2 ? 1 : 0);
         byte nibble = 0;
         for (int ch = 0; ch < avctx.ch_layout.nb_channels; ch++)
@@ -724,7 +720,7 @@ public partial class Adpcm : Dsp
 
     public void decode_adpcm_ima_hvqm4(AVCodecContext avctx, PS16 outbuf, int samples_to_do, int frame_format, GetByteContext gb)
     {
-        ADPCMDecodeContext c = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext c = As<ADPCMDecodeContext>(avctx.priv_data);
         int st = (avctx.ch_layout.nb_channels == 2 ? 1 : 0);
         uint tmp = 0;
         for (int ch = 0; ch < avctx.ch_layout.nb_channels; ch++)
@@ -1071,7 +1067,7 @@ public partial class Adpcm : Dsp
 
     public void adpcm_swf_decode(AVCodecContext avctx, PU8 buf, int buf_size, PS16 samples)
     {
-        ADPCMDecodeContext c = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext c = As<ADPCMDecodeContext>(avctx.priv_data);
         GetBitContext gb = adpcm_swf_decode_gb;
         PS8 table = default;
         int channels = avctx.ch_layout.nb_channels;
@@ -1337,7 +1333,7 @@ public partial class Adpcm : Dsp
 
     public int get_nb_samples(AVCodecContext avctx, GetByteContext gb, int buf_size, ref int coded_samples, ref int approx_nb_samples)
     {
-        ADPCMDecodeContext s = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext s = As<ADPCMDecodeContext>(avctx.priv_data);
         int nb_samples = 0;
         int ch = avctx.ch_layout.nb_channels;
         int has_coded_samples = 0;
@@ -1695,7 +1691,7 @@ public partial class Adpcm : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        ADPCMDecodeContext c = (ADPCMDecodeContext)avctx.priv_data;
+        ADPCMDecodeContext c = As<ADPCMDecodeContext>(avctx.priv_data);
         int channels = avctx.ch_layout.nb_channels;
         PS16 samples = default;
         SPtr<PS16> samples_p = default;
@@ -3660,4 +3656,8 @@ public partial class Adpcm : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_zork_decoder() => new Adpcm().ff_adpcm_zork_decoder_();
     private FFCodec ff_adpcm_zork_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_zork", long_name = "ADPCM Zork", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_ZORK, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
+
+    public static readonly SPtr<PS8> adpcm_index_tables = SPtr<PS8>.Of([
+        adpcm_index_table2, adpcm_index_table3, ff_adpcm_index_table, adpcm_index_table5,
+    ]);
 }

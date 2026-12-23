@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_4xm : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_ADPCM_4XM = 69639;
     public const int AV_INPUT_BUFFER_PADDING_SIZE = 64;
@@ -170,7 +169,7 @@ public partial class Fmt_4xm : FmtBase
         int i = 0;
         int ret = 0;
         pb = s.pb;
-        fourxm = (FourxmDemuxContext)s.priv_data;
+        fourxm = As<FourxmDemuxContext>(s.priv_data);
         header = default;
         fourxm.track_count = 0;
         fourxm.tracks = default;
@@ -279,7 +278,7 @@ public partial class Fmt_4xm : FmtBase
 
     public int fourxm_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        FourxmDemuxContext fourxm = (FourxmDemuxContext)s.priv_data;
+        FourxmDemuxContext fourxm = As<FourxmDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint fourcc_tag = 0;
         uint size = 0;
@@ -389,7 +388,7 @@ public partial class Fmt_4xm : FmtBase
 
     public int fourxm_read_close(AVFormatContext s)
     {
-        FourxmDemuxContext fourxm = (FourxmDemuxContext)s.priv_data;
+        FourxmDemuxContext fourxm = As<FourxmDemuxContext>(s.priv_data);
         fourxm.tracks = default;
         return 0;
     }

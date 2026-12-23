@@ -394,7 +394,7 @@ public partial class Vmnc : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        VmncContext c = (VmncContext)avctx.priv_data;
+        VmncContext c = As<VmncContext>(avctx.priv_data);
         GetByteContext gb = c.gb;
         PU8 outptr = default;
         int dx = 0;
@@ -611,7 +611,7 @@ public partial class Vmnc : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        VmncContext c = (VmncContext)avctx.priv_data;
+        VmncContext c = As<VmncContext>(avctx.priv_data);
         c.avctx = avctx;
         c.width = avctx.width;
         c.height = avctx.height;
@@ -646,7 +646,7 @@ public partial class Vmnc : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        VmncContext c = (VmncContext)avctx.priv_data;
+        VmncContext c = As<VmncContext>(avctx.priv_data);
         av_frame_free(ref c.pic);
         c.curbits = default;
         c.curmask = default;

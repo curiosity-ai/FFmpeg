@@ -21,7 +21,7 @@ public partial class EightBps : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        EightBpsContext c = (EightBpsContext)avctx.priv_data;
+        EightBpsContext c = As<EightBpsContext>(avctx.priv_data);
         PU8 encoded = buf;
         PU8 pixptr = default;
         PU8 pixptr_end = default;
@@ -122,7 +122,7 @@ public partial class EightBps : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        EightBpsContext c = (EightBpsContext)avctx.priv_data;
+        EightBpsContext c = As<EightBpsContext>(avctx.priv_data);
         c.avctx = avctx;
         switch (avctx.bits_per_coded_sample)
         {

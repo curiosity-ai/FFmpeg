@@ -104,7 +104,7 @@ public partial class Fmt_mvdec : FmtBase
     /// <summary>Parse global variable @return &lt; 0 if unknown</summary>
     public int parse_global_var(AVFormatContext avctx, AVStream st, PS8 name, int size)
     {
-        MvContext mv = (MvContext)avctx.priv_data;
+        MvContext mv = As<MvContext>(avctx.priv_data);
         AVIOContext pb = avctx.pb;
         if (strcmp(name, "__NUM_I_TRACKS") == 0)
         {
@@ -145,7 +145,7 @@ public partial class Fmt_mvdec : FmtBase
     /// <summary>Parse audio variable @return &lt; 0 if unknown</summary>
     public int parse_audio_var(AVFormatContext avctx, AVStream st, PS8 name, int size)
     {
-        MvContext mv = (MvContext)avctx.priv_data;
+        MvContext mv = As<MvContext>(avctx.priv_data);
         AVIOContext pb = avctx.pb;
         if (strcmp(name, "__DIR_COUNT") == 0)
         {
@@ -343,7 +343,7 @@ public partial class Fmt_mvdec : FmtBase
 
     public int mv_read_header(AVFormatContext avctx)
     {
-        MvContext mv = (MvContext)avctx.priv_data;
+        MvContext mv = As<MvContext>(avctx.priv_data);
         AVIOContext pb = avctx.pb;
         AVStream ast = null;
         AVStream vst = null;
@@ -560,7 +560,7 @@ public partial class Fmt_mvdec : FmtBase
 
     public int mv_read_packet(AVFormatContext avctx, AVPacket pkt)
     {
-        MvContext mv = (MvContext)avctx.priv_data;
+        MvContext mv = As<MvContext>(avctx.priv_data);
         AVIOContext pb = avctx.pb;
         AVStream st = avctx.streams[mv.stream_index];
         FFStream sti = ffstream(st);
@@ -619,7 +619,7 @@ public partial class Fmt_mvdec : FmtBase
 
     public int mv_read_seek(AVFormatContext avctx, int stream_index, long timestamp, int flags)
     {
-        MvContext mv = (MvContext)avctx.priv_data;
+        MvContext mv = As<MvContext>(avctx.priv_data);
         AVStream st = avctx.streams[stream_index];
         int frame = 0;
         int i = 0;

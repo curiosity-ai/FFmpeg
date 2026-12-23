@@ -105,7 +105,7 @@ public partial class Fmt_psxstr : FmtBase
     public int str_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        StrDemuxContext str = (StrDemuxContext)s.priv_data;
+        StrDemuxContext str = As<StrDemuxContext>(s.priv_data);
         PU8 sector = str_read_header_sector;
         int start = 0;
         int ret = 0;
@@ -151,7 +151,7 @@ public partial class Fmt_psxstr : FmtBase
     public int str_read_packet(AVFormatContext s, AVPacket ret_pkt)
     {
         AVIOContext pb = s.pb;
-        StrDemuxContext str = (StrDemuxContext)s.priv_data;
+        StrDemuxContext str = As<StrDemuxContext>(s.priv_data);
         PU8 sector = str_read_packet_sector;
         int channel = 0;
         int ret = 0;
@@ -275,7 +275,7 @@ public partial class Fmt_psxstr : FmtBase
 
     public int str_read_close(AVFormatContext s)
     {
-        StrDemuxContext str = (StrDemuxContext)s.priv_data;
+        StrDemuxContext str = As<StrDemuxContext>(s.priv_data);
         int i = 0;
         for (i = 0; i < 32; i++)
         {

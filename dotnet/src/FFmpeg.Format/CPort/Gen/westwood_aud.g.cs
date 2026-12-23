@@ -11,7 +11,6 @@ public partial class Fmt_westwood_aud : FmtBase
     public const int AUD_CHUNK_PREAMBLE_SIZE = 8;
     public const int AUD_CHUNK_SIGNATURE = 57007;
     public const int AUD_HEADER_SIZE = 12;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_ADPCM_IMA_WS = 69636;

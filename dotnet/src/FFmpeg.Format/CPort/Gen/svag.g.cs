@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_svag : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;
 
     public int svag_probe(AVProbeData p)

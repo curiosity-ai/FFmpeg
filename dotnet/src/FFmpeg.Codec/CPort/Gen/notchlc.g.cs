@@ -144,7 +144,7 @@ public partial class NotchLc : Dsp
 
     public int decode_blocks(AVCodecContext avctx, AVFrame p, uint uncompressed_size)
     {
-        NotchLCContext s = (NotchLCContext)avctx.priv_data;
+        NotchLCContext s = As<NotchLCContext>(avctx.priv_data);
         GetByteContext rgb = decode_blocks_rgb;
         GetByteContext dgb = decode_blocks_dgb;
         GetByteContext gb = s.gb;
@@ -548,7 +548,7 @@ public partial class NotchLc : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket avpkt)
     {
-        NotchLCContext s = (NotchLCContext)avctx.priv_data;
+        NotchLCContext s = As<NotchLCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         PutByteContext pb = s.pb;
         uint uncompressed_size = 0;
@@ -612,7 +612,7 @@ public partial class NotchLc : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        NotchLCContext s = (NotchLCContext)avctx.priv_data;
+        NotchLCContext s = As<NotchLCContext>(avctx.priv_data);
         s.uncompressed_buffer = default;
         s.uncompressed_size = 0u;
         s.lzf_buffer = default;

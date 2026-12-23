@@ -10,7 +10,7 @@ public partial class FmtBase
 {
     public int ff_voc_get_packet(AVFormatContext s, AVPacket pkt, AVStream st, int max_size)
     {
-        voc_dec_context voc = (voc_dec_context)s.priv_data;
+        voc_dec_context voc = As<voc_dec_context>(s.priv_data);
         AVCodecParameters par = st.codecpar;
         AVIOContext pb = s.pb;
         int type = 0;

@@ -140,8 +140,9 @@ public partial class MidiVid : Dsp
         return intra_flag;
     }
 
-    public sealed class MidiVidContext : ICStruct<MidiVidContext>
+    public sealed class MidiVidContext : ICStruct<MidiVidContext>, IFirst
     {
+        public object First => gb;
         public GetByteContext gb = new();
         public PU8 uncompressed;
         public uint uncompressed_size;
@@ -195,7 +196,7 @@ public partial class MidiVid : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        MidiVidContext s = (MidiVidContext)avctx.priv_data;
+        MidiVidContext s = As<MidiVidContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         AVFrame frame = s.frame;
         int ret = 0;
@@ -251,7 +252,7 @@ public partial class MidiVid : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        MidiVidContext s = (MidiVidContext)avctx.priv_data;
+        MidiVidContext s = As<MidiVidContext>(avctx.priv_data);
         int ret = av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx);
         if ((avctx.width & 3) != 0 || (avctx.height & 3) != 0)
         {
@@ -277,13 +278,13 @@ public partial class MidiVid : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        MidiVidContext s = (MidiVidContext)avctx.priv_data;
+        MidiVidContext s = As<MidiVidContext>(avctx.priv_data);
         av_frame_unref(s.frame);
     }
 
     public int decode_close(AVCodecContext avctx)
     {
-        MidiVidContext s = (MidiVidContext)avctx.priv_data;
+        MidiVidContext s = As<MidiVidContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         s.uncompressed = default;
         s.skip = default;

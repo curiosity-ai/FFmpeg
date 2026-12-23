@@ -19,7 +19,7 @@ public partial class LclEnc : Dsp
 
     public int encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame p, ref int got_packet)
     {
-        LclEncContext c = (LclEncContext)avctx.priv_data;
+        LclEncContext c = As<LclEncContext>(avctx.priv_data);
         z_stream_s zstream = c.zstream.zstream;
         int i = 0;
         int ret = 0;
@@ -73,7 +73,7 @@ public partial class LclEnc : Dsp
 
     public int encode_init(AVCodecContext avctx)
     {
-        LclEncContext c = (LclEncContext)avctx.priv_data;
+        LclEncContext c = As<LclEncContext>(avctx.priv_data);
         c.avctx = avctx;
         avctx.extradata = PU8.Alloc((int)(ulong)(8 + AV_INPUT_BUFFER_PADDING_SIZE));
         if (avctx.extradata.IsNull)
@@ -98,7 +98,7 @@ public partial class LclEnc : Dsp
 
     public int encode_end(AVCodecContext avctx)
     {
-        LclEncContext c = (LclEncContext)avctx.priv_data;
+        LclEncContext c = As<LclEncContext>(avctx.priv_data);
         ff_deflate_end(c.zstream);
         return 0;
     }

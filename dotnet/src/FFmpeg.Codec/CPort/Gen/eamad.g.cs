@@ -19,7 +19,7 @@ public partial class EaMad : Mpeg12
 
     public int decode_init(AVCodecContext avctx)
     {
-        MadContext s = (MadContext)avctx.priv_data;
+        MadContext s = As<MadContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_YUV420P;
         ff_blockdsp_init(s.bdsp);
@@ -272,7 +272,7 @@ public partial class EaMad : Mpeg12
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        MadContext s = (MadContext)avctx.priv_data;
+        MadContext s = As<MadContext>(avctx.priv_data);
         GetByteContext gb = decode_frame_gb;
         int width = 0;
         int height = 0;
@@ -359,7 +359,7 @@ public partial class EaMad : Mpeg12
 
     public int decode_end(AVCodecContext avctx)
     {
-        MadContext t = (MadContext)avctx.priv_data;
+        MadContext t = As<MadContext>(avctx.priv_data);
         av_frame_free(ref t.last_frame);
         t.bitstream_buf = default;
         return 0;

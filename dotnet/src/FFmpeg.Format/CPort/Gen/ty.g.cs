@@ -11,8 +11,6 @@ public partial class Fmt_ty : FmtBase
     public const int AC3_PES_LENGTH = 14;
     public const int AC3_PKT_LENGTH = 1536;
     public const int AC3_PTS_OFFSET = 9;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_TS_DISCONT = 512;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSTREAM_PARSE_FULL_RAW = 5;
@@ -122,7 +120,7 @@ public partial class Fmt_ty : FmtBase
 
     public int analyze_chunk(AVFormatContext s, PU8 chunk)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         int num_recs = 0;
         int i = 0;
         SPtr<TyRecHdr> hdrs = default;
@@ -268,7 +266,7 @@ public partial class Fmt_ty : FmtBase
 
     public int ty_read_header(AVFormatContext s)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         AVStream ast = null;
@@ -326,7 +324,7 @@ public partial class Fmt_ty : FmtBase
 
     public int get_chunk(AVFormatContext s)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int read_size = 0;
         int num_recs = 0;
@@ -378,7 +376,7 @@ public partial class Fmt_ty : FmtBase
 
     public int demux_video(AVFormatContext s, TyRecHdr rec_hdr, AVPacket pkt)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         int subrec_type = rec_hdr.subrec_type;
         long rec_size = rec_hdr.rec_size;
         int es_offset1 = 0;
@@ -482,7 +480,7 @@ public partial class Fmt_ty : FmtBase
 
     public int check_sync_pes(AVFormatContext s, AVPacket pkt, int offset, int rec_len)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         if (offset < 0 || offset + ty.pes_length > rec_len)
         {
             // entire PES header not present
@@ -522,7 +520,7 @@ public partial class Fmt_ty : FmtBase
 
     public int demux_audio(AVFormatContext s, TyRecHdr rec_hdr, AVPacket pkt)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         int subrec_type = rec_hdr.subrec_type;
         long rec_size = rec_hdr.rec_size;
         int es_offset1 = 0;
@@ -680,7 +678,7 @@ public partial class Fmt_ty : FmtBase
 
     public int ty_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         TyRecHdr rec = null;
         long rec_size = 0L;
@@ -736,7 +734,7 @@ public partial class Fmt_ty : FmtBase
 
     public int ty_read_close(AVFormatContext s)
     {
-        TYDemuxContext ty = (TYDemuxContext)s.priv_data;
+        TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
         ty.rec_hdrs = default;
         return 0;
     }

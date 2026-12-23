@@ -17,7 +17,7 @@ public partial class Fmt_segafilmenc : FmtBase
     public int film_write_packet(AVFormatContext format_context, AVPacket pkt)
     {
         AVIOContext pb = format_context.pb;
-        FILMOutputContext film = (FILMOutputContext)format_context.priv_data;
+        FILMOutputContext film = As<FILMOutputContext>(format_context.priv_data);
         int encoded_buf_size = 0;
         int size = pkt.size;
         uint info1 = 0;
@@ -105,7 +105,7 @@ public partial class Fmt_segafilmenc : FmtBase
 
     public int film_init(AVFormatContext format_context)
     {
-        FILMOutputContext film = (FILMOutputContext)format_context.priv_data;
+        FILMOutputContext film = As<FILMOutputContext>(format_context.priv_data);
         int ret = 0;
         film.audio_index = -1;
         film.video_index = -1;
@@ -163,7 +163,7 @@ public partial class Fmt_segafilmenc : FmtBase
         uint stabsize = 0;
         uint headersize = 0;
         uint packet_count = 0;
-        FILMOutputContext film = (FILMOutputContext)format_context.priv_data;
+        FILMOutputContext film = As<FILMOutputContext>(format_context.priv_data);
         AVStream video = null;
         PU8 header = default;
         PU8 ptr = default;
@@ -246,7 +246,7 @@ public partial class Fmt_segafilmenc : FmtBase
 
     public void film_deinit(AVFormatContext format_context)
     {
-        FILMOutputContext film = (FILMOutputContext)format_context.priv_data;
+        FILMOutputContext film = As<FILMOutputContext>(format_context.priv_data);
         ffio_free_dyn_buf(ref film.header);
     }
 

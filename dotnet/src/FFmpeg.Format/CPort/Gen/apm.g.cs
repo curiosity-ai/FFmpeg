@@ -13,9 +13,7 @@ public partial class Fmt_apm : FmtBase
     public const int APM_FILE_HEADER_SIZE = 20;
     public const int APM_MAX_READ_SIZE = 4096;
     public const int APM_TAG_CODEC = 8192;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AV_CODEC_ID_ADPCM_IMA_APM = 69677;
     public const int AV_SAMPLE_FMT_S16 = 1;
     public const int ERANGE = 34;

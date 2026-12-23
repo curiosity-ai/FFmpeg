@@ -35,7 +35,7 @@ public partial class C93 : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        C93DecoderContext c93 = (C93DecoderContext)avctx.priv_data;
+        C93DecoderContext c93 = As<C93DecoderContext>(avctx.priv_data);
         av_frame_free(ref c93.pictures.V);
         av_frame_free(ref c93.pictures[1]);
         return 0;
@@ -51,7 +51,7 @@ public partial class C93 : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        C93DecoderContext s = (C93DecoderContext)avctx.priv_data;
+        C93DecoderContext s = As<C93DecoderContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         s.pictures.V = av_frame_alloc();
         s.pictures[1] = av_frame_alloc();
@@ -121,7 +121,7 @@ public partial class C93 : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        C93DecoderContext c93 = (C93DecoderContext)avctx.priv_data;
+        C93DecoderContext c93 = As<C93DecoderContext>(avctx.priv_data);
         AVFrame newpic = c93.pictures[c93.currentpic];
         AVFrame oldpic = c93.pictures[c93.currentpic ^ 1];
         GetByteContext gb = decode_frame_gb;

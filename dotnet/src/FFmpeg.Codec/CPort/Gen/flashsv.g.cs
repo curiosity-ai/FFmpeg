@@ -64,7 +64,7 @@ public partial class FlashSv : Dsp
 
     public int flashsv_decode_end(AVCodecContext avctx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         ff_inflate_end(s.zstream);
         // release the frame if needed
         av_frame_free(ref s.frame);
@@ -111,7 +111,7 @@ public partial class FlashSv : Dsp
 
     public int flashsv_decode_init(AVCodecContext avctx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_BGR24;
         s.frame = av_frame_alloc();
@@ -197,7 +197,7 @@ public partial class FlashSv : Dsp
 
     public int flashsv_decode_block(AVCodecContext avctx, AVPacket avpkt, GetBitContext gb, int block_size, int width, int height, int x_pos, int y_pos, int blk_idx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         z_stream_s zstream = s.zstream.zstream;
         PU8 line = s.tmpblock;
         int k = 0;
@@ -261,7 +261,7 @@ public partial class FlashSv : Dsp
     public int flashsv_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
         int buf_size = avpkt.size;
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         int h_blocks = 0;
         int v_blocks = 0;
         int h_part = 0;
@@ -499,7 +499,7 @@ public partial class FlashSv : Dsp
 
     public int flashsv2_decode_init(AVCodecContext avctx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         int ret = 0;
         ret = flashsv_decode_init(avctx);
         if (ret < 0)
@@ -513,7 +513,7 @@ public partial class FlashSv : Dsp
 
     public int flashsv2_decode_end(AVCodecContext avctx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         av_buffer_unref(ref s.keyframedata_buf);
         s.keyframedata = default;
         s.blocks = default;

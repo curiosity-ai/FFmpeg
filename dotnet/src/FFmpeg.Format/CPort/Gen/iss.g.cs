@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_iss : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
     public const int AV_CH_LAYOUT_STEREO = 3;
@@ -49,7 +48,7 @@ public partial class Fmt_iss : FmtBase
 
     public int iss_read_header(AVFormatContext s)
     {
-        IssDemuxContext iss = (IssDemuxContext)s.priv_data;
+        IssDemuxContext iss = As<IssDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         PS8 token = iss_read_header_token;
@@ -119,7 +118,7 @@ public partial class Fmt_iss : FmtBase
 
     public int iss_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        IssDemuxContext iss = (IssDemuxContext)s.priv_data;
+        IssDemuxContext iss = As<IssDemuxContext>(s.priv_data);
         int ret = av_get_packet(s.pb, pkt, iss.packet_size);
         if (ret != iss.packet_size)
         {

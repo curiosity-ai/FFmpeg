@@ -134,8 +134,9 @@ public partial class RoqEnc : Dsp
         return block_sse(enc.frame_to_enc.data, roq.last_frame.data, x, y, mx, my, enc.frame_to_enc.linesize, roq.last_frame.linesize, size);
     }
 
-    public sealed class RoqEncContext : ICStruct<RoqEncContext>
+    public sealed class RoqEncContext : ICStruct<RoqEncContext>, IFirst
     {
+        public object First => common;
         public RoqContext common = new();
         public ELBGContext elbg;
         public AVLFG randctx = new();
@@ -956,7 +957,7 @@ public partial class RoqEnc : Dsp
 
     public int roq_encode_end(AVCodecContext avctx)
     {
-        RoqEncContext enc = (RoqEncContext)avctx.priv_data;
+        RoqEncContext enc = As<RoqEncContext>(avctx.priv_data);
         av_frame_free(ref enc.common.current_frame);
         av_frame_free(ref enc.common.last_frame);
         enc.cel_evals = default;
@@ -971,7 +972,7 @@ public partial class RoqEnc : Dsp
 
     public int roq_encode_init(AVCodecContext avctx)
     {
-        RoqEncContext enc = (RoqEncContext)avctx.priv_data;
+        RoqEncContext enc = As<RoqEncContext>(avctx.priv_data);
         RoqContext roq = enc.common;
         av_lfg_init(enc.randctx, 1u);
         roq.logctx = avctx;
@@ -1034,7 +1035,7 @@ public partial class RoqEnc : Dsp
 
     public int roq_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
-        RoqEncContext enc = (RoqEncContext)avctx.priv_data;
+        RoqEncContext enc = As<RoqEncContext>(avctx.priv_data);
         RoqContext roq = enc.common;
         int size = 0;
         int ret = 0;

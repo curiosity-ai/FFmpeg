@@ -9,8 +9,6 @@ namespace FFmpeg.Format.CPort;
 public partial class Fmt_bethsoftvid : FmtBase
 {
     public const int AUDIO_BLOCK = 125;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -44,7 +42,7 @@ public partial class Fmt_bethsoftvid : FmtBase
 
     public int vid_read_header(AVFormatContext s)
     {
-        BVID_DemuxContext vid = (BVID_DemuxContext)s.priv_data;
+        BVID_DemuxContext vid = As<BVID_DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         // load main header. Contents:
@@ -217,7 +215,7 @@ public partial class Fmt_bethsoftvid : FmtBase
 
     public int vid_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        BVID_DemuxContext vid = (BVID_DemuxContext)s.priv_data;
+        BVID_DemuxContext vid = As<BVID_DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         byte block_type = 0;
         int audio_length = 0;

@@ -62,7 +62,7 @@ public partial class CinepakEnc : Dsp
 
     public int cinepak_encode_init(AVCodecContext avctx)
     {
-        CinepakEncContext s = (CinepakEncContext)avctx.priv_data;
+        CinepakEncContext s = As<CinepakEncContext>(avctx.priv_data);
         int x = 0;
         int mb_count = 0;
         int strip_buf_size = 0;
@@ -1257,7 +1257,7 @@ public partial class CinepakEnc : Dsp
 
     public int cinepak_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
-        CinepakEncContext s = (CinepakEncContext)avctx.priv_data;
+        CinepakEncContext s = As<CinepakEncContext>(avctx.priv_data);
         int ret = 0;
         int got_keyframe = 0;
         s.lambda = (ulong)(frame.quality != 0 ? frame.quality - 1 : 2 * FF_LAMBDA_SCALE);
@@ -1287,7 +1287,7 @@ public partial class CinepakEnc : Dsp
 
     public int cinepak_encode_end(AVCodecContext avctx)
     {
-        CinepakEncContext s = (CinepakEncContext)avctx.priv_data;
+        CinepakEncContext s = As<CinepakEncContext>(avctx.priv_data);
         int x = 0;
         avpriv_elbg_free(ref s.elbg);
         av_frame_free(ref s.last_frame);

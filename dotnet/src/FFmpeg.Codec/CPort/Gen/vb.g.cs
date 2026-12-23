@@ -214,7 +214,7 @@ public partial class Vb : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        VBDecContext c = (VBDecContext)avctx.priv_data;
+        VBDecContext c = As<VBDecContext>(avctx.priv_data);
         PU8 outptr = default;
         PU8 srcptr = default;
         int i = 0;
@@ -279,7 +279,7 @@ public partial class Vb : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        VBDecContext c = (VBDecContext)avctx.priv_data;
+        VBDecContext c = As<VBDecContext>(avctx.priv_data);
         c.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         c.frame = PU8.Alloc((int)(ulong)(avctx.width * avctx.height));
@@ -293,7 +293,7 @@ public partial class Vb : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        VBDecContext c = (VBDecContext)avctx.priv_data;
+        VBDecContext c = As<VBDecContext>(avctx.priv_data);
         c.frame = default;
         c.prev_frame = default;
         return 0;

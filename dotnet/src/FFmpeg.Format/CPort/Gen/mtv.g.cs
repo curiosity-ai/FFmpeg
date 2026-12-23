@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_mtv : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPROBE_SCORE_EXTENSION = 50;
@@ -75,7 +74,7 @@ public partial class Fmt_mtv : FmtBase
 
     public int mtv_read_header(AVFormatContext s)
     {
-        MTVDemuxContext mtv = (MTVDemuxContext)s.priv_data;
+        MTVDemuxContext mtv = As<MTVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         uint audio_subsegments = 0;
@@ -179,7 +178,7 @@ public partial class Fmt_mtv : FmtBase
 
     public int mtv_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        MTVDemuxContext mtv = (MTVDemuxContext)s.priv_data;
+        MTVDemuxContext mtv = As<MTVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         if ((avio_tell(pb) - ffformatcontext(s).data_offset + mtv.img_segment_size) % mtv.full_segment_size != 0)

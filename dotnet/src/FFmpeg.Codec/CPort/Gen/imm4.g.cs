@@ -84,7 +84,7 @@ public partial class Imm4 : Dsp
 
     public int decode_block(AVCodecContext avctx, GetBitContext gb, int block, int factor, int flag, int offset, int flag2)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         PU8 idct_permutation = s.idsp.idct_permutation;
         int i = 0;
         int last = 0;
@@ -138,8 +138,9 @@ public partial class Imm4 : Dsp
         return 0;
     }
 
-    public sealed class IMM4Context : ICStruct<IMM4Context>
+    public sealed class IMM4Context : ICStruct<IMM4Context>, IFirst
     {
+        public object First => bdsp;
         public BswapDSPContext bdsp = new();
         public GetBitContext gb = new();
         public AVFrame prev_frame;
@@ -156,7 +157,7 @@ public partial class Imm4 : Dsp
 
     public int decode_blocks(AVCodecContext avctx, GetBitContext gb, uint cbp, int flag, int offset, uint flag2)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         PU8 idct_permutation = s.idsp.idct_permutation;
         int ret = 0;
         int i = 0;
@@ -187,7 +188,7 @@ public partial class Imm4 : Dsp
 
     public int decode_intra(AVCodecContext avctx, GetBitContext gb, AVFrame frame)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         int ret = 0;
         int x = 0;
         int y = 0;
@@ -245,7 +246,7 @@ public partial class Imm4 : Dsp
 
     public int decode_inter(AVCodecContext avctx, GetBitContext gb, AVFrame frame, AVFrame prev)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         int ret = 0;
         int x = 0;
         int y = 0;
@@ -369,7 +370,7 @@ public partial class Imm4 : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int width = 0;
         int height = 0;
@@ -504,7 +505,7 @@ public partial class Imm4 : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         ff_bswapdsp_init(s.bdsp);
         avctx.bits_per_raw_sample = 0;
         ff_idctdsp_init(s.idsp, avctx);
@@ -519,13 +520,13 @@ public partial class Imm4 : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         av_frame_unref(s.prev_frame);
     }
 
     public int decode_close(AVCodecContext avctx)
     {
-        IMM4Context s = (IMM4Context)avctx.priv_data;
+        IMM4Context s = As<IMM4Context>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         s.bitstream = default;
         s.bitstream_size = 0;

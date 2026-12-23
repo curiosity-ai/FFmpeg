@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_smush : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_ADPCM_VIMA = 69662;
     public const int AV_CODEC_ID_SANM = 179;
@@ -27,7 +25,7 @@ public partial class Fmt_smush : FmtBase
 
     public int smush_read_header(AVFormatContext ctx)
     {
-        SMUSHContext smush = (SMUSHContext)ctx.priv_data;
+        SMUSHContext smush = As<SMUSHContext>(ctx.priv_data);
         AVIOContext pb = ctx.pb;
         AVStream vst = null;
         AVStream ast = null;
@@ -216,7 +214,7 @@ public partial class Fmt_smush : FmtBase
 
     public int smush_read_packet(AVFormatContext ctx, AVPacket pkt)
     {
-        SMUSHContext smush = (SMUSHContext)ctx.priv_data;
+        SMUSHContext smush = As<SMUSHContext>(ctx.priv_data);
         AVIOContext pb = ctx.pb;
         int done = 0;
         int ret = 0;

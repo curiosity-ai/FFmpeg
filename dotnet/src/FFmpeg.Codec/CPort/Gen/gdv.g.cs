@@ -22,7 +22,7 @@ public partial class Gdv : Dsp
 
     public int gdv_decode_init(AVCodecContext avctx)
     {
-        GDVContext gdv = (GDVContext)avctx.priv_data;
+        GDVContext gdv = As<GDVContext>(avctx.priv_data);
         int i = 0;
         int j = 0;
         int k = 0;
@@ -255,7 +255,7 @@ public partial class Gdv : Dsp
 
     public int decompress_2(AVCodecContext avctx)
     {
-        GDVContext gdv = (GDVContext)avctx.priv_data;
+        GDVContext gdv = As<GDVContext>(avctx.priv_data);
         GetByteContext gb = gdv.gb;
         GetByteContext g2 = gdv.g2;
         PutByteContext pb = gdv.pb;
@@ -306,7 +306,7 @@ public partial class Gdv : Dsp
 
     public int decompress_5(AVCodecContext avctx, uint skip)
     {
-        GDVContext gdv = (GDVContext)avctx.priv_data;
+        GDVContext gdv = As<GDVContext>(avctx.priv_data);
         GetByteContext gb = gdv.gb;
         GetByteContext g2 = gdv.g2;
         PutByteContext pb = gdv.pb;
@@ -368,7 +368,7 @@ public partial class Gdv : Dsp
 
     public int decompress_68(AVCodecContext avctx, uint skip, uint use8)
     {
-        GDVContext gdv = (GDVContext)avctx.priv_data;
+        GDVContext gdv = As<GDVContext>(avctx.priv_data);
         GetByteContext gb = gdv.gb;
         GetByteContext g2 = gdv.g2;
         PutByteContext pb = gdv.pb;
@@ -534,7 +534,7 @@ public partial class Gdv : Dsp
 
     public int gdv_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        GDVContext gdv = (GDVContext)avctx.priv_data;
+        GDVContext gdv = As<GDVContext>(avctx.priv_data);
         GetByteContext gb = gdv.gb;
         PutByteContext pb = gdv.pb;
         int ret = 0;
@@ -639,7 +639,7 @@ public partial class Gdv : Dsp
 
     public int gdv_decode_close(AVCodecContext avctx)
     {
-        GDVContext gdv = (GDVContext)avctx.priv_data;
+        GDVContext gdv = As<GDVContext>(avctx.priv_data);
         gdv.frame = default;
         return 0;
     }

@@ -8,14 +8,11 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_dhav : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVFMT_NO_BYTE_SEEK = 32768;
     public const int AVFMT_SEEK_TO_PTS = 67108864;
     public const int AVFMT_TS_DISCONT = 512;
     public const int AVFMT_TS_NONSTRICT = 131072;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_PCM_S8 = 65540;
     public const int AV_PKT_FLAG_KEY = 1;
@@ -49,7 +46,7 @@ public partial class Fmt_dhav : FmtBase
 
     public int parse_ext(AVFormatContext s, int length)
     {
-        DHAVContext dhav = (DHAVContext)s.priv_data;
+        DHAVContext dhav = As<DHAVContext>(s.priv_data);
         long ret = 0L;
         while (length > 0)
         {
@@ -169,7 +166,7 @@ public partial class Fmt_dhav : FmtBase
 
     public int read_chunk(AVFormatContext s)
     {
-        DHAVContext dhav = (DHAVContext)s.priv_data;
+        DHAVContext dhav = As<DHAVContext>(s.priv_data);
         int frame_length = 0;
         int ext_length = 0;
         long start = 0;
@@ -310,7 +307,7 @@ public partial class Fmt_dhav : FmtBase
 
     public int dhav_read_header(AVFormatContext s)
     {
-        DHAVContext dhav = (DHAVContext)s.priv_data;
+        DHAVContext dhav = As<DHAVContext>(s.priv_data);
         PU8 signature = dhav_read_header_signature;
         int ret = ffio_ensure_seekback(s.pb, 5L);
         if (ret < 0)
@@ -365,8 +362,8 @@ public partial class Fmt_dhav : FmtBase
 
     public long get_pts(AVFormatContext s, int stream_index)
     {
-        DHAVStream dst = (DHAVStream)s.streams[stream_index].priv_data;
-        DHAVContext dhav = (DHAVContext)s.priv_data;
+        DHAVStream dst = As<DHAVStream>(s.streams[stream_index].priv_data);
+        DHAVContext dhav = As<DHAVContext>(s.priv_data);
         tm timeinfo = get_pts_timeinfo;
         long t = 0;
         get_timeinfo(dhav.date, timeinfo);
@@ -414,7 +411,7 @@ public partial class Fmt_dhav : FmtBase
         DHAVStream dst = null;
         AVStream st2 = null;
         DHAVStream dst2 = null;
-        dhav = (DHAVContext)s.priv_data;
+        dhav = As<DHAVContext>(s.priv_data);
     retry_:
         while ((ret = read_chunk(s)) == 0)
         {
@@ -555,7 +552,7 @@ public partial class Fmt_dhav : FmtBase
 
     public int dhav_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        DHAVContext dhav = (DHAVContext)s.priv_data;
+        DHAVContext dhav = As<DHAVContext>(s.priv_data);
         AVStream st = s.streams[stream_index];
         FFStream sti = ffstream(st);
         int index = av_index_search_timestamp(st, timestamp, flags);
@@ -575,7 +572,7 @@ public partial class Fmt_dhav : FmtBase
         }
         for (int n = 0; (uint)n < s.nb_streams; n++)
         {
-            DHAVStream dst = (DHAVStream)s.streams[n].priv_data;
+            DHAVStream dst = As<DHAVStream>(s.streams[n].priv_data);
             dst.pts = pts;
             dst.last_time = long.MinValue;
         }

@@ -29,7 +29,7 @@ public partial class Pixlet : Dsp
 
     public void free_buffers(AVCodecContext avctx)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         ctx.filter.V = default;
         ctx.filter[1] = default;
         ctx.prediction = default;
@@ -66,7 +66,7 @@ public partial class Pixlet : Dsp
 
     public int pixlet_close(AVCodecContext avctx)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         free_buffers(avctx);
         ctx.w = 0;
         ctx.h = 0;
@@ -75,7 +75,7 @@ public partial class Pixlet : Dsp
 
     public int init_decoder(AVCodecContext avctx)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         int i = 0;
         int plane = 0;
         ctx.filter.V = PS16.Alloc((long)(ulong)ctx.h * 2);
@@ -108,7 +108,7 @@ public partial class Pixlet : Dsp
 
     public int read_low_coeffs(AVCodecContext avctx, PS16 dst, int size, int width, long stride)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         GetBitContext bc = ctx.bc;
         uint cnt1 = 0;
         uint nbits = 0;
@@ -200,7 +200,7 @@ public partial class Pixlet : Dsp
 
     public int read_high_coeffs(AVCodecContext avctx, PU8 src, PS16 dst, int size, int c, int a, int d, int width, long stride)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         GetBitContext bc = ctx.bc;
         uint cnt1 = 0;
         uint shbits = 0;
@@ -352,7 +352,7 @@ public partial class Pixlet : Dsp
 
     public int read_highpass(AVCodecContext avctx, PU8 ptr, int plane, AVFrame frame)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         long stride = frame.linesize[plane] / 2;
         int i = 0;
         int ret = 0;
@@ -445,7 +445,7 @@ public partial class Pixlet : Dsp
 
     public void reconstruction(AVCodecContext avctx, PS16 dest, uint width, uint height, long stride, PS64 scaling_h, PS64 scaling_v)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         uint scaled_width = 0;
         uint scaled_height = 0;
         PS16 ptr = default;
@@ -489,7 +489,7 @@ public partial class Pixlet : Dsp
 
     public void build_luma_lut(AVCodecContext avctx, int depth)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         int max = (1 << depth) - 1;
         if (ctx.depth == depth)
         {
@@ -504,7 +504,7 @@ public partial class Pixlet : Dsp
 
     public void postprocess_luma(AVCodecContext avctx, AVFrame frame, int w, int h, int depth)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         PU16 dsty = frame.data.V.U16();
         PS16 srcy = frame.data.V.S16();
         long stridey = frame.linesize.V / 2;
@@ -561,7 +561,7 @@ public partial class Pixlet : Dsp
 
     public int decode_plane(AVCodecContext avctx, int plane, AVPacket avpkt, AVFrame frame)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         long stride = frame.linesize[plane] / 2;
         uint shift = (uint)(plane > 0 ? 1 : 0);
         PS16 dst = default;
@@ -618,7 +618,7 @@ public partial class Pixlet : Dsp
 
     public int pixlet_decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket avpkt)
     {
-        PixletContext ctx = (PixletContext)avctx.priv_data;
+        PixletContext ctx = As<PixletContext>(avctx.priv_data);
         int i = 0;
         int w = 0;
         int h = 0;

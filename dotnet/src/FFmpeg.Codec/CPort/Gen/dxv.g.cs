@@ -40,7 +40,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decompress_dxt1(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         GetByteContext gbc = ctx.gbc;
         uint value = 0;
         uint prev = 0;
@@ -196,8 +196,9 @@ public partial class Dxv : Dsp
         return 0;
     }
 
-    public sealed class DXVContext : ICStruct<DXVContext>
+    public sealed class DXVContext : ICStruct<DXVContext>, IFirst
     {
+        public object First => texdsp;
         public TextureDSPContext texdsp = new();
         public GetByteContext gbc = new();
         public PU8 tex_data;
@@ -843,7 +844,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decompress_ycg6(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         GetByteContext gb = ctx.gbc;
         int ret = 0;
         ret = dxv_decompress_yo(ctx, gb, ctx.tex_data, (int)ctx.tex_size, ctx.op_data.V, (int)ctx.op_size.V);
@@ -856,7 +857,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decompress_yg10(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         GetByteContext gb = ctx.gbc;
         int ret = 0;
         ret = dxv_decompress_cocg(ctx, gb, ctx.tex_data, (int)ctx.tex_size, ctx.op_data.V, ctx.op_data[3], (int)ctx.op_size.V, (int)ctx.op_size[3]);
@@ -869,7 +870,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decompress_dxt5(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         GetByteContext gbc = ctx.gbc;
         uint value = 0;
         uint op = 0;
@@ -1144,7 +1145,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decompress_lzf(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         uint old_size = ctx.tex_data_size;
         int ret = ff_lzf_uncompress(ctx.gbc, ref ctx.tex_data, ref ctx.tex_size, ref ctx.tex_data_size, ctx.tex_size);
         old_size = (uint)imax(old_size, ctx.tex_size);
@@ -1157,7 +1158,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decompress_raw(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         GetByteContext gbc = ctx.gbc;
         if ((ulong)bytestream2_get_bytes_left(gbc) < ctx.tex_size)
         {
@@ -1169,7 +1170,7 @@ public partial class Dxv : Dsp
 
     public int dxv_decode(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         GetByteContext gbc = ctx.gbc;
         TextureDSPThreadContext texdsp_ctx = dxv_decode_texdsp_ctx;
         TextureDSPThreadContext ctexdsp_ctx = dxv_decode_ctexdsp_ctx;
@@ -1403,7 +1404,7 @@ public partial class Dxv : Dsp
 
     public int dxv_init(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         int ret = av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx);
         if (ret < 0)
         {
@@ -1418,7 +1419,7 @@ public partial class Dxv : Dsp
 
     public int dxv_close(AVCodecContext avctx)
     {
-        DXVContext ctx = (DXVContext)avctx.priv_data;
+        DXVContext ctx = As<DXVContext>(avctx.priv_data);
         ctx.tex_data = default;
         ctx.tex_data_size = 0u;
         ctx.ctex_data = default;

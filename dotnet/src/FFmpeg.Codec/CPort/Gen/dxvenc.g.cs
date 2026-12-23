@@ -29,7 +29,7 @@ public partial class DxvEnc : Dsp
 
     public int dxv_compress_dxt1(AVCodecContext avctx)
     {
-        DXVEncContext ctx = (DXVEncContext)avctx.priv_data;
+        DXVEncContext ctx = As<DXVEncContext>(avctx.priv_data);
         PutByteContext pbc = ctx.pbc;
         PU8 value = default;
         uint idx = 0;
@@ -212,7 +212,7 @@ public partial class DxvEnc : Dsp
 
     public int dxv_encode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
-        DXVEncContext ctx = (DXVEncContext)avctx.priv_data;
+        DXVEncContext ctx = As<DXVEncContext>(avctx.priv_data);
         PutByteContext pbc = ctx.pbc;
         int ret = 0;
         // unimplemented: needs to depend on compression ratio of tex format
@@ -289,7 +289,7 @@ public partial class DxvEnc : Dsp
 
     public int dxv_init(AVCodecContext avctx)
     {
-        DXVEncContext ctx = (DXVEncContext)avctx.priv_data;
+        DXVEncContext ctx = As<DXVEncContext>(avctx.priv_data);
         TextureDSPEncContext texdsp = dxv_init_texdsp;
         int ret = av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx);
         if (ret < 0)
@@ -335,7 +335,7 @@ public partial class DxvEnc : Dsp
 
     public int dxv_close(AVCodecContext avctx)
     {
-        DXVEncContext ctx = (DXVEncContext)avctx.priv_data;
+        DXVEncContext ctx = As<DXVEncContext>(avctx.priv_data);
         ctx.tex_data = default;
         ff_hashtable_freep(ref ctx.color_ht);
         ff_hashtable_freep(ref ctx.lut_ht);

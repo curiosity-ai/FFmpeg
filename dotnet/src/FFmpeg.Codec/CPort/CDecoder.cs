@@ -81,6 +81,13 @@ public sealed class CDecoder : Decoder
         var p = _pkt;
         (p.data, p.size, p.pts, p.dts, p.duration, p.flags, p.pos, p.Side, p.Owner, p.stream_index) =
             (new(seg.Array, seg.Offset), pkt.Size, pkt.Pts, pkt.Dts, pkt.Duration, (int)pkt.Flags, pkt.Position, pkt.SideData, pkt, pkt.StreamIndex);
+        p.side_data_elems = pkt.SideData?.Count ?? 0;
+        p.side_data = default;
+        if (p.side_data_elems > 0)
+        {
+            p.side_data = SPtr<AVPacketSideData>.New(p.side_data_elems);
+            for (int i = 0; i < p.side_data_elems; i++) p.side_data[i] = new() { data = new(pkt.SideData![i].Data), size = (ulong)pkt.SideData[i].Data.Length, type = pkt.SideData[i].Type };
+        }
         _c.pkt_timebase = PacketTimeBase;
         var last = _c.@internal.last_pkt_props;
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
@@ -163,6 +170,7 @@ public sealed class CDecoder : Decoder
         f.BestEffortTimestamp = GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
         CLib.av_frame_unref(a);
+        c.frame_num++;
         Output(f);
     }
 

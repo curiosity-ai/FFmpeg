@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_yop : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
@@ -29,7 +27,7 @@ public partial class Fmt_yop : FmtBase
 
     public int yop_read_header(AVFormatContext s)
     {
-        yop_dec_context yop = (yop_dec_context)s.priv_data;
+        yop_dec_context yop = As<yop_dec_context>(s.priv_data);
         AVIOContext pb = s.pb;
         AVCodecParameters audio_par = null;
         AVCodecParameters video_par = null;
@@ -77,8 +75,9 @@ public partial class Fmt_yop : FmtBase
         return 0;
     }
 
-    public sealed class yop_dec_context : ICStruct<yop_dec_context>
+    public sealed class yop_dec_context : ICStruct<yop_dec_context>, IFirst
     {
+        public object First => video_packet;
         public AVPacket video_packet = new();
         public int odd_frame;
         public int frame_size;
@@ -94,7 +93,7 @@ public partial class Fmt_yop : FmtBase
         AVIOContext pb = null;
         int ret = 0;
         int actual_video_data_size = 0;
-        yop = (yop_dec_context)s.priv_data;
+        yop = As<yop_dec_context>(s.priv_data);
         pb = s.pb;
         actual_video_data_size = yop.frame_size - yop.audio_block_length - yop.palette_size;
         yop.video_packet.stream_index = 1;
@@ -148,14 +147,14 @@ public partial class Fmt_yop : FmtBase
 
     public int yop_read_close(AVFormatContext s)
     {
-        yop_dec_context yop = (yop_dec_context)s.priv_data;
+        yop_dec_context yop = As<yop_dec_context>(s.priv_data);
         av_packet_unref(yop.video_packet);
         return 0;
     }
 
     public int yop_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        yop_dec_context yop = (yop_dec_context)s.priv_data;
+        yop_dec_context yop = As<yop_dec_context>(s.priv_data);
         long frame_pos = 0;
         long pos_min = 0;
         long pos_max = 0;

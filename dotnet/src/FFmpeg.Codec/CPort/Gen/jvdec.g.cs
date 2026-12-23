@@ -24,7 +24,7 @@ public partial class Jv : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        JvContext s = (JvContext)avctx.priv_data;
+        JvContext s = As<JvContext>(avctx.priv_data);
         if (avctx.width == 0 || avctx.height == 0 || (avctx.width & 7) != 0 || (avctx.height & 7) != 0)
         {
             return -EINVAL;
@@ -39,8 +39,9 @@ public partial class Jv : Dsp
         return 0;
     }
 
-    public sealed class JvContext : ICStruct<JvContext>
+    public sealed class JvContext : ICStruct<JvContext>, IFirst
     {
+        public object First => bdsp;
         public BlockDSPContext bdsp = new();
         public AVFrame frame;
         public PU32 palette = PU32.New(256);
@@ -168,7 +169,7 @@ public partial class Jv : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        JvContext s = (JvContext)avctx.priv_data;
+        JvContext s = As<JvContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         PU8 buf_end = buf + avpkt.size;
         int video_size = 0;
@@ -254,7 +255,7 @@ public partial class Jv : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        JvContext s = (JvContext)avctx.priv_data;
+        JvContext s = As<JvContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

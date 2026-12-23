@@ -215,7 +215,7 @@ public partial class BmvVideo : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket pkt)
     {
-        BMVDecContext c = (BMVDecContext)avctx.priv_data;
+        BMVDecContext c = As<BMVDecContext>(avctx.priv_data);
         int type = 0;
         int scr_off = 0;
         int i = 0;
@@ -304,7 +304,7 @@ public partial class BmvVideo : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        BMVDecContext c = (BMVDecContext)avctx.priv_data;
+        BMVDecContext c = As<BMVDecContext>(avctx.priv_data);
         c.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         if (avctx.width != SCREEN_WIDE || avctx.height != SCREEN_HIGH)

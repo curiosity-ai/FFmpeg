@@ -241,7 +241,7 @@ public partial class Rpza : Dsp
 
     public int rpza_decode_init(AVCodecContext avctx)
     {
-        RpzaContext s = (RpzaContext)avctx.priv_data;
+        RpzaContext s = As<RpzaContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_RGB555LE;
         s.frame = av_frame_alloc();
@@ -254,7 +254,7 @@ public partial class Rpza : Dsp
 
     public int rpza_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        RpzaContext s = (RpzaContext)avctx.priv_data;
+        RpzaContext s = As<RpzaContext>(avctx.priv_data);
         int ret = 0;
         bytestream2_init(s.gb, avpkt.data, avpkt.size);
         ret = rpza_decode_stream(s);
@@ -273,7 +273,7 @@ public partial class Rpza : Dsp
 
     public int rpza_decode_end(AVCodecContext avctx)
     {
-        RpzaContext s = (RpzaContext)avctx.priv_data;
+        RpzaContext s = As<RpzaContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

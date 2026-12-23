@@ -24,7 +24,7 @@ public partial class BinkAudio : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        BinkAudioContext s = (BinkAudioContext)avctx.priv_data;
+        BinkAudioContext s = As<BinkAudioContext>(avctx.priv_data);
         int sample_rate = avctx.sample_rate;
         int sample_rate_half = 0;
         int i = 0;
@@ -127,8 +127,9 @@ public partial class BinkAudio : Dsp
         return 0;
     }
 
-    public sealed class BinkAudioContext : ICStruct<BinkAudioContext>
+    public sealed class BinkAudioContext : ICStruct<BinkAudioContext>, IFirst
     {
+        public object First => gb;
         public GetBitContext gb = new();
         public int version_b;
         public int version_2;
@@ -356,7 +357,7 @@ public partial class BinkAudio : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        BinkAudioContext s = (BinkAudioContext)avctx.priv_data;
+        BinkAudioContext s = As<BinkAudioContext>(avctx.priv_data);
         av_tx_uninit(ref s.tx);
         return 0;
     }
@@ -376,7 +377,7 @@ public partial class BinkAudio : Dsp
         GetBitContext gb = null;
         int new_pkt = 0;
         int ret = 0;
-        s = (BinkAudioContext)avctx.priv_data;
+        s = As<BinkAudioContext>(avctx.priv_data);
         gb = s.gb;
     again_:
         new_pkt = (s.pkt.data.IsNull ? 1 : 0);
@@ -444,7 +445,7 @@ public partial class BinkAudio : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        BinkAudioContext s = (BinkAudioContext)avctx.priv_data;
+        BinkAudioContext s = As<BinkAudioContext>(avctx.priv_data);
         // s->pkt coincides with avctx->internal->in_pkt
         // and is unreferenced generically when flushing.
         s.first = 1;

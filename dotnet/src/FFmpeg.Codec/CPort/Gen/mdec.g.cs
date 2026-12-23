@@ -202,7 +202,7 @@ public partial class Mdec : Mpeg12
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        MDECContext a = (MDECContext)avctx.priv_data;
+        MDECContext a = As<MDECContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         int ret = 0;
@@ -246,7 +246,7 @@ public partial class Mdec : Mpeg12
 
     public int decode_init(AVCodecContext avctx)
     {
-        MDECContext a = (MDECContext)avctx.priv_data;
+        MDECContext a = As<MDECContext>(avctx.priv_data);
         int i = 0;
         a.mb_width = (avctx.coded_width + 15) / 16;
         a.mb_height = (avctx.coded_height + 15) / 16;
@@ -270,7 +270,7 @@ public partial class Mdec : Mpeg12
 
     public int decode_end(AVCodecContext avctx)
     {
-        MDECContext a = (MDECContext)avctx.priv_data;
+        MDECContext a = As<MDECContext>(avctx.priv_data);
         a.bitstream_buffer = default;
         a.bitstream_buffer_size = 0u;
         return 0;

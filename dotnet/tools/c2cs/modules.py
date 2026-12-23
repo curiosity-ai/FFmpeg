@@ -195,7 +195,7 @@ MODULES['FmtBase'] = dict(src=['libavformat/pcm.c', 'libavformat/riff.c', 'libav
 FORMATS = """4xm aadec adp ads adxdec aeadec aeaenc afc aixdec alp anm apc apm argo_asf,argo_brp argo_cvg astdec astenc avs bethsoftvid bfi binka bink bmv boadec brstm c93
 cdg cdxl cinedec dcstr derf dfa dhav dsicin dxa electronicarts eacdata epafdec filmstripdec filmstripenc flic fsb gdv genh hca hcom hnm hxvs idcin idroqdec idroqenc
 ifv imx ipmovie iss jvdec kvag lafdec luodatdec lvfdec mca mgsts mm mmf mods moflex msf mtaf mtv musx mvdec mvi mxg nistspheredec ncdec nspdec nuv paf pmpdec pp_bnk
-psxstr pvfdec qcp r3d redspark rl2 rpl rsd rsodec rsoenc scd sdns sdr2 sdsdec sdxdec segafilm segafilmenc serdec sga siff smacker smjpegdec smjpegenc smush sol svag svs
+psxstr pvfdec qcp r3d redspark rl2 rpl rsd rsodec rsoenc scd sdns sdr2 sdsdec sdxdec segafilm segafilmenc serdec sga sierravmd siff smacker smjpegdec smjpegenc smush sol svag svs
 thp tiertexseq tmv txd ty usmdec vag vividas vivo vocenc vpk vqf wady wc3movie westwood_aud westwood_audenc westwood_vqa wsddec wvedec xa xmd xmv xvag xwma yop act""".split()
 for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='FmtBase', cls='Fmt_' + f.split(',')[0])

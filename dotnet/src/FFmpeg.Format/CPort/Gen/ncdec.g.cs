@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_ncdec : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSTREAM_PARSE_FULL = 1;
     public const int EAGAIN = 11;

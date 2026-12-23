@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_mca : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AV_CODEC_ID_ADPCM_THP_LE = 69668;
     public const int AV_TIME_BASE = 1000000;
@@ -26,7 +24,7 @@ public partial class Fmt_mca : FmtBase
     public int read_header(AVFormatContext s)
     {
         AVStream st = null;
-        MCADemuxContext m = (MCADemuxContext)s.priv_data;
+        MCADemuxContext m = As<MCADemuxContext>(s.priv_data);
         AVCodecParameters par = null;
         long file_size = avio_size(s.pb);
         ushort version = 0;
@@ -191,7 +189,7 @@ public partial class Fmt_mca : FmtBase
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVCodecParameters par = s.streams.V.codecpar;
-        MCADemuxContext m = (MCADemuxContext)s.priv_data;
+        MCADemuxContext m = As<MCADemuxContext>(s.priv_data);
         ushort size = m.block_size;
         uint samples = m.samples_per_block;
         int ret = 0;
@@ -216,7 +214,7 @@ public partial class Fmt_mca : FmtBase
     public int read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
         AVStream st = s.streams[stream_index];
-        MCADemuxContext m = (MCADemuxContext)s.priv_data;
+        MCADemuxContext m = As<MCADemuxContext>(s.priv_data);
         long ret = 0L;
         if (timestamp < 0L)
         {

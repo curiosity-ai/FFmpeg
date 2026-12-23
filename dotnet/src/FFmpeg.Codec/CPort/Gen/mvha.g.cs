@@ -55,7 +55,7 @@ public partial class Mvha : Dsp
 
     public int build_vlc(AVCodecContext avctx, VLC vlc)
     {
-        MVHAContext s = (MVHAContext)avctx.priv_data;
+        MVHAContext s = As<MVHAContext>(avctx.priv_data);
         SPtr<Node> nodes = build_vlc_nodes;
         PU32 bits = build_vlc_bits;
         PS16 lens = build_vlc_lens;
@@ -127,8 +127,9 @@ public partial class Mvha : Dsp
         return ff_vlc_init_sparse(vlc, 12, pos, lens.U8(), 2, 2, bits.U8(), 4, 4, xlat, 1, 1, 0);
     }
 
-    public sealed class MVHAContext : ICStruct<MVHAContext>
+    public sealed class MVHAContext : ICStruct<MVHAContext>, IFirst
     {
+        public object First => gb;
         public BitstreamContextBE gb = new();
         public int nb_symbols;
         public PU8 symb = PU8.New(256);
@@ -154,7 +155,7 @@ public partial class Mvha : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        MVHAContext s = (MVHAContext)avctx.priv_data;
+        MVHAContext s = As<MVHAContext>(avctx.priv_data);
         uint type = 0;
         uint size = 0;
         int ret = 0;
@@ -491,7 +492,7 @@ public partial class Mvha : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        MVHAContext s = (MVHAContext)avctx.priv_data;
+        MVHAContext s = As<MVHAContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_YUV422P;
         ff_llviddsp_init(s.llviddsp);
         return ff_inflate_init(s.zstream, avctx);
@@ -499,7 +500,7 @@ public partial class Mvha : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        MVHAContext s = (MVHAContext)avctx.priv_data;
+        MVHAContext s = As<MVHAContext>(avctx.priv_data);
         ff_inflate_end(s.zstream);
         ff_vlc_free(s.vlc);
         return 0;

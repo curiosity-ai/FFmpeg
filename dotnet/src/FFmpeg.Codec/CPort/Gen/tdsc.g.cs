@@ -28,7 +28,7 @@ public partial class Tdsc : Dsp
 
     public int tdsc_close(AVCodecContext avctx)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         av_frame_free(ref ctx.refframe);
         av_frame_free(ref ctx.jpgframe);
         av_packet_free(ref ctx.jpkt);
@@ -65,7 +65,7 @@ public partial class Tdsc : Dsp
 
     public int tdsc_init(AVCodecContext avctx)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int ret = 0;
         avctx.pix_fmt = AV_PIX_FMT_BGR24;
         // These needs to be set to estimate buffer and frame size
@@ -111,7 +111,7 @@ public partial class Tdsc : Dsp
     /// <summary>Paint a region over a buffer, without drawing out of its bounds.</summary>
     public void tdsc_paint_cursor(AVCodecContext avctx, PU8 dst, int stride)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         PU8 cursor = ctx.cursor;
         int x = 0;
         int y = 0;
@@ -179,7 +179,7 @@ public partial class Tdsc : Dsp
     /// <summary>Load cursor data and store it in ABGR mode.</summary>
     public int tdsc_load_cursor(AVCodecContext avctx)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int i = 0;
         int j = 0;
         int k = 0;
@@ -342,7 +342,7 @@ public partial class Tdsc : Dsp
     /// <summary>Invoke the MJPEG decoder to decode the tile.</summary>
     public int tdsc_decode_jpeg_tile(AVCodecContext avctx, int tile_size, int x, int y, int w, int h)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int ret = 0;
         // Prepare a packet and send to the MJPEG decoder
         av_packet_unref(ctx.jpkt);
@@ -375,7 +375,7 @@ public partial class Tdsc : Dsp
     /// <summary>Parse frame and either copy data or decode JPEG.</summary>
     public int tdsc_decode_tiles(AVCodecContext avctx, int number_tiles)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int i = 0;
         // Iterate over the number of tiles
         for (i = 0; i < number_tiles; i++)
@@ -444,7 +444,7 @@ public partial class Tdsc : Dsp
 
     public int tdsc_parse_tdsf(AVCodecContext avctx, int number_tiles)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int ret = 0;
         int w = 0;
         int h = 0;
@@ -495,7 +495,7 @@ public partial class Tdsc : Dsp
 
     public int tdsc_parse_dtsm(AVCodecContext avctx)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int ret = 0;
         int action = (int)bytestream2_get_le32(ctx.gbc);
         bytestream2_skip(ctx.gbc, 4u);
@@ -523,7 +523,7 @@ public partial class Tdsc : Dsp
 
     public int tdsc_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        TDSCContext ctx = (TDSCContext)avctx.priv_data;
+        TDSCContext ctx = As<TDSCContext>(avctx.priv_data);
         int ret = 0;
         int tag_header = 0;
         int keyframe = 0;

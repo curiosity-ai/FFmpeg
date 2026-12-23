@@ -8,17 +8,14 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_filmstripdec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_PIX_FMT_RGBA = 26;
     public const int AV_PKT_FLAG_KEY = 1;
 
     public int read_header(AVFormatContext s)
     {
-        FilmstripDemuxContext film = (FilmstripDemuxContext)s.priv_data;
+        FilmstripDemuxContext film = As<FilmstripDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         if ((s.pb.seekable & AVIO_SEEKABLE_NORMAL) == 0)
@@ -66,7 +63,7 @@ public partial class Fmt_filmstripdec : FmtBase
 
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
-        FilmstripDemuxContext film = (FilmstripDemuxContext)s.priv_data;
+        FilmstripDemuxContext film = As<FilmstripDemuxContext>(s.priv_data);
         AVStream st = s.streams.V;
         if (avio_feof(s.pb) != 0)
         {

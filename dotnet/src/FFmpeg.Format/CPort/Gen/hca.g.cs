@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_hca : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CODEC_ID_HCA = 86109;
     public const int HCA_MASK = 2139062143;
@@ -29,7 +28,7 @@ public partial class Fmt_hca : FmtBase
 
     public int hca_read_header(AVFormatContext s)
     {
-        HCADemuxContext hca = (HCADemuxContext)s.priv_data;
+        HCADemuxContext hca = As<HCADemuxContext>(s.priv_data);
         AVCodecParameters par = null;
         GetByteContext gb = hca_read_header_gb;
         AVIOContext pb = s.pb;

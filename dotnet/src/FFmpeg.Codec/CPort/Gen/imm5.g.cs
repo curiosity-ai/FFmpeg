@@ -42,7 +42,7 @@ public partial class Imm5 : Dsp
 
     public int imm5_init(AVCodecContext avctx)
     {
-        IMM5Context ctx = (IMM5Context)avctx.priv_data;
+        IMM5Context ctx = As<IMM5Context>(avctx.priv_data);
         int ret = 0;
         ctx.h264_avctx = avcodec_alloc_context3(ff_h264_decoder.p);
         if (ctx.h264_avctx == null)
@@ -87,7 +87,7 @@ public partial class Imm5 : Dsp
 
     public int imm5_send_packet(AVCodecContext avctx, AVPacket avpkt)
     {
-        IMM5Context ctx = (IMM5Context)avctx.priv_data;
+        IMM5Context ctx = As<IMM5Context>(avctx.priv_data);
         AVCodecContext codec_avctx = ctx.h264_avctx;
         int ret = 0;
         if (avpkt.size > 24 && avpkt.data[8] <= 1 && AV_RL32(avpkt.data + 4) + 24UL <= (ulong)avpkt.size)
@@ -154,7 +154,7 @@ public partial class Imm5 : Dsp
 
     public int imm5_receive_frame(AVCodecContext avctx, AVFrame frame)
     {
-        IMM5Context ctx = (IMM5Context)avctx.priv_data;
+        IMM5Context ctx = As<IMM5Context>(avctx.priv_data);
         AVPacket avpkt = avctx.@internal.in_pkt;
         int ret = 0;
         while ((ret = avcodec_receive_frame(ctx.codec_avctx, frame)) == -EAGAIN)
@@ -197,14 +197,14 @@ public partial class Imm5 : Dsp
 
     public void imm5_flush(AVCodecContext avctx)
     {
-        IMM5Context ctx = (IMM5Context)avctx.priv_data;
+        IMM5Context ctx = As<IMM5Context>(avctx.priv_data);
         avcodec_flush_buffers(ctx.h264_avctx);
         avcodec_flush_buffers(ctx.hevc_avctx);
     }
 
     public int imm5_close(AVCodecContext avctx)
     {
-        IMM5Context ctx = (IMM5Context)avctx.priv_data;
+        IMM5Context ctx = As<IMM5Context>(avctx.priv_data);
         avcodec_free_context(ref ctx.h264_avctx);
         avcodec_free_context(ref ctx.hevc_avctx);
         return 0;

@@ -255,7 +255,7 @@ public partial class TiertexSeq : Dsp
 
     public int seqvideo_decode_init(AVCodecContext avctx)
     {
-        SeqVideoContext seq = (SeqVideoContext)avctx.priv_data;
+        SeqVideoContext seq = As<SeqVideoContext>(avctx.priv_data);
         int ret = 0;
         seq.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
@@ -277,7 +277,7 @@ public partial class TiertexSeq : Dsp
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         int ret = 0;
-        SeqVideoContext seq = (SeqVideoContext)avctx.priv_data;
+        SeqVideoContext seq = As<SeqVideoContext>(avctx.priv_data);
         if ((ret = ff_reget_buffer(avctx, seq.frame, 0)) < 0)
         {
             return ret;
@@ -296,7 +296,7 @@ public partial class TiertexSeq : Dsp
 
     public int seqvideo_decode_end(AVCodecContext avctx)
     {
-        SeqVideoContext seq = (SeqVideoContext)avctx.priv_data;
+        SeqVideoContext seq = As<SeqVideoContext>(avctx.priv_data);
         av_frame_free(ref seq.frame);
         return 0;
     }

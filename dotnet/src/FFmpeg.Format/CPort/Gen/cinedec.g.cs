@@ -8,10 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_cinedec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSEEK_FLAG_BYTE = 2;
     public const int AVSEEK_FLAG_FRAME = 8;
@@ -321,7 +317,7 @@ public partial class Fmt_cinedec : FmtBase
 
     public int cine_read_packet(AVFormatContext avctx, AVPacket pkt)
     {
-        CineDemuxContext cine = (CineDemuxContext)avctx.priv_data;
+        CineDemuxContext cine = As<CineDemuxContext>(avctx.priv_data);
         AVStream st = avctx.streams.V;
         FFStream sti = ffstream(st);
         AVIOContext pb = avctx.pb;
@@ -378,7 +374,7 @@ public partial class Fmt_cinedec : FmtBase
 
     public int cine_read_seek(AVFormatContext avctx, int stream_index, long timestamp, int flags)
     {
-        CineDemuxContext cine = (CineDemuxContext)avctx.priv_data;
+        CineDemuxContext cine = As<CineDemuxContext>(avctx.priv_data);
         if ((flags & AVSEEK_FLAG_FRAME) != 0 || (flags & AVSEEK_FLAG_BYTE) != 0)
         {
             return -ENOSYS;

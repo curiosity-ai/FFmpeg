@@ -81,8 +81,9 @@ public partial class G2Meet : Dsp
         return 0;
     }
 
-    public sealed class JPGContext : ICStruct<JPGContext>
+    public sealed class JPGContext : ICStruct<JPGContext>, IFirst
     {
+        public object First => bdsp;
         public BlockDSPContext bdsp = new();
         public IDCTDSPContext idsp = new();
         public PU8 permutated_scantable = PU8.New(64);
@@ -437,8 +438,9 @@ public partial class G2Meet : Dsp
         return (i != n ? 1 : 0);
     }
 
-    public sealed class ePICContext : ICStruct<ePICContext>
+    public sealed class ePICContext : ICStruct<ePICContext>, IFirst
     {
+        public object First => els_ctx;
         public ElsDecCtx els_ctx = new();
         public int next_run_pos;
         public ElsUnsignedRung unsigned_rung = new();
@@ -1043,8 +1045,9 @@ public partial class G2Meet : Dsp
         return 0;
     }
 
-    public sealed class G2MContext : ICStruct<G2MContext>
+    public sealed class G2MContext : ICStruct<G2MContext>, IFirst
     {
+        public object First => ec;
         public ePICContext ec = new();
         public JPGContext jc = new();
         public int version;
@@ -1516,7 +1519,7 @@ public partial class G2Meet : Dsp
         int ret = 0;
         buf = avpkt.data;
         buf_size = avpkt.size;
-        c = (G2MContext)avctx.priv_data;
+        c = As<G2MContext>(avctx.priv_data);
         got_header = 0;
         if (buf_size < 12)
         {
@@ -1695,7 +1698,7 @@ public partial class G2Meet : Dsp
 
     public int g2m_decode_init(AVCodecContext avctx)
     {
-        G2MContext c = (G2MContext)avctx.priv_data;
+        G2MContext c = As<G2MContext>(avctx.priv_data);
         int ret = 0;
         if ((ret = jpg_init(avctx, c.jc)) != 0)
         {
@@ -1710,7 +1713,7 @@ public partial class G2Meet : Dsp
 
     public int g2m_decode_end(AVCodecContext avctx)
     {
-        G2MContext c = (G2MContext)avctx.priv_data;
+        G2MContext c = As<G2MContext>(avctx.priv_data);
         jpg_free_context(c.jc);
         c.epic_buf_base = default;
         c.epic_buf = default;

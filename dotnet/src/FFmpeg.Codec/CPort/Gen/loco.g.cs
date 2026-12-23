@@ -42,8 +42,9 @@ public partial class Loco : Dsp
         return cnt;
     }
 
-    public sealed class RICEContext : ICStruct<RICEContext>
+    public sealed class RICEContext : ICStruct<RICEContext>, IFirst
     {
+        public object First => gb;
         public GetBitContext gb = new();
         public int save;
         public int run;
@@ -316,7 +317,7 @@ public partial class Loco : Dsp
         int buf_size = 0;
         int decoded = 0;
         int ret = 0;
-        l = (LOCOContext)avctx.priv_data;
+        l = As<LOCOContext>(avctx.priv_data);
         buf = avpkt.data;
         buf_size = avpkt.size;
         if ((ret = ff_get_buffer(avctx, p, 0)) < 0)
@@ -427,7 +428,7 @@ public partial class Loco : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        LOCOContext l = (LOCOContext)avctx.priv_data;
+        LOCOContext l = As<LOCOContext>(avctx.priv_data);
         int version = 0;
         l.avctx = avctx;
         if (avctx.extradata_size < 12)

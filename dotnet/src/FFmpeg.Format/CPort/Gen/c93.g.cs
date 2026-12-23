@@ -37,7 +37,7 @@ public partial class Fmt_c93 : FmtBase
     {
         AVStream video = null;
         AVIOContext pb = s.pb;
-        C93DemuxContext c93 = (C93DemuxContext)s.priv_data;
+        C93DemuxContext c93 = As<C93DemuxContext>(s.priv_data);
         int i = 0;
         int framecount = 0;
         for (i = 0; i < 512; i++)
@@ -74,8 +74,9 @@ public partial class Fmt_c93 : FmtBase
         return 0;
     }
 
-    public sealed class C93DemuxContext : ICStruct<C93DemuxContext>
+    public sealed class C93DemuxContext : ICStruct<C93DemuxContext>, IFirst
     {
+        public object First => voc;
         public voc_dec_context voc = new();
         public SPtr<C93BlockRecord> block_records = SPtr<C93BlockRecord>.New(512);
         public int current_block;
@@ -99,7 +100,7 @@ public partial class Fmt_c93 : FmtBase
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVIOContext pb = s.pb;
-        C93DemuxContext c93 = (C93DemuxContext)s.priv_data;
+        C93DemuxContext c93 = As<C93DemuxContext>(s.priv_data);
         SPtr<C93BlockRecord> br = c93.block_records + c93.current_block;
         int datasize = 0;
         int ret = 0;

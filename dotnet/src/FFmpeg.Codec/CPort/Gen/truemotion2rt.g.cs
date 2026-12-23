@@ -27,14 +27,10 @@ public partial class TrueMotion2Rt : Dsp
         1, -1, 2, -3, 8, -8, 18, -18, 36, -36, 54, -54, 96, -96, 144, -144,
     ]);
 
-    public static readonly SPtr<PS16> delta_tabs = SPtr<PS16>.Of([
-        delta_tab2, delta_tab3, delta_tab4,
-    ]);
-
     /// <summary>Returns the number of bytes consumed from the bytestream, or AVERROR_INVALIDDATA if there was an error while decoding the header.</summary>
     public int truemotion2rt_decode_header(AVCodecContext avctx, AVPacket avpkt)
     {
-        TrueMotion2RTContext s = (TrueMotion2RTContext)avctx.priv_data;
+        TrueMotion2RTContext s = As<TrueMotion2RTContext>(avctx.priv_data);
         int header_size = 0;
         PU8 header_buffer = truemotion2rt_decode_header_header_buffer;
         header_buffer.Clear(128);
@@ -78,8 +74,9 @@ public partial class TrueMotion2Rt : Dsp
         return header_size;
     }
 
-    public sealed class TrueMotion2RTContext : ICStruct<TrueMotion2RTContext>
+    public sealed class TrueMotion2RTContext : ICStruct<TrueMotion2RTContext>, IFirst
     {
+        public object First => gb;
         public GetBitContext gb = new();
         public int delta_size;
         public int hscale;
@@ -89,7 +86,7 @@ public partial class TrueMotion2Rt : Dsp
 
     public int truemotion2rt_decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket avpkt)
     {
-        TrueMotion2RTContext s = (TrueMotion2RTContext)avctx.priv_data;
+        TrueMotion2RTContext s = As<TrueMotion2RTContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         PU8 dst = default;
         int x = 0;
@@ -226,4 +223,8 @@ public partial class TrueMotion2Rt : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_truemotion2rt_decoder() => new TrueMotion2Rt().ff_truemotion2rt_decoder_();
     private FFCodec ff_truemotion2rt_decoder_() => new FFCodec { p = new AVCodec { name = "truemotion2rt", long_name = "Duck TrueMotion 2.0 Real Time", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_TRUEMOTION2RT, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new TrueMotion2RTContext(), init = truemotion2rt_decode_init, cb = new FFCodec_cb { decode = truemotion2rt_decode_frame } };
+
+    public static readonly SPtr<PS16> delta_tabs = SPtr<PS16>.Of([
+        delta_tab2, delta_tab3, delta_tab4,
+    ]);
 }

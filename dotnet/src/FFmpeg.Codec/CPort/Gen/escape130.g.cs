@@ -45,7 +45,7 @@ public partial class Escape130 : Dsp
 
     public int escape130_decode_init(AVCodecContext avctx)
     {
-        Escape130Context s = (Escape130Context)avctx.priv_data;
+        Escape130Context s = As<Escape130Context>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_YUV420P;
         if ((avctx.width & 1) != 0 || (avctx.height & 1) != 0)
         {
@@ -90,7 +90,7 @@ public partial class Escape130 : Dsp
 
     public int escape130_decode_close(AVCodecContext avctx)
     {
-        Escape130Context s = (Escape130Context)avctx.priv_data;
+        Escape130Context s = As<Escape130Context>(avctx.priv_data);
         s.old_y_avg = default;
         s.buf1 = default;
         s.buf2 = default;
@@ -130,7 +130,7 @@ public partial class Escape130 : Dsp
     public int escape130_decode_frame(AVCodecContext avctx, AVFrame pic, ref int got_frame, AVPacket avpkt)
     {
         int buf_size = avpkt.size;
-        Escape130Context s = (Escape130Context)avctx.priv_data;
+        Escape130Context s = As<Escape130Context>(avctx.priv_data);
         GetBitContext gb = escape130_decode_frame_gb;
         int ret = 0;
         PU8 old_y = default;

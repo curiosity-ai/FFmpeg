@@ -625,7 +625,7 @@ public partial class Indeo45
     /// <summary> Initialize Indeo5 decoder.</summary>
     public int decode_init_indeo5(AVCodecContext avctx)
     {
-        IVI45DecContext ctx = (IVI45DecContext)avctx.priv_data;
+        IVI45DecContext ctx = As<IVI45DecContext>(avctx.priv_data);
         int result = 0;
         ctx.gop_invalid = 1;
         ff_ivi_init_static_vlc();

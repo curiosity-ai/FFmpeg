@@ -9,10 +9,6 @@ namespace FFmpeg.Format.CPort;
 public partial class Fmt_r3d : FmtBase
 {
     public const int AVDISCARD_ALL = 48;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_PCM_S32BE = 65545;
     private PS8 r3d_read_red1_filename = PS8.New(258);
@@ -43,7 +39,7 @@ public partial class Fmt_r3d : FmtBase
     public int r3d_read_red1(AVFormatContext s)
     {
         AVStream st = avformat_new_stream(s, null);
-        R3DContext r3d = (R3DContext)s.priv_data;
+        R3DContext r3d = As<R3DContext>(s.priv_data);
         PS8 filename = r3d_read_red1_filename;
         int tmp = 0;
         int ret = 0;
@@ -94,7 +90,7 @@ public partial class Fmt_r3d : FmtBase
 
     public int r3d_read_rdvo(AVFormatContext s, Atom atom)
     {
-        R3DContext r3d = (R3DContext)s.priv_data;
+        R3DContext r3d = As<R3DContext>(s.priv_data);
         AVStream st = s.streams.V;
         int i = 0;
         r3d.video_offsets_count = (atom.size - 8u) / 4u;
@@ -124,7 +120,7 @@ public partial class Fmt_r3d : FmtBase
 
     public void r3d_read_reos(AVFormatContext s)
     {
-        R3DContext r3d = (R3DContext)s.priv_data;
+        R3DContext r3d = As<R3DContext>(s.priv_data);
         int tmp = 0;
         r3d.rdvo_offset = avio_rb32(s.pb);
         avio_rb32(s.pb);
@@ -142,7 +138,7 @@ public partial class Fmt_r3d : FmtBase
         Atom atom = r3d_read_header_atom;
         int ret = 0;
         si = ffformatcontext(s);
-        r3d = (R3DContext)s.priv_data;
+        r3d = As<R3DContext>(s.priv_data);
         if (read_atom(s, atom) < 0)
         {
             return -1;
@@ -240,7 +236,7 @@ public partial class Fmt_r3d : FmtBase
 
     public int r3d_read_reda(AVFormatContext s, AVPacket pkt, Atom atom)
     {
-        R3DContext r3d = (R3DContext)s.priv_data;
+        R3DContext r3d = As<R3DContext>(s.priv_data);
         AVStream st = null;
         int tmp = 0;
         int tmp2 = 0;
@@ -301,7 +297,7 @@ public partial class Fmt_r3d : FmtBase
         R3DContext r3d = null;
         Atom atom = r3d_read_packet_atom;
         int err = 0;
-        r3d = (R3DContext)s.priv_data;
+        r3d = As<R3DContext>(s.priv_data);
         err = 0;
         while (err == 0)
         {

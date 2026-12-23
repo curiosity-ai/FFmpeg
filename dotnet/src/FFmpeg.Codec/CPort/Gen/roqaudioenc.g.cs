@@ -22,7 +22,7 @@ public partial class RoqAudioEnc : Dsp
 
     public int roq_dpcm_encode_close(AVCodecContext avctx)
     {
-        ROQDPCMContext context = (ROQDPCMContext)avctx.priv_data;
+        ROQDPCMContext context = As<ROQDPCMContext>(avctx.priv_data);
         context.frame_buffer = default;
         return 0;
     }
@@ -40,7 +40,7 @@ public partial class RoqAudioEnc : Dsp
 
     public int roq_dpcm_encode_init(AVCodecContext avctx)
     {
-        ROQDPCMContext context = (ROQDPCMContext)avctx.priv_data;
+        ROQDPCMContext context = As<ROQDPCMContext>(avctx.priv_data);
         int channels = avctx.ch_layout.nb_channels;
         if (channels > 2)
         {
@@ -138,7 +138,7 @@ public partial class RoqAudioEnc : Dsp
         PS16 @in = frame != null ? frame.data.V.S16() : default(PS16);
         int channels = avctx.ch_layout.nb_channels;
         PU8 @out = default;
-        ROQDPCMContext context = (ROQDPCMContext)avctx.priv_data;
+        ROQDPCMContext context = As<ROQDPCMContext>(avctx.priv_data);
         stereo = (channels == 2 ? 1 : 0);
         if (@in.IsNull && (context.input_frames >= 8 || context.buffered_samples == 0))
         {

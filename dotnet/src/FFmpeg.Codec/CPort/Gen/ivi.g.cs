@@ -562,7 +562,7 @@ public partial class Indeo45 : Dsp
 
     public int ff_ivi_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        IVI45DecContext ctx = (IVI45DecContext)avctx.priv_data;
+        IVI45DecContext ctx = As<IVI45DecContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         int result = 0;
@@ -724,8 +724,9 @@ public partial class Indeo45 : Dsp
         return buf_size;
     }
 
-    public sealed class IVI45DecContext : ICStruct<IVI45DecContext>
+    public sealed class IVI45DecContext : ICStruct<IVI45DecContext>, IFirst
     {
+        public object First => gb;
         public GetBitContext gb = new();
         public SPtr<RVMapDesc> rvmap_tabs = SPtr<RVMapDesc>.New(9);
         public uint frame_num;
@@ -1437,7 +1438,7 @@ public partial class Indeo45 : Dsp
     /// <summary> Close Indeo5 decoder and clean up its context.</summary>
     public int ff_ivi_decode_close(AVCodecContext avctx)
     {
-        IVI45DecContext ctx = (IVI45DecContext)avctx.priv_data;
+        IVI45DecContext ctx = As<IVI45DecContext>(avctx.priv_data);
         ivi_free_buffers(ctx.planes);
         if (!ctx.mb_vlc.cust_tab.table.IsNull)
         {

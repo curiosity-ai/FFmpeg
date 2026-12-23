@@ -19,7 +19,7 @@ public partial class CdToons : Dsp
 
     public int cdtoons_render_sprite(AVCodecContext avctx, PU8 data, uint data_size, int dst_x, int dst_y, int width, int height)
     {
-        CDToonsContext c = (CDToonsContext)avctx.priv_data;
+        CDToonsContext c = As<CDToonsContext>(avctx.priv_data);
         PU8 next_line = data;
         PU8 end = data + (int)data_size;
         ushort line_size = 0;
@@ -204,7 +204,7 @@ public partial class CdToons : Dsp
         uint g = 0;
         uint b = 0;
         int i4 = 0;
-        c = (CDToonsContext)avctx.priv_data;
+        c = As<CDToonsContext>(avctx.priv_data);
         buf = avpkt.data;
         eod = avpkt.data + avpkt.size;
         buf_size = avpkt.size;
@@ -444,7 +444,7 @@ public partial class CdToons : Dsp
 
     public int cdtoons_decode_init(AVCodecContext avctx)
     {
-        CDToonsContext c = (CDToonsContext)avctx.priv_data;
+        CDToonsContext c = As<CDToonsContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         c.last_pal_id = 0;
         c.frame = av_frame_alloc();
@@ -457,7 +457,7 @@ public partial class CdToons : Dsp
 
     public void cdtoons_flush(AVCodecContext avctx)
     {
-        CDToonsContext c = (CDToonsContext)avctx.priv_data;
+        CDToonsContext c = As<CDToonsContext>(avctx.priv_data);
         c.last_pal_id = 0;
         for (int i = 0; i < CDTOONS_MAX_SPRITES; i++)
         {
@@ -467,7 +467,7 @@ public partial class CdToons : Dsp
 
     public int cdtoons_decode_end(AVCodecContext avctx)
     {
-        CDToonsContext c = (CDToonsContext)avctx.priv_data;
+        CDToonsContext c = As<CDToonsContext>(avctx.priv_data);
         for (int i = 0; i < CDTOONS_MAX_SPRITES; i++)
         {
             c.sprites[i].data = default;

@@ -180,7 +180,7 @@ public partial class MobiClip : Dsp
 
     public int mobiclip_init(AVCodecContext avctx)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         if ((avctx.width & 15) != 0 || (avctx.height & 15) != 0)
         {
             return AVERROR_INVALIDDATA;
@@ -234,7 +234,7 @@ public partial class MobiClip : Dsp
 
     public int setup_qtables(AVCodecContext avctx, long quantizer)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         int qx = 0;
         int qy = 0;
         if (quantizer < 12L || quantizer > 161L)
@@ -312,7 +312,7 @@ public partial class MobiClip : Dsp
 
     public void read_run_encoding(AVCodecContext avctx, ref int last, ref int run, ref int level)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int n = get_vlc2(gb, rl_vlc[s.dct_tab_idx], MOBI_RL_VLC_BITS, 1);
         last = (n >> 11 == 1 ? 1 : 0);
@@ -322,7 +322,7 @@ public partial class MobiClip : Dsp
 
     public int add_coefficients(AVCodecContext avctx, AVFrame frame, int bx, int by, int size, int plane)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         PS32 mat = add_coefficients_mat;
         mat.Clear(64);
@@ -405,7 +405,7 @@ public partial class MobiClip : Dsp
 
     public int add_pframe_coefficients(AVCodecContext avctx, AVFrame frame, int bx, int by, int size, int plane)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int ret = 0;
         int idx = get_ue_golomb_31(gb);
@@ -788,7 +788,7 @@ public partial class MobiClip : Dsp
 
     public int predict_intra(AVCodecContext avctx, AVFrame frame, int ax, int ay, int pmode, int add_coeffs, int size, int plane)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int w = avctx.width >> (!(plane == 0) ? 1 : 0);
         int h = avctx.height >> (!(plane == 0) ? 1 : 0);
@@ -889,7 +889,7 @@ public partial class MobiClip : Dsp
 
     public int get_prediction(AVCodecContext avctx, int x, int y, int size)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int index = y & 0xC | x / 4 % 4;
         byte val = (byte)(s.pre[index] > (index % 4 == 0 ? 9 : s.pre[index + 3]) ? (index % 4 == 0 ? 9 : s.pre[index + 3]) : s.pre[index]);
@@ -912,7 +912,7 @@ public partial class MobiClip : Dsp
 
     public int process_block(AVCodecContext avctx, AVFrame frame, int x, int y, int pmode, int has_coeffs, int plane)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int tmp = 0;
         int ret = 0;
@@ -963,7 +963,7 @@ public partial class MobiClip : Dsp
 
     public int decode_macroblock(AVCodecContext avctx, AVFrame frame, int x, int y, int predict)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int flags = 0;
         int pmode_uv = 0;
@@ -1074,7 +1074,7 @@ public partial class MobiClip : Dsp
 
     public int predict_motion(AVCodecContext avctx, int width, int height, int index, int offsetm, int offsetx, int offsety)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         SPtr<MotionXY> motion = s.motion;
         GetBitContext gb = s.gb;
         int fheight = avctx.height;
@@ -1207,7 +1207,7 @@ public partial class MobiClip : Dsp
 
     public int mobiclip_decode(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket pkt)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         AVFrame frame = s.pic[s.current_pic];
         int ret = 0;
@@ -1334,7 +1334,7 @@ public partial class MobiClip : Dsp
 
     public void mobiclip_flush(AVCodecContext avctx)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         for (int i = 0; i < 6; i++)
         {
             av_frame_unref(s.pic[i]);
@@ -1343,7 +1343,7 @@ public partial class MobiClip : Dsp
 
     public int mobiclip_close(AVCodecContext avctx)
     {
-        MobiClipContext s = (MobiClipContext)avctx.priv_data;
+        MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
         s.bitstream = default;
         s.bitstream_size = 0;
         s.motion = default;

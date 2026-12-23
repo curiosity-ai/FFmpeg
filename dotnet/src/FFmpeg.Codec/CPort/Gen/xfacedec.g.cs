@@ -106,7 +106,7 @@ public partial class XFace : Dsp
 
     public int xface_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        XFaceContext xface = (XFaceContext)avctx.priv_data;
+        XFaceContext xface = As<XFaceContext>(avctx.priv_data);
         int ret = 0;
         int i = 0;
         int j = 0;

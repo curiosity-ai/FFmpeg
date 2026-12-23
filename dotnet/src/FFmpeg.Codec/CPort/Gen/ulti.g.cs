@@ -20,7 +20,7 @@ public partial class Ulti : Dsp
 
     public int ulti_decode_init(AVCodecContext avctx)
     {
-        UltimotionDecodeContext s = (UltimotionDecodeContext)avctx.priv_data;
+        UltimotionDecodeContext s = As<UltimotionDecodeContext>(avctx.priv_data);
         s.avctx = avctx;
         s.width = avctx.width;
         s.height = avctx.height;
@@ -539,7 +539,7 @@ public partial class Ulti : Dsp
 
     public int ulti_decode_end(AVCodecContext avctx)
     {
-        UltimotionDecodeContext s = (UltimotionDecodeContext)avctx.priv_data;
+        UltimotionDecodeContext s = As<UltimotionDecodeContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }
@@ -827,7 +827,7 @@ public partial class Ulti : Dsp
         int f1 = 0;
         buf = avpkt.data;
         buf_size = avpkt.size;
-        s = (UltimotionDecodeContext)avctx.priv_data;
+        s = As<UltimotionDecodeContext>(avctx.priv_data);
         modifier = 0;
         uniq = 0;
         mode = 0;

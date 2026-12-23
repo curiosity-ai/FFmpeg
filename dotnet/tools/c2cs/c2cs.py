@@ -73,7 +73,7 @@ class Module:
         self.emitted = set(self.known)
         self.delegates = {}
         self.inits = []; self.records = []; self.out = {}; self.extconst = set()
-        self.unresolved = set(); self.warn = []; self.patched = set(); self.spans = set(); self.pnames = set(); self.overloads = set()
+        self.unresolved = set(); self.warn = []; self.patched = set(); self.late = []; self.spans = set(); self.pnames = set(); self.overloads = set()
 
 
 class TU:
@@ -595,7 +595,7 @@ class Tr:
             while v['kind'] in ('ImplicitCastExpr', 'ParenExpr') and v.get('castKind', 'LValueToRValue') in ('LValueToRValue', 'NoOp'): v = v['inner'][0]
             if v['kind'] == 'DeclRefExpr' and self.m.reps.get(self.tu.pkey.get(v['referencedDecl']['id'])) == 'ref': return self.varname(v['referencedDecl'])
             e = self.E(b)
-            if e.rep == 'object': e = Ex(f'(({self.cs(self.T(b)[1])}){e.par(90)})', 100, e.t, rep='obj')
+            if e.rep == 'object': e = Ex(f'As<{self.cs(self.T(b)[1])}>({e.c})', 100, e.t, rep='obj')
             if e.t[0] == 'ptr' and (e.rep == 'obj' and e.pb is None): return e.par(100)
             l = self.deref(e, self.T(b)[1])
         else: l = self.L(b)
@@ -795,11 +795,11 @@ class Tr:
         d = flat(t[1])[0]; s = flat(e.t[1])[0] if e.t[0] == 'ptr' else e.t
         if e.s is not None: e = Ex(self.strp(e), 100, e.t)
         if d == s: return Ex(e.c, e.p, t, rep=e.rep, pb=e.pb, po=e.po, var=e.var)
-        if d[0] == 'rec' and (e.rep == 'object'): return Ex(f'({self.cs(d)}){e.par(90)}', 90, t, rep='obj')
+        if d[0] == 'rec' and (e.rep == 'object'): return Ex(f'As<{self.cs(d)}>({e.c})', 100, t, rep='obj')
         if d[0] == 'ptr' and s[0] == 'ptr' and scalar(flat(d[1])[0]) and scalar(flat(s[1])[0]) and self.cs(d) != self.cs(s): return Ex(f'ptrs_{self.cs(d)}({e.c})', 100, t)
         if s[0] in ('rec', 'ptr') and d[0] == 'void': return Ex(e.c, e.p, e.t, rep=e.rep if s[0] == 'rec' else None, pb=e.pb, po=e.po, var=e.var)
         if s == VOID and d == VOID: return e
-        if s == VOID and e.rep == 'object': return Ex(f'({self.cs(t)}){e.par(90)}', 90, t)
+        if s == VOID and e.rep == 'object': return Ex(f'Unbox({e.c}).{pnum(d)[1:]}()' if scalar(d) else f'({self.cs(t)}){e.par(90)}', 100 if scalar(d) else 90, t)
         if d[0] in ('rec', 'ptr') or s[0] in ('rec', 'ptr'):
             if d[0] == 'rec' and s == VOID or d[0] == 'ptr' and s == VOID: self.m.warn.append(f'{self.fname}: cast of {e.c} to {t}')
             return Ex(e.c, e.p, t, rep=e.rep)
@@ -1545,8 +1545,10 @@ class Tr:
     def record(self, n):
         name = n['name']; m = self.m; union = n.get('tagUsed') == 'union'
         if name in VALUESTRUCTS: return
-        out = [f'    public sealed class {name} : ICStruct<{name}>', '    {']; copy = []; clear = []
         fs = self.tu.fieldlist(name)
+        first = not union and fs and fs[0][1][0] == 'rec' and fs[0][1][1] not in VALUESTRUCTS and m.reps.get(('f', name, fs[0][0])) != 'box'
+        out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []
+        if first: out.append(f'        public object First => {cid(fs[0][0])};')
         if union or any(c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner']) for c in n.get('inner', [])):
             uf = fs if union else [f for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' for f in self.tu.fieldlist(c['name'])]
             if all(scalar(flat(t)[0]) for _, t in uf):
@@ -1557,6 +1559,12 @@ class Tr:
                     if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)} => _mem.{pnum(e)[1:]}();')
                     else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => _mem.{pnum(t)[1:]}().V; set {{ var p = _mem.{pnum(t)[1:]}(); p.V = value; }} }}')
                 fs = [f for f in fs if f not in uf]
+            elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
+                f0, t0 = uf[0]
+                for f, t in uf[1:]:
+                    a, b = pnum(t0[1] if t0[1] != VOID else ('int', 8, False))[1:], pnum(t[1] if t[1] != VOID else ('int', 8, False))[1:]
+                    out.append(f'        public {self.cs(t)} {cid(f)} {{ get => {cid(f0)}' + (f'.{b}()' if a != b else '') + f'; set => {cid(f0)} = value' + (f'.{a}()' if a != b else '') + '; }')
+                fs = [f for f in fs if f not in uf[1:]]
             else: m.warn.append(f'union {name} has members that are not numbers: they do not overlap')
         for f, t in fs:
             f2 = cid(f); rep = m.reps.get(('f', name, f)); e, cnt = flat(t)
@@ -1598,6 +1606,10 @@ class Tr:
             ty = csnum(e); decl = f'static ReadOnlySpan<{ty}> {cid(name)} => [' if self.onlyindexed(name, n) else f'static readonly {pnum(e)} {cid(name)} = {pnum(e)}.Of(['
             if '=>' in decl: m.spans.add(cid(name))
             o.append('    public ' + decl); self.table(o, v); o.append('    ];' if '=>' in decl else '    ]);'); o.append(''); return
+        refs = []
+        if ini and const and not fnref: walk(ini, lambda x, p: refs.append(x) if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'VarDecl' else None)
+        if refs and not (t[0] == 'rec' and t[1] in ('FFCodec',)):
+            o = []; m.late.append((self.tu.idx, n['L'][1] if n.get('L') else 0, o))
         if t[0] == 'arr' or t[0] == 'rec' and t[1] not in VALUESTRUCTS:
             ty = self.cs(t)
             st = 'static readonly ' if const and not fnref else ''
@@ -1856,6 +1868,7 @@ def write(m, trs):
             if m.inits: L += ['', f'    public {m.cls}()', '    {'] + ['        ' + x for x in m.inits] + ['    }']
             L.append('')
         L += m.code[i]
+        for _, _, o in sorted((x for x in m.late if x[0] == i), key=lambda x: x[1]): L += o
         while L[-1] == '': L.pop()
         L.append('}')
         p = f"{out}/{os.path.basename(src)[:-2]}.g.cs"

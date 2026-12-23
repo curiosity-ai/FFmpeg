@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_mtaf : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CODEC_ID_ADPCM_MTAF = 69672;
 
     public int mtaf_probe(AVProbeData p)

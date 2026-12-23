@@ -28,7 +28,7 @@ public partial class Cdxl : Dsp
 
     public int cdxl_decode_init(AVCodecContext avctx)
     {
-        CDXLVideoContext c = (CDXLVideoContext)avctx.priv_data;
+        CDXLVideoContext c = As<CDXLVideoContext>(avctx.priv_data);
         c.new_video_size = 0;
         c.avctx = avctx;
         return 0;
@@ -280,7 +280,7 @@ public partial class Cdxl : Dsp
 
     public int cdxl_decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket pkt)
     {
-        CDXLVideoContext c = (CDXLVideoContext)avctx.priv_data;
+        CDXLVideoContext c = As<CDXLVideoContext>(avctx.priv_data);
         int ret = 0;
         int w = 0;
         int h = 0;
@@ -401,7 +401,7 @@ public partial class Cdxl : Dsp
 
     public int cdxl_decode_end(AVCodecContext avctx)
     {
-        CDXLVideoContext c = (CDXLVideoContext)avctx.priv_data;
+        CDXLVideoContext c = As<CDXLVideoContext>(avctx.priv_data);
         c.new_video = default;
         return 0;
     }

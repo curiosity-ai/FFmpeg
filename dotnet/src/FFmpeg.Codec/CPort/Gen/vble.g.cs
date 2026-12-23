@@ -114,7 +114,7 @@ public partial class Vble : Dsp
 
     public int vble_decode_frame(AVCodecContext avctx, AVFrame pic, ref int got_frame, AVPacket avpkt)
     {
-        VBLEContext ctx = (VBLEContext)avctx.priv_data;
+        VBLEContext ctx = As<VBLEContext>(avctx.priv_data);
         GetBitContext gb = vble_decode_frame_gb;
         PU8 src = avpkt.data;
         int version = 0;
@@ -161,14 +161,14 @@ public partial class Vble : Dsp
 
     public int vble_decode_close(AVCodecContext avctx)
     {
-        VBLEContext ctx = (VBLEContext)avctx.priv_data;
+        VBLEContext ctx = As<VBLEContext>(avctx.priv_data);
         ctx.val = default;
         return 0;
     }
 
     public int vble_decode_init(AVCodecContext avctx)
     {
-        VBLEContext ctx = (VBLEContext)avctx.priv_data;
+        VBLEContext ctx = As<VBLEContext>(avctx.priv_data);
         // Stash for later use
         ctx.avctx = avctx;
         ff_llviddsp_init(ctx.llviddsp);

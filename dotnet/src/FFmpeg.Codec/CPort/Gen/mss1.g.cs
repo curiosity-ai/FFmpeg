@@ -156,7 +156,7 @@ public partial class Mss1 : Dsp
 
     public int mss1_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        MSS1Context ctx = (MSS1Context)avctx.priv_data;
+        MSS1Context ctx = As<MSS1Context>(avctx.priv_data);
         MSS12Context c = ctx.ctx;
         GetBitContext gb = mss1_decode_frame_gb;
         ArithCoder acoder = mss1_decode_frame_acoder;
@@ -205,8 +205,9 @@ public partial class Mss1 : Dsp
         return avpkt.size;
     }
 
-    public sealed class MSS1Context : ICStruct<MSS1Context>
+    public sealed class MSS1Context : ICStruct<MSS1Context>, IFirst
     {
+        public object First => ctx;
         public MSS12Context ctx = new();
         public AVFrame pic;
         public SliceContext sc = new();
@@ -216,7 +217,7 @@ public partial class Mss1 : Dsp
 
     public int mss1_decode_init(AVCodecContext avctx)
     {
-        MSS1Context c = (MSS1Context)avctx.priv_data;
+        MSS1Context c = As<MSS1Context>(avctx.priv_data);
         int ret = 0;
         c.ctx.avctx = avctx;
         c.pic = av_frame_alloc();
@@ -235,7 +236,7 @@ public partial class Mss1 : Dsp
 
     public int mss1_decode_end(AVCodecContext avctx)
     {
-        MSS1Context ctx = (MSS1Context)avctx.priv_data;
+        MSS1Context ctx = As<MSS1Context>(avctx.priv_data);
         av_frame_free(ref ctx.pic);
         ff_mss12_decode_end(ctx.ctx);
         return 0;

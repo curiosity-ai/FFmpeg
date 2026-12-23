@@ -46,7 +46,7 @@ public partial class Vqc : Dsp
 
     public int vqc_decode_init(AVCodecContext avctx)
     {
-        VqcContext s = (VqcContext)avctx.priv_data;
+        VqcContext s = As<VqcContext>(avctx.priv_data);
         if (avctx.width <= 0 || avctx.height <= 0)
         {
             return -EINVAL;
@@ -376,7 +376,7 @@ public partial class Vqc : Dsp
 
     public int vqc_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        VqcContext s = (VqcContext)avctx.priv_data;
+        VqcContext s = As<VqcContext>(avctx.priv_data);
         int ret = 0;
         PU8 buf = avpkt.data;
         int cache = 0;
@@ -425,7 +425,7 @@ public partial class Vqc : Dsp
 
     public int vqc_decode_end(AVCodecContext avctx)
     {
-        VqcContext s = (VqcContext)avctx.priv_data;
+        VqcContext s = As<VqcContext>(avctx.priv_data);
         s.vectors = default;
         s.coeff = default;
         s.tmp1 = default;

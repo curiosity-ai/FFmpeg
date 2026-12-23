@@ -13,7 +13,7 @@ public partial class Fmt_astenc : FmtBase
 
     public int ast_write_header(AVFormatContext s)
     {
-        ASTMuxContext ast = (ASTMuxContext)s.priv_data;
+        ASTMuxContext ast = As<ASTMuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVCodecParameters par = s.streams.V.codecpar;
         uint codec_tag = 0;
@@ -84,7 +84,7 @@ public partial class Fmt_astenc : FmtBase
     public int ast_write_packet(AVFormatContext s, AVPacket pkt)
     {
         AVIOContext pb = s.pb;
-        ASTMuxContext ast = (ASTMuxContext)s.priv_data;
+        ASTMuxContext ast = As<ASTMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         int size = pkt.size / par.ch_layout.nb_channels;
         if (s.streams.V.nb_frames == 0L)
@@ -102,7 +102,7 @@ public partial class Fmt_astenc : FmtBase
     public int ast_write_trailer(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        ASTMuxContext ast = (ASTMuxContext)s.priv_data;
+        ASTMuxContext ast = As<ASTMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         long file_size = avio_tell(pb);
         long samples = (file_size - 64L - 32L * s.streams.V.nb_frames) / par.block_align;

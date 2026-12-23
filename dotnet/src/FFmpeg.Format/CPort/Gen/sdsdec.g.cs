@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_sdsdec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_PCM_U32LE = 65546;
@@ -58,7 +56,7 @@ public partial class Fmt_sdsdec : FmtBase
 
     public int sds_read_header(AVFormatContext ctx)
     {
-        SDSContext s = (SDSContext)ctx.priv_data;
+        SDSContext s = As<SDSContext>(ctx.priv_data);
         uint sample_period = 0;
         AVIOContext pb = ctx.pb;
         AVStream st = null;
@@ -113,7 +111,7 @@ public partial class Fmt_sdsdec : FmtBase
 
     public int sds_read_packet(AVFormatContext ctx, AVPacket pkt)
     {
-        SDSContext s = (SDSContext)ctx.priv_data;
+        SDSContext s = As<SDSContext>(ctx.priv_data);
         AVIOContext pb = ctx.pb;
         long pos = 0;
         int ret = 0;

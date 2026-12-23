@@ -383,13 +383,6 @@ public partial class Indeo45
         return 0;
     }
 
-    public static readonly SPtr<PU8> scan_index_to_tab = SPtr<PU8>.Of([
-        ff_zigzag_direct, ivi4_alternate_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_vertical_scan_8x8, ff_zigzag_direct,
-        ff_ivi_direct_scan_4x4, ivi4_alternate_scan_4x4, ivi4_vertical_scan_4x4, ivi4_horizontal_scan_4x4, ff_ivi_direct_scan_4x4,
-        ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8,
-        ff_ivi_horizontal_scan_8x8,
-    ]);
-
     public static readonly PU8 quant_index_to_tab = PU8.Of([
         0, 1, 0, 2, 1, 3, 0, 4, 1, 5, 0, 1, 6, 7, 8, 0, 1, 2, 2, 3, 3, 4,
     ]);
@@ -706,7 +699,7 @@ public partial class Indeo45
 
     public int decode_init(AVCodecContext avctx)
     {
-        IVI45DecContext ctx = (IVI45DecContext)avctx.priv_data;
+        IVI45DecContext ctx = As<IVI45DecContext>(avctx.priv_data);
         ff_ivi_init_static_vlc();
         // copy rvmap tables in our context so we can apply changes to them
         memcpyS(ctx.rvmap_tabs, ff_ivi_rvmap_tabs, 9);
@@ -736,4 +729,11 @@ public partial class Indeo45
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_indeo4_decoder() => new Indeo45().ff_indeo4_decoder_();
     private FFCodec ff_indeo4_decoder_() => new FFCodec { p = new AVCodec { name = "indeo4", long_name = "Intel Indeo Video Interactive 4", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_INDEO4, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new IVI45DecContext(), init = decode_init, cb = new FFCodec_cb { decode = ff_ivi_decode_frame }, close = ff_ivi_decode_close };
+
+    public static readonly SPtr<PU8> scan_index_to_tab = SPtr<PU8>.Of([
+        ff_zigzag_direct, ivi4_alternate_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_vertical_scan_8x8, ff_zigzag_direct,
+        ff_ivi_direct_scan_4x4, ivi4_alternate_scan_4x4, ivi4_vertical_scan_4x4, ivi4_horizontal_scan_4x4, ff_ivi_direct_scan_4x4,
+        ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8, ff_ivi_horizontal_scan_8x8,
+        ff_ivi_horizontal_scan_8x8,
+    ]);
 }

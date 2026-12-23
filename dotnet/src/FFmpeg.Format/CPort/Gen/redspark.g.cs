@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_redspark : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CODEC_ID_ADPCM_THP = 69650;
     public const int HEADER_SIZE = 4096;
     private PU8 redspark_probe_header = PU8.New(8);
@@ -40,7 +38,7 @@ public partial class Fmt_redspark : FmtBase
     public int redspark_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        RedSparkContext redspark = (RedSparkContext)s.priv_data;
+        RedSparkContext redspark = As<RedSparkContext>(s.priv_data);
         AVCodecParameters par = null;
         GetByteContext gbc = redspark_read_header_gbc;
         int i = 0;
@@ -122,7 +120,7 @@ public partial class Fmt_redspark : FmtBase
     public int redspark_read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVCodecParameters par = s.streams.V.codecpar;
-        RedSparkContext redspark = (RedSparkContext)s.priv_data;
+        RedSparkContext redspark = As<RedSparkContext>(s.priv_data);
         uint size = (uint)(8 * par.ch_layout.nb_channels);
         int ret = 0;
         if (avio_feof(s.pb) != 0 || redspark.samples_count == s.streams.V.duration)

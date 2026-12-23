@@ -24,7 +24,7 @@ public partial class Ylc : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        YLCContext s = (YLCContext)avctx.priv_data;
+        YLCContext s = As<YLCContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_YUYV422;
         ff_bswapdsp_init(s.bdsp);
         return 0;
@@ -189,7 +189,7 @@ public partial class Ylc : Dsp
         TL.Init([128, 128, 128, 128]);
         PS32 L = decode_frame_L;
         L.Init([128, 128, 128, 128]);
-        YLCContext s = (YLCContext)avctx.priv_data;
+        YLCContext s = As<YLCContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int ret = 0;
         int x = 0;
@@ -365,7 +365,7 @@ public partial class Ylc : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        YLCContext s = (YLCContext)avctx.priv_data;
+        YLCContext s = As<YLCContext>(avctx.priv_data);
         for (int i = 0; (ulong)i < 4UL; i++)
         {
             ff_vlc_free(s.vlc[i]);

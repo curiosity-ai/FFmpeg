@@ -21,7 +21,7 @@ public partial class ZeroCodec : Dsp
 
     public int zerocodec_decode_frame(AVCodecContext avctx, AVFrame pic, ref int got_frame, AVPacket avpkt)
     {
-        ZeroCodecContext zc = (ZeroCodecContext)avctx.priv_data;
+        ZeroCodecContext zc = As<ZeroCodecContext>(avctx.priv_data);
         AVFrame prev_pic = zc.previous_frame;
         z_stream_s zstream = zc.zstream.zstream;
         PU8 prev = prev_pic.data.V;
@@ -96,7 +96,7 @@ public partial class ZeroCodec : Dsp
 
     public int zerocodec_decode_close(AVCodecContext avctx)
     {
-        ZeroCodecContext zc = (ZeroCodecContext)avctx.priv_data;
+        ZeroCodecContext zc = As<ZeroCodecContext>(avctx.priv_data);
         av_frame_free(ref zc.previous_frame);
         ff_inflate_end(zc.zstream);
         return 0;
@@ -104,7 +104,7 @@ public partial class ZeroCodec : Dsp
 
     public int zerocodec_decode_init(AVCodecContext avctx)
     {
-        ZeroCodecContext zc = (ZeroCodecContext)avctx.priv_data;
+        ZeroCodecContext zc = As<ZeroCodecContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_UYVY422;
         avctx.bits_per_raw_sample = 8;
         zc.previous_frame = av_frame_alloc();
@@ -117,7 +117,7 @@ public partial class ZeroCodec : Dsp
 
     public void zerocodec_decode_flush(AVCodecContext avctx)
     {
-        ZeroCodecContext zc = (ZeroCodecContext)avctx.priv_data;
+        ZeroCodecContext zc = As<ZeroCodecContext>(avctx.priv_data);
         av_frame_unref(zc.previous_frame);
     }
 

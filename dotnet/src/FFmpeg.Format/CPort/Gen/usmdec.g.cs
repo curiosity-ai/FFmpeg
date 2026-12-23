@@ -10,8 +10,6 @@ public partial class Fmt_usmdec : FmtBase
 {
     public const int ALPHAI = 2;
     public const int AUDIOI = 1;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVFMT_NOBINSEARCH = 8192;
     public const int AVFMT_NO_BYTE_SEEK = 32768;
@@ -50,7 +48,7 @@ public partial class Fmt_usmdec : FmtBase
 
     public int parse_utf(AVFormatContext s, AVIOContext pb, USMChannel ch, int ch_type, uint parent_chunk_size)
     {
-        USMDemuxContext usm = (USMDemuxContext)s.priv_data;
+        USMDemuxContext usm = As<USMDemuxContext>(s.priv_data);
         GetByteContext gb = parse_utf_gb;
         GetByteContext ugb = parse_utf_ugb;
         GetByteContext sgb = parse_utf_sgb;
@@ -306,7 +304,7 @@ public partial class Fmt_usmdec : FmtBase
         int is_audio = (chunk_type == 1079199297u ? 1 : 0);
         int is_alpha = (chunk_type == 1078021200u ? 1 : 0);
         int is_subtt = (chunk_type == 1079198292u ? 1 : 0);
-        USMDemuxContext usm = (USMDemuxContext)s.priv_data;
+        USMDemuxContext usm = As<USMDemuxContext>(s.priv_data);
         int padding_size = 0;
         int payload_type = 0;
         int payload_offset = 0;
@@ -516,7 +514,7 @@ public partial class Fmt_usmdec : FmtBase
 
     public int usm_read_close(AVFormatContext s)
     {
-        USMDemuxContext usm = (USMDemuxContext)s.priv_data;
+        USMDemuxContext usm = As<USMDemuxContext>(s.priv_data);
         usm.header = default;
         usm.header_size = 0u;
         return 0;

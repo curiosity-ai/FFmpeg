@@ -96,7 +96,7 @@ public partial class Mwsc : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        MWSCContext s = (MWSCContext)avctx.priv_data;
+        MWSCContext s = As<MWSCContext>(avctx.priv_data);
         z_stream_s zstream = s.zstream.zstream;
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
@@ -162,7 +162,7 @@ public partial class Mwsc : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        MWSCContext s = (MWSCContext)avctx.priv_data;
+        MWSCContext s = As<MWSCContext>(avctx.priv_data);
         long size = 0;
         avctx.pix_fmt = AV_PIX_FMT_BGR24;
         size = 32L * avctx.height * avctx.width;
@@ -185,7 +185,7 @@ public partial class Mwsc : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        MWSCContext s = (MWSCContext)avctx.priv_data;
+        MWSCContext s = As<MWSCContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         s.decomp_buf = default;
         s.decomp_size = 0u;

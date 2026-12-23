@@ -28,7 +28,7 @@ public partial class Mm : Dsp
 
     public int mm_decode_init(AVCodecContext avctx)
     {
-        MmContext s = (MmContext)avctx.priv_data;
+        MmContext s = As<MmContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         if (avctx.width == 0 || avctx.height == 0 || (avctx.width & 1) != 0 || (avctx.height & 1) != 0)
@@ -191,7 +191,7 @@ public partial class Mm : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        MmContext s = (MmContext)avctx.priv_data;
+        MmContext s = As<MmContext>(avctx.priv_data);
         int type = 0;
         int res = 0;
         if (buf_size < MM_PREAMBLE_SIZE)
@@ -251,7 +251,7 @@ public partial class Mm : Dsp
 
     public int mm_decode_end(AVCodecContext avctx)
     {
-        MmContext s = (MmContext)avctx.priv_data;
+        MmContext s = As<MmContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

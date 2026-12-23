@@ -9,8 +9,6 @@ namespace FFmpeg.Format.CPort;
 public partial class Fmt_westwood_audenc : FmtBase
 {
     public const int AUD_CHUNK_SIGNATURE = 57007;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AV_CODEC_ID_ADPCM_IMA_WS = 69636;
 
     public int wsaud_write_init(AVFormatContext ctx)
@@ -28,7 +26,7 @@ public partial class Fmt_westwood_audenc : FmtBase
     {
         AVStream st = ctx.streams.V;
         AVIOContext pb = ctx.pb;
-        AUDMuxContext a = (AUDMuxContext)ctx.priv_data;
+        AUDMuxContext a = As<AUDMuxContext>(ctx.priv_data);
         byte flags = 0;
         a.uncomp_size = 0;
         a.size = 0;
@@ -63,7 +61,7 @@ public partial class Fmt_westwood_audenc : FmtBase
     public int wsaud_write_packet(AVFormatContext ctx, AVPacket pkt)
     {
         AVIOContext pb = ctx.pb;
-        AUDMuxContext a = (AUDMuxContext)ctx.priv_data;
+        AUDMuxContext a = As<AUDMuxContext>(ctx.priv_data);
         if (pkt.size > 16383)
         {
             return AVERROR_INVALIDDATA;
@@ -81,7 +79,7 @@ public partial class Fmt_westwood_audenc : FmtBase
     public int wsaud_write_trailer(AVFormatContext ctx)
     {
         AVIOContext pb = ctx.pb;
-        AUDMuxContext a = (AUDMuxContext)ctx.priv_data;
+        AUDMuxContext a = As<AUDMuxContext>(ctx.priv_data);
         avio_seek(pb, 2L, SEEK_SET);
         avio_wl32(pb, (uint)a.size);
         avio_wl32(pb, (uint)a.uncomp_size);

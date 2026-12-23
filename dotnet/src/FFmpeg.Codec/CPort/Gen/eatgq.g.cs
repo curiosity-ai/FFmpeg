@@ -21,7 +21,7 @@ public partial class EaTgq : Dsp
 
     public int tgq_decode_init(AVCodecContext avctx)
     {
-        TgqContext s = (TgqContext)avctx.priv_data;
+        TgqContext s = As<TgqContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.framerate = new AVRational { num = 15, den = 1 };
         avctx.pix_fmt = AV_PIX_FMT_YUV420P;
@@ -288,7 +288,7 @@ public partial class EaTgq : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        TgqContext s = (TgqContext)avctx.priv_data;
+        TgqContext s = As<TgqContext>(avctx.priv_data);
         GetByteContext gbyte = tgq_decode_frame_gbyte;
         int x = 0;
         int y = 0;
@@ -352,7 +352,7 @@ public partial class EaTgq : Dsp
 
     public int tgq_decode_close(AVCodecContext avctx)
     {
-        TgqContext s = (TgqContext)avctx.priv_data;
+        TgqContext s = As<TgqContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
         return 0;
     }

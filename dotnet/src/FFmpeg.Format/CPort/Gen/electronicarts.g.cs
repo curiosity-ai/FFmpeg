@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_electronicarts : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSTREAM_PARSE_HEADERS = 2;
     public const int AV_CODEC_ID_ADPCM_EA = 69642;
@@ -50,7 +48,7 @@ public partial class Fmt_electronicarts : FmtBase
 
     public int process_audio_header_elements(AVFormatContext s)
     {
-        EaDemuxContext ea = (EaDemuxContext)s.priv_data;
+        EaDemuxContext ea = As<EaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int in_header = 1;
         int compression_type = -1;
@@ -215,7 +213,7 @@ public partial class Fmt_electronicarts : FmtBase
 
     public void process_audio_header_eacs(AVFormatContext s)
     {
-        EaDemuxContext ea = (EaDemuxContext)s.priv_data;
+        EaDemuxContext ea = As<EaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int compression_type = 0;
         ea.sample_rate = (int)(ea.big_endian != 0 ? avio_rb32(pb) : avio_rl32(pb));
@@ -250,7 +248,7 @@ public partial class Fmt_electronicarts : FmtBase
 
     public void process_audio_header_sead(AVFormatContext s)
     {
-        EaDemuxContext ea = (EaDemuxContext)s.priv_data;
+        EaDemuxContext ea = As<EaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         ea.sample_rate = (int)avio_rl32(pb);
         ea.bytes = (int)avio_rl32(pb);
@@ -304,7 +302,7 @@ public partial class Fmt_electronicarts : FmtBase
     {
         uint blockid = 0;
         uint size = 0u;
-        EaDemuxContext ea = (EaDemuxContext)s.priv_data;
+        EaDemuxContext ea = As<EaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int i = 0;
         for (i = 0; i < 5 && (ea.audio_codec == 0 || ea.video.codec == 0); i++)
@@ -476,7 +474,7 @@ public partial class Fmt_electronicarts : FmtBase
     {
         EaDemuxContext ea = null;
         AVStream st = null;
-        ea = (EaDemuxContext)s.priv_data;
+        ea = As<EaDemuxContext>(s.priv_data);
         if (process_ea_header(s) <= 0)
         {
             return AVERROR_INVALIDDATA;
@@ -541,7 +539,7 @@ public partial class Fmt_electronicarts : FmtBase
         int vp6a = 0;
         int num_samples = 0;
         int tag = 0;
-        ea = (EaDemuxContext)s.priv_data;
+        ea = As<EaDemuxContext>(s.priv_data);
         pb = s.pb;
         partial_packet = 0;
         hit_end = 0;

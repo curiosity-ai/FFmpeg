@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_vpk : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;
 
     public int vpk_probe(AVProbeData p)
@@ -23,7 +21,7 @@ public partial class Fmt_vpk : FmtBase
 
     public int vpk_read_header(AVFormatContext s)
     {
-        VPKDemuxContext vpk = (VPKDemuxContext)s.priv_data;
+        VPKDemuxContext vpk = As<VPKDemuxContext>(s.priv_data);
         uint offset = 0;
         uint samples_per_block = 0;
         AVStream st = null;
@@ -79,7 +77,7 @@ public partial class Fmt_vpk : FmtBase
     public int vpk_read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVCodecParameters par = s.streams.V.codecpar;
-        VPKDemuxContext vpk = (VPKDemuxContext)s.priv_data;
+        VPKDemuxContext vpk = As<VPKDemuxContext>(s.priv_data);
         int ret = 0;
         int i = 0;
         vpk.current_block++;
@@ -128,7 +126,7 @@ public partial class Fmt_vpk : FmtBase
     {
         AVStream st = s.streams[stream_index];
         AVCodecParameters par = st.codecpar;
-        VPKDemuxContext vpk = (VPKDemuxContext)s.priv_data;
+        VPKDemuxContext vpk = As<VPKDemuxContext>(s.priv_data);
         int samples_per_block = 0;
         long ret = 0L;
         samples_per_block = av_get_audio_frame_duration2(par, par.block_align);

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_ipmovie : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_ID_INTERPLAY_DPCM = 81921;
@@ -200,7 +198,7 @@ public partial class Fmt_ipmovie : FmtBase
 
     public int init_audio(AVFormatContext s)
     {
-        IPMVEContext ipmovie = (IPMVEContext)s.priv_data;
+        IPMVEContext ipmovie = As<IPMVEContext>(s.priv_data);
         AVStream st = avformat_new_stream(s, null);
         if (st == null)
         {
@@ -508,7 +506,7 @@ public partial class Fmt_ipmovie : FmtBase
 
     public int ipmovie_read_header(AVFormatContext s)
     {
-        IPMVEContext ipmovie = (IPMVEContext)s.priv_data;
+        IPMVEContext ipmovie = As<IPMVEContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         PU8 chunk_preamble = ipmovie_read_header_chunk_preamble;
@@ -585,7 +583,7 @@ public partial class Fmt_ipmovie : FmtBase
 
     public int ipmovie_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        IPMVEContext ipmovie = (IPMVEContext)s.priv_data;
+        IPMVEContext ipmovie = As<IPMVEContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         for (; ; )

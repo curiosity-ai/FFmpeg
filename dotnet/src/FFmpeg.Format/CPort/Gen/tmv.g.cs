@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_tmv : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_TMV = 126;
@@ -32,7 +30,7 @@ public partial class Fmt_tmv : FmtBase
 
     public int tmv_read_header(AVFormatContext s)
     {
-        TMVContext tmv = (TMVContext)s.priv_data;
+        TMVContext tmv = As<TMVContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream vst = null;
         AVStream ast = null;
@@ -115,7 +113,7 @@ public partial class Fmt_tmv : FmtBase
 
     public int tmv_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        TMVContext tmv = (TMVContext)s.priv_data;
+        TMVContext tmv = As<TMVContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         int pkt_size = (int)(tmv.stream_index != 0 ? tmv.audio_chunk_size : tmv.video_chunk_size);
@@ -136,7 +134,7 @@ public partial class Fmt_tmv : FmtBase
 
     public int tmv_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        TMVContext tmv = (TMVContext)s.priv_data;
+        TMVContext tmv = As<TMVContext>(s.priv_data);
         long pos = 0;
         if (stream_index != 0)
         {

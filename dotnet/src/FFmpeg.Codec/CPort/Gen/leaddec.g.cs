@@ -69,7 +69,7 @@ public partial class Lead : Dsp
 
     public int lead_decode_init(AVCodecContext avctx)
     {
-        LeadContext s = (LeadContext)avctx.priv_data;
+        LeadContext s = As<LeadContext>(avctx.priv_data);
         if (avctx.extradata_size < 20)
         {
             return AVERROR_INVALIDDATA;
@@ -148,7 +148,7 @@ public partial class Lead : Dsp
 
     public int lead_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        LeadContext s = (LeadContext)avctx.priv_data;
+        LeadContext s = As<LeadContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int ret = 0;
         int format = 0;
@@ -364,7 +364,7 @@ public partial class Lead : Dsp
 
     public int lead_decode_end(AVCodecContext avctx)
     {
-        LeadContext s = (LeadContext)avctx.priv_data;
+        LeadContext s = As<LeadContext>(avctx.priv_data);
         s.bitstream_buf = default;
         return 0;
     }

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_bfi : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -32,7 +30,7 @@ public partial class Fmt_bfi : FmtBase
 
     public int bfi_read_header(AVFormatContext s)
     {
-        BFIContext bfi = (BFIContext)s.priv_data;
+        BFIContext bfi = As<BFIContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream vstream = null;
         AVStream astream = null;
@@ -112,7 +110,7 @@ public partial class Fmt_bfi : FmtBase
 
     public int bfi_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        BFIContext bfi = (BFIContext)s.priv_data;
+        BFIContext bfi = As<BFIContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         int audio_offset = 0;

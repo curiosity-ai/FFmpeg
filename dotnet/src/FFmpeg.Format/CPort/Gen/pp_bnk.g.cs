@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_pp_bnk : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AV_CODEC_ID_ADPCM_IMA_CUNNING = 69680;
     public const int AV_SAMPLE_FMT_S16P = 6;
@@ -93,7 +91,7 @@ public partial class Fmt_pp_bnk : FmtBase
         long ret = 0;
         AVStream st = null;
         AVCodecParameters par = null;
-        PPBnkCtx ctx = (PPBnkCtx)s.priv_data;
+        PPBnkCtx ctx = As<PPBnkCtx>(s.priv_data);
         PU8 buf = pp_bnk_read_header_buf;
         PPBnkHeader hdr = pp_bnk_read_header_hdr;
         if ((ret = ffio_read_size(s.pb, buf, PP_BNK_FILE_HEADER_SIZE)) < 0L)
@@ -211,7 +209,7 @@ public partial class Fmt_pp_bnk : FmtBase
 
     public int pp_bnk_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        PPBnkCtx ctx = (PPBnkCtx)s.priv_data;
+        PPBnkCtx ctx = As<PPBnkCtx>(s.priv_data);
         // Read a packet from each track, round-robin style.
         // This method is nasty, but needed to avoid "Too many packets buffered" errors.
         for (int i = 0; i < ctx.track_count; i++, ctx.current_track++)
@@ -282,14 +280,14 @@ public partial class Fmt_pp_bnk : FmtBase
 
     public int pp_bnk_read_close(AVFormatContext s)
     {
-        PPBnkCtx ctx = (PPBnkCtx)s.priv_data;
+        PPBnkCtx ctx = As<PPBnkCtx>(s.priv_data);
         ctx.tracks = default;
         return 0;
     }
 
     public int pp_bnk_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
-        PPBnkCtx ctx = (PPBnkCtx)s.priv_data;
+        PPBnkCtx ctx = As<PPBnkCtx>(s.priv_data);
         if (pts != 0L)
         {
             return -EINVAL;

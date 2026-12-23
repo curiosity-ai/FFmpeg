@@ -20,7 +20,7 @@ public partial class Anm : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        AnmContext s = (AnmContext)avctx.priv_data;
+        AnmContext s = As<AnmContext>(avctx.priv_data);
         GetByteContext gb = decode_init_gb;
         int i = 0;
         if (avctx.extradata_size < 16 * 8 + 4 * 256)
@@ -103,7 +103,7 @@ public partial class Anm : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        AnmContext s = (AnmContext)avctx.priv_data;
+        AnmContext s = As<AnmContext>(avctx.priv_data);
         int buf_size = avpkt.size;
         PU8 dst = default;
         PU8 dst_end = default;
@@ -194,7 +194,7 @@ public partial class Anm : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        AnmContext s = (AnmContext)avctx.priv_data;
+        AnmContext s = As<AnmContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

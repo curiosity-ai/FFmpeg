@@ -46,7 +46,7 @@ public partial class Mimic : Dsp
 
     public int mimic_decode_end(AVCodecContext avctx)
     {
-        MimicContext ctx = (MimicContext)avctx.priv_data;
+        MimicContext ctx = As<MimicContext>(avctx.priv_data);
         ctx.swap_buf = default;
         ctx.swap_buf_size = 0;
         for (int i = 0; (ulong)i < 16UL; i++)
@@ -88,7 +88,7 @@ public partial class Mimic : Dsp
 
     public int mimic_decode_init(AVCodecContext avctx)
     {
-        MimicContext ctx = (MimicContext)avctx.priv_data;
+        MimicContext ctx = As<MimicContext>(avctx.priv_data);
         ctx.prev_index = 0;
         ctx.cur_index = 15;
         ff_blockdsp_init(ctx.bdsp);
@@ -103,8 +103,8 @@ public partial class Mimic : Dsp
 
     public int mimic_decode_update_thread_context(AVCodecContext avctx, AVCodecContext avctx_from)
     {
-        MimicContext dst = (MimicContext)avctx.priv_data;
-        MimicContext src = (MimicContext)avctx_from.priv_data;
+        MimicContext dst = As<MimicContext>(avctx.priv_data);
+        MimicContext src = As<MimicContext>(avctx_from.priv_data);
         if (avctx == avctx_from)
         {
             return 0;
@@ -280,7 +280,7 @@ public partial class Mimic : Dsp
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         int swap_buf_size = buf_size - MIMIC_HEADER_SIZE;
-        MimicContext ctx = (MimicContext)avctx.priv_data;
+        MimicContext ctx = As<MimicContext>(avctx.priv_data);
         GetByteContext gb = mimic_decode_frame_gb;
         int is_pframe = 0;
         int width = 0;

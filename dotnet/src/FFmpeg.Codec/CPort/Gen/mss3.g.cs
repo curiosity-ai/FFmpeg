@@ -522,8 +522,9 @@ public partial class Mss3 : Dsp
         }
     }
 
-    public sealed class ImageBlockCoder : ICStruct<ImageBlockCoder>
+    public sealed class ImageBlockCoder : ICStruct<ImageBlockCoder>, IFirst
     {
+        public object First => esc_model;
         public Model256 esc_model = new();
         public Model256 vec_entry_model = new();
         public Model vec_size_model = new();
@@ -798,7 +799,7 @@ public partial class Mss3 : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        MSS3Context c = (MSS3Context)avctx.priv_data;
+        MSS3Context c = As<MSS3Context>(avctx.priv_data);
         RangeCoder acoder = c.coder;
         GetByteContext gb = mss3_decode_frame_gb;
         SPtr<PU8> dst = mss3_decode_frame_dst;
@@ -925,7 +926,7 @@ public partial class Mss3 : Dsp
 
     public int mss3_decode_end(AVCodecContext avctx)
     {
-        MSS3Context c = (MSS3Context)avctx.priv_data;
+        MSS3Context c = As<MSS3Context>(avctx.priv_data);
         int i = 0;
         av_frame_free(ref c.pic);
         for (i = 0; i < 3; i++)
@@ -937,7 +938,7 @@ public partial class Mss3 : Dsp
 
     public int mss3_decode_init(AVCodecContext avctx)
     {
-        MSS3Context c = (MSS3Context)avctx.priv_data;
+        MSS3Context c = As<MSS3Context>(avctx.priv_data);
         int i = 0;
         c.avctx = avctx;
         if ((avctx.width & 0xF) != 0 || (avctx.height & 0xF) != 0)

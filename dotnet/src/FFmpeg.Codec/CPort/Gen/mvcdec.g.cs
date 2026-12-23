@@ -23,7 +23,7 @@ public partial class Mvc : Dsp
 
     public int mvc_decode_init(AVCodecContext avctx)
     {
-        MvcContext s = (MvcContext)avctx.priv_data;
+        MvcContext s = As<MvcContext>(avctx.priv_data);
         int width = avctx.width;
         int height = avctx.height;
         int ret = 0;
@@ -355,7 +355,7 @@ public partial class Mvc : Dsp
 
     public int mvc_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        MvcContext s = (MvcContext)avctx.priv_data;
+        MvcContext s = As<MvcContext>(avctx.priv_data);
         GetByteContext gb = mvc_decode_frame_gb;
         int ret = 0;
         if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)

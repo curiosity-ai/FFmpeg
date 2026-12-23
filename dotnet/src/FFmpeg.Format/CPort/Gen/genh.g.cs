@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_genh : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -48,7 +46,7 @@ public partial class Fmt_genh : FmtBase
         uint codec = 0;
         uint coef_type = 0;
         PU32 coef = genh_read_header_coef;
-        GENHDemuxContext c = (GENHDemuxContext)s.priv_data;
+        GENHDemuxContext c = As<GENHDemuxContext>(s.priv_data);
         PU32 coef_splitted = genh_read_header_coef_splitted;
         int align = 0;
         int ch = 0;
@@ -218,7 +216,7 @@ public partial class Fmt_genh : FmtBase
     public int genh_read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVCodecParameters par = s.streams.V.codecpar;
-        GENHDemuxContext c = (GENHDemuxContext)s.priv_data;
+        GENHDemuxContext c = As<GENHDemuxContext>(s.priv_data);
         int ret = 0;
         if (c.dsp_int_type == 1u && (uint)par.codec_id == (uint)AV_CODEC_ID_ADPCM_THP && par.ch_layout.nb_channels > 1)
         {

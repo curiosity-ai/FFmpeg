@@ -8,9 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_pmpdec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
 
     public int pmp_probe(AVProbeData p)
@@ -24,7 +21,7 @@ public partial class Fmt_pmpdec : FmtBase
 
     public int pmp_header(AVFormatContext s)
     {
-        PMPContext pmp = (PMPContext)s.priv_data;
+        PMPContext pmp = As<PMPContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int tb_num = 0;
         int tb_den = 0;
@@ -127,7 +124,7 @@ public partial class Fmt_pmpdec : FmtBase
 
     public int pmp_packet(AVFormatContext s, AVPacket pkt)
     {
-        PMPContext pmp = (PMPContext)s.priv_data;
+        PMPContext pmp = As<PMPContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         int i = 0;
@@ -172,7 +169,7 @@ public partial class Fmt_pmpdec : FmtBase
 
     public int pmp_seek(AVFormatContext s, int stream_index, long ts, int flags)
     {
-        PMPContext pmp = (PMPContext)s.priv_data;
+        PMPContext pmp = As<PMPContext>(s.priv_data);
         pmp.cur_stream = 0;
         // fall back on default seek now
         return -1;
@@ -180,7 +177,7 @@ public partial class Fmt_pmpdec : FmtBase
 
     public int pmp_close(AVFormatContext s)
     {
-        PMPContext pmp = (PMPContext)s.priv_data;
+        PMPContext pmp = As<PMPContext>(s.priv_data);
         pmp.packet_sizes = default;
         return 0;
     }

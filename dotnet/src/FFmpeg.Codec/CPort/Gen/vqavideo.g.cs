@@ -23,7 +23,7 @@ public partial class Vqa : Dsp
 
     public int vqa_decode_init(AVCodecContext avctx)
     {
-        VqaContext s = (VqaContext)avctx.priv_data;
+        VqaContext s = As<VqaContext>(avctx.priv_data);
         int i = 0;
         int j = 0;
         int codebook_index = 0;
@@ -698,7 +698,7 @@ public partial class Vqa : Dsp
 
     public int vqa_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        VqaContext s = (VqaContext)avctx.priv_data;
+        VqaContext s = As<VqaContext>(avctx.priv_data);
         int res = 0;
         if ((res = ff_reget_buffer(avctx, s.frame, 0)) < 0)
         {
@@ -736,7 +736,7 @@ public partial class Vqa : Dsp
 
     public int vqa_decode_end(AVCodecContext avctx)
     {
-        VqaContext s = (VqaContext)avctx.priv_data;
+        VqaContext s = As<VqaContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         s.codebook = default;
         s.next_codebook_buffer = default;

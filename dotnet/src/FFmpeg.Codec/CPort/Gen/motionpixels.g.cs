@@ -21,7 +21,7 @@ public partial class MotionPixels : Dsp
 
     public int mp_decode_end(AVCodecContext avctx)
     {
-        MotionPixelsContext mp = (MotionPixelsContext)avctx.priv_data;
+        MotionPixelsContext mp = As<MotionPixelsContext>(avctx.priv_data);
         mp.changes_map = default;
         mp.vpt = default;
         mp.hpt = default;
@@ -72,7 +72,7 @@ public partial class MotionPixels : Dsp
 
     public int mp_decode_init(AVCodecContext avctx)
     {
-        MotionPixelsContext mp = (MotionPixelsContext)avctx.priv_data;
+        MotionPixelsContext mp = As<MotionPixelsContext>(avctx.priv_data);
         int w4 = avctx.width + 3 & ~3;
         int h4 = avctx.height + 3 & ~3;
         if (avctx.extradata_size < 2)
@@ -410,7 +410,7 @@ public partial class MotionPixels : Dsp
         int k = 0;
         buf = avpkt.data;
         buf_size = avpkt.size;
-        mp = (MotionPixelsContext)avctx.priv_data;
+        mp = As<MotionPixelsContext>(avctx.priv_data);
         if ((ret = ff_reget_buffer(avctx, mp.frame, 0)) < 0)
         {
             return ret;

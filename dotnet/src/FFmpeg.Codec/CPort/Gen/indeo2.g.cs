@@ -164,7 +164,7 @@ public partial class Indeo2 : Dsp
 
     public int ir2_decode_frame(AVCodecContext avctx, AVFrame picture, ref int got_frame, AVPacket avpkt)
     {
-        Ir2Context s = (Ir2Context)avctx.priv_data;
+        Ir2Context s = As<Ir2Context>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         AVFrame p = s.picture;
@@ -293,7 +293,7 @@ public partial class Indeo2 : Dsp
 
     public int ir2_decode_init(AVCodecContext avctx)
     {
-        Ir2Context ic = (Ir2Context)avctx.priv_data;
+        Ir2Context ic = As<Ir2Context>(avctx.priv_data);
         ic.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_YUV410P;
         ic.picture = av_frame_alloc();
@@ -307,7 +307,7 @@ public partial class Indeo2 : Dsp
 
     public int ir2_decode_end(AVCodecContext avctx)
     {
-        Ir2Context ic = (Ir2Context)avctx.priv_data;
+        Ir2Context ic = As<Ir2Context>(avctx.priv_data);
         av_frame_free(ref ic.picture);
         return 0;
     }

@@ -97,8 +97,9 @@ public partial class Sga : Dsp
         return 0;
     }
 
-    public sealed class SGAVideoContext : ICStruct<SGAVideoContext>
+    public sealed class SGAVideoContext : ICStruct<SGAVideoContext>, IFirst
     {
+        public object First => gb;
         public GetByteContext gb = new();
         public int metadata_size;
         public int tiledata_size;
@@ -274,7 +275,7 @@ public partial class Sga : Dsp
 
     public int decode_palmapdata(AVCodecContext avctx)
     {
-        SGAVideoContext s = (SGAVideoContext)avctx.priv_data;
+        SGAVideoContext s = As<SGAVideoContext>(avctx.priv_data);
         int bits = (s.nb_pal + 1) / 2;
         GetByteContext gb = s.gb;
         GetBitContext pm = decode_palmapdata_pm;
@@ -299,7 +300,7 @@ public partial class Sga : Dsp
 
     public int decode_tiledata(AVCodecContext avctx)
     {
-        SGAVideoContext s = (SGAVideoContext)avctx.priv_data;
+        SGAVideoContext s = As<SGAVideoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         GetBitContext tm = decode_tiledata_tm;
         int ret = 0;
@@ -341,7 +342,7 @@ public partial class Sga : Dsp
 
     public int sga_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        SGAVideoContext s = (SGAVideoContext)avctx.priv_data;
+        SGAVideoContext s = As<SGAVideoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int ret = 0;
         int type = 0;
@@ -556,7 +557,7 @@ public partial class Sga : Dsp
 
     public int sga_decode_end(AVCodecContext avctx)
     {
-        SGAVideoContext s = (SGAVideoContext)avctx.priv_data;
+        SGAVideoContext s = As<SGAVideoContext>(avctx.priv_data);
         s.tileindex_data = default;
         s.tileindex_size = 0u;
         s.palmapindex_data = default;

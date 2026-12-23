@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_idcin : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_NO_BYTE_SEEK = 32768;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
@@ -89,7 +87,7 @@ public partial class Fmt_idcin : FmtBase
     public int idcin_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        IdcinDemuxContext idcin = (IdcinDemuxContext)s.priv_data;
+        IdcinDemuxContext idcin = As<IdcinDemuxContext>(s.priv_data);
         AVStream st = null;
         uint width = 0;
         uint height = 0;
@@ -212,7 +210,7 @@ public partial class Fmt_idcin : FmtBase
         int ret = 0;
         uint command = 0;
         uint chunk_size = 0;
-        IdcinDemuxContext idcin = (IdcinDemuxContext)s.priv_data;
+        IdcinDemuxContext idcin = As<IdcinDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int i = 0;
         int palette_scale = 0;
@@ -330,7 +328,7 @@ public partial class Fmt_idcin : FmtBase
 
     public int idcin_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        IdcinDemuxContext idcin = (IdcinDemuxContext)s.priv_data;
+        IdcinDemuxContext idcin = As<IdcinDemuxContext>(s.priv_data);
         if (idcin.first_pkt_pos > 0L)
         {
             long ret = avio_seek(s.pb, idcin.first_pkt_pos, SEEK_SET);

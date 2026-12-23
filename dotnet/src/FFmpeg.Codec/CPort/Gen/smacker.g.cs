@@ -429,7 +429,7 @@ public partial class Smacker : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        SmackVContext smk = (SmackVContext)avctx.priv_data;
+        SmackVContext smk = As<SmackVContext>(avctx.priv_data);
         PU8 @out = default;
         PU32 pal = default;
         GetByteContext gb2 = decode_frame_gb2;
@@ -647,7 +647,7 @@ public partial class Smacker : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        SmackVContext smk = (SmackVContext)avctx.priv_data;
+        SmackVContext smk = As<SmackVContext>(avctx.priv_data);
         smk.mmap_tbl = default;
         smk.mclr_tbl = default;
         smk.full_tbl = default;
@@ -658,7 +658,7 @@ public partial class Smacker : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        SmackVContext c = (SmackVContext)avctx.priv_data;
+        SmackVContext c = As<SmackVContext>(avctx.priv_data);
         int ret = 0;
         c.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;

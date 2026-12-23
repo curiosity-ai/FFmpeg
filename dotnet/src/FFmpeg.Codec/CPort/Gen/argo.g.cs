@@ -23,7 +23,7 @@ public partial class Argo : Dsp
 
     public int decode_pal8(AVCodecContext avctx, PU32 pal)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int start = 0;
         int count = 0;
@@ -44,8 +44,9 @@ public partial class Argo : Dsp
         return 0;
     }
 
-    public sealed class ArgoContext : ICStruct<ArgoContext>
+    public sealed class ArgoContext : ICStruct<ArgoContext>, IFirst
     {
+        public object First => gb;
         public GetByteContext gb = new();
         public int bpp;
         public int key;
@@ -59,7 +60,7 @@ public partial class Argo : Dsp
 
     public int decode_avcf(AVCodecContext avctx, AVFrame frame)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int l = frame.linesize.V;
         PU8 map = gb.buffer;
@@ -87,7 +88,7 @@ public partial class Argo : Dsp
 
     public int decode_alcd(AVCodecContext avctx, AVFrame frame)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         GetByteContext sb = decode_alcd_sb;
         int l = frame.linesize.V;
@@ -132,7 +133,7 @@ public partial class Argo : Dsp
 
     public int decode_mad1(AVCodecContext avctx, AVFrame frame)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int w = frame.width;
         int h = frame.height;
@@ -383,7 +384,7 @@ public partial class Argo : Dsp
 
     public int decode_mad1_24(AVCodecContext avctx, AVFrame frame)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int w = frame.width;
         int h = frame.height;
@@ -641,7 +642,7 @@ public partial class Argo : Dsp
 
     public int decode_rle(AVCodecContext avctx, AVFrame frame)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int w = frame.width;
         int h = frame.height;
@@ -690,7 +691,7 @@ public partial class Argo : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         AVFrame frame = s.frame;
         uint chunk = 0;
@@ -789,7 +790,7 @@ public partial class Argo : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         switch (avctx.bits_per_coded_sample)
         {
             case 8:
@@ -835,13 +836,13 @@ public partial class Argo : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         av_frame_unref(s.frame);
     }
 
     public int decode_close(AVCodecContext avctx)
     {
-        ArgoContext s = (ArgoContext)avctx.priv_data;
+        ArgoContext s = As<ArgoContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

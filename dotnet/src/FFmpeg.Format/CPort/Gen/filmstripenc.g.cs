@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_filmstripenc : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_PIX_FMT_RGBA = 26;
 
     public int init(AVFormatContext s)

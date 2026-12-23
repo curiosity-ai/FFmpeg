@@ -50,7 +50,7 @@ public partial class Fmt_qcp : FmtBase
     public int qcp_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        QCPContext c = (QCPContext)s.priv_data;
+        QCPContext c = As<QCPContext>(s.priv_data);
         AVStream st = avformat_new_stream(s, null);
         PU8 buf = qcp_read_header_buf;
         int ret = 0;
@@ -125,7 +125,7 @@ public partial class Fmt_qcp : FmtBase
     public int qcp_read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVIOContext pb = s.pb;
-        QCPContext c = (QCPContext)s.priv_data;
+        QCPContext c = As<QCPContext>(s.priv_data);
         uint chunk_size = 0;
         uint tag = 0;
         while (avio_feof(pb) == 0)

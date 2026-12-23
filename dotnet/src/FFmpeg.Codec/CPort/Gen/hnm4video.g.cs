@@ -41,7 +41,7 @@ public partial class Hnm4 : Dsp
 
     public void unpack_intraframe(AVCodecContext avctx, PU8 src, uint size)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         GetByteContext gb = unpack_intraframe_gb;
         uint bitbuf = 0u;
         uint writeoffset = 0u;
@@ -117,7 +117,7 @@ public partial class Hnm4 : Dsp
 
     public void postprocess_current_frame(AVCodecContext avctx)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         uint x = 0;
         uint y = 0;
         uint src_y = 0;
@@ -138,7 +138,7 @@ public partial class Hnm4 : Dsp
 
     public void copy_processed_frame(AVCodecContext avctx, AVFrame frame)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         PU8 src = hnm.processed;
         PU8 dst = frame.data.V;
         int y = 0;
@@ -152,7 +152,7 @@ public partial class Hnm4 : Dsp
 
     public int decode_interframe_v4(AVCodecContext avctx, PU8 src, uint size)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         GetByteContext gb = decode_interframe_v4_gb;
         uint writeoffset = 0u;
         int count = 0;
@@ -314,7 +314,7 @@ public partial class Hnm4 : Dsp
 
     public void decode_interframe_v4a(AVCodecContext avctx, PU8 src, uint size)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         GetByteContext gb = decode_interframe_v4a_gb;
         uint writeoffset = 0u;
         uint offset = 0;
@@ -408,7 +408,7 @@ public partial class Hnm4 : Dsp
 
     public void hnm_update_palette(AVCodecContext avctx, PU8 src, uint size)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         GetByteContext gb = hnm_update_palette_gb;
         byte start = 0;
         byte writeoffset = 0;
@@ -446,7 +446,7 @@ public partial class Hnm4 : Dsp
 
     public int hnm_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         int ret = 0;
         ushort chunk_id = 0;
         if (avpkt.size < 8)
@@ -524,7 +524,7 @@ public partial class Hnm4 : Dsp
 
     public int hnm_decode_init(AVCodecContext avctx)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         int ret = 0;
         if (avctx.extradata_size < 1)
         {
@@ -557,7 +557,7 @@ public partial class Hnm4 : Dsp
 
     public int hnm_decode_end(AVCodecContext avctx)
     {
-        Hnm4VideoContext hnm = (Hnm4VideoContext)avctx.priv_data;
+        Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
         hnm.buffer1 = default;
         hnm.buffer2 = default;
         hnm.processed = default;

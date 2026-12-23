@@ -28,7 +28,7 @@ public partial class V210 : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        V210DecContext s = (V210DecContext)avctx.priv_data;
+        V210DecContext s = As<V210DecContext>(avctx.priv_data);
         if (s.custom_stride > 0 && (s.custom_stride & 3) != 0)
         {
             return -EINVAL;
@@ -154,8 +154,8 @@ public partial class V210 : Dsp
 
     public int v210_decode_slice(AVCodecContext avctx, object arg, int jobnr, int threadnr)
     {
-        V210DecContext s = (V210DecContext)avctx.priv_data;
-        ThreadData td = (ThreadData)arg;
+        V210DecContext s = As<V210DecContext>(avctx.priv_data);
+        ThreadData td = As<ThreadData>(arg);
         AVFrame frame = td.frame;
         int stride = td.stride;
         int slice_start = avctx.height * jobnr / s.thread_count;
@@ -192,7 +192,7 @@ public partial class V210 : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame pic, ref int got_frame, AVPacket avpkt)
     {
-        V210DecContext s = (V210DecContext)avctx.priv_data;
+        V210DecContext s = As<V210DecContext>(avctx.priv_data);
         ThreadData td = decode_frame_td;
         int ret = 0;
         int stride = 0;

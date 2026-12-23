@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_westwood_vqa : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_ADPCM_IMA_WS = 69636;
     public const int AV_CODEC_ID_WESTWOOD_SND1 = 86033;
@@ -35,7 +34,7 @@ public partial class Fmt_westwood_vqa : FmtBase
 
     public int wsvqa_read_header(AVFormatContext s)
     {
-        WsVqaDemuxContext wsvqa = (WsVqaDemuxContext)s.priv_data;
+        WsVqaDemuxContext wsvqa = As<WsVqaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         PU8 header = default;
@@ -129,7 +128,7 @@ public partial class Fmt_westwood_vqa : FmtBase
 
     public int wsvqa_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        WsVqaDemuxContext wsvqa = (WsVqaDemuxContext)s.priv_data;
+        WsVqaDemuxContext wsvqa = As<WsVqaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = -1;
         PU8 preamble = wsvqa_read_packet_preamble;

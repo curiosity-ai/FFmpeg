@@ -26,7 +26,7 @@ public partial class Yop : Dsp
 
     public int yop_decode_close(AVCodecContext avctx)
     {
-        YopDecContext s = (YopDecContext)avctx.priv_data;
+        YopDecContext s = As<YopDecContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }
@@ -49,7 +49,7 @@ public partial class Yop : Dsp
 
     public int yop_decode_init(AVCodecContext avctx)
     {
-        YopDecContext s = (YopDecContext)avctx.priv_data;
+        YopDecContext s = As<YopDecContext>(avctx.priv_data);
         s.avctx = avctx;
         if ((avctx.width & 1) != 0 || (avctx.height & 1) != 0 || av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx) < 0)
         {
@@ -127,7 +127,7 @@ public partial class Yop : Dsp
 
     public int yop_decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        YopDecContext s = (YopDecContext)avctx.priv_data;
+        YopDecContext s = As<YopDecContext>(avctx.priv_data);
         AVFrame frame = s.frame;
         int tag = 0;
         int firstcolor = 0;

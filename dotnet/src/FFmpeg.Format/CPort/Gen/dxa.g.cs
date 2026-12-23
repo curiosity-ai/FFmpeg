@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_dxa : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_DXA = 98;
     public const int AV_TIME_BASE = 1000000;
@@ -42,7 +40,7 @@ public partial class Fmt_dxa : FmtBase
     public int dxa_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        DXAContext c = (DXAContext)s.priv_data;
+        DXAContext c = As<DXAContext>(s.priv_data);
         AVStream st = null;
         AVStream ast = null;
         uint tag = 0;
@@ -176,7 +174,7 @@ public partial class Fmt_dxa : FmtBase
 
     public int dxa_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        DXAContext c = (DXAContext)s.priv_data;
+        DXAContext c = As<DXAContext>(s.priv_data);
         int ret = 0;
         uint size = 0;
         PU8 buf = dxa_read_packet_buf;

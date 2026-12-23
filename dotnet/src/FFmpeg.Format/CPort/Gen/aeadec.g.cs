@@ -9,7 +9,6 @@ namespace FFmpeg.Format.CPort;
 public partial class Fmt_aeadec : FmtBase
 {
     public const int AT1_SU_SIZE = 212;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CODEC_ID_ATRAC1 = 86062;
     private PS8 aea_read_header_title = PS8.New(257);

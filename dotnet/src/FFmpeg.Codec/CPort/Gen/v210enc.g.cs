@@ -27,7 +27,7 @@ public partial class V210Enc : Dsp
 
     public int encode_init(AVCodecContext avctx)
     {
-        V210EncContext s = (V210EncContext)avctx.priv_data;
+        V210EncContext s = As<V210EncContext>(avctx.priv_data);
         if ((avctx.width & 1) != 0)
         {
             return -EINVAL;
@@ -167,7 +167,7 @@ public partial class V210Enc : Dsp
 
     public void v210_enc_10(AVCodecContext avctx, PU8 dst, AVFrame pic)
     {
-        V210EncContext s = (V210EncContext)avctx.priv_data;
+        V210EncContext s = As<V210EncContext>(avctx.priv_data);
         int aligned_width = (avctx.width + 47) / 48 * 48;
         int stride = aligned_width * 8 / 3;
         int line_padding = stride - (avctx.width * 8 + 11) / 12 * 4;
@@ -238,7 +238,7 @@ public partial class V210Enc : Dsp
 
     public void v210_enc_8(AVCodecContext avctx, PU8 dst, AVFrame pic)
     {
-        V210EncContext s = (V210EncContext)avctx.priv_data;
+        V210EncContext s = As<V210EncContext>(avctx.priv_data);
         int aligned_width = (avctx.width + 47) / 48 * 48;
         int stride = aligned_width * 8 / 3;
         int line_padding = stride - (avctx.width * 8 + 11) / 12 * 4;

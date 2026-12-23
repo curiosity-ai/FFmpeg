@@ -269,7 +269,7 @@ public partial class Mv30 : Dsp
 
     public int decode_intra_block(AVCodecContext avctx, int mode, GetByteContext gbyte, PS16 qtab, PS32 block, PS32 pfill, PU8 dst, int linesize)
     {
-        MV30Context s = (MV30Context)avctx.priv_data;
+        MV30Context s = As<MV30Context>(avctx.priv_data);
         int fill = 0;
         switch (mode)
         {
@@ -306,8 +306,9 @@ public partial class Mv30 : Dsp
         return 0;
     }
 
-    public sealed class MV30Context : ICStruct<MV30Context>
+    public sealed class MV30Context : ICStruct<MV30Context>, IFirst
     {
+        public object First => gb;
         public GetBitContext gb = new();
         public int intra_quant;
         public int inter_quant;
@@ -407,7 +408,7 @@ public partial class Mv30 : Dsp
 
     public int decode_intra(AVCodecContext avctx, GetBitContext gb, AVFrame frame)
     {
-        MV30Context s = (MV30Context)avctx.priv_data;
+        MV30Context s = As<MV30Context>(avctx.priv_data);
         GetBitContext mgb = decode_intra_mgb;
         SPtr<PU8> dst = decode_intra_dst;
         PS32 linesize = decode_intra_linesize;
@@ -511,7 +512,7 @@ public partial class Mv30 : Dsp
         int mode = 0;
         int b3 = 0;
         int mode2 = 0;
-        s = (MV30Context)avctx.priv_data;
+        s = As<MV30Context>(avctx.priv_data);
         mask_size = ((avctx.height >> 4) * (avctx.width >> 4) * 2 + 7) / 8;
         cnt = 0;
         flags = 0;
@@ -658,7 +659,7 @@ public partial class Mv30 : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        MV30Context s = (MV30Context)avctx.priv_data;
+        MV30Context s = As<MV30Context>(avctx.priv_data);
         GetBitContext gb = s.gb;
         int ret = 0;
         if ((ret = init_get_bits8(gb, avpkt.data, avpkt.size)) < 0)
@@ -724,7 +725,7 @@ public partial class Mv30 : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        MV30Context s = (MV30Context)avctx.priv_data;
+        MV30Context s = As<MV30Context>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_YUV420P;
         avctx.color_range = AVCOL_RANGE_JPEG;
         ff_blockdsp_init(s.bdsp);
@@ -739,13 +740,13 @@ public partial class Mv30 : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        MV30Context s = (MV30Context)avctx.priv_data;
+        MV30Context s = As<MV30Context>(avctx.priv_data);
         av_frame_unref(s.prev_frame);
     }
 
     public int decode_close(AVCodecContext avctx)
     {
-        MV30Context s = (MV30Context)avctx.priv_data;
+        MV30Context s = As<MV30Context>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         s.coeffs = default;
         s.coeffs_size = 0u;

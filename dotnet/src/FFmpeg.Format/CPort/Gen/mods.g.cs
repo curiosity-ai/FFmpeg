@@ -8,10 +8,7 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_mods : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_MOBICLIP = 246;
     public const int AV_PKT_FLAG_KEY = 1;
@@ -40,7 +37,7 @@ public partial class Fmt_mods : FmtBase
     public int mods_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        MODSDemuxContext ctx = (MODSDemuxContext)s.priv_data;
+        MODSDemuxContext ctx = As<MODSDemuxContext>(s.priv_data);
         AVRational fps = default;
         long pos = 0;
         long timestamp = 0;
@@ -96,7 +93,7 @@ public partial class Fmt_mods : FmtBase
     public int mods_read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVIOContext pb = s.pb;
-        MODSDemuxContext ctx = (MODSDemuxContext)s.priv_data;
+        MODSDemuxContext ctx = As<MODSDemuxContext>(s.priv_data);
         AVStream st = s.streams.V;
         uint size = 0;
         long pos = 0;

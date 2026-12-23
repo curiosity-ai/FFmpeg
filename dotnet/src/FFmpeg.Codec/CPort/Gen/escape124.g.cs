@@ -23,7 +23,7 @@ public partial class Escape124 : Dsp
     /// <summary>Initialize the decoder @param avctx decoder context @return 0 success, negative on error</summary>
     public int escape124_decode_init(AVCodecContext avctx)
     {
-        Escape124Context s = (Escape124Context)avctx.priv_data;
+        Escape124Context s = As<Escape124Context>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_RGB555LE;
         s.num_superblocks = (uint)avctx.width / 8u * ((uint)avctx.height / 8u);
         s.frame = av_frame_alloc();
@@ -64,7 +64,7 @@ public partial class Escape124 : Dsp
     public int escape124_decode_close(AVCodecContext avctx)
     {
         uint i = 0;
-        Escape124Context s = (Escape124Context)avctx.priv_data;
+        Escape124Context s = As<Escape124Context>(avctx.priv_data);
         for (i = 0u; i < 3u; i++)
         {
             s.codebooks[(int)i].blocks = default;
@@ -206,7 +206,7 @@ public partial class Escape124 : Dsp
     public int escape124_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
         int buf_size = avpkt.size;
-        Escape124Context s = (Escape124Context)avctx.priv_data;
+        Escape124Context s = As<Escape124Context>(avctx.priv_data);
         GetBitContext gb = escape124_decode_frame_gb;
         uint frame_flags = 0;
         uint frame_size = 0;

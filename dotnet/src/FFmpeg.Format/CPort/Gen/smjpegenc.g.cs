@@ -71,7 +71,7 @@ public partial class Fmt_smjpegenc : FmtBase
 
     public int smjpeg_write_packet(AVFormatContext s, AVPacket pkt)
     {
-        SMJPEGMuxContext smc = (SMJPEGMuxContext)s.priv_data;
+        SMJPEGMuxContext smc = As<SMJPEGMuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = s.streams[pkt.stream_index];
         AVCodecParameters par = st.codecpar;
@@ -103,7 +103,7 @@ public partial class Fmt_smjpegenc : FmtBase
 
     public int smjpeg_write_trailer(AVFormatContext s)
     {
-        SMJPEGMuxContext smc = (SMJPEGMuxContext)s.priv_data;
+        SMJPEGMuxContext smc = As<SMJPEGMuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         long currentpos = 0;
         if ((pb.seekable & AVIO_SEEKABLE_NORMAL) != 0)

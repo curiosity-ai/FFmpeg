@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_wc3movie : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -25,7 +24,7 @@ public partial class Fmt_wc3movie : FmtBase
 
     public int wc3_read_close(AVFormatContext s)
     {
-        Wc3DemuxContext wc3 = (Wc3DemuxContext)s.priv_data;
+        Wc3DemuxContext wc3 = As<Wc3DemuxContext>(s.priv_data);
         av_packet_free(ref wc3.vpkt);
         return 0;
     }
@@ -57,7 +56,7 @@ public partial class Fmt_wc3movie : FmtBase
 
     public int wc3_read_header(AVFormatContext s)
     {
-        Wc3DemuxContext wc3 = (Wc3DemuxContext)s.priv_data;
+        Wc3DemuxContext wc3 = As<Wc3DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint fourcc_tag = 0;
         uint size = 0;
@@ -162,7 +161,7 @@ public partial class Fmt_wc3movie : FmtBase
 
     public int wc3_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        Wc3DemuxContext wc3 = (Wc3DemuxContext)s.priv_data;
+        Wc3DemuxContext wc3 = As<Wc3DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint fourcc_tag = 0;
         uint size = 0;

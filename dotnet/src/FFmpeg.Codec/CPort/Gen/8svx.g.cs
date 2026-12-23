@@ -41,7 +41,7 @@ public partial class EightSvx : Dsp
     /// <summary>decode a frame</summary>
     public int eightsvx_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket avpkt)
     {
-        EightSvxContext esc = (EightSvxContext)avctx.priv_data;
+        EightSvxContext esc = As<EightSvxContext>(avctx.priv_data);
         int channels = avctx.ch_layout.nb_channels;
         int buf_size = 0;
         int ch = 0;
@@ -127,7 +127,7 @@ public partial class EightSvx : Dsp
 
     public int eightsvx_decode_init(AVCodecContext avctx)
     {
-        EightSvxContext esc = (EightSvxContext)avctx.priv_data;
+        EightSvxContext esc = As<EightSvxContext>(avctx.priv_data);
         if (avctx.ch_layout.nb_channels < 1 || avctx.ch_layout.nb_channels > 2)
         {
             return AVERROR_INVALIDDATA;
@@ -149,7 +149,7 @@ public partial class EightSvx : Dsp
 
     public int eightsvx_decode_close(AVCodecContext avctx)
     {
-        EightSvxContext esc = (EightSvxContext)avctx.priv_data;
+        EightSvxContext esc = As<EightSvxContext>(avctx.priv_data);
         esc.data.V = default;
         esc.data[1] = default;
         esc.data_size = 0;

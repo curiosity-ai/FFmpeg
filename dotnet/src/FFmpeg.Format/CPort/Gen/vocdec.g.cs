@@ -27,7 +27,7 @@ public partial class FmtBase
 
     public int voc_read_header(AVFormatContext s)
     {
-        voc_dec_context voc = (voc_dec_context)s.priv_data;
+        voc_dec_context voc = As<voc_dec_context>(s.priv_data);
         AVIOContext pb = s.pb;
         int header_size = 0;
         avio_skip(pb, 20L);
@@ -58,7 +58,7 @@ public partial class FmtBase
 
     public int voc_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        voc_dec_context voc = (voc_dec_context)s.priv_data;
+        voc_dec_context voc = As<voc_dec_context>(s.priv_data);
         AVStream st = null;
         FFStream sti = null;
         int index = 0;

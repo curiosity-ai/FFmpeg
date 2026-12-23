@@ -8,12 +8,9 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_mmf : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVFMT_FLAG_BITEXACT = 1024;
     public const int AVFMT_GENERIC_INDEX = 256;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int FF_COMPLIANCE_EXPERIMENTAL = -2;
     public const int MAX_SIZE = 4096;
 
@@ -55,7 +52,7 @@ public partial class Fmt_mmf : FmtBase
 
     public int mmf_write_header(AVFormatContext s)
     {
-        MMFContext mmf = (MMFContext)s.priv_data;
+        MMFContext mmf = As<MMFContext>(s.priv_data);
         AVIOContext pb = s.pb;
         long pos = 0;
         int rate = 0;
@@ -130,7 +127,7 @@ public partial class Fmt_mmf : FmtBase
     public int mmf_write_trailer(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        MMFContext mmf = (MMFContext)s.priv_data;
+        MMFContext mmf = As<MMFContext>(s.priv_data);
         long pos = 0;
         long size = 0;
         int gatetime = 0;
@@ -175,7 +172,7 @@ public partial class Fmt_mmf : FmtBase
     /// <summary>mmf input</summary>
     public int mmf_read_header(AVFormatContext s)
     {
-        MMFContext mmf = (MMFContext)s.priv_data;
+        MMFContext mmf = As<MMFContext>(s.priv_data);
         uint tag = 0;
         AVIOContext pb = s.pb;
         AVStream st = null;
@@ -261,7 +258,7 @@ public partial class Fmt_mmf : FmtBase
 
     public int mmf_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        MMFContext mmf = (MMFContext)s.priv_data;
+        MMFContext mmf = As<MMFContext>(s.priv_data);
         long left = 0;
         long size = 0;
         int ret = 0;

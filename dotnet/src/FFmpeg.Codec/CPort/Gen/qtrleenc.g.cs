@@ -26,7 +26,7 @@ public partial class QtrleEnc : Dsp
 
     public int qtrle_encode_end(AVCodecContext avctx)
     {
-        QtrleEncContext s = (QtrleEncContext)avctx.priv_data;
+        QtrleEncContext s = As<QtrleEncContext>(avctx.priv_data);
         av_frame_free(ref s.previous_frame);
         return 0;
     }
@@ -48,7 +48,7 @@ public partial class QtrleEnc : Dsp
 
     public int qtrle_encode_init(AVCodecContext avctx)
     {
-        QtrleEncContext s = (QtrleEncContext)avctx.priv_data;
+        QtrleEncContext s = As<QtrleEncContext>(avctx.priv_data);
         if (av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx) < 0)
         {
             return -EINVAL;
@@ -335,7 +335,7 @@ public partial class QtrleEnc : Dsp
 
     public int qtrle_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame pict, ref int got_packet)
     {
-        QtrleEncContext s = (QtrleEncContext)avctx.priv_data;
+        QtrleEncContext s = As<QtrleEncContext>(avctx.priv_data);
         int ret = 0;
         if ((ret = ff_alloc_packet(avctx, pkt, s.max_buf_size)) < 0)
         {

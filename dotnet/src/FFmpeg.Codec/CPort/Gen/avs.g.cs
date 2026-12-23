@@ -29,7 +29,7 @@ public partial class Avs : Dsp
         PU8 buf = avpkt.data;
         PU8 buf_end = avpkt.data + avpkt.size;
         int buf_size = avpkt.size;
-        AvsContext avs = (AvsContext)avctx.priv_data;
+        AvsContext avs = As<AvsContext>(avctx.priv_data);
         AVFrame p = avs.frame;
         PU8 table = default;
         PU8 vect = default;
@@ -166,7 +166,7 @@ public partial class Avs : Dsp
 
     public int avs_decode_init(AVCodecContext avctx)
     {
-        AvsContext s = (AvsContext)avctx.priv_data;
+        AvsContext s = As<AvsContext>(avctx.priv_data);
         s.frame = av_frame_alloc();
         if (s.frame == null)
         {
@@ -178,7 +178,7 @@ public partial class Avs : Dsp
 
     public int avs_decode_end(AVCodecContext avctx)
     {
-        AvsContext s = (AvsContext)avctx.priv_data;
+        AvsContext s = As<AvsContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

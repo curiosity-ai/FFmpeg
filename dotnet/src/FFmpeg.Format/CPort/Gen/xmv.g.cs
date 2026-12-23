@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_xmv : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_PKT_FLAG_KEY = 1;
     public const int FF_INFMT_FLAG_INIT_CLEANUP = 1;
@@ -41,7 +39,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_read_close(AVFormatContext s)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         xmv.audio = default;
         return 0;
     }
@@ -101,7 +99,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_read_header(AVFormatContext s)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint file_version = 0;
         uint this_packet_size = 0;
@@ -186,7 +184,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_process_packet_header(AVFormatContext s)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         PU8 data = xmv_process_packet_header_data;
@@ -313,7 +311,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_fetch_new_packet(AVFormatContext s)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int result = 0;
         if (xmv.next_packet_size == 0u)
@@ -345,7 +343,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_fetch_audio_packet(AVFormatContext s, AVPacket pkt, uint stream)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         XMVAudioPacket audio = xmv.audio[(int)stream];
         uint data_size = 0;
@@ -380,7 +378,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_fetch_video_packet(AVFormatContext s, AVPacket pkt)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         XMVVideoPacket video = xmv.video;
         int result = 0;
@@ -432,7 +430,7 @@ public partial class Fmt_xmv : FmtBase
 
     public int xmv_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        XMVDemuxContext xmv = (XMVDemuxContext)s.priv_data;
+        XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
         int result = 0;
         if (xmv.video.current_frame == xmv.video.frame_count)
         {

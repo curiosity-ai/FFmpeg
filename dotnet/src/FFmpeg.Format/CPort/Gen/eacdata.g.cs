@@ -30,7 +30,7 @@ public partial class Fmt_eacdata : FmtBase
 
     public int cdata_read_header(AVFormatContext s)
     {
-        CdataDemuxContext cdata = (CdataDemuxContext)s.priv_data;
+        CdataDemuxContext cdata = As<CdataDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint sample_rate = 0;
         uint header = 0;
@@ -82,7 +82,7 @@ public partial class Fmt_eacdata : FmtBase
 
     public int cdata_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        CdataDemuxContext cdata = (CdataDemuxContext)s.priv_data;
+        CdataDemuxContext cdata = As<CdataDemuxContext>(s.priv_data);
         int packet_size = (int)(76u * cdata.channels);
         int ret = av_get_packet(s.pb, pkt, packet_size);
         if (ret < 0)

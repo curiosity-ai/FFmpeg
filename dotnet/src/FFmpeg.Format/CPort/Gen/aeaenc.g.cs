@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_aeaenc : FmtBase
 {
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AV_CODEC_ID_ATRAC1 = 86062;
 
     public int aea_write_header(AVFormatContext s)

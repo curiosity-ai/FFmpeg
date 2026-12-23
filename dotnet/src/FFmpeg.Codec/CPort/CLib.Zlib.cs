@@ -90,7 +90,8 @@ internal sealed class Inflater
         if (o > 0)
         {
             _adler = Adler32.Update(_adler, dst[..o]);
-            if (_s == S.Check) Loop(src, default, ref i, ref o); // the checksum may be complete already
+            int none = 0;
+            if (_s == S.Check) Loop(src, default, ref i, ref none); // the checksum may be complete already
             Remember(dst[..o]);
         }
         z.next_in.O += i; z.avail_in -= (uint)i; z.total_in += (uint)i;

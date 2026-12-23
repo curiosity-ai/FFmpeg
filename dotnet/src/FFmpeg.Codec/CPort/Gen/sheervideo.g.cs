@@ -101,7 +101,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ca4i(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -297,7 +297,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ca4p(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -396,7 +396,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ybr10i(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -441,7 +441,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ybr10(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -525,7 +525,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_yry10i(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -574,7 +574,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_yry10(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -667,7 +667,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ca2i(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -727,7 +727,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ca2p(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_y = default;
         PU16 dst_u = default;
         PU16 dst_v = default;
@@ -844,7 +844,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_c82i(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -904,7 +904,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_c82p(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -1021,7 +1021,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ybyr(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -1114,7 +1114,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_byryi(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -1198,7 +1198,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_byry(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -1291,7 +1291,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ybri(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -1367,7 +1367,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_ybr(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_y = default;
         PU8 dst_u = default;
         PU8 dst_v = default;
@@ -1451,7 +1451,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_aybri(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_a = default;
         PU8 dst_y = default;
         PU8 dst_u = default;
@@ -1540,7 +1540,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_aybr(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst_a = default;
         PU8 dst_y = default;
         PU8 dst_u = default;
@@ -1639,7 +1639,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_argxi(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_r = default;
         PU16 dst_g = default;
         PU16 dst_b = default;
@@ -1691,7 +1691,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_argx(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_r = default;
         PU16 dst_g = default;
         PU16 dst_b = default;
@@ -1790,7 +1790,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_rgbxi(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_r = default;
         PU16 dst_g = default;
         PU16 dst_b = default;
@@ -1835,7 +1835,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_rgbx(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU16 dst_r = default;
         PU16 dst_g = default;
         PU16 dst_b = default;
@@ -1919,7 +1919,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_argbi(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst = default;
         int x = 0;
         int y = 0;
@@ -1996,7 +1996,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_argb(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst = default;
         int x = 0;
         int y = 0;
@@ -2083,7 +2083,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_rgbi(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst = default;
         int x = 0;
         int y = 0;
@@ -2151,7 +2151,7 @@ public partial class SheerVideo : Dsp
 
     public void decode_rgb(AVCodecContext avctx, AVFrame p, BitstreamContextBE gb)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         PU8 dst = default;
         int x = 0;
         int y = 0;
@@ -2261,7 +2261,7 @@ public partial class SheerVideo : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket avpkt)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         SPtr<SheerTable> table = default;
         BitstreamContextBE gb = decode_frame_gb;
         uint format = 0;
@@ -2556,7 +2556,7 @@ public partial class SheerVideo : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        SheerVideoContext s = (SheerVideoContext)avctx.priv_data;
+        SheerVideoContext s = As<SheerVideoContext>(avctx.priv_data);
         ff_vlc_free(s.vlc[0]);
         ff_vlc_free(s.vlc[1]);
         return 0;

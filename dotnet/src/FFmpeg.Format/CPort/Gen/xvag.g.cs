@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_xvag : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVSTREAM_PARSE_FULL_RAW = 5;
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;

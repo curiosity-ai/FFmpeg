@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_mvi : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -20,7 +19,7 @@ public partial class Fmt_mvi : FmtBase
 
     public int read_header(AVFormatContext s)
     {
-        MviDemuxContext mvi = (MviDemuxContext)s.priv_data;
+        MviDemuxContext mvi = As<MviDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream ast = null;
         AVStream vst = null;
@@ -102,7 +101,7 @@ public partial class Fmt_mvi : FmtBase
     {
         int ret = 0;
         int count = 0;
-        MviDemuxContext mvi = (MviDemuxContext)s.priv_data;
+        MviDemuxContext mvi = As<MviDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         if (mvi.video_frame_size == 0)
         {

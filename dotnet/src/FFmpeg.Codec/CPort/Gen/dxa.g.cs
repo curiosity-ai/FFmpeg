@@ -242,7 +242,7 @@ public partial class Dxa : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        DxaDecContext c = (DxaDecContext)avctx.priv_data;
+        DxaDecContext c = As<DxaDecContext>(avctx.priv_data);
         PU8 outptr = default;
         PU8 srcptr = default;
         PU8 tmpptr = default;
@@ -373,7 +373,7 @@ public partial class Dxa : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        DxaDecContext c = (DxaDecContext)avctx.priv_data;
+        DxaDecContext c = As<DxaDecContext>(avctx.priv_data);
         if (avctx.width % 4 != 0 || avctx.height % 4 != 0)
         {
             return AVERROR_INVALIDDATA;
@@ -395,7 +395,7 @@ public partial class Dxa : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        DxaDecContext c = (DxaDecContext)avctx.priv_data;
+        DxaDecContext c = As<DxaDecContext>(avctx.priv_data);
         c.decomp_buf = default;
         av_frame_free(ref c.prev);
         return 0;

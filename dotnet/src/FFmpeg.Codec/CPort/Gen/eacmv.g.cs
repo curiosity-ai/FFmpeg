@@ -23,7 +23,7 @@ public partial class EaCmv : Dsp
 
     public int cmv_decode_init(AVCodecContext avctx)
     {
-        CmvContext s = (CmvContext)avctx.priv_data;
+        CmvContext s = As<CmvContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         s.last_frame = av_frame_alloc();
@@ -170,7 +170,7 @@ public partial class EaCmv : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        CmvContext s = (CmvContext)avctx.priv_data;
+        CmvContext s = As<CmvContext>(avctx.priv_data);
         PU8 buf_end = buf + buf_size;
         int ret = 0;
         if (buf_end - buf < EA_PREAMBLE_SIZE)
@@ -232,7 +232,7 @@ public partial class EaCmv : Dsp
 
     public int cmv_decode_end(AVCodecContext avctx)
     {
-        CmvContext s = (CmvContext)avctx.priv_data;
+        CmvContext s = As<CmvContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
         av_frame_free(ref s.last2_frame);
         return 0;

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_hnm : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_NOBINSEARCH = 8192;
     public const int AVFMT_NOGENSEARCH = 16384;
     public const int AVFMT_NO_BYTE_SEEK = 32768;
@@ -39,7 +37,7 @@ public partial class Fmt_hnm : FmtBase
 
     public int hnm_read_header(AVFormatContext s)
     {
-        Hnm4DemuxContext hnm = (Hnm4DemuxContext)s.priv_data;
+        Hnm4DemuxContext hnm = As<Hnm4DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint width = 0;
         uint height = 0;
@@ -86,7 +84,7 @@ public partial class Fmt_hnm : FmtBase
 
     public int hnm_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        Hnm4DemuxContext hnm = (Hnm4DemuxContext)s.priv_data;
+        Hnm4DemuxContext hnm = As<Hnm4DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         uint superchunk_size = 0;

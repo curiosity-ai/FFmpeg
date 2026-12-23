@@ -148,7 +148,7 @@ public partial class Fmt_moflex : FmtBase
 
     public int moflex_read_sync(AVFormatContext s)
     {
-        MOFLEXDemuxContext m = (MOFLEXDemuxContext)s.priv_data;
+        MOFLEXDemuxContext m = As<MOFLEXDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         if (avio_rb16(pb) != 19506u)
         {
@@ -285,7 +285,7 @@ public partial class Fmt_moflex : FmtBase
 
     public int moflex_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        MOFLEXDemuxContext m = (MOFLEXDemuxContext)s.priv_data;
+        MOFLEXDemuxContext m = As<MOFLEXDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         BitReader br = m.br;
         int ret = 0;
@@ -355,7 +355,7 @@ public partial class Fmt_moflex : FmtBase
                 {
                     return AVERROR_INVALIDDATA;
                 }
-                packet = (AVPacket)s.streams[stream_index].priv_data;
+                packet = As<AVPacket>(s.streams[stream_index].priv_data);
                 if (packet == null)
                 {
                     avio_skip(pb, pkt_size);
@@ -401,7 +401,7 @@ public partial class Fmt_moflex : FmtBase
 
     public int moflex_read_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
-        MOFLEXDemuxContext m = (MOFLEXDemuxContext)s.priv_data;
+        MOFLEXDemuxContext m = As<MOFLEXDemuxContext>(s.priv_data);
         m.in_block = 0;
         return -1;
     }

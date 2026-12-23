@@ -154,7 +154,7 @@ public partial class FlashSv2Enc : Dsp
 
     public int flashsv2_encode_init(AVCodecContext avctx)
     {
-        FlashSV2Context s = (FlashSV2Context)avctx.priv_data;
+        FlashSV2Context s = As<FlashSV2Context>(avctx.priv_data);
         int ret = 0;
         s.avctx = avctx;
         s.comp = avctx.compression_level;
@@ -765,7 +765,7 @@ public partial class FlashSv2Enc : Dsp
 
     public int flashsv2_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame p, ref int got_packet)
     {
-        FlashSV2Context s = (FlashSV2Context)avctx.priv_data;
+        FlashSV2Context s = As<FlashSV2Context>(avctx.priv_data);
         int res = 0;
         int keyframe = 0;
         if ((res = ff_alloc_packet(avctx, pkt, s.frame_size + 16384)) < 0)
@@ -818,7 +818,7 @@ public partial class FlashSv2Enc : Dsp
 
     public int flashsv2_encode_end(AVCodecContext avctx)
     {
-        FlashSV2Context s = (FlashSV2Context)avctx.priv_data;
+        FlashSV2Context s = As<FlashSV2Context>(avctx.priv_data);
         cleanup(s);
         return 0;
     }

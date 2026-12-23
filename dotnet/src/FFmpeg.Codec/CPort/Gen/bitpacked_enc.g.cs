@@ -56,7 +56,7 @@ public partial class BitPackedEnc : Dsp
 
     public int encode_init(AVCodecContext avctx)
     {
-        BitpackedContext s = (BitpackedContext)avctx.priv_data;
+        BitpackedContext s = As<BitpackedContext>(avctx.priv_data);
         AVPixFmtDescriptor desc = av_pix_fmt_desc_get(avctx.pix_fmt);
         if ((avctx.width & 1) != 0)
         {
@@ -84,7 +84,7 @@ public partial class BitPackedEnc : Dsp
 
     public int encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
-        BitpackedContext s = (BitpackedContext)avctx.priv_data;
+        BitpackedContext s = As<BitpackedContext>(avctx.priv_data);
         int ret = 0;
         ret = s.encode(avctx, pkt, frame);
         if (ret != 0)

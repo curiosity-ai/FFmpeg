@@ -12,7 +12,6 @@ public partial class Fmt_alp : FmtBase
     public const int ALP_TYPE_AUTO = 0;
     public const int ALP_TYPE_PCM = 2;
     public const int ALP_TYPE_TUN = 1;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AV_CODEC_ID_ADPCM_IMA_ALP = 69678;
     public const int AV_SAMPLE_FMT_S16 = 1;
@@ -41,7 +40,7 @@ public partial class Fmt_alp : FmtBase
     {
         int ret = 0;
         AVStream st = null;
-        ALPHeader hdr = (ALPHeader)s.priv_data;
+        ALPHeader hdr = As<ALPHeader>(s.priv_data);
         AVCodecParameters par = null;
         if ((hdr.magic = avio_rl32(s.pb)) != 542133313u)
         {
@@ -125,7 +124,7 @@ public partial class Fmt_alp : FmtBase
 
     public int alp_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
-        ALPHeader hdr = (ALPHeader)s.priv_data;
+        ALPHeader hdr = As<ALPHeader>(s.priv_data);
         if (pts != 0L)
         {
             return -EINVAL;
@@ -139,7 +138,7 @@ public partial class Fmt_alp : FmtBase
 
     public int alp_write_init(AVFormatContext s)
     {
-        ALPMuxContext alp = (ALPMuxContext)s.priv_data;
+        ALPMuxContext alp = As<ALPMuxContext>(s.priv_data);
         AVCodecParameters par = null;
         if ((uint)alp.type == (uint)ALP_TYPE_AUTO)
         {
@@ -178,7 +177,7 @@ public partial class Fmt_alp : FmtBase
 
     public int alp_write_header(AVFormatContext s)
     {
-        ALPMuxContext alp = (ALPMuxContext)s.priv_data;
+        ALPMuxContext alp = As<ALPMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         avio_wl32(s.pb, 542133313u);
         avio_wl32(s.pb, (uint)((uint)alp.type == (uint)ALP_TYPE_PCM ? 12 : 8));

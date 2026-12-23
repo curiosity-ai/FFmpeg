@@ -55,7 +55,7 @@ public partial class CamStudio : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        CamStudioContext c = (CamStudioContext)avctx.priv_data;
+        CamStudioContext c = As<CamStudioContext>(avctx.priv_data);
         int ret = 0;
         int bpp = avctx.bits_per_coded_sample / 8;
         int bugdelta = (avctx.width * bpp + 4 - 1 & ~3) * avctx.height - (avctx.width & ~3) * bpp * avctx.height;
@@ -127,7 +127,7 @@ public partial class CamStudio : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        CamStudioContext c = (CamStudioContext)avctx.priv_data;
+        CamStudioContext c = As<CamStudioContext>(avctx.priv_data);
         int stride = 0;
         switch (avctx.bits_per_coded_sample)
         {
@@ -163,7 +163,7 @@ public partial class CamStudio : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        CamStudioContext c = (CamStudioContext)avctx.priv_data;
+        CamStudioContext c = As<CamStudioContext>(avctx.priv_data);
         c.decomp_buf = default;
         av_frame_free(ref c.pic);
         return 0;

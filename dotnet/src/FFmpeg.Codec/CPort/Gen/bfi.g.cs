@@ -20,7 +20,7 @@ public partial class Bfi : Dsp
 
     public int bfi_decode_init(AVCodecContext avctx)
     {
-        BFIContext bfi = (BFIContext)avctx.priv_data;
+        BFIContext bfi = As<BFIContext>(avctx.priv_data);
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         bfi.dst = PU8.Alloc((int)(ulong)(avctx.width * avctx.height));
         if (bfi.dst.IsNull)
@@ -46,7 +46,7 @@ public partial class Bfi : Dsp
     {
         GetByteContext g = bfi_decode_frame_g;
         int buf_size = avpkt.size;
-        BFIContext bfi = (BFIContext)avctx.priv_data;
+        BFIContext bfi = As<BFIContext>(avctx.priv_data);
         PU8 dst = bfi.dst;
         PU8 src = default;
         PU8 dst_offset = default;
@@ -182,7 +182,7 @@ public partial class Bfi : Dsp
 
     public int bfi_decode_close(AVCodecContext avctx)
     {
-        BFIContext bfi = (BFIContext)avctx.priv_data;
+        BFIContext bfi = As<BFIContext>(avctx.priv_data);
         bfi.dst = default;
         return 0;
     }

@@ -8,9 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_jvdec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSEEK_FLAG_BYTE = 2;
     public const int AVSEEK_FLAG_FRAME = 8;
@@ -37,7 +34,7 @@ public partial class Fmt_jvdec : FmtBase
 
     public int read_close(AVFormatContext s)
     {
-        JVDemuxContext jv = (JVDemuxContext)s.priv_data;
+        JVDemuxContext jv = As<JVDemuxContext>(s.priv_data);
         jv.frames = default;
         return 0;
     }
@@ -63,7 +60,7 @@ public partial class Fmt_jvdec : FmtBase
 
     public int read_header(AVFormatContext s)
     {
-        JVDemuxContext jv = (JVDemuxContext)s.priv_data;
+        JVDemuxContext jv = As<JVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream vst = null;
         AVStream ast = null;
@@ -139,7 +136,7 @@ public partial class Fmt_jvdec : FmtBase
 
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
-        JVDemuxContext jv = (JVDemuxContext)s.priv_data;
+        JVDemuxContext jv = As<JVDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream ast = s.streams.V;
         FFStream asti = ffstream(ast);
@@ -211,7 +208,7 @@ public partial class Fmt_jvdec : FmtBase
 
     public int read_seek(AVFormatContext s, int stream_index, long ts, int flags)
     {
-        JVDemuxContext jv = (JVDemuxContext)s.priv_data;
+        JVDemuxContext jv = As<JVDemuxContext>(s.priv_data);
         AVStream ast = s.streams.V;
         FFStream asti = ffstream(ast);
         int i = 0;

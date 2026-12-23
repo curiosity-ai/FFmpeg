@@ -587,14 +587,6 @@ public partial class FmtBase
         new AVMetadataConv(),
     ]);
 
-    public static readonly SPtr<AVCodecTag> ff_riff_codec_tags_list = SPtr<AVCodecTag>.Of([
-        ff_codec_bmp_tags.Obj, ff_codec_wav_tags.Obj, null,
-    ]);
-
-    public static readonly SPtr<AVCodecTag> ff_wav_codec_tags_list = SPtr<AVCodecTag>.Of([
-        ff_codec_wav_tags.Obj, null,
-    ]);
-
     public static readonly SPtr<AVCodecTag> ff_codec_bmp_tags_unofficial = SPtr<AVCodecTag>.Of([
         new AVCodecTag { id = AV_CODEC_ID_HEVC, tag = 1129727304u },
         new AVCodecTag { id = AV_CODEC_ID_HEVC, tag = 892744264u },
@@ -619,4 +611,12 @@ public partial class FmtBase
         public void CopyFrom(AVCodecGuid o) { id = o.id; guid.CopyFrom(o.guid); }
         public void Clear() { id = 0; guid.Clear(16); }
     }
+
+    public static readonly SPtr<AVCodecTag> ff_riff_codec_tags_list = SPtr<AVCodecTag>.Of([
+        ff_codec_bmp_tags.Obj, ff_codec_wav_tags.Obj, null,
+    ]);
+
+    public static readonly SPtr<AVCodecTag> ff_wav_codec_tags_list = SPtr<AVCodecTag>.Of([
+        ff_codec_wav_tags.Obj, null,
+    ]);
 }

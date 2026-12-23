@@ -54,7 +54,7 @@ public partial class DsicinVideo : Dsp
 
     public int cinvideo_decode_init(AVCodecContext avctx)
     {
-        CinVideoContext cin = (CinVideoContext)avctx.priv_data;
+        CinVideoContext cin = As<CinVideoContext>(avctx.priv_data);
         cin.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         cin.frame = av_frame_alloc();
@@ -207,7 +207,7 @@ public partial class DsicinVideo : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        CinVideoContext cin = (CinVideoContext)avctx.priv_data;
+        CinVideoContext cin = As<CinVideoContext>(avctx.priv_data);
         int i = 0;
         int y = 0;
         int palette_type = 0;
@@ -329,7 +329,7 @@ public partial class DsicinVideo : Dsp
 
     public int cinvideo_decode_end(AVCodecContext avctx)
     {
-        CinVideoContext cin = (CinVideoContext)avctx.priv_data;
+        CinVideoContext cin = As<CinVideoContext>(avctx.priv_data);
         av_frame_free(ref cin.frame);
         destroy_buffers(cin);
         return 0;

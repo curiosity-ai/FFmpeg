@@ -36,7 +36,7 @@ public partial class Fmt_brstm : FmtBase
 
     public int read_close(AVFormatContext s)
     {
-        BRSTMDemuxContext b = (BRSTMDemuxContext)s.priv_data;
+        BRSTMDemuxContext b = As<BRSTMDemuxContext>(s.priv_data);
         b.adpc = default;
         return 0;
     }
@@ -69,15 +69,15 @@ public partial class Fmt_brstm : FmtBase
 
     public int sort_offsets(object a, object b)
     {
-        BRSTMCoeffOffset s1 = (BRSTMCoeffOffset)a;
-        BRSTMCoeffOffset s2 = (BRSTMCoeffOffset)b;
+        BRSTMCoeffOffset s1 = As<BRSTMCoeffOffset>(a);
+        BRSTMCoeffOffset s2 = As<BRSTMCoeffOffset>(b);
         return (s1.offset > s2.offset ? 1 : 0) - (s1.offset < s2.offset ? 1 : 0);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public uint read16(AVFormatContext s)
     {
-        BRSTMDemuxContext b = (BRSTMDemuxContext)s.priv_data;
+        BRSTMDemuxContext b = As<BRSTMDemuxContext>(s.priv_data);
         if (b.little_endian != 0)
         {
             return avio_rl16(s.pb);
@@ -91,7 +91,7 @@ public partial class Fmt_brstm : FmtBase
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public uint read32(AVFormatContext s)
     {
-        BRSTMDemuxContext b = (BRSTMDemuxContext)s.priv_data;
+        BRSTMDemuxContext b = As<BRSTMDemuxContext>(s.priv_data);
         if (b.little_endian != 0)
         {
             return avio_rl32(s.pb);
@@ -126,7 +126,7 @@ public partial class Fmt_brstm : FmtBase
         ushort flag = 0;
         int ch = 0;
         int i2 = 0;
-        b = (BRSTMDemuxContext)s.priv_data;
+        b = As<BRSTMDemuxContext>(s.priv_data);
         start = 0u;
         loop = 0;
         bfstm = (strcmp("bfstm", s.iformat.name) == 0 ? 1 : 0);
@@ -426,7 +426,7 @@ public partial class Fmt_brstm : FmtBase
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
         AVCodecParameters par = s.streams.V.codecpar;
-        BRSTMDemuxContext b = (BRSTMDemuxContext)s.priv_data;
+        BRSTMDemuxContext b = As<BRSTMDemuxContext>(s.priv_data);
         uint samples = 0;
         uint size = 0;
         uint skip = 0u;
@@ -519,7 +519,7 @@ public partial class Fmt_brstm : FmtBase
     public int read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
         AVStream st = s.streams[stream_index];
-        BRSTMDemuxContext b = (BRSTMDemuxContext)s.priv_data;
+        BRSTMDemuxContext b = As<BRSTMDemuxContext>(s.priv_data);
         long ret = 0L;
         if (timestamp < 0L)
         {

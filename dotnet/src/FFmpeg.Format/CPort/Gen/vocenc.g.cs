@@ -34,7 +34,7 @@ public partial class Fmt_vocenc : FmtBase
 
     public int voc_write_packet(AVFormatContext s, AVPacket pkt)
     {
-        voc_enc_context voc = (voc_enc_context)s.priv_data;
+        voc_enc_context voc = As<voc_enc_context>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         AVIOContext pb = s.pb;
         if (voc.param_written == 0)

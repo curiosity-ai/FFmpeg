@@ -114,6 +114,7 @@ internal static partial class Registration
         CMuxer.Add(Fmt_segafilmenc.ff_segafilm_muxer);
         CDemuxer.Add(Fmt_serdec.ff_ser_demuxer);
         CDemuxer.Add(Fmt_sga.ff_sga_demuxer);
+        CDemuxer.Add(Fmt_sierravmd.ff_vmd_demuxer);
         CDemuxer.Add(Fmt_siff.ff_siff_demuxer);
         CDemuxer.Add(Fmt_smacker.ff_smacker_demuxer);
         CDemuxer.Add(Fmt_smjpegdec.ff_smjpeg_demuxer);

@@ -445,7 +445,7 @@ public partial class Cinepak : Dsp
 
     public int cinepak_decode_init(AVCodecContext avctx)
     {
-        CinepakContext s = (CinepakContext)avctx.priv_data;
+        CinepakContext s = As<CinepakContext>(avctx.priv_data);
         s.avctx = avctx;
         s.width = avctx.width + 3 & ~3;
         s.height = avctx.height + 3 & ~3;
@@ -474,7 +474,7 @@ public partial class Cinepak : Dsp
         PU8 buf = avpkt.data;
         int ret = 0;
         int buf_size = avpkt.size;
-        CinepakContext s = (CinepakContext)avctx.priv_data;
+        CinepakContext s = As<CinepakContext>(avctx.priv_data);
         int num_strips = 0;
         s.data = buf;
         s.size = buf_size;
@@ -518,7 +518,7 @@ public partial class Cinepak : Dsp
 
     public int cinepak_decode_end(AVCodecContext avctx)
     {
-        CinepakContext s = (CinepakContext)avctx.priv_data;
+        CinepakContext s = As<CinepakContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_imx : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
@@ -89,7 +87,7 @@ public partial class Fmt_imx : FmtBase
         uint b = 0;
         PU8 pal = default;
         pb = s.pb;
-        imx = (SimbiosisIMXDemuxContext)s.priv_data;
+        imx = As<SimbiosisIMXDemuxContext>(s.priv_data);
         pos = avio_tell(pb);
         idx = -1;
     retry_:

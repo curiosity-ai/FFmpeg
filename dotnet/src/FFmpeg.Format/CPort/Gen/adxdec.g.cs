@@ -33,7 +33,7 @@ public partial class Fmt_adxdec : FmtBase
 
     public int adx_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        ADXDemuxerContext c = (ADXDemuxerContext)s.priv_data;
+        ADXDemuxerContext c = As<ADXDemuxerContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         int ret = 0;
         int size = 0;
@@ -72,8 +72,9 @@ public partial class Fmt_adxdec : FmtBase
         return 0;
     }
 
-    public sealed class ADXDemuxerContext : ICStruct<ADXDemuxerContext>
+    public sealed class ADXDemuxerContext : ICStruct<ADXDemuxerContext>, IFirst
     {
+        public object First => rawctx;
         public FFRawDemuxerContext rawctx = new();
         public int header_size;
         public void CopyFrom(ADXDemuxerContext o) { rawctx.CopyFrom(o.rawctx); header_size = o.header_size; }
@@ -90,7 +91,7 @@ public partial class Fmt_adxdec : FmtBase
 
     public int adx_read_header(AVFormatContext s)
     {
-        ADXDemuxerContext c = (ADXDemuxerContext)s.priv_data;
+        ADXDemuxerContext c = As<ADXDemuxerContext>(s.priv_data);
         AVCodecParameters par = null;
         FFStream sti = null;
         int ret = 0;

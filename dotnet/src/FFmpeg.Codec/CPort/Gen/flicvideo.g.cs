@@ -64,7 +64,7 @@ public partial class Flic : Dsp
 
     public int flic_decode_init(AVCodecContext avctx)
     {
-        FlicDecodeContext s = (FlicDecodeContext)avctx.priv_data;
+        FlicDecodeContext s = As<FlicDecodeContext>(avctx.priv_data);
         PU8 fli_header = avctx.extradata;
         int depth = 0;
         if (avctx.extradata_size != 0 && avctx.extradata_size != 12 && avctx.extradata_size != 128 && avctx.extradata_size != 256 && avctx.extradata_size != 904 && avctx.extradata_size != 1024)
@@ -151,7 +151,7 @@ public partial class Flic : Dsp
 
     public int flic_decode_frame_1BPP(AVCodecContext avctx, AVFrame rframe, ref int got_frame, PU8 buf, int buf_size)
     {
-        FlicDecodeContext s = (FlicDecodeContext)avctx.priv_data;
+        FlicDecodeContext s = As<FlicDecodeContext>(avctx.priv_data);
         GetByteContext g2 = flic_decode_frame_1BPP_g2;
         long pixel_ptr = 0;
         uint frame_size = 0;
@@ -385,7 +385,7 @@ public partial class Flic : Dsp
 
     public int flic_decode_frame_8BPP(AVCodecContext avctx, AVFrame rframe, ref int got_frame, PU8 buf, int buf_size)
     {
-        FlicDecodeContext s = (FlicDecodeContext)avctx.priv_data;
+        FlicDecodeContext s = As<FlicDecodeContext>(avctx.priv_data);
         GetByteContext g2 = flic_decode_frame_8BPP_g2;
         long pixel_ptr = 0;
         int palette_ptr = 0;
@@ -827,7 +827,7 @@ public partial class Flic : Dsp
     {
         // Note, the only difference between the 15Bpp and 16Bpp
         // Format is the pixel format, the packets are processed the same.
-        FlicDecodeContext s = (FlicDecodeContext)avctx.priv_data;
+        FlicDecodeContext s = As<FlicDecodeContext>(avctx.priv_data);
         GetByteContext g2 = flic_decode_frame_15_16BPP_g2;
         long pixel_ptr = 0;
         byte palette_idx1 = 0;
@@ -1180,7 +1180,7 @@ public partial class Flic : Dsp
 
     public int flic_decode_frame_24BPP(AVCodecContext avctx, AVFrame rframe, ref int got_frame, PU8 buf, int buf_size)
     {
-        FlicDecodeContext s = (FlicDecodeContext)avctx.priv_data;
+        FlicDecodeContext s = As<FlicDecodeContext>(avctx.priv_data);
         GetByteContext g2 = flic_decode_frame_24BPP_g2;
         long pixel_ptr = 0;
         byte palette_idx1 = 0;
@@ -1551,7 +1551,7 @@ public partial class Flic : Dsp
 
     public int flic_decode_end(AVCodecContext avctx)
     {
-        FlicDecodeContext s = (FlicDecodeContext)avctx.priv_data;
+        FlicDecodeContext s = As<FlicDecodeContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

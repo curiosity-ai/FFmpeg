@@ -27,7 +27,7 @@ public partial class CljrEnc : Dsp
 
     public int encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame p, ref int got_packet)
     {
-        CLJRContext a = (CLJRContext)avctx.priv_data;
+        CLJRContext a = As<CLJRContext>(avctx.priv_data);
         PutBitContext pb = encode_frame_pb;
         int x = 0;
         int y = 0;

@@ -191,7 +191,7 @@ public partial class Roq : Dsp
 
     public int roq_decode_init(AVCodecContext avctx)
     {
-        RoqContext s = (RoqContext)avctx.priv_data;
+        RoqContext s = As<RoqContext>(avctx.priv_data);
         s.logctx = avctx;
         if (avctx.width % 16 != 0 || avctx.height % 16 != 0)
         {
@@ -214,7 +214,7 @@ public partial class Roq : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        RoqContext s = (RoqContext)avctx.priv_data;
+        RoqContext s = As<RoqContext>(avctx.priv_data);
         int copy = (s.current_frame.data.V.IsNull && !s.last_frame.data.V.IsNull ? 1 : 0);
         GetByteContext gb = roq_decode_frame_gb;
         int ret = 0;
@@ -248,7 +248,7 @@ public partial class Roq : Dsp
 
     public int roq_decode_end(AVCodecContext avctx)
     {
-        RoqContext s = (RoqContext)avctx.priv_data;
+        RoqContext s = As<RoqContext>(avctx.priv_data);
         av_frame_free(ref s.current_frame);
         av_frame_free(ref s.last_frame);
         return 0;

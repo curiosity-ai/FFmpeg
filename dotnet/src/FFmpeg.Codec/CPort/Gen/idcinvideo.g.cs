@@ -105,7 +105,7 @@ public partial class Idcin : Dsp
 
     public int idcin_decode_init(AVCodecContext avctx)
     {
-        IdcinContext s = (IdcinContext)avctx.priv_data;
+        IdcinContext s = As<IdcinContext>(avctx.priv_data);
         int i = 0;
         int j = 0;
         int histogram_index = 0;
@@ -173,7 +173,7 @@ public partial class Idcin : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        IdcinContext s = (IdcinContext)avctx.priv_data;
+        IdcinContext s = As<IdcinContext>(avctx.priv_data);
         int ret = 0;
         s.buf = buf;
         s.size = buf_size;

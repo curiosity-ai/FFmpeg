@@ -95,10 +95,25 @@ public struct AVRational
     public static implicit operator AVRational(Rational r) => new(r.Num, r.Den);
 }
 
+/// <summary>A structure whose first member is a structure: C code may cast a pointer to it to a pointer to that member.</summary>
+public interface IFirst { object First { get; } }
+
 /// <summary>Base class of all translated modules: the C, libavutil and libavcodec functions they call, under their C names.</summary>
 public abstract partial class CLib
 {
     internal static int AllocSize(long bytes) => bytes is >= 0 and <= 1 << 30 ? (int)bytes + 64 : throw FFmpegException.InvalidData("allocation is too large");
+
+    /// <summary>(T *)o for an untyped pointer to a structure</summary>
+    public static T As<T>(object? o) where T : class
+    {
+        for (; ; o = ((IFirst)o).First)
+        {
+            if (o is null) return null!;
+            if (o is T t) return t;
+        }
+    }
+    /// <summary>The bytes that an untyped pointer to numbers points to</summary>
+    public static PU8 Unbox(object? o) => o switch { null => default, PU8 p => p, PS8 p => p.U8(), PU16 p => p.U8(), PS16 p => p.U8(), PU32 p => p.U8(), PS32 p => p.U8(), PU64 p => p.U8(), PF32 p => p.U8(), _ => throw new InvalidCastException(o.GetType().Name) };
 
     public static T Seq<T>(object? _, T v) => v;
     public static T Seq<T>(int _, T v) => v;

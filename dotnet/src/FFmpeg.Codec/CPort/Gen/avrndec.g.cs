@@ -16,7 +16,7 @@ public partial class Avrn : Dsp
 
     public int init(AVCodecContext avctx)
     {
-        AVRnContext a = (AVRnContext)avctx.priv_data;
+        AVRnContext a = As<AVRnContext>(avctx.priv_data);
         int ret = 0;
         if ((ret = av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx)) < 0)
         {
@@ -45,7 +45,7 @@ public partial class Avrn : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame p, ref int got_frame, AVPacket avpkt)
     {
-        AVRnContext a = (AVRnContext)avctx.priv_data;
+        AVRnContext a = As<AVRnContext>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
         int y = 0;

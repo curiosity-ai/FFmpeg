@@ -22,7 +22,7 @@ public partial class Screenpresso : Dsp
 
     public int screenpresso_close(AVCodecContext avctx)
     {
-        ScreenpressoContext ctx = (ScreenpressoContext)avctx.priv_data;
+        ScreenpressoContext ctx = As<ScreenpressoContext>(avctx.priv_data);
         av_frame_free(ref ctx.current);
         ctx.inflated_buf = default;
         return 0;
@@ -39,7 +39,7 @@ public partial class Screenpresso : Dsp
 
     public int screenpresso_init(AVCodecContext avctx)
     {
-        ScreenpressoContext ctx = (ScreenpressoContext)avctx.priv_data;
+        ScreenpressoContext ctx = As<ScreenpressoContext>(avctx.priv_data);
         // These needs to be set to estimate uncompressed buffer
         int ret = av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx);
         if (ret < 0)
@@ -78,7 +78,7 @@ public partial class Screenpresso : Dsp
 
     public int screenpresso_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        ScreenpressoContext ctx = (ScreenpressoContext)avctx.priv_data;
+        ScreenpressoContext ctx = As<ScreenpressoContext>(avctx.priv_data);
         ulong length = ctx.inflated_size;
         int keyframe = 0;
         int component_size = 0;

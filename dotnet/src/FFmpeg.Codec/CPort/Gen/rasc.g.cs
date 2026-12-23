@@ -25,7 +25,7 @@ public partial class Rasc : Dsp
 
     public int count_written_area(AVCodecContext avctx, long area)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         s.packet_written_area += area;
         if (s.packet_written_area > 16L * avctx.width * avctx.height)
         {
@@ -62,7 +62,7 @@ public partial class Rasc : Dsp
 
     public void clear_plane(AVCodecContext avctx, AVFrame frame)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         PU8 dst = frame.data.V;
         if (dst.IsNull)
         {
@@ -77,7 +77,7 @@ public partial class Rasc : Dsp
 
     public void copy_plane(AVCodecContext avctx, AVFrame src, AVFrame dst)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         PU8 srcp = src.data.V;
         PU8 dstp = dst.data.V;
         for (int y = 0; y < avctx.height; y++)
@@ -90,7 +90,7 @@ public partial class Rasc : Dsp
 
     public int init_frames(AVCodecContext avctx)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         int ret = 0;
         av_frame_unref(s.frame1);
         av_frame_unref(s.frame2);
@@ -109,7 +109,7 @@ public partial class Rasc : Dsp
 
     public int decode_fint(AVCodecContext avctx, AVPacket avpkt, uint size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         uint w = 0;
         uint h = 0;
@@ -186,7 +186,7 @@ public partial class Rasc : Dsp
 
     public int decode_zlib(AVCodecContext avctx, AVPacket avpkt, uint size, uint uncompressed_size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         z_stream_s zstream = s.zstream.zstream;
         GetByteContext gb = s.gb;
         int zret = 0;
@@ -214,7 +214,7 @@ public partial class Rasc : Dsp
 
     public int decode_move(AVCodecContext avctx, AVPacket avpkt, uint size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         GetByteContext mc = decode_move_mc;
         uint pos = 0;
@@ -358,7 +358,7 @@ public partial class Rasc : Dsp
 
     public int decode_dlta(AVCodecContext avctx, AVPacket avpkt, uint size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         GetByteContext dc = decode_dlta_dc;
         uint uncompressed_size = 0;
@@ -594,7 +594,7 @@ public partial class Rasc : Dsp
 
     public int decode_kfrm(AVCodecContext avctx, AVPacket avpkt, uint size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         z_stream_s zstream = s.zstream.zstream;
         GetByteContext gb = s.gb;
         PU8 dst = default;
@@ -651,7 +651,7 @@ public partial class Rasc : Dsp
 
     public int decode_mous(AVCodecContext avctx, AVPacket avpkt, uint size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         uint w = 0;
         uint h = 0;
@@ -691,7 +691,7 @@ public partial class Rasc : Dsp
 
     public int decode_mpos(AVCodecContext avctx, AVPacket avpkt, uint size)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         uint pos = 0;
         pos = (uint)bytestream2_tell(gb);
@@ -704,7 +704,7 @@ public partial class Rasc : Dsp
 
     public void draw_cursor(AVCodecContext avctx)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         PU8 dst = default;
         PU8 pal = default;
         if (s.cursor.IsNull)
@@ -798,7 +798,7 @@ public partial class Rasc : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         GetByteContext gb = s.gb;
         int ret = 0;
         int intra = 0;
@@ -891,7 +891,7 @@ public partial class Rasc : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         s.frame1 = av_frame_alloc();
         s.frame2 = av_frame_alloc();
         if (s.frame1 == null || s.frame2 == null)
@@ -903,7 +903,7 @@ public partial class Rasc : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         s.cursor = default;
         s.cursor_size = 0;
         s.delta = default;
@@ -918,7 +918,7 @@ public partial class Rasc : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        RASCContext s = (RASCContext)avctx.priv_data;
+        RASCContext s = As<RASCContext>(avctx.priv_data);
         clear_plane(avctx, s.frame1);
         clear_plane(avctx, s.frame2);
     }

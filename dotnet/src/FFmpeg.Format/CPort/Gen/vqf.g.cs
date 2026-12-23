@@ -85,7 +85,7 @@ public partial class Fmt_vqf : FmtBase
 
     public int vqf_read_header(AVFormatContext s)
     {
-        VqfContext c = (VqfContext)s.priv_data;
+        VqfContext c = As<VqfContext>(s.priv_data);
         AVStream st = avformat_new_stream(s, null);
         int chunk_tag = 0;
         int rate_flag = -1;
@@ -234,7 +234,7 @@ public partial class Fmt_vqf : FmtBase
 
     public int vqf_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        VqfContext c = (VqfContext)s.priv_data;
+        VqfContext c = As<VqfContext>(s.priv_data);
         int ret = 0;
         int size = c.frame_bit_len - c.remaining_bits + 7 >> 3;
         if ((ret = av_new_packet(pkt, size + 2)) < 0)
@@ -258,7 +258,7 @@ public partial class Fmt_vqf : FmtBase
 
     public int vqf_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        VqfContext c = (VqfContext)s.priv_data;
+        VqfContext c = As<VqfContext>(s.priv_data);
         AVStream st = null;
         long ret = 0;
         long pos = 0;

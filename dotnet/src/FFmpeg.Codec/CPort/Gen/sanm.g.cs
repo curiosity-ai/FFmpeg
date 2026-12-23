@@ -597,7 +597,7 @@ public partial class Sanm : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        SANMVideoContext ctx = (SANMVideoContext)avctx.priv_data;
+        SANMVideoContext ctx = As<SANMVideoContext>(avctx.priv_data);
         ctx.avctx = avctx;
         ctx.version = (avctx.extradata_size == 0 ? 1 : 0);
         // early sanity check before allocations to avoid need for deallocation code.
@@ -660,7 +660,7 @@ public partial class Sanm : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        SANMVideoContext ctx = (SANMVideoContext)avctx.priv_data;
+        SANMVideoContext ctx = As<SANMVideoContext>(avctx.priv_data);
         destroy_buffers(ctx);
         return 0;
     }
@@ -3163,7 +3163,7 @@ public partial class Sanm : Dsp
 
     public int decode_bl16(AVCodecContext avctx, ref int got_frame_ptr)
     {
-        SANMVideoContext ctx = (SANMVideoContext)avctx.priv_data;
+        SANMVideoContext ctx = As<SANMVideoContext>(avctx.priv_data);
         int i = 0;
         int ret = 0;
         int w = 0;
@@ -3268,7 +3268,7 @@ public partial class Sanm : Dsp
 
     public int decode_anim(AVCodecContext avctx, ref int got_frame_ptr)
     {
-        SANMVideoContext ctx = (SANMVideoContext)avctx.priv_data;
+        SANMVideoContext ctx = As<SANMVideoContext>(avctx.priv_data);
         int i = 0;
         int ret = 0;
         int to_store = 0;
@@ -3400,7 +3400,7 @@ public partial class Sanm : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket pkt)
     {
-        SANMVideoContext ctx = (SANMVideoContext)avctx.priv_data;
+        SANMVideoContext ctx = As<SANMVideoContext>(avctx.priv_data);
         int ret = 0;
         ctx.frame = frame;
         bytestream2_init(ctx.gb, pkt.data, pkt.size);

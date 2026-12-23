@@ -8,11 +8,7 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_bink : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_SHOW_IDS = 8;
-    public const int AVINDEX_KEYFRAME = 1;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSEEK_FLAG_ANY = 4;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
@@ -46,7 +42,7 @@ public partial class Fmt_bink : FmtBase
 
     public int read_header(AVFormatContext s)
     {
-        BinkDemuxContext bink = (BinkDemuxContext)s.priv_data;
+        BinkDemuxContext bink = As<BinkDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint fps_num = 0;
         uint fps_den = 0;
@@ -211,7 +207,7 @@ public partial class Fmt_bink : FmtBase
 
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
-        BinkDemuxContext bink = (BinkDemuxContext)s.priv_data;
+        BinkDemuxContext bink = As<BinkDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         if (bink.current_track < 0)
@@ -281,7 +277,7 @@ public partial class Fmt_bink : FmtBase
 
     public int read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        BinkDemuxContext bink = (BinkDemuxContext)s.priv_data;
+        BinkDemuxContext bink = As<BinkDemuxContext>(s.priv_data);
         AVStream vst = s.streams.V;
         FFStream vsti = ffstream(vst);
         long ret = 0;

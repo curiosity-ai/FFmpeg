@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_cdxl : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPROBE_SCORE_EXTENSION = 50;
@@ -91,7 +89,7 @@ public partial class Fmt_cdxl : FmtBase
 
     public int cdxl_read_header(AVFormatContext s)
     {
-        CDXLDemuxContext cdxl = (CDXLDemuxContext)s.priv_data;
+        CDXLDemuxContext cdxl = As<CDXLDemuxContext>(s.priv_data);
         cdxl.read_chunk = 0;
         cdxl.video_stream_index = -1;
         cdxl.audio_stream_index = -1;
@@ -119,7 +117,7 @@ public partial class Fmt_cdxl : FmtBase
 
     public int cdxl_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        CDXLDemuxContext cdxl = (CDXLDemuxContext)s.priv_data;
+        CDXLDemuxContext cdxl = As<CDXLDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint current_size = 0;
         uint video_size = 0;
@@ -272,7 +270,7 @@ public partial class Fmt_cdxl : FmtBase
 
     public int read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        CDXLDemuxContext cdxl = (CDXLDemuxContext)s.priv_data;
+        CDXLDemuxContext cdxl = As<CDXLDemuxContext>(s.priv_data);
         cdxl.read_chunk = 0;
         return -1;
     }

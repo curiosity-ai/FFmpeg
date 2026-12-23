@@ -24,7 +24,7 @@ public partial class Tscc : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        TsccContext c = (TsccContext)avctx.priv_data;
+        TsccContext c = As<TsccContext>(avctx.priv_data);
         z_stream_s zstream = c.zstream.zstream;
         AVFrame frame = c.frame;
         int ret = 0;
@@ -92,7 +92,7 @@ public partial class Tscc : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        TsccContext c = (TsccContext)avctx.priv_data;
+        TsccContext c = As<TsccContext>(avctx.priv_data);
         c.avctx = avctx;
         c.height = avctx.height;
         switch (avctx.bits_per_coded_sample)
@@ -133,7 +133,7 @@ public partial class Tscc : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        TsccContext c = (TsccContext)avctx.priv_data;
+        TsccContext c = As<TsccContext>(avctx.priv_data);
         c.decomp_buf = default;
         av_frame_free(ref c.frame);
         ff_inflate_end(c.zstream);

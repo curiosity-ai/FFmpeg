@@ -47,7 +47,7 @@ public partial class BitPacked : Dsp
 
     public int bitpacked_decode_yuv422p10(AVCodecContext avctx, AVFrame frame, AVPacket avpkt)
     {
-        BitpackedContext bc = (BitpackedContext)avctx.priv_data;
+        BitpackedContext bc = As<BitpackedContext>(avctx.priv_data);
         ulong frame_size = (ulong)avctx.width * (ulong)avctx.height * 20UL;
         ulong packet_size = (ulong)avpkt.size * 8UL;
         PU8 src = default;
@@ -112,7 +112,7 @@ public partial class BitPacked : Dsp
 
     public int bitpacked_init_decoder(AVCodecContext avctx)
     {
-        BitpackedContext bc = (BitpackedContext)avctx.priv_data;
+        BitpackedContext bc = As<BitpackedContext>(avctx.priv_data);
         if (avctx.codec_tag == 0 || avctx.width == 0 || avctx.height == 0)
         {
             return AVERROR_INVALIDDATA;
@@ -147,7 +147,7 @@ public partial class BitPacked : Dsp
 
     public int bitpacked_decode(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        BitpackedContext bc = (BitpackedContext)avctx.priv_data;
+        BitpackedContext bc = As<BitpackedContext>(avctx.priv_data);
         int buf_size = avpkt.size;
         int res = 0;
         res = bc.decode(avctx, frame, avpkt);

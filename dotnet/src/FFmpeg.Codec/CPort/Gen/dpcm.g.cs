@@ -74,7 +74,7 @@ public partial class Dpcm : Dsp
 
     public int dpcm_decode_init(AVCodecContext avctx)
     {
-        DPCMContext s = (DPCMContext)avctx.priv_data;
+        DPCMContext s = As<DPCMContext>(avctx.priv_data);
         int i = 0;
         if (avctx.ch_layout.nb_channels < 1 || avctx.ch_layout.nb_channels > 2)
         {
@@ -170,7 +170,7 @@ public partial class Dpcm : Dsp
     public int dpcm_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket avpkt)
     {
         int buf_size = avpkt.size;
-        DPCMContext s = (DPCMContext)avctx.priv_data;
+        DPCMContext s = As<DPCMContext>(avctx.priv_data);
         int @out = 0;
         int ret = 0;
         PS32 predictor = dpcm_decode_frame_predictor;
@@ -404,7 +404,7 @@ public partial class Dpcm : Dsp
 
     public void dpcm_flush(AVCodecContext avctx)
     {
-        DPCMContext s = (DPCMContext)avctx.priv_data;
+        DPCMContext s = As<DPCMContext>(avctx.priv_data);
         s.sample.V = s.sample[1] = 0;
     }
 

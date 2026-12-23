@@ -23,7 +23,7 @@ public partial class Fmt_smjpegdec : FmtBase
 
     public int smjpeg_read_header(AVFormatContext s)
     {
-        SMJPEGContext sc = (SMJPEGContext)s.priv_data;
+        SMJPEGContext sc = As<SMJPEGContext>(s.priv_data);
         AVStream ast = null;
         AVStream vst = null;
         AVIOContext pb = s.pb;
@@ -134,7 +134,7 @@ public partial class Fmt_smjpegdec : FmtBase
 
     public int smjpeg_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        SMJPEGContext sc = (SMJPEGContext)s.priv_data;
+        SMJPEGContext sc = As<SMJPEGContext>(s.priv_data);
         uint dtype = 0;
         uint size = 0;
         uint timestamp = 0;

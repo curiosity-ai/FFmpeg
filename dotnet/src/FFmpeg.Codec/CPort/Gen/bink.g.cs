@@ -381,7 +381,7 @@ public partial class Bink : Dsp
 
     public int read_block_types(AVCodecContext avctx, GetBitContext gb, Bundle b)
     {
-        BinkContext c = (BinkContext)avctx.priv_data;
+        BinkContext c = As<BinkContext>(avctx.priv_data);
         int t = 0;
         int v = 0;
         int last = 0;
@@ -1694,7 +1694,7 @@ public partial class Bink : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket pkt)
     {
-        BinkContext c = (BinkContext)avctx.priv_data;
+        BinkContext c = As<BinkContext>(avctx.priv_data);
         GetBitContext gb = decode_frame_gb;
         int plane = 0;
         int plane_idx = 0;
@@ -1858,7 +1858,7 @@ public partial class Bink : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        BinkContext c = (BinkContext)avctx.priv_data;
+        BinkContext c = As<BinkContext>(avctx.priv_data);
         HpelDSPContext hdsp = decode_init_hdsp;
         int ret = 0;
         int flags = 0;
@@ -1900,7 +1900,7 @@ public partial class Bink : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        BinkContext c = (BinkContext)avctx.priv_data;
+        BinkContext c = As<BinkContext>(avctx.priv_data);
         av_frame_free(ref c.last);
         free_bundles(c);
         return 0;
@@ -1908,7 +1908,7 @@ public partial class Bink : Dsp
 
     public void flush(AVCodecContext avctx)
     {
-        BinkContext c = (BinkContext)avctx.priv_data;
+        BinkContext c = As<BinkContext>(avctx.priv_data);
         c.frame_num = 0u;
     }
 

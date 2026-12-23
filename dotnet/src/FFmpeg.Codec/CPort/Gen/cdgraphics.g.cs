@@ -46,7 +46,7 @@ public partial class Cdg : Dsp
 
     public int cdg_decode_init(AVCodecContext avctx)
     {
-        CDGraphicsContext cc = (CDGraphicsContext)avctx.priv_data;
+        CDGraphicsContext cc = As<CDGraphicsContext>(avctx.priv_data);
         cc.frame = av_frame_alloc();
         if (cc.frame == null)
         {
@@ -265,7 +265,7 @@ public partial class Cdg : Dsp
         byte inst = 0;
         PU8 cdg_data = cdg_decode_frame_cdg_data;
         cdg_data.Clear(16);
-        CDGraphicsContext cc = (CDGraphicsContext)avctx.priv_data;
+        CDGraphicsContext cc = As<CDGraphicsContext>(avctx.priv_data);
         if (buf_size < CDG_MINIMUM_PKT_SIZE)
         {
             return -EINVAL;
@@ -374,7 +374,7 @@ public partial class Cdg : Dsp
 
     public void cdg_decode_flush(AVCodecContext avctx)
     {
-        CDGraphicsContext cc = (CDGraphicsContext)avctx.priv_data;
+        CDGraphicsContext cc = As<CDGraphicsContext>(avctx.priv_data);
         if (cc.frame.data.V.IsNull)
         {
             return;
@@ -391,7 +391,7 @@ public partial class Cdg : Dsp
 
     public int cdg_decode_end(AVCodecContext avctx)
     {
-        CDGraphicsContext cc = (CDGraphicsContext)avctx.priv_data;
+        CDGraphicsContext cc = As<CDGraphicsContext>(avctx.priv_data);
         av_frame_free(ref cc.frame);
         return 0;
     }

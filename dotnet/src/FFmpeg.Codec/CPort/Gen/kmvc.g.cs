@@ -429,7 +429,7 @@ public partial class Kmvc : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        KmvcContext ctx = (KmvcContext)avctx.priv_data;
+        KmvcContext ctx = As<KmvcContext>(avctx.priv_data);
         PU8 @out = default;
         PU8 src = default;
         int i = 0;
@@ -521,7 +521,7 @@ public partial class Kmvc : Dsp
     /// <summary>Init kmvc decoder</summary>
     public int decode_init(AVCodecContext avctx)
     {
-        KmvcContext c = (KmvcContext)avctx.priv_data;
+        KmvcContext c = As<KmvcContext>(avctx.priv_data);
         int i = 0;
         c.avctx = avctx;
         if (avctx.width > 320 || avctx.height > 200)

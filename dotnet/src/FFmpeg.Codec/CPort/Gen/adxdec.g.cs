@@ -77,7 +77,7 @@ public partial class Adx : Dsp
 
     public int adx_decode_init(AVCodecContext avctx)
     {
-        ADXContext c = (ADXContext)avctx.priv_data;
+        ADXContext c = As<ADXContext>(avctx.priv_data);
         int ret = 0;
         int header_size = 0;
         if (avctx.extradata_size >= 24)
@@ -148,7 +148,7 @@ public partial class Adx : Dsp
     public int adx_decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket avpkt)
     {
         int buf_size = avpkt.size;
-        ADXContext c = (ADXContext)avctx.priv_data;
+        ADXContext c = As<ADXContext>(avctx.priv_data);
         SPtr<PS16> samples = default;
         int samples_offset = 0;
         PU8 buf = avpkt.data;
@@ -247,7 +247,7 @@ public partial class Adx : Dsp
 
     public void adx_decode_flush(AVCodecContext avctx)
     {
-        ADXContext c = (ADXContext)avctx.priv_data;
+        ADXContext c = As<ADXContext>(avctx.priv_data);
         memsetS(c.prev, 0, 6);
         c.eof = 0;
     }

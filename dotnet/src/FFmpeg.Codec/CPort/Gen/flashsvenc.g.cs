@@ -43,7 +43,7 @@ public partial class FlashSvEnc : Dsp
 
     public int flashsv_encode_end(AVCodecContext avctx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame_buf);
         return 0;
     }
@@ -66,7 +66,7 @@ public partial class FlashSvEnc : Dsp
 
     public int flashsv_encode_init(AVCodecContext avctx)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         int h_blocks = 0;
         int v_blocks = 0;
         int nb_blocks = 0;
@@ -155,7 +155,7 @@ public partial class FlashSvEnc : Dsp
 
     public int flashsv_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame pict, ref int got_packet)
     {
-        FlashSVContext s = (FlashSVContext)avctx.priv_data;
+        FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         PU8 prev_frame = s.previous_frame;
         int prev_linesize = s.previous_linesize;
         int res = 0;

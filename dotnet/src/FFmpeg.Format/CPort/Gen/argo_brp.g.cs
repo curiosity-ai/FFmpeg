@@ -114,7 +114,7 @@ public partial class Fmt_argo_asf
         long offset = 0;
         int i2 = 0;
         pb = s.pb;
-        brp = (ArgoBRPDemuxContext)s.priv_data;
+        brp = As<ArgoBRPDemuxContext>(s.priv_data);
         ret = ffio_read_size(pb, buf, BRP_FILE_HEADER_SIZE);
         if (ret < 0L)
         {
@@ -297,8 +297,9 @@ public partial class Fmt_argo_asf
         return 0;
     }
 
-    public sealed class ArgoBRPDemuxContext : ICStruct<ArgoBRPDemuxContext>
+    public sealed class ArgoBRPDemuxContext : ICStruct<ArgoBRPDemuxContext>, IFirst
     {
+        public object First => fhdr;
         public ArgoBRPFileHeader fhdr = new();
         public SPtr<ArgoBRPStreamHeader> streams = SPtr<ArgoBRPStreamHeader>.New(32);
         public ArgoBRPDemuxContext_basf basf = new();
@@ -334,7 +335,7 @@ public partial class Fmt_argo_asf
 
     public int argo_brp_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        ArgoBRPDemuxContext brp = (ArgoBRPDemuxContext)s.priv_data;
+        ArgoBRPDemuxContext brp = As<ArgoBRPDemuxContext>(s.priv_data);
         ArgoBRPBlockHeader blk = argo_brp_read_packet_blk;
         ArgoBRPStreamHeader shdr = null;
         AVStream st = null;

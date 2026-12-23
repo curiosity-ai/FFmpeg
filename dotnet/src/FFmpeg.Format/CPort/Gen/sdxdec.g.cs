@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_sdxdec : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_PCM_U16LE = 65538;

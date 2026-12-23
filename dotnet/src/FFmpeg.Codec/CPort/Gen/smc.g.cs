@@ -491,7 +491,7 @@ public partial class Smc : Dsp
 
     public int smc_decode_init(AVCodecContext avctx)
     {
-        SmcContext s = (SmcContext)avctx.priv_data;
+        SmcContext s = As<SmcContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
         s.frame = av_frame_alloc();
@@ -506,7 +506,7 @@ public partial class Smc : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        SmcContext s = (SmcContext)avctx.priv_data;
+        SmcContext s = As<SmcContext>(avctx.priv_data);
         GetByteContext gb = smc_decode_frame_gb;
         int ret = 0;
         int total_blocks = (s.avctx.width + 3) / 4 * ((s.avctx.height + 3) / 4);
@@ -536,7 +536,7 @@ public partial class Smc : Dsp
 
     public int smc_decode_end(AVCodecContext avctx)
     {
-        SmcContext s = (SmcContext)avctx.priv_data;
+        SmcContext s = As<SmcContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }

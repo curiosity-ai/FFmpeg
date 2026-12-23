@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_act : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int CHUNK_SIZE = 512;
 
     public int probe(AVProbeData p)
@@ -46,7 +45,7 @@ public partial class Fmt_act : FmtBase
 
     public int read_header(AVFormatContext s)
     {
-        ACTContext ctx = (ACTContext)s.priv_data;
+        ACTContext ctx = As<ACTContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int size = 0;
         AVStream st = null;
@@ -97,7 +96,7 @@ public partial class Fmt_act : FmtBase
 
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
-        ACTContext ctx = (ACTContext)s.priv_data;
+        ACTContext ctx = As<ACTContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         int frame_size = s.streams.V.codecpar.sample_rate == 8000 ? 10 : 22;

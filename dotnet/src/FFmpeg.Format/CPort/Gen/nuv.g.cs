@@ -8,9 +8,7 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_nuv : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSTREAM_PARSE_FULL = 1;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
@@ -154,7 +152,7 @@ public partial class Fmt_nuv : FmtBase
 
     public int nuv_header(AVFormatContext s)
     {
-        NUVContext ctx = (NUVContext)s.priv_data;
+        NUVContext ctx = As<NUVContext>(s.priv_data);
         AVIOContext pb = s.pb;
         PS8 id_string = nuv_header_id_string;
         double aspect = 0;
@@ -286,7 +284,7 @@ public partial class Fmt_nuv : FmtBase
 
     public int nuv_packet(AVFormatContext s, AVPacket pkt)
     {
-        NUVContext ctx = (NUVContext)s.priv_data;
+        NUVContext ctx = As<NUVContext>(s.priv_data);
         AVIOContext pb = s.pb;
         PU8 hdr = nuv_packet_hdr;
         int frametype = 0;
@@ -384,7 +382,7 @@ public partial class Fmt_nuv : FmtBase
     /// <summary>\brief attempts to read a timestamp from stream at the given stream position \return timestamp if successful and AV_NOPTS_VALUE if failure</summary>
     public long nuv_read_dts(AVFormatContext s, int stream_index, ref long ppos, long pos_limit)
     {
-        NUVContext ctx = (NUVContext)s.priv_data;
+        NUVContext ctx = As<NUVContext>(s.priv_data);
         AVIOContext pb = s.pb;
         PU8 hdr = nuv_read_dts_hdr;
         int frametype = 0;

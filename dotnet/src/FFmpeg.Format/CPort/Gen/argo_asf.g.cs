@@ -13,10 +13,7 @@ public partial class Fmt_argo_asf : FmtBase
     public const int ASF_CF_BITS_PER_SAMPLE = 1;
     public const int ASF_CF_STEREO = 2;
     public const int ASF_NB_BLOCKS = 32;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -178,7 +175,7 @@ public partial class Fmt_argo_asf : FmtBase
         long ret = 0;
         AVIOContext pb = s.pb;
         AVStream st = null;
-        ArgoASFDemuxContext asf = (ArgoASFDemuxContext)s.priv_data;
+        ArgoASFDemuxContext asf = As<ArgoASFDemuxContext>(s.priv_data);
         PU8 buf = argo_asf_read_header_buf;
         if ((st = avformat_new_stream(s, null)) == null)
         {
@@ -211,8 +208,9 @@ public partial class Fmt_argo_asf : FmtBase
         return ff_argo_asf_fill_stream(s, st, asf.fhdr, asf.ckhdr);
     }
 
-    public sealed class ArgoASFDemuxContext : ICStruct<ArgoASFDemuxContext>
+    public sealed class ArgoASFDemuxContext : ICStruct<ArgoASFDemuxContext>, IFirst
     {
+        public object First => fhdr;
         public ArgoASFFileHeader fhdr = new();
         public ArgoASFChunkHeader ckhdr = new();
         public uint blocks_read;
@@ -222,7 +220,7 @@ public partial class Fmt_argo_asf : FmtBase
 
     public int argo_asf_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        ArgoASFDemuxContext asf = (ArgoASFDemuxContext)s.priv_data;
+        ArgoASFDemuxContext asf = As<ArgoASFDemuxContext>(s.priv_data);
         AVStream st = s.streams.V;
         AVIOContext pb = s.pb;
         int ret = 0;
@@ -250,7 +248,7 @@ public partial class Fmt_argo_asf : FmtBase
 
     public int argo_asf_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
-        ArgoASFDemuxContext asf = (ArgoASFDemuxContext)s.priv_data;
+        ArgoASFDemuxContext asf = As<ArgoASFDemuxContext>(s.priv_data);
         AVStream st = s.streams[stream_index];
         long offset = 0;
         uint block = (uint)(pts / asf.ckhdr.num_samples);
@@ -273,7 +271,7 @@ public partial class Fmt_argo_asf : FmtBase
 
     public int argo_asf_write_init(AVFormatContext s)
     {
-        ArgoASFMuxContext ctx = (ArgoASFMuxContext)s.priv_data;
+        ArgoASFMuxContext ctx = As<ArgoASFMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         if (ctx.version_major == 1 && ctx.version_minor == 1 && par.sample_rate != 22050)
         {
@@ -332,7 +330,7 @@ public partial class Fmt_argo_asf : FmtBase
     public int argo_asf_write_header(AVFormatContext s)
     {
         AVCodecParameters par = s.streams.V.codecpar;
-        ArgoASFMuxContext ctx = (ArgoASFMuxContext)s.priv_data;
+        ArgoASFMuxContext ctx = As<ArgoASFMuxContext>(s.priv_data);
         ArgoASFChunkHeader chdr = argo_asf_write_header_chdr;
         ArgoASFFileHeader fhdr = argo_asf_write_header_fhdr;
         fhdr.Clear();
@@ -391,7 +389,7 @@ public partial class Fmt_argo_asf : FmtBase
 
     public int argo_asf_write_packet(AVFormatContext s, AVPacket pkt)
     {
-        ArgoASFMuxContext ctx = (ArgoASFMuxContext)s.priv_data;
+        ArgoASFMuxContext ctx = As<ArgoASFMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         int nb_blocks = pkt.size / par.block_align;
         if (pkt.size % par.block_align != 0)
@@ -409,7 +407,7 @@ public partial class Fmt_argo_asf : FmtBase
 
     public int argo_asf_write_trailer(AVFormatContext s)
     {
-        ArgoASFMuxContext ctx = (ArgoASFMuxContext)s.priv_data;
+        ArgoASFMuxContext ctx = As<ArgoASFMuxContext>(s.priv_data);
         long ret = 0;
         if ((ret = avio_seek(s.pb, 24L, SEEK_SET)) < 0L)
         {

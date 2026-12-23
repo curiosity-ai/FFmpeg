@@ -25,7 +25,7 @@ public partial class EaTgv : Dsp
 
     public int tgv_decode_init(AVCodecContext avctx)
     {
-        TgvContext s = (TgvContext)avctx.priv_data;
+        TgvContext s = As<TgvContext>(avctx.priv_data);
         s.avctx = avctx;
         avctx.framerate = new AVRational { num = 15, den = 1 };
         avctx.pix_fmt = AV_PIX_FMT_PAL8;
@@ -281,7 +281,7 @@ public partial class EaTgv : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        TgvContext s = (TgvContext)avctx.priv_data;
+        TgvContext s = As<TgvContext>(avctx.priv_data);
         PU8 buf_end = buf + buf_size;
         int chunk_type = 0;
         int ret = 0;
@@ -368,7 +368,7 @@ public partial class EaTgv : Dsp
 
     public int tgv_decode_end(AVCodecContext avctx)
     {
-        TgvContext s = (TgvContext)avctx.priv_data;
+        TgvContext s = As<TgvContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
         s.frame_buffer = default;
         s.mv_codebook = default;

@@ -8,10 +8,7 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_sga : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -184,7 +181,7 @@ public partial class Fmt_sga : FmtBase
 
     public int sga_read_header(AVFormatContext s)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         sga.sector_headers = 1;
         sga.first_audio_size = 0;
@@ -241,12 +238,12 @@ public partial class Fmt_sga : FmtBase
 
     public void print_stats(AVFormatContext s, PS8 where)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
     }
 
     public void update_type_size(AVFormatContext s)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         if (sga.idx >= 4)
         {
             sga.packet_type = sga.sector.V;
@@ -261,7 +258,7 @@ public partial class Fmt_sga : FmtBase
 
     public int sga_video_packet(AVFormatContext s, AVPacket pkt)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         int ret = 0;
         if (sga.payload_size <= 8)
         {
@@ -311,7 +308,7 @@ public partial class Fmt_sga : FmtBase
 
     public int sga_audio_packet(AVFormatContext s, AVPacket pkt)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         int ret = 0;
         if (sga.payload_size <= 8)
         {
@@ -352,7 +349,7 @@ public partial class Fmt_sga : FmtBase
 
     public int sga_packet(AVFormatContext s, AVPacket pkt)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         int ret = 0;
         if (sga.packet_type == 0xCD || sga.packet_type == 0xCB || sga.packet_type == 0xC9 || sga.packet_type == 0xC8 || sga.packet_type == 0xC7 || sga.packet_type == 0xC6 || sga.packet_type == 0xC1 || sga.packet_type == 0xE7)
         {
@@ -381,7 +378,7 @@ public partial class Fmt_sga : FmtBase
 
     public int try_packet(AVFormatContext s, AVPacket pkt)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         int ret = -EAGAIN;
         update_type_size(s);
         if (sga.idx >= sga.payload_size + 4)
@@ -403,7 +400,7 @@ public partial class Fmt_sga : FmtBase
         AVIOContext pb = null;
         int header = 0;
         int ret = 0;
-        sga = (SGADemuxContext)s.priv_data;
+        sga = As<SGADemuxContext>(s.priv_data);
         pb = s.pb;
         ret = 0;
         sga.pkt_pos = avio_tell(pb);
@@ -460,7 +457,7 @@ public partial class Fmt_sga : FmtBase
 
     public int sga_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        SGADemuxContext sga = (SGADemuxContext)s.priv_data;
+        SGADemuxContext sga = As<SGADemuxContext>(s.priv_data);
         sga.packet_type = sga.payload_size = sga.idx = 0;
         memset(sga.sector, 0, 131072);
         return -1;

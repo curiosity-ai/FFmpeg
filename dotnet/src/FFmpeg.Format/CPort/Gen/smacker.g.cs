@@ -9,10 +9,6 @@ namespace FFmpeg.Format.CPort;
 public partial class Fmt_smacker : FmtBase
 {
     public const int AVDISCARD_ALL = 48;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_BINKAUDIO_DCT = 86064;
     public const int AV_CODEC_ID_BINKAUDIO_RDFT = 86063;
@@ -55,7 +51,7 @@ public partial class Fmt_smacker : FmtBase
     public int smacker_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        SmackerContext smk = (SmackerContext)s.priv_data;
+        SmackerContext smk = As<SmackerContext>(s.priv_data);
         AVStream st = null;
         AVCodecParameters par = null;
         uint magic = 0;
@@ -188,7 +184,7 @@ public partial class Fmt_smacker : FmtBase
         {
             return -ENOMEM;
         }
-        smk.frm_size = (PU32)st.priv_data;
+        smk.frm_size = Unbox(st.priv_data).U32();
         smk.frm_flags = (smk.frm_size + (int)smk.frames).U8();
         // read frame info
         pos = 0L;
@@ -244,7 +240,7 @@ public partial class Fmt_smacker : FmtBase
         PU8 oldpal = smacker_read_packet_oldpal;
         int i = 0;
         uint size2 = 0;
-        smk = (SmackerContext)s.priv_data;
+        smk = As<SmackerContext>(s.priv_data);
         if (avio_feof(s.pb) != 0 || (uint)smk.cur_frame >= smk.frames)
         {
             return AVERROR_EOF;
@@ -391,7 +387,7 @@ public partial class Fmt_smacker : FmtBase
     public int smacker_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
         AVStream st = s.streams[stream_index];
-        SmackerContext smk = (SmackerContext)s.priv_data;
+        SmackerContext smk = As<SmackerContext>(s.priv_data);
         long pos = 0;
         int ret = 0;
         if ((s.pb.seekable & AVIO_SEEKABLE_NORMAL) == 0)

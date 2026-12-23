@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_rpl : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_ADPCM_IMA_ACORN = 69682;
     public const int AV_CODEC_ID_ADPCM_IMA_ESCAPE = 69693;
@@ -111,7 +109,7 @@ public partial class Fmt_rpl : FmtBase
     public int rpl_read_header(AVFormatContext s)
     {
         AVIOContext pb = s.pb;
-        RPLContext rpl = (RPLContext)s.priv_data;
+        RPLContext rpl = As<RPLContext>(s.priv_data);
         AVStream vst = null;
         AVStream ast = null;
         long total_audio_size = 0;
@@ -354,7 +352,7 @@ public partial class Fmt_rpl : FmtBase
 
     public int rpl_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        RPLContext rpl = (RPLContext)s.priv_data;
+        RPLContext rpl = As<RPLContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream stream = null;
         FFStream sti = null;

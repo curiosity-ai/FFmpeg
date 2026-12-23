@@ -8,9 +8,7 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_scd : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
     public const int AVERROR_EXPERIMENTAL = -733130664;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVSTREAM_PARSE_FULL_RAW = 5;
     public const int AV_CODEC_ID_PCM_S16BE = 65537;
@@ -73,7 +71,7 @@ public partial class Fmt_scd : FmtBase
     public int scd_read_offsets(AVFormatContext s)
     {
         long ret = 0;
-        SCDDemuxContext ctx = (SCDDemuxContext)s.priv_data;
+        SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
         PU8 buf = scd_read_offsets_buf;
         if ((ret = ffio_read_size(s.pb, buf, SCD_OFFSET_HEADER_SIZE)) < 0L)
         {
@@ -103,8 +101,9 @@ public partial class Fmt_scd : FmtBase
         return 0;
     }
 
-    public sealed class SCDDemuxContext : ICStruct<SCDDemuxContext>
+    public sealed class SCDDemuxContext : ICStruct<SCDDemuxContext>, IFirst
     {
+        public object First => hdr;
         public SCDHeader hdr = new();
         public SPtr<SCDTrackHeader> tracks;
         public int current_track;
@@ -151,7 +150,7 @@ public partial class Fmt_scd : FmtBase
         uint hoffset = 0;
         AVStream st = null;
         AVCodecParameters par = null;
-        SCDDemuxContext ctx = (SCDDemuxContext)s.priv_data;
+        SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
         PU8 buf = scd_read_track_buf;
         // Mark as experimental until I find more files from more than just one game.
         if (s.strict_std_compliance > FF_COMPLIANCE_EXPERIMENTAL)
@@ -237,7 +236,7 @@ public partial class Fmt_scd : FmtBase
     public int scd_read_header(AVFormatContext s)
     {
         long ret = 0;
-        SCDDemuxContext ctx = (SCDDemuxContext)s.priv_data;
+        SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
         PU8 buf = scd_read_header_buf;
         if ((ret = ffio_read_size(s.pb, buf, SCD_MIN_HEADER_SIZE)) < 0L)
         {
@@ -293,7 +292,7 @@ public partial class Fmt_scd : FmtBase
 
     public int scd_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        SCDDemuxContext ctx = (SCDDemuxContext)s.priv_data;
+        SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
         AVCodecParameters par = null;
         // Streams aren't interleaved, round-robin them.
         for (int i = 0; i < ctx.hdr.table1.count; i++)
@@ -348,7 +347,7 @@ public partial class Fmt_scd : FmtBase
 
     public int scd_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
-        SCDDemuxContext ctx = (SCDDemuxContext)s.priv_data;
+        SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
         if (pts != 0L)
         {
             return -EINVAL;
@@ -362,7 +361,7 @@ public partial class Fmt_scd : FmtBase
 
     public int scd_read_close(AVFormatContext s)
     {
-        SCDDemuxContext ctx = (SCDDemuxContext)s.priv_data;
+        SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
         ctx.hdr.table0.entries = default;
         ctx.hdr.table1.entries = default;
         ctx.hdr.table2.entries = default;

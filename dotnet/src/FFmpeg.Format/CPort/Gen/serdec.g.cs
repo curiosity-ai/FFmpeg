@@ -47,7 +47,7 @@ public partial class Fmt_serdec : FmtBase
 
     public int ser_read_header(AVFormatContext s)
     {
-        SERDemuxerContext ser = (SERDemuxerContext)s.priv_data;
+        SERDemuxerContext ser = As<SERDemuxerContext>(s.priv_data);
         int pix_fmt = 0;
         int depth = 0;
         int color_id = 0;
@@ -126,7 +126,7 @@ public partial class Fmt_serdec : FmtBase
 
     public int ser_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        SERDemuxerContext ser = (SERDemuxerContext)s.priv_data;
+        SERDemuxerContext ser = As<SERDemuxerContext>(s.priv_data);
         long pos = 0;
         int ret = 0;
         pos = avio_tell(s.pb);

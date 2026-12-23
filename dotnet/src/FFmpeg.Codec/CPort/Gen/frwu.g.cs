@@ -27,7 +27,7 @@ public partial class Frwu : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame pic, ref int got_frame, AVPacket avpkt)
     {
-        FRWUContext s = (FRWUContext)avctx.priv_data;
+        FRWUContext s = As<FRWUContext>(avctx.priv_data);
         int @field = 0;
         int ret = 0;
         PU8 buf = avpkt.data;

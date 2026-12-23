@@ -134,7 +134,7 @@ public partial class Rl2 : Dsp
     /// <summary>Initialize the decoder @param avctx decoder context @return 0 success, -1 on error</summary>
     public int rl2_decode_init(AVCodecContext avctx)
     {
-        Rl2Context s = (Rl2Context)avctx.priv_data;
+        Rl2Context s = As<Rl2Context>(avctx.priv_data);
         int back_size = 0;
         int i = 0;
         int ret = 0;
@@ -184,7 +184,7 @@ public partial class Rl2 : Dsp
         PU8 buf = avpkt.data;
         int ret = 0;
         int buf_size = avpkt.size;
-        Rl2Context s = (Rl2Context)avctx.priv_data;
+        Rl2Context s = As<Rl2Context>(avctx.priv_data);
         if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
         {
             return ret;
@@ -201,7 +201,7 @@ public partial class Rl2 : Dsp
     /// <summary>Uninit decoder @param avctx decoder context @return 0 success, -1 on error</summary>
     public int rl2_decode_end(AVCodecContext avctx)
     {
-        Rl2Context s = (Rl2Context)avctx.priv_data;
+        Rl2Context s = As<Rl2Context>(avctx.priv_data);
         s.back_frame = default;
         return 0;
     }

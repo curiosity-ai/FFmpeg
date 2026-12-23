@@ -17,7 +17,7 @@ public partial class EaTqi : Mpeg12
 
     public int tqi_decode_init(AVCodecContext avctx)
     {
-        TqiContext t = (TqiContext)avctx.priv_data;
+        TqiContext t = As<TqiContext>(avctx.priv_data);
         ff_blockdsp_init(t.bdsp);
         ff_bswapdsp_init(t.bsdsp);
         avctx.framerate = new AVRational { num = 15, den = 1 };
@@ -61,7 +61,7 @@ public partial class EaTqi : Mpeg12
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void tqi_idct_put(AVCodecContext avctx, AVFrame frame, PS16 block)
     {
-        TqiContext t = (TqiContext)avctx.priv_data;
+        TqiContext t = As<TqiContext>(avctx.priv_data);
         long linesize = frame.linesize.V;
         PU8 dest_y = frame.data.V + ((int)(t.mb_y * 16 * linesize) + t.mb_x * 16);
         PU8 dest_cb = frame.data[1] + (t.mb_y * 8 * frame.linesize[1] + t.mb_x * 8);
@@ -100,7 +100,7 @@ public partial class EaTqi : Mpeg12
         buf = avpkt.data;
         buf_size = avpkt.size;
         buf_end = buf + buf_size;
-        t = (TqiContext)avctx.priv_data;
+        t = As<TqiContext>(avctx.priv_data);
         if (buf_size < 12)
         {
             return AVERROR_INVALIDDATA;
@@ -149,7 +149,7 @@ public partial class EaTqi : Mpeg12
 
     public int tqi_decode_end(AVCodecContext avctx)
     {
-        TqiContext t = (TqiContext)avctx.priv_data;
+        TqiContext t = As<TqiContext>(avctx.priv_data);
         t.bitstream_buf = default;
         return 0;
     }

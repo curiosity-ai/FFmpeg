@@ -19,7 +19,7 @@ public partial class Imm6 : Dsp
 
     public int imm6_init(AVCodecContext avctx)
     {
-        IMM6Context s = (IMM6Context)avctx.priv_data;
+        IMM6Context s = As<IMM6Context>(avctx.priv_data);
         int ret = 0;
         s.h264_avctx = avcodec_alloc_context3(ff_h264_decoder.p);
         if (s.h264_avctx == null)
@@ -54,7 +54,7 @@ public partial class Imm6 : Dsp
 
     public int imm6_send_packet(AVCodecContext avctx, AVPacket pkt)
     {
-        IMM6Context s = (IMM6Context)avctx.priv_data;
+        IMM6Context s = As<IMM6Context>(avctx.priv_data);
         AVPacket h264_pkt = imm6_send_packet_h264_pkt;
         uint payload_size = 0;
         int ret = 0;
@@ -85,7 +85,7 @@ public partial class Imm6 : Dsp
 
     public void imm6_update_context(AVCodecContext avctx)
     {
-        IMM6Context s = (IMM6Context)avctx.priv_data;
+        IMM6Context s = As<IMM6Context>(avctx.priv_data);
         AVCodecContext h264 = s.h264_avctx;
         avctx.pix_fmt = h264.pix_fmt;
         avctx.coded_width = h264.coded_width;
@@ -104,7 +104,7 @@ public partial class Imm6 : Dsp
 
     public int imm6_receive_frame(AVCodecContext avctx, AVFrame frame)
     {
-        IMM6Context s = (IMM6Context)avctx.priv_data;
+        IMM6Context s = As<IMM6Context>(avctx.priv_data);
         AVPacket pkt = imm6_receive_frame_pkt;
         pkt.Clear();
         int ret = 0;
@@ -158,14 +158,14 @@ public partial class Imm6 : Dsp
 
     public void imm6_flush(AVCodecContext avctx)
     {
-        IMM6Context s = (IMM6Context)avctx.priv_data;
+        IMM6Context s = As<IMM6Context>(avctx.priv_data);
         avcodec_flush_buffers(s.h264_avctx);
         s.draining = 0;
     }
 
     public int imm6_close(AVCodecContext avctx)
     {
-        IMM6Context s = (IMM6Context)avctx.priv_data;
+        IMM6Context s = As<IMM6Context>(avctx.priv_data);
         avcodec_free_context(ref s.h264_avctx);
         return 0;
     }

@@ -8,9 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_flic : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -57,7 +54,7 @@ public partial class Fmt_flic : FmtBase
 
     public int flic_read_header(AVFormatContext s)
     {
-        FlicDemuxContext flic = (FlicDemuxContext)s.priv_data;
+        FlicDemuxContext flic = As<FlicDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         PU8 header = flic_read_header_header;
         AVStream st = null;
@@ -177,7 +174,7 @@ public partial class Fmt_flic : FmtBase
 
     public int flic_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        FlicDemuxContext flic = (FlicDemuxContext)s.priv_data;
+        FlicDemuxContext flic = As<FlicDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int packet_read = 0;
         uint size = 0;
@@ -241,7 +238,7 @@ public partial class Fmt_flic : FmtBase
 
     public int flic_read_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
-        FlicDemuxContext flic = (FlicDemuxContext)s.priv_data;
+        FlicDemuxContext flic = As<FlicDemuxContext>(s.priv_data);
         AVStream st = s.streams[stream_index];
         FFStream sti = ffstream(st);
         long pos = 0;

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_thp : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_ADPCM_THP = 69650;
     public const int AV_CODEC_ID_THP = 100;
@@ -50,7 +48,7 @@ public partial class Fmt_thp : FmtBase
 
     public int thp_read_header(AVFormatContext s)
     {
-        ThpDemuxContext thp = (ThpDemuxContext)s.priv_data;
+        ThpDemuxContext thp = As<ThpDemuxContext>(s.priv_data);
         AVStream st = null;
         AVIOContext pb = s.pb;
         long fsize = avio_size(pb);
@@ -175,7 +173,7 @@ public partial class Fmt_thp : FmtBase
 
     public int thp_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        ThpDemuxContext thp = (ThpDemuxContext)s.priv_data;
+        ThpDemuxContext thp = As<ThpDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint size = 0;
         int ret = 0;

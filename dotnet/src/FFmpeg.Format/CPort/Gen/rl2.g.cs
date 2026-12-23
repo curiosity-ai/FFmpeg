@@ -8,9 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_rl2 : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_RL2 = 114;
     public const int EXTRADATA1_SIZE = 774;
@@ -179,7 +176,7 @@ public partial class Fmt_rl2 : FmtBase
     /// <summary>read a single audio or video packet @param s demuxer context @param pkt the packet to be filled @return 0 on success, AVERROR otherwise</summary>
     public int rl2_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        Rl2DemuxContext rl2 = (Rl2DemuxContext)s.priv_data;
+        Rl2DemuxContext rl2 = As<Rl2DemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVIndexEntry sample = null;
         int i = 0;
@@ -226,7 +223,7 @@ public partial class Fmt_rl2 : FmtBase
     public int rl2_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
         AVStream st = s.streams[stream_index];
-        Rl2DemuxContext rl2 = (Rl2DemuxContext)s.priv_data;
+        Rl2DemuxContext rl2 = As<Rl2DemuxContext>(s.priv_data);
         int i = 0;
         int index = av_index_search_timestamp(st, timestamp, flags);
         if (index < 0)

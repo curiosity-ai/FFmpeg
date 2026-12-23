@@ -27,7 +27,7 @@ public partial class Mscc : Dsp
 
     public int rle_uncompress(AVCodecContext avctx, GetByteContext gb, PutByteContext pb)
     {
-        MSCCContext s = (MSCCContext)avctx.priv_data;
+        MSCCContext s = As<MSCCContext>(avctx.priv_data);
         uint x = 0u;
         uint y = 0u;
         while (bytestream2_get_bytes_left(gb) > 0)
@@ -145,7 +145,7 @@ public partial class Mscc : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame, AVPacket avpkt)
     {
-        MSCCContext s = (MSCCContext)avctx.priv_data;
+        MSCCContext s = As<MSCCContext>(avctx.priv_data);
         z_stream_s zstream = s.zstream.zstream;
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
@@ -222,7 +222,7 @@ public partial class Mscc : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        MSCCContext s = (MSCCContext)avctx.priv_data;
+        MSCCContext s = As<MSCCContext>(avctx.priv_data);
         int stride = 0;
         switch (avctx.bits_per_coded_sample)
         {
@@ -258,7 +258,7 @@ public partial class Mscc : Dsp
 
     public int decode_close(AVCodecContext avctx)
     {
-        MSCCContext s = (MSCCContext)avctx.priv_data;
+        MSCCContext s = As<MSCCContext>(avctx.priv_data);
         s.decomp_buf = default;
         s.decomp_size = 0u;
         s.uncomp_buf = default;

@@ -137,7 +137,7 @@ public partial class XFaceEnc : Dsp
 
     public int xface_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
-        XFaceContext xface = (XFaceContext)avctx.priv_data;
+        XFaceContext xface = As<XFaceContext>(avctx.priv_data);
         ProbRangesQueue pq = xface_encode_frame_pq;
         pq.Clear();
         PU8 bitmap_copy = xface_encode_frame_bitmap_copy;

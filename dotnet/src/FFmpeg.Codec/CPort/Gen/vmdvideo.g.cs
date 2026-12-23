@@ -396,7 +396,7 @@ public partial class VmdVideo : Dsp
 
     public int vmdvideo_decode_end(AVCodecContext avctx)
     {
-        VmdVideoContext s = (VmdVideoContext)avctx.priv_data;
+        VmdVideoContext s = As<VmdVideoContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         s.unpack_buffer = default;
         s.unpack_buffer_size = 0;
@@ -405,7 +405,7 @@ public partial class VmdVideo : Dsp
 
     public int vmdvideo_decode_init(AVCodecContext avctx)
     {
-        VmdVideoContext s = (VmdVideoContext)avctx.priv_data;
+        VmdVideoContext s = As<VmdVideoContext>(avctx.priv_data);
         int i = 0;
         PU32 palette32 = default;
         int palette_index = 0;
@@ -454,7 +454,7 @@ public partial class VmdVideo : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        VmdVideoContext s = (VmdVideoContext)avctx.priv_data;
+        VmdVideoContext s = As<VmdVideoContext>(avctx.priv_data);
         int ret = 0;
         s.buf = buf;
         s.size = buf_size;

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_anm : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_ID_ANM = 134;
@@ -73,7 +71,7 @@ public partial class Fmt_anm : FmtBase
         int i = 0;
         int ret = 0;
         Page p = null;
-        anm = (AnmDemuxContext)s.priv_data;
+        anm = As<AnmDemuxContext>(s.priv_data);
         pb = s.pb;
         avio_skip(pb, 4L);
         if (avio_rl16(pb) != 256u)
@@ -165,7 +163,7 @@ public partial class Fmt_anm : FmtBase
         Page p = null;
         int tmp = 0;
         int record_size = 0;
-        anm = (AnmDemuxContext)s.priv_data;
+        anm = As<AnmDemuxContext>(s.priv_data);
         pb = s.pb;
         if (avio_feof(s.pb) != 0)
         {

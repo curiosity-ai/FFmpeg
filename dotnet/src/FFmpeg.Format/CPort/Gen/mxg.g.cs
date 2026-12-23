@@ -9,7 +9,6 @@ namespace FFmpeg.Format.CPort;
 public partial class Fmt_mxg : FmtBase
 {
     public const int APP13 = 237;
-    public const int AVERROR_EOF = -541478725;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -28,7 +27,7 @@ public partial class Fmt_mxg : FmtBase
     {
         AVStream video_st = null;
         AVStream audio_st = null;
-        MXGContext mxg = (MXGContext)s.priv_data;
+        MXGContext mxg = As<MXGContext>(s.priv_data);
         // video parameters will be extracted from the compressed bitstream
         video_st = avformat_new_stream(s, null);
         if (video_st == null)
@@ -106,7 +105,7 @@ public partial class Fmt_mxg : FmtBase
 
     public int mxg_update_cache(AVFormatContext s, uint cache_size)
     {
-        MXGContext mxg = (MXGContext)s.priv_data;
+        MXGContext mxg = As<MXGContext>(s.priv_data);
         uint current_pos = (uint)(mxg.buffer_ptr - mxg.buffer);
         uint soi_pos = 0;
         PU8 buffer = default;
@@ -147,7 +146,7 @@ public partial class Fmt_mxg : FmtBase
         PU8 end = default;
         PU8 search_end = default;
         byte marker = 0;
-        MXGContext mxg = (MXGContext)s.priv_data;
+        MXGContext mxg = As<MXGContext>(s.priv_data);
         while (avio_feof(s.pb) == 0 && s.pb.error == 0)
         {
             if (mxg.cache_size <= (uint)OVERREAD_SIZE)
@@ -278,7 +277,7 @@ public partial class Fmt_mxg : FmtBase
 
     public int mxg_close(AVFormatContext s)
     {
-        MXGContext mxg = (MXGContext)s.priv_data;
+        MXGContext mxg = As<MXGContext>(s.priv_data);
         mxg.buffer = default;
         return 0;
     }

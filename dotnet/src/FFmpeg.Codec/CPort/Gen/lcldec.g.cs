@@ -85,7 +85,7 @@ public partial class Lcl : Dsp
     /// <summary>@brief decompress a zlib-compressed data block into decomp_buf @param src compressed input buffer @param src_len data length in input buffer @param offset offset in decomp_buf @param expected expected decompressed length</summary>
     public int zlib_decomp(AVCodecContext avctx, PU8 src, int src_len, int offset, int expected)
     {
-        LclDecContext c = (LclDecContext)avctx.priv_data;
+        LclDecContext c = As<LclDecContext>(avctx.priv_data);
         z_stream_s zstream = c.zstream.zstream;
         int zret = inflateReset(zstream);
         if (zret != 0)
@@ -129,7 +129,7 @@ public partial class Lcl : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        LclDecContext c = (LclDecContext)avctx.priv_data;
+        LclDecContext c = As<LclDecContext>(avctx.priv_data);
         long pixel_ptr = 0;
         int row = 0;
         int col = 0;
@@ -502,7 +502,7 @@ public partial class Lcl : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        LclDecContext c = (LclDecContext)avctx.priv_data;
+        LclDecContext c = As<LclDecContext>(avctx.priv_data);
         uint basesize = (uint)(avctx.width * avctx.height);
         uint max_basesize = (uint)((avctx.width + 4 - 1 & ~3) * (avctx.height + 4 - 1 & ~3));
         uint max_decomp_size = 0;
@@ -628,7 +628,7 @@ public partial class Lcl : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        LclDecContext c = (LclDecContext)avctx.priv_data;
+        LclDecContext c = As<LclDecContext>(avctx.priv_data);
         c.decomp_buf = default;
         ff_inflate_end(c.zstream);
         return 0;

@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_paf : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_STEREO = 3;
@@ -29,7 +27,7 @@ public partial class Fmt_paf : FmtBase
 
     public int read_close(AVFormatContext s)
     {
-        PAFDemuxContext p = (PAFDemuxContext)s.priv_data;
+        PAFDemuxContext p = As<PAFDemuxContext>(s.priv_data);
         p.blocks_count_table = default;
         p.frames_offset_table = default;
         p.blocks_offset_table = default;
@@ -81,7 +79,7 @@ public partial class Fmt_paf : FmtBase
 
     public int read_header(AVFormatContext s)
     {
-        PAFDemuxContext p = (PAFDemuxContext)s.priv_data;
+        PAFDemuxContext p = As<PAFDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream ast = null;
         AVStream vst = null;
@@ -170,7 +168,7 @@ public partial class Fmt_paf : FmtBase
 
     public int read_packet(AVFormatContext s, AVPacket pkt)
     {
-        PAFDemuxContext p = (PAFDemuxContext)s.priv_data;
+        PAFDemuxContext p = As<PAFDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         uint count = 0;
         uint offset = 0;

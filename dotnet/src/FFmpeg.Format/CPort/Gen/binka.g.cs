@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_binka : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVFMT_NOTIMESTAMPS = 128;
     public const int AV_CODEC_ID_BINKAUDIO_DCT = 86064;
@@ -30,7 +28,7 @@ public partial class Fmt_binka : FmtBase
 
     public int binka_read_header(AVFormatContext s)
     {
-        BinkaDemuxContext binka = (BinkaDemuxContext)s.priv_data;
+        BinkaDemuxContext binka = As<BinkaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = null;
         int entries = 0;
@@ -85,7 +83,7 @@ public partial class Fmt_binka : FmtBase
 
     public int binka_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        BinkaDemuxContext binka = (BinkaDemuxContext)s.priv_data;
+        BinkaDemuxContext binka = As<BinkaDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream st = s.streams.V;
         long pos = 0;

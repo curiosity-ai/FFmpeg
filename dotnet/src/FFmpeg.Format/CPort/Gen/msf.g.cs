@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_msf : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVSTREAM_PARSE_FULL_RAW = 5;
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;
@@ -37,7 +36,7 @@ public partial class Fmt_msf : FmtBase
 
     public int msf_read_header(AVFormatContext s)
     {
-        MSFDemuxContext msf = (MSFDemuxContext)s.priv_data;
+        MSFDemuxContext msf = As<MSFDemuxContext>(s.priv_data);
         uint codec = 0;
         uint size = 0;
         AVStream st = null;
@@ -118,7 +117,7 @@ public partial class Fmt_msf : FmtBase
 
     public int msf_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        MSFDemuxContext msf = (MSFDemuxContext)s.priv_data;
+        MSFDemuxContext msf = As<MSFDemuxContext>(s.priv_data);
         return av_get_packet(s.pb, pkt, msf.packet_size);
     }
 

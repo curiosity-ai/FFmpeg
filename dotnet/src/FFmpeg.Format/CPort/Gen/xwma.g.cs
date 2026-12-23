@@ -8,9 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_xwma : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVINDEX_KEYFRAME = 1;
     public const int AVSTREAM_PARSE_NONE = 0;
 
     public int xwma_probe(AVProbeData p)
@@ -43,7 +40,7 @@ public partial class Fmt_xwma : FmtBase
         dpds_table_size = 0u;
         dpds_table = default;
         pb = s.pb;
-        xwma = (XWMAContext)s.priv_data;
+        xwma = As<XWMAContext>(s.priv_data);
         // The following code is mostly copied from wav.c, with some
         // minor alterations.
         // check RIFF header
@@ -288,7 +285,7 @@ public partial class Fmt_xwma : FmtBase
         int size = 0;
         long left = 0;
         AVStream st = null;
-        XWMAContext xwma = (XWMAContext)s.priv_data;
+        XWMAContext xwma = As<XWMAContext>(s.priv_data);
         st = s.streams.V;
         left = xwma.data_end - avio_tell(s.pb);
         if (left <= 0L)

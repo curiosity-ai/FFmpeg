@@ -42,7 +42,7 @@ public partial class Fmt_aadec
         SPtr<toc_entry> TOC = aa_read_header_TOC;
         PU8 header_key = aa_read_header_header_key;
         header_key.Clear(16);
-        AADemuxContext c = (AADemuxContext)s.priv_data;
+        AADemuxContext c = As<AADemuxContext>(s.priv_data);
         PS8 file_key = aa_read_header_file_key;
         AVIOContext pb = s.pb;
         AVStream st = null;
@@ -238,7 +238,7 @@ public partial class Fmt_aadec
     public int aa_read_packet(AVFormatContext s, AVPacket pkt)
     {
         int ret = 0;
-        AADemuxContext c = (AADemuxContext)s.priv_data;
+        AADemuxContext c = As<AADemuxContext>(s.priv_data);
         ulong pos = (ulong)avio_tell(s.pb);
         // are we at the end of the audio content?
         if (pos >= (ulong)c.content_end)
@@ -288,7 +288,7 @@ public partial class Fmt_aadec
 
     public int aa_read_seek(AVFormatContext s, int stream_index, long timestamp, int flags)
     {
-        AADemuxContext c = (AADemuxContext)s.priv_data;
+        AADemuxContext c = As<AADemuxContext>(s.priv_data);
         AVChapter ch = null;
         long chapter_pos = 0;
         long chapter_start = 0;
@@ -348,7 +348,7 @@ public partial class Fmt_aadec
 
     public int aa_read_close(AVFormatContext s)
     {
-        AADemuxContext c = (AADemuxContext)s.priv_data;
+        AADemuxContext c = As<AADemuxContext>(s.priv_data);
         c.tea_ctx = null;
         return 0;
     }

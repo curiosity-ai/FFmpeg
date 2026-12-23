@@ -366,7 +366,7 @@ public partial class Tscc2 : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        TSCC2Context c = (TSCC2Context)avctx.priv_data;
+        TSCC2Context c = As<TSCC2Context>(avctx.priv_data);
         GetByteContext gb = tscc2_decode_frame_gb;
         uint frame_type = 0;
         uint size = 0;
@@ -484,7 +484,7 @@ public partial class Tscc2 : Dsp
 
     public int tscc2_decode_end(AVCodecContext avctx)
     {
-        TSCC2Context c = (TSCC2Context)avctx.priv_data;
+        TSCC2Context c = As<TSCC2Context>(avctx.priv_data);
         av_frame_free(ref c.pic);
         c.slice_quants = default;
         return 0;
@@ -494,7 +494,7 @@ public partial class Tscc2 : Dsp
 
     public int tscc2_decode_init(AVCodecContext avctx)
     {
-        TSCC2Context c = (TSCC2Context)avctx.priv_data;
+        TSCC2Context c = As<TSCC2Context>(avctx.priv_data);
         c.avctx = avctx;
         avctx.pix_fmt = AV_PIX_FMT_YUV444P;
         c.mb_width = (avctx.width + 16 - 1 & ~15) >> 4;

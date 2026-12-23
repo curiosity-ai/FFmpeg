@@ -97,7 +97,7 @@ public partial class Nuv : Dsp
 
     public int codec_reinit(AVCodecContext avctx, int width, int height, int quality)
     {
-        NuvContext c = (NuvContext)avctx.priv_data;
+        NuvContext c = As<NuvContext>(avctx.priv_data);
         int ret = 0;
         width = width + 2 - 1 & ~1;
         height = height + 2 - 1 & ~1;
@@ -158,7 +158,7 @@ public partial class Nuv : Dsp
         int height = 0;
         buf = avpkt.data;
         buf_size = avpkt.size;
-        c = (NuvContext)avctx.priv_data;
+        c = As<NuvContext>(avctx.priv_data);
         orig_size = buf_size;
         size_change = 0;
         minsize = 0;
@@ -339,7 +339,7 @@ public partial class Nuv : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        NuvContext c = (NuvContext)avctx.priv_data;
+        NuvContext c = As<NuvContext>(avctx.priv_data);
         int ret = 0;
         c.pic = av_frame_alloc();
         if (c.pic == null)
@@ -367,7 +367,7 @@ public partial class Nuv : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        NuvContext c = (NuvContext)avctx.priv_data;
+        NuvContext c = As<NuvContext>(avctx.priv_data);
         c.decomp_buf = default;
         av_frame_free(ref c.pic);
         return 0;

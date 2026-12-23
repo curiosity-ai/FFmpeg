@@ -78,7 +78,7 @@ public partial class InterplayAcm : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        InterplayACMContext s = (InterplayACMContext)avctx.priv_data;
+        InterplayACMContext s = As<InterplayACMContext>(avctx.priv_data);
         s.avctx = avctx;
         if (avctx.extradata_size < 14)
         {
@@ -733,7 +733,7 @@ public partial class InterplayAcm : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame frame, ref int got_frame_ptr, AVPacket pkt)
     {
-        InterplayACMContext s = (InterplayACMContext)avctx.priv_data;
+        InterplayACMContext s = As<InterplayACMContext>(avctx.priv_data);
         GetBitContext gb = s.gb;
         PU8 buf = default;
         PS16 samples = default;
@@ -807,14 +807,14 @@ public partial class InterplayAcm : Dsp
 
     public void decode_flush(AVCodecContext avctx)
     {
-        InterplayACMContext s = (InterplayACMContext)avctx.priv_data;
+        InterplayACMContext s = As<InterplayACMContext>(avctx.priv_data);
         s.bitstream_size = 0;
         s.bitstream_index = 0;
     }
 
     public int decode_close(AVCodecContext avctx)
     {
-        InterplayACMContext s = (InterplayACMContext)avctx.priv_data;
+        InterplayACMContext s = As<InterplayACMContext>(avctx.priv_data);
         s.block = default;
         s.wrapbuf = default;
         s.ampbuf = default;

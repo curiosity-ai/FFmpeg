@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_derf : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CODEC_ID_DERF_DPCM = 81926;
     public const int AV_SAMPLE_FMT_S16 = 1;
 

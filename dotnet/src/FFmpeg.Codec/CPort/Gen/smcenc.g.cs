@@ -638,7 +638,7 @@ public partial class SmcEnc : Dsp
 
     public int smc_encode_init(AVCodecContext avctx)
     {
-        SMCContext s = (SMCContext)avctx.priv_data;
+        SMCContext s = As<SMCContext>(avctx.priv_data);
         avctx.bits_per_coded_sample = 8;
         s.prev_frame = av_frame_alloc();
         if (s.prev_frame == null)
@@ -650,7 +650,7 @@ public partial class SmcEnc : Dsp
 
     public int smc_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
-        SMCContext s = (SMCContext)avctx.priv_data;
+        SMCContext s = As<SMCContext>(avctx.priv_data);
         AVFrame pict = frame;
         PutByteContext pb = smc_encode_frame_pb;
         PU8 pal = default;
@@ -696,7 +696,7 @@ public partial class SmcEnc : Dsp
 
     public int smc_encode_end(AVCodecContext avctx)
     {
-        SMCContext s = (SMCContext)avctx.priv_data;
+        SMCContext s = As<SMCContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
         return 0;
     }

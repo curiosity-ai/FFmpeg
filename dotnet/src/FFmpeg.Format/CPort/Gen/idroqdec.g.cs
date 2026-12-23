@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_idroqdec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -38,7 +36,7 @@ public partial class Fmt_idroqdec : FmtBase
 
     public int roq_read_header(AVFormatContext s)
     {
-        RoqDemuxContext roq = (RoqDemuxContext)s.priv_data;
+        RoqDemuxContext roq = As<RoqDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         PU8 preamble = roq_read_header_preamble;
         int ret = 0;
@@ -72,7 +70,7 @@ public partial class Fmt_idroqdec : FmtBase
 
     public int roq_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        RoqDemuxContext roq = (RoqDemuxContext)s.priv_data;
+        RoqDemuxContext roq = As<RoqDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         int ret = 0;
         long chunk_size = 0;

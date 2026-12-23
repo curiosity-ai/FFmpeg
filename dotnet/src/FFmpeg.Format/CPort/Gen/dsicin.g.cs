@@ -8,7 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_dsicin : FmtBase
 {
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
@@ -91,7 +90,7 @@ public partial class Fmt_dsicin : FmtBase
     public int cin_read_header(AVFormatContext s)
     {
         int rc = 0;
-        CinDemuxContext cin = (CinDemuxContext)s.priv_data;
+        CinDemuxContext cin = As<CinDemuxContext>(s.priv_data);
         CinFileHeader hdr = cin.file_header;
         AVIOContext pb = s.pb;
         AVStream st = null;
@@ -159,7 +158,7 @@ public partial class Fmt_dsicin : FmtBase
 
     public int cin_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        CinDemuxContext cin = (CinDemuxContext)s.priv_data;
+        CinDemuxContext cin = As<CinDemuxContext>(s.priv_data);
         AVIOContext pb = s.pb;
         CinFrameHeader hdr = cin.frame_header;
         int rc = 0;

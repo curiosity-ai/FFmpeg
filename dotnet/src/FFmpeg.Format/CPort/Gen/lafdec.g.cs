@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_lafdec : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CHAN_FRONT_CENTER = 2;
@@ -38,7 +36,7 @@ public partial class Fmt_lafdec : FmtBase
 
     public int laf_read_header(AVFormatContext ctx)
     {
-        LAFContext s = (LAFContext)ctx.priv_data;
+        LAFContext s = As<LAFContext>(ctx.priv_data);
         AVIOContext pb = ctx.pb;
         uint st_count = 0;
         uint mode = 0;
@@ -177,8 +175,9 @@ public partial class Fmt_lafdec : FmtBase
         public void Clear() { data = default; nb_stored = 0; stored_index = 0; index = 0; bpp = 0; p.Clear(4096); header_len = 0; header.Clear(512); }
     }
 
-    public sealed class StreamParams : ICStruct<StreamParams>
+    public sealed class StreamParams : ICStruct<StreamParams>, IFirst
     {
+        public object First => layout;
         public AVChannelLayout layout = new();
         public float horizontal;
         public float vertical;
@@ -225,7 +224,7 @@ public partial class Fmt_lafdec : FmtBase
         int n3 = 0;
         int n4 = 0;
         pb = ctx.pb;
-        s = (LAFContext)ctx.priv_data;
+        s = As<LAFContext>(ctx.priv_data);
         st = ctx.streams.V;
         bpp = (int)s.bpp;
         pos = avio_tell(pb);
@@ -338,14 +337,14 @@ public partial class Fmt_lafdec : FmtBase
 
     public int laf_read_close(AVFormatContext ctx)
     {
-        LAFContext s = (LAFContext)ctx.priv_data;
+        LAFContext s = As<LAFContext>(ctx.priv_data);
         s.data = default;
         return 0;
     }
 
     public int laf_read_seek(AVFormatContext ctx, int stream_index, long timestamp, int flags)
     {
-        LAFContext s = (LAFContext)ctx.priv_data;
+        LAFContext s = As<LAFContext>(ctx.priv_data);
         s.stored_index = s.index = s.nb_stored = 0u;
         return -1;
     }

@@ -12,9 +12,6 @@ public partial class Fmt_argo_cvg : FmtBase
     public const int ARGO_CVG_HEADER_SIZE = 12;
     public const int ARGO_CVG_NB_BLOCKS = 32;
     public const int ARGO_CVG_SAMPLES_PER_BLOCK = 28;
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CH_LAYOUT_MONO = 4;
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;
@@ -115,7 +112,7 @@ public partial class Fmt_argo_cvg : FmtBase
         AVCodecParameters par = null;
         PU8 buf = argo_cvg_read_header_buf;
         PS8 filename = av_basename(s.url);
-        ArgoCVGDemuxContext ctx = (ArgoCVGDemuxContext)s.priv_data;
+        ArgoCVGDemuxContext ctx = As<ArgoCVGDemuxContext>(s.priv_data);
         if ((st = avformat_new_stream(s, null)) == null)
         {
             return -ENOMEM;
@@ -173,8 +170,9 @@ public partial class Fmt_argo_cvg : FmtBase
         return 0;
     }
 
-    public sealed class ArgoCVGDemuxContext : ICStruct<ArgoCVGDemuxContext>
+    public sealed class ArgoCVGDemuxContext : ICStruct<ArgoCVGDemuxContext>, IFirst
     {
+        public object First => header;
         public ArgoCVGHeader header = new();
         public uint checksum;
         public uint num_blocks;
@@ -187,7 +185,7 @@ public partial class Fmt_argo_cvg : FmtBase
     {
         int ret = 0;
         AVStream st = s.streams.V;
-        ArgoCVGDemuxContext ctx = (ArgoCVGDemuxContext)s.priv_data;
+        ArgoCVGDemuxContext ctx = As<ArgoCVGDemuxContext>(s.priv_data);
         if (ctx.blocks_read >= ctx.num_blocks)
         {
             return AVERROR_EOF;
@@ -212,7 +210,7 @@ public partial class Fmt_argo_cvg : FmtBase
     public int argo_cvg_seek(AVFormatContext s, int stream_index, long pts, int flags)
     {
         long ret = 0;
-        ArgoCVGDemuxContext ctx = (ArgoCVGDemuxContext)s.priv_data;
+        ArgoCVGDemuxContext ctx = As<ArgoCVGDemuxContext>(s.priv_data);
         if (pts != 0L || stream_index != 0)
         {
             return -EINVAL;
@@ -231,7 +229,7 @@ public partial class Fmt_argo_cvg : FmtBase
 
     public int argo_cvg_write_init(AVFormatContext s)
     {
-        ArgoCVGMuxContext ctx = (ArgoCVGMuxContext)s.priv_data;
+        ArgoCVGMuxContext ctx = As<ArgoCVGMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         if (par.ch_layout.nb_channels != 1)
         {
@@ -266,7 +264,7 @@ public partial class Fmt_argo_cvg : FmtBase
 
     public int argo_cvg_write_header(AVFormatContext s)
     {
-        ArgoCVGMuxContext ctx = (ArgoCVGMuxContext)s.priv_data;
+        ArgoCVGMuxContext ctx = As<ArgoCVGMuxContext>(s.priv_data);
         avio_wl32(s.pb, 0u);
         avio_wl32(s.pb, (uint)(!(ctx.loop == 0) ? 1 : 0));
         avio_wl32(s.pb, (uint)(!(ctx.reverb == 0) ? 1 : 0));
@@ -277,7 +275,7 @@ public partial class Fmt_argo_cvg : FmtBase
 
     public int argo_cvg_write_packet(AVFormatContext s, AVPacket pkt)
     {
-        ArgoCVGMuxContext ctx = (ArgoCVGMuxContext)s.priv_data;
+        ArgoCVGMuxContext ctx = As<ArgoCVGMuxContext>(s.priv_data);
         AVCodecParameters par = s.streams.V.codecpar;
         if (pkt.size % par.block_align != 0)
         {
@@ -298,7 +296,7 @@ public partial class Fmt_argo_cvg : FmtBase
 
     public int argo_cvg_write_trailer(AVFormatContext s)
     {
-        ArgoCVGMuxContext ctx = (ArgoCVGMuxContext)s.priv_data;
+        ArgoCVGMuxContext ctx = As<ArgoCVGMuxContext>(s.priv_data);
         long ret = 0;
         ctx.checksum += (uint)((ctx.size & 255UL) + (ctx.size >> 8 & 255UL) + (ctx.size >> 16 & 255UL) + (ctx.size >> 24));
         avio_wl32(s.pb, ctx.checksum);

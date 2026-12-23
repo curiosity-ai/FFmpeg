@@ -108,7 +108,7 @@ public partial class AdxEnc : Dsp
 
     public int adx_encode_header(AVCodecContext avctx, PU8 buf, int bufsize)
     {
-        ADXContext c = (ADXContext)avctx.priv_data;
+        ADXContext c = As<ADXContext>(avctx.priv_data);
         bytestream_put_be16(ref buf, 32768u);
         bytestream_put_be16(ref buf, (uint)(HEADER_SIZE - 4));
         bytestream_put_byte(ref buf, 3u);
@@ -129,7 +129,7 @@ public partial class AdxEnc : Dsp
 
     public int adx_encode_init(AVCodecContext avctx)
     {
-        ADXContext c = (ADXContext)avctx.priv_data;
+        ADXContext c = As<ADXContext>(avctx.priv_data);
         if (avctx.ch_layout.nb_channels > 2)
         {
             return -EINVAL;
@@ -143,7 +143,7 @@ public partial class AdxEnc : Dsp
 
     public int adx_encode_frame(AVCodecContext avctx, AVPacket avpkt, AVFrame frame, ref int got_packet_ptr)
     {
-        ADXContext c = (ADXContext)avctx.priv_data;
+        ADXContext c = As<ADXContext>(avctx.priv_data);
         PS16 samples = frame != null ? frame.data.V.S16() : default(PS16);
         PU8 dst = default;
         int channels = avctx.ch_layout.nb_channels;

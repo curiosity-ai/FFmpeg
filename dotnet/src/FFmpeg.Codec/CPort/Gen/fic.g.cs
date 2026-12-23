@@ -160,8 +160,8 @@ public partial class Fic : Dsp
 
     public int fic_decode_slice(AVCodecContext avctx, object tdata)
     {
-        FICContext ctx = (FICContext)avctx.priv_data;
-        FICThreadContext tctx = (FICThreadContext)tdata;
+        FICContext ctx = As<FICContext>(avctx.priv_data);
+        FICThreadContext tctx = As<FICThreadContext>(tdata);
         GetBitContext gb = fic_decode_slice_gb;
         PU8 src = tctx.src;
         int slice_h = tctx.slice_h;
@@ -208,7 +208,7 @@ public partial class Fic : Dsp
 
     public void fic_draw_cursor(AVCodecContext avctx, PU8 cursor_buf, int cur_x, int cur_y)
     {
-        FICContext ctx = (FICContext)avctx.priv_data;
+        FICContext ctx = As<FICContext>(avctx.priv_data);
         PU8 ptr = cursor_buf;
         SPtr<PU8> dstptr = fic_draw_cursor_dstptr;
         PU8 planes = fic_draw_cursor_planes;
@@ -273,7 +273,7 @@ public partial class Fic : Dsp
         uint slice_size = 0;
         int y_off = 0;
         int slice_h = 0;
-        ctx = (FICContext)avctx.priv_data;
+        ctx = As<FICContext>(avctx.priv_data);
         src = avpkt.data;
         skip_cursor = ctx.skip_cursor;
         // Header + at least one slice (4)
@@ -431,7 +431,7 @@ public partial class Fic : Dsp
 
     public int fic_decode_close(AVCodecContext avctx)
     {
-        FICContext ctx = (FICContext)avctx.priv_data;
+        FICContext ctx = As<FICContext>(avctx.priv_data);
         ctx.slice_data = default;
         av_frame_free(ref ctx.final_frame);
         av_frame_free(ref ctx.frame);
@@ -440,7 +440,7 @@ public partial class Fic : Dsp
 
     public int fic_decode_init(AVCodecContext avctx)
     {
-        FICContext ctx = (FICContext)avctx.priv_data;
+        FICContext ctx = As<FICContext>(avctx.priv_data);
         // Initialize various context values
         ctx.avctx = avctx;
         ctx.aligned_width = avctx.width + 16 - 1 & ~15;

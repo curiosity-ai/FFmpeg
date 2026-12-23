@@ -189,8 +189,9 @@ public partial class TrueMotion2 : Dsp
         return res;
     }
 
-    public sealed class TM2Codes : ICStruct<TM2Codes>
+    public sealed class TM2Codes : ICStruct<TM2Codes>, IFirst
     {
+        public object First => vlc;
         public VLC vlc = new();
         public int bits;
         public PS32 recode;
@@ -1065,7 +1066,7 @@ public partial class TrueMotion2 : Dsp
 
     public int decode_frame(AVCodecContext avctx, AVFrame rframe, ref int got_frame, AVPacket avpkt)
     {
-        TM2Context l = (TM2Context)avctx.priv_data;
+        TM2Context l = As<TM2Context>(avctx.priv_data);
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size & ~3;
         AVFrame p = l.pic;
@@ -1124,7 +1125,7 @@ public partial class TrueMotion2 : Dsp
 
     public int decode_init(AVCodecContext avctx)
     {
-        TM2Context l = (TM2Context)avctx.priv_data;
+        TM2Context l = As<TM2Context>(avctx.priv_data);
         int w = avctx.width;
         int h = avctx.height;
         if ((avctx.width & 3) != 0 || (avctx.height & 3) != 0)
@@ -1172,7 +1173,7 @@ public partial class TrueMotion2 : Dsp
 
     public int decode_end(AVCodecContext avctx)
     {
-        TM2Context l = (TM2Context)avctx.priv_data;
+        TM2Context l = As<TM2Context>(avctx.priv_data);
         int i = 0;
         l.last = default;
         for (i = 0; i < TM2_NUM_STREAMS; i++)

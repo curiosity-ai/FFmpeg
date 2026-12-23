@@ -8,11 +8,7 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_hxvs : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVFMT_GENERIC_INDEX = 256;
-    public const int AVINDEX_KEYFRAME = 1;
-    public const int AVIO_SEEKABLE_NORMAL = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AVSTREAM_PARSE_FULL = 1;
@@ -77,7 +73,7 @@ public partial class Fmt_hxvs : FmtBase
 
     public int hxvs_create_video_stream(AVFormatContext s, int codec_id)
     {
-        HxvsContext ctx = (HxvsContext)s.priv_data;
+        HxvsContext ctx = As<HxvsContext>(s.priv_data);
         AVIOContext pb = s.pb;
         AVStream vt = avformat_new_stream(s, null);
         if (vt == null)
@@ -107,7 +103,7 @@ public partial class Fmt_hxvs : FmtBase
 
     public int hxvs_create_audio_stream(AVFormatContext s)
     {
-        HxvsContext ctx = (HxvsContext)s.priv_data;
+        HxvsContext ctx = As<HxvsContext>(s.priv_data);
         AVStream at = avformat_new_stream(s, null);
         if (at == null)
         {
@@ -125,7 +121,7 @@ public partial class Fmt_hxvs : FmtBase
 
     public int hxvs_build_index(AVFormatContext s)
     {
-        HxvsContext ctx = (HxvsContext)s.priv_data;
+        HxvsContext ctx = As<HxvsContext>(s.priv_data);
         AVIOContext pb = s.pb;
         long size = avio_size(pb);
         if (size < 0L)
@@ -247,7 +243,7 @@ public partial class Fmt_hxvs : FmtBase
 
     public int hxvs_read_packet(AVFormatContext s, AVPacket pkt)
     {
-        HxvsContext ctx = (HxvsContext)s.priv_data;
+        HxvsContext ctx = As<HxvsContext>(s.priv_data);
         AVIOContext pb = s.pb;
         long pos = avio_tell(pb);
         uint tag = avio_rl32(pb);

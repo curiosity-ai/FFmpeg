@@ -8,8 +8,6 @@ namespace FFmpeg.Format.CPort;
 
 public partial class Fmt_gdv : FmtBase
 {
-    public const int AVERROR_EOF = -541478725;
-    public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;
     public const int AV_CODEC_ID_GDV = 227;
@@ -58,7 +56,7 @@ public partial class Fmt_gdv : FmtBase
 
     public int gdv_read_header(AVFormatContext ctx)
     {
-        GDVContext gdv = (GDVContext)ctx.priv_data;
+        GDVContext gdv = As<GDVContext>(ctx.priv_data);
         AVIOContext pb = ctx.pb;
         AVStream vst = null;
         AVStream ast = null;
@@ -159,7 +157,7 @@ public partial class Fmt_gdv : FmtBase
 
     public int gdv_read_packet(AVFormatContext ctx, AVPacket pkt)
     {
-        GDVContext gdv = (GDVContext)ctx.priv_data;
+        GDVContext gdv = As<GDVContext>(ctx.priv_data);
         AVIOContext pb = ctx.pb;
         int ret = 0;
         if (avio_feof(pb) != 0)

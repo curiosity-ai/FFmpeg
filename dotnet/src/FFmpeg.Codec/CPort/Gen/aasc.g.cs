@@ -19,7 +19,7 @@ public partial class Aasc : Dsp
 
     public int aasc_decode_init(AVCodecContext avctx)
     {
-        AascContext s = (AascContext)avctx.priv_data;
+        AascContext s = As<AascContext>(avctx.priv_data);
         PU8 ptr = default;
         int i = 0;
         s.avctx = avctx;
@@ -67,7 +67,7 @@ public partial class Aasc : Dsp
     {
         PU8 buf = avpkt.data;
         int buf_size = avpkt.size;
-        AascContext s = (AascContext)avctx.priv_data;
+        AascContext s = As<AascContext>(avctx.priv_data);
         int compr = 0;
         int i = 0;
         int stride = 0;
@@ -133,7 +133,7 @@ public partial class Aasc : Dsp
 
     public int aasc_decode_end(AVCodecContext avctx)
     {
-        AascContext s = (AascContext)avctx.priv_data;
+        AascContext s = As<AascContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
         return 0;
     }
