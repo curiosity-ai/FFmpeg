@@ -385,7 +385,7 @@ public sealed class HuffYuvDecoder : Decoder
             else
             {
                 if (y == up) leftTop = (byte)top[0];    // READ_LOWBYTE
-                LosslessDsp.AddMedian(row, top, temp, mask, ref left, ref leftTop);
+                LosslessDsp.AddMedian(row, top, temp, mask, mask, ref left, ref leftTop);
             }
             LosslessDsp.Store(row, f.Row(p, y, 2 * w));
         }

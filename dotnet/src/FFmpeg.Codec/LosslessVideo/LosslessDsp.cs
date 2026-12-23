@@ -132,8 +132,8 @@ internal static class LosslessDsp
         (left, leftTop) = ((byte)l, (byte)lt);
     }
 
-    /// <summary>add_hfyu_median_pred_int16.</summary>
-    public static void AddMedian(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> diff, int mask, ref ushort left, ref ushort leftTop)
+    /// <summary>add_hfyu_median_pred_int16 (gradientMask = mask) and magicyuv_median_pred16 (gradientMask = -1).</summary>
+    public static void AddMedian(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> diff, int mask, int gradientMask, ref ushort left, ref ushort leftTop)
     {
         int l = left, lt = leftTop;
         top = top[..dst.Length];
@@ -141,11 +141,42 @@ internal static class LosslessDsp
         for (int i = 0; i < dst.Length; i++)
         {
             int t = top[i];
-            l = (MathUtil.MidPred(l, t, (l + t - lt) & mask) + diff[i]) & mask;
+            l = (MathUtil.MidPred(l, t, (l + t - lt) & gradientMask) + diff[i]) & mask;
             lt = t;
             dst[i] = (ushort)l;
         }
         (left, leftTop) = ((ushort)l, (ushort)lt);
+    }
+
+    /// <summary>add_gradient_pred with explicit left and top-left neighbours. scratch holds one row.</summary>
+    public static void AddGradient(Span<byte> dst, ReadOnlySpan<byte> top, ReadOnlySpan<byte> diff, Span<byte> scratch, ref byte left, ref byte leftTop)
+    {
+        int n = dst.Length, i = 1;
+        if (n == 0) return;
+        top = top[..n];
+        diff = diff[..n];
+        scratch = scratch[..n];
+        scratch[0] = (byte)(diff[0] + top[0] - leftTop);
+        for (; i + 32 <= n; i += 32)
+            (Vector256.Create(diff.Slice(i, 32)) + Vector256.Create(top.Slice(i, 32)) - Vector256.Create(top.Slice(i - 1, 32))).CopyTo(scratch.Slice(i, 32));
+        for (; i < n; i++) scratch[i] = (byte)(diff[i] + top[i] - top[i - 1]);
+        leftTop = top[n - 1];
+        left = AddLeft(dst, scratch, left);
+    }
+
+    /// <summary>The same for 16 bit samples; the row starts from the sample above.</summary>
+    public static void AddGradient(Span<ushort> dst, ReadOnlySpan<ushort> top, ReadOnlySpan<ushort> diff, Span<ushort> scratch, ushort mask)
+    {
+        int n = dst.Length, i = 1;
+        if (n == 0) return;
+        top = top[..n];
+        diff = diff[..n];
+        scratch = scratch[..n];
+        scratch[0] = (ushort)(diff[0] + top[0]);
+        for (; i + 16 <= n; i += 16)
+            (Vector256.Create(diff.Slice(i, 16)) + Vector256.Create(top.Slice(i, 16)) - Vector256.Create(top.Slice(i - 1, 16))).CopyTo(scratch.Slice(i, 16));
+        for (; i < n; i++) scratch[i] = (ushort)(diff[i] + top[i] - top[i - 1]);
+        AddLeft(dst, scratch, mask, 0);
     }
 
     /// <summary>sub_median_pred; left and leftTop are the pixels before src and top.</summary>
