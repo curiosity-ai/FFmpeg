@@ -79,6 +79,15 @@ public sealed class AdtsToAsc
         r.Skip(position);
         if (writeId) w.Write(3, 5);
         int offset = w.Position;
+        CopyPce(ref w, ref r);
+        end = r.Position;
+        w.Flush();
+        return w.Position - offset;
+    }
+
+    /// <summary>ff_copy_pce_data on open bit streams: the comment is byte-aligned separately in source and destination.</summary>
+    public static void CopyPce(ref BitWriter w, ref BitReader r)
+    {
         Copy(ref w, ref r, 10); // tag, object type, frequency
         uint five = Copy(ref w, ref r, 4) + Copy(ref w, ref r, 4) + Copy(ref w, ref r, 4); // front, side, back
         uint four = Copy(ref w, ref r, 2) + Copy(ref w, ref r, 3); // LFE, data
@@ -92,8 +101,5 @@ public sealed class AdtsToAsc
         w.AlignToByte();
         r.AlignToByte();
         for (uint comment = Copy(ref w, ref r, 8); comment > 0; comment--) Copy(ref w, ref r, 8);
-        end = r.Position;
-        w.Flush();
-        return w.Position - offset;
     }
 }

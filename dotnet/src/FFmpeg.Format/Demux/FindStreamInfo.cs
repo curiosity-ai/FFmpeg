@@ -105,6 +105,7 @@ public abstract partial class Demuxer
         S(ref c.FrameSize, ref b.FrameSize, d.FrameSize);
         S(ref c.InitialPadding, ref b.InitialPadding, d.InitialPadding);
         S(ref c.SeekPreroll, ref b.SeekPreroll, d.SeekPreroll);
+        S(ref c.ExtraData, ref b.ExtraData, d.ExtraData); // aac_latm finds it in the stream
     }
 
     private static string? MissingParameters(MediaStream st)

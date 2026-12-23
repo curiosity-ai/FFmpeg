@@ -95,6 +95,11 @@ internal sealed partial class AacDecoder : Decoder
 
     protected override void Decode(Packet packet)
     {
+        if (_latm is not null)
+        {
+            DecodeLatm(_latm, packet);
+            return;
+        }
         var config = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.NewExtradata);
         var dual = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.JpDualmono);
         if (packet.Size != 0) config ??= _pendingConfig;
