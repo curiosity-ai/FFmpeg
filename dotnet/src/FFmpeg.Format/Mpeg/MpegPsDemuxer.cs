@@ -330,7 +330,7 @@ internal sealed class MpegPsDemuxer : Demuxer
                     }
                 }
             }
-            var st = Streams.Find(s => s.Id == code) ?? AddStream(code, len, pcmDvd, pcmDvda);
+            var st = StreamById(code) ?? AddStream(code, len, pcmDvd, pcmDvda);
             if (st is null || st.Discard) { IO.Skip(len); continue; }
             if (lpcm)
             {

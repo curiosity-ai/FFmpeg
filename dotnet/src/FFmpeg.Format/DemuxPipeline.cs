@@ -71,6 +71,13 @@ public abstract partial class Demuxer
         return ts;
     }
 
+    /// <summary>The first stream with this id.</summary>
+    protected MediaStream? StreamById(int id)
+    {
+        foreach (var st in Streams) if (st.Id == id) return st;
+        return null;
+    }
+
     /// <summary>av_find_program_from_stream.</summary>
     protected MediaProgram? FindProgramFromStream(MediaProgram? last, int stream)
     {
