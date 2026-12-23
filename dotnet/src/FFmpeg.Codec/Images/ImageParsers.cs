@@ -511,3 +511,60 @@ internal sealed class GifParser : ImageParser
         _key = false;
     }
 }
+
+/// <summary>Port of libavcodec/webp_parser.c.</summary>
+internal sealed class WebpParser : ImageParser
+{
+    private uint _size, _remaining;
+    private int _found;
+
+    public override void Reset() { base.Reset(); _size = _remaining = 0; _found = 0; }
+
+    public override int Parse(ReadOnlySpan<byte> buf, out ReadOnlySpan<byte> frame)
+    {
+        PictureType = PictureType.None;
+        ulong state = Pc.State64;
+        int next = ParseContext.EndNotFound, i = 0;
+        while (true)
+        {
+            bool restart = false;
+            if (_found <= 8)
+            {
+                for (; i < buf.Length; i++)
+                {
+                    state = state << 8 | buf[i];
+                    if (_found == 0)
+                    {
+                        if (state >> 32 == 0x52494646) // RIFF
+                        {
+                            _size = BinaryPrimitives.ReverseEndianness((uint)state);
+                            if (_size is > 15 and <= uint.MaxValue - 10) { _found = 1; _size += 8; }
+                        }
+                    }
+                    else if (_found == 8)
+                    {
+                        if (state >> 32 != 0x57454250) { _found = 0; continue; } // WEBP
+                        _found++;
+                        _remaining = _size + (uint)i - 15;
+                        if (Pc.Index + i > 15) { next = i - 15; state = 0; }
+                        else { Pc.State64 = 0; restart = true; }
+                        break;
+                    }
+                    else _found++;
+                }
+                if (restart) continue;
+                Pc.State64 = state;
+            }
+            else if (_remaining != 0)
+            {
+                i = (int)Math.Min(_remaining, (uint)buf.Length);
+                _remaining -= (uint)i;
+                if (_remaining == 0) { _found = 0; continue; }
+            }
+            break;
+        }
+        if (!Pc.Combine(next, buf, out frame)) return buf.Length;
+        _found = next != ParseContext.EndNotFound && next < 0 ? Math.Max(_found - i - 1, 0) : 0;
+        return next == ParseContext.EndNotFound ? 0 : Math.Max(next, 0);
+    }
+}

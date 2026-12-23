@@ -13,6 +13,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("targa", CodecId.Targa, static (p, o) => new TargaDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("qoi", CodecId.Qoi, static (p, o) => new QoiDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("gif", CodecId.Gif, static (p, o) => new GifDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("webp", CodecId.Webp, static (p, o) => new WebpDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("png", CodecId.Png, static (p, t, o) => new PngEncoder(p, t, o), PngEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("bmp", CodecId.Bmp, static (p, t, o) => new BmpEncoder(p, t, o), BmpEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("targa", CodecId.Targa, static (p, t, o) => new TargaEncoder(p, t, o), TargaEncoder.Formats));
@@ -45,6 +46,7 @@ internal static partial class Registration
         ParserRegistry.Add(CodecId.Bmp, static () => new BmpParser());
         ParserRegistry.Add(CodecId.Qoi, static () => new QoiParser());
         ParserRegistry.Add(CodecId.Gif, static () => new GifParser());
+        ParserRegistry.Add(CodecId.Webp, static () => new WebpParser());
         foreach (var id in (ReadOnlySpan<CodecId>)[CodecId.Pgm, CodecId.Pgmyuv, CodecId.Ppm, CodecId.Pbm, CodecId.Pam, CodecId.Pfm, CodecId.Phm])
             ParserRegistry.Add(id, () => new PnmParser(id));
     }
