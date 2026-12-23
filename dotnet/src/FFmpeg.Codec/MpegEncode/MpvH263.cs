@@ -296,6 +296,16 @@ internal class H263Encoder : MpvEnc
     protected override void Setup()
     {
         Format = OutFormat.H263;
+        if (Id == CodecId.Rv10)
+        {
+            if (((Par.Width | Par.Height) & 15) != 0) throw Invalid("width and height must be a multiple of 16");
+            if (Par.Width * Par.Height >= 1 << 20) throw FFmpegException.NotSupported("resolutions of 2^20 pixels and more for RealVideo 1");
+        }
+        if (Id == CodecId.Rv20)
+        {
+            ModifiedQuant = H263Aic = LoopFilter = true; // AIC is set again for each picture
+            Main.UnrestrictedMv = false;
+        }
         if (Id == CodecId.H263 && H263Enc.FormatOf(Par.Width, Par.Height) == 8)
             throw Invalid($"The specified picture size of {Par.Width}x{Par.Height} is not valid for the H.263 codec. Valid sizes are 128x96, 176x144, 352x288, 704x576, and 1408x1152. Try H.263+.");
         if (_flv)
@@ -318,7 +328,41 @@ internal class H263Encoder : MpvEnc
     protected override void EncodePictureHeader()
     {
         if (_flv) FlvHeader();
+        else if (Id == CodecId.Rv10) Rv10Header();
+        else if (Id == CodecId.Rv20) Rv20Header();
         else H263Header();
+    }
+
+    /// <summary>rv10_encode_picture_header (rv10enc.c).</summary>
+    private void Rv10Header()
+    {
+        ref var pb = ref Main.Pb;
+        pb.Put(1, 1);
+        pb.Put(1, Main.PictType == PictureType.P ? 1 : 0);
+        pb.Put(1, 0); // not a PB frame
+        pb.Put(5, Main.QScale);
+        pb.Put(12, 0); // position of the first macroblock
+        pb.Put(12, Main.MbWidth * Main.MbHeight);
+        pb.Put(3, 0);
+    }
+
+    private byte[]? _aicDc, _interDc;
+
+    /// <summary>ff_rv20_encode_picture_header (rv20enc.c).</summary>
+    private void Rv20Header()
+    {
+        var s = Main;
+        s.Pb.Put(2, s.PictType == PictureType.I ? 1 : 2);
+        s.Pb.Put(1, 0);
+        s.Pb.Put(5, s.QScale);
+        s.Pb.PutS(8, s.PictureNumber);
+        s.MbX = s.MbY = 0;
+        EncodeMba(s);
+        s.Pb.Put(1, s.NoRounding ? 1 : 0);
+        H263Aic = s.PictType == PictureType.I;
+        _aicDc ??= Mpeg4Tables.AicDcScale.ToArray();
+        _interDc ??= Mpeg4Tables.ConstDcScale[..32].ToArray();
+        s.YDcScaleTable = s.CDcScaleTable = H263Aic ? _aicDc : _interDc;
     }
 
     private void H263Header()

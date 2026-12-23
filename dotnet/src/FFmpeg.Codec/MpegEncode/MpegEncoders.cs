@@ -27,5 +27,9 @@ static partial class Registration
         CodecRegistry.Add(new EncoderInfo("flv", CodecId.Flv1, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("h263", CodecId.H263, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
         CodecRegistry.Add(new EncoderInfo("h263p", CodecId.H263p, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("h261", CodecId.H261, static (p, t, o) => Start(new H261Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("rv10", CodecId.Rv10, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("rv20", CodecId.Rv20, static (p, t, o) => Start(new H263Encoder(p, t, o)), yuv420) { ColorRanges = limited });
+        CodecRegistry.Add(new EncoderInfo("speedhq", CodecId.Speedhq, static (p, t, o) => Start(new SpeedHqEncoder(p, t, o)), [PixelFormat.Yuv420p, PixelFormat.Yuv422p, PixelFormat.Yuv444p]) { ColorRanges = limited });
     }
 }

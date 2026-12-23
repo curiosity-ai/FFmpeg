@@ -17,13 +17,13 @@ internal static class Mpeg12Enc
     static Mpeg12Enc() => LevelRun(Mpeg12Data.Run, Mpeg12Data.Level, MaxLevel, IndexRun);
 
     /// <summary>ff_rl_init_level_run.</summary>
-    public static void LevelRun(ReadOnlySpan<byte> run, ReadOnlySpan<byte> level, byte[] maxLevel, byte[] indexRun)
+    public static void LevelRun(ReadOnlySpan<byte> run, ReadOnlySpan<byte> level, byte[] maxLevel, byte[] indexRun, int elements = Elements)
     {
-        indexRun.AsSpan().Fill(Elements);
-        for (int i = 0; i < Elements; i++)
+        indexRun.AsSpan().Fill((byte)elements);
+        for (int i = 0; i < elements; i++)
         {
             int r = run[i];
-            if (indexRun[r] == Elements) indexRun[r] = (byte)i;
+            if (indexRun[r] == elements) indexRun[r] = (byte)i;
             maxLevel[r] = Math.Max(maxLevel[r], level[i]);
         }
     }
@@ -37,7 +37,7 @@ internal static class Mpeg12Enc
             int a = Math.Abs(i - 64);
             if (a == 0) continue;
             for (int run = 0; run < 64; run++)
-                t[run * 128 + i] = (byte)(a > maxLevel[run] ? vlcBits[Elements] + 6 + 8 : vlcBits[indexRun[run] + a - 1] + 1);
+                t[run * 128 + i] = (byte)(a > maxLevel[run] || indexRun[run] + a - 1 >= Elements ? vlcBits[Elements] + 6 + 8 : vlcBits[indexRun[run] + a - 1] + 1);
         }
         return t;
     }

@@ -65,6 +65,27 @@ internal struct PutBits
         _acc = 0;
     }
 
+    /// <summary>put_bits_le. A buffer is written either with this or with the other methods.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void PutLe(int n, uint v)
+    {
+        _acc |= (ulong)v << _n;
+        _n += n;
+        if (_n < 32) return;
+        BinaryPrimitives.WriteUInt32LittleEndian(Buf.AsSpan(Pos, 4), (uint)_acc);
+        Pos += 4;
+        _n -= 32;
+        _acc >>= 32;
+    }
+
+    /// <summary>flush_put_bits_le.</summary>
+    public void FlushLe()
+    {
+        for (; _n > 0; _n -= 8, _acc >>= 8) Buf[Pos++] = (byte)_acc;
+        _n = 0;
+        _acc = 0;
+    }
+
     /// <summary>align_put_bits.</summary>
     public void Align() => Put(-_n & 7, 0);
 
