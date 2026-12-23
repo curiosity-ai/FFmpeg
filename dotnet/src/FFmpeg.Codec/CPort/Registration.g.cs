@@ -245,4 +245,71 @@ internal static partial class Registration
         CDecoder.Add(Xxan.ff_xan_wc4_decoder);
         CDecoder.Add(Yop.ff_yop_decoder);
     }
+
+    static partial void RegisterMiscAudioC()
+    {
+        CDecoder.Add(Als.ff_als_decoder);
+        CDecoder.Add(Aptx.ff_aptx_decoder);
+        CDecoder.Add(Aptx.ff_aptx_hd_decoder);
+        CEncoder.Add(Aptx.ff_aptx_encoder);
+        CEncoder.Add(Aptx.ff_aptx_hd_encoder);
+        CDecoder.Add(Bonk.ff_bonk_decoder);
+        CDecoder.Add(Cook.ff_cook_decoder);
+        CDecoder.Add(Dfpwm.ff_dfpwm_decoder);
+        CEncoder.Add(DfpwmEnc.ff_dfpwm_encoder);
+        CDecoder.Add(DolbyE.ff_dolby_e_decoder);
+        CDecoder.Add(Dsd.ff_dsd_lsbf_decoder);
+        CDecoder.Add(Dsd.ff_dsd_msbf_decoder);
+        CDecoder.Add(Dsd.ff_dsd_msbf_planar_decoder);
+        CDecoder.Add(Dsd.ff_dsd_lsbf_planar_decoder);
+        CEncoder.Add(Dsd.ff_dsd_msbf_encoder);
+        CEncoder.Add(Dsd.ff_dsd_msbf_planar_encoder);
+        CEncoder.Add(Dsd.ff_dsd_lsbf_planar_encoder);
+        CDecoder.Add(Dsd.ff_dst_decoder);
+        CDecoder.Add(WaveSynth.ff_ffwavesynth_decoder);
+        CDecoder.Add(Hca.ff_hca_decoder);
+        CDecoder.Add(Imc.ff_imc_decoder);
+        CDecoder.Add(Imc.ff_iac_decoder);
+        CDecoder.Add(Mace.ff_mace3_decoder);
+        CDecoder.Add(Mace.ff_mace6_decoder);
+        CDecoder.Add(TwinVq.ff_metasound_decoder);
+        CDecoder.Add(Mpc.ff_mpc7_decoder);
+        CDecoder.Add(Mpc.ff_mpc8_decoder);
+        CDecoder.Add(On2Avc.ff_on2avc_decoder);
+        CDecoder.Add(Osq.ff_osq_decoder);
+        CDecoder.Add(Qdm2.ff_qdm2_decoder);
+        CDecoder.Add(Qdmc.ff_qdmc_decoder);
+        CDecoder.Add(Qoa.ff_qoa_decoder);
+        CDecoder.Add(Ralf.ff_ralf_decoder);
+        CDecoder.Add(Rka.ff_rka_decoder);
+        CDecoder.Add(S302m.ff_s302m_decoder);
+        CEncoder.Add(S302mEnc.ff_s302m_encoder);
+        CDecoder.Add(Sbc.ff_sbc_decoder);
+        CEncoder.Add(Sbc.ff_sbc_encoder);
+        CDecoder.Add(Shorten.ff_shorten_decoder);
+        CDecoder.Add(Siren.ff_siren_decoder);
+        CDecoder.Add(Siren.ff_msnsiren_decoder);
+        CDecoder.Add(Tak.ff_tak_decoder);
+        CDecoder.Add(TwinVq.ff_twinvq_decoder);
+        CDecoder.Add(WavArc.ff_wavarc_decoder);
+    }
+
+    static partial void RegisterSpeechC()
+    {
+        CDecoder.Add(AmrNb.ff_amrnb_decoder);
+        CDecoder.Add(AmrWb.ff_amrwb_decoder);
+        CDecoder.Add(Evrc.ff_evrc_decoder);
+        CDecoder.Add(G7231.ff_g723_1_decoder);
+        CEncoder.Add(G7231.ff_g723_1_encoder);
+        CDecoder.Add(G729.ff_g729_decoder);
+        CDecoder.Add(G729.ff_acelp_kelvin_decoder);
+        CDecoder.Add(Ilbc.ff_ilbc_decoder);
+        CDecoder.Add(Nellymoser.ff_nellymoser_decoder);
+        CEncoder.Add(Nellymoser.ff_nellymoser_encoder);
+        CDecoder.Add(Qcelp.ff_qcelp_decoder);
+        CDecoder.Add(Ra144.ff_ra_144_decoder);
+        CEncoder.Add(Ra144.ff_ra_144_encoder);
+        CDecoder.Add(Sipr.ff_sipr_decoder);
+        CDecoder.Add(Speex.ff_speex_decoder);
+    }
 }

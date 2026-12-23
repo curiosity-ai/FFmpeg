@@ -18,10 +18,10 @@ internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int ini
     private long ToTimeBase(long samples) => samples == FFConst.NoPts ? samples : MathUtil.RescaleQ(samples, SampleTb, timeBase);
 
     /// <summary>ff_af_queue_add.</summary>
-    public void Add(Frame f)
+    public void Add(Frame f) => Add(f.Pts, f.SampleCount);
+    public void Add(long framePts, int n)
     {
-        int n = f.SampleCount;
-        long pts = f.Pts == FFConst.NoPts ? f.Pts : MathUtil.RescaleQ(f.Pts, timeBase, SampleTb) - _remainingDelay;
+        long pts = framePts == FFConst.NoPts ? framePts : MathUtil.RescaleQ(framePts, timeBase, SampleTb) - _remainingDelay;
         if (pts != FFConst.NoPts && _frames.Count > 0 && _frames[^1].Pts >= pts) Log.Warn("Queue input is backward in time");
         _frames.Add((pts, n + _remainingDelay));
         _remainingDelay = 0;

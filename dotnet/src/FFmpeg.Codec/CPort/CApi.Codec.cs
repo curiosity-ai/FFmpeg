@@ -99,7 +99,7 @@ public sealed class AVFrame : ICStruct
     public SPtr<PU8> data = SPtr<PU8>.New(8), extended_data;
     public PS32 linesize = PS32.New(8);
     public RefBuffer?[] Buffers = new RefBuffer?[8];
-    public int width, height, nb_samples, format, pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location, alpha_mode;
+    public int width, height, nb_samples, decode_error_flags, format, pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location, alpha_mode;
     public ulong crop_top, crop_bottom, crop_left, crop_right;
     public AVRational sample_aspect_ratio, time_base;
     public long pts, pkt_dts, best_effort_timestamp, duration;
@@ -161,7 +161,7 @@ public sealed class AVPacket : ICStruct
     public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
 }
 
-public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; }
+public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples; }
 
 public sealed class AVCodecContext
 {

@@ -16,5 +16,12 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("comfortnoise", CodecId.Comfortnoise, static (p, o) => new ComfortNoiseDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("comfortnoise", CodecId.Comfortnoise, static (p, t, o) => new ComfortNoiseEncoder(p, t, o),
             SampleFormats: [SampleFormat.S16], ChannelLayouts: [ChannelLayout.Mono]));
+        RegisterSpeechC();
     }
+
+    static partial void RegisterMiscAudio() => RegisterMiscAudioC();
+
+    /// <summary>Codecs translated by tools/c2cs.</summary>
+    static partial void RegisterSpeechC();
+    static partial void RegisterMiscAudioC();
 }

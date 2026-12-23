@@ -1157,7 +1157,7 @@ class Tr:
                 if a['kind'] == 'UnaryExprOrTypeTraitExpr': parts.append(f'new_priv = static () => new {self.cs(self.types_arg(a))}()')
                 continue
             if ft[0] in ('ptr', 'arr') and ft[1][0] == 'ptr' and False: pass
-            c = self.initval(v, ft, self.m.reps.get(('f', rec, fn))) if ft[0] != 'arr' else self.initexpr(v, ft).c
+            c = self.initval(v, ft, 'sptr' if fn == 'ch_layouts' else self.m.reps.get(('f', rec, fn))) if ft[0] != 'arr' else self.initexpr(v, ft).c
             if ft[0] == 'arr' and noparen(v)['kind'] == 'StringLiteral':
                 vals = []; self.flatvals(v, ft, vals); c = f'{self.cs(ft)}.Of([{", ".join(vals)}])'
             if c in ('0', 'default', 'null', '0u', '0UL', '0L'): continue
@@ -1210,6 +1210,7 @@ class Tr:
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
                 elif ft[0] == 'rec': setter = f'static (o, v) => (({rec})o).{fld} = v.q'
                 elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = v.str.Length / 2; }}'
+                elif typ == 'DICT': setter = f'static (o, v) => (({rec})o).{fld} = ParseDict(v.str)'
                 else: setter = f'static (o, v) => (({rec})o).{fld} = S(v.str)'
             if typ in ('STRING', 'BINARY'): val = val if val.startswith('"') else 'null'
             elif val == 'null' or val == 'default': val = '0'
@@ -1217,6 +1218,11 @@ class Tr:
         return ['options = [\n' + '\n'.join(out) + '\n        ]']
 
     def optrec(self, n, fld):
+        if '.' in fld:
+            first, *rest = fld.split('.')
+            name, t = self.optrec(n, first)
+            for f in rest: t = dict(self.tu.fieldlist(t[1]))[f]
+            return name, t
         for name, d in self.tu.top.items():
             if name.startswith('struct ') and self.mainfile(d):
                 for f, t in self.tu.fieldlist(name[7:]):

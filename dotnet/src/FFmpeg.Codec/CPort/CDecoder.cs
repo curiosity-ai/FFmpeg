@@ -237,6 +237,7 @@ public sealed class CEncoder : Encoder
     private readonly AVPacket _pkt = new();
     private readonly bool _delay, _audio;
     private bool _open;
+    private int _padding;
 
     public CEncoder(FFCodec codec, CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
@@ -305,23 +306,29 @@ public sealed class CEncoder : Encoder
             (a.Buffers[i], a.data[i]) = (p.Buffer!.AddRef(), new(p.Buffer.Array, p.Offset));
             if (i < 8) a.linesize[i] = p.Stride;
         }
-        if (_audio && _c.frame_size > 0 && a.nb_samples < _c.frame_size && (_c.codec.capabilities & (1 << 6)) == 0) Pad(a);
+        _padding = 0;
+        if (_audio && _c.frame_size > 0 && a.nb_samples < _c.frame_size && (_c.codec.capabilities & (1 << 6)) == 0)
+        {
+            int unit = _c.@internal.pad_samples > 0 ? _c.@internal.pad_samples : _c.frame_size;
+            _padding = (a.nb_samples + unit - 1) / unit * unit - a.nb_samples;
+            if (_padding > 0) Pad(a, a.nb_samples + _padding);
+        }
         Run(a);
         CLib.av_frame_unref(a);
     }
 
     /// <summary>pad_last_frame</summary>
-    private void Pad(AVFrame a)
+    private static void Pad(AVFrame a, int total)
     {
         int n = a.nb_samples, planes = ((SampleFormat)a.format).IsPlanar ? a.ch_layout.nb_channels : 1, bytes = ((SampleFormat)a.format).BytesPerSample * (planes > 1 ? 1 : ((SampleFormat)a.format).IsPlanar ? 1 : a.ch_layout.nb_channels);
         for (int i = 0; i < planes; i++)
         {
-            var d = PU8.Alloc(_c.frame_size * bytes);
+            var d = PU8.Alloc(total * bytes);
             CLib.memcpy(d, a.data[i], n * bytes);
-            if (a.format is 0 or 5) CLib.memset(d + n * bytes, 0x80, (_c.frame_size - n) * bytes);
+            if (a.format is 0 or 5) CLib.memset(d + n * bytes, 0x80, (total - n) * bytes);
             a.data[i] = d;
         }
-        a.nb_samples = _c.frame_size;
+        a.nb_samples = total;
     }
 
     private bool Run(AVFrame? a)
@@ -333,12 +340,7 @@ public sealed class CEncoder : Encoder
         catch (Exception e) when (CDecoder.IsDataError(e)) { Log.Verbose($"{_c.codec.name}: {e}"); ret = -22; }
         CDecoder.Check(ret, _c.codec.name);
         if (got == 0) return false;
-        if (!_delay)
-        {
-            (p.pts, p.duration) = (a!.pts, a.duration);
-            if (_audio && p.duration == 0) p.duration = MathUtil.RescaleQ(a.nb_samples, new(1, _c.sample_rate), TimeBase);
-            p.dts = p.pts;
-        }
+        if (!_delay) SetProps(p, a!);
         else if (CodecDescriptors.TryGet(Par.CodecId) is { } d && (d.Props & CodecProps.Reorder) == 0) p.dts = p.pts;
         var o = NewPacket();
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
@@ -348,6 +350,30 @@ public sealed class CEncoder : Encoder
         Output(o);
         return true;
     }
+
+    /// <summary>encode_set_packet_props</summary>
+    private void SetProps(AVPacket p, AVFrame a)
+    {
+        (p.pts, p.duration) = (a.pts, a.duration);
+        if (_audio)
+        {
+            if (p.pts != FFConst.NoPts) p.pts -= Samples(_c.initial_padding);
+            if (p.duration == 0) p.duration = Samples(a.nb_samples - _padding);
+            if (_padding > 0)
+            {
+                p.duration = Math.Min(p.duration + Samples(_c.initial_padding), Samples(a.nb_samples));
+                int discard = Math.Max(0, _padding - _c.initial_padding);
+                if (discard > 0)
+                {
+                    var sd = new byte[10];
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(sd.AsSpan(4), discard);
+                    (p.Side ??= []).Add(new((int)PacketSideDataType.SkipSamples, sd));
+                }
+            }
+        }
+        p.dts = p.pts;
+    }
+    private long Samples(int n) => MathUtil.RescaleQ(n, new(1, _c.sample_rate), TimeBase);
 
     protected override void Drain() { if (_delay) while (Run(null)) { } }
 
