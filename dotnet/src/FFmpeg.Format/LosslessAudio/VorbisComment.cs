@@ -115,12 +115,29 @@ public static class VorbisComment
         return key;
     }
 
-    /// <summary>ff_metadata_conv to native names + ff_vorbis_comment_write.</summary>
-    public static byte[] Write(IReadOnlyDictionary<string, string> m, string vendor)
+    /// <summary>ff_metadata_conv(m, ff_vorbis_comment_metadata_conv, NULL): renames generic keys to native ones in place.</summary>
+    public static void ToNative(Dictionary<string, string> m)
+    {
+        var tags = m.ToList();
+        m.Clear();
+        foreach (var (k, v) in tags) m.TryAdd(Convert2(k, toNative: true), v);
+    }
+
+    /// <summary>ff_metadata_conv to native names + ff_vorbis_comment_write. Without tags no chapters are written, as in C.</summary>
+    public static byte[] Write(IReadOnlyDictionary<string, string> m, string vendor, IReadOnlyList<Chapter>? chapters = null)
     {
         var ms = new MemoryStream();
         var tags = new List<string>();
         foreach (var (k, v) in m) tags.Add(Convert2(k, toNative: true) + "=" + v);
+        for (int i = 0; tags.Count > 0 && i < Math.Min(chapters?.Count ?? 0, 1000); i++)
+        {
+            var c = chapters![i];
+            int s = (int)MathUtil.Rescale(c.Start, c.TimeBase.Num, c.TimeBase.Den);
+            int millis = (int)(MathUtil.RescaleQ(c.Start, c.TimeBase, new(1, 1000)) % 1000);
+            string time = $"CHAPTER{i:000}={s / 3600:00}:{s / 60 % 60:00}:{s % 60:00}.{millis:000}";
+            tags.Add(time);
+            foreach (var (k, v) in c.Metadata) tags.Add($"{time[..10]}{(k == "title" ? "NAME" : k)}={v}");
+        }
         Put(vendor);
         Span<byte> t = stackalloc byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(t, tags.Count);
