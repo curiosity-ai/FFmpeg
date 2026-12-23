@@ -590,9 +590,9 @@ public abstract partial class Demuxer
         if (p.FieldOrder != FieldOrder.Unknown && c.FieldOrder == FieldOrder.Unknown) c.FieldOrder = p.FieldOrder;
         if (p.FrameRate.Num > 0) c.FrameRate = p.FrameRate;
         if (p.VideoDelay > 0 || c.CodecId == CodecId.Mpeg4 && sti.Parser.Parser.PictureType != PictureType.None) c.VideoDelay = p.VideoDelay;
-        if (p.CodecId == CodecId.Av1) // the only parser that sets these
+        if (p.CodecId == CodecId.Av1 && p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
+        if (p.CodecId == CodecId.Av1 || c.CodecId == CodecId.Vvc && p.ColorRange != ColorRange.Unspecified) // the only parsers that set these
         {
-            if (p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
             (c.ColorSpace, c.ColorPrimaries, c.ColorTransfer, c.ColorRange) = (p.ColorSpace, p.ColorPrimaries, p.ColorTransfer, p.ColorRange);
         }
     }

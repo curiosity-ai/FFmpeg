@@ -1,5 +1,6 @@
 // Port of the frame level of libavcodec/hevc/hevcdec.c and of refs.c (LGPL-2.1-or-later).
 using System.Security.Cryptography;
+using FFmpeg.Codec.H264;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Hevc;
@@ -165,6 +166,7 @@ internal sealed class HevcDecoder : Decoder
                 throw FFmpegException.InvalidData(ret == Err.PatchWelcome ? "unsupported HEVC feature" : "Error parsing NAL unit");
         }
         if (_cur is null) return;
+        _cur.Grain?.Apply(_cur.GrainFrame, _cur.F, _cur.Poc);
         bool ok = (Detect & ErrorDetection.CrcCheck) == 0 || !_sei.HashIsMd5 || VerifyMd5(_cur.F);
         if (!ok && Explode) throw FFmpegException.InvalidData("Mismatching checksum of the picture");
         _sei.HashIsMd5 = false;
@@ -311,11 +313,27 @@ internal sealed class HevcDecoder : Decoder
         if (ret < 0 || (ret = FrameRps(irap)) < 0) return ret;
         var f = _cur!.F;
         f.IsKey = irap;
-        f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
         _sei.Common.Attach(f, irap && _noRaslOutput);
+        if (_sei.Common.TakeGrain() is { } grain) StartGrain(_cur, grain);
+        f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
         ref readonly var layer = ref sps.TemporalLayer[sps.MaxSubLayers - 1];
         OutputFrames(layer.NumReorderPics, layer.MaxDecPicBuffering, false);
         return 0;
+    }
+
+    /// <summary>The film grain part of hevc_frame_start and ff_h2645_sei_to_frame.</summary>
+    private void StartGrain(HevcFrame r, FilmGrain grain)
+    {
+        var (sps, f) = (_sps!, r.F);
+        var source = new GrainSource(sps.BitDepth, sps.BitDepthChroma, sps.VideoSignalTypePresent ? sps.FullRange ? 2 : 1 : 0);
+        if (sps.ColourDescriptionPresent) source = source with { Primaries = sps.ColourPrimaries, Transfer = sps.Transfer, Matrix = sps.Matrix };
+        if (ExportFilmGrain) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
+        else if (grain.Supports(f.PixelFormat) && grain.Matches(f, source))
+        {
+            r.Grain = grain;
+            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height);
+            r.GrainFrame.CopyProps(f); // without the picture type, as in C
+        }
     }
 
     private void Unref(HevcFrame f, int flags)
@@ -325,6 +343,8 @@ internal sealed class HevcDecoder : Decoder
         if (f.Flags != 0 || !f.InUse) return;
         f.InUse = false;
         f.F.Unref();
+        f.GrainFrame.Unref();
+        f.Grain = null;
         f.Pps = null;
         f.RefPicList = null;
         if (f.Motion is not null) _motionPool.Push(f.Motion);
@@ -406,9 +426,10 @@ internal sealed class HevcDecoder : Decoder
 
     private void Emit(HevcFrame f)
     {
-        if ((f.Flags & HevcFrame.FlagCorrupt) != 0) f.F.Flags |= FrameFlags.Corrupt;
+        var src = f.Grain is null ? f.F : f.GrainFrame;
+        if ((f.Flags & HevcFrame.FlagCorrupt) != 0) src.Flags |= FrameFlags.Corrupt;
         var dst = NewFrame();
-        dst.Ref(f.F);
+        dst.Ref(src);
         ApplyCropping(dst);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);

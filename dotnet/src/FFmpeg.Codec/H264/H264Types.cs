@@ -76,6 +76,11 @@ internal sealed class H264Picture
 {
     public const int DelayedRef = 4;
     public readonly Frame F = new();
+    /// <summary>The picture that is output if <see cref="NeedsGrain"/> is set.</summary>
+    public readonly Frame GrainFrame = new();
+    public FilmGrain? Grain;
+    public bool NeedsGrain;
+    public int GrainSeed;
     public PicTables? Tables;
     public H264Pps? Pps;
     public readonly int[] FieldPoc = new int[2];
@@ -101,6 +106,8 @@ internal sealed class H264Picture
     {
         if (!F.HasBuffers) return;
         F.Unref();
+        GrainFrame.Unref();
+        (Grain, NeedsGrain) = (null, false);
         Tables?.Release();
         Tables = null;
         Pps = null;

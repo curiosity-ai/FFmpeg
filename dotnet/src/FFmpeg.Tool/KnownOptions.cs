@@ -9,7 +9,7 @@ internal static class KnownOptions
         "cc_format center_mixlev ch_layout ch_mode channel_coupling channel_layout channel_order channels cluster_size_limit cluster_time_limit " +
         "code_size coder compression_level cons_noisegen copyright context cpl_start_band cues_to_front cutoff dash " +
         "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm drc_scale dsur_mode dsurex_mode " +
-        "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
+        "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters export_side_data extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
         "flipped_raw_rgb flv_full_metadata flv_ignore_prevtag flv_metadata flvflags fpsprobesize frag_duration frag_interleave frag_size fragment_index " +
         "frame_size framerate g gifflags gifimage global_palette global_quality graph heavy_compr huffman idct ignore_chapters ignore_editlist " +
         "ignore_length ignore_loop interleaved_read iods_audio_profile iods_video_profile ism_lookahead level live loop loro_cmixlev " +

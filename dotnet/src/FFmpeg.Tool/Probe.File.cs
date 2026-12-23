@@ -436,9 +436,52 @@ internal sealed partial class Probe
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
             case 26 when d.Length >= 24: ShowAmbient(d); break;
+            case FrameFilmGrain when d.Length >= 10848: ShowFilmGrain(d); break;
             case FrameIcc or FrameExif:
                 if (sd.Name is not null) _t.Str("name", sd.Name);
                 _t.Int("size", d.Length); break;
+        }
+        _t.End();
+    }
+
+    /// <summary>print_film_grain_params for H.274; the other type needs an AV1 decoder.</summary>
+    private void ShowFilmGrain(ReadOnlySpan<byte> d)
+    {
+        _t.Str("type", I32(d, 0) switch { 0 => "none", 1 => "av1", _ => "h274" });
+        _t.Str("seed", BinaryPrimitives.ReadUInt64LittleEndian(d[8..]).ToString(CultureInfo.InvariantCulture));
+        _t.Int("width", I32(d, 16));
+        _t.Int("height", I32(d, 20));
+        _t.Int("subsampling_x", I32(d, 24));
+        _t.Int("subsampling_y", I32(d, 28));
+        _t.Str("color_range", ProbeTables.ColorRange(I32(d, 32)) ?? "unknown");
+        _t.Str("color_primaries", ProbeTables.ColorPrimaries(I32(d, 36)) ?? "unknown");
+        _t.Str("color_trc", ProbeTables.ColorTransfer(I32(d, 40)) ?? "unknown");
+        _t.Str("color_space", ProbeTables.ColorSpace(I32(d, 44)) ?? "unknown");
+        if (I32(d, 0) == 1) return;
+        _t.Int("model_id", I32(d, 56));
+        _t.Int("blending_mode_id", I32(d, 60));
+        _t.Int("log2_scale_factor", I32(d, 64));
+        _t.Begin(SectionId.FrameSideDataComponentList);
+        ReadOnlySpan<string> names = ["Y", "Cb", "Cr"];
+        for (int c = 0; c < 3; c++)
+        {
+            if (I32(d, 68 + 4 * c) == 0) continue;
+            _t.Begin(SectionId.FrameSideDataComponent, names[c]);
+            _t.Int(c > 0 ? "bit_depth_chroma" : "bit_depth_luma", I32(d, c > 0 ? 52 : 48));
+            _t.Begin(SectionId.FrameSideDataPieceList);
+            int intervals = Math.Min((int)BinaryPrimitives.ReadUInt16LittleEndian(d[(80 + 2 * c)..]), 256), values = Math.Min((int)d[86 + c], 6);
+            for (int i = 0; i < intervals; i++)
+            {
+                _t.Begin(SectionId.FrameSideDataPiece, "Intensity interval");
+                _t.Int("intensity_interval_lower_bound", d[89 + 256 * c + i]);
+                _t.Int("intensity_interval_upper_bound", d[857 + 256 * c + i]);
+                var list = new string[values];
+                for (int j = 0; j < values; j++) list[j] = BinaryPrimitives.ReadInt16LittleEndian(d[(1626 + 2 * (6 * (256 * c + i) + j))..]).ToString(CultureInfo.InvariantCulture);
+                _t.Str("comp_model_value", string.Join(' ', list));
+                _t.End();
+            }
+            _t.End();
+            _t.End();
         }
         _t.End();
     }

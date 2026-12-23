@@ -36,6 +36,8 @@ public abstract class Decoder : IDisposable
     protected CodecOptions Options { get; }
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
+    /// <summary>-export_side_data film_grain: the parameters become side data and are not applied.</summary>
+    protected bool ExportFilmGrain => Options.TryGetValue("export_side_data", out var s) && s.Contains("film_grain");
     protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);

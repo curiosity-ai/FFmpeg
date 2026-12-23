@@ -1,5 +1,6 @@
 // Port of the data structures of libavcodec/hevc/hevc.h and hevcdec.h (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using FFmpeg.Codec.H264;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Hevc;
@@ -111,6 +112,9 @@ internal sealed class HevcFrame
     public const int FlagOutput = 1, FlagShortRef = 2, FlagLongRef = 4, FlagUnavailable = 8, FlagCorrupt = 16;
 
     public readonly Frame F = new();
+    /// <summary>The picture that is output instead of <see cref="F"/> if <see cref="Grain"/> is set.</summary>
+    public readonly Frame GrainFrame = new();
+    public FilmGrain? Grain;
     /// <summary>The slot holds a picture.</summary>
     public bool InUse;
     public int Flags, Poc;
