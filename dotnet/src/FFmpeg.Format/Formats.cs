@@ -132,9 +132,11 @@ public abstract class Muxer : IDisposable
         return st;
     }
 
-    /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     /// <summary>AVFMT_TS_NONSTRICT: equal decoding times of consecutive packets are allowed.</summary>
     public virtual bool TsNonStrict => false;
+    /// <summary>AVFMT_TS_NEGATIVE: when false, the caller shifts all streams so that the first decoding time is not negative.</summary>
+    public virtual bool TsNegative => true;
+    /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
     public abstract void WriteHeader();
     /// <summary>Packets arrive interleaved by dts. The muxer must not keep the packet without Ref.</summary>
     public abstract void WritePacket(Packet pkt);
