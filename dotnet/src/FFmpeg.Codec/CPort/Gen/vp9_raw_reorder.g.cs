@@ -10,7 +10,6 @@ public partial class Bsf_vp9_raw_reorder : BsfBase
 {
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_VP9 = 166;
-    public const int ENOMEM = 12;
     public const int ENOSYS = 38;
     public const int FRAME_SLOTS = 8;
     private GetBitContext vp9_raw_reorder_frame_parse_bc = new GetBitContext();

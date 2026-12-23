@@ -10,12 +10,9 @@ public partial class Bsf_remove_extradata : BsfBase
 {
     public const int AV1_OBU_FRAME = 6;
     public const int AV1_OBU_FRAME_HEADER = 3;
-    public const int AV_CODEC_ID_AV1 = 222;
     public const int AV_CODEC_ID_AVS2 = 191;
     public const int AV_CODEC_ID_AVS3 = 193;
     public const int AV_CODEC_ID_CAVS = 87;
-    public const int AV_CODEC_ID_H264 = 27;
-    public const int AV_CODEC_ID_HEVC = 172;
     public const int AV_CODEC_ID_MPEG1VIDEO = 1;
     public const int AV_CODEC_ID_MPEG2VIDEO = 2;
     public const int AV_CODEC_ID_MPEG4 = 12;

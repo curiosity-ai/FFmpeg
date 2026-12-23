@@ -8,22 +8,14 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Bsf_prores_metadata : BsfBase
 {
-    public const int AVCOL_PRI_BT2020 = 9;
     public const int AVCOL_PRI_BT470BG = 5;
-    public const int AVCOL_PRI_BT709 = 1;
     public const int AVCOL_PRI_SMPTE170M = 6;
     public const int AVCOL_PRI_SMPTE431 = 11;
     public const int AVCOL_PRI_SMPTE432 = 12;
-    public const int AVCOL_SPC_BT2020_NCL = 9;
-    public const int AVCOL_SPC_BT709 = 1;
     public const int AVCOL_SPC_SMPTE170M = 6;
-    public const int AVCOL_TRC_ARIB_STD_B67 = 18;
-    public const int AVCOL_TRC_BT709 = 1;
     public const int AVCOL_TRC_NB = 19;
-    public const int AVCOL_TRC_SMPTE2084 = 16;
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_PRORES = 147;
-    public const int EINVAL = 22;
 
     public int prores_metadata(AVBSFContext bsf, AVPacket pkt)
     {

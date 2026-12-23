@@ -254,7 +254,7 @@ public sealed class CBsf : IDisposable
     {
         var d = new Dictionary<string, Func<FFBitStreamFilter>>();
         Registration.RegisterBitstreamFilters(f => d[f().p.name] = f);
-        foreach (var f in (ReadOnlySpan<Func<FFBitStreamFilter>>)[CLibBsf.ShowInfoFilter, CLibBsf.SideDataFilter, CLibBsf.TraceHeadersFilter]) d[f().p.name] = f;
+        foreach (var f in (ReadOnlySpan<Func<FFBitStreamFilter>>)[CLibBsf.ShowInfoFilter, CLibBsf.SideDataFilter, CLibBsf.TraceHeadersFilter, Cbs.Dts2PtsFilter]) d[f().p.name] = f;
         return d;
     }
 

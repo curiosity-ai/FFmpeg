@@ -27,6 +27,9 @@ OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_privat
 OBJFIELDS0 = set(OBJFIELDS)
 
 
+def near(mod): # patched headers are not next to the headers that they include
+    return sorted({f'-idirafter{ROOT}/{os.path.dirname(f)}' for f in mod.cfg.get('incpatch', {})})
+
 class Ex:
     """An expression: code, precedence, C type; b: C# bool; rep: representation of a struct pointer (obj/sptr/object);
     const: known value; var: assignable variable; pb/po: base and offset of pointer sums; nul: null pointer."""
@@ -92,14 +95,15 @@ class TU:
             for a, b in ch.items():
                 if a not in t: raise ValueError(f'{f}: nothing to patch: {a}')
                 t = t.replace(a, b)
-            open(f'{inc}/{os.path.basename(f)}', 'w', encoding='latin1').write(t)
+            os.makedirs(f'{inc}/{os.path.dirname(f)}', exist_ok=True)
+            for o in (os.path.basename(f), f): open(f'{inc}/{o}', 'w', encoding='latin1').write(t) # included with and without the directory
         src = self.consts(src)
         self.src = {path: src}
         tmp = f'{TMP}/{mod.name}_{idx}.c'
         open(tmp, 'w', encoding='latin1').write(src)
         self.main = tmp
         cmd = ['clang', '-fsyntax-only', '-Xclang', '-ast-dump=json', '-w', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{mod.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(path)}',
-               '-I' + HERE, *(['-DC2CS_FORMAT'] if path.startswith('libavformat') else []), *mod.cfg.get('defs', []), '-include', 'prelude.h', tmp]
+               '-I' + HERE, *near(mod), *(['-DC2CS_FORMAT'] if path.startswith('libavformat') else []), *mod.cfg.get('defs', []), '-include', 'prelude.h', tmp]
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         if r.returncode: print(r.stderr[:3000], file=sys.stderr); raise ValueError(f'clang failed on {path}')
         self.ast = json.loads(r.stdout)
@@ -1956,7 +1960,7 @@ def consts(m):
         c = f'{TMP}/{m.name}_{idx}_k.c'
         src = open(f'{TMP}/{m.name}_{idx}.c', encoding='latin1').read()
         open(c, 'w', encoding='latin1').write(src + '\n' + '\n'.join(f'const long long k_v_{n} = (long long)({n});' for n in names) + '\n')
-        q = subprocess.run(['clang', '-w', '-O0', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{m.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(p)}', '-I' + HERE, *(['-DC2CS_FORMAT'] if p.startswith('libavformat') else []), *m.cfg.get('defs', []), '-include', 'prelude.h', '-S', '-emit-llvm', '-o', '-', c], capture_output=True, text=True, cwd=ROOT)
+        q = subprocess.run(['clang', '-w', '-O0', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{m.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(p)}', '-I' + HERE, *near(m), *(['-DC2CS_FORMAT'] if p.startswith('libavformat') else []), *m.cfg.get('defs', []), '-include', 'prelude.h', '-S', '-emit-llvm', '-o', '-', c], capture_output=True, text=True, cwd=ROOT)
         if q.returncode: raise ValueError('constants: ' + q.stderr[:1500])
         vals = dict(re.findall(r'^@k_v_(\w+) = .*?constant i64 (-?\d+)', q.stdout, re.M))
         for n in names:

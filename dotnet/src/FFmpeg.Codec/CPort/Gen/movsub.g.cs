@@ -8,7 +8,6 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Bsf_movsub : BsfBase
 {
-    public const int ENOMEM = 12;
 
     public int text2movsub(AVBSFContext ctx, AVPacket @out)
     {

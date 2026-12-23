@@ -10,6 +10,57 @@ def bsf(f, src=(), base='BsfBase', **kw):
     MODULES['Bsf_' + f] = dict(src=[f'libavcodec/bsf/{f}.c', *src], base=base, root='CLibBsf', cls=f'Bsf_{f}', ranges=True, **kw)
 for f in SIMPLE: bsf(f)
 
+# ---- Dolby Vision: also in BsfBase, structures instead of offsets into one allocation ----
+_META = open(os.path.dirname(os.path.abspath(__file__)) + '/../../../libavutil/dovi_meta.h').read()
+_META = _META[_META.index('typedef struct AVDOVIMetadata {'):_META.index('/**', _META.index('av_dovi_get_ext('))]
+_FLOAT = {'    union { uint32_t u32; float f32; } fpart;\n': '    uint32_t fpart_u32;\n', 'fpart.u32 = get_bits_long(gb, hdr': 'fpart_u32 = get_bits_long(gb, hdr', '| fpart.u32;': '| fpart_u32;',
+    'fpart.u32 = get_bits_long(gb, 32);': 'fpart_u32 = get_bits_long(gb, 32);', 'return fpart.f32 *': 'return av_int2float(fpart_u32) *',
+    'fpart.f32 = coef / (float) (1LL << hdr->coef_log2_denom);': 'fpart_u32 = av_float2int(coef / (float) (1LL << hdr->coef_log2_denom));', 'hdr->coef_log2_denom, fpart.u32);': 'hdr->coef_log2_denom, fpart_u32);'}
+MODULES['BsfBase']['src'] += [f'libavcodec/{f}.c' for f in ('dovi_rpu', 'dovi_rpudec', 'dovi_rpuenc')]
+MODULES['BsfBase']['skip'] += ('ff_dovi_attach_side_data', 'ff_dovi_configure', 'ff_dovi_ctx_replace')
+MODULES['BsfBase']['patch'] |= {**_FLOAT, 'av_refstruct_allocz(': 'av_mallocz(', '#include "avcodec.h"\n#include "dovi_rpu.h"': '#include "dovi_rpu.h"',
+    '#define COPY(t, a, b, last) memcpy(a, b, offsetof(t, last) + sizeof((b)->last))': '#define COPY(t, a, b, last) *(a) = *(b)',
+    'memcpy(av_dovi_get_ext(dovi, dovi->num_ext_blocks++), &ext->dm_static[i], ext_sz);': '*av_dovi_get_ext(dovi, dovi->num_ext_blocks++) = ext->dm_static[i];',
+    'memcpy(av_dovi_get_ext(dovi, dovi->num_ext_blocks++), &ext->dm_dynamic[i], ext_sz);': '*av_dovi_get_ext(dovi, dovi->num_ext_blocks++) = ext->dm_dynamic[i];',
+    'size_t ext_sz = FFMIN(sizeof(AVDOVIDmData), dovi->ext_block_size);': '', 'size_t ext_sz = FFMIN(sizeof(AVDOVIDmData), metadata->ext_block_size);': '',
+    'dovi = av_dovi_metadata_alloc(&dovi_size);': 'dovi_size = 1; dovi = av_mallocz(sizeof(*dovi));',
+    'static const struct {\n    uint64_t pps;': 'struct DVLevel {\n    uint64_t pps;', '} dv_levels[] = {': '};\nstatic const struct DVLevel dv_levels[] = {',
+    'AVPacketSideData **coded_side_data,\n                                      int *nb_coded_side_data)': 'AVCodecParameters *par)', '&par->coded_side_data, &par->nb_coded_side_data);': 'par);', '&avctx->coded_side_data, &avctx->nb_coded_side_data);': 'NULL);',
+    'av_cold int ff_dovi_configure(DOVIContext *s, AVCodecContext *avctx)\n{': '#include "avcodec.h"\nav_cold int ff_dovi_configure(DOVIContext *s, AVCodecContext *avctx)\n{',
+    'cfg = av_dovi_alloc(&cfg_size);': 'AVDOVIDecoderConfigurationRecord rec = {0}; cfg = &rec;', 'cfg->dv_md_compression = compression;\n': 'cfg->dv_md_compression = compression;\n    dovi_conf_add(par, cfg);\n',
+    """    if (!av_packet_side_data_add(coded_side_data,
+                                 nb_coded_side_data,
+                                 AV_PKT_DATA_DOVI_CONF, cfg, cfg_size, 0)) {
+        av_free(cfg);
+        return AVERROR(ENOMEM);
+    }
+""": '',
+    """return memcmp(&dm1->signal_eotf, &dm2->signal_eotf,
+                  sizeof(AVDOVIColorMetadata) -offsetof(AVDOVIColorMetadata, signal_eotf));""": 'return ' + ' || '.join(f'dm1->{x} != dm2->{x}' for x in '''signal_eotf signal_eotf_param0 signal_eotf_param1
+        signal_eotf_param2 signal_bit_depth signal_color_space signal_chroma_format signal_full_range_flag source_min_pq source_max_pq source_diagonal'''.split()) + ';',
+    'memcmp(&ext->dm_static[j], dm, sizeof(*dm))': 'cbs_content_differs(&ext->dm_static[j], dm)', 'memcmp(s->vdr[vdr_rpu_id], mapping, sizeof(*mapping))': 'cbs_content_differs(s->vdr[vdr_rpu_id], mapping)',
+    '!!memcmp(color, &ff_dovi_color_default, sizeof(*color))': 'cbs_content_differs(color, &ff_dovi_color_default)',
+    'memcpy(s->vdr[vdr_rpu_id], mapping, sizeof(*mapping));': '*s->vdr[vdr_rpu_id] = *mapping;', 'memcpy(s->dm, color, sizeof(*color));': '*s->dm = *color;',
+    'memcpy(&ext->dm_dynamic[ext->num_dynamic++], dm, ext_sz);': 'ext->dm_dynamic[ext->num_dynamic++] = *dm;', 'memcpy(&ext->dm_static[ext->num_static++], dm, ext_sz);': 'ext->dm_static[ext->num_static++] = *dm;'}
+_DOVI = {'libavutil/dovi_meta.h': {_META: '''typedef struct AVDOVIMetadata {
+    AVDOVIRpuDataHeader header;
+    AVDOVIDataMapping mapping;
+    AVDOVIColorMetadata color;
+    AVDOVIDmData ext[32];
+    int num_ext_blocks;
+} AVDOVIMetadata;
+#define av_dovi_get_header(data) (&(data)->header)
+#define av_dovi_get_mapping(data) (&(data)->mapping)
+#define av_dovi_get_color(data) (&(data)->color)
+#define av_dovi_get_ext(data, index) (&(data)->ext[index])
+void dovi_conf_get(AVDOVIDecoderConfigurationRecord *cfg, const uint8_t *data);
+void dovi_conf_put(uint8_t *data, const AVDOVIDecoderConfigurationRecord *cfg);
+
+'''}, 'libavcodec/dovi_rpu.h': {'#define DOVI_MAX_DM_ID 15': '''int cbs_content_differs(const void *payload, const void *payload_ref);
+void dovi_conf_add(AVCodecParameters *par, const AVDOVIDecoderConfigurationRecord *cfg);
+#define DOVI_MAX_DM_ID 15''', '#include "avcodec.h"': '#include "codec_par.h"\n#include "libavutil/intfloat.h"\n#include "packet.h"'}}
+MODULES['BsfBase']['incpatch'] = _DOVI
+
 # ---- coded bitstreams: one class Cbs with the syntax of all codecs, on top of CPort/Cbs.cs ----
 def between(t, a, b): i = t.index(a); return t[i:t.index(b, i)]
 _I = open(os.path.dirname(os.path.abspath(__file__)) + '/../../../libavcodec/cbs_internal.h').read()
@@ -85,3 +136,8 @@ MODULES['Bsf_eia608_to_smpte436m']['patch'] = {'    static const struct {\n     
 for f in 'h264_metadata h265_metadata h266_metadata av1_metadata vp9_metadata mpeg2_metadata apv_metadata lcevc_metadata filter_units h264_redundant_pps jpegapp av1_frame_split'.split():
     bsf(f, base='Cbs', objfields=MODULES['Cbs']['objfields'], incpatch=_CBSINC)
 MODULES['Bsf_h265_metadata']['src'].append('libavcodec/h265_profile_level.c')
+for f in ('dovi_rpu', 'dovi_split'): bsf(f, base='Cbs', objfields=MODULES['Cbs']['objfields'], incpatch={**_CBSINC, **_DOVI}, sptr=[('f', 'AVCodecParameters', 'coded_side_data')])
+MODULES['Bsf_dovi_rpu']['patch'] = {'av_buffer_default_free': 'NULL', 'cfg = (AVDOVIDecoderConfigurationRecord *) sd->data;': 'AVDOVIDecoderConfigurationRecord rec; cfg = &rec; dovi_conf_get(cfg, sd->data);',
+    'cfg->dv_md_compression = s->compression;': 'cfg->dv_md_compression = s->compression; dovi_conf_put(sd->data, cfg);'}
+MODULES['Bsf_dovi_split']['patch'] = {'cfg = (AVDOVIDecoderConfigurationRecord *)sd->data;': 'AVDOVIDecoderConfigurationRecord rec; cfg = &rec; dovi_conf_get(cfg, sd->data);',
+    'dv_profile = cfg->dv_profile;': 'dovi_conf_put(sd->data, cfg); dv_profile = cfg->dv_profile;'}

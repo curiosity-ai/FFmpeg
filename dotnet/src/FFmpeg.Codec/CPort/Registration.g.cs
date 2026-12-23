@@ -304,6 +304,8 @@ internal static partial class Registration
         add(Bsf_av1_metadata.ff_av1_metadata_bsf);
         add(Bsf_chomp.ff_chomp_bsf);
         add(Bsf_dca_core.ff_dca_core_bsf);
+        add(Bsf_dovi_rpu.ff_dovi_rpu_bsf);
+        add(Bsf_dovi_split.ff_dovi_split_bsf);
         add(Bsf_dv_error_marker.ff_dv_error_marker_bsf);
         add(Bsf_eac3_core.ff_eac3_core_bsf);
         add(Bsf_eia608_to_smpte436m.ff_eia608_to_smpte436m_bsf);

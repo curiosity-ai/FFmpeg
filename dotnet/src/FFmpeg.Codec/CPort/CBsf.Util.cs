@@ -124,6 +124,27 @@ public abstract partial class CLibBsf
         },
     };
 
+    // ---- golomb.h, dovi_meta.h ----
+    public static PU8 ff_ue_golomb_len = PU8.Of(MakeUeLengths());
+    private static byte[] MakeUeLengths()
+    {
+        var t = new byte[256];
+        for (int i = 0; i < 256; i++) t[i] = (byte)(2 * System.Numerics.BitOperations.Log2((uint)i + 1) + 1);
+        return t;
+    }
+    protected static void dovi_conf_add(AVCodecParameters p, BsfBase.AVDOVIDecoderConfigurationRecord cfg)
+        => dovi_conf_put(av_packet_side_data_new(ref p.coded_side_data, ref p.nb_coded_side_data, (int)PacketSideDataType.DoviConf, 9, 0).data, cfg);
+    protected static void dovi_conf_get(BsfBase.AVDOVIDecoderConfigurationRecord c, PU8 d)
+    {
+        (c.dv_version_major, c.dv_version_minor, c.dv_profile, c.dv_level, c.rpu_present_flag) = (d[0], d[1], d[2], d[3], d[4]);
+        (c.el_present_flag, c.bl_present_flag, c.dv_bl_signal_compatibility_id, c.dv_md_compression) = (d[5], d[6], d[7], d[8]);
+    }
+    protected static void dovi_conf_put(PU8 d, BsfBase.AVDOVIDecoderConfigurationRecord c)
+    {
+        (d[0], d[1], d[2], d[3], d[4]) = (c.dv_version_major, c.dv_version_minor, c.dv_profile, c.dv_level, c.rpu_present_flag);
+        (d[5], d[6], d[7], d[8]) = (c.el_present_flag, c.bl_present_flag, c.dv_bl_signal_compatibility_id, c.dv_md_compression);
+    }
+
     // ---- trace_headers.c ----
     private sealed class TraceHeaders { public CodedBitstreamContext Cbc = null!; public readonly CodedBitstreamFragment Fragment = new(); }
     internal static FFBitStreamFilter TraceHeadersFilter() => new()

@@ -13,7 +13,6 @@ public partial class Bsf_pgs_frame_merge : BsfBase
     public const int AV_PKT_FLAG_CORRUPT = 2;
     public const int AV_PKT_FLAG_KEY = 1;
     public const int END_DISPLAY_SET_SEGMENT = 128;
-    public const int ENOMEM = 12;
     public const int PRESENTATION_SEGMENT = 22;
 
     public void frame_merge_flush(AVBSFContext bsf)

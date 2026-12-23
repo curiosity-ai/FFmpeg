@@ -30,9 +30,6 @@ public partial class Bsf_pcm_rechunk : BsfBase
     public const int AV_CODEC_ID_PCM_SGA = 65572;
     public const int AV_CODEC_ID_PCM_U8 = 65541;
     public const int AV_CODEC_ID_PCM_VIDC = 65571;
-    public const int AV_ROUND_DOWN = 2;
-    public const int EINVAL = 22;
-    public const int ENOMEM = 12;
 
     public int init(AVBSFContext ctx)
     {

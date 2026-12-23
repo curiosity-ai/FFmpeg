@@ -12,7 +12,6 @@ public partial class Bsf_eia608_to_smpte436m : BsfBase
     public const int AV_CODEC_ID_EIA_608 = 94218;
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_SMPTE_436M_ANC = 98317;
-    public const int EINVAL = 22;
     private AVSmpte436mCodedAnc ff_eia608_to_smpte436m_init_coded_anc = new AVSmpte436mCodedAnc();
     private PS32 split_cc_count_field_count = PS32.New(2);
     private AVSmpte291mAnc8bit ff_eia608_to_smpte436m_filter_anc = new AVSmpte291mAnc8bit();

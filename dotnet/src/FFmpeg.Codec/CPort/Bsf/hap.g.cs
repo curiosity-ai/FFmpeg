@@ -72,6 +72,45 @@ public partial class BsfBase : CLibBsf
     public const int AV_SMPTE_436M_WRAPPING_TYPE_VANC_FRAME = 1;
     public const int AV_SMPTE_436M_WRAPPING_TYPE_VANC_PROGRESSIVE_FRAME = 4;
     public const int EAGAIN = 11;
+    public const int AV_CRC_32_IEEE = 3;
+    public const int AV_DOVI_MAPPING_MMR = 1;
+    public const int AV_DOVI_MAPPING_POLYNOMIAL = 0;
+    public const int AV_DOVI_NLQ_LINEAR_DZ = 0;
+    public const int AV_DOVI_NLQ_NONE = -1;
+    public const int AV_EF_AGGRESSIVE = 262144;
+    public const int AV_EF_CAREFUL = 65536;
+    public const int AV_EF_COMPLIANT = 131072;
+    public const int AV_EF_CRCCHECK = 1;
+    public const int AV_EF_EXPLODE = 8;
+    public const int ENOMEM = 12;
+    public const int RPU_COEFF_FIXED = 0;
+    public const int RPU_COEFF_FLOAT = 1;
+    public const int AVCOL_PRI_BT2020 = 9;
+    public const int AVCOL_PRI_BT709 = 1;
+    public const int AVCOL_SPC_BT2020_NCL = 9;
+    public const int AVCOL_SPC_BT709 = 1;
+    public const int AVCOL_SPC_IPT_C2 = 15;
+    public const int AVCOL_SPC_UNSPECIFIED = 2;
+    public const int AVCOL_TRC_ARIB_STD_B67 = 18;
+    public const int AVCOL_TRC_BT709 = 1;
+    public const int AVCOL_TRC_SMPTE2084 = 16;
+    public const int AVCOL_TRC_UNSPECIFIED = 2;
+    public const int AV_CODEC_ID_AV1 = 222;
+    public const int AV_CODEC_ID_H264 = 27;
+    public const int AV_CODEC_ID_HEVC = 172;
+    public const int AV_DOVI_COMPRESSION_EXTENDED = 3;
+    public const int AV_DOVI_COMPRESSION_LIMITED = 1;
+    public const int AV_DOVI_COMPRESSION_NONE = 0;
+    public const int AV_DOVI_COMPRESSION_RESERVED = 2;
+    public const int AV_PIX_FMT_YUV420P = 0;
+    public const int AV_PIX_FMT_YUV420P10LE = 62;
+    public const int AV_ROUND_DOWN = 2;
+    public const int EINVAL = 22;
+    public const int FF_COMPLIANCE_EXPERIMENTAL = -2;
+    public const int FF_COMPLIANCE_UNOFFICIAL = -1;
+    public const int FF_DOVI_COMPRESS_RPU = 4;
+    public const int FF_DOVI_WRAP_NAL = 1;
+    public const int FF_DOVI_WRAP_T35 = 2;
     public delegate int Fn1(PU8 a0, long a1, PU8 a2);
     public delegate int Fn2(ulong a0, PS32 a1, PS32 a2);
     private PU8 ac3_sync_tmp = PU8.New(72);
@@ -79,6 +118,12 @@ public partial class BsfBase : CLibBsf
     private GetBitContext ac3_sync_gbc = new GetBitContext();
     private GetBitContext parse_obu_header_gb = new GetBitContext();
     private GetByteContext av_smpte_291m_anc_8bit_extract_cta_708_gb = new GetByteContext();
+    private AVDOVIDmData parse_ext_blocks_dummy = new AVDOVIDmData();
+    private av_intfloat32 av_int2float_v = new av_intfloat32();
+    private AVCIExy get_cie_xy_xy = new AVCIExy();
+    private AVDOVIDecoderConfigurationRecord dovi_configure_ext_rec = new AVDOVIDecoderConfigurationRecord();
+    private AVDOVIDmData try_reuse_ext_SWAP_tmp = new AVDOVIDmData();
+    private av_intfloat32 av_float2int_v = new av_intfloat32();
 
     public void ff_hap_free_context(HapContext ctx)
     {

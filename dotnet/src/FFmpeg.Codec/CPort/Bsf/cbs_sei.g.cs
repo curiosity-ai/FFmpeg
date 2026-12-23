@@ -8,13 +8,9 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Cbs : BsfBase
 {
-    public const int AV_CODEC_ID_H264 = 27;
-    public const int AV_CODEC_ID_HEVC = 172;
     public const int AV_CODEC_ID_VVC = 195;
     public const int AV_INPUT_BUFFER_PADDING_SIZE = 64;
-    public const int EINVAL = 22;
     public const int ENOENT = 2;
-    public const int ENOMEM = 12;
     public const int H264_NAL_IDR_SLICE = 5;
     public const int H264_NAL_SEI = 6;
     public const int HEVC_NAL_RSV_VCL31 = 31;
@@ -215,13 +211,9 @@ public partial class Cbs : BsfBase
     public const int AV1_WARP_MODEL_IDENTITY = 0;
     public const int AV1_WARP_MODEL_ROTZOOM = 2;
     public const int AV1_WARP_MODEL_TRANSLATION = 1;
-    public const int AVCOL_PRI_BT709 = 1;
     public const int AVCOL_PRI_UNSPECIFIED = 2;
     public const int AVCOL_SPC_RGB = 0;
-    public const int AVCOL_SPC_UNSPECIFIED = 2;
     public const int AVCOL_TRC_IEC61966_2_1 = 13;
-    public const int AVCOL_TRC_UNSPECIFIED = 2;
-    public const int AV_CODEC_ID_AV1 = 222;
     public const int AV_CODEC_ID_VP8 = 139;
     public const int VP8_KEY_FRAME = 0;
     public const int VP8_START_CODE_0 = 157;

@@ -10,7 +10,6 @@ public partial class Bsf_mpeg4_unpack_bframes : BsfBase
 {
     public const int AV_CODEC_ID_MPEG4 = 12;
     public const int AV_CODEC_ID_NONE = 0;
-    public const int ENOMEM = 12;
     private PS32 mpeg4_unpack_bframes_filter_pos_p = PS32.New(1);
     private PS32 mpeg4_unpack_bframes_filter_nb_vop = PS32.New(1);
     private PS32 mpeg4_unpack_bframes_filter_pos_vop2 = PS32.New(1);

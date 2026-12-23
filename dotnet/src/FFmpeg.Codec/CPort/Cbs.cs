@@ -811,7 +811,7 @@ public abstract partial class CLibBsf
     }
 
     // ---- cbs_bsf.c ----
-    private static PS32 s_allIds = PS32.Of([(int)CodecId.Apv, (int)CodecId.Av1, H264, Hevc, Vvc, LcevcId, (int)CodecId.Mjpeg, (int)CodecId.Mpeg2video, (int)CodecId.Vp8, (int)CodecId.Vp9, 0]);
+    private static PS32 s_allIds = PS32.Of([(int)CodecId.Apv, (int)CodecId.Av1, H264, Hevc, Vvc, LcevcId, (int)CodecId.Mpeg2video, (int)CodecId.Vp8, (int)CodecId.Vp9, 0]);
     public static PS32 ff_cbs_all_codec_ids => s_allIds;
 
     private static int UpdateSideData(AVBSFContext bsf, CBSBSFContext c, AVPacket pkt)

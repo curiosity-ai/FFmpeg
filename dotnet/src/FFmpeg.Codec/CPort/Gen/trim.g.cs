@@ -17,8 +17,6 @@ public partial class Bsf_trim : BsfBase
     public const int AXIS_INDEX = 2;
     public const int AXIS_OUT_INDEX = 3;
     public const int AXIS_PTS = 0;
-    public const int EINVAL = 22;
-    public const int ENOMEM = 12;
     public const int ERANGE = 34;
     public const int TRIM_DTS = 1;
     public const int TRIM_DUR_TS = 5;
