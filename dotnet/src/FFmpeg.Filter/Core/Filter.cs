@@ -56,6 +56,8 @@ public abstract class Filter : IDisposable
     protected virtual bool InternalTimeline => false;
     /// <summary>For internal timelines: whether 'enable' holds for the current main frame.</summary>
     protected bool Enabled { get; private set; } = true;
+    /// <summary>The filter's <see cref="FrameSync"/> evaluates 'enable' when it takes a frame.</summary>
+    protected virtual bool UsesFrameSync => false;
     /// <summary>AVFILTER_FLAG_METADATA_ONLY: sample data passes unchanged.</summary>
     protected internal virtual bool MetadataOnly => false;
     /// <summary>AVFILTERPAD_FLAG_NEEDS_WRITABLE.</summary>
@@ -92,16 +94,20 @@ public abstract class Filter : IDisposable
         _enable = Expr.Parse(s, ["t", "n", "w", "h"]);
     }
 
+    /// <summary>Evaluates 'enable' for a frame of the first input.</summary>
+    internal void UpdateEnabled(Link link, Frame f, long count)
+    {
+        if (_enable is null) return;
+        _enableVars[0] = f.Pts == FFConst.NoPts ? double.NaN : f.Pts * link.TimeBase.ToDouble();
+        _enableVars[1] = count;
+        _enableVars[2] = link.Width;
+        _enableVars[3] = link.Height;
+        Enabled = Math.Abs(_enable.Eval(_enableVars)) >= 0.5;
+    }
+
     internal void Receive(Link link, Frame f)
     {
-        if (_enable is not null)
-        {
-            _enableVars[0] = f.Pts == FFConst.NoPts ? double.NaN : f.Pts * link.TimeBase.ToDouble();
-            _enableVars[1] = link.FrameCount;
-            _enableVars[2] = link.Width;
-            _enableVars[3] = link.Height;
-            if (link.DstPad == 0) Enabled = Math.Abs(_enable.Eval(_enableVars)) >= 0.5;
-        }
+        if (link.DstPad == 0 && !UsesFrameSync) UpdateEnabled(link, f, link.FrameCount);
         if (NeedsWritable) MakeWritable(f);
         if (!Enabled && GenericTimeline) Send(0, f);
         else OnFrame(link.DstPad, f);
@@ -169,7 +175,7 @@ public abstract class Filter : IDisposable
         return r;
     }
 
-    private void MakeWritable(Frame f)
+    protected void MakeWritable(Frame f)
     {
         foreach (ref var p in f.Planes)
             if (!p.Buffer!.IsWritable)

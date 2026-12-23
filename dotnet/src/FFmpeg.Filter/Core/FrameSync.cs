@@ -19,6 +19,8 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
         internal Frame? Frame, FrameNext;
         internal long Pts = FFConst.NoPts, PtsNext = FFConst.NoPts;
         internal bool Nearest;
+        /// <summary>frame_count_out of the link.</summary>
+        public long Consumed { get; internal set; }
         public Rational TimeBase;
         public SyncExtend Before, After;
         public uint Sync;
@@ -101,6 +103,17 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
         Run();
     }
 
+    /// <summary>Asks the inputs that are still missing for frames; false when none of them can deliver.</summary>
+    public bool Request()
+    {
+        if (_busy) return false;
+        bool any = false;
+        for (int i = 0; i < _in.Length; i++)
+            if (_in[i] is { HaveNext: false, Finished: false, State: not State.Eof } x && x.Queue.Count == 0) any |= request(i);
+        Run();
+        return any || _eof;
+    }
+
     private void Run()
     {
         if (_busy) return;
@@ -151,6 +164,8 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
             while (x.Queue.Count == 0 && !x.Finished) if (!request(i)) return false;
             if (x.Queue.TryDequeue(out var f))
             {
+                if (i == 0) parent.UpdateEnabled(parent.Inputs[0]!, f, x.Consumed);
+                x.Consumed++;
                 f.Pts = MathUtil.RescaleQRnd(f.Pts, x.TimeBase, TimeBase, Rounding.NearInf | Rounding.PassMinMax);
                 (x.FrameNext, x.PtsNext) = (f, f.Pts);
             }

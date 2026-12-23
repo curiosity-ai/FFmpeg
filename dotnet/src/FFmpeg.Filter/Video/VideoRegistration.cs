@@ -5,5 +5,6 @@ public static partial class FilterRegistry
     static partial void RegisterVideo()
     {
         RegisterGeometry();
+        RegisterDrawing();
     }
 }

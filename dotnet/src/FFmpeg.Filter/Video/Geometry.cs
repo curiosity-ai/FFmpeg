@@ -333,6 +333,12 @@ internal static class FilterUtil
         foreach (var c in d.Comp) steps[c.Plane] = Math.Max(steps[c.Plane], c.Step);
     }
 
+    /// <summary>ff_fill_rgba_map for packed formats: byte offsets of r, g, b, a.</summary>
+    public static void RgbaMap(PixFmtDescriptor d, Span<int> map)
+    {
+        for (int i = 0; i < d.Comp.Length; i++) map[i] = d.Comp[i].Offset;
+    }
+
     /// <summary>Copies pixels of <paramref name="step"/> bytes in reverse order.</summary>
     public static void Reverse(ReadOnlySpan<byte> s, Span<byte> d, int step)
     {
