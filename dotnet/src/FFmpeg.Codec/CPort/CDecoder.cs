@@ -101,7 +101,11 @@ public sealed class CDecoder : Decoder
         while (p.size > 0)
         {
             bool got = Run(out int consumed);
-            if (consumed < 0) Check(consumed, _c.codec.name);
+            if (consumed < 0)
+            {
+                Sync(); // the context may already have the values of the header
+                Check(consumed, _c.codec.name);
+            }
             if (!_audio || consumed >= p.size) break;
             if (consumed == 0 && !got) break;
             p.data.O += consumed;
@@ -119,7 +123,7 @@ public sealed class CDecoder : Decoder
             _f.flags |= _intra ? 2 : 0;
             int ret = Guard(_c.FF, (f, c) => f.cb.receive_frame(c, _f));
             if (ret == -11 || ret == -541478725) return;
-            if (ret < 0) { CLib.av_frame_unref(_f); CLib.av_packet_unref(_c.Queued); Check(ret, _c.codec.name); }
+            if (ret < 0) { CLib.av_frame_unref(_f); CLib.av_packet_unref(_c.Queued); Sync(); Check(ret, _c.codec.name); }
             Emit();
         }
     }

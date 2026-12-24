@@ -149,6 +149,8 @@ internal sealed class RawDataDemuxer(MediaType type, CodecId id) : Demuxer
 /// <summary>DFPWM1a, one bit per sample.</summary>
 internal sealed class DfpwmDemuxer : PcmDemuxerBase
 {
+    public override DemuxerFlags Flags => DemuxerFlags.GenericIndex;
+
     private int _size;
 
     public override void ReadHeader()

@@ -51,6 +51,9 @@ public abstract class PcmDemuxerBase : Demuxer
 /// <summary>Raw PCM: "-f s16le -ar 44100 -ch_layout stereo".</summary>
 public sealed class RawPcmDemuxer(CodecId id, int defaultRate = 44100) : PcmDemuxerBase
 {
+    /// <summary>pcmdec.c; sln alone has no AVFMT_NOTIMESTAMPS.</summary>
+    public override DemuxerFlags Flags => defaultRate == 8000 ? DemuxerFlags.GenericIndex : DemuxerFlags.GenericIndex | DemuxerFlags.NoTimestamps;
+
     private int _size;
 
     public override void ReadHeader()

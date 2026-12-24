@@ -7,6 +7,8 @@ namespace FFmpeg.Format.Misc;
 /// <summary>IndigoVision 8000 video.</summary>
 internal sealed class Iv8Demuxer : Demuxer
 {
+    public override DemuxerFlags Flags => DemuxerFlags.GenericIndex;
+
     public static int Probe(ReadOnlySpan<byte> b) => b.StartsWith((ReadOnlySpan<byte>)[1, 1, 3, 0xB8, 0x80, 0x60]) ? 98 : 0;
 
     public override void ReadHeader()

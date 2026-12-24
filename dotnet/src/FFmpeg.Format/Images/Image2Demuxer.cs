@@ -17,7 +17,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
     private int _frameSize;
     private string[] _glob = [];
 
-    public override DemuxerFlags Flags => pipe && codec != CodecId.None ? DemuxerFlags.GenericIndex | DemuxerFlags.NoHeader : DemuxerFlags.NoHeader;
+    public override DemuxerFlags Flags => pipe && codec is not (CodecId.None or CodecId.Brender_pix or CodecId.Alias_pix) ? DemuxerFlags.GenericIndex | DemuxerFlags.NoHeader : DemuxerFlags.NoHeader;
 
     /// <summary>ff_bprint_get_frame_filename; null when the pattern is invalid.</summary>
     public static string? FrameFileName(string path, long number, bool multiple)
