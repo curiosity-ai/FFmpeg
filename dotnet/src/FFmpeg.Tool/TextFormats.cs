@@ -1,4 +1,5 @@
 // Port of fftools/textformat/tf_default.c, tf_compact.c, tf_flat.c, tf_ini.c, tf_json.c and tf_xml.c (LGPL-2.1-or-later).
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;

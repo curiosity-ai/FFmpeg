@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Convert, filter and inspect audio and video with a fluent API. Runs inside your process on a C# port of FFmpeg: no native binaries, no ffmpeg executable, no unsafe code.</Description>
+    <PackageTags>ffmpeg;ffprobe;video;audio;media;transcoding;fluent</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="FFmpeg.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../FFmpeg.Transcode/FFmpeg.Transcode.csproj" />
+  </ItemGroup>
+</Project>

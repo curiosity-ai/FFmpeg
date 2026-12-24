@@ -30,7 +30,7 @@ gen gen_svq1enc_tables Svq1/Svq1EncTables.g.cs
 gen gen_canopus_tables MiscVideo/CanopusTables.g.cs
 python3 "$here/audio_tables.py" "$root" "$ref" "$dn"
 gcc -O1 -w -I"$root" -I"$ref" "$here/gen_probe_tables.c" -o "$ref/gen_probe_tables" "$ref"/libavformat/libavformat.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread
-"$ref/gen_probe_tables" > "$dn/src/FFmpeg.Tool/ProbeTables.g.cs"
+"$ref/gen_probe_tables" > "$dn/src/FFmpeg.Transcode/ProbeTables.g.cs"
 python3 -I "$here/probe_sections.py" "$root" > "$dn/src/FFmpeg.Tool/ProbeSections.g.cs"
 python3 -I "$here/filter_tables.py" "$root" > "$ref/gen_filter_tables.c"
 gcc -O1 -w -I"$root" -I"$ref" "$ref/gen_filter_tables.c" -o "$ref/gen_filter_tables" "$ref"/libavfilter/libavfilter.a "$ref"/libswscale/libswscale.a "$ref"/libavformat/libavformat.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread -latomic

@@ -149,9 +149,15 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
 - [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
   - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
 
-## Later: refactoring
-- [ ] Rewrite the machine-translated code (`src/FFmpeg.Codec/CPort/Gen`, `src/FFmpeg.Format/CPort/Gen`, about 110,000 lines for codecs) as idiomatic C#,
-  most used components first; the comparisons with C stay as the safety net
+## Fluent API (`FFmpeg.Fluent`)
+- [x] Jobs, filter graphs, probe, frames/samples/streams in and out, recipes. Each fluent job is compared with C run with its `ToArguments()`
+- Not published to NuGet. GPL-2.0-or-later as a whole, because FFmpeg.Filter has files ported from GPL sources
+- `amix`: when one input ends before another that is delayed, the gain ramp has other steps than in C (4e-4 at most in the case measured).
+  The port hands over the rest of the longer input at once, and C fades per block that has arrived
+
+## Translated code
+- User decision 2026-12-24: it stays translated and internal; only parts that miss the speed target are rewritten by hand
+- [x] No translated type is visible outside of its assembly
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...).

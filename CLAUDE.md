@@ -32,8 +32,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
 4. **No per-frame/per-block garbage.** Hot paths allocate nothing. Frames/packets come from pools; scratch buffers are
    fields or `ArrayPool`; small temporaries are `stackalloc`.
 5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or GPL if the C file is).
-6. Machine-translated code (`dotnet/tools/c2cs`, output in `CPort/Gen/*.g.cs`) is fine for now (user decision); refactoring it to idiomatic
-   C# comes later. Rules 1-4 apply to it as well.
+6. Machine-translated code (`dotnet/tools/c2cs`, output in `CPort/Gen/*.g.cs`) stays as it is and `internal` (user decision 2026-12-24).
+   Only parts that miss the speed target are rewritten by hand. Rules 1-4 apply to it as well.
 
 ## Layout
 
@@ -43,7 +43,9 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
 | `dotnet/src/FFmpeg.Codec` | libavcodec: Packet, BitReader/Writer, Vlc, Parser, Decoder/Encoder, one folder per codec family |
 | `dotnet/src/FFmpeg.Format` | libavformat: IOReader/Writer, Demuxer/Muxer, one folder per container family |
 | `dotnet/src/FFmpeg.SwScale`, `FFmpeg.SwResample`, `FFmpeg.Filter` | same-named C libraries |
-| `dotnet/src/FFmpeg.Tool` | `ffmpeg-net` CLI (subset of fftools/ffmpeg) + `bench` command |
+| `dotnet/src/FFmpeg.Transcode` | the engine of fftools/ffmpeg as an internal library: options, inputs, outputs, sync, filters |
+| `dotnet/src/FFmpeg.Fluent` | public fluent API and NuGet package on top of it; its README is compiled samples, keep both in step |
+| `dotnet/src/FFmpeg.Tool` | `ffmpeg-net` CLI, ffprobe subset, `bench`, `sweep` |
 | `dotnet/tests/FFmpeg.Tests` | xUnit v3 tests; `Reference.cs` runs the C tool |
 | `dotnet/tools` | build-reference, compare, bench, fate-get, table generators |
 | `dotnet/artifacts` | git-ignored: reference build, FATE samples, generated test media |

@@ -49,7 +49,7 @@ public sealed class RawVideoDecoder : Decoder
     private readonly byte[] _palette = new byte[1024];
     private readonly bool _flip, _mono, _pal8, _nutMono, _nutPal8;
     private readonly int _tff;
-    private byte[] _tmp = [];
+    private byte[] _scaled = [], _swapped = [];
 
     public RawVideoDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
@@ -134,29 +134,24 @@ public sealed class RawVideoDecoder : Decoder
     private ReadOnlySpan<byte> Scale16(ReadOnlySpan<byte> src, int bits, bool be, int samples)
     {
         bool packed = IsBitTag;
-        int n = packed ? samples * 2 : src.Length & ~1;
-        if (_tmp.Length < n) _tmp = new byte[n];
-        var dst = _tmp.AsSpan(0, n);
-        int Scale(int v) => v << 16 - bits | v >> 2 * bits - 16;
-        if (packed)
+        int swap = packed ? (int)(Par.CodecTag >> 24) : 0, n = packed ? samples * 2 : src.Length & ~1;
+        if (swap is not (0 or 16 or 32)) throw FFmpegException.InvalidData("invalid raw bit packing");
+        if (_scaled.Length < n) _scaled = new byte[n];
+        var scaled = _scaled.AsSpan(0, n);
+        if (!packed)
         {
-            int swap = (int)(Par.CodecTag >> 24);
-            if (swap != 0)
-            {
-                if (swap is not (16 or 32)) throw FFmpegException.InvalidData("invalid raw bit packing");
-                var t = src.ToArray();
-                if (swap == 16) for (int i = 0; i + 1 < t.Length; i += 2) (t[i], t[i + 1]) = (t[i + 1], t[i]);
-                else for (int i = 0; i + 3 < t.Length; i += 4) (t[i], t[i + 1], t[i + 2], t[i + 3]) = (t[i + 3], t[i + 2], t[i + 1], t[i]);
-                src = t;
-            }
-            var gb = new BitReader(src);
-            for (int i = 0; i < n; i += 2) Store(dst, i, Scale((int)gb.Read(bits)), be);
+            RawBits.Scale(src, scaled, bits, be);
+            return scaled;
         }
-        else
-            for (int i = 0; i < n; i += 2) Store(dst, i, Scale(be ? src[i] << 8 | src[i + 1] : src[i] | src[i + 1] << 8), be);
-        return dst;
-
-        static void Store(Span<byte> d, int i, int v, bool be) => (d[i], d[i + 1]) = be ? ((byte)(v >> 8), (byte)v) : ((byte)v, (byte)(v >> 8));
+        if (swap != 0)
+        {
+            if (_swapped.Length < src.Length) _swapped = new byte[src.Length];
+            var swapped = _swapped.AsSpan(0, src.Length);
+            RawBits.SwapBytes(src, swapped, swap / 8);
+            src = swapped;
+        }
+        RawBits.ScalePacked(src, scaled, bits, be);
+        return scaled;
     }
 
     /// <summary>av_image_fill_arrays plus the per-FourCC layout fix-ups of raw_decode.</summary>

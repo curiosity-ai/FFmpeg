@@ -33,6 +33,10 @@ public static class SimpleIdct
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void AddTransposed(Span<short> block, Span<byte> dst, int stride) => Run<AddOp>(block, dst, stride, true);
 
+    /// <summary>The transform followed by ff_put_signed_pixels_clamped, which adds 128, for a block stored column-major.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void PutSignedTransposed(Span<short> block, Span<byte> dst, int stride) => Run<PutSignedOp>(block, dst, stride, true);
+
     /// <summary>ff_simple_idct: in-place transform, result row-major without pixel clamping.</summary>
     public static void Transform(Span<short> block, bool transposed = false)
     {
@@ -65,16 +69,17 @@ public static class SimpleIdct
         for (int i = 0; i < src.Length; i++) dst[i] = (byte)(src[i] >> 3 | (src[i] & 7) << 3);
     }
 
-    private interface IStore { static abstract bool IsAdd { get; } }
-    private readonly struct PutOp : IStore { public static bool IsAdd => false; }
-    private readonly struct AddOp : IStore { public static bool IsAdd => true; }
+    private interface IStore { static abstract bool IsAdd { get; } static abstract bool IsSigned { get; } }
+    private readonly struct PutOp : IStore { public static bool IsAdd => false; public static bool IsSigned => false; }
+    private readonly struct PutSignedOp : IStore { public static bool IsAdd => false; public static bool IsSigned => true; }
+    private readonly struct AddOp : IStore { public static bool IsAdd => true; public static bool IsSigned => false; }
 
     private static void Run<TOp>(Span<short> block, Span<byte> dst, int stride, bool transposed) where TOp : struct, IStore
     {
         block = block[..64];
         if (!Avx2.IsSupported)
         {
-            RunScalar(block, dst, stride, TOp.IsAdd, transposed);
+            RunScalar<TOp>(block, dst, stride, transposed);
             return;
         }
         var v01 = Vector256.Create((ReadOnlySpan<short>)block);
@@ -96,8 +101,8 @@ public static class SimpleIdct
             v45 = Avx2.AddSaturate(v45, Widen(dst, l1, 5 * stride));
             v67 = Avx2.AddSaturate(v67, Widen(dst, l2, l3));
         }
-        var a = Avx2.PackUnsignedSaturate(v01, v23).AsUInt64(); // o0 o1 | o7 o6
-        var b = Avx2.PackUnsignedSaturate(v45, v67).AsUInt64(); // o2 o3 | o5 o4
+        var a = Pack<TOp>(v01, v23); // o0 o1 | o7 o6
+        var b = Pack<TOp>(v45, v67); // o2 o3 | o5 o4
         Store(dst, 0, a.ToScalar());
         Store(dst, l0, a.GetElement(1));
         Store(dst, l1, b.ToScalar());
@@ -107,6 +112,10 @@ public static class SimpleIdct
         Store(dst, 6 * stride, a.GetElement(3));
         Store(dst, 7 * stride, a.GetElement(2));
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ulong> Pack<TOp>(Vector256<short> a, Vector256<short> b) where TOp : struct, IStore =>
+        TOp.IsSigned ? Avx2.PackSignedSaturate(a, b).AsUInt64() ^ Vector256.Create(0x8080808080808080) : Avx2.PackUnsignedSaturate(a, b).AsUInt64();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store(Span<byte> dst, int offset, ulong v) => BinaryPrimitives.WriteUInt64LittleEndian(dst.Slice(offset, 8), v);
@@ -119,7 +128,7 @@ public static class SimpleIdct
     {
         if (!TOp.IsAdd)
         {
-            ulong p = MathUtil.ClipUInt8(v) * 0x0101010101010101UL;
+            ulong p = MathUtil.ClipUInt8(TOp.IsSigned ? v + 128 : v) * 0x0101010101010101UL;
             for (int y = 0; y < 8; y++) Store(dst, y * stride, p);
             return;
         }
@@ -246,10 +255,11 @@ public static class SimpleIdct
         return Avx2.PackSignedSaturate((a + b) >> shift, (a - b) >> shift);
     }
 
-    private static void RunScalar(Span<short> block, Span<byte> dst, int stride, bool add, bool transposed)
+    private static void RunScalar<TOp>(Span<short> block, Span<byte> dst, int stride, bool transposed) where TOp : struct, IStore
     {
         Scalar(block, transposed);
-        if (add) IdctDsp.AddPixelsClamped(block, dst, stride); else IdctDsp.PutPixelsClamped(block, dst, stride);
+        if (TOp.IsSigned) IdctDsp.PutSignedPixelsClamped(block, dst, stride);
+        else if (TOp.IsAdd) IdctDsp.AddPixelsClamped(block, dst, stride); else IdctDsp.PutPixelsClamped(block, dst, stride);
     }
 
     /// <summary>Portable version; also the model the SIMD version is tested against.</summary>

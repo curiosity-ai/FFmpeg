@@ -37,7 +37,10 @@ internal ref struct ByteReader(ReadOnlySpan<byte> data)
     public uint BE24() { var s = Take(3); return (uint)(s[2] | s[1] << 8 | s[0] << 16); }
     public uint LE32() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
     public uint BE32() => BinaryPrimitives.ReadUInt32BigEndian(Take(4));
+    public ulong LE64() => BinaryPrimitives.ReadUInt64LittleEndian(Take(8));
     public ulong BE64() => BinaryPrimitives.ReadUInt64BigEndian(Take(8));
+    /// <summary>bytestream2_seek: positions outside of the data move to its start or end.</summary>
+    public void Seek(int position) => Position = Math.Clamp(position, 0, _d.Length);
     public void Skip(int n) => Position = Math.Min(Position + Math.Max(n, 0), _d.Length);
 
     /// <summary>bytestream2_get_buffer: copies what is available and returns the count.</summary>

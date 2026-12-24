@@ -111,6 +111,16 @@ internal partial class Exr
         for (var d = dst.Bytes(dsize * 2); d.Length >= 2; d = d[2..]) W16(d, 0, R16(t, R16(d, 0) * 2));
     }
 
+    private readonly FFmpeg.Codec.Images.ExrHuffman _huffman = new();
+
+    /// <summary>The generated code (_any) is left for damaged files.</summary>
+    public int huf_uncompress(EXRContext s, EXRThreadData td, GetByteContext gb, PU16 dst, int dst_size)
+    {
+        if (!_huffman.TryDecode(gb.buffer.Bytes(bytestream2_get_bytes_left(gb)), dst.Bytes(2 * dst_size), out bool valid))
+            return huf_uncompress_any(s, td, gb, dst, dst_size);
+        return valid ? 0 : -1094995529;
+    }
+
     public int huf_decode(VLC vlc, GetByteContext gb, int nbits, int run_sym, int no, PU16 @out)
     {
         ReadOnlySpan<byte> s = gb.buffer.A.AsSpan(gb.buffer.O);
@@ -387,16 +397,109 @@ internal partial class Exr
         Zip(ref v0, ref v1, a0, a4); Zip(ref v2, ref v3, a1, a5); Zip(ref v4, ref v5, a2, a6); Zip(ref v6, ref v7, a3, a7);
     }
 
-    public void dct_inverse(PF32 block)
+    /// <summary>The blocks of 8x8 pixels of DWA: coefficients to Y'CbCr, that to R'G'B', and that to linear samples.</summary>
+    public void dwa_blocks(EXRContext s, EXRThreadData td, PU8 ac, int ac_size, int dc_w, int dc_h)
     {
-        var d = block.Bytes(256);
-        Vector256<float> v0 = Vector256.Create((ReadOnlySpan<byte>)d).AsSingle(), v1 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(32, 32)).AsSingle(), v2 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(64, 32)).AsSingle(), v3 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(96, 32)).AsSingle(),
-            v4 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(128, 32)).AsSingle(), v5 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(160, 32)).AsSingle(), v6 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(192, 32)).AsSingle(), v7 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(224, 32)).AsSingle();
+        ReadOnlySpan<byte> coefficients = ac.Bytes(ac_size), dc = td.dc_data.Bytes(dc_w * dc_h * 3 * 2);
+        bool half = (uint)s.pixel_type == (uint)EXR_HALF;
+        int width = td.xsize, size = half ? 2 : 4, line = width * s.nb_channels * size, skip = s.nb_channels == 4 ? 1 : 0;
+        var to = td.uncompressed_data.Bytes(line * td.ysize);
+        Span<float> planes = stackalloc float[3 * 64];
+        for (int y = 0; y < td.ysize; y += 8)
+        {
+            for (int x = 0; x < width; x += 8)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    int at = (x >> 3) + (y >> 3) * dc_w + dc_w * dc_h * i;
+                    coefficients = InverseDct(coefficients, BitConverter.UInt32BitsToSingle(half2float(R16(dc, 2 * at), s.h2f_tables)), planes.Slice(64 * i, 64), s.h2f_tables);
+                }
+                ToLinearRgb(planes);
+                int columns = Math.Min(8, width - x), rows = Math.Min(8, td.ysize - y);
+                for (int i = 0; i < 3; i++)
+                    for (int row = 0; row < rows; row++)
+                    {
+                        var from = planes.Slice(64 * i + 8 * row, columns);
+                        var pixels = to.Slice((y + row) * line + ((skip + i) * width + x) * size, columns * size);
+                        for (int k = 0; k < from.Length; k++)
+                        {
+                            uint bits = BitConverter.SingleToUInt32Bits(from[k]);
+                            if (half) W16(pixels, 2 * k, (ushort)(s.f2h_tables.basetable[(int)(bits >> 23)] + ((bits & 0x7FFFFF) >> s.f2h_tables.shifttable[(int)(bits >> 23)])));
+                            else BinaryPrimitives.WriteUInt32LittleEndian(pixels[(4 * k)..], bits);
+                        }
+                    }
+            }
+        }
+    }
+
+    private const float DctA = 0.353553385f;
+
+    /// <summary>AC coefficients are 16-bit floats, but 0xFFnn skips nn of them, and 0xFF00 the rest. They end with zeros.</summary>
+    /// <returns>What is left of them</returns>
+    private ReadOnlySpan<byte> InverseDct(ReadOnlySpan<byte> ac, float dc, scoped Span<float> block, Half2FloatTables tables)
+    {
+        ReadOnlySpan<byte> zigzag = MiscVideo.Canopus.Zigzag;
+        block.Clear();
+        block[0] = dc;
+        bool any = false;
+        for (int n = 1; n < 64;)
+        {
+            int value = 0;
+            if (ac.Length >= 2)
+            {
+                value = R16(ac, 0);
+                ac = ac[2..];
+            }
+            else ac = default;
+            if (value == 0xFF00) break;
+            if (value >> 8 == 0xFF)
+            {
+                n += value & 0xFF;
+                continue;
+            }
+            block[zigzag[n++] & 63] = BitConverter.UInt32BitsToSingle(half2float((ushort)value, tables));
+            any = true;
+        }
+        if (!any)
+        {   // what the transform makes of nothing but DC
+            block.Fill(DctA * (DctA * (dc + 0f) + 0f) + 0f);
+            return ac;
+        }
+        Vector256<float> v0 = Vector256.Create((ReadOnlySpan<float>)block), v1 = Vector256.Create((ReadOnlySpan<float>)block[8..]), v2 = Vector256.Create((ReadOnlySpan<float>)block[16..]), v3 = Vector256.Create((ReadOnlySpan<float>)block[24..]),
+            v4 = Vector256.Create((ReadOnlySpan<float>)block[32..]), v5 = Vector256.Create((ReadOnlySpan<float>)block[40..]), v6 = Vector256.Create((ReadOnlySpan<float>)block[48..]), v7 = Vector256.Create((ReadOnlySpan<float>)block[56..]);
         Idct8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
         Transpose(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
         Idct8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
         Transpose(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
-        v0.AsByte().CopyTo(d); v1.AsByte().CopyTo(d.Slice(32, 32)); v2.AsByte().CopyTo(d.Slice(64, 32)); v3.AsByte().CopyTo(d.Slice(96, 32));
-        v4.AsByte().CopyTo(d.Slice(128, 32)); v5.AsByte().CopyTo(d.Slice(160, 32)); v6.AsByte().CopyTo(d.Slice(192, 32)); v7.AsByte().CopyTo(d.Slice(224, 32));
+        v0.CopyTo(block); v1.CopyTo(block[8..]); v2.CopyTo(block[16..]); v3.CopyTo(block[24..]);
+        v4.CopyTo(block[32..]); v5.CopyTo(block[40..]); v6.CopyTo(block[48..]); v7.CopyTo(block[56..]);
+        return ac;
+    }
+
+    /// <summary>Y, Cb and Cr to B, G and R</summary>
+    private static void ToLinearRgb(Span<float> planes)
+    {
+        Span<float> ys = planes[..64], us = planes.Slice(64, 64), vs = planes.Slice(128, 64);
+        for (int i = 0; i <= ys.Length - 8; i += 8)
+        {
+            Vector256<float> y = Vector256.Create((ReadOnlySpan<float>)ys.Slice(i, 8)), u = Vector256.Create((ReadOnlySpan<float>)us.Slice(i, 8)), v = Vector256.Create((ReadOnlySpan<float>)vs.Slice(i, 8));
+            (y + Vector256.Create(1.8556f) * u).CopyTo(ys.Slice(i, 8));
+            (y - Vector256.Create(0.1873f) * u - Vector256.Create(0.4682f) * v).CopyTo(us.Slice(i, 8));
+            (y + Vector256.Create(1.5747f) * v).CopyTo(vs.Slice(i, 8));
+        }
+        float before = float.NaN, result = 0;
+        foreach (ref float x in planes)
+        {
+            if (x != before) (before, result) = (x, ToLinear(x)); // flat blocks are common
+            x = result;
+        }
+    }
+
+    private static readonly float LogBase = MathF.Exp(2.2f);
+
+    private static float ToLinear(float x)
+    {
+        float size = MathF.Abs(x), linear = size <= 1 ? MathF.Pow(size, 2.2f) : MathF.Pow(LogBase, size - 1);
+        return (x > 0 ? 1f : -1f) * linear;
     }
 }

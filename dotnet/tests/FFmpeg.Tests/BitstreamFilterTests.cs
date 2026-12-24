@@ -235,6 +235,34 @@ public class BitstreamFilterTests
         sub/MovText_capability_tester.mp4|s|noise=10,mov2textsub|framecrc
         """);
 
+    /// <summary>The filter keeps the B-frame of a packet it has given away; what others do with pooled memory must not change it.</summary>
+    [Fact]
+    public void KeptPacketsStayOutOfThePool()
+    {
+        string file = Fate("mpeg4/packed_bframes.avi");
+        byte[] expected = Reference.FFmpeg("-i", file, "-map", "0:v", "-c", "copy", "-bsf", "mpeg4_unpack_bframes", "-f", "rawvideo", "-");
+        var got = new MemoryStream();
+        using var demuxer = Format.FormatRegistry.Open(file);
+        var st = demuxer.Streams[0];
+        using var chain = FFmpeg.Format.BitstreamFilters.Create("mpeg4_unpack_bframes", st.Par, st.TimeBase);
+        using Codec.Packet p = new(), o = new();
+        while (demuxer.ReadFrame(p))
+        {
+            if (p.StreamIndex != 0) continue;
+            int size = p.Size;
+            chain.Send(p);
+            p.Unref();
+            while (chain.TryReceive(o)) got.Write(o.Data);
+            o.Unref();
+            RefBuffer[] others = [.. Enumerable.Range(0, 16).Select(i => RefBuffer.Rent(Math.Max(size, 1) << i % 3))];
+            foreach (var b in others) { b.Array.AsSpan().Fill(0xEE); b.Release(); }
+        }
+        chain.Send(null);
+        while (chain.TryReceive(o)) got.Write(o.Data);
+        Assert.Equal(expected.Length, got.Length);
+        Assert.Equal(expected.Length, expected.AsSpan().CommonPrefixLength(got.ToArray()));
+    }
+
     [Theory]
     [InlineData("h264/interlaced_crop.mp4", "source", "Operation not supported")]
     [InlineData("h264/interlaced_crop.mp4", "lcevc_merge", "Operation not supported")]

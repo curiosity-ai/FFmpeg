@@ -122,7 +122,7 @@ public static class Reference
         try
         {
             string[] a = ["-copyts", "-bitexact", .. PortOptions(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp];
-            Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(a)));
+            Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(a)));
             return File.ReadAllBytes(tmp);
         }
         finally { File.Delete(tmp); }

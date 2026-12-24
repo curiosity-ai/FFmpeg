@@ -54,7 +54,7 @@ public sealed class QtRleDecoder : KeptFrameDecoder
                 switch (Par.BitsPerCodedSample & 31)
                 {
                     case 1: Decode1(ref g, pixels, stride, start, height); break;
-                    case 0: DecodeRuns(ref g, pixels, stride, start, height, 32); break;
+                    case 0 or 8: DecodeRuns4(g.Rest, pixels, stride, start, height, partial: pal8); break;
                     case var bpp: DecodeRuns(ref g, pixels, stride, start, height, bpp); break;
                 }
             }
@@ -119,10 +119,10 @@ public sealed class QtRleDecoder : KeptFrameDecoder
         }
     }
 
-    /// <summary>qtrle_decode_2n4bpp, 8, 16, 24 and 32bpp: runs and copies of units of 4 bytes, or of one pixel above 8 bits.</summary>
+    /// <summary>qtrle_decode_2n4bpp, 16 and 24bpp: runs and copies of 4 bytes of pixels of 2 or 4 bits, or of one larger pixel.</summary>
     private static void DecodeRuns(ref ByteReader g, Span<byte> pixels, int stride, int start, int lines, int bpp)
     {
-        int unit = bpp switch { 2 => 16, 4 => 8, 8 => 4, _ => bpp >> 3 }; // bytes in the picture
+        int unit = bpp switch { 2 => 16, 4 => 8, _ => bpp >> 3 }; // bytes in the picture
         Span<byte> pattern = stackalloc byte[16];
         pattern = pattern[..unit];
         for (int row = stride * start; lines > 0; lines--, row += stride)
@@ -148,15 +148,77 @@ public sealed class QtRleDecoder : KeptFrameDecoder
                     pattern.CopyTo(dst);
                     for (int done = unit; done < n; done *= 2) dst[..Math.Min(done, n - done)].CopyTo(dst[done..]);
                 }
-                else if (bpp >= 8 && g.Left >= n)
+                else if (bpp > 8 && g.Left >= n)
                 {
                     g.Copy(dst);
                     if (bpp == 16) Swap(dst);
                 }
-                else if (bpp == 8) g.Copy(dst);
                 else for (; dst.Length > 0; dst = dst[unit..]) Read(ref g, dst[..unit], bpp);
             }
         }
+    }
+
+    /// <summary>The same for units of 4 bytes, which are one pixel or four of a palette. Most runs and copies are short.</summary>
+    private static void DecodeRuns4(ReadOnlySpan<byte> data, Span<byte> pixels, int stride, int start, int lines, bool partial)
+    {
+        const int Unit = 4;
+        int at = 0;
+        for (int row = stride * start; lines > 0; lines--, row += stride)
+        {
+            int pos = row + Unit * ((at < data.Length ? data[at++] : 0) - 1);
+            if (Outside(pos, 0, pixels.Length)) return;
+            while (true)
+            {
+                int code = at < data.Length ? (sbyte)data[at++] : 0;
+                if (code == -1) break;
+                if (at >= data.Length) return;
+                if (code == 0)
+                {
+                    pos += Unit * (data[at++] - 1);
+                    if (Outside(pos, 0, pixels.Length)) return;
+                    continue;
+                }
+                int size = Unit * Math.Abs(code), needed = code < 0 ? Unit : size;
+                if ((uint)(pos + size) > (uint)pixels.Length)
+                {
+                    Outside(pos, size, pixels.Length);
+                    return;
+                }
+                var to = pixels.Slice(pos, size);
+                pos += size;
+                if (needed > data.Length - at)
+                {
+                    if (code < 0) to.Clear();
+                    else CopyEnd(data[at..], to, partial);
+                    at = data.Length;
+                }
+                else if (code < 0)
+                {
+                    uint value = BinaryPrimitives.ReadUInt32LittleEndian(data[at..]);
+                    for (int i = 0; i <= to.Length - 4; i += 4) BinaryPrimitives.WriteUInt32LittleEndian(to[i..], value);
+                    at += Unit;
+                }
+                else
+                {
+                    var from = data.Slice(at, size);
+                    at += size;
+                    if (size > 64) from.CopyTo(to);
+                    else
+                        for (int i = 0; i <= from.Length - 4; i += 4) BinaryPrimitives.WriteUInt32LittleEndian(to[i..], BinaryPrimitives.ReadUInt32LittleEndian(from[i..]));
+                }
+            }
+        }
+    }
+
+    /// <summary>At the end of the data the rest stays as it is with a palette, else whole pixels are copied and the others are 0.</summary>
+    private static void CopyEnd(ReadOnlySpan<byte> data, Span<byte> to, bool partial)
+    {
+        if (!partial)
+        {
+            data = data[..(data.Length & ~3)];
+            to[data.Length..].Clear();
+        }
+        data.CopyTo(to);
     }
 
     private static void Read(ref ByteReader g, scoped Span<byte> dst, int bpp)

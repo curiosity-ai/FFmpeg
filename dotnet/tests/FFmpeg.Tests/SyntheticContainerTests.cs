@@ -653,7 +653,7 @@ public class SyntheticContainerTests
             var (code, _, error) = ExecAny(Path.Combine(RefDir, "ffmpeg"), ["-v", "error", "-nostdin", "-filter_threads", "1", "-threads", "1", .. Args(a)]);
             string port = "";
             int portCode;
-            try { portCode = Tool.Transcoder.Run(Tool.ToolOptions.Parse(Args(b))); }
+            try { portCode = Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(Args(b))); }
             catch (FFmpegException e) { (portCode, port) = (1, e.Message); }
             Assert.True(code == 0 == (portCode == 0), $"C: {code} {error}\nport: {portCode} {port}");
             Assert.Equal(File.ReadAllText(a), File.ReadAllText(b));
