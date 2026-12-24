@@ -77,11 +77,57 @@ public class AudioExtraTests
     [InlineData("wavpack", "-compression_level 5")]
     [InlineData("wavpack", "-sample_fmt s32p")]
     [InlineData("wavpack", "-sample_fmt fltp")]
-    [InlineData("vorbis", "-strict -2")]
     [InlineData("pcm_bluray")]
     [InlineData("pcm_bluray", "-sample_fmt s32")]
     [InlineData("pcm_dvd")]
     [InlineData("pcm_dvd", "-sample_fmt s32")]
     [InlineData("anull")]
     public void Encoder(string codec, string options = "") => AssertSame(Music, $"-c:a {codec} {options} -f framecrc");
+
+    /// <summary>Lossy rule: the packets agree in number, size and timestamps, and the SNR against the source is within 0.05 dB of C.</summary>
+    [Theory]
+    [InlineData("vorbis", "")]
+    [InlineData("vorbis", "-b:a 64k")]
+    [InlineData("opus", "")]
+    [InlineData("opus", "-b:a 32k")]
+    [InlineData("opus", "-b:a 160k")]
+    [InlineData("opus", "-ac 1 -b:a 48k")]
+    public void LossyEncoder(string codec, string options)
+    {
+        string source = Music, args = $"-c:a {codec} -strict -2 {options}";
+        Assert.Equal(Sizes(Ref(source, args + " -f framecrc")), Sizes(Net(source, args + " -f framecrc")));
+        byte[] pcm = Ref(source, (options.Contains("-ac 1") ? "-ac 1" : "") + " -f f32le");
+        double r = Snr(pcm, Decode(Ref(source, args + " -f matroska"))), n = Snr(pcm, Decode(Net(source, args + " -f matroska")));
+        Assert.True(Math.Abs(r - n) < 0.05, $"SNR reference {r}, port {n}");
+    }
+
+    private static string Sizes(byte[] framecrc) => string.Join('\n', System.Text.Encoding.ASCII.GetString(framecrc).Split('\n').Where(static l => !l.StartsWith('#')).Select(static l =>
+    {
+        string[] f = l.Split(',');
+        if (f.Length > 5) f[5] = "";
+        return string.Join(',', f);
+    }));
+
+    private static byte[] Decode(byte[] file)
+    {
+        string tmp = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(tmp, file);
+            return Ref(tmp, "-f f32le");
+        }
+        finally { File.Delete(tmp); }
+    }
+
+    private static double Snr(byte[] source, byte[] decoded)
+    {
+        double sig = 0, err = 0;
+        for (int i = 0; i + 4 <= Math.Min(source.Length, decoded.Length); i += 4)
+        {
+            double a = BitConverter.ToSingle(source, i), d = a - BitConverter.ToSingle(decoded, i);
+            (sig, err) = (sig + a * a, err + d * d);
+        }
+        Assert.True(err > 0 && decoded.Length > source.Length * 9 / 10);
+        return 10 * Math.Log10(sig / err);
+    }
 }

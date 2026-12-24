@@ -89,58 +89,8 @@ public partial class OpusEnc
         public void Clear() { avctx = null; tx.Clear(4); tx_fn.Clear(4); dsp = null; block.Clear(2); pvq = null; opusdsp.Clear(); channels = 0; output_channels = 0; apply_phase_inv = 0; size = 0; start_band = 0; end_band = 0; coded_bands = 0; transient = 0; pfilter = 0; skip_band_floor = 0; tf_select = 0; alloc_trim = 0; alloc_boost.Clear(21); blocks = 0; blocksize = 0; silence = 0; anticollapse_needed = 0; anticollapse = 0; intensity_stereo = 0; dual_stereo = 0; flushed = 0; seed = 0; spread = 0; pf_octave = 0; pf_period = 0; pf_tapset = 0; pf_gain = 0; framebits = 0; remaining = 0; remaining2 = 0; caps.Clear(21); fine_bits.Clear(21); fine_priority.Clear(21); pulses.Clear(21); tf_change.Clear(21); }
     }
 
-    public float ppp_pvq_search_c(PF32 X, PS32 y, int K, int N)
-    {
-        int i = 0;
-        int y_norm = 0;
-        float res = 0f;
-        float xy_norm = 0f;
-        for (i = 0; i < N; i++)
-        {
-            res += X[i] >= 0f ? X[i] : -X[i];
-        }
-        res = (float)K / (res + 1.1920929E-7f);
-        for (i = 0; i < N; i++)
-        {
-            y[i] = (int)lrintf(res * X[i]);
-            y_norm += y[i] * y[i];
-            xy_norm += (float)y[i] * X[i];
-            K -= y[i] >= 0 ? y[i] : -y[i];
-        }
-        while (K != 0)
-        {
-            int max_idx = 0;
-            int phase = K > 0 ? 1 : -1;
-            float max_num = 0f;
-            float max_den = 1f;
-            y_norm = (int)((float)y_norm + 1f);
-            for (i = 0; i < N; i++)
-            {
-                // If the sum has been overshot and the best place has 0 pulses allocated
-                // to it, attempting to decrease it further will actually increase the
-                // sum. Prevent this by disregarding any 0 positions when decrementing.
-                int ca = 1 ^ (y[i] == 0 ? 1 : 0) & (phase < 0 ? 1 : 0);
-                int y_new = y_norm + 2 * phase * (y[i] >= 0 ? y[i] : -y[i]);
-                float xy_new = xy_norm + (float)(1 * phase) * (X[i] >= 0f ? X[i] : -X[i]);
-                xy_new = xy_new * xy_new;
-                if (ca != 0 && max_den * xy_new > (float)y_new * max_num)
-                {
-                    max_den = (float)y_new;
-                    max_num = xy_new;
-                    max_idx = i;
-                }
-            }
-            K -= phase;
-            phase *= X[max_idx] > 0f ? 1 : -1;
-            xy_norm += (float)(1 * phase) * X[max_idx];
-            y_norm += 2 * phase * y[max_idx];
-            y[max_idx] += phase;
-        }
-        return (float)y_norm;
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public uint quant_band_template(CeltPVQ pvq, CeltFrame f, OpusRangeCoder rc, int band, PF32 X, PF32 Y, int N, int b, uint blocks, PF32 lowband, int duration, PF32 lowband_out, int level, float gain, PF32 lowband_scratch, int fill, int quant)
+    public uint quant_band_template(CeltPVQ pvq, CeltFrame f, OpusRangeCoder rc, int band, PF32 X, PF32 Y, int N, int b, uint blocks, PF32 lowband, int duration, PF32 lowband_out, int level, float gain, PF32 lowband_scratch, int fill, int unused_quant)
     {
         int i = 0;
         PU8 cache = default;
@@ -639,23 +589,6 @@ public partial class OpusEnc
         public void Clear() { postfilter = null; deemphasis = null; }
     }
 
-    public void celt_haar1(PF32 X, int N0, int stride)
-    {
-        int i = 0;
-        int j = 0;
-        N0 >>= 1;
-        for (i = 0; i < stride; i++)
-        {
-            for (j = 0; j < N0; j++)
-            {
-                float x0 = X[stride * (2 * j + 0) + i];
-                float x1 = X[stride * (2 * j + 1) + i];
-                X[stride * (2 * j + 0) + i] = (float)((x0 + x1) * 0.70710678118654757);
-                X[stride * (2 * j + 1) + i] = (float)((x0 - x1) * 0.70710678118654757);
-            }
-        }
-    }
-
     public void celt_deinterleave_hadamard(PF32 tmp, PF32 X, int N0, int stride, int hadamard)
     {
         int i = 0;
@@ -670,30 +603,6 @@ public partial class OpusEnc
             }
         }
         memcpy(X.U8(), tmp.U8(), (int)((ulong)N * 4UL));
-    }
-
-    public int celt_calc_theta(PF32 X, PF32 Y, int coupling, int N)
-    {
-        int i = 0;
-        PF32 e = celt_calc_theta_e;
-        e.Init([0f, 0f]);
-        if (coupling != 0)
-        {
-            for (i = 0; i < N; i++)
-            {
-                e.V += (X[i] + Y[i]) * (X[i] + Y[i]);
-                e[1] += (X[i] - Y[i]) * (X[i] - Y[i]);
-            }
-        }
-        else
-        {
-            for (i = 0; i < N; i++)
-            {
-                e.V += X[i] * X[i];
-                e[1] += Y[i] * Y[i];
-            }
-        }
-        return (int)lrintf((float)(32768f * atan2f(sqrtf(e[1]), sqrtf(e.V)) / 3.1415926535897931));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -733,29 +642,6 @@ public partial class OpusEnc
             range >>= bit;
         }
         return total_bits - rcbuffer;
-    }
-
-    public void celt_stereo_is_decouple(PF32 X, PF32 Y, float e_l, float e_r, int N)
-    {
-        int i = 0;
-        float energy_n = 1f / (sqrtf(e_l * e_l + e_r * e_r) + 1.1920929E-7f);
-        e_l *= energy_n;
-        e_r *= energy_n;
-        for (i = 0; i < N; i++)
-        {
-            X[i] = e_l * X[i] + e_r * Y[i];
-        }
-    }
-
-    public void celt_stereo_ms_decouple(PF32 X, PF32 Y, int N)
-    {
-        int i = 0;
-        for (i = 0; i < N; i++)
-        {
-            float Xret = X[i];
-            X[i] = (float)((X[i] + Y[i]) * 0.70710678118654757);
-            Y[i] = (float)((Y[i] - Xret) * 0.70710678118654757);
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -837,63 +723,6 @@ public partial class OpusEnc
         return f.seed;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void celt_renormalize_vector(PF32 X, int N, float gain)
-    {
-        int i = 0;
-        float g = 1.0E-15f;
-        for (i = 0; i < N; i++)
-        {
-            g += X[i] * X[i];
-        }
-        g = gain / sqrtf(g);
-        for (i = 0; i < N; i++)
-        {
-            X[i] *= g;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void celt_stereo_merge(PF32 X, PF32 Y, float mid, int N)
-    {
-        int i = 0;
-        float xp = 0f;
-        float side = 0f;
-        PF32 E = celt_stereo_merge_E;
-        float mid2 = 0;
-        PF32 gain = celt_stereo_merge_gain;
-        // Compute the norm of X+Y and X-Y as |X|^2 + |Y|^2 +/- sum(xy)
-        for (i = 0; i < N; i++)
-        {
-            xp += X[i] * Y[i];
-            side += Y[i] * Y[i];
-        }
-        // Compensating for the mid normalization
-        xp *= mid;
-        mid2 = mid;
-        E.V = mid2 * mid2 + side - 2f * xp;
-        E[1] = mid2 * mid2 + side + 2f * xp;
-        if (E.V < 6.00000028E-4f || E[1] < 6.00000028E-4f)
-        {
-            for (i = 0; i < N; i++)
-            {
-                Y[i] = X[i];
-            }
-            return;
-        }
-        gain.V = 1f / sqrtf(E.V);
-        gain[1] = 1f / sqrtf(E[1]);
-        for (i = 0; i < N; i++)
-        {
-            PF32 value = celt_stereo_merge_value;
-            // Apply mid scaling (side is already scaled)
-            value.V = mid * X[i];
-            value[1] = Y[i];
-            X[i] = gain.V * (value.V - value[1]);
-            Y[i] = gain[1] * (value.V + value[1]);
-        }
-    }
-
     public void celt_interleave_hadamard(PF32 tmp, PF32 X, int N0, int stride, int hadamard)
     {
         int i = 0;
@@ -966,16 +795,6 @@ public partial class OpusEnc
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void celt_normalize_residual(PS32 iy, PF32 X, int N, float g)
-    {
-        int i = 0;
-        for (i = 0; i < N; i++)
-        {
-            X[i] = g * (float)iy[i];
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public uint celt_extract_collapse_mask(PS32 iy, uint N, uint B)
     {
         int i = 0;
@@ -1003,45 +822,6 @@ public partial class OpusEnc
         return (float)celt_cwrsi(N, K, idx, y);
     }
 
-    public void celt_exp_rotation_impl(PF32 X, uint len, uint stride, float c, float s)
-    {
-        PF32 Xptr = default;
-        int i = 0;
-        Xptr = X;
-        for (i = 0; (uint)i < len - stride; i++)
-        {
-            float x1 = Xptr.V;
-            float x2 = Xptr[(int)stride];
-            Xptr[(int)stride] = c * x2 + s * x1;
-            Xptr.Put(c * x1 - s * x2);
-        }
-        Xptr = X + (int)(len - 2u * stride - 1u);
-        for (i = (int)(len - 2u * stride - 1u); i >= 0; i--)
-        {
-            float x12 = Xptr.V;
-            float x22 = Xptr[(int)stride];
-            Xptr[(int)stride] = c * x22 + s * x12;
-            Xptr.PutDec(c * x12 - s * x22);
-        }
-    }
-
-    /// <summary>Convert the quantized vector to an index</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public uint celt_icwrsi(uint N, uint K, PS32 y)
-    {
-        int i = 0;
-        int idx = 0;
-        int sum = 0;
-        for (i = (int)(N - 1u); i >= 0; i--)
-        {
-            uint i_s = ff_celt_pvq_u_row[(int)imin(N - (uint)i, (uint)(sum + (y[i] >= 0 ? y[i] : -y[i]) + 1))][(int)imax(N - (uint)i, (uint)(sum + (y[i] >= 0 ? y[i] : -y[i]) + 1))];
-            idx += (int)(ff_celt_pvq_u_row[(int)imin(N - (uint)i, (uint)sum)][(int)imax(N - (uint)i, (uint)sum)] + (uint)(y[i] < 0 ? 1 : 0) * i_s);
-            sum += y[i] >= 0 ? y[i] : -y[i];
-        }
-        return (uint)idx;
-    }
-
-    /// <summary>this code was adapted from libopus</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ulong celt_cwrsi(uint N, uint K, uint i, PS32 y)
     {

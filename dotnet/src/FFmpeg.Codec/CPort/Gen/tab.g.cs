@@ -13,6 +13,7 @@ public partial class OpusEnc : Dsp
     public const int OPUS_RC_SHIFT = 23;
     public const int OPUS_RC_SYM = 8;
     public const int CELT_SPREAD_NONE = 0;
+    public const int quant = 1;
     public const int CELT_SPREAD_AGGRESSIVE = 3;
     public const int CELT_SPREAD_NORMAL = 2;
     public const int AV_CODEC_FLAG_BITEXACT = 8388608;
@@ -60,10 +61,6 @@ public partial class OpusEnc : Dsp
     public delegate float Fn20(PF32 a0, PS32 a1, int a2, int a3);
     public delegate void Fn21(PF32 a0, int a1, PF32 a2, int a3);
     public delegate float Fn22(PF32 a0, PF32 a1, float a2, PF32 a3, int a4);
-    private PF32 celt_calc_theta_e = PF32.New(2);
-    private PF32 celt_stereo_merge_E = PF32.New(2);
-    private PF32 celt_stereo_merge_gain = PF32.New(2);
-    private PF32 celt_stereo_merge_value = PF32.New(2);
     private PF32 ff_celt_quant_bands_lowband_scratch = PF32.New(176);
     private PF32 ff_celt_quant_bands_norm1 = PF32.New(1600);
     private PU32 ff_celt_quant_bands_cm = PU32.New(2);

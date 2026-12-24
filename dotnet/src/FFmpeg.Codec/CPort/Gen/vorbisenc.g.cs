@@ -1188,37 +1188,6 @@ public partial class VorbisEnc
         return 0;
     }
 
-    public PF32 put_vector(vorbis_enc_codebook book, PutBitContext pb, PF32 num)
-    {
-        int i = 0;
-        int entry = 0;
-        float distance = 3.40282347E+38f;
-        for (i = 0; i < book.nentries; i++)
-        {
-            PF32 vec = book.dimensions + i * book.ndimensions;
-            float d = book.pow2[i];
-            int j = 0;
-            if (book.lens[i] == 0)
-            {
-                continue;
-            }
-            for (j = 0; j < book.ndimensions; j++)
-            {
-                d -= vec[j] * num[j];
-            }
-            if (distance > d)
-            {
-                entry = i;
-                distance = d;
-            }
-        }
-        if (put_codeword(pb, book, entry) != 0)
-        {
-            return default;
-        }
-        return book.dimensions + entry * book.ndimensions;
-    }
-
     public int residue_encode(vorbis_enc_context venc, vorbis_enc_residue rc, PutBitContext pb, PF32 coeffs, int samples, int real_ch)
     {
         int pass = 0;

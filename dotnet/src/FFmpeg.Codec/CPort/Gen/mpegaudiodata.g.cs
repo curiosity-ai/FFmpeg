@@ -42,15 +42,6 @@ public partial class Mp2Enc : Dsp
     public const int AV_SAMPLE_FMT_S16 = 1;
     public const int EINVAL = 22;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    public const int INT_MIN = -2147483648;
-    public const int SAMPLES_BUF_SIZE = 4096;
-    public const int SB_ALLOCATED = 1;
-    public const int SB_NOMORE = 2;
-    public const int SB_NOTALLOCATED = 0;
-    private PS32 filter_tmp = PS32.New(64);
-    private PS32 filter_tmp1 = PS32.New(32);
-    private PS16 compute_bit_allocation_smr = PS16.New(64);
-    private PU8 compute_bit_allocation_subband_status = PU8.New(64);
     private PS32 encode_subbands_q = PS32.New(3);
     private PutBitContext encode_frame_p0 = new PutBitContext();
     private PS16 mpa_encode_frame_smr = PS16.New(64);

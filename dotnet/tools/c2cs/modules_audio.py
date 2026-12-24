@@ -442,3 +442,20 @@ patch('Fmt_dss', {'memcpy(a->round_key[0].u8, key, KC * 4);': 'for (i = 0; i < K
     'memcpy((unsigned char*)a->round_key + t, tk, KC * 4);': 'for (i = 0; i < KC * 4 && t + i < 240; i++) a->round_key[(t + i) >> 4].u8[(t + i) & 15] = tk[i >> 2][i & 3];'})
 patch('Fmt_lc3', {'check_frame_length(s, ': 'check_frame_length(NULL, '})
 patch('Fmt_dss', {'*s1_src = s1_dst + sizeof(*s0);': '*s1_src = (unsigned char*)s0[1].u8 + 3 - s;', '*s3_src = s3_dst + sizeof(*s0);': '*s3_src = (unsigned char*)s0[1].u8 + s + 1;'})
+
+# ---- hand-written inner loops of the encoders: EncoderHot.cs ----
+MODULES['OpusEnc']['skip'] = ['ppp_pvq_search_c', 'celt_exp_rotation_impl', 'celt_haar1', 'celt_stereo_ms_decouple', 'celt_stereo_is_decouple', 'celt_calc_theta', 'celt_renormalize_vector',
+    'celt_normalize_residual', 'celt_stereo_merge', 'celt_icwrsi']
+patch('OpusEnc', {'float *lowband_scratch,\n                                                     int fill, int quant)': 'float *lowband_scratch,\n                                                     int fill, int unused_quant)', 'static av_always_inline uint32_t quant_band_template(CeltPVQ': '#define quant 1\nstatic av_always_inline uint32_t quant_band_template(CeltPVQ'})
+MODULES['Mp2Enc']['skip'] = ['filter', 'compute_bit_allocation']
+patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
+            vmax = abs(*p);
+            for(k=1;k<12;k++) {
+                p += SBLIMIT;
+                v = abs(*p);
+                if (v > vmax)
+                    vmax = v;
+            }
+""": """            vmax = c2cs_peak(&sb_samples[0][0][0], i, j);
+""", 'static void compute_scale_factors(': 'int c2cs_peak(const int *samples, int i, int j);\nstatic void compute_scale_factors('})
+MODULES['VorbisEnc']['skip'] = ['put_vector']
