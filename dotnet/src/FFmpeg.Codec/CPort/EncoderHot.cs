@@ -641,124 +641,150 @@ internal partial class WavPackEnc
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Down(int m, int n) => m - (int)((uint)((int)((uint)m + (128u >> n) - 2u) / (128 >> n)) * 2u);
 
-    /// <summary>encode_flush, with one write for the usual case: a short unary number, its end and the pending bits.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Flush(WavPackEncodeContext s, WavPackWords w)
+    /// <summary>
+    /// wavpack_encode_sample for all samples of a block. The state (held bits, medians, bit writer) is in locals. A sample ends with at most
+    /// one write to the output: C's second encode_flush of a sample only appends the bits of the sample itself.
+    /// </summary>
+    private void c2cs_wavpack_samples(WavPackEncodeContext s, int count, int channels)
     {
-        int ones = w.holding_one, zero = w.holding_zero == 0 ? 0 : 1, n = ones + zero + w.pend_count;
-        if (w.zeros_acc != 0 || (uint)ones >= 16 || (uint)w.pend_count > 32) { encode_flush(s); return; }
-        w.holding_one = w.holding_zero = 0;
-        if (n == 0) return;
-        ulong v = (1ul << ones) - 1 | (ulong)(uint)w.pend_data << ones + zero;
-        w.pend_data = w.pend_count = 0;
-        var pb = s.pb;
-        int left = pb.bit_left;
-        ulong buf = pb.bit_buf | (left == 0 ? 0 : v << 64 - left);
-        if (n < left) { pb.bit_buf = buf; pb.bit_left = left - n; return; }
-        if (pb.buf_end.O - pb.buf_ptr.O >= 8)
-        {
-            BinaryPrimitives.WriteUInt64LittleEndian(pb.buf_ptr.A.AsSpan(pb.buf_ptr.O, 8), buf);
-            pb.buf_ptr.O += 8;
-        }
-        pb.bit_buf = left >= 64 ? 0 : v >> left;
-        pb.bit_left = left + 64 - n;
-    }
-
-    private void wavpack_encode_sample(WavPackEncodeContext s, WvChannel c, int sample)
-    {
+        if (count <= 0) return;
         var w = s.w;
-        Span<byte> med = c.median.A.AsSpan(c.median.O, 12);
-        if (w.holding_zero == 0 && w.c[0].median.V < 2 && w.c[1].median.V < 2)
+        var pb = s.pb;
+        PS32 first = s.samples[0], second = channels > 1 ? s.samples[1] : first;
+        Span<byte> samples0 = first.A.AsSpan(first.O, 4 * count), samples1 = second.A.AsSpan(second.O, 4 * count);
+        Span<int> medians = stackalloc int[6];
+        for (int i = 0; i < 6; i++) medians[i] = w.c[i / 3].median[i % 3];
+
+        // Held back: a unary number of ones, a zero behind it if holding, and pendingBits bits
+        bool holding = w.holding_zero != 0;
+        int ones = w.holding_one, pendingBits = w.pend_count;
+        uint pending = (uint)w.pend_data;
+        Span<byte> output = pb.buf_end.A.AsSpan(0, pb.buf_end.O);
+        var (position, used, buffer) = Take(pb);
+        for (int i = 0; i < count; i++)
         {
-            if (w.zeros_acc != 0)
+            for (int ch = 0; ch < channels; ch++)
             {
-                if (sample == 0) { w.zeros_acc++; return; }
-                encode_flush(s);
-            }
-            else if (sample != 0) put_bits(s.pb, 1, 0u);
-            else
-            {
-                w.c[0].median.Clear(3);
-                w.c[1].median.Clear(3);
-                w.zeros_acc = 1;
-                return;
-            }
-        }
-        int sign = sample >> 31;
-        sample ^= sign;
-        uint ones, low, range; // range is high - low
-        int m = I(med, 0), size = (m >> 4) + 1;
-        if (sample < size)
-        {
-            ones = low = 0;
-            range = (uint)size - 1;
-            I(med, 0, Down(m, 0));
-        }
-        else
-        {
-            low = (uint)size;
-            I(med, 0, Up(m, 0));
-            m = I(med, 1);
-            size = (m >> 4) + 1;
-            range = (uint)size - 1;
-            if ((uint)sample - low < (uint)size)
-            {
-                ones = 1;
-                I(med, 1, Down(m, 1));
-            }
-            else
-            {
-                low += (uint)size;
-                I(med, 1, Up(m, 1));
-                m = I(med, 2);
-                size = (m >> 4) + 1;
-                range = (uint)size - 1;
-                ones = 2;
-                if ((uint)sample - low < (uint)size) I(med, 2, Down(m, 2));
+                int sample = I(ch == 0 ? samples0 : samples1, i);
+                if (!holding && medians[0] < 2 && medians[3] < 2)
+                {
+                    // Silence: a number of zeros instead of samples
+                    if (sample == 0)
+                    {
+                        if (w.zeros_acc++ == 0) medians.Clear();
+                        continue;
+                    }
+                    Put(pb, position, used, buffer);
+                    if (w.zeros_acc != 0) encode_flush(s);
+                    else put_bits(pb, 1, 0u);
+                    (position, used, buffer) = Take(pb);
+                }
+                int sign = sample >> 31;
+                uint more = Classify(medians.Slice(3 * ch, 3), (uint)(sample ^ sign), out uint rest, out uint range);
+
+                // The rest in a truncated binary code, then the sign
+                int bits = 32 - BitOperations.LeadingZeroCount(range), length = Math.Max(bits - 1, 0);
+                uint extras = (uint)((1ul << bits) - range - 1), code = rest;
+                if (rest >= extras && range != 0)
+                {
+                    uint x = rest + extras;
+                    code = x >> 1 | (x & 1) << length;
+                    length++;
+                }
+                code |= (uint)(sign & 1) << length++;
+
+                if (!holding)
+                {
+                    (holding, ones, pending, pendingBits) = (true, (int)(more * 2), code, length);
+                    continue;
+                }
+                if (more != 0) ones++;
+                int n = ones + 1 + pendingBits;
+                if ((uint)ones >= 16 || position + 8 > output.Length || n > 24)
+                {
+                    // Long numbers have another code
+                    (w.holding_one, w.holding_zero, w.pend_data, w.pend_count) = (ones, 1, (int)pending, pendingBits);
+                    Put(pb, position, used, buffer);
+                    encode_flush(s);
+                    if (more == 0) put_bits(pb, length, code);
+                    (position, used, buffer) = Take(pb);
+                }
                 else
                 {
-                    uint more = ((uint)sample - low) / (uint)size;
-                    ones += more;
-                    low += more * (uint)size;
-                    I(med, 2, Up(m, 2));
+                    ulong v = (1ul << ones) - 1 | (ulong)pending << ones + 1;
+                    if (more == 0)
+                    {
+                        v |= (ulong)code << n;
+                        n += length;
+                    }
+                    // n is at most 24 + 31 here, with up to 7 bits of the last byte
+                    buffer |= v << used;
+                    used += n;
+                    BinaryPrimitives.WriteUInt64LittleEndian(output.Slice(position, 8), buffer);
+                    position += used >> 3;
+                    buffer >>= used & 56;
+                    used &= 7;
                 }
+                if (more != 0) (ones, pending, pendingBits) = ((int)(more * 2) - 2, code, length);
+                else (holding, ones, pending, pendingBits) = (false, 0, 0, 0);
             }
         }
-        if (w.holding_zero != 0)
-        {
-            if (ones != 0) w.holding_one++;
-            Flush(s, w);
-            if (ones != 0)
-            {
-                w.holding_zero = 1;
-                ones--;
-            }
-            else w.holding_zero = 0;
-        }
-        else w.holding_zero = 1;
-        w.holding_one = (int)(ones * 2u);
-        int data = w.pend_data, count = w.pend_count;
-        if (range != 0)
-        {
-            uint code = (uint)sample - low;
-            int bits = 32 - BitOperations.LeadingZeroCount(range);
-            uint extras = (uint)(1 << bits) - range - 1u;
-            if (code < extras)
-            {
-                data |= (int)(code << count);
-                count += bits - 1;
-            }
-            else
-            {
-                data |= (int)(code + extras >> 1 << count);
-                count += bits - 1;
-                data |= (int)((code + extras & 1u) << count++);
-            }
-        }
-        w.pend_data = data | (sign & 1) << count;
-        w.pend_count = count + 1;
-        if (w.holding_zero == 0) Flush(s, w);
+        Put(pb, position, used, buffer);
+        (w.holding_one, w.holding_zero, w.pend_data, w.pend_count) = (ones, holding ? 1 : 0, (int)pending, pendingBits);
+        for (int i = 0; i < 6; i++) w.c[i / 3].median[i % 3] = medians[i];
     }
+
+    /// <summary>
+    /// Finds the interval of the sample between the medians, which follow the samples. Returns its number; rest is the offset within it
+    /// and range the largest one.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Classify(Span<int> medians, uint sample, out uint rest, out uint range)
+    {
+        int m = medians[0];
+        rest = sample;
+        range = (uint)(m >> 4);
+        // The sample and the medians are signed here in C, and not below
+        if ((int)sample < (int)range + 1)
+        {
+            medians[0] = Down(m, 0);
+            return 0;
+        }
+        medians[0] = Up(m, 0);
+        rest -= range + 1;
+        m = medians[1];
+        range = (uint)(m >> 4);
+        if (rest < range + 1)
+        {
+            medians[1] = Down(m, 1);
+            return 1;
+        }
+        medians[1] = Up(m, 1);
+        rest -= range + 1;
+        m = medians[2];
+        range = (uint)(m >> 4);
+        if (rest < range + 1)
+        {
+            medians[2] = Down(m, 2);
+            return 2;
+        }
+        medians[2] = Up(m, 2);
+        uint more = rest / (range + 1);
+        rest -= more * (range + 1);
+        return 2 + more;
+    }
+
+    /// <summary>The state of the bit writer with less than 8 bits in the buffer.</summary>
+    private static (int Position, int Used, ulong Buffer) Take(PutBitContext pb)
+    {
+        int position = pb.buf_ptr.O, used = 64 - pb.bit_left;
+        ulong buffer = used == 0 ? 0 : pb.bit_buf;
+        for (; used >= 8 && position < pb.buf_end.O; used -= 8, buffer >>= 8) pb.buf_ptr.A[position++] = (byte)buffer;
+        return (position, used, buffer);
+    }
+
+    private static void Put(PutBitContext pb, int position, int used, ulong buffer) =>
+        (pb.buf_ptr.O, pb.bit_left, pb.bit_buf) = (position, 64 - used, buffer);
 
     /// <summary>Subtracts the prediction and moves the weight by 2 in the direction of the error.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

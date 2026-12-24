@@ -115,20 +115,20 @@ internal partial class Exr
     {
         ReadOnlySpan<byte> s = gb.buffer.A.AsSpan(gb.buffer.O);
         s = s[..(int)Math.Min(s.Length, ((long)nbits + 7 >> 3) + 64)];
-        ReadOnlySpan<VLCElem> table = vlc.table.A.AsSpan(vlc.table.O);
+        ReadOnlySpan<Cell<VLCElem>> table = vlc.table.A.AsSpan(vlc.table.O);
         var d = @out.Bytes(no * 2);
         int pos = 0, oe = 0; // in bits
         while (pos < nbits && oe < no)
         {
             uint w = Peek(s, pos);
-            var e = table[(int)(w >> 20)];
+            var e = table[(int)(w >> 20)].Value;
             int len = e.len, sym = e.sym;
             // two more levels of tables for codes of more than 12 bits
             for (int level = 0, bits = 12; level < 2 && len < 0; level++)
             {
                 pos += bits;
                 bits = -len;
-                e = table[(int)(Peek(s, pos) >> 32 - bits) + sym];
+                e = table[(int)(Peek(s, pos) >> 32 - bits) + sym].Value;
                 len = e.len; sym = e.sym;
             }
             pos += len;

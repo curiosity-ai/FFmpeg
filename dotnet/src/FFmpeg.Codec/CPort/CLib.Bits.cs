@@ -162,10 +162,10 @@ internal abstract partial class CLib
     public static int get_vlc2(GetBitContext g, SPtr<VLCElem> table, int bits, int maxDepth)
     {
         ulong c = Cache(g); var t = table.A; int o = table.O;
-        var e = t[o + (int)(c >> (64 - bits))];
+        var e = t[o + (int)(c >> (64 - bits))].Value;
         int n = e.len, used = 0;
-        if (maxDepth > 1 && n < 0) { used = bits; c <<= bits; bits = -n; e = t[o + e.sym + (int)(c >> (64 - bits))]; n = e.len; }
-        if (maxDepth > 2 && n < 0) { used += bits; c <<= bits; e = t[o + e.sym + (int)(c >> (64 + n))]; n = e.len; }
+        if (maxDepth > 1 && n < 0) { used = bits; c <<= bits; bits = -n; e = t[o + e.sym + (int)(c >> (64 - bits))].Value; n = e.len; }
+        if (maxDepth > 2 && n < 0) { used += bits; c <<= bits; e = t[o + e.sym + (int)(c >> (64 + n))].Value; n = e.len; }
         Advance(g, used + n);
         return e.sym;
     }
@@ -204,10 +204,10 @@ internal abstract partial class CLib
     public static int LE_get_vlc2(GetBitContext g, SPtr<VLCElem> table, int bits, int maxDepth)
     {
         ulong c = CacheLE(g); var t = table.A; int o = table.O;
-        var e = t[o + ((int)c & ((1 << bits) - 1))];
+        var e = t[o + ((int)c & ((1 << bits) - 1))].Value;
         int n = e.len, used = 0;
-        if (maxDepth > 1 && n < 0) { used = bits; c >>= bits; bits = -n; e = t[o + e.sym + ((int)c & ((1 << bits) - 1))]; n = e.len; }
-        if (maxDepth > 2 && n < 0) { used += bits; c >>= bits; e = t[o + e.sym + ((int)c & ((1 << -n) - 1))]; n = e.len; }
+        if (maxDepth > 1 && n < 0) { used = bits; c >>= bits; bits = -n; e = t[o + e.sym + ((int)c & ((1 << bits) - 1))].Value; n = e.len; }
+        if (maxDepth > 2 && n < 0) { used += bits; c >>= bits; e = t[o + e.sym + ((int)c & ((1 << -n) - 1))].Value; n = e.len; }
         Advance(g, used + n);
         return e.sym;
     }

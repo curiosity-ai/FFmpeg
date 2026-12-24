@@ -42,7 +42,7 @@ internal partial class Vqc
                     pos = Math.Min(max, pos + 4);
                     continue;
                 }
-                var e = table[(int)(c >> 64 - VECTOR_VLC_BITS)];
+                var e = table[(int)(c >> 64 - VECTOR_VLC_BITS)].Value;
                 int n = e.len, v = e.sym;
                 if (v is >= SKIP_3 and <= SKIP_6) d += v - SKIP_3 + 3;
                 else if (v == SIGNED_8BIT) { vec[d++] = (byte)(c << n >> 56); n += 8; }

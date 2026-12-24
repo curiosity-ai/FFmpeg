@@ -271,7 +271,7 @@ internal partial class TrueMotion2
         for (; i < toks && pos < bits && (pos >> 3) + 4 <= data.Length; i++)
         {
             uint c = BinaryPrimitives.ReadUInt32BigEndian(data[(pos >> 3)..]) << (pos & 7);
-            var e = table[(int)(c >> 32 - n)];
+            var e = table[(int)(c >> 32 - n)].Value;
             if ((uint)e.sym >= (uint)codes_length) break;
             int t = At(recode, e.sym);
             if (t < 0 || t >= limit) break;

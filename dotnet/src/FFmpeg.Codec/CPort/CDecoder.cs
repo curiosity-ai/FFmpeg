@@ -486,7 +486,7 @@ internal sealed class CEncoder : Encoder
         CDecoder.AddOptions(c.p);
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
-            c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
+            c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Select(static l => l.Value).Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
             { FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0 });
     }
 

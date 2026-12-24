@@ -415,6 +415,17 @@ patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
 """, 'static void compute_scale_factors(': 'int c2cs_peak(const int *samples, int i, int j);\nstatic void compute_scale_factors('})
 MODULES['VorbisEnc']['skip'] = ['put_vector']
 MODULES['WavPackEnc']['skip'] = ['wavpack_encode_sample', 'decorr_stereo_pass_id2']
+patch('WavPackEnc', {"""    if (s->flags & WV_MONO_DATA) {
+        for (i = 0; i < nb_samples; i++)
+            wavpack_encode_sample(s, &s->w.c[0], s->samples[0][i]);
+    } else {
+        for (i = 0; i < nb_samples; i++) {
+            wavpack_encode_sample(s, &s->w.c[0], s->samples[0][i]);
+            wavpack_encode_sample(s, &s->w.c[1], s->samples[1][i]);
+        }
+    }
+""": "    c2cs_wavpack_samples(s, nb_samples, s->flags & WV_MONO_DATA ? 1 : 2);\n",
+    'static int wavpack_encode_block(': 'void c2cs_wavpack_samples(WavPackEncodeContext *s, int count, int channels);\nstatic int wavpack_encode_block('})
 
 patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
                         X[i] = (((int32_t)celt_rng(f)) >> 20);

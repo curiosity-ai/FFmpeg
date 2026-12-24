@@ -212,10 +212,10 @@ internal abstract partial class CLibBsf : CLib
         var d = av_packet_side_data_get(sd, n, type);
         if (d is null)
         {
-            var a = new AVPacketSideData[n + 1];
+            var a = SPtr<AVPacketSideData>.NewRefs(n + 1);
             for (int i = 0; i < n; i++) a[i] = sd[i];
             d = a[n++] = new() { type = type };
-            sd = new(a);
+            sd = a;
         }
         (d.data, d.size) = (PU8.Alloc((long)size), size);
         return d;
