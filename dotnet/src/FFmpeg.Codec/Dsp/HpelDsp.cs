@@ -78,10 +78,6 @@ public static class HpelDsp
     private static Vector128<byte> Load8(ReadOnlySpan<byte> s, int o) => Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(o, 8))).AsByte();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<ushort> Widen(Vector128<byte> v) => Avx2.IsSupported ? Avx2.ConvertToVector256Int16(v).AsUInt16()
-        : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store16<TOp>(Span<byte> d, int o, Vector128<byte> v) where TOp : struct, IFlag
     {
         d = d.Slice(o, 16);
@@ -122,21 +118,25 @@ public static class HpelDsp
             }
             default:
             {
-                var bias = Vector256.Create((ushort)(TRnd.On ? 2 : 1));
-                var p = Sum(src, s) + bias;
+                // (a + b + c + d + 2) >> 2 from pavgb: the average of the two averages is one too large if it was rounded up twice
+                var (p, x) = Pair(src, s);
                 for (; h > 0; h--, d += ds)
                 {
                     s += ss;
-                    var q = Sum(src, s);
-                    var r = (p + q) >> 2;
-                    Store16<TOp>(dst, d, Vector128.Narrow(r.GetLower(), r.GetUpper()));
-                    p = q + bias;
+                    var (q, y) = Pair(src, s);
+                    var v = Avg(p, q) - ((x | y) & (p ^ q) & Vector128<byte>.One);
+                    Store16<TOp>(dst, d, TRnd.On ? v : ~v);
+                    (p, x) = (q, y);
                 }
                 break;
 
+                // average and difference of the bytes and their right neighbours; rounding down is rounding up on the complement
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                static Vector256<ushort> Sum(ReadOnlySpan<byte> src, int s) =>
-                    Widen(Load16(src, s)) + Widen(Load16(src, s + 1));
+                static (Vector128<byte>, Vector128<byte>) Pair(ReadOnlySpan<byte> src, int s)
+                {
+                    Vector128<byte> a = Load16(src, s), b = Load16(src, s + 1);
+                    return (TRnd.On ? Avg(a, b) : Avg(~a, ~b), a ^ b);
+                }
             }
         }
     }

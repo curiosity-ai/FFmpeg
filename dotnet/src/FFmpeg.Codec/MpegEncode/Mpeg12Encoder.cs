@@ -556,10 +556,10 @@ internal sealed partial class Mpeg12Encoder : MpvEnc
         }
         int prev = i - 1;
         ReadOnlySpan<byte> scan = IntraScan.Perm.AsSpan(0, 64);
-        for (; i <= last; i++)
+        for (ulong left = last < 0 ? 0 : IntraScan.NonZero(block) & ~0UL >> 63 - last & ~0UL << i; left != 0; left &= left - 1)
         {
+            i = BitOperations.TrailingZeroCount(left);
             int level = block[scan[i & 63] & 63];
-            if (level == 0) continue;
             int run = i - prev - 1, sign = level >> 31, a = (level ^ sign) - sign;
             prev = i;
             uint c = a < 64 ? codes[(run * 64 + a) & 4095] : 0;

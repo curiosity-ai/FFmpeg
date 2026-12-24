@@ -12,7 +12,7 @@ internal struct PutBits
     /// <summary>First byte, next byte to write and end of the buffer.</summary>
     public int Start, Pos, End;
     private ulong _acc;
-    private int _n; // pending bits, < 32
+    private int _n; // pending bits, < 64
 
     public PutBits(byte[] buf, int start, int size)
     {
@@ -33,9 +33,17 @@ internal struct PutBits
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Put(int n, uint v)
     {
-        _acc = _acc << n | v;
-        _n += n;
-        if (_n >= 32) Spill();
+        int total = _n + n;
+        if (total >= 64)
+        {
+            // what is left of the accumulator above the pending bits was written before
+            total -= 64;
+            BinaryPrimitives.WriteUInt64BigEndian(Buf.AsSpan(Pos, 8), _acc << (n - total) | (ulong)v >> total);
+            Pos += 8;
+            _acc = v;
+        }
+        else _acc = _acc << n | v;
+        _n = total;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -44,14 +52,6 @@ internal struct PutBits
     /// <summary>put_sbits.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PutS(int n, int v) => Put(n, (uint)v & (uint)((1UL << n) - 1));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Spill()
-    {
-        _n -= 32;
-        BinaryPrimitives.WriteUInt32BigEndian(Buf.AsSpan(Pos, 4), (uint)(_acc >> _n));
-        Pos += 4;
-    }
 
     /// <summary>flush_put_bits: pads with zeros to a byte boundary.</summary>
     public void Flush()

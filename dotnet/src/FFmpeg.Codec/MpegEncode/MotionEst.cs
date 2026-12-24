@@ -54,9 +54,23 @@ internal sealed partial class MpvContext
         _p = old._p;
         _minima = old._minima;
         _bidirMap = old._bidirMap;
+        _source = old._source;
+        _bidirPred = old._bidirPred;
+        _bidirVec = old._bidirVec;
+        _bidirBest = old._bidirBest;
+        _bidirSlot = old._bidirSlot;
     }
 
     private bool NoRndHpel => NoRounding;
+
+    /// <summary>The luma source macroblock (index 0), its rows without gaps.</summary>
+    private byte[] _source = new byte[256];
+
+    private void PackSource()
+    {
+        ref var s = ref _src[0];
+        HpelDsp.Put16(_source, 16, s.B.AsSpan(s.O), _stride, 16, 0);
+    }
 
     /// <summary>ff_me_init_pic.</summary>
     public void MeInitPic()
@@ -265,9 +279,8 @@ internal sealed partial class MpvContext
     {
         if (q.Fast)
         {
-            ref var s = ref _src[q.Src * 3];
             ref var r = ref _ref[q.Ref * 3];
-            return MeCmp.Sad16(s.B, s.O, r.B, r.O + x + y * _stride, _stride, 16);
+            return MeCmp.SadPacked(_source, r.B, r.O + x + y * _stride, _stride);
         }
         // the full-pel functions pass FLAG_QPEL on only for direct mode
         return Score(x, y, 0, 0, q.Size, q.H, q.Ref, q.Src, q.Type, q.Fn, (q.Flags & FlagDirect) != 0 ? q.Flags : q.Flags & ~FlagQpel);
@@ -579,7 +592,7 @@ internal sealed partial class MpvContext
         // the diamond functions always use me_cmp, also in the pre pass
         q.Type = MeCmpType;
         q.Fn = 0;
-        q.Fast = q.Type == Cmp.Sad && q.Flags == 0 && q.Size == 0 && q.H == 16;
+        q.Fast = MeCmp.HasPacked && !Snow && q.Src == 0 && q.Type == Cmp.Sad && q.Flags == 0 && q.Size == 0 && q.H == 16;
         if (DiaSize == -1) FunnyDiamond(ref q);
         else if (DiaSize < -1) SabDiamond(ref q);
         else if (DiaSize < 2) SmallDiamond(ref q);
@@ -600,7 +613,7 @@ internal sealed partial class MpvContext
         var q = new Search { Flags = flags, Size = size, H = h, Src = srcIndex, Ref = refIndex, Shift = shift };
         if (PrePass) (q.Penalty, q.Type, q.Fn) = (_prePenalty, PreCmp, 3);
         else (q.Penalty, q.Type, q.Fn) = (_penalty, MeCmpType, 0);
-        q.Fast = q.Type == Cmp.Sad && flags == 0 && size == 0 && h == 16;
+        q.Fast = MeCmp.HasPacked && !Snow && q.Src == 0 && q.Type == Cmp.Sad && flags == 0 && size == 0 && h == 16;
         q.Generation = UpdateMapGeneration();
         q.Dmin = FullScore(ref q, 0, 0);
         _map[0] = q.Generation;
@@ -727,7 +740,7 @@ internal sealed partial class MpvContext
             var rf = _ref[refIndex * 3];
             int ptr = rf.O + my * stride + mx, index = (my << MapShift) + mx;
             int t = _scoreMap[(index - (1 << MapShift)) & MapMask], l = _scoreMap[(index - 1) & MapMask], r = _scoreMap[(index + 1) & MapMask], b = _scoreMap[(index + (1 << MapShift)) & MapMask];
-            bool approx = !M.BitExact;
+            bool approx = !M.BitExact, packed = MeCmp.HasPacked && approx && size == 0 && h == 16 && srcIndex == 0 && !Snow;
             int penX = MaxDmv + _predX + 2 * mx, penY = MaxDmv + _predY + 2 * my; // sic: C adds the predictor here
             if (t <= b)
             {
@@ -772,7 +785,7 @@ internal sealed partial class MpvContext
             void Half(int x, int y)
             {
                 int o = ptr + (x >> 1) + (y >> 1) * stride, dxy = (x & 1) + 2 * (y & 1);
-                int d = size == 0 ? MeCmp.Sad16Hpel(pix.B, pix.O, rf.B, o, stride, h, dxy, approx) : MeCmp.Sad8Hpel(pix.B, pix.O, rf.B, o, stride, h, dxy, approx);
+                int d = packed ? MeCmp.SadPackedHpel(_source, rf.B, o, stride, dxy) : size == 0 ? MeCmp.Sad16Hpel(pix.B, pix.O, rf.B, o, stride, h, dxy, approx) : MeCmp.Sad8Hpel(pix.B, pix.O, rf.B, o, stride, h, dxy, approx);
                 d += (_mvPen[penX + x] + _mvPen[penY + y]) * _subPenalty;
                 if (d < best) (best, dx, dy) = (d, x, y);
             }
@@ -1185,6 +1198,7 @@ internal sealed partial class MpvContext
         int[] p = _p;
         var o = M.Opt;
         InitRef(New, Last, null, 16 * mbx, 16 * mby, 0);
+        PackSource();
         SetPenalties();
         _mvPen = MvPenalty[FCode];
         GetLimits(16 * mbx, 16 * mby, false);
@@ -1298,6 +1312,7 @@ internal sealed partial class MpvContext
         int shift = 1 + (M.QuarterSample ? 1 : 0), xy = MvO + Xy(), ms = MbStride;
         int[] p = _p;
         InitRef(New, Last, null, 16 * MbX, 16 * MbY, 0);
+        PackSource();
         _prePenalty = GetPenaltyFactor(PreCmp);
         _mvPen = MvPenalty[FCode];
         GetLimits(16 * MbX, 16 * MbY, false);
@@ -1357,10 +1372,59 @@ internal sealed partial class MpvContext
         return dmin;
     }
 
+    /// <summary>
+    /// Two predictions for each direction, their rows without gaps. Most steps of the refinement change only one of
+    /// the vectors, so the prediction of the other one is still there; <see cref="_bidirBest"/> is the slot of the best vector so far.
+    /// </summary>
+    private byte[] _bidirPred = new byte[4 * 256];
+    private int[] _bidirVec = new int[4]; // y << 16 | x
+    private int[] _bidirBest = new int[2], _bidirSlot = new int[2];
+    private bool _bidirFast;
+
+    private void InitBidir()
+    {
+        _bidirFast = MbCmp == Cmp.Sad && !M.QuarterSample;
+        if (!_bidirFast) return;
+        _bidirVec.AsSpan().Fill(int.MinValue);
+        _bidirBest.AsSpan().Clear();
+    }
+
+    /// <summary>The vectors of the last <see cref="CheckBidir"/> are the best ones.</summary>
+    private void KeepBidir() => (_bidirBest[0], _bidirBest[1]) = (_bidirSlot[0], _bidirSlot[1]);
+
+    /// <summary>The position of a prediction in <see cref="_bidirPred"/>, which is made if it is not there.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int BidirPrediction(int direction, int x, int y)
+    {
+        int slot = _bidirBest[direction] & 1, key = y << 16 | (ushort)x, i = 2 * direction;
+        var keys = _bidirVec;
+        if (keys[i + slot] != key)
+        {
+            slot ^= 1;
+            if (keys[i + slot] != key) MakeBidirPrediction(i + slot, x, y);
+        }
+        _bidirSlot[direction] = slot;
+        return 256 * (i + slot);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void MakeBidirPrediction(int slot, int x, int y)
+    {
+        ref var r = ref _ref[6 * (slot >> 1)];
+        HpelDsp.Put16(_bidirPred.AsSpan(256 * slot, 256), 16, r.B.AsSpan(r.O + (y >> 1) * _stride + (x >> 1)), _stride, 16, (y & 1) << 1 | x & 1);
+        _bidirVec[slot] = y << 16 | (ushort)x;
+    }
+
     /// <summary>check_bidir_mv.</summary>
     private int CheckBidir(int fx, int fy, int bx, int by, int pfx, int pfy, int pbx, int pby)
     {
         int stride = _stride;
+        if (_bidirFast)
+        {
+            byte[] f = MvPenalty[FCode], b = MvPenalty[BCode];
+            int cost = (f[MaxDmv + fx - pfx] + f[MaxDmv + fy - pfy] + b[MaxDmv + bx - pbx] + b[MaxDmv + by - pby]) * _mbPenalty;
+            return cost + MpegEncode.MeCmp.SadAvg256(_source, _bidirPred, BidirPrediction(0, fx, fy), BidirPrediction(1, bx, by));
+        }
         ref var r0 = ref _ref[0];
         ref var r2 = ref _ref[6];
         ref var src = ref _src[0];
@@ -1407,7 +1471,9 @@ internal sealed partial class MpvContext
         var map = _bidirMap;
         Array.Clear(map);
         map[hashidx & 255] = 1;
+        InitBidir();
         int fbmin = CheckBidir(fx, fy, bx, by, pfx, pfy, pbx, pby);
+        KeepBidir();
         if (M.Opt.BidirRefine != 0)
         {
             ReadOnlySpan<byte> limits = [0, 8, 32, 64, 80];
@@ -1427,6 +1493,7 @@ internal sealed partial class MpvContext
                     map[hi] = 1;
                     int score = CheckBidir(fx + a, fy + b, bx + c, by + d, pfx, pfy, pbx, pby);
                     if (score >= fbmin) continue;
+                    KeepBidir();
                     hashidx += Hash(a, b, c, d);
                     fbmin = score;
                     fx += a;
@@ -1448,6 +1515,7 @@ internal sealed partial class MpvContext
                     map[hi] = 1;
                     int score = CheckBidir(nfx, nfy, nbx, nby, pfx, pfy, pbx, pby);
                     if (score >= fbmin) continue;
+                    KeepBidir();
                     hashidx += hash;
                     fbmin = score;
                     (fx, fy, bx, by) = (nfx, nfy, nbx, nby);
@@ -1531,6 +1599,7 @@ internal sealed partial class MpvContext
     {
         int xy = Xy(), fimin = int.MaxValue, bimin = int.MaxValue;
         InitRef(New, Last, Next, 16 * MbX, 16 * MbY, 2);
+        PackSource();
         GetLimits(16 * MbX, 16 * MbY, true);
         MeSkip = false;
         bool mpeg4 = M.Id == CodecId.Mpeg4;
