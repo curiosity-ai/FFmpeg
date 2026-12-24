@@ -21,6 +21,9 @@ internal sealed partial class HevcSlice
         return qp + sps.QpBdOffset;
     }
 
+    /// <summary>Positions of the coefficients of a group. A field, since methods with a stackalloc are compiled without a profile.</summary>
+    private readonly byte[] _sigPos = new byte[32];
+
     private void ResidualCoding(int x0, int y0, int log2, int scanIdx, int c)
     {
         var (sps, pps) = (Sps, Pps);
@@ -128,7 +131,7 @@ internal sealed partial class HevcSlice
 
         ulong groups = 0;
         int greater1Ctx = 1;
-        Span<byte> sig = stackalloc byte[32];
+        var sig = _sigPos.AsSpan(0, 32);
         for (int i = lastSubset; i >= 0; i--)
         {
             int cg = scanCg[i], xCg = cg & 15, yCg = cg >> 4, bit = yCg << 3 | xCg;

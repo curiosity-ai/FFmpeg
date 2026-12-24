@@ -74,7 +74,7 @@ internal sealed partial class HevcDsp<T>
     {
         if ((mx | my) == 0)
         {
-            for (int y = 0; y < h; y++, off += stride, dOff += dStride) src.AsSpan(off, w * T.Size).CopyTo(dst.AsSpan(dOff));
+            BlockCopy.Copy(dst, dOff, dStride, src, off, stride, w * T.Size, h);
             return;
         }
         short[] p = _second;

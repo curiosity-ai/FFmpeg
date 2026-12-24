@@ -1,4 +1,5 @@
 // Port of libavcodec/mpeg4videodec.c and mpeg4video.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.Dsp;
@@ -484,28 +485,8 @@ internal sealed partial class Mpeg4Decoder : MpvDecoder
             }
         }
 
-        scan = scan[..64];
-        var br = gb;
-        while (true)
-        {
-            int sym = br.ReadVlc(vlc), level = sym >> 8, run = sym & 0xFF;
-            if (level > 0)
-            {
-                int sign = -(int)br.ReadUnchecked(1);
-                level = (level ^ sign) - sign;
-            }
-            else if (!DecodeEscape(ref br, Detect, sym, vlc, rl, rvlc, qmul, qadd, out run, out level)) return -1;
-            i += run;
-            if (i > 62)
-            {
-                i -= 192;
-                if ((uint)i > 63) return -1;
-                block[scan[i]] = (short)level;
-                break;
-            }
-            block[scan[i]] = (short)level;
-        }
-        gb = br;
+        i = Coefficients(ref gb, block, scan, i, Detect, vlc, rl, rvlc, qmul, qadd);
+        if (i < 0) return -1;
         notCoded:
         if (intra)
         {
@@ -519,6 +500,88 @@ internal sealed partial class Mpeg4Decoder : MpvDecoder
         }
         BlockLastIndex[n] = i;
         return 0;
+    }
+
+    /// <summary>Reads the coefficients after index i; returns the index of the last one, or -1 without advancing the reader if they are damaged.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Coefficients(ref BitReader gb, Span<short> block, ReadOnlySpan<byte> scan, int i, ErrorDetection detect, Vlc vlc, RlTable rl, bool rvlc, int qmul, int qadd)
+    {
+        block = block[..64];
+        scan = scan[..64];
+        var start = gb;
+        // the reader's state is in locals, because calls with a reference to it would keep it in memory
+        ReadOnlySpan<byte> buf = gb.Buffer;
+        gb.GetState(out ulong cache, out int valid, out int next);
+        ReadOnlySpan<int> table = vlc.Table;
+        int shift = 64 - vlc.Bits;
+        while (true)
+        {
+            if (valid < 32)
+            {
+                if ((uint)next + 8 <= (uint)buf.Length)
+                {
+                    cache |= BinaryPrimitives.ReadUInt64BigEndian(buf.Slice(next, 8)) >> valid;
+                    next += (63 - valid) >> 3;
+                    valid |= 56;
+                }
+                else
+                {
+                    gb.SetState(cache, valid, next);
+                    gb.Ensure(32);
+                    gb.GetState(out cache, out valid, out next);
+                }
+            }
+            int e = table[(int)(cache >> shift)], len = (sbyte)e;
+            if (len < 0)
+            {
+                cache <<= 64 - shift;
+                valid -= 64 - shift;
+                do
+                {
+                    e = table[(e >> 8) + (int)(cache >> (64 + len))];
+                    int bits = -len;
+                    len = (sbyte)e;
+                    if (len >= 0) break;
+                    cache <<= bits;
+                    valid -= bits;
+                } while (true);
+            }
+            cache <<= len;
+            int level = e >> 16, run = e >> 8 & 0xFF;
+            if (level > 0)
+            {
+                int sign = (int)((long)cache >> 63);
+                cache <<= 1;
+                valid -= len + 1;
+                level = (level ^ sign) - sign;
+            }
+            else
+            {
+                gb.SetState(cache, valid - len, next);
+                if (!DecodeEscape(ref gb, detect, e >> 8, vlc, rl, rvlc, qmul, qadd, out int r, out int l))
+                {
+                    gb = start;
+                    return -1;
+                }
+                (run, level) = (r, l);
+                gb.GetState(out cache, out valid, out next);
+            }
+            i += run;
+            if ((uint)i > 62)
+            {
+                // the run of the last coefficient is larger by 192
+                i -= 192;
+                if ((uint)i > 63)
+                {
+                    gb = start;
+                    return -1;
+                }
+                block[scan[i]] = (short)level;
+                gb.SetState(cache, valid, next);
+                return i;
+            }
+            block[scan[i]] = (short)level;
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
