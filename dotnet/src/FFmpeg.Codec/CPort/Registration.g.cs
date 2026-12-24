@@ -347,6 +347,59 @@ internal static partial class Registration
         CDecoder.Add(WavArc.ff_wavarc_decoder);
     }
 
+    static partial void RegisterMoreImages()
+    {
+        CEncoder.Add(A64Multi.ff_a64multi_encoder);
+        CEncoder.Add(A64Multi.ff_a64multi5_encoder);
+        CDecoder.Add(AliasPix.ff_alias_pix_decoder);
+        CEncoder.Add(AliasPixEnc.ff_alias_pix_encoder);
+        CEncoder.Add(AsvEnc.ff_asv1_encoder);
+        CEncoder.Add(AsvEnc.ff_asv2_encoder);
+        CDecoder.Add(BrenderPix.ff_brender_pix_decoder);
+        CEncoder.Add(CfhdEnc.ff_cfhd_encoder);
+        CDecoder.Add(Dds.ff_dds_decoder);
+        CDecoder.Add(Dirac.ff_dirac_decoder);
+        CDecoder.Add(Dpx.ff_dpx_decoder);
+        CEncoder.Add(DpxEnc.ff_dpx_encoder);
+        CDecoder.Add(Exr.ff_exr_decoder);
+        CEncoder.Add(ExrEnc.ff_exr_encoder);
+        CEncoder.Add(FitsEnc.ff_fits_encoder);
+        CDecoder.Add(Hdr.ff_hdr_decoder);
+        CEncoder.Add(HdrEnc.ff_hdr_encoder);
+        CDecoder.Add(SimbiosisImx.ff_simbiosis_imx_decoder);
+        CEncoder.Add(J2kEnc.ff_jpeg2000_encoder);
+        CDecoder.Add(Jpeg2000.ff_jpeg2000_decoder);
+        CEncoder.Add(JpegLsEnc.ff_jpegls_encoder);
+        CEncoder.Add(MagicYuvEnc.ff_magicyuv_encoder);
+        CEncoder.Add(MsrleEnc.ff_msrle_encoder);
+        CEncoder.Add(MsVideo1Enc.ff_msvideo1_encoder);
+        CDecoder.Add(Pcx.ff_pcx_decoder);
+        CEncoder.Add(PcxEnc.ff_pcx_encoder);
+        CDecoder.Add(Pgx.ff_pgx_decoder);
+        CDecoder.Add(PhotoCd.ff_photocd_decoder);
+        CDecoder.Add(Pictor.ff_pictor_decoder);
+        CEncoder.Add(ApngEnc.ff_apng_encoder);
+        CDecoder.Add(ProresRaw.ff_prores_raw_decoder);
+        CDecoder.Add(Psd.ff_psd_decoder);
+        CDecoder.Add(Ptx.ff_ptx_decoder);
+        CDecoder.Add(Rw2.ff_rw2_decoder);
+        CDecoder.Add(Sgi.ff_sgi_decoder);
+        CEncoder.Add(SgiEnc.ff_sgi_encoder);
+        CDecoder.Add(SpeedHq.ff_speedhq_decoder);
+        CDecoder.Add(Sunrast.ff_sunrast_decoder);
+        CEncoder.Add(SunrastEnc.ff_sunrast_encoder);
+        CEncoder.Add(TiffEnc.ff_tiff_encoder);
+        CEncoder.Add(Vc2Enc.ff_vc2_encoder);
+        CDecoder.Add(Wbmp.ff_wbmp_decoder);
+        CEncoder.Add(WbmpEnc.ff_wbmp_encoder);
+        CDecoder.Add(Xbm.ff_xbm_decoder);
+        CEncoder.Add(XbmEnc.ff_xbm_encoder);
+        CDecoder.Add(Xpm.ff_xpm_decoder);
+        CDecoder.Add(Xwd.ff_xwd_decoder);
+        CEncoder.Add(XwdEnc.ff_xwd_encoder);
+        CEncoder.Add(ZmbvEnc.ff_zmbv_encoder);
+    }
+
     static partial void RegisterSpeechC()
     {
         CDecoder.Add(AmrNb.ff_amrnb_decoder);

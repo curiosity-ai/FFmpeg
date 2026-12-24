@@ -23,7 +23,7 @@ internal static partial class Registration
         CodecRegistry.Add(new EncoderInfo("gif", CodecId.Gif, static (p, t, o) => new GifEncoder(p, t, o), GifEncoder.Formats));
 
         CodecRegistry.Add(new DecoderInfo("mjpeg", CodecId.Mjpeg, static (p, o) => new Mjpeg.MjpegDecoder(p, o)) { IndependentFrames = true, Analyzer = static p => new Mjpeg.MjpegAnalyzer(p) });
-        foreach (var (name, id) in new[] { ("mjpegb", CodecId.Mjpegb), ("media100", CodecId.Media100), ("thp", CodecId.Thp), ("sp5x", CodecId.Sp5x), ("amv", CodecId.Amv), ("smvjpeg", CodecId.Smvjpeg) })
+        foreach (var (name, id) in new[] { ("mjpegb", CodecId.Mjpegb), ("media100", CodecId.Media100), ("thp", CodecId.Thp), ("sp5x", CodecId.Sp5x), ("amv", CodecId.Amv), ("smvjpeg", CodecId.Smvjpeg), ("mxpeg", CodecId.Mxpeg), ("jpegls", CodecId.Jpegls) })
             CodecRegistry.Add(new DecoderInfo(name, id, static (p, o) => new Mjpeg.MjpegDecoder(p, o)));
 
         Pnm("pbm", CodecId.Pbm, [PixelFormat.Monow]);
@@ -46,6 +46,7 @@ internal static partial class Registration
     {
         ParserRegistry.Add(CodecId.Png, static () => new PngParser());
         ParserRegistry.Add(CodecId.Mjpeg, static () => new MjpegParser());
+        ParserRegistry.Add(CodecId.Jpegls, static () => new MjpegParser());
         ParserRegistry.Add(CodecId.Bmp, static () => new BmpParser());
         ParserRegistry.Add(CodecId.Qoi, static () => new QoiParser());
         ParserRegistry.Add(CodecId.Gif, static () => new GifParser());

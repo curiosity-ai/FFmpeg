@@ -10,7 +10,7 @@ public delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
 public delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
 public delegate void CodecFlush(AVCodecContext avctx);
 
-public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; public AVOption[]? options; }
+public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; internal bool IsEncoder; public AVOption[]? options; }
 public sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
 public sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
 
@@ -75,6 +75,9 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
         }
+        // names such as "film3+": only flags are lists
+        if (o.Type != "FLAGS" && o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s) is { } named)
+            return new() { i64 = Convert.ToInt64(named.Default), dbl = Convert.ToDouble(named.Default) };
         long sum = 0;
         foreach (var part in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -167,8 +170,9 @@ public sealed class AVFrame : ICStruct
     public AVChannelLayout ch_layout = new();
     public AVDictionary metadata;
     public object opaque;
-    /// <summary>Side data of decoded audio.</summary>
-    public List<SideData>? Side;
+    internal List<AVFrameSideData>? Side;
+    /// <summary>The frame that an encoder was given.</summary>
+    internal Frame? Source;
     public AVDownmixInfo? Downmix;
     /// <summary>AV_FRAME_DATA_SKIP_SAMPLES.</summary>
     public byte[]? Trim;
@@ -190,6 +194,7 @@ public sealed class AVFrame : ICStruct
         linesize.Clear(8);
         metadata = null!;
         opaque = null!;
+        Source = null;
     }
 
     internal void CopyProps(AVFrame s)
@@ -200,6 +205,7 @@ public sealed class AVFrame : ICStruct
         (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);
         (sample_aspect_ratio, time_base, pts, pkt_dts, best_effort_timestamp, duration, metadata, opaque) =
             (s.sample_aspect_ratio, s.time_base, s.pts, s.pkt_dts, s.best_effort_timestamp, s.duration, s.metadata, s.opaque);
+        Side = s.Side is null ? null : [.. s.Side];
     }
 
     internal void Planes(int n)

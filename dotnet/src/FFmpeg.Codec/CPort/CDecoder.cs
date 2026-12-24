@@ -7,6 +7,7 @@ namespace FFmpeg.Codec.CPort;
 public sealed class CDecoder : Decoder
 {
     private readonly AVCodecContext _c = new();
+    private readonly CHeap _heap = new();
     private readonly AVFrame _f = new();
     private readonly AVPacket _pkt = new();
     private readonly bool _intra, _delay, _audio, _ownTrim;
@@ -80,6 +81,7 @@ public sealed class CDecoder : Decoder
     protected override void Decode(Packet pkt)
     {
         if (pkt.Size == 0) return;
+        using var heap = _heap.Enter();
         var seg = pkt.Storage;
         var p = _pkt;
         (p.data, p.size, p.pts, p.dts, p.duration, p.flags, p.pos, p.Side, p.Owner, p.stream_index) =
@@ -156,7 +158,6 @@ public sealed class CDecoder : Decoder
         if (_audio)
         {
             (f.SampleFormat, f.SampleCount, f.SampleRate, f.ChannelLayout) = ((SampleFormat)a.format, a.nb_samples, a.sample_rate, Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || a.ch_layout.nb_channels != Par.ChannelLayout.Channels ? a.ch_layout.Layout : Par.ChannelLayout);
-            if (a.Side is not null) (f.SideData ??= new(2)).AddRange(a.Side);
             if (a.Downmix is not null) (f.SideData ??= new(2)).Add(a.Downmix.ToSideData());
             int planes = f.SampleFormat.IsPlanar ? a.ch_layout.nb_channels : 1;
             for (int i = 0; i < planes; i++) f.SetPlane(i, new() { Buffer = a.Buffers[i]!.AddRef(), Offset = a.data[i].O, Stride = a.linesize[0] });
@@ -174,6 +175,8 @@ public sealed class CDecoder : Decoder
             if (a.crop_top != 0 || a.crop_left != 0 || a.crop_bottom != 0 || a.crop_right != 0) Crop(f, a);
         }
         f.Flags = (FrameFlags)a.flags;
+        if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
+        if (a.metadata is { } md) foreach (var (k, v) in md.Items) (f.Metadata ??= [])[k] = v;
         (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
         f.BestEffortTimestamp = GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
@@ -210,6 +213,7 @@ public sealed class CDecoder : Decoder
 
     protected override void Drain()
     {
+        using var heap = _heap.Enter();
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = true; Receive(); return; }
         if (!_delay) return;
         _c.@internal.draining = 1;
@@ -239,9 +243,20 @@ public sealed class CDecoder : Decoder
     }
 
     /// <summary>Registers a translated decoder.</summary>
+    private static readonly HashSet<string> s_options = [];
+
+    /// <summary>Whether a registered translated codec has a private option with this name.</summary>
+    public static bool HasOption(string name) => CodecRegistry.Decoders.Count > 0 && s_options.Contains(name);
+
+    internal static void AddOptions(AVCodec c)
+    {
+        foreach (var o in c.options ?? []) if (o.Type != "CONST") s_options.Add(o.Name);
+    }
+
     public static void Add(Func<FFCodec> create)
     {
         var c = create();
+        AddOptions(c.p);
         CodecRegistry.Add(new DecoderInfo(c.p.name, (CodecId)c.p.id, (p, o) => new CDecoder(create(), p, o))
         {
             // AV_CODEC_CAP_FRAME_THREADS; with state between the packets, C copies it from thread to thread
@@ -254,6 +269,7 @@ public sealed class CDecoder : Decoder
 public sealed class CEncoder : Encoder
 {
     private readonly AVCodecContext _c = new();
+    private readonly CHeap _heap = new();
     private readonly AVFrame _f = new();
     private readonly AVPacket _pkt = new();
     private readonly bool _delay, _audio;
@@ -265,6 +281,7 @@ public sealed class CEncoder : Encoder
     public CEncoder(FFCodec codec, CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
         var c = _c;
+        codec.p.IsEncoder = true;
         Par.CodecId = (CodecId)codec.p.id;
         (c.FF, c.codec, c.codec_id, c.codec_type, _audio) = (codec, codec.p, codec.p.id, codec.p.type, codec.p.type == 1);
         (c.codec_tag, c.width, c.height, c.coded_width, c.coded_height, c.pix_fmt, c.sample_aspect_ratio) = (par.CodecTag, par.Width, par.Height, par.Width, par.Height, (int)par.PixelFormat, par.SampleAspectRatio);
@@ -319,10 +336,14 @@ public sealed class CEncoder : Encoder
 
     protected override void Encode(Frame f)
     {
+        using var heap = _heap.Enter();
         var a = _f;
         (a.width, a.height, a.nb_samples, a.format) = (f.Width, f.Height, f.SampleCount, _audio ? (int)f.SampleFormat : (int)f.PixelFormat);
         (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, _c.global_quality);
         if (_audio) { a.sample_rate = f.SampleRate; a.ch_layout.CopyFrom(_c.ch_layout); }
+        a.Source = f;
+        a.Side = f.SideData?.ConvertAll(static s => new AVFrameSideData { type = s.Type, data = new(s.Data), size = (ulong)s.Data.Length });
+        (a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location) = ((int)f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation);
         a.Planes(f.PlaneCount);
         for (int i = 0; i < f.PlaneCount; i++)
         {
@@ -338,6 +359,7 @@ public sealed class CEncoder : Encoder
             if (_padding > 0) Pad(a, a.nb_samples + _padding);
         }
         Run(a);
+        _c.frame_num++;
         CLib.av_frame_unref(a);
     }
 
@@ -375,7 +397,6 @@ public sealed class CEncoder : Encoder
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
         (o.Pts, o.Dts, o.Duration, o.Flags, o.SideData) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags, p.Side);
         if (CodecDescriptors.TryGet(Par.CodecId) is { } e2 && (e2.Props & CodecProps.IntraOnly) != 0) o.Flags |= PacketFlags.Key;
-        _c.frame_num++;
         Output(o);
         return true;
     }
@@ -417,6 +438,7 @@ public sealed class CEncoder : Encoder
     public static void Add(Func<FFCodec> create)
     {
         var c = create();
+        CDecoder.AddOptions(c.p);
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
             c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])

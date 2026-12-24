@@ -33,10 +33,10 @@ def near(mod): # patched headers are not next to the headers that they include
 class Ex:
     """An expression: code, precedence, C type; b: C# bool; rep: representation of a struct pointer (obj/sptr/object);
     const: known value; var: assignable variable; pb/po: base and offset of pointer sums; nul: null pointer."""
-    __slots__ = ('c', 'p', 't', 'b', 'rep', 'const', 'var', 'pb', 'po', 'nul', 'sym', 's', 'lit')
+    __slots__ = ('c', 'p', 't', 'b', 'rep', 'const', 'var', 'pb', 'po', 'nul', 'sym', 's', 'lit', 'decay')
     def __init__(self, c, p, t, **k):
         self.c, self.p, self.t = c, p, t
-        self.b = self.var = self.nul = self.sym = self.lit = False; self.rep = self.const = self.pb = self.po = self.s = None
+        self.b = self.decay = self.var = self.nul = self.sym = self.lit = False; self.rep = self.const = self.pb = self.po = self.s = None
         for a, v in k.items(): setattr(self, a, v)
     def par(self, prec): return self.c if self.p >= prec else '(' + self.c + ')'
 
@@ -671,6 +671,7 @@ class Tr:
                     if e.rep == 'obj': return Ex(f'SPtr<{self.cs(t[1])}>.One({e.c})', 100, t, rep='sptr')
                 elif e.rep == 'sptr':
                     if e.pb is not None and isinstance(e.po, (str, Ex)): return Ex(f'{e.pb.par(100)}[{self.istr(e.po)}]', 100, t, rep='obj')
+                    if e.decay: self.m.warn.append(f'{self.fname}: array {e.c} decays to a pointer to its first element only; add its destination to sptr if it is indexed later')
                     return Ex(f'{e.par(100)}.Obj', 100, t, rep='obj')
             return e
         if t[0] == 'rec': return e
@@ -784,7 +785,7 @@ class Tr:
         if ck == 'ArrayToPointerDecay':
             e = self.E(i)
             if e.s is not None: return Ex(e.c, 100, t, s=e.s)
-            r = Ex(e.c, e.p, t, rep='sptr' if flat(t[1])[0][0] == 'rec' else None, var=e.var or e.c[-1:] == ']' or re.fullmatch(r'[@\w.$]+', e.c) is not None)
+            r = Ex(e.c, e.p, t, rep='sptr' if flat(t[1])[0][0] == 'rec' else None, decay=e.t[0] == 'arr' and e.t[2] != 1, var=e.var or e.c[-1:] == ']' or re.fullmatch(r'[@\w.$]+', e.c) is not None)
             # an element of a nested array is a sum on the outer pointer
             l = self.L(i) if noparen(i)['kind'] in ('ArraySubscriptExpr', 'UnaryOperator') else None
             if l and l.kind == 'idx':
@@ -841,7 +842,7 @@ class Tr:
         cnt = i(a[0]) if len(a) == 1 or a[1].const == 1 and a[1].lit else f'(long){self.I(a[0]).par(90)} * {i(a[1])}'
         if len(a) == 2 and a[0].const == 1 and a[0].lit: cnt = i(a[1])
         if d[0] == 'rec' and d[1] not in VALUESTRUCTS and cnt == '1' and not old: return Ex(f'new {self.cs(d)}()', 100, t, rep='obj')
-        return Ex(f'{ty}.{"Realloc" if old else "Alloc"}({old}{cnt})', 100, t, rep='sptr' if d[0] == 'rec' else None)
+        return Ex(f'{ty}.{"Realloc" if old else "Alloc"}{"Refs" if self.isrecptr(d) else ""}({old}{cnt})', 100, t, rep='sptr' if d[0] == 'rec' else None)
 
     def x_UnaryOperator(self, n):
         op = n['opcode']; i = n['inner'][0]; t = self.T(n)
@@ -1024,9 +1025,12 @@ class Tr:
                 s = strip(args[0])
                 x = s['inner'][0] if s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and name == 'av_freep' else None
                 if x is None and name == 'av_freep': c = self.refof(args[0]); return Ex(f'av_freep({c or self.E(args[0]).c})', 100, VOID)
-                if x is None: return Ex('', 100, VOID)
-                l = self.L(x); lt = self.T(x)
-                r = self.assign(l, Ex(self.default(lt, l.rep if l.kind == 'var' else 'obj'), 100, lt)); r.t = VOID; return r
+                if x is None:
+                    if s['kind'] == 'CallExpr' or self.T(s)[0] != 'ptr': return Ex('', 100, VOID)
+                    return Ex(f'av_free({self.E(args[0]).c})', 100, VOID)
+                l = self.L(x); lt = self.T(x); old = self.E(x)
+                d = self.default(lt, l.rep if l.kind == 'var' else 'obj')
+                r = self.assign(l, Ex(d if d == 'null' else f'av_freed({old.c})', 100, lt)); r.t = VOID; return r
             if name in ('av_reallocp', 'av_reallocp_array'):
                 x = strip(args[0]); x = x['inner'][0] if x['kind'] == 'UnaryOperator' and x['opcode'] == '&' else None
                 if x is None: raise NotImplementedError('av_reallocp of a pointer to a pointer')
@@ -1107,7 +1111,8 @@ class Tr:
         if e[0] in ('rec', 'ptr'):
             sfx = 'P' if e[0] == 'ptr' or e[1] in VALUESTRUCTS else 'S'
             if d.rep == 'obj': return Ex(f'{d.par(100)}.Clear()' if name == 'memset' else f'{d.par(100)}.CopyFrom({self.coerce(a[1], a[1].t, "obj").c})', 100, VOID)
-            return Ex(f'{name}{sfx}({d.c}, {self.I(a[1]).c}, {cnt})', 100, VOID)
+            v = self.I(a[1]) if name == 'memset' else self.coerce(a[1], d.t, 'sptr') if e[0] == 'rec' and a[1].rep == 'obj' else self.I(a[1])
+            return Ex(f'{name}{sfx}({d.c}, {v.c}, {cnt})', 100, VOID)
         if name != 'memset':
             s = a[1]
             if s.s is not None: s = Ex(self.strp(s), 100, s.t)
@@ -1240,7 +1245,7 @@ class Tr:
                 fld = re.match(r'\w+\s*\(([^)]*)\)', txt).group(1).split(',')[-1].strip()
                 if txt.startswith('BSF_ELEMENT_OPTIONS_PIR'): fld = re.search(r',\s*(\w+),\s*\w+\)', txt).group(1)
                 rec, ft = self.optrec(L, fld)
-                if typ == 'IMAGE_SIZE': setter = f'static (o, v) => ((({rec})o).{fld}, (({rec})o).{fld.replace("width", "height")}) = (v.q.num, v.q.den)'
+                if typ == 'IMAGE_SIZE': setter = f'static (o, v) => {{ var p = ({rec})o; (p.{fld}, p.{"h" if fld == "w" else "height"}) = (v.q.num, v.q.den); }}'
                 elif ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
                 elif typ == 'CHLAYOUT': setter = f'static (o, v) => SetLayout((({rec})o).{fld}, v.str)'
@@ -1509,7 +1514,7 @@ class Tr:
             cnt = 1 if rep == 'box' else flat(t)[1] if not isrec else 0
             if t[0] == 'arr' and not cnt and 'VariableArrayType' or t[0] == 'arr' and '[' in v['type']['qualType'] and not re.search(r'\[\d+\]', v['type']['qualType']):
                 m.warn.append(f'{self.fname}: variable length array {name}: {v["type"]["qualType"]}'); cnt = VLA
-            new = f'new {ty}()' if isrec else f'{ty}.New({cnt})'
+            new = f'new {ty}()' if isrec else f'{ty}.New{"Refs" if self.isrecptr(flat(t)[0]) and rep != "box" else ""}({cnt})'
             if self.recursive: self.o(ind, f'{ty} {name} = {new};') if not self.hasgoto else self.pre.append(f'        {ty} {name} = {new};')
             else:
                 h = f'{self.fname}_{name.strip("@")}'; m.hoisted.append(f'private {ty} {h} = {new};')
@@ -1529,7 +1534,7 @@ class Tr:
                             c = self.initval(i, ft, m.reps.get(('f', t[1], f)))
                             if c not in ('0', 'default', 'null', '0u', '0UL', '0L'): self.o(ind, f'{name}.{cid(f)}{".V" if m.reps.get(("f", t[1], f)) == "box" else ""} = {c};')
                     else: self.o(ind, f'{name}.CopyFrom({self.E(ini).c});')
-                elif self.allzero(ini): self.o(ind, f'{name}.Clear({cnt});')
+                elif self.allzero(ini): self.o(ind, f'{name}.Clear{"Refs" if self.isrecptr(flat(t)[0]) else ""}({cnt});')
                 else:
                     vals = []; self.flatvals(ini, t, vals); self.o(ind, f'{name}.Init([{", ".join(vals)}]);')
             return
@@ -1606,7 +1611,8 @@ class Tr:
                     out.append(f'        private PU8 {mem} = PU8.New({size});'); copy.append(f'memcpy({mem}, o.{mem}, {size});'); clear.append(f'memset({mem}, 0, {size});')
                     for f, t in uf:
                         e = flat(t)[0]
-                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {mem}.{pnum(e)[1:]}();')
+                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {mem}' + ('' if pnum(e) == 'PU8' else f'.{pnum(e)[1:]}()') + ';')
+                        elif pnum(t) == 'PU8': out.append(f'        public byte {cid(f)} {{ get => {mem}.V; set => {mem}.V = value; }}')
                         else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => {mem}.{pnum(t)[1:]}().V; set {{ var p = {mem}.{pnum(t)[1:]}(); p.V = value; }} }}')
                     fs = [f for f in fs if f not in uf]
                 elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
@@ -1626,10 +1632,9 @@ class Tr:
                 copy.append(f'Array.Copy(o.{f2}.A, o.{f2}.O, {f2}.A, {f2}.O, {cnt});'); clear.append(f'Array.Clear({f2}.A, {f2}.O, {cnt});')
             elif t[0] == 'arr':
                 ty = self.cs(t)
-                if self.isrecptr(e) and ty.startswith('SPtr<') and not ty.startswith('SPtr<SPtr<'): # pointers to structures: null, and not copied by value
-                    out.append(f'        public {ty} {f2} = {ty}.NewRefs({cnt});'); copy.append(f'{f2}.CopyRefs(o.{f2});'); clear.append(f'{f2}.ClearRefs({cnt});'); continue
-                out.append(f'        public {ty} {f2} = {ty}.New({cnt});')
-                copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear({cnt});')
+                refs = 'Refs' if self.isrecptr(e) else ''  # an array of pointers starts with null pointers, one of structures has objects
+                out.append(f'        public {ty} {f2} = {ty}.New{refs}({cnt});')
+                copy.append(f'{f2}.CopyFrom{refs}(o.{f2});'); clear.append(f'{f2}.Clear{refs}({cnt});')
             elif t[0] == 'rec' and t[1] not in VALUESTRUCTS:
                 out.append(f'        public {self.cs(t)} {f2} = new();'); copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear();')
             else:
@@ -1670,7 +1675,7 @@ class Tr:
         if t[0] == 'arr' or t[0] == 'rec' and t[1] not in VALUESTRUCTS:
             ty = self.cs(t)
             st = 'static readonly ' if const and not fnref else ''
-            if ini is None: o.append(f'    public {ty} {cid(name)} = ' + (f'{ty}.New({cnt});' if t[0] == 'arr' else 'new();')); o.append(''); return
+            if ini is None: o.append(f'    public {ty} {cid(name)} = ' + (f'{ty}.New{"Refs" if self.isrecptr(flat(t)[0]) else ""}({cnt});' if t[0] == 'arr' else 'new();')); o.append(''); return
             if t[0] == 'arr': v = []; self.flatvals(ini, t, v); c = None
             else: c = self.initexpr(ini, t).c
             if fnref:
@@ -1923,7 +1928,7 @@ def box1(ty, t):
 
 HEAD = '''// Port of {src} (LGPL-2.1-or-later).
 // Generated by tools/c2cs/c2cs.py from the C source; do not edit. Hand-written replacements go into a partial class (see `skip` in modules.py).
-#pragma warning disable CS0162, CS0164, CS0168, CS0169, CS0219, CS0414, CS0649, CS1717, CS8600, CS8601, CS8602, CS8603, CS8604, CS8618, CS8625, CS0652, CS1522, CS8981, CS0108, CS0472, CS0675
+#pragma warning disable CS0162, CS0164, CS0168, CS0169, CS0219, CS0414, CS0649, CS1717, CS1718, CS8600, CS8601, CS8602, CS8603, CS8604, CS8618, CS8625, CS0652, CS1522, CS8981, CS0108, CS0472, CS0675
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 

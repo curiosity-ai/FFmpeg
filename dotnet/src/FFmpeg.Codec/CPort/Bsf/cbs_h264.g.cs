@@ -21,7 +21,7 @@ public partial class Cbs
         public H264RawSPS active_sps;
         public H264RawPPS active_pps;
         public byte last_slice_nal_unit_type;
-        public void CopyFrom(CodedBitstreamH264Context o) { common.CopyFrom(o.common); sps.CopyRefs(o.sps); pps.CopyRefs(o.pps); active_sps = o.active_sps; active_pps = o.active_pps; last_slice_nal_unit_type = o.last_slice_nal_unit_type; }
+        public void CopyFrom(CodedBitstreamH264Context o) { common.CopyFrom(o.common); sps.CopyFromRefs(o.sps); pps.CopyFromRefs(o.pps); active_sps = o.active_sps; active_pps = o.active_pps; last_slice_nal_unit_type = o.last_slice_nal_unit_type; }
         public void Clear() { common.Clear(); sps.ClearRefs(32); pps.ClearRefs(256); active_sps = null; active_pps = null; last_slice_nal_unit_type = 0; }
     }
 

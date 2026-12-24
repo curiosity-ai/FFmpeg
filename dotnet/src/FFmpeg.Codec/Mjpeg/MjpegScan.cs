@@ -78,14 +78,14 @@ internal sealed partial class MjpegDecoder
             _hScan[0] = _vScan[0] = 1;
         }
         (_mbWidth, _mbHeight) = ((_width + hs - 1) / hs, (_height + vs - 1) / vs);
-        if (!_progressive && !_lossless)
+        if (!_progressive && !_lossless && !_mxPeg)
         {
             _seqScans += n;
             if (_seqScans > _components) throw FFmpegException.InvalidData("too many scans for a sequential image");
         }
         if (_lossless)
         {
-            if (_rgb) LosslessRgbScan(); else LosslessYuvScan();
+            if (_ls) LsScan(); else if (_rgb) LosslessRgbScan(); else LosslessYuvScan();
         }
         else if (_progressive)
         {
@@ -219,6 +219,7 @@ internal sealed partial class MjpegDecoder
         var desc = PixelFormats.Get(Par.PixelFormat);
         int cw = MathUtil.CeilRShift(_width, desc.Log2ChromaW), ch = MathUtil.CeilRShift(_height, desc.Log2ChromaH), shift = _bits > 8 ? 1 : 0;
         var pic = _pic!;
+        if (_mxUseMask && _mxMask.Length != (_mbWidth * _mbHeight + 7) >> 3) throw FFmpegException.InvalidData("mb_bitmask_size mismatches");
         Span<short> block = stackalloc short[64];
         block.Clear();
         for (int i = 0; i < _scanComponents; i++) _seen |= 1 << _compIndex[i];
@@ -236,6 +237,8 @@ internal sealed partial class MjpegDecoder
                         _lastDc.AsSpan().Fill(4 << _bits);
                     }
                     bool ok = bits.BitsLeft >= 0;
+                    int mb = mbY * _mbWidth + mbX;
+                    if (ok && _mxUseMask && (_mxMask[mb >> 3] << (mb & 7) & 0x80) == 0) { CopyMacroblock(mbX, mbY, cw, ch); continue; }
                     for (int i = 0; ok && i < _scanComponents; i++)
                     {
                         int c = _compIndex[i], plane = _plane[c], h = _hScan[i], v = _vScan[i], stride = _stride[plane];
@@ -281,6 +284,27 @@ internal sealed partial class MjpegDecoder
     }
 
     private int _fieldPos = -1;
+
+    /// <summary>MxPEG: a macroblock that did not change.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void CopyMacroblock(int mbX, int mbY, int cw, int ch)
+    {
+        for (int i = 0; i < _scanComponents; i++)
+        {
+            int c = _compIndex[i], plane = _plane[c], h = _hScan[i], v = _vScan[i], stride = _stride[plane];
+            int limitX = c is 1 or 2 ? cw : _width, limitY = c is 1 or 2 ? ch : _height;
+            var data = _pic!.Data(plane);
+            var from = _mxReference is null ? default : _mxReference.Data(plane);
+            for (int y = v * mbY; y < v * mbY + v; y++)
+                for (int x = h * mbX; x < h * mbX + h; x++)
+                {
+                    int at = stride * y * 8 + x * 8;
+                    if (8 * x >= limitX || 8 * y >= limitY) continue;
+                    if (from.IsEmpty) for (int r = 0; r < 8; r++) data.Slice(at + r * stride, 8).Clear();
+                    else CopyBlock(data[at..], from[at..], stride);
+                }
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void FillBlock(Span<byte> dst, int stride, int dc)

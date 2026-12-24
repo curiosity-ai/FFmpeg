@@ -1,5 +1,6 @@
 // Port of libavcodec/get_bits.h, put_bits.h, vlc.c, bytestream.h (LGPL-2.1-or-later).
 #pragma warning disable CS8618
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -379,7 +380,10 @@ public abstract partial class CLib
         {
             if ((flags & Static) != 0) return -12;
             vlc.table_allocated = Math.Max(vlc.table_allocated + (1 << vlc.bits), vlc.table_size);
-            vlc.table = SPtr<VLCElem>.Realloc(vlc.table, vlc.table_allocated);
+            var old = vlc.table;
+            var bigger = CHeap.RentElements<VLCElem>(vlc.table_allocated);
+            if (!old.IsNull) { old.A.AsSpan(old.O, Math.Min(index, old.A.Length - old.O)).CopyTo(bigger); CHeap.ReturnStructs(old.A, old.O); }
+            (vlc.table, vlc.table_allocated) = (new(bigger), bigger.Length);
         }
         var table = vlc.table + index;
         for (int i = 0; i < codes.Length; i++)
@@ -447,7 +451,15 @@ public abstract partial class CLib
         PU8 symbols, int symbols_wrap, int symbols_size, int flags)
     {
         StartVlc(vlc, nb_bits, flags);
-        var buf = new Code[nb_codes]; int j = 0;
+        var pool = ArrayPool<Code>.Shared.Rent(nb_codes);
+        try { return Sparse(pool.AsSpan(0, nb_codes), vlc, nb_bits, nb_codes, bits, bits_wrap, bits_size, codes, codes_wrap, codes_size, symbols, symbols_wrap, symbols_size, flags); }
+        finally { ArrayPool<Code>.Shared.Return(pool); }
+    }
+
+    private static int Sparse(Span<Code> buf, VLC vlc, int nb_bits, int nb_codes, PU8 bits, int bits_wrap, int bits_size, PU8 codes, int codes_wrap, int codes_size,
+        PU8 symbols, int symbols_wrap, int symbols_size, int flags)
+    {
+        int j = 0;
         for (int pass = 0; pass < 2; pass++)
         {
             for (int i = 0; i < nb_codes; i++)
@@ -460,16 +472,24 @@ public abstract partial class CLib
                 code = (flags & InputLE) != 0 ? Reverse(code) : code << (32 - (int)len);
                 buf[j++] = new((int)len, (short)(symbols.IsNull ? (uint)i : Item(symbols, i, symbols_wrap, symbols_size)), code);
             }
-            if (pass == 0) buf.AsSpan(0, j).Sort(static (a, b) => (a.Value >> 1).CompareTo(b.Value >> 1));
+            if (pass == 0) buf[..j].Sort(static (a, b) => (a.Value >> 1).CompareTo(b.Value >> 1));
         }
-        return BuildVlc(vlc, nb_bits, buf.AsSpan(0, j), flags);
+        return BuildVlc(vlc, nb_bits, buf[..j], flags);
     }
 
     public static int ff_vlc_init_from_lengths(VLC vlc, int nb_bits, int nb_codes, PS8 lens, int lens_wrap, PU8 symbols, int symbols_wrap, int symbols_size,
         int offset, int flags, object? logctx)
     {
         StartVlc(vlc, nb_bits, flags);
-        var buf = new Code[nb_codes]; int j = 0, lenMax = Math.Min(32, 3 * nb_bits); ulong code = 0;
+        var pool = ArrayPool<Code>.Shared.Rent(nb_codes);
+        try { return FromLengths(pool.AsSpan(0, nb_codes), vlc, nb_bits, nb_codes, lens, lens_wrap, symbols, symbols_wrap, symbols_size, offset, flags); }
+        finally { ArrayPool<Code>.Shared.Return(pool); }
+    }
+
+    private static int FromLengths(Span<Code> buf, VLC vlc, int nb_bits, int nb_codes, PS8 lens, int lens_wrap, PU8 symbols, int symbols_wrap, int symbols_size,
+        int offset, int flags)
+    {
+        int j = 0, lenMax = Math.Min(32, 3 * nb_bits); ulong code = 0;
         for (int i = 0; i < nb_codes; i++, lens += lens_wrap)
         {
             int len = lens.V;
@@ -480,7 +500,7 @@ public abstract partial class CLib
             code += 1u << (32 - len);
             if (code > uint.MaxValue + 1UL) return -1094995529;
         }
-        return BuildVlc(vlc, nb_bits, buf.AsSpan(0, j), flags);
+        return BuildVlc(vlc, nb_bits, buf[..j], flags);
     }
 
     public static void ff_vlc_init_table_from_lengths(SPtr<VLCElem> table, int table_size, int nb_bits, int nb_codes, PS8 lens, int lens_wrap,
@@ -516,5 +536,5 @@ public abstract partial class CLib
         return vlc.table;
     }
 
-    public static void ff_vlc_free(VLC vlc) => vlc.table = default;
+    public static void ff_vlc_free(VLC vlc) { CHeap.ReturnStructs(vlc.table.A, vlc.table.O); vlc.table = default; }
 }

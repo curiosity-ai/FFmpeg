@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using FFmpeg.Codec;
-using FFmpeg.Codec.Hdr;
+using FFmpeg.Codec.HdrMetadata;
 using FFmpeg.Codec.Pcm;
 using FFmpeg.Format.Mov;
 using FFmpeg.Format.Mux;

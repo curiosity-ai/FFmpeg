@@ -21,7 +21,7 @@ public partial class Cbs
         public SPtr<H266RawPPS> pps = SPtr<H266RawPPS>.NewRefs(64);
         public H266RawPictureHeader ph;
         public object ph_ref;
-        public void CopyFrom(CodedBitstreamH266Context o) { common.CopyFrom(o.common); vps.CopyRefs(o.vps); sps.CopyRefs(o.sps); pps.CopyRefs(o.pps); ph = o.ph; ph_ref = o.ph_ref; }
+        public void CopyFrom(CodedBitstreamH266Context o) { common.CopyFrom(o.common); vps.CopyFromRefs(o.vps); sps.CopyFromRefs(o.sps); pps.CopyFromRefs(o.pps); ph = o.ph; ph_ref = o.ph_ref; }
         public void Clear() { common.Clear(); vps.ClearRefs(16); sps.ClearRefs(16); pps.ClearRefs(64); ph = null; ph_ref = null; }
     }
 

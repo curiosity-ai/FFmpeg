@@ -10,7 +10,7 @@ namespace FFmpeg.Codec.Mjpeg;
 /// <summary>
 /// Baseline, extended (8, 10 and 12 bits), progressive and lossless Huffman JPEG; one or two fields per picture.
 /// Scan decoding is in MjpegScan.cs, lossless scans in MjpegLossless.cs.
-/// Not supported: JPEG-LS, EXIF and gain map side data.
+/// JPEG-LS and MxPEG are in MjpegJpegLs.cs. Not supported: gain map side data.
 /// </summary>
 internal sealed partial class MjpegDecoder : Decoder
 {
@@ -81,6 +81,7 @@ internal sealed partial class MjpegDecoder : Decoder
     protected override void Dispose(bool disposing)
     {
         _pic?.Dispose();
+        _mxReference?.Dispose();
         ReturnBuffers();
         base.Dispose(disposing);
     }
@@ -240,12 +241,13 @@ internal sealed partial class MjpegDecoder : Decoder
         if (_interlaced && _width == width && _height == height + 1) height = _height; // HACK for odd_height.mov
         if (!ImageUtil.SizeOk(width, height)) throw FFmpegException.InvalidData($"Picture size {width}x{height} is invalid");
         long blocks = (width + 7) / 8 * (long)((height + 7) / 8);
-        if (!_progressive && blocks > _packet.Length * 4L) throw FFmpegException.InvalidData("JPEG data too short for the picture size");
+        if (!_progressive && !_ls && blocks > _packet.Length * 4L) throw FFmpegException.InvalidData("JPEG data too short for the picture size");
         // C decodes an empty huge progressive picture as well; its coefficient buffer would take gigabytes
         if (_progressive && blocks > 1 << 18 && blocks > _packet.Length * 8L) throw FFmpegException.InvalidData("JPEG data too short for the picture size");
         int nb = d[5];
         if (nb is 0 or > Max) throw FFmpegException.InvalidData($"invalid number of components {nb}");
         if (_interlaced && _bottomField == !_interlacePolarity && nb != _components) throw FFmpegException.InvalidData("nb_components changing in interlaced picture");
+        if (_ls && bits > 8 && nb != 1) throw FFmpegException.NotSupported("JPEG-LS that is not <= 8 bits/component or 16-bit gray");
         d = d[6..];
         if (d.Length != 3 * nb) throw FFmpegException.InvalidData($"decode_sof0: error, len({d.Length}) mismatch {nb} components");
         (_components, _seqScans, _hMax, _vMax) = (nb, 0, 1, 1);
@@ -264,6 +266,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (h[i] == 0 || v[i] == 0) throw FFmpegException.InvalidData($"Invalid sampling factor in component {i} {h[i]}:{v[i]}");
         }
         if (nb == 4 && _id.AsSpan().SequenceEqual("CMYK"u8)) _adobeTransform = 0;
+        if (_ls && (_hMax > 1 || _vMax > 1)) throw FFmpegException.NotSupported("Subsampling in JPEG-LS");
 
         if (width != _width || height != _height || bits != _bits || !h.SequenceEqual(_h) || !v.SequenceEqual(_v))
         {
@@ -289,7 +292,7 @@ internal sealed partial class MjpegDecoder : Decoder
         }
         else
         {
-            Par.PixelFormat = ChooseFormat(nb);
+            Par.PixelFormat = _ls ? LsFormat(nb) : ChooseFormat(nb);
             StartPicture();
         }
         if (_rgb && !_lossless) throw FFmpegException.NotSupported("Unsupported coding and pixel format combination");
@@ -430,12 +433,13 @@ internal sealed partial class MjpegDecoder : Decoder
     {
         if (pkt.Size == 0) return;
         _packet = Prepare(pkt);
+        _source = new(pkt.Storage.Array, pkt.Storage.Offset, pkt.Size);
         _adobeTransform = -1;
         _exif = null;
         if (_icc.Length != 0) (_icc, _iccRead) = ([], 0);
         try
         {
-            if (!(_mjpegB ? DecodeFields() : DecodePacket())) return;
+            if (!(_mxPeg ? DecodeMxPeg() : _mjpegB ? DecodeFields() : DecodePacket())) return;
         }
         catch
         {
@@ -454,7 +458,8 @@ internal sealed partial class MjpegDecoder : Decoder
     /// <summary>ff_mjpeg_decode_frame_from_buf up to the_end; true when a picture is complete.</summary>
     private bool DecodePacket()
     {
-        _pos = 0;
+        _pos = _forcePal8 = 0;
+        if (_jlsContext is not null) _jlsContext.total_ls_decoded_height = 0;
         while (_pos < _packet.Length)
         {
             int code = FindMarker(_packet.Span, ref _pos);
@@ -471,11 +476,18 @@ internal sealed partial class MjpegDecoder : Decoder
                 case 0xD8: _restartInterval = 0; break;
                 case 0xC4: DecodeDht(); break;
                 case 0xC0 or 0xC1 or 0xC2 or 0xC3:
-                    (_lossless, _progressive) = (code == 0xC3, code == 0xC2);
+                    (_lossless, _progressive, _ls) = (code == 0xC3, code == 0xC2, false);
                     Par.Profile = code;
                     DecodeSof();
                     break;
-                case 0xF7 or 0xF8: throw FFmpegException.NotSupported("JPEG-LS");
+                case 0xF7:
+                    (_lossless, _progressive, _ls) = (true, false, true);
+                    Par.Profile = code;
+                    DecodeSof();
+                    break;
+                case 0xF8:
+                    if (DecodeLse()) _pos = 0;
+                    break;
                 case 0xD9:
                     if (EndOfImage()) return true;
                     break;
