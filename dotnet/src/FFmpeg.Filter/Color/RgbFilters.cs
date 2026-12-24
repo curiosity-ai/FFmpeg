@@ -72,29 +72,35 @@ public sealed class ColorTemperatureFilter : RgbFilter
     }
 }
 
-public sealed class ExposureFilter : RgbFilter
+public sealed class ExposureFilter : VideoFilter
 {
-    private float _black, _scale;
-
-    protected override bool Prepare(Frame f)
+    protected override void OnFrame(int pad, Frame f)
     {
-        _black = Options.F("black");
-        float diff = MathF.Abs(MathF.Pow(2, -Options.F("exposure")) - _black);
-        _scale = 1f / (diff > 0f ? diff : 1f / 1024f);
-        return true;
+        float black = Options.F("black"), diff = MathF.Abs(MathF.Pow(2, -Options.F("exposure")) - black), scale = 1f / (diff > 0f ? diff : 1f / 1024f);
+        var o = f;
+        int bytes = 4 * f.Width;
+        if (!RgbFilter.Writable(f))
+        {
+            o = NewLike(f);
+            if (f.PlaneCount > 3) CopyPlane(o, 3, f, 3, bytes, f.Height);
+        }
+        for (int p = 0; p < 3; p++)
+            for (int y = 0; y < f.Height; y++) Apply(f.Row(p, y, bytes), o.Row(p, y, bytes), black, scale);
+        if (o != f) Graph.Recycle(f);
+        Send(0, o);
     }
 
-    protected override void Row(Span<float> r, Span<float> g, Span<float> b, Span<float> a)
+    private static void Apply(ReadOnlySpan<byte> s, Span<byte> d, float black, float scale)
     {
-        Apply(r);
-        Apply(g);
-        Apply(b);
-    }
-
-    private void Apply(Span<float> s)
-    {
-        var b = Vector256.Create(_black);
-        for (int x = 0; x <= s.Length - 8; x += 8) ((Vector256.Create<float>(s.Slice(x, 8)) - b) * _scale).CopyTo(s[x..]);
+        d = d[..s.Length];
+        var (b, k) = (Vector256.Create(black), Vector256.Create(scale));
+        int x = 0;
+        for (; x <= s.Length - 64; x += 64)
+        {
+            ((Vector256.Create(s.Slice(x, 32)).AsSingle() - b) * k).AsByte().CopyTo(d.Slice(x, 32));
+            ((Vector256.Create(s.Slice(x + 32, 32)).AsSingle() - b) * k).AsByte().CopyTo(d.Slice(x + 32, 32));
+        }
+        for (x /= 4; x < s.Length / 4; x++) Pix.F32(d, x, (Pix.F32(s, x) - black) * scale);
     }
 }
 
