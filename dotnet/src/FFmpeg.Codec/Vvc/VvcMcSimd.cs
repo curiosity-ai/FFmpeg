@@ -49,6 +49,24 @@ internal sealed partial class VvcDsp<P>
         }
     }
 
+    /// <summary>The same for up to 8 samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreClipped8(byte[] a, int i, Vector128<short> v, int n)
+    {
+        if (P.Size == 1)
+        {
+            var b = Simd.PackUs(v, v);
+            if (n == 8) Simd.Store8(a, i, b);
+            else StorePart(a, i, b, n);
+        }
+        else
+        {
+            v = Vector128.Min(Vector128.Max(v, Vector128<short>.Zero), Vector128.Create((short)((1 << P.Depth) - 1)));
+            if (n == 8) Simd.Store16(a, i, v.AsByte());
+            else StorePart(a, i, v.AsByte(), 2 * n);
+        }
+    }
+
     /// <summary>Stores the first 2 to 14 bytes, an even number.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void StorePart(byte[] a, int i, Vector128<byte> b, int n)
@@ -71,6 +89,14 @@ internal sealed partial class VvcDsp<P>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Pair(int a, int b) => Vector256.Create((ushort)a + (b << 16)).AsInt16();
 
+    /// <summary>Pair k of the coefficients of a filter that is given as 8 signed bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Taps(ulong f, int k)
+    {
+        uint t = (uint)(f >> 16 * k);
+        return Vector256.Create((ushort)(sbyte)t + (uint)((sbyte)(t >> 8) << 16)).AsInt16();
+    }
+
     /// <summary>Shifts the sums of the even and odd positions and puts them into order.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Interleave(Vector256<int> even, Vector256<int> odd, int shift) =>
@@ -84,10 +110,9 @@ internal sealed partial class VvcDsp<P>
         ? Avx2.ConvertToVector256Int16(Vector128.Create(r.Slice(i, 16)))
         : Vector256.Create(r.Slice(2 * i, 32)).AsInt16();
 
-    private static void Horizontal8(short[] dst, int d, byte[] src, int off, int stride, int w, int h, ReadOnlySpan<sbyte> f)
+    private static void Horizontal8(short[] dst, int d, byte[] src, int off, int stride, int w, int h, ulong f)
     {
-        f = f[..8];
-        Vector256<short> p0 = Pair(f[0], f[1]), p1 = Pair(f[2], f[3]), p2 = Pair(f[4], f[5]), p3 = Pair(f[6], f[7]);
+        Vector256<short> p0 = Taps(f, 0), p1 = Taps(f, 1), p2 = Taps(f, 2), p3 = Taps(f, 3);
         int shift = P.Depth - 8;
         off -= 3 * P.Size;
         if (P.Size == 1)
@@ -116,12 +141,11 @@ internal sealed partial class VvcDsp<P>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<sbyte> Pair8(ReadOnlySpan<sbyte> f, int k) => Vector256.Create((short)((byte)f[k] | (byte)f[k + 1] << 8)).AsSByte();
+    private static Vector256<sbyte> Pair8(ulong f, int k) => Vector256.Create((short)(f >> 8 * k)).AsSByte();
 
-    private static void Horizontal4(short[] dst, int d, byte[] src, int off, int stride, int w, int h, ReadOnlySpan<sbyte> f)
+    private static void Horizontal4(short[] dst, int d, byte[] src, int off, int stride, int w, int h, ulong f)
     {
-        f = f[..4];
-        Vector256<short> p0 = Pair(f[0], f[1]), p1 = Pair(f[2], f[3]);
+        Vector256<short> p0 = Taps(f, 0), p1 = Taps(f, 1);
         int shift = P.Depth - 8;
         off -= P.Size;
         for (int y = 0; y < h; y++, d += S, off += stride)
@@ -140,6 +164,12 @@ internal sealed partial class VvcDsp<P>
     {
         int shift = 14 - P.Depth;
         var round = Vector256.Create((short)(1 << (shift - 1)));
+        if (w <= 8)
+        {
+            for (int y = 0; y < h; y++, o += stride, s += S)
+                StoreClipped8(dst, o, Sse2.AddSaturate(Vector128.Create(new ReadOnlySpan<short>(p, s, 8)), round.GetLower()) >> shift, w);
+            return;
+        }
         for (int y = 0; y < h; y++, o += stride, s += S)
             for (int x = 0; x < w; x += 16)
                 StoreClipped(dst, o + x * P.Size, Avx2.AddSaturate(Load(p, s + x), round) >> shift, w - x);
@@ -164,6 +194,20 @@ internal sealed partial class VvcDsp<P>
     {
         int shift = 15 - P.Depth;
         var round = Vector256.Create((short)(1 << (shift - 1)));
+        if (w <= 8)
+        {
+            // the loads are not larger than the stores that have just been done
+            for (int y = 0; y + 1 < h; y += 2, o += 2 * stride, ao += 2 * S, bo += 2 * S)
+            {
+                ReadOnlySpan<short> p = new(a, ao, S + 8), q = new(b, bo, S + 8);
+                var sum = Avx2.AddSaturate(Avx2.AddSaturate(Vector256.Create(Vector128.Create(p), Vector128.Create(p[S..])), Vector256.Create(Vector128.Create(q), Vector128.Create(q[S..]))), round) >> shift;
+                StoreClipped8(dst, o, sum.GetLower(), w);
+                StoreClipped8(dst, o + stride, sum.GetUpper(), w);
+            }
+            if ((h & 1) != 0)
+                StoreClipped8(dst, o, Sse2.AddSaturate(Sse2.AddSaturate(Vector128.Create(new ReadOnlySpan<short>(a, ao, 8)), Vector128.Create(new ReadOnlySpan<short>(b, bo, 8))), round.GetLower()) >> shift, w);
+            return;
+        }
         for (int y = 0; y < h; y++, o += stride, ao += S, bo += S)
             for (int x = 0; x < w; x += 16)
                 StoreClipped(dst, o + x * P.Size, Avx2.AddSaturate(Avx2.AddSaturate(Load(a, ao + x), Load(b, bo + x)), round) >> shift, w - x);
@@ -231,6 +275,11 @@ internal sealed partial class VvcDsp<P>
                 }
             return;
         }
+        if (P.Depth == 10)
+        {
+            Dmvr10(dst, d, src, o, stride, w, h, mx != 0 ? x1 : 0, my != 0 ? y1 : 0);
+            return;
+        }
         var round = Vector256.Create((short)(1 << (shift - 1)));
         Vector256<short> hx0 = Vector256.Create((short)x0), hx1 = Vector256.Create((short)x1), vy0 = Vector256.Create((short)y0), vy1 = Vector256.Create((short)y1);
         if (mx == 0 || my == 0)
@@ -246,15 +295,61 @@ internal sealed partial class VvcDsp<P>
         for (int x = 0; x < w; x += 16)
         {
             int p = o + x * P.Size;
-            var t0 = Bilinear(Load(src, p), Load(src, p + P.Size), hx0, hx1, round, shift);
+            var t0 = Bilinear2(src, p, hx0, hx1, round, shift);
             for (int y = 0, q = d + x; y < h; y++, q += S)
             {
                 p += stride;
-                var t1 = Bilinear(Load(src, p), Load(src, p + P.Size), hx0, hx1, round, shift);
+                var t1 = Bilinear2(src, p, hx0, hx1, round, shift);
                 Store(dst, q, ((t0 * vy0 + t1 * vy1 + eight).AsUInt16() >> 4).AsInt16());
                 t0 = t1;
             }
         }
+    }
+
+    /// <summary>With 10 bits both steps are a + (f * (b - a) + 8 >> 4), and that is one rounding multiplication.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Dmvr10(short[] dst, int d, byte[] src, int o, int stride, int w, int h, int mx, int my)
+    {
+        Vector256<short> fx = Vector256.Create((short)(mx << 11)), fy = Vector256.Create((short)(my << 11));
+        for (int x = 0; x < w; x += 16)
+        {
+            int p = o + 2 * x, q = d + x;
+            var t0 = Across(src, p, fx);
+            if (my == 0)
+            {
+                for (int y = 0; ;)
+                {
+                    Store(dst, q, t0);
+                    if (++y == h) break;
+                    t0 = Across(src, p += stride, fx);
+                    q += S;
+                }
+                continue;
+            }
+            for (int y = 0; y < h; y++, q += S)
+            {
+                var t1 = Across(src, p += stride, fx);
+                Store(dst, q, t0 + Avx2.MultiplyHighRoundScale(t1 - t0, fy));
+                t0 = t1;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Across(byte[] src, int p, Vector256<short> f)
+        {
+            var s = new ReadOnlySpan<byte>(src, p, 34);
+            var a = Vector256.Create(s).AsInt16();
+            return a + Avx2.MultiplyHighRoundScale(Vector256.Create(s[2..]).AsInt16() - a, f);
+        }
+    }
+
+    /// <summary>Between the samples from p on and their right neighbours.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Bilinear2(byte[] src, int p, Vector256<short> f0, Vector256<short> f1, Vector256<short> round, int shift)
+    {
+        if (P.Size == 1) return Bilinear(Load(src, p), Load(src, p + 1), f0, f1, round, shift);
+        var s = new ReadOnlySpan<byte>(src, p, 34);
+        return Bilinear(Vector256.Create(s).AsInt16(), Vector256.Create(s[2..]).AsInt16(), f0, f1, round, shift);
     }
 
     /// <summary>The sums of 10 bit samples and weights that add up to 16 fit into 16 unsigned bits.</summary>

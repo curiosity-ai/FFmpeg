@@ -47,7 +47,9 @@ internal sealed partial class VvcDecoder : ISliceWork
     private int[] _ctuIndex = [];
     private RowProgress[] _rows = [];
     private (SliceContext Slice, int Index)[] _jobs = [];
-    private int _parseJobs;
+    private int _parseJobs, _rowsStarted;
+    /// <summary>For the rows that are started between two CTUs of an entry point.</summary>
+    private VvcLocal _rowLocal = null!;
     private readonly Lock _errorLock = new();
     private ExceptionDispatchInfo? _error;
     private long _errorOrder;
@@ -57,6 +59,7 @@ internal sealed partial class VvcDecoder : ISliceWork
         _threads = new(threads);
         _locals = new VvcLocal[threads];
         for (int i = 0; i < threads; i++) _locals[i] = new() { Fc = i == 0 ? _fc : new(_fc), Rc = new(), Nctx = new() };
+        _rowLocal = new() { Fc = _fc, Rc = new(), Nctx = new() };
     }
 
     private void RunFrame()
@@ -100,6 +103,7 @@ internal sealed partial class VvcDecoder : ISliceWork
         for (int i = 0; i < rows; i++) _rows[i].Reset(0);
 
         _error = null;
+        _rowsStarted = 0;
         _threads.Execute(this, _parseJobs + rows);
         _error?.Throw();
     }
@@ -115,8 +119,26 @@ internal sealed partial class VvcDecoder : ISliceWork
             return;
         }
         int row = index - _parseJobs;
+        if (row >= _rowsStarted) RunRowJob(lc, row);
+    }
+
+    private void RunRowJob(VvcLocal lc, int row)
+    {
         try { RunRows(lc, row); }
         finally { _rows[row].Complete(); }
+    }
+
+    /// <summary>
+    /// With one thread the rows would wait for the whole picture, and then all that has been parsed is no longer in the cache.
+    /// </summary>
+    private void RunParsedRows(int width, int height)
+    {
+        for (; _rowsStarted < height; _rowsStarted++)
+        {
+            for (int rs = _rowsStarted * width, end = rs + width; rs < end; rs++)
+                if (_ctuSlice[rs] is not null && _ctuEp[rs].Parsed.Value < _ctuIndex[rs] - _ctuEp[rs].CtuStart + 1) return;
+            RunRowJob(_rowLocal, _rowsStarted);
+        }
     }
 
     /// <summary>The error that comes first with one thread is the one to report.</summary>
@@ -173,6 +195,7 @@ internal sealed partial class VvcDecoder : ISliceWork
                 return;
             }
             ep.Parsed.Report(k - ep.CtuStart + 1);
+            if (_locals.Length == 1 && ((int)sc.Sh.CtbAddrInCurrSlice[k] + 1) % width == 0) RunParsedRows(width, pps.CtbHeight);
         }
     }
 
@@ -192,7 +215,7 @@ internal sealed partial class VvcDecoder : ISliceWork
         AwaitParsed(row - 1, width, height);
         AwaitParsed(row, width, height);
         RunRow(lc, 0, row, row, width, height);
-        RunRow(lc, 1, row, row, width, height);
+        // stage 2 also runs stage 1, whose samples are then still in the cache
         RunRow(lc, 2, row, row, width, height);
         RunRow(lc, 3, row, row - 1, width, height);
         RunRow(lc, 4, row, row - 1, width, height);
@@ -219,6 +242,11 @@ internal sealed partial class VvcDecoder : ISliceWork
             int rs = row * width + rx;
             if (_ctuSlice[rs] is { } sc && _ctuIndex[rs] < _ctuEp[rs].FailedAt)
             {
+                if (stage == 2)
+                {
+                    try { RunStage(lc, sc, 1, rs, rx, row); }
+                    catch (Exception e) { Fail(e, _parseJobs + ((long)job * StageCount + 1) * width + rx); }
+                }
                 try { RunStage(lc, sc, stage, rs, rx, row); }
                 catch (Exception e) { Fail(e, _parseJobs + ((long)job * StageCount + stage) * width + rx); }
             }

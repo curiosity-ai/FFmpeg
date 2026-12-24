@@ -320,71 +320,76 @@ internal static partial class Rv34
                     cHDeblock[i] &= ~(MASK_C_TOP_ROW << 4);
             }
 
-            for (j = 0; j < 16; j += 4)
+            bool strongLeft = (mbStrong[0] | mbStrong[2]) != 0, strongTop = (mbStrong[0] | mbStrong[1]) != 0;
+            uint edges = ((uint)yHDeblock >> 4 | (uint)yVDeblock | (strongTop ? (uint)yHDeblock & 15 : 0)) & 65535;
+            HPtr<byte> y0 = s.CurPic.Data[0] + (mbX * 16 + row * 16 * s.Linesize);
+            for (; edges != 0; edges &= edges - 1)
             {
-                y = s.CurPic.Data[0] + (mbX * 16 + (row * 16 + j) * s.Linesize);
-                for (i = 0; i < 4; i++, y += 4)
-                {
-                    int ij = i + j;
-                    int clipCur = (yToDeblock & (uint)(MASK_CUR << ij)) != 0 ? clip[0] : 0;
-                    int dither = j != 0 ? ij : i * 4;
+                int ij = BitOperations.TrailingZeroCount(edges);
+                i = ij & 3;
+                j = ij & 12;
+                y = y0 + (i * 4 + j * s.Linesize);
+                int clipCur = (yToDeblock & (uint)(MASK_CUR << ij)) != 0 ? clip[0] : 0;
+                int dither = j != 0 ? ij : i * 4;
 
-                    // if bottom block is coded then we can filter its top edge
-                    // (or bottom edge of this block, which is the same)
-                    if ((yHDeblock & MASK_BOTTOM << ij) != 0)
-                        Rv40AdaptiveLoopFilter(r.Rdsp, y + 4 * s.Linesize, s.Linesize, dither, (yToDeblock & (uint)(MASK_BOTTOM << ij)) != 0 ? clip[0] : 0, clipCur, alpha, beta, betaY, 0, 0, 0);
-                    // filter left block edge in ordinary mode (with low filtering strength)
-                    if ((yVDeblock & MASK_CUR << ij) != 0 && (i != 0 || (mbStrong[0] | mbStrong[2]) == 0))
-                    {
-                        if (i == 0)
-                            clipLeft = (mvmasks[2] & (uint)(MASK_RIGHT << j)) != 0 ? clip[2] : 0;
-                        else
-                            clipLeft = (yToDeblock & (uint)(MASK_CUR << ij - 1)) != 0 ? clip[0] : 0;
-                        Rv40AdaptiveLoopFilter(r.Rdsp, y, s.Linesize, dither, clipCur, clipLeft, alpha, beta, betaY, 0, 0, 1);
-                    }
-                    // filter top edge of the current macroblock when filtering strength is high
-                    if (j == 0 && (yHDeblock & MASK_CUR << i) != 0 && (mbStrong[0] | mbStrong[1]) != 0)
-                        Rv40AdaptiveLoopFilter(r.Rdsp, y, s.Linesize, dither, clipCur, (mvmasks[1] & (uint)(MASK_TOP << i)) != 0 ? clip[1] : 0, alpha, beta, betaY, 0, 1, 0);
-                    // filter left block edge in edge mode (with high filtering strength)
-                    if ((yVDeblock & MASK_CUR << ij) != 0 && i == 0 && (mbStrong[0] | mbStrong[2]) != 0)
-                    {
+                // if bottom block is coded then we can filter its top edge
+                // (or bottom edge of this block, which is the same)
+                if ((yHDeblock & MASK_BOTTOM << ij) != 0)
+                    Rv40AdaptiveLoopFilter(r.Rdsp, y + 4 * s.Linesize, s.Linesize, dither, (yToDeblock & (uint)(MASK_BOTTOM << ij)) != 0 ? clip[0] : 0, clipCur, alpha, beta, betaY, 0, 0, 0);
+                // filter left block edge in ordinary mode (with low filtering strength)
+                if ((yVDeblock & MASK_CUR << ij) != 0 && (i != 0 || !strongLeft))
+                {
+                    if (i == 0)
                         clipLeft = (mvmasks[2] & (uint)(MASK_RIGHT << j)) != 0 ? clip[2] : 0;
-                        Rv40AdaptiveLoopFilter(r.Rdsp, y, s.Linesize, dither, clipCur, clipLeft, alpha, beta, betaY, 0, 1, 1);
-                    }
+                    else
+                        clipLeft = (yToDeblock & (uint)(MASK_CUR << ij - 1)) != 0 ? clip[0] : 0;
+                    Rv40AdaptiveLoopFilter(r.Rdsp, y, s.Linesize, dither, clipCur, clipLeft, alpha, beta, betaY, 0, 0, 1);
+                }
+                // filter top edge of the current macroblock when filtering strength is high
+                if (j == 0 && (yHDeblock & MASK_CUR << i) != 0 && strongTop)
+                    Rv40AdaptiveLoopFilter(r.Rdsp, y, s.Linesize, dither, clipCur, (mvmasks[1] & (uint)(MASK_TOP << i)) != 0 ? clip[1] : 0, alpha, beta, betaY, 0, 1, 0);
+                // filter left block edge in edge mode (with high filtering strength)
+                if ((yVDeblock & MASK_CUR << ij) != 0 && i == 0 && strongLeft)
+                {
+                    clipLeft = (mvmasks[2] & (uint)(MASK_RIGHT << j)) != 0 ? clip[2] : 0;
+                    Rv40AdaptiveLoopFilter(r.Rdsp, y, s.Linesize, dither, clipCur, clipLeft, alpha, beta, betaY, 0, 1, 1);
                 }
             }
             for (k = 0; k < 2; k++)
             {
-                for (j = 0; j < 2; j++)
+                edges = ((uint)cHDeblock[k] >> 2 | (uint)cVDeblock[k] | (strongTop ? (uint)cHDeblock[k] & 3 : 0)) & 15;
+                if (edges == 0)
+                    continue;
+                HPtr<byte> c0 = s.CurPic.Data[k + 1] + (mbX * 8 + row * 8 * s.Uvlinesize);
+                for (; edges != 0; edges &= edges - 1)
                 {
-                    c = s.CurPic.Data[k + 1] + (mbX * 8 + (row * 8 + j * 4) * s.Uvlinesize);
-                    for (i = 0; i < 2; i++, c += 4)
+                    int ij = BitOperations.TrailingZeroCount(edges);
+                    i = ij & 1;
+                    j = ij >> 1;
+                    c = c0 + (i * 4 + j * 4 * s.Uvlinesize);
+                    int clipCur = (cToDeblock[k] & MASK_CUR << ij) != 0 ? clip[0] : 0;
+                    if ((cHDeblock[k] & MASK_CUR << ij + 2) != 0)
                     {
-                        int ij = i + j * 2;
-                        int clipCur = (cToDeblock[k] & MASK_CUR << ij) != 0 ? clip[0] : 0;
-                        if ((cHDeblock[k] & MASK_CUR << ij + 2) != 0)
-                        {
-                            int clipBot = (cToDeblock[k] & MASK_CUR << ij + 2) != 0 ? clip[0] : 0;
-                            Rv40AdaptiveLoopFilter(r.Rdsp, c + 4 * s.Uvlinesize, s.Uvlinesize, i * 8, clipBot, clipCur, alpha, beta, betaC, 1, 0, 0);
-                        }
-                        if ((cVDeblock[k] & MASK_CUR << ij) != 0 && (i != 0 || (mbStrong[0] | mbStrong[2]) == 0))
-                        {
-                            if (i == 0)
-                                clipLeft = (uvcbp[4 + k] & MASK_CUR << 2 * j + 1) != 0 ? clip[2] : 0;
-                            else
-                                clipLeft = (cToDeblock[k] & MASK_CUR << ij - 1) != 0 ? clip[0] : 0;
-                            Rv40AdaptiveLoopFilter(r.Rdsp, c, s.Uvlinesize, j * 8, clipCur, clipLeft, alpha, beta, betaC, 1, 0, 1);
-                        }
-                        if (j == 0 && (cHDeblock[k] & MASK_CUR << ij) != 0 && (mbStrong[0] | mbStrong[1]) != 0)
-                        {
-                            int clipTop = (uvcbp[2 + k] & MASK_CUR << ij + 2) != 0 ? clip[1] : 0;
-                            Rv40AdaptiveLoopFilter(r.Rdsp, c, s.Uvlinesize, i * 8, clipCur, clipTop, alpha, beta, betaC, 1, 1, 0);
-                        }
-                        if ((cVDeblock[k] & MASK_CUR << ij) != 0 && i == 0 && (mbStrong[0] | mbStrong[2]) != 0)
-                        {
+                        int clipBot = (cToDeblock[k] & MASK_CUR << ij + 2) != 0 ? clip[0] : 0;
+                        Rv40AdaptiveLoopFilter(r.Rdsp, c + 4 * s.Uvlinesize, s.Uvlinesize, i * 8, clipBot, clipCur, alpha, beta, betaC, 1, 0, 0);
+                    }
+                    if ((cVDeblock[k] & MASK_CUR << ij) != 0 && (i != 0 || !strongLeft))
+                    {
+                        if (i == 0)
                             clipLeft = (uvcbp[4 + k] & MASK_CUR << 2 * j + 1) != 0 ? clip[2] : 0;
-                            Rv40AdaptiveLoopFilter(r.Rdsp, c, s.Uvlinesize, j * 8, clipCur, clipLeft, alpha, beta, betaC, 1, 1, 1);
-                        }
+                        else
+                            clipLeft = (cToDeblock[k] & MASK_CUR << ij - 1) != 0 ? clip[0] : 0;
+                        Rv40AdaptiveLoopFilter(r.Rdsp, c, s.Uvlinesize, j * 8, clipCur, clipLeft, alpha, beta, betaC, 1, 0, 1);
+                    }
+                    if (j == 0 && (cHDeblock[k] & MASK_CUR << ij) != 0 && strongTop)
+                    {
+                        int clipTop = (uvcbp[2 + k] & MASK_CUR << ij + 2) != 0 ? clip[1] : 0;
+                        Rv40AdaptiveLoopFilter(r.Rdsp, c, s.Uvlinesize, i * 8, clipCur, clipTop, alpha, beta, betaC, 1, 1, 0);
+                    }
+                    if ((cVDeblock[k] & MASK_CUR << ij) != 0 && i == 0 && strongLeft)
+                    {
+                        clipLeft = (uvcbp[4 + k] & MASK_CUR << 2 * j + 1) != 0 ? clip[2] : 0;
+                        Rv40AdaptiveLoopFilter(r.Rdsp, c, s.Uvlinesize, j * 8, clipCur, clipLeft, alpha, beta, betaC, 1, 1, 1);
                     }
                 }
             }

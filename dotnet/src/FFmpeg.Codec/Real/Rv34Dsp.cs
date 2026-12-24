@@ -1,6 +1,7 @@
 // Port of libavcodec/rv34dsp.c, rv30dsp.c and rv40dsp.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.H264;
@@ -25,16 +26,8 @@ internal sealed class Rv34Dsp
         var z2 = b * m7 - d * m17;
         var z3 = b * m17 + d * m7;
         Vector128<int> t0 = z0 + z3 >> shift, t1 = z1 + z2 >> shift, t2 = z1 - z2 >> shift, t3 = z0 - z3 >> shift;
-        Vector128<int> p = Vector128.Shuffle(t0, Vector128.Create(0, 0, 1, 1)), q = Vector128.Shuffle(t1, Vector128.Create(0, 0, 1, 1));
-        var odd = Vector128.Create(0, -1, 0, -1);
-        Vector128<int> u0 = Vector128.ConditionalSelect(odd, q, p);
-        Vector128<int> u1 = Vector128.ConditionalSelect(odd, Vector128.Shuffle(t1, Vector128.Create(2, 2, 3, 3)), Vector128.Shuffle(t0, Vector128.Create(2, 2, 3, 3)));
-        Vector128<int> v0 = Vector128.ConditionalSelect(odd, Vector128.Shuffle(t3, Vector128.Create(0, 0, 1, 1)), Vector128.Shuffle(t2, Vector128.Create(0, 0, 1, 1)));
-        Vector128<int> v1 = Vector128.ConditionalSelect(odd, Vector128.Shuffle(t3, Vector128.Create(2, 2, 3, 3)), Vector128.Shuffle(t2, Vector128.Create(2, 2, 3, 3)));
-        a = Vector128.Create(u0.GetLower(), v0.GetLower());
-        b = Vector128.Create(u0.GetUpper(), v0.GetUpper());
-        c = Vector128.Create(u1.GetLower(), v1.GetLower());
-        d = Vector128.Create(u1.GetUpper(), v1.GetUpper());
+        Simd.Transpose4(ref t0, ref t1, ref t2, ref t3);
+        (a, b, c, d) = (t0, t1, t2, t3);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -160,6 +153,15 @@ internal sealed class Rv34Dsp
     {
         short c1 = (short)(q == 1 ? 52 : 20), c2 = (short)(q == 3 ? 52 : 20), rnd = (short)(q == 2 ? 16 : 32);
         int shift = q == 2 ? 5 : 6;
+        if (Ssse3.IsSupported && i - 2 + (h - 1) * ss + 16 <= s.Length && (step != 1 || w == 8 || Avx2.IsSupported && i + 3 + (h - 1) * ss + 16 <= s.Length))
+        {
+            Vector128<short> m0 = Vector128.Create((short)(1 - 5 * 256)), m1 = Vector128.Create((short)(c1 + c2 * 256)), m2 = Vector128.Create((short)(251 + 256));
+            Vector128<short> rd = Vector128.Create(rnd);
+            if (step != 1) Vertical(d, o, ds, s, i, ss, m0, m1, m2, rd, shift, w, h, avg);
+            else if (w == 8) Horizontal8(d, o, ds, s, i, ss, m0, m1, m2, rd, shift, h, avg);
+            else Horizontal16(d, o, ds, s, i, ss, m0, m1, m2, rd, shift, h, avg);
+            return;
+        }
         if (w == 16)
         {
             Vector256<short> f1 = Vector256.Create(c1), f2 = Vector256.Create(c2), r = Vector256.Create(rnd), five = Vector256.Create((short)5);
@@ -173,6 +175,75 @@ internal sealed class Rv34Dsp
             {
                 var v = N(s, i - 2 * step) + N(s, i + 3 * step) - (N(s, i - step) + N(s, i + 2 * step)) * five + N(s, i) * f1 + N(s, i + step) * f2 + r >> shift;
                 Store(d, o, Simd.PackUs(v, v), avg, 8);
+            }
+        }
+    }
+
+    private static ReadOnlySpan<byte> Pairs0 => [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8];
+    private static ReadOnlySpan<byte> Pairs2 => [2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10];
+    private static ReadOnlySpan<byte> Pairs4 => [4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+
+    private static void Horizontal8(byte[] d, int o, int ds, byte[] s, int i, int ss, Vector128<short> m0, Vector128<short> m1, Vector128<short> m2, Vector128<short> r, int shift, int h, bool avg)
+    {
+        Vector128<byte> p0 = Vector128.Create(Pairs0), p2 = Vector128.Create(Pairs2), p4 = Vector128.Create(Pairs4);
+        for (i -= 2; h > 0; h--, o += ds, i += ss)
+        {
+            var x = Simd.Load16(s, i);
+            var v = Ssse3.MultiplyAddAdjacent(Ssse3.Shuffle(x, p0), m0.AsSByte()) + Ssse3.MultiplyAddAdjacent(Ssse3.Shuffle(x, p2), m1.AsSByte())
+                + Ssse3.MultiplyAddAdjacent(Ssse3.Shuffle(x, p4), m2.AsSByte()) + r >> shift;
+            Store(d, o, Simd.PackUs(v, v), avg, 8);
+        }
+    }
+
+    /// <summary>16 samples in two halves of 13 source samples; the second one is loaded so that it ends where the filter ends.</summary>
+    private static void Horizontal16(byte[] d, int o, int ds, byte[] s, int i, int ss, Vector128<short> m0, Vector128<short> m1, Vector128<short> m2, Vector128<short> r, int shift, int h, bool avg)
+    {
+        Vector128<byte> p0 = Vector128.Create(Pairs0), p2 = Vector128.Create(Pairs2), p4 = Vector128.Create(Pairs4), three = Vector128.Create((byte)3);
+        Vector256<byte> q0 = Vector256.Create(p0, p0 + three), q2 = Vector256.Create(p2, p2 + three), q4 = Vector256.Create(p4, p4 + three);
+        Vector256<sbyte> n0 = Vector256.Create(m0, m0).AsSByte(), n1 = Vector256.Create(m1, m1).AsSByte(), n2 = Vector256.Create(m2, m2).AsSByte();
+        Vector256<short> rr = Vector256.Create(r, r);
+        for (i -= 2; h > 0; h--, o += ds, i += ss)
+        {
+            var x = Vector256.Create(Simd.Load16(s, i), Simd.Load16(s, i + 5));
+            var v = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(x, q0), n0) + Avx2.MultiplyAddAdjacent(Avx2.Shuffle(x, q2), n1)
+                + Avx2.MultiplyAddAdjacent(Avx2.Shuffle(x, q4), n2) + rr >> shift;
+            Store(d, o, Pack(v), avg, 16);
+        }
+    }
+
+    /// <summary>The pairs of neighbouring rows slide down, so that every row is loaded and interleaved once.</summary>
+    private static void Vertical(byte[] d, int o, int ds, byte[] s, int i, int ss, Vector128<short> m0, Vector128<short> m1, Vector128<short> m2, Vector128<short> r, int shift, int w, int h, bool avg)
+    {
+        Vector128<sbyte> n0 = m0.AsSByte(), n1 = m1.AsSByte(), n2 = m2.AsSByte();
+        i -= 2 * ss;
+        if (w == 8)
+        {
+            Vector128<byte> x0 = Simd.Load8(s, i), x1 = Simd.Load8(s, i + ss), x2 = Simd.Load8(s, i + 2 * ss), x3 = Simd.Load8(s, i + 3 * ss), x4 = Simd.Load8(s, i + 4 * ss);
+            Vector128<byte> a = Simd.ZipLow(x0, x1), b = Simd.ZipLow(x1, x2), c = Simd.ZipLow(x2, x3), e = Simd.ZipLow(x3, x4);
+            for (i += 5 * ss; h > 0; h--, o += ds, i += ss)
+            {
+                var x5 = Simd.Load8(s, i);
+                var f = Simd.ZipLow(x4, x5);
+                var v = Ssse3.MultiplyAddAdjacent(a, n0) + Ssse3.MultiplyAddAdjacent(c, n1) + Ssse3.MultiplyAddAdjacent(f, n2) + r >> shift;
+                Store(d, o, Simd.PackUs(v, v), avg, 8);
+                (a, b, c, e, x4) = (b, c, e, f, x5);
+            }
+            return;
+        }
+        {
+            Vector128<byte> x0 = Simd.Load16(s, i), x1 = Simd.Load16(s, i + ss), x2 = Simd.Load16(s, i + 2 * ss), x3 = Simd.Load16(s, i + 3 * ss), x4 = Simd.Load16(s, i + 4 * ss);
+            Vector128<byte> al = Simd.ZipLow(x0, x1), bl = Simd.ZipLow(x1, x2), cl = Simd.ZipLow(x2, x3), el = Simd.ZipLow(x3, x4);
+            Vector128<byte> ah = Simd.ZipHigh(x0, x1), bh = Simd.ZipHigh(x1, x2), ch = Simd.ZipHigh(x2, x3), eh = Simd.ZipHigh(x3, x4);
+            for (i += 5 * ss; h > 0; h--, o += ds, i += ss)
+            {
+                var x5 = Simd.Load16(s, i);
+                Vector128<byte> fl = Simd.ZipLow(x4, x5), fh = Simd.ZipHigh(x4, x5);
+                var vl = Ssse3.MultiplyAddAdjacent(al, n0) + Ssse3.MultiplyAddAdjacent(cl, n1) + Ssse3.MultiplyAddAdjacent(fl, n2) + r >> shift;
+                var vh = Ssse3.MultiplyAddAdjacent(ah, n0) + Ssse3.MultiplyAddAdjacent(ch, n1) + Ssse3.MultiplyAddAdjacent(fh, n2) + r >> shift;
+                Store(d, o, Simd.PackUs(vl, vh), avg, 16);
+                (al, bl, cl, el) = (bl, cl, el, fl);
+                (ah, bh, ch, eh) = (bh, ch, eh, fh);
+                x4 = x5;
             }
         }
     }
@@ -257,19 +328,30 @@ internal sealed class Rv34Dsp
         int n = 16 >> size, o = dst.O, a = src1.O, b = src2.O;
         byte[] d = dst.A!, s1 = src1.A!, s2 = src2.A!;
         Vector128<short> f1 = Vector128.Create((short)w1), f2 = Vector128.Create((short)w2);
-        for (int y = 0; y < n; y++, o += stride, a += stride, b += stride)
-            for (int x = 0; x < n; x += 8)
+        if (n == 16 && Avx2.IsSupported)
+        {
+            Vector256<short> g1 = Vector256.Create((short)w1), g2 = Vector256.Create((short)w2);
+            for (int y = 0; y < 16; y++, o += stride, a += stride, b += stride)
             {
-                Vector128<short> p = N(s1, a + x), q = N(s2, b + x);
+                Vector256<short> p = W(s1, a), q = W(s2, b);
+                var v = scaled != 0 ? Avx2.AddSaturate(p * g2, q * g1) : Avx2.MultiplyHigh(p << 7, g2) + Avx2.MultiplyHigh(q << 7, g1);
+                Simd.Store16(d, o, Pack((v >> 4) + Vector256<short>.One >> 1));
+            }
+            return;
+        }
+        for (int x = 0; x < n; x += 8)
+            for (int y = 0, t = x; y < n; y++, t += stride)
+            {
+                Vector128<short> p = N(s1, a + t), q = N(s2, b + t);
                 var v = scaled != 0 ? Vector128.AddSaturate(p * f2, q * f1) : MulHigh(p << 7, f2) + MulHigh(q << 7, f1);
                 v = (v >> 4) + Vector128<short>.One >> 1;
-                Simd.Store8(d, o + x, Simd.PackUs(v, v));
+                Simd.Store8(d, o + t, Simd.PackUs(v, v));
             }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Vector128<short> MulHigh(Vector128<short> a, Vector128<short> b)
         {
-            if (System.Runtime.Intrinsics.X86.Sse2.IsSupported) return System.Runtime.Intrinsics.X86.Sse2.MultiplyHigh(a, b);
+            if (Sse2.IsSupported) return Sse2.MultiplyHigh(a, b);
             var (al, ah) = Vector128.Widen(a);
             var (bl, bh) = Vector128.Widen(b);
             return Vector128.Narrow(al * bl >> 16, ah * bh >> 16);
@@ -373,7 +455,7 @@ internal sealed class Rv34Dsp
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static uint R(byte[] s, int o) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(o, 4));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static void W4(byte[] s, int o, uint v) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(s.AsSpan(o, 4), v);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Swap(Vector128<short> v) => Vector128.Shuffle(v.AsInt64(), Vector128.Create(1L, 0L)).AsInt16();
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Lows(Vector128<short> a, Vector128<short> b) => Vector128.Create(a.GetLower(), b.GetLower());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Lows(Vector128<short> a, Vector128<short> b) => Simd.Low64(a.AsInt32(), b.AsInt32()).AsInt16();
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Limit(Vector128<short> v, Vector128<short> p, Vector128<short> lim) => Vector128.Min(Vector128.Max(v, p - lim), p + lim);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> Dither(ReadOnlySpan<byte> t, int mode) => Simd.Widen8(Vector128.CreateScalar(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(t.Slice(mode, 4))).AsByte());
 

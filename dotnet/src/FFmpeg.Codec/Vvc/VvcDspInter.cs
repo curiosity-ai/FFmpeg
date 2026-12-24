@@ -42,7 +42,7 @@ internal sealed partial class VvcDsp<P>
     {
         if (Simd256)
         {
-            InterpolateAvx2(dst.A, dst.O, src.A, src.O, stride << P.Size - 1, h, hf, vf, w, chroma != 0, mx, my);
+            InterpolateAvx2(dst.A, dst.O, src.A, src.O, stride << P.Size - 1, h, Filter(hf, chroma != 0), Filter(vf, chroma != 0), w, chroma != 0, mx, my);
             return;
         }
         if ((mx | my) == 0)

@@ -40,6 +40,8 @@ internal sealed class PaletteSet
 internal sealed partial class VvcLocal
 {
     public readonly byte[] ScaleTmp = new byte[4096], PaletteRunType = new byte[4096], PaletteIndex = new byte[4096];
+    /// <summary>The result of loads that are only done to have the data in the cache.</summary>
+    public int Touched;
     public readonly VvcPool<CodingUnit> CuPool = new();
     public readonly VvcPool<TransformUnit> TuPool = new();
     public readonly VvcPool<PaletteSet> PalettePool = new();
@@ -188,15 +190,27 @@ internal static partial class Vvc
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static void FillTab(HPtr<byte> dst, int stride, int width, int height, int value)
     {
-        if (width == 1)
+        if (height <= 0) return;
+        // most rows have 1 to 8 values
+        var d = dst.Span((height - 1) * stride + width);
+        byte v = (byte)value;
+        switch (width)
         {
-            for (int y = 0; y < height; y++, dst += stride) dst.V = (byte)value;
-            return;
-        }
-        for (int y = 0; y < height; y++, dst += stride)
-        {
-            var row = dst.Span(width);
-            for (int x = 0; x < row.Length; x++) row[x] = (byte)value;
+            case 1:
+                for (int o = 0; o < d.Length; o += stride) d[o] = v;
+                break;
+            case 2:
+                for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt16LittleEndian(d[o..], (ushort)(v * 0x0101));
+                break;
+            case 4:
+                for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt32LittleEndian(d[o..], v * 0x01010101u);
+                break;
+            case 8:
+                for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt64LittleEndian(d[o..], v * 0x0101010101010101u);
+                break;
+            default:
+                for (int o = 0; o < d.Length; o += stride) d.Slice(o, width).Fill(v);
+                break;
         }
     }
 
