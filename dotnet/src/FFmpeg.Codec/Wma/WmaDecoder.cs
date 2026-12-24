@@ -581,7 +581,25 @@ namespace FFmpeg.Codec.Wma
             _pending = default;
         }
 
+        private Packet? _rest;
+
+        /// <summary>A packet can hold several blocks: the ones after the first have no timestamps (decode_simple_internal).</summary>
         protected override void Decode(Packet packet)
+        {
+            DecodeBlock(packet);
+            for (int pos = _blockAlign; pos > 0 && pos < packet.Size; pos += _blockAlign)
+            {
+                _rest ??= new();
+                _rest.Unref();
+                packet.Data[pos..].CopyTo(_rest.Alloc(packet.Size - pos));
+                (_rest.Flags, _rest.Duration, _rest.Position) = (packet.Flags, packet.Duration, packet.Position);
+                if (packet.SideData is not null && packet.GetSideData(PacketSideDataType.SkipSamples) is { Length: >= 10 } skip)
+                    _rest.SideData = [new(PacketSideDataType.SkipSamples, [0, 0, 0, 0, .. skip.AsSpan(4)])];
+                DecodeBlock(_rest);
+            }
+        }
+
+        private void DecodeBlock(Packet packet)
         {
             byte[]? side = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
             bool discard = (packet.Flags & PacketFlags.Discard) != 0;
