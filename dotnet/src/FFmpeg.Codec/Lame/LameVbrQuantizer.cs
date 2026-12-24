@@ -1,5 +1,5 @@
 // Port of LAME libmp3lame/vbrquantize.c (LGPL-2.0-or-later; Copyright (c) 1999-2000 Mark Taylor, 2000-2012 Robert Hegemann).
-using System.Runtime.CompilerServices;
+using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Lame;
 
@@ -104,7 +104,7 @@ internal sealed class LameVbrQuantizer
             used += Finish(i);
         }
         if (used <= maxFrame) return used;
-        throw new InvalidOperationException($"libmp3lame: VBR frame of {used} bits, {maxFrame} allowed");
+        throw LameQuantization.TooLoud();
     }
 
     /// <summary>The frame is too large: decides how many bits each granule and channel may use.</summary>
@@ -310,7 +310,7 @@ internal sealed class LameVbrQuantizer
         var g = _granules[index];
         if (g.IsShort) AllocateShort(index, g, ref g.Side, gains, max);
         else AllocateLong(index, g, ref g.Side, gains, max);
-        if (!_counter.CountScalefactors(g, ref g.Side)) throw new InvalidOperationException("libmp3lame: VBR scale factors out of range");
+        if (!_counter.CountScalefactors(g, ref g.Side)) throw FFmpegException.InvalidData("libmp3lame: VBR scale factors out of range");
     }
 
     private void AllocateShort(int index, LameGranule g, ref LameSideInfo gi, ReadOnlySpan<int> gains, int max)

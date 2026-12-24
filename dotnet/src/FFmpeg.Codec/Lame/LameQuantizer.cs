@@ -1,6 +1,7 @@
 // Port of LAME libmp3lame/quantize.c and quantize_pvt.c (LGPL-2.0-or-later; Copyright (c) 1999-2000 Mark Taylor,
 // 1999-2003 Takehiro Tominaga, 2000-2012 Robert Hegemann, 2001 Naoki Shibata, 2001-2005 Gabriel Bouvigne).
 using System.Runtime.Intrinsics;
+using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Lame;
 
@@ -163,7 +164,7 @@ internal sealed class LameQuantizer
         }
         // the lowest bit rate that does not leave a debt
         for (_reservoir.BitRateIndex = _cfg.MinRateIndex; _reservoir.BeginFrame(out mean) < 0; _reservoir.BitRateIndex++)
-            if (_reservoir.BitRateIndex >= _cfg.MaxRateIndex) throw new InvalidOperationException("libmp3lame: an ABR frame does not fit any bit rate");
+            if (_reservoir.BitRateIndex >= _cfg.MaxRateIndex) throw FFmpegException.InvalidData("libmp3lame: an ABR frame does not fit any bit rate");
         _reservoir.EndFrame(mean);
     }
 
@@ -257,7 +258,7 @@ internal sealed class LameQuantizer
             index = j;
         }
         _reservoir.BitRateIndex = index;
-        if (used > frameBits[index]) throw new InvalidOperationException("libmp3lame: a VBR frame does not fit any bit rate");
+        if (used > frameBits[index]) throw FFmpegException.InvalidData("libmp3lame: a VBR frame does not fit any bit rate");
         _reservoir.BeginFrame(out int mean);
         foreach (var g in Granules) _reservoir.Use(g.Side);
         _reservoir.EndFrame(mean);
