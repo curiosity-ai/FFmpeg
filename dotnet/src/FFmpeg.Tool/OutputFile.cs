@@ -102,12 +102,44 @@ internal sealed class OutputFile : IDisposable
         opts["max_delay"] = ((int)(Options.Number("muxdelay", 0.7) * 1_000_000)).ToString();
         if (Options.Number("muxpreload", 0) is var preload and not 0) opts["preload"] = ((long)(preload * 1_000_000)).ToString(); // only the MPEG program stream muxers have it
         _mux = FormatRegistry.CreateMuxer(url, Info.Name.Split(',')[0], opts);
+        AddPrograms(_mux);
         StreamSetup.CopyMetadata(this, _mux, inputs);
         foreach (var s in Streams)
             if (s.EncoderInfo is not null && s.Type == MediaType.Video && Options.ForStream("force_key_frames", Descriptions, s.St) is { } spec) s.KeyFrames = new(spec, _mux.Chapters);
         SetUpQueues();
         _opened = true;
         TryWriteHeader();
+    }
+
+    /// <summary>of_add_programs: -program title=a:program_num=1:st=0:st=1.</summary>
+    private void AddPrograms(Muxer mux)
+    {
+        int count = 0;
+        foreach (var o in Options.All("program"))
+        {
+            int id = ++count;
+            string? title = null;
+            var streams = new List<int>();
+            for (int p = 0; p < o.Value.Length; p++)
+            {
+                var (key, value) = OptionText.KeyValue(o.Value, ref p, "=", ":");
+                switch (key)
+                {
+                    case "program_num": id = Number(value); break;
+                    case "title": title ??= value; break;
+                    case "st": streams.Add(Number(value)); break;
+                    default: throw FFmpegException.InvalidArgument($"Unknown program key {key}.");
+                }
+            }
+            var program = mux.Programs.Find(x => x.Id == id);
+            if (program is null) mux.Programs.Add(program = new(id));
+            if (title is not null) program.Metadata["title"] = title;
+            foreach (int i in streams)
+                if ((uint)i >= (uint)Streams.Count) Log.Error($"stream index {i} is not valid");
+                else if (!program.StreamIndexes.Contains(i)) program.StreamIndexes.Add(i);
+        }
+
+        static int Number(string s) => int.TryParse(s, out int n) ? n : ToolOptions.ParseInt(s);
     }
 
     /// <summary>setup_sync_queues.</summary>

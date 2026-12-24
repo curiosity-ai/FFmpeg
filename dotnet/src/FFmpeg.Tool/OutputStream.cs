@@ -205,6 +205,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         (graph.TrimStart, graph.TrimDuration) = (File.StartTime, File.RecordingTime);
         graph.TsOffset = File.StartTime == FFConst.NoPts ? 0 : File.StartTime;
         graph.EncoderTimeBase = For("enc_time_base") ?? "";
+        graph.NoConversion = !File.Global.AutoConversion;
         graph.AutoScale = For("autoscale") is not { } a || a != "0";
         if (Type == MediaType.Video) SetUpVideo(graph, enc); else SetUpAudio(graph, enc);
         if (Input is not null) Input.AddFilter(_runner.Inputs[0], _view);
@@ -213,9 +214,10 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     private void SetUpVideo(FilterOutput g, EncoderInfo enc)
     {
         if (For("s") is { } size) (g.Width, g.Height) = ParseUtils.VideoSize(size);
-        if (For("pix_fmt") is { } name)
+        string? name = For("pix_fmt");
+        if (name?.StartsWith('+') == true) (g.NoConversion, name) = (true, name.Length > 1 ? name[1..] : null);
+        if (name is not null)
         {
-            if (name.StartsWith('+')) throw FFmpegException.NotSupported("-pix_fmt with '+' is not implemented");
             var fmt = PixelFormats.FromName(name);
             if (fmt == PixelFormat.None) throw FFmpegException.InvalidArgument($"Unknown pixel format requested: {name}.");
             if (enc.PixelFormats is { Length: > 0 } allowed && !allowed.Contains(fmt))
@@ -233,7 +235,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         }
         else if (enc.PixelFormats is { Length: > 0 } p) g.Formats = [.. p.Select(static x => (int)x)];
         if ((enc.ColorRangesFor?.Invoke(Options) ?? enc.ColorRanges) is { } r) g.ColorRanges = [.. r.Select(static x => (int)x)];
-        g.ChromaLocations = enc.ChromaLocationsFor is { } locations ? locations(For("pix_fmt") is null ? PixelFormat.None : (PixelFormat)g.Formats![0]) : enc.ChromaLocations;
+        g.ChromaLocations = enc.ChromaLocationsFor is { } locations ? locations(name is null ? PixelFormat.None : (PixelFormat)g.Formats![0]) : enc.ChromaLocations;
         var sync = g.Sync = new() { DropThreshold = File.Global.FrameDropThreshold, ErrorThreshold = File.Global.DtsErrorThreshold, Supported = enc.FrameRates, Clip = enc.Id == CodecId.Mpeg4 ? 65535 : 0 };
         if (For("r") is { } rate) sync.FrameRate = ParseUtils.VideoRate(rate);
         if (For("fpsmax") is { } max) sync.MaxFrameRate = ParseUtils.VideoRate(max);

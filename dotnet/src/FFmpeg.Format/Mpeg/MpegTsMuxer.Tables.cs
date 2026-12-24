@@ -104,14 +104,18 @@ internal sealed partial class MpegTsMuxer
 
     private void WritePat()
     {
-        var w = new SectionWriter(stackalloc byte[8]);
+        var w = new SectionWriter(stackalloc byte[SectionLength]);
         if ((_flags & TsFlags.Nit) != 0)
         {
             w.U16(0);
             w.U16(_nit.Pid);
         }
-        w.U16(_serviceId);
-        w.U16(0xE000 | _pmt.Pid);
+        foreach (var s in _services)
+        {
+            if (w.Length > SectionLength - 4) break;
+            w.U16(s.Id);
+            w.U16(0xE000 | s.Pmt.Pid);
+        }
         WriteSection(_pat, 0x00, _tsId, w.Written, _tablesVersion);
     }
 
@@ -120,27 +124,30 @@ internal sealed partial class MpegTsMuxer
         var w = new SectionWriter(stackalloc byte[SectionLength]);
         w.U16(_networkId);
         w.Byte(0xFF);
-        w.U16(_serviceId);
-        w.Byte(0xFC);
-        int list = w.Length;
-        w.U16(0);
-        w.Byte(0x48); // service_descriptor
-        int len = w.Length;
-        w.Byte(0);
-        w.Byte(_serviceType);
-        w.Bytes(_serviceProvider);
-        w.Bytes(_serviceName);
-        w.PatchLength8(len);
-        w.PatchLength12(list, 4 << 13);
+        foreach (var s in _services)
+        {
+            w.U16(s.Id);
+            w.Byte(0xFC);
+            int list = w.Length;
+            w.U16(0);
+            w.Byte(0x48); // service_descriptor
+            int len = w.Length;
+            w.Byte(0);
+            w.Byte(_serviceType);
+            w.Bytes(s.Provider);
+            w.Bytes(s.Name);
+            w.PatchLength8(len);
+            w.PatchLength12(list, 4 << 13);
+        }
         WriteSection(_sdt, 0x42, _tsId, w.Written, _tablesVersion);
     }
 
     private void WriteNit()
     {
         var w = new SectionWriter(stackalloc byte[SectionLength]);
-        w.U16(0xF000 | _serviceProvider[0] + 2);
+        w.U16(0xF000 | _networkName[0] + 2);
         w.Byte(0x40); // network_name_descriptor
-        w.Bytes(_serviceProvider);
+        w.Bytes(_networkName);
         int loop = w.Length;
         w.U16(0);
         w.U16(_tsId);
@@ -148,9 +155,12 @@ internal sealed partial class MpegTsMuxer
         int desc = w.Length;
         w.U16(0);
         w.Byte(0x41); // service_list_descriptor
-        w.Byte(3);
-        w.U16(_serviceId);
-        w.Byte(_serviceType);
+        w.Byte(3 * _services.Length);
+        foreach (var s in _services)
+        {
+            w.U16(s.Id);
+            w.Byte(_serviceType);
+        }
         w.PatchLength12(desc, 0xF000);
         w.PatchLength12(loop, 0xF000);
         WriteSection(_nit, 0x40, _networkId, w.Written, _tablesVersion);
@@ -181,10 +191,10 @@ internal sealed partial class MpegTsMuxer
         };
     }
 
-    private void WritePmt()
+    private void WritePmt(Service service)
     {
         var w = new SectionWriter(stackalloc byte[2048]);
-        w.U16(0xE000 | _servicePcrPid);
+        w.U16(0xE000 | service.PcrPid);
         w.U16(0);
         if (_m2ts)
         {
@@ -194,6 +204,7 @@ internal sealed partial class MpegTsMuxer
         w.PatchLength12(2, 0xF000);
         foreach (var ts in _streams)
         {
+            if (!service.Has(ts)) continue;
             if (ts.Codec == CodecId.Dra && ts.DraConfig < 0) continue; // announced once the first frame gives the descriptor
             if (w.Length > SectionLength - 32)
             {
@@ -227,8 +238,8 @@ internal sealed partial class MpegTsMuxer
             w.PatchLength12(desc, 0xF000);
             if (!ok) Log.Error("The PMT section cannot fit all descriptors.");
         }
-        if (_pmtDirty) (_pmtVersion, _pmtDirty) = (_pmtVersion + 1 & 31, false);
-        WriteSection(_pmt, 0x02, _serviceId, w.Written, _pmtVersion);
+        if (service.Dirty) (service.Version, service.Dirty) = (service.Version + 1 & 31, false);
+        WriteSection(service.Pmt, 0x02, service.Id, w.Written, service.Version);
     }
 
     private bool AudioDescriptors(ref SectionWriter w, TsStream ts, byte[]? language)

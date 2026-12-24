@@ -93,6 +93,8 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     public ChannelLayout[]? Layouts;
     public int Width, Height;
     public bool AutoScale = true;
+    /// <summary>-pix_fmt +x or -noauto_conversion_filters: a format that does not fit is an error.</summary>
+    public bool NoConversion;
     public long TrimStart = FFConst.NoPts, TrimDuration = long.MaxValue;
     /// <summary>-ss of the output file, subtracted from all timestamps.</summary>
     public long TsOffset;
@@ -325,7 +327,7 @@ internal sealed class FilterRunner : IDisposable
         foreach (var i in Inputs)
             if (i.TrimEnd is null && i.Trim is { DurationEndPts: not FFConst.NoPts and var end } t) i.TrimEnd = (end, t.LimitTimeBase);
         _graph?.Dispose();
-        var g = _graph = new FilterGraph();
+        var g = _graph = new FilterGraph { AutoConvert = !Outputs.Exists(static x => x.NoConversion) };
         if (_simple) (g.ScaleOptions, g.ResampleOptions) = (Outputs[0].ScaleOptions, _resample);
         ApplyDownmix(g);
         g.Parse(_description);

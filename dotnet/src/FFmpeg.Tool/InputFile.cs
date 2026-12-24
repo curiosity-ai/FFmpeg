@@ -416,7 +416,15 @@ internal sealed class InputStream : IDisposable
         if (For("apply_cropping") is { } crop && crop is not ("all" or "1")) throw FFmpegException.NotSupported($"-apply_cropping {crop} is not implemented");
         Disabled = _isVideo && o.Flag("vn") || par.CodecType == MediaType.Audio && o.Flag("an") || par.CodecType == MediaType.Subtitle && o.Flag("sn") || par.CodecType == MediaType.Data && o.Flag("dn");
         if (For("discard") is { } discard)
-            Disabled |= discard switch { "all" or "48" => true, "none" or "default" or "-16" or "0" => false, _ => throw FFmpegException.NotSupported($"-discard {discard} is not implemented") };
+        {
+            int level = discard switch
+            {
+                "none" => -16, "default" => 0, "noref" => 8, "bidir" => 16, "nointra" => 24, "nokey" => 32, "all" => 48,
+                _ => ToolOptions.ParseInt(discard),
+            };
+            st.DiscardLevel = level;
+            Disabled |= level == 48;
+        }
         _options = o.CodecOptions(streams, st, programs);
         if (_isVideo)
         {

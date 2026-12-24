@@ -30,6 +30,8 @@ public sealed class MediaStream(int index)
     public object? Tag;
     /// <summary>AVDISCARD_ALL: the application does not want packets of this stream.</summary>
     public bool Discard;
+    /// <summary>AVDiscard below AVDISCARD_ALL (8 nonref, 16 bidir, 24 nointra, 32 nokey); only the FLV and ASF demuxers skip frames for it, as in C.</summary>
+    public int DiscardLevel;
     /// <summary>Significant bits of the timestamps (33 for MPEG systems streams, 64 = never wraps).</summary>
     public int PtsWrapBits = 33;
     /// <summary>AVStream.attached_pic: queued by the generic layer after opening and after each seek.</summary>
@@ -209,6 +211,7 @@ public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySp
 /// <summary>AVOutputFormat instance.</summary>
 public abstract class Muxer : IDisposable
 {
+    public List<MediaProgram> Programs { get; } = [];
     public IOWriter IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
     public CodecOptions Options { get; internal set; } = [];

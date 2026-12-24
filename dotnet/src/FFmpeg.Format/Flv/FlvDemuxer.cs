@@ -622,7 +622,7 @@ internal sealed partial class FlvDemuxer : Demuxer
                 CreateStream(streamType switch { StreamVideo => MediaType.Video, StreamAudio => MediaType.Audio, StreamSubtitle => MediaType.Subtitle, _ => MediaType.Data }, track);
             bool key = (flags & VideoFrameTypeMask) == FrameKey || streamType == StreamAudio;
             if (IO.CanSeek && key) st.PacketIndex.Add(pos, dts, trackSize, 0, IndexFlags.Keyframe);
-            if (st.Discard)
+            if (st.Discard || st.DiscardLevel >= 32 && !key || st.DiscardLevel >= 16 && streamType == StreamVideo && (flags & VideoFrameTypeMask) == 0x30)
             {
                 IO.Seek(next);
                 ret = Redo;

@@ -108,7 +108,7 @@ public sealed class ToolOptions
 {
     internal readonly List<FileOptions> Inputs = [], Outputs = [];
     internal readonly List<string> ComplexFilters = [];
-    internal bool CopyTs, StartAtZero, ExitOnError, IgnoreUnknown, CopyUnknown;
+    internal bool CopyTs, StartAtZero, ExitOnError, IgnoreUnknown, CopyUnknown, AutoConversion = true;
     /// <summary>-y: true, -n: false, else null.</summary>
     internal bool? Overwrite;
     internal float MaxErrorRate = 2f / 3;
@@ -124,16 +124,16 @@ public sealed class ToolOptions
         var d = new Dictionary<string, Kind>();
         void Add(Kind k, string names) { foreach (var n in names.Split(' ')) d[n] = k; }
         Add(Kind.Global | Kind.Flag, "y n auto_conversion_filters ignore_unknown copy_unknown copyts start_at_zero xerror hide_banner stats stdin");
-        Add(Kind.Global | Kind.Arg, "v loglevel max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold filter_complex lavfi filter_threads filter_complex_threads");
+        Add(Kind.Global | Kind.Arg, "v loglevel max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold copytb stats_period filter_complex lavfi filter_threads filter_complex_threads");
         Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats print_graphs find_stream_info");
-        Add(Kind.Global | Kind.Arg | Kind.Missing, "copytb progress timelimit abort_on stats_period vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags");
+        Add(Kind.Global | Kind.Arg | Kind.Missing, "progress timelimit abort_on vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags");
         Add(Kind.File | Kind.Arg, "f c t to ss r s pix_fmt ar ac ch_layout bsf");
         Add(Kind.File | Kind.Flag, "bitexact vn an sn dn");
         Add(Kind.In | Kind.Arg, "sseof seek_timestamp itsoffset itsscale stream_loop reinit_filter drop_changed discard display_rotation guess_layout_max apply_cropping");
         Add(Kind.In | Kind.Flag, "accurate_seek fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base stream_group muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
+        Add(Kind.Out | Kind.Arg, "thread_queue_size program target max_muxing_queue_size muxing_queue_data_threshold map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base stream_group muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
         Add(Kind.Out | Kind.Flag, "shortest copyinkf force_fps autoscale");
-        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program target readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
+        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment reinit_opts stereo3d mastering_display content_light rc_override hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
         Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat hwaccels");
         return d;
     }
@@ -220,7 +220,7 @@ public sealed class ToolOptions
         bool on = v != "0";
         switch (name)
         {
-            case "auto_conversion_filters" when !on: throw FFmpegException.NotSupported("option -noauto_conversion_filters is not implemented");
+            case "auto_conversion_filters": AutoConversion = on; break;
             case "y" or "n":
                 if (Overwrite == (name == "n")) throw FFmpegException.InvalidArgument("Error, both -y and -n supplied. Exiting.");
                 Overwrite = name == "y";
@@ -236,7 +236,7 @@ public sealed class ToolOptions
             case "frame_drop_threshold": FrameDropThreshold = ParseUtils.Number(v); break;
             case "filter_complex" or "lavfi": ComplexFilters.Add(v); break;
             case "v" or "loglevel": Log.Level = ParseLogLevel(v); break;
-            default: break; // hide_banner, stats, stdin and thread counts do not influence results
+            default: break; // hide_banner, stats, stdin and thread counts do not influence results; copytb has no effect in C either
         }
     }
 

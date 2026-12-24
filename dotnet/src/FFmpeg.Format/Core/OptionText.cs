@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format;
 
 /// <summary>Reads typed values out of the option dictionary of a format, and option lists out of a string.</summary>
-internal static class OptionText
+public static class OptionText
 {
     private const string Blanks = " \n\t\r";
 

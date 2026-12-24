@@ -34,6 +34,7 @@ public static class Transcoder
             foreach (var g in graphs) if (!g.IsInternal) BindInputs(g, graphs, inputs);
             foreach (var f in o.Outputs)
             {
+                TargetOption.Expand(f, inputs);
                 var file = new OutputFile(o, f, outputs.Count);
                 outputs.Add(file);
                 file.FirstStream = outputs.Sum(static f => f.Streams.Count);

@@ -1,5 +1,4 @@
 // Port of libavcodec/g722.c, g722dsp.c, g722dec.c and g722enc.c (LGPL-2.1-or-later).
-// Not ported: trellis search in the encoder.
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -156,6 +155,8 @@ public sealed class G722Encoder : Encoder
 {
     private G722Band _low = new() { ScaleFactor = 8 }, _high = new() { ScaleFactor = 2 };
     private readonly G722Qmf _qmf = new();
+    private readonly int _trellis;
+    private readonly Search? _searchLow, _searchHigh;
 
     private static ReadOnlySpan<short> LowQuant =>
         [35, 72, 110, 150, 190, 233, 276, 323, 370, 422, 473, 530, 587, 650, 714, 786, 858, 940, 1023, 1121, 1219, 1339, 1458, 1612, 1765, 1980, 2195, 2557, 2919, 0, 0, 0, 0];
@@ -163,7 +164,8 @@ public sealed class G722Encoder : Encoder
     public G722Encoder(CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
         if (Par.ChannelLayout.Channels != 1) throw FFmpegException.InvalidArgument("Only mono is supported");
-        if (o.GetInt("trellis", 0) != 0) throw FFmpegException.NotSupported("G.722 trellis search");
+        _trellis = Math.Clamp(o.GetInt("trellis", 0), 0, 16);
+        if (_trellis > 0) (_searchLow, _searchHigh) = (new(1 << _trellis), new(1 << _trellis));
         Par.CodecId = CodecId.Adpcm_g722;
         Par.SampleFormat = SampleFormat.S16;
         int size = Par.FrameSize;
@@ -187,12 +189,145 @@ public sealed class G722Encoder : Encoder
         return ((diff ^ diff >> 31) < 141 * s.ScaleFactor >> 8 ? 1 : 0) + (diff >= 0 ? 2 : 0);
     }
 
+    private struct Node { public G722Band State; public uint Ssd; public int Path; }
+
+    /// <summary>The survivors of one sub-band: a heap ordered by error, and the codes that led to them.</summary>
+    private sealed class Search(int frontier)
+    {
+        public const int FreezeInterval = 128;
+        private readonly Node[] _pool = new Node[2 * frontier];
+        private int[] _heap = new int[frontier], _next = new int[frontier]; // indexes in _pool
+        private readonly (int Value, int Prev)[] _paths = new (int, int)[frontier * FreezeInterval];
+        private int _count, _nextCount, _filled, _pathCount, _free;
+
+        public int Count => _count;
+        public ref readonly Node this[int i] => ref _pool[_heap[i]];
+        public ref G722Band State(int node) => ref _pool[node].State;
+        public ref readonly (int Value, int Prev) Path(int i) => ref _paths[i];
+
+        public void Start(in G722Band band)
+        {
+            _pathCount = 0;
+            _heap[0] = frontier;
+            _count = 1;
+            _pool[frontier] = new() { State = band };
+        }
+
+        public void BeginStep(int i) => (_nextCount, _filled, _free) = (0, 0, frontier * (i & 1));
+
+        /// <summary>STORE_NODE: keeps a candidate if it is good enough; its state still has to be updated.</summary>
+        public bool Store(in Node cur, int error, int value, out int node)
+        {
+            node = 0;
+            uint ssd = cur.Ssd + (uint)(error * error);
+            if (ssd < cur.Ssd) return false;
+            int pos;
+            if (_filled < frontier)
+            {
+                pos = _filled++;
+                _nextCount++;
+                node = _next[pos] = _free++;
+                _pool[node].Path = _pathCount++;
+            }
+            else
+            {
+                // try to replace one of the leaves, not always the same one
+                pos = (frontier >> 1) + (_filled & (frontier >> 1) - 1);
+                node = _next[pos];
+                if (ssd >= _pool[node].Ssd) return false;
+                _filled++;
+            }
+            ref var n = ref _pool[node];
+            (n.Ssd, n.State) = (ssd, cur.State);
+            _paths[n.Path] = (value, cur.Path);
+            while (pos > 0)
+            {
+                int parent = pos - 1 >> 1;
+                if (_pool[_next[parent]].Ssd <= ssd) break;
+                (_next[parent], _next[pos]) = (_next[pos], _next[parent]);
+                pos = parent;
+            }
+            return true;
+        }
+
+        public void EndStep()
+        {
+            (_heap, _next, _count) = (_next, _heap, _nextCount);
+            uint best = this[0].Ssd;
+            if (best <= 1 << 16) return;
+            for (int k = 0; k < _count; k++) _pool[_heap[k]].Ssd -= best;
+        }
+
+        public void Freeze() => (_pathCount, _count) = (0, 1);
+    }
+
+    /// <summary>g722_encode_trellis.</summary>
+    private void EncodeTrellis(Span<byte> dst, ReadOnlySpan<byte> src)
+    {
+        Search low = _searchLow!, high = _searchHigh!;
+        int frontier = 1 << _trellis, froze = -1;
+        low.Start(_low);
+        high.Start(_high);
+        for (int i = 0; i < dst.Length; i++)
+        {
+            low.BeginStep(i);
+            high.BeginStep(i);
+            var (x0, x1) = _qmf.Push(BinaryPrimitives.ReadInt16LittleEndian(src[(4 * i)..]), BinaryPrimitives.ReadInt16LittleEndian(src[(4 * i + 2)..]));
+            int xlow = x0 + x1 >> 14, xhigh = x0 - x1 >> 14;
+            for (int j = 0; j < low.Count; j++)
+            {
+                // only k >> 2 affects the future state, so other steps than 4 are useless
+                int range = j < frontier / 2 ? 4 : 0;
+                ref readonly var cur = ref low[j];
+                int code = EncodeLow(cur.State, xlow);
+                for (int k = code - range; k <= code + range && k <= 63; k += 4)
+                {
+                    if (k < 0) continue;
+                    int decoded = Math.Clamp((cur.State.ScaleFactor * G722Band.LowInvQuant6[k] >> 10) + cur.State.Predictor, -16384, 16383);
+                    if (low.Store(cur, xlow - decoded, k, out int n)) low.State(n).UpdateLow(k >> 2);
+                }
+            }
+            for (int j = 0; j < high.Count; j++)
+            {
+                ref readonly var cur = ref high[j];
+                for (int k = 0; k < 4; k++)
+                {
+                    int diff = cur.State.ScaleFactor * G722Band.HighInvQuant[k] >> 10, decoded = Math.Clamp(diff + cur.State.Predictor, -16384, 16383);
+                    if (high.Store(cur, xhigh - decoded, k, out int n)) high.State(n).UpdateHigh(diff, k);
+                }
+            }
+            low.EndStep();
+            high.EndStep();
+            if (i != froze + Search.FreezeInterval) continue;
+            Trace(dst, i, froze);
+            froze = i;
+            low.Freeze();
+            high.Freeze();
+        }
+        // as in C, whose index is one too high here: the codes since the last freeze are late by one, and the last one is written behind the end
+        Trace(dst, dst.Length, froze);
+        (_low, _high) = (low[0].State, high[0].State);
+
+        void Trace(Span<byte> dst, int last, int first)
+        {
+            int l = low[0].Path, h = high[0].Path;
+            for (int j = last; j > first; j--)
+            {
+                var (p, q) = (low.Path(l), high.Path(h));
+                if (j < dst.Length) dst[j] = (byte)(q.Value << 6 | p.Value);
+                (l, h) = (p.Prev, q.Prev);
+            }
+        }
+    }
+
     protected override void Encode(Frame f)
     {
         var pkt = NewPacket();
         var src = f.AudioData(0);
         var dst = pkt.Alloc((f.SampleCount + 1) / 2);
-        for (int i = 0; i < dst.Length; i++)
+        int done = _trellis > 0 ? f.SampleCount / 2 : 0;
+        if (_trellis > 0) EncodeTrellis(dst[..done], src);
+        for (int i = done; i < dst.Length; i++)
         {
             int a = BinaryPrimitives.ReadInt16LittleEndian(src[(4 * i)..]), b = 2 * i + 1 < f.SampleCount ? BinaryPrimitives.ReadInt16LittleEndian(src[(4 * i + 2)..]) : a;
             var (x0, x1) = _qmf.Push(a, b);

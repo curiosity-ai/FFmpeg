@@ -22,7 +22,7 @@ public sealed class FilterGraph : IDisposable
     /// <summary>The stereo downmix matrix in the side data of the input, for the conversions of its layout.</summary>
     public double[]? DownmixMatrix { get; set; }
     /// <summary>avfilter_graph_set_auto_convert.</summary>
-    internal bool AutoConvert { get; set; } = true;
+    public bool AutoConvert { get; set; } = true;
     public IReadOnlyList<BufferSink> Sinks => _outputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenInputs => _openInputs;
     public IReadOnlyList<(Filter Filter, int Pad, string? Label)> OpenOutputs => _openOutputs;
@@ -380,7 +380,7 @@ public sealed class FilterGraph : IDisposable
         return conv;
     }
 
-    private static FFmpegException Impossible(Link l) => FFmpegException.NotSupported($"Impossible to convert between the formats supported by the filter '{l.Src.Instance}' and the filter '{l.Dst.Instance}'");
+    private static FFmpegException Impossible(Link l) => FFmpegException.InvalidArgument($"Impossible to convert between the formats supported by the filter '{l.Src.Instance}' and the filter '{l.Dst.Instance}'");
 
     private static void Copy(LinkFormats a, LinkFormats b)
     {

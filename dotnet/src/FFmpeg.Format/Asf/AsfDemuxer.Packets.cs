@@ -228,7 +228,7 @@ public sealed partial class AsfDemuxer
                     _timeStart = _segments = 0;
                     continue;
                 }
-                if (_streamIndex < 0 || Streams[_streamIndex].Discard || !_keyFrame && Track(Streams[_streamIndex].Id).SkipToKey)
+                if (_streamIndex < 0 || Streams[_streamIndex].Discard || !_keyFrame && (Streams[_streamIndex].DiscardLevel >= 32 || Track(Streams[_streamIndex].Id).SkipToKey))
                 {
                     _timeStart = 0;
                     SkipFragment((int)_fragSize);

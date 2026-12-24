@@ -8,8 +8,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.Mpeg;
 
 /// <summary>
-/// MPEG-2 transport stream muxer ("mpegts"), including m2ts and constant rate output. Not ported:
-/// LCEVC stream groups, several programs. H.264/HEVC/VVC input must be in Annex B format.
+/// MPEG-2 transport stream muxer ("mpegts"), including m2ts and constant rate output. H.264/HEVC/VVC input must be in Annex B format.
 /// </summary>
 internal sealed partial class MpegTsMuxer : Muxer
 {
@@ -49,12 +48,25 @@ internal sealed partial class MpegTsMuxer : Muxer
         public readonly List<StreamGroup> Groups = []; // of type LCEVC
     }
 
+    /// <summary>MpegTSService: a program, or everything if the caller defined none.</summary>
+    private sealed class Service(int id, MediaProgram? program, Section pmt, byte[] provider, byte[] name, int version)
+    {
+        public readonly int Id = id;
+        public readonly MediaProgram? Program = program;
+        public readonly Section Pmt = pmt;
+        public readonly byte[] Provider = provider, Name = name;
+        public int PcrPid = NullPid, Version = version;
+        public bool Dirty;
+
+        public bool Has(TsStream s) => Program is null || Program.StreamIndexes.Contains(s.St.Index);
+    }
+
     private TsStream[] _streams = [];
-    private Section _pat = null!, _sdt = null!, _nit = null!, _pmt = null!;
-    private byte[] _serviceName = [], _serviceProvider = [], _scratch = [];
-    private int _tsId, _networkId, _serviceId, _serviceType, _tablesVersion, _muxRate, _pcrPid = -1, _pcrPeriodMs, _servicePcrPid = NullPid;
-    private int _pmtVersion;
-    private bool _pmtDirty, _m2ts, _copyTs, _omitVideoLength, _firstDtsChecked;
+    private Service[] _services = [];
+    private Section _pat = null!, _sdt = null!, _nit = null!;
+    private byte[] _networkName = [], _scratch = [];
+    private int _tsId, _networkId, _serviceType, _tablesVersion, _muxRate, _pcrPid = -1, _pcrPeriodMs;
+    private bool _m2ts, _copyTs, _omitVideoLength, _firstDtsChecked;
     private TsFlags _flags;
     private long _patPeriod, _sdtPeriod, _nitPeriod, _lastPat = NoPts, _lastSdt = NoPts, _lastNit = NoPts;
     private long _firstPcr, _nextPcr, _totalSize, _delay, _pcrStreamPeriod, _pcrStreamLast;
@@ -101,11 +113,10 @@ internal sealed partial class MpegTsMuxer : Muxer
             : Path.GetExtension(Url).Equals(".m2ts", StringComparison.OrdinalIgnoreCase);
         _tsId = Range("mpegts_transport_stream_id", 1, 1, 0xFFFF);
         _networkId = Range("mpegts_original_network_id", 0xFF01, 1, 0xFFFF);
-        _serviceId = Range("mpegts_service_id", 1, 1, 0xFFFF);
+        int serviceId = Range("mpegts_service_id", 1, 1, 0xFFFF);
         _serviceType = ParseServiceType(Options.GetValueOrDefault("mpegts_service_type", "1"));
         int pmtPid = _m2ts ? 0x100 : Range("mpegts_pmt_start_pid", 0x1000, FirstPid, LastPid), startPid = Range("mpegts_start_pid", 0x100, FirstPid, LastPid);
         _tablesVersion = Range("tables_version", 0, 0, 31);
-        _pmtVersion = _tablesVersion;
         _muxRate = Range("muxrate", 1, 0, int.MaxValue);
         _pcrPid = Range("mpegts_pcr_pid", -1, -1, LastPid);
         _pcrPeriodMs = Range("pcr_period", -1, -1, int.MaxValue);
@@ -119,10 +130,21 @@ internal sealed partial class MpegTsMuxer : Muxer
         _delay = MathUtil.Rescale(maxDelay, 90000, 1_000_000);
 
         bool discontinuity = (_flags & TsFlags.Discontinuity) != 0;
-        (_pat, _nit, _sdt, _pmt) = (new(0, discontinuity), new(0x10, discontinuity), new(0x11, discontinuity), new(pmtPid, discontinuity));
-        _serviceProvider = EncodeString(Metadata.GetValueOrDefault("service_provider", "FFmpeg"));
-        _serviceName = EncodeString(Metadata.GetValueOrDefault("service_name") ?? Metadata.GetValueOrDefault("title") ?? "Service01");
-        if (SectionLength - 3 - 10 - _serviceProvider[0] - _serviceName[0] < 0) throw FFmpegException.InvalidArgument("Too long service or provider name");
+        (_pat, _nit, _sdt) = (new(0, discontinuity), new(0x10, discontinuity), new(0x11, discontinuity));
+        if (_m2ts && Programs.Count > 1) throw FFmpegException.InvalidArgument("Only one program is allowed in m2ts mode!");
+        _networkName = EncodeString(Metadata.GetValueOrDefault("service_provider", "FFmpeg"));
+        _services = new Service[Math.Max(Programs.Count, 1)];
+        int left = SectionLength - 3;
+        for (int i = 0; i < _services.Length; i++)
+        {
+            var program = Programs.Count > 0 ? Programs[i] : null;
+            var meta = program?.Metadata ?? Metadata;
+            byte[] provider = EncodeString(meta.GetValueOrDefault("service_provider", "FFmpeg"));
+            byte[] name = EncodeString(meta.GetValueOrDefault("service_name") ?? meta.GetValueOrDefault("title") ?? $"Service{i + 1:00}");
+            left -= 10 + provider[0] + name[0];
+            if (left < 0) throw FFmpegException.InvalidArgument("Too long service or provider name");
+            _services[i] = new(program?.Id ?? serviceId, program, new(pmtPid + i, discontinuity), provider, name, _tablesVersion);
+        }
 
         int video = 0x1011, audio = 0x1100, pgs = 0x1200, text = 0x1800;
         _streams = new TsStream[Streams.Count];
@@ -150,7 +172,9 @@ internal sealed partial class MpegTsMuxer : Muxer
                     throw FFmpegException.InvalidArgument($"Cannot automatically assign PID for stream {i}");
             }
             if (ts.Pid >= NullPid) throw FFmpegException.InvalidArgument($"Invalid stream id {ts.Pid}, must be less than 8191");
-            if (ts.Pid == pmtPid) throw FFmpegException.InvalidArgument($"PID {ts.Pid} cannot be both elementary and PMT PID");
+            foreach (var s in _services)
+                if (s.Pmt.Pid > LastPid) throw FFmpegException.InvalidArgument($"Invalid PMT PID {s.Pmt.Pid}, must be less than {LastPid + 1}");
+                else if (ts.Pid == s.Pmt.Pid) throw FFmpegException.InvalidArgument($"PID {ts.Pid} cannot be both elementary and PMT PID");
             for (int j = 0; j < i; j++) if (_streams[j].Pid == ts.Pid) throw FFmpegException.InvalidArgument($"Duplicate stream id {ts.Pid}");
             if (ts.Codec == CodecId.Aac && par.ExtraData.Length > 0)
             {
@@ -166,22 +190,23 @@ internal sealed partial class MpegTsMuxer : Muxer
             foreach (int i in g.StreamIndexes) _streams[i].Groups.Add(g);
         }
         if (!_copyTs) _firstPcr = MathUtil.Rescale(maxDelay, PcrTimeBase, 1_000_000);
-        SelectPcrStream();
+        foreach (var s in _services) SelectPcrStream(s);
     }
 
-    /// <summary>select_pcr_streams for the single service.</summary>
-    private void SelectPcrStream()
+    /// <summary>select_pcr_streams.</summary>
+    private void SelectPcrStream(Service service)
     {
         if (_pcrPid >= FirstPid)
         {
-            _servicePcrPid = _pcrPid;
+            service.PcrPid = _pcrPid;
             _pcrStreamPeriod = MathUtil.Rescale(_pcrPeriodMs == -1 ? 20 : _pcrPeriodMs, PcrTimeBase, 1000);
             _pcrStreamLast = _firstPcr - _pcrStreamPeriod;
             return;
         }
-        var ts = Array.Find(_streams, static s => s.Type == MediaType.Video) ?? _streams.FirstOrDefault();
+        var streams = service.Program is { } program ? Array.ConvertAll<int, TsStream>([.. program.StreamIndexes], i => _streams[i]) : _streams;
+        var ts = Array.Find(streams, static s => s.Type == MediaType.Video) ?? streams.FirstOrDefault();
         if (ts is null) return;
-        _servicePcrPid = ts.Pid;
+        service.PcrPid = ts.Pid;
         if (_muxRate > 1 || _pcrPeriodMs >= 0) ts.PcrPeriod = MathUtil.Rescale(_pcrPeriodMs == -1 ? 20 : _pcrPeriodMs, PcrTimeBase, 1000);
         else
         {
@@ -215,7 +240,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         if (Due(ref _lastPat, _patPeriod, forcePat, pcr))
         {
             WritePat();
-            WritePmt();
+            foreach (var s in _services) WritePmt(s);
         }
         if (Due(ref _lastNit, _nitPeriod, forceNit, pcr) && (_flags & TsFlags.Nit) != 0) WriteNit();
 
@@ -590,8 +615,12 @@ internal sealed partial class MpegTsMuxer : Muxer
         FlushAudio(ts, -1);
         ts.DraConfig = config;
         if (_lastPat == NoPts) return;
-        _pmtDirty = true;
-        _flags |= TsFlags.ResendHeaders;
+        foreach (var s in _services)
+        {
+            if (!s.Has(ts)) continue;
+            s.Dirty = true;
+            _flags |= TsFlags.ResendHeaders;
+        }
     }
 
     private Span<byte> Scratch(int size)

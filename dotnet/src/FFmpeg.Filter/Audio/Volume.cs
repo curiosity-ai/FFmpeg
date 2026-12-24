@@ -1,4 +1,5 @@
 // Port of libavfilter/af_volume.c and af_afade.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -22,11 +23,12 @@ public sealed class VolumeFilter : Filter
     private enum Precision { Fixed, Float, Double }
     private const int VN = 0, VChannels = 1, VConsumed = 2, VPts = 4, VRate = 5, VStartPts = 6, VStartT = 7, VT = 8, VTb = 9, VVolume = 10;
 
+    private const int ReplayGain = 5; // AV_FRAME_DATA_REPLAYGAIN
     private readonly double[] _v = new double[11];
     private Expr _expr = null!;
     private Precision _precision;
-    private bool _perFrame, _ignoreGain;
-    private double _volume;
+    private bool _perFrame, _ignoreGain, _track, _apply, _noClip;
+    private double _volume, _preamp;
     private int _fixed;
 
     protected override bool GenericTimeline => true;
@@ -37,8 +39,8 @@ public sealed class VolumeFilter : Filter
         _precision = (Precision)Options.Int("precision", 0, 2, ("fixed", 0), ("float", 1), ("double", 2));
         _perFrame = Options.Int("eval", 0, 1, ("once", 0), ("frame", 1)) == 1;
         int gain = Options.Int("replaygain", 0, 3, ("drop", 0), ("ignore", 1), ("track", 2), ("album", 3));
-        if (gain > 1) throw FFmpegException.NotSupported("volume: applying replaygain is not implemented");
-        _ignoreGain = gain == 1;
+        (_ignoreGain, _track, _apply) = (gain == 1, gain == 2, gain > 1);
+        (_preamp, _noClip) = (Options.Double("replaygain_preamp", -15, 15), Options.Bool("replaygain_noclip"));
         SetExpression(Options.Str("volume"));
     }
 
@@ -80,9 +82,30 @@ public sealed class VolumeFilter : Filter
         _volume = _fixed / 256.0;
     }
 
+    /// <summary>The volume from the AVReplayGain in side data: track gain, track peak, album gain, album peak.</summary>
+    private void ApplyGain(ReadOnlySpan<byte> d)
+    {
+        int at = _track && BinaryPrimitives.ReadInt32LittleEndian(d) != int.MinValue ? 0 : 8, gain = BinaryPrimitives.ReadInt32LittleEndian(d[at..]);
+        uint peak = BinaryPrimitives.ReadUInt32LittleEndian(d[(at + 4)..]);
+        if (gain == int.MinValue)
+        {
+            Log.Warn("Both ReplayGain gain values are unknown.");
+            (gain, peak) = (100000, 100000);
+        }
+        else if (peak == 0) peak = 100000;
+        float g = gain / 100000f, p = peak / 100000f;
+        _volume = Math.Pow(2, 3.32192809488736234787 * ((g + _preamp) / 20));
+        if (_noClip) _volume = Math.Min(_volume, 1.0 / p);
+        _fixed = CMath.ToInt(_volume * 256 + 0.5);
+    }
+
     protected override void OnFrame(int pad, Frame f)
     {
-        if (!_ignoreGain) f.SideData?.RemoveAll(static s => s.Type == 5 /* AV_FRAME_DATA_REPLAYGAIN */);
+        if (!_ignoreGain && f.SideData?.Find(static s => s.Type == ReplayGain) is { } sd)
+        {
+            if (_apply) ApplyGain(sd.Data);
+            f.SideData.RemoveAll(static s => s.Type == ReplayGain);
+        }
         double pts = f.Pts == FFConst.NoPts ? double.NaN : f.Pts, t = pts * In.TimeBase.ToDouble();
         if (double.IsNaN(_v[VStartPts])) (_v[VStartPts], _v[VStartT]) = (pts, t);
         (_v[VPts], _v[VT], _v[VN]) = (pts, t, In.FrameCount);

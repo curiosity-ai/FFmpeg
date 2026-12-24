@@ -42,6 +42,50 @@ public class CliTests
         finally { File.Delete(output); }
     });
 
+    [Fact]
+    public void Targets() => Run("""
+        mpg|-i YUV -i WAV -target pal-vcd -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact
+        mpg|-i YUV -i WAV -target ntsc-svcd -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact
+        mpg|-i YUV -target film-dvd -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact
+        mpg|-i YUV -target pal-dvd -s 352x288 -b:v 3M -g 5 -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact
+        dv|-i YUV -i WAV -target ntsc-dv -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact
+        dv|-i YUV -target pal-dv50 -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact
+        mpg|-i YUV -target dvd -threads 1
+        mpg|-i YUV -target pal-foo
+        """);
+
+    [Fact]
+    public void Programs() => Run("""
+        ts|-i MP4 -map 0 -c copy -program title=a:st=0 -program title=b:st=1 -bitexact
+        ts|-i MP4 -map 0 -c copy -program program_num=7:title=a:st=0:st=1 -program program_num=9:st=1 -mpegts_flags nit -bitexact
+        ts|-i MP4 -map 0 -c copy -program st=1 -muxrate 8M -bitexact
+        ts|-i MP4 -map 0 -c copy -program st=0 -program st=1 -mpegts_pcr_pid 0x300 -bitexact
+        ts|-i MP4 -map 0 -c copy -program st=0 -program st=1 -mpegts_pmt_start_pid 0x1ffa
+        ts|-i MP4 -map 0 -c copy -program foo=1
+        m2ts|-i MP4 -map 0 -c copy -program st=0 -program st=1
+        """);
+
+    [Fact]
+    public void SmallOptions() => Run("""
+        crc|-copytb 1 -i MP4 -max_muxing_queue_size 100 -muxing_queue_data_threshold 1M -thread_queue_size 32 -c copy -bitexact -f framecrc
+        crc|-i YUV -pix_fmt +yuv420p -c:v rawvideo -bitexact -f framecrc
+        crc|-i YUV -pix_fmt +rgb24 -c:v rawvideo -bitexact -f framecrc
+        crc|-noauto_conversion_filters -i YUV -pix_fmt rgb24 -c:v rawvideo -bitexact -f framecrc
+        crc|-discard nokey -i fate:flv/streamloop.flv -c copy -bitexact -f framecrc
+        crc|-discard bidir -i fate:flv/streamloop.flv -c copy -bitexact -f framecrc
+        crc|-discard nonref -i fate:flv/streamloop.flv -c copy -bitexact -f framecrc
+        crc|-i fate:wavpack/special/cue_sheet.wv -t 2 -af volume=replaygain=track -bitexact -f framecrc
+        crc|-i fate:wavpack/special/cue_sheet.wv -t 2 -af volume=replaygain=album:replaygain_noclip=0:replaygain_preamp=2.5 -bitexact -f framecrc
+        crc|-i fate:wavpack/special/cue_sheet.wv -t 2 -af volume=replaygain=track:precision=fixed -bitexact -f framecrc
+        """);
+
+    [Theory]
+    [InlineData(1, 320)]
+    [InlineData(4, 101)]
+    [InlineData(3, 256)]
+    [InlineData(2, 2048)]
+    public void G722Trellis(int trellis, int frameSize) => Run($"wav|-i WAV -ar 16000 -ac 1 -c:a g722 -trellis {trellis} -frame_size {frameSize} -bitexact");
+
     /// <summary>Codec and container options take expressions, constants and SI postfixes.</summary>
     [Fact]
     public void OptionExpressions() => Run("""
