@@ -15,7 +15,7 @@ public class BitstreamFilterTests
         string[] args = ["-bitexact", "-i", Fate(f[0]), "-map", "0:" + f[1], "-c", "copy", "-bitexact", "-bsf", f[2], "-f", f[3], "-y", output];
         try
         {
-            FFmpeg(args);
+            Reference.FFmpeg(args);
             byte[] expected = File.ReadAllBytes(output);
             File.Delete(output);
             Assert.Equal(0, Tool.Program.Main(["-v", "quiet", .. args]));

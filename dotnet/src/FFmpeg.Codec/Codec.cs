@@ -264,8 +264,13 @@ public abstract class Encoder : IDisposable
     private readonly Queue<Packet> _ready = new();
     private readonly Stack<Packet> _free = new();
 
-    protected Encoder(CodecParameters par, Rational timeBase, CodecOptions options) =>
+    protected Encoder(CodecParameters par, Rational timeBase, CodecOptions options)
+    {
         (Par, TimeBase, Options) = (par.Clone(), timeBase, options);
+        if (par.CodecType != MediaType.Audio || par.BitsPerRawSample != 0) return;
+        int bits = Pcm.AudioUtil.ExactBitsPerSample(par.CodecId); // encode_preinit_audio
+        Par.BitsPerRawSample = bits != 0 ? bits : 8 * par.SampleFormat.BytesPerSample;
+    }
 
     /// <summary>Output stream parameters: the constructor must complete CodecId, ExtraData, FrameSize, BlockAlign, BitRate...</summary>
     public CodecParameters Par { get; }
