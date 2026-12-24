@@ -138,6 +138,7 @@ public sealed class LibMp3LameEncoder : Encoder
             default:
                 Bytes.Read(source[..(d.Length * 4)], d);
                 TensorPrimitives.Multiply(d, 32768f, d);
+                if (!float.IsFinite(TensorPrimitives.MaxMagnitude(d))) throw FFmpegException.InvalidData("libmp3lame: input contains NaN or infinity");
                 break;
         }
     }

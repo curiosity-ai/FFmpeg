@@ -2,6 +2,7 @@
 // 1999-2005 Takehiro Tominaga, 2000-2012 Robert Hegemann, 2001 Naoki Shibata, 2002-2005 Gabriel Bouvigne).
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Lame;
 
@@ -26,6 +27,9 @@ internal static class LameQuantization
     public static float Step(int gain) => s_step[gain + LowestStep];
     /// <summary>Step size^(-3/4).</summary>
     public static float InverseStep34(int gain) => s_step34[gain];
+
+    /// <summary>Samples so far above full scale that no gain can represent them; an assertion of the C code stops the program.</summary>
+    public static FFmpegException TooLoud() => FFmpegException.InvalidData("libmp3lame: samples are too far above full scale");
 
     private static float[] InitPow43()
     {

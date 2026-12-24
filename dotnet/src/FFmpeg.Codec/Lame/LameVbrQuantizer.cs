@@ -200,6 +200,7 @@ internal sealed class LameVbrQuantizer
             }
             else gain = (byte)(gain + step);
         }
+        if (ok == 255 && !(LameQuantization.InverseStep34(255) * xr34 <= LameBitCounter.MaxValue)) throw LameQuantization.TooLoud();
         return ok;
     }
 

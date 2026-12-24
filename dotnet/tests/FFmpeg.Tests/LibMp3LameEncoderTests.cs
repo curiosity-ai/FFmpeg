@@ -207,6 +207,43 @@ public class LibMp3LameEncoderTests
         finally { File.Delete(file); }
     }
 
+    /// <summary>Loud and very quiet floats; C stops with an assertion where the port reports an error.</summary>
+    [Theory]
+    [InlineData("10")]
+    [InlineData("100")]
+    [InlineData("0.00001")]
+    [InlineData("0.0000001")]
+    public void Volume(string volume)
+    {
+        NeedsPlain();
+        foreach (string o in (string[])["-b:a 128k", "-q:a 0", "-abr 1 -b:a 64k"]) Same(Wav("hits", 48000, 2), $"-af aformat=fltp,volume={volume}:precision=float -sample_fmt fltp {o}");
+    }
+
+    [Theory]
+    [InlineData(float.NaN, false)]
+    [InlineData(float.PositiveInfinity, true)]
+    [InlineData(1e9f, false)]
+    [InlineData(1e9f, true)]
+    public void ImpossibleSamples(float value, bool vbr)
+    {
+        var par = new CodecParameters { CodecType = MediaType.Audio, CodecId = CodecId.Mp3, SampleRate = 44100, SampleFormat = SampleFormat.FltP, ChannelLayout = ChannelLayout.Mono };
+        using var encoder = CodecRegistry.FindEncoder("libmp3lame")!.Create(par, new Rational(1, 44100), vbr ? new CodecOptions { ["q"] = "2" } : new CodecOptions { ["b"] = "128000" });
+        using var frame = new Frame();
+        frame.AllocAudio(SampleFormat.FltP, ChannelLayout.Mono, 1152, 44100);
+        var random = new Random(1);
+        Assert.Throws<FFmpegException>(() =>
+        {
+            for (int n = 0; n < 8; n++)
+            {
+                var samples = new float[1152];
+                foreach (ref float x in samples.AsSpan()) x = value * (random.Next(2) * 2 - 1);
+                Bytes.Write(samples, frame.AudioData(0));
+                frame.Pts = n * 1152;
+                encoder.Send(frame);
+            }
+        });
+    }
+
     [Theory]
     [InlineData("reservoir", "2")]
     [InlineData("b", "many")]

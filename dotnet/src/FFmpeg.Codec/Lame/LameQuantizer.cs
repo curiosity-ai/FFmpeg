@@ -131,6 +131,7 @@ internal sealed class LameQuantizer
                 {
                     AllowedNoise(g, ratios[gr * channels + ch], _xmin);
                     Search(g, ch, target[ch]);
+                    if (g.Side.Part23Length > target[ch]) throw LameQuantization.TooLoud();
                 }
                 Finish(gr, ch);
             }
