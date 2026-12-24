@@ -104,8 +104,6 @@ MODULES = {
     'Mscc': dict(src=['libavcodec/mscc.c'], patch={
         'if (ret != Z_OK || zstream->avail_in != 0)\n            goto inflate_error;': 'if (ret != Z_OK || zstream->avail_in != 0)\n            return AVERROR_UNKNOWN;', 'inflate_error:': '',
         'const uint8_t start = avpkt->data[2] ^ avpkt->data[0];': 'uint8_t start[1] = { avpkt->data[2] ^ avpkt->data[0] };', 'zstream->next_in  = &start;': 'zstream->next_in  = start;'}),
-    'Fraps': dict(src=['libavcodec/fraps.c'], patch={'static int decode_frame(': 'void row(void *y1, void *y2, void *cr, void *cb, const uint32_t *src, int n);\nstatic int decode_frame(',
-        'for (ptrdiff_t x = 0; x < avctx->width; x += 8) {\n                *luma1++ = *buf32++;\n                *luma1++ = *buf32++;\n                *luma2++ = *buf32++;\n                *luma2++ = *buf32++;\n                *cr++    = *buf32++;\n                *cb++    = *buf32++;\n            }': 'row(luma1, luma2, cr, cb, buf32, avctx->width / 8); buf32 += avctx->width / 8 * 6;'}),
     'Cyuv': dict(src=['libavcodec/cyuv.c']),
     'Aasc': dict(src=['libavcodec/aasc.c']),
     'Ulti': dict(src=['libavcodec/ulti.c']),

@@ -58,7 +58,6 @@ internal static partial class Registration
         CEncoder.Add(FlashSvEnc.ff_flashsv_encoder);
         CDecoder.Add(Flic.ff_flic_decoder);
         CDecoder.Add(Fmvc.ff_fmvc_decoder);
-        CDecoder.Add(Fraps.ff_fraps_decoder);
         CDecoder.Add(Frwu.ff_frwu_decoder);
         CDecoder.Add(G2Meet.ff_g2m_decoder);
         CDecoder.Add(Gem.ff_gem_decoder);
