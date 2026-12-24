@@ -61,6 +61,12 @@ public abstract partial class CLibFormat : CLib
         if (offset < 0) return EInval;
         if (s.W is not null) { s.W.Seek(offset); return offset; }
         if (!s.R.CanSeek && offset < pos) return -29;
+        // A short step beyond the end reads the rest of the file, finds the end and stays where it was.
+        if (offset > pos && s.R.Remaining(offset - pos) is var left && left < offset - pos && s.R.CanSeek && offset - pos - Math.Max(left, 0) <= 32768 && left <= 32768)
+        {
+            s.R.HitEnd();
+            return Eof;
+        }
         return s.R.Seek(offset);
     }
     public static long avio_skip(AVIOContext s, long offset) => avio_seek(s, offset, 1);

@@ -16,8 +16,23 @@ public class SharedFilterTests
     [Fact] public void Commands() => Run(CommandList, static l => Same(FilterTests.Stereo, l, PcmOut, !l.Contains("amix") && !l.Contains("anlmdn")));
     [Fact] public void Movie() => Run(MovieList, static l => Same("", l.Replace("@M", s_movie).Replace("@A", s_avi).Replace("@W", FilterTests.Mono32), "-f framecrc"));
 
-    /// <summary>The filter shows the names of the buffers of the tool, so it runs inside a lavfi input.</summary>
+    /// <summary>Alone in a lavfi input, and in graphs of the tool, where the names of the ends and the queues of splits show as well.</summary>
     [Fact] public void GraphMonitor() => Run(MonitorList, static l => Same("", l, "-f framecrc"));
+
+    /// <summary>
+    /// Here C does not repeat itself: its filter thread takes the next input frame before or after it asks the graph again, depending on whether the decoder
+    /// thread already has it. 16 runs gave up to 3 versions of later frames and 21 to 25 frames. The first two pictures are nearly always the same; one of ten runs has to agree with the port there.
+    /// </summary>
+    [Fact]
+    public void GraphMonitorEnds() => Run(MonitorEndsList, static l =>
+    {
+        static string First(byte[] d) => string.Join('\n', System.Text.Encoding.ASCII.GetString(d).Split('\n').Where(static x => x.StartsWith('#') || x.StartsWith("0, ")).TakeWhile(static x => !x.StartsWith("0,          2")));
+        const string o = "-c:a pcm_s16le -f framecrc";
+        string port = First(Port(FilterTests.Stereo, l, o)), c = "";
+        Assert.Contains("0,          1,          1,", port);
+        for (int run = 0; run < 10 && c != port; run++) c = First(C(FilterTests.Stereo, l, o, false));
+        Assert.Equal(c, port);
+    });
 
     /// <summary>C aborts when streamselect has several outputs (assertion in framesync.c); these must work.</summary>
     [Fact]
@@ -221,11 +236,47 @@ public class SharedFilterTests
         amovie=@A:sp=0.45
         """;
 
+    /// <summary>A monitor before a filter with several inputs once requested frames without end. Where the monitor
+    /// feeds the main input, 12 pictures (from the second on) have other queue counts than in C; there the timestamps and the first picture are compared.
+    /// C runs without SIMD, because its automatic scaling to YUV differs by 1 with it.</summary>
+    [Theory]
+    [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all[c];[c][b]overlay", false)]
+    [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all[c];[b][c]overlay", true)]
+    [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all,scale=320:240[c];[c][b]hstack", false)]
+    public async Task MonitorBeforeFrameSync(string graph, bool all)
+    {
+        string dll = typeof(FFmpeg.Tool.Transcoder).Assembly.Location;
+        string[] args = ["-v", "error", "-f", "lavfi", "-i", graph, "-map", "0", "-bitexact", "-f", "framecrc", "-"];
+        string c = System.Text.Encoding.ASCII.GetString(Reference.FFmpeg(["-cpuflags", "0", .. args]));
+        var psi = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true };
+        foreach (string a in (string[])[dll, .. args]) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        string port;
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+            try { port = await p.StandardOutput.ReadToEndAsync(limit.Token); }
+            catch (OperationCanceledException) { p.Kill(); Assert.Fail("no end after 60 s"); throw; }
+        static string[] Frames(string s) => [.. s.Split('\n').Where(static l => l.StartsWith("0,", StringComparison.Ordinal))];
+        static string[] Times(string[] f) => [.. f.Select(static l => l[..l.LastIndexOf(',')])];
+        string[] x = Frames(c), y = Frames(port);
+        Assert.NotEmpty(x);
+        Assert.Equal(Times(x), Times(y));
+        Assert.Equal(all ? x : x[..1], all ? y : y[..1]);
+    }
+
     internal const string MonitorList = """
         sine=d=1,agraphmonitor
         sine=d=1,agraphmonitor=s=320x240:o=0.5:m=compact
         sine=d=1,volume=0.5,agraphmonitor=m=nozero:f=all:r=10
         sine=d=1,volume=0.5,agraphmonitor=m=noeof+nodisabled:f=queue+frame_count_in+pts+time+timebase+format+size+rate+sample_count_in+disabled+eof:r=5
         testsrc=d=1:r=10,graphmonitor=f=all
+        sine=d=1,asplit=3[a][b][c];[a]volume=0.3[x];[b]agraphmonitor=f=all[out0];[c][x]amix[out1]
+        """;
+
+    internal const string MonitorEndsList = """
+        @[0:a]agraphmonitor=f=all
+        @[0:a]agraphmonitor=f=all,format=gray
+        @[0:a]asplit[a][b];[a]agraphmonitor=f=all[c];[b]anullsink;[c]null
+        @[0:a]asplit[a][b];[a]anull[x];[b]agraphmonitor=r=50[c];[x]anullsink;[c]null
+        @[0:a]asplit=3[a][b][d];[b]volume=0.5[x];[a]agraphmonitor=f=all[c];[d][x]amix,anullsink;[c]null
         """;
 }

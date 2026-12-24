@@ -21,6 +21,8 @@ internal static class W64Guids
 
 public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
 {
+    public override DemuxerFlags Flags => DemuxerFlags.GenericIndex;
+
     private static readonly (string, string)[] s_wavConv =
         [("description", "comment"), ("originator", "encoded_by"), ("origination_date", "date"), ("origination_time", "creation_time")];
 

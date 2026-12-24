@@ -10,7 +10,7 @@ internal sealed class HevcParser : Parser
     private readonly FrameCombiner _combiner = new();
     private readonly HevcParamSets _ps = new();
     private readonly HevcSei _sei = new();
-    private readonly HevcPacket _pkt = new();
+    private readonly HevcPacket _pkt = new() { HeadersOnly = true };
     private byte[] _extradata = [];
     private bool _parsedExtradata, _isNalff, _frameStartFound;
     private int _nalLengthSize, _pocTid0;

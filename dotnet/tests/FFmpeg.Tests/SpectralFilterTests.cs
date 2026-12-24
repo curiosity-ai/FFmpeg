@@ -184,6 +184,9 @@ public class SpectralFilterTests
         surround
         surround=7.1:angle=60:focus=0.4:smooth=0.3:lfe_mode=sub
         surround=6.1:angle=200:focus=-0.4:allx=2:win_size=2048:win_func=hamming
+        surround=5.1:win_size=1500
+        surround=7.1:win_size=1200:overlap=0.7
+        surround=5.0:win_size=8020:win_func=hamming
         surround=mono:lfe=0:overlap=0.75:level_in=2:fl_in=1.4:fc_out=1.3
         surround=7.0:overlap=1:win_func=blackman
         aformat=cl=2.1,surround=5.1:chl_in=2.1

@@ -518,7 +518,7 @@ internal sealed class InputStream : IDisposable
         if (_views.NeedsViews && !_decoder.HasViews) throw FFmpegException.NotSupported($"Multiview decoding requested, but decoder '{_decoderInfo!.Name}' does not support it");
         _targets.Add(f);
         _targetOutputs.Add(output);
-        f.Bound = true;
+        (f.Bound, f.Name) = (true, $"{File.Index}:{St.Index}");
         if (_isVideo)
         {
             f.ConstantRate = FrameRate is { Num: > 0, Den: > 0 };

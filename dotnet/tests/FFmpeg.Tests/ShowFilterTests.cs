@@ -107,6 +107,11 @@ public class ShowFilterTests
         @[0:a]showspectrumpic=s=128x130:orientation=horizontal:mode=separate:color=cividis
         @[0:a]showspectrumpic=s=128x512:color=terrain:gain=5:rotation=-0.4:limit=10
         @[0:a]showspectrumpic=s=5000x64:legend=0
+        @[0:a]aformat=fltp:cl=5.1,showspectrum=s=60x180:mode=separate
+        @[0:a]aformat=fltp:cl=5.1,showspectrum=s=60x300:mode=separate:scale=lin
+        @[0:a]showspectrum=s=60x135
+        @[0:a]showspectrum=s=60x210:scale=log
+        @[0:a]showspectrum=s=60x225:mode=separate:data=phase
         """;
 
     internal const string WaveletList = """

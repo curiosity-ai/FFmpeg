@@ -30,6 +30,8 @@ internal sealed class HevcPacket : IDisposable
     public HevcNal[] Nals = new HevcNal[16];
     public int Count;
     public byte[] Rbsp = [];
+    /// <summary>For parsers: no slice data is decoded, so the units need no long tail.</summary>
+    public bool HeadersOnly { get; init; }
 
     /// <summary>Reader positioned after the two byte NAL header.</summary>
     public H264Bits Payload(in HevcNal n) => new(Rbsp, n.Offset + 2, n.SizeBits - 16);
@@ -58,7 +60,7 @@ internal sealed class HevcPacket : IDisposable
     private void SetTail(ref HevcNal n)
     {
         n.Tail = BinaryPrimitives.ReadUInt64LittleEndian(Rbsp.AsSpan(n.End));
-        FillTail(Rbsp, n.End, n.Tail, 0);
+        if (!HeadersOnly) FillTail(Rbsp, n.End, n.Tail, 0);
     }
 
     /// <summary>Writes what C reads after <paramref name="end"/> if the first two byte fetch is at <paramref name="fetch"/> (even) or later.</summary>
@@ -68,7 +70,7 @@ internal sealed class HevcPacket : IDisposable
         fetch = Math.Max(fetch, (end + 1) & ~1);
         var tail = rbsp.AsSpan(fetch, end + Padding - fetch);
         if ((tail[0] | tail[1]) == 0) tail.Clear();
-        else for (int i = 2; i < tail.Length; i++) tail[i] = tail[i - 2];
+        else for (int n = 2; n < tail.Length; n *= 2) tail[..Math.Min(n, tail.Length - n)].CopyTo(tail[n..]);
     }
 
     /// <summary>ff_h2645_packet_split.</summary>
@@ -76,6 +78,7 @@ internal sealed class HevcPacket : IDisposable
     {
         Count = 0;
         if (buf.Length > 200 << 20) return false;
+        int padding = HeadersOnly ? 64 : Padding;
         int next = isNalff ? 0 : buf.Length, used = 0, pos = 0;
         // size of rbsp_buffer in C, which holds only the units with escapes, and the last such unit with the zeros that follow it there
         int rbspSize = 0, escapedNal = -1, escapedZeros = 0;
@@ -109,7 +112,7 @@ internal sealed class HevcPacket : IDisposable
                 extract = next - pos;
             }
 
-            Reserve(used, used + extract + 2 * Padding + 2);
+            Reserve(used, used + extract + 2 * padding + 2);
             int start = pos, consumed = H264Packet.ExtractRbsp(buf.Slice(pos, extract), Rbsp.AsSpan(used), out int size);
             // C decodes units without escapes in place; the offset here gets the parity of the address there
             bool escaped = size != consumed;
@@ -119,7 +122,7 @@ internal sealed class HevcPacket : IDisposable
                 used++;
             }
             pos += consumed;
-            var tail = Rbsp.AsSpan(used + size, Padding);
+            var tail = Rbsp.AsSpan(used + size, padding);
             tail[..8].Clear();
             if (!escaped) buf.Slice(start + size, Math.Min(8, buf.Length - start - size)).CopyTo(tail);
             else
@@ -145,7 +148,7 @@ internal sealed class HevcPacket : IDisposable
             var nal = new HevcNal { Type = hdr >> 9, LayerId = hdr >> 3 & 63, TemporalId = (hdr & 7) - 1, Offset = used, Size = size, SizeBits = bits, RawOffset = start, RawSize = consumed };
             // HEVC_MAX_NUH_LAYER_ID: reserved, to be ignored
             if (nal.LayerId == 63) continue;
-            used += size + Padding;
+            used += size + padding;
             if (Count == Nals.Length) Array.Resize(ref Nals, Count * 2);
             SetTail(ref nal);
             Nals[Count++] = nal;

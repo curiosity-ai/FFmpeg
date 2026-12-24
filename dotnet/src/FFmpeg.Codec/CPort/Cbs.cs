@@ -19,9 +19,12 @@ public sealed class CodedBitstreamUnit : ICStruct<CodedBitstreamUnit>
     public ulong data_size, data_bit_padding;
     public AVBufferRef data_ref;
     public object content, content_ref;
-    /// <summary>Where a slice header goes when the fragment is reset; nothing keeps the headers of H.264 and HEVC slices any longer.</summary>
+    /// <summary>Where the content goes when the fragment is reset, and the owner of the pool.</summary>
     internal Stack<object>? Pool;
-    public void Clear() => (type, data, data_size, data_bit_padding, data_ref, content, content_ref, Pool) = (0, default, 0, 0, null!, null!, null!, null);
+    internal CodedBitstreamContext? Owner;
+    /// <summary>data_ref was made for this unit.</summary>
+    internal bool OwnRef;
+    public void Clear() => (type, data, data_size, data_bit_padding, data_ref, content, content_ref, Pool, Owner, OwnRef) = (0, default, 0, 0, null!, null!, null!, null, null, false);
     public void CopyFrom(CodedBitstreamUnit o) => (type, data, data_size, data_bit_padding, data_ref, content, content_ref) = (o.type, o.data, o.data_size, o.data_bit_padding, o.data_ref, o.content, o.content_ref);
 }
 
@@ -80,8 +83,20 @@ public sealed class CodedBitstreamContext
     internal readonly GetBitContext Gb = new();
     internal readonly PutBitContext Pb = new(), Flush = new();
     internal PS32 Subs = PS32.New(8);
-    /// <summary>Slice headers of H.264 or HEVC that are free again.</summary>
-    internal readonly Stack<object> Slices = [];
+    /// <summary>Slices, and picture headers and adaptation parameter sets of VVC, that are free again.</summary>
+    internal readonly Stack<object> Slices = [], Headers = [], Aps = [];
+    /// <summary>The slice or header with the current VVC picture header, whose unit is gone.</summary>
+    internal (ICStruct Content, Stack<object> Pool)? Retained;
+
+    /// <summary>Where the content of a unit goes; null for contents that others keep (parameter sets).</summary>
+    internal Stack<object>? PoolFor(uint type) => codec.codec_id switch
+    {
+        (int)CodecId.H264 => type is 1 or 5 ? Slices : null,
+        (int)CodecId.Hevc => type < 32 ? Slices : null,
+        (int)CodecId.Vvc => type <= 10 ? Slices : type is 17 or 18 ? Aps : type == 19 ? Headers : null,
+        _ => null,
+    };
+    internal bool IsCurrentHeader(object content) => priv_data is Cbs.CodedBitstreamH266Context x && ReferenceEquals(x.ph_ref, content);
     public PU8 write_buffer;
 }
 
@@ -147,20 +162,38 @@ public abstract partial class CLibBsf
 
     public static void ff_cbs_fragment_reset(CodedBitstreamFragment f)
     {
+        CodedBitstreamContext? owner = null;
+        (ICStruct, Stack<object>)? retained = null;
         for (int i = 0; i < f.nb_units; i++)
         {
             var u = f.units[i];
             if (u.Pool is { } pool && u.content is ICStruct c && ReferenceEquals(u.content, u.content_ref))
             {
+                owner = u.Owner!;
+                if (owner.IsCurrentHeader(c))
+                {
+                    retained = (c, pool);
+                    u.Clear();
+                    continue;
+                }
+                if ((c switch { Cbs.H264RawSlice h => h.data_ref, Cbs.H265RawSlice h => h.data_ref, Cbs.H266RawSlice h => h.data_ref, _ => null }) is { Ref: null } r && !ReferenceEquals(r, u.data_ref)) AVBufferRef.Free(r);
                 c.Clear();
                 pool.Push(c);
             }
+            if (u.OwnRef && (u.content is null || u.Pool is not null)) AVBufferRef.Free(u.data_ref);
             u.Clear();
         }
+        if (owner?.Retained is { } old && !owner.IsCurrentHeader(old.Content))
+        {
+            old.Content.Clear();
+            old.Pool.Push(old.Content);
+            owner.Retained = null;
+        }
+        if (retained is not null) owner!.Retained = retained;
         f.nb_units = 0;
         Drop(ref f.data_ref);
         (f.data, f.data_size, f.data_bit_padding) = (default, 0, 0);
-        foreach (var b in f.Held) b.Release();
+        foreach (var b in f.Held) AVBufferRef.Release(b);
         f.Held.Clear();
         foreach (var b in f.Used) b.Users--;
         f.Used.Clear();
@@ -171,11 +204,7 @@ public abstract partial class CLibBsf
         f.units = default;
         f.nb_units_allocated = 0;
     }
-    private static void Drop(ref AVBufferRef r)
-    {
-        if (r?.Ref is { } b) { r.Ref = null; b.Release(); }
-        r = null!;
-    }
+    private static void Drop(ref AVBufferRef r) => AVBufferRef.Drop(ref r);
 
     private static int ReadContent(CodedBitstreamContext c, CodedBitstreamFragment f)
     {
@@ -203,13 +232,13 @@ public abstract partial class CLibBsf
 
     protected internal static int ReadData(CodedBitstreamContext c, CodedBitstreamFragment f, RefBuffer? buf, PU8 data, int size, int header)
     {
-        if (buf is not null && data.O + size + 64 <= data.A.Length) (f.data_ref, f.data) = (new() { Ref = buf.AddRef(), data = data, size = (ulong)size }, data);
+        if (buf is not null && data.O + size + 64 <= data.A.Length) (f.data_ref, f.data) = (AVBufferRef.Take(buf.AddRef(), data, (ulong)size), data);
         else
         {
-            var b = RefBuffer.Rent(size + 64);
+            var b = AVBufferRef.Rent(size + 64);
             if (size > 0) data.Bytes(size).CopyTo(b.Array);
             b.Array.AsSpan(size, 64).Clear();
-            (f.data_ref, f.data) = (new() { Ref = b, data = new(b.Array), size = (ulong)size }, new(b.Array));
+            (f.data_ref, f.data) = (AVBufferRef.Take(b, new(b.Array), (ulong)size), new(b.Array));
         }
         f.data_size = (ulong)size;
         int err = c.codec.split_fragment(c, f, header);
@@ -230,8 +259,8 @@ public abstract partial class CLibBsf
     public static AVBufferRef cbs_fragment_alloc(ulong size)
     {
         if (size > 1 << 30) throw FFmpegException.InvalidData("Coded fragment is too large");
-        var b = RefBuffer.Rent((int)size);
-        return new() { Ref = b, data = new(b.Array), size = size };
+        var b = AVBufferRef.Rent((int)size);
+        return AVBufferRef.Take(b, new(b.Array), size);
     }
 
     private static int WriteUnit(CodedBitstreamContext c, CodedBitstreamFragment f, CodedBitstreamUnit u)
@@ -252,11 +281,13 @@ public abstract partial class CLibBsf
         u.data_bit_padding = (ulong)(-bits & 7);
         flush_put_bits(pbc);
         int size = put_bytes_output(pbc);
-        var b = RefBuffer.Rent(size + 64);
+        var b = AVBufferRef.Rent(size + 64);
         f.Held.Add(b);
         c.write_buffer.Bytes(size).CopyTo(b.Array);
         b.Array.AsSpan(size, 64).Clear();
-        (u.data_ref, u.data, u.data_size) = (new() { data = new(b.Array), size = (ulong)size + 64 }, new(b.Array), (ulong)size);
+        if (u.OwnRef && u.Pool is not null) AVBufferRef.Free(u.data_ref);
+        (u.data_ref, u.data, u.data_size) = (AVBufferRef.Take(null, new(b.Array), (ulong)size + 64), new(b.Array), (ulong)size);
+        u.OwnRef = true;
         return 0;
     }
     public static int ff_cbs_write_fragment_data(CodedBitstreamContext c, CodedBitstreamFragment f)
@@ -271,7 +302,7 @@ public abstract partial class CLibBsf
             return err;
         }
         // units that were not decomposed still point into the old data
-        if (f.data_ref?.Ref is { } old) { f.Held.Add(old); f.data_ref.Ref = null; }
+        if (f.data_ref?.Ref is { } old) { f.Held.Add(old); f.data_ref.Ref = null; AVBufferRef.Free(f.data_ref); }
         f.data_ref = null!;
         f.data = default;
         return c.codec.assemble_fragment(c, f);
@@ -298,7 +329,7 @@ public abstract partial class CLibBsf
         }
         b.AddRef();
         Drop(ref pkt.buf);
-        (pkt.buf, pkt.data, pkt.size) = (new() { Ref = b, data = f.data_ref.data, size = f.data_ref.size }, f.data, (int)f.data_size);
+        (pkt.buf, pkt.data, pkt.size) = (AVBufferRef.Take(b, f.data_ref.data, f.data_ref.size), f.data, (int)f.data_size);
         return 0;
     }
 
@@ -428,7 +459,8 @@ public abstract partial class CLibBsf
     {
         Insert(f, f.nb_units);
         var u = f.units[f.nb_units - 1];
-        (u.type, u.data, u.data_size, u.data_ref) = (type, data, size, new() { data = data, size = size });
+        (u.type, u.data, u.data_size, u.data_ref) = (type, data, size, AVBufferRef.Take(null, data, size));
+        u.OwnRef = true;
         return 0;
     }
     public static void ff_cbs_delete_unit(CodedBitstreamFragment f, int position)
@@ -453,10 +485,10 @@ public abstract partial class CLibBsf
     public static int ff_cbs_alloc_unit_content(CodedBitstreamContext c, CodedBitstreamUnit u)
     {
         if (NewContent(c, u.type) is not { } n) return NoSys;
-        if (c.codec.codec_id == (int)CodecId.H264 && u.type is 1 or 5 || c.codec.codec_id == (int)CodecId.Hevc && u.type < 32)
+        if (c.PoolFor(u.type) is { } pool)
         {
-            u.Pool = c.Slices;
-            if (c.Slices.TryPop(out var old))
+            (u.Pool, u.Owner) = (pool, c);
+            if (pool.TryPop(out var old))
             {
                 u.content = u.content_ref = old;
                 return 0;

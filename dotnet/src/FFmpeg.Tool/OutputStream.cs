@@ -201,7 +201,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         else if (For("filter") is { } filter)
             throw FFmpegException.InvalidArgument($"Filtergraph '{filter}' was specified through the -vf/-af/-filter option for output stream {File.Index}:{St.Index}, which is fed from a complex filtergraph. -vf/-af/-filter and -filter_complex cannot be used together for the same stream.");
         else _runner = graph.Runner;
-        graph.Target = this;
+        (graph.Target, graph.Name) = (this, $"#{File.Index}:{St.Index}");
         (graph.TrimStart, graph.TrimDuration) = (File.StartTime, File.RecordingTime);
         graph.TsOffset = File.StartTime == FFConst.NoPts ? 0 : File.StartTime;
         graph.EncoderTimeBase = For("enc_time_base") ?? "";

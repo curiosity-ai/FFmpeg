@@ -52,7 +52,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
             {
                 v = Parse(table, o, s);
                 double n = o.Type is "RATIONAL" or "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
-                if (o.Type is not ("STRING" or "BINARY" or "COLOR") && (n < o.Min || n > o.Max)) throw new FFmpegException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+                if (o.Type is not ("STRING" or "BINARY" or "COLOR" or "IMAGE_SIZE") && (n < o.Min || n > o.Max)) throw new FFmpegException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
             }
             else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" or "COLOR" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
@@ -65,15 +65,12 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
         switch (o.Type)
         {
             case "STRING" or "BINARY" or "COLOR" or "CHLAYOUT": return new() { str = s };
-            case "VIDEO_RATE" or "RATIONAL":
+            case "IMAGE_SIZE": return new() { q = ParseUtils.VideoSize(s) is var (w, h) ? new(w, h) : default };
+            case "VIDEO_RATE": return new() { q = (AVRational)ParseUtils.VideoRate(s) };
+            case "RATIONAL":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
                 return new() { q = q.Length == 2 && int.TryParse(q[0], out int n) && int.TryParse(q[1], out int m) ? new(n, m) : (AVRational)Rational.FromDouble(double.Parse(s), 1001000) };
-            }
-            case "IMAGE_SIZE":
-            {
-                int x = s.IndexOf('x');
-                return x > 0 && int.TryParse(s.AsSpan(0, x), out int w) && int.TryParse(s.AsSpan(x + 1), out int h) ? new() { q = new(w, h) } : throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\" as image size");
             }
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
@@ -116,6 +113,49 @@ public sealed class AVBufferRef
     internal RefBuffer? Ref;
     /// <summary>Coded bitstream fragments that point into the buffer.</summary>
     internal int Users;
+
+    [ThreadStatic] private static Stack<AVBufferRef>? t_free;
+    [ThreadStatic] private static Stack<RefBuffer>? t_dead;
+    private const int Kept = 256;
+
+    /// <summary>A reference to a pooled buffer; the count of <paramref name="b"/> goes to it.</summary>
+    internal static AVBufferRef Take(RefBuffer? b, PU8 data, ulong size)
+    {
+        if (t_free is null || !t_free.TryPop(out var r)) r = new();
+        (r.Ref, r.data, r.size) = (b, data, size);
+        return r;
+    }
+
+    /// <summary>av_buffer_unref. As in C, every reference has one owner, so the object can be used again.</summary>
+    internal static void Drop(ref AVBufferRef r)
+    {
+        if (r is { Ref: { } b } x)
+        {
+            x.Ref = null;
+            Release(b);
+            Free(x);
+        }
+        r = null!;
+    }
+
+    /// <summary>Keeps an object that nothing refers to any more.</summary>
+    internal static void Free(AVBufferRef r)
+    {
+        (r.Ref, r.data, r.size, r.Users) = (null, default, 0, 0);
+        if ((t_free ??= new()).Count < Kept) t_free.Push(r);
+    }
+
+    internal static RefBuffer Rent(int size)
+    {
+        var dead = Spare();
+        return RefBuffer.Rent(size, ref dead);
+    }
+    internal static void Release(RefBuffer b)
+    {
+        if (b.ReleaseLast()) Keep(b);
+    }
+    internal static RefBuffer? Spare() => t_dead is not null && t_dead.TryPop(out var b) ? b : null;
+    internal static void Keep(RefBuffer b) { if ((t_dead ??= new()).Count < Kept) t_dead.Push(b); }
 }
 
 public sealed class AVFrame : ICStruct

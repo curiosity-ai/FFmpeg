@@ -35,6 +35,9 @@ public sealed class Link
     public long EofPts = FFConst.NoPts;
     /// <summary>The destination does not want more frames.</summary>
     public bool Closed;
+    /// <summary>Frames that wait for the destination, in graphs that show their queues (<see cref="FilterGraph.ShowsQueues"/>).</summary>
+    internal readonly Queue<Frame> Waiting = new();
+    internal bool EofTaken;
 
     public PixFmtDescriptor Desc => PixelFormats.Get(PixelFormat);
     internal int Format { get => Type == MediaType.Video ? (int)PixelFormat : (int)SampleFormat; set { if (Type == MediaType.Video) PixelFormat = (PixelFormat)value; else SampleFormat = (SampleFormat)value; } }
@@ -143,11 +146,53 @@ public abstract class Filter : IDisposable
         Enabled = Math.Abs(_enable.Eval(_enableVars)) >= 0.5;
     }
 
+    /// <summary>Has no queues of its own.</summary>
+    private bool Queues => this is not (ActivateFilter or BufferSink { Discards: false });
+
     internal void Receive(Link link, Frame f)
     {
         link.FramesIn++;
         link.SamplesIn += f.SampleCount;
-        if (this is not ActivateFilter) link.SetTime(f.Pts);
+        if (Graph.ShowsQueues && Queues)
+        {
+            link.Waiting.Enqueue(f);
+            Graph.SetReady(this, 300);
+            return;
+        }
+        Process(link, f);
+    }
+
+    /// <summary>The filter's ready field in C: the one with the highest value runs next.</summary>
+    internal int Priority;
+
+    /// <summary>filter_activate_default, only used in graphs that show their queues. Elsewhere frames run through these filters at once.</summary>
+    internal virtual void RunOnce()
+    {
+        Priority = 0;
+        bool done = Outputs.Length > 0 && AllOutputsDone;
+        foreach (var l in Inputs)
+        {
+            if (done) while (l!.Waiting.TryDequeue(out var old)) Graph.Recycle(old);
+            if (!l!.Waiting.TryDequeue(out var f)) continue;
+            Process(l, f);
+            Graph.SetReady(this, 300);
+            return;
+        }
+        if (done) return;
+        foreach (var l in Inputs)
+            if (l is { Eof: true, EofTaken: false })
+            {
+                l.EofTaken = true;
+                l.SetTime(l.EofPts);
+                OnEof(l.DstPad, l.EofPts);
+                Graph.SetReady(this, 200);
+                return;
+            }
+    }
+
+    private void Process(Link link, Frame f)
+    {
+        if (this is not ActivateFilter && !(Graph.ShowsQueues && this is BufferSink { Discards: false })) link.SetTime(f.Pts);
         if (link.DstPad == 0 && !UsesFrameSync) UpdateEnabled(link, f, link.FrameCount);
         if (NeedsTopDown && IsBottomUp(f)) Copy(f);
         if (NeedsWritable) MakeWritable(f);
@@ -158,6 +203,11 @@ public abstract class Filter : IDisposable
 
     internal void ReceiveEof(Link link, long pts)
     {
+        if (Graph.ShowsQueues && Queues)
+        {
+            Graph.SetReady(this, 200);
+            return;
+        }
         link.SetTime(pts);
         OnEof(link.DstPad, pts);
     }
@@ -291,6 +341,12 @@ public abstract class SourceFilter : Filter
 {
     private bool _busy;
 
+    internal sealed override void RunOnce()
+    {
+        Priority = 0;
+        if (!AllOutputsDone) Produce();
+    }
+
     /// <summary>Sends one frame or the end of the stream.</summary>
     protected abstract void Produce();
 
@@ -298,6 +354,12 @@ public abstract class SourceFilter : Filter
     protected internal sealed override bool Request()
     {
         if (_busy || AllOutputsDone) return false;
+        if (Graph.ShowsQueues)
+        {   // two branches that ask before it is its turn get one frame
+            Graph.SetReady(this, 100);
+            Graph.RunReady();
+            return true;
+        }
         _busy = true;
         try
         {

@@ -55,27 +55,35 @@ public sealed class FilterGraph : IDisposable
     }
 
     private bool _anyReady, _running;
+    /// <summary>The graph has a graphmonitor: filters run in the order of C, one at a time, with a queue at every link.</summary>
+    internal bool ShowsQueues;
+    /// <summary>In such graphs everything stops once the sink that was asked has a frame.</summary>
+    internal BufferSink? Wanted;
+
+    /// <summary>Several requests are made at once: nothing runs in between.</summary>
+    internal bool Holding;
 
     /// <summary>ff_filter_set_ready.</summary>
-    internal void SetReady(ActivateFilter f, int priority)
+    internal void SetReady(Filter f, int priority)
     {
-        f.Ready = Math.Max(f.Ready, priority);
+        f.Priority = Math.Max(f.Priority, priority);
         _anyReady = true;
     }
 
     /// <summary>ff_filter_graph_run_once, until no filter is ready.</summary>
     internal void RunReady()
     {
-        if (_running || !_anyReady) return;
+        if (_running || Holding || !_anyReady) return;
         _running = true;
         try
         {
             while (true)
             {
-                ActivateFilter? next = null;
-                foreach (var f in _filters) if (f is ActivateFilter a && a.Ready > (next?.Ready ?? 0)) next = a;
+                if (ShowsQueues && Wanted is { Available: true }) return;
+                Filter? next = null;
+                foreach (var f in _filters) if (f.Priority > (next?.Priority ?? 0)) next = f;
                 if (next is null) break;
-                next.Step();
+                next.RunOnce();
             }
             _anyReady = false;
         }
@@ -246,11 +254,11 @@ public sealed class FilterGraph : IDisposable
     }
 
     /// <summary>Adds a buffer source and connects it to an open input.</summary>
-    public BufferSource AddInput(BufferSource src, Filter dst, int pad)
+    public BufferSource AddInput(BufferSource src, Filter dst, int pad, string instance = "in")
     {
         src.Graph = this;
         src.Options = new("");
-        (src.Name, src.Instance) = ("buffer", "in");
+        (src.Name, src.Instance) = (src.OutputTypes[0] == MediaType.Audio ? "abuffer" : "buffer", instance);
         src.Outputs = new Link?[1];
         _filters.Add(src);
         Connect(src, 0, dst, pad);
@@ -258,10 +266,22 @@ public sealed class FilterGraph : IDisposable
         return src;
     }
 
-    /// <summary>Adds a sink and connects it to an output pad.</summary>
-    public BufferSink AddOutput(Filter src, int pad)
+    public int Count => _filters.Count;
+
+    /// <summary>Gives a filter another place in the list, which counts where the filters are shown.</summary>
+    public void MoveTo(Filter f, int index)
     {
-        var s = new BufferSink(src.OutputTypes[pad]) { Graph = this, Options = new(""), Name = "buffersink", Instance = "out" };
+        _filters.Remove(f);
+        _filters.Insert(index, f);
+    }
+
+    /// <summary>True when a filter shows the state of the graph.</summary>
+    public bool HasMonitor => _filters.Exists(static f => f is GraphMonitorFilter);
+
+    /// <summary>Adds a sink and connects it to an output pad.</summary>
+    public BufferSink AddOutput(Filter src, int pad, string instance = "out")
+    {
+        var s = new BufferSink(src.OutputTypes[pad]) { Graph = this, Options = new(""), Name = src.OutputTypes[pad] == MediaType.Audio ? "abuffersink" : "buffersink", Instance = instance };
         s.Inputs = new Link?[1];
         _filters.Add(s);
         Connect(src, pad, s, 0);
@@ -533,6 +553,7 @@ public sealed class FilterGraph : IDisposable
     {
         foreach (var f in _filters)
             if (Array.IndexOf(f.Inputs, null) >= 0 || Array.IndexOf(f.Outputs, null) >= 0) throw FFmpegException.InvalidArgument($"a pad of filter '{f.Instance}' is not connected to any source or destination");
+        ShowsQueues = HasMonitor;
         Negotiate();
         ReduceFormats();
         SwapAudio();

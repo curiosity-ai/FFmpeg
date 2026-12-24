@@ -82,13 +82,10 @@ public abstract class ActivateFilter : Filter
 
     protected override void OnEof(int pad, long pts) => Graph.SetReady(this, 200);
 
-    /// <summary>The filter's ready field in C: the one with the highest value runs next.</summary>
-    internal int Ready;
-
     /// <summary>ff_filter_activate.</summary>
-    internal void Step()
+    internal override void RunOnce()
     {
-        Ready = 0;
+        Priority = 0;
         if (AllOutputsDone) return;
         _again = false;
         Q(0);

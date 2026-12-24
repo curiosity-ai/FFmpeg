@@ -115,30 +115,34 @@ public abstract partial class CLibBsf : CLib
     public const int AVERROR_EOF = -541478725, EAGAIN = 11;
 
     // ---- packets ----
-    public new static AVPacket av_packet_alloc() => new() { Pooled = true };
+    [ThreadStatic] private static Stack<AVPacket>? t_packets;
+    public new static AVPacket av_packet_alloc() => t_packets is not null && t_packets.TryPop(out var p) ? p : new() { Pooled = true };
     public new static void av_packet_free(ref AVPacket p)
     {
-        if (p is not null) av_packet_unref(p);
+        if (p is not null)
+        {
+            av_packet_unref(p);
+            if (p is { Pooled: true, Spare: null } && (t_packets ??= new()).Count < 256) t_packets.Push(p);
+        }
         p = null!;
     }
     public new static void av_packet_unref(AVPacket p)
     {
-        if (p.buf?.Ref is { } b) { p.buf.Ref = null; b.Release(); }
-        p.buf = null!;
+        AVBufferRef.Drop(ref p.buf);
         CLib.av_packet_unref(p);
     }
     private static void Rent(AVPacket p, int size)
     {
-        var b = RefBuffer.Rent(size + 64);
-        (p.buf, p.data, p.size) = (new() { Ref = b, data = new(b.Array), size = (ulong)size + 64 }, new(b.Array), size);
+        var b = AVBufferRef.Rent(size + 64);
+        (p.buf, p.data, p.size) = (AVBufferRef.Take(b, new(b.Array), (ulong)size + 64), new(b.Array), size);
         b.Array.AsSpan(size, 64).Clear();
     }
     internal static void av_new_packet_copy(AVPacket p, PU8 data, int size)
     {
-        var old = p.buf?.Ref;
+        var old = p.buf;
         Rent(p, size);
         memcpy(p.data, data, size);
-        old?.Release();
+        AVBufferRef.Drop(ref old);
     }
     public new static int av_new_packet(AVPacket p, int size)
     {
@@ -156,10 +160,10 @@ public abstract partial class CLibBsf : CLib
         if (p.buf?.Ref is { IsWritable: true } b && p.data.O + size + 64 <= b.Length) p.size = size;
         else
         {
-            var (old, d, n) = (p.buf?.Ref, p.data, p.size);
+            var (old, d, n) = (p.buf!, p.data, p.size);
             Rent(p, size);
             if (n > 0) memcpy(p.data, d, n);
-            old?.Release();
+            AVBufferRef.Drop(ref old);
         }
         p.data.A.AsSpan(p.data.O + size, 64).Clear();
         return 0;
@@ -168,22 +172,22 @@ public abstract partial class CLibBsf : CLib
     public new static int av_packet_make_writable(AVPacket p)
     {
         if (p.data.IsNull || p.buf?.Ref is { IsWritable: true }) return 0;
-        var (old, d, n) = (p.buf?.Ref, p.data, p.size);
+        var (old, d, n) = (p.buf!, p.data, p.size);
         Rent(p, n);
         memcpy(p.data, d, n);
-        old?.Release();
+        AVBufferRef.Drop(ref old);
         return 0;
     }
     public new static int av_packet_ref(AVPacket d, AVPacket s)
     {
         (d.data, d.size) = (s.data, s.size);
-        d.buf = s.buf?.Ref is { } b ? new() { Ref = b.AddRef(), data = s.buf.data, size = s.buf.size } : null!;
+        d.buf = s.buf?.Ref is { } b ? AVBufferRef.Take(b.AddRef(), s.buf.data, s.buf.size) : null!;
         return av_packet_copy_props(d, s);
     }
     public static AVPacket av_packet_clone(AVPacket s) { var d = av_packet_alloc(); av_packet_ref(d, s); return d; }
     public new static void av_packet_move_ref(AVPacket d, AVPacket s)
     {
-        if (d.buf?.Ref is { } o) { d.buf.Ref = null; o.Release(); }
+        AVBufferRef.Drop(ref d.buf);
         (d.data, d.size, d.buf, d.flags, d.stream_index, d.pts, d.dts, d.duration, d.pos, d.time_base, d.Side) =
             (s.data, s.size, s.buf, s.flags, s.stream_index, s.pts, s.dts, s.duration, s.pos, s.time_base, s.Side);
         s.buf = null!;
@@ -312,12 +316,13 @@ public sealed class CBsf : IDisposable
         {
             var (a, o) = p.Storage;
             var b = p.TakeBuffer();
-            (i.data, i.size, i.buf) = (new(a, o), 0, new() { Ref = b, data = new(a), size = (ulong)b.Length });
+            (i.data, i.size, i.buf) = (new(a, o), 0, AVBufferRef.Take(b, new(a), (ulong)b.Length));
         }
         (i.size, i.pts, i.dts, i.duration, i.flags, i.pos, i.stream_index, i.time_base) = (p.Size, p.Pts, p.Dts, p.Duration, (int)p.Flags, p.Position, p.StreamIndex, p.TimeBase);
         i.Side = p.SideData is { Count: > 0 } s ? [.. s] : null;
         _c.HasInput = true;
         p.Unref();
+        if (p.NeedsSpare) p.GiveSpare(AVBufferRef.Spare());
     }
 
     /// <summary>av_bsf_receive_packet: false when more input is needed, or at the end.</summary>
@@ -339,7 +344,13 @@ public sealed class CBsf : IDisposable
             if (ret is -CLibBsf.EAGAIN or CLibBsf.AVERROR_EOF) return false;
             Check(ret);
             p.Unref();
-            if (o.buf?.Ref is { } b && o.data.A == b.Array && o.data.O + o.size + 64 <= b.Length) { p.Attach(b, o.data.O, o.size); o.buf.Ref = null; }
+            if (o.buf?.Ref is { } b && o.data.A == b.Array && o.data.O + o.size + 64 <= b.Length)
+            {
+                if (p.TakeSpare() is { } dead) AVBufferRef.Keep(dead);
+                p.Attach(b, o.data.O, o.size);
+                AVBufferRef.Free(o.buf);
+                o.buf = null!;
+            }
             else if (o.size > 0) o.data.Bytes(o.size).CopyTo(p.Alloc(o.size));
             else p.Alloc(0);
             (p.Pts, p.Dts, p.Duration, p.Flags, p.Position, p.StreamIndex, p.TimeBase) = (o.pts, o.dts, o.duration, (PacketFlags)o.flags, o.pos, o.stream_index, o.time_base);

@@ -124,6 +124,7 @@ internal sealed partial class Probe
         catch (FFmpegException e)
         {
             Log.Warn($"Could not open codec for input stream {st.Index}: {e.Message}");
+            if (e.Code is ErrorCode.InvalidArgument or ErrorCode.InvalidData) throw; // C exits; other codes mean that the port lacks something
             return null;
         }
     }
@@ -698,7 +699,7 @@ internal sealed partial class Probe
             case MediaType.Video:
                 _t.Int("width", p.Width);
                 _t.Int("height", p.Height);
-                if (known && p.CodecId != CodecId.Lcevc) // which has no decoder
+                if (known && CodecRegistry.FindDecoder(p.CodecId) is not null)
                 {
                     var (w, h) = dec is { CodedSize: { Width: > 0 } size } && (s.Frames > 0 || p.CodecId != CodecId.H264) ? size : (p.Width, p.Height);
                     if (s.Frames == 0 && p.CodecId is CodecId.Mpeg1video or CodecId.Mpeg2video && TagName(p.CodecTag) is not ("VCR2" or "BW10")) (w, h) = (0, 0); // not trusted before the first header

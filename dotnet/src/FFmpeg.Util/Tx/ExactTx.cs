@@ -1,6 +1,6 @@
 // Port of the C transforms of libavutil/tx_template.c for float and double (LGPL-2.1-or-later): split-radix FFT and RDFT.
 // All operations are done in the order of the C code, so the results are bit-identical to C without assembly, which
-// for double is always. Lengths that are no power of two use the faster transforms of this folder (float only).
+// for double is always. Lengths that are no power of two are in ExactMixed.cs.
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -13,20 +13,17 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
     private readonly int[] _map = [];
     private readonly T[] _re, _im;
     private readonly T[][] _cos = [];
-    private readonly Fft? _other;
-    private readonly float[] _data = [];
+    private readonly ExactMixed<T>? _mixed;
     public int Length { get; }
 
     public ExactFft(int length, bool inverse = false)
     {
         if (length < 1 || length > 1 << 24) throw FFmpegException.InvalidArgument($"invalid FFT length {length}");
         Length = length;
-        (_re, _im) = (new T[length + 1], new T[length + 1]);
+        (_re, _im) = BitOperations.IsPow2(length) ? (new T[length + 1], new T[length + 1]) : ([], []);
         if (!BitOperations.IsPow2(length))
         {
-            if (typeof(T) != typeof(float)) throw FFmpegException.NotSupported($"FFT length {length} with double precision");
-            _other = new(length, inverse);
-            _data = new float[2 * length];
+            _mixed = new(length, inverse);
             return;
         }
         _map = new int[length];
@@ -84,25 +81,18 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
         }
     }
 
-    private static void Copy(ReadOnlySpan<T> s, Span<float> d)
-    {
-        for (int i = 0; i < d.Length; i++) d[i] = float.CreateTruncating(s[i]);
-    }
-
     /// <summary>The result in split form, valid until the next call; both spans have room for one more value.</summary>
     internal void Split(ReadOnlySpan<T> src, out Span<T> re, out Span<T> im)
     {
         int n = Length;
+        if (_mixed is not null)
+        {
+            _mixed.Split(src, out re, out im);
+            return;
+        }
         re = _re.AsSpan(0, n);
         im = _im.AsSpan(0, n);
         src = src[..(2 * n)];
-        if (_other is not null)
-        {
-            Copy(src, _data);
-            _other.Transform(_data, _data);
-            for (int i = 0; i < n; i++) (re[i], im[i]) = (T.CreateTruncating(_data[2 * i]), T.CreateTruncating(_data[2 * i + 1]));
-            return;
-        }
         var map = _map.AsSpan(0, n);
         for (int i = 0; i < map.Length; i++)
         {
@@ -110,6 +100,19 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
             re[i] = src[m];
             im[i] = src[m + 1];
         }
+        Run(re, im);
+    }
+
+    /// <summary>The same with split input; the length must be a power of two.</summary>
+    internal void Split(ReadOnlySpan<T> srcRe, ReadOnlySpan<T> srcIm, out Span<T> re, out Span<T> im)
+    {
+        int n = Length;
+        re = _re.AsSpan(0, n);
+        im = _im.AsSpan(0, n);
+        srcRe = srcRe[..n];
+        srcIm = srcIm[..n];
+        var map = _map.AsSpan(0, n);
+        for (int i = 0; i < map.Length; i++) (re[i], im[i]) = (srcRe[map[i]], srcIm[map[i]]);
         Run(re, im);
     }
 

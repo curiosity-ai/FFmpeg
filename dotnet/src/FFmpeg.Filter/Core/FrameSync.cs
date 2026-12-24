@@ -108,8 +108,14 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
     {
         if (_busy) return false;
         bool any = false;
+        parent.Graph.Holding = parent.Graph.ShowsQueues;
         for (int i = 0; i < _in.Length; i++)
             if (_in[i] is { HaveNext: false, Finished: false, State: not State.Eof } x && x.Queue.Count == 0) any |= request(i);
+        if (parent.Graph.Holding)
+        {
+            parent.Graph.Holding = false;
+            parent.Graph.RunReady();
+        }
         Run();
         return any || _eof;
     }
@@ -157,10 +163,17 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
     /// <summary>consume_from_fifos; false while an input is still missing.</summary>
     private bool Consume()
     {
+        bool missing = false;
         for (int i = 0; i < _in.Length; i++)
         {
             var x = _in[i];
             if (x.HaveNext || x.State == State.Eof) continue;
+            if (parent.Graph.ShowsQueues && x.Queue.Count == 0 && !x.Finished)
+            {   // the frame arrives when it is the turn of the other filters
+                missing = true;
+                request(i);
+                continue;
+            }
             while (x.Queue.Count == 0 && !x.Finished) if (!request(i)) return false;
             if (x.Queue.TryDequeue(out var f))
             {
@@ -177,7 +190,7 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
             }
             x.HaveNext = true;
         }
-        return true;
+        return !missing;
     }
 
     /// <summary>ff_framesync_get_frame with get = 0: stays owned by the synchroniser.</summary>

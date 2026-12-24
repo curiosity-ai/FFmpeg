@@ -73,8 +73,8 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
 - [x] Audio filters, audio sources, audio visualisers and the shared f_* filters: all of the C build. Byte-identical, except
   - identical to C -cpuflags 0 only (port vs default C, SNR): superequalizer 130-135 dB, afftdn 141-144, afir 136-174, aiir/firequalizer >= 118,
     surround 67 (as C against itself), sinc phase=0/100 39/25 (C differs from itself too); showwaves/showspectrum/showcqt +-1 per pixel
-  - arnndn 128-147 dB; showspectrum of 5.1 float with mode=separate and an FFT that is no power of 2: +-1, also against scalar C. Open
-  - graphmonitor counts queues differently in graphs with splits; hue ignores run-time commands
+  - arnndn 128-147 dB (C with against without SIMD: 135-138)
+  - graphmonitor counts queues differently in some graphs with splits, and before overlay and hstack
   - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
   - Speed: at most 2.0x; slowest afir minp=1024 1.95, agraphmonitor 1.92, adecorrelate 1.83
 - [x] Video filters: 470 of 477 filters in total; missing are hwupload/hwdownload/hwmap (hardware) and the buffer endpoints. Byte-identical, except
@@ -83,7 +83,7 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
   - C varies between runs: greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
   - Missing: overlay with premultiplied alpha, drawbox box_source, uspp with codecs other than snow. In work
   - Not compared: fieldhint, fieldmatch/find_rect logs with matches, lut1d .cube/.csp, ccrepack with real captions, qp tables and motion vectors of
-    real decoders, ciescope xyz12le, framepack/addroi side data, cellauto from file. graphmonitor names the graph's ends differently
+    real decoders, ciescope xyz12le, framepack/addroi side data, cellauto from file
   - Speed: at most 2.0x; closest gainmap (luma) 1.99, atadenoise 1.93, displace mirror 1.90, bayer 1.89, bm3d 1.88, colorcorrect 1.86
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
@@ -143,11 +143,11 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
   - av1: C itself only decodes with hardware
 - [x] Containers: ASF, WTV, RealMedia, MXF, GXF, NUT, NSV, HLS, DASH, Smooth Streaming, HDS, segment, tee, fifo, concat, spdif, SWF, AVIF/HEIF, CENC and
   about 100 small ones, mostly translated from the C source by `tools/c2cs`
-  - Ported but never compared (no sample): ivr, mvr, msnwctcp, a64, uncodedframecrc, nist, pvf, sds, sdx, dhav, ifv, ser, vpk; HLS live reload
+  - Compared with synthesised files where no sample exists (SyntheticContainerTests, MoreContainerTests). Untested: vividas, HLS live reload, uncodedframecrc
   - Bitstream filters: 58 of 58. IAMF, -stream_group, HEIF/AVIF grids, LCEVC merging, cbcs/AV1/VP9 encryption, HLS SAMPLE-AES, HDR10+/Dolby Vision side
     data, MPEG-4 studio profile done
-  - Over the limit on a tiny input: raw VVC with -c copy 3.23x (13 ms against 4). Bitstream filters allocate per packet. In work
-  - extract_extradata passes length-prefixed packets through, C rejects them; missing: AVI GAB2 subtitles and DV type 1, Annex B VVC in FLV
+  - Stream copy: at most 1.09x over the container pairs measured. [ ] vvc_metadata allocates 23 KB per packet when every picture repeats the SPS
+  - [ ] An mpeg2video D-10-like command that C refuses ("stuffing too large") encodes in the port
   - Smooth Streaming with -b:a 0 equals C -cpuflags 0
 - [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
   - All image formats and small video encoders too. Checked with generated streams (SyntheticTests) where no sample exists

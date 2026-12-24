@@ -7,6 +7,8 @@ namespace FFmpeg.Format.Core;
 /// <summary>The rawvideo, bitpacked, v210 and v210x demuxers. Options: pixel_format, video_size, framerate, stride (a|b|c, rawvideo only).</summary>
 public sealed class RawVideoDemuxer(CodecId codec) : Demuxer
 {
+    public override DemuxerFlags Flags => DemuxerFlags.GenericIndex;
+
     private int _packetSize, _frameSize;
     private int[]? _stride;
     private int[] _raw = [];

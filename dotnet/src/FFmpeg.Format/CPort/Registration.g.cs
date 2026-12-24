@@ -210,7 +210,6 @@ internal static partial class Registration
         CMuxer.Add(Fmt_ac4enc.ff_ac4_muxer);
         CMuxer.Add(Fmt_amvenc.ff_amv_muxer);
         CMuxer.Add(Fmt_apngenc.ff_apng_muxer);
-        CDemuxer.Add(Fmt_apvdec.ff_apv_demuxer);
         CDemuxer.Add(Fmt_astcdec.ff_astc_demuxer);
         CMuxer.Add(Fmt_astcenc.ff_astc_muxer);
         CDemuxer.Add(Fmt_avr.ff_avr_demuxer);

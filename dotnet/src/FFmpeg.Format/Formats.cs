@@ -175,6 +175,7 @@ public abstract partial class Demuxer : IDisposable
     protected internal MediaStream NewStream()
     {
         var st = new MediaStream(Streams.Count);
+        st.State.Info = new();
         Streams.Add(st);
         return st;
     }
@@ -408,9 +409,9 @@ public static class FormatRegistry
             {
                 int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
                 undecided |= score == DemuxerInfo.Undecided;
-                if (d.ProbeFile is null && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
+                if (d.Name != "image2" && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null && d.ProbeFile is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
-                else if (score == bestScore) best = null; // ambiguous
+                else if (score == bestScore) best = null; // as in C, a tie finds nothing
             }
             if (best is not null && bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
             if (last) return null;

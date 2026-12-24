@@ -103,6 +103,8 @@ public abstract class SyncFilter : VideoFilter
 {
     protected FrameSync Sync = null!;
     protected override bool UsesFrameSync => true;
+    /// <summary>Frames that the synchroniser has not taken yet; in C they are still in the queue of the link.</summary>
+    internal Queue<Frame> Waiting(int pad) => Sync[pad].Queue;
 
     /// <summary>Declares n video inputs and creates the synchroniser.</summary>
     protected void SetInputs(int n)

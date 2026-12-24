@@ -199,6 +199,11 @@ public sealed class Packet : IDisposable
     /// <summary>The reference to the buffer goes to the caller. Size and properties stay until Unref.</summary>
     internal RefBuffer TakeBuffer() { var b = _buf!; _buf = null; return b; }
 
+    /// <summary>A released buffer object for the next Alloc, and the way back: filters whose packets change their owner pass them on.</summary>
+    internal bool NeedsSpare => _dead is null;
+    internal void GiveSpare(RefBuffer? dead) => _dead = dead;
+    internal RefBuffer? TakeSpare() { var d = _dead; _dead = null; return d; }
+
     private void ReleaseBuffer()
     {
         if (_buf is { } b && b.ReleaseLast()) _dead = b;

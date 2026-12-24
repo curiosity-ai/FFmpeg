@@ -28,7 +28,7 @@ public static class Transcoder
         var outputs = new List<OutputFile>();
         try
         {
-            foreach (var g in o.ComplexFilters) graphs.Add(new(g, false));
+            foreach (var g in o.ComplexFilters) graphs.Add(new(g, false) { Index = graphs.Count });
             foreach (var i in o.Inputs) inputs.Add(new(o, i, inputs.Count));
             graphs.AddRange(inputs.SelectMany(static i => i.GroupGraphs, static (_, g) => g.Graph));
             foreach (var g in graphs) if (!g.IsInternal) BindInputs(g, graphs, inputs);
@@ -135,6 +135,8 @@ public static class Transcoder
             if (FindOutput(graphs, g, i.Label) is { } source)
             {
                 source.Target = i;
+                source.Name = $"fg:{g.Index}:{g.Inputs.IndexOf(i)}";
+                i.Name = "(null)"; // C prints the missing name like this
                 source.Sync = source.Type == MediaType.Video ? new() { Method = VideoSync.PassThrough } : null;
                 source.EncoderTimeBase = "filter";
                 i.Bound = true;

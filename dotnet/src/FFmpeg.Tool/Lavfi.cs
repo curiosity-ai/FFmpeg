@@ -34,7 +34,7 @@ internal sealed class LavfiDemuxer : Demuxer
             if (label is not null && (!label.StartsWith("out") || label.Length > 3 && !int.TryParse(label.AsSpan(3), out index))) throw FFmpegException.InvalidArgument($"Invalid outpad name '{label}'");
             if ((uint)index >= n) throw FFmpegException.InvalidArgument($"Invalid index was specified in output '{label}', must be a non-negative value < {n}");
             if (_sinks[index] is not null) throw FFmpegException.InvalidArgument($"An output with stream index {index} was already specified");
-            var s = _sinks[index] = _graph.AddOutput(filter, pad);
+            var s = _sinks[index] = _graph.AddOutput(filter, pad, label ?? "out");
             if (s.InputTypes[0] == MediaType.Audio) s.Formats = [(int)SampleFormat.U8, (int)SampleFormat.S16, (int)SampleFormat.S32, (int)SampleFormat.Flt, (int)SampleFormat.Dbl];
         }
         _graph.Configure();
