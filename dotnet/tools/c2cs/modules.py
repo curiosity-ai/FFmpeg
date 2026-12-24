@@ -297,7 +297,6 @@ MODULES = {
     'Cpia': dict(src=['libavcodec/cpia.c']),
     'Fmvc': dict(src=['libavcodec/fmvc.c']),
     'Kgv1': dict(src=['libavcodec/kgv1dec.c']),
-    'Lscr': dict(src=['libavcodec/lscrdec.c', 'libavcodec/pngdsp.c'], base='ImgBase'),
     'Qpeg': dict(src=['libavcodec/qpeg.c']),
     'Rtv1': dict(src=['libavcodec/rtv1.c']),
     'Vmix': dict(src=['libavcodec/vmixdec.c'], patch={'#define CACHED_BITSTREAM_READER !ARCH_X86_32': '',

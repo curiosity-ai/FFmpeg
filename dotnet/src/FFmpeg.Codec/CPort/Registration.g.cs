@@ -79,7 +79,6 @@ internal static partial class Registration
         CEncoder.Add(LclEnc.ff_zlib_encoder);
         CDecoder.Add(Lead.ff_lead_decoder);
         CDecoder.Add(Loco.ff_loco_decoder);
-        CDecoder.Add(Lscr.ff_lscr_decoder);
         CDecoder.Add(M101.ff_m101_decoder);
         CDecoder.Add(MidiVid.ff_mvdv_decoder);
         CDecoder.Add(Mimic.ff_mimic_decoder);

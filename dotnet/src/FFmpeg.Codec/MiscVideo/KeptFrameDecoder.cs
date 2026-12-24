@@ -1,5 +1,6 @@
 // Port of ff_reget_buffer and ff_copy_palette of libavcodec/decode.c (LGPL-2.1-or-later).
 using FFmpeg.Codec.Images;
+using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.MiscVideo;
@@ -10,6 +11,7 @@ public abstract class KeptFrameDecoder(CodecParameters par, CodecOptions o) : De
     protected Frame Kept { get; } = new();
     /// <summary>256 entries in memory order of PAL8 (B, G, R, A).</summary>
     protected byte[] Palette { get; } = new byte[1024];
+    private PtsCorrection _timestamps = new();
 
     /// <summary>ff_reget_buffer: afterwards the kept picture may be written and has its old content.</summary>
     protected void Reget()
@@ -35,10 +37,28 @@ public abstract class KeptFrameDecoder(CodecParameters par, CodecOptions o) : De
         f.IsKey = key;
         f.PictureType = type;
         SetTiming(f, pkt);
+        Show(f, pkt);
+    }
+
+    /// <summary>Output with the timestamp that C guesses. Frames that will be dropped do not count for that.</summary>
+    private protected void Show(Frame f, Packet pkt)
+    {
+        if ((f.Flags & FrameFlags.Discard) != 0)
+        {
+            Recycle(f);
+            return;
+        }
+        f.BestEffortTimestamp = _timestamps.Guess(f.Pts, pkt.Dts);
         Output(f);
     }
 
-    protected override void ResetState() => Kept.Unref();
+    private protected void ResetTimestamps() => _timestamps = new();
+
+    protected override void ResetState()
+    {
+        ResetTimestamps();
+        Kept.Unref();
+    }
 
     protected override void Dispose(bool disposing)
     {

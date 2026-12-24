@@ -4,7 +4,6 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Images;
-using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.MiscVideo;
@@ -25,11 +24,11 @@ internal sealed class Escape124Decoder : KeptFrameDecoder
     private const int EntryBits = 34;
 
     private readonly Codebook[] _books = new Codebook[3];
-    private PtsCorrection _timestamps = new();
 
     public Escape124Decoder(CodecParameters par, CodecOptions o) : base(par, o) => Par.PixelFormat = PixelFormat.Rgb555le;
 
-    protected override void ResetState() => _timestamps = new();
+    /// <summary>C keeps the picture.</summary>
+    protected override void ResetState() => ResetTimestamps();
 
     protected override void Decode(Packet pkt)
     {
@@ -64,17 +63,6 @@ internal sealed class Escape124Decoder : KeptFrameDecoder
         f.Ref(Kept);
         f.PktDts = pkt.Dts;
         Show(f, pkt);
-    }
-
-    private void Show(Frame f, Packet pkt)
-    {
-        if ((f.Flags & FrameFlags.Discard) != 0)
-        {
-            Recycle(f);
-            return;
-        }
-        f.BestEffortTimestamp = _timestamps.Guess(f.Pts, pkt.Dts);
-        Output(f);
     }
 
     /// <summary>The header of a codebook and unpack_codebook: 4 bits that select one of two colours for the pixels, and the colours.</summary>

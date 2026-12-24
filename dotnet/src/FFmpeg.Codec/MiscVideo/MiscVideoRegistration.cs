@@ -8,6 +8,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("msrle", CodecId.Msrle, static (p, o) => new MsRleDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("escape124", CodecId.Escape124, static (p, o) => new Escape124Decoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("roqvideo", CodecId.Roq, static (p, o) => new RoqDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("lscr", CodecId.Lscr, static (p, o) => new LscrDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("msvideo1", CodecId.Msvideo1, static (p, o) => new MsVideo1Decoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("cljr", CodecId.Cljr, static (p, o) => new CljrDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("rscc", CodecId.Rscc, static (p, o) => new RsccDecoder(p, o)));
