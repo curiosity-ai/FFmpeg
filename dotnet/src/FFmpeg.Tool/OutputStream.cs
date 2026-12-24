@@ -403,11 +403,14 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
 
     // ----- stream copy -----
 
+    /// <summary>A stream copy without -tag.</summary>
+    public bool CopiesTag { get; private set; }
+
     /// <summary>streamcopy_init.</summary>
     private void SetUpCopy(InputStream ist)
     {
         var par = StreamSetup.CopyParameters(ist.Par);
-        if (_tag != 0) par.CodecTag = _tag;
+        if (_tag != 0) par.CodecTag = _tag; else CopiesTag = true;
         var fr = For("r") is { } r && Type == MediaType.Video ? ParseUtils.VideoRate(r) : ist.FrameRate;
         St.AvgFrameRate = fr.Num != 0 ? fr : ist.St.AvgFrameRate;
         if (St.TimeBase.Num <= 0 || St.TimeBase.Den <= 0) St.TimeBase = fr.Num != 0 ? fr.Invert() : Rational.Reduce(ist.St.TimeBase.Num, ist.St.TimeBase.Den);

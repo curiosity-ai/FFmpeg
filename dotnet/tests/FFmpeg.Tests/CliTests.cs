@@ -188,6 +188,10 @@ public class CliTests
         crc|-i MP4 -an -c:v ffv1 -level 77 -bitexact -f framecrc
         crc|-i MP4 -an -c:v ffv1 -level foo -f framecrc
         xyz|-i MP4 -an
+        avi|-i MP4 -an -c:v ffv1 -tag:v toolongtag
+        avi|-i MP4 -an -c:v ffv1 -tag:v H264
+        mp4|-i MP4 -an -c:v copy -tag:v abcd
+        crc|-i MP4 -an -vf movie=/nonexistent,null -f framecrc
         crc|-i MP4 -an -f framecrc -n
         crc|-i fate:av1/annexb.obu -bitexact -f framecrc
         crc|-i fate:av1/switch_frame.ivf -bitexact -f framecrc

@@ -79,14 +79,6 @@ internal sealed class ChildMuxer : IDisposable
 
     public void WriteHeader()
     {
-        if (Mux.TagTables is { } tables)
-            foreach (var st in Mux.Streams)
-            {
-                var par = st.Par;
-                if (par.CodecTag == 0 || RiffTags.IsValid(tables, par, FormatUtil.Strictness(Mux.Options) >= 0)) continue;
-                if (par.CodecId == CodecId.Rawvideo && (RiffTags.FindTag(tables, par.CodecId) ?? 0) is 0 or 0x20776172) par.CodecTag = 0;
-                else throw FFmpegException.InvalidData($"Tag 0x{par.CodecTag:x8} incompatible with output codec id '{(int)par.CodecId}'");
-            }
         MuxInit.Prepare(Mux);
         Mux.WriteHeader();
         _writer = new(Mux, 0, Filters);

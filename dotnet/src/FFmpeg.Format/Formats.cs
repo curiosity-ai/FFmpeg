@@ -257,12 +257,30 @@ public abstract class Muxer : IDisposable
             var par = st.Par;
             if (par.CodecType == MediaType.Audio && par.SampleRate <= 0) throw FFmpegException.InvalidArgument("sample rate not set");
             if (par.CodecType == MediaType.Audio && par.BlockAlign == 0) par.BlockAlign = par.ChannelLayout.Channels * Codec.Pcm.AudioUtil.BitsPerSample(par.CodecId) >> 3;
-            if (par.CodecType != MediaType.Video) continue;
+            if (par.CodecType != MediaType.Video)
+            {
+                CheckTag(par);
+                continue;
+            }
             if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw FFmpegException.InvalidArgument("dimensions not set");
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
             if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
                 throw FFmpegException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
+            CheckTag(par);
         }
+    }
+
+    /// <summary>What ffmpeg does to the codec tag of a stream copy: one that means something else here is dropped when there is another for the codec.</summary>
+    public void DropForeignTag(CodecParameters par)
+    {
+        if (TagTables is { } tables && Riff.RiffTags.GetId(tables, par.CodecTag) != par.CodecId && Riff.RiffTags.FindTag(tables, par.CodecId) is not null) par.CodecTag = 0;
+    }
+
+    private void CheckTag(CodecParameters par)
+    {
+        if (TagTables is not { } tables || par.CodecTag == 0 || Riff.RiffTags.IsValid(tables, par, FormatUtil.Strictness(Options) >= 0)) return;
+        if (par.CodecId == CodecId.Rawvideo && (Riff.RiffTags.FindTag(tables, par.CodecId) ?? 0) is 0 or 0x20776172) par.CodecTag = 0;
+        else throw FFmpegException.InvalidData($"Tag 0x{par.CodecTag:x8} incompatible with output codec id '{(int)par.CodecId}'");
     }
 
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>

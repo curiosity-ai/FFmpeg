@@ -46,6 +46,7 @@ public static class Program
     /// <summary>The exit status of ffmpeg for an error: the low byte of the negative AVERROR code. 0 when the exception is a bug.</summary>
     internal static int ExitCode(Exception e) => e switch
     {
+        FFmpegException { InnerException: (IOException or UnauthorizedAccessException) and var inner } => ExitCode(inner),
         FFmpegException f => f.Code switch
         {
             ErrorCode.InvalidData => 183, ErrorCode.NotSupported => 176, ErrorCode.InvalidArgument => 234, ErrorCode.IO => 251, ErrorCode.Bug => 190, ErrorCode.EndOfFile => 187,

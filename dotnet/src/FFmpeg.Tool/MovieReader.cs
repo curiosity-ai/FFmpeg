@@ -33,7 +33,7 @@ internal sealed class MovieReader : IMovieReader
             o[kv[..eq]] = kv[(eq + 1)..];
         }
         try { _file = FormatRegistry.Open(r.File, r.Format, o); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Error($"Failed to avformat_open_input '{r.File}'"); throw; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new FFmpegException(ErrorCode.IO, $"Failed to avformat_open_input '{r.File}'", e); }
         try
         {
             _seek = r.Seek;
