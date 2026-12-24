@@ -56,9 +56,6 @@ internal sealed partial class MpvContext
         _bidirMap = old._bidirMap;
         _source = old._source;
         _bidirPred = old._bidirPred;
-        _bidirVec = old._bidirVec;
-        _bidirBest = old._bidirBest;
-        _bidirSlot = old._bidirSlot;
     }
 
     private bool NoRndHpel => NoRounding;
@@ -1204,8 +1201,8 @@ internal sealed partial class MpvContext
         GetLimits(16 * mbx, 16 * mby, false);
         MeSkip = false;
         var pix = _src[0];
-        int sum = MpegEncode.MeCmp.PixSum(pix.B, pix.O, Line);
-        int varc = MpegEncode.MeCmp.PixNorm(pix.B, pix.O, Line) - (int)((uint)sum * (uint)sum >> 8) + 500;
+        var (sum, norm) = MpegEncode.MeCmp.SumNormPacked(_source);
+        int varc = norm - (int)((uint)sum * (uint)sum >> 8) + 500;
         MbMean[xy] = (byte)((sum + 128) >> 8);
         MbVar[xy] = (ushort)((varc + 128) >> 8);
         MbVarSumTemp += (varc + 128) >> 8;
@@ -1234,7 +1231,7 @@ internal sealed partial class MpvContext
             }
             dmin = EpzsSearch(out mx, out my, p, 0, 0, PMvTable, (1 << 16) >> shift, 0, 16);
         }
-        int vard = MpegEncode.MeCmp.Sse16(pix.B, pix.O, _ref[0].B, _ref[0].O + my * Line + mx, Line, 16);
+        int vard = MpegEncode.MeCmp.SsePacked(_source, _ref[0].B, _ref[0].O + my * Line + mx, Line);
         McMbVar[xy] = (ushort)((vard + 128) >> 8);
         McMbVarSumTemp += (vard + 128) >> 8;
         int l2 = (int)(Lambda2 >> 7);
@@ -1373,46 +1370,50 @@ internal sealed partial class MpvContext
     }
 
     /// <summary>
-    /// Two predictions for each direction, their rows without gaps. Most steps of the refinement change only one of
-    /// the vectors, so the prediction of the other one is still there; <see cref="_bidirBest"/> is the slot of the best vector so far.
+    /// One prediction for each direction, their rows without gaps, and the vectors they belong to (y &lt;&lt; 16 | x). Most steps of the
+    /// refinement change only one vector: then the other prediction is still there, and the new one is compared without storing it.
     /// </summary>
-    private byte[] _bidirPred = new byte[4 * 256];
-    private int[] _bidirVec = new int[4]; // y << 16 | x
-    private int[] _bidirBest = new int[2], _bidirSlot = new int[2];
+    private byte[] _bidirPred = new byte[2 * 256];
+    private int _bidirForw, _bidirBack, _bidirBestBack;
     private bool _bidirFast;
 
-    private void InitBidir()
+    private void InitBidir(int bx, int by)
     {
-        _bidirFast = MbCmp == Cmp.Sad && !M.QuarterSample;
-        if (!_bidirFast) return;
-        _bidirVec.AsSpan().Fill(int.MinValue);
-        _bidirBest.AsSpan().Clear();
+        _bidirFast = MeCmp.HasPacked && MbCmp == Cmp.Sad && !M.QuarterSample;
+        _bidirForw = _bidirBack = int.MinValue;
+        _bidirBestBack = VecKey(bx, by);
     }
 
-    /// <summary>The vectors of the last <see cref="CheckBidir"/> are the best ones.</summary>
-    private void KeepBidir() => (_bidirBest[0], _bidirBest[1]) = (_bidirSlot[0], _bidirSlot[1]);
-
-    /// <summary>The position of a prediction in <see cref="_bidirPred"/>, which is made if it is not there.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int BidirPrediction(int direction, int x, int y)
+    private static int VecKey(int x, int y) => y << 16 | (ushort)x;
+
+    /// <summary>SAD of the source and the average of both predictions.</summary>
+    private int BidirSad(int fx, int fy, int bx, int by)
     {
-        int slot = _bidirBest[direction] & 1, key = y << 16 | (ushort)x, i = 2 * direction;
-        var keys = _bidirVec;
-        if (keys[i + slot] != key)
+        int f = VecKey(fx, fy), b = VecKey(bx, by), pred = 0, x = bx, y = by, r = 6;
+        if (f != _bidirForw)
         {
-            slot ^= 1;
-            if (keys[i + slot] != key) MakeBidirPrediction(i + slot, x, y);
+            // one that differs from the best vector will hardly be used again
+            if (b != _bidirBack && b == _bidirBestBack)
+            {
+                HpelPred(256, 6, bx, by);
+                _bidirBack = b;
+            }
+            if (b == _bidirBack) (pred, x, y, r) = (256, fx, fy, 0);
+            else
+            {
+                HpelPred(0, 0, fx, fy);
+                _bidirForw = f;
+            }
         }
-        _bidirSlot[direction] = slot;
-        return 256 * (i + slot);
+        ref var p = ref _ref[r];
+        return MeCmp.SadPackedAvg(_source, _bidirPred, pred, p.B, p.O + (y >> 1) * _stride + (x >> 1), _stride, (y & 1) << 1 | x & 1);
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void MakeBidirPrediction(int slot, int x, int y)
+    private void HpelPred(int to, int refIndex, int x, int y)
     {
-        ref var r = ref _ref[6 * (slot >> 1)];
-        HpelDsp.Put16(_bidirPred.AsSpan(256 * slot, 256), 16, r.B.AsSpan(r.O + (y >> 1) * _stride + (x >> 1)), _stride, 16, (y & 1) << 1 | x & 1);
-        _bidirVec[slot] = y << 16 | (ushort)x;
+        ref var r = ref _ref[refIndex];
+        HpelDsp.Put16(_bidirPred.AsSpan(to, 256), 16, r.B.AsSpan(r.O + (y >> 1) * _stride + (x >> 1)), _stride, 16, (y & 1) << 1 | x & 1);
     }
 
     /// <summary>check_bidir_mv.</summary>
@@ -1423,7 +1424,7 @@ internal sealed partial class MpvContext
         {
             byte[] f = MvPenalty[FCode], b = MvPenalty[BCode];
             int cost = (f[MaxDmv + fx - pfx] + f[MaxDmv + fy - pfy] + b[MaxDmv + bx - pbx] + b[MaxDmv + by - pby]) * _mbPenalty;
-            return cost + MpegEncode.MeCmp.SadAvg256(_source, _bidirPred, BidirPrediction(0, fx, fy), BidirPrediction(1, bx, by));
+            return cost + BidirSad(fx, fy, bx, by);
         }
         ref var r0 = ref _ref[0];
         ref var r2 = ref _ref[6];
@@ -1471,9 +1472,8 @@ internal sealed partial class MpvContext
         var map = _bidirMap;
         Array.Clear(map);
         map[hashidx & 255] = 1;
-        InitBidir();
+        InitBidir(bx, by);
         int fbmin = CheckBidir(fx, fy, bx, by, pfx, pfy, pbx, pby);
-        KeepBidir();
         if (M.Opt.BidirRefine != 0)
         {
             ReadOnlySpan<byte> limits = [0, 8, 32, 64, 80];
@@ -1493,13 +1493,13 @@ internal sealed partial class MpvContext
                     map[hi] = 1;
                     int score = CheckBidir(fx + a, fy + b, bx + c, by + d, pfx, pfy, pbx, pby);
                     if (score >= fbmin) continue;
-                    KeepBidir();
                     hashidx += Hash(a, b, c, d);
                     fbmin = score;
                     fx += a;
                     fy += b;
                     bx += c;
                     by += d;
+                    _bidirBestBack = VecKey(bx, by);
                     end = false;
                 }
                 for (int i = 8; i < limit; i++)
@@ -1515,10 +1515,10 @@ internal sealed partial class MpvContext
                     map[hi] = 1;
                     int score = CheckBidir(nfx, nfy, nbx, nby, pfx, pfy, pbx, pby);
                     if (score >= fbmin) continue;
-                    KeepBidir();
                     hashidx += hash;
                     fbmin = score;
                     (fx, fy, bx, by) = (nfx, nfy, nbx, nby);
+                    _bidirBestBack = VecKey(bx, by);
                     end = false;
                     borderdist--;
                     if (borderdist <= 0)

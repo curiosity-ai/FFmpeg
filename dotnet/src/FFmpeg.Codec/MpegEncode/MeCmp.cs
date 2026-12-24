@@ -74,22 +74,6 @@ internal static class MeCmp
         return Sum(r);
     }
 
-    /// <summary>SAD of the 16x16 block a against the average of the ones at p and q of b; the rows follow each other without gaps.</summary>
-    public static int SadAvg256(byte[] a, byte[] b, int p, int q)
-    {
-        ReadOnlySpan<byte> s = a.AsSpan(0, 256), x = b.AsSpan(p, 256), y = b.AsSpan(q, 256);
-        if (Avx2.IsSupported)
-        {
-            var sum = Vector256<long>.Zero;
-            for (int i = 0; i <= s.Length - 32; i += 32)
-                sum += Avx2.SumAbsoluteDifferences(Vector256.Create(s.Slice(i, 32)), Avx2.Average(Vector256.Create(x.Slice(i, 32)), Vector256.Create(y.Slice(i, 32)))).AsInt64();
-            return Sum(sum);
-        }
-        var r = Vector128<long>.Zero;
-        for (int i = 0; i <= s.Length - 16; i += 16) r += Psad(L16(s, i), Avg(L16(x, i), L16(y, i)));
-        return Sum(r);
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<byte> L16x2(ReadOnlySpan<byte> s, int o, int stride) => Vector256.Create(L16(s, o), L16(s, o + stride));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -134,6 +118,80 @@ internal static class MeCmp
             }
         }
         return Sum(s);
+    }
+
+    /// <summary>SAD of a packed block and the average of the packed one at pred and of the one at b + dxy, interpolated exactly.</summary>
+    public static int SadPackedAvg(byte[] a, byte[] preds, int pred, byte[] b, int bo, int stride, int dxy)
+    {
+        ReadOnlySpan<byte> p = a.AsSpan(0, 256), r = preds.AsSpan(pred, 256), q = S(b, bo, stride, 16 + (dxy >> 1), 16 + (dxy & 1));
+        var s = Vector256<long>.Zero;
+        int o = 0;
+        switch (dxy)
+        {
+            case 0:
+                for (int i = 0; i <= p.Length - 32; i += 32, o += 2 * stride) s += Psad(p, i, Avx2.Average(Vector256.Create(r.Slice(i, 32)), L16x2(q, o, stride)));
+                break;
+            case 1:
+                for (int i = 0; i <= p.Length - 32; i += 32, o += 2 * stride)
+                    s += Psad(p, i, Avx2.Average(Vector256.Create(r.Slice(i, 32)), Avx2.Average(L16x2(q, o, stride), L16x2(q, o + 1, stride))));
+                break;
+            case 2:
+                for (int i = 0; i <= p.Length - 32; i += 32, o += 2 * stride)
+                    s += Psad(p, i, Avx2.Average(Vector256.Create(r.Slice(i, 32)), Avx2.Average(L16x2(q, o, stride), L16x2(q, o + stride, stride))));
+                break;
+            default:
+                // see HpelDsp.Mc16
+                Vector256<byte> u = L16x2(q, 0, stride), v = L16x2(q, 1, stride), avg = Avx2.Average(u, v), xor = u ^ v;
+                for (int i = 0; i <= p.Length - 32; i += 32)
+                {
+                    o += 2 * stride;
+                    if (i < p.Length - 32) (u, v) = (L16x2(q, o, stride), L16x2(q, o + 1, stride));
+                    else (u, v) = (L16(q, o).ToVector256(), L16(q, o + 1).ToVector256());
+                    Vector256<byte> avg2 = Avx2.Average(u, v), xor2 = u ^ v;
+                    Vector256<byte> below = Avx2.Permute2x128(avg, avg2, 0x21), xorBelow = Avx2.Permute2x128(xor, xor2, 0x21);
+                    var x = Avx2.Average(avg, below) - ((xor | xorBelow) & (avg ^ below) & Vector256<byte>.One);
+                    s += Psad(p, i, Avx2.Average(Vector256.Create(r.Slice(i, 32)), x));
+                    (avg, xor) = (avg2, xor2);
+                }
+                break;
+        }
+        return Sum(s);
+    }
+
+    /// <summary>pix_sum16 and pix_norm1 of a packed block.</summary>
+    public static (int Sum, int Norm) SumNormPacked(byte[] a)
+    {
+        ReadOnlySpan<byte> p = a.AsSpan(0, 256);
+        if (!Avx2.IsSupported) return (PixSum(a, 0, 16), PixNorm(a, 0, 16));
+        var sum = Vector256<long>.Zero;
+        var norm = Vector256<int>.Zero;
+        for (int i = 0; i <= p.Length - 32; i += 32)
+        {
+            var v = Vector256.Create(p.Slice(i, 32));
+            sum += Avx2.SumAbsoluteDifferences(v, Vector256<byte>.Zero).AsInt64();
+            norm += Squares(v);
+        }
+        return (Sum(sum), Vector256.Sum(norm));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Squares(Vector256<byte> v) =>
+        Madd(Avx2.UnpackLow(v, Vector256<byte>.Zero).AsInt16()) + Madd(Avx2.UnpackHigh(v, Vector256<byte>.Zero).AsInt16());
+
+    /// <summary>sse16 of a packed block.</summary>
+    public static int SsePacked(byte[] a, byte[] b, int bo, int stride)
+    {
+        ReadOnlySpan<byte> p = a.AsSpan(0, 256), q = S(b, bo, stride, 16, 16);
+        var s = Vector256<int>.Zero;
+        if (Avx2.IsSupported)
+            for (int i = 0, o = 0; i <= p.Length - 32; i += 32, o += 2 * stride)
+            {
+                Vector256<byte> x = Vector256.Create(p.Slice(i, 32)), y = L16x2(q, o, stride);
+                s += Squares(Avx2.SubtractSaturate(x, y) | Avx2.SubtractSaturate(y, x));
+            }
+        else
+            for (int i = 0, o = 0; i < p.Length; i += 16, o += stride) s += Madd((W16(L16(p, i)) - W16(L16(q, o))).AsInt16());
+        return Vector256.Sum(s);
     }
 
     /// <summary>pix_abs[0][dxy]: b is at the half-pel position dxy.</summary>
