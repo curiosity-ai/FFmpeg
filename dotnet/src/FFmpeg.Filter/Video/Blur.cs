@@ -245,7 +245,7 @@ public sealed class GBlurFilter : Filter
         Yuvj411p, Yuv411p, Yuv410p, Yuv420p9le, Yuv422p9le, Yuv444p9le, Yuv420p10le, Yuv422p10le, Yuv444p10le, Yuv420p12le, Yuv422p12le, Yuv444p12le, Yuv440p12le,
         Yuv420p14le, Yuv422p14le, Yuv444p14le, Yuv420p16le, Yuv422p16le, Yuv444p16le, Yuva420p9le, Yuva422p9le, Yuva444p9le, Yuva420p10le, Yuva422p10le, Yuva444p10le,
         Yuva422p12le, Yuva444p12le, Yuva420p16le, Yuva422p16le, Yuva444p16le, Gbrp, Gbrp9le, Gbrp10le, Gbrp12le, Gbrp14le, Gbrp16le, Gbrap, Gbrap10le, Gbrap12le, Gbrap16le,
-        Gray, Gray9le, Gray10le, Gray12le, Gray14le, Gray16le));
+        Gray, Gray9le, Gray10le, Gray12le, Gray14le, Gray16le, Gbrpf32le, Gbrapf32le, Grayf32le));
 
     protected internal override void Init()
     {
@@ -274,22 +274,48 @@ public sealed class GBlurFilter : Filter
         var (post, bound, nu) = Params(_sigma, _steps);
         var (postV, boundV, nuV) = Params(_sigmaV, _steps);
         var d = In.Desc;
-        int depth = d.Comp[0].Depth;
+        int depth = d.Comp[0].Depth, size = depth > 16 ? 4 : depth > 8 ? 2 : 1;
         for (int p = 0; p < f.PlaneCount; p++)
         {
             if ((_planes >> p & 1) == 0) continue;
             bool chroma = p is 1 or 2;
             int w = chroma ? MathUtil.CeilRShift(f.Width, d.Log2ChromaW) : f.Width, h = chroma ? MathUtil.CeilRShift(f.Height, d.Log2ChromaH) : f.Height, stride = (w + 7) & ~7;
             var buf = _buffer.AsSpan(0, stride * h);
-            for (int y = 0; y < h; y++) Load(f.Row(p, y, depth > 8 ? 2 * w : w), buf.Slice(y * stride, stride), depth > 8);
+            for (int y = 0; y < h; y++)
+                if (size == 4) LoadFloat(f.Row(p, y, 4 * w), buf.Slice(y * stride, stride));
+                else Load(f.Row(p, y, size * w), buf.Slice(y * stride, stride), size == 2);
             int done = 0;
             if (Vector256.IsHardwareAccelerated) for (; done <= h - 8; done += 8) Horizontal8(buf.Slice(done * stride, 8 * stride), w, stride, nu, bound);
             for (; done < h; done++) Horizontal(buf.Slice(done * stride, w), nu, bound);
             Vertical(buf, stride, h, nuV, boundV);
             float scale = post * postV, max = (1 << depth) - 1;
-            for (int y = 0; y < h; y++) Store(buf.Slice(y * stride, stride), f.Row(p, y, depth > 8 ? 2 * w : w), depth > 8, scale, max);
+            for (int y = 0; y < h; y++)
+                if (size == 4) StoreFloat(buf.Slice(y * stride, stride), f.Row(p, y, 4 * w), scale);
+                else Store(buf.Slice(y * stride, stride), f.Row(p, y, size * w), size == 2, scale, max);
         }
         Send(0, f);
+    }
+
+    private static void LoadFloat(ReadOnlySpan<byte> s, Span<float> d)
+    {
+        int x = 0, n = s.Length / 4;
+        for (; x <= n - 8; x += 8) Vector256.Create(s.Slice(4 * x, 32)).AsSingle().CopyTo(d[x..]);
+        for (; x < n; x++) d[x] = BinaryPrimitives.ReadSingleLittleEndian(s[(4 * x)..]);
+        d[n..].Clear();
+    }
+
+    /// <summary>Scales and limits to the finite range; NaN becomes the lower limit like with maxps in C.</summary>
+    private static void StoreFloat(ReadOnlySpan<float> s, Span<byte> d, float scale)
+    {
+        int x = 0, n = d.Length / 4;
+        var (vs, min, max) = (Vector256.Create(scale), Vector256.Create(float.MinValue), Vector256.Create(float.MaxValue));
+        for (; x <= n - 8; x += 8) Vector256.MinNative(Vector256.MaxNative(Vector256.Create(s.Slice(x, 8)) * vs, min), max).AsByte().CopyTo(d[(4 * x)..]);
+        for (; x < n; x++)
+        {
+            float v = s[x] * scale;
+            v = v > float.MinValue ? v : float.MinValue;
+            BinaryPrimitives.WriteSingleLittleEndian(d[(4 * x)..], v < float.MaxValue ? v : float.MaxValue);
+        }
     }
 
     private static void Load(ReadOnlySpan<byte> s, Span<float> d, bool wide)

@@ -1,4 +1,5 @@
 // Port of the haldclut and lut1d filters of libavfilter/vf_lut3d.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
@@ -10,7 +11,7 @@ public sealed class HaldClutFilter : SyncFilter
     private bool _loaded;
 
     protected internal override void Init() => SetInputs(2);
-    protected internal override void QueryFormats() => SetFormats(Options.Spec!.PixelFormats!.WithoutFloat());
+    protected internal override void QueryFormats() => SetFormats(Options.Spec!.PixelFormats!);
 
     protected internal override void ConfigureInput(Link l)
     {
@@ -37,7 +38,8 @@ public sealed class HaldClutFilter : SyncFilter
             if (!_loaded || Options.I("clut") == 1)
             {
                 var d = Inputs[1]!.Desc;
-                if (d.Comp[0].Depth > 8) Load<U16>(clut, d);
+                if (d.Comp[0].Depth > 16) LoadFloat(clut, d);
+                else if (d.Comp[0].Depth > 8) Load<U16>(clut, d);
                 else Load<U8>(clut, d);
                 _loaded = true;
             }
@@ -46,6 +48,18 @@ public sealed class HaldClutFilter : SyncFilter
             _run.Apply(f, In.Desc);
         }
         Send(0, f);
+    }
+
+    private void LoadFloat(Frame f, PixFmtDescriptor d)
+    {
+        int n = _run.Lut.Size, w = Math.Min(f.Width, f.Height);
+        for (int y = 0, i = 0; y < w; y++)
+        {
+            ReadOnlySpan<byte> r = f.Row(d.Comp[0].Plane, y, 4 * w), g = f.Row(d.Comp[1].Plane, y, 4 * w), b = f.Row(d.Comp[2].Plane, y, 4 * w);
+            for (int x = 0; x < 4 * w; x += 4, i++)
+                _run.Lut.Values[(i % n * n + i / n % n) * n + i / (n * n)] =
+                    Vector128.Create(BinaryPrimitives.ReadSingleLittleEndian(r[x..]), BinaryPrimitives.ReadSingleLittleEndian(g[x..]), BinaryPrimitives.ReadSingleLittleEndian(b[x..]), 0);
+        }
     }
 
     private void Load<T>(Frame f, PixFmtDescriptor d) where T : struct, IPix

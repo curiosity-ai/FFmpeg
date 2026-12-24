@@ -335,10 +335,3 @@ internal static class Pix
         for (int i = 0; i + 1 < row.Length; i += 2) BinaryPrimitives.WriteUInt16LittleEndian(row[i..], (ushort)v);
     }
 }
-
-/// <summary>Loops over the samples of a frame for filters that are specialised by sample size.</summary>
-internal static class FormatExtensions
-{
-    /// <summary>The port has no conversions to or from float formats yet, and filters without a float version leave them out.</summary>
-    public static int[] WithoutFloat(this int[] f) => Array.FindAll(f, static i => !PixelFormats.Get((PixelFormat)i).Has(PixFmtFlags.Float));
-}
