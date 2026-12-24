@@ -741,7 +741,9 @@ public sealed class ShowPaletteFilter : VideoFilter
         for (int y = 0; y < o.Height; y++)
         {
             var d = o.Row(0, y, 4 * o.Width);
-            for (int x = 0; x < o.Width; x++) pal.Slice(4 * (y / size * 16 + x / size), 4).CopyTo(d[(4 * x)..]);
+            if (y % size != 0) o.Row(0, y - 1, d.Length).CopyTo(d);
+            else for (int i = 0; i < 16; i++, d = d[(4 * size)..])
+                for (int x = 0; x < size; x++) pal.Slice(4 * (y / size * 16 + i), 4).CopyTo(d[(4 * x)..]);
         }
         Graph.Recycle(f);
         Send(0, o);

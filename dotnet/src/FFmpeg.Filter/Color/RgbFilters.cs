@@ -510,8 +510,11 @@ public sealed class SelectiveColorFilter : VideoFilter
     protected override void OnFrame(int pad, Frame f)
     {
         MakeWritable(f);
-        if (Depth > 8) Process<U16>(f);
-        else Process<U8>(f);
+        if (_ranges.Length > 0)
+        {
+            if (Depth > 8) Process<U16>(f);
+            else Process<U8>(f);
+        }
         Send(0, f);
     }
 

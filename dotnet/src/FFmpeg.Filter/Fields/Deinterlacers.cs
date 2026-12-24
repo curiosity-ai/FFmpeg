@@ -894,7 +894,37 @@ public sealed class PullupFilter : VideoFilter
         int w = PlaneW(_mp), a = pa * w + _offset, b = pb * w + _offset, s = 2 * w, i = 0;
         ReadOnlySpan<byte> pA = fa.Buffer.Planes![_mp], pB = fb.Buffer.Planes![_mp];
         for (int y = 0; y < _metricH; y++, a += 8 * w, b += 8 * w)
-            for (int x = 0; x < _metricW; x++)
+        {
+            int x = 0;
+            if (Avx2.IsSupported && kind == 1)
+                for (; x <= _metricW - 2; x += 2, i += 2)
+                {
+                    int ao = a + 8 * x, bo = b + 8 * x;
+                    var sum = Vector256<short>.Zero;
+                    Vector256<short> ra = W(pA, ao), above = W(pB, bo - s);
+                    for (int j = 0; j < 4; j++)
+                    {
+                        Vector256<short> rb = W(pB, bo + j * s), below = W(pA, ao + (j + 1) * s);
+                        sum += Vector256.Abs((ra << 1) - above - rb) + Vector256.Abs((rb << 1) - ra - below);
+                        (ra, above) = (below, rb);
+                    }
+                    (dest[i], dest[i + 1]) = (Vector128.Sum(sum.GetLower()), Vector128.Sum(sum.GetUpper()));
+                }
+            else if (Avx2.IsSupported && kind != 1)
+                for (; x <= _metricW - 4; x += 4, i += 4)
+                {
+                    int ao = a + 8 * x, bo = b + 8 * x;
+                    var sum = Vector256<ushort>.Zero;
+                    if (kind == 0) for (int j = 0; j < 4; j++) sum += Avx2.SumAbsoluteDifferences(Vector256.Create(pA.Slice(ao + j * s, 32)), Vector256.Create(pB.Slice(bo + j * s, 32)));
+                    else
+                    {
+                        for (int j = 0; j < 3; j++) sum += Avx2.SumAbsoluteDifferences(Vector256.Create(pA.Slice(ao + j * s, 32)), Vector256.Create(pA.Slice(ao + (j + 1) * s, 32)));
+                        sum <<= 2;
+                    }
+                    var q = sum.AsInt32();
+                    (dest[i], dest[i + 1], dest[i + 2], dest[i + 3]) = (q[0], q[2], q[4], q[6]);
+                }
+            for (; x < _metricW; x++)
             {
                 int ao = a + 8 * x, bo = b + 8 * x, v = 0;
                 if (kind == 0) for (int j = 0; j < 4; j++) v += AbsSum(R(pA, ao + j * s) - R(pB, bo + j * s));
@@ -911,7 +941,10 @@ public sealed class PullupFilter : VideoFilter
                 }
                 dest[i++] = v;
             }
+        }
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<short> W(ReadOnlySpan<byte> s, int i) => Avx2.ConvertToVector256Int16(Vector128.Create(s.Slice(i, 16)));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector128<short> R(ReadOnlySpan<byte> s, int i) => Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s[i..])).AsByte()).AsInt16();
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static int AbsSum(Vector128<short> v) => Vector128.Sum(Vector128.Abs(v));
