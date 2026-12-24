@@ -457,7 +457,8 @@ internal sealed class HevcDecoder : Decoder
         var f = _cur!.F;
         f.IsKey = irap;
         _sei.Common.Attach(f, irap && _noRaslOutput);
-        if (_sei.Common.TakeGrain() is { } grain) StartGrain(_cur, sps, grain);
+        var grain = _sei.Common.TakeGrain();
+        if (grain is not null || _sei.Common.HasAomGrain) StartGrain(_cur, sps, grain);
         f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
         ref readonly var layer = ref sps.TemporalLayer[sps.MaxSubLayers - 1];
         OutputFrames(_activeDecode, _activeOutput, layer.NumReorderPics, layer.MaxDecPicBuffering, false);
@@ -475,15 +476,19 @@ internal sealed class HevcDecoder : Decoder
     }
 
     /// <summary>The film grain part of hevc_frame_start and ff_h2645_sei_to_frame.</summary>
-    private void StartGrain(HevcFrame r, HevcSps sps, FilmGrain grain)
+    private void StartGrain(HevcFrame r, HevcSps sps, FilmGrain? grain)
     {
         var f = r.F;
         var source = new GrainSource(sps.BitDepth, sps.BitDepthChroma, sps.VideoSignalTypePresent ? sps.FullRange ? 2 : 1 : 0);
         if (sps.ColourDescriptionPresent) source = source with { Primaries = sps.ColourPrimaries, Transfer = sps.Transfer, Matrix = sps.Matrix };
-        if (ExportFilmGrain) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
-        else if (grain.Supports(f.PixelFormat) && grain.Matches(f, source))
+        if (ExportFilmGrain)
         {
-            r.Grain = grain;
+            if (grain is not null) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
+            _sei.Common.AttachAomGrain(f);
+        }
+        else if (GrainModel.Select(f, grain, source, _sei.Common.AomGrain) is { } model)
+        {
+            r.Grain = model;
             r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: Pictures);
             r.GrainFrame.CopyProps(f); // without the picture type, as in C
         }
@@ -637,7 +642,7 @@ internal sealed class HevcDecoder : Decoder
         if ((f.Flags & HevcFrame.FlagCorrupt) != 0) src.Flags |= FrameFlags.Corrupt;
         var dst = NewFrame();
         dst.Ref(src);
-        ApplyCropping(dst);
+        dst.ApplyCropping(AlignedCropping);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
         Output(dst);
@@ -658,24 +663,6 @@ internal sealed class HevcDecoder : Decoder
         }
         else if (dts != FFConst.NoPts) _lastPts = dts;
         return (_faultyPts <= _faultyDts || dts == FFConst.NoPts) && pts != FFConst.NoPts ? pts : dts;
-    }
-
-    internal static void ApplyCropping(Frame f)
-    {
-        if ((f.CropLeft | f.CropRight | f.CropTop | f.CropBottom) == 0) return;
-        var d = PixelFormats.Get(f.PixelFormat);
-        if (f.CropLeft + f.CropRight < f.Width && f.CropTop + f.CropBottom < f.Height)
-        {
-            var planes = f.Planes;
-            for (int p = 0; p < planes.Length; p++)
-            {
-                bool c = p is 1 or 2;
-                planes[p].Offset += (f.CropTop >> (c ? d.Log2ChromaH : 0)) * planes[p].Stride + (f.CropLeft >> (c ? d.Log2ChromaW : 0)) * d.Comp[0].Step;
-            }
-            f.Width -= f.CropLeft + f.CropRight;
-            f.Height -= f.CropTop + f.CropBottom;
-        }
-        f.CropLeft = f.CropRight = f.CropTop = f.CropBottom = 0;
     }
 
     // ------------------------------------------------------------------ reference pictures

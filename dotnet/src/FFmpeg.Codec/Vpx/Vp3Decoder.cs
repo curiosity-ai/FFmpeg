@@ -422,18 +422,11 @@ internal sealed partial class Vp3Decoder : Decoder
         DecodeFrame(ref br);
         var f = NewFrame();
         f.Ref(_current!);
-        (f.Width, f.Height) = (Par.Width, Par.Height);
-        if ((_offsetX | _offsetY) != 0) Crop(f);
+        (f.CropLeft, f.CropRight, f.CropTop, f.CropBottom) = (_offsetX, f.Width - Par.Width - _offsetX, _offsetY, f.Height - Par.Height - _offsetY);
+        f.ApplyCropping(AlignedCropping);
         SetTiming(f, packet);
         if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _pts[0].Guess(packet.Pts, packet.Dts);
         Output(f);
-    }
-
-    private void Crop(Frame f)
-    {
-        var planes = f.Planes;
-        for (int p = 0; p < 3; p++)
-            planes[p].Offset += (_offsetY >> (p > 0 ? _shiftY : 0)) * planes[p].Stride + (_offsetX >> (p > 0 ? _shiftX : 0));
     }
 
     private void DecodeFrame(ref BitReader br)

@@ -134,7 +134,7 @@ public sealed partial class FilterOptions
     }
 
     private static double Check(FilterSpec.Option o, double d, string s) =>
-        d >= o.Min && d <= o.Max ? d : throw FFmpegException.InvalidArgument($"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+        d >= o.Min && d <= o.Max ? d : throw FFmpegException.OutOfRange($"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
 
     private static double ToBool(FilterSpec.Option o, string v)
     {

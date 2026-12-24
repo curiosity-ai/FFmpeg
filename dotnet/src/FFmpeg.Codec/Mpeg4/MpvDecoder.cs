@@ -116,28 +116,21 @@ internal abstract partial class MpvDecoder : Decoder
         (_codedWidth, _codedHeight) = (Width, Height);
         YDcScaleTable = CDcScaleTable = ConstDcScale;
         ChromaQScaleTable = IdentityQScale;
-        WorkaroundBugs = options.TryGetValue("bug", out var bug) ? ParseBugs(bug) : BugAutodetect;
+        WorkaroundBugs = options.GetFlags("bug", BugAutodetect, s_bugs);
         PaddingBugWorkaround = (WorkaroundBugs & BugNoPadding) != 0;
-        _errorConcealment = options.GetInt("ec", 3);
+        _errorConcealment = options.ErrorConcealment;
         BitExact = options.BitExact;
         // the others learn it from the first frame, as in C, where it makes the stream analysis decode a frame
         if (par.CodecId is not (CodecId.H263 or CodecId.H263p or CodecId.Mpeg4)) Par.PixelFormat = PixelFormat.Yuv420p;
         InitIdct(false);
     }
 
-    private static int ParseBugs(string s)
-    {
-        if (int.TryParse(s, out int v)) return v;
-        int r = 0;
-        foreach (string part in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
-            r |= part switch
-            {
-                "autodetect" => BugAutodetect, "xvid_ilace" => BugXvidIlace, "ump4" => BugUmp4, "no_padding" => BugNoPadding, "amv" => BugAmv,
-                "qpel_chroma" => BugQpelChroma, "std_qpel" => BugStdQpel, "qpel_chroma2" => BugQpelChroma2, "direct_blocksize" => BugDirectBlockSize,
-                "edge" => BugEdge, "hpel_chroma" => BugHpelChroma, "dc_clip" => BugDcClip, "ms" => BugMs, "trunc" => BugTruncated, "iedge" => BugIedge, _ => 0,
-            };
-        return r;
-    }
+    private static readonly (string, int)[] s_bugs =
+    [
+        ("autodetect", BugAutodetect), ("xvid_ilace", BugXvidIlace), ("ump4", BugUmp4), ("no_padding", BugNoPadding), ("amv", BugAmv),
+        ("qpel_chroma", BugQpelChroma), ("std_qpel", BugStdQpel), ("qpel_chroma2", BugQpelChroma2), ("direct_blocksize", BugDirectBlockSize),
+        ("edge", BugEdge), ("hpel_chroma", BugHpelChroma), ("dc_clip", BugDcClip), ("ms", BugMs), ("trunc", BugTruncated), ("iedge", BugIedge), ("h264_dp_nnz", 1 << 16),
+    ];
 
     private static uint UpperTag(uint t)
     {

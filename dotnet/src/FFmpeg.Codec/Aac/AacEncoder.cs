@@ -129,7 +129,7 @@ public sealed class AacEncoder : Encoder
     {
         if (Option(name) is not { } v) return def;
         double d = v switch { "true" or "yes" or "y" or "on" or "enable" => 1, "false" or "no" or "n" or "off" or "disable" => 0, "auto" => -1, _ => Number(v) };
-        if (d < min || d > max) throw FFmpegException.InvalidArgument($"value {v} for option '{name}' is out of range [{min} - {max}]");
+        if (d < min || d > max) throw FFmpegException.OutOfRange($"value {v} for option '{name}' is out of range [{min} - {max}]");
         return (int)d;
     }
 

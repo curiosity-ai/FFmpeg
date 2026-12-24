@@ -76,7 +76,8 @@ public class RealVideoTests
 
     /// <summary>
     /// Values outside the normal range, where the assembly of C differs from its scalar code: weights from damaged timestamps (seeds 1 and
-    /// 19) and coefficients (27 and 29).    /// </summary>
+    /// 19) and coefficients (27 and 29).
+    /// </summary>
     [Fact]
     public void ConcealedOutOfRange() =>
         VideoFuzz.Concealed(Reference.Media("real-spygames-2MB-plain.mkv", $"-c:v rv40 -i {Reference.Fate("real/spygames-2MB.rmvb")} -map 0:v:0 -c copy"), 1, 19, 27, 29);

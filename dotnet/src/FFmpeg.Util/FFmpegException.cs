@@ -3,10 +3,12 @@ namespace FFmpeg.Util;
 public enum ErrorCode
 {
     InvalidData, EndOfFile, NotSupported, InvalidArgument, IO,
-    DecoderNotFound, EncoderNotFound, DemuxerNotFound, MuxerNotFound, FilterNotFound, StreamNotFound, OptionNotFound,
+    DecoderNotFound, EncoderNotFound, DemuxerNotFound, MuxerNotFound, FilterNotFound, StreamNotFound, OptionNotFound, ProtocolNotFound,
     Bug,
     /// <summary>ENOSYS, ERANGE and EPERM (what "return -1" means).</summary>
     NotImplemented, OutOfRange, Failed,
+    /// <summary>EISDIR</summary>
+    IsDirectory,
 }
 
 /// <summary>Library error. Use <see cref="InvalidData"/> for corrupt input. Never throw in a per-block/per-sample hot path of valid streams.</summary>
@@ -16,6 +18,8 @@ public sealed class FFmpegException(ErrorCode code, string message, Exception? i
     public static FFmpegException InvalidData(string message) => new(ErrorCode.InvalidData, message);
     public static FFmpegException NotSupported(string message) => new(ErrorCode.NotSupported, message);
     public static FFmpegException InvalidArgument(string message) => new(ErrorCode.InvalidArgument, message);
+    /// <summary>ERANGE: what the option parser returns for a number outside the limits of an option.</summary>
+    public static FFmpegException OutOfRange(string message) => new(ErrorCode.OutOfRange, message);
 }
 
 public enum LogLevel { Quiet, Error, Warning, Info, Verbose, Debug }

@@ -49,13 +49,14 @@ public static class Program
         FFmpegException f => f.Code switch
         {
             ErrorCode.InvalidData => 183, ErrorCode.NotSupported => 176, ErrorCode.InvalidArgument => 234, ErrorCode.IO => 251, ErrorCode.Bug => 190, ErrorCode.EndOfFile => 187,
-            ErrorCode.NotImplemented => 218, ErrorCode.OutOfRange => 222, ErrorCode.Failed => 255,
+            ErrorCode.NotImplemented => 218, ErrorCode.OutOfRange => 222, ErrorCode.Failed => 255, ErrorCode.IsDirectory => 235,
             _ => 8, // the *_NOT_FOUND codes end with the same byte
         },
-        FileExistsException => 187,
+        FileExistsException => 239,
         FileNotFoundException or DirectoryNotFoundException => 254,
         UnauthorizedAccessException => 243,
         IOException => 251,
+        FormatException or OverflowException => 234, // an option value that is not a number
         _ => 0,
     };
 }

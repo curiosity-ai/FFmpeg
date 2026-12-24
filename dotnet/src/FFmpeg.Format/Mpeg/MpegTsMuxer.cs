@@ -59,7 +59,7 @@ internal sealed partial class MpegTsMuxer : Muxer
     private bool Bool(string name, bool def) => Options.TryGetValue(name, out var s) ? s is "1" or "true" or "yes" or "on" or "enable" : def;
 
     private int Range(string name, int def, int min, int max) => Options.GetInt(name, def) is var v && v >= min && v <= max ? v
-        : throw FFmpegException.InvalidArgument($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
+        : throw FFmpegException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
 
     private long Period(string name, double def)
     {

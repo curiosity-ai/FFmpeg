@@ -62,7 +62,7 @@ internal sealed class ConcatDemuxer : Demuxer
 
     private string Resolve(string name)
     {
-        if (_safe && !IsSafe(name)) throw new FFmpegException(ErrorCode.IO, $"Unsafe file name '{name}'");
+        if (_safe && !IsSafe(name)) throw new FFmpegException(ErrorCode.Failed, $"Unsafe file name '{name}'");
         if (name.StartsWith("file:") || name.StartsWith('/')) return name;
         int slash = Url.LastIndexOf('/');
         return slash < 0 ? name : Url[..(slash + 1)] + name;
@@ -176,7 +176,7 @@ internal sealed class ConcatDemuxer : Demuxer
         var options = ChildMuxer.Copy(f.Options);
         options.TryAdd("scan_all_pmts", "0"); // only the tools turn it on
         try { _in = FormatRegistry.Open(f.Url, null, options); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new FFmpegException(ErrorCode.IO, $"Impossible to open '{f.Url}'", e); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FFmpegException) { Log.Error($"Impossible to open '{f.Url}'"); throw; }
         finally { t_depth--; }
         _cur = f;
         f.Start = n == 0 ? 0 : unchecked(_files[n - 1].Start + _files[n - 1].Duration);

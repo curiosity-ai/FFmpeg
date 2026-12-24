@@ -112,7 +112,7 @@ public sealed class Ffv1Encoder : Encoder
     }
 
     private static int Range(int v, int min, int max, string name) =>
-        v >= min && v <= max ? v : throw FFmpegException.InvalidArgument($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
+        v >= min && v <= max ? v : throw FFmpegException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
 
     private static int Named(CodecOptions o, string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
     {

@@ -435,7 +435,7 @@ internal sealed partial class H264Decoder : Decoder
         if (o.NeedsGrain) dst.CopyProps(o.F);
         if (Sei.StereoMode is { } mode) (dst.Metadata ??= [])["stereo_mode"] = mode;
         if (o.SeiRecoveryFrameCnt == 0) dst.Flags |= FrameFlags.Key;
-        ApplyCropping(dst);
+        dst.ApplyCropping(AlignedCropping);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
         Output(dst);
@@ -453,25 +453,6 @@ internal sealed partial class H264Decoder : Decoder
             int rows = d.PlaneHeight(p, o.F.Height >> 1);
             for (int y = 0; y < rows; y++) o.F.Row(p, 2 * y + field, line).CopyTo(o.F.Row(p, 2 * y + (field ^ 1), line));
         }
-    }
-
-    private static void ApplyCropping(Frame f)
-    {
-        if ((f.CropLeft | f.CropRight | f.CropTop | f.CropBottom) == 0) return;
-        var d = PixelFormats.Get(f.PixelFormat);
-        if (f.CropLeft + f.CropRight < f.Width && f.CropTop + f.CropBottom < f.Height)
-        {
-            var planes = f.Planes;
-            for (int p = 0; p < planes.Length; p++)
-            {
-                bool c = p is 1 or 2;
-                planes[p].Offset += (f.CropTop >> (c ? d.Log2ChromaH : 0)) * planes[p].Stride +
-                                    (f.CropLeft >> (c ? d.Log2ChromaW : 0)) * d.Comp[0].Step;
-            }
-            f.Width -= f.CropLeft + f.CropRight;
-            f.Height -= f.CropTop + f.CropBottom;
-        }
-        f.CropLeft = f.CropRight = f.CropTop = f.CropBottom = 0;
     }
 
     private int SelectNext(out H264Picture best)
@@ -891,6 +872,7 @@ internal sealed partial class H264Decoder : Decoder
                 (o.SideData ??= []).Add(grain.ToSideData(cur.GrainSeed, o.Width, o.Height, source));
             }
         }
+        if (ExportFilmGrain) Sei.Common.AttachAomGrain(o); // only exported, as in C
         return true;
     }
 

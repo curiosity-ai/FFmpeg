@@ -275,6 +275,7 @@ public static class FormatRegistry
     {
         DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'");
         if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
+        if (options?.GetLong("probesize", 32) is < 32 and var bad) throw FFmpegException.OutOfRange($"Value {bad} for parameter 'probesize' out of range [32 - {long.MaxValue}]");
         var io = info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url);
         try
         {
@@ -289,6 +290,7 @@ public static class FormatRegistry
             d.Probing = true;
             d.FindStreamInfo();
             d.Probing = false;
+            d.ThrowIfNoStreams();
             return d;
         }
         catch
@@ -349,8 +351,9 @@ public static class FormatRegistry
                 undecided |= score == DemuxerInfo.Undecided;
                 if (d.ProbeFile is null && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
+                else if (score == bestScore) best = null; // ambiguous
             }
-            if (bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
+            if (best is not null && bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
             if (last) return null;
         }
     }
@@ -364,6 +367,7 @@ public static class FormatRegistry
         {
             int score = d.Probe?.Invoke(data) ?? 0;
             if (score > bestScore) (best, bestScore) = (d, score);
+            else if (score == bestScore) best = null;
         }
         return (best, bestScore);
     }

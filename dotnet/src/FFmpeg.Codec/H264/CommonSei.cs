@@ -4,7 +4,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.H264;
 
-/// <summary>H2645SEI: messages shared by H.264 and HEVC that only become frame side data. Dynamic HDR and AOM film grain are not read.</summary>
+/// <summary>H2645SEI: messages shared by H.264 and HEVC that only become frame side data. Dynamic HDR is not read.</summary>
 public sealed class CommonSei(bool hevc)
 {
     private const int A53Cc = 1, Stereo3d = 2, Afd = 7, Mastering = 11, ContentLight = 14, Unregistered = 20, Ambient = 26;
@@ -27,12 +27,33 @@ public sealed class CommonSei(bool hevc)
         return g;
     }
 
+    private readonly AomFilmGrain?[] _aom = new AomFilmGrain?[8];
+    private byte[] _aomPayload = [];
+    /// <summary>The AOM film grain parameter sets of the last message are valid; they are until the next one.</summary>
+    public bool HasAomGrain { get; private set; }
+    public ReadOnlySpan<AomFilmGrain?> AomGrain => HasAomGrain ? _aom : default;
+
+    /// <summary>ff_aom_attach_film_grain_sets.</summary>
+    internal void AttachAomGrain(Frame f)
+    {
+        foreach (var g in AomGrain)
+            if (g is not null) Add(f, g.ToSideData());
+    }
+
+    private bool DecodeAomGrain(ReadOnlySpan<byte> payload)
+    {
+        if (HasAomGrain && _aomPayload.AsSpan().SequenceEqual(payload)) return true;
+        bool ok = AomFilmGrain.Parse(payload, _aom, out bool enable);
+        (HasAomGrain, _aomPayload) = (enable, enable ? payload.ToArray() : []);
+        return ok;
+    }
+
     /// <summary>ff_h2645_sei_reset.</summary>
     public void Reset()
     {
         _unregistered.Clear();
         (_ambient, _cc, _afd, _masteringPresent, _lightPresent) = (null, null, null, 0, 0);
-        Grain = null;
+        (Grain, HasAomGrain) = (null, false);
     }
 
     /// <summary>ff_h2645_sei_message_decode; false on invalid data.</summary>
@@ -107,12 +128,14 @@ public sealed class CommonSei(bool hevc)
         return Same(old, Mastering, m);
     }
 
-    /// <summary>ff_itut_t35_parse_buffer for the ATSC messages: captions and the active format.</summary>
+    /// <summary>ff_itut_t35_parse_buffer for the ATSC messages, captions and the active format, and AOM film grain.</summary>
     private bool DecodeRegistered(ReadOnlySpan<byte> d)
     {
         if (d.Length == 0 || d[0] != 0xB5) return true;
         if (d.Length < 3) return false;
-        if (BinaryPrimitives.ReadUInt16BigEndian(d[1..]) != 0x31) return true;
+        int provider = BinaryPrimitives.ReadUInt16BigEndian(d[1..]);
+        if (provider == 0x5890) return d.Length > 3 && (d[3] != 1 || d.Length > 4 && DecodeAomGrain(d[4..]));
+        if (provider != 0x31) return true;
         if (d.Length < 7) return false;
         var payload = d[7..];
         if (d.Slice(3, 4).SequenceEqual("DTG1"u8))
