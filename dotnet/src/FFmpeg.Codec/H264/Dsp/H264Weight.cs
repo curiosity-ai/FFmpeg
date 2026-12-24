@@ -21,6 +21,11 @@ internal static class H264Weight
             }
             return;
         }
+        if (P.Size == 1 && Fits(weight, 0, offset))
+        {
+            Weight8(b, o, stride, w, h, denom, weight, offset);
+            return;
+        }
         for (; h > 0; h--, o += stride)
         {
             if (w == 4)
@@ -29,6 +34,29 @@ internal static class H264Weight
                 continue;
             }
             for (int x = 0; x < w; x += 8) P.Store8(b, o + x * P.Size, (P.Load8(b, o + x * P.Size) * weight + Vector256.Create(offset)) >> denom);
+        }
+    }
+
+    /// <summary>The weighted sum of two 8 bit samples stays within 16 bits.</summary>
+    private static bool Fits(int w0, int w1, int offset) =>
+        offset + 255 * (Math.Max(w0, 0) + Math.Max(w1, 0)) <= short.MaxValue && Math.Min(offset, 0) + 255 * (Math.Min(w0, 0) + Math.Min(w1, 0)) >= short.MinValue
+        && offset <= short.MaxValue;
+
+    private static void Weight8(byte[] b, int o, int stride, int w, int h, int shift, int weight, int offset)
+    {
+        if (w == 16)
+        {
+            Vector256<short> f = Vector256.Create((short)weight), off = Vector256.Create((short)offset);
+            for (; h > 0; h--, o += stride) Simd.Store16(b, o, Simd.PackUs((Simd.Widen16(Simd.Load16(b, o)) * f + off) >> shift));
+            return;
+        }
+        Vector128<short> f8 = Vector128.Create((short)weight), off8 = Vector128.Create((short)offset);
+        for (; h > 0; h--, o += stride)
+        {
+            var v = (Simd.Widen8(w == 4 ? Simd.Load4(b, o) : Simd.Load8(b, o)) * f8 + off8) >> shift;
+            v = Simd.PackUs(v, v).AsInt16();
+            if (w == 4) Simd.Store4(b, o, v.AsByte());
+            else Simd.Store8(b, o, v.AsByte());
         }
     }
 
@@ -46,7 +74,8 @@ internal static class H264Weight
         }
         if (P.Size == 1)
         {
-            BiWeight8(dst, d, ds, src, s, ss, w, h, denom + 1, wd, ws, offset);
+            if (Fits(wd, ws, offset)) BiWeight16(dst, d, ds, src, s, ss, w, h, denom + 1, wd, ws, offset);
+            else BiWeight8(dst, d, ds, src, s, ss, w, h, denom + 1, wd, ws, offset);
             return;
         }
         for (; h > 0; h--, d += ds, s += ss)
@@ -58,6 +87,32 @@ internal static class H264Weight
             }
             for (int x = 0; x < w * P.Size; x += 8 * P.Size)
                 P.Store8(dst, d + x, (P.Load8(src, s + x) * ws + P.Load8(dst, d + x) * wd + Vector256.Create(offset)) >> (denom + 1));
+        }
+    }
+
+    private static void BiWeight16(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, int shift, int wd, int ws, int offset)
+    {
+        if (w == 16)
+        {
+            Vector256<short> fd = Vector256.Create((short)wd), fs = Vector256.Create((short)ws), off = Vector256.Create((short)offset);
+            for (; h > 0; h--, d += ds, s += ss)
+                Simd.Store16(dst, d, Simd.PackUs((Simd.Widen16(Simd.Load16(dst, d)) * fd + Simd.Widen16(Simd.Load16(src, s)) * fs + off) >> shift));
+            return;
+        }
+        Vector128<short> fd8 = Vector128.Create((short)wd), fs8 = Vector128.Create((short)ws), off8 = Vector128.Create((short)offset);
+        if (w == 8)
+        {
+            for (; h > 0; h--, d += ds, s += ss)
+            {
+                var v = (Simd.Widen8(Simd.Load8(dst, d)) * fd8 + Simd.Widen8(Simd.Load8(src, s)) * fs8 + off8) >> shift;
+                Simd.Store8(dst, d, Simd.PackUs(v, v));
+            }
+            return;
+        }
+        for (; h > 0; h--, d += ds, s += ss)
+        {
+            var v = (Simd.Widen8(Simd.Load4(dst, d)) * fd8 + Simd.Widen8(Simd.Load4(src, s)) * fs8 + off8) >> shift;
+            Simd.Store4(dst, d, Simd.PackUs(v, v));
         }
     }
 

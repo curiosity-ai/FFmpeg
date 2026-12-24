@@ -223,28 +223,50 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>backup_mb_border: saves the last rows of a macroblock (pair) before it is filtered.</summary>
-    private void BackupBorder(int y, int cb, int cr, int ls, int uvls, int s)
+    private void BackupBorder<P>(int y, int cb, int cr, int ls, int uvls) where P : struct, IPixel
     {
         int topIdx = 1, ch = _chromaIdc >= 2 ? 16 : 8;
         if (_frameMbaff)
         {
             if ((MbY & 1) != 0)
             {
-                if (!MbField) SaveBorder(0, y + 14 * ls, cb + (ch - 2) * uvls, cr + (ch - 2) * uvls, s);
+                if (!MbField) SaveBorder<P>(0, y + 14 * ls, cb + (ch - 2) * uvls, cr + (ch - 2) * uvls);
             }
             else if (MbField) topIdx = 0;
             else return;
         }
-        SaveBorder(topIdx, y + 15 * ls, cb + (ch - 1) * uvls, cr + (ch - 1) * uvls, s);
+        SaveBorder<P>(topIdx, y + 15 * ls, cb + (ch - 1) * uvls, cr + (ch - 1) * uvls);
     }
 
-    private void SaveBorder(int idx, int y, int cb, int cr, int s)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SaveBorder<P>(int idx, int y, int cb, int cr) where P : struct, IPixel
     {
-        var d = _topBorders.AsSpan((idx * (_mbStride + 1) + MbX + 1) * BorderSize, BorderSize);
-        _y.AsSpan(y, 16 * s).CopyTo(d);
-        int cw = (_chromaIdc == 3 ? 16 : 8) * s;
-        _cb.AsSpan(cb, cw).CopyTo(d[(16 * s)..]);
-        _cr.AsSpan(cr, cw).CopyTo(d[(16 * s + cw)..]);
+        int d = (idx * (_mbStride + 1) + MbX + 1) * BorderSize;
+        byte[] b = _topBorders;
+        CopyRow16<P>(_y, y, b, d);
+        d += 16 * P.Size;
+        if (_chromaIdc == 3)
+        {
+            CopyRow16<P>(_cb, cb, b, d);
+            CopyRow16<P>(_cr, cr, b, d + 16 * P.Size);
+        }
+        else if (P.Size == 1)
+        {
+            Simd.Store8(b, d, Simd.Load8(_cb, cb));
+            Simd.Store8(b, d + 8, Simd.Load8(_cr, cr));
+        }
+        else
+        {
+            Simd.Store16(b, d, Simd.Load16(_cb, cb));
+            Simd.Store16(b, d + 16, Simd.Load16(_cr, cr));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void CopyRow16<P>(byte[] s, int so, byte[] d, int o) where P : struct, IPixel
+    {
+        Simd.Store16(d, o, Simd.Load16(s, so));
+        if (P.Size == 2) Simd.Store16(d, o + 16, Simd.Load16(s, so + 16));
     }
 
     // residual and intra prediction

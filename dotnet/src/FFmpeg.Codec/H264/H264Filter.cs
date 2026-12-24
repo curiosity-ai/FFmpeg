@@ -22,7 +22,9 @@ internal sealed partial class H264Slice
 
     private void LoopFilterRow<P>(int startX, int endX) where P : struct, IPixel
     {
-        int row = MbY, lastRow = MbY + (_frameMbaff ? 1 : 0);
+        int row = MbY, lastRow = MbY + (_frameMbaff ? 1 : 0), bd = 6 * (P.Depth - 8);
+        _lfA = 52 + AlphaC0Offset - bd;
+        _lfB = 52 + BetaOffset - bd;
         int blockH = _chromaIdc >= 2 ? 16 : 8, cw = _chromaIdc == 3 ? 16 : 8;
         for (int x = startX; x < endX; x++)
             for (int my = row; my <= lastRow; my++)
@@ -45,11 +47,19 @@ internal sealed partial class H264Slice
                     ls *= 2;
                     uvls *= 2;
                 }
-                BackupBorder(y, cb, cr, ls, uvls, P.Size);
-                if (FillFilterCaches(type)) continue;
-                ChromaQp0 = ChromaQp(_pps, 0, _qscaleTab[xy]);
-                ChromaQp1 = ChromaQp(_pps, 1, _qscaleTab[xy]);
-                FilterMb<P>(type, y, cb, cr, ls, uvls);
+                BackupBorder<P>(y, cb, cr, ls, uvls);
+                if (FindFilterNeighbours(type)) continue;
+                int qp = _qscaleTab[xy];
+                ChromaQp0 = ChromaQp(_pps, 0, qp);
+                ChromaQp1 = ChromaQp(_pps, 1, qp);
+                (_lfY, _lfCb, _lfCr, _lfLs, _lfUvls) = (y, cb, cr, ls, uvls);
+                // only MBAFF mixes frame and field macroblocks
+                if (_frameMbaff && (((type ^ _topType) & Mb.Interlaced) != 0 && _topType != 0 || ((type ^ _leftType0) & Mb.Interlaced) != 0 && _leftType0 != 0))
+                {
+                    FillFilterCaches(type);
+                    FilterMixedMb<P>(type, y, cb, cr, ls, uvls);
+                }
+                else FilterMb<P>(type, qp);
             }
         MbX = endX;
         MbY = row;
@@ -57,8 +67,8 @@ internal sealed partial class H264Slice
         ChromaQp1 = ChromaQp(_pps, 1, Qscale);
     }
 
-    /// <summary>fill_filter_caches; true if the macroblock needs no filtering.</summary>
-    private bool FillFilterCaches(int mbType)
+    /// <summary>First half of fill_filter_caches; true if the macroblock needs no filtering.</summary>
+    private bool FindFilterNeighbours(int mbType)
     {
         int xy = MbXy, stride = _mbStride, top = xy - (MbField ? 2 * stride : stride), l0 = xy - 1, l1 = xy - 1;
         int[] types = _mbType;
@@ -99,8 +109,16 @@ internal sealed partial class H264Slice
         _topType = tt;
         _leftType0 = lt0;
         _leftType1 = lt1;
-        if ((mbType & Mb.Intra) != 0) return false;
+        return false;
+    }
 
+    /// <summary>Second half of fill_filter_caches, needed only next to macroblocks of the other kind in MBAFF pictures.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FillFilterCaches(int mbType)
+    {
+        int xy = MbXy, top = _topMbXy, l0 = _leftXy0;
+        _cbp = _cbpTab[xy];
+        if ((mbType & Mb.Intra) != 0) return;
         FillFilterMotion(mbType, 0);
         if (ListCount == 2) FillFilterMotion(mbType, 1);
 
@@ -110,9 +128,8 @@ internal sealed partial class H264Slice
         n.Slice(4, 4).CopyTo(c[(4 + 16)..]);
         n.Slice(8, 4).CopyTo(c[(4 + 24)..]);
         n.Slice(12, 4).CopyTo(c[(4 + 32)..]);
-        _cbp = _cbpTab[xy];
-        if (tt != 0) _nnzTab.AsSpan(top * 48 + 12, 4).CopyTo(c[4..]);
-        if (lt0 != 0)
+        if (_topType != 0) _nnzTab.AsSpan(top * 48 + 12, 4).CopyTo(c[4..]);
+        if (_leftType0 != 0)
         {
             n = _nnzTab.AsSpan(l0 * 48, 16);
             c[3 + 8] = n[3];
@@ -121,7 +138,6 @@ internal sealed partial class H264Slice
             c[3 + 32] = n[15];
         }
         if (!_pps.Cabac && _transform8x8) FixFilterNnz(mbType);
-        return false;
     }
 
     /// <summary>CAVLC stores the coefficients of 8x8 blocks per 4x4 block; the filter needs them per 8x8 block.</summary>
@@ -294,22 +310,18 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint IncBytes(uint v) => ((v & 0x7F7F7F7F) + 0x01010101) ^ (v & 0x80808080);
 
-    /// <summary>ff_h264_filter_mb.</summary>
-    private void FilterMb<P>(int mbType, int y, int cb, int cr, int ls, int uvls) where P : struct, IPixel
+    /// <summary>ff_h264_filter_mb next to a macroblock of the other kind (frame or field).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FilterMixedMb<P>(int mbType, int y, int cb, int cr, int ls, int uvls) where P : struct, IPixel
     {
-        int bd = 6 * (P.Depth - 8);
-        _lfA = 52 + AlphaC0Offset - bd;
-        _lfB = 52 + BetaOffset - bd;
         bool firstDone = false;
-        if (_frameMbaff && _leftType0 != 0 && ((mbType ^ _leftType0) & Mb.Interlaced) != 0)
+        if (_leftType0 != 0 && ((mbType ^ _leftType0) & Mb.Interlaced) != 0)
         {
             FilterMbaffLeft<P>(mbType, y, cb, cr, ls, uvls);
             firstDone = true;
         }
-        // ff_h264_filter_mb_fast treats an 8x8 transform macroblock with the first three cbp bits set as fully coded
-        bool all2 = !_frameMbaff && _chromaIdc < 2 && !_pps.ChromaQpDiff && (mbType & (Mb.Dct8x8 | Mb.Intra)) == Mb.Dct8x8 && (_cbp & 7) == 7;
-        FilterDir<P>(mbType, y, cb, cr, ls, uvls, firstDone, 0, all2);
-        FilterDir<P>(mbType, y, cb, cr, ls, uvls, false, 1, all2);
+        FilterDir<P>(mbType, y, cb, cr, ls, uvls, firstDone, 0);
+        FilterDir<P>(mbType, y, cb, cr, ls, uvls, false, 1);
     }
 
     /// <summary>Filters one edge in all planes.</summary>
@@ -360,7 +372,7 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>filter_mb_dir.</summary>
-    private void FilterDir<P>(int mbType, int y, int cb, int cr, int ls, int uvls, bool firstDone, int dir, bool all2) where P : struct, IPixel
+    private void FilterDir<P>(int mbType, int y, int cb, int cr, int ls, int uvls, bool firstDone, int dir) where P : struct, IPixel
     {
         ReadOnlySpan<byte> maskTab = [0, 3, 3, 3, 1, 1, 1, 1, 0, 3, 1, 1, 3, 3, 3, 3];
         int xy = MbXy, mbm = dir == 0 ? xy - 1 : _topMbXy, mbmType = dir == 0 ? _leftType0 : _topType;
@@ -381,7 +393,6 @@ internal sealed partial class H264Slice
                 if (((mbType | mbmType) & Mb.Intra) != 0)
                     bs = ((mbType | mbmType) & Mb.Interlaced) == 0 && !(PictureStructure != Pict.Frame)
                         || ((_frameMbaff || PictureStructure != Pict.Frame) && dir == 0) ? 0x04040404u : 0x03030303u;
-                else if (all2) bs = 0x02020202;
                 else if (dir != 0 && _frameMbaff && ((mbType ^ mbmType) & Mb.Interlaced) != 0) bs = EdgeStrength(S0, step, across, 2, 0x01010101, limit);
                 else bs = EdgeStrength(S0, step, across, maskPar0 && (mbmType & par) != 0 ? 1 : 0, 0, limit);
                 if (bs != 0)
@@ -399,7 +410,6 @@ internal sealed partial class H264Slice
             if (!deblock && (_chromaIdc != 2 || dir == 0)) continue;
             uint bs;
             if (intra) bs = 0x03030303;
-            else if (all2) bs = 0x02020202;
             else
             {
                 bs = EdgeStrength(S0 + edge * across, step, across, (edge & maskEdge) != 0 ? 2 : maskPar0 ? 1 : 0, 0, limit);
