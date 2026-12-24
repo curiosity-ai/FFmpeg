@@ -1675,11 +1675,11 @@ public partial class J2kEnc
                     Jpeg2000Component comp = s.tile[tileno].comp[compno];
                     ff_jpeg2000_cleanup(comp, codsty);
                 }
-                s.tile[tileno].comp = default;
+                s.tile[tileno].comp = av_freed(s.tile[tileno].comp);
             }
-            s.tile[tileno].layer_rates = default;
+            s.tile[tileno].layer_rates = av_freed(s.tile[tileno].layer_rates);
         }
-        s.tile = default;
+        s.tile = av_freed(s.tile);
     }
 
     public void reinit(Jpeg2000EncoderContext s)

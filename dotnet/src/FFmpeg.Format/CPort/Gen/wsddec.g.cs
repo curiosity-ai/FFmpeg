@@ -90,10 +90,12 @@ public partial class Fmt_wsddec : FmtBase
         }
         if ((ret = ffio_read_size(s.pb, buf, (int)size)) < 0)
         {
+            av_free(buf);
             return ret;
         }
         if (empty_string(buf.S8(), size) != 0)
         {
+            av_free(buf);
             return 0;
         }
         buf[(int)size] = 0;

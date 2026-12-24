@@ -741,6 +741,7 @@ public partial class Rw2 : ImgBase
         AVBufferRef bref = av_buffer_create(buf, (ulong)keep, null, default, 0);
         if (bref == null)
         {
+            av_free(buf);
             return -ENOMEM;
         }
         return ff_frame_new_side_data_from_buf(avctx, frame, AV_FRAME_DATA_EXIF, ref bref);

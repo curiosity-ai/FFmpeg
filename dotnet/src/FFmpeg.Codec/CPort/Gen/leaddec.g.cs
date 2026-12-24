@@ -365,7 +365,7 @@ public partial class Lead : Dsp
     public int lead_decode_end(AVCodecContext avctx)
     {
         LeadContext s = As<LeadContext>(avctx.priv_data);
-        s.bitstream_buf = default;
+        s.bitstream_buf = av_freed(s.bitstream_buf);
         return 0;
     }
 

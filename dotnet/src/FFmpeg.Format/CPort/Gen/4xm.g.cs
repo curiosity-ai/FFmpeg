@@ -200,6 +200,7 @@ public partial class Fmt_4xm : FmtBase
         ret = ffio_read_size(pb, header, header_size);
         if (ret < 0)
         {
+            av_free(header);
             return ret;
         }
         // take the lazy approach and search for any and all vtrk and strk chunks
@@ -252,10 +253,12 @@ public partial class Fmt_4xm : FmtBase
             ret = AVERROR_INVALIDDATA;
             goto fail_;
         }
+        av_free(header);
         // initialize context members
         fourxm.video_pts = -1L;
         return 0;
     fail_:
+        av_free(header);
         return ret;
     }
 
@@ -389,7 +392,7 @@ public partial class Fmt_4xm : FmtBase
     public int fourxm_read_close(AVFormatContext s)
     {
         FourxmDemuxContext fourxm = As<FourxmDemuxContext>(s.priv_data);
-        fourxm.tracks = default;
+        fourxm.tracks = av_freed(fourxm.tracks);
         return 0;
     }
 

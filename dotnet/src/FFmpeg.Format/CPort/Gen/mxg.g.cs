@@ -278,7 +278,7 @@ public partial class Fmt_mxg : FmtBase
     public int mxg_close(AVFormatContext s)
     {
         MXGContext mxg = As<MXGContext>(s.priv_data);
-        mxg.buffer = default;
+        mxg.buffer = av_freed(mxg.buffer);
         return 0;
     }
 

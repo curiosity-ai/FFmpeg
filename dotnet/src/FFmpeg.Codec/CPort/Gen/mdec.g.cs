@@ -271,7 +271,7 @@ public partial class Mdec : Mpeg12
     public int decode_end(AVCodecContext avctx)
     {
         MDECContext a = As<MDECContext>(avctx.priv_data);
-        a.bitstream_buffer = default;
+        a.bitstream_buffer = av_freed(a.bitstream_buffer);
         a.bitstream_buffer_size = 0u;
         return 0;
     }

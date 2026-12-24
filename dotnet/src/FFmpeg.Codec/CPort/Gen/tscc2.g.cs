@@ -486,7 +486,7 @@ public partial class Tscc2 : Dsp
     {
         TSCC2Context c = As<TSCC2Context>(avctx.priv_data);
         av_frame_free(ref c.pic);
-        c.slice_quants = default;
+        c.slice_quants = av_freed(c.slice_quants);
         return 0;
     }
 

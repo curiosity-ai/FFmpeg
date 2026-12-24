@@ -1420,14 +1420,14 @@ public partial class Dxv : Dsp
     public int dxv_close(AVCodecContext avctx)
     {
         DXVContext ctx = As<DXVContext>(avctx.priv_data);
-        ctx.tex_data = default;
+        ctx.tex_data = av_freed(ctx.tex_data);
         ctx.tex_data_size = 0u;
-        ctx.ctex_data = default;
+        ctx.ctex_data = av_freed(ctx.ctex_data);
         ctx.ctex_data_size = 0u;
-        ctx.op_data.V = default;
-        ctx.op_data[1] = default;
-        ctx.op_data[2] = default;
-        ctx.op_data[3] = default;
+        ctx.op_data.V = av_freed(ctx.op_data.V);
+        ctx.op_data[1] = av_freed(ctx.op_data[1]);
+        ctx.op_data[2] = av_freed(ctx.op_data[2]);
+        ctx.op_data[3] = av_freed(ctx.op_data[3]);
         memset(ctx.op_data_size.U8(), 0, 16);
         return 0;
     }

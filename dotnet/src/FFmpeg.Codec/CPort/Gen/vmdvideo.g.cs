@@ -398,7 +398,7 @@ public partial class VmdVideo : Dsp
     {
         VmdVideoContext s = As<VmdVideoContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
-        s.unpack_buffer = default;
+        s.unpack_buffer = av_freed(s.unpack_buffer);
         s.unpack_buffer_size = 0;
         return 0;
     }

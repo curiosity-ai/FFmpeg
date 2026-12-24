@@ -205,7 +205,7 @@ public partial class Fmt_tiertexseq : FmtBase
         SeqDemuxContext seq = As<SeqDemuxContext>(s.priv_data);
         for (i = 0; i < SEQ_NUM_FRAME_BUFFERS; i++)
         {
-            seq.frame_buffers[i].data = default;
+            seq.frame_buffers[i].data = av_freed(seq.frame_buffers[i].data);
         }
         return 0;
     }

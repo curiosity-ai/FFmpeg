@@ -629,7 +629,7 @@ public partial class Lcl : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         LclDecContext c = As<LclDecContext>(avctx.priv_data);
-        c.decomp_buf = default;
+        c.decomp_buf = av_freed(c.decomp_buf);
         ff_inflate_end(c.zstream);
         return 0;
     }

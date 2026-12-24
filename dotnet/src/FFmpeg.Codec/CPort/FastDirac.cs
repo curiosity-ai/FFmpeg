@@ -307,37 +307,37 @@ public partial class Dirac
 
     // ---- inverse wavelet. The 16-bit versions wrap and saturate where the x86 versions do. ----
 
-    private interface IOp3 { static abstract Vector256<int> V(Vector256<int> a, Vector256<int> b, Vector256<int> c); static abstract Vector256<short> V(Vector256<short> a, Vector256<short> b, Vector256<short> c); static abstract int V(int a, int b, int c); static abstract int Wrap(int a, int b, int c); }
+    private interface IOp3 { static abstract Vector256<int> Op(Vector256<int> a, Vector256<int> b, Vector256<int> c); static abstract Vector256<short> Op(Vector256<short> a, Vector256<short> b, Vector256<short> c); static abstract int Op(int a, int b, int c); static abstract int Wrap(int a, int b, int c); }
 
     private struct L53 : IOp3
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> V(Vector256<int> a, Vector256<int> b, Vector256<int> c) => b - ((a + c + Vector256.Create(2)) >> 2);
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<short> V(Vector256<short> a, Vector256<short> b, Vector256<short> c) => b - ((a + c + Vector256.Create((short)2)) >> 2);
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int V(int a, int b, int c) => b - ((a + c + 2) >> 2);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Op(Vector256<int> a, Vector256<int> b, Vector256<int> c) => b - ((a + c + Vector256.Create(2)) >> 2);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<short> Op(Vector256<short> a, Vector256<short> b, Vector256<short> c) => b - ((a + c + Vector256.Create((short)2)) >> 2);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Op(int a, int b, int c) => b - ((a + c + 2) >> 2);
         /// <summary>With a 16-bit sum, as in the x86 version.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Wrap(int a, int b, int c) => b - ((short)(a + c + 2) >> 2);
     }
 
     private struct H53 : IOp3
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> V(Vector256<int> a, Vector256<int> b, Vector256<int> c) => b + ((a + c + Vector256.Create(1)) >> 1);
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<short> V(Vector256<short> a, Vector256<short> b, Vector256<short> c) => b + ((a + c + Vector256.Create((short)1)) >> 1);
-        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int V(int a, int b, int c) => b + ((a + c + 1) >> 1);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Op(Vector256<int> a, Vector256<int> b, Vector256<int> c) => b + ((a + c + Vector256.Create(1)) >> 1);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<short> Op(Vector256<short> a, Vector256<short> b, Vector256<short> c) => b + ((a + c + Vector256.Create((short)1)) >> 1);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Op(int a, int b, int c) => b + ((a + c + 1) >> 1);
         [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int Wrap(int a, int b, int c) => b + ((short)(a + c + 1) >> 1);
     }
 
     private static void Vert3S<T>(PU8 p0, PU8 p1, PU8 p2, int width) where T : struct, IOp3
     {
         int n = width * 2, x = 0; Span<byte> a = At(p0, n), b = At(p1, n), c = At(p2, n);
-        for (; x <= n - 32; x += 32) W(b, x, T.V(S(a, x), S(b, x), S(c, x)));
-        for (; x < n; x += 2) W1(b, x, (short)(x < (n & ~15) ? T.Wrap(S1(a, x), S1(b, x), S1(c, x)) : T.V(S1(a, x), S1(b, x), S1(c, x))));
+        for (; x <= n - 32; x += 32) W(b, x, T.Op(S(a, x), S(b, x), S(c, x)));
+        for (; x < n; x += 2) W1(b, x, (short)(x < (n & ~15) ? T.Wrap(S1(a, x), S1(b, x), S1(c, x)) : T.Op(S1(a, x), S1(b, x), S1(c, x))));
     }
 
     private static void Vert3I<T>(PU8 p0, PU8 p1, PU8 p2, int width) where T : struct, IOp3
     {
         int n = width * 4, x = 0; Span<byte> a = At(p0, n), b = At(p1, n), c = At(p2, n);
-        for (; x <= n - 32; x += 32) W(b, x, T.V(I(a, x), I(b, x), I(c, x)));
-        for (; x < n; x += 4) W1(b, x, T.V(I1(a, x), I1(b, x), I1(c, x)));
+        for (; x <= n - 32; x += 32) W(b, x, T.Op(I(a, x), I(b, x), I(c, x)));
+        for (; x < n; x += 4) W1(b, x, T.Op(I1(a, x), I1(b, x), I1(c, x)));
     }
 
     public void vertical_compose53iL0_8bit(PU8 a, PU8 b, PU8 c, int w) => Vert3S<L53>(a, b, c, w);
@@ -439,7 +439,7 @@ public partial class Dirac
         var one = Vector256<short>.One;
         W1(t0, 0, (short)L53.Wrap(S1(h, 0), S1(b, 0), S1(h, 0)));
         int x = 2;
-        for (; x <= n - 32; x += 32) W(t0, x, L53.V(S(h, x - 2), S(b, x), S(h, x)));
+        for (; x <= n - 32; x += 32) W(t0, x, L53.Op(S(h, x - 2), S(b, x), S(h, x)));
         for (; x < n; x += 2) W1(t0, x, (short)L53.Wrap(S1(h, x - 2), S1(b, x), S1(h, x)));
         W1(t, 0, S1(t0, 0)); W1(t0, n, S1(t0, n - 2)); W1(t0, n + 2, S1(t0, n - 2));
         for (x = 0; x <= n - 32; x += 32)
@@ -461,10 +461,10 @@ public partial class Dirac
     {
         int w2 = w >> 1, n = w2 * 4; if (w2 == 0) return;
         Span<byte> b = At(pb, w * 4), h = b[n..], t0 = At(pt, n + 8);
-        W1(t0, 0, L53.V(I1(h, 0), I1(b, 0), I1(h, 0)));
+        W1(t0, 0, L53.Op(I1(h, 0), I1(b, 0), I1(h, 0)));
         int x = 4;
-        for (; x <= n - 32; x += 32) W(t0, x, L53.V(I(h, x - 4), I(b, x), I(h, x)));
-        for (; x < n; x += 4) W1(t0, x, L53.V(I1(h, x - 4), I1(b, x), I1(h, x)));
+        for (; x <= n - 32; x += 32) W(t0, x, L53.Op(I(h, x - 4), I(b, x), I(h, x)));
+        for (; x < n; x += 4) W1(t0, x, L53.Op(I1(h, x - 4), I1(b, x), I1(h, x)));
         Dd97High10(b, h, pt, n);
     }
 
@@ -503,10 +503,10 @@ public partial class Dirac
         int w2 = w >> 1, n = w2 * 2; if (w2 == 0) return;
         Span<byte> b = At(pb, w * 2), h = b[n..], t = At(pt, n + 2);
         var one = Vector256<short>.One;
-        W1(t, 0, (short)L53.V(S1(h, 0), S1(b, 0), S1(h, 0)));
+        W1(t, 0, (short)L53.Op(S1(h, 0), S1(b, 0), S1(h, 0)));
         int x = 2;
         for (; x <= n - 32; x += 32) W(t, x, S(b, x) - Mean(S(h, x - 2), S(h, x), 2));
-        for (; x < n; x += 2) W1(t, x, (short)L53.V(S1(h, x - 2), S1(b, x), S1(h, x)));
+        for (; x < n; x += 2) W1(t, x, (short)L53.Op(S1(h, x - 2), S1(b, x), S1(h, x)));
         W1(t, n, S1(t, n - 2));
         // No x86 version: the C code computes in 32 bits.
         for (x = 0; x <= n - 32; x += 32)
@@ -516,7 +516,7 @@ public partial class Dirac
         }
         for (; x < n; x += 2)
         {
-            short l = S1(t, x), o = (short)H53.V(l, S1(h, x), S1(t, x + 2));
+            short l = S1(t, x), o = (short)H53.Op(l, S1(h, x), S1(t, x + 2));
             W1(b, 2 * x, (short)((l + 1) >> 1)); W1(b, 2 * x + 2, (short)((o + 1) >> 1));
         }
     }
@@ -526,19 +526,19 @@ public partial class Dirac
         int w2 = w >> 1, n = w2 * 4; if (w2 == 0) return;
         Span<byte> b = At(pb, w * 4), h = b[n..], t = At(pt, n + 4);
         var one = Vector256<int>.One;
-        W1(t, 0, L53.V(I1(h, 0), I1(b, 0), I1(h, 0)));
+        W1(t, 0, L53.Op(I1(h, 0), I1(b, 0), I1(h, 0)));
         int x = 4;
-        for (; x <= n - 32; x += 32) W(t, x, L53.V(I(h, x - 4), I(b, x), I(h, x)));
-        for (; x < n; x += 4) W1(t, x, L53.V(I1(h, x - 4), I1(b, x), I1(h, x)));
+        for (; x <= n - 32; x += 32) W(t, x, L53.Op(I(h, x - 4), I(b, x), I(h, x)));
+        for (; x < n; x += 4) W1(t, x, L53.Op(I1(h, x - 4), I1(b, x), I1(h, x)));
         W1(t, n, I1(t, n - 4));
         for (x = 0; x <= n - 32; x += 32)
         {
             var l = I(t, x);
-            Zip(b, x, (l + one) >> 1, (H53.V(l, I(h, x), I(t, x + 4)) + one) >> 1);
+            Zip(b, x, (l + one) >> 1, (H53.Op(l, I(h, x), I(t, x + 4)) + one) >> 1);
         }
         for (; x < n; x += 4)
         {
-            int l = I1(t, x), o = H53.V(l, I1(h, x), I1(t, x + 4));
+            int l = I1(t, x), o = H53.Op(l, I1(h, x), I1(t, x + 4));
             W1(b, 2 * x, (l + 1) >> 1); W1(b, 2 * x + 4, (o + 1) >> 1);
         }
     }

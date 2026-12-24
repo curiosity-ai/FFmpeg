@@ -378,6 +378,7 @@ public partial class Fmt_aaxdec : FmtBase
                 ret = ffio_read_size(pb, extradata, extradata_size);
                 if (ret < 0)
                 {
+                    av_free(extradata);
                     return ret;
                 }
                 memset(extradata + extradata_size, 0, (int)(ulong)AV_INPUT_BUFFER_PADDING_SIZE);
@@ -386,6 +387,7 @@ public partial class Fmt_aaxdec : FmtBase
         ret = av_get_packet(pb, pkt, size);
         if (ret != size)
         {
+            av_free(extradata);
             return ret < 0 ? ret : AVERROR_INVALIDDATA;
         }
         pkt.duration = 1L;
@@ -396,6 +398,7 @@ public partial class Fmt_aaxdec : FmtBase
             ret = av_packet_add_side_data(pkt, AV_PKT_DATA_NEW_EXTRADATA, extradata, (ulong)extradata_size);
             if (ret < 0)
             {
+                av_free(extradata);
                 return ret;
             }
         }
@@ -405,9 +408,9 @@ public partial class Fmt_aaxdec : FmtBase
     public int aax_read_close(AVFormatContext s)
     {
         AAXContext a = As<AAXContext>(s.priv_data);
-        a.segments = default;
-        a.xcolumns = default;
-        a.string_table = default;
+        a.segments = av_freed(a.segments);
+        a.xcolumns = av_freed(a.xcolumns);
+        a.string_table = av_freed(a.string_table);
         return 0;
     }
 

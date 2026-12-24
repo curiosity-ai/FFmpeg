@@ -23,7 +23,7 @@ public partial class DsicinVideo : Dsp
         int i = 0;
         for (i = 0; i < 3; ++i)
         {
-            cin.bitmap_table[i] = default;
+            cin.bitmap_table[i] = av_freed(cin.bitmap_table[i]);
         }
     }
 

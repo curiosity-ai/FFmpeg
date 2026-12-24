@@ -23,7 +23,7 @@ public partial class RoqAudioEnc : Dsp
     public int roq_dpcm_encode_close(AVCodecContext avctx)
     {
         ROQDPCMContext context = As<ROQDPCMContext>(avctx.priv_data);
-        context.frame_buffer = default;
+        context.frame_buffer = av_freed(context.frame_buffer);
         return 0;
     }
 

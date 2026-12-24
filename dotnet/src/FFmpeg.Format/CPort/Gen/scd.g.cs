@@ -362,10 +362,10 @@ public partial class Fmt_scd : FmtBase
     public int scd_read_close(AVFormatContext s)
     {
         SCDDemuxContext ctx = As<SCDDemuxContext>(s.priv_data);
-        ctx.hdr.table0.entries = default;
-        ctx.hdr.table1.entries = default;
-        ctx.hdr.table2.entries = default;
-        ctx.tracks = default;
+        ctx.hdr.table0.entries = av_freed(ctx.hdr.table0.entries);
+        ctx.hdr.table1.entries = av_freed(ctx.hdr.table1.entries);
+        ctx.hdr.table2.entries = av_freed(ctx.hdr.table2.entries);
+        ctx.tracks = av_freed(ctx.tracks);
         return 0;
     }
 

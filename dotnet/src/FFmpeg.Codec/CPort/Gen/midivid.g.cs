@@ -286,8 +286,8 @@ public partial class MidiVid : Dsp
     {
         MidiVidContext s = As<MidiVidContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
-        s.uncompressed = default;
-        s.skip = default;
+        s.uncompressed = av_freed(s.uncompressed);
+        s.skip = av_freed(s.skip);
         return 0;
     }
 

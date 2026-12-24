@@ -181,8 +181,8 @@ public partial class Fmt_mpjpegdec : SmallBase
     public int mpjpeg_read_close(AVFormatContext s)
     {
         MPJPEGDemuxContext mpjpeg = As<MPJPEGDemuxContext>(s.priv_data);
-        mpjpeg.boundary = default;
-        mpjpeg.searchstr = default;
+        mpjpeg.boundary = av_freed(mpjpeg.boundary);
+        mpjpeg.searchstr = av_freed(mpjpeg.searchstr);
         return 0;
     }
 
@@ -286,7 +286,7 @@ public partial class Fmt_mpjpegdec : SmallBase
                 break;
             }
         }
-        mime_type = default;
+        mime_type = av_freed(mime_type);
         return res.S8();
     }
 
@@ -306,7 +306,7 @@ public partial class Fmt_mpjpegdec : SmallBase
             {
                 mpjpeg.boundary = av_asprintf("--%s", boundary);
                 mpjpeg.searchstr = av_asprintf("\r\n--%s\r\n", boundary);
-                boundary = default;
+                boundary = av_freed(boundary);
             }
             else
             {
@@ -315,8 +315,8 @@ public partial class Fmt_mpjpegdec : SmallBase
             }
             if (mpjpeg.boundary.IsNull || mpjpeg.searchstr.IsNull)
             {
-                mpjpeg.boundary = default;
-                mpjpeg.searchstr = default;
+                mpjpeg.boundary = av_freed(mpjpeg.boundary);
+                mpjpeg.searchstr = av_freed(mpjpeg.searchstr);
                 return -ENOMEM;
             }
             mpjpeg.searchstr_len = (int)strlen(mpjpeg.searchstr);

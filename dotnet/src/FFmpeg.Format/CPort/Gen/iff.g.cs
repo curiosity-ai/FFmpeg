@@ -56,6 +56,7 @@ public partial class Fmt_iff : FmtBase
         }
         if ((res = ffio_read_size(s.pb, buf, (int)data_size)) < 0)
         {
+            av_free(buf);
             return res;
         }
         buf[(int)data_size] = 0;
@@ -624,7 +625,7 @@ public partial class Fmt_iff : FmtBase
                     }
                     if ((res = ffio_read_size(pb, stv.codecpar.extradata + IFF_EXTRA_VIDEO_SIZE, (int)data_size)) < 0)
                     {
-                        stv.codecpar.extradata = default;
+                        stv.codecpar.extradata = av_freed(stv.codecpar.extradata);
                         stv.codecpar.extradata_size = 0;
                         return res;
                     }

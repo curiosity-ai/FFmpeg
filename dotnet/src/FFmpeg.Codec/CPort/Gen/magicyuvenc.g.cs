@@ -628,11 +628,11 @@ public partial class MagicYuvEnc : ImgBase
             for (int i = 0; i < s.planes * s.nb_slices; i++)
             {
                 Slice sl = s.slices[i];
-                sl.slice = default;
+                sl.slice = av_freed(sl.slice);
             }
-            s.slices = default;
+            s.slices = av_freed(s.slices);
         }
-        s.decorrelate_buf = default;
+        s.decorrelate_buf = av_freed(s.decorrelate_buf);
         return 0;
     }
 

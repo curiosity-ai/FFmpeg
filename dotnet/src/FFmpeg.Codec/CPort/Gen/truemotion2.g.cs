@@ -186,6 +186,8 @@ public partial class TrueMotion2 : Dsp
         }
     out_:
         // free allocated memory
+        av_free(huff.nums.U8());
+        av_free(huff.lens);
         return res;
     }
 
@@ -202,6 +204,7 @@ public partial class TrueMotion2 : Dsp
 
     public void tm2_free_codes(TM2Codes code)
     {
+        av_free(code.recode.U8());
         ff_vlc_free(code.vlc);
     }
 
@@ -1120,14 +1123,14 @@ public partial class TrueMotion2 : Dsp
     {
         TM2Context l = As<TM2Context>(avctx.priv_data);
         int i = 0;
-        l.last = default;
+        l.last = av_freed(l.last);
         for (i = 0; i < TM2_NUM_STREAMS; i++)
         {
-            l.tokens[i] = default;
+            l.tokens[i] = av_freed(l.tokens[i]);
         }
-        l.Y_base = default;
-        l.UV_base = default;
-        l.buffer = default;
+        l.Y_base = av_freed(l.Y_base);
+        l.UV_base = av_freed(l.UV_base);
+        l.buffer = av_freed(l.buffer);
         l.buffer_size = 0;
         av_frame_free(ref l.pic);
         return 0;

@@ -47,7 +47,7 @@ public partial class G2Meet
 
     public void ff_els_decoder_uninit(ElsUnsignedRung rung)
     {
-        rung.rem_rung_list = default;
+        rung.rem_rung_list = av_freed(rung.rem_rung_list);
     }
 
     public int ff_els_decode_bit(ElsDecCtx ctx, PU8 rung)

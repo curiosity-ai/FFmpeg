@@ -162,7 +162,7 @@ public partial class Vble : Dsp
     public int vble_decode_close(AVCodecContext avctx)
     {
         VBLEContext ctx = As<VBLEContext>(avctx.priv_data);
-        ctx.val = default;
+        ctx.val = av_freed(ctx.val);
         return 0;
     }
 

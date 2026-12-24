@@ -74,6 +74,7 @@ public partial class Dsp
                 break;
             }
         }
+        av_free(h);
         return ret;
     }
 

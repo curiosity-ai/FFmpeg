@@ -94,8 +94,8 @@ public partial class Indeo3 : Dsp
         ctx.width = ctx.height = 0;
         for (p = 0; p < 3; p++)
         {
-            ctx.planes[p].buffers.V = default;
-            ctx.planes[p].buffers[1] = default;
+            ctx.planes[p].buffers.V = av_freed(ctx.planes[p].buffers.V);
+            ctx.planes[p].buffers[1] = av_freed(ctx.planes[p].buffers[1]);
             ctx.planes[p].pixels.V = ctx.planes[p].pixels[1] = default;
         }
     }

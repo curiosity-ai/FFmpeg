@@ -302,12 +302,12 @@ public partial class Sanm : Dsp
 
     public void destroy_buffers(SANMVideoContext ctx)
     {
-        ctx.fbuf = default;
-        ctx.frm0 = default;
-        ctx.frm1 = default;
-        ctx.frm2 = default;
-        ctx.stored_frame = default;
-        ctx.rle_buf = default;
+        ctx.fbuf = av_freed(ctx.fbuf);
+        ctx.frm0 = av_freed(ctx.frm0);
+        ctx.frm1 = av_freed(ctx.frm1);
+        ctx.frm2 = av_freed(ctx.frm2);
+        ctx.stored_frame = av_freed(ctx.stored_frame);
+        ctx.rle_buf = av_freed(ctx.rle_buf);
         ctx.frm0_size = ctx.frm1_size = ctx.frm2_size = 0u;
         init_sizes(ctx, 0, 0);
     }
@@ -2591,6 +2591,7 @@ public partial class Sanm : Dsp
             memcpy(bitstream, ctx.stored_frame, (int)ctx.stor_size);
             bytestream2_init(gb, bitstream, (int)ctx.stor_size);
             ret = process_frame_obj(ctx, gb, xoff, yoff);
+            av_free(bitstream);
         }
         else
         {

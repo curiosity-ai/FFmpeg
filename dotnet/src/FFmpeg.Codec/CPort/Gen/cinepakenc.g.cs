@@ -1297,14 +1297,14 @@ public partial class CinepakEnc : Dsp
         {
             av_frame_free(ref s.input_frame);
         }
-        s.codebook_input = default;
-        s.codebook_closest = default;
-        s.strip_buf = default;
-        s.frame_buf = default;
-        s.mb = default;
+        s.codebook_input = av_freed(s.codebook_input);
+        s.codebook_closest = av_freed(s.codebook_closest);
+        s.strip_buf = av_freed(s.strip_buf);
+        s.frame_buf = av_freed(s.frame_buf);
+        s.mb = av_freed(s.mb);
         for (x = 0; x < (avctx.pix_fmt == AV_PIX_FMT_RGB24 ? 4 : 3); x++)
         {
-            s.pict_bufs[x] = default;
+            s.pict_bufs[x] = av_freed(s.pict_bufs[x]);
         }
         return 0;
     }

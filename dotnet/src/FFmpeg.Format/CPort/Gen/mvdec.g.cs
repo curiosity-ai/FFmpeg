@@ -67,6 +67,7 @@ public partial class Fmt_mvdec : FmtBase
             return 0;
         }
         v = (int)strtol(s, default, 10);
+        av_free(s.U8());
         return v;
     }
 
@@ -79,6 +80,7 @@ public partial class Fmt_mvdec : FmtBase
             return new AVRational();
         }
         v = av_d2q(av_strtod(s, default), INT_MAX);
+        av_free(s.U8());
         return v;
     }
 
@@ -232,6 +234,7 @@ public partial class Fmt_mvdec : FmtBase
             else
             {
             }
+            av_free(str.U8());
         }
         else if (strcmp(name, "FPS") == 0)
         {

@@ -40,9 +40,9 @@ public partial class Hap
 
     public void ff_hap_free_context(HapContext ctx)
     {
-        ctx.tex_buf = default;
-        ctx.chunks = default;
-        ctx.chunk_results = default;
+        ctx.tex_buf = av_freed(ctx.tex_buf);
+        ctx.chunks = av_freed(ctx.chunks);
+        ctx.chunk_results = av_freed(ctx.chunk_results);
     }
 
     public int ff_hap_parse_section_header(GetByteContext gbc, ref int section_size, ref int section_type)

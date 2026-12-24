@@ -28,12 +28,12 @@ public partial class Fmt_paf : FmtBase
     public int read_close(AVFormatContext s)
     {
         PAFDemuxContext p = As<PAFDemuxContext>(s.priv_data);
-        p.blocks_count_table = default;
-        p.frames_offset_table = default;
-        p.blocks_offset_table = default;
-        p.video_frame = default;
-        p.audio_frame = default;
-        p.temp_audio_frame = default;
+        p.blocks_count_table = av_freed(p.blocks_count_table);
+        p.frames_offset_table = av_freed(p.frames_offset_table);
+        p.blocks_offset_table = av_freed(p.blocks_offset_table);
+        p.video_frame = av_freed(p.video_frame);
+        p.audio_frame = av_freed(p.audio_frame);
+        p.temp_audio_frame = av_freed(p.temp_audio_frame);
         return 0;
     }
 

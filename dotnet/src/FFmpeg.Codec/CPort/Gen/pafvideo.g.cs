@@ -31,7 +31,7 @@ public partial class PafVideo : Dsp
         av_frame_free(ref c.pic);
         for (i = 0; i < 4; i++)
         {
-            c.frame[i] = default;
+            c.frame[i] = av_freed(c.frame[i]);
         }
         return 0;
     }

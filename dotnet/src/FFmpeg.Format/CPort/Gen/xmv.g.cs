@@ -40,7 +40,7 @@ public partial class Fmt_xmv : FmtBase
     public int xmv_read_close(AVFormatContext s)
     {
         XMVDemuxContext xmv = As<XMVDemuxContext>(s.priv_data);
-        xmv.audio = default;
+        xmv.audio = av_freed(xmv.audio);
         return 0;
     }
 

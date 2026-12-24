@@ -294,8 +294,8 @@ public partial class Vb : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         VBDecContext c = As<VBDecContext>(avctx.priv_data);
-        c.frame = default;
-        c.prev_frame = default;
+        c.frame = av_freed(c.frame);
+        c.prev_frame = av_freed(c.prev_frame);
         return 0;
     }
 

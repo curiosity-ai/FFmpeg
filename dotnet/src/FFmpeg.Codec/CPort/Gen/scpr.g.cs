@@ -2818,7 +2818,7 @@ public partial class Scpr : Dsp
     public int decode_close(AVCodecContext avctx)
     {
         SCPRContext s = As<SCPRContext>(avctx.priv_data);
-        s.blocks = default;
+        s.blocks = av_freed(s.blocks);
         av_frame_free(ref s.last_frame);
         av_frame_free(ref s.current_frame);
         return 0;

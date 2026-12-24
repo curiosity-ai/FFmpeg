@@ -745,9 +745,9 @@ public partial class Fmvc : Dsp
     public int decode_close(AVCodecContext avctx)
     {
         FMVCContext s = As<FMVCContext>(avctx.priv_data);
-        s.buffer = default;
-        s.pbuffer = default;
-        s.blocks = default;
+        s.buffer = av_freed(s.buffer);
+        s.pbuffer = av_freed(s.pbuffer);
+        s.blocks = av_freed(s.blocks);
         return 0;
     }
 

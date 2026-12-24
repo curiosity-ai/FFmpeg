@@ -69,7 +69,7 @@ public partial class FlashSv : Dsp
         // release the frame if needed
         av_frame_free(ref s.frame);
         // free the tmpblock
-        s.tmpblock = default;
+        s.tmpblock = av_freed(s.tmpblock);
         return 0;
     }
 
@@ -292,7 +292,7 @@ public partial class FlashSv : Dsp
         s.image_height = (int)get_bits(gb, 12);
         if (last_blockwidth != s.block_width || last_blockheight != s.block_height)
         {
-            s.blocks = default;
+            s.blocks = av_freed(s.blocks);
         }
         if (s.ver == 2)
         {
@@ -516,8 +516,8 @@ public partial class FlashSv : Dsp
         FlashSVContext s = As<FlashSVContext>(avctx.priv_data);
         av_buffer_unref(ref s.keyframedata_buf);
         s.keyframedata = default;
-        s.blocks = default;
-        s.keyframe = default;
+        s.blocks = av_freed(s.blocks);
+        s.keyframe = av_freed(s.keyframe);
         flashsv_decode_end(avctx);
         return 0;
     }

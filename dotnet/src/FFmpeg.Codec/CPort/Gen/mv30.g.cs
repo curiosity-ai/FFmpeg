@@ -748,9 +748,9 @@ public partial class Mv30 : Dsp
     {
         MV30Context s = As<MV30Context>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
-        s.coeffs = default;
+        s.coeffs = av_freed(s.coeffs);
         s.coeffs_size = 0u;
-        s.mvectors = default;
+        s.mvectors = av_freed(s.mvectors);
         s.mvectors_size = 0u;
         return 0;
     }

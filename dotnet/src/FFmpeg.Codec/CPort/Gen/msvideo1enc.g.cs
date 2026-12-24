@@ -344,7 +344,7 @@ public partial class MsVideo1Enc : Dsp
     public int encode_end(AVCodecContext avctx)
     {
         Msvideo1EncContext c = As<Msvideo1EncContext>(avctx.priv_data);
-        c.prev = default;
+        c.prev = av_freed(c.prev);
         avpriv_elbg_free(ref c.elbg);
         return 0;
     }

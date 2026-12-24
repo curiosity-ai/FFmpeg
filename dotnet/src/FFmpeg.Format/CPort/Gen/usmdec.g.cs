@@ -515,7 +515,7 @@ public partial class Fmt_usmdec : FmtBase
     public int usm_read_close(AVFormatContext s)
     {
         USMDemuxContext usm = As<USMDemuxContext>(s.priv_data);
-        usm.header = default;
+        usm.header = av_freed(usm.header);
         usm.header_size = 0u;
         return 0;
     }

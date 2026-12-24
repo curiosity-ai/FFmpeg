@@ -613,9 +613,9 @@ public partial class NotchLc : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         NotchLCContext s = As<NotchLCContext>(avctx.priv_data);
-        s.uncompressed_buffer = default;
+        s.uncompressed_buffer = av_freed(s.uncompressed_buffer);
         s.uncompressed_size = 0u;
-        s.lzf_buffer = default;
+        s.lzf_buffer = av_freed(s.lzf_buffer);
         s.lzf_size = 0UL;
         return 0;
     }

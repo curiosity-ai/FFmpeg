@@ -236,7 +236,7 @@ public partial class Fmt_icodec : SmallBase
     public int ico_read_close(AVFormatContext s)
     {
         IcoDemuxContext ico = As<IcoDemuxContext>(s.priv_data);
-        ico.images = default;
+        ico.images = av_freed(ico.images);
         return 0;
     }
 

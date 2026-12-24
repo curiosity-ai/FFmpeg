@@ -619,8 +619,8 @@ public partial class Exr : ImgBase
         }
         if (td.bitmap.IsNull || td.lut.IsNull)
         {
-            td.bitmap = default;
-            td.lut = default;
+            td.bitmap = av_freed(td.bitmap);
+            td.lut = av_freed(td.lut);
             return -ENOMEM;
         }
         bytestream2_init(gb, src, ssize);
@@ -2468,21 +2468,21 @@ public partial class Exr : ImgBase
         for (i = 0; i < avctx.thread_count; i++)
         {
             EXRThreadData td = s.thread_data[i];
-            td.uncompressed_data = default;
-            td.tmp = default;
-            td.bitmap = default;
-            td.lut = default;
-            td.he_len = default;
-            td.freq = default;
-            td.ac_data = default;
-            td.dc_data = default;
-            td.rle_data = default;
-            td.rle_raw_data = default;
+            td.uncompressed_data = av_freed(td.uncompressed_data);
+            td.tmp = av_freed(td.tmp);
+            td.bitmap = av_freed(td.bitmap);
+            td.lut = av_freed(td.lut);
+            td.he_len = av_freed(td.he_len);
+            td.freq = av_freed(td.freq);
+            td.ac_data = av_freed(td.ac_data);
+            td.dc_data = av_freed(td.dc_data);
+            td.rle_data = av_freed(td.rle_data);
+            td.rle_raw_data = av_freed(td.rle_raw_data);
             ff_vlc_free(td.vlc);
         }
-        s.thread_data = default;
-        s.channels = default;
-        s.offset_table = default;
+        s.thread_data = av_freed(s.thread_data);
+        s.channels = av_freed(s.channels);
+        s.offset_table = av_freed(s.offset_table);
         return 0;
     }
 

@@ -310,7 +310,7 @@ public partial class jpegxs_parser : CLibParser
     {
         JPEGXSParseContext jpegxs = As<JPEGXSParseContext>(s.priv_data);
         ParseContext pc = jpegxs.pc;
-        pc.buffer = default;
+        pc.buffer = av_freed(pc.buffer);
     }
 
     /// <summary>A new instance of the module with its description.</summary>

@@ -931,7 +931,7 @@ public partial class Mss3 : Dsp
         av_frame_free(ref c.pic);
         for (i = 0; i < 3; i++)
         {
-            c.dct_coder[i].prev_dc = default;
+            c.dct_coder[i].prev_dc = av_freed(c.dct_coder[i].prev_dc);
         }
         return 0;
     }

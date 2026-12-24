@@ -439,6 +439,7 @@ public partial class TiffEnc : ImgBase
                 zn += (int)bytes_per_row;
             }
             ret = encode_strip(s, zbuf.S8(), ptr.V, zn, s.compr);
+            av_free(zbuf);
             if (ret < 0)
             {
                 goto fail_;
@@ -674,9 +675,9 @@ public partial class TiffEnc : ImgBase
     public int encode_close(AVCodecContext avctx)
     {
         TiffEncoderContext s = As<TiffEncoderContext>(avctx.priv_data);
-        s.strip_sizes = default;
-        s.strip_offsets = default;
-        s.yuv_line = default;
+        s.strip_sizes = av_freed(s.strip_sizes);
+        s.strip_offsets = av_freed(s.strip_offsets);
+        s.yuv_line = av_freed(s.yuv_line);
         return 0;
     }
 

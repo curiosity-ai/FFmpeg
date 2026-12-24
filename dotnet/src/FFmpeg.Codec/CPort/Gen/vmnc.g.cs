@@ -383,9 +383,9 @@ public partial class Vmnc : Dsp
 
     public void reset_buffers(VmncContext c)
     {
-        c.curbits = default;
-        c.curmask = default;
-        c.screendta = default;
+        c.curbits = av_freed(c.curbits);
+        c.curmask = av_freed(c.curmask);
+        c.screendta = av_freed(c.screendta);
         c.cur_w = c.cur_h = 0;
         c.cur_hx = c.cur_hy = 0;
     }
@@ -648,9 +648,9 @@ public partial class Vmnc : Dsp
     {
         VmncContext c = As<VmncContext>(avctx.priv_data);
         av_frame_free(ref c.pic);
-        c.curbits = default;
-        c.curmask = default;
-        c.screendta = default;
+        c.curbits = av_freed(c.curbits);
+        c.curmask = av_freed(c.curmask);
+        c.screendta = av_freed(c.screendta);
         return 0;
     }
 

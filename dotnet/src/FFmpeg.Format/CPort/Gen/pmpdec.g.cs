@@ -178,7 +178,7 @@ public partial class Fmt_pmpdec : FmtBase
     public int pmp_close(AVFormatContext s)
     {
         PMPContext pmp = As<PMPContext>(s.priv_data);
-        pmp.packet_sizes = default;
+        pmp.packet_sizes = av_freed(pmp.packet_sizes);
         return 0;
     }
 

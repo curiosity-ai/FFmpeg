@@ -135,11 +135,11 @@ public partial class ExrEnc : ImgBase
         for (int y = 0; y < s.nb_scanlines && !s.scanline.IsNull; y++)
         {
             EXRScanlineData scanline = s.scanline[y];
-            scanline.tmp = default;
-            scanline.compressed_data = default;
-            scanline.uncompressed_data = default;
+            scanline.tmp = av_freed(scanline.tmp);
+            scanline.compressed_data = av_freed(scanline.compressed_data);
+            scanline.uncompressed_data = av_freed(scanline.uncompressed_data);
         }
-        s.scanline = default;
+        s.scanline = av_freed(s.scanline);
         return 0;
     }
 

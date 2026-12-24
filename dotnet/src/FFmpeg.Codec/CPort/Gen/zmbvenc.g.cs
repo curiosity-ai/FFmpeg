@@ -317,9 +317,9 @@ public partial class ZmbvEnc : Dsp
     public int encode_end(AVCodecContext avctx)
     {
         ZmbvEncContext c = As<ZmbvEncContext>(avctx.priv_data);
-        c.comp_buf = default;
-        c.work_buf = default;
-        c.prev_buf = default;
+        c.comp_buf = av_freed(c.comp_buf);
+        c.work_buf = av_freed(c.work_buf);
+        c.prev_buf = av_freed(c.prev_buf);
         ff_deflate_end(c.zstream);
         return 0;
     }

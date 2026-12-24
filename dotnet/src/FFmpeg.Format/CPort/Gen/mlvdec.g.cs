@@ -97,6 +97,7 @@ public partial class Fmt_mlvdec : SmallBase
         ret = avio_read(pb, value.U8(), (int)size);
         if ((uint)ret != size || size == 0 || value.V == 0)
         {
+            av_free(value.U8());
             return;
         }
         value[(int)size] = 0;
@@ -472,6 +473,7 @@ public partial class Fmt_mlvdec : SmallBase
                     continue;
                 }
             }
+            av_free(filename.U8());
         }
         if (vst != null)
         {

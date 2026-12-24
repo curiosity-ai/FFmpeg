@@ -134,7 +134,7 @@ public partial class Tscc : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         TsccContext c = As<TsccContext>(avctx.priv_data);
-        c.decomp_buf = default;
+        c.decomp_buf = av_freed(c.decomp_buf);
         av_frame_free(ref c.frame);
         ff_inflate_end(c.zstream);
         return 0;

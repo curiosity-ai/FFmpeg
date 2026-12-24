@@ -57,7 +57,7 @@ public partial class Fmt_smjpegdec : FmtBase
                     }
                     if ((uint)avio_read(pb, comment.U8(), (int)hlength) != hlength)
                     {
-                        comment = default;
+                        comment = av_freed(comment);
                         return AVERROR_INVALIDDATA;
                     }
                     comment[(int)hlength] = 0;

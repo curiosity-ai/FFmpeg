@@ -432,7 +432,7 @@ public partial class Fic : Dsp
     public int fic_decode_close(AVCodecContext avctx)
     {
         FICContext ctx = As<FICContext>(avctx.priv_data);
-        ctx.slice_data = default;
+        ctx.slice_data = av_freed(ctx.slice_data);
         av_frame_free(ref ctx.final_frame);
         av_frame_free(ref ctx.frame);
         return 0;

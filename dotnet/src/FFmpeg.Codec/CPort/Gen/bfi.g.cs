@@ -183,7 +183,7 @@ public partial class Bfi : Dsp
     public int bfi_decode_close(AVCodecContext avctx)
     {
         BFIContext bfi = As<BFIContext>(avctx.priv_data);
-        bfi.dst = default;
+        bfi.dst = av_freed(bfi.dst);
         return 0;
     }
 

@@ -904,11 +904,11 @@ public partial class Rasc : Dsp
     public int decode_close(AVCodecContext avctx)
     {
         RASCContext s = As<RASCContext>(avctx.priv_data);
-        s.cursor = default;
+        s.cursor = av_freed(s.cursor);
         s.cursor_size = 0;
-        s.delta = default;
+        s.delta = av_freed(s.delta);
         s.delta_size = 0;
-        s.mv_scratch = default;
+        s.mv_scratch = av_freed(s.mv_scratch);
         s.mv_scratch_size = 0u;
         av_frame_free(ref s.frame1);
         av_frame_free(ref s.frame2);

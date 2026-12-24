@@ -247,7 +247,7 @@ public partial class V210 : Dsp
             }
             decode_row(psrc.U32(), pointers.V.U16(), pointers[1].U16(), pointers[2].U16(), avctx.width * avctx.height, s.unpack_frame);
             av_image_copy2(pic.data, pic.linesize, pointers, linesizes, avctx.pix_fmt, avctx.width, avctx.height);
-            pointers.V = default;
+            pointers.V = av_freed(pointers.V);
         }
         if ((uint)avctx.field_order > (uint)AV_FIELD_PROGRESSIVE)
         {

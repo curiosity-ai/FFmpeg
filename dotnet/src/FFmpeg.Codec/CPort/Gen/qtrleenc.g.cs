@@ -28,6 +28,9 @@ public partial class QtrleEnc : Dsp
     {
         QtrleEncContext s = As<QtrleEncContext>(avctx.priv_data);
         av_frame_free(ref s.previous_frame);
+        av_free(s.rlecode_table.U8());
+        av_free(s.length_table.U8());
+        av_free(s.skip_table);
         return 0;
     }
 

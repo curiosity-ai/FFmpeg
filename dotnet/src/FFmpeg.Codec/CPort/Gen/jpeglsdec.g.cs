@@ -595,6 +595,7 @@ public partial class JpegLs : ImgBase
             }
         }
     end_:
+        av_free(zero);
         return ret;
     }
 

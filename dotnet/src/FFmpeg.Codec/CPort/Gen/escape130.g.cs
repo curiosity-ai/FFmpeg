@@ -91,9 +91,9 @@ public partial class Escape130 : Dsp
     public int escape130_decode_close(AVCodecContext avctx)
     {
         Escape130Context s = As<Escape130Context>(avctx.priv_data);
-        s.old_y_avg = default;
-        s.buf1 = default;
-        s.buf2 = default;
+        s.old_y_avg = av_freed(s.old_y_avg);
+        s.buf1 = av_freed(s.buf1);
+        s.buf2 = av_freed(s.buf2);
         return 0;
     }
 

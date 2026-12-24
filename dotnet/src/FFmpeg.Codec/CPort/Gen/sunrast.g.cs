@@ -165,7 +165,7 @@ public partial class Sunrast : Dsp
                 run = 1;
                 if (buf_end - buf < 1L)
                 {
-                    ptr2 = default;
+                    ptr2 = av_freed(ptr2);
                     return AVERROR_INVALIDDATA;
                 }
                 if ((value = buf.Get()) == 128)
@@ -239,7 +239,7 @@ public partial class Sunrast : Dsp
                 ptr += p.linesize.V;
                 ptr2 += (int)((w + 15u >> 3) * depth);
             }
-            ptr_free = default;
+            ptr_free = av_freed(ptr_free);
         }
         got_frame = 1;
         return (int)(buf - bufstart);

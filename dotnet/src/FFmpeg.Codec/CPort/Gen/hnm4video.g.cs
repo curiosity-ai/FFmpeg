@@ -558,9 +558,9 @@ public partial class Hnm4 : Dsp
     public int hnm_decode_end(AVCodecContext avctx)
     {
         Hnm4VideoContext hnm = As<Hnm4VideoContext>(avctx.priv_data);
-        hnm.buffer1 = default;
-        hnm.buffer2 = default;
-        hnm.processed = default;
+        hnm.buffer1 = av_freed(hnm.buffer1);
+        hnm.buffer2 = av_freed(hnm.buffer2);
+        hnm.processed = av_freed(hnm.processed);
         return 0;
     }
 

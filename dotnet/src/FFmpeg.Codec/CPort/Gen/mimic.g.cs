@@ -47,7 +47,7 @@ public partial class Mimic : Dsp
     public int mimic_decode_end(AVCodecContext avctx)
     {
         MimicContext ctx = As<MimicContext>(avctx.priv_data);
-        ctx.swap_buf = default;
+        ctx.swap_buf = av_freed(ctx.swap_buf);
         ctx.swap_buf_size = 0;
         for (int i = 0; (ulong)i < 16UL; i++)
         {

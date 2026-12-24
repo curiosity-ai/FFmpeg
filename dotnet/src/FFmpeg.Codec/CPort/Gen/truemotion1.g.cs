@@ -2596,7 +2596,7 @@ public partial class TrueMotion1 : Dsp
     {
         TrueMotion1Context s = As<TrueMotion1Context>(avctx.priv_data);
         av_frame_free(ref s.frame);
-        s.vert_pred = default;
+        s.vert_pred = av_freed(s.vert_pred);
         return 0;
     }
 

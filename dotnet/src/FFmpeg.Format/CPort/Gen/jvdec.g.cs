@@ -35,7 +35,7 @@ public partial class Fmt_jvdec : FmtBase
     public int read_close(AVFormatContext s)
     {
         JVDemuxContext jv = As<JVDemuxContext>(s.priv_data);
-        jv.frames = default;
+        jv.frames = av_freed(jv.frames);
         return 0;
     }
 

@@ -427,7 +427,7 @@ public partial class Fraps : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         FrapsContext s = As<FrapsContext>(avctx.priv_data);
-        s.tmpbuf = default;
+        s.tmpbuf = av_freed(s.tmpbuf);
         return 0;
     }
 

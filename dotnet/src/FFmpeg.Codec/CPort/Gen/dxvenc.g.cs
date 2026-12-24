@@ -260,7 +260,7 @@ public partial class DxvEnc : Dsp
             ff_texturedsp_exec_compress_threads(avctx, ctx.enc);
             if (safe_data.V != frame.data.V)
             {
-                safe_data.V = default;
+                safe_data.V = av_freed(safe_data.V);
             }
         }
         else
@@ -336,7 +336,7 @@ public partial class DxvEnc : Dsp
     public int dxv_close(AVCodecContext avctx)
     {
         DXVEncContext ctx = As<DXVEncContext>(avctx.priv_data);
-        ctx.tex_data = default;
+        ctx.tex_data = av_freed(ctx.tex_data);
         ff_hashtable_freep(ref ctx.color_ht);
         ff_hashtable_freep(ref ctx.lut_ht);
         ff_hashtable_freep(ref ctx.combo_ht);

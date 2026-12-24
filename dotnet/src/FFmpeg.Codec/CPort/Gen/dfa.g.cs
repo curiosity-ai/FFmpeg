@@ -505,7 +505,7 @@ public partial class Dfa : Dsp
     public int dfa_decode_end(AVCodecContext avctx)
     {
         DfaContext s = As<DfaContext>(avctx.priv_data);
-        s.frame_buf = default;
+        s.frame_buf = av_freed(s.frame_buf);
         return 0;
     }
 

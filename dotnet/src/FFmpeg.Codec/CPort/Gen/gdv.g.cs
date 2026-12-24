@@ -640,7 +640,7 @@ public partial class Gdv : Dsp
     public int gdv_decode_close(AVCodecContext avctx)
     {
         GDVContext gdv = As<GDVContext>(avctx.priv_data);
-        gdv.frame = default;
+        gdv.frame = av_freed(gdv.frame);
         return 0;
     }
 

@@ -101,7 +101,7 @@ public partial class Fmt_wc3movie : FmtBase
                     }
                     if ((ret = ffio_read_size(pb, buffer.U8(), (int)size)) < 0)
                     {
-                        buffer = default;
+                        buffer = av_freed(buffer);
                         return ret;
                     }
                     buffer[(int)size] = 0;

@@ -24,7 +24,7 @@ public partial class Screenpresso : Dsp
     {
         ScreenpressoContext ctx = As<ScreenpressoContext>(avctx.priv_data);
         av_frame_free(ref ctx.current);
-        ctx.inflated_buf = default;
+        ctx.inflated_buf = av_freed(ctx.inflated_buf);
         return 0;
     }
 

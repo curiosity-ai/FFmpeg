@@ -263,7 +263,7 @@ public partial class dirac_parser : CLibParser
         DiracParseContext pc = As<DiracParseContext>(s.priv_data);
         if (pc.buffer_size > 0)
         {
-            pc.buffer = default;
+            pc.buffer = av_freed(pc.buffer);
         }
     }
 

@@ -1469,13 +1469,13 @@ public partial class Agm : Dsp
         AGMContext s = As<AGMContext>(avctx.priv_data);
         ff_vlc_free(s.vlc);
         av_frame_free(ref s.prev_frame);
-        s.mvectors = default;
+        s.mvectors = av_freed(s.mvectors);
         s.mvectors_size = 0u;
-        s.wblocks = default;
+        s.wblocks = av_freed(s.wblocks);
         s.wblocks_size = 0u;
-        s.output = default;
+        s.output = av_freed(s.output);
         s.padded_output_size = 0u;
-        s.map = default;
+        s.map = av_freed(s.map);
         s.map_size = 0u;
         return 0;
     }

@@ -73,7 +73,7 @@ public partial class EightSvx : Dsp
             {
                 if ((esc.data[1] = PU8.Alloc((int)(ulong)chan_size)).IsNull)
                 {
-                    esc.data.V = default;
+                    esc.data.V = av_freed(esc.data.V);
                     return -ENOMEM;
                 }
             }
@@ -150,8 +150,8 @@ public partial class EightSvx : Dsp
     public int eightsvx_decode_close(AVCodecContext avctx)
     {
         EightSvxContext esc = As<EightSvxContext>(avctx.priv_data);
-        esc.data.V = default;
-        esc.data[1] = default;
+        esc.data.V = av_freed(esc.data.V);
+        esc.data[1] = av_freed(esc.data[1]);
         esc.data_size = 0;
         esc.data_idx = 0;
         return 0;

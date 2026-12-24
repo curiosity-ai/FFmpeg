@@ -21,8 +21,8 @@ public partial class Xxan : Dsp
     {
         XanContext s = As<XanContext>(avctx.priv_data);
         av_frame_free(ref s.pic);
-        s.y_buffer = default;
-        s.scratch_buffer = default;
+        s.y_buffer = av_freed(s.y_buffer);
+        s.scratch_buffer = av_freed(s.scratch_buffer);
         return 0;
     }
 

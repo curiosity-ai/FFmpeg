@@ -1344,9 +1344,9 @@ public partial class MobiClip : Dsp
     public int mobiclip_close(AVCodecContext avctx)
     {
         MobiClipContext s = As<MobiClipContext>(avctx.priv_data);
-        s.bitstream = default;
+        s.bitstream = av_freed(s.bitstream);
         s.bitstream_size = 0;
-        s.motion = default;
+        s.motion = av_freed(s.motion);
         s.motion_size = 0;
         for (int i = 0; i < 6; i++)
         {

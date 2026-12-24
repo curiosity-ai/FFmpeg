@@ -281,7 +281,7 @@ public partial class Fmt_pp_bnk : FmtBase
     public int pp_bnk_read_close(AVFormatContext s)
     {
         PPBnkCtx ctx = As<PPBnkCtx>(s.priv_data);
-        ctx.tracks = default;
+        ctx.tracks = av_freed(ctx.tracks);
         return 0;
     }
 

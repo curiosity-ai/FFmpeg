@@ -15,7 +15,7 @@ public partial class Fmt_pdvenc : FmtBase
     public void pdv_deinit(AVFormatContext s)
     {
         PDVMuxContext pdv = As<PDVMuxContext>(s.priv_data);
-        pdv.entries = default;
+        pdv.entries = av_freed(pdv.entries);
     }
 
     public sealed class PDVMuxContext : ICStruct<PDVMuxContext>

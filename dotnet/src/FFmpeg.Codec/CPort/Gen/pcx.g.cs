@@ -261,6 +261,7 @@ public partial class Pcx : Dsp
         }
         got_frame = 1;
     end_:
+        av_free(scanline);
         return ret;
     }
 

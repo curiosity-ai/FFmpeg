@@ -243,10 +243,10 @@ public partial class A64Multi : Dsp
     {
         A64Context c = As<A64Context>(avctx.priv_data);
         avpriv_elbg_free(ref c.elbg);
-        c.mc_meta_charset = default;
-        c.mc_best_cb = default;
-        c.mc_charmap = default;
-        c.mc_colram = default;
+        c.mc_meta_charset = av_freed(c.mc_meta_charset);
+        c.mc_best_cb = av_freed(c.mc_best_cb);
+        c.mc_charmap = av_freed(c.mc_charmap);
+        c.mc_colram = av_freed(c.mc_colram);
         return 0;
     }
 

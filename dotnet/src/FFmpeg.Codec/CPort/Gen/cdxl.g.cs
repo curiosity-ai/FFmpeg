@@ -402,7 +402,7 @@ public partial class Cdxl : Dsp
     public int cdxl_decode_end(AVCodecContext avctx)
     {
         CDXLVideoContext c = As<CDXLVideoContext>(avctx.priv_data);
-        c.new_video = default;
+        c.new_video = av_freed(c.new_video);
         return 0;
     }
 

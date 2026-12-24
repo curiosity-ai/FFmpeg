@@ -123,6 +123,9 @@ public partial class Fmt_rl2 : FmtBase
         chunk_offset = PU32.Alloc((int)(frame_count * 4UL));
         if (chunk_size.IsNull || audio_size.IsNull || chunk_offset.IsNull)
         {
+            av_free(chunk_size.U8());
+            av_free(audio_size.U8());
+            av_free(chunk_offset.U8());
             return -ENOMEM;
         }
         // read offset and size tables
@@ -170,6 +173,9 @@ public partial class Fmt_rl2 : FmtBase
             ++video_frame_counter;
         }
     end_:
+        av_free(chunk_size.U8());
+        av_free(audio_size.U8());
+        av_free(chunk_offset.U8());
         return ret;
     }
 

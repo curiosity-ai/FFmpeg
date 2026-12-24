@@ -528,7 +528,7 @@ public partial class Imm4 : Dsp
     {
         IMM4Context s = As<IMM4Context>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
-        s.bitstream = default;
+        s.bitstream = av_freed(s.bitstream);
         s.bitstream_size = 0;
         return 0;
     }

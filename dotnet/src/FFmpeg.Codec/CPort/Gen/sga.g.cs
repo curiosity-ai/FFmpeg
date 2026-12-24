@@ -558,9 +558,9 @@ public partial class Sga : Dsp
     public int sga_decode_end(AVCodecContext avctx)
     {
         SGAVideoContext s = As<SGAVideoContext>(avctx.priv_data);
-        s.tileindex_data = default;
+        s.tileindex_data = av_freed(s.tileindex_data);
         s.tileindex_size = 0u;
-        s.palmapindex_data = default;
+        s.palmapindex_data = av_freed(s.palmapindex_data);
         s.palmapindex_size = 0u;
         return 0;
     }

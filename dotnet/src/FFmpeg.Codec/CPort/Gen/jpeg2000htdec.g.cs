@@ -154,8 +154,8 @@ public partial class Jpeg2000
             }
         }
     free_:
-        sample_buf = default;
-        block_states = default;
+        sample_buf = av_freed(sample_buf);
+        block_states = av_freed(block_states);
         return ret;
     }
 
@@ -766,9 +766,9 @@ public partial class Jpeg2000
         }
         ret = 1;
     free_:
-        sigma_n = default;
-        E = default;
-        mu_n = default;
+        sigma_n = av_freed(sigma_n);
+        E = av_freed(E);
+        mu_n = av_freed(mu_n);
         return ret;
     }
 

@@ -34,7 +34,7 @@ public partial class Fmt_segafilm : FmtBase
     public int film_read_close(AVFormatContext s)
     {
         FilmDemuxContext film = As<FilmDemuxContext>(s.priv_data);
-        film.sample_table = default;
+        film.sample_table = av_freed(film.sample_table);
         return 0;
     }
 

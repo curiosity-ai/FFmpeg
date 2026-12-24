@@ -54,6 +54,7 @@ public partial class Fmt_vqf : FmtBase
         ret = ffio_read_size(s.pb, buf.U8(), len);
         if (ret < 0)
         {
+            av_free(buf.U8());
             return ret;
         }
         buf[len] = 0;

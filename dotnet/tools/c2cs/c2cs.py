@@ -1012,9 +1012,12 @@ class Tr:
                 s = strip(args[0])
                 x = s['inner'][0] if s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and name == 'av_freep' else None
                 if x is None and name == 'av_freep': c = self.refof(args[0]); return Ex(f'av_freep({c or self.E(args[0]).c})', 100, VOID)
-                if x is None: return Ex('', 100, VOID)
-                l = self.L(x); lt = self.T(x)
-                r = self.assign(l, Ex(self.default(lt, l.rep if l.kind == 'var' else 'obj'), 100, lt)); r.t = VOID; return r
+                if x is None:
+                    if s['kind'] == 'CallExpr' or self.T(s)[0] != 'ptr': return Ex('', 100, VOID)
+                    return Ex(f'av_free({self.E(args[0]).c})', 100, VOID)
+                l = self.L(x); lt = self.T(x); old = self.E(x)
+                d = self.default(lt, l.rep if l.kind == 'var' else 'obj')
+                r = self.assign(l, Ex(d if d == 'null' else f'av_freed({old.c})', 100, lt)); r.t = VOID; return r
             if name in ('av_reallocp', 'av_reallocp_array'):
                 x = strip(args[0]); x = x['inner'][0] if x['kind'] == 'UnaryOperator' and x['opcode'] == '&' else None
                 if x is None: raise NotImplementedError('av_reallocp of a pointer to a pointer')

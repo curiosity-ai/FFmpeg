@@ -462,7 +462,7 @@ public partial class Psd : Dsp
             ret = decode_rle(s);
             if (ret < 0)
             {
-                s.tmp = default;
+                s.tmp = av_freed(s.tmp);
                 return ret;
             }
             ptr_data = s.tmp;
@@ -477,7 +477,7 @@ public partial class Psd : Dsp
         }
         if ((ret = ff_thread_get_buffer(avctx, picture, 0)) < 0)
         {
-            s.tmp = default;
+            s.tmp = av_freed(s.tmp);
             return ret;
         }
         // Store data
@@ -597,7 +597,7 @@ public partial class Psd : Dsp
         {
             memcpy(picture.data[1], s.palette, (int)(ulong)AVPALETTE_SIZE);
         }
-        s.tmp = default;
+        s.tmp = av_freed(s.tmp);
         picture.pict_type = AV_PICTURE_TYPE_I;
         got_frame = 1;
         return avpkt.size;

@@ -824,31 +824,31 @@ public partial class ImgBase
                     {
                         Jpeg2000Prec prec = band.prec[precno];
                         int nb_code_blocks = prec.nb_codeblocks_height * prec.nb_codeblocks_width;
-                        prec.zerobits = default;
-                        prec.cblkincl = default;
+                        prec.zerobits = av_freed(prec.zerobits);
+                        prec.cblkincl = av_freed(prec.cblkincl);
                         if (!prec.cblk.IsNull)
                         {
                             int cblkno = 0;
                             for (cblkno = 0; cblkno < nb_code_blocks; cblkno++)
                             {
                                 Jpeg2000Cblk cblk = prec.cblk[cblkno];
-                                cblk.data = default;
-                                cblk.passes = default;
-                                cblk.lengthinc = default;
-                                cblk.data_start = default;
-                                cblk.layers = default;
+                                cblk.data = av_freed(cblk.data);
+                                cblk.passes = av_freed(cblk.passes);
+                                cblk.lengthinc = av_freed(cblk.lengthinc);
+                                cblk.data_start = av_freed(cblk.data_start);
+                                cblk.layers = av_freed(cblk.layers);
                             }
-                            prec.cblk = default;
+                            prec.cblk = av_freed(prec.cblk);
                         }
                     }
                 }
-                band.prec = default;
+                band.prec = av_freed(band.prec);
             }
-            reslevel.band = default;
+            reslevel.band = av_freed(reslevel.band);
         }
         ff_dwt_destroy(comp.dwt);
-        comp.reslevel = default;
-        comp.i_data = default;
-        comp.f_data = default;
+        comp.reslevel = av_freed(comp.reslevel);
+        comp.i_data = av_freed(comp.i_data);
+        comp.f_data = av_freed(comp.f_data);
     }
 }

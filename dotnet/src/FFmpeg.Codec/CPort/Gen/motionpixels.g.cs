@@ -22,10 +22,10 @@ public partial class MotionPixels : Dsp
     public int mp_decode_end(AVCodecContext avctx)
     {
         MotionPixelsContext mp = As<MotionPixelsContext>(avctx.priv_data);
-        mp.changes_map = default;
-        mp.vpt = default;
-        mp.hpt = default;
-        mp.bswapbuf = default;
+        mp.changes_map = av_freed(mp.changes_map);
+        mp.vpt = av_freed(mp.vpt);
+        mp.hpt = av_freed(mp.hpt);
+        mp.bswapbuf = av_freed(mp.bswapbuf);
         av_frame_free(ref mp.frame);
         return 0;
     }

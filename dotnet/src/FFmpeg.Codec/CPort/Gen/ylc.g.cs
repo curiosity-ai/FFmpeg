@@ -370,7 +370,7 @@ public partial class Ylc : Dsp
         {
             ff_vlc_free(s.vlc[i]);
         }
-        s.buffer = default;
+        s.buffer = av_freed(s.buffer);
         s.buffer_size = 0;
         return 0;
     }

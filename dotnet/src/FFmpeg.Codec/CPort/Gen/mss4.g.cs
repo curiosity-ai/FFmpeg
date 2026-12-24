@@ -605,7 +605,7 @@ public partial class Mss4 : Dsp
         av_frame_free(ref c.pic);
         for (i = 0; i < 3; i++)
         {
-            c.prev_dc[i] = default;
+            c.prev_dc[i] = av_freed(c.prev_dc[i]);
         }
         return 0;
     }

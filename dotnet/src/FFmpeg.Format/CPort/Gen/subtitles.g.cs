@@ -308,7 +308,7 @@ public partial class SmallBase
         {
             av_packet_free(ref q.subs[i]);
         }
-        q.subs = default;
+        q.subs = av_freed(q.subs);
         q.nb_subs = q.allocated_size = q.current_sub_idx = 0;
     }
 

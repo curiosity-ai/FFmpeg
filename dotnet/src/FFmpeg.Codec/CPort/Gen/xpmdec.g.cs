@@ -687,8 +687,8 @@ public partial class Xpm : Dsp
     public int xpm_decode_close(AVCodecContext avctx)
     {
         XPMContext x = As<XPMContext>(avctx.priv_data);
-        x.pixels = default;
-        x.buf = default;
+        x.pixels = av_freed(x.pixels);
+        x.buf = av_freed(x.buf);
         x.buf_size = 0;
         return 0;
     }

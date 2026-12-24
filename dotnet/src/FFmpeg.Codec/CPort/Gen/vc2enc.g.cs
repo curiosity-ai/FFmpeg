@@ -1043,11 +1043,11 @@ public partial class Vc2Enc
         for (i = 0; i < 3; i++)
         {
             ff_vc2enc_free_transforms(s.transform_args[i].t);
-            s.plane[i].coef_buf = default;
-            s.plane[3 + i].coef_buf = default;
+            s.plane[i].coef_buf = av_freed(s.plane[i].coef_buf);
+            s.plane[3 + i].coef_buf = av_freed(s.plane[3 + i].coef_buf);
         }
-        s.slice_args.V.a = default;
-        s.slice_args[1].a = default;
+        s.slice_args.V.a = av_freed(s.slice_args.V.a);
+        s.slice_args[1].a = av_freed(s.slice_args[1].a);
         return 0;
     }
 

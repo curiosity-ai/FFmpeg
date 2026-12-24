@@ -104,7 +104,7 @@ public partial class Fmt_iterm2enc : SmallBase
     public void iterm2_deinit(AVFormatContext s)
     {
         ITerm2Context c = As<ITerm2Context>(s.priv_data);
-        c.b64 = default;
+        c.b64 = av_freed(c.b64);
     }
 
     /// <summary>A new instance of the module with its description.</summary>

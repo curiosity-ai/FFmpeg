@@ -18,8 +18,8 @@ public partial class Kgv1 : Dsp
     public void decode_flush(AVCodecContext avctx)
     {
         KgvContext c = As<KgvContext>(avctx.priv_data);
-        c.frame_buffer = default;
-        c.last_frame_buffer = default;
+        c.frame_buffer = av_freed(c.frame_buffer);
+        c.last_frame_buffer = av_freed(c.last_frame_buffer);
     }
 
     public sealed class KgvContext : ICStruct<KgvContext>
@@ -57,8 +57,8 @@ public partial class Kgv1 : Dsp
         }
         if (w != avctx.width || h != avctx.height)
         {
-            c.frame_buffer = default;
-            c.last_frame_buffer = default;
+            c.frame_buffer = av_freed(c.frame_buffer);
+            c.last_frame_buffer = av_freed(c.last_frame_buffer);
             if ((res = ff_set_dimensions(avctx, w, h)) < 0)
             {
                 return res;

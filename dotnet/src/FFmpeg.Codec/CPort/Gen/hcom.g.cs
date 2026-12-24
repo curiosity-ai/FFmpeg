@@ -127,7 +127,7 @@ public partial class Hcom : Dsp
     public int hcom_close(AVCodecContext avctx)
     {
         HCOMContext s = As<HCOMContext>(avctx.priv_data);
-        s.dict = default;
+        s.dict = av_freed(s.dict);
         return 0;
     }
 

@@ -504,6 +504,7 @@ public partial class ImgBase
                 }
             }
         }
+        av_free(blockbuf.U8());
     }
 
     public void dwt_decode97_int(DWTContext s, PS32 t)
@@ -865,7 +866,7 @@ public partial class ImgBase
 
     public void ff_dwt_destroy(DWTContext s)
     {
-        s.f_linebuf = default;
-        s.i_linebuf = default;
+        s.f_linebuf = av_freed(s.f_linebuf);
+        s.i_linebuf = av_freed(s.i_linebuf);
     }
 }

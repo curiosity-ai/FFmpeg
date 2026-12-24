@@ -524,6 +524,7 @@ public partial class JpegLsEnc : ImgBase
                 @in += p.linesize.V;
             }
         }
+        av_free(last);
         // Now the actual image data has been written, which enables us to estimate
         // the needed packet size: For every 15 input bits, an escape bit might be
         // added below; and if put_bits_count % 15 is >= 8, then another bit might
@@ -643,7 +644,7 @@ public partial class JpegLsEnc : ImgBase
     public int encode_jpegls_close(AVCodecContext avctx)
     {
         JPEGLSContext ctx = As<JPEGLSContext>(avctx.priv_data);
-        ctx.buf = default;
+        ctx.buf = av_freed(ctx.buf);
         return 0;
     }
 

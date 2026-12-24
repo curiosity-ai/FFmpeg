@@ -1117,7 +1117,7 @@ public partial class ClearVideo : Dsp
         CLVContext c = As<CLVContext>(avctx.priv_data);
         av_frame_free(ref c.prev);
         av_frame_free(ref c.pic);
-        c.mvi.mv = default;
+        c.mvi.mv = av_freed(c.mvi.mv);
         return 0;
     }
 

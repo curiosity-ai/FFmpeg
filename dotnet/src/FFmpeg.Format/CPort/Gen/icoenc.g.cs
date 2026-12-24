@@ -167,7 +167,7 @@ public partial class Fmt_icoenc : SmallBase
     public void ico_deinit(AVFormatContext s)
     {
         IcoMuxContext ico = As<IcoMuxContext>(s.priv_data);
-        ico.images = default;
+        ico.images = av_freed(ico.images);
     }
 
     /// <summary>A new instance of the module with its description.</summary>

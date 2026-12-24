@@ -210,6 +210,7 @@ public partial class Fmt_bethsoftvid : FmtBase
         }
         vid.nframes--;
     fail_:
+        av_free(vidbuf_start);
         return ret;
     }
 

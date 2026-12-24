@@ -269,6 +269,7 @@ public partial class Fmt_xwma : FmtBase
             st.duration = av_rescale(size << 3, st.codecpar.sample_rate, st.codecpar.bit_rate);
         }
     fail_:
+        av_free(dpds_table.U8());
         return ret;
     }
 

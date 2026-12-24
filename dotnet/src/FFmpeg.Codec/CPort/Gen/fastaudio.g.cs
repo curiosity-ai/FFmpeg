@@ -220,7 +220,7 @@ public partial class FastAudio : Dsp
     public int fastaudio_close(AVCodecContext avctx)
     {
         FastAudioContext s = As<FastAudioContext>(avctx.priv_data);
-        s.ch = default;
+        s.ch = av_freed(s.ch);
         return 0;
     }
 

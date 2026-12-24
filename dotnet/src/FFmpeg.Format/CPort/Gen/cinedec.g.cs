@@ -277,6 +277,7 @@ public partial class Fmt_cinedec : FmtBase
         }
         else
         {
+            av_free(description.U8());
         }
         avio_skip(pb, 1176L);
         set_metadata_int(ref st.metadata, S("enable_crop"), (int)avio_rl32(pb), 1);

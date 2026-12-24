@@ -202,7 +202,7 @@ public partial class Rl2 : Dsp
     public int rl2_decode_end(AVCodecContext avctx)
     {
         Rl2Context s = As<Rl2Context>(avctx.priv_data);
-        s.back_frame = default;
+        s.back_frame = av_freed(s.back_frame);
         return 0;
     }
 

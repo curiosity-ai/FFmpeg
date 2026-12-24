@@ -408,22 +408,22 @@ public partial class Indeo45 : Dsp
                 for (b = 0; b < planes[p].num_bands; b++)
                 {
                     IVIBandDesc band = planes[p].bands[b];
-                    band.bufs.V = default;
-                    band.bufs[1] = default;
-                    band.bufs[2] = default;
-                    band.bufs[3] = default;
+                    band.bufs.V = av_freed(band.bufs.V);
+                    band.bufs[1] = av_freed(band.bufs[1]);
+                    band.bufs[2] = av_freed(band.bufs[2]);
+                    band.bufs[3] = av_freed(band.bufs[3]);
                     if (!band.blk_vlc.cust_tab.table.IsNull)
                     {
                         ff_vlc_free(band.blk_vlc.cust_tab);
                     }
                     for (t = 0; t < band.num_tiles; t++)
                     {
-                        band.tiles[t].mbs = default;
+                        band.tiles[t].mbs = av_freed(band.tiles[t].mbs);
                     }
-                    band.tiles = default;
+                    band.tiles = av_freed(band.tiles);
                 }
             }
-            planes[p].bands = default;
+            planes[p].bands = av_freed(planes[p].bands);
             planes[p].num_bands = 0;
         }
     }
@@ -495,13 +495,13 @@ public partial class Indeo45 : Dsp
                     int t = 0;
                     for (t = 0; t < band.num_tiles; t++)
                     {
-                        band.tiles[t].mbs = default;
+                        band.tiles[t].mbs = av_freed(band.tiles[t].mbs);
                     }
                 }
                 x_tiles = (band.width + t_width - 1) / t_width;
                 y_tiles = (band.height + t_height - 1) / t_height;
                 band.num_tiles = x_tiles * y_tiles;
-                band.tiles = default;
+                band.tiles = av_freed(band.tiles);
                 band.tiles = SPtr<IVITile>.Alloc((int)(ulong)band.num_tiles);
                 if (band.tiles.IsNull)
                 {
@@ -537,7 +537,7 @@ public partial class Indeo45 : Dsp
                 tile.V.is_empty = tile.V.data_size = 0;
                 // calculate number of macroblocks
                 tile.V.num_MBs = (tile.V.width + band.mb_size - 1) / band.mb_size * ((tile.V.height + band.mb_size - 1) / band.mb_size);
-                tile.V.mbs = default;
+                tile.V.mbs = av_freed(tile.V.mbs);
                 tile.V.mbs = SPtr<IVIMbInfo>.Alloc((int)(ulong)tile.V.num_MBs);
                 if (tile.V.mbs.IsNull)
                 {

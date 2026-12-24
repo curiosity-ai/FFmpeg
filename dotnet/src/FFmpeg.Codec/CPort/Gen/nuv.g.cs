@@ -368,7 +368,7 @@ public partial class Nuv : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         NuvContext c = As<NuvContext>(avctx.priv_data);
-        c.decomp_buf = default;
+        c.decomp_buf = av_freed(c.decomp_buf);
         av_frame_free(ref c.pic);
         return 0;
     }

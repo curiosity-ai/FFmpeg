@@ -40,7 +40,7 @@ public partial class HdrEnc : Dsp
     public int hdr_encode_close(AVCodecContext avctx)
     {
         HDREncContext s = As<HDREncContext>(avctx.priv_data);
-        s.scanline = default;
+        s.scanline = av_freed(s.scanline);
         return 0;
     }
 

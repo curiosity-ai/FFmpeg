@@ -225,10 +225,10 @@ public partial class Vqc : Dsp
     public int vqc_decode_end(AVCodecContext avctx)
     {
         VqcContext s = As<VqcContext>(avctx.priv_data);
-        s.vectors = default;
-        s.coeff = default;
-        s.tmp1 = default;
-        s.tmp2 = default;
+        s.vectors = av_freed(s.vectors);
+        s.coeff = av_freed(s.coeff);
+        s.tmp1 = av_freed(s.tmp1);
+        s.tmp2 = av_freed(s.tmp2);
         av_frame_free(ref s.frame);
         return 0;
     }

@@ -237,12 +237,14 @@ public partial class SgiEnc : ImgBase
                     length = sgi_rle_encode(pbc, encode_buf, width, bytes_per_channel);
                     if (length < 1)
                     {
+                        av_free(encode_buf);
                         return AVERROR_INVALIDDATA;
                     }
                     bytestream2_put_be32(tablen_pcb, (uint)length);
                     in_buf -= p.linesize.V;
                 }
             }
+            av_free(encode_buf);
         }
         else
         {

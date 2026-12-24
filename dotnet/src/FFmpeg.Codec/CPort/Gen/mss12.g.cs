@@ -820,7 +820,7 @@ public partial class Dsp
 
     public int ff_mss12_decode_end(MSS12Context c)
     {
-        c.mask = default;
+        c.mask = av_freed(c.mask);
         return 0;
     }
 }

@@ -187,7 +187,7 @@ public partial class Mwsc : Dsp
     {
         MWSCContext s = As<MWSCContext>(avctx.priv_data);
         av_frame_free(ref s.prev_frame);
-        s.decomp_buf = default;
+        s.decomp_buf = av_freed(s.decomp_buf);
         s.decomp_size = 0u;
         ff_inflate_end(s.zstream);
         return 0;

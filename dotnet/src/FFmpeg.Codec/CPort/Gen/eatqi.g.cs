@@ -150,7 +150,7 @@ public partial class EaTqi : Mpeg12
     public int tqi_decode_end(AVCodecContext avctx)
     {
         TqiContext t = As<TqiContext>(avctx.priv_data);
-        t.bitstream_buf = default;
+        t.bitstream_buf = av_freed(t.bitstream_buf);
         return 0;
     }
 

@@ -30,9 +30,9 @@ public partial class Pixlet : Dsp
     public void free_buffers(AVCodecContext avctx)
     {
         PixletContext ctx = As<PixletContext>(avctx.priv_data);
-        ctx.filter.V = default;
-        ctx.filter[1] = default;
-        ctx.prediction = default;
+        ctx.filter.V = av_freed(ctx.filter.V);
+        ctx.filter[1] = av_freed(ctx.filter[1]);
+        ctx.prediction = av_freed(ctx.prediction);
     }
 
     public sealed class PixletContext : ICStruct<PixletContext>

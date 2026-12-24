@@ -1298,6 +1298,7 @@ public partial class Jpeg2000
                     }
                     cblk.nb_lengthinc = 0;
                     cblk.nb_terminationsinc = 0;
+                    av_free(cblk.lengthinc.U8());
                     cblk.lengthinc = PU16.Alloc((long)(ulong)newpasses * 2);
                     if (cblk.lengthinc.IsNull)
                     {
@@ -1665,7 +1666,7 @@ public partial class Jpeg2000
                         cblk2.data_start[cblk2.nb_terminations] = cblk2.length;
                     }
                 }
-                cblk2.lengthinc = default;
+                cblk2.lengthinc = av_freed(cblk2.lengthinc);
                 cblk2.nb_lengthinc = 0;
             }
         }
@@ -2706,15 +2707,15 @@ public partial class Jpeg2000
                     Jpeg2000CodingStyle codsty = s.tile[tileno].codsty[compno];
                     ff_jpeg2000_cleanup(comp, codsty);
                 }
-                s.tile[tileno].comp = default;
-                s.tile[tileno].packed_headers = default;
+                s.tile[tileno].comp = av_freed(s.tile[tileno].comp);
+                s.tile[tileno].packed_headers = av_freed(s.tile[tileno].packed_headers);
                 s.tile[tileno].packed_headers_size = 0;
             }
         }
-        s.packed_headers = default;
+        s.packed_headers = av_freed(s.packed_headers);
         s.packed_headers_size = 0;
         s.packed_headers_stream.Clear();
-        s.tile = default;
+        s.tile = av_freed(s.tile);
         memsetS(s.codsty, 0, 4);
         memsetS(s.qntsty, 0, 4);
         memset(s.properties, 0, 4);

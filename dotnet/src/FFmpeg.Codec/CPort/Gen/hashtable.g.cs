@@ -59,7 +59,7 @@ public partial class Dsp
     {
         if (ctx != null)
         {
-            ctx.table = default;
+            ctx.table = av_freed(ctx.table);
             av_freep(ref ctx);
         }
     }

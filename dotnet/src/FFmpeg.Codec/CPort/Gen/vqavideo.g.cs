@@ -738,9 +738,9 @@ public partial class Vqa : Dsp
     {
         VqaContext s = As<VqaContext>(avctx.priv_data);
         av_frame_free(ref s.frame);
-        s.codebook = default;
-        s.next_codebook_buffer = default;
-        s.decode_buffer = default;
+        s.codebook = av_freed(s.codebook);
+        s.next_codebook_buffer = av_freed(s.next_codebook_buffer);
+        s.decode_buffer = av_freed(s.decode_buffer);
         return 0;
     }
 

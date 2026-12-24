@@ -636,9 +636,9 @@ public partial class ApngEnc : ImgBase
         }
         ret = 0;
     the_end_:
-        crow_base = default;
-        progressive_buf = default;
-        top_buf = default;
+        crow_base = av_freed(crow_base);
+        progressive_buf = av_freed(progressive_buf);
+        top_buf = av_freed(top_buf);
         deflateReset(zstream);
         return ret;
     }
@@ -1066,7 +1066,7 @@ public partial class ApngEnc : ImgBase
         }
         ret = 0;
     fail_:
-        temp_bytestream = default;
+        temp_bytestream = av_freed(temp_bytestream);
         av_frame_free(ref diffFrame);
         return ret;
     }
@@ -1348,8 +1348,8 @@ public partial class ApngEnc : ImgBase
         av_frame_free(ref s.last_frame);
         av_frame_free(ref s.prev_frame);
         av_buffer_unref(ref s.exif_data);
-        s.last_frame_packet = default;
-        s.extra_data = default;
+        s.last_frame_packet = av_freed(s.last_frame_packet);
+        s.extra_data = av_freed(s.extra_data);
         s.extra_data_size = 0;
         return 0;
     }

@@ -727,14 +727,14 @@ public partial class Iff : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         IffContext s = As<IffContext>(avctx.priv_data);
-        s.planebuf = default;
-        s.ham_buf = default;
-        s.ham_palbuf = default;
-        s.mask_buf = default;
-        s.mask_palbuf = default;
-        s.video.V = default;
-        s.video[1] = default;
-        s.pal = default;
+        s.planebuf = av_freed(s.planebuf);
+        s.ham_buf = av_freed(s.ham_buf);
+        s.ham_palbuf = av_freed(s.ham_palbuf);
+        s.mask_buf = av_freed(s.mask_buf);
+        s.mask_palbuf = av_freed(s.mask_palbuf);
+        s.video.V = av_freed(s.video.V);
+        s.video[1] = av_freed(s.video[1]);
+        s.pal = av_freed(s.pal);
         return 0;
     }
 

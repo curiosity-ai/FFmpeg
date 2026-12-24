@@ -648,10 +648,10 @@ public partial class Smacker : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         SmackVContext smk = As<SmackVContext>(avctx.priv_data);
-        smk.mmap_tbl = default;
-        smk.mclr_tbl = default;
-        smk.full_tbl = default;
-        smk.type_tbl = default;
+        smk.mmap_tbl = av_freed(smk.mmap_tbl);
+        smk.mclr_tbl = av_freed(smk.mclr_tbl);
+        smk.full_tbl = av_freed(smk.full_tbl);
+        smk.type_tbl = av_freed(smk.type_tbl);
         av_frame_free(ref smk.pic);
         return 0;
     }

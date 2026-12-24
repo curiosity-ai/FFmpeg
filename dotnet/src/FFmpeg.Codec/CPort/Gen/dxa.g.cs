@@ -396,7 +396,7 @@ public partial class Dxa : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         DxaDecContext c = As<DxaDecContext>(avctx.priv_data);
-        c.decomp_buf = default;
+        c.decomp_buf = av_freed(c.decomp_buf);
         av_frame_free(ref c.prev);
         return 0;
     }

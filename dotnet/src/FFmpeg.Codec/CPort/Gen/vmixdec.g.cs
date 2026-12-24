@@ -286,7 +286,7 @@ public partial class Vmix : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         VMIXContext s = As<VMIXContext>(avctx.priv_data);
-        s.slices = default;
+        s.slices = av_freed(s.slices);
         return 0;
     }
 

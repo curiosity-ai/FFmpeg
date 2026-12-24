@@ -146,8 +146,8 @@ public partial class Fmt_pdvdec : FmtBase
     public int pdv_read_close(AVFormatContext s)
     {
         PDVDemuxContext p = As<PDVDemuxContext>(s.priv_data);
-        p.frame_flags = default;
-        p.frame_offsets = default;
+        p.frame_flags = av_freed(p.frame_flags);
+        p.frame_offsets = av_freed(p.frame_offsets);
         return 0;
     }
 

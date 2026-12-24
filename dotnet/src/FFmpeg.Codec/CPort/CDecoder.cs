@@ -7,6 +7,7 @@ namespace FFmpeg.Codec.CPort;
 public sealed class CDecoder : Decoder
 {
     private readonly AVCodecContext _c = new();
+    private readonly CHeap _heap = new();
     private readonly AVFrame _f = new();
     private readonly AVPacket _pkt = new();
     private readonly bool _intra, _delay, _audio;
@@ -78,6 +79,7 @@ public sealed class CDecoder : Decoder
     protected override void Decode(Packet pkt)
     {
         if (pkt.Size == 0) return;
+        using var heap = _heap.Enter();
         var seg = pkt.Storage;
         var p = _pkt;
         (p.data, p.size, p.pts, p.dts, p.duration, p.flags, p.pos, p.Side, p.Owner, p.stream_index) =
@@ -198,6 +200,7 @@ public sealed class CDecoder : Decoder
 
     protected override void Drain()
     {
+        using var heap = _heap.Enter();
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = true; Receive(); return; }
         if (!_delay) return;
         while (true)
@@ -246,6 +249,7 @@ public sealed class CDecoder : Decoder
 public sealed class CEncoder : Encoder
 {
     private readonly AVCodecContext _c = new();
+    private readonly CHeap _heap = new();
     private readonly AVFrame _f = new();
     private readonly AVPacket _pkt = new();
     private readonly bool _delay, _audio;
@@ -311,6 +315,7 @@ public sealed class CEncoder : Encoder
 
     protected override void Encode(Frame f)
     {
+        using var heap = _heap.Enter();
         var a = _f;
         (a.width, a.height, a.nb_samples, a.format) = (f.Width, f.Height, f.SampleCount, _audio ? (int)f.SampleFormat : (int)f.PixelFormat);
         (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, _c.global_quality);

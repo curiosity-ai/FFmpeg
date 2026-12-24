@@ -191,10 +191,10 @@ public partial class AdpcmEnc : Adpcm
     public int adpcm_encode_close(AVCodecContext avctx)
     {
         ADPCMEncodeContext s = As<ADPCMEncodeContext>(avctx.priv_data);
-        s.paths = default;
-        s.node_buf = default;
-        s.nodep_buf = default;
-        s.trellis_hash = default;
+        s.paths = av_freed(s.paths);
+        s.node_buf = av_freed(s.node_buf);
+        s.nodep_buf = av_freed(s.nodep_buf);
+        s.trellis_hash = av_freed(s.trellis_hash);
         return 0;
     }
 
@@ -950,6 +950,7 @@ public partial class AdpcmEnc : Adpcm
                                 }
                             }
                         }
+                        av_free(buf);
                     }
                     else
                     {
@@ -1141,6 +1142,7 @@ public partial class AdpcmEnc : Adpcm
                                 dst.Put((byte)(buf4[i15] << 4 | buf4[n3 + i15]));
                             }
                         }
+                        av_free(buf4);
                     }
                     else
                     {
@@ -1182,6 +1184,7 @@ public partial class AdpcmEnc : Adpcm
                                 dst.Put((byte)(buf5[i18] | buf5[n4 + i18] << 4));
                             }
                         }
+                        av_free(buf5);
                     }
                     else
                     {
@@ -1232,6 +1235,7 @@ public partial class AdpcmEnc : Adpcm
                             bytestream_put_byte(ref dst, (uint)(buf6[2 * i19] << 4 | buf6[2 * i19 + 1]));
                         }
                         samples += 2 * n6;
+                        av_free(buf6);
                     }
                     else
                     {

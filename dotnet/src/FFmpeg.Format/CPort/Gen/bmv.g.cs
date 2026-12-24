@@ -130,7 +130,7 @@ public partial class Fmt_bmv : FmtBase
     public int bmv_read_close(AVFormatContext s)
     {
         BMVContext c = As<BMVContext>(s.priv_data);
-        c.packet = default;
+        c.packet = av_freed(c.packet);
         return 0;
     }
 

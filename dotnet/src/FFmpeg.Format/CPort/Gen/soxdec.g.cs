@@ -89,7 +89,7 @@ public partial class Fmt_soxdec : FmtBase
             }
             if ((ret = ffio_read_size(pb, comment.U8(), (int)comment_size)) < 0)
             {
-                comment = default;
+                comment = av_freed(comment);
                 return ret;
             }
             comment[(int)comment_size] = 0;

@@ -470,7 +470,7 @@ public partial class CdToons : Dsp
         CDToonsContext c = As<CDToonsContext>(avctx.priv_data);
         for (int i = 0; i < CDTOONS_MAX_SPRITES; i++)
         {
-            c.sprites[i].data = default;
+            c.sprites[i].data = av_freed(c.sprites[i].data);
             c.sprites[i].active = 0;
         }
         av_frame_free(ref c.frame);

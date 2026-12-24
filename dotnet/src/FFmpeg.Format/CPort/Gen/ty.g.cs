@@ -235,6 +235,7 @@ public partial class Fmt_ty : FmtBase
                 data_offset += (uint)hdrs[i].rec_size;
             }
         }
+        av_free(hdrs);
         return 0;
     }
 
@@ -360,7 +361,7 @@ public partial class Fmt_ty : FmtBase
         ty.cur_rec = 0;
         ty.first_chunk = 0;
         ty.cur_chunk_pos = 4u;
-        ty.rec_hdrs = default;
+        ty.rec_hdrs = av_freed(ty.rec_hdrs);
         if (num_recs * 16 >= CHUNK_SIZE - 4)
         {
             return AVERROR_INVALIDDATA;
@@ -735,7 +736,7 @@ public partial class Fmt_ty : FmtBase
     public int ty_read_close(AVFormatContext s)
     {
         TYDemuxContext ty = As<TYDemuxContext>(s.priv_data);
-        ty.rec_hdrs = default;
+        ty.rec_hdrs = av_freed(ty.rec_hdrs);
         return 0;
     }
 

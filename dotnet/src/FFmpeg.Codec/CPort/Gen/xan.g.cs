@@ -29,9 +29,9 @@ public partial class Xan : Dsp
     {
         XanContext s = As<XanContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
-        s.buffer1 = default;
-        s.buffer2 = default;
-        s.palettes = default;
+        s.buffer1 = av_freed(s.buffer1);
+        s.buffer2 = av_freed(s.buffer2);
+        s.palettes = av_freed(s.palettes);
         return 0;
     }
 

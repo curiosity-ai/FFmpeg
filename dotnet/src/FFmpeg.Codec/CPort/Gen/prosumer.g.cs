@@ -338,8 +338,8 @@ public partial class ProSumer : Dsp
     public int decode_close(AVCodecContext avctx)
     {
         ProSumerContext s = As<ProSumerContext>(avctx.priv_data);
-        s.initial_line = default;
-        s.decbuffer = default;
+        s.initial_line = av_freed(s.initial_line);
+        s.decbuffer = av_freed(s.decbuffer);
         return 0;
     }
 

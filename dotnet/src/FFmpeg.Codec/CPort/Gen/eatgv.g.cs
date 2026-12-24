@@ -303,7 +303,7 @@ public partial class EaTgv : Dsp
             s.height = AV_RL16(buf + 2);
             if (s.avctx.width != s.width || s.avctx.height != s.height)
             {
-                s.frame_buffer = default;
+                s.frame_buffer = av_freed(s.frame_buffer);
                 av_frame_unref(s.last_frame);
                 if ((ret = ff_set_dimensions(s.avctx, s.width, s.height)) < 0)
                 {
@@ -370,9 +370,9 @@ public partial class EaTgv : Dsp
     {
         TgvContext s = As<TgvContext>(avctx.priv_data);
         av_frame_free(ref s.last_frame);
-        s.frame_buffer = default;
-        s.mv_codebook = default;
-        s.block_codebook = default;
+        s.frame_buffer = av_freed(s.frame_buffer);
+        s.mv_codebook = av_freed(s.mv_codebook);
+        s.block_codebook = av_freed(s.block_codebook);
         return 0;
     }
 

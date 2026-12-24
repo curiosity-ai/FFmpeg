@@ -27,14 +27,14 @@ public partial class FlashSv2Enc : Dsp
 
     public void cleanup(FlashSV2Context s)
     {
-        s.encbuffer = default;
-        s.keybuffer = default;
-        s.databuffer = default;
-        s.blockbuffer = default;
-        s.current_frame = default;
-        s.key_frame = default;
-        s.frame_blocks = default;
-        s.key_blocks = default;
+        s.encbuffer = av_freed(s.encbuffer);
+        s.keybuffer = av_freed(s.keybuffer);
+        s.databuffer = av_freed(s.databuffer);
+        s.blockbuffer = av_freed(s.blockbuffer);
+        s.current_frame = av_freed(s.current_frame);
+        s.key_frame = av_freed(s.key_frame);
+        s.frame_blocks = av_freed(s.frame_blocks);
+        s.key_blocks = av_freed(s.key_blocks);
         ff_deflate_end(s.zstream);
     }
 

@@ -937,8 +937,8 @@ public partial class Mss2 : Dsp
         MSS2Context ctx = As<MSS2Context>(avctx.priv_data);
         av_frame_free(ref ctx.last_pic);
         ff_mss12_decode_end(ctx.c);
-        ctx.c.pal_pic = default;
-        ctx.c.last_pal_pic = default;
+        ctx.c.pal_pic = av_freed(ctx.c.pal_pic);
+        ctx.c.last_pal_pic = av_freed(ctx.c.last_pal_pic);
         wmv9_end(avctx);
         return 0;
     }

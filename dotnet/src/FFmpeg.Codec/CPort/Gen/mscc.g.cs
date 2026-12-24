@@ -259,9 +259,9 @@ public partial class Mscc : Dsp
     public int decode_close(AVCodecContext avctx)
     {
         MSCCContext s = As<MSCCContext>(avctx.priv_data);
-        s.decomp_buf = default;
+        s.decomp_buf = av_freed(s.decomp_buf);
         s.decomp_size = 0u;
-        s.uncomp_buf = default;
+        s.uncomp_buf = av_freed(s.uncomp_buf);
         s.uncomp_size = 0u;
         ff_inflate_end(s.zstream);
         return 0;

@@ -361,7 +361,7 @@ public partial class EaMad : Mpeg12
     {
         MadContext t = As<MadContext>(avctx.priv_data);
         av_frame_free(ref t.last_frame);
-        t.bitstream_buf = default;
+        t.bitstream_buf = av_freed(t.bitstream_buf);
         return 0;
     }
 

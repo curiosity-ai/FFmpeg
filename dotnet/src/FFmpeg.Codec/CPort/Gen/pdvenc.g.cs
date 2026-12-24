@@ -58,8 +58,8 @@ public partial class PdvEnc : Dsp
     public int encode_end(AVCodecContext avctx)
     {
         PDVEncContext s = As<PDVEncContext>(avctx.priv_data);
-        s.previous_frame = default;
-        s.work_frame = default;
+        s.previous_frame = av_freed(s.previous_frame);
+        s.work_frame = av_freed(s.work_frame);
         ff_deflate_end(s.zstream);
         return 0;
     }

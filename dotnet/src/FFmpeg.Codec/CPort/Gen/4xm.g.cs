@@ -976,13 +976,13 @@ public partial class FourXm : Dsp
     {
         FourXContext f = As<FourXContext>(avctx.priv_data);
         int i = 0;
-        f.frame_buffer = default;
-        f.last_frame_buffer = default;
-        f.bitstream_buffer = default;
+        f.frame_buffer = av_freed(f.frame_buffer);
+        f.last_frame_buffer = av_freed(f.last_frame_buffer);
+        f.bitstream_buffer = av_freed(f.bitstream_buffer);
         f.bitstream_buffer_size = 0u;
         for (i = 0; i < CFRAME_BUFFER_COUNT; i++)
         {
-            f.cfrm[i].data = default;
+            f.cfrm[i].data = av_freed(f.cfrm[i].data);
             f.cfrm[i].allocated_size = 0u;
         }
         ff_vlc_free(f.pre_vlc);

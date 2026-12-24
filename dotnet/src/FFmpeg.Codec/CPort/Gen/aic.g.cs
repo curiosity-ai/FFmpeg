@@ -417,7 +417,7 @@ public partial class Aic : Dsp
     public int aic_decode_close(AVCodecContext avctx)
     {
         AICContext ctx = As<AICContext>(avctx.priv_data);
-        ctx.slice_data = default;
+        ctx.slice_data = av_freed(ctx.slice_data);
         return 0;
     }
 

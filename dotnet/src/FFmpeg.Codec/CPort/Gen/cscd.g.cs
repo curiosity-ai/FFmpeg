@@ -146,7 +146,7 @@ public partial class CamStudio : Dsp
     public int decode_end(AVCodecContext avctx)
     {
         CamStudioContext c = As<CamStudioContext>(avctx.priv_data);
-        c.decomp_buf = default;
+        c.decomp_buf = av_freed(c.decomp_buf);
         av_frame_free(ref c.pic);
         return 0;
     }

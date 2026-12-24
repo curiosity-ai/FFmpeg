@@ -487,8 +487,8 @@ public partial class jpegxl_parser
                 ff_vlc_free(bundle.dists[i].vlc);
             }
         }
-        bundle.dists = default;
-        bundle.cluster_map = default;
+        bundle.dists = av_freed(bundle.dists);
+        bundle.cluster_map = av_freed(bundle.cluster_map);
     }
 
     public int read_distribution_bundle(GetBitContext gb, JXLEntropyDecoder dec, JXLDistributionBundle bundle, int num_dist, int disallow_lz77)
@@ -903,7 +903,7 @@ public partial class jpegxl_parser
         }
         ret = ff_vlc_init_from_lengths(dist.vlc, 15, dist.alphabet_size, level2_lens_s, 1, level2_syms.U8(), 2, 2, 0, 12, dec.logctx);
     end_:
-        buf = default;
+        buf = av_freed(buf);
         ff_vlc_free(level1_vlc);
         return ret;
     }
@@ -1107,7 +1107,7 @@ public partial class jpegxl_parser
         {
             return;
         }
-        dec.window = default;
+        dec.window = av_freed(dec.window);
         dist_bundle_close(dec.bundle);
     }
 

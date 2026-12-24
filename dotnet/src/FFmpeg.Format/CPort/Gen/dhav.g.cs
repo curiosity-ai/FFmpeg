@@ -300,7 +300,7 @@ public partial class Fmt_dhav : FmtBase
         get_timeinfo(date, timeinfo);
         ret = av_timegm(timeinfo) * 1000L - start;
     fail_:
-        buffer = default;
+        buffer = av_freed(buffer);
         avio_seek(s.pb, start_pos, SEEK_SET);
         return ret;
     }

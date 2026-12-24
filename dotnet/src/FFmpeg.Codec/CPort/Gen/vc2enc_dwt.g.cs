@@ -312,6 +312,7 @@ public partial class Vc2Enc : ImgBase
     {
         if (!s.buffer.IsNull)
         {
+            av_free((s.buffer - s.padding).U8());
             s.buffer = default;
         }
     }

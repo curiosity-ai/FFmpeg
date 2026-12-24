@@ -171,7 +171,7 @@ public partial class Vbn : Dsp
         got_frame = 1;
         ret = avpkt.size;
     out_:
-        image_buf = default;
+        image_buf = av_freed(image_buf);
         return ret;
     }
 

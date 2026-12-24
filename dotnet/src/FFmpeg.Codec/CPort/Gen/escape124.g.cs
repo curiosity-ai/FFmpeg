@@ -68,7 +68,7 @@ public partial class Escape124 : Dsp
         Escape124Context s = As<Escape124Context>(avctx.priv_data);
         for (i = 0u; i < 3u; i++)
         {
-            s.codebooks[(int)i].blocks = default;
+            s.codebooks[(int)i].blocks = av_freed(s.codebooks[(int)i].blocks);
         }
         av_frame_free(ref s.frame);
         return 0;
@@ -292,7 +292,7 @@ public partial class Escape124 : Dsp
                 {
                     return AVERROR_INVALIDDATA;
                 }
-                s.codebooks[(int)i].blocks = default;
+                s.codebooks[(int)i].blocks = av_freed(s.codebooks[(int)i].blocks);
                 if (cb_size >= (uint)(INT_MAX / 34) || get_bits_left(gb) < (int)cb_size * 34)
                 {
                     return AVERROR_INVALIDDATA;

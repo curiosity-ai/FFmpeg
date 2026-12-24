@@ -615,8 +615,8 @@ public partial class CfhdEnc
         CFHDEncContext s = As<CFHDEncContext>(avctx.priv_data);
         for (int i = 0; i < s.planes; i++)
         {
-            s.plane[i].dwt_buf = default;
-            s.plane[i].dwt_tmp = default;
+            s.plane[i].dwt_buf = av_freed(s.plane[i].dwt_buf);
+            s.plane[i].dwt_tmp = av_freed(s.plane[i].dwt_tmp);
             for (int j = 0; j < 10; j++)
             {
                 s.plane[i].subband[j] = default;
@@ -626,7 +626,7 @@ public partial class CfhdEnc
                 s.plane[i].l_h[j2] = default;
             }
         }
-        s.alpha = default;
+        s.alpha = av_freed(s.alpha);
         return 0;
     }
 

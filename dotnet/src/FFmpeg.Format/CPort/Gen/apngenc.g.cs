@@ -102,7 +102,7 @@ public partial class Fmt_apngenc : SmallBase
             {
                 return -EINVAL;
             }
-            apng.extra_data = default;
+            apng.extra_data = av_freed(apng.extra_data);
             apng.extra_data = PU8.Alloc((int)(side_data_size + (ulong)AV_INPUT_BUFFER_PADDING_SIZE));
             if (apng.extra_data.IsNull)
             {
@@ -269,7 +269,7 @@ public partial class Fmt_apngenc : SmallBase
     {
         APNGMuxContext apng = As<APNGMuxContext>(s.priv_data);
         av_packet_free(ref apng.prev_packet);
-        apng.extra_data = default;
+        apng.extra_data = av_freed(apng.extra_data);
         apng.extra_data_size = 0;
     }
 

@@ -461,6 +461,7 @@ public partial class Fmt_sbgdec : SmallBase
                         }
                         memcpy(tptr.U8(), oarg.s.U8(), (int)(ulong)(oarg.e - oarg.s));
                         tptr[(int)(oarg.e - oarg.s)] = 0;
+                        av_free(p.scs.opt_mix.U8());
                         p.scs.opt_mix = tptr;
                         break;
                     case 113:
@@ -993,12 +994,12 @@ public partial class Fmt_sbgdec : SmallBase
 
     public void free_script(sbg_script s)
     {
-        s.def = default;
-        s.synth = default;
-        s.tseq = default;
-        s.block_tseq = default;
-        s.events = default;
-        s.opt_mix = default;
+        s.def = av_freed(s.def);
+        s.synth = av_freed(s.synth);
+        s.tseq = av_freed(s.tseq);
+        s.block_tseq = av_freed(s.block_tseq);
+        s.events = av_freed(s.events);
+        s.opt_mix = av_freed(s.opt_mix);
     }
 
     public int parse_script(object log_ctx, PS8 script, int script_len, sbg_script rscript)
@@ -1765,11 +1766,13 @@ public partial class Fmt_sbgdec : SmallBase
         {
             goto fail_;
         }
+        av_free(inter.inter);
         free_script(script);
         return 0;
     fail2_:
         av_bprint_finalize(bprint, default);
     fail_:
+        av_free(inter.inter);
         free_script(script);
         return r;
     }

@@ -269,7 +269,7 @@ public partial class Fmt_sierravmd : FmtBase
         vmd.frame_count = total_frames;
         ret = 0;
     error_:
-        raw_frame_table = default;
+        raw_frame_table = av_freed(raw_frame_table);
         return ret;
     }
 
@@ -337,7 +337,7 @@ public partial class Fmt_sierravmd : FmtBase
     public int vmd_read_close(AVFormatContext s)
     {
         VmdDemuxContext vmd = As<VmdDemuxContext>(s.priv_data);
-        vmd.frame_table = default;
+        vmd.frame_table = av_freed(vmd.frame_table);
         return 0;
     }
 

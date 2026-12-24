@@ -815,10 +815,10 @@ public partial class InterplayAcm : Dsp
     public int decode_close(AVCodecContext avctx)
     {
         InterplayACMContext s = As<InterplayACMContext>(avctx.priv_data);
-        s.block = default;
-        s.wrapbuf = default;
-        s.ampbuf = default;
-        s.bitstream = default;
+        s.block = av_freed(s.block);
+        s.wrapbuf = av_freed(s.wrapbuf);
+        s.ampbuf = av_freed(s.ampbuf);
+        s.bitstream = av_freed(s.bitstream);
         s.bitstream_size = 0;
         return 0;
     }

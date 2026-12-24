@@ -338,7 +338,7 @@ public partial class Fmt_lafdec : FmtBase
     public int laf_read_close(AVFormatContext ctx)
     {
         LAFContext s = As<LAFContext>(ctx.priv_data);
-        s.data = default;
+        s.data = av_freed(s.data);
         return 0;
     }
 

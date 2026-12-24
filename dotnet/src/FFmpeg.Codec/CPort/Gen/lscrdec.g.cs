@@ -225,8 +225,8 @@ public partial class Lscr : ImgBase
     {
         LSCRContext s = As<LSCRContext>(avctx.priv_data);
         av_frame_free(ref s.last_picture);
-        s.buffer = default;
-        s.last_row = default;
+        s.buffer = av_freed(s.buffer);
+        s.last_row = av_freed(s.last_row);
         ff_inflate_end(s.zstream);
         return 0;
     }

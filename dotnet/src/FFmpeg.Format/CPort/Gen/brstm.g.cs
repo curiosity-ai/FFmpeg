@@ -37,7 +37,7 @@ public partial class Fmt_brstm : FmtBase
     public int read_close(AVFormatContext s)
     {
         BRSTMDemuxContext b = As<BRSTMDemuxContext>(s.priv_data);
-        b.adpc = default;
+        b.adpc = av_freed(b.adpc);
         return 0;
     }
 

@@ -933,12 +933,12 @@ public partial class RoqEnc : Dsp
         RoqEncContext enc = As<RoqEncContext>(avctx.priv_data);
         av_frame_free(ref enc.common.current_frame);
         av_frame_free(ref enc.common.last_frame);
-        enc.cel_evals = default;
-        enc.closest_cb = default;
-        enc.this_motion4 = default;
-        enc.last_motion4 = default;
-        enc.this_motion8 = default;
-        enc.last_motion8 = default;
+        enc.cel_evals = av_freed(enc.cel_evals);
+        enc.closest_cb = av_freed(enc.closest_cb);
+        enc.this_motion4 = av_freed(enc.this_motion4);
+        enc.last_motion4 = av_freed(enc.last_motion4);
+        enc.this_motion8 = av_freed(enc.this_motion8);
+        enc.last_motion8 = av_freed(enc.last_motion8);
         avpriv_elbg_free(ref enc.elbg);
         return 0;
     }

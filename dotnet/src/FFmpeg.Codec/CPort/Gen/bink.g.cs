@@ -162,7 +162,7 @@ public partial class Bink : Dsp
 
     public void free_bundles(BinkContext c)
     {
-        c.bundle.V.data = default;
+        c.bundle.V.data = av_freed(c.bundle.V.data);
     }
 
     public void merge(GetBitContext gb, PU8 dst, PU8 src, int size)

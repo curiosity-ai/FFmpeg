@@ -32,9 +32,9 @@ public partial class Tdsc : Dsp
         av_frame_free(ref ctx.refframe);
         av_frame_free(ref ctx.jpgframe);
         av_packet_free(ref ctx.jpkt);
-        ctx.deflatebuffer = default;
-        ctx.tilebuffer = default;
-        ctx.cursor = default;
+        ctx.deflatebuffer = av_freed(ctx.deflatebuffer);
+        ctx.tilebuffer = av_freed(ctx.tilebuffer);
+        ctx.cursor = av_freed(ctx.cursor);
         avcodec_free_context(ref ctx.jpeg_avctx);
         return 0;
     }

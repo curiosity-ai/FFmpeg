@@ -798,7 +798,7 @@ public partial class ProresRaw : Dsp
     {
         ProResRAWContext s = As<ProResRAWContext>(avctx.priv_data);
         av_refstruct_unref(ref s.hwaccel_picture_private);
-        s.tiles = default;
+        s.tiles = av_freed(s.tiles);
         return 0;
     }
 

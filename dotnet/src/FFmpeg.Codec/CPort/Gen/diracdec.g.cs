@@ -284,10 +284,10 @@ public partial class Dirac
             return 0;
         }
         s.buffer_stride = 0;
-        s.edge_emu_buffer_base = default;
+        s.edge_emu_buffer_base = av_freed(s.edge_emu_buffer_base);
         memsetP(s.edge_emu_buffer, 0, 4);
-        s.mctmp = default;
-        s.mcscratch = default;
+        s.mctmp = av_freed(s.mctmp);
+        s.mcscratch = av_freed(s.mcscratch);
         s.edge_emu_buffer_base = PU8.Alloc((long)(ulong)stride * (int)(ulong)(4 * MAX_BLOCKSIZE));
         s.mctmp = PU16.Alloc((long)(ulong)(stride + MAX_BLOCKSIZE) * (int)((ulong)(h + 5 * MAX_BLOCKSIZE) * 2UL));
         s.mcscratch = PU8.Alloc((long)(ulong)stride * (int)(ulong)MAX_BLOCKSIZE);
@@ -315,7 +315,7 @@ public partial class Dirac
             {
                 for (k = 1; k < 4; k++)
                 {
-                    s.all_frames[i].hpel_base[j * 4 + k] = default;
+                    s.all_frames[i].hpel_base[j * 4 + k] = av_freed(s.all_frames[i].hpel_base[j * 4 + k]);
                 }
             }
         }
@@ -323,15 +323,15 @@ public partial class Dirac
         memsetP(s.delay_frames, 0, 6);
         for (i = 0; i < 3; i++)
         {
-            s.plane[i].idwt.buf_base = default;
-            s.plane[i].idwt.tmp = default;
+            s.plane[i].idwt.buf_base = av_freed(s.plane[i].idwt.buf_base);
+            s.plane[i].idwt.tmp = av_freed(s.plane[i].idwt.tmp);
         }
         s.buffer_stride = 0;
-        s.sbsplit = default;
-        s.blmotion = default;
-        s.edge_emu_buffer_base = default;
-        s.mctmp = default;
-        s.mcscratch = default;
+        s.sbsplit = av_freed(s.sbsplit);
+        s.blmotion = av_freed(s.blmotion);
+        s.edge_emu_buffer_base = av_freed(s.edge_emu_buffer_base);
+        s.mctmp = av_freed(s.mctmp);
+        s.mcscratch = av_freed(s.mcscratch);
     }
 
     public int dirac_arith_init = 0;
@@ -386,8 +386,8 @@ public partial class Dirac
         {
             av_frame_free(ref s.all_frames[i].avframe);
         }
-        s.thread_buf = default;
-        s.slice_params_buf = default;
+        s.thread_buf = av_freed(s.thread_buf);
+        s.slice_params_buf = av_freed(s.slice_params_buf);
         return 0;
     }
 
