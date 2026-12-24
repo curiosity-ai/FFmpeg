@@ -180,7 +180,7 @@ public sealed class FadeFilter : Filter
 public sealed class DrawBoxFilter(bool grid) : Filter
 {
     private static readonly string[] s_vars = ["dar", "hsub", "vsub", "in_h", "ih", "in_w", "iw", "sar", "x", "y", "h", "w", "t", "fill"];
-    private bool _invert, _replace;
+    private bool _invert, _replace, _detected;
     private uint _rgba;
     private int _x, _y, _w, _h, _t;
     private readonly byte[][] _lut = [new byte[256], new byte[256], new byte[256], new byte[256]];
@@ -191,7 +191,8 @@ public sealed class DrawBoxFilter(bool grid) : Filter
 
     protected internal override void Init()
     {
-        if (Options.Has("box_source")) throw FFmpegException.NotSupported("drawbox: box_source");
+        _detected = !grid && Options.Has("box_source");
+        if (_detected && Options.Str("box_source") != "side_data_detection_bboxes") throw FFmpegException.InvalidArgument($"Error box source: {Options.Str("box_source")}");
         _invert = Options.Str("color") == "invert";
         if (!_invert) _rgba = Options.Color("color");
         _replace = Options.Bool("replace");
@@ -254,6 +255,28 @@ public sealed class DrawBoxFilter(bool grid) : Filter
 
     protected override void OnFrame(int pad, Frame f)
     {
+        if (!_detected) Draw(f);
+        else if (f.SideData?.Find(static s => s.Type == DetectionBoxes)?.Data is not { } sd) Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] No detection bboxes.");
+        else
+        {
+            // AVDetectionBBoxHeader: the number of boxes, the offset of the first one and their size
+            ReadOnlySpan<byte> b = sd;
+            uint count = b.Length < 280 ? 0 : BinaryPrimitives.ReadUInt32LittleEndian(b[256..]);
+            ulong offset = count == 0 ? 0 : BinaryPrimitives.ReadUInt64LittleEndian(b[264..]), size = count == 0 ? 0 : BinaryPrimitives.ReadUInt64LittleEndian(b[272..]);
+            for (; count > 0 && offset <= (ulong)b.Length - 16 && size is >= 16 and < int.MaxValue; count--, offset += size)
+            {
+                var box = b.Slice((int)offset, 16);
+                (_x, _y, _w, _h) = (BinaryPrimitives.ReadInt32LittleEndian(box), BinaryPrimitives.ReadInt32LittleEndian(box[4..]), BinaryPrimitives.ReadInt32LittleEndian(box[8..]), BinaryPrimitives.ReadInt32LittleEndian(box[12..]));
+                Draw(f);
+            }
+        }
+        Send(0, f);
+    }
+
+    private const int DetectionBoxes = 22;
+
+    private void Draw(Frame f)
+    {
         int left = grid ? 0 : Math.Max(_x, 0), top = grid ? 0 : Math.Max(_y, 0), right = grid ? f.Width : Math.Min(_x + _w, f.Width), down = grid ? f.Height : Math.Min(_y + _h, f.Height);
         for (int y = top; y < down; y++)
         {
@@ -281,7 +304,6 @@ public sealed class DrawBoxFilter(bool grid) : Filter
             Span(f, y, left, l1);
             Span(f, y, r0, right);
         }
-        Send(0, f);
     }
 
     private static int Mod(int a, int b) => a % b is var m && m < 0 ? m + b : m;

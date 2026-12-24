@@ -2563,4 +2563,31 @@ public class VideoFilterTests
         sendcmd=c='0.3¶scale¶w¶rw*2;0.5¶scale¶h¶70',split[a][b];[b]crop=64:40[c];[a][c]scale=rw:rh
         sendcmd=c='0.3¶scale¶w¶rw*2;0.5¶scale¶h¶70',scale=50:60
         """);
+
+    [Fact]
+    public void OverlayPremultiplied() => Run("""
+        0 split[a][b];[b]crop=80:60,format=yuva420p,colorchannelmixer=aa=0.5,premultiply=inplace=1[c];[a][c]overlay=10:20
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3,premultiply=inplace=1[c];[a][c]overlay=11:21:alpha=premultiplied
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=yuv420p10
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=yuv422
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=yuv422p10
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=yuv444
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=yuv444p10
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=rgb
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a][c]overlay=11:21:alpha=premultiplied:format=gbrp
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y[a];[a][c]overlay=11:21:alpha=premultiplied:format=auto
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y,setparams=alpha_mode=premultiplied[a];[a][c]overlay=-11:-21:alpha=premultiplied:format=auto
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y,setparams=alpha_mode=premultiplied[a];[a][c]overlay=11:21:alpha=straight:format=auto
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y,setparams=alpha_mode=premultiplied[a];[a][c]overlay=11:21:format=yuv420p10
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y,format=rgba,setparams=alpha_mode=premultiplied[a];[a][c]overlay=11:21:format=auto:alpha=premultiplied
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y,format=bgra[a];[a][c]overlay=11:21:format=auto:alpha=premultiplied
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]geq=lum=lum(X\,Y):a=200-Y,format=gbrap[a];[a][c]overlay=11:21:format=auto:alpha=premultiplied
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]format=yuva422p10le,geq=lum=lum(X\,Y):a=900-6*Y[a];[a][c]overlay=11:21:format=auto:alpha=premultiplied
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]format=yuva444p10le,geq=lum=lum(X\,Y):a=900-6*Y,setparams=alpha_mode=premultiplied[a];[a][c]overlay=11:21:format=auto:alpha=premultiplied
+        split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]format=nv12[a];[a][c]overlay=11:21:alpha=premultiplied
+        0 split[a][b];[b]crop=81:61,geq=lum=lum(X\,Y):a=X*3[c];[a]format=nv12[a];[a][c]overlay=11:21:alpha=premultiplied
+        drawbox=box_source=side_data_detection_bboxes
+        ! drawbox=box_source=other
+        """);
 }
