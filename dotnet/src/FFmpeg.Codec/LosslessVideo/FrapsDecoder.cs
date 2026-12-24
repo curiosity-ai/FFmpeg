@@ -204,38 +204,27 @@ internal sealed class FrapsPlane
     /// <summary>ff_huff_build_tree with zero counts, in linear time after sorting. Of equal counts the lower symbol comes first, then the older node.</summary>
     private void BuildCodes(ReadOnlySpan<byte> counts)
     {
-        Span<ulong> sorted = stackalloc ulong[256];
+        Span<ulong> sorted = stackalloc ulong[256]; // count << 32 | symbol
         long sum = 0;
+        uint largest = 0;
         for (int i = 0; i < 256; i++)
         {
             uint count = BinaryPrimitives.ReadUInt32LittleEndian(counts[(4 * i)..]);
             sum += count;
+            largest = Math.Max(largest, count);
             sorted[i] = (ulong)count << 32 | (uint)i;
         }
         if (sum >> 31 != 0) throw FFmpegException.InvalidData("Too high symbol frequencies. Tree construction is not possible");
-        sorted.Sort();
-
-        // Leaves are 0-255, then come the nodes in the order of their counts. Each takes the two smallest that are left.
-        Span<uint> nodeCounts = stackalloc uint[256];
-        Span<short> children = stackalloc short[2 * 256];
-        int leaf = 0, inner = 0;
-        for (int node = 0; node < 255; node++)
+        Span<short> children = stackalloc short[2 * 256]; // 0-255 for leaves in the order of the sort, then the nodes
+        if (largest < 1 << 23)
         {
-            uint count = 0;
-            for (int side = 0; side < 2; side++)
-            {
-                if (leaf < 256 && (inner == node || (uint)(sorted[leaf] >> 32) <= nodeCounts[inner]))
-                {
-                    children[2 * node + side] = (short)leaf;
-                    count += (uint)(sorted[leaf++] >> 32);
-                }
-                else
-                {
-                    children[2 * node + side] = (short)(256 + inner);
-                    count += nodeCounts[inner++];
-                }
-            }
-            nodeCounts[node] = count;
+            sorted.Sort();
+            BuildTree(sorted, children);
+        }
+        else
+        {
+            QuickSort.Sort(sorted, default(OverflowingComparer));
+            BuildTreeByInsertion(sorted, children);
         }
 
         // Depth first, the first child with a 0
@@ -259,6 +248,54 @@ internal sealed class FrapsPlane
             (stack[top], depths[top++]) = (children[2 * (node - 256)], (byte)(depth + 1));
         }
         FillTable();
+    }
+
+    /// <summary>Each node takes the two smallest that are left; as nodes are made in the order of their counts, they need no sort.</summary>
+    private static void BuildTree(ReadOnlySpan<ulong> sorted, Span<short> children)
+    {
+        Span<uint> nodeCounts = stackalloc uint[256];
+        int leaf = 0, inner = 0;
+        for (int node = 0; node < 255; node++)
+        {
+            uint count = 0;
+            for (int side = 0; side < 2; side++)
+            {
+                if (leaf < 256 && (inner == node || (uint)(sorted[leaf] >> 32) <= nodeCounts[inner]))
+                {
+                    children[2 * node + side] = (short)leaf;
+                    count += (uint)(sorted[leaf++] >> 32);
+                }
+                else
+                {
+                    children[2 * node + side] = (short)(256 + inner);
+                    count += nodeCounts[inner++];
+                }
+            }
+            nodeCounts[node] = count;
+        }
+    }
+
+    /// <summary>What C compares; with counts from 2^23 on the difference overflows, and the leaves are not in order.</summary>
+    private readonly struct OverflowingComparer : IComparer<ulong>
+    {
+        public int Compare(ulong a, ulong b) => (int)(((uint)(a >> 32) - (uint)(b >> 32)) * 256 + (uint)a - (uint)b);
+    }
+
+    /// <summary>The same as C does it, which takes the nodes in the order of the list also if it is not one of counts.</summary>
+    private static void BuildTreeByInsertion(ReadOnlySpan<ulong> sorted, Span<short> children)
+    {
+        Span<ulong> list = stackalloc ulong[512]; // count << 32 | number
+        list.Clear();
+        for (int i = 0; i < 256; i++) list[i] = sorted[i] >> 32 << 32 | (uint)i;
+        for (int node = 0; node < 256; node++)
+        {
+            ulong first = list[2 * node], second = list[2 * node + 1];
+            (children[2 * node], children[2 * node + 1]) = ((short)first, (short)second);
+            uint count = (uint)(first >> 32) + (uint)(second >> 32);
+            int at = 256 + node;
+            for (; at > 2 * node + 2 && count < (uint)(list[at - 1] >> 32); at--) list[at] = list[at - 1];
+            if (at < 512) list[at] = (ulong)count << 32 | (uint)(256 + node);
+        }
     }
 
     private void FillTable()

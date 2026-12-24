@@ -1,4 +1,4 @@
-// Port of libavcodec/mjpegenc_huffman.c and AV_QSORT of libavutil/qsort.h (LGPL-2.1-or-later).
+// Port of libavcodec/mjpegenc_huffman.c (LGPL-2.1-or-later).
 namespace FFmpeg.Codec.Mjpeg;
 
 /// <summary>Optimal Huffman tables limited to 16 bits (package merge).</summary>
@@ -64,67 +64,11 @@ internal sealed class MjpegHuffmanBuilder
         for (int k = 0; k < 256; k++) if (nbits[k] != 0) bits[nbits[k] - 1]++;
     }
 
-    /// <summary>AV_QSORT by probability. It is not stable and the order of equal elements decides which code a value gets, hence the exact port.</summary>
-    private static void Sort(Span<(int Value, int Prob)> p)
+    /// <summary>The order of values with the same probability decides which code they get, hence the sort of C.</summary>
+    private static void Sort(Span<(int Value, int Prob)> p) => QuickSort.Sort(p, default(ByProbability));
+
+    private readonly struct ByProbability : IComparer<(int Value, int Prob)>
     {
-        Span<(int, int)> stack = stackalloc (int, int)[64];
-        int sp = 1;
-        stack[0] = (0, p.Length - 1);
-        while (sp != 0)
-        {
-            var (start, end) = stack[--sp];
-            while (start < end)
-            {
-                if (start >= end - 1)
-                {
-                    if (p[start].Prob > p[end].Prob) (p[start], p[end]) = (p[end], p[start]);
-                    break;
-                }
-                bool check = false;
-                int right = end - 2, left = start + 1, mid = start + ((end - start) >> 1);
-                if (p[start].Prob > p[end].Prob)
-                {
-                    int s = p[end].Prob > p[mid].Prob ? mid : end;
-                    (p[start], p[s]) = (p[s], p[start]);
-                }
-                else if (p[start].Prob > p[mid].Prob) (p[start], p[mid]) = (p[mid], p[start]);
-                else check = true;
-                if (p[mid].Prob > p[end].Prob)
-                {
-                    (p[mid], p[end]) = (p[end], p[mid]);
-                    check = false;
-                }
-                if (start == end - 2) break;
-                (p[end - 1], p[mid]) = (p[mid], p[end - 1]);
-                while (left <= right)
-                {
-                    while (left <= right && p[left].Prob < p[end - 1].Prob) left++;
-                    while (left <= right && p[right].Prob > p[end - 1].Prob) right--;
-                    if (left <= right)
-                    {
-                        (p[left], p[right]) = (p[right], p[left]);
-                        left++;
-                        right--;
-                    }
-                }
-                (p[end - 1], p[left]) = (p[left], p[end - 1]);
-                if (check && (mid == left - 1 || mid == left))
-                {
-                    mid = start;
-                    while (mid < end && p[mid].Prob <= p[mid + 1].Prob) mid++;
-                    if (mid == end) break;
-                }
-                if (end - left < left - start)
-                {
-                    stack[sp++] = (start, right);
-                    start = left + 1;
-                }
-                else
-                {
-                    stack[sp++] = (left + 1, end);
-                    end = right;
-                }
-            }
-        }
+        public int Compare((int Value, int Prob) a, (int Value, int Prob) b) => a.Prob.CompareTo(b.Prob);
     }
 }
