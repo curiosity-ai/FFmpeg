@@ -1,6 +1,7 @@
 // Port of libavfilter/af_extrastereo.c, af_crossfeed.c, af_dcshift.c, af_tremolo.c, af_vibrato.c, af_acontrast.c, af_chorus.c,
 // af_flanger.c, af_aphaser.c, af_adelay.c and generate_wave_table.c (LGPL-2.1-or-later).
 using System.Globalization;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -312,12 +313,7 @@ public sealed class ContrastFilter : AudioFilter
         if (f.SampleFormat.BytesPerSample == 4)
         {
             _f.Load(f);
-            for (int c = 0; c < _f.Planes; c++)
-                foreach (ref float v in _f.Span(c))
-                {
-                    float d = (float)(v * (Math.PI / 2));
-                    v = MathF.Sin(d + contrast * MathF.Sin(d * 4));
-                }
+            for (int c = 0; c < _f.Planes; c++) Run(_f.Span(c), contrast);
             Send(f, _f);
             return;
         }
@@ -329,6 +325,34 @@ public sealed class ContrastFilter : AudioFilter
                 v = Math.Sin(d + contrast * Math.Sin(d * 4));
             }
         Send(f, _d);
+    }
+
+    private static void Run(Span<float> s, float contrast)
+    {
+        Span<float> angles = stackalloc float[512], waves = stackalloc float[512];
+        while (!s.IsEmpty)
+        {
+            Span<float> d = s[..Math.Min(s.Length, 512)], a = angles[..d.Length], w = waves[..d.Length];
+            int i = 0;
+            var scale = Vector256.Create(Math.PI / 2);
+            for (; i <= d.Length - 8; i += 8)
+            {
+                var (l, h) = Vector256.Widen(Vector256.Create<float>(d.Slice(i, 8)));
+                var v = Vector256.Narrow(l * scale, h * scale);
+                v.CopyTo(a.Slice(i, 8));
+                (v * 4).CopyTo(w.Slice(i, 8));
+            }
+            for (; i < d.Length; i++)
+            {
+                a[i] = (float)(d[i] * (Math.PI / 2));
+                w[i] = a[i] * 4;
+            }
+            VectorMath.Sin(w);
+            for (i = 0; i <= d.Length - 8; i += 8) (Vector256.Create<float>(a.Slice(i, 8)) + Vector256.Create(contrast) * Vector256.Create<float>(w.Slice(i, 8))).CopyTo(d.Slice(i, 8));
+            for (; i < d.Length; i++) d[i] = a[i] + contrast * w[i];
+            VectorMath.Sin(d);
+            s = s[d.Length..];
+        }
     }
 }
 
