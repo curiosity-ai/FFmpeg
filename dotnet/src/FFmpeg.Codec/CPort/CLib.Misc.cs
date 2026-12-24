@@ -141,7 +141,7 @@ internal partial class Dsp
         long sum = 0;
         for (int i = 0; i < nb_codes; i++) { nodes[i].sym = (short)i; nodes[i].n0 = -2; sum += nodes[i].count; }
         if (sum >> 31 != 0) return -1;
-        nodes.A.AsSpan(nodes.O, nb_codes).Sort((a, b) => cmp(a, b));
+        nodes.A.AsSpan(nodes.O, nb_codes).Sort((a, b) => cmp(a.Value, b.Value));
         int cur = nb_codes;
         nodes[nb_codes * 2 - 1].count = 0;
         for (int i = 0; i < nb_codes * 2 - 1; i += 2)
