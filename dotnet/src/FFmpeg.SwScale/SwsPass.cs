@@ -40,7 +40,7 @@ internal sealed class SwsPass : IDisposable
     private readonly byte[] _b0 = null!, _b1 = null!;
     private readonly ushort[] _s0 = null!, _s1 = null!;
     private readonly int[] _tmpInt = null!, _offs = null!, _offs2 = null!;
-    private readonly byte[] _pu = null!, _pv = null!, _words = [];
+    private readonly byte[] _pu = null!, _pv = null!;
     private readonly Frame? _xyzTmp;
     private readonly bool _dstXyz, _roundXyz;
 
@@ -247,7 +247,6 @@ internal sealed class SwsPass : IDisposable
         _s1 = srcBpc == 8 ? [] : new ushort[sw];
         _offs = new int[Math.Max(vl.Size, vc.Size)];
         _offs2 = new int[Math.Max(vl.Size, vc.Size)];
-        if (planarOut && _d.IsFloat) _words = new byte[2 * (_dstW + Vertical.Pad)];
         _tmpInt = planarOut && _d.Depth >= 16 ? new int[_dstW + Vertical.Pad] : [];
         if (_d.IsSemiPlanar)
         {
@@ -469,11 +468,7 @@ internal sealed class SwsPass : IDisposable
     {
         if (depth == 8) Vertical.Plane8(l, dst, w, dither, off);
         else if (depth == 16) Vertical.Plane16(l, dst, w, _dstBE, _tmpInt);
-        else if (depth == 32)
-        {
-            Vertical.Plane16(l, _words, w, false, _tmpInt);
-            FloatRows.ToSingle(_words, dst, w, _dstBE);
-        }
+        else if (depth == 32) Vertical.PlaneFloat(l, dst, w, _dstBE, _tmpInt);
         else Vertical.PlaneN(l, dst, w, depth, msb, _dstBE);
     }
 

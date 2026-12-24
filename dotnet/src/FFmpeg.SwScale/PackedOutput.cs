@@ -148,6 +148,9 @@ internal sealed class PackedOutput
                 WriteFull(row, y);
                 break;
             }
+            case Kind.Gbrp16 when _f.IsFloat:
+                WriteGbrpFloat(dst, y, lum, cu, cv, alp);
+                break;
             case Kind.Rgb64 or Kind.Rgb64Full or Kind.Gbrp16:
                 Vertical.Sum(lum, _y, w, -0x40000000, 14, 0x10000);
                 Vertical.Sum(cu, _u, cw, -(128 << 23), 14);
@@ -196,6 +199,11 @@ internal sealed class PackedOutput
             case Kind.Ya16:
                 Vertical.Sum(lum, _y, w, -0x40000000, 15, 0x8000 + (mode == 0 ? 8 : 0));
                 if (_alpha) Vertical.Sum(alp, _a, w, -0x40000000 + (mode == 0 ? 1 << 14 : 0), 15, 0x8000); else _a.AsSpan().Fill(65535);
+                if (Avx2.IsSupported)
+                {
+                    WriteYa16(row);
+                    break;
+                }
                 var ya = _f.IsFloat ? _words : row;
                 for (int i = 0; i < w; i++)
                 {
@@ -673,6 +681,37 @@ internal sealed class PackedOutput
 
     // ----- 16-bit RGB -----
 
+    private void WriteYa16(Span<byte> row)
+    {
+        int w = _w, i = 0;
+        var f = Vector256.Create(FloatRows.ToFloat);
+        for (; i <= w - 8; i += 8)
+        {
+            var (y, a) = (FloatRows.Clip16(Vector256.Create(_y.AsSpan(i, 8))), FloatRows.Clip16(Vector256.Create(_a.AsSpan(i, 8))));
+            if (_f.IsFloat)
+            {
+                var (l, h) = (Avx2.UnpackLow(y, a), Avx2.UnpackHigh(y, a));
+                FloatRows.Store(row.Slice(8 * i, 32), Avx2.Permute2x128(l, h, 0x20), f, _f.BE);
+                FloatRows.Store(row.Slice(8 * i + 32, 32), Avx2.Permute2x128(l, h, 0x31), f, _f.BE);
+                continue;
+            }
+            var v = (y | a << 16).AsByte();
+            (_be ? Avx2.Shuffle(v, Pixels.Swap16Mask256) : v).CopyTo(row.Slice(4 * i));
+        }
+        for (; i < w; i++)
+        {
+            int y = MathUtil.ClipUInt16(_y[i]), a = MathUtil.ClipUInt16(_a[i]);
+            if (_f.IsFloat)
+            {
+                FloatRows.Write(row, 2 * i, y * FloatRows.ToFloat, _f.BE);
+                FloatRows.Write(row, 2 * i + 1, a * FloatRows.ToFloat, _f.BE);
+                continue;
+            }
+            Put16(row, 2 * i, y);
+            Put16(row, 2 * i + 1, a);
+        }
+    }
+
     private void WriteRgb64(Span<byte> row)
     {
         var c = _c!;
@@ -749,17 +788,66 @@ internal sealed class PackedOutput
 
     private void WriteGbrp16(Frame dst, int y)
     {
-        if (!_f.IsFloat)
-        {
-            WriteGbrp16(Row(dst, 0, y), Row(dst, 1, y), Row(dst, 2, y), _alpha ? Row(dst, 3, y) : default);
-            return;
-        }
-        var t = _words.AsSpan();
-        int n = 2 * (_w + Vertical.Pad);
-        WriteGbrp16(t[..n], t.Slice(n, n), t.Slice(2 * n, n), _alpha ? t.Slice(3 * n, n) : default);
-        for (int p = 0; p < (_alpha ? 4 : 3); p++) FloatRows.ToSingle(t.Slice(p * n, n), Row(dst, p, y), _w, _f.BE);
+        WriteGbrp16(Row(dst, 0, y), Row(dst, 1, y), Row(dst, 2, y), _alpha ? Row(dst, 3, y) : default);
 
         static Span<byte> Row(Frame f, int p, int y) => f.Data(p)[(y * f.Stride(p))..];
+    }
+
+    /// <summary>Works on short pieces of the row, which keeps the vertical sums in the first level cache.</summary>
+    private void WriteGbrpFloat(Frame dst, int y, in VLines lum, in VLines cu, in VLines cv, in VLines alp)
+    {
+        const int Piece = 512;
+        for (int x = 0; x < _w; x += Piece)
+        {
+            int n = Math.Min(Piece, _w - x);
+            Vertical.Sum(At(lum, x), _y, n, -0x40000000, 14, 0x10000);
+            Vertical.Sum(At(cu, x), _u, n, -(128 << 23), 14);
+            Vertical.Sum(At(cv, x), _v, n, -(128 << 23), 14);
+            if (_alpha) Vertical.Sum(At(alp, x), _a, n, -0x40000000, 1, 0x20002000);
+            WriteGbrpFloat(Row(dst, 0, y, x), Row(dst, 1, y, x), Row(dst, 2, y, x), _alpha ? Row(dst, 3, y, x) : default, n);
+        }
+
+        static VLines At(in VLines l, int x) => new(l.S15, l.S19[x..], l.Offs, l.Coefs);
+        static Span<byte> Row(Frame f, int p, int y, int x) => f.Data(p)[(y * f.Stride(p) + 4 * x)..];
+    }
+
+    private void WriteGbrpFloat(Span<byte> pg, Span<byte> pb, Span<byte> pr, Span<byte> pa, int w)
+    {
+        var c = _c!;
+        int i = 0;
+        bool be = _f.BE;
+        if (Avx2.IsSupported)
+        {
+            // the sums are 64 bits wide in C: see WriteGbrp16
+            var (vyo, vyc, rnd, f) = (Vector256.Create(c.YOffset), Vector256.Create(c.YCoeff), Vector256.Create((1 << 13) - (1 << 29)), Vector256.Create(FloatRows.ToFloat));
+            var (v2r, v2g, u2g, u2b) = (Vector256.Create(c.V2R), Vector256.Create(c.V2G), Vector256.Create(c.U2G), Vector256.Create(c.U2B));
+            int[] ya = _y, ua = _u, va = _v;
+            for (; i <= w - 8; i += 8)
+            {
+                var yy = (Vector256.Create(ya.AsSpan(i, 8)) - vyo) * vyc + rnd;
+                var (u, v) = (Vector256.Create(ua.AsSpan(i, 8)), Vector256.Create(va.AsSpan(i, 8)));
+                var odd = yy & Vector256<int>.One;
+                yy >>= 1;
+                FloatRows.Store(pr.Slice(4 * i, 32), Clip(yy, odd, v * v2r), f, be);
+                FloatRows.Store(pg.Slice(4 * i, 32), Clip(yy, odd, v * v2g + u * u2g), f, be);
+                FloatRows.Store(pb.Slice(4 * i, 32), Clip(yy, odd, u * u2b), f, be);
+            }
+        }
+        for (; i < w; i++)
+        {
+            int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
+            FloatRows.Write(pr, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2R)) >> 14) + (1 << 15)) * FloatRows.ToFloat, be);
+            FloatRows.Write(pg, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2G + u * c.U2G)) >> 14) + (1 << 15)) * FloatRows.ToFloat, be);
+            FloatRows.Write(pb, i, MathUtil.ClipUInt16((int)((yy + (long)(u * c.U2B)) >> 14) + (1 << 15)) * FloatRows.ToFloat, be);
+        }
+        if (!_alpha) return;
+        for (i = 0; i < w; i++) _a[i] >>= 14;
+        FloatRows.ToSingle(_a, pa, w, 0, be);
+
+        // 2 * half + odd + a >> 14 without overflow
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Clip(Vector256<int> half, Vector256<int> odd, Vector256<int> a) =>
+            FloatRows.Clip16((half + (a >> 1) + (odd & a) >> 13) + Vector256.Create(1 << 15));
     }
 
     private void WriteGbrp16(Span<byte> pg, Span<byte> pb, Span<byte> pr, Span<byte> pa)

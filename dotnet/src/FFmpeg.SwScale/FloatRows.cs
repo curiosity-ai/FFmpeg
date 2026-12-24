@@ -12,7 +12,7 @@ namespace FFmpeg.SwScale;
 /// </summary>
 internal static class FloatRows
 {
-    private const float ToFloat = 1.0f / 65535.0f;
+    public const float ToFloat = 1.0f / 65535.0f;
 
     private static Vector256<byte> Swap32Mask => Vector256.Create((byte)3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12,
         3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
@@ -103,7 +103,30 @@ internal static class FloatRows
         for (; i < n; i++) Write(d, i, BinaryPrimitives.ReadUInt16LittleEndian(s[(2 * i)..]) * ToFloat, be);
     }
 
-    private static void Write(Span<byte> d, int i, float v, bool be)
+    /// <summary>Adds <paramref name="offset"/>, clips to 16 bits and converts to float.</summary>
+    public static void ToSingle(ReadOnlySpan<int> s, Span<byte> d, int n, int offset, bool be)
+    {
+        int i = 0;
+        if (Avx2.IsSupported)
+        {
+            var (f, o) = (Vector256.Create(ToFloat), Vector256.Create(offset));
+            for (; i <= n - 8; i += 8) Store(d.Slice(4 * i, 32), Clip16(Vector256.Create(s.Slice(i, 8)) + o), f, be);
+        }
+        for (; i < n; i++) Write(d, i, Math.Clamp(s[i] + offset, 0, 65535) * ToFloat, be);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> Clip16(Vector256<int> v) => Vector256.Min(Vector256.Max(v, Vector256<int>.Zero), Vector256.Create(65535));
+
+    /// <summary>Stores eight 16-bit values as floats; f is 1 / 65535f.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Store(Span<byte> d, Vector256<int> v, Vector256<float> f, bool be)
+    {
+        var x = (Avx.ConvertToVector256Single(v) * f).AsByte();
+        (be ? Avx2.Shuffle(x, Swap32Mask) : x).CopyTo(d);
+    }
+
+    public static void Write(Span<byte> d, int i, float v, bool be)
     {
         if (be) BinaryPrimitives.WriteSingleBigEndian(d[(4 * i)..], v); else BinaryPrimitives.WriteSingleLittleEndian(d[(4 * i)..], v);
     }
@@ -111,7 +134,10 @@ internal static class FloatRows
     /// <summary>fillPlane32 for a float alpha row.</summary>
     public static void FillOne(Span<byte> d, int n, bool be)
     {
-        for (int i = 0; i < n; i++) Write(d, i, 1.0f, be);
+        int i = 0;
+        var one = Vector256.Create(be ? BinaryPrimitives.ReverseEndianness(BitConverter.SingleToInt32Bits(1.0f)) : BitConverter.SingleToInt32Bits(1.0f)).AsByte();
+        for (; i <= n - 8; i += 8) one.CopyTo(d.Slice(4 * i));
+        for (; i < n; i++) Write(d, i, 1.0f, be);
     }
 
     /// <summary>uint_y_to_float_y_wrapper: 8-bit gray to native float.</summary>
