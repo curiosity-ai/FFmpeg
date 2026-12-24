@@ -56,9 +56,9 @@ internal sealed partial class FrameEncoder
         _encoder = new(settings, _cache, _mbs, _rec, _analysis);
 
         const int messages = 128, sequence = 32, pictures = 2 * 16, largestMbs = 800;
-        _capacity = messages + sequence + pictures + ((3 * _mbs.Length * 256 / 4 + largestMbs + 3) & ~3);
+        _capacity = messages + sequence + pictures + ((3 * _mbs.Length * 128 + largestMbs + 3) & ~3);
         // CABAC is not stopped at the limit, only the finished slice is refused.
-        _raw = new byte[_capacity * 4 + 4096];
+        _raw = new byte[_capacity * 2 + 4096];
         _output = new byte[_capacity];
     }
 
@@ -158,7 +158,7 @@ internal sealed partial class FrameEncoder
     {
         ReadOnlySpan<byte> payload = _raw.AsSpan(_rawPosition, end - _rawPosition);
         int needed = payload.Length + 5;
-        // The room the reference asks for; more than half of the raw picture size is refused.
+        // The room the reference asks for.
         if (_capacity - _size < needed + (needed >> 1)) throw new FFmpegException(ErrorCode.Failed, "EncodeFrame failed: the coded picture is too large");
         var to = _output.AsSpan(_size);
         ReadOnlySpan<byte> start = [0, 0, 0, 1, (byte)(3 << 5 | type)];
