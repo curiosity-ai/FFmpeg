@@ -86,6 +86,11 @@ internal sealed partial class SbrContext(ElementType type)
         return result;
     }
 
+    /// <summary>A header was read and the frequency tables are valid; the same for parametric stereo.</summary>
+    public bool Started => _start;
+    public bool PsStarted => _ps is { Started: true };
+    public void StopPs() => _ps?.Clear();
+
     public void Reset()
     {
         _ch0.Clear();

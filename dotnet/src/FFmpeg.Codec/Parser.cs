@@ -28,6 +28,13 @@ public abstract class Parser
     public long Pts { get; set; } = FFConst.NoPts;
     public long LastPts { get; set; } = FFConst.NoPts;
 
+    /// <summary>The parser pairs frames with the timestamps of the input itself: it gets BeginInput and sets FrameStart and FrameStamp.</summary>
+    public virtual bool OwnsTimestamps => false;
+    public virtual void BeginInput(in InputStamp stamp) { }
+    /// <summary>Stream offset of the last frame and its timestamps; only valid if OwnsTimestamps.</summary>
+    public long FrameStart { get; protected set; }
+    public (long Pts, long Dts, long Pos, long Offset) FrameStamp { get; protected set; }
+
     // Properties of the last returned frame.
     /// <summary>As in C, starts as I (audio and intra-only parsers never change it); set None when the type is unknown.</summary>
     public PictureType PictureType { get; protected set; } = PictureType.I;
@@ -49,6 +56,9 @@ public abstract class Parser
     /// <summary>Filled as far as the parser can determine (size, rate, profile, ...); null until known.</summary>
     public CodecParameters? Par { get; protected set; }
 }
+
+/// <summary>The input packet at the current offset: cur_frame_offset, cur_frame_end, cur_frame_pts/dts/pos and cur_offset.</summary>
+public readonly record struct InputStamp(long Begin, long End, long Pts, long Dts, long Pos, long Current);
 
 /// <summary>ff_combine_frame: accumulates input until a parser reports a frame end. Reusable pooled-style growth buffer.</summary>
 public sealed class FrameCombiner
