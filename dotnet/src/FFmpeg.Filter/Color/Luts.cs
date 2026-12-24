@@ -596,10 +596,13 @@ public sealed class TonemapFilter : VideoFilter
         return (v * (v * a + b * c) + d * e) / (v * (v * a + b) + d * f) - e / f;
     }
 
+    private static (float A, float B) MobiusCoefficients(float j, double peak) =>
+        ((float)(-j * j * (peak - 1.0f) / (j * j - 2.0f * j + peak)), (float)((j * j - 2.0f * j * peak + peak) / Math.Max(peak - 1.0f, 1e-6)));
+
     private static float Mobius(float v, float j, double peak)
     {
         if (v <= j) return v;
-        float a = (float)(-j * j * (peak - 1.0f) / (j * j - 2.0f * j + peak)), b = (float)((j * j - 2.0f * j * peak + peak) / Math.Max(peak - 1.0f, 1e-6));
+        var (a, b) = MobiusCoefficients(j, peak);
         return (b * b + 2.0f * b * j + j * j) / (b - a) * (v + a) / (v + b);
     }
 
@@ -618,7 +621,7 @@ public sealed class TonemapFilter : VideoFilter
         {
             ReadOnlySpan<byte> ri = f.Row(rp, y, f.Width * 4), gi = f.Row(gp, y, f.Width * 4), bi = f.Row(bp, y, f.Width * 4);
             Span<byte> ro = o.Row(rp, y, f.Width * 4), go = o.Row(gp, y, f.Width * 4), bo = o.Row(bp, y, f.Width * 4);
-            for (int x = 0; x < f.Width; x++)
+            for (int x = _mode == 2 ? 0 : MapVectors(ri, gi, bi, ro, go, bo, cr, cg, cb, peak); x < f.Width; x++)
             {
                 float r = Pix.F32(ri, x), g = Pix.F32(gi, x), b = Pix.F32(bi, x);
                 if (_desat > 0)
@@ -636,6 +639,71 @@ public sealed class TonemapFilter : VideoFilter
         ColorScience.UpdateHdr(o, peak);
         Graph.Recycle(f);
         Send(0, o);
+    }
+
+    /// <summary>The loop over a row eight pixels at a time, with doubles where C has them; for all modes but gamma. Returns how far it got.</summary>
+    private int MapVectors(ReadOnlySpan<byte> ri, ReadOnlySpan<byte> gi, ReadOnlySpan<byte> bi, Span<byte> ro, Span<byte> go, Span<byte> bo, double cr, double cg, double cb, double peak)
+    {
+        int mode = _mode, x = 0;
+        bool desaturate = _desat > 0;
+        float fparam = (float)_param, hable = mode == 5 ? Hable((float)peak) : 0, ma = 0, mb = 0, mc = 0;
+        if (mode == 6)
+        {
+            (ma, mb) = MobiusCoefficients(fparam, peak);
+            mc = (mb * mb + 2.0f * mb * fparam + fparam * fparam) / (mb - ma);
+        }
+        Vector256<double> vr = Vector256.Create(cr), vg = Vector256.Create(cg), vb = Vector256.Create(cb), tiny = Vector256.Create(1e-6), vdesat = Vector256.Create(_desat);
+        Vector256<double> vparam = Vector256.Create(_param), vpeak = Vector256.Create(peak), white = Vector256.Create(peak + _param);
+        Vector256<float> one = Vector256.Create(1f);
+        for (; x <= ri.Length - 32; x += 32)
+        {
+            Vector256<float> r = Vector256.Create(ri.Slice(x, 32)).AsSingle(), g = Vector256.Create(gi.Slice(x, 32)).AsSingle(), b = Vector256.Create(bi.Slice(x, 32)).AsSingle();
+            if (desaturate)
+            {
+                var l = Vector256.Narrow(vr * Vector256.WidenLower(r) + vg * Vector256.WidenLower(g) + vb * Vector256.WidenLower(b), vr * Vector256.WidenUpper(r) + vg * Vector256.WidenUpper(g) + vb * Vector256.WidenUpper(b));
+                Vector256<double> l0 = Vector256.WidenLower(l), l1 = Vector256.WidenUpper(l);
+                var over = Vector256.Narrow(Larger(l0 - vdesat, tiny) / Larger(l0, tiny), Larger(l1 - vdesat, tiny) / Larger(l1, tiny));
+                Vector256<float> rest = one - over, grey = l * over;
+                (r, g, b) = (r * rest + grey, g * rest + grey, b * rest + grey);
+            }
+            Vector256<float> sig = Vector256.ConditionalSelect(Vector256.GreaterThan(r, g), r, g), limit = Vector256.Create((float)1e-6), y;
+            sig = Vector256.ConditionalSelect(Vector256.GreaterThan(sig, b), sig, b);
+            sig = Vector256.ConditionalSelect(Vector256.GreaterThan(sig, limit), sig, limit);
+            Vector256<double> s0 = default, s1 = default;
+            if (mode is 1 or 3 or 4) (s0, s1) = (Vector256.WidenLower(sig), Vector256.WidenUpper(sig));
+            switch (mode)
+            {
+                case 1:
+                    y = Vector256.Narrow(s0 * vparam / vpeak, s1 * vparam / vpeak);
+                    break;
+                case 3:
+                    y = Vector256.Narrow(s0 * vparam, s1 * vparam);
+                    y = Vector256.ConditionalSelect(Vector256.GreaterThan(y, default), y, default);
+                    y = Vector256.ConditionalSelect(Vector256.GreaterThan(y, one), one, y);
+                    break;
+                case 4:
+                    y = Vector256.Narrow(s0 / (s0 + vparam) * white / vpeak, s1 / (s1 + vparam) * white / vpeak);
+                    break;
+                case 5:
+                    Vector256<float> c = sig * 0.15f;
+                    y = ((sig * (c + Vector256.Create(0.50f * 0.10f)) + Vector256.Create(0.20f * 0.02f)) / (sig * (c + Vector256.Create(0.50f)) + Vector256.Create(0.20f * 0.30f)) - Vector256.Create(0.02f / 0.30f)) / Vector256.Create(hable);
+                    break;
+                case 6:
+                    y = Vector256.Create(mc) * (sig + Vector256.Create(ma)) / (sig + Vector256.Create(mb));
+                    y = Vector256.ConditionalSelect(Vector256.LessThanOrEqual(sig, Vector256.Create(fparam)), sig, y);
+                    break;
+                default:
+                    y = sig;
+                    break;
+            }
+            y /= sig;
+            (r * y).AsByte().CopyTo(ro.Slice(x, 32));
+            (g * y).AsByte().CopyTo(go.Slice(x, 32));
+            (b * y).AsByte().CopyTo(bo.Slice(x, 32));
+        }
+        return x / 4;
+
+        static Vector256<double> Larger(Vector256<double> a, Vector256<double> b) => Vector256.ConditionalSelect(Vector256.GreaterThan(a, b), a, b);
     }
 
     /// <summary>FFMAX, which differs from Math.Max for NaN.</summary>
@@ -687,7 +755,28 @@ public sealed class ColorDetectFilter : VideoFilter
         {
             ReadOnlySpan<byte> r = f.Row(0, y, f.Width * T.Size);
             bool c = false;
-            for (int x = 0; x < f.Width; x++) c |= T.Get(r, x) < _min | T.Get(r, x) > _max;
+            int x = 0;
+            if (T.Size == 1)
+            {
+                Vector256<byte> lo = Vector256.Create((byte)_min), hi = Vector256.Create((byte)_max), any = default;
+                for (; x <= r.Length - 32; x += 32)
+                {
+                    var v = Vector256.Create(r.Slice(x, 32));
+                    any |= v ^ Vector256.Min(Vector256.Max(v, lo), hi);
+                }
+                c = any != default;
+            }
+            else
+            {
+                Vector256<ushort> lo = Vector256.Create((ushort)_min), hi = Vector256.Create((ushort)_max), any = default;
+                for (; x <= f.Width - 16; x += 16)
+                {
+                    var v = Vector256.Create(r.Slice(2 * x, 32)).AsUInt16();
+                    any |= v ^ Vector256.Min(Vector256.Max(v, lo), hi);
+                }
+                c = any != default;
+            }
+            for (; x < f.Width; x++) c |= T.Get(r, x) < _min | T.Get(r, x) > _max;
             if (c) return true;
         }
         return false;
@@ -701,7 +790,20 @@ public sealed class ColorDetectFilter : VideoFilter
         {
             ReadOnlySpan<byte> c = f.Row(p, y, f.Width * T.Size), a = f.Row(_alphaPlane, y, f.Width * T.Size);
             bool straight = false;
-            for (int x = 0; x < f.Width; x++)
+            int x = 0;
+            if (Depth < 16)
+            {
+                Vector256<int> above = default, below = default, vmax = Vector256.Create((int)max), offset = Vector256.Create(_offset), range = Vector256.Create(_mpegRange);
+                for (; x <= f.Width - 8; x += 8)
+                {
+                    Vector256<int> v = T.Load8(c, x), al = T.Load8(a, x);
+                    above |= jpeg ? Vector256.GreaterThan(v, al + offset) : Vector256.GreaterThan(vmax * v - offset, range * al);
+                    below |= al ^ vmax;
+                }
+                straight = above != default;
+                transparent |= below != default;
+            }
+            for (; x < f.Width; x++)
             {
                 long v = T.Get(c, x), al = T.Get(a, x);
                 straight |= jpeg ? v > al + _offset : max * v - _offset > _mpegRange * al;

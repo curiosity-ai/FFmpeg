@@ -30,15 +30,16 @@ internal sealed class FftKernel
     private readonly float[] _tr, _ti;
     public int Length { get; }
 
-    public FftKernel(int n)
+    /// <summary>With a batch, value i of transform k is at i * batch + k; the transforms are then done side by side in vectors.</summary>
+    public FftKernel(int n, int batch = 1)
     {
         if (n < 1 || n > 1 << 24) throw FFmpegException.InvalidArgument($"invalid FFT length {n}");
-        Length = n;
-        _tr = new float[n];
-        _ti = new float[n];
+        Length = n * batch;
+        _tr = new float[Length];
+        _ti = new float[Length];
         var radices = Factor(n);
         _passes = new Pass[radices.Count];
-        for (int i = 0, s = 1, left = n; i < radices.Count; i++)
+        for (int i = 0, s = batch, left = n; i < radices.Count; i++)
         {
             int r = radices[i];
             left /= r;

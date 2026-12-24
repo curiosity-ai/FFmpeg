@@ -1,5 +1,6 @@
 // Port of libavfilter/vf_fftdnoiz.c and vf_bm3d.c (LGPL-2.1-or-later).
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
 
@@ -7,11 +8,12 @@ namespace FFmpeg.Filter;
 
 public sealed class FftDnoizFilter : VideoFilter
 {
-    private int _b, _o, _prevCount, _nextCount;
-    private Fft _fft = null!, _ifft = null!;
-    private float[] _win = [], _re = [], _im = [];
-    /// <summary>Spectra of the current, previous and next block: real then imaginary parts.</summary>
-    private readonly float[][] _spectra = [[], [], []];
+    private int _b, _o, _prevCount, _nextCount, _batch, _rowBatch;
+    private Fft _fft = null!, _ifft = null!, _ifftRows = null!;
+    private float[] _win = [], _re = [], _im = [], _out = [], _rows = [];
+    private sealed class Spectrum { public float[] Re = [], Im = []; }
+    /// <summary>Spectra of the current, previous and next block.</summary>
+    private readonly Spectrum[] _spectra = [new(), new(), new()];
     private Frame? _prev, _cur, _next;
     private bool _curDisabled, _nextDisabled;
 
@@ -20,14 +22,17 @@ public sealed class FftDnoizFilter : VideoFilter
         _b = Options.I("block");
         _o = (int)MathF.Round(_b * (float)Options.D("overlap"));
         (_prevCount, _nextCount) = (Options.I("prev"), Options.I("next"));
-        _fft = new(_b);
-        _ifft = new(_b, true);
+        (_batch, _rowBatch) = (Math.Min(_b, 32), Math.Min(_b - _o, 32));
+        _fft = new(_b, false, _batch);
+        _ifft = new(_b, true, _batch);
+        _ifftRows = new(_b, true, _rowBatch);
+        _out = new float[(_b - _o) * (_b - _o)];
         var lut = new float[_b + 1];
         WindowFunctions.Generate(lut, Options.I("window"));
         _win = new float[_b * _b];
         for (int y = 0; y < _b; y++) for (int x = 0; x < _b; x++) _win[y * _b + x] = lut[y] * lut[x];
-        (_re, _im) = (new float[_b * _b], new float[_b * _b]);
-        for (int i = 0; i < 3; i++) _spectra[i] = new float[2 * _b * _b];
+        (_re, _im, _rows) = (new float[_b * _b], new float[_b * _b], new float[_b * _b]);
+        foreach (var s in _spectra) (s.Re, s.Im) = (new float[_b * _b], new float[_b * _b]);
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -109,68 +114,104 @@ public sealed class FftDnoizFilter : VideoFilter
         return x;
     }
 
-    private void Import<T>(Frame f, int p, int w, int h, int by, int bx, float[] d) where T : struct, IPix
+    /// <summary>The spectrum of a block: all rows are transformed side by side, then all columns.</summary>
+    private void Import<T>(Frame f, int p, int w, int h, int by, int bx, Spectrum spectrum) where T : struct, IPix
     {
         int b = _b, half = _o / 2, size = b - _o, rh = Math.Min(b, h - by * size + half), rw = Math.Min(b, w - bx * size + half), left = bx * size - half, last = w - 1 - bx * size;
         float scale = 1f / ((1f + _prevCount + _nextCount) * b * b);
         for (int i = 0; i < rh; i++)
         {
             var s = f.Row(p, Mirror(by * size + i - half, h - 1), w * T.Size);
-            Span<float> re = _re.AsSpan(i * b, b), im = _im.AsSpan(i * b, b);
+            var re = _rows.AsSpan(i * b, b);
             ReadOnlySpan<float> win = _win.AsSpan(i * b, b);
             int j = 0;
             for (int m = Math.Min(half, rw); j < m; j++) re[j] = T.Get(s, Mirror(j - half, last) + bx * size) * scale * win[j];
-            for (; j <= rw - 8; j += 8) (Vector256.ConvertToSingle(T.Load8(s, left + j)) * scale * Vector256.Create(win.Slice(j, 8))).CopyTo(re[j..]);
+            for (; j <= rw - 8; j += 8) (Vector256.ConvertToSingle(T.Load8(s, left + j)) * scale * Vector256.Create(win.Slice(j, 8))).CopyTo(re.Slice(j, 8));
             for (; j < rw; j++) re[j] = T.Get(s, left + j) * scale * win[j];
             re[rw..].Fill(re[rw - 1]);
-            im.Clear();
+        }
+        // groups of rows, then of columns: value i of transform k at i * batch + k
+        int batch = _batch, group = batch * b, square = batch * batch;
+        Array.Clear(spectrum.Im);
+        for (int y = 0; y < rh; y += batch)
+        {
+            Transpose(_rows.AsSpan(y * b), b, spectrum.Re.AsSpan(y * b), batch, Math.Min(batch, rh - y), b);
+            _fft.TransformSplit(spectrum.Re.AsSpan(y * b, group), spectrum.Im.AsSpan(y * b, group));
+            for (int x = 0; x < b; x += batch)
+            {
+                Transpose(spectrum.Re.AsSpan(y * b + x * batch, square), batch, _re.AsSpan(x * b + y * batch, square), batch, batch, Math.Min(batch, rh - y));
+                Transpose(spectrum.Im.AsSpan(y * b + x * batch, square), batch, _im.AsSpan(x * b + y * batch, square), batch, batch, Math.Min(batch, rh - y));
+            }
+        }
+        for (int x = 0; x < b * b; x += group)
+        {
+            Span<float> re = _re.AsSpan(x, group), im = _im.AsSpan(x, group);
+            for (int i = rh; i < b; i++)
+            {
+                re.Slice((rh - 1) * batch, batch).CopyTo(re[(i * batch)..]);
+                im.Slice((rh - 1) * batch, batch).CopyTo(im[(i * batch)..]);
+            }
             _fft.TransformSplit(re, im);
         }
-        for (int i = rh; i < b; i++)
-        {
-            _re.AsSpan((rh - 1) * b, b).CopyTo(_re.AsSpan(i * b, b));
-            _im.AsSpan((rh - 1) * b, b).CopyTo(_im.AsSpan(i * b, b));
-        }
-        Transpose(_re, d, b);
-        Transpose(_im, d.AsSpan(b * b), b);
-        for (int i = 0; i < b; i++) _fft.TransformSplit(d.AsSpan(i * b, b), d.AsSpan((b + i) * b, b));
+        (spectrum.Re, _re, spectrum.Im, _im) = (_re, spectrum.Re, _im, spectrum.Im);
     }
 
-    private static void Transpose(ReadOnlySpan<float> s, Span<float> d, int n)
+    /// <summary>d[x, y] = s[y, x].</summary>
+    private static void Transpose(ReadOnlySpan<float> s, int ss, Span<float> d, int ds, int rows, int columns)
     {
-        for (int y = 0; y < n; y += 8)
-            for (int x = 0; x < n; x += 8)
-                for (int j = y; j < Math.Min(y + 8, n); j++)
-                {
-                    var r = d.Slice(j * n, n);
-                    for (int i = x; i < Math.Min(x + 8, n); i++) r[i] = s[i * n + j];
-                }
+        int y = 0;
+        for (; y <= rows - 8; y += 8)
+        {
+            int x = 0;
+            for (; x <= columns - 8; x += 8) FloatTranspose.Block8x8(s[(y * ss + x)..], ss, d[(x * ds + y)..], ds);
+            for (; x < columns; x++) for (int k = y; k < y + 8; k++) d[x * ds + k] = s[k * ss + x];
+        }
+        for (; y < rows; y++) for (int x = 0; x < columns; x++) d[x * ds + y] = s[y * ss + x];
     }
 
     private void Export<T>(Frame f, int p, int w, int h, int by, int bx) where T : struct, IPix
     {
         int b = _b, half = _o / 2, size = b - _o, rw = Math.Min(size, w - bx * size), rh = Math.Min(size, h - by * size), max = (1 << Depth) - 1;
         var s = _spectra[0];
-        for (int i = 0; i < b; i++) _ifft.TransformSplit(s.AsSpan(i * b, b), s.AsSpan((b + i) * b, b));
-        Transpose(s, _re, b);
-        Transpose(s.AsSpan(b * b), _im, b);
+        int batch = _batch, group = batch * b, rows = _rowBatch;
+        for (int x = 0; x < b * b; x += group) _ifft.TransformSplit(s.Re.AsSpan(x, group), s.Im.AsSpan(x, group));
+        // only the rows that are not dropped
+        for (int y = 0; y < rh; y += rows)
+        {
+            int n = Math.Min(rows, rh - y);
+            for (int x = 0; x < b; x += batch)
+            {
+                Transpose(s.Re.AsSpan(x * b + (half + y) * batch), batch, _re.AsSpan(x * rows), rows, n, batch);
+                Transpose(s.Im.AsSpan(x * b + (half + y) * batch), batch, _im.AsSpan(x * rows), rows, n, batch);
+            }
+            _ifftRows.TransformSplit(_re.AsSpan(0, b * rows), _im.AsSpan(0, b * rows));
+            Transpose(_re.AsSpan(half * rows), rows, _out.AsSpan(y * size), size, rw, n);
+        }
+        Vector256<float> limit = Vector256.Create(2147483520f);
         for (int i = 0; i < rh; i++)
         {
-            var re = _re.AsSpan((i + half) * b, b);
-            _ifft.TransformSplit(re, _im.AsSpan((i + half) * b, b));
             var d = f.Row(p, by * size + i, w * T.Size)[(bx * size * T.Size)..];
-            ReadOnlySpan<float> r = re.Slice(half, rw), win = _win.AsSpan((i + half) * b + half, rw);
-            for (int j = 0; j < r.Length; j++) T.Put(d, j, Math.Clamp((int)(long)MathF.Round(r[j] / win[j]), 0, max));
+            ReadOnlySpan<float> r = _out.AsSpan(i * size, rw), win = _win.AsSpan((i + half) * b + half, rw);
+            int j = 0;
+            for (; j <= r.Length - 8; j += 8)
+            {
+                var v = Vector256.Create(r.Slice(j, 8)) / Vector256.Create(win.Slice(j, 8));
+                if (!Avx.IsSupported || !Vector256.LessThanAll(Vector256.Abs(v), limit)) for (int k = j; k < j + 8; k++) Put(d, r, win, k);
+                else T.Store8(d, j, Vector256.Min(Vector256.Max(Avx.ConvertToVector256Int32(v), default), Vector256.Create(max)));
+            }
+            for (; j < r.Length; j++) Put(d, r, win, j);
         }
+
+        void Put(Span<byte> d, ReadOnlySpan<float> r, ReadOnlySpan<float> win, int j) => T.Put(d, j, Math.Clamp((int)(long)MathF.Round(r[j] / win[j]), 0, max));
     }
 
     private void Shrink()
     {
         int n = _b * _b, points = 1 + (_prev is null ? 0 : 1) + (_next is null ? 0 : 1), i = 0;
         float depth = (1 << (Depth - 8)) * (1 << (Depth - 8)), sigma = (float)Options.D("sigma") * depth / (points == 1 ? _b * _b : (float)points * _b * _b), limit = 1f - (float)Options.D("amount");
-        Span<float> cr = _spectra[0].AsSpan(0, n), ci = _spectra[0].AsSpan(n, n);
+        Span<float> cr = _spectra[0].Re, ci = _spectra[0].Im;
         var other = _spectra[_prev is not null ? 1 : 2];
-        ReadOnlySpan<float> pr = other.AsSpan(0, n), pi = other.AsSpan(n, n), nr = _spectra[2].AsSpan(0, n), ni = _spectra[2].AsSpan(n, n);
+        ReadOnlySpan<float> pr = other.Re, pi = other.Im, nr = _spectra[2].Re, ni = _spectra[2].Im;
         bool hard = Options.I("method") == 1;
         var s = new Gain(sigma, limit, hard);
         for (; i <= n - 8; i += 8)

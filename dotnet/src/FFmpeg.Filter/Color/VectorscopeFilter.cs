@@ -114,6 +114,11 @@ public sealed class VectorscopeFilter : VideoScopeFilter
         for (int i = 0; i < h; i++)
         {
             ReadOnlySpan<byte> sx = f.Row(_x, i >> vsub, ((w - 1 >> hsub) + 1) * T.Size), sy = f.Row(_y, i >> vsub, ((w - 1 >> hsub) + 1) * T.Size), sd = f.Row(_pd, i, w * T.Size);
+            if (_mode is 0 or 1 or 5)
+            {
+                Accumulate<T>(sx, sy, sd, dd, w, stride);
+                continue;
+            }
             for (int j = 0; j < w; j++)
             {
                 int x = Math.Min(T.Get(sx, j >> hsub), max), y = Math.Min(T.Get(sy, j >> hsub), max), z = T.Get(sd, j), pos = y * stride + x;
@@ -125,7 +130,6 @@ public sealed class VectorscopeFilter : VideoScopeFilter
                     case 4: T.Put(dd, pos, Math.Max(z, d)); break;
                     default: T.Put(dd, pos, Math.Min(d + add, max)); break;
                 }
-                if (_mode is 0 or 1 or 5) continue;
                 T.Put(dx, pos, x);
                 T.Put(dy, pos, y);
             }
@@ -167,6 +171,40 @@ public sealed class VectorscopeFilter : VideoScopeFilter
                         T.Put(dy, at + j, i);
                         T.Put(dd, at + j, _mode == 1 ? mid : (int)(mid * 1.41421356237309504880 - Math.Sqrt((double)(i - mid) * (i - mid) + (double)(j - mid) * (j - mid))));
                     }
+        }
+    }
+
+    /// <summary>A row of the modes that only count the points; no subsampling here.</summary>
+    private void Accumulate<T>(ReadOnlySpan<byte> sx, ReadOnlySpan<byte> sy, ReadOnlySpan<byte> sd, Span<byte> dd, int w, int stride) where T : struct, IPix
+    {
+        int max = _size - 1, add = _intensity, tmin = _tmin, tmax = _tmax;
+        if (T.Size == 1)
+        {
+            sx = sx[..w];
+            sy = sy[..w];
+            if (tmin == 0 && tmax == max)
+            {
+                for (int j = 0; j < sx.Length; j++)
+                {
+                    ref byte d = ref dd[sy[j] * stride + sx[j]];
+                    d = (byte)Math.Min(d + add, 255);
+                }
+                return;
+            }
+            sd = sd[..w];
+            for (int j = 0; j < sx.Length; j++)
+            {
+                if (sd[j] < tmin || sd[j] > tmax) continue;
+                ref byte d = ref dd[sy[j] * stride + sx[j]];
+                d = (byte)Math.Min(d + add, 255);
+            }
+            return;
+        }
+        for (int j = 0; j < w; j++)
+        {
+            int x = Math.Min(T.Get(sx, j), max), y = Math.Min(T.Get(sy, j), max), z = T.Get(sd, j), pos = y * stride + x;
+            if (z < tmin || z > tmax) continue;
+            T.Put(dd, pos, Math.Min(T.Get(dd, pos) + add, max));
         }
     }
 
