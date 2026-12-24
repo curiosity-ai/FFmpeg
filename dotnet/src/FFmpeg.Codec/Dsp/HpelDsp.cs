@@ -19,6 +19,40 @@ public static class HpelDsp
     public static void Avg8(Span<byte> dst, int dstStride, ReadOnlySpan<byte> src, int srcStride, int h, int dxy) => Mc8<AvgOp, Rnd>(dst, dstStride, src, srcStride, h, dxy);
     public static void PutNoRnd16(Span<byte> dst, int dstStride, ReadOnlySpan<byte> src, int srcStride, int h, int dxy) => Mc16<PutOp, NoRnd>(dst, dstStride, src, srcStride, h, dxy);
     public static void PutNoRnd8(Span<byte> dst, int dstStride, ReadOnlySpan<byte> src, int srcStride, int h, int dxy) => Mc8<PutOp, NoRnd>(dst, dstStride, src, srcStride, h, dxy);
+    /// <summary>put_no_rnd_pixels_tab[1]: the x86 versions for one direction are approximations unless bitexact is set.</summary>
+    public static void PutNoRnd8(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, int dxy, bool bitExact)
+    {
+        if (bitExact || dxy == 0 || dxy == 3)
+        {
+            PutNoRnd8(d, ds, s, ss, h, dxy);
+            return;
+        }
+        var one = Vector128<byte>.One;
+        if (dxy == 1)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                var r = s.Slice(y * ss, 9);
+                Store(Avg(Vector128.SubtractSaturate(L(r), one), L(r[1..])), d.Slice(y * ds, 8));
+            }
+            return;
+        }
+        // rows 1, 3, 5, ... are decremented before both of their averages
+        var prev = L(s);
+        for (int y = 0; y < h; y++)
+        {
+            var next = L(s[((y + 1) * ss)..]);
+            if ((y & 1) == 0) next = Vector128.SubtractSaturate(next, one);
+            Store(Avg(prev, next), d.Slice(y * ds, 8));
+            prev = next;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> L(ReadOnlySpan<byte> s) => Vector64.Create(s[..8]).ToVector128();
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Store(Vector128<byte> v, Span<byte> d) => v.GetLower().CopyTo(d);
+    }
+
     public static void AvgNoRnd16(Span<byte> dst, int dstStride, ReadOnlySpan<byte> src, int srcStride, int h, int dxy) => Mc16<AvgOp, NoRnd>(dst, dstStride, src, srcStride, h, dxy);
     /// <summary>put_pixels_tab[2] / [3]: width 4 or 2.</summary>
     public static void PutSmall(Span<byte> dst, int dstStride, ReadOnlySpan<byte> src, int srcStride, int width, int h, int dxy) => Small<PutOp>(dst, dstStride, src, srcStride, width, h, dxy);

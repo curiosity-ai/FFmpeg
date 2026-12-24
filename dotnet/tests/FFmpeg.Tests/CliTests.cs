@@ -42,6 +42,63 @@ public class CliTests
         finally { File.Delete(output); }
     });
 
+    /// <summary>Without -flags bitexact, C interpolates 8x8 blocks with approximations.</summary>
+    [Fact]
+    public void ApproximateInterpolation() => Run("""
+        crc|-i fate:mpeg4/xvid_vlc_trac7411.h263 -frames:v 60 -bitexact -f framecrc
+        crc|-flags bitexact -i fate:mpeg4/xvid_vlc_trac7411.h263 -frames:v 60 -bitexact -f framecrc
+        """);
+
+    /// <summary>Frames without timestamps through the filters and the frame rate modes.</summary>
+    [Fact]
+    public void NoTimestamps() => Run("""
+        crc|-i YUV -vf setpts=NAN -bitexact -f framecrc
+        crc|-i YUV -vf setpts=NAN -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=NAN -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=NAN -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=NAN -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS) -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS) -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS) -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS) -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS) -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(lt(N\,3)\,NAN\,PTS) -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(lt(N\,3)\,NAN\,PTS) -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(lt(N\,3)\,NAN\,PTS) -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(lt(N\,3)\,NAN\,PTS) -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(lt(N\,3)\,NAN\,PTS) -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(gt(N\,8)\,NAN\,PTS) -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(gt(N\,8)\,NAN\,PTS) -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(gt(N\,8)\,NAN\,PTS) -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(gt(N\,8)\,NAN\,PTS) -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(gt(N\,8)\,NAN\,PTS) -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(mod(N\,2)\,NAN\,PTS) -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(mod(N\,2)\,NAN\,PTS) -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(mod(N\,2)\,NAN\,PTS) -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(mod(N\,2)\,NAN\,PTS) -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(mod(N\,2)\,NAN\,PTS) -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),negate,framestep=2 -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),negate,framestep=2 -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),negate,framestep=2 -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),negate,framestep=2 -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),negate,framestep=2 -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),fps=20 -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),fps=20 -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),fps=20 -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),fps=20 -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),fps=20 -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),telecine -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),telecine -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),telecine -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),telecine -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),telecine -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),separatefields -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),separatefields -fps_mode passthrough -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),separatefields -fps_mode cfr -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),separatefields -fps_mode passthrough -enc_time_base filter -bitexact -f framecrc
+        crc|-i YUV -vf setpts=if(eq(N\,3)\,NAN\,PTS),separatefields -enc_time_base filter -bitexact -f framecrc
+        """);
+
     [Fact]
     public void SeekAndTrim() => Run("""
         crc|-ss 1 -i MP4 -an -bitexact -f framecrc

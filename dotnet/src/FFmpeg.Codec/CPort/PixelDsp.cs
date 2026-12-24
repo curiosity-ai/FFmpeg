@@ -70,10 +70,10 @@ internal static class HpelTab
         if (size == 0) HpelDsp.Avg16(dst.Span((h - 1) * stride + 16), stride, src.Span(Need(stride, h, dxy, 16)), stride, h, dxy);
         else HpelDsp.Avg8(dst.Span((h - 1) * stride + 8), stride, src.Span(Need(stride, h, dxy, 8)), stride, h, dxy);
     }
-    public static void PutNoRndPixelsTab(int size, int dxy, HPtr<byte> dst, HPtr<byte> src, int stride, int h)
+    public static void PutNoRndPixelsTab(int size, int dxy, HPtr<byte> dst, HPtr<byte> src, int stride, int h, bool bitExact = true)
     {
         if (size == 0) HpelDsp.PutNoRnd16(dst.Span((h - 1) * stride + 16), stride, src.Span(Need(stride, h, dxy, 16)), stride, h, dxy);
-        else HpelDsp.PutNoRnd8(dst.Span((h - 1) * stride + 8), stride, src.Span(Need(stride, h, dxy, 8)), stride, h, dxy);
+        else HpelDsp.PutNoRnd8(dst.Span((h - 1) * stride + 8), stride, src.Span(Need(stride, h, dxy, 8)), stride, h, dxy, bitExact);
     }
     /// <summary>16 wide only.</summary>
     public static void AvgNoRndPixelsTab(int dxy, HPtr<byte> dst, HPtr<byte> src, int stride, int h) =>

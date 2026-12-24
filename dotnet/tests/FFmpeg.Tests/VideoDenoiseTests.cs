@@ -113,6 +113,9 @@ public class VideoDenoiseTests
         bm3d
         bm3d=sigma=200:block=8:bstep=4:group=8:range=2:thmse=20
         bm3d=sigma=100:block=16:bstep=16
+        bm3d=sigma=50:block=8:bstep=8:group=4
+        bm3d=sigma=50:block=16:bstep=8:group=8
+        split[a][b];[a]bm3d=sigma=30:block=16[c];[b][c]bm3d=sigma=30:estim=final:block=16:bstep=8:group=4
         odd bm3d=sigma=100:block=8:bstep=3:group=16:range=1:thmse=10:planes=3
         p testsrc2=s=64x48:d=0.2,split[a][b];[a]bm3d=sigma=100:block=8:bstep=8[c];[b][c]bm3d=sigma=50:block=8:bstep=4:estim=final
         format=yuv420p10le,bm3d=sigma=10:block=8:bstep=8:group=4:hdthr=1:thmse=100
@@ -270,6 +273,28 @@ public class VideoDenoiseTests
         ! uspp=codec=nonsense
         crop=144:96,uspp=qp=6:quality=4
         crop=144:96,uspp=qp=20:quality=6
+        """);
+
+    /// <summary>uspp with the encoders that have a decoder. Their output depends on the CPU in C, too.</summary>
+    [Fact]
+    public void OtherCodecs() => Run("""
+        uspp=2:8:codec=flv
+        uspp=2:8:codec=h263p
+        uspp=2:8:codec=mpeg1video
+        uspp=2:8:codec=mpeg2video
+        uspp=2:8:codec=mpeg4
+        uspp=3:20:codec=mpeg4
+        uspp=2:8:codec=msmpeg4v2
+        uspp=2:8:codec=msmpeg4
+        uspp=2:8:codec=wmv1
+        uspp=2:8:codec=wmv2
+        uspp=2:8:codec=mjpeg
+        uspp=2:8:codec=yuv4
+        uspp=2:8:codec=pgmyuv
+        uspp=2:8:codec=ffv1
+        ! uspp=2:8:codec=h263
+        ! uspp=2:8:codec=rv10
+        ! uspp=2:8:codec=png
         """);
 
     [Fact]
