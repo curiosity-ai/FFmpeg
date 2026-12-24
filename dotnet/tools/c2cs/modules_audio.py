@@ -440,7 +440,7 @@ patch('Fmt_dss', {'*s1_src = s1_dst + sizeof(*s0);': '*s1_src = (unsigned char*)
 
 # ---- hand-written inner loops of the encoders: EncoderHot.cs ----
 MODULES['OpusEnc']['skip'] = ['ppp_pvq_search_c', 'celt_exp_rotation_impl', 'celt_haar1', 'celt_stereo_ms_decouple', 'celt_stereo_is_decouple', 'celt_calc_theta', 'celt_renormalize_vector',
-    'celt_normalize_residual', 'celt_stereo_merge', 'celt_icwrsi']
+    'celt_normalize_residual', 'celt_stereo_merge', 'celt_icwrsi', 'bands_dist', 'pvq_band_cost', 'celt_search_for_intensity']
 patch('OpusEnc', {'float *lowband_scratch,\n                                                     int fill, int quant)': 'float *lowband_scratch,\n                                                     int fill, int unused_quant)', 'static av_always_inline uint32_t quant_band_template(CeltPVQ': '#define quant 1\nstatic av_always_inline uint32_t quant_band_template(CeltPVQ'})
 MODULES['Mp2Enc']['skip'] = ['filter', 'compute_bit_allocation']
 patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
