@@ -598,6 +598,7 @@ internal sealed class HevcDecoder : Decoder
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
             v.Flags |= PacketDiscardFlag;
             _sei.Common.AttachLcevc(v);
+            if (!_vps!.IsAlphaVideo && (vps.NbLayers > 1 || vps.ViewId[_curLayer] != 0)) AddViewSideData(v, vps.ViewId[_curLayer]);
             if (_packet is not null) CopySideData(v, _packet);
             if (_sei.PictureStruct == HevcSei.StructTop) v.Flags |= FrameFlags.TopFieldFirst;
             if (_sei.PictureStruct is HevcSei.StructTop or HevcSei.StructBottom) v.Flags |= FrameFlags.Interlaced;
@@ -609,7 +610,6 @@ internal sealed class HevcDecoder : Decoder
                     v.SetPlane(0, alpha with { Buffer = alpha.Buffer!.AddRef() });
                 }
             }
-            else if (vps.NbLayers > 1 || vps.ViewId[_curLayer] != 0) AddViewSideData(v, vps.ViewId[_curLayer]);
             if (_refDisplays is not null) (v.SideData ??= []).Add(_refDisplays);
             f.SetPlanes();
             f.Motion = MotionTables.Get(_motionPool, sps.MinPuWidth * sps.MinPuHeight, sps.CtbCount);

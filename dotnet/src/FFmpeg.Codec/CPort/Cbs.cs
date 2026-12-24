@@ -459,10 +459,20 @@ public abstract partial class CLibBsf
     }
     /// <summary>memcmp of two contents of the same type. Only used for parameter sets.</summary>
     public static int cbs_content_differs(object? a, object? b) => Differs(a, b) ? 1 : 0;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, System.Reflection.FieldInfo[]> s_fields = new();
     private static bool Differs(object? a, object? b)
     {
         if (ReferenceEquals(a, b)) return false;
         if (a is null || b is null || a.GetType() != b.GetType()) return true;
+        switch (a)
+        {
+            case byte[] v: return !v.AsSpan().SequenceEqual((byte[])b);
+            case sbyte[] v: return !v.AsSpan().SequenceEqual((sbyte[])b);
+            case ushort[] v: return !v.AsSpan().SequenceEqual((ushort[])b);
+            case short[] v: return !v.AsSpan().SequenceEqual((short[])b);
+            case uint[] v: return !v.AsSpan().SequenceEqual((uint[])b);
+            case int[] v: return !v.AsSpan().SequenceEqual((int[])b);
+        }
         if (a is Array x)
         {
             var y = (Array)b;
@@ -471,7 +481,7 @@ public abstract partial class CLibBsf
             return false;
         }
         if (a.GetType().IsPrimitive) return !a.Equals(b);
-        foreach (var f in a.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+        foreach (var f in s_fields.GetOrAdd(a.GetType(), static t => t.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)))
             if (Differs(f.GetValue(a), f.GetValue(b))) return true;
         return false;
     }
