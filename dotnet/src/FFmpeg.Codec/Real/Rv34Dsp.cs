@@ -240,35 +240,32 @@ internal sealed class Rv34Dsp
     public static void Chroma(bool rv30, bool avg, int size, HPtr<byte> dst, HPtr<byte> src, int stride, int h, int x, int y) =>
         H264Chroma.Mc(dst, src, stride, h, x, y, 8 >> size, rv30 ? 32 : Bias[(y >> 1) * 4 + (x >> 1)], avg);
 
+    /// <summary>
+    /// rv40_weight_func. Damaged timestamps give weights that do not fit 14 bits: the result is then the one of the SSSE3 code of C, which
+    /// differs from the scalar code.
+    /// </summary>
     public void Rv40WeightPixelsTab(int scaled, int size, HPtr<byte> dst, HPtr<byte> src1, HPtr<byte> src2, int w1, int w2, int stride)
     {
+        if (scaled != 0) (w1, w2) = ((sbyte)w1, (sbyte)w2);
         int n = 16 >> size, o = dst.O, a = src1.O, b = src2.O;
         byte[] d = dst.A!, s1 = src1.A!, s2 = src2.A!;
-        if (scaled != 0)
-        {
-            Vector128<short> f1 = Vector128.Create((short)w1), f2 = Vector128.Create((short)w2), r = Vector128.Create((short)16);
-            for (int y = 0; y < n; y++, o += stride, a += stride, b += stride)
-                for (int x = 0; x < n; x += 8)
-                {
-                    var v = N(s1, a + x) * f2 + N(s2, b + x) * f1 + r >>> 5;
-                    Simd.Store8(d, o + x, Simd.PackUs(v, v));
-                }
-            return;
-        }
-        Vector256<uint> g1 = Vector256.Create((uint)w1), g2 = Vector256.Create((uint)w2), rnd = Vector256.Create(16u);
+        Vector128<short> f1 = Vector128.Create((short)w1), f2 = Vector128.Create((short)w2);
         for (int y = 0; y < n; y++, o += stride, a += stride, b += stride)
             for (int x = 0; x < n; x += 8)
             {
-                var v = (Wide(s1, a + x) * g2 >>> 9) + (Wide(s2, b + x) * g1 >>> 9) + rnd >>> 5;
-                var t = Vector128.Narrow(v.GetLower(), v.GetUpper());
-                Simd.Store8(d, o + x, Vector128.Narrow(t, t));
+                Vector128<short> p = N(s1, a + x), q = N(s2, b + x);
+                var v = scaled != 0 ? Vector128.AddSaturate(p * f2, q * f1) : MulHigh(p << 7, f2) + MulHigh(q << 7, f1);
+                v = (v >> 4) + Vector128<short>.One >> 1;
+                Simd.Store8(d, o + x, Simd.PackUs(v, v));
             }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector256<uint> Wide(byte[] s, int i)
+        static Vector128<short> MulHigh(Vector128<short> a, Vector128<short> b)
         {
-            var (l, h) = Vector128.Widen(N(s, i).AsUInt16());
-            return Vector256.Create(l, h);
+            if (System.Runtime.Intrinsics.X86.Sse2.IsSupported) return System.Runtime.Intrinsics.X86.Sse2.MultiplyHigh(a, b);
+            var (al, ah) = Vector128.Widen(a);
+            var (bl, bh) = Vector128.Widen(b);
+            return Vector128.Narrow(al * bl >> 16, ah * bh >> 16);
         }
     }
 
