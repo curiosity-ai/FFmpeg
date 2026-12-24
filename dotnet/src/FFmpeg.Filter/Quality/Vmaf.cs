@@ -126,6 +126,8 @@ public sealed class VifFilter : CompareFilter
     protected internal override void ConfigureOutput(Link o)
     {
         CheckSize();
+        // the C code reads outside of its buffers
+        if (In.Width < 16 || In.Height < 16) throw FFmpegException.NotSupported("vif of pictures smaller than 16x16");
         int n = In.Width * In.Height;
         for (int i = 0; i < _buf.Length; i++) _buf[i] = new float[n];
         (_ref, _main, _tmp) = (new float[n], new float[n], new float[In.Width + 32]);

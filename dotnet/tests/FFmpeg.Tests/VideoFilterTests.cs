@@ -88,7 +88,31 @@ public class VideoFilterTests
         Assert.InRange(changed, 0, (int)(a.Length / size * perMille / 1000));
     }
 
-    private static void Run(string lines) => FilterTests.Run(lines, Check);
+    /// <summary>While set, <see cref="Run"/> only collects its graphs.</summary>
+    [ThreadStatic] private static List<string>? t_seeds;
+
+    [Fact]
+    public void MalformedGraphs()
+    {
+        var seeds = t_seeds = [];
+        try
+        {
+            foreach (var m in typeof(VideoFilterTests).GetMethods())
+                if (m.Name != nameof(MalformedGraphs) && m.GetParameters().Length == 0 && m.GetCustomAttributes(typeof(FactAttribute), false).Length > 0) m.Invoke(this, null);
+        }
+        finally { t_seeds = null; }
+        // not graphs with sources of their own, and none that name files
+        var graphs = string.Join('\n', seeds).Split('\n').Where(static l => !l.StartsWith("p ") && !l.StartsWith("s ") && !l.Contains('{') && !l.Contains("file") && !l.Contains("/dev"))
+            .Select(static l => l[(l.StartsWith("odd ") || l.StartsWith("flt ") || l.StartsWith("gfl ") || l.StartsWith("~20 ") ? 4 : l.Length > 2 && l[1] == ' ' ? 2 : 0)..].Replace('¶', '\n'));
+        Assert.True(seeds.Count > 40);
+        FilterTests.Fuzz([.. graphs], 6000, 160, 120, 1);
+    }
+
+    private static void Run(string lines)
+    {
+        if (t_seeds is { } seeds) seeds.Add(lines);
+        else FilterTests.Run(lines, Check);
+    }
 
     [Fact]
     public void Parameters() => Run("""
