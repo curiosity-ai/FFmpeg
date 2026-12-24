@@ -13,36 +13,4 @@ public partial class Exr
         c.reorder_pixels = reorder_pixels_scalar;
         c.predictor = predictor_scalar;
     }
-
-    public void reorder_pixels_scalar(PU8 dst, PU8 src, long size)
-    {
-        PU8 t1 = src;
-        int half_size = (int)(size / 2L);
-        PU8 t2 = src + half_size;
-        PU8 s = dst;
-        int i = 0;
-        for (i = 0; i < half_size; i++)
-        {
-            s.Put(t1.Get());
-            s.Put(t2.Get());
-        }
-    }
-
-    public void predictor_scalar(PU8 src, long size)
-    {
-        // Unrolled: `src[i + 1] += src[i] - 128;`
-        if ((size & 1L) == 0L)
-        {
-            src[1] += (byte)(src.V ^ 0x80);
-            src++;
-            size--;
-        }
-        for (long i = 1L; i < size; i += 2L)
-        {
-            byte a = (byte)(src[(int)i] + src[(int)(i - 1L)]);
-            src[(int)i] = a;
-            src[(int)(i + 1L)] += (byte)a;
-            src[(int)i] ^= 128;
-        }
-    }
 }

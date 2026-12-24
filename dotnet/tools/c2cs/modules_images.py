@@ -19,7 +19,34 @@ MODULES['ImgBase'] = dict(src=[f if '/' in f else f'libavcodec/{f}.c' for f in '
     patch={'typedef struct Code{': 'typedef struct LzwCode{', '}Code;': '}LzwCode;', '    Code tab[': '    LzwCode tab['})
 
 m('AliasPix', 'aliaspixdec'); m('AliasPixEnc', 'aliaspixenc'); m('BrenderPix', 'brenderpix'); m('Dds', 'dds')
-m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', patch={
+m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', skip=['rle', 'reorder_pixels_scalar', 'predictor_scalar', 'apply_lut', 'huf_decode', 'wav_decode', 'pxr24_uncompress', 'b44_uncompress'], patch={
+    '''                if (s->pixel_type == EXR_FLOAT) {
+                    // 32-bit
+                    for (int x = 0; x < xsize; x++, ptr_x += step)
+                        AV_WN32A(ptr_x, bytestream_get_le32(&src));
+                } else if (s->pixel_type == EXR_HALF) {
+                    // 16-bit
+                    for (int x = 0; x < xsize; x++, ptr_x += step)
+                        AV_WN16A(ptr_x, bytestream_get_le16(&src));
+                }
+''': '                if (s->pixel_type == EXR_FLOAT || s->pixel_type == EXR_HALF) { copy_samples(ptr_x, src, xsize, step, s->pixel_type == EXR_HALF ? 2 : 4); ptr_x += xsize * step; }\n',
+    '''            for (x = 0; x < xsize; x++) {
+                for (c = 0; c < rgb_channel_count; c++) {
+                    *ptr_x++ = bytestream_get_le32(&rgb[c]) >> 16;
+                }
+
+                if (channel_buffer[3])
+                    *ptr_x++ = bytestream_get_le32(&a) >> 16;
+            }
+''': '''            x = rgb_channel_count + (channel_buffer[3] ? 1 : 0);
+            for (c = 0; c < rgb_channel_count; c++) copy_high(ptr_x + c, rgb[c], xsize, x);
+            if (channel_buffer[3]) copy_high(ptr_x + rgb_channel_count, a, xsize, x);
+            ptr_x += xsize * x;
+''',
+    'static int decode_block(AVCodecContext *avctx, void *tdata,': '''void copy_samples(uint8_t *dst, const uint8_t *src, int n, int step, int size);
+void copy_high(uint16_t *dst, const uint8_t *src, int n, int step);
+static int decode_block(AVCodecContext *avctx, void *tdata,''',
+
     '    HuffEntry *he;': '    uint8_t *he_len; uint16_t *he_sym; uint32_t *he_code;', 'td->he[j].sym': 'td->he_sym[j]', 'td->he[j].len': 'td->he_len[j]', 'td->he[j].code': 'td->he_code[j]',
     '&td->he[0].len, sizeof(td->he[0]), sizeof(td->he[0].len)': 'td->he_len, 1, 1', '&td->he[0].code, sizeof(td->he[0]), sizeof(td->he[0].code)': 'td->he_code, 4, 4', '&td->he[0].sym, sizeof(td->he[0]), sizeof(td->he[0].sym)': 'td->he_sym, 2, 2',
     'if (!td->he)': 'if (!td->he_len)', 'td->he = av_calloc(HUF_ENCSIZE, sizeof(*td->he));': '{ td->he_len = av_calloc(HUF_ENCSIZE, 1); td->he_sym = av_calloc(HUF_ENCSIZE, 2); td->he_code = av_calloc(HUF_ENCSIZE, 4); }',
