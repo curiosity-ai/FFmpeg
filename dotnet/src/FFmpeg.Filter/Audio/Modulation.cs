@@ -1,6 +1,7 @@
 // Port of libavfilter/af_extrastereo.c, af_crossfeed.c, af_dcshift.c, af_tremolo.c, af_vibrato.c, af_acontrast.c, af_chorus.c,
 // af_flanger.c, af_aphaser.c, af_adelay.c and generate_wave_table.c (LGPL-2.1-or-later).
 using System.Globalization;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -312,12 +313,7 @@ public sealed class ContrastFilter : AudioFilter
         if (f.SampleFormat.BytesPerSample == 4)
         {
             _f.Load(f);
-            for (int c = 0; c < _f.Planes; c++)
-                foreach (ref float v in _f.Span(c))
-                {
-                    float d = (float)(v * (Math.PI / 2));
-                    v = MathF.Sin(d + contrast * MathF.Sin(d * 4));
-                }
+            for (int c = 0; c < _f.Planes; c++) Run(_f.Span(c), contrast);
             Send(f, _f);
             return;
         }
@@ -329,6 +325,34 @@ public sealed class ContrastFilter : AudioFilter
                 v = Math.Sin(d + contrast * Math.Sin(d * 4));
             }
         Send(f, _d);
+    }
+
+    private static void Run(Span<float> s, float contrast)
+    {
+        Span<float> angles = stackalloc float[512], waves = stackalloc float[512];
+        while (!s.IsEmpty)
+        {
+            Span<float> d = s[..Math.Min(s.Length, 512)], a = angles[..d.Length], w = waves[..d.Length];
+            int i = 0;
+            var scale = Vector256.Create(Math.PI / 2);
+            for (; i <= d.Length - 8; i += 8)
+            {
+                var (l, h) = Vector256.Widen(Vector256.Create<float>(d.Slice(i, 8)));
+                var v = Vector256.Narrow(l * scale, h * scale);
+                v.CopyTo(a.Slice(i, 8));
+                (v * 4).CopyTo(w.Slice(i, 8));
+            }
+            for (; i < d.Length; i++)
+            {
+                a[i] = (float)(d[i] * (Math.PI / 2));
+                w[i] = a[i] * 4;
+            }
+            VectorMath.Sin(w);
+            for (i = 0; i <= d.Length - 8; i += 8) (Vector256.Create<float>(a.Slice(i, 8)) + Vector256.Create(contrast) * Vector256.Create<float>(w.Slice(i, 8))).CopyTo(d.Slice(i, 8));
+            for (; i < d.Length; i++) d[i] = a[i] + contrast * w[i];
+            VectorMath.Sin(d);
+            s = s[d.Length..];
+        }
     }
 }
 
@@ -461,7 +485,10 @@ public sealed class FlangerFilter : AudioFilter
         bool quadratic = Options.I("interp") == 1;
         _s.Load(f);
         int max = _max, pos = 0, lfo = 0, length = _lfo.Length;
-        for (int c = 0; c < _s.Planes; c++)
+        int c = 0;
+        if (!quadratic)
+            for (; c + 1 < _s.Planes; c += 2) pos = RunPair(c);
+        for (; c < _s.Planes; c++)
         {
             var buf = _buf[c];
             double last = _last[c];
@@ -490,6 +517,37 @@ public sealed class FlangerFilter : AudioFilter
         _pos = pos;
         _lfoPos = (int)((_lfoPos + (long)f.SampleCount) % length);
         Send(f, _s);
+    }
+
+    /// <summary>Two channels at a time with linear interpolation: each has a serial dependency through the delay line, which leaves room for the other.</summary>
+    private int RunPair(int c)
+    {
+        int max = _max, pos = _pos, length = _lfo.Length, i0 = (_lfoPos + _offset[c]) % length, i1 = (_lfoPos + _offset[c + 1]) % length;
+        double[] b0 = _buf[c], b1 = _buf[c + 1];
+        ReadOnlySpan<float> lfo = _lfo;
+        double last0 = _last[c], last1 = _last[c + 1], feedback = _feedback, inGain = _inGain, delayGain = _delayGain;
+        Span<double> s0 = _s.Span(c), s1 = _s.Span(c + 1)[..s0.Length];
+        for (int i = 0; i < s0.Length; i++)
+        {
+            pos = pos == 0 ? max - 1 : pos - 1;
+            double v0 = s0[i], v1 = s1[i], f0 = lfo[i0], f1 = lfo[i1];
+            int d0 = (int)f0, d1 = (int)f1;
+            f0 -= d0;
+            f1 -= d1;
+            b0[pos] = v0 + last0 * feedback;
+            b1[pos] = v1 + last1 * feedback;
+            d0 += pos;
+            d1 += pos;
+            double x0 = At(b0, d0), x1 = At(b1, d1);
+            last0 = x0 + (At(b0, d0 + 1) - x0) * f0;
+            last1 = x1 + (At(b1, d1 + 1) - x1) * f1;
+            s0[i] = v0 * inGain + last0 * delayGain;
+            s1[i] = v1 * inGain + last1 * delayGain;
+            if (++i0 >= length) i0 = 0;
+            if (++i1 >= length) i1 = 0;
+        }
+        (_last[c], _last[c + 1]) = (last0, last1);
+        return pos;
     }
 
     private static double At(double[] b, int i) => b[i >= b.Length ? i % b.Length : i];

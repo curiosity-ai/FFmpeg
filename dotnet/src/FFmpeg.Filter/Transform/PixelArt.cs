@@ -80,14 +80,11 @@ public sealed class HqxFilter : VideoFilter
 {
     private readonly record struct Differs(bool D15, bool D73, bool D31);
 
-    /// <summary>Weights of three neighbours and the center (sum 16) for every output pixel, and which rotation of the neighbourhood each one uses.</summary>
+    /// <summary>Weights of three neighbours and the center (sum 16) for every output pixel.</summary>
     private sealed class Rules(int n)
     {
         /// <summary>Index: (pattern | difference bits (1-5, 5-7, 7-3, 3-1) shifted by 8) * n * n + output pixel.</summary>
         public readonly uint[] Weights = new uint[4096 * n * n];
-        /// <summary>Per output pixel; one that no rule sets is a copy of the center.</summary>
-        public readonly int[] Rotation = new int[n * n];
-        public readonly int[][] Neighbours = new int[4][];
     }
 
     private const int W0 = 0, W1 = 8, W3 = 16, W4 = 24;
@@ -95,6 +92,7 @@ public sealed class HqxFilter : VideoFilter
     private int _n;
     private PixelWindow _window = null!;
     private uint[] _out = [];
+    private int[] _keys = [];
 
     private static uint Mix(int a, int wa, int b, int wb, int s) => (uint)(wa << 4 - s) << a | (uint)(wb << 4 - s) << b;
     private static uint Mix(int a, int wa, int s) => (uint)(wa << 4 - s) << a;
@@ -295,7 +293,6 @@ public sealed class HqxFilter : VideoFilter
     {
         int[] id = [0, 1, 2, 3, 4, 5, 6, 7, 8], flipX = [2, 1, 0, 5, 4, 3, 8, 7, 6], flipY = [6, 7, 8, 3, 4, 5, 0, 1, 2], both = [8, 7, 6, 5, 4, 3, 2, 1, 0];
         var r = new Rules(n);
-        int rules = 0;
         if (n == 3) for (int i = 0; i < 4096; i++) r.Weights[9 * i + 4] = 16u << 24;
         if (n == 2)
         {
@@ -324,9 +321,6 @@ public sealed class HqxFilter : VideoFilter
         {
             // difference bit of each pair of neighbours that share a corner
             static int Pair(int a, int b) => (a, b) is (1, 5) or (5, 1) ? 0 : (a, b) is (5, 7) or (7, 5) ? 1 : (a, b) is (7, 3) or (3, 7) ? 2 : 3;
-            r.Neighbours[rules] = [p[0], p[1], p[3]];
-            foreach (int q in positions) r.Rotation[at + q] = rules;
-            rules++;
             Span<uint> w = stackalloc uint[4];
             for (int i = 0; i < 4096; i++)
             {
@@ -351,6 +345,7 @@ public sealed class HqxFilter : VideoFilter
         (o.Width, o.Height) = (In.Width * _n, In.Height * _n);
         _window = new(In.Width, 1);
         _out = new uint[(o.Width + 4) * _n];
+        _keys = new int[In.Width];
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -377,46 +372,149 @@ public sealed class HqxFilter : VideoFilter
     protected override void OnFrame(int pad, Frame f)
     {
         var o = NewLike(f);
-        int w = In.Width, n = _n, s = _window.Stride;
-        var rules = s_rules[n]!;
-        var (weights, rotation) = (rules.Weights, rules.Rotation);
-        Span<Vector128<byte>> quads = stackalloc Vector128<byte>[4];
-        var transpose = Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+        int w = In.Width, n = _n;
         int row = w * n + 4;
-        ReadOnlySpan<int> at = [0, 1, 2, s, s + 1, s + 2, 2 * s, 2 * s + 1, 2 * s + 2];
         for (int y = 0; y < In.Height; y++)
         {
             _window.Load(f, y);
-            for (int x = 0; x < w; x++)
-            {
-                ReadOnlySpan<uint> c = _window.Rgb.AsSpan(x), u = _window.Yuv.AsSpan(x);
-                uint center = c[at[4]], cu = u[at[4]];
-                int k = 0;
-                for (int i = 0, bit = 1; i < 9; i++)
-                {
-                    if (i == 4) continue;
-                    if (c[at[i]] != center) k |= -Differ(cu, u[at[i]]) & bit;
-                    bit <<= 1;
-                }
-                if (k != 0) k |= Differ(u[at[1]], u[at[5]]) << 8 | Differ(u[at[5]], u[at[7]]) << 9 | Differ(u[at[7]], u[at[3]]) << 10 | Differ(u[at[3]], u[at[1]]) << 11;
-                for (int i = 0; i < 4; i++)
-                {
-                    int[] q = rules.Neighbours[i];
-                    quads[i] = Vector128.Shuffle(Vector128.Create(c[at[q[0]]], c[at[q[1]]], c[at[q[2]]], center).AsByte(), transpose);
-                }
-                var set = weights.AsSpan(k * n * n, n * n);
-                for (int i = 0, last = n - 1; i < n; i++)
-                {
-                    int j = i * n;
-                    var a = Horizontal(Mul(quads[rotation[j]], set[j]), Mul(quads[rotation[j + 1]], set[j + 1]));
-                    var b = n == 2 ? a : Horizontal(Mul(quads[rotation[j + 2]], set[j + 2]), Mul(quads[rotation[j + last]], set[j + last]));
-                    Vector128.Narrow(a >>> 4, b >>> 4).AsUInt32().CopyTo(_out, i * row + x * n);
-                }
-            }
+            Patterns();
+            if (n == 2) Row2();
+            else if (n == 3) Row3();
+            else Row4();
             for (int k = 0; k < n; k++) PixelWindow.Store(_out.AsSpan(k * row, w * n), o.Row(0, y * n + k, 4 * w * n));
         }
         Send(0, o);
         Graph.Recycle(f);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Differ(Vector256<byte> a, Vector256<byte> b)
+    {
+        var gap = Vector256.Max(a, b) - Vector256.Min(a, b);
+        var limit = Vector256.Create(48u << 16 | 7 << 8 | 6 | 0xFF000000u).AsByte();
+        return ~Vector256.Equals(Vector256.Max(gap, limit).AsInt32(), limit.AsInt32());
+    }
+
+    /// <summary>The rule index of every pixel of the row: which neighbours differ from it, and which pairs of neighbours differ from each other.</summary>
+    private void Patterns()
+    {
+        int w = In.Width, s = _window.Stride;
+        var keys = _keys.AsSpan(0, w);
+        ReadOnlySpan<uint> u0 = _window.Yuv.AsSpan(0, w + 2), u1 = _window.Yuv.AsSpan(s, w + 2), u2 = _window.Yuv.AsSpan(2 * s, w + 2);
+        int x = 0;
+        for (; x <= w - 8; x += 8)
+        {
+            Vector256<byte> c = At(u1, x + 1), n1 = At(u0, x + 1), n3 = At(u1, x), n5 = At(u1, x + 2), n7 = At(u2, x + 1);
+            var k = Bits(c, At(u0, x), 1) | Bits(c, n1, 2) | Bits(c, At(u0, x + 2), 4) | Bits(c, n3, 8) | Bits(c, n5, 16) | Bits(c, At(u2, x), 32) | Bits(c, n7, 64) | Bits(c, At(u2, x + 2), 128);
+            var pairs = Bits(n1, n5, 256) | Bits(n5, n7, 512) | Bits(n7, n3, 1024) | Bits(n3, n1, 2048);
+            (k | Vector256.AndNot(pairs, Vector256.Equals(k, default))).CopyTo(keys[x..]);
+        }
+        for (; x < w; x++)
+        {
+            uint c = u1[x + 1], n1 = u0[x + 1], n3 = u1[x], n5 = u1[x + 2], n7 = u2[x + 1];
+            int k = Differ(c, u0[x]) | Differ(c, n1) << 1 | Differ(c, u0[x + 2]) << 2 | Differ(c, n3) << 3 | Differ(c, n5) << 4 | Differ(c, u2[x]) << 5 | Differ(c, n7) << 6 | Differ(c, u2[x + 2]) << 7;
+            if (k != 0) k |= Differ(n1, n5) << 8 | Differ(n5, n7) << 9 | Differ(n7, n3) << 10 | Differ(n3, n1) << 11;
+            keys[x] = k;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<byte> At(ReadOnlySpan<uint> s, int x) => Vector256.Create(s.Slice(x, 8)).AsByte();
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Bits(Vector256<byte> a, Vector256<byte> b, int bit) => Differ(a, b) & Vector256.Create(bit);
+    }
+
+    /// <summary>The corners of the 3x3 pixels around a pixel: for each byte of the pixels the rule's three neighbours and the center.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Corners(int x, bool turned, out Vector128<byte> q0, out Vector128<byte> q1, out Vector128<byte> q2, out Vector128<byte> q3)
+    {
+        int s = _window.Stride;
+        ReadOnlySpan<uint> c = _window.Rgb;
+        ReadOnlySpan<uint> r0 = c.Slice(x, 3), r1 = c.Slice(s + x, 3), r2 = c.Slice(2 * s + x, 3);
+        // two pixels as one load
+        Vector128<ulong> left = Pair(r0, 0), right = Pair(r0, 1), midLeft = Pair(r1, 0), midRight = Pair(r1, 1), lowLeft = Pair(r2, 0), lowRight = Pair(r2, 1);
+        // 0 1 3 4, neighbours 0 1 3
+        q0 = Vector128.Shuffle(Join(left, midLeft), Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15));
+        // 1 2 4 5, neighbours 2 1 5 or (turned) 2 5 1
+        q1 = Join(right, midRight);
+        q1 = turned ? Vector128.Shuffle(q1, Vector128.Create((byte)4, 12, 0, 8, 5, 13, 1, 9, 6, 14, 2, 10, 7, 15, 3, 11)) : Vector128.Shuffle(q1, Vector128.Create((byte)4, 0, 12, 8, 5, 1, 13, 9, 6, 2, 14, 10, 7, 3, 15, 11));
+        // 3 4 6 7, neighbours 6 7 3 or (turned) 6 3 7
+        q2 = Join(midLeft, lowLeft);
+        q2 = turned ? Vector128.Shuffle(q2, Vector128.Create((byte)8, 0, 12, 4, 9, 1, 13, 5, 10, 2, 14, 6, 11, 3, 15, 7)) : Vector128.Shuffle(q2, Vector128.Create((byte)8, 12, 0, 4, 9, 13, 1, 5, 10, 14, 2, 6, 11, 15, 3, 7));
+        // 4 5 7 8, neighbours 8 7 5
+        q3 = Vector128.Shuffle(Join(midRight, lowRight), Vector128.Create((byte)12, 8, 4, 0, 13, 9, 5, 1, 14, 10, 6, 2, 15, 11, 7, 3));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<ulong> Pair(ReadOnlySpan<uint> s, int i) => Vector128.CreateScalar(s[i] | (ulong)s[i + 1] << 32);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> Join(Vector128<ulong> a, Vector128<ulong> b) => Sse2.IsSupported ? Sse2.UnpackLow(a, b).AsByte() : Vector128.Create(a.GetLower(), b.GetLower()).AsByte();
+    }
+
+    /// <summary>Four output pixels.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<uint> Four(Vector128<byte> a, uint wa, Vector128<byte> b, uint wb, Vector128<byte> c, uint wc, Vector128<byte> d, uint wd)
+    {
+        var lo = Horizontal(Mul(a, wa), Mul(b, wb));
+        var hi = Horizontal(Mul(c, wc), Mul(d, wd));
+        return Narrow(lo >>> 4, hi >>> 4);
+    }
+
+    /// <summary>The values are below 256.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<uint> Narrow(Vector128<ushort> lo, Vector128<ushort> hi) =>
+        (Sse2.IsSupported ? Sse2.PackUnsignedSaturate(lo.AsInt16(), hi.AsInt16()) : Vector128.Narrow(lo, hi)).AsUInt32();
+
+    private void Row2()
+    {
+        int row = In.Width * 2 + 4;
+        ReadOnlySpan<uint> weights = s_rules[2]!.Weights;
+        ReadOnlySpan<int> keys = _keys.AsSpan(0, In.Width);
+        Span<uint> d0 = _out.AsSpan(0, row), d1 = _out.AsSpan(row, row);
+        for (int x = 0; x < keys.Length; x++)
+        {
+            Corners(x, false, out var q0, out var q1, out var q2, out var q3);
+            var k = weights.Slice(keys[x] * 4, 4);
+            var v = Four(q0, k[0], q1, k[1], q2, k[2], q3, k[3]).AsUInt64();
+            v.GetLower().AsUInt32().CopyTo(d0.Slice(2 * x, 2));
+            v.GetUpper().AsUInt32().CopyTo(d1.Slice(2 * x, 2));
+        }
+    }
+
+    private void Row3()
+    {
+        int row = In.Width * 3 + 4, s = _window.Stride;
+        ReadOnlySpan<uint> weights = s_rules[3]!.Weights, center = _window.Rgb.AsSpan(s + 1, In.Width);
+        ReadOnlySpan<int> keys = _keys.AsSpan(0, center.Length);
+        Span<uint> d0 = _out.AsSpan(0, row), d1 = _out.AsSpan(row, row), d2 = _out.AsSpan(2 * row, row);
+        for (int x = 0; x < keys.Length; x++)
+        {
+            Corners(x, true, out var q0, out var q1, out var q2, out var q3);
+            var k = weights.Slice(keys[x] * 9, 9);
+            // the output pixel in the middle is a copy
+            var a = Four(q0, k[0], q0, k[1], q1, k[2], q2, k[3]);
+            var b = Four(q1, k[5], q2, k[6], q3, k[7], q3, k[8]);
+            a.CopyTo(d0.Slice(3 * x, 4));
+            d1[3 * x] = a.GetElement(3);
+            d1[3 * x + 1] = center[x];
+            d1[3 * x + 2] = b.ToScalar();
+            Vector128.Shuffle(b, Vector128.Create(1u, 2, 3, 3)).CopyTo(d2.Slice(3 * x, 4));
+        }
+    }
+
+    private void Row4()
+    {
+        int row = In.Width * 4 + 4;
+        ReadOnlySpan<uint> weights = s_rules[4]!.Weights;
+        ReadOnlySpan<int> keys = _keys.AsSpan(0, In.Width);
+        Span<uint> d0 = _out.AsSpan(0, row), d1 = _out.AsSpan(row, row), d2 = _out.AsSpan(2 * row, row), d3 = _out.AsSpan(3 * row, row);
+        for (int x = 0; x < keys.Length; x++)
+        {
+            Corners(x, false, out var q0, out var q1, out var q2, out var q3);
+            var k = weights.Slice(keys[x] * 16, 16);
+            Four(q0, k[0], q0, k[1], q1, k[2], q1, k[3]).CopyTo(d0.Slice(4 * x, 4));
+            Four(q0, k[4], q0, k[5], q1, k[6], q1, k[7]).CopyTo(d1.Slice(4 * x, 4));
+            Four(q2, k[8], q2, k[9], q3, k[10], q3, k[11]).CopyTo(d2.Slice(4 * x, 4));
+            Four(q2, k[12], q2, k[13], q3, k[14], q3, k[15]).CopyTo(d3.Slice(4 * x, 4));
+        }
     }
 }
 

@@ -515,6 +515,43 @@ public sealed class V360Filter : VideoFilter
         else for (int x = 0; x < d.Length / 2; x++) BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * x)..], (ushort)(((1 << depth) - 1) * mask[x]));
     }
 
+    /// <summary>Whole groups of 16 pixels: fetches the 2x2 samples of each one, then weights them together.</summary>
+    private static int Linear8(Span<byte> d, ReadOnlySpan<byte> s, ReadOnlySpan<int> first, ReadOnlySpan<int> positions, ReadOnlySpan<short> weights, int stride)
+    {
+        Span<uint> quads = stackalloc uint[16];
+        int x = 0;
+        for (; x <= d.Length - 16; x += 16)
+        {
+            var f = first.Slice(x, 16);
+            for (int i = 0; i < quads.Length; i++)
+            {
+                int p = f[i];
+                if (p >= 0) quads[i] = BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(p, 2)) | (uint)BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(p + stride, 2)) << 16;
+                else
+                {
+                    var at = positions.Slice(4 * (x + i), 4);
+                    quads[i] = (uint)(s[at[0]] | s[at[1]] << 8 | s[at[2]] << 16 | s[at[3]] << 24);
+                }
+            }
+            var w = weights.Slice(4 * x, 64);
+            Vector256<int> a = Weighted(quads, w), b = Weighted(quads[8..], w[32..]);
+            var v = Avx2.PackSignedSaturate(a, b);
+            var o = Vector128.Create(v.GetLower().AsInt64().ToScalar(), v.GetUpper().AsInt64().ToScalar());
+            var h = Vector128.Create(v.GetLower().AsInt64().GetElement(1), v.GetUpper().AsInt64().GetElement(1));
+            Sse2.PackUnsignedSaturate(o.AsInt16(), h.AsInt16()).CopyTo(d.Slice(x, 16));
+        }
+        return x;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Weighted(ReadOnlySpan<uint> quads, ReadOnlySpan<short> w)
+    {
+        var t = Vector256.Create(quads[..8]).AsByte();
+        var lo = Avx2.MultiplyAddAdjacent(Avx2.ConvertToVector256Int16(t.GetLower()), Vector256.Create(w[..16]));
+        var hi = Avx2.MultiplyAddAdjacent(Avx2.ConvertToVector256Int16(t.GetUpper()), Vector256.Create(w.Slice(16, 16)));
+        return Vector256.Shuffle(Avx2.HorizontalAdd(lo, hi).AsInt64(), Vector256.Create(0L, 2, 1, 3)).AsInt32() >> 14;
+    }
+
     private void Remap8(Span<byte> d, ReadOnlySpan<byte> s, Map map, int y)
     {
         int n = _size, size = n * n, stride = map.Stride;
@@ -526,7 +563,10 @@ public sealed class V360Filter : VideoFilter
         }
         var weights = map.Weights.AsSpan(y * map.Width * size, d.Length * size);
         var positions = map.Positions.AsSpan(y * map.Width * size, d.Length * size);
-        for (int x = 0; x < d.Length; x++)
+        int done = n == 2 && Avx2.IsSupported ? Linear8(d, s, first, positions, weights, stride) : 0;
+        weights = weights[(done * size)..];
+        positions = positions[(done * size)..];
+        for (int x = done; x < d.Length; x++)
         {
             int p = first[x], sum;
             var k = weights[..size];

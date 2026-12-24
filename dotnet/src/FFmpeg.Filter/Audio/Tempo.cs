@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
 
@@ -28,6 +29,38 @@ public sealed class ATempoFilter : Filter
         static abstract float Load(ReadOnlySpan<byte> s);
         static abstract void Store(Span<byte> d, float v);
     }
+
+    /// <summary>Converts as many samples as there are floats.</summary>
+    private static void Load<T>(ReadOnlySpan<byte> s, Span<float> d) where T : struct, ITempoSample
+    {
+        s = s[..(d.Length * T.Size)];
+        int i = 0;
+        if (typeof(T) == typeof(S16))
+            for (; i <= d.Length - 8; i += 8) Vector256.ConvertToSingle(Vector256.WidenLower(Vector128.Create(s.Slice(2 * i, 16)).AsInt16().ToVector256())).CopyTo(d.Slice(i, 8));
+        else if (typeof(T) == typeof(F32))
+        {
+            Bytes.Read(s, d);
+            return;
+        }
+        for (; i < d.Length; i++) d[i] = T.Load(s.Slice(i * T.Size, T.Size));
+    }
+
+    private static void Store<T>(Span<byte> d, ReadOnlySpan<float> s) where T : struct, ITempoSample
+    {
+        d = d[..(s.Length * T.Size)];
+        int i = 0;
+        if (typeof(T) == typeof(S16))
+            for (; i <= s.Length - 16; i += 16)
+                Vector256.Narrow(Vector256.ConvertToInt32(Vector256.Create(s.Slice(i, 8))), Vector256.ConvertToInt32(Vector256.Create(s.Slice(i + 8, 8)))).AsByte().CopyTo(d.Slice(2 * i, 32));
+        else if (typeof(T) == typeof(F32))
+        {
+            Bytes.Write(s, d);
+            return;
+        }
+        for (; i < s.Length; i++) T.Store(d.Slice(i * T.Size, T.Size), s[i]);
+    }
+
+    private const int ChunkSize = 512;
 
     private readonly struct U8 : ITempoSample
     {
@@ -130,17 +163,19 @@ public sealed class ATempoFilter : Filter
         int ch = _channels;
         if (ch == 1)
         {
-            for (int i = 0; i < x.Length; i++, src = src[T.Size..]) x[i] = T.Load(src[..T.Size]);
+            Load<T>(src, x);
             return;
         }
         if (ch == 2)
         {
-            for (int i = 0; i < x.Length; i++, src = src[(2 * T.Size)..])
+            Span<float> t = stackalloc float[ChunkSize];
+            while (!x.IsEmpty)
             {
-                float a = T.Load(src[..T.Size]), b = T.Load(src.Slice(T.Size, T.Size)), aa = MathF.Abs(a), ab = MathF.Abs(b);
-                aa = T.Max < aa ? T.Max : aa;
-                ab = T.Max < ab ? T.Max : ab;
-                x[i] = aa < ab ? b : a;
+                int n = Math.Min(x.Length, ChunkSize / 2);
+                Load<T>(src, t[..(2 * n)]);
+                LouderOfTwo(t[..(2 * n)], x[..n], T.Max);
+                src = src[(2 * n * T.Size)..];
+                x = x[n..];
             }
             return;
         }
@@ -154,6 +189,37 @@ public sealed class ATempoFilter : Filter
                 if (c == 0 || s < a) (s, max) = (a, t);
             }
             x[i] = max;
+        }
+    }
+
+    /// <summary>The channel with the larger magnitude (clipped at max) of each pair of samples, the first one if equal.</summary>
+    private static void LouderOfTwo(ReadOnlySpan<float> s, Span<float> d, float max)
+    {
+        s = s[..(2 * d.Length)];
+        int i = 0;
+        var vmax = Vector256.Create(max);
+        for (; i <= d.Length - 8; i += 8)
+        {
+            Vector256<float> p = Vector256.Create(s.Slice(2 * i, 8)), q = Vector256.Create(s.Slice(2 * i + 8, 8));
+            var (lo, hi) = (Vector256.Create(p.GetLower(), q.GetLower()), Vector256.Create(p.GetUpper(), q.GetUpper()));
+            Vector256<float> a, b;
+            if (Avx.IsSupported) (a, b) = (Avx.Shuffle(lo, hi, 0x88), Avx.Shuffle(lo, hi, 0xdd));
+            else
+            {
+                a = Vector256.Create(Vector128.Create(lo[0], lo[2], hi[0], hi[2]), Vector128.Create(lo[4], lo[6], hi[4], hi[6]));
+                b = Vector256.Create(Vector128.Create(lo[1], lo[3], hi[1], hi[3]), Vector128.Create(lo[5], lo[7], hi[5], hi[7]));
+            }
+            Vector256<float> aa = Vector256.Abs(a), ab = Vector256.Abs(b);
+            aa = Vector256.ConditionalSelect(Vector256.LessThan(vmax, aa), vmax, aa);
+            ab = Vector256.ConditionalSelect(Vector256.LessThan(vmax, ab), vmax, ab);
+            Vector256.ConditionalSelect(Vector256.LessThan(aa, ab), b, a).CopyTo(d.Slice(i, 8));
+        }
+        for (; i < d.Length; i++)
+        {
+            float a = s[2 * i], b = s[2 * i + 1], aa = MathF.Abs(a), ab = MathF.Abs(b);
+            aa = max < aa ? max : aa;
+            ab = max < ab ? max : ab;
+            d[i] = aa < ab ? b : a;
         }
     }
 
@@ -314,14 +380,44 @@ public sealed class ATempoFilter : Filter
         var dst = _dst!.Data(0).Slice(_dstPos, n * _stride);
         int copy = f.In < 0 ? (int)Math.Min(-f.In, n) : 0;
         a[..(copy * _stride)].CopyTo(dst);
-        for (int i = copy; i < n; i++)
+        Span<float> x = stackalloc float[ChunkSize], y = stackalloc float[ChunkSize];
+        for (int i = copy, chunk = Math.Max(ChunkSize / _channels, 1); i < n && _channels <= ChunkSize; i += chunk)
         {
-            float w0 = wa[i], w1 = wb[i];
-            for (int o = i * _stride, e = o + _stride; o < e; o += T.Size) T.Store(dst.Slice(o, T.Size), T.Load(a.Slice(o, T.Size)) * w0 + T.Load(b.Slice(o, T.Size)) * w1);
+            int m = Math.Min(chunk, n - i), count = m * _channels;
+            Load<T>(a[(i * _stride)..], x[..count]);
+            Load<T>(b[(i * _stride)..], y[..count]);
+            Blend(x[..count], y[..count], wa.Slice(i, m), wb.Slice(i, m), _channels);
+            Store<T>(dst[(i * _stride)..], x[..count]);
         }
         _dstPos += n * _stride;
         _posOut += n;
         return _posOut == stop;
+    }
+
+    /// <summary>x = x * wa + y * wb, where all channels share a weight.</summary>
+    private static void Blend(Span<float> x, ReadOnlySpan<float> y, ReadOnlySpan<float> wa, ReadOnlySpan<float> wb, int channels)
+    {
+        y = y[..x.Length];
+        wb = wb[..wa.Length];
+        int i = 0;
+        if (channels == 1)
+            for (; i <= x.Length - 8; i += 8)
+                (Vector256.Create(x.Slice(i, 8)) * Vector256.Create(wa.Slice(i, 8)) + Vector256.Create(y.Slice(i, 8)) * Vector256.Create(wb.Slice(i, 8))).CopyTo(x.Slice(i, 8));
+        else if (channels == 2)
+        {
+            var twice = Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3);
+            for (; i <= x.Length - 8; i += 8)
+            {
+                var va = Vector256.Shuffle(Vector128.Create(wa.Slice(i / 2, 4)).ToVector256(), twice);
+                var vb = Vector256.Shuffle(Vector128.Create(wb.Slice(i / 2, 4)).ToVector256(), twice);
+                (Vector256.Create(x.Slice(i, 8)) * va + Vector256.Create(y.Slice(i, 8)) * vb).CopyTo(x.Slice(i, 8));
+            }
+        }
+        for (int k = i / channels; k < wa.Length; k++)
+        {
+            float w0 = wa[k], w1 = wb[k];
+            for (int o = k * channels, e = o + channels; o < e; o++) x[o] = x[o] * w0 + y[o] * w1;
+        }
     }
 
     /// <summary>yae_apply.</summary>
