@@ -28,8 +28,9 @@ internal struct VlcState
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Update(int v)
     {
-        int drift = Drift + v, count = Count;
-        uint sum = ErrorSum + (uint)Math.Abs((long)v);
+        // The signs are close to random: the JIT does not use conditional moves in loops, so everything is done with masks.
+        int drift = Drift + v, count = Count, sign = v >> 31;
+        uint sum = ErrorSum + (uint)((v ^ sign) - sign);
         if (count == 128)
         {
             count >>= 1;
@@ -38,17 +39,11 @@ internal struct VlcState
         }
         ErrorSum = sum;
         count++;
-        if (drift <= -count)
-        {
-            Bias = (sbyte)Math.Max(Bias - 1, -128);
-            drift = Math.Max(drift + count, -count + 1);
-        }
-        else if (drift > 0)
-        {
-            Bias = (sbyte)Math.Min(Bias + 1, 127);
-            drift = Math.Min(drift - count, 0);
-        }
-        Drift = (short)drift;
+        int low = drift + count - 1 >> 31, high = -drift >> 31; // drift <= -count, drift > 0
+        int bias = Bias + low - high, up = drift + 2 * count - 1, down = drift - count;
+        if ((sbyte)bias != bias) bias = Math.Clamp(bias, -128, 127);
+        Bias = (sbyte)bias;
+        Drift = (short)((up & ~(up >> 31)) + 1 - count & low | down & down >> 31 & high | drift & ~(low | high));
         Count = (byte)count;
     }
 
@@ -59,7 +54,7 @@ internal struct VlcState
         uint n = Count, e = ErrorSum;
         if (n >= e) return 0;
         int k = BitOperations.Log2(e) - BitOperations.Log2(n | 1);
-        return (ulong)n << k < e ? k + 1 : k;
+        return k + (int)(((ulong)n << k) - e >> 63);
     }
 }
 
@@ -388,6 +383,18 @@ internal class Ffv1Context
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Median(int l, int t, int lt) => MathUtil.MidPred(l, l + t - lt, t);
+
+    /// <summary>The same without branches.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int MedianMasked(int l, int t, int lt)
+    {
+        long d = (long)t - l, m = d & d >> 63, c = l + t - lt;
+        long min = l + m, max = t - m;
+        d = c - max;
+        c = max + (d & d >> 63);
+        d = c - min;
+        return (int)(c - (d & d >> 63));
+    }
 
     internal static ReadOnlySpan<byte> Log2Run =>
     [
