@@ -3,9 +3,12 @@
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
     <AssemblyName>ffmpeg-net</AssemblyName>
+    <!-- The GPL filters are optional: without their folder the tool is built with the LGPL packages alone. -->
+    <HasGpl Condition="Exists('$(MSBuildThisFileDirectory)../FFmpeg.Filter.Gpl/GplFilters.cs')">true</HasGpl>
+    <DefineConstants Condition="'$(HasGpl)' == 'true'">$(DefineConstants);GPL_FILTERS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../FFmpeg.Filter.Gpl/FFmpeg.Filter.Gpl.csproj" />
+    <ProjectReference Include="../FFmpeg.Filter.Gpl/FFmpeg.Filter.Gpl.csproj" Condition="'$(HasGpl)' == 'true'" />
     <ProjectReference Include="../FFmpeg.Transcode/FFmpeg.Transcode.csproj" />
   </ItemGroup>
 </Project>
