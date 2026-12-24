@@ -1,4 +1,5 @@
 // Port of libavcodec/h264pred_template.c and h264pred.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
@@ -6,7 +7,7 @@ using FFmpeg.Codec.Dsp;
 namespace FFmpeg.Codec.H264;
 
 /// <summary>Intra prediction. Offsets and strides are in bytes.</summary>
-internal static class H264Pred
+internal static partial class H264Pred
 {
     public const int Vert = 0, Hor = 1, Dc = 2, DownLeft = 3, DownRight = 4, VertRight = 5, HorDown = 6, VertLeft = 7, HorUp = 8;
     public const int LeftDc = 9, TopDc = 10, Dc128 = 11;
@@ -131,15 +132,25 @@ internal static class H264Pred
         for (int i = 0; i < 4; i++, o += stride) P.Put4(b, o, v, v, v, v);
     }
 
+    /// <summary>Fills a block; <paramref name="w"/> is 4, 8 or 16.</summary>
     private static void FillRows<P>(byte[] b, int o, int stride, int w, int h, int v) where P : struct, IPixel
     {
-        if (P.Size == 1)
+        ulong v8 = P.Size == 1 ? (byte)v * 0x0101010101010101UL : (ushort)v * 0x0001000100010001UL;
+        switch (w * P.Size)
         {
-            for (; h > 0; h--, o += stride) b.AsSpan(o, w).Fill((byte)v);
-            return;
+            case 4:
+                for (; h > 0; h--, o += stride) BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(o, 4), (uint)v8);
+                return;
+            case 8:
+                for (; h > 0; h--, o += stride) BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(o, 8), v8);
+                return;
+            case 16:
+                for (; h > 0; h--, o += stride) Vector128.Create(v8).AsByte().CopyTo(b.AsSpan(o, 16));
+                return;
+            default:
+                for (; h > 0; h--, o += stride) Vector256.Create(v8).AsByte().CopyTo(b.AsSpan(o, 32));
+                return;
         }
-        for (; h > 0; h--, o += stride)
-            for (int x = 0; x < w; x += 4) P.Put4(b, o + x * 2, v, v, v, v);
     }
 
     private static int SumTop<P>(byte[] b, int o, int stride, int x, int n) where P : struct, IPixel
@@ -255,182 +266,6 @@ internal static class H264Pred
         }
     }
 
-    /// <summary>Filtered neighbours of an 8x8 block: [0..7] = l7..l0, [8] = lt, [9..24] = t0..t15.</summary>
-    [InlineArray(26)]
-    private struct Edge
-    {
-        private int _e;
-    }
-
-    [InlineArray(24)]
-    private struct Diagonals
-    {
-        private int _e;
-    }
-
-    private static void LoadLeft<P>(ref Edge e, byte[] b, int o, int stride, bool topLeft) where P : struct, IPixel
-    {
-        int p = o - P.Size;
-        int c = P.Get(b, p), n = P.Get(b, p + stride);
-        int a = topLeft ? P.Get(b, p - stride) : c;
-        e[7] = F3(a, c, n);
-        for (int i = 6; i > 0; i--)
-        {
-            a = c;
-            c = n;
-            p += stride;
-            n = P.Get(b, p + stride);
-            e[i] = F3(a, c, n);
-        }
-        e[0] = F3(c, n, n);
-    }
-
-    private static void LoadTop<P>(ref Edge e, byte[] b, int o, int stride, bool topLeft, bool topRight) where P : struct, IPixel
-    {
-        int s = P.Size, p = o - stride;
-        int c = P.Get(b, p), n = P.Get(b, p + s);
-        int a = topLeft ? P.Get(b, p - s) : c;
-        e[9] = F3(a, c, n);
-        for (int i = 1; i < 7; i++)
-        {
-            a = c;
-            c = n;
-            n = P.Get(b, p + (i + 1) * s);
-            e[9 + i] = F3(a, c, n);
-        }
-        e[16] = F3(c, n, topRight ? P.Get(b, p + 8 * s) : n);
-    }
-
-    private static void LoadTopRight<P>(ref Edge e, byte[] b, int o, int stride, bool topRight) where P : struct, IPixel
-    {
-        int s = P.Size, p = o - stride;
-        if (!topRight)
-        {
-            int v = P.Get(b, p + 7 * s);
-            for (int i = 8; i < 16; i++) e[9 + i] = v;
-            return;
-        }
-        int a = P.Get(b, p + 7 * s), c = P.Get(b, p + 8 * s);
-        for (int i = 8; i < 15; i++)
-        {
-            int n = P.Get(b, p + (i + 1) * s);
-            e[9 + i] = F3(a, c, n);
-            a = c;
-            c = n;
-        }
-        e[24] = F3(a, c, c);
-    }
-
-    private static void LoadTopLeft<P>(ref Edge e, byte[] b, int o, int stride) where P : struct, IPixel =>
-        e[8] = F3(P.Get(b, o - P.Size), P.Get(b, o - stride - P.Size), P.Get(b, o - stride));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int T3(ref readonly Edge e, int i) => F3(e[i - 1], e[i], e[i + 1]);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int T2(ref readonly Edge e, int i) => F2(e[i], e[i + 1]);
-
-    /// <summary>pred8x8l[mode].</summary>
-    public static void Pred8x8L<P>(byte[] b, int o, int stride, int mode, bool topLeft, bool topRight) where P : struct, IPixel
-    {
-        var e = new Edge();
-        int s = P.Size;
-        if (((1 << mode) & (1 << Vert | 1 << Dc | 1 << DownLeft | 1 << DownRight | 1 << VertRight | 1 << HorDown | 1 << VertLeft | 1 << TopDc)) != 0)
-            LoadTop<P>(ref e, b, o, stride, topLeft, topRight);
-        if (((1 << mode) & (1 << Hor | 1 << Dc | 1 << DownRight | 1 << VertRight | 1 << HorDown | 1 << HorUp | 1 << LeftDc)) != 0)
-            LoadLeft<P>(ref e, b, o, stride, topLeft);
-        int v = 0;
-        var diagonals = new Diagonals();
-        Span<int> d = diagonals;
-        switch (mode)
-        {
-            case Dc128:
-                FillRows<P>(b, o, stride, 8, 8, 1 << (P.Depth - 1));
-                return;
-            case LeftDc:
-                for (int i = 0; i < 8; i++) v += e[i];
-                FillRows<P>(b, o, stride, 8, 8, (v + 4) >> 3);
-                return;
-            case TopDc:
-                for (int i = 9; i < 17; i++) v += e[i];
-                FillRows<P>(b, o, stride, 8, 8, (v + 4) >> 3);
-                return;
-            case Dc:
-                for (int i = 0; i < 8; i++) v += e[i] + e[9 + i];
-                FillRows<P>(b, o, stride, 8, 8, (v + 8) >> 4);
-                return;
-            case Hor:
-                for (int y = 0; y < 8; y++) FillRows<P>(b, o + y * stride, stride, 8, 1, e[7 - y]);
-                return;
-            case Vert:
-                for (int x = 0; x < 8; x += 4) P.Put4(b, o + x * s, e[9 + x], e[10 + x], e[11 + x], e[12 + x]);
-                for (int y = 1; y < 8; y++) b.AsSpan(o, 8 * s).CopyTo(b.AsSpan(o + y * stride));
-                return;
-            case DownLeft:
-                LoadTopRight<P>(ref e, b, o, stride, topRight);
-                e[25] = e[24];
-                for (int i = 0; i < 15; i++) d[i] = T3(ref e, 10 + i);
-                for (int y = 0; y < 8; y++) Row<P>(b, o + y * stride, d.Slice(y, 8));
-                return;
-            case DownRight:
-                LoadTopLeft<P>(ref e, b, o, stride);
-                for (int i = 0; i < 15; i++) d[i] = T3(ref e, 1 + i);
-                for (int y = 0; y < 8; y++) Row<P>(b, o + y * stride, d.Slice(7 - y, 8));
-                return;
-            case VertRight:
-                LoadTopLeft<P>(ref e, b, o, stride);
-                // even rows: d[3..10] are the averages, preceded by filtered left samples; odd rows likewise from d[12]
-                for (int i = 0; i < 8; i++)
-                {
-                    d[3 + i] = T2(ref e, 8 + i);
-                    d[15 + i] = T3(ref e, 8 + i);
-                }
-                for (int i = 0; i < 3; i++)
-                {
-                    d[2 - i] = T3(ref e, 7 - 2 * i);
-                    d[14 - i] = T3(ref e, 6 - 2 * i);
-                }
-                for (int y = 0; y < 8; y++) Row<P>(b, o + y * stride, d.Slice(((y & 1) != 0 ? 15 : 3) - (y >> 1), 8));
-                return;
-            case HorDown:
-                LoadTopLeft<P>(ref e, b, o, stride);
-                // d runs from the bottom left to the top right, two samples per row
-                for (int i = 0; i < 8; i++)
-                {
-                    d[2 * i] = T2(ref e, i);
-                    d[2 * i + 1] = T3(ref e, i + 1);
-                }
-                for (int i = 0; i < 6; i++) d[16 + i] = T3(ref e, 9 + i);
-                for (int y = 0; y < 8; y++) Row<P>(b, o + y * stride, d.Slice(14 - 2 * y, 8));
-                return;
-            case VertLeft:
-                LoadTopRight<P>(ref e, b, o, stride, topRight);
-                for (int i = 0; i < 11; i++)
-                {
-                    d[i] = T2(ref e, 9 + i);
-                    d[12 + i] = T3(ref e, 10 + i);
-                }
-                for (int y = 0; y < 8; y++) Row<P>(b, o + y * stride, d.Slice((y >> 1) + (y & 1) * 12, 8));
-                return;
-            case HorUp:
-                for (int i = 0; i < 7; i++)
-                {
-                    d[2 * i] = F2(e[7 - i], e[6 - i]);
-                    d[2 * i + 1] = F3(e[7 - i], e[6 - i], e[Math.Max(5 - i, 0)]);
-                }
-                d[14..].Fill(e[0]);
-                for (int y = 0; y < 8; y++) Row<P>(b, o + y * stride, d.Slice(2 * y, 8));
-                return;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Row<P>(byte[] b, int o, Span<int> d) where P : struct, IPixel
-    {
-        P.Put4(b, o, d[0], d[1], d[2], d[3]);
-        P.Put4(b, o + 4 * P.Size, d[4], d[5], d[6], d[7]);
-    }
-
     /// <summary>pred4x4_add and pred8x8l_add: lossless prediction where each residual accumulates along the direction.</summary>
     public static void AddLossless<P>(byte[] b, int o, int stride, int[] coef, int c, int n, bool vertical) where P : struct, IPixel
     {
@@ -453,12 +288,10 @@ internal static class H264Pred
     /// <summary>pred8x8l_filter_add.</summary>
     public static void AddLosslessFiltered<P>(byte[] b, int o, int stride, int[] coef, int c, bool vertical, bool topLeft, bool topRight) where P : struct, IPixel
     {
-        var e = new Edge();
-        if (vertical) LoadTop<P>(ref e, b, o, stride, topLeft, topRight);
-        else LoadLeft<P>(ref e, b, o, stride, topLeft);
+        var e = vertical ? FilterTop<P>(b, o - stride, topLeft, topRight) : FilterLeft<P>(b, o - P.Size, stride, topLeft);
         for (int i = 0; i < 8; i++)
             Accumulate<P>(b, vertical ? o + i * P.Size : o + i * stride, vertical ? stride : P.Size, coef, vertical ? c + i : c + i * 8, vertical ? 8 : 1, 8,
-                e[vertical ? 9 + i : 7 - i]);
+                e.GetElement(vertical ? i : 7 - i));
         coef.AsSpan(c, 64).Clear();
     }
 }
