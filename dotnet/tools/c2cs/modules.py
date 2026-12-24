@@ -151,7 +151,6 @@ MODULES = {
         'done:': '', 'state--;\n    }\n    if (dst - tex_data': 'state--;\n    }\nend:\n    if (dst - tex_data'}),
     'DxvEnc': dict(src=['libavcodec/dxvenc.c']),
     'Dxa': dict(src=['libavcodec/dxa.c']),
-    'Escape124': dict(src=['libavcodec/escape124.c'], patch={'return (MacroBlock) { { 0 } };': '{ static const MacroBlock zero; return zero; }', 'int* codebook_index, int superblock_index)': 'unsigned* codebook_index, int superblock_index)'}),
     'Escape130': dict(src=['libavcodec/escape130.c'], patch={'static int escape130_decode_frame(': 'void shl2(uint8_t *dst, const uint8_t *src, int n);\nvoid lookup(uint8_t *dst, const uint8_t *src, const uint8_t *table, int n);\nstatic int escape130_decode_frame(',
         'unsigned y[4] = { 0 }, cb': 'uint8_t y[4] = { 0 }; unsigned cb', 'for (i = 0; i < avctx->width; i++)\n            dstY[i] = new_y[i] << 2;': 'shl2(dstY, new_y, avctx->width);',
         'for (i = 0; i < avctx->width / 2; i++) {\n            dstU[i] = chroma_vals[new_cb[i]];\n            dstV[i] = chroma_vals[new_cr[i]];\n        }': 'lookup(dstU, new_cb, chroma_vals, avctx->width / 2); lookup(dstV, new_cr, chroma_vals, avctx->width / 2);'}),

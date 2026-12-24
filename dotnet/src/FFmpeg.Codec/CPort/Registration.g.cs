@@ -50,7 +50,6 @@ internal static partial class Registration
         CDecoder.Add(Dxtory.ff_dxtory_decoder);
         CDecoder.Add(Dxv.ff_dxv_decoder);
         CEncoder.Add(DxvEnc.ff_dxv_encoder);
-        CDecoder.Add(Escape124.ff_escape124_decoder);
         CDecoder.Add(Escape130.ff_escape130_decoder);
         CDecoder.Add(Fic.ff_fic_decoder);
         CDecoder.Add(Fits.ff_fits_decoder);
