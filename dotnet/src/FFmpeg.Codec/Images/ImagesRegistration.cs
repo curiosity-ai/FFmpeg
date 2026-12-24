@@ -20,6 +20,7 @@ internal static partial class Registration
         CodecRegistry.Add(new EncoderInfo("bmp", CodecId.Bmp, static (p, t, o) => new BmpEncoder(p, t, o), BmpEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("targa", CodecId.Targa, static (p, t, o) => new TargaEncoder(p, t, o), TargaEncoder.Formats));
         CodecRegistry.Add(new EncoderInfo("qoi", CodecId.Qoi, static (p, t, o) => new QoiEncoder(p, t, o), QoiEncoder.Formats));
+        CodecRegistry.Add(new EncoderInfo("tiff", CodecId.Tiff, static (p, t, o) => new TiffEncoder(p, t, o), TiffEncoder.Formats) { ColorRanges = [ColorRange.Mpeg] });
         CodecRegistry.Add(new EncoderInfo("gif", CodecId.Gif, static (p, t, o) => new GifEncoder(p, t, o), GifEncoder.Formats));
 
         CodecRegistry.Add(new DecoderInfo("mjpeg", CodecId.Mjpeg, static (p, o) => new Mjpeg.MjpegDecoder(p, o)) { IndependentFrames = true, Analyzer = static p => new Mjpeg.MjpegAnalyzer(p) });

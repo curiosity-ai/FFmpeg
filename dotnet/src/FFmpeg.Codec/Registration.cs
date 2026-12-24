@@ -10,6 +10,7 @@ internal static partial class Registration
     {
         RegisterRaw();
         RegisterPcm();
+        RegisterAptx();
         RegisterLosslessAudio();
         RegisterAac();
         RegisterMpegAudio();
@@ -76,6 +77,7 @@ internal static partial class Registration
 
     static partial void RegisterRaw();
     static partial void RegisterPcm();
+    static partial void RegisterAptx();
     static partial void RegisterLosslessAudio();
     static partial void RegisterAac();
     static partial void RegisterMpegAudio();

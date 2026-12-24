@@ -28,7 +28,6 @@ _MISC = {
     'Qdm2': dict(src=c('qdm2'), skip=['qdm2_synthesis_filter'], patch={'ff_mpa_synth_init_float();': '', 'ff_mpadsp_init(&s->mpadsp);': ''}),
     'Qdmc': dict(src=c('qdmc')),
     'Imc': dict(src=c('imc')),
-    'Aptx': dict(src=c('aptx', 'aptxdec', 'aptxenc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
     'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc', 'dstdec')),
     'DolbyE': dict(src=c('dolby_e_parse', 'dolby_e'), base='KbdBase'),
@@ -248,9 +247,6 @@ patch('Fmt_s337m', {'s337m_get_offset_and_codec(s, ': 's337m_get_offset_and_code
 for m in ('G7231', 'Nellymoser'):
     MODULES[m].setdefault('incpatch', {})['libavcodec/put_bits.h'] = {'    int bit_left;': '    int bit_left, le;'}
     patch(m, {'    init_put_bits(&pb, ': '    pb.le = 1;\n    init_put_bits(&pb, '})
-patch('Aptx', {'for (c = &channels[NB_CHANNELS-1]; c >= channels; c--)\n            for (i = 0; i < NB_SUBBANDS; i++)':
-    'for (int n = 0; n < NB_CHANNELS * NB_SUBBANDS; n++) {\n            c = &channels[NB_CHANNELS - 1 - n / NB_SUBBANDS];\n            i = n % NB_SUBBANDS;',
-    'min = &c->quantize[map[i]];\n': 'min = &c->quantize[map[i]];\n        }\n'})
 # The generator clears the whole structure for a memset of its first part.
 patch('Hca', {'    memset(c, 0, offsetof(HCAContext, tx_fn));': '    av_tx_fn fn = c->tx_fn; AVTXContext *tx = c->tx_ctx; AVFloatDSPContext *f = c->fdsp;\n    memset(c, 0, sizeof(*c));\n    c->tx_fn = fn; c->tx_ctx = tx; c->fdsp = f;'})
 MODULES['KbdBase'] = dict(src=c('kbdwin', 'mpeg4audio', 'mpeg4audio_sample_rates'))
@@ -290,7 +286,6 @@ MODULES['AacFixed'] = dict(src=['libavcodec/aac/aacdec.c', 'libavcodec/aac/aacde
 
 # Hand-written inner loops (MiscHot.cs)
 MODULES['Bonk']['skip'] = ['predictor_calc_error']
-MODULES['Aptx']['skip'] = ['aptx_qmf_convolution', 'aptx_prediction_filtering']
 MODULES['Dsd']['skip'] = ['build_filter']
 patch('Als', {"""    for (; raw_samples < raw_samples_end; raw_samples++) {
         y = 1 << 19;
@@ -445,7 +440,7 @@ patch('Fmt_dss', {'*s1_src = s1_dst + sizeof(*s0);': '*s1_src = (unsigned char*)
 
 # ---- hand-written inner loops of the encoders: EncoderHot.cs ----
 MODULES['OpusEnc']['skip'] = ['ppp_pvq_search_c', 'celt_exp_rotation_impl', 'celt_haar1', 'celt_stereo_ms_decouple', 'celt_stereo_is_decouple', 'celt_calc_theta', 'celt_renormalize_vector',
-    'celt_normalize_residual', 'celt_stereo_merge', 'celt_icwrsi']
+    'celt_normalize_residual', 'celt_stereo_merge', 'celt_icwrsi', 'bands_dist', 'pvq_band_cost', 'celt_search_for_intensity']
 patch('OpusEnc', {'float *lowband_scratch,\n                                                     int fill, int quant)': 'float *lowband_scratch,\n                                                     int fill, int unused_quant)', 'static av_always_inline uint32_t quant_band_template(CeltPVQ': '#define quant 1\nstatic av_always_inline uint32_t quant_band_template(CeltPVQ'})
 MODULES['Mp2Enc']['skip'] = ['filter', 'compute_bit_allocation']
 patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];

@@ -390,17 +390,18 @@ internal sealed class Mpeg4Encoder : MpvEnc
     // ---------------------------------------------------------------- blocks
 
     /// <summary>mpeg4_encode_ac_coeffs.</summary>
-    private static void EncodeAc(ref PutBits output, ReadOnlySpan<short> block, int last, int i, byte[] scan, uint[] bits, byte[] len)
+    private static void EncodeAc(ref PutBits output, ReadOnlySpan<short> block, int last, int i, byte[] scan, ulong nonZero, uint[] bits, byte[] len)
     {
         var pb = output;
         int prev = i - 1;
         ReadOnlySpan<byte> sc = scan.AsSpan(0, 64), lt = len.AsSpan(0, 16384);
         ReadOnlySpan<uint> bt = bits.AsSpan(0, 16384);
         block = block[..64];
-        for (; i <= last; i++)
+        // the last coefficient is always coded
+        for (ulong left = nonZero & (1UL << last) - 1 & ~0UL << i | 1UL << last; left != 0; left &= left - 1)
         {
+            i = BitOperations.TrailingZeroCount(left);
             int level = block[sc[i & 63] & 63];
-            if (level == 0 && i != last) continue;
             int k = (i == last ? 8192 : 0) + (i - prev - 1) * 128;
             prev = i;
             if ((uint)(level + 64) < 128)
@@ -416,7 +417,11 @@ internal sealed class Mpeg4Encoder : MpvEnc
     private void EncodeInter(MpvContext s, ref PutBits pb)
     {
         for (int n = 0; n < 6; n++)
-            if (s.BlockLastIndex[n] >= 0) EncodeAc(ref pb, s.Block(n), s.BlockLastIndex[n], 0, IntraScan.Perm, s_interBits, s_interLen);
+        {
+            if (s.BlockLastIndex[n] < 0) continue;
+            var block = s.Block(n);
+            EncodeAc(ref pb, block, s.BlockLastIndex[n], 0, IntraScan.Perm, IntraScan.NonZero(block), s_interBits, s_interLen);
+        }
     }
 
     private int BlockRate(ReadOnlySpan<short> block, int last, byte[] scan)
@@ -756,7 +761,10 @@ internal sealed class Mpeg4Encoder : MpvEnc
             int k = diff[n] + 256;
             if (n < 4) dcPb.Put(s_lumLen[k], (uint)s_lumBits[k]);
             else dcPb.Put(s_chromLen[k], (uint)s_chromBits[k]);
-            if (s.BlockLastIndex[n] > 0) EncodeAc(ref tex, s.Block(n), s.BlockLastIndex[n], 1, scans[n], s_intraBits, s_intraLen);
+            if (s.BlockLastIndex[n] <= 0) continue;
+            var block = s.Block(n);
+            ulong nonZero = scans[n] == IntraScan.Perm ? IntraScan.NonZero(block) : Scan.NonZero(block, scans[n]);
+            EncodeAc(ref tex, block, s.BlockLastIndex[n], 1, scans[n], nonZero, s_intraBits, s_intraLen);
         }
         if (stats) s.ITexBits += s.BitsDiff();
         s.ICount++;
