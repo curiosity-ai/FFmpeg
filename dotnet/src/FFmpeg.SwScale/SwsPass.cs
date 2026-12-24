@@ -13,6 +13,8 @@ internal sealed record SwsConfig
     public required SwsDither Dither;
     public double P0 = ScalerOptions.DefaultParam, P1 = ScalerOptions.DefaultParam;
     public bool SrcRange, DstRange;
+    /// <summary>False for contexts that libswscale creates internally and never passes to sws_setColorspaceDetails.</summary>
+    public bool HasDetails = true;
     public int SrcHPos = -513, SrcVPos = -513, DstHPos = -513, DstVPos = -513;
     public int[] InvTable = Tables.Yuv2RgbCoeffs[5], Table = Tables.Yuv2RgbCoeffs[5];
 }
@@ -165,8 +167,8 @@ internal sealed class SwsPass : IDisposable
             var def = Tables.Yuv2RgbCoeffs[5];
             _cascade =
             [
-                new SwsPass(c with { DstW = _srcW, DstH = _srcH, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto, SrcRange = false, DstRange = false }),
-                new SwsPass(c with { Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
+                new SwsPass(c with { Flags = flags, DstW = _srcW, DstH = _srcH, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto, SrcRange = false, DstRange = false }),
+                new SwsPass(c with { Flags = flags, HasDetails = false, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
                     SrcRange = false, DstRange = false, InvTable = def, Table = def }),
             ];
             _tmp = [NewFrame(tf, _srcW, _srcH)];
@@ -200,8 +202,9 @@ internal sealed class SwsPass : IDisposable
             var def = Tables.Yuv2RgbCoeffs[5];
             _cascade =
             [
-                new SwsPass(c with { Src = srcF, DstW = tw, DstH = th, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto, SrcRange = srcRange, DstRange = dstRange }, false),
-                new SwsPass(c with { SrcW = tw, SrcH = th, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
+                new SwsPass(c with { Flags = flags, Src = srcF, DstW = tw, DstH = th, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto,
+                    SrcRange = c.HasDetails && srcRange, DstRange = c.HasDetails && dstRange }, false),
+                new SwsPass(c with { Flags = flags, HasDetails = false, SrcW = tw, SrcH = th, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
                     SrcRange = false, DstRange = false, InvTable = def, Table = def }, false),
             ];
             _tmp = [NewFrame(tf, tw, th)];
