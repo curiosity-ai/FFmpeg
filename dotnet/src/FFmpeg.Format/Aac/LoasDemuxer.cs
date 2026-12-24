@@ -14,7 +14,10 @@ internal sealed class LoasDemuxer() : RawEsDemuxer(MediaType.Audio, CodecId.Aac_
         int end = d.Length - 3, maxFrames = 0, firstFrames = 0, at2;
         for (int at = 0; at < end; at = at2 + 1)
         {
-            int frames = 0;
+            // Only the first byte of a header can start a run of frames.
+            int skip = d[at..end].IndexOf((byte)0x56), frames = 0;
+            if (skip < 0) break;
+            at += skip;
             for (at2 = at; at2 < end; frames++)
             {
                 int header = d[at2] << 16 | d[at2 + 1] << 8 | d[at2 + 2], size = (header & 0x1fff) + 3;
