@@ -10,7 +10,6 @@ internal static partial class Registration
         CParser.Add(avs3_parser.ff_avs3_parser);
         CParser.Add(cri_parser.ff_cri_parser);
         CParser.Add(dirac_parser.ff_dirac_parser);
-        CParser.Add(dpx_parser.ff_dpx_parser);
         CParser.Add(hdr_parser.ff_hdr_parser);
         CParser.Add(jpeg2000_parser.ff_jpeg2000_parser);
         CParser.Add(jpegxl_parser.ff_jpegxl_parser);

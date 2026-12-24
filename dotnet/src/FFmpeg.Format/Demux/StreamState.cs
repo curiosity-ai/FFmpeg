@@ -73,5 +73,9 @@ internal sealed class StreamState
         return b;
     }
 
-    public void CloseParser() => Parser = null;
+    public void CloseParser()
+    {
+        Parser?.Parser.Close();
+        Parser = null;
+    }
 }

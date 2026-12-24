@@ -46,7 +46,7 @@ patch('fitsenc', p={'void *value, int *lines_written': 'double value, int *lines
 patch('webpenc', p={'w->last_pkt = ffformatcontext(s)->pkt;': 'w->last_pkt = av_packet_alloc();'})
 patch('fitsdec', p={'avcl': 'log_ctx'})
 MODULES['Fits'] = dict(src=['libavcodec/fits.c', 'libavcodec/fitsdec.c'], patch={'avcl': 'log_ctx', 'ptr8, &metadata)': 'ptr8, NULL)', 'p->metadata = NULL;': '', 'fits_read_header(avctx, &ptr8, &header, end, &p->metadata)': 'fits_read_header(avctx, &ptr8, &header, end, NULL)'})
-for f in 'dirac avs2 avs3 jpeg2000 xbm xwd hdr dpx cri jpegxs'.split():
+for f in 'dirac avs2 avs3 jpeg2000 xbm xwd hdr cri jpegxs'.split():
     MODULES['Parse_' + f] = dict(src=[f'libavcodec/{f}_parser.c'], base=None, root='CLibParser', cls=f'{f}_parser', hook='SmallFormats')
 MODULES['Parse_avs2']['src'].insert(0, 'libavcodec/avs2.c')
 patch_ = {'av_fast_realloc(pc->buffer, &pc->buffer_size,': 'dirac_grow(pc->buffer, ', '#include "parser_internal.h"': '#include "parser_internal.h"\nvoid *dirac_grow(const uint8_t *p, int size);'}
