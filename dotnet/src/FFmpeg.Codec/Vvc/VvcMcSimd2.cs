@@ -472,6 +472,7 @@ internal sealed partial class VvcDsp<P>
         int bytes = blockW * P.Size, first = Math.Clamp(y, 0, h - 1), last = Math.Clamp(y + blockH - 1, 0, h - 1);
         int left = s - x * P.Size, right = left + (w - 1) * P.Size;
         if (bytes > 64 || s + (first - y) * srcStride < 0 || s + (last - y) * srcStride + 64 > src.Length) return false;
+        int row = (first - y) * srcStride, end = y + blockH;
         // positions below lo are left of the rectangle, positions of hi and above right of it
         var index = Vector256.Create((sbyte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
         int lo = Math.Clamp(-x * P.Size, 0, 64), hi = Math.Clamp((w - x) * P.Size, 0, 64);
@@ -482,9 +483,8 @@ internal sealed partial class VvcDsp<P>
             Vector256<sbyte> l = Vector256.Create((sbyte)lo), r = Vector256.Create((sbyte)(hi - 1));
             Vector256<byte> l0 = Vector256.GreaterThan(l, index).AsByte(), l1 = Vector256.GreaterThan(l, index1).AsByte();
             Vector256<byte> r0 = Vector256.GreaterThan(index, r).AsByte(), r1 = Vector256.GreaterThan(index1, r).AsByte();
-            for (int i = 0; i < blockH; i++, d += dstStride)
+            for (int i = y; i < end; row += (uint)i < (uint)(h - 1) ? srcStride : 0, i++, d += dstStride)
             {
-                int row = (Math.Clamp(y + i, 0, h - 1) - y) * srcStride;
                 Vector256<byte> a = Edge(src, left + row), b = Edge(src, right + row);
                 var v = Vector256.Create(new ReadOnlySpan<byte>(src, s + row, 32));
                 Avx2.BlendVariable(Avx2.BlendVariable(v, a, l0), b, r0).CopyTo(new Span<byte>(dst, d, 32));
@@ -500,16 +500,14 @@ internal sealed partial class VvcDsp<P>
             if (lo != 0) (m0, m1) = (Vector256.GreaterThan(Vector256.Create((sbyte)lo), index).AsByte(), Vector256.GreaterThan(Vector256.Create((sbyte)lo), index1).AsByte());
             else (m0, m1) = (Vector256.GreaterThan(index, Vector256.Create((sbyte)(hi - 1))).AsByte(), Vector256.GreaterThan(index1, Vector256.Create((sbyte)(hi - 1))).AsByte());
             if (bytes <= 32)
-                for (int i = 0; i < blockH; i++, d += dstStride)
+                for (int i = y; i < end; row += (uint)i < (uint)(h - 1) ? srcStride : 0, i++, d += dstStride)
                 {
-                    int row = (Math.Clamp(y + i, 0, h - 1) - y) * srcStride;
-                    Avx2.BlendVariable(Vector256.Create(new ReadOnlySpan<byte>(src, s + row, 32)), Edge(src, edge + row), m0).CopyTo(new Span<byte>(dst, d, 32));
+                        Avx2.BlendVariable(Vector256.Create(new ReadOnlySpan<byte>(src, s + row, 32)), Edge(src, edge + row), m0).CopyTo(new Span<byte>(dst, d, 32));
                 }
             else
-                for (int i = 0; i < blockH; i++, d += dstStride)
+                for (int i = y; i < end; row += (uint)i < (uint)(h - 1) ? srcStride : 0, i++, d += dstStride)
                 {
-                    int row = (Math.Clamp(y + i, 0, h - 1) - y) * srcStride;
-                    var e = Edge(src, edge + row);
+                        var e = Edge(src, edge + row);
                     ReadOnlySpan<byte> from = new(src, s + row, 64);
                     Span<byte> to = new(dst, d, 64);
                     Avx2.BlendVariable(Vector256.Create(from), e, m0).CopyTo(to);
@@ -517,9 +515,8 @@ internal sealed partial class VvcDsp<P>
                 }
         }
         else
-            for (int i = 0; i < blockH; i++, d += dstStride)
+            for (int i = y; i < end; row += (uint)i < (uint)(h - 1) ? srcStride : 0, i++, d += dstStride)
             {
-                int row = (Math.Clamp(y + i, 0, h - 1) - y) * srcStride;
                 Vector256.Create(new ReadOnlySpan<byte>(src, s + row, 32)).CopyTo(new Span<byte>(dst, d, 32));
                 if (bytes > 32) Vector256.Create(new ReadOnlySpan<byte>(src, s + row + 32, 32)).CopyTo(new Span<byte>(dst, d + 32, 32));
             }

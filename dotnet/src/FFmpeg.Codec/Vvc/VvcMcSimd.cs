@@ -275,6 +275,11 @@ internal sealed partial class VvcDsp<P>
                 }
             return;
         }
+        if (P.Depth == 10)
+        {
+            Dmvr10(dst, d, src, o, stride, w, h, mx != 0 ? x1 : 0, my != 0 ? y1 : 0);
+            return;
+        }
         var round = Vector256.Create((short)(1 << (shift - 1)));
         Vector256<short> hx0 = Vector256.Create((short)x0), hx1 = Vector256.Create((short)x1), vy0 = Vector256.Create((short)y0), vy1 = Vector256.Create((short)y1);
         if (mx == 0 || my == 0)
@@ -298,6 +303,43 @@ internal sealed partial class VvcDsp<P>
                 Store(dst, q, ((t0 * vy0 + t1 * vy1 + eight).AsUInt16() >> 4).AsInt16());
                 t0 = t1;
             }
+        }
+    }
+
+    /// <summary>With 10 bits both steps are a + (f * (b - a) + 8 >> 4), and that is one rounding multiplication.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Dmvr10(short[] dst, int d, byte[] src, int o, int stride, int w, int h, int mx, int my)
+    {
+        Vector256<short> fx = Vector256.Create((short)(mx << 11)), fy = Vector256.Create((short)(my << 11));
+        for (int x = 0; x < w; x += 16)
+        {
+            int p = o + 2 * x, q = d + x;
+            var t0 = Across(src, p, fx);
+            if (my == 0)
+            {
+                for (int y = 0; ;)
+                {
+                    Store(dst, q, t0);
+                    if (++y == h) break;
+                    t0 = Across(src, p += stride, fx);
+                    q += S;
+                }
+                continue;
+            }
+            for (int y = 0; y < h; y++, q += S)
+            {
+                var t1 = Across(src, p += stride, fx);
+                Store(dst, q, t0 + Avx2.MultiplyHighRoundScale(t1 - t0, fy));
+                t0 = t1;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Across(byte[] src, int p, Vector256<short> f)
+        {
+            var s = new ReadOnlySpan<byte>(src, p, 34);
+            var a = Vector256.Create(s).AsInt16();
+            return a + Avx2.MultiplyHighRoundScale(Vector256.Create(s[2..]).AsInt16() - a, f);
         }
     }
 
