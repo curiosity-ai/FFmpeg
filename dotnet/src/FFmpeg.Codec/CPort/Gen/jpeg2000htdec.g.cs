@@ -6,8 +6,142 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-internal partial class Jpeg2000
+internal partial class Jpeg2000Dec : ImgBase
 {
+    public const int HT_SHIFT_REF = 3;
+    public const int HT_SHIFT_REF_IND = 2;
+    public const int HT_SHIFT_SCAN = 4;
+    public const int HT_SHIFT_SIGMA = 0;
+    public const int J2K_Q1 = 0;
+    public const int J2K_Q2 = 1;
+    public const int AVDISCARD_ALL = 48;
+    public const int AVMEDIA_TYPE_VIDEO = 0;
+    public const int AVPALETTE_COUNT = 256;
+    public const int AV_CODEC_CAP_DR1 = 2;
+    public const int AV_CODEC_CAP_FRAME_THREADS = 4096;
+    public const int AV_CODEC_CAP_SLICE_THREADS = 8192;
+    public const int AV_CODEC_FLAG_BITEXACT = 8388608;
+    public const int AV_CODEC_ID_JPEG2000 = 88;
+    public const int AV_PIX_FMT_GRAY10LE = 168;
+    public const int AV_PIX_FMT_GRAY12LE = 166;
+    public const int AV_PIX_FMT_GRAY14LE = 181;
+    public const int AV_PIX_FMT_GRAY16LE = 30;
+    public const int AV_PIX_FMT_GRAY8 = 8;
+    public const int AV_PIX_FMT_GRAY8A = 56;
+    public const int AV_PIX_FMT_GRAY9LE = 173;
+    public const int AV_PIX_FMT_NONE = -1;
+    public const int AV_PIX_FMT_PAL8 = 11;
+    public const int AV_PIX_FMT_RGB24 = 2;
+    public const int AV_PIX_FMT_RGB48LE = 35;
+    public const int AV_PIX_FMT_RGBA = 26;
+    public const int AV_PIX_FMT_RGBA64LE = 105;
+    public const int AV_PIX_FMT_XYZ12LE = 99;
+    public const int AV_PIX_FMT_YA16LE = 110;
+    public const int AV_PIX_FMT_YA8 = 56;
+    public const int AV_PIX_FMT_YUV410P = 6;
+    public const int AV_PIX_FMT_YUV411P = 7;
+    public const int AV_PIX_FMT_YUV420P14LE = 125;
+    public const int AV_PIX_FMT_YUV420P16LE = 45;
+    public const int AV_PIX_FMT_YUV420P9LE = 60;
+    public const int AV_PIX_FMT_YUV422P14LE = 129;
+    public const int AV_PIX_FMT_YUV422P16LE = 47;
+    public const int AV_PIX_FMT_YUV422P9LE = 70;
+    public const int AV_PIX_FMT_YUV440P = 31;
+    public const int AV_PIX_FMT_YUV440P10LE = 151;
+    public const int AV_PIX_FMT_YUV440P12LE = 153;
+    public const int AV_PIX_FMT_YUV444P14LE = 133;
+    public const int AV_PIX_FMT_YUV444P16LE = 49;
+    public const int AV_PIX_FMT_YUV444P9LE = 66;
+    public const int AV_PIX_FMT_YUVA420P = 33;
+    public const int AV_PIX_FMT_YUVA420P10LE = 87;
+    public const int AV_PIX_FMT_YUVA420P16LE = 93;
+    public const int AV_PIX_FMT_YUVA420P9LE = 81;
+    public const int AV_PIX_FMT_YUVA422P = 78;
+    public const int AV_PIX_FMT_YUVA422P10LE = 89;
+    public const int AV_PIX_FMT_YUVA422P12LE = 185;
+    public const int AV_PIX_FMT_YUVA422P16LE = 95;
+    public const int AV_PIX_FMT_YUVA422P9LE = 83;
+    public const int AV_PIX_FMT_YUVA444P = 79;
+    public const int AV_PIX_FMT_YUVA444P10LE = 91;
+    public const int AV_PIX_FMT_YUVA444P12LE = 187;
+    public const int AV_PIX_FMT_YUVA444P16LE = 97;
+    public const int AV_PIX_FMT_YUVA444P9LE = 85;
+    public const int AV_PIX_FMT_YUVJ411P = 138;
+    public const int AV_PIX_FMT_YUVJ420P = 12;
+    public const int AV_PIX_FMT_YUVJ422P = 13;
+    public const int AV_PIX_FMT_YUVJ440P = 32;
+    public const int AV_PIX_FMT_YUVJ444P = 14;
+    public const int EINVAL = 22;
+    public const int FF_CODEC_CB_TYPE_RECEIVE_FRAME = 2;
+    public const int HAD_COC = 1;
+    public const int HAD_QCC = 2;
+    public const int HTJ2K_HTDECLARED = 1;
+    public const int HTJ2K_HTONLY = 0;
+    public const int HTJ2K_MIXED = 3;
+    public const int HT_MIXED = 128;
+    public const int HT_PLHD_OFF = 0;
+    public const int HT_PLHD_ON = 1;
+    public const int JP2_CODESTREAM = 1785737827;
+    public const int JP2_HEADER = 1785737832;
+    public const int JP2_SIG_TYPE = 1783636000;
+    public const int JP2_SIG_VALUE = 218793738;
+    public const int JPEG2000_CAP = 65360;
+    public const int JPEG2000_COC = 65363;
+    public const int JPEG2000_COD = 65362;
+    public const int JPEG2000_COM = 65380;
+    public const int JPEG2000_CPF = 65369;
+    public const int JPEG2000_CRG = 65379;
+    public const int JPEG2000_EOC = 65497;
+    public const int JPEG2000_EPH = 65426;
+    public const int JPEG2000_PLM = 65367;
+    public const int JPEG2000_PLT = 65368;
+    public const int JPEG2000_POC = 65375;
+    public const int JPEG2000_PPM = 65376;
+    public const int JPEG2000_PPT = 65377;
+    public const int JPEG2000_QCC = 65373;
+    public const int JPEG2000_QCD = 65372;
+    public const int JPEG2000_RGN = 65374;
+    public const int JPEG2000_SIZ = 65361;
+    public const int JPEG2000_SOC = 65359;
+    public const int JPEG2000_SOD = 65427;
+    public const int JPEG2000_SOT = 65424;
+    public const int JPEG2000_TLM = 65365;
+    public const int SEEK_SET = 0;
+    public delegate void Fn23(PU8 a0, PU8 a1, PU8 a2, int a3);
+    private StateVars ff_jpeg2000_decode_htj2k_mag_sgn = new StateVars();
+    private StateVars ff_jpeg2000_decode_htj2k_mel = new StateVars();
+    private StateVars ff_jpeg2000_decode_htj2k_vlc = new StateVars();
+    private StateVars ff_jpeg2000_decode_htj2k_sig_prop = new StateVars();
+    private MelDecoderState ff_jpeg2000_decode_htj2k_mel_state = new MelDecoderState();
+    private PU8 jpeg2000_decode_ht_cleanup_segment_sig_pat = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_res_off = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_emb_pat_k = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_emb_pat_1 = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_gamma = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_E_n = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_E_ne = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_E_nw = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_E_nf = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_max_e = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_u_pfx = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_u_sfx = PU8.New(2);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_u_ext = PU8.New(2);
+    private PS32 jpeg2000_decode_ht_cleanup_segment_u = PS32.New(2);
+    private PS32 jpeg2000_decode_ht_cleanup_segment_U = PS32.New(2);
+    private PS32 jpeg2000_decode_ht_cleanup_segment_m_n = PS32.New(2);
+    private PS32 jpeg2000_decode_ht_cleanup_segment_known_1 = PS32.New(2);
+    private PS32 jpeg2000_decode_ht_cleanup_segment_m = PS32.New(8);
+    private PS32 jpeg2000_decode_ht_cleanup_segment_v = PS32.New(8);
+    private PU8 jpeg2000_decode_ht_cleanup_segment_kappa = PU8.New(2);
+    private StateVars jpeg2000_decode_sigprop_segment_sp_dec = new StateVars();
+    private StateVars jpeg2000_decode_magref_segment_mag_ref = new StateVars();
+    private SPtr<Jpeg2000TgtNode> tag_tree_decode_stack = SPtr<Jpeg2000TgtNode>.NewRefs(30);
+    private PU16 get_cap_Ccap_i = PU16.New(32);
+    private Jpeg2000CodingStyle get_cod_tmp = new Jpeg2000CodingStyle();
+    private Jpeg2000QuantStyle get_qcd_tmp = new Jpeg2000QuantStyle();
+    private Jpeg2000POC get_poc_tmp = new Jpeg2000POC();
+    private PS32 jp2_find_codestream_colour_depth = PS32.New(3);
+
     public int ff_jpeg2000_decode_htj2k(Jpeg2000DecoderContext s, Jpeg2000CodingStyle codsty, Jpeg2000T1Context t1, Jpeg2000Cblk cblk, int width, int height, int M_b, byte roi_shift)
     {
         byte p0 = 0;
@@ -893,6 +1027,13 @@ internal partial class Jpeg2000
         public PS32 coord = PS32.New(4);
         public void CopyFrom(Jpeg2000Tile o) { comp = o.comp; properties.CopyFrom(o.properties); codsty.CopyFrom(o.codsty); qntsty.CopyFrom(o.qntsty); poc.CopyFrom(o.poc); tile_part.CopyFrom(o.tile_part); has_ppt = o.has_ppt; packed_headers = o.packed_headers; packed_headers_size = o.packed_headers_size; packed_headers_stream.CopyFrom(o.packed_headers_stream); tp_idx = o.tp_idx; coord.CopyFrom(o.coord); }
         public void Clear() { comp = default; properties.Clear(4); codsty.Clear(4); qntsty.Clear(4); poc.Clear(); tile_part.Clear(32); has_ppt = 0; packed_headers = default; packed_headers_size = 0; packed_headers_stream.Clear(); tp_idx = 0; coord.Clear(4); }
+    }
+
+    public sealed class Jpeg2000DSPContext : ICStruct<Jpeg2000DSPContext>
+    {
+        public SPtr<Fn23> mct_decode = SPtr<Fn23>.New(3);
+        public void CopyFrom(Jpeg2000DSPContext o) { mct_decode.CopyFrom(o.mct_decode); }
+        public void Clear() { mct_decode.Clear(3); }
     }
 
     public int jpeg2000_bitbuf_refill_backwards(StateVars buffer, PU8 array)

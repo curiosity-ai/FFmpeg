@@ -18,7 +18,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
     }
 
     private readonly HuffTable[] _tables = [new(), new(), new(), new()];
-    private readonly int[][] _pairs = [new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits]];
+    private readonly int[][] _joint = [new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits], new int[1 << HuffTable.Bits]];
     private readonly byte[] _len = new byte[1 << 14];
     private readonly Work?[] _work = new Work?[Math.Max(1, o.Threads)];
     private readonly SliceThreads _threads = new(o.Threads);
@@ -146,7 +146,8 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
             if (j != max) continue;
             j = 0;
             _tables[plane].BuildTree(_len.AsSpan(0, max), false);
-            HuffTable.BuildPairs(_pairs[plane], _tables[plane], _tables[plane], _bps == 8 ? 8 : 14);
+            if (_bps == 8) _tables[plane].BuildMultiple(_joint[plane]);
+            else HuffTable.BuildPairs(_joint[plane], _tables[plane], _tables[plane], 14);
             if (++plane == _planes) return;
         }
         throw FFmpegException.InvalidData("Huffman tables too short");
@@ -192,7 +193,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
         for (int y = 0; y < h; y++)
         {
             ReadOnlySpan<byte> diff = raw ? data.Slice(y * w, w) : temp;
-            if (!raw) HuffTable.ReadRowStrict(ref br, _pairs[p], _tables[p], temp);
+            if (!raw) HuffTable.ReadRowStrict(ref br, _joint[p], _tables[p], temp);
             var dst = _frame.Row(plane, y0 + y, w);
             byte left = 0, leftTop = 0;
             if (pred is < PredLeft or > PredMedian)
@@ -224,7 +225,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
         {
             if (raw)
                 foreach (ref ushort v in diff) v = (ushort)br.Read(_bps);
-            else HuffTable.ReadRowStrict(ref br, _pairs[p], _tables[p], diff);
+            else HuffTable.ReadRowStrict(ref br, _joint[p], _tables[p], diff);
             var row = _frame.Row(plane, y0 + y, 2 * w);
             if (pred is < PredLeft or > PredMedian)
             {

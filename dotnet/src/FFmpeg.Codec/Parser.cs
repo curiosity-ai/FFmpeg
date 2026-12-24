@@ -1,4 +1,5 @@
 // Simplified libavcodec/parser.{c,h} (LGPL-2.1-or-later).
+using System.Buffers;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec;
@@ -20,6 +21,8 @@ public abstract class Parser
     public virtual void Configure(CodecParameters par) { }
     /// <summary>Drops buffered data after a seek.</summary>
     public virtual void Reset() { }
+    /// <summary>The parser is not used any more: gives large buffers back to the pool.</summary>
+    public virtual void Close() { }
     /// <summary>ff_fetch_timestamp(offset, remove, fuzzy); set by the owner. Parse may call it with an offset relative to its input.</summary>
     public Action<int, bool, bool>? FetchTimestamp { get; set; }
     /// <summary>The parser reads (and may set) the timestamps below, which then change with every call, not with every frame.</summary>
@@ -62,10 +65,10 @@ public abstract class Parser
 /// <summary>The input packet at the current offset: cur_frame_offset, cur_frame_end, cur_frame_pts/dts/pos and cur_offset.</summary>
 public readonly record struct InputStamp(long Begin, long End, long Pts, long Dts, long Pos, long Current);
 
-/// <summary>ff_combine_frame: accumulates input until a parser reports a frame end. Reusable pooled-style growth buffer.</summary>
+/// <summary>ff_combine_frame: accumulates input until a parser reports a frame end, in a buffer from the shared pool.</summary>
 public sealed class FrameCombiner
 {
-    private byte[] _buf = new byte[4096];
+    private byte[] _buf = [];
     private int _length;    // valid bytes
     private int _returned;  // bytes at the front already handed out
 
@@ -100,6 +103,14 @@ public sealed class FrameCombiner
 
     public void Reset() => _length = _returned = 0;
 
+    /// <summary>Gives the buffer back; the last returned frame must not be used any more.</summary>
+    public void Release()
+    {
+        Reset();
+        if (_buf.Length > 0) ArrayPool<byte>.Shared.Return(_buf);
+        _buf = [];
+    }
+
     private void Compact()
     {
         if (_returned == 0) return;
@@ -110,7 +121,13 @@ public sealed class FrameCombiner
 
     private void Append(ReadOnlySpan<byte> d)
     {
-        if (_length + d.Length > _buf.Length) Array.Resize(ref _buf, Math.Max(_buf.Length * 2, _length + d.Length));
+        if (_length + d.Length > _buf.Length)
+        {
+            byte[] larger = ArrayPool<byte>.Shared.Rent(Math.Max(Math.Max(_buf.Length * 2, 4096), _length + d.Length)), old = _buf;
+            old.AsSpan(0, _length).CopyTo(larger);
+            _buf = larger;
+            if (old.Length > 0) ArrayPool<byte>.Shared.Return(old);
+        }
         d.CopyTo(_buf.AsSpan(_length));
         _length += d.Length;
     }

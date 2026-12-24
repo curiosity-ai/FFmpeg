@@ -155,6 +155,7 @@ internal sealed partial class MjpegDecoder : Decoder
             if (_gotPicture && (rgb != _rgb || rct != _pegasusRct)) Log.Warn("Mismatching LJIF tag");
             else (_rgb, _pegasusRct) = (rgb, rct);
         }
+        else if (Is(d, "mrfx"u8) && d.Length > 4) _lsTransform = d[4];
         else if (code == 0xE1 && Is(d, "Exif"u8) && d.Length > 6)
         {
             if (_exif is not null) Log.Warn("multiple EXIF");
@@ -433,7 +434,6 @@ internal sealed partial class MjpegDecoder : Decoder
     {
         if (pkt.Size == 0) return;
         _packet = Prepare(pkt);
-        _source = new(pkt.Storage.Array, pkt.Storage.Offset, pkt.Size);
         _adobeTransform = -1;
         _exif = null;
         if (_icc.Length != 0) (_icc, _iccRead) = ([], 0);
@@ -458,8 +458,7 @@ internal sealed partial class MjpegDecoder : Decoder
     /// <summary>ff_mjpeg_decode_frame_from_buf up to the_end; true when a picture is complete.</summary>
     private bool DecodePacket()
     {
-        _pos = _forcePal8 = 0;
-        if (_jlsContext is not null) _jlsContext.total_ls_decoded_height = 0;
+        _pos = _forcePal8 = _lsDecodedLines = 0;
         while (_pos < _packet.Length)
         {
             int code = FindMarker(_packet.Span, ref _pos);

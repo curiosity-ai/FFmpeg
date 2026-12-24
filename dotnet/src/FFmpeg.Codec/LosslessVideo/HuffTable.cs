@@ -1,4 +1,5 @@
 // Huffman decoding for the lossless video codecs: replaces the VLC and joint tables of libavcodec/huffyuvdec.c, utvideodec.c and magicyuv.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Util;
@@ -170,6 +171,57 @@ internal sealed class HuffTable
         }
     }
 
+    /// <summary>One to three symbols of 8 bits, their number &lt;&lt; 24 and the length of their codes &lt;&lt; 28; 0 for longer codes.</summary>
+    public void BuildMultiple(int[] multiple)
+    {
+        ReadOnlySpan<int> single = Single;
+        for (int i = 0; i < multiple.Length; i++)
+        {
+            int entry = 0, length = 0, count = 0;
+            for (; count < 3; count++)
+            {
+                int e = single[i << length & (1 << Bits) - 1], more = (byte)e;
+                if (more == 0 || length + more > Bits) break;
+                entry |= e >> 8 << 8 * count;
+                length += more;
+            }
+            multiple[i] = entry | count << 24 | length << 28;
+        }
+    }
+
+    /// <summary>The same as <see cref="ReadRow(ref BitReader, int[], HuffTable, Span{byte})"/> with a table of <see cref="BuildMultiple"/>.</summary>
+    public static void ReadRowMultiple(ref BitReader reader, int[] multiple, HuffTable t, Span<byte> dst)
+    {
+        var br = reader;
+        ReadOnlySpan<int> table = multiple.AsSpan(0, 1 << Bits);
+        int n = 0;
+        if (br.BitsLeft / t._maxLen > dst.Length)
+        {   // The data cannot end here
+            while (n <= dst.Length - 16)
+            {
+                ulong bits = br.PeekCache();
+                int used = 0;
+                for (int i = 0; i < 4; i++)
+                {
+                    uint e = (uint)table[(int)(bits >> 64 - Bits)];
+                    if (e == 0) break;
+                    BinaryPrimitives.WriteUInt32LittleEndian(dst[n..], e);
+                    n += (int)(e >> 24) & 15;
+                    int length = (int)(e >> 28);
+                    bits <<= length;
+                    used += length;
+                }
+                br.SkipUnchecked(used);
+                if (used == 0) dst[n++] = (byte)t.Read(ref br);
+            }
+            for (; n < dst.Length; n++) dst[n] = (byte)t.Read(ref br);
+        }
+        for (; n < dst.Length - 1; n += 2)
+            (dst[n], dst[n + 1]) = br.BitsLeft > 0 ? ((byte)t.Read(ref br), (byte)t.Read(ref br)) : ((byte)0, (byte)0);
+        if (n < dst.Length) dst[n] = br.BitsLeft > 0 ? (byte)t.Read(ref br) : (byte)0;
+        reader = br;
+    }
+
     /// <summary>One plane row of bytes: pairs from the joint table, zeros once the data is used up.</summary>
     public static void ReadRow(ref BitReader reader, int[] pairs, HuffTable t, Span<byte> dst)
     {
@@ -226,12 +278,12 @@ internal sealed class HuffTable
         reader = br;
     }
 
-    /// <summary>ReadRow for decoders that reject rows with invalid codes.</summary>
-    public static void ReadRowStrict(ref BitReader br, int[] pairs, HuffTable t, Span<byte> dst)
+    /// <summary>For decoders that reject rows with invalid codes; with a table of <see cref="BuildMultiple"/>.</summary>
+    public static void ReadRowStrict(ref BitReader br, int[] multiple, HuffTable t, Span<byte> dst)
     {
         if (t.Complete)
         {
-            ReadRow(ref br, pairs, t, dst);
+            ReadRowMultiple(ref br, multiple, t, dst);
             return;
         }
         for (int i = 0; i < dst.Length; i++)
