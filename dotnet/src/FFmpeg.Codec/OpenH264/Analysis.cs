@@ -235,7 +235,7 @@ internal sealed class Analysis(Settings settings)
                     rate.GomSad[i] = (int)sum;
                     total += sum;
                 }
-                rate.FrameComplexity = (int)total;
+                rate.FrameComplexity = total;
                 break;
         }
     }
