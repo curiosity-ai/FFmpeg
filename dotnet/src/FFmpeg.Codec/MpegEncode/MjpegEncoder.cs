@@ -32,7 +32,8 @@ internal sealed class MjpegEncoder : MpvEnc
     private readonly JpegEncTable[] _tables = JpegEncTable.Defaults();
     private readonly byte[] _acLength = new byte[64 * 128], _chromaAcLength = new byte[64 * 128];
     private readonly bool _forceDuplicated;
-    private bool _optimal;
+    private readonly int _xmpGainMap = -1;
+    private bool _optimal, _xmpWarned;
 
     // symbols of the picture for optimal tables: bits 0-15 = extra bits, 16-23 = code (run << 4 | size), 24-25 = table
     private uint[] _symbols = [];
@@ -46,6 +47,7 @@ internal sealed class MjpegEncoder : MpvEnc
         if (Id != CodecId.Mjpeg) return;
         _optimal = Reader.Int("huffman", 1, 0, 1, ("default", 0), ("optimal", 1)) == 1;
         _forceDuplicated = Reader.Bool("force_duplicated_matrix");
+        _xmpGainMap = Reader.Int("xmp_gain_map", -1, -1, 1, ("auto", -1), ("false", 0), ("true", 1));
         IntraDcPrecision = Reader.Int("intra_dc_precision", 0, 0, 3);
     }
 
@@ -142,8 +144,21 @@ internal sealed class MjpegEncoder : MpvEnc
         Span<byte> luma = stackalloc byte[64], chroma = stackalloc byte[64];
         for (int i = 0; i < 64; i++) (luma[i], chroma[i]) = ((byte)IntraMatrix[IntraScan.Perm[i]], (byte)ChromaIntraMatrix[IntraScan.Perm[i]]);
         byte[]? icc = Id == CodecId.Mjpeg ? JpegEnc.Icc(s.New.SideData) : null;
-        s.EnsureSpace(4096 + (icc == null ? 0 : icc.Length + 18 * (icc.Length / 65519 + 1)));
-        JpegEnc.PictureHeader(ref s.Pb, Par, new() { Tables = _tables, Luma = luma, Chroma = chroma, Icc = icc, Slices = _slices.Length > 1, ForceDuplicatedMatrix = _forceDuplicated });
+        byte[]? gain = null, xmp = null;
+        if (Id == CodecId.Mjpeg && s.New.SideData?.Find(static x => x.Type == GainMapParams.FrameSideDataType) is { } side && GainMapParams.FromSideData(side.Data) is { } map)
+        {
+            if (!map.IsValid()) throw Invalid("invalid gain map parameters");
+            gain = map.ToIso();
+            if (_xmpGainMap != 0 && map.FitsXmp) xmp = System.Text.Encoding.UTF8.GetBytes(map.ToXmp(static v => CFormat.G(v)));
+            else if (_xmpGainMap > 0) throw new FFmpegException(ErrorCode.OperationNotSupported, "Gain map metadata is incompatible with Ultra HDR XMP");
+            else if (_xmpGainMap < 0 && !_xmpWarned)
+            {
+                Log.Warn("Gain map metadata is incompatible with Ultra HDR XMP");
+                _xmpWarned = true;
+            }
+        }
+        s.EnsureSpace(4096 + (gain?.Length ?? 0) + (xmp?.Length ?? 0) + (icc == null ? 0 : icc.Length + 18 * (icc.Length / 65519 + 1)));
+        JpegEnc.PictureHeader(ref s.Pb, Par, new() { Tables = _tables, Luma = luma, Chroma = chroma, Icc = icc, GainMap = gain, GainMapXmp = xmp, Slices = _slices.Length > 1, ForceDuplicatedMatrix = _forceDuplicated });
         s.EscPos = s.Pb.Bytes;
         for (int i = 1; i < _slices.Length; i++) _slices[i].EscPos = 0;
     }

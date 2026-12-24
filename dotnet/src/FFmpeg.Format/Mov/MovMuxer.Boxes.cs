@@ -100,7 +100,7 @@ internal sealed partial class MovMuxer
                 int d = ClusterDuration(t, i), first = i;
                 while (++i < t.Entry && ClusterDuration(t, i) == d) { }
                 pb.WriteU32BE((uint)(i - first));
-                pb.WriteU32BE((uint)d);
+                pb.WriteU32BE((uint)(t.Iamf is not null && t.Par.CodecId == CodecId.Opus ? MathUtil.Rescale(d, 48000, t.Par.SampleRate) : d));
                 n++;
             }
         EndCounted(pb, pos, n);
@@ -474,7 +474,7 @@ internal sealed partial class MovMuxer
     {
         long duration = MathUtil.RescaleRnd(PtsDuration(t), _movieTimescale, t.Timescale, Rounding.Up);
         if (_mode == Mode.Avif) duration = _loop == 0 ? long.MaxValue : duration * _loop;
-        int group = st is null ? 0 : _perStreamGrouping ? st.Index : _mode != Mode.Mp4 || Streams.Count > 1 ? (int)st.Par.CodecType : 0;
+        int group = st is null ? 0 : _perStreamGrouping ? st.Index : _mode != Mode.Mp4 || _streamTrackCount > 1 ? (int)st.Par.CodecType : 0;
         uint flags = (_mode == Mode.Avif && t != _tracks[0] ? 0u : 6) | (_mode == Mode.Mov ? 8u : 0) | (t.Enabled ? 1u : 0);
         int v = BoxVersion(t, duration);
         pb.WriteU32BE(v == 1 ? 104u : 92);
@@ -556,6 +556,7 @@ internal sealed partial class MovMuxer
         else if (!avif)
         {
             ct = -Math.Min(dts, 0);
+            if (t.Iamf is not null && t.Par.CodecId == CodecId.Opus) ct = MathUtil.Rescale(ct, 48000, t.Par.SampleRate);
             duration += delay;
         }
         if (Has(MovFlags.Fragment) && !(Has(MovFlags.HybridFragmented) && _moovWritten)) duration = 0;
@@ -660,7 +661,7 @@ internal sealed partial class MovMuxer
         {
             var t = _tracks[i];
             if (t.Entry <= 0 && !Has(MovFlags.Fragment)) continue;
-            if (streamIds) t.TrackId = i >= Streams.Count ? ++next : t.St!.Id;
+            if (streamIds) t.TrackId = i >= _streamTrackCount ? ++next : t.St!.Id;
             else next = t.TrackId = Math.Max(t.St?.Index ?? i, next) + 1;
         }
         _trackIdsOk = true;
@@ -688,7 +689,7 @@ internal sealed partial class MovMuxer
             if (t.Entry != 0) BuildChunks(t);
         }
         if (_chapterTrack != 0)
-            for (int i = 0; i < Streams.Count; i++) AddReference(_tracks[i], Fcc("chap"), _tracks[_chapterTrack].TrackId);
+            for (int i = 0; i < _streamTrackCount; i++) AddReference(_tracks[i], Fcc("chap"), _tracks[_chapterTrack].TrackId);
         foreach (var t in _tracks)
         {
             if (t.Tag == Fcc("lvc1") && t.Sources.Count != 0)
@@ -708,7 +709,7 @@ internal sealed partial class MovMuxer
         WriteMvhd(pb);
         if (_mode is not (Mode.Mov or Mode.Avif) && Options.GetInt("skip_iods", 1) == 0) WriteIods(pb);
         for (int i = 0; i < _tracks.Count; i++)
-            if (_tracks[i].Entry > 0 || Has(MovFlags.Fragment)) WriteTrak(pb, _tracks[i], i < Streams.Count ? _tracks[i].St : null);
+            if (_tracks[i].Entry > 0 || Has(MovFlags.Fragment)) WriteTrak(pb, _tracks[i], i < _streamTrackCount ? _tracks[i].St : null);
         if (Has(MovFlags.Fragment) && !(Has(MovFlags.HybridFragmented) && _moovWritten))
         {
             pb.WriteU32BE((uint)(8 + 32 * _tracks.Count));
@@ -858,6 +859,7 @@ internal sealed partial class MovMuxer
                 if (fragment && !negative) pb.WriteTag("iso6");
                 if (av1) pb.WriteTag("av01");
                 if (dolby) pb.WriteTag("dby1");
+                if (StreamGroups.Exists(static g => g.Type is StreamGroupType.IamfAudioElement or StreamGroupType.IamfMixPresentation)) pb.WriteTag("iamf");
             }
             else
             {

@@ -27,7 +27,7 @@ public sealed class WrappedFrameEncoder : Encoder
         p.Alloc(424).Clear();
         (p.WrappedFrame ??= new()).Ref(f);
         (p.Pts, p.Dts, p.Duration) = (f.Pts, f.Pts, f.Duration);
-        p.Flags |= PacketFlags.Key;
+        p.Flags |= PacketFlags.Key | PacketFlags.Trusted;
         Output(p);
     }
 }

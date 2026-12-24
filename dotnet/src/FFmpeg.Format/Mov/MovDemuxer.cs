@@ -117,6 +117,7 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.ispe: ReadIspe(pb); break;
             case A.irot: ReadIrot(pb); break;
             case A.imir: ReadImir(pb); break;
+            case A.auxC: ReadAuxC(pb, a); break;
             case A.frma: ReadFrma(pb); break;
             case A.senc: ReadSenc(pb); break;
             case A.saiz: ReadSaiz(pb); break;
@@ -178,6 +179,7 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.pcmC: ReadPcmc(pb, a); break;
             case A.amve: ReadAmve(pb, a); break;
             case A.lhvC: ReadLhvc(pb, a); break;
+            case A.iacb: ReadIacb(pb, a); break;
             case A.srat: ReadSrat(pb, a); break;
             default: return false;
         }
@@ -320,7 +322,7 @@ internal sealed partial class MovDemuxer : Demuxer
             var sc = Track(st);
             var par = st.Par;
             FixTimeScale(sc);
-            if (sc.Stsd is { Length: > 0 })
+            if (sc.Stsd is { Length: > 0 } && sc.Iamf is null)
             {   // the decoder starts with the extradata of the first sample
                 var desc = (st.PacketIndex.Count > 0 ? SampleDesc(sc, sc.Current.Index) : null) ?? sc.Stsd[0];
                 sc.LastStsd = desc;
@@ -373,6 +375,7 @@ internal sealed partial class MovDemuxer : Demuxer
             if (sc.ContentLight is { } cl) SetCoded(st.Par, PacketSideDataType.ContentLightLevel, cl);
             if (sc.Ambient is { } am) SetCoded(st.Par, PacketSideDataType.AmbientViewingEnvironment, am);
         }
+        FixStreamIds();
         foreach (var f in _frags) if (f.MoofOffset <= _moofOffset) f.HeadersRead = true;
     }
 

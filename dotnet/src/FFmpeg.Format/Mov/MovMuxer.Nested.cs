@@ -16,13 +16,13 @@ internal sealed partial class MovMuxer
     /// <summary>The end of the initial moov.</summary>
     internal long MoovEnd { get; private set; }
 
-    internal long SamplesOf(int stream) => _tracks[stream].SampleCount;
+    internal long SamplesOf(int stream) => _streamTracks[stream].SampleCount;
 
     /// <summary>ff_mov_set_audio_fragment_bounds.</summary>
     internal FragmentBounds TrackAudioBounds(int stream)
     {
         var b = new FragmentBounds();
-        if (Has(MovFlags.FragCustom) && _tracks[stream].Par.CodecType == MediaType.Audio) _tracks[stream].Bounds = b;
+        if (Has(MovFlags.FragCustom) && _streamTracks[stream].Par.CodecType == MediaType.Audio) _streamTracks[stream].Bounds = b;
         return b;
     }
 
@@ -62,7 +62,7 @@ internal sealed partial class MovMuxer
     {
         const long none = FFConst.NoPts;
         if (!Has(MovFlags.Fragment) || p.Dts == none) return;
-        var t = _tracks[stream];
+        var t = _streamTracks[stream];
         var st = Streams[stream];
         if (t.StartDts == none || t.Entry == 0 && !wantCut) return;
         long dts, pts;

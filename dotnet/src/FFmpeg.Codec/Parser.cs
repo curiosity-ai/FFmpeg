@@ -44,6 +44,8 @@ public abstract class Parser
     public long OverrideDts { get; set; } = FFConst.NoPts;
     /// <summary>Samples for audio, 0 if unknown.</summary>
     public int Duration { get; protected set; }
+    /// <summary>avpriv_parser_full_picture: 1 when the last picture is whole after decoding from the first one given to the parser, 0 when it is not, -1 if unknown.</summary>
+    public virtual int FullPicture => -1;
     /// <summary>AVCodecParserContext.repeat_pict: the frame lasts 1 + RepeatPict fields (0 when the parser does not know about fields).</summary>
     public int RepeatPict { get; protected set; }
     /// <summary>Filled as far as the parser can determine (size, rate, profile, ...); null until known.</summary>

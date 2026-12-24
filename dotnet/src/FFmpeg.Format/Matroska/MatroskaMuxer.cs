@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using FFmpeg.Codec;
+using FFmpeg.Codec.HdrMetadata;
 using FFmpeg.Codec.Pcm;
 using FFmpeg.Format.Mov;
 using FFmpeg.Format.Mux;
@@ -512,6 +513,9 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         return total;
     }
 
+    /// <summary>ITU-T T.35 messages with dynamic HDR metadata.</summary>
+    private byte[]? _t35, _app5;
+
     private void AddBlockMore(Track t, ReadOnlyMemory<byte> data, ulong id)
     {
         _tree.Open(MkvId.Blockmore);
@@ -540,6 +544,16 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
                 _tree.SInt(MkvId.Discardpadding, MathUtil.RescaleQ(end, new(1, par.SampleRate), s_ns));
             _tree.Open(MkvId.Blockadditions);
             if (pkt.GetSideData(PacketSideDataType.MatroskaBlockadditional) is { Length: >= 8 } more && BinaryPrimitives.ReadUInt64BigEndian(more) == 1) AddBlockMore(t, more.AsMemory(8), 1);
+            if (par.CodecType == MediaType.Video && pkt.GetSideData(PacketSideDataType.DynamicHdr10Plus) is { } plus)
+            {
+                _t35 ??= [0xB5, 0, 0x3C, 0, 1, 4, .. new byte[HdrPlus.MaxPayload]];
+                AddBlockMore(t, _t35.AsMemory(0, 6 + HdrPlus.Write(plus, _t35.AsSpan(6))), 4);
+            }
+            if (par.CodecType == MediaType.Video && pkt.GetSideData(PacketSideDataType.DynamicHdrSmpte2094App5) is { } app5)
+            {
+                _app5 ??= [0xB5, 0, 0x90, 0, 1, .. new byte[HdrApp5.Size]];
+                AddBlockMore(t, _app5.AsMemory(0, 5 + HdrApp5.Write(app5, _app5.AsSpan(5))), 4);
+            }
             if (par.CodecType == MediaType.Video && pkt.GetSideData(PacketSideDataType.Lcevc) is { } lcevc) AddBlockMore(t, (byte[])[0xB4, 0, 0x50, 0, .. lcevc], 4);
             _tree.CloseOrDiscard();
         }

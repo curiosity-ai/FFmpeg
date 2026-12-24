@@ -352,6 +352,12 @@ internal sealed partial class MovDemuxer
 
     private bool ReadNext(Packet pkt)
     {
+        if (_iamfPackets.TryDequeue(out var ready))
+        {
+            pkt.MoveFrom(ready);
+            _iamfFree.Push(ready);
+            return true;
+        }
         while (true)
         {
             if (!IO.CanSeek && IO.Position == 0 && !RestartFragments()) return false;
@@ -363,6 +369,11 @@ internal sealed partial class MovDemuxer
             }
             var sc = Track(st);
             if (UpdateEditTimeline(st, sc)) continue;
+            if (sc.Iamf is not null && sc.Elst is not null && _nextRootAtom != 0 && IO.CanSeek && sc.EditReadEnd > MediaEnd(sc))
+            {
+                if (SwitchRoot(_nextRootAtom, -1) < 0) return false;
+                continue;
+            }
             if (ReadSample(st, sc, pkt)) return true;
             pkt.Unref();
         }
@@ -403,7 +414,7 @@ internal sealed partial class MovDemuxer
             e.Pos = Math.Min(e.Pos, _nextRootAtom);
             e.Size = (int)Math.Min(e.Size, _nextRootAtom - e.Pos);
         }
-        if (st.Discard) return false;
+        if (st.Discard && sc.Iamf is null) return false;
 
         // a shared audio packet may need decoder preroll again
         bool preroll = edit > 0 && sc.Ranges[edit - 1].BufferPreroll && current.Index < sc.Ranges[edit - 1].End, have = false;
@@ -430,6 +441,11 @@ internal sealed partial class MovDemuxer
             if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
             {
                 if (!ReadEia608(IO, pkt, e.Size)) throw FFmpegException.InvalidData("invalid c608 sample");
+            }
+            else if (sc.Iamf is not null)
+            {
+                FinalizePacket(st, sc, e, current.Index, trim, pkt);
+                return ReadIamfSample(sc, pkt, e.Size);
             }
             else if (sc.Extents is { } extents) ReadExtents(extents, pkt, e.Size);
             else

@@ -296,6 +296,7 @@ internal sealed partial class MovDemuxer
         BuildIndex(st, sc);
         sc.StblIndexEntries = st.PacketIndex.Count;
         UpdateSampleDurations(st, sc);
+        if (sc.Iamf is not null) UpdateIamfStreams(st, sc);
         sc.Readable = true;
 
         var par = st.Par;

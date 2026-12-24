@@ -9,12 +9,12 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/vc1rv round 2): 1442 identical, 214 with
-known gaps only (features or decoders that are not ported), 10 different:
-- wmav2 loses about half of the frames: mss1/screen_codec.wmv, wav/FLCL_Ending_My-short.wav
-- speex in AVI (vp5/potter512-400-partial.avi): decoder does not open; SACD demuxer missing (1 sample)
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/oldvideo round 2): 1624 identical, 37 with
+known gaps only (28 of them need an AV1 decoder, which C lacks in this build too), 5 different:
+- wmav2 loses about half of the frames: mss1/screen_codec.wmv, wav/FLCL_Ending_My-short.wav. Fixed on port/audiodec
+- speex in AVI (vp5/potter512-400-partial.avi): decoder does not open. Fixed on port/audiodec
+- SACD demuxer missing (1 sample)
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
-- vmd/12.vmd; bink/RISE.BIK, 4xm/version2.4xm, dxa/meetsquid.dxa and ea-wve/networkBackbone (C reported to vary between its own runs there)
 
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim numbers from a busy machine: VVC 1.28x (1.24x without AVX-512), HEVC about 1.2x,
@@ -145,14 +145,21 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
 - [x] Containers: ASF, WTV, RealMedia, MXF, GXF, NUT, NSV, HLS, DASH, Smooth Streaming, HDS, segment, tee, fifo, concat, spdif, SWF, AVIF/HEIF, CENC and
   about 100 small ones, mostly translated from the C source by `tools/c2cs`
   - Ported but never compared (no sample): ivr, mvr, msnwctcp, a64, uncodedframecrc, nist, pvf, sds, sdx, dhav, ifv, ser, vpk; HLS live reload
-  - Missing: IAMF, -stream_group (HEIF tile grids), LCEVC track merging, cbcs/AV1/VP9 encryption in MP4, HLS SAMPLE-AES
-  - Smooth Streaming with -b:a 0 writes another bitrate; HLS and DASH muxers do not pool their buffers (33-35 MB)
+  - Bitstream filters: 58 of 58. IAMF, -stream_group, HEIF/AVIF grids, LCEVC merging, cbcs/AV1/VP9 encryption, HLS SAMPLE-AES, HDR10+/Dolby Vision side
+    data, MPEG-4 studio profile done
+  - Over the limit on a tiny input: raw VVC with -c copy 3.23x (13 ms against 4). Bitstream filters allocate per packet. In work
+  - extract_extradata passes length-prefixed packets through, C rejects them; missing: AVI GAB2 subtitles and DV type 1, Annex B VVC in FLV
+  - Smooth Streaming with -b:a 0 equals C -cpuflags 0
 - [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
-  - Ported but never compared (no sample): about 60 codecs (agm, arbc, argo, bintext, cdtoons, clearvideo, cpia, cri, gdv, gem, hnm4, imm4/5, m101,
-    mobiclip, msa1, mscc, msp2, mv30, mvdv, mvha, mwsc, prosumer, rasc, rtv1, scpr, sga, sheervideo, vmix, wcmv, xl, ylc ...) and about 60 demuxers
-  - zlib, flashsv, flashsv2 and pdv encoders: other compressed bytes than C (.NET's deflate), identical pictures
-  - Garbage per frame: truemotion2, dxtory, hap 315-366 KB, idcin 216 KB, aic 112 KB. In work
-  - Close to the speed limit: v210 720p 1.99 (one frame), roq 1.96, truemotion1 1.91, escape124 1.90 (short references). In work
+  - All image formats and small video encoders too. Checked with generated streams (SyntheticTests) where no sample exists
+  - Ported but never compared: video agm cdtoons clearvideo cpia cri gdv hnm4 imm5 mobiclip msa1 mvdv prosumer scpr sga xl prores_raw photocd rw2
+    simbiosis_imx pgx xpm; adpcm agm circus ima_{acorn,escape,hvqm2,hvqm4,magix,moflex,pda} n64 psxc zork; cbd2 and gremlin dpcm; fastaudio,
+    interplay_acm, misc4; about 35 demuxers. In work
+  - Other compressed bytes than C (.NET's deflate), identical pictures: png, apng, zlib, flashsv, flashsv2, pdv, zmbv, exr zip, tiff deflate
+  - C differs from itself: VC-2 above 8 bit with slices not a multiple of 4 wide (SSE4 against scalar, port = scalar); vmix (port = SIMD);
+    RISE.BIK, networkBackbone, 4xm/version2, meetsquid vary between runs
+  - Close to the speed limit: dirac main profile 1.99-2.01, roq 1.95, lscr 1.86-1.93, escape124 1.89. In work
+  - Garbage per frame: jpeg2000/r3d 1-2 MB, imm6 52 KB, escape124 16 KB, 4xm 7.5 KB, indeo3 4.9 KB. In work
 - [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
   HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
   - Damaged streams can differ between 1 and N threads, as in C

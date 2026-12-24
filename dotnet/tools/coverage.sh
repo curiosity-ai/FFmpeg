@@ -1,12 +1,14 @@
 #!/bin/bash
 # Which components of the reference build exist in the port, by name.
-# usage: coverage.sh [-m] [decoders|encoders|demuxers|muxers|filters]...     -m lists the missing names
+# usage: coverage.sh [-m] [decoders|encoders|demuxers|muxers|filters|bsfs]...     -m lists the missing names
 here="$(cd "$(dirname "$0")" && pwd)"; . "$here/env.sh"
 m=; [ "${1:-}" = -m ] && { m=1; shift; }
-[ $# -gt 0 ] || set -- decoders encoders demuxers muxers filters
+[ $# -gt 0 ] || set -- decoders encoders demuxers muxers filters bsfs
 for k; do
   # flags, name, description; everything after the " --" line (filters: after the "|" legend)
   ref="$("$FFREF" -hide_banner -$k 2>/dev/null | awk -v k=$k '
+    k=="bsfs" { if (seen) print $1 } /^Bitstream filters:/ { seen=1 }
+    k=="bsfs" { next }
     k=="filters" ? seen : seen { if (NF>1) print $2 } /^ *-+ *$/ { seen=1 }' | tr ',' '\n' | sort -u)"
   net="$(ffnet list $k | sort -u)"
   miss="$(comm -23 <(echo "$ref") <(echo "$net"))"; n=$(echo "$ref" | wc -l); g=$(printf %s "$miss" | grep -c .)

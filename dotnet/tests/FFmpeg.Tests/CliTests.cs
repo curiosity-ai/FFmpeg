@@ -42,6 +42,25 @@ public class CliTests
         finally { File.Delete(output); }
     });
 
+    /// <summary>A pixel format that the encoder does not support is replaced by the nearest one.</summary>
+    [Fact]
+    public void PixelFormatIsReplaced() => Run("""
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v sunrast -pix_fmt rgb24 -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v sunrast -pix_fmt yuva420p -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v xwd -pix_fmt bgr0 -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v ffv1 -pix_fmt nv12 -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v huffyuv -pix_fmt gbrp10le -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v mpeg2video -pix_fmt yuv444p -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v mpeg4 -pix_fmt rgb24 -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v utvideo -pix_fmt rgba -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v dnxhd -profile:v dnxhr_sq -pix_fmt yuv420p -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v sgi -pix_fmt yuv420p10le -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v pcx -pix_fmt ya8 -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v dvvideo -s 720x576 -r 25 -pix_fmt rgb24 -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v jpegls -pix_fmt gray10le -bitexact -f framecrc
+        crc|-i YUV -sws_flags accurate_rnd+bitexact -strict -1 -threads 1 -c:v qtrle -pix_fmt bgra -bitexact -f framecrc
+        """);
+
     [Fact]
     public void SeekAndTrim() => Run("""
         crc|-ss 1 -i MP4 -an -bitexact -f framecrc

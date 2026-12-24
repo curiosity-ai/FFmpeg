@@ -17,7 +17,8 @@ public interface IBytePtr<T> where T : struct, IBytePtr<T>
 
 /// <summary>A C struct, kept as a class: assignment is CopyFrom, memset is Clear.</summary>
 public interface ICStruct { void Clear(); }
-public interface ICStruct<T> : ICStruct { void CopyFrom(T o); }
+public interface ICopy { void CopyObject(object o); }
+public interface ICStruct<T> : ICStruct, ICopy { void CopyFrom(T o); void ICopy.CopyObject(object o) => CopyFrom((T)o); }
 
 /// <summary>Pointer to structs or to pointers: an array and an index. Elements that are C structs always exist.</summary>
 public struct SPtr<T>
