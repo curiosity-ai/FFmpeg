@@ -32,7 +32,7 @@ public partial class BsfBase
         public SPtr<AVDOVIDataMapping> vdr = SPtr<AVDOVIDataMapping>.NewRefs(16);
         public PU8 rpu_buf;
         public uint rpu_buf_sz;
-        public void CopyFrom(DOVIContext o) { logctx = o.logctx; enable = o.enable; cfg.CopyFrom(o.cfg); header.CopyFrom(o.header); mapping = o.mapping; color = o.color; ext_blocks = o.ext_blocks; dm = o.dm; vdr.CopyRefs(o.vdr); rpu_buf = o.rpu_buf; rpu_buf_sz = o.rpu_buf_sz; }
+        public void CopyFrom(DOVIContext o) { logctx = o.logctx; enable = o.enable; cfg.CopyFrom(o.cfg); header.CopyFrom(o.header); mapping = o.mapping; color = o.color; ext_blocks = o.ext_blocks; dm = o.dm; vdr.CopyFromRefs(o.vdr); rpu_buf = o.rpu_buf; rpu_buf_sz = o.rpu_buf_sz; }
         public void Clear() { logctx = null; enable = 0; cfg.Clear(); header.Clear(); mapping = null; color = null; ext_blocks = null; dm = null; vdr.ClearRefs(16); rpu_buf = default; rpu_buf_sz = 0; }
     }
 

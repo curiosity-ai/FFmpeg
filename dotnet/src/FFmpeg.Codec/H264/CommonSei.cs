@@ -1,6 +1,6 @@
 // Port of libavcodec/h2645_sei.c, itut35.c and atsc_a53.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
-using FFmpeg.Codec.Hdr;
+using FFmpeg.Codec.HdrMetadata;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.H264;

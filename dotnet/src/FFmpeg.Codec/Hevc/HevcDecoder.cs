@@ -87,7 +87,7 @@ internal sealed class HevcDecoder : Decoder
         if (options.TryGetValue("view_ids", out var views) && views.Length > 0)
             _viewIds = [.. views.Split(',').Select(v => int.TryParse(v, out int id) && id >= -1 ? id : throw FFmpegException.InvalidArgument($"invalid view_ids '{views}'"))];
         _ps.Detect = Detect;
-        _sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
+        _sei.Common.PreferPacket = HdrMetadata.SideDataPreference.Parse(options);
         Par.PixelFormat = PixelFormat.None;
         if (Par.ExtraData.Length > 0) DecodeExtradata(Par.ExtraData, true);
         if (_sei.RefDisplaysInfo is { } displays) _refDisplays = new(FrameReferenceDisplays, displays);
@@ -481,19 +481,19 @@ internal sealed class HevcDecoder : Decoder
             for (int i = 0; i < codes.Length; i++)
             {
                 var t = _sei.Timecodes[i];
-                codes[i] = Hdr.S12mTimecode.Create(Par.FrameRate, t.Drop, t.Hours, t.Minutes, t.Seconds, t.Frame);
+                codes[i] = HdrMetadata.S12mTimecode.Create(Par.FrameRate, t.Drop, t.Hours, t.Minutes, t.Seconds, t.Frame);
             }
-            Hdr.S12mTimecode.Attach(f, codes, Par.FrameRate, _sei.Common.PreferPacket);
+            HdrMetadata.S12mTimecode.Attach(f, codes, Par.FrameRate, _sei.Common.PreferPacket);
             _sei.TimecodeCount = 0;
         }
         _sei.Common.AttachDynamicHdr(f);
-        if (_rpu is not null) (f.SideData ??= []).Add(new(Hdr.DoviRpu.RpuBuffer, _rpu));
+        if (_rpu is not null) (f.SideData ??= []).Add(new(HdrMetadata.DoviRpu.RpuBuffer, _rpu));
         _rpu = null;
-        if (_dovi?.CreateMetadata() is { } metadata) (f.SideData ??= []).Add(new(Hdr.DoviRpu.Metadata, metadata));
+        if (_dovi?.CreateMetadata() is { } metadata) (f.SideData ??= []).Add(new(HdrMetadata.DoviRpu.Metadata, metadata));
         _sei.Common.AttachVivid(f);
     }
 
-    private Hdr.DoviRpu? _dovi;
+    private HdrMetadata.DoviRpu? _dovi;
     private byte[]? _rpu;
 
     /// <summary>Dolby Vision data is a unit of type 62 at the end of the access unit.</summary>

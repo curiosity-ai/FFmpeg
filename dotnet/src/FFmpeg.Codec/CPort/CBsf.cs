@@ -219,13 +219,11 @@ public abstract partial class CLibBsf : CLib
 
     // ---- refstruct.h: objects are garbage collected ----
     public static object av_refstruct_alloc_ext(Func<object> size, uint flags, object? opaque, object? free) => size();
-    public static void av_refstruct_unref<T>(ref T p) => p = default!;
     public static T av_refstruct_ref<T>(T p) => p;
     public static void av_refstruct_replace<T>(ref T d, object? s) where T : class => d = As<T>(s);
     public static PU8 av_refstruct_allocz(ulong size) => PU8.Alloc((long)size);
 
     // ---- buffers ----
-    public static AVBufferRef av_buffer_create(PU8 data, ulong size, object? free, object? opaque, int flags) => new() { data = data, size = size };
     public static int av_buffer_is_writable(AVBufferRef b) => b.Users == 0 ? 1 : 0;
 
     public static int avcodec_parameters_copy(AVCodecParameters d, AVCodecParameters s)

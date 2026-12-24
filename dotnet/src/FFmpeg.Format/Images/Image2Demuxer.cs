@@ -194,7 +194,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
                     if (parts > 0) break;
                     throw new FFmpegException(ErrorCode.IO, $"Could not open file : {n}");
                 }
-                total += sizes[parts++] = new FileInfo(n).Length;
+                total += sizes[parts++] = FileLength(n);
             }
             if (total > int.MaxValue - 64) throw FFmpegException.InvalidData("file too large");
             if (total == 0) return false;
@@ -255,5 +255,12 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         _pts = ts;
         if (_consumed) { IO.Seek(0); _consumed = false; }
         return true;
+    }
+
+    /// <summary>The size of the file that a symbolic link points to; FileInfo.Length would be the length of the link.</summary>
+    private static long FileLength(string name)
+    {
+        var f = new FileInfo(name);
+        return f.LinkTarget is null ? f.Length : f.ResolveLinkTarget(true) is FileInfo t ? t.Length : 0;
     }
 }

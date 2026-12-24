@@ -1,7 +1,7 @@
 // Port of the cluster and block parsing of libavformat/matroskadec.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec;
-using FFmpeg.Codec.Hdr;
+using FFmpeg.Codec.HdrMetadata;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format.Matroska;
