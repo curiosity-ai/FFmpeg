@@ -396,7 +396,6 @@ internal static partial class Registration
         CDecoder.Add(Ra144.ff_ra_144_decoder);
         CEncoder.Add(Ra144.ff_ra_144_encoder);
         CDecoder.Add(Sipr.ff_sipr_decoder);
-        CDecoder.Add(Speex.ff_speex_decoder);
     }
 
     internal static void RegisterBitstreamFilters(Action<Func<FFBitStreamFilter>> add)

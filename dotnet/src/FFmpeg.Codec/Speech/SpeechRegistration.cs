@@ -17,6 +17,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("comfortnoise", CodecId.Comfortnoise, static (p, o) => new ComfortNoiseDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("comfortnoise", CodecId.Comfortnoise, static (p, t, o) => new ComfortNoiseEncoder(p, t, o),
             SampleFormats: [SampleFormat.S16], ChannelLayouts: [ChannelLayout.Mono]));
+        CodecRegistry.Add(new DecoderInfo("speex", CodecId.Speex, static (p, o) => new SpeexDecoder(p, o)));
         RegisterSpeechC();
     }
 

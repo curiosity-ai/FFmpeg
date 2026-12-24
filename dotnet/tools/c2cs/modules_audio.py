@@ -13,7 +13,6 @@ MODULES = {
     'Qcelp': dict(src=c('qcelpdec'), base='CelpBase'),
     'Evrc': dict(src=c('evrcdec'), base='CelpBase'),
     'Sipr': dict(src=c('sipr16k', 'sipr'), base='CelpBase'),
-    'Speex': dict(src=c('speexdec')),
 }
 for m in MODULES.values(): m.setdefault('hook', 'SpeechC')
 _MISC = {
@@ -176,14 +175,9 @@ patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *f
 }
 ''' + MODULES['Qcelp']['patch']['static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,'],
     'qcelp_unpacking_bitmaps_per_rate[q->bitrate]': 'c2cs_bitmaps(q->bitrate)'})
-patch('Speex', {'void *LtpParam;': 'struct LtpParams *LtpParam;', 'const void *innovation_params;': 'const SplitCodebookParams *innovation_params;', 'const void *par,': 'const PARAMS *par,',
-    'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const void *': 'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const struct LtpParams *',
-    'typedef void (*innovation_unquant_func)(float *, const void *': 'typedef void (*innovation_unquant_func)(float *, const SplitCodebookParams *',
-    'float pitch_coef, const PARAMS': 'float pitch_coef, const struct LtpParams', 'float pitch_coef,\n                   const PARAMS': 'float pitch_coef,\n                   const struct LtpParams', 'const PARAMS': 'const SplitCodebookParams'})
 patch('S302m', {'av_buffer_unref(&s->packet->opaque_ref);': ''})
 patch('Sbc', {'.p.profiles            = NULL_IF_CONFIG_SMALL(ff_sbc_profiles),': ''})
 MODULES['Sbc']['incpatch'] = {'libavcodec/sbc.h': {'    union {\n        /* raw': '    struct {\n        /* raw'}}
-patch('Speex', {'void *state,': 'struct DecoderState *state,', 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, void *data)': 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, StereoState *stereo)', 'StereoState *stereo = data;': '', 'typedef struct LtpParams {': 'struct DecoderState;\ntypedef struct LtpParams {', 'int nb_decode(AVCodecContext *, void *,': 'int nb_decode(AVCodecContext *, struct DecoderState *,', 'int sb_decode(AVCodecContext *, void *,': 'int sb_decode(AVCodecContext *, struct DecoderState *,', '(*decode)(AVCodecContext *avctx, void *dec,': '(*decode)(AVCodecContext *avctx, struct DecoderState *dec,', 'void *ptr_st,': 'DecoderState *st,', 'DecoderState *st = ptr_st;': ''})
 patch('WavArc', {"""    if (n > buf_size) {
 fail:
 """: """    goto check;
