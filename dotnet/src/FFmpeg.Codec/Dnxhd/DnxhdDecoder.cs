@@ -299,7 +299,7 @@ internal sealed class DnxhdDecoder(CodecParameters par, CodecOptions options) : 
                 {
                     // values of the header win over those of the container
                     var (flags, range, primaries, matrix) = (frame.Flags, frame.ColorRange, frame.ColorPrimaries, frame.ColorSpace);
-                    frame.AllocVideo(_format, MathUtil.Align(_width, 16), MathUtil.Align(_height, 16));
+                    frame.AllocVideo(_format, MathUtil.Align(_width, 16), MathUtil.Align(_height, 16), pool: Pictures);
                     (frame.Width, frame.Height, frame.Flags) = (_width, _height, flags);
                     frame.ColorRange = range != ColorRange.Unspecified ? range : Par.ColorRange;
                     frame.ColorPrimaries = primaries != 2 ? primaries : Par.ColorPrimaries;

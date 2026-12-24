@@ -155,7 +155,7 @@ internal sealed class Vc1Decoder : Decoder
         a.SampleAspectRatio = par.SampleAspectRatio;
         a.Framerate = par.FrameRate;
         if (options.BitExact) a.Flags |= 1 << 23;
-        var s = new MpvCtx(a, SetProps) { EvenMbHeight = true, CodecId = a.CodecId };
+        var s = new MpvCtx(a, SetProps) { Pictures = Pictures, EvenMbHeight = true, CodecId = a.CodecId };
         s.Er.Options = options;
         _v = new VC1Context { S = s, Pq = 0xff, OutputWidth = a.Width, OutputHeight = a.Height };
         _image = par.CodecId is CodecId.Wmv3image or CodecId.Vc1image;

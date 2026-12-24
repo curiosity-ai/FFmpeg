@@ -16,7 +16,7 @@ public abstract class KeptFrameDecoder(CodecParameters par, CodecOptions o) : De
     {
         if (Kept.HasBuffers && (Kept.Width != Par.Width || Kept.Height != Par.Height || Kept.PixelFormat != Par.PixelFormat)) Kept.Unref();
         if (Kept.HasBuffers) Kept.MakeWritable();
-        else ImageUtil.GetBuffer(Kept, Par);
+        else ImageUtil.GetBuffer(Kept, Par, Pictures);
     }
 
     /// <summary>ff_copy_palette: takes over the palette of the container; true if there is one.</summary>

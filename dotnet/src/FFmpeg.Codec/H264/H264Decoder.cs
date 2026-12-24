@@ -8,7 +8,6 @@ namespace FFmpeg.Codec.H264;
 /// <summary>H264Context: parameter sets, DPB, reference marking and output order.</summary>
 internal sealed partial class H264Decoder : Decoder
 {
-    private readonly FramePool _framePool = new();
     public const int MaxPictureCount = 36, MaxDpbFrames = 16;
     public const int RecoveredIdr = 1, RecoveredSei = 2, RecoveredHeuristic = 4;
 
@@ -579,7 +578,7 @@ internal sealed partial class H264Decoder : Decoder
         lock (_contextPool)
             while (_contextPool.TryPop(out _ctx!))
                 if (_ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) break;
-        _ctx ??= new(MbWidth, MbHeight, Explode);
+        _ctx ??= new(MbWidth, MbHeight, Explode, _deferred);
         _ctx.AddRef();
     }
 
@@ -645,7 +644,7 @@ internal sealed partial class H264Decoder : Decoder
         if (prev is not null) pic.F.Ref(prev.F);
         else
         {
-            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: _framePool);
+            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: Pictures);
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Flags |= PacketDiscardFlag;
@@ -656,7 +655,7 @@ internal sealed partial class H264Decoder : Decoder
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         }
         pic.NeedsGrain = prev is null && !ExportFilmGrain && Sei.Common.Grain?.Supports(pic.F.PixelFormat) == true;
-        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height, pool: _framePool);
+        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height, pool: Pictures);
         pic.Reference = Droppable ? 0 : PictureStructure;
         pic.FieldPicture = FieldPic;
         pic.FrameNum = Poc.FrameNum;
@@ -771,7 +770,7 @@ internal sealed partial class H264Decoder : Decoder
     private void AllocTables()
     {
         if (_deferred) _spareTables.Clear();
-        else _ctx = new(MbWidth, MbHeight, Explode);
+        else _ctx = new(MbWidth, MbHeight, Explode, _deferred);
         _tablePool = new();
     }
 

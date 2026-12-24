@@ -539,11 +539,11 @@ internal sealed class PngDecoder(CodecParameters par, CodecOptions options) : De
         }
         Par.PixelFormat = fmt;
         _picture.Unref();
-        if (_dispose == DisposePrevious) ImageUtil.GetBuffer(p, Par);
+        if (_dispose == DisposePrevious) ImageUtil.GetBuffer(p, Par, Pictures);
         else
         {
-            ImageUtil.GetBuffer(_picture, Par);
-            if (_dispose == DisposeBackground) ImageUtil.GetBuffer(p, Par); else p.Ref(_picture);
+            ImageUtil.GetBuffer(_picture, Par, Pictures);
+            if (_dispose == DisposeBackground) ImageUtil.GetBuffer(p, Par, Pictures); else p.Ref(_picture);
         }
         ImageUtil.SetIntra(p);
         if (_interlace != 0) p.Flags |= FrameFlags.Interlaced;

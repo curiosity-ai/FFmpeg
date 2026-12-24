@@ -326,7 +326,7 @@ internal sealed class TiffDecoder(CodecParameters par, CodecOptions o) : ImageDe
         gray = Par.PixelFormat == PixelFormat.Pal8 && !_paletteSet;
         if (_photometric == YCbCr && !IsYuv) throw FFmpegException.InvalidData("Unsupported YCbCr variant");
         ImageUtil.SetDimensions(Par, _width, _height);
-        ImageUtil.GetBuffer(f, Par);
+        ImageUtil.GetBuffer(f, Par, Pictures);
         if (_photometric is LinearRaw or Cfa) f.ColorTransfer = 8;
         else if (_photometric == BlackIsZero) f.ColorTransfer = 4;
         if (Par.PixelFormat != PixelFormat.Pal8) return;

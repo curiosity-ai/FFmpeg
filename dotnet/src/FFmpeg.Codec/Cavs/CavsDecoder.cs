@@ -102,7 +102,7 @@ internal sealed class CavsDecoder : Decoder
         int type = p.PictType;
         Release(p);
         var f = p.Frame;
-        f.AllocVideo(PixelFormat.Yuv420p, _avctx.CodedWidth, _avctx.CodedHeight, 32);
+        f.AllocVideo(PixelFormat.Yuv420p, _avctx.CodedWidth, _avctx.CodedHeight, 32, pool: Pictures);
         (f.Width, f.Height) = (_avctx.Width, _avctx.Height);
         p.Attach();
         p.PictType = type;
