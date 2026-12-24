@@ -68,8 +68,6 @@ MODULES = {
     'EightBps': dict(src=['libavcodec/8bps.c']),
     'Qdraw': dict(src=['libavcodec/qdrw.c']),
     'Indeo2': dict(src=['libavcodec/indeo2.c']),
-    'Indeo3': dict(src=['libavcodec/indeo3.c'], patch={ # one cell per level of the recursion instead of one per call
-        'static int parse_bintree(': 'Cell *cell_at(int depth);\nstatic int parse_bintree(', '    Cell    curr_cell;': '    Cell *cell = cell_at(depth);\n#define curr_cell (*cell)', 'static int decode_plane(': '#undef curr_cell\nstatic int decode_plane('}),
     'Indeo45': dict(src=['libavcodec/ivi.c', 'libavcodec/ivi_dsp.c', 'libavcodec/indeo4.c', 'libavcodec/indeo5.c'], skip=['ff_ivi_inverse_slant_8x8']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
     'TrueMotion2': dict(src=['libavcodec/truemotion2.c'], skip=['GET_TOK', 'tm2_apply_deltas'], patch={

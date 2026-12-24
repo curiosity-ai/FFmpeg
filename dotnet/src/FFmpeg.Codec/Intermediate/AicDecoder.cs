@@ -15,7 +15,7 @@ namespace FFmpeg.Codec.Intermediate;
 /// Apple Intermediate Codec: slices of up to 32 macroblocks. A slice has four bands of coefficients, the 4x4 lowest ones of all
 /// blocks and the rest, for luma and chroma.
 /// </summary>
-internal sealed class AicDecoder : IntraVideoDecoder
+internal sealed class AicDecoder : PictureDecoder
 {
     private const int HeaderSize = 24, BlocksPerMacroblock = 6, BlockSize = 64, MacroblockSize = BlocksPerMacroblock * BlockSize;
     private const int Bands = 4;

@@ -3,17 +3,16 @@ using System.Buffers;
 using System.IO.Compression;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Images;
-using FFmpeg.Codec.MpegVideo;
+using FFmpeg.Codec.MiscVideo;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.LosslessVideo;
 
 /// <summary>ZeroCodec: UYVY pictures from the bottom up, compressed with zlib. Bytes that are 0 stay as they were in the last picture.</summary>
-internal sealed class ZeroCodecDecoder : Decoder
+internal sealed class ZeroCodecDecoder : PictureDecoder
 {
     private readonly ZLibDecoder _inflate = new();
     private readonly Frame _last = new();
-    private PtsCorrection _timestamps = new();
     private byte[] _data = [];
 
     public ZeroCodecDecoder(CodecParameters par, CodecOptions options) : base(par, options) =>
@@ -21,7 +20,7 @@ internal sealed class ZeroCodecDecoder : Decoder
 
     protected override void ResetState()
     {
-        _timestamps = new();
+        base.ResetState();
         _last.Unref();
     }
 
@@ -32,29 +31,16 @@ internal sealed class ZeroCodecDecoder : Decoder
         base.Dispose(disposing);
     }
 
-    protected override void Decode(Packet packet)
+    protected override bool DecodePicture(Packet packet, Frame frame)
     {
-        if (packet.Size == 0) return;
         bool key = (packet.Flags & PacketFlags.Key) != 0;
         if (!key && !_last.HasBuffers) throw FFmpegException.InvalidData("Missing reference frame.");
-        var frame = NewFrame();
-        bool ok = false;
-        try
-        {
-            ImageUtil.GetBuffer(frame, Par, Pictures);
-            Inflate(packet.Data);
-            Fill(frame, key);
-            ok = true;
-        }
-        finally
-        {
-            if (!ok) Recycle(frame);
-        }
+        ImageUtil.GetBuffer(frame, Par, Pictures);
+        Inflate(packet.Data);
+        Fill(frame, key);
         (frame.IsKey, frame.PictureType) = (key, key ? PictureType.I : PictureType.P);
         _last.Ref(frame);
-        SetTiming(frame, packet);
-        if ((frame.Flags & FrameFlags.Discard) == 0) frame.BestEffortTimestamp = _timestamps.Guess(frame.Pts, packet.Dts);
-        Output(frame);
+        return true;
     }
 
     /// <summary>C inflates line by line and fails when there is nothing for a line, unless the stream has ended.</summary>

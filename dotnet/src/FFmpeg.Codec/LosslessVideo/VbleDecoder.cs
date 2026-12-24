@@ -14,7 +14,7 @@ namespace FFmpeg.Codec.LosslessVideo;
 /// VBLE: differences to the median prediction with variable lengths. The lengths of all samples (0-8 bits, as a number of 0 bits before
 /// a 1) come first, then the bits of the samples; everything from the lowest bit on.
 /// </summary>
-internal sealed class VbleDecoder : IntraVideoDecoder
+internal sealed class VbleDecoder : PictureDecoder
 {
     private const int MaxLength = 8;
 

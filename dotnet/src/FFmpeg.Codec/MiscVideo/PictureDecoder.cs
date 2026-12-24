@@ -1,12 +1,12 @@
-// Port of what decode_simple_internal (libavcodec/decode.c) does for intra-only video decoders (LGPL-2.1-or-later).
+// Port of what decode_simple_internal (libavcodec/decode.c) does for video decoders (LGPL-2.1-or-later).
 using FFmpeg.Codec.Images;
 using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.MiscVideo;
 
-/// <summary>Base of video decoders that make one picture of each packet and keep nothing for the next one.</summary>
-internal abstract class IntraVideoDecoder(CodecParameters par, CodecOptions options) : Decoder(par, options)
+/// <summary>Base of video decoders that make at most one new picture of each packet and output it at once.</summary>
+internal abstract class PictureDecoder(CodecParameters par, CodecOptions options) : Decoder(par, options)
 {
     private PtsCorrection _timestamps = new();
 
@@ -36,7 +36,7 @@ internal abstract class IntraVideoDecoder(CodecParameters par, CodecOptions opti
             if (!ok) Recycle(frame);
         }
         if (!ok) return;
-        ImageUtil.SetIntra(frame);
+        if (AllKeyFrames) ImageUtil.SetIntra(frame);
         SetTiming(frame, packet);
         if ((frame.Flags & FrameFlags.Discard) == 0) frame.BestEffortTimestamp = _timestamps.Guess(frame.Pts, packet.Dts);
         Output(frame);

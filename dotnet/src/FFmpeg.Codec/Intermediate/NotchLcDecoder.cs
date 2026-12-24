@@ -12,7 +12,7 @@ namespace FFmpeg.Codec.Intermediate;
 /// NotchLC: a compressed set of textures. Luma has blocks of 4x4 samples between two values, with 1 to 4 bits per sample; alpha and
 /// chroma have blocks of 16x16 samples. All planes have the full size and 12 bits.
 /// </summary>
-internal sealed class NotchLcDecoder : IntraVideoDecoder
+internal sealed class NotchLcDecoder : PictureDecoder
 {
     private const int FormatLzf = 0, FormatLz4 = 1, FormatRaw = 2, Opaque = 4095;
 
