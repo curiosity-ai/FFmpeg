@@ -49,6 +49,31 @@ public sealed class Lpc
             s[i] = QuantizeCoefs(_lpc.AsSpan(i * MaxOrder, i + 1), precision, c.Slice(i * MaxOrder, i + 1), minShift, maxShift, zeroShift);
     }
 
+    /// <summary>ff_lpc_calc_ref_coefs: reflection coefficients of the Welch windowed samples.</summary>
+    public void CalcRefCoefs(ReadOnlySpan<int> samples, int order, Span<double> refl)
+    {
+        if (_win.Length < samples.Length + Pad + 4) _win = new double[samples.Length + Pad + 4];
+        else if (_len > samples.Length) _win.AsSpan(Pad + samples.Length).Clear();
+        _len = samples.Length;
+        ApplyWelchWindow(samples, _win.AsSpan(Pad, samples.Length));
+        Autocorrelate(_win, samples.Length, order + 1, _autoc);
+        Span<double> gen0 = stackalloc double[MaxOrder], gen1 = stackalloc double[MaxOrder];
+        for (int i = 0; i < order; i++) gen0[i] = gen1[i] = _autoc[i + 1];
+        double err = _autoc[0];
+        refl[0] = -gen1[0] / (err != 0 ? err : 1);
+        err += gen1[0] * refl[0];
+        for (int i = 1; i < order; i++)
+        {
+            for (int j = 0; j < order - i; j++)
+            {
+                gen1[j] = gen1[j + 1] + refl[i - 1] * gen0[j];
+                gen0[j] = gen1[j + 1] * refl[i - 1] + gen0[j];
+            }
+            refl[i] = -gen1[0] / (err != 0 ? err : 1);
+            err += gen1[0] * refl[i];
+        }
+    }
+
     /// <summary>ff_lpc_apply_welch_window_avx2, including its accumulated rounding and the fused multiply-add.</summary>
     internal static void ApplyWelchWindow(ReadOnlySpan<int> data, Span<double> w)
     {

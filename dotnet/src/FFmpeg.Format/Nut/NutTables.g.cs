@@ -53,7 +53,7 @@ internal static partial class NutTables
     ];
     public static readonly CodecTag[] AudioExtra =
     [
-        new(CodecId.Pcm_alaw, 0x57414C41), new(CodecId.Pcm_mulaw, 0x57414C55), new(CodecId.Mp3, 0x2033504D), new(CodecId.Opus, 0x7375704F), new(CodecId.Wavpack, 0x6B707677),
+        new(CodecId.Comfortnoise, 0x39383333), new(CodecId.Pcm_alaw, 0x57414C41), new(CodecId.Pcm_mulaw, 0x57414C55), new(CodecId.Mp3, 0x2033504D), new(CodecId.Opus, 0x7375704F), new(CodecId.Wavpack, 0x6B707677),
     ];
     public static readonly CodecTag[] Audio =
     [

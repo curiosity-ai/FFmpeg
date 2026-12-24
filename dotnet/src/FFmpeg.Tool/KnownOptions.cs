@@ -7,7 +7,7 @@ internal static partial class KnownOptions
         "aac_allow_71wide aac_coder aac_is aac_ms aac_nmr_speed aac_pce aac_pns aac_rc aac_tns ab ad_conv_type allow_raw_vfw alpha_bits alpha_mode " +
         "analyzeduration apply_phase_inv aq audio_service_type avoid_negative_ts output_ts_offset b best_fit_ts bits_per_codeword bits_per_mb block_size brand bt bug " +
         "cc_format center_mixlev ch_layout ch_mode channel_coupling channel_layout channel_order channels cluster_size_limit cluster_time_limit " +
-        "code_size coder compression_level cons_noisegen copyright context cpl_start_band cues_to_front cutoff dash " +
+        "code_size coder compression_level cons_noisegen copyright context cryptokey cpl_start_band cues_to_front cutoff dash " +
         "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm drc_scale dsur_mode dsurex_mode " +
         "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters export_side_data extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
         "flipped_raw_rgb flv_full_metadata flv_ignore_prevtag flv_metadata flvflags fpsprobesize frag_duration frag_interleave frag_size fragment_index " +
@@ -23,15 +23,15 @@ internal static partial class KnownOptions
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
         "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
         "compute_clut compute_edt data_channel data_field dvb_substream even_rows_fix forced_subs_only height ifo_palette ignore_readorder keep_ass_markup kind " +
-        "max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
-        "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level thread_type threads thumbnail " +
+        "channel_order highpass max_order msbc non_pcm_mode non_pcm_options postfilter sbc_delay max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
+        "stereo stereo_rematrixing strict subimage surround_mixlev sws_dither sws_flags tables_version target_level threads thumbnail " +
         "timestamp_scale trans_color trellis use_buggy_lpc use_editlist use_mfra_for use_odml use_stream_ids_as_track_ids use_tfdt " +
         "usebgcolor vendor video_codec video_size video_track_timescale write_apetag write_bext write_btrt write_channel_mask write_crc32 write_header " +
-        // options of the translated decoders, encoders and containers
-        "name aa_fixed_key change_field_order chars_per_frame continue_one_color_thresh custom_stride dither_type format frame_rate hca_highkey " +
-        "hca_lowkey hca_subkey loopend loopstart max_extra_cb_iterations max_frames max_strips merge_alpha min_strips quake3_compat reverb " +
-        "sixteen_color_thresh skip_cursor skip_empty_cb skip_frame_thresh skip_rate_check start_one_color_thresh strip_number_adaptivity " +
-        "type version_major version_minor " +
+        "aa_fixed_key bit_rate blank_value change_field_order chars_per_frame codebook_search continue_one_color_thresh core_only custom_stride " +
+        "dca_adpcm dither_type frame_rate hca_highkey hca_lowkey hca_subkey loopend loopstart max_extra_cb_iterations max_frames max_interval max_strips " +
+        "merge_alpha min_strips prediction_order quake3_compat rematrix_precision reverb sixteen_color_thresh skip_cursor skip_empty_cb skip_frame_thresh " +
+        "per_frame_metadata skip_rate_check start_one_color_thresh start_time stride strip_number_adaptivity version_major version_minor vstrict " +
+        "thread_type name format type " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
         "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
