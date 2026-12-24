@@ -1,4 +1,6 @@
 // Port of libavfilter/vf_hqdn3d.c, vf_nlmeans.c, vf_cas.c, vf_deband.c, vf_deblock.c and vf_median.c (LGPL-2.1-or-later; vf_hqdn3d.c: GPL-2.0-or-later).
+using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -518,12 +520,13 @@ public sealed class DeblockFilter : VideoFilter
             bool last = y >= h - block;
             if (last && y > h - 1) break;
             int row = y * step;
-            if (!last) Horizontal<T>(data[(row - 3 * step)..], step, Math.Min(block, w));
-            for (int x = block; x < w; x += block)
+            // C goes from block to block; an edge between two blocks only changes columns that the horizontal filter has finished
+            if (!last)
             {
-                if (!last) Horizontal<T>(data[(row - 3 * step + x * size)..], step, Math.Min(block, w - x));
-                Vertical<T>(data[(row + (x - 3) * size)..], step, Math.Min(block, h - y));
+                int x = size == 1 ? HorizontalBytes(data[(row - 3 * step)..], step, w) : 0;
+                Horizontal<T>(data[(row - 3 * step + x * size)..], step, w - x);
             }
+            for (int x = block; x < w; x += block) Vertical<T>(data[(row + (x - 3) * size)..], step, Math.Min(block, h - y));
             if (last) break;
         }
     }
@@ -534,7 +537,11 @@ public sealed class DeblockFilter : VideoFilter
     {
         int max = _max, ath = _ath, bth = _bth, gth = _gth, dth = _dth;
         bool strong = _strong;
-        for (int i = 0; i < count; i++)
+        int start = 0;
+        if (T.Size == 1 && max == 255 && Sse41.IsSupported)
+            for (; start <= count - 8 && s.Length >= (start + 7) * step + 8; start += 8)
+                if (!Vertical8(s[(start * step)..], step)) return;
+        for (int i = start; i < count; i++)
         {
             var r = s.Slice(i * step, 6 * T.Size);
             int b = T.Get(r, 1), c = T.Get(r, 2), d = T.Get(r, 3), e = T.Get(r, 4), delta = d - c;
@@ -559,8 +566,95 @@ public sealed class DeblockFilter : VideoFilter
         }
     }
 
+    /// <summary>Eight lines of 8-bit samples; false if one of them ends the edge.</summary>
+    private bool Vertical8(Span<byte> s, int step)
+    {
+        Vector128<byte> t0 = Sse2.UnpackLow(Line(s, 0), Line(s, step)), t1 = Sse2.UnpackLow(Line(s, 2 * step), Line(s, 3 * step));
+        Vector128<byte> t2 = Sse2.UnpackLow(Line(s, 4 * step), Line(s, 5 * step)), t3 = Sse2.UnpackLow(Line(s, 6 * step), Line(s, 7 * step));
+        Vector128<uint> u0 = Sse2.UnpackLow(t0.AsUInt16(), t1.AsUInt16()).AsUInt32(), u1 = Sse2.UnpackHigh(t0.AsUInt16(), t1.AsUInt16()).AsUInt32();
+        Vector128<uint> u2 = Sse2.UnpackLow(t2.AsUInt16(), t3.AsUInt16()).AsUInt32(), u3 = Sse2.UnpackHigh(t2.AsUInt16(), t3.AsUInt16()).AsUInt32();
+        Vector128<byte> ab = Sse2.UnpackLow(u0, u2).AsByte(), cd = Sse2.UnpackHigh(u0, u2).AsByte(), eg = Sse2.UnpackLow(u1, u3).AsByte(), rest = Sse2.UnpackHigh(u1, u3).AsByte();
+        Vector128<short> a = Vector128.WidenLower(ab).AsInt16(), b = Vector128.WidenUpper(ab).AsInt16(), c = Vector128.WidenLower(cd).AsInt16(), d = Vector128.WidenUpper(cd).AsInt16();
+        Vector128<short> e = Vector128.WidenLower(eg).AsInt16(), g = Vector128.WidenUpper(eg).AsInt16(), delta = d - c;
+        var on = Vector128.LessThan(Vector128.Abs(delta), Vector128.Create((short)_ath)) & Vector128.LessThan(Vector128.Abs(c - b), Vector128.Create((short)_bth));
+        if (_strong) on &= Vector128.LessThan(Vector128.Abs(e - g), Vector128.Create((short)_gth)) & Vector128.LessThan(Vector128.Abs(d - e), Vector128.Create((short)_dth));
+        else on &= Vector128.LessThan(Vector128.Abs(d - e), Vector128.Create((short)_gth));
+        int lines = BitOperations.TrailingZeroCount(~on.ExtractMostSignificantBits());
+        if (lines == 0) return false;
+        if (lines < 8) on = Vector128.LessThan(Vector128.Create(0, 1, 2, 3, 4, 5, 6, 7), Vector128.Create((short)lines));
+        delta &= on;
+        Vector128<short> half = Div(delta, 1), eighth = Div(delta, 3), outer = _strong ? Div(delta, 2) : eighth;
+        if (_strong) (a, g) = (a + eighth, g - eighth);
+        // packing clips to 0..255
+        ab = Sse2.PackUnsignedSaturate(a, b + outer);
+        cd = Sse2.PackUnsignedSaturate(c + half, d - half);
+        eg = Sse2.PackUnsignedSaturate(e - outer, g);
+        var zip = Vector128.Create((byte)0, 8, 1, 9, 2, 10, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15);
+        Vector128<ushort> v0 = Vector128.Shuffle(ab, zip).AsUInt16(), v1 = Vector128.Shuffle(cd, zip).AsUInt16(), v2 = Vector128.Shuffle(eg, zip).AsUInt16(), v3 = Vector128.Shuffle(rest, zip).AsUInt16();
+        Vector128<uint> w0 = Sse2.UnpackLow(v0, v1).AsUInt32(), w1 = Sse2.UnpackHigh(v0, v1).AsUInt32(), w2 = Sse2.UnpackLow(v2, v3).AsUInt32(), w3 = Sse2.UnpackHigh(v2, v3).AsUInt32();
+        Two(s, 0, step, Sse2.UnpackLow(w0, w2));
+        Two(s, 2 * step, step, Sse2.UnpackHigh(w0, w2));
+        Two(s, 4 * step, step, Sse2.UnpackLow(w1, w3));
+        Two(s, 6 * step, step, Sse2.UnpackHigh(w1, w3));
+        return lines == 8;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Line(ReadOnlySpan<byte> s, int at) => Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(at, 8))).AsByte();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Two(Span<byte> s, int at, int step, Vector128<uint> v)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(s.Slice(at, 8), v.AsUInt64().ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(s.Slice(at + step, 8), v.AsUInt64().GetElement(1));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Div(Vector128<short> v, int log2) => v + Vector128.ShiftRightLogical(v >> 15, 16 - log2) >> log2;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<int> Div(Vector256<int> v, int log2) => v + Vector256.ShiftRightLogical(v >> 31, 32 - log2) >> log2;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Wide(ReadOnlySpan<byte> s, int x) => Vector256.WidenLower(Vector128.Create(s.Slice(x, 16)).ToVector256()).AsInt16();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Put(Span<byte> d, int x, Vector256<short> on, Vector256<short> v, Vector256<short> old)
+    {
+        var r = Vector256.ConditionalSelect(on, Vector256.Min(Vector256.Max(v, default), Vector256.Create((short)255)), old).AsUInt16();
+        Vector128.Narrow(r.GetLower(), r.GetUpper()).CopyTo(d.Slice(x, 16));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Div(Vector256<short> v, int log2) => v + Vector256.ShiftRightLogical(v >> 15, 16 - log2) >> log2;
+
+    /// <summary>Whole vectors of <see cref="Horizontal{T}"/> for 8-bit samples; the number of columns done.</summary>
+    private int HorizontalBytes(Span<byte> s, int step, int count)
+    {
+        if (_max != 255) return 0;
+        Span<byte> r0 = s[..count], r1 = s.Slice(step, count), r2 = s.Slice(2 * step, count), r3 = s.Slice(3 * step, count), r4 = s.Slice(4 * step, count), r5 = _strong ? s.Slice(5 * step, count) : default;
+        int x = 0;
+        Vector256<short> ath = Vector256.Create((short)_ath), bth = Vector256.Create((short)_bth), gth = Vector256.Create((short)_gth), dth = Vector256.Create((short)_dth);
+        for (; x <= count - 16; x += 16)
+        {
+            Vector256<short> b = Wide(r1, x), c = Wide(r2, x), d = Wide(r3, x), e = Wide(r4, x), delta = d - c;
+            var on = Vector256.LessThan(Vector256.Abs(delta), ath) & Vector256.LessThan(Vector256.Abs(c - b), bth);
+            Vector256<short> half = Div(delta, 1), outer = _strong ? Div(delta, 2) : Div(delta, 3);
+            if (_strong)
+            {
+                Vector256<short> a = Wide(r0, x), g = Wide(r5, x), eighth = Div(delta, 3);
+                on &= Vector256.LessThan(Vector256.Abs(e - g), gth) & Vector256.LessThan(Vector256.Abs(d - e), dth);
+                Put(r0, x, on, a + eighth, a);
+                Put(r5, x, on, g - eighth, g);
+            }
+            else on &= Vector256.LessThan(Vector256.Abs(d - e), gth);
+            Put(r1, x, on, b + outer, b);
+            Put(r2, x, on, c + half, c);
+            Put(r3, x, on, d - half, d);
+            Put(r4, x, on, e - outer, e);
+        }
+        return x;
+    }
 
     /// <summary>Filters count columns along a horizontal edge; the span starts three rows above it.</summary>
     private void Horizontal<T>(Span<byte> s, int step, int count) where T : struct, IPix
