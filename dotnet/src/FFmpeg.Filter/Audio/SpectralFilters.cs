@@ -3,6 +3,8 @@ using System.Numerics;
 using System.Numerics.Tensors;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
 
@@ -263,7 +265,7 @@ public sealed class PsyClipFilter : BlockFilter
     private int _size, _psyBins;
     private int[] _spreadIndex = [];
     private (int Start, int End)[] _spreadRange = [];
-    private float[] _window = [], _inverseWindow = [], _spread = [], _margin = [], _time = [], _delta = [], _cplx = [], _freq = [], _mask = [];
+    private float[] _window = [], _inverseWindow = [], _spread = [], _margin = [], _time = [], _delta = [], _cplx = [], _freq = [], _mask = [], _limit = [], _magnitudes = [];
     private float[][] _in = [], _out = [];
     private ExactFft<float>? _fft, _ifft;
     private double _levelIn, _clip, _adaptive;
@@ -274,8 +276,12 @@ public sealed class PsyClipFilter : BlockFilter
     protected override bool InternalTimeline => true;
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.FltP);
 
-    protected override void OnOptionsChanged() => (_levelIn, _levelOut, _clip, _adaptive, _auto, _diff, _iterations) = (Options.D("level_in"), (float)Options.D("level_out"),
-        Options.D("clip"), Options.D("adaptive"), Options.B("level"), Options.B("diff"), Options.I("iterations"));
+    protected override void OnOptionsChanged()
+    {
+        (_levelIn, _levelOut, _clip, _adaptive, _auto, _diff, _iterations) = (Options.D("level_in"), (float)Options.D("level_out"),
+            Options.D("clip"), Options.D("adaptive"), Options.B("level"), Options.B("diff"), Options.I("iterations"));
+        SetLimit();
+    }
 
     protected internal override void ConfigureInput(Link link)
     {
@@ -288,8 +294,16 @@ public sealed class PsyClipFilter : BlockFilter
         for (int i = 0; i < n; i++) _inverseWindow[i] = _window[i] > 0.1f ? 1f / _window[i] : 0f;
         (_in, _out, _time, _delta, _cplx, _freq, _mask) = (Buffers(c, n), Buffers(c, n), new float[n], new float[n], new float[2 * n], new float[2 * n], new float[n / 2 + 1]);
         (_fft, _ifft) = (new(n), new(n, true));
+        _magnitudes = new float[n / 2 + 1];
+        SetLimit();
         SetMargin(rate);
         SetSpread();
+    }
+
+    private void SetLimit()
+    {
+        _limit = new float[_window.Length];
+        for (int i = 0; i < _limit.Length; i++) _limit[i] = (float)(_clip * _window[i]);
     }
 
     private void SetMargin(int rate)
@@ -331,8 +345,7 @@ public sealed class PsyClipFilter : BlockFilter
 
     private void Forward(float[] real)
     {
-        var d = _cplx.AsSpan();
-        for (int i = 0; i < real.Length; i++, d = d[2..]) (d[1], d[0]) = (0, real[i]);
+        SpectrumMath.FromReal(real, _cplx);
         _fft!.Transform(_cplx, _freq);
     }
 
@@ -340,9 +353,11 @@ public sealed class PsyClipFilter : BlockFilter
     {
         int half = _size / 2, bins = _psyBins;
         Array.Clear(_mask);
+        var magnitudes = _magnitudes;
+        SpectrumMath.Magnitudes(_freq, magnitudes);
         for (int i = 0; i <= half; i++)
         {
-            float m = i == 0 || i == half ? MathF.Abs(_freq[2 * i]) : Hypot(_freq[2 * i], _freq[2 * i + 1]) * 2;
+            float m = i == 0 || i == half ? MathF.Abs(_freq[2 * i]) : magnitudes[i] * 2;
             if (i >= bins)
             {
                 _mask[i] = m;
@@ -359,16 +374,46 @@ public sealed class PsyClipFilter : BlockFilter
     {
         float r = 0;
         ReadOnlySpan<float> w = _inverseWindow.AsSpan(0, a.Length);
-        for (int i = 0; i < a.Length; i++) r = CMath.FFMax(r, MathF.Abs(a[i] * w[i]));
+        int i = 0;
+        if (a.Length >= 32)
+        {
+            Vector256<float> m0 = default, m1 = default, m2 = default, m3 = default;
+            for (; i <= a.Length - 32; i += 32)
+            {
+                ReadOnlySpan<float> p = a.Slice(i, 32), q = w.Slice(i, 32);
+                m0 = Max(m0, Vector256.Create(p) * Vector256.Create(q));
+                m1 = Max(m1, Vector256.Create(p[8..]) * Vector256.Create(q[8..]));
+                m2 = Max(m2, Vector256.Create(p[16..]) * Vector256.Create(q[16..]));
+                m3 = Max(m3, Vector256.Create(p[24..]) * Vector256.Create(q[24..]));
+            }
+            m0 = Max(Max(m0, m1), Max(m2, m3));
+            for (int k = 0; k < 8; k++) r = CMath.FFMax(r, m0[k]);
+        }
+        for (; i < a.Length; i++) r = CMath.FFMax(r, MathF.Abs(a[i] * w[i]));
         return r;
+
+        static Vector256<float> Max(Vector256<float> m, Vector256<float> v)
+        {
+            v = Vector256.Abs(v);
+            return Vector256.ConditionalSelect(Vector256.GreaterThan(m, v), m, v);
+        }
     }
 
     private void ClipToWindow(float boost)
     {
-        Span<float> d = _delta, w = _window.AsSpan(0, d.Length), t = _time.AsSpan(0, d.Length);
-        for (int i = 0; i < d.Length; i++)
+        Span<float> d = _delta, w = _limit.AsSpan(0, d.Length), t = _time.AsSpan(0, d.Length);
+        int i = 0;
+        for (; i <= d.Length - 8; i += 8)
         {
-            float limit = (float)(_clip * w[i]), v = t[i] + d[i];
+            Vector256<float> limit = Vector256.Create<float>(w.Slice(i, 8)), x = Vector256.Create<float>(d.Slice(i, 8)), v = Vector256.Create<float>(t.Slice(i, 8)) + x;
+            Vector256<float> above = Vector256.GreaterThan(v, limit), below = Vector256.AndNot(Vector256.LessThan(v, -limit), above);
+            if ((above | below) == default) continue;
+            var y = x + (Vector256.ConditionalSelect(above, limit, -limit) - v) * boost;
+            Vector256.ConditionalSelect(above | below, y, x).CopyTo(d.Slice(i, 8));
+        }
+        for (; i < d.Length; i++)
+        {
+            float limit = w[i], v = t[i] + d[i];
             if (v > limit) d[i] += (limit - v) * boost;
             else if (v < -limit) d[i] += (-limit - v) * boost;
         }
@@ -380,7 +425,24 @@ public sealed class PsyClipFilter : BlockFilter
         int n = _size;
         float level = MathF.Abs(s[0]) / _mask[0];
         if (level > 1f) s[0] /= level;
-        for (int i = 1; i < n / 2; i++)
+        int i = 1;
+        if (Avx2.IsSupported)
+        {
+            ReadOnlySpan<float> mask = _mask;
+            var twice = Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3);
+            for (; i <= n / 2 - 4; i += 4)
+            {
+                Span<float> p = s.AsSpan(2 * i, 8), q = s.AsSpan(2 * n - 2 * i - 6, 8);
+                var v = Vector256.Create<float>(p);
+                var l = SpectrumMath.Hypot(v) * 2 / Vector128.Create(mask.Slice(i, 4));
+                var high = Vector128.GreaterThan(l, Vector128<float>.One);
+                if (high == default) continue;
+                l = Vector128.ConditionalSelect(high, l, Vector128<float>.One);
+                (v / Vector256.Shuffle(l.ToVector256(), twice)).CopyTo(p);
+                (Vector256.Create<float>(q) / Vector256.Shuffle(l.ToVector256(), Vector256.Create(3, 3, 2, 2, 1, 1, 0, 0))).CopyTo(q);
+            }
+        }
+        for (; i < n / 2; i++)
         {
             level = Hypot(s[2 * i], s[2 * i + 1]) * 2 / _mask[i];
             if (!(level > 1f)) continue;
@@ -416,7 +478,7 @@ public sealed class PsyClipFilter : BlockFilter
             Forward(_delta);
             LimitSpectrum();
             _ifft!.Transform(_freq, _cplx);
-            for (int j = 0; j < _delta.Length; j++) _delta[j] = _cplx[2 * j] / n;
+            SpectrumMath.Real(_cplx, _delta, 1f / n); // n is a power of two
             TensorPrimitives.Add(_time, _delta, _cplx);
             peak = Peak(_cplx.AsSpan(0, n)) * clipInverse;
             if (original > 1f && peak > 1f)

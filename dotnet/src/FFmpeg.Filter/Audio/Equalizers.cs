@@ -1,5 +1,6 @@
 // Port of libavfilter/af_anequalizer.c and af_superequalizer.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Numerics.Tensors;
 using System.Text;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
@@ -368,15 +369,11 @@ public sealed class SuperEqualizerFilter : ActivateAudioFilter
             _rdft.Transform(_time, _freq);
             ReadOnlySpan<float> r = _response;
             Span<float> x = _freq.AsSpan(0, r.Length);
-            for (int i = 0; i + 1 < r.Length; i += 2)
-            {
-                float re = r[i] * x[i] - r[i + 1] * x[i + 1], im = r[i + 1] * x[i] + r[i] * x[i + 1];
-                (x[i], x[i + 1]) = (re, im);
-            }
+            SpectrumMath.Multiply(x, r);
             _irdft.Transform(_freq, _time);
             var d = _out[c];
-            for (int i = 0; i < Window; i++) d[i] += _time[i] / Size;
-            for (int i = Window; i < Size; i++) d[i] = _time[i] / Size;
+            Dsp<float>.AddScaled(d.AsSpan(0, Window), _time.AsSpan(0, Window), 1f / Size);
+            TensorPrimitives.Multiply(_time.AsSpan(Window), 1f / Size, d.AsSpan(Window));
             d.AsSpan(0, count).CopyTo(s);
             d.AsSpan(Window, Window).CopyTo(d);
         }
