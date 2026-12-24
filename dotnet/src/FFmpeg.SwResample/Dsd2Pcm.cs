@@ -4,7 +4,7 @@ namespace FFmpeg.SwResample;
 /// <summary>DSDContext: 1-bit DSD to float PCM at 1/8 of the bit rate, 96 tap low pass filter.</summary>
 public sealed class Dsd2Pcm
 {
-    private const int Tables = 6, FifoSize = 16, FifoMask = FifoSize - 1;
+    private const int Tables = 6;
     private static readonly double[] s_htaps =
     [
         0.09950731974056658, 0.09562845727714668, 0.08819647126516944, 0.07782552527068175,
@@ -20,44 +20,44 @@ public sealed class Dsd2Pcm
         1.249721855219005e-06, 2.166655190537392e-06, 1.930520892991082e-06, 1.319400334374195e-06,
         7.410039764949091e-07, 3.423230509967409e-07, 1.244182214744588e-07, 3.130441005359396e-08,
     ];
-    private static readonly double[][] s_tables = BuildTables();
+    /// <summary>[table][byte]: the filter is symmetric, so its older half uses the same tables for bytes with the bits reversed.</summary>
+    private static readonly double[] s_tables = BuildTables();
     private static readonly byte[] s_reverse = [.. Enumerable.Range(0, 256).Select(static v => { int r = 0; for (int i = 0; i < 8; i++) r |= (v >> i & 1) << (7 - i); return (byte)r; })];
 
-    private readonly byte[] _buf = new byte[FifoSize];
-    private int _pos;
+    /// <summary>The last bytes: the newest at the bottom; and the ones before those, reversed, with the oldest at the bottom.</summary>
+    private ulong _recent = 0x696969696969, _old = 0x696969696969;
 
-    public Dsd2Pcm() => Array.Fill(_buf, (byte)0x69);
-
-    private static double[][] BuildTables()
+    private static double[] BuildTables()
     {
-        var t = new double[Tables][];
-        for (int k = 0; k < Tables; k++) t[k] = new double[256];
+        var t = new double[Tables * 256];
         for (int e = 0; e < 256; e++)
             for (int k = 0; k < Tables; k++)
             {
                 double acc = 0;
                 for (int m = 0; m < 8; m++) acc += ((e >> (7 - m) & 1) * 2 - 1) * s_htaps[k * 8 + m];
-                t[Tables - 1 - k][e] = acc;
+                t[256 * (Tables - 1 - k) + e] = acc;
             }
         return t;
     }
 
     public void Translate(ReadOnlySpan<byte> src, int stride, Span<float> dst)
     {
-        int pos = _pos, o = 0;
-        var buf = _buf;
-        for (int n = 0; n < dst.Length; n++)
+        ReadOnlySpan<byte> reverse = s_reverse;
+        ReadOnlySpan<double> t0 = s_tables.AsSpan(0, 256), t1 = s_tables.AsSpan(256, 256), t2 = s_tables.AsSpan(512, 256);
+        ReadOnlySpan<double> t3 = s_tables.AsSpan(768, 256), t4 = s_tables.AsSpan(1024, 256), t5 = s_tables.AsSpan(1280, 256);
+        ulong recent = _recent, old = _old;
+        for (int n = 0, o = 0; n < dst.Length; n++, o += stride)
         {
-            buf[pos] = src[o];
-            o += stride;
-            int r = (pos - Tables) & FifoMask;
-            buf[r] = s_reverse[buf[r]];
-            double sum = 0;
-            for (int i = 0; i < Tables; i++)
-                sum += s_tables[i][buf[(pos - i) & FifoMask]] + s_tables[i][buf[(pos - (Tables * 2 - 1) + i) & FifoMask]];
+            old = old >> 8 | (ulong)reverse[(byte)(recent >> 40)] << 40;
+            recent = recent << 8 | src[o];
+            double sum = t0[(byte)recent] + t0[(byte)old];
+            sum += t1[(byte)(recent >> 8)] + t1[(byte)(old >> 8)];
+            sum += t2[(byte)(recent >> 16)] + t2[(byte)(old >> 16)];
+            sum += t3[(byte)(recent >> 24)] + t3[(byte)(old >> 24)];
+            sum += t4[(byte)(recent >> 32)] + t4[(byte)(old >> 32)];
+            sum += t5[(byte)(recent >> 40)] + t5[(byte)(old >> 40)];
             dst[n] = (float)sum;
-            pos = (pos + 1) & FifoMask;
         }
-        _pos = pos;
+        (_recent, _old) = (recent, old);
     }
 }
