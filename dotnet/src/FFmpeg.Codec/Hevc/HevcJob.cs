@@ -5,9 +5,33 @@ namespace FFmpeg.Codec.Hevc;
 
 /// <summary>
 /// Decodes the slices of one packet, after all of its headers have been parsed. With frame threads this happens on a worker, else at
-/// the end of <see cref="HevcDecoder.Decode"/>. Everything the reconstruction changes belongs to the job or to the current picture.
+/// the end of <see cref="HevcDecoder.Decode"/>. The packet may have a picture of each layer; the second one can refer to the first.
 /// </summary>
 internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices, bool threaded) : FrameJob
+{
+    public readonly HevcPacket Packet = new();
+    private readonly HevcPicture?[] _pictures = new HevcPicture?[2];
+
+    public bool HasPicture => _pictures[0] is { Active: true } || _pictures[1] is { Active: true };
+
+    /// <summary>The work for the picture of a layer.</summary>
+    public HevcPicture this[int layer] => _pictures[layer] ??= new(owner, Packet, slices, threaded);
+
+    protected internal override void Run()
+    {
+        foreach (var p in _pictures)
+            if (p is { Active: true }) p.Run();
+    }
+
+    protected internal override void Finish()
+    {
+        foreach (var p in _pictures)
+            if (p is { Active: true }) p.Finish();
+    }
+}
+
+/// <summary>The slices of one picture. Everything the reconstruction changes belongs to this object or to the current picture.</summary>
+internal sealed class HevcPicture(HevcDecoder owner, HevcPacket packet, SliceThreads? slices, bool threaded)
 {
     private sealed class Slice
     {
@@ -26,23 +50,22 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices, bool thre
         public int EntryCount;
     }
 
-    public readonly HevcPacket Packet = new();
     private readonly List<Slice> _slices = [];
     private readonly List<HevcFrame> _held = [];
     private int _count, _done, _next;
-    private bool _started;
+    private bool _started, _complete;
     private HevcFrame? _cur;
     private int _bitDepth;
     private PicArrays? _pic;
     private readonly HevcSlice _slice = new();
     private HevcSubstreams? _substreams;
 
-    public bool HasPicture => _cur is not null;
+    public bool Active => _cur is not null;
 
     public void Begin(HevcFrame cur, int bitDepth)
     {
         _count = _done = _next = 0;
-        _started = false;
+        _started = _complete = false;
         (_cur, _bitDepth) = (cur, bitDepth);
         Hold(cur);
     }
@@ -67,7 +90,7 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices, bool thre
         s.Sh.SegmentAddr = sh.SegmentAddr;
     }
 
-    public void AddSlice(HevcPps pps, HevcSliceHeader sh, RefPicLists? rpl, HevcFrame? collocated, in HevcNal nal, ReadOnlySpan<byte> packet)
+    public void AddSlice(HevcPps pps, HevcSliceHeader sh, RefPicLists? rpl, HevcFrame? collocated, in HevcNal nal, ReadOnlySpan<byte> data)
     {
         var s = Next();
         (s.Pps, s.Rpl, s.Collocated, s.DataEnd, s.Tail, s.ListIndex, s.HasData) = (pps, rpl, collocated, nal.End, nal.Tail, -1, true);
@@ -75,14 +98,19 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices, bool thre
         s.EntryCount = 0;
         if (slices is null || !HevcSubstreams.Supports(pps, sh)) return;
         if (s.Entries.Length < sh.NumEntryPoints) s.Entries = new int[sh.NumEntryPoints];
-        if (HevcSubstreams.Locate(packet.Slice(nal.RawOffset, nal.RawSize), nal, sh, s.Entries)) s.EntryCount = sh.NumEntryPoints;
+        if (HevcSubstreams.Locate(data.Slice(nal.RawOffset, nal.RawSize), nal, sh, s.Entries)) s.EntryCount = sh.NumEntryPoints;
     }
 
-    protected internal override void Run()
+    public void Run()
     {
+        if (_complete) return;
         DecodePending();
-        var pps = _cur!.Pps!;
+        var cur = _cur!;
+        var pps = cur.Pps!;
         if (_next < pps.Sps.CtbCount) Conceal(pps, 0, pps.Sps.CtbCount);
+        _complete = true;
+        cur.Progress.Complete(); // the second layer may wait for the first
+        cur.Grain?.Apply(cur.GrainFrame, cur.F, cur.Poc);
     }
 
     private void Start(HevcFrame cur, HevcSps sps)
@@ -170,13 +198,13 @@ internal sealed class HevcJob(HevcDecoder owner, SliceThreads? slices, bool thre
         if (s.EntryCount > 0 && (s.EntryCount == 1 || s.Entries[s.EntryCount - 2] + 3 <= s.DataEnd) && pic.IsEmptyFrom(pps, pps.CtbAddrRsToTs[sh.SegmentAddr]))
         {
             _substreams ??= new(slices!);
-            if (_substreams.Decode(_slice, Packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, s.Tail, _bitDepth)) return true;
-            HevcPacket.FillTail(Packet.Rbsp, s.DataEnd, s.Tail, 0);
+            if (_substreams.Decode(_slice, packet.Rbsp, s.Entries, s.EntryCount, s.DataEnd, s.Tail, _bitDepth)) return true;
+            HevcPacket.FillTail(packet.Rbsp, s.DataEnd, s.Tail, 0);
         }
-        return _slice.Decode(Packet.Rbsp, s.DataEnd, s.Tail) >= 0;
+        return _slice.Decode(packet.Rbsp, s.DataEnd, s.Tail) >= 0;
     }
 
-    protected internal override void Finish()
+    public void Finish()
     {
         _cur?.Progress.Complete();
         _cur = null;

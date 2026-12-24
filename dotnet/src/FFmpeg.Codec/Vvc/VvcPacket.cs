@@ -300,12 +300,15 @@ internal sealed class VvcSei
     public int PictureStruct;
     public readonly CommonSei Common = new(true);
 
-    public void NewFrame() => FrameFieldPresent = false;
+    public readonly PictureHash Hash = new();
+
+    /// <summary>ff_vvc_sei_replace.</summary>
+    public void NewFrame() => FrameFieldPresent = Hash.Present = false;
 
     public void Reset()
     {
         Common.Reset();
-        FrameFieldPresent = false;
+        NewFrame();
     }
 
     public void Decode(byte[] b, int pos, int size)
@@ -326,9 +329,20 @@ internal sealed class VvcSei
                     FrameFieldPresent = true;
                     if (gb.Get(1) != 0) PictureStruct = gb.Get(1) != 0 ? 2 : 1;
                     break;
+                case 132:
+                    if (!Hash.Decode(b.AsSpan(pos, len))) throw FFmpegException.InvalidData("damaged picture hash message");
+                    break;
+                case 19:
+                    if (!Common.Decode(type, gb, b.AsSpan(pos, len))) throw FFmpegException.InvalidData("damaged film grain message");
+                    break;
+                case 47:
+                    Common.Orientation.DecodeVvc(ref gb);
+                    break;
                 case 4 or 5 or 137 or 144 or 148:
                     Common.Decode(type, gb, b.AsSpan(pos, len));
                     break;
+                default:
+                    return; // C ignores the messages behind one that it does not know
             }
             pos += len;
         }

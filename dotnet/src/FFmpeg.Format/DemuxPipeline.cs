@@ -591,10 +591,11 @@ public abstract partial class Demuxer
         if (p.FrameRate.Num > 0) c.FrameRate = p.FrameRate;
         if (p.PixelFormat != PixelFormat.None && c.CodecId is CodecId.Av1 or CodecId.Lcevc or CodecId.Jpegxl or CodecId.Jpegxl_anim) c.PixelFormat = p.PixelFormat; // of the decoder in C
         if (p.VideoDelay > 0 || c.CodecId == CodecId.Mpeg4 && sti.Parser.Parser.PictureType != PictureType.None) c.VideoDelay = p.VideoDelay;
-        if (p.CodecId is CodecId.Av1 or CodecId.Apv or CodecId.Jpegxl or CodecId.Jpegxl_anim) // the only parsers that set these
+        bool vvc = c.CodecId == CodecId.Vvc && p.ColorRange != ColorRange.Unspecified;
+        if (vvc || p.CodecId is CodecId.Av1 or CodecId.Apv or CodecId.Jpegxl or CodecId.Jpegxl_anim) // the only parsers that set these
         {
-            c.ChromaLocation = p.ChromaLocation;
-            if (p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
+            if (!vvc) c.ChromaLocation = p.ChromaLocation;
+            if (!vvc && p.SampleAspectRatio.Den != 0) c.SampleAspectRatio = p.SampleAspectRatio;
             (c.ColorSpace, c.ColorPrimaries, c.ColorTransfer, c.ColorRange) = (p.ColorSpace, p.ColorPrimaries, p.ColorTransfer, p.ColorRange);
         }
     }

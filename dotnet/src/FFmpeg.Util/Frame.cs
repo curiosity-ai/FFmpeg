@@ -79,7 +79,7 @@ public sealed class Frame : IDisposable
     /// to keep alignment) around every plane, reachable at negative offsets - for motion compensation.
     /// Every plane additionally has 64 readable bytes after its last row. For paletted formats plane 1 is a 1024 byte palette.
     /// </summary>
-    public void AllocVideo(PixelFormat fmt, int width, int height, int edge = 0)
+    public void AllocVideo(PixelFormat fmt, int width, int height, int edge = 0, FramePool? pool = null)
     {
         if (width <= 0 || height <= 0 || (long)(width + 2 * edge) * (height + 2 * edge) > int.MaxValue / 16)
             throw FFmpegException.InvalidArgument($"invalid picture size {width}x{height}");
@@ -87,6 +87,7 @@ public sealed class Frame : IDisposable
         var d = PixelFormats.Get(fmt);
         (PixelFormat, Width, Height) = (fmt, width, height);
         PlaneCount = d.Has(PixFmtFlags.Palette) ? 2 : d.PlaneCount;
+        pool?.Configure(fmt, width, height, edge);
         for (int p = 0; p < PlaneCount; p++)
         {
             bool pal = p == 1 && d.Has(PixFmtFlags.Palette);
@@ -99,7 +100,7 @@ public sealed class Frame : IDisposable
             }
             int stride = MathUtil.Align(d.LineSize(p, width), FFConst.StrideAlign) + 2 * ex;
             int rows = d.PlaneHeight(p, height) + 2 * ey;
-            _planes[p] = new() { Buffer = RefBuffer.RentPlane(checked(stride * rows + 64)), Offset = ey * stride + ex, Stride = stride };
+            _planes[p] = new() { Buffer = pool is null ? RefBuffer.RentPlane(checked(stride * rows + 64)) : pool.Rent(p, stride, rows), Offset = ey * stride + ex, Stride = stride };
         }
     }
 

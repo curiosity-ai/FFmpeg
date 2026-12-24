@@ -9,18 +9,16 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/audiodec): 1428 identical, 215 with
-known gaps only (features or decoders that are not ported), 23 different:
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/vc1rv round 2): 1442 identical, 214 with
+known gaps only (features or decoders that are not ported), 10 different:
 - wmav2 loses about half of the frames: mss1/screen_codec.wmv, wav/FLCL_Ending_My-short.wav
-- speex in AVI (vp5/potter512-400-partial.avi): decoder does not open
-- wmv8/wmv_drm.wmv (encrypted WMV3): C conceals the damaged frames, the port rejects them
-- VVC Annex B to Matroska is not implemented (6 samples); MSS2 to Matroska lacks 11 bytes (6 samples); SACD demuxer missing (1)
+- speex in AVI (vp5/potter512-400-partial.avi): decoder does not open; SACD demuxer missing (1 sample)
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
 - vmd/12.vmd; bink/RISE.BIK, 4xm/version2.4xm, dxa/meetsquid.dxa and ea-wve/networkBackbone (C reported to vary between its own runs there)
 
 ## Speed targets
-`dotnet/tools/perf-report.sh` measures them all. Interim run on a machine loaded by nine agents: every row below 2x except VVC
-without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX-512.
+`dotnet/tools/perf-report.sh` measures them all. Interim numbers from a busy machine: VVC 1.28x (1.24x without AVX-512), HEVC about 1.2x,
+VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and once without AVX-512.
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
@@ -131,14 +129,15 @@ without AVX-512 (2.03x). To be repeated on a quiet machine, and once without AVX
   - Missing: DV muxer, -target, UltraHDR gain maps, faan IDCT, dnxhd trellis
 - [~] VC-1/WMV3, MSS1/2, RV10-60, VP4/5/6, SVQ1/3, H.261, IPU, CAVS, VVC, APV decoders; EVC, AV1 (Annex B, OBU) containers and parsers:
   all 90 samples are identical that C can decode
-  - **VVC is over the speed limit without AVX-512**: SAO_A_3 1.88-1.94x with, 2.03x without. Deblocking and transforms are scalar. In work
+  - VVC speed fixed: deblocking and transforms vectorised. H.274 film grain (H.264, HEVC, VVC), HEVC alpha, MV-HEVC and -view_ids done
   - VC-1 1.71-1.78x, RV40 1.51x. Interlaced VC-1 with two motion vectors allocates 68 KB per frame
-  - Missing: error concealment for VC-1 and RV30/40, VVC film grain. vc1image/wmv3image untested (no samples)
+  - Error concealment done; damaged files differ only where C varies itself. vc1image/wmv3image untested (no samples); AOM film grain from T.35 missing
+  - AV1 decoding is out of scope: C has no software decoder in this build either
   - av1: C itself only decodes with hardware
 - [x] Containers: ASF, WTV, RealMedia, MXF, GXF, NUT, NSV, HLS, DASH, Smooth Streaming, HDS, segment, tee, fifo, concat, spdif, SWF, AVIF/HEIF, CENC and
   about 100 small ones, mostly translated from the C source by `tools/c2cs`
   - Ported but never compared (no sample): ivr, mvr, msnwctcp, a64, uncodedframecrc, nist, pvf, sds, sdx, dhav, ifv, ser, vpk; HLS live reload
-  - Missing: IAMF, -stream_group (HEIF tile grids), LCEVC track merging, cbcs/AV1/VP9 encryption in MP4, HLS SAMPLE-AES, VVC Annex B to Matroska
+  - Missing: IAMF, -stream_group (HEIF tile grids), LCEVC track merging, cbcs/AV1/VP9 encryption in MP4, HLS SAMPLE-AES
   - Smooth Streaming with -b:a 0 writes another bitrate; HLS and DASH muxers do not pool their buffers (33-35 MB)
 - [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
   - Ported but never compared (no sample): about 60 codecs (agm, arbc, argo, bintext, cdtoons, clearvideo, cpia, cri, gdv, gem, hnm4, imm4/5, m101,

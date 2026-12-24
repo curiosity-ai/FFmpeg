@@ -176,23 +176,37 @@ internal static partial class Lib
     {
         uint r = 1;
         int i = gb.Index, end = gb.SizeInBits + 8;
-        for (int n = 0; n < 32; n++)
+        do
         {
+            // four pairs at a time, because C only tests for the end of the data after each byte
             uint c = gb.Cache(i);
-            if ((int)c < 0) { gb.Advance(i + 1); return r - 1; }
-            r = r << 1 | c >> 30 & 1;
-            i += 2;
-            if (i > end) break;
-        }
+            for (int n = 0; n < 4; n++, c <<= 2)
+            {
+                if ((int)c < 0) { gb.Advance(i + 2 * n + 1); return r - 1; }
+                r = r << 1 | c >> 30 & 1;
+            }
+            i = Math.Min(i + 8, end);
+        } while (r < 0x8000000 && i < end);
         gb.Advance(i);
-        return ErrInvalidDataU;
+        return r - 1;
     }
-    private const uint ErrInvalidDataU = unchecked((uint)ErrInvalidData);
+
     public static int GetInterleavedSeGolomb(BitCtx gb)
     {
-        uint u = GetInterleavedUeGolomb(gb);
-        if (u == ErrInvalidDataU) return int.MinValue;
-        int sign = -(int)(u + 1 & 1);
-        return (int)((u + 1 >> 1) ^ (uint)sign) - sign;
+        int i = gb.Index;
+        uint c = gb.Cache(i);
+        if ((c & 0xAA800000) != 0)
+        {
+            uint u = GetInterleavedUeGolomb(gb) + 1;
+            int sign = -(int)(u & 1);
+            return (int)((u >> 1) ^ (uint)sign) - sign;
+        }
+        i = Math.Min(i + 8, gb.SizeInBits + 8);
+        c |= 1 | gb.Cache(i) >> 8;
+        if ((c & 0xAAAAAAAA) == 0) return int.MinValue; // INVALID_VLC; nothing is consumed
+        int log = 31;
+        for (; (c & 0x80000000) == 0; log--) c = (c << 2) - ((c << log) >> (log - 1)) + (c >> 30);
+        gb.Advance(i + 63 - 2 * log - 8);
+        return (int)((((c << log) >> log) - 1 ^ (uint)-(int)(c & 1)) + 1) >> 1;
     }
 }

@@ -146,7 +146,11 @@ internal sealed class H261Decoder : Decoder
         _qscale = (int)br.Read(5);
         if (_mbHeight == 18 ? _gob is 0 or > 12 : _gob is not (1 or 3 or 5)) return false;
         if (!SkipExtra(ref br)) return false;
-        if (_qscale == 0) _qscale = 1;
+        if (_qscale == 0)
+        {
+            if ((Detect & (ErrorDetection.Bitstream | ErrorDetection.Compliant)) != 0) return false;
+            _qscale = 1;
+        }
         _currentMba = _mbaDiff = 0;
         return true;
     }

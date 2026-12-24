@@ -4,7 +4,6 @@
 # or muxed output (libavformat decodes the first frames), it runs the reference without the same decoders and expects identical output.
 check ac4/*.ts * AC-4 parser not ported: sample rate, channels and duration are missing
 check dra/*.ts * DRA parser not ported: sample rate, channels and duration are missing
-check hevc/alpha.mp4 decode HEVC alpha layer (multilayer decoding) not ported
 check lcevc/*_dualTrack.* * ffmpeg merges an LCEVC track into the base stream (lcevc_merge in stream group graphs): not ported
 check mkv/hdr10_plus_vp9_sample.webm * HDR10+ dynamic metadata not ported
 check mpeg4/mpeg4_sstp_dpcm.m4v * MPEG-4 studio profile not ported

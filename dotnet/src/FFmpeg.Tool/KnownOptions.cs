@@ -9,7 +9,7 @@ internal static partial class KnownOptions
         "cc_format center_mixlev ch_layout ch_mode channel_coupling channel_layout channel_order channels cluster_size_limit cluster_time_limit " +
         "code_size coder compression_level cons_noisegen copyright context cryptokey cpl_start_band cues_to_front cutoff dash " +
         "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm drc_scale dsur_mode dsurex_mode " +
-        "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
+        "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters export_side_data extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
         "flipped_raw_rgb flv_full_metadata flv_ignore_prevtag flv_metadata flvflags fpsprobesize frag_duration frag_interleave frag_size fragment_index " +
         "frame_size framerate g gifflags gifimage global_palette global_quality graph heavy_compr huffman idct ignore_chapters ignore_editlist " +
         "ignore_length ignore_loop interleaved_read iods_audio_profile iods_video_profile ism_lookahead level live loop loro_cmixlev " +
@@ -41,7 +41,7 @@ internal static partial class KnownOptions
         "rc_qmod_amp rc_qmod_freq sc_threshold scan_offset scplx_mask seq_disp_ext seq_end skip_cmp skip_exp skip_factor skip_threshold " +
         "structured_slices subcmp subq tcplx_mask timecode_frame_start umv video_format " +
         "iterative_dia_size memc_only motion-est no_bitstream refs " +
-        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd").Split(' ')];
+        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids").Split(' ')];
 
     public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name) || FFmpeg.Codec.CPort.CDecoder.HasOption(name);
 }

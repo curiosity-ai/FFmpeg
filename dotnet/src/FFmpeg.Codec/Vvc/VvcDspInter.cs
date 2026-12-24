@@ -229,7 +229,7 @@ internal sealed partial class VvcDsp<P>
 
     // ------------------------------------------------------------------ 8.5.6.3.3 integer samples, BDOF and PROF
 
-    internal override void BdofFetchSamples(HPtr<short> _dst, HPtr<byte> _src, int srcStride, int xFrac, int yFrac, int w, int h)
+    private static void BdofFetchSamples(HPtr<short> _dst, HPtr<byte> _src, int srcStride, int xFrac, int yFrac, int w, int h)
     {
         srcStride >>= P.Size - 1;
         var src = new Pix<P>(_src) + ((xFrac >> 3) - 1) + ((yFrac >> 3) - 1) * srcStride;
@@ -248,8 +248,16 @@ internal sealed partial class VvcDsp<P>
         for (int i = 0; i < bw; i++) dst[i] = src[i] << InterShift;
     }
 
-    internal override void FetchSamples(HPtr<short> dst, HPtr<byte> src, int srcStride, int xFrac, int yFrac) =>
+    internal override void ProfFetch(HPtr<short> dst, HPtr<byte> src, int srcStride, HPtr<sbyte> hf, HPtr<sbyte> vf, int xFrac, int yFrac)
+    {
+        if (Simd256)
+        {
+            ProfFetchAvx2(dst.A!, dst.O, src.A!, src.O, srcStride, hf, vf, xFrac, yFrac);
+            return;
+        }
+        Put(0, 1, yFrac, xFrac, dst, src, srcStride, ProfSize, hf, vf, ProfSize);
         BdofFetchSamples(dst, src, srcStride, xFrac, yFrac, ProfSize, ProfSize);
+    }
 
     private static void Gradient(Tmp<P> gh, Tmp<P> gv, int gStride, Tmp<P> src, int w, int h)
     {
@@ -276,11 +284,12 @@ internal sealed partial class VvcDsp<P>
     {
         if (Simd256)
         {
-            for (int y = 0; y < 4; y++)
-            {
-                var v = ProfRow(src.A!, src.O + y * S, diffX, diffY, 4 * y);
-                Vector128.Narrow(v, v).GetLower().CopyTo(new Span<short>(_dst.A!, _dst.O + y * S, 4));
-            }
+            Prof4x4(src.A!, src.O, diffX, diffY, out var r01, out var r23);
+            Vector128<short> v0 = Narrow8(r01), v2 = Narrow8(r23);
+            Store(_dst.A!, _dst.O, v0);
+            Store(_dst.A!, _dst.O + S, Vector128.Shuffle(v0.AsInt64(), Vector128.Create(1L, 1)).AsInt16());
+            Store(_dst.A!, _dst.O + 2 * S, v2);
+            Store(_dst.A!, _dst.O + 3 * S, Vector128.Shuffle(v2.AsInt64(), Vector128.Create(1L, 1)).AsInt16());
             return;
         }
         Span<int> r = stackalloc int[16];
@@ -293,11 +302,9 @@ internal sealed partial class VvcDsp<P>
     {
         if (Simd256)
         {
-            for (int y = 0; y < 4; y++)
-            {
-                var v = ProfRow(src.A!, src.O + y * S, diffX, diffY, 4 * y);
-                P.Store4(_dst.A!, _dst.O + y * dstStride, (v + Vector128.Create(1 << (13 - P.Depth))) >> (14 - P.Depth));
-            }
+            Prof4x4(src.A!, src.O, diffX, diffY, out var r01, out var r23);
+            var add = Vector256.Create(1 << (13 - P.Depth));
+            Store4x4(_dst.A!, _dst.O, dstStride, (r01 + add) >> (14 - P.Depth), (r23 + add) >> (14 - P.Depth));
             return;
         }
         Span<int> r = stackalloc int[16];
@@ -313,9 +320,9 @@ internal sealed partial class VvcDsp<P>
         if (Simd256)
         {
             int sh = denom + 14 - P.Depth;
-            Vector128<int> w = Vector128.Create(wx), add = Vector128.Create(1 << (sh - 1)), o = Vector128.Create(ox << (P.Depth - 8));
-            for (int y = 0; y < 4; y++)
-                P.Store4(_dst.A!, _dst.O + y * dstStride, ((ProfRow(src.A!, src.O + y * S, diffX, diffY, 4 * y) * w + add) >> sh) + o);
+            Vector256<int> w = Vector256.Create(wx), add = Vector256.Create(1 << (sh - 1)), o = Vector256.Create(ox << (P.Depth - 8));
+            Prof4x4(src.A!, src.O, diffX, diffY, out var r01, out var r23);
+            Store4x4(_dst.A!, _dst.O, dstStride, ((r01 * w + add) >> sh) + o, ((r23 * w + add) >> sh) + o);
             return;
         }
         Span<int> r = stackalloc int[16];
@@ -354,13 +361,15 @@ internal sealed partial class VvcDsp<P>
         vy = sgy2 > 0 ? Math.Clamp((sgydi * 4 - ((vx * sgxgy) >> 1)) >> Log2(sgy2), -Limit, Limit) : 0;
     }
 
-    internal override void ApplyBdof(HPtr<byte> _dst, int dstStride, HPtr<short> _src0, HPtr<short> _src1, int w, int h)
+    internal override void ApplyBdof(HPtr<byte> _dst, int dstStride, HPtr<short> _src0, HPtr<short> _src1, int w, int h, HPtr<byte> int0, int stride0, HPtr<byte> int1, int stride1)
     {
         if (Simd256)
         {
-            ApplyBdofAvx2(_dst.A!, _dst.O, dstStride, _src0.A!, _src0.O, _src1.A!, _src1.O, w, h);
+            BdofAvx2(_dst.A!, _dst.O, dstStride, _src0.A!, _src0.O, _src1.A!, _src1.O, int0.A!, int0.O, stride0, int1.A!, int1.O, stride1, w, h);
             return;
         }
+        BdofFetchSamples(_src0, int0, stride0, 0, 0, w, h);
+        BdofFetchSamples(_src1, int1, stride1, 0, 0, w, h);
         Tmp<P> src0 = new(_src0), src1 = new(_src1), gh0 = new(_gh0), gv0 = new(_gv0), gh1 = new(_gh1), gv1 = new(_gv1);
         var dst = new Pix<P>(_dst);
         dstStride >>= P.Size - 1;
@@ -389,7 +398,8 @@ internal sealed partial class VvcDsp<P>
         {
             ReadOnlySpan<sbyte> f = VvcInterLumaDmvrFilters;
             int ix = (int)fx * 2, iy = (int)fy * 2;
-            DmvrAvx2(dst.A!, dst.O, _src.A!, _src.O, srcStride, w, h, mx, my, f[ix], f[ix + 1], f[iy], f[iy + 1]);
+            if (Simd512 && w <= 32) Dmvr512(dst.A!, dst.O, _src.A!, _src.O, srcStride, h, mx, my, f[ix], f[ix + 1], f[iy], f[iy + 1]);
+            else DmvrAvx2(dst.A!, dst.O, _src.A!, _src.O, srcStride, w, h, mx, my, f[ix], f[ix + 1], f[iy], f[iy + 1]);
             return;
         }
         srcStride >>= P.Size - 1;
