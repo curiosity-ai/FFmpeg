@@ -694,7 +694,8 @@ internal static partial class Vvc
             bool availableU = lc.CtbUpFlag != 0 || y0b != 0;
 
             int a = 0, b = 0;
-            Span<int> cand = stackalloc int[5];
+            InlineArray5<int> candBuf = default;
+            Span<int> cand = candBuf;
 
             if (!availableL || fc.Tab.Cpm[0][yA * minCbWidth + xA] != MODE_INTRA || fc.Tab.Imf[yA * minCbWidth + xA] != 0)
                 a = INTRA_PLANAR;
@@ -1252,7 +1253,8 @@ internal static partial class Vvc
     internal static void DeriveMmvd(VvcLocal lc, Ptr<MvField> mvf, Ptr<Mv> mmvdOffset)
     {
         SliceContext sc = lc.Sc;
-        Span<Mv> mmvd = stackalloc Mv[2];
+        InlineArray2<Mv> mmvdBuf = default;
+        Span<Mv> mmvd = mmvdBuf;
 
         if (mvf.V.PredFlag == PF_BI)
         {
@@ -1378,7 +1380,8 @@ internal static partial class Vvc
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = fc.Ps.Sps;
         PredictionUnit pu = lc.Cu.Pu;
-        Span<int> mergeGpmIdx = stackalloc int[2];
+        InlineArray2<int> mergeGpmIdxBuf = default;
+        Span<int> mergeGpmIdx = mergeGpmIdxBuf;
 
         pu.MergeGpmFlag = 1;
         pu.GpmPartitionIdx = (byte)VvcMergeGpmPartitionIdx(lc);
@@ -1491,7 +1494,8 @@ internal static partial class Vvc
 
     internal static void HlsMvdCoding(VvcLocal lc, Ptr<Mv> mvd)
     {
-        Span<int> mv = stackalloc int[2];
+        InlineArray2<int> mvBuf = default;
+        Span<int> mv = mvBuf;
 
         for (int i = 0; i < 2; i++)
             mv[i] = VvcAbsMvdGreater0Flag(lc);
@@ -1639,11 +1643,13 @@ internal static partial class Vvc
         int cbWidth = cu.CbWidth;
         int cbHeight = cu.CbHeight;
 
-        Span<int> mvpLxFlag = stackalloc int[2];
+        InlineArray2<int> mvpLxFlagBuf = default;
+        Span<int> mvpLxFlag = mvpLxFlagBuf;
         int cuAffineTypeFlag = 0;
         int numCpMv = 0;
         int amvrEnabled = 0, hasNoZeroMvd = 0, amvrShift = 0;
-        Span<Mv> mvds = stackalloc Mv[6];
+        InlineArray6<Mv> mvdsBuf = default;
+        Span<Mv> mvds = mvdsBuf;
 
         mi.PredFlag = VvcPredFlag(lc, rsh.ShSliceType == VVC_SLICE_TYPE_B ? 1 : 0);
         if (sps.R.SpsAffineEnabledFlag != 0 && cbWidth >= 16 && cbHeight >= 16)
@@ -1963,7 +1969,8 @@ internal static partial class Vvc
         int hlog2 = 31 - BitOperations.LeadingZeroCount((uint)(uint)(height | 1));
         int startIdx = tu.Tbs[0].CIdx;
         byte esc = cu.Plt[tu.Tbs[0].CIdx].Size;
-        Span<byte> runCopy = stackalloc byte[16];
+        InlineArray16<byte> runCopyBuf = default;
+        Span<byte> runCopy = runCopyBuf;
 
         for (int i = minPos; i < maxPos; i++)
         {
@@ -2061,9 +2068,10 @@ internal static partial class Vvc
         int prevRunPos = 0;
 
         int predictorSize = 0, start = 0, end = 0, ret = 0;
-        Span<bool> reused = stackalloc bool[63];
-        Span<byte> runType = stackalloc byte[4096];
-        Span<byte> index = stackalloc byte[4096];
+        Stack63<bool> reusedBuf = default;
+        Span<bool> reused = reusedBuf;
+        Span<byte> runType = lc.PaletteRunType;
+        Span<byte> index = lc.PaletteIndex;
 
         TransformUnit tu = null!;
 

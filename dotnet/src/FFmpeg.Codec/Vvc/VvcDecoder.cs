@@ -20,7 +20,7 @@ internal sealed partial class VvcFrame
     public MvField[] DmvrBuffer = [];
     /// <summary>The picture that is output if <see cref="Grain"/> is set.</summary>
     public readonly Frame GrainFrame = new();
-    public FilmGrain? Grain;
+    public GrainModel? Grain;
     public RefPicListTab[] RplBuffer = [], RplTabBuffer = [];
 }
 
@@ -135,7 +135,7 @@ internal sealed partial class VvcDecoder : Decoder
     private void Emit(Frame o)
     {
         o.PktDts = _packet?.Dts ?? FFConst.NoPts;
-        Hevc.HevcDecoder.ApplyCropping(o);
+        o.ApplyCropping(AlignedCropping);
         if ((o.Flags & FrameFlags.Discard) == 0) o.BestEffortTimestamp = _pts.Guess(o.Pts, o.PktDts);
         Output(o);
     }
@@ -420,7 +420,8 @@ internal sealed partial class VvcDecoder : Decoder
         {
             SetNewRef();
             _sei.Common.Attach(_fc.Ref.Frame.Frame);
-            if (_sei.Common.TakeGrain() is { } grain) StartGrain(_fc.Ref, grain);
+            var grain = _sei.Common.TakeGrain();
+            if (grain is not null || _sei.Common.HasAomGrain) StartGrain(_fc.Ref, grain);
             if (!IsIdr) VvcBumpFrame(s, _fc);
             _output = OutputFrame(sc.Sh.R.ShNoOutputOfPriorPicsFlag != 0, false);
             Err(VvcFrameRpl(s, _fc, sc));
@@ -437,14 +438,18 @@ internal sealed partial class VvcDecoder : Decoder
     /// check_film_grain and the film grain part of ff_h2645_sei_to_frame. As C looks at the message after the latter has
     /// cleared it, only persistent film grain is applied.
     /// </summary>
-    private void StartGrain(VvcFrame r, FilmGrain grain)
+    private void StartGrain(VvcFrame r, FilmGrain? grain)
     {
         var (vui, f, depth) = (_fc.Ps.Sps.R.Vui, r.Frame.Frame, _fc.Ps.Sps.BitDepth);
         var source = new GrainSource(depth, depth, vui.VuiFullRangeFlag + 1, vui.VuiColourPrimaries, vui.VuiTransferCharacteristics, vui.VuiMatrixCoeffs);
-        if (ExportFilmGrain) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
-        else if (grain.Persistent && grain.Supports(f.PixelFormat) && grain.Matches(f, source))
+        if (ExportFilmGrain)
         {
-            r.Grain = grain;
+            if (grain is not null) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
+            _sei.Common.AttachAomGrain(f);
+        }
+        else if ((grain is { Persistent: true } || _sei.Common.HasAomGrain) && GrainModel.Select(f, grain, source, _sei.Common.AomGrain) is { } model)
+        {
+            r.Grain = model;
             r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: Pictures);
             r.GrainFrame.CopyProps(f);
         }

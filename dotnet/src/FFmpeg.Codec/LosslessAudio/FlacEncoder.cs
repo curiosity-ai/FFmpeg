@@ -96,7 +96,7 @@ public sealed class FlacEncoder : Encoder
         _multiDimQuant = options.GetInt("multi_dim_quant", 0) != 0;
         if (_precision is < 0 or > 15 || _maxOrder > Lpc.MaxOrder || _minOrder > Lpc.MaxOrder || _maxPartition > MaxPartitionOrder ||
             _orderMethod > Lpc.OrderLog || _chModeOption > Flac.MidSide || _lpcType > Lpc.TypeCholesky)
-            throw FFmpegException.InvalidArgument("flac encoder option out of range");
+            throw FFmpegException.OutOfRange("flac encoder option out of range");
 
         if (_lpcType == Lpc.TypeNone) _minOrder = _maxOrder = 0;
         else if (_lpcType == Lpc.TypeFixed)

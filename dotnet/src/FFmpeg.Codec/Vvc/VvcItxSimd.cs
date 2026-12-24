@@ -94,7 +94,10 @@ internal static class VvcItxSimd
 
     private static void Columns(int[] a, int o, int w, int h, int columns, int[] t, int groups, bool symmetric)
     {
-        Span<Vector256<int>> even = stackalloc Vector256<int>[8], odd = stackalloc Vector256<int>[8];
+        InlineArray8<Vector256<int>> evenBuf = default;
+        Span<Vector256<int>> even = evenBuf;
+        InlineArray8<Vector256<int>> oddBuf = default;
+        Span<Vector256<int>> odd = oddBuf;
         even = even[..groups];
         odd = odd[..groups];
         Vector256<int> round = Vector256.Create(64), min = Vector256.Create((int)short.MinValue), max = Vector256.Create((int)short.MaxValue);
@@ -122,7 +125,8 @@ internal static class VvcItxSimd
 
     private static void Rows(int[] a, int o, int w, int rows, int[] t, int groups, bool symmetric, int shift)
     {
-        Span<int> pairs = stackalloc int[16];
+        InlineArray16<int> pairsBuf = default;
+        Span<int> pairs = pairsBuf;
         pairs = pairs[..(2 * groups)];
         var round = Vector256.Create(1 << shift - 1);
         var reverse = Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0);

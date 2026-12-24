@@ -30,7 +30,7 @@ internal sealed class OptionReader(CodecOptions options)
     {
         if (Str(name) is not { } s) return def;
         double v = Eval(name, s, consts);
-        if (double.IsNaN(v) || v < min || v > max) throw FFmpegException.InvalidArgument($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+        if (double.IsNaN(v) || v < min || v > max) throw FFmpegException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
         return v;
     }
 

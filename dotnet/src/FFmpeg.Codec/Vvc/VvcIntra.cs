@@ -58,7 +58,10 @@ internal static partial class Vvc
         int nonZeroSize = (w == 8 && h == 8) || (w == 4 && h == 4) ? 8 : 16;    // nonZeroSize
         int predModeIntra = DeriveIlfnstPredModeIntra(lc, tb);
         bool transpose = predModeIntra > 34;
-        Span<int> u = stackalloc int[16], v = stackalloc int[48];
+        InlineArray16<int> uBuf = default;
+        Span<int> u = uBuf;
+        Stack48<int> vBuf = default;
+        Span<int> v = vBuf;
 
         for (int x = 0; x < nonZeroSize; x++)
         {

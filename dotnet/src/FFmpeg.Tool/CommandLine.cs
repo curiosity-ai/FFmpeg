@@ -62,6 +62,7 @@ internal sealed class FileOptions(bool isInput)
             if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) continue;
             if (o.Name == "flags") AddFlags(d, o.Name, o.Value); else d[o.Name] = o.Value;
         }
+        _ = (d.Threads, d.ErrorConcealment); // report bad values, also for codecs that do not use them
         return d;
     }
 
@@ -78,8 +79,22 @@ internal sealed class FileOptions(bool isInput)
         return d;
     }
 
+    private static readonly HashSet<string> s_codecFlags =
+    [
+        "unaligned", "mv4", "qpel", "loop", "qscale", "recon_frame", "copy_opaque", "frame_duration", "pass1", "pass2", "gray", "psnr", "ildct",
+        "low_delay", "global_header", "bitexact", "aic", "ilme", "cgop", "output_corrupt",
+    ];
+    private static readonly HashSet<string> s_formatFlags =
+    [
+        "flush_packets", "ignidx", "genpts", "nofillin", "noparse", "igndts", "discardcorrupt", "sortdts", "fastseek", "nobuffer", "bitexact",
+        "autobsf", "legacy_id3v2_comm_keys",
+    ];
+
     private static void AddFlags(CodecOptions d, string name, string value)
     {
+        foreach (string s in value.Split('+', '-'))
+            if (s.Length > 0 && !(name == "flags" ? s_codecFlags : s_formatFlags).Contains(s) && !int.TryParse(s, out _))
+                throw FFmpegException.InvalidArgument($"Unable to parse \"{name}\" option value \"{value}\"");
         if (value.Contains("-bitexact")) d.Remove("bitexact");
         else if (value.Contains("bitexact")) d["bitexact"] = "1";
         var rest = value.Replace("+bitexact", "").Replace("-bitexact", "").Replace("bitexact", "");
@@ -169,6 +184,7 @@ public sealed class ToolOptions
                 value = negate ? "0" : "1";
             }
             else if (++i < a.Length) value = a[i];
+            else if (kind == 0 && canonical is not "b") throw new FFmpegException(ErrorCode.OptionNotFound, $"Unrecognized option '{name}'.");
             else throw FFmpegException.InvalidArgument($"Missing argument for option '{name}'.");
             if (fromFile)
             {
@@ -205,8 +221,10 @@ public sealed class ToolOptions
         switch (name)
         {
             case "auto_conversion_filters" when !on: throw FFmpegException.NotSupported("option -noauto_conversion_filters is not implemented");
-            case "y": Overwrite = true; break;
-            case "n": Overwrite = false; break;
+            case "y" or "n":
+                if (Overwrite == (name == "n")) throw FFmpegException.InvalidArgument("Error, both -y and -n supplied. Exiting.");
+                Overwrite = name == "y";
+                break;
             case "copyts": CopyTs = on; break;
             case "start_at_zero": StartAtZero = on; break;
             case "xerror": ExitOnError = on; break;

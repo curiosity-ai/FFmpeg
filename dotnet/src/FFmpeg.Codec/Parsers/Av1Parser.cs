@@ -37,7 +37,7 @@ internal sealed class Av1Parser : Parser
 
     // the last frame header
     private int _type, _frameWidth, _frameHeight, _renderWidth, _renderHeight;
-    private bool _show, _showExisting;
+    private bool _show, _showExisting, _hasFrame;
 
     public Av1Parser() => PictureType = PictureType.None;
 
@@ -53,9 +53,16 @@ internal sealed class Av1Parser : Parser
         return input.Length;
     }
 
-    public override void ParseComplete(ReadOnlySpan<byte> data)
+    public override void ParseComplete(ReadOnlySpan<byte> data) => ParseComplete(data, out _);
+
+    /// <summary>The maximum frame size of the sequence.</summary>
+    internal (int Width, int Height) SequenceSize => _seq is { } s ? (s.MaxWidth, s.MaxHeight) : default;
+
+    /// <summary>False when the data is damaged; frame: there is one that has to be decoded.</summary>
+    internal bool ParseComplete(ReadOnlySpan<byte> data, out bool frame)
     {
         IsKey = null;
+        _hasFrame = false;
         PictureType = PictureType.None;
         if (_extraData.Length > 0 && !_extraDataParsed)
         {
@@ -64,30 +71,30 @@ internal sealed class Av1Parser : Parser
             if ((e[0] & 0x80) == 0) ReadUnits(e, false);
             else if ((e[0] & 0x7f) == 1 && e.Length > 4) ReadUnits(e[4..], false);
         }
-        if (!ReadUnits(data, true) || _seq is not { } s)
+        bool ok = ReadUnits(data, true);
+        frame = _hasFrame;
+        if (!ok || _seq is not { } s)
         {
             (IsKey, PictureType) = (null, PictureType.None);
-            return;
+            return ok && !frame;
         }
 
         Par ??= new() { CodecType = MediaType.Video, CodecId = CodecId.Av1 };
-        // C takes the pixel format from its AV1 decoder, which derives the same one from the same header
+        // C takes the pixel format from its AV1 decoder, which does not know the RGB formats
         Par.PixelFormat = Format(s);
         (Par.Profile, Par.Level) = (s.Profile, s.Level);
         (Par.ColorSpace, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorRange) = (s.Matrix, s.Primaries, s.Transfer, s.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg);
         if (s.FrameRate.Num != 0) Par.FrameRate = s.FrameRate;
+        return true;
     }
 
     private static PixelFormat Format(Sequence s) => (s.Mono, s.SubX, s.SubY, s.BitDepth) switch
     {
         (true, _, _, 8) => PixelFormat.Gray, (true, _, _, 10) => PixelFormat.Gray10le, (true, _, _, _) => PixelFormat.Gray12le,
-        (_, 0, _, 8) => IsRgb(s) ? PixelFormat.Gbrp : PixelFormat.Yuv444p, (_, 0, _, 10) => IsRgb(s) ? PixelFormat.Gbrp10le : PixelFormat.Yuv444p10le,
-        (_, 0, _, _) => IsRgb(s) ? PixelFormat.Gbrp12le : PixelFormat.Yuv444p12le,
+        (_, 0, _, 8) => PixelFormat.Yuv444p, (_, 0, _, 10) => PixelFormat.Yuv444p10le, (_, 0, _, _) => PixelFormat.Yuv444p12le,
         (_, _, 0, 8) => PixelFormat.Yuv422p, (_, _, 0, 10) => PixelFormat.Yuv422p10le, (_, _, 0, _) => PixelFormat.Yuv422p12le,
         (_, _, _, 8) => PixelFormat.Yuv420p, (_, _, _, 10) => PixelFormat.Yuv420p10le, _ => PixelFormat.Yuv420p12le,
     };
-
-    private static bool IsRgb(Sequence s) => s is { Matrix: 0, Primaries: 1, Transfer: 13 };
 
     /// <summary>cbs_av1_split_fragment + cbs_av1_read_unit; false when the data is damaged.</summary>
     private bool ReadUnits(ReadOnlySpan<byte> d, bool frames)
@@ -118,6 +125,7 @@ internal sealed class Av1Parser : Parser
                     if (seenHeader) break; // a copy of the previous one
                     if (!ReadFrameHeader(payload)) return false;
                     seenHeader = type != 6 && !_showExisting;
+                    _hasFrame |= !_showExisting;
                     if (frames && type != 7) Describe();
                     break;
                 case 4: // tile group: assume the frame is complete

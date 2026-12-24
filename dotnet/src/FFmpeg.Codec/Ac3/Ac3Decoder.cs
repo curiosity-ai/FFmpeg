@@ -32,7 +32,7 @@ namespace FFmpeg.Codec.Ac3
             double Range(string name, double value, double min, double max)
             {
                 double v = options.GetDouble(name, value);
-                return v >= min && v <= max ? v : throw FFmpegException.InvalidArgument($"value {v} for option {name} out of range [{min} - {max}]");
+                return v >= min && v <= max ? v : throw FFmpegException.OutOfRange($"value {v} for option {name} out of range [{min} - {max}]");
             }
         }
 

@@ -30,7 +30,7 @@ public ref struct BitReader
     }
 
     public readonly int SizeInBits => _sizeBits;
-    /// <summary>The data the reader was made with.</summary>
+    /// <summary>The buffer that positions count from, for loops with their own bit reading.</summary>
     public readonly ReadOnlySpan<byte> Buffer => _buf;
     /// <summary>get_bits_count.</summary>
     public readonly int Position { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _next * 8 - _valid; }

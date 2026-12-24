@@ -263,7 +263,12 @@ internal static partial class Rv34
     {
         MpvCtx s = r.S;
         int mvPos = s.MbX * 2 + s.MbY * 2 * s.B8Stride;
-        Span<int> a = stackalloc int[2], b = stackalloc int[2], c = stackalloc int[2];
+        InlineArray2<int> aBuf = default;
+        Span<int> a = aBuf;
+        InlineArray2<int> bBuf = default;
+        Span<int> b = bBuf;
+        InlineArray2<int> cBuf = default;
+        Span<int> c = cBuf;
         int i = 0, j = 0;
         int mx = 0, my = 0;
         HPtr<int> avail = r.AvailCache.H(AvailIndexes[subblockNo]);
@@ -355,7 +360,12 @@ internal static partial class Rv34
         MpvCtx s = r.S;
         int mbPos = s.MbX + s.MbY * s.MbStride;
         int mvPos = s.MbX * 2 + s.MbY * 2 * s.B8Stride;
-        Span<int> a = stackalloc int[2], b = stackalloc int[2], c = stackalloc int[2];
+        InlineArray2<int> aBuf = default;
+        Span<int> a = aBuf;
+        InlineArray2<int> bBuf = default;
+        Span<int> b = bBuf;
+        InlineArray2<int> cBuf = default;
+        Span<int> c = cBuf;
         int hasA = 0, hasB = 0, hasC = 0;
         int mx = 0, my = 0;
         int i = 0, j = 0;
@@ -410,7 +420,12 @@ internal static partial class Rv34
     {
         MpvCtx s = r.S;
         int mvPos = s.MbX * 2 + s.MbY * 2 * s.B8Stride;
-        Span<int> a = stackalloc int[2], b = stackalloc int[2], c = stackalloc int[2];
+        InlineArray2<int> aBuf = default;
+        Span<int> a = aBuf;
+        InlineArray2<int> bBuf = default;
+        Span<int> b = bBuf;
+        InlineArray2<int> cBuf = default;
+        Span<int> c = cBuf;
         int i = 0, j = 0, k = 0;
         int mx = 0, my = 0;
         HPtr<int> avail = r.AvailCache.H(AvailIndexes[0]);
@@ -811,7 +826,8 @@ internal static partial class Rv34
 
     internal static void Rv34OutputI16x16(RV34DecContext r, HPtr<sbyte> intraTypes, int cbp)
     {
-        Span<short> laBlock16 = stackalloc short[16];
+        InlineArray16<short> laBlock16Buf = default;
+        Span<short> laBlock16 = laBlock16Buf;
         Ptr<short> block16 = laBlock16.P();
         MpvCtx s = r.S;
         BitCtx gb = r.Gb;
@@ -883,7 +899,8 @@ internal static partial class Rv34
     {
         MpvCtx s = r.S;
         HPtr<byte> dst = s.Dest[0];
-        Span<int> avail = stackalloc int[48];
+        Stack48<int> availBuf = default;
+        Span<int> avail = availBuf;
         int i = 0, j = 0, k = 0;
         int idx = 0, qAc = 0, qDc = 0;
 
@@ -1040,7 +1057,8 @@ internal static partial class Rv34
         if (r.Is16 != 0)
         {
             // Only for RV34_MB_P_MIX16x16
-            Span<short> laBlock16 = stackalloc short[16];
+            InlineArray16<short> laBlock16Buf = default;
+            Span<short> laBlock16 = laBlock16Buf;
             Ptr<short> block16 = laBlock16.P();
             block16.Clear(16);
             qDc = Rv34QscaleTab[r.LumaDcQuantP[s.Qscale]];

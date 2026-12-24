@@ -1294,8 +1294,10 @@ internal static partial class Vvc
         HPtr<byte> sbCodedFlag = rc.SbCodedFlag.H(ys * rc.WidthInSbs + xs);
         bool inferSbSigCoeffFlag = true;
         int lastScanPosPass1 = -1, lastScanPosPass2 = -1, n = 0;
-        Span<int> absLevelGtxFlag = stackalloc int[16];
-        Span<int> absLevelPass2 = stackalloc int[16];    // AbsLevelPass2
+        InlineArray16<int> absLevelGtxFlagBuf = default;
+        Span<int> absLevelGtxFlag = absLevelGtxFlagBuf;
+        InlineArray16<int> absLevelPass2Buf = default;
+        Span<int> absLevelPass2 = absLevelPass2Buf;    // AbsLevelPass2
 
         if (i != rc.LastSubBlock || rc.InferSbCbf == 0)
             sbCodedFlag[0] = (byte)SbCodedFlagDecode(lc, sbCodedFlag, rc, xs, ys);
@@ -1429,16 +1431,20 @@ internal static partial class Vvc
     {
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
         TransformBlock tb = rc.Tb;
-        Span<byte> sigIndex = stackalloc byte[16];
-        Span<byte> sigDep = stackalloc byte[16];
+        InlineArray16<byte> sigIndexBuf = default;
+        Span<byte> sigIndex = sigIndexBuf;
+        InlineArray16<byte> sigDepBuf = default;
+        Span<byte> sigDep = sigDepBuf;
         int nbSignificant = 0;
         int firstPosMode0 = 0, firstPosMode1 = 0;
         bool inferSbDcSigCoeffFlag = false;
         int n = 0, parity = 0;
-        Span<int> absLevelGt2Flag = stackalloc int[16];
+        InlineArray16<int> absLevelGt2FlagBuf = default;
+        Span<int> absLevelGt2Flag = absLevelGt2FlagBuf;
         int stride = rc.Pass1Stride;
         HPtr<ushort> context = rc.Pass1Context.H(2 * stride + 2);
-        Span<int> levels = stackalloc int[16];
+        InlineArray16<int> levelsBuf = default;
+        Span<int> levels = levelsBuf;
         int xs = rc.SbScanXOff[i];
         int ys = rc.SbScanYOff[i];
         HPtr<byte> sbCodedFlag = rc.SbCodedFlag.H(ys * rc.WidthInSbs + xs);

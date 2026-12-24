@@ -11,7 +11,7 @@ namespace FFmpeg.Codec.H264;
 public readonly record struct GrainSource(int DepthLuma, int DepthChroma, int Range = 0, int Primaries = 2, int Transfer = 2, int Matrix = 2);
 
 /// <summary>H2645SEIFilmGrainCharacteristics: a film grain characteristics message.</summary>
-public sealed class FilmGrain
+public sealed class FilmGrain : GrainModel
 {
     /// <summary>AV_FRAME_DATA_FILM_GRAIN_PARAMS.</summary>
     public const int SideDataType = 21;
@@ -155,7 +155,7 @@ public sealed class FilmGrain
     }
 
     /// <summary>ff_h274_apply_film_grain; both frames are 8 bit 4:2:0 of the same size.</summary>
-    public void Apply(Frame output, Frame input, int seed)
+    public override void Apply(Frame output, Frame input, int seed)
     {
         int stride = output.Width + 7 & ~7;
         short[] grain = ArrayPool<short>.Shared.Rent(stride * 8 + 16);

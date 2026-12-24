@@ -199,7 +199,8 @@ public sealed class CDecoder : Decoder
                 if (b is null || b.Array != a.data[i].A) b = Array.Find(a.Buffers, x => x is not null && x.Array == a.data[i].A) ?? throw FFmpegException.InvalidData("frame data without a buffer");
                 f.SetPlane(i, new() { Buffer = b.AddRef(), Offset = a.data[i].O, Stride = a.linesize[i] });
             }
-            if (a.crop_top != 0 || a.crop_left != 0 || a.crop_bottom != 0 || a.crop_right != 0) Crop(f, a);
+            (f.CropLeft, f.CropRight, f.CropTop, f.CropBottom) = ((int)a.crop_left, (int)a.crop_right, (int)a.crop_top, (int)a.crop_bottom);
+            f.ApplyCropping(AlignedCropping);
         }
         f.Flags = (FrameFlags)a.flags;
         if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
@@ -217,16 +218,6 @@ public sealed class CDecoder : Decoder
             c.@internal.skip_samples = 0;
         }
         Output(f);
-    }
-
-    /// <summary>av_frame_apply_cropping</summary>
-    private static void Crop(Frame f, AVFrame a)
-    {
-        var d = PixelFormats.Get(f.PixelFormat);
-        for (int p = 0; p < f.PlaneCount; p++)
-            f.Planes[p].Offset += (int)a.crop_top / (p is 1 or 2 ? 1 << d.Log2ChromaH : 1) * f.Planes[p].Stride + d.LineSize(p, (int)a.crop_left);
-        f.Width -= (int)(a.crop_left + a.crop_right);
-        f.Height -= (int)(a.crop_top + a.crop_bottom);
     }
 
     private long GuessPts(long pts, long dts)
@@ -351,15 +342,15 @@ public sealed class CEncoder : Encoder
         switch (k)
         {
             case "b" or "ab" or "b:v" or "b:a": c.bit_rate = Bits(v); break;
-            case "g": c.gop_size = int.Parse(v); break;
+            case "g": c.gop_size = Options.GetInt(k, 0); break;
             case "qscale" or "q" or "global_quality" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
-            case "qmin": c.qmin = int.Parse(v); break;
-            case "qmax": c.qmax = int.Parse(v); break;
-            case "keyint_min": c.keyint_min = int.Parse(v); break;
-            case "trellis": c.trellis = int.Parse(v); break;
-            case "compression_level": c.compression_level = int.Parse(v); break;
+            case "qmin": c.qmin = Options.GetInt(k, 0); break;
+            case "qmax": c.qmax = Options.GetInt(k, 0); break;
+            case "keyint_min": c.keyint_min = Options.GetInt(k, 0); break;
+            case "trellis": c.trellis = Options.GetInt(k, 0); break;
+            case "compression_level": c.compression_level = Options.GetInt(k, 0); break;
             case "audio_service_type": c.audio_service_type = int.TryParse(v, out int st) ? st : Math.Max(0, Array.IndexOf(["ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka"], v)); break;
-            case "bf": c.max_b_frames = int.Parse(v); break;
+            case "bf": c.max_b_frames = Options.GetInt(k, 0); break;
             case "strict": c.strict_std_compliance = v switch { "experimental" => -2, "unofficial" => -1, "normal" => 0, _ => int.TryParse(v, out int s) ? s : 0 }; break;
         }
         static long Bits(string v) => v.EndsWith('k') ? (long)(double.Parse(v[..^1]) * 1000) : v.EndsWith('M') ? (long)(double.Parse(v[..^1]) * 1000000) : (long)double.Parse(v);

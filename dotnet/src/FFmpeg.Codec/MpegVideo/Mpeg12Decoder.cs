@@ -73,7 +73,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         _mpeg2 = par.CodecId == CodecId.Mpeg2video;
         Par.ColorRange = ColorRange.Mpeg;
         _ccFormat = options.TryGetValue("cc_format", out var s) ? s switch { "a53" => 1, "scte20" => 2, "dvd" => 3, "dish" => 4, _ => 0 } : 0;
-        _concealment = options.GetInt("ec", 3) != 0;
+        _concealment = options.ErrorConcealment != 0;
         SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
         if (par.CodecId == CodecId.Ipu) InitIpu();
         else if (options.SliceThreads && options.Threads > 1 && !Explode)

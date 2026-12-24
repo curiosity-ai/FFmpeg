@@ -257,12 +257,30 @@ public abstract class Muxer : IDisposable
             var par = st.Par;
             if (par.CodecType == MediaType.Audio && par.SampleRate <= 0) throw FFmpegException.InvalidArgument("sample rate not set");
             if (par.CodecType == MediaType.Audio && par.BlockAlign == 0) par.BlockAlign = par.ChannelLayout.Channels * Codec.Pcm.AudioUtil.BitsPerSample(par.CodecId) >> 3;
-            if (par.CodecType != MediaType.Video) continue;
+            if (par.CodecType != MediaType.Video)
+            {
+                CheckTag(par);
+                continue;
+            }
             if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw FFmpegException.InvalidArgument("dimensions not set");
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
             if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
                 throw FFmpegException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
+            CheckTag(par);
         }
+    }
+
+    /// <summary>What ffmpeg does to the codec tag of a stream copy: one that means something else here is dropped when there is another for the codec.</summary>
+    public void DropForeignTag(CodecParameters par)
+    {
+        if (TagTables is { } tables && Riff.RiffTags.GetId(tables, par.CodecTag) != par.CodecId && Riff.RiffTags.FindTag(tables, par.CodecId) is not null) par.CodecTag = 0;
+    }
+
+    private void CheckTag(CodecParameters par)
+    {
+        if (TagTables is not { } tables || par.CodecTag == 0 || Riff.RiffTags.IsValid(tables, par, FormatUtil.Strictness(Options) >= 0)) return;
+        if (par.CodecId == CodecId.Rawvideo && (Riff.RiffTags.FindTag(tables, par.CodecId) ?? 0) is 0 or 0x20776172) par.CodecTag = 0;
+        else throw FFmpegException.InvalidData($"Tag 0x{par.CodecTag:x8} incompatible with output codec id '{(int)par.CodecId}'");
     }
 
     /// <summary>May change stream TimeBase; the caller rescales packets to the TimeBase in effect after this call.</summary>
@@ -293,10 +311,10 @@ public static class FormatRegistry
 
     private static readonly Lock s_lock = new();
 
-    /// <summary>Replaces the list, so that formats may be added while other threads probe.</summary>
+    /// <summary>Replaces the list, so that formats may be added while other threads probe. The first demuxer of a name wins: two with the same probe would make every file ambiguous.</summary>
     public static void Add(DemuxerInfo d)
     {
-        lock (s_lock) s_demuxers = [.. s_demuxers, d];
+        lock (s_lock) if (!s_demuxers.Exists(x => x.Name == d.Name)) s_demuxers = [.. s_demuxers, d];
     }
 
     public static void Add(MuxerInfo m) => s_muxers.Add(m);
@@ -315,6 +333,7 @@ public static class FormatRegistry
     {
         DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'");
         if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
+        if (options?.GetLong("probesize", 32) is < 32 and var bad) throw FFmpegException.OutOfRange($"Value {bad} for parameter 'probesize' out of range [32 - {long.MaxValue}]");
         var io = info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url);
         try
         {
@@ -330,6 +349,7 @@ public static class FormatRegistry
             d.FindStreamInfo();
         d.UpdateGroupSizes();
             d.Probing = false;
+            d.ThrowIfNoStreams();
             return d;
         }
         catch
@@ -390,8 +410,9 @@ public static class FormatRegistry
                 undecided |= score == DemuxerInfo.Undecided;
                 if (d.ProbeFile is null && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null ? 50 : 1);
                 if (score > bestScore) (best, bestScore) = (d, score);
+                else if (score == bestScore) best = null; // ambiguous
             }
-            if (bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
+            if (best is not null && bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
             if (last) return null;
         }
     }
@@ -405,6 +426,7 @@ public static class FormatRegistry
         {
             int score = d.Probe?.Invoke(data) ?? 0;
             if (score > bestScore) (best, bestScore) = (d, score);
+            else if (score == bestScore) best = null;
         }
         return (best, bestScore);
     }

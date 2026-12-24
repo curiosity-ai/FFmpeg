@@ -124,7 +124,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
                 if (!FindRange(start, range))
                 {
                     if (!_hasIo && !File.Exists(Url))
-                        throw new FFmpegException(ErrorCode.IO, $"Could find no file or sequence with path '{Url}' and index in the range {start}-{(long)start + range - 1}");
+                        throw new FileNotFoundException($"Could find no file or sequence with path '{Url}' and index in the range {start}-{(long)start + range - 1}");
                     _pattern = Pattern.None;
                 }
             }

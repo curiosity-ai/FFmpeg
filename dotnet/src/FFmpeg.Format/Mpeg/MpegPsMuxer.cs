@@ -80,7 +80,7 @@ internal sealed class MpegPsMuxer(string format) : Muxer
     private static FFmpegException Invalid(string s) => FFmpegException.InvalidArgument(s);
 
     private int Option(string name, int def, int min, int max) => Options.GetInt(name, def) is var v && v >= min && v <= max ? v
-        : throw Invalid($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
+        : throw FFmpegException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
 
     // ---------------------------------------------------------------- headers
 

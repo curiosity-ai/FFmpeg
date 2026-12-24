@@ -29,12 +29,26 @@ public abstract partial class Demuxer
         if (sti.ExtractSupported && ExtractExtradata.Extract(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
     }
 
+    private FFmpegException? _readError;
+
+    /// <summary>avformat_find_stream_info fails with the last read error, which ffmpeg and ffprobe only care about if there is no stream.</summary>
+    internal void ThrowIfNoStreams()
+    {
+        if (Streams.Count == 0 && _readError is { } e) throw e;
+    }
+
     /// <summary>An error while probing only ends the analysis; the caller sees it again when it reads on.</summary>
     private bool TryReadFrameInternal(Packet pkt)
     {
-        try { return ReadFrameInternal(pkt); }
+        try
+        {
+            if (ReadFrameInternal(pkt)) return true;
+            _readError = new(ErrorCode.EndOfFile, $"{Url}: End of file");
+            return false;
+        }
         catch (FFmpegException e)
         {
+            _readError = e;
             Log.Verbose($"probing stopped: {e.Message}");
             pkt.Unref();
             return false;
@@ -367,7 +381,7 @@ public abstract partial class Demuxer
     internal void FindStreamInfo()
     {
         long oldOffset = IO.Position, readSize = 0;
-        long probeSize = ProbeSize, maxAnalyze = Options.TryGetValue("analyzeduration", out var ad) ? long.Parse(ad) : 0;
+        long probeSize = ProbeSize, maxAnalyze = Options.GetLong("analyzeduration", 0);
         long maxStream = maxAnalyze, maxSubtitle = maxAnalyze;
         if (maxAnalyze == 0)
         {

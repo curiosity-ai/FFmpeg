@@ -358,7 +358,8 @@ internal static partial class Vvc
 
     internal static void DeriveSubblockDiffMvs(VvcLocal lc, PredictionUnit pu, Ptr<SubblockParams> sp, int lx)
     {
-        Span<Mv> laDiff = stackalloc Mv[1];
+        Stack1<Mv> laDiffBuf = default;
+        Span<Mv> laDiff = laDiffBuf;
         pu.CbProfFlag[lx] = DeriveCbProfFlagLx(lc, pu, lx, sp.V.IsFallback);
         if (pu.CbProfFlag[lx] != 0)
         {
@@ -793,7 +794,8 @@ internal static partial class Vvc
     internal static void VvcLumaMvMergeMode(VvcLocal lc, int mergeIdx, int ciipFlag, Ptr<MvField> mv)
     {
         CodingUnit cu = lc.Cu;
-        Span<MvField> candList = stackalloc MvField[6];
+        InlineArray6<MvField> candListBuf = default;
+        Span<MvField> candList = candListBuf;
 
         VvcSetNeighbourAvailable(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight);
         MvMergeMode(lc, mergeIdx, candList.P());
@@ -806,7 +808,8 @@ internal static partial class Vvc
     internal static void VvcLumaMvMergeGpm(VvcLocal lc, Ptr<int> mergeGpmIdx, HPtr<MvField> mv)
     {
         CodingUnit cu = lc.Cu;
-        Span<MvField> candList = stackalloc MvField[6];
+        InlineArray6<MvField> candListBuf = default;
+        Span<MvField> candList = candListBuf;
 
         Span<int> idx = [mergeGpmIdx[0], mergeGpmIdx[1] + (mergeGpmIdx[1] >= mergeGpmIdx[0] ? 1 : 0)];
 
@@ -1073,7 +1076,8 @@ internal static partial class Vvc
         int n = A1;
         HPtr<MvField> a1 = default;
         MvField ctrMvf = default;
-        Span<Mv> laTempMv = stackalloc Mv[1];
+        Stack1<Mv> laTempMvBuf = default;
+        Span<Mv> laTempMv = laTempMvBuf;
         Ptr<Mv> tempMv = laTempMv.P();
         int xCtb = x0 >> ctbLog2Size << ctbLog2Size;
         int yCtb = y0 >> ctbLog2Size << ctbLog2Size;
@@ -1527,7 +1531,8 @@ internal static partial class Vvc
         Span<int> bk = [B0, B1, B2];
         NeighbourContext nctx = lc.Nctx;
         int availableA = 0, numCands = 0;
-        Span<Mv> laMvA = stackalloc Mv[1];
+        Stack1<Mv> laMvABuf = default;
+        Span<Mv> laMvA = laMvABuf;
         Ptr<Mv> mvA = laMvA.P();
 
         InitNeighbourContext(nctx, lc);
@@ -1710,7 +1715,8 @@ internal static partial class Vvc
     internal static void IbcMergeCandidates(VvcLocal lc, int mergeIdx, Ptr<Mv> mv)
     {
         CodingUnit cu = lc.Cu;
-        Span<Mv> laCandList = stackalloc Mv[6];
+        InlineArray6<Mv> laCandListBuf = default;
+        Span<Mv> laCandList = laCandListBuf;
         Ptr<Mv> candList = laCandList.P();
         int nbCands = 0;
 
@@ -1740,7 +1746,8 @@ internal static partial class Vvc
 
     internal static int VvcMvpIbc(VvcLocal lc, int mvpL0Flag, int amvrShift, HPtr<Mv> mv)
     {
-        Span<Mv> laMvp = stackalloc Mv[1];
+        Stack1<Mv> laMvpBuf = default;
+        Span<Mv> laMvp = laMvpBuf;
         Ptr<Mv> mvp = laMvp.P();
 
         IbcMergeCandidates(lc, mvpL0Flag, mvp);
@@ -1824,7 +1831,8 @@ internal static partial class Vvc
         Span<int> bk = [B0, B1, B2];
         int numCp = (int)((uint)motionModelIdc + 1u);
         NeighbourContext nctx = lc.Nctx;
-        Span<int> available = stackalloc int[3];
+        InlineArray3<int> availableBuf = default;
+        Span<int> available = availableBuf;
         int numCands = 0;
 
         InitNeighbourContext(nctx, lc);

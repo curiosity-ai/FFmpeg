@@ -195,6 +195,7 @@ internal sealed class OutputFile : IDisposable
         foreach (var s in Streams)
         {
             var d = s.St;
+            if (s.CopiesTag) mux.DropForeignTag(d.Par);
             var st = s.St = mux.AddStream(d.Par, d.TimeBase);
             (st.Id, st.SampleAspectRatio, st.AvgFrameRate, st.RealFrameRate, st.Disposition, st.Metadata, st.Duration) =
                 (d.Id, d.SampleAspectRatio, d.AvgFrameRate, d.RealFrameRate, d.Disposition, d.Metadata, d.Duration);
