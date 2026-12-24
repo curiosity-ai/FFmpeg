@@ -95,6 +95,29 @@ Console.WriteLine($"{info.Duration} {info.Video?.Width}x{info.Video?.Height} {in
 A job that fails throws a `MediaException` with an `Error` (`FileNotFound`, `FileExists`, `InvalidData`, `UnknownComponent` ...) and the
 messages that led to it. `OnLog` gets messages while the job runs; each job has its own, also when several run at the same time.
 
+## Patents
+
+The licence of this package covers its code. It does not give you patent licences, and nobody has checked which patents its codecs use.
+H.264, H.265 (HEVC), H.266 (VVC), AAC and other formats may need one if you use or distribute them, above all in a commercial product; that depends on
+your product and country. **Checking this and getting the licences you need is up to you.** This is no legal advice.
+
+To make sure that a program does not decode or encode such formats, call this once when it starts:
+
+```csharp
+MediaPatents.Block();                   // everything in MediaPatents.Codecs
+MediaPatents.Block("hevc", "vvc");      // or the ones you name
+```
+
+Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing files and copying streams with `Copy()` still work. The same can be set in the project file:
+
+```xml
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="FFmpeg.BlockPatentedCodecs" Value="true" />
+</ItemGroup>
+```
+
+`MediaPatents.Codecs` is a cautious list of formats for which licences are known to be offered or claimed. It may be incomplete, and some of the patents may have ended.
+
 ## Good to know
 
 - **No encoder for H.264, H.265, VP8, VP9, AV1 or MP3.** FFmpeg uses external libraries for
