@@ -294,19 +294,30 @@ internal sealed partial class H264Slice
             _nnzCache[Scan8[n & 63]] = 0;
             return;
         }
-        int f = MbField ? 14 : 0, count = 0, end = 15 - first, last = 0;
-        var sig = cs.AsSpan(H264Tables.SigCoeffOffset[f + cat], 16);
-        var lst = cs.AsSpan(H264Tables.LastCoeffOffset[f + cat], 16);
+        int f = MbField ? 14 : 0, count = 0, end = 15 - first, i = 0;
         var idx = _sigIndex.AsSpan(0, 16);
         var scan = scanTable.AsSpan(first, 16);
-        for (; last < end; last++)
         {
-            if (c.Get(ref sig[last & 15]) == 0) continue;
-            idx[count++ & 15] = scan[last & 15];
-            if (c.Get(ref lst[last & 15]) != 0) goto done;
+            // The significance map without a branch per flag, since those are hard to predict: one bin per iteration, and a significant
+            // coefficient does not advance the position but switches to the contexts of the last flag.
+            int sig = H264Tables.SigCoeffOffset[f + cat], toLast = H264Tables.LastCoeffOffset[f + cat] - sig, p = sig;
+            int inLast = 0; // all ones when the bin is a last flag
+            ulong e = CabacReader.Entry(cs[p]);
+            do
+            {
+                int bin = -c.Get(e, out cs[p]);
+                ulong eLast = CabacReader.Entry(cs[sig + toLast + i]), eNext = CabacReader.Entry(cs[sig + i + 1]);
+                idx[count & 15] = scan[i & 15];
+                if ((bin & inLast) != 0) goto done;
+                inLast = bin;
+                count -= bin;
+                i += 1 + bin;
+                e = eNext ^ ((eNext ^ eLast) & (ulong)(long)bin);
+                p = sig + i + (toLast & bin);
+            } while (i < end);
+            idx[count++ & 15] = scan[i & 15];
+        done:;
         }
-        idx[count++ & 15] = scan[last & 15];
-    done:
         _nnzCache[Scan8[n & 63]] = (byte)count;
         var block = _mb.AsSpan(blk, 16);
         var q = qmul.AsSpan(qoff, 16);
@@ -335,7 +346,7 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Residual8x8(int cat, int n, byte[] scanTable, int[] qmul, int qoff)
     {
-        int s8 = Scan8[n & 63], f = MbField ? 1 : 0, count = 0, last = 0;
+        int s8 = Scan8[n & 63], f = MbField ? 1 : 0, count = 0, i = 0;
         int cbf = _chromaIdc == 3 ? CbfCtx(cat, n) : -1;
         var c = _cabac;
         byte[] cs = _cs;
@@ -345,20 +356,32 @@ internal sealed partial class H264Slice
             _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = 0;
             return;
         }
-        var sig = cs.AsSpan(H264Tables.SigCoeffOffset[f * 14 + cat], 16);
-        var lst = cs.AsSpan(H264Tables.LastCoeffOffset[f * 14 + cat], 16);
         var sigOff = H264Tables.SigCoeffOffset8x8.Slice(f * 63, 63);
         var lastOff = H264Tables.CabacTables.Slice(1280, 63);
         var idx = _sigIndex.AsSpan(0, 64);
         var scan = scanTable.AsSpan(0, 64);
-        for (; last < sigOff.Length; last++)
         {
-            if (c.Get(ref sig[sigOff[last] & 15]) == 0) continue;
-            idx[count++ & 63] = scan[last];
-            if (c.Get(ref lst[lastOff[last] & 15]) != 0) goto done;
+            // as in Residual4x4
+            int sig = H264Tables.SigCoeffOffset[f * 14 + cat], lst = H264Tables.LastCoeffOffset[f * 14 + cat], p = sig;
+            int inLast = 0;
+            ulong e = CabacReader.Entry(cs[p]);
+            while (true)
+            {
+                int bin = -c.Get(e, out cs[p]);
+                idx[count & 63] = scan[i];
+                int pLast = lst + lastOff[i], pNext = sig + (i + 1 < sigOff.Length ? sigOff[i + 1] : 0);
+                ulong eLast = CabacReader.Entry(cs[pLast]), eNext = CabacReader.Entry(cs[pNext]);
+                if ((bin & inLast) != 0) goto done;
+                inLast = bin;
+                count -= bin;
+                i += 1 + bin;
+                e = eNext ^ ((eNext ^ eLast) & (ulong)(long)bin);
+                p = pNext ^ ((pNext ^ pLast) & bin);
+                if ((uint)i >= (uint)lastOff.Length) break;
+            }
+            idx[count++ & 63] = scan[63];
+        done:;
         }
-        idx[count++ & 63] = scan[last];
-    done:
         _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = (byte)count;
         var block = _mb.AsSpan(n * 16, 64);
         var q = qmul.AsSpan(qoff, 64);
