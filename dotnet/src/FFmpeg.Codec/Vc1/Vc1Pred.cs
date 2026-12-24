@@ -782,7 +782,7 @@ internal static partial class Vc1Dec
         }
     }
 
-    internal static void Vc1PredBMv(VC1Context v, Ptr<int> dmvX, Ptr<int> dmvY, int direct, int mvtype)
+    internal static void Vc1PredBMv(VC1Context v, Span<int> dmvX, Span<int> dmvY, int direct, int mvtype)
     {
         MpvCtx s = v.S;
         int xy = 0, wrap = 0;
@@ -940,7 +940,7 @@ internal static partial class Vc1Dec
         s.CurPic.MotionVal[1][xy * 2 + 1] = (short)s.Mv[8 + 1];
     }
 
-    internal static void Vc1PredBMvIntfi(VC1Context v, int n, Ptr<int> dmvX, Ptr<int> dmvY, int mv1, Ptr<int> predFlag)
+    internal static void Vc1PredBMvIntfi(VC1Context v, int n, Span<int> dmvX, Span<int> dmvY, int mv1, Span<int> predFlag)
     {
         int dir = v.Bmvtype == BMV_TYPE_BACKWARD ? 1 : 0;
         MpvCtx s = v.S;
