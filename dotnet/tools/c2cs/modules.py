@@ -180,7 +180,6 @@ MODULES = {
     'CljrEnc': dict(src=['libavcodec/cljrenc.c']),
     'Frwu': dict(src=['libavcodec/frwu.c']),
     'TargaY216': dict(src=['libavcodec/targa_y216dec.c']),
-    'XFace': dict(src=['libavcodec/xfacedec.c']),
     'XFaceEnc': dict(src=['libavcodec/xfaceenc.c']),
     # Games: video
     'InterplayVideo': dict(src=['libavcodec/interplayvideo.c'], hook='GameVideo'),

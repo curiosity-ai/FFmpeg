@@ -132,7 +132,6 @@ internal static partial class Registration
         CDecoder.Add(Vqc.ff_vqc_decoder);
         CDecoder.Add(Wcmv.ff_wcmv_decoder);
         CDecoder.Add(Wnv1.ff_wnv1_decoder);
-        CDecoder.Add(XFace.ff_xface_decoder);
         CEncoder.Add(XFaceEnc.ff_xface_encoder);
         CDecoder.Add(Xl.ff_xl_decoder);
         CDecoder.Add(Y41p.ff_y41p_decoder);
