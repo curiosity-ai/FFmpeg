@@ -22,11 +22,12 @@ public struct PU8 : IBytePtr<PU8>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU8 New(int n) => new(new byte[n]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PU8 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PU8 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PU8 Realloc(PU8 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PU8 FastRealloc(PU8 old, ref uint size, long bytes)
@@ -109,11 +110,12 @@ public struct PS8 : IBytePtr<PS8>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS8 New(int n) => new(new byte[n]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PS8 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PS8 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PS8 Realloc(PS8 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PS8 FastRealloc(PS8 old, ref uint size, long bytes)
@@ -196,11 +198,12 @@ public struct PU16 : IBytePtr<PU16>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU16 New(int n) => new(new byte[n * 2]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PU16 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PU16 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PU16 Realloc(PU16 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PU16 FastRealloc(PU16 old, ref uint size, long bytes)
@@ -283,11 +286,12 @@ public struct PS16 : IBytePtr<PS16>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS16 New(int n) => new(new byte[n * 2]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PS16 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PS16 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PS16 Realloc(PS16 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PS16 FastRealloc(PS16 old, ref uint size, long bytes)
@@ -370,11 +374,12 @@ public struct PU32 : IBytePtr<PU32>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU32 New(int n) => new(new byte[n * 4]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PU32 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PU32 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PU32 Realloc(PU32 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PU32 FastRealloc(PU32 old, ref uint size, long bytes)
@@ -457,11 +462,12 @@ public struct PS32 : IBytePtr<PS32>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS32 New(int n) => new(new byte[n * 4]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PS32 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PS32 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PS32 Realloc(PS32 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PS32 FastRealloc(PS32 old, ref uint size, long bytes)
@@ -544,11 +550,12 @@ public struct PU64 : IBytePtr<PU64>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PU64 New(int n) => new(new byte[n * 8]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PU64 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PU64 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PU64 Realloc(PU64 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PU64 FastRealloc(PU64 old, ref uint size, long bytes)
@@ -631,11 +638,12 @@ public struct PS64 : IBytePtr<PS64>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PS64 New(int n) => new(new byte[n * 8]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PS64 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PS64 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PS64 Realloc(PS64 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PS64 FastRealloc(PS64 old, ref uint size, long bytes)
@@ -718,11 +726,12 @@ public struct PF32 : IBytePtr<PF32>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PF32 New(int n) => new(new byte[n * 4]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PF32 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PF32 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PF32 Realloc(PF32 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PF32 FastRealloc(PF32 old, ref uint size, long bytes)
@@ -805,11 +814,12 @@ public struct PF64 : IBytePtr<PF64>
     /// <summary>A new zeroed array of n elements.</summary>
     public static PF64 New(int n) => new(new byte[n * 8]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static PF64 Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static PF64 Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static PF64 Realloc(PF64 old, long bytes)
     {
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }
     public static PF64 FastRealloc(PF64 old, ref uint size, long bytes)
@@ -866,4 +876,38 @@ public struct PF64 : IBytePtr<PF64>
     public static bool operator >=(PF64 a, PF64 b) => a.O >= b.O;
     public static bool operator ==(PF64 a, PF64 b) => a.O == b.O && a.A == b.A;
     public static bool operator !=(PF64 a, PF64 b) => !(a == b);
+}
+
+public abstract partial class CLib
+{
+    public static void av_free(PU8 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PU8 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PU8 av_freed(PU8 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PS8 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PS8 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PS8 av_freed(PS8 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PU16 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PU16 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PU16 av_freed(PU16 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PS16 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PS16 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PS16 av_freed(PS16 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PU32 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PU32 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PU32 av_freed(PU32 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PS32 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PS32 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PS32 av_freed(PS32 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PU64 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PU64 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PU64 av_freed(PU64 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PS64 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PS64 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PS64 av_freed(PS64 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PF32 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PF32 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PF32 av_freed(PF32 p) { CHeap.Return(p.A, p.O); return default; }
+    public static void av_free(PF64 p) => CHeap.Return(p.A, p.O);
+    public static void av_freep(ref PF64 p) { CHeap.Return(p.A, p.O); p = default; }
+    public static PF64 av_freed(PF64 p) { CHeap.Return(p.A, p.O); return default; }
 }

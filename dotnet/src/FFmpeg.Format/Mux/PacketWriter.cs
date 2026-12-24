@@ -72,7 +72,6 @@ public sealed class PacketWriter : IDisposable
         if (!s.Checked && s.Filter is null)
         {
             s.Filter = _mux.CheckBitstream(s.Stream, p, out s.Checked);
-            if (s.Filter?.OutputParameters is { } par) s.Stream.Par.ExtraData = par.ExtraData;
         }
         if (s.Filter is null)
         {

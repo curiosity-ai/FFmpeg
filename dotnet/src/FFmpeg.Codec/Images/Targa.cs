@@ -39,7 +39,7 @@ internal sealed class TargaDecoder(CodecParameters par, CodecOptions o) : ImageD
         if ((compr & ~Rle) == 0) return false;
         int depth = (bpp + 1) >> 3, line = w * depth;
         if ((compr & Rle) == 0 && gb.Left < (long)line * h) throw FFmpegException.InvalidData("Not enough data available for image");
-        ImageUtil.GetBuffer(f, Par);
+        ImageUtil.GetBuffer(f, Par, Pictures);
         bool topDown = (flags & 0x20) != 0;
         int interleave = (flags & 0x40) != 0 ? 2 : (flags & 0x80) != 0 ? 4 : 1;
         if (Par.PixelFormat == PixelFormat.Pal8) f.Row(1, 0, 1024).Clear();

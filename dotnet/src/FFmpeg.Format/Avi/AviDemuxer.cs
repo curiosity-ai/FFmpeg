@@ -1,4 +1,4 @@
-// Port of libavformat/avidec.c (LGPL-2.1-or-later). Not ported: DV type-1 files, GAB2 embedded subtitle demuxing, EXIF in strd.
+// Port of libavformat/avidec.c (LGPL-2.1-or-later). Not ported: DV type-1 files, GAB2 embedded subtitle demuxing.
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Text;
@@ -146,6 +146,7 @@ public sealed class AviDemuxer : Demuxer
                     if (pb.Position < listEnd) size = (uint)Math.Min(size, listEnd - pb.Position);
                     if (size < 1 << 30) Streams[streamIndex].Par.ExtraData = RiffReader.ReadExtraData(pb, (int)size);
                     if ((Streams[streamIndex].Par.ExtraData.Length & 1) != 0) pb.ReadByte();
+                    ReadStreamMetadata(Streams[streamIndex]);
                     break;
                 case "indx":
                     long pos = pb.Position;
@@ -873,5 +874,12 @@ public sealed class AviDemuxer : Demuxer
         _streamIndex = -1;
         _dtsMax = int.MinValue;
         return true;
+    }
+
+    /// <summary>avi_extract_stream_metadata: EXIF tags of a camera.</summary>
+    private static void ReadStreamMetadata(MediaStream st)
+    {
+        var d = st.Par.ExtraData;
+        if (d.Length < 8 || d.AsSpan().StartsWith("AVIF"u8) && !Codec.Images.Exif.ReadTags(d.AsSpan(8), st.Metadata)) Log.Warn("could not decoding EXIF data in stream header.");
     }
 }

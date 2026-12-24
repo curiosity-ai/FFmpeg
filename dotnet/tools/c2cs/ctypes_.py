@@ -8,6 +8,7 @@ BASE = {
     'char': ('int', 8, True), 'signed char': ('int', 8, True), 'unsigned char': ('int', 8, False),
     'short': ('int', 16, True), 'unsigned short': ('int', 16, False), 'int': INT, 'unsigned int': UINT, 'unsigned': UINT,
     'long': LONG, 'unsigned long': ULONG, 'long long': LONG, 'unsigned long long': ULONG, '_Bool': INT, 'bool': INT,
+    'cstr': ('cstr',), 'cfac': ('cfac',), # prelude.h
     'float': ('flt', 32), 'double': ('flt', 64), 'long double': ('flt', 64), 'void': VOID, '__builtin_va_list': VOID,
     'uint8_t': ('int', 8, False), 'int8_t': ('int', 8, True), 'uint16_t': ('int', 16, False), 'int16_t': ('int', 16, True),
     'uint32_t': UINT, 'int32_t': INT, 'uint64_t': ULONG, 'int64_t': LONG, 'size_t': ULONG, 'ptrdiff_t': LONG, 'intptr_t': LONG, 'uintptr_t': ULONG,

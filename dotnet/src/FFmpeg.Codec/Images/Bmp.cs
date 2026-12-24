@@ -82,7 +82,7 @@ internal sealed class BmpDecoder(CodecParameters par, CodecOptions o) : ImageDec
             if (n * h > img.Length) throw FFmpegException.InvalidData($"not enough data ({img.Length} < {n * h})");
             Log.Error("data size too small, assuming missing line alignment");
         }
-        ImageUtil.GetBuffer(f, Par);
+        ImageUtil.GetBuffer(f, Par, Pictures);
         if (rle) f.Data(0)[..(h * f.Stride(0))].Clear();
         if (Par.PixelFormat == PixelFormat.Pal8) ReadPalette(data, f, depth, hsize, ihsize);
 

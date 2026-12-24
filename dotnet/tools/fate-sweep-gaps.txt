@@ -4,12 +4,10 @@
 # or muxed output (libavformat decodes the first frames), it runs the reference without the same decoders and expects identical output.
 check ac4/*.ts * AC-4 parser not ported: sample rate, channels and duration are missing
 check dra/*.ts * DRA parser not ported: sample rate, channels and duration are missing
-check lcevc/*_dualTrack.* * ffmpeg merges an LCEVC track into the base stream (lcevc_merge in stream group graphs): not ported
-check mkv/hdr10_plus_vp9_sample.webm * HDR10+ dynamic metadata not ported
-check mpeg4/mpeg4_sstp_dpcm.m4v * MPEG-4 studio profile not ported
-check avif/*grid.avif * HEIF tile grids (stream groups, xstack) not ported: C builds a filter graph for the whole picture
-check heif-conformance/C007.heic * HEIF tile grids (stream groups, xstack) not ported: C builds a filter graph for the whole picture
 check real/ra_cook.rm * cook parser not ported: packet durations are missing
 check real/rv30.rm * cook parser not ported: packet durations of the audio are missing
 check real/spygames-2MB.rmvb * cook parser not ported: packet durations of the audio are missing
 check sipr/sipr_5k0.rm * SIPR parser not ported: frames are not split
+check bink/RISE.BIK decode the C output itself differs between runs from video frame 111 on (damaged file); the frames before it are identical
+check ea-wve/networkBackbone-partial.wve decode the last frame is cut off and its missing blocks differ between runs of C; the other 60 frames are identical
+check aa/bush.aa demux SIPR parser not ported: frames are not split

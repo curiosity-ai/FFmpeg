@@ -16,17 +16,18 @@ public sealed class WrappedFrameDecoder(CodecParameters par, CodecOptions o) : D
     }
 }
 
-/// <summary>Passes references to the frames on, for muxers that do not look at the data.</summary>
+/// <summary>Passes frames on in packets, for the null muxer. The payload only has the size that a C AVFrame has.</summary>
 public sealed class WrappedFrameEncoder : Encoder
 {
     public WrappedFrameEncoder(CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o) => Par.CodecId = CodecId.Wrapped_avframe;
 
     protected override void Encode(Frame f)
     {
-        var pkt = NewPacket();
-        pkt.Alloc(8).Clear();
-        (pkt.WrappedFrame ??= new()).Ref(f);
-        (pkt.Pts, pkt.Dts, pkt.Duration, pkt.Flags) = (f.Pts, f.Pts, f.Duration, PacketFlags.Key | PacketFlags.Trusted);
-        Output(pkt);
+        var p = NewPacket();
+        p.Alloc(424).Clear();
+        (p.WrappedFrame ??= new()).Ref(f);
+        (p.Pts, p.Dts, p.Duration) = (f.Pts, f.Pts, f.Duration);
+        p.Flags |= PacketFlags.Key | PacketFlags.Trusted;
+        Output(p);
     }
 }

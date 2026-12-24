@@ -265,6 +265,10 @@ public abstract partial class Demuxer
         }
     }
 
+    /// <summary>-seek_flags and -seek2any: flags added to every seek.</summary>
+    private SeekFlags SeekOption =>
+        (SeekFlags)Options.Flags("seek_flags", 0, ("any", (int)SeekFlags.Any), ("preroll", (int)SeekFlags.Preroll)) & (SeekFlags.Any | SeekFlags.Preroll) | (Options.Bool("seek2any") ? SeekFlags.Any : 0);
+
     /// <summary>av_seek_frame: stream -1 means the default stream with ts in AV_TIME_BASE units.</summary>
     public bool SeekFrame(int stream, long ts, SeekFlags flags)
     {
@@ -273,7 +277,7 @@ public abstract partial class Demuxer
         {
             long lo = long.MinValue, hi = long.MaxValue;
             if ((flags & SeekFlags.Backward) != 0) hi = ts;
-            else if ((flags & SeekFlags.Preroll) != 0 && (flags & (SeekFlags.Byte | SeekFlags.Frame)) == 0) lo = PrerollTarget(stream, long.MinValue, ts);
+            else if (((flags | SeekOption) & SeekFlags.Preroll) != 0 && (flags & (SeekFlags.Byte | SeekFlags.Frame)) == 0) lo = PrerollTarget(stream, long.MinValue, ts);
             else lo = ts;
             return SeekFile(stream, lo, ts, hi, flags & ~SeekFlags.Backward);
         }
@@ -323,7 +327,7 @@ public abstract partial class Demuxer
     public bool SeekFile(int stream, long min, long ts, long max, SeekFlags flags)
     {
         if (min > ts || max < ts || stream < -1 || stream >= Streams.Count) return false;
-        flags &= ~SeekFlags.Backward;
+        flags = (flags | SeekOption) & ~SeekFlags.Backward;
         var preroll = flags & SeekFlags.Preroll;
         flags &= ~SeekFlags.Preroll;
         long target = ts, targetMax = max;

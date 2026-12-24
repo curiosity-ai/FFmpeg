@@ -93,12 +93,28 @@ internal static class H264Scans
 
     public static readonly byte[] Zigzag = T4(H264Tables.ZigzagScan), Field = T4(H264Tables.FieldScan);
     public static readonly byte[] Zigzag8 = T8(H264Tables.ZigzagDirect), Field8 = T8(H264Tables.FieldScan8x8);
-    public static readonly byte[] Zigzag8Cavlc = T8(H264Tables.ZigzagScan8x8Cavlc), Field8Cavlc = T8(H264Tables.FieldScan8x8Cavlc);
     public static readonly byte[] ZigzagRaw = [.. H264Tables.ZigzagScan[..16], 0], FieldRaw = [.. H264Tables.FieldScan[..16], 0];
     public static readonly byte[] Zigzag8Raw = H264Tables.ZigzagDirect[..64].ToArray(), Field8Raw = H264Tables.FieldScan8x8[..64].ToArray();
-    public static readonly byte[] Zigzag8CavlcRaw = H264Tables.ZigzagScan8x8Cavlc[..64].ToArray(), Field8CavlcRaw = H264Tables.FieldScan8x8Cavlc[..64].ToArray();
     public static readonly byte[] ChromaDc = [0, 16, 32, 48];
     public static readonly byte[] Chroma422Dc = [0 * 16, 2 * 16, 1 * 16, 4 * 16, 6 * 16, 3 * 16, 5 * 16, 7 * 16];
+
+    /// <summary>Entries before a table that the runs of a damaged CAVLC block can reach.</summary>
+    public const int Lead = 8;
+    /// <summary>Offsets into <see cref="Cavlc"/>; <see cref="Q0"/> is added for a qscale of 0.</summary>
+    public const int Zigzag4At = 16, Zigzag8At = 96, Field4At = 160, Field8At = 240, Q0 = 288;
+    /// <summary>
+    /// All scans in the order of the C struct, from scan_padding on: damaged blocks store coefficients at positions from the table before.
+    /// The second one is for streams with lossless macroblocks.
+    /// </summary>
+    public static readonly byte[] Cavlc = Join(false), CavlcBypass = Join(true);
+    public static readonly byte[] ChromaDcCavlc = [.. new byte[Lead], .. ChromaDc], Chroma422DcCavlc = [.. new byte[Lead], .. Chroma422Dc];
+
+    private static byte[] Join(bool bypass)
+    {
+        byte[] normal = [.. Zigzag[..16], .. Zigzag8, .. T8(H264Tables.ZigzagScan8x8Cavlc), .. Field[..16], .. Field8, .. T8(H264Tables.FieldScan8x8Cavlc)];
+        byte[] raw = [.. ZigzagRaw[..16], .. Zigzag8Raw, .. H264Tables.ZigzagScan8x8Cavlc[..64], .. FieldRaw[..16], .. Field8Raw, .. H264Tables.FieldScan8x8Cavlc[..64]];
+        return [.. new byte[16], .. normal, .. bypass ? raw : normal, .. new byte[16]];
+    }
 }
 
 internal sealed partial class H264Slice
@@ -135,7 +151,10 @@ internal sealed partial class H264Slice
         return log - 1;
     }
 
-    /// <summary>decode_residual. <paramref name="qmul"/> is null for DC blocks.</summary>
+    /// <summary>
+    /// decode_residual. <paramref name="qmul"/> is null for DC blocks, <paramref name="scan"/> starts <see cref="H264Scans.Lead"/> entries
+    /// before the table. As in C, the coefficients of a block with too many zeros are stored: they are added to a later macroblock.
+    /// </summary>
     private bool DecodeResidual(ref H264Bits gb, int blk, int n, ReadOnlySpan<byte> scan, int[]? qmul, int qoff, int maxCoeff)
     {
         byte[] buf = gb.Buf;
@@ -175,9 +194,8 @@ internal sealed partial class H264Slice
             zerosLeft = maxCoeff > 8 ? GetVlc(buf, ref pos, CavlcTables.TotalZeros[total], 9)
                 : maxCoeff == 4 ? GetVlc(buf, ref pos, CavlcTables.ChromaDcTotalZeros[total], 3)
                 : GetVlc(buf, ref pos, CavlcTables.Chroma422DcTotalZeros[total], 5);
-            if (zerosLeft < 0) return false;
         }
-        int p = zerosLeft + total - 1;
+        int p = H264Scans.Lead + zerosLeft + total - 1;
         if ((uint)p >= (uint)scan.Length) return false;
         var mb = (n >= LumaDcIndex && maxCoeff == 16 ? _mbLumaDc : _mb).AsSpan(blk);
         bool hi = _bitDepth > 8;
@@ -284,9 +302,10 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>decode_luma_residual; returns the new cbp or -1.</summary>
-    private int DecodeLumaResidualCavlc(ref H264Bits gb, byte[] scan, byte[] scan8x8, int mbType, int cbp, int p)
+    private int DecodeLumaResidualCavlc(ref H264Bits gb, byte[] scans, int at4, int at8, int mbType, int cbp, int p)
     {
         int qp = p == 0 ? Qscale : p == 1 ? ChromaQp0 : ChromaQp1;
+        var scan = scans.AsSpan(at4 - H264Scans.Lead, H264Scans.Lead + 17);
         if ((mbType & Mb.Intra16x16) != 0)
         {
             _mbLumaDc.AsSpan(p * 16, 16).Clear();
@@ -297,7 +316,7 @@ internal sealed partial class H264Slice
                 return 0;
             }
             for (int i = 0; i < 16; i++)
-                if (!DecodeResidual(ref gb, 16 * (i + p * 16), i + p * 16, scan.AsSpan(1), _pps.Dequant4[p], qp * 16, 15)) return -1;
+                if (!DecodeResidual(ref gb, 16 * (i + p * 16), i + p * 16, scan[1..], _pps.Dequant4[p], qp * 16, 15)) return -1;
             return 0xf;
         }
         int cqm = ((mbType & Mb.Intra) != 0 ? 0 : 3) + p, newCbp = 0;
@@ -312,7 +331,7 @@ internal sealed partial class H264Slice
             if ((mbType & Mb.Dct8x8) != 0)
             {
                 for (int i4 = 0; i4 < 4; i4++)
-                    if (!DecodeResidual(ref gb, 64 * i8 + 256 * p, i4 + 4 * i8 + p * 16, scan8x8.AsSpan(16 * i4, 16), _pps.Dequant8[cqm], qp * 64, 16)) return -1;
+                    if (!DecodeResidual(ref gb, 64 * i8 + 256 * p, i4 + 4 * i8 + p * 16, scans.AsSpan(at8 + 16 * i4 - H264Scans.Lead, H264Scans.Lead + 16), _pps.Dequant8[cqm], qp * 64, 16)) return -1;
                 _nnzCache[nnz] += (byte)(_nnzCache[nnz + 1] + _nnzCache[nnz + 8] + _nnzCache[nnz + 9]);
                 newCbp |= (_nnzCache[nnz] != 0 ? 1 : 0) << i8;
             }
@@ -481,19 +500,19 @@ internal sealed partial class H264Slice
     private bool DecodeResidualsCavlc(ref H264Bits gb, int mbType, int cbp)
     {
         if (!ApplyDquant(Gb.Se())) return false;
-        bool raw = Qscale == 0 && _sps.TransformBypass, field = (mbType & Mb.Interlaced) != 0;
-        byte[] scan8x8 = field ? raw ? H264Scans.Field8CavlcRaw : H264Scans.Field8Cavlc : raw ? H264Scans.Zigzag8CavlcRaw : H264Scans.Zigzag8Cavlc;
-        byte[] scan = field ? raw ? H264Scans.FieldRaw : H264Scans.Field : raw ? H264Scans.ZigzagRaw : H264Scans.Zigzag;
-        int r = DecodeLumaResidualCavlc(ref gb, scan, scan8x8, mbType, cbp, 0);
+        bool field = (mbType & Mb.Interlaced) != 0;
+        byte[] scans = _sps.TransformBypass ? H264Scans.CavlcBypass : H264Scans.Cavlc;
+        int q0 = Qscale == 0 ? H264Scans.Q0 : 0, at4 = q0 + (field ? H264Scans.Field4At : H264Scans.Zigzag4At), at8 = q0 + (field ? H264Scans.Field8At : H264Scans.Zigzag8At);
+        int r = DecodeLumaResidualCavlc(ref gb, scans, at4, at8, mbType, cbp, 0);
         if (r < 0) return false;
         _cbpTab[MbXy] |= (ushort)(r << 12);
         if (_chromaIdc == 3)
-            return DecodeLumaResidualCavlc(ref gb, scan, scan8x8, mbType, cbp, 1) >= 0 &&
-                   DecodeLumaResidualCavlc(ref gb, scan, scan8x8, mbType, cbp, 2) >= 0;
+            return DecodeLumaResidualCavlc(ref gb, scans, at4, at8, mbType, cbp, 1) >= 0 &&
+                   DecodeLumaResidualCavlc(ref gb, scans, at4, at8, mbType, cbp, 2) >= 0;
         int n = _chromaIdc;
         if ((cbp & 0x30) != 0)
             for (int c = 0; c < 2; c++)
-                if (!DecodeResidual(ref gb, 256 + 256 * c, ChromaDcIndex + c, n == 2 ? H264Scans.Chroma422Dc : H264Scans.ChromaDc, null, 0, 4 * n)) return false;
+                if (!DecodeResidual(ref gb, 256 + 256 * c, ChromaDcIndex + c, n == 2 ? H264Scans.Chroma422DcCavlc : H264Scans.ChromaDcCavlc, null, 0, 4 * n)) return false;
         if ((cbp & 0x20) != 0)
         {
             for (int c = 0; c < 2; c++)
@@ -502,7 +521,7 @@ internal sealed partial class H264Slice
                 int qp = c == 0 ? ChromaQp0 : ChromaQp1;
                 for (int i = 0; i < 4 * n; i++)
                 {
-                    if (!DecodeResidual(ref gb, 256 * (1 + c) + 16 * i, 16 + 16 * c + i + (i & 4), scan.AsSpan(1), qmul, qp * 16, 15)) return false;
+                    if (!DecodeResidual(ref gb, 256 * (1 + c) + 16 * i, 16 + 16 * c + i + (i & 4), scans.AsSpan(at4 + 1 - H264Scans.Lead, H264Scans.Lead + 16), qmul, qp * 16, 15)) return false;
                 }
             }
         }

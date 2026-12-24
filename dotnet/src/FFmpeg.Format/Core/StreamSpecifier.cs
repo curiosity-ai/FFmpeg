@@ -144,6 +144,23 @@ public sealed class StreamSpecifier
         return Matches(st, streams.Count, streams, static (s, i) => s[i]);
     }
 
+    /// <summary>stream_group_specifier_match.</summary>
+    public bool MatchesGroup(Demuxer file, StreamGroup g, int index)
+    {
+        if (_index >= 0 || _group == long.MinValue || _groupById && g.Id != _group) return false;
+        int matched = 0;
+        for (int i = _groupById || _group < 0 ? index : 0; i <= index; i++)
+        {
+            var c = file.StreamGroups[i];
+            if (_key is not null && (Meta.Get(c.Metadata, _key) is not { } v || _value is not null && _value != v)) continue;
+            if (_usable && c.Grid is not { CodedWidth: not 0, CodedHeight: not 0, Width: not 0, Height: not 0, Tiles.Length: > 0 }) continue;
+            if ((c.Disposition & _disposition) != _disposition) continue;
+            if (c == g) return _group < 0 || _group == matched;
+            matched++;
+        }
+        return false;
+    }
+
     private bool Matches<T>(MediaStream st, int count, T state, Func<T, int, MediaStream?> get)
     {
         int matched = 0;

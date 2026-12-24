@@ -24,15 +24,19 @@ LOG = ['-DC2CS_LOG'] if os.environ.get('C2CS_LOG') else []
 VALUESTRUCTS = {'AVRational', 'VLCElem', 'SoftFloat', 'SoftFloat_IEEE754', 'BitCount', 'MLZDict'}
 LEBITS = {'get_bits', 'get_bits1', 'show_bits', 'skip_bits', 'skip_bits1', 'get_sbits', 'get_bits_long', 'get_bitsz', 'get_vlc2', 'get_bits64', 'show_bits_long', 'get_unary', 'show_bits1', 'get_sbits_long', 'get_xbits', 'decode012', 'decode210'}
 OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_private'}
+OBJFIELDS0 = set(OBJFIELDS)
 
+
+def near(mod): # patched headers are not next to the headers that they include
+    return sorted({f'-idirafter{ROOT}/{os.path.dirname(f)}' for f in mod.cfg.get('incpatch', {})})
 
 class Ex:
     """An expression: code, precedence, C type; b: C# bool; rep: representation of a struct pointer (obj/sptr/object);
     const: known value; var: assignable variable; pb/po: base and offset of pointer sums; nul: null pointer."""
-    __slots__ = ('c', 'p', 't', 'b', 'rep', 'const', 'var', 'pb', 'po', 'nul', 'sym', 's', 'lit')
+    __slots__ = ('c', 'p', 't', 'b', 'rep', 'const', 'var', 'pb', 'po', 'nul', 'sym', 's', 'lit', 'decay')
     def __init__(self, c, p, t, **k):
         self.c, self.p, self.t = c, p, t
-        self.b = self.var = self.nul = self.sym = self.lit = False; self.rep = self.const = self.pb = self.po = self.s = None
+        self.b = self.decay = self.var = self.nul = self.sym = self.lit = False; self.rep = self.const = self.pb = self.po = self.s = None
         for a, v in k.items(): setattr(self, a, v)
     def par(self, prec): return self.c if self.p >= prec else '(' + self.c + ')'
 
@@ -100,7 +104,7 @@ class TU:
         open(tmp, 'w', encoding='latin1').write(src)
         self.main = tmp
         cmd = ['clang', '-fsyntax-only', '-Xclang', '-ast-dump=json', '-w', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{mod.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(path)}',
-               '-I' + HERE, *(['-DC2CS_FORMAT'] if path.startswith('libavformat') else []), *mod.cfg.get('defs', []), '-include', 'prelude.h', tmp]
+               '-I' + HERE, *near(mod), *(['-DC2CS_FORMAT'] if path.startswith('libavformat') else []), *mod.cfg.get('defs', []), '-include', 'prelude.h', tmp]
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
         if r.returncode: print(r.stderr[:3000], file=sys.stderr); raise ValueError(f'clang failed on {path}')
         self.ast = json.loads(r.stdout)
@@ -245,7 +249,7 @@ class TU:
     def addrec(self, n):
         for c in n.get('inner', []):
             if c['kind'] == 'RecordDecl' and c.get('completeDefinition'): self.addrec(c)
-        self.top.setdefault('struct ' + n['name'], n)
+        if 'name' in n: self.top.setdefault('struct ' + n['name'], n)
 
     def fieldlist(self, name):
         """(name, type, bits) of a record; members of anonymous records are merged in."""
@@ -448,6 +452,8 @@ class Tr:
         k = t[0]
         if scalar(t): return csnum(t)
         if k == 'void': return 'void'
+        if k == 'cstr': return 'string'
+        if k == 'cfac': return 'Func<object>'
         if k == 'rec': self.want('struct ' + t[1]); return t[1]
         if k == 'arr': return self.cs(('ptr', t[1]), 'sptr')
         if k == 'fn': return self.delegate(t)
@@ -665,6 +671,7 @@ class Tr:
                     if e.rep == 'obj': return Ex(f'SPtr<{self.cs(t[1])}>.One({e.c})', 100, t, rep='sptr')
                 elif e.rep == 'sptr':
                     if e.pb is not None and isinstance(e.po, (str, Ex)): return Ex(f'{e.pb.par(100)}[{self.istr(e.po)}]', 100, t, rep='obj')
+                    if e.decay: self.m.warn.append(f'{self.fname}: array {e.c} decays to a pointer to its first element only; add its destination to sptr if it is indexed later')
                     return Ex(f'{e.par(100)}.Obj', 100, t, rep='obj')
             return e
         if t[0] == 'rec': return e
@@ -761,6 +768,7 @@ class Tr:
     def types_arg(self, n): return self.tu.types.parse(n['argType']['qualType']) if 'argType' in n else self.T(noparen(n['inner'][0]))
 
     def x_ImplicitCastExpr(self, n, explicit=False):
+        if self.T(n)[0] in ('cstr', 'cfac'): return self.E(n['inner'][0])
         ck = n.get('castKind'); i = n['inner'][0]; t = self.T(n)
         if ck in ('LValueToRValue', 'NoOp', 'BuiltinFnToFnPtr', 'FunctionToPointerDecay', 'AtomicToNonAtomic', 'LValueBitCast'):
             e = self.E(i)
@@ -777,7 +785,7 @@ class Tr:
         if ck == 'ArrayToPointerDecay':
             e = self.E(i)
             if e.s is not None: return Ex(e.c, 100, t, s=e.s)
-            r = Ex(e.c, e.p, t, rep='sptr' if flat(t[1])[0][0] == 'rec' else None, var=e.var or e.c[-1:] == ']' or re.fullmatch(r'[@\w.$]+', e.c) is not None)
+            r = Ex(e.c, e.p, t, rep='sptr' if flat(t[1])[0][0] == 'rec' else None, decay=e.t[0] == 'arr' and e.t[2] != 1, var=e.var or e.c[-1:] == ']' or re.fullmatch(r'[@\w.$]+', e.c) is not None)
             # an element of a nested array is a sum on the outer pointer
             l = self.L(i) if noparen(i)['kind'] in ('ArraySubscriptExpr', 'UnaryOperator') else None
             if l and l.kind == 'idx':
@@ -806,6 +814,7 @@ class Tr:
         if d[0] == 'ptr' and s[0] == 'ptr' and scalar(flat(d[1])[0]) and scalar(flat(s[1])[0]) and self.cs(d) != self.cs(s): return Ex(f'ptrs_{self.cs(d)}({e.c})', 100, t)
         if s[0] in ('rec', 'ptr') and d[0] == 'void': return Ex(e.c, e.p, e.t, rep=e.rep if s[0] == 'rec' else None, pb=e.pb, po=e.po, var=e.var)
         if s == VOID and d == VOID: return e
+        if s == VOID and e.rep == 'object' and d == ('int', 8, False): return Ex(f'Unbox({e.c})', 100, t)
         if s == VOID and e.rep == 'object': return Ex(f'Unbox({e.c}).{pnum(d)[1:]}()' if scalar(d) else f'({self.cs(t)}){e.par(90)}', 100 if scalar(d) else 90, t)
         if d[0] in ('rec', 'ptr') or s[0] in ('rec', 'ptr'):
             if d[0] == 'rec' and s == VOID or d[0] == 'ptr' and s == VOID: self.m.warn.append(f'{self.fname}: cast of {e.c} to {t}')
@@ -833,7 +842,7 @@ class Tr:
         cnt = i(a[0]) if len(a) == 1 or a[1].const == 1 and a[1].lit else f'(long){self.I(a[0]).par(90)} * {i(a[1])}'
         if len(a) == 2 and a[0].const == 1 and a[0].lit: cnt = i(a[1])
         if d[0] == 'rec' and d[1] not in VALUESTRUCTS and cnt == '1' and not old: return Ex(f'new {self.cs(d)}()', 100, t, rep='obj')
-        return Ex(f'{ty}.{"Realloc" if old else "Alloc"}({old}{cnt})', 100, t, rep='sptr' if d[0] == 'rec' else None)
+        return Ex(f'{ty}.{"Realloc" if old else "Alloc"}{"Refs" if self.isrecptr(d) else ""}({old}{cnt})', 100, t, rep='sptr' if d[0] == 'rec' else None)
 
     def x_UnaryOperator(self, n):
         op = n['opcode']; i = n['inner'][0]; t = self.T(n)
@@ -1016,9 +1025,12 @@ class Tr:
                 s = strip(args[0])
                 x = s['inner'][0] if s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and name == 'av_freep' else None
                 if x is None and name == 'av_freep': c = self.refof(args[0]); return Ex(f'av_freep({c or self.E(args[0]).c})', 100, VOID)
-                if x is None: return Ex('', 100, VOID)
-                l = self.L(x); lt = self.T(x)
-                r = self.assign(l, Ex(self.default(lt, l.rep if l.kind == 'var' else 'obj'), 100, lt)); r.t = VOID; return r
+                if x is None:
+                    if s['kind'] == 'CallExpr' or self.T(s)[0] != 'ptr': return Ex('', 100, VOID)
+                    return Ex(f'av_free({self.E(args[0]).c})', 100, VOID)
+                l = self.L(x); lt = self.T(x); old = self.E(x)
+                d = self.default(lt, l.rep if l.kind == 'var' else 'obj')
+                r = self.assign(l, Ex(d if d == 'null' else f'av_freed({old.c})', 100, lt)); r.t = VOID; return r
             if name in ('av_reallocp', 'av_reallocp_array'):
                 x = strip(args[0]); x = x['inner'][0] if x['kind'] == 'UnaryOperator' and x['opcode'] == '&' else None
                 if x is None: raise NotImplementedError('av_reallocp of a pointer to a pointer')
@@ -1038,12 +1050,14 @@ class Tr:
                     r = self.refof(a)
                     if r is None: m.warn.append(f'{self.fname}: argument {i} of {k} should be a reference'); r = self.E(a).c
                     out.append(r); continue
+                if not ext and strip(a)['kind'] == 'StringLiteral' and self.funcparam(name, i) == ('cstr',): out.append(self.csstring(self.E(a).s)); continue
                 if ext and ta[0] == 'ptr' and not self.isrecptr(ta) or ext and name in REFVOID:
                     s = strip(a)
                     if (s['kind'] == 'UnaryOperator' and s['opcode'] == '&' and s.get('asref') or s['kind'] == 'DeclRefExpr') and self.extref(k, self.T(s), s, i):
                         r = self.refof(a)
                         if r: out.append(r); continue
                 e = self.E(a)
+                if name == 'cbs_subs' and i > 1: out.append(self.cast(e, INT).c); continue
                 if ext and e.s is not None: out.append(self.csstring(e.s)); continue
                 if ext and not e.nul and ta[0] == 'ptr' and ta[1][0] == 'ptr' and i < len(CLIBSIG.get(k, ())) and any(x.startswith('ref ') for x in CLIBSIG[k][i]): out.append(f'ref {e.par(100)}.V'); continue
                 out.append(self.coerce(e, ta, m.reps.get(('p', k, i)) if not ext else 'sptr' if clibsptr(k, i) else 'obj').c)
@@ -1051,11 +1065,19 @@ class Tr:
             c = f'{cid(k)}({", ".join(out)})'
             rep = None
             if self.isrecptr(t): rep = m.reps.get(('ret', k)) or 'obj'
+            if k == 'av_refstruct_alloc_ext': rep = 'object'
+            if k == 'av_refstruct_ref':
+                e = self.E(args[0])
+                return Ex(c, 100, t if e.rep == 'object' else e.t, rep=e.rep)
             return Ex(c, 100, t, rep=rep)
         e = self.E(n['inner'][0]); sig = self.sig(self.T(n['inner'][0]))
         out = []
         for i, a in enumerate(args): out.append(self.coerce(self.E(a), self.T(a), m.reps.get(('sig', sig, i))).c)
         return Ex(f'{e.par(100)}({", ".join(out)})', 100, t, rep='obj' if self.isrecptr(t) else None)
+
+    def funcparam(self, name, i):
+        d = self.tu.top.get(name); ps = params(d) if d else []
+        return self.T(ps[i]) if i < len(ps) else None
 
     def signs(self, name, k, args):
         """`ref` needs the exact type: adds an overload where C passes `unsigned *` for `int *` or the reverse."""
@@ -1084,11 +1106,13 @@ class Tr:
         a = [self.E(x) for x in args]
         d = a[0]; e = flat(d.t[1])[0] if d.t[0] == 'ptr' else d.t
         cnt = self.istr(self.idxc(a[2]))
-        if d.rep == 'object': d = Ex(f'((ICStruct){d.par(90)})', 100, d.t, rep='obj')
+        if d.rep == 'object' and name != 'memset' and self.isrecptr(a[1].t): d = Ex(f'As<{self.cs(a[1].t[1])}>({d.c})', 100, a[1].t, rep='obj'); e = a[1].t[1]
+        elif d.rep == 'object': d = Ex(f'((ICStruct){d.par(90)})', 100, d.t, rep='obj')
         if e[0] in ('rec', 'ptr'):
             sfx = 'P' if e[0] == 'ptr' or e[1] in VALUESTRUCTS else 'S'
             if d.rep == 'obj': return Ex(f'{d.par(100)}.Clear()' if name == 'memset' else f'{d.par(100)}.CopyFrom({self.coerce(a[1], a[1].t, "obj").c})', 100, VOID)
-            return Ex(f'{name}{sfx}({d.c}, {self.I(a[1]).c}, {cnt})', 100, VOID)
+            v = self.I(a[1]) if name == 'memset' else self.coerce(a[1], d.t, 'sptr') if e[0] == 'rec' and a[1].rep == 'obj' else self.I(a[1])
+            return Ex(f'{name}{sfx}({d.c}, {v.c}, {cnt})', 100, VOID)
         if name != 'memset':
             s = a[1]
             if s.s is not None: s = Ex(self.strp(s), 100, s.t)
@@ -1124,6 +1148,9 @@ class Tr:
         return [self.default(t) if t[0] != 'rec' or t[1] in VALUESTRUCTS else f'new {t[1]}()']
 
     def initval(self, n, t, rep=None):
+        if t == ('cfac',):
+            a = strip(n)
+            return f'static () => new {self.cs(self.types_arg(a))}()' if a['kind'] == 'UnaryExprOrTypeTraitExpr' else 'null'
         if t[0] == 'rec': return self.initexpr(n, t).c
         if n['kind'] == 'InitListExpr' and scalar(t): n = n['inner'][0]
         e = self.E(n)
@@ -1213,17 +1240,23 @@ class Tr:
                 while L['kind'] != 'OffsetOfExpr' and L.get('inner'): L = L['inner'][0]
                 R = L['R']; txt = self.tu.text(R[0])[R[2]:R[2] + 200]
                 fld = re.match(r'\w+\s*\(([^)]*)\)', txt).group(1).split(',')[-1].strip()
+                if txt.startswith('BSF_ELEMENT_OPTIONS_PIR'): fld = re.search(r',\s*(\w+),\s*\w+\)', txt).group(1)
                 rec, ft = self.optrec(L, fld)
-                if ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
+                if typ == 'IMAGE_SIZE': setter = f'static (o, v) => {{ var p = ({rec})o; (p.{fld}, p.{"h" if fld == "w" else "height"}) = (v.q.num, v.q.den); }}'
+                elif ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
                 elif typ == 'CHLAYOUT': setter = f'static (o, v) => SetLayout((({rec})o).{fld}, v.str)'
                 elif ft[0] == 'rec': setter = f'static (o, v) => (({rec})o).{fld} = v.q'
-                elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = v.str.Length / 2; }}'
+                elif typ == 'COLOR': setter = f'static (o, v) => ParseColor((({rec})o).{fld}, v.str)'
+                elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = (v.str?.Length ?? 0) / 2; }}'
                 elif typ == 'DICT': setter = f'static (o, v) => (({rec})o).{fld} = ParseDict(v.str)'
                 else: setter = f'static (o, v) => (({rec})o).{fld} = S(v.str)'
-            if typ in ('STRING', 'BINARY'): val = val if val.startswith('"') else 'null'
+            if typ in ('STRING', 'BINARY', 'COLOR'): val = val if val.startswith('"') else 'null'
             elif val == 'null' or val == 'default': val = '0'
-            out.append(f'            new({nm}, "{typ}", {val}, {unit}, {setter}),')
+            rng = ''
+            if self.m.cfg.get('ranges') and typ not in ('CONST', 'STRING', 'BINARY', 'COLOR'): # setters without a range check are kept for the older modules
+                lo, hi = (self.I(self.E(x)) for x in f[5:7]); rng = f' {{ Min = {lo.c}, Max = {hi.c} }}'
+            out.append(f'            new({nm}, "{typ}", {val}, {unit}, {setter}){rng},')
         return ['options = [\n' + '\n'.join(out) + '\n        ]']
 
     def optrec(self, n, fld):
@@ -1478,7 +1511,7 @@ class Tr:
             cnt = 1 if rep == 'box' else flat(t)[1] if not isrec else 0
             if t[0] == 'arr' and not cnt and 'VariableArrayType' or t[0] == 'arr' and '[' in v['type']['qualType'] and not re.search(r'\[\d+\]', v['type']['qualType']):
                 m.warn.append(f'{self.fname}: variable length array {name}: {v["type"]["qualType"]}'); cnt = VLA
-            new = f'new {ty}()' if isrec else f'{ty}.New({cnt})'
+            new = f'new {ty}()' if isrec else f'{ty}.New{"Refs" if self.isrecptr(flat(t)[0]) and rep != "box" else ""}({cnt})'
             if self.recursive: self.o(ind, f'{ty} {name} = {new};') if not self.hasgoto else self.pre.append(f'        {ty} {name} = {new};')
             else:
                 h = f'{self.fname}_{name.strip("@")}'; m.hoisted.append(f'private {ty} {h} = {new};')
@@ -1498,7 +1531,7 @@ class Tr:
                             c = self.initval(i, ft, m.reps.get(('f', t[1], f)))
                             if c not in ('0', 'default', 'null', '0u', '0UL', '0L'): self.o(ind, f'{name}.{cid(f)}{".V" if m.reps.get(("f", t[1], f)) == "box" else ""} = {c};')
                     else: self.o(ind, f'{name}.CopyFrom({self.E(ini).c});')
-                elif self.allzero(ini): self.o(ind, f'{name}.Clear({cnt});')
+                elif self.allzero(ini): self.o(ind, f'{name}.Clear{"Refs" if self.isrecptr(flat(t)[0]) else ""}({cnt});')
                 else:
                     vals = []; self.flatvals(ini, t, vals); self.o(ind, f'{name}.Init([{", ".join(vals)}]);')
             return
@@ -1575,7 +1608,8 @@ class Tr:
                     out.append(f'        private PU8 {mem} = PU8.New({size});'); copy.append(f'memcpy({mem}, o.{mem}, {size});'); clear.append(f'memset({mem}, 0, {size});')
                     for f, t in uf:
                         e = flat(t)[0]
-                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {mem}.{pnum(e)[1:]}();')
+                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {mem}' + ('' if pnum(e) == 'PU8' else f'.{pnum(e)[1:]}()') + ';')
+                        elif pnum(t) == 'PU8': out.append(f'        public byte {cid(f)} {{ get => {mem}.V; set => {mem}.V = value; }}')
                         else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => {mem}.{pnum(t)[1:]}().V; set {{ var p = {mem}.{pnum(t)[1:]}(); p.V = value; }} }}')
                     fs = [f for f in fs if f not in uf]
                 elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
@@ -1595,8 +1629,9 @@ class Tr:
                 copy.append(f'Array.Copy(o.{f2}.A, o.{f2}.O, {f2}.A, {f2}.O, {cnt});'); clear.append(f'Array.Clear({f2}.A, {f2}.O, {cnt});')
             elif t[0] == 'arr':
                 ty = self.cs(t)
-                out.append(f'        public {ty} {f2} = {ty}.New({cnt});')
-                copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear({cnt});')
+                refs = 'Refs' if self.isrecptr(e) else ''  # an array of pointers starts with null pointers, one of structures has objects
+                out.append(f'        public {ty} {f2} = {ty}.New{refs}({cnt});')
+                copy.append(f'{f2}.CopyFrom{refs}(o.{f2});'); clear.append(f'{f2}.Clear{refs}({cnt});')
             elif t[0] == 'rec' and t[1] not in VALUESTRUCTS:
                 out.append(f'        public {self.cs(t)} {f2} = new();'); copy.append(f'{f2}.CopyFrom(o.{f2});'); clear.append(f'{f2}.Clear();')
             else:
@@ -1617,7 +1652,7 @@ class Tr:
             if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl': fnref.append(x)
         if ini: walk(ini, fr)
         key = ('v', self.tu.idx, n['id'])
-        if t[0] == 'rec' and t[1] in ('FFCodec', 'FFInputFormat', 'FFOutputFormat', 'AVInputFormat', 'AVCodecParser', 'FFCodecParser', 'FFBitStreamFilter'):
+        if t[0] == 'rec' and t[1] in ('FFCodec', 'FFInputFormat', 'FFOutputFormat', 'AVInputFormat', 'AVCodecParser', 'FFCodecParser', 'FFBitStreamFilter', 'CodedBitstreamType'):
             c = self.initexpr(ini, t).c
             o.append(f'    /// <summary>A new instance of the module with its description.</summary>')
             o.append(f'    public static {t[1]} {name}() => new {m.cls}().{name}_();'); o.append(f'    private {t[1]} {name}_() => {c};'); o.append('')
@@ -1637,7 +1672,7 @@ class Tr:
         if t[0] == 'arr' or t[0] == 'rec' and t[1] not in VALUESTRUCTS:
             ty = self.cs(t)
             st = 'static readonly ' if const and not fnref else ''
-            if ini is None: o.append(f'    public {ty} {cid(name)} = ' + (f'{ty}.New({cnt});' if t[0] == 'arr' else 'new();')); o.append(''); return
+            if ini is None: o.append(f'    public {ty} {cid(name)} = ' + (f'{ty}.New{"Refs" if self.isrecptr(flat(t)[0]) else ""}({cnt});' if t[0] == 'arr' else 'new();')); o.append(''); return
             if t[0] == 'arr': v = []; self.flatvals(ini, t, v); c = None
             else: c = self.initexpr(ini, t).c
             if fnref:
@@ -1665,6 +1700,9 @@ class Tr:
 
 
 def build(name, done):
+    OBJFIELDS.clear(); OBJFIELDS.update(OBJFIELDS0)
+    x = name
+    while x: OBJFIELDS.update(MODULES[x].get('objfields', ())); x = MODULES[x].get('base', 'Dsp')
     cfg = MODULES[name]; m = Module(name, cfg, done); m.cls = cfg.get('cls', name)
     m.flows, m.boxes, m.boxif, m.refdep, m.refdep2, m.taken = [], set(), [], [], [], {}
     m.cand, m.candseen, m.allparams, m.fnames = set(), set(), set(), set(m.base.fnames) if m.base else set()
@@ -1718,6 +1756,9 @@ def build(name, done):
                 if q is not None and q['name'] not in got: got.add(q['name']); reach.append(q)
         for d in tu.top.values(): # codec descriptions that point to functions of an included .c file
             if d['kind'] == 'VarDecl' and d.get('L') and d['L'][0] == tu.main: walk(d, v)
+        if cfg.get('objfields'): # functions of templates that are only used in tables
+            for d in tu.fdefs:
+                if d.get('storageClass') != 'static' and d['L'][0].endswith('_template.c') and d['name'] not in got: got.add(d['name']); reach.append(d)
         for d in reach: walk(d, v)
         tu.fdefs = reach
         for d in reach:
@@ -1884,7 +1925,7 @@ def box1(ty, t):
 
 HEAD = '''// Port of {src} (LGPL-2.1-or-later).
 // Generated by tools/c2cs/c2cs.py from the C source; do not edit. Hand-written replacements go into a partial class (see `skip` in modules.py).
-#pragma warning disable CS0162, CS0164, CS0168, CS0169, CS0219, CS0414, CS0649, CS1717, CS8600, CS8601, CS8602, CS8603, CS8604, CS8618, CS8625, CS0652, CS1522, CS8981, CS0108, CS0472, CS0675
+#pragma warning disable CS0162, CS0164, CS0168, CS0169, CS0219, CS0414, CS0649, CS1717, CS1718, CS8600, CS8601, CS8602, CS8603, CS8604, CS8618, CS8625, CS0652, CS1522, CS8981, CS0108, CS0472, CS0675
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 
@@ -1924,19 +1965,21 @@ def registration():
     """The Register* methods, from the descriptions found in the generated files."""
     of = {(src.startswith('libavformat') or cfg.get('root') == 'CLibFormat' or cfg.get('base') == 'FmtBase', os.path.basename(src)[:-2]): (cfg.get('cls', name), cfg) for name, cfg in MODULES.items() for src in cfg['src']}
     for proj, hook0 in (('FFmpeg.Codec', 'DesktopVideo'), ('FFmpeg.Format', 'GameFormats')):
-        d = f'{DN}/src/{proj}/CPort/Gen'; by = {}
+        d = f'{DN}/src/{proj}/CPort/Gen'; by = {}; bsfs = []
         if not os.path.isdir(d): continue
         for f in sorted(os.listdir(d)):
             cls, cfg = of.get((proj == 'FFmpeg.Format', f[:-5]), (None, {}))
             if cls is None or cfg.get('noreg'): continue
             text = open(f'{d}/{f}').read()
             for ty, nm in re.findall(r'public static (\w+) (\w+)\(\) => new', text):
+                if ty == 'FFBitStreamFilter': bsfs.append(f'        add({cls}.{nm});'); continue
                 if nm in cfg.get('hide', ()): continue
                 add = {'FFCodec': 'CEncoder' if nm.endswith('_encoder') else 'CDecoder', 'FFInputFormat': 'CDemuxer', 'FFOutputFormat': 'CMuxer', 'FFCodecParser': 'CParser'}.get(ty)
                 file = ', true' if ty == 'FFInputFormat' and re.search(r'\bp\w*\.filename\b', text) else ''
                 if add: by.setdefault(('Parse' if add == 'CParser' else 'Register') + cfg.get('hook', hook0), []).append(f'        {add}.Add({cls}.{nm}{file});')
         L = ['// <auto-generated> by tools/c2cs/c2cs.py </auto-generated>', f'using {proj}.CPort;', f'namespace {proj};', '', 'internal static partial class Registration', '{']
         for h, r in sorted(by.items()): L += [f'    static partial void {h}()', '    {'] + r + ['    }', '']
+        if bsfs: L += ['    internal static void RegisterBitstreamFilters(Action<Func<FFBitStreamFilter>> add)', '    {'] + bsfs + ['    }', '']
         L[-1] = '}'
         open(f'{DN}/src/{proj}/CPort/Registration.g.cs', 'w').write('\n'.join(L) + '\n')
 
@@ -1958,7 +2001,7 @@ def consts(m):
         c = f'{TMP}/{m.name}_{idx}_k.c'
         src = open(f'{TMP}/{m.name}_{idx}.c', encoding='latin1').read()
         open(c, 'w', encoding='latin1').write(src + '\n' + '\n'.join(f'const long long k_v_{n} = (long long)({n});' for n in names) + '\n')
-        q = subprocess.run(['clang', '-w', '-O0', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{m.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(p)}', '-I' + HERE, *(['-DC2CS_FORMAT'] if p.startswith('libavformat') else []), *m.cfg.get('defs', []), '-include', 'prelude.h', '-S', '-emit-llvm', '-o', '-', c], capture_output=True, text=True, cwd=ROOT)
+        q = subprocess.run(['clang', '-w', '-O0', '-D_GNU_SOURCE', '-DHAVE_AV_CONFIG_H', *LOG, f'-I{TMP}/{m.name}.d', '-I' + ROOT, '-I' + REF, f'-I{ROOT}/{os.path.dirname(p)}', '-I' + HERE, *near(m), *(['-DC2CS_FORMAT'] if p.startswith('libavformat') else []), *m.cfg.get('defs', []), '-include', 'prelude.h', '-S', '-emit-llvm', '-o', '-', c], capture_output=True, text=True, cwd=ROOT)
         if q.returncode: raise ValueError('constants: ' + q.stderr[:1500])
         vals = dict(re.findall(r'^@k_v_(\w+) = .*?constant i64 (-?\d+)', q.stdout, re.M))
         for n in names:

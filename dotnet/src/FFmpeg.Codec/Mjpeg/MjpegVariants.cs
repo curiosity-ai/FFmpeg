@@ -14,6 +14,7 @@ namespace FFmpeg.Codec.Mjpeg
 
         private void InitVariant()
         {
+            _mxPeg = Par.CodecId == CodecId.Mxpeg;
             _mjpegB = Par.CodecId is CodecId.Mjpegb or CodecId.Media100;
             _unescaped = _mjpegB || Par.CodecId == CodecId.Thp;
             _recode = Par.CodecId is CodecId.Sp5x or CodecId.Amv;
@@ -194,7 +195,7 @@ namespace FFmpeg.Codec.Mjpeg
             for (int i = 0; i < _smvFrames; i++)
             {
                 var o = NewFrame();
-                o.AllocVideo(f.PixelFormat, f.Width, h);
+                o.AllocVideo(f.PixelFormat, f.Width, h, pool: Pictures);
                 ImageUtil.SetProps(o, Par);
                 ImageUtil.SetIntra(o);
                 (o.Pts, o.PktDts, o.Duration) = (f.Pts == FFConst.NoPts ? f.Pts : f.Pts + i * duration, f.PktDts, duration);

@@ -196,6 +196,9 @@ public sealed class Packet : IDisposable
         SideData.Add(data);
     }
 
+    /// <summary>The reference to the buffer goes to the caller. Size and properties stay until Unref.</summary>
+    internal RefBuffer TakeBuffer() { var b = _buf!; _buf = null; return b; }
+
     private void ReleaseBuffer()
     {
         if (_buf is { } b && b.ReleaseLast()) _dead = b;

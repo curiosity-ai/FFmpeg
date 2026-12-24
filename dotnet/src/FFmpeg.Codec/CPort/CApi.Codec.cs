@@ -10,7 +10,7 @@ public delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
 public delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
 public delegate void CodecFlush(AVCodecContext avctx);
 
-public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; public AVOption[]? options; }
+public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; internal bool IsEncoder; public AVOption[]? options; }
 public sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
 public sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
 
@@ -37,6 +37,10 @@ public struct OptionValue { public long i64; public double dbl; public string? s
 /// <summary>AVOption with a setter instead of a field offset. Rows of type CONST name the values of a unit.</summary>
 public sealed record AVOption(string Name, string Type, object? Default, string? Unit, Action<object, OptionValue>? Set)
 {
+    /// <summary>The range, if it is checked.</summary>
+    public double Min { get; init; } = double.NegativeInfinity;
+    public double Max { get; init; } = double.PositiveInfinity;
+
     public static void Apply(AVOption[]? table, object priv, IReadOnlyDictionary<string, string> given)
     {
         if (table is null) return;
@@ -44,8 +48,13 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
         {
             if (o.Set is null) continue;
             var v = new OptionValue();
-            if (given.TryGetValue(o.Name, out var s)) v = Parse(table, o, s);
-            else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" ? new() { str = d } : Parse(table, o, d);
+            if (given.TryGetValue(o.Name, out var s))
+            {
+                v = Parse(table, o, s);
+                double n = o.Type is "RATIONAL" or "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
+                if (o.Type is not ("STRING" or "BINARY" or "COLOR") && (n < o.Min || n > o.Max)) throw new FFmpegException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+            }
+            else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" or "COLOR" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
             o.Set(priv, v);
         }
@@ -55,15 +64,23 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
     {
         switch (o.Type)
         {
-            case "STRING" or "BINARY" or "CHLAYOUT": return new() { str = s };
+            case "STRING" or "BINARY" or "COLOR" or "CHLAYOUT": return new() { str = s };
             case "VIDEO_RATE" or "RATIONAL":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
                 return new() { q = q.Length == 2 && int.TryParse(q[0], out int n) && int.TryParse(q[1], out int m) ? new(n, m) : (AVRational)Rational.FromDouble(double.Parse(s), 1001000) };
             }
+            case "IMAGE_SIZE":
+            {
+                int x = s.IndexOf('x');
+                return x > 0 && int.TryParse(s.AsSpan(0, x), out int w) && int.TryParse(s.AsSpan(x + 1), out int h) ? new() { q = new(w, h) } : throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\" as image size");
+            }
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
         }
+        // names such as "film3+": only flags are lists
+        if (o.Type != "FLAGS" && o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s) is { } named)
+            return new() { i64 = Convert.ToInt64(named.Default), dbl = Convert.ToDouble(named.Default) };
         long sum = 0;
         foreach (var part in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -92,7 +109,14 @@ public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
 public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
 public sealed class AVDictionaryEntry { public PS8 key, value; public int Index; }
 
-public sealed class AVBufferRef { public PU8 data; public ulong size; internal RefBuffer? Ref; }
+public sealed class AVBufferRef
+{
+    public PU8 data;
+    public ulong size;
+    internal RefBuffer? Ref;
+    /// <summary>Coded bitstream fragments that point into the buffer.</summary>
+    internal int Users;
+}
 
 public sealed class AVFrame : ICStruct
 {
@@ -106,8 +130,9 @@ public sealed class AVFrame : ICStruct
     public AVChannelLayout ch_layout = new();
     public AVDictionary metadata;
     public object opaque;
-    /// <summary>Side data of decoded audio.</summary>
-    public List<SideData>? Side;
+    internal List<AVFrameSideData>? Side;
+    /// <summary>The frame that an encoder was given.</summary>
+    internal Frame? Source;
     public AVDownmixInfo? Downmix;
     /// <summary>AV_FRAME_DATA_SKIP_SAMPLES.</summary>
     public byte[]? Trim;
@@ -129,6 +154,7 @@ public sealed class AVFrame : ICStruct
         linesize.Clear(8);
         metadata = null!;
         opaque = null!;
+        Source = null;
     }
 
     internal void CopyProps(AVFrame s)
@@ -139,6 +165,7 @@ public sealed class AVFrame : ICStruct
         (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);
         (sample_aspect_ratio, time_base, pts, pkt_dts, best_effort_timestamp, duration, metadata, opaque) =
             (s.sample_aspect_ratio, s.time_base, s.pts, s.pkt_dts, s.best_effort_timestamp, s.duration, s.metadata, s.opaque);
+        Side = s.Side is null ? null : [.. s.Side];
     }
 
     internal void Planes(int n)
@@ -159,6 +186,10 @@ public sealed class AVPacket : ICStruct
     public SPtr<AVPacketSideData> side_data;
     public int side_data_elems;
     public object opaque;
+    /// <summary>Set by bitstream filters.</summary>
+    public AVBufferRef buf;
+    /// <summary>av_new_packet takes the data from the buffer pool.</summary>
+    internal bool Pooled;
     public List<SideData>? Side;
     /// <summary>Set for the packet of a demuxer adapter: av_new_packet may reuse this buffer, because the adapter copies the data out.</summary>
     public byte[]? Spare;

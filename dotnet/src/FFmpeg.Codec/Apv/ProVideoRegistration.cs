@@ -6,7 +6,7 @@ namespace FFmpeg.Codec;
 
 internal static partial class Registration
 {
-    static partial void RegisterProVideo() => CodecRegistry.Add(new DecoderInfo("apv", CodecId.Apv, static (p, o) => new ApvDecoder(p, o)));
+    static partial void RegisterProVideo() => CodecRegistry.Add(new DecoderInfo("apv", CodecId.Apv, static (p, o) => new ApvDecoder(p, o)) { IndependentFrames = true });
 
     static partial void ParseProVideo()
     {

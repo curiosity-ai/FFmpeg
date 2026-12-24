@@ -496,7 +496,7 @@ internal sealed partial class MovMuxer
             }
             else
             {
-                pb.WriteU16BE((ushort)(amr ? 2 : channels));
+                pb.WriteU16BE((ushort)(t.Iamf is not null ? 0 : amr ? 2 : channels));
                 pb.WriteU16BE((ushort)(id is CodecId.Flac or CodecId.Alac ? par.BitsPerRawSample : 16));
                 pb.WriteU16BE(0);
                 while (rate > 65535) rate >>= 1;
@@ -505,7 +505,7 @@ internal sealed partial class MovMuxer
             if (id == CodecId.Truehd) pb.WriteU32BE((uint)par.SampleRate);
             else
             {
-                pb.WriteU16BE((ushort)(id == CodecId.Opus ? 48000 : rate));
+                pb.WriteU16BE((ushort)(t.Iamf is not null ? 0 : id == CodecId.Opus ? 48000 : rate));
                 pb.WriteU16BE(0);
             }
         }
@@ -520,6 +520,7 @@ internal sealed partial class MovMuxer
         if (mov && (id is CodecId.Aac or CodecId.Ac3 or CodecId.Eac3 or CodecId.Amr_nb or CodecId.Amr_wb or CodecId.Alac or CodecId.Adpcm_ms
             or CodecId.Adpcm_ima_wav or CodecId.Qdm2 or CodecId.Qdmc or CodecId.Vorbis || (PcmLeGt16(id) || PcmBeGt16(id)) && version == 1)) WriteWave(pb, t);
         else if (t.Tag == Fcc("mp4a")) WriteEsds(pb, t);
+        else if (t.Iamf is not null) WriteIacb(pb, t);
         else if (amr) WriteAmr(pb, t);
         else if (id == CodecId.Ac3) WriteAc3(pb, t);
         else if (id == CodecId.Eac3) WriteEac3(pb, t);

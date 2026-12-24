@@ -128,6 +128,9 @@ public abstract partial class Decoder : IDisposable
         if (_free.Count < 32) _free.Push(f);
     }
 
+    /// <summary>The pool for all pictures of this decoder (<see cref="Frame.AllocVideo"/>).</summary>
+    protected internal PicturePool Pictures { get; } = new();
+
     /// <summary>Queues a frame obtained from NewFrame; ownership moves to the queue.</summary>
     protected void Output(Frame frame)
     {
@@ -168,6 +171,12 @@ public abstract partial class Decoder : IDisposable
     private bool DiscardSamples(Frame f)
     {
         uint padding = 0;
+        if (_skipData is { Length: >= 10 } && f.SideData is { Count: > 1 } side && side.FindIndex(static s => s.Type is 28 or >= 33 and <= 35) is >= 0 and var first && first < side.Count - 1)
+        {   // C removes the skip data, which comes before these, and puts the last entry in its place
+            var last = side[^1];
+            side.RemoveAt(side.Count - 1);
+            side.Insert(first, last);
+        }
         int total = f.SampleCount;
         if (_skipData is { Length: >= 10 } d)
         {
@@ -212,7 +221,7 @@ public abstract partial class Decoder : IDisposable
     }
 
     /// <summary>Copies timing from the packet for codecs without reordering (Pts, PktDts, Duration, BestEffortTimestamp).</summary>
-    protected static void SetTiming(Frame f, Packet p)
+    protected void SetTiming(Frame f, Packet p)
     {
         f.Pts = p.Pts;
         f.PktDts = p.Dts;
@@ -221,12 +230,56 @@ public abstract partial class Decoder : IDisposable
         if ((p.Flags & PacketFlags.Discard) != 0) f.Flags |= FrameFlags.Discard;
         else f.Flags &= ~FrameFlags.Discard;
         (f.PacketPosition, f.PacketSize) = (p.Position, p.Size);
-        if (p.SideData is not null && p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
+        CopySideData(f, p);
+    }
+
+    /// <summary>ff_sd_global_map and the map of ff_decode_frame_props_from_pkt: types of packets and frames. Skipped samples are handled by Output.</summary>
+    private const int GlobalTypes = 12;
+
+    private static ReadOnlySpan<byte> SideDataMap =>
+    [
+        PacketSideDataType.Replaygain, 5, PacketSideDataType.Displaymatrix, 6, PacketSideDataType.Spherical, 13, PacketSideDataType.Stereo3d, 2, PacketSideDataType.AudioServiceType, 10,
+        PacketSideDataType.MasteringDisplayMetadata, 11, PacketSideDataType.ContentLightLevel, 14, PacketSideDataType.IccProfile, 15, PacketSideDataType.AmbientViewingEnvironment, 26,
+        PacketSideDataType.ReferenceDisplays3d, 30, PacketSideDataType.Exif, 31, PacketSideDataType.GainMapParams, GainMapParams.FrameSideDataType,
+        PacketSideDataType.A53Cc, 1, PacketSideDataType.Afd, 7, PacketSideDataType.DynamicHdr10Plus, 17, PacketSideDataType.DynamicHdrSmpte2094App5, 32, PacketSideDataType.S12mTimecode, 16,
+        PacketSideDataType.Lcevc, 28, PacketSideDataType.IamfMixGainParam, 33, PacketSideDataType.IamfDemixingInfoParam, 34, PacketSideDataType.IamfReconGainInfoParam, 35,
+    ];
+
+    /// <summary>The frame side data type of packet side data in ff_sd_global_map, or -1.</summary>
+    internal static int FrameSideDataType(int packetType)
+    {
+        for (int i = 0; i < 2 * GlobalTypes; i += 2) if (SideDataMap[i] == packetType) return SideDataMap[i + 1];
+        return -1;
+    }
+
+    /// <summary>The side data of ff_decode_frame_props: what the stream and the packet say about the picture or the samples.</summary>
+    protected void CopySideData(Frame f, Packet p)
+    {
+        if (Par.SideData.Count > 0) CopySideData(f, Par.SideData, SideDataMap[..(2 * GlobalTypes)]);
+        if (p.SideData is not { Count: > 0 } list) return;
+        CopySideData(f, list, SideDataMap);
+        if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
+    }
+
+    /// <summary>side_data_map.</summary>
+    private static void CopySideData(Frame f, List<SideData> list, ReadOnlySpan<byte> map)
+    {
+        for (int i = 0; i < map.Length; i += 2)
+        {
+            foreach (var s in list)
+            {
+                if (s.Type != map[i]) continue;
+                byte type = map[i + 1];
+                if (f.SideData is null || !f.SideData.Exists(x => x.Type == type)) (f.SideData ??= []).Add(new(type, s.Data));
+                break;
+            }
+        }
     }
 
     protected virtual void Dispose(bool disposing)
     {
         while (_ready.TryDequeue(out var f)) f.Dispose();
+        Pictures.Dispose();
     }
 
     public void Dispose()
@@ -243,8 +296,13 @@ public abstract class Encoder : IDisposable
     private readonly Queue<Packet> _ready = new();
     private readonly Stack<Packet> _free = new();
 
-    protected Encoder(CodecParameters par, Rational timeBase, CodecOptions options) =>
+    protected Encoder(CodecParameters par, Rational timeBase, CodecOptions options)
+    {
         (Par, TimeBase, Options) = (par.Clone(), timeBase, options);
+        if (par.CodecType != MediaType.Audio || par.BitsPerRawSample != 0) return;
+        int bits = Pcm.AudioUtil.ExactBitsPerSample(par.CodecId); // encode_preinit_audio
+        Par.BitsPerRawSample = bits != 0 ? bits : 8 * par.SampleFormat.BytesPerSample;
+    }
 
     /// <summary>Output stream parameters: the constructor must complete CodecId, ExtraData, FrameSize, BlockAlign, BitRate...</summary>
     public CodecParameters Par { get; }
@@ -289,6 +347,8 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.
     /// </summary>
     public bool IndependentFrames { get; init; }
+    /// <summary>With <see cref="IndependentFrames"/>, for codecs that may need the packet before after all.</summary>
+    internal Func<CodecParameters, Threading.IPacketAnalyzer>? Analyzer { get; init; }
 }
 
 /// <param name="PixelFormats">Supported input formats in C order of preference (video), else empty.</param>

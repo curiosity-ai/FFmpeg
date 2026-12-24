@@ -41,11 +41,12 @@ public struct {n} : IBytePtr<{n}>
     /// <summary>A new zeroed array of n elements.</summary>
     public static {n} New(int n) => new(new byte[n{sh}]);
     /// <summary>av_mallocz of a size in bytes, with some slack behind.</summary>
-    public static {n} Alloc(long bytes) => new(new byte[CLib.AllocSize(bytes)]);
+    public static {n} Alloc(long bytes) => new(CHeap.Rent(bytes));
     public static {n} Realloc({n} old, long bytes)
     {{
         var r = Alloc(bytes);
-        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, r.A.Length)).CopyTo(r.A);
+        if (!old.IsNull) old.A.AsSpan(old.O, (int)Math.Min(old.A.Length - old.O, bytes)).CopyTo(r.A);
+        CHeap.Return(old.A, old.O);
         return r;
     }}
     public static {n} FastRealloc({n} old, ref uint size, long bytes)
@@ -96,6 +97,7 @@ public struct {n} : IBytePtr<{n}>
     public static bool operator !=({n} a, {n} b) => !(a == b);
 }}
 ''')
+o.append('public abstract partial class CLib\n{\n' + ''.join(f'    public static void av_free({n} p) => CHeap.Return(p.A, p.O);\n    public static void av_freep(ref {n} p) {{ CHeap.Return(p.A, p.O); p = default; }}\n    public static {n} av_freed({n} p) {{ CHeap.Return(p.A, p.O); return default; }}\n' for n, _, _ in T) + '}\n')
 open(D + 'Pointers.g.cs', 'w').write('\n'.join(o))
 
 o = ['''// Port of libavcodec/bytestream.h (LGPL-2.1-or-later).

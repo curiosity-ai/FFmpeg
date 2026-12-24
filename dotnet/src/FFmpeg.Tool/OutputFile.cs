@@ -1,6 +1,7 @@
 // Port of fftools/ffmpeg_mux.c and the file level parts of fftools/ffmpeg_mux_init.c (LGPL-2.1-or-later).
 using FFmpeg.Codec;
 using FFmpeg.Format;
+using FFmpeg.Format.Iamf;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;
@@ -30,6 +31,7 @@ internal sealed class OutputFile : IDisposable
     private readonly Frame _frame = new();
     private readonly Packet _pkt = new();
     private bool _headerWritten, _opened;
+    private readonly List<StreamGroup> _groups = [];
 
     /// <summary>AVFMT_VARIABLE_FPS.</summary>
     public bool VariableFrameRate => s_variableFrameRate.Contains(Info.Name);
@@ -86,6 +88,13 @@ internal sealed class OutputFile : IDisposable
             foreach (var i in inputs)
                 if (File.Exists(i.Options.Url) && Path.GetFullPath(i.Options.Url) == Path.GetFullPath(url)) throw FFmpegException.InvalidArgument($"Output {url} same as Input #{i.Index} - exiting. FFmpeg cannot edit existing files in-place.");
             if (Global.Overwrite != true) throw new FileExistsException($"File '{url}' already exists. Exiting.");
+        }
+        foreach (var spec in Options.All("stream_group"))
+        {
+            var g = StreamGroupSpec.Add(spec.Value, _groups, Streams.Count,
+                (file, i) => file < inputs.Count && i < inputs[file].Demuxer.StreamGroups.Count ? inputs[file].Demuxer.StreamGroups[i] : throw FFmpegException.InvalidArgument($"Invalid input stream group: {file}:{i}"),
+                static s => StreamSpecifier.ParseDisposition(s, 0));
+            if (g.Type is StreamGroupType.IamfAudioElement or StreamGroupType.IamfMixPresentation) foreach (int i in g.StreamIndexes) Streams[i].FixedFrameSize = true;
         }
         var opts = Options.FormatOptions();
         // muxers may read codec options that were given for one stream only (as "strict")
@@ -191,6 +200,7 @@ internal sealed class OutputFile : IDisposable
                 (d.Id, d.SampleAspectRatio, d.AvgFrameRate, d.RealFrameRate, d.Disposition, d.Metadata, d.Duration);
             Descriptions[st.Index] = st;
         }
+        mux.StreamGroups.AddRange(_groups);
         FFmpeg.Format.Mux.MuxInit.Prepare(mux);
         mux.WriteHeader();
         _headerWritten = true;

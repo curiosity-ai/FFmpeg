@@ -347,6 +347,59 @@ internal static partial class Registration
         CDecoder.Add(WavArc.ff_wavarc_decoder);
     }
 
+    static partial void RegisterMoreImages()
+    {
+        CEncoder.Add(A64Multi.ff_a64multi_encoder);
+        CEncoder.Add(A64Multi.ff_a64multi5_encoder);
+        CDecoder.Add(AliasPix.ff_alias_pix_decoder);
+        CEncoder.Add(AliasPixEnc.ff_alias_pix_encoder);
+        CEncoder.Add(AsvEnc.ff_asv1_encoder);
+        CEncoder.Add(AsvEnc.ff_asv2_encoder);
+        CDecoder.Add(BrenderPix.ff_brender_pix_decoder);
+        CEncoder.Add(CfhdEnc.ff_cfhd_encoder);
+        CDecoder.Add(Dds.ff_dds_decoder);
+        CDecoder.Add(Dirac.ff_dirac_decoder);
+        CDecoder.Add(Dpx.ff_dpx_decoder);
+        CEncoder.Add(DpxEnc.ff_dpx_encoder);
+        CDecoder.Add(Exr.ff_exr_decoder);
+        CEncoder.Add(ExrEnc.ff_exr_encoder);
+        CEncoder.Add(FitsEnc.ff_fits_encoder);
+        CDecoder.Add(Hdr.ff_hdr_decoder);
+        CEncoder.Add(HdrEnc.ff_hdr_encoder);
+        CDecoder.Add(SimbiosisImx.ff_simbiosis_imx_decoder);
+        CEncoder.Add(J2kEnc.ff_jpeg2000_encoder);
+        CDecoder.Add(Jpeg2000.ff_jpeg2000_decoder);
+        CEncoder.Add(JpegLsEnc.ff_jpegls_encoder);
+        CEncoder.Add(MagicYuvEnc.ff_magicyuv_encoder);
+        CEncoder.Add(MsrleEnc.ff_msrle_encoder);
+        CEncoder.Add(MsVideo1Enc.ff_msvideo1_encoder);
+        CDecoder.Add(Pcx.ff_pcx_decoder);
+        CEncoder.Add(PcxEnc.ff_pcx_encoder);
+        CDecoder.Add(Pgx.ff_pgx_decoder);
+        CDecoder.Add(PhotoCd.ff_photocd_decoder);
+        CDecoder.Add(Pictor.ff_pictor_decoder);
+        CEncoder.Add(ApngEnc.ff_apng_encoder);
+        CDecoder.Add(ProresRaw.ff_prores_raw_decoder);
+        CDecoder.Add(Psd.ff_psd_decoder);
+        CDecoder.Add(Ptx.ff_ptx_decoder);
+        CDecoder.Add(Rw2.ff_rw2_decoder);
+        CDecoder.Add(Sgi.ff_sgi_decoder);
+        CEncoder.Add(SgiEnc.ff_sgi_encoder);
+        CDecoder.Add(SpeedHq.ff_speedhq_decoder);
+        CDecoder.Add(Sunrast.ff_sunrast_decoder);
+        CEncoder.Add(SunrastEnc.ff_sunrast_encoder);
+        CEncoder.Add(TiffEnc.ff_tiff_encoder);
+        CEncoder.Add(Vc2Enc.ff_vc2_encoder);
+        CDecoder.Add(Wbmp.ff_wbmp_decoder);
+        CEncoder.Add(WbmpEnc.ff_wbmp_encoder);
+        CDecoder.Add(Xbm.ff_xbm_decoder);
+        CEncoder.Add(XbmEnc.ff_xbm_encoder);
+        CDecoder.Add(Xpm.ff_xpm_decoder);
+        CDecoder.Add(Xwd.ff_xwd_decoder);
+        CEncoder.Add(XwdEnc.ff_xwd_encoder);
+        CEncoder.Add(ZmbvEnc.ff_zmbv_encoder);
+    }
+
     static partial void RegisterSpeechC()
     {
         CDecoder.Add(AmrNb.ff_amrnb_decoder);
@@ -364,5 +417,46 @@ internal static partial class Registration
         CEncoder.Add(Ra144.ff_ra_144_encoder);
         CDecoder.Add(Sipr.ff_sipr_decoder);
         CDecoder.Add(Speex.ff_speex_decoder);
+    }
+
+    internal static void RegisterBitstreamFilters(Action<Func<FFBitStreamFilter>> add)
+    {
+        add(Bsf_ahx_to_mp2.ff_ahx_to_mp2_bsf);
+        add(Bsf_apv_metadata.ff_apv_metadata_bsf);
+        add(Bsf_av1_frame_split.ff_av1_frame_split_bsf);
+        add(Bsf_av1_metadata.ff_av1_metadata_bsf);
+        add(Bsf_chomp.ff_chomp_bsf);
+        add(Bsf_dca_core.ff_dca_core_bsf);
+        add(Bsf_dovi_rpu.ff_dovi_rpu_bsf);
+        add(Bsf_dovi_split.ff_dovi_split_bsf);
+        add(Bsf_dv_error_marker.ff_dv_error_marker_bsf);
+        add(Bsf_eac3_core.ff_eac3_core_bsf);
+        add(Bsf_eia608_to_smpte436m.ff_eia608_to_smpte436m_bsf);
+        add(Bsf_filter_units.ff_filter_units_bsf);
+        add(Bsf_h264_metadata.ff_h264_metadata_bsf);
+        add(Bsf_h264_redundant_pps.ff_h264_redundant_pps_bsf);
+        add(Bsf_h265_metadata.ff_hevc_metadata_bsf);
+        add(Bsf_h266_metadata.ff_vvc_metadata_bsf);
+        add(Bsf_hapqa_extract.ff_hapqa_extract_bsf);
+        add(Bsf_imx_dump_header.ff_imx_dump_header_bsf);
+        add(Bsf_jpegapp.ff_jpegapp_bsf);
+        add(Bsf_lcevc_metadata.ff_lcevc_metadata_bsf);
+        add(Bsf_media100_to_mjpegb.ff_media100_to_mjpegb_bsf);
+        add(Bsf_mjpeg2jpeg.ff_mjpeg2jpeg_bsf);
+        add(Bsf_mjpega_dump_header.ff_mjpega_dump_header_bsf);
+        add(Bsf_movsub.ff_text2movsub_bsf);
+        add(Bsf_movsub.ff_mov2textsub_bsf);
+        add(Bsf_mpeg2_metadata.ff_mpeg2_metadata_bsf);
+        add(Bsf_mpeg4_unpack_bframes.ff_mpeg4_unpack_bframes_bsf);
+        add(Bsf_opus_metadata.ff_opus_metadata_bsf);
+        add(Bsf_pcm_rechunk.ff_pcm_rechunk_bsf);
+        add(Bsf_pgs_frame_merge.ff_pgs_frame_merge_bsf);
+        add(Bsf_prores_metadata.ff_prores_metadata_bsf);
+        add(Bsf_remove_extradata.ff_remove_extradata_bsf);
+        add(Bsf_smpte436m_to_eia608.ff_smpte436m_to_eia608_bsf);
+        add(Bsf_trim.ff_trim_bsf);
+        add(Bsf_truehd_core.ff_truehd_core_bsf);
+        add(Bsf_vp9_metadata.ff_vp9_metadata_bsf);
+        add(Bsf_vp9_raw_reorder.ff_vp9_raw_reorder_bsf);
     }
 }

@@ -151,7 +151,7 @@ internal sealed partial class Vp8Decoder : Decoder
     private void AllocPicture(Picture p)
     {
         // whole macroblocks are reconstructed
-        p.Frame.AllocVideo(OutputFormat, _mbWidth * 16, _mbHeight * 16);
+        p.Frame.AllocVideo(OutputFormat, _mbWidth * 16, _mbHeight * 16, pool: Pictures);
         (p.Frame.Width, p.Frame.Height) = (Par.Width, Par.Height);
         int n = _mbWidth * _mbHeight;
         if (p.SegMap.Length != n) p.SegMap = new byte[n]; else Array.Clear(p.SegMap);

@@ -8,7 +8,6 @@ namespace FFmpeg.Codec.H264;
 /// <summary>H264Context: parameter sets, DPB, reference marking and output order.</summary>
 internal sealed partial class H264Decoder : Decoder
 {
-    private readonly FramePool _framePool = new();
     public const int MaxPictureCount = 36, MaxDpbFrames = 16;
     public const int RecoveredIdr = 1, RecoveredSei = 2, RecoveredHeuristic = 4;
 
@@ -104,6 +103,7 @@ internal sealed partial class H264Decoder : Decoder
     {
         for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
         Slice = new(this);
+        Sei.Common.PreferPacket = HdrMetadata.SideDataPreference.Parse(options);
         // An error must end the packet at once with -err_detect explode, before the next slice is parsed
         bool threads = !Explode;
         if (threads && options.FrameThreads) UseFrameThreads(options.Threads);
@@ -579,7 +579,7 @@ internal sealed partial class H264Decoder : Decoder
         lock (_contextPool)
             while (_contextPool.TryPop(out _ctx!))
                 if (_ctx.MbWidth == MbWidth && _ctx.MbHeight == MbHeight) break;
-        _ctx ??= new(MbWidth, MbHeight, Explode);
+        _ctx ??= new(MbWidth, MbHeight, Explode, _deferred);
         _ctx.AddRef();
     }
 
@@ -645,10 +645,12 @@ internal sealed partial class H264Decoder : Decoder
         if (prev is not null) pic.F.Ref(prev.F);
         else
         {
-            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: _framePool);
+            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: Pictures);
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Flags |= PacketDiscardFlag;
+            Sei.Common.AttachLcevc(f);
+            if (_packet is not null) CopySideData(f, _packet);
             f.Duration = _packet?.Duration ?? 0;
             (f.PacketPosition, f.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);
             f.SampleAspectRatio = Par.SampleAspectRatio;
@@ -656,7 +658,7 @@ internal sealed partial class H264Decoder : Decoder
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         }
         pic.NeedsGrain = prev is null && !ExportFilmGrain && Sei.Common.Grain?.Supports(pic.F.PixelFormat) == true;
-        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height, pool: _framePool);
+        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height, pool: Pictures);
         pic.Reference = Droppable ? 0 : PictureStructure;
         pic.FieldPicture = FieldPic;
         pic.FrameNum = Poc.FrameNum;
@@ -771,7 +773,7 @@ internal sealed partial class H264Decoder : Decoder
     private void AllocTables()
     {
         if (_deferred) _spareTables.Clear();
-        else _ctx = new(MbWidth, MbHeight, Explode);
+        else _ctx = new(MbWidth, MbHeight, Explode, _deferred);
         _tablePool = new();
     }
 
@@ -882,6 +884,17 @@ internal sealed partial class H264Decoder : Decoder
         if (interlaced) o.Flags |= FrameFlags.Interlaced;
         if (tff) o.Flags |= FrameFlags.TopFieldFirst;
         Sei.Common.Attach(o);
+        if (Sei.TimecodeCount > 0)
+        {
+            Span<uint> codes = stackalloc uint[Sei.TimecodeCount];
+            for (int i = 0; i < codes.Length; i++)
+            {
+                var t = Sei.Timecodes[i];
+                codes[i] = HdrMetadata.S12mTimecode.Create(Par.FrameRate, t.Drop, t.Hours, t.Minutes, t.Seconds, t.Frame);
+            }
+            HdrMetadata.S12mTimecode.Attach(o, codes, Par.FrameRate, Sei.Common.PreferPacket);
+            Sei.TimecodeCount = 0;
+        }
         if (Sei.Common.TakeGrain() is { } grain)
         {
             (cur.Grain, cur.GrainSeed) = (grain, cur.Poc + (_pocOffset << 5));

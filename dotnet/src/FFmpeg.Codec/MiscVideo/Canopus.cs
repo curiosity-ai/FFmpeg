@@ -36,10 +36,10 @@ internal static class Canopus
     ];
 
     /// <summary>A picture whose buffers hold whole macroblocks; also stores the size and format in the parameters.</summary>
-    public static void Allocate(Frame f, CodecParameters par, int w, int h, PixelFormat format, int bits)
+    public static void Allocate(Frame f, CodecParameters par, int w, int h, PixelFormat format, int bits, PicturePool pool)
     {
         (par.Width, par.Height, par.PixelFormat, par.BitsPerRawSample) = (MathUtil.Align(w, 16), MathUtil.Align(h, 16), format, bits);
-        try { ImageUtil.GetBuffer(f, par); }
+        try { ImageUtil.GetBuffer(f, par, pool); }
         finally { (par.Width, par.Height) = (w, h); }
         (f.Width, f.Height) = (w, h);
     }

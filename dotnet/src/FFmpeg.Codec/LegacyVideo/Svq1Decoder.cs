@@ -106,7 +106,7 @@ internal sealed class Svq1Decoder : Decoder
         try
         {
             // The chroma planes are coded in multiples of 16 as well.
-            cur.AllocVideo(PixelFormat.Yuv410p, MathUtil.Align(width, 64), MathUtil.Align(height, 64));
+            cur.AllocVideo(PixelFormat.Yuv410p, MathUtil.Align(width, 64), MathUtil.Align(height, 64), pool: Pictures);
             (cur.Width, cur.Height) = (width, height);
             Images.ImageUtil.SetProps(cur, Par);
             if (_pmv.Length < aw / 8 + 5) _pmv = new (int, int)[aw / 8 + 5];

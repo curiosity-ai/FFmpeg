@@ -17,7 +17,8 @@ public interface IBytePtr<T> where T : struct, IBytePtr<T>
 
 /// <summary>A C struct, kept as a class: assignment is CopyFrom, memset is Clear.</summary>
 public interface ICStruct { void Clear(); }
-public interface ICStruct<T> : ICStruct { void CopyFrom(T o); }
+public interface ICopy { void CopyObject(object o); }
+public interface ICStruct<T> : ICStruct, ICopy { void CopyFrom(T o); void ICopy.CopyObject(object o) => CopyFrom((T)o); }
 
 /// <summary>Pointer to structs or to pointers: an array and an index. Elements that are C structs always exist.</summary>
 public struct SPtr<T>
@@ -39,13 +40,40 @@ public struct SPtr<T>
         if (s_struct) for (int i = 0; i < n; i++) a[i] = Activator.CreateInstance<T>();
         return new(a);
     }
-    public static SPtr<T> Alloc(long n) => New(n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large"));
+    /// <summary>An array of pointers: the elements are null.</summary>
+    public static SPtr<T> NewRefs(int n) => new(new T[n]);
+    public static SPtr<T> AllocRefs(long n) => NewRefs(n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large"));
+    public static SPtr<T> ReallocRefs(SPtr<T> old, long n)
+    {
+        var p = AllocRefs(n);
+        if (old.A is not null) Array.Copy(old.A, old.O, p.A, 0, Math.Min(old.A.Length - old.O, p.A.Length));
+        return p;
+    }
+    public void CopyFromRefs(SPtr<T> o) => o.A.AsSpan(o.O, A.Length).CopyTo(A);
+    public void ClearRefs(int n) => A.AsSpan(O, n).Clear();
+    public static SPtr<T> Alloc(long n)
+    {
+        if (n is < 0 or >= 1 << 28) throw FFmpegException.InvalidData("allocation is too large");
+        if (!s_struct) return New((int)n);
+        n = CHeap.StructCount((int)n);
+        if (CHeap.RentStructs<T>((int)n) is { } a) return new(a);
+        var p = New((int)n);
+        CHeap.Track(p.A);
+        return p;
+    }
+    internal static void Free(SPtr<T> p) { if (s_struct) CHeap.ReturnStructs(p.A, p.O); }
     public static SPtr<T> Realloc(SPtr<T> old, long n)
     {
         var a = new T[n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large")];
         int k = old.A is null ? 0 : Math.Min(old.A.Length - old.O, a.Length);
         if (k > 0) Array.Copy(old.A, old.O, a, 0, k);
-        if (s_struct) for (int i = k; i < a.Length; i++) a[i] = Activator.CreateInstance<T>();
+        if (s_struct)
+        {
+            for (int i = k; i < a.Length; i++) a[i] = Activator.CreateInstance<T>();
+            // The elements move to the new array.
+            if (old.A is not null) CHeap.Forget(old.A);
+            CHeap.Track(a);
+        }
         return new(a);
     }
     public static SPtr<T> FastRealloc(SPtr<T> old, ref uint size, long n)
@@ -325,11 +353,17 @@ public abstract partial class CLib
     public static PU8 av_malloc_array(ulong n, ulong size) => PU8.Alloc((long)(n * size));
     public static void av_free<T>(T p) { }
     public static void av_freep<T>(ref T p) => p = default;
+    /// <summary>av_freep as an expression: p = av_freed(p)</summary>
+    public static T av_freed<T>(T p) => default!;
+    public static SPtr<T> av_freed<T>(SPtr<T> p) { SPtr<T>.Free(p); return default; }
+    public static void av_free<T>(SPtr<T> p) => SPtr<T>.Free(p);
+    public static void av_freep<T>(ref SPtr<T> p) { SPtr<T>.Free(p); p = default; }
     public static void av_fast_malloc<T>(ref T p, ref uint size, ulong min) where T : struct, IBytePtr<T>
     {
         if (min <= size && !p.IsNull) return;
         size = (uint)Math.Max(min + min / 16 + 32, min);
-        p = T.Create(new byte[AllocSize(size)], 0);
+        if (!p.IsNull) CHeap.Return(p.Arr, p.Off);
+        p = T.Create(CHeap.Rent(size), 0);
     }
     public static void av_fast_mallocz<T>(ref T p, ref uint size, ulong min) where T : struct, IBytePtr<T> => av_fast_malloc(ref p, ref size, min);
     public static void av_fast_padded_malloc<T>(ref T p, ref uint size, ulong min) where T : struct, IBytePtr<T>
@@ -352,8 +386,12 @@ public abstract partial class CLib
     public static void av_fast_mallocz<T>(ref SPtr<T> p, ref uint size, ulong min) => av_fast_malloc(ref p, ref size, min);
     public static int av_reallocp<T>(ref T p, ulong size) where T : struct, IBytePtr<T>
     {
-        var a = new byte[AllocSize((long)size)];
-        if (!p.IsNull) p.Arr.AsSpan(p.Off, Math.Min(p.Arr.Length - p.Off, a.Length)).CopyTo(a);
+        var a = CHeap.Rent((long)size);
+        if (!p.IsNull)
+        {
+            p.Arr.AsSpan(p.Off, (int)Math.Min(p.Arr.Length - p.Off, (long)size)).CopyTo(a);
+            CHeap.Return(p.Arr, p.Off);
+        }
         p = T.Create(a, 0);
         return 0;
     }

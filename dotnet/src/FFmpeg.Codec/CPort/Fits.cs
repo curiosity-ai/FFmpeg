@@ -18,7 +18,7 @@ public partial class Fits
         return 1;
     }
     /// <summary>"%d" behind literal text.</summary>
-    private static int sscanf(PS8 s, string f, ref long v)
+    private static new int sscanf(PS8 s, string f, ref long v)
     {
         string t = Str(s), literal = f[..f.IndexOf('%')];
         if (!t.StartsWith(literal, StringComparison.Ordinal)) return 0;
@@ -32,9 +32,9 @@ public partial class Fits
         v = long.TryParse(t.AsSpan(start, i - start), CultureInfo.InvariantCulture, out long n) ? n : -1;
         return 1;
     }
-    private static int sscanf(PS8 s, string f, ref int v) { long n = 0; int r = sscanf(s, f, ref n); if (r > 0) v = (int)n; return r; }
+    private static new int sscanf(PS8 s, string f, ref int v) { long n = 0; int r = sscanf(s, f, ref n); if (r > 0) v = (int)n; return r; }
     private static int sscanf(PS8 s, string f, PS32 v) { int n = 0, r = sscanf(s, f, ref n); if (r > 0) v.V = n; return r; }
     private static int sscanf(PS8 s, string f, ref sbyte v) { if (s.V == 0) return 0; v = s.V; return 1; }
     /// <summary>The frames of the port carry no metadata.</summary>
-    private static int av_dict_set(ref AVDictionary d, PS8 key, PS8 value, int flags) => 0;
+    private static new int av_dict_set(ref AVDictionary d, PS8 key, PS8 value, int flags) => 0;
 }

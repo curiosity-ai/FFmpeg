@@ -122,7 +122,7 @@ public sealed class ZmbvDecoder : Decoder
                 f.Ref(_prev); // nothing moved
             else
             {
-                f.AllocVideo(Par.PixelFormat, w, h);
+                f.AllocVideo(Par.PixelFormat, w, h, pool: Pictures);
                 if (key)
                 {
                     int src = 0;

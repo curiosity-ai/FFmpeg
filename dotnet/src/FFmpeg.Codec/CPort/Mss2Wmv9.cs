@@ -5,7 +5,6 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Mss2
 {
-    public const int AV_FRAME_FLAG_KEY = 2;
     private Wmv9Rectangle? _wmv9;
 
     public int wmv9_init(AVCodecContext avctx)
