@@ -144,10 +144,10 @@ internal static class Vp8Dsp
     public static void IdctAdd2(byte[] dst, int o, int stride, short[] block, int b)
     {
         var s = block.AsSpan(b, 32);
-        Vector128<long> a0 = Vector128.Create(s).AsInt64(), a1 = Vector128.Create(s[8..]).AsInt64(), a2 = Vector128.Create(s[16..]).AsInt64(), a3 = Vector128.Create(s[24..]).AsInt64();
+        Vector128<int> a0 = Vector128.Create(s).AsInt32(), a1 = Vector128.Create(s[8..]).AsInt32(), a2 = Vector128.Create(s[16..]).AsInt32(), a3 = Vector128.Create(s[24..]).AsInt32();
         s.Clear();
-        Vector128<short> r0 = Vector128.Create(a0.GetLower(), a2.GetLower()).AsInt16(), r1 = Vector128.Create(a0.GetUpper(), a2.GetUpper()).AsInt16();
-        Vector128<short> r2 = Vector128.Create(a1.GetLower(), a3.GetLower()).AsInt16(), r3 = Vector128.Create(a1.GetUpper(), a3.GetUpper()).AsInt16();
+        Vector128<short> r0 = Simd.Low64(a0, a2).AsInt16(), r1 = Simd.High64(a0, a2).AsInt16();
+        Vector128<short> r2 = Simd.Low64(a1, a3).AsInt16(), r3 = Simd.High64(a1, a3).AsInt16();
         Pass(ref r0, ref r1, ref r2, ref r3);
         Transpose(ref r0, ref r1, ref r2, ref r3);
         r0 += Vector128.Create((short)4);

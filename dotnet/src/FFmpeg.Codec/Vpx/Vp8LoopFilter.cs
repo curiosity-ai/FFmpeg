@@ -115,7 +115,7 @@ internal static class Vp8LoopFilter
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> LoadUv(byte[] bu, byte[] bv, int u, int v) => Vector128.Create(Simd.Load8(bu, u).GetLower(), Simd.Load8(bv, v).GetLower());
+    private static Vector128<byte> LoadUv(byte[] bu, byte[] bv, int u, int v) => Simd.Low64(Simd.Load8(bu, u).AsInt32(), Simd.Load8(bv, v).AsInt32()).AsByte();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void StoreUv(byte[] bu, byte[] bv, int u, int v, Vector128<byte> x)

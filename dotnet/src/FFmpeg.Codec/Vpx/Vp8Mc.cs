@@ -131,7 +131,7 @@ internal sealed class Vp8Mc
             if (six) r = Sse2.AddSaturate(r, Ssse3.MultiplyAddAdjacent(Ssse3.Shuffle(v, s2), c2));
             r = Ssse3.MultiplyHighRoundScale(r, round);
             var o = Sse2.PackUnsignedSaturate(r, r);
-            if (w == 8) Simd.Store8(dst, d, o); else Simd.Store4(dst, d, o);
+            if (w >= 8) Simd.Store8(dst, d, o); else Simd.Store4(dst, d, o);
         }
     }
 
@@ -182,7 +182,7 @@ internal sealed class Vp8Mc
             else r5 = h > 1 ? Simd.Load8(src, s + 3 * ss) : default;
             r = Ssse3.MultiplyHighRoundScale(r, round);
             var o = Sse2.PackUnsignedSaturate(r, r);
-            if (w == 8) Simd.Store8(dst, d, o); else Simd.Store4(dst, d, o);
+            if (w >= 8) Simd.Store8(dst, d, o); else Simd.Store4(dst, d, o);
             (r0, r1, r2, r3, r4) = (r1, r2, r3, r4, r5);
         }
     }
@@ -218,7 +218,7 @@ internal sealed class Vp8Mc
             {
                 var v = (Simd.Widen8(Simd.Load8(src, s)) * a + Simd.Widen8(Simd.Load8(src, s + step)) * b + four) >> 3;
                 var o = Simd.PackUs(v, v);
-                if (w == 8) Simd.Store8(dst, d, o); else Simd.Store4(dst, d, o);
+                if (w >= 8) Simd.Store8(dst, d, o); else Simd.Store4(dst, d, o);
             }
         }
     }
