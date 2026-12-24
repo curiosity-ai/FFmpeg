@@ -76,7 +76,7 @@ public sealed class LinkFormats
 {
     /// <summary>PixelFormat or SampleFormat values.</summary>
     public ValueSet<int>? Formats;
-    public ValueSet<int>? ColorSpaces, ColorRanges, ChromaLocations, SampleRates;
+    public ValueSet<int>? ColorSpaces, ColorRanges, AlphaModes, ChromaLocations, SampleRates;
     public ValueSet<ChannelLayout>? Layouts;
 }
 
@@ -88,6 +88,7 @@ public static class FormatLists
     public static readonly int[] AllSampleFormats = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     public static readonly int[] AllColorSpaces = [2, 0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
     public static readonly int[] AllColorRanges = [0, 1, 2];
+    public static readonly int[] AllAlphaModes = [0, 1, 2];
     public static readonly int[] AllChromaLocations = [0, 1, 2, 3, 4, 5, 6];
 
     public static int[] Where(Func<PixFmtDescriptor, bool> f) => [.. AllPixelFormats.Where(i => f(PixelFormats.Get((PixelFormat)i)))];

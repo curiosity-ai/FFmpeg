@@ -109,7 +109,7 @@ public static class Reference
         string tmp = Path.GetTempFileName();
         try
         {
-            FFmpeg(["-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
+            FFmpeg(["-filter_threads", "1", "-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
             return File.ReadAllBytes(tmp);
         }
         finally { File.Delete(tmp); }

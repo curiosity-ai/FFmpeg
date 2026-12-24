@@ -12,8 +12,8 @@ public static partial class FilterRegistry
 {
     private static void RegisterCurves()
     {
-        Add("curves", "preset=none master|m red|r green|g blue|b all psfile plot interp=natural", static () => new CurvesFilter());
-        Add("colorbalance", "rs=0 gs=0 bs=0 rm=0 gm=0 bm=0 rh=0 gh=0 bh=0 pl=0", static () => new ColorBalanceFilter());
+        Add("curves", static () => new CurvesFilter());
+        Add("colorbalance", static () => new ColorBalanceFilter());
     }
 
     internal static readonly PixelFormat[] RgbFormats = [Rgb24, Bgr24, Rgba, Bgra, Abgr, Argb, _0bgr, _0rgb, Rgb0, Bgr0, Rgb48le, Bgr48le, Rgba64le, Bgra64le,
@@ -40,7 +40,9 @@ public sealed class CurvesFilter : Filter
     private readonly string?[] _points = new string?[4];
     private readonly byte[][] _lut = new byte[3][];
     private readonly ushort[][] _lut16 = new ushort[3][];
-    private bool _pchip;
+    private static readonly string[] s_names = ["red", "green", "blue", "master"];
+    private string? _all;
+    private bool _pchip, _psfileRead, _plotted;
 
     protected override bool GenericTimeline => true;
     protected override bool NeedsWritable => true;
@@ -48,13 +50,9 @@ public sealed class CurvesFilter : Filter
 
     protected internal override void Init()
     {
-        int preset = Options.Int("preset", 0, 10, ("none", 0), ("color_negative", 1), ("cross_process", 2), ("darker", 3), ("increase_contrast", 4), ("lighter", 5),
-            ("linear_contrast", 6), ("medium_contrast", 7), ("negative", 8), ("strong_contrast", 9), ("vintage", 10));
-        _pchip = Options.Int("interp", 0, 1, ("natural", 0), ("pchip", 1)) == 1;
-        ReadOnlySpan<string> names = ["red", "green", "blue", "master"];
-        for (int i = 0; i < 4; i++) _points[i] = Options.Get(names[i]) ?? (i < 3 ? Options.Get("all") : null);
-        if (Options.Get("psfile") is { } file) ReadPhotoshop(file);
-        for (int i = 0; i < 4; i++) _points[i] ??= s_presets[preset][i];
+        for (int i = 0; i < 4; i++) _points[i] = Options.Get(s_names[i]);
+        _all = Options.Get("all");
+        SetPoints();
     }
 
     private void ReadPhotoshop(string file)
@@ -105,7 +103,7 @@ public sealed class CurvesFilter : Filter
         }
     }
 
-    private static ushort Clip(double v, int max) => (ushort)Math.Clamp(FilterUtil.ToInt(v), 0, max);
+    private static ushort Clip(double v, int max) => (ushort)Math.Clamp(CMath.ToInt(v), 0, max);
 
     private static void Natural(Span<ushort> y, (double X, double Y)[] p, int scale)
     {
@@ -207,7 +205,9 @@ public sealed class CurvesFilter : Filter
             if (depth > 8) _lut16[i] = graph[i];
             else _lut[i] = Array.ConvertAll(graph[i], static v => (byte)v);
         }
-        if (Options.Get("plot") is { } file) Plot(file, graph, points, size);
+        if (Options.Get("plot") is not { } file || _plotted) return;
+        Plot(file, graph, points, size);
+        _plotted = true;
     }
 
     private static void Plot(string file, ushort[][] graph, (double X, double Y)[][] points, int size)
@@ -279,6 +279,36 @@ public sealed class CurvesFilter : Filter
         }
 
         static void Map(Span<byte> p, ReadOnlySpan<ushort> t) => BinaryPrimitives.WriteUInt16LittleEndian(p, t[BinaryPrimitives.ReadUInt16LittleEndian(p)]);
+    }
+
+    /// <summary>curves_init: fills the curves that have no points yet.</summary>
+    private void SetPoints()
+    {
+        _pchip = Options.I("interp") == 1;
+        for (int i = 0; i < 3; i++) _points[i] ??= _all;
+        if (!_psfileRead && Options.Get("psfile") is { } file)
+        {
+            ReadPhotoshop(file);
+            _psfileRead = true;
+        }
+        for (int i = 0; i < 4; i++) _points[i] ??= s_presets[Options.I("preset")][i];
+    }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (!Options.SetRuntime(Name, cmd, arg)) return false;
+        int curve = cmd switch { "red" or "r" => 0, "green" or "g" => 1, "blue" or "b" => 2, "master" or "m" => 3, _ => -1 };
+        if (curve >= 0) _points[curve] = arg;
+        else if (cmd == "plot") _plotted = false;
+        else
+        {
+            if (cmd == "psfile") _psfileRead = false;
+            _all = cmd == "all" ? arg : null;
+            Array.Clear(_points);
+        }
+        SetPoints();
+        ConfigureInput(In);
+        return true;
     }
 }
 
@@ -416,4 +446,6 @@ public sealed class ColorBalanceFilter : Filter
         var t = Min(Min(k - Vector256.Create(3f), Vector256.Create(9f) - k), Vector256<float>.One);
         return Clip(l - a * Max(t, -Vector256<float>.One));
     }
+
+    protected override void OnOptionsChanged() => Init();
 }
