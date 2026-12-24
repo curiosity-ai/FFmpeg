@@ -1,4 +1,5 @@
 // Port of libavcodec/vvc/filter.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
@@ -330,39 +331,39 @@ internal static partial class Vvc
         }
     }
 
-    internal static int BoundaryStrength(VvcLocal lc, HPtr<MvField> curr, HPtr<MvField> neigh, RefPicList[] neighRpl)
+    internal static int BoundaryStrength(VvcLocal lc, ref readonly MvField curr, ref readonly MvField neigh, RefPicList[] neighRpl)
     {
         RefPicList[] rpl = lc.Sc.Rpl;
 
-        if (curr.V.PredFlag == PF_PLT)
+        if (curr.PredFlag == PF_PLT)
             return 0;
-        if (rpl == neighRpl && curr.V.PredFlag == neigh.V.PredFlag && curr.V.PredFlag != 0 && curr.V.RefIdx[0] == neigh.V.RefIdx[0] && curr.V.RefIdx[1] == neigh.V.RefIdx[1] &&
-            SameMv(curr.V.Mv[0], neigh.V.Mv[0]) && SameMv(curr.V.Mv[1], neigh.V.Mv[1]))
+        if (rpl == neighRpl && curr.PredFlag == neigh.PredFlag && curr.PredFlag != 0 && curr.RefIdx[0] == neigh.RefIdx[0] && curr.RefIdx[1] == neigh.RefIdx[1] &&
+            SameMv(curr.Mv[0], neigh.Mv[0]) && SameMv(curr.Mv[1], neigh.Mv[1]))
             return 0;
 
-        if (curr.V.PredFlag == PF_IBC)
-            return Abs(neigh.V.Mv[0].X - curr.V.Mv[0].X) >= 8 || Abs(neigh.V.Mv[0].Y - curr.V.Mv[0].Y) >= 8 ? 1 : 0;
+        if (curr.PredFlag == PF_IBC)
+            return Abs(neigh.Mv[0].X - curr.Mv[0].X) >= 8 || Abs(neigh.Mv[0].Y - curr.Mv[0].Y) >= 8 ? 1 : 0;
 
-        if (curr.V.PredFlag == PF_BI && neigh.V.PredFlag == PF_BI)
+        if (curr.PredFlag == PF_BI && neigh.PredFlag == PF_BI)
         {
             // same L0 and L1
-            if (rpl[0].Refs[curr.V.RefIdx[0]].Poc == neighRpl[0].Refs[neigh.V.RefIdx[0]].Poc && rpl[0].Refs[curr.V.RefIdx[0]].Poc == rpl[1].Refs[curr.V.RefIdx[1]].Poc && neighRpl[0].Refs[neigh.V.RefIdx[0]].Poc == neighRpl[1].Refs[neigh.V.RefIdx[1]].Poc)
+            if (rpl[0].Refs[curr.RefIdx[0]].Poc == neighRpl[0].Refs[neigh.RefIdx[0]].Poc && rpl[0].Refs[curr.RefIdx[0]].Poc == rpl[1].Refs[curr.RefIdx[1]].Poc && neighRpl[0].Refs[neigh.RefIdx[0]].Poc == neighRpl[1].Refs[neigh.RefIdx[1]].Poc)
             {
-                if ((Abs(neigh.V.Mv[0].X - curr.V.Mv[0].X) >= 8 || Abs(neigh.V.Mv[0].Y - curr.V.Mv[0].Y) >= 8 || Abs(neigh.V.Mv[1].X - curr.V.Mv[1].X) >= 8 || Abs(neigh.V.Mv[1].Y - curr.V.Mv[1].Y) >= 8) && (Abs(neigh.V.Mv[1].X - curr.V.Mv[0].X) >= 8 || Abs(neigh.V.Mv[1].Y - curr.V.Mv[0].Y) >= 8 || Abs(neigh.V.Mv[0].X - curr.V.Mv[1].X) >= 8 || Abs(neigh.V.Mv[0].Y - curr.V.Mv[1].Y) >= 8))
+                if ((Abs(neigh.Mv[0].X - curr.Mv[0].X) >= 8 || Abs(neigh.Mv[0].Y - curr.Mv[0].Y) >= 8 || Abs(neigh.Mv[1].X - curr.Mv[1].X) >= 8 || Abs(neigh.Mv[1].Y - curr.Mv[1].Y) >= 8) && (Abs(neigh.Mv[1].X - curr.Mv[0].X) >= 8 || Abs(neigh.Mv[1].Y - curr.Mv[0].Y) >= 8 || Abs(neigh.Mv[0].X - curr.Mv[1].X) >= 8 || Abs(neigh.Mv[0].Y - curr.Mv[1].Y) >= 8))
                     return 1;
                 else
                     return 0;
             }
-            else if (neighRpl[0].Refs[neigh.V.RefIdx[0]].Poc == rpl[0].Refs[curr.V.RefIdx[0]].Poc && neighRpl[1].Refs[neigh.V.RefIdx[1]].Poc == rpl[1].Refs[curr.V.RefIdx[1]].Poc)
+            else if (neighRpl[0].Refs[neigh.RefIdx[0]].Poc == rpl[0].Refs[curr.RefIdx[0]].Poc && neighRpl[1].Refs[neigh.RefIdx[1]].Poc == rpl[1].Refs[curr.RefIdx[1]].Poc)
             {
-                if (Abs(neigh.V.Mv[0].X - curr.V.Mv[0].X) >= 8 || Abs(neigh.V.Mv[0].Y - curr.V.Mv[0].Y) >= 8 || Abs(neigh.V.Mv[1].X - curr.V.Mv[1].X) >= 8 || Abs(neigh.V.Mv[1].Y - curr.V.Mv[1].Y) >= 8)
+                if (Abs(neigh.Mv[0].X - curr.Mv[0].X) >= 8 || Abs(neigh.Mv[0].Y - curr.Mv[0].Y) >= 8 || Abs(neigh.Mv[1].X - curr.Mv[1].X) >= 8 || Abs(neigh.Mv[1].Y - curr.Mv[1].Y) >= 8)
                     return 1;
                 else
                     return 0;
             }
-            else if (neighRpl[1].Refs[neigh.V.RefIdx[1]].Poc == rpl[0].Refs[curr.V.RefIdx[0]].Poc && neighRpl[0].Refs[neigh.V.RefIdx[0]].Poc == rpl[1].Refs[curr.V.RefIdx[1]].Poc)
+            else if (neighRpl[1].Refs[neigh.RefIdx[1]].Poc == rpl[0].Refs[curr.RefIdx[0]].Poc && neighRpl[0].Refs[neigh.RefIdx[0]].Poc == rpl[1].Refs[curr.RefIdx[1]].Poc)
             {
-                if (Abs(neigh.V.Mv[1].X - curr.V.Mv[0].X) >= 8 || Abs(neigh.V.Mv[1].Y - curr.V.Mv[0].Y) >= 8 || Abs(neigh.V.Mv[0].X - curr.V.Mv[1].X) >= 8 || Abs(neigh.V.Mv[0].Y - curr.V.Mv[1].Y) >= 8)
+                if (Abs(neigh.Mv[1].X - curr.Mv[0].X) >= 8 || Abs(neigh.Mv[1].Y - curr.Mv[0].Y) >= 8 || Abs(neigh.Mv[0].X - curr.Mv[1].X) >= 8 || Abs(neigh.Mv[0].Y - curr.Mv[1].Y) >= 8)
                     return 1;
                 else
                     return 0;
@@ -370,31 +371,31 @@ internal static partial class Vvc
             else
                 return 1;
         }
-        else if (curr.V.PredFlag != PF_BI && neigh.V.PredFlag != PF_BI)    // 1 MV
+        else if (curr.PredFlag != PF_BI && neigh.PredFlag != PF_BI)    // 1 MV
         {
             Mv a = default, b = default;
             int refA = 0, refB = 0;
 
-            if ((curr.V.PredFlag & 1) != 0)
+            if ((curr.PredFlag & 1) != 0)
             {
-                a = curr.V.Mv[0];
-                refA = rpl[0].Refs[curr.V.RefIdx[0]].Poc;
+                a = curr.Mv[0];
+                refA = rpl[0].Refs[curr.RefIdx[0]].Poc;
             }
             else
             {
-                a = curr.V.Mv[1];
-                refA = rpl[1].Refs[curr.V.RefIdx[1]].Poc;
+                a = curr.Mv[1];
+                refA = rpl[1].Refs[curr.RefIdx[1]].Poc;
             }
 
-            if ((neigh.V.PredFlag & 1) != 0)
+            if ((neigh.PredFlag & 1) != 0)
             {
-                b = neigh.V.Mv[0];
-                refB = neighRpl[0].Refs[neigh.V.RefIdx[0]].Poc;
+                b = neigh.Mv[0];
+                refB = neighRpl[0].Refs[neigh.RefIdx[0]].Poc;
             }
             else
             {
-                b = neigh.V.Mv[1];
-                refB = neighRpl[1].Refs[neigh.V.RefIdx[1]].Poc;
+                b = neigh.Mv[1];
+                refB = neighRpl[1].Refs[neigh.RefIdx[1]].Poc;
             }
 
             if (refA == refB)
@@ -439,7 +440,7 @@ internal static partial class Vvc
                 int yPu = y0 + j >> log2MinPuSize;
                 HPtr<MvField> mvfP = tabMvf + (yPu * stridea + xpPu * strideb);
                 HPtr<MvField> mvfQ = tabMvf + (yPu * stridea + xqPu * strideb);
-                int bs = isVb != 0 ? 0 : BoundaryStrength(lc, mvfQ, mvfP, rpl);
+                int bs = isVb != 0 ? 0 : BoundaryStrength(lc, ref mvfQ.V, ref mvfP.V, rpl);
                 int x = x0 + i;
                 int y = y0 + j;
                 byte maxLenP = 0, maxLenQ = 0;
@@ -552,7 +553,7 @@ internal static partial class Vvc
                 else if (codedQ || coded[p] != 0) bs = 1;
                 else if (inside) bs = 0; // not aligned to 8 or without subblocks
                 else if (predP != cu.PredMode) bs = 1;
-                else bs = BoundaryStrength(lc, mvf + pq, mvf + (pq - pBack), rplP);
+                else bs = BoundaryStrength(lc, ref mvQ, ref mvP, rplP);
             }
             bsTab[q] = (byte)bs;
             int sizeP = tbSize[p], maxP = 1, max = 1;
@@ -646,14 +647,14 @@ internal static partial class Vvc
     }
 
     /// <summary>part of 8.8.3.3 Derivation process of transform block boundary</summary>
-    internal static void MaxFilterLengthLuma(VvcFrameCtx fc, int qx, int qy, int vertical, Ptr<byte> maxLenP, Ptr<byte> maxLenQ)
+    internal static void MaxFilterLengthLuma(VvcFrameCtx fc, int qx, int qy, int vertical, ref byte maxLenP, ref byte maxLenQ)
     {
-        maxLenP[0] = fc.Tab.MaxLenP[vertical][(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
-        maxLenQ[0] = fc.Tab.MaxLenQ[vertical][(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
+        maxLenP = fc.Tab.MaxLenP[vertical][(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
+        maxLenQ = fc.Tab.MaxLenQ[vertical][(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
     }
 
     /// <summary>part of 8.8.3.3 Derivation process of transform block boundary</summary>
-    internal static void MaxFilterLengthChroma(VvcFrameCtx fc, int qx, int qy, int vertical, int horizontalCtuEdge, int bs, Ptr<byte> maxLenP, Ptr<byte> maxLenQ)
+    internal static void MaxFilterLengthChroma(VvcFrameCtx fc, int qx, int qy, int vertical, int horizontalCtuEdge, int bs, ref byte maxLenP, ref byte maxLenQ)
     {
         int px = vertical != 0 ? qx - 1 : qx;
         int py = vertical == 0 ? qy - 1 : qy;
@@ -663,23 +664,23 @@ internal static partial class Vvc
         int sizeQ = tbSize[(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
         if (sizeP >= 8 && sizeQ >= 8)
         {
-            maxLenP[0] = maxLenQ[0] = 3;
+            maxLenP = maxLenQ = 3;
             if (horizontalCtuEdge != 0)
-                maxLenP[0] = 1;
+                maxLenP = 1;
         }
         else
         {
             // part of 8.8.3.6.4 Decision process for chroma block edges
-            maxLenP[0] = maxLenQ[0] = (byte)(bs == 2 ? 1 : 0);
+            maxLenP = maxLenQ = (byte)(bs == 2 ? 1 : 0);
         }
     }
 
-    internal static void MaxFilterLength(VvcFrameCtx fc, int qx, int qy, int cIdx, int vertical, int horizontalCtuEdge, int bs, Ptr<byte> maxLenP, Ptr<byte> maxLenQ)
+    internal static void MaxFilterLength(VvcFrameCtx fc, int qx, int qy, int cIdx, int vertical, int horizontalCtuEdge, int bs, ref byte maxLenP, ref byte maxLenQ)
     {
         if (cIdx == 0)
-            MaxFilterLengthLuma(fc, qx, qy, vertical, maxLenP, maxLenQ);
+            MaxFilterLengthLuma(fc, qx, qy, vertical, ref maxLenP, ref maxLenQ);
         else
-            MaxFilterLengthChroma(fc, qx, qy, vertical, horizontalCtuEdge, bs, maxLenP, maxLenQ);
+            MaxFilterLengthChroma(fc, qx, qy, vertical, horizontalCtuEdge, bs, ref maxLenP, ref maxLenQ);
     }
 
     /// <summary>part of 8.8.3.6.2 Decision process for luma block edges</summary>
@@ -719,31 +720,9 @@ internal static partial class Vvc
         return GetQpC(fc, x, y, cIdx, vertical);
     }
 
-    internal static int DeblockHasNonzeroBs(HPtr<byte> bs, int stride, int count)
-    {
-        if (count == 4)
-            return stride == 1 ? AV_RN32A(bs) != 0u ? 1 : 0 : (bs[0] | bs[stride] | bs[2 * stride] | bs[3 * stride]) != 0 ? 1 : 0;
-        if (count == 2)
-            return stride == 1 ? AV_RN16A(bs) != 0 ? 1 : 0 : (bs[0] | bs[stride]) != 0 ? 1 : 0;
-        if (count == 3)
-            return (bs[0] | bs[stride] | bs[2 * stride]) != 0 ? 1 : 0;
-        return bs[0] != 0 ? 1 : 0;
-    }
 
     internal static void VvcDeblock(VvcLocal lc, int x0, int y0, int rs, int vertical)
     {
-        InlineArray4<int> betaBuf = default;
-        Span<int> beta = betaBuf;
-        InlineArray4<int> tcBuf = default;
-        Span<int> tc = tcBuf;
-        InlineArray4<byte> maxLenPBuf = default;
-        Span<byte> maxLenP = maxLenPBuf;
-        InlineArray4<byte> maxLenQBuf = default;
-        Span<byte> maxLenQ = maxLenQBuf;
-        InlineArray4<byte> noPBuf = default;
-        Span<byte> noP = noPBuf;
-        InlineArray4<byte> noQBuf = default;
-        Span<byte> noQ = noQBuf;
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = fc.Ps.Sps;
         int cEnd = sps.R.SpsChromaFormatIdc != 0 ? VVC_MAX_SAMPLE_ARRAYS : 1;
@@ -774,59 +753,94 @@ internal static partial class Vvc
             int bsStep = (grid >> MIN_TU_LOG2) * (vertical != 0 ? 1 : bsStride);
             HPtr<byte> bsMap = fc.Tab.Bs[vertical * 3 + cIdx];
 
+            int shiftX = sps.Hshift[cIdx], shiftY = sps.Vshift[cIdx], pixelShift = sps.PixelShift;
+            var lf = fc.Vvcdsp.Lf;
+            HPtr<byte> plane = fc.Frame.Data[cIdx];
+            byte[] bsA = bsMap.A!;
             if (xStart >= xEnd)
                 continue;
 
-            for (int y = y0; y < yEnd; y += DEBLOCK_STEP << vs)
+            // the strengths are read 8 at a time, most of them are zero
+            int part = DEBLOCK_STEP >> 2 - vs, xCount = xEnd - xStart + MIN_TU_SIZE - 1 >> MIN_TU_LOG2, yCount = yEnd - y0 + MIN_TU_SIZE - 1 >> MIN_TU_LOG2;
+            if (vertical != 0)
             {
-                int nbBs = Min(DEBLOCK_STEP >> 2 - vs, yEnd - y + MIN_TU_SIZE - 1 >> MIN_TU_LOG2);
-                int bsOff = vertical != 0 ? (y >> MIN_TU_LOG2) * bsStride + (xStart >> MIN_TU_LOG2) : (xStart >> MIN_TU_LOG2) * bsStride + (y >> MIN_TU_LOG2);
-
-                for (int x = xStart; x < xEnd; x += grid, bsOff += bsStep)
+                ulong mask = bsStep switch { 1 => ulong.MaxValue, 2 => 0x00ff00ff00ff00ff, 4 => 0x000000ff000000ff, _ => 0xff };
+                for (int j = 0; j < yCount; j += part)
                 {
-                    HPtr<byte> bsPtr = bsMap + bsOff;
-
-                    if (DeblockHasNonzeroBs(bsPtr, bsSegmentStep, nbBs) == 0)
-                        continue;
-
-                    byte horizontalCtuEdge = (byte)(vertical == 0 && x % ctbSize == 0 ? 1 : 0);
-                    tc.Clear();
-                    noP.Clear();
-                    noQ.Clear();
-
-                    for (int i = 0; i < nbBs; i++)
+                    int nbBs = Min(part, yCount - j), row = bsMap.O + ((y0 >> MIN_TU_LOG2) + j) * bsStride + (xStart >> MIN_TU_LOG2);
+                    for (int i = 0; i < xCount; i += 8)
                     {
-                        int tx = x;
-                        int ty = y + (i << 2);
-                        int bs = bsPtr[i * bsSegmentStep];
-
-                        if (vertical == 0)
-                            (tx, ty) = (ty, tx);
-
-                        if (bs != 0)
+                        ulong any = 0;
+                        for (int k = 0; k < nbBs; k++) any |= Strengths(bsA, row + k * bsStride + i, xCount - i);
+                        for (any &= mask; any != 0;)
                         {
-                            int qp = GetQp(fc, tx, ty, cIdx, vertical);
-                            beta[i] = Betatable[Clip(qp + betaOffset, 0, MAX_QP)];
-                            tc[i] = Tctable[Clip(qp + DEFAULT_INTRA_TC_OFFSET * (bs - 1) + (tcOffset & -2), 0, MAX_QP + DEFAULT_INTRA_TC_OFFSET)];
-                            MaxFilterLength(fc, tx, ty, cIdx, vertical, horizontalCtuEdge, bs, maxLenP.P(i), maxLenQ.P(i));
-
-                            if (sps.R.SpsPaletteEnabledFlag != 0)
-                            {
-                                int cuQ = (ty >> log2MinCbSize) * minCbWidth + (tx >> log2MinCbSize);
-                                int cuP = (ty - (vertical == 0 ? 1 : 0) >> log2MinCbSize) * minCbWidth + (tx - vertical >> log2MinCbSize);
-                                noQ[i] = (byte)(fc.Tab.Cpm[(cIdx != 0 ? 1 : 0)][cuQ] == MODE_PLT ? 1 : 0);
-                                noP[i] = (byte)(cuP >= 0 && fc.Tab.Cpm[(cIdx != 0 ? 1 : 0)][cuP] == MODE_PLT ? 1 : 0);
-                            }
+                            int n = BitOperations.TrailingZeroCount(any) >> 3;
+                            any &= ~(0xfful << 8 * n);
+                            Filter(xStart + (i + n << MIN_TU_LOG2), y0 + (j << MIN_TU_LOG2), row + i + n, nbBs);
                         }
                     }
-
-                    HPtr<byte> src = (vertical != 0 ? fc.Frame.Data[cIdx] + ((y >> fc.Ps.Sps.Vshift[cIdx]) * fc.Frame.Linesize[cIdx] + (x >> fc.Ps.Sps.Hshift[cIdx] << fc.Ps.Sps.PixelShift)) : fc.Frame.Data[cIdx] + ((x >> fc.Ps.Sps.Vshift[cIdx]) * fc.Frame.Linesize[cIdx] + (y >> fc.Ps.Sps.Hshift[cIdx] << fc.Ps.Sps.PixelShift)));
-                    if (cIdx == 0)
-                        fc.Vvcdsp.Lf.FilterLuma(vertical, src, srcStride, beta.P(), tc.P(), noP.P(), noQ.P(), maxLenP.P(), maxLenQ.P(), horizontalCtuEdge);
-                    else
-                        fc.Vvcdsp.Lf.FilterChroma(vertical, src, srcStride, beta.P(), tc.P(), noP.P(), noQ.P(), maxLenP.P(), maxLenQ.P(), vs);
                 }
             }
+            else
+            {
+                // along the edges, which are independent of each other in this direction
+                for (int x = xStart, row = bsMap.O + (xStart >> MIN_TU_LOG2) * bsStride + (y0 >> MIN_TU_LOG2); x < xEnd; x += grid, row += bsStep)
+                    for (int j = 0; j < yCount; j += 8)
+                        for (ulong any = Strengths(bsA, row + j, yCount - j); any != 0;)
+                        {
+                            int n = (BitOperations.TrailingZeroCount(any) >> 3) / part * part;
+                            any &= ~((part == 8 ? ulong.MaxValue : (1ul << 8 * part) - 1) << 8 * n);
+                            Filter(x, y0 + (j + n << MIN_TU_LOG2), row + j + n, Min(part, yCount - j - n));
+                        }
+            }
+
+            void Filter(int x, int y, int first, int nbBs)
+            {
+                byte horizontalCtuEdge = (byte)(vertical == 0 && x % ctbSize == 0 ? 1 : 0);
+                DeblockEdge edge = default;
+
+                for (int i = 0; i < nbBs; i++)
+                {
+                    int tx = x;
+                    int ty = y + (i << 2);
+                    int bs = bsA[first + i * bsSegmentStep];
+
+                    if (vertical == 0)
+                        (tx, ty) = (ty, tx);
+
+                    if (bs != 0)
+                    {
+                        int qp = GetQp(fc, tx, ty, cIdx, vertical);
+                        edge.Beta[i] = Betatable[Clip(qp + betaOffset, 0, MAX_QP)];
+                        edge.Tc[i] = Tctable[Clip(qp + DEFAULT_INTRA_TC_OFFSET * (bs - 1) + (tcOffset & -2), 0, MAX_QP + DEFAULT_INTRA_TC_OFFSET)];
+                        MaxFilterLength(fc, tx, ty, cIdx, vertical, horizontalCtuEdge, bs, ref edge.MaxLenP[i], ref edge.MaxLenQ[i]);
+
+                        if (sps.R.SpsPaletteEnabledFlag != 0)
+                        {
+                            int cuQ = (ty >> log2MinCbSize) * minCbWidth + (tx >> log2MinCbSize);
+                            int cuP = (ty - (vertical == 0 ? 1 : 0) >> log2MinCbSize) * minCbWidth + (tx - vertical >> log2MinCbSize);
+                            edge.NoQ[i] = (byte)(fc.Tab.Cpm[(cIdx != 0 ? 1 : 0)][cuQ] == MODE_PLT ? 1 : 0);
+                            edge.NoP[i] = (byte)(cuP >= 0 && fc.Tab.Cpm[(cIdx != 0 ? 1 : 0)][cuP] == MODE_PLT ? 1 : 0);
+                        }
+                    }
+                }
+
+                var (px, py) = vertical != 0 ? (x, y) : (y, x);
+                HPtr<byte> src = plane + ((py >> shiftY) * srcStride + (px >> shiftX << pixelShift));
+                if (cIdx == 0)
+                    lf.FilterLuma(vertical, src, srcStride, ref edge, horizontalCtuEdge);
+                else
+                    lf.FilterChroma(vertical, src, srcStride, ref edge, vs);
+            }
+        }
+
+        // the first 8 of n values
+        static ulong Strengths(byte[] a, int i, int n)
+        {
+            if (n >= 8) return BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(a, i, 8));
+            ulong v = 0;
+            for (int k = 0; k < n; k++) v |= (ulong)a[i + k] << 8 * k;
+            return v;
         }
     }
 

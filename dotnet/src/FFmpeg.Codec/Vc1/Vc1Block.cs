@@ -1,4 +1,5 @@
 // Port of libavcodec/vc1_block.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -114,7 +115,7 @@ internal static partial class Vc1Dec
         }
     }
 
-    internal static void GetMvdataInterlaced(VC1Context v, Ptr<int> dmvX, Ptr<int> dmvY, Ptr<int> predFlag)
+    internal static void GetMvdataInterlaced(VC1Context v, ref int dmvX, ref int dmvY, ref int predFlag)
     {
         int index = 0, index1 = 0;
         int extendX = 0, extendY = 0;
@@ -137,13 +138,12 @@ internal static partial class Vc1Dec
         index = GetVlc2(gb, v.ImvVlc, bits, 3);
         if (index == esc)
         {
-            dmvX[0] = (int)GetBits(gb, v.KX);
-            dmvY[0] = (int)GetBits(gb, v.KY);
+            dmvX = (int)GetBits(gb, v.KX);
+            dmvY = (int)GetBits(gb, v.KY);
             if (v.Numref != 0)
             {
-                if (!predFlag.IsNull)
-                    predFlag[0] = dmvY[0] & 1;
-                dmvY[0] = dmvY[0] + (dmvY[0] & 1) >> 1;
+                predFlag = dmvY & 1;
+                dmvY = dmvY + (dmvY & 1) >> 1;
             }
         }
         else
@@ -153,26 +153,32 @@ internal static partial class Vc1Dec
             {
                 val = (int)GetBits(gb, index1 + extendX);
                 sign = 0 - (val & 1);
-                dmvX[0] = (sign ^ (val >> 1) + OffsetTable[extendX * 9 + index1]) - sign;
+                dmvX = (sign ^ (val >> 1) + OffsetTable[extendX * 9 + index1]) - sign;
             }
             else
-                dmvX[0] = 0;
+                dmvX = 0;
             index1 = (index + 1) / 9;
             if (index1 > v.Numref)
             {
                 val = (int)GetBits(gb, (index1 >> v.Numref) + extendY);
                 sign = 0 - (val & 1);
-                dmvY[0] = (sign ^ (val >> 1) + OffsetTable[extendY * 9 + (index1 >> v.Numref)]) - sign;
+                dmvY = (sign ^ (val >> 1) + OffsetTable[extendY * 9 + (index1 >> v.Numref)]) - sign;
             }
             else
-                dmvY[0] = 0;
-            if (v.Numref != 0 && !predFlag.IsNull)
-                predFlag[0] = index1 & 1;
+                dmvY = 0;
+            if (v.Numref != 0)
+                predFlag = index1 & 1;
         }
     }
 
+    private static void GetMvdataInterlaced(VC1Context v, ref int dmvX, ref int dmvY)
+    {
+        int unused = 0;
+        GetMvdataInterlaced(v, ref dmvX, ref dmvY, ref unused);
+    }
+
     /// <summary>Reconstruct motion vector for B-frame and do motion compensation</summary>
-    internal static void Vc1BMc(VC1Context v, Ptr<int> dmvX, Ptr<int> dmvY, int direct, int mode)
+    internal static void Vc1BMc(VC1Context v, int direct, int mode)
     {
         if (direct != 0)
         {
@@ -195,7 +201,7 @@ internal static partial class Vc1Dec
     /// that overlap filtering is used @param pq integer part of picture quantizer @param[in] n block index in the current MB @param
     /// dc_val_ptr Pointer to DC predictor @param dir_ptr Prediction direction for use in AC prediction
     /// </summary>
-    internal static int Vc1IPredDc(MpvCtx s, int overlap, int pq, int n, Ptr<HPtr<short>> dcValPtr, Ptr<int> dirPtr)
+    internal static int Vc1IPredDc(MpvCtx s, int overlap, int pq, int n, ref HPtr<short> dcValPtr, ref int dirPtr)
     {
         int a = 0, b = 0, c = 0, wrap = 0, pred = 0, scale = 0;
         HPtr<short> dcVal = default;
@@ -230,16 +236,16 @@ internal static partial class Vc1Dec
         if (Abs(a - b) <= Abs(b - c))
         {
             pred = c;
-            dirPtr[0] = 1;    // left
+            dirPtr = 1;    // left
         }
         else
         {
             pred = a;
-            dirPtr[0] = 0;    // top
+            dirPtr = 0;    // top
         }
 
         // update predictor
-        dcValPtr[0] = dcVal;
+        dcValPtr = dcVal;
         return pred;
     }
 
@@ -249,7 +255,7 @@ internal static partial class Vc1Dec
     /// indicating top block availability @param c_avail flag indicating left block availability @param dc_val_ptr Pointer to DC
     /// predictor @param dir_ptr Prediction direction for use in AC prediction
     /// </summary>
-    internal static int Vc1PredDc(MpvCtx s, int overlap, int pq, int n, int aAvail, int cAvail, Ptr<HPtr<short>> dcValPtr, Ptr<int> dirPtr)
+    internal static int Vc1PredDc(MpvCtx s, int overlap, int pq, int n, int aAvail, int cAvail, ref HPtr<short> dcValPtr, ref int dirPtr)
     {
         int a = 0, b = 0, c = 0, wrap = 0, pred = 0;
         HPtr<short> dcVal = default;
@@ -297,21 +303,21 @@ internal static partial class Vc1Dec
         if (cAvail != 0 && (aAvail == 0 || Abs(a - b) <= Abs(b - c)))
         {
             pred = c;
-            dirPtr[0] = 1;    // left
+            dirPtr = 1;    // left
         }
         else if (aAvail != 0)
         {
             pred = a;
-            dirPtr[0] = 0;    // top
+            dirPtr = 0;    // top
         }
         else
         {
             pred = 0;
-            dirPtr[0] = 1;    // left
+            dirPtr = 1;    // left
         }
 
         // update predictor
-        dcValPtr[0] = dcVal;
+        dcValPtr = dcVal;
         return pred;
     }
 
@@ -367,6 +373,92 @@ internal static partial class Vc1Dec
             (p + Vector256.AndNot((q ^ sign) - sign, Vector256.Equals(x, Vector256<short>.Zero))).CopyTo(b);
         }
         block[0] = dc;
+    }
+
+    /// <summary>
+    /// The VLC tables with the meaning of the symbols: length | run &lt;&lt; 8 | level &lt;&lt; 16 | last &lt;&lt; 24. Negative lengths point to further tables
+    /// as in <see cref="Vlc"/>; other negative values are the escape code or invalid.
+    /// </summary>
+    private static readonly int[][] s_acRuns = [.. Enumerable.Range(0, 8).Select(static c =>
+    {
+        int[] t = [.. Vc1AcCoeffTable[c].Table];
+        for (int i = 0; i < t.Length; i++)
+        {
+            if ((sbyte)t[i] < 0) continue;
+            int symbol = t[i] >> 8 < 0 ? -1 : s_acSymbols[c][t[i] >> 8];
+            t[i] = symbol < 0 ? int.MinValue : symbol << 8 | t[i] & 255;
+        }
+        return t;
+    })];
+
+    /// <summary>
+    /// Reads coefficients until the last one or the end of the scan and stores them times scale, and away from zero by step. Returns the
+    /// scan position after the last coefficient, or a negative error code.
+    /// </summary>
+    private static int DecodeAcRun(VC1Context v, Span<short> block, ReadOnlySpan<byte> scan, int i, int codingset, int scale, int step)
+    {
+        BitCtx gb = v.Gb;
+        int[] table = s_acRuns[codingset];
+        ReadOnlySpan<byte> buf = gb.Buf;
+        int at = gb.Index, start = gb.Start, end = gb.SizeInBits, valid = 0, last, run, value;
+        ulong cache = 0;
+        do
+        {
+            // code and sign have less than 25 bits
+            if (valid < 32)
+            {
+                cache = BinaryPrimitives.ReadUInt64BigEndian(buf.Slice(start + (at >> 3), 8)) << (at & 7);
+                valid = 57;
+            }
+            int e = table[(int)(cache >> (64 - AC_VLC_BITS))], len = (sbyte)e;
+            if (len < 0)
+            {
+                int used = AC_VLC_BITS;
+                do
+                {
+                    int bits = -len;
+                    e = table[(e >> 8) + (int)(cache << used >> (64 - bits))];
+                    len = (sbyte)e;
+                    if (len < 0) used += bits;
+                } while (len < 0);
+                len += used;
+            }
+            if (e >= 0)
+            {
+                cache <<= len;
+                int sign = (int)((long)cache >> 63);
+                cache <<= 1;
+                valid -= len + 1;
+                at += len + 1;
+                last = e >> 24 | (at - 1 > end ? 1 : 0);
+                run = e >> 8 & 255;
+                value = (e >> 16 & 255 ^ sign) - sign;
+            }
+            else
+            {
+                gb.Index = at;
+                long r = AcEscape(v, codingset);
+                if (r < 0) return (int)r;
+                (at, valid) = (gb.Index, 0);
+                last = (int)(r >> 48);
+                run = (int)(r >> 32) & 0xFFFF;
+                value = (int)r;
+            }
+            i += run;
+            if ((uint)i >= (uint)scan.Length) break;
+            value = (short)(value * scale);
+            block[scan[i++]] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+        } while (last == 0);
+        gb.Advance(at);
+        return i;
+    }
+
+    /// <summary>One coefficient: value | run &lt;&lt; 32 | last &lt;&lt; 48, or a negative error code.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long AcEscape(VC1Context v, int codingset)
+    {
+        int last = 0, run = 0, value = 0, r = Vc1DecodeAcCoeff(v, ref last, ref run, ref value, codingset);
+        return r < 0 ? r : (long)last << 48 | (long)run << 32 | (uint)value;
     }
 
     internal static int Vc1DecodeAcCoeff(VC1Context v, ref int last, ref int skip, ref int value, int codingset)
@@ -490,7 +582,7 @@ internal static partial class Vc1Dec
         }
 
         // Prediction
-        dcdiff += Vc1IPredDc(v.S, v.Overlap, v.Pq, n, new Ptr<HPtr<short>>(ref dcVal), new Ptr<int>(ref dcPredDir));
+        dcdiff += Vc1IPredDc(v.S, v.Overlap, v.Pq, n, ref dcVal, ref dcPredDir);
         dcVal[0] = (short)dcdiff;
 
         // Store the quantized DC coeff, used for prediction
@@ -508,7 +600,6 @@ internal static partial class Vc1Dec
         // AC Decoding
         if (coded != 0)
         {
-            int last = 0, skip = 0, value = 0;
             HPtr<byte> zzTable = default;
             int k = 0;
 
@@ -522,16 +613,9 @@ internal static partial class Vc1Dec
             else
                 zzTable = v.Zz8x8.H(64);
 
-            for (int i = 1; last == 0; ++i)
-            {
-                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
-                if (ret < 0)
-                    return ret;
-                i += skip;
-                if (i > 63)
-                    break;
-                bl[zzTable[i]] = (short)value;
-            }
+            int ret = DecodeAcRun(v, bl, zzTable.Span(64), 1, codingset, 1, 0);
+            if (ret < 0)
+                return ret;
 
             // apply AC prediction if needed
             if (s.AcPred != 0)
@@ -624,7 +708,7 @@ internal static partial class Vc1Dec
         }
 
         // Prediction
-        dcdiff += Vc1PredDc(v.S, v.Overlap, quant, n, v.AAvail, v.CAvail, new Ptr<HPtr<short>>(ref dcVal), new Ptr<int>(ref dcPredDir));
+        dcdiff += Vc1PredDc(v.S, v.Overlap, quant, n, v.AAvail, v.CAvail, ref dcVal, ref dcPredDir);
         dcVal[0] = (short)dcdiff;
 
         // Store the quantized DC coeff, used for prediction
@@ -664,7 +748,6 @@ internal static partial class Vc1Dec
         // AC Decoding
         if (coded != 0)
         {
-            int last = 0, skip = 0, value = 0;
             HPtr<byte> zzTable = default;
             int k = 0;
 
@@ -688,16 +771,9 @@ internal static partial class Vc1Dec
                     zzTable = v.Zzi8x8.H();
             }
 
-            for (int i = 1; last == 0; ++i)
-            {
-                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
-                if (ret < 0)
-                    return ret;
-                i += skip;
-                if (i > 63)
-                    break;
-                bl[zzTable[i]] = (short)value;
-            }
+            int ret = DecodeAcRun(v, bl, zzTable.Span(64), 1, codingset, 1, 0);
+            if (ret < 0)
+                return ret;
 
             // apply AC prediction if needed
             if (usePred != 0)
@@ -822,7 +898,7 @@ internal static partial class Vc1Dec
         }
 
         // Prediction
-        dcdiff += Vc1PredDc(v.S, v.Overlap, quant, n, aAvail, cAvail, new Ptr<HPtr<short>>(ref dcVal), new Ptr<int>(ref dcPredDir));
+        dcdiff += Vc1PredDc(v.S, v.Overlap, quant, n, aAvail, cAvail, ref dcVal, ref dcPredDir);
         dcVal[0] = (short)dcdiff;
 
         // Store the quantized DC coeff, used for prediction
@@ -860,32 +936,12 @@ internal static partial class Vc1Dec
 
         if (coded != 0)
         {
-            int last = 0, skip = 0, value = 0;
             int k = 0;
 
-            for (int i = 1; last == 0; ++i)
-            {
-                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
-                if (ret < 0)
-                    return ret;
-                i += skip;
-                if (i > 63)
-                    break;
-                if (v.Fcm == PROGRESSIVE)
-                    bl[v.Zz8x8[i]] = (short)value;
-                else
-                {
-                    if (usePred != 0 && v.Fcm == ILACE_FRAME)
-                    {
-                        if (dcPredDir == 0)    // top
-                            bl[v.Zz8x8[128 + i]] = (short)value;
-                        else
-                            bl[v.Zz8x8[192 + i]] = (short)value;
-                    }
-                    else
-                        bl[v.Zzi8x8[i]] = (short)value;
-                }
-            }
+            var scan = v.Fcm == PROGRESSIVE ? v.Zz8x8.AsSpan(0, 64) : usePred != 0 && v.Fcm == ILACE_FRAME ? v.Zz8x8.AsSpan(dcPredDir == 0 ? 128 : 192, 64) : v.Zzi8x8;
+            int ret = DecodeAcRun(v, bl, scan, 1, codingset, 1, 0);
+            if (ret < 0)
+                return ret;
 
             // apply AC prediction if needed
             if (usePred != 0)
@@ -999,13 +1055,13 @@ internal static partial class Vc1Dec
     }
 
     /// <summary>Decode P block</summary>
-    internal static int Vc1DecodePBlock(VC1Context v, HPtr<short> block, int n, int mquant, int ttmb, int firstBlock, HPtr<byte> dst, int linesize, int skipBlock, Ptr<int> ttmbOut)
+    internal static int Vc1DecodePBlock(VC1Context v, HPtr<short> block, int n, int mquant, int ttmb, int firstBlock, HPtr<byte> dst, int linesize, int skipBlock, ref int ttmbOut)
     {
         MpvCtx s = v.S;
         BitCtx gb = v.Gb;
         int i = 0, j = 0;
         int subblkpat = 0;
-        int scale = 0, off = 0, idx = 0, last = 0, skip = 0, value = 0;
+        int scale = 0, off = 0, last = 0;
         int ttblk = ttmb & 7;
         int pat = 0;
         int quant = Abs(mquant), step = v.Pquantizer == 0 ? quant : 0;
@@ -1048,21 +1104,9 @@ internal static partial class Vc1Dec
                 pat = 15;
                 i = 0;
                 last = 0;
-                while (last == 0)
-                {
-                    int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                    if (ret < 0)
-                        return ret;
-                    i += skip;
-                    if (i > 63)
-                        break;
-                    if (v.Fcm == 0)
-                        idx = v.Zz8x8[i++];
-                    else
-                        idx = v.Zzi8x8[i++];
-                    value = (short)(value * scale);
-                    bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
-                }
+                i = DecodeAcRun(v, bl, v.Fcm == 0 ? v.Zz8x8.AsSpan(0, 64) : v.Zzi8x8, 0, v.Codingset2, scale, step);
+                if (i < 0)
+                    return i;
                 if (skipBlock == 0)
                 {
                     if (i == 1)
@@ -1081,20 +1125,11 @@ internal static partial class Vc1Dec
                     last = subblkpat & 1 << 3 - j;
                     i = 0;
                     off = (j & 1) * 4 + (j & 2) * 16;
-                    while (last == 0)
+                    if (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                        if (ret < 0)
-                            return ret;
-                        i += skip;
-                        if (i > 15)
-                            break;
-                        if (v.Fcm == 0)
-                            idx = Vc1SimpleProgressive4x4Zz[i++];
-                        else
-                            idx = Vc1AdvInterlaced4x4Zz[i++];
-                        value = (short)(value * scale);
-                        bl[idx + off] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+                        i = DecodeAcRun(v, bl[off..], v.Fcm == 0 ? Vc1SimpleProgressive4x4Zz : Vc1AdvInterlaced4x4Zz, 0, v.Codingset2, scale, step);
+                        if (i < 0)
+                            return i;
                     }
                     if ((subblkpat & 1 << 3 - j) == 0 && skipBlock == 0)
                     {
@@ -1112,20 +1147,11 @@ internal static partial class Vc1Dec
                     last = subblkpat & 1 << 1 - j;
                     i = 0;
                     off = j * 32;
-                    while (last == 0)
+                    if (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                        if (ret < 0)
-                            return ret;
-                        i += skip;
-                        if (i > 31)
-                            break;
-                        if (v.Fcm == 0)
-                            idx = v.Zz8x4[i++] + off;
-                        else
-                            idx = Vc1AdvInterlaced8x4Zz[i++] + off;
-                        value = (short)(value * scale);
-                        bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+                        i = DecodeAcRun(v, bl[off..], v.Fcm == 0 ? v.Zz8x4.Span(32) : Vc1AdvInterlaced8x4Zz, 0, v.Codingset2, scale, step);
+                        if (i < 0)
+                            return i;
                     }
                     if ((subblkpat & 1 << 1 - j) == 0 && skipBlock == 0)
                     {
@@ -1143,20 +1169,11 @@ internal static partial class Vc1Dec
                     last = subblkpat & 1 << 1 - j;
                     i = 0;
                     off = j * 4;
-                    while (last == 0)
+                    if (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                        if (ret < 0)
-                            return ret;
-                        i += skip;
-                        if (i > 31)
-                            break;
-                        if (v.Fcm == 0)
-                            idx = v.Zz4x8[i++] + off;
-                        else
-                            idx = Vc1AdvInterlaced4x8Zz[i++] + off;
-                        value = (short)(value * scale);
-                        bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+                        i = DecodeAcRun(v, bl[off..], v.Fcm == 0 ? v.Zz4x8.Span(32) : Vc1AdvInterlaced4x8Zz, 0, v.Codingset2, scale, step);
+                        if (i < 0)
+                            return i;
                     }
                     if ((subblkpat & 1 << 1 - j) == 0 && skipBlock == 0)
                     {
@@ -1168,8 +1185,7 @@ internal static partial class Vc1Dec
                 }
                 break;
         }
-        if (!ttmbOut.IsNull)
-            ttmbOut[0] |= ttblk << n * 4;
+        ttmbOut |= ttblk << n * 4;
         return pat;
     }
 
@@ -1381,7 +1397,7 @@ internal static partial class Vc1Dec
                     }
                     else if (val != 0)
                     {
-                        pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, new Ptr<int>(ref blockTt));
+                        pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, ref blockTt);
                         if (pat < 0)
                             return pat;
                         blockCbp |= pat << (i << 2);
@@ -1577,7 +1593,7 @@ internal static partial class Vc1Dec
                     }
                     else if (isCoded[i] != 0)
                     {
-                        pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, new Ptr<int>(ref blockTt));
+                        pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, ref blockTt);
                         if (pat < 0)
                             return pat;
                         blockCbp |= pat << (i << 2);
@@ -1782,7 +1798,7 @@ internal static partial class Vc1Dec
                     {
                         dmvX = dmvY = 0;
                         if ((mvbp & 8 >> i) != 0)
-                            GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                            GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                         Vc1PredMvIntfr(v, i, dmvX, dmvY, 0, v.RangeX, v.RangeY, 0);
                         Vc1Mc4mvLuma(v, i, 0, 0);
                     }
@@ -1793,13 +1809,13 @@ internal static partial class Vc1Dec
                     mvbp = v.Twomvbp;
                     dmvX = dmvY = 0;
                     if ((mvbp & 2) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                     Vc1PredMvIntfr(v, 0, dmvX, dmvY, 2, v.RangeX, v.RangeY, 0);
                     Vc1Mc4mvLuma(v, 0, 0, 0);
                     Vc1Mc4mvLuma(v, 1, 0, 0);
                     dmvX = dmvY = 0;
                     if ((mvbp & 1) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                     Vc1PredMvIntfr(v, 2, dmvX, dmvY, 2, v.RangeX, v.RangeY, 0);
                     Vc1Mc4mvLuma(v, 2, 0, 0);
                     Vc1Mc4mvLuma(v, 3, 0, 0);
@@ -1810,7 +1826,7 @@ internal static partial class Vc1Dec
                     mvbp = Vc1MbmodeIntfrp[v.Fourmvswitch * 60 + idxMbmode * 4 + 2];
                     dmvX = dmvY = 0;
                     if (mvbp != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                     Vc1PredMvIntfr(v, 0, dmvX, dmvY, 1, v.RangeX, v.RangeY, 0);
                     Vc1Mc1mv(v, 0);
                 }
@@ -1864,7 +1880,7 @@ internal static partial class Vc1Dec
                         off = (i & 4) != 0 ? 0 : (i & 1) * 8 + (i > 1 ? 1 : 0) * s.Linesize;
                     if (val != 0)
                     {
-                        pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize << fieldtx, false ? 1 : 0, new Ptr<int>(ref blockTt));
+                        pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize << fieldtx, false ? 1 : 0, ref blockTt);
                         if (pat < 0)
                             return pat;
                         blockCbp |= pat << (i << 2);
@@ -2003,7 +2019,7 @@ internal static partial class Vc1Dec
             {
                 dmvX = dmvY = predFlag = 0;
                 if ((idxMbmode & 1) != 0)
-                    GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), new Ptr<int>(ref predFlag));
+                    GetMvdataInterlaced(v, ref dmvX, ref dmvY, ref predFlag);
                 Vc1PredMv(v, 0, dmvX, dmvY, 1, v.RangeX, v.RangeY, v.MbType, predFlag, 0);
                 Vc1Mc1mv(v, 0);
                 mbHasCoeffs = (idxMbmode & 2) == 0 ? 1 : 0;
@@ -2015,7 +2031,7 @@ internal static partial class Vc1Dec
                 {
                     dmvX = dmvY = predFlag = 0;
                     if ((v.Fourmvbp & 8 >> i) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), new Ptr<int>(ref predFlag));
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY, ref predFlag);
                     Vc1PredMv(v, i, dmvX, dmvY, 0, v.RangeX, v.RangeY, v.MbType, predFlag, 0);
                     Vc1Mc4mvLuma(v, i, 0, 0);
                 }
@@ -2072,7 +2088,7 @@ internal static partial class Vc1Dec
                 off = (i & 4) != 0 ? 0 : (i & 1) * 8 + (i & 2) * 4 * s.Linesize;
                 if (val != 0)
                 {
-                    pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, new Ptr<int>(ref blockTt));
+                    pat = Vc1DecodePBlock(v, v.Block + (v.CurBlkIdx * 384 + BlockMap[i] * 64), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, ref blockTt);
                     if (pat < 0)
                         return pat;
                     blockCbp |= pat << (i << 2);
@@ -2210,8 +2226,8 @@ internal static partial class Vc1Dec
         {
             if (direct != 0)
                 bmvtype = BMV_TYPE_INTERPOLATED;
-            Vc1PredBMv(v, dmvX.P(), dmvY.P(), direct, bmvtype);
-            Vc1BMc(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+            Vc1PredBMv(v, dmvX, dmvY, direct, bmvtype);
+            Vc1BMc(v, direct, bmvtype);
             return 0;
         }
         if (direct != 0)
@@ -2255,16 +2271,16 @@ internal static partial class Vc1Dec
             if (v.Ttmbf == 0)
                 ttmb = GetVlc2(gb, Vc1TtmbVlc[v.TtIndex], 9, 2);
             dmvX[0] = dmvY[0] = dmvX[1] = dmvY[1] = 0;
-            Vc1PredBMv(v, dmvX.P(), dmvY.P(), direct, bmvtype);
-            Vc1BMc(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+            Vc1PredBMv(v, dmvX, dmvY, direct, bmvtype);
+            Vc1BMc(v, direct, bmvtype);
         }
         else
         {
             if (!mbHasCoeffs && s.MbIntra == 0)
             {
                 // no coded blocks - effectively skipped
-                Vc1PredBMv(v, dmvX.P(), dmvY.P(), direct, bmvtype);
-                Vc1BMc(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+                Vc1PredBMv(v, dmvX, dmvY, direct, bmvtype);
+                Vc1BMc(v, direct, bmvtype);
                 return 0;
             }
             if (s.MbIntra != 0 && !mbHasCoeffs)
@@ -2305,7 +2321,7 @@ internal static partial class Vc1Dec
                 s.CurPic.QscaleTable[mbPos] = (sbyte)mquant;
                 s.AcPred = (int)GetBits1(gb);
                 cbp = 0;
-                Vc1PredBMv(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+                Vc1PredBMv(v, dmvX, dmvY, direct, bmvtype);
             }
             else
             {
@@ -2357,14 +2373,14 @@ internal static partial class Vc1Dec
                     if (!mbHasCoeffs)
                     {
                         // interpolated skipped block
-                        Vc1PredBMv(v, dmvX.P(), dmvY.P(), direct, bmvtype);
-                        Vc1BMc(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+                        Vc1PredBMv(v, dmvX, dmvY, direct, bmvtype);
+                        Vc1BMc(v, direct, bmvtype);
                         return 0;
                     }
                 }
-                Vc1PredBMv(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+                Vc1PredBMv(v, dmvX, dmvY, direct, bmvtype);
                 if (s.MbIntra == 0)
-                    Vc1BMc(v, dmvX.P(), dmvY.P(), direct, bmvtype);
+                    Vc1BMc(v, direct, bmvtype);
                 if (s.MbIntra != 0)
                     s.AcPred = (int)GetBits1(gb);
                 cbp = GetVlc2(gb, v.CbpcyVlc, 9, 2);
@@ -2436,7 +2452,8 @@ internal static partial class Vc1Dec
             }
             else if (val != 0)
             {
-                int pat = Vc1DecodePBlock(v, v.Blk.H(), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, default);
+                int noTt = 0;
+                int pat = Vc1DecodePBlock(v, v.Blk.H(), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, ref noTt);
                 if (pat < 0)
                     return pat;
                 if (v.Ttmbf == 0 && ttmb < 8)
@@ -2586,9 +2603,9 @@ internal static partial class Vc1Dec
                 }
                 v.Bmvtype = bmvtype;
                 if (bmvtype != BMV_TYPE_DIRECT && (idxMbmode & 1) != 0)
-                    GetMvdataInterlaced(v, dmvX.P((bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)), dmvY.P((bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)), predFlag.P((bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)));
+                    GetMvdataInterlaced(v, ref dmvX[(bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)], ref dmvY[(bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)], ref predFlag[(bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)]);
                 if (interpmvp != 0)
-                    GetMvdataInterlaced(v, dmvX.P(1), dmvY.P(1), predFlag.P(1));
+                    GetMvdataInterlaced(v, ref dmvX[1], ref dmvY[1], ref predFlag[1]);
                 if (bmvtype == BMV_TYPE_DIRECT)
                 {
                     dmvX[0] = dmvY[0] = predFlag[0] = 0;
@@ -2596,8 +2613,8 @@ internal static partial class Vc1Dec
                     if (s.NextPic.Ptr.FieldPicture == 0)
                         return ErrInvalidData;
                 }
-                Vc1PredBMvIntfi(v, 0, dmvX.P(), dmvY.P(), 1, predFlag.P());
-                Vc1BMc(v, dmvX.P(), dmvY.P(), bmvtype == BMV_TYPE_DIRECT ? 1 : 0, bmvtype);
+                Vc1PredBMvIntfi(v, 0, dmvX, dmvY, 1, predFlag);
+                Vc1BMc(v, bmvtype == BMV_TYPE_DIRECT ? 1 : 0, bmvtype);
                 mbHasCoeffs = (idxMbmode & 2) == 0 ? 1 : 0;
             }
             else
@@ -2611,8 +2628,8 @@ internal static partial class Vc1Dec
                     dmvX[0] = dmvY[0] = predFlag[0] = 0;
                     dmvX[1] = dmvY[1] = predFlag[1] = 0;
                     if ((v.Fourmvbp & 8 >> i) != 0)
-                        GetMvdataInterlaced(v, dmvX.P((bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)), dmvY.P((bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)), predFlag.P((bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)));
-                    Vc1PredBMvIntfi(v, i, dmvX.P(), dmvY.P(), 0, predFlag.P());
+                        GetMvdataInterlaced(v, ref dmvX[(bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)], ref dmvY[(bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)], ref predFlag[(bmvtype == BMV_TYPE_BACKWARD ? 1 : 0)]);
+                    Vc1PredBMvIntfi(v, i, dmvX, dmvY, 0, predFlag);
                     Vc1Mc4mvLuma(v, i, bmvtype == BMV_TYPE_BACKWARD ? 1 : 0, 0);
                 }
                 Vc1Mc4mvChroma(v, bmvtype == BMV_TYPE_BACKWARD ? 1 : 0);
@@ -2668,7 +2685,7 @@ internal static partial class Vc1Dec
                 off = (i & 4) != 0 ? 0 : (i & 1) * 8 + (i & 2) * 4 * s.Linesize;
                 if (val != 0)
                 {
-                    pat = Vc1DecodePBlock(v, v.Blk.H(), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, new Ptr<int>(ref blockTt));
+                    pat = Vc1DecodePBlock(v, v.Blk.H(), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize, false ? 1 : 0, ref blockTt);
                     if (pat < 0)
                         return pat;
                     blockCbp |= pat << (i << 2);
@@ -2930,7 +2947,7 @@ internal static partial class Vc1Dec
                         dmvX = dmvY = 0;
                         val = mvbp >> 3 - i & 1;
                         if (val != 0)
-                            GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                            GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                         j = i > 1 ? 2 : 0;
                         Vc1PredMvIntfr(v, j, dmvX, dmvY, 2, v.RangeX, v.RangeY, dir);
                         Vc1Mc4mvLuma(v, j, dir, dir);
@@ -2945,14 +2962,14 @@ internal static partial class Vc1Dec
                     mvbp = v.Twomvbp;
                     dmvX = dmvY = 0;
                     if ((mvbp & 2) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
 
                     Vc1PredMvIntfr(v, 0, dmvX, dmvY, 1, v.RangeX, v.RangeY, 0);
                     Vc1Mc1mv(v, 0);
 
                     dmvX = dmvY = 0;
                     if ((mvbp & 1) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
 
                     Vc1PredMvIntfr(v, 0, dmvX, dmvY, 1, v.RangeX, v.RangeY, 1);
                     Vc1InterpMc(v);
@@ -2966,12 +2983,12 @@ internal static partial class Vc1Dec
                     mvbp = v.Twomvbp;
                     dmvX = dmvY = 0;
                     if ((mvbp & 2) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                     Vc1PredMvIntfr(v, 0, dmvX, dmvY, 2, v.RangeX, v.RangeY, dir);
 
                     dmvX = dmvY = 0;
                     if ((mvbp & 1) != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
                     Vc1PredMvIntfr(v, 2, dmvX, dmvY, 2, v.RangeX, v.RangeY, dir2);
 
                     if (mvsw != 0)
@@ -3003,7 +3020,7 @@ internal static partial class Vc1Dec
                     mvbp = Vc1MbmodeIntfrp[idxMbmode * 4 + 2];
                     dmvX = dmvY = 0;
                     if (mvbp != 0)
-                        GetMvdataInterlaced(v, new Ptr<int>(ref dmvX), new Ptr<int>(ref dmvY), default);
+                        GetMvdataInterlaced(v, ref dmvX, ref dmvY);
 
                     Vc1PredMvIntfr(v, 0, dmvX, dmvY, 1, v.RangeX, v.RangeY, dir);
                     v.BlkMvType[s.BlockIndex[0]] = 1;
@@ -3069,7 +3086,7 @@ internal static partial class Vc1Dec
                         off = (i & 4) != 0 ? 0 : (i & 1) * 8 + (i > 1 ? 1 : 0) * s.Linesize;
                     if (val != 0)
                     {
-                        pat = Vc1DecodePBlock(v, v.Blk.H(), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize << fieldtx, false ? 1 : 0, new Ptr<int>(ref blockTt));
+                        pat = Vc1DecodePBlock(v, v.Blk.H(), i, mquant, ttmb, firstBlock, s.Dest[dstIdx] + off, (i & 4) != 0 ? s.Uvlinesize : s.Linesize << fieldtx, false ? 1 : 0, ref blockTt);
                         if (pat < 0)
                             return pat;
                         blockCbp |= pat << (i << 2);

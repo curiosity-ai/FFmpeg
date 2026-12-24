@@ -33,7 +33,11 @@ public static class IdctDsp
     public static void PutSignedPixelsClamped(ReadOnlySpan<short> block, Span<byte> dst, int stride)
     {
         block = block[..64];
-        for (int i = 0; i < 64; i++) dst[(i >> 3) * stride + (i & 7)] = MathUtil.ClipUInt8(block[i] + 128);
+        var bias = Vector128.Create((byte)128);
+        for (int y = 0; y < 8; y += 2)
+            Store2(dst[(y * stride)..], stride, PackSigned(Vector128.Create(block.Slice(y * 8, 8)), Vector128.Create(block.Slice(y * 8 + 8, 8))) ^ bias);
+
+        static Vector128<byte> PackSigned(Vector128<short> a, Vector128<short> b) => Vector128.NarrowWithSaturation(a, b).AsByte();
     }
 
     /// <summary>ff_add_pixels_clamped.</summary>

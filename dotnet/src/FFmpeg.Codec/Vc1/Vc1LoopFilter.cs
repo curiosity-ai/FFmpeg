@@ -1,6 +1,8 @@
 // Port of libavcodec/vc1_loopfilter.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
@@ -314,6 +316,76 @@ internal static partial class Vc1Dec
         }
     }
 
+    // The edges to filter are words with four bits per block, of which two are used: the upper or left half of an edge of eight samples is the lower one.
+
+    /// <summary>The vertical edges of the macroblock dx columns to the left and dy rows above the current one, right of (outer) and inside of the blocks.</summary>
+    private static void FilterH(MpvCtx s, int dx, int dy, int pq, uint outer, uint inner)
+    {
+        int ls = s.Linesize, o = s.Dest[0].O - 16 * dy * ls - 16 * dx;
+        byte[] a = s.Dest[0].A!;
+        for (int p = 0; p < 2; p++, outer >>= 4, inner >>= 4, o += 8)
+        {
+            int e = (int)(outer & 3 | outer >> 6 & 12), i = (int)(inner & 3 | inner >> 6 & 12);
+            if (e != 0) Vc1Dsp.LoopH8x2(a, o + 8, a, o + 8 + 8 * ls, ls, pq, e);
+            if (i != 0) Vc1Dsp.LoopH8x2(a, o + 4, a, o + 4 + 8 * ls, ls, pq, i);
+        }
+        Chroma(s, dx, dy, pq, outer >> 8, inner >> 8, true);
+    }
+
+    /// <summary>The horizontal edges below and inside of the blocks.</summary>
+    private static void FilterV(MpvCtx s, int dx, int dy, int pq, uint outer, uint inner)
+    {
+        int ls = s.Linesize, o = s.Dest[0].O - 16 * dy * ls - 16 * dx;
+        byte[] a = s.Dest[0].A!;
+        for (int p = 0; p < 2; p++, outer >>= 8, inner >>= 8, o += 8 * ls)
+        {
+            int e = (int)(outer & 3 | outer >> 2 & 12), i = (int)(inner & 3 | inner >> 2 & 12);
+            if (e != 0) Vc1Dsp.LoopV16(a, o + 8 * ls, ls, pq, e);
+            if (i != 0) Vc1Dsp.LoopV16(a, o + 4 * ls, ls, pq, i);
+        }
+        Chroma(s, dx, dy, pq, outer, inner, false);
+    }
+
+    private static void Chroma(MpvCtx s, int dx, int dy, int pq, uint outer, uint inner, bool h)
+    {
+        int e = (int)(outer & 3 | outer >> 2 & 12), i = (int)(inner & 3 | inner >> 2 & 12);
+        if ((e | i) == 0) return;
+        int ls = s.Uvlinesize, shift = 8 * dy * ls + 8 * dx, o = s.Dest[1].O - shift, k = s.Dest[2].O - shift;
+        byte[] a = s.Dest[1].A!, b = s.Dest[2].A!;
+        if (h)
+        {
+            if (e != 0) Vc1Dsp.LoopH8x2(a, o + 8, b, k + 8, ls, pq, e);
+            if (i != 0) Vc1Dsp.LoopH8x2(a, o + 4, b, k + 4, ls, pq, i);
+        }
+        else
+        {
+            if (e != 0) Vc1Dsp.LoopV8x2(a, o + 8 * ls, b, k + 8 * ls, ls, pq, e);
+            if (i != 0) Vc1Dsp.LoopV8x2(a, o + 4 * ls, b, k + 4 * ls, ls, pq, i);
+        }
+    }
+
+    /// <summary>Bit n to bits 4 * n and 4 * n + 1.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Expand(int blocks) => 3 * (uint)((blocks & 7) * 0x49 & 0x111 | ((blocks >> 3 & 7) * 0x49 & 0x111) << 12);
+
+    /// <summary>The vertical edges inside of blocks with a 4x8 or 4x4 transform that have coefficients on either side.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint InnerH(uint cbp, int tt)
+    {
+        uint t = (uint)tt, split = (t >> 1 & t >> 2 & ~t >> 3) & 0x111111;
+        uint c = cbp | cbp >> 1;
+        return (c >> 2 & 0x111111 | c << 1 & 0x222222) & 3 * split;
+    }
+
+    /// <summary>The horizontal edges inside of blocks with an 8x4 or 4x4 transform.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint InnerV(uint cbp, int tt)
+    {
+        uint t = (uint)tt, split = (t & t >> 1 & ~t >> 3) & 0x111111;
+        uint c = cbp | cbp >> 2;
+        return (c >> 1 & 0x111111 | c << 1 & 0x222222) & 3 * split;
+    }
+
     /// <summary>
     /// vc1_p_h_loop_filter for the six blocks of the macroblock dx columns to the left and dy rows above the current one: the vertical
     /// edges inside, and the right one unless the macroblock is the last of the row. Bits n * 4 .. n * 4 + 3 of a word belong to block n.
@@ -321,9 +393,9 @@ internal static partial class Vc1Dec
     private static void Vc1PHLoopFilter(VC1Context v, int dx, int dy, bool rightEdge)
     {
         MpvCtx s = v.S;
-        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq;
+        int pos = s.MbX - dy * s.MbStride - dx;
         uint cbp = v.Cbp[pos], next = cbp >> 4 & 0x0F0F;
-        int intra = v.IsIntra[pos], tt = v.Ttblk[pos], outer = rightEdge ? 5 : 0x3F;
+        int intra = v.IsIntra[pos], tt = v.Ttblk[pos], blocks = rightEdge ? 5 : 0x3F;
         intra |= intra >> 1 & 5;
         if (!rightEdge)
         {
@@ -332,48 +404,20 @@ internal static partial class Vc1Dec
             next |= c << 4 & 0xF0F0 | c & 0xFF0000;
             intra |= n << 1 & 10 | n & 0x30;
         }
-        intra &= outer;
-        int moved = Moved(v, pos, dx, dy, outer, 1, 1);
-        uint edges = (cbp | next >> 1) & 0x555555;
-        intra |= moved;
-        if ((intra | (int)(cbp | edges)) == 0) return;
-        for (int p = 0; p < 3; p++)
-        {
-            int n0 = p == 2 ? 4 : p, n1 = p == 2 ? 5 : p + 2;
-            bool both = (intra >> n0 & intra >> n1 & 1) != 0;
-            if (both)
-            {
-                HPtr<byte> d0 = BlockOf(s, n0, dx, dy, out int linesize) + 8, d1 = BlockOf(s, n1, dx, dy, out _) + 8;
-                Vc1Dsp.Vc1HLoopFilter8x2(d0, d1, linesize, pq);
-            }
-            for (int k = 0; k < 2; k++)
-            {
-                int i = k == 0 ? n0 : n1;
-                uint c = cbp >> 4 * i, e = edges >> 4 * i;
-                bool all = !both && (intra >> i & 1) != 0, part = !both && !all && (outer >> i & 1) != 0 && (e & 5) != 0;
-                bool half = (c & 15) != 0 && (tt >> 4 * i & 15) is TT_4X4 or TT_4X8;
-                if (!(all | half | part)) continue;
-                var dst = BlockOf(s, i, dx, dy, out int linesize);
-                if (all) v.Vc1dsp.Vc1HLoopFilter8(dst + 8, linesize, pq);
-                if (part)
-                {
-                    if ((e & 1) != 0) v.Vc1dsp.Vc1HLoopFilter4(dst + (4 * linesize + 8), linesize, pq);
-                    if ((e & 4) != 0) v.Vc1dsp.Vc1HLoopFilter4(dst + 8, linesize, pq);
-                }
-                if (!half) continue;
-                if ((c & 3) != 0) v.Vc1dsp.Vc1HLoopFilter4(dst + (4 * linesize + 4), linesize, pq);
-                if ((c & 12) != 0) v.Vc1dsp.Vc1HLoopFilter4(dst + 4, linesize, pq);
-            }
-        }
+        intra = (intra | Moved(v, pos, dx, dy, blocks & ~intra, 1, 1)) & blocks;
+        uint edges = cbp | next >> 1;
+        edges = (edges >> 2 & 0x111111 | edges << 1 & 0x222222) & (rightEdge ? 0x000303u : 0x333333) | Expand(intra);
+        uint inner = InnerH(cbp, tt);
+        if ((edges | inner) != 0) FilterH(s, dx, dy, v.Pq, edges, inner);
     }
 
     /// <summary>vc1_p_v_loop_filter for the six blocks of a macroblock: the horizontal edges inside, and the lower one.</summary>
     private static void Vc1PVLoopFilter(VC1Context v, int dx, int dy, bool bottomEdge)
     {
         MpvCtx s = v.S;
-        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq;
+        int pos = s.MbX - dy * s.MbStride - dx;
         uint cbp = v.Cbp[pos], next = cbp >> 8 & 0xFF;
-        int intra = v.IsIntra[pos], tt = v.Ttblk[pos], outer = bottomEdge ? 3 : 0x3F;
+        int intra = v.IsIntra[pos], tt = v.Ttblk[pos], blocks = bottomEdge ? 3 : 0x3F;
         intra |= intra >> 2 & 3;
         if (!bottomEdge)
         {
@@ -382,39 +426,11 @@ internal static partial class Vc1Dec
             next |= c << 8 & 0xFF00 | c & 0xFF0000;
             intra |= n << 2 & 12 | n & 0x30;
         }
-        intra &= outer;
-        int moved = Moved(v, pos, dx, dy, outer, s.B8Stride, s.MbStride);
-        uint edges = (cbp | next >> 2) & 0x333333;
-        intra |= moved;
-        if ((intra | (int)(cbp | edges)) == 0) return;
-        for (int p = 0; p < 3; p++)
-        {
-            int n0 = 2 * p, n1 = 2 * p + 1;
-            bool both = (intra >> n0 & intra >> n1 & 1) != 0;
-            if (both)
-            {
-                HPtr<byte> d0 = BlockOf(s, n0, dx, dy, out int linesize), d1 = BlockOf(s, n1, dx, dy, out _);
-                Vc1Dsp.Vc1VLoopFilter8x2(d0 + 8 * linesize, d1 + 8 * linesize, linesize, pq);
-            }
-            for (int k = 0; k < 2; k++)
-            {
-                int i = k == 0 ? n0 : n1;
-                uint c = cbp >> 4 * i, e = edges >> 4 * i;
-                bool all = !both && (intra >> i & 1) != 0, part = !both && !all && (outer >> i & 1) != 0 && (e & 3) != 0;
-                bool half = (c & 15) != 0 && (tt >> 4 * i & 15) is TT_4X4 or TT_8X4;
-                if (!(all | half | part)) continue;
-                var dst = BlockOf(s, i, dx, dy, out int linesize);
-                if (all) v.Vc1dsp.Vc1VLoopFilter8(dst + 8 * linesize, linesize, pq);
-                if (part)
-                {
-                    if ((e & 1) != 0) v.Vc1dsp.Vc1VLoopFilter4(dst + (8 * linesize + 4), linesize, pq);
-                    if ((e & 2) != 0) v.Vc1dsp.Vc1VLoopFilter4(dst + 8 * linesize, linesize, pq);
-                }
-                if (!half) continue;
-                if ((c & 5) != 0) v.Vc1dsp.Vc1VLoopFilter4(dst + (4 * linesize + 4), linesize, pq);
-                if ((c & 10) != 0) v.Vc1dsp.Vc1VLoopFilter4(dst + 4 * linesize, linesize, pq);
-            }
-        }
+        intra = (intra | Moved(v, pos, dx, dy, blocks & ~intra, s.B8Stride, s.MbStride)) & blocks;
+        uint edges = cbp | next >> 2;
+        edges = (edges >> 1 & 0x111111 | edges << 1 & 0x222222) & (bottomEdge ? 0x33u : 0x333333) | Expand(intra);
+        uint inner = InnerV(cbp, tt);
+        if ((edges | inner) != 0) FilterV(s, dx, dy, v.Pq, edges, inner);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -433,18 +449,26 @@ internal static partial class Vc1Dec
     private static int Moved(VC1Context v, int pos, int dx, int dy, int blocks, int lumaStep, int chromaStep)
     {
         MpvCtx s = v.S;
-        int r = 0, shift = v.BlocksOff - 2 * dy * s.B8Stride - 2 * dx;
-        var mv = s.CurPic.MotionVal[0].Rest();
+        int r = 0;
         bool fields = v.Fcm == ILACE_FIELD;
-        for (int i = 0; i < 4; i++)
+        if ((blocks & 15) != 0)
         {
-            if ((blocks >> i & 1) == 0) continue;
-            int o = s.BlockIndex[i] + shift, p = o + lumaStep;
-            if (mv[2 * o] != mv[2 * p] || mv[2 * o + 1] != mv[2 * p + 1] || fields && v.MvF[0][o] != v.MvF[0][p]) r |= 1 << i;
+            int o = s.BlockIndex[0] + v.BlocksOff - 2 * dy * s.B8Stride - 2 * dx, b8 = s.B8Stride;
+            var mv = s.CurPic.MotionVal[0].Rest();
+            // the vectors of two blocks next to each other at a time
+            r = Differ(Pair(mv, o), Pair(mv, o + lumaStep));
+            if ((blocks & 12) != 0) r |= Differ(Pair(mv, o + b8), Pair(mv, o + b8 + lumaStep)) << 2;
+            if (fields)
+            {
+                var f = v.MvF[0].Rest();
+                r |= (int)(Two(f, o) ^ Two(f, o + lumaStep));
+                if ((blocks & 12) != 0) r |= (int)(Two(f, o + b8) ^ Two(f, o + b8 + lumaStep)) << 2;
+            }
+            r &= blocks;
         }
         if ((blocks & 0x30) == 0) return r;
-        int c = pos, d = c + chromaStep;
-        if (v.LumaMv[2 * c] != v.LumaMv[2 * d] || v.LumaMv[2 * c + 1] != v.LumaMv[2 * d + 1]) return r | 0x30;
+        var lm = v.LumaMv;
+        if (Vector(lm.A!, lm.O + 2 * pos) != Vector(lm.A!, lm.O + 2 * (pos + chromaStep))) return r | 0x30;
         if (!fields) return r;
         for (int i = 4; i < 6; i++)
         {
@@ -452,6 +476,19 @@ internal static partial class Vc1Dec
             if (v.MvF[0][o] != v.MvF[0][o + chromaStep]) r |= 1 << i;
         }
         return r;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static uint Vector(short[] a, int o) => (ushort)a[o] | (uint)a[o + 1] << 16;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ulong Pair(ReadOnlySpan<short> mv, int block) => Vector64.Create(mv.Slice(2 * block, 4)).AsUInt64().ToScalar();
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static int Differ(ulong a, ulong b) => ((uint)a != (uint)b ? 1 : 0) | (a >> 32 != b >> 32 ? 2 : 0);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static uint Two(ReadOnlySpan<byte> f, int o)
+        {
+            uint t = BinaryPrimitives.ReadUInt16LittleEndian(f.Slice(o, 2));
+            return (t | t >> 7) & 3;
+        }
     }
 
     /// <summary>
@@ -574,46 +611,15 @@ internal static partial class Vc1Dec
     /// <summary>vc1_b_h_intfi_loop_filter for a macroblock of a field.</summary>
     private static void Vc1BHIntfiLoopFilter(VC1Context v, int dx, int dy, bool rightEdge)
     {
-        MpvCtx s = v.S;
-        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq, tt = v.Ttblk[pos];
-        uint cbp = v.Cbp[pos];
-        for (int p = 0; p < 3; p++)
-        {
-            int n0 = p == 2 ? 4 : p, n1 = p == 2 ? 5 : p + 2;
-            HPtr<byte> d0 = BlockOf(s, n0, dx, dy, out int linesize), d1 = BlockOf(s, n1, dx, dy, out _);
-            if (!rightEdge || p == 0) Vc1Dsp.Vc1HLoopFilter8x2(d0 + 8, d1 + 8, linesize, pq);
-            for (int k = 0; k < 2; k++)
-            {
-                int i = k == 0 ? n0 : n1;
-                if ((tt >> 4 * i & 15) is not (TT_4X4 or TT_4X8)) continue;
-                uint c = cbp >> 4 * i;
-                var d = (k == 0 ? d0 : d1) + 4;
-                if ((c & 3) != 0) v.Vc1dsp.Vc1HLoopFilter4(d + 4 * linesize, linesize, pq);
-                if ((c & 12) != 0) v.Vc1dsp.Vc1HLoopFilter4(d, linesize, pq);
-            }
-        }
+        int pos = v.S.MbX - dy * v.S.MbStride - dx;
+        FilterH(v.S, dx, dy, v.Pq, rightEdge ? 0x000303u : 0x333333, InnerH(v.Cbp[pos], v.Ttblk[pos]));
     }
 
     /// <summary>vc1_b_v_intfi_loop_filter for a macroblock.</summary>
     private static void Vc1BVIntfiLoopFilter(VC1Context v, int dx, int dy, bool bottomEdge)
     {
-        MpvCtx s = v.S;
-        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq, tt = v.Ttblk[pos];
-        uint cbp = v.Cbp[pos];
-        for (int p = 0; p < 3; p++)
-        {
-            HPtr<byte> d0 = BlockOf(s, 2 * p, dx, dy, out int linesize), d1 = BlockOf(s, 2 * p + 1, dx, dy, out _);
-            if (!bottomEdge || p == 0) Vc1Dsp.Vc1VLoopFilter8x2(d0 + 8 * linesize, d1 + 8 * linesize, linesize, pq);
-            for (int k = 0; k < 2; k++)
-            {
-                int i = 2 * p + k;
-                if ((tt >> 4 * i & 15) is not (TT_4X4 or TT_8X4)) continue;
-                uint c = cbp >> 4 * i;
-                var d = (k == 0 ? d0 : d1) + 4 * linesize;
-                if ((c & 5) != 0) v.Vc1dsp.Vc1VLoopFilter4(d + 4, linesize, pq);
-                if ((c & 10) != 0) v.Vc1dsp.Vc1VLoopFilter4(d, linesize, pq);
-            }
-        }
+        int pos = v.S.MbX - dy * v.S.MbStride - dx;
+        FilterV(v.S, dx, dy, v.Pq, bottomEdge ? 0x33u : 0x333333, InnerV(v.Cbp[pos], v.Ttblk[pos]));
     }
 
     /// <summary>

@@ -83,7 +83,7 @@ internal static partial class Vc1Dec
         }
     }
 
-    internal static int GetLumaMv(VC1Context v, int dir, Ptr<short> tx, Ptr<short> ty)
+    internal static int GetLumaMv(VC1Context v, int dir, ref short tx, ref short ty)
     {
         MpvCtx s = v.S;
         int idx = v.MvF[dir][s.BlockIndex[0] + v.BlocksOff] | v.MvF[dir][s.BlockIndex[1] + v.BlocksOff] << 1 | v.MvF[dir][s.BlockIndex[2] + v.BlocksOff] << 2 | v.MvF[dir][s.BlockIndex[3] + v.BlocksOff] << 3;
@@ -93,26 +93,26 @@ internal static partial class Vc1Dec
         {
             case 0:
             case 4:
-                tx[0] = (short)Median4(s.Mv[dir * 8], s.Mv[dir * 8 + 2], s.Mv[dir * 8 + 4], s.Mv[dir * 8 + 6]);
-                ty[0] = (short)Median4(s.Mv[dir * 8 + 1], s.Mv[dir * 8 + 2 + 1], s.Mv[dir * 8 + 4 + 1], s.Mv[dir * 8 + 6 + 1]);
+                tx = (short)Median4(s.Mv[dir * 8], s.Mv[dir * 8 + 2], s.Mv[dir * 8 + 4], s.Mv[dir * 8 + 6]);
+                ty = (short)Median4(s.Mv[dir * 8 + 1], s.Mv[dir * 8 + 2 + 1], s.Mv[dir * 8 + 4 + 1], s.Mv[dir * 8 + 6 + 1]);
                 break;
             case 1:
-                tx[0] = (short)MidPred(s.Mv[dir * 8 + (idx < 2 ? 1 : 0) * 2], s.Mv[dir * 8 + (1 + (idx < 4 ? 1 : 0)) * 2], s.Mv[dir * 8 + (2 + (idx < 8 ? 1 : 0)) * 2]);
-                ty[0] = (short)MidPred(s.Mv[dir * 8 + (idx < 2 ? 1 : 0) * 2 + 1], s.Mv[dir * 8 + (1 + (idx < 4 ? 1 : 0)) * 2 + 1], s.Mv[dir * 8 + (2 + (idx < 8 ? 1 : 0)) * 2 + 1]);
+                tx = (short)MidPred(s.Mv[dir * 8 + (idx < 2 ? 1 : 0) * 2], s.Mv[dir * 8 + (1 + (idx < 4 ? 1 : 0)) * 2], s.Mv[dir * 8 + (2 + (idx < 8 ? 1 : 0)) * 2]);
+                ty = (short)MidPred(s.Mv[dir * 8 + (idx < 2 ? 1 : 0) * 2 + 1], s.Mv[dir * 8 + (1 + (idx < 4 ? 1 : 0)) * 2 + 1], s.Mv[dir * 8 + (2 + (idx < 8 ? 1 : 0)) * 2 + 1]);
                 break;
             case 3:
-                tx[0] = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2]);
-                ty[0] = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2 + 1], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2 + 1], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2 + 1]);
+                tx = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2]);
+                ty = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2 + 1], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2 + 1], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2 + 1]);
                 break;
             case 2:
-                tx[0] = (short)((s.Mv[dir * 8 + (GetLumaMvIndex2[idx] >> 4) * 2] + s.Mv[dir * 8 + (GetLumaMvIndex2[idx] & 15) * 2]) / 2);
-                ty[0] = (short)((s.Mv[dir * 8 + (GetLumaMvIndex2[idx] >> 4) * 2 + 1] + s.Mv[dir * 8 + (GetLumaMvIndex2[idx] & 15) * 2 + 1]) / 2);
+                tx = (short)((s.Mv[dir * 8 + (GetLumaMvIndex2[idx] >> 4) * 2] + s.Mv[dir * 8 + (GetLumaMvIndex2[idx] & 15) * 2]) / 2);
+                ty = (short)((s.Mv[dir * 8 + (GetLumaMvIndex2[idx] >> 4) * 2 + 1] + s.Mv[dir * 8 + (GetLumaMvIndex2[idx] & 15) * 2 + 1]) / 2);
                 break;
         }
         return oppCount;
     }
 
-    internal static int GetChromaMv(VC1Context v, int dir, Ptr<short> tx, Ptr<short> ty)
+    internal static int GetChromaMv(VC1Context v, int dir, ref short tx, ref short ty)
     {
         MpvCtx s = v.S;
         int idx = (v.MbType[s.BlockIndex[0]] == 0 ? 1 : 0) | (v.MbType[s.BlockIndex[1]] == 0 ? 1 : 0) << 1 | (v.MbType[s.BlockIndex[2]] == 0 ? 1 : 0) << 2 | (v.MbType[s.BlockIndex[3]] == 0 ? 1 : 0) << 3;
@@ -121,16 +121,16 @@ internal static partial class Vc1Dec
         switch (validCount)
         {
             case 4:
-                tx[0] = (short)Median4(s.Mv[dir * 8], s.Mv[dir * 8 + 2], s.Mv[dir * 8 + 4], s.Mv[dir * 8 + 6]);
-                ty[0] = (short)Median4(s.Mv[dir * 8 + 1], s.Mv[dir * 8 + 2 + 1], s.Mv[dir * 8 + 4 + 1], s.Mv[dir * 8 + 6 + 1]);
+                tx = (short)Median4(s.Mv[dir * 8], s.Mv[dir * 8 + 2], s.Mv[dir * 8 + 4], s.Mv[dir * 8 + 6]);
+                ty = (short)Median4(s.Mv[dir * 8 + 1], s.Mv[dir * 8 + 2 + 1], s.Mv[dir * 8 + 4 + 1], s.Mv[dir * 8 + 6 + 1]);
                 break;
             case 3:
-                tx[0] = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2]);
-                ty[0] = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2 + 1], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2 + 1], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2 + 1]);
+                tx = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2]);
+                ty = (short)MidPred(s.Mv[dir * 8 + (idx > 13 ? 1 : 0) * 2 + 1], s.Mv[dir * 8 + (1 + (idx > 11 ? 1 : 0)) * 2 + 1], s.Mv[dir * 8 + (2 + (idx > 7 ? 1 : 0)) * 2 + 1]);
                 break;
             case 2:
-                tx[0] = (short)((s.Mv[dir * 8 + (GetChromaMvIndex2[idx] >> 4) * 2] + s.Mv[dir * 8 + (GetChromaMvIndex2[idx] & 15) * 2]) / 2);
-                ty[0] = (short)((s.Mv[dir * 8 + (GetChromaMvIndex2[idx] >> 4) * 2 + 1] + s.Mv[dir * 8 + (GetChromaMvIndex2[idx] & 15) * 2 + 1]) / 2);
+                tx = (short)((s.Mv[dir * 8 + (GetChromaMvIndex2[idx] >> 4) * 2] + s.Mv[dir * 8 + (GetChromaMvIndex2[idx] & 15) * 2]) / 2);
+                ty = (short)((s.Mv[dir * 8 + (GetChromaMvIndex2[idx] >> 4) * 2 + 1] + s.Mv[dir * 8 + (GetChromaMvIndex2[idx] & 15) * 2 + 1]) / 2);
                 break;
             default:
                 return 0;
@@ -154,8 +154,8 @@ internal static partial class Vc1Dec
         if ((v.FieldMode == 0 || (v.RefFieldType[dir] == 1 && v.CurFieldType == 1)) && v.S.LastPic.Data[0].IsNull)
             return;
 
-        linesize = s.CurPic.Ptr.F.Linesize[0];
-        uvlinesize = s.CurPic.Ptr.F.Linesize[1];
+        linesize = s.Linesize >> v.FieldMode;
+        uvlinesize = s.Uvlinesize >> v.FieldMode;
 
         mx = s.Mv[dir * 8];
         my = s.Mv[dir * 8 + 1];
@@ -364,7 +364,7 @@ internal static partial class Vc1Dec
         if ((v.FieldMode == 0 || (v.RefFieldType[dir] == 1 && v.CurFieldType == 1)) && v.S.LastPic.Data[0].IsNull)
             return;
 
-        linesize = s.CurPic.Ptr.F.Linesize[0];
+        linesize = s.Linesize >> v.FieldMode;
 
         mx = s.Mv[dir * 8 + n * 2];
         my = s.Mv[dir * 8 + n * 2 + 1];
@@ -405,7 +405,7 @@ internal static partial class Vc1Dec
 
         if (s.PictType == AV_PICTURE_TYPE_P && n == 3 && v.FieldMode != 0)
         {
-            int oppCount = GetLumaMv(v, 0, s.CurPic.MotionVal[1] + ((s.BlockIndex[0] + v.BlocksOff) * 2), s.CurPic.MotionVal[1] + ((s.BlockIndex[0] + v.BlocksOff) * 2 + 1));
+            int oppCount = GetLumaMv(v, 0, ref s.CurPic.MotionVal[1][(s.BlockIndex[0] + v.BlocksOff) * 2], ref s.CurPic.MotionVal[1][(s.BlockIndex[0] + v.BlocksOff) * 2 + 1]);
             int k = 0, f = oppCount > 2 ? 1 : 0;
             for (k = 0; k < 4; k++)
                 v.MvF[1][s.BlockIndex[k] + v.BlocksOff] = (byte)f;
@@ -525,7 +525,7 @@ internal static partial class Vc1Dec
         // calculate chroma MV vector from four luma MVs
         if (v.FieldMode == 0 || v.Numref == 0)
         {
-            int validCount = GetChromaMv(v, dir, new Ptr<short>(ref tx), new Ptr<short>(ref ty));
+            int validCount = GetChromaMv(v, dir, ref tx, ref ty);
             if (validCount == 0)
             {
                 s.CurPic.MotionVal[1][(s.BlockIndex[0] + v.BlocksOff) * 2] = 0;
@@ -537,7 +537,7 @@ internal static partial class Vc1Dec
         }
         else
         {
-            int oppCount = GetLumaMv(v, dir, new Ptr<short>(ref tx), new Ptr<short>(ref ty));
+            int oppCount = GetLumaMv(v, dir, ref tx, ref ty);
             chromaRefType = v.CurFieldType ^ (oppCount > 2 ? 1 : 0);
         }
         if (v.FieldMode != 0 && chromaRefType == 1 && v.CurFieldType == 1 && v.S.LastPic.Data[0].IsNull)
@@ -545,7 +545,7 @@ internal static partial class Vc1Dec
         s.CurPic.MotionVal[1][(s.BlockIndex[0] + v.BlocksOff) * 2] = tx;
         s.CurPic.MotionVal[1][(s.BlockIndex[0] + v.BlocksOff) * 2 + 1] = ty;
 
-        uvlinesize = s.CurPic.Ptr.F.Linesize[1];
+        uvlinesize = s.Uvlinesize >> v.FieldMode;
 
         uvmx = tx + ((tx & 3) == 3 ? 1 : 0) >> 1;
         uvmy = ty + ((ty & 3) == 3 ? 1 : 0) >> 1;
@@ -686,7 +686,7 @@ internal static partial class Vc1Dec
         int uvlinesize = 0;
         HPtr<byte> lutuv = default;
 
-        uvlinesize = s.CurPic.Ptr.F.Linesize[1];
+        uvlinesize = s.Uvlinesize >> v.FieldMode;
 
         for (i = 0; i < 4; i++)
         {
@@ -801,8 +801,8 @@ internal static partial class Vc1Dec
         if (v.FieldMode == 0 && v.S.NextPic.Data[0].IsNull)
             return;
 
-        linesize = s.CurPic.Ptr.F.Linesize[0];
-        uvlinesize = s.CurPic.Ptr.F.Linesize[1];
+        linesize = s.Linesize >> v.FieldMode;
+        uvlinesize = s.Uvlinesize >> v.FieldMode;
 
         mx = s.Mv[8];
         my = s.Mv[8 + 1];

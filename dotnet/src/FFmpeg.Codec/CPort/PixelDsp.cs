@@ -1,5 +1,7 @@
 // Port of libavcodec/h264chroma_template.c and hpeldsp.h (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.CPort;
@@ -25,6 +27,11 @@ internal static class H264Chroma
                 }
             return;
         }
+        if (width == 8 && Ssse3.IsSupported)
+        {
+            Mc8(d, o, s, i, stride, h, x, y, a, b, c, e, round, avg);
+            return;
+        }
         var rnd = Vector128.Create((short)round);
         Vector128<short> va = Vector128.Create((short)a), vb = Vector128.Create((short)b), vc = Vector128.Create((short)c), ve = Vector128.Create((short)e);
         if (e == 0)
@@ -45,8 +52,43 @@ internal static class H264Chroma
         }
     }
 
+    private static void Mc8(byte[] d, int o, byte[] s, int i, int stride, int h, int x, int y, int a, int b, int c, int e, int round, bool avg)
+    {
+        var r = Vector128.Create((short)round);
+        if (e == 0)
+        {
+            var m = Vector128.Create((short)(a | b + c << 8)).AsSByte();
+            if (y != 0)
+            {
+                var top = Simd.Load8(s, i);
+                for (; h > 0; h--, o += stride)
+                {
+                    var bottom = Simd.Load8(s, i += stride);
+                    Store(d, o, Ssse3.MultiplyAddAdjacent(Simd.ZipLow(top, bottom), m) + r >>> 6, 8, avg);
+                    top = bottom;
+                }
+                return;
+            }
+            int step = x != 0 ? 1 : 0;
+            for (; h > 0; h--, i += stride, o += stride)
+                Store(d, o, Ssse3.MultiplyAddAdjacent(Simd.ZipLow(Simd.Load8(s, i), Simd.Load8(s, i + step)), m) + r >>> 6, 8, avg);
+            return;
+        }
+        Vector128<sbyte> m0 = Vector128.Create((short)(a | b << 8)).AsSByte(), m1 = Vector128.Create((short)(c | e << 8)).AsSByte();
+        var p = Simd.ZipLow(Simd.Load8(s, i), Simd.Load8(s, i + 1));
+        for (; h > 0; h--, o += stride)
+        {
+            i += stride;
+            var q = Simd.ZipLow(Simd.Load8(s, i), Simd.Load8(s, i + 1));
+            Store(d, o, Ssse3.MultiplyAddAdjacent(p, m0) + Ssse3.MultiplyAddAdjacent(q, m1) + r >>> 6, 8, avg);
+            p = q;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Load(byte[] s, int i, int width) => Simd.Widen8(width == 8 ? Simd.Load8(s, i) : Simd.Load4(s, i));
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store(byte[] d, int o, Vector128<short> v, int width, bool avg)
     {
         var p = Simd.PackUs(v, v);
