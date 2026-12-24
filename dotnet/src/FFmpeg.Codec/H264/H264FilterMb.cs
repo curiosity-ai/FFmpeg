@@ -59,6 +59,12 @@ internal sealed partial class H264Slice
                     MotionEdgesExact(mbType, out oneV, out oneH);
                     TrustTypeExact(mbType, ref twoV, ref twoH, ref oneV, ref oneH);
                 }
+                else if ((mbType & Mb.T16x16) != 0 && (_cbpTab[xy] & 15) == 0 && (leftType == 0 || (leftType & (Mb.T16x16 | Mb.T8x16)) != 0))
+                {
+                    OuterMotionEdges(mbType, out oneV, out oneH);
+                    twoV &= Column;
+                    twoH &= Row;
+                }
                 else
                 {
                     MotionEdgesFast(mbType, out oneV, out oneH);
@@ -272,6 +278,63 @@ internal sealed partial class H264Slice
             oneV &= Column;
             if (!coded) twoV &= Column;
         }
+    }
+
+    /// <summary>What the outer edges of a 16x16 macroblock need: its first row against the row above it and its first block against the one to the left.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void LoadOuter(int mbType, int list, int[] mv, sbyte[] rf, out Vector256<short> cur, out Vector256<short> next, out Vector128<byte> curRefs, out Vector128<byte> nextRefs)
+    {
+        int[] map = _ctx.Ref2Frm;
+        int p = 4 * MbX + 4 * MbY * _bStride, field = list * 64 + 2, xy = MbXy, l = 0;
+        ulong c = ulong.MaxValue, n = ulong.MaxValue;
+        Vector128<int> row = default, above = default;
+        if (Mb.UsesList(mbType, list))
+        {
+            row = Vector128.Create(new ReadOnlySpan<int>(mv, p, 4));
+            int m = (SliceNum & 31) * 128 + field;
+            uint a = (byte)map[m + rf[4 * xy]], b = (byte)map[m + rf[4 * xy + 1]];
+            c = a * 0x1_0000_0101UL | b * 0x101_0000UL;
+        }
+        if (Mb.UsesList(_topType, list))
+        {
+            above = Vector128.Create(new ReadOnlySpan<int>(mv, _mb2b[_topMbXy] + 3 * _bStride, 4));
+            int m = (_sliceTab[_topMbXy] & 31) * 128 + field;
+            uint a = (byte)map[m + rf[4 * _topMbXy + 2]], b = (byte)map[m + rf[4 * _topMbXy + 3]];
+            n = a * 0x101 | b * 0x101_0000UL | 0xFF_0000_0000;
+        }
+        else n = 0xFF_FFFF_FFFF;
+        if (Mb.UsesList(_leftType0, list))
+        {
+            l = mv[p - 1];
+            int m = (_sliceTab[_leftXy0] & 31) * 128 + field;
+            n = (n & 0xFFFF_FFFF) | (ulong)(byte)map[m + rf[4 * _leftXy0 + 1]] << 32;
+        }
+        cur = Vector256.Create(row, Vector128.Create(row.ToScalar())).AsInt16();
+        next = Vector256.Create(above, Vector128.Create(l)).AsInt16();
+        curRefs = Vector128.CreateScalar(c).AsByte();
+        nextRefs = Vector128.CreateScalar(n).AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint OuterMask(Vector128<byte> refs, Vector128<byte> others, Vector256<ushort> far) =>
+        ~(Vector128.Equals(refs, others).ExtractMostSignificantBits() & Vector256.Equals(far.AsInt32(), Vector256<int>.Zero).ExtractMostSignificantBits());
+
+    /// <summary>MotionEdges for a 16x16 macroblock without luma coefficients, which has no inner edges, next to one that is not split vertically.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void OuterMotionEdges(int mbType, out uint left, out uint above)
+    {
+        var limit = Vector256.Create(PictureStructure != Pict.Frame ? 4u | 2u << 16 : 4u | 4u << 16).AsUInt16();
+        LoadOuter(mbType, 0, _mv0, _ref0, out var c0, out var n0, out var rc0, out var rn0);
+        uint m;
+        if (ListCount != 2) m = OuterMask(rc0, rn0, Far(c0, n0, limit, false));
+        else
+        {
+            LoadOuter(mbType, 1, _mv1, _ref1, out var c1, out var n1, out var rc1, out var rn1);
+            m = OuterMask(rc0, rn0, Far(c0, n0, limit, false)) | OuterMask(rc1, rn1, Far(c1, n1, limit, false));
+            if ((m & 31) != 0) m &= OuterMask(rc0, rn1, Far(c0, n1, limit, false)) | OuterMask(rc1, rn0, Far(c1, n0, limit, false));
+        }
+        above = m & Row;
+        left = (m >> 4 & 1) * Column;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
