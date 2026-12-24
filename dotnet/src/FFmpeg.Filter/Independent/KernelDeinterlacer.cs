@@ -190,7 +190,7 @@ internal sealed class KernelDeinterlacer : VideoFilter
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Eight(ReadOnlySpan<byte> s, int x) =>
-        Vector128.WidenLower(Vector128.CreateScalarUnsafe(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(x, 8))).AsByte()).AsInt16();
+        Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(x, 8))).AsByte()).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> High(Vector128<short> v) => Vector128.Create(v.GetUpper(), v.GetUpper());
