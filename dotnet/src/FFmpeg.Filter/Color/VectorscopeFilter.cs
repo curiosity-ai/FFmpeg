@@ -187,7 +187,8 @@ public sealed class VectorscopeFilter : VideoScopeFilter
                 for (int j = 0; j < sx.Length; j++)
                 {
                     ref byte d = ref dd[sy[j] * stride + sx[j]];
-                    d = (byte)Math.Min(d + add, 255);
+                    int v = d + add;
+                    d = (byte)(v | 255 - v >> 31); // no branch: unpredictable where the counts saturate
                 }
                 return;
             }
@@ -196,7 +197,8 @@ public sealed class VectorscopeFilter : VideoScopeFilter
             {
                 if (sd[j] < tmin || sd[j] > tmax) continue;
                 ref byte d = ref dd[sy[j] * stride + sx[j]];
-                d = (byte)Math.Min(d + add, 255);
+                int v = d + add;
+                d = (byte)(v | 255 - v >> 31);
             }
             return;
         }
