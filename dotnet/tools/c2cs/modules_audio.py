@@ -23,7 +23,6 @@ _MISC = {
     'Tak': dict(src=c('tak', 'takdsp', 'takdec')),
     'Shorten': dict(src=c('shorten')),
     'Als': dict(src=c('bgmc', 'mlz', 'mpeg4audio', 'mpeg4audio_sample_rates', 'alsdec')),
-    'Rka': dict(src=c('rka')),
     'TwinVq': dict(src=c('twinvq', 'twinvqdec', 'metasound'), base='CelpBase'),
     'Imc': dict(src=c('imc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
@@ -178,7 +177,6 @@ patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *f
 }
 ''' + MODULES['Qcelp']['patch']['static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,'],
     'qcelp_unpacking_bitmaps_per_rate[q->bitrate]': 'c2cs_bitmaps(q->bitrate)'})
-patch('Rka', {'dst[0]': '(*dst)'})
 patch('Speex', {'void *LtpParam;': 'struct LtpParams *LtpParam;', 'const void *innovation_params;': 'const SplitCodebookParams *innovation_params;', 'const void *par,': 'const PARAMS *par,',
     'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const void *': 'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const struct LtpParams *',
     'typedef void (*innovation_unquant_func)(float *, const void *': 'typedef void (*innovation_unquant_func)(float *, const SplitCodebookParams *',
@@ -287,13 +285,6 @@ patch('Als', {"""    for (; raw_samples < raw_samples_end; raw_samples++) {
         *raw_samples -= y >> 20;
     }
 """: '    c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);\n', 'static int decode_var_block_data(': 'void c2cs_als_lpc(int32_t *p, int32_t *end, int32_t *c, int order);\nstatic int decode_var_block_data('})
-patch('Rka', {"""            for (int i = 0; i < filt.size && i < 15; i++)
-                sum += filt.coeffs[i] * (unsigned)src[-i];
-            sum = sum * 2U;
-            for (int i = 15; i < filt.size; i++)
-                sum += filt.coeffs[i] * (unsigned)src[-i];
-            sum = sum >> 6;
-""": '            sum = c2cs_rka_predict(filt.coeffs, src, filt.size);\n', 'static int decode_filter(': 'int c2cs_rka_predict(int *c, int *src, unsigned size);\nstatic int decode_filter('})
 patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb_channels) {
                 int predicted = qoa_lms_predict(lms);
                 int quantized = (slice >> 57) & 0x7;

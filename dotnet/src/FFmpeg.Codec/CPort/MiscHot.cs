@@ -1,4 +1,4 @@
-// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dolby_e.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
+// Port of libavcodec/alsdec.c, bonk.c, mlz.c, qoadec.c, dolby_e.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -88,28 +88,6 @@ internal partial class Bonk
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Down(int a) => (a >> LATTICE_SHIFT) + (int)((uint)a >> 31);
-}
-
-internal partial class Rka
-{
-    /// <summary>The prediction from the samples src[0], src[-1], ...; those of the first 15 coefficients count twice.</summary>
-    private static int c2cs_rka_predict(PS32 coeffs, PS32 src, uint size)
-    {
-        int len = (int)size, sum = 16, i = 0, n = Math.Min(len, 15);
-        if (len == 0) return 0;
-        Span<byte> c = coeffs.Ints32(0, len), s = src.Ints32(1 - len, len);
-        for (; i < n; i++) sum += c.I(i) * s.I(len - 1 - i);
-        sum *= 2;
-        if (Vector256.IsHardwareAccelerated && len >= 23)
-        {
-            var acc = Vector256<int>.Zero;
-            for (; i + 8 <= len; i += 8)
-                acc += c.V256(i) * Vector256.Shuffle(s.V256(len - 8 - i), Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0));
-            sum += Vector256.Sum(acc);
-        }
-        for (; i < len; i++) sum += c.I(i) * s.I(len - 1 - i);
-        return sum >> 6;
-    }
 }
 
 internal partial class Qoa

@@ -14,6 +14,7 @@ internal static partial class Registration
         CodecRegistry.Add(new EncoderInfo("tta", CodecId.Tta, static (p, tb, o) => new TtaEncoder(p, tb, o), SampleFormats: [SampleFormat.U8, SampleFormat.S16, SampleFormat.S32]));
         CodecRegistry.Add(new DecoderInfo("ape", CodecId.Ape, static (p, o) => new ApeDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("dst", CodecId.Dst, static (p, o) => new DstDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("rka", CodecId.Rka, static (p, o) => new RkaDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("alac", CodecId.Alac, static (p, o) => new AlacDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("alac", CodecId.Alac, static (p, tb, o) => new AlacEncoder(p, tb, o),
             SampleFormats: [SampleFormat.S32P, SampleFormat.S16P]));
