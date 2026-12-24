@@ -70,6 +70,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (!Encodes && graph is not null)
             throw FFmpegException.InvalidArgument("Streamcopy requested for output stream fed from a complex filtergraph. Filtering and streamcopy cannot be used together.");
         Options = o.CodecOptions(file.Descriptions, St);
+        FixedFrameSize = file.Info.Name == "iamf";
         if (EncoderInfo is not null)
         {
             if (file.Info.GlobalHeader) Options["flags"] = Options.GetValueOrDefault("flags") + "+global_header";
@@ -323,11 +324,46 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         Encoder = enc.Create(p, f.TimeBase, Options);
         var par = Encoder.Par;
         if (_tag != 0) par.CodecTag = _tag;
+        if (FixedFrameSize && Type == MediaType.Audio && Encoder.FrameSize == 0) par.FrameSize = f.SampleCount;
         if (Encoder.FrameSize > 0 && Type == MediaType.Audio) File.SetFrameSize(this, Encoder.FrameSize);
         if (Type == MediaType.Video) (St.AvgFrameRate, St.SampleAspectRatio) = (p.FrameRate, par.SampleAspectRatio);
         if (St.TimeBase.Num <= 0 || St.TimeBase.Den <= 0) St.TimeBase = Rational.Reduce(f.TimeBase.Num, f.TimeBase.Den);
         if (Type == MediaType.Audio && Encoder.FrameSize == 0) File.SetCutSampleRate(this, par.SampleRate);
         Complete(par);
+    }
+
+    /// <summary>AV_CODEC_FLAG2_FIXED_FRAME_SIZE: silence completes the last audio frame.</summary>
+    public bool FixedFrameSize;
+    private Frame? _padded;
+
+    /// <summary>pad_last_frame of libavcodec/encode.c.</summary>
+    private Frame Pad(Frame f, int samples)
+    {
+        var r = _padded = new Frame();
+        r.AllocAudio(f.SampleFormat, f.ChannelLayout, samples);
+        r.CopyProps(f);
+        r.SampleCount = samples;
+        for (int p = 0; p < f.PlaneCount; p++)
+        {
+            Span<byte> src = f.AudioData(p), dst = r.AudioData(p);
+            src.CopyTo(dst);
+            dst[src.Length..].Fill(f.SampleFormat.BytesPerSample == 1 ? (byte)0x80 : (byte)0);
+        }
+        var side = new byte[10];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(side.AsSpan(4), samples - f.SampleCount);
+        (r.SideData ??= []).Add(new(FrameSkipSamples, side));
+        return r;
+    }
+
+    private const int FrameSkipSamples = 9;
+
+    /// <summary>encode_set_packet_props, for encoders without a delay.</summary>
+    private void SetPadding(Packet p)
+    {
+        if (p.Pts != _padded!.Pts || p.GetSideData(PacketSideDataType.SkipSamples) is not null) return;
+        var side = _padded.SideData!.Find(static x => x.Type == FrameSkipSamples)!.Data;
+        p.Duration = MathUtil.RescaleQ(_padded.SampleCount - System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(side.AsSpan(4)), new(1, _padded.SampleRate), p.TimeBase);
+        p.SetSideData(PacketSideDataType.SkipSamples, side);
     }
 
     /// <summary>frame_encode, after the sync queue. Null flushes the encoder.</summary>
@@ -338,12 +374,14 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (f is not null)
         {
             if (f.IsVideo) f.PictureType = KeyFrames?.Apply(f) ?? PictureType.None;
+            if (FixedFrameSize && Type == MediaType.Audio && f.SampleCount < Encoder!.FrameSize) f = Pad(f, Encoder.FrameSize);
             Encoder!.Send(f);
         }
         else Encoder!.SendEof();
         while (Encoder.TryReceive(_pkt))
         {
             _pkt.TimeBase = Encoder.TimeBase;
+            if (_padded is not null) SetPadding(_pkt);
             File.Mux(this, _pkt, FFConst.NoPts);
             _pkt.Unref();
         }

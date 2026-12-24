@@ -167,6 +167,9 @@ public class FilterEffectTests
         atempo=2
         atempo=5
         atempo=60
+        aformat=cl=5.1,atempo=0.8
+        aformat=s16:cl=5.1,atempo=0.5
+        aformat=dbl:cl=quad,atempo=2.5
         aformat=u8,atempo=1.3
         aformat=s32,atempo=1.3
         """;

@@ -9,7 +9,7 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/vc1rv round 2): 1442 identical, 214 with
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/afilters round 2): 1451 identical, 205 with
 known gaps only (features or decoders that are not ported), 10 different:
 - wmav2 loses about half of the frames: mss1/screen_codec.wmv, wav/FLCL_Ending_My-short.wav
 - speex in AVI (vp5/potter512-400-partial.avi): decoder does not open; SACD demuxer missing (1 sample)
@@ -145,8 +145,11 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
 - [x] Containers: ASF, WTV, RealMedia, MXF, GXF, NUT, NSV, HLS, DASH, Smooth Streaming, HDS, segment, tee, fifo, concat, spdif, SWF, AVIF/HEIF, CENC and
   about 100 small ones, mostly translated from the C source by `tools/c2cs`
   - Ported but never compared (no sample): ivr, mvr, msnwctcp, a64, uncodedframecrc, nist, pvf, sds, sdx, dhav, ifv, ser, vpk; HLS live reload
-  - Missing: IAMF, -stream_group (HEIF tile grids), LCEVC track merging, cbcs/AV1/VP9 encryption in MP4, HLS SAMPLE-AES
-  - Smooth Streaming with -b:a 0 writes another bitrate; HLS and DASH muxers do not pool their buffers (33-35 MB)
+  - Bitstream filters: 58 of 58. IAMF, -stream_group, HEIF/AVIF grids, LCEVC merging, cbcs/AV1/VP9 encryption, HLS SAMPLE-AES, HDR10+/Dolby Vision side
+    data, MPEG-4 studio profile done
+  - Over the limit on a tiny input: raw VVC with -c copy 3.23x (13 ms against 4). Bitstream filters allocate per packet. In work
+  - extract_extradata passes length-prefixed packets through, C rejects them; missing: AVI GAB2 subtitles and DV type 1, Annex B VVC in FLV
+  - Smooth Streaming with -b:a 0 equals C -cpuflags 0
 - [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
   - Ported but never compared (no sample): about 60 codecs (agm, arbc, argo, bintext, cdtoons, clearvideo, cpia, cri, gdv, gem, hnm4, imm4/5, m101,
     mobiclip, msa1, mscc, msp2, mv30, mvdv, mvha, mwsc, prosumer, rasc, rtv1, scpr, sga, sheervideo, vmix, wcmv, xl, ylc ...) and about 60 demuxers

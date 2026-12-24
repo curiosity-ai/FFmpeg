@@ -430,7 +430,7 @@ internal sealed partial class MovMuxer
         // the packets waiting in the interleaving queues tell how long the last samples are
         for (int i = 0; i < Streams.Count; i++)
         {
-            var t = _tracks[i];
+            var t = _streamTracks[i];
             if (t.EndReliable || t.EndTrimmed || PeekQueued?.Invoke(i) is not { } next) continue;
             SetEnd(t, next.Pts, next.Dts + (t.DtsShift != FFConst.NoPts ? t.DtsShift : 0), next.Flags);
         }

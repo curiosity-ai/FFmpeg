@@ -15,3 +15,18 @@ public sealed class WrappedFrameDecoder(CodecParameters par, CodecOptions o) : D
         Output(f);
     }
 }
+
+/// <summary>Passes frames to muxers that do not need the bytes, such as the null muxer.</summary>
+public sealed class WrappedFrameEncoder : Encoder
+{
+    public WrappedFrameEncoder(CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o) => Par.CodecId = CodecId.Wrapped_avframe;
+
+    protected override void Encode(Frame f)
+    {
+        var pkt = NewPacket();
+        pkt.Alloc(8).Clear();
+        (pkt.WrappedFrame ??= new()).Ref(f);
+        (pkt.Pts, pkt.Dts, pkt.Duration, pkt.Flags) = (f.Pts, f.Pts, f.Duration, PacketFlags.Key | PacketFlags.Trusted);
+        Output(pkt);
+    }
+}

@@ -1,6 +1,7 @@
 // Port of libavfilter/f_graphmonitor.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -35,35 +36,51 @@ public sealed class GraphMonitorFilter : ActivateFilter
         (o.Width, o.Height, o.Sar, o.FrameRate, o.TimeBase) = (_w, _h, new(1, 1), rate, rate.Invert());
     }
 
-    private void Text(int x, string s, uint color)
+    private void Text(int x, ReadOnlySpan<char> s, uint color)
     {
         if (_y + 8 >= _h || x + s.Length * 8 >= _w) return;
-        var d = _o.Data(0);
-        int stride = _o.Stride(0);
-        for (int i = 0; i < s.Length; i++)
-            for (int cy = 0; cy < 8; cy++)
+        var bit = Vector256.Create(0x80, 0x40, 0x20, 0x10, 8, 4, 2, 1);
+        var (alpha, ink) = (Vector256.Create((byte)0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255), Vector256.Create(color));
+        var d = _o.Data(0)[(_y * _o.Stride(0) + x * 4)..];
+        for (int cy = 0; cy < 8; cy++, d = d[_o.Stride(0)..])
+        {
+            var row = d[..(s.Length * 32)];
+            var font = VgaFont.Cga[cy..];
+            foreach (char c in s)
             {
-                int bits = VgaFont.Cga[(s[i] & 127) * 8 + cy];
-                for (int cx = 0; cx < 8; cx++)
+                int bits = font[(c & 127) * 8];
+                if (bits != 0)
                 {
-                    if ((bits & 0x80 >> cx) == 0) continue;
-                    var p = d.Slice((_y + cy) * stride + (x + i * 8 + cx) * 4, 4);
-                    BinaryPrimitives.WriteUInt32LittleEndian(p, BinaryPrimitives.ReadUInt32LittleEndian(p) & 0xff000000 | color);
+                    var p = Vector256.Create<byte>(row);
+                    var set = Vector256.Equals(Vector256.Create(bits) & bit, bit).AsByte();
+                    Vector256.ConditionalSelect(set, p & alpha | ink.AsByte(), p).CopyTo(row);
                 }
+                row = row[32..];
             }
+        }
     }
 
-    private void Item(string s, uint color = White)
+    private void Item(ReadOnlySpan<char> s, uint color = White)
     {
         Text(_x, s, color);
         _x += s.Length * 8;
     }
 
+    private readonly char[] _text = new char[256];
+    /// <summary>A buffer for <c>TryWrite</c>, so that drawing leaves no garbage.</summary>
+    private Span<char> Buffer => _text;
+    private void Written(int n, uint color = White) => Item(_text.AsSpan(0, n), color);
+    private static CultureInfo Culture => CultureInfo.InvariantCulture;
+
     private static (int Frames, int Samples) QueuedOn(Link l) => l.Dst is ActivateFilter a ? a.Queued(l.DstPad) : (0, 0);
 
     private void Number(int flag, string name, long v)
     {
-        if ((_flags & flag) != 0 && ((_mode & NoZero) == 0 || v != 0)) Item(string.Create(CultureInfo.InvariantCulture, $" | {name}: {v}"));
+        if ((_flags & flag) != 0 && ((_mode & NoZero) == 0 || v != 0))
+        {
+            Buffer.TryWrite(Culture, $" | {name}: {v}", out int n);
+            Written(n);
+        }
     }
 
     private void Items(Filter f, Link l)
@@ -72,14 +89,34 @@ public sealed class GraphMonitorFilter : ActivateFilter
         bool video = l.Type == MediaType.Video;
         while (_times.Count <= _item) _times.Add(0);
         long now = l.CurrentTime, delta = unchecked(now - _times[_item]);
-        if ((_flags & 64) != 0) Item($" | format: {(video ? PixelFormats.GetName(l.PixelFormat) : l.SampleFormat.Name)}");
-        if ((_flags & 128) != 0) Item(video ? $" | size: {l.Width}x{l.Height}" : $" | channels: {l.Layout.Channels}");
-        if ((_flags & 256) != 0) Item(video ? $" | fps: {l.FrameRate.Num}/{l.FrameRate.Den}" : $" | samplerate: {l.SampleRate}");
-        if ((_flags & 32) != 0) Item($" | tb: {l.TimeBase.Num}/{l.TimeBase.Den}");
+        int n;
+        if ((_flags & 64) != 0)
+        {
+            Buffer.TryWrite(Culture, $" | format: {(video ? PixelFormats.GetName(l.PixelFormat) : l.SampleFormat.Name)}", out n);
+            Written(n);
+        }
+        if ((_flags & 128) != 0)
+        {
+            if (video) Buffer.TryWrite(Culture, $" | size: {l.Width}x{l.Height}", out n);
+            else Buffer.TryWrite(Culture, $" | channels: {l.Layout.Channels}", out n);
+            Written(n);
+        }
+        if ((_flags & 256) != 0)
+        {
+            if (video) Buffer.TryWrite(Culture, $" | fps: {l.FrameRate.Num}/{l.FrameRate.Den}", out n);
+            else Buffer.TryWrite(Culture, $" | samplerate: {l.SampleRate}", out n);
+            Written(n);
+        }
+        if ((_flags & 32) != 0)
+        {
+            Buffer.TryWrite(Culture, $" | tb: {l.TimeBase.Num}/{l.TimeBase.Den}", out n);
+            Written(n);
+        }
         if ((_flags & 1) != 0 && ((_mode & NoZero) == 0 || frames != 0))
         {
             Item(" | queue: ");
-            Item(frames.ToString(CultureInfo.InvariantCulture), frames >= 50 ? Red : frames >= 10 ? Yellow : frames > 0 ? Green : White);
+            frames.TryFormat(Buffer, out n, provider: Culture);
+            Written(n, frames >= 50 ? Red : frames >= 10 ? Yellow : frames > 0 ? Green : White);
         }
         Number(2, "in", l.FramesIn);
         Number(4, "out", l.FramesIn - frames);
@@ -109,7 +146,10 @@ public sealed class GraphMonitorFilter : ActivateFilter
             var l = links[j]!;
             if ((_mode & Compact) != 0 && QueuedOn(l).Frames == 0 || (_mode & NoEof) != 0 && Done(l)) continue;
             _x = 10;
-            Item(input ? $"in{j}: " : $"out{j}: ");
+            int n;
+            if (input) Buffer.TryWrite(Culture, $"in{j}: ", out n);
+            else Buffer.TryWrite(Culture, $"out{j}: ", out n);
+            Written(n);
             Item(input ? l.Src.Instance : l.Dst.Instance);
             _x += 10;
             Items(f, l);

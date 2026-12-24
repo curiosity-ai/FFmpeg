@@ -20,7 +20,7 @@ internal static partial class KnownOptions
         "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period packetsize password preload " +
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
-        "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
+        "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek2any side_data_prefer_packet seek_flags seek_streams_individually serial_offset " +
         "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
         "compute_clut compute_edt data_channel data_field dvb_substream even_rows_fix forced_subs_only height ifo_palette ignore_readorder keep_ass_markup kind " +
         "channel_order highpass max_order msbc non_pcm_mode non_pcm_options postfilter sbc_delay max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
@@ -34,7 +34,7 @@ internal static partial class KnownOptions
         "thread_type name format type " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
-        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
+        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix xmp_gain_map gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
         "intra_penalty intra_vlc keyint_min last_pred lmax lmin luma_elim_threshold lumi_mask maxrate mb_info mbcmp mbd mblmax mblmin me_range mepc " +
         "mepre minrate motion_est mpeg_quant mpv_flags mv0_threshold noise_reduction non_linear_quant nssew obmc p_mask pre_dia_size precmp ps qblur " +
         "qcomp qdiff qsquish quantizer_noise_shaping rc_buf_aggressivity rc_eq rc_init_cplx rc_init_occupancy rc_max_vbv_use rc_min_vbv_use " +

@@ -428,14 +428,19 @@ internal sealed partial class HlsMuxer : Muxer
         if (v.Iv.Length == 0) v.Iv = v.Sequence.ToString("x32");
     }
 
-    private static byte[] Encrypt(Variant v, ReadOnlySpan<byte> data)
+    private byte[] _cipher = [];
+
+    /// <summary>The result is valid until the next call.</summary>
+    private ReadOnlySpan<byte> Encrypt(Variant v, ReadOnlySpan<byte> data)
     {
         using var aes = Aes.Create();
         aes.Key = Convert.FromHexString(v.Key);
         byte[] iv;
         try { iv = Convert.FromHexString(v.Iv); }
         catch (FormatException) { throw Invalid($"invalid initialization vector {v.Iv}"); }
-        return iv.Length == 16 ? aes.EncryptCbc(data, iv) : throw Invalid($"invalid initialization vector {v.Iv}");
+        if (iv.Length != 16) throw Invalid($"invalid initialization vector {v.Iv}");
+        if (_cipher.Length < data.Length + 16) _cipher = new byte[data.Length + data.Length / 4 + 16];
+        return _cipher.AsSpan(0, aes.EncryptCbc(data, iv, _cipher));
     }
 
     // ----- segments -----

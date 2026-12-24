@@ -1,6 +1,7 @@
 // Port of the cluster and block parsing of libavformat/matroskadec.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Hdr;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format.Matroska;
@@ -222,7 +223,7 @@ internal sealed partial class MatroskaDemuxer
         }
     }
 
-    /// <summary>matroska_parse_block_additional; the structures of dynamic HDR metadata (HDR10+, SMPTE 2094-50) are not ported.</summary>
+    /// <summary>matroska_parse_block_additional.</summary>
     private void ParseBlockAdditional(MkvTrack t, ReadOnlySpan<byte> d, ulong id)
     {
         MkvBlockAddMapping? mapping = null;
@@ -238,7 +239,12 @@ internal sealed partial class MatroskaDemuxer
         {   // ITU-T T.35 metadata
             if (d.Length < 6) return;
             if (d[0] == 0xB4 && BinaryPrimitives.ReadUInt16BigEndian(d[2..]) == 0x5000) _pkt.SetSideData(PacketSideDataType.Lcevc, d[4..].ToArray());
-            else if (d[0] == 0xB5 && BinaryPrimitives.ReadUInt16BigEndian(d[1..]) is 0x3C or 0x90) Log.Warn("Dynamic HDR metadata is not supported");
+            else if (d[0] == 0xB5 && BinaryPrimitives.ReadUInt16BigEndian(d[3..]) == 1)
+            {
+                int provider = BinaryPrimitives.ReadUInt16BigEndian(d[1..]);
+                if (provider == 0x3C && d[5] == 4) _pkt.SetSideData(PacketSideDataType.DynamicHdr10Plus, HdrPlus.Parse(d[6..]));
+                else if (provider == 0x90) _pkt.SetSideData(PacketSideDataType.DynamicHdrSmpte2094App5, HdrApp5.Parse(d[5..]));
+            }
             return;
         }
         var sd = new byte[d.Length + 8];

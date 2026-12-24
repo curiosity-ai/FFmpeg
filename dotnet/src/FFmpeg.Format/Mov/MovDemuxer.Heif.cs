@@ -15,7 +15,13 @@ internal sealed class HeifItem
     public MediaStream? Stream;
     public List<(long Offset, long Length)> Extents = [];
     public bool IdatRelative, ImpliedLength, HFlip, VFlip;
-    public byte[]? Icc;
+    public byte[]? Icc, Exif;
+    public bool Hidden, IsAlpha, IsGainMap;
+    /// <summary>Items that describe this one, and (as type and id) those that this one belongs to.</summary>
+    public List<int> DescribedBy = [];
+    public List<(uint Type, int Id)> BelongsTo = [];
+    /// <summary>The derived picture that this item stands for.</summary>
+    public StreamGroup? Group;
 }
 
 internal sealed partial class MovDemuxer
@@ -128,7 +134,7 @@ internal sealed partial class MovDemuxer
     {
         if (size < 4) throw FFmpegException.InvalidData("infe too small");
         int version = pb.ReadByte();
-        pb.ReadU24BE();
+        bool hidden = (pb.ReadU24BE() & 1) != 0;
         size -= 4;
         if (version < 2)
         {
@@ -156,6 +162,7 @@ internal sealed partial class MovDemuxer
         if (size > 0) pb.Skip(size);
         var item = ItemOrNew(id);
         (item.Name, item.Type) = (name.Length > 0 ? Encoding.UTF8.GetString(name.GetBuffer(), 0, (int)name.Length) : null, type);
+        item.Hidden = hidden;
         if (type == Bytes.Tag("av01") || type == Bytes.Tag("jpeg") || type == Bytes.Tag("hvc1")) AddItemStream(item);
         return true;
     }
@@ -172,7 +179,6 @@ internal sealed partial class MovDemuxer
         st.Par.CodecId = FindCodecId(st, item.Type);
         st.AvgFrameRate = st.TimeBase = new(1, 1);
         st.FrameCount = 1;
-        if (item.Name is { } name) Meta.Set(st.Metadata, "title", name);
         (sc.Stsc, sc.StscCount) = ([new() { First = 1, Count = 1, Id = 1 }], 1);
         (sc.ChunkOffsets, sc.ChunkCount) = (new long[1], 1);
         (sc.Stts, sc.SttsCount) = ([new(1, 0)], 1);
@@ -191,12 +197,35 @@ internal sealed partial class MovDemuxer
             uint type = pb.ReadU32LE();
             int id = Id(), width = version != 0 ? 4 : 2;
             if (type == Bytes.Tag("dimg")) ReadDimg(id, n - 8 - width - 2, width);
-            else if ((type == Bytes.Tag("cdsc") || type == Bytes.Tag("auxl") || type == Bytes.Tag("thmb")) && Item(id) is null) throw FFmpegException.InvalidData("reference from a missing item");
+            else if (type == Bytes.Tag("cdsc")) ReadDescription(id, n - 8 - width - 2, width);
+            else if (type == Bytes.Tag("auxl") || type == Bytes.Tag("thmb")) ReadAuxiliary(type, id);
             size -= n;
             pb.Seek(next);
         }
 
         int Id() => version != 0 ? (int)pb.ReadU32BE() : pb.ReadU16BE();
+
+        void ReadDescription(int from, long bytes, int width)
+        {
+            if (Item(from) is null) throw FFmpegException.InvalidData("reference from a missing item");
+            int entries = pb.ReadU16BE();
+            if (entries * (long)width > bytes) throw FFmpegException.InvalidData("invalid cdsc reference");
+            for (int i = 0; i < entries; i++)
+            {
+                var item = Item(Id());
+                if (pb.Eof) throw FFmpegException.InvalidData("truncated cdsc reference");
+                item?.DescribedBy.Add(from);
+            }
+        }
+
+        void ReadAuxiliary(uint type, int from)
+        {
+            var item = Item(from) ?? throw FFmpegException.InvalidData("reference from a missing item");
+            if (pb.ReadU16BE() != 1) return;
+            int to = Id();
+            if (pb.Eof) throw FFmpegException.InvalidData("truncated item reference");
+            if (Item(to) is not null) item.BelongsTo.Add((type, to));
+        }
 
         void ReadDimg(int from, long bytes, int width)
         {
@@ -286,7 +315,7 @@ internal sealed partial class MovDemuxer
         if (Item(_currentItem) is { } item) (item.HFlip, item.VFlip) = (axis, !axis);
     }
 
-    /// <summary>mov_parse_heif_items: the samples of the item tracks. The groups that C describes with stream groups only mark their streams.</summary>
+    /// <summary>mov_parse_heif_items: the samples of the item tracks.</summary>
     private void ParseHeifItems()
     {
         foreach (var item in _items)
@@ -317,26 +346,14 @@ internal sealed partial class MovDemuxer
             sc.SampleCount = 1;
             if (item.Extents.Count > 1) sc.Extents = item.Extents;
             sc.ChunkOffsets[0] = item.Extents[0].Offset;
-            if (item.Rotation != 0 || item.HFlip || item.VFlip)
-            {
-                var (sin, cos) = item.Rotation switch { 0 => (0, 1), 90 => (1, 0), 180 => (0, -1), _ => (-1, 0) };
-                int x = item.HFlip ? -65536 : 65536, y = item.VFlip ? -65536 : 65536;
-                sc.DisplayMatrix = [cos * x, -sin * y, 0, sin * x, cos * y, 0, 0, 0, 1 << 30];
-            }
-            if (item.Icc is { } icc) SetCoded(st.Par, PacketSideDataType.IccProfile, icc);
+            AddItemReferences(item, st.Par.SideData);
+            if (item.Name is { } name) Meta.Set(st.Metadata, "title", name);
             if (item.Id == _primaryItem) st.Disposition |= Disposition.Default;
             if (st.Par.CodecId == CodecId.Av1 && st.Par.ExtraData.Length >= 4) SetAv1Format(st.Par);
             BuildIndex(st, sc);
         }
-        foreach (var (item, ids) in _heifGroups)
-        {
-            if (item.Type == Bytes.Tag("tmap")) continue;
-            foreach (int id in ids)
-            {
-                if (Item(id)?.Stream is not { } st) break;
-                if (id != _primaryItem) st.Disposition |= Disposition.Dependent;
-            }
-        }
+        ParseTiles();
+        ParseLayeredVideo();
     }
 
     /// <summary>What C learns from its AV1 decoder: these streams are not parsed.</summary>

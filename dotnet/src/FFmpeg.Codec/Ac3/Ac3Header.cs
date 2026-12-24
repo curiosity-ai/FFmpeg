@@ -31,7 +31,7 @@ public struct Ac3Header
     public bool LfeMixLevelExists;
 
     /// <summary>ff_ac3_channel_layout_tab.</summary>
-    internal static ReadOnlySpan<ushort> LayoutMasks => [0x3, 0x4, 0x3, 0x7, 0x103, 0x107, 0x603, 0x607];
+    public static ReadOnlySpan<ushort> LayoutMasks => [0x3, 0x4, 0x3, 0x7, 0x103, 0x107, 0x603, 0x607];
     private static ReadOnlySpan<int> Rates => [48000, 44100, 32000];
 
     /// <summary>ff_ac3_find_syncword: offset of the first sync word, or -1. data must be padded by one byte.</summary>
