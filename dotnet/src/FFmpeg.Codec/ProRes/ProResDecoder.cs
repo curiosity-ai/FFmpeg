@@ -60,7 +60,7 @@ internal sealed class ProResDecoder : Decoder
         var frame = NewFrame();
         try
         {
-            frame.AllocVideo(Par.PixelFormat, MathUtil.Align(Par.Width, 16), MathUtil.Align(Par.Height, _frameType != 0 ? 32 : 16));
+            frame.AllocVideo(Par.PixelFormat, MathUtil.Align(Par.Width, 16), MathUtil.Align(Par.Height, _frameType != 0 ? 32 : 16), pool: Pictures);
             (frame.Width, frame.Height) = (Par.Width, Par.Height);
             _firstField = true;
             while (true)

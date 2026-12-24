@@ -121,6 +121,10 @@ internal sealed class VpxRacBuffer
     private byte[] _buf = [];
     private int _used;
 
+    public int Used => _used;
+    /// <summary>Forgets the partitions added since <see cref="Used"/> had this value.</summary>
+    public void Rewind(int used) => _used = used;
+
     /// <summary>Starts a new frame; <paramref name="total"/> is the size of the whole packet, <paramref name="partitions"/> an upper bound of Add calls.</summary>
     public void Reset(int total, int partitions)
     {

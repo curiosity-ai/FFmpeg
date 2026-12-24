@@ -67,10 +67,12 @@ internal abstract partial class MpvDecoder
         }
     }
 
+    private bool NeedsConcealment => _errorConcealment != 0 && _errorCount != 0;
+
     /// <summary>ff_er_frame_end.</summary>
     protected void ConcealmentFrameEnd()
     {
-        if (_errorConcealment == 0 || _errorCount == 0) return;
+        if (!NeedsConcealment) return;
         var cur = CurPic!;
         byte[] status = ErrorStatus;
         int num = MbNum;

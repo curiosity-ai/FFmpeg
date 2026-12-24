@@ -371,7 +371,7 @@ public sealed class SnowDecoder : Decoder
             s.RefFrames = i;
             if (i == 0) throw Invalid("No reference frames");
         }
-        t.AllocVideo(Par.PixelFormat, s.Width, s.Height);
+        t.AllocVideo(Par.PixelFormat, s.Width, s.Height, pool: Pictures);
         t.IsKey = s.KeyFrame;
         t.PictureType = s.KeyFrame ? PictureType.I : PictureType.P;
         for (int i = 0; i < s.RefFrames; i++) s.Last[i] = Pic(_pics[i]);

@@ -524,6 +524,14 @@ internal sealed class Mpeg4Header(CodecParameters par, uint codecTag)
         gb.Skip(1);
     }
 
+    /// <summary>What global motion compensation needs.</summary>
+    public void CopySprite(Mpeg4Header s)
+    {
+        (SpriteWarpingAccuracy, RealSpriteWarpingPoints) = (s.SpriteWarpingAccuracy, s.RealSpriteWarpingPoints);
+        s.SpriteOffset.CopyTo(SpriteOffset, 0);
+        s.SpriteDelta.CopyTo(SpriteDelta, 0);
+    }
+
     private void ClearSprite()
     {
         SpriteOffset.AsSpan().Clear();

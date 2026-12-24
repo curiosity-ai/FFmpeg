@@ -24,7 +24,7 @@ internal sealed partial class Mpeg12Decoder
         var f = NewFrame();
         try
         {
-            f.AllocVideo(PixelFormat.Yuv420p, MathUtil.Align(width, 16), MathUtil.Align(height, 16));
+            f.AllocVideo(PixelFormat.Yuv420p, MathUtil.Align(width, 16), MathUtil.Align(height, 16), pool: Pictures);
             (f.Width, f.Height) = (width, height);
             Images.ImageUtil.SetProps(f, Par);
             var br = new BitReader(packet.PaddedData, packet.Size);

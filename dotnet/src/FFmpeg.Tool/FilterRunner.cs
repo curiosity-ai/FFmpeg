@@ -241,7 +241,7 @@ internal sealed class FilterRunner : IDisposable
     private static void SetParameters(FilterInput i, Frame f, byte[]? matrix, byte[]? downmix)
     {
         var p = i.Format ??= new();
-        if (f.IsVideo) (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation);
+        if (f.IsVideo) (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation, p.AlphaMode) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation, f.AlphaMode);
         else (p.SampleFormat, p.SampleRate, p.ChannelLayout) = (f.SampleFormat, f.SampleRate, f.ChannelLayout);
         i.TimeBase = !f.IsVideo ? new(1, f.SampleRate) : i.ConstantRate ? i.FrameRate.Invert() : f.TimeBase;
         (i.Matrix, i.Downmix) = (matrix, downmix);
@@ -259,7 +259,7 @@ internal sealed class FilterRunner : IDisposable
     {
         if (i.Format is not { } p) return true;
         return (f.IsVideo
-            ? p.PixelFormat != f.PixelFormat || p.Width != f.Width || p.Height != f.Height || p.ColorSpace != f.ColorSpace || p.ColorRange != f.ColorRange || p.ChromaLocation != f.ChromaLocation
+            ? p.PixelFormat != f.PixelFormat || p.Width != f.Width || p.Height != f.Height || p.ColorSpace != f.ColorSpace || p.ColorRange != f.ColorRange || p.ChromaLocation != f.ChromaLocation || p.AlphaMode != f.AlphaMode
             : p.SampleFormat != f.SampleFormat || p.SampleRate != f.SampleRate || p.ChannelLayout != f.ChannelLayout) || !SameData(i.Matrix, matrix) || !SameData(i.Downmix, downmix);
     }
 

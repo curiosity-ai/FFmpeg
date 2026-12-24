@@ -48,7 +48,7 @@ public sealed class ATempoFilter : Filter
         public static int Size => 4;
         public static float Max => 2147483647;
         public static float Load(ReadOnlySpan<byte> s) => BinaryPrimitives.ReadInt32LittleEndian(s);
-        public static void Store(Span<byte> d, float v) => BinaryPrimitives.WriteInt32LittleEndian(d, FilterUtil.ToInt(v));
+        public static void Store(Span<byte> d, float v) => BinaryPrimitives.WriteInt32LittleEndian(d, CMath.ToInt(v));
     }
     private readonly struct F32 : ITempoSample
     {

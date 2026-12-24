@@ -194,7 +194,7 @@ namespace FFmpeg.Codec.Mjpeg
             for (int i = 0; i < _smvFrames; i++)
             {
                 var o = NewFrame();
-                o.AllocVideo(f.PixelFormat, f.Width, h);
+                o.AllocVideo(f.PixelFormat, f.Width, h, pool: Pictures);
                 ImageUtil.SetProps(o, Par);
                 ImageUtil.SetIntra(o);
                 (o.Pts, o.PktDts, o.Duration) = (f.Pts == FFConst.NoPts ? f.Pts : f.Pts + i * duration, f.PktDts, duration);
