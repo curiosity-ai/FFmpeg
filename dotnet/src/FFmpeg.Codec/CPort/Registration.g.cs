@@ -302,6 +302,7 @@ internal static partial class Registration
         CDecoder.Add(Ac3Fixed.ff_ac3_fixed_decoder);
         CEncoder.Add(Ac3EncFixed.ff_ac3_fixed_encoder);
         CDecoder.Add(Als.ff_als_decoder);
+        CDecoder.Add(Apac.ff_apac_decoder);
         CDecoder.Add(Aptx.ff_aptx_decoder);
         CDecoder.Add(Aptx.ff_aptx_hd_decoder);
         CEncoder.Add(Aptx.ff_aptx_encoder);
@@ -311,6 +312,7 @@ internal static partial class Registration
         CDecoder.Add(Dfpwm.ff_dfpwm_decoder);
         CEncoder.Add(DfpwmEnc.ff_dfpwm_encoder);
         CDecoder.Add(DolbyE.ff_dolby_e_decoder);
+        CDecoder.Add(Ds2.ff_ds2_decoder);
         CDecoder.Add(Dsd.ff_dsd_lsbf_decoder);
         CDecoder.Add(Dsd.ff_dsd_msbf_decoder);
         CDecoder.Add(Dsd.ff_dsd_msbf_planar_decoder);
@@ -318,8 +320,13 @@ internal static partial class Registration
         CEncoder.Add(Dsd.ff_dsd_msbf_encoder);
         CEncoder.Add(Dsd.ff_dsd_msbf_planar_encoder);
         CEncoder.Add(Dsd.ff_dsd_lsbf_planar_encoder);
+        CDecoder.Add(DssMixed.ff_dss_mixed_decoder);
+        CDecoder.Add(DssSp.ff_dss_sp_decoder);
         CDecoder.Add(Dsd.ff_dst_decoder);
+        CDecoder.Add(DvAudio.ff_dvaudio_decoder);
+        CEncoder.Add(OpusEnc.ff_opus_encoder);
         CDecoder.Add(WaveSynth.ff_ffwavesynth_decoder);
+        CDecoder.Add(Ftr.ff_ftr_decoder);
         CDecoder.Add(Hca.ff_hca_decoder);
         CDecoder.Add(Imc.ff_imc_decoder);
         CDecoder.Add(Imc.ff_iac_decoder);
@@ -328,8 +335,16 @@ internal static partial class Registration
         CDecoder.Add(TwinVq.ff_metasound_decoder);
         CDecoder.Add(Mpc.ff_mpc7_decoder);
         CDecoder.Add(Mpc.ff_mpc8_decoder);
+        CEncoder.Add(Mp2Enc.ff_mp2_encoder);
+        CEncoder.Add(Mp2Enc.ff_mp2fixed_encoder);
         CDecoder.Add(On2Avc.ff_on2avc_decoder);
         CDecoder.Add(Osq.ff_osq_decoder);
+        CDecoder.Add(PcmBluray.ff_pcm_bluray_decoder);
+        CDecoder.Add(PcmBluray.ff_pcm_pamf_decoder);
+        CEncoder.Add(PcmBlurayEnc.ff_pcm_bluray_encoder);
+        CDecoder.Add(PcmDvd.ff_pcm_dvd_decoder);
+        CDecoder.Add(PcmDvda.ff_pcm_dvda_decoder);
+        CEncoder.Add(PcmDvdEnc.ff_pcm_dvd_encoder);
         CDecoder.Add(Qdm2.ff_qdm2_decoder);
         CDecoder.Add(Qdmc.ff_qdmc_decoder);
         CDecoder.Add(Qoa.ff_qoa_decoder);
@@ -344,7 +359,9 @@ internal static partial class Registration
         CDecoder.Add(Siren.ff_msnsiren_decoder);
         CDecoder.Add(Tak.ff_tak_decoder);
         CDecoder.Add(TwinVq.ff_twinvq_decoder);
+        CEncoder.Add(VorbisEnc.ff_vorbis_encoder);
         CDecoder.Add(WavArc.ff_wavarc_decoder);
+        CEncoder.Add(WavPackEnc.ff_wavpack_encoder);
     }
 
     static partial void RegisterMoreImages()

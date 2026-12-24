@@ -9,11 +9,8 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/oldvideo round 2): 1624 identical, 37 with
-known gaps only (28 of them need an AV1 decoder, which C lacks in this build too), 5 different:
-- wmav2 loses about half of the frames: mss1/screen_codec.wmv, wav/FLCL_Ending_My-short.wav. Fixed on port/audiodec
-- speex in AVI (vp5/potter512-400-partial.avi): decoder does not open. Fixed on port/audiodec
-- SACD demuxer missing (1 sample)
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/audiodec round 2): 1630 identical, 35 with
+known gaps only (28 of them need an AV1 decoder, which C lacks in this build too), 1 different:
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
 
 ## Speed targets
@@ -69,10 +66,9 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
   with and without AVX-512
 - [x] Audio decoders: DTS, TrueHD/MLP, WMA (all), ATRAC, AMR, G.72x, Cook, SIPR, RealAudio, Musepack, Dolby E, fixed-point AAC/AC-3/MP3 and more, with
   parsers and raw containers; encoders dca, mlp, truehd, wmav1/2, ac3_fixed, g723_1, real_144, nellymoser, aptx, sbc, s302m, dfpwm
-  - Over the speed limit: ALS als_07 whole command 2.46x (decoder 1.64x). Close: dst 1.93, s302m encoder 1.90 (short references). In work
-  - Test tolerances to replace: Nellymoser encoder allows 3 differing packets of about 520 (C with against without SIMD: 1); EVRC random bits
-    use selected seeds, because C reads before its buffer for others
-  - ffwavesynth compiles but is untested; DTS downmix side data and CRC checks missing
+  - No audio codec of the C build is missing. Opus and Vorbis encoders: same packet sizes and timestamps as C, SNR within 0.05 dB; mp2, tta, wavpack identical
+  - Speed: ALS 1.20 (was 2.46); highest DSD and DST from SACD 1.79/1.77, aptx_hd encoder 1.64, aac_fixed SBR+PS 1.62, Opus encoder 1.58
+  - Tested only with made-up files: apac, dvaudio, codec2, lc3, ace, ftr
 - [x] Audio filters, audio sources, audio visualisers and the shared f_* filters: all of the C build. Byte-identical, except
   - identical to C -cpuflags 0 only (port vs default C, SNR): superequalizer 130-135 dB, afftdn 141-144, afir 136-174, aiir/firequalizer >= 118,
     surround 67 (as C against itself), sinc phase=0/100 39/25 (C differs from itself too); showwaves/showspectrum/showcqt +-1 per pixel

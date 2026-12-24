@@ -98,17 +98,44 @@ public sealed class CDecoder : Decoder
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
         if (_ownTrim) _c.@internal.Trim = pkt.GetSideData(PacketSideDataType.SkipSamples)?.AsSpan().ToArray();
-        while (p.size > 0)
+        if (!DecodeStep()) p.Owner = null;
+        else
         {
-            bool got = Run(out int consumed);
-            if (consumed < 0) Check(consumed, _c.codec.name);
-            if (!_audio || consumed >= p.size) break;
-            if (consumed == 0 && !got) break;
-            p.data.O += consumed;
-            p.size -= consumed;
-            p.pts = p.dts = last.pts = last.dts = FFConst.NoPts;
+            _rest.Ref(pkt); // the caller may release the packet before it takes all frames
+            p.Owner = _rest;
         }
-        p.Owner = null;
+    }
+
+    private readonly Packet _rest = new();
+
+    /// <summary>One call of the decoder; true when a part of the packet is left.</summary>
+    private bool DecodeStep()
+    {
+        var p = _pkt;
+        bool got = Run(out int consumed);
+        if (consumed < 0) Check(consumed, _c.codec.name);
+        if (!_audio || consumed >= p.size || consumed == 0 && !got) return false;
+        p.data.O += consumed;
+        p.size -= consumed;
+        var last = _c.@internal.last_pkt_props;
+        p.pts = p.dts = last.pts = last.dts = FFConst.NoPts;
+        return true;
+    }
+
+    protected override bool DecodeRest()
+    {
+        if (_rest.Size == 0) return false;
+        bool more = false;
+        try { more = DecodeStep(); }
+        finally { if (!more) DropRest(); }
+        return true;
+    }
+
+    private void DropRest()
+    {
+        if (_rest.Size == 0) return;
+        _rest.Unref();
+        _pkt.Owner = null;
     }
 
     private void Receive()
@@ -229,6 +256,7 @@ public sealed class CDecoder : Decoder
 
     protected override void ResetState()
     {
+        DropRest();
         (_lastPts, _lastDts, _badPts, _badDts) = (long.MinValue, long.MinValue, 0, 0);
         (_c.@internal.draining, _c.@internal.skip_samples) = (0, 0);
         _c.FF.flush?.Invoke(_c);
@@ -239,6 +267,7 @@ public sealed class CDecoder : Decoder
         if (_open && _c.FF.close is not null) Guard(_c.FF, static (f, c) => f.close(c));
         _open = false;
         CLib.av_frame_unref(_f);
+        DropRest();
         base.Dispose(disposing);
     }
 
@@ -299,6 +328,8 @@ public sealed class CEncoder : Encoder
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
         AVOption.Apply(codec.p.options, c.priv_data, o);
         _delay = (codec.p.capabilities & (1 << 5)) != 0;
+        if (_audio && c.bits_per_raw_sample == 0) c.bits_per_raw_sample = Pcm.AudioUtil.ExactBitsPerSample((CodecId)codec.p.id);
+        if (_audio && c.bits_per_raw_sample == 0) c.bits_per_raw_sample = 8 * ((SampleFormat)c.sample_fmt).BytesPerSample;
         if (codec.init is not null)
         {
             int ret;
@@ -356,10 +387,14 @@ public sealed class CEncoder : Encoder
         {
             int unit = _c.@internal.pad_samples > 0 ? _c.@internal.pad_samples : _c.frame_size;
             _padding = (a.nb_samples + unit - 1) / unit * unit - a.nb_samples;
-            if (_padding > 0) Pad(a, a.nb_samples + _padding);
+            if (_padding > 0)
+            {
+                Pad(a, a.nb_samples + _padding);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian((a.Trim = new byte[10]).AsSpan(4), _padding);
+            }
         }
         Run(a);
-        _c.frame_num++;
+        _c.frame_num++; // counts the frames sent, not the packets
         CLib.av_frame_unref(a);
     }
 

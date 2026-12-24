@@ -122,6 +122,33 @@ public abstract partial class CLibFormat : CLib
 
     public static void ffio_init_read_context(AVIOContext s, PU8 buf, int size) => s.R = new IOReader(new MemoryStream(buf.A, buf.O, size, false));
     public static AVIOContext avio_alloc_context(PU8 buf, int size, int write, object? a, object? b, object? c, object? d) { var s = new FFIOContext(); ffio_init_read_context(s, buf, size); return s; }
+    public static AVIOContext avio_alloc_context(PU8 buf, int size, int write, object opaque, Func<object, PU8, int, int> read, object? w, Func<object, long, int, long> seek) =>
+        new FFIOContext { opaque = opaque, R = new IOReader(new CallbackStream(opaque, read, seek), size) };
+
+    /// <summary>The callbacks of avio_alloc_context as a stream.</summary>
+    private sealed class CallbackStream(object opaque, Func<object, PU8, int, int> read, Func<object, long, int, long> seek) : Stream
+    {
+        private long _pos;
+        private PU8 _tmp = PU8.New(4096);
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => seek(opaque, 0, 0x10000);
+        public override long Position { get => _pos; set { if (seek(opaque, value, 0) >= 0) _pos = value; } }
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> d)
+        {
+            int n = read(opaque, _tmp, Math.Min(d.Length, _tmp.A.Length));
+            if (n <= 0) return 0;
+            _tmp.A.AsSpan(_tmp.O, n).CopyTo(d);
+            _pos += n;
+            return n;
+        }
+        public override long Seek(long offset, SeekOrigin origin) => Position = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => _pos + offset, _ => Length + offset };
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
     public static void avio_context_free(ref AVIOContext s) => s = null!;
 
     // ---- aviobuf.c, writing ----
@@ -246,7 +273,7 @@ public abstract partial class CLibFormat : CLib
     public static AVStream avformat_new_stream(AVFormatContext s, object? codec)
     {
         if (s.nb_streams >= s.max_streams) return null!;
-        var st = new FFStream { index = (int)s.nb_streams, M = s.Demuxer.AddStream() };
+        var st = new FFStream { index = (int)s.nb_streams, M = s.Nested ? new MediaStream((int)s.nb_streams) : s.Demuxer.AddStream() };
         if (s.streams.A is null || s.streams.A.Length <= s.nb_streams) s.streams = SPtr<AVStream>.Realloc(s.streams, s.nb_streams + 8);
         s.streams[(int)s.nb_streams++] = st;
         return st;

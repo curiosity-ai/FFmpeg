@@ -9,8 +9,8 @@ using static FFmpeg.Codec.Dca.DcaConst;
 namespace FFmpeg.Codec.Dca
 {
     /// <summary>
-    /// DTS Coherent Acoustics with all extensions. Not ported: AV_FRAME_DATA_DOWNMIX_MATRIX side data. CRCs are not checked, as in C with
-    /// the default error recognition.
+    /// DTS Coherent Acoustics with all extensions. CRCs are only checked with
+    /// -err_detect crccheck or careful, as in C.
     /// </summary>
     internal sealed class DcaDecoder : Decoder
     {
@@ -45,6 +45,36 @@ namespace FFmpeg.Codec.Dca
         }
 
         public Frame CreateFrame() => NewFrame();
+        internal ErrorDetection Detection => Detect;
+        internal bool Exploding => Explode;
+
+        /// <summary>ff_dca_export_downmix_matrix: AV_FRAME_DATA_DOWNMIX_MATRIX with the weights of the stereo downmix. The data of the last frame is used again when it is the same.</summary>
+        public void SetDownmixMatrix(Frame f, int type, int mask, ReadOnlySpan<int> coeff, ReadOnlySpan<int> remap)
+        {
+            int n = System.Numerics.BitOperations.PopCount((uint)mask);
+            Span<byte> d = stackalloc byte[24 + 16 * n];
+            d.Clear();
+            BinaryPrimitives.WriteInt32LittleEndian(d, type);
+            BinaryPrimitives.WriteInt32LittleEndian(d[4..], n);
+            BinaryPrimitives.WriteInt32LittleEndian(d[8..], 2 * n);
+            BinaryPrimitives.WriteInt64LittleEndian(d[16..], 24);
+            int at = 0;
+            for (int s = 0; s < 28; s++)
+            {
+                if ((mask & 1 << s) == 0) continue;
+                int i = remap[..n].IndexOf(s);
+                if (i >= 0)
+                {
+                    BinaryPrimitives.WriteDoubleLittleEndian(d[(24 + 8 * i)..], coeff[at] * (1.0 / 32768));
+                    BinaryPrimitives.WriteDoubleLittleEndian(d[(24 + 8 * (n + i))..], coeff[n + at] * (1.0 / 32768));
+                }
+                at++;
+            }
+            if (_downmix is null || !d.SequenceEqual(_downmix.Data)) _downmix = new(DownmixMatrixSideData, d.ToArray());
+            (f.SideData ??= new(2)).Add(_downmix);
+        }
+        private const int DownmixMatrixSideData = 37;
+        private SideData? _downmix;
 
         /// <summary>ff_dca_set_channel_layout with the result cached.</summary>
         public ChannelLayout SetLayout(Span<int> remap, int mask)
@@ -99,25 +129,25 @@ namespace FFmpeg.Codec.Dca
                 if (BinaryPrimitives.ReadUInt32BigEndian(input) == SyncSubstream)
                     try
                     {
-                        Exss.Parse(input, size);
+                        Exss.Parse(input, size, this);
                         PacketMask |= PacketExss;
                         asset = true;
                     }
-                    catch (FFmpegException e) { Log.Warn(e.Message); }
+                    catch (FFmpegException e) when (!Explode) { Log.Warn(e.Message); }
                 if (asset && (Exss.A.ExtensionMask & ExssXll) != 0)
                     try
                     {
                         if (_xll.Parse(input, Exss.A)) PacketMask |= PacketXll;
                         else if ((prev & PacketXll) != 0 && (PacketMask & PacketCore) != 0) PacketMask |= PacketXll | PacketRecovery;
                     }
-                    catch (FFmpegException e) { Log.Warn(e.Message); }
+                    catch (FFmpegException e) when (!Explode) { Log.Warn(e.Message); }
                 if (asset && (Exss.A.ExtensionMask & ExssLbr) != 0)
                     try
                     {
                         _lbr.Parse(input, Exss.A);
                         PacketMask |= PacketLbr;
                     }
-                    catch (FFmpegException e) { Log.Warn(e.Message); }
+                    catch (FFmpegException e) when (!Explode) { Log.Warn(e.Message); }
                 if ((PacketMask & PacketCore) != 0) Core.ParseExtensions(core, coreSize, input, Exss.A, asset);
             }
 
@@ -132,7 +162,7 @@ namespace FFmpeg.Codec.Dca
                     PacketMask |= PacketResidual;
                 }
                 try { f = _xll.FilterFrame(); }
-                catch (FFmpegException e) when (e.Code == ErrorCode.InvalidData && (PacketMask & PacketCore) != 0)
+                catch (FFmpegException e) when (e.Code == ErrorCode.InvalidData && (PacketMask & PacketCore) != 0 && !Explode)
                 {
                     Log.Warn(e.Message);
                     f = Core.FilterFrame();

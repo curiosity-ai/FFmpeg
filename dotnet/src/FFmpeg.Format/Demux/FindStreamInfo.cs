@@ -192,13 +192,22 @@ public abstract partial class Demuxer
                 return false;
             }
             toSend = false;
-            while (dec.TryReceive(frame))
+            try
             {
-                gotPicture = true;
-                sti.NbDecodedFrames++;
-                frame.Unref();
-                if (pkt is null) break;
+                // Without need for more, the other frames of the packet stay undecoded: a packet may hold the whole file
+                while (dec.TryReceive(frame))
+                {
+                    gotPicture = true;
+                    sti.NbDecodedFrames++;
+                    frame.Unref();
+                    if (pkt is null) break;
+                    if (st.Par.CodecType != MediaType.Audio) continue;
+                    SyncFromDecoder(sti);
+                    if (sti.Ctx.CodecId == CodecId.Dts) sti.Ctx.Profile = dec.Par.Profile; // written for every frame, over that of the parser
+                    if (MissingParameters(st) is null) break;
+                }
             }
+            catch (FFmpegException e) { Log.Verbose($"probing stream {st.Index}: {e.Message}"); }
             SyncFromDecoder(sti);
         }
         return true;

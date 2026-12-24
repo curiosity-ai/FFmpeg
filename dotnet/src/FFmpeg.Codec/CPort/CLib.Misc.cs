@@ -69,7 +69,12 @@ public abstract partial class CLib
         var par = new CodecParameters { CodecType = MediaType.Video, CodecId = (CodecId)c.codec.id, Width = c.width, Height = c.height, CodecTag = c.codec_tag };
         if (c.codec.type == 1) (par.CodecType, par.SampleRate, par.BlockAlign, par.SampleFormat, par.ChannelLayout) = (MediaType.Audio, c.sample_rate, c.block_align, (SampleFormat)c.sample_fmt, c.ch_layout.Layout);
         if (c.extradata_size > 0) par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
-        c.Inner = CodecRegistry.CreateDecoder(par, new());
+        c.Inner = CodecRegistry.CreateDecoder(par, c.InnerOptions ?? new());
+        if (c.codec.type == 1 && c.Inner.Par is { SampleFormat: not SampleFormat.None } o)
+        {
+            (c.sample_fmt, c.sample_rate) = ((int)o.SampleFormat, o.SampleRate);
+            c.ch_layout.Set(o.ChannelLayout);
+        }
         return 0;
     }
     public static void avcodec_free_context(ref AVCodecContext c) { c?.Inner?.Dispose(); c = null!; }
@@ -189,6 +194,13 @@ public abstract partial class CLib
         return av_frame_get_buffer(f, 0);
     }
 
+    public static double ldexp(double x, int e) => Math.ScaleB(x, e);
+    public static double frexp(double x, ref int e)
+    {
+        if (x == 0 || !double.IsFinite(x)) { e = 0; return x; }
+        e = Math.ILogB(x) + 1;
+        return Math.ScaleB(x, -e);
+    }
     public static float ldexpf(float x, int e) => (float)Math.ScaleB((double)x, e);
     public static readonly PU8 ff_log2_tab = PU8.Of([.. Enumerable.Range(0, 256).Select(static i => (byte)(i == 0 ? 0 : System.Numerics.BitOperations.Log2((uint)i)))]);
 

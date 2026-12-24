@@ -89,6 +89,7 @@ public sealed class AResampleFilter : Filter
     protected internal override void ConfigureOutput(Link o)
     {
         o.TimeBase = new(1, o.SampleRate);
+        if (Graph.DownmixMatrix is { } m && o.Layout == ChannelLayout.Stereo && In.Layout.Channels * 2 == m.Length) _opts = _opts with { Matrix = m };
         _swr = new(new(In.Layout, In.SampleFormat, In.SampleRate, o.Layout, o.SampleFormat, o.SampleRate, _opts), _free);
     }
 

@@ -136,6 +136,7 @@ public sealed class AVFrame : ICStruct
     public AVDownmixInfo? Downmix;
     /// <summary>AV_FRAME_DATA_SKIP_SAMPLES.</summary>
     public byte[]? Trim;
+    internal bool IsClone;
     public AVFrame() { extended_data = data; Reset(); }
     public void Clear() => CLib.av_frame_unref(this);
 
@@ -226,6 +227,7 @@ public sealed class AVCodecContext
     public Decoder? Inner;
     public Frame? InnerFrame;
     public bool InnerEof;
+    internal CodecOptions? InnerOptions;
     public int apply_cropping;
 
     public int execute<T>(AVCodecContext c, Func<AVCodecContext, object, int> f, SPtr<T> arg, PS32 ret, int count, int size) where T : class

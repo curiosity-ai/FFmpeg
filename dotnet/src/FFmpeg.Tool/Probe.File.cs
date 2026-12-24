@@ -201,6 +201,16 @@ internal sealed partial class Probe
         if (_readFrames) foreach (var s in _streams) Decode(s, null);
     }
 
+    private bool Receive(Track s, Decoder decoder)
+    {
+        try { return decoder.TryReceive(_frame); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
+            return Receive(s, decoder);
+        }
+    }
+
     /// <summary>av_read_frame; an error ends the input, and the frames decoded so far are still shown.</summary>
     private bool ReadPacket(Packet pkt)
     {
@@ -230,7 +240,7 @@ internal sealed partial class Probe
         {
             Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
         }
-        while (decoder.TryReceive(_frame))
+        while (Receive(s, decoder))
         {
             s.Frames++;
             // the data of a view precedes that of the stream

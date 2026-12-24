@@ -361,5 +361,127 @@ MODULES['AacFixed'].setdefault('skip', []).extend(['sbr_sum64x5_c', 'sbr_qmf_dei
 MODULES['Sbc']['skip'] = ['sbc_analyze_simd', 'sbc_calc_scalefactors']
 patch('S302mEnc', {'    if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples': '    if (1) {\n        s->framing_index = c2cs_s302m_pack(o, frame->data[0], frame->nb_samples, nb_channels, avctx->bits_per_raw_sample, s->framing_index);\n    } else if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples',
     'static int s302m_encode2_frame(': 'int c2cs_s302m_pack(uint8_t *dst, const uint8_t *src, int samples, int channels, int bits, int framing);\nstatic int s302m_encode2_frame('})
-MODULES['Ra144']['skip'] = ['orthogonalize', 'get_match_score']
+MODULES['Ra144']['skip'] = ['orthogonalize', 'get_match_score', 'find_best_vect', 'adaptive_cb_search']
 MODULES['CelpBase'].setdefault('skip', []).append('ff_celp_lp_synthesis_filterf')
+
+# Delays above 120 make bl_intrp read in front of pitch[]: the fields before it, which are all floats. They are copied to a margin.
+patch('Evrc', {
+    '    float            pitch[ACB_SIZE + FILTER_ORDER + SUBFRAME_SIZE];': '    float            pitch_mem[32 + ACB_SIZE + FILTER_ORDER + SUBFRAME_SIZE];\n    float           *pitch;',
+    '    for (i = 0; i < ACB_SIZE; i++)': '    e->pitch = e->pitch_mem + 32;\n    for (i = 0; i < ACB_SIZE; i++)',
+    '    invl = 1.0 / ((float) length);\n    dpr = length;\n\n    /* first': """    e->pitch[-1] = e->avg_fcb_gain;
+    e->pitch[-2] = e->avg_acb_gain;
+    e->pitch[-3] = e->prev_pitch_delay;
+    e->pitch[-4] = e->pitch_delay;
+    memcpy(e->pitch - 32, e->postfilter_residual + ACB_SIZE + SUBFRAME_SIZE - 28, 28 * sizeof(float));
+    invl = 1.0 / ((float) length);
+    dpr = length;
+
+    /* first"""})
+MODULES['DolbyE'].setdefault('skip', []).extend(['parse_mantissas', 'transform', 'bit_allocate', 'calc_lowcomp', 'log_add'])
+MODULES['TwinVq'].setdefault('skip', []).extend(['eval_lpc_spectrum', 'eval_lpcenv', 'eval_lpcenv_or_interp', 'interpolate', 'twinvq_memset_float', 'dequant'])
+
+# ---- encoders ----
+for _n, _s in {'Mp2Enc': ['mpegaudiodata', 'mpegaudiodsp_data', 'mpegaudiotabs', 'mpegaudio', 'mpegaudioenc'], 'WavPackEnc': ['wavpackdata', 'wavpackenc'], 'VorbisEnc': ['vorbis_data', 'vorbis', 'vorbisenc']}.items():
+    MODULES[_n] = dict(src=c(*_s), hook='MiscAudioC')
+patch('VorbisEnc', {k: '' for k in ['                    assert(!(psize % book->ndimensions));\n', '                    assert(rc->type == 0 || rc->type == 2);\n', '                assert(l != csub);\n', '        assert(cb->lookup);\n', '        assert(cb->ndimensions >= 2);\n', '    assert(book->dimensions);\n']})
+patch('VorbisEnc', {'static const int a[] = {0, 1, 2, 2, 3, 3, 4, 4};\n        fc->partition_to_class[i] = a[i]': 'static const int classes[] = {0, 1, 2, 2, 3, 3, 4, 4};\n        fc->partition_to_class[i] = classes[i]',
+    'static const int a[] = {\n             93': 'static const int xlist[] = {\n             93', 'fc->list[i].x = a[i - 2]': 'fc->list[i].x = xlist[i - 2]'})
+patch('VorbisEnc', {'ff_bufqueue_add(avctx, ': 'ff_bufqueue_add(NULL, '})
+patch('Mp2Enc', {"""    union {
+        float scale_factor_inv_table[64];
+        struct {
+            int8_t scale_factor_shift[64];
+            unsigned short scale_factor_mult[64];
+        };
+    };
+""": """    float scale_factor_inv_table[64];
+    int8_t scale_factor_shift[64];
+    unsigned short scale_factor_mult[64];
+"""})
+patch('WavPackEnc', {'s->decorr_specs = decorr_filters[s->decorr_filter];': """switch (s->decorr_filter) {
+    case 0: s->decorr_specs = fast_specs; break;
+    case 1: s->decorr_specs = default_specs; break;
+    case 2: s->decorr_specs = high_specs; break;
+    default: s->decorr_specs = very_high_specs; break;
+    }"""})
+patch('VorbisEnc', {'vorbis_enc_codebook * book = &venc->codebooks[nbook];\n                    float *buf = coeffs + samples*j + rc->begin + p*psize;\n                    if (nbook == -1)\n                        continue;\n':
+    'if (nbook == -1)\n                        continue;\n                    vorbis_enc_codebook * book = &venc->codebooks[nbook];\n                    float *buf = coeffs + samples*j + rc->begin + p*psize;\n'})
+MODULES['OpusEnc'] = dict(src=c('opus/tab', 'opus/frame_duration_tab', 'opus/rc', 'opus/pvq', 'opus/celt', 'opus/enc_psy', 'opus/enc'), hook='MiscAudioC')
+patch('OpusEnc', {'void *tmp[FF_BUFQUEUE_SIZE];': 'OpusPsyStep *tmp[FF_BUFQUEUE_SIZE];', 'ff_bufqueue_add(avctx, ': 'ff_bufqueue_add(NULL, '})
+for m in ('WavPackEnc', 'VorbisEnc'):
+    MODULES[m].setdefault('incpatch', {})['libavcodec/put_bits.h'] = {'    int bit_left;': '    int bit_left, le;'}
+patch('WavPackEnc', {'    init_put_bits(&s->pb, ': '    s->pb.le = 1;\n    init_put_bits(&s->pb, '})
+patch('VorbisEnc', {'    init_put_bits(&pb, ': '    pb.le = 1;\n    init_put_bits(&pb, '})
+# The window product reads 8 floats after the samples (times zero).
+MODULES['OpusEnc']['incpatch'] = {'libavcodec/opus/celt.h': {'samples)[FFALIGN(CELT_MAX_FRAME_SIZE, 16)]': 'samples)[FFALIGN(CELT_MAX_FRAME_SIZE, 16) + 16]',
+    '#include "dsp.h"': '#include "libavcodec/opus/dsp.h"', '#include "rc.h"': '#include "libavcodec/opus/rc.h"'}}
+patch('OpusEnc', {'#include "pvq.h"': '#include "libavcodec/opus/celt.h"\n#include "pvq.h"'})
+
+# ---- the remaining decoders and containers ----
+for _n, _s in {'Apac': 'apac', 'DssSp': 'dss_sp', 'Ds2': 'ds2', 'DssMixed': 'dss_mixed', 'DvAudio': 'dvaudiodec', 'PcmBluray': 'pcm-bluray', 'PcmDvd': 'pcm-dvd', 'PcmDvda': 'pcm-dvda',
+               'PcmBlurayEnc': 'pcm-blurayenc', 'PcmDvdEnc': 'pcm-dvdenc'}.items():
+    MODULES[_n] = dict(src=c(_s), hook='MiscAudioC')
+for m in ('acedec', 'apac', 'codec2', 'dradec', 'lc3', 'sacddec', 'dss dss_metadata ds2crypto', 'ds2'):
+    n = 'Fmt_' + m.split()[0]
+    MODULES[n] = dict(src=f(*reversed(m.split())), base='FmtBase', cls=n)
+MODULES['Fmt_ds2']['base'] = 'Fmt_dss'
+_fpp = '    { "frames_per_packet", "Number of frames to read at a time.", offsetof(Codec2Context, frames_per_packet), AV_OPT_TYPE_INT, {.i64 = 1}, 1, INT_MAX, AV_OPT_FLAG_DECODING_PARAM},\n'
+patch('Fmt_codec2', {'static const AVOption codec2_options[] = {\n    FRAMES_PER_PACKET,\n': 'static const AVOption codec2_options[] = {\n' + _fpp,
+    '    CODEC2_AVOPTIONS("codec2 mode [mandatory]", Codec2Context, -1, -1, AV_OPT_FLAG_DECODING_PARAM),\n    FRAMES_PER_PACKET,\n':
+    '    { "mode", "codec2 mode [mandatory]", offsetof(Codec2Context, mode), AV_OPT_TYPE_INT, {.i64 = -1}, -1, CODEC2_MODE_MAX, .flags = AV_OPT_FLAG_DECODING_PARAM, .unit = "codec2_mode"},\n' +
+    ''.join('    { "%s", "%s", 0, AV_OPT_TYPE_CONST, {.i64 = %d}, .flags = AV_OPT_FLAG_DECODING_PARAM, .unit = "codec2_mode"},\n' % (n, n, i) for i, n in enumerate(('3200', '2400', '1600', '1400', '1300', '1200', '700', '700B', '700C'))) + _fpp})
+MODULES['Fmt_dss']['src'] = ['libavutil/aes.c', 'libavutil/sha.c', 'libavutil/sha512.c'] + MODULES['Fmt_dss']['src']
+MODULES['Fmt_ds2']['skip'] = ['ds2_open_dss']
+patch('Fmt_sacddec', {'    static const struct {\n        int offset;\n        const char *key;\n    } texts[]': '    static const struct c2cs_text {\n        int offset;\n        const char *key;\n    } texts[]'})
+MODULES['Fmt_sacddec'].update(base='SmallBase', skip=['put_iso8859'])
+MODULES['Ftr'] = dict(src=c('ftr'), base='AacFixed', hook='MiscAudioC')
+patch('PcmDvda', {'const PCMDVDAHeader *header = (const PCMDVDAHeader *)avpkt->data;': 'PCMDVDAHeader hd, *header = &hd;',
+    '    header_size = offsetof(PCMDVDAHeader, first_access_unit_pointer) +': '    hd.private_header_length = avpkt->data[2]; hd.quantization = avpkt->data[6]; hd.sampling_frequency = avpkt->data[7]; hd.channel_assignment = avpkt->data[9];\n    header_size = 3 +'})
+patch('DssMixed', {'av_opt_set(sub, "codec_whitelist", avctx->codec_whitelist, 0)': 'av_opt_set(sub, "codec_whitelist", NULL, 0)'})
+patch('Fmt_dss', {'memcpy(a->round_key[0].u8, key, KC * 4);': 'for (i = 0; i < KC * 4; i++) a->round_key[i >> 4].u8[i & 15] = key[i];',
+    'memcpy((unsigned char*)a->round_key + t, tk, KC * 4);': 'for (i = 0; i < KC * 4 && t + i < 240; i++) a->round_key[(t + i) >> 4].u8[(t + i) & 15] = tk[i >> 2][i & 3];'})
+patch('Fmt_lc3', {'check_frame_length(s, ': 'check_frame_length(NULL, '})
+patch('Fmt_dss', {'*s1_src = s1_dst + sizeof(*s0);': '*s1_src = (unsigned char*)s0[1].u8 + 3 - s;', '*s3_src = s3_dst + sizeof(*s0);': '*s3_src = (unsigned char*)s0[1].u8 + s + 1;'})
+
+# ---- hand-written inner loops of the encoders: EncoderHot.cs ----
+MODULES['OpusEnc']['skip'] = ['ppp_pvq_search_c', 'celt_exp_rotation_impl', 'celt_haar1', 'celt_stereo_ms_decouple', 'celt_stereo_is_decouple', 'celt_calc_theta', 'celt_renormalize_vector',
+    'celt_normalize_residual', 'celt_stereo_merge', 'celt_icwrsi']
+patch('OpusEnc', {'float *lowband_scratch,\n                                                     int fill, int quant)': 'float *lowband_scratch,\n                                                     int fill, int unused_quant)', 'static av_always_inline uint32_t quant_band_template(CeltPVQ': '#define quant 1\nstatic av_always_inline uint32_t quant_band_template(CeltPVQ'})
+MODULES['Mp2Enc']['skip'] = ['filter', 'compute_bit_allocation']
+patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
+            vmax = abs(*p);
+            for(k=1;k<12;k++) {
+                p += SBLIMIT;
+                v = abs(*p);
+                if (v > vmax)
+                    vmax = v;
+            }
+""": """            vmax = c2cs_peak(&sb_samples[0][0][0], i, j);
+""", 'static void compute_scale_factors(': 'int c2cs_peak(const int *samples, int i, int j);\nstatic void compute_scale_factors('})
+MODULES['VorbisEnc']['skip'] = ['put_vector']
+MODULES['WavPackEnc']['skip'] = ['wavpack_encode_sample', 'decorr_stereo_pass_id2']
+
+patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
+                        X[i] = (((int32_t)celt_rng(f)) >> 20);
+""": """                    f->seed = c2cs_noise(X, NULL, N, f->seed);
+""", """                    for (i = 0; i < N; i++) {
+                        /* About 48 dB below the "normal" folding level */
+                        X[i] = lowband[i] + (((celt_rng(f)) & 0x8000) ? 1.0f / 256 : -1.0f / 256);
+                    }
+""": """                    f->seed = c2cs_noise(X, lowband, N, f->seed);
+""", """            for (i = 0; i < N; i++)
+                lowband_scratch[i] = lowband[i];
+""": """            memcpy(lowband_scratch, lowband, N * sizeof(float));
+""", """            for (i = 0; i < N0; i++)
+                lowband_out[i] = n * X[i];
+""": """            c2cs_scale(lowband_out, X, N0, n);
+""", 'static av_always_inline uint32_t quant_band_template(CeltPVQ': '#define quant 1\nuint32_t c2cs_noise(float *x, const float *low, int n, uint32_t seed);\nvoid c2cs_scale(float *d, const float *x, int n, float g);\nstatic av_always_inline uint32_t quant_band_template(CeltPVQ',
+"""    for (i = 0; i < band_size; i++) {
+        err_x += (X[i] - X_orig[i])*(X[i] - X_orig[i]);
+        if (Y)
+            err_y += (Y[i] - Y_orig[i])*(Y[i] - Y_orig[i]);
+    }
+""": """    err_x = c2cs_distance(X, X_orig, band_size);
+    if (Y)
+        err_y = c2cs_distance(Y, Y_orig, band_size);
+""", 'static float pvq_band_cost(': 'float c2cs_distance(const float *a, const float *b, int n);\nstatic float pvq_band_cost('})

@@ -184,7 +184,15 @@ public abstract partial class CLib
     }
 
     public static AVFrame av_frame_alloc() => new();
-    public static void av_frame_free(ref AVFrame f) { if (f is not null) av_frame_unref(f); f = null!; }
+    /// <summary>Clones that were freed, for the queues of audio encoders.</summary>
+    [ThreadStatic] private static Stack<AVFrame>? t_clones;
+    public static void av_frame_free(ref AVFrame f)
+    {
+        if (f is null) return;
+        av_frame_unref(f);
+        if (f.IsClone && (t_clones ??= new()).Count < 64) { f.IsClone = false; t_clones.Push(f); }
+        f = null!;
+    }
     public static void av_frame_unref(AVFrame f)
     {
         if (f is null) return;
@@ -202,7 +210,13 @@ public abstract partial class CLib
         return 0;
     }
     public static int av_frame_replace(AVFrame d, AVFrame s) { av_frame_unref(d); return s.data[0].IsNull ? 0 : av_frame_ref(d, s); }
-    public static AVFrame av_frame_clone(AVFrame s) { var f = new AVFrame(); av_frame_ref(f, s); return f; }
+    public static AVFrame av_frame_clone(AVFrame s) 
+    {
+        var f = t_clones is { Count: > 0 } c ? c.Pop() : new AVFrame();
+        av_frame_ref(f, s);
+        f.IsClone = true;
+        return f;
+    }
     public static void av_frame_move_ref(AVFrame d, AVFrame s) { av_frame_ref(d, s); av_frame_unref(s); }
     public static int av_frame_is_writable(AVFrame f)
     {

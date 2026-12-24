@@ -19,6 +19,8 @@ public sealed class FilterGraph : IDisposable
     /// <summary>Options for scale filters that do not set them ("flags=bicubic").</summary>
     public string ScaleOptions { get; set; } = "flags=bicubic";
     public string ResampleOptions { get; set; } = "";
+    /// <summary>The stereo downmix matrix in the side data of the input, for the conversions of its layout.</summary>
+    public double[]? DownmixMatrix { get; set; }
     /// <summary>avfilter_graph_set_auto_convert.</summary>
     internal bool AutoConvert { get; set; } = true;
     public IReadOnlyList<BufferSink> Sinks => _outputs;

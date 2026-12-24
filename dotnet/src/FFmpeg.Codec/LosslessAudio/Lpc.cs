@@ -18,27 +18,34 @@ public sealed class Lpc
     private double[] _win = [];
     private int _len = -1;
     private readonly double[] _autoc = new double[Pad];
-    private readonly double[] _lpc = new double[MaxOrder * MaxOrder];
+    private readonly double[] _lpc = new double[MaxOrder * MaxOrder], _ref = new double[MaxOrder];
+    private Lls[]? _models;
 
     /// <summary>
-    /// ff_lpc_calc_coefs (Levinson only). coefs is [order-1][..] flattened with MaxOrder stride. Returns the chosen order
+    /// ff_lpc_calc_coefs. coefs is [order-1][..] flattened with MaxOrder stride. Returns the chosen order
     /// (max_order unless method is OrderEst, in which case only that order is quantised).
     /// </summary>
     public int CalcCoefs(ReadOnlySpan<int> samples, int minOrder, int maxOrder, int precision, Span<int> coefs, Span<int> shift,
-        int method, int minShift, int maxShift, int zeroShift)
+        int method, int minShift, int maxShift, int zeroShift, int type = TypeLevinson, int passes = 2)
     {
+        if (passes <= 0) passes = 2;
+        bool cholesky = type == TypeCholesky;
+        if (cholesky && passes == 1) goto Solve;
         if (_win.Length < samples.Length + Pad + 4) _win = new double[samples.Length + Pad + 4];
         else if (_len > samples.Length) _win.AsSpan(Pad + samples.Length).Clear();
         _len = samples.Length;
         ApplyWelchWindow(samples, _win.AsSpan(Pad, samples.Length));
         Autocorrelate(_win, samples.Length, maxOrder + 1, _autoc);
         ComputeCoefs(_autoc, maxOrder, _lpc);
+        for (int i = 0; i < maxOrder; i++) _ref[i] = Math.Abs(_lpc[i * MaxOrder + i]);
+    Solve:
+        if (cholesky) Cholesky(samples, maxOrder, passes);
 
         if (method == OrderEst)
         {
             int est = minOrder;
             for (int i = maxOrder - 1; i >= minOrder - 1; i--)
-                if (Math.Abs(_lpc[i * MaxOrder + i]) > 0.10) { est = i + 1; break; }
+                if (_ref[i] > 0.10) { est = i + 1; break; }
             Quantize(est - 1, coefs, shift);
             return est;
         }
@@ -47,6 +54,132 @@ public sealed class Lpc
 
         void Quantize(int i, Span<int> c, Span<int> s) =>
             s[i] = QuantizeCoefs(_lpc.AsSpan(i * MaxOrder, i + 1), precision, c.Slice(i * MaxOrder, i + 1), minShift, maxShift, zeroShift);
+    }
+
+    /// <summary>LLSModel of libavutil/lls.c. The normal equations are updated with fused multiply-adds like its FMA3 code.</summary>
+    private sealed class Lls
+    {
+        private const int Stride = 36;
+        private readonly double[] _cov = new double[Stride * Stride];
+        public readonly double[] Coeff = new double[MaxOrder * MaxOrder], Variance = new double[MaxOrder];
+
+        public void Clear() { _cov.AsSpan().Clear(); Coeff.AsSpan().Clear(); Variance.AsSpan().Clear(); }
+
+        public void Update(ReadOnlySpan<double> v, int count)
+        {
+            for (int i = 0; i <= count; i++)
+            {
+                var x = Vector256.Create(v[i]);
+                // whole vectors, the elements in front of the diagonal are not read
+                for (int j = i & ~3; j <= count; j += 4)
+                {
+                    var row = _cov.AsSpan(i * Stride + j, 4);
+                    Vector256.FusedMultiplyAdd(x, Vector256.Create(v.Slice(j, 4)), Vector256.Create<double>(row)).CopyTo(row);
+                }
+            }
+        }
+
+        /// <summary>evaluate_lls: SSE2 sums the even and the odd products on their own.</summary>
+        public double Evaluate(ReadOnlySpan<double> v, int count)
+        {
+            var c = Coeff.AsSpan((count - 1) * MaxOrder, count);
+            v = v[..count];
+            double a = 0;
+            if (count < 4)
+            {
+                for (int i = 0; i < c.Length; i++) a += c[i] * v[i];
+                return a;
+            }
+            a = c[0] * v[0];
+            double b = c[1] * v[1];
+            int k = 2;
+            for (; k + 1 < c.Length; k += 2)
+            {
+                a += c[k] * v[k];
+                b += c[k + 1] * v[k + 1];
+            }
+            if (k < c.Length) a += c[k] * v[k];
+            return a + b;
+        }
+
+        /// <summary>avpriv_solve_lls</summary>
+        public void Solve(double threshold, int count)
+        {
+            Span<double> cov = _cov, coeff = Coeff, y = _cov.AsSpan(1);
+            var factor = _cov.AsSpan(Stride);      // [i][j] with j up to i
+            var covar = _cov.AsSpan(Stride + 1);   // [i][j] with j from i
+            for (int i = 0; i < count; i++)
+                for (int j = i; j < count; j++)
+                {
+                    double sum = covar[i * Stride + j];
+                    for (int k = 0; k < i; k++) sum -= factor[i * Stride + k] * factor[j * Stride + k];
+                    if (i == j) factor[i * Stride + i] = Math.Sqrt(sum < threshold ? 1.0 : sum);
+                    else factor[j * Stride + i] = sum / factor[i * Stride + i];
+                }
+            for (int i = 0; i < count; i++)
+            {
+                double sum = y[i];
+                for (int k = 0; k < i; k++) sum -= factor[i * Stride + k] * coeff[k];
+                coeff[i] = sum / factor[i * Stride + i];
+            }
+            for (int j = count - 1; j >= 0; j--)
+            {
+                var row = coeff.Slice(j * MaxOrder, MaxOrder);
+                for (int i = j; i >= 0; i--)
+                {
+                    double sum = coeff[i];
+                    for (int k = i + 1; k <= j; k++) sum -= factor[k * Stride + i] * row[k];
+                    row[i] = sum / factor[i * Stride + i];
+                }
+                double variance = cov[0];
+                for (int i = 0; i <= j; i++)
+                {
+                    double sum = row[i] * covar[i * Stride + i] - 2 * y[i];
+                    for (int k = 0; k < i; k++) sum += 2 * row[k] * covar[k * Stride + i];
+                    variance += row[i] * sum;
+                }
+                Variance[j] = variance;
+            }
+        }
+    }
+
+    /// <summary>Least squares with a Cholesky decomposition, every pass weighted by the errors of the one before.</summary>
+    private void Cholesky(ReadOnlySpan<int> samples, int maxOrder, int passes)
+    {
+        var m = _models ??= [new(), new()];
+        Span<double> v = stackalloc double[36];
+        v.Clear();
+        double weight = 0;
+        int pass = passes > 1 ? 1 : 0;
+        if (pass > 0)
+            for (int j = 0; j < maxOrder; j++) m[0].Coeff[(maxOrder - 1) * MaxOrder + j] = -_lpc[(maxOrder - 1) * MaxOrder + j];
+        for (; pass < passes; pass++)
+        {
+            Lls cur = m[pass & 1], prev = m[~pass & 1];
+            cur.Clear();
+            weight = 0;
+            for (int i = maxOrder; i < samples.Length; i++)
+            {
+                var s = samples.Slice(i - maxOrder, maxOrder + 1);
+                for (int j = 0; j < s.Length; j++) v[j] = s[maxOrder - j];
+                if (pass != 0)
+                {
+                    double eval = (512 >> pass) + Math.Abs(prev.Evaluate(v[1..], maxOrder) - v[0]), inv = 1 / eval, rinv = Math.Sqrt(inv);
+                    for (int j = 0; j <= maxOrder; j++) v[j] *= rinv;
+                    weight += inv;
+                }
+                else weight++;
+                cur.Update(v, maxOrder);
+            }
+            cur.Solve(0.001, maxOrder);
+        }
+        var r = m[pass - 1 & 1];
+        for (int i = 0; i < maxOrder; i++)
+        {
+            for (int j = 0; j < maxOrder; j++) _lpc[i * MaxOrder + j] = -r.Coeff[i * MaxOrder + j];
+            _ref[i] = Math.Sqrt(r.Variance[i] / weight) * (samples.Length - maxOrder) / 4000;
+        }
+        for (int i = maxOrder - 1; i > 0; i--) _ref[i] = _ref[i - 1] - _ref[i];
     }
 
     /// <summary>ff_lpc_calc_ref_coefs: reflection coefficients of the Welch windowed samples.</summary>

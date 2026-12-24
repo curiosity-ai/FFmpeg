@@ -10,6 +10,7 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_4xm.ff_fourxm_demuxer);
         CDemuxer.Add(Fmt_aadec.ff_aa_demuxer);
         CDemuxer.Add(Fmt_aaxdec.ff_aax_demuxer);
+        CDemuxer.Add(Fmt_acedec.ff_ace_demuxer);
         CDemuxer.Add(Fmt_acm.ff_acm_demuxer);
         CDemuxer.Add(Fmt_act.ff_act_demuxer);
         CDemuxer.Add(Fmt_adp.ff_adp_demuxer);
@@ -26,6 +27,7 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_amr.ff_amrwb_demuxer);
         CMuxer.Add(Fmt_amr.ff_amr_muxer);
         CDemuxer.Add(Fmt_anm.ff_anm_demuxer);
+        CDemuxer.Add(Fmt_apac.ff_apac_demuxer);
         CDemuxer.Add(Fmt_apc.ff_apc_demuxer);
         CDemuxer.Add(Fmt_apm.ff_apm_demuxer);
         CMuxer.Add(Fmt_apm.ff_apm_muxer);
@@ -56,12 +58,18 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_cdg.ff_cdg_demuxer);
         CDemuxer.Add(Fmt_cdxl.ff_cdxl_demuxer);
         CDemuxer.Add(Fmt_cinedec.ff_cine_demuxer);
+        CDemuxer.Add(Fmt_codec2.ff_codec2_demuxer);
+        CMuxer.Add(Fmt_codec2.ff_codec2_muxer);
+        CDemuxer.Add(Fmt_codec2.ff_codec2raw_demuxer);
         CDemuxer.Add(Fmt_dcstr.ff_dcstr_demuxer);
         CDemuxer.Add(Fmt_dsf.ff_dsf_demuxer);
         CDemuxer.Add(Fmt_derf.ff_derf_demuxer);
         CDemuxer.Add(Fmt_dfa.ff_dfa_demuxer);
         CDemuxer.Add(Fmt_dhav.ff_dhav_demuxer);
+        CDemuxer.Add(Fmt_dradec.ff_dra_demuxer, true);
+        CDemuxer.Add(Fmt_ds2.ff_ds2_demuxer);
         CDemuxer.Add(Fmt_dsicin.ff_dsicin_demuxer);
+        CDemuxer.Add(Fmt_dss.ff_dss_demuxer);
         CDemuxer.Add(Fmt_dxa.ff_dxa_demuxer);
         CDemuxer.Add(Fmt_eacdata.ff_ea_cdata_demuxer);
         CDemuxer.Add(Fmt_electronicarts.ff_ea_demuxer);
@@ -97,6 +105,8 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_kvag.ff_kvag_demuxer);
         CMuxer.Add(Fmt_kvag.ff_kvag_muxer);
         CDemuxer.Add(Fmt_lafdec.ff_laf_demuxer);
+        CDemuxer.Add(Fmt_lc3.ff_lc3_demuxer);
+        CMuxer.Add(Fmt_lc3.ff_lc3_muxer);
         CDemuxer.Add(Fmt_luodatdec.ff_luodat_demuxer);
         CDemuxer.Add(Fmt_lvfdec.ff_lvf_demuxer);
         CDemuxer.Add(Fmt_mca.ff_mca_demuxer);
@@ -139,6 +149,7 @@ internal static partial class Registration
         CDemuxer.Add(Fmt_rsd.ff_rsd_demuxer);
         CDemuxer.Add(Fmt_rsodec.ff_rso_demuxer);
         CMuxer.Add(Fmt_rsoenc.ff_rso_muxer);
+        CDemuxer.Add(Fmt_sacddec.ff_sacd_demuxer);
         CDemuxer.Add(Fmt_sbcdec.ff_sbc_demuxer);
         CDemuxer.Add(Fmt_scd.ff_scd_demuxer);
         CDemuxer.Add(Fmt_sdns.ff_sdns_demuxer);
