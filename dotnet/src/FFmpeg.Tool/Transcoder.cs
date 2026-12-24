@@ -146,9 +146,13 @@ public static class Transcoder
                 var (file, spec) = SplitFileIndex(label);
                 if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid file index {file} in filtergraph description, label [{label}].");
                 var d = inputs[file].Demuxer;
-                var s = StreamSpecifier.Parse(spec);
+                var s = StreamSpecifier.Parse(spec, true);
+                string rest = s.Rest;
+                var view = i.Type == MediaType.Video ? ViewSpecifier.Parse(ref rest) : default;
                 ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d))
                     ?? throw FFmpegException.InvalidArgument($"Stream specifier '{spec}' in filtergraph description matches no streams.");
+                ist.AddFilter(i, view);
+                continue;
             }
             else
             {
@@ -190,7 +194,7 @@ public static class Transcoder
             if (subtitle && FirstSubtitle(file, inputs) is { } s) _ = new OutputStream(file, MediaType.Subtitle, s, null);
             return;
         }
-        foreach (var (label, ist) in maps)
+        foreach (var (label, ist, view) in maps)
         {
             if (label is not null)
             {
@@ -207,7 +211,7 @@ public static class Transcoder
                 Log.Warn(message);
                 continue;
             }
-            _ = new OutputStream(file, type, ist, null);
+            _ = new OutputStream(file, type, ist, null, view: view);
         }
     }
 
@@ -225,9 +229,9 @@ public static class Transcoder
     }
 
     /// <summary>opt_map: null when no -map option named a stream.</summary>
-    private static List<(string? Label, InputStream? Stream)>? ParseMaps(FileOptions o, List<InputFile> inputs)
+    private static List<(string? Label, InputStream? Stream, ViewSpecifier View)>? ParseMaps(FileOptions o, List<InputFile> inputs)
     {
-        var list = new List<(string? Label, InputStream? Stream)>();
+        var list = new List<(string? Label, InputStream? Stream, ViewSpecifier View)>();
         bool named = false;
         foreach (var m in o.All("map"))
         {
@@ -237,26 +241,28 @@ public static class Transcoder
             if (s.StartsWith('['))
             {
                 int end = s.IndexOf(']');
-                list.Add(end > 1 ? (s[1..end], null) : throw FFmpegException.InvalidArgument($"Invalid output link label: {s}."));
+                list.Add(end > 1 ? (s[1..end], null, default) : throw FFmpegException.InvalidArgument($"Invalid output link label: {s}."));
                 named = true;
                 continue;
             }
             var (file, rest) = SplitFileIndex(s);
             if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid input file index: {file}.");
             var spec = StreamSpecifier.Parse(rest, true);
-            if (spec.Rest is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {spec.Rest}");
+            string tail = spec.Rest;
+            var view = ViewSpecifier.Parse(ref tail);
+            if (tail is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {tail}");
             var d = inputs[file].Demuxer;
             var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d));
             if (negative)
             {
                 bool any = list.Count > 0;
                 list.RemoveAll(x => x.Stream is not null && matches.Contains(x.Stream));
-                if (!any && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
+                if (!any && tail != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
                 continue;
             }
             int count = list.Count;
-            foreach (var x in matches) if (!x.Disabled) list.Add((null, x));
-            if (list.Count == count && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches {(matches.Count > 0 ? "disabled" : "no")} streams. To ignore this, add a trailing '?' to the map.");
+            foreach (var x in matches) if (!x.Disabled) list.Add((null, x, view));
+            if (list.Count == count && tail != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches {(matches.Count > 0 ? "disabled" : "no")} streams. To ignore this, add a trailing '?' to the map.");
             named |= list.Count > count;
         }
         return named ? list : null;

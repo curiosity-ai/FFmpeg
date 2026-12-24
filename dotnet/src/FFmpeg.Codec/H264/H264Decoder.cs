@@ -8,6 +8,7 @@ namespace FFmpeg.Codec.H264;
 /// <summary>H264Context: parameter sets, DPB, reference marking and output order.</summary>
 internal sealed partial class H264Decoder : Decoder
 {
+    private readonly FramePool _framePool = new();
     public const int MaxPictureCount = 36, MaxDpbFrames = 16;
     public const int RecoveredIdr = 1, RecoveredSei = 2, RecoveredHeuristic = 4;
 
@@ -383,7 +384,6 @@ internal sealed partial class H264Decoder : Decoder
     /// <summary>ff_h264_field_end; false on an error that must not be ignored.</summary>
     private bool FieldEnd(bool inSetup)
     {
-        _ = inSetup;
         bool ok = true;
         if (!Droppable)
         {
@@ -394,6 +394,11 @@ internal sealed partial class H264Decoder : Decoder
         Poc.PrevFrameNumOffset = Poc.FrameNumOffset;
         Poc.PrevFrameNum = Poc.FrameNum;
         CurrentSlice = 0;
+        if (!inSetup && CurPic is { NeedsGrain: true } cur && (!FieldPic || !FirstField))
+        {
+            if (_deferred) _job.AddGrain(cur);
+            else cur.ApplyGrain();
+        }
         return ok;
     }
 
@@ -428,7 +433,8 @@ internal sealed partial class H264Decoder : Decoder
             else RepeatField(o, field);
             if (HasFrameThreads) _unpaired = dst;
         }
-        dst.Ref(o.F);
+        dst.Ref(o.NeedsGrain ? o.GrainFrame : o.F);
+        if (o.NeedsGrain) dst.CopyProps(o.F);
         if (Sei.StereoMode is { } mode) (dst.Metadata ??= [])["stereo_mode"] = mode;
         if (o.SeiRecoveryFrameCnt == 0) dst.Flags |= FrameFlags.Key;
         ApplyCropping(dst);
@@ -640,7 +646,7 @@ internal sealed partial class H264Decoder : Decoder
         if (prev is not null) pic.F.Ref(prev.F);
         else
         {
-            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight);
+            pic.F.AllocVideo(Par.PixelFormat, _frameWidth, _frameHeight, pool: _framePool);
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Flags |= PacketDiscardFlag;
@@ -652,6 +658,8 @@ internal sealed partial class H264Decoder : Decoder
             (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         }
+        pic.NeedsGrain = prev is null && !ExportFilmGrain && Sei.Common.Grain?.Supports(pic.F.PixelFormat) == true;
+        if (pic.NeedsGrain) pic.GrainFrame.AllocVideo(pic.F.PixelFormat, pic.F.Width, pic.F.Height, pool: _framePool);
         pic.Reference = Droppable ? 0 : PictureStructure;
         pic.FieldPicture = FieldPic;
         pic.FrameNum = Poc.FrameNum;
@@ -888,6 +896,16 @@ internal sealed partial class H264Decoder : Decoder
             Hdr.S12mTimecode.Attach(o, codes, Par.FrameRate, Sei.Common.PreferPacket);
             Sei.TimecodeCount = 0;
         }
+        if (Sei.Common.TakeGrain() is { } grain)
+        {
+            (cur.Grain, cur.GrainSeed) = (grain, cur.Poc + (_pocOffset << 5));
+            if (ExportFilmGrain)
+            {
+                var source = new GrainSource(sps.BitDepthLuma, sps.BitDepthChroma, sps.VideoSignalTypePresent ? sps.VideoFullRange + 1 : 0);
+                if (sps.ColourDescriptionPresent) source = source with { Primaries = sps.ColourPrimaries, Transfer = sps.Transfer, Matrix = sps.Matrix };
+                (o.SideData ??= []).Add(grain.ToSideData(cur.GrainSeed, o.Width, o.Height, source));
+            }
+        }
         return true;
     }
 
@@ -961,6 +979,22 @@ internal sealed partial class H264Decoder : Decoder
         }
     }
 
+    /// <summary>idr_pic_id of the last IDR picture; only the film grain depends on it.</summary>
+    private int _pocOffset;
+
+    /// <summary>picture_intra_only of get_last_needed_nal.</summary>
+    private bool IsIntraOnly()
+    {
+        for (int i = 0; i < _pkt.Count; i++)
+        {
+            if (_pkt.Nals[i].Type is not (NalType.Dpa or NalType.IdrSlice or NalType.Slice)) continue;
+            var gb = _pkt.Payload(_pkt.Nals[i]);
+            gb.UeLong();
+            if (gb.UeLong() is not (2 or 4 or 7 or 9)) return false;
+        }
+        return true;
+    }
+
     /// <summary>h264_field_start.</summary>
     private bool FieldStart(in H264Nal nal, bool firstSlice)
     {
@@ -974,6 +1008,8 @@ internal sealed partial class H264Decoder : Decoder
         PictureStructure = sl.PictureStructure;
         (Poc.FrameNum, Poc.PocLsb, Poc.DeltaPocBottom, Poc.DeltaPoc0, Poc.DeltaPoc1) =
             (sl.FrameNum, sl.PocLsb, sl.DeltaPocBottom, sl.DeltaPoc0, sl.DeltaPoc1);
+        if (nal.Type == NalType.IdrSlice) _pocOffset = sl.IdrPicId;
+        else if (IsIntraOnly()) _pocOffset = 0;
         int maxFrameNum = 1 << sps.Log2MaxFrameNum;
 
         if (Poc.FrameNum != Poc.PrevFrameNum)

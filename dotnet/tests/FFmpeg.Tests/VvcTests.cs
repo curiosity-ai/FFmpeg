@@ -69,6 +69,26 @@ public class VvcTests
     }
 
     [Theory]
+    [InlineData("curr-ltrp-alias")]
+    [InlineData("mv-clip-wrap")]
+    [InlineData("vvc-16bit-lmcs")]
+    [InlineData("wpp-single-slice-pic")]
+    public void ConfigurationRecord(string name)
+    {
+        string f = Reference.Fate($"vvc/{name}.vvc");
+        foreach (string format in (string[])["matroska", "flv", "mp4 -strict -2", "mp4 -strict -2 -tag:v vvi1"]) Reference.AssertSame(f, $"-t 1 -c copy -f {format}");
+    }
+
+    /// <summary>These have no timestamps, which only MP4 accepts.</summary>
+    [Theory]
+    [InlineData("AUD_A_3")]
+    [InlineData("OPI_B_3")]
+    [InlineData("SUBPIC_A_3")]
+    [InlineData("VPS_A_3")]
+    [InlineData("HRD_A_3")]
+    public void ConfigurationRecordMp4(string name) => Reference.AssertSame(Reference.Fate($"vvc-conformance/{name}.bit"), "-t 1 -c copy -strict -2 -f mp4");
+
+    [Theory]
     [InlineData("HRD_A_3")]
     [InlineData("RAP_A_1")]
     public void LengthPrefixed(string name)

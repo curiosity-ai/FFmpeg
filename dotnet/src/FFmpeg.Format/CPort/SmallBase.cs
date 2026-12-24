@@ -23,11 +23,6 @@ public partial class SmallBase
         avio_seek(pb, pos + (pos & 1), 0);
     }
 
-    public static void ff_spdif_bswap_buf16(PU16 dst, PU16 src, int n)
-    {
-        for (int i = 0; i < n; i++) dst[i] = System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(src[i]);
-    }
-
     public static PU8 av_base64_encode(PS8 dst, int size, PU8 src, int n)
     {
         var b = src.Bytes(n);
@@ -382,5 +377,4 @@ public partial class Fmt_sbgdec
         size++;
         return r;
     }
-    private static int __builtin_sub_overflow(long a, long b, ref long r) { r = unchecked(a - b); return ((a ^ b) & (a ^ r)) < 0 ? 1 : 0; }
 }

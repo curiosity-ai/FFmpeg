@@ -143,7 +143,8 @@ internal sealed class Vc1Decoder : Decoder
     private readonly bool _image, _advanced;
     private readonly List<Slice> _slices = [];
     private byte[] _buf = [];
-    private long _pts, _duration, _dts;
+    private long _pts, _duration, _dts, _position;
+    private int _size;
     private PtsCorrection _ptsCorrection = new();
 
     public Vc1Decoder(CodecParameters par, CodecOptions options) : base(par, options)
@@ -155,6 +156,7 @@ internal sealed class Vc1Decoder : Decoder
         a.Framerate = par.FrameRate;
         if (options.BitExact) a.Flags |= 1 << 23;
         var s = new MpvCtx(a, SetProps) { EvenMbHeight = true, CodecId = a.CodecId };
+        s.Er.Options = options;
         _v = new VC1Context { S = s, Pq = 0xff, OutputWidth = a.Width, OutputHeight = a.Height };
         _image = par.CodecId is CodecId.Wmv3image or CodecId.Vc1image;
         _advanced = par.CodecId is CodecId.Vc1 or CodecId.Vc1image;
@@ -220,7 +222,7 @@ internal sealed class Vc1Decoder : Decoder
     {
         f.SampleAspectRatio = _avctx.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (f.Pts, f.Duration) = (_pts, _duration);
+        (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
     }
 
     private void Emit(Frame src, long dts)
@@ -268,7 +270,7 @@ internal sealed class Vc1Decoder : Decoder
     {
         var (v, a) = (_v, _avctx);
         var s = v.S;
-        (_pts, _duration, _dts) = (packet.Pts, packet.Duration, packet.Dts);
+        (_pts, _duration, _dts, _position, _size) = (packet.Pts, packet.Duration, packet.Dts, packet.Position, packet.Size);
         ReadOnlySpan<byte> buf = packet.Data;
         v.SecondField = 0;
         if (buf.Length >= 4 && Rb32(buf[^4..]) == 0x10A) buf = buf[..^4];
@@ -388,7 +390,8 @@ internal sealed class Vc1Decoder : Decoder
 
         DecodeSlices(slicesOfFirstField);
         cur.F.Frame.PictureType = (PictureType)cur.F.PictType;
-        if (s.Er.ErrorOccurred != 0 && s.PictType == AV_PICTURE_TYPE_B) throw FFmpegException.InvalidData("damaged B frame");
+        if (s.Er.ErrorOccurred && s.PictType == AV_PICTURE_TYPE_B) throw FFmpegException.InvalidData("damaged B frame");
+        if (v.FieldMode == 0 && !_image) s.Er.FrameEnd();
 
         if (_image) OutputSprites();
         else if (s.PictType == AV_PICTURE_TYPE_B || s.LowDelay != 0) Emit(cur.F.Frame, _dts);
@@ -408,6 +411,7 @@ internal sealed class Vc1Decoder : Decoder
             s.Uvlinesize <<= 1;
         }
         int mbHeight = s.MbHeight >> v.FieldMode, headerRet = 0;
+        bool complete = false;
         try
         {
             for (int i = 0; i <= count; i++)
@@ -425,15 +429,19 @@ internal sealed class Vc1Decoder : Decoder
                     v.PicHeaderFlag = 0;
                     if (v.FieldMode != 0 && i == n1 + 2)
                     {
-                        if ((headerRet = Vc1ParseFrameHeaderAdv(v, v.Gb)) < 0) continue;
+                        headerRet = Vc1ParseFrameHeaderAdv(v, v.Gb);
                     }
                     else if (GetBits1(v.Gb) != 0)
                     {
                         v.PicHeaderFlag = 1;
-                        if ((headerRet = Vc1ParseFrameHeaderAdv(v, v.Gb)) < 0) continue;
+                        headerRet = Vc1ParseFrameHeaderAdv(v, v.Gb);
                     }
                 }
-                if (headerRet < 0) continue;
+                if (headerRet < 0)
+                {
+                    if (Explode) throw FFmpegException.InvalidData("Slice header damaged");
+                    continue;
+                }
                 s.StartMbY = i == 0 ? 0 : Math.Max(0, (_slices[i - 1].MbY & 0xffff) % mbHeight);
                 if (v.FieldMode == 0 || v.SecondField != 0) s.EndMbY = i == count ? mbHeight : Math.Min(mbHeight, (_slices[i].MbY & 0xffff) % mbHeight);
                 else
@@ -449,6 +457,7 @@ internal sealed class Vc1Decoder : Decoder
                 v.Gb.Init(new(_buf, sl.Start), sl.Bits);
                 if (sl.MbY >> 16 != 0) SkipBits(v.Gb, 9);
             }
+            complete = true;
         }
         finally
         {
@@ -458,7 +467,7 @@ internal sealed class Vc1Decoder : Decoder
                 for (int i = 0; i < 3; i++) s.CurPic.Linesize[i] >>= 1;
                 s.Linesize >>= 1;
                 s.Uvlinesize >>= 1;
-                if (s.PictType is not (AV_PICTURE_TYPE_BI or AV_PICTURE_TYPE_B))
+                if (complete && s.PictType is not (AV_PICTURE_TYPE_BI or AV_PICTURE_TYPE_B))
                     for (int i = 0; i < 2; i++) (v.MvFNext[i], v.MvF[i]) = (v.MvF[i], v.MvFNext[i]);
             }
         }

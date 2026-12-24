@@ -7,7 +7,7 @@ namespace FFmpeg.Tests;
 /// <summary>Decodes damaged copies of a file: only FFmpegException may escape and decoding must end.</summary>
 internal static class AudioFuzz
 {
-    public static void Run(string input, int variants = 12)
+    public static void Run(string input, int variants = 12, string? codec = null)
     {
         var original = File.ReadAllBytes(input);
         if (original.Length > 200_000) original = original[..200_000];
@@ -20,9 +20,9 @@ internal static class AudioFuzz
                 var d = (byte[])original.Clone();
                 if (v % 4 == 3) d = d[..rnd.Next(1, d.Length)];
                 int errors = v % 4 == 3 ? 0 : d.Length / (v % 4 == 0 ? 5000 : v % 4 == 1 ? 300 : 40);
-                for (int i = 0; i < errors; i++) d[rnd.Next(v % 2 == 0 ? 0 : 1000, d.Length)] = (byte)rnd.Next(256);
+                for (int i = 0; i < errors; i++) d[rnd.Next(v % 2 == 0 ? 0 : Math.Min(1000, d.Length / 4), d.Length)] = (byte)rnd.Next(256);
                 File.WriteAllBytes(tmp, d);
-                DecodeAll(tmp);
+                DecodeAll(tmp, codec);
             }
         }
         finally { File.Delete(tmp); }
@@ -69,7 +69,7 @@ internal static class AudioFuzz
         return frames;
     }
 
-    public static int DecodeAll(string path)
+    public static int DecodeAll(string path, string? codec = null)
     {
         int frames = 0;
         try
@@ -77,7 +77,7 @@ internal static class AudioFuzz
             using var demuxer = FormatRegistry.Open(path);
             var st = demuxer.Streams.Find(static s => s.Par.CodecType == MediaType.Audio);
             if (st is null) return 0;
-            using var decoder = CodecRegistry.CreateDecoder(st.Par);
+            using var decoder = codec is null ? CodecRegistry.CreateDecoder(st.Par) : CodecRegistry.FindDecoder(codec)!.Create(st.Par, []);
             decoder.PacketTimeBase = st.TimeBase;
             using var pkt = new Packet();
             using var frame = new Frame();

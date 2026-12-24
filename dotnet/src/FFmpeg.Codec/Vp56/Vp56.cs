@@ -692,7 +692,7 @@ internal static partial class Vp56
                     if (ret < 0)
                     {
                         damaged = true;
-                        if (s.HaveUndamagedFrame == 0)
+                        if (s.HaveUndamagedFrame == 0 || s.NoConcealment)
                         {
                             s.DiscardFrame = 1;
                             return ErrInvalidData;

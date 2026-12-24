@@ -91,6 +91,52 @@ public class ProVideoTests
         Reference.AssertSame(file, "-c copy -f matroska");
     }
 
+    /// <summary>Damaged headers: the same units are rejected as in C.</summary>
+    [Theory]
+    [InlineData("av1/switch_frame.ivf")]
+    [InlineData("av1/non_uniform_tiling.ivf")]
+    [InlineData("av1/frames_refs_short_signaling.ivf")]
+    [InlineData("av1-test-vectors/av1-1-b8-22-svc-L2T2.ivf")]
+    public void Av1Damaged(string sample)
+    {
+        string name = Path.GetFileNameWithoutExtension(sample);
+        byte[] good = File.ReadAllBytes(Reference.Media($"dmg-{name}.obu", $"-i {Reference.Fate(sample)} -c copy -frames:v 30"));
+        var units = new List<(int Start, int Size)>();
+        for (int p = 0; p < good.Length;)
+        {
+            p += (good[p] & 4) != 0 ? 2 : 1;
+            int size = 0;
+            for (int shift = 0; ; shift += 7)
+            {
+                size |= (good[p] & 127) << shift;
+                if (good[p++] < 128) break;
+            }
+            if (p > good.Length / 4 && size > 0) units.Add((p, size));
+            p += size;
+        }
+        string file = Path.Combine(Path.GetTempPath(), $"av1-{Guid.NewGuid():N}.obu");
+        try
+        {
+            for (int seed = 0; seed < 6; seed++)
+            {
+                var r = new Random(seed);
+                var bad = (byte[])good.Clone();
+                for (int i = 0; i <= seed % 3; i++)
+                {
+                    var (start, size) = units[r.Next(units.Count)];
+                    bad[start + r.Next(Math.Min(size, 20))] ^= (byte)(1 << r.Next(8));
+                }
+                File.WriteAllBytes(file, bad);
+                Reference.AssertSame(file, "-c copy -f obu");
+                Reference.AssertSame(file, "-c copy -bsf:v av1_metadata=td=remove -f framecrc");
+            }
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     private sealed class ApvWriter(Random r, int format, int depth)
     {
         private readonly int _components = format switch { 0 => 1, 4 => 4, _ => 3 };

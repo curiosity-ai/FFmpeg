@@ -27,6 +27,48 @@ public class BitstreamFilterTests
         finally { File.Delete(output); }
     });
 
+    /// <summary>Command lines of FATE for filters of caption and subtitle packets, and an AHX file made of MPEG audio frames.</summary>
+    [Fact]
+    public void Subtitles()
+    {
+        string mcc = Path.GetFullPath(Path.Combine(DotnetDir, "..", "tests", "ref", "fate", "sub-mcc-remux")), ahx = Path.Combine(Path.GetTempPath(), $"bsf-{Guid.NewGuid():N}.adx");
+        byte[] header = [0x80, 0, 0, 0x20, 16, 0, 0, 1, 0, 0, 0x56, 0x22, .. new byte[18], .. "(c)CRI"u8];
+        File.WriteAllBytes(ahx, [.. header, .. File.ReadAllBytes(Media("bsf-ahx.mp2", "-f lavfi -i sine=r=22050:d=2 -c:a mp2 -b:a 64k"))]);
+        string mccOut = "-override_time_code_rate ntsc -creation_time 1970-01-02T00:00:00 -f mcc";
+        string pgs = Fate("sub/pgs_sub.sup");
+        try
+        {
+            foreach (string l in new[]
+            {
+                $"-f mcc -i {mcc} -map 0:s -c copy -bsf eia608_to_smpte436m=cdp_frame_rate=60000/1001:initial_cdp_sequence_cntr=65535:line_number=11 {mccOut}",
+                $"-f mcc -i {mcc} -map 0:s -c copy -bsf eia608_to_smpte436m -f framecrc",
+                $"-eia608_extract 0 -f mcc -i {mcc} -map 0:d -c copy -bsf smpte436m_to_eia608 {mccOut}",
+                $"-eia608_extract 0 -f mcc -i {mcc} -map 0:d -c copy -bsf smpte436m_to_eia608 -f framecrc",
+                $"-i {pgs} -copyts -c:s copy -bsf pgs_frame_merge -f framecrc",
+                $"-i {pgs} -copyts -c:s copy -bsf pgs_frame_merge,setts=duration=if(gt(DURATION\\,0)\\,DURATION\\,if(eq(PTS\\,NOPTS)\\,0\\,if(eq(NEXT_PTS\\,NOPTS)\\,0\\,NEXT_PTS-PTS))):pts=PTS -f matroska",
+                $"-i {ahx} -c copy -f framecrc",
+                $"-i {ahx} -c copy -bsf ahx_to_mp2 -f framecrc",
+                $"-i {ahx} -c copy -bsf ahx_to_mp2 -f mp2",
+            })
+            {
+                string output = ahx + ".out";
+                string[] args = ["-bitexact", .. l.Split(' '), "-bitexact", "-y", output];
+                try
+                {
+                    Reference.FFmpeg(args);
+                    byte[] expected = File.ReadAllBytes(output);
+                    File.Delete(output);
+                    Assert.True(Tool.Program.Main(["-v", "error", .. args]) == 0, l);
+                    byte[] actual = File.ReadAllBytes(output);
+                    Assert.True(expected.Length > 0, "no output: " + l);
+                    Assert.True(expected.AsSpan().SequenceEqual(actual), $"{l}: {expected.Length} bytes, port {actual.Length}, first difference at {expected.AsSpan().CommonPrefixLength(actual)}");
+                }
+                finally { File.Delete(output); }
+            }
+        }
+        finally { File.Delete(ahx); }
+    }
+
     [Fact]
     public void Filters() => Same("""
         apv/profile_400-10.apv|v|apv_metadata|apv

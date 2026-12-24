@@ -4,7 +4,6 @@
 # or muxed output (libavformat decodes the first frames), it runs the reference without the same decoders and expects identical output.
 check ac4/*.ts * AC-4 parser not ported: sample rate, channels and duration are missing
 check dra/*.ts * DRA parser not ported: sample rate, channels and duration are missing
-check hevc/alpha.mp4 decode HEVC alpha layer (multilayer decoding) not ported
 check real/ra_cook.rm * cook parser not ported: packet durations are missing
 check real/rv30.rm * cook parser not ported: packet durations of the audio are missing
 check real/spygames-2MB.rmvb * cook parser not ported: packet durations of the audio are missing

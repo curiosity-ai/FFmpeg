@@ -47,13 +47,16 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     /// <summary>Packets that wait for the header, with their estimated dts; the last one may be null (end of stream).</summary>
     public readonly Queue<(Packet? P, long Dts)> Pending = new();
     public BitstreamFilterChain? Filters { get; private set; }
+    private readonly ViewSpecifier _view;
 
     private string? For(string name) => File.Options.ForStream(name, File.Descriptions, St);
 
     /// <summary>ost_add.</summary>
-    public OutputStream(OutputFile file, MediaType type, InputStream? input, FilterOutput? graph, byte[]? attachment = null)
+    public OutputStream(OutputFile file, MediaType type, InputStream? input, FilterOutput? graph, byte[]? attachment = null, ViewSpecifier view = default)
     {
-        (File, Type, Input) = (file, type, input);
+        (File, Type, Input, _view) = (file, type, input, view);
+        if (view.Type != ViewSpecifierType.None && type != MediaType.Video)
+            throw FFmpegException.InvalidArgument($"View specifier given for mapping a {type.ToString().ToLowerInvariant()} input stream");
         St = new MediaStream(file.Streams.Count) { TimeBase = new(0, 1) };
         St.Par.CodecType = type;
         if (type == MediaType.Video && input is not null) St.Disposition = input.St.Disposition & Disposition.AttachedPic;
@@ -204,7 +207,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         graph.EncoderTimeBase = For("enc_time_base") ?? "";
         graph.AutoScale = For("autoscale") is not { } a || a != "0";
         if (Type == MediaType.Video) SetUpVideo(graph, enc); else SetUpAudio(graph, enc);
-        if (Input is not null) Input.AddFilter(_runner.Inputs[0]);
+        if (Input is not null) Input.AddFilter(_runner.Inputs[0], _view);
     }
 
     private void SetUpVideo(FilterOutput g, EncoderInfo enc)

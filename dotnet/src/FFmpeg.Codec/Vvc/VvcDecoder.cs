@@ -1,6 +1,7 @@
 // Port of the frame level of libavcodec/vvc/dec.c, thread.c and refs.c (LGPL-2.1-or-later).
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.MpegVideo;
+using FFmpeg.Codec.H264;
 using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.Vvc.Vvc;
@@ -17,6 +18,9 @@ internal sealed partial class VvcFrame
 {
     /// <summary>Storage that is kept from picture to picture.</summary>
     public MvField[] DmvrBuffer = [];
+    /// <summary>The picture that is output if <see cref="Grain"/> is set.</summary>
+    public readonly Frame GrainFrame = new();
+    public FilmGrain? Grain;
     public RefPicListTab[] RplBuffer = [], RplTabBuffer = [];
 }
 
@@ -30,6 +34,8 @@ internal static partial class Vvc
         if ((frame.Flags & ~VVC_FRAME_FLAG_CORRUPT) == 0) frame.Flags = 0;
         if (frame.Flags != 0) return;
         frame.Frame.Frame.Unref();
+        frame.GrainFrame.Unref();
+        frame.Grain = null;
         frame.InUse = 0;
         frame.CollocatedRef = null!;
     }
@@ -56,6 +62,7 @@ internal static partial class Vvc
 /// <summary>VVC (H.266), single layer.</summary>
 internal sealed class VvcDecoder : Decoder
 {
+    private readonly FramePool _framePool = new();
     private readonly VvcCbs _cbs = new();
     private readonly VvcPacket _pkt;
     private readonly VvcCtx _s;
@@ -114,6 +121,7 @@ internal sealed class VvcDecoder : Decoder
         {
             DropDelayed();
             VvcFlushDpb(_fc);
+            _sei.Hash.Dispose();
             _pkt.Dispose();
         }
         base.Dispose(disposing);
@@ -158,7 +166,7 @@ internal sealed class VvcDecoder : Decoder
             {
                 if ((min.Flags & VVC_FRAME_FLAG_CORRUPT) != 0) min.Frame.Frame.Flags |= FrameFlags.Corrupt;
                 var o = NewFrame();
-                o.Ref(min.Frame.Frame);
+                o.Ref(min.Grain is null ? min.Frame.Frame : min.GrainFrame);
                 VvcUnrefFrame(_fc, min, VVC_FRAME_FLAG_OUTPUT | (min.Flags & VVC_FRAME_FLAG_BUMPING));
                 return o;
             }
@@ -266,7 +274,7 @@ internal sealed class VvcDecoder : Decoder
         {
             if (frame.InUse != 0) continue;
             var v = frame.Frame.Frame;
-            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height);
+            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height, pool: _framePool);
             _sei.Common.AttachLcevc(v);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
@@ -388,6 +396,7 @@ internal sealed class VvcDecoder : Decoder
         DecodeRecoveryFlag(s);
         int clvss = s.NoOutputBeforeRecoveryFlag != 0 && (IsIdr || s.VclUnitType is VVC_CRA_NUT or VVC_GDR_NUT) ? 1 : 0;
         Err(DecodePs(_ps, s, sc, clvss));
+        _sei.NewFrame();
         Err(DecodeFramePs(_fc.Ps, _ps, sc, _pocTid0, clvss, s));
         Err(DecodeRecoveryPoc(s, _fc.Ps));
         if (IsIdr) VvcClearRefs(_fc);
@@ -412,6 +421,7 @@ internal sealed class VvcDecoder : Decoder
         {
             SetNewRef();
             _sei.Common.Attach(_fc.Ref.Frame.Frame);
+            if (_sei.Common.TakeGrain() is { } grain) StartGrain(_fc.Ref, grain);
             if (!IsIdr) VvcBumpFrame(s, _fc);
             _output = OutputFrame(sc.Sh.R.ShNoOutputOfPriorPicsFlag != 0, false);
             Err(VvcFrameRpl(s, _fc, sc));
@@ -422,6 +432,32 @@ internal sealed class VvcDecoder : Decoder
             _fc.Ref = null!;
             throw;
         }
+    }
+
+    /// <summary>
+    /// check_film_grain and the film grain part of ff_h2645_sei_to_frame. As C looks at the message after the latter has
+    /// cleared it, only persistent film grain is applied.
+    /// </summary>
+    private void StartGrain(VvcFrame r, FilmGrain grain)
+    {
+        var (vui, f, depth) = (_fc.Ps.Sps.R.Vui, r.Frame.Frame, _fc.Ps.Sps.BitDepth);
+        var source = new GrainSource(depth, depth, vui.VuiFullRangeFlag + 1, vui.VuiColourPrimaries, vui.VuiTransferCharacteristics, vui.VuiMatrixCoeffs);
+        if (ExportFilmGrain) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
+        else if (grain.Persistent && grain.Supports(f.PixelFormat) && grain.Matches(f, source))
+        {
+            r.Grain = grain;
+            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: _framePool);
+            r.GrainFrame.CopyProps(f);
+        }
+    }
+
+    /// <summary>frame_end: film grain and the check of the picture hash.</summary>
+    private void EndFrame()
+    {
+        var (r, pps) = (_fc.Ref, _fc.Ps.Pps);
+        r.Grain?.Apply(r.GrainFrame, r.Frame.Frame, r.Poc);
+        if ((Detect & ErrorDetection.CrcCheck) != 0 && _sei.Hash.Present && !_sei.Hash.Verify(r.Frame.Frame, pps.Width, pps.Height) && Explode)
+            throw FFmpegException.InvalidData("the picture hash does not match");
     }
 
     // ------------------------------------------------------------------ slices
@@ -534,6 +570,7 @@ internal sealed class VvcDecoder : Decoder
             DecodeUnits(packet);
             if (_fc.Ref is null) return;
             RunFrame();
+            EndFrame();
             _delayed.Enqueue(_output);
             _output = null;
             if (_delayed.Count >= _delay && _delayed.Dequeue() is { } o) Emit(o);
@@ -665,6 +702,17 @@ internal sealed class VvcDecoder : Decoder
     private void RunRow(VvcLocal lc, int stage, int row, int width, int height)
     {
         if ((uint)row >= (uint)height) return;
+        if (stage == 3)
+        {
+            // whole rows of samples, which the hardware can prefetch
+            int log2 = _fc.Ps.Sps.CtbLog2SizeY;
+            for (int rx = 0, end; rx < width; rx = end + 1)
+            {
+                for (end = rx; end < width && _ctuSlice[row * width + end] is { } sc && sc.Sh.R.ShLmcsUsedFlag != 0; end++) lc.Sc = sc;
+                if (end > rx) VvcLmcsFilter(lc, rx << log2, row << log2, end - rx << log2);
+            }
+            return;
+        }
         for (int rx = 0; rx < width; rx++) RunStage(lc, stage, row * width + rx, rx, row);
     }
 
@@ -682,7 +730,6 @@ internal sealed class VvcDecoder : Decoder
                 break;
             case 1: Err(VvcPredictInter(lc, rs)); break;
             case 2: Err(VvcReconstruct(lc, rs, rx, ry)); break;
-            case 3: VvcLmcsFilter(lc, x0, y0); break;
             case 4:
                 if (!deblock) break;
                 VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);

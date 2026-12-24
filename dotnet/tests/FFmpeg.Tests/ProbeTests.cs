@@ -67,6 +67,14 @@ public class ProbeTests
         -show_streams -show_frames -side_data_prefer_packet mastering_display_metadata,content_light_level fate:mkv/hdr10tags-both.mkv
         """);
 
+    /// <summary>View IDs, 3D reference displays and the exported options of a multiview decoder.</summary>
+    [Fact]
+    public void Multiview() => Run("""
+        -show_streams -show_frames -select_streams v:0 -read_intervals %+#3 fate:hevc/multiview.mov
+        -show_streams -show_frames -read_intervals %+#3 fate:hevc/mv_nuh_layer_id.bit
+        -show_streams -show_frames -read_intervals %+#3 fate:hevc/alpha.mp4
+        """);
+
     [Fact]
     public void Options() => Run("""
         -pretty -show_streams -show_format -show_packets TS

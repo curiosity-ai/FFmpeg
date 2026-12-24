@@ -19,9 +19,11 @@ public sealed class PutBitContext : ICStruct<PutBitContext>
 {
     public ulong bit_buf;
     public int bit_left;
+    /// <summary>Set before init_put_bits by modules that define BITSTREAM_WRITER_LE.</summary>
+    public int le;
     public PU8 buf, buf_ptr, buf_end;
-    public void CopyFrom(PutBitContext o) => (bit_buf, bit_left, buf, buf_ptr, buf_end) = (o.bit_buf, o.bit_left, o.buf, o.buf_ptr, o.buf_end);
-    public void Clear() { bit_buf = 0; bit_left = 0; buf = buf_ptr = buf_end = default; }
+    public void CopyFrom(PutBitContext o) => (bit_buf, bit_left, le, buf, buf_ptr, buf_end) = (o.bit_buf, o.bit_left, o.le, o.buf, o.buf_ptr, o.buf_end);
+    public void Clear() { bit_buf = 0; bit_left = le = 0; buf = buf_ptr = buf_end = default; }
 }
 
 public sealed class GetByteContext : ICStruct<GetByteContext>
@@ -230,8 +232,15 @@ public abstract partial class CLib
     public static int put_bytes_output(PutBitContext s) => s.buf_ptr.O - s.buf.O;
     public static int put_bytes_count(PutBitContext s, int up) => s.buf_ptr.O - s.buf.O + ((64 - s.bit_left + (up != 0 ? 7 : 0)) >> 3);
     public static PU8 put_bits_ptr(PutBitContext s) => s.buf_ptr;
+    public static void put_bits_assume_flushed(PutBitContext pb) { }
     public static void flush_put_bits(PutBitContext s)
     {
+        if (s.le != 0)
+        {
+            for (; s.bit_left < 64; s.bit_left += 8, s.bit_buf >>= 8) s.buf_ptr.Put((byte)s.bit_buf);
+            (s.bit_left, s.bit_buf) = (64, 0);
+            return;
+        }
         if (s.bit_left < 64) s.bit_buf <<= s.bit_left;
         while (s.bit_left < 64) { s.buf_ptr.Put((byte)(s.bit_buf >> 56)); s.bit_buf <<= 8; s.bit_left += 8; }
         (s.bit_left, s.bit_buf) = (64, 0);
@@ -239,12 +248,21 @@ public abstract partial class CLib
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void put_bits(PutBitContext s, int n, uint value)
     {
+        if (s.le != 0) { put_bits_le(s, n, value); return; }
         if (n < s.bit_left) { s.bit_buf = s.bit_buf << n | value; s.bit_left -= n; return; }
         ulong b = s.bit_left == 64 ? 0 : s.bit_buf << s.bit_left;
         b |= (ulong)value >> (n - s.bit_left);
         if (s.buf_end.O - s.buf_ptr.O >= 8) { AV_WB64(s.buf_ptr, b); s.buf_ptr.O += 8; }
         s.bit_left += 64 - n;
         s.bit_buf = value;
+    }
+    private static void put_bits_le(PutBitContext s, int n, uint value)
+    {
+        s.bit_buf |= (ulong)value << (64 - s.bit_left);
+        if (n < s.bit_left) { s.bit_left -= n; return; }
+        if (s.buf_end.O - s.buf_ptr.O >= 8) { AV_WL64(s.buf_ptr, s.bit_buf); s.buf_ptr.O += 8; }
+        s.bit_buf = (ulong)value >> s.bit_left;
+        s.bit_left += 64 - n;
     }
     public static void put_sbits(PutBitContext s, int n, int v) => put_bits(s, n, (uint)v & (uint)((1UL << n) - 1));
     public static void put_bits32(PutBitContext s, uint v) => put_bits(s, 32, v);

@@ -9,7 +9,7 @@ public sealed class CDecoder : Decoder
     private readonly AVCodecContext _c = new();
     private readonly AVFrame _f = new();
     private readonly AVPacket _pkt = new();
-    private readonly bool _intra, _delay, _audio;
+    private readonly bool _intra, _delay, _audio, _ownTrim;
     private readonly int _initialType;
     private long _lastPts = long.MinValue, _lastDts = long.MinValue, _badPts, _badDts;
     private int _drainErrors;
@@ -37,10 +37,12 @@ public sealed class CDecoder : Decoder
         if (o.BitExact) c.flags |= 1 << 23;
         c.pkt_timebase = PacketTimeBase;
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
+        if (_audio && o.TryGetValue("request_sample_fmt", out var rf)) c.request_sample_fmt = (int)SampleFormats.FromName(rf);
         AVOption.Apply(codec.p.options, c.priv_data, o);
         _intra = CodecDescriptors.TryGet(par.CodecId) is { } d && (d.Props & CodecProps.IntraOnly) != 0;
         _initialType = _intra && !_audio ? 1 : 0;
         _delay = (codec.p.capabilities & (1 << 5)) != 0;
+        _ownTrim = _audio && _delay && (codec.caps_internal & 4) != 0;
         if (!_audio && (c.width != 0 || c.height != 0) && CLib.av_image_check_size2((uint)c.width, (uint)c.height, c.max_pixels, -1, 0, null) < 0) (c.width, c.height, c.coded_width, c.coded_height) = (0, 0, 0, 0);
         if (codec.init is not null) Check(Guard(codec, static (f, c) => f.init(c)), "init");
         _open = true;
@@ -67,7 +69,7 @@ public sealed class CDecoder : Decoder
         if (_audio)
         {
             (Par.SampleFormat, Par.SampleRate, Par.FrameSize, Par.BlockAlign) = ((SampleFormat)c.sample_fmt, c.sample_rate, c.frame_size, c.block_align);
-            if (c.ch_layout.nb_channels != Par.ChannelLayout.Channels || c.ch_layout.order == 1 && c.ch_layout.u.mask != Par.ChannelLayout.Mask) Par.ChannelLayout = c.ch_layout.Layout;
+            if (c.ch_layout.nb_channels != Par.ChannelLayout.Channels || Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || c.ch_layout.order == 1) Par.ChannelLayout = c.ch_layout.Layout;
             return;
         }
         (Par.PixelFormat, Par.Width, Par.Height, Par.SampleAspectRatio, Par.FieldOrder) = ((PixelFormat)c.pix_fmt, c.width, c.height, c.sample_aspect_ratio, (FieldOrder)c.field_order);
@@ -93,6 +95,7 @@ public sealed class CDecoder : Decoder
         var last = _c.@internal.last_pkt_props;
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
+        if (_ownTrim) _c.@internal.Trim = pkt.GetSideData(PacketSideDataType.SkipSamples)?.AsSpan().ToArray();
         while (p.size > 0)
         {
             bool got = Run(out int consumed);
@@ -133,6 +136,8 @@ public sealed class CDecoder : Decoder
         if ((_c.FF.caps_internal & 4) == 0) _f.pkt_dts = _pkt.dts; // FF_CODEC_CAP_SETS_PKT_DTS
         if (consumed < 0) got = 0;
         if (got == 0 || (_f.flags & 4) != 0 && !_audio) { CLib.av_frame_unref(_f); return got != 0; }
+        // The leading skip is already attached to this frame.
+        if (_f.Trim is not null && consumed < _pkt.size && _c.@internal.Trim is { Length: >= 10 } t) { t = (byte[])t.Clone(); t.AsSpan(0, 4).Clear(); _c.@internal.Trim = t; }
         Emit();
         return true;
     }
@@ -150,7 +155,9 @@ public sealed class CDecoder : Decoder
         var f = NewFrame();
         if (_audio)
         {
-            (f.SampleFormat, f.SampleCount, f.SampleRate, f.ChannelLayout) = ((SampleFormat)a.format, a.nb_samples, a.sample_rate, a.ch_layout.nb_channels == Par.ChannelLayout.Channels ? Par.ChannelLayout : a.ch_layout.Layout);
+            (f.SampleFormat, f.SampleCount, f.SampleRate, f.ChannelLayout) = ((SampleFormat)a.format, a.nb_samples, a.sample_rate, Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || a.ch_layout.nb_channels != Par.ChannelLayout.Channels ? a.ch_layout.Layout : Par.ChannelLayout);
+            if (a.Side is not null) (f.SideData ??= new(2)).AddRange(a.Side);
+            if (a.Downmix is not null) (f.SideData ??= new(2)).Add(a.Downmix.ToSideData());
             int planes = f.SampleFormat.IsPlanar ? a.ch_layout.nb_channels : 1;
             for (int i = 0; i < planes; i++) f.SetPlane(i, new() { Buffer = a.Buffers[i]!.AddRef(), Offset = a.data[i].O, Stride = a.linesize[0] });
         }
@@ -170,8 +177,15 @@ public sealed class CDecoder : Decoder
         (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
         f.BestEffortTimestamp = GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
+        var (trim, discard) = (a.Trim, (a.flags & 4) != 0);
         CLib.av_frame_unref(a);
         c.frame_num++;
+        if (_ownTrim)
+        {
+            PacketTrim = (trim, discard);
+            if (c.@internal.skip_samples != 0) SkipNextSamples(c.@internal.skip_samples);
+            c.@internal.skip_samples = 0;
+        }
         Output(f);
     }
 
@@ -198,6 +212,8 @@ public sealed class CDecoder : Decoder
     {
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = true; Receive(); return; }
         if (!_delay) return;
+        _c.@internal.draining = 1;
+        _c.@internal.Trim = null;
         while (true)
         {
             CLib.av_packet_unref(_pkt);
@@ -210,6 +226,7 @@ public sealed class CDecoder : Decoder
     protected override void ResetState()
     {
         (_lastPts, _lastDts, _badPts, _badDts) = (long.MinValue, long.MinValue, 0, 0);
+        (_c.@internal.draining, _c.@internal.skip_samples) = (0, 0);
         _c.FF.flush?.Invoke(_c);
     }
 
@@ -237,7 +254,7 @@ public sealed class CEncoder : Encoder
     private readonly AVPacket _pkt = new();
     private readonly bool _delay, _audio;
     private bool _open;
-    private int _discard;
+    private int _padding;
     private long _next = FFConst.NoPts;
     private const int FFCodecCapEofFlush = 1 << 10;
 
@@ -247,7 +264,7 @@ public sealed class CEncoder : Encoder
         Par.CodecId = (CodecId)codec.p.id;
         (c.FF, c.codec, c.codec_id, c.codec_type, _audio) = (codec, codec.p, codec.p.id, codec.p.type, codec.p.type == 1);
         (c.codec_tag, c.width, c.height, c.coded_width, c.coded_height, c.pix_fmt, c.sample_aspect_ratio) = (par.CodecTag, par.Width, par.Height, par.Width, par.Height, (int)par.PixelFormat, par.SampleAspectRatio);
-        (c.sample_rate, c.sample_fmt, c.frame_size, c.block_align) = (par.SampleRate, (int)par.SampleFormat, par.FrameSize, 0);
+        (c.sample_rate, c.sample_fmt, c.frame_size, c.block_align, c.bits_per_raw_sample) = (par.SampleRate, (int)par.SampleFormat, par.FrameSize, 0, par.BitsPerRawSample);
         (c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location, c.field_order) = ((int)par.ColorRange, par.ColorPrimaries, par.ColorTransfer, par.ColorSpace, par.ChromaLocation, (int)par.FieldOrder);
         c.ch_layout.Set(par.ChannelLayout);
         c.time_base = tb;
@@ -289,6 +306,7 @@ public sealed class CEncoder : Encoder
             case "keyint_min": c.keyint_min = int.Parse(v); break;
             case "trellis": c.trellis = int.Parse(v); break;
             case "compression_level": c.compression_level = int.Parse(v); break;
+            case "audio_service_type": c.audio_service_type = int.TryParse(v, out int st) ? st : Math.Max(0, Array.IndexOf(["ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka"], v)); break;
             case "bf": c.max_b_frames = int.Parse(v); break;
             case "strict": c.strict_std_compliance = v switch { "experimental" => -2, "unofficial" => -1, "normal" => 0, _ => int.TryParse(v, out int s) ? s : 0 }; break;
         }
@@ -308,28 +326,29 @@ public sealed class CEncoder : Encoder
             (a.Buffers[i], a.data[i]) = (p.Buffer!.AddRef(), new(p.Buffer.Array, p.Offset));
             if (i < 8) a.linesize[i] = p.Stride;
         }
-        _discard = 0;
+        _padding = 0;
         if (_audio && _c.frame_size > 0 && a.nb_samples < _c.frame_size && (_c.codec.capabilities & (1 << 6)) == 0)
         {
-            _discard = _c.frame_size - a.nb_samples;
-            Pad(a);
+            int unit = _c.@internal.pad_samples > 0 ? _c.@internal.pad_samples : _c.frame_size;
+            _padding = (a.nb_samples + unit - 1) / unit * unit - a.nb_samples;
+            if (_padding > 0) Pad(a, a.nb_samples + _padding);
         }
         Run(a);
         CLib.av_frame_unref(a);
     }
 
     /// <summary>pad_last_frame</summary>
-    private void Pad(AVFrame a)
+    private static void Pad(AVFrame a, int total)
     {
         int n = a.nb_samples, planes = ((SampleFormat)a.format).IsPlanar ? a.ch_layout.nb_channels : 1, bytes = ((SampleFormat)a.format).BytesPerSample * (planes > 1 ? 1 : ((SampleFormat)a.format).IsPlanar ? 1 : a.ch_layout.nb_channels);
         for (int i = 0; i < planes; i++)
         {
-            var d = PU8.Alloc(_c.frame_size * bytes);
+            var d = PU8.Alloc(total * bytes);
             CLib.memcpy(d, a.data[i], n * bytes);
-            if (a.format is 0 or 5) CLib.memset(d + n * bytes, 0x80, (_c.frame_size - n) * bytes);
+            if (a.format is 0 or 5) CLib.memset(d + n * bytes, 0x80, (total - n) * bytes);
             a.data[i] = d;
         }
-        a.nb_samples = _c.frame_size;
+        a.nb_samples = total;
     }
 
     private bool Run(AVFrame? a)
@@ -343,26 +362,43 @@ public sealed class CEncoder : Encoder
         if (got == 0) return false;
         if (!_delay || a is not null && (_c.FF.caps_internal & FFCodecCapEofFlush) != 0)
         {
-            (p.pts, p.duration) = (a!.pts, a.duration);
-            if (_audio && p.duration == 0) p.duration = MathUtil.RescaleQ(a.nb_samples, new(1, _c.sample_rate), TimeBase);
-            p.dts = p.pts;
-            if (p.pts != FFConst.NoPts) _next = p.pts + (_audio ? MathUtil.RescaleQ(a.nb_samples, new(1, _c.sample_rate), TimeBase) : p.duration);
-            if (_discard > 0) // encode_set_packet_props
-            {
-                if (a.duration == 0) p.duration = MathUtil.RescaleQ(a.nb_samples - _discard, new(1, _c.sample_rate), TimeBase);
-                CLib.AV_WL32(CLib.av_packet_new_side_data(p, PacketSideDataType.SkipSamples, 10) + 4, (uint)_discard);
-            }
+            SetProps(p, a!);
+            if (p.pts != FFConst.NoPts) _next = p.pts + (_audio ? Samples(a!.nb_samples) : p.duration);
         }
         else if (CodecDescriptors.TryGet(Par.CodecId) is { } d && (d.Props & CodecProps.Reorder) == 0) p.dts = p.pts;
         if (a is null && _audio && p.pts == FFConst.NoPts) p.pts = p.dts = _next; // C leaves this to the muxing layer
         var o = NewPacket();
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
         (o.Pts, o.Dts, o.Duration, o.Flags, o.SideData) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags, p.Side);
-        if (CodecDescriptors.TryGet(Par.CodecId) is { } e2 && (e2.Props & CodecProps.IntraOnly) != 0 || _audio) o.Flags |= PacketFlags.Key;
+        if (CodecDescriptors.TryGet(Par.CodecId) is { } e2 && (e2.Props & CodecProps.IntraOnly) != 0) o.Flags |= PacketFlags.Key;
         _c.frame_num++;
         Output(o);
         return true;
     }
+
+    /// <summary>encode_set_packet_props</summary>
+    private void SetProps(AVPacket p, AVFrame a)
+    {
+        (p.pts, p.duration) = (a.pts, a.duration);
+        if (_audio)
+        {
+            if (p.pts != FFConst.NoPts) p.pts -= Samples(_c.initial_padding);
+            if (p.duration == 0) p.duration = Samples(a.nb_samples - _padding);
+            if (_padding > 0)
+            {
+                p.duration = Math.Min(p.duration + Samples(_c.initial_padding), Samples(a.nb_samples));
+                int discard = Math.Max(0, _padding - _c.initial_padding);
+                if (discard > 0)
+                {
+                    var sd = new byte[10];
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(sd.AsSpan(4), discard);
+                    (p.Side ??= []).Add(new((int)PacketSideDataType.SkipSamples, sd));
+                }
+            }
+        }
+        p.dts = p.pts;
+    }
+    private long Samples(int n) => MathUtil.RescaleQ(n, new(1, _c.sample_rate), TimeBase);
 
     protected override void Drain() { if (_delay) while (Run(null)) { } }
 
@@ -379,7 +415,8 @@ public sealed class CEncoder : Encoder
         var c = create();
         CodecRegistry.Add(new EncoderInfo(c.p.name, (CodecId)c.p.id, (p, tb, o) => new CEncoder(create(), p, tb, o),
             c.pix_fmts.IsNull ? null : [.. List(c.pix_fmts, -1).Select(static x => (PixelFormat)x)], c.sample_fmts.IsNull ? null : [.. List(c.sample_fmts, -1).Select(static x => (SampleFormat)x)],
-            c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)]));
+            c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
+            { FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0 });
     }
 
     private static List<int> List(PS32 p, int end)
