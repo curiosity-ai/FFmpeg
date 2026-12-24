@@ -488,421 +488,149 @@ internal static partial class Vc1Dec
         }
     }
 
-    internal static void Vc1PHIntfrLoopFilter(VC1Context v, HPtr<byte> dest, HPtr<int> ttblk, uint flags, byte fieldtx, int blockNum)
+    /// <summary>vc1_p_h_intfr_loop_filter for a macroblock of an interlaced frame: the lines of each field are filtered on their own.</summary>
+    private static void Vc1PHIntfrLoopFilter(VC1Context v, int dx, int dy, bool rightEdge)
     {
         MpvCtx s = v.S;
-        int pq = v.Pq;
-        int tt = 0;
-        int linesize = blockNum > 3 ? s.Uvlinesize : s.Linesize;
-        HPtr<byte> dst = default;
-
-        if (blockNum > 3)
-            dst = dest;
-        else
-            dst = dest + ((blockNum & 2) * 4 * s.Linesize + (blockNum & 1) * 8);
-
-        tt = ttblk[0] >> blockNum * 4 & 15;
-        if (blockNum < 4)
+        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq, tt = v.Ttblk[pos];
+        bool fieldtx = v.FieldtxPlane[s.MbY * s.MbStride + pos] != 0;
+        for (int p = 0; p < 3; p++)
         {
-            if (fieldtx != 0)
+            int n0 = p == 2 ? 4 : p, n1 = p == 2 ? 5 : p + 2;
+            HPtr<byte> d0 = BlockOf(s, n0, dx, dy, out int linesize), d1 = BlockOf(s, n1, dx, dy, out _);
+            bool in0 = (tt >> 4 * n0 & 15) is TT_4X4 or TT_4X8, in1 = (tt >> 4 * n1 & 15) is TT_4X4 or TT_4X8, outer = !rightEdge || p == 0;
+            if (fieldtx && p < 2)
             {
-                if (blockNum < 2)
-                {
-                    if (tt == TT_4X4 || tt == TT_4X8)
-                        v.Vc1dsp.Vc1HLoopFilter8(dst + 4, 2 * linesize, pq);
-                    if ((flags & (uint)RIGHT_EDGE) == 0 || blockNum == 0)
-                        v.Vc1dsp.Vc1HLoopFilter8(dst + 8, 2 * linesize, pq);
-                }
-                else
-                {
-                    if (tt == TT_4X4 || tt == TT_4X8)
-                        v.Vc1dsp.Vc1HLoopFilter8(dst + (-(7 * linesize) + 4), 2 * linesize, pq);
-                    if ((flags & (uint)RIGHT_EDGE) == 0 || blockNum == 2)
-                        v.Vc1dsp.Vc1HLoopFilter8(dst + (-(7 * linesize) + 8), 2 * linesize, pq);
-                }
+                d1 -= 7 * linesize;
+                linesize *= 2;
+                if (in0) v.Vc1dsp.Vc1HLoopFilter8(d0 + 4, linesize, pq);
+                if (in1) v.Vc1dsp.Vc1HLoopFilter8(d1 + 4, linesize, pq);
+                if (outer) Vc1Dsp.Vc1HLoopFilter8x2(d0 + 8, d1 + 8, linesize, pq);
+                continue;
             }
-            else
-            {
-                if (tt == TT_4X4 || tt == TT_4X8)
-                {
-                    v.Vc1dsp.Vc1HLoopFilter4(dst + 4, 2 * linesize, pq);
-                    v.Vc1dsp.Vc1HLoopFilter4(dst + (linesize + 4), 2 * linesize, pq);
-                }
-                if ((flags & (uint)RIGHT_EDGE) == 0 || (blockNum & 5) == 0)
-                {
-                    v.Vc1dsp.Vc1HLoopFilter4(dst + 8, 2 * linesize, pq);
-                    v.Vc1dsp.Vc1HLoopFilter4(dst + (linesize + 8), 2 * linesize, pq);
-                }
-            }
-        }
-        else
-        {
-            if (tt == TT_4X4 || tt == TT_4X8)
-            {
-                v.Vc1dsp.Vc1HLoopFilter4(dst + 4, 2 * linesize, pq);
-                v.Vc1dsp.Vc1HLoopFilter4(dst + (linesize + 4), 2 * linesize, pq);
-            }
-            if ((flags & (uint)RIGHT_EDGE) == 0)
-            {
-                v.Vc1dsp.Vc1HLoopFilter4(dst + 8, 2 * linesize, pq);
-                v.Vc1dsp.Vc1HLoopFilter4(dst + (linesize + 8), 2 * linesize, pq);
-            }
+            if (in0 && in1) Vc1Dsp.Vc1HLoopFilterFields8x2(d0 + 4, d1 + 4, linesize, pq);
+            else if (in0 | in1) Vc1Dsp.Vc1HLoopFilterFields8((in0 ? d0 : d1) + 4, linesize, pq);
+            if (outer) Vc1Dsp.Vc1HLoopFilterFields8x2(d0 + 8, d1 + 8, linesize, pq);
         }
     }
 
-    internal static void Vc1PVIntfrLoopFilter(VC1Context v, HPtr<byte> dest, HPtr<int> ttblk, uint flags, byte fieldtx, int blockNum)
+    /// <summary>vc1_p_v_intfr_loop_filter for a macroblock.</summary>
+    private static void Vc1PVIntfrLoopFilter(VC1Context v, int dx, int dy, bool topEdge, bool bottomEdge)
     {
         MpvCtx s = v.S;
-        int pq = v.Pq;
-        int tt = 0;
-        int linesize = blockNum > 3 ? s.Uvlinesize : s.Linesize;
-        HPtr<byte> dst = default;
-
-        if (blockNum > 3)
-            dst = dest;
-        else
-            dst = dest + ((blockNum & 2) * 4 * s.Linesize + (blockNum & 1) * 8);
-
-        tt = ttblk[0] >> blockNum * 4 & 15;
-        if (blockNum < 4)
+        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq, tt = v.Ttblk[pos];
+        bool fieldtx = v.FieldtxPlane[s.MbY * s.MbStride + pos] != 0;
+        for (int p = 0; p < 3; p++)
         {
-            if (fieldtx != 0)
+            int n0 = 2 * p, n1 = 2 * p + 1;
+            HPtr<byte> d0 = BlockOf(s, n0, dx, dy, out int linesize), d1 = BlockOf(s, n1, dx, dy, out _);
+            bool in0 = (tt >> 4 * n0 & 15) is TT_4X4 or TT_8X4, in1 = (tt >> 4 * n1 & 15) is TT_4X4 or TT_8X4;
+            if (fieldtx && p < 2)
             {
-                if (blockNum < 2)
-                {
-                    if (tt == TT_4X4 || tt == TT_8X4)
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 8 * linesize, 2 * linesize, pq);
-                    if ((flags & (uint)BOTTOM_EDGE) == 0)
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 16 * linesize, 2 * linesize, pq);
-                }
-                else
-                {
-                    if (tt == TT_4X4 || tt == TT_8X4)
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + linesize, 2 * linesize, pq);
-                    if ((flags & (uint)BOTTOM_EDGE) == 0)
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 9 * linesize, 2 * linesize, pq);
-                }
+                int inner = p == 0 ? 8 * linesize : linesize;
+                if (in0) v.Vc1dsp.Vc1VLoopFilter8(d0 + inner, 2 * linesize, pq);
+                if (in1) v.Vc1dsp.Vc1VLoopFilter8(d1 + inner, 2 * linesize, pq);
+                if (!bottomEdge) Vc1Dsp.Vc1VLoopFilter8x2(d0 + (inner + 8 * linesize), d1 + (inner + 8 * linesize), 2 * linesize, pq);
+                continue;
             }
-            else
+            if (bottomEdge && p > 0) continue;
+            for (int k = 4; k < 6 && !(topEdge && p != 1); k++)
             {
-                if (blockNum < 2)
-                {
-                    if ((flags & (uint)TOP_EDGE) == 0 && (tt == TT_4X4 || tt == TT_8X4))
-                    {
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 4 * linesize, 2 * linesize, pq);
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 5 * linesize, 2 * linesize, pq);
-                    }
-                    v.Vc1dsp.Vc1VLoopFilter8(dst + 8 * linesize, 2 * linesize, pq);
-                    v.Vc1dsp.Vc1VLoopFilter8(dst + 9 * linesize, 2 * linesize, pq);
-                }
-                else if ((flags & (uint)BOTTOM_EDGE) == 0)
-                {
-                    if (tt == TT_4X4 || tt == TT_8X4)
-                    {
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 4 * linesize, 2 * linesize, pq);
-                        v.Vc1dsp.Vc1VLoopFilter8(dst + 5 * linesize, 2 * linesize, pq);
-                    }
-                    v.Vc1dsp.Vc1VLoopFilter8(dst + 8 * linesize, 2 * linesize, pq);
-                    v.Vc1dsp.Vc1VLoopFilter8(dst + 9 * linesize, 2 * linesize, pq);
-                }
+                if (in0) v.Vc1dsp.Vc1VLoopFilter8(d0 + k * linesize, 2 * linesize, pq);
+                if (in1) v.Vc1dsp.Vc1VLoopFilter8(d1 + k * linesize, 2 * linesize, pq);
             }
-        }
-        else
-        {
-            if ((flags & (uint)BOTTOM_EDGE) == 0)
-            {
-                if ((flags & (uint)TOP_EDGE) == 0 && (tt == TT_4X4 || tt == TT_8X4))
-                {
-                    v.Vc1dsp.Vc1VLoopFilter8(dst + 4 * linesize, 2 * linesize, pq);
-                    v.Vc1dsp.Vc1VLoopFilter8(dst + 5 * linesize, 2 * linesize, pq);
-                }
-                v.Vc1dsp.Vc1VLoopFilter8(dst + 8 * linesize, 2 * linesize, pq);
-                v.Vc1dsp.Vc1VLoopFilter8(dst + 9 * linesize, 2 * linesize, pq);
-            }
+            Vc1Dsp.Vc1VLoopFilter8x2(d0 + 8 * linesize, d1 + 8 * linesize, 2 * linesize, pq);
+            Vc1Dsp.Vc1VLoopFilter8x2(d0 + 9 * linesize, d1 + 9 * linesize, 2 * linesize, pq);
         }
     }
 
+    /// <summary>
+    /// Within a MB, the vertical loop filter always runs before the horizontal. To accomplish that, we run the V loop filter on all
+    /// applicable horizontal borders of the MB above the last overlap filtered MB. Then, we wait for the loop filter iteration on the next
+    /// row and next column to do H loop filter on all applicable vertical borders of this MB. Therefore, the loop filter trails by two
+    /// rows and one column relative to the overlap filter and two rows and two columns relative to the decoding loop.
+    /// </summary>
     internal static void Vc1PIntfrLoopFilter(VC1Context v)
     {
         MpvCtx s = v.S;
-        int blockCount = false ? 4 : 6;
-        int mbPos = s.MbX + s.MbY * s.MbStride;
-        HPtr<byte> dest = default;
-        HPtr<int> ttblk = default;
-        uint flags = 0;
-        byte fieldtx = 0;
-        int i = 0;
-        // Within a MB, the vertical loop filter always runs before the horizontal. To accomplish that, we run the V loop filter on all
-        // applicable horizontal borders of the MB above the last overlap filtered MB. Then, we wait for the loop filter iteration on the next
-        // row and next column to do H loop filter on all applicable vertical borders of this MB. Therefore, the loop filter trails by two
-        // rows and one column relative to the overlap filter and two rows and two columns relative to the decoding loop.
-        if (s.MbX != 0)
+        int x = s.MbX, row = s.MbY - s.StartMbY;
+        bool last = x == s.MbWidth - 1, end = s.MbY == s.EndMbY - 1;
+        for (int dy = 1; dy >= (end ? 0 : 1); dy--)
         {
-            if (s.MbY >= s.StartMbY + 1)
-            {
-                dest = s.Dest[0] + (-(16 * s.Linesize) - 16);
-                ttblk = v.Ttblk + (s.MbX - s.MbStride - 1);
-                flags = (uint)(s.MbY == s.StartMbY + 1 ? TOP_EDGE : 0);
-                fieldtx = v.FieldtxPlane[mbPos - s.MbStride - 1];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PVIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + (-(8 * s.Uvlinesize) - 8) : dest), ttblk, flags, fieldtx, i);
-            }
+            if (row < dy) continue;
+            if (x != 0) Vc1PVIntfrLoopFilter(v, 1, dy, row == dy, dy == 0);
+            if (last) Vc1PVIntfrLoopFilter(v, 0, dy, row == dy, dy == 0);
         }
-        if (s.MbX == s.MbWidth - 1)
+        for (int dy = 2; dy >= (end ? 0 : 2); dy--)
         {
-            if (s.MbY >= s.StartMbY + 1)
-            {
-                dest = s.Dest[0] + -(16 * s.Linesize);
-                ttblk = v.Ttblk + (s.MbX - s.MbStride);
-                flags = (uint)(s.MbY == s.StartMbY + 1 ? TOP_EDGE : 0);
-                fieldtx = v.FieldtxPlane[mbPos - s.MbStride];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PVIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + -(8 * s.Uvlinesize) : dest), ttblk, flags, fieldtx, i);
-            }
-        }
-        if (s.MbY == s.EndMbY - 1)
-        {
-            if (s.MbX != 0)
-            {
-                dest = s.Dest[0] - 16;
-                ttblk = v.Ttblk + (s.MbX - 1);
-                flags = (uint)(s.MbY == s.StartMbY ? TOP_EDGE | BOTTOM_EDGE : BOTTOM_EDGE);
-                fieldtx = v.FieldtxPlane[mbPos - 1];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PVIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] - 8 : dest), ttblk, flags, fieldtx, i);
-            }
-            if (s.MbX == s.MbWidth - 1)
-            {
-                dest = s.Dest[0];
-                ttblk = v.Ttblk + s.MbX;
-                flags = (uint)(s.MbY == s.StartMbY ? TOP_EDGE | BOTTOM_EDGE : BOTTOM_EDGE);
-                fieldtx = v.FieldtxPlane[mbPos];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PVIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] : dest), ttblk, flags, fieldtx, i);
-            }
-        }
-
-        if (s.MbY >= s.StartMbY + 2)
-        {
-            if (s.MbX >= 2)
-            {
-                dest = s.Dest[0] + (-(32 * s.Linesize) - 32);
-                ttblk = v.Ttblk + (s.MbX - 2 * s.MbStride - 2);
-                flags = (uint)(s.MbX == 2 ? LEFT_EDGE : 0);
-                fieldtx = v.FieldtxPlane[mbPos - 2 * s.MbStride - 2];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + (-(16 * s.Uvlinesize) - 16) : dest), ttblk, flags, fieldtx, i);
-            }
-            if (s.MbX == s.MbWidth - 1)
-            {
-                if (s.MbX >= 1)
-                {
-                    dest = s.Dest[0] + (-(32 * s.Linesize) - 16);
-                    ttblk = v.Ttblk + (s.MbX - 2 * s.MbStride - 1);
-                    flags = (uint)(s.MbX == 1 ? LEFT_EDGE : 0);
-                    fieldtx = v.FieldtxPlane[mbPos - 2 * s.MbStride - 1];
-                    for (i = 0; i < blockCount; i++)
-                        Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + (-(16 * s.Uvlinesize) - 8) : dest), ttblk, flags, fieldtx, i);
-                }
-                dest = s.Dest[0] + -(32 * s.Linesize);
-                ttblk = v.Ttblk + (s.MbX - 2 * s.MbStride);
-                flags = (uint)(s.MbX != 0 ? RIGHT_EDGE : LEFT_EDGE | RIGHT_EDGE);
-                fieldtx = v.FieldtxPlane[mbPos - 2 * s.MbStride];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + -(16 * s.Uvlinesize) : dest), ttblk, flags, fieldtx, i);
-            }
-        }
-        if (s.MbY == s.EndMbY - 1)
-        {
-            if (s.MbY >= s.StartMbY + 1)
-            {
-                if (s.MbX >= 2)
-                {
-                    dest = s.Dest[0] + (-(16 * s.Linesize) - 32);
-                    ttblk = v.Ttblk + (s.MbX - s.MbStride - 2);
-                    flags = (uint)(s.MbX == 2 ? LEFT_EDGE : 0);
-                    fieldtx = v.FieldtxPlane[mbPos - s.MbStride - 2];
-                    for (i = 0; i < blockCount; i++)
-                        Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + (-(8 * s.Uvlinesize) - 16) : dest), ttblk, flags, fieldtx, i);
-                }
-                if (s.MbX == s.MbWidth - 1)
-                {
-                    if (s.MbX >= 1)
-                    {
-                        dest = s.Dest[0] + (-(16 * s.Linesize) - 16);
-                        ttblk = v.Ttblk + (s.MbX - s.MbStride - 1);
-                        flags = (uint)(s.MbX == 1 ? LEFT_EDGE : 0);
-                        fieldtx = v.FieldtxPlane[mbPos - s.MbStride - 1];
-                        for (i = 0; i < blockCount; i++)
-                            Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + (-(8 * s.Uvlinesize) - 8) : dest), ttblk, flags, fieldtx, i);
-                    }
-                    dest = s.Dest[0] + -(16 * s.Linesize);
-                    ttblk = v.Ttblk + (s.MbX - s.MbStride);
-                    flags = (uint)(s.MbX != 0 ? RIGHT_EDGE : LEFT_EDGE | RIGHT_EDGE);
-                    fieldtx = v.FieldtxPlane[mbPos - s.MbStride];
-                    for (i = 0; i < blockCount; i++)
-                        Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] + -(8 * s.Uvlinesize) : dest), ttblk, flags, fieldtx, i);
-                }
-            }
-            if (s.MbX >= 2)
-            {
-                dest = s.Dest[0] - 32;
-                ttblk = v.Ttblk + (s.MbX - 2);
-                flags = (uint)(s.MbX == 2 ? LEFT_EDGE : 0);
-                fieldtx = v.FieldtxPlane[mbPos - 2];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] - 16 : dest), ttblk, flags, fieldtx, i);
-            }
-            if (s.MbX == s.MbWidth - 1)
-            {
-                if (s.MbX >= 1)
-                {
-                    dest = s.Dest[0] - 16;
-                    ttblk = v.Ttblk + (s.MbX - 1);
-                    flags = (uint)(s.MbX == 1 ? LEFT_EDGE : 0);
-                    fieldtx = v.FieldtxPlane[mbPos - 1];
-                    for (i = 0; i < blockCount; i++)
-                        Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] - 8 : dest), ttblk, flags, fieldtx, i);
-                }
-                dest = s.Dest[0];
-                ttblk = v.Ttblk + s.MbX;
-                flags = (uint)(s.MbX != 0 ? RIGHT_EDGE : LEFT_EDGE | RIGHT_EDGE);
-                fieldtx = v.FieldtxPlane[mbPos];
-                for (i = 0; i < blockCount; i++)
-                    Vc1PHIntfrLoopFilter(v, (i > 3 ? s.Dest[i - 3] : dest), ttblk, flags, fieldtx, i);
-            }
+            if (row < dy) continue;
+            if (x >= 2) Vc1PHIntfrLoopFilter(v, 2, dy, false);
+            if (!last) continue;
+            if (x >= 1) Vc1PHIntfrLoopFilter(v, 1, dy, false);
+            Vc1PHIntfrLoopFilter(v, 0, dy, true);
         }
     }
 
-    internal static void Vc1BHIntfiLoopFilter(VC1Context v, HPtr<byte> dest, HPtr<uint> cbp, HPtr<int> ttblk, uint flags, int blockNum)
+    /// <summary>vc1_b_h_intfi_loop_filter for a macroblock of a field.</summary>
+    private static void Vc1BHIntfiLoopFilter(VC1Context v, int dx, int dy, bool rightEdge)
     {
         MpvCtx s = v.S;
-        int pq = v.Pq;
-        HPtr<byte> dst = default;
-        uint blockCbp = cbp[0] >> blockNum * 4;
-        int tt = 0;
-        int idx = 0, linesize = blockNum > 3 ? s.Uvlinesize : s.Linesize;
-
-        if (blockNum > 3)
-            dst = dest;
-        else
-            dst = dest + ((blockNum & 2) * 4 * s.Linesize + (blockNum & 1) * 8);
-
-        if ((flags & (uint)RIGHT_EDGE) == 0 || (blockNum & 5) == 0)
-            v.Vc1dsp.Vc1HLoopFilter8(dst + 8, linesize, pq);
-
-        tt = ttblk[0] >> blockNum * 4 & 15;
-        if (tt == TT_4X4 || tt == TT_4X8)
+        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq, tt = v.Ttblk[pos];
+        uint cbp = v.Cbp[pos];
+        for (int p = 0; p < 3; p++)
         {
-            idx = (int)((blockCbp | blockCbp >> 1) & 5u);
-            if ((idx & 1) != 0)
-                v.Vc1dsp.Vc1HLoopFilter4(dst + (4 * linesize + 4), linesize, pq);
-            if ((idx & 4) != 0)
-                v.Vc1dsp.Vc1HLoopFilter4(dst + 4, linesize, pq);
+            int n0 = p == 2 ? 4 : p, n1 = p == 2 ? 5 : p + 2;
+            HPtr<byte> d0 = BlockOf(s, n0, dx, dy, out int linesize), d1 = BlockOf(s, n1, dx, dy, out _);
+            if (!rightEdge || p == 0) Vc1Dsp.Vc1HLoopFilter8x2(d0 + 8, d1 + 8, linesize, pq);
+            for (int k = 0; k < 2; k++)
+            {
+                int i = k == 0 ? n0 : n1;
+                if ((tt >> 4 * i & 15) is not (TT_4X4 or TT_4X8)) continue;
+                uint c = cbp >> 4 * i;
+                var d = (k == 0 ? d0 : d1) + 4;
+                if ((c & 3) != 0) v.Vc1dsp.Vc1HLoopFilter4(d + 4 * linesize, linesize, pq);
+                if ((c & 12) != 0) v.Vc1dsp.Vc1HLoopFilter4(d, linesize, pq);
+            }
         }
     }
 
-    internal static void Vc1BVIntfiLoopFilter(VC1Context v, HPtr<byte> dest, HPtr<uint> cbp, HPtr<int> ttblk, uint flags, int blockNum)
+    /// <summary>vc1_b_v_intfi_loop_filter for a macroblock.</summary>
+    private static void Vc1BVIntfiLoopFilter(VC1Context v, int dx, int dy, bool bottomEdge)
     {
         MpvCtx s = v.S;
-        int pq = v.Pq;
-        HPtr<byte> dst = default;
-        uint blockCbp = cbp[0] >> blockNum * 4;
-        int tt = 0;
-        int idx = 0, linesize = blockNum > 3 ? s.Uvlinesize : s.Linesize;
-
-        if (blockNum > 3)
-            dst = dest;
-        else
-            dst = dest + ((blockNum & 2) * 4 * s.Linesize + (blockNum & 1) * 8);
-
-        if ((flags & (uint)BOTTOM_EDGE) == 0 || blockNum < 2)
-            v.Vc1dsp.Vc1VLoopFilter8(dst + 8 * linesize, linesize, pq);
-
-        tt = ttblk[0] >> blockNum * 4 & 15;
-        if (tt == TT_4X4 || tt == TT_8X4)
+        int pos = s.MbX - dy * s.MbStride - dx, pq = v.Pq, tt = v.Ttblk[pos];
+        uint cbp = v.Cbp[pos];
+        for (int p = 0; p < 3; p++)
         {
-            idx = (int)((blockCbp | blockCbp >> 2) & 3u);
-            if ((idx & 1) != 0)
-                v.Vc1dsp.Vc1VLoopFilter4(dst + (4 * linesize + 4), linesize, pq);
-            if ((idx & 2) != 0)
-                v.Vc1dsp.Vc1VLoopFilter4(dst + 4 * linesize, linesize, pq);
+            HPtr<byte> d0 = BlockOf(s, 2 * p, dx, dy, out int linesize), d1 = BlockOf(s, 2 * p + 1, dx, dy, out _);
+            if (!bottomEdge || p == 0) Vc1Dsp.Vc1VLoopFilter8x2(d0 + 8 * linesize, d1 + 8 * linesize, linesize, pq);
+            for (int k = 0; k < 2; k++)
+            {
+                int i = 2 * p + k;
+                if ((tt >> 4 * i & 15) is not (TT_4X4 or TT_8X4)) continue;
+                uint c = cbp >> 4 * i;
+                var d = (k == 0 ? d0 : d1) + 4 * linesize;
+                if ((c & 5) != 0) v.Vc1dsp.Vc1VLoopFilter4(d + 4, linesize, pq);
+                if ((c & 10) != 0) v.Vc1dsp.Vc1VLoopFilter4(d, linesize, pq);
+            }
         }
     }
 
+    /// <summary>
+    /// Within a MB, the vertical loop filter always runs before the horizontal. To accomplish that, we run the V loop filter on all
+    /// applicable horizontal borders of the MB above the currently decoded MB. Then, we wait for the next loop filter iteration to do H
+    /// loop filter on all applicable vertical borders of this MB. Therefore, the loop filter trails by one row and one column relative to
+    /// the decoding loop.
+    /// </summary>
     internal static void Vc1BIntfiLoopFilter(VC1Context v)
     {
         MpvCtx s = v.S;
-        int blockCount = false ? 4 : 6;
-        HPtr<byte> dest = default;
-        HPtr<uint> cbp = default;
-        HPtr<int> ttblk = default;
-        uint flags = 0u;
-        int i = 0;
-        // Within a MB, the vertical loop filter always runs before the horizontal. To accomplish that, we run the V loop filter on all
-        // applicable horizontal borders of the MB above the currently decoded MB. Then, we wait for the next loop filter iteration to do H
-        // loop filter on all applicable vertical borders of this MB. Therefore, the loop filter trails by one row and one column relative to
-        // the decoding loop.
-        if (s.FirstSliceLine == 0)
+        int from = s.FirstSliceLine == 0 ? 1 : 0, to = s.MbY == s.EndMbY - 1 ? 0 : 1;
+        for (int dy = from; dy >= to; dy--) Vc1BVIntfiLoopFilter(v, 0, dy, dy == 0);
+        for (int dy = from; dy >= to; dy--)
         {
-            dest = s.Dest[0] + -(16 * s.Linesize);
-            cbp = v.Cbp + (s.MbX - s.MbStride);
-            ttblk = v.Ttblk + (s.MbX - s.MbStride);
-            flags = (uint)(s.MbY == s.StartMbY + 1 ? TOP_EDGE : 0);
-            for (i = 0; i < blockCount; i++)
-                Vc1BVIntfiLoopFilter(v, (i > 3 ? s.Dest[i - 3] + -(8 * s.Uvlinesize) : dest), cbp, ttblk, flags, i);
-        }
-        if (s.MbY == s.EndMbY - 1)
-        {
-            dest = s.Dest[0];
-            cbp = v.Cbp + s.MbX;
-            ttblk = v.Ttblk + s.MbX;
-            flags = (uint)(s.FirstSliceLine != 0 ? TOP_EDGE | BOTTOM_EDGE : BOTTOM_EDGE);
-            for (i = 0; i < blockCount; i++)
-                Vc1BVIntfiLoopFilter(v, (i > 3 ? s.Dest[i - 3] : dest), cbp, ttblk, flags, i);
-        }
-
-        if (s.FirstSliceLine == 0)
-        {
-            dest = s.Dest[0] + (-(16 * s.Linesize) - 16);
-            cbp = v.Cbp + (s.MbX - s.MbStride - 1);
-            ttblk = v.Ttblk + (s.MbX - s.MbStride - 1);
-            if (s.MbX != 0)
-            {
-                flags = (uint)(s.MbX == 1 ? LEFT_EDGE : 0);
-                for (i = 0; i < blockCount; i++)
-                    Vc1BHIntfiLoopFilter(v, (i > 3 ? s.Dest[i - 3] + (-(8 * s.Uvlinesize) - 8) : dest), cbp, ttblk, flags, i);
-            }
-            if (s.MbX == s.MbWidth - 1)
-            {
-                dest += 16;
-                cbp++;
-                ttblk++;
-                flags = (uint)(s.MbX == 0 ? LEFT_EDGE | RIGHT_EDGE : RIGHT_EDGE);
-                for (i = 0; i < blockCount; i++)
-                    Vc1BHIntfiLoopFilter(v, (i > 3 ? s.Dest[i - 3] + -(8 * s.Uvlinesize) : dest), cbp, ttblk, flags, i);
-            }
-        }
-        if (s.MbY == s.EndMbY - 1)
-        {
-            dest = s.Dest[0] - 16;
-            cbp = v.Cbp + (s.MbX - 1);
-            ttblk = v.Ttblk + (s.MbX - 1);
-            if (s.MbX != 0)
-            {
-                flags = (uint)(s.MbX == 1 ? LEFT_EDGE : 0);
-                for (i = 0; i < blockCount; i++)
-                    Vc1BHIntfiLoopFilter(v, (i > 3 ? s.Dest[i - 3] - 8 : dest), cbp, ttblk, flags, i);
-            }
-            if (s.MbX == s.MbWidth - 1)
-            {
-                dest += 16;
-                cbp++;
-                ttblk++;
-                flags = (uint)(s.MbX == 0 ? LEFT_EDGE | RIGHT_EDGE : RIGHT_EDGE);
-                for (i = 0; i < blockCount; i++)
-                    Vc1BHIntfiLoopFilter(v, (i > 3 ? s.Dest[i - 3] : dest), cbp, ttblk, flags, i);
-            }
+            if (s.MbX != 0) Vc1BHIntfiLoopFilter(v, 1, dy, false);
+            if (s.MbX == s.MbWidth - 1) Vc1BHIntfiLoopFilter(v, 0, dy, true);
         }
     }
 }
