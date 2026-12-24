@@ -132,22 +132,7 @@ internal sealed class TrackEncryption : IDisposable
         var d = _scratch.AsSpan(0, data.Length);
         data.CopyTo(d);
         if (_ctr is not null) _ctr.Crypt(d);
-        else
-        {
-            // the incomplete block at the end stays clear
-            int n = data.Length & ~15;
-            if (_skip == 0 && n > 0) _cbc!.EncryptCbc(data[..n], _iv, d, PaddingMode.None);
-            else if (n > 0)
-            {
-                Span<byte> chain = stackalloc byte[16];
-                _iv.CopyTo(chain);
-                for (int i = 0; i < n; i += 16 + _skip)
-                {
-                    _cbc!.EncryptCbc(data.Slice(i, 16), chain, d.Slice(i, 16), PaddingMode.None);
-                    d.Slice(i, 16).CopyTo(chain);
-                }
-            }
-        }
+        else CbcPattern.Apply(_cbc!, d, _iv, 16, _skip, true);
         pb.Write(d);
     }
 

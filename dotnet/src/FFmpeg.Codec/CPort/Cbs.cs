@@ -19,7 +19,9 @@ public sealed class CodedBitstreamUnit : ICStruct<CodedBitstreamUnit>
     public ulong data_size, data_bit_padding;
     public AVBufferRef data_ref;
     public object content, content_ref;
-    public void Clear() => (type, data, data_size, data_bit_padding, data_ref, content, content_ref) = (0, default, 0, 0, null!, null!, null!);
+    /// <summary>Where a slice header goes when the fragment is reset; nothing keeps the headers of H.264 and HEVC slices any longer.</summary>
+    internal Stack<object>? Pool;
+    public void Clear() => (type, data, data_size, data_bit_padding, data_ref, content, content_ref, Pool) = (0, default, 0, 0, null!, null!, null!, null);
     public void CopyFrom(CodedBitstreamUnit o) => (type, data, data_size, data_bit_padding, data_ref, content, content_ref) = (o.type, o.data, o.data_size, o.data_bit_padding, o.data_ref, o.content, o.content_ref);
 }
 
@@ -78,6 +80,8 @@ public sealed class CodedBitstreamContext
     internal readonly GetBitContext Gb = new();
     internal readonly PutBitContext Pb = new(), Flush = new();
     internal PS32 Subs = PS32.New(8);
+    /// <summary>Slice headers of H.264 or HEVC that are free again.</summary>
+    internal readonly Stack<object> Slices = [];
     public PU8 write_buffer;
 }
 
@@ -143,7 +147,16 @@ public abstract partial class CLibBsf
 
     public static void ff_cbs_fragment_reset(CodedBitstreamFragment f)
     {
-        for (int i = 0; i < f.nb_units; i++) f.units[i].Clear();
+        for (int i = 0; i < f.nb_units; i++)
+        {
+            var u = f.units[i];
+            if (u.Pool is { } pool && u.content is ICStruct c && ReferenceEquals(u.content, u.content_ref))
+            {
+                c.Clear();
+                pool.Push(c);
+            }
+            u.Clear();
+        }
         f.nb_units = 0;
         Drop(ref f.data_ref);
         (f.data, f.data_size, f.data_bit_padding) = (default, 0, 0);
@@ -440,6 +453,15 @@ public abstract partial class CLibBsf
     public static int ff_cbs_alloc_unit_content(CodedBitstreamContext c, CodedBitstreamUnit u)
     {
         if (NewContent(c, u.type) is not { } n) return NoSys;
+        if (c.codec.codec_id == (int)CodecId.H264 && u.type is 1 or 5 || c.codec.codec_id == (int)CodecId.Hevc && u.type < 32)
+        {
+            u.Pool = c.Slices;
+            if (c.Slices.TryPop(out var old))
+            {
+                u.content = u.content_ref = old;
+                return 0;
+            }
+        }
         u.content = u.content_ref = n();
         return 0;
     }
