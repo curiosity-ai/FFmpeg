@@ -94,7 +94,7 @@ public class MediaStreamInfo
     /// <summary>Such as "High"; null when it is not known.</summary>
     public string? Profile => ProbeTables.Profile(Par.CodecId, Par.Profile);
     /// <summary>Whether the port can decode it.</summary>
-    public bool CanDecode => CodecRegistry.FindDecoder(Par.CodecId) is not null || FFmpeg.Codec.SubtitleRegistry.FindDecoder(Par.CodecId) is not null;
+    public bool CanDecode => CodecRegistry.FindDecoder(Par.CodecId) is not null && !CodecPolicy.IsBlocked(Par.CodecId) || FFmpeg.Codec.SubtitleRegistry.FindDecoder(Par.CodecId) is not null;
     /// <summary>Bits per second; null when it is not known.</summary>
     public long? BitRate => Par.BitRate > 0 ? Par.BitRate : null;
     /// <summary>Null when it is not known.</summary>

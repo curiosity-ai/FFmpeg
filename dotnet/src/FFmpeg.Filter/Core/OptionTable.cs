@@ -27,13 +27,14 @@ internal sealed class FilterSpec
         return d;
     }
 
-    /// <summary>Descriptions of the filters of another assembly.</summary>
+    /// <summary>More descriptions. Those of the GPL package replace the ones of the independent implementations.</summary>
     public static void AddTables(string filters, string lists)
     {
         lock (s_cache)
         {
-            foreach (var (k, v) in Lines(filters)) s_filters.Add(k, v);
-            foreach (var (k, v) in Lines(lists)) s_lists.Add(k, v);
+            foreach (var (k, v) in Lines(filters)) s_filters[k] = v;
+            foreach (var (k, v) in Lines(lists)) s_lists[k] = v;
+            s_cache.Clear();
         }
     }
 

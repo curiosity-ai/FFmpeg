@@ -406,6 +406,13 @@ public abstract class Encoder : IDisposable
 
 public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, CodecOptions, Decoder> Create)
 {
+    /// <summary>Opens the decoder, unless <see cref="CodecPolicy"/> blocks the codec.</summary>
+    public Func<CodecParameters, CodecOptions, Decoder> Create { get; } = (par, options) =>
+    {
+        CodecPolicy.Demand(Id);
+        return Create(par, options);
+    };
+
     /// <summary>
     /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.
     /// </summary>
@@ -421,6 +428,13 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
 public sealed record EncoderInfo(string Name, CodecId Id, Func<CodecParameters, Rational, CodecOptions, Encoder> Create,
     PixelFormat[]? PixelFormats = null, SampleFormat[]? SampleFormats = null, int[]? SampleRates = null, ChannelLayout[]? ChannelLayouts = null)
 {
+    /// <summary>Opens the encoder, unless <see cref="CodecPolicy"/> blocks the codec.</summary>
+    public Func<CodecParameters, Rational, CodecOptions, Encoder> Create { get; } = (par, timeBase, options) =>
+    {
+        CodecPolicy.Demand(Id);
+        return Create(par, timeBase, options);
+    };
+
     /// <summary>Audio encoders whose block size defaults to the first input frame's size (they honour Par.FrameSize on creation).</summary>
     public bool FrameSizeFromInput { get; init; }
     /// <summary>FFCodec.color_ranges; null = any.</summary>

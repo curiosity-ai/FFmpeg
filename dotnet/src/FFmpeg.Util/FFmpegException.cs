@@ -7,6 +7,8 @@ public enum ErrorCode
     Bug,
     /// <summary>ENOSYS, ERANGE, EPERM (what "return -1" means), ENOTSUP and EISDIR.</summary>
     NotImplemented, OutOfRange, Failed, OperationNotSupported, IsDirectory,
+    /// <summary>The program does not allow this codec.</summary>
+    CodecBlocked,
 }
 
 /// <summary>Library error. Use <see cref="InvalidData"/> for corrupt input. Never throw in a per-block/per-sample hot path of valid streams.</summary>

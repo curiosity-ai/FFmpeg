@@ -33,6 +33,8 @@ public static partial class FilterRegistry
         RegisterTransform();
         RegisterStylize();
         RegisterShow();
+        FilterSpec.AddTables(IndependentFilterTables.Filters, "");
+        RegisterIndependent();
     }
 
     static partial void RegisterBasic();
@@ -51,6 +53,7 @@ public static partial class FilterRegistry
     static partial void RegisterTransform();
     static partial void RegisterStylize();
     static partial void RegisterShow();
+    static partial void RegisterIndependent();
 
     internal static void Add(string name, string spec, Func<Filter> create) => Add(name, (spec, create));
     /// <summary>A filter whose options, flags and formats are described by FilterTables.g.cs.</summary>
@@ -59,6 +62,8 @@ public static partial class FilterRegistry
     {
         if (!s_filters.TryAdd(name, e)) throw new ArgumentException($"Filter '{name}' exists twice");
     }
+    /// <summary>Adds a filter of the GPL package. It takes the place of the independent implementation of the same name, if there is one.</summary>
+    internal static void AddOrReplace(string name, string? spec, Func<Filter> create) => s_filters[name] = (spec, create);
     private static FilterOptions NewOptions(string name, string? spec) => spec is null ? new(FilterSpec.Get(name)) : new(spec + " enable");
     public static IEnumerable<string> Names => s_filters.Keys;
 
