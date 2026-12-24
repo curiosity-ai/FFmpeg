@@ -32,7 +32,6 @@ public abstract partial class CLib
         if (value is not null) d.Items.Add(new(key, value));
         return 0;
     }
-    public static void av_dict_free(ref AVDictionary d) => d = null!;
     public static AVDictionaryEntry av_dict_iterate(AVDictionary d, AVDictionaryEntry prev)
     {
         int i = prev is null ? 0 : prev.Index + 1;

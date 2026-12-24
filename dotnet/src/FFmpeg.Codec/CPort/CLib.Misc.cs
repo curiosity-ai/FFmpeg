@@ -67,6 +67,7 @@ public abstract partial class CLib
     public static int avcodec_open2(AVCodecContext c, AVCodec? codec, object? opts)
     {
         var par = new CodecParameters { CodecType = MediaType.Video, CodecId = (CodecId)c.codec.id, Width = c.width, Height = c.height, CodecTag = c.codec_tag };
+        if (c.codec.type == 1) (par.CodecType, par.SampleRate, par.BlockAlign, par.SampleFormat, par.ChannelLayout) = (MediaType.Audio, c.sample_rate, c.block_align, (SampleFormat)c.sample_fmt, c.ch_layout.Layout);
         if (c.extradata_size > 0) par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
         c.Inner = CodecRegistry.CreateDecoder(par, new());
         return 0;
@@ -94,10 +95,19 @@ public abstract partial class CLib
         catch (FFmpegException) { return -1094995529; }
         (a.width, a.height, a.format, a.pict_type, a.pts, a.pkt_dts, a.duration, a.sample_aspect_ratio) = (f.Width, f.Height, (int)f.PixelFormat, (int)f.PictureType, f.Pts, f.PktDts, f.Duration, f.SampleAspectRatio);
         (a.color_range, a.color_primaries, a.color_trc, a.colorspace, a.chroma_location, a.flags, a.repeat_pict) = ((int)f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation, (int)f.Flags, f.RepeatPict);
-        for (int i = 0; i < f.PlaneCount && i < 4; i++)
+        if (c.codec.type == 1)
+        {
+            (a.nb_samples, a.format, a.sample_rate) = (f.SampleCount, (int)f.SampleFormat, f.SampleRate);
+            a.ch_layout.Set(f.ChannelLayout);
+            (c.sample_fmt, c.sample_rate) = (a.format, a.sample_rate);
+            c.ch_layout.Set(f.ChannelLayout);
+            a.Planes(f.PlaneCount);
+        }
+        for (int i = 0; i < f.PlaneCount && (i < 4 || c.codec.type == 1); i++)
         {
             ref var p = ref f.Planes[i];
-            (a.Buffers[i], a.data[i], a.linesize[i]) = (p.Buffer!.AddRef(), new(p.Buffer.Array, p.Offset), p.Stride);
+            (a.Buffers[i], a.data[i]) = (p.Buffer!.AddRef(), new(p.Buffer.Array, p.Offset));
+            if (i < 8) a.linesize[i] = p.Stride;
         }
         (c.width, c.height, c.pix_fmt) = (f.Width, f.Height, (int)f.PixelFormat);
         var q = c.Inner!.Par;
@@ -147,28 +157,6 @@ public abstract partial class CLib
 
 }
 public sealed class AVClass { }
-public delegate void av_tx_fn(AVTXContext s, PU8 dst, PU8 src, long stride);
-public sealed class AVTXContext { internal Rdft? R; internal Dct? D; internal float[] In = [], Out = []; }
-
-public abstract partial class CLib
-{
-    /// <summary>av_tx_init for the inverse float RDFT (type 6) and DCT (type 9).</summary>
-    public static int av_tx_init(ref AVTXContext s, ref av_tx_fn fn, int type, int inv, int len, ref float scale, ulong flags)
-    {
-        s = type == AV_TX_FLOAT_RDFT ? new() { R = new(len, inv != 0, scale), In = new float[len + 2], Out = new float[len] } : new() { D = new(len * 2, inv != 0, scale), In = new float[len * 2 + 2], Out = new float[len * 2 + 2] };
-        fn = static (c, d8, x8, _) =>
-        {
-            PF32 d = d8.F32(), x = x8.F32();
-            for (int i = 0; i < c.In.Length && x.O + i * 4 + 4 <= x.A.Length; i++) c.In[i] = x[i];
-            if (c.R is not null) c.R.Transform(c.In, c.Out); else c.D!.Transform(c.In, c.Out);
-            for (int i = 0; i < c.Out.Length && d.O + i * 4 + 4 <= d.A.Length; i++) d[i] = c.Out[i];
-        };
-        return 0;
-    }
-    public const int AV_TX_FLOAT_RDFT = 6, AV_TX_FLOAT_DCT = 9;
-    public static void av_tx_uninit(ref AVTXContext s) => s = null!;
-}
-
 public abstract partial class CLib
 {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] protected static int imin(int a, int b) => Math.Min(a, b);
@@ -217,6 +205,7 @@ public abstract partial class CLib
         for (int i = 0; i < v.Length; i++) p[i] = v[i];
     }
 
+    public static long llabs(long v) => v < 0 ? -v : v;
     /// <summary>av_lfg_init</summary>
     public static void av_lfg_init(AVLFG c, uint seed)
     {
@@ -232,22 +221,35 @@ public abstract partial class CLib
     }
     public static uint av_lfg_get(AVLFG c) { uint a = c.state[c.index & 63] = c.state[(c.index - 24) & 63] + c.state[(c.index - 55) & 63]; c.index++; return a; }
 
-    private static readonly PU32[] s_crc = new PU32[8];
+    public static int av_lfg_init_from_data(AVLFG c, PU8 data, uint length)
+    {
+        c.index = 0;
+        var t = av_crc_get_table(3);
+        uint crc = 1, beg = 0;
+        for (uint s = 0; s < 64; s++)
+        {
+            uint end = (s + 1) * length / 64;
+            c.state[(int)s] = crc = av_crc(t, crc, data + (int)beg, end - beg);
+            beg = end;
+        }
+        return 0;
+    }
 
-    /// <summary>av_crc_get_table for the AVCRCId values.</summary>
+    private static readonly PU32[] s_crc = new PU32[8];
+    /// <summary>av_crc_get_table; the tables hold byte-swapped values, except the _LE ones.</summary>
     public static PU32 av_crc_get_table(int id)
     {
         if (!s_crc[id].IsNull) return s_crc[id];
         var (le, bits, poly) = id switch
         {
-            0 => (false, 8, 0x07u), 1 => (false, 16, 0x8005u), 2 => (false, 16, 0x1021u), 3 => (false, 32, 0x04C11DB7u), 4 => (true, 32, 0xEDB88320u), 5 => (true, 16, 0xA001u), 6 => (false, 24, 0x864CFBu), 7 => (false, 8, 0x1Du),
-            _ => throw new NotSupportedException(),
+            0 => (false, 8, 0x07u), 1 => (false, 16, 0x8005u), 2 => (false, 16, 0x1021u), 3 => (false, 32, 0x04C11DB7u), 4 => (true, 32, 0xEDB88320u),
+            5 => (true, 16, 0xA001u), 6 => (false, 24, 0x864CFBu), _ => (false, 8, 0x1Du),
         };
         var t = PU32.New(256);
         for (uint i = 0; i < 256; i++)
         {
             uint c = le ? i : i << 24;
-            for (int j = 0; j < 8; j++) c = le ? c >> 1 ^ (poly & 0u - (c & 1)) : c << 1 ^ (poly << 32 - bits & (uint)((int)c >> 31));
+            for (int j = 0; j < 8; j++) c = le ? (c >> 1) ^ (poly & (0u - (c & 1))) : (c << 1) ^ (poly << (32 - bits) & (uint)((int)c >> 31));
             t[(int)i] = le ? c : System.Buffers.Binary.BinaryPrimitives.ReverseEndianness(c);
         }
         return s_crc[id] = t;

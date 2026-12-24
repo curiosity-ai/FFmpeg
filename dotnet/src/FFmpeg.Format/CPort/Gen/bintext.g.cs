@@ -441,17 +441,33 @@ public partial class Fmt_bintext
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_bintext_demuxer() => new Fmt_bintext().ff_bintext_demuxer_();
-    private FFInputFormat ff_bintext_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "bin", long_name = "Binary text" }, new_priv = static () => new BinDemuxContext(), read_probe = bin_probe, read_header = bintext_read_header, read_packet = read_packet };
+    private FFInputFormat ff_bintext_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "bin", long_name = "Binary text", options = [
+            new("linespeed", "INT", 6000L, null, static (o, v) => ((BinDemuxContext)o).chars_per_frame = (int)v.i64),
+            new("video_size", "IMAGE_SIZE", 0, null, static (o, v) => { var p = (BinDemuxContext)o; (p.width, p.height) = (v.q.num, v.q.den); }),
+            new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((BinDemuxContext)o).framerate = v.q),
+        ] }, new_priv = static () => new BinDemuxContext(), read_probe = bin_probe, read_header = bintext_read_header, read_packet = read_packet };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_xbin_demuxer() => new Fmt_bintext().ff_xbin_demuxer_();
-    private FFInputFormat ff_xbin_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "xbin", long_name = "eXtended BINary text (XBIN)" }, new_priv = static () => new BinDemuxContext(), read_probe = xbin_probe, read_header = xbin_read_header, read_packet = read_packet };
+    private FFInputFormat ff_xbin_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "xbin", long_name = "eXtended BINary text (XBIN)", options = [
+            new("linespeed", "INT", 6000L, null, static (o, v) => ((BinDemuxContext)o).chars_per_frame = (int)v.i64),
+            new("video_size", "IMAGE_SIZE", 0, null, static (o, v) => { var p = (BinDemuxContext)o; (p.width, p.height) = (v.q.num, v.q.den); }),
+            new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((BinDemuxContext)o).framerate = v.q),
+        ] }, new_priv = static () => new BinDemuxContext(), read_probe = xbin_probe, read_header = xbin_read_header, read_packet = read_packet };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_adf_demuxer() => new Fmt_bintext().ff_adf_demuxer_();
-    private FFInputFormat ff_adf_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "adf", long_name = "Artworx Data Format", extensions = "adf" }, new_priv = static () => new BinDemuxContext(), read_header = adf_read_header, read_packet = read_packet };
+    private FFInputFormat ff_adf_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "adf", long_name = "Artworx Data Format", extensions = "adf", options = [
+            new("linespeed", "INT", 6000L, null, static (o, v) => ((BinDemuxContext)o).chars_per_frame = (int)v.i64),
+            new("video_size", "IMAGE_SIZE", 0, null, static (o, v) => { var p = (BinDemuxContext)o; (p.width, p.height) = (v.q.num, v.q.den); }),
+            new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((BinDemuxContext)o).framerate = v.q),
+        ] }, new_priv = static () => new BinDemuxContext(), read_header = adf_read_header, read_packet = read_packet };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_idf_demuxer() => new Fmt_bintext().ff_idf_demuxer_();
-    private FFInputFormat ff_idf_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "idf", long_name = "iCE Draw File", extensions = "idf" }, new_priv = static () => new BinDemuxContext(), read_probe = idf_probe, read_header = idf_read_header, read_packet = read_packet };
+    private FFInputFormat ff_idf_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "idf", long_name = "iCE Draw File", extensions = "idf", options = [
+            new("linespeed", "INT", 6000L, null, static (o, v) => ((BinDemuxContext)o).chars_per_frame = (int)v.i64),
+            new("video_size", "IMAGE_SIZE", 0, null, static (o, v) => { var p = (BinDemuxContext)o; (p.width, p.height) = (v.q.num, v.q.den); }),
+            new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((BinDemuxContext)o).framerate = v.q),
+        ] }, new_priv = static () => new BinDemuxContext(), read_probe = idf_probe, read_header = idf_read_header, read_packet = read_packet };
 }

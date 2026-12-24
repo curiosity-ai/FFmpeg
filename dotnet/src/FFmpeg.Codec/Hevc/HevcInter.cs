@@ -107,6 +107,7 @@ internal sealed partial class HevcSlice
         var sps = Sps;
         x &= ~15;
         y &= ~15;
+        col.Progress.Await(y + 1);
         int pu = (y >> sps.Log2MinPuSize) * sps.MinPuWidth + (x >> sps.Log2MinPuSize);
         var motion = col.Motion!;
         int info = motion.Info[pu], pred = info & 3;
@@ -364,6 +365,8 @@ internal sealed partial class HevcSlice
         HevcFrame? ref0 = null, ref1 = null;
         if ((cur.Pred & 1) != 0 && (ref0 = Rpl!.Ref[cur.Ref0]) is not { InUse: true }) return;
         if ((cur.Pred & 2) != 0 && (ref1 = Rpl!.Ref[16 + cur.Ref1]) is not { InUse: true }) return;
+        ref0?.Progress.Await(Math.Clamp(((int)cur.Mv0 >> 18) + y0 + h + 9, 1, sps.Height));
+        ref1?.Progress.Await(Math.Clamp(((int)cur.Mv1 >> 18) + y0 + h + 9, 1, sps.Height));
         bool weighted = sh.Type == SliceType.P ? Pps.WeightedPred : Pps.WeightedBipred;
         for (int c = 0; c < (sps.ChromaFormatIdc != 0 ? 3 : 1); c++) PredictPlane(c, x0, y0, w, h, cur, ref0, ref1, weighted);
     }

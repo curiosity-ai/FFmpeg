@@ -21,8 +21,11 @@ public partial class Mss4 : Dsp
     public const int HEADER_SIZE = 8;
     public const int IMAGE_BLOCK = 2;
     public const int INTRA_FRAME = 0;
+    public new const int LEFT = 0;
     public const int SKIP_BLOCK = 0;
     public const int SKIP_FRAME = 2;
+    public new const int TOP = 2;
+    public new const int TOP_LEFT = 1;
     private PU8 mss4_init_vlc_bits = PU8.New(162);
     private PU8 mss4_decode_image_block_vec = PU8.New(12);
     private PS32 mss4_decode_image_block_vec_len = PS32.New(3);

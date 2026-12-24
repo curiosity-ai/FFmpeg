@@ -124,7 +124,7 @@ public partial class Vmix : Dsp
                     }
                     ac_v = get_se_golomb_vmix(ac_gb);
                     i = scan[n];
-                    block[i] = (short)((uint)ac_v * (uint)factors[i] >> 4);
+                    block[i] = (short)((uint)ac_v * (uint)factors[(i & 7) << 3 | i >> 3] >> 4);
                     if (ac_v == 0)
                     {
                         ac_run = get_ue_golomb_long(ac_gb);

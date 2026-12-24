@@ -400,7 +400,7 @@ internal sealed partial class H264Slice
         if (DataPartitioning && _constrainedIntra && intra)
         {
             nnzMask = Mb.Intra;
-            if (_h.BugDpNnz) excluded = 0;
+            if (_bugDpNnz) excluded = 0;
         }
         var c = _nnzCache.AsSpan(0, 15 * 8);
         int idc = _chromaIdc;

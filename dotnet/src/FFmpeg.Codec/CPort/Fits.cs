@@ -6,7 +6,6 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class Fits
 {
-    private static int __builtin_isfinite(double v) => double.IsFinite(v) ? 1 : 0;
 
     [GeneratedRegex(@"^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")]
     private static partial Regex Number();

@@ -268,7 +268,11 @@ internal sealed partial class Vp8Decoder
             int bit = c.Get(_prob.SegmentId[0]);
             segment = (byte)(c.Get(_prob.SegmentId[1 + bit]) + 2 * bit);
         }
-        else if (_segEnabled && _prev is { InUse: true }) segment = _prev.SegMap[mbXy];
+        else if (_segEnabled && _prev is { InUse: true })
+        {
+            if (_threaded) _prev.Progress.Await(16 * (mbXy / _mbWidth) + 8);
+            segment = _prev.SegMap[mbXy];
+        }
         mb.Segment = segment;
         mb.Skip = _mbSkipEnabled ? (byte)c.Get(_prob.MbSkip) : (byte)0;
         if (_keyframe)

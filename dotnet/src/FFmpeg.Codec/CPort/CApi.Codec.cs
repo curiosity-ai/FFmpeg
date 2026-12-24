@@ -55,11 +55,16 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
     {
         switch (o.Type)
         {
-            case "STRING" or "BINARY": return new() { str = s };
+            case "STRING" or "BINARY" or "CHLAYOUT": return new() { str = s };
             case "VIDEO_RATE" or "RATIONAL":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
                 return new() { q = q.Length == 2 && int.TryParse(q[0], out int n) && int.TryParse(q[1], out int m) ? new(n, m) : (AVRational)Rational.FromDouble(double.Parse(s), 1001000) };
+            }
+            case "IMAGE_SIZE":
+            {
+                int x = s.IndexOf('x');
+                return x > 0 && int.TryParse(s.AsSpan(0, x), out int w) && int.TryParse(s.AsSpan(x + 1), out int h) ? new() { q = new(w, h) } : throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\" as image size");
             }
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
@@ -109,6 +114,9 @@ public sealed class AVFrame : ICStruct
     internal List<AVFrameSideData>? Side;
     /// <summary>The frame that an encoder was given.</summary>
     internal Frame? Source;
+    public AVDownmixInfo? Downmix;
+    /// <summary>AV_FRAME_DATA_SKIP_SAMPLES.</summary>
+    public byte[]? Trim;
     public AVFrame() { extended_data = data; Reset(); }
     public void Clear() => CLib.av_frame_unref(this);
 
@@ -121,17 +129,18 @@ public sealed class AVFrame : ICStruct
         sample_aspect_ratio = time_base = new(0, 1);
         pts = pkt_dts = best_effort_timestamp = FFConst.NoPts;
         duration = 0;
+        (Side, Downmix, Trim) = (null, null, null);
         ch_layout.Clear();
         data.Clear(data.A.Length);
         linesize.Clear(8);
         metadata = null!;
         opaque = null!;
-        Side = null;
         Source = null;
     }
 
     internal void CopyProps(AVFrame s)
     {
+        Trim = s.Trim;
         (pict_type, flags, repeat_pict, quality, sample_rate, color_range, color_primaries, color_trc, colorspace, chroma_location) =
             (s.pict_type, s.flags, s.repeat_pict, s.quality, s.sample_rate, s.color_range, s.color_primaries, s.color_trc, s.colorspace, s.chroma_location);
         (crop_top, crop_bottom, crop_left, crop_right) = (s.crop_top, s.crop_bottom, s.crop_left, s.crop_right);
@@ -167,7 +176,7 @@ public sealed class AVPacket : ICStruct
     public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
 }
 
-public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; }
+public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples, skip_samples, draining; public byte[]? Trim; }
 
 public sealed class AVCodecContext
 {
@@ -183,7 +192,7 @@ public sealed class AVCodecContext
     public int bits_per_coded_sample, bits_per_raw_sample, block_align, frame_size, sample_rate, sample_fmt = -1, request_sample_fmt = -1, thread_count = 1, active_thread_type, thread_type, slices, debug, idct_algo, dct_algo,
         strict_std_compliance, workaround_bugs, initial_padding, seek_preroll, field_order, color_range, color_primaries = 2, color_trc = 2, colorspace = 2, chroma_sample_location, alpha_mode, ticks_per_frame = 1, delay,
         gop_size = 12, max_b_frames, qmin = 2, qmax = 31, max_qdiff = 3, global_quality, compression_level = -1, trellis, mb_decision, me_cmp, me_sub_cmp, me_range, dia_size, keyint_min = 25, refs = 1, cutoff, skip_top, skip_bottom,
-        discard_damaged_percentage = 95, mb_lmin, mb_lmax, properties;
+        discard_damaged_percentage = 95, mb_lmin, mb_lmax, properties, audio_service_type;
     public readonly AVPacket Queued = new();
     public long bit_rate, rc_max_rate, bit_rate_tolerance, max_pixels = int.MaxValue, max_samples = int.MaxValue, frame_num;
     public AVRational time_base = new(0, 1), pkt_timebase = new(0, 1), framerate = new(0, 1), sample_aspect_ratio = new(0, 1);

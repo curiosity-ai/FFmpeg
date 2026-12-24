@@ -21,7 +21,7 @@ KEYWORDS = set('abstract as base bool byte catch char checked class const decima
 ALLOC = {'av_malloc', 'av_mallocz', 'av_calloc', 'av_malloc_array', 'av_realloc', 'av_realloc_array', 'av_realloc_f', 'av_memdup', 'av_fast_realloc', 'av_reallocp_array'}
 REFVOID = {'av_freep', 'av_fast_malloc', 'av_fast_mallocz', 'av_fast_padded_malloc', 'av_fast_padded_mallocz', 'av_reallocp', 'av_reallocp_array'}
 LOG = ['-DC2CS_LOG'] if os.environ.get('C2CS_LOG') else []
-VALUESTRUCTS = {'AVRational', 'VLCElem'}
+VALUESTRUCTS = {'AVRational', 'VLCElem', 'SoftFloat', 'SoftFloat_IEEE754', 'BitCount', 'MLZDict'}
 LEBITS = {'get_bits', 'get_bits1', 'show_bits', 'skip_bits', 'skip_bits1', 'get_sbits', 'get_bits_long', 'get_bitsz', 'get_vlc2', 'get_bits64', 'show_bits_long', 'get_unary', 'show_bits1', 'get_sbits_long', 'get_xbits', 'decode012', 'decode210'}
 OBJFIELDS = {'priv_data', 'opaque', 'logctx', 'log_ctx', 'hwaccel_picture_private'}
 
@@ -87,11 +87,13 @@ class TU:
             if a in src: src = src.replace(a, b); mod.patched.add(a)
         inc = f'{TMP}/{mod.name}.d'; os.makedirs(inc, exist_ok=True)
         for f, ch in mod.cfg.get('incpatch', {}).items():
-            t = open(f'{ROOT}/{f}', encoding='latin1').read()
+            t = open(f'{ROOT}/{f}' if os.path.exists(f'{ROOT}/{f}') else f'{REF}/{f}', encoding='latin1').read()
             for a, b in ch.items():
                 if a not in t: raise ValueError(f'{f}: nothing to patch: {a}')
                 t = t.replace(a, b)
-            open(f'{inc}/{os.path.basename(f)}', 'w', encoding='latin1').write(t)
+            for o in {os.path.basename(f), f.split('/', 1)[-1], f}: # found by a plain name, relative to the library and in full
+                os.makedirs(os.path.dirname(f'{inc}/{o}'), exist_ok=True)
+                open(f'{inc}/{o}', 'w', encoding='latin1').write(t)
         src = self.consts(src)
         self.src = {path: src}
         tmp = f'{TMP}/{mod.name}_{idx}.c'
@@ -737,7 +739,10 @@ class Tr:
             return Ex(cid(k), 100, self.T(n), rep='obj')
         return self.read(self.L(n))
     def want_enum(self, name, d):
-        if name in self.m.emitted: return
+        if name in self.m.emitted:
+            # Another file may define a constant of this name with another value; consts() compares them.
+            if self.m.base and name in self.m.base.emitted and name not in CLIB: self.m.extconst.add((name, self.tu.path))
+            return
         self.m.emitted.add(name)
         if name in self.tu.local: self.m.delcode.append(f'public const int {name} = {self.tu.local[name]};'); return
         self.m.extconst.add((name, self.tu.path))
@@ -1162,7 +1167,7 @@ class Tr:
                 if a['kind'] == 'UnaryExprOrTypeTraitExpr': parts.append(f'new_priv = static () => new {self.cs(self.types_arg(a))}()')
                 continue
             if ft[0] in ('ptr', 'arr') and ft[1][0] == 'ptr' and False: pass
-            c = self.initval(v, ft, self.m.reps.get(('f', rec, fn))) if ft[0] != 'arr' else self.initexpr(v, ft).c
+            c = self.initval(v, ft, 'sptr' if fn == 'ch_layouts' else self.m.reps.get(('f', rec, fn))) if ft[0] != 'arr' else self.initexpr(v, ft).c
             if ft[0] == 'arr' and noparen(v)['kind'] == 'StringLiteral':
                 vals = []; self.flatvals(v, ft, vals); c = f'{self.cs(ft)}.Of([{", ".join(vals)}])'
             if c in ('0', 'default', 'null', '0u', '0UL', '0L'): continue
@@ -1184,8 +1189,11 @@ class Tr:
         """AVClass.option: the table is emitted as AVOption[]."""
         s = strip(v)
         if s['kind'] != 'UnaryOperator': return []
-        cl = self.tu.top.get(strip(s['inner'][0])['referencedDecl']['name'])
-        if not cl: return []
+        name = strip(s['inner'][0])['referencedDecl']['name']
+        cl = self.tu.top.get(name)
+        if not cl or 'init' not in cl: # the class is in another file of the module
+            o = next((t for t in self.m.trs if 'init' in t.tu.top.get(name, ())), None)
+            return o.options(v) if o and o is not self else []
         il = next((c for c in cl.get('inner', []) if c['kind'] == 'InitListExpr'), None)
         if il is None: return []
         o = next((strip(c) for c in il['inner'] if strip(c)['kind'] == 'DeclRefExpr' and strip(c)['referencedDecl']['name'] != 'av_default_item_name' and strip(c)['referencedDecl']['kind'] == 'VarDecl'), None)
@@ -1211,10 +1219,13 @@ class Tr:
                 R = L['R']; txt = self.tu.text(R[0])[R[2]:R[2] + 200]
                 fld = re.match(r'\w+\s*\(([^)]*)\)', txt).group(1).split(',')[-1].strip()
                 rec, ft = self.optrec(L, fld)
-                if ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
+                if typ == 'IMAGE_SIZE': setter = f'static (o, v) => {{ var p = ({rec})o; (p.{fld}, p.{"h" if fld == "w" else "height"}) = (v.q.num, v.q.den); }}'
+                elif ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
+                elif typ == 'CHLAYOUT': setter = f'static (o, v) => SetLayout((({rec})o).{fld}, v.str)'
                 elif ft[0] == 'rec': setter = f'static (o, v) => (({rec})o).{fld} = v.q'
                 elif typ == 'BINARY': setter = f'static (o, v) => {{ var p = ({rec})o; p.{fld} = Hex(v.str); p.{fld}_len = v.str.Length / 2; }}'
+                elif typ == 'DICT': setter = f'static (o, v) => (({rec})o).{fld} = ParseDict(v.str)'
                 else: setter = f'static (o, v) => (({rec})o).{fld} = S(v.str)'
             if typ in ('STRING', 'BINARY'): val = val if val.startswith('"') else 'null'
             elif val == 'null' or val == 'default': val = '0'
@@ -1222,6 +1233,11 @@ class Tr:
         return ['options = [\n' + '\n'.join(out) + '\n        ]']
 
     def optrec(self, n, fld):
+        if '.' in fld:
+            first, *rest = fld.split('.')
+            name, t = self.optrec(n, first)
+            for f in rest: t = dict(self.tu.fieldlist(t[1]))[f]
+            return name, t
         for name, d in self.tu.top.items():
             if name.startswith('struct ') and self.mainfile(d):
                 for f, t in self.tu.fieldlist(name[7:]):
@@ -1554,32 +1570,36 @@ class Tr:
         if name in VALUESTRUCTS or name.split('_s')[0] in VALUESTRUCTS: return
         fs = self.tu.fieldlist(name)
         first = not union and fs and fs[0][1][0] == 'rec' and fs[0][1][1] not in VALUESTRUCTS and m.reps.get(('f', name, fs[0][0])) != 'box'
-        out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []
+        out = [f'    public sealed class {name} : ICStruct<{name}>' + (', IFirst' if first else ''), '    {']; copy = []; clear = []; ctor = []
         if first: out.append(f'        public object First => {cid(fs[0][0])};')
         if union or any(c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner']) for c in n.get('inner', [])):
-            uf = fs if union else [f for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' for f in self.tu.fieldlist(c['name'])]
-            if all(scalar(flat(t)[0]) for _, t in uf):
-                size = max(self.sizeof(t) for _, t in uf); ctor = []
-                out.append(f'        private PU8 _mem = PU8.New({size});'); copy.append(f'memcpy(_mem, o._mem, {size});'); clear.append(f'memset(_mem, 0, {size});')
-                for f, t in uf:
-                    e = flat(t)[0]
-                    v = '_mem' + ('' if pnum(e) == 'PU8' else f'.{pnum(e)[1:]}()')
-                    if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {v};')
-                    elif pnum(t) == 'PU8': out.append(f'        public byte {cid(f)} {{ get => _mem.V; set => _mem.V = value; }}')
-                    else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => _mem.{pnum(t)[1:]}().V; set {{ var p = _mem.{pnum(t)[1:]}(); p.V = value; }} }}')
-                if ctor: out.append(f'        public {name}() {{ {" ".join(ctor)} }}')
-                fs = [f for f in fs if f not in uf]
-            elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
-                f0, t0 = uf[0]
-                for f, t in uf[1:]:
-                    a, b = pnum(t0[1] if t0[1] != VOID else ('int', 8, False))[1:], pnum(t[1] if t[1] != VOID else ('int', 8, False))[1:]
-                    out.append(f'        public {self.cs(t)} {cid(f)} {{ get => {cid(f0)}' + (f'.{b}()' if a != b else '') + f'; set => {cid(f0)} = value' + (f'.{a}()' if a != b else '') + '; }')
-                fs = [f for f in fs if f not in uf[1:]]
-            else: m.warn.append(f'union {name} has members that are not numbers: they do not overlap')
+            groups = [fs] if union else [self.tu.fieldlist(c['name']) for c in n['inner'] if c['kind'] == 'RecordDecl' and c.get('tagUsed') == 'union' and any(f['kind'] == 'FieldDecl' and not f.get('name') and self.T(f) == ('rec', c['name']) for f in n['inner'])]
+            for g, uf in enumerate(groups):
+                mem = '_mem' if g == 0 else f'_mem{g + 1}'
+                if all(scalar(flat(t)[0]) for _, t in uf):
+                    size = max(self.sizeof(t) for _, t in uf)
+                    out.append(f'        private PU8 {mem} = PU8.New({size});'); copy.append(f'memcpy({mem}, o.{mem}, {size});'); clear.append(f'memset({mem}, 0, {size});')
+                    for f, t in uf:
+                        e = flat(t)[0]
+                        if t[0] == 'arr': out.append(f'        public {pnum(e)} {cid(f)};'); ctor.append(f'{cid(f)} = {mem}' + ('' if pnum(e) == 'PU8' else f'.{pnum(e)[1:]}()') + ';')
+                        elif pnum(t) == 'PU8': out.append(f'        public byte {cid(f)} {{ get => {mem}.V; set => {mem}.V = value; }}')
+                        else: out.append(f'        public {csnum(t)} {cid(f)} {{ get => {mem}.{pnum(t)[1:]}().V; set {{ var p = {mem}.{pnum(t)[1:]}(); p.V = value; }} }}')
+                    fs = [f for f in fs if f not in uf]
+                elif all(t[0] == 'ptr' and (scalar(t[1]) or t[1] == VOID) for _, t in uf):
+                    f0, t0 = uf[0]
+                    for f, t in uf[1:]:
+                        a, b = pnum(t0[1] if t0[1] != VOID else ('int', 8, False))[1:], pnum(t[1] if t[1] != VOID else ('int', 8, False))[1:]
+                        out.append(f'        public {self.cs(t)} {cid(f)} {{ get => {cid(f0)}' + (f'.{b}()' if a != b else '') + f'; set => {cid(f0)} = value' + (f'.{a}()' if a != b else '') + '; }')
+                    fs = [f for f in fs if f not in uf[1:]]
+                else: m.warn.append(f'union {name} has members that are not numbers: they do not overlap')
         for f, t in fs:
             f2 = cid(f); rep = m.reps.get(('f', name, f)); e, cnt = flat(t)
             if rep == 'box':
                 ty = self.cs(('ptr', t), 'sptr'); out.append(f'        public {ty} {f2} = {box1(ty, t)};'); copy.append(f'{f2}.V = o.{f2}.V;'); clear.append(f'{f2}.V = {self.default(t)};')
+            elif t[0] == 'arr' and m.cfg.get('nullptrs') and e[0] == 'ptr' and self.isrecptr(e): # C starts with null pointers, not with objects
+                ty = self.cs(t)
+                out.append(f'        public {ty} {f2} = new(new {self.cs(e)}[{cnt}]);')
+                copy.append(f'Array.Copy(o.{f2}.A, o.{f2}.O, {f2}.A, {f2}.O, {cnt});'); clear.append(f'Array.Clear({f2}.A, {f2}.O, {cnt});')
             elif t[0] == 'arr':
                 ty = self.cs(t)
                 refs = 'Refs' if self.isrecptr(e) else ''  # an array of pointers starts with null pointers, one of structures has objects
@@ -1590,6 +1610,7 @@ class Tr:
             else:
                 r = 'object' if f in OBJFIELDS and t == ('ptr', VOID) else rep
                 out.append(f'        public {self.cs(t, r)} {f2};'); copy.append(f'{f2} = o.{f2};'); clear.append(f'{f2} = {self.default(t, r)};')
+        if ctor: out.append(f'        public {name}() {{ {" ".join(ctor)} }}')
         out += [f'        public void CopyFrom({name} o) {{ {" ".join(copy)} }}', f'        public void Clear() {{ {" ".join(clear)} }}', '    }', '']
         m.code[self.tu.idx] += out
 
@@ -1669,6 +1690,14 @@ def build(name, done):
             if nm in seen and seen[nm] != tu.idx and (d.get('storageClass') == 'static'): m.rename[(tu.idx, nm)] = f"{nm}_{os.path.basename(tu.path)[:-2]}"
             elif d['kind'] == 'VarDecl' or body(d): seen.setdefault(nm, tu.idx)
             if m.base and nm in m.base.emitted and d.get('storageClass') == 'static' and (d['kind'] == 'VarDecl' or body(d)): m.rename[(tu.idx, nm)] = f"{nm}_{os.path.basename(tu.path)[:-2]}"
+    # static tables of headers: the same name in different headers is another table
+    m.hfiles = dict(getattr(m.base, 'hfiles', {})) if m.base else {}
+    for tu in tus:
+        for nm, d in tu.top.items():
+            if d['kind'] != 'VarDecl' or d.get('storageClass') != 'static' or not d.get('L') or (tu.idx, nm) in m.rename: continue
+            f = tu.path if d['L'][0] == tu.main else d['L'][0]
+            if f.startswith('/usr') or m.hfiles.setdefault(nm, f) == f: continue
+            m.rename[(tu.idx, nm)] = f"{nm}_{re.sub(r'[^a-zA-Z0-9]', '_', os.path.basename(f)[:-2])}"
     if m.base:
         for tu in tus:
             for nm in tu.top:
@@ -1689,13 +1718,15 @@ def build(name, done):
     # only functions reachable from the main files
     for tr in trs:
         tu = tr.tu; byname = {d['name']: d for d in tu.fdefs}
-        reach = [d for d in tu.fdefs if not d.get('hdr')]; got = {d['name'] for d in reach}
-        for d in reach:
-            def v(x, p):
-                if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl':
-                    q = byname.get(x['referencedDecl']['name'])
-                    if q is not None and q['name'] not in got: got.add(q['name']); reach.append(q)
-            walk(d, v)
+        # also what an included .c file exports
+        reach = [d for d in tu.fdefs if not d.get('hdr') or d['L'][0].endswith('.c') and d.get('storageClass') != 'static']; got = {d['name'] for d in reach}
+        def v(x, p):
+            if x['kind'] == 'DeclRefExpr' and x['referencedDecl']['kind'] == 'FunctionDecl':
+                q = byname.get(x['referencedDecl']['name'])
+                if q is not None and q['name'] not in got: got.add(q['name']); reach.append(q)
+        for d in tu.top.values(): # codec descriptions that point to functions of an included .c file
+            if d['kind'] == 'VarDecl' and d.get('L') and d['L'][0] == tu.main: walk(d, v)
+        for d in reach: walk(d, v)
         tu.fdefs = reach
         for d in reach:
             k = tr.fkey(d['name']); m.fnames.add(k)
@@ -1800,7 +1831,7 @@ def build(name, done):
             seen.add(x); st += calls.get(x, ())
         return False
     m.recursive = {f for f in calls if reaches(f)}
-    m.ctxrecs = set()
+    m.ctxrecs = set(); m.trs = trs
     for tr in trs:
         def pd(n, p):
             if n['kind'] in ('ImplicitCastExpr', 'CStyleCastExpr') and n.get('castKind') == 'BitCast' and strip(n)['kind'] == 'MemberExpr' and strip(n).get('name') == 'priv_data':
@@ -1921,7 +1952,12 @@ def registration():
 def consts(m):
     """Values of the enum constants, computed by the C compiler."""
     if not m.extconst: return []
-    by = {}
+    by = {}; inherited = {}; b = m.cfg.get('base', 'Dsp') if m.base else None
+    while b:
+        for p in MODULES[b]['src']:
+            f = f"{DN}/src/{'FFmpeg.Format' if p.startswith('libavformat') else 'FFmpeg.Codec'}/CPort/Gen/{os.path.basename(p)[:-2]}.g.cs"
+            if os.path.exists(f): inherited.update(re.findall(r'public const \w+ (\w+) = (-?\d+);', open(f).read()))
+        b = MODULES[b].get('base', 'Dsp' if b != 'Dsp' else None)
     for n, p in sorted(m.extconst): by.setdefault(p, []).append(n)
     r = []
     for idx, p in enumerate(m.cfg['src']):
@@ -1936,7 +1972,10 @@ def consts(m):
         for n in names:
             if n not in vals: raise ValueError(f'no value for {n}')
             v = int(vals[n]); ty = 'int' if -2**31 <= v < 2**31 else 'uint' if 0 <= v < 2**32 else 'long'
-            r.append(f'public const {ty} {n} = {v};')
+            if n in m.base.emitted if m.base else False:
+                if int(inherited.get(n, v)) == v: continue
+                r.append(f'public new const {ty} {n} = {v};')
+            else: r.append(f'public const {ty} {n} = {v};')
     return r
 
 
@@ -1951,7 +1990,7 @@ def manifest():
     for d in (f'{DN}/src/FFmpeg.Codec/CPort', f'{DN}/src/FFmpeg.Format/CPort'):
         if not os.path.isdir(d): continue
         for f in os.listdir(d):
-            if not f.endswith('.cs') or f in ('MpvCtx.cs', 'Mss2Wmv9.cs'): continue  # not part of the library that modules see
+            if not f.endswith('.cs') or f in ('MpvCtx.cs', 'Mss2Wmv9.cs'): continue # their constants belong to other classes
             t = open(f'{d}/{f}').read()
             c = re.findall(r'\b(?:class|struct|delegate \w+) (\w+)', t); s |= set(c); api |= set(c)
             s |= set(re.findall(r'^\s*(?:\[[^\n]*\]\s*)?public (?:static |const |readonly )+[\w<>\[\]?.]+ @?(\w+)', t, re.M))
@@ -1960,7 +1999,7 @@ def manifest():
                 for i, x in enumerate(re.split(r',\s+(?![^<]*>)', ps) if ps else []):
                     while len(L) <= i: L.append(set())
                     L[i].add(x)
-    s -= {'CLib', 'H'}
+    s = {x for x in s if len(x) > 1 and x != 'CLib'}
     return s, api, sigs
 
 
@@ -1982,7 +2021,7 @@ def run(n):
     try:
         m = build(n, {b: base(b)} if b else {})
         if any(x.get('base', 'Dsp') == n for x in MODULES.values()):
-            keep = types.SimpleNamespace(**{k: getattr(m, k) for k in ('known', 'reps', 'funcs', 'fields', 'unions', 'fnames', 'delegates', 'dbase', 'allparams', 'emitted', 'exports', 'constbody')}, warn=[], unresolved=[])
+            keep = types.SimpleNamespace(**{k: getattr(m, k) for k in ('known', 'reps', 'funcs', 'fields', 'unions', 'fnames', 'delegates', 'dbase', 'allparams', 'emitted', 'exports', 'constbody', 'hfiles')}, warn=[], unresolved=[])
             pickle.dump(keep, open(f'{TMP}/{n}.pickle', 'wb'))
         out += [f'  {n}: {w}' for w in m.warn[:20]]
         if m.unresolved: out.append(f'  {n}: unresolved {" ".join(sorted(m.unresolved))}')

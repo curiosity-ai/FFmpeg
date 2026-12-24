@@ -6,8 +6,14 @@ namespace FFmpeg.Codec.CPort;
 public abstract partial class CLib
 {
     // ---- side data of frames ----
+    private const int SkipSamples = 9;
     public static AVFrameSideData av_frame_new_side_data(AVFrame f, int type, ulong size)
     {
+        if (type == SkipSamples)
+        {
+            f.Trim = new byte[size];
+            return av_frame_get_side_data(f, type);
+        }
         var sd = new AVFrameSideData { type = type, size = size, data = new(new byte[size]) };
         (f.Side ??= []).Add(sd);
         return sd;
@@ -22,7 +28,10 @@ public abstract partial class CLib
     }
     /// <summary>Only the types whose data are bytes: the port keeps no C structs in frames.</summary>
     public static AVFrameSideData av_frame_get_side_data(AVFrame f, int type) =>
+        type == SkipSamples ? f.Trim is { } t ? new() { data = new(t), size = (ulong)t.Length, type = type } : null! :
         type is DisplayMatrix.FrameSideDataType or 15 /* ICC profile */ or Images.Exif.FrameSideDataType ? f.Side?.Find(s => s.type == type)! : null!;
+
+    public static void av_frame_remove_side_data(AVFrame f, int type) { if (type == SkipSamples) f.Trim = null; else f.Side?.RemoveAll(s => s.type == type); }
 
     /// <summary>av_exif_matrix_to_orientation</summary>
     public static int av_exif_matrix_to_orientation(PS32 m)

@@ -63,7 +63,7 @@ public sealed class Vlc
     /// ff_vlc_init_from_lengths: codes are assigned in order from the lengths; negative lengths reserve code space
     /// without a symbol, zero lengths are skipped.
     /// </summary>
-    public static Vlc FromLengths(int bits, ReadOnlySpan<sbyte> lengths, ReadOnlySpan<int> symbols = default, int symbolOffset = 0)
+    public static Vlc FromLengths(int bits, ReadOnlySpan<sbyte> lengths, ReadOnlySpan<int> symbols = default, int symbolOffset = 0, bool littleEndian = false)
     {
         var list = new List<Code>(lengths.Length);
         ulong code = 0;
@@ -76,7 +76,9 @@ public sealed class Vlc
             code += 1UL << (32 - len);
         }
         if (code > 1UL << 32) throw FFmpegException.InvalidData("over-subscribed VLC");
-        return new(bits, list);
+        var vlc = new Vlc(bits, list);
+        if (littleEndian) vlc.ReverseIndices(0, bits);
+        return vlc;
     }
 
     private static int Build(List<int> table, int bits, List<Code> codes, int start, int end, int consumed)

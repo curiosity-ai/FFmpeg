@@ -161,7 +161,7 @@ public partial class Fmt_bintext
     public static FFInputFormat ff_tty_demuxer() => new Fmt_bintext().ff_tty_demuxer_();
     private FFInputFormat ff_tty_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "tty", long_name = "Tele-typewriter", flags = AVFMT_GENERIC_INDEX, extensions = "ans,art,asc,diz,ice,nfo,txt,vt", options = [
             new("chars_per_frame", "INT", 6000L, null, static (o, v) => ((TtyDemuxContext)o).chars_per_frame = (int)v.i64),
-            new("video_size", "IMAGE_SIZE", 0, null, static (o, v) => ((TtyDemuxContext)o).width = (int)v.i64),
+            new("video_size", "IMAGE_SIZE", 0, null, static (o, v) => { var p = (TtyDemuxContext)o; (p.width, p.height) = (v.q.num, v.q.den); }),
             new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((TtyDemuxContext)o).framerate = v.q),
         ] }, new_priv = static () => new TtyDemuxContext(), read_probe = read_probe, read_header = read_header, read_packet = read_packet_tty };
 }

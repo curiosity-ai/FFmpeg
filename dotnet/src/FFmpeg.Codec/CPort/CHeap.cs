@@ -14,7 +14,7 @@ namespace FFmpeg.Codec.CPort;
 /// </remarks>
 internal sealed class CHeap
 {
-    private const int MinSize = 1024, MaxCached = 256 << 20;
+    private const int MinSize = 64, MaxCached = 256 << 20;
     private const ulong MarkA = 0x9E3779B97F4A7C15, MarkB = 0xC2B2AE3D27D4EB4F;
     [ThreadStatic] private static CHeap? s_current;
     private readonly Stack<byte[]>?[] _free = new Stack<byte[]>?[32 * 4];
