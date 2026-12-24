@@ -373,15 +373,17 @@ public partial class Vc2Enc
         }
     }
 
+    // C reads behind bands smaller than 4x4, where the coefficients of the next larger band remain: both need the layout of the C code.
+
     public void vc2_subband_dwt_97(VC2TransformContext t, PS32 data, long stride, int width, int height)
     {
-        if (width < 4 || height < 4) vc2_subband_dwt_97_small(t, data, stride, width, height);
+        if (width < 8 || height < 8) vc2_subband_dwt_97_small(t, data, stride, width, height);
         else Transform(t, data, stride, width, height, false);
     }
 
     public void vc2_subband_dwt_53(VC2TransformContext t, PS32 data, long stride, int width, int height)
     {
-        if (width < 4 || height < 4) vc2_subband_dwt_53_small(t, data, stride, width, height);
+        if (width < 8 || height < 8) vc2_subband_dwt_53_small(t, data, stride, width, height);
         else Transform(t, data, stride, width, height, true);
     }
 }

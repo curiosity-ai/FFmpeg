@@ -69,6 +69,9 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
             case "PIXEL_FMT": return new() { i64 = int.TryParse(s, out int f) ? f : (int)PixelFormats.FromName(s) };
             case "SAMPLE_FMT": return new() { i64 = (int)SampleFormats.FromName(s) };
         }
+        // names such as "film3+": only flags are lists
+        if (o.Type != "FLAGS" && o.Unit is not null && Array.Find(table, c => c.Set is null && c.Unit == o.Unit && c.Name == s) is { } named)
+            return new() { i64 = Convert.ToInt64(named.Default), dbl = Convert.ToDouble(named.Default) };
         long sum = 0;
         foreach (var part in s.Split('+', StringSplitOptions.RemoveEmptyEntries))
         {

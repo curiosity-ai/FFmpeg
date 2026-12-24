@@ -75,6 +75,7 @@ public class MoreImageTests
     [InlineData("sgi")] [InlineData("sgi -rle 0 -pix_fmt gray16be")] [InlineData("sunrast")] [InlineData("sunrast -rle 0 -pix_fmt gray")]
     [InlineData("wbmp")] [InlineData("xbm")] [InlineData("xwd -pix_fmt bgra")] [InlineData("xwd -pix_fmt rgb555le")]
     [InlineData("jpegls -pix_fmt rgb24")] [InlineData("jpegls -pred median -pix_fmt gray16le")]
+    [InlineData("vc2 -s 64x48")] [InlineData("vc2 -s 64x64")] [InlineData("vc2 -s 64x64 -wavelet_type 5_3")] [InlineData("cfhd -s 320x176 -pix_fmt yuv422p10le -quality film3+")] [InlineData("asv2 -q:v 1")]
     [InlineData("vc2 -pix_fmt yuv420p")] [InlineData("vc2 -wavelet_type 5_3 -pix_fmt yuv422p10le")]
     [InlineData("cfhd -s 320x176 -pix_fmt yuv422p10le")] [InlineData("cfhd -s 320x176 -pix_fmt gbrp12le")]
     [InlineData("jpeg2000 -pix_fmt yuv420p")] [InlineData("jpeg2000 -pred dwt53 -pix_fmt rgb24")]
