@@ -91,6 +91,27 @@ public class ProVideoTests
         Reference.AssertSame(file, "-c copy -f matroska");
     }
 
+    /// <summary>C needs a hardware accelerator for AV1. Without one both tools demux and probe the file, write only the header, and fail alike.</summary>
+    [Theory]
+    [InlineData("av1/annexb.obu")]
+    [InlineData("av1/still_picture_rgb.obu")]
+    [InlineData("av1/film_grain.ivf")]
+    [InlineData("av1-test-vectors/av1-1-b8-03-sizeup.ivf")]
+    [InlineData("av1-test-vectors/av1-1-b8-22-svc-L2T2.ivf")]
+    public void Av1NeedsHardware(string sample)
+    {
+        string file = Reference.Fate(sample), o1 = Path.GetTempFileName(), o2 = Path.GetTempFileName();
+        try
+        {
+            int code = Reference.ExecAny(Path.Combine(Reference.RefDir, "ffmpeg"), "-v", "quiet", "-nostdin", "-bitexact", "-i", file, "-bitexact", "-f", "framecrc", "-y", o1).Code;
+            Assert.NotEqual(0, code);
+            Assert.Equal(code, Tool.Program.Main(["-v", "quiet", "-bitexact", "-i", file, "-bitexact", "-f", "framecrc", "-y", o2]));
+            Assert.Equal(File.ReadAllText(o1), File.ReadAllText(o2));
+        }
+        finally { File.Delete(o1); File.Delete(o2); }
+        ProbeCompare.Same("-show_streams", "-show_format", "-show_packets", "-show_frames", file);
+    }
+
     /// <summary>Damaged headers: the same units are rejected as in C.</summary>
     [Theory]
     [InlineData("av1/switch_frame.ivf")]

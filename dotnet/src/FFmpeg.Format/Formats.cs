@@ -253,10 +253,10 @@ public static class FormatRegistry
 
     private static readonly Lock s_lock = new();
 
-    /// <summary>Replaces the list, so that formats may be added while other threads probe.</summary>
+    /// <summary>Replaces the list, so that formats may be added while other threads probe. The first demuxer of a name wins: two with the same probe would make every file ambiguous.</summary>
     public static void Add(DemuxerInfo d)
     {
-        lock (s_lock) s_demuxers = [.. s_demuxers, d];
+        lock (s_lock) if (!s_demuxers.Exists(x => x.Name == d.Name)) s_demuxers = [.. s_demuxers, d];
     }
 
     public static void Add(MuxerInfo m) => s_muxers.Add(m);

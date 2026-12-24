@@ -54,7 +54,7 @@ internal sealed class FileOptions(bool isInput)
             if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) continue;
             if (o.Name == "flags") AddFlags(d, o.Name, o.Value); else d[o.Name] = o.Value;
         }
-        _ = d.Threads; // reports a bad value, also for codecs without threads
+        _ = (d.Threads, d.ErrorConcealment); // report bad values, also for codecs that do not use them
         return d;
     }
 
@@ -201,8 +201,10 @@ public sealed class ToolOptions
         bool on = v != "0";
         switch (name)
         {
-            case "y": Overwrite = true; break;
-            case "n": Overwrite = false; break;
+            case "y" or "n":
+                if (Overwrite == (name == "n")) throw FFmpegException.InvalidArgument("Error, both -y and -n supplied. Exiting.");
+                Overwrite = name == "y";
+                break;
             case "copyts": CopyTs = on; break;
             case "start_at_zero": StartAtZero = on; break;
             case "xerror": ExitOnError = on; break;

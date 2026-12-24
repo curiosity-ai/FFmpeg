@@ -145,7 +145,7 @@ public class CliTests
             """);
     }
 
-    /// <summary>The exit code is the last byte of the error code; ENOSYS and errors inside the C threads differ and are left out.</summary>
+    /// <summary>The exit code is the last byte of the error code.</summary>
     [Fact]
     public void ExitCodes() => Run("""
         crc|-i /nonexistent -f framecrc
@@ -166,6 +166,32 @@ public class CliTests
         crc|-stream_loop 1 -i fate:sub/SubRip_capability_tester.srt -bitexact -f framecrc
         flv|-i YUV -c:v rawvideo -bitexact
         crc|-err_detect explode -i fate:lossless-audio/inside.tta -bitexact -f framecrc
+        crc|-i /nonexistent.obu -f framecrc
+        crc|-i /tmp -f framecrc
+        crc|-i nosuch:x -f framecrc
+        crc|-i /dev/null -f framecrc
+        crc|-f h264 -i /dev/null -f framecrc
+        crc|-f flac -i MP4 -f framecrc
+        crc|-c:v nosuch -i MP4 -f framecrc
+        crc|-i MP4 -c:v 5x -f framecrc
+        crc|-i MP4 -r foo -f framecrc
+        crc|-i MP4 -an -s foo -f framecrc
+        crc|-i MP4 -an -pix_fmt foo -f framecrc
+        crc|-i MP4 -an -threads foo -f framecrc
+        crc|-threads foo -i MP4 -an -f framecrc
+        crc|-ec foo -i MP4 -an -f framecrc
+        crc|-ec guess_mvs+deblock -i MP4 -an -bitexact -f framecrc
+        crc|-flags foo -i MP4 -an -f framecrc
+        crc|-fflags foo -i MP4 -an -f framecrc
+        crc|-probesize 1 -i MP4 -an -f framecrc
+        crc|-i MP4 -c:v copy -bsf:v nosuch -f framecrc
+        crc|-i MP4 -an -c:v ffv1 -level 77 -bitexact -f framecrc
+        crc|-i MP4 -an -c:v ffv1 -level foo -f framecrc
+        xyz|-i MP4 -an
+        crc|-i MP4 -an -f framecrc -n
+        crc|-i fate:av1/annexb.obu -bitexact -f framecrc
+        crc|-i fate:av1/switch_frame.ivf -bitexact -f framecrc
+        crc|-i fate:avif/still_image.avif -bitexact -f framecrc
         """);
 
     /// <summary>What the encoders support makes the graph convert between limited and full range, and tags files that did not say.</summary>

@@ -34,7 +34,7 @@ public sealed class CodecOptions : Dictionary<string, string>
         return r;
     }
     /// <summary>-ec, the FF_EC_* flags.</summary>
-    internal int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
+    public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
     private static FFmpegException Unparsable(string name, string s) => FFmpegException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\"");
     /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>

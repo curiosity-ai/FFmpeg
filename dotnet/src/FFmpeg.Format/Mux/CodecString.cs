@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.Mux;
 
 /// <summary>RFC 6381 codec strings, for HLS and DASH manifests.</summary>
-internal static class CodecString
+public static class CodecString
 {
     /// <summary>get_vp9_level.</summary>
     public static int Vp9Level(CodecParameters par, Rational rate)

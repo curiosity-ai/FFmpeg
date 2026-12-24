@@ -670,7 +670,7 @@ internal sealed partial class Probe
         _t.Name("codec_type", TypeName(p.CodecType));
         _t.Str("codec_tag_string", TagName(p.CodecTag));
         _t.Str("codec_tag", $"0x{p.CodecTag:x4}");
-        if (MimeCodec(p, st.AvgFrameRate) is { } mime) _t.Str("mime_codec_string", mime);
+        if (Format.Mux.CodecString.Make(p, st.AvgFrameRate) is { } mime) _t.Str("mime_codec_string", mime);
         switch (p.CodecType)
         {
             case MediaType.Video:
@@ -861,62 +861,4 @@ internal sealed partial class Probe
     }
 
     // ----- RFC 6381 names -----
-
-    /// <summary>av_mime_codec_str; null when there is none.</summary>
-    private static string? MimeCodec(CodecParameters p, Rational rate)
-    {
-        var d = p.ExtraData;
-        switch (p.CodecId)
-        {
-            case CodecId.Vp8: return "vp8";
-            case CodecId.Vorbis: return "vorbis";
-            case CodecId.Opus: return "opus";
-            case CodecId.Flac: return "flac";
-            case CodecId.Mpeg4: return "mp4v.20";
-            case CodecId.Mp2: return "mp4a.40.33";
-            case CodecId.Mp3: return "mp4a.40.34";
-            case CodecId.Ac3: return "ac-3";
-            case CodecId.Eac3: return "ec-3";
-            case CodecId.Vp9: return Vp9Name(p, rate);
-            case CodecId.Aac:
-                int type = d.Length >= 2 ? d[0] >> 3 : p.Profile != -99 ? p.Profile + 1 : 2;
-                if (d.Length >= 2 && type == 31) type = (BinaryPrimitives.ReadUInt16BigEndian(d) >> 5 & 0x3f) + 32;
-                return $"mp4a.40.{type}";
-            case CodecId.H264:
-                int at = d switch { [0, 0, 0, 1, var a, _, _, _, ..] when (a & 31) == 7 => 5, [0, 0, 1, var a, _, _, _, ..] when (a & 31) == 7 => 4, [1, _, _, _, ..] => 1, _ => 0 };
-                return at == 0 ? null : $"{(p.CodecTag == StreamSetup.ParseTag("avc3") ? "avc3" : "avc1")}.{d[at]:x2}{d[at + 1]:x2}{d[at + 2]:x2}";
-            case CodecId.Hevc: return HevcName(p);
-            default: return null;
-        }
-    }
-
-    private static string? HevcName(CodecParameters p)
-    {
-        // Annex B extradata with these tags has no name here.
-        if (TagName(p.CodecTag) is not ("hvc1" or "hev1") || p.ExtraData is not { Length: >= 23 } d || d[0] == 0) return null;
-        int profile = d[1] & 31, space = d[1] >> 6, level = d[12], used = 6;
-        if (profile == 0 || level == 0) return null;
-        uint compatibility = BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(2)), reversed = 0;
-        for (int i = 0; i < 32; i++) reversed |= (compatibility >> i & 1) << (31 - i);
-        string s = $"{TagName(p.CodecTag)}.{(space > 0 ? ((char)('A' + space - 1)).ToString() : "")}{profile}.{reversed:x}.{((d[1] & 32) != 0 ? 'H' : 'L')}{level}";
-        while (used > 1 && d[5 + used] == 0) used--;
-        for (int i = 0; i < used; i++) s += $".{d[6 + i]:x2}";
-        return s;
-    }
-
-    /// <summary>ff_isom_get_vpcc_features.</summary>
-    private static string Vp9Name(CodecParameters p, Rational rate)
-    {
-        if (PixelFormats.TryGet(p.PixelFormat) is not { } f || (f.Log2ChromaW, f.Log2ChromaH) is not ((1, 1) or (1, 0) or (0, 0))) return "vp9";
-        int depth = f.Comp[0].Depth, profile = p.Profile != -99 ? p.Profile : (f.Log2ChromaH == 1 ? 0 : 1) + (depth == 8 ? 0 : 2), level = p.Level;
-        if (level == -99)
-        {
-            long size = (long)p.Width * p.Height, samples = rate.Den == 0 ? 0 : size * rate.Num / rate.Den;
-            ReadOnlySpan<(long Rate, long Size, int Level)> levels = [(829440, 36864, 10), (2764800, 73728, 11), (4608000, 122880, 20), (9216000, 245760, 21), (20736000, 552960, 30), (36864000, 983040, 31),
-                (83558400, 2228224, 40), (160432128, 2228224, 41), (311951360, 8912896, 50), (588251136, 8912896, 51), (1176502272, 8912896, 52), (1176502272, 35651584, 60), (2353004544, 35651584, 61), (4706009088, 35651584, 62)];
-            level = 0;
-            if (size > 0) foreach (var l in levels) if (samples <= l.Rate && size <= l.Size) { level = l.Level; break; }
-        }
-        return string.Create(CultureInfo.InvariantCulture, $"vp09.{profile:00}.{level:00}.{depth:00}");
-    }
 }

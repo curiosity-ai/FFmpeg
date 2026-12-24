@@ -323,7 +323,7 @@ internal sealed class Sweep
         if (net.Exit == Transcoder.ErrorRateExceeded && refExit == net.Exit) net = net with { Exit = 0 };
         if (Failure(check, net, r.Contains('\n')) is { } f) return f;
         if (r != n && Failure(check, net, true) is null) n = RunFreshProcess(path, args, tmp) ?? n;
-        if (r == n) return new(check, Status.Ok, "");
+        if (r == n) return new(check, Status.Ok, refExit != 0 && !r.Split('\n').Any(static l => l.Length > 0 && l[0] != '#') ? "both fail" : ""); // AV1 needs hardware
         if (Regroup(r) is var (order, single) && single && order == Regroup(n).Item1) return new(check, Status.Ok, "cover art position varies between runs of C");
         // float codecs: everything but the checksums of the audio frames must match, and the samples within the tolerance
         var audio = new HashSet<string>();
