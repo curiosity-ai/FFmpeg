@@ -157,7 +157,7 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
 
 ## Translated code
 - User decision 2026-12-24: it stays translated and internal; only parts that miss the speed target are rewritten by hand
-- [ ] Make the types in `CPort` internal (about 1240 are still public) and let c2cs write them so
+- [x] No translated type is visible outside of its assembly
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...).
