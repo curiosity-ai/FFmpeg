@@ -178,11 +178,14 @@ public abstract class QueueFilter : VideoFilter
     /// <summary>Whether a frame of this input is needed next.</summary>
     protected abstract bool Wants(int pad);
 
+    /// <summary>More frames can be made from the input at hand; they are only made on request, so that they do not pile up.</summary>
+    protected virtual bool HasMore => false;
+
     private void Activate()
     {
         if (_busy) return;
         _busy = true;
-        try { while (!AllOutputsDone && Step()) { } }
+        try { while (!AllOutputsDone && Step() && !HasMore) { } }
         finally { _busy = false; }
     }
 
@@ -200,6 +203,11 @@ public abstract class QueueFilter : VideoFilter
 
     protected internal override bool Request()
     {
+        if (HasMore && !_busy)
+        {
+            Activate();
+            return true;
+        }
         bool any = false;
         for (int i = 0; i < _queues.Length; i++) if (Wants(i) && Inputs[i] is { Eof: false, Closed: false } l) any |= l.Src.Request();
         return any;
