@@ -52,6 +52,21 @@ public class ProbeTests
         -show_format -of nosuch MOV
         """);
 
+    /// <summary>Dynamic metadata: HDR10+, HDR Vivid, Dolby Vision, ambient viewing environment, timecodes, LCEVC; and which of packet and stream wins.</summary>
+    [Fact]
+    public void DynamicMetadata() => Run("""
+        -show_streams -show_frames fate:hevc/hdr10_plus_h265_sample.hevc
+        -show_streams -show_frames fate:hevc/hdr10plus-padded-1f.mp4
+        -show_streams -show_frames -of json fate:hevc/hdr_vivid_h265_sample.hevc
+        -show_streams -show_frames -show_packets fate:hevc/dv84.mov
+        -show_streams -show_frames fate:mov/dovi-p7.mp4
+        -show_streams -show_frames fate:mov/dovi-p7-hvce.mp4
+        -show_streams -show_frames fate:mkv/dovi-p7-hvce.mkv
+        -show_streams -show_frames -show_packets -of xml fate:mkv/hdr10_plus_vp9_sample.webm
+        -show_streams -show_frames fate:mkv/hdr10tags-both.mkv
+        -show_streams -show_frames -side_data_prefer_packet mastering_display_metadata,content_light_level fate:mkv/hdr10tags-both.mkv
+        """);
+
     [Fact]
     public void Options() => Run("""
         -pretty -show_streams -show_format -show_packets TS

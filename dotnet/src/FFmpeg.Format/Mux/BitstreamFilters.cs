@@ -50,7 +50,7 @@ public static class BitstreamFilters
             "vp9_superframe_split" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeSplitFilter(),
             "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "av1_frame_merge" or "evc_frame_merge" or "vp9_superframe" or "vp9_superframe_split" =>
                 throw FFmpegException.InvalidArgument($"Codec '{CodecDescriptors.GetName(par.CodecId)}' ({(int)par.CodecId}) is not supported by the bitstream filter '{name}'."),
-            "source" or "sink" or "lcevc_merge" => throw new FFmpegException(ErrorCode.NotSupported, $"Error parsing bitstream filter sequence '{name}': Operation not supported"), // only in graphs
+            "source" or "sink" or "lcevc_merge" => throw new FFmpegException(ErrorCode.OperationNotSupported, $"Error parsing bitstream filter sequence '{name}': Operation not supported"), // only in graphs
             _ when CBsf.All.TryGetValue(name, out var create) => new TranslatedFilter(create, options, par, tb),
             _ => throw new FFmpegException(ErrorCode.FilterNotFound, $"Unknown bitstream filter '{name}'"),
         };

@@ -86,7 +86,21 @@ public static class Exif
         r.Pos = 2;
         if (r.U16() != 42) return null;
         r.Seek(r.I32());
-        var budget = new Budget(d.Length);
+        return ParseDirectories(ref r);
+    }
+
+    /// <summary>av_exif_parse_buffer with AV_EXIF_ASSUME_LE and av_exif_ifd_to_dict: a bare little endian directory. False when it is damaged.</summary>
+    public static bool ReadTags(ReadOnlySpan<byte> d, Dictionary<string, string> tags)
+    {
+        var r = new Reader(d) { Le = true };
+        if (ParseDirectories(ref r) is not { } ifd) return false;
+        AddTags(ifd, "", tags);
+        return true;
+    }
+
+    private static List<Entry>? ParseDirectories(ref Reader r)
+    {
+        var budget = new Budget(r.Data.Length);
         List<Entry> ifd = [];
         List<int> offsets = [r.Pos];
         int next = ParseList(ref r, 0, budget, ifd, 0);

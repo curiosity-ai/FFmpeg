@@ -205,7 +205,7 @@ public abstract partial class Decoder : IDisposable
     }
 
     /// <summary>Copies timing from the packet for codecs without reordering (Pts, PktDts, Duration, BestEffortTimestamp).</summary>
-    protected static void SetTiming(Frame f, Packet p)
+    protected void SetTiming(Frame f, Packet p)
     {
         f.Pts = p.Pts;
         f.PktDts = p.Dts;
@@ -218,6 +218,8 @@ public abstract partial class Decoder : IDisposable
     }
 
     /// <summary>ff_sd_global_map and the map of ff_decode_frame_props_from_pkt: types of packets and frames. Skipped samples are handled by Output.</summary>
+    private const int GlobalTypes = 12;
+
     private static ReadOnlySpan<byte> SideDataMap =>
     [
         PacketSideDataType.Replaygain, 5, PacketSideDataType.Displaymatrix, 6, PacketSideDataType.Spherical, 13, PacketSideDataType.Stereo3d, 2, PacketSideDataType.AudioServiceType, 10,
@@ -227,11 +229,25 @@ public abstract partial class Decoder : IDisposable
         PacketSideDataType.Lcevc, 28, PacketSideDataType.IamfMixGainParam, 33, PacketSideDataType.IamfDemixingInfoParam, 34, PacketSideDataType.IamfReconGainInfoParam, 35,
     ];
 
-    /// <summary>The part of ff_decode_frame_props_from_pkt for side data: what the packet says about the picture or the samples.</summary>
-    protected static void CopySideData(Frame f, Packet p)
+    /// <summary>The frame side data type of packet side data in ff_sd_global_map, or -1.</summary>
+    internal static int FrameSideDataType(int packetType)
     {
+        for (int i = 0; i < 2 * GlobalTypes; i += 2) if (SideDataMap[i] == packetType) return SideDataMap[i + 1];
+        return -1;
+    }
+
+    /// <summary>The side data of ff_decode_frame_props: what the stream and the packet say about the picture or the samples.</summary>
+    protected void CopySideData(Frame f, Packet p)
+    {
+        if (Par.SideData.Count > 0) CopySideData(f, Par.SideData, SideDataMap[..(2 * GlobalTypes)]);
         if (p.SideData is not { Count: > 0 } list) return;
-        var map = SideDataMap;
+        CopySideData(f, list, SideDataMap);
+        if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
+    }
+
+    /// <summary>side_data_map.</summary>
+    private static void CopySideData(Frame f, List<SideData> list, ReadOnlySpan<byte> map)
+    {
         for (int i = 0; i < map.Length; i += 2)
         {
             foreach (var s in list)
@@ -242,7 +258,6 @@ public abstract partial class Decoder : IDisposable
                 break;
             }
         }
-        if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);
     }
 
     protected virtual void Dispose(bool disposing)

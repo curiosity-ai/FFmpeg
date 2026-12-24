@@ -178,7 +178,43 @@ internal sealed class HevcSei
     public readonly byte[] Md5 = new byte[48];
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
-    public void Reset() => Common.Reset();
+    public void Reset()
+    {
+        Common.Reset();
+        TimecodePresent = false;
+    }
+
+    /// <summary>The time code message; values that a message leaves out keep the ones of the last.</summary>
+    public bool TimecodePresent;
+    public int TimecodeCount;
+    public readonly (bool Drop, int Hours, int Minutes, int Seconds, int Frame)[] Timecodes = new (bool, int, int, int, int)[3];
+
+    /// <summary>decode_nal_sei_timecode.</summary>
+    private void DecodeTimecode(H264Bits gb)
+    {
+        TimecodeCount = gb.Get(2);
+        for (int i = 0; i < TimecodeCount; i++)
+        {
+            if (gb.Get1() == 0) continue;
+            ref var tc = ref Timecodes[i];
+            gb.Get(6);
+            bool full = gb.Get1() != 0;
+            gb.Get1();
+            tc.Drop = gb.Get1() != 0;
+            tc.Frame = gb.Get(9);
+            if (full || gb.Get1() != 0)
+            {
+                tc.Seconds = Math.Min(gb.Get(6), 59);
+                if (full || gb.Get1() != 0)
+                {
+                    tc.Minutes = Math.Min(gb.Get(6), 59);
+                    if (full || gb.Get1() != 0) tc.Hours = Math.Min(gb.Get(5), 23);
+                }
+            }
+            gb.Skip(gb.Get(5));
+        }
+        TimecodePresent = true;
+    }
 
     /// <summary>ff_hevc_decode_nal_sei; false on invalid data.</summary>
     public bool Decode(H264Bits gb, HevcParamSets ps, bool prefix)
@@ -245,6 +281,7 @@ internal sealed class HevcSei
                 if (id >= HevcParamSets.MaxSps) return false;
                 ActiveSpsId = (int)id;
                 return true;
+            case 136: DecodeTimecode(gb); return true;
             case 147:
                 if (payload.Length < 1) return false;
                 AltTransferPresent = true;

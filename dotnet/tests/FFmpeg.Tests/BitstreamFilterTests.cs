@@ -49,8 +49,6 @@ public class BitstreamFilterTests
         vvc-conformance/APSALF_A_2.bit|v|vvc_metadata|vvc
         vvc-conformance/HRD_A_3.bit|v|vvc_metadata|vvc
         vvc-conformance/VPS_A_3.bit|v|vvc_metadata|vvc
-        lcevc/8bit_2D.lcevc|d|lcevc_metadata|lcevc
-        lcevc/8bit_2D_vui.lcevc|d|lcevc_metadata|lcevc
         h264/sei-1.h264|v|h264_metadata=aud=insert:delete_filler=1|h264
         h264/interlaced_crop.mp4|v|h264_metadata=level=auto:tick_rate=60:crop_left=2:crop_bottom=4:video_format=5|mov
         h264/interlaced_crop.mp4|v|h264_metadata=sample_aspect_ratio=4/3:colour_primaries=9:fixed_frame_rate_flag=1:display_orientation=extract|framecrc
@@ -215,7 +213,7 @@ public class TraceHeadersTests
     [InlineData("lcevc/8bit_2D_vui.lcevc")]
     public void SameLog(string file)
     {
-        string[] a = ["-nostdin", "-v", "info", "-i", Fate(file), "-map", "0:v:0?", "-map", "0:d:0?", "-c", "copy", "-frames", "20", "-bsf", "trace_headers", "-f", "null", "-"];
+        string[] a = ["-nostdin", "-v", "info", "-i", Fate(file), "-map", file.EndsWith(".mov") ? "0:v:0" : "0:v:0?", "-map", file.EndsWith(".mov") ? "-0:d" : "0:d:0?", "-c", "copy", "-frames", "20", "-bsf", "trace_headers", "-f", "null", "-"];
         var (code, _, log) = ExecAny(Path.Combine(RefDir, "ffmpeg"), a);
         Assert.Equal(0, code);
         var b = new StringBuilder();

@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Hdr;
 using FFmpeg.Format;
 using FFmpeg.Format.Iamf;
 using FFmpeg.Util;
@@ -296,6 +297,7 @@ internal sealed partial class Probe
 
     private void ShowFrame(Track s, Frame f)
     {
+        _rate = s.St.AvgFrameRate;
         var (st, tb) = (s.St, s.St.TimeBase);
         _t.Begin(SectionId.Frame);
         _t.Name("media_type", TypeName(st.Par.CodecType));
@@ -440,6 +442,7 @@ internal sealed partial class Probe
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
             case 26 when d.Length >= 24: ShowAmbient(d); break;
+            default: ShowDynamicMetadata(sd); break;
             case GainMapParams.FrameSideDataType when GainMapParams.FromSideData(d) is { } gain: ShowGainMap(gain, SectionId.FrameSideData, true); break;
             case FrameIcc or FrameExif:
                 if (sd.Name is not null) _t.Str("name", sd.Name);
@@ -507,6 +510,7 @@ internal sealed partial class Probe
                 break;
             case PacketSideDataType.MasteringDisplayMetadata when d.Length >= 88: ShowMastering(d); break;
             case PacketSideDataType.ContentLightLevel when d.Length >= 8: ShowContentLight(d); break;
+            case PacketSideDataType.DynamicHdr10Plus when d.Length >= HdrPlus.Size: ShowHdrPlus(d); break;
             case PacketSideDataType.AmbientViewingEnvironment when d.Length >= 24:
                 ShowAmbient(d);
                 break;

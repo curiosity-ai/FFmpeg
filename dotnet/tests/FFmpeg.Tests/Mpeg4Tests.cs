@@ -25,6 +25,14 @@ public class Mpeg4Tests
         return tmp;
     }
 
+    [Fact]
+    public void Studio()
+    {
+        string f = Reference.Fate("mpeg4/mpeg4_sstp_dpcm.m4v");
+        Same(f);
+        AssertSame(f, "-pix_fmt yuv422p10le -vf scale=flags=accurate_rnd+bitexact -f framecrc", "-idct simple");
+    }
+
     [Theory]
     [InlineData("simple.m4v", "-c:v mpeg4 -b:v 900k")]
     [InlineData("asp.m4v", "-c:v mpeg4 -bf 2 -flags +mv4+qpel+aic -mbd rd -b:v 900k")]

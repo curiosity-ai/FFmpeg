@@ -273,7 +273,7 @@ public sealed class CBsf : IDisposable
         foreach (var k in options.Keys)
             if (_f.p.options is null || !Array.Exists(_f.p.options, o => o.Name == k && o.Set is not null)) throw new FFmpegException(ErrorCode.OptionNotFound, $"Bitstream filter '{name}' has no option '{k}'");
         try { AVOption.Apply(_f.p.options, _c.priv_data, options); }
-        catch (Exception e) when (e is FormatException or OverflowException) { throw FFmpegException.InvalidArgument($"{name}: {e.Message}"); }
+        catch (Exception e) when (e is FormatException or OverflowException) { throw new FFmpegException(e is OverflowException ? ErrorCode.OutOfRange : ErrorCode.InvalidArgument, $"{name}: {e.Message}"); }
         options.Clear();
         _c.par_in.Load(par);
         _c.par_out.Load(par);

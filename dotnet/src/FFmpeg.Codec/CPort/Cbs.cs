@@ -188,7 +188,7 @@ public abstract partial class CLibBsf
         return 0;
     }
 
-    private static int ReadData(CodedBitstreamContext c, CodedBitstreamFragment f, RefBuffer? buf, PU8 data, int size, int header)
+    protected internal static int ReadData(CodedBitstreamContext c, CodedBitstreamFragment f, RefBuffer? buf, PU8 data, int size, int header)
     {
         if (buf is not null && data.O + size + 64 <= data.A.Length) (f.data_ref, f.data) = (new() { Ref = buf.AddRef(), data = data, size = (ulong)size }, data);
         else

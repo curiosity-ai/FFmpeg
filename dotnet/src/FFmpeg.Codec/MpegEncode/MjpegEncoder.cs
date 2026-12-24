@@ -150,7 +150,7 @@ internal sealed class MjpegEncoder : MpvEnc
             if (!map.IsValid()) throw Invalid("invalid gain map parameters");
             gain = map.ToIso();
             if (_xmpGainMap != 0 && map.FitsXmp) xmp = System.Text.Encoding.UTF8.GetBytes(map.ToXmp(static v => CFormat.G(v)));
-            else if (_xmpGainMap > 0) throw FFmpegException.NotSupported("Gain map metadata is incompatible with Ultra HDR XMP");
+            else if (_xmpGainMap > 0) throw new FFmpegException(ErrorCode.OperationNotSupported, "Gain map metadata is incompatible with Ultra HDR XMP");
             else if (_xmpGainMap < 0 && !_xmpWarned)
             {
                 Log.Warn("Gain map metadata is incompatible with Ultra HDR XMP");

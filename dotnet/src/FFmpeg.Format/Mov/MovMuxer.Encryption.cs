@@ -2,13 +2,13 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using FFmpeg.Codec;
+using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format.Mov;
 
 /// <summary>
-/// The sample encryption state of one track (MOVMuxCencContext): cenc-aes-ctr, and cenc-aes-cbc ("cbcs") for audio.
-/// Not implemented: what needs parsed slice headers, i.e. AV1 and VP9, and cbcs for video.
+/// The sample encryption state of one track (MOVMuxCencContext): cenc-aes-ctr, and cenc-aes-cbc ("cbcs").
 /// </summary>
 internal sealed class TrackEncryption : IDisposable
 {
@@ -47,6 +47,9 @@ internal sealed class TrackEncryption : IDisposable
     private readonly int _infoIvSize;
     private byte[] _scratch = [];
     private int _count;
+    private readonly Cbs.CencUnits? _units;
+    /// <summary>cbcs of video encrypts one block of ten.</summary>
+    private readonly int _skip;
 
     /// <summary>total_info_needed: the sample table of the whole file needs the information, too.</summary>
     public bool TotalNeeded;
@@ -56,9 +59,11 @@ internal sealed class TrackEncryption : IDisposable
     {
         var id = par.CodecId;
         bool video = id is CodecId.H264 or CodecId.Hevc or CodecId.Vvc or CodecId.Av1 or CodecId.Vp9;
-        if (id is CodecId.Av1 or CodecId.Vp9 || cbc && par.CodecType == MediaType.Video)
-            throw FFmpegException.NotSupported($"{(cbc ? "cenc-aes-cbc" : "cenc-aes-ctr")} encryption of {CodecDescriptors.GetName(id)} is not implemented");
         TotalNeeded = totalNeeded;
+        // only a part of the slices is encrypted, so their headers are parsed
+        if (id is CodecId.Av1 or CodecId.Vp9 || cbc && id is CodecId.H264 or CodecId.Hevc) _units = new(par, !cbc);
+        else if (cbc && par.CodecType == MediaType.Video) throw FFmpegException.InvalidArgument($"no cbcs encryption of {CodecDescriptors.GetName(id)}");
+        _skip = cbc && par.CodecType == MediaType.Video ? 144 : 0;
         if (cbc)
         {
             _cbc = AesCtr.CreateAes(key);
@@ -90,14 +95,19 @@ internal sealed class TrackEncryption : IDisposable
         if (_subsamples) Add([0, 0]);
     }
 
-    /// <summary>auxiliary_info_add_subsample. The clear part is at most a few bytes here.</summary>
+    /// <summary>auxiliary_info_add_subsample. A long clear part takes several entries.</summary>
     private void Subsample(int clear, int encrypted)
+    {
+        for (; clear > ushort.MaxValue; clear -= ushort.MaxValue) AddSubsample(ushort.MaxValue, 0);
+        AddSubsample(clear, encrypted);
+    }
+
+    private void AddSubsample(int clear, int encrypted)
     {
         if (!_subsamples) return;
         if (_info.Length - _info.Start + 6 > 255)
         {
-            _info.Length = _info.Start;
-            _total.Length = _total.Start;
+            Reset();
             throw FFmpegException.InvalidData("A version 0 saiz entry can't exceed 255. Ensure the encoder is configured accordingly.");
         }
         Span<byte> d = stackalloc byte[6];
@@ -124,9 +134,19 @@ internal sealed class TrackEncryption : IDisposable
         if (_ctr is not null) _ctr.Crypt(d);
         else
         {
-            // cbcs without a pattern: the incomplete block at the end stays clear
+            // the incomplete block at the end stays clear
             int n = data.Length & ~15;
-            if (n > 0) _cbc!.EncryptCbc(data[..n], _iv, d, PaddingMode.None);
+            if (_skip == 0 && n > 0) _cbc!.EncryptCbc(data[..n], _iv, d, PaddingMode.None);
+            else if (n > 0)
+            {
+                Span<byte> chain = stackalloc byte[16];
+                _iv.CopyTo(chain);
+                for (int i = 0; i < n; i += 16 + _skip)
+                {
+                    _cbc!.EncryptCbc(data.Slice(i, 16), chain, d.Slice(i, 16), PaddingMode.None);
+                    d.Slice(i, 16).CopyTo(chain);
+                }
+            }
         }
         pb.Write(d);
     }
@@ -138,6 +158,46 @@ internal sealed class TrackEncryption : IDisposable
         Subsample(0, data.Length);
         WriteEncrypted(pb, data);
         End();
+    }
+
+    /// <summary>ff_mov_cenc_avc_parse_nal_units and ff_mov_cenc_write_units for what needs parsed headers. Returns the size, 0 if there was nothing to write.</summary>
+    public int WriteParsed(IOWriter pb, Packet pkt, bool filterPs)
+    {
+        int size;
+        Start();
+        try
+        {
+            size = _units!.Split(pkt, filterPs);
+            foreach (var (clear, encrypted) in _units.Subsamples) Subsample((int)clear, (int)encrypted);
+        }
+        catch (FFmpegException)
+        {
+            Reset();
+            throw;
+        }
+        if (size == 0)
+        {
+            Reset();
+            return 0;
+        }
+        foreach (var p in _units.Pieces)
+        {
+            if (p.Array is null) pb.WriteU32BE((uint)p.Length);
+            else if (p.Encrypt) WriteEncrypted(pb, p.Span);
+            else pb.Write(p.Span);
+        }
+        End();
+        return size;
+    }
+
+    /// <summary>Whether the packets go to <see cref="WriteParsed"/>.</summary>
+    public bool Parses => _units is not null;
+
+    /// <summary>auxiliary_info_reset.</summary>
+    private void Reset()
+    {
+        _info.Length = _info.Start;
+        _total.Length = _total.Start;
     }
 
     /// <summary>ff_mov_cenc_avc_parse_nal_units, for the units of an Annex B packet.</summary>
@@ -166,8 +226,7 @@ internal sealed class TrackEncryption : IDisposable
                 if (d.Length > lengthSize) foreach (byte b in d[..lengthSize]) size = size << 8 | b;
                 if (size == 0 || size > d.Length - lengthSize)
                 {
-                    _info.Length = _info.Start;
-                    _total.Length = _total.Start;
+                    Reset();
                     throw FFmpegException.InvalidData($"CENC-AVC: nal size {size} remaining {d.Length}");
                 }
                 int n = (int)size;
@@ -232,7 +291,7 @@ internal sealed class TrackEncryption : IDisposable
         pb.WriteU32BE(tenc);
         pb.WriteTag("tenc");
         pb.WriteU32BE(cbc ? 1u << 24 : 0);
-        pb.WriteU24BE(cbc ? 0x001001u : 1);
+        pb.WriteU24BE(!cbc ? 1u : _skip != 0 ? 0x001901u : 0x001001);
         pb.WriteByte((byte)(cbc ? 0 : CtrIvSize));
         pb.Write(kid);
         if (!cbc) return;
@@ -244,6 +303,7 @@ internal sealed class TrackEncryption : IDisposable
     {
         _ctr?.Dispose();
         _cbc?.Dispose();
+        _units?.Dispose();
     }
 }
 
@@ -281,17 +341,24 @@ internal sealed partial class MovMuxer
     {
         if (!_encrypt) return;
         var par = t.Par;
+        if (_encryptCbc && t.Iamf is not null) throw new FFmpegException(ErrorCode.NotImplemented, "CBCS encryption is unsupported for IAMF tracks");
         if (_encryptCbc && (par.CodecType is not (MediaType.Audio or MediaType.Video) || par.CodecType == MediaType.Audio && par.CodecId is >= CodecId.Pcm_s16le and <= CodecId.Pcm_f64le))
-            throw FFmpegException.NotSupported($"CBCS encryption is unsupported for {CodecDescriptors.GetName(par.CodecId)} tracks");
+            throw new FFmpegException(ErrorCode.NotImplemented, $"CBCS encryption is unsupported for {CodecDescriptors.GetName(par.CodecId)} tracks");
         t.Encryption = new(_encryptCbc, _encryptionKey, _encryptionIv, par, BitExact, !Has(MovFlags.Fragment) || Has(MovFlags.HybridFragmented) || !Has(MovFlags.EmptyMoov));
     }
 
     /// <summary>The last branch of ff_mov_write_packet.</summary>
-    private static void WriteEncrypted(IOWriter pb, Track t, TrackEncryption e, Packet pkt)
+    private static void WriteEncrypted(IOWriter pb, Track t, TrackEncryption e, Packet pkt, ref int size)
     {
         var extra = t.Vos;
         var id = t.Par.CodecId;
         if (id == CodecId.Vvc) throw FFmpegException.NotSupported("encryption of VVC");
+        if (e.Parses)
+        {
+            int n = e.WriteParsed(pb, pkt, false);
+            if (id is CodecId.Av1 or CodecId.Vp9) size = n;
+            return;
+        }
         if (id == CodecId.H264 && extra.Length > 4) e.WriteUnits(pb, pkt.Data, (extra[4] & 3) + 1);
         else if (id == CodecId.Hevc && extra.Length > 21) e.WriteUnits(pb, pkt.Data, (extra[21] & 3) + 1);
         else e.WritePacket(pb, pkt.Data);

@@ -6,7 +6,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.Mpeg4;
 
 /// <summary>State of the MPEG-4 video object layer and plane headers (ff_mpeg4_parse_picture_header), shared by the decoder and the parser.</summary>
-internal sealed class Mpeg4Header(CodecParameters par, uint codecTag)
+internal sealed partial class Mpeg4Header(CodecParameters par, uint codecTag)
 {
     public const int Skipped = 100, Invalid = -1;
     public const int RectShape = 0, BinOnlyShape = 2, GrayShape = 3, StaticSprite = 1, GmcSprite = 2;
@@ -64,7 +64,7 @@ internal sealed class Mpeg4Header(CodecParameters par, uint codecTag)
         if (codecTag == 0x46315657 && gb.Peek(24) == 0x575630) // WV1F
         {
             gb.Skip(24);
-            if (gb.Read(8) == 0xF0) return Vop(ref gb, parseOnly);
+            if (gb.Read(8) == 0xF0) return Studio ? StudioVop(ref gb) : Vop(ref gb, parseOnly);
         }
         bool vol = false;
         uint code = 0xff;
@@ -97,24 +97,33 @@ internal sealed class Mpeg4Header(CodecParameters par, uint codecTag)
                 case 0x1B0:
                     int profile = (int)gb.Read(4), level = (int)gb.Read(4);
                     if (profile == 0 && level == 8) level = 0;
-                    if (profile == 14 && level is > 0 and < 9) return Studio();
+                    if (profile == 14 && level is > 0 and < 9)
+                    {
+                        Studio = true;
+                        NextStudioCode(ref gb);
+                    }
+                    else if (Studio)
+                    {
+                        Log.Error("Mix of studio and non studio profile");
+                        return Invalid;
+                    }
                     (Par.Profile, Par.Level) = (profile, level);
                     break;
                 case 0x1B5:
-                    VisualObject(ref gb);
+                    if (Studio)
+                    {
+                        gb.Skip(4);
+                        if (gb.Read(4) != 1) return Invalid;
+                        NextStudioCode(ref gb);
+                    }
+                    else VisualObject(ref gb);
                     break;
                 case 0x1B6:
-                    return Vop(ref gb, parseOnly);
+                    return Studio ? StudioVop(ref gb) : Vop(ref gb, parseOnly);
             }
             gb.AlignToByte();
             code = 0xff;
         }
-    }
-
-    private static int Studio()
-    {
-        Log.Error("MPEG-4 simple studio profile is not supported");
-        return Invalid;
     }
 
     private void VisualObject(ref BitReader gb)
@@ -135,7 +144,14 @@ internal sealed class Mpeg4Header(CodecParameters par, uint codecTag)
     {
         gb.Skip(1);
         VoType = (int)gb.Read(8);
-        if (VoType is 14 or 15) return Studio();
+        if (VoType is 14 or 15)
+        {
+            if (Par.Profile is not (-99 or 14)) return Invalid;
+            Studio = true;
+            Par.Profile = 14;
+            return StudioVol(ref gb);
+        }
+        if (Studio) return Invalid;
         int verId = 1;
         if (gb.ReadBit())
         {

@@ -52,7 +52,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
             {
                 v = Parse(table, o, s);
                 double n = o.Type is "RATIONAL" or "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
-                if (o.Type is not ("STRING" or "BINARY" or "COLOR") && (n < o.Min || n > o.Max)) throw FFmpegException.InvalidArgument($"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+                if (o.Type is not ("STRING" or "BINARY" or "COLOR") && (n < o.Min || n > o.Max)) throw new FFmpegException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
             }
             else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" or "COLOR" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };

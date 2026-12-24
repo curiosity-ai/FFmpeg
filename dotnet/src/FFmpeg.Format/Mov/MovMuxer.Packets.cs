@@ -371,7 +371,8 @@ internal sealed partial class MovMuxer
             || id is CodecId.Hevc or CodecId.Vvc && vos.Length > 6 && NalUnits.HasStartCode(vos) || id == CodecId.Lcevc && vos.Length > 0 && vos[0] != 1)
         {
             size = NalUnits.Split(pkt.Data, _nals);
-            if (t.Encryption is { } enc) enc.WriteAnnexB(pb, pkt.Data, _nals);
+            if (t.Encryption is { Parses: true } parsed) size = parsed.WriteParsed(pb, pkt, id == CodecId.Hevc && t.Tag == Fcc("hvc1"));
+            else if (t.Encryption is { } enc) enc.WriteAnnexB(pb, pkt.Data, _nals);
             else if (id == CodecId.Hevc && t.Tag == Fcc("hvc1"))
             {
                 // the parameter sets are in the configuration record only
@@ -387,7 +388,7 @@ internal sealed partial class MovMuxer
             }
             else NalUnits.Write(pb, pkt.Data, _nals);
         }
-        else if (id == CodecId.Av1)
+        else if (id == CodecId.Av1 && t.Encryption is null)
         {
             size = Av1Obus.Filter(pb, pkt.Data);
             if (_mode == Mode.Avif && _itemSizes[pkt.StreamIndex] == 0) _itemSizes[pkt.StreamIndex] = (uint)size;
@@ -415,7 +416,11 @@ internal sealed partial class MovMuxer
             pb.WriteTag("cdat");
             for (int i = 0; i + 2 < d.Length; i += 3) if (d[i] == 0xFC) pb.Write(d.Slice(i + 1, 2));
         }
-        else if (t.Encryption is { } enc) WriteEncrypted(pb, t, enc, pkt);
+        else if (t.Encryption is { } enc)
+        {
+            WriteEncrypted(pb, t, enc, pkt, ref size);
+            if (size == 0 && id == CodecId.Av1) return;
+        }
         else pb.Write(pkt.Data);
 
         if (t.Entry == t.Cluster.Length) Array.Resize(ref t.Cluster, Math.Max(1024, t.Entry * 2));

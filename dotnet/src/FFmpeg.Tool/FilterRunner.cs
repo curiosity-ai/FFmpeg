@@ -531,7 +531,7 @@ internal sealed class FilterRunner : IDisposable
         var tb = o.EncoderTimeBase switch
         {
             "" or "0" or "0:1" or "0/1" => new Rational(0, 0),
-            "demux" => Inputs.Count > 0 && Inputs[0].DecoderTimeBase is { Num: > 0, Den: > 0 } d ? d : throw FFmpegException.InvalidArgument("Demuxing timebase not available - cannot use it for encoding"),
+            "demux" => !IsInternal && Inputs.Count > 0 && Inputs[0].DecoderTimeBase is { Num: > 0, Den: > 0 } d ? d : throw FFmpegException.InvalidArgument("Demuxing timebase not available - cannot use it for encoding"),
             "filter" => f.TimeBase,
             var s => ParseUtils.Ratio(s.Replace('/', ':'), int.MaxValue),
         };

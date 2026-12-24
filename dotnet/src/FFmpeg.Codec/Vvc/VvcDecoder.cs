@@ -81,6 +81,7 @@ internal sealed class VvcDecoder : Decoder
     public VvcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _pkt = new(_cbs);
+        _sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
         _delay = options.TryGetValue("flags", out var f0) && f0.Contains("low_delay") ? 1 : Math.Min(Environment.ProcessorCount, 16);
         _s = new() { AllocFrame = AllocFrame, GdrRecoveryPointPoc = INV_POC };
         _s.OutputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
@@ -266,6 +267,7 @@ internal sealed class VvcDecoder : Decoder
             if (frame.InUse != 0) continue;
             var v = frame.Frame.Frame;
             v.AllocVideo(sps.PixFmt, pps.Width, pps.Height);
+            _sei.Common.AttachLcevc(v);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();
