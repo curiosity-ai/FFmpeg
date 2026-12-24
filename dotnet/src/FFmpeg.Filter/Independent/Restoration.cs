@@ -10,5 +10,6 @@ public static partial class FilterRegistry
         Add("smartblur", static () => new OutlineBlur());
         Add("sab", static () => new ShapeAdaptiveBlur());
         Add("vaguedenoiser", static () => new WaveletShrinkage());
+        Add("spp", static () => new SimplePostProcess());
     }
 }
