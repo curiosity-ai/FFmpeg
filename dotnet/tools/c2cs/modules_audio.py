@@ -26,7 +26,6 @@ _MISC = {
     'Rka': dict(src=c('rka')),
     'TwinVq': dict(src=c('twinvq', 'twinvqdec', 'metasound'), base='CelpBase'),
     'Qdm2': dict(src=c('qdm2'), skip=['qdm2_synthesis_filter'], patch={'ff_mpa_synth_init_float();': '', 'ff_mpadsp_init(&s->mpadsp);': ''}),
-    'Qdmc': dict(src=c('qdmc')),
     'Imc': dict(src=c('imc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
     'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc')),
@@ -184,7 +183,6 @@ _TX = 'void c2cs_tx(AVTXContext *c, av_tx_fn fn, AVComplexFloat *d, AVComplexFlo
 patch('Qdm2', {'typedef struct FFTTone {': _TX + 'typedef struct FFTTone {', 'q->rdft_fn(q->rdft_ctx, q->fft.temp[channel], q->fft.complex[channel],\n               sizeof(AVComplexFloat));':
     'c2cs_tx(q->rdft_ctx, q->rdft_fn, q->fft.temp[channel], q->fft.complex[channel]);',
     'memcpy(&q->fft_tones[q->fft_tone_end], tone, sizeof(FFTTone));': 'q->fft_tones[q->fft_tone_end] = *tone;'})
-patch('Qdmc', {'typedef struct QDMCContext {': _TX + 'typedef struct QDMCContext {', 's->itx_fn(s->fft_ctx, s->cmplx_out[ch], s->cmplx_in[ch], sizeof(float));': 'c2cs_tx(s->fft_ctx, s->itx_fn, s->cmplx_out[ch], s->cmplx_in[ch]);'})
 patch('Rka', {'dst[0]': '(*dst)'})
 patch('Speex', {'void *LtpParam;': 'struct LtpParams *LtpParam;', 'const void *innovation_params;': 'const SplitCodebookParams *innovation_params;', 'const void *par,': 'const PARAMS *par,',
     'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const void *': 'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const struct LtpParams *',

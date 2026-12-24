@@ -50,6 +50,16 @@ internal sealed class CDecoder : Decoder
         Sync();
     }
 
+    public override bool ParametersOnly
+    {
+        set
+        {
+            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : 0;
+        }
+    }
+
+    private const int CapSkipFrameFillParam = 1 << 3, DiscardAll = 48;
+
     private int Guard(FFCodec f, Func<FFCodec, AVCodecContext, int> run)
     {
         try { return run(f, _c); }
@@ -118,6 +128,7 @@ internal sealed class CDecoder : Decoder
             Sync(); // the context may already have the values of the header
             Check(consumed, _c.codec.name);
         }
+        if (_c.skip_frame != 0) Sync(); // no frame brings the parameters
         if (!_audio || consumed >= p.size || consumed == 0 && !got) return false;
         p.data.O += consumed;
         p.size -= consumed;
@@ -149,7 +160,11 @@ internal sealed class CDecoder : Decoder
             _f.pict_type = _initialType;
             _f.flags |= _intra ? 2 : 0;
             int ret = Guard(_c.FF, (f, c) => f.cb.receive_frame(c, _f));
-            if (ret == -11 || ret == -541478725) return;
+            if (ret == -11 || ret == -541478725)
+            {
+                if (_c.skip_frame != 0) Sync();
+                return;
+            }
             if (ret < 0) { CLib.av_frame_unref(_f); CLib.av_packet_unref(_c.Queued); Sync(); Check(ret, _c.codec.name); }
             Emit();
         }

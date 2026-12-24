@@ -121,6 +121,12 @@ public abstract partial class Decoder : IDisposable
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
     public virtual (string Name, string Value)[] ExportedOptions => [];
 
+    /// <summary>
+    /// AVDISCARD_ALL while avformat_find_stream_info looks for the parameters: a decoder with FF_CODEC_CAP_SKIP_FRAME_FILL_PARAM reads the
+    /// headers into <see cref="Par"/> and leaves the picture out. The others decode as usual.
+    /// </summary>
+    public virtual bool ParametersOnly { set { } }
+
     /// <summary>The decoder can output several views of a frame (options view_ids, view_ids_available); each has view ID side data.</summary>
     public virtual bool HasViews => false;
     /// <summary>

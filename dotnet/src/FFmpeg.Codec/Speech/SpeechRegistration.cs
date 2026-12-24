@@ -1,4 +1,5 @@
 // Registration of the speech codecs (LGPL-2.1-or-later).
+using FFmpeg.Codec.QDesign;
 using FFmpeg.Codec.Speech;
 using FFmpeg.Util;
 
@@ -19,7 +20,11 @@ internal static partial class Registration
         RegisterSpeechC();
     }
 
-    static partial void RegisterMiscAudio() => RegisterMiscAudioC();
+    static partial void RegisterMiscAudio()
+    {
+        CodecRegistry.Add(new DecoderInfo("qdmc", CodecId.Qdmc, static (p, o) => new QdmcDecoder(p, o)));
+        RegisterMiscAudioC();
+    }
 
     /// <summary>Codecs translated by tools/c2cs.</summary>
     static partial void RegisterSpeechC();

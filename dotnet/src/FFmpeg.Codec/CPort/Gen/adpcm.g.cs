@@ -3366,16 +3366,8 @@ internal partial class Adpcm : Dsp
     private FFCodec ff_adpcm_4xm_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_4xm", long_name = "ADPCM 4X Movie", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_4XM, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_afc_decoder() => new Adpcm().ff_adpcm_afc_decoder_();
-    private FFCodec ff_adpcm_afc_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_afc", long_name = "ADPCM Nintendo Gamecube AFC", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_AFC, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_agm_decoder() => new Adpcm().ff_adpcm_agm_decoder_();
     private FFCodec ff_adpcm_agm_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_agm", long_name = "ADPCM AmuseGraphics Movie", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_AGM, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_aica_decoder() => new Adpcm().ff_adpcm_aica_decoder_();
-    private FFCodec ff_adpcm_aica_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_aica", long_name = "ADPCM Yamaha AICA", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_AICA, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_argo_decoder() => new Adpcm().ff_adpcm_argo_decoder_();
@@ -3384,14 +3376,6 @@ internal partial class Adpcm : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_circus_decoder() => new Adpcm().ff_adpcm_circus_decoder_();
     private FFCodec ff_adpcm_circus_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_circus", long_name = "ADPCM Circus", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_CIRCUS, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ct_decoder() => new Adpcm().ff_adpcm_ct_decoder_();
-    private FFCodec ff_adpcm_ct_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ct", long_name = "ADPCM Creative Technology", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_CT, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_dtk_decoder() => new Adpcm().ff_adpcm_dtk_decoder_();
-    private FFCodec ff_adpcm_dtk_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_dtk", long_name = "ADPCM Nintendo Gamecube DTK", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_DTK, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ea_decoder() => new Adpcm().ff_adpcm_ea_decoder_();
@@ -3426,32 +3410,12 @@ internal partial class Adpcm : Dsp
     private FFCodec ff_adpcm_ima_amv_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_amv", long_name = "ADPCM IMA AMV", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_AMV, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_apc_decoder() => new Adpcm().ff_adpcm_ima_apc_decoder_();
-    private FFCodec ff_adpcm_ima_apc_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_apc", long_name = "ADPCM IMA CRYO APC", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_APC, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_apm_decoder() => new Adpcm().ff_adpcm_ima_apm_decoder_();
-    private FFCodec ff_adpcm_ima_apm_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_apm", long_name = "ADPCM IMA Ubisoft APM", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_APM, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_citrix_decoder() => new Adpcm().ff_adpcm_ima_citrix_decoder_();
     private FFCodec ff_adpcm_ima_citrix_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_citrix", long_name = "ADPCM IMA Citrix", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_CITRIX, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_cunning_decoder() => new Adpcm().ff_adpcm_ima_cunning_decoder_();
-    private FFCodec ff_adpcm_ima_cunning_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_cunning", long_name = "ADPCM IMA Cunning Developments", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_CUNNING, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_dat4_decoder() => new Adpcm().ff_adpcm_ima_dat4_decoder_();
     private FFCodec ff_adpcm_ima_dat4_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_dat4", long_name = "ADPCM IMA Eurocom DAT4", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_DAT4, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_dk3_decoder() => new Adpcm().ff_adpcm_ima_dk3_decoder_();
-    private FFCodec ff_adpcm_ima_dk3_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_dk3", long_name = "ADPCM IMA Duck DK3", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_DK3, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_dk4_decoder() => new Adpcm().ff_adpcm_ima_dk4_decoder_();
-    private FFCodec ff_adpcm_ima_dk4_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_dk4", long_name = "ADPCM IMA Duck DK4", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_DK4, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_ea_eacs_decoder() => new Adpcm().ff_adpcm_ima_ea_eacs_decoder_();
@@ -3460,10 +3424,6 @@ internal partial class Adpcm : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_ea_sead_decoder() => new Adpcm().ff_adpcm_ima_ea_sead_decoder_();
     private FFCodec ff_adpcm_ima_ea_sead_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_ea_sead", long_name = "ADPCM IMA Electronic Arts SEAD", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_EA_SEAD, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_escape_decoder() => new Adpcm().ff_adpcm_ima_escape_decoder_();
-    private FFCodec ff_adpcm_ima_escape_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_escape", long_name = "ADPCM IMA Acorn Escape", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_ESCAPE, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_hvqm2_decoder() => new Adpcm().ff_adpcm_ima_hvqm2_decoder_();
@@ -3490,48 +3450,16 @@ internal partial class Adpcm : Dsp
     private FFCodec ff_adpcm_ima_mtf_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_mtf", long_name = "ADPCM IMA Capcom's MT Framework", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_MTF, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_oki_decoder() => new Adpcm().ff_adpcm_ima_oki_decoder_();
-    private FFCodec ff_adpcm_ima_oki_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_oki", long_name = "ADPCM IMA Dialogic OKI", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_OKI, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_pda_decoder() => new Adpcm().ff_adpcm_ima_pda_decoder_();
     private FFCodec ff_adpcm_ima_pda_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_pda", long_name = "ADPCM IMA PlayDate", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_PDA, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_qt_decoder() => new Adpcm().ff_adpcm_ima_qt_decoder_();
-    private FFCodec ff_adpcm_ima_qt_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_qt", long_name = "ADPCM IMA QuickTime", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_QT, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_rad_decoder() => new Adpcm().ff_adpcm_ima_rad_decoder_();
     private FFCodec ff_adpcm_ima_rad_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_rad", long_name = "ADPCM IMA Radical", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_RAD, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_ssi_decoder() => new Adpcm().ff_adpcm_ima_ssi_decoder_();
-    private FFCodec ff_adpcm_ima_ssi_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_ssi", long_name = "ADPCM IMA Simon & Schuster Interactive", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_SSI, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_smjpeg_decoder() => new Adpcm().ff_adpcm_ima_smjpeg_decoder_();
     private FFCodec ff_adpcm_ima_smjpeg_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_smjpeg", long_name = "ADPCM IMA Loki SDL MJPEG", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_SMJPEG, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_alp_decoder() => new Adpcm().ff_adpcm_ima_alp_decoder_();
-    private FFCodec ff_adpcm_ima_alp_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_alp", long_name = "ADPCM IMA High Voltage Software ALP", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_ALP, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_wav_decoder() => new Adpcm().ff_adpcm_ima_wav_decoder_();
-    private FFCodec ff_adpcm_ima_wav_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_wav", long_name = "ADPCM IMA WAV", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_WAV, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_ws_decoder() => new Adpcm().ff_adpcm_ima_ws_decoder_();
-    private FFCodec ff_adpcm_ima_ws_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_ws", long_name = "ADPCM IMA Westwood", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_WS, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ima_xbox_decoder() => new Adpcm().ff_adpcm_ima_xbox_decoder_();
-    private FFCodec ff_adpcm_ima_xbox_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_xbox", long_name = "ADPCM IMA Xbox", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_XBOX, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_ms_decoder() => new Adpcm().ff_adpcm_ms_decoder_();
-    private FFCodec ff_adpcm_ms_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ms", long_name = "ADPCM Microsoft", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_MS, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_mtaf_decoder() => new Adpcm().ff_adpcm_mtaf_decoder_();
@@ -3558,22 +3486,6 @@ internal partial class Adpcm : Dsp
     private FFCodec ff_adpcm_sanyo_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_sanyo", long_name = "ADPCM Sanyo", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_SANYO, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_sbpro_2_decoder() => new Adpcm().ff_adpcm_sbpro_2_decoder_();
-    private FFCodec ff_adpcm_sbpro_2_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_sbpro_2", long_name = "ADPCM Sound Blaster Pro 2-bit", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_SBPRO_2, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_sbpro_3_decoder() => new Adpcm().ff_adpcm_sbpro_3_decoder_();
-    private FFCodec ff_adpcm_sbpro_3_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_sbpro_3", long_name = "ADPCM Sound Blaster Pro 2.6-bit", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_SBPRO_3, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_sbpro_4_decoder() => new Adpcm().ff_adpcm_sbpro_4_decoder_();
-    private FFCodec ff_adpcm_sbpro_4_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_sbpro_4", long_name = "ADPCM Sound Blaster Pro 4-bit", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_SBPRO_4, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_swf_decoder() => new Adpcm().ff_adpcm_swf_decoder_();
-    private FFCodec ff_adpcm_swf_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_swf", long_name = "ADPCM Shockwave Flash", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_SWF, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_thp_le_decoder() => new Adpcm().ff_adpcm_thp_le_decoder_();
     private FFCodec ff_adpcm_thp_le_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_thp_le", long_name = "ADPCM Nintendo THP (little-endian)", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_THP_LE, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
@@ -3588,10 +3500,6 @@ internal partial class Adpcm : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_xmd_decoder() => new Adpcm().ff_adpcm_xmd_decoder_();
     private FFCodec ff_adpcm_xmd_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_xmd", long_name = "ADPCM Konami XMD", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_XMD, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
-
-    /// <summary>A new instance of the module with its description.</summary>
-    public static FFCodec ff_adpcm_yamaha_decoder() => new Adpcm().ff_adpcm_yamaha_decoder_();
-    private FFCodec ff_adpcm_yamaha_decoder_() => new FFCodec { p = new AVCodec { name = "adpcm_yamaha", long_name = "ADPCM Yamaha", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_YAMAHA, capabilities = AV_CODEC_CAP_DR1 }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ADPCMDecodeContext(), init = adpcm_decode_init, cb = new FFCodec_cb { decode = adpcm_decode_frame }, flush = adpcm_flush };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_zork_decoder() => new Adpcm().ff_adpcm_zork_decoder_();
