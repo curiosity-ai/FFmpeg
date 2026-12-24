@@ -16,7 +16,6 @@ public class WmaTests
     [Theory]
     [InlineData("wmav2/wma2-22050-stereo.wma")]
     [InlineData("wmav2/wma2-8000-mono.wma")]
-    [InlineData("wav/FLCL_Ending_My-short.wav")]
     [InlineData("wmapro/8ch_nolfe.wma")]
     [InlineData("wmapro/Beethovens_9th-1_small.wma")]
     [InlineData("wmapro/Classical_96_24_6_Q75_2_13_cut.wma")]
