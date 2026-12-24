@@ -19,7 +19,15 @@ internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int ini
     private long ToTimeBase(long samples) => samples == FFConst.NoPts ? samples : MathUtil.RescaleQ(samples, SampleTb, timeBase);
 
     /// <summary>ff_af_queue_add.</summary>
-    public void Add(Frame f) => Add(f.Pts, f.SampleCount);
+    public void Add(Frame f)
+    {
+        int n = f.SampleCount;
+        if (f.SideData is { } l)
+            foreach (var s in l) // AV_FRAME_DATA_SKIP_SAMPLES
+                if (s.Type == 9 && s.Data.Length >= 10 && BinaryPrimitives.ReadInt32LittleEndian(s.Data.AsSpan(4)) is > 0 and var d && d < n) n -= d;
+        Add(f.Pts, n);
+    }
+
     public void Add(long framePts, int n)
     {
         long pts = framePts == FFConst.NoPts ? framePts : MathUtil.RescaleQ(framePts, timeBase, SampleTb) - _remainingDelay;

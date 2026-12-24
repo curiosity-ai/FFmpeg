@@ -164,6 +164,9 @@ internal sealed class MovTrack
     public ushort[]? UncvTypes;
     /// <summary>heif_extents: the parts of the only sample.</summary>
     public List<(long Offset, long Length)>? Extents;
+    /// <summary>The substreams of an IAMF track share this object; StreamIdOffset is added to their ids.</summary>
+    public Iamf.IamfReader? Iamf;
+    public int StreamIdOffset;
     public AesCtr? Ctr;
     public System.Security.Cryptography.Aes? Cbc;
 

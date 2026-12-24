@@ -26,6 +26,23 @@ public sealed class H264Parser : Parser
     public bool IsFrame => _structure == Pict.Frame;
     private int _nalLengthSize, _structure, _lastFrameNum = int.MaxValue, _lastStructure = StructUnknown;
 
+    private int _recovered = -1, _recoveryFrame = -1;
+    public override int FullPicture => _recovered;
+
+    /// <summary>update_recovery: whole from an IDR picture on, or from the reference picture that the last recovery point names.</summary>
+    private void UpdateRecovery(int type, int refIdc, H264Sps sps)
+    {
+        int count = _sei.RecoveryFrameCnt, mask = (1 << sps.Log2MaxFrameNum) - 1, frame = _poc.FrameNum;
+        if (type == NalType.IdrSlice)
+        {
+            (_recovered, _recoveryFrame) = (1, -1);
+            return;
+        }
+        if (_recovered == 1) return;
+        if (count >= 0 && (_recoveryFrame < 0 || (_recoveryFrame - frame & mask) > count)) (_recovered, _recoveryFrame) = (0, frame + count & mask);
+        if (_recoveryFrame == frame && refIdc != 0) (_recovered, _recoveryFrame) = (1, -1);
+    }
+
     public H264Parser() => Par = new() { CodecType = MediaType.Video };
 
     public override void Configure(CodecParameters par)
@@ -272,6 +289,7 @@ public sealed class H264Parser : Parser
         (_ps.Pps, _ps.Sps) = (pps, sps);
         if (sps.RefFrameCount <= 1 && pps.RefCount0 <= 1 && PictureType == PictureType.I) IsKey = true;
         _poc.FrameNum = gb.Get(sps.Log2MaxFrameNum);
+        UpdateRecovery(nalType, refIdc, sps);
         var par = Par!;
         par.Width = 16 * sps.MbWidth - (sps.CropRight + sps.CropLeft);
         par.Height = 16 * sps.MbHeight - (sps.CropTop + sps.CropBottom);

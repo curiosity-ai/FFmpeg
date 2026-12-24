@@ -35,6 +35,7 @@ internal sealed partial class MjpegDecoder : Decoder
     private int _seen;
     private byte[]?[] _icc = [];
     private int _iccRead;
+    private byte[]? _gainMap;
 
     // the packet and the position of the marker parser in it
     private ReadOnlyMemory<byte> _packet;
@@ -160,6 +161,12 @@ internal sealed partial class MjpegDecoder : Decoder
             else if (exif.Count > 0) _exif = exif;
         }
         else if (code == 0xE2 && Is(d, "ICC_PROFILE"u8) && d.Length >= 14) AddIcc(d[12], d[13], d[14..]);
+        else if (code == 0xE2 && d.StartsWith(GainMapParams.Identifier) && d.Length > GainMapParams.Identifier.Length + 4)
+        {   // the base picture has the version only
+            if (_gainMap is not null) Log.Warn("Multiple ISO 21496 gain map headers");
+            else if (GainMapParams.FromIso(d[GainMapParams.Identifier.Length..]) is { } gain) _gainMap = gain.ToSideData();
+            else Log.Warn("Failed to parse ISO 21496 gain map header");
+        }
     }
 
     private void AddIcc(int seq, int count, ReadOnlySpan<byte> data)
@@ -560,6 +567,11 @@ internal sealed partial class MjpegDecoder : Decoder
         }
         if (_adobeTransform == 0 && f.PixelFormat == PixelFormat.Gbrap) CmykToGbr(f);
         else if (_adobeTransform == 2 && f.PixelFormat == PixelFormat.Yuva444p) YcckToYuv(f);
+        if (_gainMap is { } map)
+        {
+            (f.SideData ??= []).Add(new SideData(GainMapParams.FrameSideDataType, map));
+            _gainMap = null;
+        }
         if (_icc.Length != 0 && _icc.Length == _iccRead)
         {
             var all = new byte[_icc.Sum(static x => x!.Length)];

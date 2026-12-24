@@ -61,64 +61,6 @@ public sealed class FFIOContext : AVIOContext, ICStruct<FFIOContext>
     public void CopyFrom(FFIOContext o) => (R, W, Memory, error, seekable) = (o.R, o.W, o.Memory, o.error, o.seekable);
 }
 
-/// <summary>AVCodecParameters. Copied to and from <see cref="CodecParameters"/> when its fields change.</summary>
-public sealed class AVCodecParameters
-{
-    public int codec_type = -1, codec_id;
-    public uint codec_tag;
-    public PU8 extradata;
-    public int extradata_size;
-    public int format = -1;
-    public long bit_rate;
-    public int bits_per_coded_sample, bits_per_raw_sample, profile = -99, level = -99, width, height, field_order, color_range, color_primaries = 2, color_trc = 2, color_space = 2, chroma_location, video_delay,
-        sample_rate, block_align, frame_size, initial_padding, trailing_padding, seek_preroll;
-    public AVRational sample_aspect_ratio = new(0, 1), framerate = new(0, 1);
-    public AVChannelLayout ch_layout = new();
-
-    private Values _last;
-    private readonly record struct Values(int A, int B, uint C, int D, int E, long F, (int, int, int, int, int, int) G, (int, int, int, int, int, int, int) H, (int, int, int, int, int, int) I, (int, int, int, int) J, (int, int, ulong) K, byte[]? X);
-
-    private Values Now() => new(codec_type, codec_id, codec_tag, extradata_size, format, bit_rate, (bits_per_coded_sample, bits_per_raw_sample, profile, level, width, height),
-        (field_order, color_range, color_primaries, color_trc, color_space, chroma_location, video_delay), (sample_rate, block_align, frame_size, initial_padding, trailing_padding, seek_preroll),
-        (sample_aspect_ratio.num, sample_aspect_ratio.den, framerate.num, framerate.den), (ch_layout.order, ch_layout.nb_channels, ch_layout.u.mask), extradata.A);
-
-    /// <summary>Copies to the parameters of the port if anything changed since the last call.</summary>
-    internal bool Store(CodecParameters p)
-    {
-        var v = Now();
-        if (v == _last) return false;
-        _last = v;
-        CopyTo(p);
-        return true;
-    }
-
-    internal void CopyTo(CodecParameters p)
-    {
-        (p.CodecType, p.CodecId, p.CodecTag, p.BitRate) = ((MediaType)codec_type, (CodecId)codec_id, codec_tag, bit_rate);
-        p.ExtraData = extradata.IsNull || extradata_size <= 0 ? [] : extradata.Bytes(extradata_size).ToArray();
-        (p.BitsPerCodedSample, p.BitsPerRawSample, p.Profile, p.Level, p.Width, p.Height) = (bits_per_coded_sample, bits_per_raw_sample, profile, level, width, height);
-        (p.FieldOrder, p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation, p.VideoDelay) = ((FieldOrder)field_order, (ColorRange)color_range, color_primaries, color_trc, color_space, chroma_location, video_delay);
-        (p.SampleRate, p.BlockAlign, p.FrameSize, p.InitialPadding, p.TrailingPadding, p.SeekPreroll) = (sample_rate, block_align, frame_size, initial_padding, trailing_padding, seek_preroll);
-        (p.SampleAspectRatio, p.FrameRate) = (sample_aspect_ratio, framerate);
-        if (codec_type == 1) p.SampleFormat = (SampleFormat)format; else p.PixelFormat = (PixelFormat)format;
-        p.ChannelLayout = ch_layout.order == 1 ? ChannelLayout.FromMask(ch_layout.u.mask) : ChannelLayout.Unspecified(ch_layout.nb_channels);
-    }
-
-    internal void Load(CodecParameters p)
-    {
-        (codec_type, codec_id, codec_tag, bit_rate) = ((int)p.CodecType, (int)p.CodecId, p.CodecTag, p.BitRate);
-        extradata = default;
-        extradata_size = p.ExtraData.Length;
-        if (extradata_size > 0) { extradata = PU8.Alloc(extradata_size); p.ExtraData.CopyTo(extradata.A, 0); }
-        (bits_per_coded_sample, bits_per_raw_sample, profile, level, width, height) = (p.BitsPerCodedSample, p.BitsPerRawSample, p.Profile, p.Level, p.Width, p.Height);
-        (field_order, color_range, color_primaries, color_trc, color_space, chroma_location, video_delay) = ((int)p.FieldOrder, (int)p.ColorRange, p.ColorPrimaries, p.ColorTransfer, p.ColorSpace, p.ChromaLocation, p.VideoDelay);
-        (sample_rate, block_align, frame_size, initial_padding, trailing_padding, seek_preroll) = (p.SampleRate, p.BlockAlign, p.FrameSize, p.InitialPadding, p.TrailingPadding, p.SeekPreroll);
-        (sample_aspect_ratio, framerate) = (p.SampleAspectRatio, p.FrameRate);
-        format = codec_type == 1 ? (int)p.SampleFormat : (int)p.PixelFormat;
-        (ch_layout.order, ch_layout.nb_channels, ch_layout.u.mask) = p.ChannelLayout.Order == ChannelOrder.Native ? (1, p.ChannelLayout.Channels, p.ChannelLayout.Mask) : (0, p.ChannelLayout.Channels, 0UL);
-    }
-}
-
 public class AVStream
 {
     public MediaStream M;

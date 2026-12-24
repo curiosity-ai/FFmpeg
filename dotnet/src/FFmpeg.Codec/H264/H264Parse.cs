@@ -200,6 +200,9 @@ public sealed class H264Sei
     private int _timingSize;
     public bool TimingPresent;
     public int PicStruct, CtType;
+    /// <summary>The clock time stamps of the message; the drop flag of an entry is never cleared, as in C.</summary>
+    public int TimecodeCount;
+    public readonly (bool Drop, int Hours, int Minutes, int Seconds, int Frame)[] Timecodes = new (bool, int, int, int, int)[3];
     // common
     public int X264Build = -1;
     public bool AltTransferPresent;
@@ -230,21 +233,27 @@ public sealed class H264Sei
         PicStruct = gb.Get(4);
         CtType = 0;
         if (PicStruct > 8) return false;
+        TimecodeCount = 0;
         for (int i = 0; i < NumClockTs[PicStruct]; i++)
         {
             if (gb.Get1() == 0) continue;
+            ref var tc = ref Timecodes[TimecodeCount++];
             CtType |= 1 << gb.Get(2);
-            gb.Skip(1 + 5);
+            gb.Skip(1);
+            int counting = gb.Get(5);
             bool full = gb.Get1() != 0;
-            gb.Skip(2 + 8);
-            if (full) gb.Skip(17);
+            gb.Skip(1);
+            if (gb.Get1() != 0 && counting is > 1 and < 7) tc.Drop = true;
+            tc.Frame = gb.Get(8);
+            (tc.Hours, tc.Minutes, tc.Seconds) = (0, 0, 0);
+            if (full) (tc.Seconds, tc.Minutes, tc.Hours) = (gb.Get(6), gb.Get(6), gb.Get(5));
             else if (gb.Get1() != 0)
             {
-                gb.Skip(6);
+                tc.Seconds = gb.Get(6);
                 if (gb.Get1() != 0)
                 {
-                    gb.Skip(6);
-                    if (gb.Get1() != 0) gb.Skip(5);
+                    tc.Minutes = gb.Get(6);
+                    if (gb.Get1() != 0) tc.Hours = gb.Get(5);
                 }
             }
             gb.Skip(sps.TimeOffsetLength);

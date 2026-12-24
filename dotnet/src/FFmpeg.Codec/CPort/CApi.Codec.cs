@@ -37,6 +37,10 @@ public struct OptionValue { public long i64; public double dbl; public string? s
 /// <summary>AVOption with a setter instead of a field offset. Rows of type CONST name the values of a unit.</summary>
 public sealed record AVOption(string Name, string Type, object? Default, string? Unit, Action<object, OptionValue>? Set)
 {
+    /// <summary>The range, if it is checked.</summary>
+    public double Min { get; init; } = double.NegativeInfinity;
+    public double Max { get; init; } = double.PositiveInfinity;
+
     public static void Apply(AVOption[]? table, object priv, IReadOnlyDictionary<string, string> given)
     {
         if (table is null) return;
@@ -44,8 +48,13 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
         {
             if (o.Set is null) continue;
             var v = new OptionValue();
-            if (given.TryGetValue(o.Name, out var s)) v = Parse(table, o, s);
-            else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" ? new() { str = d } : Parse(table, o, d);
+            if (given.TryGetValue(o.Name, out var s))
+            {
+                v = Parse(table, o, s);
+                double n = o.Type is "RATIONAL" or "VIDEO_RATE" ? (double)v.q.num / v.q.den : v.dbl;
+                if (o.Type is not ("STRING" or "BINARY" or "COLOR") && (n < o.Min || n > o.Max)) throw new FFmpegException(ErrorCode.OutOfRange, $"Value {s} for parameter '{o.Name}' out of range [{o.Min} - {o.Max}]");
+            }
+            else if (o.Default is string d) v = o.Type is "STRING" or "BINARY" or "COLOR" ? new() { str = d } : Parse(table, o, d);
             else v = new() { i64 = o.Default is double x ? (long)x : Convert.ToInt64(o.Default ?? 0), dbl = Convert.ToDouble(o.Default ?? 0) };
             o.Set(priv, v);
         }
@@ -55,7 +64,7 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
     {
         switch (o.Type)
         {
-            case "STRING" or "BINARY" or "CHLAYOUT": return new() { str = s };
+            case "STRING" or "BINARY" or "COLOR" or "CHLAYOUT": return new() { str = s };
             case "VIDEO_RATE" or "RATIONAL":
             {
                 var q = s.Contains('/') || s.Contains(':') ? s.Split('/', ':') : [s, "1"];
@@ -92,7 +101,14 @@ public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
 public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
 public sealed class AVDictionaryEntry { public PS8 key, value; public int Index; }
 
-public sealed class AVBufferRef { public PU8 data; public ulong size; internal RefBuffer? Ref; }
+public sealed class AVBufferRef
+{
+    public PU8 data;
+    public ulong size;
+    internal RefBuffer? Ref;
+    /// <summary>Coded bitstream fragments that point into the buffer.</summary>
+    internal int Users;
+}
 
 public sealed class AVFrame : ICStruct
 {
@@ -159,6 +175,10 @@ public sealed class AVPacket : ICStruct
     public SPtr<AVPacketSideData> side_data;
     public int side_data_elems;
     public object opaque;
+    /// <summary>Set by bitstream filters.</summary>
+    public AVBufferRef buf;
+    /// <summary>av_new_packet takes the data from the buffer pool.</summary>
+    internal bool Pooled;
     public List<SideData>? Side;
     /// <summary>Set for the packet of a demuxer adapter: av_new_packet may reuse this buffer, because the adapter copies the data out.</summary>
     public byte[]? Spare;

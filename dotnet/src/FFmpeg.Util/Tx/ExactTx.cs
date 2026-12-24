@@ -131,7 +131,8 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
         Run(re.Slice(h, q), im.Slice(h, q));
         Run(re.Slice(h + q, q), im.Slice(h + q, q));
         ReadOnlySpan<T> cos = _cos[BitOperations.Log2((uint)n)];
-        if (n >= 32) Combine(re, im, cos, q);
+        if (q >= Vector256<T>.Count) Combine(re, im, cos, q);
+        else if (typeof(T) == typeof(float) && q == 4) Sixteen(re, im, cos);
         else Small(re, im, cos, q);
     }
 
@@ -178,6 +179,37 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
             im[c] = i0 - t6;
             im[a] = i0 + t6;
         }
+    }
+
+    /// <summary>Combine for 16 values, which four lanes hold.</summary>
+    private static void Sixteen(Span<T> re, Span<T> im, ReadOnlySpan<T> cos)
+    {
+        re = re[..16];
+        im = im[..16];
+        Vector128<float> wr = Vector128.Create(cos[..4]).AsSingle(), wi = Vector128.Shuffle(Vector128.Create(cos.Slice(1, 4)).AsSingle(), Vector128.Create(3, 2, 1, 0));
+        Vector128<float> r = Vector128.Create<T>(re.Slice(8, 4)).AsSingle(), i = Vector128.Create<T>(im.Slice(8, 4)).AsSingle();
+        var t1 = r * wr + i * wi;
+        var t2 = i * wr - r * wi;
+        r = Vector128.Create<T>(re.Slice(12, 4)).AsSingle();
+        i = Vector128.Create<T>(im.Slice(12, 4)).AsSingle();
+        var t5 = r * wr - i * wi;
+        var t6 = r * wi + i * wr;
+        var t3 = t5 - t1;
+        var t4 = t2 - t6;
+        t5 += t1;
+        t6 = t2 + t6;
+        r = Vector128.Create<T>(re[..4]).AsSingle();
+        i = Vector128.Create<T>(im.Slice(4, 4)).AsSingle();
+        (r - t5).As<float, T>().CopyTo(re.Slice(8, 4));
+        (r + t5).As<float, T>().CopyTo(re[..4]);
+        (i - t3).As<float, T>().CopyTo(im.Slice(12, 4));
+        (i + t3).As<float, T>().CopyTo(im.Slice(4, 4));
+        r = Vector128.Create<T>(re.Slice(4, 4)).AsSingle();
+        i = Vector128.Create<T>(im[..4]).AsSingle();
+        (r - t4).As<float, T>().CopyTo(re.Slice(12, 4));
+        (r + t4).As<float, T>().CopyTo(re.Slice(4, 4));
+        (i - t6).As<float, T>().CopyTo(im.Slice(8, 4));
+        (i + t6).As<float, T>().CopyTo(im[..4]);
     }
 
     internal static Vector256<T> Reverse(Vector256<T> v) => typeof(T) == typeof(float)
@@ -275,7 +307,7 @@ public sealed class ExactRdft<T> where T : struct, IBinaryFloatingPointIeee754<T
         d[2 * len4] = f[2] * s[2 * len4];
         d[2 * len4 + 1] = f[3] * s[2 * len4 + 1];
         T f4 = f[4], f5 = f[5], f6 = f[6], f7 = f[7];
-        for (int i = 1; i < tcos.Length; i++)
+        for (int i = typeof(T) == typeof(float) && Avx.IsSupported ? MixVectors(d, tcos, tsin, len2) : 1; i < tcos.Length; i++)
         {
             var a = d.Slice(2 * i, 2);
             var b = d.Slice(2 * (len2 - i), 2);
@@ -287,5 +319,30 @@ public sealed class ExactRdft<T> where T : struct, IBinaryFloatingPointIeee754<T
             b[0] = t0r - t2r;
             b[1] = t2i + t0i;
         }
+    }
+
+    /// <summary>The loop of <see cref="Mix"/> for four pairs of float values at a time; subtractions are additions of the negated value, which is exact.</summary>
+    private int MixVectors(Span<T> d, ReadOnlySpan<T> tcos, ReadOnlySpan<T> tsin, int len2)
+    {
+        float f4 = float.CreateTruncating(_fact[4]), f5 = float.CreateTruncating(_fact[5]), f6 = float.CreateTruncating(_fact[6]), f7 = float.CreateTruncating(_fact[7]);
+        Vector256<float> f45 = Vector256.Create(f4, f5, f4, f5, f4, f5, f4, f5), f67 = Vector256.Create(f6, f7, f6, f7, f6, f7, f6, f7);
+        Vector256<float> odd = Vector256.Create(0f, -0f, 0f, -0f, 0f, -0f, 0f, -0f), even = Vector256.Create(-0f, 0f, -0f, 0f, -0f, 0f, -0f, 0f);
+        int i = 1;
+        for (; i <= tcos.Length - 4; i += 4)
+        {
+            Span<T> pa = d.Slice(2 * i, 8), pb = d.Slice(2 * (len2 - i - 3), 8);
+            var a = Vector256.Create<T>(pa).AsSingle();
+            var b = Swap(Vector256.Create<T>(pb).AsSingle()) ^ odd;
+            Vector128<float> c = Vector128.Create(tcos.Slice(i, 4)).AsSingle(), s = Vector128.Create(tsin.Slice(i, 4)).AsSingle();
+            var t0 = (a + b) * f45;
+            var t1 = Avx.Permute(a - b, 0xb1) * f67;
+            var t2 = Avx.AddSubtract(t1 * Vector256.Create(Vector128.Shuffle(c, Vector128.Create(0, 0, 1, 1)), Vector128.Shuffle(c, Vector128.Create(2, 2, 3, 3))),
+                Avx.Permute(t1, 0xb1) * Vector256.Create(Vector128.Shuffle(s, Vector128.Create(0, 0, 1, 1)), Vector128.Shuffle(s, Vector128.Create(2, 2, 3, 3))));
+            (t2 + (t0 ^ odd)).As<float, T>().CopyTo(pa);
+            Swap(t0 + (t2 ^ even)).As<float, T>().CopyTo(pb);
+        }
+        return i;
+
+        static Vector256<float> Swap(Vector256<float> v) => Vector256.Shuffle(v.AsDouble(), Vector256.Create(3L, 2, 1, 0)).AsSingle();
     }
 }

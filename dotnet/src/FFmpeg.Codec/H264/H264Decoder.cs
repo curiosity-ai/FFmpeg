@@ -103,6 +103,7 @@ internal sealed partial class H264Decoder : Decoder
     {
         for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
         Slice = new(this);
+        Sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
         // An error must end the packet at once with -err_detect explode, before the next slice is parsed
         bool threads = !Explode;
         if (threads && options.FrameThreads) UseFrameThreads(options.Threads);
@@ -648,6 +649,8 @@ internal sealed partial class H264Decoder : Decoder
             var f = pic.F;
             f.Pts = _packet?.Pts ?? FFConst.NoPts;
             f.Flags |= PacketDiscardFlag;
+            Sei.Common.AttachLcevc(f);
+            if (_packet is not null) CopySideData(f, _packet);
             f.Duration = _packet?.Duration ?? 0;
             (f.PacketPosition, f.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);
             f.SampleAspectRatio = Par.SampleAspectRatio;
@@ -881,6 +884,17 @@ internal sealed partial class H264Decoder : Decoder
         if (interlaced) o.Flags |= FrameFlags.Interlaced;
         if (tff) o.Flags |= FrameFlags.TopFieldFirst;
         Sei.Common.Attach(o);
+        if (Sei.TimecodeCount > 0)
+        {
+            Span<uint> codes = stackalloc uint[Sei.TimecodeCount];
+            for (int i = 0; i < codes.Length; i++)
+            {
+                var t = Sei.Timecodes[i];
+                codes[i] = Hdr.S12mTimecode.Create(Par.FrameRate, t.Drop, t.Hours, t.Minutes, t.Seconds, t.Frame);
+            }
+            Hdr.S12mTimecode.Attach(o, codes, Par.FrameRate, Sei.Common.PreferPacket);
+            Sei.TimecodeCount = 0;
+        }
         if (Sei.Common.TakeGrain() is { } grain)
         {
             (cur.Grain, cur.GrainSeed) = (grain, cur.Poc + (_pocOffset << 5));

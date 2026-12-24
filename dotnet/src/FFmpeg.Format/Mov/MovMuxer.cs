@@ -67,6 +67,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         public Eac3Info? Eac3;
         public VorbisPacketParser? Vorbis;
         public Packet? Cover;
+        public IamfTrack? Iamf;
         public FragmentBounds? Bounds;
         // VC-1 headers
         public bool Vc1PacketSeq, Vc1PacketEntry, Vc1Slices, Vc1FirstSeq, Vc1FirstEntry, Vc1FirstSeen, Vc1FirstFragWritten;
@@ -86,6 +87,9 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     private readonly Mode _mode = mode;
     private readonly DynBuffer _box = new(), _units = new();
     private readonly List<Track> _tracks = [];
+    /// <summary>The track of every stream. The streams of IAMF groups share one; the tracks of streams come before the others.</summary>
+    private Track[] _streamTracks = [];
+    private int _streamTrackCount;
     private readonly List<Range> _nals = [];
     private readonly Packet _pkt = new();
     private MovFlags _flags;
@@ -169,10 +173,10 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (!IO.CanSeek && (!Has(MovFlags.Fragment) || _lookahead != 0)) throw FFmpegException.InvalidArgument("muxer does not support non seekable output");
         if (_writeBtrt < 0) _writeBtrt = _mode == Mode.Mp4 ? 1 : 0;
 
+        CreateStreamTracks();
         var scale = new Rational(0, 1);
         foreach (var st in Streams)
         {
-            _tracks.Add(new() { St = st, Par = st.Par });
             if (IsCover(st)) continue;
             long lcm = scale.Den / Math.Max(1, MathUtil.Gcd(scale.Den, st.TimeBase.Den)) * st.TimeBase.Den;
             scale = lcm < int.MaxValue ? new((int)MathUtil.Gcd(scale.Num, st.TimeBase.Num), (int)lcm) : new(1, 0);
@@ -189,8 +193,9 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
                 _metaTimecodes = 0;
             }
         }
-        for (int i = 0; i < Streams.Count; i++) InitTrack(_tracks[i], i);
-        for (int i = 0; i < Streams.Count; i++) if (Streams[i].Par.CodecTag == Fcc("tmcd")) _tracks[i].Sources.Add(0);
+        for (int i = 0; i < Streams.Count; i++) InitTrack(_streamTracks[i], i);
+        LinkGroups();
+        for (int i = 0; i < Streams.Count; i++) if (Streams[i].Par.CodecTag == Fcc("tmcd")) _streamTracks[i].Sources.Add(0);
         EnableTracks();
     }
 
@@ -203,8 +208,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     /// <summary>mov_init_track.</summary>
     private void InitTrack(Track t, int index)
     {
-        var st = t.St!;
-        var par = t.Par;
+        var st = Streams[index];
+        var par = st.Par;
         var id = par.CodecId;
         string lang = Meta.Get(st.Metadata, "language") ?? "";
         int n = lang.AsSpan().IndexOfAny(',', '-');
@@ -213,7 +218,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         if (t.Language < 0) t.Language = Undefined;
         t.Mode = _mode;
         if (_mode == Mode.Mp4 && _strict >= 1 && id == CodecId.Mp3 && Upper(par.CodecTag) == Fcc(".MP3")) par.CodecTag = Fcc("mp4a");
-        t.Tag = FindTag(t);
+        if (t.Tag == 0) t.Tag = FindTag(t);
         if (t.Tag == 0) throw FFmpegException.InvalidArgument($"Could not find tag for codec {CodecDescriptors.GetName(id)} in stream #{index}, codec not currently supported in container");
         int scale = Options.GetInt("video_track_timescale", 0);
         switch (par.CodecType)
@@ -313,18 +318,18 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         {
             Track? first = null;
             int enabled = 0;
-            for (int i = 0; i < Streams.Count; i++)
+            foreach (var t in _tracks.Take(_streamTrackCount))
             {
-                if (Streams[i].Par.CodecType != type || IsCover(Streams[i])) continue;
-                first ??= _tracks[i];
-                if ((Streams[i].Disposition & Disposition.Default) == 0) continue;
-                _tracks[i].Enabled = true;
+                if (t.Par.CodecType != type || IsCover(t.St)) continue;
+                first ??= t;
+                if ((t.St!.Disposition & Disposition.Default) == 0) continue;
+                t.Enabled = true;
                 enabled++;
             }
             if (enabled > 1) _perStreamGrouping = true;
             if (enabled == 0 && first is not null) first.Enabled = true;
         }
-        foreach (var (t, st) in _tracks.Zip(Streams)) if (!IsCover(st) && st.Par.CodecType != MediaType.Unknown && (st.Disposition & Disposition.Default) != 0) t.Enabled = true;
+        foreach (var t in _tracks.Take(_streamTrackCount)) if (t.St is { } st && !IsCover(st) && st.Par.CodecType != MediaType.Unknown && (st.Disposition & Disposition.Default) != 0) t.Enabled = true;
     }
 
     // Codec tags
@@ -390,7 +395,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
     public override void WriteHeader()
     {
         Init();
-        for (int i = 0; i < Streams.Count; i++)
+        for (int i = 0; i < _streamTrackCount; i++)
         {
             var t = _tracks[i];
             if (t.Par.ExtraData.Length != 0)
@@ -400,7 +405,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
             }
             if (!IsMono(t)) continue;
             int mono = 0;
-            for (int j = 0; j < Streams.Count; j++)
+            for (int j = 0; j < _streamTrackCount; j++)
             {
                 var o = _tracks[j];
                 if (j == i || o.Par.CodecType != MediaType.Audio) continue;
@@ -451,8 +456,8 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         }
         if (_chapterTrack != 0) CreateChapterTrack();
         if (_metaTimecodes != 0)
-            for (int i = 0; i < Streams.Count; i++)
-                if (Streams[i].Par.CodecType == MediaType.Video && FindTimecode(Streams[i]) is { } tc) CreateTimecodeTrack(i, tc);
+            for (int i = 0, n = _streamTrackCount; i < n; i++)
+                if (_tracks[i].Par.CodecType == MediaType.Video && FindTimecode(_tracks[i].St!) is { } tc) CreateTimecodeTrack(i, tc);
         if (Has(MovFlags.EmptyMoov) && !Has(MovFlags.DelayMoov))
         {
             WriteMoovTo(IO);
@@ -583,7 +588,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
         t.Sources.Add(source);
         t.Timescale = (uint)(tc.Drop ? tc.Fps * 1000 : tc.Rate.Den == 1001 ? tc.Rate.Num : tc.Fps);
         if (tc.Drop) t.TimecodeFlags |= 1;
-        t.St = Streams[source];
+        t.St = _tracks[source].St;
         t.Par = new() { CodecType = MediaType.Data, CodecTag = t.Tag };
         BinaryPrimitives.WriteInt32BigEndian(_pkt.Alloc(4), tc.Start);
         _pkt.StreamIndex = index;
