@@ -84,11 +84,11 @@ internal static class ImageUtil
     }
 
     /// <summary>ff_get_buffer: allocates the frame described by the decoder parameters and copies the picture properties.</summary>
-    public static void GetBuffer(Frame f, CodecParameters par)
+    public static void GetBuffer(Frame f, CodecParameters par, PicturePool pool)
     {
         if ((long)(par.Width + 64) * PixelFormats.Get(par.PixelFormat).Comp[0].Step * par.Height > int.MaxValue - 65536)
             throw FFmpegException.InvalidData("picture too large");
-        f.AllocVideo(par.PixelFormat, par.Width, par.Height);
+        f.AllocVideo(par.PixelFormat, par.Width, par.Height, pool: pool);
         SetProps(f, par);
     }
 

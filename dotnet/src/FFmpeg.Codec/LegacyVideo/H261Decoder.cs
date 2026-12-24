@@ -110,7 +110,7 @@ internal sealed class H261Decoder : Decoder
     private Frame Allocate(bool gray)
     {
         var f = NewFrame();
-        f.AllocVideo(PixelFormat.Yuv420p, _width, _height);
+        f.AllocVideo(PixelFormat.Yuv420p, _width, _height, pool: Pictures);
         Images.ImageUtil.SetProps(f, Par);
         if (gray)
             foreach (var p in f.Planes) p.Buffer!.Span.Fill(0x80);

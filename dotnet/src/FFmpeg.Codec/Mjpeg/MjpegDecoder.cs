@@ -404,7 +404,7 @@ internal sealed partial class MjpegDecoder : Decoder
         // whole blocks (and macroblocks of both fields) are written
         int w = Par.Width, h = Math.Max(Par.Height, _codedHeight);
         ImageUtil.SetDimensions(Par, w, Par.Height);
-        _pic.AllocVideo(Par.PixelFormat, MathUtil.Align(w, 32), MathUtil.Align(h, 32));
+        _pic.AllocVideo(Par.PixelFormat, MathUtil.Align(w, 32), MathUtil.Align(h, 32), pool: Pictures);
         (_pic.Width, _pic.Height) = (w, h);
         ImageUtil.SetProps(_pic, Par);
         ImageUtil.SetIntra(_pic);

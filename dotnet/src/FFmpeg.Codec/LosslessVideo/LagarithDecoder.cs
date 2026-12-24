@@ -34,7 +34,7 @@ public sealed class LagarithDecoder(CodecParameters par, CodecOptions o) : Decod
         var f = NewFrame();
         try
         {
-            f.AllocVideo(Par.PixelFormat, w, h);
+            f.AllocVideo(Par.PixelFormat, w, h, pool: Pictures);
             switch (type)
             {
                 case FrameSolidRgba:

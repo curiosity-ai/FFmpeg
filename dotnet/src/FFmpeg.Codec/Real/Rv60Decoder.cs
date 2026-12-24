@@ -217,7 +217,7 @@ internal sealed class Rv60Decoder : Decoder
         if (cur.Data[0].IsNull)
         {
             var f = cur.Frame;
-            f.AllocVideo(PixelFormat.Yuv420p, s.Awidth, s.Aheight);
+            f.AllocVideo(PixelFormat.Yuv420p, s.Awidth, s.Aheight, pool: Pictures);
             (f.Width, f.Height) = (width, height);
             cur.Attach();
         }

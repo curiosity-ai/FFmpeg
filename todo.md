@@ -156,7 +156,11 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
 - [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
   HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
   - Damaged streams can differ between 1 and N threads, as in C
-  - Missing: MPEG-1/2/4, MJPEG, VVC, VP9 slice threads. Scaling still has to be measured on a quiet machine (tools/bench-threads.sh)
+  - Also VVC (entry points, WPP, CTU rows), MPEG-1/2 slices, VP9 slices, MPEG-4 frames, MJPEG, APV, WebP and other intra-only decoders
+  - Not threaded though C is: RV30/40/60, VP3/Theora, VP6, CFHD, Mimic
+  - Scaling still has to be measured on a quiet machine (tools/bench-threads.sh): at load 30-70, 4 threads took 2442 ms against 928 in C (MPEG-4) and
+    3367 against 1629 (VVC) of wall time. H.264 with 4 threads allocated 91 KB per frame in a 60-frame clip; check with a longer one
+  - Damaged CVPA1 (H.264): as C -cpuflags 0; C's SSE2 deblocking differs from its own scalar code
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
   - Deliberate size limits on damaged DVD/DVB subtitles that C does not have

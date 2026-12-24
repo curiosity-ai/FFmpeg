@@ -79,6 +79,11 @@ internal sealed partial class Mpeg12Decoder
 
         for (int skipRun = 0; ;)
         {
+            if (_mbX == 0 && _mbY >= _rowLimit)
+            {
+                _ranOver = true;
+                return -1;
+            }
             if (!DecodeMacroblock(ref br, ref skipRun)) return -1;
             Reconstruct();
             _dest0 += 16;

@@ -426,7 +426,7 @@ internal sealed class DvDecoder : Decoder
         var frame = NewFrame();
         try
         {
-            frame.AllocVideo(sys.PixelFormat, MathUtil.Align(sys.Width, 16), MathUtil.Align(sys.Height, 16));
+            frame.AllocVideo(sys.PixelFormat, MathUtil.Align(sys.Width, 16), MathUtil.Align(sys.Height, 16), pool: Pictures);
             (frame.Width, frame.Height) = (sys.Width, sys.Height);
             if (hasControl && sys.Height != 720)
             {

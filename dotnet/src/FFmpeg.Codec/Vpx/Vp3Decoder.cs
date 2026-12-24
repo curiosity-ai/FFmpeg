@@ -368,7 +368,7 @@ internal sealed partial class Vp3Decoder : Decoder
     private Frame NewPicture()
     {
         var f = NewFrame();
-        f.AllocVideo(Par.PixelFormat, _width, _height);
+        f.AllocVideo(Par.PixelFormat, _width, _height, pool: Pictures);
         ImageUtil.SetProps(f, Par);
         f.IsKey = _keyframe;
         f.PictureType = _keyframe ? PictureType.I : PictureType.P;

@@ -136,6 +136,9 @@ internal sealed class MpvCtx
     /// <summary>Sets the properties of new output frames.</summary>
     private readonly Action<Frame> _setProps;
 
+    /// <summary>The pool of the decoder; not needed for parsing.</summary>
+    public PicturePool? Pictures { get; init; }
+
     public MpvCtx(AvCtx avctx, Action<Frame> setProps, PixelFormat format = PixelFormat.Yuv420p) => (Avctx, _setProps, _format, Er) = (avctx, setProps, format, new(this));
 
     /// <summary>ff_mpv_common_init for decoders.</summary>
@@ -205,7 +208,7 @@ internal sealed class MpvCtx
     {
         var p = _pool.TryPop(out var q) ? q : new MpvPicture();
         int mbh = AllocMbHeight, table = (mbh + 2) * MbStride + 1, mvs = 2 * (B8Stride * mbh * 2 + 4) + 8;
-        p.F.Frame.AllocVideo(_format, MbWidth * 16, mbh * 16);
+        p.F.Frame.AllocVideo(_format, MbWidth * 16, mbh * 16, pool: Pictures);
         (p.F.Frame.Width, p.F.Frame.Height) = (Avctx.Width, Avctx.Height);
         _setProps(p.F.Frame);
         p.F.Attach();

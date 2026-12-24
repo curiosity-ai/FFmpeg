@@ -69,7 +69,7 @@ internal sealed class ApvDecoder(CodecParameters par, CodecOptions options) : De
         var f = NewFrame();
         try
         {
-            f.AllocVideo(format, MathUtil.Align(h.Width, 16), MathUtil.Align(h.Height, 16));
+            f.AllocVideo(format, MathUtil.Align(h.Width, 16), MathUtil.Align(h.Height, 16), pool: Pictures);
             (f.Width, f.Height) = (h.Width, h.Height);
             var d = PixelFormats.Get(format);
             var data = packet.PaddedData[unitOffset..];
