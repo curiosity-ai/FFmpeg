@@ -23,6 +23,7 @@ internal static partial class Registration
     static partial void RegisterMiscAudio()
     {
         CodecRegistry.Add(new DecoderInfo("qdmc", CodecId.Qdmc, static (p, o) => new QdmcDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("qdm2", CodecId.Qdm2, static (p, o) => new Qdm2Decoder(p, o)));
         RegisterMiscAudioC();
     }
 

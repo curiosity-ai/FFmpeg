@@ -25,7 +25,6 @@ _MISC = {
     'Als': dict(src=c('bgmc', 'mlz', 'mpeg4audio', 'mpeg4audio_sample_rates', 'alsdec')),
     'Rka': dict(src=c('rka')),
     'TwinVq': dict(src=c('twinvq', 'twinvqdec', 'metasound'), base='CelpBase'),
-    'Qdm2': dict(src=c('qdm2'), skip=['qdm2_synthesis_filter'], patch={'ff_mpa_synth_init_float();': '', 'ff_mpadsp_init(&s->mpadsp);': ''}),
     'Imc': dict(src=c('imc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
     'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc')),
@@ -179,10 +178,6 @@ patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *f
 }
 ''' + MODULES['Qcelp']['patch']['static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,'],
     'qcelp_unpacking_bitmaps_per_rate[q->bitrate]': 'c2cs_bitmaps(q->bitrate)'})
-_TX = 'void c2cs_tx(AVTXContext *c, av_tx_fn fn, AVComplexFloat *d, AVComplexFloat *x);\n'
-patch('Qdm2', {'typedef struct FFTTone {': _TX + 'typedef struct FFTTone {', 'q->rdft_fn(q->rdft_ctx, q->fft.temp[channel], q->fft.complex[channel],\n               sizeof(AVComplexFloat));':
-    'c2cs_tx(q->rdft_ctx, q->rdft_fn, q->fft.temp[channel], q->fft.complex[channel]);',
-    'memcpy(&q->fft_tones[q->fft_tone_end], tone, sizeof(FFTTone));': 'q->fft_tones[q->fft_tone_end] = *tone;'})
 patch('Rka', {'dst[0]': '(*dst)'})
 patch('Speex', {'void *LtpParam;': 'struct LtpParams *LtpParam;', 'const void *innovation_params;': 'const SplitCodebookParams *innovation_params;', 'const void *par,': 'const PARAMS *par,',
     'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const void *': 'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const struct LtpParams *',

@@ -314,7 +314,6 @@ internal static partial class Registration
         CDecoder.Add(PcmDvd.ff_pcm_dvd_decoder);
         CDecoder.Add(PcmDvda.ff_pcm_dvda_decoder);
         CEncoder.Add(PcmDvdEnc.ff_pcm_dvd_encoder);
-        CDecoder.Add(Qdm2.ff_qdm2_decoder);
         CDecoder.Add(Qoa.ff_qoa_decoder);
         CDecoder.Add(Ralf.ff_ralf_decoder);
         CDecoder.Add(Rka.ff_rka_decoder);
