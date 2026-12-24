@@ -63,10 +63,9 @@ public sealed class Scaler : IDisposable
     /// <summary>True when input and output are identical and frames may be passed through.</summary>
     public bool IsNoop => _pass is null;
 
-    /// <summary>sws_isSupportedInput / sws_isSupportedOutput, restricted to what this port implements.</summary>
-    public static bool IsSupportedInput(PixelFormat f) => IsPorted(f) && (Tables.Support[(int)f] & 1) != 0;
-    public static bool IsSupportedOutput(PixelFormat f) => IsPorted(f) && (Tables.Support[(int)f] & 2) != 0;
-    private static bool IsPorted(PixelFormat f) => (uint)f < (uint)Tables.Support.Length && PixelFormats.TryGet(f) is { } d && !d.Has(PixFmtFlags.Bayer) && !d.Has(PixFmtFlags.Float) && !d.Has(PixFmtFlags.Xyz);
+    /// <summary>sws_isSupportedInput / sws_isSupportedOutput.</summary>
+    public static bool IsSupportedInput(PixelFormat f) => (uint)f < (uint)Tables.Support.Length && (Tables.Support[(int)f] & 1) != 0;
+    public static bool IsSupportedOutput(PixelFormat f) => (uint)f < (uint)Tables.Support.Length && (Tables.Support[(int)f] & 2) != 0;
 
     /// <summary>Converts one frame; <paramref name="dst"/> is allocated when it has no buffers.</summary>
     public void Scale(Frame src, Frame dst)

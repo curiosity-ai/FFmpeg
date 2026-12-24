@@ -540,7 +540,16 @@ internal sealed class HFilter
             return;
         }
         int i = 0;
-        if (_shuf is not null) i = Kernel4(src, default, dst, 3, 0);
+        if (_shuf is not null)
+        {
+            if (_wide is not null) i = KernelWide(src, default, dst, 3);
+            if (_columns is not null)
+            {
+                KernelColumns(src, default, dst, 3, i);
+                i = Math.Max(i, _maskBlocks * 8);
+            }
+            i = Kernel4(src, default, dst, 3, i / 8);
+        }
         else if (_pairs is not null)
         {
             if (_wide is not null) i = KernelWide(src, default, dst, 3);
@@ -771,6 +780,19 @@ internal sealed class RangeConvert
     private void Run19(Span<int> d, long coeff, long offset)
     {
         long max = _toJpeg ? (1 << 19) - 1 : int.MaxValue;
-        for (int i = 0; i < d.Length; i++) d[i] = (int)Math.Min((d[i] * coeff + offset) >> 18, max);
+        int i = 0;
+        if (Avx2.IsSupported)
+        {
+            var (vc, vo, vm) = (Vector256.Create((int)coeff), Vector256.Create(offset), Vector256.Create((int)max));
+            for (; i <= d.Length - 8; i += 8)
+            {
+                var v = Vector256.Create<int>(d.Slice(i, 8));
+                // the results fit in 32 bits: bits 18 to 49 of the 64-bit sums
+                var even = (Avx2.Multiply(v, vc) + vo) >>> 18;
+                var odd = (Avx2.Multiply(Avx2.ShiftRightLogical(v.AsInt64(), 32).AsInt32(), vc) + vo) << 14;
+                Vector256.Min(Avx2.Blend(even.AsInt32(), odd.AsInt32(), 0xAA), vm).CopyTo(d.Slice(i));
+            }
+        }
+        for (; i < d.Length; i++) d[i] = (int)Math.Min((d[i] * coeff + offset) >> 18, max);
     }
 }

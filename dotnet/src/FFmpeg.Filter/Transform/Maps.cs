@@ -261,6 +261,8 @@ public sealed class ZoomPanFilter : QueueFilter
 
 public sealed class TiltAndShiftFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     private readonly Queue<Frame> _queue = new();
     private readonly List<Frame> _order = [];
     private int _hold;

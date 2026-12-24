@@ -13,6 +13,8 @@ internal sealed record SwsConfig
     public required SwsDither Dither;
     public double P0 = ScalerOptions.DefaultParam, P1 = ScalerOptions.DefaultParam;
     public bool SrcRange, DstRange;
+    /// <summary>False for contexts that libswscale creates internally and never passes to sws_setColorspaceDetails.</summary>
+    public bool HasDetails = true;
     public int SrcHPos = -513, SrcVPos = -513, DstHPos = -513, DstVPos = -513;
     public int[] InvTable = Tables.Yuv2RgbCoeffs[5], Table = Tables.Yuv2RgbCoeffs[5];
 }
@@ -39,6 +41,8 @@ internal sealed class SwsPass : IDisposable
     private readonly ushort[] _s0 = null!, _s1 = null!;
     private readonly int[] _tmpInt = null!, _offs = null!, _offs2 = null!;
     private readonly byte[] _pu = null!, _pv = null!;
+    private readonly Frame? _xyzTmp;
+    private readonly bool _dstXyz, _roundXyz;
 
     /// <summary>A circular buffer of horizontally scaled lines.</summary>
     private sealed class Ring(int lines, int width, bool hi)
@@ -61,6 +65,7 @@ internal sealed class SwsPass : IDisposable
         var dstF = FmtInfo.Unjpeg(c.Dst, ref dstRange);
         srcF = FmtInfo.Handle0Alpha(srcF, out _src0Alpha);
         dstF = FmtInfo.Handle0Alpha(dstF, out int dst0Alpha);
+        bool srcXyz = HandleXyz(ref srcF), dstXyz = HandleXyz(ref dstF);
         _s = FmtInfo.Get(srcF);
         _d = FmtInfo.Get(dstF);
         (_srcW, _srcH, _dstW, _dstH) = (c.SrcW, c.SrcH, c.DstW, c.DstH);
@@ -121,7 +126,7 @@ internal sealed class SwsPass : IDisposable
         }
         if (_d.IsPlanarRgb) flags |= SwsFlags.FullChromaInt;
         if (_d.IsAnyRgb && !_d.IsPlanarRgb && !(dstF is Rgba64le or Rgba64be or Bgra64le or Bgra64be or Rgb48le or Rgb48be or Bgr48le or Bgr48be or
-            Rgba or Argb or Bgra or Abgr or Rgb24 or Bgr24 or Bgr4_byte or Rgb4_byte or Bgr8 or Rgb8 or X2rgb10le or X2bgr10le))
+            Rgba or Argb or Bgra or Abgr or Rgb24 or Bgr24 or Bgr4_byte or Rgb4_byte or Bgr8 or Rgb8 or X2rgb10le or X2bgr10le or Rgbf32le or Rgbf32be or Rgbaf32le or Rgbaf32be))
             flags &= ~SwsFlags.FullChromaInt;
         bool full = (flags & SwsFlags.FullChromaInt) != 0;
         if (_d.IsAnyRgb && !full) chrDstH = 1;
@@ -155,19 +160,33 @@ internal sealed class SwsPass : IDisposable
             if (_d.Desc.Log2ChromaW != 0 && FilterInit.CenterOffset(chrSrcH, c.SrcHPos) != FilterInit.CenterOffset(chrDstH, c.DstHPos)) unscaled = false;
             if (_d.Desc.Log2ChromaH != 0 && FilterInit.CenterOffset(chrSrcV, c.SrcVPos) != FilterInit.CenterOffset(chrDstV, c.DstVPos)) unscaled = false;
         }
-        if (_s.IsBayer || _d.IsBayer) throw FFmpegException.NotSupported("bayer scaling");
+        if (_s.IsBayer && !_d.IsBayer && (!unscaled || !(dstF is Rgb24 or Yuv420p or Rgb48le)))
+        {
+            // demosaic first; the second context keeps the default colour space and range like in C
+            var tf = _s.Desc.Comp[0].Step == 2 ? Rgb48le : Rgb24;
+            var def = Tables.Yuv2RgbCoeffs[5];
+            _cascade =
+            [
+                new SwsPass(c with { Flags = flags, DstW = _srcW, DstH = _srcH, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto, SrcRange = false, DstRange = false }),
+                new SwsPass(c with { Flags = flags, HasDetails = false, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
+                    SrcRange = false, DstRange = false, InvTable = def, Table = def }),
+            ];
+            _tmp = [NewFrame(tf, _srcW, _srcH)];
+            return;
+        }
 
         bool needRgbOut = !_d.IsYuv && !_d.IsGray;
         var rgb2yuv = new Rgb2Yuv(c.Table);
         var yuv2rgb = needRgbOut ? new Yuv2Rgb(c.InvTable, srcRange, _d, _s.IsAlpha) : null;
         if (_src0Alpha != 0 && dst0Alpha == 0 && _d.IsAlpha) _alphaTmp = NewFrame(srcF, _srcW, _srcH);
+        if (srcXyz && !dstXyz) _xyzTmp = NewFrame(srcF, _srcW, _srcH);
+        _dstXyz = dstXyz && !srcXyz;
 
-        if (unscaled && (srcRange == dstRange || _d.IsAnyRgb))
+        if (unscaled && (srcRange == dstRange || _d.IsAnyRgb || _s.IsBayer))
         {
             _unscaled = Unscaled.TryCreate(_s, _d, _srcW, _srcH, flags, dither, srcRange, chrDstH, chrDstV, chrSrcH, chrSrcV, rgb2yuv, yuv2rgb);
             if (_unscaled is not null) return;
         }
-        if (_s.IsFloat || _d.IsFloat) throw FFmpegException.NotSupported($"scaling {_s.Desc.Name} to {_d.Desc.Name}");
 
         var hl = FilterInit.Create(lumXInc, _srcW, _dstW, 4, 1 << 14, lumScaler, flags, c.P0, c.P1, FilterInit.LocalPos(0, 0), FilterInit.LocalPos(0, 0));
         var hc = FilterInit.Create(chrXInc, _chrSrcW, _chrDstW, 4, 1 << 14, chrScaler, flags, c.P0, c.P1,
@@ -183,8 +202,9 @@ internal sealed class SwsPass : IDisposable
             var def = Tables.Yuv2RgbCoeffs[5];
             _cascade =
             [
-                new SwsPass(c with { DstW = tw, DstH = th, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto, SrcRange = srcRange, DstRange = dstRange }, false),
-                new SwsPass(c with { SrcW = tw, SrcH = th, Src = tf, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
+                new SwsPass(c with { Flags = flags, Src = srcF, DstW = tw, DstH = th, Dst = tf, DstHPos = -513, DstVPos = -513, Dither = SwsDither.Auto,
+                    SrcRange = c.HasDetails && srcRange, DstRange = c.HasDetails && dstRange }, false),
+                new SwsPass(c with { Flags = flags, HasDetails = false, SrcW = tw, SrcH = th, Src = tf, Dst = dstF, SrcHPos = -513, SrcVPos = -513, Dither = SwsDither.Auto,
                     SrcRange = false, DstRange = false, InvTable = def, Table = def }, false),
             ];
             _tmp = [NewFrame(tf, tw, th)];
@@ -202,7 +222,8 @@ internal sealed class SwsPass : IDisposable
         if (_sh15 < 15) { if (rgbSrc) _sh15 = 13; }
         _sh19 = depth - 1 - 4;
         if (rgbSrc && depth < 16) _sh19 = 9;
-        if (_s.Desc.Has(PixFmtFlags.Xyz)) throw FFmpegException.NotSupported("XYZ scaling");
+        if (_s.IsFloat) (_sh15, _sh19) = (15, 11); // float lines are read as 16 bit
+        _roundXyz = srcXyz && dstXyz;
 
         _in = new InputReader(_s, rgb2yuv, _srcW, srcBpc == 8, halfIn);
         bool planarOut = (_d.IsPlanarYuv || (_d.IsGray && !_d.IsAlpha)) && !_d.IsPacked;
@@ -226,7 +247,7 @@ internal sealed class SwsPass : IDisposable
         _s1 = srcBpc == 8 ? [] : new ushort[sw];
         _offs = new int[Math.Max(vl.Size, vc.Size)];
         _offs2 = new int[Math.Max(vl.Size, vc.Size)];
-        _tmpInt = planarOut && _d.Is16 ? new int[_dstW + Vertical.Pad] : [];
+        _tmpInt = planarOut && _d.Depth >= 16 ? new int[_dstW + Vertical.Pad] : [];
         if (_d.IsSemiPlanar)
         {
             _pu = new byte[2 * _chrDstW + 64];
@@ -262,8 +283,31 @@ internal sealed class SwsPass : IDisposable
             }
             src = _alphaTmp;
         }
+        if (_xyzTmp is not null)
+        {
+            for (int y = 0; y < _srcH; y++) Xyz.ToRgb.Row(src.Row(0, y, 6 * _srcW), _xyzTmp.Row(0, y, 6 * _srcW), _srcW, _s.BE);
+            src = _xyzTmp;
+        }
         if (_unscaled is not null) _unscaled.Run(src, dst);
-        else Scale(src, dst);
+        else
+        {
+            Scale(src, dst);
+            if (_roundXyz) for (int y = 0; y < _dstH; y++) Xyz.Round12(dst.Row(0, y, 6 * _dstW), _d.BE);
+        }
+        if (!_dstXyz) return;
+        for (int y = 0; y < _dstH; y++)
+        {
+            var row = dst.Row(0, y, 6 * _dstW);
+            Xyz.ToXyz.Row(row, row, _dstW, _d.BE);
+        }
+    }
+
+    /// <summary>handle_xyz: XYZ is scaled as if it were RGB48.</summary>
+    private static bool HandleXyz(ref PixelFormat f)
+    {
+        if (f is not (Xyz12le or Xyz12be)) return false;
+        f = f == Xyz12le ? Rgb48le : Rgb48be;
+        return true;
     }
 
     private void LumaLine(Frame src, int y)
@@ -383,7 +427,7 @@ internal sealed class SwsPass : IDisposable
                 _packed.Write(dst, y, vl, vu, vv, va);
                 continue;
             }
-            int bytes = dstDepth > 8 ? 2 : 1;
+            int bytes = dstDepth == 32 ? 4 : dstDepth > 8 ? 2 : 1;
             Plane(vl, dst.Row(0, y, bytes * _dstW), _dstW, ld, 0, dstDepth, msb);
             if ((y & vMask) == 0 && _d.Desc.NbComponents >= 3)
             {
@@ -411,6 +455,7 @@ internal sealed class SwsPass : IDisposable
             for (int y = 0; y < _dstH; y++)
             {
                 if (dstDepth == 8) { dst.Row(3, y, _dstW).Fill(255); continue; }
+                if (dstDepth == 32) { FloatRows.FillOne(dst.Row(3, y, 4 * _dstW), _dstW, _dstBE); continue; }
                 var row = dst.Row(3, y, 2 * _dstW);
                 ushort v = (ushort)((1 << dstDepth) - 1);
                 byte hi = (byte)(v >> 8), lo = (byte)v;
@@ -423,6 +468,7 @@ internal sealed class SwsPass : IDisposable
     {
         if (depth == 8) Vertical.Plane8(l, dst, w, dither, off);
         else if (depth == 16) Vertical.Plane16(l, dst, w, _dstBE, _tmpInt);
+        else if (depth == 32) Vertical.PlaneFloat(l, dst, w, _dstBE, _tmpInt);
         else Vertical.PlaneN(l, dst, w, depth, msb, _dstBE);
     }
 
@@ -431,5 +477,6 @@ internal sealed class SwsPass : IDisposable
         if (_cascade is not null) foreach (var c in _cascade) c.Dispose();
         if (_tmp is not null) foreach (var t in _tmp) t.Dispose();
         _alphaTmp?.Dispose();
+        _xyzTmp?.Dispose();
     }
 }

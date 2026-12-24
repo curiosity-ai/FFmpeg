@@ -20,6 +20,7 @@ internal sealed class InputReader
     private readonly Kind _kind;
     private readonly Rgb2Yuv _m;
     private readonly ushort[] _r, _g, _b;
+    private readonly ushort[] _floats = []; // a packed float row as 16-bit samples
     private readonly uint[]? _palYuv;
     private readonly int _rgbDepth; // depth after scaling (8..14 or 16)
     private readonly int _shR, _shG, _shB;
@@ -32,15 +33,14 @@ internal sealed class InputReader
         _m = matrix;
         _half = half;
         Is8 = is8;
-        if (f.IsFloat) throw FFmpegException.NotSupported($"{f.Desc.Name} as scaler input");
+        if (f.IsFloat) _floats = new ushort[f.Desc.Comp.Length * srcW + 64];
         if (f.IsMono) _kind = Kind.Mono;
         else if (f.Fmt is Pal8 or Rgb8 or Bgr8 or Rgb4_byte or Bgr4_byte) _kind = Kind.Pal;
         else if (f.Fmt == Uyyvyy411) _kind = Kind.Uyyvyy;
-        else if (f.IsAnyRgb || f.Desc.Has(PixFmtFlags.Xyz))
+        else if (f.IsAnyRgb)
         {
             _kind = Kind.Rgb;
-            _rgbDepth = Math.Max(f.Depth, 8);
-            if (f.Desc.Has(PixFmtFlags.Xyz)) _rgbDepth = 16;
+            _rgbDepth = f.IsFloat ? 16 : Math.Max(f.Depth, 8);
             _shR = Math.Max(8 - f.Desc.Comp[0].Depth, 0);
             _shG = Math.Max(8 - f.Desc.Comp[1].Depth, 0);
             _shB = Math.Max(8 - f.Desc.Comp[2].Depth, 0);
@@ -67,7 +67,7 @@ internal sealed class InputReader
         }
     }
 
-    private static ReadOnlySpan<byte> Row(Frame f, int plane, int y) => f.Data(plane)[(y * f.Stride(plane))..];
+    private static ReadOnlySpan<byte> Row(Frame f, int plane, int y) => f.Row(plane, y);
 
     // ----- 8-bit lines -----
 
@@ -150,7 +150,7 @@ internal sealed class InputReader
         }
         var c = _f.Desc.Comp[^1];
         Read16(src, c, y, w, dst);
-        if (_kind != Kind.Rgb) return;
+        if (_kind != Kind.Rgb || _f.IsFloat) return;
         if (_f.Depth == 8)
         {
             if (_f.IsPlanar) for (int i = 0; i < w; i++) dst[i] = (ushort)(dst[i] << 6);
@@ -191,7 +191,8 @@ internal sealed class InputReader
     private void LoadRgb(Frame src, int y, int w, bool half)
     {
         var c = _f.Desc.Comp;
-        if (_f.Depth == 8 && !_f.IsPlanar && c[0].Step is 3 or 4)
+        if (_f.IsFloat && !_f.IsPlanar) SplitFloat(src, y, w);
+        else if (_f.Depth == 8 && !_f.IsPlanar && c[0].Step is 3 or 4)
             Pixels.Split8To16(Row(src, 0, y), c[0].Step, c[0].Offset, c[1].Offset, c[2].Offset, _r, _g, _b, w);
         else
         {
@@ -199,16 +200,31 @@ internal sealed class InputReader
             Read16(src, c[1], y, w, _g);
             Read16(src, c[2], y, w, _b);
         }
-        if (_f.Desc.Has(PixFmtFlags.Xyz)) { Shl(_r, w, 4); Shl(_g, w, 4); Shl(_b, w, 4); }
         if (_shR > 0) Shl(_r, w, _shR);
         if (_shG > 0) Shl(_g, w, _shG);
         if (_shB > 0) Shl(_b, w, _shB);
         if (half)
         {
-            Halve(_r, w >> 1, _rgbDepth == 16);
-            Halve(_g, w >> 1, _rgbDepth == 16);
-            Halve(_b, w >> 1, _rgbDepth == 16);
+            int round = _f.IsFloat ? 0 : 1; // the float readers truncate
+            Halve(_r, w >> 1, _rgbDepth == 16, round);
+            Halve(_g, w >> 1, _rgbDepth == 16, round);
+            Halve(_b, w >> 1, _rgbDepth == 16, round);
         }
+    }
+
+    /// <summary>Loads one row of rgbf32, rgbaf32, rgbf16 or rgbaf16.</summary>
+    private void SplitFloat(Frame src, int y, int w)
+    {
+        int n = _f.Desc.Comp.Length;
+        FloatRows.ToUInt16(Row(src, 0, y), _floats, n * w, _f.IsFloat16, _f.BE);
+        Span<ushort> r = _r.AsSpan(0, w), g = _g.AsSpan(0, w), b = _b.AsSpan(0, w);
+        ReadOnlySpan<ushort> s = _floats.AsSpan(0, n * w);
+        if (n == 4)
+        {
+            for (int i = 0; i < r.Length && s.Length >= 4; i++, s = s[4..]) (r[i], g[i], b[i]) = (s[0], s[1], s[2]);
+            return;
+        }
+        for (int i = 0; i < r.Length && s.Length >= 3; i++, s = s[3..]) (r[i], g[i], b[i]) = (s[0], s[1], s[2]);
     }
 
     private static void Shl(Span<ushort> d, int w, int s)
@@ -217,7 +233,7 @@ internal sealed class InputReader
         for (int i = 0; i < d.Length; i++) d[i] = (ushort)(d[i] << s);
     }
 
-    private static void Halve(ushort[] d, int n, bool average)
+    private static void Halve(ushort[] d, int n, bool average, int round)
     {
         int i = 0;
         if (average)
@@ -225,17 +241,18 @@ internal sealed class InputReader
             if (Avx2.IsSupported)
             {
                 var low = Vector256.Create(0xffff);
+                var rnd = Vector256.Create(round);
                 for (; i < n; i += 16)
                 {
                     var a = Vector256.Create(d.AsSpan(2 * i, 16)).AsInt32();
                     var b = Vector256.Create(d.AsSpan(2 * i + 16, 16)).AsInt32();
-                    a = ((a & low) + (a >>> 16) + Vector256<int>.One) >>> 1;
-                    b = ((b & low) + (b >>> 16) + Vector256<int>.One) >>> 1;
+                    a = ((a & low) + (a >>> 16) + rnd) >>> 1;
+                    b = ((b & low) + (b >>> 16) + rnd) >>> 1;
                     Avx2.Permute4x64(Avx2.PackUnsignedSaturate(a, b).AsInt64(), 0xD8).AsUInt16().CopyTo(d.AsSpan(i));
                 }
                 return;
             }
-            for (; i < n; i++) d[i] = (ushort)((d[2 * i] + d[2 * i + 1] + 1) >> 1);
+            for (; i < n; i++) d[i] = (ushort)((d[2 * i] + d[2 * i + 1] + round) >> 1);
             return;
         }
         if (Avx2.IsSupported)
@@ -304,6 +321,15 @@ internal sealed class InputReader
         var s = Row(src, c.Plane, y);
         bool be = _f.BE;
         int i = 0;
+        if (_f.IsFloat)
+        {
+            int size = _f.IsFloat16 ? 2 : 4, n = c.Step / size, k = c.Offset / size;
+            if (n == 1) { FloatRows.ToUInt16(s, dst, w, size == 2, be); return; }
+            FloatRows.ToUInt16(s, _floats, n * w, size == 2, be);
+            ReadOnlySpan<ushort> f = _floats.AsSpan(0, n * w);
+            for (; i < w; i++, k += n) dst[i] = f[k];
+            return;
+        }
         if (c.Shift + c.Depth <= 8)
         {
             int off = c.Offset + (be ? 1 : 0), mask = (1 << c.Depth) - 1;

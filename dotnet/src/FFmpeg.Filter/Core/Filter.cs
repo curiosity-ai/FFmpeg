@@ -70,6 +70,9 @@ public abstract class Filter : IDisposable
     /// <summary>AVFILTERPAD_FLAG_NEEDS_WRITABLE.</summary>
     protected virtual bool NeedsWritable => false;
 
+    /// <summary>The filter indexes planes with row * stride from their first byte: bottom-up frames (vflip) are copied for it.</summary>
+    protected virtual bool NeedsTopDown => false;
+
     /// <summary>Reads the options; may change the pad types.</summary>
     protected internal virtual void Init() { }
     /// <summary>False while the formats of this filter still depend on lists of its neighbours (AVERROR(EAGAIN)).</summary>
@@ -146,6 +149,7 @@ public abstract class Filter : IDisposable
         link.SamplesIn += f.SampleCount;
         if (this is not ActivateFilter) link.SetTime(f.Pts);
         if (link.DstPad == 0 && !UsesFrameSync) UpdateEnabled(link, f, link.FrameCount);
+        if (NeedsTopDown && IsBottomUp(f)) Copy(f);
         if (NeedsWritable) MakeWritable(f);
         if (!Enabled && GenericTimeline) Send(0, f);
         else OnFrame(link.DstPad, f);
@@ -235,15 +239,29 @@ public abstract class Filter : IDisposable
         foreach (ref var p in f.Planes)
             if (!p.Buffer!.IsWritable)
             {
-                var c = Graph.NewFrame();
-                if (f.IsVideo) c.AllocVideo(f.PixelFormat, f.Width, f.Height);
-                else c.AllocAudio(f.SampleFormat, f.ChannelLayout, f.SampleCount);
-                f.CopyDataTo(c);
-                c.CopyProps(f);
-                f.MoveFrom(c);
-                Graph.Recycle(c);
+                Copy(f);
                 return;
             }
+    }
+
+    /// <summary>Gives the frame new buffers with the same samples.</summary>
+    private void Copy(Frame f)
+    {
+        var c = Graph.NewFrame();
+        if (f.IsVideo) c.AllocVideo(f.PixelFormat, f.Width, f.Height);
+        else c.AllocAudio(f.SampleFormat, f.ChannelLayout, f.SampleCount);
+        f.CopyDataTo(c);
+        c.CopyProps(f);
+        f.MoveFrom(c);
+        Graph.Recycle(c);
+    }
+
+    private static bool IsBottomUp(Frame f)
+    {
+        if (f.IsVideo)
+            foreach (ref var p in f.Planes)
+                if (p.Stride < 0) return true;
+        return false;
     }
 
     // ----- helpers for QueryFormats -----

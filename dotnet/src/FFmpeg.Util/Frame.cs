@@ -151,6 +151,14 @@ public sealed class Frame : IDisposable
         return p.Buffer!.Span.Slice(p.Offset + y * p.Stride, byteCount);
     }
 
+    /// <summary>From the start of a row to the end of the buffer; works for negative strides.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Span<byte> Row(int plane, int y)
+    {
+        ref var p = ref _planes[plane];
+        return p.Buffer!.Span[(p.Offset + y * p.Stride)..];
+    }
+
     /// <summary>All sample bytes of an audio plane.</summary>
     public Span<byte> AudioData(int plane) =>
         Data(plane)[..(SampleCount * SampleFormat.BytesPerSample * (SampleFormat.IsPlanar ? 1 : ChannelLayout.Channels))];

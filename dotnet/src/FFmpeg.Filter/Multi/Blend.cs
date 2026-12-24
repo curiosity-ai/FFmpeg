@@ -1,4 +1,5 @@
-// Port of libavfilter/vf_blend.c, vf_blend_init.h and blend_modes.c (LGPL-2.1-or-later). Float formats are not supported.
+// Port of libavfilter/vf_blend.c, vf_blend_init.h and blend_modes.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -20,11 +21,13 @@ internal sealed class Blender
     private readonly int _depth;
     /// <summary>All results of modes without a vector version (8 bits), a &lt;&lt; 8 | b.</summary>
     private readonly byte[]? _table;
+    private readonly FloatBlender? _float;
 
     public Blender(BlendMode mode, double opacity, int depth)
     {
         (_mode, _opacity, _depth) = (mode, (float)opacity, depth);
         if (opacity == 0 && mode != BlendMode.Normal) (_mode, _opacity) = (BlendMode.Normal, 1);
+        if (depth == 32) { _float = new(_mode, _opacity); return; }
         if (depth != 8 || _mode == BlendMode.Normal || IsSimple(_mode)) return;
         _table = new byte[65536];
         for (int i = 0; i < 65536; i++) _table[i] = (byte)Mix(i >> 8, Value(_mode, i >> 8, i & 255, 8));
@@ -132,6 +135,7 @@ internal sealed class Blender
     {
         a = a[..d.Length];
         b = b[..d.Length];
+        if (_float is not null) { _float.Row(a, b, d); return; }
         if (_mode == BlendMode.Normal) { Normal(a, b, d); return; }
         if (_table is { } t)
         {
@@ -247,7 +251,7 @@ public sealed class BlendFilter : SyncFilter
         ParseExpressions();
     }
 
-    protected internal override void QueryFormats() => SetFormats(List("blend.pix_fmts").WithoutFloat());
+    protected internal override void QueryFormats() => SetFormats(List("blend.pix_fmts"));
 
     protected internal override void ConfigureOutput(Link o)
     {
@@ -293,7 +297,7 @@ public sealed class BlendFilter : SyncFilter
     private Frame Blend(Frame a, Frame b)
     {
         var o = NewLike(a);
-        int size = Depth > 8 ? 2 : 1;
+        int size = Depth > 16 ? 4 : Depth > 8 ? 2 : 1;
         for (int p = 0; p < In.Desc.PlaneCount; p++)
         {
             int w = PlaneW(p), h = PlaneH(p);
@@ -306,8 +310,8 @@ public sealed class BlendFilter : SyncFilter
     private void Evaluate(Expr e, Frame a, Frame b, Frame o, int p, int w, int h)
     {
         Span<double> v = stackalloc double[12];
-        bool wide = Depth > 8;
-        int size = wide ? 2 : 1, max = (1 << Depth) - 1;
+        bool wide = Depth > 8, real = Depth > 16;
+        int size = real ? 4 : wide ? 2 : 1, max = (1 << Depth) - 1;
         (v[2], v[3], v[4], v[5]) = (w, h, w / (double)o.Width, h / (double)o.Height);
         v[6] = o.Pts == FFConst.NoPts ? double.NaN : o.Pts * In.TimeBase.ToDouble();
         v[7] = In.FrameCount;
@@ -319,6 +323,13 @@ public sealed class BlendFilter : SyncFilter
             for (int x = 0; x < w; x++)
             {
                 v[0] = x;
+                if (real)
+                {
+                    v[8] = v[10] = BinaryPrimitives.ReadSingleLittleEndian(s[(4 * x)..]);
+                    v[9] = v[11] = BinaryPrimitives.ReadSingleLittleEndian(t[(4 * x)..]);
+                    BinaryPrimitives.WriteSingleLittleEndian(d[(4 * x)..], (float)e.Eval(v));
+                    continue;
+                }
                 v[8] = v[10] = wide ? U16.Get(s, x) : s[x];
                 v[9] = v[11] = wide ? U16.Get(t, x) : t[x];
                 double r = e.Eval(v);

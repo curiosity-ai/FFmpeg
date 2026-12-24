@@ -114,6 +114,32 @@ public class VideoFilterTests
         else FilterTests.Run(lines, Check);
     }
 
+    /// <summary>vflip gives frames with negative strides.</summary>
+    [Fact]
+    public void BottomUp() => Run("""
+        vflip,format=rgb24
+        vflip,format=gbrpf32le
+        vflip,format=nv12
+        vflip,format=gray16le
+        vflip,format=yuv420p10le
+        format=nv12,vflip,format=yuv420p
+        format=rgb24,vflip,format=yuv420p
+        format=gbrp10le,vflip,format=yuv420p
+        format=yuyv422,vflip,format=yuv420p
+        format=gbrpf32le,vflip,format=yuv420p
+        vflip,scale=70:50
+        format=rgb24,vflip,format=bgra
+        vflip,rotate=.3
+        format=yuv444p,vflip,stereo3d=al:sbsl
+        vflip,stereo3d=sbsl:arcd
+        vflip,lenscorrection=k1=.2
+        vflip,mpdecimate
+        vflip,perspective=5:5:90:0:0:60:90:60
+        format=gbrp,vflip,pixelize
+        vflip,shear=.2:.1
+        vflip,tiltandshift
+        """);
+
     [Fact]
     public void Parameters() => Run("""
         setsar=2/1

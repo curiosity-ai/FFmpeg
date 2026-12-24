@@ -79,11 +79,36 @@ internal static class Vertical
         var ring = l.S19;
         var offs = l.Offs;
         var coefs = l.Coefs;
-        for (int i = 0; i < w; i += 8)
+        int i = 0;
+        var (vb, vp) = (Vector256.Create(bias), Vector256.Create(post));
+        if (offs.Length == 1)
         {
-            var v = Vector256.Create(bias);
+            var l0 = ring.Slice(offs[0]);
+            var c0 = Vector256.Create((int)coefs[0]);
+            if (coefs[0] == 4096)
+                for (; i < w; i += 8) (((vb + (Vector256.Create(l0.Slice(i, 8)) << 12)) >> shift) + vp).CopyTo(dst.Slice(i));
+            for (; i < w; i += 8) (((vb + Vector256.Create(l0.Slice(i, 8)) * c0) >> shift) + vp).CopyTo(dst.Slice(i));
+            return;
+        }
+        if (offs.Length == 4)
+        {
+            var l0 = ring.Slice(offs[0]);
+            var l1 = ring.Slice(offs[1]);
+            var l2 = ring.Slice(offs[2]);
+            var l3 = ring.Slice(offs[3]);
+            var (c0, c1, c2, c3) = (Vector256.Create((int)coefs[0]), Vector256.Create((int)coefs[1]), Vector256.Create((int)coefs[2]), Vector256.Create((int)coefs[3]));
+            for (; i < w; i += 8)
+            {
+                var v = vb + Vector256.Create(l0.Slice(i, 8)) * c0 + Vector256.Create(l1.Slice(i, 8)) * c1 + Vector256.Create(l2.Slice(i, 8)) * c2 + Vector256.Create(l3.Slice(i, 8)) * c3;
+                ((v >> shift) + vp).CopyTo(dst.Slice(i));
+            }
+            return;
+        }
+        for (; i < w; i += 8)
+        {
+            var v = vb;
             for (int j = 0; j < offs.Length; j++) v += Vector256.Create(ring.Slice(offs[j] + i, 8)) * Vector256.Create((int)coefs[j]);
-            ((v >> shift) + Vector256.Create(post)).CopyTo(dst.Slice(i));
+            ((v >> shift) + vp).CopyTo(dst.Slice(i));
         }
     }
 
@@ -473,6 +498,13 @@ internal static class Vertical
             if (be) BinaryPrimitives.WriteUInt16BigEndian(dst[(2 * i)..], (ushort)v);
             else BinaryPrimitives.WriteUInt16LittleEndian(dst[(2 * i)..], (ushort)v);
         }
+    }
+
+    /// <summary>yuv2planeX_float_c: the 16-bit samples times 1 / 65535f.</summary>
+    public static void PlaneFloat(in VLines l, Span<byte> dst, int w, bool be, Span<int> tmp)
+    {
+        Sum19(l, tmp, w, (1 << 14) - 0x40000000, 15, 0);
+        FloatRows.ToSingle(tmp, dst, w, 0x8000, be);
     }
 
     /// <summary>yuv2planeX_16 / yuv2plane1_16.</summary>

@@ -13,7 +13,7 @@ internal sealed class FmtInfo
     public readonly PixFmtDescriptor Desc;
     public readonly PixelFormat Fmt;
     public readonly bool BE, Is16, IsN, IsMono, IsGray, IsYuv, IsAnyRgb, IsAlpha, IsPacked, IsPlanar, IsPlanarYuv, IsPlanarRgb, IsPackedRgb,
-        IsSemiPlanar, IsHighBits, IsSwappedChroma, UsePal, IsFloat, IsBayer, IsRgbInInt, IsBgrInInt;
+        IsSemiPlanar, IsHighBits, IsSwappedChroma, UsePal, IsFloat, IsFloat16, IsBayer, IsRgbInInt, IsBgrInInt;
     public readonly int Depth, Bpp;
 
     private FmtInfo(PixFmtDescriptor d)
@@ -43,6 +43,7 @@ internal sealed class FmtInfo
             (!IsPlanarYuv || IsSemiPlanar ? d.Comp[1].Offset > d.Comp[2].Offset : d.Comp[1].Plane > d.Comp[2].Plane);
         UsePal = Fmt is Pal8 or Bgr4_byte or Bgr8 or Gray or Rgb4_byte or Rgb8;
         IsFloat = d.Has(PixFmtFlags.Float);
+        IsFloat16 = IsFloat && Depth == 16;
         IsBayer = d.Has(PixFmtFlags.Bayer);
         Bpp = d.BitsPerPixel;
         IsRgbInInt = Fmt is Rgb48be or Rgb48le or Bgra or Abgr or Rgb24 or Rgb565be or Rgb565le or Rgb555be or Rgb555le or Rgb444be or Rgb444le
