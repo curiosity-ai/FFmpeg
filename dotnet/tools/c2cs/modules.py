@@ -66,7 +66,6 @@ MODULES = {
     'SmcEnc': dict(src=['libavcodec/smcenc.c']),
     'QtrleEnc': dict(src=['libavcodec/qtrleenc.c']),
     'EightBps': dict(src=['libavcodec/8bps.c']),
-    'Qdraw': dict(src=['libavcodec/qdrw.c']),
     'Indeo2': dict(src=['libavcodec/indeo2.c']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
     'TrueMotion2': dict(src=['libavcodec/truemotion2.c'], skip=['GET_TOK', 'tm2_apply_deltas'], patch={

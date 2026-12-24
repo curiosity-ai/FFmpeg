@@ -94,7 +94,6 @@ internal static partial class Registration
         CEncoder.Add(PdvEnc.ff_pdv_encoder);
         CDecoder.Add(Pixlet.ff_pixlet_decoder);
         CDecoder.Add(ProSumer.ff_prosumer_decoder);
-        CDecoder.Add(Qdraw.ff_qdraw_decoder);
         CDecoder.Add(Qpeg.ff_qpeg_decoder);
         CEncoder.Add(QtrleEnc.ff_qtrle_encoder);
         CDecoder.Add(R210.ff_r210_decoder);

@@ -7,6 +7,7 @@ internal static partial class Registration
 {
     static partial void RegisterMiscVideo()
     {
+        CodecRegistry.Add(new DecoderInfo("qdraw", CodecId.Qdraw, static (p, o) => new QuickDrawDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("xface", CodecId.Xface, static (p, o) => new XFaceDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("msrle", CodecId.Msrle, static (p, o) => new MsRleDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("escape124", CodecId.Escape124, static (p, o) => new Escape124Decoder(p, o)));
