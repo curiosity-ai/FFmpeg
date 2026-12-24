@@ -68,7 +68,6 @@ MODULES = {
     'EightBps': dict(src=['libavcodec/8bps.c']),
     'Qdraw': dict(src=['libavcodec/qdrw.c']),
     'Indeo2': dict(src=['libavcodec/indeo2.c']),
-    'Indeo45': dict(src=['libavcodec/ivi.c', 'libavcodec/ivi_dsp.c', 'libavcodec/indeo4.c', 'libavcodec/indeo5.c'], skip=['ff_ivi_inverse_slant_8x8']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
     'TrueMotion2': dict(src=['libavcodec/truemotion2.c'], skip=['GET_TOK', 'tm2_apply_deltas'], patch={
         'static inline void tm2_hi_res_block(': 'void get_deltas(TM2Context *ctx, int type, int *deltas);\nvoid yuv_row(uint8_t *dst, const int *Y, const int *U, const int *V, int w);\nstatic inline void tm2_hi_res_block(',

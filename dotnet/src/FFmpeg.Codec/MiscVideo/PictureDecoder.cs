@@ -16,6 +16,8 @@ internal abstract class PictureDecoder(CodecParameters par, CodecOptions options
     /// <returns>False if the packet has no picture.</returns>
     protected abstract bool DecodePicture(Packet packet, Frame frame);
 
+    protected virtual void SetPictureTiming(Frame frame, Packet packet) => SetTiming(frame, packet);
+
     protected override void ResetState() => _timestamps = new();
 
     protected sealed override void Decode(Packet packet)
@@ -37,7 +39,7 @@ internal abstract class PictureDecoder(CodecParameters par, CodecOptions options
         }
         if (!ok) return;
         if (AllKeyFrames) ImageUtil.SetIntra(frame);
-        SetTiming(frame, packet);
+        SetPictureTiming(frame, packet);
         if ((frame.Flags & FrameFlags.Discard) == 0) frame.BestEffortTimestamp = _timestamps.Guess(frame.Pts, packet.Dts);
         Output(frame);
     }

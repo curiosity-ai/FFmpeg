@@ -21,5 +21,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("notchlc", CodecId.Notchlc, static (p, o) => new NotchLcDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("aic", CodecId.Aic, static (p, o) => new AicDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("indeo3", CodecId.Indeo3, static (p, o) => new Indeo3Decoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("indeo4", CodecId.Indeo4, static (p, o) => new Indeo4Decoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("indeo5", CodecId.Indeo5, static (p, o) => new Indeo5Decoder(p, o)));
     }
 }

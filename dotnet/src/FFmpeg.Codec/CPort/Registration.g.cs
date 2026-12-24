@@ -68,8 +68,6 @@ internal static partial class Registration
         CDecoder.Add(Imm5.ff_imm5_decoder);
         CDecoder.Add(Imm6.ff_imm6_decoder);
         CDecoder.Add(Indeo2.ff_indeo2_decoder);
-        CDecoder.Add(Indeo45.ff_indeo4_decoder);
-        CDecoder.Add(Indeo45.ff_indeo5_decoder);
         CDecoder.Add(Kgv1.ff_kgv1_decoder);
         CDecoder.Add(Kmvc.ff_kmvc_decoder);
         CDecoder.Add(Lcl.ff_mszh_decoder);
