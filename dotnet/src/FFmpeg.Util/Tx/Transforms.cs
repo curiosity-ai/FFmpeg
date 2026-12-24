@@ -277,7 +277,34 @@ public sealed class Rdft
         d[1] = (t - d[1]) * f[1];
         d[2 * len4] *= f[2];
         d[2 * len4 + 1] *= f[3];
-        for (int i = 1; i < len4; i++)
+        int i = 1;
+        if (Avx2.IsSupported)
+        {
+            Vector256<float> f4 = Vector256.Create(f[4]), f5 = Vector256.Create(f[5]), f6 = Vector256.Create(f[6]), f7 = Vector256.Create(f[7]);
+            for (; i + 8 <= len4; i += 8)
+            {
+                // eight values from both ends, the later ones in reverse; r and i stay in the order of the unpack instructions
+                int hi = 2 * (len2 - i) - 6;
+                Span<float> lower = d.Slice(2 * i, 16), upper = d.Slice(hi - 8, 16);
+                Vector256<float> a0 = Vector256.Create((ReadOnlySpan<float>)lower), a1 = Vector256.Create((ReadOnlySpan<float>)lower[8..]);
+                var b0 = Avx2.Permute4x64(Vector256.Create((ReadOnlySpan<float>)upper[8..]).AsDouble(), 0x1B).AsSingle();
+                var b1 = Avx2.Permute4x64(Vector256.Create((ReadOnlySpan<float>)upper).AsDouble(), 0x1B).AsSingle();
+                Vector256<float> kr = Avx.Shuffle(a0, a1, 0x88), ki = Avx.Shuffle(a0, a1, 0xDD), jr = Avx.Shuffle(b0, b1, 0x88), ji = Avx.Shuffle(b0, b1, 0xDD);
+                var c = Avx2.Permute4x64(Vector256.Create(tcos.Slice(i, 8)).AsDouble(), 0xD8).AsSingle();
+                var s = Avx2.Permute4x64(Vector256.Create(tsin.Slice(i, 8)).AsDouble(), 0xD8).AsSingle();
+                Vector256<float> t0r = f4 * (kr + jr), t0i = f5 * (ki - ji), t1r = f6 * (ki + ji), t1i = f7 * (kr - jr);
+                Vector256<float> t2r = t1r * c - t1i * s, t2i = t1r * s + t1i * c;
+                kr = t0r + t2r;
+                ki = t2i - t0i;
+                jr = t0r - t2r;
+                ji = t2i + t0i;
+                Avx.UnpackLow(kr, ki).CopyTo(lower);
+                Avx.UnpackHigh(kr, ki).CopyTo(lower[8..]);
+                Avx2.Permute4x64(Avx.UnpackLow(jr, ji).AsDouble(), 0x1B).AsSingle().CopyTo(upper[8..]);
+                Avx2.Permute4x64(Avx.UnpackHigh(jr, ji).AsDouble(), 0x1B).AsSingle().CopyTo(upper);
+            }
+        }
+        for (; i < len4; i++)
         {
             int j = 2 * (len2 - i), k = 2 * i;
             float t0r = f[4] * (d[k] + d[j]), t0i = f[5] * (d[k + 1] - d[j + 1]);

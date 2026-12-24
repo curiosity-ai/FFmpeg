@@ -66,7 +66,7 @@ public sealed class FrameSync(Filter parent, int count, Func<int, bool> request,
     private bool _nearest;
 
     /// <summary>av_gcd_q with max_den = AV_TIME_BASE / 2 and AV_TIME_BASE_Q as default.</summary>
-    private static Rational GcdQ(Rational a, Rational b)
+    internal static Rational GcdQ(Rational a, Rational b)
     {
         long gcd = MathUtil.Gcd(a.Den, b.Den), lcm = a.Den / gcd * b.Den;
         return lcm < 500000 ? Rational.Reduce(MathUtil.Gcd(a.Num, b.Num), lcm) : Rational.TimeBaseQ;

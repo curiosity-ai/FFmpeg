@@ -135,6 +135,25 @@ public sealed class CropFilter : Filter
         if (planes.Length > 3) planes[3].Offset += _y * planes[3].Stride + _x * _step[3];
         Send(0, f);
     }
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd is not ("out_w" or "w" or "out_h" or "h" or "x" or "y")) return false;
+        Options.Set(Name, cmd, arg);
+        var old = (_x, _y, _w, _h);
+        try
+        {
+            Init();
+            ConfigureInput(In);
+        }
+        catch (FFmpegException)
+        {
+            (_x, _y, _w, _h) = old;
+            throw;
+        }
+        ConfigureOutput(Out);
+        return true;
+    }
 }
 
 public sealed class PadFilter : Filter
@@ -175,10 +194,10 @@ public sealed class PadFilter : Filter
         v[12] = v[10] * v[11];
         v[13] = 1 << _draw.HSubMax;
         v[14] = 1 << _draw.VSubMax;
-        v[4] = v[5] = _w = ToInt(_we.Eval(v));
-        v[6] = v[7] = _h = ToInt(_he.Eval(v));
+        v[4] = v[5] = _w = CMath.ToInt(_we.Eval(v));
+        v[6] = v[7] = _h = CMath.ToInt(_he.Eval(v));
         if (_h == 0) v[6] = v[7] = _h = l.Height;
-        v[4] = v[5] = _w = ToInt(_we.Eval(v));
+        v[4] = v[5] = _w = CMath.ToInt(_we.Eval(v));
         if (_w == 0) v[4] = v[5] = _w = l.Width;
         if (_aspect.Num != 0 && _aspect.Den != 0)
         {
@@ -187,9 +206,9 @@ public sealed class PadFilter : Filter
             if (_h < MathUtil.Rescale(_w, a.Den, a.Num)) v[6] = v[7] = _h = (int)MathUtil.Rescale(_w, a.Den, a.Num);
             else v[4] = v[5] = _w = (int)MathUtil.Rescale(_h, a.Num, a.Den);
         }
-        v[8] = _x = ToInt(_xe.Eval(v));
-        v[9] = _y = ToInt(_ye.Eval(v));
-        v[8] = _x = ToInt(_xe.Eval(v));
+        v[8] = _x = CMath.ToInt(_xe.Eval(v));
+        v[9] = _y = CMath.ToInt(_ye.Eval(v));
+        v[8] = _x = CMath.ToInt(_xe.Eval(v));
         if (_x < 0 || (long)_x + l.Width > _w) _x = (int)(((long)_w - l.Width) / 2);
         if (_y < 0 || (long)_y + l.Height > _h) _y = (int)(((long)_h - l.Height) / 2);
         _w = _draw.RoundDown(false, _w);
@@ -203,8 +222,6 @@ public sealed class PadFilter : Filter
         if (_x < 0 || _y < 0 || _w <= 0 || _h <= 0 || (uint)_x + (uint)l.Width > _w || (uint)_y + (uint)l.Height > _h)
             throw FFmpegException.InvalidArgument($"pad: Input area {_x}:{_y}:{_x + l.Width}:{_y + l.Height} not within the padded area 0:0:{_w}:{_h} or zero-sized");
     }
-
-    private static int ToInt(double d) => double.IsNaN(d) || d is >= 2147483648.0 or < -2147483648.0 ? int.MinValue : (int)d;
 
     protected internal override void ConfigureOutput(Link l) => (l.Width, l.Height) = (_w, _h);
 
@@ -326,6 +343,35 @@ public sealed class TransposeFilter : Filter
 
 internal static class FilterUtil
 {
+    /// <summary>av_gcd_q.</summary>
+    public static Rational Gcd(Rational a, Rational b) => FrameSync.GcdQ(a, b);
+
+    /// <summary>sscanf("%d"): white space, a sign and digits; the rest is left in <paramref name="s"/>.</summary>
+    public static bool ScanLong(ref ReadOnlySpan<char> s, out long v)
+    {
+        s = s.TrimStart(" \t\n\v\f\r");
+        int n = s.Length > 0 && s[0] is '-' or '+' ? 1 : 0;
+        while (n < s.Length && char.IsAsciiDigit(s[n])) n++;
+        bool ok = long.TryParse(s[..n], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out v);
+        s = s[n..];
+        return ok;
+    }
+
+    /// <summary>sscanf("%f").</summary>
+    public static float? ScanFloat(string t)
+    {
+        var s = t.AsSpan().TrimStart();
+        for (int k = s.Length; k > 0; k--)
+            if (float.TryParse(s[..k], System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowExponent, System.Globalization.CultureInfo.InvariantCulture, out float v)) return v;
+        return null;
+    }
+
+    public static int? ScanInt(string t)
+    {
+        ReadOnlySpan<char> s = t;
+        return ScanLong(ref s, out long v) ? (int)v : null;
+    }
+
     /// <summary>av_image_fill_max_pixsteps.</summary>
     public static void MaxPixelSteps(PixFmtDescriptor d, Span<int> steps)
     {
@@ -334,7 +380,8 @@ internal static class FilterUtil
     }
 
     /// <summary>(int)x with the x86 result for values out of range.</summary>
-    public static int ToInt(double x) => x is > -2147483649.0 and < 2147483648.0 ? (int)x : int.MinValue;
+    /// <summary>(int64_t)x with the x86 result for values out of range.</summary>
+    public static long ToLong(double x) => x is >= -9223372036854775808.0 and < 9223372036854775808.0 ? (long)x : long.MinValue;
 
     public static void Lookup(Span<byte> r, byte[] table)
     {
@@ -357,10 +404,43 @@ internal static class FilterUtil
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(r, t[System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r)]);
     }
 
-    /// <summary>ff_fill_rgba_map for packed formats: byte offsets of r, g, b, a.</summary>
+    /// <summary>ff_fill_rgba_map: planes, or sample offsets in packed formats, of r, g, b, a.</summary>
     public static void RgbaMap(PixFmtDescriptor d, Span<int> map)
     {
-        for (int i = 0; i < d.Comp.Length; i++) map[i] = d.Comp[i].Offset;
+        bool planar = d.Has(PixFmtFlags.Planar);
+        for (int i = 0; i < d.Comp.Length; i++) map[i] = planar ? d.Comp[i].Plane : d.Comp[i].Offset / ((d.Comp[i].Depth + 7) / 8);
+        if (d.NbComponents == 3 && map.Length > 3) map[3] = planar || map[0] == 0 || map[1] == 0 || map[2] == 0 ? 3 : 0;
+    }
+
+    /// <summary>av_clipd_c.</summary>
+    public static double Clip(double a, double min, double max) => a > min ? a > max ? max : a : min;
+
+    public static int PixelStep(PixFmtDescriptor d, int plane)
+    {
+        int step = 0;
+        foreach (var c in d.Comp) if (c.Plane == plane) step = Math.Max(step, c.Step);
+        return step;
+    }
+
+    /// <summary>Moves the start of a plane by bytes and rows; the frame shares its buffers.</summary>
+    public static void Shift(Frame f, int plane, int bytes, int rows)
+    {
+        ref var p = ref f.Planes[plane];
+        p.Offset += rows * p.Stride + bytes;
+    }
+
+    /// <summary>A colour as RGB samples or BT.709 YUV samples, in the order of the planes or of a packed pixel.</summary>
+    public static void FillColor(PixFmtDescriptor d, uint c, int[] fill)
+    {
+        int r = (int)(c >> 24), g = (int)(c >> 16 & 255), b = (int)(c >> 8 & 255), a = (int)(c & 255), k = 1 << (d.Comp[0].Depth - 8);
+        if (d.Has(PixFmtFlags.Rgb))
+        {
+            Span<int> map = stackalloc int[4];
+            if (d.Comp.Length < 4 && !d.Has(PixFmtFlags.Planar)) map[3] = 3;
+            RgbaMap(d, map);
+            (fill[map[3]], fill[map[0]], fill[map[1]], fill[map[2]]) = (a * k, r * k, g * k, b * k);
+        }
+        else (fill[0], fill[1], fill[2], fill[3]) = (Pix.RgbToYBt709(r, g, b) * k, Pix.RgbToUBt709(r, g, b) * k, Pix.RgbToVBt709(r, g, b) * k, a * k);
     }
 
     /// <summary>Copies pixels of <paramref name="step"/> bytes in reverse order.</summary>

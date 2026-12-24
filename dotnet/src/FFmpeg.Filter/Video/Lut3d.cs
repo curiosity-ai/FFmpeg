@@ -9,20 +9,12 @@ namespace FFmpeg.Filter;
 
 public static partial class FilterRegistry
 {
-    private static void RegisterLut3d() => Add("lut3d", "file clut=1 interp=tetrahedral", static () => new Lut3dFilter());
+    private static void RegisterLut3d() => Add("lut3d", static () => new Lut3dFilter());
 }
 
 public sealed class Lut3dFilter : Filter
 {
-    /// <summary>Interpolates one position; the operations are those of the C code on r, g and b at once.</summary>
-    private interface IInterpolation
-    {
-        static abstract Vector128<float> At(ReadOnlySpan<Vector128<float>> lut, int size, float r, float g, float b);
-    }
-
-    private Lut3dTable _lut = null!;
-    private int _mode;
-    private float[] _rows = [];
+    private readonly Lut3dRunner _run = new();
 
     protected override bool GenericTimeline => true;
     protected override bool NeedsWritable => true;
@@ -31,15 +23,36 @@ public sealed class Lut3dFilter : Filter
     protected internal override void Init()
     {
         _ = Options.Int("clut", 0, 1, ("first", 0), ("all", 1));
-        _mode = Options.Int("interp", 0, 4, ("nearest", 0), ("trilinear", 1), ("tetrahedral", 2), ("pyramid", 3), ("prism", 4));
-        _lut = Options.Get("file") is { } file ? Lut3dTable.Load(file) : Lut3dTable.Identity(32);
+        _run.Mode = Options.Int("interp", 0, 4, ("nearest", 0), ("trilinear", 1), ("tetrahedral", 2), ("pyramid", 3), ("prism", 4));
+        _run.Lut = Options.Get("file") is { } file ? Lut3dTable.Load(file) : Lut3dTable.Identity(32);
     }
 
     protected override void OnFrame(int pad, Frame f)
     {
-        var d = In.Desc;
+        _run.Apply(f, In.Desc);
+        Send(0, f);
+    }
+
+    protected override void OnOptionsChanged() => _run.Mode = Options.I("interp");
+}
+
+/// <summary>Applies a 3D lut to frames in place, for lut3d and haldclut.</summary>
+internal sealed class Lut3dRunner
+{
+    /// <summary>Interpolates one position; the operations are those of the C code on r, g and b at once.</summary>
+    private interface IInterpolation
+    {
+        static abstract Vector128<float> At(ReadOnlySpan<Vector128<float>> lut, int size, float r, float g, float b);
+    }
+
+    public Lut3dTable Lut = null!;
+    public int Mode;
+    private float[] _rows = [];
+
+    public void Apply(Frame f, PixFmtDescriptor d)
+    {
         int depth = d.Comp[0].Depth, w = f.Width, n = w + 7 & ~7, bytes = depth > 8 ? 2 : 1;
-        bool planar = d.Has(PixFmtFlags.Planar), asm = planar && depth == 16 && _mode == 2, fma = asm && Fma.IsSupported;
+        bool planar = d.Has(PixFmtFlags.Planar), asm = planar && depth == 16 && Mode == 2, fma = asm && Fma.IsSupported;
         if (_rows.Length < 3 * n) _rows = new float[3 * n];
         float max = (1 << depth) - 1;
         for (int y = 0; y < f.Height; y++)
@@ -52,7 +65,7 @@ public sealed class Lut3dFilter : Filter
                 Scale(t, 1.0f / max, c, fma);
             }
             Span<float> r = _rows.AsSpan(0, n), g = _rows.AsSpan(n, n), b = _rows.AsSpan(2 * n, n);
-            switch (_mode)
+            switch (Mode)
             {
                 case 0: Run<Nearest>(r[..w], g, b); break;
                 case 1: Run<Trilinear>(r[..w], g, b); break;
@@ -66,7 +79,6 @@ public sealed class Lut3dFilter : Filter
                 Store(_rows.AsSpan(c * n, n), f.Row(planar ? p.Plane : 0, y, w * p.Step)[p.Offset..], w, p.Step, bytes, max, asm);
             }
         }
-        Send(0, f);
     }
 
     private static void Load(ReadOnlySpan<byte> s, Span<float> d, int step, int bytes)
@@ -112,23 +124,23 @@ public sealed class Lut3dFilter : Filter
     /// <summary>Normalises, applies the 1D lut of component c and scales to lut positions.</summary>
     private void Scale(Span<float> t, float scale, int c, bool fma)
     {
-        float top = _lut.Size - 1;
-        var (v0, v1, vmax) = (Vector256.Create(scale), Vector256.Create(_lut.Scale[c] * top), Vector256.Create(top));
+        float top = Lut.Size - 1;
+        var (v0, v1, vmax) = (Vector256.Create(scale), Vector256.Create(Lut.Scale[c] * top), Vector256.Create(top));
         for (var s = t; s.Length >= 8; s = s[8..])
         {
             var v = Vector256.Create((ReadOnlySpan<float>)s) * v0;
-            if (_lut.Pre is not null) v = PreLut(v, c, fma);
+            if (Lut.Pre is not null) v = PreLut(v, c, fma);
             Vector256.MinNative(Vector256.MaxNative(v * v1, Vector256<float>.Zero), vmax).CopyTo(s);
         }
     }
 
     private Vector256<float> PreLut(Vector256<float> v, int c, bool fma)
     {
-        ReadOnlySpan<float> lut = _lut.Pre![c].AsSpan(0, Lut3dTable.PreSize);
+        ReadOnlySpan<float> lut = Lut.Pre![c].AsSpan(0, Lut3dTable.PreSize);
         var top = Vector256.Create((float)(Lut3dTable.PreSize - 1));
         // like sanitizef: NaN is 0 and infinities are the largest finite values
         v = Vector256.ConditionalSelect(Vector256.IsNaN(v), Vector256<float>.Zero, Vector256.Min(Vector256.Max(v, Vector256.Create(float.MinValue)), Vector256.Create(float.MaxValue)));
-        v = Vector256.MinNative(Vector256.MaxNative((v - Vector256.Create(_lut.PreMin[c])) * Vector256.Create(_lut.PreScale[c]), Vector256<float>.Zero), top);
+        v = Vector256.MinNative(Vector256.MaxNative((v - Vector256.Create(Lut.PreMin[c])) * Vector256.Create(Lut.PreScale[c]), Vector256<float>.Zero), top);
         var i = Vector256.ConvertToInt32Native(v);
         var d = v - Vector256.ConvertToSingle(i);
         Span<float> p = stackalloc float[8], n = stackalloc float[8];
@@ -145,8 +157,8 @@ public sealed class Lut3dFilter : Filter
 
     private void Run<T>(Span<float> r, Span<float> g, Span<float> b) where T : struct, IInterpolation
     {
-        ReadOnlySpan<Vector128<float>> lut = _lut.Values;
-        int size = _lut.Size;
+        ReadOnlySpan<Vector128<float>> lut = Lut.Values;
+        int size = Lut.Size;
         g = g[..r.Length];
         b = b[..r.Length];
         for (int i = 0; i < r.Length; i++)
@@ -173,8 +185,8 @@ public sealed class Lut3dFilter : Filter
 
     private void Tetrahedral<T>(Span<float> pr, Span<float> pg, Span<float> pb) where T : struct, IMadd
     {
-        ReadOnlySpan<Vector128<float>> lut = _lut.Values;
-        int size = _lut.Size;
+        ReadOnlySpan<Vector128<float>> lut = Lut.Values;
+        int size = Lut.Size;
         var (one, last, sr, sg) = (Vector256<float>.One, Vector256.Create(size - 1), Vector256.Create(size * size), Vector256.Create(size));
         Span<int> i0 = stackalloc int[8], i1 = stackalloc int[8], i2 = stackalloc int[8], i3 = stackalloc int[8];
         Span<float> w0 = stackalloc float[8], w1 = stackalloc float[8], w2 = stackalloc float[8], w3 = stackalloc float[8];
@@ -319,7 +331,7 @@ internal sealed class Lut3dTable
     public float[][]? Pre;
     public readonly float[] PreMin = new float[3], PreScale = new float[3];
 
-    private Lut3dTable(int size)
+    public Lut3dTable(int size)
     {
         if (size is < 2 or > MaxLevel) throw FFmpegException.InvalidArgument("Too large or invalid 3D LUT size");
         (Size, Values) = (size, new Vector128<float>[size * size * size]);
@@ -350,7 +362,7 @@ internal sealed class Lut3dTable
     private static FFmpegException Bad(string s = "invalid LUT file") => FFmpegException.InvalidData("lut3d: " + s);
 
     /// <summary>fgets with a buffer of 512 bytes, and scanf-like parsing.</summary>
-    private sealed class Reader(string text)
+    internal sealed class Reader(string text)
     {
         private int _pos;
 

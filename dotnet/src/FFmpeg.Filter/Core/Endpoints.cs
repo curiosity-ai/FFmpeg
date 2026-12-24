@@ -9,7 +9,7 @@ public sealed class BufferSource : Filter
     protected internal override bool MetadataOnly => true;
     private readonly MediaType _type;
     public PixelFormat PixelFormat = PixelFormat.None;
-    public int Width, Height, ColorSpace = 2, ChromaLocation;
+    public int Width, Height, ColorSpace = 2, ChromaLocation, AlphaMode;
     public ColorRange ColorRange;
     public Rational Sar = new(0, 1), TimeBase, FrameRate = new(0, 0);
     public SampleFormat SampleFormat = SampleFormat.None;
@@ -22,7 +22,7 @@ public sealed class BufferSource : Filter
         TimeBase = timeBase;
         FrameRate = frameRate;
         _type = f.IsVideo ? MediaType.Video : MediaType.Audio;
-        if (f.IsVideo) (PixelFormat, Width, Height, Sar, ColorSpace, ColorRange, ChromaLocation) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation);
+        if (f.IsVideo) (PixelFormat, Width, Height, Sar, ColorSpace, ColorRange, ChromaLocation, AlphaMode) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation, f.AlphaMode);
         else (SampleFormat, SampleRate, Layout) = (f.SampleFormat, f.SampleRate, f.ChannelLayout);
         InputTypes = [];
         OutputTypes = [_type];
@@ -50,6 +50,8 @@ public sealed class BufferSource : Filter
             o.ColorSpaces = ValueSet<int>.Of(ColorSpace);
             o.ColorRanges = FormatLists.IsForcedFullRange(PixelFormat) ? ValueSet<int>.Of(2) : ColorRange == ColorRange.Unspecified ? ValueSet<int>.Of(0, 1) : ValueSet<int>.Of((int)ColorRange);
         }
+        // unspecified alpha counts as straight where that is asked for
+        if (d.Has(PixFmtFlags.Alpha)) o.AlphaModes = AlphaMode == 0 ? ValueSet<int>.Of(0, 2) : ValueSet<int>.Of(AlphaMode);
         if ((d.Log2ChromaW | d.Log2ChromaH) != 0 && ChromaLocation != 0) o.ChromaLocations = ValueSet<int>.Of(ChromaLocation);
     }
 
@@ -69,6 +71,7 @@ public sealed class BufferSource : Filter
             // what the input does not say is what the graph settled on
             if (r.ColorSpace == ColorSpaceUnspecified) r.ColorSpace = Out.ColorSpace;
             if (r.ColorRange == ColorRange.Unspecified) r.ColorRange = Out.ColorRange;
+            if (r.AlphaMode == 0) r.AlphaMode = Out.AlphaMode;
             if (r.ChromaLocation == 0) r.ChromaLocation = Out.ChromaLocation;
         }
         Send(0, r);

@@ -310,4 +310,13 @@ public sealed class OverlayFilter : Filter
     }
 
     public override void Dispose() => _sync?.Dispose();
+
+    protected override bool OnCommand(string cmd, string arg)
+    {
+        if (cmd == "x") _xe = Expr.Parse(arg, s_vars);
+        else if (cmd == "y") _ye = Expr.Parse(arg, s_vars);
+        else return false;
+        if (!_perFrame) Eval();
+        return true;
+    }
 }
