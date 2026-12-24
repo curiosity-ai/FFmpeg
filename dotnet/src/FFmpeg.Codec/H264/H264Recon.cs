@@ -587,7 +587,7 @@ internal sealed partial class H264Slice
         if (!emu)
         {
             int at = cx * s + cy * stride;
-            if (s == 1) H264Qpel.ChromaPair<S>(d.Cb.AsSpan(d.CbOff + dc), d.Cr.AsSpan(d.CrOff + dc), dcs, refCb.AsSpan(pic.Off1 + at), refCr.AsSpan(pic.Off2 + at), stride, w, h, mx, my);
+            if (s == 1 || P.Depth <= 10 && w == 8) H264Qpel.ChromaPair<P, S>(d.Cb.AsSpan(d.CbOff + dc), d.Cr.AsSpan(d.CrOff + dc), dcs, refCb.AsSpan(pic.Off1 + at), refCr.AsSpan(pic.Off2 + at), stride, w, h, mx, my);
             else
             {
                 H264Qpel.Chroma<P, S>(d.Cb, d.CbOff + dc, dcs, refCb, pic.Off1 + at, stride, w, h, mx, my);

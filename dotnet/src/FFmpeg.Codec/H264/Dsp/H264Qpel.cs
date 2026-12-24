@@ -8,7 +8,7 @@ using FFmpeg.Codec.Dsp;
 namespace FFmpeg.Codec.H264;
 
 /// <summary>Quarter sample luma and eighth sample chroma interpolation. Offsets and strides are in bytes.</summary>
-internal static class H264Qpel
+internal static partial class H264Qpel
 {
     internal interface IStore
     {
@@ -25,6 +25,12 @@ internal static class H264Qpel
         {
             if (w == 16) Luma16<S>(dst, d, ds, src, s, ss, h, mx, my);
             else Luma8<S>(dst, d, ds, src, s, ss, w, h, mx, my);
+            return;
+        }
+        if (P.Depth <= 10)
+        {
+            if (w == 16) Luma10<P, S, Words16, Vector256<ushort>>(dst, d, ds, src, s, ss, w, h, mx, my);
+            else Luma10<P, S, Words8, Vector128<ushort>>(dst, d, ds, src, s, ss, w, h, mx, my);
             return;
         }
         for (int x = 0; x < w; x += 8) LumaHigh<P, S>(dst, d + x * P.Size, ds, src, s + x * P.Size, ss, w, h, mx, my);
@@ -466,6 +472,14 @@ internal static class H264Qpel
             EmitI<P, S>(dst, d, v, w);
             (t0, t1, t2, t3, t4) = (t1, t2, t3, t4, t5);
         }
+    }
+
+    /// <summary>The same block of both chroma planes.</summary>
+    public static void ChromaPair<P, S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int w, int h, int mx, int my)
+        where P : struct, IPixel where S : struct, IStore
+    {
+        if (P.Size == 1) ChromaPair<S>(cb, cr, ds, sb, sr, ss, w, h, mx, my);
+        else ChromaPair10<S>(cb, cr, ds, sb, sr, ss, h, mx, my);
     }
 
     /// <summary>Bilinear chroma prediction of w (2, 4 or 8) by h samples; mx and my are eighth sample fractions.</summary>
