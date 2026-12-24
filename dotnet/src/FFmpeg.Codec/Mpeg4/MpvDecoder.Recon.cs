@@ -37,7 +37,13 @@ internal abstract partial class MpvDecoder
             MbSkipTable[xy] = 1;
         }
         else MbSkipTable[xy] = cur.Reference ? (byte)0 : (byte)1;
+        if (_recording is { } w) Record(w);
+        else ReconstructPixels();
+    }
 
+    private void ReconstructPixels()
+    {
+        var cur = CurPic!;
         int line = LineSize, uv = UvLineSize, dctLine = InterlacedDct ? line * 2 : line, dctOff = InterlacedDct ? line : line * 8;
         if (!MbIntraFlag)
         {
@@ -367,6 +373,7 @@ internal abstract partial class MpvDecoder
     /// <summary>ff_mpv_motion.</summary>
     private void Motion(int dir, Picture r, int op)
     {
+        AwaitReference(dir, r);
         if (Obmc && PictType != PictureType.B)
         {
             ObmcMotion(r, op);

@@ -94,7 +94,7 @@ public sealed class RawVideoDecoder : Decoder
         var f = NewFrame();
         try
         {
-            f.AllocVideo(fmt, w, h);
+            f.AllocVideo(fmt, w, h, pool: Pictures);
             if (expand)
             {
                 int bits = _mono ? 1 : bpcs != 0 ? bpcs : 8;

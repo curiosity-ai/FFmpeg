@@ -76,6 +76,12 @@ internal sealed partial class Mpeg12Decoder : Decoder
         _concealment = options.GetInt("ec", 3) != 0;
         SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
         if (par.CodecId == CodecId.Ipu) InitIpu();
+        else if (options.SliceThreads && options.Threads > 1 && !Explode)
+        {
+            _sliceThreads = new(options.Threads);
+            _sliceDecoders = new Mpeg12Decoder[options.Threads - 1];
+            for (int i = 0; i < _sliceDecoders.Length; i++) _sliceDecoders[i] = new(this);
+        }
     }
 
     private static uint UpperTag(uint t)
@@ -114,7 +120,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     {
         var p = _picturePool.TryPop(out var q) ? q : new Picture();
         var f = p.F;
-        f.AllocVideo(Par.PixelFormat, _mbWidth * 16, _mbHeight * 16);
+        f.AllocVideo(Par.PixelFormat, _mbWidth * 16, _mbHeight * 16, pool: Pictures);
         (f.Width, f.Height) = (_codedWidth, _codedHeight);
         var pl = f.Planes;
         (p.B0, p.B1, p.B2) = (pl[0].Buffer!.Array, pl[1].Buffer!.Array, pl[2].Buffer!.Array);
@@ -436,15 +442,18 @@ internal sealed partial class Mpeg12Decoder : Decoder
             _extradataDecoded = true;
             var ed = new byte[Par.ExtraData.Length + FFConst.InputPadding];
             Par.ExtraData.CopyTo(ed, 0);
+            (_batchData, _batchOffset) = (ed, 0);
             try { DecodeChunks(ed, Par.ExtraData.Length, true, packet.Dts); }
             catch (FFmpegException) when (!Explode) { }
         }
+        (_batchData, _batchOffset) = packet.Storage;
         try { DecodeChunks(packet.PaddedData, packet.Size, false, packet.Dts); }
         catch
         {
             Unref(ref _cur);
             throw;
         }
+        finally { _batchData = []; }
     }
 
     protected override void Drain() => OutputNext(FFConst.NoPts);
@@ -479,6 +488,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     {
         var buf = padded[..size];
         uint lastCode = 0;
+        _serialUntil = -1;
         bool skipFrame = false, pictureSeen = false;
         int pos = 0;
         while (true)
@@ -619,11 +629,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     /// <summary>The slice branch of decode_chunks. Returns the position from which to search the next start code.</summary>
     private int DecodeSliceChunk(ReadOnlySpan<byte> padded, int pos, int size, uint code, ref bool skipFrame)
     {
-        int fieldPic = _pictureStructure != PictFrame ? 1 : 0;
-        int mbY = (int)(code - SliceMin);
-        if (_mpeg2 && _mbHeight > 2800 / 16) mbY += (padded[pos] & 0xE0) << 2;
-        mbY <<= fieldPic;
-        if (_pictureStructure == PictBottom) mbY++;
+        int mbY = SliceRow(padded[pos], code);
         if (size - pos < 2) throw FFmpegException.InvalidData("slice too small");
         if (mbY >= _mbHeight) throw FFmpegException.InvalidData($"slice below image ({mbY} >= {_mbHeight})");
 
@@ -644,9 +650,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
         }
         if (_cur is null) throw FFmpegException.InvalidData("current_picture not initialized");
 
-        int ret;
-        try { ret = DecodeSlice(padded[pos..], size - pos, mbY); }
-        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException) { ret = -1; } // damaged vectors that pass the C checks
+        if (_sliceThreads is not null && DecodeSliceBatch(pos, size, mbY) is >= 0 and var next) return next;
+        int ret = TryDecodeSlice(padded[pos..], size - pos, mbY);
         if (ret < 0)
         {
             if (Explode) throw FFmpegException.InvalidData("damaged slice");
@@ -655,6 +660,12 @@ internal sealed partial class Mpeg12Decoder : Decoder
         }
         AddSlice(_resyncMbX, _resyncMbY, _mbX - 1, _mbY, true);
         return pos + ret;
+    }
+
+    private int TryDecodeSlice(ReadOnlySpan<byte> data, int size, int mbY)
+    {
+        try { return DecodeSlice(data, size, mbY); }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException) { return -1; } // damaged vectors that pass the C checks
     }
 
     /// <summary>A unit at the wrong place: skipped, or an error.</summary>
@@ -718,6 +729,8 @@ internal sealed partial class Mpeg12Decoder : Decoder
     protected override void Dispose(bool disposing)
     {
         CommonEnd();
+        _sliceThreads?.Dispose();
+        foreach (var d in _sliceDecoders) d.Dispose();
         base.Dispose(disposing);
     }
 }

@@ -132,7 +132,8 @@ internal static class VideoFuzz
 {
     /// <summary>
     /// Flips bits of the file (one in about 20 kB, not in the first bytes) and compares the decoded pictures, with their concealed parts, with C.
-    /// Where frames start that have no usable slice, C shows old memory of its buffer pool: use seeds without such frames.
+    /// Parts that no slice covers show the recycled buffer, and which one that is depends in C on the timing of its output thread (2 of 40 runs
+    /// differed for one RealVideo file). The reverse filter holds all pictures, so nothing is recycled on either side.
     /// </summary>
     public static void Concealed(string file, params int[] seeds)
     {
@@ -147,7 +148,7 @@ internal static class VideoFuzz
             try
             {
                 File.WriteAllBytes(tmp, bad);
-                Reference.AssertSame(tmp, "-map 0:v:0 -f framecrc");
+                Reference.AssertSame(tmp, "-map 0:v:0 -vf reverse -f framecrc");
             }
             catch (Xunit.Sdk.XunitException e) { failures.Add($"seed {seed}: {e.Message}"); }
             finally { File.Delete(tmp); }

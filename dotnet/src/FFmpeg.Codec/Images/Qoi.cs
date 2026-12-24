@@ -22,7 +22,7 @@ internal sealed class QoiDecoder(CodecParameters par, CodecOptions o) : ImageDec
         if (d[13] == 1) Par.ColorTransfer = 8; else if (d[13] != 0) throw FFmpegException.InvalidData("invalid QOI colorspace");
         ImageUtil.SetDimensions(Par, (int)w, (int)h);
         Par.PixelFormat = channels switch { 3 => PixelFormat.Rgb24, 4 => PixelFormat.Rgba, _ => throw FFmpegException.InvalidData("invalid QOI channel count") };
-        ImageUtil.GetBuffer(f, Par);
+        ImageUtil.GetBuffer(f, Par, Pictures);
 
         Span<uint> index = stackalloc uint[64];
         index.Clear();

@@ -34,7 +34,6 @@ internal sealed class HevcDecoder : Decoder
     }
 
     private readonly HevcParamSets _ps = new();
-    private readonly FramePool _framePool = new();
     private readonly HevcSei _sei = new();
     private readonly HevcSliceHeader _sh = new();
     private readonly Layer[] _layers = [new(), new()];
@@ -539,7 +538,7 @@ internal sealed class HevcDecoder : Decoder
         else if (grain.Supports(f.PixelFormat) && grain.Matches(f, source))
         {
             r.Grain = grain;
-            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: _framePool);
+            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: Pictures);
             r.GrainFrame.CopyProps(f); // without the picture type, as in C
         }
     }
@@ -589,7 +588,7 @@ internal sealed class HevcDecoder : Decoder
         {
             if (f.InUse) continue;
             var v = f.F;
-            v.AllocVideo(Par.PixelFormat, sps.Width, sps.Height, pool: _framePool);
+            v.AllocVideo(Par.PixelFormat, sps.Width, sps.Height, pool: Pictures);
             v.Pts = _packet?.Pts ?? FFConst.NoPts;
             v.Duration = _packet?.Duration ?? 0;
             (v.PacketPosition, v.PacketSize) = (_packet?.Position ?? -1, _packet?.Size ?? -1);

@@ -83,7 +83,7 @@ public sealed class HqxDecoder(CodecParameters par, CodecOptions o) : Decoder(pa
         var f = NewFrame();
         try
         {
-            Canopus.Allocate(f, Par, w, h, format, 10);
+            Canopus.Allocate(f, Par, w, h, format, 10, Pictures);
             for (int s = 0; s < 16; s++)
             {
                 int from = Offset(d, s), to = Offset(d, s + 1);
