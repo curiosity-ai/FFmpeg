@@ -46,11 +46,9 @@ internal static partial class Registration
         CDecoder.Add(CamStudio.ff_cscd_decoder);
         CDecoder.Add(Cyuv.ff_aura_decoder);
         CDecoder.Add(Cyuv.ff_cyuv_decoder);
-        CDecoder.Add(Dxa.ff_dxa_decoder);
         CDecoder.Add(Dxtory.ff_dxtory_decoder);
         CDecoder.Add(Dxv.ff_dxv_decoder);
         CEncoder.Add(DxvEnc.ff_dxv_encoder);
-        CDecoder.Add(Escape130.ff_escape130_decoder);
         CDecoder.Add(Fic.ff_fic_decoder);
         CDecoder.Add(Fits.ff_fits_decoder);
         CDecoder.Add(FlashSv.ff_flashsv_decoder);
@@ -58,7 +56,6 @@ internal static partial class Registration
         CEncoder.Add(FlashSv2Enc.ff_flashsv2_encoder);
         CEncoder.Add(FlashSvEnc.ff_flashsv_encoder);
         CDecoder.Add(Flic.ff_flic_decoder);
-        CDecoder.Add(Fmvc.ff_fmvc_decoder);
         CDecoder.Add(Fraps.ff_fraps_decoder);
         CDecoder.Add(Frwu.ff_frwu_decoder);
         CDecoder.Add(G2Meet.ff_g2m_decoder);
@@ -86,8 +83,6 @@ internal static partial class Registration
         CDecoder.Add(Mscc.ff_mscc_decoder);
         CDecoder.Add(Mscc.ff_srgc_decoder);
         CDecoder.Add(Msp2.ff_msp2_decoder);
-        CDecoder.Add(Mss1.ff_mss1_decoder);
-        CDecoder.Add(Mss2.ff_mss2_decoder);
         CDecoder.Add(Mss3.ff_msa1_decoder);
         CDecoder.Add(Mss4.ff_mts2_decoder);
         CDecoder.Add(Mv30.ff_mv30_decoder);
@@ -122,11 +117,7 @@ internal static partial class Registration
         CDecoder.Add(TargaY216.ff_targa_y216_decoder);
         CDecoder.Add(Tdsc.ff_tdsc_decoder);
         CDecoder.Add(TrueMotion1.ff_truemotion1_decoder);
-        CDecoder.Add(TrueMotion2.ff_truemotion2_decoder);
-        CDecoder.Add(TrueMotion2Rt.ff_truemotion2rt_decoder);
         CDecoder.Add(Tscc.ff_tscc_decoder);
-        CDecoder.Add(Tscc2.ff_tscc2_decoder);
-        CDecoder.Add(Ulti.ff_ulti_decoder);
         CDecoder.Add(V210.ff_v210_decoder);
         CEncoder.Add(V210Enc.ff_v210_encoder);
         CDecoder.Add(V210x.ff_v210x_decoder);
@@ -247,42 +238,30 @@ internal static partial class Registration
 
     static partial void RegisterGameVideo()
     {
-        CDecoder.Add(FourXm.ff_fourxm_decoder);
         CDecoder.Add(Anm.ff_anm_decoder);
         CDecoder.Add(Argo.ff_argo_decoder);
         CDecoder.Add(Avs.ff_avs_decoder);
         CDecoder.Add(Bethsoft.ff_bethsoftvid_decoder);
         CDecoder.Add(Bfi.ff_bfi_decoder);
-        CDecoder.Add(Bink.ff_bink_decoder);
-        CDecoder.Add(BmvVideo.ff_bmv_video_decoder);
         CDecoder.Add(C93.ff_c93_decoder);
         CDecoder.Add(Cdg.ff_cdgraphics_decoder);
         CDecoder.Add(CdToons.ff_cdtoons_decoder);
-        CDecoder.Add(Cdxl.ff_cdxl_decoder);
         CDecoder.Add(Dfa.ff_dfa_decoder);
         CDecoder.Add(DsicinVideo.ff_dsicinvideo_decoder);
         CDecoder.Add(EaCmv.ff_eacmv_decoder);
-        CDecoder.Add(EaMad.ff_eamad_decoder);
-        CDecoder.Add(EaTgq.ff_eatgq_decoder);
-        CDecoder.Add(EaTgv.ff_eatgv_decoder);
-        CDecoder.Add(EaTqi.ff_eatqi_decoder);
         CDecoder.Add(Gdv.ff_gdv_decoder);
         CDecoder.Add(Hnm4.ff_hnm4_video_decoder);
         CDecoder.Add(Idcin.ff_idcin_decoder);
         CDecoder.Add(InterplayVideo.ff_interplay_video_decoder);
-        CDecoder.Add(Jv.ff_jv_decoder);
         CDecoder.Add(Mdec.ff_mdec_decoder);
         CDecoder.Add(Mm.ff_mmvideo_decoder);
-        CDecoder.Add(MotionPixels.ff_motionpixels_decoder);
         CDecoder.Add(Nuv.ff_nuv_decoder);
         CDecoder.Add(PafVideo.ff_paf_video_decoder);
         CDecoder.Add(Rl2.ff_rl2_decoder);
         CEncoder.Add(RoqEnc.ff_roq_encoder);
         CDecoder.Add(Sanm.ff_sanm_decoder);
         CDecoder.Add(Sga.ff_sga_decoder);
-        CDecoder.Add(Smacker.ff_smacker_decoder);
         CDecoder.Add(Smacker.ff_smackaud_decoder);
-        CDecoder.Add(TiertexSeq.ff_tiertexseqvideo_decoder);
         CDecoder.Add(Tmv.ff_tmv_decoder);
         CDecoder.Add(Txd.ff_txd_decoder);
         CDecoder.Add(Vb.ff_vb_decoder);
@@ -290,7 +269,6 @@ internal static partial class Registration
         CDecoder.Add(Vqa.ff_vqa_decoder);
         CDecoder.Add(Xan.ff_xan_wc3_decoder);
         CDecoder.Add(Xxan.ff_xan_wc4_decoder);
-        CDecoder.Add(Yop.ff_yop_decoder);
     }
 
     static partial void RegisterMiscAudioC()

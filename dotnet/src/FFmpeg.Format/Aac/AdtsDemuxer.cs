@@ -15,7 +15,10 @@ internal sealed class AdtsDemuxer : Demuxer
         int end = d.Length - 7, maxFrames = 0, firstFrames = 0, at2;
         for (int at = 0; at < end; at = at2 + 1)
         {
-            at2 = at;
+            // Only the first byte of a header can start a run of frames.
+            int skip = d[at..end].IndexOf((byte)0xFF);
+            if (skip < 0) break;
+            at2 = at += skip;
             int frames;
             for (frames = 0; at2 < end; frames++)
             {

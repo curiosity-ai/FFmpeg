@@ -1,4 +1,4 @@
-// Port of libavcodec/mss1.c, mss2.c, mss2dsp.c and the initialisation of mss12.c (LGPL-2.1-or-later).
+// Port of libavcodec/mss1.c, mss2.c and the initialisation of mss12.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Vc1;
@@ -7,91 +7,81 @@ using static FFmpeg.Codec.CPort.Lib;
 
 namespace FFmpeg.Codec.Mss;
 
-internal static partial class Mss12
+/// <summary>ff_mss12_decode_init: the header that both versions have.</summary>
+internal static class MssHeader
 {
-    private static int AcGetModelSym(ArithCoder c, Model m) => c.GetModelSym(m);
-    private static int AcGetNumber(ArithCoder c, int n) => c.GetNumber(n);
-
-    /// <summary>ff_mss12_decode_init.</summary>
-    public static MSS12Context Init(CodecParameters par, int version, SliceContext sc1, SliceContext sc2)
+    public static MssPicture Read(CodecParameters par, int version, out int colors)
     {
         byte[] x = par.ExtraData;
-        if (x.Length < 52 + 256 * 3 || Rb(x, 0) < x.Length) throw FFmpegException.InvalidData("Insufficient extradata size");
-        int cw = Math.Max((int)Rb(x, 20), par.Width), ch = Math.Max((int)Rb(x, 24), par.Height);
+        if (x.Length < 52 + 256 * 3 || Number(x, 0) < x.Length) throw FFmpegException.InvalidData("Insufficient extradata size");
+        int cw = Math.Max((int)Number(x, 20), par.Width), ch = Math.Max((int)Number(x, 24), par.Height);
         if (cw is > 4096 or < 1 || ch is > 4096 or < 1 || par.Width < 1 || par.Height < 1) throw FFmpegException.InvalidData($"invalid frame dimensions {cw}x{ch}");
-        if (version != (Rb(x, 4) > 1 ? 1 : 0)) throw FFmpegException.InvalidData("Header version doesn't match codec tag");
-        var c = new MSS12Context { Avctx = new() { Width = par.Width, Height = par.Height, CodedWidth = cw, CodedHeight = ch } };
-        uint free = Rb(x, 48);
+        if (version != (Number(x, 4) > 1 ? 1 : 0)) throw FFmpegException.InvalidData("Header version doesn't match codec tag");
+        uint free = Number(x, 48);
         if (free > 256) throw FFmpegException.InvalidData("Incorrect number of changeable palette entries");
-        c.FreeColours = (int)free;
-        c.FullModelSyms = 256;
+        var c = new MssPicture(par.Width, par.Height) { FreeColors = (int)free };
+        colors = 256;
         if (version != 0)
         {
             if (x.Length < 60 + 256 * 3) throw FFmpegException.InvalidData("Insufficient extradata size for v2");
-            c.SliceSplit = (int)Rb(x, 52);
-            c.FullModelSyms = (int)Rb(x, 56);
-            if (c.FullModelSyms is < 2 or > 256) throw FFmpegException.InvalidData("Incorrect number of used colours");
+            c.SliceSplit = (int)Number(x, 52);
+            colors = (int)Number(x, 56);
+            if (colors is < 2 or > 256) throw FFmpegException.InvalidData("Incorrect number of used colours");
         }
-        for (int i = 0; i < 256; i++) c.Pal[i] = 0xFFu << 24 | Rb24(x.AsSpan(52 + version * 8 + i * 3));
-        c.MaskStride = Align(par.Width, 16);
-        c.Mask = new byte[c.MaskStride * par.Height];
-        sc1.C = sc2.C = c;
-        SlicecontextInit(sc1, version, c.FullModelSyms);
-        if (c.SliceSplit != 0) SlicecontextInit(sc2, version, c.FullModelSyms);
+        for (int i = 0; i < 256; i++) c.Palette[i] = 0xFFu << 24 | Color(x.AsSpan(52 + version * 8 + i * 3));
+        int stride = Align(par.Width, 16);
+        c.Mask = new(new byte[stride * par.Height], 0, stride);
         return c;
     }
 
-    private static uint Rb(byte[] x, int i) => BinaryPrimitives.ReadUInt32BigEndian(x.AsSpan(i));
-    public static uint Rb24(ReadOnlySpan<byte> x) => (uint)(x[0] << 16 | x[1] << 8 | x[2]);
+    private static uint Number(byte[] x, int i) => BinaryPrimitives.ReadUInt32BigEndian(x.AsSpan(i));
+    public static uint Color(ReadOnlySpan<byte> x) => (uint)(x[0] << 16 | x[1] << 8 | x[2]);
 }
 
 /// <summary>MS Screen 1.</summary>
 internal sealed class Mss1Decoder : Decoder
 {
-    private readonly SliceContext _sc = new();
-    private readonly MSS12Context _c;
+    private readonly MssPicture _c;
+    private readonly RegionDecoder _regions;
     private readonly ArithCoder _ac = new();
-    private readonly BitCtx _gb = new();
-    private readonly byte[] _pic;
 
     public Mss1Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        _c = Mss12.Init(Par, 0, _sc, new());
+        _c = MssHeader.Read(Par, 0, out int colors);
+        _regions = new(_c, 0, colors);
         Par.PixelFormat = PixelFormat.Pal8;
-        int w = Par.Width, h = Par.Height;
-        _pic = new byte[w * h];
-        (_c.PalPic, _c.PalStride) = (new(_pic, w * (h - 1)), -w);
+        _c.Indices = new(new byte[Par.Width * Par.Height], Par.Width * (Par.Height - 1), -Par.Width);
     }
 
     protected override void Decode(Packet packet)
     {
         var (c, ac) = (_c, _ac);
         int w = Par.Width, h = Par.Height;
-        Check(InitGetBits8(_gb, packet.Pointer, packet.Size), "invalid packet");
-        ac.Init1(_gb);
-        c.Keyframe = 1 - ac.GetBit();
-        if (c.Keyframe != 0)
+        if (packet.Size == 0) return;
+        ac.StartBits(packet.Pointer.A!, packet.Pointer.O, packet.Size);
+        c.IsKey = !ac.ReadBit();
+        if (c.IsKey)
         {
-            c.Corrupted = false;
-            Mss12.Mss12SlicecontextReset(_sc);
-            if (c.FreeColours != 0)
+            c.IsDamaged = false;
+            _regions.Reset();
+            if (c.FreeColors != 0)
             {
-                int n = ac.GetNumber(c.FreeColours + 1), at = 256 - c.FreeColours;
+                int n = ac.ReadNumber(c.FreeColors + 1), at = 256 - c.FreeColors;
                 for (int i = 0; i < n; i++)
                 {
-                    int r = ac.GetBits(8), g = ac.GetBits(8), b = ac.GetBits(8);
-                    c.Pal[at++] = 0xFFu << 24 | (uint)(r << 16) | (uint)(g << 8) | (uint)b;
+                    int r = ac.ReadByte(), g = ac.ReadByte(), b = ac.ReadByte();
+                    c.Palette[at++] = 0xFFu << 24 | (uint)(r << 16) | (uint)(g << 8) | (uint)b;
                 }
             }
         }
-        else if (c.Corrupted) throw FFmpegException.InvalidData("damaged reference frame");
-        c.Corrupted = Mss12.Mss12DecodeRect(_sc, ac, 0, 0, w, h) != 0;
-        if (c.Corrupted) throw FFmpegException.InvalidData("damaged MSS1 frame");
+        else if (c.IsDamaged) throw FFmpegException.InvalidData("damaged reference frame");
+        c.IsDamaged = !_regions.Decode(ac, 0, 0, w, h);
+        if (c.IsDamaged) throw FFmpegException.InvalidData("damaged MSS1 frame");
         var f = NewFrame();
         f.AllocVideo(PixelFormat.Pal8, w, h, pool: Pictures);
-        for (int y = 0; y < h; y++) _pic.AsSpan(y * w, w).CopyTo(f.Data(0).Slice(y * f.Stride(0), w));
-        for (int i = 0; i < 256; i++) BinaryPrimitives.WriteUInt32LittleEndian(f.Data(1)[(i * 4)..], c.Pal[i]);
-        f.IsKey = c.Keyframe != 0;
+        for (int y = 0; y < h; y++) c.Indices.Line(0, h - 1 - y, w).CopyTo(f.Data(0).Slice(y * f.Stride(0), w));
+        for (int i = 0; i < 256; i++) BinaryPrimitives.WriteUInt32LittleEndian(f.Data(1)[(i * 4)..], c.Palette[i]);
+        f.IsKey = c.IsKey;
         f.PictureType = f.IsKey ? PictureType.I : PictureType.P;
         SetTiming(f, packet);
         Output(f);
@@ -112,8 +102,10 @@ internal sealed class Mss2Decoder : Decoder
         public int Left, Right, Top, Bottom;
     }
 
-    private readonly SliceContext _sc0 = new(), _sc1 = new();
-    private readonly MSS12Context _c;
+    private readonly MssPicture _c;
+    /// <summary>The first slice and the second one, if there can be one.</summary>
+    private readonly RegionDecoder _slice0;
+    private readonly RegionDecoder? _slice1;
     private readonly VC1Context _v;
     private readonly ArithCoder _ac = new();
     private readonly BitCtx _gb = new();
@@ -130,21 +122,27 @@ internal sealed class Mss2Decoder : Decoder
     {
         AllKeyFrames = false;
         Par.ChromaLocation = 1; // set by the embedded WMV9 decoder
-        _c = Mss12.Init(Par, 1, _sc0, _sc1);
+        _c = MssHeader.Read(Par, 1, out int colors);
+        _slice0 = new(_c, 1, colors);
+        if (_c.SliceSplit != 0) _slice1 = new(_c, 1, colors);
         int w = Par.Width, h = Par.Height;
         _stride = w * 3 + 3;
         (_pic, _spare) = (new byte[_stride * h], new byte[_stride * h]);
-        _c.PalStride = _c.MaskStride;
-        (_c.PalPic, _c.LastPalPic) = (new byte[_c.PalStride * h], new byte[_c.PalStride * h]);
-        Par.PixelFormat = _c.FreeColours == 127 ? PixelFormat.Rgb555le : PixelFormat.Rgb24;
+        int stride = _c.Mask.Stride;
+        (_c.Indices, _c.LastIndices) = (new(new byte[stride * h], 0, stride), new(new byte[stride * h], 0, stride));
+        Par.PixelFormat = _c.FreeColors == 127 ? PixelFormat.Rgb555le : PixelFormat.Rgb24;
         // wmv9_init
-        _c.Avctx.CodecId = (int)CodecId.Mss2;
-        var s = new MpvCtx(_c.Avctx, static _ => { }) { Pictures = Pictures };
+        var avctx = new AvCtx
+        {
+            CodecId = (int)CodecId.Mss2, Width = w, Height = h,
+            CodedWidth = Math.Max(BinaryPrimitives.ReadInt32BigEndian(Par.ExtraData.AsSpan(20)), w), CodedHeight = Math.Max(BinaryPrimitives.ReadInt32BigEndian(Par.ExtraData.AsSpan(24)), h),
+        };
+        var s = new MpvCtx(avctx, static _ => { }) { Pictures = Pictures };
         s.Er.Options = Options;
         _v = new VC1Context { S = s, Pq = 0xff, Profile = 1, FrmrtqPostproc = 7, BitrtqPostproc = 31, ResFasttx = 1, Dquant = 1, Vstransform = 1, ResRtmFlag = 1 };
         (_v.Zz8x4, _v.Zz4x8) = (Vc1Tables.Wmv2ScantableA.H(), Vc1Tables.Wmv2ScantableB.H());
         Vc1Dec.Vc1InitTransposedScantables(_v);
-        (s.Width, s.Height) = (_c.Avctx.CodedWidth, _c.Avctx.CodedHeight);
+        (s.Width, s.Height) = (avctx.CodedWidth, avctx.CodedHeight);
         s.Init();
         _v.AllocTables();
         s.LowDelay = 1;
@@ -218,20 +216,18 @@ internal sealed class Mss2Decoder : Decoder
         var c = _c;
         int w = Par.Width, h = Par.Height, last = 0, repeat = 0, alphabet = key ? 269 : 270, k = key ? 1 : 0;
         bool prev = false;
-        HPtr<byte> pal = c.PalPic, rgb = c.RgbPic;
+        int left = 0, top = 0;
         if (!key)
         {
             int x = (int)GetBits(gb, 12), y = (int)GetBits(gb, 12), cw = (int)GetBits(gb, 12) + 1, ch = (int)GetBits(gb, 12) + 1;
             if (x + cw > w || y + ch > h) throw Bad();
-            pal += c.PalStride * y + x;
-            rgb += c.RgbStride * y + x * 3;
+            (left, top) = (x, y);
             (w, h) = (cw, ch);
             prev = y != 0;
         }
         else if (slice > 0)
         {
-            pal += c.PalStride * split;
-            rgb += c.RgbStride * split;
+            top = split;
             prev = true;
             h -= split;
         }
@@ -285,7 +281,15 @@ internal sealed class Mss2Decoder : Decoder
         if (next != 1 << len) throw Bad();
         var vlc = Vlc.Create(9, lengths.AsSpan(0, alphabet), codes.AsSpan(0, alphabet));
 
-        for (; h > 0; h--, pal += c.PalStride, rgb += c.RgbStride, prev = true)
+        for (; h > 0; h--, top++, prev = true)
+        {
+            Span<byte> pal = c.Indices.Line(left, top, w), rgb = c.Rgb.Line(3 * left, top, 3 * w);
+            ReadOnlySpan<byte> palAbove = default, rgbAbove = default;
+            if (prev)
+            {
+                palAbove = c.Indices.Line(left, top - 1, w);
+                rgbAbove = c.Rgb.Line(3 * left, top - 1, 3 * w);
+            }
             for (int i = 0; i < w; i++)
             {
                 if (repeat-- < 1)
@@ -312,25 +316,24 @@ internal sealed class Mss2Decoder : Decoder
                 else if (last >= 0)
                 {
                     pal[i] = (byte)last;
-                    uint p = c.Pal[last];
-                    (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) = ((byte)(p >> 16), (byte)(p >> 8), (byte)p);
+                    MssPicture.Colorize(pal.Slice(i, 1), c.Palette, rgb.Slice(3 * i, 3));
                 }
                 else if (last == -1 && prev)
                 {
-                    pal[i] = pal[i - c.PalStride];
-                    (rgb + i * 3).CopyFrom(rgb + (i * 3 - c.RgbStride), 3);
+                    pal[i] = palAbove[i];
+                    rgbAbove.Slice(3 * i, 3).CopyTo(rgb.Slice(3 * i, 3));
                 }
             }
+        }
     }
 
     /// <summary>mss2_blit_wmv9_template. Without a picture the area becomes gray.</summary>
     private void Blit(in Rect r, int maskColor, MpvWorkPic? pic)
     {
-        var c = _c;
         for (int y = 0; y < r.H; y++)
         {
-            var dst = (c.RgbPic + ((r.Y + y) * c.RgbStride + r.X * 3)).Span(r.W * 3);
-            ReadOnlySpan<byte> mask = maskColor < 0 ? default : (c.PalPic + ((r.Y + y) * c.PalStride + r.X)).Span(r.W);
+            var dst = _c.Rgb.Line(r.X * 3, r.Y + y, r.W * 3);
+            ReadOnlySpan<byte> mask = maskColor < 0 ? default : _c.Indices.Line(r.X, r.Y + y, r.W);
             if (pic is null)
             {
                 if (maskColor < 0) dst.Fill(0x80);
@@ -339,50 +342,8 @@ internal sealed class Mss2Decoder : Decoder
                         if (mask[i] == maskColor) dst.Slice(i * 3, 3).Fill(0x80);
                 continue;
             }
-            var ys = (pic.Data[0] + y * pic.Linesize[0]).Span(r.W);
-            var us = (pic.Data[1] + (y >> 1) * pic.Linesize[1]).Span(r.W + 1 >> 1);
-            var vs = (pic.Data[2] + (y >> 1) * pic.Linesize[1]).Span(r.W + 1 >> 1);
-            for (int i = 0; i < ys.Length; i++)
-            {
-                if (maskColor >= 0 && mask[i] != maskColor) continue;
-                int l = ys[i], u = us[i >> 1] - 128, v = vs[i >> 1] - 128;
-                var d = dst.Slice(i * 3, 3);
-                d[0] = ClipUInt8(l + (91881 * v + 32768 >> 16));
-                d[1] = ClipUInt8(l + (-22554 * u - 46802 * v + 32768 >> 16));
-                d[2] = ClipUInt8(l + (116130 * u + 32768 >> 16));
-            }
-        }
-    }
-
-    /// <summary>upsample_plane_c: doubles the size in place.</summary>
-    private static void Upsample(HPtr<byte> plane, int stride, int w, int h)
-    {
-        if (w == 0 || h == 0) return;
-        w += w & 1;
-        h += h & 1;
-        int j = h - 1;
-        (plane + stride * j).CopyFrom(plane + stride * (j >> 1), w);
-        while ((j -= 2) > 0)
-        {
-            HPtr<byte> d1 = plane + stride * (j + 1), d2 = plane + stride * j, s1 = plane + stride * (j + 1 >> 1), s2 = plane + stride * (j >> 1);
-            for (int i = w - 1 >> 1; i >= 0; i--)
-            {
-                int a = s1[i], b = s2[i];
-                d1[i] = (byte)(3 * a + b + 2 >> 2);
-                d2[i] = (byte)(a + 3 * b + 2 >> 2);
-            }
-        }
-        for (j = h - 1; j >= 0; j--)
-        {
-            var p = plane + stride * j;
-            int i = w - 1;
-            p[i] = p[i >> 1];
-            while ((i -= 2) > 0)
-            {
-                int a = p[i >> 1], b = p[i + 1 >> 1];
-                p[i] = (byte)(3 * a + b + 1 >> 2);
-                p[i + 1] = (byte)(a + 3 * b + 1 >> 2);
-            }
+            Mss2Dsp.ConvertLine(dst, mask, maskColor, (pic.Data[0] + y * pic.Linesize[0]).Span(r.W), (pic.Data[1] + (y >> 1) * pic.Linesize[1]).Span(r.W + 1 >> 1),
+                (pic.Data[2] + (y >> 1) * pic.Linesize[1]).Span(r.W + 1 >> 1));
         }
     }
 
@@ -405,9 +366,9 @@ internal sealed class Mss2Decoder : Decoder
         if (v.EndMbX == s.MbWidth && s.EndMbY == s.MbHeight) s.Er.FrameEnd();
         if (v.Respic == 3)
         {
-            Upsample(s.CurPic.Data[0], s.CurPic.Linesize[0], r.W, r.H);
-            Upsample(s.CurPic.Data[1], s.CurPic.Linesize[1], r.W + 1 >> 1, r.H + 1 >> 1);
-            Upsample(s.CurPic.Data[2], s.CurPic.Linesize[2], r.W + 1 >> 1, r.H + 1 >> 1);
+            Mss2Dsp.DoubleSize(s.CurPic.Data[0].Rest(), s.CurPic.Linesize[0], r.W, r.H);
+            Mss2Dsp.DoubleSize(s.CurPic.Data[1].Rest(), s.CurPic.Linesize[1], r.W + 1 >> 1, r.H + 1 >> 1);
+            Mss2Dsp.DoubleSize(s.CurPic.Data[2].Rest(), s.CurPic.Linesize[2], r.W + 1 >> 1, r.H + 1 >> 1);
         }
         Blit(r, mask, s.CurPic);
     }
@@ -447,17 +408,17 @@ internal sealed class Mss2Decoder : Decoder
 
         if (wmv9)
         {
-            ac.Init2(buf, size + Arith2Padding);
-            implicitRect = ac.GetBit() == 0;
-            while (ac.GetBit() != 0)
+            ac.StartBytes(buf.A!, buf.O, size + Arith2Padding);
+            implicitRect = !ac.ReadBit();
+            while (ac.ReadBit())
             {
                 if (used == MaxRectangles) throw Bad();
                 ref var r = ref _rects[used];
                 int from = used == 0 ? 0 : _rects[used - 1].X;
-                r.X = ac.GetNumber(w - from) + from;
-                r.Y = ac.GetNumber(h);
-                r.W = ac.GetNumber(w - r.X) + 1;
-                r.H = ac.GetNumber(h - r.Y) + 1;
+                r.X = ac.ReadNumber(w - from) + from;
+                r.Y = ac.ReadNumber(h);
+                r.W = ac.ReadNumber(w - r.X) + 1;
+                r.H = ac.ReadNumber(h - r.Y) + 1;
                 if ((uint)r.X >= (uint)w || (uint)r.Y >= (uint)h || r.W < 1 || r.X + r.W > w || r.H < 1 || r.Y + r.H > h) throw Bad();
                 used++;
             }
@@ -469,25 +430,24 @@ internal sealed class Mss2Decoder : Decoder
             }
             for (int i = 0; i < used; i++)
             {
-                if (!implicitRect && ac.GetBit() != 0) throw Bad("Unexpected grandchildren");
+                if (!implicitRect && ac.ReadBit()) throw Bad("Unexpected grandchildren");
                 if (i == 0)
                 {
-                    mask = ac.GetBit() - 1;
-                    if (mask == 0) mask = ac.GetNumber(256);
+                    mask = ac.ReadBit() ? ac.ReadNumber(256) : -1;
                 }
-                _rects[i].Coded = ac.GetNumber(2) != 0;
+                _rects[i].Coded = ac.ReadNumber(2) != 0;
             }
             Skip(ac.ConsumedBytes);
         }
 
-        c.MvX = c.MvY = 0;
+        c.MotionX = c.MotionY = 0;
         if (key && !is555)
         {
-            if (c.FreeColours != 0)
+            if (c.FreeColors != 0)
             {
                 int n = buf[0];
-                if (n > c.FreeColours || size - 1 < 2 + n * 3 - 1) throw Bad();
-                for (int i = 0; i < n; i++) c.Pal[256 - c.FreeColours + i] = Mss12.Rb24((buf + (1 + 3 * i)).Span(3));
+                if (n > c.FreeColors || size - 1 < 2 + n * 3 - 1) throw Bad();
+                for (int i = 0; i < n; i++) c.Palette[256 - c.FreeColors + i] = MssHeader.Color((buf + (1 + 3 * i)).Span(3));
                 buf += 1 + n * 3;
                 size -= 1 + n * 3;
             }
@@ -495,32 +455,31 @@ internal sealed class Mss2Decoder : Decoder
         else if (mv)
         {
             Skip(4);
-            c.MvX = (buf[-4] << 8 | buf[-3]) - w;
-            c.MvY = (buf[-2] << 8 | buf[-1]) - h;
+            c.MotionX = (buf[-4] << 8 | buf[-3]) - w;
+            c.MotionY = (buf[-2] << 8 | buf[-1]) - h;
         }
 
-        bool other = c.MvX < 0 || c.MvY < 0;
+        bool other = c.MotionX < 0 || c.MotionY < 0;
         byte[] target = _pic;
-        c.RgbStride = -_stride;
-        c.LastRgbPic = default;
+        c.LastRgb = default;
         if (other)
         {
-            (c.PalPic, c.LastPalPic) = (c.LastPalPic, c.PalPic);
+            (c.Indices, c.LastIndices) = (c.LastIndices, c.Indices);
             if (_picFormat == PixelFormat.None) throw Bad("Missing keyframe");
             target = _spare;
-            c.LastRgbPic = new(_pic, _stride * (h - 1));
+            c.LastRgb = new(_pic, _stride * (h - 1), -_stride);
         }
         else _picFormat = format;
-        c.RgbPic = new(target, _stride * (h - 1));
+        c.Rgb = new(target, _stride * (h - 1), -_stride);
 
-        if (is555) size -= Decode555(buf.Span(size), c.RgbPic, c.RgbStride, key, w, h);
+        if (is555) size -= Decode555(buf.Span(size), new(target, c.Rgb.Start), -_stride, key, w, h);
         else
         {
             if (key)
             {
-                c.Corrupted = false;
-                Mss12.Mss12SlicecontextReset(_sc0);
-                if (c.SliceSplit != 0) Mss12.Mss12SlicecontextReset(_sc1);
+                c.IsDamaged = false;
+                _slice0.Reset();
+                _slice1?.Reset();
             }
             if (rle)
             {
@@ -534,9 +493,9 @@ internal sealed class Mss2Decoder : Decoder
             }
             else if (!implicitRect || mask != -1)
             {
-                if (c.Corrupted) throw Bad("damaged reference frame");
-                ac.Init2(buf, size + Arith2Padding);
-                c.Keyframe = key ? 1 : 0;
+                if (c.IsDamaged) throw Bad("damaged reference frame");
+                ac.StartBytes(buf.A!, buf.O, size + Arith2Padding);
+                c.IsKey = key;
                 var d = new Region { Right = w, Bottom = h };
                 if (mask == -1)
                     foreach (ref var r in _rects.AsSpan(0, used))
@@ -551,19 +510,19 @@ internal sealed class Mss2Decoder : Decoder
                     if (d.Top != 0 || d.Bottom != h) _splitPosition = d.Top + _splitPosition * (d.Bottom - d.Top) / h;
                     _splitPosition = Math.Clamp(_splitPosition, d.Top + 1, d.Bottom - 1);
                 }
-                DecodeRect(_sc0, split ? 0 : d.Left, d.Top, split ? w : d.Right - d.Left, (split ? _splitPosition : d.Bottom) - d.Top);
+                DecodeRect(_slice0, split ? 0 : d.Left, d.Top, split ? w : d.Right - d.Left, (split ? _splitPosition : d.Bottom) - d.Top);
                 buf += ac.ConsumedBytes;
                 size -= ac.ConsumedBytes;
                 if (split)
                 {
                     if (size < 1) throw Bad();
-                    ac.Init2(buf, size + Arith2Padding);
-                    DecodeRect(_sc1, 0, _splitPosition, w, d.Bottom - _splitPosition);
+                    ac.StartBytes(buf.A!, buf.O, size + Arith2Padding);
+                    DecodeRect(_slice1!, 0, _splitPosition, w, d.Bottom - _splitPosition);
                     buf += ac.ConsumedBytes;
                     size -= ac.ConsumedBytes;
                 }
             }
-            else c.PalPic.Span(c.PalStride * h).Clear();
+            else c.Indices.Data.AsSpan().Clear();
         }
 
         if (wmv9)
@@ -601,9 +560,9 @@ internal sealed class Mss2Decoder : Decoder
         }
     }
 
-    private void DecodeRect(SliceContext sc, int x, int y, int w, int h)
+    private void DecodeRect(RegionDecoder slice, int x, int y, int w, int h)
     {
-        _c.Corrupted = Mss12.Mss12DecodeRect(sc, _ac, x, y, w, h) != 0;
-        if (_c.Corrupted) throw Bad();
+        _c.IsDamaged = !slice.Decode(_ac, x, y, w, h);
+        if (_c.IsDamaged) throw Bad();
     }
 }
