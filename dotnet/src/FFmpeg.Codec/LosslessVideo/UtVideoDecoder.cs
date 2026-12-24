@@ -14,7 +14,7 @@ public sealed class UtVideoDecoder : Decoder
     private readonly bool _pro, _pack, _interlaced;
     private readonly int _frameInfoSize;
     private readonly HuffTable _table = new();
-    private readonly int[] _pairs = new int[1 << HuffTable.Bits];
+    private readonly int[] _joint = new int[1 << HuffTable.Bits];
     private readonly byte[] _lens, _temp, _scratch;
     private readonly ushort[] _temp16 = [];
     private readonly (int Start, int Size)[] _packed = [], _control = [];
@@ -177,7 +177,8 @@ public sealed class UtVideoDecoder : Decoder
         }
         if (used == 0) throw FFmpegException.InvalidData("Cannot build Huffman codes");
         _table.BuildTree(_lens, true);
-        HuffTable.BuildPairs(_pairs, _table, _table, _pro ? 14 : 8);
+        if (_pro) HuffTable.BuildPairs(_joint, _table, _table, 14);
+        else _table.BuildMultiple(_joint);
         return -1;
     }
 
@@ -208,7 +209,7 @@ public sealed class UtVideoDecoder : Decoder
             var state = new PredState { Left = 0x80 };
             for (int i = 0; i < end - y; i++)
             {
-                if (fill < 0) HuffTable.ReadRowStrict(ref br, _pairs, _table, row);
+                if (fill < 0) HuffTable.ReadRowStrict(ref br, _joint, _table, row);
                 Predict(f, p, y, i, w, row, ref state);
             }
         }
@@ -263,7 +264,7 @@ public sealed class UtVideoDecoder : Decoder
             ushort left = 0x200;
             for (; y < end; y++)
             {
-                if (fill < 0) HuffTable.ReadRowStrict(ref br, _pairs, _table, row);
+                if (fill < 0) HuffTable.ReadRowStrict(ref br, _joint, _table, row);
                 else row.Fill((ushort)fill);
                 if (_pred == PredLeft) left = LosslessDsp.AddLeft(row, row, 0x3FF, left);
                 LosslessDsp.Store(row, f.Row(p, y, 2 * w));
