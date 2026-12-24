@@ -54,13 +54,12 @@ internal sealed class Vc1Dsp
 
     // ---------------------------------------------------------------- loop filter
 
-    /// <summary>
-    /// Filters the edge between p1 and q1 of eight lines. In each group of four lines the third one decides whether the others are
-    /// filtered at all. Returns false when nothing changes.
-    /// </summary>
+    // Every function handles groups of four lines; bit n of segs selects group n. The third line of a group decides whether the others are
+    // filtered at all.
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool Filter(Vector128<short> p4, Vector128<short> p3, Vector128<short> p2, ref Vector128<short> p1, ref Vector128<short> q1,
-        Vector128<short> q2, Vector128<short> q3, Vector128<short> q4, int pq)
+        Vector128<short> q2, Vector128<short> q3, Vector128<short> q4, int pq, int segs)
     {
         static Vector128<short> A(Vector128<short> a, Vector128<short> b, Vector128<short> c, Vector128<short> d) => (a - d << 1) - (b - c) * 5 + Vector128.Create((short)4) >> 3;
         var a0 = A(p2, p1, q1, q2);
@@ -70,9 +69,9 @@ internal sealed class Vc1Dsp
         var clip = p1 - q1;
         var clipSign = clip >> 15;
         clip = Vector128.Abs(clip) >>> 1;
+        var groups = Vector128.Create((short)1, 1, 1, 1, 2, 2, 2, 2);
         var mask = Vector128.LessThan(a0, Vector128.Create((short)pq)) & Vector128.LessThan(a3, a0) & Vector128.GreaterThan(clip, Vector128<short>.Zero);
-        mask &= Vector128.Shuffle(mask, Vector128.Create((short)2, 2, 2, 2, 6, 6, 6, 6));
-        mask &= a0Sign ^ clipSign;
+        mask &= Vector128.Shuffle(mask, Vector128.Create((short)2, 2, 2, 2, 6, 6, 6, 6)) & (a0Sign ^ clipSign) & Vector128.Equals(Vector128.Create((short)segs) & groups, groups);
         if (mask == Vector128<short>.Zero) return false;
         var d = Vector128.Min((a0 - a3) * 5 >> 3, clip);
         d = (d ^ clipSign) - clipSign & mask;
@@ -83,56 +82,20 @@ internal sealed class Vc1Dsp
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Row(byte[] a, int o) => Simd.Widen8(Simd.Load8(a, o));
-
-    private static void V8(HPtr<byte> src, int stride, int pq)
-    {
-        byte[] a = src.A!;
-        int o = src.O;
-        Vector128<short> p1 = Row(a, o - stride), q1 = Row(a, o);
-        if (Filter(Row(a, o - 4 * stride), Row(a, o - 3 * stride), Row(a, o - 2 * stride), ref p1, ref q1, Row(a, o + stride), Row(a, o + 2 * stride), Row(a, o + 3 * stride), pq))
-        {
-            Simd.Store8(a, o - stride, Simd.PackUs(p1, p1));
-            Simd.Store8(a, o, Simd.PackUs(q1, q1));
-        }
-    }
-
-    private static void H8(HPtr<byte> src, int stride, int pq) => H8(src, stride, 2 * stride, 4 * stride, pq);
-
-    /// <summary>vc1_h_loop_filter4 for the even and the odd lines of a block.</summary>
-    public static void Vc1HLoopFilterFields8(HPtr<byte> src, int stride, int pq) => H8(src, 2 * stride, 4 * stride, stride, pq);
-
-    private static void H8(HPtr<byte> src, int one, int two, int four, int pq)
-    {
-        byte[] a = src.A!;
-        int o = src.O - 4;
-        Vector128<short> r0 = Row(a, o), r1 = Row(a, o + one), r2 = Row(a, o + two), r3 = Row(a, o + two + one),
-            r4 = Row(a, o + four), r5 = Row(a, o + four + one), r6 = Row(a, o + four + two), r7 = Row(a, o + four + two + one);
-        Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        if (!Filter(r0, r1, r2, ref r3, ref r4, r5, r6, r7, pq)) return;
-        var v = (r3 | r4 << 8).AsUInt64();
-        Store2x4(a, o + 3, v[0], one, two);
-        Store2x4(a, o + 3 + four, v[1], one, two);
-    }
-
-    // The same for two blocks at once, one per 128-bit lane.
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool Filter(Vector256<short> p4, Vector256<short> p3, Vector256<short> p2, ref Vector256<short> p1, ref Vector256<short> q1,
-        Vector256<short> q2, Vector256<short> q3, Vector256<short> q4, int pq)
+        Vector256<short> q2, Vector256<short> q3, Vector256<short> q4, int pq, int segs)
     {
         static Vector256<short> A(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d) => (a - d << 1) - (b - c) * 5 + Vector256.Create((short)4) >> 3;
         var a0 = A(p2, p1, q1, q2);
         var a0Sign = a0 >> 15;
         a0 = Vector256.Abs(a0);
+        var a3 = Vector256.Min(Vector256.Abs(A(p4, p3, p2, p1)), Vector256.Abs(A(q1, q2, q3, q4)));
         var clip = p1 - q1;
         var clipSign = clip >> 15;
         clip = Vector256.Abs(clip) >>> 1;
-        var mask = Vector256.LessThan(a0, Vector256.Create((short)pq)) & Vector256.GreaterThan(clip, Vector256<short>.Zero);
-        if (mask == Vector256<short>.Zero) return false;
-        var a3 = Vector256.Min(Vector256.Abs(A(p4, p3, p2, p1)), Vector256.Abs(A(q1, q2, q3, q4)));
-        mask &= Vector256.LessThan(a3, a0);
-        mask &= Third(mask) & (a0Sign ^ clipSign);
+        var groups = Vector256.Create((short)1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 8, 8, 8, 8);
+        var mask = Vector256.LessThan(a0, Vector256.Create((short)pq)) & Vector256.LessThan(a3, a0) & Vector256.GreaterThan(clip, Vector256<short>.Zero);
+        mask &= Third(mask) & (a0Sign ^ clipSign) & Vector256.Equals(Vector256.Create((short)segs) & groups, groups);
         if (mask == Vector256<short>.Zero) return false;
         var d = Vector256.Min((a0 - a3) * 5 >> 3, clip);
         d = (d ^ clipSign) - clipSign & mask;
@@ -147,38 +110,74 @@ internal sealed class Vc1Dsp
         : Vector256.Shuffle(m, Vector256.Create((short)2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Row(byte[] a, int o) => Simd.Widen8(Simd.Load8(a, o));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Row2(byte[] a, int oa, byte[] b, int ob) => Simd.Widen16(Bytes16(a, oa, b, ob));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> Bytes16(byte[] a, int oa, byte[] b, int ob) =>
         Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(a, oa, 8)), BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(b, ob, 8))).AsByte();
 
-    /// <summary>vc1_v_loop_filter8 for two blocks.</summary>
-    public static void Vc1VLoopFilter8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq)
+    /// <summary>The horizontal edge above o, eight samples.</summary>
+    public static void LoopV8(byte[] a, int o, int stride, int pq, int segs)
     {
-        byte[] a = s0.A!, b = s1.A!;
-        int o = s0.O, k = s1.O;
-        Vector256<short> p1 = Row2(a, o - stride, b, k - stride), q1 = Row2(a, o, b, k);
-        if (!Filter(Row2(a, o - 4 * stride, b, k - 4 * stride), Row2(a, o - 3 * stride, b, k - 3 * stride), Row2(a, o - 2 * stride, b, k - 2 * stride), ref p1, ref q1,
-            Row2(a, o + stride, b, k + stride), Row2(a, o + 2 * stride, b, k + 2 * stride), Row2(a, o + 3 * stride, b, k + 3 * stride), pq)) return;
-        Vector128<byte> p = Simd.PackUs(p1), q = Simd.PackUs(q1);
-        Simd.Store8(a, o - stride, p);
-        Simd.Store8(a, o, q);
-        Simd.Store8(b, k - stride, Vector128.Create(p.GetUpper(), p.GetUpper()));
-        Simd.Store8(b, k, Vector128.Create(q.GetUpper(), q.GetUpper()));
+        Vector128<short> p1 = Row(a, o - stride), q1 = Row(a, o);
+        if (!Filter(Row(a, o - 4 * stride), Row(a, o - 3 * stride), Row(a, o - 2 * stride), ref p1, ref q1, Row(a, o + stride), Row(a, o + 2 * stride), Row(a, o + 3 * stride), pq, segs)) return;
+        var v = Simd.PackUs(p1, q1).AsUInt64();
+        BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(a, o - stride, 8), v.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(a, o, 8), v[1]);
     }
 
-    /// <summary>vc1_h_loop_filter8 for two blocks.</summary>
-    public static void Vc1HLoopFilter8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq) => H8x2(s0, s1, stride, 2 * stride, 4 * stride, pq);
-
-    /// <summary>vc1_h_loop_filter4 for the even and the odd lines of two blocks.</summary>
-    public static void Vc1HLoopFilterFields8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq) => H8x2(s0, s1, 2 * stride, 4 * stride, stride, pq);
-
-    /// <summary>Line i is at (i &amp; 1) * one + (i >> 1 &amp; 1) * two + (i >> 2) * four.</summary>
-    private static void H8x2(HPtr<byte> s0, HPtr<byte> s1, int one, int two, int four, int pq)
+    /// <summary>The horizontal edge above o, 16 samples.</summary>
+    public static void LoopV16(byte[] a, int o, int stride, int pq, int segs)
     {
-        byte[] a = s0.A!, b = s1.A!;
-        int o = s0.O - 4, k = s1.O - 4;
+        Vector256<short> p1 = Load(a, o - stride), q1 = Load(a, o);
+        if (!Filter(Load(a, o - 4 * stride), Load(a, o - 3 * stride), Load(a, o - 2 * stride), ref p1, ref q1, Load(a, o + stride), Load(a, o + 2 * stride), Load(a, o + 3 * stride), pq, segs)) return;
+        Simd.Store16(a, o - stride, Simd.PackUs(p1));
+        Simd.Store16(a, o, Simd.PackUs(q1));
+    }
+
+    /// <summary>The horizontal edges of two blocks of eight samples.</summary>
+    public static void LoopV8x2(byte[] a, int o, byte[] b, int k, int stride, int pq, int segs)
+    {
+        Vector256<short> p1 = Row2(a, o - stride, b, k - stride), q1 = Row2(a, o, b, k);
+        if (!Filter(Row2(a, o - 4 * stride, b, k - 4 * stride), Row2(a, o - 3 * stride, b, k - 3 * stride), Row2(a, o - 2 * stride, b, k - 2 * stride), ref p1, ref q1,
+            Row2(a, o + stride, b, k + stride), Row2(a, o + 2 * stride, b, k + 2 * stride), Row2(a, o + 3 * stride, b, k + 3 * stride), pq, segs)) return;
+        Vector128<ulong> p = Simd.PackUs(p1).AsUInt64(), q = Simd.PackUs(q1).AsUInt64();
+        BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(a, o - stride, 8), p.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(a, o, 8), q.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(b, k - stride, 8), p[1]);
+        BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(b, k, 8), q[1]);
+    }
+
+    /// <summary>The vertical edges to the left of o and k, eight lines each.</summary>
+    public static void LoopH8x2(byte[] a, int o, byte[] b, int k, int stride, int pq, int segs)
+    {
+        if ((segs & 12) == 0) H8(a, o, stride, 2 * stride, 4 * stride, pq, segs);
+        else if ((segs & 3) == 0) H8(b, k, stride, 2 * stride, 4 * stride, pq, segs >> 2);
+        else H8x2(a, o, b, k, stride, 2 * stride, 4 * stride, pq, segs);
+    }
+
+    // Line i is at (i & 1) * one + (i >> 1 & 1) * two + (i >> 2) * four.
+
+    private static void H8(byte[] a, int o, int one, int two, int four, int pq, int segs)
+    {
+        o -= 4;
+        Vector128<short> t0 = ZipRows(a, o, one), t1 = ZipRows(a, o + two, one), t2 = ZipRows(a, o + four, one), t3 = ZipRows(a, o + two + four, one);
+        Vector128<int> u0 = Simd.ZipLow(t0, t1).AsInt32(), u1 = Simd.ZipHigh(t0, t1).AsInt32(), u2 = Simd.ZipLow(t2, t3).AsInt32(), u3 = Simd.ZipHigh(t2, t3).AsInt32();
+        Vector128<byte> w0 = Simd.ZipLow(u0, u2).AsByte(), w1 = Simd.ZipHigh(u0, u2).AsByte(), w2 = Simd.ZipLow(u1, u3).AsByte(), w3 = Simd.ZipHigh(u1, u3).AsByte();
+        Vector128<short> p1 = High(w1), q1 = Low(w2);
+        if (!Filter(Low(w0), High(w0), Low(w1), ref p1, ref q1, High(w2), Low(w3), High(w3), pq, segs)) return;
+        var v = (p1 | q1 << 8).AsUInt64();
+        Store2x4(a, o + 3, v.ToScalar(), one, two);
+        Store2x4(a, o + 3 + four, v[1], one, two);
+    }
+
+    private static void H8x2(byte[] a, int o, byte[] b, int k, int one, int two, int four, int pq, int segs)
+    {
+        o -= 4;
+        k -= 4;
         // bytes are transposed first, then widened
         var t0 = ZipRows(a, o, b, k, one);
         var t1 = ZipRows(a, o + two, b, k + two, one);
@@ -187,7 +186,7 @@ internal sealed class Vc1Dsp
         Vector256<int> u0 = ZipLow(t0, t1).AsInt32(), u1 = ZipHigh(t0, t1).AsInt32(), u2 = ZipLow(t2, t3).AsInt32(), u3 = ZipHigh(t2, t3).AsInt32();
         Vector256<byte> w0 = ZipLow(u0, u2), w1 = ZipHigh(u0, u2), w2 = ZipLow(u1, u3), w3 = ZipHigh(u1, u3);
         Vector256<short> p1 = High(w1), q1 = Low(w2);
-        if (!Filter(Low(w0), High(w0), Low(w1), ref p1, ref q1, High(w2), Low(w3), High(w3), pq)) return;
+        if (!Filter(Low(w0), High(w0), Low(w1), ref p1, ref q1, High(w2), Low(w3), High(w3), pq, segs)) return;
         var v = (p1 | q1 << 8).AsUInt64();
         Store2x4(a, o + 3, v[0], one, two);
         Store2x4(a, o + 3 + four, v[1], one, two);
@@ -204,11 +203,18 @@ internal sealed class Vc1Dsp
         BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(a, o + two + one, 2), (ushort)(v >> 48));
     }
 
-    /// <summary>Two rows of each block, their bytes interleaved.</summary>
+    /// <summary>Two rows of eight bytes, their bytes interleaved.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> ZipRows(byte[] a, int o, byte[] b, int k, int stride) =>
-        (Row2(a, o, b, k) | Row2(a, o + stride, b, k + stride) << 8);
+    private static Vector128<short> ZipRows(byte[] a, int o, int stride) => Simd.ZipLow(Simd.Load8(a, o), Simd.Load8(a, o + stride)).AsInt16();
 
+    /// <summary>The same for each block.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> ZipRows(byte[] a, int o, byte[] b, int k, int stride) => Vector256.Create(ZipRows(a, o, stride), ZipRows(b, k, stride));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Low(Vector128<byte> v) => Vector128.WidenLower(v).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> High(Vector128<byte> v) => Vector128.WidenUpper(v).AsInt16();
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Low(Vector256<byte> v) => Avx2.IsSupported ? Avx2.UnpackLow(v, Vector256<byte>.Zero).AsInt16()
         : Vector256.Create(Vector128.WidenLower(v.GetLower()), Vector128.WidenLower(v.GetUpper())).AsInt16();
@@ -222,51 +228,31 @@ internal sealed class Vc1Dsp
     private static Vector256<byte> ZipHigh(Vector256<int> a, Vector256<int> b) => (Avx2.IsSupported ? Avx2.UnpackHigh(a, b)
         : Vector256.Create(Simd.ZipHigh(a.GetLower(), b.GetLower()), Simd.ZipHigh(a.GetUpper(), b.GetUpper()))).AsByte();
 
-    private static void Line(HPtr<byte> src, int step, int stride, int pq)
+    /// <summary>vc1_h_loop_filter4 for the even and the odd lines of a block.</summary>
+    public static void Vc1HLoopFilterFields8(HPtr<byte> src, int stride, int pq) => H8(src.A!, src.O, 2 * stride, 4 * stride, stride, pq, 3);
+    /// <summary>vc1_h_loop_filter4 for the even and the odd lines of two blocks.</summary>
+    public static void Vc1HLoopFilterFields8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq) => H8x2(s0.A!, s0.O, s1.A!, s1.O, 2 * stride, 4 * stride, stride, pq, 15);
+    public static void Vc1VLoopFilter8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq) => LoopV8x2(s0.A!, s0.O, s1.A!, s1.O, stride, pq, 15);
+    public static void Vc1HLoopFilter8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq) => H8x2(s0.A!, s0.O, s1.A!, s1.O, stride, 2 * stride, 4 * stride, pq, 15);
+    public void Vc1HLoopFilter4(HPtr<byte> src, int stride, int pq)
     {
-        if (!FilterLine(src + 2 * step, stride, pq)) return;
-        FilterLine(src, stride, pq);
-        FilterLine(src + step, stride, pq);
-        FilterLine(src + 3 * step, stride, pq);
+        // only four lines may be readable
+        byte[] a = src.A!;
+        int o = src.O - 4;
+        Vector128<int> x0 = ZipRows(a, o, stride).AsInt32(), x1 = ZipRows(a, o + 2 * stride, stride).AsInt32();
+        Vector128<short> u0 = Simd.ZipLow(x0.AsInt16(), x1.AsInt16()), u1 = Simd.ZipHigh(x0.AsInt16(), x1.AsInt16());
+        Vector128<byte> b0 = u0.AsByte(), b1 = u1.AsByte();
+        Vector128<short> r0 = Low(b0), r1 = High(b0), r2 = Low(b1), r3 = High(b1);
+        var p1 = Vector128.Create(r1.GetUpper(), Vector64<short>.Zero);
+        var q1 = Vector128.Create(r2.GetLower(), Vector64<short>.Zero);
+        if (!Filter(r0, Vector128.Create(r0.GetUpper(), Vector64<short>.Zero), r1, ref p1, ref q1, Vector128.Create(r2.GetUpper(), Vector64<short>.Zero), r3,
+            Vector128.Create(r3.GetUpper(), Vector64<short>.Zero), pq, 1)) return;
+        Store2x4(a, o + 3, (p1 | q1 << 8).AsUInt64().ToScalar(), stride, 2 * stride);
     }
-
-    /// <summary>vc1_filter_line: whether the other three lines should be filtered.</summary>
-    private static bool FilterLine(HPtr<byte> s, int stride, int pq)
-    {
-        int p1 = s[-stride], q1 = s[0], p2 = s[-2 * stride], q2 = s[stride];
-        int a0 = 2 * (p2 - q2) - 5 * (p1 - q1) + 4 >> 3, a0Sign = a0 >> 31;
-        a0 = Abs(a0);
-        if (a0 >= pq) return false;
-        int p3 = s[-3 * stride], q3 = s[2 * stride];
-        int a3 = Math.Min(Abs(2 * (s[-4 * stride] - p1) - 5 * (p3 - p2) + 4 >> 3), Abs(2 * (q1 - s[3 * stride]) - 5 * (q2 - q3) + 4 >> 3));
-        if (a3 >= a0) return false;
-        int clip = p1 - q1, clipSign = clip >> 31;
-        clip = Abs(clip) >> 1;
-        if (clip == 0) return false;
-        if ((a0Sign ^ clipSign) != 0)
-        {
-            int d = Math.Min(5 * (a0 - a3) >> 3, clip);
-            d = (d ^ clipSign) - clipSign;
-            s[-stride] = (byte)(p1 - d);
-            s[0] = (byte)(q1 + d);
-        }
-        return true;
-    }
-
-    public void Vc1VLoopFilter4(HPtr<byte> src, int stride, int pq) => Line(src, 1, stride, pq);
-    public void Vc1HLoopFilter4(HPtr<byte> src, int stride, int pq) => Line(src, stride, 1, pq);
-    public void Vc1VLoopFilter8(HPtr<byte> src, int stride, int pq) => V8(src, stride, pq);
-    public void Vc1HLoopFilter8(HPtr<byte> src, int stride, int pq) => H8(src, stride, pq);
-    public void Vc1VLoopFilter16(HPtr<byte> src, int stride, int pq)
-    {
-        V8(src, stride, pq);
-        V8(src + 8, stride, pq);
-    }
-    public void Vc1HLoopFilter16(HPtr<byte> src, int stride, int pq)
-    {
-        H8(src, stride, pq);
-        H8(src + 8 * stride, stride, pq);
-    }
+    public void Vc1VLoopFilter8(HPtr<byte> src, int stride, int pq) => LoopV8(src.A!, src.O, stride, pq, 3);
+    public void Vc1HLoopFilter8(HPtr<byte> src, int stride, int pq) => H8(src.A!, src.O, stride, 2 * stride, 4 * stride, pq, 3);
+    public void Vc1VLoopFilter16(HPtr<byte> src, int stride, int pq) => LoopV16(src.A!, src.O, stride, pq, 15);
+    public void Vc1HLoopFilter16(HPtr<byte> src, int stride, int pq) => H8x2(src.A!, src.O, src.A!, src.O + 8 * stride, stride, 2 * stride, 4 * stride, pq, 15);
 
     // ---------------------------------------------------------------- transforms
 

@@ -59,15 +59,15 @@ internal sealed class MpvPicture
 /// <summary>MPVWorkPicture.</summary>
 internal sealed class MpvWorkPic
 {
-    public readonly HPtr<byte>[] Data = new HPtr<byte>[4];
-    public readonly int[] Linesize = new int[4];
+    public Arr4<HPtr<byte>> Data;
+    public Arr4<int> Linesize;
     public MpvPicture? PtrOrNull;
     public MpvPicture Ptr => PtrOrNull!;
     public HPtr<sbyte> QscaleTable;
     /// <summary>Two components per vector.</summary>
-    public readonly HPtr<short>[] MotionVal = new HPtr<short>[2];
+    public Arr2<HPtr<short>> MotionVal;
     public HPtr<uint> MbType;
-    public readonly HPtr<sbyte>[] RefIndex = new HPtr<sbyte>[2];
+    public Arr2<HPtr<sbyte>> RefIndex;
     public int Reference;
 }
 
@@ -124,10 +124,10 @@ internal sealed class MpvCtx
     public int[] MbIndex2xy = [];
     public int YDcScale, AcPred, PictType, Qscale, ResyncMbX, ResyncMbY;
     /// <summary>mv[dir][block][xy].</summary>
-    public readonly int[] Mv = new int[16];
+    public Arr16<int> Mv;
     public int MbX, MbY, MbIntra, MbSkipped;
-    public readonly int[] BlockIndex = new int[6], BlockWrap = new int[6];
-    public readonly HPtr<byte>[] Dest = new HPtr<byte>[3];
+    public Arr6<int> BlockIndex, BlockWrap;
+    public Arr3<HPtr<byte>> Dest;
     public int QuarterSample, LowDelay, FirstSliceLine, Mspel, ProgressiveSequence = 1, ProgressiveFrame = 1, PictureStructure = MpvConst.PICT_FRAME;
     public int ChromaXShift = 1, ChromaYShift = 1;
 
@@ -153,7 +153,7 @@ internal sealed class MpvCtx
         MbStride = MbWidth + 1;
         B8Stride = MbWidth * 2 + 1;
         (HEdgePos, VEdgePos, MbNum) = (MbWidth * 16, MbHeight * 16, MbWidth * MbHeight);
-        BlockWrap.AsSpan(0, 4).Fill(B8Stride);
+        BlockWrap[..4].Fill(B8Stride);
         BlockWrap[4] = BlockWrap[5] = MbStride;
         int ySize = B8Stride * (2 * mbh + 1), all = ySize + 2 * MbStride * (mbh + 1), off = B8Stride + 1;
         MbIndex2xy = new int[MbNum + 1];
@@ -177,7 +177,7 @@ internal sealed class MpvCtx
     public void Unref(MpvWorkPic w)
     {
         var p = w.PtrOrNull;
-        Array.Clear(w.Data);
+        w.Data = default;
         w.PtrOrNull = null;
         if (p is null || --p.Refs > 0) return;
         p.F.Frame.Unref();
@@ -295,7 +295,7 @@ internal sealed class MpvCtx
 
     public void UpdateBlockIndex()
     {
-        int[] b = BlockIndex;
+        ref var b = ref BlockIndex;
         b[0] += 2;
         b[1] += 2;
         b[2] += 2;

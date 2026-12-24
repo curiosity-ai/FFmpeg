@@ -177,8 +177,8 @@ internal sealed partial class VC1Context
     public int FieldtxIsRaw;
     public readonly byte[] Zzi8x8 = new byte[64];
     public HPtr<byte> BlkMvType;
-    public readonly HPtr<byte>[] MvF = new HPtr<byte>[2];
-    public readonly HPtr<byte>[] MvFNext = new HPtr<byte>[2];
+    public Arr2<HPtr<byte>> MvF;
+    public Arr2<HPtr<byte>> MvFNext;
     public int FieldMode;
     public int Fptype;
     public int SecondField;
@@ -187,7 +187,7 @@ internal sealed partial class VC1Context
     public int Reffield;
     public int Intcompfield;
     public int CurFieldType;
-    public readonly int[] RefFieldType = new int[2];
+    public Arr2<int> RefFieldType;
     public int BlocksOff;
     public int MbOff;
     public int Bmvtype;
