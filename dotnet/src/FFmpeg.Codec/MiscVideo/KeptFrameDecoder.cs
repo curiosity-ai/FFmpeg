@@ -12,13 +12,26 @@ public abstract class KeptFrameDecoder(CodecParameters par, CodecOptions o) : De
     /// <summary>256 entries in memory order of PAL8 (B, G, R, A).</summary>
     protected byte[] Palette { get; } = new byte[1024];
     private PtsCorrection _timestamps = new();
+    /// <summary>For the copy of a kept picture that is still in use.</summary>
+    private readonly Frame _copy = new();
 
     /// <summary>ff_reget_buffer: afterwards the kept picture may be written and has its old content.</summary>
     protected void Reget()
     {
         if (Kept.HasBuffers && (Kept.Width != Par.Width || Kept.Height != Par.Height || Kept.PixelFormat != Par.PixelFormat)) Kept.Unref();
-        if (Kept.HasBuffers) Kept.MakeWritable();
-        else ImageUtil.GetBuffer(Kept, Par, Pictures);
+        if (!Kept.HasBuffers)
+        {
+            ImageUtil.GetBuffer(Kept, Par, Pictures);
+            return;
+        }
+        bool writable = true;
+        foreach (ref var p in Kept.Planes) writable &= p.Buffer!.IsWritable;
+        if (writable) return;
+        // Frame.MakeWritable without its garbage
+        _copy.AllocVideo(Kept.PixelFormat, Kept.Width, Kept.Height, pool: Pictures);
+        Kept.CopyDataTo(_copy);
+        _copy.CopyProps(Kept);
+        Kept.MoveFrom(_copy);
     }
 
     /// <summary>ff_copy_palette: takes over the palette of the container; true if there is one.</summary>
@@ -63,6 +76,7 @@ public abstract class KeptFrameDecoder(CodecParameters par, CodecOptions o) : De
     protected override void Dispose(bool disposing)
     {
         Kept.Dispose();
+        _copy.Dispose();
         base.Dispose(disposing);
     }
 }
