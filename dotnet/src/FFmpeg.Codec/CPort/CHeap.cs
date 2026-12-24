@@ -77,6 +77,14 @@ internal sealed class CHeap
         return (Structs<T>)(o ??= new Structs<T>());
     }
 
+    /// <summary>The length of the array for n structs: rounded up, so that arrays of nearly the same size replace each other.</summary>
+    public static int StructCount(int n)
+    {
+        if (s_current is null || n <= 8) return n;
+        Class(n, out int size);
+        return size;
+    }
+
     public static T[]? RentStructs<T>(int n)
     {
         var h = s_current;
@@ -104,5 +112,18 @@ internal sealed class CHeap
         if (!s.Rented.Remove(a)) return;
         if (!s.Free.TryGetValue(a.Length, out var list)) s.Free.Add(a.Length, list = new());
         if (list.Count < 4096) list.Push(a);
+    }
+
+    /// <summary>A zeroed array of at least n value elements (tables of variable length codes).</summary>
+    public static T[] RentElements<T>(int n) where T : struct
+    {
+        var h = s_current;
+        if (h is null || n <= 0) return new T[n];
+        int size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(n, 16));
+        var s = h.Of<T>();
+        if (s.Free.TryGetValue(size, out var list) && list.Count > 0) { var a = list.Pop(); a.AsSpan().Clear(); s.Rented.Add(a); return a; }
+        var b = new T[size];
+        s.Rented.Add(b);
+        return b;
     }
 }

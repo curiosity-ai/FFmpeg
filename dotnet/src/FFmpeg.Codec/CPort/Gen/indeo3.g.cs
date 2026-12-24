@@ -1193,38 +1193,38 @@ public partial class Indeo3 : Dsp
 
     public int parse_bintree(Indeo3DecodeContext ctx, AVCodecContext avctx, Plane plane, int code, Cell ref_cell, int depth, int strip_width)
     {
-        Cell curr_cell = new Cell();
+        Cell cell = cell_at(depth);
         int bytes_used = 0;
         int ret = 0;
         if (depth <= 0)
         {
             return AVERROR_INVALIDDATA;
         }
-        curr_cell.CopyFrom(ref_cell);
+        cell.CopyFrom(ref_cell);
         if (code == H_SPLIT)
         {
-            curr_cell.height = (short)(ref_cell.height > 2 ? ref_cell.height + 2 >> 2 << 1 : 1);
-            ref_cell.ypos += (short)curr_cell.height;
-            ref_cell.height -= (short)curr_cell.height;
-            if (ref_cell.height <= 0 || curr_cell.height <= 0)
+            cell.height = (short)(ref_cell.height > 2 ? ref_cell.height + 2 >> 2 << 1 : 1);
+            ref_cell.ypos += (short)cell.height;
+            ref_cell.height -= (short)cell.height;
+            if (ref_cell.height <= 0 || cell.height <= 0)
             {
                 return AVERROR_INVALIDDATA;
             }
         }
         else if (code == V_SPLIT)
         {
-            if (curr_cell.width > strip_width)
+            if (cell.width > strip_width)
             {
                 // split strip
-                curr_cell.width = (short)((curr_cell.width <= strip_width << 1 ? 1 : 2) * strip_width);
+                cell.width = (short)((cell.width <= strip_width << 1 ? 1 : 2) * strip_width);
             }
             else
             {
-                curr_cell.width = (short)(ref_cell.width > 2 ? ref_cell.width + 2 >> 2 << 1 : 1);
+                cell.width = (short)(ref_cell.width > 2 ? ref_cell.width + 2 >> 2 << 1 : 1);
             }
-            ref_cell.xpos += (short)curr_cell.width;
-            ref_cell.width -= (short)curr_cell.width;
-            if (ref_cell.width <= 0 || curr_cell.width <= 0)
+            ref_cell.xpos += (short)cell.width;
+            ref_cell.width -= (short)cell.width;
+            if (ref_cell.width <= 0 || cell.width <= 0)
             {
                 return AVERROR_INVALIDDATA;
             }
@@ -1241,16 +1241,16 @@ public partial class Indeo3 : Dsp
             {
                 case H_SPLIT:
                 case V_SPLIT:
-                    if (parse_bintree(ctx, avctx, plane, code, curr_cell, depth - 1, strip_width) != 0)
+                    if (parse_bintree(ctx, avctx, plane, code, cell, depth - 1, strip_width) != 0)
                     {
                         return AVERROR_INVALIDDATA;
                     }
                     break;
                 case INTRA_NULL:
-                    if (curr_cell.tree == 0)
+                    if (cell.tree == 0)
                     {
-                        curr_cell.mv_ptr = default;
-                        curr_cell.tree = 1;
+                        cell.mv_ptr = default;
+                        cell.tree = 1;
                     }
                     else
                     {
@@ -1268,20 +1268,20 @@ public partial class Indeo3 : Dsp
                         if (code == 1)
                         {
                         }
-                        if ((uint)(curr_cell.xpos + curr_cell.width) > plane.width >> 2 || (uint)(curr_cell.ypos + curr_cell.height) > plane.height >> 2)
+                        if ((uint)(cell.xpos + cell.width) > plane.width >> 2 || (uint)(cell.ypos + cell.height) > plane.height >> 2)
                         {
                             return AVERROR_INVALIDDATA;
                         }
-                        if (curr_cell.mv_ptr.IsNull)
+                        if (cell.mv_ptr.IsNull)
                         {
                             return AVERROR_INVALIDDATA;
                         }
-                        ret = copy_cell(ctx, plane, curr_cell);
+                        ret = copy_cell(ctx, plane, cell);
                         return ret;
                     }
                     break;
                 case INTER_DATA:
-                    if (curr_cell.tree == 0)
+                    if (cell.tree == 0)
                     {
                         uint mv_idx = 0;
                         // get motion vector index and setup the pointer to the mv set
@@ -1298,8 +1298,8 @@ public partial class Indeo3 : Dsp
                         {
                             return AVERROR_INVALIDDATA;
                         }
-                        curr_cell.mv_ptr = ctx.mc_vectors + (int)(mv_idx << 1);
-                        curr_cell.tree = 1;
+                        cell.mv_ptr = ctx.mc_vectors + (int)(mv_idx << 1);
+                        cell.tree = 1;
                         ctx.skip_bits += 8;
                         ctx.need_resync = 1;
                     }
@@ -1309,11 +1309,11 @@ public partial class Indeo3 : Dsp
                         {
                             ctx.next_cell_data = ctx.gb.buffer + (get_bits_count(ctx.gb) + 7 >> 3);
                         }
-                        if ((uint)(curr_cell.xpos + curr_cell.width) > plane.width >> 2 || (uint)(curr_cell.ypos + curr_cell.height) > plane.height >> 2)
+                        if ((uint)(cell.xpos + cell.width) > plane.width >> 2 || (uint)(cell.ypos + cell.height) > plane.height >> 2)
                         {
                             return AVERROR_INVALIDDATA;
                         }
-                        bytes_used = decode_cell(ctx, avctx, plane, curr_cell, ctx.next_cell_data, ctx.last_byte);
+                        bytes_used = decode_cell(ctx, avctx, plane, cell, ctx.next_cell_data, ctx.last_byte);
                         if (bytes_used < 0)
                         {
                             return AVERROR_INVALIDDATA;

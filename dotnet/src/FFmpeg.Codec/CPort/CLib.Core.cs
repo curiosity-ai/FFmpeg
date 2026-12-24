@@ -54,6 +54,7 @@ public struct SPtr<T>
     {
         if (n is < 0 or >= 1 << 28) throw FFmpegException.InvalidData("allocation is too large");
         if (!s_struct) return New((int)n);
+        n = CHeap.StructCount((int)n);
         if (CHeap.RentStructs<T>((int)n) is { } a) return new(a);
         var p = New((int)n);
         CHeap.Track(p.A);

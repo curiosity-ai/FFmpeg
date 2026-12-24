@@ -61,8 +61,8 @@ public class MoreImageTests
     [InlineData("rgb24.jls", "jpegls -pix_fmt rgb24 -f image2pipe")] [InlineData("gray16.jls", "jpegls -pix_fmt gray16le -f image2pipe")] [InlineData("plane.jls", "jpegls -pred plane -pix_fmt gray -f image2pipe")]
     [InlineData("97.j2k", "jpeg2000 -format j2k -pix_fmt yuv422p10le -f image2pipe")] [InlineData("53.j2k", "jpeg2000 -format j2k -pred dwt53 -pix_fmt rgb24 -f image2pipe")]
     [InlineData("rpcl.j2k", "jpeg2000 -format j2k -prog rpcl -tile_width 128 -tile_height 64 -pix_fmt yuv420p -f image2pipe")]
-    [InlineData("97.drc", "vc2 -pix_fmt yuv420p -f dirac")] [InlineData("53.drc", "vc2 -s 320x176 -wavelet_type 5_3 -pix_fmt yuv422p10le -f dirac")]
-    [InlineData("haar.drc", "vc2 -s 320x176 -wavelet_type haar -pix_fmt yuv444p12le -f dirac")] [InlineData("haar0.drc", "vc2 -wavelet_type haar_noshift -pix_fmt yuv422p -f dirac")]
+    [InlineData("97.drc", "vc2 -pix_fmt yuv420p -f dirac")] [InlineData("53-320.drc", "vc2 -s 320x176 -wavelet_type 5_3 -pix_fmt yuv422p10le -f dirac")]
+    [InlineData("haar-320.drc", "vc2 -s 320x176 -wavelet_type haar -pix_fmt yuv444p12le -f dirac")] [InlineData("haar0.drc", "vc2 -wavelet_type haar_noshift -pix_fmt yuv422p -f dirac")]
     [InlineData("a.apng", "apng")] [InlineData("a.fits", "fits -pix_fmt gray16be")] [InlineData("asv1.avi", "asv1")] [InlineData("asv2.avi", "asv2")]
     [InlineData("a.zmbv.avi", "zmbv -pix_fmt bgr0")] [InlineData("cfhd.mov", "cfhd -s 320x176 -pix_fmt yuv422p10le")] [InlineData("my.avi", "magicyuv -pix_fmt yuv422p")]
     [InlineData("zip.exr", "exr -compression zip16 -format half -pix_fmt gbrpf32le -f image2pipe")] [InlineData("float.exr", "exr -compression rle -format float -pix_fmt gbrpf32le -f image2pipe")]
@@ -112,7 +112,7 @@ public class MoreImageTests
     public void DamagedSamples(string file) => Fuzz.Run(Fate(file), 12, maxFrames: 6);
 
     [Theory]
-    [InlineData("53.drc", "vc2 -s 320x176 -wavelet_type 5_3 -pix_fmt yuv422p10le -f dirac")] [InlineData("a.pcx", "pcx -pix_fmt rgb24 -f image2pipe")] [InlineData("a.hdr", "hdr -pix_fmt gbrpf32le -f image2pipe")]
+    [InlineData("53-320.drc", "vc2 -s 320x176 -wavelet_type 5_3 -pix_fmt yuv422p10le -f dirac")] [InlineData("a.pcx", "pcx -pix_fmt rgb24 -f image2pipe")] [InlineData("a.hdr", "hdr -pix_fmt gbrpf32le -f image2pipe")]
     [InlineData("gbrp10.dpx", "dpx -pix_fmt gbrp10be -f image2pipe")] [InlineData("97.j2k", "jpeg2000 -format j2k -pix_fmt yuv422p10le -f image2pipe")]
     [InlineData("a.xwd", "xwd -pix_fmt bgra -f image2pipe")] [InlineData("a.apng", "apng")] [InlineData("cfhd.mov", "cfhd -s 320x176 -pix_fmt yuv422p10le")]
     public void DamagedGenerated(string name, string args) => Fuzz.Run(Image(name, args), 12, maxFrames: 4);
