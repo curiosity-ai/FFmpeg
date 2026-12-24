@@ -346,4 +346,57 @@ public partial class Exr
         }
         return 0;
     }
+
+    private static readonly float s_a = .5f * cosf((float)(Math.PI / 4)), s_b = .5f * cosf((float)(Math.PI / 16)), s_c = .5f * cosf((float)(Math.PI / 8)), s_d = .5f * cosf((float)(3 * Math.PI / 16)),
+        s_e = .5f * cosf((float)(5 * Math.PI / 16)), s_f = .5f * cosf((float)(3 * Math.PI / 8)), s_g = .5f * cosf((float)(7 * Math.PI / 16));
+
+    /// <summary>idct_1d for eight columns: the operations in the order of the C code, not fused</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Idct8(ref Vector256<float> v0, ref Vector256<float> v1, ref Vector256<float> v2, ref Vector256<float> v3, ref Vector256<float> v4, ref Vector256<float> v5, ref Vector256<float> v6, ref Vector256<float> v7)
+    {
+        float a = s_a, b = s_b, c = s_c, d = s_d, e = s_e, f = s_f, g = s_g;
+        var b0 = v1 * b + v3 * d + v5 * e + v7 * g;
+        var b1 = v1 * d - v3 * g - v5 * b - v7 * e;
+        var b2 = v1 * e - v3 * b + v5 * g + v7 * d;
+        var b3 = v1 * g - v3 * e + v5 * d - v7 * b;
+        var t0 = (v0 + v4) * a; var t3 = (v0 - v4) * a;
+        var t1 = v2 * c + v6 * f; var t2 = v2 * f - v6 * c;
+        var g0 = t0 + t1; var g1 = t3 + t2; var g2 = t3 - t2; var g3 = t0 - t1;
+        v0 = g0 + b0; v1 = g1 + b1; v2 = g2 + b2; v3 = g3 + b3;
+        v4 = g3 - b3; v5 = g2 - b2; v6 = g1 - b1; v7 = g0 - b0;
+    }
+
+    /// <summary>One step of the transposition: three of these exchange rows and columns.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Zip(ref Vector256<float> a, ref Vector256<float> b, Vector256<float> x, Vector256<float> y)
+    {
+        a = Vector256.Create(ZipLow(x.GetLower(), y.GetLower()), ZipHigh(x.GetLower(), y.GetLower()));
+        b = Vector256.Create(ZipLow(x.GetUpper(), y.GetUpper()), ZipHigh(x.GetUpper(), y.GetUpper()));
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ZipLow(Vector128<float> x, Vector128<float> y) => System.Runtime.Intrinsics.X86.Sse.IsSupported ? System.Runtime.Intrinsics.X86.Sse.UnpackLow(x, y) : Vector128.Create(x[0], y[0], x[1], y[1]);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> ZipHigh(Vector128<float> x, Vector128<float> y) => System.Runtime.Intrinsics.X86.Sse.IsSupported ? System.Runtime.Intrinsics.X86.Sse.UnpackHigh(x, y) : Vector128.Create(x[2], y[2], x[3], y[3]);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transpose(ref Vector256<float> v0, ref Vector256<float> v1, ref Vector256<float> v2, ref Vector256<float> v3, ref Vector256<float> v4, ref Vector256<float> v5, ref Vector256<float> v6, ref Vector256<float> v7)
+    {
+        Vector256<float> a0 = v0, a1 = v1, a2 = v2, a3 = v3, a4 = v4, a5 = v5, a6 = v6, a7 = v7, b0 = default, b1 = default, b2 = default, b3 = default, b4 = default, b5 = default, b6 = default, b7 = default;
+        Zip(ref b0, ref b1, a0, a4); Zip(ref b2, ref b3, a1, a5); Zip(ref b4, ref b5, a2, a6); Zip(ref b6, ref b7, a3, a7);
+        Zip(ref a0, ref a1, b0, b4); Zip(ref a2, ref a3, b1, b5); Zip(ref a4, ref a5, b2, b6); Zip(ref a6, ref a7, b3, b7);
+        Zip(ref v0, ref v1, a0, a4); Zip(ref v2, ref v3, a1, a5); Zip(ref v4, ref v5, a2, a6); Zip(ref v6, ref v7, a3, a7);
+    }
+
+    public void dct_inverse(PF32 block)
+    {
+        var d = block.Bytes(256);
+        Vector256<float> v0 = Vector256.Create((ReadOnlySpan<byte>)d).AsSingle(), v1 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(32, 32)).AsSingle(), v2 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(64, 32)).AsSingle(), v3 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(96, 32)).AsSingle(),
+            v4 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(128, 32)).AsSingle(), v5 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(160, 32)).AsSingle(), v6 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(192, 32)).AsSingle(), v7 = Vector256.Create((ReadOnlySpan<byte>)d.Slice(224, 32)).AsSingle();
+        Idct8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+        Transpose(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+        Idct8(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+        Transpose(ref v0, ref v1, ref v2, ref v3, ref v4, ref v5, ref v6, ref v7);
+        v0.AsByte().CopyTo(d); v1.AsByte().CopyTo(d.Slice(32, 32)); v2.AsByte().CopyTo(d.Slice(64, 32)); v3.AsByte().CopyTo(d.Slice(96, 32));
+        v4.AsByte().CopyTo(d.Slice(128, 32)); v5.AsByte().CopyTo(d.Slice(160, 32)); v6.AsByte().CopyTo(d.Slice(192, 32)); v7.AsByte().CopyTo(d.Slice(224, 32));
+    }
 }

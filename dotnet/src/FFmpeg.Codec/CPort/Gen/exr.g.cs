@@ -638,19 +638,6 @@ public partial class Exr : ImgBase
         blk[7 * step] = gamma.V - beta.V;
     }
 
-    public void dct_inverse(PF32 block)
-    {
-        for (int i = 0; i < 8; i++)
-        {
-            idct_1d(block + i, 8);
-        }
-        for (int i2 = 0; i2 < 8; i2++)
-        {
-            idct_1d(block, 1);
-            block += 8;
-        }
-    }
-
     public void convert(float y, float u, float v, PF32 b, PF32 g, PF32 r)
     {
         r.V = y + 1.5747f * v;

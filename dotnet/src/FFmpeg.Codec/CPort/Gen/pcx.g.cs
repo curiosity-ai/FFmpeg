@@ -20,40 +20,6 @@ public partial class Pcx : Dsp
     private GetByteContext pcx_decode_frame_gb = new GetByteContext();
     private GetBitContext pcx_decode_frame_s = new GetBitContext();
 
-    public int pcx_rle_decode(GetByteContext gb, PU8 dst, uint bytes_per_scanline, int compressed)
-    {
-        uint i = 0u;
-        byte run = 0;
-        byte value = 0;
-        if (bytestream2_get_bytes_left(gb) < 1)
-        {
-            return AVERROR_INVALIDDATA;
-        }
-        if (compressed != 0)
-        {
-            while (i < bytes_per_scanline && bytestream2_get_bytes_left(gb) > 0)
-            {
-                run = 1;
-                value = (byte)bytestream2_get_byte(gb);
-                if (value >= 0xc0 && bytestream2_get_bytes_left(gb) > 0)
-                {
-                    run = (byte)(value & 0x3f);
-                    value = (byte)bytestream2_get_byte(gb);
-                }
-                while (i < bytes_per_scanline && run-- != 0)
-                {
-                    dst[(int)i++] = value;
-                }
-            }
-        }
-        else
-        {
-            i = bytestream2_get_buffer(gb, dst, bytes_per_scanline);
-        }
-        memset(dst + (int)i, 0, (int)(bytes_per_scanline - i));
-        return 0;
-    }
-
     public void pcx_palette(GetByteContext gb, PU32 dst, int pallen)
     {
         int i = 0;
@@ -167,12 +133,7 @@ public partial class Pcx : Dsp
                 {
                     goto end_;
                 }
-                for (x = 0u; x < w; x++)
-                {
-                    ptr[(int)(3u * x)] = scanline[(int)x];
-                    ptr[(int)(3u * x + 1u)] = scanline[(int)(x + bytes_per_line)];
-                    ptr[(int)(3u * x + 2u)] = scanline[(int)(x + (bytes_per_line << 1))];
-                }
+                join_planes(ptr, scanline, (int)w, (int)bytes_per_line);
                 ptr += (int)stride;
             }
         }

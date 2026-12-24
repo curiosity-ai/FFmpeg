@@ -26,6 +26,8 @@ internal sealed class CHeap
 
     public readonly ref struct Scope(CHeap? last) { public void Dispose() => s_current = last; }
 
+    public static bool Active => s_current is not null;
+
     /// <summary>Size class with four steps per power of two.</summary>
     private static int Class(int n, out int size)
     {

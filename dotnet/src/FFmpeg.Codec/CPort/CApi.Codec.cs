@@ -173,10 +173,12 @@ public sealed class AVPacket : ICStruct
     public List<SideData>? Side;
     /// <summary>Set for the packet of a demuxer adapter: av_new_packet may reuse this buffer, because the adapter copies the data out.</summary>
     public byte[]? Spare;
+    /// <summary>The data belongs to this packet alone and goes back to the heap with it.</summary>
+    public bool Owned;
     /// <summary>The packet of the port that owns the data, if any.</summary>
     public Packet? Owner;
     public void Clear() => CLib.av_packet_unref(this);
-    public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); }
+    public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); Owned = false; }
 }
 
 public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples, skip_samples, draining; public byte[]? Trim; }
@@ -204,6 +206,7 @@ public sealed class AVCodecContext
     public (int, int, int) PoolKey;
     /// <summary>The decoder of the port behind a context that a codec opened itself.</summary>
     public Decoder? Inner;
+    public Packet? InnerPacket;
     public Frame? InnerFrame;
     public bool InnerEof;
     public int apply_cropping;

@@ -314,6 +314,8 @@ public abstract partial class CLib
     public static void av_packet_free(ref AVPacket p) => p = null!;
     public static void av_packet_unref(AVPacket p)
     {
+        if (p.Owned) CHeap.Return(p.data.A, p.data.O);
+        p.Owned = false;
         (p.data, p.size, p.flags, p.stream_index, p.pts, p.dts, p.duration, p.pos, p.time_base, p.side_data, p.side_data_elems, p.Side, p.Owner) =
             (default, 0, 0, 0, FFConst.NoPts, FFConst.NoPts, 0, -1, new(0, 1), default, 0, null, null);
     }
@@ -350,11 +352,13 @@ public abstract partial class CLib
         return 0;
     }
     public static int av_packet_make_refcounted(AVPacket p) => 0;
-    public static int av_packet_make_writable(AVPacket p) { if (p.data.IsNull) return 0; var d = PU8.Alloc(p.size); memcpy(d, p.data, p.size); p.data = d; return 0; }
-    public static void av_packet_move_ref(AVPacket d, AVPacket s) { av_packet_ref(d, s); av_packet_unref(s); }
+    public static int av_packet_make_writable(AVPacket p) { if (p.data.IsNull || p.Owned) return 0; var d = PU8.Alloc(p.size); memcpy(d, p.data, p.size); (p.data, p.Owned) = (d, true); return 0; }
+    public static void av_packet_move_ref(AVPacket d, AVPacket s) { bool owned = s.Owned; av_packet_ref(d, s); d.Owned |= owned; av_packet_unref(s); }
     public static int av_packet_ref(AVPacket d, AVPacket s)
     {
-        if (s.Owner is not null) { d.data = PU8.Alloc(s.size); memcpy(d.data, s.data, s.size); } else d.data = s.data;
+        d.Owned = s.Owner is not null;
+        if (d.Owned) { d.data = PU8.Alloc(s.size); memcpy(d.data, s.data, s.size); } else d.data = s.data;
+        s.Owned = false; // shared from here on: left to the garbage collector
         d.size = s.size;
         return av_packet_copy_props(d, s);
     }

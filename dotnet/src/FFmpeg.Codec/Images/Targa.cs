@@ -102,6 +102,8 @@ internal sealed class TargaDecoder(CodecParameters par, CodecOptions o) : ImageD
                 if (rep)
                 {
                     if (depth == 1) dst.Fill(tmp[0]);
+                    else if (depth == 3) { byte a = tmp[0], b = tmp[1], c = tmp[2]; for (var d = dst; d.Length >= 3; d = d[3..]) (d[0], d[1], d[2]) = (a, b, c); }
+                    else if (depth == 4) { uint v = BinaryPrimitives.ReadUInt32LittleEndian(tmp); for (var d = dst; d.Length >= 4; d = d[4..]) BinaryPrimitives.WriteUInt32LittleEndian(d, v); }
                     else for (int i = 0; i < dst.Length; i += depth) tmp.CopyTo(dst.Slice(i, depth));
                 }
                 else

@@ -72,6 +72,16 @@ public struct SPtr<T>
     internal static void Free(SPtr<T> p) { if (s_struct) CHeap.ReturnStructs(p.A, p.O); }
     public static SPtr<T> Realloc(SPtr<T> old, long n)
     {
+        if (s_struct && CHeap.Active && n is >= 0 and < 1 << 28)
+        {
+            // Grow within the array, or swap the elements with those of an array of the heap: nothing is allocated in the long run.
+            if (old.A is not null && old.O == 0 && old.A.Length >= n) return old;
+            var r = Alloc(n);
+            if (old.A is null) return r;
+            for (int i = Math.Min(old.A.Length - old.O, r.A.Length) - 1; i >= 0; i--) (r.A[i], old.A[old.O + i]) = (old.A[old.O + i], r.A[i]);
+            Free(old);
+            return r;
+        }
         var a = new T[n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large")];
         int k = old.A is null ? 0 : Math.Min(old.A.Length - old.O, a.Length);
         if (k > 0) Array.Copy(old.A, old.O, a, 0, k);

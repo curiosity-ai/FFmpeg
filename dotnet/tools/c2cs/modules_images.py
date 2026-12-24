@@ -18,8 +18,17 @@ MODULES['ImgBase'] = dict(src=[f if '/' in f else f'libavcodec/{f}.c' for f in '
     sptr=[('f', 'Jpeg2000Cblk', 'passes'), ('f', 'Jpeg2000Cblk', 'layers')],
     patch={'typedef struct Code{': 'typedef struct LzwCode{', '}Code;': '}LzwCode;', '    Code tab[': '    LzwCode tab['})
 
-m('AliasPix', 'aliaspixdec'); m('AliasPixEnc', 'aliaspixenc'); m('BrenderPix', 'brenderpix'); m('Dds', 'dds')
-m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', skip=['rle', 'reorder_pixels_scalar', 'predictor_scalar', 'apply_lut', 'huf_decode', 'wav_decode', 'pxr24_uncompress', 'b44_uncompress'], patch={
+m('AliasPix', 'aliaspixdec', patch={
+    '''            for (i = 0; i < count; i++) {
+                AV_WB24(out_buf, pixel);
+                out_buf += 3;
+            }
+''': '            fill24(out_buf, pixel, count); out_buf += 3 * count; i = count;\n',
+    '''            for (i = 0; i < count; i++)
+                *out_buf++ = pixel;
+''': '            memset(out_buf, pixel, count); out_buf += count; i = count;\n',
+    'static int decode_frame(': 'void fill24(uint8_t *dst, unsigned v, int n);\nstatic int decode_frame('}); m('AliasPixEnc', 'aliaspixenc'); m('BrenderPix', 'brenderpix'); m('Dds', 'dds')
+m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', skip=['dct_inverse', 'rle', 'reorder_pixels_scalar', 'predictor_scalar', 'apply_lut', 'huf_decode', 'wav_decode', 'pxr24_uncompress', 'b44_uncompress'], patch={
     '''                if (s->pixel_type == EXR_FLOAT) {
                     // 32-bit
                     for (int x = 0; x < xsize; x++, ptr_x += step)
@@ -51,7 +60,14 @@ static int decode_block(AVCodecContext *avctx, void *tdata,''',
     '&td->he[0].len, sizeof(td->he[0]), sizeof(td->he[0].len)': 'td->he_len, 1, 1', '&td->he[0].code, sizeof(td->he[0]), sizeof(td->he[0].code)': 'td->he_code, 4, 4', '&td->he[0].sym, sizeof(td->he[0]), sizeof(td->he[0].sym)': 'td->he_sym, 2, 2',
     'if (!td->he)': 'if (!td->he_len)', 'td->he = av_calloc(HUF_ENCSIZE, sizeof(*td->he));': '{ td->he_len = av_calloc(HUF_ENCSIZE, 1); td->he_sym = av_calloc(HUF_ENCSIZE, 2); td->he_code = av_calloc(HUF_ENCSIZE, 4); }',
     '|| !td->he)': '|| !td->he_len)', 'av_freep(&td->he);': 'av_freep(&td->he_len);'}); m('ExrEnc', 'exrenc', base='ImgBase')
-m('Hdr', 'hdrdec'); m('HdrEnc', 'hdrenc'); m('Pcx', 'pcx'); m('PcxEnc', 'pcxenc'); m('Pgx', 'pgxdec'); m('PhotoCd', 'photocd'); m('Pictor', 'pictordec')
+m('Hdr', 'hdrdec'); m('HdrEnc', 'hdrenc'); m('Pcx', 'pcx', skip=['pcx_rle_decode'], patch={
+    '''            for (x = 0; x < w; x++) {
+                ptr[3 * x]     = scanline[x];
+                ptr[3 * x + 1] = scanline[x + bytes_per_line];
+                ptr[3 * x + 2] = scanline[x + (bytes_per_line << 1)];
+            }
+''': '            join_planes(ptr, scanline, w, bytes_per_line);\n',
+    'static int pcx_decode_frame(': 'void join_planes(uint8_t *dst, const uint8_t *src, int w, int stride);\nstatic int pcx_decode_frame('}); m('PcxEnc', 'pcxenc'); m('Pgx', 'pgxdec'); m('PhotoCd', 'photocd'); m('Pictor', 'pictordec')
 m('Jpeg2000', 'mqcdec jpeg2000dsp jpeg2000htdec jpeg2000dec', base='ImgBase', ptrtables=['dec_cxt_vlc_table0', 'dec_cxt_vlc_table1'], patch={'Jpeg2000ResLevel *rlevel = comp->reslevel + reslevelno;\n                        unsigned prcx, prcy;': 'Jpeg2000ResLevel *rlevel = comp->reslevel + FFMIN(reslevelno, codsty->nreslevels - 1);\n                        unsigned prcx, prcy;', '!frame->buf[0]': '!frame->data[0]', '    .p.profiles       = NULL_IF_CONFIG_SMALL(ff_jpeg2000_profiles),\n': ''}); m('J2kEnc', 'mqcenc j2kenc', base='ImgBase')
 m('JpegLs', 'jpeglsdec', base='ImgBase', skip=['ff_jpegls_decoder']); m('JpegLsEnc', 'jpeglsenc', base='ImgBase', patch={
     'static inline void ls_encode_line(': 'void ls_encode_line(JLSState *state, PutBitContext *pb, uint8_t *tmp, const uint8_t *in, int last2, int w, int stride, int comp, int bits);\nstatic void ls_encode_line_c('})

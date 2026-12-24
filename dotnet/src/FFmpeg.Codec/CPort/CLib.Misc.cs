@@ -79,10 +79,10 @@ public abstract partial class CLib
         try
         {
             if (p is null || p.size == 0) { c.InnerEof = true; c.Inner!.SendEof(); return 0; }
-            using var q = new Packet();
+            var q = c.InnerPacket ??= new Packet();
             p.data.Bytes(p.size).CopyTo(q.Alloc(p.size));
             (q.Pts, q.Dts, q.Duration, q.Flags) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags);
-            c.Inner!.Send(q);
+            try { c.Inner!.Send(q); } finally { q.Unref(); }
             return 0;
         }
         catch (FFmpegException) { return -1094995529; }
