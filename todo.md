@@ -79,7 +79,7 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
 - [x] Video filters: 470 of 477 filters in total; missing are hwupload/hwdownload/hwmap (hardware) and the buffer endpoints. Byte-identical, except
   - differs from C with SIMD about as much as C differs from itself without: uspp, fftfilt, convolve, fftdnoiz, bm3d (group=8:sigma=300: max 35, C 159),
     sobel with delta < 0, v360 16-bit bilinear near 65535. Automatic scaling without accurate_rnd: as noted for SwScale
-  - C varies between runs: greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
+  - C varies between runs: fieldorder=bff on frames whose buffer another thread may still hold, greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
   - Missing: overlay with premultiplied alpha, drawbox box_source, uspp with codecs other than snow. In work
   - Not compared: fieldhint, fieldmatch/find_rect logs with matches, lut1d .cube/.csp, ccrepack with real captions, qp tables and motion vectors of
     real decoders, ciescope xyz12le, framepack/addroi side data, cellauto from file

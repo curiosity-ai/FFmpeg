@@ -242,11 +242,11 @@ public class VideoFilterTests
         odd field=bottom
         P setfield=tff,field=type=bottom
         setfield=bff,fieldorder=tff
-        setfield=tff,fieldorder=bff
+        negate,setfield=tff,fieldorder=bff
         P setfield=tff,fieldorder=bff
         setfield=tff,fieldorder=tff
         fieldorder
-        odd setfield=tff,fieldorder=bff
+        odd negate,setfield=tff,fieldorder=bff
         format=yuv422p10le,setfield=bff,fieldorder=tff
         format=rgb24,setfield=bff,fieldorder=tff
         """);

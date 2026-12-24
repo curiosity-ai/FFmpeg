@@ -8,6 +8,7 @@ namespace FFmpeg.Tests;
 /// Results of runs of the reference tools, in artifacts/test-cache. The key has the arguments, size and time stamp of the binary and of
 /// the input files, and the contents of temporary input files. Commands with side effects or inputs that the key cannot describe are
 /// never cached. FFREF_CACHE=0 switches the cache off; the directory can be deleted at any time.
+/// When C varies between its own runs, a rare result may be cached and fail a test again and again: repeat failures with FFREF_CACHE=0.
 /// </summary>
 internal static partial class ReferenceCache
 {

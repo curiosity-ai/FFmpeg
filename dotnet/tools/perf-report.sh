@@ -1,6 +1,7 @@
 #!/bin/bash
 # Measures CPU time of the port against the reference for a fixed set of decoders, encoders, scalers, filters and remuxes.
 # Everything is warmed up (bench.sh, bench-cmd.sh). Prints a Markdown table and exits 1 if a ratio is above 2.0.
+# DOTNET_EnableAVX512=0 perf-report.sh measures the port without AVX-512 (the reference keeps it).
 # usage: perf-report.sh [name regex] [> report.md]        media is generated once in artifacts/perf
 here="$(cd "$(dirname "$0")" && pwd)"; . "$here/env.sh"
 d="$here/../artifacts/perf"; mkdir -p "$d"; want="${1:-.}"; sys=/usr/bin/ffmpeg
@@ -87,5 +88,28 @@ cmd "filter transpose" -i "$v" -vf transpose=1 -f rawvideo "$o"
 cmd "filter overlay"   -i "$v" -i "$v" -filter_complex overlay=100:100 -f rawvideo "$o"
 cmd "aresample"        -i "$w" -ar 44100 -f wav "$o"
 cmd "remux mp4 to mkv" -i "$d/long.mp4" -c copy -f matroska "$o"
+
+# The cases that were closest to the limit when they were ported
+loop() { local n="$1" i="$2"; shift 2; $R -stream_loop "$n" -i "$i" -map 0 -c copy "$@"; } # times, input, options, output
+dec dirac     v dirac.mkv  loop 4 "$F/dirac/vts.profile-main.drc"
+dec roq       v roq.mkv    loop 9 "$F/idroq/idlogo.roq"
+dec lscr      v lscr.avi   loop 9 "$F/lscr/lscr_compr9_short.avi"
+dec escape124 v escape.mkv loop 9 "$F/rpl/ESCAPE.RPL"
+dec als       a als.mp4    cp "$F/lossless-audio/als_07_2ch192k32bF.mp4"
+dec dst       a dst.dff    cp "$F/dst/dst-64fs44-2ch.dff"
+f() { cmd "filter $1" -i "$v" -frames:v 30 -vf "$2" -f rawvideo "$o"; }
+f atadenoise atadenoise; f bm3d bm3d=estim=basic; f colorcorrect colorcorrect=rl=.1:bh=.1; f displace "split=3[a][b][c];[a][b][c]displace=edge=mirror"
+f deblock deblock; f deband deband; f histogram histogram; f nlmeans nlmeans=s=3; f hqdn3d hqdn3d; f gblur gblur=2; f unsharp unsharp; f bwdif bwdif
+f eq eq=contrast=1.2; f curves curves=vintage; f rotate rotate=.2; f minterpolate minterpolate=fps=50:mi_mode=blend
+cmd "bayer to rgb24"   -i "$v" -vf format=bayer_rggb8,format=rgb24 -f rawvideo "$o"
+cmd "float gbrap to yuv" -i "$v" -vf format=gbrapf32le,format=yuv420p -f rawvideo "$o"
+cmd "10 bit to float"  -i "$v" -vf format=gbrp10le,format=gbrpf32le -frames:v 30 -f rawvideo "$o"
+g() { cmd "filter $1" -i "$w" -af "$2" -f wav "$o"; }
+g adecorrelate adecorrelate; g loudnorm loudnorm; g equalizer equalizer=f=1000:g=3; g acompressor acompressor; g atempo atempo=1.3; g afftdn afftdn; g dynaudnorm dynaudnorm
+cmd "opus encode"      -i "$w" -c:a opus -strict -2 -b:a 128k -f ogg "$o"
+cmd "vorbis encode"    -i "$w" -c:a vorbis -strict -2 -f ogg "$o"
+cmd "aptx_hd encode"   -i "$w" -c:a aptx_hd -f aptx_hd "$o"
+cmd "exr encode"       -i "$v" -frames:v 10 -pix_fmt gbrpf32le -c:v exr -f matroska "$o"
+cmd "tiff encode"      -i "$v" -frames:v 20 -pix_fmt rgb24 -c:v tiff -f matroska "$o"
 rm -f "$o"
 exit $bad
