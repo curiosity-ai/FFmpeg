@@ -264,19 +264,6 @@ public partial class CfhdEnc
         public void Clear() { stride = 0; a_width = 0; width = 0; a_height = 0; height = 0; read_ok = 0; }
     }
 
-    public void quantize_band(PS16 input, int width, int a_width, int height, uint quantization)
-    {
-        short factor = (short)((1u << 15) / quantization);
-        for (int i = 0; i < height; i++)
-        {
-            for (int j = 0; j < width; j++)
-            {
-                input[j] = (short)av_clip_intp2_c((input[j] * factor + 16384 * (input[j] > 0 ? 1 : -1)) / 32768, 10);
-            }
-            input += a_width;
-        }
-    }
-
     public int put_runcode(PutBitContext pb, int count, SPtr<Runbook> rb)
     {
         while (count > 0)
@@ -555,28 +542,7 @@ public partial class CfhdEnc
                     bytestream2_put_be16(pby, 0u);
                     quantize_band(data2, width3, a_width3, height3, s.plane[p].quantization[1 + l2 * 3 + i6]);
                     init_put_bits(pb, pkt.data + bytestream2_tell_p(pby), bytestream2_get_bytes_left_p(pby));
-                    for (int m = 0; m < height3; m++)
-                    {
-                        for (int j4 = 0; j4 < stride; j4++)
-                        {
-                            short index = (short)(j4 >= width3 ? 0 : (data2[j4] > 0 ? 1 : -1) * lut[data2[j4] >= 0 ? data2[j4] : -data2[j4]]);
-                            if (index < 0)
-                            {
-                                index += 512;
-                            }
-                            if (index == 0)
-                            {
-                                count++;
-                                continue;
-                            }
-                            else if (count > 0)
-                            {
-                                count = put_runcode(pb, count, rb);
-                            }
-                            put_bits(pb, (int)cb[index].size, cb[index].bits);
-                        }
-                        data2 += a_width3;
-                    }
+                    count = put_band(s, pb, data2, width3, stride, a_width3, height3);
                     if (count > 0)
                     {
                         count = put_runcode(pb, count, rb);

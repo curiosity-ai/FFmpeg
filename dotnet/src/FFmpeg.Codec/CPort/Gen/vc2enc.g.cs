@@ -548,46 +548,6 @@ public partial class Vc2Enc
         encode_wavelet_transform(s);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public SliceBounds get_slice_bounds(VC2EncContext s, SubBand b, int sx, int sy)
-    {
-        return new SliceBounds { left = (int)(b.width * (long)sx / s.num_x), right = (int)(b.width * (long)(sx + 1) / s.num_x), top = (int)(b.height * (long)sy / s.num_y), bottom = (int)(b.height * (long)(sy + 1) / s.num_y) };
-    }
-
-    public sealed class SliceBounds : ICStruct<SliceBounds>
-    {
-        public int left;
-        public int right;
-        public int top;
-        public int bottom;
-        public void CopyFrom(SliceBounds o) { left = o.left; right = o.right; top = o.top; bottom = o.bottom; }
-        public void Clear() { left = 0; right = 0; top = 0; bottom = 0; }
-    }
-
-    /// <summary>VC-2 13.5.5.2 - slice_band()</summary>
-    public void encode_subband(VC2EncContext s, PutBitContext pb, SubBand b, SliceBounds bounds, int quant)
-    {
-        int x = 0;
-        int y = 0;
-        PS32 coeff = b.buf + (int)(bounds.top * b.stride);
-        ulong q_m = (ulong)s.qmagic_lut[quant * 2] << 2;
-        ulong q_a = s.qmagic_lut[quant * 2 + 1];
-        int q_s = qscale_len_tab[quant];
-        for (y = bounds.top; y < bounds.bottom; y++)
-        {
-            for (x = bounds.left; x < bounds.right; x++)
-            {
-                uint c_abs = (uint)(q_m * (ulong)(coeff[x] >= 0 ? coeff[x] : -coeff[x]) + q_a >> q_s);
-                put_vc2_ue_uint_inline(pb, c_abs);
-                if (c_abs != 0)
-                {
-                    put_bits(pb, 1, (uint)(coeff[x] < 0 ? 1 : 0));
-                }
-            }
-            coeff += (int)b.stride;
-        }
-    }
-
     public int count_hq_slice(SliceArgs slice, int quant_idx)
     {
         int x = 0;
@@ -628,20 +588,7 @@ public partial class Vc2Enc
                 {
                     SubBand b = bands[orientation];
                     int q_idx = quants[level * 4 + orientation];
-                    ulong q_m = (ulong)s.qmagic_lut[q_idx * 2] << 2;
-                    ulong q_a = s.qmagic_lut[q_idx * 2 + 1];
-                    int q_s = qscale_len_tab[q_idx];
-                    PS32 buf = b.buf + (int)(bounds.top * b.stride);
-                    for (y = bounds.top; y < bounds.bottom; y++)
-                    {
-                        for (x = bounds.left; x < bounds.right; x++)
-                        {
-                            uint c_abs = (uint)(q_m * (ulong)(buf[x] >= 0 ? buf[x] : -buf[x]) + q_a >> q_s);
-                            bits += count_vc2_ue_uint(c_abs);
-                            bits += (!(c_abs == 0) ? 1 : 0);
-                        }
-                        buf += (int)b.stride;
-                    }
+                    bits += count_subband(s, b, bounds, q_idx);
                 }
             }
             bits += (bits + 8 - 1 & ~7) - bits;
@@ -652,6 +599,16 @@ public partial class Vc2Enc
         }
         slice.cache[quant_idx] = bits;
         return bits;
+    }
+
+    public sealed class SliceBounds : ICStruct<SliceBounds>
+    {
+        public int left;
+        public int right;
+        public int top;
+        public int bottom;
+        public void CopyFrom(SliceBounds o) { left = o.left; right = o.right; top = o.top; bottom = o.bottom; }
+        public void Clear() { left = 0; right = 0; top = 0; bottom = 0; }
     }
 
     /// <summary>Approaches the best possible quantizer asymptotically, its kinda exhaustive but we have a LUT to get the coefficient size in bits. Guaranteed to never overshoot, which is apparently very important when streaming</summary>

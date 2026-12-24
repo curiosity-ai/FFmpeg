@@ -73,7 +73,84 @@ public partial class Vc2Enc : ImgBase
         public void Clear() { buffer = default; padding = 0; vc2_subband_dwt.Clear(7); }
     }
 
-    public void vc2_subband_dwt_97(VC2TransformContext t, PS32 data, long stride, int width, int height)
+    public void vc2_subband_dwt_haar(VC2TransformContext t, PS32 data, long stride, int width, int height)
+    {
+        dwt_haar(t, data, stride, width, height, 0);
+    }
+
+    public void vc2_subband_dwt_haar_shift(VC2TransformContext t, PS32 data, long stride, int width, int height)
+    {
+        dwt_haar(t, data, stride, width, height, 1);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void dwt_haar(VC2TransformContext t, PS32 data, long stride, int width, int height, int s)
+    {
+        int x = 0;
+        int y = 0;
+        PU32 synth = t.buffer.U32();
+        PU32 synthl = synth;
+        PU32 datal = data.U32();
+        long synth_width = width << 1;
+        long synth_height = height << 1;
+        // Horizontal synthesis.
+        for (y = 0; y < synth_height; y++)
+        {
+            for (x = 0; x < synth_width; x += 2)
+            {
+                synthl[(int)(y * synth_width + x + 1L)] = (datal[(int)(y * stride + x + 1L)] - datal[(int)(y * stride + x)]) * (uint)(1 << s);
+                synthl[(int)(y * synth_width + x)] = datal[(int)(y * stride + x + 0L)] * (uint)(1 << s) + (uint)((int)(synthl[(int)(y * synth_width + x + 1L)] + 1u) >> 1);
+            }
+        }
+        // Vertical synthesis.
+        for (x = 0; x < synth_width; x++)
+        {
+            for (y = 0; y < synth_height; y += 2)
+            {
+                synthl[(int)((y + 1) * synth_width + x)] = synthl[(int)((y + 1) * synth_width + x)] - synthl[(int)(y * synth_width + x)];
+                synthl[(int)(y * synth_width + x)] = synthl[(int)(y * synth_width + x)] + (uint)((int)(synthl[(int)((y + 1) * synth_width + x)] + 1u) >> 1);
+            }
+        }
+        deinterleave(data, stride, width, height, synth.S32());
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void deinterleave(PS32 linell, long stride, int width, int height, PS32 synthl)
+    {
+        int x = 0;
+        int y = 0;
+        long synthw = width << 1;
+        PS32 linehl = linell + width;
+        PS32 linelh = linell + (int)(height * stride);
+        PS32 linehh = linelh + width;
+        // Deinterleave the coefficients.
+        for (y = 0; y < height; y++)
+        {
+            for (x = 0; x < width; x++)
+            {
+                linell[x] = synthl[x << 1];
+                linehl[x] = synthl[(x << 1) + 1];
+                linelh[x] = synthl[(int)((x << 1) + synthw)];
+                linehh[x] = synthl[(int)((x << 1) + synthw + 1L)];
+            }
+            synthl += (int)(synthw << 1);
+            linell += (int)stride;
+            linelh += (int)stride;
+            linehl += (int)stride;
+            linehh += (int)stride;
+        }
+    }
+
+    public void ff_vc2enc_free_transforms(VC2TransformContext s)
+    {
+        if (!s.buffer.IsNull)
+        {
+            av_free((s.buffer - s.padding).U8());
+            s.buffer = default;
+        }
+    }
+
+    public void vc2_subband_dwt_97_small(VC2TransformContext t, PS32 data, long stride, int width, int height)
     {
         int x = 0;
         int y = 0;
@@ -158,7 +235,7 @@ public partial class Vc2Enc : ImgBase
         deinterleave(data, stride, width, height, synth.S32());
     }
 
-    public void vc2_subband_dwt_53(VC2TransformContext t, PS32 data, long stride, int width, int height)
+    public void vc2_subband_dwt_53_small(VC2TransformContext t, PS32 data, long stride, int width, int height)
     {
         int x = 0;
         int y = 0;
@@ -238,82 +315,5 @@ public partial class Vc2Enc : ImgBase
             synthl[x] += (uint)((int)(synthl[(int)(x - synth_width)] + synthl[(int)(x + synth_width)] + 2u) >> 2);
         }
         deinterleave(data, stride, width, height, synth.S32());
-    }
-
-    public void vc2_subband_dwt_haar(VC2TransformContext t, PS32 data, long stride, int width, int height)
-    {
-        dwt_haar(t, data, stride, width, height, 0);
-    }
-
-    public void vc2_subband_dwt_haar_shift(VC2TransformContext t, PS32 data, long stride, int width, int height)
-    {
-        dwt_haar(t, data, stride, width, height, 1);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void deinterleave(PS32 linell, long stride, int width, int height, PS32 synthl)
-    {
-        int x = 0;
-        int y = 0;
-        long synthw = width << 1;
-        PS32 linehl = linell + width;
-        PS32 linelh = linell + (int)(height * stride);
-        PS32 linehh = linelh + width;
-        // Deinterleave the coefficients.
-        for (y = 0; y < height; y++)
-        {
-            for (x = 0; x < width; x++)
-            {
-                linell[x] = synthl[x << 1];
-                linehl[x] = synthl[(x << 1) + 1];
-                linelh[x] = synthl[(int)((x << 1) + synthw)];
-                linehh[x] = synthl[(int)((x << 1) + synthw + 1L)];
-            }
-            synthl += (int)(synthw << 1);
-            linell += (int)stride;
-            linelh += (int)stride;
-            linehl += (int)stride;
-            linehh += (int)stride;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void dwt_haar(VC2TransformContext t, PS32 data, long stride, int width, int height, int s)
-    {
-        int x = 0;
-        int y = 0;
-        PU32 synth = t.buffer.U32();
-        PU32 synthl = synth;
-        PU32 datal = data.U32();
-        long synth_width = width << 1;
-        long synth_height = height << 1;
-        // Horizontal synthesis.
-        for (y = 0; y < synth_height; y++)
-        {
-            for (x = 0; x < synth_width; x += 2)
-            {
-                synthl[(int)(y * synth_width + x + 1L)] = (datal[(int)(y * stride + x + 1L)] - datal[(int)(y * stride + x)]) * (uint)(1 << s);
-                synthl[(int)(y * synth_width + x)] = datal[(int)(y * stride + x + 0L)] * (uint)(1 << s) + (uint)((int)(synthl[(int)(y * synth_width + x + 1L)] + 1u) >> 1);
-            }
-        }
-        // Vertical synthesis.
-        for (x = 0; x < synth_width; x++)
-        {
-            for (y = 0; y < synth_height; y += 2)
-            {
-                synthl[(int)((y + 1) * synth_width + x)] = synthl[(int)((y + 1) * synth_width + x)] - synthl[(int)(y * synth_width + x)];
-                synthl[(int)(y * synth_width + x)] = synthl[(int)(y * synth_width + x)] + (uint)((int)(synthl[(int)((y + 1) * synth_width + x)] + 1u) >> 1);
-            }
-        }
-        deinterleave(data, stride, width, height, synth.S32());
-    }
-
-    public void ff_vc2enc_free_transforms(VC2TransformContext s)
-    {
-        if (!s.buffer.IsNull)
-        {
-            av_free((s.buffer - s.padding).U8());
-            s.buffer = default;
-        }
     }
 }

@@ -90,25 +90,6 @@ public partial class CfhdEnc : Dsp
         public void Clear() { horiz_filter = null; vert_filter = null; }
     }
 
-    public void horiz_filter(PS16 input, PS16 low, PS16 high, long in_stride, long low_stride, long high_stride, int width, int height)
-    {
-        for (int i = 0; i < height; i++)
-        {
-            filter(input, 1L, low, 1L, high, 1L, width);
-            input += (int)in_stride;
-            low += (int)low_stride;
-            high += (int)high_stride;
-        }
-    }
-
-    public void vert_filter(PS16 input, PS16 low, PS16 high, long in_stride, long low_stride, long high_stride, int width, int height)
-    {
-        for (int i = 0; i < width; i++)
-        {
-            filter(input + i, in_stride, low + i, low_stride, high + i, high_stride, height);
-        }
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void filter(PS16 input, long in_stride, PS16 low, long low_stride, PS16 high, long high_stride, int len)
     {

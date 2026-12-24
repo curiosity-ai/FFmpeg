@@ -167,18 +167,6 @@ public partial class Dpx
     }
 }
 
-public partial class AsvEnc
-{
-    /// <summary>The FDCT that C uses on x86; its results differ from the C versions.</summary>
-    public static void fdct_sse2(PS16 block)
-    {
-        Span<short> b = stackalloc short[64];
-        for (int i = 0; i < 64; i++) b[i] = block[i];
-        FFmpeg.Codec.Dsp.FdctSse2.Transform(b);
-        for (int i = 0; i < 64; i++) block[i] = b[i];
-    }
-}
-
 public partial class Dirac
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

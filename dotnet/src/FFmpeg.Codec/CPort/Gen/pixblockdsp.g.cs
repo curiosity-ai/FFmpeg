@@ -72,23 +72,4 @@ public partial class AsvEnc
             AV_COPY128((block + i * 8).U8(), pixels + (int)(i * stride));
         }
     }
-
-    public void get_pixels_8_c(PS16 block, PU8 pixels, long stride)
-    {
-        int i = 0;
-        // read the pixels
-        for (i = 0; i < 8; i++)
-        {
-            block.V = pixels.V;
-            block[1] = pixels[1];
-            block[2] = pixels[2];
-            block[3] = pixels[3];
-            block[4] = pixels[4];
-            block[5] = pixels[5];
-            block[6] = pixels[6];
-            block[7] = pixels[7];
-            pixels += (int)stride;
-            block += 8;
-        }
-    }
 }

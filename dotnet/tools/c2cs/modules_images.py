@@ -38,8 +38,46 @@ m('Wbmp', 'wbmpdec'); m('WbmpEnc', 'wbmpenc'); m('Xbm', 'xbmdec', base='ImgBase'
 m('Xwd', 'xwddec'); m('XwdEnc', 'xwdenc')
 m('TiffEnc', 'tiffenc', base='ImgBase'); m('SimbiosisImx', 'imx'); m('FitsEnc', 'fitsenc')
 m('Dirac', 'dirac_arith dirac_vlc dirac_dwt diracdsp mpegvideoencdsp videodsp diracdec', base='ImgBase', patch={'DiracSlice *slices = ((DiracSlice *)arg) +': 'DiracSlice *slices = s->slice_params_buf +'}, skip='''ff_dirac_golomb_read_32bit ff_dirac_golomb_read_16bit decode_subband dequant_subband_int16_t_c dequant_subband_int32_t_c put_signed_rect_clamped_8bit_c put_signed_rect_clamped_10bit_c put_signed_rect_clamped_12bit_c add_rect_clamped_c add_obmc8_c add_obmc16_c add_obmc32_c dirac_hpel_filter vertical_compose53iL0_8bit vertical_compose53iL0_10bit vertical_compose53iL0_12bit vertical_compose_dirac53iH0_8bit vertical_compose_dirac53iH0_10bit vertical_compose_dirac53iH0_12bit vertical_compose_dd97iH0_8bit vertical_compose_dd137iL0_8bit vertical_compose_dd97iH0_10bit vertical_compose_dd137iL0_10bit vertical_compose_dd97iH0_12bit vertical_compose_dd137iL0_12bit vertical_compose_haar_8bit vertical_compose_haar_10bit vertical_compose_haar_12bit horizontal_compose_dd97i_8bit horizontal_compose_dd97i_10bit horizontal_compose_dd97i_12bit horizontal_compose_dirac53i_8bit horizontal_compose_dirac53i_10bit horizontal_compose_dirac53i_12bit horizontal_compose_haar0i_8bit horizontal_compose_haar1i_8bit horizontal_compose_haar0i_10bit horizontal_compose_haar1i_10bit horizontal_compose_haar0i_12bit horizontal_compose_haar1i_12bit add_dc codeblock block_mc'''.split())
-m('Vc2Enc', 'vc2enc_dwt vc2enc', base='ImgBase', sptr=[('f', 'SliceArray', 'a')], patch={'    SliceArgs *slice_args[2];': '    struct SliceArray { SliceArgs *a; } slice_args[2];', 's->slice_args[field]': 's->slice_args[field].a', 's->slice_args[field ^ s->interlaced]': 's->slice_args[field ^ s->interlaced].a', 's->slice_args[0]': 's->slice_args[0].a', 's->slice_args[1]': 's->slice_args[1].a', 's->slice_args[i]': 's->slice_args[i].a'})
-m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint pixblockdsp asvenc', base='Mpeg12', patch={'    ff_fdctdsp_init(&a->fdsp, avctx);': '    ff_fdctdsp_init(&a->fdsp, avctx);\n    a->fdsp.fdct = fdct_sse2;', 'static av_cold int encode_init(': 'void fdct_sse2(int16_t *block);\nstatic av_cold int encode_init('}); m('CfhdEnc', 'cfhdencdsp cfhdenc'); m('MagicYuvEnc', 'magicyuvenc', base='ImgBase', patch={
+m('Vc2Enc', 'vc2enc_dwt vc2enc', base='ImgBase', sptr=[('f', 'SliceArray', 'a')], skip=['encode_subband', 'get_slice_bounds'], patch={
+    # hand-written in FastWaveletEncoders.cs; the translated wavelets stay for tiny bands
+    'static void vc2_subband_dwt_97(': 'void vc2_subband_dwt_97(VC2TransformContext *t, dwtcoef *data, ptrdiff_t stride, int width, int height);\nvoid vc2_subband_dwt_53(VC2TransformContext *t, dwtcoef *data, ptrdiff_t stride, int width, int height);\nstatic void vc2_subband_dwt_97_small(',
+    'static void vc2_subband_dwt_53(': 'static void vc2_subband_dwt_53_small(',
+    'static int count_hq_slice(': 'int count_subband(const VC2EncContext *s, const SubBand *b, SliceBounds bounds, int quant);\nstatic int count_hq_slice(',
+    '''                const uint64_t q_m = ((uint64_t)s->qmagic_lut[q_idx][0]) << 2;
+                const uint64_t q_a = s->qmagic_lut[q_idx][1];
+                const int q_s = qscale_len_tab[q_idx];
+
+                dwtcoef *buf = b->buf + bounds.top * b->stride;
+
+                for (y = bounds.top; y < bounds.bottom; y++) {
+                    for (x = bounds.left; x < bounds.right; x++) {
+                        uint32_t c_abs = QUANT(FFABS(buf[x]), q_m, q_a, q_s);
+                        bits += count_vc2_ue_uint(c_abs);
+                        bits += !!c_abs;
+                    }
+                    buf += b->stride;
+                }
+''': '                bits += count_subband(s, b, bounds, q_idx);\n','    SliceArgs *slice_args[2];': '    struct SliceArray { SliceArgs *a; } slice_args[2];', 's->slice_args[field]': 's->slice_args[field].a', 's->slice_args[field ^ s->interlaced]': 's->slice_args[field ^ s->interlaced].a', 's->slice_args[0]': 's->slice_args[0].a', 's->slice_args[1]': 's->slice_args[1].a', 's->slice_args[i]': 's->slice_args[i].a'})
+m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint pixblockdsp asvenc', base='Mpeg12', skip=['get_pixels_8_c', 'asv1_encode_block', 'asv2_encode_block'], patch={'    ff_fdctdsp_init(&a->fdsp, avctx);': '    ff_fdctdsp_init(&a->fdsp, avctx);\n    a->fdsp.fdct = fdct_sse2;', 'static av_cold int encode_init(': 'void fdct_sse2(int16_t *block);\nstatic av_cold int encode_init('}); m('CfhdEnc', 'cfhdencdsp cfhdenc', skip=['horiz_filter', 'vert_filter', 'quantize_band'], patch={
+    'static int cfhd_encode_frame(': 'int put_band(CFHDEncContext *s, PutBitContext *pb, const int16_t *data, int width, int stride, int a_width, int height);\nstatic int cfhd_encode_frame(',
+    '''                for (int m = 0; m < height; m++) {
+                    for (int j = 0; j < stride; j++) {
+                        int16_t index = j >= width ? 0 : FFSIGN(data[j]) * lut[FFABS(data[j])];
+
+                        if (index < 0)
+                            index += 512;
+                        if (index == 0) {
+                            count++;
+                            continue;
+                        } else if (count > 0) {
+                            count = put_runcode(pb, count, rb);
+                        }
+                        put_bits(pb, cb[index].size, cb[index].bits);
+                    }
+
+                    data += a_width;
+                }
+''': '                count = put_band(s, pb, data, width, stride, a_width, height);\n'}); m('MagicYuvEnc', 'magicyuvenc', base='ImgBase', patch={
     'LEFT': 'PRED_LEFT', 'GRADIENT': 'PRED_GRADIENT', 'MEDIAN': 'PRED_MEDIAN',
     'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs'])
 
