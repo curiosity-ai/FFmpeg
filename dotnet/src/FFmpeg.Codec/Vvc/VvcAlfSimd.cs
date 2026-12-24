@@ -36,8 +36,8 @@ internal sealed partial class VvcDsp<P>
     private readonly bool[] _alfKnown = new bool[100];
     /// <summary>Entry for each 4x4 block of the current coding tree block; a few more are written at the end.</summary>
     private readonly int[] _alfEntry = new int[1024 + 8];
-    /// <summary>For 16 samples and each of the 6 pairs of taps: clip values of the first and of the second one, coefficients for the low and the high half.</summary>
-    private readonly short[] _alfTaps = new short[6 * 64];
+    /// <summary>For 16 (or 32) samples and each of the 6 pairs of taps: clip values of the first and of the second one, coefficients for the low and the high half.</summary>
+    private readonly short[] _alfTaps = new short[6 * 128];
     /// <summary>Distance of the samples of each tap to the current one, and the distance of the rows it is made for.</summary>
     private readonly int[] _alfOffset = new int[12];
 
@@ -55,8 +55,16 @@ internal sealed partial class VvcDsp<P>
                 if (!_alfKnown[e]) AlfMakeEntry(e, coeffSet.Slice(classToFilt[e >> 2] * 12, 12), clipIdxSet.Slice((e >> 2) * 12, 12));
             for (int x = 0; x < width; x += 16, entries = entries.Length > 4 ? entries[4..] : default)
             {
-                int last = entries.Length - 1;
-                AlfMakeTaps(entries[0], entries[Math.Min(1, last)], entries[Math.Min(2, last)], entries[Math.Min(3, last)]);
+                if (Simd512 && width - x >= 32)
+                {
+                    AlfMakeTaps(_alfTaps, 32, entries[..4]);
+                    AlfMakeTaps(_alfTaps.AsSpan(16), 32, entries.Slice(4, 4));
+                    AlfLumaRows512(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb);
+                    entries = entries[4..];
+                    x += 16;
+                    continue;
+                }
+                AlfMakeTaps(_alfTaps, 16, entries);
                 AlfLumaRows(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb, width - x);
             }
         }
@@ -76,26 +84,32 @@ internal sealed partial class VvcDsp<P>
         _alfKnown[e] = true;
     }
 
-    /// <summary>Spreads the values of four horizontally adjacent blocks.</summary>
-    private void AlfMakeTaps(int e0, int e1, int e2, int e3)
+    /// <summary>Spreads the values of four horizontally adjacent blocks; <paramref name="step"/> is the distance of the vectors in <paramref name="t"/>.</summary>
+    private void AlfMakeTaps(Span<short> t, int step, ReadOnlySpan<int> blocks)
     {
-        var t = _alfTaps.AsSpan(0, 6 * 64);
+        int last = blocks.Length - 1, e0 = blocks[0] * 16, e1 = blocks[Math.Min(1, last)] * 16, e2 = blocks[Math.Min(2, last)] * 16, e3 = blocks[Math.Min(3, last)] * 16;
         ReadOnlySpan<short> f = _alfCoeff, c = _alfClip;
-        // the first two and the last pairs of taps
         for (int k = 0; k < 12; k += 4)
         {
-            Vector256<int> f0 = Two(f, 16 * e0 + k, 16 * e2 + k).AsInt32(), f1 = Two(f, 16 * e1 + k, 16 * e3 + k).AsInt32();
-            var cv = Avx2.UnpackLow(Two(c, 16 * e0 + k, 16 * e2 + k).AsInt64(), Two(c, 16 * e1 + k, 16 * e3 + k).AsInt64()).AsInt16();
-            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x00), 0x00).CopyTo(t);
-            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x55), 0x55).CopyTo(t[16..]);
-            Avx2.Shuffle(f0, 0x00).AsInt16().CopyTo(t[32..]);
-            Avx2.Shuffle(f1, 0x00).AsInt16().CopyTo(t[48..]);
-            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xAA), 0xAA).CopyTo(t[64..]);
-            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xFF), 0xFF).CopyTo(t[80..]);
-            Avx2.Shuffle(f0, 0x55).AsInt16().CopyTo(t[96..]);
-            Avx2.Shuffle(f1, 0x55).AsInt16().CopyTo(t[112..]);
-            t = t[128..];
+            Vector256<int> f0 = Two(f, e0 + k, e2 + k).AsInt32(), f1 = Two(f, e1 + k, e3 + k).AsInt32();
+            var cv = Avx2.UnpackLow(Two(c, e0 + k, e2 + k).AsInt64(), Two(c, e1 + k, e3 + k).AsInt64()).AsInt16();
+            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x00), 0x00));
+            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x55), 0x55));
+            t = Put(t, step, Avx2.Shuffle(f0, 0x00).AsInt16());
+            t = Put(t, step, Avx2.Shuffle(f1, 0x00).AsInt16());
+            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xAA), 0xAA));
+            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xFF), 0xFF));
+            t = Put(t, step, Avx2.Shuffle(f0, 0x55).AsInt16());
+            Avx2.Shuffle(f1, 0x55).AsInt16().CopyTo(t);
+            if (k < 8) t = t.Slice(step);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Span<short> Put(Span<short> t, int step, Vector256<short> v)
+    {
+        v.CopyTo(t);
+        return t.Slice(step);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -127,6 +141,38 @@ internal sealed partial class VvcDsp<P>
                 t = t[64..];
             }
             StoreClipped(d, o, AlfRound(cur, lo, hi, y == vb || y == vb - 1 ? 10 : 7), n);
+        }
+    }
+
+    /// <summary>Four rows of 32 samples.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AlfLumaRows512(byte[] d, int o, int dStride, byte[] s, int p, int stride, int y, int vb)
+    {
+        int made = -1;
+        for (int end = y + 4; y < end; y++, o += dStride, p += stride)
+        {
+            int reach = AlfReach(y, vb, 3);
+            if (reach != made) AlfMakeOffsets(made = reach, stride);
+            ReadOnlySpan<int> offset = _alfOffset;
+            ReadOnlySpan<short> t = _alfTaps;
+            var cur = Load32(s, p);
+            Vector512<int> lo = default, hi = default;
+            while (offset.Length >= 2 && t.Length >= 128)
+            {
+                int oa = offset[0], ob = offset[1];
+                Vector512<short> ca = Vector512.Create(t), cb = Vector512.Create(t[32..]), na = -ca, nb = -cb;
+                var a = Vector512.Min(Vector512.Max(Load32(s, p + oa) - cur, na), ca) + Vector512.Min(Vector512.Max(Load32(s, p - oa) - cur, na), ca);
+                var b = Vector512.Min(Vector512.Max(Load32(s, p + ob) - cur, nb), cb) + Vector512.Min(Vector512.Max(Load32(s, p - ob) - cur, nb), cb);
+                lo += Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(a, b), Vector512.Create(t[64..]));
+                hi += Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(a, b), Vector512.Create(t[96..]));
+                offset = offset[2..];
+                t = t[128..];
+            }
+            int shift = y == vb || y == vb - 1 ? 10 : 7;
+            var round = Vector512.Create(1 << (shift - 1));
+            var v = Avx512BW.AddSaturate(cur, Avx512BW.PackSignedSaturate((lo + round) >> shift, (hi + round) >> shift));
+            if (P.Size == 1) Avx512BW.ConvertToVector256ByteWithSaturation(Vector512.Max(v, Vector512<short>.Zero).AsUInt16()).CopyTo(d.AsSpan(o));
+            else Vector512.Min(Vector512.Max(v, Vector512<short>.Zero), Vector512.Create((short)((1 << P.Depth) - 1))).AsByte().CopyTo(d.AsSpan(o));
         }
     }
 
@@ -164,6 +210,43 @@ internal sealed partial class VvcDsp<P>
                 StoreClipped(d, dO + x * P.Size, AlfRound(cur, lo, hi, shift), width - x);
             }
         }
+    }
+
+    /// <summary>One row of the cross component filter, for luma with the same horizontal resolution.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AlfCcRowFullAvx2(byte[] d, int o, byte[] s, int s0, int s1, int s2, int s3, int width, ReadOnlySpan<short> f, int center)
+    {
+        f = f[..7];
+        Vector256<short> fa = Pair(f[0], f[6]), fb = Pair(f[1], -center), fc = Pair(f[2], f[5]), fd = Pair(f[3], f[4]);
+        Vector256<int> round = Vector256.Create(64);
+        Vector256<short> max = Vector256.Create((short)((1 << (P.Depth - 1)) - 1)), min = ~max;
+        int one = P.Size, step = 16 * P.Size;
+        for (; width > 0; width -= 16, o += step, s0 += step, s1 += step, s2 += step, s3 += step)
+        {
+            Vector256<int> lo = round, hi = round;
+            CcTaps(ref lo, ref hi, Load(s, s0), Load(s, s3), fa);
+            CcTaps(ref lo, ref hi, Load(s, s1 - one), Load(s, s1), fb);
+            CcTaps(ref lo, ref hi, Load(s, s1 + one), Load(s, s2 + one), fc);
+            CcTaps(ref lo, ref hi, Load(s, s2 - one), Load(s, s2), fd);
+            var v = Vector256.Min(Vector256.Max(Avx2.PackSignedSaturate(lo >> 7, hi >> 7), min), max);
+            var cur = width >= 16 ? Load(d, o) : LoadPart(d, o, width);
+            StoreClipped(d, o, cur + v, width);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void CcTaps(ref Vector256<int> lo, ref Vector256<int> hi, Vector256<short> a, Vector256<short> b, Vector256<short> f)
+    {
+        lo += Madd(Avx2.UnpackLow(a, b), f);
+        hi += Madd(Avx2.UnpackHigh(a, b), f);
+    }
+
+    /// <summary>Less than 16 samples, for the right edge of the picture.</summary>
+    private static Vector256<short> LoadPart(byte[] a, int o, int n)
+    {
+        Vector256<short> v = default;
+        for (int x = 0; x < n; x++) v = v.WithElement(x, (short)P.Get(a, o + x * P.Size));
+        return v;
     }
 
     /// <summary>One row of the cross component filter, for luma with twice the horizontal resolution.</summary>

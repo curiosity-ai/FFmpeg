@@ -330,9 +330,10 @@ internal sealed partial class VvcDsp<P>
             else if (pos == vbPos - 1 || pos == vbPos)
                 s3 = s2 = s0 = s1;
 
-            if (Simd256 && hs == 1)
+            if (Simd256)
             {
-                AlfCcRowAvx2(dst.A, dst.O, s0.A, s0.O, s1.O, s2.O, s3.O, width, filter.Span(7), centerCoeff);
+                if (hs == 0) AlfCcRowFullAvx2(dst.A, dst.O, s0.A, s0.O, s1.O, s2.O, s3.O, width, filter.Span(7), centerCoeff);
+                else AlfCcRowAvx2(dst.A, dst.O, s0.A, s0.O, s1.O, s2.O, s3.O, width, filter.Span(7), centerCoeff);
                 continue;
             }
 

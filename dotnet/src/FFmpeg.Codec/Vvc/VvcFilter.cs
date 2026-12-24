@@ -463,17 +463,6 @@ internal static partial class Vvc
         }
     }
 
-    internal static int DeblockBsCommon(VvcFrameCtx fc, CodingUnit cu, HPtr<MvField> mvfP, HPtr<MvField> mvfQ, int chType, int cbP, int predModeP)
-    {
-        if (fc.Tab.Pcmf[chType][cbP] != 0 && cu.BdpcmFlag[chType] != 0)
-            return 0;
-
-        if (predModeP == MODE_INTRA || cu.PredMode == MODE_INTRA || mvfP.V.CiipFlag != 0 || mvfQ.V.CiipFlag != 0)
-            return 2;
-
-        return -1;
-    }
-
     internal static int DeblockIsBoundary(VvcLocal lc, int boundary, int pos, int rs, int vertical)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -565,56 +554,39 @@ internal static partial class Vvc
         }
     }
 
-    internal static void DeblockBsChroma(VvcFrameCtx fc, CodingUnit cu, TransformUnit tu, int x, int y, int vertical, int isVb, HPtr<byte> bsCb, HPtr<byte> bsCr)
-    {
-        VvcSps sps = fc.Ps.Sps;
-        VvcPps pps = fc.Ps.Pps;
-        int px = x - vertical;
-        int py = y - (vertical == 0 ? 1 : 0);
-
-        int cbP = (py >> sps.MinCbLog2SizeY) * pps.MinCbWidth + (px >> sps.MinCbLog2SizeY);
-        int puP = (py >> MIN_PU_LOG2) * pps.MinPuWidth + (px >> MIN_PU_LOG2);
-        int puQ = (y >> MIN_PU_LOG2) * pps.MinPuWidth + (x >> MIN_PU_LOG2);
-
-        int bs = isVb != 0 ? 0 : DeblockBsCommon(fc, cu, fc.Tab.Mvf + puP, fc.Tab.Mvf + puQ, CHROMA, cbP, fc.Tab.Cpm[1][cbP]);
-
-        if (bs >= 0)
-        {
-            bsCb[0] = (byte)bs;
-            bsCr[0] = (byte)bs;
-        }
-        else
-        {
-            int tuP = (py >> MIN_TU_LOG2) * pps.MinTuWidth + (px >> MIN_TU_LOG2);
-            int joint = fc.Tab.TuJointCbcrResidualFlag[tuP] | tu.JointCbcrResidualFlag;
-
-            bsCb[0] = (byte)((fc.Tab.TuCodedFlag[1][tuP] | tu.CodedFlag[1] | joint) != 0 ? 1 : 0);
-            bsCr[0] = (byte)((fc.Tab.TuCodedFlag[2][tuP] | tu.CodedFlag[2] | joint) != 0 ? 1 : 0);
-        }
-    }
-
+    /// <summary>Boundary strengths of one edge of both chroma planes, deblock_bs_chroma.</summary>
     internal static void VvcDeblockBsChroma(VvcLocal lc, int x0, int y0, int width, int height, CodingUnit cu, TransformUnit tu, int rs, int vertical)
     {
         VvcFrameCtx fc = lc.Fc;
-        int shift = (vertical != 0 ? fc.Ps.Sps.Hshift.H() : fc.Ps.Sps.Vshift.H())[1];
-        int mask = (CHROMA_GRID << shift) - 1;
-        int pos = vertical != 0 ? x0 : y0;
+        VvcSps sps = fc.Ps.Sps;
+        VvcPps pps = fc.Ps.Pps;
+        int shift = vertical != 0 ? sps.Hshift[1] : sps.Vshift[1], pos = vertical != 0 ? x0 : y0;
+        if (pos == 0 || (pos & (CHROMA_GRID << shift) - 1) != 0 || DeblockIsBoundary(lc, 1, pos, rs, vertical) == 0) return;
 
-        if (DeblockIsBoundary(lc, pos > 0 && (pos & mask) == 0 ? 1 : 0, pos, rs, vertical) != 0)
+        var tab = fc.Tab;
+        bool isVb = IsVirtualBoundary(fc, pos, vertical) != 0, intraQ = cu.PredMode == MODE_INTRA, bdpcmQ = cu.BdpcmFlag[1] != 0;
+        HPtr<byte> bsCb = tab.Bs[vertical * 3 + 1], bsCr = tab.Bs[vertical * 3 + 2], cpm = tab.Cpm[1], pcmf = tab.Pcmf[1];
+        HPtr<byte> codedCb = tab.TuCodedFlag[1], codedCr = tab.TuCodedFlag[2], joint = tab.TuJointCbcrResidualFlag;
+        HPtr<MvField> mvf = tab.Mvf;
+        int log2Cb = sps.MinCbLog2SizeY, dx = vertical, dy = 1 - vertical, size = vertical != 0 ? height : width;
+        for (int i = -(vertical != 0 ? y0 : x0) & 3; i < size; i += 4)
         {
-            int isVb = IsVirtualBoundary(fc, pos, vertical);
-            int size = vertical != 0 ? height : width;
-            int start = -(vertical != 0 ? y0 : x0) & 3;
-
-            for (int i = start; i < size; i += 4)
+            int x = x0 + i * dy, y = y0 + i * dx, px = x - dx, py = y - dy;
+            int q = (y >> MIN_TU_LOG2) * pps.MinTuWidth + (x >> MIN_TU_LOG2), p = (py >> MIN_TU_LOG2) * pps.MinTuWidth + (px >> MIN_TU_LOG2);
+            int cbP = (py >> log2Cb) * pps.MinCbWidth + (px >> log2Cb), bs = 0, cr = 0;
+            if (!isVb && !(bdpcmQ && pcmf[cbP] != 0))
             {
-                int x = x0 + i * (vertical == 0 ? 1 : 0);
-                int y = y0 + i * vertical;
-                HPtr<byte> bsCb = fc.Tab.Bs[vertical * 3 + 1] + ((y >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (x >> MIN_TU_LOG2));
-                HPtr<byte> bsCr = fc.Tab.Bs[vertical * 3 + 2] + ((y >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (x >> MIN_TU_LOG2));
-
-                DeblockBsChroma(fc, cu, tu, x, y, vertical, isVb, bsCb, bsCr);
+                if (intraQ || cpm[cbP] == MODE_INTRA || mvf[(py >> MIN_PU_LOG2) * pps.MinPuWidth + (px >> MIN_PU_LOG2)].CiipFlag != 0
+                    || mvf[(y >> MIN_PU_LOG2) * pps.MinPuWidth + (x >> MIN_PU_LOG2)].CiipFlag != 0) bs = cr = 2;
+                else
+                {
+                    int either = joint[p] | tu.JointCbcrResidualFlag;
+                    bs = (codedCb[p] | tu.CodedFlag[1] | either) != 0 ? 1 : 0;
+                    cr = (codedCr[p] | tu.CodedFlag[2] | either) != 0 ? 1 : 0;
+                }
             }
+            bsCb[q] = (byte)bs;
+            bsCr[q] = (byte)cr;
         }
     }
 
