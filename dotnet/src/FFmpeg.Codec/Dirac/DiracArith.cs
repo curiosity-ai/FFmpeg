@@ -19,10 +19,14 @@ internal struct DiracArith
     public ContextArray Contexts;
     public byte[] Data;
     public int Position, End;
-    public uint Low;
-    public int Range, Counter, Overread;
-    /// <summary>The data ended too early or a number was too long.</summary>
-    public bool Error;
+    /// <summary>
+    /// From the top: a 0, the 16 bits that are compared, the next bits of the data, a 1 that marks their end, zeros. There are at least 15 of
+    /// the next bits, so the lower half is never 0.
+    /// </summary>
+    public ulong Low;
+    public int Range;
+    private int _start;
+    private bool _overflow;
 
     /// <summary>ff_dirac_next_ctx: the context for the next follow bit of a number.</summary>
     public static ReadOnlySpan<byte> Next => [4, 4, 9, 9, 5, 6, 7, 8, 8, 10, 11, 12, 13, 13, 0, 0, 0, 0, 0, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -57,44 +61,65 @@ internal struct DiracArith
         Position = start + reader.Position / 8;
         End = Position + length;
         reader.Skip(length * 8L);
-        Low = 0;
-        for (int i = 0; i < 4; i++) Low = Low << 8 | (Position < End ? data[Position++] : 0xFFu);
-        (Range, Counter, Overread, Error) = (0xFFFF, -16, 0, false);
+        _start = Position;
+        (Range, _overflow) = (0xFFFF, false);
+        Low = (ulong)Next32(Data.AsSpan(0, End), Position) << 31 | 1L << 30;
+        Position += 4;
         ((Span<ushort>)Contexts)[..ContextCount].Fill(0x8000);
     }
 
+    /// <summary>
+    /// The data ended too early or a number was too long. C takes the first 4 bytes and then 2 whenever 16 bits were used; it is an error if
+    /// that happened more than 4 times without 2 bytes left.
+    /// </summary>
+    public readonly bool Error
+    {
+        get
+        {
+            int length = End - _start, used = 8 * (Position - _start) - 16 - (46 - BitOperations.TrailingZeroCount(Low));
+            return _overflow || (used >> 4) - (length - Math.Min(length, 4) >> 1) > 4;
+        }
+    }
+
+    public void SetOverflow() => _overflow = true;
+
     /// <summary>dirac_get_arith_bit with the state in locals of the caller.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static int Bit(ref DiracArith c, ReadOnlySpan<byte> src, int context, ref uint low, ref int range, ref int counter, ref int position)
+    public static int Bit(ref DiracArith c, ReadOnlySpan<byte> src, int context, ref ulong low, ref int range, ref int position)
     {
         ref ushort p = ref c.Contexts[context & 31];
         int zero = p, part = (range * zero) >>> 16;
-        int bit = low >> 16 >= (uint)part ? 1 : 0, mask = -bit;
-        low -= (uint)(part & mask) << 16;
-        int r = part + ((range - part - part) & mask);
+        long split = (long)part << 47, rest = (long)low - split;
+        // All ones for a 0.
+        long mask = rest >> 63;
+        int bit = (int)mask + 1, r = range - part;
+        r += (part - r) & (int)mask;
         p = (ushort)(zero + Adaption[(zero >> 8) * 2 + bit & 511]);
         int shift = BitOperations.LeadingZeroCount((uint)(r - 1) | 1) - 17 + ((r - 1) >> 15);
-        low <<= shift;
-        range = (ushort)(r << shift);
-        counter += shift;
-        if (counter >= 0)
+        range = r << shift;
+        low = (ulong)(rest + (split & mask)) << shift & long.MaxValue;
+        if ((uint)low == 0)
         {
-            low += ((uint)(position + 1) < (uint)src.Length ? BinaryPrimitives.ReadUInt16BigEndian(src.Slice(position, 2)) : Behind(ref c, src, position)) << counter;
-            position += 2;
-            counter -= 16;
+            low = low - (low & 0 - low) + ((ulong)Next32(src, position) * 2 + 1 << BitOperations.TrailingZeroCount(low) - 32);
+            position += 4;
         }
         return bit;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Next32(ReadOnlySpan<byte> src, int position) =>
+        position <= src.Length - 4 ? BinaryPrimitives.ReadUInt32BigEndian(src.Slice(position, 4)) : Last32(src, position);
+
     /// <summary>The bits after the end are ones; streams rely on that.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static uint Behind(ref DiracArith c, ReadOnlySpan<byte> src, int position)
+    private static uint Last32(ReadOnlySpan<byte> src, int position)
     {
-        if (++c.Overread > 4) c.Error = true;
-        return position < src.Length ? (uint)src[position] << 8 | 0xFF : 0xFFFF;
+        uint v = 0;
+        for (int i = 0; i < 4; i++) v = v << 8 | (position + i < src.Length ? src[position + i] : 0xFFu);
+        return v;
     }
 
-    public int Bit(int context) => Bit(ref this, Data.AsSpan(0, End), context, ref Low, ref Range, ref Counter, ref Position);
+    public int Bit(int context) => Bit(ref this, Data.AsSpan(0, End), context, ref Low, ref Range, ref Position);
 
     /// <summary>dirac_get_arith_uint.</summary>
     public uint UInt(int follow, int data)
@@ -104,7 +129,7 @@ internal struct DiracArith
         {
             if (v >= 0x40000000)
             {
-                Error = true;
+                _overflow = true;
                 return uint.MaxValue;
             }
             v = v * 2 + (uint)Bit(data);

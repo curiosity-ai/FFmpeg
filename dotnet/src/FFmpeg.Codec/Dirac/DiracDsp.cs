@@ -79,25 +79,25 @@ internal static class DiracDsp
         [MethodImpl(MethodImplOptions.AggressiveInlining)] public void Write16(int x, int y, Vector128<byte> v) => v.CopyTo(_d.Slice(y * Line + x, 16));
     }
 
-    /// <summary>add_obmc: adds the prediction times the weights of its place in the block to the sum.</summary>
-    internal readonly ref struct Accumulate(Span<ushort> sum, int stride, ReadOnlySpan<byte> weights) : IOutput
+    /// <summary>add_obmc: adds the prediction times the weights of its place in the block to the sum. The weights are columns of 16.</summary>
+    internal readonly ref struct Accumulate(Span<ushort> sum, int stride, ReadOnlySpan<Vector256<ushort>> weights) : IOutput
     {
         private readonly Span<ushort> _sum = sum;
-        private readonly ReadOnlySpan<byte> _weights = weights;
+        private readonly ReadOnlySpan<Vector256<ushort>> _weights = weights;
         private readonly int _stride = stride;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Write8(int x, int y, Vector128<byte> v)
         {
             var d = _sum.Slice(y * _stride + x, 8);
-            (Vector128.Create<ushort>(d) + Vector128.WidenLower(v) * Widen8(_weights, y * Line + x)).CopyTo(d);
+            (Vector128.Create<ushort>(d) + Vector128.WidenLower(v) * _weights[y].GetLower()).CopyTo(d);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Write16(int x, int y, Vector128<byte> v)
         {
             var d = _sum.Slice(y * _stride + x, 16);
-            (Vector256.Create<ushort>(d) + Vector256.WidenLower(v.ToVector256()) * Widen16(_weights, y * Line + x)).CopyTo(d);
+            (Vector256.Create<ushort>(d) + Vector256.WidenLower(v.ToVector256()) * _weights[y + x / 16 * Line]).CopyTo(d);
         }
     }
 
@@ -123,8 +123,9 @@ internal static class DiracDsp
 
     /// <summary>The block as it is.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Copy<T>(T output, Area source, int stride, int w, int h) where T : struct, IOutput, allows ref struct
+    public static void Copy<T>(scoped in T target, Area source, int stride, int w, int h) where T : struct, IOutput, allows ref struct
     {
+        var output = target;
         var a = source.Lines(stride, w, h);
         if (w == 8) for (int y = 0, i = 0; y < h; y++, i += stride) output.Write8(0, y, Vector128.CreateScalar(Load8(a, i)).AsByte());
         else for (int x = 0; x < w; x += 16) for (int y = 0, i = x; y < h; y++, i += stride) output.Write16(x, y, Load16(a, i));
@@ -132,8 +133,9 @@ internal static class DiracDsp
 
     /// <summary>_l2: the mean of two.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Mean2<T>(T output, Area source0, Area source1, int stride, int w, int h) where T : struct, IOutput, allows ref struct
+    public static void Mean2<T>(scoped in T target, Area source0, Area source1, int stride, int w, int h) where T : struct, IOutput, allows ref struct
     {
+        var output = target;
         var a = source0.Lines(stride, w, h);
         var b = source1.Lines(stride, w, h);
         if (w == 8)
@@ -145,9 +147,10 @@ internal static class DiracDsp
     /// _bilinear: the mean of four planes with weights of 16 in all. Weights of 4 give the same as _l4: (4s + 8) >> 4 is (s + 2) >> 2.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Mean4<T>(T output, Area source0, Area source1, Area source2, Area source3, int w0, int w1, int w2, int w3, int stride, int w, int h)
+    public static void Mean4<T>(scoped in T target, Area source0, Area source1, Area source2, Area source3, int w0, int w1, int w2, int w3, int stride, int w, int h)
         where T : struct, IOutput, allows ref struct
     {
+        var output = target;
         var a = source0.Lines(stride, w, h);
         var b = source1.Lines(stride, w, h);
         var c = source2.Lines(stride, w, h);
@@ -203,15 +206,21 @@ internal static class DiracDsp
     }
 
     /// <summary>add_dc: adds a prediction with one value times the weights to the sum.</summary>
-    public static void AddDc(Span<ushort> sum, int stride, ReadOnlySpan<byte> weights, ushort dc, int w, int h)
+    public static void AddDc(Span<ushort> sum, int stride, ReadOnlySpan<Vector256<ushort>> weights, ushort dc, int w, int h)
     {
-        weights = weights[..((h - 1) * Line + w)];
-        for (int x = 0; x < w; x += 8)
-            for (int y = x, i = x; y < weights.Length; y += Line, i += stride)
+        if (w == 8)
+            for (int y = 0; y < h; y++)
             {
-                var d = sum.Slice(i, 8);
-                (Vector128.Create<ushort>(d) + Widen8(weights, y) * dc).CopyTo(d);
+                var d = sum.Slice(y * stride, 8);
+                (Vector128.Create<ushort>(d) + weights[y].GetLower() * dc).CopyTo(d);
             }
+        else
+            for (int x = 0; x < w; x += 16)
+                for (int y = 0; y < h; y++)
+                {
+                    var d = sum.Slice(y * stride + x, 16);
+                    (Vector256.Create<ushort>(d) + weights[y + x / 16 * Line] * dc).CopyTo(d);
+                }
     }
 
     // ---- output ----

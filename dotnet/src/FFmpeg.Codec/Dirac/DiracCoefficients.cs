@@ -203,12 +203,14 @@ internal sealed class DiracCoefficients
         ref var c = ref _arith;
         if (c.Error || right <= left) return top >= bottom || !c.Error;
         int size = typeof(E) == typeof(short) ? 2 : 4, orientation = b.Orientation;
-        var (low, range, counter, position) = (c.Low, c.Range, c.Counter, c.Position);
+        ulong low;
+        int range, position;
         var src = c.Data.AsSpan(0, c.End);
         var next = DiracArith.Next;
         int y = top;
         for (; y < bottom && !c.Error; y++)
         {
+            (low, range, position) = (c.Low, c.Range, c.Position);
             // Sample x of the line is at x + 1. The line above lies one stride before; the buffer has a margin.
             var row = plane.Coefficients.AsSpan(b.Offset + y * b.Stride - size, (right + 1) * size);
             var up = plane.Coefficients.AsSpan(b.Offset + (y - 1) * b.Stride - size, (right + 1) * size);
@@ -220,30 +222,30 @@ internal sealed class DiracCoefficients
                 int n = Get<E>(up, (x + 1) * size), context = (w | n | nw) == 0 ? DiracArith.Zpzn1 + 1 : DiracArith.Zpzn1;
                 if (!parent.IsEmpty && Get<E>(parent, (x >> 1) * size) != 0) context += 2;
                 uint v = 1;
-                while (DiracArith.Bit(ref c, src, context, ref low, ref range, ref counter, ref position) == 0)
+                while (DiracArith.Bit(ref c, src, context, ref low, ref range, ref position) == 0)
                 {
                     if (v >= 0x40000000)
                     {
-                        c.Error = true;
+                        c.SetOverflow();
                         v = 0;
                         break;
                     }
-                    v = v * 2 + (uint)DiracArith.Bit(ref c, src, DiracArith.CoeffData, ref low, ref range, ref counter, ref position);
+                    v = v * 2 + (uint)DiracArith.Bit(ref c, src, DiracArith.CoeffData, ref low, ref range, ref position);
                     context = next[context & 31];
                 }
                 if (--v != 0)
                 {
                     int predicted = orientation == DiracBand.HL ? n : orientation == DiracBand.LH ? w : 0;
                     v = (v * (uint)scale + (uint)offset) >> 2;
-                    int sign = DiracArith.Bit(ref c, src, DiracArith.SignZero + Math.Sign(predicted), ref low, ref range, ref counter, ref position);
+                    int sign = DiracArith.Bit(ref c, src, DiracArith.SignZero + Math.Sign(predicted), ref low, ref range, ref position);
                     v = (v ^ (uint)-sign) + (uint)sign;
                 }
                 w = typeof(E) == typeof(short) ? (short)v : (int)v;
                 nw = n;
                 Put<E>(row, (x + 1) * size, w);
             }
+            (c.Low, c.Range, c.Position) = (low, range, position);
         }
-        (c.Low, c.Range, c.Counter, c.Position) = (low, range, counter, Math.Min(position, c.End));
         // C does not see an error in the last line.
         return y == bottom;
     }
@@ -421,13 +423,12 @@ internal sealed class DiracCoefficients
                     var (left, right, top, bottom) = SliceArea(b, sx, sy);
                     int index = Math.Max(quant - _matrix[level * 4 + orientation], 0), n = (right - left) * SampleSize;
                     int scale = DiracTables.Scale[index], offset = DiracTables.IntraOffset[index] + 2;
-                    // The x86 version for int does groups of four. What it writes too much can remain to the right of the last slice.
-                    int all = SampleSize == 4 && right - left > 2 ? MathUtil.Align(n, 16) : n;
+                    // The x86 version for int writes groups of four and so loses coefficients of the next slice. This is what the C version does.
                     for (int y = top; y < bottom; y++, o += n)
                     {
-                        var row = plane.Coefficients.AsSpan(b.Offset + y * b.Stride + left * SampleSize, all);
+                        var row = plane.Coefficients.AsSpan(b.Offset + y * b.Stride + left * SampleSize, n);
                         if (SampleSize == 2) DequantizeRow<short>(_slice.AsSpan(o, n), row, scale, offset);
-                        else DequantizeRow<int>(_slice.AsSpan(o, all), row, scale, offset);
+                        else DequantizeRow<int>(_slice.AsSpan(o, n), row, scale, offset);
                     }
                 }
             r.Skip(end - r.Position);

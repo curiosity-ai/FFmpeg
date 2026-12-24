@@ -1,5 +1,6 @@
 // Port of the motion compensation of libavcodec/diracdec.c and libavcodec/diracdsp.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Util;
 
@@ -40,7 +41,8 @@ internal sealed class DiracMotion
 
     private const int Block = DiracPlane.MaxBlock;
     /// <summary>The weights of the blocks at the left border, in the middle and at the right border.</summary>
-    private readonly byte[][] _weights = [new byte[Block * Block], new byte[Block * Block], new byte[Block * Block]];
+    /// <summary>For the first, the middle and the last block of a row: two columns of 16 samples.</summary>
+    private readonly Vector256<ushort>[][] _weights = [new Vector256<ushort>[2 * Block], new Vector256<ushort>[2 * Block], new Vector256<ushort>[2 * Block]];
     private readonly byte[] _prediction = new byte[2 * Block * Block], _edges = new byte[4 * Block * Block];
     /// <summary>The sum of the weighted predictions for the plane.</summary>
     private ushort[] _sum = [];
@@ -255,17 +257,17 @@ internal sealed class DiracMotion
     {
         bool top = row == 0, bottom = row == _blocksY - 1;
         if (!top && !bottom && row != 1) return;
-        Span<int> across = stackalloc int[Block];
+        Span<ushort> across = stackalloc ushort[Block];
         for (int k = 0; k < 3; k++)
         {
             var d = _weights[k].AsSpan();
             across.Clear();
             for (int x = 0; x < p.BlockWidth; x++)
-                across[x] = k == 0 && x < p.BlockWidth >> 1 || x >= p.BlockWidth >> (k == 2 ? 1 : 0) ? 8 : Slope(x, p.BlockWidth, p.OverlapX);
+                across[x] = k == 0 && x < p.BlockWidth >> 1 || x >= p.BlockWidth >> (k == 2 ? 1 : 0) ? (ushort)8 : (ushort)Slope(x, p.BlockWidth, p.OverlapX);
             for (int y = 0; y < p.BlockHeight; y++)
             {
-                int down = top && y < p.BlockHeight >> 1 || y >= p.BlockHeight >> (bottom ? 1 : 0) ? 8 : Slope(y, p.BlockHeight, p.OverlapY);
-                for (int x = 0; x < Block; x++) d[y * Block + x] = (byte)(down * across[x]);
+                ushort down = top && y < p.BlockHeight >> 1 || y >= p.BlockHeight >> (bottom ? 1 : 0) ? (ushort)8 : (ushort)Slope(y, p.BlockHeight, p.OverlapY);
+                (d[y], d[y + Block]) = (Vector256.Create<ushort>(across) * down, Vector256.Create<ushort>(across[16..]) * down);
             }
         }
     }
@@ -295,7 +297,7 @@ internal sealed class DiracMotion
             var blocks = _blocks.AsSpan(row * _blocksX, _blocksX);
             for (int i = 0, x = -p.OverlapX; i < blocks.Length; i++, x += p.StepX)
             {
-                ReadOnlySpan<byte> weights = _weights[i == 0 ? 0 : i < blocks.Length - 1 ? 1 : 2];
+                ReadOnlySpan<Vector256<ushort>> weights = _weights[i == 0 ? 0 : i < blocks.Length - 1 ? 1 : 2];
                 ref var block = ref blocks[i];
                 var area = rowSum[(i * p.StepX)..];
                 if ((block.Mode & 3) == 0)
@@ -303,7 +305,7 @@ internal sealed class DiracMotion
                     DiracDsp.AddDc(area, stride, weights, (ushort)(block.Values[plane] + 128), width, p.BlockHeight);
                     continue;
                 }
-                PredictBlock(in source, ref block, x, y, width, first, second, new(area, stride, weights));
+                PredictBlock(in source, ref block, x, y, width, first, second, new DiracDsp.Accumulate(area, stride, weights));
             }
             wavelet.Advance(start + rows);
             DiracDsp.AddResidual(dst.AsSpan(target.Offset + start * stride), stride, rowSum[((start - y) * stride + p.OverlapX)..],
@@ -324,14 +326,19 @@ internal sealed class DiracMotion
     private bool HasWeights => _weightShift > 1 || _weight1 != 1 || _weight2 != 1;
 
     /// <summary>block_mc without the DC case.</summary>
-    private void PredictBlock(in Source s, ref DiracBlock block, int x, int y, int width, DiracPicture? first, DiracPicture? second, DiracDsp.Accumulate output)
+    private void PredictBlock(in Source s, ref DiracBlock block, int x, int y, int width, DiracPicture? first, DiracPicture? second, scoped in DiracDsp.Accumulate output)
     {
         int mode = block.Mode & 3, h = s.Plane.BlockHeight;
         var picture = mode == 2 ? second! : first!;
         var (vectorX, vectorY) = mode == 2 ? (block.Values[2], block.Values[3]) : (block.Values[0], block.Values[1]);
         if (!HasWeights && mode != 3)
         {
-            Interpolate(in s, picture, vectorX, vectorY, x, y, width, output);
+            Interpolate(in s, picture, vectorX, vectorY, x, y, width, in output);
+            return;
+        }
+        if (!HasWeights && TryWhole(in s, first!, block.Values[0], block.Values[1], x, y, out var a) && TryWhole(in s, second!, block.Values[2], block.Values[3], x, y, out var b))
+        {
+            DiracDsp.Mean2(in output, a, b, s.Stride, width, h);
             return;
         }
         Interpolate(in s, picture, vectorX, vectorY, x, y, width, new DiracDsp.Store(_prediction));
@@ -347,14 +354,29 @@ internal sealed class DiracMotion
             Interpolate(in s, second!, block.Values[2], block.Values[3], x, y, width, new DiracDsp.Store(other));
             DiracDsp.Weight(_prediction, other, width, h, _weight1, _weight2, _weightShift);
         }
-        DiracDsp.Copy(output, new(_prediction, 0), Block, width, h);
+        DiracDsp.Copy(in output, new(_prediction, 0), Block, width, h);
+    }
+
+    /// <summary>A block that needs no interpolation and no border.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryWhole(in Source s, DiracPicture picture, int vectorX, int vectorY, int x, int y, out DiracDsp.Area area)
+    {
+        vectorX >>= s.ShiftX;
+        vectorY >>= s.ShiftY;
+        x += vectorX >> s.Precision;
+        y += vectorY >> s.Precision;
+        area = default;
+        if (((vectorX | vectorY) & (1 << s.Precision) - 1) != 0 || x < 0 || y < 0 || x + s.Plane.BlockWidth > s.EndX || y + s.Plane.BlockHeight > s.EndY) return false;
+        var (data, origin) = picture.Planes[s.Index][0];
+        area = new(data, origin + y * s.Stride + x);
+        return true;
     }
 
     /// <summary>
     /// mc_subpel and put/avg_dirac_pixels. The planes are F H / V C: the picture and its versions moved by half a sample to the right,
     /// down, and both. Quarter positions are the mean of two or four of them, eighths a weighted mean of four.
     /// </summary>
-    private void Interpolate<T>(in Source s, DiracPicture picture, int vectorX, int vectorY, int x, int y, int width, T output)
+    private void Interpolate<T>(in Source s, DiracPicture picture, int vectorX, int vectorY, int x, int y, int width, scoped in T output)
         where T : struct, DiracDsp.IOutput, allows ref struct
     {
         vectorX >>= s.ShiftX;
@@ -374,7 +396,7 @@ internal sealed class DiracMotion
 
         if (((mx | my) & 3) == 0)
         {
-            DiracDsp.Copy(output, Locate(in s, planes[(my >> 2) * 2 + (mx >> 2)], offset, x, y, 0, inside), step, width, h);
+            DiracDsp.Copy(in output, Locate(in s, planes[(my >> 2) * 2 + (mx >> 2)], offset, x, y, 0, inside), step, width, h);
             return;
         }
         int o0 = offset + right + down * stride, o1 = offset + down * stride, o2 = offset + right, o3 = offset;
@@ -383,12 +405,12 @@ internal sealed class DiracMotion
             var (i, oi, j, oj) = (mx & 3) == 0
                 ? mx == 0 ? (0, o0, 2, o2) : (3, o3, 1, o1)
                 : my == 0 ? (0, o0, 1, o1) : (2, o2, 3, o3);
-            DiracDsp.Mean2(output, Locate(in s, planes[i], oi, x, y, 0, inside), Locate(in s, planes[j], oj, x, y, 1, inside), step, width, h);
+            DiracDsp.Mean2(in output, Locate(in s, planes[i], oi, x, y, 0, inside), Locate(in s, planes[j], oj, x, y, 1, inside), step, width, h);
             return;
         }
         // Weights of the planes: the distance to the opposite one, on a square of 4 x 4 eighths. A half counts as 0 here, as in C.
         int wx = mx > 4 ? 8 - mx : mx & 3, wy = my > 4 ? 8 - my : my & 3;
-        DiracDsp.Mean4(output, Locate(in s, planes[0], o0, x, y, 0, inside), Locate(in s, planes[1], o1, x, y, 1, inside),
+        DiracDsp.Mean4(in output, Locate(in s, planes[0], o0, x, y, 0, inside), Locate(in s, planes[1], o1, x, y, 1, inside),
             Locate(in s, planes[2], o2, x, y, 2, inside), Locate(in s, planes[3], o3, x, y, 3, inside),
             (4 - wx) * (4 - wy), wx * (4 - wy), (4 - wx) * wy, wx * wy, step, width, h);
     }

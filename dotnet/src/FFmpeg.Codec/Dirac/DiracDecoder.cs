@@ -126,7 +126,8 @@ internal sealed class DiracDecoder(CodecParameters par, CodecOptions options) : 
     /// <summary>remove_frame.</summary>
     private static DiracPicture? Take(List<DiracPicture> list, uint number)
     {
-        int i = list.FindLastIndex(p => p.Number == number);
+        int i = list.Count - 1;
+        while (i >= 0 && list[i].Number != number) i--;
         if (i < 0) return null;
         var picture = list[i];
         list.RemoveAt(i);
