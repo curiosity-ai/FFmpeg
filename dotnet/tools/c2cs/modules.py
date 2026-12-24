@@ -115,7 +115,6 @@ MODULES = {
         'for (x = 1; x < (avctx->width >> 1); x++) {': 'x = (avctx->width >> 1) - 1;\n row(Y, U, V, buf, delta_table, x);\n if (x > 0) { buf += 2 * x; Y += 2 * x; U += x; V += x; }\n for (x = 1; 0; x++) {'}),
     'Dxtory': dict(src=['libavcodec/dxtory.c'], patch={'static int dxtory_decode_v1_420(': 'void row420(uint8_t *y1, uint8_t *y2, uint8_t *u, uint8_t *v, const uint8_t *src, int width);\nstatic int dxtory_decode_v1_420(',
         'for (w = 0; w < width; w += 2) {\n            AV_COPY16(Y1 + w, src);\n            AV_COPY16(Y2 + w, src + 2);\n            U[w >> 1] = src[4] + 0x80;\n            V[w >> 1] = src[5] + 0x80;\n            src += 6;\n        }': 'row420(Y1, Y2, U, V, src, width); src += width * 3;', 'int *nslices, int *off)': 'int *nslices, uint32_t *off)'}),
-    'Fic': dict(src=['libavcodec/fic.c']),
     'Screenpresso': dict(src=['libavcodec/screenpresso.c']),
     'SheerVideo': dict(src=['libavcodec/sheervideo.c']),
     'Lead': dict(src=['libavcodec/leaddec.c']),

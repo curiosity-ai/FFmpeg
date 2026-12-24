@@ -438,7 +438,7 @@ internal partial class Exr
     /// <returns>What is left of them</returns>
     private ReadOnlySpan<byte> InverseDct(ReadOnlySpan<byte> ac, float dc, scoped Span<float> block, Half2FloatTables tables)
     {
-        ReadOnlySpan<byte> zigzag = Zigzag;
+        ReadOnlySpan<byte> zigzag = MiscVideo.Canopus.Zigzag;
         block.Clear();
         block[0] = dc;
         bool any = false;
@@ -475,12 +475,6 @@ internal partial class Exr
         v4.CopyTo(block[32..]); v5.CopyTo(block[40..]); v6.CopyTo(block[48..]); v7.CopyTo(block[56..]);
         return ac;
     }
-
-    private static ReadOnlySpan<byte> Zigzag =>
-    [
-        0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
-        35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
-    ];
 
     /// <summary>Y, Cb and Cr to B, G and R</summary>
     private static void ToLinearRgb(Span<float> planes)
