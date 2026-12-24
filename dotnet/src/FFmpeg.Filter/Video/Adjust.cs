@@ -367,6 +367,7 @@ public sealed class LutFilter(int kind) : Filter
                     else FilterUtil.Lookup(f.Row(d.Comp[c].Plane, y, w), _lut[c]);
             }
         else Packed(f, d, wide);
+        VideoFilter.DropColorSideData(f);
         Send(0, f);
     }
 

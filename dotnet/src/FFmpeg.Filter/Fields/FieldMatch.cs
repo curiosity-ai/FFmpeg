@@ -345,6 +345,8 @@ public sealed class FieldMatchFilter : QueueFilter
         }
     }
 
+    private long _sent;
+
     private int Check(int m1, int m2, int field)
     {
         for (int i = 0; i < 2; i++)
@@ -420,6 +422,9 @@ public sealed class FieldMatchFilter : QueueFilter
             dst = _gen[match] ?? Weave(match, field, 0);
             _gen[match] = null;
         }
+        if (interlaced)
+            Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] Frame #{_sent} at {TimeString(src.Pts, Inputs[pad]!.TimeBase)} is still interlaced");
+        _sent++;
         if (interlaced) dst.Flags = field != 0 ? dst.Flags | FrameFlags.Interlaced | FrameFlags.TopFieldFirst : (dst.Flags | FrameFlags.Interlaced) & ~FrameFlags.TopFieldFirst;
         else dst.Flags &= ~FrameFlags.Interlaced;
         for (int i = 0; i < 5; i++)

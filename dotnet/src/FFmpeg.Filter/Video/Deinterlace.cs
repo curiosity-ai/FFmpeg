@@ -27,6 +27,7 @@ public abstract class DeinterlaceFilter : Filter
     protected int Mode;
     private int _parity, _multiplier;
     private bool _onlyInterlaced;
+    private CaptionFifo _captions = null!;
 
     protected override bool InternalTimeline => true;
 
@@ -46,6 +47,7 @@ public abstract class DeinterlaceFilter : Filter
         (o.TimeBase, _multiplier) = exact ? (half, 2) : (tb, 1);
         if (o.Width < 3 || o.Height < 3) throw FFmpegException.InvalidArgument($"{Name}: Video of less than 3 columns or lines is not supported");
         if ((Mode & 1) != 0) o.FrameRate = In.FrameRate.Num == 0 ? In.FrameRate : Rational.Reduce(In.FrameRate.Num * 2L, In.FrameRate.Den);
+        _captions = new(o.FrameRate);
     }
 
     /// <summary>Interpolates the lines of the other parity of plane <paramref name="p"/>.</summary>
@@ -64,6 +66,7 @@ public abstract class DeinterlaceFilter : Filter
 
     protected override void OnFrame(int pad, Frame f)
     {
+        _captions.Extract(f);
         if (Prev is not null) Graph.Recycle(Prev);
         (Prev, Cur, Next) = (Cur, Next, f);
         if (Cur is null)
@@ -80,6 +83,7 @@ public abstract class DeinterlaceFilter : Filter
             Prev = null;
             if (c.Pts != FFConst.NoPts) c.Pts *= _multiplier;
             c.Duration *= _multiplier;
+            _captions.Inject(c);
             Send(0, c);
             return;
         }
@@ -91,6 +95,7 @@ public abstract class DeinterlaceFilter : Filter
         if ((Mode & 1) == 0) o.Duration *= _multiplier;
         else if (_multiplier == 1) o.Duration >>= 1;
         Apply(o, tff ? 0 : 1, tff);
+        _captions.Inject(o);
         Send(0, o);
         if ((Mode & 1) == 0) return;
 
@@ -109,6 +114,7 @@ public abstract class DeinterlaceFilter : Filter
             }
         }
         else o.Pts = FFConst.NoPts;
+        _captions.Inject(o);
         Send(0, o);
     }
 

@@ -44,6 +44,7 @@ public sealed class HaldClutFilter : SyncFilter
             MakeWritable(f);
             _run.Mode = Options.I("interp");
             _run.Apply(f, In.Desc);
+            VideoFilter.DropColorSideData(f);
         }
         Send(0, f);
     }

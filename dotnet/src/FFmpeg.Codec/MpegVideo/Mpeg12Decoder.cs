@@ -81,7 +81,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         (_exportVectors, _exportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
         SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
         if (par.CodecId == CodecId.Ipu) InitIpu();
-        else if (options.SliceThreads && options.Threads > 1 && !Explode)
+        else if (options.SliceThreads && options.Threads > 1 && !Explode && !_exportVectors && !_exportQuantisers)
         {
             _sliceThreads = new(options.Threads);
             _sliceDecoders = new Mpeg12Decoder[options.Threads - 1];

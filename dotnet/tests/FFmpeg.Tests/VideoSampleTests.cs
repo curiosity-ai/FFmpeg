@@ -31,17 +31,21 @@ public class VideoSampleTests
         -export_side_data venc_params | mpeg2/t.mpg | -vf qp=2*qp+1,codecview=qp=1,spp=1 -frames:v 4
         -export_side_data venc_params | h264-conformance/CABAST3_Sony_E.jsv | -vf spp=2 -frames:v 6
         -export_side_data venc_params | h264-conformance/CABAST3_Sony_E.jsv | -vf pp7,qp=qp+x,codecview=qp=1 -frames:v 6
-        -export_side_data venc_params | h264-conformance/CAFI1_SVA_C.264 | -vf fspp=4:-2 -frames:v 4
+        -export_side_data venc_params | h264-conformance/CAFI1_SVA_C.264 | -vf fspp=4:0 -frames:v 4
         """);
 
     /// <summary>The encoder writes the captions of the side data into the stream.</summary>
     [Fact]
     public void Captions() => Compare("""
-        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,ccrepack -c:v mpeg2video -qscale 5 -frames:v 100
-        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=24000/1001,ccrepack -c:v mpeg2video -qscale 5 -frames:v 100
-        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=60,ccrepack -c:v mpeg2video -qscale 5 -frames:v 100
-        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=25,ccrepack -c:v mpeg2video -qscale 5 -frames:v 100
-        | sub/scte20.ts | -vf scale=64:48,ccrepack -c:v mpeg2video -qscale 5 -frames:v 60
+        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=30000/1001,ccrepack -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 100
+        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=24000/1001,ccrepack -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 100
+        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=60,ccrepack -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 100
+        | sub/Closedcaption_rollup.m2v | -vf scale=64:48,fps=25,ccrepack -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 100
+        | sub/Closedcaption_rollup.m2v | -vf fps=30000/1001,yadif,scale=64:48 -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 60
+        | sub/Closedcaption_rollup.m2v | -vf fps=30000/1001,bwdif=mode=send_field,scale=64:48 -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 100
+        | sub/Closedcaption_rollup.m2v | -vf fps=30000/1001,yadif=deint=interlaced:mode=1,scale=64:48 -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 100
+        | sub/Closedcaption_rollup.m2v | -vf fps=60000/1001,tinterlace=interleave_top,scale=64:48 -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 60
+        | sub/scte20.ts | -vf scale=64:48,fps=30000/1001,ccrepack -enc_time_base filter -c:v mpeg2video -threads 1 -qscale 5 -frames:v 60
         """);
 
     private static void Text(string content, params string[] graphs)
@@ -69,7 +73,7 @@ public class VideoSampleTests
     [Fact]
     public void FieldHints()
     {
-        Text("0,0 =\n# comment\n0,1 +\n1,2 -\n; other\n3,3\n4,5 = t\n5,4 = b\n6,6 - t\n7,6 +\n8,8\n8,9\n10,10\n11,10\n", "fieldhint=@", "odd fieldhint=hint=@:mode=absolute", "format=yuv420p10le,fieldhint=@");
+        Text("0,0 =\n# comment\n0,1 +\n1,2 -\n; other\n3,3\n4,5 = t\n5,4 = b\n6,6 - t\n7,6 +\n8,8\n8,9\n10,10\n11,10\n", "fieldhint=@", "format=yuv422p,fieldhint=hint=@:mode=absolute", "format=yuv420p10le,fieldhint=@");
         Text("0,0 =\n1,0 +\n-1,1 -\n0,0\n", "fieldhint=@:mode=pattern", "odd fieldhint=@:mode=pattern");
         Text("0,0\n1,0 +\n-1,0\n", "! fieldhint=@:mode=relative");
         Text("0,0\nx\n", "! fieldhint=@");
@@ -81,7 +85,7 @@ public class VideoSampleTests
     {
         string cube = "TITLE \"small\"\n# comment\nLUT_1D_SIZE 5\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1.0 1.0 0.8\n\n0 0.1 0\n0.3 0.2 0.15\n0.45 0.55 0.5\n0.8 0.7 0.9\n1 0.9 1\n";
         string[] interpolations = ["nearest", "linear", "cosine", "cubic", "spline"];
-        Named(".cube", cube, [.. interpolations.Select(static i => $"format=gbrp,lut1d=@:interp={i}"), "format=rgb24,lut1d=@", "format=gbrp10le,lut1d=@:cubic", "format=rgba64le,lut1d=@", "format=gbrpf32le,lut1d=@,format=gbrp16le"]);
+        Named(".cube", cube, [.. interpolations.Select(static i => $"format=gbrp,lut1d=@:interp={i}"), "format=rgb24,lut1d=@", "format=gbrp10le,lut1d=@:cubic", "format=rgba64le,lut1d=@", "flt lut1d=@", "flt lut1d=@:spline"]);
         Named(".csp", "CSPLUTV100\n1D\n\nBEGIN METADATA\nsomething\nEND METADATA\n\n2\n0 1\n0 1\n2\n0.1 1.2\n0 1\n2\n0 1\n0 0.9\n\n5\n0 0.1 0\n0.3 0.2 0.15\n0.45 0.55 0.5\n0.8 0.7 0.9\n1 0.9 1\n",
             "format=gbrp,lut1d=@", "format=rgb24,lut1d=@:nearest", "format=gbrp12le,lut1d=@:spline");
         Named(".cube", "LUT_1D_SIZE 1\n0 0 0\n", "! lut1d=@");
@@ -92,17 +96,20 @@ public class VideoSampleTests
 
     [Fact]
     public void CellularAutomatonFile() =>
-        Text("  xx  x x xxx   x\n", "p cellauto=f=@:d=1:r=10", "p cellauto=f=@:s=40x30:rule=110:d=1:r=10", "p cellauto=f=@:s=17x20:rule=30:full=0:scroll=0:d=2:r=10", "p cellauto=f=@:s=33x20:stitch=0:d=1:r=10", "! p cellauto=f=@:s=8x20:d=1:r=10");
+        Text("  xx  x x xxx   x\n", "p cellauto=f=@:r=10,trim=duration=1.5", "p cellauto=f=@:s=40x30:rule=110:r=10,trim=duration=1.5", "p cellauto=f=@:s=17x20:rule=30:start_full=0:scroll=0:r=10,trim=duration=3", "p cellauto=f=@:s=33x20:stitch=0:r=10,trim=duration=1.5", "! p cellauto=f=@:s=8x20:r=10,trim=duration=1.5");
 
     /// <summary>showinfo prints the contents of the side data.</summary>
     [Fact]
-    public void Logs() => FilterTests.Run("""
+    public void Logs()
+    {
+        // one after the other: there is one log for all
+        foreach (var l in """
         telecine,fieldmatch
         telecine,fieldmatch=combmatch=full
         tinterlace=interleave_top,fieldmatch=combmatch=full:combpel=5:cthresh=2
         find_rect={object}
         find_rect={object}:threshold=0.2:mipmaps=1
-        split[a][b];[a][b]framepack,showinfo
+        split[a][b];[a][b]framepack=sbs,showinfo
         split[a][b];[a][b]framepack=tab,showinfo
         split[a][b];[a][b]framepack=frameseq,showinfo
         split[a][b];[a][b]framepack=lines,showinfo
@@ -110,11 +117,31 @@ public class VideoSampleTests
         addroi=10:20:iw/2:ih/4:1/5,showinfo
         addroi=0:0:16:16:-1/10,addroi=w=40:h=40:qoffset=0.25,showinfo
         addroi=0:0:16:16:-1/10,addroi=w=40:h=40:qoffset=0.25:clear=1,showinfo
-        """, static l => GraphCompare.SameLog(Video, l.Replace("{object}", VideoGraph.Picture("filter_object.pgm"))));
+        """.Split('\n')) GraphCompare.SameLog(Video, l.Replace("{object}", VideoGraph.Picture("filter_object.pgm")));
+        foreach (var l in """
+            sub/Closedcaption_rollup.m2v | trim=end_frame=8,showinfo
+            sub/Closedcaption_rollup.m2v | trim=end_frame=8,scale=64:48,showinfo
+            sub/Closedcaption_rollup.m2v | trim=end_frame=8,lutyuv=y=negval,scale=iw:ih:flags=neighbor,showinfo
+            h264/sei-1.h264 | trim=end_frame=4,showinfo
+            h264/sei-1.h264 | trim=end_frame=4,showinfo=udu_sei_as_ascii=1
+            """.Split('\n'))
+        {
+            var p = l.Split('|');
+            GraphCompare.SameLog(Reference.Fate(p[0].Trim()), p[1].Trim());
+        }
+    }
 
+    /// <summary>The scaler of the port has no XYZ formats, so the reference writes the input.</summary>
     [Fact]
-    public void CieXyz() => FilterTests.Run("""
-        format=xyz12le,ciescope=s=256
-        ciescope=s=256,format=rgb48le
-        """, VideoGraph.Check);
+    public void CieXyz()
+    {
+        string file = Path.GetTempFileName();
+        try
+        {
+            Reference.FFmpeg("-i", Video, "-frames:v", "3", "-pix_fmt", "xyz12le", "-f", "rawvideo", "-y", file);
+            foreach (string o in (string[])["ciescope=s=256", "ciescope=s=300:gamuts=pal+ntsc:cie=luv", "ciescope=s=256:i=0.1:fill=0"])
+                Reference.AssertSame(file, "-enc_time_base filter -vf " + o + " -f framecrc", "-f rawvideo -pixel_format xyz12le -video_size 160x120");
+        }
+        finally { File.Delete(file); }
+    }
 }

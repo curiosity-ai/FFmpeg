@@ -52,7 +52,10 @@ public abstract class VideoFilter : Filter
     }
 
     /// <summary>av_frame_side_data_remove_by_props(AV_SIDE_DATA_PROP_COLOR_DEPENDENT).</summary>
-    protected static void DropColorSideData(Frame f) => f.SideData?.RemoveAll(static s => s.Type is 17 or 25 or 32 or 23 or 24 or 11 or 14 or 15 or 36 or 38);
+    internal static void DropColorSideData(Frame f) => f.SideData?.RemoveAll(static s => s.Type is 17 or 25 or 32 or 23 or 24 or 11 or 14 or 15 or 36 or 38);
+
+    /// <summary>av_frame_side_data_remove_by_props(AV_SIDE_DATA_PROP_SIZE_DEPENDENT).</summary>
+    internal static void DropSizeSideData(Frame f) => f.SideData?.RemoveAll(static s => s.Type is 0 or 8 or 13 or 18 or 22 or 27 or 28);
 
     /// <summary>C's conversion of a double to int on x86 (int.MinValue outside the range).</summary>
     protected static int ToInt32(double v) => v is > -2147483649.0 and < 2147483648.0 ? (int)v : int.MinValue;

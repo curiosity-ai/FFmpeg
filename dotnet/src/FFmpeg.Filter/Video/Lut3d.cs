@@ -30,6 +30,7 @@ public sealed class Lut3dFilter : Filter
     protected override void OnFrame(int pad, Frame f)
     {
         _run.Apply(f, In.Desc);
+        VideoFilter.DropColorSideData(f);
         Send(0, f);
     }
 
