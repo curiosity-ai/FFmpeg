@@ -21,9 +21,9 @@ internal sealed partial class HevcDsp<T>
         else Simd.Store16(a, i, Vector128.Min(Vector128.Max(v, Vector128<short>.Zero), Vector128.Create((short)MaxValue)).AsByte());
     }
 
-    /// <summary>One vector with a value for each group of four lines.</summary>
+    /// <summary>One vector with a value for each group of four lines. The JIT would build a Vector64 from single elements in memory.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Two(int a, int b) => Vector128.Create(Vector64.Create((short)a), Vector64.Create((short)b));
+    private static Vector128<short> Two(int a, int b) => Vector128.Create((ushort)a * 0x0001000100010001UL, (ushort)b * 0x0001000100010001UL).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Clamp(Vector128<short> v, Vector128<short> limit) => Vector128.Min(Vector128.Max(v, -limit), limit);
