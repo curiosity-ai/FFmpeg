@@ -144,6 +144,7 @@ internal abstract partial class CLib
     public static int decode210(GetBitContext g) => get_bits1(g) != 0 ? 0 : 2 - (int)get_bits1(g);
     public static int get_unary(GetBitContext g, int stop, int len)
     {
+        if (len <= 0) return 0;
         ulong c = Cache(g);
         int i = System.Numerics.BitOperations.LeadingZeroCount(stop != 0 ? c : ~c);
         if (i < 57) { i = Math.Min(i, len); Advance(g, i < len ? i + 1 : i); return i; }

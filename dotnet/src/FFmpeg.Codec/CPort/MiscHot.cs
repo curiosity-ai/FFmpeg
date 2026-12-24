@@ -1,4 +1,4 @@
-// Port of libavcodec/alsdec.c, bonk.c, mlz.c, qoadec.c, dolby_e.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
+// Port of libavcodec/bonk.c, mlz.c, qoadec.c, dolby_e.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c: their inner loops (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -24,49 +24,6 @@ internal static class Ints
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector256<long> Dot(Vector256<int> a, Vector256<int> b) =>
         Avx2.Multiply(a, b) + Avx2.Multiply((a.AsInt64() >>> 32).AsInt32(), (b.AsInt64() >>> 32).AsInt32());
-}
-
-internal partial class Als
-{
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static SoftFloat_IEEE754 av_normalize_sf_ieee754(SoftFloat_IEEE754 sf)
-    {
-        int n = Math.Max(40 - BitOperations.LeadingZeroCount(sf.mant), 0);
-        sf.exp += n;
-        sf.mant = sf.mant >> n & 0x7fffff;
-        return sf;
-    }
-
-    /// <summary>Codes are stored least significant bit first.</summary>
-    private static int input_code(GetBitContext gb, int len)
-    {
-        uint v = get_bits(gb, len), r = 0;
-        for (int i = 0; i < len; i++, v >>= 1) r = r << 1 | v & 1;
-        return (int)r;
-    }
-
-    /// <summary>Linear prediction of p up to end; coef points behind the reversed coefficients.</summary>
-    private static void c2cs_als_lpc(PS32 p, PS32 end, PS32 coef, int order)
-    {
-        int n = (end.O - p.O) / 4;
-        if (n <= 0) return;
-        Span<byte> s = p.Ints32(-order, order + n), c = coef.Ints32(-order, order);
-        // The newest samples are read one by one: a vector would have to wait for their stores
-        int vec = Avx2.IsSupported ? Math.Max(order - 4, 0) & ~7 : 0;
-        for (int i = 0; i < n; i++)
-        {
-            var w = s.Slice(4 * i, 4 * order + 4);
-            long y = 1 << 19;
-            if (vec > 0)
-            {
-                var sum = Vector256<long>.Zero;
-                for (int j = 0; j < vec; j += 8) sum += Ints.Dot(c.V256(j), w.V256(j));
-                y += Vector256.Sum(sum);
-            }
-            for (int j = vec; j < order; j++) y += (long)c.I(j) * w.I(j);
-            w.Set(order, w.I(order) - (int)(y >> 20));
-        }
-    }
 }
 
 internal partial class Bonk

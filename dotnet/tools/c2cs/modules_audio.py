@@ -255,7 +255,50 @@ patch('Als', {"""    for (; raw_samples < raw_samples_end; raw_samples++) {
 
         *raw_samples -= y >> 20;
     }
-""": '    c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);\n', 'static int decode_var_block_data(': 'void c2cs_als_lpc(int32_t *p, int32_t *end, int32_t *c, int order);\nstatic int decode_var_block_data('})
+""": '    c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);\n', 'static int decode_var_block_data(': 'void c2cs_als_lpc(int32_t *p, int32_t *end, int32_t *c, int order);\nstatic int decode_var_block_data(',
+    'static int read_var_block_data(': 'void c2cs_als_residuals(GetBitContext *gb, int32_t *dst, unsigned int n, unsigned int k);\nstatic int read_var_block_data(',
+    """        for (sb = 0; sb < sub_blocks; sb++, start = 0)
+            for (; start < sb_length; start++)
+                *current_res++ = decode_rice(gb, s[sb]);
+""": """        for (sb = 0; sb < sub_blocks; sb++, start = 0) {
+            if (start < sb_length) {
+                c2cs_als_residuals(gb, current_res, sb_length - start, s[sb]);
+                current_res += sb_length - start;
+            }
+        }
+""",
+    'static int read_diff_float_data(': 'void c2cs_als_floats(int32_t *samples, int32_t *mantissas, int n, SoftFloat_IEEE754 acf, unsigned int highest_byte, unsigned int partA_flag, int shift);\nstatic int read_diff_float_data(',
+    """        for (i = 0; i < frame_length; ++i) {
+            SoftFloat_IEEE754 pcm_sf = av_int2sf_ieee754(ctx->raw_samples[c][i], 0);
+            pcm_sf = av_div_sf_ieee754(pcm_sf, scale);
+
+            if (ctx->raw_samples[c][i] != 0) {
+                if (!av_cmp_sf_ieee754(acf[c], FLOAT_1)) {
+                    pcm_sf = multiply(acf[c], pcm_sf);
+                }
+
+                sign = pcm_sf.sign;
+                e = pcm_sf.exp;
+                mantissa = pcm_sf.mant | 0x800000;
+                if (highest_byte)
+                    mantissa += raw_mantissa[c][i];
+
+                while(mantissa >= 0x1000000) {
+                    e++;
+                    mantissa >>= 1;
+                }
+
+                if (mantissa) e += (shift_value[c] - 127);
+                mantissa &= 0x007fffffUL;
+
+                tmp_32 = (sign << 31) | ((e + EXP_BIAS) << 23) | (mantissa);
+                ctx->raw_samples[c][i] = tmp_32;
+            } else if (partA_flag) {
+                ctx->raw_samples[c][i] = raw_mantissa[c][i];
+            }
+        }
+""": """        c2cs_als_floats(ctx->raw_samples[c], raw_mantissa[c], frame_length, acf[c], highest_byte, partA_flag, shift_value[c]);
+"""})
 patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb_channels) {
                 int predicted = qoa_lms_predict(lms);
                 int quantized = (slice >> 57) & 0x7;
@@ -269,7 +312,7 @@ patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb
             }
 """: '            c2cs_qoa_slice(lms, samples, slice_start, slice_end, nb_channels, slice, scalefactor);\n',
     'static int qoa_decode_frame(': 'void c2cs_qoa_slice(QOAChannel *lms, int16_t *samples, int start, int end, int step, uint64_t slice, int scalefactor);\nstatic int qoa_decode_frame('})
-MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code']
+MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code', 'ff_bgmc_decode']
 MODULES['AacFixed'].setdefault('skip', []).extend(['sbr_sum64x5_c', 'sbr_qmf_deint_bfly_c', 'sbr_hf_gen_c', 'autocorrelate'])
 MODULES['Sbc']['skip'] = ['sbc_analyze_simd', 'sbc_calc_scalefactors']
 patch('S302mEnc', {'    if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples': '    if (1) {\n        s->framing_index = c2cs_s302m_pack(o, frame->data[0], frame->nb_samples, nb_channels, avctx->bits_per_raw_sample, s->framing_index);\n    } else if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples',
