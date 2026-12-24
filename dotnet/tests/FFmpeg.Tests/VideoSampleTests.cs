@@ -139,8 +139,15 @@ public class VideoSampleTests
         try
         {
             Reference.FFmpeg("-i", Video, "-frames:v", "3", "-pix_fmt", "xyz12le", "-f", "rawvideo", "-y", file);
-            foreach (string o in (string[])["ciescope=s=256", "ciescope=s=300:gamuts=pal+ntsc:cie=luv", "ciescope=s=256:i=0.1:fill=0"])
-                Reference.AssertSame(file, "-enc_time_base filter -vf " + o + " -f framecrc", "-f rawvideo -pixel_format xyz12le -video_size 160x120");
+            // C stores this double option in a float, so it uses the lower half of the number as gamma, which is garbage (infinite values) for most.
+            // These numbers (about 2.5, 2 and 1.5) are the same there.
+            foreach (var (high, low, o) in ((int, float, string)[])[(0x40040000, 2.5f, ""), (0x40000000, 2f, ":gamuts=ntsc+rec709:cie=luv"), (0x3ff80000, 1.5f, ":i=0.1:fill=0:cie=ucs")])
+            {
+                double gamma = low;
+                for (int i = 0; i < 3; i++) gamma = BitConverter.Int64BitsToDouble((long)high << 32 | BitConverter.SingleToUInt32Bits((float)gamma));
+                Assert.Equal((uint)BitConverter.DoubleToInt64Bits(gamma), BitConverter.SingleToUInt32Bits((float)gamma));
+                Reference.AssertSame(file, FormattableString.Invariant($"-enc_time_base filter -vf ciescope=s=256:gamma={gamma:R}{o} -f framecrc"), "-f rawvideo -pixel_format xyz12le -video_size 160x120");
+            }
         }
         finally { File.Delete(file); }
     }
