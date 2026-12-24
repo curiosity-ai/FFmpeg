@@ -1159,13 +1159,7 @@ internal partial class Ac3EncFixed
                 {
                     start = ff_ac3_rematrix_band_tab[bnd];
                     end = imin(nb_coefs, ff_ac3_rematrix_band_tab[bnd + 1]);
-                    for (i = start; i < end; i++)
-                    {
-                        int lt = block.fixed_coef[1][i];
-                        int rt = block.fixed_coef[2][i];
-                        block.fixed_coef[1][i] = lt + rt >> 1;
-                        block.fixed_coef[2][i] = lt - rt >> 1;
-                    }
+                    c2cs_rematrix(block.fixed_coef[1], block.fixed_coef[2], start, end);
                 }
             }
         }
@@ -1747,97 +1741,6 @@ internal partial class Ac3EncFixed
         public void Clear() { qmant1_ptr = default; qmant2_ptr = default; qmant4_ptr = default; mant1_cnt = 0; mant2_cnt = 0; mant4_cnt = 0; }
     }
 
-    public void quantize_mantissas_blk_ch(AC3Mant s, PS32 fixed_coef, PU8 exp, PU8 bap, PS16 qmant, int start_freq, int end_freq)
-    {
-        int i = 0;
-        for (i = start_freq; i < end_freq; i++)
-        {
-            int c = fixed_coef[i];
-            int e = exp[i];
-            int v = bap[i];
-            switch (v)
-            {
-                case 0:
-                    break;
-                case 1:
-                    v = sym_quant(c, e, 3);
-                    switch (s.mant1_cnt)
-                    {
-                        case 0:
-                            s.qmant1_ptr = qmant + i;
-                            v = 9 * v;
-                            s.mant1_cnt = 1;
-                            break;
-                        case 1:
-                            s.qmant1_ptr.V += (short)(3 * v);
-                            s.mant1_cnt = 2;
-                            v = 128;
-                            break;
-                        default:
-                            s.qmant1_ptr.V += (short)v;
-                            s.mant1_cnt = 0;
-                            v = 128;
-                            break;
-                    }
-                    break;
-                case 2:
-                    v = sym_quant(c, e, 5);
-                    switch (s.mant2_cnt)
-                    {
-                        case 0:
-                            s.qmant2_ptr = qmant + i;
-                            v = 25 * v;
-                            s.mant2_cnt = 1;
-                            break;
-                        case 1:
-                            s.qmant2_ptr.V += (short)(5 * v);
-                            s.mant2_cnt = 2;
-                            v = 128;
-                            break;
-                        default:
-                            s.qmant2_ptr.V += (short)v;
-                            s.mant2_cnt = 0;
-                            v = 128;
-                            break;
-                    }
-                    break;
-                case 3:
-                    v = sym_quant(c, e, 7);
-                    break;
-                case 4:
-                    v = sym_quant(c, e, 11);
-                    switch (s.mant4_cnt)
-                    {
-                        case 0:
-                            s.qmant4_ptr = qmant + i;
-                            v = 11 * v;
-                            s.mant4_cnt = 1;
-                            break;
-                        default:
-                            s.qmant4_ptr.V += (short)v;
-                            s.mant4_cnt = 0;
-                            v = 128;
-                            break;
-                    }
-                    break;
-                case 5:
-                    v = sym_quant(c, e, 15);
-                    break;
-                case 14:
-                    v = asym_quant(c, e, 14);
-                    break;
-                case 15:
-                    v = asym_quant(c, e, 16);
-                    break;
-                default:
-                    v = asym_quant(c, e, v - 1);
-                    break;
-            }
-            qmant[i] = (short)v;
-        }
-    }
-
-    /// <summary>Write one audio block to the output bitstream.</summary>
     public void output_audio_block(AC3EncodeContext s, PutBitContext pb, int blk)
     {
         int ch = 0;
@@ -2063,45 +1966,14 @@ internal partial class Ac3EncFixed
         got_cpl = (block.cpl_in_use == 0 ? 1 : 0);
         for (ch = 1; ch <= s.channels; ch++)
         {
-            int b = 0;
-            int q = 0;
             if (got_cpl == 0 && ch > 1 && block.channel_in_cpl[ch - 1] != 0)
             {
                 ch0 = ch - 1;
                 ch = 0;
                 got_cpl = 1;
             }
-            for (i = s.start_freq[ch]; i < block.end_freq[ch]; i++)
-            {
-                q = block.qmant[ch][i];
-                b = s.ref_bap[ch * 6 + blk][i];
-                switch (b)
-                {
-                    case 0:
-                        break;
-                    case 1:
-                        if (q != 128)
-                        {
-                            put_bits(pb, 5, (uint)q);
-                        }
-                        break;
-                    case 2:
-                        if (q != 128)
-                        {
-                            put_bits(pb, 7, (uint)q);
-                        }
-                        break;
-                    case 4:
-                        if (q != 128)
-                        {
-                            put_bits(pb, 7, (uint)q);
-                        }
-                        break;
-                    default:
-                        put_sbits(pb, ff_ac3_bap_bits[b], q);
-                        break;
-                }
-            }
+            i = s.start_freq[ch];
+            c2cs_put_mantissas(pb, (block.qmant[ch] + i).S16(), s.ref_bap[ch * 6 + blk] + i, block.end_freq[ch] - i);
             if (ch == 0)
             {
                 ch = ch0;
@@ -2288,26 +2160,7 @@ internal partial class Ac3EncFixed
         s.ref_bap_set = 1;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int sym_quant(int c, int e, int levels)
-    {
-        int v = (levels * c >> 24 - e) + levels >> 1;
-        return v;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int asym_quant(int c, int e, int qbits)
-    {
-        int m = 0;
-        c = (c * (1 << e) >> 24 - qbits) + 1 >> 1;
-        m = 1 << qbits - 1;
-        if (c >= m)
-        {
-            c = m - 1;
-        }
-        return c;
-    }
-
+    /// <summary>Count the number of mantissa bits in the frame based on the bap values.</summary>
     public int count_mantissa_bits(AC3EncodeContext s)
     {
         int ch = 0;
@@ -2368,5 +2221,25 @@ internal partial class Ac3EncFixed
                 mant_cnt[blk * 16 + i] += (ushort)counts[i];
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int sym_quant(int c, int e, int levels)
+    {
+        int v = (levels * c >> 24 - e) + levels >> 1;
+        return v;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int asym_quant(int c, int e, int qbits)
+    {
+        int m = 0;
+        c = (c * (1 << e) >> 24 - qbits) + 1 >> 1;
+        m = 1 << qbits - 1;
+        if (c >= m)
+        {
+            c = m - 1;
+        }
+        return c;
     }
 }

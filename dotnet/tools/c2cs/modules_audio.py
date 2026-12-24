@@ -493,3 +493,32 @@ static void acb_search(''', """        for (j = 0; j < SUBFRAME_LEN; j++) {
             acb_lag  = i;
         }
 """})
+
+MODULES['Ac3Base']['skip'] += ['ac3_update_bap_counts_c', 'ac3_sum_square_butterfly_int32_c']
+MODULES['Ac3EncFixed']['skip'].append('quantize_mantissas_blk_ch')
+MODULES['Ac3EncFixed']['patch'].update({"""        for (i = s->start_freq[ch]; i < block->end_freq[ch]; i++) {
+            q = block->qmant[ch][i];
+            b = s->ref_bap[ch][blk][i];
+            switch (b) {
+            case 0:                                          break;
+            case 1: if (q != 128) put_bits (pb,   5, q); break;
+            case 2: if (q != 128) put_bits (pb,   7, q); break;
+            case 4: if (q != 128) put_bits (pb,   7, q); break;
+            default:              put_sbits(pb, ff_ac3_bap_bits[b], q); break;
+            }
+        }
+""": """        i = s->start_freq[ch];
+        c2cs_put_mantissas(pb, block->qmant[ch] + i, s->ref_bap[ch][blk] + i, block->end_freq[ch] - i);
+""", '        int b, q;\n\n        if (!got_cpl': '        if (!got_cpl',
+    """                for (i = start; i < end; i++) {
+                    int32_t lt = block->fixed_coef[1][i];
+                    int32_t rt = block->fixed_coef[2][i];
+                    block->fixed_coef[1][i] = (lt + rt) >> 1;
+                    block->fixed_coef[2][i] = (lt - rt) >> 1;
+                }
+""": '                c2cs_rematrix(block->fixed_coef[1], block->fixed_coef[2], start, end);\n',
+    'static void output_audio_block(': 'void c2cs_put_mantissas(PutBitContext *pb, const int16_t *q, const uint8_t *bap, int n);\nstatic void output_audio_block(',
+    'static void ac3_apply_rematrixing(': 'void c2cs_rematrix(int32_t *left, int32_t *right, int start, int end);\nstatic void ac3_apply_rematrixing('})
+MODULES['Ac3EncFixed']['incpatch']['libavcodec/ac3enc_template.c'] = {"""            for (i = 0; i < num_cpl_coefs; i++)
+                cpl_coef[i] += ch_coef[i];
+""": '            c2cs_add(cpl_coef, ch_coef, num_cpl_coefs);\n', 'static void apply_channel_coupling(': 'void c2cs_add(CoefType *dst, CoefType *src, int n);\nstatic void apply_channel_coupling('}

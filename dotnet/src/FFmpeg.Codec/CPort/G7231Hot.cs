@@ -12,7 +12,7 @@ internal static class Shorts
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Span<byte> Shorts16(this PS16 p, int n) => p.A.AsSpan(p.O, 2 * n);
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static int S(this Span<byte> s, int i) => BinaryPrimitives.ReadInt16LittleEndian(s.Slice(2 * i, 2));
+    public static int S(this ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadInt16LittleEndian(s.Slice(2 * i, 2));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void SetS(this Span<byte> s, int i, int v) => BinaryPrimitives.WriteInt16LittleEndian(s.Slice(2 * i, 2), (short)v);
     /// <summary>16 values.</summary>
