@@ -2,6 +2,7 @@
 // All operations are done in the order of the C code, so the results are bit-identical to C without assembly, which
 // for double is always. Lengths that are no power of two are in ExactMixed.cs.
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
@@ -119,6 +120,18 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
     private void Run(Span<T> re, Span<T> im)
     {
         int n = re.Length;
+        if (typeof(T) == typeof(float) && Sse41.IsSupported && n is 8 or 16)
+        {
+            float w = float.CreateTruncating(_cos[3][1]);
+            if (n == 8) EightVectors(re, im, w);
+            else
+            {
+                EightVectors(re[..8], im[..8], w);
+                TwoFours(re.Slice(8, 8), im.Slice(8, 8));
+                Sixteen(re, im, _cos[4]);
+            }
+            return;
+        }
         if (n <= 4)
         {
             if (n == 4) Four(re, im);
@@ -153,6 +166,60 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
         im[1] = t4 + t8;
         im[2] = t2 - t5;
         im[3] = t4 - t8;
+    }
+
+    // The vector versions negate operands by sign flips, so that even the signs of zeros are those of the scalar code.
+
+    /// <summary>Two transforms of four values, one after the other.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void TwoFours(Span<T> re, Span<T> im)
+    {
+        Vector256<float> r = Vector256.Create<T>(re[..8]).AsSingle(), i = Vector256.Create<T>(im[..8]).AsSingle();
+        Vector256<float> n1 = Vector256.Create(0f, -0f, 0f, 0f, 0f, -0f, 0f, 0f), n3 = Vector256.Create(0f, 0f, 0f, -0f, 0f, 0f, 0f, -0f);
+        Vector256<float> n23 = Vector256.Create(0f, 0f, -0f, -0f, 0f, 0f, -0f, -0f);
+        var sr = (Even(r) ^ n3) + (Odd(r) ^ n1);
+        var si = Even(i) + (Odd(i) ^ n1 ^ n3);
+        var hr = High(Mix(sr, si));
+        var hi = High(Mix(si, sr));
+        (Low(sr) + (hr ^ n23)).As<float, T>().CopyTo(re[..8]);
+        (Low(si) + (hi ^ n23)).As<float, T>().CopyTo(im[..8]);
+
+        static Vector256<float> Even(Vector256<float> v) => Vector256.Shuffle(v, Vector256.Create(0, 0, 2, 2, 4, 4, 6, 6));
+        static Vector256<float> Odd(Vector256<float> v) => Vector256.Shuffle(v, Vector256.Create(1, 1, 3, 3, 5, 5, 7, 7));
+        static Vector256<float> Low(Vector256<float> v) => Vector256.Shuffle(v, Vector256.Create(0, 1, 0, 1, 4, 5, 4, 5));
+        static Vector256<float> High(Vector256<float> v) => Vector256.Shuffle(v, Vector256.Create(2, 3, 2, 3, 6, 7, 6, 7));
+        static Vector256<float> Mix(Vector256<float> a, Vector256<float> b) => Vector256.ConditionalSelect(Vector256.Create(-1, 0, -1, 0, -1, 0, -1, 0).AsSingle(), a, b);
+    }
+
+    /// <summary>A transform of eight values: one of four, two of two, and their combination.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EightVectors(Span<T> re, Span<T> im, float w)
+    {
+        Vector256<float> r = Vector256.Create<T>(re[..8]).AsSingle(), i = Vector256.Create<T>(im[..8]).AsSingle();
+        Vector256<float> nr3 = Vector256.Create(0f, 0f, 0f, -0f, 0f, 0f, 0f, 0f), nr1 = Vector256.Create(0f, -0f, 0f, 0f, 0f, -0f, 0f, -0f);
+        Vector256<float> ni = Vector256.Create(0f, -0f, 0f, -0f, 0f, -0f, 0f, -0f);
+        var even = Vector256.Create(0, 0, 2, 2, 4, 4, 6, 6);
+        var odd = Vector256.Create(1, 1, 3, 3, 5, 5, 7, 7);
+        var sr = (Vector256.Shuffle(r, even) ^ nr3) + (Vector256.Shuffle(r, odd) ^ nr1);
+        var si = Vector256.Shuffle(i, even) + (Vector256.Shuffle(i, odd) ^ ni);
+        // the lower four
+        Vector128<float> a = sr.GetLower(), b = si.GetLower(), n23 = Vector128.Create(0f, 0f, -0f, -0f);
+        Vector128<float> first = Vector128.Create(-1, 0, -1, 0).AsSingle();
+        var hr = Vector128.ConditionalSelect(first, a, b);
+        var hi = Vector128.ConditionalSelect(first, b, a);
+        var lr = Sse.MoveLowToHigh(a, a) + (Sse.MoveHighToLow(hr, hr) ^ n23);
+        var li = Sse.MoveLowToHigh(b, b) + (Sse.MoveHighToLow(hi, hi) ^ n23);
+        // twiddles of the upper two pairs
+        (a, b) = (sr.GetUpper(), si.GetUpper());
+        Vector128<float> aw = a * Vector128.Create(w), bw = b * Vector128.Create(w);
+        var tr = Vector128.ConditionalSelect(first, a, aw + (bw ^ Vector128.Create(0f, 0f, 0f, -0f)));
+        var ti = Vector128.ConditionalSelect(first, b, bw + (aw ^ Vector128.Create(0f, -0f, 0f, 0f)));
+        var x = Concat(Sse.MoveHighToLow(tr, tr), ti) + (Sse.Shuffle(tr, ti, 0b11_10_01_00) ^ n23);
+        var y = Sse.Shuffle(ti, tr, 0b11_10_01_00) + (Concat(Sse.MoveHighToLow(ti, ti), tr) ^ n23);
+        Vector256.Create(lr + x, lr - x).As<float, T>().CopyTo(re[..8]);
+        Vector256.Create(li + y, li - y).As<float, T>().CopyTo(im[..8]);
+
+        static Vector128<float> Concat(Vector128<float> l, Vector128<float> h) => Sse.MoveLowToHigh(l, h);
     }
 
     private static void Small(Span<T> re, Span<T> im, ReadOnlySpan<T> cos, int q)
@@ -215,6 +282,7 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
         (i + t6).As<float, T>().CopyTo(im[..4]);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static Vector256<T> Reverse(Vector256<T> v) => typeof(T) == typeof(float)
         ? Vector256.Shuffle(v.AsSingle(), Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0)).As<float, T>()
         : Vector256.Shuffle(v.AsDouble(), Vector256.Create(3L, 2, 1, 0)).As<double, T>();
@@ -225,6 +293,11 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
         Span<T> ai = im[..q], bi = im.Slice(q, q), ci = im.Slice(2 * q, q), di = im.Slice(3 * q, q);
         cos = cos[..(q + 1)];
         int w = Vector256<T>.Count;
+        if (Vector512.IsHardwareAccelerated && q >= 2 * w)
+        {
+            CombineWide(ar, br, cr, dr, ai, bi, ci, di, cos);
+            return;
+        }
         for (int k = 0; k <= q - w; k += w)
         {
             Vector256<T> wr = Vector256.Create(cos.Slice(k, w)), wi = Reverse(Vector256.Create(cos.Slice(q - k - w + 1, w)));
@@ -247,6 +320,43 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
             (i + t3).CopyTo(bi.Slice(k, w));
             r = Vector256.Create<T>(br.Slice(k, w));
             i = Vector256.Create<T>(ai.Slice(k, w));
+            (r - t4).CopyTo(dr.Slice(k, w));
+            (r + t4).CopyTo(br.Slice(k, w));
+            (i - t6).CopyTo(ci.Slice(k, w));
+            (i + t6).CopyTo(ai.Slice(k, w));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<T> ReverseWide(Vector512<T> v) => typeof(T) == typeof(float)
+        ? Vector512.Shuffle(v.AsSingle(), Vector512.Create(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)).As<float, T>()
+        : Vector512.Shuffle(v.AsDouble(), Vector512.Create(7L, 6, 5, 4, 3, 2, 1, 0)).As<double, T>();
+
+    private static void CombineWide(Span<T> ar, Span<T> br, Span<T> cr, Span<T> dr, Span<T> ai, Span<T> bi, Span<T> ci, Span<T> di, ReadOnlySpan<T> cos)
+    {
+        int w = Vector512<T>.Count, q = ar.Length;
+        for (int k = 0; k <= q - w; k += w)
+        {
+            Vector512<T> wr = Vector512.Create(cos.Slice(k, w)), wi = ReverseWide(Vector512.Create(cos.Slice(q - k - w + 1, w)));
+            Vector512<T> r = Vector512.Create<T>(cr.Slice(k, w)), i = Vector512.Create<T>(ci.Slice(k, w));
+            var t1 = r * wr + i * wi;
+            var t2 = i * wr - r * wi;
+            r = Vector512.Create<T>(dr.Slice(k, w));
+            i = Vector512.Create<T>(di.Slice(k, w));
+            var t5 = r * wr - i * wi;
+            var t6 = r * wi + i * wr;
+            var t3 = t5 - t1;
+            var t4 = t2 - t6;
+            t5 += t1;
+            t6 = t2 + t6;
+            r = Vector512.Create<T>(ar.Slice(k, w));
+            i = Vector512.Create<T>(bi.Slice(k, w));
+            (r - t5).CopyTo(cr.Slice(k, w));
+            (r + t5).CopyTo(ar.Slice(k, w));
+            (i - t3).CopyTo(di.Slice(k, w));
+            (i + t3).CopyTo(bi.Slice(k, w));
+            r = Vector512.Create<T>(br.Slice(k, w));
+            i = Vector512.Create<T>(ai.Slice(k, w));
             (r - t4).CopyTo(dr.Slice(k, w));
             (r + t4).CopyTo(br.Slice(k, w));
             (i - t6).CopyTo(ci.Slice(k, w));
