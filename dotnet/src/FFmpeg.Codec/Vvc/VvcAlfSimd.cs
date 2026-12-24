@@ -30,73 +30,111 @@ internal sealed partial class VvcDsp<P>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int AlfReach(int y, int vb, int max) => Math.Min(max, y < vb ? vb - 1 - y : y - vb);
 
-    private readonly short[] _alfCoeff = new short[12 * 16], _alfClip = new short[12 * 16];
+    // For each class and transposition (4 * class + transposition) 12 coefficients and clip values, filled in when they are first used in a
+    // coding tree block. 16 elements per entry.
+    private readonly short[] _alfCoeff = new short[100 * 16], _alfClip = new short[100 * 16];
+    private readonly bool[] _alfKnown = new bool[100];
+    /// <summary>Entry for each 4x4 block of the current coding tree block; a few more are written at the end.</summary>
+    private readonly int[] _alfEntry = new int[1024 + 8];
+    /// <summary>For 16 samples and each of the 6 pairs of taps: clip values of the first and of the second one, coefficients for the low and the high half.</summary>
+    private readonly short[] _alfTaps = new short[6 * 64];
+    /// <summary>Distance of the samples of each tap to the current one, and the distance of the rows it is made for.</summary>
+    private readonly int[] _alfOffset = new int[12];
 
-    /// <summary>Four elements of four blocks: element k of block i goes to vector k, elements 4 i to 4 i + 3.</summary>
-    private static void AlfTranspose(short[] dst, ReadOnlySpan<short> src, int blocks)
+    internal override bool FilterClassified(HPtr<byte> dst, int dStride, HPtr<byte> src, int sStride, int width, int height, ReadOnlySpan<short> coeffSet,
+        ReadOnlySpan<byte> clipIdxSet, ReadOnlySpan<byte> classToFilt, int vb)
     {
-        int i1 = 12 * Math.Min(1, blocks - 1), i2 = 12 * Math.Min(2, blocks - 1), i3 = 12 * Math.Min(3, blocks - 1);
-        var a = Vector256.Create(Vector128.Create(src), Vector128.Create(src[i2..])).AsInt64();
-        var b = Vector256.Create(Vector128.Create(src[i1..]), Vector128.Create(src[i3..])).AsInt64();
-        var c = Vector256.Create(Vector128.Create(src[4..]), Vector128.Create(src[(i2 + 4)..])).AsInt64();
-        var d = Vector256.Create(Vector128.Create(src[(i1 + 4)..]), Vector128.Create(src[(i3 + 4)..])).AsInt64();
-        AlfSpread(dst, 0, Avx2.UnpackLow(a, b));
-        AlfSpread(dst, 64, Avx2.UnpackHigh(a, b));
-        AlfSpread(dst, 128, Avx2.UnpackHigh(c, d));
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void AlfSpread(short[] dst, int o, Vector256<long> v)
-    {
-        var s = v.AsInt16();
-        Store(dst, o, Avx2.ShuffleHigh(Avx2.ShuffleLow(s, 0x00), 0x00));
-        Store(dst, o + 16, Avx2.ShuffleHigh(Avx2.ShuffleLow(s, 0x55), 0x55));
-        Store(dst, o + 32, Avx2.ShuffleHigh(Avx2.ShuffleLow(s, 0xAA), 0xAA));
-        Store(dst, o + 48, Avx2.ShuffleHigh(Avx2.ShuffleLow(s, 0xFF), 0xFF));
-    }
-
-    private void AlfFilterLumaAvx2(byte[] d, int dO, int dStride, byte[] s, int sO, int sStride, int width, int height, ReadOnlySpan<short> filter, ReadOnlySpan<short> clip, int vb)
-    {
-        for (int y = 0; y < height; y += 4, filter = filter[(3 * width)..], clip = clip[(3 * width)..])
-            for (int x = 0; x < width; x += 16)
+        if (!Simd256) return false;
+        byte[] d = dst.A!, s = src.A!;
+        ClassifyAvx2(_alfEntry, s, src.O, sStride, width, height, vb);
+        Array.Clear(_alfKnown);
+        for (int y = 0, k = 0; y < height; y += 4, k += width >> 2)
+        {
+            var entries = _alfEntry.AsSpan(k, width >> 2);
+            foreach (int e in entries)
+                if (!_alfKnown[e]) AlfMakeEntry(e, coeffSet.Slice(classToFilt[e >> 2] * 12, 12), clipIdxSet.Slice((e >> 2) * 12, 12));
+            for (int x = 0; x < width; x += 16, entries = entries.Length > 4 ? entries[4..] : default)
             {
-                int blocks = Math.Min(4, (width - x) >> 2);
-                AlfTranspose(_alfCoeff, filter[(3 * x)..], blocks);
-                AlfTranspose(_alfClip, clip[(3 * x)..], blocks);
-                for (int i = y; i < y + 4; i++)
-                    AlfLumaRow(d, dO + i * dStride + x * P.Size, s, sO + i * sStride + x * P.Size, sStride, AlfReach(i, vb, 3), i == vb || i == vb - 1 ? 10 : 7, width - x);
+                int last = entries.Length - 1;
+                AlfMakeTaps(entries[0], entries[Math.Min(1, last)], entries[Math.Min(2, last)], entries[Math.Min(3, last)]);
+                AlfLumaRows(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb, width - x);
             }
+        }
+        return true;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void AlfLumaRow(byte[] d, int o, byte[] s, int p0, int stride, int reach, int shift, int n)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AlfMakeEntry(int e, ReadOnlySpan<short> coeff, ReadOnlySpan<byte> clipIdx)
     {
-        int r1 = Math.Min(1, reach) * stride, r2 = Math.Min(2, reach) * stride, r3 = reach * stride;
-        int p1 = p0 + r1, p2 = p0 - r1, p3 = p0 + r2, p4 = p0 - r2, p5 = p0 + r3, p6 = p0 - r3;
-        const int B1 = 1, B2 = 2, B3 = 3;
-        int b1 = B1 * P.Size, b2 = B2 * P.Size, b3 = B3 * P.Size;
+        ReadOnlySpan<byte> clipShift = [0, 3, 5, 7];
+        var index = AlfPermutation.Slice((e & 3) * 12, 12);
+        for (int j = 0; j < index.Length; j++)
+        {
+            _alfCoeff[16 * e + j] = coeff[index[j]];
+            _alfClip[16 * e + j] = (short)(1 << P.Depth - clipShift[clipIdx[index[j]] & 3]);
+        }
+        _alfKnown[e] = true;
+    }
+
+    /// <summary>Spreads the values of four horizontally adjacent blocks.</summary>
+    private void AlfMakeTaps(int e0, int e1, int e2, int e3)
+    {
+        var t = _alfTaps.AsSpan(0, 6 * 64);
         ReadOnlySpan<short> f = _alfCoeff, c = _alfClip;
-        f = f[..192];
-        c = c[..192];
-        var cur = Load(s, p0);
-        Vector256<int> lo = default, hi = default;
-        Tap(ref lo, ref hi, Clipped(s, p5, p6, cur, V(c, 0)), Clipped(s, p3 + b1, p4 - b1, cur, V(c, 1)), V(f, 0), V(f, 1));
-        Tap(ref lo, ref hi, Clipped(s, p3, p4, cur, V(c, 2)), Clipped(s, p3 - b1, p4 + b1, cur, V(c, 3)), V(f, 2), V(f, 3));
-        Tap(ref lo, ref hi, Clipped(s, p1 + b2, p2 - b2, cur, V(c, 4)), Clipped(s, p1 + b1, p2 - b1, cur, V(c, 5)), V(f, 4), V(f, 5));
-        Tap(ref lo, ref hi, Clipped(s, p1, p2, cur, V(c, 6)), Clipped(s, p1 - b1, p2 + b1, cur, V(c, 7)), V(f, 6), V(f, 7));
-        Tap(ref lo, ref hi, Clipped(s, p1 - b2, p2 + b2, cur, V(c, 8)), Clipped(s, p0 + b3, p0 - b3, cur, V(c, 9)), V(f, 8), V(f, 9));
-        Tap(ref lo, ref hi, Clipped(s, p0 + b2, p0 - b2, cur, V(c, 10)), Clipped(s, p0 + b1, p0 - b1, cur, V(c, 11)), V(f, 10), V(f, 11));
-        StoreClipped(d, o, AlfRound(cur, lo, hi, shift), n);
+        // the first two and the last pairs of taps
+        for (int k = 0; k < 12; k += 4)
+        {
+            Vector256<int> f0 = Two(f, 16 * e0 + k, 16 * e2 + k).AsInt32(), f1 = Two(f, 16 * e1 + k, 16 * e3 + k).AsInt32();
+            var cv = Avx2.UnpackLow(Two(c, 16 * e0 + k, 16 * e2 + k).AsInt64(), Two(c, 16 * e1 + k, 16 * e3 + k).AsInt64()).AsInt16();
+            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x00), 0x00).CopyTo(t);
+            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x55), 0x55).CopyTo(t[16..]);
+            Avx2.Shuffle(f0, 0x00).AsInt16().CopyTo(t[32..]);
+            Avx2.Shuffle(f1, 0x00).AsInt16().CopyTo(t[48..]);
+            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xAA), 0xAA).CopyTo(t[64..]);
+            Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xFF), 0xFF).CopyTo(t[80..]);
+            Avx2.Shuffle(f0, 0x55).AsInt16().CopyTo(t[96..]);
+            Avx2.Shuffle(f1, 0x55).AsInt16().CopyTo(t[112..]);
+            t = t[128..];
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> V(ReadOnlySpan<short> s, int k) => Vector256.Create(s.Slice(16 * k, 16));
+    private static Vector256<short> Two(ReadOnlySpan<short> s, int a, int b) =>
+        Vector256.Create(Vector128.Create(s.Slice(a)), Vector128.Create(s.Slice(b)));
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Tap(ref Vector256<int> lo, ref Vector256<int> hi, Vector256<short> a, Vector256<short> b, Vector256<short> fa, Vector256<short> fb)
+    /// <summary>Four rows of 16 samples (or <paramref name="n"/>, if that is less).</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AlfLumaRows(byte[] d, int o, int dStride, byte[] s, int p, int stride, int y, int vb, int n)
     {
-        lo += Madd(Avx2.UnpackLow(a, b), Avx2.UnpackLow(fa, fb));
-        hi += Madd(Avx2.UnpackHigh(a, b), Avx2.UnpackHigh(fa, fb));
+        int made = -1;
+        for (int end = y + 4; y < end; y++, o += dStride, p += stride)
+        {
+            int reach = AlfReach(y, vb, 3);
+            if (reach != made) AlfMakeOffsets(made = reach, stride);
+            ReadOnlySpan<int> offset = _alfOffset;
+            ReadOnlySpan<short> t = _alfTaps;
+            var cur = Load(s, p);
+            Vector256<int> lo = default, hi = default;
+            while (offset.Length >= 2 && t.Length >= 64)
+            {
+                int oa = offset[0], ob = offset[1];
+                Vector256<short> ca = Vector256.Create(t), cb = Vector256.Create(t[16..]), na = -ca, nb = -cb;
+                var a = Vector256.Min(Vector256.Max(Load(s, p + oa) - cur, na), ca) + Vector256.Min(Vector256.Max(Load(s, p - oa) - cur, na), ca);
+                var b = Vector256.Min(Vector256.Max(Load(s, p + ob) - cur, nb), cb) + Vector256.Min(Vector256.Max(Load(s, p - ob) - cur, nb), cb);
+                lo += Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), Vector256.Create(t[32..]));
+                hi += Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), Vector256.Create(t[48..]));
+                offset = offset[2..];
+                t = t[64..];
+            }
+            StoreClipped(d, o, AlfRound(cur, lo, hi, y == vb || y == vb - 1 ? 10 : 7), n);
+        }
+    }
+
+    private void AlfMakeOffsets(int reach, int stride)
+    {
+        int r1 = Math.Min(1, reach) * stride, r2 = Math.Min(2, reach) * stride, r3 = reach * stride, one = P.Size;
+        ReadOnlySpan<int> offsets = [r3, r2 + one, r2, r2 - one, r1 + 2 * one, r1 + one, r1, r1 - one, r1 - 2 * one, 3 * one, 2 * one, one];
+        offsets.CopyTo(_alfOffset);
     }
 
     private static void AlfFilterChromaAvx2(byte[] d, int dO, int dStride, byte[] s, int sO, int sStride, int width, int height, ReadOnlySpan<short> f, ReadOnlySpan<short> c, int vb)
@@ -149,104 +187,102 @@ internal sealed partial class VvcDsp<P>
     private readonly short[] _gradient = new short[4 * GradientPlane];
     private const int GradientStride = 160, GradientPlane = 68 * GradientStride;
 
-    private void ClassifyAvx2(Span<int> classIdx, Span<int> transposeIdx, byte[] s, int o, int stride, int width, int height, int vb)
+    /// <summary>alf_classify: 4 * class + transposition for each 4x4 block, from the second derivatives in four directions around it.</summary>
+    private void ClassifyAvx2(Span<int> entries, byte[] s, int o, int stride, int width, int height, int vb)
     {
-        short[] g = _gradient;
-        int h = height + 4, w = width + 4, one = P.Size;
         o -= 3 * stride + 2 * P.Size;
-        for (int y = 0, q = 0; y < h; y += 2, q += GradientStride, o += 2 * stride)
+        for (int y = 0, q = 0; y < height + 4; y += 2, q += GradientStride, o += 2 * stride)
         {
-            int s0 = y == vb + 2 ? o + stride : o, s1 = o + stride, s2 = s1 + stride, s3 = y == vb ? s2 : s2 + stride;
-            for (int x = 0; x < w; x += 16)
-            {
-                int b = x * P.Size;
-                Vector256<short> v0 = Load(s, s1 + b) << 1, v1 = Load(s, s2 + b) << 1;
-                Store(g, q + x, Vector256.Abs(Avx2.Blend(v0 - Load(s, s0 + b) - Load(s, s2 + b), v1 - Load(s, s1 + b) - Load(s, s3 + b), 0xAA)));
-                Store(g, q + x + GradientPlane, Vector256.Abs(Avx2.Blend(v0 - Load(s, s1 + b - one) - Load(s, s1 + b + one), v1 - Load(s, s2 + b - one) - Load(s, s2 + b + one), 0xAA)));
-                Store(g, q + x + 2 * GradientPlane, Vector256.Abs(Avx2.Blend(v0 - Load(s, s0 + b - one) - Load(s, s2 + b + one), v1 - Load(s, s1 + b - one) - Load(s, s3 + b + one), 0xAA)));
-                Store(g, q + x + 3 * GradientPlane, Vector256.Abs(Avx2.Blend(v0 - Load(s, s0 + b + one) - Load(s, s2 + b - one), v1 - Load(s, s1 + b + one) - Load(s, s3 + b - one), 0xAA)));
-            }
+            int s1 = o + stride, s2 = s1 + stride;
+            AlfGradients(q, s, y == vb + 2 ? s1 : o, s1, s2, y == vb ? s2 : s2 + stride, width + 4);
         }
-
-        // rows of blocks: the gradients of 8 x 8 samples around each block
-        var ones = Vector128<short>.One;
-        for (int y = 0, k = 0; y < height; y += 4)
+        for (int y = 0; y < height; y += 4, entries = entries[(width >> 2)..])
         {
-            int q = (y >> 1) * GradientStride, rows = 4, ac = 2;
-            if (y + 4 == vb || y == vb)
-            {
-                rows = 3;
-                ac = 3;
-                if (y == vb) q += GradientStride;
-            }
-            for (int x = 0; x < width; x += 4, k++)
-            {
-                var a = Sse2Hadd(Column(g, q + x, rows, ones), Column(g, q + x + GradientPlane, rows, ones));
-                var b = Sse2Hadd(Column(g, q + x + 2 * GradientPlane, rows, ones), Column(g, q + x + 3 * GradientPlane, rows, ones));
-                var sum = Sse2Hadd(a, b);
-                (classIdx[k], transposeIdx[k]) = AlfClass(sum[0], sum[1], sum[2], sum[3], ac);
-            }
+            // rows of gradients around the block; those on the other side of the virtual boundary do not count
+            int q = (y >> 1) * GradientStride;
+            bool partial = y + 4 == vb || y == vb;
+            if (y == vb) q += GradientStride;
+            for (int k = 0; k < 4; k++) AlfSums(_alfSums.AsSpan(40 * k, 40), _gradient.AsSpan(q + k * GradientPlane, 4 * GradientStride), width + 4, partial);
+            AlfClasses(entries, width >> 2, partial ? 3 : 2);
         }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> Sse2Hadd(Vector128<int> a, Vector128<int> b) => Ssse3.HorizontalAdd(a, b);
+    private static Vector256<short> Row(ReadOnlySpan<byte> s, int i) => P.Size == 1
+        ? Avx2.ConvertToVector256Int16(Vector128.Create(s.Slice(i))) : Vector256.Create(s.Slice(i)).AsInt16();
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> Column(short[] g, int o, int rows, Vector128<short> ones)
+    /// <summary>Absolute second derivatives of the even samples in row <paramref name="s1"/> and the odd ones in row <paramref name="s2"/>.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AlfGradients(int q, byte[] s, int s0, int s1, int s2, int s3, int w)
     {
-        var s = new ReadOnlySpan<short>(g, o, 3 * GradientStride + 8);
-        var a = Vector128.Create(s) + Vector128.Create(s[GradientStride..]); // two gradients of at most 16380
-        var b = Vector128.Create(s[(2 * GradientStride)..]);
-        if (rows == 4) b += Vector128.Create(s[(3 * GradientStride)..]);
-        return Sse2.MultiplyAddAdjacent(a, ones) + Sse2.MultiplyAddAdjacent(b, ones);
-    }
-
-    /// <summary>alf_get_idx.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static (int Class, int Transpose) AlfClass(int vert, int horz, int dig0, int dig1, int ac)
-    {
-        ReadOnlySpan<byte> argVar = [0, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4];
-        int hv1 = Math.Max(vert, horz), hv0 = Math.Min(vert, horz), d1 = Math.Max(dig0, dig1), d0 = Math.Min(dig0, dig1);
-        bool dir1 = (long)d1 * hv0 <= (long)hv1 * d0;
-        int hvd1 = dir1 ? hv1 : d1, hvd0 = dir1 ? hv0 : d0;
-        int c = argVar[Math.Min((horz + vert) * ac >> (P.Depth - 1), 15) & 15], five = dir1 ? 10 : 0;
-        if (hvd1 * 2 > 9 * hvd0) c += five + 10;
-        else if (hvd1 > 2 * hvd0) c += five + 5;
-        return (c, (dig0 <= dig1 ? 2 : 0) + (vert <= horz ? 1 : 0));
-    }
-
-    /// <summary>The permuted coefficients and clip values for each block.</summary>
-    private static void ReconAvx2(Span<short> coeff, Span<short> clip, ReadOnlySpan<int> classIdx, ReadOnlySpan<int> transposeIdx, ReadOnlySpan<short> coeffSet,
-        ReadOnlySpan<byte> clipIdxSet, ReadOnlySpan<byte> classToFilt)
-    {
-        ReadOnlySpan<byte> perm = AlfPermutation;
-        // clip values as bytes: the exponent selects the high byte (0 for the smallest one with 8 bits)
-        ReadOnlySpan<short> clipSet = [(short)(1 << P.Depth), (short)(1 << (P.Depth - 3)), (short)(1 << (P.Depth - 5)), (short)(1 << (P.Depth - 7))];
-        var clipBytes = Vector128.Create(clipSet[0], clipSet[1], clipSet[2], clipSet[3], 0, 0, 0, 0).AsByte();
-        for (int i = 0; i < classIdx.Length; i++)
+        int one = P.Size, step = 16 * P.Size;
+        var g = _gradient.AsSpan(q, 3 * GradientPlane + GradientStride);
+        for (int x = 0; x < w; x += 16, s0 += step, s1 += step, s2 += step, s3 += step, g = g[16..])
         {
-            int c = classIdx[i];
-            var p = Vector128.Create(System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(perm[(transposeIdx[i] * 12)..]),
-                System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(perm[(transposeIdx[i] * 12 + 8)..])).AsByte();
-            var set = coeffSet.Slice(classToFilt[c] * 12, 12);
-            // coefficients are 8 bit values
-            var bytes = Vector128.Narrow(Vector128.Create(set), Vector128.Create(Vector64.Create(set[8..]), default));
-            var v = Avx2.ConvertToVector256Int16(Ssse3.Shuffle(bytes, p.AsSByte()));
-            var o = coeff.Slice(12 * i, 12);
-            v.GetLower().CopyTo(o);
-            v.GetUpper().GetLower().CopyTo(o[8..]);
-
-            var idx = clipIdxSet.Slice(c * 12, 12);
-            var k = Vector128.Create(System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(idx), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(idx[8..])).AsByte();
-            k = Ssse3.Shuffle(k, p) & Vector128.Create((byte)3);
-            k += k;
-            var k1 = k + Vector128<byte>.One;
-            o = clip.Slice(12 * i, 12);
-            Ssse3.Shuffle(clipBytes, Sse2.UnpackLow(k, k1)).AsInt16().CopyTo(o);
-            Ssse3.Shuffle(clipBytes, Sse2.UnpackHigh(k, k1)).AsInt16().GetLower().CopyTo(o[8..]);
+            ReadOnlySpan<byte> r0 = s.AsSpan(s0 - one, step + 2 * one), r1 = s.AsSpan(s1 - one, step + 2 * one), r2 = s.AsSpan(s2 - one, step + 2 * one), r3 = s.AsSpan(s3 - one, step + 2 * one);
+            Vector256<short> a0 = Row(r0, 0), a1 = Row(r0, one), a2 = Row(r0, 2 * one), b0 = Row(r1, 0), b1 = Row(r1, one), b2 = Row(r1, 2 * one);
+            Vector256<short> c0 = Row(r2, 0), c1 = Row(r2, one), c2 = Row(r2, 2 * one), d0 = Row(r3, 0), d1 = Row(r3, one), d2 = Row(r3, 2 * one);
+            var twice = Avx2.Blend(b1, c1, 0xAA) << 1;
+            Vector256.Abs(twice - Avx2.Blend(a1 + c1, b1 + d1, 0xAA)).CopyTo(g);
+            Vector256.Abs(twice - Avx2.Blend(b0 + b2, c0 + c2, 0xAA)).CopyTo(g[GradientPlane..]);
+            Vector256.Abs(twice - Avx2.Blend(a0 + c2, b0 + d2, 0xAA)).CopyTo(g[(2 * GradientPlane)..]);
+            Vector256.Abs(twice - Avx2.Blend(a2 + c0, b2 + d0, 0xAA)).CopyTo(g[(3 * GradientPlane)..]);
         }
     }
+
+    private readonly int[] _alfSums = new int[4 * 40];
+
+    /// <summary>Sums of 4 columns and 4 (or 3) rows of gradients.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AlfSums(Span<int> sums, ReadOnlySpan<short> g, int w, bool partial)
+    {
+        var ones = Vector256<short>.One;
+        for (; w > 0; w -= 32)
+        {
+            // two gradients of at most 16380 fit in 16 bits
+            Vector256<short> b0 = Vector256.Create(g[(2 * GradientStride)..]), b1 = Vector256.Create(g[(2 * GradientStride + 16)..]);
+            if (!partial)
+            {
+                b0 += Vector256.Create(g[(3 * GradientStride)..]);
+                b1 += Vector256.Create(g[(3 * GradientStride + 16)..]);
+            }
+            var v0 = Madd(Vector256.Create(g) + Vector256.Create(g[GradientStride..]), ones) + Madd(b0, ones);
+            var v1 = Madd(Vector256.Create(g[16..]) + Vector256.Create(g[(GradientStride + 16)..]), ones) + Madd(b1, ones);
+            Avx2.Permute4x64(Avx2.HorizontalAdd(v0, v1).AsInt64(), 0xD8).AsInt32().CopyTo(sums);
+            sums = sums[8..];
+            g = g[32..];
+        }
+    }
+
+    /// <summary>alf_get_idx for a row of blocks.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AlfClasses(Span<int> entries, int n, int ac)
+    {
+        ReadOnlySpan<int> all = _alfSums;
+        var variance = Vector256.Create((byte)0, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 0, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4);
+        for (int x = 0; x < n; x += 8)
+        {
+            Vector256<int> vert = Around(all, x), horz = Around(all, x + 40), dig0 = Around(all, x + 80), dig1 = Around(all, x + 120);
+            Vector256<int> hv1 = Vector256.Max(vert, horz), hv0 = Vector256.Min(vert, horz), d1 = Vector256.Max(dig0, dig1), d0 = Vector256.Min(dig0, dig1);
+            // d1 * hv0 > hv1 * d0 with 64 bits
+            var even = Vector256.GreaterThan(Avx2.Multiply(d1, hv0), Avx2.Multiply(hv1, d0)).AsInt32();
+            var odd = Vector256.GreaterThan(Avx2.Multiply(High(d1), High(hv0)), Avx2.Multiply(High(hv1), High(d0))).AsInt32();
+            var diagonal = Avx2.Blend(even, odd, 0xAA);
+            Vector256<int> m1 = Avx2.BlendVariable(hv1, d1, diagonal), m0 = Avx2.BlendVariable(hv0, d0, diagonal);
+            var activity = Vector256.Min((vert + horz) * Vector256.Create(ac) >> (P.Depth - 1), Vector256.Create(15));
+            var c = Avx2.Shuffle(variance, activity.AsByte()).AsInt32() & Vector256.Create(255);
+            Vector256<int> strong = Vector256.GreaterThan(m1 << 1, (m0 << 3) + m0), some = strong | Vector256.GreaterThan(m1, m0 << 1), five = Vector256.Create(5);
+            c += (some & five) + (strong & five) + (Vector256.AndNot(some, diagonal) & Vector256.Create(10));
+            c = (c << 2) + (Vector256.AndNot(Vector256.Create(2), Vector256.GreaterThan(dig0, dig1))) + Vector256.AndNot(Vector256<int>.One, Vector256.GreaterThan(vert, horz));
+            c.CopyTo(entries[x..]);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> High(Vector256<int> v) => (v.AsInt64() >>> 32).AsInt32();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Around(ReadOnlySpan<int> sums, int x) => Vector256.Create(sums[x..]) + Vector256.Create(sums[(x + 1)..]);
 
     // ------------------------------------------------------------------ SAO
 

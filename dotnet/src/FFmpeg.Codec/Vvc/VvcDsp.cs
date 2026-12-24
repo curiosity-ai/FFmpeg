@@ -131,6 +131,8 @@ internal abstract class VvcDsp
     internal abstract void IntraPred(VvcLocal lc, int x0, int y0, int width, int height, int cIdx);
     internal abstract void LmcsMap(HPtr<byte> dst, int stride, int width, int height, VvcLmcs lmcs, bool inverse);
     internal abstract void Filter(int chroma, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int width, int height, HPtr<short> filter, Ptr<short> clip, int vbPos);
+    /// <summary>Classification and luma filter in one; false if the vector instructions for it are missing.</summary>
+    internal abstract bool FilterClassified(HPtr<byte> dst, int dStride, HPtr<byte> src, int sStride, int width, int height, ReadOnlySpan<short> coeffSet, ReadOnlySpan<byte> clipIdxSet, ReadOnlySpan<byte> classToFilt, int vb);
     internal abstract void FilterCc(HPtr<byte> dst, int dstStride, HPtr<byte> luma, int lumaStride, int width, int height, int hs, int vs, HPtr<short> filter, int vbPos);
     internal abstract void Classify(Ptr<int> classIdx, Ptr<int> transposeIdx, HPtr<byte> src, int srcStride, int width, int height, int vbPos, Ptr<int> gradientTmp);
     internal abstract void ReconCoeffAndClip(Ptr<short> coeff, Ptr<short> clip, Ptr<int> classIdx, Ptr<int> transposeIdx, int size, Ptr<short> coeffSet, Ptr<byte> clipIdxSet, Ptr<byte> classToFilt);

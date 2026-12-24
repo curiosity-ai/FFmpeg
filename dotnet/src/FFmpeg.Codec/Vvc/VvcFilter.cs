@@ -970,43 +970,31 @@ internal static partial class Vvc
 
     private static readonly byte[] s_fixedClipSet = new byte[300];
 
-    internal static void AlfGetCoeffAndClip(VvcLocal lc, HPtr<short> coeff, HPtr<short> clip, HPtr<byte> src, int srcStride, int width, int height, int vbPos, AlfParams alf)
+    internal static void AlfFilterLuma(VvcLocal lc, HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int x0, int y0, int width, int height, int vbPos, AlfParams alf)
     {
         VvcFrameCtx fc = lc.Fc;
-        H266RawSliceHeader rsh = lc.Sc.Sh.R;
-        HPtr<short> coeffSet = default;
-        scoped Ptr<byte> clipIdxSet = default;
-        HPtr<byte> classToFilt = default;
-        int size = width * height / ALF_BLOCK_SIZE / ALF_BLOCK_SIZE;
-        int[] classIdx = lc.Alf.ClassIdx, transposeIdx = lc.Alf.TransposeIdx;
-
+        vbPos -= y0;
+        HPtr<short> coeffSet, coeff = lc.Alf.CoeffTmp.H(), clip = lc.Alf.ClipTmp.H();
+        HPtr<byte> clipIdxSet, classToFilt;
         if (alf.CtbFiltSetIdxY < 16)
         {
             coeffSet = VvcAlfFixFiltCoeff.H();
-            clipIdxSet = s_fixedClipSet;
+            clipIdxSet = s_fixedClipSet.H();
             classToFilt = VvcAlfClassToFiltMap.H(alf.CtbFiltSetIdxY * 25);
         }
         else
         {
-            int id = rsh.ShAlfApsIdLuma[alf.CtbFiltSetIdxY - 16];
-            VvcAlf aps = fc.Ps.AlfList[id];
+            VvcAlf aps = fc.Ps.AlfList[lc.Sc.Sh.R.ShAlfApsIdLuma[alf.CtbFiltSetIdxY - 16]];
             coeffSet = aps.LumaCoeff.H();
             clipIdxSet = aps.LumaClipIdx.H();
             classToFilt = VvcAlfApsClassToFiltMap.H();
         }
-        fc.Vvcdsp.Alf.Classify(classIdx, transposeIdx, src, srcStride, width, height, vbPos, lc.Alf.GradientTmp.H());
-        fc.Vvcdsp.Alf.ReconCoeffAndClip(coeff, clip, classIdx, transposeIdx, size, coeffSet, clipIdxSet, classToFilt);
-    }
-
-    internal static void AlfFilterLuma(VvcLocal lc, HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int x0, int y0, int width, int height, int vbPos, AlfParams alf)
-    {
-        VvcFrameCtx fc = lc.Fc;
-        int vbPos2 = vbPos - y0;
-        HPtr<short> coeff = lc.Alf.CoeffTmp.H();
-        HPtr<short> clip = lc.Alf.ClipTmp.H();
-
-        AlfGetCoeffAndClip(lc, coeff, clip, src, srcStride, width, height, vbPos2, alf);
-        fc.Vvcdsp.Alf.Filter(0, dst, dstStride, src, srcStride, width, height, coeff, clip, vbPos2);
+        VvcDsp dsp = fc.Vvcdsp.Alf;
+        if (dsp.FilterClassified(dst, dstStride, src, srcStride, width, height, coeffSet.Rest(), clipIdxSet.Rest(), classToFilt.Rest(), vbPos)) return;
+        int[] classIdx = lc.Alf.ClassIdx, transposeIdx = lc.Alf.TransposeIdx;
+        dsp.Classify(classIdx, transposeIdx, src, srcStride, width, height, vbPos, lc.Alf.GradientTmp.H());
+        dsp.ReconCoeffAndClip(coeff, clip, classIdx, transposeIdx, width * height >> 4, coeffSet, clipIdxSet, classToFilt);
+        dsp.Filter(0, dst, dstStride, src, srcStride, width, height, coeff, clip, vbPos);
     }
 
     internal static void AlfFilterChroma(VvcLocal lc, HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int cIdx, int width, int height, int vbPos, AlfParams alf)
