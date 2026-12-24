@@ -29,7 +29,18 @@ public sealed class IOReader : IDisposable
 
     public static IOReader OpenFile(string path) =>
         path is "-" or "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
-        new(new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+        new(new FileStream(LocalPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+
+    /// <summary>The path of a URL with or without file:. Other protocols do not exist.</summary>
+    internal static string LocalPath(string url)
+    {
+        if (url.StartsWith("file:", StringComparison.Ordinal)) url = url[5..];
+        if (Directory.Exists(url)) throw new FFmpegException(ErrorCode.IsDirectory, $"{url}: Is a directory");
+        int n = url.AsSpan().IndexOfAnyExcept(s_schemeChars);
+        return n > 0 && url[n] == ':' && !File.Exists(url) ? throw new FFmpegException(ErrorCode.ProtocolNotFound, $"{url}: Protocol not found") : url;
+    }
+    private static readonly System.Buffers.SearchValues<char> s_schemeChars =
+        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.");
 
     /// <summary>avio_tell.</summary>
     public long Position => _bufStart + _pos;
@@ -301,7 +312,7 @@ public sealed class IOWriter : IDisposable
     public IOWriter(Stream s, bool leaveOpen = false) => (_s, _leaveOpen, _base) = (s, leaveOpen, s.CanSeek ? s.Position : 0);
     public static IOWriter CreateFile(string path) =>
         path is "-" or "pipe:" or "pipe:1" ? new(Console.OpenStandardOutput()) :
-        new(new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
+        new(new FileStream(IOReader.LocalPath(path), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
 
     public long Position => _base + _n;
     public bool CanSeek => !_sequential && _s.CanSeek;

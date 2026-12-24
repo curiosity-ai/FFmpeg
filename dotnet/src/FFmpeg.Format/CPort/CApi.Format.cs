@@ -49,7 +49,9 @@ public class AVIOContext
 {
     public IOReader R;
     public IOWriter W;
-    public int error, seekable = 1;
+    public int error, seekable = 1, short_seek_threshold;
+    public PU8 buffer;
+    public object? opaque;
     public long maxsize = -1;
     internal MemoryStream? Memory;
     public AVIOContext pub => this;
@@ -152,8 +154,13 @@ public sealed class FFStream : AVStream
     }
 }
 
+/// <summary>CDemuxer passes the metadata on.</summary>
+public sealed class AVProgram { public int id; public AVDictionary metadata; }
+
 public class AVFormatContext
 {
+    /// <summary>Opened by another demuxer: its streams do not go to the user.</summary>
+    internal bool Nested;
     internal CDemuxer Demuxer;
     internal CMuxer Muxer;
     public object priv_data;

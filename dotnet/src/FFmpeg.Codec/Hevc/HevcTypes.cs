@@ -116,7 +116,7 @@ internal sealed class HevcFrame
     public readonly Frame F = new();
     /// <summary>The picture that is output instead of <see cref="F"/> if <see cref="Grain"/> is set.</summary>
     public readonly Frame GrainFrame = new();
-    public FilmGrain? Grain;
+    public GrainModel? Grain;
     /// <summary>The slot holds a picture.</summary>
     public bool InUse;
     public int Flags, Poc;

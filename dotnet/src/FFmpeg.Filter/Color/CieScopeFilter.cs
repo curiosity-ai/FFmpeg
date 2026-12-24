@@ -167,9 +167,10 @@ public sealed class CieScopeFilter : VideoScopeFilter
         }
         Invert(_m, _i);
         if (!l.Desc.Has(PixFmtFlags.Xyz)) return;
-        double gamma = Options.D("gamma");
+        // C declares igamma as float but the option writes a double there, so the exponent is the low half of the double's bits
+        float gamma = BitConverter.Int32BitsToSingle((int)BitConverter.DoubleToInt64Bits(Options.D("gamma")));
         _linear = new float[65536];
-        for (int i = 0; i < 65536; i++) _linear[i] = (float)(Math.Pow(i / 65535.0, (float)gamma) * 65535.0);
+        for (int i = 0; i < 65536; i++) _linear[i] = (float)(Math.Pow(i / 65535.0, gamma) * 65535.0);
     }
 
     private static void Invert(ReadOnlySpan<float> m, Span<float> o)

@@ -212,9 +212,12 @@ internal static partial class Vc1Dec
         bool mixedmvPic = false;
         int numSamefield = 0, numOppfield = 0;
         int opposite = 0, aF = 0, bF = 0, cF = 0;
-        Span<short> fieldPredA = stackalloc short[2];
-        Span<short> fieldPredB = stackalloc short[2];
-        Span<short> fieldPredC = stackalloc short[2];
+        InlineArray2<short> fieldPredABuf = default;
+        Span<short> fieldPredA = fieldPredABuf;
+        InlineArray2<short> fieldPredBBuf = default;
+        Span<short> fieldPredB = fieldPredBBuf;
+        InlineArray2<short> fieldPredCBuf = default;
+        Span<short> fieldPredC = fieldPredCBuf;
         bool aValid = false, bValid = false, cValid = false;
         int hybridmvThresh = 0, yBias = 0;
 
@@ -519,7 +522,12 @@ internal static partial class Vc1Dec
     {
         MpvCtx s = v.S;
         int xy = 0, wrap = 0, off = 0;
-        Span<int> a = stackalloc int[2], b = stackalloc int[2], c = stackalloc int[2];
+        InlineArray2<int> aBuf = default;
+        Span<int> a = aBuf;
+        InlineArray2<int> bBuf = default;
+        Span<int> b = bBuf;
+        InlineArray2<int> cBuf = default;
+        Span<int> c = cBuf;
         int px = 0, py = 0;
         bool aValid = false, bValid = false;
         int cValid = 0;

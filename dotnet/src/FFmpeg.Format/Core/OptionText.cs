@@ -129,7 +129,7 @@ internal static class OptionText
     {
         if (!o.TryGetValue(name, out var s)) return def;
         if (!long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long v)) v = (long)ParseUtils.Number(s);
-        return v >= min && v <= max ? v : throw FFmpegException.InvalidArgument($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
+        return v >= min && v <= max ? v : throw FFmpegException.OutOfRange($"Value {v} for parameter '{name}' out of range [{min} - {max}]");
     }
 
     public static int Int(this CodecOptions o, string name, int def, int min = int.MinValue, int max = int.MaxValue) => (int)o.Long(name, def, min, max);

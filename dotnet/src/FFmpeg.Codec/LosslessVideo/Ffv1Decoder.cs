@@ -541,6 +541,7 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         return c;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool LineRange<TFive>(ref RacDecoder rc, ReadOnlySpan<byte> buf, ref readonly RacTransitions t, ref readonly QuantTables q,
         byte[]? states, Span<int> line, ReadOnlySpan<int> prev, int bits, int wrap) where TFive : struct, IFlag
     {
@@ -567,21 +568,39 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         return true;
     }
 
+    /// <summary>At least 57 bits from a bit position on, zeros after the end.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetVlcSymbol(ref BitReader gb, ref VlcState s, int bits)
+    private static ulong Bits(ReadOnlySpan<byte> buf, int pos)
     {
-        int k = Math.Min(s.GolombK(), 20);
-        uint b = gb.Peek(32);
+        int i = pos >> 3;
+        return (i + 8 <= buf.Length ? BinaryPrimitives.ReadUInt64BigEndian(buf.Slice(i, 8)) : LastBits(buf, i)) << (pos & 7);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ulong LastBits(ReadOnlySpan<byte> buf, int i)
+    {
+        ulong v = 0;
+        for (int k = 0; k < 8; k++) v = v << 8 | (i + k < buf.Length ? buf[i + k] : 0u);
+        return v;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int GetVlcSymbol(ReadOnlySpan<byte> buf, ref int pos, ref VlcState s, int bits)
+    {
+        int k = s.GolombK();
+        if (k > 20) k = 20;
+        ulong cache = Bits(buf, pos);
+        uint b = (uint)(cache >> 32);
         int log = MathUtil.Log2(b);
         if (log > 31 - 12)
         {
             b = (b >> (log - k)) + (uint)((30 - log) << k);
-            gb.SkipUnchecked(32 + k - log);
+            pos += 32 + k - log;
         }
         else
         {
-            gb.SkipUnchecked(12);
-            b = gb.Read(bits) + 11;
+            b = (uint)(cache << 12 >> 1 >> (63 - bits)) + 11;
+            pos += 12 + bits;
         }
         int v = (int)(b >> 1) ^ -(int)(b & 1);
         v ^= (2 * s.Drift + s.Count) >> 31;
@@ -590,80 +609,99 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         return ret;
     }
 
-    private static bool LineRice<TFive>(Slice sc, ref BitReader gbRef, ref readonly QuantTables q, VlcState[] vlc,
+    [MethodImpl(MethodImplOptions.NoInlining)] // otherwise it is inlined for every plane, too much for one method
+    private static bool LineRice<TFive>(Slice sc, ref BitReader gb, ref readonly QuantTables q, VlcState[] vlc,
         Span<int> line, ReadOnlySpan<int> prev, int bits, int wrap) where TFive : struct, IFlag
     {
-        var gb = gbRef;
-        int mask = bits >= 32 ? -1 : (1 << bits) - 1;
-        var log2Run = Ffv1Context.Log2Run;
-        int runCount = 0, runMode = 0, runIndex = sc.RunIndex;
+        var buf = gb.Buffer;
+        int pos = gb.Position, end = gb.SizeInBits, mask = bits >= 32 ? -1 : (1 << bits) - 1;
         // line[x + 1] / prev[x + 1] are sample[1][x] / sample[0][x]
         int w = line.Length - 1;
         prev = prev[..(w + 2)];
-        int ll = 0, l = line[0], lt = prev[0], top = prev[1];
-        for (int x = 0; x < w; x++)
+        int runCount = 0, runMode = 0, ll = 0, l = line[0], lt = prev[0], top = prev[1];
+        for (int x = 0; ; x++)
         {
-            if ((x & 1023) == 0 && gb.BitsLeft < 1) return false;
-            int rt = prev[x + 2];
-            int ctx = Context<TFive>(in q, l, lt, top, rt, ll, TFive.Value ? line[x + 1] : 0);
-            int sign = ctx >> 31, diff;
-            ctx = (ctx ^ sign) - sign;
-            if (ctx == 0 && runMode == 0) runMode = 1;
-            if (runMode != 0)
+            // samples outside of runs
+            int ctx = 0, sign = 0, rt = 0;
+            if (runMode == 0)
             {
-                if (runCount == 0 && runMode == 1)
+                for (; x < w; x++)
                 {
-                    int lr = log2Run[runIndex];
-                    if (gb.ReadBit())
-                    {
-                        runCount = 1 << lr;
-                        if (x + runCount <= w) runIndex++;
-                    }
-                    else
-                    {
-                        runCount = (int)gb.Read(lr);
-                        if (runIndex != 0) runIndex--;
-                        runMode = 2;
-                    }
-                }
-                int n = Math.Min(runCount, w - x) - 1;
-                if (n > 0)
-                {
-                    if (l == lt) prev.Slice(x + 1, n).CopyTo(line[(x + 1)..]);
-                    else
-                        for (int i = x + 1; i <= x + n; i++)
-                        {
-                            int up = prev[i];
-                            l = Ffv1Context.Median(l, up, prev[i - 1]);
-                            l = (l << wrap) >> wrap;
-                            line[i] = l;
-                        }
-                    x += n;
-                    runCount -= n;
-                    ll = line[x - 1];
-                    l = line[x];
-                    lt = prev[x];
-                    top = prev[x + 1];
+                    if ((x & 1023) == 0 && pos >= end) return false;
                     rt = prev[x + 2];
+                    ctx = Context<TFive>(in q, l, lt, top, rt, ll, TFive.Value ? line[x + 1] : 0);
+                    if (ctx == 0) break;
+                    sign = ctx >> 31;
+                    int symbol = GetVlcSymbol(buf, ref pos, ref vlc[(ctx ^ sign) - sign], bits);
+                    int s = (Ffv1Context.MedianMasked(l, top, lt) + ((symbol ^ sign) - sign)) & mask;
+                    s = (s << wrap) >> wrap;
+                    line[x + 1] = s;
+                    (ll, l, lt, top) = (l, s, top, rt);
                 }
-                if (--runCount < 0)
-                {
-                    runMode = 0;
-                    runCount = 0;
-                    diff = GetVlcSymbol(ref gb, ref vlc[ctx], bits);
-                    if (diff >= 0) diff++;
-                }
-                else diff = 0;
+                if (x >= w) break;
+                (runMode, sign) = (1, 0);
             }
-            else diff = GetVlcSymbol(ref gb, ref vlc[ctx], bits);
+            else
+            {
+                if (x >= w) break;
+                if ((x & 1023) == 0 && pos >= end) return false;
+                rt = prev[x + 2];
+                ctx = Context<TFive>(in q, l, lt, top, rt, ll, TFive.Value ? line[x + 1] : 0);
+                sign = ctx >> 31;
+                ctx = (ctx ^ sign) - sign;
+            }
 
+            if (runCount == 0 && runMode == 1)
+            {
+                int lr = Ffv1Context.Log2Run[sc.RunIndex];
+                ulong cache = Bits(buf, pos++);
+                if ((long)cache < 0)
+                {
+                    runCount = 1 << lr;
+                    if (x + runCount <= w) sc.RunIndex++;
+                }
+                else
+                {
+                    runCount = (int)(cache << 1 >> 1 >> (63 - lr));
+                    pos += lr;
+                    if (sc.RunIndex != 0) sc.RunIndex--;
+                    runMode = 2;
+                }
+            }
+            int n = Math.Min(runCount, w - x) - 1;
+            if (n > 0)
+            {
+                if (l == lt) prev.Slice(x + 1, n).CopyTo(line[(x + 1)..]);
+                else
+                    for (int i = x + 1; i <= x + n; i++)
+                    {
+                        int up = prev[i];
+                        l = Ffv1Context.Median(l, up, prev[i - 1]);
+                        l = (l << wrap) >> wrap;
+                        line[i] = l;
+                    }
+                x += n;
+                runCount -= n;
+                ll = line[x - 1];
+                l = line[x];
+                lt = prev[x];
+                top = prev[x + 1];
+                rt = prev[x + 2];
+            }
+            int diff = 0;
+            if (--runCount < 0)
+            {
+                runMode = 0;
+                runCount = 0;
+                diff = GetVlcSymbol(buf, ref pos, ref vlc[ctx], bits);
+                if (diff >= 0) diff++;
+            }
             int v = (Ffv1Context.Median(l, top, lt) + ((diff ^ sign) - sign)) & mask;
             v = (v << wrap) >> wrap;
             line[x + 1] = v;
             (ll, l, lt, top) = (l, v, top, rt);
         }
-        sc.RunIndex = runIndex;
-        gbRef = gb;
+        gb.Seek(pos);
         return true;
     }
 

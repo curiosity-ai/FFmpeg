@@ -74,6 +74,14 @@ public class RealVideoTests
     [InlineData("real/spygames-2MB.rmvb", 40, 1, 2, 3)]
     public void Concealed(string name, int version, params int[] seeds) => VideoFuzz.Concealed(Matroska(Reference.Fate(name), version), seeds);
 
+    /// <summary>
+    /// Values outside the normal range, where the assembly of C differs from its scalar code: weights from damaged timestamps (seeds 1 and
+    /// 19) and coefficients (27 and 29).
+    /// </summary>
+    [Fact]
+    public void ConcealedOutOfRange() =>
+        VideoFuzz.Concealed(Reference.Media("real-spygames-2MB-plain.mkv", $"-c:v rv40 -i {Reference.Fate("real/spygames-2MB.rmvb")} -map 0:v:0 -c copy"), 1, 19, 27, 29);
+
     [Theory]
     [InlineData("rv60/test512x512.rmhd")]
     [InlineData("rv60/test72x72.rmhd")]

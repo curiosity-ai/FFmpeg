@@ -11,13 +11,46 @@ namespace FFmpeg.Codec.LosslessAudio;
 public sealed class TtaDecoder : Decoder
 {
     private static ReadOnlySpan<ulong> Layouts => [0x3, 0xB, 0x33, 0, 0x3F, 0x13F, 0x6CF];
-    private static ReadOnlySpan<byte> FilterShift => [10, 9, 10];
+    internal static ReadOnlySpan<byte> FilterShift => [10, 9, 10];
 
-    private struct Channel
+    internal struct Channel
     {
         public Vector256<int> Qm, Dx, Dl;
         public int Error, Predictor;
         public uint K0, K1, Sum0, Sum1;
+
+        /// <summary>tta_filter_process up to the correction of the prediction, the sum over the history.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int Predict()
+        {
+            if (Error < 0) Qm -= Dx;
+            else if (Error > 0) Qm += Dx;
+            return Vector256.Sum(Dl * Qm);
+        }
+
+        /// <summary>The rest of it: the sample enters the history.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Push(int sample)
+        {
+            Vector256<int> dx = Dx, dl = Dl;
+            var high = dl.GetUpper();
+            var ndx = ((high >> 30) | Vector128.Create(1, 2, 2, 4)) & Vector128.Create(-1, ~1, ~1, ~3);
+            // new dl[4..7] = sample - (d5 + d6 + d7, d6 + d7, d7, 0)
+            var t = Vector128.Shuffle(high, Vector128.Create(1, 2, 3, -1));
+            t += Vector128.Shuffle(t, Vector128.Create(1, 2, 3, -1)) + Vector128.Shuffle(t, Vector128.Create(2, 3, -1, -1));
+            var rotate = Vector256.Create(1, 2, 3, 4, 5, 6, 7, 0);
+            Dx = Vector256.Shuffle(dx, rotate).WithUpper(ndx);
+            Dl = Vector256.Shuffle(dl, rotate).WithUpper(Vector128.Create(sample) - t);
+        }
+
+        /// <summary>The step of the depth 0 (or 1) Rice parameter after the value v.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static void Adapt(ref uint k, ref uint sum, uint v)
+        {
+            sum += v - (sum >> 4);
+            if (k > 0 && sum < Shift1(k + 4)) k--;
+            else if (sum > Shift1(k + 5)) k++;
+        }
     }
 
     private readonly Channel[] _ch;
@@ -70,7 +103,7 @@ public sealed class TtaDecoder : Decoder
 
     /// <summary>ff_tta_shift_1; the entries behind bit 31 stay at the top bit and the last is all ones.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static uint Shift1(uint k) => k < 32 ? 1u << (int)k : k < 40 ? 0x80000000 : 0xFFFFFFFF;
+    internal static uint Shift1(uint k) => k < 32 ? 1u << (int)k : k < 40 ? 0x80000000 : 0xFFFFFFFF;
 
     protected override void Decode(Packet pkt)
     {
@@ -153,14 +186,10 @@ public sealed class TtaDecoder : Decoder
                 valid -= (int)k;
                 if (depth)
                 {
-                    ch.Sum1 += v - (ch.Sum1 >> 4);
-                    if (ch.K1 > 0 && ch.Sum1 < Shift1(ch.K1 + 4)) ch.K1--;
-                    else if (ch.Sum1 > Shift1(ch.K1 + 5)) ch.K1++;
+                    Channel.Adapt(ref ch.K1, ref ch.Sum1, v);
                     v += Shift1(ch.K0);
                 }
-                ch.Sum0 += v - (ch.Sum0 >> 4);
-                if (ch.K0 > 0 && ch.Sum0 < Shift1(ch.K0 + 4)) ch.K0--;
-                else if (ch.Sum0 > Shift1(ch.K0 + 5)) ch.K0++;
+                Channel.Adapt(ref ch.K0, ref ch.Sum0, v);
 
                 int value = 1 + (((int)v >> 1) ^ ((int)(v & 1) - 1));
                 value = Filter(ref ch, value, shift, round);
@@ -188,21 +217,10 @@ public sealed class TtaDecoder : Decoder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Filter(ref Channel ch, int value, int shift, int round)
     {
-        Vector256<int> dx = ch.Dx, dl = ch.Dl, qm = ch.Qm;
-        if (ch.Error < 0) qm -= dx;
-        else if (ch.Error > 0) qm += dx;
-        ch.Qm = qm;
+        int sum = ch.Predict();
         ch.Error = value;
-        value += (round + Vector256.Sum(dl * qm)) >> shift;
-
-        var high = dl.GetUpper();
-        var ndx = ((high >> 30) | Vector128.Create(1, 2, 2, 4)) & Vector128.Create(-1, ~1, ~1, ~3);
-        // new dl[4..7] = in - (d5 + d6 + d7, d6 + d7, d7, 0)
-        var t = Vector128.Shuffle(high, Vector128.Create(1, 2, 3, -1));
-        t += Vector128.Shuffle(t, Vector128.Create(1, 2, 3, -1)) + Vector128.Shuffle(t, Vector128.Create(2, 3, -1, -1));
-        var rotate = Vector256.Create(1, 2, 3, 4, 5, 6, 7, 0);
-        ch.Dx = Vector256.Shuffle(dx, rotate).WithUpper(ndx);
-        ch.Dl = Vector256.Shuffle(dl, rotate).WithUpper(Vector128.Create(value) - t);
+        value += (round + sum) >> shift;
+        ch.Push(value);
         return value;
     }
 

@@ -118,7 +118,7 @@ internal sealed partial class Probe
         try
         {
             var decoder = info.Create(st.Par, _file.CodecOptions(_d.Streams, st, _d));
-            decoder.PacketTimeBase = st.TimeBase;
+            (decoder.PacketTimeBase, decoder.AlignedCropping) = (st.TimeBase, true);
             return decoder;
         }
         catch (FFmpegException e)
@@ -202,6 +202,16 @@ internal sealed partial class Probe
         if (_readFrames) foreach (var s in _streams) Decode(s, null);
     }
 
+    private bool Receive(Track s, Decoder decoder)
+    {
+        try { return decoder.TryReceive(_frame); }
+        catch (FFmpegException e)
+        {
+            Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
+            return Receive(s, decoder);
+        }
+    }
+
     /// <summary>av_read_frame; an error ends the input, and the frames decoded so far are still shown.</summary>
     private bool ReadPacket(Packet pkt)
     {
@@ -231,7 +241,7 @@ internal sealed partial class Probe
         {
             Log.Error($"Error decoding stream #{s.St.Index}: {e.Message}");
         }
-        while (decoder.TryReceive(_frame))
+        while (Receive(s, decoder))
         {
             s.Frames++;
             // the data of a view precedes that of the stream
@@ -467,7 +477,7 @@ internal sealed partial class Probe
         _t.End();
     }
 
-    /// <summary>print_film_grain_params for H.274; the other type needs an AV1 decoder.</summary>
+    /// <summary>print_film_grain_params.</summary>
     private void ShowFilmGrain(ReadOnlySpan<byte> d)
     {
         _t.Str("type", I32(d, 0) switch { 0 => "none", 1 => "av1", _ => "h274" });
@@ -480,7 +490,11 @@ internal sealed partial class Probe
         _t.Str("color_primaries", ProbeTables.ColorPrimaries(I32(d, 36)) ?? "unknown");
         _t.Str("color_trc", ProbeTables.ColorTransfer(I32(d, 40)) ?? "unknown");
         _t.Str("color_space", ProbeTables.ColorSpace(I32(d, 44)) ?? "unknown");
-        if (I32(d, 0) == 1) return;
+        if (I32(d, 0) == 1)
+        {
+            ShowAomFilmGrain(d);
+            return;
+        }
         _t.Int("model_id", I32(d, 56));
         _t.Int("blending_mode_id", I32(d, 60));
         _t.Int("log2_scale_factor", I32(d, 64));
@@ -507,6 +521,50 @@ internal sealed partial class Probe
             _t.End();
         }
         _t.End();
+    }
+
+    private void ShowAomFilmGrain(ReadOnlySpan<byte> d)
+    {
+        int lag = I32(d, 144), points = I32(d, 56), coefficients = 2 * lag * (lag + 1), fromLuma = I32(d, 88);
+        _t.Int("chroma_scaling_from_luma", fromLuma);
+        _t.Int("scaling_shift", I32(d, 140));
+        _t.Int("ar_coeff_lag", lag);
+        _t.Int("ar_coeff_shift", I32(d, 224));
+        _t.Int("grain_scale_shift", I32(d, 228));
+        _t.Int("overlap_flag", I32(d, 256));
+        _t.Int("limit_output_range", I32(d, 260));
+        _t.Begin(SectionId.FrameSideDataComponentList);
+        if (points != 0)
+        {
+            _t.Begin(SectionId.FrameSideDataComponent, "Y");
+            _t.Int("bit_depth_luma", I32(d, 48));
+            _t.Str("y_points_value", List(d[60..], points, 2, false));
+            _t.Str("y_points_scaling", List(d[61..], points, 2, false));
+            _t.Str("ar_coeffs_y", List(d[148..], coefficients, 1, true));
+            _t.End();
+        }
+        for (int c = 0; c < 2; c++)
+        {
+            int n = I32(d, 92 + 4 * c);
+            if (n == 0 && fromLuma == 0) continue;
+            _t.Begin(SectionId.FrameSideDataComponent, c == 0 ? "Cb" : "Cr");
+            _t.Int("bit_depth_chroma", I32(d, 52));
+            _t.Str("uv_points_value", List(d[(100 + 20 * c)..], n, 2, false));
+            _t.Str("uv_points_scaling", List(d[(101 + 20 * c)..], n, 2, false));
+            _t.Str("ar_coeffs_uv", List(d[(172 + 25 * c)..], coefficients + (points != 0 ? 1 : 0), 1, true));
+            _t.Int("uv_mult", I32(d, 232 + 4 * c));
+            _t.Int("uv_mult_luma", I32(d, 240 + 4 * c));
+            _t.Int("uv_offset", I32(d, 248 + 4 * c));
+            _t.End();
+        }
+        _t.End();
+
+        static string List(ReadOnlySpan<byte> d, int count, int step, bool signed)
+        {
+            var s = new string[count];
+            for (int i = 0; i < count; i++) s[i] = (signed ? (sbyte)d[i * step] : (int)d[i * step]).ToString(CultureInfo.InvariantCulture);
+            return string.Join(' ', s);
+        }
     }
 
     private void ShowSideData(List<SideData> list, SectionId listId, SectionId id, CodecParameters par) => ShowSideData(list, listId, id, par.Width, par.Height);

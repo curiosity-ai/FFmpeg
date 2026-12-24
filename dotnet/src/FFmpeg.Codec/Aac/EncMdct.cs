@@ -13,6 +13,7 @@ internal sealed class EncMdct
     private readonly int _n2;
     private readonly float[] _er, _ei, _zr, _zi, _fr, _fi;
     private readonly int[] _map;
+    private readonly int[]? _in15, _out15;
     /// <summary>cos and "wim" (reversed cos) tables, indexed by log2 of the FFT size.</summary>
     private readonly float[][] _cos = new float[12][], _wim = new float[12][];
 
@@ -27,9 +28,11 @@ internal sealed class EncMdct
             _er[i] = (float)(Math.Cos(alpha) * sc);
             _ei[i] = (float)(Math.Sin(alpha) * sc);
         }
-        _map = new int[n2];
-        for (int i = 0; i < n2; i++) _map[-Permute(i, n2) & (n2 - 1)] = i;
-        for (int log = 3; 1 << log <= n2; log++)
+        int m = int.IsPow2(n2) ? n2 : n2 / 15;
+        _map = new int[m];
+        for (int i = 0; i < m; i++) _map[-Permute(i, m) & (m - 1)] = i;
+        if (m != n2) (_in15, _out15) = Maps(m);
+        for (int log = 3; 1 << log <= m; log++)
         {
             int len = 1 << log, n4 = len / 4;
             double freq = 2 * Math.PI / len;
@@ -50,9 +53,118 @@ internal sealed class EncMdct
         return Permute(i, len) * 4 + 1 - 2 * ((i & len) == 0 ? 1 : 0);
     }
 
+    /// <summary>ff_tx_gen_compound_mapping for 15 * m, with the input map of the 15 point transform in it.</summary>
+    private static (int[], int[]) Maps(int m)
+    {
+        int len = 15 * m, mInv = Inverse(m, 15), nInv = Inverse(15, m);
+        int[] input = new int[len], output = new int[len], t = new int[15];
+        for (int j = 0; j < m; j++)
+            for (int i = 0; i < 15; i++)
+            {
+                input[j * 15 + i] = (i * m + j * 15) % len;
+                output[(i * m * mInv + j * 15 * nInv) % len] = i * m + j;
+            }
+        for (int k = 0; k < len; k += 15)
+        {
+            input.AsSpan(k, 15).CopyTo(t);
+            for (int a = 0; a < 5; a++)
+                for (int b = 0; b < 3; b++) input[k + a * 3 + b] = t[(a * 3 + b * 5) % 15];
+        }
+        return (input, output);
+        static int Inverse(int n, int mod) { n %= mod; for (int x = 1; x < mod; x++) if (n * x % mod == 1) return x; return 1; }
+    }
+
+    /// <summary>ff_tx_mdct_pfa_15xM_fwd</summary>
+    private void Forward15(ReadOnlySpan<float> src, Span<float> dst)
+    {
+        int len4 = _n2, len3 = len4 * 3, len8 = len4 >> 1, m = len4 / 15;
+        src = src[..(4 * len4)];
+        dst = dst[..(2 * len4)];
+        Span<float> zr = _zr.AsSpan(0, len4), zi = _zi.AsSpan(0, len4), re = stackalloc float[15], im = stackalloc float[15];
+        ReadOnlySpan<float> er = _er.AsSpan(0, len4), ei = _ei.AsSpan(0, len4);
+        ReadOnlySpan<int> output = _out15.AsSpan(0, len4);
+        for (int i = 0; i < m; i++)
+        {
+            var map = _in15.AsSpan(15 * i, 15);
+            for (int j = 0; j < map.Length; j++)
+            {
+                int h = map[j], k = 2 * h;
+                float r, x;
+                if (k < len4) (r, x) = (-src[len4 + k] + src[len4 - 1 - k], -src[len3 + k] + -src[len3 - 1 - k]);
+                else (r, x) = (-src[len4 + k] + -src[5 * len4 - 1 - k], src[k - len4] + -src[len3 - 1 - k]);
+                im[j] = r * er[h] - x * ei[h];
+                re[j] = r * ei[h] + x * er[h];
+            }
+            Fft15(re, im, zr[_map[i]..], zi[_map[i]..], m);
+        }
+        int log = System.Numerics.BitOperations.Log2((uint)m);
+        for (int i = 0; i < len4; i += m) Fft(zr.Slice(i, m), zi.Slice(i, m), log);
+        for (int i = 0; i < len8; i++)
+        {
+            int i0 = len8 + i, i1 = len8 - i - 1, s0 = output[i0], s1 = output[i1];
+            float r1 = zr[s1], m1 = zi[s1], r0 = zr[s0], m0 = zi[s0];
+            dst[2 * i1 + 1] = r0 * ei[i0] - m0 * er[i0];
+            dst[2 * i0] = r0 * er[i0] + m0 * ei[i0];
+            dst[2 * i0 + 1] = r1 * ei[i1] - m1 * er[i1];
+            dst[2 * i1] = r1 * er[i1] + m1 * ei[i1];
+        }
+    }
+
+    private static readonly float s_c5 = (float)Math.Cos(2 * Math.PI / 5), s_c10 = (float)Math.Cos(2 * Math.PI / 10), s_s5 = (float)Math.Sin(2 * Math.PI / 5), s_s10 = (float)Math.Sin(2 * Math.PI / 10),
+        s_c12 = (float)Math.Cos(2 * Math.PI / 12), s_c6 = (float)Math.Cos(2 * Math.PI / 6);
+
+    private static void Fft15(ReadOnlySpan<float> re, ReadOnlySpan<float> im, Span<float> or, Span<float> oi, int stride)
+    {
+        Span<float> tr = stackalloc float[16], ti = stackalloc float[16];
+        re = re[..15];
+        im = im[..15];
+        for (int i = 0; i < 5; i++)
+        {
+            int k = 3 * i;
+            float r0 = re[k], i0 = im[k], t1r = im[k + 1] - im[k + 2], t2i = im[k + 1] + im[k + 2], t1i = re[k + 1] - re[k + 2], t2r = re[k + 1] + re[k + 2];
+            tr[i] = r0 + t2r;
+            ti[i] = i0 + t2i;
+            t1r = s_c12 * t1r;
+            t1i = s_c12 * t1i;
+            t2r = s_c6 * t2r;
+            t2i = s_c6 * t2i;
+            tr[5 + i] = r0 - t2r + t1r;
+            ti[5 + i] = i0 - t2i - t1i;
+            tr[10 + i] = r0 - t2r - t1r;
+            ti[10 + i] = i0 - t2i + t1i;
+        }
+        Fft5(tr, ti, or, oi, 0, 6 * stride, 12 * stride, 3 * stride, 9 * stride);
+        Fft5(tr[5..], ti[5..], or, oi, 10 * stride, stride, 7 * stride, 13 * stride, 4 * stride);
+        Fft5(tr[10..], ti[10..], or, oi, 5 * stride, 11 * stride, 2 * stride, 8 * stride, 14 * stride);
+    }
+
+    private static void Fft5(ReadOnlySpan<float> re, ReadOnlySpan<float> im, Span<float> or, Span<float> oi, int d0, int d1, int d2, int d3, int d4)
+    {
+        re = re[..5];
+        im = im[..5];
+        float dr = re[0], di = im[0];
+        float t1i = re[1] - re[4], t0r = re[1] + re[4], t1r = im[1] - im[4], t0i = im[1] + im[4];
+        float t3i = re[2] - re[3], t2r = re[2] + re[3], t3r = im[2] - im[3], t2i = im[2] + im[3];
+        or[d0] = dr + t0r + t2r;
+        oi[d0] = di + t0i + t2i;
+        float t4r = s_c5 * t2r - s_c10 * t0r, n0r = s_c5 * t0r - s_c10 * t2r, t4i = s_c5 * t2i - s_c10 * t0i, n0i = s_c5 * t0i - s_c10 * t2i;
+        float t5r = s_s5 * t3r - s_s10 * t1r, n1r = s_s5 * t1r + s_s10 * t3r, t5i = s_s5 * t3i - s_s10 * t1i, n1i = s_s5 * t1i + s_s10 * t3i;
+        float z0r = n0r - n1r, z3r = n0r + n1r, z0i = n0i - n1i, z3i = n0i + n1i;
+        float z2r = t4r - t5r, z1r = t4r + t5r, z2i = t4i - t5i, z1i = t4i + t5i;
+        or[d1] = dr + z3r;
+        oi[d1] = di + z0i;
+        or[d2] = dr + z2r;
+        oi[d2] = di + z1i;
+        or[d3] = dr + z1r;
+        oi[d3] = di + z2i;
+        or[d4] = dr + z0r;
+        oi[d4] = di + z3i;
+    }
+
     /// <summary>4 * n2 windowed samples to 2 * n2 coefficients.</summary>
     public void Forward(ReadOnlySpan<float> src, Span<float> dst)
     {
+        if (_in15 is not null) { Forward15(src, dst); return; }
         int len2 = _n2, len4 = len2 >> 1, len3 = len2 * 3;
         src = src[..(4 * len2)];
         dst = dst[..(2 * len2)];

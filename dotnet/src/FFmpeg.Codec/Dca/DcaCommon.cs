@@ -33,6 +33,13 @@ public static class DcaConst
     internal static FFmpegException Bad(string what) => FFmpegException.InvalidData("DTS: invalid " + what);
     internal static FFmpegException Unsupported(string what) => FFmpegException.NotSupported("DTS: " + what);
 
+    /// <summary>ff_dca_check_crc: the CRC-16 over the bits p1 to p2 must be 0, with -err_detect crccheck or careful.</summary>
+    internal static void CheckCrc(DcaDecoder? dca, in BitReader gb, int p1, int p2, string what)
+    {
+        if (dca is null || (dca.Detection & (ErrorDetection.CrcCheck | ErrorDetection.Careful)) == 0) return;
+        if (((p1 | p2) & 7) != 0 || p1 < 0 || p2 > gb.SizeInBits || p2 - p1 < 16 || FFmpeg.Util.Crc.Crc16Ccitt.Update(0xffff, gb.Buffer[(p1 / 8)..(p2 / 8)]) != 0) throw Bad(what + " checksum");
+    }
+
     /// <summary>ff_dca_seek_bits.</summary>
     internal static void SeekTo(ref BitReader gb, int p, string what)
     {

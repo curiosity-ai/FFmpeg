@@ -1,4 +1,5 @@
 // Port of the parts of libavutil/frame.{c,h} needed by the C# codecs (LGPL-2.1-or-later).
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Util;
@@ -151,6 +152,14 @@ public sealed class Frame : IDisposable
         return p.Buffer!.Span.Slice(p.Offset + y * p.Stride, byteCount);
     }
 
+    /// <summary>From the start of a row to the end of the buffer; works for negative strides.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Span<byte> Row(int plane, int y)
+    {
+        ref var p = ref _planes[plane];
+        return p.Buffer!.Span[(p.Offset + y * p.Stride)..];
+    }
+
     /// <summary>All sample bytes of an audio plane.</summary>
     public Span<byte> AudioData(int plane) =>
         Data(plane)[..(SampleCount * SampleFormat.BytesPerSample * (SampleFormat.IsPlanar ? 1 : ChannelLayout.Channels))];
@@ -169,6 +178,39 @@ public sealed class Frame : IDisposable
         (Width, Height, PixelFormat) = (src.Width, src.Height, src.PixelFormat);
         (SampleCount, SampleFormat, ChannelLayout) = (src.SampleCount, src.SampleFormat, src.ChannelLayout);
         CopyProps(src);
+    }
+
+    /// <summary>
+    /// av_frame_apply_cropping. With aligned (no AV_FRAME_CROP_UNALIGNED), less is cut off on the left if the lines would not start at a
+    /// multiple of 32 bytes. Impossible values are dropped.
+    /// </summary>
+    public void ApplyCropping(bool aligned)
+    {
+        if ((CropLeft | CropRight | CropTop | CropBottom) == 0) return;
+        if (CropLeft + CropRight < Width && CropTop + CropBottom < Height)
+        {
+            var d = PixelFormats.Get(PixelFormat);
+            if (aligned && CropLeft != 0)
+            {
+                int min = int.MaxValue;
+                for (int p = 0; p < PlaneCount; p++)
+                    if (Offset(d, p) is var o and not 0) min = Math.Min(min, BitOperations.TrailingZeroCount(o));
+                if (min < 5) CropLeft &= ~((1 << 5 + BitOperations.TrailingZeroCount(CropLeft) - min) - 1);
+            }
+            for (int p = 0; p < PlaneCount; p++) _planes[p].Offset += Offset(d, p);
+            Width -= CropLeft + CropRight;
+            Height -= CropTop + CropBottom;
+        }
+        CropLeft = CropRight = CropTop = CropBottom = 0;
+
+        int Offset(PixFmtDescriptor d, int p) =>
+            (CropTop >> (p is 1 or 2 ? d.Log2ChromaH : 0)) * _planes[p].Stride + (CropLeft >> (p is 1 or 2 ? d.Log2ChromaW : 0)) * Step(d, p);
+
+        static int Step(PixFmtDescriptor d, int p)
+        {
+            foreach (var c in d.Comp) if (c.Plane == p) return c.Step;
+            return 0;
+        }
     }
 
     /// <summary>av_frame_copy_props.</summary>

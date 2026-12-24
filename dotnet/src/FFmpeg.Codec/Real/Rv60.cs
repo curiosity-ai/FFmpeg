@@ -204,8 +204,14 @@ internal static partial class Rv60
     {
         int lastl = p.L[size + 1];
         int lastt = p.T[size + 1];
-        Span<int> tmp1 = stackalloc int[64], tmp2 = stackalloc int[64];
-        Span<int> topRef = stackalloc int[64], leftRef = stackalloc int[64];
+        Stack64<int> tmp1Buf = default;
+        Span<int> tmp1 = tmp1Buf;
+        Stack64<int> tmp2Buf = default;
+        Span<int> tmp2 = tmp2Buf;
+        Stack64<int> topRefBuf = default;
+        Span<int> topRef = topRefBuf;
+        Stack64<int> leftRefBuf = default;
+        Span<int> leftRef = leftRefBuf;
         int shift = 0;
 
         for (int i = 0; i < size; i++)
@@ -1706,8 +1712,10 @@ internal static partial class Rv60
 
     internal static void FilterLumaEdge(HPtr<byte> dst, int step, int stride, int mode1, int mode2, int lim1, int lim2)
     {
-        Span<short> diffQ1q0 = stackalloc short[4];
-        Span<short> diffP1p0 = stackalloc short[4];
+        InlineArray4<short> diffQ1q0Buf = default;
+        Span<short> diffQ1q0 = diffQ1q0Buf;
+        InlineArray4<short> diffP1p0Buf = default;
+        Span<short> diffP1p0 = diffP1p0Buf;
         int strP = 0, strQ = 0, msum = 0, maxprod = 0;
         bool weak = false;
 

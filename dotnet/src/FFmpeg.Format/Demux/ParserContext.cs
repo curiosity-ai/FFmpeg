@@ -95,10 +95,12 @@ internal sealed class ParserContext(Parser parser)
         else
         {
             Parser.FetchTimestamp ??= FetchTimestamp;
+            if (Parser.OwnsTimestamps) Parser.BeginInput(new(_slots[_start].Offset, _slots[_start].End, _slots[_start].Pts, _slots[_start].Dts, _slots[_start].Pos, _curOffset));
             index = used = Parser.Parse(data, out frame);
             // C reports a negative index when the frame ended inside data buffered earlier; frames are contiguous, so derive it from the size.
-            if (used == 0 && !frame.IsEmpty) index = Math.Min(0, NextFrameOffset + frame.Length - _curOffset);
+            if (used == 0 && !frame.IsEmpty && !Parser.OwnsTimestamps) index = Math.Min(0, NextFrameOffset + frame.Length - _curOffset);
         }
+        if (Parser.OwnsTimestamps && !CompleteFrames && !frame.IsEmpty) (NextFrameOffset, (Pts, Dts, Pos, Offset)) = (Parser.FrameStart, Parser.FrameStamp);
         if (UseCodecTimestamps && Parser.CodecPts != FFConst.NoPts) Pts = Parser.CodecPts;
         if (Parser.UsesTimestamps) (Pts, _fetch) = (Parser.Pts, true);
         if (Parser.OverridePts != FFConst.NoPts) (Pts, Parser.OverridePts) = (Parser.OverridePts, FFConst.NoPts);

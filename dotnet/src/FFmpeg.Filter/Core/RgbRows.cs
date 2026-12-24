@@ -111,17 +111,33 @@ public abstract class RgbFilter : VideoFilter
 
     protected override void OnFrame(int pad, Frame f)
     {
-        MakeWritable(f);
-        if (Prepare(f))
+        if (!Prepare(f))
         {
-            if (Depth == 32) Process<U16>(f, true);
-            else if (Depth > 8) Process<U16>(f, false);
-            else Process<U8>(f, false);
+            Send(0, f);
+            return;
         }
-        Send(0, f);
+        var o = f;
+        if (_layout.Step == 1 && !Writable(f))
+        {
+            // planes: straight into a new frame, without a copy
+            o = NewLike(f);
+            if (f.PlaneCount > 3 && !WithAlpha) CopyPlane(o, 3, f, 3, f.Width * In.Desc.Comp[3].Step, f.Height);
+        }
+        else MakeWritable(f);
+        if (Depth == 32) Process<U16>(f, o, true);
+        else if (Depth > 8) Process<U16>(f, o, false);
+        else Process<U8>(f, o, false);
+        if (o != f) Graph.Recycle(f);
+        Send(0, o);
     }
 
-    private void Process<T>(Frame f, bool f32) where T : struct, IPix
+    internal static bool Writable(Frame f)
+    {
+        foreach (ref var p in f.Planes) if (!p.Buffer!.IsWritable) return false;
+        return true;
+    }
+
+    private void Process<T>(Frame f, Frame o, bool f32) where T : struct, IPix
     {
         int n = WithAlpha ? _layout.Count : 3, w = f.Width;
         for (int y = 0; y < f.Height; y++)
@@ -131,8 +147,8 @@ public abstract class RgbFilter : VideoFilter
                 else Floats.Load<T>(_layout.Row(f, c, y), _layout.Step, _row[c].AsSpan(0, w));
             Row(_row[0], _row[1], _row[2], _row[3]);
             for (int c = 0; c < n; c++)
-                if (f32) Floats.StoreF32(_row[c].AsSpan(0, w), _layout.Row(f, c, y));
-                else Floats.Store<T>(_row[c].AsSpan(0, w), _layout.Row(f, c, y), _layout.Step, Max);
+                if (f32) Floats.StoreF32(_row[c].AsSpan(0, w), _layout.Row(o, c, y));
+                else Floats.Store<T>(_row[c].AsSpan(0, w), _layout.Row(o, c, y), _layout.Step, Max);
         }
     }
 

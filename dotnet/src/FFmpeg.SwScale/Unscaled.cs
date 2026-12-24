@@ -62,6 +62,12 @@ internal sealed class Unscaled
         FmtInfo si = _s, di = _d;
         Action<Frame, Frame>? r = null;
         bool needsDither = di.IsAnyRgb && di.Bpp < 24 && (di.Bpp < si.Bpp || !si.IsAnyRgb);
+        if (si.IsBayer)
+        {
+            if (d is not (Rgb24 or Rgb48le or Yuv420p)) return Bswap16;
+            var bayer = new Bayer(si, di, _w, _h, _rgb2yuv);
+            return bayer.Run;
+        }
         bool lq = (flags & (SwsFlags.FastBilinear | SwsFlags.Point)) != 0;
 
         if ((s is Yuv420p or Yuva420p) && (d is Nv12 or Nv21)) r = PlanarToSemi;
@@ -88,8 +94,11 @@ internal sealed class Unscaled
         if (IsX2(d) && si.IsPlanarRgb && !si.IsFloat && si.Depth >= 10) r = PlanarToPacked16;
         if (si.Depth == 8 && si.IsPackedRgb && (d is Gbrp or Gbrap)) r = Packed8ToPlanar;
         if (FmtInfo.SwapEndian(s) == d && d != None && !si.IsFloat && Bswap16Listed(si)) r = Bswap16;
+        if (FmtInfo.SwapEndian(s) == d && d != None && si.IsFloat && si.IsPlanarRgb && si.Depth == 32) r = PlanarCopy;
         if (si.UsePal && (d is Gbrp or Gbrap || IsByteRgb(d))) r = PalToRgb;
         if (s == Yuv422p && (d is Yuyv422 or Uyvy422)) r = PlanarTo422;
+        if (s == Gray && d == Grayf32le) r = GrayToFloat;
+        if (s == Grayf32le && d == Gray) r = FloatToGray;
         if (lq && (s is Yuv420p or Yuva420p) && (d is Yuyv422 or Uyvy422)) r = PlanarTo422;
         if ((s is Yuyv422 or Uyvy422) && (d is Yuv420p or Yuva420p)) r = Packed422To420;
         if ((s is Yuyv422 or Uyvy422) && d == Yuv422p) r = Packed422To422;
@@ -97,7 +106,7 @@ internal sealed class Unscaled
 
         bool sg = si.IsGray && !si.IsAlpha, dg = di.IsGray && !di.IsAlpha;
         if (s == d || (s == Yuva420p && d == Yuv420p) || (s == Yuv420p && d == Yuva420p) ||
-            (si.IsFloat == di.IsFloat && ((si.IsPlanarYuv && dg) || (di.IsPlanarYuv && sg) || (sg && dg) ||
+            (si.IsFloat == di.IsFloat && si.IsFloat16 == di.IsFloat16 && ((si.IsPlanarYuv && dg) || (di.IsPlanarYuv && sg) || (sg && dg) ||
                 (si.IsPlanarYuv && di.IsPlanarYuv && _chrHSub == _srcChrHSub && _chrVSub == _srcChrVSub &&
                  si.IsSemiPlanar == di.IsSemiPlanar && si.IsSwappedChroma == di.IsSwappedChroma))))
             r = si.IsPacked ? PackedCopy : PlanarCopy;
@@ -119,10 +128,20 @@ internal sealed class Unscaled
         return c.Depth <= 16;
     }
 
+    private void GrayToFloat(Frame src, Frame dst)
+    {
+        for (int y = 0; y < _h; y++) FloatRows.Gray8ToSingle(src.Row(0, y, _w), dst.Row(0, y, 4 * _w), _w);
+    }
+
+    private void FloatToGray(Frame src, Frame dst)
+    {
+        for (int y = 0; y < _h; y++) FloatRows.SingleToGray8(src.Row(0, y, 4 * _w), dst.Row(0, y, _w), _w);
+    }
+
     // ----- helpers -----
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Span<byte> Row(Frame f, int p, int y) => f.Data(p)[(y * f.Stride(p))..];
+    private static Span<byte> Row(Frame f, int p, int y) => f.Row(p, y);
 
     private static ushort Rd(ReadOnlySpan<byte> s, int off, bool be) =>
         be ? BinaryPrimitives.ReadUInt16BigEndian(s[off..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[off..]);
@@ -420,7 +439,7 @@ internal sealed class Unscaled
         if (o.TakesBytes)
         {
             for (int y = 0; y < _h; y++)
-                o.WriteBytes(dst.Data(0)[(y * dst.Stride(0))..], y, src.Row(0, y, _w), src.Row(1, y >> vs, cw), src.Row(2, y >> vs, cw));
+                o.WriteBytes(dst.Row(0, y), y, src.Row(0, y, _w), src.Row(1, y >> vs, cw), src.Row(2, y >> vs, cw));
             return;
         }
         ReadOnlySpan<int> zero = [0];

@@ -12,6 +12,21 @@ public readonly record struct DownmixInfo(DownmixType Preferred, double Center, 
     /// <summary>AV_FRAME_DATA_DOWNMIX_INFO.</summary>
     public const int SideDataType = 4;
 
+    /// <summary>AV_FRAME_DATA_DOWNMIX_MATRIX.</summary>
+    public const int MatrixSideDataType = 37;
+
+    /// <summary>The coefficients [out * inputs + in] of an AVDownmixMatrix; null if the data is invalid.</summary>
+    public static double[]? Matrix(ReadOnlySpan<byte> d)
+    {
+        if (d.Length < 24) return null;
+        int n = BinaryPrimitives.ReadInt32LittleEndian(d[8..]);
+        long o = BinaryPrimitives.ReadInt64LittleEndian(d[16..]);
+        if (n <= 0 || o < 24 || o + 8L * n > d.Length) return null;
+        var m = new double[n];
+        for (int i = 0; i < n; i++) m[i] = BinaryPrimitives.ReadDoubleLittleEndian(d[((int)o + 8 * i)..]);
+        return m;
+    }
+
     public SideData ToSideData()
     {
         var d = new byte[48];

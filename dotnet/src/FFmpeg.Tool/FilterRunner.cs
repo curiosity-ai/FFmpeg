@@ -64,7 +64,7 @@ internal sealed class FilterInput(FilterRunner runner, MediaType type, string? l
     internal BufferSource? Source;
     /// <summary>An empty frame with the current parameters.</summary>
     internal Frame? Format;
-    internal byte[]? Matrix, Downmix;
+    internal byte[]? Matrix, Downmix, DownmixMatrix;
     internal bool MatrixApplied, Eof;
     internal Rational TimeBase;
     internal readonly Queue<Frame> Queued = new();
@@ -257,12 +257,12 @@ internal sealed class FilterRunner : IDisposable
         if (f.IsVideo) (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation, p.AlphaMode) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation, f.AlphaMode);
         else (p.SampleFormat, p.SampleRate, p.ChannelLayout) = (f.SampleFormat, f.SampleRate, f.ChannelLayout);
         i.TimeBase = !f.IsVideo ? new(1, f.SampleRate) : i.ConstantRate ? i.FrameRate.Invert() : f.TimeBase;
-        (i.Matrix, i.Downmix) = (matrix, downmix);
+        (i.Matrix, i.Downmix, i.DownmixMatrix) = (matrix, downmix, DownmixOf(f, DownmixInfo.MatrixSideDataType));
     }
 
-    private static byte[]? DownmixOf(Frame f)
+    private static byte[]? DownmixOf(Frame f, int type = DownmixInfo.SideDataType)
     {
-        if (f.SideData is { } l) foreach (var s in l) if (s.Type == DownmixInfo.SideDataType) return s.Data;
+        if (f.SideData is { } l) foreach (var s in l) if (s.Type == type) return s.Data;
         return null;
     }
 
@@ -273,7 +273,7 @@ internal sealed class FilterRunner : IDisposable
         if (i.Format is not { } p) return true;
         return (f.IsVideo
             ? p.PixelFormat != f.PixelFormat || p.Width != f.Width || p.Height != f.Height || p.ColorSpace != f.ColorSpace || p.ColorRange != f.ColorRange || p.ChromaLocation != f.ChromaLocation || p.AlphaMode != f.AlphaMode
-            : p.SampleFormat != f.SampleFormat || p.SampleRate != f.SampleRate || p.ChannelLayout != f.ChannelLayout) || !SameData(i.Matrix, matrix) || !SameData(i.Downmix, downmix);
+            : p.SampleFormat != f.SampleFormat || p.SampleRate != f.SampleRate || p.ChannelLayout != f.ChannelLayout) || !SameData(i.Matrix, matrix) || !SameData(i.Downmix, downmix) || !SameData(i.DownmixMatrix, DownmixOf(f, DownmixInfo.MatrixSideDataType));
     }
 
     private static void Append(FilterGraph g, ref Filter.Filter f, ref int pad, string name, string args, string? instance = null)
@@ -415,6 +415,7 @@ internal sealed class FilterRunner : IDisposable
     /// <summary>The mix levels of the source, as config_output of af_aresample.c applies them to a stereo or mono output.</summary>
     private void ApplyDownmix(FilterGraph g)
     {
+        if (_simple && Inputs[0] is { Type: MediaType.Audio, DownmixMatrix: { } m }) g.DownmixMatrix = DownmixInfo.Matrix(m);
         if (!_simple || Inputs[0] is not { Type: MediaType.Audio, Downmix: { } data }) return;
         var list = new List<SideData> { new(DownmixInfo.SideDataType, data) };
         if (DownmixInfo.From(list) is not { } d) return;

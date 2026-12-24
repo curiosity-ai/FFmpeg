@@ -220,8 +220,14 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             if (fmt == PixelFormat.None) throw FFmpegException.InvalidArgument($"Unknown pixel format requested: {name}.");
             if (enc.PixelFormats is { Length: > 0 } allowed && !allowed.Contains(fmt))
             {
-                fmt = PixelFormatChoice.BestOf(allowed, fmt, PixelFormats.Get(fmt).NbComponents % 2 == 0);
-                Log.Warn($"Incompatible pixel format '{name}' for codec '{enc.Name}', auto-selecting format '{PixelFormats.Get(fmt).Name}'");
+                // the name without the byte order means that of the machine, but the encoder may only have the other one
+                var other = name == PixelFormats.GetName(fmt) ? PixelFormat.None : PixelFormats.FromName(name + (PixelFormats.GetName(fmt).EndsWith("le") ? "be" : "le"));
+                if (other == PixelFormat.None || !allowed.Contains(other))
+                {
+                    other = PixelFormatChoice.BestOf(allowed, fmt, PixelFormats.Get(fmt).NbComponents % 2 == 0);
+                    Log.Warn($"Incompatible pixel format '{PixelFormats.GetName(fmt)}' for codec '{enc.Name}', auto-selecting format '{PixelFormats.GetName(other)}'");
+                }
+                fmt = other;
             }
             g.Formats = [(int)fmt];
         }
@@ -397,11 +403,14 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
 
     // ----- stream copy -----
 
+    /// <summary>A stream copy without -tag.</summary>
+    public bool CopiesTag { get; private set; }
+
     /// <summary>streamcopy_init.</summary>
     private void SetUpCopy(InputStream ist)
     {
         var par = StreamSetup.CopyParameters(ist.Par);
-        if (_tag != 0) par.CodecTag = _tag;
+        if (_tag != 0) par.CodecTag = _tag; else CopiesTag = true;
         var fr = For("r") is { } r && Type == MediaType.Video ? ParseUtils.VideoRate(r) : ist.FrameRate;
         St.AvgFrameRate = fr.Num != 0 ? fr : ist.St.AvgFrameRate;
         if (St.TimeBase.Num <= 0 || St.TimeBase.Den <= 0) St.TimeBase = fr.Num != 0 ? fr.Invert() : Rational.Reduce(ist.St.TimeBase.Num, ist.St.TimeBase.Den);

@@ -132,6 +132,8 @@ public sealed class FramePackFilter : QueueFilter
 
 public sealed class Stereo3DFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     private const int MonoL = 14, MonoR = 15, RowsLR = 16, RowsRL = 17, SbsLR = 18, SbsRL = 19, Sbs2LR = 20, Sbs2RL = 21, AbLR = 22, AbRL = 23, Ab2LR = 24, Ab2RL = 25, AltLR = 26, AltRL = 27, CheckLR = 28, CheckRL = 29, ColsLR = 30, ColsRL = 31, Hdmi = 32;
 
     private struct Component { public int Format, Width, Height, OffLeft, OffRight, OffLStep, OffRStep, RowLeft, RowRight, RowStep; }

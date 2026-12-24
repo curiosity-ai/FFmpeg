@@ -143,7 +143,8 @@ internal static partial class Vvc
         byte lfase = fc.Ps.Pps.R.PpsLoopFilterAcrossSlicesEnabledFlag;
         byte noTileFilter = (byte)(pps.R.NumTilesInPic > 1 && pps.R.PpsLoopFilterAcrossTilesEnabledFlag == 0 ? 1 : 0);
         byte noSubpicFilter = (byte)(rsps.SpsNumSubpicsMinus1 != 0 && rsps.SpsLoopFilterAcrossSubpicEnabledFlag[subpicIdx] == 0 ? 1 : 0);
-        Span<byte> lfEdge = stackalloc byte[4];
+        InlineArray4<byte> lfEdgeBuf = default;
+        Span<byte> lfEdge = lfEdgeBuf;
 
         restore[0] = noSubpicFilter != 0 || noTileFilter != 0 || lfase == 0 || rsps.SpsVirtualBoundariesEnabledFlag != 0 ? 1 : 0;
 
@@ -272,9 +273,12 @@ internal static partial class Vvc
         Span<int> edges = [rx == 0 ? 1 : 0, ry == 0 ? 1 : 0, rx == fc.Ps.Pps.CtbWidth - 1 ? 1 : 0, ry == fc.Ps.Pps.CtbHeight - 1 ? 1 : 0];
         SaoParams sao = fc.Tab.Sao[ry * fc.Ps.Pps.CtbWidth + rx];
         // flags indicating unfilterable edges
-        Span<byte> vertEdge = stackalloc byte[2];
-        Span<byte> horizEdge = stackalloc byte[2];
-        Span<byte> diagEdge = stackalloc byte[4];
+        InlineArray2<byte> vertEdgeBuf = default;
+        Span<byte> vertEdge = vertEdgeBuf;
+        InlineArray2<byte> horizEdgeBuf = default;
+        Span<byte> horizEdge = horizEdgeBuf;
+        InlineArray4<byte> diagEdgeBuf = default;
+        Span<byte> diagEdge = diagEdgeBuf;
         int restore = 0, vbX = 0, vbY = 0;
 
         if (sps.R.SpsVirtualBoundariesEnabledFlag != 0)
@@ -728,12 +732,18 @@ internal static partial class Vvc
 
     internal static void VvcDeblock(VvcLocal lc, int x0, int y0, int rs, int vertical)
     {
-        Span<int> beta = stackalloc int[4];
-        Span<int> tc = stackalloc int[4];
-        Span<byte> maxLenP = stackalloc byte[4];
-        Span<byte> maxLenQ = stackalloc byte[4];
-        Span<byte> noP = stackalloc byte[4];
-        Span<byte> noQ = stackalloc byte[4];
+        InlineArray4<int> betaBuf = default;
+        Span<int> beta = betaBuf;
+        InlineArray4<int> tcBuf = default;
+        Span<int> tc = tcBuf;
+        InlineArray4<byte> maxLenPBuf = default;
+        Span<byte> maxLenP = maxLenPBuf;
+        InlineArray4<byte> maxLenQBuf = default;
+        Span<byte> maxLenQ = maxLenQBuf;
+        InlineArray4<byte> noPBuf = default;
+        Span<byte> noP = noPBuf;
+        InlineArray4<byte> noQBuf = default;
+        Span<byte> noQ = noQBuf;
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = fc.Ps.Sps;
         int cEnd = sps.R.SpsChromaFormatIdc != 0 ? VVC_MAX_SAMPLE_ARRAYS : 1;
@@ -992,7 +1002,8 @@ internal static partial class Vvc
         VvcAlf aps = fc.Ps.AlfList[rsh.ShAlfApsIdChroma];
         int idx = alf.AlfCtbFilterAltIdx[cIdx - 1];
         HPtr<short> coeff = aps.ChromaCoeff.H(idx * 6);
-        Span<short> clip = stackalloc short[12];
+        InlineArray12<short> clipBuf = default;
+        Span<short> clip = clipBuf;
 
         fc.Vvcdsp.Alf.GetClipFromIdx(clip.P(), aps.ChromaClipIdx.H(idx * 6));
         fc.Vvcdsp.Alf.Filter(CHROMA, dst, dstStride, src, srcStride, width, height, coeff, clip.P(), vbPos);
@@ -1143,9 +1154,11 @@ internal static partial class Vvc
         bool hasChroma = sps.R.SpsChromaFormatIdc != 0;
         int ctuEnd = y0 + sps.CtbSizeY;
         AlfParams alf = fc.Tab.Alf[ry * fc.Ps.Pps.CtbWidth + rx];
-        Span<int> sbEdges = stackalloc int[16];
+        InlineArray16<int> sbEdgesBuf = default;
+        Span<int> sbEdges = sbEdgesBuf;
         int nbSbs = 0;
-        Span<VvcRect> sbs = stackalloc VvcRect[4];
+        InlineArray4<VvcRect> sbsBuf = default;
+        Span<VvcRect> sbs = sbsBuf;
 
         AlfGetSubblocks(lc, sbs.P(), sbEdges.P(), new Ptr<int>(ref nbSbs), x0, y0, rx, ry);
 

@@ -29,12 +29,26 @@ public abstract partial class Demuxer
         if (sti.ExtractSupported && ExtractExtradata.Extract(st.Par.CodecId, pkt.Data) is { } e) sti.Ctx.ExtraData = e;
     }
 
+    private FFmpegException? _readError;
+
+    /// <summary>avformat_find_stream_info fails with the last read error, which ffmpeg and ffprobe only care about if there is no stream.</summary>
+    internal void ThrowIfNoStreams()
+    {
+        if (Streams.Count == 0 && _readError is { } e) throw e;
+    }
+
     /// <summary>An error while probing only ends the analysis; the caller sees it again when it reads on.</summary>
     private bool TryReadFrameInternal(Packet pkt)
     {
-        try { return ReadFrameInternal(pkt); }
+        try
+        {
+            if (ReadFrameInternal(pkt)) return true;
+            _readError = new(ErrorCode.EndOfFile, $"{Url}: End of file");
+            return false;
+        }
         catch (FFmpegException e)
         {
+            _readError = e;
             Log.Verbose($"probing stopped: {e.Message}");
             pkt.Unref();
             return false;
@@ -194,13 +208,22 @@ public abstract partial class Demuxer
                 return false;
             }
             toSend = false;
-            while (dec.TryReceive(frame))
+            try
             {
-                gotPicture = true;
-                sti.NbDecodedFrames++;
-                frame.Unref();
-                if (pkt is null) break;
+                // Without need for more, the other frames of the packet stay undecoded: a packet may hold the whole file
+                while (dec.TryReceive(frame))
+                {
+                    gotPicture = true;
+                    sti.NbDecodedFrames++;
+                    frame.Unref();
+                    if (pkt is null) break;
+                    if (st.Par.CodecType != MediaType.Audio) continue;
+                    SyncFromDecoder(sti);
+                    if (sti.Ctx.CodecId == CodecId.Dts) sti.Ctx.Profile = dec.Par.Profile; // written for every frame, over that of the parser
+                    if (MissingParameters(st) is null) break;
+                }
             }
+            catch (FFmpegException e) { Log.Verbose($"probing stream {st.Index}: {e.Message}"); }
             SyncFromDecoder(sti);
         }
         return true;
@@ -360,7 +383,7 @@ public abstract partial class Demuxer
     internal void FindStreamInfo()
     {
         long oldOffset = IO.Position, readSize = 0;
-        long probeSize = ProbeSize, maxAnalyze = Options.TryGetValue("analyzeduration", out var ad) ? long.Parse(ad) : 0;
+        long probeSize = ProbeSize, maxAnalyze = Options.GetLong("analyzeduration", 0);
         long maxStream = maxAnalyze, maxSubtitle = maxAnalyze;
         if (maxAnalyze == 0)
         {

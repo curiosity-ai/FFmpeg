@@ -41,7 +41,7 @@ public sealed class FlacEncoder : Encoder
     private bool _verbatimOnly, _flushed;
 
     // CompressionOptions
-    private readonly int _lpcType, _precision, _minOrder, _maxOrder, _orderMethod, _minPartition, _maxPartition, _chModeOption;
+    private readonly int _lpcType, _lpcPasses, _precision, _minOrder, _maxOrder, _orderMethod, _minPartition, _maxPartition, _chModeOption;
     private readonly bool _exactRice, _multiDimQuant;
 
     public FlacEncoder(CodecParameters par, Rational timeBase, CodecOptions options) : base(par, timeBase, options)
@@ -80,7 +80,7 @@ public sealed class FlacEncoder : Encoder
         if (level > 12) throw FFmpegException.InvalidArgument($"invalid compression level: {level}");
         _lpcType = Named("lpc_type", Lpc.TypeDefault, "none", "fixed", "levinson", "cholesky");
         if (_lpcType == Lpc.TypeDefault) _lpcType = level < 3 ? Lpc.TypeFixed : Lpc.TypeLevinson;
-        if (_lpcType == Lpc.TypeCholesky) throw FFmpegException.NotSupported("lpc_type cholesky is not ported");
+        _lpcPasses = options.GetInt("lpc_passes", 2);
         _precision = options.GetInt("lpc_coeff_precision", 15);
         _minOrder = OrLevel("min_prediction_order", [2, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
         _maxOrder = OrLevel("max_prediction_order", [3, 4, 4, 6, 8, 8, 8, 8, 12, 12, 12, 32, 32]);
@@ -96,7 +96,7 @@ public sealed class FlacEncoder : Encoder
         _multiDimQuant = options.GetInt("multi_dim_quant", 0) != 0;
         if (_precision is < 0 or > 15 || _maxOrder > Lpc.MaxOrder || _minOrder > Lpc.MaxOrder || _maxPartition > MaxPartitionOrder ||
             _orderMethod > Lpc.OrderLog || _chModeOption > Flac.MidSide || _lpcType > Lpc.TypeCholesky)
-            throw FFmpegException.InvalidArgument("flac encoder option out of range");
+            throw FFmpegException.OutOfRange("flac encoder option out of range");
 
         if (_lpcType == Lpc.TypeNone) _minOrder = _maxOrder = 0;
         else if (_lpcType == Lpc.TypeFixed)
@@ -520,7 +520,7 @@ public sealed class FlacEncoder : Encoder
 
         s.Type = TypeLpc;
         if (s.Obits == 33) for (int i = 0; i < n; i++) smp[i] = (int)(_samples33[i] >> 1); // the LSB is dropped for the analysis only
-        int order = _lpc.CalcCoefs(smp, _minOrder, _maxOrder, _precision, _coefs, _shift, _orderMethod, 0, 15, 0);
+        int order = _lpc.CalcCoefs(smp, _minOrder, _maxOrder, _precision, _coefs, _shift, _orderMethod, 0, 15, 0, _lpcType, _lpcPasses);
         order = SearchOrder(s, order);
         if (_multiDimQuant) QuantSearch(s, order);
 

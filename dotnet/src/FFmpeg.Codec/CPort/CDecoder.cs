@@ -98,21 +98,48 @@ public sealed class CDecoder : Decoder
         (last.pts, last.dts, last.duration, last.flags, last.size) = (p.pts, p.dts, p.duration, p.flags, p.size);
         if (_c.FF.cb.receive_frame is not null) { _c.InnerEof = false; CLib.av_packet_ref(_c.Queued, p); Receive(); return; }
         if (_ownTrim) _c.@internal.Trim = pkt.GetSideData(PacketSideDataType.SkipSamples)?.AsSpan().ToArray();
-        while (p.size > 0)
+        if (!DecodeStep()) p.Owner = null;
+        else
         {
-            bool got = Run(out int consumed);
-            if (consumed < 0)
-            {
-                Sync(); // the context may already have the values of the header
-                Check(consumed, _c.codec.name);
-            }
-            if (!_audio || consumed >= p.size) break;
-            if (consumed == 0 && !got) break;
-            p.data.O += consumed;
-            p.size -= consumed;
-            p.pts = p.dts = last.pts = last.dts = FFConst.NoPts;
+            _rest.Ref(pkt); // the caller may release the packet before it takes all frames
+            p.Owner = _rest;
         }
-        p.Owner = null;
+    }
+
+    private readonly Packet _rest = new();
+
+    /// <summary>One call of the decoder; true when a part of the packet is left.</summary>
+    private bool DecodeStep()
+    {
+        var p = _pkt;
+        bool got = Run(out int consumed);
+        if (consumed < 0)
+        {
+            Sync(); // the context may already have the values of the header
+            Check(consumed, _c.codec.name);
+        }
+        if (!_audio || consumed >= p.size || consumed == 0 && !got) return false;
+        p.data.O += consumed;
+        p.size -= consumed;
+        var last = _c.@internal.last_pkt_props;
+        p.pts = p.dts = last.pts = last.dts = FFConst.NoPts;
+        return true;
+    }
+
+    protected override bool DecodeRest()
+    {
+        if (_rest.Size == 0) return false;
+        bool more = false;
+        try { more = DecodeStep(); }
+        finally { if (!more) DropRest(); }
+        return true;
+    }
+
+    private void DropRest()
+    {
+        if (_rest.Size == 0) return;
+        _rest.Unref();
+        _pkt.Owner = null;
     }
 
     private void Receive()
@@ -176,7 +203,8 @@ public sealed class CDecoder : Decoder
                 if (b is null || b.Array != a.data[i].A) b = Array.Find(a.Buffers, x => x is not null && x.Array == a.data[i].A) ?? throw FFmpegException.InvalidData("frame data without a buffer");
                 f.SetPlane(i, new() { Buffer = b.AddRef(), Offset = a.data[i].O, Stride = a.linesize[i] });
             }
-            if (a.crop_top != 0 || a.crop_left != 0 || a.crop_bottom != 0 || a.crop_right != 0) Crop(f, a);
+            (f.CropLeft, f.CropRight, f.CropTop, f.CropBottom) = ((int)a.crop_left, (int)a.crop_right, (int)a.crop_top, (int)a.crop_bottom);
+            f.ApplyCropping(AlignedCropping);
         }
         f.Flags = (FrameFlags)a.flags;
         if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
@@ -194,16 +222,6 @@ public sealed class CDecoder : Decoder
             c.@internal.skip_samples = 0;
         }
         Output(f);
-    }
-
-    /// <summary>av_frame_apply_cropping</summary>
-    private static void Crop(Frame f, AVFrame a)
-    {
-        var d = PixelFormats.Get(f.PixelFormat);
-        for (int p = 0; p < f.PlaneCount; p++)
-            f.Planes[p].Offset += (int)a.crop_top / (p is 1 or 2 ? 1 << d.Log2ChromaH : 1) * f.Planes[p].Stride + d.LineSize(p, (int)a.crop_left);
-        f.Width -= (int)(a.crop_left + a.crop_right);
-        f.Height -= (int)(a.crop_top + a.crop_bottom);
     }
 
     private long GuessPts(long pts, long dts)
@@ -233,6 +251,7 @@ public sealed class CDecoder : Decoder
 
     protected override void ResetState()
     {
+        DropRest();
         (_lastPts, _lastDts, _badPts, _badDts) = (long.MinValue, long.MinValue, 0, 0);
         (_c.@internal.draining, _c.@internal.skip_samples) = (0, 0);
         _c.FF.flush?.Invoke(_c);
@@ -243,6 +262,7 @@ public sealed class CDecoder : Decoder
         if (_open && _c.FF.close is not null) Guard(_c.FF, static (f, c) => f.close(c));
         _open = false;
         CLib.av_frame_unref(_f);
+        DropRest();
         base.Dispose(disposing);
     }
 
@@ -303,6 +323,8 @@ public sealed class CEncoder : Encoder
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
         AVOption.Apply(codec.p.options, c.priv_data, o);
         _delay = (codec.p.capabilities & (1 << 5)) != 0;
+        if (_audio && c.bits_per_raw_sample == 0) c.bits_per_raw_sample = Pcm.AudioUtil.ExactBitsPerSample((CodecId)codec.p.id);
+        if (_audio && c.bits_per_raw_sample == 0) c.bits_per_raw_sample = 8 * ((SampleFormat)c.sample_fmt).BytesPerSample;
         if (codec.init is not null)
         {
             int ret;
@@ -324,15 +346,15 @@ public sealed class CEncoder : Encoder
         switch (k)
         {
             case "b" or "ab" or "b:v" or "b:a": c.bit_rate = Bits(v); break;
-            case "g": c.gop_size = int.Parse(v); break;
+            case "g": c.gop_size = Options.GetInt(k, 0); break;
             case "qscale" or "q" or "global_quality" when double.TryParse(v, out double q): c.flags |= 2; c.global_quality = (int)(q * 118); break;
-            case "qmin": c.qmin = int.Parse(v); break;
-            case "qmax": c.qmax = int.Parse(v); break;
-            case "keyint_min": c.keyint_min = int.Parse(v); break;
-            case "trellis": c.trellis = int.Parse(v); break;
-            case "compression_level": c.compression_level = int.Parse(v); break;
+            case "qmin": c.qmin = Options.GetInt(k, 0); break;
+            case "qmax": c.qmax = Options.GetInt(k, 0); break;
+            case "keyint_min": c.keyint_min = Options.GetInt(k, 0); break;
+            case "trellis": c.trellis = Options.GetInt(k, 0); break;
+            case "compression_level": c.compression_level = Options.GetInt(k, 0); break;
             case "audio_service_type": c.audio_service_type = int.TryParse(v, out int st) ? st : Math.Max(0, Array.IndexOf(["ma", "ef", "vi", "hi", "di", "co", "em", "vo", "ka"], v)); break;
-            case "bf": c.max_b_frames = int.Parse(v); break;
+            case "bf": c.max_b_frames = Options.GetInt(k, 0); break;
             case "strict": c.strict_std_compliance = v switch { "experimental" => -2, "unofficial" => -1, "normal" => 0, _ => int.TryParse(v, out int s) ? s : 0 }; break;
         }
         static long Bits(string v) => v.EndsWith('k') ? (long)(double.Parse(v[..^1]) * 1000) : v.EndsWith('M') ? (long)(double.Parse(v[..^1]) * 1000000) : (long)double.Parse(v);
@@ -360,10 +382,14 @@ public sealed class CEncoder : Encoder
         {
             int unit = _c.@internal.pad_samples > 0 ? _c.@internal.pad_samples : _c.frame_size;
             _padding = (a.nb_samples + unit - 1) / unit * unit - a.nb_samples;
-            if (_padding > 0) Pad(a, a.nb_samples + _padding);
+            if (_padding > 0)
+            {
+                Pad(a, a.nb_samples + _padding);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian((a.Trim = new byte[10]).AsSpan(4), _padding);
+            }
         }
         Run(a);
-        _c.frame_num++;
+        _c.frame_num++; // counts the frames sent, not the packets
         CLib.av_frame_unref(a);
     }
 

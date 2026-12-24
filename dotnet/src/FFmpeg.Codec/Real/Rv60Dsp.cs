@@ -147,8 +147,10 @@ internal static partial class Rv60
 
     internal static void Rv60Idct16x16Add(HPtr<short> block, HPtr<byte> dst, int stride)
     {
-        Span<short> tmp = stackalloc short[256];
-        Span<int> r = stackalloc int[128];
+        Stack256<short> tmpBuf = default;
+        Span<short> tmp = tmpBuf;
+        Stack128<int> rBuf = default;
+        Span<int> r = rBuf;
         var s = block.Span(256);
         Pass16(s, 0, r);
         Turn(r, tmp, 0);

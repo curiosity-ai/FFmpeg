@@ -217,6 +217,7 @@ public abstract partial class CLib
     public static int memcmp(PU8 a, string b, ulong n) => memcmp(a, S(b).U8(), (int)n);
     public static void memsetS<T>(SPtr<T> d, int v, int n) { for (int i = 0; i < n; i++) ((ICStruct)d[i]!).Clear(); }
     public static void memsetP<T>(SPtr<T> d, int v, int n) => d.A.AsSpan(d.O, n).Clear();
+    public static void memcpyS<T>(SPtr<T> d, T s, int n) where T : class => ((ICStruct<T>)d.Obj!).CopyFrom(s);
     public static void memcpyS<T>(SPtr<T> d, SPtr<T> s, int n) { for (int i = 0; i < n; i++) ((ICStruct<T>)d[i]!).CopyFrom(s[i]); }
     public static void memcpyP<T>(SPtr<T> d, SPtr<T> s, int n) => s.A.AsSpan(s.O, n).CopyTo(d.A.AsSpan(d.O, n));
     public static void memmoveS<T>(SPtr<T> d, SPtr<T> s, int n)
@@ -270,6 +271,10 @@ public abstract partial class CLib
     public static double round(double x) => Math.Round(x, MidpointRounding.AwayFromZero);
     public static float sinf(float x) => MathF.Sin(x);
     public static float cosf(float x) => MathF.Cos(x);
+    public static float tanf(float x) => MathF.Tan(x);
+    public static float atan2f(float y, float x) => MathF.Atan2(y, x);
+    public static float ceilf(float x) => MathF.Ceiling(x);
+    public static double cosh(double x) => Math.Cosh(x);
     public static float sqrtf(float x) => MathF.Sqrt(x);
     public static float powf(float x, float y) => MathF.Pow(x, y);
     public static float expf(float x) => MathF.Exp(x);
@@ -379,6 +384,7 @@ public abstract partial class CLib
     public static void av_fast_malloc<T>(ref T p, ref int size, ulong min) where T : struct, IBytePtr<T> { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
     public static void av_fast_padded_malloc<T>(ref T p, ref int size, ulong min) where T : struct, IBytePtr<T> { uint s = (uint)size; av_fast_padded_malloc(ref p, ref s, min); size = (int)s; }
     /// <summary>For arrays of structs, where sizes count elements.</summary>
+    public static void av_fast_padded_malloc<T>(ref T p, PU32 size, ulong min) where T : struct, IBytePtr<T> { uint s = size.V; av_fast_padded_malloc(ref p, ref s, min); size.V = s; }
     public static void av_fast_padded_malloc<T>(ref SPtr<T> p, ref uint size, ulong min) => av_fast_malloc(ref p, ref size, min);
     public static void av_fast_padded_malloc<T>(ref SPtr<T> p, ref int size, ulong min) { uint s = (uint)size; av_fast_malloc(ref p, ref s, min); size = (int)s; }
     public static void av_fast_malloc<T>(ref SPtr<T> p, ref uint size, ulong min) { if (min <= size && !p.IsNull) return; size = (uint)min; p = SPtr<T>.Alloc((long)min); }

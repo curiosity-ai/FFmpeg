@@ -1,4 +1,5 @@
 // The codec API of the port: a simplified libavcodec/avcodec.h send/receive model (LGPL-2.1-or-later).
+using System.Globalization;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec;
@@ -6,15 +7,43 @@ namespace FFmpeg.Codec;
 /// <summary>String options ("compression_level" = "8", "threads" = "1" ...), named exactly as in the C AVOption tables.</summary>
 public sealed class CodecOptions : Dictionary<string, string>
 {
-    public int GetInt(string name, int def) => TryGetValue(name, out var s) ? int.Parse(s) : def;
-    public double GetDouble(string name, double def) => TryGetValue(name, out var s) ? double.Parse(s) : def;
+    public int GetInt(string name, int def) =>
+        !TryGetValue(name, out var s) ? def : int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v : throw Unparsable(name, s);
+    public long GetLong(string name, long def) =>
+        !TryGetValue(name, out var s) ? def : long.TryParse(s, CultureInfo.InvariantCulture, out long v) ? v : throw Unparsable(name, s);
+    public double GetDouble(string name, double def) =>
+        !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : throw Unparsable(name, s);
+    /// <summary>A flags option: names or numbers with + and - between them; a leading sign changes the default.</summary>
+    public int GetFlags(string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        int r = s.Length > 0 && s[0] is '+' or '-' ? def : 0;
+        for (int i = 0; i < s.Length;)
+        {
+            bool remove = s[i] == '-';
+            if (s[i] is '+' or '-') i++;
+            int end = s.AsSpan(i).IndexOfAny('+', '-') is >= 0 and var n ? i + n : s.Length;
+            var flag = s[i..end];
+            int v = 0, k = 0;
+            while (k < names.Length && names[k].Name != flag) k++;
+            if (k < names.Length) v = names[k].Value;
+            else if (!int.TryParse(flag, CultureInfo.InvariantCulture, out v)) throw Unparsable(name, s);
+            r = remove ? r & ~v : r | v;
+            i = end;
+        }
+        return r;
+    }
+    /// <summary>-ec, the FF_EC_* flags.</summary>
+    public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
+
+    private static FFmpegException Unparsable(string name, string s) => FFmpegException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\"");
     /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>
     public int Threads
     {
         get
         {
             if (!TryGetValue("threads", out var s)) return 1;
-            int n = s == "auto" ? 0 : int.Parse(s);
+            int n = s == "auto" ? 0 : GetInt("threads", 1);
             if (n != 0) return Math.Clamp(n, 1, 128);
             return Environment.ProcessorCount > 1 ? Math.Min(Environment.ProcessorCount + 1, 16) : 1;
         }
@@ -58,6 +87,12 @@ public abstract partial class Decoder : IDisposable
     public Rational PacketTimeBase { get; set; } = new(0, 1);
 
     /// <summary>
+    /// Without AV_CODEC_FLAG_UNALIGNED: the left border of a picture stays when cutting it off would leave the lines unaligned. ffprobe
+    /// decodes like this, ffmpeg does not.
+    /// </summary>
+    public bool AlignedCropping { get; set; }
+
+    /// <summary>
     /// avpriv_h264_has_num_reorder_frames: num_reorder_frames of the active H.264 SPS, or -1 when the stream does not signal it.
     /// Lets avformat_find_stream_info trust Par.VideoDelay without decoding more frames.
     /// </summary>
@@ -80,11 +115,17 @@ public abstract partial class Decoder : IDisposable
     protected abstract void Decode(Packet packet);
     /// <summary>End of stream: output all delayed frames.</summary>
     protected virtual void Drain() { }
+    /// <summary>
+    /// Decodes on in a packet of which <see cref="Decode"/> has used only a part; false when there is none. For codecs with many frames
+    /// per packet, so that they do not wait in the queue: called when the queue is empty. Errors surface in TryReceive, as in C.
+    /// </summary>
+    protected virtual bool DecodeRest() => false;
     /// <summary>Called on seek; must drop all inter-frame state.</summary>
     protected virtual void ResetState() { }
 
     public void Send(Packet packet)
     {
+        while (DecodeRest()) { }
         _skipData = packet.SideData is null ? null : packet.GetSideData(PacketSideDataType.SkipSamples);
         _discard = (packet.Flags & PacketFlags.Discard) != 0;
         _skipUsed = MoreInPacket = false;
@@ -93,6 +134,7 @@ public abstract partial class Decoder : IDisposable
     }
     public void SendEof()
     {
+        while (DecodeRest()) { }
         if (_frameThreads is null) Drain();
         else DrainThreaded();
     }
@@ -113,7 +155,8 @@ public abstract partial class Decoder : IDisposable
     /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
     public bool TryReceive(Frame frame)
     {
-        if (!_ready.TryDequeue(out var f)) return false;
+        Frame? f;
+        while (!_ready.TryDequeue(out f)) if (!DecodeRest()) return false;
         if (AllKeyFrames) f.Flags |= FrameFlags.Key;
         frame.MoveFrom(f);
         Recycle(f);

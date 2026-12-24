@@ -295,6 +295,8 @@ internal sealed partial class DcaCore
         var f = _dca.BitExact || ((_dca.PacketMask & DcaDecoder.PacketExss) != 0 && (_dca.Exss.A.ExtensionMask & ExssXll) != 0) ? FixedFrame(request, layout) : FloatFrame(request, layout);
         _dca.Par.Profile = (_extMask & ExssMask) != 0 ? ProfileHra : (_extMask & (CssXxch | CssXch)) != 0 ? ProfileEs : (_extMask & CssX96) != 0 ? Profile9624 : ProfileDts;
         _dca.Par.BitRate = BitRate > 3 && (_extMask & ExssMask) == 0 ? BitRate : 0;
+        if (request == ChMask && _dmixEmbedded && !SumDiffFront && !_h.SumDiffSurround && (_extMask & (CssXxch | CssXch | ExssXxch)) == 0 && _audioMode >= 8 && (_dmixType is DmixLoRo or DmixLtRt))
+            _dca.SetDownmixMatrix(f, _dmixType, ChMask, _dmixCoeff, _remap);
         _dca.SetMatrixEncoding(f, _audioMode == 4 || (request != ChMask && _dmixType == DmixLtRt) ? 1 : 0);
         return f;
     }

@@ -432,7 +432,8 @@ internal sealed partial class VvcDsp<P>
             }
         }
 
-        Span<int> sum = stackalloc int[4];
+        InlineArray4<int> sumBuf = default;
+        Span<int> sum = sumBuf;
         for (int y = 0; y < height ; y += ALF_BLOCK_SIZE ) {
             int start = 0;
             int end   = (ALF_BLOCK_SIZE + ALF_GRADIENT_BORDER * 2) / ALF_GRADIENT_STEP;
@@ -819,7 +820,8 @@ internal sealed partial class VvcDsp<P>
     {
         Pix<P> dst = new Pix<P>(_dst);
         Pix<P> src = new Pix<P>(_src);
-        Span<int> offsetTable = stackalloc int[32];
+        Stack32<int> offsetTableBuf = default;
+        Span<int> offsetTable = offsetTableBuf;
         if (Simd256)
         {
             SaoBandAvx2(_dst.A!, _dst.O, strideDst, _src.A!, _src.O, strideSrc, saoOffsetVal.Span(5), saoLeftClass, width, height);
@@ -849,7 +851,8 @@ internal sealed partial class VvcDsp<P>
         strideDst >>= P.Size - 1;
         int step = eo switch { 0 => 1, 1 => strideSrc, 2 => strideSrc + 1, _ => strideSrc - 1 };
         ReadOnlySpan<byte> edgeIdx = [1, 2, 0, 3, 4];
-        Span<int> offsets = stackalloc int[5];
+        InlineArray5<int> offsetsBuf = default;
+        Span<int> offsets = offsetsBuf;
         for (int i = 0; i < 5; i++) offsets[i] = saoOffsetVal[edgeIdx[i]];
         if (Simd256)
         {

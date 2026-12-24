@@ -26,8 +26,21 @@ public sealed class AudioShowInfoFilter : Filter
         }
         Info($"n:{In.FrameCount} pts:{CFormat.Timestamp(f.Pts)} pts_time:{CFormat.Time(f.Pts, In.TimeBase)} fmt:{f.SampleFormat.Name} channels:{f.ChannelLayout.Channels} " +
             $"chlayout:{f.ChannelLayout} rate:{f.SampleRate} nb_samples:{f.SampleCount} checksum:{sum:X8} plane_checksums: [ {_s}]");
-        if (f.SideData is { } l) foreach (var s in l) Info("  side data - " + Describe(s));
+        if (f.SideData is { } l) foreach (var s in l) Info("  side data - " + (s.Type == DownmixInfo.MatrixSideDataType ? DescribeMatrix(s.Data, f.ChannelLayout) : Describe(s)));
         Send(0, f);
+    }
+
+    private static string DescribeMatrix(ReadOnlySpan<byte> d, ChannelLayout layout)
+    {
+        if (DownmixInfo.Matrix(d) is not { } m || m.Length != 2 * layout.Channels) return "downmix matrix: invalid data";
+        var s = new StringBuilder("downmix matrix: downmix type - ").Append(BinaryPrimitives.ReadInt32LittleEndian(d) switch { 1 => "Lo/Ro", 2 => "Lt/Rt", _ => "Dolby Pro Logic II" });
+        for (int i = 0; i < 2; i++)
+        {
+            s.Append(i == 0 ? "\n[FL] = { " : ",\n[FR] = { ");
+            for (int j = 0; j < layout.Channels; j++) s.Append('.').Append(ChannelLayout.ChannelName(layout.ChannelAt(j))).Append(" = ").Append(CFormat.F(m[i * layout.Channels + j])).Append(", ");
+            s.Append('}');
+        }
+        return s.ToString();
     }
 
     private static string Describe(SideData s)

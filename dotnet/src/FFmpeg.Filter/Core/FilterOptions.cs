@@ -114,7 +114,7 @@ public sealed partial class FilterOptions
         string s = Str(name);
         foreach (var (n, v) in consts) if (n == s) return v;
         double d = Expr.Parse(s, consts.Select(static c => c.Name).ToArray()).Eval(consts.Select(static c => (double)c.Value).ToArray());
-        return d >= min && d <= max ? d : throw FFmpegException.InvalidArgument($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+        return d >= min && d <= max ? d : throw FFmpegException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
     }
 
     public int Int(string name, int min = int.MinValue, int max = int.MaxValue, params (string Name, int Value)[] consts) =>

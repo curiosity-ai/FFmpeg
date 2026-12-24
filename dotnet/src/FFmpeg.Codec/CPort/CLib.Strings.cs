@@ -175,6 +175,18 @@ public abstract partial class CLib
         if (r.Count > 3) d = (uint)(long)r[3];
         return r.Count;
     }
+    public static int sscanf(PS8 s, string f, ref int a, ref int b, ref int c, ref int d, ref int e, ref int g)
+    {
+        var r = Scan(Str(s), f);
+        if (r.Count == 6) (a, b, c, d, e, g) = ((int)(long)r[0], (int)(long)r[1], (int)(long)r[2], (int)(long)r[3], (int)(long)r[4], (int)(long)r[5]);
+        return r.Count;
+    }
+    public static int sscanf(PS8 s, string f, ref uint a, ref uint b, ref uint c, ref uint d, ref uint e, ref uint g)
+    {
+        var r = Scan(Str(s), f);
+        if (r.Count == 6) (a, b, c, d, e, g) = ((uint)(long)r[0], (uint)(long)r[1], (uint)(long)r[2], (uint)(long)r[3], (uint)(long)r[4], (uint)(long)r[5]);
+        return r.Count;
+    }
     public static int sscanf(PS8 s, string f, PU32 a, PU32 b, PU32 c, PU32 d)
     {
         uint w = 0, x = 0, y = 0, z = 0;

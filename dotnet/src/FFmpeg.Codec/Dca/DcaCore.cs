@@ -47,6 +47,7 @@ internal sealed partial class DcaCore
     private static ReadOnlySpan<byte> BlockCodeBits => [7, 10, 12, 13, 15, 17, 19];
 
     private readonly DcaDecoder _dca;
+    private bool _xxchCrc, _x96Crc;
     private DcaCoreHeader _h;
     public int SampleRate, BitRate, FrameSize;
     public int ChMask;
@@ -113,6 +114,7 @@ internal sealed partial class DcaCore
                 break;
             default:
                 headerSize = (int)gb.Read(7) + 1;
+                if (_xxchCrc) CheckCrc(_dca, gb, headerPos, headerPos + headerSize * 8, "XXCH channel set header");
                 int nch = (int)gb.Read(3) + 1;
                 if (nch > 2) throw Unsupported($"{nch} XXCH channels");
                 Channels = DcaTables.DcaChannels[_audioMode] + nch;
@@ -407,7 +409,8 @@ internal sealed partial class DcaCore
         int pos = gb.Position;
         if (gb.Read(32) != SyncXxch) throw Bad("XXCH sync word");
         int headerSize = (int)gb.Read(6) + 1;
-        gb.Skip(1);
+        CheckCrc(_dca, gb, pos + 32, pos + headerSize * 8, "XXCH frame header");
+        _xxchCrc = gb.ReadBit();
         _xxchMaskBits = (int)gb.Read(5) + 1;
         if (_xxchMaskBits <= Cs) throw Bad("number of bits for XXCH speaker mask");
         if (gb.Read(2) != 0) throw Unsupported("XXCH channel sets");
@@ -478,7 +481,9 @@ internal sealed partial class DcaCore
     {
         int pos = gb.Position;
         if (gb.Read(32) != SyncXbr) throw Bad("XBR sync word");
-        int headerSize = (int)gb.Read(6) + 1, sets = (int)gb.Read(2) + 1;
+        int headerSize = (int)gb.Read(6) + 1;
+        CheckCrc(_dca, gb, pos + 32, pos + headerSize * 8, "XBR frame header");
+        int sets = (int)gb.Read(2) + 1;
         Span<int> sizes = stackalloc int[4], channels = stackalloc int[4], nsubbands = stackalloc int[4 * 8];
         for (int i = 0; i < sets; i++) sizes[i] = (int)gb.Read(14) + 1;
         bool transition = gb.ReadBit();
@@ -581,7 +586,11 @@ internal sealed partial class DcaCore
     {
         int headerSize = 0, pos = gb.Position;
         if (gb.BitsLeft < 0) throw Bad("X96 header");
-        if (exss) headerSize = (int)gb.Read(7) + 1;
+        if (exss)
+        {
+            headerSize = (int)gb.Read(7) + 1;
+            if (_x96Crc) CheckCrc(_dca, gb, pos, pos + headerSize * 8, "X96 channel set header");
+        }
         _x96HighRes = gb.ReadBit1();
         _x96Start = _x96Rev < 8 ? (int)gb.Read(5) : Subbands;
         if (_x96Rev < 8 && _x96Start > 27) throw Bad("X96 subband start index");
@@ -633,8 +642,9 @@ internal sealed partial class DcaCore
         int pos = gb.Position;
         if (gb.Read(32) != SyncX96) throw Bad("X96 sync word");
         int headerSize = (int)gb.Read(6) + 1;
+        CheckCrc(_dca, gb, pos + 32, pos + headerSize * 8, "X96 frame header");
         ReadX96Revision(ref gb);
-        gb.Skip(1);
+        _x96Crc = gb.ReadBit();
         int sets = (int)gb.Read(2) + 1;
         Span<int> sizes = stackalloc int[4], channels = stackalloc int[4];
         for (int i = 0; i < sets; i++) sizes[i] = (int)gb.Read(12) + 1;
@@ -661,6 +671,7 @@ internal sealed partial class DcaCore
         gb.Skip(6);
         gb.Skip(-gb.Position & 31);
         if (gb.Read(32) != SyncRev1Aux) return false;
+        int pos = gb.Position;
         if (gb.ReadBit()) gb.Skip(47);
         if (_dmixEmbedded = gb.ReadBit())
         {
@@ -676,6 +687,8 @@ internal sealed partial class DcaCore
         }
         gb.Skip(-gb.Position & 7);
         gb.Skip(16);
+        try { CheckCrc(_dca, gb, pos, gb.Position, "auxiliary data"); }
+        catch (FFmpegException) { return false; }
         return true;
     }
 
@@ -683,7 +696,12 @@ internal sealed partial class DcaCore
     private void ParseOptionalInfo(ref BitReader gb, ReadOnlySpan<byte> data, int size)
     {
         if (_h.TsPresent) gb.Skip(32);
-        if (!_h.AuxPresent || !ParseAuxData(ref gb)) _dmixEmbedded = false;
+        if (!_h.AuxPresent) _dmixEmbedded = false;
+        else if (!ParseAuxData(ref gb))
+        {
+            if (_dca.Exploding) throw Bad("auxiliary data");
+            _dmixEmbedded = false;
+        }
         if (!_h.ExtAudioPresent || _dca.CoreOnly) return;
         int pos = Math.Min(FrameSize / 4, size / 4) - 1, last = gb.Position / 32;
         uint sync = _h.ExtAudioType switch { 0 => SyncXch, 2 => SyncX96, 6 => SyncXxch, _ => 0 };
@@ -761,7 +779,7 @@ internal sealed partial class DcaCore
                 }
                 _extMask |= ext;
             }
-            catch (FFmpegException e)
+            catch (FFmpegException e) when (!_dca.Exploding)
             {
                 Log.Warn(e.Message);
                 Channels = DcaTables.DcaChannels[_audioMode];
@@ -775,7 +793,7 @@ internal sealed partial class DcaCore
                 ParseXbr(ref gb);
                 _extMask |= ExssXbr;
             }
-            catch (FFmpegException e) { Log.Warn(e.Message); }
+            catch (FFmpegException e) when (!_dca.Exploding) { Log.Warn(e.Message); }
         if ((_dca.PacketMask & DcaDecoder.PacketXll) != 0) return;
         try
         {
@@ -793,7 +811,7 @@ internal sealed partial class DcaCore
                 _extMask |= CssX96;
             }
         }
-        catch (FFmpegException e) { Log.Warn(e.Message); }
+        catch (FFmpegException e) when (!_dca.Exploding) { Log.Warn(e.Message); }
     }
 
     /// <summary>ff_dca_core_flush.</summary>

@@ -14,6 +14,8 @@ internal sealed class PackedOutput
     private enum Kind { Lut, Full8, Rgb64, Rgb64Full, GbrpN, Gbrp16, Mono, Yuv422, Ya8, Ya16, Ayuv8, Vyu444, Ayuv64, V30, Xv36, Y21x, Y216 }
 
     private readonly FmtInfo _f;
+    private readonly bool _be;
+    private readonly byte[] _words = []; // float formats: the row as 16-bit samples
     private readonly Kind _kind;
     private readonly int _w, _cw;
     private readonly SwsDither _dither;
@@ -33,6 +35,8 @@ internal sealed class PackedOutput
     {
         _f = f;
         _w = w;
+        _be = f.BE && !f.IsFloat;
+        if (f.IsFloat) _words = new byte[2 * f.Desc.Comp.Length * (w + Vertical.Pad)];
         _dither = dither;
         _alpha = needAlpha;
         _c = coeffs;
@@ -42,7 +46,7 @@ internal sealed class PackedOutput
             Monow or Monob => Kind.Mono,
             Yuyv422 or Yvyu422 or Uyvy422 => Kind.Yuv422,
             Ya8 => Kind.Ya8,
-            Ya16le or Ya16be => Kind.Ya16,
+            Ya16le or Ya16be or Yaf32le or Yaf32be => Kind.Ya16,
             Ayuv or Vuya or Vuyx or Uyva => Kind.Ayuv8,
             Vyu444 => Kind.Vyu444,
             Ayuv64le or Ayuv64be or Xv48le or Xv48be => Kind.Ayuv64,
@@ -50,9 +54,10 @@ internal sealed class PackedOutput
             Xv36le or Xv36be => Kind.Xv36,
             Y210le or Y212le => Kind.Y21x,
             Y216le => Kind.Y216,
-            Rgb48le or Rgb48be or Bgr48le or Bgr48be or Rgba64le or Rgba64be or Bgra64le or Bgra64be => fullChroma ? Kind.Rgb64Full : Kind.Rgb64,
-            _ when f.IsPlanarRgb && !f.IsFloat => f.Depth == 16 ? Kind.Gbrp16 : Kind.GbrpN,
-            _ when f.IsPackedRgb && !f.IsFloat => fullChroma ? Kind.Full8 : Kind.Lut,
+            Rgb48le or Rgb48be or Bgr48le or Bgr48be or Rgba64le or Rgba64be or Bgra64le or Bgra64be
+                or Rgbf32le or Rgbf32be or Rgbaf32le or Rgbaf32be => fullChroma ? Kind.Rgb64Full : Kind.Rgb64,
+            _ when f.IsPlanarRgb => f.Depth >= 16 ? Kind.Gbrp16 : Kind.GbrpN,
+            _ when f.IsPackedRgb => fullChroma ? Kind.Full8 : Kind.Lut,
             _ => throw FFmpegException.NotSupported($"{f.Desc.Name} as scaler output"),
         };
         _cw = _kind is Kind.Lut or Kind.Rgb64 or Kind.Yuv422 or Kind.Y21x or Kind.Y216 ? (w + 1) >> 1 : w;
@@ -65,6 +70,7 @@ internal sealed class PackedOutput
         if (c.Length >= 3)
         {
             int unit = _kind is Kind.Rgb64 or Kind.Rgb64Full or Kind.Ayuv64 or Kind.Xv36 or Kind.Y21x or Kind.Y216 ? 2 : 1;
+            if (f.IsFloat) unit = 4;
             _step = c[0].Step / unit;
             (_ro, _go, _bo) = (c[0].Offset / unit, c[1].Offset / unit, c[2].Offset / unit);
             _ao = c.Length > 3 ? c[3].Offset / unit : -1;
@@ -92,7 +98,7 @@ internal sealed class PackedOutput
         }
         int w = _w, cw = _cw;
         const int Round = 1 << 18;
-        var row = dst.Data(0)[(y * dst.Stride(0))..];
+        var row = dst.Row(0, y);
         ReadOnlySpan<short> half = [2048, 2048];
         ReadOnlySpan<short> single = [4096];
         if (mode == 1 && (_kind is Kind.Yuv422 or Kind.Ayuv8 or Kind.Vyu444))
@@ -142,12 +148,26 @@ internal sealed class PackedOutput
                 WriteFull(row, y);
                 break;
             }
+            case Kind.Gbrp16 when _f.IsFloat:
+                WriteGbrpFloat(dst, y, lum, cu, cv, alp);
+                break;
             case Kind.Rgb64 or Kind.Rgb64Full or Kind.Gbrp16:
                 Vertical.Sum(lum, _y, w, -0x40000000, 14, 0x10000);
                 Vertical.Sum(cu, _u, cw, -(128 << 23), 14);
                 Vertical.Sum(cv, _v, cw, -(128 << 23), 14);
                 if (_alpha) Vertical.Sum(alp, _a, w, -0x40000000, 1, 0x20002000);
-                if (_kind == Kind.Gbrp16) WriteGbrp16(dst, y); else WriteRgb64(row);
+                if (_kind == Kind.Rgb64Full && mode == 1 && uvalpha != 0)
+                {
+                    // yuv2rgba64_full_1_c shifts unsigned sums here: negative chroma gets too large by 1 << 18
+                    for (int i = 0; i < w; i++) (_u[i], _v[i]) = (_u[i] & 0x3FFFF, _v[i] & 0x3FFFF);
+                }
+                if (_kind == Kind.Gbrp16) WriteGbrp16(dst, y);
+                else if (_f.IsFloat)
+                {
+                    WriteRgb64(_words);
+                    FloatRows.ToSingle(_words, row, _step * w, _f.BE);
+                }
+                else WriteRgb64(row);
                 break;
             case Kind.GbrpN:
                 Vertical.Sum(lum, _y, w, 1 << 9, 10);
@@ -184,11 +204,18 @@ internal sealed class PackedOutput
             case Kind.Ya16:
                 Vertical.Sum(lum, _y, w, -0x40000000, 15, 0x8000 + (mode == 0 ? 8 : 0));
                 if (_alpha) Vertical.Sum(alp, _a, w, -0x40000000 + (mode == 0 ? 1 << 14 : 0), 15, 0x8000); else _a.AsSpan().Fill(65535);
+                if (Avx2.IsSupported)
+                {
+                    WriteYa16(row);
+                    break;
+                }
+                var ya = _f.IsFloat ? _words : row;
                 for (int i = 0; i < w; i++)
                 {
-                    Put16(row, 2 * i, MathUtil.ClipUInt16(_y[i]));
-                    Put16(row, 2 * i + 1, MathUtil.ClipUInt16(_a[i]));
+                    Put16(ya, 2 * i, MathUtil.ClipUInt16(_y[i]));
+                    Put16(ya, 2 * i + 1, MathUtil.ClipUInt16(_a[i]));
                 }
+                if (_f.IsFloat) FloatRows.ToSingle(_words, row, 2 * w, _f.BE);
                 break;
             case Kind.Ayuv8 or Kind.Vyu444:
             {
@@ -283,7 +310,7 @@ internal sealed class PackedOutput
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Put16(Span<byte> d, int index, int v)
     {
-        if (_f.BE) BinaryPrimitives.WriteUInt16BigEndian(d[(2 * index)..], (ushort)v);
+        if (_be) BinaryPrimitives.WriteUInt16BigEndian(d[(2 * index)..], (ushort)v);
         else BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * index)..], (ushort)v);
     }
 
@@ -448,7 +475,7 @@ internal sealed class PackedOutput
                     }
                     uint px = r + g + b;
                     if (_alpha && bpp == 32) px += (uint)_a[x] << alphaShift;
-                    if (_f.BE) BinaryPrimitives.WriteUInt32BigEndian(row[(4 * x)..], px); else BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * x)..], px);
+                    if (_be) BinaryPrimitives.WriteUInt32BigEndian(row[(4 * x)..], px); else BinaryPrimitives.WriteUInt32LittleEndian(row[(4 * x)..], px);
                 }
             }
             return;
@@ -659,6 +686,37 @@ internal sealed class PackedOutput
 
     // ----- 16-bit RGB -----
 
+    private void WriteYa16(Span<byte> row)
+    {
+        int w = _w, i = 0;
+        var f = Vector256.Create(FloatRows.ToFloat);
+        for (; i <= w - 8; i += 8)
+        {
+            var (y, a) = (FloatRows.Clip16(Vector256.Create(_y.AsSpan(i, 8))), FloatRows.Clip16(Vector256.Create(_a.AsSpan(i, 8))));
+            if (_f.IsFloat)
+            {
+                var (l, h) = (Avx2.UnpackLow(y, a), Avx2.UnpackHigh(y, a));
+                FloatRows.Store(row.Slice(8 * i, 32), Avx2.Permute2x128(l, h, 0x20), f, _f.BE);
+                FloatRows.Store(row.Slice(8 * i + 32, 32), Avx2.Permute2x128(l, h, 0x31), f, _f.BE);
+                continue;
+            }
+            var v = (y | a << 16).AsByte();
+            (_be ? Avx2.Shuffle(v, Pixels.Swap16Mask256) : v).CopyTo(row.Slice(4 * i));
+        }
+        for (; i < w; i++)
+        {
+            int y = MathUtil.ClipUInt16(_y[i]), a = MathUtil.ClipUInt16(_a[i]);
+            if (_f.IsFloat)
+            {
+                FloatRows.Write(row, 2 * i, y * FloatRows.ToFloat, _f.BE);
+                FloatRows.Write(row, 2 * i + 1, a * FloatRows.ToFloat, _f.BE);
+                continue;
+            }
+            Put16(row, 2 * i, y);
+            Put16(row, 2 * i + 1, a);
+        }
+    }
+
     private void WriteRgb64(Span<byte> row)
     {
         var c = _c!;
@@ -699,7 +757,7 @@ internal sealed class PackedOutput
                 var ba = Avx2.UnpackHigh(rb, ga);
                 var lo = Avx2.UnpackLow(rg.AsInt32(), ba.AsInt32()).AsByte(); // px 0 1 | 4 5
                 var hi = Avx2.UnpackHigh(rg.AsInt32(), ba.AsInt32()).AsByte(); // px 2 3 | 6 7
-                if (_f.BE)
+                if (_be)
                 {
                     lo = Avx2.Shuffle(lo, Pixels.Swap16Mask256);
                     hi = Avx2.Shuffle(hi, Pixels.Swap16Mask256);
@@ -735,11 +793,72 @@ internal sealed class PackedOutput
 
     private void WriteGbrp16(Frame dst, int y)
     {
+        WriteGbrp16(Row(dst, 0, y), Row(dst, 1, y), Row(dst, 2, y), _alpha ? Row(dst, 3, y) : default);
+
+        static Span<byte> Row(Frame f, int p, int y) => f.Row(p, y);
+    }
+
+    /// <summary>Works on short pieces of the row, which keeps the vertical sums in the first level cache.</summary>
+    private void WriteGbrpFloat(Frame dst, int y, in VLines lum, in VLines cu, in VLines cv, in VLines alp)
+    {
+        const int Piece = 512;
+        for (int x = 0; x < _w; x += Piece)
+        {
+            int n = Math.Min(Piece, _w - x);
+            Vertical.Sum(At(lum, x), _y, n, -0x40000000, 14, 0x10000);
+            Vertical.Sum(At(cu, x), _u, n, -(128 << 23), 14);
+            Vertical.Sum(At(cv, x), _v, n, -(128 << 23), 14);
+            if (_alpha) Vertical.Sum(At(alp, x), _a, n, -0x40000000, 1, 0x20002000);
+            WriteGbrpFloat(Row(dst, 0, y, x), Row(dst, 1, y, x), Row(dst, 2, y, x), _alpha ? Row(dst, 3, y, x) : default, n);
+        }
+
+        static VLines At(in VLines l, int x) => new(l.S15, l.S19[x..], l.Offs, l.Coefs);
+        static Span<byte> Row(Frame f, int p, int y, int x) => f.Row(p, y)[(4 * x)..];
+    }
+
+    private void WriteGbrpFloat(Span<byte> pg, Span<byte> pb, Span<byte> pr, Span<byte> pa, int w)
+    {
+        var c = _c!;
+        int i = 0;
+        bool be = _f.BE;
+        if (Avx2.IsSupported)
+        {
+            // the sums are 64 bits wide in C: see WriteGbrp16
+            var (vyo, vyc, rnd, f) = (Vector256.Create(c.YOffset), Vector256.Create(c.YCoeff), Vector256.Create((1 << 13) - (1 << 29)), Vector256.Create(FloatRows.ToFloat));
+            var (v2r, v2g, u2g, u2b) = (Vector256.Create(c.V2R), Vector256.Create(c.V2G), Vector256.Create(c.U2G), Vector256.Create(c.U2B));
+            int[] ya = _y, ua = _u, va = _v;
+            for (; i <= w - 8; i += 8)
+            {
+                var yy = (Vector256.Create(ya.AsSpan(i, 8)) - vyo) * vyc + rnd;
+                var (u, v) = (Vector256.Create(ua.AsSpan(i, 8)), Vector256.Create(va.AsSpan(i, 8)));
+                var odd = yy & Vector256<int>.One;
+                yy >>= 1;
+                FloatRows.Store(pr.Slice(4 * i, 32), Clip(yy, odd, v * v2r), f, be);
+                FloatRows.Store(pg.Slice(4 * i, 32), Clip(yy, odd, v * v2g + u * u2g), f, be);
+                FloatRows.Store(pb.Slice(4 * i, 32), Clip(yy, odd, u * u2b), f, be);
+            }
+        }
+        for (; i < w; i++)
+        {
+            int yy = (_y[i] - c.YOffset) * c.YCoeff + (1 << 13) - (1 << 29), u = _u[i], v = _v[i];
+            FloatRows.Write(pr, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2R)) >> 14) + (1 << 15)) * FloatRows.ToFloat, be);
+            FloatRows.Write(pg, i, MathUtil.ClipUInt16((int)((yy + (long)(v * c.V2G + u * c.U2G)) >> 14) + (1 << 15)) * FloatRows.ToFloat, be);
+            FloatRows.Write(pb, i, MathUtil.ClipUInt16((int)((yy + (long)(u * c.U2B)) >> 14) + (1 << 15)) * FloatRows.ToFloat, be);
+        }
+        if (!_alpha) return;
+        for (i = 0; i < w; i++) _a[i] >>= 14;
+        FloatRows.ToSingle(_a, pa, w, 0, be);
+
+        // 2 * half + odd + a >> 14 without overflow
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Clip(Vector256<int> half, Vector256<int> odd, Vector256<int> a) =>
+            FloatRows.Clip16((half + (a >> 1) + (odd & a) >> 13) + Vector256.Create(1 << 15));
+    }
+
+    private void WriteGbrp16(Span<byte> pg, Span<byte> pb, Span<byte> pr, Span<byte> pa)
+    {
         var c = _c!;
         int w = _w;
-        var pg = dst.Data(0)[(y * dst.Stride(0))..];
-        var pb = dst.Data(1)[(y * dst.Stride(1))..];
-        var pr = dst.Data(2)[(y * dst.Stride(2))..];
         int i = 0;
         if (Avx2.IsSupported)
         {
@@ -766,7 +885,6 @@ internal sealed class PackedOutput
         }
         if (_alpha)
         {
-            var pa = dst.Data(3)[(y * dst.Stride(3))..];
             i = 0;
             if (Avx2.IsSupported)
                 for (; i <= w - 16; i += 16)
@@ -780,7 +898,7 @@ internal sealed class PackedOutput
         Vector256<byte> Order(Vector256<long> v)
         {
             var b = Avx2.Permute4x64(v, 0xD8).AsByte();
-            return _f.BE ? Avx2.Shuffle(b, Pixels.Swap16Mask256) : b;
+            return _be ? Avx2.Shuffle(b, Pixels.Swap16Mask256) : b;
         }
 
         Vector256<byte> Pack(Vector256<int> y0, Vector256<int> a, Vector256<int> y1, Vector256<int> b) =>
@@ -791,9 +909,9 @@ internal sealed class PackedOutput
     {
         var c = _c!;
         int w = _w, i = 0, depth = _f.Depth, sh = 30 - depth, msb = _f.Desc.Comp[0].Shift;
-        var pg = dst.Data(0)[(y * dst.Stride(0))..];
-        var pb = dst.Data(1)[(y * dst.Stride(1))..];
-        var pr = dst.Data(2)[(y * dst.Stride(2))..];
+        var pg = dst.Row(0, y);
+        var pb = dst.Row(1, y);
+        var pr = dst.Row(2, y);
         const int Max30 = (1 << 30) - 1;
         if (Avx2.IsSupported)
         {
@@ -825,7 +943,7 @@ internal sealed class PackedOutput
             if (depth == 8) { Sse2.PackUnsignedSaturate(v.GetLower().AsInt16(), v.GetUpper().AsInt16()).CopyTo(d.Slice(x)); return; }
             v <<= msb;
             var q = v.AsByte();
-            if (_f.BE) q = Avx2.Shuffle(q, Pixels.Swap16Mask256);
+            if (_be) q = Avx2.Shuffle(q, Pixels.Swap16Mask256);
             q.CopyTo(d.Slice(2 * x));
         }
         for (; i < w; i++)
@@ -842,7 +960,7 @@ internal sealed class PackedOutput
         }
         if (_alpha)
         {
-            var pa = dst.Data(3)[(y * dst.Stride(3))..];
+            var pa = dst.Row(3, y);
             i = 0;
             if (Avx2.IsSupported)
             {

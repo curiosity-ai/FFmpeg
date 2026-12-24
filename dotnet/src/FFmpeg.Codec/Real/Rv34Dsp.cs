@@ -48,9 +48,16 @@ internal sealed class Rv34Dsp
     public void Rv34IdctAdd(HPtr<byte> dst, int stride, HPtr<short> block)
     {
         var s = block.Span(16);
-        Load(s, out var a, out var b, out var c, out var d);
+        // The rows with 16 bits and saturation like the SSSE3 code of C: too large coefficients of damaged streams differ from the scalar code.
+        var v = Vector256.Create<short>(s);
         s.Clear();
-        Pass(ref a, ref b, ref c, ref d, 13, 7, 17, 0, 0);
+        Vector128<short> b0 = v.GetLower(), b1 = Swap(b0), b2 = v.GetUpper(), b3 = Swap(b2), m7 = Vector128.Create((short)7), m13 = Vector128.Create((short)13), m17 = Vector128.Create((short)17);
+        Vector128<short> z0 = Vector128.AddSaturate(b0, b2) * m13, z1 = Vector128.SubtractSaturate(b0, b2) * m13;
+        Vector128<short> z3 = Vector128.AddSaturate(b1 * m17, b3 * m7), z2 = Vector128.SubtractSaturate(b1 * m7, b3 * m17);
+        var lo = Simd.ZipLow(Vector128.AddSaturate(z0, z3), Vector128.AddSaturate(z1, z2)).AsInt32();
+        var hi = Simd.ZipLow(Vector128.SubtractSaturate(z1, z2), Vector128.SubtractSaturate(z0, z3)).AsInt32();
+        var (a, b) = Vector128.Widen(Simd.ZipLow(lo, hi).AsInt16());
+        var (c, d) = Vector128.Widen(Simd.ZipHigh(lo, hi).AsInt16());
         Pass(ref a, ref b, ref c, ref d, 13, 7, 17, 0x200, 10);
         byte[] p = dst.A!;
         int o = dst.O;
@@ -63,7 +70,7 @@ internal sealed class Rv34Dsp
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Add4(byte[] p, int o, Vector128<int> v)
     {
-        var x = Simd.Widen8(Simd.Load4(p, o)) + Vector128.Narrow(v, v);
+        var x = Simd.Widen8(Simd.Load4(p, o)) + Simd.PackSs(v, v);
         Simd.Store4(p, o, Simd.PackUs(x, x));
     }
 
@@ -240,35 +247,32 @@ internal sealed class Rv34Dsp
     public static void Chroma(bool rv30, bool avg, int size, HPtr<byte> dst, HPtr<byte> src, int stride, int h, int x, int y) =>
         H264Chroma.Mc(dst, src, stride, h, x, y, 8 >> size, rv30 ? 32 : Bias[(y >> 1) * 4 + (x >> 1)], avg);
 
+    /// <summary>
+    /// rv40_weight_func. Damaged timestamps give weights that do not fit 14 bits: the result is then the one of the SSSE3 code of C, which
+    /// differs from the scalar code.
+    /// </summary>
     public void Rv40WeightPixelsTab(int scaled, int size, HPtr<byte> dst, HPtr<byte> src1, HPtr<byte> src2, int w1, int w2, int stride)
     {
+        if (scaled != 0) (w1, w2) = ((sbyte)w1, (sbyte)w2);
         int n = 16 >> size, o = dst.O, a = src1.O, b = src2.O;
         byte[] d = dst.A!, s1 = src1.A!, s2 = src2.A!;
-        if (scaled != 0)
-        {
-            Vector128<short> f1 = Vector128.Create((short)w1), f2 = Vector128.Create((short)w2), r = Vector128.Create((short)16);
-            for (int y = 0; y < n; y++, o += stride, a += stride, b += stride)
-                for (int x = 0; x < n; x += 8)
-                {
-                    var v = N(s1, a + x) * f2 + N(s2, b + x) * f1 + r >>> 5;
-                    Simd.Store8(d, o + x, Simd.PackUs(v, v));
-                }
-            return;
-        }
-        Vector256<uint> g1 = Vector256.Create((uint)w1), g2 = Vector256.Create((uint)w2), rnd = Vector256.Create(16u);
+        Vector128<short> f1 = Vector128.Create((short)w1), f2 = Vector128.Create((short)w2);
         for (int y = 0; y < n; y++, o += stride, a += stride, b += stride)
             for (int x = 0; x < n; x += 8)
             {
-                var v = (Wide(s1, a + x) * g2 >>> 9) + (Wide(s2, b + x) * g1 >>> 9) + rnd >>> 5;
-                var t = Vector128.Narrow(v.GetLower(), v.GetUpper());
-                Simd.Store8(d, o + x, Vector128.Narrow(t, t));
+                Vector128<short> p = N(s1, a + x), q = N(s2, b + x);
+                var v = scaled != 0 ? Vector128.AddSaturate(p * f2, q * f1) : MulHigh(p << 7, f2) + MulHigh(q << 7, f1);
+                v = (v >> 4) + Vector128<short>.One >> 1;
+                Simd.Store8(d, o + x, Simd.PackUs(v, v));
             }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector256<uint> Wide(byte[] s, int i)
+        static Vector128<short> MulHigh(Vector128<short> a, Vector128<short> b)
         {
-            var (l, h) = Vector128.Widen(N(s, i).AsUInt16());
-            return Vector256.Create(l, h);
+            if (System.Runtime.Intrinsics.X86.Sse2.IsSupported) return System.Runtime.Intrinsics.X86.Sse2.MultiplyHigh(a, b);
+            var (al, ah) = Vector128.Widen(a);
+            var (bl, bh) = Vector128.Widen(b);
+            return Vector128.Narrow(al * bl >> 16, ah * bh >> 16);
         }
     }
 
@@ -290,9 +294,10 @@ internal sealed class Rv34Dsp
         }
         else
         {
-            Vector128<byte> r0 = Simd.Load8(s, o - 4), r1 = Simd.Load8(s, o - 4 + stride), r2 = Simd.Load8(s, o - 4 + 2 * stride), r3 = Simd.Load8(s, o - 4 + 3 * stride);
-            Vector128<byte> x = Simd.ZipLow(r0, r2), y = Simd.ZipLow(r1, r3);
-            (c, d) = (Simd.ZipLow(x, y), Simd.ZipHigh(x, y));
+            // four bytes at a time: that is how the filter across the other edges has just written them, larger loads would have to wait
+            var order = Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+            c = Vector128.Shuffle(Vector128.Create(R(s, o - 4), R(s, o - 4 + stride), R(s, o - 4 + 2 * stride), R(s, o - 4 + 3 * stride)).AsByte(), order);
+            d = Vector128.Shuffle(Vector128.Create(R(s, o), R(s, o + stride), R(s, o + 2 * stride), R(s, o + 3 * stride)).AsByte(), order);
         }
         // two lines of four samples per vector, from the outside in
         Vector128<short> p32 = Simd.Widen8(c), q01 = Simd.Widen8(d);

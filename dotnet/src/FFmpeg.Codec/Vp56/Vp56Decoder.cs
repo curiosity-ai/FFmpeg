@@ -137,7 +137,7 @@ internal sealed class Vp56Decoder : Decoder
         bool vp5 = par.CodecId == CodecId.Vp5, flip = vp5 || par.CodecId == CodecId.Vp6;
         _s = Vp56.Create(_avctx, vp5, flip);
         if (_hasAlpha) _s.AlphaContext = Vp56.Create(_avctx, false, false);
-        _s.NoConcealment = options.GetInt("ec", 3) == 0;
+        _s.NoConcealment = options.ErrorConcealment == 0;
         Par.PixelFormat = _hasAlpha ? PixelFormat.Yuva420p : PixelFormat.Yuv420p;
     }
 

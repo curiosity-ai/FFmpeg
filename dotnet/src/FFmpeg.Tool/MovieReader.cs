@@ -33,7 +33,7 @@ internal sealed class MovieReader : IMovieReader
             o[kv[..eq]] = kv[(eq + 1)..];
         }
         try { _file = FormatRegistry.Open(r.File, r.Format, o); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw FFmpegException.InvalidArgument($"Failed to avformat_open_input '{r.File}'"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new FFmpegException(ErrorCode.IO, $"Failed to avformat_open_input '{r.File}'", e); }
         try
         {
             _seek = r.Seek;
@@ -124,6 +124,12 @@ internal sealed class MovieReader : IMovieReader
         return true;
     }
 
+    private bool Receive(Decoder d)
+    {
+        try { return d.TryReceive(_frame); }
+        catch (FFmpegException x) { Log.Error($"movie: {x.Message}"); return Receive(d); }
+    }
+
     private void Decode(int i, Packet? p, Action<int, Frame> output)
     {
         var d = _decoders[i];
@@ -133,7 +139,7 @@ internal sealed class MovieReader : IMovieReader
             else if (p.Size > 0 || p.WrappedFrame is not null) d.Send(p);
         }
         catch (FFmpegException x) { Log.Error($"movie: {x.Message}"); }
-        while (d.TryReceive(_frame))
+        while (Receive(d))
         {
             if (_frame.BestEffortTimestamp != FFConst.NoPts) _frame.Pts = _frame.BestEffortTimestamp;
             output(i, _frame);

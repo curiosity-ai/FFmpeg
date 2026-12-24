@@ -39,6 +39,15 @@ public sealed class CDemuxer(FFInputFormat f) : Demuxer
 
     internal FFInputFormat Input => f;
     internal MediaStream AddStream() => NewStream();
+    private readonly List<(AVProgram, MediaProgram)> _programs = [];
+    internal AVProgram AddProgram(int id)
+    {
+        foreach (var (a, b) in _programs) if (b.Id == id) return a;
+        var m = new MediaProgram(id);
+        Programs.Add(m);
+        _programs.Add((new() { id = id }, m));
+        return _programs[^1].Item1;
+    }
     internal void AddChapter(long id, Rational tb, long start, long end, string? title) => NewChapter(id, tb, start, end, title);
 
     public override void ReadHeader()
@@ -74,6 +83,8 @@ public sealed class CDemuxer(FFInputFormat f) : Demuxer
             _metaVersion = s.metadata.Version;
             CLibFormat.StoreMetadata(s.metadata, Metadata);
         }
+        foreach (var (from, to) in _programs)
+            if (from.metadata is not null && from.metadata.Items.Count != to.Metadata.Count) CLibFormat.StoreMetadata(from.metadata, to.Metadata);
     }
 
     /// <summary>AVFormatContext.packet_size.</summary>

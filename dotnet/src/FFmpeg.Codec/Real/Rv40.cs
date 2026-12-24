@@ -162,7 +162,8 @@ internal static partial class Rv34
 
         if (r.AvailCache[2] != 0)
         {
-            Span<int> blocks = stackalloc int[12];
+            InlineArray12<int> blocksBuf = default;
+            Span<int> blocks = blocksBuf;
             int count = 0;
             if (r.AvailCache[5] != 0)
                 blocks[r.MbType[mbPos - 1]]++;
@@ -207,30 +208,40 @@ internal static partial class Rv34
     /// <summary>RV40 loop filtering function</summary>
     internal static void Rv40LoopFilter(RV34DecContext r, int row)
     {
-        Span<int> cVDeblock = stackalloc int[2];
-        Span<int> cHDeblock = stackalloc int[2];
-        Span<int> avail = stackalloc int[4];
-        Span<int> cToDeblock = stackalloc int[2];
+        InlineArray2<int> cVDeblockBuf = default;
+        Span<int> cVDeblock = cVDeblockBuf;
+        InlineArray2<int> cHDeblockBuf = default;
+        Span<int> cHDeblock = cHDeblockBuf;
+        InlineArray4<int> availBuf = default;
+        Span<int> avail = availBuf;
+        InlineArray2<int> cToDeblockBuf = default;
+        Span<int> cToDeblock = cToDeblockBuf;
         MpvCtx s = r.S;
         int mbPos = 0, mbX = 0;
         int i = 0, j = 0, k = 0;
         HPtr<byte> y = default, c = default;
         int alpha = 0, beta = 0, betaY = 0, betaC = 0;
         int q = 0;
-        Span<int> mbtype = stackalloc int[4];    // current macroblock and its neighbours types
+        InlineArray4<int> mbtypeBuf = default;
+        Span<int> mbtype = mbtypeBuf;    // current macroblock and its neighbours types
         // flags indicating that macroblock can be filtered with strong filter it is set only for intra coded MB and MB with DCs coded
         // separately
-        Span<int> mbStrong = stackalloc int[4];
-        Span<int> clip = stackalloc int[4];    // MB filter clipping value calculated from filtering strength
+        InlineArray4<int> mbStrongBuf = default;
+        Span<int> mbStrong = mbStrongBuf;
+        InlineArray4<int> clipBuf = default;
+        Span<int> clip = clipBuf;    // MB filter clipping value calculated from filtering strength
         // coded block patterns for luma part of current macroblock and its neighbours Format: LSB corresponds to the top left block, each
         // nibble represents one row of subblocks.
-        Span<int> cbp = stackalloc int[4];
+        InlineArray4<int> cbpBuf = default;
+        Span<int> cbp = cbpBuf;
         // coded block patterns for chroma part of current macroblock and its neighbours Format is the same as for luma with two subblocks in
         // a row.
-        Span<int> uvcbp = stackalloc int[8];
+        InlineArray8<int> uvcbpBuf = default;
+        Span<int> uvcbp = uvcbpBuf;
         // This mask represents the pattern of luma subblocks that should be filtered in addition to the coded ones because they lie at the
         // edge of 8x8 block with different enough motion vectors
-        Span<uint> mvmasks = stackalloc uint[4];
+        InlineArray4<uint> mvmasksBuf = default;
+        Span<uint> mvmasks = mvmasksBuf;
 
         mbPos = row * s.MbStride;
         for (mbX = 0; mbX < s.MbWidth; mbX++, mbPos++)

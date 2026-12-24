@@ -776,7 +776,8 @@ internal static partial class Vvc
         int srRange = 2;
         Span<VvcFrame> refs = [ref0, ref1];
         Span<HPtr<short>> tmp = [lc.Pred.Tmp.H(), lc.Pred.Tmp1.H()];
-        Span<int> sad = stackalloc int[25];
+        Stack25<int> sadBuf = default;
+        Span<int> sad = sadBuf;
         int minDx = 0, minDy = 0, minSad = 0, dx = 0, dy = 0;
 
         origMv[0] = mvf[0];
@@ -806,7 +807,8 @@ internal static partial class Vvc
 
         if (minSad >= blockW * blockH)
         {
-            Span<int> dmv = stackalloc int[2];
+            InlineArray2<int> dmvBuf = default;
+            Span<int> dmv = dmvBuf;
             fc.Vvcdsp.Inter.SadSearch(tmp[0], tmp[1], blockW, blockH, sad);
             // 8.5.3.4 Array entry selection process
             for (dy = 0; dy < SAD_ARRAY_SIZE; dy++)
@@ -1052,8 +1054,10 @@ internal static partial class Vvc
         Span<HPtr<short>> tmp = [lc.Pred.Tmp.H(), lc.Pred.Tmp1.H()];
         HPtr<short> profTmp = (isBi ? lc.Pred.ProfTmp.H() : tmp[0]) + (PROF_TEMP_OFFSET * (sps.BitDepth + 2 >> 3));
         Span<HPtr<byte>> srcBase = [default!, default!];
-        Span<int> srcStride = stackalloc int[2];
-        Span<VvcRect> bounds = stackalloc VvcRect[2];
+        InlineArray2<int> srcStrideBuf = default;
+        Span<int> srcStride = srcStrideBuf;
+        InlineArray2<VvcRect> boundsBuf = default;
+        Span<VvcRect> bounds = boundsBuf;
         int denom = 0, w0 = 0, w1 = 0, offset = 0;
         int weighted = isBi ? DeriveWeightBi(new Ptr<int>(ref denom), new Ptr<int>(ref w0), new Ptr<int>(ref w1), new Ptr<int>(ref offset), lc, first, cIdx, 0) : DeriveWeightUni(new Ptr<int>(ref denom), new Ptr<int>(ref w0), new Ptr<int>(ref offset), lc, first, cIdx);
 

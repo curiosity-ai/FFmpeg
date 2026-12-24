@@ -18,7 +18,7 @@ public sealed class Lut3dFilter : Filter
 
     protected override bool GenericTimeline => true;
     protected override bool NeedsWritable => true;
-    protected internal override void QueryFormats() => SetFormats(FormatLists.Of(FilterRegistry.RgbFormats)); // the scaler cannot produce the float formats of C yet
+    protected internal override void QueryFormats() => SetFormats(FormatLists.Of([.. FilterRegistry.RgbFormats, PixelFormat.Gbrpf32le, PixelFormat.Gbrapf32le]));
 
     protected internal override void Init()
     {
@@ -51,10 +51,10 @@ internal sealed class Lut3dRunner
 
     public void Apply(Frame f, PixFmtDescriptor d)
     {
-        int depth = d.Comp[0].Depth, w = f.Width, n = w + 7 & ~7, bytes = depth > 8 ? 2 : 1;
-        bool planar = d.Has(PixFmtFlags.Planar), asm = planar && depth == 16 && Mode == 2, fma = asm && Fma.IsSupported;
+        int depth = d.Comp[0].Depth, w = f.Width, n = w + 7 & ~7, bytes = depth > 16 ? 4 : depth > 8 ? 2 : 1;
+        bool planar = d.Has(PixFmtFlags.Planar), asm = planar && depth >= 16 && Mode == 2, fma = asm && Fma.IsSupported;
         if (_rows.Length < 3 * n) _rows = new float[3 * n];
-        float max = (1 << depth) - 1;
+        float max = depth > 16 ? 1 : (1 << depth) - 1;
         for (int y = 0; y < f.Height; y++)
         {
             for (int c = 0; c < 3; c++)
@@ -62,7 +62,7 @@ internal sealed class Lut3dRunner
                 var p = d.Comp[c];
                 var t = _rows.AsSpan(c * n, n);
                 Load(f.Row(planar ? p.Plane : 0, y, w * p.Step)[p.Offset..], t[..w], p.Step, bytes);
-                Scale(t, 1.0f / max, c, fma);
+                Scale(t, 1.0f / max, c, asm && bytes == 4, fma);
             }
             Span<float> r = _rows.AsSpan(0, n), g = _rows.AsSpan(n, n), b = _rows.AsSpan(2 * n, n);
             switch (Mode)
@@ -83,6 +83,12 @@ internal sealed class Lut3dRunner
 
     private static void Load(ReadOnlySpan<byte> s, Span<float> d, int step, int bytes)
     {
+        if (bytes == 4)
+        {
+            for (; d.Length >= 8; d = d[8..], s = s[32..]) Vector256.Create(s).AsSingle().CopyTo(d);
+            for (int i = 0; i < d.Length; i++) d[i] = BinaryPrimitives.ReadSingleLittleEndian(s[(4 * i)..]);
+            return;
+        }
         if (bytes == 2)
         {
             if (step == 2)
@@ -99,6 +105,13 @@ internal sealed class Lut3dRunner
 
     private static void Store(ReadOnlySpan<float> s, Span<byte> d, int w, int step, int bytes, float max, bool saturate)
     {
+        if (bytes == 4)
+        {
+            s = s[..w];
+            for (; s.Length >= 8; s = s[8..], d = d[32..]) Vector256.Create(s).AsByte().CopyTo(d);
+            for (int i = 0; i < s.Length; i++) BinaryPrimitives.WriteSingleLittleEndian(d[(4 * i)..], s[i]);
+            return;
+        }
         var vm = Vector256.Create(max);
         var top = Vector256.Create((int)max);
         Span<int> t = stackalloc int[8];
@@ -122,24 +135,24 @@ internal sealed class Lut3dRunner
     }
 
     /// <summary>Normalises, applies the 1D lut of component c and scales to lut positions.</summary>
-    private void Scale(Span<float> t, float scale, int c, bool fma)
+    private void Scale(Span<float> t, float scale, int c, bool raw, bool fma)
     {
         float top = Lut.Size - 1;
         var (v0, v1, vmax) = (Vector256.Create(scale), Vector256.Create(Lut.Scale[c] * top), Vector256.Create(top));
         for (var s = t; s.Length >= 8; s = s[8..])
         {
             var v = Vector256.Create((ReadOnlySpan<float>)s) * v0;
-            if (Lut.Pre is not null) v = PreLut(v, c, fma);
+            if (Lut.Pre is not null) v = PreLut(v, c, raw, fma);
             Vector256.MinNative(Vector256.MaxNative(v * v1, Vector256<float>.Zero), vmax).CopyTo(s);
         }
     }
 
-    private Vector256<float> PreLut(Vector256<float> v, int c, bool fma)
+    private Vector256<float> PreLut(Vector256<float> v, int c, bool raw, bool fma)
     {
         ReadOnlySpan<float> lut = Lut.Pre![c].AsSpan(0, Lut3dTable.PreSize);
         var top = Vector256.Create((float)(Lut3dTable.PreSize - 1));
-        // like sanitizef: NaN is 0 and infinities are the largest finite values
-        v = Vector256.ConditionalSelect(Vector256.IsNaN(v), Vector256<float>.Zero, Vector256.Min(Vector256.Max(v, Vector256.Create(float.MinValue)), Vector256.Create(float.MaxValue)));
+        // like sanitizef: NaN is 0 and infinities are the largest finite values; the assembly for float samples has no such step
+        if (!raw) v = Vector256.ConditionalSelect(Vector256.IsNaN(v), Vector256<float>.Zero, Vector256.Min(Vector256.Max(v, Vector256.Create(float.MinValue)), Vector256.Create(float.MaxValue)));
         v = Vector256.MinNative(Vector256.MaxNative((v - Vector256.Create(Lut.PreMin[c])) * Vector256.Create(Lut.PreScale[c]), Vector256<float>.Zero), top);
         var i = Vector256.ConvertToInt32Native(v);
         var d = v - Vector256.ConvertToSingle(i);

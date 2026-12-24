@@ -116,6 +116,7 @@ internal sealed class DcaXll
     private void ParseSetHeader(ref BitReader gb, ChannelSet c, in DcaExss.Asset asset)
     {
         int pos = gb.Position, size = (int)gb.Read(10) + 1;
+        CheckCrc(_dca, gb, pos, pos + size * 8, "XLL sub-header");
         var p = _sets[0];
         bool isX = c == _x;
         c.Channels = (int)gb.Read(4) + 1;
@@ -401,7 +402,9 @@ internal sealed class DcaXll
     {
         if (gb.Read(32) != SyncXll) return false;
         if (gb.Read(4) != 0) throw Unsupported("XLL stream version");
-        int headerSize = (int)gb.Read(8) + 1, sizeBits = (int)gb.Read(5) + 1;
+        int headerSize = (int)gb.Read(8) + 1;
+        CheckCrc(_dca, gb, 32, headerSize * 8, "XLL common header");
+        int sizeBits = (int)gb.Read(5) + 1;
         _frameSize = (int)gb.Read(sizeBits);
         if ((uint)_frameSize >= PbrMax) throw Bad("XLL frame size");
         _frameSize++;
@@ -475,12 +478,13 @@ internal sealed class DcaXll
     private void ParseNaviAndBands(ref BitReader gb)
     {
         if (_freqBands * _segs * _nsets > 1024) throw Bad("number of NAVI segments");
-        int at = 0;
+        int at = 0, start = gb.Position;
         for (int band = 0; band < _freqBands; band++)
             for (int seg = 0; seg < _segs; seg++)
                 for (int i = 0; i < _nsets; i++) _navi[at++] = _sets[i].FreqBands > band ? ReadNavi(ref gb) : 0;
         gb.Skip(-gb.Position & 7);
         gb.Skip(16);
+        CheckCrc(_dca, gb, start, gb.Position, "NAVI");
 
         for (int i = 0; i < _activeSets; i++) AllocBands(_sets[i]);
         int pos = gb.Position;
@@ -495,7 +499,7 @@ internal sealed class DcaXll
                     if (pos > gb.SizeInBits) throw Bad("NAVI position");
                     if (i < _activeSets)
                         try { ParseBand(ref gb, c, band, seg, pos); }
-                        catch (FFmpegException) { ClearBand(c, band, seg); }
+                        catch (FFmpegException) when (!_dca.Exploding) { ClearBand(c, band, seg); }
                     gb.Seek(pos);
                 }
     }
@@ -508,9 +512,11 @@ internal sealed class DcaXll
         _x.HierOfs = 0;
         ParseSetHeader(ref gb, _x, asset);
         if (!_x.AllLossless) throw Unsupported("residual coded DTS:X heights");
+        int start = gb.Position;
         for (int seg = 0; seg < _segs; seg++) _naviX[seg] = ReadNavi(ref gb);
         gb.Skip(-gb.Position & 7);
         gb.Skip(16);
+        CheckCrc(_dca, gb, start, gb.Position, "DTS:X NAVI");
         AllocBands(_x);
         int pos = gb.Position;
         for (int seg = 0; seg < _segs; seg++)
@@ -813,6 +819,7 @@ internal sealed class DcaXll
         int matrix = 0;
         if (!asset.OneToOneMap) matrix = asset.RepresentationType switch { 2 => 1, 3 => 6, _ => 0 };
         else if (request != _outputMask && p.DmixType == DmixLtRt) matrix = 1;
+        if (p.ChMask == _outputMask && _dca.RequestLayout == 0 && p.DmixEmbedded && (p.DmixType is DmixLoRo or DmixLtRt)) _dca.SetDownmixMatrix(f, p.DmixType, _outputMask, p.DmixCoeff, _remap);
         _dca.SetMatrixEncoding(f, matrix);
         return f;
     }

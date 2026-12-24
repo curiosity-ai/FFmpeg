@@ -31,8 +31,6 @@ public partial class Ra144 : CelpBase
     private PS16 ra144_decode_frame_block_coefs = PS16.New(40);
     private PU32 ra144_decode_frame_lpc_refl = PU32.New(10);
     private GetBitContext ra144_decode_frame_gb = new GetBitContext();
-    private PF32 adaptive_cb_search_exc = PF32.New(40);
-    private PF32 find_best_vect_vect = PF32.New(40);
     private PF32 fixed_cb_search_cba_vect = PF32.New(40);
     private PF32 fixed_cb_search_cb1_vect = PF32.New(40);
     private PF32 fixed_cb_search_vect = PF32.New(40);
