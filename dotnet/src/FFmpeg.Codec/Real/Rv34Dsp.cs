@@ -48,9 +48,16 @@ internal sealed class Rv34Dsp
     public void Rv34IdctAdd(HPtr<byte> dst, int stride, HPtr<short> block)
     {
         var s = block.Span(16);
-        Load(s, out var a, out var b, out var c, out var d);
+        // The rows with 16 bits and saturation like the SSSE3 code of C: too large coefficients of damaged streams differ from the scalar code.
+        var v = Vector256.Create<short>(s);
         s.Clear();
-        Pass(ref a, ref b, ref c, ref d, 13, 7, 17, 0, 0);
+        Vector128<short> b0 = v.GetLower(), b1 = Swap(b0), b2 = v.GetUpper(), b3 = Swap(b2), m7 = Vector128.Create((short)7), m13 = Vector128.Create((short)13), m17 = Vector128.Create((short)17);
+        Vector128<short> z0 = Vector128.AddSaturate(b0, b2) * m13, z1 = Vector128.SubtractSaturate(b0, b2) * m13;
+        Vector128<short> z3 = Vector128.AddSaturate(b1 * m17, b3 * m7), z2 = Vector128.SubtractSaturate(b1 * m7, b3 * m17);
+        var lo = Simd.ZipLow(Vector128.AddSaturate(z0, z3), Vector128.AddSaturate(z1, z2)).AsInt32();
+        var hi = Simd.ZipLow(Vector128.SubtractSaturate(z1, z2), Vector128.SubtractSaturate(z0, z3)).AsInt32();
+        var (a, b) = Vector128.Widen(Simd.ZipLow(lo, hi).AsInt16());
+        var (c, d) = Vector128.Widen(Simd.ZipHigh(lo, hi).AsInt16());
         Pass(ref a, ref b, ref c, ref d, 13, 7, 17, 0x200, 10);
         byte[] p = dst.A!;
         int o = dst.O;
@@ -63,7 +70,7 @@ internal sealed class Rv34Dsp
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Add4(byte[] p, int o, Vector128<int> v)
     {
-        var x = Simd.Widen8(Simd.Load4(p, o)) + Vector128.Narrow(v, v);
+        var x = Simd.Widen8(Simd.Load4(p, o)) + Simd.PackSs(v, v);
         Simd.Store4(p, o, Simd.PackUs(x, x));
     }
 
