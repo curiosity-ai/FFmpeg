@@ -105,7 +105,7 @@ internal abstract partial class MpvDecoder : Decoder
     protected Packet CurrentPacket = null!;
     protected long FramePts, FrameDuration;
     private PtsCorrection _ptsCorrection = new();
-    protected readonly bool BitExact;
+    protected readonly bool BitExact, ExportVectors, ExportQuantisers;
 
     protected static readonly byte[] ConstDcScale = Mpeg4Tables.ConstDcScale[..32].ToArray(), IdentityQScale = [.. Enumerable.Range(0, 32).Select(i => (byte)i)];
 
@@ -120,6 +120,7 @@ internal abstract partial class MpvDecoder : Decoder
         PaddingBugWorkaround = (WorkaroundBugs & BugNoPadding) != 0;
         _errorConcealment = options.GetInt("ec", 3);
         BitExact = options.BitExact;
+        (ExportVectors, ExportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
         // the others learn it from the first frame, as in C, where it makes the stream analysis decode a frame
         if (par.CodecId is not (CodecId.H263 or CodecId.H263p or CodecId.Mpeg4)) Par.PixelFormat = PixelFormat.Yuv420p;
         InitIdct(false);
@@ -557,6 +558,8 @@ internal abstract partial class MpvDecoder : Decoder
         var f = NewFrame();
         f.Ref(p.F);
         if (lastProps) (f.Pts, f.Duration) = (FramePts, FrameDuration);
+        if (ExportVectors) SideDataExport.AddVectors(f, p.MbType, MbWidth, MbHeight, MbStride, p.MotionVal[0], p.MotionVal[1], B8Stride, 1, QuarterSample ? 2 : 1, MbForward, MbBackward, MvOff);
+        if (ExportQuantisers) SideDataExport.AddQuantisers(f, SideDataExport.Mpeg2, 0, 0, 0, p.QScale, MbWidth, MbHeight, MbStride, 2);
         f.PktDts = CurrentPacket.Dts;
         if (!timestamp) f.Pts = f.BestEffortTimestamp = FFConst.NoPts;
         else if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, f.PktDts);

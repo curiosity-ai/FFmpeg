@@ -1,5 +1,6 @@
 // Port of the exported side data of libavcodec/mpegutils.c, libavutil/motion_vector.h and libavutil/video_enc_params.h (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec;
@@ -17,7 +18,7 @@ internal static class SideDataExport
 
     /// <summary>One 16x16 block for each macroblock.</summary>
     /// <param name="qscale">Starts at the first macroblock.</param>
-    public static void AddQuantisers(Frame f, int type, int qp, int chroma0, int chroma1, ReadOnlySpan<byte> qscale, int width, int height, int stride)
+    public static void AddQuantisers(Frame f, int type, int qp, int chroma0, int chroma1, ReadOnlySpan<byte> qscale, int width, int height, int stride, int scale = 1)
     {
         var data = new byte[HeaderSize + BlockSize * width * height];
         Span<byte> d = data;
@@ -39,9 +40,31 @@ internal static class SideDataExport
                 BinaryPrimitives.WriteInt32LittleEndian(d[4..], 16 * y);
                 BinaryPrimitives.WriteInt32LittleEndian(d[8..], 16);
                 BinaryPrimitives.WriteInt32LittleEndian(d[12..], 16);
-                BinaryPrimitives.WriteInt32LittleEndian(d[16..], qscale[y * stride + x] - qp);
+                BinaryPrimitives.WriteInt32LittleEndian(d[16..], qscale[y * stride + x] * scale - qp);
             }
         (f.SideData ??= []).Add(new(VideoEncParams, data));
+    }
+
+    /// <summary>ff_print_debug_info and ff_mpv_export_qp_table for the decoders built on MpegEncContext.</summary>
+    public static void Add(Frame f, MpvCtx s, MpvPicture p, bool vectors, bool quantisers)
+    {
+        int o = 2 * s.MbStride + 1;
+        if (vectors) AddVectors(f, Types(p.MbType, o), s.MbWidth, s.MbHeight, s.MbStride, Pack(p.MotionVal[0]), Pack(p.MotionVal[1]), s.B8Stride, 1, 1 + s.QuarterSample, 1 << 12, 1 << 13);
+        if (quantisers) AddQuantisers(f, Mpeg2, 0, 0, 0, Array.ConvertAll(p.QscaleTable, static q => (byte)q).AsSpan(o), s.MbWidth, s.MbHeight, s.MbStride, 2);
+    }
+
+    private static int[] Types(uint[] t, int from)
+    {
+        var r = new int[t.Length - from];
+        for (int i = 0; i < r.Length; i++) r[i] = (int)t[from + i];
+        return r;
+    }
+
+    private static int[] Pack(short[] v)
+    {
+        var r = new int[(v.Length - 8) / 2];
+        for (int i = 0; i < r.Length; i++) r[i] = v[8 + 2 * i] & 0xffff | v[9 + 2 * i] << 16;
+        return r;
     }
 
     /// <summary>ff_print_debug_info2.</summary>
@@ -49,7 +72,7 @@ internal static class SideDataExport
     /// <param name="vectors">x in the low and y in the high half, for each list.</param>
     /// <param name="log2">Vectors per macroblock and direction: 2 or 4, as a logarithm.</param>
     /// <param name="forward">Flags of macroblocks that use the first list.</param>
-    public static void AddVectors(Frame f, ReadOnlySpan<int> types, int width, int height, int stride, int[] vectors0, int[] vectors1, int vectorStride, int log2, int shift, int forward, int backward)
+    public static void AddVectors(Frame f, ReadOnlySpan<int> types, int width, int height, int stride, int[] vectors0, int[] vectors1, int vectorStride, int log2, int shift, int forward, int backward, int origin = 0)
     {
         var data = new byte[VectorSize * 8 * width * height];
         int count = 0;
@@ -67,7 +90,7 @@ internal static class SideDataExport
                     {
                         int col = small ? i & 1 : high ? i : 0, row = small ? i >> 1 : wide ? i : 0;
                         int dx = 16 * x + (w >> 1) + 8 * col, dy = 16 * y + (h >> 1) + 8 * row;
-                        int mv = v[(2 * x + col + (2 * y + row) * vectorStride) << log2 - 1], mx = (short)mv, my = mv >> 16;
+                        int mv = v[origin + (2 * x + col + (2 * y + row) * vectorStride << log2 - 1)], mx = (short)mv, my = mv >> 16;
                         if ((wide || high) && (type & Interlaced) != 0) my *= 2;
                         var d = data.AsSpan(VectorSize * count++, VectorSize);
                         BinaryPrimitives.WriteInt32LittleEndian(d, dir == 0 ? -1 : 1);

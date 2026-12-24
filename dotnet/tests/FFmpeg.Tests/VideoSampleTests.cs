@@ -23,6 +23,17 @@ public class VideoSampleTests
         -export_side_data mvs | h264-conformance/CAFI1_SVA_C.264 | -vf codecview=mv=pf+bf+bb -frames:v 10
         -export_side_data mvs | h264-conformance/BA1_FT_C.264 | -vf codecview=mv_type=fp -frames:v 10
         -export_side_data mvs | h264-conformance/CAMA1_Sony_C.jsv | -vf mestimate,cropdetect=mode=mvedges,metadata=print:file=/dev/null -frames:v 6
+        -flags2 +export_mvs | real/spygames-2MB.rmvb | -vf codecview=mv=pf+bf+bb -frames:v 60
+        -export_side_data mvs+venc_params | real/rv30.rm | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 12
+        -export_side_data mvs+venc_params | real/rv20-fragment.rm | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 12
+        -export_side_data mvs+venc_params | mpeg4/packed_bframes.avi | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 20
+        -export_side_data mvs+venc_params | mpeg4/demo.m4v | -vf codecview=mv_type=fp+bp:qp=1 -frames:v 20
+        -export_side_data mvs+venc_params | mpeg4/resize_up-down.h263 | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 20
+        -export_side_data mvs+venc_params | msmpeg4v1/mpg4.avi | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 12
+        -export_side_data mvs+venc_params | wmv8/wmv8_x8intra.wmv | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 12
+        -export_side_data mvs+venc_params | vc1/SA10143.vc1 | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 12
+        -export_side_data mvs+venc_params | vc1/SMM0015.rcv | -vf codecview=mv=pf+bf+bb:qp=1 -frames:v 12
+        -export_side_data mvs | vc1/ilaced_twomv.vc1 | -vf codecview=mv=pf+bf+bb -frames:v 6
         -export_side_data venc_params | mpeg2/t.mpg | -vf pp7 -frames:v 4
         -export_side_data venc_params | mpeg2/t.mpg | -vf spp=2 -frames:v 4
         -export_side_data venc_params | mpeg2/t.mpg | -vf fspp=4 -frames:v 4
@@ -122,6 +133,8 @@ public class VideoSampleTests
             sub/Closedcaption_rollup.m2v | trim=end_frame=8,showinfo
             sub/Closedcaption_rollup.m2v | trim=end_frame=8,scale=64:48,showinfo
             sub/Closedcaption_rollup.m2v | trim=end_frame=8,lutyuv=y=negval,scale=iw:ih:flags=neighbor,showinfo
+            filter/sample-vitc.avi | trim=end_frame=8,readvitc,metadata=print
+            filter/sample-vitc.avi | trim=end_frame=8,readvitc=thr_b=0.3:thr_w=0.5,metadata=print
             h264/sei-1.h264 | trim=end_frame=4,showinfo
             h264/sei-1.h264 | trim=end_frame=4,showinfo=udu_sei_as_ascii=1
             """.Split('\n'))

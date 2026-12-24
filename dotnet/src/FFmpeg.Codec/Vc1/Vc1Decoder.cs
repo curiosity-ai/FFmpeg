@@ -142,6 +142,7 @@ internal sealed class Vc1Decoder : Decoder
     private readonly AvCtx _avctx = new();
     private readonly bool _image, _advanced;
     private readonly List<Slice> _slices = [];
+    private readonly bool _exportVectors;
     private byte[] _buf = [];
     private long _pts, _duration, _dts, _position;
     private int _size;
@@ -157,6 +158,7 @@ internal sealed class Vc1Decoder : Decoder
         if (options.BitExact) a.Flags |= 1 << 23;
         var s = new MpvCtx(a, SetProps) { Pictures = Pictures, EvenMbHeight = true, CodecId = a.CodecId };
         s.Er.Options = options;
+        _exportVectors = SideDataExport.WantsVectors(options);
         _v = new VC1Context { S = s, Pq = 0xff, OutputWidth = a.Width, OutputHeight = a.Height };
         _image = par.CodecId is CodecId.Wmv3image or CodecId.Vc1image;
         _advanced = par.CodecId is CodecId.Vc1 or CodecId.Vc1image;
@@ -225,10 +227,11 @@ internal sealed class Vc1Decoder : Decoder
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
     }
 
-    private void Emit(Frame src, long dts)
+    private void Emit(Frame src, long dts, MpvPicture? p = null)
     {
         var f = NewFrame();
         f.Ref(src);
+        if (p is not null) SideDataExport.Add(f, _v.S, p, _exportVectors, false);
         f.PktDts = dts;
         f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
@@ -394,8 +397,8 @@ internal sealed class Vc1Decoder : Decoder
         if (v.FieldMode == 0 && !_image) s.Er.FrameEnd();
 
         if (_image) OutputSprites();
-        else if (s.PictType == AV_PICTURE_TYPE_B || s.LowDelay != 0) Emit(cur.F.Frame, _dts);
-        else if (s.LastPic.PtrOrNull is { } last) Emit(last.F.Frame, _dts);
+        else if (s.PictType == AV_PICTURE_TYPE_B || s.LowDelay != 0) Emit(cur.F.Frame, _dts, cur);
+        else if (s.LastPic.PtrOrNull is { } last) Emit(last.F.Frame, _dts, last);
     }
 
     private void DecodeSlices(int n1)
