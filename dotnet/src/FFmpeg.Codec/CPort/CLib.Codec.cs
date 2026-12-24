@@ -213,6 +213,8 @@ public abstract partial class CLib
     public static int av_frame_copy_props(AVFrame d, AVFrame s) { d.CopyProps(s); return 0; }
     public static int av_frame_copy(AVFrame d, AVFrame s)
     {
+        // A frame without a picture, such as the last frame after a broken key frame, is an error in C.
+        if (d.format != s.format || d.width > 0 && (d.width < s.width || d.height < s.height || d.data[0].A is null || s.data[0].A is null)) return -22; // EINVAL
         if (s.width > 0) av_image_copy(d.data, d.linesize, s.data, s.linesize, s.format, s.width, s.height);
         else for (int p = 0; p < (((SampleFormat)s.format).IsPlanar ? s.ch_layout.nb_channels : 1); p++) memcpy(d.data[p], s.data[p], s.linesize[0]);
         return 0;

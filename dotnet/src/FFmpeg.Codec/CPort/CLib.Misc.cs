@@ -42,8 +42,17 @@ public abstract partial class CLib
     }
 
     public static int av_get_bits_per_sample(int id) => FFmpeg.Codec.Pcm.AudioUtil.BitsPerSample((CodecId)id);
-    public static void av_display_rotation_set(PS32 m, double angle) { }
-    public static void av_display_matrix_flip(PS32 m, int h, int v) { }
+    public static void av_display_rotation_set(PS32 m, double angle)
+    {
+        double radians = -angle * Math.PI / 180.0, c = Math.Cos(radians), s = Math.Sin(radians);
+        ReadOnlySpan<double> v = [c, -s, 0, s, c, 0, 0, 0];
+        for (int i = 0; i < v.Length; i++) m[i] = (int)(v[i] * 65536);
+        m[8] = 1 << 30;
+    }
+    public static void av_display_matrix_flip(PS32 m, int h, int v)
+    {
+        for (int i = 0; i < 9; i++) if (i % 3 == 0 && h != 0 || i % 3 == 1 && v != 0) m[i] = -m[i];
+    }
 
     // ---- progressframe.h: one thread, so there is nothing to wait for ----
     public static int ff_progress_frame_get_buffer(AVCodecContext c, ProgressFrame p, int flags)

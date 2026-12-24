@@ -133,18 +133,18 @@ public sealed class CDecoder : Decoder
         catch (Exception e) when (IsDataError(e))
         {
             Log.Verbose($"{_c.codec.name}: {e}");
-            (consumed, got) = (-1094995529, 0);
+            (consumed, got) = (-1094995529, 0); // where C reads out of bounds
         }
         if ((_c.FF.caps_internal & 4) == 0) _f.pkt_dts = _pkt.dts; // FF_CODEC_CAP_SETS_PKT_DTS
-        if (consumed < 0) got = 0;
         if (got == 0 || (_f.flags & 4) != 0 && !_audio) { CLib.av_frame_unref(_f); return got != 0; }
         // The leading skip is already attached to this frame.
         if (_f.Trim is not null && consumed < _pkt.size && _c.@internal.Trim is { Length: >= 10 } t) { t = (byte[])t.Clone(); t.AsSpan(0, 4).Clear(); _c.@internal.Trim = t; }
-        Emit();
+        // As in decode_simple_internal, a frame that comes with an error is delivered too, but without the properties of the context.
+        Emit(consumed < 0);
         return true;
     }
 
-    private void Emit()
+    private void Emit(bool failed = false)
     {
         var a = _f; var c = _c;
         if (!_audio)
@@ -152,7 +152,7 @@ public sealed class CDecoder : Decoder
             if (a.width == 0) a.width = c.width;
             if (a.height == 0) a.height = c.height;
         }
-        CLib.FillProps(c, a);
+        if (!failed || a.format == -1) CLib.FillProps(c, a);
         Sync();
         var f = NewFrame();
         if (_audio)
@@ -178,7 +178,7 @@ public sealed class CDecoder : Decoder
         if (a.Side is { } side) foreach (var sd in side) (f.SideData ??= []).Add(new(sd.type, sd.data.A));
         if (a.metadata is { } md) foreach (var (k, v) in md.Items) (f.Metadata ??= [])[k] = v;
         (f.Pts, f.PktDts, f.Duration) = (a.pts, a.pkt_dts, a.duration);
-        f.BestEffortTimestamp = GuessPts(a.pts, a.pkt_dts);
+        f.BestEffortTimestamp = failed ? FFConst.NoPts : GuessPts(a.pts, a.pkt_dts);
         MoreInPacket = _audio && _pkt.size > 0 && false;
         var (trim, discard) = (a.Trim, (a.flags & 4) != 0);
         CLib.av_frame_unref(a);

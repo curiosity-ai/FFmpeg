@@ -283,7 +283,7 @@ public sealed class VFlipFilter : Filter
     protected override void OnFrame(int pad, Frame f)
     {
         var d = In.Desc;
-        if (d.Has(PixFmtFlags.Bayer)) throw FFmpegException.NotSupported("vflip of bayer formats");
+        if (d.Has(PixFmtFlags.Bayer)) { FlipBayer(f); return; }
         int n = d.Has(PixFmtFlags.Palette) ? 1 : f.PlaneCount;
         for (int p = 0; p < n; p++)
         {
@@ -292,6 +292,18 @@ public sealed class VFlipFilter : Filter
             pl.Stride = -pl.Stride;
         }
         Send(0, f);
+    }
+
+    /// <summary>Pairs of rows stay together, so that the colour pattern does not change.</summary>
+    private void FlipBayer(Frame f)
+    {
+        int h = Out.Height, n = Out.Width << (In.Desc.Comp[0].Step > 1 ? 1 : 0);
+        if ((h & 1) != 0) throw FFmpegException.InvalidData("Bayer vertical flip needs even height");
+        var o = NewVideo(Out);
+        o.CopyProps(f);
+        for (int y = 0; y < h; y++) f.Row(0, y, n).CopyTo(o.Row(0, h - 2 - (y & ~1) + (y & 1), n));
+        Graph.Recycle(f);
+        Send(0, o);
     }
 }
 
