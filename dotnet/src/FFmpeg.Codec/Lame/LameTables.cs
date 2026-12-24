@@ -19,8 +19,6 @@ internal static class LameTables
     internal static readonly HuffmanTable[] Huffman = InitHuffman();
     /// <summary>Lengths of tables 16 and 24, for both groups of escape tables, in the upper and lower half.</summary>
     internal static readonly uint[] EscapeLengths = Combine(Length16, Length24);
-    internal static readonly uint[] Lengths2And3 = Combine(Length2, Length3);
-    internal static readonly uint[] Lengths5And6 = Combine(Length5, Length6);
 
     private static uint[] Combine(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
     {

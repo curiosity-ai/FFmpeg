@@ -1,6 +1,7 @@
 // Port of LAME libmp3lame/takehiro.c (LGPL-2.0-or-later; Copyright (c) 1999-2005 Takehiro Tominaga, 2002-2005 Gabriel Bouvigne).
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.Lame;
 
@@ -71,17 +72,12 @@ internal sealed class LameBitCounter
             case 0:
                 return 0;
             case 1:
-            {
-                ReadOnlySpan<byte> lengths = LameTables.Length1;
-                uint sum = 0;
-                for (int i = 0; i + 1 < ix.Length; i += 2) sum += lengths[ix[i] * 2 + ix[i + 1]];
-                bits += (int)sum;
+                bits += (int)(SumSmall(ix, s_lengths1, 2) >> 16);
                 return 1;
-            }
             case 2:
-                return OfTwo(ix, LameTables.Lengths2And3, 3, 2, ref bits);
+                return OfTwo(ix, s_lengths2, 3, 2, ref bits);
             case 3:
-                return OfTwo(ix, LameTables.Lengths5And6, 4, 5, ref bits);
+                return OfTwo(ix, s_lengths5, 4, 5, ref bits);
             case <= 5:
                 return OfThree(ix, s_lengths7, 6, 7, ref bits);
             case <= 7:
@@ -99,10 +95,57 @@ internal sealed class LameBitCounter
         return Escaped(ix, t1, t2, ref bits);
     }
 
-    private static int OfTwo(ReadOnlySpan<int> ix, ReadOnlySpan<uint> lengths, int width, int first, ref int bits)
+    /// <summary>Lengths in one or two tables for values up to 3: as numbers in both halves, and as bytes for vectors.</summary>
+    private readonly struct SmallTable
+    {
+        public readonly uint[] Both;
+        public readonly Vector256<byte> First, Second;
+
+        public SmallTable(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
+        {
+            Both = new uint[16];
+            Span<byte> t = stackalloc byte[64];
+            t.Clear();
+            for (int i = 0; i < a.Length; i++)
+            {
+                Both[i] = (uint)a[i] << 16 | b[i];
+                t[i] = t[i + 16] = a[i];
+                t[i + 32] = t[i + 48] = b[i];
+            }
+            (First, Second) = (Vector256.Create(t), Vector256.Create(t[32..]));
+        }
+    }
+
+    private static readonly SmallTable s_lengths1 = new(LameTables.Length1, LameTables.Length1);
+    private static readonly SmallTable s_lengths2 = new(LameTables.Length2, LameTables.Length3);
+    private static readonly SmallTable s_lengths5 = new(LameTables.Length5, LameTables.Length6);
+
+    private static uint SumSmall(ReadOnlySpan<int> ix, in SmallTable table, int width)
     {
         uint sum = 0;
-        for (int i = 0; i + 1 < ix.Length; i += 2) sum += lengths[ix[i] * width + ix[i + 1]];
+        if (Avx2.IsSupported && ix.Length >= 16)
+        {
+            // packing keeps the pairs together; the order of the pairs does not matter
+            Vector256<short> weights = Vector256.Create(width | 1 << 16).AsInt16();
+            Vector256<int> rest = Vector256.Create(unchecked((int)0x80808000)), a = default, b = default;
+            Vector256<byte> first = table.First, second = table.Second;
+            for (; ix.Length >= 16; ix = ix[16..])
+            {
+                var pairs = Avx2.PackSignedSaturate(Vector256.Create(ix), Vector256.Create(ix.Slice(8, 8)));
+                var index = (Avx2.MultiplyAddAdjacent(pairs, weights) | rest).AsByte();
+                a += Avx2.Shuffle(first, index).AsInt32();
+                b += Avx2.Shuffle(second, index).AsInt32();
+            }
+            sum = (uint)Vector256.Sum((a << 16) + b);
+        }
+        ReadOnlySpan<uint> lengths = table.Both;
+        for (; ix.Length >= 2; ix = ix[2..]) sum += lengths[ix[0] * width + ix[1]];
+        return sum;
+    }
+
+    private static int OfTwo(ReadOnlySpan<int> ix, in SmallTable table, int width, int first, ref int bits)
+    {
+        uint sum = SumSmall(ix, table, width);
         uint a = sum >> 16, b = sum & 0xffff;
         bits += (int)Math.Min(a, b);
         return a > b ? first + 1 : first;
@@ -111,7 +154,7 @@ internal sealed class LameBitCounter
     private static int OfThree(ReadOnlySpan<int> ix, ReadOnlySpan<ulong> lengths, int width, int first, ref int bits)
     {
         ulong sum = 0;
-        for (int i = 0; i + 1 < ix.Length; i += 2) sum += lengths[ix[i] * width + ix[i + 1]];
+        for (; ix.Length >= 2; ix = ix[2..]) sum += lengths[ix[0] * width + ix[1]];
         uint a = (ushort)sum, b = (ushort)(sum >> 16), c = (ushort)(sum >> 32);
         int table = first;
         if (a > b)

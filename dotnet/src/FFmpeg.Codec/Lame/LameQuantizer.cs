@@ -431,8 +431,7 @@ internal sealed class LameQuantizer
             for (int b = 0, j = 0; b < g.SfbMax; j += g.Width[b++])
             {
                 if (!_pseudoHalf[b]) continue;
-                for (int k = j; k < j + g.Width[b]; k++)
-                    if (!(_xrpow[k] >= round)) quant[k] = 0;
+                LameQuantization.ClearBelow(_xrpow.AsSpan(j, g.Width[b]), quant.Slice(j, g.Width[b]), round);
             }
         }
         return _counter.Count(g, quant, ref gi, cache);

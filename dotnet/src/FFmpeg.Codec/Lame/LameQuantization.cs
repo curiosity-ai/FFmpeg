@@ -135,6 +135,16 @@ internal static class LameQuantization
         for (int i = 0; i < q.Length; i++) q[i] = limit > xrpow[i] ? 0 : 1;
     }
 
+    /// <summary>Clears the values that come from less than <paramref name="limit"/>.</summary>
+    public static void ClearBelow(ReadOnlySpan<float> xrpow, Span<int> q, float limit)
+    {
+        q = q[..xrpow.Length];
+        for (; xrpow.Length >= Lanes && q.Length >= Lanes; xrpow = xrpow[Lanes..], q = q[Lanes..])
+            (Vector256.Create((ReadOnlySpan<int>)q) & Vector256.GreaterThanOrEqual(Vector256.Create(xrpow), Vector256.Create(limit)).AsInt32()).CopyTo(q);
+        for (int i = 0; i < q.Length; i++)
+            if (xrpow[i] < limit) q[i] = 0;
+    }
+
     /// <summary>Sum of the squared differences between spectrum and quantized values, in the order of the C code.</summary>
     public static float Noise(ReadOnlySpan<float> xr, ReadOnlySpan<int> q, float step)
     {
