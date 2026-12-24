@@ -27,7 +27,7 @@ for n, c, s in T:
     }}''' for h, e in (('this[int i]', f'O + i{sh}'), ('V', 'O')))
     conv = '\n'.join(f'    public {m} {m[1:]}() => new(A, O);' for m, _, _ in T if m != n)
     o.append(f'''/// <summary>C's <c>{c} *</c>: a byte array and an offset in bytes.</summary>
-public struct {n} : IBytePtr<{n}>
+internal struct {n} : IBytePtr<{n}>
 {{
     public byte[] A;
     public int O;
@@ -97,7 +97,7 @@ public struct {n} : IBytePtr<{n}>
     public static bool operator !=({n} a, {n} b) => !(a == b);
 }}
 ''')
-o.append('public abstract partial class CLib\n{\n' + ''.join(f'    public static void av_free({n} p) => CHeap.Return(p.A, p.O);\n    public static void av_freep(ref {n} p) {{ CHeap.Return(p.A, p.O); p = default; }}\n    public static {n} av_freed({n} p) {{ CHeap.Return(p.A, p.O); return default; }}\n' for n, _, _ in T) + '}\n')
+o.append('internal abstract partial class CLib\n{\n' + ''.join(f'    public static void av_free({n} p) => CHeap.Return(p.A, p.O);\n    public static void av_freep(ref {n} p) {{ CHeap.Return(p.A, p.O); p = default; }}\n    public static {n} av_freed({n} p) {{ CHeap.Return(p.A, p.O); return default; }}\n' for n, _, _ in T) + '}\n')
 open(D + 'Pointers.g.cs', 'w').write('\n'.join(o))
 
 o = ['''// Port of libavcodec/bytestream.h (LGPL-2.1-or-later).
@@ -106,7 +106,7 @@ using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Codec.CPort;
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {''']
 I = '    [MethodImpl(MethodImplOptions.AggressiveInlining)]\n    public static '
 for n, s, t in [('byte', 1, 'uint'), ('le16', 2, 'uint'), ('be16', 2, 'uint'), ('le24', 3, 'uint'), ('be24', 3, 'uint'), ('le32', 4, 'uint'), ('be32', 4, 'uint'), ('le64', 8, 'ulong'), ('be64', 8, 'ulong')]:

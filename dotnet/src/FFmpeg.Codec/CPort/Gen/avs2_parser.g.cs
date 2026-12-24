@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class avs2_parser
+internal partial class avs2_parser
 {
     public int avs2_find_frame_end(ParseContext pc, PU8 buf, int buf_size)
     {

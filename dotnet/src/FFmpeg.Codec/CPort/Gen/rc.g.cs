@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class OpusEnc
+internal partial class OpusEnc
 {
     public uint ff_opus_rc_dec_cdf(OpusRangeCoder rc, PU16 cdf)
     {

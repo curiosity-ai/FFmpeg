@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public static readonly PU16 ff_mqc_qe = PU16.Of([
         22017, 22017, 13313, 13313, 6145, 6145, 2753, 2753, 1313, 1313, 545, 545, 22017, 22017, 21505, 21505, 18433, 18433, 14337, 14337,

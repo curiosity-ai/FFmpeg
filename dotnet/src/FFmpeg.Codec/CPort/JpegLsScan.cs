@@ -1,7 +1,7 @@
 // Port of ff_mjpeg_unescape_sos for JPEG-LS (libavcodec/mjpegdec.c, LGPL-2.1-or-later).
 namespace FFmpeg.Codec.CPort;
 
-public partial class JpegLs
+internal partial class JpegLs
 {
     private readonly PutBitContext _pb = new();
 

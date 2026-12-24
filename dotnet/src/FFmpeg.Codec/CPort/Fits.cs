@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Fits
+internal partial class Fits
 {
 
     [GeneratedRegex(@"^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")]

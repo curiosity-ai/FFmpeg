@@ -821,6 +821,7 @@ internal sealed class PackedOutput
         var c = _c!;
         int i = 0;
         bool be = _f.BE;
+        if (Avx512F.IsSupported && !be) i = WriteGbrpFloatWide(pg, pb, pr, w);
         if (Avx2.IsSupported)
         {
             // the sums are 64 bits wide in C: see WriteGbrp16
@@ -853,6 +854,33 @@ internal sealed class PackedOutput
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static Vector256<int> Clip(Vector256<int> half, Vector256<int> odd, Vector256<int> a) =>
             FloatRows.Clip16((half + (a >> 1) + (odd & a) >> 13) + Vector256.Create(1 << 15));
+    }
+
+    private int WriteGbrpFloatWide(Span<byte> pg, Span<byte> pb, Span<byte> pr, int w)
+    {
+        var c = _c!;
+        var (vyo, vyc, rnd) = (Vector512.Create(c.YOffset), Vector512.Create(c.YCoeff), Vector512.Create((1 << 13) - (1 << 29)));
+        var (v2r, v2g, u2g, u2b) = (Vector512.Create(c.V2R), Vector512.Create(c.V2G), Vector512.Create(c.U2G), Vector512.Create(c.U2B));
+        ReadOnlySpan<int> ya = _y, ua = _u, va = _v;
+        int i = 0;
+        for (; i <= w - 16; i += 16)
+        {
+            var yy = (Vector512.Create(ya.Slice(i, 16)) - vyo) * vyc + rnd;
+            var (u, v) = (Vector512.Create(ua.Slice(i, 16)), Vector512.Create(va.Slice(i, 16)));
+            var odd = yy & Vector512<int>.One;
+            yy >>= 1;
+            Store(pr.Slice(4 * i, 64), yy, odd, v * v2r);
+            Store(pg.Slice(4 * i, 64), yy, odd, v * v2g + u * u2g);
+            Store(pb.Slice(4 * i, 64), yy, odd, u * u2b);
+        }
+        return i;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Store(Span<byte> d, Vector512<int> half, Vector512<int> odd, Vector512<int> a)
+        {
+            var v = (half + (a >> 1) + (odd & a) >> 13) + Vector512.Create(1 << 15);
+            (Vector512.ConvertToSingle(Vector512.Min(Vector512.Max(v, default), Vector512.Create(65535))) * Vector512.Create(FloatRows.ToFloat)).AsByte().CopyTo(d);
+        }
     }
 
     private void WriteGbrp16(Span<byte> pg, Span<byte> pb, Span<byte> pr, Span<byte> pa)

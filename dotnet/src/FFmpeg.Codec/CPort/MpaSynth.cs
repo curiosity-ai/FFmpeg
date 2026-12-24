@@ -3,7 +3,7 @@ using FFmpeg.Codec.MpegAudio;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mpc
+internal partial class Mpc
 {
     private readonly int[][] _synth = [new int[MpaDsp.SynthSize], new int[MpaDsp.SynthSize]];
     private readonly int[] _sb = new int[36 * 32];
@@ -19,7 +19,7 @@ public partial class Mpc
     }
 }
 
-public partial class Qdm2
+internal partial class Qdm2
 {
     private readonly float[][] _synth = [new float[MpaDsp.SynthSize], new float[MpaDsp.SynthSize]];
     private readonly float[] _sb = new float[8 * 32];

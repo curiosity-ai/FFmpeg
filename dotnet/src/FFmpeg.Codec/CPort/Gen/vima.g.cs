@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Vima : Adpcm
+internal partial class Vima : Adpcm
 {
     public const int AV_CODEC_CAP_CHANNEL_CONF = 1024;
     public const int AV_CODEC_ID_ADPCM_VIMA = 69662;

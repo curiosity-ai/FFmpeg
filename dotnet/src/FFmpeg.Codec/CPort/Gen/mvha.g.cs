@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mvha : Dsp
+internal partial class Mvha : Dsp
 {
     public const int AVERROR_EXTERNAL = -542398533;
     public const int AVMEDIA_TYPE_VIDEO = 0;

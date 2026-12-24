@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_wvedec : FmtBase
+internal partial class Fmt_wvedec : FmtBase
 {
 
     public int wve_probe(AVProbeData p)

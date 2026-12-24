@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_apngenc : SmallBase
+internal partial class Fmt_apngenc : SmallBase
 {
     public const int AVFMT_VARIABLE_FPS = 1024;
     public const int AV_CODEC_ID_APNG = 207;

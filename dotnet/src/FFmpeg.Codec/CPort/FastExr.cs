@@ -6,7 +6,7 @@ using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Exr
+internal partial class Exr
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ushort R16(ReadOnlySpan<byte> s, int o) => BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(o, 2));

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Xpm : Dsp
+internal partial class Xpm : Dsp
 {
     public const int AVDISCARD_ALL = 48;
     public const int AVMEDIA_TYPE_VIDEO = 0;

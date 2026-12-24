@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class G729 : CelpBase
+internal partial class G729 : CelpBase
 {
     public const int AVMEDIA_TYPE_AUDIO = 1;
     public const int AV_CODEC_CAP_DR1 = 2;

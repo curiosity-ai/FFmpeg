@@ -130,6 +130,7 @@ internal sealed class InputReader
                 break;
             }
             case Kind.Rgb:
+                if (FloatPlanes(src, y, w, dst, default)) break;
                 LoadRgb(src, y, w, false);
                 Matrix(w, _m.RY, _m.GY, _m.BY, 16, false, dst);
                 break;
@@ -177,6 +178,7 @@ internal sealed class InputReader
                 break;
             }
             case Kind.Rgb:
+                if (!_half && FloatPlanes(src, y, w, u, v)) break;
                 LoadRgb(src, y, _half ? 2 * w : w, _half);
                 Matrix(w, _m.RU, _m.GU, _m.BU, 128, _half && _rgbDepth < 16, u);
                 Matrix(w, _m.RV, _m.GV, _m.BV, 128, _half && _rgbDepth < 16, v);
@@ -297,6 +299,7 @@ internal sealed class InputReader
         else if (Avx2.IsSupported)
         {
             // 16-bit samples: unsigned 32-bit wrap-around arithmetic, always below 65536 after the shift
+            if (IsWord(cr) && IsWord(cg) && IsWord(cb)) i = MatrixWords(w, cr, cg, cb, rnd, sh, dst);
             var vr = Vector256.Create(rnd);
             var mr = Vector256.Create(cr);
             var mg = Vector256.Create(cg);
@@ -313,6 +316,72 @@ internal sealed class InputReader
             }
         }
         for (; i < w; i++) dst[i] = (ushort)((cr * r[i] + cg * g[i] + cb * b[i] + rnd) >> sh);
+    }
+
+    private static bool IsWord(int v) => v is > short.MinValue and <= short.MaxValue;
+
+    /// <summary>Luma (one output) or chroma (two) of a row of gbrpf32le without the way over 16-bit samples: the results of LoadRgb and <see cref="Matrix"/>.</summary>
+    private bool FloatPlanes(Frame src, int y, int w, Span<ushort> d0, Span<ushort> d1)
+    {
+        if (!Avx2.IsSupported || w < 16 || !_f.IsFloat || _f.IsFloat16 || !_f.IsPlanar || _f.BE) return false;
+        bool chroma = !d1.IsEmpty;
+        var (r0, g0, b0) = chroma ? (_m.RU, _m.GU, _m.BU) : (_m.RY, _m.GY, _m.BY);
+        var (r1, g1, b1) = (_m.RV, _m.GV, _m.BV);
+        if (!IsWord(r0) || !IsWord(g0) || !IsWord(b0) || !IsWord(r1) || !IsWord(g1) || !IsWord(b1)) return false;
+        var c = _f.Desc.Comp;
+        ReadOnlySpan<byte> r = Row(src, c[0].Plane, y)[..(4 * w)], g = Row(src, c[1].Plane, y)[..(4 * w)], b = Row(src, c[2].Plane, y)[..(4 * w)];
+        int bias = ((chroma ? 128 : 16) << 23) + (1 << 14);
+        // samples minus 32768 fit in the signed words of pmaddwd
+        var (rg0, bo0, rnd0) = (Vector256.Create((ushort)r0 | g0 << 16), Vector256.Create((int)(ushort)b0), Vector256.Create(bias + 32768 * (r0 + g0 + b0)));
+        var (rg1, bo1, rnd1) = (Vector256.Create((ushort)r1 | g1 << 16), Vector256.Create((int)(ushort)b1), Vector256.Create(bias + 32768 * (r1 + g1 + b1)));
+        d0 = d0[..w];
+        if (chroma) d1 = d1[..w];
+        for (int i = 0; ; i = Math.Min(i + 16, w - 16))
+        {
+            FloatRows.Words(r, g, b, i, out var x0, out var z0);
+            FloatRows.Words(r, g, b, i + 8, out var x1, out var z1);
+            Pack(Line(x0, z0, rg0, bo0, rnd0), Line(x1, z1, rg0, bo0, rnd0)).CopyTo(d0.Slice(i, 16));
+            if (chroma) Pack(Line(x0, z0, rg1, bo1, rnd1), Line(x1, z1, rg1, bo1, rnd1)).CopyTo(d1.Slice(i, 16));
+            if (i == w - 16) return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Line(Vector256<short> rg, Vector256<short> b, Vector256<int> crg, Vector256<int> cb, Vector256<int> rnd) =>
+            (Avx2.MultiplyAddAdjacent(rg, crg.AsInt16()) + Avx2.MultiplyAddAdjacent(b, cb.AsInt16()) + rnd) << 1 >>> 16;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<ushort> Pack(Vector256<int> a, Vector256<int> b) => Avx2.Permute4x64(Avx2.PackUnsignedSaturate(a, b).AsInt64(), 0xD8).AsUInt16();
+    }
+
+    /// <summary>Whole vectors of <see cref="Matrix"/> for 16-bit samples: made signed by subtracting 32768, so that pmaddwd can multiply them.</summary>
+    private int MatrixWords(int w, int cr, int cg, int cb, int rnd, int sh, Span<ushort> dst)
+    {
+        ReadOnlySpan<ushort> r = _r, g = _g, b = _b;
+        int i = 0, rg = (ushort)cr | cg << 16, bo = (ushort)cb;
+        rnd += 32768 * (cr + cg + cb);
+        if (Avx512BW.IsSupported)
+        {
+            var (crg, cbo, vr, flip, low) = (Vector512.Create(rg).AsInt16(), Vector512.Create(bo).AsInt16(), Vector512.Create(rnd), Vector512.Create((ushort)0x8000), Vector512.Create(0xffff));
+            for (; i <= w - 32; i += 32)
+            {
+                var x = (Vector512.Create(r.Slice(i, 32)) ^ flip).AsInt16();
+                var y = (Vector512.Create(g.Slice(i, 32)) ^ flip).AsInt16();
+                var z = (Vector512.Create(b.Slice(i, 32)) ^ flip).AsInt16();
+                var lo = Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(x, y), crg) + Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(z, default), cbo) + vr;
+                var hi = Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(x, y), crg) + Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(z, default), cbo) + vr;
+                Avx512BW.PackUnsignedSaturate(lo >> sh & low, hi >> sh & low).CopyTo(dst.Slice(i, 32));
+            }
+        }
+        var (rg2, bo2, vr2, flip2, low2) = (Vector256.Create(rg).AsInt16(), Vector256.Create(bo).AsInt16(), Vector256.Create(rnd), Vector256.Create((ushort)0x8000), Vector256.Create(0xffff));
+        for (; i <= w - 16; i += 16)
+        {
+            var x = (Vector256.Create(r.Slice(i, 16)) ^ flip2).AsInt16();
+            var y = (Vector256.Create(g.Slice(i, 16)) ^ flip2).AsInt16();
+            var z = (Vector256.Create(b.Slice(i, 16)) ^ flip2).AsInt16();
+            var lo = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(x, y), rg2) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(z, default), bo2) + vr2;
+            var hi = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(x, y), rg2) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(z, default), bo2) + vr2;
+            Avx2.PackUnsignedSaturate(Shift.A(lo, sh) & low2, Shift.A(hi, sh) & low2).CopyTo(dst.Slice(i, 16));
+        }
+        return i;
     }
 
     /// <summary>av_read_image_line for one component, without the depth mask on byte-aligned 16-bit data.</summary>

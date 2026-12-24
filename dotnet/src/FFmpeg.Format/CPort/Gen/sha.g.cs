@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dss
+internal partial class Fmt_dss
 {
     public static readonly int av_sha_size = 1;
 

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class VorbisEnc
+internal partial class VorbisEnc
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int put_codeword(PutBitContext pb, vorbis_enc_codebook cb, int entry)

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_dca_core : BsfBase
+internal partial class Bsf_dca_core : BsfBase
 {
     public const int AV_CODEC_ID_DTS = 86020;
     public const int AV_CODEC_ID_NONE = 0;

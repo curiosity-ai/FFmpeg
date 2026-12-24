@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_sbgdec : SmallBase
+internal partial class Fmt_sbgdec : SmallBase
 {
     public const int AVERROR_BUG = -558323010;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;

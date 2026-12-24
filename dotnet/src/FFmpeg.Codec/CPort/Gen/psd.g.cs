@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Psd : Dsp
+internal partial class Psd : Dsp
 {
     public const int AVERROR_EXPERIMENTAL = -733130664;
     public const int AVERROR_PATCHWELCOME = -1163346256;

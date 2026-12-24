@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public static readonly PU32 ff_cga_palette = PU32.Of([
         4278190080u, 4278190250u, 4278233600u, 4278233770u, 4289331200u, 4289331370u, 4289352960u, 4289374890u, 4283782485u, 4283782655u,

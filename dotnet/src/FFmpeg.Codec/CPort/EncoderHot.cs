@@ -34,7 +34,7 @@ internal static class FloatSpans
     }
 }
 
-public partial class OpusEnc
+internal partial class OpusEnc
 {
     private readonly float[] _pulsesX = new float[256], _pulsesY = new float[256];
 
@@ -429,7 +429,7 @@ public partial class OpusEnc
     }
 }
 
-public partial class Mp2Enc
+internal partial class Mp2Enc
 {
     private const int BufferSize = 4096;
     private PS32 _bands = PS32.New(32);
@@ -574,7 +574,7 @@ public partial class Mp2Enc
     }
 }
 
-public partial class VorbisEnc
+internal partial class VorbisEnc
 {
     private readonly Dictionary<vorbis_enc_codebook, float[]> _columns = [];
 
@@ -628,7 +628,7 @@ public partial class VorbisEnc
     }
 }
 
-public partial class WavPackEnc
+internal partial class WavPackEnc
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int I(Span<byte> s, int i) => BinaryPrimitives.ReadInt32LittleEndian(s.Slice(4 * i, 4));

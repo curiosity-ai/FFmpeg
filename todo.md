@@ -63,6 +63,8 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
   - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
 - [x] Video filters: 470 of 477 filters in total; missing are hwupload/hwdownload/hwmap (hardware) and the buffer endpoints. Byte-identical, except
   - differs from C with SIMD about as much as C differs from itself without: uspp, fftfilt, convolve, fftdnoiz, bm3d (group=8:sigma=300: max 35, C 159),
+    (fftdnoiz: +-1 in at most 18 of 3.5 M samples for blocks of 8, 16 and 32, C against itself 15; +-1 in 33 and 140 samples for blocks of 9 and 94,
+    where C with and without SIMD agree),
     sobel with delta < 0, v360 16-bit bilinear near 65535. Automatic scaling without accurate_rnd: as noted for SwScale
   - C varies between runs: fieldorder=bff on frames whose buffer another thread may still hold, greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
   - Not compared: fieldhint, fieldmatch/find_rect logs with matches, lut1d .cube/.csp, ccrepack with real captions, qp tables and motion vectors of

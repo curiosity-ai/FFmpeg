@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ingenientdec : FmtBase
+internal partial class Fmt_ingenientdec : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
 

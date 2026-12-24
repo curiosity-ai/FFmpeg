@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public int ff_dovi_configure_from_codedpar(DOVIContext s, AVCodecParameters par, AVDOVIMetadata metadata, int compression, int strict_std_compliance)
     {

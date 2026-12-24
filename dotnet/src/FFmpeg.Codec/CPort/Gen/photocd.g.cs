@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class PhotoCd : Dsp
+internal partial class PhotoCd : Dsp
 {
     public const int AVCOL_PRI_BT709 = 1;
     public const int AVCOL_RANGE_JPEG = 2;

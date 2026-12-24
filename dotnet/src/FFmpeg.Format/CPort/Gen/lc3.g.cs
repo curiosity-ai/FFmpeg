@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_lc3 : FmtBase
+internal partial class Fmt_lc3 : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVFMT_NOTIMESTAMPS = 128;

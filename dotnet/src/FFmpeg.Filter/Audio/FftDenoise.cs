@@ -1,5 +1,6 @@
 // Port of libavfilter/af_afftdn.c (LGPL-2.1-or-later).
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using System.Text;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
@@ -30,7 +31,7 @@ public sealed class FftDenoiseFilter : ActivateAudioFilter
     private sealed class Channel<T>(int window, int n) : Channel where T : struct, IBinaryFloatingPointIeee754<T>
     {
         private readonly ExactRdft<T> _fft = new(n, false), _ifft = new(n, true);
-        private readonly T[] _win = new T[window], _time = new T[n], _freq = new T[2 * n + 2], _io = new T[window];
+        private readonly T[] _win = new T[window], _time = new T[n], _freq = new T[2 * n + 2], _io = new T[window], _gains = new T[n];
 
         public override void Append(Frame f, int c, int advance)
         {
@@ -49,7 +50,7 @@ public sealed class FftDenoiseFilter : ActivateAudioFilter
 
         public override void Magnitudes(Span<double> mag)
         {
-            for (int i = 0; i < mag.Length; i++) mag[i] = CMath.Hypot(double.CreateTruncating(_freq[2 * i]), double.CreateTruncating(_freq[2 * i + 1]));
+            SpectrumMath.Magnitudes<T>(_freq, mag);
         }
 
         public override (double, double, double) Bin(int i)
@@ -60,14 +61,35 @@ public sealed class FftDenoiseFilter : ActivateAudioFilter
 
         public override void Inverse(double[] w)
         {
-            for (int i = 0; i < Smoothed.Length; i++)
+            int i = 0;
+            if (typeof(T) == typeof(float))
+            {
+                Span<T> gains = _gains.AsSpan(0, Smoothed.Length);
+                for (; i <= gains.Length - 8; i += 8)
+                    Vector256.Narrow(Vector256.Create(Smoothed.AsSpan(i, 4)), Vector256.Create(Smoothed.AsSpan(i + 4, 4))).As<float, T>().CopyTo(gains.Slice(i, 8));
+                for (int k = 0; k < i; k += 4)
+                {
+                    var g = Vector256.Shuffle(Vector128.Create<T>(gains.Slice(k, 4)).AsSingle().ToVector256(), Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3));
+                    var d = _freq.AsSpan(2 * k, 8);
+                    (Vector256.Create<T>(d).AsSingle() * g).As<float, T>().CopyTo(d);
+                }
+            }
+            for (; i < Smoothed.Length; i++)
             {
                 T g = T.CreateTruncating(Smoothed[i]);
                 _freq[2 * i] *= g;
                 _freq[2 * i + 1] *= g;
             }
             _ifft.Transform(_freq, _time);
-            for (int i = 0; i < w.Length; i++) Out[i] += w[i] * double.CreateTruncating(_time[i]) / Scale;
+            i = 0;
+            if (typeof(T) == typeof(float))
+                for (; i <= w.Length - 4; i += 4)
+                {
+                    var d = Out.AsSpan(i, 4);
+                    var t = Vector256.WidenLower(Vector128.Create(_time.AsSpan(i, 4)).AsSingle().ToVector256());
+                    (Vector256.Create<double>(d) + Vector256.Create(w.AsSpan(i, 4)) * t * (1 / Scale)).CopyTo(d);
+                }
+            for (; i < w.Length; i++) Out[i] += w[i] * double.CreateTruncating(_time[i]) / Scale;
         }
 
         public override void Write(Frame f, int c, int mode)
@@ -439,7 +461,21 @@ public sealed class FftDenoiseFilter : ActivateAudioFilter
         int n = _bins;
         Span<double> noisy = ch.Noisy.AsSpan(0, n), abs = ch.AbsVar.AsSpan(0, n), prior = ch.Prior.AsSpan(0, n), clean = ch.Clean.AsSpan(0, n), gain = ch.Gain.AsSpan(0, n), amt = ch.Amt.AsSpan(0, n);
         ch.Magnitudes(noisy);
-        for (int i = 0; i < noisy.Length; i++)
+        int from = 0;
+        Vector256<double> one = Vector256.Create(1.0), vratio = Vector256.Create(ratio), vrest = Vector256.Create(rest);
+        for (; from <= n - 4; from += 4)
+        {
+            var power = Vector256.Create<double>(noisy.Slice(from, 4));
+            power *= power;
+            Vector256<double> v = power / Vector256.Create<double>(abs.Slice(from, 4)), above = v - one;
+            above = Vector256.ConditionalSelect(Vector256.GreaterThan(above, default), above, default);
+            var w = vratio * Vector256.Create<double>(prior.Slice(from, 4)) + vrest * above;
+            var g = w / (one + w);
+            (v * (g * g)).CopyTo(prior.Slice(from, 4));
+            (power * (g * g)).CopyTo(clean.Slice(from, 4));
+            g.CopyTo(gain.Slice(from, 4));
+        }
+        for (int i = from; i < noisy.Length; i++)
         {
             double power = noisy[i] * noisy[i], v = power / abs[i];
             double w = ratio * prior[i] + rest * FMath<double>.Max(v - 1.0, 0.0), g = w / (1.0 + w);
@@ -461,7 +497,18 @@ public sealed class FftDenoiseFilter : ActivateAudioFilter
             ch.BandAmt[j] = sum;
         }
         for (int i = 0; i < n; i++) amt[i] = ch.BandAmt[_bin2band[i]];
-        for (int i = 0; i < n; i++)
+        ReadOnlySpan<double> min = ch.MinAbsVar.AsSpan(0, n);
+        for (from = 0; from <= n - 4; from += 4)
+        {
+            Vector256<double> a = Vector256.Create<double>(gain.Slice(from, 4)), m = Vector256.Create<double>(amt.Slice(from, 4)), s = Vector256.Create<double>(abs.Slice(from, 4));
+            var b = Vector256.ConditionalSelect(Vector256.GreaterThan(m, Vector256.Create(min.Slice(from, 4))), Vector256.Sqrt(s / m), Vector256.Create(ch.MaxGain));
+            // both quotients of LimitGain at once
+            Vector256<double> above = Vector256.GreaterThan(a, one), ba = b * a, two = one + one;
+            var x = Vector256.ConditionalSelect(above, ba - one, ba - two * a + one) / Vector256.ConditionalSelect(above, b + a - two, b - a);
+            x = Vector256.ConditionalSelect(above | Vector256.LessThan(a, one), x, one);
+            Vector256.ConditionalSelect(Vector256.GreaterThan(m, s), one, x).CopyTo(gain.Slice(from, 4));
+        }
+        for (int i = from; i < n; i++)
             if (amt[i] > abs[i]) gain[i] = 1.0;
             else gain[i] = LimitGain(gain[i], amt[i] > ch.MinAbsVar[i] ? Math.Sqrt(abs[i] / amt[i]) : ch.MaxGain);
         gain.CopyTo(ch.Smoothed);

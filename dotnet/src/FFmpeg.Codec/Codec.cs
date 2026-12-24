@@ -7,6 +7,9 @@ namespace FFmpeg.Codec;
 /// <summary>String options ("compression_level" = "8", "threads" = "1" ...), named exactly as in the C AVOption tables.</summary>
 public sealed class CodecOptions : Dictionary<string, string>
 {
+    /// <summary>Whether a decoder has a private option with this name (translated decoders register theirs).</summary>
+    public static bool IsDecoderOption(string name) => CPort.CDecoder.HasOption(name);
+
     public int GetInt(string name, int def) =>
         !TryGetValue(name, out var s) ? def : int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v
         : Evaluate(name, s, def) is var d && Math.Abs(d) <= uint.MaxValue ? (int)(long)Math.Round(d) : throw OutOfRange(name, s);

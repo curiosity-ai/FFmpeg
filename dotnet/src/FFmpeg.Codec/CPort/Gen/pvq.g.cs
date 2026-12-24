@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class OpusEnc
+internal partial class OpusEnc
 {
     public int ff_celt_pvq_init(ref CeltPVQ pvq, int encode)
     {

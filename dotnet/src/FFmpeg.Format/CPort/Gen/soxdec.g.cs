@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_soxdec : FmtBase
+internal partial class Fmt_soxdec : FmtBase
 {
     public const int AV_CODEC_ID_PCM_S32BE = 65545;
     public const uint UINT_MAX = 4294967295;

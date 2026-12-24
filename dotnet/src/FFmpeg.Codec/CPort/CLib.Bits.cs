@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 namespace FFmpeg.Codec.CPort;
 
 /// <summary>Bit position in a buffer. Bytes behind the array read as zero.</summary>
-public sealed class GetBitContext : ICStruct<GetBitContext>
+internal sealed class GetBitContext : ICStruct<GetBitContext>
 {
     public PU8 buffer;
     public int index, size_in_bits, size_in_bits_plus8;
@@ -16,7 +16,7 @@ public sealed class GetBitContext : ICStruct<GetBitContext>
     public void Clear() { buffer = default; index = size_in_bits = size_in_bits_plus8 = 0; }
 }
 
-public sealed class PutBitContext : ICStruct<PutBitContext>
+internal sealed class PutBitContext : ICStruct<PutBitContext>
 {
     public ulong bit_buf;
     public int bit_left;
@@ -27,14 +27,14 @@ public sealed class PutBitContext : ICStruct<PutBitContext>
     public void Clear() { bit_buf = 0; bit_left = le = 0; buf = buf_ptr = buf_end = default; }
 }
 
-public sealed class GetByteContext : ICStruct<GetByteContext>
+internal sealed class GetByteContext : ICStruct<GetByteContext>
 {
     public PU8 buffer, buffer_end, buffer_start;
     public void CopyFrom(GetByteContext o) => (buffer, buffer_end, buffer_start) = (o.buffer, o.buffer_end, o.buffer_start);
     public void Clear() => buffer = buffer_end = buffer_start = default;
 }
 
-public sealed class PutByteContext : ICStruct<PutByteContext>
+internal sealed class PutByteContext : ICStruct<PutByteContext>
 {
     public PU8 buffer, buffer_end, buffer_start;
     public int eof;
@@ -42,7 +42,7 @@ public sealed class PutByteContext : ICStruct<PutByteContext>
     public void Clear() { buffer = buffer_end = buffer_start = default; eof = 0; }
 }
 
-public struct VLCElem
+internal struct VLCElem
 {
     public short sym, len;
     // The RL_VLC_ELEM view of the union
@@ -51,7 +51,7 @@ public struct VLCElem
     public byte run { readonly get => (byte)(len >> 8); set => len = (short)(value << 8 | len & 255); }
 }
 
-public sealed class VLC : ICStruct<VLC>
+internal sealed class VLC : ICStruct<VLC>
 {
     public int bits, table_size, table_allocated;
     public SPtr<VLCElem> table;
@@ -59,7 +59,7 @@ public sealed class VLC : ICStruct<VLC>
     public void Clear() { bits = table_size = table_allocated = 0; table = default; }
 }
 
-public sealed class VLCInitState : ICStruct<VLCInitState>
+internal sealed class VLCInitState : ICStruct<VLCInitState>
 {
     public SPtr<VLCElem> table;
     public uint size;
@@ -67,7 +67,7 @@ public sealed class VLCInitState : ICStruct<VLCInitState>
     public void Clear() { table = default; size = 0; }
 }
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     // ---- get_bits.h ----
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

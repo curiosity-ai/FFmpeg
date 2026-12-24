@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class FmtBase
+internal partial class FmtBase
 {
     public int ff_voc_get_packet(AVFormatContext s, AVPacket pkt, AVStream st, int max_size)
     {

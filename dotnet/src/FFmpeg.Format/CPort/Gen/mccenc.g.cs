@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mccenc : SmallBase
+internal partial class Fmt_mccenc : SmallBase
 {
     public const int AVFMT_FLAG_BITEXACT = 1024;
     public const int AVFMT_GLOBALHEADER = 64;

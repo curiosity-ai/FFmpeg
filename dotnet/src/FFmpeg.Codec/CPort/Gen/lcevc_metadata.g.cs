@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_lcevc_metadata : Cbs
+internal partial class Bsf_lcevc_metadata : Cbs
 {
     public const int AV_CODEC_ID_NONE = 0;
     private SPtr<CodedBitstreamUnit> lcevc_metadata_handle_vui_unit = SPtr<CodedBitstreamUnit>.New(1);

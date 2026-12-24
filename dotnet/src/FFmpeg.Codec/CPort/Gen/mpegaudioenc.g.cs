@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mp2Enc
+internal partial class Mp2Enc
 {
     public int mpa_encode_init(AVCodecContext avctx)
     {

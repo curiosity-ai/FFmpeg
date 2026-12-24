@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class jpeg2000_parser : CLibParser
+internal partial class jpeg2000_parser : CLibParser
 {
     public const int AV_CODEC_ID_JPEG2000 = 88;
     public const int AV_CODEC_ID_NONE = 0;

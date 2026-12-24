@@ -7,9 +7,9 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Format.CPort;
 
-public sealed class ID3v2ExtraMeta { internal Id3.Extra X; }
+internal sealed class ID3v2ExtraMeta { internal Id3.Extra X; }
 
-public abstract partial class CLibFormat
+internal abstract partial class CLibFormat
 {
     public static int ff_raw_audio_read_header(AVFormatContext s)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_xa : FmtBase
+internal partial class Fmt_xa : FmtBase
 {
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_ADPCM_EA_MAXIS_XA = 69658;

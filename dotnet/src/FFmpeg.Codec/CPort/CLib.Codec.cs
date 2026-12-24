@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     // ---- frames ----
     private static readonly PixelFormat[] s_block16 = [.. Enum.GetValues<PixelFormat>().Where(static f => IsBlock16(PixelFormats.GetName(f)))];

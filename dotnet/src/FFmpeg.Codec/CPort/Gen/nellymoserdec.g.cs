@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Nellymoser
+internal partial class Nellymoser
 {
     public void nelly_decode_block(NellyMoserDecodeContext s, PU8 block, PF32 audio)
     {

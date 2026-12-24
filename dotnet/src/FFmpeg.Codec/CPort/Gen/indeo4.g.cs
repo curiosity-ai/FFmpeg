@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo45
+internal partial class Indeo45
 {
     public SPtr<Anon42> transforms;
 

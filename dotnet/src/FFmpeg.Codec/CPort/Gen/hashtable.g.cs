@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int ff_hashtable_alloc(ref FFHashtableContext ctx, ulong key_size, ulong val_size, ulong max_entries)
     {

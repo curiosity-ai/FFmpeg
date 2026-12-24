@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsd : Dsp
+internal partial class Dsd : Dsp
 {
     public const int AV_SAMPLE_FMT_DSD = 12;
     public const int AVMEDIA_TYPE_AUDIO = 1;

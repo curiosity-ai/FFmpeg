@@ -4,8 +4,8 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public sealed class AVCodecParser { public PS32 codec_ids; }
-public sealed class FFCodecParser
+internal sealed class AVCodecParser { public PS32 codec_ids; }
+internal sealed class FFCodecParser
 {
     public AVCodecParser p;
     public PS32 codec_ids;
@@ -14,16 +14,16 @@ public sealed class FFCodecParser
     public CParse parse;
     public Action<AVCodecParserContext> close;
 }
-public delegate int CParse(AVCodecParserContext s, AVCodecContext avctx, ref PU8 outbuf, ref int outsize, PU8 buf, int size);
+internal delegate int CParse(AVCodecParserContext s, AVCodecContext avctx, ref PU8 outbuf, ref int outsize, PU8 buf, int size);
 
-public sealed class AVCodecParserContext
+internal sealed class AVCodecParserContext
 {
     public object priv_data;
     public int flags, pict_type = 1, repeat_pict, key_frame = -1, duration, field_order, picture_structure, output_picture_number, width, height, coded_width, coded_height, format = -1;
     public long pts = FFConst.NoPts, dts = FFConst.NoPts, last_pts = FFConst.NoPts, last_dts = FFConst.NoPts, pos = -1;
 }
 
-public sealed class ParseContext : ICStruct<ParseContext>
+internal sealed class ParseContext : ICStruct<ParseContext>
 {
     public PU8 buffer;
     public int index, last_index, frame_start_found, overread, overread_index;
@@ -35,7 +35,7 @@ public sealed class ParseContext : ICStruct<ParseContext>
 }
 
 /// <summary>Base class of translated parsers.</summary>
-public abstract class CLibParser : CLib
+internal abstract class CLibParser : CLib
 {
     private static void Grow(ParseContext pc, int size)
     {
@@ -80,7 +80,7 @@ public abstract class CLibParser : CLib
 }
 
 /// <summary>Runs a translated parser behind the Parser API.</summary>
-public sealed class CParser : Parser
+internal sealed class CParser : Parser
 {
     private readonly FFCodecParser _p;
     private readonly AVCodecContext _c = new();

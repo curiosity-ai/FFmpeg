@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed
+internal partial class AacFixed
 {
     public static readonly PS32 ff_sbr_noise_table_fixed = PS32.Of([
         (int)(-0.999481558f * 2147483648d + 0.5), (int)(-0.594834149f * 2147483648d + 0.5), (int)(0.971134543f * 2147483648d + 0.5),

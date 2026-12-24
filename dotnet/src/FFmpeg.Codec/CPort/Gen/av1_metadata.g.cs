@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_av1_metadata : Cbs
+internal partial class Bsf_av1_metadata : Cbs
 {
     public const int AV1_CSP_VERTICAL = 1;
     public const int AV_CODEC_ID_NONE = 0;

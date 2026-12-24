@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class RoqEnc : Dsp
+internal partial class RoqEnc : Dsp
 {
     public const int AVCOL_RANGE_JPEG = 2;
     public const int AVMEDIA_TYPE_VIDEO = 0;

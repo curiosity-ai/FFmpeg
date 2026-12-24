@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Jpeg2000
+internal partial class Jpeg2000
 {
     public int ff_jpeg2000_decode_htj2k(Jpeg2000DecoderContext s, Jpeg2000CodingStyle codsty, Jpeg2000T1Context t1, Jpeg2000Cblk cblk, int width, int height, int M_b, byte roi_shift)
     {

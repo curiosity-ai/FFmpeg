@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public int ff_dovi_rpu_parse(DOVIContext s, PU8 rpu, ulong rpu_size, int err_recognition)
     {

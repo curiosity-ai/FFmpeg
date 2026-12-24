@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Evrc : CelpBase
+internal partial class Evrc : CelpBase
 {
     public const int ACB_SIZE = 128;
     public const int AVMEDIA_TYPE_AUDIO = 1;

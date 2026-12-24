@@ -26,7 +26,7 @@ internal static class Ints
         Avx2.Multiply(a, b) + Avx2.Multiply((a.AsInt64() >>> 32).AsInt32(), (b.AsInt64() >>> 32).AsInt32());
 }
 
-public partial class Als
+internal partial class Als
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static SoftFloat_IEEE754 av_normalize_sf_ieee754(SoftFloat_IEEE754 sf)
@@ -69,7 +69,7 @@ public partial class Als
     }
 }
 
-public partial class Bonk
+internal partial class Bonk
 {
     private static int predictor_calc_error(PS32 kp, PS32 sp, int order, int error)
     {
@@ -90,7 +90,7 @@ public partial class Bonk
     private static int Down(int a) => (a >> LATTICE_SHIFT) + (int)((uint)a >> 31);
 }
 
-public partial class Rka
+internal partial class Rka
 {
     /// <summary>The prediction from the samples src[0], src[-1], ...; those of the first 15 coefficients count twice.</summary>
     private static int c2cs_rka_predict(PS32 coeffs, PS32 src, uint size)
@@ -112,7 +112,7 @@ public partial class Rka
     }
 }
 
-public partial class Qoa
+internal partial class Qoa
 {
     private static void c2cs_qoa_slice(QOAChannel lms, PS16 samples, int start, int end, int step, ulong slice, int scalefactor)
     {
@@ -136,7 +136,7 @@ public partial class Qoa
     }
 }
 
-public partial class DolbyE
+internal partial class DolbyE
 {
     /// <summary>The bits of a channel, kept in registers.</summary>
     private ref struct Bits(GetBitContext gb)
@@ -286,7 +286,7 @@ public partial class DolbyE
     }
 }
 
-public partial class S302m
+internal partial class S302m
 {
     /// <summary>Pairs of AES3 samples, least significant bit first, each followed by four flag bits.</summary>
     private static void c2cs_s302m(PU8 dst, PU8 src, int size, int bits, int pcmBits)
@@ -325,7 +325,7 @@ public partial class S302m
     }
 }
 
-public partial class S302mEnc
+internal partial class S302mEnc
 {
     /// <summary>The inverse of the decoder's loop; returns the new framing index.</summary>
     private static int c2cs_s302m_pack(PU8 dst, PU8 src, int samples, int channels, int bits, int framing)
@@ -355,7 +355,7 @@ public partial class S302mEnc
     }
 }
 
-public partial class Sbc
+internal partial class Sbc
 {
     private static void sbc_analyze_simd(PS16 input, PS32 output, PS16 consts, uint subbands)
     {
@@ -407,7 +407,7 @@ public partial class Sbc
     }
 }
 
-public partial class CelpBase
+internal partial class CelpBase
 {
     /// <summary>Four samples at a time as in C, every sample with the operations in the order of the C code (no FMA).</summary>
     public static void ff_celp_lp_synthesis_filterf(PF32 output, PF32 coefs, PF32 input, int length, int order)
@@ -478,7 +478,7 @@ public partial class CelpBase
         Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 12).AsSingle() : Vector128.Create(a[3], b[0], b[1], b[2]);
 }
 
-public partial class Ra144
+internal partial class Ra144
 {
     private static void orthogonalize(PF32 vp, PF32 up)
     {
@@ -606,7 +606,7 @@ public partial class Ra144
     private readonly PF32 _exc = PF32.New(40);
 }
 
-public partial class TwinVq
+internal partial class TwinVq
 {
     /// <summary>For 8 frequencies at once.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class TrueMotion1 : Dsp
+internal partial class TrueMotion1 : Dsp
 {
     public const int ALGO_NOP = 0;
     public const int ALGO_RGB16H = 2;

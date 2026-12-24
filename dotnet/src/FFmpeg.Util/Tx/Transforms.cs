@@ -14,11 +14,12 @@ public sealed class Fft
     private readonly bool _inverse;
     public int Length { get; }
 
-    public Fft(int length, bool inverse = false)
+    /// <summary>With a batch above one only <see cref="TransformSplit"/> works: value i of transform k is at i * batch + k.</summary>
+    public Fft(int length, bool inverse = false, int batch = 1)
     {
         (Length, _inverse) = (length, inverse);
-        _k = new(length);
-        (_re, _im) = (new float[length], new float[length]);
+        _k = new(length, batch);
+        (_re, _im) = batch == 1 ? (new float[length], new float[length]) : ([], []);
     }
 
     /// <summary>2*Length floats in and out; src and dst may be the same span.</summary>

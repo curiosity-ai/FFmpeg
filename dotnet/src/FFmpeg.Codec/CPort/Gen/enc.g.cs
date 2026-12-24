@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class OpusEnc
+internal partial class OpusEnc
 {
     public void opus_write_extradata(AVCodecContext avctx)
     {

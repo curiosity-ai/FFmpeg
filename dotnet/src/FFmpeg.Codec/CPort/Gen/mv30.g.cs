@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mv30 : Dsp
+internal partial class Mv30 : Dsp
 {
     public const int AVCOL_RANGE_JPEG = 2;
     public const int AVMEDIA_TYPE_VIDEO = 0;

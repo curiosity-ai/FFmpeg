@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int ff_lzf_uncompress(GetByteContext gb, ref PU8 buf, ref ulong size, ref uint allocated_size, ulong needed_size)
     {

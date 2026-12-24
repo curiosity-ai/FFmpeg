@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_fwse : FmtBase
+internal partial class Fmt_fwse : FmtBase
 {
     public const int AV_CODEC_ID_ADPCM_IMA_MTF = 69679;
     public const int AV_SAMPLE_FMT_S16 = 1;

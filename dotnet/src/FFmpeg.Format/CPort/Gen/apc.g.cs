@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_apc : FmtBase
+internal partial class Fmt_apc : FmtBase
 {
     public const int AV_CODEC_ID_ADPCM_IMA_APC = 69661;
     public const int MAX_READ_SIZE = 4096;

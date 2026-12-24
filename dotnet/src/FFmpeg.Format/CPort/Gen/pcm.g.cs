@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class FmtBase : CLibFormat
+internal partial class FmtBase : CLibFormat
 {
     public const int AVSEEK_FLAG_BACKWARD = 1;
     public const int AV_PKT_FLAG_CORRUPT = 2;

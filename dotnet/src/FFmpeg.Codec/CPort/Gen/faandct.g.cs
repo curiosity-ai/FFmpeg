@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AsvEnc
+internal partial class AsvEnc
 {
     public void ff_faandct(PS16 data)
     {

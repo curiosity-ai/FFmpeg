@@ -232,6 +232,7 @@ public sealed class ZoomPanFilter : QueueFilter
     }
 
     protected override bool Wants(int pad) => _in == null && !HasFrame(0);
+    protected override bool HasMore => _in != null;
 
     protected override bool Step()
     {
@@ -239,7 +240,7 @@ public sealed class ZoomPanFilter : QueueFilter
         {
             if (!HasFrame(0))
             {
-                if (Ended(0)) SendEof(0, Rescale(EndPts(0), In.TimeBase, Out.TimeBase));
+                if (Ended(0)) SendEof(0, EndPts(0)); // C does not convert the time either
                 return false;
             }
             _in = Take(0);

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Exr
+internal partial class Exr
 {
     public void ff_exrdsp_init(ExrDSPContext c)
     {

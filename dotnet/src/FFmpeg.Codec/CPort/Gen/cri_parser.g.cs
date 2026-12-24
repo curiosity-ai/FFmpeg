@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class cri_parser : CLibParser
+internal partial class cri_parser : CLibParser
 {
     public const int AV_CODEC_ID_CRI = 250;
     public const int AV_CODEC_ID_NONE = 0;

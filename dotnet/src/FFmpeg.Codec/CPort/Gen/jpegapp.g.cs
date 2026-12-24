@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_jpegapp : Cbs
+internal partial class Bsf_jpegapp : Cbs
 {
     public const int APP0 = 224;
     public const int APP15 = 239;

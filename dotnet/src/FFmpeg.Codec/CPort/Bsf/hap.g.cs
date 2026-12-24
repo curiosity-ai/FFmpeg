@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase : CLibBsf
+internal partial class BsfBase : CLibBsf
 {
     public const int AVERROR_INVALIDDATA = -1094995529;
     public const int AV_CHAN_BACK_CENTER = 8;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_vp9_raw_reorder : BsfBase
+internal partial class Bsf_vp9_raw_reorder : BsfBase
 {
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_VP9 = 166;

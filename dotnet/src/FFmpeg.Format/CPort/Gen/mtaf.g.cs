@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mtaf : FmtBase
+internal partial class Fmt_mtaf : FmtBase
 {
     public const int AV_CODEC_ID_ADPCM_MTAF = 69672;
 

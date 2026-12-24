@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_media100_to_mjpegb : BsfBase
+internal partial class Bsf_media100_to_mjpegb : BsfBase
 {
     public const int AV_CODEC_ID_MEDIA100 = 260;
     public const int AV_CODEC_ID_MJPEGB = 8;

@@ -1,5 +1,7 @@
 // Port of libavfilter/vf_mcdeint.c and vf_uspp.c (GPL-2.0-or-later).
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec;
 using FFmpeg.Codec.MpegEncode;
 using FFmpeg.Codec.Snow;
@@ -77,6 +79,8 @@ public sealed class McDeintFilter : VideoFilter
         below = below[..d.Length];
         for (int x = 0; x < d.Length; x++)
         {
+            if (x == 3) x = RowVectors(d, up, down, above, below, x);
+            if (x >= d.Length) break;
             int best = 0, score = (x < 3 || x > last - 3 ? EdgeScore(above, below, x, 0) : Score(above, below, x, 0)) - 1;
             for (int direction = -1; direction <= 1; direction += 2)
                 for (int j = direction; j is >= -2 and <= 2; j += direction)
@@ -90,6 +94,52 @@ public sealed class McDeintFilter : VideoFilter
             if (d0 + d1 > 0) v -= (d0 + d1 - half) / 2;
             else v -= (d0 + d1 + half) / 2;
             d[x] = (byte)Math.Clamp(v, 0, 255);
+        }
+    }
+
+    /// <summary>The same for sixteen pixels at a time, away from the edges. Returns the next pixel.</summary>
+    private static int RowVectors(Span<byte> d, ReadOnlySpan<byte> up, ReadOnlySpan<byte> down, ReadOnlySpan<byte> above, ReadOnlySpan<byte> below, int x)
+    {
+        for (; x + 19 <= d.Length; x += 16)
+        {
+            ReadOnlySpan<byte> a = above.Slice(x - 3, 22), b = below.Slice(x - 3, 22), u = up.Slice(x - 3, 22), w = down.Slice(x - 3, 22);
+            var score = Sum(a, b, 0) - Vector256<short>.One;
+            Vector256<short> d0 = Difference(u, a, 0), d1 = Difference(w, b, 0);
+            var any = Better(u, w, a, b, -1, Vector256<short>.AllBitsSet, ref score, ref d0, ref d1);
+            Better(u, w, a, b, -2, any, ref score, ref d0, ref d1);
+            any = Better(u, w, a, b, 1, Vector256<short>.AllBitsSet, ref score, ref d0, ref d1);
+            Better(u, w, a, b, 2, any, ref score, ref d0, ref d1);
+            Vector256<short> sum = d0 + d1, half = Vector256.Abs(Vector256.Abs(d0) - Vector256.Abs(d1)) >> 1, sign = Vector256.GreaterThan(sum, default);
+            // sum - half where the sum is positive, else sum + half; then half of that, rounded towards zero
+            sum += (half ^ sign) - sign;
+            sum = (sum - (sum >> 15)) >> 1;
+            var v = Vector256.Min(Vector256.Max(Widen(d, x) - sum, default), Vector256.Create((short)255));
+            Vector128.Narrow(v.GetLower().AsUInt16(), v.GetUpper().AsUInt16()).CopyTo(d.Slice(x, 16));
+        }
+        return x;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Widen(ReadOnlySpan<byte> s, int i)
+        {
+            var v = Vector128.Create(s.Slice(i, 16));
+            return Avx2.IsSupported ? Avx2.ConvertToVector256Int16(v) : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).AsInt16();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Difference(ReadOnlySpan<byte> p, ReadOnlySpan<byte> q, int j) => Widen(p, 3 + j) - Widen(q, 3 + j);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Sum(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int j) => Vector256.Abs(Widen(a, 2 + j) - Widen(b, 2 - j)) + Vector256.Abs(Widen(a, 3 + j) - Widen(b, 3 - j)) + Vector256.Abs(Widen(a, 4 + j) - Widen(b, 4 - j));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Better(ReadOnlySpan<byte> u, ReadOnlySpan<byte> w, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int j, Vector256<short> where, ref Vector256<short> score, ref Vector256<short> d0, ref Vector256<short> d1)
+        {
+            var s = Sum(a, b, j);
+            where &= Vector256.LessThan(s, score);
+            score = Vector256.ConditionalSelect(where, s, score);
+            d0 = Vector256.ConditionalSelect(where, Difference(u, a, j), d0);
+            d1 = Vector256.ConditionalSelect(where, Difference(w, b, -j), d1);
+            return where;
         }
     }
 

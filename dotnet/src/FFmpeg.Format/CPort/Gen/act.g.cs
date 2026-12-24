@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_act : FmtBase
+internal partial class Fmt_act : FmtBase
 {
     public const int CHUNK_SIZE = 512;
 

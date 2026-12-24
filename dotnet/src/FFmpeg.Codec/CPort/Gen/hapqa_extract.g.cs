@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_hapqa_extract : BsfBase
+internal partial class Bsf_hapqa_extract : BsfBase
 {
     public const int AV_CODEC_ID_HAP = 186;
     public const int AV_CODEC_ID_NONE = 0;

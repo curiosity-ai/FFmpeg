@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AsvEnc : Mpeg12
+internal partial class AsvEnc : Mpeg12
 {
     public const int AVCOL_RANGE_MPEG = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;

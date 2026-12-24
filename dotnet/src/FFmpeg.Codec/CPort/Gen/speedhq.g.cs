@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class SpeedHq : Mpeg12
+internal partial class SpeedHq : Mpeg12
 {
     public const int ALPHA_VLC_BITS = 5;
     public const int AVCHROMA_LOC_CENTER = 2;

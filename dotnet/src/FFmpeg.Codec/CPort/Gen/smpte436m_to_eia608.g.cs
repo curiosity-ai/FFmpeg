@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_smpte436m_to_eia608 : BsfBase
+internal partial class Bsf_smpte436m_to_eia608 : BsfBase
 {
     public const int AVMEDIA_TYPE_SUBTITLE = 3;
     public const int AV_CODEC_ID_EIA_608 = 94218;

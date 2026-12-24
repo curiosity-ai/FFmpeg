@@ -1943,7 +1943,7 @@ def write(m, trs):
     for tr in trs:
         i = tr.tu.idx; src = tr.tu.path
         L = HEAD.format(src=src, ns=ns if not fmt else ns).split('\n')
-        L.append(f'public partial class {m.cls} : {base}' if i == 0 else f'public partial class {m.cls}'); L.append('{')
+        L.append(f'internal partial class {m.cls} : {base}' if i == 0 else f'internal partial class {m.cls}'); L.append('{')
         if i == 0:
             for c in consts(m): L.append('    ' + c)
             for c in m.delcode: L.append('    ' + c)

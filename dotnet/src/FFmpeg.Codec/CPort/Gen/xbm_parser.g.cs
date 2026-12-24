@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class xbm_parser : CLibParser
+internal partial class xbm_parser : CLibParser
 {
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_XBM = 158;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Nellymoser
+internal partial class Nellymoser
 {
     public PF32 pow_table = PF32.New(2048);
 

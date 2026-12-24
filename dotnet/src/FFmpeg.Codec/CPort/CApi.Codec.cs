@@ -4,17 +4,17 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public delegate int CodecInit(AVCodecContext avctx);
-public delegate int CodecDecode(AVCodecContext avctx, AVFrame frame, ref int got, AVPacket pkt);
-public delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
-public delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
-public delegate void CodecFlush(AVCodecContext avctx);
+internal delegate int CodecInit(AVCodecContext avctx);
+internal delegate int CodecDecode(AVCodecContext avctx, AVFrame frame, ref int got, AVPacket pkt);
+internal delegate int CodecReceiveFrame(AVCodecContext avctx, AVFrame frame);
+internal delegate int CodecEncode(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got);
+internal delegate void CodecFlush(AVCodecContext avctx);
 
-public sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; internal bool IsEncoder; public AVOption[]? options; }
-public sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
-public sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
+internal sealed class AVCodec { public string name, long_name; public int type, id, capabilities, max_lowres; internal bool IsEncoder; public AVOption[]? options; }
+internal sealed class FFCodec_cb { public CodecDecode decode; public CodecReceiveFrame receive_frame; public CodecEncode encode; }
+internal sealed class FFCodecDefault : ICStruct { public string? key, value; public void Clear() { } }
 
-public sealed class FFCodec
+internal sealed class FFCodec
 {
     public AVCodec p;
     public uint caps_internal, is_decoder, color_ranges, alpha_modes, cb_type;
@@ -32,10 +32,10 @@ public sealed class FFCodec
     public Delegate? update_thread_context, get_supported_config;
 }
 
-public struct OptionValue { public long i64; public double dbl; public string? str; public AVRational q; }
+internal struct OptionValue { public long i64; public double dbl; public string? str; public AVRational q; }
 
 /// <summary>AVOption with a setter instead of a field offset. Rows of type CONST name the values of a unit.</summary>
-public sealed record AVOption(string Name, string Type, object? Default, string? Unit, Action<object, OptionValue>? Set)
+internal sealed record AVOption(string Name, string Type, object? Default, string? Unit, Action<object, OptionValue>? Set)
 {
     /// <summary>The range, if it is checked.</summary>
     public double Min { get; init; } = double.NegativeInfinity;
@@ -92,8 +92,8 @@ public sealed record AVOption(string Name, string Type, object? Default, string?
     }
 }
 
-public sealed class AVChannelLayout_u { public ulong mask; }
-public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
+internal sealed class AVChannelLayout_u { public ulong mask; }
+internal sealed class AVChannelLayout : ICStruct<AVChannelLayout>
 {
     public int order, nb_channels;
     public AVChannelLayout_u u = new();
@@ -103,10 +103,10 @@ public sealed class AVChannelLayout : ICStruct<AVChannelLayout>
     internal void Set(ChannelLayout l) => (order, nb_channels, u.mask) = (l.Order == ChannelOrder.Native ? 1 : 0, l.Channels, l.Order == ChannelOrder.Native ? l.Mask : 0);
 }
 
-public sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
-public sealed class AVDictionaryEntry { public PS8 key, value; public int Index; }
+internal sealed class AVDictionary { public readonly List<KeyValuePair<string, string>> Items = []; public int Version; }
+internal sealed class AVDictionaryEntry { public PS8 key, value; public int Index; }
 
-public sealed class AVBufferRef
+internal sealed class AVBufferRef
 {
     public PU8 data;
     public ulong size;
@@ -158,7 +158,7 @@ public sealed class AVBufferRef
     internal static void Keep(RefBuffer b) { if ((t_dead ??= new()).Count < Kept) t_dead.Push(b); }
 }
 
-public sealed class AVFrame : ICStruct
+internal sealed class AVFrame : ICStruct
 {
     public SPtr<PU8> data = SPtr<PU8>.New(8), extended_data;
     public PS32 linesize = PS32.New(8);
@@ -216,9 +216,9 @@ public sealed class AVFrame : ICStruct
     }
 }
 
-public sealed class AVPacketSideData { public PU8 data; public ulong size; public int type; }
+internal sealed class AVPacketSideData { public PU8 data; public ulong size; public int type; }
 
-public sealed class AVPacket : ICStruct
+internal sealed class AVPacket : ICStruct
 {
     public PU8 data;
     public int size, flags, stream_index;
@@ -242,9 +242,9 @@ public sealed class AVPacket : ICStruct
     public void CopyFrom(AVPacket o) { CLib.av_packet_copy_props(this, o); (data, size, Owner) = (o.data, o.size, o.Owner); Owned = false; }
 }
 
-public sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples, skip_samples, draining; public byte[]? Trim; }
+internal sealed class AVCodecInternal { public AVPacket in_pkt = new(), last_pkt_props = new(); public object pool; public int pad_samples, skip_samples, draining; public byte[]? Trim; }
 
-public sealed class AVCodecContext
+internal sealed class AVCodecContext
 {
     public object priv_data, opaque;
     public AVCodec codec;
@@ -285,8 +285,8 @@ public sealed class AVCodecContext
     }
 }
 
-public sealed class AVComponentDescriptor { public int plane, step, offset, shift, depth; }
-public sealed class AVPixFmtDescriptor
+internal sealed class AVComponentDescriptor { public int plane, step, offset, shift, depth; }
+internal sealed class AVPixFmtDescriptor
 {
     public string name = "";
     public int nb_components, log2_chroma_w, log2_chroma_h;

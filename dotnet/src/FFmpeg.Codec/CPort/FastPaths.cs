@@ -8,7 +8,7 @@ using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CamStudio
+internal partial class CamStudio
 {
     public void add_frame_default(AVFrame f, PU8 src, int linelen, int height)
     {
@@ -22,7 +22,7 @@ public partial class CamStudio
     }
 }
 
-public partial class Dxtory
+internal partial class Dxtory
 {
     /// <summary>One pair of lines, six bytes for every 2x2 pixels.</summary>
     public static void row420(PU8 y1, PU8 y2, PU8 u, PU8 v, PU8 src, int width)
@@ -41,7 +41,7 @@ public partial class Dxtory
     }
 }
 
-public partial class Aura
+internal partial class Aura
 {
     /// <summary>The pixel groups behind the first one of a line.</summary>
     public static void row(PU8 y, PU8 u, PU8 v, PU8 src, PS8 table, int n)
@@ -62,7 +62,7 @@ public partial class Aura
     }
 }
 
-public partial class C012v
+internal partial class C012v
 {
     /// <summary>n whole groups of six pixels in 16 bytes.</summary>
     public static void groups(PU16 y, PU16 u, PU16 v, PU8 src, int n)
@@ -84,7 +84,7 @@ public partial class C012v
     }
 }
 
-public partial class Idcin
+internal partial class Idcin
 {
     /// <summary>The 256 trees flattened: child = [tree &lt;&lt; 10 | node &lt;&lt; 1 | bit].</summary>
     private ushort[]? _flat;
@@ -132,7 +132,7 @@ public partial class Idcin
     }
 }
 
-public partial class Escape130
+internal partial class Escape130
 {
     public static void shl2(PU8 dst, PU8 src, int n)
     {
@@ -149,7 +149,7 @@ public partial class Escape130
     }
 }
 
-public partial class Aic
+internal partial class Aic
 {
     public void unquant_block(PS16 block, int q, PU8 quant_matrix)
     {
@@ -186,7 +186,7 @@ public partial class Aic
     }
 }
 
-public partial class Indeo45
+internal partial class Indeo45
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Slant8(ref Vector256<int> v0, ref Vector256<int> v1, ref Vector256<int> v2, ref Vector256<int> v3, ref Vector256<int> v4, ref Vector256<int> v5, ref Vector256<int> v6, ref Vector256<int> v7)

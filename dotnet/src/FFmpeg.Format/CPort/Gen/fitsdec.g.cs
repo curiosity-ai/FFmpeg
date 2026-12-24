@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_fitsdec
+internal partial class Fmt_fitsdec
 {
     public int fits_probe(AVProbeData p)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class VorbisEnc : Dsp
+internal partial class VorbisEnc : Dsp
 {
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CHAN_BACK_CENTER = 8;

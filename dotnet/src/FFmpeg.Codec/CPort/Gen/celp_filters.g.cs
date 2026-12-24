@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CelpBase : Dsp
+internal partial class CelpBase : Dsp
 {
     public delegate void Fn19(PF32 a0, PF32 a1, PF32 a2, int a3, int a4);
     public delegate void Fn20(PF32 a0, PF32 a1, PF32 a2, int a3, int a4, int a5, int a6);

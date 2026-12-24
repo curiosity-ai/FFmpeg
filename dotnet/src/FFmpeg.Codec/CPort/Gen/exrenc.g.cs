@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ExrEnc : ImgBase
+internal partial class ExrEnc : ImgBase
 {
     public const int AVALPHA_MODE_PREMULTIPLIED = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;

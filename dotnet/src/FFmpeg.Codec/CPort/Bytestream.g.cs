@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Codec.CPort;
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static uint bytestream_get_byte(ref PU8 b) { uint v = AV_RB8(b); b.O += 1; return v; }

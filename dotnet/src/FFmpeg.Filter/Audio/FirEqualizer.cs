@@ -1,4 +1,5 @@
 // Port of libavfilter/af_firequalizer.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics;
 using System.Text;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
@@ -270,6 +271,24 @@ public sealed class FirEqualizerFilter : ActivateAudioFilter
     // ----- convolution -----
 
     /// <summary>One block for one channel (fast_convolute, fast_convolute_nonlinear) or, with <paramref name="b"/>, for two (fast_convolute2).</summary>
+    /// <summary>Exchanges real and imaginary parts and multiplies by half the kernel, which is symmetric.</summary>
+    private static void SwapAndScale(Span<float> f, ReadOnlySpan<float> kernel, int n)
+    {
+        int k = 0;
+        Vector256<int> up = Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3), down = Vector256.Create(3, 3, 2, 2, 1, 1, 0, 0), swap = Vector256.Create(1, 0, 3, 2, 5, 4, 7, 6);
+        for (; k <= n - 4; k += 4)
+        {
+            if (k < n / 2 && k + 3 > n / 2) break;
+            var g = k < n / 2 ? Vector256.Shuffle(Vector128.Create(kernel.Slice(k, 4)).ToVector256(), up) : Vector256.Shuffle(Vector128.Create(kernel.Slice(n - k - 3, 4)).ToVector256(), down);
+            (g * 0.5f * Vector256.Shuffle(Vector256.Create<float>(f.Slice(2 * k, 8)), swap)).CopyTo(f.Slice(2 * k, 8));
+        }
+        for (; k < n; k++)
+        {
+            float g = 0.5f * kernel[Math.Min(k, n - k)];
+            (f[2 * k], f[2 * k + 1]) = (g * f[2 * k + 1], g * f[2 * k]);
+        }
+    }
+
     private void Block(int ch, Span<float> a, Span<float> b)
     {
         int n = _size, count = a.Length, center = _minPhase ? 0 : _firLength / 2;
@@ -284,17 +303,8 @@ public sealed class FirEqualizerFilter : ActivateAudioFilter
             buf[(center + count)..].Clear();
             _forward!.Transform(buf, f);
             if (_minPhase)
-                for (int k = 0; k < kernel.Length - 1; k += 2)
-                {
-                    float re = f[k] * kernel[k] - f[k + 1] * kernel[k + 1], im = f[k] * kernel[k + 1] + f[k + 1] * kernel[k];
-                    (f[k], f[k + 1]) = (re, im);
-                }
-            else
-                for (int k = 0; k <= n / 2; k++)
-                {
-                    f[2 * k] *= kernel[k];
-                    f[2 * k + 1] *= kernel[k];
-                }
+                SpectrumMath.Multiply(f.AsSpan(0, n + 2), kernel);
+            else SpectrumMath.Scale(f, kernel[..(n / 2 + 1)]);
             _inverse!.Transform(f, buf);
             Dsp<float>.AddScaled(buf[..old.Length], old, 1);
             buf[..count].CopyTo(a);
@@ -304,17 +314,13 @@ public sealed class FirEqualizerFilter : ActivateAudioFilter
             // C uses the space of both channels as one buffer of complex numbers
             Span<float> buf = _history[ch + o.Buffer], old = _history[ch + 1 - o.Buffer].AsSpan(2 * o.Length);
             buf[..(2 * center)].Clear();
-            for (int k = 0; k < count; k++) (buf[2 * (center + k)], buf[2 * (center + k) + 1]) = (a[k], b[k]);
+            SpectrumMath.Interleave(a, b[..count], buf[(2 * center)..]);
             buf[(2 * (center + count))..].Clear();
             _fft!.Transform(buf, f);
-            for (int k = 0; k < n; k++)
-            {
-                float g = 0.5f * kernel[Math.Min(k, n - k)];
-                (f[2 * k], f[2 * k + 1]) = (g * f[2 * k + 1], g * f[2 * k]);
-            }
+            SwapAndScale(f.AsSpan(0, 2 * n), kernel, n);
             _fft.Transform(f, buf);
             Dsp<float>.AddScaled(buf[..old.Length], old, 1);
-            for (int k = 0; k < count; k++) (a[k], b[k]) = (buf[2 * k + 1], buf[2 * k]);
+            SpectrumMath.Deinterleave(buf, b[..count], a);
         }
         (o.Buffer, o.Length) = (1 - o.Buffer, count);
     }

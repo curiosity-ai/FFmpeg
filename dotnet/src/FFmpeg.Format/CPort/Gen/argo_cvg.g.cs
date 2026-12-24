@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_argo_cvg : FmtBase
+internal partial class Fmt_argo_cvg : FmtBase
 {
     public const int ARGO_CVG_BLOCK_ALIGN = 16;
     public const int ARGO_CVG_HEADER_SIZE = 12;

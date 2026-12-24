@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mscc : Dsp
+internal partial class Mscc : Dsp
 {
     public const int AVERROR_UNKNOWN = -1313558101;
     public const int AVMEDIA_TYPE_VIDEO = 0;

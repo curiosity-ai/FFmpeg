@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class G7231
+internal partial class G7231
 {
     public static ReadOnlySpan<short> ppf_gain_weight => [
         6144, 8192,

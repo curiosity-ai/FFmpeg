@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_wvenc
+internal partial class Fmt_wvenc
 {
     public int ff_wv_parse_header(WvHeader wv, PU8 data)
     {

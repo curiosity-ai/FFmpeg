@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class WavPackEnc
+internal partial class WavPackEnc
 {
     public int wavpack_encode_init(AVCodecContext avctx)
     {

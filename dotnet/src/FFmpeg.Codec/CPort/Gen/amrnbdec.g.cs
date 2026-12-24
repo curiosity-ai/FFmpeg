@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AmrNb : CelpBase
+internal partial class AmrNb : CelpBase
 {
     public const int AMR_BLOCK_SIZE = 160;
     public const int AMR_TILT_RESPONSE = 22;

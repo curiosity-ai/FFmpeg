@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public static readonly PU8 vp8_dct_cat3_prob = PU8.Of([
         173, 148, 140, 0,

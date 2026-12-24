@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.CPort;
 
 /// <summary>Runs a translated demuxer behind the Demuxer API.</summary>
-public sealed class CDemuxer(FFInputFormat f) : Demuxer
+internal sealed class CDemuxer(FFInputFormat f) : Demuxer
 {
     private const int Eagain = -11, Redo = -0x4F444552;
     private readonly FFFormatContext _s = new();
@@ -173,7 +173,7 @@ public sealed class CDemuxer(FFInputFormat f) : Demuxer
 }
 
 /// <summary>Runs a translated muxer behind the Muxer API.</summary>
-public sealed class CMuxer(FFOutputFormat f) : Muxer
+internal sealed class CMuxer(FFOutputFormat f) : Muxer
 {
     private readonly FFFormatContext _s = new();
     private readonly AVPacket _pkt = new();

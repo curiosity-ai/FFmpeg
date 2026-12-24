@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_movsub : BsfBase
+internal partial class Bsf_movsub : BsfBase
 {
 
     public int text2movsub(AVBSFContext ctx, AVPacket @out)

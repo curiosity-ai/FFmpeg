@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class RoqAudioEnc : Dsp
+internal partial class RoqAudioEnc : Dsp
 {
     public const int AVMEDIA_TYPE_AUDIO = 1;
     public const int AV_CODEC_CAP_DELAY = 32;
