@@ -37,6 +37,16 @@ internal static class Floats
         if (step == 1) for (; x <= d.Length - 8; x += 8) Vector256.ConvertToSingle(T.Load8(s, x)).CopyTo(d[x..]);
         else if (step == 4 && T.Size == 1)
             for (; x <= d.Length - 8 && 4 * x + 32 <= s.Length; x += 8) Vector256.ConvertToSingle((Vector256.Create(s.Slice(4 * x, 32)).AsUInt32() & Vector256.Create(255u)).AsInt32()).CopyTo(d[x..]);
+        else if (step == 3 && T.Size == 1)
+        {
+            var pick = Vector128.Create((byte)0, 255, 255, 255, 3, 255, 255, 255, 6, 255, 255, 255, 9, 255, 255, 255);
+            for (; x <= d.Length - 8 && 3 * x + 28 <= s.Length; x += 8)
+            {
+                var r = s.Slice(3 * x, 28);
+                var v = Vector256.Create(Vector128.Shuffle(Vector128.Create(r[..16]), pick), Vector128.Shuffle(Vector128.Create(r[12..]), pick));
+                Vector256.ConvertToSingle(v.AsInt32()).CopyTo(d[x..]);
+            }
+        }
         for (; x < d.Length; x++) d[x] = T.Get(s, x * step);
     }
 
@@ -57,6 +67,19 @@ internal static class Floats
                 var v = Vector256.Min(Vector256.Max(Vector256.ConvertToInt32Native(Vector256.Create(s.Slice(x, 8))), zero), m);
                 var o = d.Slice(4 * x, 32);
                 (Vector256.Create((ReadOnlySpan<byte>)o).AsInt32() & Vector256.Create(~255) | v).AsByte().CopyTo(o);
+            }
+        }
+        else if (step == 3 && T.Size == 1)
+        {
+            var (zero, m) = (Vector256<int>.Zero, Vector256.Create(max));
+            var spread = Vector128.Create((byte)0, 255, 255, 4, 255, 255, 8, 255, 255, 12, 255, 255, 255, 255, 255, 255);
+            var keep = Vector128.Create((byte)0, 255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 255, 255, 255, 255);
+            for (; x <= s.Length - 8 && 3 * x + 28 <= d.Length; x += 8)
+            {
+                var v = Vector256.Min(Vector256.Max(Vector256.ConvertToInt32Native(Vector256.Create(s.Slice(x, 8))), zero), m);
+                Span<byte> lo = d.Slice(3 * x, 16), hi = d.Slice(3 * x + 12, 16);
+                (Vector128.Create((ReadOnlySpan<byte>)lo) & keep | Vector128.Shuffle(v.GetLower().AsByte(), spread)).CopyTo(lo);
+                (Vector128.Create((ReadOnlySpan<byte>)hi) & keep | Vector128.Shuffle(v.GetUpper().AsByte(), spread)).CopyTo(hi);
             }
         }
         for (; x < s.Length; x++) T.Put(d, x * step, Clip(s[x], max));

@@ -310,6 +310,9 @@ public sealed class DebandFilter : VideoFilter
 {
     private int[] _x = [], _y = [];
     private readonly int[] _thr = new int[4];
+    /// <summary>For the luma and chroma size, distances of two of the reference samples in the plane; the others are at the opposite side.</summary>
+    private readonly int[][] _down = [[], []], _up = [[], []];
+    private int _reach;
     private readonly byte[][] _planes = new byte[4][];
 
     protected internal override void QueryFormats() => SetFormats(List(Options.B("coupling") ? "deband.cpix_fmts" : "deband.pix_fmts"));
@@ -323,7 +326,7 @@ public sealed class DebandFilter : VideoFilter
             _thr[p] = (int)(((1 << In.Desc.Comp[p].Depth) - 1) * (float)Options.D((p + 1) + "thr"));
             _planes[p] = new byte[PlaneW(p) * PlaneH(p) * (Depth > 8 ? 2 : 1)];
         }
-        (_x, _y) = (new int[w * h], new int[w * h]);
+        (_x, _y, _reach) = (new int[w * h], new int[w * h], 0);
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
@@ -333,7 +336,19 @@ public sealed class DebandFilter : VideoFilter
                 int dist = range < 0 ? -range : ToInt32(r * range);
                 _x[y * w + x] = ToInt32(MathF.Cos(dir) * dist);
                 _y[y * w + x] = ToInt32(MathF.Sin(dir) * dist);
+                _reach = Math.Max(_reach, Math.Max(Math.Abs(_x[y * w + x]), Math.Abs(_y[y * w + x])));
             }
+        for (int c = 0; c < Math.Min(In.Desc.PlaneCount, 2); c++)
+        {
+            int cw = PlaneW(c), ch = PlaneH(c);
+            (_down[c], _up[c]) = (new int[cw * ch], new int[cw * ch]);
+            for (int y = 0; y < ch; y++)
+                for (int x = 0; x < cw; x++)
+                {
+                    int dx = _x[y * w + x], dy = _y[y * w + x] * cw;
+                    (_down[c][y * cw + x], _up[c][y * cw + x]) = (dy + dx, dy - dx);
+                }
+        }
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -378,7 +393,32 @@ public sealed class DebandFilter : VideoFilter
         {
             ReadOnlySpan<int> dx = _x.AsSpan(y * In.Width, w), dy = _y.AsSpan(y * In.Width, w);
             var d = o.Row(p, y, w * T.Size);
-            for (int x = 0; x < dx.Length; x++) T.Put(d, x, Test<T>(s, x, y, w, h, dx[x], dy[x], thr, blur, out int src, out int avg) ? avg : src);
+            int reach = _reach, x = 0, inner = y >= reach && y < h - reach && w > 2 * reach ? w - reach : 0;
+            if (inner > 0)
+            {
+                for (; x < reach; x++) T.Put(d, x, Test<T>(s, x, y, w, h, dx[x], dy[x], thr, blur, out int src, out int avg) ? avg : src);
+                int c = p is 1 or 2 ? 1 : 0;
+                if (blur) Inner<T, True>(s, d, _down[c].AsSpan(y * w, inner), _up[c].AsSpan(y * w, inner), y * w, x, thr);
+                else Inner<T, False>(s, d, _down[c].AsSpan(y * w, inner), _up[c].AsSpan(y * w, inner), y * w, x, thr);
+                x = inner;
+            }
+            for (; x < dx.Length; x++) T.Put(d, x, Test<T>(s, x, y, w, h, dx[x], dy[x], thr, blur, out int src, out int avg) ? avg : src);
+        }
+    }
+
+    private interface IFlag { static abstract bool On { get; } }
+    private readonly struct True : IFlag { public static bool On => true; }
+    private readonly struct False : IFlag { public static bool On => false; }
+
+    /// <summary>The part of a row whose reference samples are all inside the plane.</summary>
+    private static void Inner<T, TBlur>(ReadOnlySpan<byte> s, Span<byte> d, ReadOnlySpan<int> down, ReadOnlySpan<int> up, int row, int x, int thr) where T : struct, IPix where TBlur : struct, IFlag
+    {
+        up = up[..down.Length];
+        for (; (uint)x < (uint)down.Length; x++)
+        {
+            int i = row + x, a = down[x], b = up[x], v = T.Get(s, i), r0 = T.Get(s, i + a), r1 = T.Get(s, i - b), r2 = T.Get(s, i - a), r3 = T.Get(s, i + b), avg = r0 + r1 + r2 + r3 >> 2;
+            bool near = TBlur.On ? Math.Abs(v - avg) < thr : Math.Abs(v - r0) < thr & Math.Abs(v - r1) < thr & Math.Abs(v - r2) < thr & Math.Abs(v - r3) < thr;
+            T.Put(d, x, near ? avg : v);
         }
     }
 
@@ -436,58 +476,108 @@ public sealed class DeblockFilter : VideoFilter
         int w = PlaneW(p), h = PlaneH(p), block = Options.I("block"), size = T.Size, step = f.Stride(p);
         if (step < 0) throw FFmpegException.NotSupported("deblock: bottom-up frames");
         var data = f.Data(p);
-        for (int x = block; x < w; x += block) Edge<T>(data[((x - 3) * size)..], size, step, Math.Min(block, h));
+        for (int x = block; x < w; x += block) Vertical<T>(data[((x - 3) * size)..], step, Math.Min(block, h));
         for (int y = block; ; y += block)
         {
             bool last = y >= h - block;
             if (last && y > h - 1) break;
             int row = y * step;
-            if (!last) Edge<T>(data[(row - 3 * step)..], step, size, Math.Min(block, w));
+            if (!last) Horizontal<T>(data[(row - 3 * step)..], step, Math.Min(block, w));
             for (int x = block; x < w; x += block)
             {
-                if (!last) Edge<T>(data[(row - 3 * step + x * size)..], step, size, Math.Min(block, w - x));
-                Edge<T>(data[(row + (x - 3) * size)..], size, step, Math.Min(block, h - y));
+                if (!last) Horizontal<T>(data[(row - 3 * step + x * size)..], step, Math.Min(block, w - x));
+                Vertical<T>(data[(row + (x - 3) * size)..], step, Math.Min(block, h - y));
             }
             if (last) break;
         }
     }
 
-    /// <summary>Filters count positions along an edge; the span starts three samples before it, "across" is the distance of samples across the edge.
-    /// Vertical edges end at the first position that is not filtered: C does not advance to the next line then.</summary>
-    private void Edge<T>(Span<byte> s, int across, int along, int count) where T : struct, IPix
+    /// <summary>Filters count lines along a vertical edge; the span starts three samples before it. It ends at the first line that is not
+    /// filtered: C does not advance to the next line then.</summary>
+    private void Vertical<T>(Span<byte> s, int step, int count) where T : struct, IPix
     {
-        int max = _max;
-        for (int i = 0; i < count; i++, s = i < count ? s[along..] : s)
+        int max = _max, ath = _ath, bth = _bth, gth = _gth, dth = _dth;
+        bool strong = _strong;
+        for (int i = 0; i < count; i++)
         {
-            int c = T.Get(s[(2 * across)..], 0), d = T.Get(s[(3 * across)..], 0), delta = d - c;
-            if (Math.Abs(delta) >= _ath) {
-                if (along > across) return;
-                continue;
-            }
-            int b = T.Get(s[across..], 0);
-            if (Math.Abs(c - b) >= _bth) { if (along > across) return; continue; }
-            int e = T.Get(s[(4 * across)..], 0);
-            if (_strong)
+            var r = s.Slice(i * step, 6 * T.Size);
+            int b = T.Get(r, 1), c = T.Get(r, 2), d = T.Get(r, 3), e = T.Get(r, 4), delta = d - c;
+            if (Math.Abs(delta) >= ath || Math.Abs(c - b) >= bth) return;
+            if (strong)
             {
-                int g = T.Get(s[(5 * across)..], 0);
-                if (Math.Abs(e - g) >= _gth || Math.Abs(d - e) >= _dth) { if (along > across) return; continue; }
-                T.Put(s, 0, Math.Clamp(T.Get(s, 0) + delta / 8, 0, max));
-                T.Put(s[across..], 0, Math.Clamp(b + delta / 4, 0, max));
-                T.Put(s[(2 * across)..], 0, Math.Clamp(c + delta / 2, 0, max));
-                T.Put(s[(3 * across)..], 0, Math.Clamp(d - delta / 2, 0, max));
-                T.Put(s[(4 * across)..], 0, Math.Clamp(e - delta / 4, 0, max));
-                T.Put(s[(5 * across)..], 0, Math.Clamp(g - delta / 8, 0, max));
+                int g = T.Get(r, 5);
+                if (Math.Abs(e - g) >= gth || Math.Abs(d - e) >= dth) return;
+                T.Put(r, 0, Math.Clamp(T.Get(r, 0) + delta / 8, 0, max));
+                T.Put(r, 1, Math.Clamp(b + delta / 4, 0, max));
+                T.Put(r, 4, Math.Clamp(e - delta / 4, 0, max));
+                T.Put(r, 5, Math.Clamp(g - delta / 8, 0, max));
             }
             else
             {
-                if (Math.Abs(d - e) >= _gth) { if (along > across) return; continue; }
-                T.Put(s[across..], 0, Math.Clamp(b + delta / 8, 0, max));
-                T.Put(s[(2 * across)..], 0, Math.Clamp(c + delta / 2, 0, max));
-                T.Put(s[(3 * across)..], 0, Math.Clamp(d - delta / 2, 0, max));
-                T.Put(s[(4 * across)..], 0, Math.Clamp(e - delta / 8, 0, max));
+                if (Math.Abs(d - e) >= gth) return;
+                T.Put(r, 1, Math.Clamp(b + delta / 8, 0, max));
+                T.Put(r, 4, Math.Clamp(e - delta / 8, 0, max));
             }
+            T.Put(r, 2, Math.Clamp(c + delta / 2, 0, max));
+            T.Put(r, 3, Math.Clamp(d - delta / 2, 0, max));
         }
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Div(Vector256<int> v, int log2) => v + Vector256.ShiftRightLogical(v >> 31, 32 - log2) >> log2;
+
+    /// <summary>Filters count columns along a horizontal edge; the span starts three rows above it.</summary>
+    private void Horizontal<T>(Span<byte> s, int step, int count) where T : struct, IPix
+    {
+        int n = count * T.Size, max = _max;
+        Span<byte> r0 = s[..n], r1 = s.Slice(step, n), r2 = s.Slice(2 * step, n), r3 = s.Slice(3 * step, n), r4 = s.Slice(4 * step, n), r5 = _strong ? s.Slice(5 * step, n) : default;
+        int x = 0;
+        Vector256<int> zero = Vector256<int>.Zero, vmax = Vector256.Create(max), ath = Vector256.Create(_ath), bth = Vector256.Create(_bth), gth = Vector256.Create(_gth), dth = Vector256.Create(_dth);
+        for (; x <= count - 8; x += 8)
+        {
+            Vector256<int> b = T.Load8(r1, x), c = T.Load8(r2, x), d = T.Load8(r3, x), e = T.Load8(r4, x), delta = d - c;
+            var on = Vector256.LessThan(Vector256.Abs(delta), ath) & Vector256.LessThan(Vector256.Abs(c - b), bth);
+            Vector256<int> half = Div(delta, 1), outer = _strong ? Div(delta, 2) : Div(delta, 3);
+            if (_strong)
+            {
+                Vector256<int> a = T.Load8(r0, x), g = T.Load8(r5, x), eighth = Div(delta, 3);
+                on &= Vector256.LessThan(Vector256.Abs(e - g), gth) & Vector256.LessThan(Vector256.Abs(d - e), dth);
+                T.Store8(r0, x, Pick(on, a + eighth, a, zero, vmax));
+                T.Store8(r5, x, Pick(on, g - eighth, g, zero, vmax));
+            }
+            else on &= Vector256.LessThan(Vector256.Abs(d - e), gth);
+            T.Store8(r1, x, Pick(on, b + outer, b, zero, vmax));
+            T.Store8(r2, x, Pick(on, c + half, c, zero, vmax));
+            T.Store8(r3, x, Pick(on, d - half, d, zero, vmax));
+            T.Store8(r4, x, Pick(on, e - outer, e, zero, vmax));
+        }
+        for (; x < count; x++)
+        {
+            int b = T.Get(r1, x), c = T.Get(r2, x), d = T.Get(r3, x), e = T.Get(r4, x), delta = d - c;
+            if (Math.Abs(delta) >= _ath || Math.Abs(c - b) >= _bth) continue;
+            if (_strong)
+            {
+                int g = T.Get(r5, x);
+                if (Math.Abs(e - g) >= _gth || Math.Abs(d - e) >= _dth) continue;
+                T.Put(r0, x, Math.Clamp(T.Get(r0, x) + delta / 8, 0, max));
+                T.Put(r1, x, Math.Clamp(b + delta / 4, 0, max));
+                T.Put(r4, x, Math.Clamp(e - delta / 4, 0, max));
+                T.Put(r5, x, Math.Clamp(g - delta / 8, 0, max));
+            }
+            else
+            {
+                if (Math.Abs(d - e) >= _gth) continue;
+                T.Put(r1, x, Math.Clamp(b + delta / 8, 0, max));
+                T.Put(r4, x, Math.Clamp(e - delta / 8, 0, max));
+            }
+            T.Put(r2, x, Math.Clamp(c + delta / 2, 0, max));
+            T.Put(r3, x, Math.Clamp(d - delta / 2, 0, max));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Pick(Vector256<int> on, Vector256<int> v, Vector256<int> old, Vector256<int> zero, Vector256<int> max) =>
+        Vector256.ConditionalSelect(on, Vector256.Min(Vector256.Max(v, zero), max), old);
 
     protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
