@@ -14,6 +14,7 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        Filter.GplFilters.Register();
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));

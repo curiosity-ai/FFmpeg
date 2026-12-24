@@ -1,4 +1,4 @@
-// Port of libavfilter/vf_gradfun.c, vf_dedot.c, vf_bilateral.c and vf_dblur.c (LGPL-2.1-or-later; vf_gradfun.c: GPL-2.0-or-later).
+// Port of libavfilter/vf_gradfun.c, vf_dedot.c, vf_bilateral.c and vf_dblur.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -10,14 +10,10 @@ public static partial class FilterRegistry
 {
     static partial void RegisterDenoiseMore()
     {
-        Add("smartblur", static () => new SmartblurFilter());
-        Add("sab", static () => new SabFilter());
         Add("gradfun", static () => new GradfunFilter());
         Add("dedot", static () => new DedotFilter());
         Add("bilateral", static () => new BilateralFilter());
         Add("dblur", static () => new DirectionalBlurFilter());
-        Add("owdenoise", static () => new OwDenoiseFilter());
-        Add("vaguedenoiser", static () => new VagueDenoiserFilter());
         RegisterDenoiseThird();
     }
 
@@ -26,9 +22,6 @@ public static partial class FilterRegistry
         Add("fftdnoiz", static () => new FftDnoizFilter());
         Add("dctdnoiz", static () => new DctDenoiseFilter());
         Add("bm3d", static () => new Bm3dFilter());
-        Add("spp", static () => new SppFilter());
-        Add("fspp", static () => new FastSppFilter());
-        Add("pp7", static () => new Pp7Filter());
         Add("qp", static () => new QpFilter());
         RegisterDenoiseEnd();
     }

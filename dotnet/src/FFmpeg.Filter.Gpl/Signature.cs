@@ -1,23 +1,12 @@
 // Port of libavfilter/vf_signature.c and signature_lookup.c (GPL-2.0-or-later).
+using FFmpeg.Codec;
+using FFmpeg.Util;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
-using FFmpeg.Codec;
-using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
-
-public static partial class FilterRegistry
-{
-    static partial void RegisterQualityEnd()
-    {
-        Add("signature", static () => new SignatureFilter());
-        RegisterQualityLast();
-    }
-
-    static partial void RegisterQualityLast();
-}
 
 /// <summary>Calculates MPEG-7 video signatures of its inputs, writes them to files and looks for matching parts.</summary>
 public sealed class SignatureFilter : VideoFilter

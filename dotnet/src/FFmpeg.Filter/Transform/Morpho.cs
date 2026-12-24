@@ -1,4 +1,4 @@
-// Port of libavfilter/vf_morpho.c (GPL-2.0-or-later).
+// Port of libavfilter/vf_morpho.c (MIT; Copyright (c) 2016 ReneBrals, Copyright (c) 2021 Paul B Mahol).
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;

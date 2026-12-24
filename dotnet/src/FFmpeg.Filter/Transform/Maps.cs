@@ -1,4 +1,4 @@
-// Port of libavfilter/vf_displace.c, vf_remap.c, vf_zoompan.c, vf_tiltandshift.c, vf_feedback.c (LGPL-2.1-or-later) and vf_geq.c (GPL-2.0-or-later).
+// Port of libavfilter/vf_displace.c, vf_remap.c, vf_zoompan.c, vf_tiltandshift.c, vf_feedback.c and vf_geq.c (LGPL-2.1-or-later).
 using System.Runtime.Intrinsics;
 using System.Runtime.CompilerServices;
 using System.Buffers.Binary;

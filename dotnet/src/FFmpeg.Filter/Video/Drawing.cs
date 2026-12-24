@@ -1,4 +1,4 @@
-// Port of libavfilter/vf_fade.c and vf_drawbox.c (LGPL-2.1-or-later for fade, GPL-2.0-or-later for drawbox).
+// Port of libavfilter/vf_fade.c and vf_drawbox.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;

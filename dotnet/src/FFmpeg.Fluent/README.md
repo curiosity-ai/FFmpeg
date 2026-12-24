@@ -102,4 +102,16 @@ messages that led to it. `OnLog` gets messages while the job runs; each job has 
   `Decoders`, `OutputFormats` and `Filters` list what there is. H.264, H.265, VP9 and MP3 are decoded, and can be copied with `Copy()`.
 - For the same reason there is no `drawtext` and no burning in of subtitles.
 - `job.ToArguments()` gives the same job as arguments of the `ffmpeg` program.
-- Licence: GPL-2.0-or-later, because some of the filters are.
+- Licence: LGPL-2.1-or-later, as FFmpeg itself.
+
+## Filters under the GPL
+
+FFmpeg has some filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect`, `delogo`, `nnedi` and `tinterlace`. They are in the
+package `FFmpeg.Filter.Gpl`, which this one does not need. `Adjust` and `Denoise` for pictures use two of them. To have them, add the package and
+call this once:
+
+```csharp
+FFmpeg.Filter.GplFilters.Register();
+```
+
+A program that is distributed with that package has to be under the GPL as a whole.

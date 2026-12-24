@@ -5,6 +5,7 @@
     <AssemblyName>ffmpeg-net</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../FFmpeg.Filter.Gpl/FFmpeg.Filter.Gpl.csproj" />
     <ProjectReference Include="../FFmpeg.Transcode/FFmpeg.Transcode.csproj" />
   </ItemGroup>
 </Project>

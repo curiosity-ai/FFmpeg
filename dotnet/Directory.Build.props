@@ -20,12 +20,12 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
-  <!-- NuGet. Some filters are ported from GPL files, so the whole is GPL. -->
+  <!-- NuGet. Code from GPL files is only in FFmpeg.Filter.Gpl, which overrides the licence; tests check that. -->
   <PropertyGroup>
     <Version>0.1.0-preview.1</Version>
     <Authors>FFmpeg developers and contributors of the C# port</Authors>
     <Description>Part of a port of FFmpeg to C#. Use FFmpeg.Fluent for a nice API.</Description>
-    <PackageLicenseExpression>GPL-2.0-or-later</PackageLicenseExpression>
+    <PackageLicenseExpression>LGPL-2.1-or-later</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/curiosity-ai/FFmpeg</PackageProjectUrl>
     <RepositoryUrl>https://github.com/curiosity-ai/FFmpeg</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

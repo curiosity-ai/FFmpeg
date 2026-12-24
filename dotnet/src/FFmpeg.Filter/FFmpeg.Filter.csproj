@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="FFmpeg.Filter.Gpl" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../FFmpeg.SwScale/FFmpeg.SwScale.csproj" />
     <ProjectReference Include="../FFmpeg.SwResample/FFmpeg.SwResample.csproj" />
     <ProjectReference Include="../FFmpeg.Codec/FFmpeg.Codec.csproj" />

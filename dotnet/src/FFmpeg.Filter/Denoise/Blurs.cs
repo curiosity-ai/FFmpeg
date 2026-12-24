@@ -16,10 +16,8 @@ public static partial class FilterRegistry
         Add("noise", static () => new NoiseFilter());
         Add("bitplanenoise", static () => new BitPlaneNoiseFilter());
         foreach (string n in (ReadOnlySpan<string>)["convolution", "prewitt", "sobel", "roberts", "kirsch", "scharr"]) Add(n, static () => new ConvolutionFilter());
-        RegisterDenoiseLast();
     }
 
-    static partial void RegisterDenoiseLast();
 }
 
 public sealed class GuidedFilter : SyncFilter
