@@ -18,7 +18,7 @@ internal sealed class Wmv9Rectangle : IDisposable
         var a = _avctx;
         a.CodecId = (int)CodecId.Mss2;
         (a.Width, a.Height, a.CodedWidth, a.CodedHeight) = (width, height, width, height);
-        var s = new MpvCtx(a, static _ => { }) { EvenMbHeight = true, CodecId = a.CodecId, Width = width, Height = height };
+        var s = new MpvCtx(a, static _ => { }) { Pictures = new(), EvenMbHeight = true, CodecId = a.CodecId, Width = width, Height = height };
         var v = _v = new VC1Context
         {
             S = s, Pq = 0xff, OutputWidth = width, OutputHeight = height, Profile = 1, Chromaformat = 1,

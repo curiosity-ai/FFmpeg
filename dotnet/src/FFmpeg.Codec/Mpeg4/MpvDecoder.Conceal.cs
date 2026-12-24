@@ -13,6 +13,11 @@ internal abstract partial class MpvDecoder
     protected byte[] MbSkipTable = [], ErrorStatus = [];
     private long _errorCount;
     protected bool ErrorOccurred;
+    /// <summary>Not supported by the concealment.</summary>
+    /// <summary>Macroblock rows that DcVal has room for, if more than MbHeight.</summary>
+    protected int DcRows;
+    protected bool FieldPicture;
+    protected bool Damaged => _errorConcealment != 0 && _errorCount != 0;
     private int[] _guessColor = [], _guessDist = [], _blockList = [], _nextBlockList = [];
     private byte[] _fixed = [];
 
@@ -55,7 +60,7 @@ internal abstract partial class MpvDecoder
         if (end == MbNum) _errorCount = int.MaxValue;
         else table[endXy] = (byte)(table[endXy] & mask | status);
         table[startXy] |= VpStart;
-        if (startXy > 0 && start > 0 && (table[_index2Xy[start - 1]] & ~VpStart) != MbEnd)
+        if (startXy > 0 && start > 0 && !FieldPicture && (table[_index2Xy[start - 1]] & ~VpStart) != MbEnd)
         {
             ErrorOccurred = true;
             _errorCount = int.MaxValue;
@@ -404,7 +409,7 @@ internal abstract partial class MpvDecoder
     /// <summary>Replaces damaged intra macroblocks by flat blocks interpolated from the surrounding DC values.</summary>
     private void ConcealIntra(Picture cur)
     {
-        int w = MbWidth, h = MbHeight, d0 = ValOff, d1 = d0 + B8Stride * 2 * h + MbStride, d2 = d1 + MbStride * (h + 1), line = LineSize, uv = UvLineSize;
+        int w = MbWidth, h = MbHeight, rows = Math.Max(h, DcRows), d0 = ValOff, d1 = d0 + B8Stride * 2 * rows + MbStride, d2 = d1 + MbStride * (rows + 1), line = LineSize, uv = UvLineSize;
         short[] dc = DcVal;
         int[] type = cur.MbType;
         for (int y = 0; y < h; y++)

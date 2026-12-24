@@ -4,7 +4,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.H264;
 
-/// <summary>H2645SEI: messages shared by H.264 and HEVC that only become frame side data. Film grain and dynamic HDR are not read.</summary>
+/// <summary>H2645SEI: messages shared by H.264 and HEVC that only become frame side data. Dynamic HDR and AOM film grain are not read.</summary>
 public sealed class CommonSei(bool hevc)
 {
     private const int A53Cc = 1, Stereo3d = 2, Afd = 7, Mastering = 11, ContentLight = 14, Unregistered = 20, Ambient = 26;
@@ -15,11 +15,24 @@ public sealed class CommonSei(bool hevc)
     private int _masteringPresent, _lightPresent;
     private byte[]? _cc, _afd;
 
+    private FilmGrain? _grainMessage;
+    /// <summary>The film grain of the next picture.</summary>
+    public FilmGrain? Grain { get; private set; }
+
+    /// <summary>The film grain of a picture; it stays valid only if the message says so.</summary>
+    public FilmGrain? TakeGrain()
+    {
+        var g = Grain;
+        if (g is { Persistent: false }) Grain = null;
+        return g;
+    }
+
     /// <summary>ff_h2645_sei_reset.</summary>
     public void Reset()
     {
         _unregistered.Clear();
         (_ambient, _cc, _afd, _masteringPresent, _lightPresent) = (null, null, null, 0, 0);
+        Grain = null;
     }
 
     /// <summary>ff_h2645_sei_message_decode; false on invalid data.</summary>
@@ -32,6 +45,10 @@ public sealed class CommonSei(bool hevc)
                 if (d.Length < 16) return false;
                 _unregistered.Add(new(Unregistered, d.ToArray()));
                 return true;
+            case 19:
+                bool ok = FilmGrain.Decode(gb, d, !hevc, ref _grainMessage);
+                Grain = _grainMessage;
+                return ok;
             case 45: DecodeFramePacking(gb); return true;
             case 47: Orientation.Decode(ref gb); return true;
             case 137:

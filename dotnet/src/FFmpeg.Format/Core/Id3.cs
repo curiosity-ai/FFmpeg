@@ -23,6 +23,8 @@ public static class Id3
         public readonly List<Picture> Pictures = [];
         public readonly List<ChapterFrame> Chapters = [];
         public readonly List<(string Owner, byte[] Data)> Private = [];
+        /// <summary>ID3v2ExtraMetaGEOB: general encapsulated objects; collected only on request.</summary>
+        public List<(string Description, byte[] Data)>? Objects;
     }
 
     private static readonly string[] s_genres =
@@ -73,8 +75,11 @@ public static class Id3
     };
 
     /// <summary>ff_id3v2_match.</summary>
-    public static bool IsV2(ReadOnlySpan<byte> b) =>
-        b.Length >= V2HeaderSize && b.StartsWith("ID3"u8) && b[3] != 0xff && b[4] != 0xff && ((b[6] | b[7] | b[8] | b[9]) & 0x80) == 0;
+    public static bool IsV2(ReadOnlySpan<byte> b) => IsV2(b, "ID3"u8);
+
+    /// <summary>The same with another magic ("ea3" of OpenMG files).</summary>
+    public static bool IsV2(ReadOnlySpan<byte> b, ReadOnlySpan<byte> magic) =>
+        b.Length >= V2HeaderSize && b.StartsWith(magic) && b[3] != 0xff && b[4] != 0xff && ((b[6] | b[7] | b[8] | b[9]) & 0x80) == 0;
 
     /// <summary>ff_id3v2_tag_len: total size of the tag that starts with this header.</summary>
     public static int V2TagLength(ReadOnlySpan<byte> b) => SyncSafe(b[6..]) + V2HeaderSize + ((b[5] & 0x10) != 0 ? V2HeaderSize : 0);
@@ -109,13 +114,15 @@ public static class Id3
     /// ff_id3v2_read_dict: reads all ID3v2 tags at the current position into metadata. Demuxers call it first in ReadHeader and
     /// pass the result to <see cref="Apply"/> after adding their own stream.
     /// </summary>
-    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata)
+    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata) => ReadV2(io, metadata, "ID3"u8, false);
+
+    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, ReadOnlySpan<byte> magic, bool objects)
     {
-        var extra = new Extra();
+        var extra = new Extra { Objects = objects ? [] : null };
         while (true)
         {
             var h = io.Peek(V2HeaderSize);
-            if (!IsV2(h)) break;
+            if (!IsV2(h, magic)) break;
             int len = SyncSafe(h[6..]);
             byte version = h[3], flags = h[5];
             io.Skip(V2HeaderSize);
@@ -235,7 +242,7 @@ public static class Id3
             }
             string tag = Encoding.Latin1.GetString(id);
             bool text = id[0] == 'T', lyrics = tag == "USLT", comment = tag == (v34 ? "COMM" : "COM");
-            bool special = tag is "CHAP" or "PRIV" || tag == (v34 ? "APIC" : "PIC");
+            bool special = tag is "CHAP" or "PRIV" || tag == (v34 ? "APIC" : "PIC") || extra.Objects is not null && tag == (v34 ? "GEOB" : "GEO");
             if ((tflags & 4) != 0) { Log.Warn($"Skipping encrypted ID3v2 frame {tag}."); continue; }
             if (!(text || lyrics || comment || special))
             {
@@ -272,6 +279,7 @@ public static class Id3
             {
                 if (DecodeString(ref body, 0) is { } owner) extra.Private.Add((owner, body.ToArray()));
             }
+            else if (tag is "GEOB" or "GEO") ObjectTag(body, extra);
             else PictureTag(body, version, extra);
         }
         return null;
@@ -392,6 +400,16 @@ public static class Id3
         d = d[1..];
         if (DecodeString(ref d, enc) is not { } descr || d.IsEmpty) return;
         extra.Pictures.Add(new(id, s_pictureTypes[type], descr.TrimEnd(' '), d.ToArray()));
+    }
+
+    /// <summary>read_geobtag.</summary>
+    private static void ObjectTag(ReadOnlySpan<byte> d, Extra extra)
+    {
+        if (d.IsEmpty) return;
+        int enc = d[0];
+        d = d[1..];
+        if (DecodeString(ref d, 0) is null || d.IsEmpty || DecodeString(ref d, enc) is null || d.IsEmpty || DecodeString(ref d, enc) is not { } descr || d.IsEmpty) return;
+        extra.Objects!.Add((descr, d.ToArray()));
     }
 
     private static void ChapterTag(ReadOnlySpan<byte> d, int version, Extra extra)

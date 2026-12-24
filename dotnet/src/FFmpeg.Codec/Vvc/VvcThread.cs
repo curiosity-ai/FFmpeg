@@ -40,7 +40,7 @@ internal sealed partial class VvcFrameCtx
 /// </summary>
 internal sealed partial class VvcDecoder : ISliceWork
 {
-    private const int StageCount = 8, FirstOrderedStage = 2;
+    private const int StageCount = 8, FirstOrderedStage = 2, LmcsStage = 3;
     private SliceThreads _threads = null!;
     private VvcLocal[] _locals = [];
     private EntryPoint[] _ctuEp = [];
@@ -205,6 +205,14 @@ internal sealed partial class VvcDecoder : ISliceWork
     {
         if ((uint)row >= (uint)height) return;
         var above = stage >= FirstOrderedStage && job > 0 ? _rows[job - 1] : null;
+        if (stage == LmcsStage)
+        {
+            above?.Await((stage + 1) * width);
+            try { RunLmcs(lc, row, width); }
+            catch (Exception e) { Fail(e, _parseJobs + ((long)job * StageCount + stage) * width); }
+            _rows[job].Report((stage + 1) * width);
+            return;
+        }
         for (int rx = 0; rx < width; rx++)
         {
             above?.Await(stage * width + Math.Min(rx + 2, width));
@@ -215,6 +223,22 @@ internal sealed partial class VvcDecoder : ISliceWork
                 catch (Exception e) { Fail(e, _parseJobs + ((long)job * StageCount + stage) * width + rx); }
             }
             _rows[job].Report(stage * width + rx + 1);
+        }
+    }
+
+    /// <summary>Whole rows of samples, which the hardware can prefetch.</summary>
+    private void RunLmcs(VvcLocal lc, int row, int width)
+    {
+        int log2 = _fc.Ps.Sps.CtbLog2SizeY;
+        for (int rx = 0, end; rx < width; rx = end + 1)
+        {
+            for (end = rx; end < width; end++)
+            {
+                int rs = row * width + end;
+                if (_ctuSlice[rs] is not { } sc || sc.Sh.R.ShLmcsUsedFlag == 0 || _ctuIndex[rs] >= _ctuEp[rs].FailedAt) break;
+                lc.Sc = sc;
+            }
+            if (end > rx) VvcLmcsFilter(lc, rx << log2, row << log2, end - rx << log2);
         }
     }
 
@@ -231,7 +255,6 @@ internal sealed partial class VvcDecoder : ISliceWork
                 break;
             case 1: Err(VvcPredictInter(lc, rs)); break;
             case 2: Err(VvcReconstruct(lc, rs, rx, ry)); break;
-            case 3: VvcLmcsFilter(lc, x0, y0); break;
             case 4:
                 if (!deblock) break;
                 VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);

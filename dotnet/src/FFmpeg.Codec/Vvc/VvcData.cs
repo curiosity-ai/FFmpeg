@@ -1125,6 +1125,7 @@ internal sealed partial class VvcLmcs
     public byte MaxBinIdx;
     public readonly ushort[] FwdLut = new ushort[65536];
     public readonly ushort[] InvLut = new ushort[65536];
+    public readonly LmcsCurve FwdCurve = new(), InvCurve = new();
     public readonly uint[] Pivot = new uint[17];
     public readonly ushort[] ChromaScaleCoeff = new ushort[16];
 }

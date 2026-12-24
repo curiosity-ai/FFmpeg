@@ -40,7 +40,7 @@ public abstract partial class Decoder : IDisposable
     {
         (Par, Options) = (par.Clone(), options);
         Detect = ErrorDetectionOption.Get(options, ErrorDetection.None);
-        _intraOnly = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
+        AllKeyFrames = ((CodecDescriptors.TryGet(par.CodecId)?.Props ?? 0) & CodecProps.IntraOnly) != 0;
     }
 
     /// <summary>
@@ -51,6 +51,8 @@ public abstract partial class Decoder : IDisposable
     protected CodecOptions Options { get; }
     /// <summary>err_recognition.</summary>
     protected internal ErrorDetection Detect { get; }
+    /// <summary>-export_side_data film_grain: the parameters become side data and are not applied.</summary>
+    protected bool ExportFilmGrain => Options.TryGetValue("export_side_data", out var s) && s.Contains("film_grain");
     protected internal bool Explode => (Detect & ErrorDetection.Explode) != 0;
     /// <summary>Time base of packet timestamps; set by the caller before the first packet.</summary>
     public Rational PacketTimeBase { get; set; } = new(0, 1);
@@ -65,6 +67,14 @@ public abstract partial class Decoder : IDisposable
     public virtual (int Width, int Height) CodedSize => default;
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
     public virtual (string Name, string Value)[] ExportedOptions => [];
+
+    /// <summary>The decoder can output several views of a frame (options view_ids, view_ids_available); each has view ID side data.</summary>
+    public virtual bool HasViews => false;
+    /// <summary>
+    /// Called at the start of a sequence with the available view IDs and their positions (AVStereo3DView); both can be empty. Returns the
+    /// views to decode, a single -1 for all, nothing for the base view. Without it the option view_ids counts.
+    /// </summary>
+    public Func<int[], int[], int[]>? SelectViews { get; set; }
 
     /// <summary>Decodes one packet, calling Output zero or more times.</summary>
     protected abstract void Decode(Packet packet);
@@ -97,13 +107,14 @@ public abstract partial class Decoder : IDisposable
     }
 
     /// <summary>Every frame of a codec without prediction between frames is a key frame.</summary>
-    private readonly bool _intraOnly;
+    /// <summary>Set for intra-only codecs. Decoders that decide themselves which pictures are key frames clear it.</summary>
+    protected bool AllKeyFrames { get; set; }
 
     /// <summary>Moves the next frame into <paramref name="frame"/>; false when more input is needed.</summary>
     public bool TryReceive(Frame frame)
     {
         if (!_ready.TryDequeue(out var f)) return false;
-        if (_intraOnly) f.Flags |= FrameFlags.Key;
+        if (AllKeyFrames) f.Flags |= FrameFlags.Key;
         frame.MoveFrom(f);
         Recycle(f);
         return true;
@@ -153,6 +164,8 @@ public abstract partial class Decoder : IDisposable
     protected (byte[]? Skip, bool Discard) PacketTrim { get => (_skipData, _discard); set => (_skipData, _discard, _skipUsed) = (value.Skip, value.Discard, false); }
     /// <summary>AVCodecInternal.skip_samples: samples to drop from the start of the following output.</summary>
     protected void SkipNextSamples(int count) => _skipSamples = count;
+    /// <summary>AVCodecInternal.skip_samples: what is still to be dropped.</summary>
+    protected int PendingSkipSamples => _skipSamples;
 
     /// <summary>discard_samples of decode.c: applies encoder delay and padding; false when nothing remains of the frame.</summary>
     private bool DiscardSamples(Frame f)

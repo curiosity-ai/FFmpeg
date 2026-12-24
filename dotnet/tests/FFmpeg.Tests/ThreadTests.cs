@@ -123,6 +123,19 @@ public class ThreadTests
         foreach (string threads in (string[])["-threads 1", Frame3, "-threads auto", Slice4]) Assert.Equal(reference, Net(f, Hash, threads));
     }
 
+    /// <summary>The second layer waits for the first one of the same packet.</summary>
+    [Theory]
+    [InlineData("hevc/alpha.mp4", "")]
+    [InlineData("hevc/multiview.mov", "-view_ids -1")]
+    [InlineData("hevc-conformance/MVHEVCS_F.bit", "-view_ids -1")]
+    [InlineData("hevc-conformance/MVHEVCS_E.bit", "-view_ids 1")]
+    public void HevcLayers(string name, string options)
+    {
+        string f = Fate(name);
+        byte[] reference = Ref(f, Hash, options);
+        foreach (string threads in (string[])[Frame3, Slice4]) Assert.Equal(reference, Net(f, Hash, $"{threads} {options}"));
+    }
+
     private sealed record Result(List<string> Frames, int Errors);
 
     private static List<byte[]> Packets(string path, out CodecParameters par)

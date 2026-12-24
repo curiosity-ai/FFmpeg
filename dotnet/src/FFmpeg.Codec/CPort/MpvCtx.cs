@@ -71,14 +71,31 @@ internal sealed class MpvWorkPic
     public int Reference;
 }
 
-/// <summary>ERContext: records damaged areas.</summary>
-internal sealed class ErCtx
+/// <summary>ERContext: records and hides damaged areas.</summary>
+internal sealed class ErCtx(MpvCtx s)
 {
     public const int ErMbError = 14, ErMbEnd = 112;
-    public int ErrorOccurred;
-    public void AddSlice(int startX, int startY, int endX, int endY, int status)
+    private ErrorConcealer? _concealer;
+    private int _width, _height;
+    /// <summary>Of the decoder, for ec and err_detect. Without them there is no concealment.</summary>
+    public CodecOptions? Options;
+
+    public bool ErrorOccurred => _concealer is { Occurred: true };
+
+    /// <summary>ff_mpeg_er_frame_start.</summary>
+    public void FrameStart()
     {
-        if ((status & 14) != 0) ErrorOccurred = 1;
+        if (Options is null) return;
+        if (_concealer is null || _width != s.Width || _height != s.Height) (_concealer, _width, _height) = (new ErrorConcealer(s, Options), s.Width, s.Height);
+        _concealer.Start();
+    }
+
+    public void AddSlice(int startX, int startY, int endX, int endY, int status) => _concealer?.Add(startX, startY, endX, endY, status, s.CurPic.Ptr.FieldPicture != 0);
+
+    /// <summary>ff_er_frame_end.</summary>
+    public void FrameEnd()
+    {
+        if (s.CurPic.PtrOrNull is { FieldPicture: 0 }) _concealer?.End(s);
     }
 }
 
@@ -92,7 +109,7 @@ internal sealed class ScratchCtx
 internal sealed class MpvCtx
 {
     public readonly AvCtx Avctx;
-    public readonly ErCtx Er = new();
+    public readonly ErCtx Er;
     public readonly ScratchCtx Sc = new();
     public int Width, Height, CodecId;
     public bool ContextInitialized;
@@ -122,7 +139,7 @@ internal sealed class MpvCtx
     /// <summary>The pool of the decoder; not needed for parsing.</summary>
     public PicturePool? Pictures { get; init; }
 
-    public MpvCtx(AvCtx avctx, Action<Frame> setProps, PixelFormat format = PixelFormat.Yuv420p) => (Avctx, _setProps, _format) = (avctx, setProps, format);
+    public MpvCtx(AvCtx avctx, Action<Frame> setProps, PixelFormat format = PixelFormat.Yuv420p) => (Avctx, _setProps, _format, Er) = (avctx, setProps, format, new(this));
 
     /// <summary>ff_mpv_common_init for decoders.</summary>
     public void Init()
@@ -248,7 +265,7 @@ internal sealed class MpvCtx
             Replace(NextPic, CurPic.PtrOrNull);
         }
         AllocDummies();
-        Er.ErrorOccurred = 0;
+        Er.FrameStart();
     }
 
     /// <summary>ff_mpeg_flush.</summary>

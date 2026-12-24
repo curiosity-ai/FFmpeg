@@ -172,6 +172,16 @@ public struct DisplayOrientation
         if (_present) (_hflip, _vflip, _rotation) = (gb.Get1() != 0, gb.Get1() != 0, gb.Get(16));
     }
 
+    /// <summary>decode_display_orientation of vvc/sei.c.</summary>
+    internal void DecodeVvc(ref H264Bits gb)
+    {
+        _present = gb.Get1() == 0;
+        if (!_present) return;
+        gb.Get1();
+        int type = gb.Get(3);
+        (_hflip, _vflip, _rotation) = (type is 1 or 3 or 4 or 6, false, (type >> 1) switch { 0 => 0, 1 => 0x8000, 2 => 0x4000, _ => 0xC000 });
+    }
+
     /// <summary>The part of ff_h2645_sei_to_frame for this message.</summary>
     public readonly void Attach(Frame f)
     {

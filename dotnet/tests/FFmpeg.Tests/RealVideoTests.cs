@@ -70,6 +70,11 @@ public class RealVideoTests
     }
 
     [Theory]
+    [InlineData("real/rv30.rm", 30, 1, 2, 3, 4, 5, 6)]
+    [InlineData("real/spygames-2MB.rmvb", 40, 1, 2, 3)]
+    public void Concealed(string name, int version, params int[] seeds) => VideoFuzz.Concealed(Matroska(Reference.Fate(name), version), seeds);
+
+    [Theory]
     [InlineData("rv60/test512x512.rmhd")]
     [InlineData("rv60/test72x72.rmhd")]
     public void RealMediaHd(string name)

@@ -100,8 +100,8 @@ public sealed class Frame : IDisposable
             }
             int stride = MathUtil.Align(d.LineSize(p, width), FFConst.StrideAlign) + 2 * ex;
             int rows = d.PlaneHeight(p, height) + 2 * ey;
-            // Loop filters work on whole blocks at the bottom edge; avcodec_align_dimensions2 makes room for them.
-            if (pool is not null && !pal) rows = d.PlaneHeight(p, MathUtil.Align(height, 32)) + 2 * ey;
+            // Loop filters work on whole blocks at the bottom edge, and some read whole vectors below it; avcodec_align_dimensions2 makes room for them.
+            if (pool is not null && !pal) rows = d.PlaneHeight(p, MathUtil.Align(height, 32)) + 16 + 2 * ey;
             int size = checked(stride * rows + 64);
             _planes[p] = new() { Buffer = pool?.Rent(p, size) ?? RefBuffer.Rent(size), Offset = ey * stride + ex, Stride = stride };
         }

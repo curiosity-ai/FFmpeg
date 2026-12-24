@@ -273,65 +273,6 @@ public partial class Fmt_iff : FmtBase
         return 0;
     }
 
-    public sealed class ID3v2ExtraMeta : ICStruct<ID3v2ExtraMeta>
-    {
-        public PS8 tag;
-        public ID3v2ExtraMeta next;
-        public ID3v2ExtraMeta_data data = new();
-        public void CopyFrom(ID3v2ExtraMeta o) { tag = o.tag; next = o.next; data.CopyFrom(o.data); }
-        public void Clear() { tag = default; next = null; data.Clear(); }
-    }
-
-    public sealed class ID3v2ExtraMeta_data : ICStruct<ID3v2ExtraMeta_data>
-    {
-        public ID3v2ExtraMetaAPIC apic = new();
-        public ID3v2ExtraMetaCHAP chap = new();
-        public ID3v2ExtraMetaGEOB geob = new();
-        public ID3v2ExtraMetaPRIV priv = new();
-        public void CopyFrom(ID3v2ExtraMeta_data o) { apic.CopyFrom(o.apic); chap.CopyFrom(o.chap); geob.CopyFrom(o.geob); priv.CopyFrom(o.priv); }
-        public void Clear() { apic.Clear(); chap.Clear(); geob.Clear(); priv.Clear(); }
-    }
-
-    public sealed class ID3v2ExtraMetaAPIC : ICStruct<ID3v2ExtraMetaAPIC>
-    {
-        public AVBufferRef buf;
-        public PS8 type;
-        public PU8 description;
-        public int id;
-        public void CopyFrom(ID3v2ExtraMetaAPIC o) { buf = o.buf; type = o.type; description = o.description; id = o.id; }
-        public void Clear() { buf = null; type = default; description = default; id = 0; }
-    }
-
-    public sealed class ID3v2ExtraMetaCHAP : ICStruct<ID3v2ExtraMetaCHAP>
-    {
-        public PU8 element_id;
-        public uint start;
-        public uint end;
-        public AVDictionary meta;
-        public void CopyFrom(ID3v2ExtraMetaCHAP o) { element_id = o.element_id; start = o.start; end = o.end; meta = o.meta; }
-        public void Clear() { element_id = default; start = 0; end = 0; meta = null; }
-    }
-
-    public sealed class ID3v2ExtraMetaGEOB : ICStruct<ID3v2ExtraMetaGEOB>
-    {
-        public uint datasize;
-        public PU8 mime_type;
-        public PU8 file_name;
-        public PU8 description;
-        public PU8 data;
-        public void CopyFrom(ID3v2ExtraMetaGEOB o) { datasize = o.datasize; mime_type = o.mime_type; file_name = o.file_name; description = o.description; data = o.data; }
-        public void Clear() { datasize = 0; mime_type = default; file_name = default; description = default; data = default; }
-    }
-
-    public sealed class ID3v2ExtraMetaPRIV : ICStruct<ID3v2ExtraMetaPRIV>
-    {
-        public PU8 owner;
-        public PU8 data;
-        public uint datasize;
-        public void CopyFrom(ID3v2ExtraMetaPRIV o) { owner = o.owner; data = o.data; datasize = o.datasize; }
-        public void Clear() { owner = default; data = default; datasize = 0; }
-    }
-
     public int read_dst_frame(AVFormatContext s, AVPacket pkt)
     {
         IffDemuxContext iff = As<IffDemuxContext>(s.priv_data);

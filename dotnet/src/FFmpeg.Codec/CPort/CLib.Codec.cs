@@ -74,6 +74,7 @@ public abstract partial class CLib
             (f.pts, f.duration) = (p.pts, p.duration);
             if ((p.flags & 4) != 0) f.flags |= 4;
         }
+        f.Trim ??= c.@internal.Trim;
         FillProps(c, f);
     }
 

@@ -411,9 +411,14 @@ internal static partial class Vvc
             int t = tb.Coeffs[0] * DCT_A + add[0] >> shift[0];
             int dc = t * DCT_A + add[1] >> shift[1];
 
-            for (int i = 0; i < w * h; i++)
-                tb.Coeffs[i] = dc;
+            tb.Coeffs.Span(w * h).Fill(dc);
 
+            return;
+        }
+
+        if (VvcItxSimd.Supports(w, h, sps.Log2TransformRange))
+        {
+            VvcItxSimd.Run(tb.Coeffs.A!, tb.Coeffs.O, tb.Log2TbWidth, tb.Log2TbHeight, trh, trv, (int)nzw, (int)nzh, shift[1]);
             return;
         }
 
