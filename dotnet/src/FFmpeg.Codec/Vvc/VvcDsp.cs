@@ -98,6 +98,13 @@ internal abstract class VvcDsp
     internal abstract void AdaptiveColorTransform(HPtr<int> y, HPtr<int> u, HPtr<int> v, int width, int height);
     internal abstract void Itx1d(int type, int size, HPtr<int> coeffs, int stride, ulong nz);
     internal abstract void Put(int chroma, int idx, int my, int mx, HPtr<short> dst, HPtr<byte> src, int srcStride, int h, HPtr<sbyte> hf, HPtr<sbyte> vf, int w);
+    /// <summary>The same for the fraction of a motion vector, in 1/16 or 1/32 samples.</summary>
+    internal virtual void PutMv(HPtr<short> dst, HPtr<byte> src, int srcStride, int w, int h, int mx, int my, bool chroma, int hpelIfIdx)
+    {
+        sbyte[] f = chroma ? Vvc.VvcInterChromaFilters : Vvc.VvcInterLumaFilters;
+        int first = hpelIfIdx * 128, taps = chroma ? 4 : 8;
+        Put(chroma ? 1 : 0, 31 - System.Numerics.BitOperations.LeadingZeroCount((uint)w | 1) - 1, my != 0 ? 1 : 0, mx != 0 ? 1 : 0, dst, src, srcStride, h, f.H(first + mx * taps), f.H(first + my * taps), w);
+    }
     internal abstract void PutUni(int chroma, int idx, int my, int mx, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int h, HPtr<sbyte> hf, HPtr<sbyte> vf, int w);
     internal abstract void PutUniW(int chroma, int idx, int my, int mx, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int h, int denom, int wx, int ox, HPtr<sbyte> hf, HPtr<sbyte> vf, int w);
     internal abstract void PutScaled(int chroma, int idx, HPtr<short> dst, HPtr<byte> src, int srcStride, int srcHeight, int x, int y, int dx, int dy, int h, HPtr<sbyte> hf, HPtr<sbyte> vf, int w);

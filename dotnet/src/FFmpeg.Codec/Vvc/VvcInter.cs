@@ -329,52 +329,31 @@ internal static partial class Vvc
 
     internal static void McBi(VvcLocal lc, HPtr<byte> dst, int dstStride, VvcFrame ref0, VvcFrame ref1, ref MvField mvf, ref MvField origMv, int xOff, int yOff, int blockW, int blockH, int cIdx, int sbBdofFlag)
     {
-        VvcFrameCtx fc = lc.Fc;
-        PredictionUnit pu = lc.Cu.Pu;
-        int hs = fc.Ps.Sps.Hshift[cIdx];
-        int vs = fc.Ps.Sps.Vshift[cIdx];
-        int idx = 31 - BitOperations.LeadingZeroCount((uint)(uint)(blockW | 1)) - 1;
-        int mult = fc.Ps.Sps.BitDepth + 2 >> 3;
-        Span<VvcFrame> refs = [ref0, ref1];
-        Span<HPtr<short>> tmp = [lc.Pred.Tmp.H(sbBdofFlag * PROF_TEMP_OFFSET * mult), lc.Pred.Tmp1.H(sbBdofFlag * PROF_TEMP_OFFSET * mult)];
-        HPtr<byte> int0 = default;
-        int stride0 = 0;
-        bool isChroma = cIdx != 0;
-        int hpelIfIdx = isChroma ? 0 : pu.Mi.HpelIfIdx;
+        var fc = lc.Fc;
+        bool dmvr = lc.Cu.Pu.DmvrFlag != 0;
+        int offset = sbBdofFlag == 0 ? 0 : PROF_TEMP_OFFSET * (fc.Ps.Sps.BitDepth + 2 >> 3);
+        HPtr<short> tmp0 = lc.Pred.Tmp.H(offset), tmp1 = lc.Pred.Tmp1.H(offset);
+        McBiRef(lc, tmp0, 0, ref0, mvf.Mv[0], dmvr ? origMv.Mv[0] : mvf.Mv[0], xOff, yOff, blockW, blockH, cIdx, out var src0, out int stride0);
+        // BDOF needs the integer samples of both references
+        McBiRef(lc, tmp1, sbBdofFlag << 16, ref1, mvf.Mv[1], dmvr ? origMv.Mv[1] : mvf.Mv[1], xOff, yOff, blockW, blockH, cIdx, out var src1, out int stride1);
+        if (sbBdofFlag != 0) fc.Vvcdsp.Inter.ApplyBdof(dst, dstStride, tmp0, tmp1, blockW, blockH, src0, stride0, src1, stride1);
+        else ApplyAveraging(dst, dstStride, tmp0, tmp1, blockW, blockH, lc, ref mvf, cIdx, dmvr ? 1 : 0);
+    }
 
-        for (int i = 0; i <= L1; i++)
-        {
-            ref Mv mv = ref mvf.Mv[i];
-            int mx = (int)(ModUIntP2((uint)mv.X, (uint)(4 + hs)) << (isChroma ? 1 : 0) - hs);
-            int my = (int)(ModUIntP2((uint)mv.Y, (uint)(4 + vs)) << (isChroma ? 1 : 0) - vs);
-            int ox = xOff + (mv.X >> 4 + hs);
-            int oy = yOff + (mv.Y >> 4 + vs);
-            VvcFrame @ref = refs[i];
-            int srcStride = @ref.Frame.Linesize[cIdx];
-            HPtr<byte> src = @ref.Frame.Data[cIdx];
-            // BDOF needs the integer samples of both references
-            var edge = lc.Pred.EdgeEmuBuffer.H(i * sbBdofFlag << 16);
-            HPtr<sbyte> hf = (isChroma ? VvcInterChromaFilters.H(hpelIfIdx * 128 + mx * 4) : VvcInterLumaFilters.H(hpelIfIdx * 128 + mx * 8));
-            HPtr<sbyte> vf = (isChroma ? VvcInterChromaFilters.H(hpelIfIdx * 128 + my * 4) : VvcInterLumaFilters.H(hpelIfIdx * 128 + my * 8));
-            int wrapEnabled = fc.Ps.Pps.R.PpsRefWraparoundEnabledFlag;
-
-            if (pu.DmvrFlag != 0)
-            {
-                int xSb = xOff + (origMv.Mv[i].X >> 4 + hs);
-                int ySb = yOff + (origMv.Mv[i].Y >> 4 + vs);
-
-                EmulatedEdge(lc, edge, ref src, ref srcStride, @ref, xSb, ySb, ox, oy, blockW, blockH, wrapEnabled, isChroma ? 1 : 0, isChroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
-            }
-            else
-                EmulatedEdge(lc, edge, ref src, ref srcStride, @ref, ox, oy, ox, oy, blockW, blockH, wrapEnabled, isChroma ? 1 : 0, isChroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
-            fc.Vvcdsp.Inter.Put(isChroma ? 1 : 0, idx, my != 0 ? 1 : 0, mx != 0 ? 1 : 0, tmp[i], src, srcStride, blockH, hf, vf, blockW);
-            if (sbBdofFlag == 0) continue;
-            src += (mx >> 3) * (1 << fc.Ps.Sps.PixelShift) + (my >> 3) * srcStride;
-            if (i == 0) (int0, stride0) = (src, srcStride);
-            else fc.Vvcdsp.Inter.ApplyBdof(dst, dstStride, tmp[0], tmp[1], blockW, blockH, int0, stride0, src, srcStride);
-        }
-        if (sbBdofFlag == 0)
-            ApplyAveraging(dst, dstStride, tmp[0], tmp[1], blockW, blockH, lc, ref mvf, cIdx, pu.DmvrFlag);
+    /// <summary>Predicts from one of two references; src are the integer samples.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void McBiRef(VvcLocal lc, HPtr<short> tmp, int edge, VvcFrame @ref, Mv mv, Mv origMv, int x, int y, int w, int h, int cIdx, out HPtr<byte> src, out int stride)
+    {
+        var fc = lc.Fc;
+        var sps = fc.Ps.Sps;
+        int hs = sps.Hshift[cIdx], vs = sps.Vshift[cIdx], c = cIdx != 0 ? 1 : 0;
+        int mx = (mv.X & (16 << hs) - 1) << c - hs, my = (mv.Y & (16 << vs) - 1) << c - vs;
+        src = @ref.Frame.Data[cIdx];
+        stride = @ref.Frame.Linesize[cIdx];
+        EmulatedEdge(lc, lc.Pred.EdgeEmuBuffer.H(edge), ref src, ref stride, @ref, x + (origMv.X >> 4 + hs), y + (origMv.Y >> 4 + vs), x + (mv.X >> 4 + hs), y + (mv.Y >> 4 + vs), w, h,
+            fc.Ps.Pps.R.PpsRefWraparoundEnabledFlag, c, c != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, c != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
+        fc.Vvcdsp.Inter.PutMv(tmp, src, stride, w, h, mx, my, c != 0, c != 0 ? 0 : lc.Cu.Pu.Mi.HpelIfIdx);
+        src += (mx >> 3) * (1 << sps.PixelShift) + (my >> 3) * stride;
     }
 
     internal static HPtr<sbyte> InterFilterScaled(int scale, int isChroma, int isAffine)

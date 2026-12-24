@@ -197,7 +197,14 @@ internal sealed partial class VvcDsp<P>
         if (w <= 8)
         {
             // the loads are not larger than the stores that have just been done
-            for (int y = 0; y < h; y++, o += stride, ao += S, bo += S)
+            for (int y = 0; y + 1 < h; y += 2, o += 2 * stride, ao += 2 * S, bo += 2 * S)
+            {
+                ReadOnlySpan<short> p = new(a, ao, S + 8), q = new(b, bo, S + 8);
+                var sum = Avx2.AddSaturate(Avx2.AddSaturate(Vector256.Create(Vector128.Create(p), Vector128.Create(p[S..])), Vector256.Create(Vector128.Create(q), Vector128.Create(q[S..]))), round) >> shift;
+                StoreClipped8(dst, o, sum.GetLower(), w);
+                StoreClipped8(dst, o + stride, sum.GetUpper(), w);
+            }
+            if ((h & 1) != 0)
                 StoreClipped8(dst, o, Sse2.AddSaturate(Sse2.AddSaturate(Vector128.Create(new ReadOnlySpan<short>(a, ao, 8)), Vector128.Create(new ReadOnlySpan<short>(b, bo, 8))), round.GetLower()) >> shift, w);
             return;
         }

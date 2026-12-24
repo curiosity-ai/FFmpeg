@@ -389,8 +389,30 @@ internal sealed partial class VvcDsp<P>
                 for (int x = 0; x < w; x += 16) Store(dst, d + x, Load(src, off + x * P.Size) << (14 - P.Depth));
     }
 
+    private static readonly ulong[] s_lumaTaps = AllTaps(Vvc.VvcInterLumaFilters, false), s_chromaTaps = AllTaps(Vvc.VvcInterChromaFilters, true);
+
+    private static ulong[] AllTaps(sbyte[] f, bool chroma)
+    {
+        int taps = chroma ? 4 : 8;
+        var t = new ulong[f.Length / taps];
+        for (int i = 0; i < t.Length; i++) t[i] = Filter(f.H(i * taps), chroma);
+        return t;
+    }
+
+    internal override void PutMv(HPtr<short> dst, HPtr<byte> src, int srcStride, int w, int h, int mx, int my, bool chroma, int hpelIfIdx)
+    {
+        if (!Simd256)
+        {
+            base.PutMv(dst, src, srcStride, w, h, mx, my, chroma, hpelIfIdx);
+            return;
+        }
+        var t = chroma ? s_chromaTaps : s_lumaTaps;
+        int first = hpelIfIdx * 16;
+        InterpolateAvx2(dst.A!, dst.O, src.A!, src.O, srcStride, h, t[first + mx], t[first + my], w, chroma, mx, my);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void InterpolateAvx2(short[] dst, int d, byte[] src, int off, int stride, int h, HPtr<sbyte> hf, HPtr<sbyte> vf, int w, bool chroma, int mx, int my)
+    private void InterpolateAvx2(short[] dst, int d, byte[] src, int off, int stride, int h, ulong hf, ulong vf, int w, bool chroma, int mx, int my)
     {
         if ((mx | my) == 0)
         {
@@ -400,7 +422,7 @@ internal sealed partial class VvcDsp<P>
         int taps = chroma ? 4 : 8;
         if (my == 0)
         {
-            Horizontal(dst, d, src, off, stride, w, h, Filter(hf, chroma), !chroma);
+            Horizontal(dst, d, src, off, stride, w, h, hf, !chroma);
             return;
         }
         int before = chroma ? 1 : 3;
@@ -408,17 +430,17 @@ internal sealed partial class VvcDsp<P>
         if (mx == 0)
         {
             // an even number of rows, so nothing is read past the last one
-            if (Simd512 && w > 8) Vertical512<Pixels>(dst, d, src, _hv, off, stride, w, h, Filter(vf, chroma), !chroma, P.Depth - 8);
-            else if (w > 8) Vertical16<Pixels>(dst, d, src, _hv, off, stride, w, h, Filter(vf, chroma), !chroma, P.Depth - 8);
-            else if (w <= 4 && !chroma) VerticalOf4<Pixels>(dst, d, src, _hv, off, stride, h, Filter(vf, chroma), P.Depth - 8);
-            else VerticalNarrow<Pixels>(dst, d, src, _hv, off, stride, w, h, Filter(vf, chroma), !chroma, P.Depth - 8);
+            if (Simd512 && w > 8) Vertical512<Pixels>(dst, d, src, _hv, off, stride, w, h, vf, !chroma, P.Depth - 8);
+            else if (w > 8) Vertical16<Pixels>(dst, d, src, _hv, off, stride, w, h, vf, !chroma, P.Depth - 8);
+            else if (w <= 4 && !chroma) VerticalOf4<Pixels>(dst, d, src, _hv, off, stride, h, vf, P.Depth - 8);
+            else VerticalNarrow<Pixels>(dst, d, src, _hv, off, stride, w, h, vf, !chroma, P.Depth - 8);
             return;
         }
-        Horizontal(_hv, 0, src, off, stride, w, h + taps - 1, Filter(hf, chroma), !chroma);
-        if (Simd512 && w > 8) Vertical512<Shorts>(dst, d, src, _hv, 0, S, w, h, Filter(vf, chroma), !chroma, 6);
-        else if (w > 8) Vertical16<Shorts>(dst, d, src, _hv, 0, S, w, h, Filter(vf, chroma), !chroma, 6);
-            else if (w <= 4 && !chroma) VerticalOf4<Shorts>(dst, d, src, _hv, 0, S, h, Filter(vf, chroma), 6);
-        else VerticalNarrow<Shorts>(dst, d, src, _hv, 0, S, w, h, Filter(vf, chroma), !chroma, 6);
+        Horizontal(_hv, 0, src, off, stride, w, h + taps - 1, hf, !chroma);
+        if (Simd512 && w > 8) Vertical512<Shorts>(dst, d, src, _hv, 0, S, w, h, vf, !chroma, 6);
+        else if (w > 8) Vertical16<Shorts>(dst, d, src, _hv, 0, S, w, h, vf, !chroma, 6);
+        else if (w <= 4 && !chroma) VerticalOf4<Shorts>(dst, d, src, _hv, 0, S, h, vf, 6);
+        else VerticalNarrow<Shorts>(dst, d, src, _hv, 0, S, w, h, vf, !chroma, 6);
     }
 
     private static void Horizontal(short[] dst, int d, byte[] src, int off, int stride, int w, int h, ulong f, bool eight)
@@ -622,7 +644,7 @@ internal sealed partial class VvcDsp<P>
     private void ProfFetchAvx2(short[] tmp, int o, byte[] src, int off, int stride, HPtr<sbyte> hf, HPtr<sbyte> vf, int mx, int my)
     {
         short[] put = _put;
-        InterpolateAvx2(put, 0, src, off, stride, 4, hf, vf, 4, false, mx, my);
+        InterpolateAvx2(put, 0, src, off, stride, 4, Filter(hf, false), Filter(vf, false), 4, false, mx, my);
         off += ((mx >> 3) - 1) * P.Size + ((my >> 3) - 1) * stride;
         o -= 1 + S;
         Store(tmp, o, LoadHalf(src, off) << (14 - P.Depth));
