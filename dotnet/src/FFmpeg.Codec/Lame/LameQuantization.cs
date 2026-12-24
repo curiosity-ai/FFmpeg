@@ -16,10 +16,9 @@ internal static class LameQuantization
 
     /// <summary>x^(4/3).</summary>
     public static readonly float[] Pow43 = InitPow43();
-    /// <summary>
-    /// Smallest value that becomes n, of those whose nearest integer is n; the others become n - 1. The C code adds a number to each
-    /// value that depends on the nearest integer and rounds again, in double; the outcome is the same.
-    /// </summary>
+    /// <summary>What is added to a value before it is rounded a second time; the index is the nearest integer.</summary>
+    private static readonly float[] s_adjust = InitAdjust();
+    /// <summary>The same for the nearest integers 0 to 7 as thresholds: values below become n - 1, all others n.</summary>
     private static readonly float[] s_threshold = InitThreshold();
     private static readonly float[] s_step = InitStep(), s_step34 = InitStep34();
 
@@ -49,25 +48,23 @@ internal static class LameQuantization
         return t;
     }
 
-    private static float[] InitThreshold()
+    private static float[] InitAdjust()
     {
         var t = new float[TableSize];
+        for (int i = 1; i < t.Length; i++) t[i] = (float)(i - 0.5 - Math.Pow(0.5 * (Pow43[i - 1] + Pow43[i]), 0.75));
+        return t;
+    }
+
+    private static float[] InitThreshold()
+    {
+        var t = new float[Lanes];
         for (int n = 1; n < t.Length; n++)
         {
-            float adjust = (float)(n - 0.5 - Math.Pow(0.5 * (Pow43[n - 1] + Pow43[n]), 0.75));
-            float x = (float)(n - 0.5 - adjust);
-            while (Round(x, n, adjust) >= n) x = MathF.BitDecrement(x);
-            while (Round(x, n, adjust) < n) x = MathF.BitIncrement(x);
+            float x = n - 0.5f;
+            while (Round(x) < n) x = MathF.BitIncrement(x);
             t[n] = x;
         }
         return t;
-
-        static int Round(float x, int n, float adjust)
-        {
-            double d = (double)x + Magic;
-            int nearest = BitConverter.SingleToInt32Bits((float)d) - MagicBits;
-            return nearest != n ? nearest : BitConverter.SingleToInt32Bits((float)(d + adjust)) - MagicBits;
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -77,7 +74,7 @@ internal static class LameQuantization
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<float> Lookup(ReadOnlySpan<float> table, Vector256<float> low, Vector256<int> index)
     {
-        if (Vector256.LessThanAll(index, Vector256.Create(8))) return Vector256.ShuffleNative(low, index);
+        if (Vector256.LessThanAll(index, Vector256.Create(Lanes))) return Vector256.ShuffleNative(low, index);
         return LookupLarge(table, index);
     }
 
@@ -92,26 +89,32 @@ internal static class LameQuantization
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Round(Vector256<float> x, ReadOnlySpan<float> threshold, Vector256<float> low)
+    private static Vector256<int> Round(Vector256<float> x, ReadOnlySpan<float> adjust, Vector256<float> threshold)
     {
         var n = (x + Vector256.Create(Magic)).AsInt32() - Vector256.Create(MagicBits);
-        return n + Vector256.LessThan(x, Lookup(threshold, low, n)).AsInt32();
+        if (Vector256.LessThanAll(n, Vector256.Create(Lanes))) return n + Vector256.LessThan(x, Vector256.ShuffleNative(threshold, n)).AsInt32();
+        // as in C, in double: with large numbers the table has positive and negative values, so there is no single threshold
+        var (lo, hi) = Vector256.Widen(x);
+        var (adjustLo, adjustHi) = Vector256.Widen(LookupLarge(adjust, n));
+        var magic = Vector256.Create((double)Magic);
+        return Vector256.Narrow(lo + magic + adjustLo, hi + magic + adjustHi).AsInt32() - Vector256.Create(MagicBits);
     }
 
     private static int Round(float x)
     {
-        int n = BitConverter.SingleToInt32Bits(x + Magic) - MagicBits;
-        return x < s_threshold[n] ? n - 1 : n;
+        double d = (double)x + Magic;
+        d += s_adjust[BitConverter.SingleToInt32Bits((float)d) - MagicBits];
+        return BitConverter.SingleToInt32Bits((float)d) - MagicBits;
     }
 
     public static void Quantize(ReadOnlySpan<float> xrpow, Span<int> q, float inverseStep)
     {
-        ReadOnlySpan<float> threshold = s_threshold;
-        Vector256<float> low = Load(threshold, 0), step = Vector256.Create(inverseStep);
+        ReadOnlySpan<float> adjust = s_adjust;
+        Vector256<float> threshold = Load(s_threshold, 0), step = Vector256.Create(inverseStep);
         q = q[..xrpow.Length];
         while (xrpow.Length >= Lanes && q.Length >= Lanes)
         {
-            Round(step * Vector256.Create(xrpow), threshold, low).CopyTo(q);
+            Round(step * Vector256.Create(xrpow), adjust, threshold).CopyTo(q);
             xrpow = xrpow[Lanes..];
             q = q[Lanes..];
         }
@@ -171,13 +174,13 @@ internal static class LameQuantization
     /// </summary>
     public static float Noise(ReadOnlySpan<float> xr, ReadOnlySpan<float> xr34, int gain, float limit)
     {
-        ReadOnlySpan<float> pow43 = Pow43, threshold = s_threshold;
+        ReadOnlySpan<float> pow43 = Pow43, adjust = s_adjust;
         float inverseStep = s_step34[gain], step = Step(gain), noise = 0;
-        Vector256<float> lowPow = Load(pow43, 0), lowThreshold = Load(threshold, 0), s = Vector256.Create(step), s34 = Vector256.Create(inverseStep);
+        Vector256<float> lowPow = Load(pow43, 0), threshold = Load(s_threshold, 0), s = Vector256.Create(step), s34 = Vector256.Create(inverseStep);
         xr34 = xr34[..xr.Length];
         while (xr.Length >= Lanes && xr34.Length >= Lanes)
         {
-            var q = Round(s34 * Vector256.Create(xr34), threshold, lowThreshold);
+            var q = Round(s34 * Vector256.Create(xr34), adjust, threshold);
             var d = Vector256.Abs(Vector256.Create(xr)) - s * Lookup(pow43, lowPow, q);
             var (lo, hi) = Vector256.Widen(d);
             lo *= lo;
