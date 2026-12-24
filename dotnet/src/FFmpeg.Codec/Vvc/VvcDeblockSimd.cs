@@ -16,6 +16,11 @@ internal sealed class LmcsCurve
     /// <summary>For each piece: the first sample after it, the start of its input and of its output, the slope. Twice 16 values.</summary>
     public readonly short[] Next = new short[32], In = new short[32], Out = new short[32], Scale = new short[32];
     public bool Valid;
+    /// <summary>For every block of 64 samples: the piece of its first sample and the first samples of up to two pieces that start in it.</summary>
+    public readonly short[] First64 = new short[16], Start1 = new short[16], Start2 = new short[16];
+    public bool Valid64;
+    /// <summary>Every block of 64 samples is one piece.</summary>
+    public bool Even;
 
     public void Set(ReadOnlySpan<ushort> lut, ReadOnlySpan<uint> starts, ReadOnlySpan<uint> input, ReadOnlySpan<uint> output, ReadOnlySpan<ushort> scale)
     {
@@ -38,6 +43,27 @@ internal sealed class LmcsCurve
             if (x >= Next[i]) i++;
             int d = (short)((x - In[i]) << 4), v = (short)((d * Scale[i] + 0x4000) >> 15) + Out[i];
             Valid = Math.Clamp(v, 0, 1023) == lut[x];
+        }
+        for (int b = 0, i = 0; b < 16; b++)
+        {
+            while (i < 15 && 64 * b >= Next[i]) i++;
+            First64[b] = (short)i;
+            Start1[b] = Next[i];
+            Start2[b] = i < 15 ? Next[i + 1] : short.MaxValue;
+        }
+        Even = true;
+        for (int b = 0; b < 16; b++) Even &= First64[b] == b && In[b] == 64 * b && Start1[b] >= 64 * (b + 1);
+        Valid64 = true;
+        for (int x = 0; x < 1024 && Valid64; x++)
+        {
+            int b = x >> 6, i = First64[b] + (x >= Start1[b] ? 1 : 0) + (x >= Start2[b] ? 1 : 0);
+            if (i > 15)
+            {
+                Valid64 = false;
+                break;
+            }
+            int d = (short)((x - In[i]) << 4), v = (short)((d * Scale[i] + 0x4000) >> 15) + Out[i];
+            Valid64 = Math.Clamp(v, 0, 1023) == lut[x];
         }
     }
 }
@@ -62,6 +88,57 @@ internal sealed partial class VvcDsp<P>
                 r = Vector512.Min(Vector512.Max(r, Vector512<short>.Zero), max);
                 if (width - x < 32) r = Vector512.ConditionalSelect(Vector512.LessThan(index, Vector512.Create((short)(width - x))), r, v);
                 r.AsByte().CopyTo(span);
+            }
+    }
+
+    /// <summary>A table of 16 values for byte shuffles: the low bytes and the high bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (Vector256<byte> Low, Vector256<byte> High) ByteTables(short[] t)
+    {
+        var v = Vector256.Create(new ReadOnlySpan<short>(t, 0, 16)).AsUInt16();
+        Vector128<byte> l = Vector128.Narrow(v.GetLower() & Vector128.Create((ushort)255), v.GetUpper() & Vector128.Create((ushort)255));
+        Vector128<byte> h = Vector128.Narrow(v.GetLower() >>> 8, v.GetUpper() >>> 8);
+        return (Vector256.Create(l, l), Vector256.Create(h, h));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> LookUp((Vector256<byte> Low, Vector256<byte> High) t, Vector256<byte> low, Vector256<byte> high) =>
+        (Avx2.Shuffle(t.Low, low) | Avx2.Shuffle(t.High, high)).AsInt16();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LmcsAvx2(byte[] a, int o, int stride, int width, int height, LmcsCurve c)
+    {
+        // these make the other byte of every sample zero
+        Vector256<short> noHigh = Vector256.Create(unchecked((short)0x8000)), noLow = Vector256.Create((short)0x80);
+        if (c.Even)
+        {
+            var (outEven, scaleEven) = (ByteTables(c.Out), ByteTables(c.Scale));
+            var rest = Vector256.Create((short)63);
+            for (int y = 0; y < height; y++, o += stride)
+                for (int x = 0; x < width; x += 16)
+                {
+                    var v = Vector256.Create(LoadHalf(a, o + 2 * x), width - x > 8 ? LoadHalf(a, o + 2 * x + 16) : default);
+                    var b = v >>> 6;
+                    Vector256<byte> l = (b | noHigh).AsByte(), h = (b << 8 | noLow).AsByte();
+                    StoreClipped(a, o + 2 * x, Avx2.MultiplyHighRoundScale((v & rest) << 4, LookUp(scaleEven, l, h)) + LookUp(outEven, l, h), width - x);
+                }
+            return;
+        }
+        var first = ByteTables(c.First64).Low;
+        var (start1, start2) = (ByteTables(c.Start1), ByteTables(c.Start2));
+        var (from, to, scale) = (ByteTables(c.In), ByteTables(c.Out), ByteTables(c.Scale));
+        for (int y = 0; y < height; y++, o += stride)
+            for (int x = 0; x < width; x += 16)
+            {
+                // in halves: predictions of blocks of 8 samples have often just been written there, which a larger load would have to wait for
+                var v = Vector256.Create(LoadHalf(a, o + 2 * x), width - x > 8 ? LoadHalf(a, o + 2 * x + 16) : default);
+                var b = v >>> 6;
+                Vector256<byte> l = (b | noHigh).AsByte(), h = (b << 8 | noLow).AsByte();
+                var i = Avx2.Shuffle(first, l).AsInt16() + Vector256<short>.One + Vector256<short>.One
+                    + Vector256.GreaterThan(LookUp(start1, l, h), v) + Vector256.GreaterThan(LookUp(start2, l, h), v);
+                l = (i | noHigh).AsByte();
+                h = (i << 8 | noLow).AsByte();
+                StoreClipped(a, o + 2 * x, Avx2.MultiplyHighRoundScale((v - LookUp(from, l, h)) << 4, LookUp(scale, l, h)) + LookUp(to, l, h), width - x);
             }
     }
 
