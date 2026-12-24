@@ -1,5 +1,8 @@
 // Port of the weighted prediction functions of libavcodec/h264dsp_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
@@ -74,7 +77,7 @@ internal static class H264Weight
         }
         if (P.Size == 1)
         {
-            if (Fits(wd, ws, offset)) BiWeight16(dst, d, ds, src, s, ss, w, h, denom + 1, wd, ws, offset);
+            if (wd == (sbyte)wd && ws == (sbyte)ws && Fits(wd, ws, offset)) BiWeight16(dst.AsSpan(d), ds, src.AsSpan(s), ss, w, h, denom + 1, wd, ws, offset);
             else BiWeight8(dst, d, ds, src, s, ss, w, h, denom + 1, wd, ws, offset);
             return;
         }
@@ -90,29 +93,41 @@ internal static class H264Weight
         }
     }
 
-    private static void BiWeight16(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, int shift, int wd, int ws, int offset)
+    /// <summary>The weighted sum of the samples of two rows; the weights fit into signed bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Sum(Vector128<byte> pairs, Vector128<short> weights)
     {
+        if (Ssse3.IsSupported) return Ssse3.MultiplyAddAdjacent(pairs, weights.AsSByte());
+        var v = pairs.AsUInt16();
+        return (v & Vector128.Create((ushort)255)).AsInt16() * ((weights << 8) >> 8) + (v >>> 8).AsInt16() * (weights >> 8);
+    }
+
+    private static void BiWeight16(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, int shift, int wd, int ws, int offset)
+    {
+        Vector128<short> f = Vector128.Create((short)((wd & 255) | ws << 8)), off = Vector128.Create((short)offset);
         if (w == 16)
         {
-            Vector256<short> fd = Vector256.Create((short)wd), fs = Vector256.Create((short)ws), off = Vector256.Create((short)offset);
-            for (; h > 0; h--, d += ds, s += ss)
-                Simd.Store16(dst, d, Simd.PackUs((Simd.Widen16(Simd.Load16(dst, d)) * fd + Simd.Widen16(Simd.Load16(src, s)) * fs + off) >> shift));
-            return;
-        }
-        Vector128<short> fd8 = Vector128.Create((short)wd), fs8 = Vector128.Create((short)ws), off8 = Vector128.Create((short)offset);
-        if (w == 8)
-        {
-            for (; h > 0; h--, d += ds, s += ss)
+            while (true)
             {
-                var v = (Simd.Widen8(Simd.Load8(dst, d)) * fd8 + Simd.Widen8(Simd.Load8(src, s)) * fs8 + off8) >> shift;
-                Simd.Store8(dst, d, Simd.PackUs(v, v));
+                Vector128<byte> a = Vector128.Create((ReadOnlySpan<byte>)d), b = Vector128.Create(s);
+                Simd.PackUs((Sum(Simd.ZipLow(a, b), f) + off) >> shift, (Sum(Simd.ZipHigh(a, b), f) + off) >> shift).CopyTo(d);
+                if (--h == 0) return;
+                d = d.Slice(ds);
+                s = s.Slice(ss);
             }
-            return;
         }
-        for (; h > 0; h--, d += ds, s += ss)
+        while (true)
         {
-            var v = (Simd.Widen8(Simd.Load4(dst, d)) * fd8 + Simd.Widen8(Simd.Load4(src, s)) * fs8 + off8) >> shift;
-            Simd.Store4(dst, d, Simd.PackUs(v, v));
+            Vector128<byte> a, b;
+            if (w == 8) (a, b) = (Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(d)).AsByte(), Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte());
+            else (a, b) = (Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d)).AsByte(), Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(s)).AsByte());
+            var v = (Sum(Simd.ZipLow(a, b), f) + off) >> shift;
+            var r = Simd.PackUs(v, v);
+            if (w == 8) BinaryPrimitives.WriteUInt64LittleEndian(d, r.AsUInt64().ToScalar());
+            else BinaryPrimitives.WriteUInt32LittleEndian(d, r.AsUInt32().ToScalar());
+            if (--h == 0) return;
+            d = d.Slice(ds);
+            s = s.Slice(ss);
         }
     }
 

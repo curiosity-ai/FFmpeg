@@ -553,7 +553,7 @@ internal sealed partial class H264Slice
         if (WaitForReferences) AwaitReference(pic, fy + h, ph);
         // the filters need three more samples around the block
         int ew = (mx & 7) != 0 ? 3 : 0, eh = (my & 7) != 0 ? 3 : 0;
-        bool emu = fx < ew || fy < eh || fx + 16 > pw - ew || fy + 16 > ph - eh;
+        bool emu = fx < ew || fy < eh || fx + w > pw - ew || fy + h > ph - eh;
         int dy = d.YOff + x * s + y * d.YStride;
         if (!emu) H264Qpel.Luma<P, S>(d.Y, dy, d.YStride, refY, pic.Off0 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
         else McEmuLuma<P, S>(refY, pic.Off0, stride, d.Y, dy, d.YStride, w, h, mx, my, pw, ph);
@@ -577,7 +577,7 @@ internal sealed partial class H264Slice
         if (idc != 2 && MbField)
         {
             my += 2 * ((MbY & 1) - (pic.Reference - 1));
-            emu |= (my >> 3) < 0 || (my >> 3) + 8 >= ph >> 1;
+            emu |= (my >> 3) < 0 || (my >> 3) + (h >> 1) >= ph >> 1;
         }
         int cx = mx >> 3, cy = my >> (2 + sy), dc = (x >> 1) * s + (y >> sy) * dcs;
         w >>= 1;
@@ -601,10 +601,9 @@ internal sealed partial class H264Slice
     private void McEmuChroma<P, S>(McTarget d, int dc, ref readonly H264Ref pic, int cx, int cy, int w, int h, int mx, int my, int pw, int ph)
         where P : struct, IPixel where S : struct, H264Qpel.IStore
     {
-        int bh = _chromaIdc == 2 ? 17 : 9;
-        EmulatedEdge.Copy(_emu, 0, EmuStride, pic.Buf1!, pic.Off1, pic.UvStride, 9, bh, cx, cy, pw, ph, P.Size);
+        EmulatedEdge.Copy(_emu, 0, EmuStride, pic.Buf1!, pic.Off1, pic.UvStride, w + 1, h + 1, cx, cy, pw, ph, P.Size);
         H264Qpel.Chroma<P, S>(d.Cb, d.CbOff + dc, d.CStride, _emu, 0, EmuStride, w, h, mx, my);
-        EmulatedEdge.Copy(_emu, 0, EmuStride, pic.Buf2!, pic.Off2, pic.UvStride, 9, bh, cx, cy, pw, ph, P.Size);
+        EmulatedEdge.Copy(_emu, 0, EmuStride, pic.Buf2!, pic.Off2, pic.UvStride, w + 1, h + 1, cx, cy, pw, ph, P.Size);
         H264Qpel.Chroma<P, S>(d.Cr, d.CrOff + dc, d.CStride, _emu, 0, EmuStride, w, h, mx, my);
     }
 
@@ -612,7 +611,7 @@ internal sealed partial class H264Slice
     private void McEmuLuma<P, S>(byte[] src, int origin, int stride, byte[] dst, int d, int ds, int w, int h, int mx, int my, int pw, int ph)
         where P : struct, IPixel where S : struct, H264Qpel.IStore
     {
-        EmulatedEdge.Copy(_emu, 0, EmuStride, src, origin, stride, 21, 21, (mx >> 2) - 2, (my >> 2) - 2, pw, ph, P.Size);
+        EmulatedEdge.Copy(_emu, 0, EmuStride, src, origin, stride, w + 5, h + 5, (mx >> 2) - 2, (my >> 2) - 2, pw, ph, P.Size);
         H264Qpel.Luma<P, S>(dst, d, ds, _emu, 2 * EmuStride + 2 * P.Size, EmuStride, w, h, mx & 3, my & 3);
     }
 }

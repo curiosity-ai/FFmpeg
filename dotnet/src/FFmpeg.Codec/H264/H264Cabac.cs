@@ -710,7 +710,7 @@ internal sealed partial class H264Slice
 
     private bool ReadSubMbCabac<C>(ref int mbType, ref bool dct8Allowed) where C : struct, IMbConfig
     {
-        Span<int> counts = stackalloc int[4];
+        var counts = new InlineArray4<int>();
         bool isB = SliceTypeNos == TypeB;
         int all = 0;
         for (int i = 0; i < 4; i++)

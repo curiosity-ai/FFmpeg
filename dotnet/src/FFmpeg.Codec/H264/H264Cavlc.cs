@@ -122,6 +122,7 @@ internal sealed partial class H264Slice
     private const int LumaDcIndex = 48, ChromaDcIndex = 49;
     private int _pcmPos;
     private byte[] _pcmBuf = [];
+    private readonly int[] _levels = new int[16];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint Show32(byte[] buf, int pos) =>
@@ -179,7 +180,7 @@ internal sealed partial class H264Slice
         }
         if ((uint)total > (uint)maxCoeff) return false;
 
-        Span<int> level = stackalloc int[16];
+        Span<int> level = _levels;
         int t1 = token & 3;
         uint w = Show32(buf, pos);
         pos += t1;
@@ -634,7 +635,8 @@ internal sealed partial class H264Slice
 
     private bool ReadSubMbCavlc<C>(ref int mbType, ref bool dct8Allowed) where C : struct, IMbConfig
     {
-        Span<int> counts = stackalloc int[4], refs = stackalloc int[8];
+        var counts = new InlineArray4<int>();
+        var refs = new InlineArray8<int>();
         bool isB = SliceTypeNos == TypeB;
         int all = 0;
         for (int i = 0; i < 4; i++)

@@ -333,7 +333,7 @@ internal static class H264Idct
     /// <summary>ff_h264_luma_dc_dequant_idct: writes the DC of 16 blocks of 16 coefficients.</summary>
     public static void LumaDc(Span<int> output, ReadOnlySpan<int> input, int qmul, bool wide)
     {
-        Span<int> t = stackalloc int[16];
+        var t = new InlineArray16<int>();
         input = input[..16];
         output = output[..256];
         for (int i = 0; i < 16; i += 4)
@@ -357,7 +357,7 @@ internal static class H264Idct
 
     public static void ChromaDc422(Span<int> b, int qmul, bool wide)
     {
-        Span<int> t = stackalloc int[8];
+        var t = new InlineArray8<int>();
         for (int i = 0; i < 4; i++)
         {
             t[2 * i] = b[32 * i] + b[32 * i + 16];

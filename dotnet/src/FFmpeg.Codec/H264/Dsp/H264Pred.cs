@@ -262,6 +262,12 @@ internal static class H264Pred
         private int _e;
     }
 
+    [InlineArray(24)]
+    private struct Diagonals
+    {
+        private int _e;
+    }
+
     private static void LoadLeft<P>(ref Edge e, byte[] b, int o, int stride, bool topLeft) where P : struct, IPixel
     {
         int p = o - P.Size;
@@ -334,7 +340,8 @@ internal static class H264Pred
         if (((1 << mode) & (1 << Hor | 1 << Dc | 1 << DownRight | 1 << VertRight | 1 << HorDown | 1 << HorUp | 1 << LeftDc)) != 0)
             LoadLeft<P>(ref e, b, o, stride, topLeft);
         int v = 0;
-        Span<int> d = stackalloc int[24];
+        var diagonals = new Diagonals();
+        Span<int> d = diagonals;
         switch (mode)
         {
             case Dc128:
