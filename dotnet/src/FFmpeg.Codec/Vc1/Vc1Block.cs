@@ -465,6 +465,7 @@ internal static partial class Vc1Dec
     /// </summary>
     internal static int Vc1DecodeIBlock(VC1Context v, HPtr<short> block, int n, int coded, int codingset)
     {
+        var bl = block.Span(64);
         BitCtx gb = v.Gb;
         MpvCtx s = v.S;
         int dcPredDir = 0;    // Direction of the DC prediction used
@@ -493,7 +494,7 @@ internal static partial class Vc1Dec
         dcVal[0] = (short)dcdiff;
 
         // Store the quantized DC coeff, used for prediction
-        block[0] = (short)(dcdiff * s.YDcScale);
+        bl[0] = (short)(dcdiff * s.YDcScale);
 
         acVal = s.AcVal + s.BlockIndex[n] * 16;
         acVal2 = acVal;
@@ -529,7 +530,7 @@ internal static partial class Vc1Dec
                 i += skip;
                 if (i > 63)
                     break;
-                block[zzTable[i]] = (short)value;
+                bl[zzTable[i]] = (short)value;
             }
 
             // apply AC prediction if needed
@@ -544,17 +545,15 @@ internal static partial class Vc1Dec
                     acVal += 8;
                 }
                 for (k = 1; k < 8; k++)
-                    block[(k << sh)] += (short)acVal[k];
+                    bl[(k << sh)] += (short)acVal[k];
             }
             // save AC coeffs for further prediction
-            for (k = 1; k < 8; k++)
-            {
-                acVal2[k] = block[(k << v.LeftBlkSh)];
-                acVal2[k + 8] = block[(k << v.TopBlkSh)];
-            }
+            var saved = acVal2.Span(16);
+            int left = v.LeftBlkSh, top = v.TopBlkSh;
+            for (k = 1; k < 8; k++) (saved[k], saved[k + 8]) = (bl[k << left], bl[k << top]);
 
             // scale AC coeffs
-            ScaleAc(block.Span(64), scale, v.Pquantizer == 0 ? v.Pq : 0);
+            ScaleAc(bl, scale, v.Pquantizer == 0 ? v.Pq : 0);
         }
         else
         {
@@ -577,9 +576,9 @@ internal static partial class Vc1Dec
                 acVal2.CopyFrom(acVal, 8);
                 for (k = 1; k < 8; k++)
                 {
-                    block[(k << sh)] = (short)(acVal[k] * scale);
-                    if (v.Pquantizer == 0 && block[(k << sh)] != 0)
-                        block[(k << sh)] += (short)(block[(k << sh)] < 0 ? -v.Pq : v.Pq);
+                    bl[(k << sh)] = (short)(acVal[k] * scale);
+                    if (v.Pquantizer == 0 && bl[(k << sh)] != 0)
+                        bl[(k << sh)] += (short)(bl[(k << sh)] < 0 ? -v.Pq : v.Pq);
                 }
             }
         }
@@ -594,6 +593,7 @@ internal static partial class Vc1Dec
     /// </summary>
     internal static int Vc1DecodeIBlockAdv(VC1Context v, HPtr<short> block, int n, int coded, int codingset, int mquant)
     {
+        var bl = block.Span(64);
         BitCtx gb = v.Gb;
         MpvCtx s = v.S;
         int dcPredDir = 0;    // Direction of the DC prediction used
@@ -628,7 +628,7 @@ internal static partial class Vc1Dec
         dcVal[0] = (short)dcdiff;
 
         // Store the quantized DC coeff, used for prediction
-        block[0] = (short)(dcdiff * s.YDcScale);
+        bl[0] = (short)(dcdiff * s.YDcScale);
 
         // check if AC is needed at all
         if (aAvail == 0 && cAvail == 0)
@@ -696,7 +696,7 @@ internal static partial class Vc1Dec
                 i += skip;
                 if (i > 63)
                     break;
-                block[zzTable[i]] = (short)value;
+                bl[zzTable[i]] = (short)value;
             }
 
             // apply AC prediction if needed
@@ -719,23 +719,21 @@ internal static partial class Vc1Dec
                 if (q2 != 0 && q1 != q2)
                 {
                     for (k = 1; k < 8; k++)
-                        block[(k << sh)] += (short)((int)((uint)acVal[k] * (uint)q2 * (uint)Vc1Dqscale[q1 - 1] + 131072u) >> 18);
+                        bl[(k << sh)] += (short)((int)((uint)acVal[k] * (uint)q2 * (uint)Vc1Dqscale[q1 - 1] + 131072u) >> 18);
                 }
                 else
                 {
                     for (k = 1; k < 8; k++)
-                        block[(k << sh)] += (short)acVal[k];
+                        bl[(k << sh)] += (short)acVal[k];
                 }
             }
             // save AC coeffs for further prediction
-            for (k = 1; k < 8; k++)
-            {
-                acVal2[k] = block[(k << v.LeftBlkSh)];
-                acVal2[k + 8] = block[(k << v.TopBlkSh)];
-            }
+            var saved = acVal2.Span(16);
+            int left = v.LeftBlkSh, top = v.TopBlkSh;
+            for (k = 1; k < 8; k++) (saved[k], saved[k + 8]) = (bl[k << left], bl[k << top]);
 
             // scale AC coeffs
-            ScaleAc(block.Span(64), scale, v.Pquantizer == 0 ? quant : 0);
+            ScaleAc(bl, scale, v.Pquantizer == 0 ? quant : 0);
         }
         else
         {
@@ -768,9 +766,9 @@ internal static partial class Vc1Dec
                 }
                 for (k = 1; k < 8; k++)
                 {
-                    block[(k << sh)] = (short)(acVal2[k] * scale);
-                    if (v.Pquantizer == 0 && block[(k << sh)] != 0)
-                        block[(k << sh)] += (short)(block[(k << sh)] < 0 ? -quant : quant);
+                    bl[(k << sh)] = (short)(acVal2[k] * scale);
+                    if (v.Pquantizer == 0 && bl[(k << sh)] != 0)
+                        bl[(k << sh)] += (short)(bl[(k << sh)] < 0 ? -quant : quant);
                 }
             }
         }
@@ -798,7 +796,8 @@ internal static partial class Vc1Dec
         int q1 = 0, q2 = 0;
         int quant = Abs(mquant);
 
-        Lib.ClearBlock(block);
+        var bl = block.Span(64);
+        bl.Clear();
 
         // XXX: Guard against dumb values of mquant
         quant = (int)ClipUIntP2(quant, 5);
@@ -827,7 +826,7 @@ internal static partial class Vc1Dec
         dcVal[0] = (short)dcdiff;
 
         // Store the quantized DC coeff, used for prediction
-        block[0] = (short)(dcdiff * s.YDcScale);
+        bl[0] = (short)(dcdiff * s.YDcScale);
 
         // AC Decoding
         // check if AC is needed at all and adjust direction if needed
@@ -873,18 +872,18 @@ internal static partial class Vc1Dec
                 if (i > 63)
                     break;
                 if (v.Fcm == PROGRESSIVE)
-                    block[v.Zz8x8[i]] = (short)value;
+                    bl[v.Zz8x8[i]] = (short)value;
                 else
                 {
                     if (usePred != 0 && v.Fcm == ILACE_FRAME)
                     {
                         if (dcPredDir == 0)    // top
-                            block[v.Zz8x8[128 + i]] = (short)value;
+                            bl[v.Zz8x8[128 + i]] = (short)value;
                         else
-                            block[v.Zz8x8[192 + i]] = (short)value;
+                            bl[v.Zz8x8[192 + i]] = (short)value;
                     }
                     else
-                        block[v.Zzi8x8[i]] = (short)value;
+                        bl[v.Zzi8x8[i]] = (short)value;
                 }
             }
 
@@ -902,12 +901,12 @@ internal static partial class Vc1Dec
                     if (dcPredDir != 0)    // left
                     {
                         for (k = 1; k < 8; k++)
-                            block[(k << v.LeftBlkSh)] += (short)((int)((uint)(acVal[k] * q2) * (uint)Vc1Dqscale[q1 - 1] + 131072u) >> 18);
+                            bl[(k << v.LeftBlkSh)] += (short)((int)((uint)(acVal[k] * q2) * (uint)Vc1Dqscale[q1 - 1] + 131072u) >> 18);
                     }
                     else
                     {
                         for (k = 1; k < 8; k++)
-                            block[(k << v.TopBlkSh)] += (short)((int)((uint)(acVal[k + 8] * q2) * (uint)Vc1Dqscale[q1 - 1] + 131072u) >> 18);
+                            bl[(k << v.TopBlkSh)] += (short)((int)((uint)(acVal[k + 8] * q2) * (uint)Vc1Dqscale[q1 - 1] + 131072u) >> 18);
                     }
                 }
                 else
@@ -915,24 +914,22 @@ internal static partial class Vc1Dec
                     if (dcPredDir != 0)    // left
                     {
                         for (k = 1; k < 8; k++)
-                            block[(k << v.LeftBlkSh)] += (short)acVal[k];
+                            bl[(k << v.LeftBlkSh)] += (short)acVal[k];
                     }
                     else
                     {
                         for (k = 1; k < 8; k++)
-                            block[(k << v.TopBlkSh)] += (short)acVal[k + 8];
+                            bl[(k << v.TopBlkSh)] += (short)acVal[k + 8];
                     }
                 }
             }
             // save AC coeffs for further prediction
-            for (k = 1; k < 8; k++)
-            {
-                acVal2[k] = block[(k << v.LeftBlkSh)];
-                acVal2[k + 8] = block[(k << v.TopBlkSh)];
-            }
+            var saved = acVal2.Span(16);
+            int left = v.LeftBlkSh, top = v.TopBlkSh;
+            for (k = 1; k < 8; k++) (saved[k], saved[k + 8]) = (bl[k << left], bl[k << top]);
 
             // scale AC coeffs
-            ScaleAc(block.Span(64), scale, v.Pquantizer == 0 ? quant : 0);
+            ScaleAc(bl, scale, v.Pquantizer == 0 ? quant : 0);
         }
         else
         {
@@ -981,18 +978,18 @@ internal static partial class Vc1Dec
                 {
                     for (k = 1; k < 8; k++)
                     {
-                        block[(k << v.LeftBlkSh)] = (short)(acVal2[k] * scale);
-                        if (v.Pquantizer == 0 && block[(k << v.LeftBlkSh)] != 0)
-                            block[(k << v.LeftBlkSh)] += (short)(block[(k << v.LeftBlkSh)] < 0 ? -quant : quant);
+                        bl[(k << v.LeftBlkSh)] = (short)(acVal2[k] * scale);
+                        if (v.Pquantizer == 0 && bl[(k << v.LeftBlkSh)] != 0)
+                            bl[(k << v.LeftBlkSh)] += (short)(bl[(k << v.LeftBlkSh)] < 0 ? -quant : quant);
                     }
                 }
                 else
                 {
                     for (k = 1; k < 8; k++)
                     {
-                        block[(k << v.TopBlkSh)] = (short)(acVal2[k + 8] * scale);
-                        if (v.Pquantizer == 0 && block[(k << v.TopBlkSh)] != 0)
-                            block[(k << v.TopBlkSh)] += (short)(block[(k << v.TopBlkSh)] < 0 ? -quant : quant);
+                        bl[(k << v.TopBlkSh)] = (short)(acVal2[k + 8] * scale);
+                        if (v.Pquantizer == 0 && bl[(k << v.TopBlkSh)] != 0)
+                            bl[(k << v.TopBlkSh)] += (short)(bl[(k << v.TopBlkSh)] < 0 ? -quant : quant);
                     }
                 }
             }
@@ -1011,9 +1008,10 @@ internal static partial class Vc1Dec
         int scale = 0, off = 0, idx = 0, last = 0, skip = 0, value = 0;
         int ttblk = ttmb & 7;
         int pat = 0;
-        int quant = Abs(mquant);
+        int quant = Abs(mquant), step = v.Pquantizer == 0 ? quant : 0;
 
-        Lib.ClearBlock(block);
+        var bl = block.Span(64);
+        bl.Clear();
 
         if (ttmb == -1)
             ttblk = Vc1TtblkToTt[v.TtIndex * 8 + GetVlc2(gb, Vc1TtblkVlc[v.TtIndex], 5, 1)];
@@ -1062,9 +1060,8 @@ internal static partial class Vc1Dec
                         idx = v.Zz8x8[i++];
                     else
                         idx = v.Zzi8x8[i++];
-                    block[idx] = (short)(value * scale);
-                    if (v.Pquantizer == 0)
-                        block[idx] += (short)(block[idx] < 0 ? -quant : quant);
+                    value = (short)(value * scale);
+                    bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
                 }
                 if (skipBlock == 0)
                 {
@@ -1096,9 +1093,8 @@ internal static partial class Vc1Dec
                             idx = Vc1SimpleProgressive4x4Zz[i++];
                         else
                             idx = Vc1AdvInterlaced4x4Zz[i++];
-                        block[idx + off] = (short)(value * scale);
-                        if (v.Pquantizer == 0)
-                            block[idx + off] += (short)(block[idx + off] < 0 ? -quant : quant);
+                        value = (short)(value * scale);
+                        bl[idx + off] = (short)(value + (value >> 31 ^ step) - (value >> 31));
                     }
                     if ((subblkpat & 1 << 3 - j) == 0 && skipBlock == 0)
                     {
@@ -1128,9 +1124,8 @@ internal static partial class Vc1Dec
                             idx = v.Zz8x4[i++] + off;
                         else
                             idx = Vc1AdvInterlaced8x4Zz[i++] + off;
-                        block[idx] = (short)(value * scale);
-                        if (v.Pquantizer == 0)
-                            block[idx] += (short)(block[idx] < 0 ? -quant : quant);
+                        value = (short)(value * scale);
+                        bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
                     }
                     if ((subblkpat & 1 << 1 - j) == 0 && skipBlock == 0)
                     {
@@ -1160,9 +1155,8 @@ internal static partial class Vc1Dec
                             idx = v.Zz4x8[i++] + off;
                         else
                             idx = Vc1AdvInterlaced4x8Zz[i++] + off;
-                        block[idx] = (short)(value * scale);
-                        if (v.Pquantizer == 0)
-                            block[idx] += (short)(block[idx] < 0 ? -quant : quant);
+                        value = (short)(value * scale);
+                        bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
                     }
                     if ((subblkpat & 1 << 1 - j) == 0 && skipBlock == 0)
                     {
