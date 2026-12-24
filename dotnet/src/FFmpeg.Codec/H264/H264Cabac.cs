@@ -643,7 +643,7 @@ internal sealed partial class H264Slice
         _cbpTab[MbXy] = 0xf7ef;
         _chromaModeTab[MbXy] = 0;
         _qscaleTab[MbXy] = 0;
-        _nnzTab.AsSpan(MbXy * 48, 48).Fill(16);
+        Simd.Fill(_nnzTab.AsSpan(MbXy * 48, 48), 16);
         _mbType[MbXy] = mbType;
         LastQscaleDiff = 0;
         return true;

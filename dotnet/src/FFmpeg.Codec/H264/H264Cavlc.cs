@@ -3,6 +3,8 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
+using FFmpeg.Codec.Dsp;
+
 namespace FFmpeg.Codec.H264;
 
 /// <summary>Lazily built CAVLC tables; entries are (value &lt;&lt; 8) | length as in <see cref="Vlc"/>.</summary>
@@ -551,7 +553,7 @@ internal sealed partial class H264Slice
         _pcmPos = gb.Pos;
         gb.Pos += bits;
         _qscaleTab[MbXy] = 0;
-        _nnzTab.AsSpan(MbXy * 48, 48).Fill(16);
+        Simd.Fill(_nnzTab.AsSpan(MbXy * 48, 48), 16);
         _mbType[MbXy] = mbType;
         return true;
     }
