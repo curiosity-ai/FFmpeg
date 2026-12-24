@@ -294,9 +294,10 @@ internal sealed class Rv34Dsp
         }
         else
         {
-            Vector128<byte> r0 = Simd.Load8(s, o - 4), r1 = Simd.Load8(s, o - 4 + stride), r2 = Simd.Load8(s, o - 4 + 2 * stride), r3 = Simd.Load8(s, o - 4 + 3 * stride);
-            Vector128<byte> x = Simd.ZipLow(r0, r2), y = Simd.ZipLow(r1, r3);
-            (c, d) = (Simd.ZipLow(x, y), Simd.ZipHigh(x, y));
+            // four bytes at a time: that is how the filter across the other edges has just written them, larger loads would have to wait
+            var order = Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+            c = Vector128.Shuffle(Vector128.Create(R(s, o - 4), R(s, o - 4 + stride), R(s, o - 4 + 2 * stride), R(s, o - 4 + 3 * stride)).AsByte(), order);
+            d = Vector128.Shuffle(Vector128.Create(R(s, o), R(s, o + stride), R(s, o + 2 * stride), R(s, o + 3 * stride)).AsByte(), order);
         }
         // two lines of four samples per vector, from the outside in
         Vector128<short> p32 = Simd.Widen8(c), q01 = Simd.Widen8(d);
