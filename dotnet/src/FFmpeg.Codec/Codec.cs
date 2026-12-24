@@ -8,11 +8,25 @@ namespace FFmpeg.Codec;
 public sealed class CodecOptions : Dictionary<string, string>
 {
     public int GetInt(string name, int def) =>
-        !TryGetValue(name, out var s) ? def : int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v : throw Unparsable(name, s);
+        !TryGetValue(name, out var s) ? def : int.TryParse(s, CultureInfo.InvariantCulture, out int v) ? v
+        : Evaluate(name, s, def) is var d && Math.Abs(d) <= uint.MaxValue ? (int)(long)Math.Round(d) : throw OutOfRange(name, s);
     public long GetLong(string name, long def) =>
-        !TryGetValue(name, out var s) ? def : long.TryParse(s, CultureInfo.InvariantCulture, out long v) ? v : throw Unparsable(name, s);
+        !TryGetValue(name, out var s) ? def : long.TryParse(s, CultureInfo.InvariantCulture, out long v) ? v
+        : Evaluate(name, s, def) is var d && Math.Abs(d) < 9.3e18 ? (long)Math.Round(d) : throw OutOfRange(name, s);
     public double GetDouble(string name, double def) =>
-        !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : throw Unparsable(name, s);
+        !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : Evaluate(name, s, def);
+    /// <summary>Like C, options take expressions and SI postfixes: 4M, 64*1024.</summary>
+    private static double Evaluate(string name, string s, double def)
+    {
+        try
+        {
+            // max and min hide the functions; their values, the range of the option, are not known here
+            var e = Expr.Parse(s, ["default", "none", "all", "max", "min"]);
+            if (!e.UsesConstant(3) && !e.UsesConstant(4)) return e.Eval([def, 0, -1, 0, 0]);
+        }
+        catch (FFmpegException) { }
+        throw Unparsable(name, s);
+    }
     /// <summary>A flags option: names or numbers with + and - between them; a leading sign changes the default.</summary>
     public int GetFlags(string name, int def, params ReadOnlySpan<(string Name, int Value)> names)
     {
@@ -36,6 +50,7 @@ public sealed class CodecOptions : Dictionary<string, string>
     /// <summary>-ec, the FF_EC_* flags.</summary>
     public int ErrorConcealment => GetFlags("ec", 3, ("guess_mvs", 1), ("deblock", 2), ("favor_inter", 256));
 
+    private static FFmpegException OutOfRange(string name, string s) => FFmpegException.OutOfRange($"Value {s} for parameter '{name}' out of range");
     private static FFmpegException Unparsable(string name, string s) => FFmpegException.InvalidArgument($"Unable to parse \"{name}\" option value \"{s}\"");
     /// <summary>-threads: 1 = single threaded (default, and what benchmarks use); "auto" or 0 = one more than there are processors.</summary>
     public int Threads

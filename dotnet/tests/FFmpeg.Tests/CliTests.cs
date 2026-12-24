@@ -42,6 +42,21 @@ public class CliTests
         finally { File.Delete(output); }
     });
 
+    /// <summary>Codec and container options take expressions, constants and SI postfixes.</summary>
+    [Fact]
+    public void OptionExpressions() => Run("""
+        ts|-i YUV -c:v mpeg2video -threads 1 -g 3*4 -b:v 1M -bitexact -f mpegts -muxrate 4M
+        ts|-i YUV -c:v mpeg2video -threads 1 -bitexact -f mpegts -muxrate 4000k -pes_payload_size 2Ki
+        ts|-i YUV -c:v mpeg2video -threads 1 -bitexact -f mpegts -muxrate default -mpegts_start_pid 0x200
+        crc|-i YUV -c:v mpeg4 -threads 1 -bf 1+1 -qmin max(2,3) -bitexact -f framecrc
+        crc|-i YUV -c:v mpeg4 -threads 1 -bf 1+1 -qmin 1+2 -g default -bitexact -f framecrc
+        crc|-i YUV -c:v mpeg4 -threads 1 -qmin default -bf max-14 -bitexact -f framecrc
+        crc|-i YUV -c:v mpeg4 -threads 1 -qmin 2.5 -qmax 2e1 -bitexact -f framecrc
+        ts|-i YUV -c:v mpeg2video -bitexact -f mpegts -muxrate 4Q
+        ts|-i YUV -c:v mpeg2video -bitexact -f mpegts -muxrate 9G
+        ts|-i YUV -c:v mpeg2video -bitexact -f mpegts -muxrate foo
+        """);
+
     /// <summary>A pixel format that the encoder does not support is replaced by the nearest one.</summary>
     [Fact]
     public void PixelFormatIsReplaced() => Run("""

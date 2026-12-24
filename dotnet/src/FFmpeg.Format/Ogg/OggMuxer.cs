@@ -179,7 +179,7 @@ public sealed class OggMuxer(bool nonStrict) : Muxer
     public override void WriteHeader()
     {
         _serialOffset = Options.GetInt("serial_offset", -1);
-        _prefDuration = Options.TryGetValue("page_duration", out var d) ? long.Parse(d) : 1000000;
+        _prefDuration = Options.GetLong("page_duration", 1000000);
         _startPreroll = Options.TryGetValue("start_preroll", out var r) ? ParseDuration(r) : -1;
         Init();
         WriteLinkHeader();

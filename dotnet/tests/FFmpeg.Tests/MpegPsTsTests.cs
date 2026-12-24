@@ -43,6 +43,41 @@ public class MpegPsTsTests
     [InlineData("mpegts/id3.ts")]
     public void Fate(string path) => AssertSame(Reference.Fate(path), Copy);
 
+    /// <summary>Parsers of AC-4 (sync frames, checksums, durations) and DRA, on whole and damaged streams.</summary>
+    [Theory]
+    [InlineData("ac4/sync-frames.ts", 6)]
+    [InlineData("ac4/audio_id_ims_25fps.ts", 4)]
+    [InlineData("ac4/crc-bad-first-frame.ts", 6)]
+    [InlineData("ac4/crc-bad-first-frame-one-pes.ts", 6)]
+    [InlineData("dra/shanghai-522-dra.ts", 4)]
+    public void AudioParsers(string path, int damaged)
+    {
+        string input = Reference.Fate(path), file = Path.GetTempFileName();
+        ProbeCompare.Same("-show_packets", "-show_streams", "-show_data_hash", "crc32", input);
+        try
+        {
+            for (int seed = 1; seed <= damaged; seed++)
+            {
+                byte[] data = File.ReadAllBytes(input);
+                var random = new Random(seed);
+                int whole = Math.Min(188 * 8, data.Length / 2); // the tables at the start
+                for (int i = 0; i < 4 * seed; i++) data[random.Next(whole, data.Length)] = (byte)random.Next(256);
+                File.WriteAllBytes(file, data);
+                ProbeCompare.Same("-f", "mpegts", "-show_packets", "-show_streams", "-show_data_hash", "crc32", file);
+            }
+        }
+        finally { File.Delete(file); }
+    }
+
+    /// <summary>DRA has a descriptor that is known only after the first frame.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData(" -strict strict")]
+    [InlineData(" -muxrate 4M")]
+    [InlineData(" -pes_payload_size 100000")]
+    [InlineData(" -map -0:v")]
+    public void MuxDra(string options) => AssertSame(Reference.Fate("dra/shanghai-522-dra.ts"), "-map 0 -c copy" + options + " -f mpegts");
+
     /// <summary>Containers whose codecs need other parsers: compares the PES payloads.</summary>
     [Theory]
     [InlineData("mpegts/h264small.ts", "-map 0")]

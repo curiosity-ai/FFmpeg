@@ -9,7 +9,7 @@ namespace FFmpeg.Format.Mpeg;
 
 /// <summary>
 /// MPEG-2 transport stream muxer ("mpegts"), including m2ts and constant rate output. Not ported:
-/// DRA audio, LCEVC stream groups, several programs. H.264/HEVC/VVC input must be in Annex B format.
+/// LCEVC stream groups, several programs. H.264/HEVC/VVC input must be in Annex B format.
 /// </summary>
 internal sealed partial class MpegTsMuxer : Muxer
 {
@@ -20,6 +20,8 @@ internal sealed partial class MpegTsMuxer : Muxer
 
     [Flags]
     private enum TsFlags { None = 0, ResendHeaders = 1, Latm = 2, PatPmtAtFrames = 4, SystemB = 8, Discontinuity = 16, Nit = 32, OmitRai = 64 }
+    /// <summary>PES_packet_length includes three fixed bytes and up to ten PTS/DTS bytes.</summary>
+    private const int MaxDraPayload = 0xFFFF - 3 - 10;
 
     /// <summary>MpegTSSection.</summary>
     private sealed class Section(int pid, bool discontinuity)
@@ -42,6 +44,8 @@ internal sealed partial class MpegTsMuxer : Muxer
         public AdtsHeader? Adts;
         public Aac.LatmPacker? Latm;
         public byte[]? Ac3Descriptor;
+        /// <summary>DRA audio descriptor from the current core header, or -1 until known.</summary>
+        public int DraConfig = -1;
         public readonly List<StreamGroup> Groups = []; // of type LCEVC
     }
 
@@ -49,7 +53,8 @@ internal sealed partial class MpegTsMuxer : Muxer
     private Section _pat = null!, _sdt = null!, _nit = null!, _pmt = null!;
     private byte[] _serviceName = [], _serviceProvider = [], _scratch = [];
     private int _tsId, _networkId, _serviceId, _serviceType, _tablesVersion, _muxRate, _pcrPid = -1, _pcrPeriodMs, _servicePcrPid = NullPid;
-    private bool _m2ts, _copyTs, _omitVideoLength, _firstDtsChecked;
+    private int _pmtVersion;
+    private bool _pmtDirty, _m2ts, _copyTs, _omitVideoLength, _firstDtsChecked;
     private TsFlags _flags;
     private long _patPeriod, _sdtPeriod, _nitPeriod, _lastPat = NoPts, _lastSdt = NoPts, _lastNit = NoPts;
     private long _firstPcr, _nextPcr, _totalSize, _delay, _pcrStreamPeriod, _pcrStreamLast;
@@ -100,6 +105,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         _serviceType = ParseServiceType(Options.GetValueOrDefault("mpegts_service_type", "1"));
         int pmtPid = _m2ts ? 0x100 : Range("mpegts_pmt_start_pid", 0x1000, FirstPid, LastPid), startPid = Range("mpegts_start_pid", 0x100, FirstPid, LastPid);
         _tablesVersion = Range("tables_version", 0, 0, 31);
+        _pmtVersion = _tablesVersion;
         _muxRate = Range("muxrate", 1, 0, int.MaxValue);
         _pcrPid = Range("mpegts_pcr_pid", -1, -1, LastPid);
         _pcrPeriodMs = Range("pcr_period", -1, -1, int.MaxValue);
@@ -125,9 +131,9 @@ internal sealed partial class MpegTsMuxer : Muxer
             var st = Streams[i];
             var par = st.Par;
             var ts = _streams[i] = new(st) { Discontinuity = discontinuity };
-            if (ts.Codec == CodecId.Dra) throw FFmpegException.NotSupported("DRA in MPEG-TS is not supported");
+            if (ts.Codec == CodecId.Dra && _m2ts) throw FFmpegException.InvalidArgument("DRA is unsupported in Blu-ray mode");
             st.SetTimeBase(1, 90000, 33);
-            if (ts.Type == MediaType.Audio) ts.Payload = new byte[payload];
+            if (ts.Type == MediaType.Audio) ts.Payload = new byte[ts.Codec == CodecId.Dra ? Math.Min(payload, MaxDraPayload) : payload];
             if (st.Id >= 16) ts.Pid = st.Id;
             else if (!_m2ts) ts.Pid = startPid + i;
             else
@@ -546,6 +552,7 @@ internal sealed partial class MpegTsMuxer : Muxer
                 break;
             case CodecId.Opus: buf = PrepareOpus(ts, pkt, out samples); break;
             case CodecId.Ac3 when ts.Ac3Descriptor is null: ts.Ac3Descriptor = ParseAc3(buf); break;
+            case CodecId.Dra: UpdateDra(ts, buf); break;
             case CodecId.Pcm_bluray when _m2ts:
                 WritePes(ts, buf, pts, dts, key, streamId);
                 return;
@@ -556,6 +563,9 @@ internal sealed partial class MpegTsMuxer : Muxer
             || ts.QueuedSamples + samples >= 5760)) FlushAudio(ts, streamId);
         if (ts.Type != MediaType.Audio || buf.Length > ts.Payload.Length)
         {
+            // only the PES that starts the frame carries its timestamp; dts stays for the PCR of the others
+            for (; ts.Codec == CodecId.Dra && buf.Length > MaxDraPayload; buf = buf[MaxDraPayload..], pts = NoPts, key = false)
+                WritePes(ts, buf[..MaxDraPayload], pts, dts, key, streamId);
             WritePes(ts, buf, pts, dts, key, streamId);
             ts.QueuedSamples = 0;
             return;
@@ -564,6 +574,24 @@ internal sealed partial class MpegTsMuxer : Muxer
         buf.CopyTo(ts.Payload.AsSpan(ts.PayloadSize));
         ts.PayloadSize += buf.Length;
         ts.QueuedSamples += samples;
+    }
+
+    /// <summary>The check of the core header and update_dra_config.</summary>
+    private void UpdateDra(TsStream ts, ReadOnlySpan<byte> buf)
+    {
+        if (!Codec.Speech.DraParser.ReadHeader(buf, out var h) || h.CoreSize > buf.Length) throw FFmpegException.InvalidData($"Missing DRA core header on stream {ts.St.Index}");
+        bool strict = FormatUtil.Strictness(Options) >= 1;
+        if (h.Normal > 63 && !strict)
+            throw FFmpegException.InvalidArgument($"DRA normal channel count {h.Normal} exceeds the broadcast PMT field; use -strict strict to signal the count per GB/T 22726-2008");
+        // broadcast PMTs carry the count directly; GB/T 22726-2008 C.4 specifies the count minus one
+        int config = h.RateIndex << 12 | h.Normal - (strict ? 1 : 0) << 6 | h.Lfe << 4;
+        if (ts.DraConfig == config) return;
+        // write all audio described by the old PMT before publishing the change
+        FlushAudio(ts, -1);
+        ts.DraConfig = config;
+        if (_lastPat == NoPts) return;
+        _pmtDirty = true;
+        _flags |= TsFlags.ResendHeaders;
     }
 
     private Span<byte> Scratch(int size)

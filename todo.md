@@ -9,8 +9,7 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run: 1658 identical, 7 with known gaps only, 1 different:
-- [ ] AC-4 parser (4 samples) and DRA to MPEG-TS (1 sample)
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run: 1663 identical, 2 with known gaps only, 1 different:
 - RISE.BIK and networkBackbone: C varies between its own runs in the damaged part
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
 
@@ -147,7 +146,8 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
   - Bitstream filters: 58 of 58. IAMF, -stream_group, HEIF/AVIF grids, LCEVC merging, cbcs/AV1/VP9 encryption, HLS SAMPLE-AES, HDR10+/Dolby Vision side
     data, MPEG-4 studio profile done
   - Stream copy: at most 1.09x over the container pairs measured. [ ] vvc_metadata allocates 23 KB per packet when every picture repeats the SPS
-  - [ ] An mpeg2video D-10-like command that C refuses ("stuffing too large") encodes in the port
+  - Deliberate difference: with -threads 1, C's mpeg2video can fail with "stuffing too large" at high constant bit rates because its output buffer is
+    small then; with more threads (the default) it works. The port always works, with the same bytes
   - Smooth Streaming with -b:a 0 equals C -cpuflags 0
 - [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
   - All image formats and small video encoders too. Checked with generated streams (SyntheticTests) where no sample exists

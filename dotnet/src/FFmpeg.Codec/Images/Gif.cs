@@ -20,7 +20,7 @@ internal sealed class GifDecoder : Decoder
     public GifDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
         Par.PixelFormat = PixelFormat.Bgra;
-        _transColor = o.TryGetValue("trans_color", out var s) ? (uint)long.Parse(s) : 0x00ffffff;
+        _transColor = (uint)o.GetLong("trans_color", 0x00ffffff);
     }
 
     protected override void Dispose(bool disposing)

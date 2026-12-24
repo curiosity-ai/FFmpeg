@@ -287,7 +287,7 @@ internal sealed partial class MovDemuxer : Demuxer
         _seekIndividually = Option("seek_streams_individually", true);
         _interleavedRead = Option("interleaved_read", true);
         if (Options.TryGetValue("use_mfra_for", out var mf)) _useMfraFor = mf switch { "auto" => -1, "dts" => MfraDts, "pts" => MfraPts, _ => int.Parse(mf, CultureInfo.InvariantCulture) };
-        if (Options.TryGetValue("max_stts_delta", out var ms)) _maxSttsDelta = uint.Parse(ms, CultureInfo.InvariantCulture);
+        _maxSttsDelta = (uint)Options.GetLong("max_stts_delta", _maxSttsDelta);
         _movieMatrix[0] = _movieMatrix[4] = 1 << 16; // replaced by the mvhd matrix, which precedes the tracks
         _movieMatrix[8] = 1 << 30;
 

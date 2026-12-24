@@ -397,6 +397,7 @@ namespace FFmpeg.Codec
         static partial void ParseMiscAudio()
         {
             ParserRegistry.Add(CodecId.Dra, static () => new DraParser());
+            ParserRegistry.Add(CodecId.Ac4, static () => new Ac4Parser());
             ParserRegistry.Add(CodecId.Dvaudio, static () => new DvAudioParser());
             ParserRegistry.Add(CodecId.Ftr, static () => new FtrParser());
             ParserRegistry.Add(CodecId.Xma2, static () => new XmaParser());

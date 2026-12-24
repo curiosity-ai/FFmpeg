@@ -6,7 +6,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.Speech;
 
 /// <summary>Splits a DRA or DRA+ stream into frames.</summary>
-internal sealed class DraParser : Parser
+public sealed class DraParser : Parser
 {
     private const int TimeBase = 28224000, HeaderSize = 6, MaxAux = 256 + 65535, Window = 1 << 20, MaxCore = 8191 * 4;
     private const int ChanUnknown = 0x300, Lfe = 3, Lfe2 = 35;
@@ -15,7 +15,7 @@ internal sealed class DraParser : Parser
     /// <summary>Default speaker sets from Table 29: mono, stereo, 2.1, quad, 5.0(back), hexagonal, 7.0, octagonal.</summary>
     private static ReadOnlySpan<ulong> Layouts => [0x4, 0x3, 0x103, 0x33, 0x37, 0x137, 0x637, 0x737];
 
-    private struct Header { public int CoreSize, Samples, RateIndex, Normal, Lfe; public bool Extended, AuxLayout; }
+    public struct Header { public int CoreSize, Samples, RateIndex, Normal, Lfe; public bool Extended, AuxLayout; }
     private struct Plus { public int End, Needed, SbrPos, SbrSize, ChanMode; public bool Last; }
     private enum Sync { None, Core, Plus }
 
@@ -39,7 +39,7 @@ internal sealed class DraParser : Parser
         _stamps.Clear();
     }
 
-    private static bool ReadHeader(ReadOnlySpan<byte> b, out Header h)
+    public static bool ReadHeader(ReadOnlySpan<byte> b, out Header h)
     {
         h = default;
         if (b.Length < HeaderSize || BinaryPrimitives.ReadUInt16BigEndian(b) != 0x7fff) return false;

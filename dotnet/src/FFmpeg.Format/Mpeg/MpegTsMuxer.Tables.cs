@@ -63,7 +63,7 @@ internal sealed partial class MpegTsMuxer
     }
 
     /// <summary>mpegts_write_section1 and mpegts_write_section.</summary>
-    private void WriteSection(Section s, int tid, int id, ReadOnlySpan<byte> body)
+    private void WriteSection(Section s, int tid, int id, ReadOnlySpan<byte> body, int version)
     {
         int total = 8 + body.Length + 4;
         if (total > 1024) return;
@@ -71,7 +71,7 @@ internal sealed partial class MpegTsMuxer
         section[0] = (byte)tid;
         BinaryPrimitives.WriteUInt16BigEndian(section[1..], (ushort)((tid is 0x42 or 0x40 ? 0xF000 : 0xB000) | body.Length + 9));
         BinaryPrimitives.WriteUInt16BigEndian(section[3..], (ushort)id);
-        section[5] = (byte)(0xC1 | _tablesVersion << 1);
+        section[5] = (byte)(0xC1 | version << 1);
         section[6] = section[7] = 0;
         body.CopyTo(section[8..]);
         BinaryPrimitives.WriteUInt32LittleEndian(section[^4..], Crc.Crc32Ieee.Update(uint.MaxValue, section[..^4]));
@@ -112,7 +112,7 @@ internal sealed partial class MpegTsMuxer
         }
         w.U16(_serviceId);
         w.U16(0xE000 | _pmt.Pid);
-        WriteSection(_pat, 0x00, _tsId, w.Written);
+        WriteSection(_pat, 0x00, _tsId, w.Written, _tablesVersion);
     }
 
     private void WriteSdt()
@@ -132,7 +132,7 @@ internal sealed partial class MpegTsMuxer
         w.Bytes(_serviceName);
         w.PatchLength8(len);
         w.PatchLength12(list, 4 << 13);
-        WriteSection(_sdt, 0x42, _tsId, w.Written);
+        WriteSection(_sdt, 0x42, _tsId, w.Written, _tablesVersion);
     }
 
     private void WriteNit()
@@ -153,7 +153,7 @@ internal sealed partial class MpegTsMuxer
         w.Byte(_serviceType);
         w.PatchLength12(desc, 0xF000);
         w.PatchLength12(loop, 0xF000);
-        WriteSection(_nit, 0x40, _networkId, w.Written);
+        WriteSection(_nit, 0x40, _networkId, w.Written, _tablesVersion);
     }
 
     /// <summary>get_dvb_stream_type and get_m2ts_stream_type.</summary>
@@ -194,6 +194,7 @@ internal sealed partial class MpegTsMuxer
         w.PatchLength12(2, 0xF000);
         foreach (var ts in _streams)
         {
+            if (ts.Codec == CodecId.Dra && ts.DraConfig < 0) continue; // announced once the first frame gives the descriptor
             if (w.Length > SectionLength - 32)
             {
                 Log.Error($"The PMT section cannot fit stream {ts.St.Index} and all following streams.");
@@ -226,11 +227,19 @@ internal sealed partial class MpegTsMuxer
             w.PatchLength12(desc, 0xF000);
             if (!ok) Log.Error("The PMT section cannot fit all descriptors.");
         }
-        WriteSection(_pmt, 0x02, _serviceId, w.Written);
+        if (_pmtDirty) (_pmtVersion, _pmtDirty) = (_pmtVersion + 1 & 31, false);
+        WriteSection(_pmt, 0x02, _serviceId, w.Written, _pmtVersion);
     }
 
     private bool AudioDescriptors(ref SectionWriter w, TsStream ts, byte[]? language)
     {
+        if (ts.Codec == CodecId.Dra)
+        {
+            w.Registration("DRA1"u8);
+            w.Byte(0xA0);
+            w.Byte(2);
+            w.U16(ts.DraConfig);
+        }
         if (ts.Codec == CodecId.Ac3) w.Registration("AC-3"u8);
         if (ts.Codec == CodecId.Eac3) w.Registration("EAC3"u8);
         if ((_flags & TsFlags.SystemB) != 0)

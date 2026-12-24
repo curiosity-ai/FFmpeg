@@ -15,13 +15,14 @@ internal sealed class OptionReader(CodecOptions options)
 
     public bool Has(string name) => Str(name) != null;
 
-    private static double Eval(string name, string s, ReadOnlySpan<(string Name, int Value)> consts)
+    private static double Eval(string name, string s, ReadOnlySpan<(string Name, int Value)> consts, double def, double min, double max)
     {
         foreach (var (n, v) in consts)
             if (n == s) return v;
-        var names = new string[consts.Length];
-        var values = new double[consts.Length];
-        for (int i = 0; i < names.Length; i++) (names[i], values[i]) = consts[i];
+        // the constants of set_string_number; max and min hide the functions
+        string[] names = [.. new string[consts.Length], "default", "max", "min", "none", "all"];
+        double[] values = [.. new double[consts.Length], def, max, min, 0, -1];
+        for (int i = 0; i < consts.Length; i++) (names[i], values[i]) = consts[i];
         try { return Expr.Evaluate(s, names, values); }
         catch (Exception e) when (e is FormatException or FFmpegException) { throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\" of {name}"); }
     }
@@ -29,7 +30,7 @@ internal sealed class OptionReader(CodecOptions options)
     public double Dbl(string name, double def, double min = double.MinValue, double max = double.MaxValue, (string, int)[]? consts = null)
     {
         if (Str(name) is not { } s) return def;
-        double v = Eval(name, s, consts);
+        double v = Eval(name, s, consts, def, min, max);
         if (double.IsNaN(v) || v < min || v > max) throw FFmpegException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
         return v;
     }
@@ -63,7 +64,7 @@ internal sealed class OptionReader(CodecOptions options)
             while (i < s.Length && s[i] is not ('+' or '-')) i++;
             string t = s[start..i];
             if (t.Length == 0) throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\"");
-            int d = t switch { "default" => def, "all" => ~0, "none" => 0, _ => (int)(long)Eval(name, t, consts) };
+            int d = t switch { "default" => def, "all" => ~0, "none" => 0, _ => (int)(long)Eval(name, t, consts, def, int.MinValue, uint.MaxValue) };
             v = op switch { '+' => v | d, '-' => v & ~d, _ => d };
         }
         return v;

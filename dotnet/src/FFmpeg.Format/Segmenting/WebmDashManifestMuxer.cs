@@ -66,7 +66,7 @@ internal sealed class WebmDashManifestMuxer : Muxer
             $"  profiles=\"{(_live ? "urn:mpeg:dash:profile:isoff-live:2011\"\n" : "urn:mpeg:dash:profile:webm-on-demand:2012\">\n")}");
         if (_live)
         {
-            string depth = FormatUtil.G(Options.TryGetValue("time_shift_buffer_depth", out var d) ? double.Parse(d, CultureInfo.InvariantCulture) : 60);
+            string depth = FormatUtil.G(Options.GetDouble("time_shift_buffer_depth", 60));
             io.WriteUtf8($"  availabilityStartTime=\"{(BitExact ? "" : DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture))}\"\n  timeShiftBufferDepth=\"PT{depth}S\"\n" +
                 $"  minimumUpdatePeriod=\"PT{Options.Int("minimum_update_period", 0, 0)}S\">\n");
             if (Options.Text("utc_timing_url") is { } url) io.WriteUtf8($"<UTCTiming\n  schemeIdUri=\"urn:mpeg:dash:utc:http-iso:2014\"\n  value=\"{url}\"/>\n");
