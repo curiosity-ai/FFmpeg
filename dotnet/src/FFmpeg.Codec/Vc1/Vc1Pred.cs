@@ -212,12 +212,7 @@ internal static partial class Vc1Dec
         bool mixedmvPic = false;
         int numSamefield = 0, numOppfield = 0;
         int opposite = 0, aF = 0, bF = 0, cF = 0;
-        InlineArray2<short> fieldPredABuf = default;
-        Span<short> fieldPredA = fieldPredABuf;
-        InlineArray2<short> fieldPredBBuf = default;
-        Span<short> fieldPredB = fieldPredBBuf;
-        InlineArray2<short> fieldPredCBuf = default;
-        Span<short> fieldPredC = fieldPredCBuf;
+        int ax = 0, ay = 0, bx = 0, by = 0, cx = 0, cy = 0;
         bool aValid = false, bValid = false, cValid = false;
         int hybridmvThresh = 0, yBias = 0;
 
@@ -303,47 +298,35 @@ internal static partial class Vc1Dec
             cValid = cValid && isIntra[xy - 1] == 0;
         }
 
+        var mvs = s.CurPic.MotionVal[dir].Rest();
+        var fields = v.MvF[dir].Rest();
+        int here = xy + v.BlocksOff;
         if (aValid)
         {
-            HPtr<short> a = s.CurPic.MotionVal[dir] + ((xy - wrap + v.BlocksOff) * 2);
-            aF = v.MvF[dir][xy - wrap + v.BlocksOff];
+            int at = here - wrap;
+            aF = fields[at];
             numOppfield += aF;
             numSamefield += 1 - aF;
-            fieldPredA[0] = a[0];
-            fieldPredA[1] = a[1];
-        }
-        else
-        {
-            fieldPredA[0] = fieldPredA[1] = 0;
-            aF = 0;
+            ax = mvs[2 * at];
+            ay = mvs[2 * at + 1];
         }
         if (bValid)
         {
-            HPtr<short> b = s.CurPic.MotionVal[dir] + ((xy - wrap + off + v.BlocksOff) * 2);
-            bF = v.MvF[dir][xy - wrap + off + v.BlocksOff];
+            int at = here - wrap + off;
+            bF = fields[at];
             numOppfield += bF;
             numSamefield += 1 - bF;
-            fieldPredB[0] = b[0];
-            fieldPredB[1] = b[1];
-        }
-        else
-        {
-            fieldPredB[0] = fieldPredB[1] = 0;
-            bF = 0;
+            bx = mvs[2 * at];
+            by = mvs[2 * at + 1];
         }
         if (cValid)
         {
-            HPtr<short> c = s.CurPic.MotionVal[dir] + ((xy - 1 + v.BlocksOff) * 2);
-            cF = v.MvF[dir][xy - 1 + v.BlocksOff];
+            int at = here - 1;
+            cF = fields[at];
             numOppfield += cF;
             numSamefield += 1 - cF;
-            fieldPredC[0] = c[0];
-            fieldPredC[1] = c[1];
-        }
-        else
-        {
-            fieldPredC[0] = fieldPredC[1] = 0;
-            cF = 0;
+            cx = mvs[2 * at];
+            cy = mvs[2 * at + 1];
         }
 
         if (v.FieldMode != 0)
@@ -366,59 +349,59 @@ internal static partial class Vc1Dec
             opposite = 0;
         if (opposite != 0)
         {
-            v.MvF[dir][xy + v.BlocksOff] = 1;
+            fields[here] = 1;
             v.RefFieldType[dir] = v.CurFieldType == 0 ? 1 : 0;
             if (aValid && aF == 0)
             {
-                fieldPredA[0] = (short)Scaleforopp(v, fieldPredA[0], 0, dir);
-                fieldPredA[1] = (short)Scaleforopp(v, fieldPredA[1], 1, dir);
+                ax = (short)Scaleforopp(v, ax, 0, dir);
+                ay = (short)Scaleforopp(v, ay, 1, dir);
             }
             if (bValid && bF == 0)
             {
-                fieldPredB[0] = (short)Scaleforopp(v, fieldPredB[0], 0, dir);
-                fieldPredB[1] = (short)Scaleforopp(v, fieldPredB[1], 1, dir);
+                bx = (short)Scaleforopp(v, bx, 0, dir);
+                by = (short)Scaleforopp(v, by, 1, dir);
             }
             if (cValid && cF == 0)
             {
-                fieldPredC[0] = (short)Scaleforopp(v, fieldPredC[0], 0, dir);
-                fieldPredC[1] = (short)Scaleforopp(v, fieldPredC[1], 1, dir);
+                cx = (short)Scaleforopp(v, cx, 0, dir);
+                cy = (short)Scaleforopp(v, cy, 1, dir);
             }
         }
         else
         {
-            v.MvF[dir][xy + v.BlocksOff] = 0;
+            fields[here] = 0;
             v.RefFieldType[dir] = v.CurFieldType;
             if (aValid && aF != 0)
             {
-                fieldPredA[0] = (short)Scaleforsame(v, fieldPredA[0], 0, dir);
-                fieldPredA[1] = (short)Scaleforsame(v, fieldPredA[1], 1, dir);
+                ax = (short)Scaleforsame(v, ax, 0, dir);
+                ay = (short)Scaleforsame(v, ay, 1, dir);
             }
             if (bValid && bF != 0)
             {
-                fieldPredB[0] = (short)Scaleforsame(v, fieldPredB[0], 0, dir);
-                fieldPredB[1] = (short)Scaleforsame(v, fieldPredB[1], 1, dir);
+                bx = (short)Scaleforsame(v, bx, 0, dir);
+                by = (short)Scaleforsame(v, by, 1, dir);
             }
             if (cValid && cF != 0)
             {
-                fieldPredC[0] = (short)Scaleforsame(v, fieldPredC[0], 0, dir);
-                fieldPredC[1] = (short)Scaleforsame(v, fieldPredC[1], 1, dir);
+                cx = (short)Scaleforsame(v, cx, 0, dir);
+                cy = (short)Scaleforsame(v, cy, 1, dir);
             }
         }
 
         if (aValid)
         {
-            px = fieldPredA[0];
-            py = fieldPredA[1];
+            px = ax;
+            py = ay;
         }
         else if (cValid)
         {
-            px = fieldPredC[0];
-            py = fieldPredC[1];
+            px = cx;
+            py = cy;
         }
         else if (bValid)
         {
-            px = fieldPredB[0];
-            py = fieldPredB[1];
+            px = bx;
+            py = by;
         }
         else
         {
@@ -428,8 +411,8 @@ internal static partial class Vc1Dec
 
         if (numSamefield + numOppfield > 1)
         {
-            px = MidPred(fieldPredA[0], fieldPredB[0], fieldPredC[0]);
-            py = MidPred(fieldPredA[1], fieldPredB[1], fieldPredC[1]);
+            px = MidPred(ax, bx, cx);
+            py = MidPred(ay, by, cy);
         }
 
         // Pullback MV as specified in 8.3.5.3.4
@@ -460,18 +443,18 @@ internal static partial class Vc1Dec
                 if (isIntra[xy - wrap] != 0)
                     sum = Abs(px) + Abs(py);
                 else
-                    sum = Abs(px - fieldPredA[0]) + Abs(py - fieldPredA[1]);
+                    sum = Abs(px - ax) + Abs(py - ay);
                 if (sum > hybridmvThresh)
                 {
                     if (GetBits1(v.Gb) != 0)    // read HYBRIDPRED bit
                     {
-                        px = fieldPredA[0];
-                        py = fieldPredA[1];
+                        px = ax;
+                        py = ay;
                     }
                     else
                     {
-                        px = fieldPredC[0];
-                        py = fieldPredC[1];
+                        px = cx;
+                        py = cy;
                     }
                 }
                 else
@@ -479,18 +462,18 @@ internal static partial class Vc1Dec
                     if (isIntra[xy - 1] != 0)
                         sum = Abs(px) + Abs(py);
                     else
-                        sum = Abs(px - fieldPredC[0]) + Abs(py - fieldPredC[1]);
+                        sum = Abs(px - cx) + Abs(py - cy);
                     if (sum > hybridmvThresh)
                     {
                         if (GetBits1(v.Gb) != 0)
                         {
-                            px = fieldPredA[0];
-                            py = fieldPredA[1];
+                            px = ax;
+                            py = ay;
                         }
                         else
                         {
-                            px = fieldPredC[0];
-                            py = fieldPredC[1];
+                            px = cx;
+                            py = cy;
                         }
                     }
                 }
@@ -502,18 +485,18 @@ internal static partial class Vc1Dec
         if (v.FieldMode != 0 && v.CurFieldType != 0 && v.RefFieldType[dir] == 0)
             yBias = 1;
         // store MV using signed modulus of MV range defined in 4.11
-        s.Mv[dir * 8 + n * 2] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2] = (short)((px + dmvX + rX & (rX << 1) - 1) - rX);
-        s.Mv[dir * 8 + n * 2 + 1] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2 + 1] = (short)((py + dmvY + rY - yBias & (rY << 1) - 1) - rY + yBias);
+        short mx = (short)((px + dmvX + rX & (rX << 1) - 1) - rX), my = (short)((py + dmvY + rY - yBias & (rY << 1) - 1) - rY + yBias);
+        s.Mv[dir * 8 + n * 2] = mx;
+        s.Mv[dir * 8 + n * 2 + 1] = my;
+        (mvs[2 * here], mvs[2 * here + 1]) = (mx, my);
         if (mv1 != 0)    // duplicate motion data for 1-MV block
         {
-            s.CurPic.MotionVal[dir][(xy + 1 + v.BlocksOff) * 2] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2];
-            s.CurPic.MotionVal[dir][(xy + 1 + v.BlocksOff) * 2 + 1] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2 + 1];
-            s.CurPic.MotionVal[dir][(xy + wrap + v.BlocksOff) * 2] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2];
-            s.CurPic.MotionVal[dir][(xy + wrap + v.BlocksOff) * 2 + 1] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2 + 1];
-            s.CurPic.MotionVal[dir][(xy + wrap + 1 + v.BlocksOff) * 2] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2];
-            s.CurPic.MotionVal[dir][(xy + wrap + 1 + v.BlocksOff) * 2 + 1] = s.CurPic.MotionVal[dir][(xy + v.BlocksOff) * 2 + 1];
-            v.MvF[dir][xy + 1 + v.BlocksOff] = v.MvF[dir][xy + v.BlocksOff];
-            v.MvF[dir][xy + wrap + v.BlocksOff] = v.MvF[dir][xy + wrap + 1 + v.BlocksOff] = v.MvF[dir][xy + v.BlocksOff];
+            (mvs[2 * here + 2], mvs[2 * here + 3]) = (mx, my);
+            var below = mvs.Slice(2 * (here + wrap), 4);
+            (below[0], below[1], below[2], below[3]) = (mx, my, mx, my);
+            byte field = fields[here];
+            fields[here + 1] = field;
+            (fields[here + wrap], fields[here + wrap + 1]) = (field, field);
         }
     }
 

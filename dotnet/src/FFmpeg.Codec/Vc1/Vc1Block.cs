@@ -1,4 +1,5 @@
 // Port of libavcodec/vc1_block.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -369,6 +370,92 @@ internal static partial class Vc1Dec
         block[0] = dc;
     }
 
+    /// <summary>
+    /// The VLC tables with the meaning of the symbols: length | run &lt;&lt; 8 | level &lt;&lt; 16 | last &lt;&lt; 24. Negative lengths point to further tables
+    /// as in <see cref="Vlc"/>; other negative values are the escape code or invalid.
+    /// </summary>
+    private static readonly int[][] s_acRuns = [.. Enumerable.Range(0, 8).Select(static c =>
+    {
+        int[] t = [.. Vc1AcCoeffTable[c].Table];
+        for (int i = 0; i < t.Length; i++)
+        {
+            if ((sbyte)t[i] < 0) continue;
+            int symbol = t[i] >> 8 < 0 ? -1 : s_acSymbols[c][t[i] >> 8];
+            t[i] = symbol < 0 ? int.MinValue : symbol << 8 | t[i] & 255;
+        }
+        return t;
+    })];
+
+    /// <summary>
+    /// Reads coefficients until the last one or the end of the scan and stores them times scale, and away from zero by step. Returns the
+    /// scan position after the last coefficient, or a negative error code.
+    /// </summary>
+    private static int DecodeAcRun(VC1Context v, Span<short> block, ReadOnlySpan<byte> scan, int i, int codingset, int scale, int step)
+    {
+        BitCtx gb = v.Gb;
+        int[] table = s_acRuns[codingset];
+        ReadOnlySpan<byte> buf = gb.Buf;
+        int at = gb.Index, start = gb.Start, end = gb.SizeInBits, valid = 0, last, run, value;
+        ulong cache = 0;
+        do
+        {
+            // code and sign have less than 25 bits
+            if (valid < 32)
+            {
+                cache = BinaryPrimitives.ReadUInt64BigEndian(buf.Slice(start + (at >> 3), 8)) << (at & 7);
+                valid = 57;
+            }
+            int e = table[(int)(cache >> (64 - AC_VLC_BITS))], len = (sbyte)e;
+            if (len < 0)
+            {
+                int used = AC_VLC_BITS;
+                do
+                {
+                    int bits = -len;
+                    e = table[(e >> 8) + (int)(cache << used >> (64 - bits))];
+                    len = (sbyte)e;
+                    if (len < 0) used += bits;
+                } while (len < 0);
+                len += used;
+            }
+            if (e >= 0)
+            {
+                cache <<= len;
+                int sign = (int)((long)cache >> 63);
+                cache <<= 1;
+                valid -= len + 1;
+                at += len + 1;
+                last = e >> 24 | (at - 1 > end ? 1 : 0);
+                run = e >> 8 & 255;
+                value = (e >> 16 & 255 ^ sign) - sign;
+            }
+            else
+            {
+                gb.Index = at;
+                long r = AcEscape(v, codingset);
+                if (r < 0) return (int)r;
+                (at, valid) = (gb.Index, 0);
+                last = (int)(r >> 48);
+                run = (int)(r >> 32) & 0xFFFF;
+                value = (int)r;
+            }
+            i += run;
+            if ((uint)i >= (uint)scan.Length) break;
+            value = (short)(value * scale);
+            block[scan[i++]] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+        } while (last == 0);
+        gb.Advance(at);
+        return i;
+    }
+
+    /// <summary>One coefficient: value | run &lt;&lt; 32 | last &lt;&lt; 48, or a negative error code.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long AcEscape(VC1Context v, int codingset)
+    {
+        int last = 0, run = 0, value = 0, r = Vc1DecodeAcCoeff(v, ref last, ref run, ref value, codingset);
+        return r < 0 ? r : (long)last << 48 | (long)run << 32 | (uint)value;
+    }
+
     internal static int Vc1DecodeAcCoeff(VC1Context v, ref int last, ref int skip, ref int value, int codingset)
     {
         BitCtx gb = v.Gb;
@@ -508,7 +595,6 @@ internal static partial class Vc1Dec
         // AC Decoding
         if (coded != 0)
         {
-            int last = 0, skip = 0, value = 0;
             HPtr<byte> zzTable = default;
             int k = 0;
 
@@ -522,16 +608,9 @@ internal static partial class Vc1Dec
             else
                 zzTable = v.Zz8x8.H(64);
 
-            for (int i = 1; last == 0; ++i)
-            {
-                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
-                if (ret < 0)
-                    return ret;
-                i += skip;
-                if (i > 63)
-                    break;
-                bl[zzTable[i]] = (short)value;
-            }
+            int ret = DecodeAcRun(v, bl, zzTable.Span(64), 1, codingset, 1, 0);
+            if (ret < 0)
+                return ret;
 
             // apply AC prediction if needed
             if (s.AcPred != 0)
@@ -664,7 +743,6 @@ internal static partial class Vc1Dec
         // AC Decoding
         if (coded != 0)
         {
-            int last = 0, skip = 0, value = 0;
             HPtr<byte> zzTable = default;
             int k = 0;
 
@@ -688,16 +766,9 @@ internal static partial class Vc1Dec
                     zzTable = v.Zzi8x8.H();
             }
 
-            for (int i = 1; last == 0; ++i)
-            {
-                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
-                if (ret < 0)
-                    return ret;
-                i += skip;
-                if (i > 63)
-                    break;
-                bl[zzTable[i]] = (short)value;
-            }
+            int ret = DecodeAcRun(v, bl, zzTable.Span(64), 1, codingset, 1, 0);
+            if (ret < 0)
+                return ret;
 
             // apply AC prediction if needed
             if (usePred != 0)
@@ -860,32 +931,12 @@ internal static partial class Vc1Dec
 
         if (coded != 0)
         {
-            int last = 0, skip = 0, value = 0;
             int k = 0;
 
-            for (int i = 1; last == 0; ++i)
-            {
-                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
-                if (ret < 0)
-                    return ret;
-                i += skip;
-                if (i > 63)
-                    break;
-                if (v.Fcm == PROGRESSIVE)
-                    bl[v.Zz8x8[i]] = (short)value;
-                else
-                {
-                    if (usePred != 0 && v.Fcm == ILACE_FRAME)
-                    {
-                        if (dcPredDir == 0)    // top
-                            bl[v.Zz8x8[128 + i]] = (short)value;
-                        else
-                            bl[v.Zz8x8[192 + i]] = (short)value;
-                    }
-                    else
-                        bl[v.Zzi8x8[i]] = (short)value;
-                }
-            }
+            var scan = v.Fcm == PROGRESSIVE ? v.Zz8x8.AsSpan(0, 64) : usePred != 0 && v.Fcm == ILACE_FRAME ? v.Zz8x8.AsSpan(dcPredDir == 0 ? 128 : 192, 64) : v.Zzi8x8;
+            int ret = DecodeAcRun(v, bl, scan, 1, codingset, 1, 0);
+            if (ret < 0)
+                return ret;
 
             // apply AC prediction if needed
             if (usePred != 0)
@@ -1005,7 +1056,7 @@ internal static partial class Vc1Dec
         BitCtx gb = v.Gb;
         int i = 0, j = 0;
         int subblkpat = 0;
-        int scale = 0, off = 0, idx = 0, last = 0, skip = 0, value = 0;
+        int scale = 0, off = 0, last = 0;
         int ttblk = ttmb & 7;
         int pat = 0;
         int quant = Abs(mquant), step = v.Pquantizer == 0 ? quant : 0;
@@ -1048,21 +1099,9 @@ internal static partial class Vc1Dec
                 pat = 15;
                 i = 0;
                 last = 0;
-                while (last == 0)
-                {
-                    int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                    if (ret < 0)
-                        return ret;
-                    i += skip;
-                    if (i > 63)
-                        break;
-                    if (v.Fcm == 0)
-                        idx = v.Zz8x8[i++];
-                    else
-                        idx = v.Zzi8x8[i++];
-                    value = (short)(value * scale);
-                    bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
-                }
+                i = DecodeAcRun(v, bl, v.Fcm == 0 ? v.Zz8x8.AsSpan(0, 64) : v.Zzi8x8, 0, v.Codingset2, scale, step);
+                if (i < 0)
+                    return i;
                 if (skipBlock == 0)
                 {
                     if (i == 1)
@@ -1081,20 +1120,11 @@ internal static partial class Vc1Dec
                     last = subblkpat & 1 << 3 - j;
                     i = 0;
                     off = (j & 1) * 4 + (j & 2) * 16;
-                    while (last == 0)
+                    if (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                        if (ret < 0)
-                            return ret;
-                        i += skip;
-                        if (i > 15)
-                            break;
-                        if (v.Fcm == 0)
-                            idx = Vc1SimpleProgressive4x4Zz[i++];
-                        else
-                            idx = Vc1AdvInterlaced4x4Zz[i++];
-                        value = (short)(value * scale);
-                        bl[idx + off] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+                        i = DecodeAcRun(v, bl[off..], v.Fcm == 0 ? Vc1SimpleProgressive4x4Zz : Vc1AdvInterlaced4x4Zz, 0, v.Codingset2, scale, step);
+                        if (i < 0)
+                            return i;
                     }
                     if ((subblkpat & 1 << 3 - j) == 0 && skipBlock == 0)
                     {
@@ -1112,20 +1142,11 @@ internal static partial class Vc1Dec
                     last = subblkpat & 1 << 1 - j;
                     i = 0;
                     off = j * 32;
-                    while (last == 0)
+                    if (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                        if (ret < 0)
-                            return ret;
-                        i += skip;
-                        if (i > 31)
-                            break;
-                        if (v.Fcm == 0)
-                            idx = v.Zz8x4[i++] + off;
-                        else
-                            idx = Vc1AdvInterlaced8x4Zz[i++] + off;
-                        value = (short)(value * scale);
-                        bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+                        i = DecodeAcRun(v, bl[off..], v.Fcm == 0 ? v.Zz8x4.Span(32) : Vc1AdvInterlaced8x4Zz, 0, v.Codingset2, scale, step);
+                        if (i < 0)
+                            return i;
                     }
                     if ((subblkpat & 1 << 1 - j) == 0 && skipBlock == 0)
                     {
@@ -1143,20 +1164,11 @@ internal static partial class Vc1Dec
                     last = subblkpat & 1 << 1 - j;
                     i = 0;
                     off = j * 4;
-                    while (last == 0)
+                    if (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
-                        if (ret < 0)
-                            return ret;
-                        i += skip;
-                        if (i > 31)
-                            break;
-                        if (v.Fcm == 0)
-                            idx = v.Zz4x8[i++] + off;
-                        else
-                            idx = Vc1AdvInterlaced4x8Zz[i++] + off;
-                        value = (short)(value * scale);
-                        bl[idx] = (short)(value + (value >> 31 ^ step) - (value >> 31));
+                        i = DecodeAcRun(v, bl[off..], v.Fcm == 0 ? v.Zz4x8.Span(32) : Vc1AdvInterlaced4x8Zz, 0, v.Codingset2, scale, step);
+                        if (i < 0)
+                            return i;
                     }
                     if ((subblkpat & 1 << 1 - j) == 0 && skipBlock == 0)
                     {
