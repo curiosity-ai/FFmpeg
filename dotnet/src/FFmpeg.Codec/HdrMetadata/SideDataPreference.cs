@@ -1,7 +1,7 @@
 // Port of the side data functions of libavcodec/decode.c (LGPL-2.1-or-later).
 using FFmpeg.Util;
 
-namespace FFmpeg.Codec.Hdr;
+namespace FFmpeg.Codec.HdrMetadata;
 
 /// <summary>Side data that comes both from the packet and from the bitstream: the option side_data_prefer_packet decides which is kept.</summary>
 internal static class SideDataPreference

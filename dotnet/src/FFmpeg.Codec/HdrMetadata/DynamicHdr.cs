@@ -2,7 +2,7 @@
 using System.Buffers.Binary;
 using FFmpeg.Util;
 
-namespace FFmpeg.Codec.Hdr;
+namespace FFmpeg.Codec.HdrMetadata;
 
 /// <summary>Fields of a C structure in a byte array, which is how side data is stored.</summary>
 public readonly ref struct StructBytes(Span<byte> data)

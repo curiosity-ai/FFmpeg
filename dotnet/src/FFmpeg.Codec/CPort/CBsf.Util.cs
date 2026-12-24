@@ -69,7 +69,7 @@ public abstract partial class CLibBsf
     protected static int __builtin_isnan(double v) => double.IsNaN(v) ? 1 : 0;
     protected static double __builtin_nanf(string s) => double.NaN;
     protected static PU8 Hex(string? s) { if (s is null) return default; var b = Convert.FromHexString(s); var p = PU8.Alloc(b.Length); b.CopyTo(p.A, 0); return p; }
-    protected static long strtol(PS8 s, ref PS8 end, int radix)
+    protected static new long strtol(PS8 s, ref PS8 end, int radix)
     {
         var p = s;
         while (p.V is 32 or >= 9 and <= 13) p++;

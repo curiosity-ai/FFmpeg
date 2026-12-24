@@ -86,7 +86,7 @@ internal sealed partial class VvcDecoder : Decoder
     public VvcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _pkt = new(_cbs);
-        _sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
+        _sei.Common.PreferPacket = HdrMetadata.SideDataPreference.Parse(options);
         _delay = options.TryGetValue("flags", out var f0) && f0.Contains("low_delay") ? 1 : Math.Min(Environment.ProcessorCount, 16);
         _s = new() { AllocFrame = AllocFrame, GdrRecoveryPointPoc = INV_POC };
         _s.OutputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||

@@ -22,7 +22,7 @@ public partial class Cbs
         public H265RawVPS active_vps;
         public H265RawSPS active_sps;
         public H265RawPPS active_pps;
-        public void CopyFrom(CodedBitstreamH265Context o) { common.CopyFrom(o.common); vps.CopyRefs(o.vps); sps.CopyRefs(o.sps); pps.CopyRefs(o.pps); active_vps = o.active_vps; active_sps = o.active_sps; active_pps = o.active_pps; }
+        public void CopyFrom(CodedBitstreamH265Context o) { common.CopyFrom(o.common); vps.CopyFromRefs(o.vps); sps.CopyFromRefs(o.sps); pps.CopyFromRefs(o.pps); active_vps = o.active_vps; active_sps = o.active_sps; active_pps = o.active_pps; }
         public void Clear() { common.Clear(); vps.ClearRefs(16); sps.ClearRefs(16); pps.ClearRefs(64); active_vps = null; active_sps = null; active_pps = null; }
     }
 

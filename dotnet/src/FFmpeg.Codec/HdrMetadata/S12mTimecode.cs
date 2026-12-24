@@ -2,7 +2,7 @@
 using System.Buffers.Binary;
 using FFmpeg.Util;
 
-namespace FFmpeg.Codec.Hdr;
+namespace FFmpeg.Codec.HdrMetadata;
 
 /// <summary>Time codes of SMPTE ST 12-1, as in the frame side data S12M_TIMECODE: a count and up to three codes.</summary>
 public static class S12mTimecode

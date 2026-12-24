@@ -355,7 +355,7 @@ public abstract partial class CLib
     }
     public static int ff_side_data_update_matrix_encoding(AVFrame f, int encoding)
     {
-        (f.Side ??= new(2)).Add(new(3, [(byte)encoding, 0, 0, 0]));
+        av_frame_new_side_data(f, 3, 4).data.A[0] = (byte)encoding;
         return 0;
     }
     public static AVDownmixInfo av_downmix_info_update_side_data(AVFrame f) => f.Downmix = new();

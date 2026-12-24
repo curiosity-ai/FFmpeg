@@ -11,15 +11,19 @@ internal static class ImageProbes
     /// <summary>ff_img_tags.</summary>
     private static readonly (CodecId Id, string Ext)[] s_tags =
     [
-        (CodecId.Mjpeg, "jpeg"), (CodecId.Mjpeg, "jpg"), (CodecId.Mjpeg, "jps"), (CodecId.Mjpeg, "mpo"), (CodecId.Ljpeg, "ljpg"), (CodecId.Jpegls, "jls"),
-        (CodecId.Png, "png"), (CodecId.Png, "pns"), (CodecId.Png, "mng"), (CodecId.Ppm, "ppm"), (CodecId.Ppm, "pnm"), (CodecId.Pgm, "pgm"),
-        (CodecId.Pgmyuv, "pgmyuv"), (CodecId.Pbm, "pbm"), (CodecId.Pam, "pam"), (CodecId.Pfm, "pfm"), (CodecId.Phm, "phm"), (CodecId.Dds, "dds"),
-        (CodecId.Mpeg1video, "mpg1-img"), (CodecId.Mpeg2video, "mpg2-img"), (CodecId.Mpeg4, "mpg4-img"), (CodecId.Rawvideo, "y"), (CodecId.Rawvideo, "raw"),
-        (CodecId.Bmp, "bmp"), (CodecId.Targa, "tga"), (CodecId.Tiff, "tiff"), (CodecId.Tiff, "tif"), (CodecId.Tiff, "dng"), (CodecId.Sgi, "sgi"),
-        (CodecId.Pcx, "pcx"), (CodecId.Qdraw, "pic"), (CodecId.Qdraw, "pct"), (CodecId.Qdraw, "pict"), (CodecId.Sunrast, "sun"), (CodecId.Sunrast, "ras"), (CodecId.Sunrast, "rs"), (CodecId.Sunrast, "im1"), (CodecId.Sunrast, "im8"),
-        (CodecId.Sunrast, "im24"), (CodecId.Sunrast, "im32"), (CodecId.Sunrast, "sunras"), (CodecId.Jpeg2000, "j2c"), (CodecId.Jpeg2000, "jp2"),
-        (CodecId.Jpeg2000, "jpc"), (CodecId.Jpeg2000, "j2k"), (CodecId.Dpx, "dpx"), (CodecId.Exr, "exr"), (CodecId.V210x, "yuv10"), (CodecId.Webp, "webp"), (CodecId.Xbm, "xbm"),
-        (CodecId.Xpm, "xpm"), (CodecId.Xface, "xface"), (CodecId.Xwd, "xwd"), (CodecId.Qoi, "qoi"),
+        (CodecId.Mjpeg, "jpeg"), (CodecId.Mjpeg, "jpg"), (CodecId.Mjpeg, "jps"), (CodecId.Mjpeg, "mpo"), (CodecId.Ljpeg, "ljpg"),
+        (CodecId.Jpegls, "jls"), (CodecId.Png, "png"), (CodecId.Png, "pns"), (CodecId.Png, "mng"), (CodecId.Ppm, "ppm"), (CodecId.Ppm, "pnm"),
+        (CodecId.Pgm, "pgm"), (CodecId.Pgmyuv, "pgmyuv"), (CodecId.Pbm, "pbm"), (CodecId.Pam, "pam"), (CodecId.Pfm, "pfm"), (CodecId.Phm, "phm"),
+        (CodecId.Cri, "cri"), (CodecId.Alias_pix, "pix"), (CodecId.Dds, "dds"), (CodecId.Mpeg1video, "mpg1-img"), (CodecId.Mpeg2video, "mpg2-img"),
+        (CodecId.Mpeg4, "mpg4-img"), (CodecId.Rawvideo, "y"), (CodecId.Rawvideo, "raw"), (CodecId.Bmp, "bmp"), (CodecId.Targa, "tga"),
+        (CodecId.Tiff, "tiff"), (CodecId.Tiff, "tif"), (CodecId.Tiff, "dng"), (CodecId.Rw2, "rw2"), (CodecId.Sgi, "sgi"), (CodecId.Ptx, "ptx"),
+        (CodecId.Photocd, "pcd"), (CodecId.Pcx, "pcx"), (CodecId.Qdraw, "pic"), (CodecId.Qdraw, "pct"), (CodecId.Qdraw, "pict"),
+        (CodecId.Sunrast, "sun"), (CodecId.Sunrast, "ras"), (CodecId.Sunrast, "rs"), (CodecId.Sunrast, "im1"), (CodecId.Sunrast, "im8"),
+        (CodecId.Sunrast, "im24"), (CodecId.Sunrast, "im32"), (CodecId.Sunrast, "sunras"), (CodecId.Svg, "svg"), (CodecId.Svg, "svgz"),
+        (CodecId.Jpeg2000, "j2c"), (CodecId.Jpeg2000, "jp2"), (CodecId.Jpeg2000, "jpc"), (CodecId.Jpeg2000, "j2k"), (CodecId.Dpx, "dpx"),
+        (CodecId.Exr, "exr"), (CodecId.Pictor, "pic"), (CodecId.V210x, "yuv10"), (CodecId.Webp, "webp"), (CodecId.Xbm, "xbm"), (CodecId.Xpm, "xpm"),
+        (CodecId.Xface, "xface"), (CodecId.Xwd, "xwd"), (CodecId.Gem, "img"), (CodecId.Gem, "ximg"), (CodecId.Gem, "timg"), (CodecId.Vbn, "vbn"),
+        (CodecId.Jpegxl, "jxl"), (CodecId.Jpegxs, "jxs"), (CodecId.Qoi, "qoi"), (CodecId.Hdr, "hdr"), (CodecId.Wbmp, "wbmp"),
     ];
 
     public static readonly string Extensions = string.Join(',', s_tags.Select(static t => t.Ext));

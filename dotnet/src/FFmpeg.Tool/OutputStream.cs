@@ -218,7 +218,11 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             if (name.StartsWith('+')) throw FFmpegException.NotSupported("-pix_fmt with '+' is not implemented");
             var fmt = PixelFormats.FromName(name);
             if (fmt == PixelFormat.None) throw FFmpegException.InvalidArgument($"Unknown pixel format requested: {name}.");
-            if (enc.PixelFormats is { Length: > 0 } allowed && !allowed.Contains(fmt)) throw FFmpegException.InvalidArgument($"Specified pixel format {name} is not supported by the {enc.Name} encoder.");
+            if (enc.PixelFormats is { Length: > 0 } allowed && !allowed.Contains(fmt))
+            {
+                fmt = PixelFormatChoice.BestOf(allowed, fmt, PixelFormats.Get(fmt).NbComponents % 2 == 0);
+                Log.Warn($"Incompatible pixel format '{name}' for codec '{enc.Name}', auto-selecting format '{PixelFormats.Get(fmt).Name}'");
+            }
             g.Formats = [(int)fmt];
         }
         else if (enc.PixelFormats is { Length: > 0 } p) g.Formats = [.. p.Select(static x => (int)x)];
