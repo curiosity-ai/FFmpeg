@@ -125,7 +125,11 @@ public partial class Cbs
             if (_cbc is null) return;
             Reset();
             (_eof, _gop, _pending) = (false, 0, 0);
-            while (_fifo.TryDequeue(out var f)) av_packet_unref(f.Packet);
+            while (_fifo.TryDequeue(out var f))
+            {
+                var dropped = f.Packet;
+                av_packet_free(ref dropped);
+            }
             while (_nodes.Count > 0) RemoveAt(_nodes.Count - 1);
             ff_cbs_fragment_reset(_au);
             ff_cbs_flush(_cbc);
@@ -405,7 +409,8 @@ public partial class Cbs
             if (!_fifo.TryDequeue(out var f)) return AVERROR_EOF;
             _pending -= f.PocDiff;
             av_packet_move_ref(pkt, f.Packet);
-            av_packet_unref(f.Packet);
+            var taken = f.Packet;
+            av_packet_free(ref taken);
 
             int at = Find(f.Poc, f.Gop);
             if (at < 0)

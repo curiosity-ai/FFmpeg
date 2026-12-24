@@ -162,7 +162,7 @@ public abstract partial class CLib
     // ---- buffer.h: data of translated code is garbage collected ----
     public static AVBufferRef av_buffer_alloc(ulong size) => new() { data = PU8.Alloc((long)size), size = size };
     public static AVBufferRef av_buffer_allocz(ulong size) => av_buffer_alloc(size);
-    public static AVBufferRef av_buffer_ref(AVBufferRef b) => new() { data = b.data, size = b.size };
+    public static AVBufferRef av_buffer_ref(AVBufferRef b) => AVBufferRef.Take(null, b.data, b.size);
     public static void av_buffer_unref(ref AVBufferRef b) => b = null!;
     public static int av_buffer_replace(ref AVBufferRef d, AVBufferRef s) { d = s is null ? null! : av_buffer_ref(s); return 0; }
 

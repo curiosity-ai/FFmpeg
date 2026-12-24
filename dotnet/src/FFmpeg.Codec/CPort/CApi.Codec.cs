@@ -110,6 +110,49 @@ public sealed class AVBufferRef
     internal RefBuffer? Ref;
     /// <summary>Coded bitstream fragments that point into the buffer.</summary>
     internal int Users;
+
+    [ThreadStatic] private static Stack<AVBufferRef>? t_free;
+    [ThreadStatic] private static Stack<RefBuffer>? t_dead;
+    private const int Kept = 256;
+
+    /// <summary>A reference to a pooled buffer; the count of <paramref name="b"/> goes to it.</summary>
+    internal static AVBufferRef Take(RefBuffer? b, PU8 data, ulong size)
+    {
+        if (t_free is null || !t_free.TryPop(out var r)) r = new();
+        (r.Ref, r.data, r.size) = (b, data, size);
+        return r;
+    }
+
+    /// <summary>av_buffer_unref. As in C, every reference has one owner, so the object can be used again.</summary>
+    internal static void Drop(ref AVBufferRef r)
+    {
+        if (r is { Ref: { } b } x)
+        {
+            x.Ref = null;
+            Release(b);
+            Free(x);
+        }
+        r = null!;
+    }
+
+    /// <summary>Keeps an object that nothing refers to any more.</summary>
+    internal static void Free(AVBufferRef r)
+    {
+        (r.Ref, r.data, r.size, r.Users) = (null, default, 0, 0);
+        if ((t_free ??= new()).Count < Kept) t_free.Push(r);
+    }
+
+    internal static RefBuffer Rent(int size)
+    {
+        var dead = Spare();
+        return RefBuffer.Rent(size, ref dead);
+    }
+    internal static void Release(RefBuffer b)
+    {
+        if (b.ReleaseLast()) Keep(b);
+    }
+    internal static RefBuffer? Spare() => t_dead is not null && t_dead.TryPop(out var b) ? b : null;
+    internal static void Keep(RefBuffer b) { if ((t_dead ??= new()).Count < Kept) t_dead.Push(b); }
 }
 
 public sealed class AVFrame : ICStruct

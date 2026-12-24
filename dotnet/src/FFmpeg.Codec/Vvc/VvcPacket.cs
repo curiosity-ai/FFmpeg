@@ -30,6 +30,13 @@ internal sealed partial class H266RawSlice
     public int HeaderSize;
 }
 
+internal sealed partial class H266RawPPS
+{
+    /// <summary>The unit and the SPS it was parsed with, if <see cref="VvcPacket.HeadersOnly"/>.</summary>
+    public byte[] Raw = [];
+    public H266RawSPS? With;
+}
+
 internal sealed partial class H266RawSPS
 {
     /// <summary>The unit, to detect repeated parameter sets.</summary>
@@ -77,6 +84,7 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
             }
             (u.Slice, u.Aps) = (null, null);
         }
+        _headers = 0;
         Count = 0;
     }
 
@@ -218,6 +226,20 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
         }
     }
 
+    /// <summary>The one of two headers that is not current, unless an access unit holds several or a decoder keeps them.</summary>
+    private H266RawPH NewHeader()
+    {
+        if (!HeadersOnly || _headers > 0) return new();
+        ref var ph = ref _ph[_ph[0] is { } h && h.PhPictureHeader == cbs.Ph ? 1 : 0];
+        _headers++;
+        if (ph is null) return ph = new();
+        ph.NalUnitHeader.Reset();
+        ph.PhPictureHeader.Reset();
+        return ph;
+    }
+    private readonly H266RawPH?[] _ph = new H266RawPH?[2];
+    private int _headers;
+
     private int Parse(VvcUnit u)
     {
         if (HeadersOnly && u.Type is (VVC_DCI_NUT or VVC_OPI_NUT or VVC_PREFIX_APS_NUT or VVC_SUFFIX_APS_NUT)) return 0;
@@ -235,7 +257,9 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
                 cbs.Vps[vps.VpsVideoParameterSetId] = vps;
                 return 0;
             case VVC_SPS_NUT:
-                var sps = new H266RawSPS { Raw = Rbsp.AsSpan(u.Offset, u.Size).ToArray() };
+                var raw = Rbsp.AsSpan(u.Offset, u.Size);
+                if (HeadersOnly && u.Size > 2 && cbs.Sps[raw[2] >> 4] is { SpsExtension7bits: 0, SpsVideoParameterSetId: 0 } same && raw.SequenceEqual(same.Raw)) return 0;
+                var sps = new H266RawSPS { Raw = raw.ToArray() };
                 if ((err = H266ReadSps(cbs, gb, sps)) < 0) return err;
                 int id = sps.SpsSeqParameterSetId;
                 if (cbs.Sps[id] is { } old && SameSps(old, sps) == 0)
@@ -244,15 +268,18 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
                 cbs.Sps[id] = sps;
                 return 0;
             case VVC_PPS_NUT:
+                raw = Rbsp.AsSpan(u.Offset, u.Size);
+                if (HeadersOnly && u.Size > 2 && cbs.Pps[raw[2] >> 2] is { With: { } with } known && raw.SequenceEqual(known.Raw) && cbs.Sps[known.PpsSeqParameterSetId] == with) return 0;
                 var pps = new H266RawPPS();
                 if ((err = H266ReadPps(cbs, gb, pps)) < 0) return err;
                 cbs.Pps[pps.PpsPicParameterSetId] = pps;
+                if (HeadersOnly) (pps.Raw, pps.With) = (raw.ToArray(), cbs.Sps[pps.PpsSeqParameterSetId]);
                 return 0;
             case VVC_PREFIX_APS_NUT or VVC_SUFFIX_APS_NUT:
                 u.Aps = new H266RawAPS();
                 return H266ReadAps(cbs, gb, u.Aps, u.Type == VVC_PREFIX_APS_NUT ? 1 : 0);
             case VVC_PH_NUT:
-                var ph = new H266RawPH();
+                var ph = NewHeader();
                 if ((err = H266ReadPh(cbs, gb, ph)) < 0) return err;
                 cbs.Ph = ph.PhPictureHeader;
                 cbs.PhRef = ph;
