@@ -25,10 +25,8 @@ _MISC = {
     'Imc': dict(src=c('imc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
     'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc')),
-    'DolbyE': dict(src=c('dolby_e_parse', 'dolby_e'), base='KbdBase'),
     'Hca': dict(src=c('hcadec')),
     'On2Avc': dict(src=c('on2avcdata', 'on2avc')),
-    'S302m': dict(src=c('s302m')),
     'S302mEnc': dict(src=c('s302menc')),
     'Siren': dict(src=c('siren')),
     'Qoa': dict(src=c('qoadec')),
@@ -155,17 +153,6 @@ check:
     *got_frame_ptr = 1;
 """})
 patch('Als', {'if (ctx->chan_data[c] < ctx->chan_data_buffer) {': 'if (0) {', 'ALSChannelData *ch = cd[c];': 'ALSChannelData *ch = ctx->chan_data_buffer + c * ctx->avctx->ch_layout.nb_channels;', 'read_channel_data(ctx, ctx->chan_data[c], c)': 'read_channel_data(ctx, ctx->chan_data_buffer + c * channels, c)', 'ff_mlz_init_dict(avctx, ': 'ff_mlz_init_dict(NULL, '})
-patch('DolbyE', {'s->dectx.avctx = s->avctx = avctx;': 's->avctx = avctx;', '(s->avctx, AV_LOG': '(NULL, AV_LOG',
-    'c->groups[i] = frm_ofs_tab[seg_id][c->gr_code][i];': 'const DBEGroup *gt = frm_ofs_tab[seg_id][c->gr_code]; c->groups[i] = gt[i];'})
-MODULES['DolbyE']['patch'] = {k: v.replace('frm_ofs_tab[seg_id][c->gr_code]', 'c2cs_groups(seg_id * 4 + c->gr_code)') for k, v in MODULES['DolbyE']['patch'].items()}
-patch('DolbyE', {'static int parse_channel(': '''static const DBEGroup *c2cs_groups(int i)
-{
-    switch (i) {
-    case 0: return grp_tab_0; case 1: return grp_tab_1; case 2: return grp_tab_2; case 3: return grp_tab_3;
-    case 4: return grp_tab_4; case 5: return grp_tab_5; case 6: return grp_tab_6; default: return grp_tab_7;
-    }
-}
-static int parse_channel('''})
 patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,': '''static const QCELPBitmap *c2cs_bitmaps(int rate)
 {
     switch (rate) {
@@ -175,7 +162,6 @@ patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *f
 }
 ''' + MODULES['Qcelp']['patch']['static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,'],
     'qcelp_unpacking_bitmaps_per_rate[q->bitrate]': 'c2cs_bitmaps(q->bitrate)'})
-patch('S302m', {'av_buffer_unref(&s->packet->opaque_ref);': ''})
 patch('Sbc', {'.p.profiles            = NULL_IF_CONFIG_SMALL(ff_sbc_profiles),': ''})
 MODULES['Sbc']['incpatch'] = {'libavcodec/sbc.h': {'    union {\n        /* raw': '    struct {\n        /* raw'}}
 patch('WavArc', {"""    if (n > buf_size) {
@@ -283,8 +269,6 @@ patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb
             }
 """: '            c2cs_qoa_slice(lms, samples, slice_start, slice_end, nb_channels, slice, scalefactor);\n',
     'static int qoa_decode_frame(': 'void c2cs_qoa_slice(QOAChannel *lms, int16_t *samples, int start, int end, int step, uint64_t slice, int scalefactor);\nstatic int qoa_decode_frame('})
-patch('S302m', {'    if (s->bits == 24) {\n        uint8_t  *p': '    if (!s->non_pcm_dec) {\n        c2cs_s302m(frame->data[0], buf, buf_size, s->bits, s->non_pcm_bits);\n    } else if (s->bits == 24) {\n        uint8_t  *p',
-    'static int s302m_decode_frame(': 'void c2cs_s302m(uint8_t *dst, const uint8_t *src, int size, int bits, int pcm_bits);\nstatic int s302m_decode_frame('})
 MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code']
 MODULES['AacFixed'].setdefault('skip', []).extend(['sbr_sum64x5_c', 'sbr_qmf_deint_bfly_c', 'sbr_hf_gen_c', 'autocorrelate'])
 MODULES['Sbc']['skip'] = ['sbc_analyze_simd', 'sbc_calc_scalefactors']
@@ -306,7 +290,6 @@ patch('Evrc', {
     dpr = length;
 
     /* first"""})
-MODULES['DolbyE'].setdefault('skip', []).extend(['parse_mantissas', 'transform', 'bit_allocate', 'calc_lowcomp', 'log_add'])
 MODULES['TwinVq'].setdefault('skip', []).extend(['eval_lpc_spectrum', 'eval_lpcenv', 'eval_lpcenv_or_interp', 'interpolate', 'twinvq_memset_float', 'dequant'])
 
 # ---- encoders ----

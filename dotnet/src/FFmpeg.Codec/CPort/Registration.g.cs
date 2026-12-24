@@ -281,7 +281,6 @@ internal static partial class Registration
         CDecoder.Add(Cook.ff_cook_decoder);
         CDecoder.Add(Dfpwm.ff_dfpwm_decoder);
         CEncoder.Add(DfpwmEnc.ff_dfpwm_encoder);
-        CDecoder.Add(DolbyE.ff_dolby_e_decoder);
         CDecoder.Add(Ds2.ff_ds2_decoder);
         CDecoder.Add(Dsd.ff_dsd_lsbf_decoder);
         CDecoder.Add(Dsd.ff_dsd_msbf_decoder);
@@ -316,7 +315,6 @@ internal static partial class Registration
         CEncoder.Add(PcmDvdEnc.ff_pcm_dvd_encoder);
         CDecoder.Add(Qoa.ff_qoa_decoder);
         CDecoder.Add(Ralf.ff_ralf_decoder);
-        CDecoder.Add(S302m.ff_s302m_decoder);
         CEncoder.Add(S302mEnc.ff_s302m_encoder);
         CDecoder.Add(Sbc.ff_sbc_decoder);
         CEncoder.Add(Sbc.ff_sbc_encoder);

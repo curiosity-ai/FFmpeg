@@ -1,6 +1,7 @@
 // Port of libavcodec/sipr_parser.c, g723_1_parser.c, g729_parser.c, cook_parser.c, sbc_parser.c, tak_parser.c, dolby_e_parser.c, xma_parser.c, dvaudio_parser.c, ftr_parser.c and ahx_parser.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec.CPort;
+using FFmpeg.Codec.DolbyE;
 using FFmpeg.Codec.LosslessAudio;
 using FFmpeg.Codec.Speech;
 using FFmpeg.Util;
@@ -354,22 +355,15 @@ namespace FFmpeg.Codec.Speech
 
     internal sealed class DolbyEParser : Parser
     {
-        private readonly DolbyE _dec = new();
-        private readonly DolbyE.DBEContext _ctx = new();
+        private readonly DolbyEReader _reader = new();
 
         public override void ParseComplete(ReadOnlySpan<byte> frame)
         {
-            var copy = PU8.Alloc(frame.Length + 64);
-            frame.CopyTo(copy.A);
-            if (_dec.ff_dolby_e_parse_header(_ctx, copy, frame.Length) < 0) return;
-            Duration = 1792;
-            var m = _ctx.metadata;
+            if (_reader.ReadHeader(frame) is not null) return;
+            Duration = DolbyEReader.FrameSamples;
             Par ??= new CodecParameters { CodecType = MediaType.Audio, CodecId = CodecId.Dolby_e, SampleFormat = SampleFormat.FltP };
-            Par.ChannelLayout = m.nb_channels switch
-            {
-                4 => ChannelLayout.FromMask(0x107), 6 => ChannelLayout.FromMask(0x60F), 8 => ChannelLayout.FromMask(0x63F), _ => ChannelLayout.Unspecified(m.nb_channels),
-            };
-            Par.SampleRate = m.sample_rate;
+            Par.ChannelLayout = _reader.Layout;
+            Par.SampleRate = _reader.SampleRate;
         }
 
         public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
