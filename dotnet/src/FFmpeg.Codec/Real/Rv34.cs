@@ -196,7 +196,7 @@ internal static partial class Rv34
         MpvCtx s = r.S;
         BitCtx gb = r.Gb;
         int mbPos = s.MbX + s.MbY * s.MbStride;
-        int i = 0, t = 0;
+        int t = 0;
 
         r.BlockType = RvdDecodeMbInfo(r);
         if (r.BlockType == -1)
@@ -240,8 +240,7 @@ internal static partial class Rv34
         }
         else
         {
-            for (i = 0; i < 16; i++)
-                intraTypes[(i & 3) + (i >> 2) * r.IntraTypesStride] = 0;
+            FillRectangle(intraTypes, 4, 4, r.IntraTypesStride, 0u, 1);
             r.CurVlcs = ChooseVlcSet(r.Si.Quant, r.Si.VlcSet, 1);
             if (r.MbType[mbPos] == RV34_MB_P_MIX16x16)
             {
@@ -1010,16 +1009,60 @@ internal static partial class Rv34
         return hmvmask | vmvmask;
     }
 
-    internal static int Rv34DecodeInterMacroblock(RV34DecContext r, HPtr<sbyte> intraTypes)
+    /// <summary>The luma residual of RV34_MB_P_MIX16x16.</summary>
+    private static void Rv34DecodeMix16x16(RV34DecContext r, int cbp)
     {
         MpvCtx s = r.S;
         BitCtx gb = r.Gb;
         HPtr<byte> dst = s.Dest[0];
         HPtr<short> ptr = r.Block.H();
+        int qDc = 0, qAc = 0, hasAc = 0, i = 0, j = 0;
+        InlineArray16<short> laBlock16Buf = default;
+        Span<short> laBlock16 = laBlock16Buf;
+        Ptr<short> block16 = laBlock16.P();
+        block16.Clear(16);
+        qDc = Rv34QscaleTab[r.LumaDcQuantP[s.Qscale]];
+        qAc = Rv34QscaleTab[s.Qscale];
+        if (Rv34DecodeBlock(block16, gb, r.CurVlcs, 3, 0, qDc, qDc, qAc) != 0)
+            r.Rdsp.Rv34InvTransform(block16);
+        else
+            r.Rdsp.Rv34InvTransformDc(block16);
+
+        qAc = Rv34QscaleTab[s.Qscale];
+
+        for (j = 0; j < 4; j++)
+        {
+            for (i = 0; i < 4; i++, cbp >>= 1)
+            {
+                int dc = block16[i + j * 4];
+
+                if ((cbp & 1) != 0)
+                    hasAc = Rv34DecodeBlock(ptr, gb, r.CurVlcs, r.LumaVlc, 0, qAc, qAc, qAc);
+                else
+                    hasAc = 0;
+
+                if (hasAc != 0)
+                {
+                    ptr[0] = (short)dc;
+                    r.Rdsp.Rv34IdctAdd(dst + 4 * i, s.Linesize, ptr);
+                }
+                else
+                    r.Rdsp.Rv34IdctDcAdd(dst + 4 * i, s.Linesize, dc);
+            }
+
+            dst += 4 * s.Linesize;
+        }
+    }
+
+    internal static int Rv34DecodeInterMacroblock(RV34DecContext r, HPtr<sbyte> intraTypes)
+    {
+        MpvCtx s = r.S;
+        BitCtx gb = r.Gb;
+        HPtr<byte> dst = s.Dest[0];
         int mbPos = s.MbX + s.MbY * s.MbStride;
         int cbp = 0, cbp2 = 0;
-        int qDc = 0, qAc = 0, hasAc = 0;
-        int i = 0, j = 0;
+        int qDc = 0, qAc = 0;
+        int j = 0;
         int dist = 0;
 
         // Calculate which neighbours are available. Maybe it's worth optimizing too.
@@ -1056,59 +1099,17 @@ internal static partial class Rv34
 
         if (r.Is16 != 0)
         {
-            // Only for RV34_MB_P_MIX16x16
-            InlineArray16<short> laBlock16Buf = default;
-            Span<short> laBlock16 = laBlock16Buf;
-            Ptr<short> block16 = laBlock16.P();
-            block16.Clear(16);
-            qDc = Rv34QscaleTab[r.LumaDcQuantP[s.Qscale]];
-            qAc = Rv34QscaleTab[s.Qscale];
-            if (Rv34DecodeBlock(block16, gb, r.CurVlcs, 3, 0, qDc, qDc, qAc) != 0)
-                r.Rdsp.Rv34InvTransform(block16);
-            else
-                r.Rdsp.Rv34InvTransformDc(block16);
-
-            qAc = Rv34QscaleTab[s.Qscale];
-
-            for (j = 0; j < 4; j++)
-            {
-                for (i = 0; i < 4; i++, cbp >>= 1)
-                {
-                    int dc = block16[i + j * 4];
-
-                    if ((cbp & 1) != 0)
-                        hasAc = Rv34DecodeBlock(ptr, gb, r.CurVlcs, r.LumaVlc, 0, qAc, qAc, qAc);
-                    else
-                        hasAc = 0;
-
-                    if (hasAc != 0)
-                    {
-                        ptr[0] = (short)dc;
-                        r.Rdsp.Rv34IdctAdd(dst + 4 * i, s.Linesize, ptr);
-                    }
-                    else
-                        r.Rdsp.Rv34IdctDcAdd(dst + 4 * i, s.Linesize, dc);
-                }
-
-                dst += 4 * s.Linesize;
-            }
-
+            Rv34DecodeMix16x16(r, cbp);
             r.CurVlcs = ChooseVlcSet(r.Si.Quant, r.Si.VlcSet, 1);
         }
         else
         {
             qAc = Rv34QscaleTab[s.Qscale];
 
-            for (j = 0; j < 4; j++)
+            for (uint left = (uint)cbp & 65535; left != 0; left &= left - 1)
             {
-                for (i = 0; i < 4; i++, cbp >>= 1)
-                {
-                    if ((cbp & 1) == 0)
-                        continue;
-
-                    Rv34ProcessBlock(r, dst + 4 * i, s.Linesize, r.LumaVlc, 0, qAc, qAc);
-                }
-                dst += 4 * s.Linesize;
+                int n = BitOperations.TrailingZeroCount(left);
+                Rv34ProcessBlock(r, dst + ((n & 3) * 4 + (n & 12) * s.Linesize), s.Linesize, r.LumaVlc, 0, qAc, qAc);
             }
         }
 
@@ -1118,14 +1119,10 @@ internal static partial class Rv34
         for (j = 1; j < 3; j++)
         {
             dst = s.Dest[j];
-            for (i = 0; i < 4; i++, cbp >>= 1)
+            for (uint left = (uint)cbp >> 12 + 4 * j & 15; left != 0; left &= left - 1)
             {
-                HPtr<byte> pdst = default;
-                if ((cbp & 1) == 0)
-                    continue;
-                pdst = dst + ((i & 1) * 4 + (i & 2) * 2 * s.Uvlinesize);
-
-                Rv34ProcessBlock(r, pdst, s.Uvlinesize, r.ChromaVlc, 1, qDc, qAc);
+                int n = BitOperations.TrailingZeroCount(left);
+                Rv34ProcessBlock(r, dst + ((n & 1) * 4 + (n & 2) * 2 * s.Uvlinesize), s.Uvlinesize, r.ChromaVlc, 1, qDc, qAc);
             }
         }
 
