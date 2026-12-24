@@ -20,7 +20,6 @@ _MISC = {
     'Cook': dict(src=c('cook')),
     'Ralf': dict(src=c('ralf')),
     'Mpc': dict(src=c('mpc', 'mpc7', 'mpc8'), skip=['mpc_synth'], patch={'ff_mpa_synth_init_fixed();': '', 'ff_mpadsp_init(&c->mpadsp);': ''}),
-    'Tak': dict(src=c('tak', 'takdsp', 'takdec')),
     'Shorten': dict(src=c('shorten')),
     'Als': dict(src=c('bgmc', 'mlz', 'mpeg4audio', 'mpeg4audio_sample_rates', 'alsdec')),
     'TwinVq': dict(src=c('twinvq', 'twinvqdec', 'metasound'), base='CelpBase'),
@@ -185,14 +184,6 @@ patch('S302m', {'av_buffer_unref(&s->packet->opaque_ref);': ''})
 patch('Sbc', {'.p.profiles            = NULL_IF_CONFIG_SMALL(ff_sbc_profiles),': ''})
 MODULES['Sbc']['incpatch'] = {'libavcodec/sbc.h': {'    union {\n        /* raw': '    struct {\n        /* raw'}}
 patch('Speex', {'void *state,': 'struct DecoderState *state,', 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, void *data)': 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, StereoState *stereo)', 'StereoState *stereo = data;': '', 'typedef struct LtpParams {': 'struct DecoderState;\ntypedef struct LtpParams {', 'int nb_decode(AVCodecContext *, void *,': 'int nb_decode(AVCodecContext *, struct DecoderState *,', 'int sb_decode(AVCodecContext *, void *,': 'int sb_decode(AVCodecContext *, struct DecoderState *,', '(*decode)(AVCodecContext *avctx, void *dec,': '(*decode)(AVCodecContext *avctx, struct DecoderState *dec,', 'void *ptr_st,': 'DecoderState *st,', 'DecoderState *st = ptr_st;': ''})
-patch('Tak', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': '',"""        ret = av_samples_fill_arrays((uint8_t **)s->decoded, NULL,
-                                     s->decode_buffer, avctx->ch_layout.nb_channels,
-                                     s->nb_samples, AV_SAMPLE_FMT_S32P, 0);
-        if (ret < 0)
-            return ret;
-""": """        for (chan = 0; chan < avctx->ch_layout.nb_channels; chan++)
-            s->decoded[chan] = (int32_t *)(s->decode_buffer + chan * (int64_t)(buf_size / avctx->ch_layout.nb_channels));
-"""})
 patch('WavArc', {"""    if (n > buf_size) {
 fail:
 """: """    goto check;

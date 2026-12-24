@@ -1,6 +1,7 @@
 // Port of libavcodec/sipr_parser.c, g723_1_parser.c, g729_parser.c, cook_parser.c, sbc_parser.c, tak_parser.c, dolby_e_parser.c, xma_parser.c, dvaudio_parser.c, ftr_parser.c and ahx_parser.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec.CPort;
+using FFmpeg.Codec.LosslessAudio;
 using FFmpeg.Codec.Speech;
 using FFmpeg.Util;
 
@@ -282,9 +283,7 @@ namespace FFmpeg.Codec.Speech
     internal sealed class TakParser : Parser
     {
         private const int MaxHeader = 28;
-        private readonly Tak _tak = new();
-        private readonly GetBitContext _gb = new();
-        private readonly Tak.TAKStreamInfo _first = new(), _next = new();
+        private readonly TakFrameHeader _first = new(), _next = new();
         private byte[] _buf = new byte[65536];
         private int _length, _index, _returned;
         private bool _started;
@@ -293,14 +292,14 @@ namespace FFmpeg.Codec.Speech
         {
             if (frame.IsEmpty) return;
             // C looks at the stream info of the parser, which complete frames never fill
-            Duration = _first.last_frame_samples != 0 ? _first.last_frame_samples : _first.frame_samples;
+            Duration = _first.Samples;
         }
 
-        private bool Header(int at, Tak.TAKStreamInfo ti)
+        private bool Header(int at, TakFrameHeader header)
         {
-            var p = new PU8(_buf, at);
-            return CLib.init_get_bits8(_gb, p, _length - at) >= 0 && _tak.ff_tak_decode_frame_header(null!, _gb, ti, 127) == 0
-                && _tak.ff_tak_check_crc(p, (uint)CLib.get_bits_count(_gb) / 8) == 0;
+            var data = _buf.AsSpan(at, _length - at);
+            var br = new BitReaderLE(data);
+            return header.Read(ref br) is null && TakFrameHeader.CheckCrc(data[..(br.Position / 8)]);
         }
 
         public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
@@ -322,8 +321,8 @@ namespace FFmpeg.Codec.Speech
                 if (!_started)
                 {
                     _started = true;
-                    Duration = _first.last_frame_samples != 0 ? _first.last_frame_samples : _first.frame_samples;
-                    IsKey = (_first.flags & 2) != 0;
+                    Duration = _first.Samples;
+                    IsKey = _first.HasInfo;
                     continue;
                 }
                 _started = false;

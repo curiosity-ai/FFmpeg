@@ -323,7 +323,6 @@ internal static partial class Registration
         CDecoder.Add(Shorten.ff_shorten_decoder);
         CDecoder.Add(Siren.ff_siren_decoder);
         CDecoder.Add(Siren.ff_msnsiren_decoder);
-        CDecoder.Add(Tak.ff_tak_decoder);
         CDecoder.Add(TwinVq.ff_twinvq_decoder);
         CEncoder.Add(VorbisEnc.ff_vorbis_encoder);
         CDecoder.Add(WavArc.ff_wavarc_decoder);

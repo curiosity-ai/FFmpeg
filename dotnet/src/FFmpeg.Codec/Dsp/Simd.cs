@@ -155,6 +155,11 @@ internal static class Simd
         r7 = High64(b5, b7).AsInt16();
     }
 
+    /// <summary>pmaddwd for 256 bits: sums of the products of neighbouring pairs.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> MulAddPairs(Vector256<short> a, Vector256<short> b) => Avx2.IsSupported ? Avx2.MultiplyAddAdjacent(a, b)
+        : Vector256.Create(MulAddPairs(a.GetLower(), b.GetLower()), MulAddPairs(a.GetUpper(), b.GetUpper()));
+
     /// <summary>a * x + b * y for interleaved 16 bit pairs.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<int> MulAddPairs(Vector128<short> a, Vector128<short> b)
