@@ -28,7 +28,24 @@ public static class Reference
     }
 
     /// <summary>Runs a tool, returns its exit code, stdout and stderr.</summary>
-    public static (int Code, byte[] Output, string Error) ExecAny(string file, params string[] args)
+    public static (int Code, byte[] Output, string Error) ExecAny(string file, params string[] args) => ExecTo(null, file, args);
+
+    /// <summary>The same for a command that writes one file, which is among the arguments. Uses <see cref="ReferenceCache"/>.</summary>
+    public static (int Code, byte[] Output, string Error) ExecTo(string? output, string file, params string[] args)
+    {
+        if (ReferenceCache.Key(file, args, output) is not { } key) return Start(file, args);
+        if (ReferenceCache.TryLoad(key, out var result, out var written))
+        {
+            if (output is not null) File.WriteAllBytes(output, written);
+            return result;
+        }
+        result = Start(file, args);
+        // not when the command changed one of its temporary input files
+        if (ReferenceCache.Key(file, args, output) == key) ReferenceCache.Store(key, args, output, result, output is null || !File.Exists(output) ? [] : File.ReadAllBytes(output));
+        return result;
+    }
+
+    private static (int Code, byte[] Output, string Error) Start(string file, string[] args)
     {
         var psi = new ProcessStartInfo(file) { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true };
         foreach (var a in args) psi.ArgumentList.Add(a);
@@ -47,6 +64,13 @@ public static class Reference
         string exe = Path.Combine(RefDir, "ffmpeg");
         if (!File.Exists(exe)) throw new InvalidOperationException("reference ffmpeg missing: run dotnet/tools/build-reference.sh");
         return Exec(exe, ["-v", "error", "-nostdin", .. args]);
+    }
+
+    /// <summary>Reference ffmpeg that writes one file.</summary>
+    private static void Write(string output, params string[] args)
+    {
+        var (code, _, err) = ExecTo(output, Path.Combine(RefDir, "ffmpeg"), ["-v", "error", "-nostdin", .. args]);
+        if (code != 0) throw new InvalidOperationException($"ffmpeg {string.Join(' ', args)} failed ({code}): {err}");
     }
 
     /// <summary>
@@ -109,7 +133,7 @@ public static class Reference
         string tmp = Path.GetTempFileName();
         try
         {
-            FFmpeg(["-filter_threads", "1", "-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
+            Write(tmp, ["-filter_threads", "1", "-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
             return File.ReadAllBytes(tmp);
         }
         finally { File.Delete(tmp); }

@@ -61,6 +61,12 @@ public sealed class DisplaceFilter : MapFilter
         Send(0, o);
     }
 
+    private static int Mirror(int v, int n)
+    {
+        if (v < 0) return -v < n ? -v : -v % n;
+        return v < 2 * n ? 2 * n - 1 - v : n - v % n - 1;
+    }
+
     private void Plane(Frame f, Frame xs, Frame ys, Frame o, int p, int c, int step, int w, int h, int blank)
     {
         int edge = Options.I("edge"), stride = f.Stride(p);
@@ -93,13 +99,11 @@ public sealed class DisplaceFilter : MapFilter
                     }
                     break;
                 default:
-                    for (int x = 0; x < w; x++, i += step)
+                    for (int x = 0; x < w && (uint)i < (uint)a.Length && (uint)i < (uint)b.Length && (uint)i < (uint)d.Length; x++, i += step)
                     {
                         int v = y + b[i] - 128, u = x + a[i] - 128;
-                        if (v < 0) v = -v % h;
-                        if (u < 0) u = -u % w;
-                        if (v >= h) v = h - v % h - 1;
-                        if (u >= w) u = w - u % w - 1;
+                        if ((uint)v >= (uint)h) v = Mirror(v, h);
+                        if ((uint)u >= (uint)w) u = Mirror(u, w);
                         d[i] = src[v * stride + u * step];
                     }
                     break;

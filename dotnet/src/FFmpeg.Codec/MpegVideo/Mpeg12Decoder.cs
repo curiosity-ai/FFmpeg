@@ -23,7 +23,12 @@ internal sealed partial class Mpeg12Decoder : Decoder
         public bool Dummy, FieldPicture, Reference;
         public byte[] B0 = [], B1 = [], B2 = [];
         public int O0, O1, O2;
+        // only for -export_side_data
+        public int[] Types = [], Vectors0 = [], Vectors1 = [];
+        public byte[] Qscale = [];
     }
+
+    private readonly bool _exportVectors, _exportQuantisers;
 
     private readonly Stack<Picture> _picturePool = new();
     private Picture? _cur, _last, _next;
@@ -73,6 +78,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         Par.ColorRange = ColorRange.Mpeg;
         _ccFormat = options.TryGetValue("cc_format", out var s) ? s switch { "a53" => 1, "scte20" => 2, "dvd" => 3, "dish" => 4, _ => 0 } : 0;
         _concealment = options.GetInt("ec", 3) != 0;
+        (_exportVectors, _exportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
         SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
         if (par.CodecId == CodecId.Ipu) InitIpu();
     }
@@ -125,6 +131,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         f.Flags |= PacketDiscardFlag;
         p.Refs = 1;
         p.Reference = reference;
+        if (_exportVectors || _exportQuantisers) PrepareExport(p);
         return p;
     }
 
@@ -468,6 +475,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
             (f.Metadata ??= [])["timecode"] = $"{tc >> 19 & 0x1f:00}:{tc >> 13 & 0x3f:00}:{tc >> 6 & 0x3f:00}{((tc & 1 << 24) != 0 ? ';' : ':')}{tc & 0x3f:00}";
             _timecodeFrameStart = -1;
         }
+        if (p.Types.Length > 0) Export(p, f);
         Output(f);
     }
 
@@ -698,6 +706,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     {
         if (!_contextInitialized || _cur is null || _firstField || _firstSlice) return null;
         ConcealmentFrameEnd();
+        for (int i = 0; i < _cur.Types.Length; i++) _cur.Types[i] = (int)_mbType[i];
         var p = _pictType == PictureType.B || _lowDelay ? _cur : _last is { Dummy: false } ? _last : null;
         return extradata ? null : p;
     }

@@ -57,13 +57,36 @@ public sealed class ColorCorrectFilter : VideoFilter
         {
             ReadOnlySpan<byte> ry = f.Row(0, y << In.Desc.Log2ChromaH, f.Width * T.Size);
             Span<byte> ru = f.Row(1, y, n), rv = f.Row(2, y, n);
-            for (int x = 0; x < w; x++)
+            int x = 0;
+            // eight luma samples from pairs; the last ones may have no partner
+            for (; x <= w - 8 && step * (x + 8) <= f.Width && step * T.Size <= 4; x += 8)
+            {
+                Vector256<int> yi = (step * T.Size) switch
+                {
+                    1 => T.Load8(ry, x),
+                    2 when step == 1 => T.Load8(ry, x),
+                    2 => Pix.Widen(Vector128.Create(ry.Slice(2 * x, 16)).AsUInt16() & Vector128.Create((ushort)0xff)),
+                    4 when step == 2 => Vector256.Create(ry.Slice(4 * x, 32)).AsInt32() & Vector256.Create(0xffff),
+                    _ => Vector256.Create(ry.Slice(4 * x, 32)).AsInt32() & Vector256.Create(0xff),
+                };
+                Vector256<float> l = Vector256.ConvertToSingle(yi) * scale, half = Vector256.Create(.5f), u = Vector256.ConvertToSingle(T.Load8(ru, x)) * scale - half, v = Vector256.ConvertToSingle(T.Load8(rv, x)) * scale - half;
+                T.Store8(ru, x, Clip8((saturation * (u + l * bd + Vector256.Create(bl)) + half) * max, imax));
+                T.Store8(rv, x, Clip8((saturation * (v + l * rd + Vector256.Create(rl)) + half) * max, imax));
+            }
+            for (; x < w; x++)
             {
                 float l = T.Get(ry, x * step) * scale, u = T.Get(ru, x) * scale - .5f, v = T.Get(rv, x) * scale - .5f;
                 T.Put(ru, x, Floats.Clip((saturation * (u + l * bd + bl) + 0.5f) * max, imax));
                 T.Put(rv, x, Floats.Clip((saturation * (v + l * rd + rl) + 0.5f) * max, imax));
             }
         }
+    }
+
+    /// <summary><see cref="Floats.Clip"/>: values too large for an int become int.MinValue as on x86.</summary>
+    private static Vector256<int> Clip8(Vector256<float> v, int max)
+    {
+        var inside = Vector256.GreaterThanOrEqual(v, Vector256.Create(-2147483648f)) & Vector256.LessThan(v, Vector256.Create(2147483648f));
+        return Vector256.Clamp(Vector256.ConvertToInt32(v) & inside.AsInt32(), default, Vector256.Create(max));
     }
 
     private readonly int[] _hist = new int[65536];

@@ -317,7 +317,7 @@ public sealed class CEncoder : Encoder
     {
         var a = _f;
         (a.width, a.height, a.nb_samples, a.format) = (f.Width, f.Height, f.SampleCount, _audio ? (int)f.SampleFormat : (int)f.PixelFormat);
-        (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, _c.global_quality);
+        (a.pts, a.duration, a.flags, a.sample_aspect_ratio, a.quality) = (f.Pts, f.Duration, (int)f.Flags, f.SampleAspectRatio, FrameQuality ?? _c.global_quality);
         if (_audio) { a.sample_rate = f.SampleRate; a.ch_layout.CopyFrom(_c.ch_layout); }
         a.Planes(f.PlaneCount);
         for (int i = 0; i < f.PlaneCount; i++)

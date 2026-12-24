@@ -96,6 +96,7 @@ internal sealed partial class H264Decoder : Decoder
     private long _lastPts = long.MinValue, _lastDts = long.MinValue;
     private long _faultyPts, _faultyDts;
     private Packet? _packet;
+    private readonly bool _exportVectors, _exportQuantisers;
 
     public bool FieldPic => PictureStructure != Pict.Frame;
     public bool FieldOrMbaff => MbAffFrame || PictureStructure != Pict.Frame;
@@ -105,7 +106,9 @@ internal sealed partial class H264Decoder : Decoder
         for (int i = 0; i < _dpb.Length; i++) _dpb[i] = new();
         Slice = new(this);
         // An error must end the packet at once with -err_detect explode, before the next slice is parsed
-        bool threads = !Explode;
+        (_exportVectors, _exportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
+        // the tables of a picture are complete when it is output only without threads
+        bool threads = !Explode && !_exportVectors && !_exportQuantisers;
         if (threads && options.FrameThreads) UseFrameThreads(options.Threads);
         else if (threads && options.SliceThreads && options.Threads > 1) _sliceThreads = new(options.Threads);
         _deferred = HasFrameThreads || _sliceThreads is not null;
@@ -439,8 +442,17 @@ internal sealed partial class H264Decoder : Decoder
         ApplyCropping(dst);
         dst.PktDts = _packet?.Dts ?? FFConst.NoPts;
         if ((dst.Flags & FrameFlags.Discard) == 0) dst.BestEffortTimestamp = GuessPts(dst.Pts, dst.PktDts);
+        if (_exportVectors || _exportQuantisers) Export(o, dst);
         Output(dst);
         return true;
+    }
+
+    private void Export(H264Picture o, Frame f)
+    {
+        var t = o.Tables!;
+        int bias = 2 * MbStride + 1;
+        if (_exportQuantisers) SideDataExport.AddQuantisers(f, SideDataExport.H264, o.Pps!.InitQp, o.Pps.ChromaQpOffset0, o.Pps.ChromaQpOffset1, t.Qscale.AsSpan(bias), MbWidth, MbHeight, MbStride);
+        if (_exportVectors) SideDataExport.AddVectors(f, t.MbType.AsSpan(bias), MbWidth, MbHeight, MbStride, t.Mv[0], t.Mv[1], BStride, 2, 2, Mb.L0, Mb.L1);
     }
 
     /// <summary>Copies the only field of a frame, <paramref name="structure"/>, into the lines of the other one.</summary>

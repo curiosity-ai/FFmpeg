@@ -80,6 +80,7 @@ internal sealed partial class Mpeg12Decoder
         for (int skipRun = 0; ;)
         {
             if (!DecodeMacroblock(ref br, ref skipRun)) return -1;
+            if (_exportVectors || _exportQuantisers) Record();
             Reconstruct();
             _dest0 += 16;
             _dest1 += 16 >> _chromaXShift;

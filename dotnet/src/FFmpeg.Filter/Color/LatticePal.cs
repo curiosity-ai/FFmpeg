@@ -44,7 +44,9 @@ public sealed class LatticePalFilter : VideoFilter
 
     private int _density, _dither, _refine, _max, _dim, _gap, _step, _used, _live, _touchedCount, _heapCount;
     private int _ro, _go, _bo, _ao;
-    private bool _alpha;
+    private bool _alpha, _fourth;
+    private Vector128<byte> _order;
+    private Vector128<int> _weights;
     private Vector128<float> _scale, _limit;
     private readonly byte[] _value = new byte[256];
     private Vector128<int>[] _pattern = [];
@@ -78,6 +80,11 @@ public sealed class LatticePalFilter : VideoFilter
         }
         _previous.AsSpan().Fill(0xff000000);
         _dim = _density + 1;
+        // everything but an opaque alpha value that the input does not have can come from one shuffle
+        _fourth = !_alpha || _ao >= 0;
+        const byte no = 0x80;
+        _order = Vector128.Create((byte)_ro, no, no, no, (byte)_go, no, no, no, (byte)_bo, no, no, no, _alpha && _ao >= 0 ? (byte)_ao : no, no, no, no);
+        _weights = _alpha ? Vector128.Create(_dim * _dim * _dim, _dim * _dim, _dim, 1) : Vector128.Create(_dim * _dim, _dim, 1, 0);
         _cell = new int[_alpha ? _dim * _dim * _dim * _dim : _dim * _dim * _dim];
         _positions = new int[l.Width * l.Height];
         if (_dither == Bayer) SetBayer();
@@ -503,15 +510,24 @@ public sealed class LatticePalFilter : VideoFilter
     private void Ordered(Frame f)
     {
         int w = In.Width, bits = _dither == BlueNoise ? BlueShift : 3, mask = (1 << bits) - 1;
+        Vector128<byte> order = _order;
+        var weights = _weights;
         for (int y = 0; y < In.Height; y++)
         {
             var src = f.Row(0, y, w * _step);
             var row = _dither == 0 ? default : _pattern.AsSpan((y & mask) << bits, mask + 1);
-            for (int x = 0; x < w; x++)
+            var positions = _positions.AsSpan(y * w, w);
+            for (int x = 0; x < positions.Length; x++)
             {
-                var c = Load(src, x);
+                // the last pixels of three bytes have no fourth one to read
+                int at = x * _step;
+                var c = _fourth && at + 4 <= src.Length ? Vector128.Shuffle(Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(src.Slice(at, 4))).AsByte(), order).AsInt32() : Load(src, x);
                 if (!row.IsEmpty) c += row[x & mask];
-                FirstPass.Pick(this, Quantize(c), x, y * w + x, default);
+                var q = Quantize(c);
+                int p = Vector128.Sum(q * weights), i = _cell[p];
+                positions[x] = p;
+                if (i == 0) i = AddColor(p, q, ValueOf(q));
+                _list[i - 1].Count++;
             }
         }
     }

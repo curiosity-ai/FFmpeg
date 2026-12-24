@@ -252,6 +252,8 @@ public abstract class Encoder : IDisposable
     protected CodecOptions Options { get; }
     /// <summary>Samples per frame the caller must deliver (0 = any). The last frame may be shorter.</summary>
     public int FrameSize => Par.FrameSize;
+    /// <summary>AVFrame.quality of the following frames, for filters that use an encoder; null = the global quality.</summary>
+    internal int? FrameQuality { get; set; }
     /// <summary>All AVCodecContext.stats_out text so far, of an encoder running with -pass 1.</summary>
     public virtual string? StatsOut => null;
 
