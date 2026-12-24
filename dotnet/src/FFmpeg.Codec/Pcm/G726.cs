@@ -1,6 +1,9 @@
 // Port of libavcodec/g726.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Pcm;
@@ -8,24 +11,66 @@ namespace FFmpeg.Codec.Pcm;
 /// <summary>The G.726 predictor and quantizer shared by the decoder and the encoder.</summary>
 internal sealed class G726State
 {
-    /// <summary>G.726 11 bit float: 1 bit sign, 4 bits exponent, 6 bits mantissa.</summary>
-    private readonly struct Float11(int sign, int exp, int mant)
+    /// <summary>
+    /// The 8 taps of the predictor: the last 6 differences with the coefficients b, then the last 2 samples with the coefficients a.
+    /// The values are G.726 11 bit floats: 1 bit sign (here all ones for negative), 4 bits exponent, 6 bits mantissa.
+    /// </summary>
+    private struct Taps
     {
-        public readonly int Sign = sign, Exp = exp, Mant = mant;
+        private Vector256<int> _sign, _exponent, _mantissa;
 
-        public static Float11 From(int i)
+        public void Reset() => _mantissa = Vector256.Create(32);
+
+        /// <summary>1 or -1 with the sign of the value.</summary>
+        public readonly Vector256<int> Direction => _sign | Vector256<int>.One;
+
+        /// <summary>Puts a difference, whose sign is given because 0 has one here, and a sample in front of the older ones.</summary>
+        public void Push(int difference, int differenceSign, int sample)
         {
-            int sign = i < 0 ? 1 : 0;
-            if (i < 0) i = -i;
-            int exp = i == 0 ? 0 : BitOperations.Log2((uint)i) + 1;
-            return new(sign, exp, i != 0 ? (i << 6 >> exp) & 0xFF : 32);
+            _sign = Insert(_sign, differenceSign, sample >> 31);
+            int d = Math.Abs(difference), s = Math.Abs(sample);
+            int dExponent = 32 - BitOperations.LeadingZeroCount((uint)d), sExponent = 32 - BitOperations.LeadingZeroCount((uint)s);
+            _exponent = Insert(_exponent, dExponent, sExponent);
+            _mantissa = Insert(_mantissa, d != 0 ? (d << 6 >> dExponent) & 0xFF : 32, s != 0 ? (s << 6 >> sExponent) & 0xFF : 32);
         }
 
-        public static int Mul(Float11 a, Float11 b)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector256<int> Insert(Vector256<int> v, int difference, int sample)
         {
-            int exp = a.Exp + b.Exp, res = a.Mant * b.Mant + 0x30 >> 4;
-            res = exp > 19 ? res << (exp - 19) : res >> (19 - exp);
-            return (short)(a.Sign != b.Sign ? -res : res);
+            var older = Vector256.Shuffle(v, Vector256.Create(0, 0, 1, 2, 3, 4, 6, 6));
+            var newer = Vector256.Create(Vector128.CreateScalar(difference), Vector128.Create(sample));
+            return Vector256.ConditionalSelect(Vector256.Create(-1, 0, 0, 0, 0, 0, -1, 0), newer, older);
+        }
+
+        /// <summary>The products with integers, which become floats, too.</summary>
+        public readonly Vector256<int> Multiply(Vector256<int> v)
+        {
+            var size = Vector256.Abs(v);
+            // The exponent of a float, 0 for 0. The numbers have less than 24 bits
+            var exponent = Vector256.Max((Vector256.ConvertToSingle(size).AsInt32() >>> 23) - Vector256.Create(126), Vector256<int>.Zero);
+            var mantissa = ShiftRight(size << 6, exponent) & Vector256.Create(0xFF);
+            mantissa = Vector256.ConditionalSelect(Vector256.Equals(size, Vector256<int>.Zero), Vector256.Create(32), mantissa);
+            var shift = exponent + _exponent - Vector256.Create(19);
+            var product = mantissa * _mantissa + Vector256.Create(0x30) >> 4;
+            product = ShiftRight(ShiftLeft(product, Vector256.Max(shift, Vector256<int>.Zero)), Vector256.Max(-shift, Vector256<int>.Zero));
+            var negative = v >> 31 ^ _sign;
+            return (product ^ negative) - negative << 16 >> 16;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector256<int> ShiftRight(Vector256<int> v, Vector256<int> count)
+        {
+            if (Avx2.IsSupported) return Avx2.ShiftRightLogicalVariable(v, count.AsUInt32());
+            for (int i = 0; i < 8; i++) v = v.WithElement(i, v[i] >>> count[i]);
+            return v;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static Vector256<int> ShiftLeft(Vector256<int> v, Vector256<int> count)
+        {
+            if (Avx2.IsSupported) return Avx2.ShiftLeftLogicalVariable(v, count.AsUInt32());
+            for (int i = 0; i < 8; i++) v = v.WithElement(i, v[i] << count[i]);
+            return v;
         }
     }
 
@@ -58,8 +103,10 @@ internal sealed class G726State
     private readonly int[] _quant;
     private readonly short[] _iquant, _w;
     private readonly byte[] _f;
-    private readonly Float11[] _sr = new Float11[2], _dq = new Float11[6];
-    private readonly int[] _a = new int[2], _b = new int[6], _pk = new int[2];
+    private Taps _taps;
+    /// <summary>b, then a.</summary>
+    private Vector256<int> _coefficients;
+    private int _a0, _a1, _pk0, _pk1;
     private int _ap, _yu, _yl, _dms, _dml, _se, _sez, _y;
     private bool _td;
 
@@ -73,8 +120,8 @@ internal sealed class G726State
     /// <summary>g726_reset leaves the other fields alone, as the C code does after a flush.</summary>
     public void Reset()
     {
-        for (int i = 0; i < 2; i++) (_sr[i], _pk[i]) = (new(_sr[i].Sign, _sr[i].Exp, 32), 1);
-        for (int i = 0; i < 6; i++) _dq[i] = new(_dq[i].Sign, _dq[i].Exp, 32);
+        _taps.Reset();
+        (_pk0, _pk1) = (1, 1);
         (_yu, _yl, _y) = (544, 34816, 544);
     }
 
@@ -115,26 +162,24 @@ internal sealed class G726State
         int pk0 = _sez + dq != 0 ? Sign(_sez + dq) : 0, dq0 = dq != 0 ? Sign(dq) : 0;
         if (tr)
         {
-            Array.Clear(_a);
-            Array.Clear(_b);
+            (_a0, _a1) = (0, 0);
+            _coefficients = default;
         }
         else
         {
             // This is a bit crazy, but it really is +255 not +256
-            int fa1 = Math.Clamp(-_a[0] * _pk[0] * pk0 >> 5, -256, 255);
-            _a[1] = Math.Clamp(_a[1] + 128 * pk0 * _pk[1] + fa1 - (_a[1] >> 7), -12288, 12288);
-            _a[0] = Math.Clamp(_a[0] + 64 * 3 * pk0 * _pk[0] - (_a[0] >> 8), -(15360 - _a[1]), 15360 - _a[1]);
-            for (int i = 0; i < 6; i++) _b[i] += 128 * dq0 * (_dq[i].Sign != 0 ? -1 : 1) - (_b[i] >> 8);
+            int fa1 = Math.Clamp(-_a0 * _pk0 * pk0 >> 5, -256, 255);
+            _a1 = Math.Clamp(_a1 + 128 * pk0 * _pk1 + fa1 - (_a1 >> 7), -12288, 12288);
+            _a0 = Math.Clamp(_a0 + 64 * 3 * pk0 * _pk0 - (_a0 >> 8), -(15360 - _a1), 15360 - _a1);
+            var c = _coefficients;
+            c += Vector256.Create(128 * dq0) * _taps.Direction - (c >> 8);
+            _coefficients = Vector256.ConditionalSelect(Vector256.Create(0, 0, 0, 0, 0, 0, -1, -1), Vector256.Create(((ulong)(uint)_a1 << 32) | (uint)_a0).AsInt32(), c);
         }
 
-        _pk[1] = _pk[0];
-        _pk[0] = pk0 != 0 ? pk0 : 1;
-        _sr[1] = _sr[0];
-        _sr[0] = Float11.From(signal);
-        for (int i = 5; i > 0; i--) _dq[i] = _dq[i - 1];
-        var f = Float11.From(dq);
-        _dq[0] = new(sign, f.Exp, f.Mant); // Isn't it crazy ?!?!
-        _td = _a[1] < -11776;
+        _pk1 = _pk0;
+        _pk0 = pk0 != 0 ? pk0 : 1;
+        _taps.Push(dq, -sign, signal); // Isn't it crazy ?!?!
+        _td = _a1 < -11776;
 
         _dms += (_f[code] << 4) + (-_dms >> 5);
         _dml += (_f[code] << 4) + (-_dml >> 7);
@@ -150,11 +195,10 @@ internal sealed class G726State
         _y = _yl + (_yu - (_yl >> 6)) * al >> 6;
 
         // next iteration for SE and SEZ
-        int se = 0;
-        for (int i = 0; i < 6; i++) se += Float11.Mul(Float11.From(_b[i] >> 2), _dq[i]);
-        _sez = se >> 1;
-        for (int i = 0; i < 2; i++) se += Float11.Mul(Float11.From(_a[i] >> 2), _sr[i]);
-        _se = se >> 1;
+        var products = _taps.Multiply(_coefficients >> 2);
+        int all = Vector256.Sum(products);
+        _sez = all - products.GetElement(6) - products.GetElement(7) >> 1;
+        _se = all >> 1;
         return Math.Clamp(signal * 4, -0xFFFF, 0xFFFF);
     }
 }
