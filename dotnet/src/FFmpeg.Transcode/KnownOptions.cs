@@ -41,6 +41,7 @@ internal static partial class KnownOptions
         "rc_qmod_amp rc_qmod_freq sc_threshold scan_offset scplx_mask seq_disp_ext seq_end skip_cmp skip_exp skip_factor skip_threshold " +
         "structured_slices subcmp subq tcplx_mask timecode_frame_start umv video_format " +
         "iterative_dia_size memc_only motion-est no_bitstream refs " +
+        "loopfilter max_nal_size allow_skip_frames rc_mode " + // libopenh264
         "area extract frames_per_packet joint_stereo lpc_passes mode optimize_mono opus_delay " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids").Split(' ')];
 

@@ -51,21 +51,21 @@ internal static class H264Qpel
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> TapS(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d, Vector256<short> e, Vector256<short> f)
+    internal static Vector256<short> TapS(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d, Vector256<short> e, Vector256<short> f)
     {
         var t = ((c + d) << 2) - (b + e);
         return t + (t << 2) + a + f;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> H16(byte[] src, int s) =>
+    internal static Vector256<short> H16(byte[] src, int s) =>
         TapS(Ld16(src, s - 2), Ld16(src, s - 1), Ld16(src, s), Ld16(src, s + 1), Ld16(src, s + 2), Ld16(src, s + 3));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Ld16(byte[] src, int s) => Simd.Widen16(Simd.Load16(src, s));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> Round(Vector256<short> v)
+    internal static Vector128<byte> Round(Vector256<short> v)
     {
         v = (v + Vector256.Create((short)16)) >> 5;
         return Simd.PackUs(v);
@@ -73,7 +73,7 @@ internal static class H264Qpel
 
     /// <summary>(a - 5b + 20c + 512) >> 10 in 16 bits; the saturation cannot change the clipped result.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> Center16(Vector256<short> t0, Vector256<short> t1, Vector256<short> t2, Vector256<short> t3, Vector256<short> t4, Vector256<short> t5)
+    internal static Vector128<byte> Center16(Vector256<short> t0, Vector256<short> t1, Vector256<short> t2, Vector256<short> t3, Vector256<short> t4, Vector256<short> t5)
     {
         var a = t0 + t5;
         var b = t1 + t4;
