@@ -134,7 +134,7 @@ internal sealed class TrueMotion2RtDecoder : GameVideoDecoder
         {
             var v = Simd.Widen16(Vector128.Create(src));
             var d = v - Vector256.Create((short)128);
-            Simd.PackUs(v + (d + (d >> 15 & Vector256.Create((short)7)) >> 3)).CopyTo(dst);
+            Simd.PackUs(v + (d + (d >> 15 & Vector256.Create((short)7)) >> 3) & Vector256.Create((short)0xFF)).CopyTo(dst); // C does not limit the result
         }
     }
 }

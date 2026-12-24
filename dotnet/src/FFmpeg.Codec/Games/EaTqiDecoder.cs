@@ -28,9 +28,10 @@ internal sealed class EaTqiDecoder : GameVideoDecoder
         Allocate(f);
 
         // The bits are in words of 32 bits.
-        int size = data.Length - HeaderSize;
-        if (_bits.Length < size + 64) _bits = new byte[size + size / 16 + 96];
+        int size = data.Length - HeaderSize, padded = size + 64;
+        if (_bits.Length < padded) _bits = new byte[padded + padded / 16 + 32];
         EaBlocks.SwapBytes(data[HeaderSize..], _bits, 4);
+        _bits.AsSpan(size, 64).Clear();
         var bits = new BitReader(_bits.AsSpan(0, size + 64), size);
         int position = -1;
         _lastDc.AsSpan().Clear();
@@ -66,7 +67,7 @@ internal sealed class EaTqiDecoder : GameVideoDecoder
 
     /// <summary>
     /// ff_mpeg1_decode_block_intra with the checked bit reader of C: it does not get farther than 8 bits behind the end, where it reads the
-    /// same bits again and again. They are what earlier packets have left in the buffer.
+    /// same bits again and again.
     /// </summary>
     private bool ReadDamagedBlock(BitReader r, ref int position, Span<short> block, int index)
     {

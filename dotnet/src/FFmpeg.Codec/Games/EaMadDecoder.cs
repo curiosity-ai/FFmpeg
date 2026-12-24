@@ -14,7 +14,7 @@ internal sealed class EaMadDecoder : GameVideoDecoder
     private const uint InterTag = 'M' | 'A' << 8 | 'D' << 16 | (uint)'m' << 24, UnusedTag = 'M' | 'A' << 8 | 'D' << 16 | (uint)'e' << 24;
     private const int HeaderSize = 24;
 
-    private readonly ushort[] _matrix = new ushort[64];
+    private readonly short[] _matrix = new short[64];
     private readonly short[] _block = new short[64];
     private byte[] _bits = [];
 
@@ -43,8 +43,8 @@ internal sealed class EaMadDecoder : GameVideoDecoder
         bool inter = type is InterTag or UnusedTag;
         if (inter && !Kept.HasBuffers) MakeReference();
         // The bits are in words of 16 bits.
-        int size = pkt.Size - HeaderSize;
-        if (_bits.Length < size + 64) _bits = new byte[size + size / 16 + 96];
+        int size = pkt.Size - HeaderSize, padded = size + 64;
+        if (_bits.Length < padded) _bits = new byte[padded + padded / 16 + 32];
         EaBlocks.SwapBytes(pkt.Data[HeaderSize..], _bits, 2);
         _bits.AsSpan(size, 64).Clear();
         var bits = new BitReader(_bits.AsSpan(0, size + 64), size);
@@ -65,8 +65,8 @@ internal sealed class EaMadDecoder : GameVideoDecoder
     {
         ReadOnlySpan<ushort> scales = EaBlocks.InverseScales;
         ReadOnlySpan<byte> intra = Mpeg12Data.DefaultIntraMatrix;
-        _matrix[0] = (ushort)(scales[0] * intra[0] >> 11);
-        for (int i = 1; i < 64; i++) _matrix[i] = (ushort)(scales[i] * intra[i] * scale + 32 >> 10);
+        _matrix[0] = (short)(scales[0] * intra[0] >> 11);
+        for (int i = 1; i < 64; i++) _matrix[i] = (short)(scales[i] * intra[i] * scale + 32 >> 10);
     }
 
     private void DecodeMacroblock(ref BitReader r, Frame f, int x, int y, bool inter)
@@ -74,9 +74,10 @@ internal sealed class EaMadDecoder : GameVideoDecoder
         // which blocks are copied
         uint moved = 0;
         int dx = 0, dy = 0;
-        if (inter) moved = r.ReadBit() ? 63 : r.ReadBit() ? r.Read(6) : 0;
-        if (moved != 0)
+        if (inter && (r.ReadBit() ? 0 : 2 - (r.ReadBit() ? 1 : 0)) is var kind and < 2)
         {
+            // The vector is there even if no block uses it.
+            moved = kind == 0 ? 63 : r.Read(6);
             dx = ReadMotion(ref r);
             dy = ReadMotion(ref r);
         }
@@ -114,7 +115,7 @@ internal sealed class EaMadDecoder : GameVideoDecoder
     }
 
     /// <summary>decode_block_intra: like that of MPEG-1, but the escape codes have the level first, with 10 bits. The block has to be zero.</summary>
-    private static bool ReadBlock(ref BitReader reader, Span<short> block, ReadOnlySpan<ushort> matrix)
+    private static bool ReadBlock(ref BitReader reader, Span<short> block, ReadOnlySpan<short> matrix)
     {
         block = block[..64];
         matrix = matrix[..64];
