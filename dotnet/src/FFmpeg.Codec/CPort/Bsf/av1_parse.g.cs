@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public int ff_av1_extract_obu(AV1OBU obu, PU8 buf, int length, object logctx)
     {

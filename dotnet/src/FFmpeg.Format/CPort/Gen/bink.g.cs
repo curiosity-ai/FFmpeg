@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_bink : FmtBase
+internal partial class Fmt_bink : FmtBase
 {
     public const int AVFMT_SHOW_IDS = 8;
     public const int AVMEDIA_TYPE_VIDEO = 0;

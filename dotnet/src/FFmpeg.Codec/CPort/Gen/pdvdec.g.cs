@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Pdv : Dsp
+internal partial class Pdv : Dsp
 {
     public const int AVDISCARD_ALL = 48;
     public const int AVDISCARD_NONINTRA = 24;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo3 : Dsp
+internal partial class Indeo3 : Dsp
 {
     public const int AVDISCARD_NONKEY = 32;
     public const int AVDISCARD_NONREF = 8;

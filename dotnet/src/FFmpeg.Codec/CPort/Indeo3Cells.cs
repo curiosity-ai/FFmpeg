@@ -1,7 +1,7 @@
 // Part of the port of libavcodec/indeo3.c (LGPL-2.1-or-later).
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo3
+internal partial class Indeo3
 {
     private readonly Cell[] _cells = Mem.NewArray<Cell>(32);
 

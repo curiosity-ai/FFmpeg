@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class WavArc : Dsp
+internal partial class WavArc : Dsp
 {
     public const int AVERROR_EOF = -541478725;
     public const int AVMEDIA_TYPE_AUDIO = 1;

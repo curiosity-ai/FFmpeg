@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_scd : FmtBase
+internal partial class Fmt_scd : FmtBase
 {
     public const int AVERROR_EXPERIMENTAL = -733130664;
     public const int AVERROR_PATCHWELCOME = -1163346256;

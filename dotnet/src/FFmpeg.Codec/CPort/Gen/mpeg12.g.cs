@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mpeg12 : Dsp
+internal partial class Mpeg12 : Dsp
 {
     public const int MAX_INDEX = 63;
 

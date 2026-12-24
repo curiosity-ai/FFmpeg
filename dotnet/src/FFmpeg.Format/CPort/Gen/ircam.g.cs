@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ircam : FmtBase
+internal partial class Fmt_ircam : FmtBase
 {
     public const int AV_CODEC_ID_PCM_F32BE = 65556;
     public const int AV_CODEC_ID_PCM_F64BE = 65558;

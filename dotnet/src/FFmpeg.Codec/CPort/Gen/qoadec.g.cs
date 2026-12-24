@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Qoa : Dsp
+internal partial class Qoa : Dsp
 {
     public const int AVMEDIA_TYPE_AUDIO = 1;
     public const int AV_CODEC_CAP_CHANNEL_CONF = 1024;

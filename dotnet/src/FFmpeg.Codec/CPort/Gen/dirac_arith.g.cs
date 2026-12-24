@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac : ImgBase
+internal partial class Dirac : ImgBase
 {
     public const int CTX_DELTA_Q_F = 19;
     public const int CTX_NP_F2 = 9;

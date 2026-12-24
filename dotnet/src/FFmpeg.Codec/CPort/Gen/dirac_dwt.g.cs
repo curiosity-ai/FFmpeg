@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac
+internal partial class Dirac
 {
     public int ff_spatial_idwt_init(DWTContext d, DWTPlane p, int type, int decomposition_count, int bit_depth)
     {

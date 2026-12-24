@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_msf : FmtBase
+internal partial class Fmt_msf : FmtBase
 {
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVSTREAM_PARSE_FULL_RAW = 5;

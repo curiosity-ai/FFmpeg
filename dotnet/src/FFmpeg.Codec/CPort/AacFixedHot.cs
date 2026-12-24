@@ -3,7 +3,7 @@ using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed
+internal partial class AacFixed
 {
     public void sbr_sum64x5_c(PS32 z)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac
+internal partial class Dirac
 {
     public static readonly SPtr<LUTState> dirac_golomb_lut = SPtr<LUTState>.Of([
         new LUTState { val0 = 16, val0_bits = 5, sign = 1, state = (ushort)STATE_FOLLOW },

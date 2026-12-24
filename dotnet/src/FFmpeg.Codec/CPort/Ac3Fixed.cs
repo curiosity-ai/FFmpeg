@@ -1,7 +1,7 @@
 // Port of ac3_decode_flush of libavcodec/ac3dec.c (LGPL-2.1-or-later).
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3Fixed
+internal partial class Ac3Fixed
 {
     /// <summary>Clears the fields behind the options.</summary>
     private void c2cs_flush(AC3DecodeContext s)

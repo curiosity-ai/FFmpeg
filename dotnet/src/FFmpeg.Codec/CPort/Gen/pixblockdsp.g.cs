@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AsvEnc
+internal partial class AsvEnc
 {
     public void ff_pixblockdsp_init(PixblockDSPContext c, int bits_per_raw_sample)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_chomp : BsfBase
+internal partial class Bsf_chomp : BsfBase
 {
 
     public int chomp_filter(AVBSFContext ctx, AVPacket pkt)

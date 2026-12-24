@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mss2
+internal partial class Mss2
 {
     public void ff_mss2dsp_init(MSS2DSPContext dsp)
     {

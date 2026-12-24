@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class G729
+internal partial class G729
 {
     public static readonly G729FormatDescription format_g729_8k = new G729FormatDescription { ac_index_bits = PU8.Of([8, 5]), parity_bit = 1, gc_1st_index_bits = 3, gc_2nd_index_bits = 4, fc_signs_bits = 4, fc_indexes_bits = 13, block_size = 10 };
 

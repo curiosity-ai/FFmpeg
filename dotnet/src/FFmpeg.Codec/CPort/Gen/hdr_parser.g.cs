@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class hdr_parser : CLibParser
+internal partial class hdr_parser : CLibParser
 {
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_RADIANCE_HDR = 258;

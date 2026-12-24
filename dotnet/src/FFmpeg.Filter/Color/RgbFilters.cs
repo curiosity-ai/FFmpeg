@@ -1,6 +1,8 @@
 // Port of libavfilter/vf_colorcontrast.c, vf_colortemperature.c, vf_exposure.c, vf_vibrance.c, vf_colorlevels.c, vf_grayworld.c, vf_colorchannelmixer.c, vf_huesaturation.c,
 // vf_selectivecolor.c and vf_colormap.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
@@ -361,6 +363,7 @@ public sealed class HueSaturationFilter : VideoFilter
 {
     private RgbLayout _layout;
     private readonly long[] _m = new long[9];
+    private bool _small;
 
     protected internal override void ConfigureInput(Link l) => _layout = new(l.Desc);
 
@@ -389,6 +392,9 @@ public sealed class HueSaturationFilter : VideoFilter
         m = Mul(Y(-ys, yc), m);
         m = Mul(X(-xs, xc), m);
         for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) _m[3 * y + x] = (long)MathF.Round(m[4 * y + x] * 65536, MidpointRounding.ToEven);
+        // products of bytes fit in 32 bits
+        _small = true;
+        for (int x = 0; x < 3; x++) _small &= (Math.Abs((double)_m[x]) + Math.Abs((double)_m[3 + x]) + Math.Abs((double)_m[6 + x])) * 255 < int.MaxValue;
     }
 
     private static float[] Mat(float a, float b, float c, float d, float e, float f, float g, float h, float i) => [a, b, c, 0, d, e, f, 0, g, h, i, 0, 0, 0, 0, 1];
@@ -422,7 +428,9 @@ public sealed class HueSaturationFilter : VideoFilter
         for (int y = 0; y < f.Height; y++)
         {
             Span<byte> rr = _layout.Row(f, 0, y), rg = _layout.Row(f, 1, y), rb = _layout.Row(f, 2, y);
-            for (int x = 0; x < f.Width * step; x += step)
+            int x0 = 0;
+            if (!wide && _small) x0 = step == 1 ? PlanarVectors(rr, rg, rb, f.Width, colors, strength, all) : PackedVectors(f.Row(0, y, f.Width * step), f.Width, colors, strength, all);
+            for (int x = x0 * step; x < f.Width * step; x += step)
             {
                 int r = T.Get(rr, x), g = T.Get(rg, x), b = T.Get(rb, x);
                 int nr = (int)(r * m0 + g * m3 + b * m6 >> 16), ng = (int)(r * m1 + g * m4 + b * m7 >> 16), nb = (int)(r * m2 + g * m5 + b * m8 >> 16);
@@ -447,6 +455,73 @@ public sealed class HueSaturationFilter : VideoFilter
                 T.Put(rb, x, Math.Clamp(nb, 0, max));
             }
         }
+    }
+
+    private int PlanarVectors(Span<byte> rr, Span<byte> rg, Span<byte> rb, int w, int colors, float strength, bool all)
+    {
+        int x = 0;
+        for (; x <= w - 8; x += 8)
+        {
+            var (r, g, b) = (U8.Load8(rr, x), U8.Load8(rg, x), U8.Load8(rb, x));
+            Turn(ref r, ref g, ref b, colors, strength, all);
+            U8.Store8(rr, x, r);
+            U8.Store8(rg, x, g);
+            U8.Store8(rb, x, b);
+        }
+        return x;
+    }
+
+    private int PackedVectors(Span<byte> row, int w, int colors, float strength, bool all)
+    {
+        int step = _layout.Step, need = PackedRgb.Need(step), sr = 8 * _layout.Offset(0), sg = 8 * _layout.Offset(1), sb = 8 * _layout.Offset(2), x = 0;
+        var low = Vector256.Create(255);
+        var keep = Vector256.Create(~(255 << sr | 255 << sg | 255 << sb));
+        for (; x <= w - 8 && x * step + need <= row.Length; x += 8)
+        {
+            // the store changes the four bytes after its pixels
+            var v = PackedRgb.Load(row, x, step);
+            int rest = step == 3 ? BinaryPrimitives.ReadInt32LittleEndian(row.Slice(x * 3 + 24, 4)) : 0;
+            var (r, g, b) = (v >>> sr & low, v >>> sg & low, v >>> sb & low);
+            Turn(ref r, ref g, ref b, colors, strength, all);
+            PackedRgb.Store(row, x, step, v & keep | r << sr | g << sg | b << sb);
+            if (step == 3) BinaryPrimitives.WriteInt32LittleEndian(row.Slice(x * 3 + 24, 4), rest);
+        }
+        return x;
+    }
+
+    /// <summary>Eight pixels, clipped to bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Turn(ref Vector256<int> r, ref Vector256<int> g, ref Vector256<int> b, int colors, float strength, bool all)
+    {
+        var m = _m;
+        Vector256<int> zero = default, top = Vector256.Create(255);
+        var nr = r * Vector256.Create((int)m[0]) + g * Vector256.Create((int)m[3]) + b * Vector256.Create((int)m[6]) >> 16;
+        var ng = r * Vector256.Create((int)m[1]) + g * Vector256.Create((int)m[4]) + b * Vector256.Create((int)m[7]) >> 16;
+        var nb = r * Vector256.Create((int)m[2]) + g * Vector256.Create((int)m[5]) + b * Vector256.Create((int)m[8]) >> 16;
+        if (!all)
+        {
+            Vector256<int> lo = Vector256.Min(Vector256.Min(r, g), b), hi = Vector256.Max(Vector256.Max(r, g), b), k = zero, use = zero;
+            if ((colors & 1) != 0) (k, use) = (Vector256.Max(k, r - Vector256.Max(g, b)), use | Vector256.Equals(r, hi));
+            if ((colors & 2) != 0) (k, use) = (Vector256.Max(k, Vector256.Min(r, g) - b), use | Vector256.Equals(b, lo));
+            if ((colors & 4) != 0) (k, use) = (Vector256.Max(k, g - Vector256.Max(r, b)), use | Vector256.Equals(g, hi));
+            if ((colors & 8) != 0) (k, use) = (Vector256.Max(k, Vector256.Min(g, b) - r), use | Vector256.Equals(r, lo));
+            if ((colors & 16) != 0) (k, use) = (Vector256.Max(k, b - Vector256.Max(r, g)), use | Vector256.Equals(b, hi));
+            if ((colors & 32) != 0) (k, use) = (Vector256.Max(k, Vector256.Min(r, b) - g), use | Vector256.Equals(g, lo));
+            k = Vector256.ConvertToInt32Native(Vector256.Min(Vector256.ConvertToSingle(k) * Vector256.Create(strength), Vector256.Create(255f)));
+            nr = Mix(r, nr, k, use);
+            ng = Mix(g, ng, k, use);
+            nb = Mix(b, nb, k, use);
+        }
+        r = Vector256.Min(Vector256.Max(nr, zero), top);
+        g = Vector256.Min(Vector256.Max(ng, zero), top);
+        b = Vector256.Min(Vector256.Max(nb, zero), top);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Mix(Vector256<int> v, Vector256<int> to, Vector256<int> k, Vector256<int> use)
+    {
+        var t = (to - v) * k + Vector256.Create(128);
+        return v + ((t + (t << 8) >> 16) & use);
     }
 
     protected override void OnOptionsChanged() => ConfigureOutput(Out);

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed
+internal partial class AacFixed
 {
     public SPtr<SPtr<VLCElem>> ff_aac_sbr_vlc = SPtr<SPtr<VLCElem>>.New(10);
 

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_flic : FmtBase
+internal partial class Fmt_flic : FmtBase
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;

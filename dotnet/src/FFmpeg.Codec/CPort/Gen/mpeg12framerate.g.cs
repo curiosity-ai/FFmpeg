@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public void ff_mpeg12_find_best_frame_rate(AVRational frame_rate, ref int code, PS32 ext_n, PS32 ext_d, int nonstandard)
     {

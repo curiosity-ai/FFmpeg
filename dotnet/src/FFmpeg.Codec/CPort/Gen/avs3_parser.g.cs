@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class avs3_parser : CLibParser
+internal partial class avs3_parser : CLibParser
 {
     public const int AV_CODEC_ID_AVS3 = 193;
     public const int AV_CODEC_ID_NONE = 0;

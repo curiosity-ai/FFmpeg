@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CfhdEnc
+internal partial class CfhdEnc
 {
     public static ReadOnlySpan<uint> codebook => [
         1u, 0u, 2u, 2u, 3u, 7u, 5u, 25u, 6u, 48u, 6u, 54u, 7u, 99u, 7u, 107u, 7u, 111u, 8u, 212u, 8u, 220u, 9u, 393u, 9u, 416u, 9u, 427u, 10u,

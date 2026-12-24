@@ -3,7 +3,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     // ---- side data of frames ----
     private const int SkipSamples = 9;

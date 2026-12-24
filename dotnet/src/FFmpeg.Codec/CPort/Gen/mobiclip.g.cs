@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class MobiClip : Dsp
+internal partial class MobiClip : Dsp
 {
     public const int AVCOL_SPC_YCGCO = 8;
     public const int AVMEDIA_TYPE_VIDEO = 0;

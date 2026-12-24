@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dss : FmtBase
+internal partial class Fmt_dss : FmtBase
 {
     public const int AVSEEK_FORCE = 131072;
     public const int AVSEEK_SIZE = 65536;

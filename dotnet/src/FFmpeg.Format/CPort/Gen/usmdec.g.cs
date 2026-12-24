@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_usmdec : FmtBase
+internal partial class Fmt_usmdec : FmtBase
 {
     public const int ALPHAI = 2;
     public const int AUDIOI = 1;

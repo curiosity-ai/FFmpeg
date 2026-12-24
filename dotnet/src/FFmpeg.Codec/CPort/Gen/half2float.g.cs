@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public void ff_init_half2float_tables(Half2FloatTables t)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class avs2_parser : CLibParser
+internal partial class avs2_parser : CLibParser
 {
     public const int AVS2_INTER_PIC_START_CODE = 182;
     public const int AVS2_INTRA_PIC_START_CODE = 179;

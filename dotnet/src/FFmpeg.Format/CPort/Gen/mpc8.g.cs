@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mpc8 : FmtBase
+internal partial class Fmt_mpc8 : FmtBase
 {
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVPROBE_SCORE_EXTENSION = 50;

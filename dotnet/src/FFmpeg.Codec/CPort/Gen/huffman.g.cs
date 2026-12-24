@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int ff_huff_gen_len_table(PU8 dst, PU64 stats, int stats_size, int skip0)
     {

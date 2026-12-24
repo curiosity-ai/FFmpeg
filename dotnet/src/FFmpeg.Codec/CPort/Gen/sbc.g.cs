@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Sbc : Dsp
+internal partial class Sbc : Dsp
 {
     public const int DUAL_CHANNEL = 1;
     public const int JOINT_STEREO = 3;

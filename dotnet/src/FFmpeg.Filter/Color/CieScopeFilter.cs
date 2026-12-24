@@ -1,4 +1,7 @@
 // Port of libavfilter/vf_ciescope.c (LGPL-2.1-or-later).
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -197,6 +200,33 @@ public sealed class CieScopeFilter : VideoScopeFilter
         return (4f * x * scale, (_cie == 2 ? 9f : 6f) * y * scale);
     }
 
+    /// <summary>Where the pixels of a row go, in 16-bit units, or -1; the number of pixels done.</summary>
+    private int Places(ReadOnlySpan<byte> s, int w, int step, float scale, int stride, Span<int> d)
+    {
+        int x = 0, need = PackedRgb.Need(step);
+        var low = Vector256.Create(255);
+        Vector256<float> k = Vector256.Create(scale), e = Vector256.Create(0.01f), one = Vector256.Create(1f), last = Vector256.Create((float)(_size - 1));
+        Vector256<float> m0 = Vector256.Create(_m[0]), m1 = Vector256.Create(_m[1]), m2 = Vector256.Create(_m[2]), m3 = Vector256.Create(_m[3]), m4 = Vector256.Create(_m[4]);
+        Vector256<float> m5 = Vector256.Create(_m[5]), m6 = Vector256.Create(_m[6]), m7 = Vector256.Create(_m[7]), m8 = Vector256.Create(_m[8]);
+        var size = Vector256.Create((uint)_size);
+        for (; x <= w - 8 && x * step + need <= s.Length; x += 8)
+        {
+            var v = PackedRgb.Load(s, x, step);
+            Vector256<float> r = (Vector256.ConvertToSingle(v & low) + e) * k, g = (Vector256.ConvertToSingle(v >>> 8 & low) + e) * k, b = (Vector256.ConvertToSingle(v >>> 16 & low) + e) * k;
+            Vector256<float> cx = m0 * r + m1 * g + m2 * b, cy = m3 * r + m4 * g + m5 * b, cz = m6 * r + m7 * g + m8 * b, t = one / (cx + cy + cz);
+            (cx, cy) = (cx * t, cy * t);
+            if (_cie != 0)
+            {
+                t = one / (Vector256.Create(-2f) * cx + Vector256.Create(12f) * cy + Vector256.Create(3f));
+                (cx, cy) = (Vector256.Create(4f) * cx * t, Vector256.Create(_cie == 2 ? 9f : 6f) * cy * t);
+            }
+            Vector256<int> wx = Vector256.ConvertToInt32Native(last * cx), wy = Vector256.ConvertToInt32Native(last - last * cy);
+            var inside = Vector256.LessThan(wx.AsUInt32(), size) & Vector256.LessThan(wy.AsUInt32(), size);
+            (wy * Vector256.Create(stride) + (wx << 2) | ~inside.AsInt32()).CopyTo(d[x..]);
+        }
+        return x;
+    }
+
     private (int, int) Point(float x, float y)
     {
         var (u, v) = Chart(x, y);
@@ -221,9 +251,24 @@ public sealed class CieScopeFilter : VideoScopeFilter
         bool xyz = In.Desc.Has(PixFmtFlags.Xyz);
         float scale = depth == 8 ? 1f / 255f : 1f / 65535f;
         float m0 = _m[0], m1 = _m[1], m2 = _m[2], m3 = _m[3], m4 = _m[4], m5 = _m[5], m6 = _m[6], m7 = _m[7], m8 = _m[8];
+        bool bytes = depth == 8 && step is 3 or 4 && !xyz;
+        int[] places = ArrayPool<int>.Shared.Rent(f.Width + 8);
         for (int y = 0; y < f.Height; y++)
         {
             ReadOnlySpan<byte> s = f.Row(0, y, f.Width * step);
+            if (bytes)
+            {
+                int done = Places(s, f.Width, step, scale, stride, places);
+                foreach (int pos in places.AsSpan(0, done))
+                {
+                    if (pos < 0) continue;
+                    // the three components are always the same
+                    var q = d.Slice(2 * pos, 8);
+                    int v = Math.Min(BinaryPrimitives.ReadUInt16LittleEndian(q) + add, 65535);
+                    BinaryPrimitives.WriteUInt64LittleEndian(q, (ulong)v * 0x100010001 | 0xFFFFul << 48);
+                }
+                s = s[(done * step)..];
+            }
             for (; s.Length >= step; s = s[step..])
             {
                 float cx, cy;
@@ -248,6 +293,7 @@ public sealed class CieScopeFilter : VideoScopeFilter
                 U16.Put(d, pos + 3, 65535);
             }
         }
+        ArrayPool<int>.Shared.Return(places);
         for (int y = 0; y < n; y++)
         {
             Span<byte> a = o.Row(0, y, 8 * n), b = _back.Row(0, y, 8 * n);

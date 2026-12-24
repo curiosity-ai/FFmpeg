@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class On2Avc
+internal partial class On2Avc
 {
     public void on2avc_read_ms_info(On2AVCContext c, GetBitContext gb)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class dirac_parser : CLibParser
+internal partial class dirac_parser : CLibParser
 {
     public const int AV_CODEC_ID_DIRAC = 116;
     public const int AV_CODEC_ID_NONE = 0;

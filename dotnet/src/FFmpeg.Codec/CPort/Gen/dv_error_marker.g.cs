@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_dv_error_marker : BsfBase
+internal partial class Bsf_dv_error_marker : BsfBase
 {
     public const int AV_CODEC_ID_DVVIDEO = 24;
     public const int AV_CODEC_ID_NONE = 0;

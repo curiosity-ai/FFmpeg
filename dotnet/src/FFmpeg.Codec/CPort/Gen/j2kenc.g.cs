@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class J2kEnc
+internal partial class J2kEnc
 {
     public PS32 lut_nmsedec_ref = PS32.New(128);
 

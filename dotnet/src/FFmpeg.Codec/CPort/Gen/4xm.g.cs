@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class FourXm : Dsp
+internal partial class FourXm : Dsp
 {
     public const int ACDC_VLC_BITS = 9;
     public const int AVMEDIA_TYPE_VIDEO = 0;

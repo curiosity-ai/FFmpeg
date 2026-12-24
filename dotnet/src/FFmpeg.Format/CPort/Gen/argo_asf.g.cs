@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_argo_asf : FmtBase
+internal partial class Fmt_argo_asf : FmtBase
 {
     public const int ASF_CF_ALWAYS0 = -16;
     public const int ASF_CF_ALWAYS1 = 12;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     [System.Runtime.CompilerServices.InlineArray(64)]
     private struct Block64 { private short _e; }

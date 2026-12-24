@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3EncFixed
+internal partial class Ac3EncFixed
 {
     public void sum_square_butterfly(AC3EncodeContext s, PS64 sum, PS32 coef0, PS32 coef1, int len)
     {

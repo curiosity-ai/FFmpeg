@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public AVLumaCoefficients av_csp_luma_coeffs_from_avcsp(int csp)
     {

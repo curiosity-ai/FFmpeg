@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public H264LevelDescriptor ff_h264_guess_level(int profile_idc, long bitrate, int framerate, int width, int height, int max_dec_frame_buffering)
     {

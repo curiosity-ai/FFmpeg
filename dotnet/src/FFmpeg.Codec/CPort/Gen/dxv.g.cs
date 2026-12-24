@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dxv : Dsp
+internal partial class Dxv : Dsp
 {
     public const int AVCOL_SPC_RGB = 0;
     public const int AVCOL_SPC_YCOCG = 8;

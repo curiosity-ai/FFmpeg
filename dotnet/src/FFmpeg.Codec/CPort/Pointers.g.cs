@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.CPort;
 
 /// <summary>C's <c>byte *</c>: a byte array and an offset in bytes.</summary>
-public struct PU8 : IBytePtr<PU8>
+internal struct PU8 : IBytePtr<PU8>
 {
     public byte[] A;
     public int O;
@@ -87,7 +87,7 @@ public struct PU8 : IBytePtr<PU8>
 }
 
 /// <summary>C's <c>sbyte *</c>: a byte array and an offset in bytes.</summary>
-public struct PS8 : IBytePtr<PS8>
+internal struct PS8 : IBytePtr<PS8>
 {
     public byte[] A;
     public int O;
@@ -175,7 +175,7 @@ public struct PS8 : IBytePtr<PS8>
 }
 
 /// <summary>C's <c>ushort *</c>: a byte array and an offset in bytes.</summary>
-public struct PU16 : IBytePtr<PU16>
+internal struct PU16 : IBytePtr<PU16>
 {
     public byte[] A;
     public int O;
@@ -263,7 +263,7 @@ public struct PU16 : IBytePtr<PU16>
 }
 
 /// <summary>C's <c>short *</c>: a byte array and an offset in bytes.</summary>
-public struct PS16 : IBytePtr<PS16>
+internal struct PS16 : IBytePtr<PS16>
 {
     public byte[] A;
     public int O;
@@ -351,7 +351,7 @@ public struct PS16 : IBytePtr<PS16>
 }
 
 /// <summary>C's <c>uint *</c>: a byte array and an offset in bytes.</summary>
-public struct PU32 : IBytePtr<PU32>
+internal struct PU32 : IBytePtr<PU32>
 {
     public byte[] A;
     public int O;
@@ -439,7 +439,7 @@ public struct PU32 : IBytePtr<PU32>
 }
 
 /// <summary>C's <c>int *</c>: a byte array and an offset in bytes.</summary>
-public struct PS32 : IBytePtr<PS32>
+internal struct PS32 : IBytePtr<PS32>
 {
     public byte[] A;
     public int O;
@@ -527,7 +527,7 @@ public struct PS32 : IBytePtr<PS32>
 }
 
 /// <summary>C's <c>ulong *</c>: a byte array and an offset in bytes.</summary>
-public struct PU64 : IBytePtr<PU64>
+internal struct PU64 : IBytePtr<PU64>
 {
     public byte[] A;
     public int O;
@@ -615,7 +615,7 @@ public struct PU64 : IBytePtr<PU64>
 }
 
 /// <summary>C's <c>long *</c>: a byte array and an offset in bytes.</summary>
-public struct PS64 : IBytePtr<PS64>
+internal struct PS64 : IBytePtr<PS64>
 {
     public byte[] A;
     public int O;
@@ -703,7 +703,7 @@ public struct PS64 : IBytePtr<PS64>
 }
 
 /// <summary>C's <c>float *</c>: a byte array and an offset in bytes.</summary>
-public struct PF32 : IBytePtr<PF32>
+internal struct PF32 : IBytePtr<PF32>
 {
     public byte[] A;
     public int O;
@@ -791,7 +791,7 @@ public struct PF32 : IBytePtr<PF32>
 }
 
 /// <summary>C's <c>double *</c>: a byte array and an offset in bytes.</summary>
-public struct PF64 : IBytePtr<PF64>
+internal struct PF64 : IBytePtr<PF64>
 {
     public byte[] A;
     public int O;
@@ -878,7 +878,7 @@ public struct PF64 : IBytePtr<PF64>
     public static bool operator !=(PF64 a, PF64 b) => !(a == b);
 }
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     public static void av_free(PU8 p) => CHeap.Return(p.A, p.O);
     public static void av_freep(ref PU8 p) { CHeap.Return(p.A, p.O); p = default; }

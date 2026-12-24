@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ansi : Dsp
+internal partial class Ansi : Dsp
 {
     public const int ATTR_BLINK = 16;
     public const int ATTR_BOLD = 1;

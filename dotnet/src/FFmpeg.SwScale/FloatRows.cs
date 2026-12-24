@@ -35,6 +35,18 @@ internal static class FloatRows
         return Avx.ConvertToVector256Int32(x);
     }
 
+    /// <summary>Eight samples of three planes as 16-bit values minus 32768: r and g in the words of rg, b in the low words of bo.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Words(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, int i, out Vector256<short> rg, out Vector256<short> bo)
+    {
+        var vr = Quantize(Vector256.Create(r.Slice(4 * i, 32)).AsSingle());
+        var vg = Quantize(Vector256.Create(g.Slice(4 * i, 32)).AsSingle());
+        var vb = Quantize(Vector256.Create(b.Slice(4 * i, 32)).AsSingle());
+        var flip = Vector256.Create((ushort)0x8000);
+        rg = ((vr | vg << 16).AsUInt16() ^ flip).AsInt16();
+        bo = (vb.AsUInt16() ^ flip).AsInt16();
+    }
+
     /// <summary>half2float for values that are clipped to 0..1 afterwards: negative numbers and NaN give 0.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<float> HalfToSingle(Vector256<int> h)
@@ -68,6 +80,16 @@ internal static class FloatRows
                 }
             for (; i < n; i++) d[i] = Half16(be ? BinaryPrimitives.ReadUInt16BigEndian(s[(2 * i)..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[(2 * i)..]));
             return;
+        }
+        if (Avx512BW.IsSupported && !be)
+        {
+            var (max, order) = (Vector512.Create(65535.0f), Vector512.Create(0L, 2, 4, 6, 1, 3, 5, 7));
+            for (; i <= n - 32; i += 32)
+            {
+                var a = Avx512F.ConvertToVector512Int32(Avx512F.Min(Avx512F.Max(Vector512.Create(s.Slice(4 * i, 64)).AsSingle() * max, default), max));
+                var b = Avx512F.ConvertToVector512Int32(Avx512F.Min(Avx512F.Max(Vector512.Create(s.Slice(4 * i + 64, 64)).AsSingle() * max, default), max));
+                Avx512F.PermuteVar8x64(Avx512BW.PackUnsignedSaturate(a, b).AsInt64(), order).AsUInt16().CopyTo(d.Slice(i, 32));
+            }
         }
         if (Avx2.IsSupported)
             for (; i <= n - 16; i += 16)

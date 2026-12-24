@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_psxstr : FmtBase
+internal partial class Fmt_psxstr : FmtBase
 {
     public const int AVFMT_NO_BYTE_SEEK = 32768;
     public const int AVMEDIA_TYPE_VIDEO = 0;

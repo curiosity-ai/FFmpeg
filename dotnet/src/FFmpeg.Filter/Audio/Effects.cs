@@ -125,41 +125,138 @@ public sealed class CrusherFilter : AudioFilter
 
 public sealed class DecorrelateFilter : AudioFilter
 {
-    private sealed class AllPass
+    /// <summary>The coefficients of one all-pass stage and its delay in samples.</summary>
+    private readonly struct AllPass
     {
-        private readonly double[] _x, _y;
-        private readonly double _b0, _b1, _a1;
-        private int _p;
+        public readonly int Length;
+        public readonly double B0, B1, A1;
 
         public AllPass(int fs, double delay)
         {
             int n = (int)Math.Round(delay * fs, MidpointRounding.AwayFromZero);
             double lf = -60.0 / (0.1 * fs) * n, hf = -60.0 / (0.008 * fs) * n, t = Math.Tan(2.0 * Math.PI * 1100.0 / fs / 2.0);
             double ghf = CMath.Exp10(hf / 20.0), gd = CMath.Exp10((lf - hf) / 20.0), sgd = Math.Sqrt(gd), a0 = t + sgd;
-            (_x, _y) = (new double[n + 1], new double[n + 1]);
-            _a1 = (t - sgd) / a0;
-            _b0 = (gd * t - sgd) / a0 * ghf;
-            _b1 = (gd * t + sgd) / a0 * ghf;
+            Length = n + 1;
+            A1 = (t - sgd) / a0;
+            B0 = (gd * t - sgd) / a0 * ghf;
+            B1 = (gd * t + sgd) / a0 * ghf;
+        }
+    }
+
+    /// <summary>
+    /// The stages of one channel. All products but the one with the previous output are vectorised, a block at a time; what is left is one
+    /// serial recurrence per stage. Four stages run together, each a block behind the one before, so that their recurrences overlap.
+    /// </summary>
+    private sealed class Cascade
+    {
+        private const int Lanes = 4, Block = 32, Chunk = 1024;
+        private readonly AllPass[] _stages;
+        /// <summary>The input of every stage and the output of the last one: _history old samples, then those of the current chunk.</summary>
+        private readonly double[][] _signals;
+        private readonly double[] _scratch = new double[Lanes * 4 * Block];
+        private readonly int _history, _block;
+
+        public Cascade(AllPass[] stages)
+        {
+            _stages = stages;
+            (_history, _block) = (1, Block);
+            foreach (var s in stages) (_history, _block) = (Math.Max(_history, s.Length), Math.Min(_block, s.Length - 1));
+            _signals = new double[stages.Length + 1][];
+            for (int i = 0; i < _signals.Length; i++) _signals[i] = new double[_history + Chunk];
         }
 
         public void Run(Span<double> d)
         {
-            var (x, y) = (_x, _y);
-            int p = _p, len = x.Length;
-            foreach (ref double v in d)
+            for (; !d.IsEmpty; d = d[Math.Min(d.Length, Chunk)..])
             {
-                int i0 = (p < 1 ? len : p) - 1, i2 = p + 1 >= len ? 0 : p + 1;
-                double r = _b1 * v + _b0 * x[i0] + _a1 * x[i2] + x[p] - _a1 * y[i0] - _b0 * y[i2] - _b1 * y[p];
-                x[p] = v;
-                y[p] = r;
-                v = r;
-                p = i2;
+                int n = Math.Min(d.Length, Chunk);
+                d[..n].CopyTo(_signals[0].AsSpan(_history));
+                if (_block > 0) for (int s = 0; s < _stages.Length; s += Lanes) RunStages(s, Math.Min(Lanes, _stages.Length - s), n);
+                else for (int s = 0; s < _stages.Length; s++) RunSlow(s, n);
+                _signals[^1].AsSpan(_history, n).CopyTo(d);
+                foreach (var x in _signals) x.AsSpan(n, _history).CopyTo(x);
             }
-            _p = p;
+        }
+
+        /// <summary>A stage without delay reads its previous values in place of the oldest ones but one.</summary>
+        private void RunSlow(int stage, int n)
+        {
+            var s = _stages[stage];
+            double[] x = _signals[stage], y = _signals[stage + 1];
+            for (int i = _history, e = _history + n; i < e; i++)
+            {
+                int o = i - s.Length, o1 = Math.Min(o + 1, i - 1);
+                y[i] = s.B1 * x[i] + s.B0 * x[i - 1] + s.A1 * x[o1] + x[o] - s.A1 * y[i - 1] - s.B0 * y[o1] - s.B1 * y[o];
+            }
+        }
+
+        private void RunStages(int first, int count, int n)
+        {
+            int blocks = (n + _block - 1) / _block;
+            var t = _scratch.AsSpan();
+            t.Clear();
+            Span<double> a1 = stackalloc double[Lanes], last = stackalloc double[Lanes];
+            a1.Clear();
+            for (int i = 0; i < count; i++) a1[i] = _stages[first + i].A1;
+            for (int slot = 0; slot < blocks + count - 1; slot++)
+            {
+                last.Clear();
+                for (int i = 0; i < count; i++)
+                {
+                    int k = slot - i;
+                    if ((uint)k >= (uint)blocks) continue;
+                    int at = _history + k * _block, len = Math.Min(_block, n - k * _block);
+                    Prepare(_stages[first + i], _signals[first + i], _signals[first + i + 1], at, len, t.Slice(i * 4 * Block, 4 * Block));
+                    last[i] = _signals[first + i + 1][at - 1];
+                }
+                Recur(t, a1, last, _block);
+                for (int i = 0; i < count; i++)
+                {
+                    int k = slot - i;
+                    if ((uint)k >= (uint)blocks) continue;
+                    t.Slice((i * 4 + 3) * Block, Math.Min(_block, n - k * _block)).CopyTo(_signals[first + i + 1].AsSpan(_history + k * _block));
+                }
+            }
+        }
+
+        /// <summary>The input part of the sum and the two products with the oldest outputs, for one block.</summary>
+        private static void Prepare(in AllPass s, double[] x, double[] y, int at, int n, Span<double> t)
+        {
+            ReadOnlySpan<double> x0 = x.AsSpan(at, n), x1 = x.AsSpan(at - 1, n), xo1 = x.AsSpan(at - s.Length + 1, n), xo = x.AsSpan(at - s.Length, n);
+            ReadOnlySpan<double> yo1 = y.AsSpan(at - s.Length + 1, n), yo = y.AsSpan(at - s.Length, n);
+            Span<double> p = t[..n], q0 = t.Slice(Block, n), q1 = t.Slice(2 * Block, n);
+            Vector256<double> b0 = Vector256.Create(s.B0), b1 = Vector256.Create(s.B1), a1 = Vector256.Create(s.A1);
+            int i = 0;
+            for (; i <= n - 4; i += 4)
+            {
+                var v = b1 * Vector256.Create(x0.Slice(i, 4)) + b0 * Vector256.Create(x1.Slice(i, 4));
+                (v + a1 * Vector256.Create(xo1.Slice(i, 4)) + Vector256.Create(xo.Slice(i, 4))).CopyTo(p.Slice(i, 4));
+                (b0 * Vector256.Create(yo1.Slice(i, 4))).CopyTo(q0.Slice(i, 4));
+                (b1 * Vector256.Create(yo.Slice(i, 4))).CopyTo(q1.Slice(i, 4));
+            }
+            for (; i < n; i++)
+            {
+                p[i] = s.B1 * x0[i] + s.B0 * x1[i] + s.A1 * xo1[i] + xo[i];
+                q0[i] = s.B0 * yo1[i];
+                q1[i] = s.B1 * yo[i];
+            }
+        }
+
+        private static void Recur(Span<double> t, ReadOnlySpan<double> a1, ReadOnlySpan<double> last, int n)
+        {
+            t = t[..(Lanes * 4 * Block)];
+            double a = a1[0], b = a1[1], c = a1[2], d = a1[3], ya = last[0], yb = last[1], yc = last[2], yd = last[3];
+            for (int i = 0; i < n && i < Block; i++)
+            {
+                t[i + 3 * Block] = ya = t[i] - a * ya - t[i + Block] - t[i + 2 * Block];
+                t[i + 7 * Block] = yb = t[i + 4 * Block] - b * yb - t[i + 5 * Block] - t[i + 6 * Block];
+                t[i + 11 * Block] = yc = t[i + 8 * Block] - c * yc - t[i + 9 * Block] - t[i + 10 * Block];
+                t[i + 15 * Block] = yd = t[i + 12 * Block] - d * yd - t[i + 13 * Block] - t[i + 14 * Block];
+            }
         }
     }
 
-    private AllPass[][] _ap = [];
+    private Cascade[] _ap = [];
     private readonly Samples<double> _s = new();
     protected override bool GenericTimeline => true;
     protected internal override void QueryFormats() => SetSampleFormats(SampleFormat.DblP);
@@ -168,18 +265,19 @@ public sealed class DecorrelateFilter : AudioFilter
     {
         long seed = Options.L("seed");
         var r = new Lfg(seed == -1 ? (uint)Random.Shared.Next() : (uint)seed);
-        _ap = new AllPass[l.Layout.Channels][];
+        _ap = new Cascade[l.Layout.Channels];
         for (int c = 0; c < _ap.Length; c++)
         {
-            _ap[c] = new AllPass[Options.I("stages")];
-            for (int i = 0; i < _ap[c].Length; i++) _ap[c][i] = new(l.SampleRate, (double)r.Next() / 0xffffffff * 2.2917e-3 + 0.83333e-3);
+            var stages = new AllPass[Options.I("stages")];
+            for (int i = 0; i < stages.Length; i++) stages[i] = new(l.SampleRate, (double)r.Next() / 0xffffffff * 2.2917e-3 + 0.83333e-3);
+            _ap[c] = new(stages);
         }
     }
 
     protected override void OnFrame(int pad, Frame f)
     {
         _s.Load(f);
-        for (int c = 0; c < _ap.Length; c++) foreach (var a in _ap[c]) a.Run(_s.Span(c));
+        for (int c = 0; c < _ap.Length; c++) _ap[c].Run(_s.Span(c));
         Send(f, _s);
     }
 }

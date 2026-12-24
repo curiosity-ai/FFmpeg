@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dss
+internal partial class Fmt_dss
 {
     public void ff_dss_trim_string(PS8 s, int size)
     {

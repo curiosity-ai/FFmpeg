@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3Fixed
+internal partial class Ac3Fixed
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int fixed_coeff_bits(AC3DecodeContext s)

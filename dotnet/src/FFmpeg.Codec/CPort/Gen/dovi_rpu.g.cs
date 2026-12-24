@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_dovi_rpu : Cbs
+internal partial class Bsf_dovi_rpu : Cbs
 {
     public const int AVERROR_BUG = -558323010;
     public const int AV_CODEC_ID_NONE = 0;

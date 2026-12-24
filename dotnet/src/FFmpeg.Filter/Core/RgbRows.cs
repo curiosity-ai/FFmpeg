@@ -23,8 +23,44 @@ internal readonly struct RgbLayout
 
     public readonly int SampleSize;
 
+    /// <summary>All components are bytes of 3 or 4 byte pixels.</summary>
+    public bool IsPackedBytes => SampleSize == 1 && Step is 3 or 4;
+
+    public int Offset(int c) => _offset[c];
+
     /// <summary>The samples of component c in row y; the next pixel is <see cref="Step"/> samples further.</summary>
     public Span<byte> Row(Frame f, int c, int y) => f.Row(_plane[c], y, f.Width * Step * SampleSize)[(_offset[c] * SampleSize)..];
+}
+
+/// <summary>Eight packed pixels of 3 or 4 bytes as 32-bit integers.</summary>
+internal static class PackedRgb
+{
+    /// <summary>The number of bytes a load or store at a pixel needs.</summary>
+    public static int Need(int step) => step == 3 ? 28 : 32;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> Load(ReadOnlySpan<byte> row, int x, int step)
+    {
+        if (step == 4) return Vector256.Create(row.Slice(4 * x, 32)).AsInt32();
+        var pick = Vector128.Create((byte)0, 1, 2, 255, 3, 4, 5, 255, 6, 7, 8, 255, 9, 10, 11, 255);
+        var r = row.Slice(3 * x, 28);
+        return Vector256.Create(Vector128.Shuffle(Vector128.Create(r[..16]), pick), Vector128.Shuffle(Vector128.Create(r[12..]), pick)).AsInt32();
+    }
+
+    /// <summary>Four bytes after the pixels are overwritten when the step is 3: go from left to right.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Store(Span<byte> row, int x, int step, Vector256<int> v)
+    {
+        if (step == 4)
+        {
+            v.AsByte().CopyTo(row.Slice(4 * x, 32));
+            return;
+        }
+        var pick = Vector128.Create((byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255);
+        var d = row.Slice(3 * x, 28);
+        Vector128.Shuffle(v.GetLower().AsByte(), pick).CopyTo(d);
+        Vector128.Shuffle(v.GetUpper().AsByte(), pick).CopyTo(d[12..]);
+    }
 }
 
 internal static class Floats
@@ -149,6 +185,7 @@ public abstract class RgbFilter : VideoFilter
         else MakeWritable(f);
         if (Depth == 32) Process<U16>(f, o, true);
         else if (Depth > 8) Process<U16>(f, o, false);
+        else if (_layout.IsPackedBytes) ProcessPacked(f);
         else Process<U8>(f, o, false);
         if (o != f) Graph.Recycle(f);
         Send(0, o);
@@ -159,6 +196,53 @@ public abstract class RgbFilter : VideoFilter
         foreach (ref var p in f.Planes) if (!p.Buffer!.IsWritable) return false;
         return true;
     }
+
+    /// <summary>Packed bytes: all components of a pixel at once, in place.</summary>
+    private void ProcessPacked(Frame f)
+    {
+        int step = _layout.Step, w = f.Width, need = PackedRgb.Need(step);
+        bool alpha = WithAlpha && _layout.Count == 4;
+        int sr = 8 * _layout.Offset(0), sg = 8 * _layout.Offset(1), sb = 8 * _layout.Offset(2), sa = step == 3 ? 24 : 48 - sr - sg - sb;
+        int keep = alpha || step == 3 ? 0 : 255 << sa;
+        var low = Vector256.Create(255);
+        for (int y = 0; y < f.Height; y++)
+        {
+            var row = f.Row(0, y, w * step);
+            Span<float> r = _row[0].AsSpan(0, w), g = _row[1].AsSpan(0, w), b = _row[2].AsSpan(0, w), a = _row[3].AsSpan(0, w);
+            int x = 0;
+            for (; x <= w - 8 && x * step + need <= row.Length; x += 8)
+            {
+                var v = PackedRgb.Load(row, x, step);
+                Vector256.ConvertToSingle(v >>> sr & low).CopyTo(r.Slice(x, 8));
+                Vector256.ConvertToSingle(v >>> sg & low).CopyTo(g.Slice(x, 8));
+                Vector256.ConvertToSingle(v >>> sb & low).CopyTo(b.Slice(x, 8));
+                if (alpha) Vector256.ConvertToSingle(v >>> sa & low).CopyTo(a.Slice(x, 8));
+            }
+            for (; x < w; x++)
+            {
+                var p = row.Slice(x * step, step);
+                (r[x], g[x], b[x]) = (p[sr >> 3], p[sg >> 3], p[sb >> 3]);
+                if (alpha) a[x] = p[sa >> 3];
+            }
+            Row(_row[0], _row[1], _row[2], _row[3]);
+            for (x = 0; x <= w - 8 && x * step + need <= row.Length; x += 8)
+            {
+                var v = Bytes8(r, x) << sr | Bytes8(g, x) << sg | Bytes8(b, x) << sb;
+                if (alpha) v |= Bytes8(a, x) << sa;
+                else if (keep != 0) v |= PackedRgb.Load(row, x, step) & Vector256.Create(keep);
+                PackedRgb.Store(row, x, step, v);
+            }
+            for (; x < w; x++)
+            {
+                var p = row.Slice(x * step, step);
+                (p[sr >> 3], p[sg >> 3], p[sb >> 3]) = ((byte)Floats.Clip(r[x], 255), (byte)Floats.Clip(g[x], 255), (byte)Floats.Clip(b[x], 255));
+                if (alpha) p[sa >> 3] = (byte)Floats.Clip(a[x], 255);
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Bytes8(ReadOnlySpan<float> s, int x) => Vector256.Min(Vector256.Max(Vector256.ConvertToInt32Native(Vector256.Create(s.Slice(x, 8))), default), Vector256.Create(255));
 
     private void Process<T>(Frame f, Frame o, bool f32) where T : struct, IPix
     {

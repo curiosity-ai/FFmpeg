@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dauddec : SmallBase
+internal partial class Fmt_dauddec : SmallBase
 {
     public const int AV_CHANNEL_ORDER_NATIVE = 1;
     public const int AV_CHAN_FRONT_CENTER = 2;

@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Codec.CPort;
 
-public abstract partial class Dsp
+internal abstract partial class Dsp
 {
     /// <summary>One codebook cell: 2x2 pixels, all planes at full size.</summary>
     public static void ff_apply_vector_2x2(RoqContext ri, int x, int y, roq_cell cell)
@@ -23,7 +23,7 @@ public abstract partial class Dsp
     }
 }
 
-public partial class Roq
+internal partial class Roq
 {
     /// <summary>The 2x2 cells (y0..y3, u, v from the lowest byte) and the 4x4 cells (four indices).</summary>
     private readonly ulong[] _cells = new ulong[256];

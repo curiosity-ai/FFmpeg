@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac
+internal partial class Dirac
 {
     public void ff_mpegvideoencdsp_init(MpegvideoEncDSPContext c, AVCodecContext avctx)
     {

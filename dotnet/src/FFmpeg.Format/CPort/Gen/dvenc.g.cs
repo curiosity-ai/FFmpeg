@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dvenc
+internal partial class Fmt_dvenc
 {
     public static readonly PU8 dv_aaux_packs_iec = PU8.Of([
         255, 255, 255, 80, 81, 82, 83, 255, 255, 80, 81, 82, 83, 255, 255, 255, 255, 255,

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class SmallBase : FmtBase
+internal partial class SmallBase : FmtBase
 {
     public const int AV_TIMECODE_FLAG_24HOURSMAX = 2;
     public const int AV_TIMECODE_FLAG_ALLOWNEGATIVE = 4;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public void ff_permute_scantable(PU8 dst, PU8 src, PU8 permutation)
     {

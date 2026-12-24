@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dvenc : SmallBase
+internal partial class Fmt_dvenc : SmallBase
 {
     public const int AV_PIX_FMT_YUV411P = 7;
     public const int AV_PIX_FMT_YUV420P = 0;

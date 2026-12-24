@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_pvfdec : FmtBase
+internal partial class Fmt_pvfdec : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
     private PS8 pvf_read_header_buffer = PS8.New(32);

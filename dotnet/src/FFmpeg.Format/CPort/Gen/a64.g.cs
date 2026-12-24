@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_a64 : SmallBase
+internal partial class Fmt_a64 : SmallBase
 {
     public const int AV_CODEC_ID_A64_MULTI = 142;
     public const int AV_CODEC_ID_A64_MULTI5 = 143;

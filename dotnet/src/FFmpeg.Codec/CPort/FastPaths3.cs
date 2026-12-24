@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     /// <summary>A glyph of eight pixels a row; every row is one 64 bit store.</summary>
     public void ff_draw_pc_font(PU8 dst, int linesize, PU8 font, int font_height, int ch, int fg, int bg)
@@ -23,7 +23,7 @@ public partial class Dsp
     }
 }
 
-public partial class Mvc
+internal partial class Mvc
 {
     private static readonly Vector128<ushort> s_bits = Vector128.Create((ushort)1, 2, 4, 8, 16, 32, 64, 128);
 
@@ -91,7 +91,7 @@ public partial class Mvc
     }
 }
 
-public partial class R210
+internal partial class R210
 {
     /// <summary>Splits words of three 10 bit samples, the lowest one at bit shift.</summary>
     public void unpack_row(PU16 hi, PU16 mid, PU16 lo, PU32 src, int n, int shift, int swap)
@@ -124,7 +124,7 @@ public partial class R210
     }
 }
 
-public partial class Rpza
+internal partial class Rpza
 {
     public void block1(PU16 dst, int stride, uint color)
     {
@@ -166,7 +166,7 @@ public partial class Rpza
     }
 }
 
-public partial class Yuv4
+internal partial class Yuv4
 {
     /// <summary>Two rows of 4:2:0 from groups of U, V, two samples of the first and two of the second row; the chroma is offset by 128.</summary>
     public void unpack_rows(PU8 y1, PU8 y2, PU8 u, PU8 v, PU8 src, int n)
@@ -186,7 +186,7 @@ public partial class Yuv4
     }
 }
 
-public partial class TrueMotion2
+internal partial class TrueMotion2
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int At(ReadOnlySpan<byte> ints, int i) => BinaryPrimitives.ReadInt32LittleEndian(ints[(i * 4)..]);
@@ -311,7 +311,7 @@ public partial class TrueMotion2
     }
 }
 
-public partial class V210
+internal partial class V210
 {
     /// <summary>Six pixels in four words: U0 Y0 V0 | Y1 U1 Y2 | V1 Y3 U2 | Y4 V2 Y5, 10 bits each.</summary>
     public void v210_planar_unpack_c(PU32 src, PU16 y, PU16 u, PU16 v, int width)
@@ -369,7 +369,7 @@ public partial class V210
     }
 }
 
-public partial class V210Enc
+internal partial class V210Enc
 {
     /// <summary>The inverse of the decoder's step; y holds six samples, c holds U0 U1 U2 - V0 V1 V2 -.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -419,7 +419,7 @@ public partial class V210Enc
     }
 }
 
-public partial class Adpcm
+internal partial class Adpcm
 {
     // For each of 89 step indices and 16 nibbles: the change of the predictor, and the next step index times 16
     private static readonly int[] s_qtDiff = new int[89 * 16];

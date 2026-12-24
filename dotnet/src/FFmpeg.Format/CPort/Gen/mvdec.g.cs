@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mvdec : FmtBase
+internal partial class Fmt_mvdec : FmtBase
 {
     public const int AUDIO_FORMAT_SIGNED = 401;
     public const int AVERROR_PATCHWELCOME = -1163346256;

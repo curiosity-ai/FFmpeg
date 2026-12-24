@@ -6,7 +6,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Cbs
+internal partial class Cbs
 {
     /// <summary>
     /// Finds the parts of a packet that common encryption leaves in the clear (headers) and those that it encrypts (slice data).

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class FmtBase
+internal partial class FmtBase
 {
     public static readonly SPtr<AVCodecTag> ff_codec_smjpeg_video_tags = SPtr<AVCodecTag>.Of([
         new AVCodecTag { id = AV_CODEC_ID_MJPEG, tag = 1179207242u },

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac
+internal partial class Dirac
 {
     /// <summary>magic number division by 3 from schroedinger</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

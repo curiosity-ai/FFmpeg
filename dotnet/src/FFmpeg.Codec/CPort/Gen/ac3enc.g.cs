@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3EncFixed
+internal partial class Ac3EncFixed
 {
     public static readonly SPtr<AVChannelLayout> ff_ac3_ch_layouts = SPtr<AVChannelLayout>.Of([
        

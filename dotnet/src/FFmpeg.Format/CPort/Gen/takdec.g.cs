@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_takdec
+internal partial class Fmt_takdec
 {
     public int tak_probe(AVProbeData p)
     {

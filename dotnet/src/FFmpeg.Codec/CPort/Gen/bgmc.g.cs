@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Als : KbdBase
+internal partial class Als : KbdBase
 {
     public const int FIRST_QTR = 65536;
     public const int FREQ_BITS = 14;

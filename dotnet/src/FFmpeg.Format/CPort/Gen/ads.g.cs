@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ads : FmtBase
+internal partial class Fmt_ads : FmtBase
 {
     public const int AV_CODEC_ID_ADPCM_PSX = 69669;
     public const int AV_CODEC_ID_PCM_S16LE_PLANAR = 65554;

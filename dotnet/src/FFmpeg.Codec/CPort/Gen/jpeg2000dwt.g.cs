@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public int ff_jpeg2000_dwt_init(DWTContext s, PS32 border, int decomp_levels, int type)
     {

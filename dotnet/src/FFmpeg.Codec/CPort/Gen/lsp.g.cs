@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CelpBase
+internal partial class CelpBase
 {
     public void ff_acelp_reorder_lsf(PS16 lsfq, int lsfq_min_distance, int lsfq_min, int lsfq_max, int lp_order)
     {

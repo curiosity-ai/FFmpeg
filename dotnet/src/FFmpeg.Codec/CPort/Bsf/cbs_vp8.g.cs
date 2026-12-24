@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Cbs
+internal partial class Cbs
 {
     /// <summary>A new instance of the module with its description.</summary>
     public static CodedBitstreamType ff_cbs_type_vp8() => new Cbs().ff_cbs_type_vp8_();

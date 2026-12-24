@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Tak : Dsp
+internal partial class Tak : Dsp
 {
     public const int AV_CHAN_BACK_CENTER = 8;
     public const int AV_CHAN_BACK_LEFT = 4;

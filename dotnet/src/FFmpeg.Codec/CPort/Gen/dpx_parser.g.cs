@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class dpx_parser : CLibParser
+internal partial class dpx_parser : CLibParser
 {
     public const int AV_CODEC_ID_DPX = 128;
     public const int AV_CODEC_ID_NONE = 0;

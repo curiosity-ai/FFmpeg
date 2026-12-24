@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     /// <summary>Read a major sync info header - contains high level information about  the stream - sample rate, channel arrangement etc. Most of this  information is not actually necessary for decoding, only for playback.  gb must be a freshly initialized GetBitContext with no bits read.</summary>
     public int ff_mlp_read_major_sync(object log_ctx, MLPHeaderInfo mh, GetBitContext gb)

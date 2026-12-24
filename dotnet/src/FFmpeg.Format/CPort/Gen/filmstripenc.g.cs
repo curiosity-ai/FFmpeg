@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_filmstripenc : FmtBase
+internal partial class Fmt_filmstripenc : FmtBase
 {
     public const int AV_PIX_FMT_RGBA = 26;
 

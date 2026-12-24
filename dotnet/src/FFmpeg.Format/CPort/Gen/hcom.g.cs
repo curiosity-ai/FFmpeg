@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_hcom : FmtBase
+internal partial class Fmt_hcom : FmtBase
 {
     public const int AV_CODEC_ID_HCOM = 86105;
 

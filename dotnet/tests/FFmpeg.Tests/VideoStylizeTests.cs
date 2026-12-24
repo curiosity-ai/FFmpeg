@@ -275,6 +275,8 @@ public class VideoStylizeTests
         0 format=gbrp,zoompan=z=1.5:d=1:s=160x120
         0 zoompan=z=pzoom+0.1:d=in+1:x=x+duration+pduration:y=time*20+it+frame+a+sar+dar+hsub+vsub:s=64x48
         0 zoompan=z=1:d=1:s=160x120
+        0 zoompan=d=3:s=160x120,fps=50
+        0 zoompan=d=3:s=160x120,tpad=stop=3:start=2
         ! zoompan=z=foo
         ! zoompan=d=foo
         tiltandshift=pad=150

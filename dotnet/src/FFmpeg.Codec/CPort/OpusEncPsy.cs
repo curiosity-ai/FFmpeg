@@ -1,7 +1,7 @@
 // Port of the band cost and the intensity stereo search of libavcodec/opus/enc_psy.c (LGPL-2.1-or-later).
 namespace FFmpeg.Codec.CPort;
 
-public partial class OpusEnc
+internal partial class OpusEnc
 {
     /// <summary>All that the cost of coding a band depends on, apart from what is constant during the search of a frame.</summary>
     private readonly record struct BandState(uint Range, uint TotalBits, int Remaining, int Bits, bool Intensity, bool DualStereo);

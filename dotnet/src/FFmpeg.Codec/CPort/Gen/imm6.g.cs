@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Imm6 : Dsp
+internal partial class Imm6 : Dsp
 {
     public const int AVERROR_EOF = -541478725;
     public const int AVMEDIA_TYPE_VIDEO = 0;

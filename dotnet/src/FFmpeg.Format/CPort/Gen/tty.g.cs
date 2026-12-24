@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_bintext
+internal partial class Fmt_bintext
 {
     public int isansicode(int x)
     {
