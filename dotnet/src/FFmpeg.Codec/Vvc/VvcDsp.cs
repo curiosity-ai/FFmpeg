@@ -128,8 +128,8 @@ internal abstract class VvcDsp
     internal abstract void Classify(Ptr<int> classIdx, Ptr<int> transposeIdx, HPtr<byte> src, int srcStride, int width, int height, int vbPos, Ptr<int> gradientTmp);
     internal abstract void ReconCoeffAndClip(Ptr<short> coeff, Ptr<short> clip, Ptr<int> classIdx, Ptr<int> transposeIdx, int size, Ptr<short> coeffSet, Ptr<byte> clipIdxSet, Ptr<byte> classToFilt);
     internal abstract void GetClipFromIdx(Ptr<short> clip, Ptr<byte> clipIdx);
-    internal abstract void FilterChroma(int vertical, HPtr<byte> pix, int stride, Ptr<int> beta, Ptr<int> tc, Ptr<byte> noP, Ptr<byte> noQ, Ptr<byte> maxLenP, Ptr<byte> maxLenQ, int shift);
-    internal abstract void FilterLuma(int vertical, HPtr<byte> pix, int stride, Ptr<int> beta, Ptr<int> tc, Ptr<byte> noP, Ptr<byte> noQ, Ptr<byte> maxLenP, Ptr<byte> maxLenQ, int horCtuEdge);
+    internal abstract void FilterChroma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int shift);
+    internal abstract void FilterLuma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int horCtuEdge);
     internal abstract int LadfLevel(int vertical, HPtr<byte> pix, int stride);
     internal abstract void BandFilter(int tab, HPtr<byte> dst, HPtr<byte> src, int strideDst, int strideSrc, HPtr<short> saoOffsetVal, int saoLeftClass, int width, int height);
     internal abstract void EdgeFilter(int tab, HPtr<byte> dst, HPtr<byte> src, int strideDst, HPtr<short> saoOffsetVal, int eo, int width, int height);
@@ -236,4 +236,11 @@ internal sealed partial class VvcDsp<P> : VvcDsp where P : struct, IPixel
             case 8 * VVC_DCT8 + 4: VvcInvDct8_32(coeffs, stride, nz); break;
         }
     }
+}
+
+/// <summary>The values of the 4 sample parts of an edge.</summary>
+internal struct DeblockEdge
+{
+    public InlineArray4<int> Beta, Tc;
+    public InlineArray4<byte> NoP, NoQ, MaxLenP, MaxLenQ;
 }

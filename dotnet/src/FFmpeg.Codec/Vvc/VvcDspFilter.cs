@@ -792,19 +792,19 @@ internal sealed partial class VvcDsp<P>
         }
     }
 
-    internal override void FilterChroma(int vertical, HPtr<byte> pix, int stride, Ptr<int> beta, Ptr<int> tc, Ptr<byte> noP, Ptr<byte> noQ,
-        Ptr<byte> maxLenP, Ptr<byte> maxLenQ, int shift) =>
-        LoopFilterChroma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size, beta, tc, noP, noQ, maxLenP, maxLenQ, shift);
+    internal override void FilterChroma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int shift) =>
+        LoopFilterChroma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size,
+            ((Span<int>)edge.Beta).P(), ((Span<int>)edge.Tc).P(), ((Span<byte>)edge.NoP).P(), ((Span<byte>)edge.NoQ).P(), ((Span<byte>)edge.MaxLenP).P(), ((Span<byte>)edge.MaxLenQ).P(), shift);
 
-    internal override void FilterLuma(int vertical, HPtr<byte> pix, int stride, Ptr<int> beta, Ptr<int> tc, Ptr<byte> noP, Ptr<byte> noQ,
-        Ptr<byte> maxLenP, Ptr<byte> maxLenQ, int horCtuEdge)
+    internal override void FilterLuma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int horCtuEdge)
     {
         if (Simd256)
         {
-            DeblockLumaSimd(pix, stride, vertical != 0, beta, tc, noP, noQ, maxLenP, maxLenQ, horCtuEdge);
+            DeblockLumaSimd(pix, stride, vertical != 0, ref edge, horCtuEdge);
             return;
         }
-        LoopFilterLuma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size, beta, tc, noP, noQ, maxLenP, maxLenQ, horCtuEdge);
+        LoopFilterLuma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size,
+            ((Span<int>)edge.Beta).P(), ((Span<int>)edge.Tc).P(), ((Span<byte>)edge.NoP).P(), ((Span<byte>)edge.NoQ).P(), ((Span<byte>)edge.MaxLenP).P(), ((Span<byte>)edge.MaxLenQ).P(), horCtuEdge);
     }
 
     internal override int LadfLevel(int vertical, HPtr<byte> _pix, int stride)

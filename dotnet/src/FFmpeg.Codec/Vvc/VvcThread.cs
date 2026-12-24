@@ -192,7 +192,7 @@ internal sealed partial class VvcDecoder : ISliceWork
         AwaitParsed(row - 1, width, height);
         AwaitParsed(row, width, height);
         RunRow(lc, 0, row, row, width, height);
-        RunRow(lc, 1, row, row, width, height);
+        // stage 2 also runs stage 1, whose samples are then still in the cache
         RunRow(lc, 2, row, row, width, height);
         RunRow(lc, 3, row, row - 1, width, height);
         RunRow(lc, 4, row, row - 1, width, height);
@@ -219,6 +219,11 @@ internal sealed partial class VvcDecoder : ISliceWork
             int rs = row * width + rx;
             if (_ctuSlice[rs] is { } sc && _ctuIndex[rs] < _ctuEp[rs].FailedAt)
             {
+                if (stage == 2)
+                {
+                    try { RunStage(lc, sc, 1, rs, rx, row); }
+                    catch (Exception e) { Fail(e, _parseJobs + ((long)job * StageCount + 1) * width + rx); }
+                }
                 try { RunStage(lc, sc, stage, rs, rx, row); }
                 catch (Exception e) { Fail(e, _parseJobs + ((long)job * StageCount + stage) * width + rx); }
             }

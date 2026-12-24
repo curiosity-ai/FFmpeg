@@ -839,7 +839,7 @@ internal static partial class Vvc
                 ref Mv mv = ref mvf.Mv[i];
                 mv.X += (1 - 2 * i) * dmv[0];
                 mv.Y += (1 - 2 * i) * dmv[1];
-                VvcClipMv(new Ptr<Mv>(ref mv));
+                VvcClipMv(ref mv);
             }
         }
         if (minSad < 2 * blockW * blockH)

@@ -224,20 +224,16 @@ internal static partial class Vvc
         return availableFlagLXCol;
     }
 
-    internal static void VvcSetMvf(VvcLocal lc, int x0, int y0, int w, int h, Ptr<MvField> mvf)
+    internal static void VvcSetMvf(VvcLocal lc, int x0, int y0, int w, int h, ref readonly MvField mvf)
     {
-        VvcFrameCtx fc = lc.Fc;
-        HPtr<MvField> tabMvf = fc.Tab.Mvf;
-        int minPuWidth = fc.Ps.Pps.MinPuWidth;
-        int minPuSize = 1 << MIN_PU_LOG2;
-        for (int dy = 0; dy < h; dy += minPuSize)
+        var fc = lc.Fc;
+        int stride = fc.Ps.Pps.MinPuWidth, n = (w + 3) >> MIN_PU_LOG2;
+        var v = mvf;
+        var row = fc.Tab.Mvf + ((y0 >> MIN_PU_LOG2) * stride + (x0 >> MIN_PU_LOG2));
+        for (int y = 0; y < h; y += 1 << MIN_PU_LOG2, row += stride)
         {
-            for (int dx = 0; dx < w; dx += minPuSize)
-            {
-                int x = x0 + dx;
-                int y = y0 + dy;
-                tabMvf[(y >> MIN_PU_LOG2) * minPuWidth + (x >> MIN_PU_LOG2)] = mvf[0];
-            }
+            var to = row.Span(n);
+            for (int i = 0; i < to.Length; i++) to[i] = v;
         }
     }
 
@@ -439,18 +435,18 @@ internal static partial class Vvc
                     int mask = i + 1;
                     if (((uint)mi.PredFlag & (uint)mask) != 0)
                     {
-                        Ptr<SubblockParams> sp = @params.P(i);
-                        int xPosCb = sp.V.IsFallback != 0 ? cu.CbWidth >> 1 : 2 + (sbx << MIN_CU_LOG2);
-                        int yPosCb = sp.V.IsFallback != 0 ? cu.CbHeight >> 1 : 2 + (sby << MIN_CU_LOG2);
-                        Ptr<Mv> mv = ((Span<Mv>)mvf.Mv).P(i);
+                        ref SubblockParams sp = ref @params[i];
+                        int xPosCb = sp.IsFallback != 0 ? cu.CbWidth >> 1 : 2 + (sbx << MIN_CU_LOG2);
+                        int yPosCb = sp.IsFallback != 0 ? cu.CbHeight >> 1 : 2 + (sby << MIN_CU_LOG2);
+                        ref Mv mv = ref mvf.Mv[i];
 
-                        mv.V.X = sp.V.MvScaleHor + sp.V.DHorX * xPosCb + sp.V.DHorY * yPosCb;
-                        mv.V.Y = sp.V.MvScaleVer + sp.V.DVerX * xPosCb + sp.V.DVerY * yPosCb;
-                        VvcRoundMv(mv, 0, MAX_CU_DEPTH);
-                        VvcClipMv(mv);
+                        mv.X = sp.MvScaleHor + sp.DHorX * xPosCb + sp.DHorY * yPosCb;
+                        mv.Y = sp.MvScaleVer + sp.DVerX * xPosCb + sp.DVerY * yPosCb;
+                        VvcRoundMv(ref mv, 0, MAX_CU_DEPTH);
+                        VvcClipMv(ref mv);
                     }
                 }
-                VvcSetMvf(lc, x0, y0, sbw, sbh, new Ptr<MvField>(ref mvf));
+                VvcSetMvf(lc, x0, y0, sbw, sbh, ref mvf);
             }
         }
     }
@@ -485,9 +481,9 @@ internal static partial class Vvc
                 int y0 = cu.Y0 + y;
 
                 if (sType == 0)
-                    VvcSetMvf(lc, x0, y0, blockSize, blockSize, pu.GpmMv.H());
+                    VvcSetMvf(lc, x0, y0, blockSize, blockSize, ref pu.GpmMv[0]);
                 else if (sType == 1 || (sType == 2 && predFlag != PF_BI))
-                    VvcSetMvf(lc, x0, y0, blockSize, blockSize, pu.GpmMv.H(1));
+                    VvcSetMvf(lc, x0, y0, blockSize, blockSize, ref pu.GpmMv[1]);
                 else
                 {
                     MvField mvf = pu.GpmMv[0];
@@ -496,7 +492,7 @@ internal static partial class Vvc
                     mvf.PredFlag = PF_BI;
                     mvf.RefIdx[lx] = mv1.V.RefIdx[lx];
                     mvf.Mv[lx] = mv1.V.Mv[lx];
-                    VvcSetMvf(lc, x0, y0, blockSize, blockSize, new Ptr<MvField>(ref mvf));
+                    VvcSetMvf(lc, x0, y0, blockSize, blockSize, ref mvf);
                 }
             }
         }
@@ -505,7 +501,7 @@ internal static partial class Vvc
     internal static void VvcStoreMvf(VvcLocal lc, Ptr<MvField> mvf)
     {
         CodingUnit cu = lc.Cu;
-        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, mvf);
+        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, ref mvf.V);
     }
 
     internal static void VvcStoreMv(VvcLocal lc, MotionInfo mi)
@@ -526,7 +522,7 @@ internal static partial class Vvc
                 mvf.RefIdx[i] = mi.RefIdx[i];
             }
         }
-        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, new Ptr<MvField>(ref mvf));
+        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, ref mvf);
     }
 
     internal static int IsAvailable(VvcFrameCtx fc, int x0, int y0)
@@ -1106,7 +1102,7 @@ internal static partial class Vvc
                         mvf.PredFlag = ctrMvf.PredFlag;
                         ((Span<Mv>)mvf.Mv).P().CopyFrom(((Span<Mv>)ctrMvf.Mv).P(), 2);
                     }
-                    VvcSetMvf(lc, x, y, sbw, sbh, new Ptr<MvField>(ref mvf));
+                    VvcSetMvf(lc, x, y, sbw, sbh, ref mvf);
                 }
             }
             return 1;
@@ -1906,25 +1902,30 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.2.14 Rounding process for motion vectors</summary>
-    internal static void VvcRoundMv(Ptr<Mv> mv, int lshift, int rshift)
+    internal static void VvcRoundMv(Ptr<Mv> mv, int lshift, int rshift) => VvcRoundMv(ref mv.V, lshift, rshift);
+
+    internal static void VvcRoundMv(ref Mv mv, int lshift, int rshift)
     {
         if (rshift != 0)
         {
             int offset = 1 << rshift - 1;
-            mv.V.X = (mv.V.X + offset - (mv.V.X >= 0 ? 1 : 0) >> rshift) * (1 << lshift);
-            mv.V.Y = (mv.V.Y + offset - (mv.V.Y >= 0 ? 1 : 0) >> rshift) * (1 << lshift);
+            mv.X = (mv.X + offset - (mv.X >= 0 ? 1 : 0) >> rshift) * (1 << lshift);
+            mv.Y = (mv.Y + offset - (mv.Y >= 0 ? 1 : 0) >> rshift) * (1 << lshift);
         }
         else
         {
-            mv.V.X = mv.V.X * (1 << lshift);
-            mv.V.Y = mv.V.Y * (1 << lshift);
+            mv.X = mv.X * (1 << lshift);
+            mv.Y = mv.Y * (1 << lshift);
         }
     }
 
-    internal static void VvcClipMv(Ptr<Mv> mv)
+    internal static void VvcClipMv(Ptr<Mv> mv) => VvcClipMv(ref mv.V);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void VvcClipMv(ref Mv mv)
     {
-        mv.V.X = Clip(mv.V.X, MV_MIN, MV_MAX);
-        mv.V.Y = Clip(mv.V.Y, MV_MIN, MV_MAX);
+        mv.X = Clip(mv.X, MV_MIN, MV_MAX);
+        mv.Y = Clip(mv.Y, MV_MIN, MV_MAX);
     }
 
     internal static void VvcWrapMv(HPtr<Mv> mv)

@@ -398,15 +398,15 @@ internal sealed partial class VvcDsp<P>
         P.Store4(a, o + 6 * stride, y6);
     }
 
-    private static void DeblockLumaSimd(HPtr<byte> pix, int stride, bool vertical, Ptr<int> _beta, Ptr<int> _tc, Ptr<byte> _noP, Ptr<byte> _noQ, Ptr<byte> _maxLenP, Ptr<byte> _maxLenQ,
-        int horCtuEdge)
+    private static void DeblockLumaSimd(HPtr<byte> pix, int stride, bool vertical, ref DeblockEdge e, int horCtuEdge)
     {
         for (int i = 0; i < 2; i++)
         {
-            int tc = P.Depth < 10 ? (_tc[i] + (1 << (9 - P.Depth & 31))) >> (10 - P.Depth) : _tc[i] << (P.Depth - 10);
+            if (e.Tc[i] == 0) continue;
+            int tc = P.Depth < 10 ? (e.Tc[i] + (1 << (9 - P.Depth & 31))) >> (10 - P.Depth) : e.Tc[i] << (P.Depth - 10);
             if (tc == 0) continue;
-            int maxLenP = _maxLenP[i], maxLenQ = _maxLenQ[i];
-            DeblockLuma(pix.A!, pix.O + 4 * i * (vertical ? stride : P.Size), stride, vertical, tc, _beta[i] << (P.Depth - 8), _noP[i] != 0, _noQ[i] != 0,
+            int maxLenP = e.MaxLenP[i], maxLenQ = e.MaxLenQ[i];
+            DeblockLuma(pix.A!, pix.O + 4 * i * (vertical ? stride : P.Size), stride, vertical, tc, e.Beta[i] << (P.Depth - 8), e.NoP[i] != 0, e.NoQ[i] != 0,
                 maxLenP, maxLenQ, maxLenP > 3 && horCtuEdge == 0, maxLenQ > 3);
         }
     }
