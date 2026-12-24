@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Util;
@@ -106,18 +107,22 @@ internal abstract class VvcDsp
     internal abstract void WAvg(HPtr<byte> dst, int dstStride, HPtr<short> src0, HPtr<short> src1, int w, int h, int denom, int w0, int w1, int o);
     internal abstract void PutCiip(HPtr<byte> dst, int dstStride, int w, int h, HPtr<byte> inter, int interStride, int intraWeight);
     internal abstract void PutGpm(HPtr<byte> dst, int dstStride, int w, int h, HPtr<short> src0, HPtr<short> src1, HPtr<byte> weights, int stepX, int stepY);
-    internal abstract void BdofFetchSamples(HPtr<short> dst, HPtr<byte> src, int srcStride, int xFrac, int yFrac, int w, int h);
-    internal abstract void FetchSamples(HPtr<short> dst, HPtr<byte> src, int srcStride, int xFrac, int yFrac);
+    internal abstract void ProfFetch(HPtr<short> dst, HPtr<byte> src, int srcStride, HPtr<sbyte> hf, HPtr<sbyte> vf, int xFrac, int yFrac);
     internal abstract void ApplyProf(HPtr<short> dst, HPtr<short> src, HPtr<short> diffX, HPtr<short> diffY);
     internal abstract void ApplyProfUni(HPtr<byte> dst, int dstStride, HPtr<short> src, HPtr<short> diffX, HPtr<short> diffY);
     internal abstract void ApplyProfUniW(HPtr<byte> dst, int dstStride, HPtr<short> src, HPtr<short> diffX, HPtr<short> diffY, int denom, int wx, int ox);
-    internal abstract void ApplyBdof(HPtr<byte> dst, int dstStride, HPtr<short> src0, HPtr<short> src1, int w, int h);
+    internal abstract void ApplyBdof(HPtr<byte> dst, int dstStride, HPtr<short> src0, HPtr<short> src1, int w, int h, HPtr<byte> int0, int stride0, HPtr<byte> int1, int stride1);
     internal abstract void Dmvr(int my, int mx, HPtr<short> dst, HPtr<byte> src, int srcStride, int h, long fx, long fy, int w);
     internal abstract int Sad(HPtr<short> src0, HPtr<short> src1, int dx, int dy, int w, int h);
+    /// <summary>All offsets of a 5x5 search but the one in the middle.</summary>
+    internal virtual void SadSearch(HPtr<short> src0, HPtr<short> src1, int w, int h, Span<int> sad)
+    {
+        for (int i = 0; i < 25; i++) if (i != 12) sad[i] = Sad(src0, src1, i % 5, i / 5, w, h);
+    }
     internal abstract void IntraCclmPred(VvcLocal lc, int x0, int y0, int width, int height);
     internal abstract void LmcsScaleChroma(VvcLocal lc, Ptr<int> coeff, int width, int height, int x0Cu, int y0Cu);
     internal abstract void IntraPred(VvcLocal lc, int x0, int y0, int width, int height, int cIdx);
-    internal abstract void Filter(HPtr<byte> dst, int stride, int width, int height, HPtr<ushort> lut);
+    internal abstract void LmcsMap(HPtr<byte> dst, int stride, int width, int height, VvcLmcs lmcs, bool inverse);
     internal abstract void Filter(int chroma, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int width, int height, HPtr<short> filter, Ptr<short> clip, int vbPos);
     internal abstract void FilterCc(HPtr<byte> dst, int dstStride, HPtr<byte> luma, int lumaStride, int width, int height, int hs, int vs, HPtr<short> filter, int vbPos);
     internal abstract void Classify(Ptr<int> classIdx, Ptr<int> transposeIdx, HPtr<byte> src, int srcStride, int width, int height, int vbPos, Ptr<int> gradientTmp);
@@ -158,8 +163,11 @@ internal sealed partial class VvcDsp<P> : VvcDsp where P : struct, IPixel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Clip(int v) => (v & ~((1 << P.Depth) - 1)) != 0 ? ~v >> 31 & (1 << P.Depth) - 1 : v;
 
-    internal override void EmulatedEdgeMc(HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int blockW, int blockH, int x, int y, int w, int h) =>
+    internal override void EmulatedEdgeMc(HPtr<byte> dst, HPtr<byte> src, int dstStride, int srcStride, int blockW, int blockH, int x, int y, int w, int h)
+    {
+        if (Avx2.IsSupported && ClampedCopy(dst.A!, dst.O, dstStride, src.A!, src.O, srcStride, blockW, blockH, x, y, w, h)) return;
         Dsp.EmulatedEdge.Copy(dst.A!, dst.O, dstStride, src.A!, src.O - y * srcStride - x * P.Size, srcStride, blockW, blockH, x, y, w, h, P.Size);
+    }
 
     internal override void AddResidual(HPtr<byte> _dst, HPtr<int> res, int w, int h, int stride)
     {

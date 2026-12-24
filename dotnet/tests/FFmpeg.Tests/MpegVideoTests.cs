@@ -130,6 +130,31 @@ public class MpegVideoTests
 /// <summary>Demuxes and decodes the video of damaged copies: only FFmpegException may escape and decoding must end.</summary>
 internal static class VideoFuzz
 {
+    /// <summary>
+    /// Flips bits of the file (one in about 20 kB, not in the first bytes) and compares the decoded pictures, with their concealed parts, with C.
+    /// Where frames start that have no usable slice, C shows old memory of its buffer pool: use seeds without such frames.
+    /// </summary>
+    public static void Concealed(string file, params int[] seeds)
+    {
+        byte[] data = File.ReadAllBytes(file);
+        var failures = new List<string>();
+        foreach (int seed in seeds)
+        {
+            var random = new Random(seed);
+            byte[] bad = [.. data];
+            for (int i = Math.Max(4, data.Length / 20000); i > 0; i--) bad[random.Next(400, data.Length)] ^= (byte)(1 << random.Next(8));
+            string tmp = Path.Combine(Path.GetTempPath(), $"conceal-{Guid.NewGuid():N}{Path.GetExtension(file)}");
+            try
+            {
+                File.WriteAllBytes(tmp, bad);
+                Reference.AssertSame(tmp, "-map 0:v:0 -f framecrc");
+            }
+            catch (Xunit.Sdk.XunitException e) { failures.Add($"seed {seed}: {e.Message}"); }
+            finally { File.Delete(tmp); }
+        }
+        Assert.True(failures.Count == 0, string.Join('\n', failures));
+    }
+
     public static void Run(string input, int variants = 8)
     {
         var original = File.ReadAllBytes(input);

@@ -174,7 +174,7 @@ internal sealed partial class Probe
             if (!_d.SeekFile(-1, -long.MaxValue, target, long.MaxValue, SeekFlags.None)) throw FFmpegException.InvalidArgument($"Could not seek to position {interval.Start}");
         }
         using var pkt = new Packet();
-        for (; _d.ReadFrame(pkt); pkt.Unref())
+        for (; ReadPacket(pkt); pkt.Unref())
         {
             if (pkt.StreamIndex >= _streams.Count || !_streams[pkt.StreamIndex].Selected) continue;
             var s = _streams[pkt.StreamIndex];
@@ -195,6 +195,17 @@ internal sealed partial class Probe
             if (_readFrames) Decode(s, pkt);
         }
         if (_readFrames) foreach (var s in _streams) Decode(s, null);
+    }
+
+    /// <summary>av_read_frame; an error ends the input, and the frames decoded so far are still shown.</summary>
+    private bool ReadPacket(Packet pkt)
+    {
+        try { return _d.ReadFrame(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Error(e.Message);
+            return false;
+        }
     }
 
     /// <summary>process_frame until the packet is used up; null drains the decoder.</summary>
@@ -218,8 +229,10 @@ internal sealed partial class Probe
         while (decoder.TryReceive(_frame))
         {
             s.Frames++;
+            // the data of a view precedes that of the stream
+            int at = _frame.SideData is [{ Type: FrameViewId }, ..] views ? views is [_, { Type: FrameStereo3d }, ..] ? 2 : 1 : 0;
             foreach (var sd in s.StreamSideData)
-                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(0, sd);
+                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(at, sd);
             if (ShowFrames) ShowFrame(s, _frame);
             if (_frame.SideData is { } list)
             {
@@ -260,7 +273,7 @@ internal sealed partial class Probe
         _t.End();
     }
 
-    private const int FrameA53Cc = 1, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameExif = 31;
+    private const int FrameA53Cc = 1, FrameStereo3d = 2, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameViewId = 29, FrameExif = 31;
 
     private static string? TypeName(MediaType t) => t switch
     {
@@ -435,10 +448,54 @@ internal sealed partial class Probe
                 break;
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
+            case FrameViewId when d.Length >= 4: _t.Int("view_id", BinaryPrimitives.ReadInt32LittleEndian(d)); break;
             case 26 when d.Length >= 24: ShowAmbient(d); break;
+            case FrameFilmGrain when d.Length >= 10848: ShowFilmGrain(d); break;
             case FrameIcc or FrameExif:
                 if (sd.Name is not null) _t.Str("name", sd.Name);
                 _t.Int("size", d.Length); break;
+        }
+        _t.End();
+    }
+
+    /// <summary>print_film_grain_params for H.274; the other type needs an AV1 decoder.</summary>
+    private void ShowFilmGrain(ReadOnlySpan<byte> d)
+    {
+        _t.Str("type", I32(d, 0) switch { 0 => "none", 1 => "av1", _ => "h274" });
+        _t.Str("seed", BinaryPrimitives.ReadUInt64LittleEndian(d[8..]).ToString(CultureInfo.InvariantCulture));
+        _t.Int("width", I32(d, 16));
+        _t.Int("height", I32(d, 20));
+        _t.Int("subsampling_x", I32(d, 24));
+        _t.Int("subsampling_y", I32(d, 28));
+        _t.Str("color_range", ProbeTables.ColorRange(I32(d, 32)) ?? "unknown");
+        _t.Str("color_primaries", ProbeTables.ColorPrimaries(I32(d, 36)) ?? "unknown");
+        _t.Str("color_trc", ProbeTables.ColorTransfer(I32(d, 40)) ?? "unknown");
+        _t.Str("color_space", ProbeTables.ColorSpace(I32(d, 44)) ?? "unknown");
+        if (I32(d, 0) == 1) return;
+        _t.Int("model_id", I32(d, 56));
+        _t.Int("blending_mode_id", I32(d, 60));
+        _t.Int("log2_scale_factor", I32(d, 64));
+        _t.Begin(SectionId.FrameSideDataComponentList);
+        ReadOnlySpan<string> names = ["Y", "Cb", "Cr"];
+        for (int c = 0; c < 3; c++)
+        {
+            if (I32(d, 68 + 4 * c) == 0) continue;
+            _t.Begin(SectionId.FrameSideDataComponent, names[c]);
+            _t.Int(c > 0 ? "bit_depth_chroma" : "bit_depth_luma", I32(d, c > 0 ? 52 : 48));
+            _t.Begin(SectionId.FrameSideDataPieceList);
+            int intervals = Math.Min((int)BinaryPrimitives.ReadUInt16LittleEndian(d[(80 + 2 * c)..]), 256), values = Math.Min((int)d[86 + c], 6);
+            for (int i = 0; i < intervals; i++)
+            {
+                _t.Begin(SectionId.FrameSideDataPiece, "Intensity interval");
+                _t.Int("intensity_interval_lower_bound", d[89 + 256 * c + i]);
+                _t.Int("intensity_interval_upper_bound", d[857 + 256 * c + i]);
+                var list = new string[values];
+                for (int j = 0; j < values; j++) list[j] = BinaryPrimitives.ReadInt16LittleEndian(d[(1626 + 2 * (6 * (256 * c + i) + j))..]).ToString(CultureInfo.InvariantCulture);
+                _t.Str("comp_model_value", string.Join(' ', list));
+                _t.End();
+            }
+            _t.End();
+            _t.End();
         }
         _t.End();
     }

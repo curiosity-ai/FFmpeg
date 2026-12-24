@@ -51,6 +51,52 @@ public class HevcTests
     [Fact]
     public void TruncatedSlice() => AssertSame(Fate("mpegts/loewe.ts"), "-map 0:v -fps_mode passthrough -f framecrc");
 
+    /// <summary>The alpha plane comes from a second layer.</summary>
+    [Fact]
+    public void AlphaLayer() => AssertSame(Fate("hevc/alpha.mp4"), Decode);
+
+    /// <summary>MV-HEVC: both views from one decoder output, or the second one alone.</summary>
+    [Theory]
+    [InlineData("hevc-conformance/MVHEVCS_B.bit", "-1")]
+    [InlineData("hevc-conformance/MVHEVCS_E.bit", "1,0")]
+    [InlineData("hevc-conformance/MVHEVCS_F.bit", "1")]
+    [InlineData("hevc/multiview.mov", "-1")]
+    [InlineData("hevc/pico-mv-hevc.mp4", "-1")]
+    [InlineData("hevc/mv_nuh_layer_id.bit", "-1")]
+    public void ViewIds(string file, string ids) => AssertSame(Fate(file), Decode, "-view_ids " + ids);
+
+    [Theory]
+    [InlineData("hevc-conformance/MVHEVCS_A.bit", "-map 0:view:0 -map 0:view:1 -vf setpts=N:strip_fps=1")]
+    [InlineData("hevc-conformance/MVHEVCS_A.bit", "-map 0:v:view:all")]
+    [InlineData("hevc-conformance/MVHEVCS_A.bit", "-filter_complex [0:v:vidx:0][0:v:vidx:1]overlay=100:100")]
+    [InlineData("hevc/multiview.mov", "-map 0:v:vpos:left -map 0:v:vpos:right")]
+    public void ViewSpecifiers(string file, string args) => AssertSame(Fate(file), args + " -f framecrc");
+
+    /// <summary>
+    /// Damaged slice data of tiles: the same blocks are decoded as in C. The other blocks show an old picture; which one depends in C on
+    /// when the threads of the tool give frames back, so most damaged streams have no fixed result.
+    /// </summary>
+    [Theory]
+    [InlineData("hevc-conformance/TILES_B_Cisco_1.bit", 1)]
+    [InlineData("hevc-conformance/TILES_B_Cisco_1.bit", 2)]
+    [InlineData("hevc-conformance/TILES_B_Cisco_1.bit", 3)]
+    public void DamagedSameAsC(string file, int seed)
+    {
+        byte[] d = File.ReadAllBytes(Fate(file));
+        int from = d.AsSpan().IndexOf("mdat"u8), to = d.Length;
+        if (from >= 0) to = from - 4 + System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(d.AsSpan(from - 4));
+        from = Math.Max(from, 0) + 2000;
+        var r = new Random(seed);
+        for (int i = 0; i < 6; i++) d[r.Next(from, to)] ^= (byte)(1 << r.Next(8));
+        string tmp = Path.Combine(Path.GetTempPath(), $"hevc-{Guid.NewGuid():N}{Path.GetExtension(file)}");
+        try
+        {
+            File.WriteAllBytes(tmp, d);
+            AssertSame(tmp, "-frames:v 40 " + Decode);
+        }
+        finally { File.Delete(tmp); }
+    }
+
     /// <summary>The last frame carries the discard flag of the edit list.</summary>
     [Fact]
     public void DiscardedFrame() => AssertSame(Fate("mov/elst_ends_betn_b_and_i.mp4"), Decode);

@@ -621,7 +621,7 @@ internal sealed partial class MovMuxer
             {
                 long p = Begin(pb, "vvcC");
                 pb.WriteU32BE(0);
-                Attempt(() => NalUnits.WriteRecord(pb, vos, "VVC"));
+                Attempt(() => VvcConfig.Write(pb, vos, t.Tag == Fcc("vvc1")));
                 End(pb, p);
                 break;
             }

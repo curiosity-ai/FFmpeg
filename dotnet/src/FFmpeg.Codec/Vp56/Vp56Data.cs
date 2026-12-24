@@ -59,6 +59,8 @@ internal sealed partial class Vp56Ctx
     public readonly BitCtx Gb = new();
     public readonly uint[] NbNull = new uint[4];
     public int HaveUndamagedFrame;
+    /// <summary>-ec 0: damaged frames are dropped.</summary>
+    public bool NoConcealment;
     public int DiscardFrame;
 }
 

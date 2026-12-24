@@ -131,12 +131,14 @@ internal sealed class Av1Parser : Parser
     /// <summary>The body of the loop in av1_parser_parse.</summary>
     private void Describe()
     {
-        if (_spatialId > 0 || !_show && !_showExisting) return;
-        IsKey = _type == FrameKey && !_showExisting;
-        PictureType = _type switch { FrameKey or FrameIntraOnly => PictureType.I, FrameInter => PictureType.P, _ => PictureType.SP };
+        if (!_show && !_showExisting) return;
         Par ??= new() { CodecType = MediaType.Video, CodecId = CodecId.Av1 };
+        // the size of the last layer: of the decoder in C
         (Par.Width, Par.Height) = (_frameWidth, _frameHeight);
         Par.SampleAspectRatio = Rational.Reduce((long)_frameHeight * _renderWidth, (long)_frameWidth * _renderHeight);
+        if (_spatialId > 0) return;
+        IsKey = _type == FrameKey && !_showExisting;
+        PictureType = _type switch { FrameKey or FrameIntraOnly => PictureType.I, FrameInter => PictureType.P, _ => PictureType.SP };
     }
 
     private static bool UnitSize(ReadOnlySpan<byte> d, out int start, out int total)
