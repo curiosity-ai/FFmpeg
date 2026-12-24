@@ -651,4 +651,49 @@ internal static class MeCmp
         block = block[..64];
         for (int y = 0; y < 8; y += 2) (W16(L8x2(p, y * stride, stride)) - W16(L8x2(q, y * stride, stride))).AsInt16().CopyTo(block.Slice(8 * y, 16));
     }
+
+    /// <summary>diff_pixels of two blocks side by side (a - b), which go to block 0 and 1 of the span, and their SADs.</summary>
+    public static (int Left, int Right) Diff16x8(Span<short> blocks, byte[] a, int ao, byte[] b, int bo, int stride)
+    {
+        ReadOnlySpan<byte> p = S(a, ao, stride, 8, 16), q = S(b, bo, stride, 8, 16);
+        Span<short> left = blocks[..64], right = blocks.Slice(64, 64);
+        var sad = Vector128<long>.Zero;
+        for (int y = 0, o = 0; y <= left.Length - 8; y += 8, o += stride)
+        {
+            Vector128<byte> u = L16(p, o), v = L16(q, o);
+            sad += Psad(u, v);
+            var x = (W16(u) - W16(v)).AsInt16();
+            x.GetLower().CopyTo(left.Slice(y, 8));
+            x.GetUpper().CopyTo(right.Slice(y, 8));
+        }
+        return ((int)sad.ToScalar(), (int)sad.GetElement(1));
+    }
+
+    /// <summary>diff_pixels and sad8.</summary>
+    public static int DiffSad8(Span<short> block, byte[] a, int ao, byte[] b, int bo, int stride)
+    {
+        ReadOnlySpan<byte> p = S(a, ao, stride, 8, 8), q = S(b, bo, stride, 8, 8);
+        block = block[..64];
+        var sad = Vector128<long>.Zero;
+        for (int y = 0, o = 0; y <= block.Length - 16; y += 16, o += 2 * stride)
+        {
+            Vector128<byte> u = L8x2(p, o, stride), v = L8x2(q, o, stride);
+            sad += Psad(u, v);
+            (W16(u) - W16(v)).AsInt16().CopyTo(block.Slice(y, 16));
+        }
+        return Sum(sad);
+    }
+
+    /// <summary>get_pixels of two blocks side by side.</summary>
+    public static void GetPixels16x8(Span<short> blocks, byte[] a, int ao, int stride)
+    {
+        var p = S(a, ao, stride, 8, 16);
+        Span<short> left = blocks[..64], right = blocks.Slice(64, 64);
+        for (int y = 0, o = 0; y <= left.Length - 8; y += 8, o += stride)
+        {
+            var x = W16(L16(p, o)).AsInt16();
+            x.GetLower().CopyTo(left.Slice(y, 8));
+            x.GetUpper().CopyTo(right.Slice(y, 8));
+        }
+    }
 }
