@@ -180,6 +180,26 @@ public class BitstreamFilterTests
         hevc/dv84.mov|v:0|dovi_rpu=strip=1|framecrc
         """);
 
+    /// <summary>
+    /// Every filter for H.264, HEVC and VVC with packets from MP4, which have length prefixes and no start codes. extract_extradata
+    /// loses them, except where the bytes look like a start code.
+    /// </summary>
+    [Fact]
+    public void LengthPrefixedPackets()
+    {
+        string vvc = Media("bsf-vvc-prefix.mp4", $"-i {Fate("vvc-conformance/APSALF_A_2.bit")} -c copy");
+        string[] common = ["extract_extradata", "extract_extradata=remove=1", "noise=300,extract_extradata", "filter_units=remove_types=1", "filter_units=pass_types=1-20", "trace_headers", "dump_extra=all", "remove_extra=all"];
+        (string File, string Name, string[] Filters)[] inputs =
+        [
+            ("h264/interlaced_crop.mp4|v", "h264", ["dts2pts", "h264_metadata=aud=insert", "h264_redundant_pps"]),
+            ("mov/dovi-p81.mp4|v:0", "hevc", ["dts2pts", "hevc_metadata=aud=insert", "dovi_rpu=strip=1", "dovi_split"]),
+            (vvc + "|v", "vvc", ["vvc_metadata=aud=insert"]),
+        ];
+        Same(string.Join('\n', from i in inputs
+                               from f in (string[])[.. common, .. i.Filters, i.Name + "_mp4toannexb", i.Name + "_mp4toannexb,extract_extradata", i.Name + "_mp4toannexb,extract_extradata=remove=1"]
+                               select $"{i.File}|{f}|framecrc"));
+    }
+
     /// <summary>Broken packets are lost or changed exactly like in C.</summary>
     [Fact]
     public void DamagedPackets() => Same("""

@@ -68,7 +68,7 @@ public sealed class CDecoder : Decoder
         (Par.BitsPerRawSample, Par.Profile, Par.Level, Par.BitsPerCodedSample) = (c.bits_per_raw_sample, c.profile, c.level, c.bits_per_coded_sample);
         if (_audio)
         {
-            (Par.SampleFormat, Par.SampleRate, Par.FrameSize, Par.BlockAlign) = ((SampleFormat)c.sample_fmt, c.sample_rate, c.frame_size, c.block_align);
+            (Par.SampleFormat, Par.SampleRate, Par.FrameSize, Par.BlockAlign, Par.BitRate) = ((SampleFormat)c.sample_fmt, c.sample_rate, c.frame_size, c.block_align, c.bit_rate);
             if (c.ch_layout.nb_channels != Par.ChannelLayout.Channels || Par.ChannelLayout.Order is ChannelOrder.Native or ChannelOrder.Unspecified || c.ch_layout.order == 1) Par.ChannelLayout = c.ch_layout.Layout;
             return;
         }

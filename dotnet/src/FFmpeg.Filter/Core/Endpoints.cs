@@ -97,6 +97,7 @@ public sealed class BufferSink : Filter
     public ChannelLayout[]? Layouts;
 
     private readonly bool _discard;
+    internal bool Discards => _discard;
     /// <param name="discard">nullsink: frames are dropped.</param>
     public BufferSink(MediaType type, bool discard = false) => (_discard, InputTypes, OutputTypes) = (discard, [type], []);
 
@@ -121,9 +122,16 @@ public sealed class BufferSink : Filter
     }
     protected override void OnEof(int pad, long pts) => Finished = true;
 
+    internal bool Available => _queue.Count > 0 || Finished;
+    /// <summary>A frame that was looked at has left the link.</summary>
+    internal (int Frames, int Samples) Waiting => _peeked ? (_queue.Count - 1, _queue.Skip(1).Sum(static f => f.SampleCount)) : (_queue.Count, _queue.Sum(static f => f.SampleCount));
+    private bool _peeked;
+
     public bool TryReceive(Frame f)
     {
         if (!_queue.TryDequeue(out var r)) return false;
+        _peeked = false;
+        if (Graph.ShowsQueues) In.SetTime(r.Pts);
         f.MoveFrom(r);
         Graph.Recycle(r);
         return true;
@@ -131,11 +139,16 @@ public sealed class BufferSink : Filter
 
     private bool Ask()
     {
-        Graph.RunReady();
-        if (_queue.Count > 0 || Finished) return true;
-        bool any = base.Request();
-        Graph.RunReady();
-        return any || _queue.Count > 0 || Finished;
+        Graph.Wanted = this;
+        try
+        {
+            Graph.RunReady();
+            if (_queue.Count > 0 || Finished) return true;
+            bool any = base.Request();
+            Graph.RunReady();
+            return any || _queue.Count > 0 || Finished;
+        }
+        finally { Graph.Wanted = null; }
     }
 
     /// <summary>Pulls until a frame is available; false when sources need input or everything ended.</summary>
@@ -149,7 +162,10 @@ public sealed class BufferSink : Filter
     public Frame? Peek()
     {
         while (_queue.Count == 0 && !Finished) if (!Ask()) break;
-        return _queue.TryPeek(out var f) ? f : null;
+        if (!_queue.TryPeek(out var f)) return null;
+        _peeked = true;
+        if (Graph.ShowsQueues) In.SetTime(f.Pts);
+        return f;
     }
 
     public override void Dispose() { while (_queue.TryDequeue(out var f)) f.Dispose(); }

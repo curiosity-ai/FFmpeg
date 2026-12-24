@@ -49,6 +49,7 @@ internal sealed class LxfDemuxer : Demuxer
                 uint format = L(header, p), channels = L(header, p + 4);
                 int track = (int)L(header, p + 8);
                 var par = Streams[1].Par;
+                var old = par.CodecId;
                 par.BitsPerCodedSample = (int)(format >> 6 & 0x3f);
                 if (par.BitsPerCodedSample != (format & 0x3f)) throw FFmpegException.NotSupported("Not tightly packed PCM");
                 par.CodecId = par.BitsPerCodedSample switch
@@ -56,6 +57,7 @@ internal sealed class LxfDemuxer : Demuxer
                     16 => CodecId.Pcm_s16le_planar, 20 => CodecId.Pcm_lxf, 24 => CodecId.Pcm_s24le_planar, 32 => CodecId.Pcm_s32le_planar,
                     _ => throw FFmpegException.NotSupported("LXF PCM size"),
                 };
+                if (par.CodecId != old) ParametersChanged(Streams[1]);
                 if ((int)(track * 8L / par.BitsPerCodedSample) == SampleRate * 5005 / 30000) Streams[0].SetTimeBase(1001, 30000);
                 else Streams[0].SetTimeBase(1, 25);
                 long total = BitOperations.PopCount(channels) * (long)track;

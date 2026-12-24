@@ -73,7 +73,7 @@ public class AVStream
     public AVPacket attached_pic = new();
     /// <summary>The filter that the muxer added in its init function.</summary>
     internal PacketFilter? Filter;
-    private (int Id, int Disp, AVRational Tb, int Wrap, AVRational Sar, AVRational Avg, AVRational R, long Start, long Dur, long Frames, int Parse, int Meta) _last;
+    private (int Id, int Disp, AVRational Tb, int Wrap, AVRational Sar, AVRational Avg, AVRational R, long Start, long Dur, long Frames, int Parse, int Meta) _last = (0, 0, default, 0, default, default, default, long.MinValue + 1, long.MinValue + 1, 0, 0, 0); // 0 as start or duration is a change
 
     private (int, int, AVRational, int, AVRational, AVRational, AVRational, long, long, long, int, int) Now() =>
         (id, disposition, time_base, pts_wrap_bits, sample_aspect_ratio, avg_frame_rate, r_frame_rate, start_time, duration, nb_frames, ((FFStream)this).need_parsing, metadata?.Version ?? 0);

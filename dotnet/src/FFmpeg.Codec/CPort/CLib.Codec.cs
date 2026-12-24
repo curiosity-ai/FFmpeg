@@ -261,6 +261,7 @@ public abstract partial class CLib
     public static int av_image_get_linesize(int fmt, int width, int plane) => PixelFormats.Get((PixelFormat)fmt).LineSize(plane, width);
     public static int av_image_get_buffer_size(int fmt, int w, int h, int align)
     {
+        if (av_image_check_size((uint)w, (uint)h, 0, null) < 0) return -22;
         var d = PixelFormats.Get((PixelFormat)fmt); int n = 0;
         for (int p = 0; p < d.PlaneCount; p++) n += MathUtil.Align(d.LineSize(p, w), align) * d.PlaneHeight(p, h);
         return n + (d.Has(PixFmtFlags.Palette) ? 1024 : 0);

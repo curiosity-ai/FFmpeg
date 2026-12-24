@@ -229,7 +229,8 @@ internal sealed class HevcToAnnexBFilter : PacketFilter
         }
         if (units.Count == 0) Log.Warn("No parameter sets in the extradata");
         (_units, _parameterSets, _lengthSize, _parsed) = ([.. units], units.Count(static u => u.IsParameterSet), length, true);
-        return [.. units.SelectMany(static u => u.Data)];
+        // without units there is extradata of 0 bytes, which is not the same as none
+        return units.Count == 0 ? new byte[0] : [.. units.SelectMany(static u => u.Data)];
 
         static FFmpegException Invalid() => FFmpegException.InvalidData("Invalid hvcC data");
     }

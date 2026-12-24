@@ -1205,9 +1205,12 @@ class Tr:
     def options(self, v):
         """AVClass.option: the table is emitted as AVOption[]."""
         s = strip(v)
-        if s['kind'] != 'UnaryOperator': return []
-        name = strip(s['inner'][0])['referencedDecl']['name']
-        cl = self.tu.top.get(name)
+        if s['kind'] == 'CompoundLiteralExpr': # (const AVClass[1]){{ ... }}
+            cl = {'init': 'c', 'inner': [strip(strip(s['inner'][0])['inner'][0])]}
+        elif s['kind'] != 'UnaryOperator': return []
+        else:
+            name = strip(s['inner'][0])['referencedDecl']['name']
+            cl = self.tu.top.get(name)
         if not cl or 'init' not in cl: # the class is in another file of the module
             o = next((t for t in self.m.trs if 'init' in t.tu.top.get(name, ())), None)
             return o.options(v) if o and o is not self else []
@@ -1237,7 +1240,8 @@ class Tr:
                 fld = re.match(r'\w+\s*\(([^)]*)\)', txt).group(1).split(',')[-1].strip()
                 if txt.startswith('BSF_ELEMENT_OPTIONS_PIR'): fld = re.search(r',\s*(\w+),\s*\w+\)', txt).group(1)
                 rec, ft = self.optrec(L, fld)
-                if ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
+                if typ == 'IMAGE_SIZE': setter = f'static (o, v) => ((({rec})o).{fld}, (({rec})o).{fld.replace("width", "height")}) = (v.q.num, v.q.den)'
+                elif ft[0] == 'int': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.i64'
                 elif ft[0] == 'flt': setter = f'static (o, v) => (({rec})o).{fld} = ({csnum(ft)})v.dbl'
                 elif typ == 'CHLAYOUT': setter = f'static (o, v) => SetLayout((({rec})o).{fld}, v.str)'
                 elif ft[0] == 'rec': setter = f'static (o, v) => (({rec})o).{fld} = v.q'
@@ -1246,7 +1250,7 @@ class Tr:
                 elif typ == 'DICT': setter = f'static (o, v) => (({rec})o).{fld} = ParseDict(v.str)'
                 else: setter = f'static (o, v) => (({rec})o).{fld} = S(v.str)'
             if typ in ('STRING', 'BINARY', 'COLOR'): val = val if val.startswith('"') else 'null'
-            elif val == 'null' or val == 'default': val = '0'
+            elif val == 'null' or val == 'default': val = 'null' if typ == 'IMAGE_SIZE' else '0'
             rng = ''
             if self.m.cfg.get('ranges') and typ not in ('CONST', 'STRING', 'BINARY', 'COLOR'): # setters without a range check are kept for the older modules
                 lo, hi = (self.I(self.E(x)) for x in f[5:7]); rng = f' {{ Min = {lo.c}, Max = {hi.c} }}'

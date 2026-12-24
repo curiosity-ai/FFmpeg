@@ -72,7 +72,12 @@ public sealed class GraphMonitorFilter : ActivateFilter
     private void Written(int n, uint color = White) => Item(_text.AsSpan(0, n), color);
     private static CultureInfo Culture => CultureInfo.InvariantCulture;
 
-    private static (int Frames, int Samples) QueuedOn(Link l) => l.Dst is ActivateFilter a ? a.Queued(l.DstPad) : (0, 0);
+    private static (int Frames, int Samples) QueuedOn(Link l) => l.Dst switch
+    {
+        ActivateFilter a => a.Queued(l.DstPad),
+        BufferSink s => s.Waiting,
+        _ => (l.Waiting.Count, l.Waiting.Sum(static f => f.SampleCount)),
+    };
 
     private void Number(int flag, string name, long v)
     {
@@ -179,7 +184,7 @@ public sealed class GraphMonitorFilter : ActivateFilter
         }
         (_o.Pts, _o.Duration) = (_pts, 1);
         _pts++;
-        _last = false;
+        _last = _asked = false;
         Send(0, _o);
     }
 
@@ -202,12 +207,28 @@ public sealed class GraphMonitorFilter : ActivateFilter
             SendEof(0, _next);
             return false;
         }
-        if (_eof || _pts < _next)
+        if (_eof || _pts < _next && _asked)
         {
             Draw();
             return true;
         }
         if (Ended(0)) return _eof = _last = true;
+        if (_asked && !any) _forwarded |= In is { Eof: false, Closed: false } && In.Src.Request();
         return any;
+    }
+
+    private bool _forwarded;
+    /// <summary>ff_outlink_frame_wanted.</summary>
+    private bool _asked;
+
+    /// <summary>As in C, the request only marks the filter; the next step draws, or asks its input.</summary>
+    protected internal override bool Request()
+    {
+        if (AllOutputsDone) return false;
+        long before = _pts;
+        (_asked, _forwarded) = (true, false);
+        Graph.SetReady(this, 100);
+        Graph.RunReady();
+        return _forwarded || _pts != before;
     }
 }

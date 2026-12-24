@@ -175,6 +175,7 @@ public abstract partial class Demuxer : IDisposable
     protected internal MediaStream NewStream()
     {
         var st = new MediaStream(Streams.Count);
+        st.State.Info = new();
         Streams.Add(st);
         return st;
     }

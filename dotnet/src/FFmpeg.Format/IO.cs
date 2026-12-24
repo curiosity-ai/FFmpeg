@@ -53,6 +53,9 @@ public sealed class IOReader : IDisposable
     /// <summary>avio_feof: set after a read hit the end of the stream; cleared by Seek.</summary>
     public bool Eof { get; private set; }
 
+    /// <summary>A seek tried to read beyond the end.</summary>
+    internal void HitEnd() => Eof = true;
+
     private bool _keep;
 
     /// <summary>

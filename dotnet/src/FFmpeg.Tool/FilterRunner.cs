@@ -57,6 +57,8 @@ internal sealed class FilterInput(FilterRunner runner, MediaType type, string? l
     /// <summary>Time base of the frames when they came out of the decoder.</summary>
     public Rational DecoderTimeBase;
     public bool Bound;
+    /// <summary>What feeds the input, "file:stream" or the output of another graph ("fg:graph:input").</summary>
+    public string Name = "";
 
     // state
     internal BufferSource? Source;
@@ -83,6 +85,8 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     public readonly MediaType Type = type;
     public readonly string? Label = label;
     public IFrameTarget? Target;
+    /// <summary>The output stream, "#file:stream".</summary>
+    public string Name = "";
 
     // OutputFilterOptions
     public int[]? Formats, SampleRates, ColorRanges, ColorSpaces, ChromaLocations;
@@ -226,6 +230,8 @@ internal sealed class FilterRunner : IDisposable
     public bool Finished { get; private set; }
     /// <summary>The graph makes one picture of a stream group; it is not used if nobody wants that.</summary>
     public bool IsInternal, Bound;
+    /// <summary>Number of a complex graph; -1 for simple ones.</summary>
+    public int Index = -1;
     /// <summary>bits_per_raw_sample of the frames, if the graph only passes them on.</summary>
     public int BitsPerRawSample => _meta && Inputs.Count > 0 ? Inputs[0].BitsPerRawSample : 0;
 
@@ -277,9 +283,9 @@ internal sealed class FilterRunner : IDisposable
         (f, pad) = (n, 0);
     }
 
-    private static void Append(FilterGraph g, ref Filter.Filter? head, ref Filter.Filter? last, string name, string args)
+    private static void Append(FilterGraph g, ref Filter.Filter? head, ref Filter.Filter? last, string name, string args, string? instance = null)
     {
-        var n = g.Create(name, args);
+        var n = g.Create(name, args, instance);
         if (last is null) head = n; else FilterGraph.Connect(last, 0, n, 0);
         last = n;
     }
@@ -291,6 +297,17 @@ internal sealed class FilterRunner : IDisposable
         if (o.Formats is { Length: > 0 } f) parts.Add("sample_fmts=" + string.Join('|', f.Select(static x => ((SampleFormat)x).Name)));
         if (o.SampleRates is { Length: > 0 } r) parts.Add("sample_rates=" + string.Join('|', r));
         if (o.Layouts is { Length: > 0 } l) parts.Add("channel_layouts=" + string.Join('|', l.Select(static x => x.Describe())));
+        return string.Join(':', parts);
+    }
+
+    /// <summary>The same for format; the order of the options is that of configure_output_video_filter.</summary>
+    private static string VideoFormatArgs(FilterOutput o)
+    {
+        var parts = new List<string>();
+        if (o.Formats is { Length: > 0 } f) parts.Add("pix_fmts=" + string.Join('|', f.Select(static x => PixelFormats.GetName((PixelFormat)x))));
+        if (o.ColorSpaces is { Length: > 0 } s) parts.Add("color_spaces=" + string.Join('|', s.Select(ProbeTables.ColorSpace)));
+        if (o.ColorRanges is { Length: > 0 } r) parts.Add("color_ranges=" + string.Join('|', r.Select(ProbeTables.ColorRange)));
+        if (o.ChromaLocations is { Length: > 0 } c) parts.Add("chroma_locations=" + string.Join('|', c.Select(ProbeTables.ChromaLocation)));
         return string.Join(':', parts);
     }
 
@@ -313,6 +330,7 @@ internal sealed class FilterRunner : IDisposable
         ApplyDownmix(g);
         g.Parse(_description);
         var (inputs, outputs) = (g.OpenInputs, g.OpenOutputs);
+        bool shown = g.HasMonitor; // then the graph must have the same filters under the same names as in C
         for (int k = 0; k < Inputs.Count; k++)
         {
             var i = Inputs[k];
@@ -330,31 +348,38 @@ internal sealed class FilterRunner : IDisposable
             }
             var (dst, dstPad, _) = inputs[k];
             Filter.Filter? head = null, last = null;
+            int count = g.Count;
             foreach (var (n, args) in chain) Append(g, ref head, ref last, n, args);
             string? trim = TrimArgs(i.TrimStart, i.TrimEnd is null ? i.TrimDuration : long.MaxValue, i.TrimEnd is not null);
-            if (trim is not null) Append(g, ref head, ref last, i.Type == MediaType.Video ? "trim" : "atrim", trim);
+            if (trim is not null) Append(g, ref head, ref last, i.Type == MediaType.Video ? "trim" : "atrim", trim, (i.Type == MediaType.Video ? "trim_in_" : "trim for input stream ") + i.Name);
             i.Trim = trim is null ? null : (ITrim)last!;
             if (last is not null) FilterGraph.Connect(last, 0, dst, dstPad);
-            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate), head ?? dst, head is null ? dstPad : 0);
+            i.Source = g.AddInput(new(i.Format!, i.TimeBase, i.FrameRate), head ?? dst, head is null ? dstPad : 0,
+                i.Type == MediaType.Video ? $"graph {Index} input from stream {i.Name}" : $"graph_{Index}_in_{i.Name}");
+            if (shown) g.MoveTo(i.Source, count);
         }
         for (int k = 0; k < Outputs.Count; k++)
         {
             var o = Outputs[k];
             var (last, pad, _) = outputs[k];
+            int count = g.Count;
             if (o.Crop is var (top, bottom, left, right)) Append(g, ref last, ref pad, "crop", $"w=iw-{left}-{right}:h=ih-{top}-{bottom}:x={left}:y={top}");
             if (o.AutoRotate && o.SideData?.Find(static s => s.Type == DisplayMatrix.FrameSideDataType) is { } matrix)
             {
                 foreach (var (n, args) in AutoRotation.Filters(matrix.Data)) Append(g, ref last, ref pad, n, args);
                 o.SideData.Remove(matrix);
             }
-            if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out");
-            if (TrimArgs(o.TrimStart, o.TrimDuration, false) is { } trim)
+            if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out_" + o.Name);
+            string? trim = TrimArgs(o.TrimStart, o.TrimDuration, false);
+            if (shown && o.Type == MediaType.Video && VideoFormatArgs(o) is { Length: > 0 } video) Append(g, ref last, ref pad, "format", video);
+            if (trim is not null || shown)
             {
                 // converted before the cut (configure_output_audio_filter): the resampler must not see the end of the stream there
-                if (o.Type == MediaType.Audio && AudioFormatArgs(o) is { Length: > 0 } format) Append(g, ref last, ref pad, "aformat", format);
-                Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim);
+                if (o.Type == MediaType.Audio && AudioFormatArgs(o) is { Length: > 0 } format) Append(g, ref last, ref pad, "aformat", format, "format_out_" + o.Name);
+                if (trim is not null) Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim, (o.Type == MediaType.Video ? "trim_out_" : "trim for output ") + o.Name);
             }
-            var s = o.Sink = g.AddOutput(last, pad);
+            var s = o.Sink = g.AddOutput(last, pad, "out_" + o.Name);
+            if (shown) g.MoveTo(s, count);
             (s.Formats, s.SampleRates, s.Layouts) = (o.Formats, o.SampleRates, o.Layouts);
             (s.ColorRanges, s.ColorSpaces, s.ChromaLocations) = (o.ColorRanges, o.ColorSpaces, o.ChromaLocations);
         }

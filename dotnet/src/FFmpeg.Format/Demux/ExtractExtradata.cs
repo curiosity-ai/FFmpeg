@@ -1,5 +1,6 @@
 // Port of libavcodec/bsf/extract_extradata.c as used by avformat_find_stream_info (LGPL-2.1-or-later).
 using FFmpeg.Codec;
+using FFmpeg.Util;
 
 namespace FFmpeg.Format;
 
@@ -132,27 +133,47 @@ public static class ExtractExtradata
         return null;
     }
 
+    /// <summary>Extract as the bitstream filter does it: a packet of H.264, HEVC or VVC without start codes is an error.</summary>
+    internal static byte[]? ExtractStrict(CodecId id, ReadOnlySpan<byte> d) => id is CodecId.H264 or CodecId.Hevc or CodecId.Vvc ? H2645(id, d, null, true) : Extract(id, d);
+
     /// <summary>The extradata as Extract; what remains of the packet without it goes to <paramref name="rest"/> (option remove).</summary>
     internal static byte[]? Remove(CodecId id, ReadOnlySpan<byte> d, MemoryStream rest)
     {
         rest.SetLength(0);
-        if (id is CodecId.H264 or CodecId.Hevc or CodecId.Vvc) return H2645(id, d, rest);
+        if (id is CodecId.H264 or CodecId.Hevc or CodecId.Vvc) return H2645(id, d, rest, true);
         var e = Extract(id, d);
         if (e is not null) rest.Write(d[e.Length..]);
         return e;
     }
 
-    private static byte[]? H2645(CodecId id, ReadOnlySpan<byte> d, MemoryStream? others = null)
+    /// <summary>True when nothing but zeros is left of a unit without its emulation prevention bytes.</summary>
+    private static bool OnlyZeros(ReadOnlySpan<byte> nal)
     {
+        int zeros = 0;
+        foreach (byte b in nal)
+        {
+            if (b == 0) zeros++;
+            else if (b == 3 && zeros >= 2) zeros = 0;
+            else return false;
+        }
+        return true;
+    }
+
+    private static byte[]? H2645(CodecId id, ReadOnlySpan<byte> d, MemoryStream? others = null, bool strict = false)
+    {
+        int units = 0;
         bool hevc = id == CodecId.Hevc, vvc = id == CodecId.Vvc, sps = false, vps = false;
         MemoryStream? o = null;
         int p = 0;
         while (d.Length - p >= 4)
         {
             int k = d[p..].IndexOf([(byte)0, (byte)0, (byte)1]);
-            if (k < 0) break;
+            if (k < 0 || p + k + 3 >= d.Length)
+            {
+                if (strict && units == 0) throw FFmpegException.InvalidData("No start code is found.");
+                break;
+            }
             p += k + 3;
-            if (p >= d.Length) break;
             // ff_h2645_extract_rbsp: the raw unit ends at the next start code (after an escape also at 00 00 02)
             var rest = d[p..];
             int len = rest.Length, from = 0;
@@ -170,9 +191,11 @@ public static class ExtractExtradata
             var nal = rest[..len];
             p += len;
             if (nal.Length < (hevc || vvc ? 2 : 1) || (nal[0] & 0x80) != 0) continue;
+            if (nal[0] == 0 && OnlyZeros(nal) && !d[p..].StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0xE0])) continue;
             int type = vvc ? nal[1] >> 3 : hevc ? nal[0] >> 1 & 0x3F : nal[0] & 0x1F;
             if (vvc && ((nal[1] & 7) == 0 || type is >= 7 and <= 11 && (nal[1] & 7) != 1)) continue;
             if (hevc && ((nal[0] & 1) << 5 | nal[1] >> 3) == 63) continue;
+            units++;
             if (vvc ? type is not (14 or 15 or 16) : hevc ? type is not (32 or 33 or 34) : type is not (7 or 8))
             {
                 if (others is null) continue;

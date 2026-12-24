@@ -48,6 +48,8 @@ public abstract partial class Demuxer
         if (ForcedCodec(sti.Ctx.CodecType) is not CodecId.None and var forced && forced != sti.Ctx.CodecId)
             return false; // avcodec_open2: codec id mismatch
         if (CodecRegistry.FindDecoder(sti.Ctx.CodecId) is null) return false;
+        var ctx = sti.Ctx; // avcodec_open2 forgets invalid dimensions, also when the decoder then fails
+        if (ctx.CodecType == MediaType.Video && (ctx.Width != 0 || ctx.Height != 0) && Codec.CPort.CLib.av_image_check_size2((uint)ctx.Width, (uint)ctx.Height, int.MaxValue, -1, 0, null) < 0) (ctx.Width, ctx.Height) = (0, 0);
         sti.DecoderBaseline = sti.Ctx.Clone();
         try
         {

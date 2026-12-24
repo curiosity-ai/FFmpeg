@@ -49,6 +49,9 @@ public class FlvTests
     public void RawStreams()
     {
         AssertSame(Reference.Fate("h264/extreme-plane-pred.h264"), "-c copy -f flv");
+        AssertSame(Reference.Fate("vvc-conformance/APSALF_A_2.bit"), "-c copy -bsf setts=pts=N:dts=N -f flv");
+        AssertSame(Reference.Fate("vvc-conformance/HRD_A_3.bit"), "-c copy -bsf setts=pts=N:dts=N -f flv");
+        AssertSame(Media("flv-vvc.flv", $"-i {Reference.Fate("vvc-conformance/APSALF_A_2.bit")} -c copy -bsf setts=pts=N:dts=N"), CopyCrc);
         AssertSame(Media("flv-adts.aac", "-f lavfi -i sine=440:r=44100:d=2 -c:a aac"), "-c copy -f flv");
     }
 

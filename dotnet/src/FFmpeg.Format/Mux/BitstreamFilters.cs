@@ -215,7 +215,7 @@ internal sealed class ExtractExtradataFilter(CodecParameters par, bool remove) :
 
     public override bool Filter(Packet pkt)
     {
-        var e = _rest is null ? ExtractExtradata.Extract(par.CodecId, pkt.Data) : ExtractExtradata.Remove(par.CodecId, pkt.Data, _rest);
+        var e = _rest is null ? ExtractExtradata.ExtractStrict(par.CodecId, pkt.Data) : ExtractExtradata.Remove(par.CodecId, pkt.Data, _rest);
         if (e is null) return true;
         if (_rest is not null)
         {

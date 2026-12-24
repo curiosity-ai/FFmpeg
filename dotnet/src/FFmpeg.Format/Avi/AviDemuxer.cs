@@ -1,8 +1,9 @@
-// Port of libavformat/avidec.c (LGPL-2.1-or-later). Not ported: DV type-1 files, GAB2 embedded subtitle demuxing.
+// Port of libavformat/avidec.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Text;
 using FFmpeg.Codec;
+using FFmpeg.Format.Dv;
 using FFmpeg.Format.Riff;
 using FFmpeg.Util;
 
@@ -28,6 +29,10 @@ public sealed class AviDemuxer : Demuxer
         public bool HasPal;
         public int DshowBlockAlign;
         public long SeekPos;
+        /// <summary>A subtitle file in the first packet of the stream (GAB2), and its next event.</summary>
+        public Demuxer? Sub;
+        public Packet? SubPacket;
+        public bool HasSubPacket;
 
         public int GetDuration(int len) =>
             SampleSize != 0 ? len : DshowBlockAlign != 0 ? (int)((len + (long)DshowBlockAlign - 1) / DshowBlockAlign) : 1;
@@ -45,6 +50,9 @@ public sealed class AviDemuxer : Demuxer
     private bool _nonInterleaved;
     private int _streamIndex = -1;
     private int _odmlDepth;
+    /// <summary>DV type 1: the only stream of the file holds DV frames with audio.</summary>
+    private DvPacketizer? _dv;
+    private readonly Packet _dvFrame = new();
     private long _odmlRead, _odmlMaxPos, _dtsMax;
 
     private static uint T(string s) => Bytes.Tag(s);
@@ -65,6 +73,19 @@ public sealed class AviDemuxer : Demuxer
         try { IO.Seek(pos); }
         catch (Exception e) when (e is IOException or ArgumentException or FFmpegException) { return false; }
         return true;
+    }
+
+    public override DemuxerFlags Flags => _dv is null ? DemuxerFlags.None : DemuxerFlags.NoHeader;
+
+    public override void Dispose()
+    {
+        foreach (var ast in _ast)
+        {
+            ast.Sub?.Dispose();
+            ast.SubPacket?.Dispose();
+        }
+        _dvFrame.Dispose();
+        base.Dispose();
     }
 
     // ------------------------------------------------------------------ header
@@ -135,7 +156,8 @@ public sealed class AviDemuxer : Demuxer
                     break;
                 case "strf":
                     if (size == 0 && codecType is (int)MediaType.Audio or (int)MediaType.Video && size == 0) break;
-                    ReadStreamFormat(size, amv, listEnd, streamIndex, codecType, avihWidth, avihHeight);
+                    if (_dv is not null) pb.Skip(size);
+                    else ReadStreamFormat(size, amv, listEnd, streamIndex, codecType, avihWidth, avihHeight);
                     break;
                 case "strd":
                     if ((uint)streamIndex >= (uint)Streams.Count || Streams[streamIndex].Par.ExtraData.Length > 0 || Streams[streamIndex].Par.CodecTag == T("H264"))
@@ -194,6 +216,7 @@ public sealed class AviDemuxer : Demuxer
             foreach (var st in Streams)
                 if (st.Par.CodecId is CodecId.Mpeg1video or CodecId.Mpeg2video) st.NeedParsing = ParseMode.Full;
 
+        if (_dv is not null) _nonInterleaved = false; // a wrong detection
         if (_nonInterleaved && !_ast.Exists(static a => a.Index.Count > 0))
         {
             Log.Warn("Non-interleaved AVI without index, switching to interleaved");
@@ -227,7 +250,12 @@ public sealed class AviDemuxer : Demuxer
         var ast = new AviStream(st) { Handler = handler };
         _ast.Add(ast);
         if (amv) type = streamIndex != 0 ? T("auds") : T("vids");
-        if (type == T("iavs") || type == T("ivas")) throw FFmpegException.NotSupported("DV type-1 AVI is not supported");
+        if (type == T("iavs") || type == T("ivas"))
+        {
+            ReadDvHeader(size, handler);
+            streamIndex = 0;
+            return;
+        }
 
         pb.Skip(12); // flags, priority, language, initial frames
         ast.Scale = pb.ReadU32LE();
@@ -267,6 +295,25 @@ public sealed class AviDemuxer : Demuxer
         }
         ast.FrameOffset = ast.CumLen;
         pb.Skip(size - 48);
+    }
+
+    /// <summary>The stream header of a DV type 1 file.</summary>
+    private void ReadDvHeader(uint size, uint handler)
+    {
+        if (Streams.Count != 1 || handler != T("dvsd") && handler != T("dvhd") && handler != T("dvsl")) throw FFmpegException.InvalidData("invalid DV type 1 AVI");
+        var pb = IO;
+        Streams.Clear();
+        _ast.Clear();
+        _dv = new(NewStream);
+        var ast = new AviStream(_dv.Video);
+        _ast.Add(ast);
+        pb.Skip(12); // flags, priority, language, initial frames
+        ast.Scale = pb.ReadU32LE();
+        ast.Rate = pb.ReadU32LE();
+        pb.Skip(4);  // start time
+        long duration = pb.ReadU32LE();
+        if ((int)ast.Scale > 0 && (int)ast.Rate > 0 && duration > 0) Duration = MathUtil.Rescale(duration * FFConst.TimeBase, ast.Scale, ast.Rate);
+        pb.Skip(size - 36);
     }
 
     private void ReadStreamFormat(uint size, bool amv, long listEnd, int streamIndex, int codecType, int avihWidth, int avihHeight)
@@ -318,6 +365,7 @@ public sealed class AviDemuxer : Demuxer
                 break;
             case MediaType.Subtitle:
                 par.CodecType = MediaType.Subtitle;
+                RequestCodecProbe(Streams[^1]);
                 pb.Skip(size);
                 break;
             default:
@@ -685,11 +733,11 @@ public sealed class AviDemuxer : Demuxer
                 pb.Skip(16 * 3 + 8);
                 goto start;
             }
-            if (n >= count) continue;
+            if (n >= count || _dv is not null && n != 0) continue;
 
             var (st, ast) = (Streams[n], _ast[n]);
             int prefix = (int)(d[2] * 256 + d[3]);
-            if (count >= 2)
+            if (_ast.Count >= 2)
             {   // workaround for broken small-file-bug402.avi
                 var (st1, ast1) = (Streams[1], _ast[1]);
                 if (d[2] == 'w' && d[3] == 'b' && n == 0 && st.Par.CodecType == MediaType.Video && st1.Par.CodecType == MediaType.Audio &&
@@ -713,7 +761,7 @@ public sealed class AviDemuxer : Demuxer
                 if (exitEarly) return true;
                 if (prefix == ast.Prefix) ast.PrefixCount++;
                 else (ast.Prefix, ast.PrefixCount) = (prefix, 0);
-                if (Probing && size == 0 || st.Discard)
+                if (_dv is null && (Probing && size == 0 || st.Discard))
                 {
                     ast.FrameOffset += ast.GetDuration((int)size);
                     pb.Skip(size);
@@ -756,8 +804,94 @@ public sealed class AviDemuxer : Demuxer
         return true;
     }
 
+    // ------------------------------------------------------------------ GAB2 subtitles
+
+    /// <summary>read_gab2_sub: opens the SRT or ASS file in a packet. False when the packet holds something else.</summary>
+    private bool ReadGab2(MediaStream st, AviStream ast, Packet pkt)
+    {
+        var d = pkt.Data;
+        if (d.Length < 7 || !d.StartsWith("GAB2\0"u8) || BinaryPrimitives.ReadUInt16LittleEndian(d[5..]) != 2 || ast.Sub is not null) return false;
+        d = d[7..];
+        if (d.Length < 4) return false;
+        uint length = BinaryPrimitives.ReadUInt32LittleEndian(d);
+        if (length > d.Length - 4) return false;
+        string title = Encoding.Unicode.GetString(d.Slice(4, (int)length & ~1));
+        int end = title.IndexOf('\0');
+        if (end >= 0) title = title[..end];
+        if (title.Length > 0) st.Metadata["title"] = title;
+        int at = 4 + (int)length + 6; // flags, data size
+        if (at > d.Length) return false;
+        var (info, score) = FormatRegistry.ProbeData(d[at..]);
+        if (info is null || score <= 50 || info.Name is not ("srt" or "ass")) return false;
+        ast.SubPacket ??= new();
+        var io = new IOReader(new MemoryStream(d.ToArray(), false));
+        io.Skip(at);
+        try { ast.Sub = FormatRegistry.OpenNested(io, "", info, [], false); }
+        catch (FFmpegException) { return true; }
+        if (ast.Sub.Streams.Count != 1)
+        {
+            ast.Sub.Dispose();
+            ast.Sub = null;
+            return false;
+        }
+        ReadSubtitle(ast);
+        st.Par = ast.Sub.Streams[0].Par.Clone();
+        var tb = ast.Sub.Streams[0].TimeBase;
+        st.SetTimeBase(tb.Num, tb.Den);
+        return true;
+    }
+
+    private static void ReadSubtitle(AviStream ast)
+    {
+        ast.SubPacket!.Unref();
+        ast.HasSubPacket = ast.Sub!.ReadPacket(ast.SubPacket);
+    }
+
+    /// <summary>get_subtitle_pkt: the earliest event that is due before the next packet of a stream.</summary>
+    private bool GetSubtitle(MediaStream next, AviStream nextAst, Packet pkt)
+    {
+        int best = -1;
+        long bestTs = long.MaxValue, limit = MathUtil.RescaleQ(nextAst.FrameOffset, next.TimeBase, Rational.TimeBaseQ);
+        for (int i = 0; i < _ast.Count; i++)
+        {
+            if (Streams[i].Discard || !_ast[i].HasSubPacket) continue;
+            long ts = MathUtil.RescaleQ(_ast[i].SubPacket!.Dts, Streams[i].TimeBase, Rational.TimeBaseQ);
+            if (ts <= limit && ts < bestTs) (best, bestTs) = (i, ts);
+        }
+        if (best < 0) return false;
+        pkt.MoveFrom(_ast[best].SubPacket!);
+        pkt.StreamIndex = best;
+        ReadSubtitle(_ast[best]);
+        return true;
+    }
+
+    /// <summary>Takes the next part of the chunk that belongs to the DV stream.</summary>
+    private bool ReadDv(Packet pkt)
+    {
+        var ast = _ast[0];
+        _lastPktPos = IO.Position;
+        _dvFrame.Unref();
+        if (!IO.ReadPacket(_dvFrame, ast.Remaining)) return false;
+        try { _dv!.Produce(pkt, _dvFrame.Data, _lastPktPos); }
+        catch (FFmpegException) { pkt.Unref(); pkt.Alloc(0); }
+        ast.Remaining -= _dvFrame.Size;
+        if (ast.Remaining == 0)
+        {
+            _streamIndex = -1;
+            ast.PacketSize = 0;
+        }
+        return true;
+    }
+
     public override bool ReadPacket(Packet pkt)
     {
+        if (_dv is not null)
+        {
+            if (_dv.GetAudio(pkt)) return true;
+            while (_streamIndex < 0)
+                if (!Sync(false)) return false;
+            return ReadDv(pkt);
+        }
         if (_nonInterleaved && !PrepareNonInterleaved()) return false;
         while (true)
         {
@@ -767,6 +901,7 @@ public sealed class AviDemuxer : Demuxer
                 continue;
             }
             var (st, ast) = (Streams[_streamIndex], _ast[_streamIndex]);
+            if (GetSubtitle(st, ast, pkt)) return true;
             int size = ast.SampleSize <= 1 ? int.MaxValue : ast.SampleSize < 32 ? 1024 * ast.SampleSize : ast.SampleSize;
             size = Math.Min(size, ast.Remaining);
             if (size < 0) return false;
@@ -784,6 +919,14 @@ public sealed class AviDemuxer : Demuxer
                 for (int i = 0; i < 256; i++) BinaryPrimitives.WriteUInt32LittleEndian(pal.AsSpan(4 * i), ast.Pal![i]);
                 (pkt.SideData ??= []).Add(new(PacketSideDataPalette, pal));
                 ast.HasPal = false;
+            }
+            if (st.Par.CodecType == MediaType.Subtitle && st.Par.CodecTag == 0 && ReadGab2(st, ast, pkt))
+            {
+                pkt.Unref();
+                ast.FrameOffset++;
+                ast.Remaining = 0;
+                _streamIndex = -1;
+                continue;
             }
             pkt.Dts = ast.FrameOffset;
             if (ast.SampleSize != 0) pkt.Dts /= ast.SampleSize;
@@ -840,6 +983,7 @@ public sealed class AviDemuxer : Demuxer
             LoadIndex();
             _indexLoaded |= 1;
         }
+        if (_dv is not null) return SeekDv(timestamp, flags);
         var st = Streams[streamIndex];
         var ast = _ast[streamIndex];
         timestamp *= Math.Max(ast.SampleSize, 1);
@@ -858,6 +1002,14 @@ public sealed class AviDemuxer : Demuxer
         {
             var a2 = _ast[i];
             a2.PacketSize = a2.Remaining = 0;
+            if (a2.Sub is { } sub)
+            {
+                long ts = MathUtil.RescaleQ(timestamp, st.TimeBase, Streams[i].TimeBase);
+                a2.SubPacket!.Unref();
+                a2.HasSubPacket = false;
+                if (sub.SeekFile(0, long.MinValue, ts, ts, 0) || sub.SeekFile(0, ts, ts, long.MaxValue, 0)) ReadSubtitle(a2);
+                continue;
+            }
             if (a2.Index.Count == 0) continue;
             a2.SeekPos = a2.Index[Find(i)].Pos;
             posMin = Math.Min(posMin, a2.SeekPos);
@@ -865,7 +1017,7 @@ public sealed class AviDemuxer : Demuxer
         for (int i = 0; i < Streams.Count; i++)
         {
             var a2 = _ast[i];
-            if (a2.Index.Count == 0) continue;
+            if (a2.Sub is not null || a2.Index.Count == 0) continue;
             int k = Find(i);
             while (!_nonInterleaved && k > 0 && a2.Index[k - 1].Pos >= posMin) k--;
             a2.FrameOffset = a2.Index[k].Timestamp;
@@ -873,6 +1025,18 @@ public sealed class AviDemuxer : Demuxer
         if (!TrySeek(posMin)) return false;
         _streamIndex = -1;
         _dtsMax = int.MinValue;
+        return true;
+    }
+
+    /// <summary>The index of a DV type 1 file has the times of the AVI header.</summary>
+    private bool SeekDv(long timestamp, SeekFlags flags)
+    {
+        var (video, ast) = (_dv!.Video.TimeBase, _ast[0]);
+        var avi = new Rational((int)ast.Scale, (int)ast.Rate);
+        int index = ast.Index.Search(MathUtil.RescaleQ(timestamp, video, avi), flags);
+        if (index < 0 || !TrySeek(ast.Index[index].Pos)) return false;
+        _dv.Reset(MathUtil.RescaleQ(ast.Index[index].Timestamp, avi, video));
+        _streamIndex = -1;
         return true;
     }
 
