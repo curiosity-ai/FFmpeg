@@ -235,7 +235,6 @@ MODULES = {
     'EaMad': dict(src=['libavcodec/eamad.c'], hook='GameVideo', base='Mpeg12'),
     'EaTgq': dict(src=['libavcodec/eatgq.c'], hook='GameVideo'),
     'EaTqi': dict(src=['libavcodec/eatqi.c'], hook='GameVideo', base='Mpeg12'),
-    'Roq': dict(src=['libavcodec/roqvideodec.c'], skip=['roqvideo_decode_frame'], hook='GameVideo'),
     'RoqEnc': dict(src=['libavcodec/roqvideoenc.c'], skip=['eval_sse', 'squared_diff_macroblock'], hook='GameVideo'),
     'Nuv': dict(src=['libavcodec/nuv.c', 'libavcodec/rtjpeg.c'], hook='GameVideo'),
     'Mdec': dict(src=['libavcodec/mdec.c'], hook='GameVideo', base='Mpeg12'),

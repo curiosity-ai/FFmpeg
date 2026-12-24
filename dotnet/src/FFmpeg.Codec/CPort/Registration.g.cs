@@ -278,7 +278,6 @@ internal static partial class Registration
         CDecoder.Add(Nuv.ff_nuv_decoder);
         CDecoder.Add(PafVideo.ff_paf_video_decoder);
         CDecoder.Add(Rl2.ff_rl2_decoder);
-        CDecoder.Add(Roq.ff_roq_decoder);
         CEncoder.Add(RoqEnc.ff_roq_encoder);
         CDecoder.Add(Sanm.ff_sanm_decoder);
         CDecoder.Add(Sga.ff_sga_decoder);
