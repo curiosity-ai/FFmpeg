@@ -161,7 +161,7 @@ public sealed class CParser : Parser
         if (_c.codec_id is (int)CodecId.Jpegxl or (int)CodecId.Jpegxl_anim)
         {
             _par.CodecId = (CodecId)_c.codec_id;
-            (_par.ColorSpace, _par.ColorPrimaries, _par.ColorTransfer, _par.PixelFormat) = (_c.colorspace, _c.color_primaries, _c.color_trc, (PixelFormat)_s.format);
+            (_par.ColorSpace, _par.ColorPrimaries, _par.ColorTransfer) = (_c.colorspace, _c.color_primaries, _c.color_trc);
         }
         Par = _par;
     }

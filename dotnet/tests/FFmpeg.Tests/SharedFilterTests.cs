@@ -236,6 +236,33 @@ public class SharedFilterTests
         amovie=@A:sp=0.45
         """;
 
+    /// <summary>A monitor before a filter with several inputs once requested frames without end. Where the monitor
+    /// feeds the main input, 12 pictures (from the second on) have other queue counts than in C; there the timestamps and the first picture are compared.
+    /// C runs without SIMD, because its automatic scaling to YUV differs by 1 with it.</summary>
+    [Theory]
+    [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all[c];[c][b]overlay", false)]
+    [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all[c];[b][c]overlay", true)]
+    [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all,scale=320:240[c];[c][b]hstack", false)]
+    public async Task MonitorBeforeFrameSync(string graph, bool all)
+    {
+        string dll = typeof(FFmpeg.Tool.Transcoder).Assembly.Location;
+        string[] args = ["-v", "error", "-f", "lavfi", "-i", graph, "-map", "0", "-bitexact", "-f", "framecrc", "-"];
+        string c = System.Text.Encoding.ASCII.GetString(Reference.FFmpeg(["-cpuflags", "0", .. args]));
+        var psi = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true };
+        foreach (string a in (string[])[dll, .. args]) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        string port;
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+            try { port = await p.StandardOutput.ReadToEndAsync(limit.Token); }
+            catch (OperationCanceledException) { p.Kill(); Assert.Fail("no end after 60 s"); throw; }
+        static string[] Frames(string s) => [.. s.Split('\n').Where(static l => l.StartsWith("0,", StringComparison.Ordinal))];
+        static string[] Times(string[] f) => [.. f.Select(static l => l[..l.LastIndexOf(',')])];
+        string[] x = Frames(c), y = Frames(port);
+        Assert.NotEmpty(x);
+        Assert.Equal(Times(x), Times(y));
+        Assert.Equal(all ? x : x[..1], all ? y : y[..1]);
+    }
+
     internal const string MonitorList = """
         sine=d=1,agraphmonitor
         sine=d=1,agraphmonitor=s=320x240:o=0.5:m=compact
@@ -249,6 +276,7 @@ public class SharedFilterTests
         @[0:a]agraphmonitor=f=all
         @[0:a]agraphmonitor=f=all,format=gray
         @[0:a]asplit[a][b];[a]agraphmonitor=f=all[c];[b]anullsink;[c]null
+        @[0:a]asplit[a][b];[a]anull[x];[b]agraphmonitor=r=50[c];[x]anullsink;[c]null
         @[0:a]asplit=3[a][b][d];[b]volume=0.5[x];[a]agraphmonitor=f=all[c];[d][x]amix,anullsink;[c]null
         """;
 }

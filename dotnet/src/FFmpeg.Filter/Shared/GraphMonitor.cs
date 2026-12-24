@@ -75,7 +75,8 @@ public sealed class GraphMonitorFilter : ActivateFilter
     private static (int Frames, int Samples) QueuedOn(Link l) => l.Dst switch
     {
         ActivateFilter a => a.Queued(l.DstPad),
-        BufferSink s => s.Waiting,
+        BufferSink { Discards: false } s => s.Waiting,
+        SyncFilter s => (l.Waiting.Count + s.Waiting(l.DstPad).Count, l.Waiting.Sum(static f => f.SampleCount) + s.Waiting(l.DstPad).Sum(static f => f.SampleCount)),
         _ => (l.Waiting.Count, l.Waiting.Sum(static f => f.SampleCount)),
     };
 

@@ -25,6 +25,8 @@ public class MoreContainerTests
     {
         (string C, DemuxerFlags Port)[] all = [("AVFMT_NOTIMESTAMPS", DemuxerFlags.NoTimestamps), ("AVFMT_GENERIC_INDEX", DemuxerFlags.GenericIndex), ("AVFMT_NOBINSEARCH", DemuxerFlags.NoBinSearch),
             ("AVFMT_NOGENSEARCH", DemuxerFlags.NoGenSearch), ("AVFMT_NO_BYTE_SEEK", DemuxerFlags.NoByteSeek), ("AVFMT_TS_DISCONT", DemuxerFlags.TsDiscont), ("AVFMT_SEEK_TO_PTS", DemuxerFlags.SeekToPts)];
+        // A second registration of a name would tie with the first when probing.
+        Assert.Empty(FormatRegistry.Demuxers.GroupBy(static d => d.Name).Where(static g => g.Count() > 1).Select(static g => g.Key));
         DemuxerFlags mask = 0;
         foreach (var (_, f) in all) mask |= f;
         var wrong = new List<string>();
@@ -263,6 +265,9 @@ public class MoreContainerTests
     [InlineData("@vp8", "-c copy -f webm_chunk -header h.hdr -chunk_start_index 1 c_%d.chk")]
     [InlineData("@latm", "-c copy -f latm o.latm")]
     [InlineData("@mp4", "-f uncodedframecrc o.txt")]
+    [InlineData("-f lavfi -i testsrc2=s=720x576:r=25:d=0.2,format=yuv422p -f lavfi -i sine=r=48000:d=0.2", "-vf pad=720:608:0:32,setfield=tff -c:v mpeg2video -g 0 -flags +ildct+low_delay -dc 10 " +
+        "-non_linear_quant 1 -intra_vlc 1 -qscale 1 -ps 1 -qmin 1 -rc_max_vbv_use 1 -rc_min_vbv_use 1 -pix_fmt yuv422p -minrate 30000k -maxrate 30000k -b:v 30000k -bufsize 1200000 " +
+        "-rc_init_occupancy 1200000 -qmax 12 -ar 48000 -ac 2 -f mxf_d10 o.mxf")]
     public void Mux(string input, string output) => InDirectory(dir =>
     {
         input = input switch
@@ -276,13 +281,24 @@ public class MoreContainerTests
         };
         Both(dir, $"{input} {output}");
         foreach (string f in Directory.GetFiles(Path.Combine(dir, "ref")))
-            if (Path.GetExtension(f) is ".pdv" or ".latm" or ".ismv")
+            if (Path.GetExtension(f) is ".pdv" or ".latm" or ".ismv" or ".mxf")
             {
                 AssertSame(f, Copy);
                 if (Path.GetExtension(f) != ".latm") AssertSame(f, "-map 0:v -f framecrc");
                 AssertSame(f, Copy, "-ss 0.6");
             }
     });
+
+    [Theory]
+    [InlineData("xwma/ergon.xwma"), InlineData("brenderpix/gears.pix"), InlineData("brenderpix/sbwheel.pix"), InlineData("brenderpix/testtex.pix"), InlineData("jxl/icos4d.jxl")]
+    public void Samples(string file)
+    {
+        string path = Fate(file);
+        AssertSame(path, Copy);
+        AssertSame(path, Copy, "-ss 1");
+        if (file.EndsWith(".pix", StringComparison.Ordinal)) AssertSame(path, Decode);
+        ProbeCompare.AssertStreams(path);
+    }
 
     [Fact]
     public void WebmDashManifest() => InDirectory(static dir =>
@@ -291,7 +307,16 @@ public class MoreContainerTests
         Reference.FFmpeg("-i", Fate("vp8-test-vectors-r1/vp80-00-comprehensive-015.ivf"), "-c", "copy", "-dash", "1", webm);
         Both(dir, $"-f webm_dash_manifest -i {webm} -c copy -map 0 -f webm_dash_manifest -adaptation_sets id=0,streams=0 o.xml");
         Both(dir, $"-f webm_dash_manifest -i {webm} -f webm_dash_manifest -i {webm} -c copy -map 0 -map 1 -f webm_dash_manifest -adaptation_sets id=0,streams=0\\,1 o.xml");
+        string l1 = Path.Combine(dir, "v_1.webm"), l2 = Path.Combine(dir, "v_2.webm");
+        File.Copy(webm, l1);
+        File.Copy(webm, l2);
+        Both(dir, $"-f webm_dash_manifest -live 1 -i {l1} -f webm_dash_manifest -live 1 -i {l2} -c copy -map 0 -map 1 -f webm_dash_manifest -live 1 -adaptation_sets id=0,streams=0,1 " +
+            "-chunk_start_index 1 -chunk_duration_ms 1000 -time_shift_buffer_depth 7200 -minimum_update_period 60 o.xml");
     });
+
+    /// <summary>A live manifest says when it was written.</summary>
+    private static byte[] WithoutClock(byte[] xml) =>
+        Encoding.UTF8.GetBytes(Regex.Replace(Encoding.UTF8.GetString(xml), "availabilityStartTime=\"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ\"", "availabilityStartTime"));
 
     /// <summary>Runs a command in two directories, where both tools leave the same files.</summary>
     private static void Both(string dir, string command)
@@ -316,7 +341,11 @@ public class MoreContainerTests
         Assert.Equal(names, Directory.GetFiles(b, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(b, f)).Order());
         if (code != 0) return;
         foreach (string n in names)
-            Assert.True(File.ReadAllBytes(Path.Combine(a, n)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(b, n))), n);
+        {
+            byte[] x = File.ReadAllBytes(Path.Combine(a, n)), y = File.ReadAllBytes(Path.Combine(b, n));
+            if (n.EndsWith(".xml", StringComparison.Ordinal)) (x, y) = (WithoutClock(x), WithoutClock(y));
+            Assert.True(x.AsSpan().SequenceEqual(y), n);
+        }
         Assert.True(names.Length > 0);
     }
 }
