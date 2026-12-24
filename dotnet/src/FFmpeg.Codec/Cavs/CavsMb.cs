@@ -115,97 +115,12 @@ internal static partial class Cavs
         return (int)ret;
     }
 
-    /// <summary>
-    /// Inverse scan and dequantize the level/run pairs of one block into dst. @param weighted scale by WeightingQuantMatrix8x8 as
-    /// well; a constant in both callers, so each gets its own loop
-    /// </summary>
-    internal static int DequantInternal(CavsCtx h, Ptr<short> levelBuf, Ptr<byte> runBuf, HPtr<short> dst, int mul, int shift, int coeffNum, int weighted)
-    {
-        int round = 1 << shift - 1;
-        int pos = -1;
-        HPtr<byte> scantab = h.Scantable;
-
-        // inverse scan and dequantization
-        while (--coeffNum >= 0)
-        {
-            pos += runBuf[coeffNum];
-            if (pos > 63)
-                return ErrInvalidData;
-            if (weighted != 0)
-            {
-                // scale by WeightingQuantMatrix8x8 first (9.6.2); c * mul exceeds 32 bits even for conformant coefficients
-                long c = (long)(levelBuf[coeffNum] * h.WqMatrix[scantab[pos]] >> 3);
-                dst[scantab[pos]] = (short)((c * (long)mul >> 4) + (long)round >> shift);
-            }
-            else
-                dst[scantab[pos]] = (short)(levelBuf[coeffNum] * mul + round >> shift);
-        }
-        return 0;
-    }
-
-    internal static int Dequant(CavsCtx h, Ptr<short> levelBuf, Ptr<byte> runBuf, HPtr<short> dst, int mul, int shift, int coeffNum)
-    {
-        if (h.WeightingQuant != 0)
-            return DequantInternal(h, levelBuf, runBuf, dst, mul, shift, coeffNum, 1);
-        return DequantInternal(h, levelBuf, runBuf, dst, mul, shift, coeffNum, 0);
-    }
-
-    /// <summary>
-    /// decode coefficients from one 8x8 block, dequantize, inverse transform and add them to sample block @param r pointer to 2D VLC
-    /// table @param esc_golomb_order escape codes are k-golomb with this order k @param qp quantizer @param dst location of sample
-    /// block @param stride line stride in frame buffer
-    /// </summary>
-    internal static int DecodeResidualBlock(CavsCtx h, BitCtx gb, HPtr<sbyte> r, int escGolombOrder, int qp, HPtr<byte> dst, int stride)
-    {
-        int i = 0, escCode = 0, level = 0, mask = 0, ret = 0;
-        uint levelCode = 0, run = 0;
-        Span<short> levelBuf = stackalloc short[65];
-        Span<byte> runBuf = stackalloc byte[65];
-        HPtr<short> block = h.Block.H();
-
-        for (i = 0; i < 65; i++)
-        {
-            levelCode = (uint)GetUeCode(gb, r[204]);
-            if (levelCode >= (uint)ESCAPE_CODE)
-            {
-                run = (levelCode - (uint)ESCAPE_CODE >> 1) + 1u;
-                if (run > 64u)
-                    return ErrInvalidData;
-                escCode = GetUeCode(gb, escGolombOrder);
-                if (escCode < 0 || escCode > 32767)
-                    return ErrInvalidData;
-
-                level = escCode + (run > (uint)r[206] ? 1 : r[(int)(177u + run)]);
-                while (r[205] >= 0 && level > r[205])
-                    r += 207;
-                mask = (int)(0u - (levelCode & 1u));
-                level = (level ^ mask) - mask;
-            }
-            else
-            {
-                level = r[(int)(levelCode * 3u + 0u)];
-                if (level == 0)    // end of block signal
-                    break;
-                run = (uint)r[(int)(levelCode * 3u + 1u)];
-                r += 207 * r[(int)(levelCode * 3u + 2u)];
-            }
-            levelBuf[i] = (short)level;
-            runBuf[i] = (byte)run;
-        }
-        ret = Dequant(h, levelBuf.P(), runBuf.P(), block, DequantMul[qp], DequantShift[qp], i);
-        if (ret >= 0)
-            CavsDsp.CavsIdct8Add(dst, block, stride);
-        // dequant() can write before it fails, so always clear the block
-        block.Clear(64);
-        return ret;
-    }
-
     /// <summary>Decode mb_skip_run, table 44 unary (8.4.4.2 a)). @return SkipMbCount</summary>
     internal static int AecMbSkipRun(CavsCtx h)
     {
         int v = 0;
 
-        while (CavsAecDecodeDecision(h.Aec, 0 + Min(v, 3)) == 0)
+        while (h.Aec.Decision(0 + Min(v, 3)) == 0)
         {
             if (++v > h.MbWidth * h.MbHeight)
                 return ErrInvalidData;
@@ -218,7 +133,7 @@ internal static partial class Cavs
     {
         int v = 0;
 
-        while (CavsAecDecodeDecision(h.Aec, AEC_MB_TYPE + Min(v, 4)) == 0)
+        while (h.Aec.Decision(AEC_MB_TYPE + Min(v, 4)) == 0)
         {
             if (++v > 5 - h.SkipModeFlag)
                 return ErrInvalidData;
@@ -233,9 +148,9 @@ internal static partial class Cavs
         int b = (h.Flags & B_AVAIL) != 0 && h.TopMbType[h.Mbx] != B_SKIP && h.TopMbType[h.Mbx] != B_DIRECT ? 1 : 0;
         int v = 0;
 
-        if (CavsAecDecodeDecision(h.Aec, AEC_MB_TYPE + 5 + a + b) == 0)
+        if (h.Aec.Decision(AEC_MB_TYPE + 5 + a + b) == 0)
             return h.SkipModeFlag;
-        for (v = 1; CavsAecDecodeDecision(h.Aec, AEC_MB_TYPE + 7 + Min(v, 7)) == 0; v++)
+        for (v = 1; h.Aec.Decision(AEC_MB_TYPE + 7 + Min(v, 7)) == 0; v++)
         {
             if (v >= 24 - h.SkipModeFlag)
                 return ErrInvalidData;
@@ -246,8 +161,8 @@ internal static partial class Cavs
     /// <summary>Decode mb_part_type (tables 46 and 57, 8.4.4.2 c)). @return MbPartType, 0 to 3</summary>
     internal static int AecMbPartType(CavsCtx h)
     {
-        int b0 = CavsAecDecodeDecision(h.Aec, AEC_MB_PART_TYPE);
-        int b1 = CavsAecDecodeDecision(h.Aec, AEC_MB_PART_TYPE + (b0 != 0 ? 2 : 1));
+        int b0 = h.Aec.Decision(AEC_MB_PART_TYPE);
+        int b1 = h.Aec.Decision(AEC_MB_PART_TYPE + (b0 != 0 ? 2 : 1));
 
         return b0 << 1 | b1;
     }
@@ -255,15 +170,15 @@ internal static partial class Cavs
     /// <summary>Decode mb_reference_index, table 44 unary (8.4.3 j), 8.4.4.2 f)).</summary>
     internal static int AecRefIndex(CavsCtx h, int ctxInc, int max)
     {
-        if (CavsAecDecodeDecision(h.Aec, AEC_MB_REFERENCE_INDEX + ctxInc) != 0)
+        if (h.Aec.Decision(AEC_MB_REFERENCE_INDEX + ctxInc) != 0)
             return 0;
         if (h.Cur.F.PictType == AV_PICTURE_TYPE_B)
             return 1;
-        if (CavsAecDecodeDecision(h.Aec, AEC_MB_REFERENCE_INDEX + 4) != 0)
+        if (h.Aec.Decision(AEC_MB_REFERENCE_INDEX + 4) != 0)
             return 1;
         for (int v = 2; v <= max; v++)
         {
-            if (CavsAecDecodeDecision(h.Aec, AEC_MB_REFERENCE_INDEX + 5) != 0)
+            if (h.Aec.Decision(AEC_MB_REFERENCE_INDEX + 5) != 0)
                 return v;
         }
         return ErrInvalidData;
@@ -277,31 +192,31 @@ internal static partial class Cavs
     {
         int v = 0;
 
-        if (CavsAecDecodeDecision(h.Aec, @base + (mvda < 2 ? 0 : mvda < 16 ? 1 : 2)) == 0)
+        if (h.Aec.Decision(@base + (mvda < 2 ? 0 : mvda < 16 ? 1 : 2)) == 0)
         {
             diff[0] = 0;    // mvdSign is not coded for mvdAbs 0
             return 0;
         }
-        if (CavsAecDecodeDecision(h.Aec, @base + 3) == 0)
+        if (h.Aec.Decision(@base + 3) == 0)
             v = 1;
-        else if (CavsAecDecodeDecision(h.Aec, @base + 4) == 0)
+        else if (h.Aec.Decision(@base + 4) == 0)
             v = 2;
         else
         {
-            int even = CavsAecDecodeDecision(h.Aec, @base + 5);
+            int even = h.Aec.Decision(@base + 5);
             int k = 0;
 
-            while (CavsAecDecodeBypass(h.Aec) == 0)
+            while (h.Aec.Bypass() == 0)
             {
                 if (++k > 11)
                     return ErrInvalidData;
             }
             v = (1 << k) - 1;
             while (k-- != 0)
-                v += CavsAecDecodeBypass(h.Aec) << k;
+                v += h.Aec.Bypass() << k;
             v = 3 + 2 * v + even;
         }
-        if (CavsAecDecodeBypass(h.Aec) != 0)    // mvdSign
+        if (h.Aec.Bypass() != 0)    // mvdSign
             v = -v;
         if (v < -4096 || v > 4095)
             return ErrInvalidData;
@@ -330,7 +245,7 @@ internal static partial class Cavs
     {
         int v = 0;
 
-        while (v < 4 && CavsAecDecodeDecision(h.Aec, AEC_INTRA_LUMA_PRED_MODE + v) == 0)
+        while (v < 4 && h.Aec.Decision(AEC_INTRA_LUMA_PRED_MODE + v) == 0)
             v++;
 
         if (v == 0)
@@ -348,12 +263,12 @@ internal static partial class Cavs
         int b = (h.Flags & B_AVAIL) != 0 && h.TopCPredMode[h.Mbx] != INTRA_C_LP ? 1 : 0;
         int v = 0;
 
-        if (CavsAecDecodeDecision(h.Aec, AEC_INTRA_CHROMA_PRED_MODE + a + b) == 0)
+        if (h.Aec.Decision(AEC_INTRA_CHROMA_PRED_MODE + a + b) == 0)
             v = 0;
-        else if (CavsAecDecodeDecision(h.Aec, AEC_INTRA_CHROMA_PRED_MODE + 3) == 0)
+        else if (h.Aec.Decision(AEC_INTRA_CHROMA_PRED_MODE + 3) == 0)
             v = 1;
         else
-            v = 2 + CavsAecDecodeDecision(h.Aec, AEC_INTRA_CHROMA_PRED_MODE + 3);
+            v = 2 + h.Aec.Decision(AEC_INTRA_CHROMA_PRED_MODE + 3);
 
         h.LeftCPredMode = v;
         h.TopCPredMode[h.Mbx] = (byte)v;
@@ -370,26 +285,26 @@ internal static partial class Cavs
 
         a = left >> 1 & 1;    // left macroblock, block 1
         b = top >> 2 & 1;    // above macroblock, block 2
-        cbp |= CavsAecDecodeDecision(h.Aec, AEC_CBP + a + 2 * b) << 0;
+        cbp |= h.Aec.Decision(AEC_CBP + a + 2 * b) << 0;
 
         a = ~cbp & 1;    // this macroblock, block 0
         b = top >> 3 & 1;    // above macroblock, block 3
-        cbp |= CavsAecDecodeDecision(h.Aec, AEC_CBP + a + 2 * b) << 1;
+        cbp |= h.Aec.Decision(AEC_CBP + a + 2 * b) << 1;
 
         a = left >> 3 & 1;    // left macroblock, block 3
         b = ~cbp & 1;    // this macroblock, block 0
-        cbp |= CavsAecDecodeDecision(h.Aec, AEC_CBP + a + 2 * b) << 2;
+        cbp |= h.Aec.Decision(AEC_CBP + a + 2 * b) << 2;
 
         a = ~cbp >> 2 & 1;    // this macroblock, block 2
         b = ~cbp >> 1 & 1;    // this macroblock, block 1
-        cbp |= CavsAecDecodeDecision(h.Aec, AEC_CBP + a + 2 * b) << 3;
+        cbp |= h.Aec.Decision(AEC_CBP + a + 2 * b) << 3;
 
-        if (CavsAecDecodeDecision(h.Aec, AEC_CBP + 4) != 0)
+        if (h.Aec.Decision(AEC_CBP + 4) != 0)
         {
-            if (CavsAecDecodeDecision(h.Aec, AEC_CBP + 5) != 0)
+            if (h.Aec.Decision(AEC_CBP + 5) != 0)
                 cbp |= 3 << 4;
             else
-                cbp |= 1 << 4 + CavsAecDecodeDecision(h.Aec, AEC_CBP + 5);
+                cbp |= 1 << 4 + h.Aec.Decision(AEC_CBP + 5);
         }
 
         h.LeftCbp = cbp;
@@ -403,7 +318,7 @@ internal static partial class Cavs
         int ctx = AEC_MB_QP_DELTA + (h.PrevDeltaQp != 0 ? 1 : 0);
         int v = 0;
 
-        while (CavsAecDecodeDecision(h.Aec, ctx) == 0)
+        while (h.Aec.Decision(ctx) == 0)
         {
             v++;
             ctx = AEC_MB_QP_DELTA + (v == 1 ? 2 : 3);
@@ -417,104 +332,6 @@ internal static partial class Cavs
             return ErrInvalidData;
         delta[0] = v;
         return 0;
-    }
-
-    /// <summary>
-    /// Decode the trans_coefficient pairs of one 8x8 block (8.4.4.2 j) and k)). @param chroma selects the chroma half of the context
-    /// sets of table 51
-    /// </summary>
-    internal static int DecodeResidualBlockAec(CavsCtx h, int chroma, int qp, HPtr<byte> dst, int stride)
-    {
-        Span<short> levelBuf = stackalloc short[65];
-        Span<byte> runBuf = stackalloc byte[65];
-        HPtr<short> block = h.Block.H();
-        int lmax = 0, pos = 0, i = 0, @base = 0, ret = 0;
-
-        if (h.PicStructure != 0)
-            @base = chroma != 0 ? AEC_COEFF_FRAME_CHROMA : AEC_COEFF_FRAME_LUMA;
-        else
-            @base = chroma != 0 ? AEC_COEFF_FIELD_CHROMA : AEC_COEFF_FIELD_LUMA;
-
-        for (i = 0; i < 65; i++)
-        {
-            int pri = CavsAecPriIdx[Min(lmax, 5)];
-            int ctxLvl = CavsAecCtxIdx(@base, AEC_COEFF_NUM_CTX, pri * 3 - (pri != 0 ? 1 : 0));
-            int ctxRun = CavsAecCtxIdx(@base + AEC_COEFF_RUN, AEC_COEFF_RUN_NUM_CTX, pri * 4);
-            int absLevel = 0, runVal = 0;
-
-            if (ctxLvl < 0 || ctxRun < 0)
-                return Min(ctxLvl, ctxRun);
-            if (GetBitsLeft(h.Gb) <= 0)
-                return ErrInvalidData;
-            // coeffLevel, table 44 unary; secIdx as in IEEE 1857-2023 table 36, whose lMax == 0 column has no secIdx 2
-            if (lmax == 0)
-            {
-                absLevel = 0;
-                if (CavsAecDecodeDecision(h.Aec, ctxLvl) == 0)
-                {
-                    do
-                    {
-                        absLevel++;
-                        if (absLevel >= CAVS_MAX_ABS_LEVEL)
-                            return ErrInvalidData;
-                    }
-                    while (CavsAecDecodeDecision(h.Aec, ctxLvl + 1) == 0);
-                }
-                absLevel++;    // clause 9.5.2 a)
-            }
-            else
-            {
-                int ctxW = CavsAecCtxIdx(@base, AEC_COEFF_NUM_CTX, 14 + (pos >> 1));
-                if (ctxW < 0)
-                    return ctxW;
-                if (CavsAecDecodeDecisionW(h.Aec, ctxLvl, ctxW) != 0)
-                {
-                    break;    // AbsLevel 0, end of block
-                }
-                absLevel = 1;
-                if (CavsAecDecodeDecision(h.Aec, ctxLvl + 1) == 0)
-                {
-                    do
-                    {
-                        absLevel++;
-                        if (absLevel > CAVS_MAX_ABS_LEVEL)
-                            return ErrInvalidData;
-                    }
-                    while (CavsAecDecodeDecision(h.Aec, ctxLvl + 2) == 0);
-                }
-            }
-
-            if (CavsAecDecodeBypass(h.Aec) != 0)
-                levelBuf[i] = (short)-absLevel;
-            else
-                levelBuf[i] = (short)absLevel;
-            if (levelBuf[i] < -CAVS_MAX_ABS_LEVEL || levelBuf[i] >= CAVS_MAX_ABS_LEVEL)
-                return ErrInvalidData;
-
-            ctxRun += absLevel > 1 ? 2 : 0;
-            runVal = 0;
-            if (CavsAecDecodeDecision(h.Aec, ctxRun) == 0)
-            {
-                do
-                {
-                    runVal++;
-                    if (runVal > 64)
-                        return ErrInvalidData;
-                }
-                while (CavsAecDecodeDecision(h.Aec, ctxRun + 1) == 0);
-            }
-            runBuf[i] = (byte)(runVal + 1);    // scan positions consumed, 9.5.3 b)
-
-            // lMax is updated with this coefficient before the next pair
-            lmax = Max(lmax, absLevel);
-            pos = Min(pos + runVal + 1, 63);
-        }
-
-        ret = Dequant(h, levelBuf.P(), runBuf.P(), block, DequantMul[qp], DequantShift[qp], i);
-        if (ret >= 0)
-            CavsDsp.CavsIdct8Add(dst, block, stride);
-        block.Clear(64);
-        return ret;
     }
 
     /// <summary>
@@ -1275,7 +1092,7 @@ internal static partial class Cavs
         if (ret < 0)
             return ret;
         // the stuffing bit follows a coded MB and the last one of a skip run
-        if (h.AecEnable != 0 && (!skipped || skipCount[0] == 0) && CavsAecDecodeStuffingBit(h.Aec) != 0)
+        if (h.AecEnable != 0 && (!skipped || skipCount[0] == 0) && h.Aec.StuffingBit() != 0)
             AecEndOfSlice(h);
         return 0;
     }
@@ -1366,7 +1183,7 @@ internal static partial class Cavs
                 // aec_byte_alignment_bit padding, then 8.4.1
                 AlignGetBits(gb);
                 h.AecStart = GetBitsCount(gb) >> 3;
-                CavsAecInit(h.Aec, gb);
+                h.Aec.Init(gb);
                 h.AecActive = 1;
                 h.PrevDeltaQp = 0;    // reset with PreviousQP, clause 9.3
             }
@@ -1724,7 +1541,7 @@ internal static partial class Cavs
             {
                 ret = DecodeMbI(h, 0);
                 // aec_mb_stuffing_bit is 1 on the slice's last MB (7.2.4)
-                if (ret >= 0 && h.AecEnable != 0 && CavsAecDecodeStuffingBit(h.Aec) != 0)
+                if (ret >= 0 && h.AecEnable != 0 && h.Aec.StuffingBit() != 0)
                     AecEndOfSlice(h);
             }
             if (ret < 0)
