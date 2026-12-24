@@ -104,7 +104,7 @@ public sealed class AsvDecoder : Decoder
         var f = NewFrame();
         try
         {
-            f.AllocVideo(PixelFormat.Yuv420p, w, h);
+            f.AllocVideo(PixelFormat.Yuv420p, w, h, pool: Pictures);
             for (int y = 0; y < mbh2; y++)
                 for (int x = 0; x < mbw2; x++) Macroblock(ref be, ref le, f, x, y);
             // the partly visible macroblocks follow: the right column, then the bottom row

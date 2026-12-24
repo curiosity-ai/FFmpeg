@@ -242,7 +242,11 @@ public sealed class CDecoder : Decoder
     public static void Add(Func<FFCodec> create)
     {
         var c = create();
-        CodecRegistry.Add(new DecoderInfo(c.p.name, (CodecId)c.p.id, (p, o) => new CDecoder(create(), p, o)));
+        CodecRegistry.Add(new DecoderInfo(c.p.name, (CodecId)c.p.id, (p, o) => new CDecoder(create(), p, o))
+        {
+            // AV_CODEC_CAP_FRAME_THREADS; with state between the packets, C copies it from thread to thread
+            IndependentFrames = (c.p.capabilities & (1 << 12)) != 0 && c.update_thread_context is null && c.p.type == 0,
+        });
     }
 }
 

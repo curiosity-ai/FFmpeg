@@ -93,7 +93,7 @@ public sealed class MagicYuvDecoder(CodecParameters par, CodecOptions o) : Decod
         var f = NewFrame();
         try
         {
-            f.AllocVideo(fmt, w, h);
+            f.AllocVideo(fmt, w, h, pool: Pictures);
         }
         catch
         {

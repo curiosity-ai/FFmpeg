@@ -38,7 +38,7 @@ public sealed class CllcDecoder(CodecParameters par, CodecOptions o) : Decoder(p
         var f = NewFrame();
         try
         {
-            ImageUtil.GetBuffer(f, Par);
+            ImageUtil.GetBuffer(f, Par, Pictures);
             Span<int> pred = [type == 3 ? 0 : 0x80, 0x80, 0x80, 0x80];
             for (int y = 0; y < h; y++)
                 if (type == 0)

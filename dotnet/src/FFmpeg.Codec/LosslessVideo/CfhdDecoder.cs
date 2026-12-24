@@ -404,7 +404,7 @@ public sealed class CfhdDecoder : Decoder
     private void NewPicture(ref Frame? f)
     {
         f ??= NewFrame();
-        f.AllocVideo(Par.PixelFormat, Par.Width, Par.Height);
+        f.AllocVideo(Par.PixelFormat, Par.Width, Par.Height, pool: Pictures);
         _codedWidth = _codedHeight = 0;
         _codedFormat = PixelFormat.None;
     }

@@ -9,6 +9,8 @@ internal sealed partial class Vp9Decoder
     private byte[] _lfLevel = [];
     /// <summary>Per superblock [plane type 2][column or row edges 2][row 8][16, 8, 4 wide, inner 4 wide].</summary>
     private byte[] _lfMask = [];
+    /// <summary>First superblock of the row in these arrays, which only hold several rows with slice threads.</summary>
+    private int _lfBase;
 
     private static void MaskEdges(Span<byte> mask, int ssH, int ssV, int row7, int col7, int w, int h, int colEnd, int rowEnd, int tx, bool skipInter)
     {
@@ -95,7 +97,7 @@ internal sealed partial class Vp9Decoder
     {
         int lvl = _h.LfLevel[_segId * 8 + (_isIntra ? 0 : _ref0 + 1) * 2 + (_mode[3] != ZeroMv ? 1 : 0)];
         if (lvl == 0) return;
-        int sb = _col >> 3, col7 = _col & 7, row7 = _row & 7;
+        int sb = _lfBase + (_col >> 3), col7 = _col & 7, row7 = _row & 7;
         int w = Math.Min(_cols - _col, _w4), h = Math.Min(_rows - _row, _h4);
         bool skipInter = !_isIntra && _skip;
         var level = _lfLevel.AsSpan(sb * 64 + row7 * 8 + col7);
@@ -111,7 +113,7 @@ internal sealed partial class Vp9Decoder
     /// <summary>ff_vp9_loopfilter_sb.</summary>
     private void FilterSb<P>(int row, int col) where P : struct, IPixel
     {
-        int sb = col >> 3;
+        int sb = _lfBase + (col >> 3);
         var level = _lfLevel.AsSpan(sb * 64, 64);
         var mask = _lfMask.AsSpan(sb * 128, 128);
         for (int p = 0; p < 3; p++)

@@ -71,7 +71,7 @@ public sealed class UtVideoDecoder : Decoder
         var f = NewFrame();
         try
         {
-            f.AllocVideo(Par.PixelFormat, Par.Width, Par.Height);
+            f.AllocVideo(Par.PixelFormat, Par.Width, Par.Height, pool: Pictures);
             for (int p = 0; p < _desc.PlaneCount; p++)
             {
                 bool c = p is 1 or 2;

@@ -46,7 +46,7 @@ internal sealed class GifDecoder : Decoder
         else if (!_keyOk) throw FFmpegException.InvalidData("cannot decode frame without keyframe");
         if (!_frame.HasBuffers)
         {
-            ImageUtil.GetBuffer(_frame, Par);
+            ImageUtil.GetBuffer(_frame, Par, Pictures);
             _frame.Data(0).Clear();
         }
         else _frame.MakeWritable();

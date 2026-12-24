@@ -9,7 +9,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.Images;
 
 /// <summary>The picture decoding shared by still and animated WebP (WebPContext).</summary>
-internal sealed class WebpPicture(CodecParameters par, CodecOptions options) : IDisposable
+internal sealed class WebpPicture(CodecParameters par, CodecOptions options, PicturePool pool) : IDisposable
 {
     public const uint Vp8 = 0x20385056, Vp8L = 0x4C385056, Vp8X = 0x58385056, Alph = 0x48504C41, Exif = 0x46495845, Iccp = 0x50434349, Xmp = 0x20504D58;
 
@@ -66,7 +66,7 @@ internal sealed class WebpPicture(CodecParameters par, CodecOptions options) : I
         ImageUtil.SetDimensions(par, w, h);
         _hasAlpha = (d[4] & 0x10) != 0;
         var pixels = _lossless.Decode(d[5..], w, h);
-        ImageUtil.GetBuffer(f, par);
+        ImageUtil.GetBuffer(f, par, pool);
         var swap = Vector256.Create((byte)3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12, 19, 18, 17, 16, 23, 22, 21, 20, 27, 26, 25, 24, 31, 30, 29, 28);
         for (int y = 0; y < h; y++)
         {
@@ -174,7 +174,7 @@ internal sealed class WebpDecoder : ImageDecoder
 {
     private readonly WebpPicture _pic;
 
-    public WebpDecoder(CodecParameters par, CodecOptions o) : base(par, o) => _pic = new(Par, o);
+    public WebpDecoder(CodecParameters par, CodecOptions o) : base(par, o) => _pic = new(Par, o, Pictures);
 
     protected override void Dispose(bool disposing)
     {
@@ -251,7 +251,7 @@ internal sealed class WebpAnimDecoder : Decoder
 
     public WebpAnimDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
-        _pic = new(Par, o);
+        _pic = new(Par, o, Pictures);
         (_width, _height) = (Par.Width, Par.Height);
         if (Par.ExtraData is { Length: >= 4 } e) (_argb[0], _argb[1], _argb[2], _argb[3]) = (e[3], e[2], e[1], e[0]);
         int r = _argb[1], g = _argb[2], b = _argb[3];
@@ -332,7 +332,7 @@ internal sealed class WebpAnimDecoder : Decoder
         (_canvasPosition, _canvasSize) = (pkt.Position, pkt.Size);
         Par.PixelFormat = fmt;
         ImageUtil.SetDimensions(Par, _width, _height);
-        ImageUtil.GetBuffer(_canvas, Par);
+        ImageUtil.GetBuffer(_canvas, Par, Pictures);
     }
 
     private void PrepareCanvas(Packet pkt, PixelFormat fmt)

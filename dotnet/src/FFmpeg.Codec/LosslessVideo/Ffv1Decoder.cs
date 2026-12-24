@@ -68,7 +68,7 @@ public sealed class Ffv1Decoder : Decoder, ISliceWork
         ReadFrameHeader(ref c, data);
 
         var p = _picture;
-        p.AllocVideo(_f.PixFmt, _f.Width, _f.Height);
+        p.AllocVideo(_f.PixFmt, _f.Width, _f.Height, pool: Pictures);
         p.PictureType = PictureType.I;
         p.IsKey = _f.KeyFrame;
         if (_f.Version < 3 && Par.FieldOrder > FieldOrder.Progressive)

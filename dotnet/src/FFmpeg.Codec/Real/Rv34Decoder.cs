@@ -153,7 +153,7 @@ internal sealed class Rv34Decoder : Decoder
         a.CodecId = (int)par.CodecId;
         if (SetDimensions(a, par.Width, par.Height) < 0) throw FFmpegException.InvalidData($"invalid picture size {par.Width}x{par.Height}");
         a.SampleAspectRatio = par.SampleAspectRatio;
-        var s = new MpvCtx(a, SetProps) { CodecId = a.CodecId };
+        var s = new MpvCtx(a, SetProps) { Pictures = Pictures, CodecId = a.CodecId };
         s.Er.Options = options;
         var r = _r = new() { S = s, Rv30 = rv30 ? 1 : 0, OrigWidth = a.CodedWidth, OrigHeight = a.CodedHeight };
         if (rv30)
