@@ -25,7 +25,7 @@ internal sealed partial class VvcDsp<P>
     {
         var curve = inverse ? lmcs.InvCurve : lmcs.FwdCurve;
         if (Simd512 && P.Depth == 10 && curve.Valid) LmcsAvx512(dst.A!, dst.O, stride, width, height, curve);
-        else if (Simd256 && P.Depth == 10 && curve.Valid64) LmcsAvx2(dst.A!, dst.O, stride, width, height, curve);
+        else if (Simd256 && P.Depth == 10 && curve.Valid64) LmcsAvx2(dst.A!, dst.O, stride, width, height, curve, !inverse);
         else LmcsFilterLuma(new Pix<P>(dst), stride, width, height, inverse ? lmcs.InvLut : lmcs.FwdLut);
     }
 
