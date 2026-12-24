@@ -1,5 +1,6 @@
 // The blackframe and cropdetect filters. Independent implementation (LGPL-2.1-or-later), not derived from the GPL files of FFmpeg.
-// Sources: doc/filters.texi, libavfilter/edge_common.c (LGPL) by way of EdgeCommon.cs, libavutil/motion_vector.h; the messages, the
+// Sources: doc/filters.texi, libavfilter/edge_common.c (LGPL) by way of EdgeCommon.cs, libavutil/motion_vector.h,
+// J. Canny, "A Computational Approach to Edge Detection" (1986); the messages, the
 // metadata and the rounding of the crop rectangle were measured with the ffmpeg program.
 using System.Buffers.Binary;
 using System.Runtime.Intrinsics;
@@ -47,12 +48,21 @@ internal sealed class CropDetectFilter : VideoFilter
     private int _x1, _y1, _x2, _y2, _seen, _round, _maxOutliers, _step, _threshold;
     private float _limit;
 
+    // for mode=mvedges
+    private const int MotionVectors = 8, VectorSize = 40;
+    private bool _motion;
+    private int _low, _high, _minMotion;
+    private byte[] _edges = [];
+    private ushort[] _gradients = [];
+    private sbyte[] _directions = [];
+
     protected internal override void Init()
     {
         (_seen, _maxOutliers) = (-Options.I("skip"), Options.I("max_outliers"));
         int r = Options.I("round");
         _round = r <= 1 ? 16 : r % 2 != 0 ? 2 * r : r;
-        if (Options.I("mode") != 0) throw Invalid("cropdetect: mode=mvedges is not available in this build");
+        _motion = Options.I("mode") != 0;
+        (_low, _high, _minMotion) = ((int)(Options.F("low") * 255 + .5), (int)(Options.F("high") * 255 + .5), Options.I("mv_threshold"));
     }
 
     protected internal override void ConfigureInput(Link l)
@@ -60,6 +70,9 @@ internal sealed class CropDetectFilter : VideoFilter
         _step = l.Desc.Comp[0].Step;
         OnOptionsChanged();
         Restart();
+        if (!_motion) return;
+        int n = l.Width * l.Height * (Depth > 8 ? 2 : 1);
+        (_edges, _gradients, _directions) = (new byte[n], new ushort[n], new sbyte[n]);
     }
 
     protected override void OnOptionsChanged()
@@ -80,7 +93,8 @@ internal sealed class CropDetectFilter : VideoFilter
                 Restart();
                 _seen = 1;
             }
-            Narrow(f, _threshold);
+            if (_motion) FollowMotion(f);
+            else Narrow(f, _threshold);
             Report(f);
         }
         Send(0, f);
@@ -94,6 +108,64 @@ internal sealed class CropDetectFilter : VideoFilter
         _y2 = Scan(f, limit, true, h - 1, Math.Max(_y2, _y1), -1) ?? _y2;
         _x1 = Scan(f, limit, false, 0, _x1, 1) ?? _x1;
         _x2 = Scan(f, limit, false, w - 1, Math.Max(_x2, _x1), -1) ?? _x2;
+    }
+
+    /// <summary>The rectangle around everything that moves, widened on each side until no edge of the picture touches it.</summary>
+    private void FollowMotion(Frame f)
+    {
+        int w = In.Width, h = In.Height;
+        (_x1, _y1, _x2, _y2) = (0, 0, w - 1, h - 1);
+        if (QuantiserMap.Find(f, MotionVectors) is not { } vectors) return;
+        var (x1, y1, x2, y2) = (w, h, -1, -1);
+        for (ReadOnlySpan<byte> d = vectors; d.Length >= VectorSize; d = d[VectorSize..])
+        {
+            int x = At(d, 10), y = At(d, 12), dx = x - At(d, 6), dy = y - At(d, 8);
+            if ((long)dx * dx + (long)dy * dy < (long)_minMotion * _minMotion) continue;
+            (x, y) = (Math.Clamp(x, 0, w - 1), Math.Clamp(y, 0, h - 1));
+            (x1, y1, x2, y2) = (Math.Min(x1, x), Math.Min(y1, y), Math.Max(x2, x), Math.Max(y2, y));
+        }
+        if (x2 < 0) return;
+
+        if (Depth > 8) FindEdges<U16>(f);
+        else FindEdges<U8>(f);
+        _y1 = Widen(y1, 0, -1, true, x1, x2);
+        _y2 = Widen(y2, h - 1, 1, true, x1, x2);
+        _x1 = Widen(x1, 0, -1, false, y1, y2);
+        _x2 = Widen(x2, w - 1, 1, false, y1, y2);
+
+        static int At(ReadOnlySpan<byte> d, int i) => BinaryPrimitives.ReadInt16LittleEndian(d[i..]);
+    }
+
+    /// <summary>The first place outside where two lines in a row have no edge; the starting line counts as one.</summary>
+    private int Widen(int from, int border, int step, bool rows, int a, int b)
+    {
+        bool clean = true;
+        for (int i = from + step; (border - i) * step >= 0; i += step)
+        {
+            bool before = clean;
+            clean = !HasEdge(i, rows, a, b);
+            if (clean && before) return i;
+        }
+        return border;
+    }
+
+    private bool HasEdge(int line, bool row, int a, int b)
+    {
+        int w = In.Width;
+        if (row) return _edges.AsSpan(line * w + a, b - a + 1).ContainsAnyExcept((byte)0);
+        for (int y = a; y <= b; y++) if (_edges[y * w + line] != 0) return true;
+        return false;
+    }
+
+    /// <summary>Canny's edge detector on the first plane.</summary>
+    private void FindEdges<T>(Frame f) where T : struct, IPix
+    {
+        int w = In.Width, h = In.Height;
+        Edges.Blur<T>(w, h, _edges, f, 0, _step / T.Size);
+        Edges.Sobel<T>(w, h, _gradients, _directions, _edges);
+        Array.Clear(_edges);
+        Edges.NonMaximumSuppression(w, h, _edges, _directions, _gradients);
+        Edges.DoubleThreshold(_low, _high, w, h, _edges, w, _edges);
     }
 
     /// <summary>The position after the last black line when more lines than allowed are not black.</summary>

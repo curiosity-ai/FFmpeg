@@ -291,6 +291,7 @@ internal sealed class RepeatFieldsFilter : FieldPairFilter
         if (_field is null)
         {
             _field = NewLike(f);
+            _field.Pts = FFConst.NoPts; // all woven frames have the properties of the first frame, but no time
             CopyField(_field, f, 0);
         }
         if (topFirst)
@@ -300,8 +301,7 @@ internal sealed class RepeatFieldsFilter : FieldPairFilter
             return;
         }
         // the bottom field comes first, so the top one before it is that of an earlier frame
-        var o = Weave(f, _field, f);
-        o.Pts = FFConst.NoPts;
+        var o = Weave(_field, _field, f);
         Send(0, o);
         if (repeat)
         {

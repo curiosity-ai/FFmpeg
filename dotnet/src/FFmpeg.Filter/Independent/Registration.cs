@@ -21,6 +21,11 @@ public static partial class FilterRegistry
         Add("interlace", static () => new InterlaceFilter());
         Add("tinterlace", static () => new InterlaceFilter());
         Add("repeatfields", static () => new RepeatFieldsFilter());
+        Add("stereo3d", static () => new Stereo3dFilter());
+        Add("histeq", static () => new HistEqFilter());
+        Add("perlin", static () => new PerlinSource());
+        Add("mptestsrc", static () => new MpTestSource());
+        Add("codecview", static () => new CodecViewFilter());
         Add("phase", static () => new PhaseFilter());
     }
 }
