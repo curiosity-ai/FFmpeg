@@ -398,6 +398,9 @@ public class VideoFilterTests
         odd edgedetect=mode=colormix
         odd edgedetect=mode=wires
         mpdecimate
+        noise=alls=6:allf=t,mpdecimate=hi=700:lo=250:frac=0.2
+        crop=99:81,noise=alls=9:allf=t,mpdecimate=hi=1200:lo=300:frac=0.5
+        fps=30,mpdecimate=max=2
         fps=30,mpdecimate
         fps=30,mpdecimate=max=2
         fps=30,mpdecimate=max=-3

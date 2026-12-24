@@ -189,11 +189,34 @@ public sealed class MpDecimateFilter : VideoFilter
             int w = PlaneW(p), h = PlaneH(p), c = 0, t = (int)(w / 16 * (h / 16) * _fraction), sa = cur.Stride(p), sb = r.Stride(p);
             ReadOnlySpan<byte> a = cur.Data(p), b = r.Data(p);
             for (int y = 0; y < h - 7; y += 4)
-                for (int x = 8; x < w - 7; x += 4)
+            {
+                int x = 8;
+                if (!wide && Avx2.IsSupported)
+                {
+                    // eight blocks at a time; the result does not depend on the order
+                    var (high, low) = (Vector256.Create((long)_high), Vector256.Create((long)_low));
+                    for (; x <= w - 36; x += 32)
+                    {
+                        Vector256<ushort> d0 = default, d1 = default;
+                        ReadOnlySpan<byte> pa = a.Slice(y * sa + x, 7 * sa + 36), pb = b.Slice(y * sb + x, 7 * sb + 36);
+                        for (int i = 0; i < 8; i++)
+                        {
+                            d0 += Avx2.SumAbsoluteDifferences(Vector256.Create(pa.Slice(i * sa, 32)), Vector256.Create(pb.Slice(i * sb, 32)));
+                            d1 += Avx2.SumAbsoluteDifferences(Vector256.Create(pa.Slice(i * sa + 4, 32)), Vector256.Create(pb.Slice(i * sb + 4, 32)));
+                        }
+                        var (l0, l1) = (d0.AsInt64(), d1.AsInt64());
+                        if (Vector256.GreaterThanAny(Vector256.Max(l0, l1), high)) return true;
+                        if (!Vector256.GreaterThanAny(Vector256.Max(l0, l1), low)) continue;
+                        c += System.Numerics.BitOperations.PopCount(Vector256.GreaterThan(l0, low).ExtractMostSignificantBits() | Vector256.GreaterThan(l1, low).ExtractMostSignificantBits() << 4);
+                        if (c > t) return true;
+                    }
+                }
+                for (; x < w - 7; x += 4)
                 {
                     int d = Sad(a[(y * sa + x * bpp)..], sa, b[(y * sb + x * bpp)..], sb, wide);
                     if (d > _high || d > _low && ++c > t) return true;
                 }
+            }
         }
         return false;
     }
