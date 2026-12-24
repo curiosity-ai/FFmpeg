@@ -1,0 +1,10 @@
+// Independent implementation (LGPL-2.1-or-later): registration of the denoising, deblocking and inverse telecine filters.
+namespace FFmpeg.Filter;
+
+public static partial class FilterRegistry
+{
+    static partial void RegisterIndependentRestoration()
+    {
+        Add("hqdn3d", static () => new RecursiveDenoiser());
+    }
+}

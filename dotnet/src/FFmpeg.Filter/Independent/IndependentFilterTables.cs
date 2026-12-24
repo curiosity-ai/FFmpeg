@@ -7,6 +7,6 @@ namespace FFmpeg.Filter;
 internal static class IndependentFilterTables
 {
     public const string Filters = """
-
+hqdn3d	i	0 4 5 6 7 12 13 14 31 32 45 47 49 60 62 64 66 68 70 123 125 127 129 131 133 151 153	luma_spatial,,5,T,0,1.7976931348623157e+308,,0	chroma_spatial,,5,T,0,1.7976931348623157e+308,,0	luma_tmp,,5,T,0,1.7976931348623157e+308,,0	chroma_tmp,,5,T,0,1.7976931348623157e+308,,0
 """;
 }
