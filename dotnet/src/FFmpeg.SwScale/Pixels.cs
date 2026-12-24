@@ -151,6 +151,36 @@ internal static class Pixels
         }
     }
 
+    /// <summary>Interleaves three component lines with AVX2; returns the number of pixels written.</summary>
+    public static int Store48(ReadOnlySpan<ushort> a, ReadOnlySpan<ushort> b, ReadOnlySpan<ushort> c, Span<byte> d, bool be)
+    {
+        // rotate each component so that two blends per output are enough
+        var ma = Vector256.Create((byte)0, 1, 6, 7, 12, 13, 2, 3, 8, 9, 14, 15, 4, 5, 10, 11, 0, 1, 6, 7, 12, 13, 2, 3, 8, 9, 14, 15, 4, 5, 10, 11);
+        var mb = Vector256.Create((byte)10, 11, 0, 1, 6, 7, 12, 13, 2, 3, 8, 9, 14, 15, 4, 5, 10, 11, 0, 1, 6, 7, 12, 13, 2, 3, 8, 9, 14, 15, 4, 5);
+        var mc = Vector256.Create((byte)4, 5, 10, 11, 0, 1, 6, 7, 12, 13, 2, 3, 8, 9, 14, 15, 4, 5, 10, 11, 0, 1, 6, 7, 12, 13, 2, 3, 8, 9, 14, 15);
+        if (be)
+        {
+            var one = Vector256.Create((byte)1);
+            (ma, mb, mc) = (ma ^ one, mb ^ one, mc ^ one);
+        }
+        int i = 0, n = a.Length;
+        for (; i <= n - 16; i += 16)
+        {
+            var x = Avx2.Shuffle(Vector256.Create(a.Slice(i, 16)).AsByte(), ma).AsUInt16();
+            var y = Avx2.Shuffle(Vector256.Create(b.Slice(i, 16)).AsByte(), mb).AsUInt16();
+            var z = Avx2.Shuffle(Vector256.Create(c.Slice(i, 16)).AsByte(), mc).AsUInt16();
+            // words 0-7 have a at i%3==0, 8-15 at i%3==1, 16-23 at i%3==2
+            var p = Avx2.Blend(Avx2.Blend(x, y, 0x92), z, 0x24);
+            var q = Avx2.Blend(Avx2.Blend(z, x, 0x92), y, 0x24);
+            var r = Avx2.Blend(Avx2.Blend(y, z, 0x92), x, 0x24);
+            var o = d.Slice(6 * i, 96);
+            Avx2.Permute2x128(p, q, 0x20).AsByte().CopyTo(o);
+            Avx2.Permute2x128(r, p, 0x30).AsByte().CopyTo(o.Slice(32));
+            Avx2.Permute2x128(q, r, 0x31).AsByte().CopyTo(o.Slice(64));
+        }
+        return i;
+    }
+
     public static void Swap16(ReadOnlySpan<byte> s, Span<byte> d, int bytes)
     {
         int i = 0;
@@ -161,7 +191,13 @@ internal static class Pixels
 
     public static void Swap32(ReadOnlySpan<byte> s, Span<byte> d, int bytes)
     {
-        for (int i = 0; i + 3 < bytes; i += 4)
+        int i = 0;
+        if (Avx2.IsSupported)
+        {
+            var m = Vector256.Create((byte)3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12, 3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12);
+            for (; i <= bytes - 32; i += 32) Avx2.Shuffle(Vector256.Create(s.Slice(i, 32)), m).CopyTo(d.Slice(i));
+        }
+        for (; i + 3 < bytes; i += 4)
             BinaryPrimitives.WriteUInt32LittleEndian(d[i..], BinaryPrimitives.ReadUInt32BigEndian(s[i..]));
     }
 }
