@@ -44,7 +44,7 @@ public partial class OpusEnc
     public sealed class CeltFrame : ICStruct<CeltFrame>
     {
         public AVCodecContext avctx;
-        public SPtr<AVTXContext> tx = SPtr<AVTXContext>.New(4);
+        public SPtr<AVTXContext> tx = SPtr<AVTXContext>.NewRefs(4);
         public SPtr<av_tx_fn> tx_fn = SPtr<av_tx_fn>.New(4);
         public AVFloatDSPContext dsp;
         public SPtr<CeltBlock> block = SPtr<CeltBlock>.New(2);
@@ -85,8 +85,8 @@ public partial class OpusEnc
         public PS32 fine_priority = PS32.New(21);
         public PS32 pulses = PS32.New(21);
         public PS32 tf_change = PS32.New(21);
-        public void CopyFrom(CeltFrame o) { avctx = o.avctx; tx.CopyFrom(o.tx); tx_fn.CopyFrom(o.tx_fn); dsp = o.dsp; block.CopyFrom(o.block); pvq = o.pvq; opusdsp.CopyFrom(o.opusdsp); channels = o.channels; output_channels = o.output_channels; apply_phase_inv = o.apply_phase_inv; size = o.size; start_band = o.start_band; end_band = o.end_band; coded_bands = o.coded_bands; transient = o.transient; pfilter = o.pfilter; skip_band_floor = o.skip_band_floor; tf_select = o.tf_select; alloc_trim = o.alloc_trim; alloc_boost.CopyFrom(o.alloc_boost); blocks = o.blocks; blocksize = o.blocksize; silence = o.silence; anticollapse_needed = o.anticollapse_needed; anticollapse = o.anticollapse; intensity_stereo = o.intensity_stereo; dual_stereo = o.dual_stereo; flushed = o.flushed; seed = o.seed; spread = o.spread; pf_octave = o.pf_octave; pf_period = o.pf_period; pf_tapset = o.pf_tapset; pf_gain = o.pf_gain; framebits = o.framebits; remaining = o.remaining; remaining2 = o.remaining2; caps.CopyFrom(o.caps); fine_bits.CopyFrom(o.fine_bits); fine_priority.CopyFrom(o.fine_priority); pulses.CopyFrom(o.pulses); tf_change.CopyFrom(o.tf_change); }
-        public void Clear() { avctx = null; tx.Clear(4); tx_fn.Clear(4); dsp = null; block.Clear(2); pvq = null; opusdsp.Clear(); channels = 0; output_channels = 0; apply_phase_inv = 0; size = 0; start_band = 0; end_band = 0; coded_bands = 0; transient = 0; pfilter = 0; skip_band_floor = 0; tf_select = 0; alloc_trim = 0; alloc_boost.Clear(21); blocks = 0; blocksize = 0; silence = 0; anticollapse_needed = 0; anticollapse = 0; intensity_stereo = 0; dual_stereo = 0; flushed = 0; seed = 0; spread = 0; pf_octave = 0; pf_period = 0; pf_tapset = 0; pf_gain = 0; framebits = 0; remaining = 0; remaining2 = 0; caps.Clear(21); fine_bits.Clear(21); fine_priority.Clear(21); pulses.Clear(21); tf_change.Clear(21); }
+        public void CopyFrom(CeltFrame o) { avctx = o.avctx; tx.CopyRefs(o.tx); tx_fn.CopyFrom(o.tx_fn); dsp = o.dsp; block.CopyFrom(o.block); pvq = o.pvq; opusdsp.CopyFrom(o.opusdsp); channels = o.channels; output_channels = o.output_channels; apply_phase_inv = o.apply_phase_inv; size = o.size; start_band = o.start_band; end_band = o.end_band; coded_bands = o.coded_bands; transient = o.transient; pfilter = o.pfilter; skip_band_floor = o.skip_band_floor; tf_select = o.tf_select; alloc_trim = o.alloc_trim; alloc_boost.CopyFrom(o.alloc_boost); blocks = o.blocks; blocksize = o.blocksize; silence = o.silence; anticollapse_needed = o.anticollapse_needed; anticollapse = o.anticollapse; intensity_stereo = o.intensity_stereo; dual_stereo = o.dual_stereo; flushed = o.flushed; seed = o.seed; spread = o.spread; pf_octave = o.pf_octave; pf_period = o.pf_period; pf_tapset = o.pf_tapset; pf_gain = o.pf_gain; framebits = o.framebits; remaining = o.remaining; remaining2 = o.remaining2; caps.CopyFrom(o.caps); fine_bits.CopyFrom(o.fine_bits); fine_priority.CopyFrom(o.fine_priority); pulses.CopyFrom(o.pulses); tf_change.CopyFrom(o.tf_change); }
+        public void Clear() { avctx = null; tx.ClearRefs(4); tx_fn.Clear(4); dsp = null; block.Clear(2); pvq = null; opusdsp.Clear(); channels = 0; output_channels = 0; apply_phase_inv = 0; size = 0; start_band = 0; end_band = 0; coded_bands = 0; transient = 0; pfilter = 0; skip_band_floor = 0; tf_select = 0; alloc_trim = 0; alloc_boost.Clear(21); blocks = 0; blocksize = 0; silence = 0; anticollapse_needed = 0; anticollapse = 0; intensity_stereo = 0; dual_stereo = 0; flushed = 0; seed = 0; spread = 0; pf_octave = 0; pf_period = 0; pf_tapset = 0; pf_gain = 0; framebits = 0; remaining = 0; remaining2 = 0; caps.Clear(21); fine_bits.Clear(21); fine_priority.Clear(21); pulses.Clear(21); tf_change.Clear(21); }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -148,10 +148,7 @@ public partial class OpusEnc
             // Band recombining to increase frequency resolution
             if (!lowband.IsNull && (recombine != 0 || (N_B & 1) == 0 && tf_change < 0 || B0 > 1))
             {
-                for (i = 0; i < N; i++)
-                {
-                    lowband_scratch[i] = lowband[i];
-                }
+                memcpy(lowband_scratch.U8(), lowband.U8(), (int)((ulong)N * 4UL));
                 lowband = lowband_scratch;
             }
             for (k = 0; k < recombine; k++)
@@ -482,20 +479,13 @@ public partial class OpusEnc
                     if (lowband.IsNull)
                     {
                         // Noise
-                        for (i = 0; i < N; i++)
-                        {
-                            X[i] = (float)((int)celt_rng(f) >> 20);
-                        }
+                        f.seed = c2cs_noise(X, default, N, f.seed);
                         cm = cm_mask;
                     }
                     else
                     {
                         // Folded spectrum
-                        for (i = 0; i < N; i++)
-                        {
-                            // About 48 dB below the "normal" folding level
-                            X[i] = lowband[i] + ((celt_rng(f) & 32768u) != 0 ? 1f / 256f : -1f / 256f);
-                        }
+                        f.seed = c2cs_noise(X, lowband, N, f.seed);
                         cm = (uint)fill;
                     }
                     celt_renormalize_vector(X, N, gain);
@@ -549,10 +539,7 @@ public partial class OpusEnc
             if (!lowband_out.IsNull)
             {
                 float n = sqrtf((float)N0);
-                for (i = 0; (uint)i < N0; i++)
-                {
-                    lowband_out[i] = n * X[i];
-                }
+                c2cs_scale(lowband_out, X, (int)N0, n);
             }
             cm = av_zero_extend_c(cm, blocks);
         }
@@ -714,13 +701,6 @@ public partial class OpusEnc
         celt_normalize_residual(y, X, (int)N, gain);
         celt_exp_rotation(X, N, blocks, K, spread, 0);
         return celt_extract_collapse_mask(y, N, blocks);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public uint celt_rng(CeltFrame f)
-    {
-        f.seed = 1664525u * f.seed + 1013904223u;
-        return f.seed;
     }
 
     public void celt_interleave_hadamard(PF32 tmp, PF32 X, int N0, int stride, int hadamard)

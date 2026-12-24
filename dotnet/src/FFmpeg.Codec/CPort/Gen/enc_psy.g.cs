@@ -50,10 +50,10 @@ public partial class OpusEnc
         public SPtr<OpusBandExcitation> ex = SPtr<OpusBandExcitation>.New(42);
         public SPtr<FFBesselFilter> bfilter_lo = SPtr<FFBesselFilter>.New(42);
         public SPtr<FFBesselFilter> bfilter_hi = SPtr<FFBesselFilter>.New(42);
-        public SPtr<OpusPsyStep> steps = SPtr<OpusPsyStep>.New(146);
+        public SPtr<OpusPsyStep> steps = SPtr<OpusPsyStep>.NewRefs(146);
         public int max_steps;
         public SPtr<PF32> window = SPtr<PF32>.New(4);
-        public SPtr<AVTXContext> mdct = SPtr<AVTXContext>.New(4);
+        public SPtr<AVTXContext> mdct = SPtr<AVTXContext>.NewRefs(4);
         public SPtr<av_tx_fn> mdct_fn = SPtr<av_tx_fn>.New(4);
         public int bsize_analysis;
         public PF32 scratch = PF32.New(2048);
@@ -67,8 +67,8 @@ public partial class OpusEnc
         public float lambda;
         public PS32 inflection_points;
         public int inflection_points_count;
-        public void CopyFrom(OpusPsyContext o) { avctx = o.avctx; dsp = o.dsp; bufqueue = o.bufqueue; options = o.options; ex.CopyFrom(o.ex); bfilter_lo.CopyFrom(o.bfilter_lo); bfilter_hi.CopyFrom(o.bfilter_hi); steps.CopyFrom(o.steps); max_steps = o.max_steps; window.CopyFrom(o.window); mdct.CopyFrom(o.mdct); mdct_fn.CopyFrom(o.mdct_fn); bsize_analysis = o.bsize_analysis; scratch.CopyFrom(o.scratch); avg_is_band = o.avg_is_band; dual_stereo_used = o.dual_stereo_used; total_packets_out = o.total_packets_out; p.CopyFrom(o.p); buffered_steps = o.buffered_steps; steps_to_process = o.steps_to_process; eof = o.eof; lambda = o.lambda; inflection_points = o.inflection_points; inflection_points_count = o.inflection_points_count; }
-        public void Clear() { avctx = null; dsp = null; bufqueue = null; options = null; ex.Clear(42); bfilter_lo.Clear(42); bfilter_hi.Clear(42); steps.Clear(146); max_steps = 0; window.Clear(4); mdct.Clear(4); mdct_fn.Clear(4); bsize_analysis = 0; scratch.Clear(2048); avg_is_band = 0; dual_stereo_used = 0; total_packets_out = 0; p.Clear(); buffered_steps = 0; steps_to_process = 0; eof = 0; lambda = 0; inflection_points = default; inflection_points_count = 0; }
+        public void CopyFrom(OpusPsyContext o) { avctx = o.avctx; dsp = o.dsp; bufqueue = o.bufqueue; options = o.options; ex.CopyFrom(o.ex); bfilter_lo.CopyFrom(o.bfilter_lo); bfilter_hi.CopyFrom(o.bfilter_hi); steps.CopyRefs(o.steps); max_steps = o.max_steps; window.CopyFrom(o.window); mdct.CopyRefs(o.mdct); mdct_fn.CopyFrom(o.mdct_fn); bsize_analysis = o.bsize_analysis; scratch.CopyFrom(o.scratch); avg_is_band = o.avg_is_band; dual_stereo_used = o.dual_stereo_used; total_packets_out = o.total_packets_out; p.CopyFrom(o.p); buffered_steps = o.buffered_steps; steps_to_process = o.steps_to_process; eof = o.eof; lambda = o.lambda; inflection_points = o.inflection_points; inflection_points_count = o.inflection_points_count; }
+        public void Clear() { avctx = null; dsp = null; bufqueue = null; options = null; ex.Clear(42); bfilter_lo.Clear(42); bfilter_hi.Clear(42); steps.ClearRefs(146); max_steps = 0; window.Clear(4); mdct.ClearRefs(4); mdct_fn.Clear(4); bsize_analysis = 0; scratch.Clear(2048); avg_is_band = 0; dual_stereo_used = 0; total_packets_out = 0; p.Clear(); buffered_steps = 0; steps_to_process = 0; eof = 0; lambda = 0; inflection_points = default; inflection_points_count = 0; }
     }
 
     public sealed class OpusPacketInfo : ICStruct<OpusPacketInfo>
@@ -234,11 +234,11 @@ public partial class OpusEnc
 
     public sealed class FFBufQueue : ICStruct<FFBufQueue>
     {
-        public SPtr<AVFrame> queue = SPtr<AVFrame>.New(145);
+        public SPtr<AVFrame> queue = SPtr<AVFrame>.NewRefs(145);
         public ushort head;
         public ushort available;
-        public void CopyFrom(FFBufQueue o) { queue.CopyFrom(o.queue); head = o.head; available = o.available; }
-        public void Clear() { queue.Clear(145); head = 0; available = 0; }
+        public void CopyFrom(FFBufQueue o) { queue.CopyRefs(o.queue); head = o.head; available = o.available; }
+        public void Clear() { queue.ClearRefs(145); head = 0; available = 0; }
     }
 
     public sealed class OpusEncOptions : ICStruct<OpusEncOptions>
@@ -620,13 +620,10 @@ public partial class OpusEnc
         {
             pvq.quant_band(pvq, f, rc, band, X, Y, band_size, b, (uint)f.blocks, default, f.size, norm1, 0, 1f, lowband_scratch, (int)(cm.V | cm[1]));
         }
-        for (i = 0; i < band_size; i++)
+        err_x = c2cs_distance(X, X_orig, band_size);
+        if (!Y.IsNull)
         {
-            err_x += (X[i] - X_orig[i]) * (X[i] - X_orig[i]);
-            if (!Y.IsNull)
-            {
-                err_y += (Y[i] - Y_orig[i]) * (Y[i] - Y_orig[i]);
-            }
+            err_y = c2cs_distance(Y, Y_orig, band_size);
         }
         dist = sqrtf(err_x) + sqrtf(err_y);
         cost = (float)(opus_rc_tell_frac(rc) - rc_rollback_bits) / 8f;

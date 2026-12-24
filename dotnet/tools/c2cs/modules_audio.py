@@ -459,3 +459,28 @@ patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
 """: """            vmax = c2cs_peak(&sb_samples[0][0][0], i, j);
 """, 'static void compute_scale_factors(': 'int c2cs_peak(const int *samples, int i, int j);\nstatic void compute_scale_factors('})
 MODULES['VorbisEnc']['skip'] = ['put_vector']
+
+patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
+                        X[i] = (((int32_t)celt_rng(f)) >> 20);
+""": """                    f->seed = c2cs_noise(X, NULL, N, f->seed);
+""", """                    for (i = 0; i < N; i++) {
+                        /* About 48 dB below the "normal" folding level */
+                        X[i] = lowband[i] + (((celt_rng(f)) & 0x8000) ? 1.0f / 256 : -1.0f / 256);
+                    }
+""": """                    f->seed = c2cs_noise(X, lowband, N, f->seed);
+""", """            for (i = 0; i < N; i++)
+                lowband_scratch[i] = lowband[i];
+""": """            memcpy(lowband_scratch, lowband, N * sizeof(float));
+""", """            for (i = 0; i < N0; i++)
+                lowband_out[i] = n * X[i];
+""": """            c2cs_scale(lowband_out, X, N0, n);
+""", 'static av_always_inline uint32_t quant_band_template(CeltPVQ': '#define quant 1\nuint32_t c2cs_noise(float *x, const float *low, int n, uint32_t seed);\nvoid c2cs_scale(float *d, const float *x, int n, float g);\nstatic av_always_inline uint32_t quant_band_template(CeltPVQ',
+"""    for (i = 0; i < band_size; i++) {
+        err_x += (X[i] - X_orig[i])*(X[i] - X_orig[i]);
+        if (Y)
+            err_y += (Y[i] - Y_orig[i])*(Y[i] - Y_orig[i]);
+    }
+""": """    err_x = c2cs_distance(X, X_orig, band_size);
+    if (Y)
+        err_y = c2cs_distance(Y, Y_orig, band_size);
+""", 'static float pvq_band_cost(': 'float c2cs_distance(const float *a, const float *b, int n);\nstatic float pvq_band_cost('})

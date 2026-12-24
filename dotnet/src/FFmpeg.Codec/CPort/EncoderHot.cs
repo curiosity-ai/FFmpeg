@@ -359,6 +359,49 @@ public partial class OpusEnc
         }
     }
 
+    /// <summary>Fills a band without pulses: noise, or the lower band with a small random offset.</summary>
+    private static uint c2cs_noise(PF32 X, PF32 low, int N, uint seed)
+    {
+        var x = X.F32(N);
+        if (low.IsNull)
+            for (int i = 0; i < N; i++)
+            {
+                seed = 1664525 * seed + 1013904223;
+                x.SetF(i, (int)seed >> 20);
+            }
+        else
+        {
+            var l = low.F32(N);
+            for (int i = 0; i < N; i++)
+            {
+                seed = 1664525 * seed + 1013904223;
+                // 1/256 with the inverted bit 15 as its sign
+                x.SetF(i, l.F(i) + BitConverter.UInt32BitsToSingle(0x3b800000 | (~seed & 0x8000) << 16));
+            }
+        }
+        return seed;
+    }
+
+    private static void c2cs_scale(PF32 d, PF32 X, int n, float g)
+    {
+        Span<byte> o = d.F32(n), x = X.F32(n);
+        int i = 0;
+        for (; i <= n - 8; i += 8) o.Put(i, x.F256(i) * g);
+        for (; i < n; i++) o.SetF(i, g * x.F(i));
+    }
+
+    private static float c2cs_distance(PF32 a, PF32 b, int n)
+    {
+        Span<byte> x = a.F32(n), y = b.F32(n);
+        float sum = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float d = x.F(i) - y.F(i);
+            sum += d * d;
+        }
+        return sum;
+    }
+
     private uint celt_icwrsi(uint N, uint K, PS32 y)
     {
         int n = (int)N;
