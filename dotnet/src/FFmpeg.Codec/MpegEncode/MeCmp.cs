@@ -88,8 +88,12 @@ internal static class MeCmp
     public static int SadPacked(byte[] a, byte[] b, int bo, int stride)
     {
         ReadOnlySpan<byte> p = a.AsSpan(0, 256), q = S(b, bo, stride, 16, 16);
-        var s = Vector256<long>.Zero;
-        for (int i = 0, o = 0; i <= p.Length - 32; i += 32, o += 2 * stride) s += Psad(p, i, L16x2(q, o, stride));
+        // unrolled: no checks for p
+        int o = 2 * stride;
+        var s = Psad(p, 0, L16x2(q, 0, stride)) + Psad(p, 32, L16x2(q, o, stride));
+        s += Psad(p, 64, L16x2(q, 2 * o, stride)) + Psad(p, 96, L16x2(q, 3 * o, stride));
+        s += Psad(p, 128, L16x2(q, 4 * o, stride)) + Psad(p, 160, L16x2(q, 5 * o, stride));
+        s += Psad(p, 192, L16x2(q, 6 * o, stride)) + Psad(p, 224, L16x2(q, 7 * o, stride));
         return Sum(s);
     }
 
