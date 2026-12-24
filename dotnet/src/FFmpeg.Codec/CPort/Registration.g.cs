@@ -303,10 +303,6 @@ internal static partial class Registration
         CEncoder.Add(Ac3EncFixed.ff_ac3_fixed_encoder);
         CDecoder.Add(Als.ff_als_decoder);
         CDecoder.Add(Apac.ff_apac_decoder);
-        CDecoder.Add(Aptx.ff_aptx_decoder);
-        CDecoder.Add(Aptx.ff_aptx_hd_decoder);
-        CEncoder.Add(Aptx.ff_aptx_encoder);
-        CEncoder.Add(Aptx.ff_aptx_hd_encoder);
         CDecoder.Add(Bonk.ff_bonk_decoder);
         CDecoder.Add(Cook.ff_cook_decoder);
         CDecoder.Add(Dfpwm.ff_dfpwm_decoder);
@@ -405,7 +401,6 @@ internal static partial class Registration
         CDecoder.Add(SpeedHq.ff_speedhq_decoder);
         CDecoder.Add(Sunrast.ff_sunrast_decoder);
         CEncoder.Add(SunrastEnc.ff_sunrast_encoder);
-        CEncoder.Add(TiffEnc.ff_tiff_encoder);
         CEncoder.Add(Vc2Enc.ff_vc2_encoder);
         CDecoder.Add(Wbmp.ff_wbmp_decoder);
         CEncoder.Add(WbmpEnc.ff_wbmp_encoder);

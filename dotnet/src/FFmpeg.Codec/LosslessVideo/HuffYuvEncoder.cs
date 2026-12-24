@@ -15,6 +15,7 @@ public sealed class HuffYuvEncoder : Encoder
     private readonly ushort[] _temp16 = [], _row = [], _up = [], _diff = [];
     private readonly ulong[][] _stats = new ulong[4][];
     private readonly ulong[][] _codes = new ulong[4][];  // code << 32 | length
+    private readonly ulong[][] _packed = new ulong[4][]; // the first 256 codes as entries of CodePacker
     private readonly byte[] _len, _buf;
     private readonly HuffmanLengths _huffman;
 
@@ -67,7 +68,7 @@ public sealed class HuffYuvEncoder : Encoder
         _len = new byte[_vlcN];
         _huffman = new(_vlcN);
         _buf = new byte[checked(w * h * 12 + 16384)];
-        for (int i = 0; i < 4; i++) (_stats[i], _codes[i]) = (new ulong[_vlcN], new ulong[_vlcN]);
+        for (int i = 0; i < 4; i++) (_stats[i], _codes[i], _packed[i]) = (new ulong[_vlcN], new ulong[_vlcN], new ulong[256]);
         for (int i = 0; i < 3; i++) _temp[i] = new byte[4 * w + 16];
         if (_bps > 8) (_temp16, _row, _up, _diff) = (new ushort[w], new ushort[w], new ushort[w], new ushort[w]);
 
@@ -111,6 +112,7 @@ public sealed class HuffYuvEncoder : Encoder
             foreach (byte l in _len) lens[l]++;
             HuffTable.GenerateCodes(lens, next);
             for (int j = 0; j < _len.Length; j++) _codes[i][j] = (ulong)next[_len[j]]++ << 32 | _len[j];
+            for (int j = 0; j < 256; j++) _packed[i][j] = CodePacker.Entry((uint)(_codes[i][j] >> 32), (int)(_codes[i][j] & 63));
             for (int j = 0; j < _len.Length;)
             {
                 byte val = _len[j];
@@ -144,18 +146,16 @@ public sealed class HuffYuvEncoder : Encoder
             Count(_stats[1], u);
             Count(_stats[2], v);
         }
-        var bw = writer;
-        ReadOnlySpan<ulong> cy = _codes[0].AsSpan(0, 256), cu = _codes[1].AsSpan(0, 256), cv = _codes[2].AsSpan(0, 256);
+        var bw = writer.BeginCodes();
+        ReadOnlySpan<ulong> cy = _packed[0].AsSpan(0, 256), cu = _packed[1].AsSpan(0, 256), cv = _packed[2].AsSpan(0, 256);
         v = v[..u.Length];
+        y = y[..(2 * u.Length)];
         for (int i = 0; i < u.Length; i++)
         {
             var p = y.Slice(2 * i, 2);
-            Put(ref bw, cy[p[0]]);
-            Put(ref bw, cu[u[i]]);
-            Put(ref bw, cy[p[1]]);
-            Put(ref bw, cv[v[i]]);
+            bw.Write(cy[p[0]], cu[u[i]], cy[p[1]], cv[v[i]]);
         }
-        writer = bw;
+        writer.EndCodes(bw);
     }
 
     private static void Count(ulong[] stats, ReadOnlySpan<byte> src)
@@ -167,10 +167,9 @@ public sealed class HuffYuvEncoder : Encoder
     private void WriteBytes(ref BitWriter writer, int plane, ReadOnlySpan<byte> src)
     {
         if (_context) Count(_stats[plane], src);
-        var bw = writer;
-        ReadOnlySpan<ulong> c = _codes[plane].AsSpan(0, 256);
-        foreach (byte b in src) Put(ref bw, c[b]);
-        writer = bw;
+        var bw = writer.BeginCodes();
+        bw.Write(src, _packed[plane]);
+        writer.EndCodes(bw);
     }
 
     private void WriteGray(ref BitWriter bw, int count)

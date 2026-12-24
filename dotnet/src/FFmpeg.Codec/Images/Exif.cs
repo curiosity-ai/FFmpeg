@@ -484,7 +484,7 @@ public static class Exif
     }
 
     /// <summary>av_exif_matrix_to_orientation.</summary>
-    private static int ToOrientation(ReadOnlySpan<byte> m)
+    internal static int ToOrientation(ReadOnlySpan<byte> m)
     {
         double rotation = DisplayMatrix.RawRotation(m);
         if (!double.IsFinite(rotation)) return 0;

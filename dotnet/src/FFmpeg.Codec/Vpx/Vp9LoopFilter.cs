@@ -9,7 +9,7 @@ namespace FFmpeg.Codec.Vpx;
 /// Filters up to 16 samples along an edge, in 16 bit lanes for all depths. The two halves of the edge (8 samples each) have their own
 /// filter width and strength.
 /// </summary>
-internal sealed class Vp9LoopFilter
+internal sealed partial class Vp9LoopFilter
 {
     /// <summary>Filter kinds: no filtering, or a filter that reads 4, 4 or 8 samples on each side.</summary>
     public const int None = 0, Wide4 = 1, Wide8 = 2, Wide16 = 3;
@@ -100,6 +100,7 @@ internal sealed class Vp9LoopFilter
             i += 8 * P.Size;
             (kindA, levelA, kindB) = (kindB, levelB, None);
         }
+        if (P.Size == 1 && Narrow<RowEdge>(a, i, stride, kindA, levelA, kindB, levelB)) return;
         bool both = kindB != None;
         var e = _e.AsSpan(0, 16);
         bool wide = kindA == Wide16 || kindB == Wide16;
@@ -116,6 +117,7 @@ internal sealed class Vp9LoopFilter
             i += 8 * stride;
             (kindA, levelA, kindB) = (kindB, levelB, None);
         }
+        if (P.Size == 1 && Narrow<ColumnEdge>(a, i, stride, kindA, levelA, kindB, levelB)) return;
         bool both = kindB != None;
         var e = _e.AsSpan(0, 16);
         if (kindA == Wide16 || kindB == Wide16)

@@ -155,7 +155,7 @@ internal static partial class HevcTransform
     /// <summary>Both passes of the 16 and 32 point transforms. Coefficients are only at x &lt; colLimit and y &lt; colLimit + 4.</summary>
     private static void IdctLarge(short[] c, int log2, int colLimit, int depth)
     {
-        int size = 1 << log2, cols = Math.Min((colLimit + 7) & ~7, size), rows = Math.Min((colLimit + 4 + 7) & ~7, size);
+        int size = 1 << log2, cols = Math.Min((colLimit + 7) & ~7, size), rows = Math.Min(colLimit + 4, size);
         Span<short> t = stackalloc short[32 * 32];
         Span<Vector128<short>> v = stackalloc Vector128<short>[32];
         // first pass: columns; the result is stored transposed
@@ -176,7 +176,11 @@ internal static partial class HevcTransform
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> ZipRows(ReadOnlySpan<short> c, int a, int b) => Zip(Vector128.Create(c.Slice(a, 8)), Vector128.Create(c.Slice(b, 8)));
 
-    /// <summary>16 point transform of 8 columns at x, with <paramref name="step"/> samples between used rows; rows = 8 or 16 are not zero.</summary>
+    /// <summary>A row paired with zeros.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> ZipRow(ReadOnlySpan<short> c, int a) => Zip(Vector128.Create(c.Slice(a, 8)), Vector128<short>.Zero);
+
+    /// <summary>16 point transform of 8 columns at x, with <paramref name="step"/> samples between used rows; only the first <paramref name="rows"/> are not zero.</summary>
     private static void Pass16(ReadOnlySpan<short> c, int x, int step, int rows, int shift, Span<Vector128<short>> v)
     {
         v = v[..16];
@@ -235,88 +239,278 @@ internal static partial class HevcTransform
         v[14] = Pack(e1 - o1, shift);
     }
 
-    /// <summary>Coefficient pairs of the matrix columns for the interleaved rows (first, first + step), (first + 2 * step, ...), ...</summary>
-    private static int[] Pairs(int outputs, int first, int step)
+    /// <summary>Number of groups of four rows that may contain coefficients; the 32 point transform is compiled for each.</summary>
+    private interface IRows
     {
-        var m = HevcTables.Transform;
-        int n = (32 - first + 2 * step - 1) / (2 * step);
-        var r = new int[outputs * n];
-        for (int k = 0; k < outputs; k++)
-            for (int j = 0; j < n; j++)
-            {
-                int a = first + 2 * j * step;
-                r[k * n + j] = (m[a * 32 + k] & 0xFFFF) | (m[(a + step) * 32 + k] << 16);
-            }
-        return r;
+        static abstract int N { get; }
     }
 
-    // rows 1, 3, 5, ...; rows 2, 6, 10, ...; rows 4, 12, 20, 28; rows 0, 16 and 8, 24
-    private static readonly int[] s_odd32 = Pairs(16, 1, 2), s_even16 = Pairs(8, 2, 4), s_even8 = Pairs(4, 4, 8), s_even4 = Pairs(2, 0, 8);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Gather(ReadOnlySpan<short> c, int x, int first, int step, int rows, Span<Vector256<short>> p)
+    private readonly struct Rows8 : IRows
     {
-        for (int j = 0, a = first; j < p.Length && a < rows; j++, a += 2 * step) p[j] = ZipRows(c, x + a * 32, x + (a + step) * 32);
+        public static int N => 2;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Dot(ReadOnlySpan<Vector256<short>> p, ReadOnlySpan<int> m)
+    private readonly struct Rows12 : IRows
     {
-        m = m[..p.Length];
-        var s = Vector256<int>.Zero;
-        for (int j = 0; j < p.Length; j++) s += Avx2.MultiplyAddAdjacent(p[j], Vector256.Create(m[j]).AsInt16());
-        return s;
+        public static int N => 3;
     }
 
-    /// <summary>32 point transform of 8 columns; <paramref name="rows"/> is a multiple of 8.</summary>
+    private readonly struct Rows24 : IRows
+    {
+        public static int N => 6;
+    }
+
+    private readonly struct Rows28 : IRows
+    {
+        public static int N => 7;
+    }
+
+    private readonly struct Rows32 : IRows
+    {
+        public static int N => 8;
+    }
+
+    /// <summary>32 point transform of 8 columns; the first <paramref name="rows"/> rows may contain coefficients.</summary>
     private static void Pass32(ReadOnlySpan<short> c, int x, int rows, int shift, Span<Vector128<short>> v)
     {
-        v = v[..32];
-        Span<Vector256<short>> p = stackalloc Vector256<short>[8];
+        switch ((rows + 3) >> 2)
+        {
+            case <= 2: Pass32<Rows8>(c, x, shift, v); break;
+            case 3: Pass32<Rows12>(c, x, shift, v); break;
+            case <= 6: Pass32<Rows24>(c, x, shift, v); break;
+            case 7: Pass32<Rows28>(c, x, shift, v); break;
+            default: Pass32<Rows32>(c, x, shift, v); break;
+        }
+    }
+
+    private static void Pass32<R>(ReadOnlySpan<short> c, int x, int shift, Span<Vector128<short>> v) where R : struct, IRows
+    {
         Span<Vector256<int>> e = stackalloc Vector256<int>[16];
-        var add = Vector256.Create(1 << (shift - 1));
-        // even part
-        int n = (rows + 15) >> 4;
-        Gather(c, x, 0, 8, rows, p[..2]); // (0, 8), (16, 24)
-        for (int k = 0; k < 2; k++)
+        c = c[x..];
+        Even32<R>(c, 1 << (shift - 1), e);
+        Odd32<R>(c, e, shift, v);
+    }
+
+    /// <summary>The sums of the even rows for outputs 0 to 15.</summary>
+    private static void Even32<R>(ReadOnlySpan<short> c, int round, Span<Vector256<int>> e) where R : struct, IRows
+    {
+        e = e[..16];
+        c = c[..(R.N > 7 ? 30 * 32 + 8 : R.N > 6 ? 28 * 32 + 8 : R.N > 3 ? 24 * 32 + 8 : 16 * 32 + 8)];
+        var add = Vector256.Create(round);
+        // rows 0, 16 and 8, 24; without rows above 16 the second of a pair is zero
+        Vector256<short> p0 = R.N > 4 ? ZipRows(c, 0, 16 * 32) : ZipRow(c, 0), p1 = R.N > 6 ? ZipRows(c, 8 * 32, 24 * 32) : ZipRow(c, 8 * 32);
+        Vector256<int> ee0 = M(p0, 64, 64) + add, ee1 = M(p0, 64, -64) + add, eo0 = Vector256<int>.Zero, eo1 = Vector256<int>.Zero;
+        if (R.N > 2)
         {
-            // the matrix is symmetric in rows 0 and 16 and antisymmetric in 8 and 24
-            int m0 = s_even4[k * 2], m1 = s_even4[k * 2 + 1];
-            var ee = Avx2.MultiplyAddAdjacent(p[0], Vector256.Create(m0 & 0xFFFF).AsInt16()) + add;
-            var eo = Avx2.MultiplyAddAdjacent(p[0], Vector256.Create(m0 & ~0xFFFF).AsInt16());
-            if (n > 1)
-            {
-                ee += Avx2.MultiplyAddAdjacent(p[1], Vector256.Create(m1 & 0xFFFF).AsInt16());
-                eo += Avx2.MultiplyAddAdjacent(p[1], Vector256.Create(m1 & ~0xFFFF).AsInt16());
-            }
-            e[k] = ee + eo;
-            e[3 - k] = ee - eo;
+            eo0 = M(p1, 83, 36);
+            eo1 = M(p1, 36, -83);
         }
-        Gather(c, x, 4, 8, rows, p[..2]);
-        for (int k = 0; k < 4; k++)
+        Vector256<int> a0 = ee0 + eo0, a1 = ee1 + eo1, a2 = ee1 - eo1, a3 = ee0 - eo0;
+        // rows 4, 12, 20, 28
+        Vector256<short> q0 = R.N > 3 ? ZipRows(c, 4 * 32, 12 * 32) : ZipRow(c, 4 * 32), q1 = R.N > 7 ? ZipRows(c, 20 * 32, 28 * 32) : R.N > 5 ? ZipRow(c, 20 * 32) : default;
+        Vector256<int> o0 = M(q0, 89, 75), o1 = M(q0, 75, -18), o2 = M(q0, 50, -89), o3 = M(q0, 18, -50);
+        if (R.N > 5)
         {
-            var o = Dot(p[..n], s_even8.AsSpan(k * 2, 2));
-            var a = e[k];
-            e[k] = a + o;
-            e[7 - k] = a - o;
+            o0 += M(q1, 50, 18);
+            o1 += M(q1, -89, -50);
+            o2 += M(q1, 18, 75);
+            o3 += M(q1, 75, -89);
         }
-        n = rows >> 3;
-        Gather(c, x, 2, 4, rows, p[..4]);
-        for (int k = 0; k < 8; k++)
-        {
-            var o = Dot(p[..n], s_even16.AsSpan(k * 4, 4));
-            var a = e[k];
-            e[k] = a + o;
-            e[15 - k] = a - o;
-        }
-        n = rows >> 2;
-        Gather(c, x, 1, 2, rows, p);
-        for (int k = 0; k < 16; k++)
-        {
-            var o = Dot(p[..n], s_odd32.AsSpan(k * 8, 8));
-            var a = e[k];
-            v[k] = Pack(a + o, shift);
-            v[31 - k] = Pack(a - o, shift);
-        }
+        Vector256<int> b0 = a0 + o0, b1 = a1 + o1, b2 = a2 + o2, b3 = a3 + o3, b4 = a3 - o3, b5 = a2 - o2, b6 = a1 - o1, b7 = a0 - o0;
+        // rows 2, 6, 10, ...
+        Vector256<short> r0 = ZipRows(c, 2 * 32, 6 * 32), r1 = R.N > 3 ? ZipRows(c, 10 * 32, 14 * 32) : R.N > 2 ? ZipRow(c, 10 * 32) : default;
+        Vector256<short> r2 = R.N > 4 ? ZipRows(c, 18 * 32, 22 * 32) : default, r3 = R.N > 7 ? ZipRows(c, 26 * 32, 30 * 32) : R.N > 6 ? ZipRow(c, 26 * 32) : default;
+        var s0 = M(r0, 90, 87);
+        if (R.N > 2) s0 += M(r1, 80, 70);
+        if (R.N > 4) s0 += M(r2, 57, 43);
+        if (R.N > 6) s0 += M(r3, 25, 9);
+        e[0] = b0 + s0;
+        e[15] = b0 - s0;
+        var s1 = M(r0, 87, 57);
+        if (R.N > 2) s1 += M(r1, 9, -43);
+        if (R.N > 4) s1 += M(r2, -80, -90);
+        if (R.N > 6) s1 += M(r3, -70, -25);
+        e[1] = b1 + s1;
+        e[14] = b1 - s1;
+        var s2 = M(r0, 80, 9);
+        if (R.N > 2) s2 += M(r1, -70, -87);
+        if (R.N > 4) s2 += M(r2, -25, 57);
+        if (R.N > 6) s2 += M(r3, 90, 43);
+        e[2] = b2 + s2;
+        e[13] = b2 - s2;
+        var s3 = M(r0, 70, -43);
+        if (R.N > 2) s3 += M(r1, -87, 9);
+        if (R.N > 4) s3 += M(r2, 90, 25);
+        if (R.N > 6) s3 += M(r3, -80, -57);
+        e[3] = b3 + s3;
+        e[12] = b3 - s3;
+        var s4 = M(r0, 57, -80);
+        if (R.N > 2) s4 += M(r1, -25, 90);
+        if (R.N > 4) s4 += M(r2, -9, -87);
+        if (R.N > 6) s4 += M(r3, 43, 70);
+        e[4] = b4 + s4;
+        e[11] = b4 - s4;
+        var s5 = M(r0, 43, -90);
+        if (R.N > 2) s5 += M(r1, 57, 25);
+        if (R.N > 4) s5 += M(r2, -87, 70);
+        if (R.N > 6) s5 += M(r3, 9, -80);
+        e[5] = b5 + s5;
+        e[10] = b5 - s5;
+        var s6 = M(r0, 25, -70);
+        if (R.N > 2) s6 += M(r1, 90, -80);
+        if (R.N > 4) s6 += M(r2, 43, 9);
+        if (R.N > 6) s6 += M(r3, -57, 87);
+        e[6] = b6 + s6;
+        e[9] = b6 - s6;
+        var s7 = M(r0, 9, -25);
+        if (R.N > 2) s7 += M(r1, 43, -57);
+        if (R.N > 4) s7 += M(r2, 70, -80);
+        if (R.N > 6) s7 += M(r3, 87, -90);
+        e[7] = b7 + s7;
+        e[8] = b7 - s7;
+    }
+
+    /// <summary>Adds the odd rows.</summary>
+    private static void Odd32<R>(ReadOnlySpan<short> c, ReadOnlySpan<Vector256<int>> e, int shift, Span<Vector128<short>> v) where R : struct, IRows
+    {
+        e = e[..16];
+        v = v[..32];
+        c = c[..((4 * R.N - 1) * 32 + 8)];
+        Vector256<short> p0 = ZipRows(c, 1 * 32, 3 * 32), p1 = ZipRows(c, 5 * 32, 7 * 32);
+        Vector256<short> p2 = R.N > 2 ? ZipRows(c, 9 * 32, 11 * 32) : default;
+        Vector256<short> p3 = R.N > 3 ? ZipRows(c, 13 * 32, 15 * 32) : default;
+        Vector256<short> p4 = R.N > 4 ? ZipRows(c, 17 * 32, 19 * 32) : default;
+        Vector256<short> p5 = R.N > 5 ? ZipRows(c, 21 * 32, 23 * 32) : default;
+        Vector256<short> p6 = R.N > 6 ? ZipRows(c, 25 * 32, 27 * 32) : default;
+        Vector256<short> p7 = R.N > 7 ? ZipRows(c, 29 * 32, 31 * 32) : default;
+        Vector256<int> o, a;
+        o = M(p0, 90, 90) + M(p1, 88, 85);
+        if (R.N > 2) o += M(p2, 82, 78);
+        if (R.N > 3) o += M(p3, 73, 67) + M(p4, 61, 54) + M(p5, 46, 38);
+        if (R.N > 6) o += M(p6, 31, 22);
+        if (R.N > 7) o += M(p7, 13, 4);
+        a = e[0];
+        v[0] = Pack(a + o, shift);
+        v[31] = Pack(a - o, shift);
+        o = M(p0, 90, 82) + M(p1, 67, 46);
+        if (R.N > 2) o += M(p2, 22, -4);
+        if (R.N > 3) o += M(p3, -31, -54) + M(p4, -73, -85) + M(p5, -90, -88);
+        if (R.N > 6) o += M(p6, -78, -61);
+        if (R.N > 7) o += M(p7, -38, -13);
+        a = e[1];
+        v[1] = Pack(a + o, shift);
+        v[30] = Pack(a - o, shift);
+        o = M(p0, 88, 67) + M(p1, 31, -13);
+        if (R.N > 2) o += M(p2, -54, -82);
+        if (R.N > 3) o += M(p3, -90, -78) + M(p4, -46, -4) + M(p5, 38, 73);
+        if (R.N > 6) o += M(p6, 90, 85);
+        if (R.N > 7) o += M(p7, 61, 22);
+        a = e[2];
+        v[2] = Pack(a + o, shift);
+        v[29] = Pack(a - o, shift);
+        o = M(p0, 85, 46) + M(p1, -13, -67);
+        if (R.N > 2) o += M(p2, -90, -73);
+        if (R.N > 3) o += M(p3, -22, 38) + M(p4, 82, 88) + M(p5, 54, -4);
+        if (R.N > 6) o += M(p6, -61, -90);
+        if (R.N > 7) o += M(p7, -78, -31);
+        a = e[3];
+        v[3] = Pack(a + o, shift);
+        v[28] = Pack(a - o, shift);
+        o = M(p0, 82, 22) + M(p1, -54, -90);
+        if (R.N > 2) o += M(p2, -61, 13);
+        if (R.N > 3) o += M(p3, 78, 85) + M(p4, 31, -46) + M(p5, -90, -67);
+        if (R.N > 6) o += M(p6, 4, 73);
+        if (R.N > 7) o += M(p7, 88, 38);
+        a = e[4];
+        v[4] = Pack(a + o, shift);
+        v[27] = Pack(a - o, shift);
+        o = M(p0, 78, -4) + M(p1, -82, -73);
+        if (R.N > 2) o += M(p2, 13, 85);
+        if (R.N > 3) o += M(p3, 67, -22) + M(p4, -88, -61) + M(p5, 31, 90);
+        if (R.N > 6) o += M(p6, 54, -38);
+        if (R.N > 7) o += M(p7, -90, -46);
+        a = e[5];
+        v[5] = Pack(a + o, shift);
+        v[26] = Pack(a - o, shift);
+        o = M(p0, 73, -31) + M(p1, -90, -22);
+        if (R.N > 2) o += M(p2, 78, 67);
+        if (R.N > 3) o += M(p3, -38, -90) + M(p4, -13, 82) + M(p5, 61, -46);
+        if (R.N > 6) o += M(p6, -88, -4);
+        if (R.N > 7) o += M(p7, 85, 54);
+        a = e[6];
+        v[6] = Pack(a + o, shift);
+        v[25] = Pack(a - o, shift);
+        o = M(p0, 67, -54) + M(p1, -78, 38);
+        if (R.N > 2) o += M(p2, 85, -22);
+        if (R.N > 3) o += M(p3, -90, 4) + M(p4, 90, 13) + M(p5, -88, -31);
+        if (R.N > 6) o += M(p6, 82, 46);
+        if (R.N > 7) o += M(p7, -73, -61);
+        a = e[7];
+        v[7] = Pack(a + o, shift);
+        v[24] = Pack(a - o, shift);
+        o = M(p0, 61, -73) + M(p1, -46, 82);
+        if (R.N > 2) o += M(p2, 31, -88);
+        if (R.N > 3) o += M(p3, -13, 90) + M(p4, -4, -90) + M(p5, 22, 85);
+        if (R.N > 6) o += M(p6, -38, -78);
+        if (R.N > 7) o += M(p7, 54, 67);
+        a = e[8];
+        v[8] = Pack(a + o, shift);
+        v[23] = Pack(a - o, shift);
+        o = M(p0, 54, -85) + M(p1, -4, 88);
+        if (R.N > 2) o += M(p2, -46, -61);
+        if (R.N > 3) o += M(p3, 82, 13) + M(p4, -90, 38) + M(p5, 67, -78);
+        if (R.N > 6) o += M(p6, -22, 90);
+        if (R.N > 7) o += M(p7, -31, -73);
+        a = e[9];
+        v[9] = Pack(a + o, shift);
+        v[22] = Pack(a - o, shift);
+        o = M(p0, 46, -90) + M(p1, 38, 54);
+        if (R.N > 2) o += M(p2, -90, 31);
+        if (R.N > 3) o += M(p3, 61, -88) + M(p4, 22, 67) + M(p5, -85, 13);
+        if (R.N > 6) o += M(p6, 73, -82);
+        if (R.N > 7) o += M(p7, 4, 78);
+        a = e[10];
+        v[10] = Pack(a + o, shift);
+        v[21] = Pack(a - o, shift);
+        o = M(p0, 38, -88) + M(p1, 73, -4);
+        if (R.N > 2) o += M(p2, -67, 90);
+        if (R.N > 3) o += M(p3, -46, -31) + M(p4, 85, -78) + M(p5, 13, 61);
+        if (R.N > 6) o += M(p6, -90, 54);
+        if (R.N > 7) o += M(p7, 22, -82);
+        a = e[11];
+        v[11] = Pack(a + o, shift);
+        v[20] = Pack(a - o, shift);
+        o = M(p0, 31, -78) + M(p1, 90, -61);
+        if (R.N > 2) o += M(p2, 4, 54);
+        if (R.N > 3) o += M(p3, -88, 82) + M(p4, -38, -22) + M(p5, 73, -90);
+        if (R.N > 6) o += M(p6, 67, -13);
+        if (R.N > 7) o += M(p7, -46, 85);
+        a = e[12];
+        v[12] = Pack(a + o, shift);
+        v[19] = Pack(a - o, shift);
+        o = M(p0, 22, -61) + M(p1, 85, -90);
+        if (R.N > 2) o += M(p2, 73, -38);
+        if (R.N > 3) o += M(p3, -4, 46) + M(p4, -78, 90) + M(p5, -82, 54);
+        if (R.N > 6) o += M(p6, -13, -31);
+        if (R.N > 7) o += M(p7, 67, -88);
+        a = e[13];
+        v[13] = Pack(a + o, shift);
+        v[18] = Pack(a - o, shift);
+        o = M(p0, 13, -38) + M(p1, 61, -78);
+        if (R.N > 2) o += M(p2, 88, -90);
+        if (R.N > 3) o += M(p3, 85, -73) + M(p4, 54, -31) + M(p5, 4, 22);
+        if (R.N > 6) o += M(p6, -46, 67);
+        if (R.N > 7) o += M(p7, -82, 90);
+        a = e[14];
+        v[14] = Pack(a + o, shift);
+        v[17] = Pack(a - o, shift);
+        o = M(p0, 4, -13) + M(p1, 22, -31);
+        if (R.N > 2) o += M(p2, 38, -46);
+        if (R.N > 3) o += M(p3, 54, -61) + M(p4, 67, -73) + M(p5, 78, -82);
+        if (R.N > 6) o += M(p6, 85, -88);
+        if (R.N > 7) o += M(p7, 90, -90);
+        a = e[15];
+        v[15] = Pack(a + o, shift);
+        v[16] = Pack(a - o, shift);
     }
 }

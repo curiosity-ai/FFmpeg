@@ -21,13 +21,13 @@ internal sealed partial class HevcDsp<T>
 {
     public override void LumaVertical(byte[] buf, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ)
     {
-        if (Ssse3.IsSupported && T.Depth <= 10) LumaVerticalSimd(buf, off, stride, beta, tc0, tc1, noP, noQ);
+        if (Ssse3.IsSupported && T.Depth <= 10) LumaSimd<VerticalEdge>(buf, off, stride, beta, tc0, tc1, noP, noQ);
         else LumaScalar(buf, off, T.Size, stride, beta, tc0, tc1, noP, noQ);
     }
 
     public override void LumaHorizontal(byte[] buf, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ)
     {
-        if (Ssse3.IsSupported && T.Depth <= 10) LumaHorizontalSimd(buf, off, stride, beta, tc0, tc1, noP, noQ);
+        if (Ssse3.IsSupported && T.Depth <= 10) LumaSimd<HorizontalEdge>(buf, off, stride, beta, tc0, tc1, noP, noQ);
         else LumaScalar(buf, off, stride, T.Size, beta, tc0, tc1, noP, noQ);
     }
 

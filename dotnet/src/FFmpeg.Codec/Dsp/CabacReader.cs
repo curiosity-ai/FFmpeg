@@ -8,19 +8,24 @@ namespace FFmpeg.Codec.Dsp;
 
 /// <summary>
 /// CABAC decoding engine for H.264 and HEVC. The arithmetic is that of the C code with CABAC_BITS = 48 and 64 bit
-/// registers, so the refill branch is rarely taken. Copy the struct to a local in hot loops and never pass that by reference, so
+/// registers, so the refill branch is rarely taken. Two differences shorten the dependency chain from bin to bin: the range is kept
+/// at the top of a register, and instead of low the reader holds range - low, whose difference to the LPS range has the sign that tells the
+/// symbols apart (it is never zero, as the end marker is always set). Copy the struct to a local in hot loops and never pass that by reference, so
 /// that its four fields (the most the JIT promotes) live in registers. The array needs 8 readable bytes after the payload.
 /// </summary>
 internal struct CabacReader
 {
-    private const int Bits = 48;
-    private const ulong Mask = (1UL << Bits) - 1;
+    /// <summary>Bit 0 of the nine bit range.</summary>
+    private const int Unit = 54;
+    /// <summary>Position of the end marker, the lowest set bit, once all loaded bits are used up.</summary>
+    private const int Empty = Unit - 1;
     /// <summary>Shift by which only the fraction of low, i.e. bits still loaded, remains.</summary>
-    private const int Drop = 64 - Bits;
+    private const int Drop = 64 - Empty;
 
     private byte[] _buf;
-    private ulong _low;
-    private uint _range;
+    /// <summary>range - low, always positive.</summary>
+    private long _diff;
+    private long _range;
     private int _pos;
 
     /// <summary>ff_init_cabac_decoder; false if the first bits are invalid.</summary>
@@ -28,14 +33,15 @@ internal struct CabacReader
     {
         _buf = buf;
         // 56 bits, the first nine of which are the integer part; the lowest set bit marks the end of the loaded data
-        _low = (BinaryPrimitives.ReadUInt64BigEndian(buf.AsSpan(pos, 8)) >> 8 << 2) | 2;
+        ulong low = (BinaryPrimitives.ReadUInt64BigEndian(buf.AsSpan(pos, 8)) >> 8 << 7) | 64;
         _pos = pos + 7;
-        _range = 0x1FE;
-        return (ulong)_range << (Bits + 1) >= _low;
+        _range = 0x1FEL << Unit;
+        _diff = _range - (long)low;
+        return (ulong)_range >= low;
     }
 
     /// <summary>Offset of the first byte not consumed yet: where PCM samples start after a terminating bin.</summary>
-    public readonly int Position => _pos - ((Bits - BitOperations.TrailingZeroCount(_low)) >> 3);
+    public readonly int Position => _pos - ((Empty - BitOperations.TrailingZeroCount(_diff)) >> 3);
 
     /// <summary>
     /// Keeps the read position near <paramref name="end"/> once it is far behind that. The bytes from there on must be zero, so the decoded
@@ -59,40 +65,47 @@ internal struct CabacReader
     /// </summary>
     public readonly int FetchPosition(int start)
     {
-        int bits = BitOperations.TrailingZeroCount(_low) - 1 + 8 * (_pos - start - 7);
+        int bits = BitOperations.TrailingZeroCount(_diff) - (Empty - 47) + 8 * (_pos - start - 7);
         return (start & 1) == 0 ? start + 2 + 2 * ((bits + 9) >> 4) : start + 3 + 2 * ((bits + 1) >> 4);
     }
 
+    /// <summary>Appends 48 bits: replaces the marker by them and a new marker.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Refill()
     {
         int pos = _pos;
         byte[] b = _buf;
-        ulong w = pos <= b.Length - 8 ? BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(pos, 8)) >> 16 << 1 : 0;
-        _low += (w - Mask) << (BitOperations.TrailingZeroCount(_low) - Bits);
+        ulong w = pos <= b.Length - 8 ? BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(pos, 8)) >> 16 << (Empty - 47) : 0;
+        _diff += ((1L << Empty) - (1L << (Empty - 48)) - (long)w) << (BitOperations.TrailingZeroCount(_diff) - Empty);
         _pos = pos + 6;
     }
 
+    /// <summary>What <see cref="Get(ulong, out byte)"/> needs to know about a context.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong Entry(byte state) => H264Tables.CabacStates[state & 127];
+
     /// <summary>get_cabac.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int Get(ref byte state)
+    public int Get(ref byte state) => Get(Entry(state), out state);
+
+    /// <summary>get_cabac for a context whose table entry is already loaded.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int Get(ulong e, out byte next)
     {
-        ulong e = H264Tables.CabacStates[state & 127];
-        uint range = _range;
-        ulong low = _low;
-        uint lps = (byte)(e >> (int)((range >> 3) & 24));
+        long range = _range;
+        long lps = (long)(e << ((int)(range >>> (Unit + 3)) & 24)) & (255L << Unit);
+        long diff = _diff - lps;
         range -= lps;
-        ulong scaled = (ulong)range << (Bits + 1);
-        long mask = (long)(scaled - low) >> 63; // -1 for the less probable symbol
-        low -= scaled & (ulong)mask;
-        range += (lps - range) & (uint)mask;
-        int bin = (state ^ (int)mask) & 1;
-        state = (byte)(e >> (32 + ((int)mask & 8)));
-        int shift = BitOperations.LeadingZeroCount(range) - 23;
-        low <<= shift;
-        _range = range << shift;
-        _low = low;
-        if (low << Drop == 0) Refill();
+        long mask = diff >> 63; // -1 for the less probable symbol
+        int bin = ((int)e ^ (int)mask) & 1; // the MPS keeps its value in the next state, so bit 0 of the entry is that of the state
+        next = (byte)(e >> ((int)mask & 8));
+        diff += lps & mask;
+        range ^= (range ^ lps) & mask;
+        int zeros = BitOperations.LeadingZeroCount((ulong)range); // shift + 1
+        diff <<= zeros + 63; // the same as zeros - 1, but two equal shift counts would become a separate AND instruction
+        _range = range << (zeros - 1);
+        _diff = diff;
+        if (diff << Drop == 0) Refill();
         return bin;
     }
 
@@ -100,11 +113,11 @@ internal struct CabacReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int Bypass()
     {
-        _low <<= 1;
-        if (_low << Drop == 0) Refill();
-        ulong scaled = (ulong)_range << (Bits + 1);
-        long mask = (long)(scaled - _low) >> 63;
-        _low -= scaled & (ulong)mask;
+        long range = _range, diff = _diff * 2 - range; // range - 2 * low
+        long mask = diff >> 63;
+        diff += range & mask;
+        _diff = diff;
+        if (diff << Drop == 0) Refill();
         return -(int)mask;
     }
 
@@ -123,15 +136,15 @@ internal struct CabacReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int BypassBits(int n)
     {
-        ulong low = _low;
-        uint range = _range;
-        int avail = Bits - BitOperations.TrailingZeroCount(low);
+        long range = _range;
+        ulong low = (ulong)(range - _diff);
+        int avail = Empty - BitOperations.TrailingZeroCount(low);
         if (n <= avail)
         {
-            uint q = (uint)(low >> (Bits + 1 - n)) / range;
-            low = (low << n) - ((ulong)(q * range) << (Bits + 1));
-            _low = low;
-            if (low << Drop == 0) Refill();
+            uint r = (uint)(range >>> Unit), q = (uint)(low >> (Unit - n)) / r;
+            long diff = range - (long)((low << n) - ((ulong)(q * r) << Unit));
+            _diff = diff;
+            if (diff << Drop == 0) Refill();
             return (int)q;
         }
         int v = 0;
@@ -144,19 +157,19 @@ internal struct CabacReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int CoeffRemaining(int rice)
     {
-        ulong low = _low;
-        uint range = _range;
-        int n = Math.Min(Bits - BitOperations.TrailingZeroCount(low), 16);
-        uint q = (uint)(low >> (Bits + 1 - n)) / range;
+        long range = _range;
+        ulong low = (ulong)(range - _diff);
+        int n = Math.Min(Empty - BitOperations.TrailingZeroCount(low), 16);
+        uint r = (uint)(range >>> Unit), q = (uint)(low >> (Unit - n)) / r;
         uint zeros = ~q << (32 - n);
         int prefix = BitOperations.LeadingZeroCount(zeros), suffix = prefix < 3 ? rice : prefix - 3 + rice;
         int used = prefix + 1 + suffix;
         if (used <= n)
         {
             q >>= n - used;
-            low = (low << used) - ((ulong)(q * range) << (Bits + 1));
-            _low = low;
-            if (low << Drop == 0) Refill();
+            long diff = range - (long)((low << used) - ((ulong)(q * r) << Unit));
+            _diff = diff;
+            if (diff << Drop == 0) Refill();
             int bits = (int)(q & ((1u << suffix) - 1));
             return ((prefix < 3 ? prefix : (1 << (prefix - 3)) + 2) << rice) + bits;
         }
@@ -172,12 +185,13 @@ internal struct CabacReader
     /// <summary>get_cabac_terminate.</summary>
     public bool Terminate()
     {
-        _range -= 2;
-        if (_low >= (ulong)_range << (Bits + 1)) return true;
-        int shift = (int)((_range - 0x100) >> 31);
+        _range -= 2L << Unit;
+        _diff -= 2L << Unit;
+        if (_diff <= 0) return true;
+        int shift = (int)(_range >>> (Unit + 8)) ^ 1;
         _range <<= shift;
-        _low <<= shift;
-        if (_low << Drop == 0) Refill();
+        _diff <<= shift;
+        if (_diff << Drop == 0) Refill();
         return false;
     }
 }

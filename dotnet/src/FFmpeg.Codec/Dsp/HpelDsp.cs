@@ -78,10 +78,6 @@ public static class HpelDsp
     private static Vector128<byte> Load8(ReadOnlySpan<byte> s, int o) => Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(o, 8))).AsByte();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<ushort> Widen(Vector128<byte> v) => Avx2.IsSupported ? Avx2.ConvertToVector256Int16(v).AsUInt16()
-        : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Store16<TOp>(Span<byte> d, int o, Vector128<byte> v) where TOp : struct, IFlag
     {
         d = d.Slice(o, 16);
@@ -106,7 +102,10 @@ public static class HpelDsp
                 for (; h > 0; h--, d += ds, s += ss) Store16<TOp>(dst, d, Load16(src, s));
                 break;
             case 1:
-                for (; h > 0; h--, d += ds, s += ss) Store16<TOp>(dst, d, Avg<TRnd>(Load16(src, s), Load16(src, s + 1)));
+                for (; h > 0; h--, d += ds, s += ss) {
+                    var r = src.Slice(s, 17);
+                    Store16<TOp>(dst, d, Avg<TRnd>(Vector128.Create(r), Vector128.Create(r[1..])));
+                }
                 break;
             case 2:
             {
@@ -122,21 +121,22 @@ public static class HpelDsp
             }
             default:
             {
-                var bias = Vector256.Create((ushort)(TRnd.On ? 2 : 1));
-                var p = Sum(src, s) + bias;
+                // (a + b + c + d + 2) >> 2 from averages of two that round up: one too much if the last rounding followed another one.
+                // With inverted samples it is (a + b + c + d + 1) >> 2.
+                var inv = TRnd.On ? Vector128<byte>.Zero : Vector128<byte>.AllBitsSet;
+                Vector128<byte> a = Load16(src, s) ^ inv, b = Load16(src, s + 1) ^ inv, p = Avg(a, b), pe = a ^ b;
                 for (; h > 0; h--, d += ds)
                 {
                     s += ss;
-                    var q = Sum(src, s);
-                    var r = (p + q) >> 2;
-                    Store16<TOp>(dst, d, Vector128.Narrow(r.GetLower(), r.GetUpper()));
-                    p = q + bias;
+                    var r = src.Slice(s, 17);
+                    a = Vector128.Create(r) ^ inv;
+                    b = Vector128.Create(r[1..]) ^ inv;
+                    Vector128<byte> q = Avg(a, b), qe = a ^ b;
+                    Store16<TOp>(dst, d, (Avg(p, q) - ((pe | qe) & (p ^ q) & Vector128<byte>.One)) ^ inv);
+                    p = q;
+                    pe = qe;
                 }
                 break;
-
-                [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                static Vector256<ushort> Sum(ReadOnlySpan<byte> src, int s) =>
-                    Widen(Load16(src, s)) + Widen(Load16(src, s + 1));
             }
         }
     }
@@ -150,7 +150,10 @@ public static class HpelDsp
                 for (; h > 0; h--, d += ds, s += ss) Store8<TOp>(dst, d, Load8(src, s));
                 break;
             case 1:
-                for (; h > 0; h--, d += ds, s += ss) Store8<TOp>(dst, d, Avg<TRnd>(Load8(src, s), Load8(src, s + 1)));
+                for (; h > 0; h--, d += ds, s += ss) {
+                    var r = src.Slice(s, 9);
+                    Store8<TOp>(dst, d, Avg<TRnd>(Load8(r, 0), Load8(r, 1)));
+                }
                 break;
             case 2:
             {
@@ -173,13 +176,17 @@ public static class HpelDsp
                     s += ss;
                     var q = Sum(src, s);
                     var r = (p + q) >> 2;
-                    Store8<TOp>(dst, d, Vector128.Narrow(r, r));
+                    Store8<TOp>(dst, d, Simd.PackUs(r.AsInt16(), r.AsInt16()));
                     p = q + bias;
                 }
                 break;
 
                 [MethodImpl(MethodImplOptions.AggressiveInlining)]
-                static Vector128<ushort> Sum(ReadOnlySpan<byte> src, int s) => Vector128.WidenLower(Load8(src, s)) + Vector128.WidenLower(Load8(src, s + 1));
+                static Vector128<ushort> Sum(ReadOnlySpan<byte> src, int s)
+                {
+                    src = src.Slice(s, 9);
+                    return Vector128.WidenLower(Load8(src, 0)) + Vector128.WidenLower(Load8(src, 1));
+                }
             }
         }
     }
