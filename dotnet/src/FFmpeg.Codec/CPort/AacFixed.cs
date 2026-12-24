@@ -3,7 +3,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed
+internal partial class AacFixed
 {
     private static readonly PS32 ff_cbrt_tab_fixed = CubeRoots();
     private static void ff_cbrt_tableinit_fixed() { }

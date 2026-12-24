@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class KbdBase : Dsp
+internal partial class KbdBase : Dsp
 {
     public const int AOT_AAC_LC = 2;
     public const int AOT_AAC_LTP = 4;

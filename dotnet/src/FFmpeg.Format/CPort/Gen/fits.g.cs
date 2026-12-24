@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_fitsdec : SmallBase
+internal partial class Fmt_fitsdec : SmallBase
 {
     public const int STATE_BITPIX = 2;
     public const int STATE_NAXIS = 3;

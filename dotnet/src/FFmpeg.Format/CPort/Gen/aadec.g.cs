@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_aadec
+internal partial class Fmt_aadec
 {
     public int get_second_size(PS8 codec_name)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class jpegxl_parser : CLibParser
+internal partial class jpegxl_parser : CLibParser
 {
     public const int AVERROR_INVALIDDATA = -1094995529;
     public const int INT_MAX = 2147483647;

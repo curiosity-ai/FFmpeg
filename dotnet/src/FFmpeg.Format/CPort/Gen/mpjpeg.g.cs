@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mpjpeg : SmallBase
+internal partial class Fmt_mpjpeg : SmallBase
 {
     public const int AVFMT_NOTIMESTAMPS = 128;
 

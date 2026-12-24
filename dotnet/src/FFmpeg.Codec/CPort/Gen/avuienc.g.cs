@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AvuiEnc : Dsp
+internal partial class AvuiEnc : Dsp
 {
     public const int AVCOL_RANGE_MPEG = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;

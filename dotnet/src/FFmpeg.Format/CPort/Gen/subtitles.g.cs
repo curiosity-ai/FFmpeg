@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class SmallBase
+internal partial class SmallBase
 {
     public void ff_text_init_buf(FFTextReader r, PU8 buf, ulong size)
     {

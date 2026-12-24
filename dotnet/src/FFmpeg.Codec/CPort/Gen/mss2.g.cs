@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mss2 : Dsp
+internal partial class Mss2 : Dsp
 {
     public const int ARITH2_PADDING = 2;
     public const int AVMEDIA_TYPE_VIDEO = 0;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Rw2
+internal partial class Rw2
 {
     public int ff_tis_ifd(uint tag)
     {

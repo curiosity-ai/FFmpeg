@@ -8,7 +8,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3Base
+internal partial class Ac3Base
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private protected static Vector256<int> Load(PS32 p, int i) => Vector256.Create((ReadOnlySpan<byte>)p.A.AsSpan(p.O + 4 * i, 32)).AsInt32();

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AsvEnc
+internal partial class AsvEnc
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void asv1_put_level(PutBitContext pb, int level)

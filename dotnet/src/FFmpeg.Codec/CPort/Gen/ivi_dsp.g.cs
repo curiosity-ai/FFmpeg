@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo45
+internal partial class Indeo45
 {
     public void ff_ivi_recompose53(IVIPlaneDesc plane, PU8 dst, long dst_pitch)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int ff_mjpeg_build_vlc(VLC vlc, PU8 bits_table, PU8 val_table, int is_ac, object logctx)
     {

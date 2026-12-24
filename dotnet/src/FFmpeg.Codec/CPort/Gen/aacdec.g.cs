@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed : Ac3Base
+internal partial class AacFixed : Ac3Base
 {
     public const int AAC_CHANNEL_BACK = 3;
     public const int AAC_CHANNEL_CC = 5;

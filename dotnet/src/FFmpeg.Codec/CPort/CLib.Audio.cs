@@ -7,10 +7,10 @@ using FFmpeg.Util.Tx;
 
 namespace FFmpeg.Codec.CPort;
 
-public delegate void av_tx_fn(AVTXContext s, PU8 dst, PU8 src, long stride);
+internal delegate void av_tx_fn(AVTXContext s, PU8 dst, PU8 src, long stride);
 
 /// <summary>AVTXContext on the transforms of FFmpeg.Util.Tx.</summary>
-public sealed class AVTXContext
+internal sealed class AVTXContext
 {
     internal Fft? F; internal Mdct? M; internal Rdft? R; internal Dct? D; internal MdctInt32? I; internal Aac.EncMdct? E;
     internal float[] In = [], Out = [];
@@ -18,7 +18,7 @@ public sealed class AVTXContext
     internal int Src;
 }
 
-public sealed class AVComplexFloat : ICStruct<AVComplexFloat>
+internal sealed class AVComplexFloat : ICStruct<AVComplexFloat>
 {
     public float re, im;
     public void Clear() => re = im = 0;
@@ -26,7 +26,7 @@ public sealed class AVComplexFloat : ICStruct<AVComplexFloat>
 }
 
 /// <summary>AVFloatDSPContext</summary>
-public sealed class AVFloatDSPContext
+internal sealed class AVFloatDSPContext
 {
     private float[] _a = [], _b = [], _c = [], _d = [];
 
@@ -97,7 +97,7 @@ public sealed class AVFloatDSPContext
 }
 
 /// <summary>AudioDSPContext</summary>
-public sealed class AudioDSPContext
+internal sealed class AudioDSPContext
 {
     public void Clear() { }
     public void CopyFrom(AudioDSPContext o) { }
@@ -123,7 +123,7 @@ public sealed class AudioDSPContext
 }
 
 /// <summary>AVDownmixInfo: becomes side data when the frame leaves the decoder.</summary>
-public sealed class AVDownmixInfo
+internal sealed class AVDownmixInfo
 {
     public int preferred_downmix_type;
     public double center_mix_level, center_mix_level_ltrt, surround_mix_level, surround_mix_level_ltrt, lfe_mix_level;
@@ -131,7 +131,7 @@ public sealed class AVDownmixInfo
 }
 
 /// <summary>AudioFrameQueue on the queue of the port.</summary>
-public sealed class AudioFrameQueue
+internal sealed class AudioFrameQueue
 {
     internal Codec.AudioFrameQueue? Q;
     internal readonly Packet Tmp = new();
@@ -143,20 +143,20 @@ public sealed class AudioFrameQueue
     public int frame_count => Q?.Count ?? 0;
 }
 
-public sealed class AVAudioFifo { internal byte[][] Data = []; internal int Bytes, Start, Count; }
+internal sealed class AVAudioFifo { internal byte[][] Data = []; internal int Bytes, Start, Count; }
 
 /// <summary>SwrContext for DSD to planar float PCM only.</summary>
-public sealed class SwrContext { internal SwResample.Dsd2Pcm[] D = []; internal float[] Tmp = []; internal bool Planar; }
+internal sealed class SwrContext { internal SwResample.Dsd2Pcm[] D = []; internal float[] Tmp = []; internal bool Planar; }
 
 /// <summary>LPCContext on the port's analysis.</summary>
-public sealed class LPCContext
+internal sealed class LPCContext
 {
     internal LosslessAudio.Lpc L = new();
     public void Clear() => L = new();
     public void CopyFrom(LPCContext o) => L = o.L;
 }
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     // ---- float vectors on byte storage ----
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

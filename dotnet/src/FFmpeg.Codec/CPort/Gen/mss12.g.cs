@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int ff_mss12_decode_rect(SliceContext sc, ArithCoder acoder, int x, int y, int width, int height)
     {

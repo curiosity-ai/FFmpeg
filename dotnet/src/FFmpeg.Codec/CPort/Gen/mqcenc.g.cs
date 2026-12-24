@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class J2kEnc : ImgBase
+internal partial class J2kEnc : ImgBase
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_COUNT = 256;

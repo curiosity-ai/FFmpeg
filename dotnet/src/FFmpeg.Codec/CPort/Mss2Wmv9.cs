@@ -3,7 +3,7 @@ using FFmpeg.Codec.Vc1;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mss2
+internal partial class Mss2
 {
     private Wmv9Rectangle? _wmv9;
 

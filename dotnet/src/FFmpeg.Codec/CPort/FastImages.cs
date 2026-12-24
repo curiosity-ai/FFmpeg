@@ -5,7 +5,7 @@ using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Xpm
+internal partial class Xpm
 {
     public static ColorEntry find_color(PS8 name, SPtr<ColorEntry> table, int n)
     {
@@ -20,9 +20,9 @@ public partial class Xpm
     }
 }
 
-public partial class MagicYuvEnc { public static void sort_probs(SPtr<PTable> p, int n) => AvQsort(p, n, static (a, b) => (int)(((PTable)a).prob - ((PTable)b).prob)); }
+internal partial class MagicYuvEnc { public static void sort_probs(SPtr<PTable> p, int n) => AvQsort(p, n, static (a, b) => (int)(((PTable)a).prob - ((PTable)b).prob)); }
 
-public partial class Xbm
+internal partial class Xbm
 {
     /// <summary>The loop over the bytes of a row in xbm_decode_frame. Null for invalid data.</summary>
     public PU8 decode_row(PU8 ptr, PU8 end, PU8 dst, int linesize)
@@ -50,7 +50,7 @@ public partial class Xbm
     }
 }
 
-public partial class Dpx
+internal partial class Dpx
 {
     /// <summary>The 10 and 12-bit cases of unpack_frame; 0 for the other depths.</summary>
     public int unpack_fast(AVCodecContext avctx, DPXDecContext dpx, AVFrame p, PU8 buf, int elements, int endian)
@@ -167,7 +167,7 @@ public partial class Dpx
     }
 }
 
-public partial class Dirac
+internal partial class Dirac
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong Load8(ReadOnlySpan<byte> s) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(s);

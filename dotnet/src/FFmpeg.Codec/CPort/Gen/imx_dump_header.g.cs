@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_imx_dump_header : BsfBase
+internal partial class Bsf_imx_dump_header : BsfBase
 {
     public const int AV_CODEC_ID_MPEG2VIDEO = 2;
     public const int AV_CODEC_ID_NONE = 0;

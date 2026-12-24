@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_remove_extradata : BsfBase
+internal partial class Bsf_remove_extradata : BsfBase
 {
     public const int AV1_OBU_FRAME = 6;
     public const int AV1_OBU_FRAME_HEADER = 3;

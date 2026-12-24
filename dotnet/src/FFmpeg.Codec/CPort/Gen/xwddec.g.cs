@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Xwd : Dsp
+internal partial class Xwd : Dsp
 {
     public const int AVDISCARD_ALL = 48;
     public const int AVERROR_PATCHWELCOME = -1163346256;

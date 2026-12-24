@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Sipr
+internal partial class Sipr
 {
     public static ReadOnlySpan<float> ff_pow_0_5 => [
         (float)(1d / 2d), (float)(1d / 4d), (float)(1d / 8d), (float)(1d / 16d), (float)(1d / 32d), (float)(1d / 64d), (float)(1d / 128d),

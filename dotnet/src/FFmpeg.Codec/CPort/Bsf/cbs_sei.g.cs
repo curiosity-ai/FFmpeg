@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Cbs : BsfBase
+internal partial class Cbs : BsfBase
 {
     public const int AV_CODEC_ID_VVC = 195;
     public const int AV_INPUT_BUFFER_PADDING_SIZE = 64;

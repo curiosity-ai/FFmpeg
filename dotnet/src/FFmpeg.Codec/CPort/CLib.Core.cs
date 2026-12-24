@@ -7,7 +7,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public interface IBytePtr<T> where T : struct, IBytePtr<T>
+internal interface IBytePtr<T> where T : struct, IBytePtr<T>
 {
     static abstract T Create(byte[] a, int o);
     byte[] Arr { get; }
@@ -16,12 +16,12 @@ public interface IBytePtr<T> where T : struct, IBytePtr<T>
 }
 
 /// <summary>A C struct, kept as a class: assignment is CopyFrom, memset is Clear.</summary>
-public interface ICStruct { void Clear(); }
-public interface ICopy { void CopyObject(object o); }
-public interface ICStruct<T> : ICStruct, ICopy { void CopyFrom(T o); void ICopy.CopyObject(object o) => CopyFrom((T)o); }
+internal interface ICStruct { void Clear(); }
+internal interface ICopy { void CopyObject(object o); }
+internal interface ICStruct<T> : ICStruct, ICopy { void CopyFrom(T o); void ICopy.CopyObject(object o) => CopyFrom((T)o); }
 
 /// <summary>Pointer to structs or to pointers: an array and an index. Elements that are C structs always exist.</summary>
-public struct SPtr<T>
+internal struct SPtr<T>
 {
     public T[] A;
     public int O;
@@ -134,7 +134,7 @@ public struct SPtr<T>
     public override readonly int GetHashCode() => O;
 }
 
-public struct AVRational
+internal struct AVRational
 {
     public int num, den;
     public AVRational(int n, int d) => (num, den) = (n, d);
@@ -143,36 +143,36 @@ public struct AVRational
 }
 
 /// <summary>libavutil/softfloat.h</summary>
-public struct SoftFloat
+internal struct SoftFloat
 {
     public int mant, exp;
     public SoftFloat(int m, int e) => (mant, exp) = (m, e);
 }
 
 /// <summary>A run of equal bits in Bonk.</summary>
-public struct BitCount
+internal struct BitCount
 {
     public byte bit;
     public uint count;
 }
 
 /// <summary>Dictionary entry of the masked Lempel-Ziv coder.</summary>
-public struct MLZDict
+internal struct MLZDict
 {
     public int string_code, parent_code, char_code, match_len;
 }
 
-public struct SoftFloat_IEEE754
+internal struct SoftFloat_IEEE754
 {
     public int sign, exp;
     public ulong mant;
 }
 
 /// <summary>A structure whose first member is a structure: C code may cast a pointer to it to a pointer to that member.</summary>
-public interface IFirst { object First { get; } }
+internal interface IFirst { object First { get; } }
 
 /// <summary>Base class of all translated modules: the C, libavutil and libavcodec functions they call, under their C names.</summary>
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     internal static int AllocSize(long bytes) => bytes is >= 0 and <= 1 << 30 ? (int)bytes + 64 : throw FFmpegException.InvalidData("allocation is too large");
 

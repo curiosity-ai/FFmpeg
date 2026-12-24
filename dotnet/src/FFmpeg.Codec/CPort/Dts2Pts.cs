@@ -6,7 +6,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Cbs
+internal partial class Cbs
 {
     internal static FFBitStreamFilter Dts2PtsFilter() => new()
     {

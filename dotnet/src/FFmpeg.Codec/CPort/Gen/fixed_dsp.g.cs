@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3Base : KbdBase
+internal partial class Ac3Base : KbdBase
 {
     public const int DBA_NEW = 1;
     public const int DBA_REUSE = 0;

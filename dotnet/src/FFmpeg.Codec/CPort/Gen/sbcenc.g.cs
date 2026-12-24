@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Sbc
+internal partial class Sbc
 {
     public static readonly PS32 sbc_samplerates = PS32.Of([
         16000, 32000, 44100, 48000, 0,

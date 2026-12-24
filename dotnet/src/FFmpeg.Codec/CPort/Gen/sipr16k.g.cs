@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Sipr : CelpBase
+internal partial class Sipr : CelpBase
 {
     public const int AVMEDIA_TYPE_AUDIO = 1;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;

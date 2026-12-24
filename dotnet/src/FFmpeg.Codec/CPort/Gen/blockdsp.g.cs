@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp : CLib
+internal partial class Dsp : CLib
 {
     public const int FF_IDCT_PERM_LIBMPEG2 = 1;
     public const int FF_IDCT_PERM_NONE = 0;

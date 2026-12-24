@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_segafilm : FmtBase
+internal partial class Fmt_segafilm : FmtBase
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSTREAM_PARSE_FULL = 1;

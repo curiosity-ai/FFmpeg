@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Sbc
+internal partial class Sbc
 {
     /// <summary>Detect CPU features and setup function pointers</summary>
     public void ff_sbcdsp_init(sbc_dsp_context s)

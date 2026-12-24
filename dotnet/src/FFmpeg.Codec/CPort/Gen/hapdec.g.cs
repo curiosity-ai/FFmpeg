@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Hap : Dsp
+internal partial class Hap : Dsp
 {
     public const int AVERROR_DECODER_NOT_FOUND = -1128613112;
     public const int AVMEDIA_TYPE_VIDEO = 0;

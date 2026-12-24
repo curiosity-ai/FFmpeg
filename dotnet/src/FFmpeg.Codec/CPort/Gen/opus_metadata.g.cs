@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_opus_metadata : BsfBase
+internal partial class Bsf_opus_metadata : BsfBase
 {
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_OPUS = 86076;

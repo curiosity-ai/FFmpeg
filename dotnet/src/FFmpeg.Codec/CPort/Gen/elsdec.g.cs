@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class G2Meet
+internal partial class G2Meet
 {
     public void ff_els_decoder_init(ElsDecCtx ctx, PU8 @in, ulong data_size)
     {

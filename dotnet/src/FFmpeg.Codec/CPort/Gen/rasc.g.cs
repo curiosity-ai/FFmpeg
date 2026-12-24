@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Rasc : Dsp
+internal partial class Rasc : Dsp
 {
     public const int AVERROR_EXTERNAL = -542398533;
     public const int AVERROR_PATCHWELCOME = -1163346256;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_smjpegenc : FmtBase
+internal partial class Fmt_smjpegenc : FmtBase
 {
     public const int AVFMT_GLOBALHEADER = 64;
     public const int AVFMT_TS_NONSTRICT = 131072;

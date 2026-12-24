@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Indeo45 : Dsp
+internal partial class Indeo45 : Dsp
 {
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AV_CODEC_ID_INDEO4 = 111;

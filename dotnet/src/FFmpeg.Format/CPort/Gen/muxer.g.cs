@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dsf
+internal partial class Fmt_dsf
 {
     /// <summary>DSF names the surround pair back left and back right; SACD and most sources call them side channels, at the same position in the order.</summary>
     public ulong dsf_channel_mask(AVChannelLayout layout)

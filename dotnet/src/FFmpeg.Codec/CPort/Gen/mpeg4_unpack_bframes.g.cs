@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_mpeg4_unpack_bframes : BsfBase
+internal partial class Bsf_mpeg4_unpack_bframes : BsfBase
 {
     public const int AV_CODEC_ID_MPEG4 = 12;
     public const int AV_CODEC_ID_NONE = 0;

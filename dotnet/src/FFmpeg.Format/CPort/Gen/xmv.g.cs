@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_xmv : FmtBase
+internal partial class Fmt_xmv : FmtBase
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_PKT_FLAG_KEY = 1;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public void ff_llvidencdsp_init(LLVidEncDSPContext c)
     {

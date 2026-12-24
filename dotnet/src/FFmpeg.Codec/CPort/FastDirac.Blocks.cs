@@ -8,7 +8,7 @@ using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac
+internal partial class Dirac
 {
     /// <summary>dirac_get_arith_bit with the state in locals of the caller. The refill near the end of the data is out of line.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

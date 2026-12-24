@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Jpeg2000
+internal partial class Jpeg2000
 {
     /// <summary>get_bits functions for JPEG2000 packet bitstream It is a get_bit function with a bit-stuffing routine. If the value of the byte is 0xFF, the next byte includes an extra zero bit stuffed into the MSB. cf. ISO-15444-1:2002 / B.10.1 Bit-stuffing routine</summary>
     public int get_bits_jpeg2000dec(Jpeg2000DecoderContext s, int n)

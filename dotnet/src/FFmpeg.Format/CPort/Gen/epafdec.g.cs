@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_epafdec : FmtBase
+internal partial class Fmt_epafdec : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CODEC_ID_PCM_S16BE = 65537;

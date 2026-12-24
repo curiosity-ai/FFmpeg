@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     /// <summary>[DIRAC_STD] 10. Sequence Header. sequence_header()</summary>
     public int av_dirac_parse_sequence_header(ref AVDiracSeqHeader pdsh, PU8 buf, ulong buf_size, object log_ctx)

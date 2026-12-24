@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_rsodec : FmtBase
+internal partial class Fmt_rsodec : FmtBase
 {
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AV_CHANNEL_ORDER_NATIVE = 1;

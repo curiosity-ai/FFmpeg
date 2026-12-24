@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class JpegLs : ImgBase
+internal partial class JpegLs : ImgBase
 {
     public const int AV_CODEC_ID_THP = 100;
     public const int AV_PIX_FMT_GRAY8 = 8;

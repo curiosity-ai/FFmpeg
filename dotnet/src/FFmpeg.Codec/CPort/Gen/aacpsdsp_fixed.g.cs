@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed
+internal partial class AacFixed
 {
     public void ff_psdsp_init_fixed(PSDSPContext s)
     {

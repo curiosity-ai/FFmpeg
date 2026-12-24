@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Vc2Enc : ImgBase
+internal partial class Vc2Enc : ImgBase
 {
     public const int VC2_TRANSFORM_5_3 = 1;
     public const int VC2_TRANSFORM_9_7 = 0;

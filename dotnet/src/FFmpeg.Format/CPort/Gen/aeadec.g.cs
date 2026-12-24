@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_aeadec : FmtBase
+internal partial class Fmt_aeadec : FmtBase
 {
     public const int AT1_SU_SIZE = 212;
     public const int AVFMT_GENERIC_INDEX = 256;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Als
+internal partial class Als
 {
     public static ReadOnlySpan<sbyte> parcor_rice_table => [
         -52, 4, -29, 5, -31, 4, 19, 4, -16, 4, 12, 3, -7, 3, 9, 3, -5, 3, 6, 3, -4, 3, 3, 3, -3, 2, 3, 2, -2, 2, 3, 2, -1, 2, 2, 2, -1, 2, 2,

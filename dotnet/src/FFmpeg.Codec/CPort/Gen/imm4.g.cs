@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Imm4 : Dsp
+internal partial class Imm4 : Dsp
 {
     public const int AVCOL_RANGE_JPEG = 2;
     public const int AVERROR_PATCHWELCOME = -1163346256;

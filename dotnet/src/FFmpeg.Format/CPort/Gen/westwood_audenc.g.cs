@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_westwood_audenc : FmtBase
+internal partial class Fmt_westwood_audenc : FmtBase
 {
     public const int AUD_CHUNK_SIGNATURE = 57007;
     public const int AV_CODEC_ID_ADPCM_IMA_WS = 69636;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Sbc
+internal partial class Sbc
 {
     public int sbc_unpack_frame(PU8 data, sbc_frame frame, ulong len)
     {

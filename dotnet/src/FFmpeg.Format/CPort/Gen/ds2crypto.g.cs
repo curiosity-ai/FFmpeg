@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dss
+internal partial class Fmt_dss
 {
     public int ff_ds2_decrypt_open(AVFormatContext s, PS8 password, int header_size, ref AVIOContext pb)
     {

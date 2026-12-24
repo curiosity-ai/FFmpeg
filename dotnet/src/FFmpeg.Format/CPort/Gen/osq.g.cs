@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_osq : FmtBase
+internal partial class Fmt_osq : FmtBase
 {
     public const int AVFMT_NOBINSEARCH = 8192;
     public const int AVFMT_NOGENSEARCH = 16384;

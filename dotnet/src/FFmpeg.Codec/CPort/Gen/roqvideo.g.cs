@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public void ff_apply_vector_4x4(RoqContext ri, int x, int y, roq_cell cell)
     {

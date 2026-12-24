@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsd
+internal partial class Dsd
 {
     /// <summary>Samples per channel in a planar packet, the DSF block size.</summary>
     public int dsd_encode_init(AVCodecContext avctx)

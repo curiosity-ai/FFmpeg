@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public sealed class z_stream_s
+internal sealed class z_stream_s
 {
     public PU8 next_in, next_out;
     public uint avail_in, avail_out;
@@ -16,7 +16,7 @@ public sealed class z_stream_s
     internal ZLibStream? Z;
     internal int Level, OutPos;
 }
-public sealed class FFZStream { public z_stream_s zstream = new(); public int inited; public void Clear() => (zstream, inited) = (new(), 0); public void CopyFrom(FFZStream o) => (zstream, inited) = (o.zstream, o.inited); }
+internal sealed class FFZStream { public z_stream_s zstream = new(); public int inited; public void Clear() => (zstream, inited) = (new(), 0); public void CopyFrom(FFZStream o) => (zstream, inited) = (o.zstream, o.inited); }
 
 /// <summary>A resumable zlib inflater: input and output may be split anywhere.</summary>
 internal sealed class Inflater
@@ -310,7 +310,7 @@ internal sealed class Inflater
     }
 }
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     public const int Z_NO_FLUSH = 0, Z_PARTIAL_FLUSH = 1, Z_SYNC_FLUSH = 2, Z_FULL_FLUSH = 3, Z_FINISH = 4, Z_OK = 0, Z_STREAM_END = 1, Z_DATA_ERROR = -3, Z_BUF_ERROR = -5;
 

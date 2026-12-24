@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Hap
+internal partial class Hap
 {
     public int ff_hap_set_chunk_count(HapContext ctx, int count, int first_in_frame)
     {

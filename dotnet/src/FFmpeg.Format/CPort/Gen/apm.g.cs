@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_apm : FmtBase
+internal partial class Fmt_apm : FmtBase
 {
     public const int APM_EXTRADATA_SIZE = 28;
     public const int APM_FILE_EXTRADATA_SIZE = 80;

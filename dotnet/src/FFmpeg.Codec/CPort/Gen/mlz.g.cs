@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Als
+internal partial class Als
 {
     public int ff_mlz_init_dict(PU8 context, MLZ mlz)
     {

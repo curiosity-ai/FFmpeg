@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public sealed class ProgressFrame : ICStruct<ProgressFrame>
+internal sealed class ProgressFrame : ICStruct<ProgressFrame>
 {
     public AVFrame f;
     internal int[]? Refs;
@@ -13,7 +13,7 @@ public sealed class ProgressFrame : ICStruct<ProgressFrame>
     public void CopyFrom(ProgressFrame o) => (f, Refs) = (o.f, o.Refs);
 }
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     protected static int ok0<T>(T _) => 0;
 
@@ -131,9 +131,9 @@ public abstract partial class CLib
         return 0;
     }
 }
-public sealed class AVFrameSideData { public PU8 data; public ulong size; public int type; }
+internal sealed class AVFrameSideData { public PU8 data; public ulong size; public int type; }
 
-public partial class Dsp
+internal partial class Dsp
 {
     /// <summary>ff_huff_build_tree with a comparison that is a total order, so that the sort is unambiguous.</summary>
     public int ff_huff_build_tree(object? log, VLC vlc, int nb_codes, int nb_bits, SPtr<Node> nodes, Func<object, object, int> cmp, int flags)
@@ -160,7 +160,7 @@ public partial class Dsp
     }
 }
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     // ---- buffer.h: data of translated code is garbage collected ----
     public static AVBufferRef av_buffer_alloc(ulong size) => new() { data = PU8.Alloc((long)size), size = size };
@@ -170,8 +170,8 @@ public abstract partial class CLib
     public static int av_buffer_replace(ref AVBufferRef d, AVBufferRef s) { d = s is null ? null! : av_buffer_ref(s); return 0; }
 
 }
-public sealed class AVClass { }
-public abstract partial class CLib
+internal sealed class AVClass { }
+internal abstract partial class CLib
 {
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] protected static int imin(int a, int b) => Math.Min(a, b);
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)] protected static int imax(int a, int b) => Math.Max(a, b);
@@ -277,4 +277,4 @@ public abstract partial class CLib
     }
     public static uint av_crc(PU32 t, uint crc, PU8 p, ulong n) { for (ulong i = 0; i < n; i++) crc = t[(int)((byte)crc ^ p[(int)i])] ^ (crc >> 8); return crc; }
 }
-public sealed class AVLFG { public PU32 state = PU32.New(64); public int index; public void Clear() { state.Clear(64); index = 0; } public void CopyFrom(AVLFG o) { state.CopyFrom(o.state); index = o.index; } }
+internal sealed class AVLFG { public PU32 state = PU32.New(64); public int index; public void Clear() { state.Clear(64); index = 0; } public void CopyFrom(AVLFG o) { state.CopyFrom(o.state); index = o.index; } }

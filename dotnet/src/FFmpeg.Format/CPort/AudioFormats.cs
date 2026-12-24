@@ -7,7 +7,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_sacddec
+internal partial class Fmt_sacddec
 {
     static Fmt_sacddec() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -32,7 +32,7 @@ public partial class Fmt_sacddec
     }
 }
 
-public partial class Fmt_ds2
+internal partial class Fmt_ds2
 {
     /// <summary>Hands the file to the DSS demuxer.</summary>
     private int ds2_open_dss(AVFormatContext s)

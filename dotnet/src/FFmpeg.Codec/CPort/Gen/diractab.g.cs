@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase
+internal partial class ImgBase
 {
     public static readonly PU8 ff_dirac_default_qmat = PU8.Of([
         5, 3, 3, 0, 0, 4, 4, 1, 0, 5, 5, 2, 0, 6, 6, 3, 4, 2, 2, 0, 0, 4, 4, 2, 0, 5, 5, 3, 0, 7, 7, 5, 5, 3, 3, 0, 0, 4, 4, 1, 0, 5, 5, 2, 0,

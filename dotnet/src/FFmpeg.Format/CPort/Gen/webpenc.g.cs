@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_webpenc : SmallBase
+internal partial class Fmt_webpenc : SmallBase
 {
     public const int AVFMT_VARIABLE_FPS = 1024;
     public const int AV_CODEC_ID_WEBP = 170;

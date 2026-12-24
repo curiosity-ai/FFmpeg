@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mlvdec : SmallBase
+internal partial class Fmt_mlvdec : SmallBase
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVSEEK_FLAG_ANY = 4;

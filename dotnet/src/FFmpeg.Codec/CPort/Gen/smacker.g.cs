@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Smacker : Dsp
+internal partial class Smacker : Dsp
 {
     public const int AVMEDIA_TYPE_AUDIO = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;

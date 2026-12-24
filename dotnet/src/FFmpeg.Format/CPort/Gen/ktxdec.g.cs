@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ktxdec : SmallBase
+internal partial class Fmt_ktxdec : SmallBase
 {
     public const int ASTC_HEADER_SIZE = 16;
     public const int AVFMT_NOTIMESTAMPS = 128;

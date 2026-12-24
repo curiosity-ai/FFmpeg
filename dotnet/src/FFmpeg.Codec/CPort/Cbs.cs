@@ -5,14 +5,14 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public delegate int CbsSplit(CodedBitstreamContext ctx, CodedBitstreamFragment frag, int header);
-public delegate int CbsUnit(CodedBitstreamContext ctx, CodedBitstreamUnit unit);
-public delegate int CbsWrite(CodedBitstreamContext ctx, CodedBitstreamUnit unit, PutBitContext pbc);
-public delegate int CbsDiscard(CodedBitstreamContext ctx, CodedBitstreamUnit unit, int skip);
-public delegate int CbsAssemble(CodedBitstreamContext ctx, CodedBitstreamFragment frag);
-public delegate void CbsVoid(CodedBitstreamContext ctx);
+internal delegate int CbsSplit(CodedBitstreamContext ctx, CodedBitstreamFragment frag, int header);
+internal delegate int CbsUnit(CodedBitstreamContext ctx, CodedBitstreamUnit unit);
+internal delegate int CbsWrite(CodedBitstreamContext ctx, CodedBitstreamUnit unit, PutBitContext pbc);
+internal delegate int CbsDiscard(CodedBitstreamContext ctx, CodedBitstreamUnit unit, int skip);
+internal delegate int CbsAssemble(CodedBitstreamContext ctx, CodedBitstreamFragment frag);
+internal delegate void CbsVoid(CodedBitstreamContext ctx);
 
-public sealed class CodedBitstreamUnit : ICStruct<CodedBitstreamUnit>
+internal sealed class CodedBitstreamUnit : ICStruct<CodedBitstreamUnit>
 {
     public uint type;
     public PU8 data;
@@ -28,7 +28,7 @@ public sealed class CodedBitstreamUnit : ICStruct<CodedBitstreamUnit>
     public void CopyFrom(CodedBitstreamUnit o) => (type, data, data_size, data_bit_padding, data_ref, content, content_ref) = (o.type, o.data, o.data_size, o.data_bit_padding, o.data_ref, o.content, o.content_ref);
 }
 
-public sealed class CodedBitstreamFragment : ICStruct<CodedBitstreamFragment>
+internal sealed class CodedBitstreamFragment : ICStruct<CodedBitstreamFragment>
 {
     public PU8 data;
     public ulong data_size, data_bit_padding;
@@ -48,7 +48,7 @@ public sealed class CodedBitstreamFragment : ICStruct<CodedBitstreamFragment>
     }
 }
 
-public sealed class CodedBitstreamUnitTypeDescriptor : ICStruct
+internal sealed class CodedBitstreamUnitTypeDescriptor : ICStruct
 {
     public int nb_unit_types;
     public PU32 unit_list = PU32.New(3);
@@ -57,7 +57,7 @@ public sealed class CodedBitstreamUnitTypeDescriptor : ICStruct
     public void Clear() { }
 }
 
-public sealed class CodedBitstreamType
+internal sealed class CodedBitstreamType
 {
     public int codec_id;
     public Func<object> new_priv;
@@ -71,7 +71,7 @@ public sealed class CodedBitstreamType
     public AVOption[]? options;
 }
 
-public sealed class CodedBitstreamContext
+internal sealed class CodedBitstreamContext
 {
     public object log_ctx, priv_data;
     public CodedBitstreamType codec;
@@ -100,7 +100,7 @@ public sealed class CodedBitstreamContext
     public PU8 write_buffer;
 }
 
-public sealed class H2645NAL : ICStruct<H2645NAL>
+internal sealed class H2645NAL : ICStruct<H2645NAL>
 {
     public PU8 data, raw_data;
     public int size, size_bits, raw_size, type, ref_idc, temporal_id, nuh_layer_id;
@@ -108,8 +108,8 @@ public sealed class H2645NAL : ICStruct<H2645NAL>
     public void Clear() { (data, raw_data, size, size_bits, raw_size, type, ref_idc, temporal_id, nuh_layer_id) = (default, default, 0, 0, 0, 0, 0, 0, 0); gb.Clear(); }
     public void CopyFrom(H2645NAL o) { (data, raw_data, size, size_bits, raw_size, type, ref_idc, temporal_id, nuh_layer_id) = (o.data, o.raw_data, o.size, o.size_bits, o.raw_size, o.type, o.ref_idc, o.temporal_id, o.nuh_layer_id); gb.CopyFrom(o.gb); }
 }
-public sealed class H2645RBSP { public PU8 rbsp_buffer; public AVBufferRef? rbsp_buffer_ref; public int rbsp_buffer_size; }
-public sealed class H2645Packet : ICStruct<H2645Packet>
+internal sealed class H2645RBSP { public PU8 rbsp_buffer; public AVBufferRef? rbsp_buffer_ref; public int rbsp_buffer_size; }
+internal sealed class H2645Packet : ICStruct<H2645Packet>
 {
     public SPtr<H2645NAL> nals;
     public H2645RBSP rbsp = new();
@@ -118,7 +118,7 @@ public sealed class H2645Packet : ICStruct<H2645Packet>
     public void CopyFrom(H2645Packet o) => (nals, rbsp, nb_nals, nals_allocated) = (o.nals, o.rbsp, o.nb_nals, o.nals_allocated);
 }
 
-public partial class Cbs
+internal partial class Cbs
 {
     internal static CodedBitstreamType? TypeOf(int id) => (CodecId)id switch
     {
@@ -127,9 +127,9 @@ public partial class Cbs
     };
 }
 
-public delegate int CbsBsfUpdate(AVBSFContext bsf, AVPacket pkt, CodedBitstreamFragment frag);
-public sealed class CBSBSFType { public int codec_id; public string fragment_name, unit_name; public CbsBsfUpdate update_fragment; }
-public sealed class CBSBSFContext : ICStruct<CBSBSFContext>
+internal delegate int CbsBsfUpdate(AVBSFContext bsf, AVPacket pkt, CodedBitstreamFragment frag);
+internal sealed class CBSBSFType { public int codec_id; public string fragment_name, unit_name; public CbsBsfUpdate update_fragment; }
+internal sealed class CBSBSFContext : ICStruct<CBSBSFContext>
 {
     public CBSBSFType type;
     public CodedBitstreamContext input, output;
@@ -138,7 +138,7 @@ public sealed class CBSBSFContext : ICStruct<CBSBSFContext>
     public void CopyFrom(CBSBSFContext o) => (type, input, output, fragment) = (o.type, o.input, o.output, o.fragment);
 }
 
-public abstract partial class CLibBsf
+internal abstract partial class CLibBsf
 {
     private const int InvalidData = -1094995529, NoSpace = -28, NoSys = -38;
     private const int H264 = (int)CodecId.H264, Hevc = (int)CodecId.Hevc, Vvc = (int)CodecId.Vvc, LcevcId = (int)CodecId.Lcevc;

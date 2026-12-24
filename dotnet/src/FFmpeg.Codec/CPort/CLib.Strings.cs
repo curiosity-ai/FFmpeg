@@ -5,7 +5,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public abstract partial class CLib
+internal abstract partial class CLib
 {
     /// <summary>UTF-8 text of a C string.</summary>
     public static string Text(PS8 p)

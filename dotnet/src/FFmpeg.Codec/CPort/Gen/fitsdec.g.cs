@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Fits
+internal partial class Fits
 {
     /// <summary>Calculate the data_min and data_max values from the data. This is called if the values are not present in the header. @param ptr8 pointer to the data @param header pointer to the header @param end pointer to end of packet @return 0 if calculated successfully otherwise AVERROR_INVALIDDATA</summary>
     public int fill_data_min_max(PU8 ptr8, FITSHeader header, PU8 end)

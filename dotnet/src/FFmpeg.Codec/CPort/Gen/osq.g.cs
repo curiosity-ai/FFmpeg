@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Osq : Dsp
+internal partial class Osq : Dsp
 {
     public const int A = -1;
     public const int AVERROR_EOF = -541478725;

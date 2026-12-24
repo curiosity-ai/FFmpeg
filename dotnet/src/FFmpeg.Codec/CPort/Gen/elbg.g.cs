@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int avpriv_elbg_do(ref ELBGContext elbgp, PS32 points, int dim, int numpoints, PS32 codebook, int num_cb, int max_steps, PS32 closest_cb, AVLFG rand_state, ulong flags)
     {

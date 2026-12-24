@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dds : Dsp
+internal partial class Dds : Dsp
 {
     public const int AVCOL_SPC_RGB = 0;
     public const int AVMEDIA_TYPE_VIDEO = 0;

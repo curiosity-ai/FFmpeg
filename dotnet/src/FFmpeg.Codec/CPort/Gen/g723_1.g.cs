@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class G7231 : CelpBase
+internal partial class G7231 : CelpBase
 {
     public const int RATE_6300 = 0;
     public const int ACTIVE_FRAME = 0;

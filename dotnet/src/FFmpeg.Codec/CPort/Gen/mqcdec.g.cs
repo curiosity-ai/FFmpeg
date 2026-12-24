@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Jpeg2000 : ImgBase
+internal partial class Jpeg2000 : ImgBase
 {
     public const int HT_SHIFT_REF = 3;
     public const int HT_SHIFT_REF_IND = 2;

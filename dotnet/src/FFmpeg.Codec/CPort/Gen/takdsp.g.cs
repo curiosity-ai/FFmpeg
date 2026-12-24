@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Tak
+internal partial class Tak
 {
     public void ff_takdsp_init(TAKDSPContext c)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Avs : Dsp
+internal partial class Avs : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVS_I_FRAME = 0;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3Base
+internal partial class Ac3Base
 {
     public static readonly PU16 ff_ac3_channel_layout_tab = PU16.Of([
         (ushort)AV_CH_LAYOUT_STEREO, (ushort)AV_CH_LAYOUT_MONO, (ushort)AV_CH_LAYOUT_STEREO,

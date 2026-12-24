@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_mccdec : SmallBase
+internal partial class Fmt_mccdec : SmallBase
 {
     public const int AVMEDIA_TYPE_DATA = 2;
     public const int AVMEDIA_TYPE_SUBTITLE = 3;

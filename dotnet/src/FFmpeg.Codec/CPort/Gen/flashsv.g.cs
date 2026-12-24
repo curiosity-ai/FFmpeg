@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class FlashSv : Dsp
+internal partial class FlashSv : Dsp
 {
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVERROR_UNKNOWN = -1313558101;

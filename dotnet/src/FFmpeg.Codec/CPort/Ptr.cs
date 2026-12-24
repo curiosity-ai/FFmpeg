@@ -7,7 +7,7 @@ namespace FFmpeg.Codec.CPort;
 /// Bounds-checked replacement for a C pointer into the heap: an array and an element offset. Decoders that were ported statement by
 /// statement use it wherever the C code does pointer arithmetic, negative indices included; it can be stored in fields.
 /// </summary>
-public readonly struct HPtr<T>(T[]? a, int o)
+internal readonly struct HPtr<T>(T[]? a, int o)
 {
     public readonly T[]? A = a;
     public readonly int O = o;
@@ -36,7 +36,7 @@ public readonly struct HPtr<T>(T[]? a, int o)
 }
 
 /// <summary>Like <see cref="HPtr{T}"/>, but may also point to stack memory or to single fields; for parameters and locals only.</summary>
-public readonly ref struct Ptr<T>
+internal readonly ref struct Ptr<T>
 {
     private readonly Span<T> _s;
     private readonly int _o;
@@ -74,12 +74,12 @@ internal static class PtrExtensions
 }
 
 /// <summary>Array fields of C structures that are kept as value types.</summary>
-[InlineArray(2)] public struct Arr2<T> { private T _e; }
-[InlineArray(3)] public struct Arr3<T> { private T _e; }
-[InlineArray(4)] public struct Arr4<T> { private T _e; }
-[InlineArray(6)] public struct Arr6<T> { private T _e; }
-[InlineArray(8)] public struct Arr8<T> { private T _e; }
-[InlineArray(16)] public struct Arr16<T> { private T _e; }
+[InlineArray(2)] internal struct Arr2<T> { private T _e; }
+[InlineArray(3)] internal struct Arr3<T> { private T _e; }
+[InlineArray(4)] internal struct Arr4<T> { private T _e; }
+[InlineArray(6)] internal struct Arr6<T> { private T _e; }
+[InlineArray(8)] internal struct Arr8<T> { private T _e; }
+[InlineArray(16)] internal struct Arr16<T> { private T _e; }
 
 internal static class Mem
 {

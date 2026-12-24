@@ -10,7 +10,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.CPort;
 
 /// <summary>Base class of translated demuxers and muxers.</summary>
-public abstract partial class CLibFormat : CLib
+internal abstract partial class CLibFormat : CLib
 {
     private const int Eof = -541478725, Invalid = -1094995529, EInval = -22, EIO = -5;
 
@@ -431,5 +431,5 @@ public abstract partial class CLibFormat : CLib
     public static PS8 av_fourcc_make_string(PS8 buf, uint tag) => S("tag");
 }
 
-public sealed class tm : ICStruct { public int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; public void Clear() => tm_sec = tm_min = tm_hour = tm_mday = tm_mon = tm_year = 0; }
-public sealed class AVMetadataConv : ICStruct { public string? native, generic; public void Clear() => native = generic = null; }
+internal sealed class tm : ICStruct { public int tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year, tm_wday, tm_yday, tm_isdst; public void Clear() => tm_sec = tm_min = tm_hour = tm_mday = tm_mon = tm_year = 0; }
+internal sealed class AVMetadataConv : ICStruct { public string? native, generic; public void Clear() => native = generic = null; }

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsd
+internal partial class Dsd
 {
     public static readonly PS8 fsets_code_pred_coeff = PS8.Of([
         -8, 0, 0, -16, 8, 0, -9, -5, 6,

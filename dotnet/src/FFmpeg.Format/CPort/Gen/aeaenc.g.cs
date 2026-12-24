@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_aeaenc : FmtBase
+internal partial class Fmt_aeaenc : FmtBase
 {
     public const int AV_CODEC_ID_ATRAC1 = 86062;
 

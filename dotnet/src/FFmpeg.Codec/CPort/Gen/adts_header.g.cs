@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AacFixed
+internal partial class AacFixed
 {
     public int ff_adts_header_parse(GetBitContext gbc, AACADTSHeaderInfo hdr)
     {

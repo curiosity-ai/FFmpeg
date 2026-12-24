@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class DssMixed : Dsp
+internal partial class DssMixed : Dsp
 {
     public const int AVERROR_DECODER_NOT_FOUND = -1128613112;
     public const int AVMEDIA_TYPE_AUDIO = 1;

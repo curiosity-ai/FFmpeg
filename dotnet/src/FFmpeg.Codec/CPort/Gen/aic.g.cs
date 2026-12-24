@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Aic : Dsp
+internal partial class Aic : Dsp
 {
     public const int AIC_BAND_COEFFS = 384;
     public const int AIC_HDR_SIZE = 24;

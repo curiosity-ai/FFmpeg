@@ -6,16 +6,16 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Format.CPort;
 
-public delegate int FmtProbe(AVProbeData p);
-public delegate int FmtCall(AVFormatContext s);
-public delegate void FmtVoid(AVFormatContext s);
-public delegate int FmtPacket(AVFormatContext s, AVPacket pkt);
-public delegate int FmtSeek(AVFormatContext s, int stream, long ts, int flags);
-public delegate int FmtSeek2(AVFormatContext s, int stream, long min, long ts, long max, int flags);
-public delegate long FmtTimestamp(AVFormatContext s, int stream, ref long pos, long limit);
+internal delegate int FmtProbe(AVProbeData p);
+internal delegate int FmtCall(AVFormatContext s);
+internal delegate void FmtVoid(AVFormatContext s);
+internal delegate int FmtPacket(AVFormatContext s, AVPacket pkt);
+internal delegate int FmtSeek(AVFormatContext s, int stream, long ts, int flags);
+internal delegate int FmtSeek2(AVFormatContext s, int stream, long min, long ts, long max, int flags);
+internal delegate long FmtTimestamp(AVFormatContext s, int stream, ref long pos, long limit);
 
-public sealed class AVInputFormat { public string name, long_name, extensions, mime_type; public int flags; public SPtr<SPtr<AVCodecTag>> codec_tag; public AVOption[]? options; }
-public sealed class FFInputFormat
+internal sealed class AVInputFormat { public string name, long_name, extensions, mime_type; public int flags; public SPtr<SPtr<AVCodecTag>> codec_tag; public AVOption[]? options; }
+internal sealed class FFInputFormat
 {
     public AVInputFormat p;
     public int raw_codec_id, flags_internal;
@@ -28,8 +28,8 @@ public sealed class FFInputFormat
     public FmtSeek2 read_seek2;
 }
 
-public sealed class AVOutputFormat { public string name, long_name, extensions, mime_type; public int flags, audio_codec, video_codec, subtitle_codec; public SPtr<SPtr<AVCodecTag>> codec_tag; public AVOption[]? options; }
-public sealed class FFOutputFormat
+internal sealed class AVOutputFormat { public string name, long_name, extensions, mime_type; public int flags, audio_codec, video_codec, subtitle_codec; public SPtr<SPtr<AVCodecTag>> codec_tag; public AVOption[]? options; }
+internal sealed class FFOutputFormat
 {
     public AVOutputFormat p;
     public int flags_internal;
@@ -39,13 +39,13 @@ public sealed class FFOutputFormat
     public FmtVoid deinit;
 }
 
-public sealed class AVCodecTag : ICStruct { public int id; public uint tag; public void Clear() => (id, tag) = (0, 0); }
-public sealed class AVChapter : ICStruct { public long id, start, end; public AVRational time_base; public AVDictionary metadata; public void Clear() { } }
-public sealed class AVProbeData { public PS8 filename; public PU8 buf; public int buf_size; public PS8 mime_type; }
-public sealed class AVIndexEntry : ICStruct { public long pos, timestamp; public int flags, size, min_distance; public void Clear() => (pos, timestamp, flags, size, min_distance) = (0, 0, 0, 0, 0); }
+internal sealed class AVCodecTag : ICStruct { public int id; public uint tag; public void Clear() => (id, tag) = (0, 0); }
+internal sealed class AVChapter : ICStruct { public long id, start, end; public AVRational time_base; public AVDictionary metadata; public void Clear() { } }
+internal sealed class AVProbeData { public PS8 filename; public PU8 buf; public int buf_size; public PS8 mime_type; }
+internal sealed class AVIndexEntry : ICStruct { public long pos, timestamp; public int flags, size, min_distance; public void Clear() => (pos, timestamp, flags, size, min_distance) = (0, 0, 0, 0, 0); }
 
 /// <summary>AVIOContext over the reader or writer of the port.</summary>
-public class AVIOContext
+internal class AVIOContext
 {
     public IOReader R;
     public IOWriter W;
@@ -57,13 +57,13 @@ public class AVIOContext
     public AVIOContext pub => this;
     public int eof_reached { get => R is not null && R.Eof ? 1 : 0; set { } }
 }
-public sealed class FFIOContext : AVIOContext, ICStruct<FFIOContext>
+internal sealed class FFIOContext : AVIOContext, ICStruct<FFIOContext>
 {
     public void Clear() => (R, W, Memory, error) = (null!, null!, null, 0);
     public void CopyFrom(FFIOContext o) => (R, W, Memory, error, seekable) = (o.R, o.W, o.Memory, o.error, o.seekable);
 }
 
-public class AVStream
+internal class AVStream
 {
     public MediaStream M;
     public int index, id, discard, disposition, pts_wrap_bits = 33;
@@ -105,7 +105,7 @@ public class AVStream
     }
 }
 
-public sealed class FFStream : AVStream
+internal sealed class FFStream : AVStream
 {
     public AVStream pub => this;
     public int need_parsing, need_context_update, request_probe;
@@ -155,9 +155,9 @@ public sealed class FFStream : AVStream
 }
 
 /// <summary>CDemuxer passes the metadata on.</summary>
-public sealed class AVProgram { public int id; public AVDictionary metadata; }
+internal sealed class AVProgram { public int id; public AVDictionary metadata; }
 
-public class AVFormatContext
+internal class AVFormatContext
 {
     /// <summary>Opened by another demuxer: its streams do not go to the user.</summary>
     internal bool Nested;
@@ -175,7 +175,7 @@ public class AVFormatContext
     public AVDictionary metadata;
     public PS8 url;
 }
-public sealed class FFFormatContext : AVFormatContext
+internal sealed class FFFormatContext : AVFormatContext
 {
     public AVFormatContext pub => this;
     public AVPacket parse_pkt = new();

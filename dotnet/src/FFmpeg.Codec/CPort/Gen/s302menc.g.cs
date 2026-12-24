@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class S302mEnc : Dsp
+internal partial class S302mEnc : Dsp
 {
     public const int AES3_HEADER_LEN = 4;
     public const int AVMEDIA_TYPE_AUDIO = 1;

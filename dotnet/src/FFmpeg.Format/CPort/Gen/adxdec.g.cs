@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_adxdec : FmtBase
+internal partial class Fmt_adxdec : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AVSTREAM_PARSE_FULL_RAW = 5;

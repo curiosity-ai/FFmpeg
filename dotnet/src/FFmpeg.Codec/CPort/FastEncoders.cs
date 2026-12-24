@@ -8,7 +8,7 @@ using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     /// <summary>All points and codebook entries are so small that differences fit in 16 and distances in 31 bits.</summary>
     private bool _smallRange;
@@ -124,7 +124,7 @@ public partial class Dsp
     }
 }
 
-public partial class RoqEnc
+internal partial class RoqEnc
 {
     public int eval_sse(PU8 a, PU8 b, int count) => Sse(a.A.AsSpan(a.O, count), b.A.AsSpan(b.O, count));
 

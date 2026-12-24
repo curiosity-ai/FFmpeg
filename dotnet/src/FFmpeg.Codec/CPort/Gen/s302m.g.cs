@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class S302m : Dsp
+internal partial class S302m : Dsp
 {
     public const int AES3_HEADER_LEN = 4;
     public const int AVERROR_DECODER_NOT_FOUND = -1128613112;

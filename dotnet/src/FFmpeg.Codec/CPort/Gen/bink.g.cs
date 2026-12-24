@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bink : Dsp
+internal partial class Bink : Dsp
 {
     public const int AVCOL_RANGE_JPEG = 2;
     public const int AVCOL_RANGE_MPEG = 1;
