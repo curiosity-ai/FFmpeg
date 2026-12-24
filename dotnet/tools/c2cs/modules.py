@@ -352,3 +352,32 @@ from modules_bsf import MODULES as _BSFS
 MODULES.update(_BSFS)
 from modules_images import MODULES as _IMAGES
 MODULES.update(_IMAGES)
+
+MODULES['AdpcmEnc']['patch'] = {"""        PutBitContext pb;
+        init_put_bits(&pb, dst, pkt_size);
+
+        av_assert0(avctx->trellis == 0);
+
+        for (int i = 0; i < frame->nb_samples; i++) {
+            for (int ch = 0; ch < channels; ch++) {
+                put_bits(&pb, 4, adpcm_ima_qt_compress_sample(c->status + ch, *samples++));
+            }
+        }
+
+        flush_put_bits(&pb);
+""": "        c2cs_ima_encode(&c->status[0], &c->status[channels - 1], samples, dst, frame->nb_samples * channels, channels, 0);\n", """        PutBitContext pb;
+        init_put_bits(&pb, dst, pkt_size);
+
+        av_assert0(avctx->trellis == 0);
+
+        for (int n = frame->nb_samples / 2; n > 0; n--) {
+            for (int ch = 0; ch < channels; ch++) {
+                put_bits(&pb, 4, adpcm_ima_qt_compress_sample(c->status + ch, *samples++));
+                put_bits(&pb, 4, adpcm_ima_qt_compress_sample(c->status + ch, samples[st]));
+            }
+            samples += channels;
+        }
+
+        flush_put_bits(&pb);
+""": "        c2cs_ima_encode(&c->status[0], &c->status[channels - 1], samples, dst, frame->nb_samples / 2 * 2 * channels, channels, 1);\n",
+    'static int adpcm_encode_frame(': 'void c2cs_ima_encode(ADPCMChannelStatus *left, ADPCMChannelStatus *right, const int16_t *samples, uint8_t *dst, int count, int channels, int paired);\nstatic int adpcm_encode_frame('}
