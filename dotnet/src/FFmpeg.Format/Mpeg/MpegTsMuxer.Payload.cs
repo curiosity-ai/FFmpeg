@@ -29,7 +29,7 @@ internal sealed partial class MpegTsMuxer
         var par = st.Par;
         if (par.CodecId is not (CodecId.H264 or CodecId.Hevc or CodecId.Vvc or CodecId.Lcevc) || d.Length < 5 || d.StartsWith(LongStartCode) ||
             d.StartsWith(LongStartCode[1..]) && !(par.ExtraData.Length > 0 && (par.CodecId == CodecId.Vvc ? (par.ExtraData[0] & 0xF8) == 0xF8 : par.ExtraData[0] == 1))) return null;
-        if (par.CodecId == CodecId.Lcevc) return BitstreamFilters.Create("lcevc_metadata", [], par, st.TimeBase);
+        if (par.CodecId == CodecId.Lcevc) return BitstreamFilters.Create("lcevc_metadata", [], par.Clone(), st.TimeBase);
         return par.CodecId == CodecId.H264 ? new H264ToAnnexBFilter(par) : par.CodecId == CodecId.Vvc ? new MoreVideo.VvcToAnnexBFilter(par, true) : new HevcToAnnexBFilter(par);
     }
 

@@ -227,49 +227,204 @@ internal sealed class JpegMpfDemuxer : Demuxer
     }
 }
 
-/// <summary>
-/// The muxer. Images other than the first one need a stream group that says what they are (-stream_group), which the port does not
-/// have, so this is the case of one image only, which is copied.
-/// </summary>
+/// <summary>One picture per stream. Stream groups say what the pictures after the first one are.</summary>
 internal sealed class JpegMpfMuxer : Muxer
 {
-    private bool _written;
+    private const int Xmp = 0, IndexSegment = 1, Iso21496 = 2;
+    private static ReadOnlySpan<byte> XmpIdent => "http://ns.adobe.com/xap/1.0/\0"u8;
+
+    /// <summary>MPFImage.</summary>
+    private sealed class Image(int index)
+    {
+        public readonly int Index = index;
+        public byte[] Data = [];
+        public bool GainMap, HasXmp, HasHdrgm;
+        /// <summary>In the data: the gain map segment, and where new segments go.</summary>
+        public int App2, Splice;
+        /// <summary>In the file.</summary>
+        public long Start, End;
+        public readonly int[] SegmentSize = new int[3];
+        public Image? Base;
+        public readonly List<Image> Dependents = [];
+    }
+
+    private Image[] _images = [];
+    private byte[] _container = [];
 
     public override bool NoDimensions => true;
 
     public override void WriteHeader()
     {
-        if (Streams.Count > 1) throw FFmpegException.InvalidArgument("Missing stream group for stream 1.");
-        if (Streams.Count == 0 || Streams[0].Par.CodecId != CodecId.Mjpeg) throw FFmpegException.InvalidArgument("jpeg_mpf supports only mjpeg streams");
-        Log.Warn("Specified only a single stream (no-op)");
+        if (Streams.Count < 2) Log.Warn("Specified only a single stream (no-op)");
+        _images = [.. Streams.Select(static (_, i) => new Image(i))];
+        foreach (var g in StreamGroups)
+        {
+            if (g.Type != StreamGroupType.GainMap) throw FFmpegException.InvalidArgument($"Stream group {g.Id}: unknown type");
+            if (g.StreamIndexes.Count != 2 || g.Children.Count != 0 || (uint)g.EnhancementIndex >= 2) throw FFmpegException.InvalidArgument("a gain map group needs two streams");
+            Image b = _images[g.StreamIndexes[1 - g.EnhancementIndex]], gain = _images[g.StreamIndexes[g.EnhancementIndex]];
+            if (b.Index != 0) throw FFmpegException.InvalidArgument($"the gain map base layer must be the primary image (stream 0), got stream {b.Index}");
+            if (gain.Index == 0 || gain.GainMap) throw FFmpegException.InvalidArgument($"stream {gain.Index} already used for a different stream group.");
+            if (b.Dependents.Count != 0) throw FFmpegException.InvalidArgument($"stream {b.Dependents[0].Index} already specified as a gain map for stream {b.Index}.");
+            (gain.GainMap, gain.Base) = (true, b);
+            b.Dependents.Add(gain);
+        }
+        foreach (var img in _images) if (img.Index != 0 && !img.GainMap) throw FFmpegException.InvalidArgument($"Missing stream group for stream {img.Index}.");
     }
 
     public override void WritePacket(Packet pkt)
     {
-        if (_written) throw FFmpegException.InvalidArgument("Stream 0: expected a single JPEG image");
+        var img = _images[pkt.StreamIndex];
+        string name = $"Stream {img.Index}: ";
+        if (img.Data.Length != 0) throw FFmpegException.InvalidArgument(name + "expected a single JPEG image");
         var d = pkt.Data;
-        if (d is not [0xFF, 0xD8, ..]) throw FFmpegException.InvalidData("Stream 0: not a JPEG image (no SOI)");
-        bool image = false;
+        if (d is not [0xFF, 0xD8, ..]) throw FFmpegException.InvalidData(name + "not a JPEG image (no SOI)");
+        (img.HasXmp, img.HasHdrgm, img.App2, img.Splice) = (false, false, 0, 0);
         for (int p = 2; d.Length - p >= 4;)
         {
             int pos = p;
-            if (d[p++] != 0xFF) throw FFmpegException.InvalidData($"Stream 0: malformed JPEG marker at 0x{pos:x}");
+            if (d[p++] != 0xFF) throw FFmpegException.InvalidData($"{name}malformed JPEG marker at 0x{pos:x}");
             int marker = d[p++];
             while (marker == 0xFF) marker = p < d.Length ? d[p++] : 0;
-            image |= marker is not (0xE0 or 0xE1);
-            if (marker is 0xDA or 1 or >= 0xD0 and <= 0xD9) break;
+            if (marker is 0xDA or 1 or >= 0xD0 and <= 0xD9)
+            {
+                if (img.Splice == 0) img.Splice = pos;
+                break;
+            }
             int len = d.Length - p < 2 ? -1 : BinaryPrimitives.ReadUInt16BigEndian(d[p..]) - 2;
             p += 2;
-            if (len < 0 || len > d.Length - p) throw FFmpegException.InvalidData($"Stream 0: truncated marker segment at 0x{pos:x}");
+            if (len < 0 || len > d.Length - p) throw FFmpegException.InvalidData($"{name}truncated marker segment at 0x{pos:x}");
+            var s = d.Slice(p, len);
+            if (marker == 0xE1 && s.StartsWith(XmpIdent))
+                (img.HasXmp, img.HasHdrgm) = (true, s.IndexOf(System.Text.Encoding.ASCII.GetBytes(GainMapParams.XmpNamespace)) >= 0);
+            if (marker == 0xE2 && img.GainMap && s.StartsWith(GainMapParams.Identifier))
+            {
+                if (img.App2 != 0) throw FFmpegException.InvalidData(name + "multiple ISO 21496-1 APP2 segments");
+                if (len < GainMapParams.Identifier.Length + 4) throw FFmpegException.InvalidData(name + "ISO 21496-1 payload too short");
+                img.App2 = p;
+            }
+            if (marker is not (0xE0 or 0xE1) && img.Splice == 0) img.Splice = pos;
             p += len;
         }
-        if (!image) throw FFmpegException.InvalidData("Stream 0: truncated JPEG data");
-        IO.Write(d);
-        _written = true;
+        if (img.Index == 0 && img.Splice == 0) throw FFmpegException.InvalidData(name + "truncated JPEG data");
+        if (img.GainMap && img.App2 == 0) throw FFmpegException.InvalidData(name + "was declared as a gain map but is missing ISO 21496-1 metadata");
+        img.Data = d.ToArray();
+    }
+
+    /// <summary>mpf_build_gcontainer_xmp.</summary>
+    private void BuildContainer()
+    {
+        var first = _images[0];
+        if (first.Dependents.Find(static x => x.GainMap) is not { HasHdrgm: true } gain) return;
+        if (first.HasXmp)
+        {
+            Log.Warn("The primary image already carries an XMP packet; omitting the GContainer directory, as a JPEG file may only contain one.");
+            return;
+        }
+        _container = System.Text.Encoding.ASCII.GetBytes(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 5.1.2">
+              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                <rdf:Description
+                 xmlns:Container="http://ns.google.com/photos/1.0/container/"
+                 xmlns:Item="http://ns.google.com/photos/1.0/container/item/"
+                 xmlns:hdrgm="{GainMapParams.XmpNamespace}"
+                 hdrgm:Version="1.0">
+                  <Container:Directory>
+                    <rdf:Seq>
+                      <rdf:li rdf:parseType="Resource">
+                        <Container:Item
+                         Item:Semantic="Primary"
+                         Item:Mime="image/jpeg"/>
+                      </rdf:li>
+                      <rdf:li rdf:parseType="Resource">
+                        <Container:Item
+                         Item:Semantic="GainMap"
+                         Item:Mime="image/jpeg"
+                         Item:Length="{gain.Data.Length}"/>
+                      </rdf:li>
+                    </rdf:Seq>
+                  </Container:Directory>
+                </rdf:Description>
+              </rdf:RDF>
+            </x:xmpmeta>
+            """).Replace("\r", "", StringComparison.Ordinal));
+    }
+
+    private static void Close(IOWriter pb, long start, Image img, int segment) => img.SegmentSize[segment] = (int)(pb.Position - start);
+
+    private void WriteIndex(IOWriter pb, long origin, Image img)
+    {
+        pb.WriteU16BE(0xFFE2);
+        long start = pb.Position;
+        pb.WriteU16BE((ushort)img.SegmentSize[IndexSegment]);
+        pb.WriteTag("MPF\0");
+        long tiff = pb.Position;
+        pb.WriteTag("MM\0*");
+        pb.WriteU32BE(8);
+        pb.WriteU16BE(3);
+        pb.WriteU16BE(0xB000); // MPFVersion
+        pb.WriteU16BE(7);
+        pb.WriteU32BE(4);
+        pb.WriteTag("0100");
+        pb.WriteU16BE(0xB001); // NumberOfImages
+        pb.WriteU16BE(4);
+        pb.WriteU32BE(1);
+        pb.WriteU32BE((uint)_images.Length);
+        pb.WriteU16BE(0xB002); // MPEntry
+        pb.WriteU16BE(7);
+        pb.WriteU32BE((uint)_images.Length * 16);
+        pb.WriteU32BE((uint)(pb.Position - tiff + 8));
+        pb.WriteU32BE(0);
+        foreach (var e in _images)
+        {
+            pb.WriteU32BE((e.GainMap ? 0x050000u : 0x030000) | (e.Dependents.Count != 0 ? 0x80000000 : 0) | (e.Base is not null ? 0x40000000u : 0));
+            pb.WriteU32BE((uint)(e.End - e.Start));
+            pb.WriteU32BE(e.Index != 0 ? (uint)(e.Start - (tiff - origin)) : 0);
+            for (int j = 0; j < 2; j++) pb.WriteU16BE((ushort)(j < e.Dependents.Count ? e.Dependents[j].Index + 1 : 0));
+        }
+        Close(pb, start, img, IndexSegment);
+    }
+
+    private void WriteFile(IOWriter pb)
+    {
+        long origin = pb.Position;
+        foreach (var img in _images)
+        {
+            img.Start = pb.Position - origin;
+            pb.Write(img.Data.AsSpan(0, img.Splice));
+            if (img.Index == 0)
+            {
+                if (_container.Length != 0)
+                {
+                    pb.WriteU16BE(0xFFE1);
+                    long start = pb.Position;
+                    pb.WriteU16BE((ushort)img.SegmentSize[Xmp]);
+                    pb.Write(XmpIdent);
+                    pb.Write(_container);
+                    Close(pb, start, img, Xmp);
+                }
+                if (_images.Length > 1) WriteIndex(pb, origin, img);
+            }
+            foreach (var gain in img.Dependents)
+            {
+                pb.WriteU16BE(0xFFE2);
+                long start = pb.Position;
+                pb.WriteU16BE((ushort)gain.SegmentSize[Iso21496]);
+                // the primary image has the version only
+                pb.Write(gain.Data.AsSpan(gain.App2, GainMapParams.Identifier.Length + 4));
+                Close(pb, start, gain, Iso21496);
+            }
+            pb.Write(img.Data.AsSpan(img.Splice));
+            img.End = pb.Position - origin;
+        }
     }
 
     public override void WriteTrailer()
     {
-        if (!_written) throw FFmpegException.InvalidArgument("No image was supplied on stream 0");
+        foreach (var img in _images) if (img.Data.Length == 0) throw FFmpegException.InvalidArgument($"No image was supplied on stream {img.Index}");
+        BuildContainer();
+        // once to nowhere, for the offsets and sizes
+        using (var dry = new IOWriter(Stream.Null)) WriteFile(dry);
+        foreach (var img in _images) if (img.SegmentSize.Max() > ushort.MaxValue) throw FFmpegException.InvalidArgument($"Stream {img.Index}: APP2 segment too large");
+        WriteFile(IO);
     }
 }

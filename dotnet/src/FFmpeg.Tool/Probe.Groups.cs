@@ -98,7 +98,7 @@ internal sealed partial class Probe
         _t.Ratio("alternate_hdr_headroom", p.AlternateHeadroom, '/');
         if (!frame) _t.Int("nb_channels", p.ChannelCount);
         if (p.ChannelCount is not (1 or 3)) return;
-        var list = ProbeSection.All[(int)section].Children[0];
+        var list = ProbeSection.All[(int)section].Children[^1];
         _t.Begin(list);
         for (int c = 0; c < p.ChannelCount; c++)
         {
