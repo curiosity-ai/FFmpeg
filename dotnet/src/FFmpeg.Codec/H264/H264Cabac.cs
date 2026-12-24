@@ -180,7 +180,7 @@ internal sealed partial class H264Slice
         var st = _cs.AsSpan(ctx, 7);
         if (c.Get(ref st[((amvd - 3) >> 31) + ((amvd - 33) >> 31) + 2]) == 0)
         {
-            _cabac = c;
+            _cabac.Update(c);
             return 0;
         }
         int mvd = 1, k = 3;
@@ -202,7 +202,7 @@ internal sealed partial class H264Slice
         }
         else mvda = mvd;
         mvd = c.BypassSign(-mvd);
-        _cabac = c;
+        _cabac.Update(c);
         return mvd;
     }
 
@@ -278,7 +278,7 @@ internal sealed partial class H264Slice
             v = c.BypassSign(-v);
             block[j] = hi ? v : (short)v;
         } while (count != 0);
-        _cabac = c;
+        _cabac.Update(c);
     }
 
     /// <summary>decode_cabac_residual_nondc for 4x4 blocks.</summary>
@@ -290,7 +290,7 @@ internal sealed partial class H264Slice
         byte[] cs = _cs;
         if (c.Get(ref cs[cbf]) == 0)
         {
-            _cabac = c;
+            _cabac.Update(c);
             _nnzCache[Scan8[n & 63]] = 0;
             return;
         }
@@ -339,7 +339,7 @@ internal sealed partial class H264Slice
             v = (int)((uint)c.BypassSign(-v) * (uint)q[j] + 32) >> 6;
             block[j] = hi ? v : (short)v;
         } while (count > 0);
-        _cabac = c;
+        _cabac.Update(c);
     }
 
     /// <summary>decode_cabac_residual_nondc for 8x8 blocks.</summary>
@@ -352,7 +352,7 @@ internal sealed partial class H264Slice
         byte[] cs = _cs;
         if (cbf >= 0 && c.Get(ref cs[cbf]) == 0)
         {
-            _cabac = c;
+            _cabac.Update(c);
             _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = 0;
             return;
         }
@@ -403,7 +403,7 @@ internal sealed partial class H264Slice
             v = (int)((uint)c.BypassSign(-v) * (uint)q[j] + 32) >> 6;
             block[j] = hi ? v : (short)v;
         } while (count > 0);
-        _cabac = c;
+        _cabac.Update(c);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
