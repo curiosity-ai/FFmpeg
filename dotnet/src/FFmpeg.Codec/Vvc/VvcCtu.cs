@@ -2070,8 +2070,8 @@ internal static partial class Vvc
         int predictorSize = 0, start = 0, end = 0, ret = 0;
         Stack63<bool> reusedBuf = default;
         Span<bool> reused = reusedBuf;
-        Span<byte> runType = stackalloc byte[4096];
-        Span<byte> index = stackalloc byte[4096];
+        Span<byte> runType = lc.PaletteRunType;
+        Span<byte> index = lc.PaletteIndex;
 
         TransformUnit tu = null!;
 
