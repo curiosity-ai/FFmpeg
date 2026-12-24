@@ -9,5 +9,6 @@ public static partial class FilterRegistry
         Add("mpdecimate", static () => new DuplicateDropper());
         Add("smartblur", static () => new OutlineBlur());
         Add("sab", static () => new ShapeAdaptiveBlur());
+        Add("vaguedenoiser", static () => new WaveletShrinkage());
     }
 }
