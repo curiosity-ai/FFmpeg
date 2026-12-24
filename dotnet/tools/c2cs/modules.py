@@ -342,3 +342,5 @@ from modules_audio import MODULES as _AUDIO
 MODULES.update(_AUDIO)
 from modules_formats import MODULES as _FORMATS
 MODULES.update(_FORMATS)
+from modules_bsf import MODULES as _BSFS
+MODULES.update(_BSFS)

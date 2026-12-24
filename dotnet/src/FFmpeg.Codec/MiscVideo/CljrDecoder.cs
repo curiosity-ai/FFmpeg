@@ -19,7 +19,7 @@ public sealed class CljrDecoder : Decoder
         var f = NewFrame();
         try
         {
-            ImageUtil.GetBuffer(f, Par);
+            ImageUtil.GetBuffer(f, Par, Pictures);
             for (int y = 0; y < h; y++)
             {
                 Span<byte> luma = f.Row(0, y, cw * 4), cb = f.Row(1, y, cw), cr = f.Row(2, y, cw);

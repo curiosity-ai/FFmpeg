@@ -1097,16 +1097,16 @@ internal sealed partial class VvcFrame
 
 internal sealed partial class VvcFrameCtx
 {
-    public readonly VvcFrame[] DPB = Mem.NewArray<VvcFrame>(17);
+    public readonly VvcFrame[] DPB;
     public MpvFrame Frame = null!;
-    public readonly VvcFrameParamSets Ps = new();
+    public readonly VvcFrameParamSets Ps;
     public SliceContext[] Slices = [];
     public int SaoMask;
     public int AlfMask;
     public VvcFrame Ref = null!;
     public VvcDsp Vvcdsp = null!;
     public VvcDsp Vdsp = null!;
-    public readonly VVCFrameContextTab Tab = new();
+    public readonly VVCFrameContextTab Tab;
 }
 
 internal sealed partial class VvcFrameParamSets
@@ -1125,6 +1125,7 @@ internal sealed partial class VvcLmcs
     public byte MaxBinIdx;
     public readonly ushort[] FwdLut = new ushort[65536];
     public readonly ushort[] InvLut = new ushort[65536];
+    public readonly LmcsCurve FwdCurve = new(), InvCurve = new();
     public readonly uint[] Pivot = new uint[17];
     public readonly ushort[] ChromaScaleCoeff = new ushort[16];
 }

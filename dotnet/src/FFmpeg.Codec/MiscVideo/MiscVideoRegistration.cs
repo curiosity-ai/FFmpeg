@@ -10,8 +10,8 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("cljr", CodecId.Cljr, static (p, o) => new CljrDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("rscc", CodecId.Rscc, static (p, o) => new RsccDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("qtrle", CodecId.Qtrle, static (p, o) => new QtRleDecoder(p, o)));
-        CodecRegistry.Add(new DecoderInfo("cllc", CodecId.Cllc, static (p, o) => new CllcDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("cllc", CodecId.Cllc, static (p, o) => new CllcDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("hq_hqa", CodecId.Hq_hqa, static (p, o) => new HqHqaDecoder(p, o)));
-        CodecRegistry.Add(new DecoderInfo("hqx", CodecId.Hqx, static (p, o) => new HqxDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("hqx", CodecId.Hqx, static (p, o) => new HqxDecoder(p, o)) { IndependentFrames = true });
     }
 }

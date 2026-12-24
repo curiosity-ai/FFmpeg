@@ -95,6 +95,11 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     public string EncoderTimeBase = "";
     public string ScaleOptions = "flags=bicubic";
     public FrameRateSync? Sync;
+    // of graphs that stand for a stream group
+    public (int Top, int Bottom, int Left, int Right)? Crop;
+    public bool AutoRotate;
+    /// <summary>Side data of the whole picture (frame types).</summary>
+    public List<SideData>? SideData;
 
     // state
     internal BufferSink? Sink;
@@ -219,6 +224,8 @@ internal sealed class FilterRunner : IDisposable
     public readonly List<FilterInput> Inputs = [];
     public readonly List<FilterOutput> Outputs = [];
     public bool Finished { get; private set; }
+    /// <summary>The graph makes one picture of a stream group; it is not used if nobody wants that.</summary>
+    public bool IsInternal, Bound;
     /// <summary>bits_per_raw_sample of the frames, if the graph only passes them on.</summary>
     public int BitsPerRawSample => _meta && Inputs.Count > 0 ? Inputs[0].BitsPerRawSample : 0;
 
@@ -241,7 +248,7 @@ internal sealed class FilterRunner : IDisposable
     private static void SetParameters(FilterInput i, Frame f, byte[]? matrix, byte[]? downmix)
     {
         var p = i.Format ??= new();
-        if (f.IsVideo) (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation);
+        if (f.IsVideo) (p.PixelFormat, p.Width, p.Height, p.SampleAspectRatio, p.ColorSpace, p.ColorRange, p.ChromaLocation, p.AlphaMode) = (f.PixelFormat, f.Width, f.Height, f.SampleAspectRatio, f.ColorSpace, f.ColorRange, f.ChromaLocation, f.AlphaMode);
         else (p.SampleFormat, p.SampleRate, p.ChannelLayout) = (f.SampleFormat, f.SampleRate, f.ChannelLayout);
         i.TimeBase = !f.IsVideo ? new(1, f.SampleRate) : i.ConstantRate ? i.FrameRate.Invert() : f.TimeBase;
         (i.Matrix, i.Downmix, i.DownmixMatrix) = (matrix, downmix, DownmixOf(f, DownmixInfo.MatrixSideDataType));
@@ -259,7 +266,7 @@ internal sealed class FilterRunner : IDisposable
     {
         if (i.Format is not { } p) return true;
         return (f.IsVideo
-            ? p.PixelFormat != f.PixelFormat || p.Width != f.Width || p.Height != f.Height || p.ColorSpace != f.ColorSpace || p.ColorRange != f.ColorRange || p.ChromaLocation != f.ChromaLocation
+            ? p.PixelFormat != f.PixelFormat || p.Width != f.Width || p.Height != f.Height || p.ColorSpace != f.ColorSpace || p.ColorRange != f.ColorRange || p.ChromaLocation != f.ChromaLocation || p.AlphaMode != f.AlphaMode
             : p.SampleFormat != f.SampleFormat || p.SampleRate != f.SampleRate || p.ChannelLayout != f.ChannelLayout) || !SameData(i.Matrix, matrix) || !SameData(i.Downmix, downmix) || !SameData(i.DownmixMatrix, DownmixOf(f, DownmixInfo.MatrixSideDataType));
     }
 
@@ -334,6 +341,12 @@ internal sealed class FilterRunner : IDisposable
         {
             var o = Outputs[k];
             var (last, pad, _) = outputs[k];
+            if (o.Crop is var (top, bottom, left, right)) Append(g, ref last, ref pad, "crop", $"w=iw-{left}-{right}:h=ih-{top}-{bottom}:x={left}:y={top}");
+            if (o.AutoRotate && o.SideData?.Find(static s => s.Type == DisplayMatrix.FrameSideDataType) is { } matrix)
+            {
+                foreach (var (n, args) in AutoRotation.Filters(matrix.Data)) Append(g, ref last, ref pad, n, args);
+                o.SideData.Remove(matrix);
+            }
             if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}:{o.ScaleOptions}", "scaler_out");
             if (TrimArgs(o.TrimStart, o.TrimDuration, false) is { } trim)
             {
@@ -498,6 +511,15 @@ internal sealed class FilterRunner : IDisposable
         f.TimeBase = l.TimeBase;
         if (f.Pts != FFConst.NoPts) o.LastPts = MathUtil.RescaleQ(f.Pts, l.TimeBase, Rational.TimeBaseQ);
         if (!o.Locked) ChooseTimeBase(o, f);
+        if (o.SideData is { Count: > 0 } global)
+        {
+            f.SideData ??= [];
+            foreach (var s in global)
+            {
+                f.SideData.RemoveAll(x => x.Type == s.Type);
+                f.SideData.Add(s);
+            }
+        }
         if (o.Type == MediaType.Video && f.Duration == 0 && l.FrameRate is { Num: > 0, Den: > 0 } fr) f.Duration = MathUtil.RescaleQ(1, fr.Invert(), f.TimeBase);
         Output(o, f);
         f.Unref();
@@ -510,7 +532,7 @@ internal sealed class FilterRunner : IDisposable
         var tb = o.EncoderTimeBase switch
         {
             "" or "0" or "0:1" or "0/1" => new Rational(0, 0),
-            "demux" => Inputs.Count > 0 && Inputs[0].DecoderTimeBase is { Num: > 0, Den: > 0 } d ? d : throw FFmpegException.InvalidArgument("Demuxing timebase not available - cannot use it for encoding"),
+            "demux" => !IsInternal && Inputs.Count > 0 && Inputs[0].DecoderTimeBase is { Num: > 0, Den: > 0 } d ? d : throw FFmpegException.InvalidArgument("Demuxing timebase not available - cannot use it for encoding"),
             "filter" => f.TimeBase,
             var s => ParseUtils.Ratio(s.Replace('/', ':'), int.MaxValue),
         };

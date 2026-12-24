@@ -363,7 +363,7 @@ public sealed class ChorusFilter : AudioFilter
         for (int i = 0; i < n; i++)
         {
             float delay = _params[0][i], depth = _params[3][i];
-            int samples = FilterUtil.ToInt((delay + depth) * o.SampleRate / 1000.0), depthSamples = FilterUtil.ToInt(depth * o.SampleRate / 1000.0);
+            int samples = CMath.ToInt((delay + depth) * o.SampleRate / 1000.0), depthSamples = CMath.ToInt(depth * o.SampleRate / 1000.0);
             int length = (int)CMath.Clip(o.SampleRate / _params[2][i], 0, (double)int.MaxValue);
             if (length < 1) throw FFmpegException.InvalidArgument($"Speed {_params[2][i]} is above the sample rate of {o.SampleRate}.");
             if (depthSamples < 0 || delay < 0) throw FFmpegException.InvalidArgument("chorus: negative delay or depth");

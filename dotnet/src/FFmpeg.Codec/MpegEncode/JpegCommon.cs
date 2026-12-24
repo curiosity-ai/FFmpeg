@@ -48,7 +48,7 @@ internal ref struct JpegHeader
     public required JpegEncTable[] Tables;
     /// <summary>Quantiser matrices in zigzag order; empty for lossless JPEG.</summary>
     public ReadOnlySpan<byte> Luma, Chroma;
-    public byte[]? Icc;
+    public byte[]? Icc, GainMap, GainMapXmp;
     public bool Slices, ForceDuplicatedMatrix;
     public int Predictor;
 }
@@ -91,7 +91,7 @@ internal static class JpegEnc
         bool lossless = par.CodecId == CodecId.Ljpeg, rct = par.PixelFormat is PixelFormat.Bgr0 or PixelFormat.Bgra or PixelFormat.Bgr24;
         Marker(ref pb, 0xD8);
         if (par.CodecId == CodecId.Amv) return;
-        Comments(ref pb, par, j.Icc);
+        Comments(ref pb, par, j);
         var (h, v) = Sampling(par);
         int components = par.PixelFormat == PixelFormat.Bgra ? 4 : 3, differ = !lossless && !j.Luma.SequenceEqual(j.Chroma) ? 1 : 0;
         if (!lossless)
@@ -149,8 +149,9 @@ internal static class JpegEnc
     }
 
     /// <summary>jpeg_put_comments. The version of the library is never written, as with -bitexact.</summary>
-    private static void Comments(ref PutBits pb, CodecParameters par, byte[]? icc)
+    private static void Comments(ref PutBits pb, CodecParameters par, in JpegHeader j)
     {
+        var icc = j.Icc;
         var sar = par.SampleAspectRatio;
         if (sar.Num > 0 && sar.Den > 0)
         {
@@ -172,6 +173,20 @@ internal static class JpegEnc
                 pb.Put(8, n);
                 Put(ref pb, part);
             }
+        if (j.GainMapXmp is { } xmp)
+        {
+            Marker(ref pb, 0xE1);
+            pb.Put(16, 2 + 29 + xmp.Length);
+            Put(ref pb, "http://ns.adobe.com/xap/1.0/\0"u8);
+            Put(ref pb, xmp);
+        }
+        if (j.GainMap is { } gain)
+        {
+            Marker(ref pb, 0xE2);
+            pb.Put(16, 2 + GainMapParams.Identifier.Length + gain.Length);
+            Put(ref pb, GainMapParams.Identifier);
+            Put(ref pb, gain);
+        }
         if (par.PixelFormat is PixelFormat.Yuv420p or PixelFormat.Yuv422p or PixelFormat.Yuv444p && par.ColorRange != ColorRange.Jpeg || par.ColorRange == ColorRange.Mpeg)
         {
             Marker(ref pb, 0xFE);

@@ -88,7 +88,7 @@ internal sealed class Mss1Decoder : Decoder
         c.Corrupted = Mss12.Mss12DecodeRect(_sc, ac, 0, 0, w, h) != 0;
         if (c.Corrupted) throw FFmpegException.InvalidData("damaged MSS1 frame");
         var f = NewFrame();
-        f.AllocVideo(PixelFormat.Pal8, w, h);
+        f.AllocVideo(PixelFormat.Pal8, w, h, pool: Pictures);
         for (int y = 0; y < h; y++) _pic.AsSpan(y * w, w).CopyTo(f.Data(0).Slice(y * f.Stride(0), w));
         for (int i = 0; i < 256; i++) BinaryPrimitives.WriteUInt32LittleEndian(f.Data(1)[(i * 4)..], c.Pal[i]);
         f.IsKey = c.Keyframe != 0;
@@ -128,6 +128,8 @@ internal sealed class Mss2Decoder : Decoder
 
     public Mss2Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
+        AllKeyFrames = false;
+        Par.ChromaLocation = 1; // set by the embedded WMV9 decoder
         _c = Mss12.Init(Par, 1, _sc0, _sc1);
         int w = Par.Width, h = Par.Height;
         _stride = w * 3 + 3;
@@ -137,7 +139,8 @@ internal sealed class Mss2Decoder : Decoder
         Par.PixelFormat = _c.FreeColours == 127 ? PixelFormat.Rgb555le : PixelFormat.Rgb24;
         // wmv9_init
         _c.Avctx.CodecId = (int)CodecId.Mss2;
-        var s = new MpvCtx(_c.Avctx, static _ => { });
+        var s = new MpvCtx(_c.Avctx, static _ => { }) { Pictures = Pictures };
+        s.Er.Options = Options;
         _v = new VC1Context { S = s, Pq = 0xff, Profile = 1, FrmrtqPostproc = 7, BitrtqPostproc = 31, ResFasttx = 1, Dquant = 1, Vstransform = 1, ResRtmFlag = 1 };
         (_v.Zz8x4, _v.Zz4x8) = (Vc1Tables.Wmv2ScantableA.H(), Vc1Tables.Wmv2ScantableB.H());
         Vc1Dec.Vc1InitTransposedScantables(_v);
@@ -399,6 +402,7 @@ internal sealed class Mss2Decoder : Decoder
         if ((v.Respic & 1) != 0) v.EndMbX = v.EndMbX + 1 >> 1;
         if ((v.Respic & 2) != 0) s.EndMbY = s.EndMbY + 1 >> 1;
         Vc1Dec.Vc1DecodeBlocks(v);
+        if (v.EndMbX == s.MbWidth && s.EndMbY == s.MbHeight) s.Er.FrameEnd();
         if (v.Respic == 3)
         {
             Upsample(s.CurPic.Data[0], s.CurPic.Linesize[0], r.W, r.H);
@@ -580,11 +584,12 @@ internal sealed class Mss2Decoder : Decoder
         if (other) (_pic, _spare) = (_spare, _pic);
 
         var f = NewFrame();
-        f.AllocVideo(format, w, h);
+        f.AllocVideo(format, w, h, pool: Pictures);
         int row = is555 ? w * 2 : w * 3;
         for (int y = 0; y < h; y++) target.AsSpan(y * _stride, row).CopyTo(f.Data(0)[(y * f.Stride(0))..]);
         f.IsKey = key;
         f.PictureType = key ? PictureType.I : PictureType.P;
+        f.ChromaLocation = Par.ChromaLocation;
         SetTiming(f, packet);
         Output(f);
 

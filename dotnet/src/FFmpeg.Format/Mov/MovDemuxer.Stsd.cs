@@ -289,6 +289,7 @@ internal sealed partial class MovDemuxer
             var a = new MovAtom(Bytes.Tag("stsd"), size - (pb.Position - start));
             if (a.Size > 8) ReadDefault(pb, a);
             else if (a.Size > 0) pb.Skip(a.Size);
+            par = st.Par; // replaced by iacb
 
             // use gama only when colr does not specify the transfer, like QuickTime does
             if (sc.StsdColrTrc != 0) sc.StsdGamaTrc = 2;

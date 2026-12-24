@@ -1,6 +1,7 @@
-// Port of libavformat/av1dec.c, libavcodec/bsf/av1_frame_merge.c, libavcodec/bsf/av1_metadata.c (temporal delimiters and padding) and
-// of the unit writer of libavcodec/cbs_av1.c (LGPL-2.1-or-later).
+// Port of libavformat/av1dec.c, libavcodec/bsf/av1_frame_merge.c, libavcodec/bsf/av1_metadata.c (temporal delimiters and padding)
+// (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using FFmpeg.Codec.Av1;
 using FFmpeg.Codec;
 using FFmpeg.Util;
 
@@ -49,24 +50,31 @@ internal static class Obu
         return size + start;
     }
 
-    /// <summary>
-    /// cbs_av1_write_obu: a unit with a size field and without superfluous zeros at its end. The parts between are taken over as they
-    /// are, so unlike C this does not notice damaged headers.
-    /// </summary>
-    public static void Write(ObuBuffer o, int type, ReadOnlySpan<byte> unit, int start)
+    /// <summary>cbs_av1_read_unit and cbs_av1_write_obu: a checked unit with a size field and without superfluous zeros at its end.</summary>
+    public static void Write(ObuBuffer o, Av1Rewriter cbs, ReadOnlySpan<byte> unit, int start)
     {
-        if (type is 0 or > Padding or > TileList and < Padding) throw FFmpegException.InvalidData($"AV1: unknown OBU type {type}");
-        var payload = unit[start..];
-        if (type == TemporalDelimiter) payload = default;
-        else if (type is not (TileGroup or Frame or TileList)) payload = payload[..(payload.LastIndexOfAnyExcept((byte)0) + 1)];
+        var head = cbs.Rewrite(unit, start, out int rest);
+        var data = unit[rest..];
         o.Add((byte)(unit[0] & 0x7c | 2));
-        if ((unit[0] & 4) != 0) o.Add((byte)(unit[1] & 0xf8));
-        for (uint n = (uint)payload.Length; ; n >>= 7)
+        if ((unit[0] & 4) != 0) o.Add(unit[1]);
+        for (uint n = (uint)(head.Length + data.Length); ; n >>= 7)
         {
             o.Add((byte)(n & 127 | (n > 127 ? 128u : 0)));
             if (n <= 127) break;
         }
-        o.Add(payload);
+        o.Add(head);
+        o.Add(data);
+    }
+
+    /// <summary>What the writer has to say about the units, which are written already.</summary>
+    public static void Check(Av1Rewriter writer, ReadOnlySpan<byte> d)
+    {
+        while (!d.IsEmpty)
+        {
+            int n = ReadHeader(d, false, out int type, out int start, out _);
+            if (Av1Rewriter.IsKnown(type)) writer.Rewrite(d[..n], start, out _);
+            d = d[n..];
+        }
     }
 }
 
@@ -102,6 +110,8 @@ internal sealed class Av1FrameMergeFilter : PacketFilter
 {
     private const int MaxUnits = 516;
 
+    /// <summary>C has separate contexts for input and output. They differ after errors, and then the writer reports what does not fit.</summary>
+    private readonly Av1Rewriter _reader = new(Av1Pass.Read), _writer = new(Av1Pass.Write);
     private readonly ObuBuffer _unit = new();
     /// <summary>Properties of the output, and the next unit while Filter exchanges packets.</summary>
     private readonly Packet _props = new(), _next = new();
@@ -109,26 +119,53 @@ internal sealed class Av1FrameMergeFilter : PacketFilter
 
     public override bool Filter(Packet pkt)
     {
+        try
+        {
+            return Add(pkt);
+        }
+        catch (FFmpegException)
+        {
+            Reset();
+            throw;
+        }
+    }
+
+    private bool Add(Packet pkt)
+    {
         var d = pkt.Data;
-        bool delimiter = !d.IsEmpty && (d[0] >> 3 & 15) == Obu.TemporalDelimiter, output = _count > 0 && delimiter;
-        if (_count == 0 && !delimiter) throw Fail("AV1: missing temporal delimiter");
+        if (d.IsEmpty) throw FFmpegException.InvalidData("AV1: no OBU in packet");
+        int units = 0;
+        bool delimiter = (d[0] >> 3 & 15) == Obu.TemporalDelimiter, second = false;
+        for (var r = d; !r.IsEmpty; units++)
+        {
+            int n = Obu.ReadHeader(r, false, out int type, out _, out _);
+            if (n < 0) throw FFmpegException.InvalidData("AV1: invalid OBU");
+            Av1Rewriter.CheckHeader(r[..n]);
+            second |= units > 0 && type == Obu.TemporalDelimiter;
+            r = r[n..];
+        }
+        bool output = _count > 0 && delimiter;
         if (output)
         {
             _unit.MoveTo(_props);
             _next.MoveFrom(pkt);
             pkt.MoveFrom(_props);
+            _writer.BeginWrite(_reader);
             _count = 0;
             d = _next.Data;
         }
+        else if (_count == 0) _reader.BeginRead();
         bool first = _count == 0;
-        for (int i = 0; !d.IsEmpty; i++)
+        while (!d.IsEmpty)
         {
             int n = Obu.ReadHeader(d, false, out int type, out int start, out _);
-            if (n < 0 || i > 0 && type == Obu.TemporalDelimiter) throw Fail("AV1: invalid temporal unit");
-            if (++_count > MaxUnits) throw Fail("AV1: too many OBUs in a temporal unit");
-            Obu.Write(_unit, type, d[..n], start);
+            if (Av1Rewriter.IsKnown(type)) Obu.Write(_unit, _reader, d[..n], start); // C drops the others here
             d = d[n..];
         }
+        if (first && !delimiter) throw FFmpegException.InvalidData("AV1: missing temporal delimiter");
+        if (second) throw FFmpegException.InvalidData("AV1: temporal delimiter in the middle of a packet");
+        if ((_count += units) > MaxUnits) throw FFmpegException.InvalidData("AV1: too many OBUs in a temporal unit");
+        if (output) Obu.Check(_writer, pkt.Data);
         // the first packet with a timestamp, or else the first one
         var p = output ? _next : pkt;
         if (first || p.Pts != FFConst.NoPts && _props.Pts == FFConst.NoPts) _props.MoveFrom(p);
@@ -143,13 +180,17 @@ internal sealed class Av1FrameMergeFilter : PacketFilter
         _unit.MoveTo(_props);
         pkt.MoveFrom(_props);
         _count = 0;
+        _writer.BeginWrite(_reader);
+        try
+        {
+            Obu.Check(_writer, pkt.Data);
+        }
+        catch (FFmpegException)
+        {
+            Reset();
+            throw;
+        }
         return true;
-    }
-
-    private FFmpegException Fail(string message)
-    {
-        Reset();
-        return FFmpegException.InvalidData(message);
     }
 
     public void Reset()
@@ -163,9 +204,10 @@ internal sealed class Av1FrameMergeFilter : PacketFilter
     public override void Dispose() => Reset();
 }
 
-/// <summary>av1_metadata without the options that change the sequence header.</summary>
+/// <summary>The part of av1_metadata that the obu muxer needs: temporal delimiters.</summary>
 internal sealed class Av1MetadataFilter : PacketFilter
 {
+    private readonly Av1Rewriter _reader = new(Av1Pass.Read), _writer = new(Av1Pass.Write);
     private readonly ObuBuffer _unit = new();
     private readonly string? _td;
     private readonly bool _deletePadding;
@@ -196,16 +238,26 @@ internal sealed class Av1MetadataFilter : PacketFilter
 
     private void Rewrite(ReadOnlySpan<byte> d, bool insert)
     {
+        for (var r = d; !r.IsEmpty;)
+        {
+            int n = Obu.ReadHeader(r, false, out _, out _, out _);
+            if (n < 0) throw FFmpegException.InvalidData("AV1: invalid OBU");
+            Av1Rewriter.CheckHeader(r[..n]);
+            r = r[n..];
+        }
         _unit.Clear();
-        bool first = true;
-        for (; !d.IsEmpty; first = false)
+        _reader.BeginRead();
+        for (bool first = true; !d.IsEmpty; first = false)
         {
             int n = Obu.ReadHeader(d, false, out int type, out int start, out _);
-            if (n < 0) throw FFmpegException.InvalidData("AV1: invalid OBU");
             if (first && insert && _td == "insert" && type != Obu.TemporalDelimiter) _unit.Add([0x12, 0]);
-            if (!(type == Obu.Padding && _deletePadding || first && type == Obu.TemporalDelimiter && _td == "remove")) Obu.Write(_unit, type, d[..n], start);
+            if (!Av1Rewriter.IsKnown(type)) _unit.Add(d[..n]); // not decomposed, and kept
+            else if (!(type == Obu.Padding && _deletePadding || first && type == Obu.TemporalDelimiter && _td == "remove")) Obu.Write(_unit, _reader, d[..n], start);
+            else _reader.Rewrite(d[..n], start, out _); // only read
             d = d[n..];
         }
+        _writer.BeginWrite(_reader);
+        Obu.Check(_writer, _unit.Data);
     }
 }
 
@@ -417,7 +469,7 @@ internal sealed class ObuMuxer : Muxer
     public override PacketFilter? CheckBitstream(MediaStream st, Packet pkt, out bool done)
     {
         done = true;
-        return new Av1MetadataFilter(new() { CodecId = CodecId.Av1 }, "insert", false);
+        return new Av1MetadataFilter(st.Par, "insert", false);
     }
 
     public override void WriteHeader()

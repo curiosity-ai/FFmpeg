@@ -21,8 +21,12 @@ internal sealed partial class VvcDsp<P>
         else p[i] = (short)v;
     }
 
-    internal override void Filter(HPtr<byte> dst, int stride, int width, int height, HPtr<ushort> lut) =>
-        LmcsFilterLuma(new Pix<P>(dst), stride, width, height, lut);
+    internal override void LmcsMap(HPtr<byte> dst, int stride, int width, int height, VvcLmcs lmcs, bool inverse)
+    {
+        var curve = inverse ? lmcs.InvCurve : lmcs.FwdCurve;
+        if (Simd512 && P.Depth == 10 && curve.Valid) LmcsAvx512(dst.A!, dst.O, stride, width, height, curve);
+        else LmcsFilterLuma(new Pix<P>(dst), stride, width, height, inverse ? lmcs.InvLut : lmcs.FwdLut);
+    }
 
     internal override void Filter(int chroma, HPtr<byte> dst, int dstStride, HPtr<byte> src, int srcStride, int width, int height, HPtr<short> filter,
         Ptr<short> clip, int vbPos)
@@ -791,8 +795,15 @@ internal sealed partial class VvcDsp<P>
         LoopFilterChroma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size, beta, tc, noP, noQ, maxLenP, maxLenQ, shift);
 
     internal override void FilterLuma(int vertical, HPtr<byte> pix, int stride, Ptr<int> beta, Ptr<int> tc, Ptr<byte> noP, Ptr<byte> noQ,
-        Ptr<byte> maxLenP, Ptr<byte> maxLenQ, int horCtuEdge) =>
+        Ptr<byte> maxLenP, Ptr<byte> maxLenQ, int horCtuEdge)
+    {
+        if (Simd256)
+        {
+            DeblockLumaSimd(pix, stride, vertical != 0, beta, tc, noP, noQ, maxLenP, maxLenQ, horCtuEdge);
+            return;
+        }
         LoopFilterLuma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size, beta, tc, noP, noQ, maxLenP, maxLenQ, horCtuEdge);
+    }
 
     internal override int LadfLevel(int vertical, HPtr<byte> _pix, int stride)
     {

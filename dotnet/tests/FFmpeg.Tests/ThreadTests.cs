@@ -38,7 +38,17 @@ public class ThreadTests
         "huffyuv" => Lavfi("a.avi", "-pix_fmt yuv422p -c:v huffyuv"),
         "utvideo" => Lavfi("b.avi", "-pix_fmt yuv422p -c:v utvideo"),
         "magicyuv" => Lavfi("c.avi", "-pix_fmt yuv422p -c:v magicyuv"),
-        "mpeg4" => Lavfi("d.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2"), // no threads: the option must be harmless
+        "mpeg4" => Lavfi("d.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2"),
+        "mpeg4-qpel" => Lavfi("g.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 1 -flags +qpel+mv4 -q:v 4"),
+        "mpeg4-field" => Lavfi("h.avi", "-pix_fmt yuv420p -c:v mpeg4 -bf 2 -flags +ildct+ilme -mpeg_quant 1"),
+        "mpeg4-packets" => Lavfi("i.avi", "-pix_fmt yuv420p -c:v mpeg4 -ps 800"),
+        "mpeg4-partitions" => Lavfi("j.avi", "-pix_fmt yuv420p -c:v mpeg4 -ps 800 -data_partitioning 1"),
+        "mpeg4-gmc" => Lavfi("k.avi", "-pix_fmt yuv420p -c:v libxvid -gmc 1 -bf 1", noise: "0"),
+        "mpeg2" => Lavfi("a.m2v", "-pix_fmt yuv420p -c:v mpeg2video -bf 2 -b:v 3M"),
+        "mpeg2-422" => Lavfi("b.m2v", "-pix_fmt yuv422p -c:v mpeg2video -bf 2 -b:v 9M -flags +ildct+ilme"),
+        "mpeg1" => Lavfi("a.m1v", "-pix_fmt yuv420p -c:v mpeg1video -bf 2 -slices 5 -b:v 3M"),
+        "mjpeg" => Lavfi("e.avi", "-pix_fmt yuvj420p -c:v mjpeg -q:v 3 -huffman default"),
+        "mjpeg-tables" => Lavfi("f.avi", "-pix_fmt yuvj422p -c:v mjpeg -q:v 5 -huffman optimal"), // each packet has its own
         _ => Fate(name),
     };
 
@@ -69,12 +79,61 @@ public class ThreadTests
     [InlineData("utvideo")]
     [InlineData("magicyuv")]
     [InlineData("mpeg4")]
+    [InlineData("mpeg4-qpel")]
+    [InlineData("mpeg4-field")]
+    [InlineData("mpeg4-packets")]
+    [InlineData("mpeg4-partitions")]
+    [InlineData("mpeg4-gmc")]
+    [InlineData("mpeg4/packed_bframes.avi")]
+    [InlineData("mpeg1")]
+    [InlineData("mpeg2")]
+    [InlineData("mpeg2-422")]
+    [InlineData("mpeg2/mpeg2_field_encoding.ts")]
+    [InlineData("mpeg2/hhi_burst_422_short.bits")]
+    [InlineData("mpeg2/sony-ct3.bs")]
+    [InlineData("mjpeg")]
+    [InlineData("mjpeg-tables")]
+    [InlineData("mjpeg/mjpeg_field_order.avi")]
+    [InlineData("aic/small_apple_intermediate_codec.mov")]
+    [InlineData("apv/profile_422-10.apv")]
+    [InlineData("canopus/hqx422.avi")]
+    [InlineData("cllc/sample-cllc-rgb.avi")]
+    [InlineData("dxtory/dxtory_mic.avi")]
+    [InlineData("dxv/dxv3-hqwa.mov")]
+    [InlineData("fraps/fraps-v5-bouncing-balls-partial.avi")]
+    [InlineData("fraps/psclient-partial.avi")]
+    [InlineData("hap/hapy-12-chunks.mov")]
+    [InlineData("mimic/mimic2-womanloveffmpeg.cam")] // has frame threads in C, but not here
+    [InlineData("notchlc/alpha-ramp.mov")]
+    [InlineData("pixlet/pixlet_rgb.mov")]
+    [InlineData("psx-str/abc000_cut.str")]
+    [InlineData("vble/flowers-partial-2MB.avi")]
+    [InlineData("vvc-conformance/WPP_A_3.bit")]
+    [InlineData("vvc-conformance/TILE_A_2.bit")]
+    [InlineData("vvc-conformance/SLICES_A_3.bit")]
+    [InlineData("vvc-conformance/IBC_B_Tencent_2.bit")]
+    [InlineData("vvc-conformance/CodingToolsSets_A_2.bit")]
+    [InlineData("vvc-conformance/SCALING_A_1.bit")]
+    [InlineData("vvc-conformance/RAP_A_1.bit")]
     public void SameAsReference(string name)
     {
         string f = Sample(name);
         byte[] reference = Ref(f, Hash);
         Assert.NotEmpty(reference);
         foreach (string threads in (string[])["-threads 1", Frame3, "-threads auto", Slice4]) Assert.Equal(reference, Net(f, Hash, threads));
+    }
+
+    /// <summary>The second layer waits for the first one of the same packet.</summary>
+    [Theory]
+    [InlineData("hevc/alpha.mp4", "")]
+    [InlineData("hevc/multiview.mov", "-view_ids -1")]
+    [InlineData("hevc-conformance/MVHEVCS_F.bit", "-view_ids -1")]
+    [InlineData("hevc-conformance/MVHEVCS_E.bit", "-view_ids 1")]
+    public void HevcLayers(string name, string options)
+    {
+        string f = Fate(name);
+        byte[] reference = Ref(f, Hash, options);
+        foreach (string threads in (string[])[Frame3, Slice4]) Assert.Equal(reference, Net(f, Hash, $"{threads} {options}"));
     }
 
     private sealed record Result(List<string> Frames, int Errors);
@@ -166,26 +225,43 @@ public class ThreadTests
     /// <summary>
     /// The same pictures from damaged streams with any number of threads. There are two exceptions, in both of which C differs too:
     /// H.264 with frame threads, as a damaged macroblock leaves coefficients behind that are added to a later picture without them; and
-    /// missing parts of HEVC and VP8 pictures, which without threads keep what was in the recycled buffer (see
+    /// missing parts of H.264, HEVC, VP8 and partitioned MPEG-4 pictures (there the interpolation of DC values reads them, and with cleared
+    /// buffers the result is the same), which without threads keep what was in the recycled buffer (see
     /// <see cref="DamagedLikeC"/>). Their pixels are compared with those of <paramref name="other"/> threads.
     /// </summary>
     [Theory]
-    [InlineData("h264", Slice4, true)]
+    [InlineData("h264", Slice4, false, "-threads 2 -thread_type slice")]
     [InlineData("h264", Frame3, false)]
-    [InlineData("h264-slices", Slice4, true)]
-    [InlineData("h264-mbaff", Slice4, true)]
+    [InlineData("h264-slices", Slice4, false, "-threads 2 -thread_type slice")]
+    [InlineData("h264-mbaff", Slice4, false, "-threads 2 -thread_type slice")]
     [InlineData("h264-mbaff", Frame3, false)]
-    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Slice4, true)]
+    [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Slice4, false, "-threads 2 -thread_type slice")]
     [InlineData("h264-conformance/CVPA1_TOSHIBA_B.264", Frame3, false)]
     [InlineData("hevc", Frame3, false, "-threads 2")]
     [InlineData("hevc-wpp", Frame3, false, Slice4)]
     [InlineData("hevc-wpp", Slice4, false, "-threads 5 -thread_type slice")]
     [InlineData("hevc-conformance/TILES_A_Cisco_2.bit", Slice4, false, Frame3)]
     [InlineData("vp9", Frame3, true)]
+    [InlineData("vp9", Slice4, true)]
+    [InlineData("vvc-conformance/WPP_A_3.bit", "-threads 4", true)]
+    [InlineData("vvc-conformance/TILE_A_2.bit", "-threads 4", true)]
+    [InlineData("vvc-conformance/CodingToolsSets_A_2.bit", "-threads 4", true)]
     [InlineData("vp8", Frame3, false, "-threads 2")]
     [InlineData("ffv1", Slice4, true)]
     [InlineData("prores", Frame3, true)]
     [InlineData("utvideo", Frame3, true)]
+    [InlineData("mpeg4", Frame3, true)]
+    [InlineData("mpeg4-qpel", Frame3, true)]
+    [InlineData("mpeg4-field", Frame3, true)]
+    [InlineData("mpeg4-packets", Frame3, true)]
+    [InlineData("mpeg4-partitions", Frame3, false)]
+    [InlineData("mpeg4-gmc", Frame3, true)]
+    [InlineData("mpeg4/packed_bframes.avi", Frame3, true)]
+    [InlineData("mpeg1", Slice4, true)]
+    [InlineData("mpeg2", Slice4, true)]
+    [InlineData("mpeg2-422", Slice4, true)]
+    [InlineData("mpeg2/mpeg2_field_encoding.ts", Slice4, true)]
+    [InlineData("mjpeg", Frame3, true)]
     public void Damaged(string name, string threads, bool pixels, string? other = null)
     {
         var packets = Packets(Sample(name), out var par);
@@ -202,22 +278,23 @@ public class ThreadTests
         }
     }
 
-    /// <summary>Like <see cref="Net"/> in a new process: missing parts show recycled buffers, which in this one have pictures of other tests.</summary>
-    private static byte[] NetProcess(string input) =>
-        Exec("dotnet", [Path.Combine(AppContext.BaseDirectory, "ffmpeg-net.dll"), "-copyts", "-bitexact", "-i", input,
-            "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Hash.Split(' '), "-"]);
-
-    /// <summary>Damaged streams without threads against C, where C gives the same output twice (it may show uninitialized memory).</summary>
+    /// <summary>
+    /// Damaged streams without threads against C. Missing parts of a picture show what was in the recycled buffer, and which one that is depends
+    /// on the timing of the threads of the C tool; as the reverse filter holds all pictures, nothing is recycled on either side.
+    /// CVPA1_TOSHIBA_B is not in the list because the deblocking of C differs from its own scalar code there, which the port follows: SSE2 also
+    /// compares the motion inside macroblocks marked as 16x16, which only differs in damaged direct ones.
+    /// </summary>
     [Theory]
     [InlineData("h264")]
     [InlineData("h264-mbaff")]
+    [InlineData("h264-conformance/CI1_FT_B.264")]
     [InlineData("hevc-conformance/TILES_A_Cisco_2.bit")]
     [InlineData("vp9")]
     [InlineData("ffv1")]
     public void DamagedLikeC(string name)
     {
         string f = Sample(name), bad = Path.Combine(Path.GetTempPath(), $"thr-{Guid.NewGuid():N}{Path.GetExtension(f)}");
-        int compared = 0;
+        string output = "-vf reverse " + Hash;
         try
         {
             for (int seed = 0; seed < 6; seed++)
@@ -226,18 +303,69 @@ public class ThreadTests
                 var r = new Random(seed);
                 for (int i = 0; i < 6; i++) d[r.Next(d.Length / 10, d.Length)] = (byte)r.Next(256);
                 File.WriteAllBytes(bad, d);
-                byte[] reference = Ref(bad, Hash);
-                for (int i = 0; i < 2; i++)
-                    if (!Ref(bad, Hash).AsSpan().SequenceEqual(reference)) reference = [];
-                if (reference.Length == 0) continue;
-                Assert.Equal(reference, NetProcess(bad));
-                compared++;
+                Assert.Equal(Ref(bad, output), Net(bad, output));
             }
-            Assert.InRange(compared, 3, 6);
         }
         finally
         {
             File.Delete(bad);
+        }
+    }
+
+    /// <summary>
+    /// Picture buffers belong to one decoder: a damaged stream gives the same pictures whatever has been decoded in this process, and new
+    /// buffers are zero. Disposing the decoder does not touch the pictures that are still in use.
+    /// </summary>
+    [Fact]
+    public void PicturePools()
+    {
+        using (var pool = new PicturePool())
+        {
+            var (a, b) = (new Frame(), new Frame());
+            a.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            for (int p = 0; p < 3; p++) Assert.Equal(-1, a.Data(p).IndexOfAnyExcept((byte)0));
+            a.Data(0).Fill(7);
+            byte[] first = a.Planes[0].Buffer!.Array;
+            b.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.NotSame(first, b.Planes[0].Buffer!.Array);
+            a.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.Same(first, a.Planes[0].Buffer!.Array);
+            Assert.Equal(-1, a.Data(0).IndexOfAnyExcept((byte)7)); // recycled
+            a.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, 128, 48, pool: pool); // drops the buffers of the old size
+            b.Unref();
+            b.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.Equal(-1, b.Data(0).IndexOfAnyExcept((byte)0));
+            b.Data(0).Fill(9);
+            pool.Dispose();
+            Assert.Equal(-1, b.Data(0).IndexOfAnyExcept((byte)9));
+            a.Unref();
+            b.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, 64, 48, pool: pool);
+            Assert.Equal(-1, a.Data(0).IndexOfAnyExcept((byte)0));
+        }
+        foreach (string name in (string[])["hevc-conformance/TILES_A_Cisco_2.bit", "vp8", "h264"])
+        {
+            var bad = Damage(Packets(Sample(name), out var par), 1);
+            var expected = Decode(par, bad, "").Frames;
+            Decode(par, Packets(Sample(name), out _), "");
+            Assert.Equal(expected, Decode(par, bad, "").Frames);
+        }
+    }
+
+    /// <summary>The scaler that the tool inserts when the picture size changes. Without accurate_rnd C's SIMD code differs from its C code.</summary>
+    [Theory]
+    [InlineData("vp9-test-vectors/vp90-2-05-resize.ivf")]
+    [InlineData("vp8/frame_size_change.webm")]
+    public void SizeChange(string name)
+    {
+        string f = Fate(name);
+        foreach (string threads in (string[])["", Frame3])
+        {
+            const string Exact = "-map 0:v:0 -sws_flags +accurate_rnd+bitexact -f framecrc";
+            Assert.Equal(Ref(f, Exact), Net(f, Exact, threads));
+            Assert.Equal(Ref(f, Hash, "-cpuflags 0"), Net(f, Hash, threads));
         }
     }
 
@@ -262,9 +390,8 @@ public class ThreadTests
             for (int seed = 0; seed < 6; seed++)
             {
                 var bad = Damage(packets, seed);
-                // not the pixels: missing parts keep what was in the recycled buffer, here that of any earlier test
-                var expected = Timed(() => Decode(par, bad, Detect, false));
-                var actual = Timed(() => Decode(par, bad, Detect + threads, false));
+                var expected = Timed(() => Decode(par, bad, Detect));
+                var actual = Timed(() => Decode(par, bad, Detect + threads));
                 Assert.Equal(expected.Frames, actual.Frames);
                 Assert.Equal(expected.Errors, actual.Errors);
                 exploding += actual.Errors;
@@ -272,6 +399,36 @@ public class ThreadTests
             }
         }
         Assert.True(exploding > normal, $"{exploding} errors with explode, {normal} without");
+    }
+
+    /// <summary>MJPEG packets that use tables of the packets before.</summary>
+    [Fact]
+    public void MjpegState()
+    {
+        var a = Packets(Sample("mjpeg"), out var par);
+        var b = Packets(Sample("mjpeg-tables"), out _);
+        // without DHT segments the last tables stay valid; here they come from a packet with other ones
+        var bare = a.Select(static p =>
+        {
+            var o = new List<byte>(p);
+            for (int i = 2; i + 4 < o.Count && o[i] == 0xFF && o[i + 1] != 0xDA;)
+            {
+                int n = 2 + (o[i + 2] << 8 | o[i + 3]);
+                if (o[i + 1] == 0xC4) o.RemoveRange(i, n); else i += n;
+            }
+            return o.ToArray();
+        }).ToList();
+        foreach (var packets in (List<byte[]>[])[bare, [.. a[..9], .. b[..5], .. bare[5..12], .. a[3..9]], [.. b[..1], .. bare[..9]]])
+        {
+            var expected = Decode(par, packets, "");
+            Assert.True(expected.Frames.Count > 8);
+            foreach (string threads in (string[])[Frame3, "-threads 4"])
+            {
+                var actual = Timed(() => Decode(par, packets, threads));
+                Assert.Equal(expected.Frames, actual.Frames);
+                Assert.Equal(expected.Errors, actual.Errors);
+            }
+        }
     }
 
     /// <summary>Repeated runs, to give races a chance.</summary>
@@ -282,8 +439,15 @@ public class ThreadTests
     [InlineData("hevc-wpp", "-threads 4")]
     [InlineData("hevc-wpp", Slice4)]
     [InlineData("vp9", "-threads 4")]
+    [InlineData("vp9", Slice4)]
+    [InlineData("vvc-conformance/WPP_A_3.bit", "-threads 4")]
+    [InlineData("vvc-conformance/TILE_A_2.bit", "-threads 4")]
     [InlineData("vp8", "-threads 4")]
     [InlineData("ffv1", "-threads 4")]
+    [InlineData("mpeg4", "-threads 4")]
+    [InlineData("mpeg4-packets", "-threads 4")]
+    [InlineData("mpeg2", "-threads 4")]
+    [InlineData("mjpeg", "-threads 4")]
     public void Repeated(string name, string threads)
     {
         var packets = Packets(Sample(name), out var par);
@@ -341,9 +505,15 @@ public class ThreadTests
     [InlineData("hevc", Frame3)]
     [InlineData("hevc-wpp", Slice4)]
     [InlineData("vp9", Frame3)]
+    [InlineData("vp9", Slice4)]
+    [InlineData("vvc-conformance/WPP_A_3.bit", "-threads 4")]
     [InlineData("vp8", Frame3)]
     [InlineData("prores", Frame3)]
     [InlineData("ffv1", Slice4)]
+    [InlineData("mpeg4", Frame3)]
+    [InlineData("mpeg2", Slice4)]
+    [InlineData("mjpeg", Frame3)]
+    [InlineData("mjpeg-tables", Frame3)]
     public void FlushAndEarlyDispose(string name, string threads)
     {
         var packets = Packets(Sample(name), out var par);

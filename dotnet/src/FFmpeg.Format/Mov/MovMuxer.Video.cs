@@ -621,7 +621,7 @@ internal sealed partial class MovMuxer
             {
                 long p = Begin(pb, "vvcC");
                 pb.WriteU32BE(0);
-                Attempt(() => NalUnits.WriteRecord(pb, vos, "VVC"));
+                Attempt(() => VvcConfig.Write(pb, vos, t.Tag == Fcc("vvc1")));
                 End(pb, p);
                 break;
             }
@@ -653,7 +653,14 @@ internal sealed partial class MovMuxer
                 End(pb, p);
                 break;
             }
-            case CodecId.Lcevc or CodecId.Avs3:
+            case CodecId.Lcevc:
+            {
+                long p = Begin(pb, "lvcC");
+                Attempt(() => pb.Write(Codec.Parsers.LcevcConfig.Write(vos)));
+                End(pb, p);
+                break;
+            }
+            case CodecId.Avs3:
                 throw FFmpegException.NotSupported($"{CodecDescriptors.GetName(id)} in MP4 is not implemented");
             case CodecId.Vp9: WriteVpcC(pb, t); break;
             case CodecId.Av1:

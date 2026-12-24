@@ -574,13 +574,20 @@ public class FilterTests
         + "\n" + FilterEffectTests.RotateTileList + "\n" + FilterEffectTests.CurvesList + "\n" + FilterEffectTests.VignetteList + "\n" + FilterEffectTests.ConcatList, 6000);
 
     /// <summary>Damaged filter graphs either work or raise <see cref="FFmpegException"/>.</summary>
-    internal static void Fuzz(string lines, int count)
+    internal static void Fuzz(string lines, int count) => Fuzz(lines.Split('\n'), count, 32, 32, 1);
+
+    /// <summary>With a larger picture most graphs work before they are damaged; then half of the changes are only other digits.</summary>
+    internal static void Fuzz(string[] lines, int count, int width, int height, int randomSeed)
     {
-        string[] seeds = [.. lines.Split('\n').Where(static l => l.Length > 0 && l[0] != '-').Select(static l => l.StartsWith("@[0:a]") ? l[6..] : l.StartsWith("@[0:v]") ? l[6..] : l)];
+        bool digits = width > 32;
+        string[] seeds = [.. lines.Where(static l => l.Length > 0 && l[0] != '-').Select(static l => l.StartsWith("@[0:a]") ? l[6..] : l.StartsWith("@[0:v]") ? l[6..] : l)];
         const string chars = "[]=,;:'\\@|()*+-/.0199abxyt ";
-        var r = new Random(1);
+        var r = new Random(randomSeed);
         using var video = new Frame();
-        video.AllocVideo(PixelFormat.Yuv420p, 32, 32);
+        video.AllocVideo(PixelFormat.Yuv420p, width, height);
+        if (digits)
+            for (int p = 0; p < 3; p++)
+                for (int y = 0; y < (p == 0 ? height : height / 2); y++) r.NextBytes(video.Row(p, y, p == 0 ? width : width / 2)[(y & 31)..]);
         using var audio = new Frame();
         audio.AllocAudio(SampleFormat.S16, ChannelLayout.Stereo, 256, 8000);
         for (int i = 0; i < count; i++)
@@ -588,15 +595,20 @@ public class FilterTests
             string seed = seeds[r.Next(seeds.Length)];
             var s = new System.Text.StringBuilder(seed);
             for (int k = r.Next(1, 4); k > 0 && s.Length > 0; k--)
-                switch (r.Next(3))
+                switch (r.Next(digits ? 6 : 3))
                 {
+                    case > 2:
+                        int d = r.Next(s.Length);
+                        while (d < s.Length && !char.IsAsciiDigit(s[d])) d++;
+                        if (d < s.Length) s[d] = (char)('0' + r.Next(10));
+                        break;
                     case 0: s.Remove(r.Next(s.Length), 1); break;
                     case 1: s.Insert(r.Next(s.Length + 1), chars[r.Next(chars.Length)]); break;
                     default: s[r.Next(s.Length)] = chars[r.Next(chars.Length)]; break;
                 }
             // sizes stay small: what matters is the parser
             if (System.Text.RegularExpressions.Regex.IsMatch(s.ToString(), @"\d{4}|pad|dB")) continue;
-            foreach (var f in (Frame[])[video, audio])
+            foreach (var f in digits ? (Frame[])[video] : [video, audio])
                 try
                 {
                     using var g = new FilterGraph();

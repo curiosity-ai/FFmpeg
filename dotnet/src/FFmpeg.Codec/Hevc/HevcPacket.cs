@@ -173,12 +173,52 @@ internal sealed class HevcSei
     public bool AltTransferPresent;
     public int AltTransfer;
     public readonly CommonSei Common = new(true);
+    /// <summary>HEVCSEITDRDI: the first pair of views, if there was a message.</summary>
+    public (int Left, int Right)? RefDisplay;
+    /// <summary>The last complete message as AV3DReferenceDisplaysInfo.</summary>
+    public byte[]? RefDisplaysInfo;
     public bool HashIsMd5;
     /// <summary>MD5 of the three planes.</summary>
     public readonly byte[] Md5 = new byte[48];
 
     /// <summary>ff_hevc_reset_sei keeps the messages that persist.</summary>
-    public void Reset() => Common.Reset();
+    public void Reset()
+    {
+        Common.Reset();
+        TimecodePresent = false;
+    }
+
+    /// <summary>The time code message; values that a message leaves out keep the ones of the last.</summary>
+    public bool TimecodePresent;
+    public int TimecodeCount;
+    public readonly (bool Drop, int Hours, int Minutes, int Seconds, int Frame)[] Timecodes = new (bool, int, int, int, int)[3];
+
+    /// <summary>decode_nal_sei_timecode.</summary>
+    private void DecodeTimecode(H264Bits gb)
+    {
+        TimecodeCount = gb.Get(2);
+        for (int i = 0; i < TimecodeCount; i++)
+        {
+            if (gb.Get1() == 0) continue;
+            ref var tc = ref Timecodes[i];
+            gb.Get(6);
+            bool full = gb.Get1() != 0;
+            gb.Get1();
+            tc.Drop = gb.Get1() != 0;
+            tc.Frame = gb.Get(9);
+            if (full || gb.Get1() != 0)
+            {
+                tc.Seconds = Math.Min(gb.Get(6), 59);
+                if (full || gb.Get1() != 0)
+                {
+                    tc.Minutes = Math.Min(gb.Get(6), 59);
+                    if (full || gb.Get1() != 0) tc.Hours = Math.Min(gb.Get(5), 23);
+                }
+            }
+            gb.Skip(gb.Get(5));
+        }
+        TimecodePresent = true;
+    }
 
     /// <summary>ff_hevc_decode_nal_sei; false on invalid data.</summary>
     public bool Decode(H264Bits gb, HevcParamSets ps, bool prefix)
@@ -216,6 +256,45 @@ internal sealed class HevcSei
         md5.CopyTo(Md5);
     }
 
+    /// <summary>decode_nal_sei_3d_reference_displays_info; a damaged message can change the views before it is rejected.</summary>
+    private bool DecodeReferenceDisplays(H264Bits gb)
+    {
+        int width = gb.Ue(), distance = 0;
+        if ((uint)width > 31) return false;
+        bool hasDistance = gb.Get1() != 0;
+        if (hasDistance && (uint)(distance = gb.Ue()) > 31) return false;
+        int n = gb.Ue();
+        if ((uint)n > 31) return false;
+        RefDisplay ??= default((int, int));
+        const int Offset = 24, Size = 12;
+        var info = new byte[Offset + (n + 1) * Size];
+        (info[0], info[1], info[2], info[3], info[8], info[16]) = ((byte)width, (byte)(hasDistance ? 1 : 0), (byte)distance, (byte)(n + 1), Offset, Size);
+        for (int i = 0; i <= n; i++)
+        {
+            var views = ((int)(ushort)gb.Ue(), (int)(ushort)gb.Ue());
+            if (i == 0) RefDisplay = views;
+            var d = info.AsSpan(Offset + i * Size, Size);
+            BinaryPrimitives.WriteUInt16LittleEndian(d, (ushort)views.Item1);
+            BinaryPrimitives.WriteUInt16LittleEndian(d[2..], (ushort)views.Item2);
+            if (!ReadFloat(ref gb, width, d[4..]) || (hasDistance && !ReadFloat(ref gb, distance, d[6..]))) return false;
+            d[8] = (byte)gb.Get1();
+            if (d[8] != 0) BinaryPrimitives.WriteInt16LittleEndian(d[10..], (short)(gb.Get(10) - 512));
+        }
+        RefDisplaysInfo = info;
+        return true;
+
+        // exponent and the low 8 bits of the mantissa, as the C struct keeps them
+        static bool ReadFloat(ref H264Bits gb, int precision, Span<byte> to)
+        {
+            int exponent = gb.Get(6);
+            if (exponent > 62) return false;
+            int length = Math.Max(0, exponent == 0 ? precision - 30 : exponent + precision - 31);
+            if (length > 32) gb.Skip(length - 32);
+            (to[0], to[1]) = ((byte)exponent, length == 0 ? (byte)0 : (byte)gb.GetLong(Math.Min(length, 32)));
+            return true;
+        }
+    }
+
     private bool DecodePrefix(int type, H264Bits gb, ReadOnlySpan<byte> payload, HevcParamSets ps)
     {
         switch (type)
@@ -245,6 +324,9 @@ internal sealed class HevcSei
                 if (id >= HevcParamSets.MaxSps) return false;
                 ActiveSpsId = (int)id;
                 return true;
+            case 136: DecodeTimecode(gb); return true;
+            case 176:
+                return DecodeReferenceDisplays(gb);
             case 147:
                 if (payload.Length < 1) return false;
                 AltTransferPresent = true;

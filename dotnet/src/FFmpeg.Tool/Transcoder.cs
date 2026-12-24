@@ -30,19 +30,23 @@ public static class Transcoder
         {
             foreach (var g in o.ComplexFilters) graphs.Add(new(g, false));
             foreach (var i in o.Inputs) inputs.Add(new(o, i, inputs.Count));
-            foreach (var g in graphs) BindInputs(g, graphs, inputs);
+            graphs.AddRange(inputs.SelectMany(static i => i.GroupGraphs, static (_, g) => g.Graph));
+            foreach (var g in graphs) if (!g.IsInternal) BindInputs(g, graphs, inputs);
             foreach (var f in o.Outputs)
             {
                 var file = new OutputFile(o, f, outputs.Count);
                 outputs.Add(file);
                 file.FirstStream = outputs.Sum(static f => f.Streams.Count);
                 CreateStreams(file, graphs, inputs);
+                BindInternal(graphs, inputs);
                 AddAttachments(file);
                 file.Open(inputs);
             }
             foreach (var g in graphs)
                 foreach (var x in g.Outputs)
-                    if (x.Target is null) throw FFmpegException.InvalidArgument($"Filter output '{x.Label ?? "unlabeled"}' of the complex filtergraph is not connected to anything");
+                    if (x.Target is null && !g.IsInternal) throw FFmpegException.InvalidArgument($"Filter output '{x.Label ?? "unlabeled"}' of the complex filtergraph is not connected to anything");
+            foreach (var g in graphs) if (g.IsInternal && g.Outputs[0].Target is null) g.Dispose();
+            graphs.RemoveAll(static g => g.IsInternal && g.Outputs[0].Target is null);
             foreach (var i in inputs)
             {
                 i.CorrectStartTime();
@@ -108,8 +112,19 @@ public static class Transcoder
         foreach (var g in graphs)
             if (g != except)
                 foreach (var x in g.Outputs)
-                    if (x.Target is null && (label is null || x.Label == label)) return x;
+                    if (x.Target is null && (label is null ? !g.IsInternal : x.Label == label)) return x;
         return null;
+    }
+
+    /// <summary>fg_finalise_bindings for the graphs of stream groups: only those that something needs. The last ones may use the first ones.</summary>
+    private static void BindInternal(List<FilterRunner> graphs, List<InputFile> inputs)
+    {
+        for (int i = graphs.Count - 1; i >= 0; i--)
+            if (graphs[i] is { IsInternal: true, Bound: false } g && g.Outputs[0].Target is not null)
+            {
+                g.Bound = true;
+                BindInputs(g, graphs, inputs);
+            }
     }
 
     /// <summary>fg_complex_bind_input.</summary>
@@ -131,9 +146,13 @@ public static class Transcoder
                 var (file, spec) = SplitFileIndex(label);
                 if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid file index {file} in filtergraph description, label [{label}].");
                 var d = inputs[file].Demuxer;
-                var s = StreamSpecifier.Parse(spec);
+                var s = StreamSpecifier.Parse(spec, true);
+                string rest = s.Rest;
+                var view = i.Type == MediaType.Video ? ViewSpecifier.Parse(ref rest) : default;
                 ist = inputs[file].Streams.Find(x => x.Par.CodecType == i.Type && s.Matches(d.Streams, x.St, d))
                     ?? throw FFmpegException.InvalidArgument($"Stream specifier '{spec}' in filtergraph description matches no streams.");
+                ist.AddFilter(i, view);
+                continue;
             }
             else
             {
@@ -163,18 +182,19 @@ public static class Transcoder
         foreach (var g in graphs)
             foreach (var x in g.Outputs)
             {
-                if (x.Label is not null || x.Target is not null) continue;
+                if (x.Label is not null || x.Target is not null || g.IsInternal) continue;
                 if (x.Type == MediaType.Video) video = false; else audio = false;
                 _ = new OutputStream(file, x.Type, null, x);
             }
         if (maps is null)
         {
-            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs, file.Info.Name == "mp3") is { } v) _ = new OutputStream(file, MediaType.Video, v, null);
+            if (video && file.DefaultCodec(MediaType.Video) != CodecId.None && BestVideo(inputs, file.Info.Name == "mp3") is var (v, g) && (v is not null || g is not null))
+                _ = new OutputStream(file, MediaType.Video, v, g);
             if (audio && file.DefaultCodec(MediaType.Audio) != CodecId.None && BestAudio(inputs) is { } a) _ = new OutputStream(file, MediaType.Audio, a, null);
             if (subtitle && FirstSubtitle(file, inputs) is { } s) _ = new OutputStream(file, MediaType.Subtitle, s, null);
             return;
         }
-        foreach (var (label, ist) in maps)
+        foreach (var (label, ist, view) in maps)
         {
             if (label is not null)
             {
@@ -191,7 +211,7 @@ public static class Transcoder
                 Log.Warn(message);
                 continue;
             }
-            _ = new OutputStream(file, type, ist, null);
+            _ = new OutputStream(file, type, ist, null, view: view);
         }
     }
 
@@ -209,9 +229,9 @@ public static class Transcoder
     }
 
     /// <summary>opt_map: null when no -map option named a stream.</summary>
-    private static List<(string? Label, InputStream? Stream)>? ParseMaps(FileOptions o, List<InputFile> inputs)
+    private static List<(string? Label, InputStream? Stream, ViewSpecifier View)>? ParseMaps(FileOptions o, List<InputFile> inputs)
     {
-        var list = new List<(string? Label, InputStream? Stream)>();
+        var list = new List<(string? Label, InputStream? Stream, ViewSpecifier View)>();
         bool named = false;
         foreach (var m in o.All("map"))
         {
@@ -221,52 +241,88 @@ public static class Transcoder
             if (s.StartsWith('['))
             {
                 int end = s.IndexOf(']');
-                list.Add(end > 1 ? (s[1..end], null) : throw FFmpegException.InvalidArgument($"Invalid output link label: {s}."));
+                list.Add(end > 1 ? (s[1..end], null, default) : throw FFmpegException.InvalidArgument($"Invalid output link label: {s}."));
                 named = true;
                 continue;
             }
             var (file, rest) = SplitFileIndex(s);
             if ((uint)file >= (uint)inputs.Count) throw FFmpegException.InvalidArgument($"Invalid input file index: {file}.");
             var spec = StreamSpecifier.Parse(rest, true);
-            if (spec.Rest is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {spec.Rest}");
+            string tail = spec.Rest;
+            var view = ViewSpecifier.Parse(ref tail);
+            if (tail is not ("" or "?")) throw FFmpegException.InvalidArgument($"Trailing garbage after stream specifier: {tail}");
             var d = inputs[file].Demuxer;
             var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d));
             if (negative)
             {
                 bool any = list.Count > 0;
                 list.RemoveAll(x => x.Stream is not null && matches.Contains(x.Stream));
-                if (!any && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
+                if (!any && tail != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
                 continue;
             }
             int count = list.Count;
-            foreach (var x in matches) if (!x.Disabled) list.Add((null, x));
-            if (list.Count == count && spec.Rest != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches {(matches.Count > 0 ? "disabled" : "no")} streams. To ignore this, add a trailing '?' to the map.");
+            foreach (var x in matches) if (!x.Disabled) list.Add((null, x, view));
+            if (list.Count == count && tail != "?") throw FFmpegException.InvalidArgument($"Stream map '{m.Value}' matches {(matches.Count > 0 ? "disabled" : "no")} streams. To ignore this, add a trailing '?' to the map.");
             named |= list.Count > count;
         }
         return named ? list : null;
     }
 
-    /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file.</summary>
-    private static InputStream? BestVideo(List<InputFile> inputs, bool pictures) => Best(inputs, MediaType.Video, x =>
+    /// <summary>map_auto_video: the largest picture, with a bonus for default streams of the same file. The picture of a stream group competes too.</summary>
+    private static (InputStream? Stream, FilterOutput? Group) BestVideo(List<InputFile> inputs, bool pictures)
     {
-        if (pictures && (x.St.Disposition & Disposition.AttachedPic) == 0) return -1;
-        if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return -1;
-        if (!pictures && (x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
-        return x.St.Par.Width * (long)x.St.Par.Height;
-    });
+        FilterOutput? group = null;
+        var stream = Best(inputs, MediaType.Video, x =>
+        {
+            if (pictures && (x.St.Disposition & Disposition.AttachedPic) == 0) return -1;
+            if ((x.File.Streams.Count > 1 || inputs.Count > 1) && CodecDescriptors.TryGet(x.St.Par.CodecId) is { } d && (d.Props & CodecProps.Enhancement) != 0) return -1;
+            if (!pictures && (x.St.Disposition & Disposition.AttachedPic) != 0) return 1;
+            return x.St.Par.Width * (long)x.St.Par.Height;
+        }, BestGroup, g => group = g);
+        return (stream, stream is null ? group : null);
+    }
+
+    /// <summary>The group of the file with the highest score, and what the score is without the bonus for default groups.</summary>
+    private static (FilterOutput? Output, long Score, long Plain) BestGroup(InputFile f)
+    {
+        (FilterOutput? Output, long Score, long Plain) best = default;
+        foreach (var (g, graph) in f.GroupGraphs)
+        {
+            if (graph.Outputs[0].Target is not null) continue;
+            long score = NewPackets(g);
+            if (g.Grid is { } t) score += t.Width * (long)t.Height;
+            else
+            {
+                score += g.Width * (long)g.Height;
+                for (int i = 0; i < g.StreamIndexes.Count; i++)
+                {
+                    if (g.Children.TryGetValue(i, out var c)) score += NewPackets(c);
+                    score += Bonus(c?.Disposition ?? f.Demuxer.Streams[g.StreamIndexes[i]].Disposition);
+                }
+            }
+            long bonus = Bonus(g.Disposition);
+            if (score + bonus > best.Score) best = (graph.Outputs[0], score + bonus, score);
+        }
+        return best;
+
+        long NewPackets(StreamGroup g) => g.StreamIndexes.Exists(i => i >= 0 && f.Demuxer.Streams[i].NewPackets) ? NewPacketsBonus : 0;
+        static long Bonus(Disposition d) => (d & Disposition.Default) != 0 ? DefaultBonus : 0;
+    }
 
     /// <summary>map_auto_audio: the most channels.</summary>
     private static InputStream? BestAudio(List<InputFile> inputs) => Best(inputs, MediaType.Audio, static x => x.St.Par.ChannelLayout.Channels);
 
-    private static InputStream? Best(List<InputFile> inputs, MediaType type, Func<InputStream, long> score)
+    private const long DefaultBonus = 5_000_000, NewPacketsBonus = 100_000_000;
+
+    private static InputStream? Best(List<InputFile> inputs, MediaType type, Func<InputStream, long> score,
+        Func<InputFile, (FilterOutput? Output, long Score, long Plain)>? bestGroup = null, Action<FilterOutput>? useGroup = null)
     {
-        const long DefaultBonus = 5_000_000, NewPacketsBonus = 100_000_000;
         InputStream? best = null;
         long bestScore = 0;
         foreach (var f in inputs)
         {
             InputStream? fileBest = null;
-            long fileScore = 0, plain = 0;
+            var (group, fileScore, plain) = bestGroup?.Invoke(f) ?? default;
             foreach (var s in f.Streams)
             {
                 if (s.Disabled || s.St.Par.CodecType != type) continue;
@@ -275,7 +331,9 @@ public static class Transcoder
                 long n = own + (!apic && s.St.NewPackets ? NewPacketsBonus : 0), total = n > 0 && !apic && (s.St.Disposition & Disposition.Default) != 0 ? n + DefaultBonus : n;
                 if (total > fileScore) (fileBest, fileScore, plain) = (s, total, n);
             }
-            if (fileBest is not null && plain > bestScore) (best, bestScore) = (fileBest, plain);
+            if (plain <= bestScore || fileBest is null && group is null) continue;
+            (best, bestScore) = (fileBest, plain);
+            if (fileBest is null) useGroup!(group!);
         }
         return best;
     }

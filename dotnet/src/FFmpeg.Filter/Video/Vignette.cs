@@ -98,8 +98,8 @@ public sealed class VignetteFilter : Filter
             }
         }
 
-        static int Distance(int x, double centre, float scale) => FilterUtil.ToInt((x - centre) * scale);
-        static int Mirror(double centre, int x) => FilterUtil.ToInt(2 * centre) - x;
+        static int Distance(int x, double centre, float scale) => CMath.ToInt((x - centre) * scale);
+        static int Mirror(double centre, int x) => CMath.ToInt(2 * centre) - x;
         if (_chroma.Length == 0) return;
         int hs = In.Desc.Log2ChromaW, vs = In.Desc.Log2ChromaH, cw = MathUtil.CeilRShift(w, hs);
         for (int y = 0; y * cw < _chroma.Length; y++)
@@ -170,7 +170,7 @@ public sealed class VignetteFilter : Filter
             }
             _seed = _dither ? state[0] : _seed;
         }
-        for (int i = 0; i < d.Length; i++) d[i] = MathUtil.ClipUInt8(FilterUtil.ToInt(map[i] * (d[i] - bias) + bias + Dither()));
+        for (int i = 0; i < d.Length; i++) d[i] = MathUtil.ClipUInt8(CMath.ToInt(map[i] * (d[i] - bias) + bias + Dither()));
     }
 
     private void Denoise(Frame f, int plane, int offset, int step, int w, int h, float[] map, int bias)
@@ -195,7 +195,7 @@ public sealed class VignetteFilter : Filter
         {
             var d = f.Row(plane, y, w * step)[offset..];
             var c = r.Slice(y * w, w);
-            for (int x = 0; x < w; x++) d[x * step] = MathUtil.ClipUInt8(FilterUtil.ToInt(c[x] + bias + Dither()));
+            for (int x = 0; x < w; x++) d[x * step] = MathUtil.ClipUInt8(CMath.ToInt(c[x] + bias + Dither()));
         }
     }
 }

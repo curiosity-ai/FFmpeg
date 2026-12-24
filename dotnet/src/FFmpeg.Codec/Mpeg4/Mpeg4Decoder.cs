@@ -1,4 +1,4 @@
-// Port of libavcodec/mpeg4videodec.c and mpeg4video.c without the studio profile (LGPL-2.1-or-later).
+// Port of libavcodec/mpeg4videodec.c and mpeg4video.c (LGPL-2.1-or-later).
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.Dsp;
@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.Mpeg4;
 
 /// <summary>MPEG-4 part 2 simple and advanced simple profile decoder.</summary>
-internal sealed class Mpeg4Decoder : MpvDecoder
+internal sealed partial class Mpeg4Decoder : MpvDecoder
 {
     private const int DcMarker = 0x6B001, MotionMarker = 0x1F001, MaxNvopSize = 19;
     private const long PaddingBugCertain = 256 * 256 * 256 * 64;
@@ -38,6 +38,12 @@ internal sealed class Mpeg4Decoder : MpvDecoder
         _h = new Mpeg4Header(Par, CodecTag) { Width = Width, Height = Height };
         _autoIdct = !options.TryGetValue("idct", out string? idct) || idct is "auto" or "0";
         if (idct is "xvid" or "xvidmmx" or "14") InitIdct(true);
+        if (options.FrameThreads && options.Threads > 1)
+        {
+            var o = new CodecOptions();
+            if (options.BitExact) o["bitexact"] = "1";
+            StartJobs(options.Threads, () => new Mpeg4Decoder(new() { CodecId = CodecId.Mpeg4 }, o));
+        }
         if (par.ExtraData.Length == 0) return;
         var padded = new byte[par.ExtraData.Length + FFConst.InputPadding];
         par.ExtraData.CopyTo(padded, 0);
@@ -84,6 +90,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
         DivxPacked = h.DivxPacked;
         (ProgressiveSequence, ProgressiveFrame, QuarterSample) = (h.ProgressiveSequence, h.ProgressiveFrame, h.QuarterSample);
         DataPartitioning = h.DataPartitioning;
+        if (h.Studio) return StudioHeader(ret);
         PermuteMatrices(false);
         if (ret != 0 || h.PictType == PictureType.None) return ret;
         (PictType, PictureNumber, QScale, NoRounding, TopFieldFirst) = (h.PictType, h.PictureNumber, h.QScale, h.NoRounding, h.TopFieldFirst);
@@ -106,6 +113,12 @@ internal sealed class Mpeg4Decoder : MpvDecoder
     private void SetEdges()
     {
         if ((WorkaroundBugs & BugEdge) != 0) (HEdgePos, VEdgePos) = (Width, Height);
+    }
+
+    protected override void CopyFrameState(MpvDecoder s)
+    {
+        base.CopyFrameState(s);
+        _h.CopySprite(((Mpeg4Decoder)s)._h);
     }
 
     private void PermuteMatrices(bool force)
@@ -149,7 +162,7 @@ internal sealed class Mpeg4Decoder : MpvDecoder
             if (divx >= 0) bugs |= BugHpelChroma;
             WorkaroundBugs |= bugs;
         }
-        if (h.XvidBuild >= 0 && _autoIdct && !XvidTransform)
+        if (h.XvidBuild >= 0 && !h.Studio && _autoIdct && !XvidTransform)
         {
             InitIdct(true);
             PermuteMatrices(true);
@@ -214,7 +227,11 @@ internal sealed class Mpeg4Decoder : MpvDecoder
             if (h.Shape != Mpeg4Header.BinOnlyShape)
             {
                 gb.Skip(3);
-                if (_gmc && !h.SpriteTrajectoryPoints(ref gb)) return -1;
+                if (_gmc)
+                {
+                    StopRecording(); // changes what the whole frame uses
+                    if (!h.SpriteTrajectoryPoints(ref gb)) return -1;
+                }
                 if (PictType != PictureType.I) gb.Skip(3);
                 if (PictType == PictureType.B) gb.Skip(3);
             }

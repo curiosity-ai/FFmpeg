@@ -43,6 +43,8 @@ internal abstract partial class MpvDecoder : Decoder
         public sbyte[] RefIndex1 = [];
         public int[] MbType = [];
         public byte[] QScale = [], MbSkip = [];
+        /// <summary>Only with frame threads.</summary>
+        public SharedProgress? Progress;
 
         public PictureType Type => F.PictureType;
         public (byte[] Buf, int Offset) Plane(int p) => p == 0 ? (B0, O0) : p == 1 ? (B1, O1) : (B2, O2);
@@ -166,6 +168,10 @@ internal abstract partial class MpvDecoder : Decoder
     protected virtual void FrameEnd(ReadOnlySpan<byte> data, int size, int bitPosition) { }
     protected virtual int DecodeExtHeader(ref BitReader gb, int size) => 0;
     protected virtual void StartSliceRow() { }
+    /// <summary>The simple studio profile of MPEG-4, which shares only the handling of whole pictures.</summary>
+    protected virtual bool Studio => false;
+    protected virtual PixelFormat PictureFormat => PixelFormat.Yuv420p;
+    protected virtual int DecodeStudio(ref BitReader gb) => 0;
     protected virtual void ReinitTables() { }
     protected bool IsMpeg4 => Par.CodecId == CodecId.Mpeg4;
     /// <summary>MSMPEG4 version 1 to 5 (WMV2), or 0.</summary>
@@ -179,6 +185,7 @@ internal abstract partial class MpvDecoder : Decoder
         p = null;
         if (x is null || --x.Refs > 0) return;
         x.F.Unref();
+        ReleaseProgress(ref x.Progress);
         x.B0 = x.B1 = x.B2 = [];
         _pool.Push(x);
     }
@@ -194,7 +201,7 @@ internal abstract partial class MpvDecoder : Decoder
     {
         var p = _pool.TryPop(out var q) ? q : new Picture();
         var f = p.F;
-        f.AllocVideo(PixelFormat.Yuv420p, MbWidth * 16, MbHeight * 16);
+        f.AllocVideo(PictureFormat, MbWidth * 16, MbHeight * 16, pool: Pictures);
         (f.Width, f.Height) = (Width, Height);
         var pl = f.Planes;
         (p.B0, p.B1, p.B2) = (pl[0].Buffer!.Array, pl[1].Buffer!.Array, pl[2].Buffer!.Array);
@@ -220,6 +227,7 @@ internal abstract partial class MpvDecoder : Decoder
         }
         p.Refs = 1;
         p.Reference = reference;
+        if (_works is not null) p.Progress = NewProgress();
         return p;
     }
 
@@ -229,6 +237,7 @@ internal abstract partial class MpvDecoder : Decoder
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (FramePts, FrameDuration, CurrentPacket.Position, CurrentPacket.Size);
         f.Flags |= PacketDiscardFlag;
+        CopySideData(f, CurrentPacket);
     }
 
     private Picture AllocDummy()
@@ -238,6 +247,7 @@ internal abstract partial class MpvDecoder : Decoder
         p.F.Data(0).Fill(Par.CodecId is CodecId.Flv1 or CodecId.H263 ? (byte)16 : (byte)0x80);
         p.F.Data(1).Fill(0x80);
         p.F.Data(2).Fill(0x80);
+        p.Progress?.Rows.Complete();
         return p;
     }
 
@@ -455,7 +465,16 @@ internal abstract partial class MpvDecoder : Decoder
         CurrentPacket = packet;
         (FramePts, FrameDuration) = (packet.Pts, packet.Duration);
         if (packet.Size == 0) return;
-        DecodeFrame(packet);
+        try { DecodeFrame(packet); }
+        finally
+        {
+            if (_works is not null)
+            {
+                StopRecording();
+                if (_undone is { } p) p.Progress!.Rows.Complete();
+                _undone = null;
+            }
+        }
         FrameNum++;
     }
 
@@ -469,7 +488,7 @@ internal abstract partial class MpvDecoder : Decoder
         if (ret < 0) throw FFmpegException.InvalidData("header damaged");
         if (!ContextInitialized)
         {
-            Par.PixelFormat = PixelFormat.Yuv420p;
+            Par.PixelFormat = PictureFormat;
             InitContext();
             (_codedWidth, _codedHeight) = (0, 0); // the C code initialises twice in this case
         }
@@ -480,13 +499,24 @@ internal abstract partial class MpvDecoder : Decoder
         {
             (_codedWidth, _codedHeight) = (Par.Width, Par.Height) = (Width, Height);
             if (Par.SampleAspectRatio.Num < 0 || Par.SampleAspectRatio.Den <= 0) Par.SampleAspectRatio = new(0, 1);
+            Par.PixelFormat = PictureFormat;
             InitContext();
         }
         if (LastPic is null && (PictType == PictureType.B || Droppable)) return;
 
         FrameStart();
-        ConcealmentFrameStart();
         int sliceRet = 0;
+        if (Studio)
+        {
+            sliceRet = DecodeStudio(ref gb);
+            goto end;
+        }
+        if (_works is not null)
+        {
+            StartRecording();
+            _undone = CurPic;
+        }
+        ConcealmentFrameStart();
         if (MsVersion == 5)
         {
             ret = DecodeSecondHeader(ref gb);
@@ -514,7 +544,17 @@ internal abstract partial class MpvDecoder : Decoder
             }
             if (MsVersion is > 0 and < 4 && PictType == PictureType.I && DecodeExtHeader(ref gb, packet.Size) < 0) ErrorStatus[MbNum - 1] = MbError;
         }
+        if (_recording is not null)
+        {
+            if (NeedsConcealment) StopRecording();
+            else
+            {
+                SubmitRecording();
+                _undone = null;
+            }
+        }
         ConcealmentFrameEnd();
+    end:
         FrameEnd(packet.PaddedData, packet.Size, gb.Position);
 
         // decode_simple_internal keeps a picture that was returned together with an error, without a best effort timestamp

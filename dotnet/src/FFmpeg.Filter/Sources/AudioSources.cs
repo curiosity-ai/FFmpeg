@@ -116,7 +116,7 @@ public sealed class SineSource : SourceFilter
     {
         double tb = Out.TimeBase.ToDouble();
         (_v[0], _v[1], _v[2], _v[3]) = (Out.FrameCount, _pts, _pts * tb, tb);
-        int n = FilterUtil.ToInt(Math.Round(_samples.Eval(_v), MidpointRounding.ToEven));
+        int n = CMath.ToInt(Math.Round(_samples.Eval(_v), MidpointRounding.ToEven));
         if (n <= 0) n = 1024;
         if (_duration != 0)
         {

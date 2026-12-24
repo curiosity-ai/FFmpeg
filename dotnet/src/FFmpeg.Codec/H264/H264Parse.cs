@@ -99,8 +99,9 @@ public sealed class H264Packet : IDisposable
     {
         if (buf.Length > 200 << 20) return false;
         int nextAvc = isAvc ? 0 : buf.Length;
-        // every NAL is followed by 256 bytes of padding; a NAL takes at least 4 input bytes
-        int used = 0, pos = 0, escapedSize = 0, escapedTail = 0;
+        // The units follow each other as in rbsp_buffer of C, at the distance of their escaped sizes, with zeros where escapes were: damaged
+        // slices are read past their end, so the bytes that follow matter, as does the parity of the address (see CabacOverread).
+        int used = 0, pos = 0;
         Reserve(buf.Length + 1024);
         Count = 0;
         while (buf.Length - pos >= 4)
@@ -133,40 +134,18 @@ public sealed class H264Packet : IDisposable
                 extract = nextAvc - pos;
             }
 
-            if (used + extract + 258 > Rbsp.Length)
-            {
-                var bigger = ArrayPool<byte>.Shared.Rent(Math.Max(Rbsp.Length * 2, used + extract + 258));
-                Rbsp.AsSpan(0, used).CopyTo(bigger);
-                ArrayPool<byte>.Shared.Return(Rbsp);
-                Rbsp = bigger;
-            }
-            var src = buf.Slice(pos, extract);
-            // C reads NALs without escapes in place. Damaged slices are read past their end, so the bytes that follow matter,
-            // as does the parity of the address (see CabacOverread).
-            int consumed = ExtractRbsp(src, Rbsp.AsSpan(used + 1), out int size);
-            bool escaped = consumed != size;
-            if (((used ^ (escaped ? escapedSize : pos)) & 1) != 0) used++;
-            else Rbsp.AsSpan(used + 1, size).CopyTo(Rbsp.AsSpan(used));
-            var pad = Rbsp.AsSpan(used + size, 256);
-            pad.Clear();
-            if (escaped)
-            {
-                // unescaped NALs follow each other in the C buffer, at the distance of their escaped sizes
-                if (escapedTail > 0) Rbsp.AsSpan(used, Math.Min(size, 200)).CopyTo(Rbsp.AsSpan(escapedTail));
-                escapedTail = consumed - size <= 50 ? used + consumed : 0;
-                escapedSize += consumed;
-            }
-            else buf.Slice(pos + consumed, Math.Min(200, buf.Length - pos - consumed)).CopyTo(pad);
-            var nal = new H264Nal { Offset = used, Size = size, RawOffset = pos, RawSize = consumed };
+            int start = used, consumed = ExtractRbsp(buf.Slice(pos, extract), Rbsp.AsSpan(used), out int size);
+            used += consumed;
+            Rbsp.AsSpan(start + size, consumed - size + 256).Clear();
+            var nal = new H264Nal { Offset = start, Size = size, RawOffset = pos, RawSize = consumed };
             pos += consumed;
             bool skipZeros = !(buf.Length - pos >= 4 && BinaryPrimitives.ReadUInt32BigEndian(buf[pos..]) == 0x1E0);
-            nal.SizeBits = BitLength(Rbsp.AsSpan(used, size), skipZeros);
+            nal.SizeBits = BitLength(Rbsp.AsSpan(start, size), skipZeros);
             if (size <= 0 || nal.SizeBits <= 0) continue;
-            byte hdr = Rbsp[used];
+            byte hdr = Rbsp[start];
             if ((hdr & 0x80) != 0) continue;
             nal.RefIdc = hdr >> 5 & 3;
             nal.Type = hdr & 31;
-            used += size + 256;
             if (Count == Nals.Length) Array.Resize(ref Nals, Count * 2);
             Nals[Count++] = nal;
         }
@@ -193,6 +172,16 @@ public struct DisplayOrientation
         if (_present) (_hflip, _vflip, _rotation) = (gb.Get1() != 0, gb.Get1() != 0, gb.Get(16));
     }
 
+    /// <summary>decode_display_orientation of vvc/sei.c.</summary>
+    internal void DecodeVvc(ref H264Bits gb)
+    {
+        _present = gb.Get1() == 0;
+        if (!_present) return;
+        gb.Get1();
+        int type = gb.Get(3);
+        (_hflip, _vflip, _rotation) = (type is 1 or 3 or 4 or 6, false, (type >> 1) switch { 0 => 0, 1 => 0x8000, 2 => 0x4000, _ => 0xC000 });
+    }
+
     /// <summary>The part of ff_h2645_sei_to_frame for this message.</summary>
     public readonly void Attach(Frame f)
     {
@@ -211,6 +200,9 @@ public sealed class H264Sei
     private int _timingSize;
     public bool TimingPresent;
     public int PicStruct, CtType;
+    /// <summary>The clock time stamps of the message; the drop flag of an entry is never cleared, as in C.</summary>
+    public int TimecodeCount;
+    public readonly (bool Drop, int Hours, int Minutes, int Seconds, int Frame)[] Timecodes = new (bool, int, int, int, int)[3];
     // common
     public int X264Build = -1;
     public bool AltTransferPresent;
@@ -241,21 +233,27 @@ public sealed class H264Sei
         PicStruct = gb.Get(4);
         CtType = 0;
         if (PicStruct > 8) return false;
+        TimecodeCount = 0;
         for (int i = 0; i < NumClockTs[PicStruct]; i++)
         {
             if (gb.Get1() == 0) continue;
+            ref var tc = ref Timecodes[TimecodeCount++];
             CtType |= 1 << gb.Get(2);
-            gb.Skip(1 + 5);
+            gb.Skip(1);
+            int counting = gb.Get(5);
             bool full = gb.Get1() != 0;
-            gb.Skip(2 + 8);
-            if (full) gb.Skip(17);
+            gb.Skip(1);
+            if (gb.Get1() != 0 && counting is > 1 and < 7) tc.Drop = true;
+            tc.Frame = gb.Get(8);
+            (tc.Hours, tc.Minutes, tc.Seconds) = (0, 0, 0);
+            if (full) (tc.Seconds, tc.Minutes, tc.Hours) = (gb.Get(6), gb.Get(6), gb.Get(5));
             else if (gb.Get1() != 0)
             {
-                gb.Skip(6);
+                tc.Seconds = gb.Get(6);
                 if (gb.Get1() != 0)
                 {
-                    gb.Skip(6);
-                    if (gb.Get1() != 0) gb.Skip(5);
+                    tc.Minutes = gb.Get(6);
+                    if (gb.Get1() != 0) tc.Hours = gb.Get(5);
                 }
             }
             gb.Skip(sps.TimeOffsetLength);

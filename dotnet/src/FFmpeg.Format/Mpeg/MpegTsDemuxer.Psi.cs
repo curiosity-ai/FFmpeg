@@ -632,6 +632,7 @@ internal sealed partial class MpegTsDemuxer
                 if (par.CodecId == CodecId.None) FindType(st, par.CodecTag, s_metadata);
                 break;
             }
+            case 0x3f: return ParseMpegExtension(st, d, prg);
             case 0x7f: return ParseDvbExtension(st, d, prg);
             case 0x6a or 0x7a: // (E-)AC-3
                 if (len >= 2 && (d[0] & 0x80) != 0 && (d[1] >> 3 & 7) == 2) st.Disposition |= Disposition.Descriptions;
@@ -737,9 +738,18 @@ internal sealed partial class MpegTsDemuxer
                 if (d.Length >= 5 && Language(d.Slice(2, 3)) is { } text) st.Metadata["language"] = text;
             }
         }
-        else if (d[0] == 0x17 && prg is not null) // LCEVC video: the enhancement stream of a group
+        else if (d[0] == 0x15) (par.CodecId, par.CodecType) = (CodecId.Ac4, MediaType.Audio);
+        return true;
+    }
+
+    /// <summary>parse_mpeg2_extension_descriptor.</summary>
+    private static bool ParseMpegExtension(MediaStream st, ReadOnlySpan<byte> d, TsProgram? prg)
+    {
+        if (d.IsEmpty) return true;
+        if (d[0] == 0x14) return ParseJpegXs(st.Par, d[1..]);
+        if (d[0] == 0x17 && prg is not null) // LCEVC video: the enhancement stream of a group
         {
-            if (par.CodecId != CodecId.Lcevc || prg.Group(StreamGroupType.Lcevc, d.Length > 1 ? d[1] : -1) is not { } g) return false;
+            if (st.Par.CodecId != CodecId.Lcevc || prg.Group(StreamGroupType.Lcevc, d.Length > 1 ? d[1] : -1) is not { } g) return false;
             int i = g.Streams.FindIndex(static s => s.Par.CodecId == CodecId.Lcevc);
             if (i >= 0) g.Streams[i] = st;
             else if (g.Streams.Count == MaxStreams) return false;
@@ -747,7 +757,7 @@ internal sealed partial class MpegTsDemuxer
         }
         else if (d[0] == 0x18 && prg is not null) // LCEVC linkage: the groups for which this is a base stream
         {
-            if (par.CodecId == CodecId.Lcevc) return false;
+            if (st.Par.CodecId == CodecId.Lcevc) return false;
             for (int i = 0, n = d.Length > 1 ? d[1] : 0; i < n; i++)
             {
                 if (prg.Group(StreamGroupType.Lcevc, i + 2 < d.Length ? d[i + 2] : -1) is not { } g) return false;
@@ -756,7 +766,29 @@ internal sealed partial class MpegTsDemuxer
                 g.Streams.Add(st);
             }
         }
-        else if (d[0] == 0x15) (par.CodecId, par.CodecType) = (CodecId.Ac4, MediaType.Audio);
+        return true;
+    }
+
+    /// <summary>JPEG XS video descriptor.</summary>
+    private static bool ParseJpegXs(CodecParameters par, ReadOnlySpan<byte> d)
+    {
+        if (d.Length < 29 || d[0] != 0) return false;
+        uint rate = BinaryPrimitives.ReadUInt32BigEndian(d[9..]);
+        int mode = (int)(rate >> 30);
+        if (mode == 3) return false;
+        par.FieldOrder = mode == 0 ? FieldOrder.Progressive : mode == 1 ? FieldOrder.TT : FieldOrder.BB;
+        par.Width = BinaryPrimitives.ReadUInt16BigEndian(d[1..]);
+        par.Height = BinaryPrimitives.ReadUInt16BigEndian(d[3..]) * (mode == 0 ? 1 : 2);
+        if (rate != 0)
+        {
+            int num = (int)(rate & 0xffff), den = (int)(rate >> 24 & 63);
+            if (den is not (1 or 2)) return false;
+            par.FrameRate = den == 2 ? new(num * 1000, 1001) : new(num, 1);
+        }
+        int format = d[14] & 15; // the low byte of schar
+        if (format < 2) par.PixelFormat = format == 0 ? PixelFormat.Yuv422p10le : PixelFormat.Yuv444p10le;
+        (par.ColorPrimaries, par.ColorTransfer, par.ColorSpace) = (d[24], d[25], d[26]);
+        par.ColorRange = (d[27] & 0x80) != 0 ? ColorRange.Jpeg : ColorRange.Mpeg;
         return true;
     }
 

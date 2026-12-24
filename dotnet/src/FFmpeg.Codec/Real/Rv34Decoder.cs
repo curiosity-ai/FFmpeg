@@ -131,7 +131,8 @@ internal static partial class Rv34
     }
 
     public static int ParseHeader(RV34DecContext r, SliceInfo si) => RvdParseSliceHeader(r, r.Gb, si);
-    public static bool DecodeSlice(RV34DecContext r, int end, HPtr<byte> buf, int size) => Rv34DecodeSlice(r, end, buf, size) > 0;
+    /// <summary>True after the last macroblock and, as in C, for damaged slices: both end the frame.</summary>
+    public static bool DecodeSlice(RV34DecContext r, int end, HPtr<byte> buf, int size) => Rv34DecodeSlice(r, end, buf, size) != 0;
     public static void LoopFilter(RV34DecContext r, int row) => RvdLoopFilter(r, row);
 }
 
@@ -142,7 +143,8 @@ internal sealed class Rv34Decoder : Decoder
     private readonly AvCtx _avctx = new();
     private readonly SliceInfo _si = new();
     private int _lastPts, _nextPts;
-    private long _pts, _duration;
+    private long _pts, _duration, _position;
+    private int _size;
     private PtsCorrection _ptsCorrection = new();
 
     public Rv34Decoder(CodecParameters par, CodecOptions options, bool rv30) : base(par, options)
@@ -151,7 +153,8 @@ internal sealed class Rv34Decoder : Decoder
         a.CodecId = (int)par.CodecId;
         if (SetDimensions(a, par.Width, par.Height) < 0) throw FFmpegException.InvalidData($"invalid picture size {par.Width}x{par.Height}");
         a.SampleAspectRatio = par.SampleAspectRatio;
-        var s = new MpvCtx(a, SetProps) { CodecId = a.CodecId };
+        var s = new MpvCtx(a, SetProps) { Pictures = Pictures, CodecId = a.CodecId };
+        s.Er.Options = options;
         var r = _r = new() { S = s, Rv30 = rv30 ? 1 : 0, OrigWidth = a.CodedWidth, OrigHeight = a.CodedHeight };
         if (rv30)
         {
@@ -179,7 +182,7 @@ internal sealed class Rv34Decoder : Decoder
     {
         f.SampleAspectRatio = _avctx.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (f.Pts, f.Duration) = (_pts, _duration);
+        (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
     }
 
     private void Emit(Frame src, long dts)
@@ -221,7 +224,7 @@ internal sealed class Rv34Decoder : Decoder
     {
         var (r, a, si) = (_r, _avctx, _si);
         var s = r.S;
-        (_pts, _duration) = (packet.Pts, packet.Duration);
+        (_pts, _duration, _position, _size) = (packet.Pts, packet.Duration, packet.Position, packet.Size);
         HPtr<byte> buf = packet.Pointer;
         int size = packet.Size;
         if (size == 0) return;
@@ -236,6 +239,7 @@ internal sealed class Rv34Decoder : Decoder
         InitGetBits8(r.Gb, buf + offset, size - offset);
         if (Rv34.ParseHeader(r, si) < 0 || si.Start != 0) throw FFmpegException.InvalidData("First slice header is incorrect");
         bool faultyB = s.LastPic.PtrOrNull is null && si.Type == AV_PICTURE_TYPE_B;
+        if (r.MbNumLeft > 0) s.Er.FrameEnd(); // the last frame was not complete
         if (s.Width != si.Width || s.Height != si.Height)
         {
             // attempt to keep the aspect during typical resolution switches
@@ -291,6 +295,7 @@ internal sealed class Rv34Decoder : Decoder
         }
         if (!last) return;
         Rv34.LoopFilter(r, s.MbHeight - 1);
+        s.Er.FrameEnd();
         r.MbNumLeft = 0;
         if (s.PictType == AV_PICTURE_TYPE_B) Emit(s.CurPic.Ptr.F.Frame, packet.Dts);
         else if (s.LastPic.PtrOrNull is { } l) Emit(l.F.Frame, packet.Dts);

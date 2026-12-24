@@ -2,7 +2,9 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Hdr;
 using FFmpeg.Format;
+using FFmpeg.Format.Iamf;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;
@@ -20,11 +22,13 @@ internal sealed partial class Probe
         public readonly SideData[] StreamSideData = [.. s_frameTypes.Reverse().SelectMany(t => st.Par.SideData.Where(s => s.Type == t.Packet).Select(s => new SideData(t.Frame, s.Data)))];
     }
 
-    private static readonly (int Packet, int Frame)[] s_frameTypes =
+    /// <summary>ff_sd_global_map.</summary>
+    internal static readonly (int Packet, int Frame)[] s_frameTypes =
     [
         (PacketSideDataType.Replaygain, 5), (PacketSideDataType.Displaymatrix, DisplayMatrix.FrameSideDataType), (PacketSideDataType.Spherical, 13), (PacketSideDataType.Stereo3d, 2),
         (PacketSideDataType.AudioServiceType, 10), (PacketSideDataType.MasteringDisplayMetadata, FrameMastering), (PacketSideDataType.ContentLightLevel, FrameContentLight),
-        (PacketSideDataType.IccProfile, FrameIcc), (PacketSideDataType.AmbientViewingEnvironment, 26),
+        (PacketSideDataType.IccProfile, FrameIcc), (PacketSideDataType.AmbientViewingEnvironment, 26), (PacketSideDataType.ReferenceDisplays3d, 30), (PacketSideDataType.Exif, 31),
+        (PacketSideDataType.GainMapParams, GainMapParams.FrameSideDataType),
     ];
 
     /// <summary>The sections of one kind of stream listing.</summary>
@@ -78,7 +82,7 @@ internal sealed partial class Probe
             if (Show(SectionId.StreamGroups))
             {
                 _t.Begin(SectionId.StreamGroups);
-                for (int i = 0; i < d.StreamGroups.Count; i++) ShowGroup(d.StreamGroups[i], i);
+                for (int i = 0; i < d.StreamGroups.Count; i++) ShowGroup(d.StreamGroups[i], i, false);
                 _t.End();
             }
             if (Show(SectionId.Streams))
@@ -174,7 +178,7 @@ internal sealed partial class Probe
             if (!_d.SeekFile(-1, -long.MaxValue, target, long.MaxValue, SeekFlags.None)) throw FFmpegException.InvalidArgument($"Could not seek to position {interval.Start}");
         }
         using var pkt = new Packet();
-        for (; _d.ReadFrame(pkt); pkt.Unref())
+        for (; ReadPacket(pkt); pkt.Unref())
         {
             if (pkt.StreamIndex >= _streams.Count || !_streams[pkt.StreamIndex].Selected) continue;
             var s = _streams[pkt.StreamIndex];
@@ -207,6 +211,17 @@ internal sealed partial class Probe
         }
     }
 
+    /// <summary>av_read_frame; an error ends the input, and the frames decoded so far are still shown.</summary>
+    private bool ReadPacket(Packet pkt)
+    {
+        try { return _d.ReadFrame(pkt); }
+        catch (FFmpegException e)
+        {
+            Log.Error(e.Message);
+            return false;
+        }
+    }
+
     /// <summary>process_frame until the packet is used up; null drains the decoder.</summary>
     private void Decode(Track s, Packet? pkt)
     {
@@ -228,8 +243,10 @@ internal sealed partial class Probe
         while (Receive(s, decoder))
         {
             s.Frames++;
+            // the data of a view precedes that of the stream
+            int at = _frame.SideData is [{ Type: FrameViewId }, ..] views ? views is [_, { Type: FrameStereo3d }, ..] ? 2 : 1 : 0;
             foreach (var sd in s.StreamSideData)
-                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(0, sd);
+                if (_frame.SideData is null || !_frame.SideData.Exists(d => d.Type == sd.Type)) (_frame.SideData ??= []).Insert(at, sd);
             if (ShowFrames) ShowFrame(s, _frame);
             if (_frame.SideData is { } list)
             {
@@ -270,7 +287,7 @@ internal sealed partial class Probe
         _t.End();
     }
 
-    private const int FrameA53Cc = 1, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameExif = 31;
+    private const int FrameA53Cc = 1, FrameStereo3d = 2, FrameDownmix = 4, FrameAfd = 7, FrameGopTimecode = 12, FrameMastering = 11, FrameContentLight = 14, FrameIcc = 15, FrameFilmGrain = 21, FrameViewId = 29, FrameExif = 31;
 
     private static string? TypeName(MediaType t) => t switch
     {
@@ -303,6 +320,7 @@ internal sealed partial class Probe
 
     private void ShowFrame(Track s, Frame f)
     {
+        _rate = s.St.AvgFrameRate;
         var (st, tb) = (s.St, s.St.TimeBase);
         _t.Begin(SectionId.Frame);
         _t.Name("media_type", TypeName(st.Par.CodecType));
@@ -429,6 +447,7 @@ internal sealed partial class Probe
         _t.Str("side_data_type", name);
         switch (sd.Type)
         {
+            case 33 or 34 or 35 when IamfParam.FromSideData(d) is { } p: ShowParam(null, p, SectionId.FrameSideData); break;
             case FrameDownmix when DownmixInfo.From([sd]) is { } m:
                 _t.Str("preferred_downmix_type", m.Preferred switch { DownmixType.LoRo => "loro", DownmixType.LtRt => "ltrt", DownmixType.ProLogic2 => "dplII", _ => "unknown" });
                 _t.Decibel("center_mix_level_db", m.Center);
@@ -445,7 +464,11 @@ internal sealed partial class Probe
                 break;
             case FrameMastering when d.Length >= 88: ShowMastering(d); break;
             case FrameContentLight when d.Length >= 8: ShowContentLight(d); break;
+            case FrameViewId when d.Length >= 4: _t.Int("view_id", BinaryPrimitives.ReadInt32LittleEndian(d)); break;
             case 26 when d.Length >= 24: ShowAmbient(d); break;
+            case FrameFilmGrain when d.Length >= 10848: ShowFilmGrain(d); break;
+            default: ShowDynamicMetadata(sd); break;
+            case GainMapParams.FrameSideDataType when GainMapParams.FromSideData(d) is { } gain: ShowGainMap(gain, SectionId.FrameSideData, true); break;
             case FrameIcc or FrameExif:
                 if (sd.Name is not null) _t.Str("name", sd.Name);
                 _t.Int("size", d.Length); break;
@@ -453,7 +476,51 @@ internal sealed partial class Probe
         _t.End();
     }
 
-    private void ShowSideData(List<SideData> list, SectionId listId, SectionId id, CodecParameters par)
+    /// <summary>print_film_grain_params for H.274; the other type needs an AV1 decoder.</summary>
+    private void ShowFilmGrain(ReadOnlySpan<byte> d)
+    {
+        _t.Str("type", I32(d, 0) switch { 0 => "none", 1 => "av1", _ => "h274" });
+        _t.Str("seed", BinaryPrimitives.ReadUInt64LittleEndian(d[8..]).ToString(CultureInfo.InvariantCulture));
+        _t.Int("width", I32(d, 16));
+        _t.Int("height", I32(d, 20));
+        _t.Int("subsampling_x", I32(d, 24));
+        _t.Int("subsampling_y", I32(d, 28));
+        _t.Str("color_range", ProbeTables.ColorRange(I32(d, 32)) ?? "unknown");
+        _t.Str("color_primaries", ProbeTables.ColorPrimaries(I32(d, 36)) ?? "unknown");
+        _t.Str("color_trc", ProbeTables.ColorTransfer(I32(d, 40)) ?? "unknown");
+        _t.Str("color_space", ProbeTables.ColorSpace(I32(d, 44)) ?? "unknown");
+        if (I32(d, 0) == 1) return;
+        _t.Int("model_id", I32(d, 56));
+        _t.Int("blending_mode_id", I32(d, 60));
+        _t.Int("log2_scale_factor", I32(d, 64));
+        _t.Begin(SectionId.FrameSideDataComponentList);
+        ReadOnlySpan<string> names = ["Y", "Cb", "Cr"];
+        for (int c = 0; c < 3; c++)
+        {
+            if (I32(d, 68 + 4 * c) == 0) continue;
+            _t.Begin(SectionId.FrameSideDataComponent, names[c]);
+            _t.Int(c > 0 ? "bit_depth_chroma" : "bit_depth_luma", I32(d, c > 0 ? 52 : 48));
+            _t.Begin(SectionId.FrameSideDataPieceList);
+            int intervals = Math.Min((int)BinaryPrimitives.ReadUInt16LittleEndian(d[(80 + 2 * c)..]), 256), values = Math.Min((int)d[86 + c], 6);
+            for (int i = 0; i < intervals; i++)
+            {
+                _t.Begin(SectionId.FrameSideDataPiece, "Intensity interval");
+                _t.Int("intensity_interval_lower_bound", d[89 + 256 * c + i]);
+                _t.Int("intensity_interval_upper_bound", d[857 + 256 * c + i]);
+                var list = new string[values];
+                for (int j = 0; j < values; j++) list[j] = BinaryPrimitives.ReadInt16LittleEndian(d[(1626 + 2 * (6 * (256 * c + i) + j))..]).ToString(CultureInfo.InvariantCulture);
+                _t.Str("comp_model_value", string.Join(' ', list));
+                _t.End();
+            }
+            _t.End();
+            _t.End();
+        }
+        _t.End();
+    }
+
+    private void ShowSideData(List<SideData> list, SectionId listId, SectionId id, CodecParameters par) => ShowSideData(list, listId, id, par.Width, par.Height);
+
+    private void ShowSideData(List<SideData> list, SectionId listId, SectionId id, int width, int height)
     {
         if (list.Count == 0) return;
         _t.Begin(listId);
@@ -462,14 +529,15 @@ internal sealed partial class Probe
             string name = ProbeTables.PacketSideData(sd.Type) ?? "unknown";
             _t.Begin(id, name);
             _t.Str("side_data_type", name);
-            ShowPacketSideData(sd.Type, sd.Data, par);
+            ShowPacketSideData(sd.Type, sd.Data, width, height);
+            if (sd.Type == PacketSideDataType.GainMapParams && GainMapParams.FromSideData(sd.Data) is { } gain) ShowGainMap(gain, id, false);
             _t.End();
         }
         _t.End();
     }
 
     /// <summary>print_pkt_side_data; the data has the layout of the C structures.</summary>
-    private void ShowPacketSideData(int type, ReadOnlySpan<byte> d, CodecParameters par)
+    private void ShowPacketSideData(int type, ReadOnlySpan<byte> d, int width, int height)
     {
         switch (type)
         {
@@ -490,12 +558,12 @@ internal sealed partial class Probe
                 else if (projection == 2)
                 {
                     ulong l = (uint)I32(d, 16), t = (uint)I32(d, 20), r = (uint)I32(d, 24), b = (uint)I32(d, 28), max = uint.MaxValue;
-                    ulong w = (ulong)par.Width * max / Math.Max(1, max - r - l), h = (ulong)par.Height * max / Math.Max(1, max - b - t);
+                    ulong w = (ulong)width * max / Math.Max(1, max - r - l), h = (ulong)height * max / Math.Max(1, max - b - t);
                     ulong left = (w * l + max - 1) / max, top = (h * t + max - 1) / max;
                     _t.Int("bound_left", (long)left);
                     _t.Int("bound_top", (long)top);
-                    _t.Int("bound_right", (long)(w - (ulong)par.Width - left));
-                    _t.Int("bound_bottom", (long)(h - (ulong)par.Height - top));
+                    _t.Int("bound_right", (long)(w - (ulong)width - left));
+                    _t.Int("bound_bottom", (long)(h - (ulong)height - top));
                 }
                 _t.Int("yaw", I32(d, 4) / 65536);
                 _t.Int("pitch", I32(d, 8) / 65536);
@@ -509,6 +577,7 @@ internal sealed partial class Probe
                 break;
             case PacketSideDataType.MasteringDisplayMetadata when d.Length >= 88: ShowMastering(d); break;
             case PacketSideDataType.ContentLightLevel when d.Length >= 8: ShowContentLight(d); break;
+            case PacketSideDataType.DynamicHdr10Plus when d.Length >= HdrPlus.Size: ShowHdrPlus(d); break;
             case PacketSideDataType.AmbientViewingEnvironment when d.Length >= 24:
                 ShowAmbient(d);
                 break;
@@ -575,13 +644,13 @@ internal sealed partial class Probe
         _t.Name("codec_type", TypeName(p.CodecType));
         _t.Str("codec_tag_string", TagName(p.CodecTag));
         _t.Str("codec_tag", $"0x{p.CodecTag:x4}");
-        if (MimeCodec(p, st.AvgFrameRate) is { } mime) _t.Str("mime_codec_string", mime);
+        if (FFmpeg.Format.Mux.CodecString.Make(p, st.AvgFrameRate) is { } mime) _t.Str("mime_codec_string", mime);
         switch (p.CodecType)
         {
             case MediaType.Video:
                 _t.Int("width", p.Width);
                 _t.Int("height", p.Height);
-                if (known)
+                if (known && p.CodecId != CodecId.Lcevc) // which has no decoder
                 {
                     var (w, h) = dec is { CodedSize: { Width: > 0 } size } && (s.Frames > 0 || p.CodecId != CodecId.H264) ? size : (p.Width, p.Height);
                     if (s.Frames == 0 && p.CodecId is CodecId.Mpeg1video or CodecId.Mpeg2video && TagName(p.CodecTag) is not ("VCR2" or "BW10")) (w, h) = (0, 0); // not trusted before the first header
@@ -611,7 +680,7 @@ internal sealed partial class Probe
                 _t.Name("color_primaries", ProbeTables.ColorPrimaries(p.ColorPrimaries));
                 _t.Name("chroma_location", ProbeTables.ChromaLocation(p.ChromaLocation), "unspecified");
                 _t.Name("field_order", p.FieldOrder switch { FieldOrder.Progressive => "progressive", FieldOrder.TT => "tt", FieldOrder.BB => "bb", FieldOrder.TB => "tb", FieldOrder.BT => "bt", _ => null });
-                if (known && _readFrames) _t.Int("refs", s.Frames > 0 ? dec!.References : 1);
+                if (known && _readFrames && p.CodecId != CodecId.Lcevc) _t.Int("refs", s.Frames > 0 ? dec!.References : 1);
                 break;
             case MediaType.Audio:
                 _t.Name("sample_fmt", p.SampleFormat == SampleFormat.None ? null : p.SampleFormat.Name);
@@ -689,46 +758,6 @@ internal sealed partial class Probe
         _t.End();
     }
 
-    private void ShowGroup(StreamGroup g, int index)
-    {
-        string type = g.Type switch
-        {
-            StreamGroupType.TrackReference => "Track Reference",
-            StreamGroupType.Lcevc => "LCEVC (Split video and enhancement)",
-            _ => "Dolby Vision (Split base and enhancement layer)",
-        };
-        _t.Begin(SectionId.StreamGroup);
-        _t.Int("index", index);
-        if ((_d.Flags & DemuxerFlags.ShowIds) != 0) _t.Str("id", $"0x{g.Id:x}"); else _t.Opt("id", "N/A");
-        _t.Int("nb_streams", g.StreamIndexes.Count);
-        _t.Str("type", type);
-        if (_show[(int)SectionId.StreamGroupComponents])
-        {
-            _t.Begin(SectionId.StreamGroupComponents);
-            if (g.Type != StreamGroupType.TrackReference)
-            {
-                _t.Begin(SectionId.StreamGroupComponent, type);
-                _t.Int("el_index", g.EnhancementIndex);
-                _t.Int("width", g.Width);
-                _t.Int("height", g.Height);
-                _t.End();
-            }
-            _t.End();
-        }
-        if (_show[(int)SectionId.StreamGroupDisposition])
-        {
-            _t.Begin(SectionId.StreamGroupDisposition);
-            for (int i = 0; i < 32; i++) if (ProbeTables.DispositionBit(i) is { } name) _t.Int(name, 0);
-            _t.End();
-        }
-        _t.Begin(SectionId.StreamGroupStreamGroups);
-        _t.End();
-        _t.Begin(SectionId.StreamGroupStreams);
-        foreach (int i in g.StreamIndexes) if (i < _streams.Count && _streams[i].Selected) ShowStream(_streams[i], s_group);
-        _t.End();
-        _t.End();
-    }
-
     private void ShowChapters()
     {
         _t.Begin(SectionId.Chapters);
@@ -763,65 +792,5 @@ internal sealed partial class Probe
         _t.Int("probe_score", _d.ProbeScore);
         if (_show[(int)SectionId.FormatTags]) ShowTags(_d.Metadata, SectionId.FormatTags);
         _t.End();
-    }
-
-    // ----- RFC 6381 names -----
-
-    /// <summary>av_mime_codec_str; null when there is none.</summary>
-    private static string? MimeCodec(CodecParameters p, Rational rate)
-    {
-        var d = p.ExtraData;
-        switch (p.CodecId)
-        {
-            case CodecId.Vp8: return "vp8";
-            case CodecId.Vorbis: return "vorbis";
-            case CodecId.Opus: return "opus";
-            case CodecId.Flac: return "flac";
-            case CodecId.Mpeg4: return "mp4v.20";
-            case CodecId.Mp2: return "mp4a.40.33";
-            case CodecId.Mp3: return "mp4a.40.34";
-            case CodecId.Ac3: return "ac-3";
-            case CodecId.Eac3: return "ec-3";
-            case CodecId.Vp9: return Vp9Name(p, rate);
-            case CodecId.Aac:
-                int type = d.Length >= 2 ? d[0] >> 3 : p.Profile != -99 ? p.Profile + 1 : 2;
-                if (d.Length >= 2 && type == 31) type = (BinaryPrimitives.ReadUInt16BigEndian(d) >> 5 & 0x3f) + 32;
-                return $"mp4a.40.{type}";
-            case CodecId.H264:
-                int at = d switch { [0, 0, 0, 1, var a, _, _, _, ..] when (a & 31) == 7 => 5, [0, 0, 1, var a, _, _, _, ..] when (a & 31) == 7 => 4, [1, _, _, _, ..] => 1, _ => 0 };
-                return at == 0 ? null : $"{(p.CodecTag == StreamSetup.ParseTag("avc3") ? "avc3" : "avc1")}.{d[at]:x2}{d[at + 1]:x2}{d[at + 2]:x2}";
-            case CodecId.Hevc: return HevcName(p);
-            default: return null;
-        }
-    }
-
-    private static string? HevcName(CodecParameters p)
-    {
-        // Annex B extradata with these tags has no name here.
-        if (TagName(p.CodecTag) is not ("hvc1" or "hev1") || p.ExtraData is not { Length: >= 23 } d || d[0] == 0) return null;
-        int profile = d[1] & 31, space = d[1] >> 6, level = d[12], used = 6;
-        if (profile == 0 || level == 0) return null;
-        uint compatibility = BinaryPrimitives.ReadUInt32BigEndian(d.AsSpan(2)), reversed = 0;
-        for (int i = 0; i < 32; i++) reversed |= (compatibility >> i & 1) << (31 - i);
-        string s = $"{TagName(p.CodecTag)}.{(space > 0 ? ((char)('A' + space - 1)).ToString() : "")}{profile}.{reversed:x}.{((d[1] & 32) != 0 ? 'H' : 'L')}{level}";
-        while (used > 1 && d[5 + used] == 0) used--;
-        for (int i = 0; i < used; i++) s += $".{d[6 + i]:x2}";
-        return s;
-    }
-
-    /// <summary>ff_isom_get_vpcc_features.</summary>
-    private static string Vp9Name(CodecParameters p, Rational rate)
-    {
-        if (PixelFormats.TryGet(p.PixelFormat) is not { } f || (f.Log2ChromaW, f.Log2ChromaH) is not ((1, 1) or (1, 0) or (0, 0))) return "vp9";
-        int depth = f.Comp[0].Depth, profile = p.Profile != -99 ? p.Profile : (f.Log2ChromaH == 1 ? 0 : 1) + (depth == 8 ? 0 : 2), level = p.Level;
-        if (level == -99)
-        {
-            long size = (long)p.Width * p.Height, samples = rate.Den == 0 ? 0 : size * rate.Num / rate.Den;
-            ReadOnlySpan<(long Rate, long Size, int Level)> levels = [(829440, 36864, 10), (2764800, 73728, 11), (4608000, 122880, 20), (9216000, 245760, 21), (20736000, 552960, 30), (36864000, 983040, 31),
-                (83558400, 2228224, 40), (160432128, 2228224, 41), (311951360, 8912896, 50), (588251136, 8912896, 51), (1176502272, 8912896, 52), (1176502272, 35651584, 60), (2353004544, 35651584, 61), (4706009088, 35651584, 62)];
-            level = 0;
-            if (size > 0) foreach (var l in levels) if (samples <= l.Rate && size <= l.Size) { level = l.Level; break; }
-        }
-        return string.Create(CultureInfo.InvariantCulture, $"vp09.{profile:00}.{level:00}.{depth:00}");
     }
 }

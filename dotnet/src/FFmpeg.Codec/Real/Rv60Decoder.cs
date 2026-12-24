@@ -217,7 +217,7 @@ internal sealed class Rv60Decoder : Decoder
         if (cur.Data[0].IsNull)
         {
             var f = cur.Frame;
-            f.AllocVideo(PixelFormat.Yuv420p, s.Awidth, s.Aheight);
+            f.AllocVideo(PixelFormat.Yuv420p, s.Awidth, s.Aheight, pool: Pictures);
             (f.Width, f.Height) = (width, height);
             cur.Attach();
         }
@@ -226,7 +226,7 @@ internal sealed class Rv60Decoder : Decoder
         fr.IsKey = s.PictType == AV_PICTURE_TYPE_I;
         fr.SampleAspectRatio = Par.SampleAspectRatio;
         (fr.ColorRange, fr.ColorPrimaries, fr.ColorTransfer, fr.ColorSpace, fr.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
-        (fr.Pts, fr.Duration) = (packet.Pts, packet.Duration);
+        (fr.Pts, fr.Duration, fr.PacketPosition, fr.PacketSize) = (packet.Pts, packet.Duration, packet.Position, packet.Size);
 
         Check(Rv60.SliceSizes(s, gb), "invalid slice sizes");
         int ofs = GetBitsCount(gb) / 8;

@@ -161,6 +161,7 @@ internal sealed class VvcParser : Parser
         _auSize += buf.Length;
         error = false;
         if (!IsAuStart(slice, first!)) return default;
+        UpdateRecovery(first!.Type, slice.Ph);
         SetProperties(slice, first!, type);
         return TakeAu();
     }
@@ -184,6 +185,26 @@ internal sealed class VvcParser : Parser
         _prevPoc = poc;
         if (unit.TemporalId == 0 && ph.PhNonRefPicFlag == 0 && unit.Type is not (VVC_RADL_NUT or VVC_RASL_NUT)) _prevTid0Poc = poc;
         return start;
+    }
+
+    private int _recovered = -1, _pictureRecovered = -1, _recoveryPoc;
+    private bool _skipRasl;
+    public override int FullPicture => _pictureRecovered;
+
+    private void UpdateRecovery(int type, H266RawPictureHeader ph)
+    {
+        if (type is VVC_IDR_W_RADL or VVC_IDR_N_LP or VVC_CRA_NUT)
+        {
+            _skipRasl = type == VVC_CRA_NUT && _recovered < 0;
+            _recovered = 1;
+        }
+        else if (type == VVC_GDR_NUT && _recovered < 0)
+        {
+            _recoveryPoc = (int)Math.Min(_prevPoc + (long)Math.Min((uint)ph.PhRecoveryPocCnt, int.MaxValue), int.MaxValue);
+            _recovered = 0;
+        }
+        if (_recovered == 0 && _prevPoc >= _recoveryPoc) _recovered = 1;
+        _pictureRecovered = _skipRasl && type == VVC_RASL_NUT ? 0 : _recovered;
     }
 
     /// <summary>set_parser_ctx.</summary>

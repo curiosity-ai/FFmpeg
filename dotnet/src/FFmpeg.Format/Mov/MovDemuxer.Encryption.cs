@@ -408,7 +408,7 @@ internal sealed partial class MovDemuxer
         {
             if (ctr) sc.Ctr!.Crypt(d);
             else if (e.Scheme == Cbc1) Cbc(sc.Cbc!, d[..(d.Length & ~15)], iv);
-            else CbcPattern(sc.Cbc!, e, d);
+            else CbcPattern.Apply(sc.Cbc!, d, e.Iv, 16 * e.CryptBlocks, 16 * e.SkipBlocks, false);
             return;
         }
         if (e.Scheme == Cens && !pattern) throw FFmpegException.InvalidData("pattern encryption is not present in 'cens' scheme");
@@ -433,7 +433,7 @@ internal sealed partial class MovDemuxer
                     if (size % 16 != 0) throw FFmpegException.InvalidData("subsample BytesOfProtectedData is not a multiple of 16");
                     Cbc(sc.Cbc!, s, iv);
                     break;
-                default: CbcPattern(sc.Cbc!, e, s); break;
+                default: CbcPattern.Apply(sc.Cbc!, s, e.Iv, 16 * e.CryptBlocks, 16 * e.SkipBlocks, false); break;
             }
             d = d[(int)(clear + size)..];
         }
@@ -447,21 +447,5 @@ internal sealed partial class MovDemuxer
         d[^16..].CopyTo(next);
         aes.DecryptCbc(d, iv, d, PaddingMode.None);
         next.CopyTo(iv);
-    }
-
-    /// <summary>cbcs_decrypt_range.</summary>
-    private static void CbcPattern(Aes aes, EncryptionInfo e, Span<byte> d)
-    {
-        Span<byte> iv = stackalloc byte[16];
-        e.Iv.CopyTo(iv);
-        if (e.SkipBlocks == 0) Cbc(aes, d[..(d.Length & ~15)], iv);
-        else if (e.CryptBlocks != 0)
-            while (d.Length >= 16)
-            {
-                int n = 16 * Math.Min(e.CryptBlocks, d.Length / 16);
-                Cbc(aes, d[..n], iv);
-                d = d[n..];
-                d = d[Math.Min(16 * e.SkipBlocks, d.Length)..];
-            }
     }
 }

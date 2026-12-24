@@ -9,7 +9,7 @@ internal static partial class KnownOptions
         "cc_format center_mixlev ch_layout ch_mode channel_coupling channel_layout channel_order channels cluster_size_limit cluster_time_limit " +
         "code_size coder compression_level cons_noisegen copyright context cryptokey cpl_start_band cues_to_front cutoff dash " +
         "dash_track_number default_delay default_fps default_mode dheadphone_mode dialnorm dmix_mode downmix dpi dpm drc_scale dsur_mode dsurex_mode " +
-        "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
+        "dual_mono_mode ec empty_hdlr_name encryption_scheme err_detect exact_rice_parameters export_side_data extra_bits_bug fflags final_delay fix_teletext_pts flags flags2 " +
         "flipped_raw_rgb flv_full_metadata flv_ignore_prevtag flv_metadata flvflags fpsprobesize frag_duration frag_interleave frag_size fragment_index " +
         "frame_size framerate g gifflags gifimage global_palette global_quality graph heavy_compr huffman idct ignore_chapters ignore_editlist " +
         "ignore_length ignore_loop interleaved_read iods_audio_profile iods_video_profile ism_lookahead level live loop loro_cmixlev " +
@@ -20,7 +20,7 @@ internal static partial class KnownOptions
         "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period page page_duration pat_period packetsize password preload " +
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
-        "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek_streams_individually serial_offset " +
+        "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek2any side_data_prefer_packet seek_flags seek_streams_individually serial_offset " +
         "skip_alpha skip_changes skip_clear skip_iods skip_unknown_pmt slicecrc slices smc-interval start_number start_number_range start_preroll " +
         "compute_clut compute_edt data_channel data_field dvb_substream even_rows_fix forced_subs_only height ifo_palette ignore_readorder keep_ass_markup kind " +
         "channel_order highpass max_order msbc non_pcm_mode non_pcm_options postfilter sbc_delay max_samples min_bpp palette precision real_time real_time_latency_msec sub_charenc sub_charenc_mode sub_name subfps timestamp_map width " +
@@ -34,7 +34,7 @@ internal static partial class KnownOptions
         "thread_type name format type " +
         // mpegvideo encoders
         "a53cc aiv alternate_scan b_qfactor b_qoffset b_sensitivity b_strategy bf bidir_refine border_mask brd_scale bufsize chroma_elim_threshold " +
-        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
+        "cmp dark_mask data_partitioning dc dct dia_size drop_frame_timecode error_rate force_duplicated_matrix xmp_gain_map gop_timecode ibias quant_deadzone nitris_compat i_qfactor i_qoffset ildctcmp intra_dc_precision " +
         "intra_penalty intra_vlc keyint_min last_pred lmax lmin luma_elim_threshold lumi_mask maxrate mb_info mbcmp mbd mblmax mblmin me_range mepc " +
         "mepre minrate motion_est mpeg_quant mpv_flags mv0_threshold noise_reduction non_linear_quant nssew obmc p_mask pre_dia_size precmp ps qblur " +
         "qcomp qdiff qsquish quantizer_noise_shaping rc_buf_aggressivity rc_eq rc_init_cplx rc_init_occupancy rc_max_vbv_use rc_min_vbv_use " +
@@ -42,7 +42,7 @@ internal static partial class KnownOptions
         "structured_slices subcmp subq tcplx_mask timecode_frame_start umv video_format " +
         "iterative_dia_size memc_only motion-est no_bitstream refs " +
         "area extract frames_per_packet joint_stereo lpc_passes mode optimize_mono opus_delay " +
-        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd").Split(' ')];
+        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids").Split(' ')];
 
     public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name);
 }

@@ -166,7 +166,104 @@ internal sealed partial class MovDemuxer
             }
             SetCurrent(sc, sample);
             sc.SeekPending = true;
-            return sample.Index;
+            if (SeekHasPreroll && sample.Index > 0 && keySeek) sc.Current.Index = RecoverySeek(st, sc, sample.Index, target);
+            return sc.Current.Index;
+        }
+    }
+
+    private const int RecoveryMaxSamples = 300, RecoveryMaxBytes = 64 << 20;
+
+    /// <summary>MOVRecoveryProbe.</summary>
+    private struct RecoveryProbe
+    {
+        public Parser? Parser;
+        public byte[] Buffer;
+        public int Scanned;
+        public long Bytes;
+    }
+
+    /// <summary>mov_parse_sample: what <see cref="Parser.FullPicture"/> says after the sample; false to give up.</summary>
+    private bool ParseSample(MediaStream st, ref RecoveryProbe probe, int sample, out int full)
+    {
+        full = -1;
+        var e = st.PacketIndex[sample];
+        if (++probe.Scanned > RecoveryMaxSamples || e.Size > RecoveryMaxBytes - probe.Bytes || e.Size <= 0 || e.Pos < 0) return false;
+        probe.Bytes += e.Size;
+        var pb = IO;
+        pb.Seek(e.Pos);
+        if (pb.Position != e.Pos) return false;
+        if (probe.Buffer.Length < e.Size + FFConst.InputPadding) probe.Buffer = new byte[e.Size + e.Size / 16 + FFConst.InputPadding];
+        if (pb.ReadExact(probe.Buffer.AsSpan(0, e.Size)) != e.Size) return false;
+        probe.Buffer.AsSpan(e.Size, FFConst.InputPadding).Clear();
+        probe.Parser!.ParseComplete(probe.Buffer.AsSpan(0, e.Size));
+        full = probe.Parser.FullPicture;
+        return true;
+    }
+
+    /// <summary>mov_index_is_contiguous: whether the index holds every sample between two file positions.</summary>
+    private bool IsContiguous(long start, long end)
+    {
+        if (!_fragsComplete) return true;
+        for (int i = Math.Max(SearchMoof(start) - 1, 0); i < _frags.Count && _frags[i].MoofOffset < end; i++)
+            if (_frags[i].MoofEnd == 0) return false;
+        return true;
+    }
+
+    /// <summary>mov_recovered_sample: 1 when the pictures decoded from the key sample are whole from the sample <paramref name="recovered"/> on, 0 when that is
+    /// after the target or not known, -1 to give up.</summary>
+    private int RecoveredSample(MediaStream st, ref RecoveryProbe probe, int key, int end, long target, out int recovered)
+    {
+        var index = st.PacketIndex;
+        recovered = key;
+        probe.Parser = ParserRegistry.Create(st.Par.CodecId);
+        if (probe.Parser is null) return -1;
+        probe.Parser.Configure(st.Par);
+        int i = key;
+        if (!ParseSample(st, ref probe, key, out int state)) return -1;
+        while (state == 0)
+        {
+            if (++i >= end || index[i].Timestamp > target) break;
+            if (!ParseSample(st, ref probe, i, out state)) return -1;
+        }
+        if (!IsContiguous(index[key].Pos, i < index.Count ? index[i].Pos : long.MaxValue)) return -1;
+        recovered = i;
+        return i == key || state == 1 ? 1 : 0;
+    }
+
+    /// <summary>
+    /// mov_recovery_seek: a key sample may be a recovery point, as with the intra refresh of a low latency encoder. Looks back for
+    /// one whose recovered picture is presented by the target, and not before the lower bound of the seek.
+    /// </summary>
+    private int RecoverySeek(MediaStream st, MovTrack sc, int sample, long target)
+    {
+        var index = st.PacketIndex;
+        int first = 0, end = index.Count;
+        if (sc.Current.Range >= 0)
+        {
+            ref var r = ref sc.Ranges[sc.Current.Range];
+            (first, end) = ((int)r.Start, r.End != 0 ? (int)r.End : end);
+        }
+        long offset = SampleDts(sc, 0);
+        if (!sc.Readable || !IO.CanSeek || sc.StsdCount != 1 || sc.EncryptionIndex is not null || sc.Encryption is not null) return sample;
+        target = SatSub(target, offset);
+        var probe = new RecoveryProbe { Buffer = [] };
+        for (int key = sample; ;)
+        {
+            int found = RecoveredSample(st, ref probe, key, end, target, out int recovered);
+            if (found < 0 || found > 0 && key == sample && recovered == sample) return sample;
+            if (found > 0)
+            {
+                long pts = SamplePts(sc, st, recovered);
+                // looking further back lands earlier
+                if (SeekMinTs != long.MinValue && MathUtil.CompareTs(SatAdd(pts, offset), st.TimeBase, SeekMinTs, SeekTimeBase) < 0) return sample;
+                if (pts <= target) return key;
+            }
+            do
+            {
+                if (key-- <= first || sample - key > RecoveryMaxSamples) return sample;
+            }
+            while ((index[key].Flags & IndexFlags.Keyframe) == 0);
+            if (!IsContiguous(index[key].Pos, index[sample].Pos)) return sample;
         }
     }
 
@@ -200,6 +297,11 @@ internal sealed partial class MovDemuxer
 
     private bool SeekTo(int streamIndex, long time, SeekFlags flags)
     {
+        while (_iamfPackets.TryDequeue(out var old))
+        {
+            old.Unref();
+            _iamfFree.Push(old);
+        }
         if (streamIndex < 0 || streamIndex >= Streams.Count) return false;
         var st = Streams[streamIndex];
         // the pre-roll moved the time back; recovery is due by the request
@@ -257,7 +359,7 @@ internal sealed partial class MovDemuxer
             catch (FFmpegException) { found = -1; }
             if (found >= 0) s.State.SkipSamples = SkipSamplesAt(s, c, found);
             // reading resumes from the earliest fragment a read stream landed in
-            if (!s.Discard && _nextRootAtom != 0 && (root == 0 || _nextRootAtom < root)) root = _nextRootAtom;
+            if ((!s.Discard || c.Iamf is not null) && _nextRootAtom != 0 && (root == 0 || _nextRootAtom < root)) root = _nextRootAtom;
         }
         _nextRootAtom = root;
         return true;

@@ -213,7 +213,7 @@ internal sealed class Svq3Decoder : Decoder
     private Frame Allocate(Packet packet)
     {
         var f = NewFrame();
-        f.AllocVideo(PixelFormat.Yuvj420p, _mbWidth * 16, _mbHeight * 16, 32);
+        f.AllocVideo(PixelFormat.Yuvj420p, _mbWidth * 16, _mbHeight * 16, 32, pool: Pictures);
         (f.Width, f.Height) = (Par.Width, Par.Height);
         Images.ImageUtil.SetProps(f, Par);
         SetTiming(f, packet);

@@ -75,11 +75,11 @@ public sealed class Frame : IDisposable
     public bool HasBuffers => PlaneCount > 0 && _planes[0].Buffer is not null;
 
     /// <summary>
-    /// Allocates pooled video planes (uninitialised). <paramref name="edge"/> adds that many pixels of padding (rounded
+    /// Allocates video planes, from the <paramref name="pool"/> of a decoder or else uninitialised from the shared one. <paramref name="edge"/> adds that many pixels of padding (rounded
     /// to keep alignment) around every plane, reachable at negative offsets - for motion compensation.
     /// Every plane additionally has 64 readable bytes after its last row. For paletted formats plane 1 is a 1024 byte palette.
     /// </summary>
-    public void AllocVideo(PixelFormat fmt, int width, int height, int edge = 0)
+    public void AllocVideo(PixelFormat fmt, int width, int height, int edge = 0, PicturePool? pool = null)
     {
         if (width <= 0 || height <= 0 || (long)(width + 2 * edge) * (height + 2 * edge) > int.MaxValue / 16)
             throw FFmpegException.InvalidArgument($"invalid picture size {width}x{height}");
@@ -87,6 +87,7 @@ public sealed class Frame : IDisposable
         var d = PixelFormats.Get(fmt);
         (PixelFormat, Width, Height) = (fmt, width, height);
         PlaneCount = d.Has(PixFmtFlags.Palette) ? 2 : d.PlaneCount;
+        pool?.Configure(fmt, width, height, edge);
         for (int p = 0; p < PlaneCount; p++)
         {
             bool pal = p == 1 && d.Has(PixFmtFlags.Palette);
@@ -99,7 +100,10 @@ public sealed class Frame : IDisposable
             }
             int stride = MathUtil.Align(d.LineSize(p, width), FFConst.StrideAlign) + 2 * ex;
             int rows = d.PlaneHeight(p, height) + 2 * ey;
-            _planes[p] = new() { Buffer = RefBuffer.RentPlane(checked(stride * rows + 64)), Offset = ey * stride + ex, Stride = stride };
+            // Loop filters work on whole blocks at the bottom edge, and some read whole vectors below it; avcodec_align_dimensions2 makes room for them.
+            if (pool is not null && !pal) rows = d.PlaneHeight(p, MathUtil.Align(height, 32)) + 16 + 2 * ey;
+            int size = checked(stride * rows + 64);
+            _planes[p] = new() { Buffer = pool?.Rent(p, size) ?? RefBuffer.Rent(size), Offset = ey * stride + ex, Stride = stride };
         }
     }
 
@@ -237,9 +241,7 @@ public sealed class Frame : IDisposable
     /// <summary>av_frame_unref: releases buffers and resets every field to its default.</summary>
     public void Unref()
     {
-        // Last plane first: the pool is a stack, so the next frame of this size gets the same arrays for the same planes as in C (parts of
-        // damaged pictures that no slice covers show the old content).
-        for (int i = PlaneCount; --i >= 0;) _planes[i].Buffer?.Release();
+        for (int i = 0; i < PlaneCount; i++) _planes[i].Buffer?.Release();
         Array.Clear(_planes);
         PlaneCount = 0;
         Width = Height = 0;

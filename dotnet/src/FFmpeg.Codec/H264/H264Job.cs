@@ -17,13 +17,18 @@ internal sealed class H264PicContext
     public readonly H264ErrorResilience Er;
     /// <summary>-err_detect explode.</summary>
     public readonly bool Explode;
+    /// <summary>
+    /// Damaged parts of a picture must be zero, as it depends on timing which buffer is recycled. Without threads they keep the content of
+    /// the buffer, as in C.
+    /// </summary>
+    public readonly bool Threaded;
     private int _refs;
 
     public int MbBias => 2 * MbStride + 1;
 
-    public H264PicContext(int mbWidth, int mbHeight, bool explode)
+    public H264PicContext(int mbWidth, int mbHeight, bool explode, bool threaded)
     {
-        Explode = explode;
+        (Explode, Threaded) = (explode, threaded);
         (MbWidth, MbHeight, MbStride, BStride) = (mbWidth, mbHeight, mbWidth + 1, 4 * mbWidth);
         int n = MbStride * (MbHeight + 3) + 2;
         SliceTable = new ushort[n];
@@ -78,7 +83,7 @@ internal sealed class H264PicContext
 /// </summary>
 internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJob, ISliceWork
 {
-    private enum Step { Picture, Slice, Conceal, Clear, MissingField, RepeatField }
+    private enum Step { Picture, Slice, Conceal, Clear, MissingField, RepeatField, Grain }
 
     private struct Item
     {
@@ -181,6 +186,13 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
         (i.Pic, i.Structure) = (pic, structure);
     }
 
+    /// <summary>The picture is complete and gets its film grain.</summary>
+    public void AddGrain(H264Picture pic)
+    {
+        Hold(pic);
+        Add(Step.Grain).Pic = pic;
+    }
+
     /// <summary>Copies the only field of a frame into the lines of the other one.</summary>
     public void AddRepeatField(H264Picture pic, int structure)
     {
@@ -229,6 +241,11 @@ internal sealed class H264Job(H264Decoder owner, SliceThreads? slices) : FrameJo
                 case Step.MissingField:
                     EndPicture();
                     CompleteField(i.Pic!, i.Structure);
+                    _current++;
+                    break;
+                case Step.Grain:
+                    EndPicture();
+                    i.Pic!.ApplyGrain();
                     _current++;
                     break;
                 default:

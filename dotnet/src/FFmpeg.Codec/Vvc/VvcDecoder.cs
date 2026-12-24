@@ -1,6 +1,7 @@
 // Port of the frame level of libavcodec/vvc/dec.c, thread.c and refs.c (LGPL-2.1-or-later).
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.MpegVideo;
+using FFmpeg.Codec.H264;
 using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.Vvc.Vvc;
@@ -17,6 +18,9 @@ internal sealed partial class VvcFrame
 {
     /// <summary>Storage that is kept from picture to picture.</summary>
     public MvField[] DmvrBuffer = [];
+    /// <summary>The picture that is output if <see cref="Grain"/> is set.</summary>
+    public readonly Frame GrainFrame = new();
+    public FilmGrain? Grain;
     public RefPicListTab[] RplBuffer = [], RplTabBuffer = [];
 }
 
@@ -30,6 +34,8 @@ internal static partial class Vvc
         if ((frame.Flags & ~VVC_FRAME_FLAG_CORRUPT) == 0) frame.Flags = 0;
         if (frame.Flags != 0) return;
         frame.Frame.Frame.Unref();
+        frame.GrainFrame.Unref();
+        frame.Grain = null;
         frame.InUse = 0;
         frame.CollocatedRef = null!;
     }
@@ -54,7 +60,7 @@ internal static partial class Vvc
 }
 
 /// <summary>VVC (H.266), single layer.</summary>
-internal sealed class VvcDecoder : Decoder
+internal sealed partial class VvcDecoder : Decoder
 {
     private readonly VvcCbs _cbs = new();
     private readonly VvcPacket _pkt;
@@ -62,7 +68,6 @@ internal sealed class VvcDecoder : Decoder
     private readonly VvcFrameCtx _fc = new();
     private readonly VvcParamSets _ps = new();
     private readonly VvcSei _sei = new();
-    private readonly VvcLocal _lc = new();
     private readonly bool _isNalff;
     private readonly int _nalLengthSize;
     private PtsCorrection _pts = new();
@@ -81,14 +86,13 @@ internal sealed class VvcDecoder : Decoder
     public VvcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _pkt = new(_cbs);
+        _sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
         _delay = options.TryGetValue("flags", out var f0) && f0.Contains("low_delay") ? 1 : Math.Min(Environment.ProcessorCount, 16);
         _s = new() { AllocFrame = AllocFrame, GdrRecoveryPointPoc = INV_POC };
         _s.OutputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
             (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall")) ? 1 : 0;
         foreach (var f in _fc.DPB) f.Frame = new();
-        _lc.Fc = _fc;
-        _lc.Rc = new();
-        _lc.Nctx = new();
+        InitThreads(options.Threads);
         var extra = Par.ExtraData;
         if (extra.Length == 0) return;
         bool ok = extra[0] != 0 ? _pkt.SplitVvcc(extra, out _nalLengthSize) : _pkt.Split(extra, false, 0);
@@ -111,8 +115,10 @@ internal sealed class VvcDecoder : Decoder
     {
         if (disposing)
         {
+            _threads.Dispose();
             DropDelayed();
             VvcFlushDpb(_fc);
+            _sei.Hash.Dispose();
             _pkt.Dispose();
         }
         base.Dispose(disposing);
@@ -157,7 +163,7 @@ internal sealed class VvcDecoder : Decoder
             {
                 if ((min.Flags & VVC_FRAME_FLAG_CORRUPT) != 0) min.Frame.Frame.Flags |= FrameFlags.Corrupt;
                 var o = NewFrame();
-                o.Ref(min.Frame.Frame);
+                o.Ref(min.Grain is null ? min.Frame.Frame : min.GrainFrame);
                 VvcUnrefFrame(_fc, min, VVC_FRAME_FLAG_OUTPUT | (min.Flags & VVC_FRAME_FLAG_BUMPING));
                 return o;
             }
@@ -200,6 +206,8 @@ internal sealed class VvcDecoder : Decoder
             t.Sao = Mem.NewArray<SaoParams>(ctus);
             t.Alf = Mem.NewArray<AlfParams>(ctus);
             _ctuSlice = new SliceContext?[ctus];
+            _ctuEp = new EntryPoint[ctus];
+            _ctuIndex = new int[ctus];
         }
         foreach (var u in t.Units) u.Head = null!;
         _ctuSlice.AsSpan().Clear();
@@ -265,7 +273,8 @@ internal sealed class VvcDecoder : Decoder
         {
             if (frame.InUse != 0) continue;
             var v = frame.Frame.Frame;
-            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height);
+            v.AllocVideo(sps.PixFmt, pps.Width, pps.Height, pool: Pictures);
+            _sei.Common.AttachLcevc(v);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();
@@ -357,7 +366,11 @@ internal sealed class VvcDecoder : Decoder
         Par.Width = pps.Width - ((pps.R.PpsConfWinLeftOffset + pps.R.PpsConfWinRightOffset) << sps.Hshift[1]);
         Par.Height = pps.Height - ((pps.R.PpsConfWinTopOffset + pps.R.PpsConfWinBottomOffset) << sps.Vshift[1]);
         Par.VideoDelay = r.SpsDpbParams.DpbMaxNumReorderPics[r.SpsMaxSublayersMinus1] != 0 ? 1 : 0;
-        if (r.SpsVuiParametersPresentFlag == 0) return;
+        if (r.SpsVuiParametersPresentFlag == 0)
+        {
+            if (Par.ColorRange == ColorRange.Unspecified) Par.ColorRange = ColorRange.Mpeg; // in C the parser sets it, in the same context
+            return;
+        }
         var vui = r.Vui;
         Rational sar = new(0, 1);
         if (vui.VuiAspectRatioInfoPresentFlag != 0)
@@ -382,6 +395,7 @@ internal sealed class VvcDecoder : Decoder
         DecodeRecoveryFlag(s);
         int clvss = s.NoOutputBeforeRecoveryFlag != 0 && (IsIdr || s.VclUnitType is VVC_CRA_NUT or VVC_GDR_NUT) ? 1 : 0;
         Err(DecodePs(_ps, s, sc, clvss));
+        _sei.NewFrame();
         Err(DecodeFramePs(_fc.Ps, _ps, sc, _pocTid0, clvss, s));
         Err(DecodeRecoveryPoc(s, _fc.Ps));
         if (IsIdr) VvcClearRefs(_fc);
@@ -406,6 +420,7 @@ internal sealed class VvcDecoder : Decoder
         {
             SetNewRef();
             _sei.Common.Attach(_fc.Ref.Frame.Frame);
+            if (_sei.Common.TakeGrain() is { } grain) StartGrain(_fc.Ref, grain);
             if (!IsIdr) VvcBumpFrame(s, _fc);
             _output = OutputFrame(sc.Sh.R.ShNoOutputOfPriorPicsFlag != 0, false);
             Err(VvcFrameRpl(s, _fc, sc));
@@ -416,6 +431,32 @@ internal sealed class VvcDecoder : Decoder
             _fc.Ref = null!;
             throw;
         }
+    }
+
+    /// <summary>
+    /// check_film_grain and the film grain part of ff_h2645_sei_to_frame. As C looks at the message after the latter has
+    /// cleared it, only persistent film grain is applied.
+    /// </summary>
+    private void StartGrain(VvcFrame r, FilmGrain grain)
+    {
+        var (vui, f, depth) = (_fc.Ps.Sps.R.Vui, r.Frame.Frame, _fc.Ps.Sps.BitDepth);
+        var source = new GrainSource(depth, depth, vui.VuiFullRangeFlag + 1, vui.VuiColourPrimaries, vui.VuiTransferCharacteristics, vui.VuiMatrixCoeffs);
+        if (ExportFilmGrain) (f.SideData ??= []).Add(grain.ToSideData(r.Poc, f.Width, f.Height, source));
+        else if (grain.Persistent && grain.Supports(f.PixelFormat) && grain.Matches(f, source))
+        {
+            r.Grain = grain;
+            r.GrainFrame.AllocVideo(f.PixelFormat, f.Width, f.Height, pool: Pictures);
+            r.GrainFrame.CopyProps(f);
+        }
+    }
+
+    /// <summary>frame_end: film grain and the check of the picture hash.</summary>
+    private void EndFrame()
+    {
+        var (r, pps) = (_fc.Ref, _fc.Ps.Pps);
+        r.Grain?.Apply(r.GrainFrame, r.Frame.Frame, r.Poc);
+        if ((Detect & ErrorDetection.CrcCheck) != 0 && _sei.Hash.Present && !_sei.Hash.Verify(r.Frame.Frame, pps.Width, pps.Height) && Explode)
+            throw FFmpegException.InvalidData("the picture hash does not match");
     }
 
     // ------------------------------------------------------------------ slices
@@ -504,8 +545,9 @@ internal sealed class VvcDecoder : Decoder
             for (int j = ep.CtuStart; j < ep.CtuEnd; j++)
             {
                 int rs = (int)sh.CtbAddrInCurrSlice[j];
+                if (_ctuSlice[rs] is not null) throw FFmpegException.InvalidData("CTU in two slices"); // task_init_parse
                 _fc.Tab.SliceIdx[rs] = (short)sc.SliceIdx;
-                _ctuSlice[rs] = sc;
+                (_ctuSlice[rs], _ctuEp[rs], _ctuIndex[rs]) = (sc, ep, j);
             }
             ctu = ep.CtuEnd;
         }
@@ -528,6 +570,7 @@ internal sealed class VvcDecoder : Decoder
             DecodeUnits(packet);
             if (_fc.Ref is null) return;
             RunFrame();
+            EndFrame();
             _delayed.Enqueue(_output);
             _output = null;
             if (_delayed.Count >= _delay && _delayed.Dequeue() is { } o) Emit(o);
@@ -588,120 +631,6 @@ internal sealed class VvcDecoder : Decoder
                 var sl = new VvcScalingList();
                 ScalingDerive(sl, aps);
                 _ps.ScalingList[id] = sl;
-                break;
-        }
-    }
-
-    // ------------------------------------------------------------------ the stages of thread.c, one after the other
-
-    private void RunFrame()
-    {
-        var fc = _fc;
-        var lc = _lc;
-        var pps = fc.Ps.Pps;
-        var sps = fc.Ps.Sps;
-        lc.CuPool.Reset();
-        lc.TuPool.Reset();
-        lc.PalettePool.Reset();
-
-        (fc.SaoMask, fc.AlfMask) = (0, 0);
-        for (int i = 0; i < _nbSlices; i++)
-        {
-            var sh = fc.Slices[i].Sh.R;
-            if (sps.R.SpsSaoEnabledFlag != 0) fc.SaoMask |= sh.ShSaoLumaUsedFlag | (sh.ShSaoChromaUsedFlag != 0 ? 6 : 0);
-            if (sps.R.SpsAlfEnabledFlag != 0 && sh.ShAlfEnabledFlag != 0) fc.AlfMask |= 1 | sh.ShAlfCbEnabledFlag << 1 | sh.ShAlfCrEnabledFlag << 2;
-        }
-
-        bool wpp = sps.R.SpsEntropyCodingSyncEnabledFlag != 0;
-        int width = pps.CtbWidth, height = pps.CtbHeight;
-        for (int i = 0; i < _nbSlices; i++)
-        {
-            var sc = fc.Slices[i];
-            lc.Sc = sc;
-            for (int j = 0; j < sc.NbEps; j++)
-            {
-                var ep = sc.Eps[j];
-                lc.Ep = ep;
-                for (int k = ep.CtuStart; k < ep.CtuEnd; k++)
-                {
-                    int rs = (int)sc.Sh.CtbAddrInCurrSlice[k], rx = rs % width, ry = rs / width;
-                    Err(VvcCodingTreeUnit(lc, k, rs, rx, ry));
-                    if (wpp && rx == pps.CtbToColBd[rx] && j + 1 < sc.NbEps && ry + 1 != pps.CtbToRowBd[ry + 1])
-                    {
-                        var next = sc.Eps[j + 1];
-                        ep.CabacState.CopyTo(next.CabacState, 0);
-                        for (int c = 0; c < 3; c++)
-                        {
-                            next.Pp[c].Size = ep.Pp[c].Size;
-                            ep.Pp[c].Entries.CopyTo(next.Pp[c].Entries, 0);
-                        }
-                        VvcEpInitStatCoeff(next, sps.BitDepth, sps.R.SpsPersistentRiceAdaptationEnabledFlag);
-                    }
-                }
-            }
-        }
-
-        // Rows of CTUs close together for the cache: a stage that changes samples which an earlier stage of the next row still reads
-        // runs one row behind it.
-        for (int row = 0; row < height + 3; row++)
-        {
-            RunRow(lc, 0, row, width, height);
-            RunRow(lc, 1, row, width, height);
-            RunRow(lc, 2, row, width, height);
-            RunRow(lc, 3, row - 1, width, height);
-            RunRow(lc, 4, row - 1, width, height);
-            RunRow(lc, 5, row - 1, width, height);
-            RunRow(lc, 6, row - 2, width, height);
-            RunRow(lc, 7, row - 3, width, height);
-        }
-    }
-
-    private void RunRow(VvcLocal lc, int stage, int row, int width, int height)
-    {
-        if ((uint)row >= (uint)height) return;
-        for (int rx = 0; rx < width; rx++) RunStage(lc, stage, row * width + rx, rx, row);
-    }
-
-    private void RunStage(VvcLocal lc, int stage, int rs, int rx, int ry)
-    {
-        if (_ctuSlice[rs] is not { } sc) return;
-        var fc = _fc;
-        int log2 = fc.Ps.Sps.CtbLog2SizeY, x0 = rx << log2, y0 = ry << log2;
-        bool deblock = sc.Sh.R.ShDeblockingFilterDisabledFlag == 0;
-        lc.Sc = sc;
-        switch (stage)
-        {
-            case 0:
-                if (deblock) VvcDeblockBs(lc, rx, ry, rs);
-                break;
-            case 1: Err(VvcPredictInter(lc, rs)); break;
-            case 2: Err(VvcReconstruct(lc, rs, rx, ry)); break;
-            case 3: VvcLmcsFilter(lc, x0, y0); break;
-            case 4:
-                if (!deblock) break;
-                VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);
-                VvcDeblockVertical(lc, x0, y0, rs);
-                break;
-            case 5:
-                if (deblock)
-                {
-                    VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);
-                    VvcDeblockHorizontal(lc, x0, y0, rs);
-                }
-                if (fc.SaoMask != 0) VvcSaoCopyCtbToHv(lc, rx, ry, ry == fc.Ps.Pps.CtbHeight - 1 ? 1 : 0);
-                break;
-            case 6:
-                if (fc.SaoMask != 0)
-                {
-                    VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);
-                    VvcSaoFilter(lc, x0, y0);
-                }
-                if (fc.AlfMask != 0) VvcAlfCopyCtuToHv(lc, x0, y0);
-                break;
-            default:
-                if (fc.AlfMask == 0) break;
-                VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);
-                VvcAlfFilter(lc, x0, y0);
                 break;
         }
     }

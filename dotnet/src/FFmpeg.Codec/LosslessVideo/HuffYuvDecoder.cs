@@ -288,7 +288,7 @@ public sealed class HuffYuvDecoder : Decoder
         var f = NewFrame();
         try
         {
-            f.AllocVideo(Par.PixelFormat, w, h);
+            f.AllocVideo(Par.PixelFormat, w, h, pool: Pictures);
             int slices = 1, sliceHeight = h, info = 0;
             if (Par.CodecId == CodecId.Hymt && size > 32 && Le(data, size - 16) == 0)
             {
