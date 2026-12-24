@@ -8,5 +8,6 @@ public static partial class FilterRegistry
         Add("hqdn3d", static () => new RecursiveDenoiser());
         Add("mpdecimate", static () => new DuplicateDropper());
         Add("smartblur", static () => new OutlineBlur());
+        Add("sab", static () => new ShapeAdaptiveBlur());
     }
 }
