@@ -22,7 +22,11 @@ public sealed class FftDnoizFilter : VideoFilter
         _b = Options.I("block");
         _o = (int)MathF.Round(_b * (float)Options.D("overlap"));
         (_prevCount, _nextCount) = (Options.I("prev"), Options.I("next"));
-        (_batch, _rowBatch) = (Math.Min(_b, 32), Math.Min(_b - _o, 32));
+        // about 32 is fastest, but it has to divide the block size
+        _batch = 32;
+        while (_b % _batch != 0) _batch--;
+        if (_batch < 8) _batch = _b;
+        _rowBatch = Math.Min(_b - _o, 32);
         _fft = new(_b, false, _batch);
         _ifft = new(_b, true, _batch);
         _ifftRows = new(_b, true, _rowBatch);
