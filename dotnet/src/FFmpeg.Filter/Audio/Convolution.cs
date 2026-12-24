@@ -1,6 +1,7 @@
 // Port of libavfilter/af_afir.c, afir_template.c and af_afirdsp.h (LGPL-2.1-or-later).
 using System.Numerics;
 using System.Numerics.Tensors;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
@@ -144,6 +145,55 @@ public sealed class FirFilter : ActivateFilter
         sum[2 * n] += t[2 * n] * c[2 * n];
     }
 
+    /// <summary>Two <see cref="MultiplyAdd"/> in one pass, in the same order; float only.</summary>
+    private static void MultiplyAddTwo(Span<float> sum, ReadOnlySpan<float> t0, ReadOnlySpan<float> c0, ReadOnlySpan<float> t1, ReadOnlySpan<float> c1, int n)
+    {
+        sum = sum[..(2 * n + 1)];
+        t0 = t0[..sum.Length];
+        c0 = c0[..sum.Length];
+        t1 = t1[..sum.Length];
+        c1 = c1[..sum.Length];
+        int i = 0;
+        if (Avx512F.IsSupported)
+        {
+            var sign = Vector512.Create(0x80000000L).AsSingle();
+            for (; i <= 2 * n - 16; i += 16)
+            {
+                var d = sum.Slice(i, 16);
+                var v = Vector512.Create<float>(d);
+                v += Product(Vector512.Create(t0.Slice(i, 16)), Vector512.Create(c0.Slice(i, 16)), sign);
+                v += Product(Vector512.Create(t1.Slice(i, 16)), Vector512.Create(c1.Slice(i, 16)), sign);
+                v.CopyTo(d);
+            }
+        }
+        else if (Avx.IsSupported)
+            for (; i <= 2 * n - 8; i += 8)
+            {
+                var d = sum.Slice(i, 8);
+                var v = Vector256.Create<float>(d);
+                v += Product256(Vector256.Create(t0.Slice(i, 8)), Vector256.Create(c0.Slice(i, 8)));
+                v += Product256(Vector256.Create(t1.Slice(i, 8)), Vector256.Create(c1.Slice(i, 8)));
+                v.CopyTo(d);
+            }
+        for (; i < 2 * n; i += 2)
+        {
+            sum[i] += t0[i] * c0[i] - t0[i + 1] * c0[i + 1];
+            sum[i + 1] += t0[i] * c0[i + 1] + t0[i + 1] * c0[i];
+            sum[i] += t1[i] * c1[i] - t1[i + 1] * c1[i + 1];
+            sum[i + 1] += t1[i] * c1[i + 1] + t1[i + 1] * c1[i];
+        }
+        sum[2 * n] += t0[2 * n] * c0[2 * n];
+        sum[2 * n] += t1[2 * n] * c1[2 * n];
+
+        // no fused operations: the results have to be those of the scalar code
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector512<float> Product(Vector512<float> a, Vector512<float> b, Vector512<float> sign) =>
+            Avx512F.DuplicateEvenIndexed(a) * b + (Avx512F.DuplicateOddIndexed(a) * Avx512F.Permute4x32(b, 0xb1) ^ sign);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<float> Product256(Vector256<float> a, Vector256<float> b) =>
+            Avx.AddSubtract(Avx.DuplicateEvenIndexed(a) * b, Avx.DuplicateOddIndexed(a) * Avx.Permute(b, 0xb1));
+    }
+
     private sealed class Segment<T>(int offset, int partitions, int size, int min) where T : struct, IBinaryFloatingPointIeee754<T>
     {
         public readonly int Partitions = partitions, Size = size, InputOffset = offset, Block = 2 * size + 2;
@@ -184,7 +234,16 @@ public sealed class FirFilter : ActivateFilter
             src.AsSpan(0, Size).CopyTo(Temp);
             Temp.AsSpan(Size).Clear();
             Forward.Transform(Temp, s.Blocks.AsSpan(s.Part * Block, Block));
-            for (int i = 0, j = s.Part; i < Partitions; i++, j = (j == 0 ? Partitions : j) - 1)
+            int first = 0, at = s.Part;
+            if (typeof(T) == typeof(float))
+                for (; first <= Partitions - 2; first += 2)
+                {
+                    int next = (at == 0 ? Partitions : at) - 1;
+                    MultiplyAddTwo((float[])(object)Sum, ((float[])(object)s.Blocks).AsSpan(at * Block, Block), ((float[])(object)s.Coeffs).AsSpan(first * Block, Block),
+                        ((float[])(object)s.Blocks).AsSpan(next * Block, Block), ((float[])(object)s.Coeffs).AsSpan((first + 1) * Block, Block), Size);
+                    at = (next == 0 ? Partitions : next) - 1;
+                }
+            for (int i = first, j = at; i < Partitions; i++, j = (j == 0 ? Partitions : j) - 1)
                 MultiplyAdd<T>(Sum, s.Blocks.AsSpan(j * Block, Block), s.Coeffs.AsSpan(i * Block, Block), Size);
             Inverse.Transform(Sum, Output);
             TensorPrimitives.Add(s.Buffer, Output.AsSpan(0, Size), s.Output);

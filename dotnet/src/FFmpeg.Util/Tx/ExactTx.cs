@@ -91,18 +91,32 @@ public sealed class ExactFft<T> where T : struct, IBinaryFloatingPointIeee754<T>
             _mixed.Split(src, out re, out im);
             return;
         }
-        re = _re.AsSpan(0, n);
-        im = _im.AsSpan(0, n);
+        Span<T> dr = _re.AsSpan(0, n), di = _im.AsSpan(0, n);
         src = src[..(2 * n)];
         var map = _map.AsSpan(0, n);
-        for (int i = 0; i < map.Length; i++)
+        int start = 0;
+        if (typeof(T) == typeof(float) && Sse.IsSupported)
+            for (; start <= map.Length - 4; start += 4)
+            {
+                var m = map.Slice(start, 4);
+                Vector128<float> a = Two(src, m[0], m[1]), b = Two(src, m[2], m[3]);
+                Sse.Shuffle(a, b, 0b10_00_10_00).As<float, T>().CopyTo(dr.Slice(start, 4));
+                Sse.Shuffle(a, b, 0b11_01_11_01).As<float, T>().CopyTo(di.Slice(start, 4));
+            }
+        for (int i = start; i < map.Length; i++)
         {
             int m = 2 * map[i];
-            re[i] = src[m];
-            im[i] = src[m + 1];
+            dr[i] = src[m];
+            di[i] = src[m + 1];
         }
-        Run(re, im);
+        Run(dr, di);
+        re = dr;
+        im = di;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Two(ReadOnlySpan<T> s, int a, int b) => 
+        Vector128.Create(Vector64.Create(s.Slice(2 * a, 2)).AsUInt64().ToScalar(), Vector64.Create(s.Slice(2 * b, 2)).AsUInt64().ToScalar()).AsSingle();
 
     /// <summary>The same with split input; the length must be a power of two.</summary>
     internal void Split(ReadOnlySpan<T> srcRe, ReadOnlySpan<T> srcIm, out Span<T> re, out Span<T> im)
