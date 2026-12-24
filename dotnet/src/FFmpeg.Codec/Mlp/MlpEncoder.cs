@@ -97,7 +97,7 @@ internal sealed class MlpEncoder : Encoder
     private static ReadOnlySpan<int> Extremes => [-9, 8, -8, 7, -15, 14];
 
     private readonly bool _mlp, _s32;
-    private readonly int _interval, _precision, _method, _search, _rematrix, _channels, _frameSize, _rateCode, _fs, _peak, _info, _arrangement, _presentation;
+    private readonly int _interval, _precision, _method, _lpcType, _lpcPasses, _search, _rematrix, _channels, _frameSize, _rateCode, _fs, _peak, _info, _arrangement, _presentation;
     private readonly Substream[] _s;
     private readonly AudioFrameQueue _queue;
     private readonly Lpc _lpc = new();
@@ -144,7 +144,8 @@ internal sealed class MlpEncoder : Encoder
         _search = Math.Clamp(options.GetInt("codebook_search", 3), 1, 100);
         _rematrix = Math.Clamp(options.GetInt("rematrix_precision", 1), 0, 14);
         _method = options.TryGetValue("prediction_order", out var m) && m is "search" or "4" ? Lpc.OrderSearch : Lpc.OrderEst;
-        if (options.TryGetValue("lpc_type", out var t) && t is "cholesky" or "3") throw FFmpegException.NotSupported("Cholesky LPC analysis");
+        _lpcType = options.TryGetValue("lpc_type", out var t) && t is "cholesky" or "3" ? Lpc.TypeCholesky : Lpc.TypeLevinson;
+        _lpcPasses = options.GetInt("lpc_passes", 2);
         if (mlp)
         {
             _arrangement = MlpLayout.IndexOf(mask);
@@ -400,7 +401,7 @@ internal sealed class MlpEncoder : Encoder
             p.Samples[ch].AsSpan(0, p.BlockSize).CopyTo(_lpcSamples.AsSpan(n));
             n += p.BlockSize;
         }
-        int order = _lpc.CalcCoefs(_lpcSamples.AsSpan(0, n), 1, _maxOrder[ch], precision, _coefs, _shifts, _method, Math.Max(0, 8 - (16 - precision)), 15, 8);
+        int order = _lpc.CalcCoefs(_lpcSamples.AsSpan(0, n), 1, _maxOrder[ch], precision, _coefs, _shifts, _method, Math.Max(0, 8 - (16 - precision)), 15, 8, _lpcType, _lpcPasses);
         (f.Order, f.Shift) = (order, _shifts[order - 1]);
         Span<int> c = f.Coeff;
         _coefs.AsSpan((order - 1) * Lpc.MaxOrder, order).CopyTo(c);

@@ -41,9 +41,11 @@ public static class BitstreamFilters
             "av1_frame_merge" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1FrameMergeFilter(),
             "av1_metadata" when par.CodecId == CodecId.Av1 => new MoreVideo.Av1MetadataFilter(par, options.Remove("td", out var td) ? td : null, Flag(options, "delete_padding")),
             "evc_frame_merge" when par.CodecId == CodecId.Evc => new MoreVideo.EvcFrameMergeFilter(),
+            "dca_core" when par.CodecId == CodecId.Dts => new DcaCoreFilter(par),
+            "truehd_core" when par.CodecId == CodecId.Truehd => new TrueHdCoreFilter(par),
             "vp9_superframe" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeFilter(),
             "vp9_superframe_split" when par.CodecId == CodecId.Vp9 => new Vp9SuperframeSplitFilter(),
-            "extract_extradata" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "av1_frame_merge" or "av1_metadata" or "evc_frame_merge" or "vp9_superframe" or "vp9_superframe_split" =>
+            "extract_extradata" or "dca_core" or "truehd_core" or "aac_adtstoasc" or "h264_mp4toannexb" or "hevc_mp4toannexb" or "vvc_mp4toannexb" or "av1_frame_merge" or "av1_metadata" or "evc_frame_merge" or "vp9_superframe" or "vp9_superframe_split" =>
                 throw FFmpegException.InvalidArgument($"Codec '{CodecDescriptors.GetName(par.CodecId)}' ({(int)par.CodecId}) is not supported by the bitstream filter '{name}'."),
             _ => throw new FFmpegException(ErrorCode.FilterNotFound, $"Unknown bitstream filter '{name}'"),
         };

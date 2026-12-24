@@ -12,6 +12,7 @@ internal sealed class AudioFrameQueue(int sampleRate, Rational timeBase, int ini
     private int _remainingDelay = initialPadding, _outputDelay = initialPadding;
 
     public int RemainingSamples { get; private set; } = initialPadding;
+    public int Count => _frames.Count;
     /// <summary>False until the first frame was added.</summary>
     public bool Used { get; private set; }
 

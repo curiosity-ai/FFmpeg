@@ -57,7 +57,14 @@ public static class MlpCommon
         return map;
     }
 
-    internal static ushort Checksum16(ReadOnlySpan<byte> d) => (ushort)(s_crc2D.Update(0, d[..^2]) ^ BinaryPrimitives.ReadUInt16LittleEndian(d[^2..]));
+    public static ushort Checksum16(ReadOnlySpan<byte> d) => (ushort)(s_crc2D.Update(0, d[..^2]) ^ BinaryPrimitives.ReadUInt16LittleEndian(d[^2..]));
+    /// <summary>ff_mlp_read_major_sync: the size of the header, 0 if it is invalid.</summary>
+    public static int MajorSyncSize(ReadOnlySpan<byte> d, out int substreams)
+    {
+        bool ok = MlpHeader.TryParse(d, out var h);
+        substreams = h.Substreams;
+        return ok ? h.Size : 0;
+    }
     internal static byte Checksum8(ReadOnlySpan<byte> d) => (byte)(s_crc63.Update(0x3c, d[..^1]) ^ d[^1]);
 
     internal static byte RestartChecksum(ReadOnlySpan<byte> buf, int bits)

@@ -184,7 +184,15 @@ public abstract partial class CLib
     }
 
     public static AVFrame av_frame_alloc() => new();
-    public static void av_frame_free(ref AVFrame f) { if (f is not null) av_frame_unref(f); f = null!; }
+    /// <summary>Clones that were freed, for the queues of audio encoders.</summary>
+    [ThreadStatic] private static Stack<AVFrame>? t_clones;
+    public static void av_frame_free(ref AVFrame f)
+    {
+        if (f is null) return;
+        av_frame_unref(f);
+        if (f.IsClone && (t_clones ??= new()).Count < 64) { f.IsClone = false; t_clones.Push(f); }
+        f = null!;
+    }
     public static void av_frame_unref(AVFrame f)
     {
         if (f is null) return;
@@ -202,7 +210,13 @@ public abstract partial class CLib
         return 0;
     }
     public static int av_frame_replace(AVFrame d, AVFrame s) { av_frame_unref(d); return s.data[0].IsNull ? 0 : av_frame_ref(d, s); }
-    public static AVFrame av_frame_clone(AVFrame s) { var f = new AVFrame(); av_frame_ref(f, s); return f; }
+    public static AVFrame av_frame_clone(AVFrame s) 
+    {
+        var f = t_clones is { Count: > 0 } c ? c.Pop() : new AVFrame();
+        av_frame_ref(f, s);
+        f.IsClone = true;
+        return f;
+    }
     public static void av_frame_move_ref(AVFrame d, AVFrame s) { av_frame_ref(d, s); av_frame_unref(s); }
     public static int av_frame_is_writable(AVFrame f)
     {
@@ -317,6 +331,15 @@ public abstract partial class CLib
         (p.data, p.size, p.flags, p.stream_index, p.pts, p.dts, p.duration, p.pos, p.time_base, p.side_data, p.side_data_elems, p.Side, p.Owner) =
             (default, 0, 0, 0, FFConst.NoPts, FFConst.NoPts, 0, -1, new(0, 1), default, 0, null, null);
     }
+    public static uint av_xiphlacing(PU8 s, uint v)
+    {
+        uint n = 0;
+        for (; v >= 0xff; v -= 0xff) s[(int)n++] = 0xff;
+        s[(int)n++] = (byte)v;
+        return n;
+    }
+    /// <summary>The opaque of the frame: the port has none.</summary>
+    public static int ff_encode_reordered_opaque(AVCodecContext c, AVPacket p, AVFrame f) => 0;
     public static int av_new_packet(AVPacket p, int size)
     {
         if (size < 0 || size >= int.MaxValue - 64) return -22;

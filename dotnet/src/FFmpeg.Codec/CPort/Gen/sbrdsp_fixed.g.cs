@@ -8,7 +8,7 @@ namespace FFmpeg.Codec.CPort;
 
 public partial class AacFixed
 {
-    public static ReadOnlySpan<int> ff_sbr_noise_table_fixed => [
+    public static readonly PS32 ff_sbr_noise_table_fixed = PS32.Of([
         (int)(-0.999481558f * 2147483648d + 0.5), (int)(-0.594834149f * 2147483648d + 0.5), (int)(0.971134543f * 2147483648d + 0.5),
         (int)(-0.67528516f * 2147483648d + 0.5), (int)(0.141300514f * 2147483648d + 0.5), (int)(-0.950909852f * 2147483648d + 0.5),
         (int)(-0.470054954f * 2147483648d + 0.5), (int)(-0.373405486f * 2147483648d + 0.5), (int)(0.807050645f * 2147483648d + 0.5),
@@ -356,7 +356,7 @@ public partial class AacFixed
         (int)(0.807050645f * 2147483648d + 0.5), (int)(0.296536684f * 2147483648d + 0.5), (int)(-0.389814794f * 2147483648d + 0.5),
         (int)(0.895726084f * 2147483648d + 0.5), (int)(-0.0105304988f * 2147483648d + 0.5), (int)(-0.669590592f * 2147483648d + 0.5),
         (int)(-0.912663698f * 2147483648d + 0.5), (int)(-0.115229383f * 2147483648d + 0.5),
-    ];
+    ]);
 
     public void ff_sbrdsp_init_fixed(SBRDSPContext s)
     {

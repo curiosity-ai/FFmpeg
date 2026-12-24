@@ -379,3 +379,65 @@ patch('Evrc', {
     /* first"""})
 MODULES['DolbyE'].setdefault('skip', []).extend(['parse_mantissas', 'transform', 'bit_allocate', 'calc_lowcomp', 'log_add'])
 MODULES['TwinVq'].setdefault('skip', []).extend(['eval_lpc_spectrum', 'eval_lpcenv', 'eval_lpcenv_or_interp', 'interpolate', 'twinvq_memset_float', 'dequant'])
+
+# ---- encoders ----
+for _n, _s in {'Mp2Enc': ['mpegaudiodata', 'mpegaudiodsp_data', 'mpegaudiotabs', 'mpegaudio', 'mpegaudioenc'], 'WavPackEnc': ['wavpackdata', 'wavpackenc'], 'VorbisEnc': ['vorbis_data', 'vorbis', 'vorbisenc']}.items():
+    MODULES[_n] = dict(src=c(*_s), hook='MiscAudioC')
+patch('VorbisEnc', {k: '' for k in ['                    assert(!(psize % book->ndimensions));\n', '                    assert(rc->type == 0 || rc->type == 2);\n', '                assert(l != csub);\n', '        assert(cb->lookup);\n', '        assert(cb->ndimensions >= 2);\n', '    assert(book->dimensions);\n']})
+patch('VorbisEnc', {'static const int a[] = {0, 1, 2, 2, 3, 3, 4, 4};\n        fc->partition_to_class[i] = a[i]': 'static const int classes[] = {0, 1, 2, 2, 3, 3, 4, 4};\n        fc->partition_to_class[i] = classes[i]',
+    'static const int a[] = {\n             93': 'static const int xlist[] = {\n             93', 'fc->list[i].x = a[i - 2]': 'fc->list[i].x = xlist[i - 2]'})
+patch('VorbisEnc', {'ff_bufqueue_add(avctx, ': 'ff_bufqueue_add(NULL, '})
+patch('Mp2Enc', {"""    union {
+        float scale_factor_inv_table[64];
+        struct {
+            int8_t scale_factor_shift[64];
+            unsigned short scale_factor_mult[64];
+        };
+    };
+""": """    float scale_factor_inv_table[64];
+    int8_t scale_factor_shift[64];
+    unsigned short scale_factor_mult[64];
+"""})
+patch('WavPackEnc', {'s->decorr_specs = decorr_filters[s->decorr_filter];': """switch (s->decorr_filter) {
+    case 0: s->decorr_specs = fast_specs; break;
+    case 1: s->decorr_specs = default_specs; break;
+    case 2: s->decorr_specs = high_specs; break;
+    default: s->decorr_specs = very_high_specs; break;
+    }"""})
+patch('VorbisEnc', {'vorbis_enc_codebook * book = &venc->codebooks[nbook];\n                    float *buf = coeffs + samples*j + rc->begin + p*psize;\n                    if (nbook == -1)\n                        continue;\n':
+    'if (nbook == -1)\n                        continue;\n                    vorbis_enc_codebook * book = &venc->codebooks[nbook];\n                    float *buf = coeffs + samples*j + rc->begin + p*psize;\n'})
+MODULES['OpusEnc'] = dict(src=c('opus/tab', 'opus/frame_duration_tab', 'opus/rc', 'opus/pvq', 'opus/celt', 'opus/enc_psy', 'opus/enc'), hook='MiscAudioC')
+patch('OpusEnc', {'void *tmp[FF_BUFQUEUE_SIZE];': 'OpusPsyStep *tmp[FF_BUFQUEUE_SIZE];', 'ff_bufqueue_add(avctx, ': 'ff_bufqueue_add(NULL, '})
+for m in ('WavPackEnc', 'VorbisEnc'):
+    MODULES[m].setdefault('incpatch', {})['libavcodec/put_bits.h'] = {'    int bit_left;': '    int bit_left, le;'}
+patch('WavPackEnc', {'    init_put_bits(&s->pb, ': '    s->pb.le = 1;\n    init_put_bits(&s->pb, '})
+patch('VorbisEnc', {'    init_put_bits(&pb, ': '    pb.le = 1;\n    init_put_bits(&pb, '})
+# The window product reads 8 floats after the samples (times zero).
+MODULES['OpusEnc']['incpatch'] = {'libavcodec/opus/celt.h': {'samples)[FFALIGN(CELT_MAX_FRAME_SIZE, 16)]': 'samples)[FFALIGN(CELT_MAX_FRAME_SIZE, 16) + 16]',
+    '#include "dsp.h"': '#include "libavcodec/opus/dsp.h"', '#include "rc.h"': '#include "libavcodec/opus/rc.h"'}}
+patch('OpusEnc', {'#include "pvq.h"': '#include "libavcodec/opus/celt.h"\n#include "pvq.h"'})
+
+# ---- the remaining decoders and containers ----
+for _n, _s in {'Apac': 'apac', 'DssSp': 'dss_sp', 'Ds2': 'ds2', 'DssMixed': 'dss_mixed', 'DvAudio': 'dvaudiodec', 'PcmBluray': 'pcm-bluray', 'PcmDvd': 'pcm-dvd', 'PcmDvda': 'pcm-dvda',
+               'PcmBlurayEnc': 'pcm-blurayenc', 'PcmDvdEnc': 'pcm-dvdenc'}.items():
+    MODULES[_n] = dict(src=c(_s), hook='MiscAudioC')
+for m in ('acedec', 'apac', 'codec2', 'dradec', 'lc3', 'sacddec', 'dss dss_metadata ds2crypto', 'ds2'):
+    n = 'Fmt_' + m.split()[0]
+    MODULES[n] = dict(src=f(*reversed(m.split())), base='FmtBase', cls=n)
+MODULES['Fmt_ds2']['base'] = 'Fmt_dss'
+_fpp = '    { "frames_per_packet", "Number of frames to read at a time.", offsetof(Codec2Context, frames_per_packet), AV_OPT_TYPE_INT, {.i64 = 1}, 1, INT_MAX, AV_OPT_FLAG_DECODING_PARAM},\n'
+patch('Fmt_codec2', {'static const AVOption codec2_options[] = {\n    FRAMES_PER_PACKET,\n': 'static const AVOption codec2_options[] = {\n' + _fpp,
+    '    CODEC2_AVOPTIONS("codec2 mode [mandatory]", Codec2Context, -1, -1, AV_OPT_FLAG_DECODING_PARAM),\n    FRAMES_PER_PACKET,\n':
+    '    { "mode", "codec2 mode [mandatory]", offsetof(Codec2Context, mode), AV_OPT_TYPE_INT, {.i64 = -1}, -1, CODEC2_MODE_MAX, .flags = AV_OPT_FLAG_DECODING_PARAM, .unit = "codec2_mode"},\n' +
+    ''.join('    { "%s", "%s", 0, AV_OPT_TYPE_CONST, {.i64 = %d}, .flags = AV_OPT_FLAG_DECODING_PARAM, .unit = "codec2_mode"},\n' % (n, n, i) for i, n in enumerate(('3200', '2400', '1600', '1400', '1300', '1200', '700', '700B', '700C'))) + _fpp})
+MODULES['Fmt_dss']['src'] = ['libavutil/aes.c', 'libavutil/sha.c', 'libavutil/sha512.c'] + MODULES['Fmt_dss']['src']
+MODULES['Fmt_ds2']['skip'] = ['ds2_open_dss']
+patch('Fmt_sacddec', {'    static const struct {\n        int offset;\n        const char *key;\n    } texts[]': '    static const struct c2cs_text {\n        int offset;\n        const char *key;\n    } texts[]'})
+MODULES['Fmt_sacddec'].update(base='SmallBase', skip=['put_iso8859'])
+MODULES['Ftr'] = dict(src=c('ftr'), base='AacFixed', hook='MiscAudioC')
+patch('PcmDvda', {'const PCMDVDAHeader *header = (const PCMDVDAHeader *)avpkt->data;': 'PCMDVDAHeader hd, *header = &hd;',
+    '    header_size = offsetof(PCMDVDAHeader, first_access_unit_pointer) +': '    hd.private_header_length = avpkt->data[2]; hd.quantization = avpkt->data[6]; hd.sampling_frequency = avpkt->data[7]; hd.channel_assignment = avpkt->data[9];\n    header_size = 3 +'})
+patch('DssMixed', {'av_opt_set(sub, "codec_whitelist", avctx->codec_whitelist, 0)': 'av_opt_set(sub, "codec_whitelist", NULL, 0)'})
+patch('Fmt_dss', {'memcpy(a->round_key[0].u8, key, KC * 4);': 'for (i = 0; i < KC * 4; i++) a->round_key[i >> 4].u8[i & 15] = key[i];',
+    'memcpy((unsigned char*)a->round_key + t, tk, KC * 4);': 'for (i = 0; i < KC * 4 && t + i < 240; i++) a->round_key[(t + i) >> 4].u8[(t + i) & 15] = tk[i >> 2][i & 3];'})
+patch('Fmt_lc3', {'check_frame_length(s, ': 'check_frame_length(NULL, '})

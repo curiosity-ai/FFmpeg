@@ -12,10 +12,10 @@ public partial class AacFixed
 
     public PF32 ff_aac_pow34sf_tab = PF32.New(428);
 
-    public static ReadOnlySpan<float> ff_ltp_coef => [
+    public static readonly PF32 ff_ltp_coef = PF32.Of([
         (float)0.57082900000000003, (float)0.69661600000000001, (float)0.81300399999999995, (float)0.911304, (float)0.98489999999999999,
         (float)1.0678939999999999, (float)1.194601, (float)1.3695329999999999,
-    ];
+    ]);
 
     public static readonly PF32 tns_tmp2_map_0_3 = PF32.Of([
         (float)0d, (float)(-0.43388373000000002), (float)(-0.78183150000000001), (float)(-0.97492789999999995), (float)0.98480772999999999,
@@ -42,7 +42,7 @@ public partial class AacFixed
 
     public PF32 ff_aac_kbd_short_128 = PF32.New(128);
 
-    public static ReadOnlySpan<float> ff_aac_eld_window_512 => [
+    public static readonly PF32 ff_aac_eld_window_512 = PF32.Of([
         (float)0.0033883400000000001, (float)0.0056774499999999997, (float)0.0084767699999999997, (float)0.01172641, (float)0.01532555,
         (float)0.019176639999999998, (float)0.023188090000000001, (float)0.027292589999999999, (float)0.031445029999999999, (float)0.03560261,
         (float)0.039724990000000002, (float)0.043797830000000003, (float)0.047830940000000002, (float)0.051833570000000002,
@@ -473,7 +473,7 @@ public partial class AacFixed
         (float)(-0.00122817), (float)(-0.0012162200000000001), (float)(-0.00120397), (float)(-0.00119141), (float)(-0.00117859),
         (float)(-0.00116552), (float)(-0.00115223), (float)(-0.0011387700000000001), (float)(-0.00112517), (float)(-0.00111144),
         (float)(-0.00109764), (float)(-0.00108377), (float)(-0.00106989),
-    ];
+    ]);
 
     public static readonly PS32 ff_aac_eld_window_512_fixed = PS32.Of([
         3638202, 6096116, 9101862, 12591137, 16455684, 20590760, 24898022, 29305196, 33763844, 38228012, 42654384, 47027560, 51358080,
@@ -629,7 +629,7 @@ public partial class AacFixed
         -1178582, -1163689, -1148786,
     ]);
 
-    public static ReadOnlySpan<float> ff_aac_eld_window_480 => [
+    public static readonly PF32 ff_aac_eld_window_480 = PF32.Of([
         (float)0.00101191, (float)0.0044039700000000001, (float)0.0071866899999999999, (float)0.0107213, (float)0.014597570000000001,
         (float)0.018759540000000002, (float)0.023089869999999998, (float)0.027515410000000001, (float)0.031981299999999997,
         (float)0.036437379999999998, (float)0.040852899999999998, (float)0.04522835, (float)0.049576200000000001, (float)0.053904540000000001,
@@ -1036,7 +1036,7 @@ public partial class AacFixed
         (float)(-0.00121233), (float)(-0.00119972), (float)(-0.00118676), (float)(-0.00117347), (float)(-0.0011598800000000001),
         (float)(-0.00114605), (float)(-0.001132), (float)(-0.0011177800000000001), (float)(-0.0011034300000000001), (float)(-0.00108898),
         (float)(-0.0010744800000000001), (float)(-0.00105995),
-    ];
+    ]);
 
     public static readonly PS32 ff_aac_eld_window_480_fixed = PS32.Of([
         1086530, 4728727, 7716650, 11511908, 15674021, 20142902, 24792560, 29544446, 34339660, 39124340, 43865468, 48563572, 53232040,
@@ -1234,37 +1234,37 @@ public partial class AacFixed
         }
     }
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_1024 => [
+    public static readonly PU8 ff_aac_num_swb_1024 = PU8.Of([
         41, 41, 47, 49, 49, 51, 47, 47, 43, 43, 43, 40, 40,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_960 => [
+    public static readonly PU8 ff_aac_num_swb_960 = PU8.Of([
         40, 40, 46, 49, 49, 49, 46, 46, 42, 42, 42, 40, 40,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_768 => [
+    public static readonly PU8 ff_aac_num_swb_768 = PU8.Of([
         37, 37, 41, 43, 43, 43, 43, 43, 39, 39, 39, 37, 37,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_512 => [
+    public static readonly PU8 ff_aac_num_swb_512 = PU8.Of([
         0, 0, 0, 36, 36, 37, 31, 31, 0, 0, 0, 0, 0,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_480 => [
+    public static readonly PU8 ff_aac_num_swb_480 = PU8.Of([
         0, 0, 0, 35, 35, 37, 30, 30, 0, 0, 0, 0, 0,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_128 => [
+    public static readonly PU8 ff_aac_num_swb_128 = PU8.Of([
         12, 12, 12, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_num_swb_96 => [
+    public static readonly PU8 ff_aac_num_swb_96 = PU8.Of([
         12, 12, 12, 12, 12, 12, 14, 14, 14, 14, 14, 14, 14,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_pred_sfb_max => [
+    public static readonly PU8 ff_aac_pred_sfb_max = PU8.Of([
         33, 33, 38, 40, 40, 40, 41, 41, 37, 37, 37, 34, 34,
-    ];
+    ]);
 
     public static readonly PU32 ff_aac_scalefactor_code = PU32.Of([
         262120u, 262118u, 262119u, 262117u, 524277u, 524273u, 524269u, 524278u, 524270u, 524271u, 524272u, 524284u, 524285u, 524287u, 524286u,
@@ -1442,9 +1442,9 @@ public partial class AacFixed
         11, 11, 11, 11, 12, 12, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 5,
     ]);
 
-    public static ReadOnlySpan<ushort> ff_aac_spectral_sizes => [
+    public static readonly PU16 ff_aac_spectral_sizes = PU16.Of([
         81, 81, 81, 81, 81, 81, 64, 64, 169, 169, 289,
-    ];
+    ]);
 
     public static readonly PF32 codebook_vector0 = PF32.Of([
         (float)(-1d), (float)(-1d), (float)(-1d), (float)(-1d), (float)(-1d), (float)(-1d), (float)(-1d), (float)0d, (float)(-1d),
@@ -1789,7 +1789,7 @@ public partial class AacFixed
         8688, 8960,
     ]);
 
-    public static ReadOnlySpan<ushort> ff_aac_ac_msb_cdfs => [
+    public static readonly PU16 ff_aac_ac_msb_cdfs = PU16.Of([
         708, 706, 579, 569, 568, 567, 479, 469, 297, 138, 97, 91, 72, 52, 38, 34, 0, 7619, 6917, 6519, 6412, 5514, 5003, 4683, 4563, 3907,
         3297, 3125, 3060, 2904, 2718, 2631, 2590, 0, 7263, 4888, 4810, 4803, 1889, 415, 335, 327, 195, 72, 52, 49, 36, 20, 15, 14, 0, 3626,
         2197, 2188, 2187, 582, 57, 47, 46, 30, 12, 9, 8, 6, 4, 3, 2, 0, 7806, 5541, 5451, 5441, 2720, 834, 691, 674, 487, 243, 179, 167, 139,
@@ -1838,13 +1838,13 @@ public partial class AacFixed
         1625, 1556, 1187, 589, 371, 330, 283, 200, 149, 131, 0, 15870, 15076, 14615, 14369, 13586, 12034, 10990, 10423, 9953, 8908, 8031,
         7488, 7233, 6648, 6101, 5712, 0, 1693, 978, 976, 975, 194, 18, 16, 15, 11, 7, 6, 5, 4, 3, 2, 1, 0, 7992, 5218, 5147, 5143, 2152, 366,
         282, 276, 173, 59, 38, 35, 27, 16, 11, 10, 0,
-    ];
+    ]);
 
-    public static ReadOnlySpan<ushort> ff_aac_ac_lsb_cdfs => [
+    public static readonly PU16 ff_aac_ac_lsb_cdfs = PU16.Of([
         12571, 10569, 3696, 0, 12661, 5700, 3751, 0, 10827, 6884, 2929, 0,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_aac_ac_lookup_m => [
+    public static readonly PU8 ff_aac_ac_lookup_m = PU8.Of([
         1, 52, 13, 19, 18, 37, 0, 58, 5, 0, 33, 19, 31, 26, 29, 54, 36, 43, 27, 51, 55, 41, 29, 51, 55, 51, 55, 51, 55, 51, 44, 0, 33, 19, 37,
         42, 0, 33, 36, 18, 44, 30, 55, 36, 31, 53, 55, 36, 53, 55, 53, 55, 56, 45, 33, 41, 30, 33, 19, 45, 54, 56, 41, 54, 55, 36, 54, 56, 55,
         56, 0, 32, 35, 32, 35, 54, 56, 36, 59, 36, 38, 41, 31, 48, 45, 13, 18, 63, 45, 33, 28, 42, 0, 33, 18, 30, 54, 56, 54, 55, 63, 30, 13,
@@ -1867,9 +1867,9 @@ public partial class AacFixed
         47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23, 47, 39, 23,
         47, 39, 23, 47, 23, 47, 43, 0, 39, 0, 0, 17, 21, 0, 17, 17, 39, 39, 21, 23, 21, 23, 21, 23, 39, 23, 39, 23, 39, 23, 39, 23, 39, 23,
         39, 23, 39, 23, 39, 23, 39, 23, 39, 23, 39, 21, 39, 39, 21, 39,
-    ];
+    ]);
 
-    public static ReadOnlySpan<uint> ff_aac_ac_hash_m => [
+    public static readonly PU32 ff_aac_ac_hash_m = PU32.Of([
         260u, 778u, 1296u, 1814u, 2591u, 3886u, 69888u, 1118467u, 1118982u, 1119286u, 1119779u, 1120553u, 1122094u, 1122843u, 1123381u,
         1123873u, 1125650u, 1126704u, 1127197u, 1127733u, 1128760u, 1130779u, 1131571u, 1132085u, 1134377u, 1140277u, 1142564u, 1143859u,
         1179407u, 1184002u, 1184557u, 1184822u, 1185315u, 1186066u, 1188159u, 1188653u, 1188918u, 1189432u, 1190441u, 1191723u, 1192493u,
@@ -1929,7 +1929,7 @@ public partial class AacFixed
         71263509u, 71302935u, 72308007u, 72351511u, 73334807u, 73400087u, 74409239u, 74514471u, 75449383u, 75563047u, 76478997u, 76545839u,
         77546535u, 77594415u, 78554919u, 78642991u, 79600661u, 79691567u, 80630823u, 80740143u, 81671463u, 81788695u, 82724391u, 82837271u,
         83817255u, 83885871u, 100667175u, 111148823u, 117440279u, 135331863u, 149946133u, 4294967040u,
-    ];
+    ]);
 
     public static readonly PU16 swb_offset_1024_96 = PU16.Of([
         0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 156, 172, 188, 212, 240, 276, 320,
@@ -2115,40 +2115,40 @@ public partial class AacFixed
         0, 4, 8, 12, 16, 20, 24, 28, 36, 44, 52, 60, 72, 88, 96,
     ]);
 
-    public static ReadOnlySpan<byte> ff_tns_max_bands_1024 => [
+    public static readonly PU8 ff_tns_max_bands_1024 = PU8.Of([
         31, 31, 34, 40, 42, 51, 46, 46, 42, 42, 42, 39, 39,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_tns_max_bands_512 => [
+    public static readonly PU8 ff_tns_max_bands_512 = PU8.Of([
         0, 0, 0, 31, 32, 37, 31, 31, 0, 0, 0, 0, 0,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_tns_max_bands_480 => [
+    public static readonly PU8 ff_tns_max_bands_480 = PU8.Of([
         0, 0, 0, 31, 32, 37, 30, 30, 0, 0, 0, 0, 0,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_tns_max_bands_128 => [
+    public static readonly PU8 ff_tns_max_bands_128 = PU8.Of([
         9, 9, 10, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_tns_max_bands_usac_1024 => [
+    public static readonly PU8 ff_tns_max_bands_usac_1024 = PU8.Of([
         31, 31, 34, 40, 42, 51, 47, 47, 43, 43, 43, 40, 40,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_tns_max_bands_usac_128 => [
+    public static readonly PU8 ff_tns_max_bands_usac_128 = PU8.Of([
         9, 9, 10, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15,
-    ];
+    ]);
 
-    public static ReadOnlySpan<byte> ff_usac_noise_fill_start_offset => [
+    public static readonly PU8 ff_usac_noise_fill_start_offset = PU8.Of([
         160, 20, 120, 15,
-    ];
+    ]);
 
-    public static ReadOnlySpan<int> ff_aac_usac_samplerate => [
+    public static readonly PS32 ff_aac_usac_samplerate = PS32.Of([
         96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350, -1, -1, 57600, 51200, 40000, 38400, 34150,
         28800, 25600, 20000, 19200, 17075, 14400, 12800, 9600, -1, -1, -1, -1,
-    ];
+    ]);
 
-    public static ReadOnlySpan<float> ff_aac_usac_mdst_filt_cur => [
+    public static readonly PF32 ff_aac_usac_mdst_filt_cur = PF32.Of([
         (float)0d, (float)0d, (float)0.5, (float)0d, (float)(-0.5), (float)0d, (float)0d, (float)0.091496999999999995, (float)0d,
         (float)0.58142700000000003, (float)0d, (float)(-0.58142700000000003), (float)0d, (float)(-0.091496999999999995),
         (float)0.045747999999999997, (float)0.057237999999999997, (float)0.54071400000000003, (float)0d, (float)(-0.54071400000000003),
@@ -2172,7 +2172,7 @@ public partial class AacFixed
         (float)(-0.63500999999999996), (float)(-0.0014159999999999999), (float)(-0.20742099999999999), (float)0.20742099999999999,
         (float)(-0.0014159999999999999), (float)0.63500999999999996, (float)0d, (float)(-0.63500999999999996), (float)0.0014159999999999999,
         (float)(-0.20742099999999999),
-    ];
+    ]);
 
     public static ReadOnlySpan<ushort> swb_offset_120_64 => [
         0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 92, 120,

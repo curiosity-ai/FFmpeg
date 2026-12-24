@@ -43,7 +43,12 @@ public sealed class AVFloatDSPContext
         for (; i <= n - 8; i += 8) CLib.Store8(d, i, CLib.Load8(a, i) * CLib.Load8(b, i));
         for (; i < n; i++) d[i] = a[i] * b[i];
     }
-    public void vector_fmul_reverse(PF32 d, PF32 a, PF32 b, int n) { for (int i = 0; i < n; i++) d[i] = a[i] * b[n - 1 - i]; }
+    public void vector_fmul_reverse(PF32 d, PF32 a, PF32 b, int n)
+    {
+        int i = 0;
+        for (; i <= n - 8; i += 8) CLib.Store8(d, i, CLib.Load8(a, i) * Vector256.Shuffle(CLib.Load8(b, n - 8 - i), Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0)));
+        for (; i < n; i++) d[i] = a[i] * b[n - 1 - i];
+    }
     public void vector_fmul_add(PF32 d, PF32 a, PF32 b, PF32 c, int n)
     {
         int i = 0;
@@ -135,8 +140,10 @@ public sealed class AudioFrameQueue
     public int remaining_samples => Q?.RemainingSamples ?? 0;
     /// <summary>Not zero once a frame was added.</summary>
     public int frame_alloc => Q is { Used: true } ? 1 : 0;
-    public int frame_count => frame_alloc;
+    public int frame_count => Q?.Count ?? 0;
 }
+
+public sealed class AVAudioFifo { internal byte[][] Data = []; internal int Bytes, Start, Count; }
 
 /// <summary>SwrContext for DSD to planar float PCM only.</summary>
 public sealed class SwrContext { internal SwResample.Dsd2Pcm[] D = []; internal float[] Tmp = []; internal bool Planar; }
@@ -242,7 +249,12 @@ public abstract partial class CLib
     // ---- encoders ----
     public static void ff_af_queue_init(AVCodecContext c, AudioFrameQueue q) => q.Q = new(c.sample_rate, c.time_base, c.initial_padding);
     public static void ff_af_queue_close(AudioFrameQueue q) { }
-    public static int ff_af_queue_add(AudioFrameQueue q, AVFrame f) { q.Q!.Add(f.pts, f.nb_samples); return 0; }
+    public static int ff_af_queue_add(AudioFrameQueue q, AVFrame f) 
+    {
+        int n = f.nb_samples, discard = f.Trim is { } t ? System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(t.AsSpan(4)) : 0;
+        q.Q!.Add(f.pts, discard > 0 && discard < n ? n - discard : n);
+        return 0;
+    }
     public static int ff_af_queue_remove(AudioFrameQueue q, int n, AVPacket p)
     {
         q.Tmp.SideData = null;
@@ -329,6 +341,45 @@ public abstract partial class CLib
     }
 
     // ---- nested decoders ----
+    // ---- audio_fifo.h ----
+    public static AVAudioFifo av_audio_fifo_alloc(int fmt, int channels, int n)
+    {
+        var f = (SampleFormat)fmt;
+        var a = new AVAudioFifo { Data = new byte[f.IsPlanar ? channels : 1][], Bytes = f.BytesPerSample * (f.IsPlanar ? 1 : channels) };
+        for (int i = 0; i < a.Data.Length; i++) a.Data[i] = new byte[Math.Max(n, 1) * a.Bytes];
+        return a;
+    }
+    public static void av_audio_fifo_free(AVAudioFifo a) { }
+    public static int av_audio_fifo_size(AVAudioFifo a) => a.Count;
+    public static int av_audio_fifo_write(AVAudioFifo a, SPtr<PU8> data, int n)
+    {
+        int count = a.Count * a.Bytes, bytes = n * a.Bytes;
+        if ((a.Start + a.Count + n) * a.Bytes > a.Data[0].Length)
+        {
+            for (int i = 0; i < a.Data.Length; i++)
+            {
+                var to = count + bytes > a.Data[i].Length ? new byte[2 * (count + bytes)] : a.Data[i];
+                a.Data[i].AsSpan(a.Start * a.Bytes, count).CopyTo(to);
+                a.Data[i] = to;
+            }
+            a.Start = 0;
+        }
+        for (int i = 0; i < a.Data.Length; i++) data[i].Bytes(bytes).CopyTo(a.Data[i].AsSpan(a.Start * a.Bytes + count));
+        a.Count += n;
+        return n;
+    }
+    public static int av_audio_fifo_read(AVAudioFifo a, SPtr<PU8> data, int n)
+    {
+        n = Math.Min(n, a.Count);
+        for (int i = 0; i < a.Data.Length; i++) a.Data[i].AsSpan(a.Start * a.Bytes, n * a.Bytes).CopyTo(data[i].Bytes(n * a.Bytes));
+        (a.Start, a.Count) = (a.Count == n ? 0 : a.Start + n, a.Count - n);
+        return n;
+    }
+
+    // ---- opt.h, for nested decoders ----
+    public static int av_opt_set(AVCodecContext c, string name, PS8 value, int flags) => 0;
+    public static int av_opt_set_int(AVCodecContext c, string name, long value, int flags) { (c.InnerOptions ??= new())[name] = value.ToString(); return 0; }
+
     public static AVCodec avcodec_find_decoder(int id) => CodecRegistry.FindDecoder((CodecId)id) is { } d ? new() { id = id, name = d.Name, type = 1 } : null!;
     public static int av_dict_copy(ref AVDictionary d, AVDictionary? s, int flags)
     {

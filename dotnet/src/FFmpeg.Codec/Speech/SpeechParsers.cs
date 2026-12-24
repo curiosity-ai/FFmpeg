@@ -226,6 +226,42 @@ namespace FFmpeg.Codec.Speech
         }
     }
 
+    /// <summary>libavcodec/ftr_parser.c</summary>
+    internal sealed class FtrParser : Parser
+    {
+        private readonly FrameCombiner _pc = new();
+        private CodecParameters? _ctx;
+        private ulong _state;
+        private int _skip, _index;
+        private bool _split;
+
+        public override void Configure(CodecParameters par) => _ctx = par;
+
+        public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
+        {
+            int end = int.MaxValue;
+            Span<byte> h = stackalloc byte[8];
+            for (int i = 0; i < input.Length; i++)
+            {
+                if (_skip > 0 && --_skip > 0) continue;
+                if (_split)
+                {
+                    _split = false;
+                    (end, Duration, IsKey) = (i, 1024, true);
+                    break;
+                }
+                _state = _state << 8 | input[i];
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(h, _state);
+                if (!Aac.AdtsHeader.TryParse(h[1..], out var a)) continue;
+                _skip = a.FrameLength - 6;
+                _index += a.ChannelConfig == 7 ? 8 : a.ChannelConfig;
+                if (_index >= (_ctx?.ChannelLayout.Channels ?? 0)) (_index, _split) = (0, true);
+            }
+            frame = _pc.Combine(input, end, out int consumed);
+            return consumed;
+        }
+    }
+
     internal sealed class TakParser : Parser
     {
         private const int MaxHeader = 28;
@@ -343,6 +379,7 @@ namespace FFmpeg.Codec
 
         static partial void ParseMiscAudio()
         {
+            ParserRegistry.Add(CodecId.Ftr, static () => new FtrParser());
             ParserRegistry.Add(CodecId.Xma2, static () => new XmaParser());
             ParserRegistry.Add(CodecId.Ahx, static () => new AhxParser());
             ParserRegistry.Add(CodecId.Cook, static () => new CookParser());
