@@ -27,7 +27,7 @@ m('AliasPix', 'aliaspixdec', patch={
                 *out_buf++ = pixel;
 ''': '            memset(out_buf, pixel, count); out_buf += count; i = count;\n',
     'static int decode_frame(': 'void fill24(uint8_t *dst, unsigned v, int n);\nstatic int decode_frame('}); m('AliasPixEnc', 'aliaspixenc'); m('BrenderPix', 'brenderpix'); m('Dds', 'dds')
-m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', skip=['dct_inverse', 'rle', 'reorder_pixels_scalar', 'predictor_scalar', 'apply_lut', 'huf_decode', 'wav_decode', 'pxr24_uncompress', 'b44_uncompress'], patch={
+m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', skip=['rle', 'reorder_pixels_scalar', 'predictor_scalar', 'apply_lut', 'huf_decode', 'wav_decode', 'pxr24_uncompress', 'b44_uncompress'], patch={
     '''                if (s->pixel_type == EXR_FLOAT) {
                     // 32-bit
                     for (int x = 0; x < xsize; x++, ptr_x += step)
@@ -55,6 +55,12 @@ m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avc
 void copy_high(uint16_t *dst, const uint8_t *src, int n, int step);
 static int decode_block(AVCodecContext *avctx, void *tdata,''',
 
+    # Blocks of DWA are done by dwa_blocks
+    'static int ac_uncompress(': '#if 0\nstatic int ac_uncompress(',
+    'static int dwa_uncompress(': '#endif\nvoid dwa_blocks(const EXRContext *s, EXRThreadData *td, const uint8_t *ac, int ac_size, int dc_w, int dc_h);\nstatic int dwa_uncompress(',
+    '    bytestream2_init(&agb, td->ac_data, ac_count * 2);\n': '    dwa_blocks(s, td, td->ac_data, ac_count * 2, dc_w, dc_h);\n#if 0\n',
+    '    if (s->nb_channels < 4)\n        return 0;\n': '#endif\n    if (s->nb_channels < 4)\n        return 0;\n',
+    'static int huf_uncompress(': 'int huf_uncompress(const EXRContext *s, EXRThreadData *td, GetByteContext *gb, uint16_t *dst, int dst_size);\nstatic int huf_uncompress_any(',
     '    HuffEntry *he;': '    uint8_t *he_len; uint16_t *he_sym; uint32_t *he_code;', 'td->he[j].sym': 'td->he_sym[j]', 'td->he[j].len': 'td->he_len[j]', 'td->he[j].code': 'td->he_code[j]',
     '&td->he[0].len, sizeof(td->he[0]), sizeof(td->he[0].len)': 'td->he_len, 1, 1', '&td->he[0].code, sizeof(td->he[0]), sizeof(td->he[0].code)': 'td->he_code, 4, 4', '&td->he[0].sym, sizeof(td->he[0]), sizeof(td->he[0].sym)': 'td->he_sym, 2, 2',
     'if (!td->he)': 'if (!td->he_len)', 'td->he = av_calloc(HUF_ENCSIZE, sizeof(*td->he));': '{ td->he_len = av_calloc(HUF_ENCSIZE, 1); td->he_sym = av_calloc(HUF_ENCSIZE, 2); td->he_code = av_calloc(HUF_ENCSIZE, 4); }',
