@@ -1,4 +1,4 @@
-// Port of libavcodec/sipr_parser.c, g723_1_parser.c, g729_parser.c, cook_parser.c, sbc_parser.c, tak_parser.c, dolby_e_parser.c, xma_parser.c and ahx_parser.c (LGPL-2.1-or-later).
+// Port of libavcodec/sipr_parser.c, g723_1_parser.c, g729_parser.c, cook_parser.c, sbc_parser.c, tak_parser.c, dolby_e_parser.c, xma_parser.c, dvaudio_parser.c, ftr_parser.c and ahx_parser.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Speech;
@@ -227,6 +227,23 @@ namespace FFmpeg.Codec.Speech
     }
 
     /// <summary>libavcodec/ftr_parser.c</summary>
+    /// <summary>Finds the duration of DV audio packets.</summary>
+    internal sealed class DvAudioParser : Parser
+    {
+        private bool _pal;
+
+        public override bool IgnoresCompleteFrames => true;
+        public override void Configure(CodecParameters par) => _pal = par.BlockAlign == 8640;
+
+        public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
+        {
+            frame = input;
+            if (input.Length >= 248)
+                Duration = (input[244] & 0x3f) + (input[247] >> 3 & 7) switch { 0 => _pal ? 1896 : 1580, 1 => _pal ? 1742 : 1452, _ => _pal ? 1264 : 1053 };
+            return input.Length;
+        }
+    }
+
     internal sealed class FtrParser : Parser
     {
         private readonly FrameCombiner _pc = new();
@@ -239,7 +256,7 @@ namespace FFmpeg.Codec.Speech
 
         public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
         {
-            int end = int.MaxValue;
+            int end = input.IsEmpty ? 0 : int.MaxValue;
             Span<byte> h = stackalloc byte[8];
             for (int i = 0; i < input.Length; i++)
             {
@@ -380,6 +397,7 @@ namespace FFmpeg.Codec
         static partial void ParseMiscAudio()
         {
             ParserRegistry.Add(CodecId.Dra, static () => new DraParser());
+            ParserRegistry.Add(CodecId.Dvaudio, static () => new DvAudioParser());
             ParserRegistry.Add(CodecId.Ftr, static () => new FtrParser());
             ParserRegistry.Add(CodecId.Xma2, static () => new XmaParser());
             ParserRegistry.Add(CodecId.Ahx, static () => new AhxParser());

@@ -158,33 +158,54 @@ public partial class Dsd
         return 0;
     }
 
+    /// <summary>The 16 sum tables of a filter; the constant length needs no bounds checks.</summary>
+    [InlineArray(4096)]
+    private struct Sums { private short _0; }
+
+    /// <summary>What a channel needs for every sample.</summary>
+    private struct Way
+    {
+        /// <summary>The last 128 samples.</summary>
+        public ulong Lo, Hi;
+        /// <summary>The number of samples without a probability table, the filter, the offset of the probabilities and the last of them.</summary>
+        public int Plain, Filter, Probs, Last;
+    }
+
+    private Sums[] _sums = [];
+
     /// <summary>The arithmetic coded samples of a frame.</summary>
     private void c2cs_dst_decode(DSTContext s, GetBitContext gb, ArithCoder ac, PU8 dsd, uint samples, int channels, PU32 felems, PU32 pelems, PU32 half)
     {
         uint a = ac.a, c = ac.c;
         Span<byte> dst = dsd.A.AsSpan(dsd.O, (int)(samples >> 3) * channels);
-        Span<ulong> status = stackalloc ulong[2 * channels];
-        for (int i = 0; i < status.Length; i++) status[i] = BinaryPrimitives.ReadUInt64LittleEndian(s.status.A.AsSpan(s.status.O + i * 8));
-        // per channel: the number of samples without a probability table, the offset of the filter, that of the probabilities and the last of them
-        Span<int> ways = stackalloc int[4 * channels];
+        Span<Way> ways = stackalloc Way[channels];
         for (int ch = 0; ch < channels; ch++)
         {
             int felem = (int)felems[ch], pelem = (int)pelems[ch];
-            (ways[4 * ch], ways[4 * ch + 1]) = (half[ch] == 0 ? 0 : (int)Math.Min(s.fsets.length[felem], int.MaxValue), s.filter.O + felem * 8192);
-            (ways[4 * ch + 2], ways[4 * ch + 3]) = (s.probs.coeff.O + pelem * 512, (int)Math.Min(s.probs.length[pelem] - 1u, int.MaxValue));
+            ways[ch] = new()
+            {
+                Lo = BinaryPrimitives.ReadUInt64LittleEndian(s.status.A.AsSpan(s.status.O + 16 * ch)), Hi = BinaryPrimitives.ReadUInt64LittleEndian(s.status.A.AsSpan(s.status.O + 16 * ch + 8)),
+                Plain = half[ch] == 0 ? 0 : (int)Math.Min(s.fsets.length[felem], int.MaxValue), Filter = felem,
+                Probs = s.probs.coeff.O + pelem * 512, Last = (int)Math.Min(s.probs.length[pelem] - 1u, int.MaxValue),
+            };
+            if (felem >= _sums.Length) Array.Resize(ref _sums, felem + 1);
+            Span<short> sums = _sums[felem];
+            var table = s.filter.A.AsSpan(s.filter.O + felem * 8192, 8192);
+            for (int k = 0; k < sums.Length; k++) sums[k] = BinaryPrimitives.ReadInt16LittleEndian(table.Slice(2 * k, 2));
         }
-        byte[] filters = s.filter.A, probs = s.probs.coeff.A;
+        Sums[] filters = _sums;
+        byte[] probs = s.probs.coeff.A;
         ulong bits = 0; // the next bits, from the top
-        int left = 0;
+        int left = 0, used = 0;
         for (int i = 0; i < (int)samples; i += 8)
         {
-            for (int bit = 0; bit < 8; bit++)
+            for (int bit = i; bit < i + 8; bit++)
             {
-                for (int ch = 0; ch < channels; ch++)
+                foreach (ref var way in ways)
                 {
-                    ReadOnlySpan<int> way = ways.Slice(4 * ch, 4);
-                    int predict = (short)Predict(filters.AsSpan(way[1], 8192), status[2 * ch], status[2 * ch + 1]), prob = 128;
-                    if (i + bit >= way[0]) prob = BinaryPrimitives.ReadInt32LittleEndian(probs.AsSpan(way[2] + 4 * Math.Min(Math.Abs(predict) >> 3, way[3]), 4));
+                    ulong lo = way.Lo, hi = way.Hi;
+                    int predict = (short)Predict(filters[way.Filter], lo, hi), prob = 128;
+                    if (bit >= way.Plain) prob = BinaryPrimitives.ReadInt32LittleEndian(probs.AsSpan(way.Probs + 4 * Math.Min(Math.Abs(predict) >> 3, way.Last), 4));
                     uint q = (a >> 8 | a >> 7 & 1) * (uint)prob, rest = a - q;
                     // all ones when the residual is 1
                     uint one = (uint)((int)((long)c - rest >> 32));
@@ -195,6 +216,8 @@ public partial class Dsd
                         int n = BitOperations.LeadingZeroCount(a | 1) - 20;
                         if (left < n)
                         {
+                            skip_bits(gb, used);
+                            used = 0;
                             bits = Cache(gb);
                             left = 56;
                         }
@@ -202,28 +225,25 @@ public partial class Dsd
                         c = c << n | (uint)(bits >> 1 >> 63 - n);
                         bits <<= n;
                         left -= n;
-                        skip_bits(gb, n);
+                        used += n;
                     }
-                    ref ulong lo = ref status[2 * ch];
-                    status[2 * ch + 1] = status[2 * ch + 1] << 1 | lo >> 63;
-                    lo = lo << 1 | (uint)(predict >> 31) & 1 ^ one & 1;
+                    way.Hi = hi << 1 | lo >> 63;
+                    way.Lo = lo << 1 | (uint)(predict >> 31) & 1 ^ one & 1;
                 }
             }
-            for (int ch = 0; ch < channels; ch++) dst[(i >> 3) * channels + ch] = (byte)status[2 * ch];
+            for (int ch = 0; ch < ways.Length; ch++) dst[(i >> 3) * channels + ch] = (byte)ways[ch].Lo;
         }
+        skip_bits(gb, used);
         (ac.a, ac.c) = (a, c);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int Predict(ReadOnlySpan<byte> f, ulong lo, ulong hi)
-    {
-        f = f[..8192];
-        return At(f, 0, lo) + At(f, 1, lo >> 8) + At(f, 2, lo >> 16) + At(f, 3, lo >> 24) + At(f, 4, lo >> 32) + At(f, 5, lo >> 40) + At(f, 6, lo >> 48) + At(f, 7, lo >> 56)
+    private static int Predict(in Sums f, ulong lo, ulong hi) =>
+        At(f, 0, lo) + At(f, 1, lo >> 8) + At(f, 2, lo >> 16) + At(f, 3, lo >> 24) + At(f, 4, lo >> 32) + At(f, 5, lo >> 40) + At(f, 6, lo >> 48) + At(f, 7, lo >> 56)
             + At(f, 8, hi) + At(f, 9, hi >> 8) + At(f, 10, hi >> 16) + At(f, 11, hi >> 24) + At(f, 12, hi >> 32) + At(f, 13, hi >> 40) + At(f, 14, hi >> 48) + At(f, 15, hi >> 56);
-    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int At(ReadOnlySpan<byte> f, int table, ulong status) => BinaryPrimitives.ReadInt16LittleEndian(f.Slice(table << 9 | (int)((uint)(byte)status << 1), 2));
+    private static int At(in Sums f, int table, ulong status) => ((ReadOnlySpan<short>)f)[(table << 8 | (byte)status) & 4095];
 }
 
 public partial class DolbyE

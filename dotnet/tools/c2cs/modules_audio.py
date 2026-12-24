@@ -459,6 +459,7 @@ patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
 """: """            vmax = c2cs_peak(&sb_samples[0][0][0], i, j);
 """, 'static void compute_scale_factors(': 'int c2cs_peak(const int *samples, int i, int j);\nstatic void compute_scale_factors('})
 MODULES['VorbisEnc']['skip'] = ['put_vector']
+MODULES['WavPackEnc']['skip'] = ['wavpack_encode_sample', 'decorr_stereo_pass_id2']
 
 patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
                         X[i] = (((int32_t)celt_rng(f)) >> 20);

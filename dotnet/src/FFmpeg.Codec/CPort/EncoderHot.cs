@@ -1,4 +1,4 @@
-// Port of libavcodec/opus/pvq.c, libavcodec/x86/celt_pvq_search.asm, mpegaudioenc.c, vorbisenc.c: their inner loops (LGPL-2.1-or-later).
+// Port of libavcodec/opus/pvq.c, libavcodec/x86/celt_pvq_search.asm, mpegaudioenc.c, vorbisenc.c, wavpackenc.c: their inner loops (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -625,5 +625,240 @@ public partial class VorbisEnc
         for (int k = 0; k < 8; k++)
             if (best[k] < distance || best[k] == distance && index[k] < entry) (distance, entry) = (best[k], index[k]);
         return put_codeword(pb, book, entry) != 0 ? default : book.dimensions + entry * dim;
+    }
+}
+
+public partial class WavPackEnc
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int I(Span<byte> s, int i) => BinaryPrimitives.ReadInt32LittleEndian(s.Slice(4 * i, 4));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void I(Span<byte> s, int i, int v) => BinaryPrimitives.WriteInt32LittleEndian(s.Slice(4 * i, 4), v);
+
+    /// <summary>The median that follows its values: up by 5 steps, down by 2.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Up(int m, int n) => m + (int)((uint)((int)((uint)m + (128u >> n)) / (128 >> n)) * 5u);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Down(int m, int n) => m - (int)((uint)((int)((uint)m + (128u >> n) - 2u) / (128 >> n)) * 2u);
+
+    /// <summary>encode_flush, with one write for the usual case: a short unary number, its end and the pending bits.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Flush(WavPackEncodeContext s, WavPackWords w)
+    {
+        int ones = w.holding_one, zero = w.holding_zero == 0 ? 0 : 1, n = ones + zero + w.pend_count;
+        if (w.zeros_acc != 0 || (uint)ones >= 16 || (uint)w.pend_count > 32) { encode_flush(s); return; }
+        w.holding_one = w.holding_zero = 0;
+        if (n == 0) return;
+        ulong v = (1ul << ones) - 1 | (ulong)(uint)w.pend_data << ones + zero;
+        w.pend_data = w.pend_count = 0;
+        var pb = s.pb;
+        int left = pb.bit_left;
+        ulong buf = pb.bit_buf | (left == 0 ? 0 : v << 64 - left);
+        if (n < left) { pb.bit_buf = buf; pb.bit_left = left - n; return; }
+        if (pb.buf_end.O - pb.buf_ptr.O >= 8)
+        {
+            BinaryPrimitives.WriteUInt64LittleEndian(pb.buf_ptr.A.AsSpan(pb.buf_ptr.O, 8), buf);
+            pb.buf_ptr.O += 8;
+        }
+        pb.bit_buf = left >= 64 ? 0 : v >> left;
+        pb.bit_left = left + 64 - n;
+    }
+
+    private void wavpack_encode_sample(WavPackEncodeContext s, WvChannel c, int sample)
+    {
+        var w = s.w;
+        Span<byte> med = c.median.A.AsSpan(c.median.O, 12);
+        if (w.holding_zero == 0 && w.c[0].median.V < 2 && w.c[1].median.V < 2)
+        {
+            if (w.zeros_acc != 0)
+            {
+                if (sample == 0) { w.zeros_acc++; return; }
+                encode_flush(s);
+            }
+            else if (sample != 0) put_bits(s.pb, 1, 0u);
+            else
+            {
+                w.c[0].median.Clear(3);
+                w.c[1].median.Clear(3);
+                w.zeros_acc = 1;
+                return;
+            }
+        }
+        int sign = sample >> 31;
+        sample ^= sign;
+        uint ones, low, range; // range is high - low
+        int m = I(med, 0), size = (m >> 4) + 1;
+        if (sample < size)
+        {
+            ones = low = 0;
+            range = (uint)size - 1;
+            I(med, 0, Down(m, 0));
+        }
+        else
+        {
+            low = (uint)size;
+            I(med, 0, Up(m, 0));
+            m = I(med, 1);
+            size = (m >> 4) + 1;
+            range = (uint)size - 1;
+            if ((uint)sample - low < (uint)size)
+            {
+                ones = 1;
+                I(med, 1, Down(m, 1));
+            }
+            else
+            {
+                low += (uint)size;
+                I(med, 1, Up(m, 1));
+                m = I(med, 2);
+                size = (m >> 4) + 1;
+                range = (uint)size - 1;
+                ones = 2;
+                if ((uint)sample - low < (uint)size) I(med, 2, Down(m, 2));
+                else
+                {
+                    uint more = ((uint)sample - low) / (uint)size;
+                    ones += more;
+                    low += more * (uint)size;
+                    I(med, 2, Up(m, 2));
+                }
+            }
+        }
+        if (w.holding_zero != 0)
+        {
+            if (ones != 0) w.holding_one++;
+            Flush(s, w);
+            if (ones != 0)
+            {
+                w.holding_zero = 1;
+                ones--;
+            }
+            else w.holding_zero = 0;
+        }
+        else w.holding_zero = 1;
+        w.holding_one = (int)(ones * 2u);
+        int data = w.pend_data, count = w.pend_count;
+        if (range != 0)
+        {
+            uint code = (uint)sample - low;
+            int bits = 32 - BitOperations.LeadingZeroCount(range);
+            uint extras = (uint)(1 << bits) - range - 1u;
+            if (code < extras)
+            {
+                data |= (int)(code << count);
+                count += bits - 1;
+            }
+            else
+            {
+                data |= (int)(code + extras >> 1 << count);
+                count += bits - 1;
+                data |= (int)((code + extras & 1u) << count++);
+            }
+        }
+        w.pend_data = data | (sign & 1) << count;
+        w.pend_count = count + 1;
+        if (w.holding_zero == 0) Flush(s, w);
+    }
+
+    /// <summary>Subtracts the prediction and moves the weight by 2 in the direction of the error.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Step(int value, int sam, ref int weight)
+    {
+        int res = value - (weight * sam + 512 >> 10);
+        if (sam != 0 && res != 0) weight -= ((sam ^ res) >> 29 & 4) - 2;
+        return res;
+    }
+
+    /// <summary>The same with weights up to 1024 in both directions.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int StepClip(int value, int sam, ref int weight)
+    {
+        int res = value - (weight * sam + 512 >> 10);
+        if (sam != 0 && res != 0)
+        {
+            int s = (sam ^ res) >> 31;
+            weight = (Math.Min((weight ^ s) + (2 - s), 1024) ^ s) - s;
+        }
+        return res;
+    }
+
+    private void decorr_stereo_pass_id2(Decorr dpp, PS32 samples_l, PS32 samples_r, int nb_samples)
+    {
+        if (nb_samples <= 0) return;
+        Span<byte> l = samples_l.A.AsSpan(samples_l.O, 4 * nb_samples), r = samples_r.A.AsSpan(samples_r.O, 4 * nb_samples);
+        Span<byte> pa = dpp.samplesA.A.AsSpan(dpp.samplesA.O, 32), pb = dpp.samplesB.A.AsSpan(dpp.samplesB.O, 32);
+        int wa = dpp.weightA, wb = dpp.weightB, a = I(pa, 0), b = I(pb, 0);
+        switch (dpp.value)
+        {
+            case 17 or 18:
+                int a1 = I(pa, 1), b1 = I(pb, 1);
+                bool half = dpp.value == 18;
+                for (int i = 0; i < nb_samples; i++)
+                {
+                    int sam = half ? a + (a - a1 >> 1) : 2 * a - a1, v = I(l, i);
+                    (a1, a) = (a, v);
+                    I(l, i, Step(v, sam, ref wa));
+                    sam = half ? b + (b - b1 >> 1) : 2 * b - b1;
+                    v = I(r, i);
+                    (b1, b) = (b, v);
+                    I(r, i, Step(v, sam, ref wb));
+                }
+                I(pa, 1, a1);
+                I(pb, 1, b1);
+                break;
+            case -1:
+                for (int i = 0; i < nb_samples; i++)
+                {
+                    int vl = I(l, i), vr = I(r, i);
+                    I(l, i, StepClip(vl, a, ref wa));
+                    I(r, i, StepClip(vr, vl, ref wb));
+                    a = vr;
+                }
+                break;
+            case -2:
+                for (int i = 0; i < nb_samples; i++)
+                {
+                    int vl = I(l, i), vr = I(r, i);
+                    I(r, i, StepClip(vr, b, ref wb));
+                    I(l, i, StepClip(vl, vr, ref wa));
+                    b = vl;
+                }
+                break;
+            case -3:
+                for (int i = 0; i < nb_samples; i++)
+                {
+                    int vl = I(l, i), vr = I(r, i);
+                    I(r, i, StepClip(vr, b, ref wb));
+                    I(l, i, StepClip(vl, a, ref wa));
+                    (a, b) = (vr, vl);
+                }
+                break;
+            default:
+                Span<int> ha = stackalloc int[8], hb = stackalloc int[8];
+                for (int i = 0; i < 8; i++) (ha[i], hb[i]) = (I(pa, i), I(pb, i));
+                int m = 0, k = dpp.value & 7;
+                for (int i = 0; i < nb_samples; i++)
+                {
+                    int sam = ha[m & 7], v = I(l, i);
+                    ha[k & 7] = v;
+                    I(l, i, Step(v, sam, ref wa));
+                    sam = hb[m & 7];
+                    v = I(r, i);
+                    hb[k & 7] = v;
+                    I(r, i, Step(v, sam, ref wb));
+                    m = m + 1 & 7;
+                    k = k + 1 & 7;
+                }
+                for (int i = 0; i < 8; i++, m = m + 1 & 7)
+                {
+                    I(pa, i, ha[m]);
+                    I(pb, i, hb[m]);
+                }
+                (a, b) = (I(pa, 0), I(pb, 0));
+                break;
+        }
+        I(pa, 0, a);
+        I(pb, 0, b);
+        (dpp.weightA, dpp.weightB) = (wa, wb);
     }
 }

@@ -66,8 +66,6 @@ public partial class WavPackEnc : Dsp
     private SPtr<Decorr> wv_stereo_save_decorr_passes = SPtr<Decorr>.New(16);
     private PS32 decorr_stereo_pass2_temp_A = PS32.New(8);
     private PS32 decorr_stereo_pass2_temp_B = PS32.New(8);
-    private PS32 decorr_stereo_pass_id2_temp_A = PS32.New(8);
-    private PS32 decorr_stereo_pass_id2_temp_B = PS32.New(8);
     private PutByteContext wavpack_encode_block_pb = new PutByteContext();
     private PS32 wavpack_encode_block_temp_A = PS32.New(8);
     private PS32 wavpack_encode_block_temp_B = PS32.New(8);
