@@ -371,7 +371,6 @@ internal static partial class Registration
         CDecoder.Add(BrenderPix.ff_brender_pix_decoder);
         CEncoder.Add(CfhdEnc.ff_cfhd_encoder);
         CDecoder.Add(Dds.ff_dds_decoder);
-        CDecoder.Add(Dirac.ff_dirac_decoder);
         CDecoder.Add(Dpx.ff_dpx_decoder);
         CEncoder.Add(DpxEnc.ff_dpx_encoder);
         CDecoder.Add(Exr.ff_exr_decoder);
