@@ -25,7 +25,6 @@ internal static partial class Registration
         CDecoder.Add(EightBps.ff_eightbps_decoder);
         CDecoder.Add(Aasc.ff_aasc_decoder);
         CDecoder.Add(Agm.ff_agm_decoder);
-        CDecoder.Add(Aic.ff_aic_decoder);
         CDecoder.Add(Ansi.ff_ansi_decoder);
         CDecoder.Add(Arbc.ff_arbc_decoder);
         CDecoder.Add(Aura.ff_aura2_decoder);
@@ -95,7 +94,6 @@ internal static partial class Registration
         CDecoder.Add(Mvc.ff_mvc2_decoder);
         CDecoder.Add(Mvha.ff_mvha_decoder);
         CDecoder.Add(Mwsc.ff_mwsc_decoder);
-        CDecoder.Add(NotchLc.ff_notchlc_decoder);
         CDecoder.Add(Pdv.ff_pdv_decoder);
         CEncoder.Add(PdvEnc.ff_pdv_encoder);
         CDecoder.Add(Pixlet.ff_pixlet_decoder);
@@ -130,7 +128,6 @@ internal static partial class Registration
         CDecoder.Add(V210.ff_v210_decoder);
         CEncoder.Add(V210Enc.ff_v210_encoder);
         CDecoder.Add(V210x.ff_v210x_decoder);
-        CDecoder.Add(Vble.ff_vble_decoder);
         CDecoder.Add(Vbn.ff_vbn_decoder);
         CEncoder.Add(VbnEnc.ff_vbn_encoder);
         CDecoder.Add(Vcr1.ff_vcr1_decoder);
@@ -147,7 +144,6 @@ internal static partial class Registration
         CDecoder.Add(Ylc.ff_ylc_decoder);
         CDecoder.Add(Yuv4.ff_yuv4_decoder);
         CEncoder.Add(Yuv4Enc.ff_yuv4_encoder);
-        CDecoder.Add(ZeroCodec.ff_zerocodec_decoder);
     }
 
     static partial void RegisterGameAudio()

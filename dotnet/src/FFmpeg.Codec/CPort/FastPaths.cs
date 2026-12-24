@@ -1,4 +1,4 @@
-// Port of inner loops of libavcodec/{cscd,dxtory,aura,012v,idcinvideo,escape130,aic,ivi_dsp}.c (LGPL-2.1-or-later).
+// Port of inner loops of libavcodec/{cscd,dxtory,aura,012v,idcinvideo,escape130,ivi_dsp}.c (LGPL-2.1-or-later).
 // Hand-written replacements for translated loops that the C compiler vectorises.
 using System.Buffers.Binary;
 using System.Numerics.Tensors;
@@ -146,43 +146,6 @@ internal partial class Escape130
         Span<byte> d = dst.Bytes(n), s = src.Bytes(n);
         var t = new ReadOnlySpan<byte>(table.A, table.O, 32);
         for (int i = 0; i < s.Length && i < d.Length; i++) d[i] = t[s[i]];
-    }
-}
-
-internal partial class Aic
-{
-    public void unquant_block(PS16 block, int q, PU8 quant_matrix)
-    {
-        var m = new ReadOnlySpan<byte>(quant_matrix.A, quant_matrix.O, 64);
-        var b = new Span<byte>(block.A, block.O, 128);
-        var one = Vector256<int>.One;
-        for (; m.Length >= 8 && b.Length >= 16; m = m[8..], b = b[16..])
-        {
-            var u = Vector128.Create((ReadOnlySpan<byte>)b).AsUInt16();
-            var v = Vector256.Create(Vector128.WidenLower(u), Vector128.WidenUpper(u)).AsInt32();
-            var w = Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(m)).AsByte());
-            var sign = v & one;
-            v = ((v + one) >>> 1) * Vector256.Create(q) * Vector256.Create(Vector128.WidenLower(w), Vector128.WidenUpper(w)).AsInt32() >> 4;
-            v = (v ^ -sign) + sign;
-            Vector128.Narrow(v.GetLower(), v.GetUpper()).AsByte().CopyTo(b);
-        }
-    }
-
-    public void recombine_block(PS16 dst, PU8 scan, ref PS16 @base, ref PS16 ext)
-    {
-        var (b, e) = (@base, ext);
-        var s = new ReadOnlySpan<byte>(scan.A, scan.O, 64);
-        var d = new Span<byte>(dst.A, dst.O, 128);
-        ReadOnlySpan<byte> bs = new(b.A, b.O, 32), es = new(e.A, e.O, 96);
-        for (int i = 0, bi = 0, ei = 0; i < 64; i++)
-        {
-            bool isBase = i < 32 && (i & 4) == 0;
-            short v = BinaryPrimitives.ReadInt16LittleEndian(isBase ? bs[bi..] : es[ei..]);
-            if (isBase) bi += 2; else ei += 2;
-            BinaryPrimitives.WriteInt16LittleEndian(d[((s[i] & 63) * 2)..], v);
-        }
-        @base = b + 16;
-        ext = e + 48;
     }
 }
 

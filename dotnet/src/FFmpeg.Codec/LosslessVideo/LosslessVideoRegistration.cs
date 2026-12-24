@@ -19,6 +19,8 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("cfhd", CodecId.Cfhd, static (p, o) => new CfhdDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("asv1", CodecId.Asv1, static (p, o) => new AsvDecoder(CodecId.Asv1, p, o)));
         CodecRegistry.Add(new DecoderInfo("asv2", CodecId.Asv2, static (p, o) => new AsvDecoder(CodecId.Asv2, p, o)));
+        CodecRegistry.Add(new DecoderInfo("vble", CodecId.Vble, static (p, o) => new VbleDecoder(p, o)) { IndependentFrames = true });
+        CodecRegistry.Add(new DecoderInfo("zerocodec", CodecId.Zerocodec, static (p, o) => new ZeroCodecDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("huffyuv", CodecId.Huffyuv, static (p, tb, o) => new HuffYuvEncoder(CodecId.Huffyuv, p, tb, o), PixelFormats: HuffYuvEncoder.HuffYuvFormats) { ColorRanges = [ColorRange.Mpeg] });
         CodecRegistry.Add(new EncoderInfo("ffvhuff", CodecId.Ffvhuff, static (p, tb, o) => new HuffYuvEncoder(CodecId.Ffvhuff, p, tb, o), PixelFormats: HuffYuvEncoder.FfvhuffFormats) { ColorRanges = [ColorRange.Mpeg] });
         CodecRegistry.Add(new EncoderInfo("ffv1", CodecId.Ffv1, static (p, tb, o) => new Ffv1Encoder(p, tb, o), PixelFormats: Ffv1Encoder.Formats) { ColorRanges = [ColorRange.Mpeg] });

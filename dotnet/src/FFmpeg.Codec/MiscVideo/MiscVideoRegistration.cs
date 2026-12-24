@@ -1,3 +1,4 @@
+using FFmpeg.Codec.Intermediate;
 using FFmpeg.Codec.MiscVideo;
 namespace FFmpeg.Codec;
 
@@ -16,5 +17,7 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("cllc", CodecId.Cllc, static (p, o) => new CllcDecoder(p, o)) { IndependentFrames = true });
         CodecRegistry.Add(new DecoderInfo("hq_hqa", CodecId.Hq_hqa, static (p, o) => new HqHqaDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("hqx", CodecId.Hqx, static (p, o) => new HqxDecoder(p, o)) { IndependentFrames = true });
+        CodecRegistry.Add(new DecoderInfo("notchlc", CodecId.Notchlc, static (p, o) => new NotchLcDecoder(p, o)) { IndependentFrames = true });
+        CodecRegistry.Add(new DecoderInfo("aic", CodecId.Aic, static (p, o) => new AicDecoder(p, o)) { IndependentFrames = true });
     }
 }
