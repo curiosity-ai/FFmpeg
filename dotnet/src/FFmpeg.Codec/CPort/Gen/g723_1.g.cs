@@ -27,7 +27,6 @@ internal partial class G7231 : CelpBase
     public const int AV_SAMPLE_FMT_NONE = -1;
     public const int AV_SAMPLE_FMT_S16 = 1;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    public const int INT_MIN = -2147483648;
     private PS16 ff_g723_1_gen_dirac_train_vector = PS16.New(60);
     private PS16 ff_g723_1_gen_acb_excitation_residual = PS16.New(64);
     private PS32 lsp2lpc_f1 = PS32.New(6);
@@ -61,13 +60,6 @@ internal partial class G7231 : CelpBase
     private PS32 synth_percept_filter_buf = PS32.New(60);
     private PS16 acb_search_flt_buf = PS16.New(300);
     private PS32 acb_search_ccr_buf = PS32.New(80);
-    private FCBParam get_fcb_param_param = new FCBParam();
-    private PS16 get_fcb_param_impulse_r = PS16.New(60);
-    private PS16 get_fcb_param_temp_corr = PS16.New(60);
-    private PS16 get_fcb_param_impulse_corr = PS16.New(60);
-    private PS32 get_fcb_param_ccr1 = PS32.New(60);
-    private PS32 get_fcb_param_ccr2 = PS32.New(60);
-    private PS32 get_fcb_param_filtered = PS32.New(60);
     private FCBParam fcb_search_optim = new FCBParam();
     private PutBitContext pack_bitstream_pb = new PutBitContext();
     private PS16 g723_1_encode_frame_unq_lpc = PS16.New(40);
@@ -104,22 +96,6 @@ internal partial class G7231 : CelpBase
     public int ff_g723_1_normalize_bits(int num, int width)
     {
         return width - (31 - __builtin_clz((uint)(num | 1))) - 1;
-    }
-
-    public int ff_g723_1_dot_product(PS16 a, PS16 b, int length)
-    {
-        int sum = 0;
-        for (int i = 0; i < length; i++)
-        {
-            sum = av_sat_dadd32_c(sum, a[i] * b[i]);
-        }
-        return sum;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int av_sat_dadd32_c(int a, int b)
-    {
-        return av_sat_add32_c(a, av_sat_add32_c(b, b));
     }
 
     public int ff_g723_1_dot_product_scaled(PS16 a, PS16 b, int length)
@@ -431,6 +407,12 @@ internal partial class G7231 : CelpBase
         -4531, 1775, 1881, -737, 752, -1432, 561, -573, 238, 5297, 8374, 8872, 7694, 6538, -1712, -4280, -4804, -3613, -2609, -2707, -2868,
         -4534, -2487, -3932, -4166, -2113, -3341, -3540, -3070,
     ]);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int av_sat_dadd32_c(int a, int b)
+    {
+        return av_sat_add32_c(a, av_sat_add32_c(b, b));
+    }
 
     public void ff_g723_1_lsp_interpolate(PS16 lpc, PS16 cur_lsp, PS16 prev_lsp)
     {

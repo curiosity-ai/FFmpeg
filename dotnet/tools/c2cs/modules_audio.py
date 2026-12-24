@@ -451,3 +451,45 @@ patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
     if (Y)
         err_y = c2cs_distance(Y, Y_orig, band_size);
 """, 'static float pvq_band_cost(': 'float c2cs_distance(const float *a, const float *b, int n);\nstatic float pvq_band_cost('})
+
+MODULES['CelpBase']['skip'].append('ff_dot_product')
+MODULES['G7231'].setdefault('skip', []).extend(['ff_g723_1_dot_product', 'dot_product_sat', 'sub_acb_contrib', 'get_fcb_param'])
+patch('G7231', {'static void acb_search(': '''void c2cs_filter(int16_t *dst, int16_t *residual, int16_t *impulse_resp);
+void c2cs_filter_next(int16_t *dst, int16_t *later, int residual, int16_t *impulse_resp);
+int c2cs_search_gains(int *ccr, const int16_t *table, int count, int *max);
+static void acb_search(''', """        for (j = 0; j < SUBFRAME_LEN; j++) {
+            int32_t sum = 0;
+            for (k = 0; k <= j; k++)
+                sum = av_sat_dadd32(sum, residual[PITCH_ORDER - 1 + k] *
+                                         impulse_resp[j - k]);
+            flt_buf[PITCH_ORDER - 1][j] = av_clipl_int32(sum + (1LL << 15)) >> 16;
+        }
+
+        for (j = PITCH_ORDER - 2; j >= 0; j--) {
+            flt_buf[j][0] = (residual[j] + (1 << 1)) >> 2;
+            for (k = 1; k < SUBFRAME_LEN; k++) {
+                temp = flt_buf[j + 1][k - 1] * (1 << 15) +
+                       residual[j] * impulse_resp[k];
+                flt_buf[j][k] = av_clipl_int32(temp * 2 + (1 << 15)) >> 16;
+            }
+        }
+""": """        c2cs_filter(flt_buf[PITCH_ORDER - 1], residual + PITCH_ORDER - 1, impulse_resp);
+        for (j = PITCH_ORDER - 2; j >= 0; j--)
+            c2cs_filter_next(flt_buf[j], flt_buf[j + 1], residual[j], impulse_resp);
+""", """        for (j = 0, k = 0; j < tbl_size; j++, k += 20) {
+            temp = 0;
+            for (l = 0; l < 20; l++)
+                temp = av_sat_add32(temp, ccr_buf[20 * i + l] * cb_tbl[k + l]);
+
+            if (temp > max) {
+                max      = temp;
+                acb_gain = j;
+                acb_lag  = i;
+            }
+        }
+""": """        j = c2cs_search_gains(ccr_buf + 20 * i, cb_tbl, tbl_size, &max);
+        if (j >= 0) {
+            acb_gain = j;
+            acb_lag  = i;
+        }
+"""})
