@@ -215,8 +215,37 @@ public sealed class NegateFilter : VideoFilter
         else _components = 0;
     }
 
+    /// <summary>All samples of 8 bits, from one frame to another.</summary>
+    private void Invert(Frame f)
+    {
+        bool own = true;
+        foreach (ref var p in f.Planes) own &= p.Buffer!.IsWritable;
+        var o = own ? f : NewLike(f);
+        for (int p = 0; p < In.Desc.PlaneCount; p++)
+            for (int y = 0, n = In.Desc.LineSize(p, In.Width); y < PlaneH(p); y++)
+            {
+                ReadOnlySpan<byte> s = f.Row(p, y, n);
+                var d = o.Row(p, y, n);
+                if ((_planes >> p & 1) == 0)
+                {
+                    if (!own) s.CopyTo(d);
+                    continue;
+                }
+                int x = 0;
+                for (; x <= n - 32; x += 32) (~Vector256.Create(s.Slice(x, 32))).CopyTo(d.Slice(x, 32));
+                for (; x < n; x++) d[x] = (byte)~s[x];
+            }
+        if (!own) Graph.Recycle(f);
+        Send(0, o);
+    }
+
     protected override void OnFrame(int pad, Frame f)
     {
+        if (_components == 0 && Depth <= 8)
+        {
+            Invert(f);
+            return;
+        }
         MakeWritable(f);
         var d = In.Desc;
         int depth = Depth, max = (1 << depth) - 1;

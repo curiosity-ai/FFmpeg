@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_lut2.c, vf_pseudocolor.c, vf_histogram.c, vf_tonemap.c and vf_colordetect.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -361,6 +362,7 @@ public sealed class PseudoColorFilter : VideoFilter
 public sealed class HistogramFilter : VideoFilter
 {
     private readonly uint[] _hist = new uint[65536];
+    private readonly ushort[] _tops = new ushort[65536];
     private readonly byte[][] _bg = new byte[4][], _fg = new byte[4][];
     private readonly byte[] _envelope = new byte[4];
     private readonly int[] _start = new int[4];
@@ -506,14 +508,40 @@ public sealed class HistogramFilter : VideoFilter
 
     private void Bars(Frame o, int p, int x0, int y0, ReadOnlySpan<uint> hist, uint max, double maxLog)
     {
-        for (int i = 0; i < hist.Length; i++)
+        int n = hist.Length;
+        var tops = _tops.AsSpan(0, n);
+        for (int i = 0; i < n; i++)
+            tops[i] = (ushort)Math.Clamp(_log ? Round(_level * (1.0 - Math.Log2(unchecked(hist[i] + 1)) / maxLog)) : (int)(_level - (hist[i] * (long)_level + max - 1) / max), 0, _level);
+        for (int l = _mode != 0 ? 0 : p; l < (_mode != 0 ? _dncomp : p + 1); l++)
+            for (int j = 0; j < _level; j++)
+                if (n <= 256) Compare(o.Row(l, y0 + j, x0 + n).Slice(x0, n), tops, j, _mode != 0 ? _fg[p][l] : (byte)255, _mode != 0 ? _bg[p][l] : (byte)0, _mode == 0);
+                else Compare16(o.Row(l, y0 + j, 2 * (x0 + n)).Slice(2 * x0, 2 * n), tops, j, _mode != 0 ? _fg[p][l] * _mult : 255 * _mult, _mode != 0 ? _bg[p][l] * _mult : 0, _mode == 0);
+        for (int l = 0; l < _dncomp; l++)
+            for (int j = _level; j < _level + _scale; j++)
+                for (int i = 0; i < n; i++) Put(o, l, x0 + i, y0 + j, p == l ? i : _size <= 256 ? _mid : _mid * _mult, false);
+    }
+
+    /// <summary>Samples of row y whose bar reaches it get the foreground; the others the background or, with <paramref name="leave"/>, nothing.</summary>
+    private static void Compare(Span<byte> d, ReadOnlySpan<ushort> tops, int y, byte fg, byte bg, bool leave)
+    {
+        var (vy, vf, vb) = (Vector256.Create((ushort)y), Vector256.Create(fg), Vector256.Create(bg));
+        for (int i = 0; i <= d.Length - 32; i += 32)
         {
-            int top = _log ? Round(_level * (1.0 - Math.Log2(unchecked(hist[i] + 1)) / maxLog)) : (int)(_level - (hist[i] * (long)_level + max - 1) / max);
-            for (int j = _level - 1; j >= top; j--)
-                if (_mode != 0) for (int l = 0; l < _dncomp; l++) Put(o, l, x0 + i, y0 + j, _fg[p][l]);
-                else Put(o, p, x0 + i, y0 + j, 255);
-            if (_mode != 0) for (int j = top - 1; j >= 0; j--) for (int l = 0; l < _dncomp; l++) Put(o, l, x0 + i, y0 + j, _bg[p][l]);
-            for (int j = _level; j < _level + _scale; j++) for (int l = 0; l < _dncomp; l++) Put(o, l, x0 + i, y0 + j, p == l ? i : _size <= 256 ? _mid : _mid * _mult, false);
+            var r = d.Slice(i, 32);
+            var t = tops.Slice(i, 32);
+            var on = Vector256.Narrow(Vector256.GreaterThanOrEqual(vy, Vector256.Create(t[..16])), Vector256.GreaterThanOrEqual(vy, Vector256.Create(t[16..])));
+            Vector256.ConditionalSelect(on, vf, leave ? Vector256.Create((ReadOnlySpan<byte>)r) : vb).CopyTo(r);
+        }
+    }
+
+    private static void Compare16(Span<byte> d, ReadOnlySpan<ushort> tops, int y, int fg, int bg, bool leave)
+    {
+        var (vy, vf, vb) = (Vector256.Create((ushort)y), Vector256.Create((ushort)fg), Vector256.Create((ushort)bg));
+        for (int i = 0; i <= tops.Length - 16; i += 16)
+        {
+            var r = d.Slice(2 * i, 32);
+            var on = Vector256.GreaterThanOrEqual(vy, Vector256.Create(tops.Slice(i, 16)));
+            Vector256.ConditionalSelect(on, vf, leave ? Vector256.Create((ReadOnlySpan<byte>)r).AsUInt16() : vb).AsByte().CopyTo(r);
         }
     }
 

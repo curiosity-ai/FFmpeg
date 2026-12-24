@@ -314,6 +314,11 @@ public sealed class OscilloscopeFilter : DataScope
     /// <summary>A line of the colour; without one the samples on the line are read, and replaced by dots if the scope is shown.</summary>
     private void Trace(Frame f, int x0, int y0, int x1, int y1, DrawContext.Color? color, int state)
     {
+        if (color is not null && Depth <= 8 && Draw.Planes > 1)
+        {
+            for (int p = 0; p < Draw.Planes; p++) Line(f, p, x0, y0, x1, y1, color.Comp[p][0]);
+            return;
+        }
         int dx = Math.Abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = Math.Abs(y1 - y0), sy = y0 < y1 ? 1 : -1, err = (dx > dy ? dx : -dy) / 2;
         bool scope = color is null && Options.B("sc");
         while (true)
@@ -346,6 +351,22 @@ public sealed class OscilloscopeFilter : DataScope
                 if (!wide) d[i] = (byte)s;
                 else if (i + 2 <= d.Length) BinaryPrimitives.WriteUInt16LittleEndian(d[i..], (ushort)s); // C steps by bytes here
             }
+        }
+    }
+
+    /// <summary>A line in one plane of 8 bits.</summary>
+    private void Line(Frame f, int p, int x0, int y0, int x1, int y1, byte v)
+    {
+        int dx = Math.Abs(x1 - x0), sx = x0 < x1 ? 1 : -1, dy = Math.Abs(y1 - y0), sy = y0 < y1 ? 1 : -1, err = (dx > dy ? dx : -dy) / 2;
+        int w = f.Width, h = f.Height, hs = Draw.HSub[p], vs = Draw.VSub[p], stride = f.Stride(p), at = f.Planes[p].Offset;
+        var d = f.Planes[p].Buffer!.Span;
+        while (true)
+        {
+            if ((uint)x0 < (uint)w && (uint)y0 < (uint)h) d[at + (y0 >> vs) * stride + (x0 >> hs)] = v;
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = err;
+            if (e2 > -dx) (err, x0) = (err - dy, x0 + sx);
+            if (e2 < dy) (err, y0) = (err + dx, y0 + sy);
         }
     }
 
