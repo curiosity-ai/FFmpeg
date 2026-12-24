@@ -203,6 +203,7 @@ public abstract partial class Demuxer
                     if (pkt is null) break;
                     if (st.Par.CodecType != MediaType.Audio) continue;
                     SyncFromDecoder(sti);
+                    if (sti.Ctx.CodecId == CodecId.Dts) sti.Ctx.Profile = dec.Par.Profile; // written for every frame, over that of the parser
                     if (MissingParameters(st) is null) break;
                 }
             }

@@ -90,10 +90,14 @@ internal sealed class DcaParser : Parser
         return int.MaxValue;
     }
 
+    /// <summary>The frame has a core and the profile is known already, perhaps better from the decoder.</summary>
+    private bool _keepProfile;
+
     /// <summary>dca_parse_params.</summary>
     private bool ParseParams(ReadOnlySpan<byte> buf, out int duration, out int rate)
     {
         (duration, rate) = (0, 0);
+        _keepProfile = false;
         if (buf.Length < DcaCoreHeader.Size) return false;
         ref var a = ref _exss.A;
         if (BinaryPrimitives.ReadUInt32BigEndian(buf) == SyncSubstream)
@@ -130,7 +134,11 @@ internal sealed class DcaParser : Parser
         if (!DcaCoreHeader.TryParse(buf, out var h)) return false;
         duration = h.PcmBlocks * 32;
         rate = h.SampleRate;
-        if (_profile != -99) return true;
+        if (_profile != -99)
+        {
+            _keepProfile = true;
+            return true;
+        }
         _profile = !h.ExtAudioPresent ? ProfileDts : h.ExtAudioType switch { 0 or 6 => ProfileEs, 2 => Profile9624, _ => ProfileDts };
         int size = MathUtil.Align(h.FrameSize, 4);
         if (buf.Length - 4 < size) return true;
@@ -163,7 +171,7 @@ internal sealed class DcaParser : Parser
         if (_avctxRate == 0) _avctxRate = rate;
         Duration = (int)MathUtil.Rescale(duration, _avctxRate, rate);
         var p = Par ??= new CodecParameters { CodecType = MediaType.Audio, CodecId = CodecId.Dts };
-        (p.SampleRate, p.Profile) = (_avctxRate, _profile);
+        (p.SampleRate, p.Profile) = (_avctxRate, _keepProfile ? -99 : _profile);
     }
 
     public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)

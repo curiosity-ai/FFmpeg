@@ -116,6 +116,7 @@ internal sealed class DcaXll
     private void ParseSetHeader(ref BitReader gb, ChannelSet c, in DcaExss.Asset asset)
     {
         int pos = gb.Position, size = (int)gb.Read(10) + 1;
+        CheckCrc(_dca, gb, pos, pos + size * 8, "XLL sub-header");
         var p = _sets[0];
         bool isX = c == _x;
         c.Channels = (int)gb.Read(4) + 1;
