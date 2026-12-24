@@ -54,7 +54,16 @@ internal sealed partial class H264Slice
             else
             {
                 CodedEdges(mbType, out twoV, out twoH);
-                MotionEdges(mbType, out oneV, out oneH);
+                if (_frameMbaff || _pps.ChromaQpDiff)
+                {
+                    MotionEdgesExact(mbType, out oneV, out oneH);
+                    TrustTypeExact(mbType, ref twoV, ref twoH, ref oneV, ref oneH);
+                }
+                else
+                {
+                    MotionEdgesFast(mbType, out oneV, out oneH);
+                    TrustType(mbType, ref twoV, ref twoH, ref oneV, ref oneH);
+                }
                 oneV &= ~twoV;
                 if (mixedTop) oneH |= Row;
                 oneH &= ~twoH;
@@ -212,10 +221,10 @@ internal sealed partial class H264Slice
     private static Vector256<short> FirstZero(Vector256<int> v) =>
         (Vector256.Shuffle(v, Vector256.Create(0, 0, 1, 2, 4, 4, 5, 6)) & Vector256.Create(0, -1, -1, -1, 0, -1, -1, -1)).AsInt16();
 
-    /// <summary>Not zero for the vectors that differ by <paramref name="limit"/> (four quarter samples, or two lines of a field) or more.</summary>
+    /// <summary>Not zero for the vectors that differ by <paramref name="limit"/> (four quarter samples, or two lines of a field) or more; the difference may wrap around unless <paramref name="exact"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<ushort> Far(Vector256<short> a, Vector256<short> b, Vector256<ushort> limit) =>
-        Vector256.Equals(Vector256.Min(Vector256.Abs(Vector256.SubtractSaturate(a, b)).AsUInt16(), limit), limit);
+    private static Vector256<ushort> Far(Vector256<short> a, Vector256<short> b, Vector256<ushort> limit, bool exact) =>
+        Vector256.Equals(Vector256.Min(Vector256.Abs(exact ? Vector256.SubtractSaturate(a, b) : a - b).AsUInt16(), limit), limit);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint BlockMask(Vector256<ushort> lo, Vector256<ushort> hi) =>
@@ -224,10 +233,60 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint Differ(Vector128<byte> a, Vector128<byte> b) => ~Vector128.Equals(a, b).ExtractMostSignificantBits() & 0xFFFF;
 
-    /// <summary>Marks the edges between blocks with different references or distant motion vectors.</summary>
-    private void MotionEdges(int mbType, out uint left, out uint above)
+    /// <summary>
+    /// Limits the marks to the edges that can have any according to the macroblock type, as h264_filter_mb_fast_internal and its assembly do.
+    /// This only matters in damaged streams, where the vectors may not fit the type.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void TrustType(int mbType, ref uint twoV, ref uint twoH, ref uint oneV, ref uint oneH)
     {
-        var limit = Vector256.Create((mbType & Mb.Interlaced) != 0 ? 4u | 2u << 16 : 4u | 4u << 16).AsUInt16();
+        if ((mbType & (Mb.T16x16 | Mb.T8x16)) != 0)
+        {
+            oneH &= Row;
+            // the first row stands for all
+            if ((_leftType0 & (Mb.T16x16 | Mb.T8x16)) != 0) oneV = (oneV & Row) * 0x1111;
+            if ((mbType & Mb.T16x16) == 0 || (_cbpTab[MbXy] & 15) != 0) return;
+            twoV &= Column;
+            oneV &= Column;
+            twoH &= Row;
+        }
+        else if ((mbType & Mb.T16x8) != 0) oneH &= Row | Row << 8;
+    }
+
+    /// <summary>The same for the pictures that C filters with filter_mb_dir.</summary>
+    private void TrustTypeExact(int mbType, ref uint twoV, ref uint twoH, ref uint oneV, ref uint oneH)
+    {
+        bool coded = (_cbpTab[MbXy] & 15) != 0;
+        if ((mbType & (Mb.T16x16 | Mb.T8x16)) != 0)
+        {
+            // the first block of a vertical edge stands for the others, that of the left edge only if the neighbour has a partition of that height
+            uint first = (oneV & 5) * 0x1111;
+            oneV = (_leftType0 & (Mb.T16x16 | Mb.T8x16)) != 0 ? first : (oneV & Column) | (first & Column << 2);
+            oneH &= Row;
+            if (!coded) twoH &= Row;
+        }
+        if ((mbType & (Mb.T16x16 | Mb.T16x8)) != 0)
+        {
+            uint first = (oneH & 0x101) * 0xF;
+            oneH = (_topType & (Mb.T16x16 | Mb.T16x8)) != 0 ? first : (oneH & Row) | (first & Row << 8);
+            oneV &= Column;
+            if (!coded) twoV &= Column;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void MotionEdgesFast(int mbType, out uint left, out uint above) => MotionEdges(mbType, false, out left, out above);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void MotionEdgesExact(int mbType, out uint left, out uint above) => MotionEdges(mbType, true, out left, out above);
+
+    /// <summary>Marks the edges between blocks with different references or distant motion vectors.</summary>
+    /// <param name="exact">Compare like check_mv instead of like the assembly: they differ in vectors that only damaged streams have.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void MotionEdges(int mbType, bool exact, out uint left, out uint above)
+    {
+        bool field = exact ? (mbType & Mb.Interlaced) != 0 : PictureStructure != Pict.Frame;
+        var limit = Vector256.Create(field ? 4u | 2u << 16 : 4u | 4u << 16).AsUInt16();
         Vector128<byte> own = Vector128.Create((byte)0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3);
         Vector128<byte> toLeft = Vector128.Create((byte)6, 0, 0, 1, 6, 0, 0, 1, 7, 2, 2, 3, 7, 2, 2, 3);
         Vector128<byte> toAbove = Vector128.Create((byte)4, 4, 5, 5, 0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3);
@@ -235,7 +294,18 @@ internal sealed partial class H264Slice
         LoadMotion(mbType, 0, _mv0, out var c0, out var l0, out var a0);
         var refs = FilterReferences(mbType, 0, _ref0);
         Vector128<byte> rc0 = Vector128.Shuffle(refs, own), rl0 = Vector128.Shuffle(refs, toLeft), ra0 = Vector128.Shuffle(refs, toAbove);
-        Vector256<ushort> leftLo = Far(c0.Lo, l0.Lo, limit), leftHi = Far(c0.Hi, l0.Hi, limit), aboveLo = Far(c0.Lo, a0.Lo, limit), aboveHi = Far(c0.Hi, a0.Hi, limit);
+        Vector256<ushort> leftLo = Far(c0.Lo, l0.Lo, limit, exact), leftHi = Far(c0.Hi, l0.Hi, limit, exact), aboveLo = Far(c0.Lo, a0.Lo, limit, exact), aboveHi = Far(c0.Hi, a0.Hi, limit, exact);
+        if (exact)
+        {
+            // the vectors of an unused first list are not compared; they may be set in damaged streams
+            var (lo, hi) = Vector128.Widen(Vector128.Equals(rc0, Vector128<byte>.AllBitsSet).AsSByte());
+            Vector256<ushort> unusedLo = Vector256.Create(Vector128.WidenLower(lo), Vector128.WidenUpper(lo)).AsUInt16();
+            Vector256<ushort> unusedHi = Vector256.Create(Vector128.WidenLower(hi), Vector128.WidenUpper(hi)).AsUInt16();
+            leftLo = Vector256.AndNot(leftLo, unusedLo);
+            leftHi = Vector256.AndNot(leftHi, unusedHi);
+            aboveLo = Vector256.AndNot(aboveLo, unusedLo);
+            aboveHi = Vector256.AndNot(aboveHi, unusedHi);
+        }
         if (ListCount != 2)
         {
             left = Differ(rc0, rl0) | BlockMask(leftLo, leftHi);
@@ -246,13 +316,13 @@ internal sealed partial class H264Slice
         LoadMotion(mbType, 1, _mv1, out var c1, out var l1, out var a1);
         refs = FilterReferences(mbType, 1, _ref1);
         Vector128<byte> rc1 = Vector128.Shuffle(refs, own), rl1 = Vector128.Shuffle(refs, toLeft), ra1 = Vector128.Shuffle(refs, toAbove);
-        left = Differ(rc0, rl0) | Differ(rc1, rl1) | BlockMask(leftLo | Far(c1.Lo, l1.Lo, limit), leftHi | Far(c1.Hi, l1.Hi, limit));
-        above = Differ(rc0, ra0) | Differ(rc1, ra1) | BlockMask(aboveLo | Far(c1.Lo, a1.Lo, limit), aboveHi | Far(c1.Hi, a1.Hi, limit));
+        left = Differ(rc0, rl0) | Differ(rc1, rl1) | BlockMask(leftLo | Far(c1.Lo, l1.Lo, limit, exact), leftHi | Far(c1.Hi, l1.Hi, limit, exact));
+        above = Differ(rc0, ra0) | Differ(rc1, ra1) | BlockMask(aboveLo | Far(c1.Lo, a1.Lo, limit, exact), aboveHi | Far(c1.Hi, a1.Hi, limit, exact));
         // the two predictions may also match crosswise
         if (left != 0)
-            left &= Differ(rc0, rl1) | Differ(rc1, rl0) | BlockMask(Far(c0.Lo, l1.Lo, limit) | Far(c1.Lo, l0.Lo, limit), Far(c0.Hi, l1.Hi, limit) | Far(c1.Hi, l0.Hi, limit));
+            left &= Differ(rc0, rl1) | Differ(rc1, rl0) | BlockMask(Far(c0.Lo, l1.Lo, limit, exact) | Far(c1.Lo, l0.Lo, limit, exact), Far(c0.Hi, l1.Hi, limit, exact) | Far(c1.Hi, l0.Hi, limit, exact));
         if (above != 0)
-            above &= Differ(rc0, ra1) | Differ(rc1, ra0) | BlockMask(Far(c0.Lo, a1.Lo, limit) | Far(c1.Lo, a0.Lo, limit), Far(c0.Hi, a1.Hi, limit) | Far(c1.Hi, a0.Hi, limit));
+            above &= Differ(rc0, ra1) | Differ(rc1, ra0) | BlockMask(Far(c0.Lo, a1.Lo, limit, exact) | Far(c1.Lo, a0.Lo, limit, exact), Far(c0.Hi, a1.Hi, limit, exact) | Far(c1.Hi, a0.Hi, limit, exact));
     }
 
     /// <summary>Filters a vertical edge in all planes.</summary>
