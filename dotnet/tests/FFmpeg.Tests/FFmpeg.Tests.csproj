@@ -10,5 +10,6 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="../../src/FFmpeg.Tool/FFmpeg.Tool.csproj" />
+    <ProjectReference Include="../../src/FFmpeg.Fluent/FFmpeg.Fluent.csproj" />
   </ItemGroup>
 </Project>

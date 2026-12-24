@@ -54,7 +54,7 @@ internal static class VideoGraph
         string[] a = l[0] is 'P' or 'p' && l[1] == ' ' ? ["-f", "lavfi", "-i", (l[0] == 'P' ? Source : "") + l[2..]] : ["-i", l.StartsWith("odd ") ? Odd : Video, .. (graph[0] == '-' ? graph : "-vf " + graph).Split(' ')];
         Assert.NotEqual(0, Reference.ExecAny(exe, ["-v", "quiet", "-nostdin", .. a, "-f", "null", "-"]).Code);
         int code;
-        try { code = Tool.Transcoder.Run(Tool.ToolOptions.Parse([.. a, "-f", "null", "-"])); }
+        try { code = Transcode.Transcoder.Run(Transcode.ToolOptions.Parse([.. a, "-f", "null", "-"])); }
         catch (Util.FFmpegException) { return; }
         Assert.True(code != 0, "the port accepts the graph");
     }

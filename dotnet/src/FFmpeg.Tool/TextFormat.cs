@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using FFmpeg.Format;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;

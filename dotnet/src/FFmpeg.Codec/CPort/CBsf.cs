@@ -240,6 +240,14 @@ internal abstract partial class CLibBsf : CLib
     }
 }
 
+internal partial class Bsf_mpeg4_unpack_bframes
+{
+    // The filter keeps the buffer of a packet that it has given away, so unlike in CLib the reference must count: otherwise
+    // the buffer goes back to the pool and somebody else writes into the picture.
+    public new static AVBufferRef av_buffer_ref(AVBufferRef b) => AVBufferRef.Take(b.Ref?.AddRef(), b.data, b.size);
+    public new static void av_buffer_unref(ref AVBufferRef b) => AVBufferRef.Drop(ref b);
+}
+
 /// <summary>Drives a translated bitstream filter (av_bsf_init, av_bsf_send_packet, av_bsf_receive_packet).</summary>
 internal sealed class CBsf : IDisposable
 {

@@ -1,0 +1,105 @@
+# FFmpeg.Fluent
+
+Convert, cut, filter and inspect audio and video from C#. It runs on a port of FFmpeg to C# inside your process: there is no `ffmpeg`
+executable to install or find, no native library and no unsafe code.
+
+```csharp
+using FFmpeg.Fluent;
+
+Media.From("in.mkv").To("out.mp4").Run();
+```
+
+## Convert
+
+```csharp
+var result = await Media.From("in.mkv", i => i.Seek(TimeSpan.FromSeconds(30)).Take(TimeSpan.FromMinutes(1)))
+    .To("out.mp4", o => o
+        .Video(v => v.Codec(VideoCodec.Mpeg4).Quality(4).Filter(f => f.ScaleToFit(1280, 720).FadeIn(TimeSpan.FromSeconds(1))))
+        .Audio(a => a.Codec(AudioCodec.Aac).Bitrate(160_000).Filter(f => f.NormalizeLoudness()))
+        .Metadata("title", "My clip")
+        .FastStart())
+    .Overwrite()
+    .OnProgress(p => Console.WriteLine($"{p.Percent:0} %"))
+    .RunAsync(cancellationToken);
+```
+
+Call `To` again to write several files in one run. `StopWhen(token)` ends early and still completes the file; cancelling `RunAsync` gives up.
+
+## Ready-made jobs
+
+They return a job, so progress, `Overwrite` and `WithOutput` work as well.
+
+```csharp
+Media.Remux("in.mkv", "out.mp4").Run();                                  // another container, nothing is encoded
+Media.Trim("in.mp4", "part.mp4", start, duration).Run();                 // exact: true encodes again and cuts at the very picture
+Media.Snapshot("in.mp4", "poster.png", TimeSpan.FromSeconds(5), width: 640).Run();
+Media.ThumbnailSheet("in.mp4", "sheet.png", columns: 5, rows: 4).Run();
+Media.Gif("in.mp4", "clip.gif", start, duration, width: 480).Run();
+Media.ExtractAudio("in.mp4", "sound.wav").Run();
+Media.Watermark("in.mp4", "logo.png", "out.mp4", Corner.TopRight, opacity: 0.6).Run();
+Media.AddSubtitles("in.mp4", "in.srt", "out.mp4", "eng").Run();
+Media.Join("all.mkv", "part1.mkv", "part2.mkv").Run();                   // same codecs, nothing is encoded
+Media.Concat("all.mp4", "phone.mov", "camera.avi").Run();                // any files
+Media.Slideshow("show.mp4", TimeSpan.FromSeconds(3), 1280, 720, "a.jpg", "b.png").Run();
+```
+
+Also `RemoveAudio` and `ReplaceAudio`.
+
+## Filter graphs
+
+Filters are values. Use one twice and the split is added for you; there are no labels to write and nothing to escape.
+
+```csharp
+using FFmpeg.Fluent.Filters;
+
+Media.From("talk.mp4").And("slides.mp4").Graph(g =>
+    {
+        var picture = g.Video(1).Overlay(g.Video(0).Scale(320, -2), Corner.BottomRight, margin: 24);
+        g.Output(picture, "full")
+         .Output(picture.Scale(640, -2), "small")
+         .Output(g.Audio(0), "sound");
+    })
+    .To("full.mp4", o => o.Map("full").Map("sound"))
+    .To("small.avi", o => o.Map("small"))
+    .Run();
+```
+
+A filter without a method of its own: `f.Filter("unsharp", ("lx", 5), ("la", 1.2))`, or `f.Raw("hflip,vflip")` for FFmpeg's own notation.
+In the same way `Option(name, value)` sets any FFmpeg option on an input, an output or a stream.
+
+## Pictures and samples in memory
+
+```csharp
+Media.From("in.mp4").ToFrames(frame => Analyse(frame.Time, frame.Row(0)), "bgra").Run();
+Media.FromFrames(640, 480, 25, "bgra", Render()).To("out.mp4").Run();    // IEnumerable<ReadOnlyMemory<byte>>
+
+Media.From("in.mp4").ToSamples(block => Feed(block.Samples), sampleRate: 16000, channels: 1).Run();
+Media.FromSamples(48000, 2, blocks).To("out.wav").Run();
+```
+
+Frames are lent to the handler, not copied; `ToArray` and `CopyTo` keep one. Inputs and outputs can also be any `Stream`:
+
+```csharp
+Media.From(upload).To(response, Container.Mp4, o => o.Fragmented()).Run();   // Fragmented: no seeking needed
+```
+
+## Inspect
+
+```csharp
+var info = Media.Probe("in.mp4");
+Console.WriteLine($"{info.Duration} {info.Video?.Width}x{info.Video?.Height} {info.Video?.Codec} {info.Audio?.SampleRate} Hz");
+```
+
+## Errors and logs
+
+A job that fails throws a `MediaException` with an `Error` (`FileNotFound`, `FileExists`, `InvalidData`, `UnknownComponent` ...) and the
+messages that led to it. `OnLog` gets messages while the job runs; each job has its own, also when several run at the same time.
+
+## Good to know
+
+- **No encoder for H.264, H.265, VP8, VP9, AV1 or MP3.** FFmpeg uses external libraries for
+  those, and they are not part of this port. MP4 files get MPEG-4 Part 2 video and AAC sound. `Media.VideoEncoders`, `AudioEncoders`,
+  `Decoders`, `OutputFormats` and `Filters` list what there is. H.264, H.265, VP9 and MP3 are decoded, and can be copied with `Copy()`.
+- For the same reason there is no `drawtext` and no burning in of subtitles.
+- `job.ToArguments()` gives the same job as arguments of the `ffmpeg` program.
+- Licence: GPL-2.0-or-later, because some of the filters are.

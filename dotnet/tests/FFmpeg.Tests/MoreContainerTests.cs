@@ -334,7 +334,7 @@ public class MoreContainerTests
         var (code, _, error) = ExecAny(Path.Combine(RefDir, "ffmpeg"), ["-v", "error", "-nostdin", "-threads", "1", .. Fill(a)]);
         int port;
         string message = "";
-        try { port = Tool.Transcoder.Run(Tool.ToolOptions.Parse(Fill(b))); }
+        try { port = Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(Fill(b))); }
         catch (FFmpeg.Util.FFmpegException e) { (port, message) = (1, e.Message); }
         Assert.True(code == 0 == (port == 0), $"C: {code} {error}\nport: {port} {message}");
         var names = Directory.GetFiles(a, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(a, f)).Order().ToArray();

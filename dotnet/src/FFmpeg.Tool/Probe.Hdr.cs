@@ -1,6 +1,7 @@
 // Port of the dynamic metadata functions of fftools/ffprobe.c (LGPL-2.1-or-later).
 using System.Text;
 using FFmpeg.Codec.HdrMetadata;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;

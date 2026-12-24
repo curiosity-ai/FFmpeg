@@ -5,6 +5,7 @@ using FFmpeg.Codec;
 using FFmpeg.Codec.HdrMetadata;
 using FFmpeg.Format;
 using FFmpeg.Format.Iamf;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;
@@ -19,17 +20,8 @@ internal sealed partial class Probe
         public bool Selected, HasCaptions, HasFilmGrain;
         public long Frames, Packets;
         /// <summary>The side data of the stream which decoders repeat in every frame, last one first (ff_sd_global_map).</summary>
-        public readonly SideData[] StreamSideData = [.. s_frameTypes.Reverse().SelectMany(t => st.Par.SideData.Where(s => s.Type == t.Packet).Select(s => new SideData(t.Frame, s.Data)))];
+        public readonly SideData[] StreamSideData = [.. GlobalSideData.FrameTypes.Reverse().SelectMany(t => st.Par.SideData.Where(s => s.Type == t.Packet).Select(s => new SideData(t.Frame, s.Data)))];
     }
-
-    /// <summary>ff_sd_global_map.</summary>
-    internal static readonly (int Packet, int Frame)[] s_frameTypes =
-    [
-        (PacketSideDataType.Replaygain, 5), (PacketSideDataType.Displaymatrix, DisplayMatrix.FrameSideDataType), (PacketSideDataType.Spherical, 13), (PacketSideDataType.Stereo3d, 2),
-        (PacketSideDataType.AudioServiceType, 10), (PacketSideDataType.MasteringDisplayMetadata, FrameMastering), (PacketSideDataType.ContentLightLevel, FrameContentLight),
-        (PacketSideDataType.IccProfile, FrameIcc), (PacketSideDataType.AmbientViewingEnvironment, 26), (PacketSideDataType.ReferenceDisplays3d, 30), (PacketSideDataType.Exif, 31),
-        (PacketSideDataType.GainMapParams, GainMapParams.FrameSideDataType),
-    ];
 
     /// <summary>The sections of one kind of stream listing.</summary>
     private readonly record struct StreamSections(SectionId Stream, SectionId Disposition, SectionId Tags, SectionId SideDataList, SectionId SideData);

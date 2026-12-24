@@ -208,7 +208,7 @@ public class ContainerTests
         string[] Args(string dir) => [.. inArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries), "-i", input, .. options.Replace("DIR", dir).Split(' ', StringSplitOptions.RemoveEmptyEntries), "-bitexact", "-y",
             name.Contains('|') ? name.Replace("DIR", dir) : Path.Combine(dir, name)];
         Reference.FFmpeg(["-bitexact", .. Args(r)]);
-        Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(["-bitexact", .. Args(n)])));
+        Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(["-bitexact", .. Args(n)])));
         var files = Directory.GetFiles(r, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(r, f)).Order().ToArray();
         Assert.NotEmpty(files);
         Assert.Equal(files, Directory.GetFiles(n, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(n, f)).Order().ToArray());

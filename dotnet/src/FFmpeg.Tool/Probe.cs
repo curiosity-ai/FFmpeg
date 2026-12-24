@@ -3,7 +3,9 @@ using System.Buffers.Binary;
 using System.Globalization;
 using FFmpeg.Codec;
 using FFmpeg.Format;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
+using FileOptions = FFmpeg.Transcode.FileOptions;
 
 namespace FFmpeg.Tool;
 
@@ -231,7 +233,7 @@ internal sealed partial class Probe
             else if (_input is not null)
             {
                 try { ProbeFile(); }
-                catch (Exception e) when (Program.ExitCode(e) != 0)
+                catch (Exception e) when (ExitStatus.Of(e) != 0)
                 {
                     ret = 1;
                     Log.Error($"{_input}: {e.Message}");
@@ -242,7 +244,7 @@ internal sealed partial class Probe
             _t.Flush();
             return ret;
         }
-        catch (Exception e) when (Program.ExitCode(e) != 0)
+        catch (Exception e) when (ExitStatus.Of(e) != 0)
         {
             Log.Error(e.Message);
             return 1;
