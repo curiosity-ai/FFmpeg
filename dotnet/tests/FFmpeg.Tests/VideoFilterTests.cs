@@ -88,7 +88,31 @@ public class VideoFilterTests
         Assert.InRange(changed, 0, (int)(a.Length / size * perMille / 1000));
     }
 
-    private static void Run(string lines) => FilterTests.Run(lines, Check);
+    /// <summary>While set, <see cref="Run"/> only collects its graphs.</summary>
+    [ThreadStatic] private static List<string>? t_seeds;
+
+    [Fact]
+    public void MalformedGraphs()
+    {
+        var seeds = t_seeds = [];
+        try
+        {
+            foreach (var m in typeof(VideoFilterTests).GetMethods())
+                if (m.Name != nameof(MalformedGraphs) && m.GetParameters().Length == 0 && m.GetCustomAttributes(typeof(FactAttribute), false).Length > 0) m.Invoke(this, null);
+        }
+        finally { t_seeds = null; }
+        // not graphs with sources of their own, and none that name files
+        var graphs = string.Join('\n', seeds).Split('\n').Where(static l => !l.StartsWith("p ") && !l.StartsWith("s ") && !l.Contains('{') && !l.Contains("file") && !l.Contains("/dev"))
+            .Select(static l => l[(l.StartsWith("odd ") || l.StartsWith("flt ") || l.StartsWith("gfl ") || l.StartsWith("~20 ") ? 4 : l.Length > 2 && l[1] == ' ' ? 2 : 0)..].Replace('¶', '\n'));
+        Assert.True(seeds.Count > 40);
+        FilterTests.Fuzz([.. graphs], 6000, 160, 120, 1);
+    }
+
+    private static void Run(string lines)
+    {
+        if (t_seeds is { } seeds) seeds.Add(lines);
+        else FilterTests.Run(lines, Check);
+    }
 
     [Fact]
     public void Parameters() => Run("""
@@ -374,6 +398,9 @@ public class VideoFilterTests
         odd edgedetect=mode=colormix
         odd edgedetect=mode=wires
         mpdecimate
+        noise=alls=6:allf=t,mpdecimate=hi=700:lo=250:frac=0.2
+        crop=99:81,noise=alls=9:allf=t,mpdecimate=hi=1200:lo=300:frac=0.5
+        fps=30,mpdecimate=max=2
         fps=30,mpdecimate
         fps=30,mpdecimate=max=2
         fps=30,mpdecimate=max=-3
@@ -2345,5 +2372,195 @@ public class VideoFilterTests
         p color=black:s=720x48:r=5:d=0.4,format=yuv420p,drawbox=20:8:13:1:white:fill,drawbox=46:8:13:1:white:fill,drawbox=72:8:13:1:white:fill,drawbox=98:8:13:1:white:fill,drawbox=124:8:13:1:white:fill,drawbox=150:8:13:1:white:fill,drawbox=176:8:13:1:white:fill,drawbox=242:8:27:1:white:fill,drawbox=456:8:53:1:white:fill,drawbox=20:21:13:1:white:fill,drawbox=46:21:13:1:white:fill,drawbox=72:21:13:1:white:fill,drawbox=98:21:13:1:white:fill,drawbox=124:21:13:1:white:fill,drawbox=150:21:13:1:white:fill,drawbox=176:21:13:1:white:fill,drawbox=242:21:54:1:white:fill,drawbox=670:21:26:1:white:fill,sendcmd=c='0.2 readeia608 scan_max 10',readeia608
         ! readeia608=scan_min=2000
         P readeia608
+        """);
+
+    [Fact]
+    public void V360() => Run("""
+        v360=equirect:e:yaw=20:pitch=30:roll=10
+        v360=e:equirect:yaw=20:pitch=-30:roll=10
+        v360=c3x2:e:yaw=20:pitch=30:roll=10
+        v360=e:c3x2:yaw=20:pitch=-30:roll=10
+        v360=c6x1:e:yaw=20:pitch=30:roll=10
+        v360=e:c6x1:yaw=20:pitch=-30:roll=10
+        v360=eac:e:yaw=20:pitch=30:roll=10
+        v360=e:eac:yaw=20:pitch=-30:roll=10
+        v360=flat:e:yaw=20:pitch=30:roll=10
+        v360=e:flat:yaw=20:pitch=-30:roll=10
+        v360=dfisheye:e:yaw=20:pitch=30:roll=10
+        v360=e:dfisheye:yaw=20:pitch=-30:roll=10
+        v360=barrel:e:yaw=20:pitch=30:roll=10
+        v360=e:barrel:yaw=20:pitch=-30:roll=10
+        v360=c1x6:e:yaw=20:pitch=30:roll=10
+        v360=e:c1x6:yaw=20:pitch=-30:roll=10
+        v360=sg:e:yaw=20:pitch=30:roll=10
+        v360=e:sg:yaw=20:pitch=-30:roll=10
+        v360=mercator:e:yaw=20:pitch=30:roll=10
+        v360=e:mercator:yaw=20:pitch=-30:roll=10
+        v360=ball:e:yaw=20:pitch=30:roll=10
+        v360=e:ball:yaw=20:pitch=-30:roll=10
+        v360=hammer:e:yaw=20:pitch=30:roll=10
+        v360=e:hammer:yaw=20:pitch=-30:roll=10
+        v360=sinusoidal:e:yaw=20:pitch=30:roll=10
+        v360=e:sinusoidal:yaw=20:pitch=-30:roll=10
+        v360=fisheye:e:yaw=20:pitch=30:roll=10
+        v360=e:fisheye:yaw=20:pitch=-30:roll=10
+        v360=pannini:e:yaw=20:pitch=30:roll=10
+        v360=e:pannini:yaw=20:pitch=-30:roll=10
+        v360=cylindrical:e:yaw=20:pitch=30:roll=10
+        v360=e:cylindrical:yaw=20:pitch=-30:roll=10
+        v360=tetrahedron:e:yaw=20:pitch=30:roll=10
+        v360=e:tetrahedron:yaw=20:pitch=-30:roll=10
+        v360=barrelsplit:e:yaw=20:pitch=30:roll=10
+        v360=e:barrelsplit:yaw=20:pitch=-30:roll=10
+        v360=tsp:e:yaw=20:pitch=30:roll=10
+        v360=e:tsp:yaw=20:pitch=-30:roll=10
+        v360=hequirect:e:yaw=20:pitch=30:roll=10
+        v360=e:hequirect:yaw=20:pitch=-30:roll=10
+        v360=equisolid:e:yaw=20:pitch=30:roll=10
+        v360=e:equisolid:yaw=20:pitch=-30:roll=10
+        v360=og:e:yaw=20:pitch=30:roll=10
+        v360=e:og:yaw=20:pitch=-30:roll=10
+        v360=octahedron:e:yaw=20:pitch=30:roll=10
+        v360=e:octahedron:yaw=20:pitch=-30:roll=10
+        v360=cylindricalea:e:yaw=20:pitch=30:roll=10
+        v360=e:cylindricalea:yaw=20:pitch=-30:roll=10
+        v360=e:perspective:v_fov=100
+        v360=e:flat:interp=near:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=near:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=near
+        v360=e:flat:interp=line:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=line:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=line
+        v360=e:flat:interp=lagrange9:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=lagrange9:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=lagrange9
+        v360=e:flat:interp=cubic:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=cubic:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=cubic
+        v360=e:flat:interp=lanczos:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=lanczos:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=lanczos
+        v360=e:flat:interp=spline16:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=spline16:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=spline16
+        v360=e:flat:interp=gauss:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=gauss:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=gauss
+        v360=e:flat:interp=mitchell:yaw=40:h_fov=100:v_fov=70:w=99:h=77
+        0 format=yuv422p16,v360=e:flat:interp=mitchell:pitch=40
+        format=gbrp10,v360=fisheye:c3x2:interp=mitchell
+        v360=e:e:d_fov=200:w=64:h=48
+        v360=e:e:id_fov=150:w=64:h=48
+        v360=e:flat:d_fov=200:w=64:h=48
+        v360=flat:e:id_fov=150:w=64:h=48
+        v360=e:fisheye:d_fov=200:w=64:h=48
+        v360=fisheye:e:id_fov=150:w=64:h=48
+        v360=e:dfisheye:d_fov=200:w=64:h=48
+        v360=dfisheye:e:id_fov=150:w=64:h=48
+        v360=e:sg:d_fov=200:w=64:h=48
+        v360=sg:e:id_fov=150:w=64:h=48
+        v360=e:equisolid:d_fov=200:w=64:h=48
+        v360=equisolid:e:id_fov=150:w=64:h=48
+        v360=e:og:d_fov=200:w=64:h=48
+        v360=og:e:id_fov=150:w=64:h=48
+        v360=e:flat:w=100:h_fov=80:v_fov=60
+        v360=e:flat:h=100:h_fov=80:v_fov=60
+        ! v360=e:flat:w=100
+        v360=e:c3x2:out_forder=lrbfud:out_frot=012301:out_pad=0.02
+        v360=c3x2:e:in_forder=lrbfud:in_frot=012301:in_pad=0.02:h_flip=1
+        v360=c6x1:c1x6:fin_pad=2:fout_pad=3:v_flip=1:d_flip=1
+        ! v360=e:c3x2:out_forder=lrb
+        ! v360=e:c3x2:out_frot=01234x
+        v360=e:e:in_stereo=sbs:out_stereo=tb
+        v360=e:flat:in_stereo=tb:out_stereo=sbs:w=60:h=50
+        odd v360=e:c3x2:in_stereo=sbs
+        odd v360=e:eac:in_trans=1:out_trans=1
+        v360=e:e:in_trans=1:ih_flip=1
+        v360=e:flat:out_trans=1:iv_flip=1
+        v360=e:e:h_offset=0.3:v_offset=-0.2:rorder=rpy:yaw=20:pitch=50:roll=70
+        format=yuva420p,v360=fisheye:e:alpha_mask=1
+        format=yuva444p10,v360=e:ball:alpha_mask=1
+        format=yuva420p,v360=e:fisheye
+        format=gray,v360=e:hammer:reset_rot=1
+        ! v360=perspective:e
+        ! crop=4:4,v360=e:eac:w=4:h=8
+        sendcmd=c='0.3¶v360¶yaw¶20;0.5¶v360¶pitch¶10;0.7¶v360¶h_fov¶50',v360=e:flat:yaw=10
+        sendcmd=c='0.3¶v360¶yaw¶20;0.5¶v360¶pitch¶10;0.7¶v360¶reset_rot¶0',v360=e:flat:yaw=10:reset_rot=1
+        sendcmd=c='0.3¶v360¶yaw¶20;0.5¶v360¶d_fov¶120;0.7¶v360¶roll¶40',v360=e:flat:yaw=10:reset_rot=-1:interp=cubic
+        sendcmd=c='0.3¶v360¶w¶70;0.5¶v360¶output¶c3x2;0.7¶v360¶interp¶cubic',v360=e:flat
+        format=yuv422p16,v360=e:flat:interp=line:pitch=40
+        format=yuv422p16,v360=e:flat:interp=cubic:pitch=40
+        format=yuv422p16,v360=e:flat:interp=lagrange9:pitch=40
+        0 format=yuv422p16,geq=lum=65535*mod(X\,2):cb=65535:cr=0,v360=e:flat:interp=line:pitch=40
+        format=yuv422p16,geq=lum=65535*mod(X\,2):cb=65535:cr=0,v360=e:flat:interp=cubic:pitch=40
+        0 format=yuv422p16,geq=lum=65535*mod(X\,2):cb=65535:cr=0,v360=e:flat:interp=cubic:pitch=40
+        """);
+
+    [Fact]
+    public void Signature() => Run("""
+        s signature=filename=@
+        s signature=filename=@:format=xml
+        s crop=101:57,signature=filename=@:format=xml
+        s loop=200:12,setpts=N,signature=filename=@
+        s loop=200:12,setpts=N,signature=filename=@:format=xml
+        s format=gray,scale=1920:1080,signature=filename=@
+        s format=nv12,scale=33:63,signature=filename=@:format=xml
+        split,signature=nb_inputs=2:detectmode=full
+        ! split,signature=nb_inputs=2:filename=x
+        ! signature=format=2
+        """);
+
+    [Fact]
+    public void SnowFilters() => Run("""
+        mcdeint
+        mcdeint=parity=tff:mode=medium
+        mcdeint=mode=slow
+        mcdeint=mode=extra_slow:qp=10
+        yadif=1,mcdeint=qp=8
+        format=yuv444p,mcdeint=mode=1:qp=3
+        odd mcdeint=qp=20
+        scale=96:64,mcdeint=qp=-3
+        odd format=yuv420p,mcdeint=mode=2:qp=4
+        crop=160:112,uspp=qp=10
+        crop=160:112,uspp=quality=1:qp=2
+        crop=160:112,uspp=quality=5:qp=40
+        crop=160:112,uspp=qp=0
+        crop=160:112,qp=10+mod(x\,3),uspp
+        crop=160:112,qp=3,uspp=use_bframe_qp=1:quality=2
+        crop=160:112,format=gray,uspp=qp=20:quality=2
+        crop=160:112,format=yuv410p,uspp=qp=5:quality=2
+        odd crop=80:48,uspp=qp=30:quality=2
+        odd crop=80:48,format=yuv420p,uspp=qp=6
+        crop=160:112,uspp=qp=6:quality=0
+        crop=160:112,uspp=qp=12:quality=2:enable=gt(t\,0.5)
+        ! uspp=codec=nonsense
+        crop=144:96,uspp=qp=6:quality=4
+        crop=144:96,uspp=qp=20:quality=6
+        """);
+
+    [Fact]
+    public void ScaleRef() => Run("""
+        split[a][b];[b]crop=50:41[c];[a][c]scale=rw:rh
+        split[a][b];[b]crop=50+4*n:40[c];[a][c]scale=rw*2:-1
+        split[a][b];[b]crop=50+4*n:40[c];[a][c]scale=ref_w+ref_n:rh*ref_sar+ref_t*10:eval=frame
+        split[a][b];[b]trim=start=0.4:end=0.8,crop=70:40[c];[a][c]scale=rw:rh*rdar/ref_a/ref_dar*ref_a:eof_action=pass
+        split[a][b];[b]trim=start=0.4:end=0.8,crop=70:40[c];[a][c]scale=rw:rh:eof_action=endall
+        split[a][b];[b]fps=3,scale=60:60+10*n:eval=frame[c];[a][c]scale=rw:rh:shortest=1:eval=frame
+        split[a][b];[b]scale=61:33,format=yuv444p[c];[a][c]scale=rw*ref_hsub:rh*ref_vsub:force_original_aspect_ratio=decrease
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2:h=ih/2[d][e];[e]nullsink;[d]null
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2:h=ih/2[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40,setsar=2[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=oh*mdar:h=ih/4:reset_sar=1[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=main_w*main_a+main_sar+main_dar:h=main_h*2+main_hsub*main_vsub[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2+n*2+main_n:h=ih/2+t*10+main_t:eval=frame[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40[c];[a]crop=100:90,rotate=n/10,scale=100+n*2:90:eval=frame[a];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=rw/2:h=rh/2:eval=frame[d][e];[e]nullsink;[d]scale=80:80
+        ! split[a][b];[a][b]scale=main_w:rh
+        ! scale=pos:eval=frame
+        ! scale=main_w
+        ! split[a][b];[a][b]scale2ref=n:ih[c][d];[c]nullsink;[d]null
+        ! split[a][b];[b]crop=64:40[c];[c][a]scale2ref=w=iw/2:h=ih*n[d][e];[e]nullsink;[d]null
+        split[a][b];[b]crop=64:40[c];[a]setpts=2*N[a];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2+n*4:h=ih/2+t*10+main_t:eval=frame[d][e];[e][d]overlay
+        split[a][b];[b]crop=64:40,trim=end=0.5[c];[c][a]scale2ref=flags=bicubic+accurate_rnd+bitexact:w=iw/2+n*4:h=ih/2+t*10+main_t:eval=frame[d][e];[e][d]overlay
+        sendcmd=c='0.3¶scale¶w¶rw*2;0.5¶scale¶h¶70',split[a][b];[b]crop=64:40[c];[a][c]scale=rw:rh
+        sendcmd=c='0.3¶scale¶w¶rw*2;0.5¶scale¶h¶70',scale=50:60
         """);
 }

@@ -98,7 +98,7 @@ public sealed class SitiFilter : VideoFilter
 
     public override void Dispose()
     {
-        if (_count > 0 && Options.B("print_summary"))
+        if (Options.B("print_summary"))
             Info($"SITI Summary:\nTotal frames: {_count}\n\nSpatial Information:\nAverage: {CFloat(_sumSi / _count)}\nMax: {CFloat(_maxSi)}\nMin: {CFloat(_minSi)}\n\nTemporal Information:\nAverage: {CFloat(_sumTi / _count)}\nMax: {CFloat(_maxTi)}\nMin: {CFloat(_minTi)}");
         _count = 0;
     }
@@ -126,6 +126,8 @@ public sealed class VifFilter : CompareFilter
     protected internal override void ConfigureOutput(Link o)
     {
         CheckSize();
+        // the C code reads outside of its buffers
+        if (In.Width < 9 || In.Height < 9) throw FFmpegException.NotSupported("vif of pictures smaller than 9x9");
         int n = In.Width * In.Height;
         for (int i = 0; i < _buf.Length; i++) _buf[i] = new float[n];
         (_ref, _main, _tmp) = (new float[n], new float[n], new float[In.Width + 32]);

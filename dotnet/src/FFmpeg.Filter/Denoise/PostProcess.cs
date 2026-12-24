@@ -606,7 +606,7 @@ public sealed class Pp7Filter : QuantizerFilter
             var dither = Vector256.WidenLower(Vector128.WidenLower(Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(Dither[((y & 7) * 8)..]), 0).AsByte()).ToVector256()).AsInt32();
             for (int x = 0; x < w; x += 8)
             {
-                int qp = Qp != 0 ? Qp : Table.Get(x >> sh, y >> sv);
+                int qp = Qp != 0 ? Qp : Math.Clamp(Table.Get(x >> sh, y >> sv), 0, 98); // the C code reads outside of its table
                 var v = mode == 0 ? Eight<Hard>(x, qp) : mode == 1 ? Eight<Soft>(x, qp) : Eight<Medium>(x, qp);
                 v = Vector256.Min(Vector256.Max((v + dither) >> 6, Vector256<int>.Zero), Vector256.Create(255));
                 if (x + 8 <= w) U8.Store8(d, x, v);

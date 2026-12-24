@@ -129,7 +129,7 @@ public abstract class SyncFilter : VideoFilter
     /// <summary>ff_framesync_dualinput_get: the second frame is null while the filter is disabled.</summary>
     protected Frame DualGet(out Frame? second)
     {
-        var m = Sync.Take(0)!;
+        var m = Sync.Take(0) ?? throw Invalid("the main input has no frames"); // an assertion in the C code
         m.Pts = SyncPts;
         second = Enabled ? Sync.Peek(1) : null;
         return m;

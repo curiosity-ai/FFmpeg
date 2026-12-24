@@ -80,7 +80,15 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
   - graphmonitor counts queues differently in graphs with splits; hue ignores run-time commands
   - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
   - Speed: at most 2.0x; slowest afir minp=1024 1.95, agraphmonitor 1.92, adecorrelate 1.83
-- [~] Video filters: ~75, byte-identical, 0.2-1.4x C. The rest is in work
+- [x] Video filters: 470 of 477 filters in total; missing are hwupload/hwdownload/hwmap (hardware) and the buffer endpoints. Byte-identical, except
+  - differs from C with SIMD about as much as C differs from itself without: uspp, fftfilt, convolve, fftdnoiz, bm3d (group=8:sigma=300: max 35, C 159),
+    sobel with delta < 0, v360 16-bit bilinear near 65535. Automatic scaling without accurate_rnd: as noted for SwScale
+  - C varies between runs: greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
+  - Missing: overlay with premultiplied alpha, drawbox box_source, uspp with codecs other than snow. **SwScale has no float formats** (gbrpf32,
+    grayf32, rgbf32, yaf32 ...), so filters that need them (exposure, ...) fail when a conversion has to be inserted
+  - Not compared: fieldhint, fieldmatch/find_rect logs with matches, lut1d .cube/.csp, ccrepack with real captions, qp tables and motion vectors of
+    real decoders, ciescope xyz12le, framepack/addroi side data, cellauto from file. graphmonitor names the graph's ends differently
+  - Speed: at most 2.0x; closest gainmap (luma) 1.99, atadenoise 1.93, displace mirror 1.90, bayer 1.89, bm3d 1.88, colorcorrect 1.86
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
   - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked

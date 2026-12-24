@@ -18,9 +18,9 @@ public sealed class ShowInfoFilter : VideoFilter
         "LCEVC NAL data", "View ID", "3D Reference Displays Information", "EXIF metadata", "HDR Dynamic Metadata SMPTE2094-50", "IAMF Mix Gain Parameter Data", "IAMF Demixing Info Parameter Data",
         "IAMF Recon Gain Info Parameter Data", "RAW camera color parameters", "Downmix Matrix", "Gain map parameters"];
 
-    private void Config(string side, Link l) => Info($"config {side} time_base: {l.TimeBase}, frame_rate: {l.FrameRate}");
-    protected internal override void ConfigureInput(Link l) => Config("in", l);
-    protected internal override void ConfigureOutput(Link o) => Config("out", o);
+    protected internal override void ConfigureInput(Link l) => Info($"config in time_base: {l.TimeBase}, frame_rate: {l.FrameRate}");
+    // the C code prints the output before it is set
+    protected internal override void ConfigureOutput(Link o) => Info("config out time_base: 0/0, frame_rate: 0/0");
 
     private static string? Of(string?[] t, int v) => (uint)v < (uint)t.Length ? t[v] : null;
 
@@ -47,7 +47,7 @@ public sealed class ShowInfoFilter : VideoFilter
         uint all = 0;
         string sums = "", mean = "", dev = "";
         int depth = d.Comp[0].Depth;
-        for (int p = 0; p < f.PlaneCount; p++)
+        for (int p = 0; p < (d.Has(PixFmtFlags.Palette) ? 1 : f.PlaneCount); p++)
         {
             int h = p is 1 or 2 ? MathUtil.CeilRShift(f.Height, d.Log2ChromaH) : f.Height, n = d.LineSize(p, f.Width);
             uint a = 0;
