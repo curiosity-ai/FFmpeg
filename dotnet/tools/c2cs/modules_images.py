@@ -14,9 +14,8 @@ def m(cls, files, **kw):
 
 
 # Helpers that several of them share
-MODULES['ImgBase'] = dict(src=[f if '/' in f else f'libavcodec/{f}.c' for f in 'golomb rle mqc mpeg12framerate libavutil/reverse.c lzwenc jpegls jpeg2000 jpeg2000dwt dirac diractab png lossless_videoencdsp libavutil/half2float.c libavutil/float2half.c libavutil/csp.c'.split()], noreg=True,
-    sptr=[('f', 'Jpeg2000Cblk', 'passes'), ('f', 'Jpeg2000Cblk', 'layers')],
-    patch={'typedef struct Code{': 'typedef struct LzwCode{', '}Code;': '}LzwCode;', '    Code tab[': '    LzwCode tab['})
+MODULES['ImgBase'] = dict(src=[f if '/' in f else f'libavcodec/{f}.c' for f in 'golomb rle mqc mpeg12framerate libavutil/reverse.c jpegls jpeg2000 jpeg2000dwt dirac diractab png lossless_videoencdsp libavutil/half2float.c libavutil/float2half.c libavutil/csp.c'.split()], noreg=True,
+    sptr=[('f', 'Jpeg2000Cblk', 'passes'), ('f', 'Jpeg2000Cblk', 'layers')])
 
 m('AliasPix', 'aliaspixdec', patch={
     '''            for (i = 0; i < count; i++) {
@@ -84,7 +83,7 @@ m('Wbmp', 'wbmpdec'); m('WbmpEnc', 'wbmpenc'); m('Xbm', 'xbmdec', base='ImgBase'
     'static uint32_t color_string_to_rgba(': 'const ColorEntry *find_color(const char *name, const ColorEntry *table, int n);\nstatic uint32_t color_string_to_rgba(',
     'bsearch(color_name,\n                        color_table,\n                        FF_ARRAY_ELEMS(color_table),\n                        sizeof(ColorEntry),\n                        color_table_compare)': 'find_color(color_name, color_table, FF_ARRAY_ELEMS(color_table))'})
 m('Xwd', 'xwddec'); m('XwdEnc', 'xwdenc')
-m('TiffEnc', 'tiffenc', base='ImgBase'); m('SimbiosisImx', 'imx'); m('FitsEnc', 'fitsenc')
+m('SimbiosisImx', 'imx'); m('FitsEnc', 'fitsenc')
 m('Dirac', 'dirac_arith dirac_vlc dirac_dwt diracdsp mpegvideoencdsp videodsp diracdec', base='ImgBase', patch={'DiracSlice *slices = ((DiracSlice *)arg) +': 'DiracSlice *slices = s->slice_params_buf +'}, skip='''ff_dirac_golomb_read_32bit ff_dirac_golomb_read_16bit decode_subband dequant_subband_int16_t_c dequant_subband_int32_t_c put_signed_rect_clamped_8bit_c put_signed_rect_clamped_10bit_c put_signed_rect_clamped_12bit_c add_rect_clamped_c add_obmc8_c add_obmc16_c add_obmc32_c dirac_hpel_filter vertical_compose53iL0_8bit vertical_compose53iL0_10bit vertical_compose53iL0_12bit vertical_compose_dirac53iH0_8bit vertical_compose_dirac53iH0_10bit vertical_compose_dirac53iH0_12bit vertical_compose_dd97iH0_8bit vertical_compose_dd137iL0_8bit vertical_compose_dd97iH0_10bit vertical_compose_dd137iL0_10bit vertical_compose_dd97iH0_12bit vertical_compose_dd137iL0_12bit vertical_compose_haar_8bit vertical_compose_haar_10bit vertical_compose_haar_12bit horizontal_compose_dd97i_8bit horizontal_compose_dd97i_10bit horizontal_compose_dd97i_12bit horizontal_compose_dirac53i_8bit horizontal_compose_dirac53i_10bit horizontal_compose_dirac53i_12bit horizontal_compose_haar0i_8bit horizontal_compose_haar1i_8bit horizontal_compose_haar0i_10bit horizontal_compose_haar1i_10bit horizontal_compose_haar0i_12bit horizontal_compose_haar1i_12bit add_dc codeblock block_mc'''.split())
 m('Vc2Enc', 'vc2enc_dwt vc2enc', base='ImgBase', sptr=[('f', 'SliceArray', 'a')], skip=['encode_subband', 'get_slice_bounds'], patch={
     # hand-written in FastWaveletEncoders.cs; the translated wavelets stay for tiny bands

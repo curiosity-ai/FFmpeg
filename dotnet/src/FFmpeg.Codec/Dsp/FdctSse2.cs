@@ -40,23 +40,15 @@ public static class FdctSse2
             Scalar(block);
             return;
         }
-        var r01 = Vector256.Create((ReadOnlySpan<short>)block[..16]);
-        var r23 = Vector256.Create((ReadOnlySpan<short>)block.Slice(16, 16));
-        var r45 = Vector256.Create((ReadOnlySpan<short>)block.Slice(32, 16));
-        var r67 = Vector256.Create((ReadOnlySpan<short>)block.Slice(48, 16));
-        TransformAvx2(ref r01, ref r23, ref r45, ref r67);
-        r01.CopyTo(block);
-        r23.CopyTo(block[16..]);
-        r45.CopyTo(block[32..]);
-        r67.CopyTo(block[48..]);
+        TransformAvx2(block);
     }
 
-    /// <summary>The transform on rows held in registers; needs AVX2.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void TransformAvx2(ref Vector256<short> r01, ref Vector256<short> r23, ref Vector256<short> r45, ref Vector256<short> r67)
+    private static void TransformAvx2(Span<short> block)
     {
-        Vector128<short> r0 = r01.GetLower(), r1 = r01.GetUpper(), r2 = r23.GetLower(), r3 = r23.GetUpper();
-        Vector128<short> r4 = r45.GetLower(), r5 = r45.GetUpper(), r6 = r67.GetLower(), r7 = r67.GetUpper();
+        block = block[..64];
+        ReadOnlySpan<short> t = s_tables.AsSpan(0, 256);
+        Vector128<short> r0 = Row(block, 0), r1 = Row(block, 8), r2 = Row(block, 16), r3 = Row(block, 24);
+        Vector128<short> r4 = Row(block, 32), r5 = Row(block, 40), r6 = Row(block, 48), r7 = Row(block, 56);
         Vector128<short> tg1 = Vector128.Create((short)13036), tg2 = Vector128.Create((short)27146), tg3 = Vector128.Create((short)-21746);
         Vector128<short> cos4 = Vector128.Create((short)23170), one = Vector128<short>.One;
 
@@ -88,15 +80,17 @@ public static class FdctSse2
         var o5 = Sse2.AddSaturate(Sse2.AddSaturate(Sse2.MultiplyHigh(tg3, c), c), b);
         var o7 = Sse2.SubtractSaturate(Sse2.MultiplyHigh(d, tg1), a);
 
-        ReadOnlySpan<short> t = s_tables.AsSpan(0, 256);
         var r04 = Rows(Vector256.Create(o0, o4), t[..64]);
         var r17 = Rows(Vector256.Create(o1, o7), t.Slice(64, 64));
         var r26 = Rows(Vector256.Create(o2, o6), t.Slice(128, 64));
         var r35 = Rows(Vector256.Create(o3, o5), t.Slice(192, 64));
-        r01 = Avx2.Permute2x128(r04, r17, 0x20);
-        r23 = Avx2.Permute2x128(r26, r35, 0x20);
-        r45 = Avx2.Permute2x128(r04, r35, 0x31);
-        r67 = Avx2.Permute2x128(r26, r17, 0x31);
+        Avx2.Permute2x128(r04, r17, 0x20).CopyTo(block);
+        Avx2.Permute2x128(r26, r35, 0x20).CopyTo(block[16..]);
+        Avx2.Permute2x128(r04, r35, 0x31).CopyTo(block[32..]);
+        Avx2.Permute2x128(r26, r17, 0x31).CopyTo(block[48..]);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<short> Row(ReadOnlySpan<short> b, int i) => Vector128.Create(b.Slice(i, 8));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

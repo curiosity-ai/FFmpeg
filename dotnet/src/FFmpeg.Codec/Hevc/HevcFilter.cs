@@ -1,5 +1,6 @@
 // Port of libavcodec/hevc/filter.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Hevc;
 
@@ -87,8 +88,15 @@ internal sealed partial class HevcSlice
         ulong[] mv = _mv;
         ushort[] info = _mvInfo;
         if (log2 <= log2Pu || log2 < 4 || (info[(y0 >> log2Pu) * stride + (x0 >> log2Pu)] & 3) == 0) return;
-        var rpl = Rpl!;
         byte[] hbs = pic.HorizontalBs, vbs = pic.VerticalBs;
+        if (_partMode == Part.P2Nx2N)
+        {
+            // one motion vector for the whole block; the entries at odd multiples of four samples are never set
+            for (int j = 2; j < count; j += 2) hbs.AsSpan(pos + j * bsw, count).Clear();
+            for (int j = 0; j < count; j++) vbs.AsSpan(pos + j * bsw + 2, count - 2).Clear();
+            return;
+        }
+        var rpl = Rpl!;
         for (int j = 2; j < count; j += 2)
         {
             int row = ((y0 + j * 4) >> log2Pu) * stride, prev = ((y0 + j * 4 - 1) >> log2Pu) * stride;
@@ -349,7 +357,7 @@ internal sealed partial class HevcSlice
                     CopyColumn(tmp, dst + (w << sh), 0, a ? sh0 : buf, (a ? fromSaved : fromBuf) + (w << sh), 0, 1, ps);
                 }
             }
-            for (int r = 0; r < h; r++) buf.AsSpan(off + r * stride, w << sh).CopyTo(tmp.AsSpan(t0 + r * SaoStride));
+            BlockCopy.Copy(tmp, t0, SaoStride, buf, off, stride, w << sh, h);
             SaveEdges(buf, off, stride, px, py, w, h, c, xc, yc);
             if (type == SaoType.Band) Dsp.SaoBand(buf, off, stride, tmp, t0, SaoStride, val, pic.SaoBand[k], w, h);
             else

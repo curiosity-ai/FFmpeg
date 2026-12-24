@@ -91,7 +91,7 @@ internal static class H264Idct
     /// <summary>h264_idct_dc_add8_sse2: the DC of two adjacent blocks.</summary>
     public static void Dc4Pair8(byte[] dst, int o, int stride, int[] coef, int c)
     {
-        var d = Vector128.Create(Vector64.Create((short)((coef[c] + 32) >> 6)), Vector64.Create((short)((coef[c + 16] + 32) >> 6)));
+        var d = Vector128.Create((ushort)((coef[c] + 32) >> 6) * 0x0001000100010001UL, (ushort)((coef[c + 16] + 32) >> 6) * 0x0001000100010001UL).AsInt16();
         coef[c] = 0;
         coef[c + 16] = 0;
         for (int i = 0; i < 4; i++, o += stride)

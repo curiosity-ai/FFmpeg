@@ -361,6 +361,7 @@ internal static class H264Qpel
         where P : struct, IPixel where S : struct, IStore
     {
         if (P.Size == 1) Chroma8<S>(dst, d, ds, src, s, ss, w, h, mx, my);
+        else if (P.Depth <= 10 && w >= 4) Chroma10<S>(dst, d, ds, src, s, ss, w, h, mx, my);
         else ChromaHigh<P, S>(dst, d, ds, src, s, ss, w, h, mx, my);
     }
 
@@ -409,6 +410,54 @@ internal static class H264Qpel
             EmitC<S>(dst, d, Simd.PackUs(v, v), w);
             a = b;
         }
+    }
+
+    /// <summary>Up to 10 bits, where the sums of products fit into 16 unsigned bits; w is 4 or 8.</summary>
+    private static void Chroma10<S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, int mx, int my) where S : struct, IStore
+    {
+        if ((mx | my) == 0)
+        {
+            for (; h > 0; h--, d += ds, s += ss) Emit<S>(dst, d, Simd.Load16(src, s).AsUInt16(), w);
+            return;
+        }
+        Vector128<ushort> fx = Vector128.Create((ushort)mx), gx = Vector128.Create((ushort)(8 - mx));
+        Vector128<ushort> fy = Vector128.Create((ushort)my), gy = Vector128.Create((ushort)(8 - my)), round = Vector128.Create((ushort)32);
+        var a = Simd.Load16(src, s).AsUInt16() * gx;
+        if (mx != 0) a += Simd.Load16(src, s + 2).AsUInt16() * fx;
+        for (; h > 0; h--, d += ds)
+        {
+            s += ss;
+            var b = a;
+            if (my != 0)
+            {
+                b = Simd.Load16(src, s).AsUInt16() * gx;
+                if (mx != 0) b += Simd.Load16(src, s + 2).AsUInt16() * fx;
+                Emit<S>(dst, d, (a * gy + b * fy + round) >>> 6, w);
+            }
+            else
+            {
+                Emit<S>(dst, d, (a + Vector128.Create((ushort)4)) >>> 3, w);
+                if (h > 1) b = Simd.Load16(src, s).AsUInt16() * gx + Simd.Load16(src, s + 2).AsUInt16() * fx;
+            }
+            a = b;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Emit<T>(byte[] dst, int d, Vector128<ushort> v, int w) where T : struct, IStore
+        {
+            if (w == 8)
+            {
+                if (T.Avg) v = Average(v, Simd.Load16(dst, d).AsUInt16());
+                Simd.Store16(dst, d, v.AsByte());
+                return;
+            }
+            if (T.Avg) v = Average(v, Simd.Load8(dst, d).AsUInt16());
+            Simd.Store8(dst, d, v.AsByte());
+        }
+
+        // no overflow with 10 bits
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<ushort> Average(Vector128<ushort> a, Vector128<ushort> b) => (a + b + Vector128<ushort>.One) >>> 1;
     }
 
     private static void ChromaHigh<P, S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, int mx, int my)

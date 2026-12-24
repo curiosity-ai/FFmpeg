@@ -24,6 +24,46 @@ internal sealed class Scan
             end = Math.Max(end, Perm[i]);
             RasterEnd[i] = (byte)end;
         }
+        // pshufb operands: 32 positions from each of the four pairs of rows (0, 2 | 1, 3), (1, 3 | 0, 2), (4, 6 | 5, 7) and (5, 7 | 4, 6)
+        _shuffle.AsSpan().Fill(0x80);
+        for (int i = 0; i < 64; i++)
+        {
+            int row = Perm[i] >> 3, lane = i >> 4 & 1, source = (row & 4) >> 1 | (row & 1) ^ lane;
+            _shuffle[(i & 32) * 4 + source * 32 + (i & 31)] = (byte)((row & 2) << 2 | Perm[i] & 7);
+        }
+    }
+
+    private readonly byte[] _shuffle = new byte[256];
+
+    /// <summary>Bit i is set if coefficient Perm[i] of the block is not zero.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ulong NonZero(ReadOnlySpan<short> block)
+    {
+        if (!Avx2.IsSupported) return NonZero(block, Perm);
+        block = block[..64];
+        ReadOnlySpan<byte> t = _shuffle.AsSpan(0, 256);
+        var a = Avx2.PackSignedSaturate(Vector256.Create(block[..16]), Vector256.Create(block.Slice(16, 16))).AsByte();
+        var c = Avx2.PackSignedSaturate(Vector256.Create(block.Slice(32, 16)), Vector256.Create(block.Slice(48, 16))).AsByte();
+        Vector256<byte> b = Avx2.Permute2x128(a, a, 1), d = Avx2.Permute2x128(c, c, 1);
+        return ~(Half(a, b, c, d, t[..128]) | (ulong)Half(a, b, c, d, t.Slice(128, 128)) << 32);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static uint Half(Vector256<byte> a, Vector256<byte> b, Vector256<byte> c, Vector256<byte> d, ReadOnlySpan<byte> t)
+        {
+            var r = Avx2.Shuffle(a, Vector256.Create(t[..32])) | Avx2.Shuffle(b, Vector256.Create(t.Slice(32, 32)))
+                | (Avx2.Shuffle(c, Vector256.Create(t.Slice(64, 32))) | Avx2.Shuffle(d, Vector256.Create(t.Slice(96, 32))));
+            return Vector256.Equals(r, Vector256<byte>.Zero).ExtractMostSignificantBits();
+        }
+    }
+
+    /// <summary>The same for any scan order.</summary>
+    public static ulong NonZero(ReadOnlySpan<short> block, ReadOnlySpan<byte> perm)
+    {
+        ulong r = 0;
+        perm = perm[..64];
+        for (int i = 0; i < perm.Length; i++)
+            if (block[perm[i]] != 0) r |= 1UL << i;
+        return r;
     }
 }
 
@@ -95,23 +135,13 @@ internal sealed partial class MpvContext
         var bias = mt.AsSpan(qscale * 128 + 64, 64);
         bool h263 = (M.Format == OutFormat.H263 || M.Format == OutFormat.H261) && !M.MpegQuant;
         if (!Avx2.IsSupported) return QuantizeX86Scalar(block, n, qmat, bias, h263, out overflow);
+        // through memory: vectors passed by reference to a method that is not inlined would never be kept in registers here
+        FdctSse2.Transform(block);
+        if (DctErrorSum != null) Denoise(block);
         var r01 = Vector256.Create((ReadOnlySpan<short>)block[..16]);
         var r23 = Vector256.Create((ReadOnlySpan<short>)block.Slice(16, 16));
         var r45 = Vector256.Create((ReadOnlySpan<short>)block.Slice(32, 16));
         var r67 = Vector256.Create((ReadOnlySpan<short>)block.Slice(48, 16));
-        FdctSse2.TransformAvx2(ref r01, ref r23, ref r45, ref r67);
-        if (DctErrorSum != null)
-        {
-            r01.CopyTo(block);
-            r23.CopyTo(block[16..]);
-            r45.CopyTo(block[32..]);
-            r67.CopyTo(block[48..]);
-            Denoise(block);
-            r01 = Vector256.Create((ReadOnlySpan<short>)block[..16]);
-            r23 = Vector256.Create((ReadOnlySpan<short>)block.Slice(16, 16));
-            r45 = Vector256.Create((ReadOnlySpan<short>)block.Slice(32, 16));
-            r67 = Vector256.Create((ReadOnlySpan<short>)block.Slice(48, 16));
-        }
         int level = 0;
         var last = Vector256<short>.Zero;
         if (intra)

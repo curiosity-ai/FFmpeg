@@ -57,7 +57,7 @@ public sealed class UtVideoEncoder : Encoder
         BinaryPrimitives.WriteUInt32LittleEndian(ex.AsSpan(12), (uint)(_slices - 1) << 24 | 1);
         Par.ExtraData = ex;
         _plane = new byte[checked(w * h)];
-        _bits = new byte[checked(w * h * 4 + 16)];
+        _bits = new byte[checked(w * h * 4 + 32)];
         _out = new byte[checked((256 + 4 * _slices + w * h) * _desc.PlaneCount + 64)];
         for (int i = 0; i < 2; i++) _rows[i] = new byte[w];
     }
@@ -148,7 +148,7 @@ public sealed class UtVideoEncoder : Encoder
             for (int i = 255; i >= 0; i--)
                 if (_len[i] == l)
                 {
-                    _codes[i] = code >> (32 - l) << 32 | (uint)l;
+                    _codes[i] = CodePacker.Entry((uint)(code >> (32 - l)), l);
                     code += 1UL << (32 - l);
                 }
 
@@ -159,12 +159,9 @@ public sealed class UtVideoEncoder : Encoder
             int start = end;
             end = (int)(h * (s + 1L) / _slices) & mask;
             var bw = new BitWriter(_bits);
-            ReadOnlySpan<ulong> codes = _codes.AsSpan(0, 256);
-            foreach (byte b in plane[(start * w)..(end * w)])
-            {
-                ulong c = codes[b];
-                bw.Write((int)(c & 63), (uint)(c >> 32));
-            }
+            var codes = bw.BeginCodes();
+            codes.Write(plane[(start * w)..(end * w)], _codes);
+            bw.EndCodes(codes);
             int count = bw.Position & 31;
             if (count != 0) bw.Write(32 - count, 0);
             bw.Flush();
@@ -183,13 +180,18 @@ public sealed class UtVideoEncoder : Encoder
         Span<int> c = stackalloc int[1024];
         c.Clear();
         int i = 0;
-        for (; i + 4 <= src.Length; i += 4)
+        Span<int> c0 = c[..256], c1 = c.Slice(256, 256), c2 = c.Slice(512, 256), c3 = c.Slice(768, 256);
+        for (; i + 8 <= src.Length; i += 8)
         {
-            uint v = BinaryPrimitives.ReadUInt32LittleEndian(src.Slice(i, 4));
-            c[(byte)v]++;
-            c[256 + (byte)(v >> 8)]++;
-            c[512 + (byte)(v >> 16)]++;
-            c[768 + (int)(v >> 24)]++;
+            ulong v = BinaryPrimitives.ReadUInt64LittleEndian(src.Slice(i, 8));
+            c0[(byte)v]++;
+            c1[(byte)(v >> 8)]++;
+            c2[(byte)(v >> 16)]++;
+            c3[(byte)(v >> 24)]++;
+            c0[(byte)(v >> 32)]++;
+            c1[(byte)(v >> 40)]++;
+            c2[(byte)(v >> 48)]++;
+            c3[(byte)(v >> 56)]++;
         }
         for (; i < src.Length; i++) c[src[i]]++;
         for (i = 0; i < 256; i++) counts[i] = (ulong)((long)c[i] + c[256 + i] + c[512 + i] + c[768 + i]);

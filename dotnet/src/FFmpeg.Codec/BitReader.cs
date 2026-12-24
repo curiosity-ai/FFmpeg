@@ -32,6 +32,12 @@ public ref struct BitReader
     public readonly int SizeInBits => _sizeBits;
     /// <summary>The buffer that positions count from, for loops with their own bit reading.</summary>
     public readonly ReadOnlySpan<byte> Buffer => _buf;
+    /// <summary>The bits at hand for a loop that keeps them in locals: left-aligned bits, their number, and the next byte to load.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal readonly void GetState(out ulong cache, out int valid, out int next) => (cache, valid, next) = (_cache, _valid, _next);
+    /// <summary>Puts back what <see cref="GetState"/> returned, after reading and refilling in the same way as this struct.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void SetState(ulong cache, int valid, int next) => (_cache, _valid, _next) = (cache, valid, next);
     /// <summary>get_bits_count.</summary>
     public readonly int Position { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => _next * 8 - _valid; }
     /// <summary>get_bits_left.</summary>

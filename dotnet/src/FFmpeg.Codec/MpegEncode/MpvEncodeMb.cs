@@ -202,8 +202,8 @@ internal sealed partial class MpvContext
                     if (ChromaFormat == 2) wrapC <<= 1;
                 }
             }
-            for (int i = 0; i < 4; i++)
-                if ((skip >> i & 1) == 0) MpegEncode.MeCmp.GetPixels(Block(i), src, py + (i & 1) * 8 + (i >> 1) * dctOffset, wrapY);
+            if ((skip & 3) != 3) MpegEncode.MeCmp.GetPixels16x8(Blocks.AsSpan(BlockBase, 128), src, py, wrapY);
+            if ((skip & 12) != 12) MpegEncode.MeCmp.GetPixels16x8(Blocks.AsSpan(BlockBase + 128, 128), src, py + dctOffset, wrapY);
             if (gray) skip |= 0xFF0;
             else
                 for (int i = 4; i < count; i += 2)
@@ -234,34 +234,35 @@ internal sealed partial class MpvContext
                     if (ChromaFormat == 2) wrapC <<= 1;
                 }
             }
-            MpegEncode.MeCmp.DiffPixels(Block(0), src, py, d, d0, wrapY);
-            MpegEncode.MeCmp.DiffPixels(Block(1), src, py + 8, d, d0 + 8, wrapY);
-            MpegEncode.MeCmp.DiffPixels(Block(2), src, py + dctOffset, d, d0 + dctOffset, wrapY);
-            MpegEncode.MeCmp.DiffPixels(Block(3), src, py + dctOffset + 8, d, d0 + dctOffset + 8, wrapY);
+            var (s0, s1) = MpegEncode.MeCmp.Diff16x8(Blocks.AsSpan(BlockBase, 128), src, py, d, d0, wrapY);
+            var (s2, s3) = MpegEncode.MeCmp.Diff16x8(Blocks.AsSpan(BlockBase + 128, 128), src, py + dctOffset, d, d0 + dctOffset, wrapY);
+            int s4 = 0, s5 = 0, s6 = 0, s7 = 0;
+            bool checkSkip = McMbVar[MbStride * mby + mbx] < 2 * QScale * QScale;
             if (gray) skip |= 0xFF0;
-            else
+            if (!gray || checkSkip)
             {
-                MpegEncode.MeCmp.DiffPixels(Block(4), src, pcb, d, d1, wrapC);
-                MpegEncode.MeCmp.DiffPixels(Block(5), src, pcr, d, d2, wrapC);
+                // without chroma the differences are not used, but the bits of the lower blocks are
+                s4 = MpegEncode.MeCmp.DiffSad8(Block(4), src, pcb, d, d1, wrapC);
+                s5 = MpegEncode.MeCmp.DiffSad8(Block(5), src, pcr, d, d2, wrapC);
                 if (ChromaYShift == 0)
                 {
-                    MpegEncode.MeCmp.DiffPixels(Block(6), src, pcb + uvOffset, d, d1 + uvOffset, wrapC);
-                    MpegEncode.MeCmp.DiffPixels(Block(7), src, pcr + uvOffset, d, d2 + uvOffset, wrapC);
+                    s6 = MpegEncode.MeCmp.DiffSad8(Block(6), src, pcb + uvOffset, d, d1 + uvOffset, wrapC);
+                    s7 = MpegEncode.MeCmp.DiffSad8(Block(7), src, pcr + uvOffset, d, d2 + uvOffset, wrapC);
                 }
             }
-            if (McMbVar[MbStride * mby + mbx] < 2 * QScale * QScale)
+            if (checkSkip)
             {
                 int limit = 20 * QScale;
-                if (MpegEncode.MeCmp.Sad8(src, py, d, d0, wrapY, 8) < limit) skip |= 1;
-                if (MpegEncode.MeCmp.Sad8(src, py + 8, d, d0 + 8, wrapY, 8) < limit) skip |= 2;
-                if (MpegEncode.MeCmp.Sad8(src, py + dctOffset, d, d0 + dctOffset, wrapY, 8) < limit) skip |= 4;
-                if (MpegEncode.MeCmp.Sad8(src, py + dctOffset + 8, d, d0 + dctOffset + 8, wrapY, 8) < limit) skip |= 8;
-                if (MpegEncode.MeCmp.Sad8(src, pcb, d, d1, wrapC, 8) < limit) skip |= 16;
-                if (MpegEncode.MeCmp.Sad8(src, pcr, d, d2, wrapC, 8) < limit) skip |= 32;
+                if (s0 < limit) skip |= 1;
+                if (s1 < limit) skip |= 2;
+                if (s2 < limit) skip |= 4;
+                if (s3 < limit) skip |= 8;
+                if (s4 < limit) skip |= 16;
+                if (s5 < limit) skip |= 32;
                 if (ChromaYShift == 0)
                 {
-                    if (MpegEncode.MeCmp.Sad8(src, pcb + uvOffset, d, d1 + uvOffset, wrapC, 8) < limit) skip |= 64;
-                    if (MpegEncode.MeCmp.Sad8(src, pcr + uvOffset, d, d2 + uvOffset, wrapC, 8) < limit) skip |= 128;
+                    if (s6 < limit) skip |= 64;
+                    if (s7 < limit) skip |= 128;
                 }
             }
         }

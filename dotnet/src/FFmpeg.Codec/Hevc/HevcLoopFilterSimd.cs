@@ -21,60 +21,103 @@ internal sealed partial class HevcDsp<T>
         else Simd.Store16(a, i, Vector128.Min(Vector128.Max(v, Vector128<short>.Zero), Vector128.Create((short)MaxValue)).AsByte());
     }
 
-    /// <summary>One vector with a value for each group of four lines.</summary>
+    /// <summary>One vector with a value for each group of four lines. The JIT would build a Vector64 from single elements in memory.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Two(int a, int b) => Vector128.Create(Vector64.Create((short)a), Vector64.Create((short)b));
+    private static Vector128<short> Two(int a, int b) => Vector128.Create((ushort)a * 0x0001000100010001UL, (ushort)b * 0x0001000100010001UL).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Clamp(Vector128<short> v, Vector128<short> limit) => Vector128.Min(Vector128.Max(v, -limit), limit);
 
-    /// <summary>Filters 8 lines; false if nothing changed.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool LumaKernel(ref Vector128<short> p3, ref Vector128<short> p2, ref Vector128<short> p1, ref Vector128<short> p0,
-        ref Vector128<short> q0, ref Vector128<short> q1, ref Vector128<short> q2, ref Vector128<short> q3, int beta, int tc0, int tc1, int noP, int noQ)
+    private interface IEdge
     {
-        beta <<= T.Depth - 8;
-        tc0 <<= T.Depth - 8;
-        tc1 <<= T.Depth - 8;
-        Vector128<short> dp = Vector128.Abs(p2 - p1 - p1 + p0), dq = Vector128.Abs(q2 - q1 - q1 + q0), d = dp + dq;
-        int d0 = d[0], d3 = d[3], d4 = d[4], d7 = d[7];
-        bool on0 = d0 + d3 < beta, on1 = d4 + d7 < beta;
-        if (!(on0 | on1)) return false;
-        Vector128<short> flat = Vector128.Abs(p3 - p0) + Vector128.Abs(q3 - q0), step = Vector128.Abs(p0 - q0);
-        int beta3 = beta >> 3, beta2 = beta >> 2, tc25a = (tc0 * 5 + 1) >> 1, tc25b = (tc1 * 5 + 1) >> 1, side = (beta + (beta >> 1)) >> 3;
-        bool strong0 = on0 && d0 << 1 < beta2 && d3 << 1 < beta2 && flat[0] < beta3 && flat[3] < beta3 && step[0] < tc25a && step[3] < tc25a;
-        bool strong1 = on1 && d4 << 1 < beta2 && d7 << 1 < beta2 && flat[4] < beta3 && flat[7] < beta3 && step[4] < tc25b && step[7] < tc25b;
-        var tc = Two(tc0, tc1);
-        Vector128<short> n2 = p2, n1 = p1, n0 = p0, m0 = q0, m1 = q1, m2 = q2;
-        if (strong0 != on0 || strong1 != on1)
+        static abstract bool Vertical { get; }
+    }
+
+    private readonly struct VerticalEdge : IEdge
+    {
+        public static bool Vertical => true;
+    }
+
+    private readonly struct HorizontalEdge : IEdge
+    {
+        public static bool Vertical => false;
+    }
+
+    /// <summary>The values of the first (or last) line of each group of four, for all its lines.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> First(Vector128<short> v) => Ssse3.Shuffle(v.AsByte(), Vector128.Create((byte)0, 1, 0, 1, 0, 1, 0, 1, 8, 9, 8, 9, 8, 9, 8, 9)).AsInt16();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Last(Vector128<short> v) => Ssse3.Shuffle(v.AsByte(), Vector128.Create((byte)6, 7, 6, 7, 6, 7, 6, 7, 14, 15, 14, 15, 14, 15, 14, 15)).AsInt16();
+
+    /// <summary>
+    /// hevc_loop_filter_luma for 8 lines. The two groups of four lines take their decisions in the lanes of a vector. This is one method, not a
+    /// kernel with two callers, because the JIT would not inline that and pass all samples through memory.
+    /// </summary>
+    private static void LumaSimd<TEdge>(byte[] a, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ) where TEdge : struct, IEdge
+    {
+        int o = TEdge.Vertical ? off - 4 * T.Size : off - 4 * stride;
+        Vector128<short> p3, p2, p1, p0, q0, q1, q2, q3;
+        if (TEdge.Vertical && T.Size == 1)
         {
-            var delta = (((q0 - p0) << 3) + (q0 - p0) - ((q1 - p1) << 1) - (q1 - p1) + Vector128.Create((short)8)) >> 4;
-            var active = Vector128.LessThan(Vector128.Abs(delta), tc * Vector128.Create((short)10)) & Two(on0 && !strong0 ? -1 : 0, on1 && !strong1 ? -1 : 0);
+            var r01 = Sse2.UnpackLow(Simd.Load8(a, o).AsInt64(), Simd.Load8(a, o + stride).AsInt64()).AsByte();
+            var r23 = Sse2.UnpackLow(Simd.Load8(a, o + 2 * stride).AsInt64(), Simd.Load8(a, o + 3 * stride).AsInt64()).AsByte();
+            var r45 = Sse2.UnpackLow(Simd.Load8(a, o + 4 * stride).AsInt64(), Simd.Load8(a, o + 5 * stride).AsInt64()).AsByte();
+            var r67 = Sse2.UnpackLow(Simd.Load8(a, o + 6 * stride).AsInt64(), Simd.Load8(a, o + 7 * stride).AsInt64()).AsByte();
+            TransposeBytes(ref r01, ref r23, ref r45, ref r67);
+            (p3, p2) = (Vector128.WidenLower(r01).AsInt16(), Vector128.WidenUpper(r01).AsInt16());
+            (p1, p0) = (Vector128.WidenLower(r23).AsInt16(), Vector128.WidenUpper(r23).AsInt16());
+            (q0, q1) = (Vector128.WidenLower(r45).AsInt16(), Vector128.WidenUpper(r45).AsInt16());
+            (q2, q3) = (Vector128.WidenLower(r67).AsInt16(), Vector128.WidenUpper(r67).AsInt16());
+        }
+        else
+        {
+            (p3, p2, p1, p0) = (LoadHalf(a, o), LoadHalf(a, o + stride), LoadHalf(a, o + 2 * stride), LoadHalf(a, o + 3 * stride));
+            (q0, q1, q2, q3) = (LoadHalf(a, o + 4 * stride), LoadHalf(a, o + 5 * stride), LoadHalf(a, o + 6 * stride), LoadHalf(a, o + 7 * stride));
+            if (TEdge.Vertical) Simd.Transpose8(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
+        }
+
+        beta <<= T.Depth - 8;
+        Vector128<short> dp = Vector128.Abs(p2 - p1 - p1 + p0), dq = Vector128.Abs(q2 - q1 - q1 + q0), d = dp + dq;
+        var on = Vector128.LessThan(First(d) + Last(d), Vector128.Create((short)beta));
+        if (on == Vector128<short>.Zero) return;
+        var tc = Two(tc0 << (T.Depth - 8), tc1 << (T.Depth - 8));
+        Vector128<short> one = Vector128<short>.One, mid = p0 + q0;
+        var smooth = Vector128.LessThan(d << 1, Vector128.Create((short)(beta >> 2))) &
+            Vector128.LessThan(Vector128.Abs(p3 - p0) + Vector128.Abs(q3 - q0), Vector128.Create((short)(beta >> 3))) &
+            Vector128.LessThan(Vector128.Abs(p0 - q0), ((tc << 2) + tc + one) >> 1);
+        var strong = First(smooth) & Last(smooth) & on;
+        var normal = Vector128.AndNot(on, strong);
+        Vector128<short> n2 = p2, n1 = p1, n0 = p0, m0 = q0, m1 = q1, m2 = q2;
+        if (normal != Vector128<short>.Zero)
+        {
+            Vector128<short> step = q0 - p0, step1 = q1 - p1, tc2 = tc << 1;
+            var delta = ((step << 3) + step - (step1 << 1) - step1 + Vector128.Create((short)8)) >> 4;
+            var active = Vector128.LessThan(Vector128.Abs(delta), (tc2 << 2) + tc2) & normal;
             delta = Clamp(delta, tc) & active;
             n0 = p0 + delta;
             m0 = q0 - delta;
-            var half = tc >> 1;
-            Vector128<short> one = Vector128<short>.One;
-            var ndP = Two(dp[0] + dp[3] < side ? -1 : 0, dp[4] + dp[7] < side ? -1 : 0) & active;
-            var ndQ = Two(dq[0] + dq[3] < side ? -1 : 0, dq[4] + dq[7] < side ? -1 : 0) & active;
+            Vector128<short> half = tc >> 1, side = Vector128.Create((short)((beta + (beta >> 1)) >> 3));
+            var ndP = Vector128.LessThan(First(dp) + Last(dp), side) & active;
+            var ndQ = Vector128.LessThan(First(dq) + Last(dq), side) & active;
             n1 = p1 + (Clamp((((p2 + p0 + one) >> 1) - p1 + delta) >> 1, half) & ndP);
             m1 = q1 + (Clamp((((q2 + q0 + one) >> 1) - q1 - delta) >> 1, half) & ndQ);
         }
-        if (strong0 | strong1)
+        if (strong != Vector128<short>.Zero)
         {
-            var mask = Two(strong0 ? -1 : 0, strong1 ? -1 : 0);
-            Vector128<short> t = tc << 1, two = Vector128.Create((short)2), four = Vector128.Create((short)4), mid = p0 + q0, sum = p1 + mid;
-            Vector128<short> a0 = p0 + Clamp(((p2 + sum + sum + q1 + four) >> 3) - p0, t), a1 = p1 + Clamp(((p2 + sum + two) >> 2) - p1, t);
-            var a2 = p2 + Clamp((((p3 + p2) << 1) + p2 + sum + four >> 3) - p2, t);
+            Vector128<short> t = tc << 1, two = Vector128.Create((short)2), four = Vector128.Create((short)4), sum = p1 + mid;
+            Vector128<short> a0 = Clamp(((p2 + sum + sum + q1 + four) >> 3) - p0, t), a1 = Clamp(((p2 + sum + two) >> 2) - p1, t);
+            var a2 = Clamp((((p3 + p2) << 1) + p2 + sum + four >> 3) - p2, t);
             sum = q1 + mid;
-            Vector128<short> b0 = q0 + Clamp(((q2 + sum + sum + p1 + four) >> 3) - q0, t), b1 = q1 + Clamp(((q2 + sum + two) >> 2) - q1, t);
-            var b2 = q2 + Clamp((((q3 + q2) << 1) + q2 + sum + four >> 3) - q2, t);
-            n0 = Vector128.ConditionalSelect(mask, a0, n0);
-            n1 = Vector128.ConditionalSelect(mask, a1, n1);
-            n2 = Vector128.ConditionalSelect(mask, a2, n2);
-            m0 = Vector128.ConditionalSelect(mask, b0, m0);
-            m1 = Vector128.ConditionalSelect(mask, b1, m1);
-            m2 = Vector128.ConditionalSelect(mask, b2, m2);
+            Vector128<short> b0 = Clamp(((q2 + sum + sum + p1 + four) >> 3) - q0, t), b1 = Clamp(((q2 + sum + two) >> 2) - q1, t);
+            var b2 = Clamp((((q3 + q2) << 1) + q2 + sum + four >> 3) - q2, t);
+            // the other filter left the lines of this one alone
+            n0 += a0 & strong;
+            n1 += a1 & strong;
+            n2 += a2 & strong;
+            m0 += b0 & strong;
+            m1 += b1 & strong;
+            m2 += b2 & strong;
         }
         if ((noP | noQ) != 0)
         {
@@ -86,22 +129,44 @@ internal sealed partial class HevcDsp<T>
             m1 = Vector128.ConditionalSelect(keepQ, q1, m1);
             m2 = Vector128.ConditionalSelect(keepQ, q2, m2);
         }
-        (p2, p1, p0, q0, q1, q2) = (n2, n1, n0, m0, m1, m2);
-        return true;
-    }
 
-    private static void LumaHorizontalSimd(byte[] a, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ)
-    {
-        int o = off - 4 * stride;
-        Vector128<short> p3 = LoadHalf(a, o), p2 = LoadHalf(a, o + stride), p1 = LoadHalf(a, o + 2 * stride), p0 = LoadHalf(a, o + 3 * stride);
-        Vector128<short> q0 = LoadHalf(a, off), q1 = LoadHalf(a, off + stride), q2 = LoadHalf(a, off + 2 * stride), q3 = LoadHalf(a, off + 3 * stride);
-        if (!LumaKernel(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3, beta, tc0, tc1, noP, noQ)) return;
-        StoreHalf(a, o + stride, p2);
-        StoreHalf(a, o + 2 * stride, p1);
-        StoreHalf(a, o + 3 * stride, p0);
-        StoreHalf(a, off, q0);
-        StoreHalf(a, off + stride, q1);
-        StoreHalf(a, off + 2 * stride, q2);
+        if (!TEdge.Vertical)
+        {
+            if (T.Size == 1)
+            {
+                StorePair(a, o + stride, stride, Simd.PackUs(n2, n1));
+                StorePair(a, o + 3 * stride, stride, Simd.PackUs(n0, m0));
+                StorePair(a, o + 5 * stride, stride, Simd.PackUs(m1, m2));
+                return;
+            }
+            StoreHalf(a, o + stride, n2);
+            StoreHalf(a, o + 2 * stride, n1);
+            StoreHalf(a, o + 3 * stride, n0);
+            StoreHalf(a, o + 4 * stride, m0);
+            StoreHalf(a, o + 5 * stride, m1);
+            StoreHalf(a, o + 6 * stride, m2);
+        }
+        else if (T.Size == 1)
+        {
+            Vector128<byte> r01 = Simd.PackUs(p3, n2), r23 = Simd.PackUs(n1, n0), r45 = Simd.PackUs(m0, m1), r67 = Simd.PackUs(m2, q3);
+            TransposeBytes(ref r01, ref r23, ref r45, ref r67);
+            StorePair(a, o, stride, r01);
+            StorePair(a, o + 2 * stride, stride, r23);
+            StorePair(a, o + 4 * stride, stride, r45);
+            StorePair(a, o + 6 * stride, stride, r67);
+        }
+        else
+        {
+            Simd.Transpose8(ref p3, ref n2, ref n1, ref n0, ref m0, ref m1, ref m2, ref q3);
+            StoreHalf(a, o, p3);
+            StoreHalf(a, o + stride, n2);
+            StoreHalf(a, o + 2 * stride, n1);
+            StoreHalf(a, o + 3 * stride, n0);
+            StoreHalf(a, o + 4 * stride, m0);
+            StoreHalf(a, o + 5 * stride, m1);
+            StoreHalf(a, o + 6 * stride, m2);
+            StoreHalf(a, o + 7 * stride, q3);
+        }
     }
 
     /// <summary>Transposes 8x8 bytes; every vector holds two rows.</summary>
@@ -115,49 +180,6 @@ internal sealed partial class HevcDsp<T>
         r23 = Simd.ZipHigh(e, g);
         r45 = Simd.ZipLow(f, h);
         r67 = Simd.ZipHigh(f, h);
-    }
-
-    private static void LumaVerticalSimd(byte[] a, int off, int stride, int beta, int tc0, int tc1, int noP, int noQ)
-    {
-        int o = off - 4 * T.Size;
-        if (T.Size == 1)
-        {
-            var r01 = Sse2.UnpackLow(Simd.Load8(a, o).AsInt64(), Simd.Load8(a, o + stride).AsInt64()).AsByte();
-            var r23 = Sse2.UnpackLow(Simd.Load8(a, o + 2 * stride).AsInt64(), Simd.Load8(a, o + 3 * stride).AsInt64()).AsByte();
-            var r45 = Sse2.UnpackLow(Simd.Load8(a, o + 4 * stride).AsInt64(), Simd.Load8(a, o + 5 * stride).AsInt64()).AsByte();
-            var r67 = Sse2.UnpackLow(Simd.Load8(a, o + 6 * stride).AsInt64(), Simd.Load8(a, o + 7 * stride).AsInt64()).AsByte();
-            TransposeBytes(ref r01, ref r23, ref r45, ref r67);
-            Vector128<short> p3 = Vector128.WidenLower(r01).AsInt16(), p2 = Vector128.WidenUpper(r01).AsInt16();
-            Vector128<short> p1 = Vector128.WidenLower(r23).AsInt16(), p0 = Vector128.WidenUpper(r23).AsInt16();
-            Vector128<short> q0 = Vector128.WidenLower(r45).AsInt16(), q1 = Vector128.WidenUpper(r45).AsInt16();
-            Vector128<short> q2 = Vector128.WidenLower(r67).AsInt16(), q3 = Vector128.WidenUpper(r67).AsInt16();
-            if (!LumaKernel(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3, beta, tc0, tc1, noP, noQ)) return;
-            r01 = Simd.PackUs(p3, p2);
-            r23 = Simd.PackUs(p1, p0);
-            r45 = Simd.PackUs(q0, q1);
-            r67 = Simd.PackUs(q2, q3);
-            TransposeBytes(ref r01, ref r23, ref r45, ref r67);
-            StorePair(a, o, stride, r01);
-            StorePair(a, o + 2 * stride, stride, r23);
-            StorePair(a, o + 4 * stride, stride, r45);
-            StorePair(a, o + 6 * stride, stride, r67);
-        }
-        else
-        {
-            Vector128<short> p3 = LoadHalf(a, o), p2 = LoadHalf(a, o + stride), p1 = LoadHalf(a, o + 2 * stride), p0 = LoadHalf(a, o + 3 * stride);
-            Vector128<short> q0 = LoadHalf(a, o + 4 * stride), q1 = LoadHalf(a, o + 5 * stride), q2 = LoadHalf(a, o + 6 * stride), q3 = LoadHalf(a, o + 7 * stride);
-            Simd.Transpose8(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
-            if (!LumaKernel(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3, beta, tc0, tc1, noP, noQ)) return;
-            Simd.Transpose8(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
-            StoreHalf(a, o, p3);
-            StoreHalf(a, o + stride, p2);
-            StoreHalf(a, o + 2 * stride, p1);
-            StoreHalf(a, o + 3 * stride, p0);
-            StoreHalf(a, o + 4 * stride, q0);
-            StoreHalf(a, o + 5 * stride, q1);
-            StoreHalf(a, o + 6 * stride, q2);
-            StoreHalf(a, o + 7 * stride, q3);
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
