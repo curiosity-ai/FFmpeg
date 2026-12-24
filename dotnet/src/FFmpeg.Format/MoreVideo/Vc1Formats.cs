@@ -11,9 +11,12 @@ internal static class Vc1Probe
     public static int Probe(ReadOnlySpan<byte> b)
     {
         int seq = 0, entry = 0, invalid = 0, frame = 0;
-        for (int i = 0; i < b.Length + 5; i++)
+        for (int i = 0; i < b.Length; i++)
         {
-            if (At(b, i) != 0 || At(b, i + 1) != 0 || At(b, i + 2) != 1 || (At(b, i + 3) & 0xe0) != 0) continue;
+            int skip = b[i..].IndexOf((ReadOnlySpan<byte>)[0, 0, 1]);
+            if (skip < 0) break;
+            i += skip;
+            if ((At(b, i + 3) & 0xe0) != 0) continue;
             int type = At(b, i + 3);
             i += 4;
             switch (type)

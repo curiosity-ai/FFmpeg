@@ -204,8 +204,16 @@ public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySp
     /// <summary>AVERROR(EAGAIN) of a probe function: more data is needed.</summary>
     internal const int Undecided = -11;
 
-    public bool MatchesExtension(string path) =>
-        Extensions.Length > 0 && Extensions.Split(',').Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
+    public bool MatchesExtension(string path)
+    {
+        if (Extensions.Length == 0) return false;
+        // Asked of every format when a file is opened, so without a string for each part.
+        var extension = Path.GetExtension(path.AsSpan()).TrimStart('.');
+        var extensions = Extensions.AsSpan();
+        foreach (var part in extensions.Split(','))
+            if (extensions[part].Equals(extension, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 }
 
 /// <summary>AVOutputFormat instance.</summary>
