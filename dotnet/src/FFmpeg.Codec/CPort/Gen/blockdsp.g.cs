@@ -58,10 +58,6 @@ internal partial class Dsp : CLib
     public const int ENOMEM = 12;
     public const int LZF_LITERAL_MAX = 32;
     public const int LZF_LONG_BACKREF = 9;
-    public const int A1 = 2896;
-    public const int A2 = 2217;
-    public const int A3 = 3784;
-    public const int A4 = -5352;
     public const int AVERROR_BUG = -558323010;
     public const int AV_CRC_32_IEEE = 3;
     public const int ERANGE = 34;
@@ -74,15 +70,6 @@ internal partial class Dsp : CLib
     public const uint UINT_MAX = 4294967295;
     public const int HNODE = -1;
     public const int AV_EF_EXPLODE = 8;
-    public const int LEFT = 3;
-    public const int SPLIT_HOR = 1;
-    public const int SPLIT_NONE = 2;
-    public const int SPLIT_VERT = 0;
-    public const int TOP = 1;
-    public const int TOP_LEFT = 0;
-    public const int TOP_RIGHT = 2;
-    public const int A5 = 196;
-    public const int ASQRT = 181;
     public delegate void Fn1(PS16 a0);
     public delegate void Fn2(PU8 a0, byte a1, long a2, int a3);
     public delegate void Fn3(PU32 a0, PU32 a1, int a2);
@@ -99,15 +86,11 @@ internal partial class Dsp : CLib
     public delegate void Fn14(PU8 a0, PU8 a1, int a2);
     public delegate void Fn15(PU8 a0, PS16 a1, int a2);
     public delegate int Fn16(PU8 a0, long a1, PU8 a2);
-    public delegate int Fn17(ArithCoder a0, Model a1);
-    public delegate int Fn18(ArithCoder a0, int a1);
     private PF32 ff_faanidct_temp = PF32.New(64);
     private PF32 ff_faanidct_add_temp = PF32.New(64);
     private PF32 ff_faanidct_put_temp = PF32.New(64);
     private PU8 ff_mjpeg_build_vlc_huff_size = PU8.New(256);
     private PU16 ff_mjpeg_build_vlc_huff_sym = PU16.New(256);
-    private PS32 bink_idct_put_c_temp = PS32.New(64);
-    private PS32 bink_idct_c_temp = PS32.New(64);
     private PU8 rgtc_block_internal_indices = PU8.New(16);
     private PU8 dxt5ys_block_texturedspenc_reorder = PU8.New(64);
     private PF32 optimize_colors_covf = PF32.New(6);
@@ -129,9 +112,6 @@ internal partial class Dsp : CLib
     private SPtr<PS32> simple_lbg_newcentroid = SPtr<PS32>.New(2);
     private PS32 simple_lbg_dist = PS32.New(2);
     private PU8 msrle_decode_8_16_24_32_pix = PU8.New(3);
-    private PU8 decode_pixel_in_context_neighbours = PU8.New(4);
-    private PU8 decode_pixel_in_context_ref_pix = PU8.New(4);
-    private PS16 ff_ea_idct_put_c_temp = PS16.New(64);
     private LZOContext av_lzo1x_decode_c = new LZOContext();
 
     public void ff_blockdsp_init(BlockDSPContext c)

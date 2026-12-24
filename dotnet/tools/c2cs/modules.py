@@ -7,7 +7,7 @@ MODULES = {
     # Helpers shared by many codecs; the default base class of the modules below
     'Dsp': dict(src=['libavcodec/' + f + '.c' for f in (
         'blockdsp bswapdsp hpeldsp idctdsp faanidct xvididct simple_idct jrevdct aandcttab mathtables jpegtables jpegquanttables mjpegdec_common lzf '
-        'lossless_videodsp binkdsp texturedsp texturedspenc hashtable snappy cga_data huffman elbg msrledec mss12 mss34dsp roqvideo eaidct xface '
+        'lossless_videodsp texturedsp texturedspenc hashtable snappy cga_data huffman elbg msrledec mss34dsp roqvideo xface '
         'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['rgtc1_block_internal', 'rgtc2_block_internal', 'distance_limited', 'nearest_codebook', 'ff_huff_build_tree', 'ff_draw_pc_font', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal', 'ff_apply_vector_2x2'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
         'int *up;\n    uint16_t *map;': 'int *up = av_malloc_array(stats_size, 2 * sizeof(*up));\n    uint16_t *map = av_malloc_array(stats_size, sizeof(*map));',
         'uint8_t *len;\n    HeapElem *h = av_malloc_array(stats_size,\n                                  sizeof(*h) + 2 * sizeof(up) + 2 * sizeof(len) + sizeof(map));':
@@ -72,21 +72,6 @@ MODULES = {
         'static int parse_bintree(': 'Cell *cell_at(int depth);\nstatic int parse_bintree(', '    Cell    curr_cell;': '    Cell *cell = cell_at(depth);\n#define curr_cell (*cell)', 'static int decode_plane(': '#undef curr_cell\nstatic int decode_plane('}),
     'Indeo45': dict(src=['libavcodec/ivi.c', 'libavcodec/ivi_dsp.c', 'libavcodec/indeo4.c', 'libavcodec/indeo5.c'], skip=['ff_ivi_inverse_slant_8x8']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
-    'TrueMotion2': dict(src=['libavcodec/truemotion2.c'], skip=['GET_TOK', 'tm2_apply_deltas'], patch={
-        'static inline void tm2_hi_res_block(': 'void get_deltas(TM2Context *ctx, int type, int *deltas);\nvoid yuv_row(uint8_t *dst, const int *Y, const int *U, const int *V, int w);\nstatic inline void tm2_hi_res_block(',
-        'for (i = 0; i < 16; i++)\n        deltas[i] = GET_TOK(ctx, TM2_L_HI);': 'get_deltas(ctx, TM2_L_HI, deltas);',
-        '''for (i = 0; i < w; i++) {
-            unsigned y = Y[i], u = U[i >> 1], v = V[i >> 1];
-            dst[3*i+0] = av_clip_uint8(y + v);
-            dst[3*i+1] = av_clip_uint8(y);
-            dst[3*i+2] = av_clip_uint8(y + u);
-        }''': 'yuv_row(dst, Y, U, V, w);',
-        'static int tm2_read_stream(': 'int read_tokens(TM2Context *ctx, TM2Codes *codes, int *tokens, int toks, int limit);\nstatic int tm2_read_stream(',
-        '''for (i = 0; i < toks; i++) {
-            if (get_bits_left(&ctx->gb) <= 0) {''': '''i = read_tokens(ctx, &codes, ctx->tokens[stream_id], toks, stream_id <= TM2_MOT ? TM2_DELTAS : INT_MAX);
-        for (; i < toks; i++) {
-            if (get_bits_left(&ctx->gb) <= 0) {'''}),
-    'TrueMotion2Rt': dict(src=['libavcodec/truemotion2rt.c']),
     'FlashSv': dict(src=['libavcodec/flashsv.c'], patch={'av_buffer_replace(&s->keyframedata_buf, avpkt->buf)': '0', 's->keyframedata = avpkt->data;': 's->keyframedata = av_memdup(avpkt->data, avpkt->size + AV_INPUT_BUFFER_PADDING_SIZE);'}),
     'FlashSvEnc': dict(src=['libavcodec/flashsvenc.c'], patch={
         'AVBufferRef    *prev_frame_buf;': 'AVFrame *prev_frame_buf;', 'av_buffer_unref(&s->prev_frame_buf);': 'av_frame_free(&s->prev_frame_buf);',
@@ -97,11 +82,6 @@ MODULES = {
     'LclEnc': dict(src=['libavcodec/lclenc.c']),
     'Tscc': dict(src=['libavcodec/tscc.c']),
     'CamStudio': dict(src=['libavcodec/cscd.c'], skip=['add_frame_default']),
-    'Tscc2': dict(src=['libavcodec/tscc2.c']),
-    'Mss1': dict(src=['libavcodec/mss1.c']),
-    'Mss2': dict(src=['libavcodec/mss2.c', 'libavcodec/mss2dsp.c'], skip=['wmv9_init', 'decode_wmv9', 'wmv9_end'], patch={
-        '    VC1Context     v;\n': '', 'ff_vc1_decode_end(avctx);': 'wmv9_end(avctx);',
-        'static av_cold int mss2_decode_end(': 'void wmv9_end(AVCodecContext *avctx);\nstatic av_cold int mss2_decode_end('}),
     'Mss3': dict(src=['libavcodec/mss3.c']),
     'Mss4': dict(src=['libavcodec/mss4.c']),
     'Mscc': dict(src=['libavcodec/mscc.c'], patch={
@@ -112,7 +92,6 @@ MODULES = {
     'Vble': dict(src=['libavcodec/vble.c']),
     'Cyuv': dict(src=['libavcodec/cyuv.c']),
     'Aasc': dict(src=['libavcodec/aasc.c']),
-    'Ulti': dict(src=['libavcodec/ulti.c']),
     'Vcr1': dict(src=['libavcodec/vcr1.c']),
     'Vmnc': dict(src=['libavcodec/vmnc.c']),
     'Wnv1': dict(src=['libavcodec/wnv1.c']),
@@ -150,10 +129,6 @@ MODULES = {
         'state = v + 4;\n            goto done;': 'state = v + 4;\n            AV_WL32(dst, AV_RL32(dst - (8 + offset)));\n            AV_WL32(dst + 4, AV_RL32(dst - (4 + offset)));\n            state--;\n            goto end;',
         'done:': '', 'state--;\n    }\n    if (dst - tex_data': 'state--;\n    }\nend:\n    if (dst - tex_data'}),
     'DxvEnc': dict(src=['libavcodec/dxvenc.c']),
-    'Dxa': dict(src=['libavcodec/dxa.c']),
-    'Escape130': dict(src=['libavcodec/escape130.c'], patch={'static int escape130_decode_frame(': 'void shl2(uint8_t *dst, const uint8_t *src, int n);\nvoid lookup(uint8_t *dst, const uint8_t *src, const uint8_t *table, int n);\nstatic int escape130_decode_frame(',
-        'unsigned y[4] = { 0 }, cb': 'uint8_t y[4] = { 0 }; unsigned cb', 'for (i = 0; i < avctx->width; i++)\n            dstY[i] = new_y[i] << 2;': 'shl2(dstY, new_y, avctx->width);',
-        'for (i = 0; i < avctx->width / 2; i++) {\n            dstU[i] = chroma_vals[new_cb[i]];\n            dstV[i] = chroma_vals[new_cr[i]];\n        }': 'lookup(dstU, new_cb, chroma_vals, avctx->width / 2); lookup(dstV, new_cr, chroma_vals, avctx->width / 2);'}),
     'Flic': dict(src=['libavcodec/flicvideo.c']),
     'Mvc': dict(src=['libavcodec/mvcdec.c'], skip=['decode_mvc1', 'set_4x4_block', 'mvc2_block'], patch={
         'static int decode_mvc2(': 'void mvc2_block(uint8_t *dst, int linesize, const uint32_t *v, int mask);\nstatic int decode_mvc2(',
@@ -192,39 +167,29 @@ MODULES = {
     'XFaceEnc': dict(src=['libavcodec/xfaceenc.c']),
     # Games: video
     'InterplayVideo': dict(src=['libavcodec/interplayvideo.c'], hook='GameVideo'),
-    'Bink': dict(src=['libavcodec/bink.c'], hook='GameVideo'),
-    'Smacker': dict(src=['libavcodec/smacker.c'], hook='GameVideo', patch={
+    'Smacker': dict(src=['libavcodec/smacker.c'], hook='GameVideo', skip=['smacker_decode_bigtree', 'smacker_decode_header_tree', 'decode_header_trees', 'last_reset', 'smk_get_code', 'decode_frame', 'decode_end', 'decode_init', 'ff_smacker_decoder'], # the video decoder is Games/SmackerDecoder.cs
+        patch={
         '&h.entries[0].length, sizeof(*h.entries),\n                                           &h.entries[0].value,  sizeof(*h.entries), 1,': 'lens, 1, syms, 1, 1,',
         'err = ff_vlc_init_from_lengths(': 'uint8_t lens[256], syms[256];\n            for (int k = 0; k < h.current; k++) { lens[k] = h.entries[k].length; syms[k] = h.entries[k].value; }\n            err = ff_vlc_init_from_lengths(', 'ret = ff_vlc_init_from_lengths(': 'uint8_t lens[256], syms[256];\n            for (int k = 0; k < h.current; k++) { lens[k] = h.entries[k].length; syms[k] = h.entries[k].value; }\n            ret = ff_vlc_init_from_lengths('}),
     'EaCmv': dict(src=['libavcodec/eacmv.c'], hook='GameVideo'),
-    'EaTgv': dict(src=['libavcodec/eatgv.c'], hook='GameVideo'),
     'Idcin': dict(src=['libavcodec/idcinvideo.c'], skip=['idcin_decode_vlcs'], hook='GameVideo'),
     'VmdVideo': dict(src=['libavcodec/vmdvideo.c'], hook='GameVideo'),
     'Vqa': dict(src=['libavcodec/vqavideo.c'], hook='GameVideo'),
     'Xan': dict(src=['libavcodec/xan.c'], hook='GameVideo'),
     'Xxan': dict(src=['libavcodec/xxan.c'], hook='GameVideo'),
-    'FourXm': dict(src=['libavcodec/4xm.c'], hook='GameVideo'),
     'Bethsoft': dict(src=['libavcodec/bethsoftvideo.c'], hook='GameVideo'),
     'Bfi': dict(src=['libavcodec/bfi.c'], hook='GameVideo'),
-    'BmvVideo': dict(src=['libavcodec/bmvvideo.c'], hook='GameVideo'),
     'C93': dict(src=['libavcodec/c93.c'], hook='GameVideo'),
     'Cdg': dict(src=['libavcodec/cdgraphics.c'], hook='GameVideo'),
-    'Cdxl': dict(src=['libavcodec/cdxl.c'], hook='GameVideo'),
     'DsicinVideo': dict(src=['libavcodec/dsicinvideo.c'], hook='GameVideo'),
     'Dfa': dict(src=['libavcodec/dfa.c'], hook='GameVideo'),
     'Gdv': dict(src=['libavcodec/gdv.c'], hook='GameVideo'),
     'Hnm4': dict(src=['libavcodec/hnm4video.c'], hook='GameVideo'),
-    'Jv': dict(src=['libavcodec/jvdec.c'], hook='GameVideo'),
     'Mm': dict(src=['libavcodec/mmvideo.c'], hook='GameVideo'),
-    'MotionPixels': dict(src=['libavcodec/motionpixels.c'], hook='GameVideo', patch={
-        '&mp->codes[mp->codes_count - 1].size,  -(int)sizeof(HuffCode),\n                                       &mp->codes[mp->codes_count - 1].delta, -(int)sizeof(HuffCode), 1,': 'lens, 1, syms, 1, 1,',
-        'ret = ff_vlc_init_from_lengths(': 'uint8_t lens[MAX_HUFF_CODES], syms[MAX_HUFF_CODES];\n        for (int k = 0; k < mp->codes_count; k++) { lens[k] = mp->codes[mp->codes_count - 1 - k].size; syms[k] = mp->codes[mp->codes_count - 1 - k].delta; }\n        ret = ff_vlc_init_from_lengths('}),
     'Rl2': dict(src=['libavcodec/rl2.c'], hook='GameVideo'),
-    'TiertexSeq': dict(src=['libavcodec/tiertexseqv.c'], hook='GameVideo'),
     'Tmv': dict(src=['libavcodec/tmv.c'], hook='GameVideo'),
     'Txd': dict(src=['libavcodec/txd.c'], hook='GameVideo'),
     'Vb': dict(src=['libavcodec/vb.c'], hook='GameVideo'),
-    'Yop': dict(src=['libavcodec/yop.c'], hook='GameVideo'),
     'Argo': dict(src=['libavcodec/argo.c'], hook='GameVideo'),
     'Anm': dict(src=['libavcodec/anm.c'], hook='GameVideo'),
     'Avs': dict(src=['libavcodec/avs.c'], hook='GameVideo'),
@@ -232,9 +197,6 @@ MODULES = {
     'Sanm': dict(src=['libavcodec/sanm.c'], hook='GameVideo'),
     'Sga': dict(src=['libavcodec/sga.c'], hook='GameVideo'),
     'CdToons': dict(src=['libavcodec/cdtoons.c'], hook='GameVideo'),
-    'EaMad': dict(src=['libavcodec/eamad.c'], hook='GameVideo', base='Mpeg12'),
-    'EaTgq': dict(src=['libavcodec/eatgq.c'], hook='GameVideo'),
-    'EaTqi': dict(src=['libavcodec/eatqi.c'], hook='GameVideo', base='Mpeg12'),
     'RoqEnc': dict(src=['libavcodec/roqvideoenc.c'], skip=['eval_sse', 'squared_diff_macroblock'], hook='GameVideo'),
     'Nuv': dict(src=['libavcodec/nuv.c', 'libavcodec/rtjpeg.c'], hook='GameVideo'),
     'Mdec': dict(src=['libavcodec/mdec.c'], hook='GameVideo', base='Mpeg12'),
@@ -295,7 +257,6 @@ MODULES = {
     'BinText': dict(src=['libavcodec/bintext.c']),
     'ClearVideo': dict(src=['libavcodec/clearvideo.c']),
     'Cpia': dict(src=['libavcodec/cpia.c']),
-    'Fmvc': dict(src=['libavcodec/fmvc.c']),
     'Kgv1': dict(src=['libavcodec/kgv1dec.c']),
     'Qpeg': dict(src=['libavcodec/qpeg.c']),
     'Rtv1': dict(src=['libavcodec/rtv1.c']),
