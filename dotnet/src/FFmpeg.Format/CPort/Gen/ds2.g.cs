@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ds2 : Fmt_dss
+internal partial class Fmt_ds2 : Fmt_dss
 {
     public const int AVPROBE_SCORE_RETRY = 25;
     public const int AV_CODEC_ID_DS2 = 86127;

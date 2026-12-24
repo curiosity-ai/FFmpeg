@@ -5,9 +5,9 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.CPort;
 
 /// <summary>A queue of packets.</summary>
-public sealed class AVFifo { internal readonly Queue<AVPacket> Queue = new(); internal ulong Limit = int.MaxValue; }
+internal sealed class AVFifo { internal readonly Queue<AVPacket> Queue = new(); internal ulong Limit = int.MaxValue; }
 
-public abstract partial class CLibBsf
+internal abstract partial class CLibBsf
 {
     // ---- fifo.h ----
     public static AVFifo av_fifo_alloc2(ulong n, ulong size, uint flags) => new();

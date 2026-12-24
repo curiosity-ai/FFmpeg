@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int ff_msrle_decode(AVCodecContext avctx, AVFrame pic, int depth, GetByteContext gb)
     {

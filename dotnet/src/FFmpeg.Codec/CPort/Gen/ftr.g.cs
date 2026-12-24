@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ftr : AacFixed
+internal partial class Ftr : AacFixed
 {
     public const int AVERROR_DECODER_NOT_FOUND = -1128613112;
     public const int AV_CODEC_ID_FTR = 86116;

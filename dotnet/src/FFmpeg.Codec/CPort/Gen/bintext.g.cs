@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BinText : Dsp
+internal partial class BinText : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;

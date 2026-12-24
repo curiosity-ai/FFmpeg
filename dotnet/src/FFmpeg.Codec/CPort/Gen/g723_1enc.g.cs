@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class G7231
+internal partial class G7231
 {
     public static ReadOnlySpan<short> hamming_window => [
         2621, 2631, 2659, 2705, 2770, 2853, 2955, 3074, 3212, 3367, 3541, 3731, 3939, 4164, 4405, 4663, 4937, 5226, 5531, 5851, 6186, 6534,

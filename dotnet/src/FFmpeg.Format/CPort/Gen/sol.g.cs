@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_sol : FmtBase
+internal partial class Fmt_sol : FmtBase
 {
     public const int AV_CODEC_ID_SOL_DPCM = 81923;
     public const int MAX_SIZE = 4096;

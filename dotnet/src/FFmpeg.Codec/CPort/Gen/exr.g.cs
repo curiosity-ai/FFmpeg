@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Exr : ImgBase
+internal partial class Exr : ImgBase
 {
     public const int AVALPHA_MODE_PREMULTIPLIED = 1;
     public const int AVCOL_TRC_LINEAR = 8;

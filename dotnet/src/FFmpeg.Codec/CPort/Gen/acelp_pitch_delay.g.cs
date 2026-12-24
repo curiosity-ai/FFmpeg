@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CelpBase
+internal partial class CelpBase
 {
     public void ff_acelp_update_past_gain(PS16 quant_energy, int gain_corr_factor, int log2_ma_pred_order, int erasure)
     {

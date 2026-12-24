@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Xan : Dsp
+internal partial class Xan : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_COUNT = 256;

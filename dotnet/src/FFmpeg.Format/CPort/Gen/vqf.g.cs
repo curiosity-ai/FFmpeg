@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_vqf : FmtBase
+internal partial class Fmt_vqf : FmtBase
 {
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int AV_CODEC_ID_TWINVQ = 86059;

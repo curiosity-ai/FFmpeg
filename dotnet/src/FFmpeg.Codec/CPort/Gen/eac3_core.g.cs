@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_eac3_core : BsfBase
+internal partial class Bsf_eac3_core : BsfBase
 {
     public const int AV_CODEC_ID_EAC3 = 86056;
     public const int AV_CODEC_ID_NONE = 0;

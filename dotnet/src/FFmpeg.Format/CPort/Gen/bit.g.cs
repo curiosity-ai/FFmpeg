@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_bit : SmallBase
+internal partial class Fmt_bit : SmallBase
 {
     public const int AVPROBE_SCORE_EXTENSION = 50;
     public const int BIT_0 = 127;

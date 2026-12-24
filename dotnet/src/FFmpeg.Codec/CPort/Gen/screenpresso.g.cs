@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Screenpresso : Dsp
+internal partial class Screenpresso : Dsp
 {
     public const int AVERROR_UNKNOWN = -1313558101;
     public const int AVMEDIA_TYPE_VIDEO = 0;

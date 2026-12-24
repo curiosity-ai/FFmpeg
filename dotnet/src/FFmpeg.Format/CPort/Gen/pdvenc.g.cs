@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_pdvenc : FmtBase
+internal partial class Fmt_pdvenc : FmtBase
 {
     public const int AVFMT_NOTIMESTAMPS = 128;
     public const int AV_CODEC_ID_PDV = 262;

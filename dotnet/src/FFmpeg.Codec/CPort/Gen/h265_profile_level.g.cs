@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_h265_metadata
+internal partial class Bsf_h265_metadata
 {
     public H265ProfileDescriptor ff_h265_get_profile(H265RawProfileTierLevel ptl)
     {

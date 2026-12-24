@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class On2Avc : Dsp
+internal partial class On2Avc : Dsp
 {
     public const int ON2AVC_CB_11_CODES = 225;
     public const int ON2AVC_CB_12_CODES = 441;

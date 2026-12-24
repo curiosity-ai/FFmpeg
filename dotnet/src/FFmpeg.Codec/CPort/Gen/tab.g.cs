@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class OpusEnc : Dsp
+internal partial class OpusEnc : Dsp
 {
     public const int OPUS_RC_BITS = 32;
     public const int OPUS_RC_CEIL = 255;

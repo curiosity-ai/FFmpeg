@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_alp : FmtBase
+internal partial class Fmt_alp : FmtBase
 {
     public const int ALP_MAX_READ_SIZE = 4096;
     public const int ALP_TYPE_AUTO = 0;

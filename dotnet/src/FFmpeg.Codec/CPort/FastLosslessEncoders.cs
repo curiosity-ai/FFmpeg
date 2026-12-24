@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class JpegLsEnc
+internal partial class JpegLsEnc
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int R(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadInt32LittleEndian(s.Slice(i * 4, 4));
@@ -105,7 +105,7 @@ public partial class JpegLsEnc
     }
 }
 
-public partial class MagicYuvEnc
+internal partial class MagicYuvEnc
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<byte> V(ReadOnlySpan<byte> s, int o) => Vector256.Create(s.Slice(o, 32));

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class jpegxl_parser
+internal partial class jpegxl_parser
 {
     public static readonly SPtr<VLCElem> level0_table = SPtr<VLCElem>.Of([
         new VLCElem { len = 2 }, new VLCElem { sym = 4, len = 2 }, new VLCElem { sym = 3, len = 2 }, new VLCElem { sym = 2, len = 3 },

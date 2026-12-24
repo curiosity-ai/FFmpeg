@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ty : FmtBase
+internal partial class Fmt_ty : FmtBase
 {
     public const int AC3_PES_LENGTH = 14;
     public const int AC3_PKT_LENGTH = 1536;

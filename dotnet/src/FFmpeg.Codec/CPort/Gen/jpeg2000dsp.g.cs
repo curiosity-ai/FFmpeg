@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Jpeg2000
+internal partial class Jpeg2000
 {
     public static readonly PF32 ff_jpeg2000_f_ict_params = PF32.Of([
         1.40199995f, 0.344130009f, 0.714139997f, 1.77199996f,

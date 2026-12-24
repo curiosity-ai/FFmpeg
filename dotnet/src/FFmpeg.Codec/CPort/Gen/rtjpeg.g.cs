@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Nuv
+internal partial class Nuv
 {
     public void ff_rtjpeg_init(RTJpegContext c, AVCodecContext avctx)
     {

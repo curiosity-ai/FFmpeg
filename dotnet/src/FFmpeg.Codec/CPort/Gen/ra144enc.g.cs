@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ra144
+internal partial class Ra144
 {
     public int ra144_encode_close(AVCodecContext avctx)
     {

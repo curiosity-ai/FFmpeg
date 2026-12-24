@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Fits : Dsp
+internal partial class Fits : Dsp
 {
     public const int STATE_BITPIX = 2;
     public const int STATE_NAXIS = 3;

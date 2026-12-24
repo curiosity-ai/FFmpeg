@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CelpBase
+internal partial class CelpBase
 {
     public void ff_acelp_filter_init(ACELPFContext c)
     {

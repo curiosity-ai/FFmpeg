@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class KbdBase
+internal partial class KbdBase
 {
     public static readonly PU8 ff_mpeg4audio_channels = PU8.Of([
         0, 1, 2, 3, 4, 5, 6, 8, 0, 0, 0, 7, 8, 24, 8,

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_amvenc : SmallBase
+internal partial class Fmt_amvenc : SmallBase
 {
     public const int AMV_AUDIO_STRF_SIZE = 20;
     public const int AMV_AUDIO_STRH_SIZE = 48;

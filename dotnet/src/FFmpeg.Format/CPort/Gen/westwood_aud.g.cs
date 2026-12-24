@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_westwood_aud : FmtBase
+internal partial class Fmt_westwood_aud : FmtBase
 {
     public const int AUD_CHUNK_PREAMBLE_SIZE = 8;
     public const int AUD_CHUNK_SIGNATURE = 57007;

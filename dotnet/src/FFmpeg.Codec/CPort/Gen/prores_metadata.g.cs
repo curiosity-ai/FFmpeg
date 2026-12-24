@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_prores_metadata : BsfBase
+internal partial class Bsf_prores_metadata : BsfBase
 {
     public const int AVCOL_PRI_BT470BG = 5;
     public const int AVCOL_PRI_SMPTE170M = 6;

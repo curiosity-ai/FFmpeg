@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public static readonly SPtr<AVRational> ff_h2645_pixel_aspect = SPtr<AVRational>.Of([
         new AVRational { den = 1 }, new AVRational { num = 1, den = 1 }, new AVRational { num = 12, den = 11 },

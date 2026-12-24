@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class BsfBase
+internal partial class BsfBase
 {
     public int ff_ac3_parse_header(GetBitContext gbc, AC3HeaderInfo hdr)
     {

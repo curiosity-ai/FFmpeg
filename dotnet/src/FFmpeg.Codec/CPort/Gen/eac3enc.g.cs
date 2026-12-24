@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3EncFixed : Ac3Base
+internal partial class Ac3EncFixed : Ac3Base
 {
     public const int AC3_CHMODE_2F2R = 6;
     public const int AC3_CHMODE_MONO = 1;

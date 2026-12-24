@@ -5,7 +5,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.CPort;
 
 /// <summary>AVCodecParameters. Copied to and from <see cref="CodecParameters"/> when its fields change.</summary>
-public sealed class AVCodecParameters : ICStruct
+internal sealed class AVCodecParameters : ICStruct
 {
     public int codec_type = -1, codec_id;
     public uint codec_tag;
@@ -66,12 +66,12 @@ public sealed class AVCodecParameters : ICStruct
     }
 }
 
-public delegate int BsfCall(AVBSFContext ctx);
-public delegate int BsfFilter(AVBSFContext ctx, AVPacket pkt);
-public delegate void BsfVoid(AVBSFContext ctx);
+internal delegate int BsfCall(AVBSFContext ctx);
+internal delegate int BsfFilter(AVBSFContext ctx, AVPacket pkt);
+internal delegate void BsfVoid(AVBSFContext ctx);
 
-public sealed class AVBitStreamFilter { public string name; public PS32 codec_ids; public AVOption[]? options; }
-public sealed class FFBitStreamFilter
+internal sealed class AVBitStreamFilter { public string name; public PS32 codec_ids; public AVOption[]? options; }
+internal sealed class FFBitStreamFilter
 {
     public AVBitStreamFilter p;
     public Func<object> new_priv;
@@ -80,7 +80,7 @@ public sealed class FFBitStreamFilter
     public BsfVoid close, flush;
 }
 
-public sealed class AVBSFContext
+internal sealed class AVBSFContext
 {
     public AVBitStreamFilter filter;
     public object priv_data;
@@ -96,7 +96,7 @@ public sealed class AVBSFContext
 /// Base class of translated bitstream filters. Packets that are made here keep their data in pooled, reference-counted buffers
 /// (<see cref="AVPacket.buf"/>), other memory is garbage collected.
 /// </summary>
-public abstract partial class CLibBsf : CLib
+internal abstract partial class CLibBsf : CLib
 {
     public static int ff_bsf_get_packet(AVBSFContext c, ref AVPacket pkt)
     {
@@ -241,7 +241,7 @@ public abstract partial class CLibBsf : CLib
 }
 
 /// <summary>Drives a translated bitstream filter (av_bsf_init, av_bsf_send_packet, av_bsf_receive_packet).</summary>
-public sealed class CBsf : IDisposable
+internal sealed class CBsf : IDisposable
 {
     private readonly FFBitStreamFilter _f;
     private readonly AVBSFContext _c = new();

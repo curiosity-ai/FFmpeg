@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Adx : Dsp
+internal partial class Adx : Dsp
 {
     public const int AVERROR_PATCHWELCOME = -1163346256;
     public const int AVMEDIA_TYPE_AUDIO = 1;

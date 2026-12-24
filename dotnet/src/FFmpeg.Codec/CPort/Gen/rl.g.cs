@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mpeg12
+internal partial class Mpeg12
 {
     public void ff_rl_init_level_run(PU8 max_level, PU8 index_run, PU8 table_run, PU8 table_level, int n)
     {

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CdToons : Dsp
+internal partial class CdToons : Dsp
 {
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AVPALETTE_SIZE = 1024;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public int av_lzo1x_decode(PU8 @out, ref int outlen, PU8 @in, ref int inlen)
     {

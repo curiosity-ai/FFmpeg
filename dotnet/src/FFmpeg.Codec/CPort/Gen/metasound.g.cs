@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class TwinVq
+internal partial class TwinVq
 {
     public void add_peak_metasound(float period, int width, PF32 shape, float ppc_gain, PF32 speech, int len)
     {

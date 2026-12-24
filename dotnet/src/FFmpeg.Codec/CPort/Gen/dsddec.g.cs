@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsd
+internal partial class Dsd
 {
     public int decode_init(AVCodecContext avctx)
     {

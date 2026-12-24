@@ -10,9 +10,9 @@ using FFmpeg.Util;
 namespace FFmpeg.Format.CPort;
 
 /// <summary>AVFifo with elements of one byte.</summary>
-public sealed class AVFifo { internal byte[] Data; internal int Head, Count; }
+internal sealed class AVFifo { internal byte[] Data; internal int Head, Count; }
 
-public partial class SmallBase
+internal partial class SmallBase
 {
     public static void ff_end_tag(AVIOContext pb, long start)
     {
@@ -360,7 +360,7 @@ public partial class SmallBase
     public static int ff_format_io_close(AVFormatContext s, ref AVIOContext pb) { if (pb is not null && pb != s.pb) pb.R.Dispose(); pb = null!; return 0; }
 }
 
-public partial class Fmt_sbgdec
+internal partial class Fmt_sbgdec
 {
     public T alloc_array_elem<T>(ref SPtr<T> array, ulong elsize, ref int size, ref int max) where T : class, ICStruct, new()
     {

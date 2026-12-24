@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_astcdec : SmallBase
+internal partial class Fmt_astcdec : SmallBase
 {
     public const int ASTC_BLOCK_BYTES = 16;
     public const int ASTC_HEADER_SIZE = 16;

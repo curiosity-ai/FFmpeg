@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dirac
+internal partial class Dirac
 {
     // ---- bitstream ----
 

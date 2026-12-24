@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_iterm2enc : SmallBase
+internal partial class Fmt_iterm2enc : SmallBase
 {
     public const int AVFMT_NODIMENSIONS = 2048;
     public const int AVFMT_NOTIMESTAMPS = 128;

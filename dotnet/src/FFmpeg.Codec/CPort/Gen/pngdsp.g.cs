@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Lscr
+internal partial class Lscr
 {
     public void ff_png_add_paeth_prediction(PU8 dst, PU8 src, PU8 top, int w, int bpp)
     {

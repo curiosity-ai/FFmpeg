@@ -4,7 +4,7 @@ using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     /// <summary>The 16 values of an RGTC1 block (rgtc1_block_internal without the store).</summary>
     private static Vector128<byte> Rgtc1(ReadOnlySpan<byte> block, bool sign)
@@ -66,7 +66,7 @@ public partial class Dsp
     }
 }
 
-public partial class Sgi
+internal partial class Sgi
 {
     public int expand_rle_row8(object logctx, PU8 out_buf, GetByteContext g, uint width)
     {

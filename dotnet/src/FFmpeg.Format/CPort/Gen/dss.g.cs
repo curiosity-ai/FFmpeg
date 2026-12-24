@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_dss
+internal partial class Fmt_dss
 {
     public static ReadOnlySpan<byte> frame_size => [
         24, 20, 4, 1,

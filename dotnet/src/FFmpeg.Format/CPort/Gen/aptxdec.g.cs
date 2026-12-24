@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_aptxdec : FmtBase
+internal partial class Fmt_aptxdec : FmtBase
 {
     public const int APTX_BLOCK_SIZE = 4;
     public const int APTX_HD_BLOCK_SIZE = 6;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ProresRaw
+internal partial class ProresRaw
 {
     public void ff_proresdsp_init(ProresDSPContext dsp, int bits_per_raw_sample)
     {

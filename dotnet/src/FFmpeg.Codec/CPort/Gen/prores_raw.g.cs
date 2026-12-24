@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ProresRaw : Dsp
+internal partial class ProresRaw : Dsp
 {
     public const int AC_CB_MAX = 94;
     public const int AVCOL_PRI_UNSPECIFIED = 2;

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_argo_asf
+internal partial class Fmt_argo_asf
 {
     public int argo_brp_probe(AVProbeData p)
     {

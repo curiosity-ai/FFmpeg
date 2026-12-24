@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class TwinVq
+internal partial class TwinVq
 {
     public static readonly PU16 bark_tab_s08_64 = PU16.Of([
         3, 3, 3, 3, 4, 5, 6, 8, 12, 17,

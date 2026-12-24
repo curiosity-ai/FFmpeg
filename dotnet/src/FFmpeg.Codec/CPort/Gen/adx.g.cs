@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public void ff_adx_calculate_coeffs(int cutoff, int sample_rate, int bits, PS32 coeff)
     {

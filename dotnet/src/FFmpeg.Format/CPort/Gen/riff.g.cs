@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class FmtBase
+internal partial class FmtBase
 {
     public AVCodecTag avformat_get_riff_video_tags()
     {

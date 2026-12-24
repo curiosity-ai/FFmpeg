@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Tak
+internal partial class Tak
 {
     public static ReadOnlySpan<sbyte> mc_dmodes => [
         1, 3, 4, 6,

@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mp2Enc
+internal partial class Mp2Enc
 {
     public static ReadOnlySpan<ushort> ff_mpa_bitrate_tab => [
         0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,

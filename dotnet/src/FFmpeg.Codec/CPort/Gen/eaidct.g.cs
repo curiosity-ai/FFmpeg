@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     public void ff_ea_idct_put_c(PU8 dest, long linesize, PS16 block)
     {

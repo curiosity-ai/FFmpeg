@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ApngEnc : ImgBase
+internal partial class ApngEnc : ImgBase
 {
     public const int APNG_BLEND_OP_SOURCE = 0;
     public const int APNG_DISPOSE_OP_BACKGROUND = 1;

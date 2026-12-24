@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_ahx_to_mp2 : BsfBase
+internal partial class Bsf_ahx_to_mp2 : BsfBase
 {
     public const int AV_CODEC_ID_AHX = 86124;
     public const int AV_CODEC_ID_MP2 = 86016;

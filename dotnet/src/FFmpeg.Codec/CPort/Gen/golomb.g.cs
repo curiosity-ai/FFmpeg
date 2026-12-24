@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class ImgBase : Dsp
+internal partial class ImgBase : Dsp
 {
     public const int FF_LZW_GIF = 0;
     public const int LZW_HASH_SHIFT = 6;

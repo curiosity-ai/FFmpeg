@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AliasPix : Dsp
+internal partial class AliasPix : Dsp
 {
     public const int ALIAS_HEADER_SIZE = 10;
     public const int AVMEDIA_TYPE_VIDEO = 0;

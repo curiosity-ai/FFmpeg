@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_filter_units : Cbs
+internal partial class Bsf_filter_units : Cbs
 {
     public const int AVDISCARD_NONE = -16;
     public const int DISCARD_FLAG_KEEP_NON_VCL = 1;

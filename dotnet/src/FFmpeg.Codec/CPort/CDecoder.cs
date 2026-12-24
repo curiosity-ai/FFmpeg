@@ -4,7 +4,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Codec.CPort;
 
 /// <summary>Runs a translated decoder behind the Decoder API.</summary>
-public sealed class CDecoder : Decoder
+internal sealed class CDecoder : Decoder
 {
     private readonly AVCodecContext _c = new();
     private readonly CHeap _heap = new();
@@ -290,7 +290,7 @@ public sealed class CDecoder : Decoder
 }
 
 /// <summary>Runs a translated encoder behind the Encoder API.</summary>
-public sealed class CEncoder : Encoder
+internal sealed class CEncoder : Encoder
 {
     private readonly AVCodecContext _c = new();
     private readonly CHeap _heap = new();

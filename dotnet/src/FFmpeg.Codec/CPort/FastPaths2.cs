@@ -8,7 +8,7 @@ using FFmpeg.Util;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Vqc
+internal partial class Vqc
 {
     private short[] _coeff = [], _t1 = [], _t2 = [];
     private readonly short[] _book = new short[1024];
@@ -159,7 +159,7 @@ public partial class Vqc
     }
 }
 
-public partial class Fraps
+internal partial class Fraps
 {
     /// <summary>Two luma lines and one line of each chroma plane: 24 bytes for 8x2 pixels.</summary>
     public static void row(PU8 y1, PU8 y2, PU8 cr, PU8 cb, PU32 src, int n)
@@ -176,7 +176,7 @@ public partial class Fraps
     }
 }
 
-public partial class Loco
+internal partial class Loco
 {
     private static uint Bit(ReadOnlySpan<byte> d, int at) => (uint)(at >> 3) < (uint)d.Length ? (uint)d[at >> 3] >> (7 - (at & 7)) & 1 : 0;
 

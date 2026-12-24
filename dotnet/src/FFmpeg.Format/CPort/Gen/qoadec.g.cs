@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_qoadec : FmtBase
+internal partial class Fmt_qoadec : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CODEC_ID_QOA = 86121;

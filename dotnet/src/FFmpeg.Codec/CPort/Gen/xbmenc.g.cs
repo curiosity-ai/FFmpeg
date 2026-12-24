@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class XbmEnc : Dsp
+internal partial class XbmEnc : Dsp
 {
     public const int ANSI_MIN_READLINE = 509;
     public const int AVMEDIA_TYPE_VIDEO = 0;

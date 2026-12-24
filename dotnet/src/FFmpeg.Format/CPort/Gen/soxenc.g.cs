@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_soxenc : FmtBase
+internal partial class Fmt_soxenc : FmtBase
 {
     public const int AVFMT_NOTIMESTAMPS = 128;
     public const int AV_CODEC_ID_PCM_S32BE = 65545;

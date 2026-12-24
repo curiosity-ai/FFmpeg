@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_takdec : FmtBase
+internal partial class Fmt_takdec : FmtBase
 {
     public const int AV_CHAN_BACK_CENTER = 8;
     public const int AV_CHAN_BACK_LEFT = 4;

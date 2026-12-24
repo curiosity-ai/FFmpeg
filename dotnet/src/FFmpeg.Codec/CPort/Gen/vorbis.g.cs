@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class VorbisEnc
+internal partial class VorbisEnc
 {
     public int ff_vorbis_ready_floor1_list(object logctx, SPtr<vorbis_floor1_entry> list, int values)
     {

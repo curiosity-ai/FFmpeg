@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_sacddec : SmallBase
+internal partial class Fmt_sacddec : SmallBase
 {
     public const int AREA_ALL = -1;
     public const int AREA_MULTI_CHANNEL = 0;

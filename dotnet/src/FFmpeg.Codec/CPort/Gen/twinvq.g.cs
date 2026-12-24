@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class TwinVq : CelpBase
+internal partial class TwinVq : CelpBase
 {
     public const int AV_CODEC_FLAG_BITEXACT = 8388608;
     public const int AV_SAMPLE_FMT_FLTP = 8;

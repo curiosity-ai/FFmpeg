@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class DpxEnc : Dsp
+internal partial class DpxEnc : Dsp
 {
     public const int AVCOL_PRI_BT470BG = 5;
     public const int AVCOL_PRI_BT709 = 1;

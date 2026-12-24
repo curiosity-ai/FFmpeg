@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_hca : FmtBase
+internal partial class Fmt_hca : FmtBase
 {
     public const int AVFMT_GENERIC_INDEX = 256;
     public const int AV_CODEC_ID_HCA = 86109;

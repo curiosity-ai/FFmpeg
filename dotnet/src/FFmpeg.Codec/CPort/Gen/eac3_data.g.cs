@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Ac3Base
+internal partial class Ac3Base
 {
     public static readonly PU8 ff_eac3_bits_vs_hebap = PU8.Of([
         0, 2, 3, 4, 5, 7, 8, 9, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16,

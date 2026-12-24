@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Vc2Enc
+internal partial class Vc2Enc
 {
     public static readonly SPtr<VC2BaseVideoFormat> base_video_fmts = SPtr<VC2BaseVideoFormat>.Of([
         new VC2BaseVideoFormat(),

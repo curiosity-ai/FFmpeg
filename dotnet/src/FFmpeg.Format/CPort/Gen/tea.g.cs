@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_aadec : FmtBase
+internal partial class Fmt_aadec : FmtBase
 {
     public const int AA_MAGIC = 1469084982;
     public const int AVFMT_NOGENSEARCH = 16384;

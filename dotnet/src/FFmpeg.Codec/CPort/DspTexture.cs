@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Dsp
+internal partial class Dsp
 {
     /// <summary>For each byte of four 2-bit indices the shuffle that builds four 32-bit pixels.</summary>
     private static readonly Vector128<byte>[] s_pick = MakePick();

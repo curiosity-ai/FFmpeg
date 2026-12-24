@@ -33,7 +33,7 @@ internal ref struct FastPut(PutBitContext c)
     public readonly void Store(PutBitContext c) => (c.bit_buf, c.bit_left, c.buf_ptr.O) = (_acc, _left, _p);
 }
 
-public partial class CfhdEnc
+internal partial class CfhdEnc
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<int> L(ReadOnlySpan<byte> s) => Vector256.WidenLower(Vector256.Create(Vector128.Create(s[..16]).AsInt16(), default));
@@ -186,7 +186,7 @@ public partial class CfhdEnc
     }
 }
 
-public partial class Vc2Enc
+internal partial class Vc2Enc
 {
     // ---- coefficients ----
 
@@ -388,7 +388,7 @@ public partial class Vc2Enc
     }
 }
 
-public partial class AsvEnc
+internal partial class AsvEnc
 {
     /// <summary>The FDCT that C uses on x86; its results differ from the C versions.</summary>
     public static void fdct_sse2(PS16 block)

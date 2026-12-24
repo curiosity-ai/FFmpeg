@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Mpc
+internal partial class Mpc
 {
     public VLC band_vlc = new();
 

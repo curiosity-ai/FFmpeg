@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class CljrEnc : Dsp
+internal partial class CljrEnc : Dsp
 {
     public const int AVCOL_RANGE_MPEG = 1;
     public const int AVERROR_EXPERIMENTAL = -733130664;

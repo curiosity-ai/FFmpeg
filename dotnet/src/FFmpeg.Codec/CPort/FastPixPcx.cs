@@ -4,7 +4,7 @@ using System.Buffers.Binary;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class AliasPix
+internal partial class AliasPix
 {
     /// <summary>n pixels of three bytes, big endian</summary>
     public void fill24(PU8 dst, uint v, int n)
@@ -24,7 +24,7 @@ public partial class AliasPix
     }
 }
 
-public partial class Pcx
+internal partial class Pcx
 {
     public int pcx_rle_decode(GetByteContext gb, PU8 dst, uint bytes_per_scanline, int compressed)
     {

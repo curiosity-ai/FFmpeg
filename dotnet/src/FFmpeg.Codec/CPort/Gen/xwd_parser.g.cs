@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class xwd_parser : CLibParser
+internal partial class xwd_parser : CLibParser
 {
     public const int AV_CODEC_ID_NONE = 0;
     public const int AV_CODEC_ID_XWD = 156;

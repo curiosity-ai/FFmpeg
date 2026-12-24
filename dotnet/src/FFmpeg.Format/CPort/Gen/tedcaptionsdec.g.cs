@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_tedcaptionsdec : SmallBase
+internal partial class Fmt_tedcaptionsdec : SmallBase
 {
     public const int AVMEDIA_TYPE_SUBTITLE = 3;
     public const int AVPROBE_SCORE_EXTENSION = 50;

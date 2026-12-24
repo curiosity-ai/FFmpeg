@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_ircam
+internal partial class Fmt_ircam
 {
     public int ircam_write_header(AVFormatContext s)
     {

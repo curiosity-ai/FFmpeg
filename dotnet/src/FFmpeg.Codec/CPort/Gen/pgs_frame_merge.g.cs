@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Bsf_pgs_frame_merge : BsfBase
+internal partial class Bsf_pgs_frame_merge : BsfBase
 {
     public const int AV_CODEC_ID_HDMV_PGS_SUBTITLE = 94214;
     public const int AV_CODEC_ID_NONE = 0;

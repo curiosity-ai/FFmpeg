@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Codec.CPort;
 
-public partial class Rw2 : ImgBase
+internal partial class Rw2 : ImgBase
 {
     public const int AVCOL_SPC_UNSPECIFIED = 2;
     public const int AVCOL_TRC_LINEAR = 8;

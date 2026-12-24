@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class SmallBase
+internal partial class SmallBase
 {
     public int av_smpte_436m_coded_anc_validate(AVSmpte436mCodedAnc anc)
     {

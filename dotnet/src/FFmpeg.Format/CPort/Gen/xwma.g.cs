@@ -6,7 +6,7 @@ using FFmpeg.Codec.CPort;
 
 namespace FFmpeg.Format.CPort;
 
-public partial class Fmt_xwma : FmtBase
+internal partial class Fmt_xwma : FmtBase
 {
     public const int AVSTREAM_PARSE_NONE = 0;
 
