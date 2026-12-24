@@ -16,6 +16,7 @@ public sealed class Ffv1Encoder : Encoder
         public RacEncoder C;
         public int ByteCount;
         public readonly int[][] Rows = [[], [], [], []];    // source samples of one line, entry 0 is always 0
+        public Residuals Line = new(0);
         public ulong[][] Units = [];                        // float32: value << 32 | position
         public int[][] Bitmap = [];
         public Ffv1FloatRemap? Remapper;
@@ -97,6 +98,7 @@ public sealed class Ffv1Encoder : Encoder
                 s.Planes[p].Ensure(f.Ac == Ffv1Context.AcGolombRice);
             }
             for (int p = 0; p < 4; p++) s.Rows[p] = new int[s.Width + 1];
+            s.Line = new(s.Width);
             s.Stat = new long[15];
             if (_remapMode == 0) continue;
             if (f.BitsPerRawSample == 32)
@@ -673,34 +675,84 @@ public sealed class Ffv1Encoder : Encoder
         if (ac)
         {
             if (sc.C.End - sc.C.Pos < w * 35) return false;
-            if (q.FiveInputs) LineRange<True>(ref sc.C, buf, in t, in q.Q, p.State, line, prev, prev2, bits);
-            else LineRange<False>(ref sc.C, buf, in t, in q.Q, p.State, line, prev, prev2, bits);
+            if (q.FiveInputs) LineRange<True>(ref sc.C, buf, in t, in q.Q, p.State, Predict(line, prev, prev2, sc.Line, true), bits);
+            else LineRange<False>(ref sc.C, buf, in t, in q.Q, p.State, Predict(line, prev, prev2, sc.Line, false), bits);
             return true;
         }
         if (sc.C.End - sc.C.Start - sc.ByteCount - (bw.Position >> 3) < w * 4) return false;
-        if (q.FiveInputs) LineRice<True>(sc, ref bw, in q.Q, p.Vlc!, line, prev, prev2, bits);
-        else LineRice<False>(sc, ref bw, in q.Q, p.Vlc!, line, prev, prev2, bits);
+        if (q.FiveInputs) LineRice<True>(sc, ref bw, in q.Q, p.Vlc!, Predict(line, prev, prev2, sc.Line, true), bits);
+        else LineRice<False>(sc, ref bw, in q.Q, p.Vlc!, Predict(line, prev, prev2, sc.Line, false), bits);
         return true;
     }
 
+    /// <summary>What the samples of a line are coded from.</summary>
+    private sealed class Residuals(int width)
+    {
+        /// <summary>Difference to the prediction.</summary>
+        public readonly int[] Difference = new int[width];
+        /// <summary>Indices into the quantization tables: the low bytes of L - LT, LT - T, T - RT and LL - L.</summary>
+        public readonly uint[] Index = new uint[width];
+        /// <summary>TT - T, for contexts of five inputs.</summary>
+        public readonly int[] Top = new int[width];
+        public int Width;
+    }
+
+    /// <summary>
+    /// Predicts a whole line at once: the encoder knows all samples beforehand. line starts one sample to the left of the line, prev one to
+    /// the left of the line above.
+    /// </summary>
+    private static Residuals Predict(ReadOnlySpan<int> line, ReadOnlySpan<int> prev, ReadOnlySpan<int> prev2, Residuals to, bool five)
+    {
+        int w = to.Width = line.Length - 1, x = 0;
+        Span<int> diff = to.Difference.AsSpan(0, w), topDiff = to.Top.AsSpan(0, w);
+        Span<uint> index = to.Index.AsSpan(0, w);
+        prev = prev[..(w + 2)];
+        prev2 = prev2[..w];
+        var low = Vector256.Create(255);
+        for (; x + 8 <= w; x += 8)
+        {
+            Vector256<int> l = Vector256.Create(line.Slice(x, 8)), v = Vector256.Create(line.Slice(x + 1, 8));
+            Vector256<int> lt = Vector256.Create(prev.Slice(x, 8)), t = Vector256.Create(prev.Slice(x + 1, 8)), rt = Vector256.Create(prev.Slice(x + 2, 8));
+            var median = Vector256.Max(Vector256.Min(l, t), Vector256.Min(Vector256.Max(l, t), l + t - lt));
+            (v - median).CopyTo(diff.Slice(x, 8));
+            (l - lt & low | (lt - t & low) << 8 | (t - rt & low) << 16).AsUInt32().CopyTo(index.Slice(x, 8));
+        }
+        for (; x < w; x++)
+        {
+            int l = line[x], lt = prev[x], t = prev[x + 1], rt = prev[x + 2];
+            diff[x] = line[x + 1] - Ffv1Context.Median(l, t, lt);
+            index[x] = (uint)(l - lt & 255 | (lt - t & 255) << 8 | (t - rt & 255) << 16);
+        }
+        if (!five) return to;
+        for (x = 0; x < w; x++)
+        {
+            int ll = x > 0 ? line[x - 1] : 0;
+            index[x] |= (uint)(ll - line[x]) << 24;
+            topDiff[x] = prev2[x] - prev[x + 1];
+        }
+        return to;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Context<TFive>(ref readonly QuantTables q, uint index, int top) where TFive : struct, IFlag
+    {
+        int c = q[(int)(index & 255)] + q[(int)(index >> 8 & 255) + 256] + q[(int)(index >> 16 & 255) + 512];
+        if (TFive.Value) c += q[(int)(index >> 24) + 768] + q[(top & 255) + 1024];
+        return c;
+    }
+
     private static void LineRange<TFive>(ref RacEncoder rc, Span<byte> buf, ref readonly RacTransitions t, ref readonly QuantTables q,
-        byte[]? states, ReadOnlySpan<int> line, ReadOnlySpan<int> prev, ReadOnlySpan<int> prev2, int bits) where TFive : struct, IFlag
+        byte[]? states, Residuals line, int bits) where TFive : struct, IFlag
     {
         var c = rc;
         var st = states.AsSpan();
-        int shift = 32 - bits, ll = 0, l = line[0], lt = prev[0], top = prev[1];
-        line = line[1..];
-        prev = prev[2..];
-        prev = prev[..line.Length];
-        prev2 = prev2[..line.Length];
-        for (int x = 0; x < line.Length; x++)
+        int shift = 32 - bits;
+        ReadOnlySpan<uint> index = line.Index.AsSpan(0, line.Width);
+        ReadOnlySpan<int> difference = line.Difference.AsSpan(0, index.Length), top = line.Top.AsSpan(0, index.Length);
+        for (int x = 0; x < index.Length; x++)
         {
-            int rt = prev[x], v = line[x];
-            int ctx = Ffv1Decoder.Context<TFive>(in q, l, lt, top, rt, ll, TFive.Value ? prev2[x] : 0);
-            int sign = ctx >> 31;
-            int diff = ((v - Ffv1Context.Median(l, top, lt)) ^ sign) - sign;
-            c.PutSymbolInline(st.Slice(((ctx ^ sign) - sign) * 32, 32), diff << shift >> shift, true, buf, in t);
-            (ll, l, lt, top) = (l, v, top, rt);
+            int ctx = Context<TFive>(in q, index[x], TFive.Value ? top[x] : 0), sign = ctx >> 31;
+            c.PutSymbolInline(st.Slice(((ctx ^ sign) - sign) * 32, 32), (difference[x] ^ sign) - sign << shift >> shift, true, buf, in t);
         }
         rc = c;
     }
@@ -719,26 +771,19 @@ public sealed class Ffv1Encoder : Encoder
         s.Update(v);
     }
 
-    private static void LineRice<TFive>(Slice sc, ref BitWriter bwRef, ref readonly QuantTables q, VlcState[] vlc,
-        ReadOnlySpan<int> line, ReadOnlySpan<int> prev, ReadOnlySpan<int> prev2, int bits) where TFive : struct, IFlag
+    private static void LineRice<TFive>(Slice sc, ref BitWriter bwRef, ref readonly QuantTables q, VlcState[] vlc, Residuals line, int bits) where TFive : struct, IFlag
     {
         var bw = bwRef;
         var log2Run = Ffv1Context.Log2Run;
-        int shift = 32 - bits, ll = 0, l = line[0], lt = prev[0], top = prev[1];
-        int runIndex = sc.RunIndex, runCount = 0;
+        int shift = 32 - bits, runIndex = sc.RunIndex, runCount = 0;
         bool run = false;
-        line = line[1..];
-        prev = prev[2..];
-        prev = prev[..line.Length];
-        prev2 = prev2[..line.Length];
-        for (int x = 0; x < line.Length; x++)
+        ReadOnlySpan<uint> index = line.Index.AsSpan(0, line.Width);
+        ReadOnlySpan<int> difference = line.Difference.AsSpan(0, index.Length), top = line.Top.AsSpan(0, index.Length);
+        for (int x = 0; x < index.Length; x++)
         {
-            int rt = prev[x], v = line[x];
-            int ctx = Ffv1Decoder.Context<TFive>(in q, l, lt, top, rt, ll, TFive.Value ? prev2[x] : 0);
-            int sign = ctx >> 31;
+            int ctx = Context<TFive>(in q, index[x], TFive.Value ? top[x] : 0), sign = ctx >> 31;
             ctx = (ctx ^ sign) - sign;
-            int diff = ((((v - Ffv1Context.Median(l, top, lt)) ^ sign) - sign) << shift) >> shift;
-            (ll, l, lt, top) = (l, v, top, rt);
+            int diff = (difference[x] ^ sign) - sign << shift >> shift;
             run |= ctx == 0;
             if (run)
             {

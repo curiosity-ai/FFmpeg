@@ -1,4 +1,4 @@
-// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dstdec.c, dolby_e.c, aptx.h, aptx.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
+// Port of libavcodec/alsdec.c, bonk.c, mlz.c, rka.c, qoadec.c, dstdec.c, dolby_e.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c, libavutil/softfloat_ieee754.h: their inner loops (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -393,57 +393,6 @@ public partial class DolbyE
             for (int j = Math.Max(max_j - 3, 0), k = Math.Max(3 - max_j, 0); j <= max_j + 3; j++, k++) lwc[j] += lwc_adj_tab[k];
         }
         for (int i = 0; i < 16; i++) msk[i] = Math.Max(msk[i] + Math.Max(lwc[i], -512), 0);
-    }
-}
-
-public partial class Aptx
-{
-    private int aptx_qmf_convolution(FilterSignal signal, PS32 coeffs, int shift)
-    {
-        Span<byte> s = signal.buffer.Ints32(signal.pos, 16), c = coeffs.Ints32(0, 16);
-        long e = 0;
-        if (Avx2.IsSupported) e = Vector256.Sum(Ints.Dot(s.V256(0), c.V256(0)) + Ints.Dot(s.V256(8), c.V256(8)));
-        else
-            for (int i = 0; i < 16; i++) e += (long)s.I(i) * c.I(i);
-        return (int)rshift64_clip24(e, shift);
-    }
-
-    private void aptx_prediction_filtering(Prediction p, int difference, int order)
-    {
-        int sample = av_clip_intp2_c(difference + p.predicted_sample, 23);
-        int predictor = av_clip_intp2_c((int)((long)p.s_weight[0] * p.previous_reconstructed_sample + (long)p.s_weight[1] * sample >> 22), 23);
-        p.previous_reconstructed_sample = sample;
-        // d[order - 1 - i] is the difference i samples ago
-        PS32 newest = aptx_reconstructed_differences_update(p, difference, order);
-        Span<byte> d = newest.Ints32(-order, order + 1), w = p.d_weight.Ints32(0, order);
-        int srd0 = Math.Sign(difference) * (1 << 23), i = 0;
-        long sum = 0;
-        if (Sse41.IsSupported)
-        {
-            var acc = Vector128<long>.Zero;
-            var s0 = Vector128.Create(srd0);
-            for (; i + 4 <= order; i += 4)
-            {
-                var sign = Vector128.Shuffle(d.V128(order - i - 4), Vector128.Create(3, 2, 1, 0)) >> 31;
-                var cur = Vector128.Shuffle(d.V128(order - i - 3), Vector128.Create(3, 2, 1, 0));
-                var weight = w.V128(i);
-                var v = weight - ((s0 ^ sign) - sign);
-                // rshift32(v, 8), whose comparison gives -1
-                weight -= (v + Vector128.Create(128) >> 8) + Vector128.Equals(v & Vector128.Create(511), Vector128.Create(128));
-                weight.AsByte().CopyTo(w.Slice(4 * i, 16));
-                acc += Sse41.Multiply(cur, weight) + Sse41.Multiply((cur.AsInt64() >>> 32).AsInt32(), (weight.AsInt64() >>> 32).AsInt32());
-            }
-            sum = Vector128.Sum(acc);
-        }
-        for (; i < order; i++)
-        {
-            int srd = d.I(order - i - 1) >> 31 | 1, weight = w.I(i);
-            weight -= rshift32(weight - srd * srd0, 8);
-            w.Set(i, weight);
-            sum += (long)d.I(order - i) * weight;
-        }
-        p.predicted_difference = av_clip_intp2_c((int)(sum >> 22), 23);
-        p.predicted_sample = av_clip_intp2_c(predictor + p.predicted_difference, 23);
     }
 }
 
