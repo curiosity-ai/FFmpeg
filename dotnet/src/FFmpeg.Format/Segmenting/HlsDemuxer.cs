@@ -123,15 +123,22 @@ internal sealed partial class HlsDemuxer : Demuxer
         var io = p.IsSubtitle ? new IOReader(new MemoryStream("WEBVTT\n"u8.ToArray())) : new IOReader(p, 32768, true);
         try
         {
-            p.Format = FormatRegistry.Probe(io, url) ?? throw FFmpegException.InvalidData($"Error when loading first segment '{url}'");
-            foreach (var s in p.Segments) TestSegment(p.Format, s);
+            if (Sampled(p) && p.Renditions.Count > 0 && p.Renditions[0].Type == MediaType.Audio) p.ReadAudioSetup();
+            if (Sampled(p) && p.IdTimestamped != 0 && p.AudioSetup is { Codec: not CodecId.None } setup) p.Format = FormatRegistry.FindDemuxer(setup.Format);
+            else
+            {
+                p.Format = FormatRegistry.Probe(io, url) ?? throw FFmpegException.InvalidData($"Error when loading first segment '{url}'");
+                foreach (var s in p.Segments) TestSegment(p.Format, s);
+            }
         }
         catch
         {
             io.Dispose();
             throw;
         }
-        var d = p.Inner = FormatRegistry.OpenNested(io, url, p.Format, ChildMuxer.Copy(_segmentOptions), false, x => { foreach (var (k, v) in p.IdMetadata) x.Metadata[k] = v; });
+        var options = ChildMuxer.Copy(_segmentOptions);
+        if (Sampled(p) && IsMov(p)) options.TryAdd("decryption_key", Convert.ToHexStringLower(p.Key));
+        var d = p.Inner = FormatRegistry.OpenNested(io, url, p.Format!, options, false, x => { foreach (var (k, v) in p.IdMetadata) x.Metadata[k] = v; });
         if (p.DeferredExtra is { } extra)
         {
             p.DeferredExtra = null;
@@ -141,7 +148,11 @@ internal sealed partial class HlsDemuxer : Demuxer
             d.QueueAttachedPictures();
         }
         if (p.IdTimestamped == -1) Log.Warn("No expected HTTP requests have been made");
-        if (p.IdTimestamped != 0 || p.Renditions.Count > 0 && p.Renditions[0].Type == MediaType.Audio) d.Analyze();
+        if (p.IdTimestamped != 0 || p.Renditions.Count > 0 && p.Renditions[0].Type == MediaType.Audio)
+        {
+            if (Sampled(p) && d.Streams.Count == 1 && p.AudioSetup is { HasData: true } info) info.Apply(d.Streams[0]);
+            else d.Analyze();
+        }
         p.HasNoHeader = (d.Flags & DemuxerFlags.NoHeader) != 0;
         UpdateStreams(p);
         if (p.Outer.Count > 0) foreach (var (k, v) in d.Metadata) p.Outer[0].Metadata[k] = v;
@@ -153,6 +164,9 @@ internal sealed partial class HlsDemuxer : Demuxer
         }
         foreach (var t in (ReadOnlySpan<MediaType>)[MediaType.Audio, MediaType.Video, MediaType.Subtitle]) AddRenditionMetadata(p, t);
     }
+
+    private static bool Sampled(Playlist p) => p.Current?.KeyType == KeyType.SampleAes;
+    private static bool IsMov(Playlist p) => p.Format!.Name.Contains("mov");
 
     private static void AddRenditionMetadata(Playlist p, MediaType type)
     {
@@ -373,6 +387,7 @@ internal sealed partial class HlsDemuxer : Demuxer
             }
             if (p.IdTimestamped != 0 && p.Pkt.StreamIndex == 0) SetId3Timing(p);
             Anchor(p);
+            if (Sampled(p) && !IsMov(p)) (_decryptor ??= new()).Decrypt(p.Inner!.Streams[p.Pkt.StreamIndex].Par.CodecId, p.Pkt, p.Key, p.Current!.Iv);
             if (p.SeekTimestamp == NoPts) return;
             if (p.SeekStream < 0 || p.SeekStream == p.Pkt.StreamIndex)
             {
@@ -392,6 +407,8 @@ internal sealed partial class HlsDemuxer : Demuxer
             p.Pkt.Unref();
         }
     }
+
+    private HlsSampleDecryptor? _decryptor;
 
     private static bool IsBefore(Playlist a, Playlist b)
     {
@@ -486,6 +503,7 @@ internal sealed partial class HlsDemuxer : Demuxer
     public override void Dispose()
     {
         foreach (var p in _playlists) p.Dispose();
+        _decryptor?.Dispose();
         base.Dispose();
     }
 }

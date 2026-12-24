@@ -62,6 +62,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
     private int _afd = -1, _stereo3d = -1;
 
     private bool _extradataDecoded;
+    private Packet? _packet;
     private long _pktPts, _pktDuration, _pktPosition;
     private int _pktSize;
     private PtsCorrection _ptsCorrection = new();
@@ -129,6 +130,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pktPts, _pktDuration, _pktPosition, _pktSize);
         f.Flags |= PacketDiscardFlag;
+        if (_packet is not null) CopySideData(f, _packet);
         p.Refs = 1;
         p.Reference = reference;
         return p;
@@ -431,6 +433,7 @@ internal sealed partial class Mpeg12Decoder : Decoder
         var data = packet.Data;
         if (data is [0, 0, 1, 0xb7]) { OutputNext(packet.Dts); return; }
         if (!_contextInitialized && _codecTag is TagVcr2 or TagBw10 && !_contextInitialized) InitVcr2();
+        _packet = packet;
         _pktPts = packet.Pts;
         _pktDuration = packet.Duration;
         (_pktPosition, _pktSize) = (packet.Position, packet.Size);

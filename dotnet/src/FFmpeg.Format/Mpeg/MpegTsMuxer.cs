@@ -42,6 +42,7 @@ internal sealed partial class MpegTsMuxer : Muxer
         public AdtsHeader? Adts;
         public Aac.LatmPacker? Latm;
         public byte[]? Ac3Descriptor;
+        public readonly List<StreamGroup> Groups = []; // of type LCEVC
     }
 
     private TsStream[] _streams = [];
@@ -151,6 +152,12 @@ internal sealed partial class MpegTsMuxer : Muxer
                 else ts.Adts = new(par.ExtraData);
             }
             if (ts.Codec == CodecId.Opus && par.SampleRate > 0) ts.PendingTrim = (int)((long)par.InitialPadding * 48000 / par.SampleRate);
+        }
+        foreach (var g in StreamGroups)
+        {
+            if (g.Type != StreamGroupType.Lcevc) continue;
+            if (g.StreamIndexes.Count != 2) throw FFmpegException.InvalidArgument($"LCEVC Stream Group #{g.Id} needs exactly two streams");
+            foreach (int i in g.StreamIndexes) _streams[i].Groups.Add(g);
         }
         if (!_copyTs) _firstPcr = MathUtil.Rescale(maxDelay, PcrTimeBase, 1_000_000);
         SelectPcrStream();

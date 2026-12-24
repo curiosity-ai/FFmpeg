@@ -204,7 +204,7 @@ internal sealed class Av1FrameMergeFilter : PacketFilter
     public override void Dispose() => Reset();
 }
 
-/// <summary>av1_metadata without the options that change the sequence header.</summary>
+/// <summary>The part of av1_metadata that the obu muxer needs: temporal delimiters.</summary>
 internal sealed class Av1MetadataFilter : PacketFilter
 {
     private readonly Av1Rewriter _reader = new(Av1Pass.Read), _writer = new(Av1Pass.Write);

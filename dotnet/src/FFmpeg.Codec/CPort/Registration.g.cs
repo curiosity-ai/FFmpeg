@@ -365,4 +365,45 @@ internal static partial class Registration
         CDecoder.Add(Sipr.ff_sipr_decoder);
         CDecoder.Add(Speex.ff_speex_decoder);
     }
+
+    internal static void RegisterBitstreamFilters(Action<Func<FFBitStreamFilter>> add)
+    {
+        add(Bsf_ahx_to_mp2.ff_ahx_to_mp2_bsf);
+        add(Bsf_apv_metadata.ff_apv_metadata_bsf);
+        add(Bsf_av1_frame_split.ff_av1_frame_split_bsf);
+        add(Bsf_av1_metadata.ff_av1_metadata_bsf);
+        add(Bsf_chomp.ff_chomp_bsf);
+        add(Bsf_dca_core.ff_dca_core_bsf);
+        add(Bsf_dovi_rpu.ff_dovi_rpu_bsf);
+        add(Bsf_dovi_split.ff_dovi_split_bsf);
+        add(Bsf_dv_error_marker.ff_dv_error_marker_bsf);
+        add(Bsf_eac3_core.ff_eac3_core_bsf);
+        add(Bsf_eia608_to_smpte436m.ff_eia608_to_smpte436m_bsf);
+        add(Bsf_filter_units.ff_filter_units_bsf);
+        add(Bsf_h264_metadata.ff_h264_metadata_bsf);
+        add(Bsf_h264_redundant_pps.ff_h264_redundant_pps_bsf);
+        add(Bsf_h265_metadata.ff_hevc_metadata_bsf);
+        add(Bsf_h266_metadata.ff_vvc_metadata_bsf);
+        add(Bsf_hapqa_extract.ff_hapqa_extract_bsf);
+        add(Bsf_imx_dump_header.ff_imx_dump_header_bsf);
+        add(Bsf_jpegapp.ff_jpegapp_bsf);
+        add(Bsf_lcevc_metadata.ff_lcevc_metadata_bsf);
+        add(Bsf_media100_to_mjpegb.ff_media100_to_mjpegb_bsf);
+        add(Bsf_mjpeg2jpeg.ff_mjpeg2jpeg_bsf);
+        add(Bsf_mjpega_dump_header.ff_mjpega_dump_header_bsf);
+        add(Bsf_movsub.ff_text2movsub_bsf);
+        add(Bsf_movsub.ff_mov2textsub_bsf);
+        add(Bsf_mpeg2_metadata.ff_mpeg2_metadata_bsf);
+        add(Bsf_mpeg4_unpack_bframes.ff_mpeg4_unpack_bframes_bsf);
+        add(Bsf_opus_metadata.ff_opus_metadata_bsf);
+        add(Bsf_pcm_rechunk.ff_pcm_rechunk_bsf);
+        add(Bsf_pgs_frame_merge.ff_pgs_frame_merge_bsf);
+        add(Bsf_prores_metadata.ff_prores_metadata_bsf);
+        add(Bsf_remove_extradata.ff_remove_extradata_bsf);
+        add(Bsf_smpte436m_to_eia608.ff_smpte436m_to_eia608_bsf);
+        add(Bsf_trim.ff_trim_bsf);
+        add(Bsf_truehd_core.ff_truehd_core_bsf);
+        add(Bsf_vp9_metadata.ff_vp9_metadata_bsf);
+        add(Bsf_vp9_raw_reorder.ff_vp9_raw_reorder_bsf);
+    }
 }

@@ -78,14 +78,41 @@ public sealed class MediaProgram(int id)
     internal int WrapBehavior;
 }
 
-public enum StreamGroupType { TrackReference, Lcevc, DolbyVision }
+public enum StreamGroupType { TrackReference, Lcevc, DolbyVision, TileGrid, Alpha, GainMap, IamfAudioElement, IamfMixPresentation }
+
+/// <summary>AVStreamGroupTileGrid: a picture that consists of the pictures of several streams.</summary>
+public sealed class TileGrid
+{
+    public int CodedWidth, CodedHeight, HorizontalOffset, VerticalOffset, Width, Height;
+    /// <summary>For each tile the entry of the group and its position.</summary>
+    public (int Index, int X, int Y)[] Tiles = [];
+    public uint Background;
+}
 
 /// <summary>AVStreamGroup with the parameters of AVStreamGroupLayeredVideo: streams that belong together.</summary>
 public sealed class StreamGroup(StreamGroupType type, int id)
 {
     public StreamGroupType Type { get; } = type;
     public int Id { get; } = id;
+    /// <summary>The entries; -1 is one that is a group (see Children).</summary>
     public List<int> StreamIndexes { get; } = [];
+    /// <summary>Entries that are groups, by position.</summary>
+    public Dictionary<int, StreamGroup> Children { get; } = [];
+    public Dictionary<string, string> Metadata { get; } = [];
+    public Disposition Disposition;
+    public List<SideData> SideData { get; } = [];
+    public TileGrid? Grid;
+    public Iamf.IamfAudioElement? Element;
+    public Iamf.IamfMixPresentation? Mix;
+    /// <summary>AVStreamGroupTREF.metadata_index.</summary>
+    public uint MetadataIndex;
+
+    public void Add(StreamGroup g)
+    {
+        Children[StreamIndexes.Count] = g;
+        StreamIndexes.Add(-1);
+    }
+
     /// <summary>Size of the presented picture and position of the enhancement layer in StreamIndexes.</summary>
     public int Width, Height, EnhancementIndex;
 }
@@ -130,7 +157,19 @@ public abstract partial class Demuxer : IDisposable
     {
         Probing = true;
         FindStreamInfo();
+        UpdateGroupSizes();
         Probing = false;
+    }
+
+    /// <summary>The end of avformat_find_stream_info: the sizes of layered pictures.</summary>
+    internal void UpdateGroupSizes()
+    {
+        foreach (var g in StreamGroups)
+        {   // a layered picture has the size of the enhancement layer, one with a gain map that of the picture
+            if (g.Width != 0 && g.Height != 0) continue;
+            int entry = g.Type == StreamGroupType.Lcevc ? g.EnhancementIndex : g.Type == StreamGroupType.GainMap && g.StreamIndexes.Count == 2 && g.EnhancementIndex < 2 ? 1 - g.EnhancementIndex : -1;
+            if (entry >= 0 && entry < g.StreamIndexes.Count && g.StreamIndexes[entry] is >= 0 and var i) (g.Width, g.Height) = (Streams[i].Par.Width, Streams[i].Par.Height);
+        }
     }
 
     protected internal MediaStream NewStream()
@@ -175,6 +214,7 @@ public abstract class Muxer : IDisposable
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];
+    public List<StreamGroup> StreamGroups { get; } = [];
     /// <summary>avoid_negative_ts: -1 auto, 0 disabled, 1 make_non_negative, 2 make_zero; and whether it looks at pts instead of dts.</summary>
     public int AvoidNegativeTs = -1;
     public bool AvoidNegativeTsUsePts;
@@ -241,7 +281,7 @@ public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCode
     Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None, bool NoStreams = false)
 {
     /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
-    public bool GlobalHeader => Name is "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
+    public bool GlobalHeader => Name is "iamf" or "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
         or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "hds" or "webm_chunk";
 }
 
@@ -289,6 +329,7 @@ public static class FormatRegistry
             d.HeaderDone();
             d.Probing = true;
             d.FindStreamInfo();
+        d.UpdateGroupSizes();
             d.Probing = false;
             d.ThrowIfNoStreams();
             return d;

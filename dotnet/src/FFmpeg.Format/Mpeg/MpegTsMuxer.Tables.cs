@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Parsers;
 using FFmpeg.Util;
 
 namespace FFmpeg.Format.Mpeg;
@@ -36,6 +37,20 @@ internal sealed partial class MpegTsMuxer
         public readonly void PatchLength12(int at, int bits) => BinaryPrimitives.WriteUInt16BigEndian(_d[at..], (ushort)(bits | Length - at - 2));
         public readonly void PatchLength8(int at) => _d[at] = (byte)(Length - at - 1);
         public readonly ReadOnlySpan<byte> Written => _d[..Length];
+    }
+
+    /// <summary>The MPEG extension descriptor that links a stream and its LCEVC enhancement.</summary>
+    private void LcevcDescriptor(ref SectionWriter w, TsStream ts, int type)
+    {
+        if (type == 0x36)
+        {
+            var c = LcevcConfig.ParsePartial(ts.St.Par.ExtraData);
+            w.Bytes([0x3f, 5, 23, (byte)ts.St.Id, (byte)(c.Profile << 4 | c.Level),
+                (byte)(c.SubLevel << 6 | (c.ProcessedPlanes ? 32 : 0) | (c.PictureType ? 16 : 0) | (c.FieldType ? 8 : 0)), 0xC0]);
+            return;
+        }
+        w.Bytes([0x3f, (byte)(2 + ts.Groups.Count), 24, (byte)ts.Groups.Count]);
+        foreach (var g in ts.Groups) w.Byte(Streams[g.StreamIndexes[g.EnhancementIndex]].Id);
     }
 
     /// <summary>encode_str8: length byte and text; UTF-8 is announced when the text needs it.</summary>
@@ -200,6 +215,7 @@ internal sealed partial class MpegTsMuxer
                     else if (type == 0xEA) w.Registration("VC-1"u8);
                     else if (type == 0x24) w.Registration("HEVC"u8);
                     else if (type is 0x42 or 0xD2 or 0xD4) w.Registration("AVSV"u8);
+                    if (ts.Groups.Count > 0) LcevcDescriptor(ref w, ts, type);
                     break;
                 case MediaType.Data:
                     if (ts.Codec == CodecId.Klv) w.Registration("KLVA"u8);

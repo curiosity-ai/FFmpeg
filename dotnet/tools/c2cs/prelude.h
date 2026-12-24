@@ -38,6 +38,8 @@
 #endif
 #undef AV_RB8
 #undef AV_WB8
+typedef const char *cstr; /* a parameter of this type is a string in C# */
+typedef size_t cfac; /* a field of this type holds a factory instead of the size of a structure */
 uint8_t AV_RB8(const void *p); void AV_WB8(void *p, unsigned v);
 #undef av_assert0
 #undef av_assert1

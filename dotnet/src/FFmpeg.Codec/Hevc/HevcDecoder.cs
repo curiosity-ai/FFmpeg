@@ -87,6 +87,7 @@ internal sealed class HevcDecoder : Decoder
         if (options.TryGetValue("view_ids", out var views) && views.Length > 0)
             _viewIds = [.. views.Split(',').Select(v => int.TryParse(v, out int id) && id >= -1 ? id : throw FFmpegException.InvalidArgument($"invalid view_ids '{views}'"))];
         _ps.Detect = Detect;
+        _sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
         Par.PixelFormat = PixelFormat.None;
         if (Par.ExtraData.Length > 0) DecodeExtradata(Par.ExtraData, true);
         if (_sei.RefDisplaysInfo is { } displays) _refDisplays = new(FrameReferenceDisplays, displays);
@@ -121,6 +122,9 @@ internal sealed class HevcDecoder : Decoder
         _skippingFrame = false;
         _lastPts = _lastDts = long.MinValue;
         _faultyPts = _faultyDts = 0;
+        _sei.Reset();
+        _dovi?.Flush();
+        _rpu = null;
     }
 
     protected override void Dispose(bool disposing)
@@ -143,6 +147,7 @@ internal sealed class HevcDecoder : Decoder
     {
         _packet = packet;
         if (packet.GetSideData(1) is { Length: > 0 } extra) DecodeExtradata(extra, false);
+        if (packet.GetSideData(PacketSideDataType.DoviConf) is { } dovi) (_dovi ??= new()).Configure(dovi);
         // as many packets are in flight as there are jobs, so the next one in turn has ended
         _job = _jobs[_nextJob];
         _nextJob = (_nextJob + 1) % _jobs.Length;
@@ -264,6 +269,7 @@ internal sealed class HevcDecoder : Decoder
             }
             else _eos = true;
         }
+        FindRpu(buf);
         for (int i = 0; i < _pkt.Count; i++)
         {
             int ret;
@@ -457,12 +463,60 @@ internal sealed class HevcDecoder : Decoder
         var f = _cur!.F;
         f.IsKey = irap;
         _sei.Common.Attach(f, irap && _noRaslOutput);
+        AttachMore(f);
         var grain = _sei.Common.TakeGrain();
         if (grain is not null || _sei.Common.HasAomGrain) StartGrain(_cur, sps, grain);
         f.PictureType = _sh.Type switch { SliceType.B => PictureType.B, SliceType.P => PictureType.P, _ => PictureType.I };
         ref readonly var layer = ref sps.TemporalLayer[sps.MaxSubLayers - 1];
         OutputFrames(_activeDecode, _activeOutput, layer.NumReorderPics, layer.MaxDecPicBuffering, false);
         return 0;
+    }
+
+    /// <summary>The rest of set_side_data: time codes, dynamic HDR and Dolby Vision.</summary>
+    private void AttachMore(Frame f)
+    {
+        if (_sei.TimecodePresent)
+        {
+            Span<uint> codes = stackalloc uint[_sei.TimecodeCount];
+            for (int i = 0; i < codes.Length; i++)
+            {
+                var t = _sei.Timecodes[i];
+                codes[i] = Hdr.S12mTimecode.Create(Par.FrameRate, t.Drop, t.Hours, t.Minutes, t.Seconds, t.Frame);
+            }
+            Hdr.S12mTimecode.Attach(f, codes, Par.FrameRate, _sei.Common.PreferPacket);
+            _sei.TimecodeCount = 0;
+        }
+        _sei.Common.AttachDynamicHdr(f);
+        if (_rpu is not null) (f.SideData ??= []).Add(new(Hdr.DoviRpu.RpuBuffer, _rpu));
+        _rpu = null;
+        if (_dovi?.CreateMetadata() is { } metadata) (f.SideData ??= []).Add(new(Hdr.DoviRpu.Metadata, metadata));
+        _sei.Common.AttachVivid(f);
+    }
+
+    private Hdr.DoviRpu? _dovi;
+    private byte[]? _rpu;
+
+    /// <summary>Dolby Vision data is a unit of type 62 at the end of the access unit.</summary>
+    private void FindRpu(ReadOnlySpan<byte> buf)
+    {
+        for (int i = _pkt.Count - 1; i > 0; i--)
+        {
+            ref readonly var n = ref _pkt.Nals[i];
+            if (n.Type != 62 || n.Size <= 2 || n.LayerId != 0 || n.TemporalId != 0) continue;
+            if (_rpu is not null) Log.Warn("Multiple Dolby Vision RPUs found in one AU. Skipping previous.");
+            _rpu = buf.Slice(n.RawOffset + 2, n.RawSize - 2).ToArray();
+            if (_dovi is null)
+            {
+                _dovi = new();
+                if (Par.SideData.Find(static s => s.Type == PacketSideDataType.DoviConf) is { } conf) _dovi.Configure(conf.Data);
+            }
+            if (!_dovi.Parse(_pkt.Rbsp.AsSpan(n.Offset + 2, n.Size - 2)))
+            {
+                _rpu = null;
+                Log.Warn("Error parsing DOVI NAL unit.");
+            }
+            return;
+        }
     }
 
     /// <summary>The second layer has to have the format of the base layer, apart from the range.</summary>
@@ -547,6 +601,9 @@ internal sealed class HevcDecoder : Decoder
             (v.ColorRange, v.ColorPrimaries, v.ColorTransfer, v.ColorSpace, v.ChromaLocation) =
                 (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
             v.Flags |= PacketDiscardFlag;
+            _sei.Common.AttachLcevc(v);
+            if (!_vps!.IsAlphaVideo && (vps.NbLayers > 1 || vps.ViewId[_curLayer] != 0)) AddViewSideData(v, vps.ViewId[_curLayer]);
+            if (_packet is not null) CopySideData(v, _packet);
             if (_sei.PictureStruct == HevcSei.StructTop) v.Flags |= FrameFlags.TopFieldFirst;
             if (_sei.PictureStruct is HevcSei.StructTop or HevcSei.StructBottom) v.Flags |= FrameFlags.Interlaced;
             if (_vps!.IsAlphaVideo)
@@ -557,7 +614,6 @@ internal sealed class HevcDecoder : Decoder
                     v.SetPlane(0, alpha with { Buffer = alpha.Buffer!.AddRef() });
                 }
             }
-            else if (vps.NbLayers > 1 || vps.ViewId[_curLayer] != 0) AddViewSideData(v, vps.ViewId[_curLayer]);
             if (_refDisplays is not null) (v.SideData ??= []).Add(_refDisplays);
             f.SetPlanes();
             f.Motion = MotionTables.Get(_motionPool, sps.MinPuWidth * sps.MinPuHeight, sps.CtbCount);

@@ -86,6 +86,7 @@ internal sealed partial class VvcDecoder : Decoder
     public VvcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
         _pkt = new(_cbs);
+        _sei.Common.PreferPacket = Hdr.SideDataPreference.Parse(options);
         _delay = options.TryGetValue("flags", out var f0) && f0.Contains("low_delay") ? 1 : Math.Min(Environment.ProcessorCount, 16);
         _s = new() { AllocFrame = AllocFrame, GdrRecoveryPointPoc = INV_POC };
         _s.OutputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
@@ -273,6 +274,7 @@ internal sealed partial class VvcDecoder : Decoder
             if (frame.InUse != 0) continue;
             var v = frame.Frame.Frame;
             v.AllocVideo(sps.PixFmt, pps.Width, pps.Height, pool: Pictures);
+            _sei.Common.AttachLcevc(v);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();
@@ -364,7 +366,11 @@ internal sealed partial class VvcDecoder : Decoder
         Par.Width = pps.Width - ((pps.R.PpsConfWinLeftOffset + pps.R.PpsConfWinRightOffset) << sps.Hshift[1]);
         Par.Height = pps.Height - ((pps.R.PpsConfWinTopOffset + pps.R.PpsConfWinBottomOffset) << sps.Vshift[1]);
         Par.VideoDelay = r.SpsDpbParams.DpbMaxNumReorderPics[r.SpsMaxSublayersMinus1] != 0 ? 1 : 0;
-        if (r.SpsVuiParametersPresentFlag == 0) return;
+        if (r.SpsVuiParametersPresentFlag == 0)
+        {
+            if (Par.ColorRange == ColorRange.Unspecified) Par.ColorRange = ColorRange.Mpeg; // in C the parser sets it, in the same context
+            return;
+        }
         var vui = r.Vui;
         Rational sar = new(0, 1);
         if (vui.VuiAspectRatioInfoPresentFlag != 0)

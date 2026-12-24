@@ -1,4 +1,5 @@
 // Port of the segment reading part of libavformat/hls.c (LGPL-2.1-or-later).
+using System.Buffers;
 using System.Security.Cryptography;
 using FFmpeg.Codec;
 using FFmpeg.Format.Core;
@@ -54,6 +55,9 @@ internal sealed partial class HlsDemuxer
         private Stream? _input;
         private string _keyUrl = "";
         private byte[] _key = [];
+        /// <summary>The key of the segment that was opened last.</summary>
+        public byte[] Key => _key;
+        public HlsAudioSetup? AudioSetup;
 
         public long TotalDuration
         {
@@ -93,9 +97,8 @@ internal sealed partial class HlsDemuxer
                 if (key.Length != 16) throw FFmpegException.InvalidData("Unable to read key file");
                 (_key, _keyUrl) = (key, seg.Key);
             }
-            if (seg.KeyType == KeyType.SampleAes) throw FFmpegException.NotSupported("SAMPLE-AES encryption");
             var s = new FileStream(seg.Url.StartsWith("file:") ? seg.Url[5..] : seg.Url, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan);
-            if (seg.KeyType == KeyType.None)
+            if (seg.KeyType != KeyType.Aes128)
             {
                 s.Position = seg.Offset;
                 return s;
@@ -177,6 +180,17 @@ internal sealed partial class HlsDemuxer
                 if (Finished || IsSubtitle) return false;
                 while (Now - LoadTime < interval) Thread.Sleep(100);
             }
+        }
+
+        /// <summary>Encrypted external audio: reads the tags at the start for the audio setup information, then starts again.</summary>
+        public void ReadAudioSetup()
+        {
+            const int MaxTagData = 138;
+            var b = ArrayPool<byte>.Shared.Rent(32768);
+            for (int n, have = 0; have < MaxTagData && (n = Read(b.AsSpan(0, 32768))) > 0;) have += n;
+            ArrayPool<byte>.Shared.Return(b);
+            CloseInput();
+            _curInit = null;
         }
 
         // ----- read_data_continuous -----
@@ -283,6 +297,7 @@ internal sealed partial class HlsDemuxer
             var extra = Id3.ReadV2(io, meta);
             foreach (var (name, data) in extra.Private)
             {
+                if (data.Length >= 8 && name.StartsWith("com.apple.streaming.audioDescription", StringComparison.OrdinalIgnoreCase)) AudioSetup = new(data);
                 if (data.Length != 8 || !name.Equals("com.apple.streaming.transportStreamTimestamp", StringComparison.OrdinalIgnoreCase)) continue;
                 long ts = System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(data);
                 if ((ts & ~((1L << 33) - 1)) == 0) (IdTimestamp, IdOffset) = (ts, 0);

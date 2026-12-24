@@ -242,6 +242,31 @@ public class ContainerTests
     [InlineData("-map 0:a -c copy -encryption_scheme cenc-aes-cbc -encryption_iv 00112233445566778899aabbccddeeff -f mp4")]
     public void MovEncryption(string args) => AssertSame(H264, args + " -encryption_key 76a6c65c5ea762046bd749a2e632ccbb -encryption_kid a7e61c373e219033c21091fa607bf3b8 -fflags +bitexact");
 
+    /// <summary>"sample|mapped streams|muxer options": CENC with counter mode and with the 1:9 pattern, and the decrypted packets again.</summary>
+    [Fact]
+    public void Encryption() => FilterTests.Run(string.Join('\n', from l in new[]
+        {
+            "h264-conformance/SVA_Base_B.264|v|", "h264-conformance/CVSE2_Sony_B.jsv|v|", "h264-conformance/CI1_FT_B.264|v|", "h264-conformance/CVMP_MOT_FRM_L31_B.26l|v|",
+            "hevc-conformance/WPP_F_ericsson_MAIN_2.bit|v|", "hevc-conformance/SLPPLP_A_VIDYO_2.bit|v|-tag:v hvc1", "hevc-conformance/DSLICE_A_HHI_5.bit|v|",
+            "av1-test-vectors/av1-1-b8-03-sizeup.ivf|v|", "av1-test-vectors/av1-1-b8-22-svc-L2T2.ivf|v|", "vp9-test-vectors/vp90-2-10-show-existing-frame2.webm|v|", "vp9-test-vectors/vp91-2-04-yuv444.webm|v|",
+        }
+        from s in new[] { "cenc-aes-ctr", "cenc-aes-cbc", "cenc-aes-cbc -movflags frag_keyframe+empty_moov", "cenc-aes-ctr -movflags frag_keyframe+empty_moov" } select $"{l}|{s}"), static l =>
+    {
+        string[] f = l.Split('|');
+        const string Keys = "-encryption_key 76a6c65c5ea762046bd749a2e632ccbb -encryption_kid a7e61c373e219033c21091fa607bf3b8 -encryption_iv 00112233445566778899aabbccddeeff";
+        string args = $"-map 0:{f[1]} -c copy {f[2]} -encryption_scheme {f[3]} {Keys} -fflags +bitexact -f mp4";
+        byte[] expected = Ref(Fate(f[0]), args);
+        Assert.True(expected.Length > 0, "no output");
+        Assert.True(expected.AsSpan().SequenceEqual(Net(Fate(f[0]), args)), "files differ");
+        string file = Path.Combine(Path.GetTempPath(), $"enc-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            File.WriteAllBytes(file, expected);
+            AssertSame(file, "-map 0 -c copy -f framecrc", "-decryption_key 76a6c65c5ea762046bd749a2e632ccbb");
+        }
+        finally { File.Delete(file); }
+    });
+
     [Fact]
     public void Lcevc()
     {

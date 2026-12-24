@@ -2,6 +2,24 @@ namespace FFmpeg.Tests;
 
 public class MovTests
 {
+    /// <summary>Seeks to recovery points: intra refresh in H.264, gradual decoder refresh in VVC.</summary>
+    [Theory]
+    [InlineData("h264/intra_refresh.h264", "")]
+    [InlineData("h264/intra_refresh.h264", " -movflags frag_keyframe+empty_moov")]
+    [InlineData("vvc-conformance/GDR_B_2.bit", "")]
+    public void RecoverySeek(string sample, string options)
+    {
+        string f = Path.Combine(Path.GetTempPath(), $"recovery-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            File.WriteAllBytes(f, Reference.Ref(Reference.Fate(sample), "-map 0:v -c copy" + options + " -f mp4"));
+            foreach (string at in new[] { "0.3", "0.7", "1.1", "2.5", "4.5", "6" })
+                Reference.AssertSame(f, "-c copy -frames:v 4 -f framecrc", "-seek_flags preroll -ss " + at);
+            ProbeCompare.Same("-seek_flags", "preroll", "-read_intervals", "0.7%+#4", "-show_packets", f);
+        }
+        finally { File.Delete(f); }
+    }
+
     private const string Copy = "-map 0 -c copy -f framecrc";
     private const string V = "-f lavfi -i testsrc2=s=176x144:r=25:d=2", A = "-f lavfi -i sine=440:r=44100:d=2";
 

@@ -170,9 +170,8 @@ internal sealed partial class MovMuxer
             ("pgap", "gapless_playback", 1), ("cpil", "compilation", 1)]) WriteInteger(pb, name, key, size);
 
         long covr = 0;
-        for (int i = 0; i < Streams.Count; i++)
+        foreach (var t in _streamTracks)
         {
-            var t = _tracks[i];
             if (t.Cover is not { Size: > 0 } cover) continue;
             if (covr == 0) covr = Begin(pb, "covr");
             WriteData(pb, cover.Data, t.Tag);

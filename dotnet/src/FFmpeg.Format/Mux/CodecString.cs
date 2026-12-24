@@ -38,7 +38,7 @@ public static class CodecString
                 CodecId.Flac => "flac",
                 CodecId.H264 => H264(par),
                 CodecId.Hevc => Hevc(par),
-                CodecId.Lcevc when par.ExtraData is { Length: >= 13 } d && d[0] == 1 => $"lvc1.vprf{d[1]}.vlev{d[2]}",
+                CodecId.Lcevc when Codec.Parsers.LcevcConfig.Parse(par.ExtraData) is var c => $"lvc1.vprf{c.Profile}.vlev{c.Level}",
                 CodecId.Av1 => Av1(par),
                 CodecId.Mpeg4 => "mp4v.20",
                 CodecId.Mp2 => "mp4a.40.33",

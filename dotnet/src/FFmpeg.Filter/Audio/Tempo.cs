@@ -69,7 +69,7 @@ public sealed class ATempoFilter : Filter
     private int _channels, _stride, _window, _ring, _size, _head, _tail;
     private byte[] _buffer = [];
     private float[] _hann = [], _corrIn = [], _corr = [];
-    private Rdft _forward = null!, _inverse = null!;
+    private ExactRdft<float> _forward = null!, _inverse = null!;
     private readonly Fragment[] _frag = [new(), new()];
     private long _posIn, _posOut, _nfrag, _startPts = FFConst.NoPts, _samplesOut;
     private State _state;
