@@ -410,6 +410,10 @@ public sealed class DebandFilter : VideoFilter
     private readonly struct True : IFlag { public static bool On => true; }
     private readonly struct False : IFlag { public static bool On => false; }
 
+    /// <summary>-1 if |d| >= thr, else 0.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Far(int d, int thr) => (thr - 1 - d | thr - 1 + d) >> 31;
+
     /// <summary>The part of a row whose reference samples are all inside the plane.</summary>
     private static void Inner<T, TBlur>(ReadOnlySpan<byte> s, Span<byte> d, ReadOnlySpan<int> down, ReadOnlySpan<int> up, int row, int x, int thr) where T : struct, IPix where TBlur : struct, IFlag
     {
@@ -417,8 +421,9 @@ public sealed class DebandFilter : VideoFilter
         for (; (uint)x < (uint)down.Length; x++)
         {
             int i = row + x, a = down[x], b = up[x], v = T.Get(s, i), r0 = T.Get(s, i + a), r1 = T.Get(s, i - b), r2 = T.Get(s, i - a), r3 = T.Get(s, i + b), avg = r0 + r1 + r2 + r3 >> 2;
-            bool near = TBlur.On ? Math.Abs(v - avg) < thr : Math.Abs(v - r0) < thr & Math.Abs(v - r1) < thr & Math.Abs(v - r2) < thr & Math.Abs(v - r3) < thr;
-            T.Put(d, x, near ? avg : v);
+            // no branches: noise makes them unpredictable. The mask is 0 if all differences are below the threshold, else -1
+            int far = TBlur.On ? Far(v - avg, thr) : Far(v - r0, thr) | Far(v - r1, thr) | Far(v - r2, thr) | Far(v - r3, thr);
+            T.Put(d, x, avg ^ ((avg ^ v) & far));
         }
     }
 

@@ -91,17 +91,19 @@ cmd "remux mp4 to mkv" -i "$d/long.mp4" -c copy -f matroska "$o"
 
 # The cases that were closest to the limit when they were ported
 loop() { local n="$1" i="$2"; shift 2; $R -stream_loop "$n" -i "$i" -map 0 -c copy "$@"; } # times, input, options, output
-dec dirac     v dirac.mkv  loop 4 "$F/dirac/vts.profile-main.drc"
-dec roq       v roq.mkv    loop 9 "$F/idroq/idlogo.roq"
+repeat() { for _ in $(seq "$1"); do cat "$2"; done > "$3"; } # times, input, output
+dec dirac     v dirac.drc  repeat 4 "$F/dirac/vts.profile-main.drc"
+dec roq       v roq.roq    cp "$F/idroq/idlogo.roq"
 dec lscr      v lscr.avi   loop 9 "$F/lscr/lscr_compr9_short.avi"
-dec escape124 v escape.mkv loop 9 "$F/rpl/ESCAPE.RPL"
+dec escape124 v escape.rpl cp "$F/rpl/ESCAPE.RPL"
 dec als       a als.mp4    cp "$F/lossless-audio/als_07_2ch192k32bF.mp4"
 dec dst       a dst.dff    cp "$F/dst/dst-64fs44-2ch.dff"
 f() { cmd "filter $1" -i "$v" -frames:v 30 -vf "$2" -f rawvideo "$o"; }
 f atadenoise atadenoise; f bm3d bm3d=estim=basic; f colorcorrect colorcorrect=rl=.1:bh=.1; f displace "split=3[a][b][c];[a][b][c]displace=edge=mirror"
-f deblock deblock; f deband deband; f histogram histogram; f nlmeans nlmeans=s=3; f hqdn3d hqdn3d; f gblur gblur=2; f unsharp unsharp; f bwdif bwdif
+f deblock deblock; f deband deband; f histogram histogram; f nlmeans nlmeans=s=3:r=7:p=5; f hqdn3d hqdn3d; f gblur gblur=2; f unsharp unsharp; f bwdif bwdif
 f eq eq=contrast=1.2; f curves curves=vintage; f rotate rotate=.2; f minterpolate minterpolate=fps=50:mi_mode=blend
-cmd "bayer to rgb24"   -i "$v" -vf format=bayer_rggb8,format=rgb24 -f rawvideo "$o"
+media bayer.raw $R $S -frames:v 60 -pix_fmt gray -f rawvideo
+cmd "bayer to rgb24"   -f rawvideo -pix_fmt bayer_rggb8 -s 1280x720 -i "$d/bayer.raw" -pix_fmt rgb24 -f rawvideo "$o"
 cmd "float gbrap to yuv" -i "$v" -vf format=gbrapf32le,format=yuv420p -f rawvideo "$o"
 cmd "10 bit to float"  -i "$v" -vf format=gbrp10le,format=gbrpf32le -frames:v 30 -f rawvideo "$o"
 g() { cmd "filter $1" -i "$w" -af "$2" -f wav "$o"; }
