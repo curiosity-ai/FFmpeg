@@ -21,16 +21,38 @@ public class GeneratedStreamTests
         });
     }
 
+    [Theory] [InlineData("screenpressor", 1)] [InlineData("game", 6)] [InlineData("desktop", 6)] [InlineData("agmvideo", 6)] [InlineData("raw", 6)] [InlineData("image", 1)] [InlineData("audio", 6)]
+    public void DamagedStreams(string group, int iterations)
+    {
+        string dir = Directory.CreateTempSubdirectory("ffmpeg-streams-").FullName;
+        try
+        {
+            foreach (string[] l in Generate(dir, group))
+            {
+                string[] options = l[1].Split(' ');
+                int c = Array.FindIndex(options, static o => o.StartsWith("-c:"));
+                Fuzz.Run(Path.Combine(dir, l[0]), iterations, options.Contains("image2") ? "image2" : null, 10, c < 0 ? null : options[c + 1]);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>The name, the input options and the least number of frames of each file.</summary>
+    private static string[][] Generate(string dir, string group)
+    {
+        byte[] list = Exec("python3", "-I", Path.Combine(DotnetDir, "tools/gen/synthetic.py"), dir, group, dir);
+        string[] lines = Encoding.UTF8.GetString(list).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.NotEmpty(lines);
+        return [.. lines.Select(static l => l.Split('\t'))];
+    }
+
     private static void Run(string group, Action<string>? prepare = null)
     {
         string dir = Directory.CreateTempSubdirectory("ffmpeg-streams-").FullName;
         try
         {
             prepare?.Invoke(dir);
-            byte[] list = Exec("python3", "-I", Path.Combine(DotnetDir, "tools/gen/synthetic.py"), dir, group, dir);
-            string[] lines = Encoding.UTF8.GetString(list).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            Assert.NotEmpty(lines);
-            foreach (string[] l in lines.Select(static l => l.Split('\t')))
+            foreach (string[] l in Generate(dir, group))
             {
                 string f = Path.Combine(dir, l[0]), c = Encoding.UTF8.GetString(Ref(f, "-f framecrc", l[1]));
                 int frames = c.Split('\n').Count(static x => x.Length > 0 && x[0] != '#');

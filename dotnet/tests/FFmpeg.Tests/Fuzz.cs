@@ -7,7 +7,7 @@ namespace FFmpeg.Tests;
 /// <summary>Decodes damaged copies of a file in process; any exception other than FFmpegException fails the test.</summary>
 internal static class Fuzz
 {
-    public static void Run(string file, int iterations, string? format = null, int maxFrames = 200)
+    public static void Run(string file, int iterations, string? format = null, int maxFrames = 200, string? decoder = null)
     {
         byte[] data = File.ReadAllBytes(file);
         var rnd = new Random(1234);
@@ -24,7 +24,7 @@ internal static class Fuzz
                         d[rnd.Next(range)] = (byte)rnd.Next(256);
                     }
                 File.WriteAllBytes(tmp, d);
-                try { Decode(tmp, format, maxFrames); }
+                try { Decode(tmp, format, maxFrames, decoder); }
                 catch (FFmpegException) { }
                 catch (Exception e) { throw new InvalidOperationException($"{file}, iteration {i}", e); }
             }
@@ -32,7 +32,7 @@ internal static class Fuzz
         finally { File.Delete(tmp); }
     }
 
-    private static void Decode(string file, string? format, int maxFrames)
+    private static void Decode(string file, string? format, int maxFrames, string? decoder)
     {
         using var demux = FormatRegistry.Open(file, format);
         var decoders = new Dictionary<int, Decoder>();
@@ -42,6 +42,7 @@ internal static class Fuzz
         for (int packets = 0; packets < 2000 && frames < maxFrames && demux.ReadFrame(pkt); packets++)
         {
             var st = demux.Streams[pkt.StreamIndex];
+            if (decoder != null) st.Par.CodecId = CodecRegistry.FindDecoder(decoder)!.Id;
             if (!decoders.TryGetValue(pkt.StreamIndex, out var dec)) decoders[pkt.StreamIndex] = dec = CodecRegistry.CreateDecoder(st.Par);
             try { dec.Send(pkt); } catch (FFmpegException) { }
             while (dec.TryReceive(frame)) { frames++; frame.Unref(); }
