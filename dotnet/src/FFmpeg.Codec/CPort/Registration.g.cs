@@ -376,7 +376,7 @@ internal static partial class Registration
         CEncoder.Add(HdrEnc.ff_hdr_encoder);
         CDecoder.Add(SimbiosisImx.ff_simbiosis_imx_decoder);
         CEncoder.Add(J2kEnc.ff_jpeg2000_encoder);
-        CDecoder.Add(Jpeg2000.ff_jpeg2000_decoder);
+        CDecoder.Add(Jpeg2000Dec.ff_jpeg2000_decoder);
         CEncoder.Add(JpegLsEnc.ff_jpegls_encoder);
         CEncoder.Add(MagicYuvEnc.ff_magicyuv_encoder);
         CEncoder.Add(MsrleEnc.ff_msrle_encoder);
