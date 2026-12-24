@@ -98,7 +98,7 @@ internal sealed class PackedOutput
         }
         int w = _w, cw = _cw;
         const int Round = 1 << 18;
-        var row = dst.Data(0)[(y * dst.Stride(0))..];
+        var row = dst.Row(0, y);
         ReadOnlySpan<short> half = [2048, 2048];
         ReadOnlySpan<short> single = [4096];
         if (mode == 1 && (_kind is Kind.Yuv422 or Kind.Ayuv8 or Kind.Vyu444))
@@ -795,7 +795,7 @@ internal sealed class PackedOutput
     {
         WriteGbrp16(Row(dst, 0, y), Row(dst, 1, y), Row(dst, 2, y), _alpha ? Row(dst, 3, y) : default);
 
-        static Span<byte> Row(Frame f, int p, int y) => f.Data(p)[(y * f.Stride(p))..];
+        static Span<byte> Row(Frame f, int p, int y) => f.Row(p, y);
     }
 
     /// <summary>Works on short pieces of the row, which keeps the vertical sums in the first level cache.</summary>
@@ -813,7 +813,7 @@ internal sealed class PackedOutput
         }
 
         static VLines At(in VLines l, int x) => new(l.S15, l.S19[x..], l.Offs, l.Coefs);
-        static Span<byte> Row(Frame f, int p, int y, int x) => f.Data(p)[(y * f.Stride(p) + 4 * x)..];
+        static Span<byte> Row(Frame f, int p, int y, int x) => f.Row(p, y)[(4 * x)..];
     }
 
     private void WriteGbrpFloat(Span<byte> pg, Span<byte> pb, Span<byte> pr, Span<byte> pa, int w)
@@ -909,9 +909,9 @@ internal sealed class PackedOutput
     {
         var c = _c!;
         int w = _w, i = 0, depth = _f.Depth, sh = 30 - depth, msb = _f.Desc.Comp[0].Shift;
-        var pg = dst.Data(0)[(y * dst.Stride(0))..];
-        var pb = dst.Data(1)[(y * dst.Stride(1))..];
-        var pr = dst.Data(2)[(y * dst.Stride(2))..];
+        var pg = dst.Row(0, y);
+        var pb = dst.Row(1, y);
+        var pr = dst.Row(2, y);
         const int Max30 = (1 << 30) - 1;
         if (Avx2.IsSupported)
         {
@@ -960,7 +960,7 @@ internal sealed class PackedOutput
         }
         if (_alpha)
         {
-            var pa = dst.Data(3)[(y * dst.Stride(3))..];
+            var pa = dst.Row(3, y);
             i = 0;
             if (Avx2.IsSupported)
             {

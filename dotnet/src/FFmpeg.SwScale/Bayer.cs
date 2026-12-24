@@ -43,7 +43,7 @@ internal sealed class Bayer
 
     private void Load(Frame f, int y, ushort[] d)
     {
-        var s = f.Data(0)[(y * f.Stride(0))..];
+        var s = f.Row(0, y);
         var t = d.AsSpan(Pad);
         if (!_wide) Pixels.Widen(s, t, _w);
         else

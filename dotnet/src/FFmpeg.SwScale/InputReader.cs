@@ -67,7 +67,7 @@ internal sealed class InputReader
         }
     }
 
-    private static ReadOnlySpan<byte> Row(Frame f, int plane, int y) => f.Data(plane)[(y * f.Stride(plane))..];
+    private static ReadOnlySpan<byte> Row(Frame f, int plane, int y) => f.Row(plane, y);
 
     // ----- 8-bit lines -----
 

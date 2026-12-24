@@ -141,7 +141,7 @@ internal sealed class Unscaled
     // ----- helpers -----
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Span<byte> Row(Frame f, int p, int y) => f.Data(p)[(y * f.Stride(p))..];
+    private static Span<byte> Row(Frame f, int p, int y) => f.Row(p, y);
 
     private static ushort Rd(ReadOnlySpan<byte> s, int off, bool be) =>
         be ? BinaryPrimitives.ReadUInt16BigEndian(s[off..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[off..]);
@@ -439,7 +439,7 @@ internal sealed class Unscaled
         if (o.TakesBytes)
         {
             for (int y = 0; y < _h; y++)
-                o.WriteBytes(dst.Data(0)[(y * dst.Stride(0))..], y, src.Row(0, y, _w), src.Row(1, y >> vs, cw), src.Row(2, y >> vs, cw));
+                o.WriteBytes(dst.Row(0, y), y, src.Row(0, y, _w), src.Row(1, y >> vs, cw), src.Row(2, y >> vs, cw));
             return;
         }
         ReadOnlySpan<int> zero = [0];

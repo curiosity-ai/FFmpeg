@@ -102,6 +102,8 @@ public sealed class ScrollFilter : VideoFilter
 
 public sealed class ShearFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     private DrawContext _draw = null!;
     private DrawContext.Color? _color;
 
@@ -169,6 +171,8 @@ public sealed class ShearFilter : VideoFilter
 
 public sealed class PixelizeFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     protected override void OnFrame(int pad, Frame f)
     {
         MakeWritable(f);
@@ -242,6 +246,8 @@ public sealed class PixelizeFilter : VideoFilter
 
 public sealed class LensCorrectionFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     private readonly int[][] _correction = [[], [], [], []];
     private readonly int[] _fill = new int[4];
 
@@ -390,6 +396,8 @@ public sealed class EpxFilter : VideoFilter
 
 public sealed class PerspectiveFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     private static readonly string[] s_names = ["W", "H", "in", "on"], s_options = ["x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3"];
     private readonly Expr[] _exprs = new Expr[8];
     private readonly double[] _values = new double[4];

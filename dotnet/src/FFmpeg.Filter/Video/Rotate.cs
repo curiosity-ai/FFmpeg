@@ -16,6 +16,8 @@ public static partial class FilterRegistry
 
 public sealed class RotateFilter : Filter
 {
+    protected override bool NeedsTopDown => true;
+
     private const int IntPi = 3294199;
     private static readonly string[] s_vars = ["in_w", "iw", "in_h", "ih", "out_w", "ow", "out_h", "oh", "hsub", "vsub", "n", "t"];
     private readonly double[] _v = new double[12];

@@ -140,6 +140,8 @@ public sealed class ThumbnailFilter : VideoFilter
 
 public sealed class MpDecimateFilter : VideoFilter
 {
+    protected override bool NeedsTopDown => true;
+
     private int _mode, _maxDrop, _drop, _maxKeep, _keep, _minDup, _dup, _high, _low;
     private float _fraction;
     private Frame? _ref;
