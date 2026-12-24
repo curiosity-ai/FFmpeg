@@ -1,6 +1,7 @@
 // Port of libavcodec/vc1_block.c (LGPL-2.1-or-later).
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
@@ -340,22 +341,70 @@ internal static partial class Vc1Dec
     /// Decode one AC coefficient @param v The VC1 context @param last Last coefficient @param skip How much zero coefficients to skip
     /// @param value Decoded AC coefficient value @param codingset set of VLC to decode data @see 8.1.3.4
     /// </summary>
-    internal static int Vc1DecodeAcCoeff(VC1Context v, Ptr<int> last, Ptr<int> skip, Ptr<int> value, int codingset)
+    /// <summary>
+    /// What the symbols of ac_coeff_table stand for: run | level &lt;&lt; 8 | last &lt;&lt; 16, or -1 for the escape code.
+    /// </summary>
+    private static readonly int[][] s_acSymbols = [.. Enumerable.Range(0, 8).Select(static c =>
+    {
+        var r = new int[Vc1AcSizes[c]];
+        for (int i = 0; i < r.Length - 1; i++)
+            r[i] = Vc1IndexDecodeTable[c * 370 + i * 2] | Vc1IndexDecodeTable[c * 370 + i * 2 + 1] << 8 | (i >= Vc1LastDecodeTable[c] ? 1 << 16 : 0);
+        r[^1] = -1;
+        return r;
+    })];
+
+    /// <summary>The last step of block decoding: every coefficient but the first times scale, and away from zero by quant.</summary>
+    private static void ScaleAc(Span<short> block, int scale, int quant)
+    {
+        short dc = block[0];
+        var s = Vector256.Create((short)scale);
+        var q = Vector256.Create((short)quant);
+        for (var b = block; b.Length >= 16; b = b[16..])
+        {
+            var x = Vector256.Create<short>(b);
+            var p = x * s;
+            var sign = p >> 15;
+            (p + Vector256.AndNot((q ^ sign) - sign, Vector256.Equals(x, Vector256<short>.Zero))).CopyTo(b);
+        }
+        block[0] = dc;
+    }
+
+    internal static int Vc1DecodeAcCoeff(VC1Context v, ref int last, ref int skip, ref int value, int codingset)
     {
         BitCtx gb = v.Gb;
         int index = 0, run = 0, level = 0, lst = 0, sign = 0;
 
-        index = GetVlc2(gb, Vc1AcCoeffTable[codingset], AC_VLC_BITS, 3);
-        if (index < 0)
-            return index;
-        if (index != Vc1AcSizes[codingset] - 1)
+        var vlc = Vc1AcCoeffTable[codingset];
+        ReadOnlySpan<int> table = vlc.Table;
+        int at = gb.Index, used = 0, bits = vlc.Bits;
+        uint cache = gb.Cache(at);
+        int e = table[(int)(cache >> (32 - bits))], len = (sbyte)e;
+        while (len < 0)
         {
-            run = Vc1IndexDecodeTable[codingset * 370 + index * 2];
-            level = Vc1IndexDecodeTable[codingset * 370 + index * 2 + 1];
-            lst = index >= Vc1LastDecodeTable[codingset] || GetBitsLeft(gb) < 0 ? 1 : 0;
-            sign = (int)GetBits1(gb);
+            used += bits;
+            bits = -len;
+            e = table[(e >> 8) + (int)(cache << used >> (32 - bits))];
+            len = (sbyte)e;
         }
-        else
+        used += len;
+        index = e >> 8;
+        if (index < 0)
+        {
+            gb.Advance(at + used);
+            return index;
+        }
+        int symbol = s_acSymbols[codingset][index];
+        if (symbol >= 0)
+        {
+            // code and sign have less than 25 bits
+            sign = (int)(cache << used) >> 31;
+            gb.Advance(at + used + 1);
+            last = symbol >> 16 | (at + used > gb.SizeInBits ? 1 : 0);
+            skip = symbol & 255;
+            value = (symbol >> 8 & 255 ^ sign) - sign;
+            return 0;
+        }
+        gb.Advance(at + used);
         {
             int escape = Decode210(gb);
             if (escape != 2)
@@ -403,9 +452,9 @@ internal static partial class Vc1Dec
             }
         }
 
-        last[0] = lst;
-        skip[0] = run;
-        value[0] = (level ^ -sign) + sign;
+        last = lst;
+        skip = run;
+        value = (level ^ -sign) + sign;
 
         return 0;
     }
@@ -474,7 +523,7 @@ internal static partial class Vc1Dec
 
             for (int i = 1; last == 0; ++i)
             {
-                int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), codingset);
+                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
                 if (ret < 0)
                     return ret;
                 i += skip;
@@ -505,15 +554,7 @@ internal static partial class Vc1Dec
             }
 
             // scale AC coeffs
-            for (k = 1; k < 64; k++)
-            {
-                if (block[k] != 0)
-                {
-                    block[k] *= (short)scale;
-                    if (v.Pquantizer == 0)
-                        block[k] += (short)(block[k] < 0 ? -v.Pq : v.Pq);
-                }
-            }
+            ScaleAc(block.Span(64), scale, v.Pquantizer == 0 ? v.Pq : 0);
         }
         else
         {
@@ -649,7 +690,7 @@ internal static partial class Vc1Dec
 
             for (int i = 1; last == 0; ++i)
             {
-                int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), codingset);
+                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
                 if (ret < 0)
                     return ret;
                 i += skip;
@@ -694,15 +735,7 @@ internal static partial class Vc1Dec
             }
 
             // scale AC coeffs
-            for (k = 1; k < 64; k++)
-            {
-                if (block[k] != 0)
-                {
-                    block[k] *= (short)scale;
-                    if (v.Pquantizer == 0)
-                        block[k] += (short)(block[k] < 0 ? -quant : quant);
-                }
-            }
+            ScaleAc(block.Span(64), scale, v.Pquantizer == 0 ? quant : 0);
         }
         else
         {
@@ -833,7 +866,7 @@ internal static partial class Vc1Dec
 
             for (int i = 1; last == 0; ++i)
             {
-                int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), codingset);
+                int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, codingset);
                 if (ret < 0)
                     return ret;
                 i += skip;
@@ -899,15 +932,7 @@ internal static partial class Vc1Dec
             }
 
             // scale AC coeffs
-            for (k = 1; k < 64; k++)
-            {
-                if (block[k] != 0)
-                {
-                    block[k] *= (short)scale;
-                    if (v.Pquantizer == 0)
-                        block[k] += (short)(block[k] < 0 ? -quant : quant);
-                }
-            }
+            ScaleAc(block.Span(64), scale, v.Pquantizer == 0 ? quant : 0);
         }
         else
         {
@@ -1027,7 +1052,7 @@ internal static partial class Vc1Dec
                 last = 0;
                 while (last == 0)
                 {
-                    int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), v.Codingset2);
+                    int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
                     if (ret < 0)
                         return ret;
                     i += skip;
@@ -1061,7 +1086,7 @@ internal static partial class Vc1Dec
                     off = (j & 1) * 4 + (j & 2) * 16;
                     while (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), v.Codingset2);
+                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
                         if (ret < 0)
                             return ret;
                         i += skip;
@@ -1093,7 +1118,7 @@ internal static partial class Vc1Dec
                     off = j * 32;
                     while (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), v.Codingset2);
+                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
                         if (ret < 0)
                             return ret;
                         i += skip;
@@ -1125,7 +1150,7 @@ internal static partial class Vc1Dec
                     off = j * 4;
                     while (last == 0)
                     {
-                        int ret = Vc1DecodeAcCoeff(v, new Ptr<int>(ref last), new Ptr<int>(ref skip), new Ptr<int>(ref value), v.Codingset2);
+                        int ret = Vc1DecodeAcCoeff(v, ref last, ref skip, ref value, v.Codingset2);
                         if (ret < 0)
                             return ret;
                         i += skip;

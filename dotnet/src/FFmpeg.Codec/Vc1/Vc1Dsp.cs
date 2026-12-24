@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.Mpeg4;
@@ -108,6 +109,102 @@ internal sealed class Vc1Dsp
         o += 3;
         for (int i = 0; i < 8; i++) BinaryPrimitives.WriteInt16LittleEndian(new Span<byte>(a, o + i * stride, 2), v[i]);
     }
+
+    // The same for two blocks at once, one per 128-bit lane.
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool Filter(Vector256<short> p4, Vector256<short> p3, Vector256<short> p2, ref Vector256<short> p1, ref Vector256<short> q1,
+        Vector256<short> q2, Vector256<short> q3, Vector256<short> q4, int pq)
+    {
+        static Vector256<short> A(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d) => (a - d << 1) - (b - c) * 5 + Vector256.Create((short)4) >> 3;
+        var a0 = A(p2, p1, q1, q2);
+        var a0Sign = a0 >> 15;
+        a0 = Vector256.Abs(a0);
+        var clip = p1 - q1;
+        var clipSign = clip >> 15;
+        clip = Vector256.Abs(clip) >>> 1;
+        var mask = Vector256.LessThan(a0, Vector256.Create((short)pq)) & Vector256.GreaterThan(clip, Vector256<short>.Zero);
+        if (mask == Vector256<short>.Zero) return false;
+        var a3 = Vector256.Min(Vector256.Abs(A(p4, p3, p2, p1)), Vector256.Abs(A(q1, q2, q3, q4)));
+        mask &= Vector256.LessThan(a3, a0);
+        mask &= Third(mask) & (a0Sign ^ clipSign);
+        if (mask == Vector256<short>.Zero) return false;
+        var d = Vector256.Min((a0 - a3) * 5 >> 3, clip);
+        d = (d ^ clipSign) - clipSign & mask;
+        p1 -= d;
+        q1 += d;
+        return true;
+    }
+
+    /// <summary>The third element of every group of four in all of its elements.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Third(Vector256<short> m) => Avx2.IsSupported ? Avx2.ShuffleHigh(Avx2.ShuffleLow(m, 0xAA), 0xAA)
+        : Vector256.Shuffle(m, Vector256.Create((short)2, 2, 2, 2, 6, 6, 6, 6, 10, 10, 10, 10, 14, 14, 14, 14));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Row2(byte[] a, int oa, byte[] b, int ob) => Simd.Widen16(Bytes16(a, oa, b, ob));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Bytes16(byte[] a, int oa, byte[] b, int ob) =>
+        Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(a, oa, 8)), BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(b, ob, 8))).AsByte();
+
+    /// <summary>vc1_v_loop_filter8 for two blocks.</summary>
+    public static void Vc1VLoopFilter8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq)
+    {
+        byte[] a = s0.A!, b = s1.A!;
+        int o = s0.O, k = s1.O;
+        Vector256<short> p1 = Row2(a, o - stride, b, k - stride), q1 = Row2(a, o, b, k);
+        if (!Filter(Row2(a, o - 4 * stride, b, k - 4 * stride), Row2(a, o - 3 * stride, b, k - 3 * stride), Row2(a, o - 2 * stride, b, k - 2 * stride), ref p1, ref q1,
+            Row2(a, o + stride, b, k + stride), Row2(a, o + 2 * stride, b, k + 2 * stride), Row2(a, o + 3 * stride, b, k + 3 * stride), pq)) return;
+        Vector128<byte> p = Simd.PackUs(p1), q = Simd.PackUs(q1);
+        Simd.Store8(a, o - stride, p);
+        Simd.Store8(a, o, q);
+        Simd.Store8(b, k - stride, Vector128.Create(p.GetUpper(), p.GetUpper()));
+        Simd.Store8(b, k, Vector128.Create(q.GetUpper(), q.GetUpper()));
+    }
+
+    /// <summary>vc1_h_loop_filter8 for two blocks.</summary>
+    public static void Vc1HLoopFilter8x2(HPtr<byte> s0, HPtr<byte> s1, int stride, int pq)
+    {
+        byte[] a = s0.A!, b = s1.A!;
+        int o = s0.O - 4, k = s1.O - 4;
+        // rows i and i + 4 of a block have to end up in the same lane: transpose bytes first, then widen
+        var t0 = ZipRows(a, o, b, k, stride);
+        var t1 = ZipRows(a, o + 2 * stride, b, k + 2 * stride, stride);
+        var t2 = ZipRows(a, o + 4 * stride, b, k + 4 * stride, stride);
+        var t3 = ZipRows(a, o + 6 * stride, b, k + 6 * stride, stride);
+        Vector256<int> u0 = ZipLow(t0, t1).AsInt32(), u1 = ZipHigh(t0, t1).AsInt32(), u2 = ZipLow(t2, t3).AsInt32(), u3 = ZipHigh(t2, t3).AsInt32();
+        Vector256<byte> w0 = ZipLow(u0, u2), w1 = ZipHigh(u0, u2), w2 = ZipLow(u1, u3), w3 = ZipHigh(u1, u3);
+        Vector256<short> p1 = High(w1), q1 = Low(w2);
+        if (!Filter(Low(w0), High(w0), Low(w1), ref p1, ref q1, High(w2), Low(w3), High(w3), pq)) return;
+        var v = p1 | q1 << 8;
+        Vector128<short> lo = v.GetLower(), hi = v.GetUpper();
+        o += 3;
+        k += 3;
+        for (int i = 0; i < 8; i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(new Span<byte>(a, o + i * stride, 2), lo[i]);
+            BinaryPrimitives.WriteInt16LittleEndian(new Span<byte>(b, k + i * stride, 2), hi[i]);
+        }
+    }
+
+    /// <summary>Two rows of each block, their bytes interleaved.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> ZipRows(byte[] a, int o, byte[] b, int k, int stride) =>
+        (Row2(a, o, b, k) | Row2(a, o + stride, b, k + stride) << 8);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Low(Vector256<byte> v) => Avx2.IsSupported ? Avx2.UnpackLow(v, Vector256<byte>.Zero).AsInt16()
+        : Vector256.Create(Vector128.WidenLower(v.GetLower()), Vector128.WidenLower(v.GetUpper())).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> High(Vector256<byte> v) => Avx2.IsSupported ? Avx2.UnpackHigh(v, Vector256<byte>.Zero).AsInt16()
+        : Vector256.Create(Vector128.WidenUpper(v.GetLower()), Vector128.WidenUpper(v.GetUpper())).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> ZipLow(Vector256<int> a, Vector256<int> b) => (Avx2.IsSupported ? Avx2.UnpackLow(a, b)
+        : Vector256.Create(Simd.ZipLow(a.GetLower(), b.GetLower()), Simd.ZipLow(a.GetUpper(), b.GetUpper()))).AsByte();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> ZipHigh(Vector256<int> a, Vector256<int> b) => (Avx2.IsSupported ? Avx2.UnpackHigh(a, b)
+        : Vector256.Create(Simd.ZipHigh(a.GetLower(), b.GetLower()), Simd.ZipHigh(a.GetUpper(), b.GetUpper()))).AsByte();
 
     private static void Line(HPtr<byte> src, int step, int stride, int pq)
     {
@@ -498,13 +595,13 @@ internal sealed class Vc1Dsp
 
     // within 128-bit lanes
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> ZipLow(Vector256<short> a, Vector256<short> b) => System.Runtime.Intrinsics.X86.Avx2.IsSupported ? System.Runtime.Intrinsics.X86.Avx2.UnpackLow(a, b)
+    private static Vector256<short> ZipLow(Vector256<short> a, Vector256<short> b) => Avx2.IsSupported ? Avx2.UnpackLow(a, b)
         : Vector256.Create(Simd.ZipLow(a.GetLower(), b.GetLower()), Simd.ZipLow(a.GetUpper(), b.GetUpper()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> ZipHigh(Vector256<short> a, Vector256<short> b) => System.Runtime.Intrinsics.X86.Avx2.IsSupported ? System.Runtime.Intrinsics.X86.Avx2.UnpackHigh(a, b)
+    private static Vector256<short> ZipHigh(Vector256<short> a, Vector256<short> b) => Avx2.IsSupported ? Avx2.UnpackHigh(a, b)
         : Vector256.Create(Simd.ZipHigh(a.GetLower(), b.GetLower()), Simd.ZipHigh(a.GetUpper(), b.GetUpper()));
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> MulAdd(Vector256<short> a, Vector256<short> b) => System.Runtime.Intrinsics.X86.Avx2.IsSupported ? System.Runtime.Intrinsics.X86.Avx2.MultiplyAddAdjacent(a, b)
+    private static Vector256<int> MulAdd(Vector256<short> a, Vector256<short> b) => Avx2.IsSupported ? Avx2.MultiplyAddAdjacent(a, b)
         : Vector256.Create(Simd.MulAddPairs(a.GetLower(), b.GetLower()), Simd.MulAddPairs(a.GetUpper(), b.GetUpper()));
 
     /// <summary>size: 0 for a width of 8, 1 for 4.</summary>
