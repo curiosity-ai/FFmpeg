@@ -12,7 +12,7 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    `Vector*.LoadUnsafe/StoreUnsafe`, `GC.AllocateUninitializedArray`, `[SkipLocalsInit]` and P/Invoke are compile errors
    (CS9362 etc.). Never override these settings, never suppress the errors, never reference a package to get around them.
    `MemoryMarshal.Cast` stays banned for now (user decision, open to revisiting). If it is the measured reason a codec misses
-   the 2x target, record the numbers in `todo.md` and ask the user; do not add an exception yourself.
+   the speed target, record the numbers in `todo.md` and ask the user; do not add an exception yourself.
 2. **Validate against the real FFmpeg.** Every codec/format/filter needs tests that compare with the reference binary built
    from *this* tree (`dotnet/tools/build-reference.sh`). Integer codecs, demuxers, muxers, scalers: byte-identical.
    Float codecs (AAC, MP3, AC-3, Vorbis, Opus): same sample count and SNR ≥ 90 dB, max error ≤ 2^-14 full scale vs. the
@@ -22,7 +22,7 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    In general (user decision) SIMD code may differ slightly "within acceptable margins case by case": only where C's own SIMD and
    scalar code differ too, with the measured margins (port vs. C, C vs. itself) written in `todo.md`. Never hard-code expected hashes that came from the port itself. Never weaken a comparison to
    make it pass: record the mismatch in `todo.md`.
-3. **Speed: at most 2× the reference CPU time** (C + hand-written asm, single thread), measured with `dotnet/tools/bench.sh`.
+3. **Speed: at most 1.15× the reference CPU time** (user decision 2026-12-24, was 2×) (C + hand-written asm, single thread), measured with `dotnet/tools/bench.sh`.
    Report measured numbers only.
    Always warm up first so JIT compilation is not measured: `bench.sh` (decoders) and `bench-cmd.sh` (encode, scale, filter,
    remux) do this and print `jit_ms`, which must be ~0. Never compare the wall/CPU time of a fresh `ffmpeg-net` process
@@ -63,7 +63,7 @@ dotnet test --project tests/FFmpeg.Tests -c Release -- --filter-class "*FlacTest
 tools/compare.sh FILE [-c copy] -f framecrc      # same command through C and C#, diffed
 tools/bench.sh FILE v|a                          # CPU time ratio, port / C
 tools/bench-cmd.sh -i IN [options] OUT          # same, for a whole command line (warmed up)
-tools/perf-report.sh [regex]                     # all speed targets as a table, exit 1 if any ratio > 2.0
+tools/perf-report.sh [regex]                     # all speed targets as a table, exit 1 if any ratio > 1.15
 tools/coverage.sh -m [decoders|filters|...]      # components of the C build the port lacks
 tools/fate-get.sh h264-conformance/aud_mw_e.264  # fetch a FATE sample  (-l DIR/ lists)
 ```

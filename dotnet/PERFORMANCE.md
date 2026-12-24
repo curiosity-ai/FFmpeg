@@ -1,6 +1,6 @@
 # Measured speed
 
-CPU time of the port divided by that of the C build with its assembly, one thread each, after warm-up (no JIT time). Target: at most 2.0.
+CPU time of the port divided by that of the C build with its assembly, one thread each, after warm-up (no JIT time). Target: at most 1.15.
 Measured 2026-12-24 on a quiet machine: Intel Xeon, 4 CPUs at 2.7 GHz, .NET 11.0.1. The second ratio is the port limited to AVX2 against the
 same C build. Reproduce with `tools/perf-report.sh`; ratios of tests that take only a few dozen milliseconds are rough.
 

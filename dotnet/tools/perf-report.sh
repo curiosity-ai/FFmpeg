@@ -1,6 +1,6 @@
 #!/bin/bash
 # Measures CPU time of the port against the reference for a fixed set of decoders, encoders, scalers, filters and remuxes.
-# Everything is warmed up (bench.sh, bench-cmd.sh). Prints a Markdown table and exits 1 if a ratio is above 2.0.
+# Everything is warmed up (bench.sh, bench-cmd.sh). Prints a Markdown table and exits 1 if a ratio is above 1.15.
 # DOTNET_EnableAVX512=0 perf-report.sh measures the port without AVX-512 (the reference keeps it).
 # usage: perf-report.sh [name regex] [> report.md]        media is generated once in artifacts/perf
 here="$(cd "$(dirname "$0")" && pwd)"; . "$here/env.sh"
@@ -13,7 +13,7 @@ row() { # name, output of a bench script
   if [ -n "$first" ]; then grep -E '^(machine|synthetic|baseline|WARNING)' <<<"$2" | sed 's/$/  /'; echo; echo "| Test | C ms | C# ms | ratio | leftover JIT ms |"; echo "|---|---|---|---|---|"; first=; export BENCH_NO_SYS=1; fi
   if [ -z "$l" ]; then echo "| $1 | failed: $(tail -1 <<<"$2" | tr '|' ' ' | cut -c1-90) | | | |"; bad=1; return; fi
   r="$(grep -oE 'ratio=[0-9.]+' <<<"$l" | cut -d= -f2)"
-  awk -v r="$r" 'BEGIN{exit !(r>2.0)}' && { r="**$r**"; bad=1; }
+  awk -v r="$r" 'BEGIN{exit !(r>1.15)}' && { r="**$r**"; bad=1; }
   echo "| $1 | $(grep -oE 'ref_ms=[0-9.]+' <<<"$l" | head -1 | cut -d= -f2) | $(grep -oE 'net_ms=[0-9.]+' <<<"$l" | cut -d= -f2) | $r | $(grep -oE 'jit_ms=[0-9.]+' <<<"$l" | cut -d= -f2) |"
 }
 media() { local f="$d/$1"; shift; [ -s "$f" ] || "$@" "$f" 2>/dev/null || rm -f "$f"; } # file, command without output

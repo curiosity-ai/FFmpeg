@@ -6,7 +6,7 @@ Legend: [x] done and validated against the reference Â· [~] partial (see note) Â
 `dotnet/tools/coverage.sh -m` lists the components of the C build that the port lacks. 2026-12-24: decoders 515 of 516,
 encoders 177 of 177, demuxers 369 of 374, muxers 185 of 193, filters 470 of 477, bitstream filters 58 of 58; the rest is out of scope.
 Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
-measured with a ratio of at most 2.0.
+measured with a ratio of at most 1.15 (2.0 until 2026-12-24).
 
 ## Sample sweep
 `dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run: 1663 identical, 2 with known gaps only, 1 different:
