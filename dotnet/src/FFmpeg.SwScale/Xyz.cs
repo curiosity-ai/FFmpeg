@@ -1,5 +1,6 @@
 // Port of the XYZ conversion of libswscale/swscale.c, utils.c and csputils.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.SwScale;
@@ -64,6 +65,8 @@ internal sealed class Xyz
         int m0 = m[0], m1 = m[1], m2 = m[2], m3 = m[3], m4 = m[4], m5 = m[5], m6 = m[6], m7 = m[7], m8 = m[8];
         s = s[..(6 * w)];
         d = d[..s.Length];
+        // a vector clips without the unpredictable branches of Math.Clamp
+        var (c0, c1, c2) = (Vector128.Create(m0, m3, m6, 0), Vector128.Create(m1, m4, m7, 0), Vector128.Create(m2, m5, m8, 0));
         for (int i = 0; i + 6 <= s.Length; i += 6)
         {
             var p = s.Slice(i, 6);
@@ -71,9 +74,9 @@ internal sealed class Xyz
             uint a = q & 0xffff, b = q >> 16, c = BinaryPrimitives.ReadUInt16LittleEndian(p[4..]);
             if (be) (a, b, c) = (BinaryPrimitives.ReverseEndianness((ushort)a), BinaryPrimitives.ReverseEndianness((ushort)b), BinaryPrimitives.ReverseEndianness((ushort)c));
             int x = gin[(int)(a >> 4 & 0xfff)], y = gin[(int)(b >> 4 & 0xfff)], z = gin[(int)(c >> 4 & 0xfff)];
-            uint r0 = (uint)gout[(ushort)Math.Clamp((m0 * x + m1 * y + m2 * z) >> 12, 0, 65535)] << 4;
-            uint r1 = (uint)gout[(ushort)Math.Clamp((m3 * x + m4 * y + m5 * z) >> 12, 0, 65535)] << 4;
-            uint r2 = (uint)gout[(ushort)Math.Clamp((m6 * x + m7 * y + m8 * z) >> 12, 0, 65535)] << 4;
+            var v = Vector128.Clamp(c0 * x + c1 * y + c2 * z >> 12, Vector128<int>.Zero, Vector128.Create(65535));
+            ulong rg = v.AsUInt64().ToScalar();
+            uint r0 = (uint)gout[(ushort)rg] << 4, r1 = (uint)gout[(ushort)(rg >> 32)] << 4, r2 = (uint)gout[(ushort)v[2]] << 4;
             if (be) (r0, r1, r2) = (BinaryPrimitives.ReverseEndianness((ushort)r0), BinaryPrimitives.ReverseEndianness((ushort)r1), BinaryPrimitives.ReverseEndianness((ushort)r2));
             var o = d.Slice(i, 6);
             BinaryPrimitives.WriteUInt32LittleEndian(o, r0 | r1 << 16);
