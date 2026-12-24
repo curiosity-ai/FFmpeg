@@ -156,6 +156,11 @@ internal sealed class PackedOutput
                 Vertical.Sum(cu, _u, cw, -(128 << 23), 14);
                 Vertical.Sum(cv, _v, cw, -(128 << 23), 14);
                 if (_alpha) Vertical.Sum(alp, _a, w, -0x40000000, 1, 0x20002000);
+                if (_kind == Kind.Rgb64Full && mode == 1 && uvalpha != 0)
+                {
+                    // yuv2rgba64_full_1_c shifts unsigned sums here: negative chroma gets too large by 1 << 18
+                    for (int i = 0; i < w; i++) (_u[i], _v[i]) = (_u[i] & 0x3FFFF, _v[i] & 0x3FFFF);
+                }
                 if (_kind == Kind.Gbrp16) WriteGbrp16(dst, y);
                 else if (_f.IsFloat)
                 {
