@@ -44,5 +44,5 @@ internal static partial class KnownOptions
         "area extract frames_per_packet joint_stereo lpc_passes mode optimize_mono opus_delay " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids").Split(' ')];
 
-    public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name);
+    public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name) || FFmpeg.Codec.CPort.CDecoder.HasOption(name);
 }

@@ -67,7 +67,7 @@ public partial class OpusEnc
         public float lambda;
         public PS32 inflection_points;
         public int inflection_points_count;
-        public void CopyFrom(OpusPsyContext o) { avctx = o.avctx; dsp = o.dsp; bufqueue = o.bufqueue; options = o.options; ex.CopyFrom(o.ex); bfilter_lo.CopyFrom(o.bfilter_lo); bfilter_hi.CopyFrom(o.bfilter_hi); steps.CopyRefs(o.steps); max_steps = o.max_steps; window.CopyFrom(o.window); mdct.CopyRefs(o.mdct); mdct_fn.CopyFrom(o.mdct_fn); bsize_analysis = o.bsize_analysis; scratch.CopyFrom(o.scratch); avg_is_band = o.avg_is_band; dual_stereo_used = o.dual_stereo_used; total_packets_out = o.total_packets_out; p.CopyFrom(o.p); buffered_steps = o.buffered_steps; steps_to_process = o.steps_to_process; eof = o.eof; lambda = o.lambda; inflection_points = o.inflection_points; inflection_points_count = o.inflection_points_count; }
+        public void CopyFrom(OpusPsyContext o) { avctx = o.avctx; dsp = o.dsp; bufqueue = o.bufqueue; options = o.options; ex.CopyFrom(o.ex); bfilter_lo.CopyFrom(o.bfilter_lo); bfilter_hi.CopyFrom(o.bfilter_hi); steps.CopyFromRefs(o.steps); max_steps = o.max_steps; window.CopyFrom(o.window); mdct.CopyFromRefs(o.mdct); mdct_fn.CopyFrom(o.mdct_fn); bsize_analysis = o.bsize_analysis; scratch.CopyFrom(o.scratch); avg_is_band = o.avg_is_band; dual_stereo_used = o.dual_stereo_used; total_packets_out = o.total_packets_out; p.CopyFrom(o.p); buffered_steps = o.buffered_steps; steps_to_process = o.steps_to_process; eof = o.eof; lambda = o.lambda; inflection_points = o.inflection_points; inflection_points_count = o.inflection_points_count; }
         public void Clear() { avctx = null; dsp = null; bufqueue = null; options = null; ex.Clear(42); bfilter_lo.Clear(42); bfilter_hi.Clear(42); steps.ClearRefs(146); max_steps = 0; window.Clear(4); mdct.ClearRefs(4); mdct_fn.Clear(4); bsize_analysis = 0; scratch.Clear(2048); avg_is_band = 0; dual_stereo_used = 0; total_packets_out = 0; p.Clear(); buffered_steps = 0; steps_to_process = 0; eof = 0; lambda = 0; inflection_points = default; inflection_points_count = 0; }
     }
 
@@ -237,7 +237,7 @@ public partial class OpusEnc
         public SPtr<AVFrame> queue = SPtr<AVFrame>.NewRefs(145);
         public ushort head;
         public ushort available;
-        public void CopyFrom(FFBufQueue o) { queue.CopyRefs(o.queue); head = o.head; available = o.available; }
+        public void CopyFrom(FFBufQueue o) { queue.CopyFromRefs(o.queue); head = o.head; available = o.available; }
         public void Clear() { queue.ClearRefs(145); head = 0; available = 0; }
     }
 

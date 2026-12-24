@@ -63,7 +63,7 @@ public partial class Bsf_vp9_raw_reorder : BsfBase
         public long sequence;
         public SPtr<VP9RawReorderFrame> slot = SPtr<VP9RawReorderFrame>.NewRefs(8);
         public VP9RawReorderFrame next_frame;
-        public void CopyFrom(VP9RawReorderContext o) { sequence = o.sequence; slot.CopyRefs(o.slot); next_frame = o.next_frame; }
+        public void CopyFrom(VP9RawReorderContext o) { sequence = o.sequence; slot.CopyFromRefs(o.slot); next_frame = o.next_frame; }
         public void Clear() { sequence = 0; slot.ClearRefs(8); next_frame = null; }
     }
 

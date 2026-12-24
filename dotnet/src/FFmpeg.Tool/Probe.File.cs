@@ -2,7 +2,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using FFmpeg.Codec;
-using FFmpeg.Codec.Hdr;
+using FFmpeg.Codec.HdrMetadata;
 using FFmpeg.Format;
 using FFmpeg.Format.Iamf;
 using FFmpeg.Util;

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 
-namespace FFmpeg.Codec.Hdr;
+namespace FFmpeg.Codec.HdrMetadata;
 
 /// <summary>Dolby Vision RPU units: parses them and writes AVDOVIMetadata with the layout of the C structures.</summary>
 internal sealed class DoviRpu

@@ -8,8 +8,6 @@ internal static partial class Registration
 {
     static partial void RegisterSpeech()
     {
-        CodecRegistry.Add(new DecoderInfo("anull", CodecId.Anull, static (p, o) => new NullAudioDecoder(p, o)));
-        CodecRegistry.Add(new EncoderInfo("anull", CodecId.Anull, static (p, tb, o) => new NullAudioEncoder(p, tb, o), null, NullAudioEncoder.Formats));
         CodecRegistry.Add(new DecoderInfo("gsm", CodecId.Gsm, static (p, o) => new GsmDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("gsm_ms", CodecId.Gsm_ms, static (p, o) => new GsmDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("g728", CodecId.G728, static (p, o) => new G728Decoder(p, o)));

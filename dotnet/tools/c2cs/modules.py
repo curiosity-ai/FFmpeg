@@ -8,7 +8,7 @@ MODULES = {
     'Dsp': dict(src=['libavcodec/' + f + '.c' for f in (
         'blockdsp bswapdsp hpeldsp idctdsp faanidct xvididct simple_idct jrevdct aandcttab mathtables jpegtables jpegquanttables mjpegdec_common lzf '
         'lossless_videodsp binkdsp texturedsp texturedspenc hashtable snappy cga_data huffman elbg msrledec mss12 mss34dsp roqvideo eaidct xface '
-        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['distance_limited', 'nearest_codebook', 'ff_huff_build_tree', 'ff_draw_pc_font', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
+        'wma_freqs adpcm_data adx').split()] + ['libavutil/lzo.c', 'libavutil/xga_font_data.c'], base=None, skip=['rgtc1_block_internal', 'rgtc2_block_internal', 'distance_limited', 'nearest_codebook', 'ff_huff_build_tree', 'ff_draw_pc_font', 'ff_simple_idct_put_int16_8bit', 'ff_simple_idct_add_int16_8bit', 'ff_simple_idct_int16_8bit', 'put_signed_pixels_clamped_c', 'dxt1_block_internal', 'dxt3_block_internal', 'dxt5_block_internal', 'ff_apply_vector_2x2'], patch={'uint8_t swapbuf[];': 'uint8_t swapbuf[64];', 
         'int *up;\n    uint16_t *map;': 'int *up = av_malloc_array(stats_size, 2 * sizeof(*up));\n    uint16_t *map = av_malloc_array(stats_size, sizeof(*map));',
         'uint8_t *len;\n    HeapElem *h = av_malloc_array(stats_size,\n                                  sizeof(*h) + 2 * sizeof(up) + 2 * sizeof(len) + sizeof(map));':
             'uint8_t *len = av_malloc_array(stats_size, 2);\n    HeapElem *h = av_malloc_array(stats_size, sizeof(*h));',
@@ -68,7 +68,8 @@ MODULES = {
     'EightBps': dict(src=['libavcodec/8bps.c']),
     'Qdraw': dict(src=['libavcodec/qdrw.c']),
     'Indeo2': dict(src=['libavcodec/indeo2.c']),
-    'Indeo3': dict(src=['libavcodec/indeo3.c']),
+    'Indeo3': dict(src=['libavcodec/indeo3.c'], patch={ # one cell per level of the recursion instead of one per call
+        'static int parse_bintree(': 'Cell *cell_at(int depth);\nstatic int parse_bintree(', '    Cell    curr_cell;': '    Cell *cell = cell_at(depth);\n#define curr_cell (*cell)', 'static int decode_plane(': '#undef curr_cell\nstatic int decode_plane('}),
     'Indeo45': dict(src=['libavcodec/ivi.c', 'libavcodec/ivi_dsp.c', 'libavcodec/indeo4.c', 'libavcodec/indeo5.c'], skip=['ff_ivi_inverse_slant_8x8']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
     'TrueMotion2': dict(src=['libavcodec/truemotion2.c'], skip=['GET_TOK', 'tm2_apply_deltas'], patch={
@@ -298,10 +299,12 @@ MODULES = {
     'Cpia': dict(src=['libavcodec/cpia.c']),
     'Fmvc': dict(src=['libavcodec/fmvc.c']),
     'Kgv1': dict(src=['libavcodec/kgv1dec.c']),
-    'Lscr': dict(src=['libavcodec/lscrdec.c', 'libavcodec/png.c', 'libavcodec/pngdsp.c']),
+    'Lscr': dict(src=['libavcodec/lscrdec.c', 'libavcodec/pngdsp.c'], base='ImgBase'),
     'Qpeg': dict(src=['libavcodec/qpeg.c']),
     'Rtv1': dict(src=['libavcodec/rtv1.c']),
-    'Vmix': dict(src=['libavcodec/vmixdec.c'], patch={'#define CACHED_BITSTREAM_READER !ARCH_X86_32': ''}),
+    'Vmix': dict(src=['libavcodec/vmixdec.c'], patch={'#define CACHED_BITSTREAM_READER !ARCH_X86_32': '',
+        # C looks the factor up with the permuted index, and its SIMD IDCT transposes the block: do the same to get the picture of a normal build
+        '(unsigned)ac_v * factors[i]': '(unsigned)ac_v * factors[(i & 7) << 3 | i >> 3]'}),
     'Pdv': dict(src=['libavcodec/pdvdec.c']),
     'PdvEnc': dict(src=['libavcodec/pdvenc.c']),
     'Gem': dict(src=['libavcodec/gemdec.c'], patch={'av_reallocp_array(&avctx->priv_data, planes, row_width)': 'av_reallocp_array(&row, planes, row_width)', 'row = avctx->priv_data;': '', 'av_freep(&avctx->priv_data);': ''}),
@@ -330,7 +333,10 @@ for f in FORMATS:
     MODULES['Fmt_' + f.split(',')[0]] = dict(src=[f'libavformat/{x}.c' for x in f.split(',')], base='FmtBase', cls='Fmt_' + f.split(',')[0])
 MODULES['Fmt_bintext']['src'].insert(0, 'libavformat/sauce.c')
 TTY = '"ans,art,asc,diz,ice,nfo,txt,vt"'
-MODULES['Fmt_bintext']['patch'] = {'static const char tty_extensions[31] = ' + TTY + ';': '#define tty_extensions ' + TTY}
+MODULES['Fmt_bintext']['patch'] = {'static const char tty_extensions[31] = ' + TTY + ';': '#define tty_extensions ' + TTY,
+    # a compound literal hides the options
+    '#define CLASS(name) \\\n(const AVClass[1]){{ \\\n    .class_name     = name, \\\n    .item_name      = av_default_item_name, \\\n    .option         = options, \\\n    .version        = LIBAVUTIL_VERSION_INT, \\\n}}':
+        '#define CLASS(name) &bintext_class\nstatic const AVClass bintext_class = { .class_name = "bintext", .item_name = av_default_item_name, .option = options, .version = LIBAVUTIL_VERSION_INT };'}
 ID3 = 'ff_id3v2_read(s, ID3v2_DEFAULT_MAGIC, &id3v2_extra_meta, size);'
 MODULES['Fmt_iff']['patch'] = {ID3: '#if 0', 'if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3': '#endif\n if (size < avio_tell(pb) - orig_pos) {\n                av_log(s, AV_LOG_ERROR, "id3'}
 MODULES['Fmt_ircam']['patch'] = {'ff_codec_get_id(tags, tag)': 'le ? ff_codec_get_id(ff_codec_ircam_le_tags, tag) : ff_codec_get_id(ff_codec_ircam_be_tags, tag)', 'tags        = ff_codec_ircam_le_tags;': '', 'tags        = ff_codec_ircam_be_tags;': ''}
@@ -344,3 +350,5 @@ from modules_formats import MODULES as _FORMATS
 MODULES.update(_FORMATS)
 from modules_bsf import MODULES as _BSFS
 MODULES.update(_BSFS)
+from modules_images import MODULES as _IMAGES
+MODULES.update(_IMAGES)

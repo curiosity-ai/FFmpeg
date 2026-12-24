@@ -93,7 +93,7 @@ public partial class OpusEnc
         public SPtr<OpusRangeCoder> rc;
         public PF32 last_quantized_energy = PF32.New(42);
         public PF32 scratch = PF32.New(2048);
-        public void CopyFrom(OpusEncContext o) { av_class = o.av_class; options.CopyFrom(o.options); psyctx.CopyFrom(o.psyctx); avctx = o.avctx; afq.CopyFrom(o.afq); dsp = o.dsp; tx.CopyRefs(o.tx); tx_fn.CopyFrom(o.tx_fn); pvq = o.pvq; bufqueue.CopyFrom(o.bufqueue); enc_id.CopyFrom(o.enc_id); enc_id_bits = o.enc_id_bits; packet.CopyFrom(o.packet); channels = o.channels; frame = o.frame; rc = o.rc; last_quantized_energy.CopyFrom(o.last_quantized_energy); scratch.CopyFrom(o.scratch); }
+        public void CopyFrom(OpusEncContext o) { av_class = o.av_class; options.CopyFrom(o.options); psyctx.CopyFrom(o.psyctx); avctx = o.avctx; afq.CopyFrom(o.afq); dsp = o.dsp; tx.CopyFromRefs(o.tx); tx_fn.CopyFrom(o.tx_fn); pvq = o.pvq; bufqueue.CopyFrom(o.bufqueue); enc_id.CopyFrom(o.enc_id); enc_id_bits = o.enc_id_bits; packet.CopyFrom(o.packet); channels = o.channels; frame = o.frame; rc = o.rc; last_quantized_energy.CopyFrom(o.last_quantized_energy); scratch.CopyFrom(o.scratch); }
         public void Clear() { av_class = null; options.Clear(); psyctx.Clear(); avctx = null; afq.Clear(); dsp = null; tx.ClearRefs(4); tx_fn.Clear(4); pvq = null; bufqueue.Clear(); enc_id.Clear(64); enc_id_bits = 0; packet.Clear(); channels = 0; frame = default; rc = default; last_quantized_energy.Clear(42); scratch.Clear(2048); }
     }
 

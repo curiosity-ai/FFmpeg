@@ -266,7 +266,7 @@ public abstract partial class CLib
             if (s_desc.TryGetValue(fmt, out var r)) return r;
             if (PixelFormats.TryGet((PixelFormat)fmt) is not { } d) return null!;
             r = new() { name = d.Name, nb_components = d.NbComponents, log2_chroma_w = d.Log2ChromaW, log2_chroma_h = d.Log2ChromaH, flags = (ulong)d.Flags };
-            r.comp = SPtr<AVComponentDescriptor>.Of([.. d.Comp.Select(static c => new AVComponentDescriptor { plane = c.Plane, step = c.Step, offset = c.Offset, shift = c.Shift, depth = c.Depth })]);
+            r.comp = SPtr<AVComponentDescriptor>.Of([.. d.Comp.Select(static c => new AVComponentDescriptor { plane = c.Plane, step = c.Step, offset = c.Offset, shift = c.Shift, depth = c.Depth }), .. new AVComponentDescriptor[Math.Max(0, 4 - d.Comp.Length)].Select(static _ => new AVComponentDescriptor())]);
             return s_desc[fmt] = r;
         }
     }
@@ -331,15 +331,6 @@ public abstract partial class CLib
         (p.data, p.size, p.flags, p.stream_index, p.pts, p.dts, p.duration, p.pos, p.time_base, p.side_data, p.side_data_elems, p.Side, p.Owner) =
             (default, 0, 0, 0, FFConst.NoPts, FFConst.NoPts, 0, -1, new(0, 1), default, 0, null, null);
     }
-    public static uint av_xiphlacing(PU8 s, uint v)
-    {
-        uint n = 0;
-        for (; v >= 0xff; v -= 0xff) s[(int)n++] = 0xff;
-        s[(int)n++] = (byte)v;
-        return n;
-    }
-    /// <summary>The opaque of the frame: the port has none.</summary>
-    public static int ff_encode_reordered_opaque(AVCodecContext c, AVPacket p, AVFrame f) => 0;
     public static int av_new_packet(AVPacket p, int size)
     {
         if (size < 0 || size >= int.MaxValue - 64) return -22;

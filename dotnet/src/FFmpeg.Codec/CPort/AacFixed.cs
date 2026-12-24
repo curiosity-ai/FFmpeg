@@ -48,7 +48,7 @@ public partial class AacFixed
     }
 
     /// <summary>"libfaac %d.%d", of which only the number of matches is used.</summary>
-    private static int sscanf(PS8 text, string format, ref int major, ref int minor)
+    private static new int sscanf(PS8 text, string format, ref int major, ref int minor)
     {
         var s = text.A.AsSpan(text.O);
         s = s[..Math.Max(0, s.IndexOf((byte)0))];
