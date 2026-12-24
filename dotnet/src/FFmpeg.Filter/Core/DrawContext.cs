@@ -128,9 +128,10 @@ public sealed class DrawContext
         return p.Buffer!.Span.Slice(p.Offset + (y >> VSub[plane]) * p.Stride + (x >> HSub[plane]) * PixelStep[plane], bytes);
     }
 
-    /// <summary>ff_fill_rectangle.</summary>
+    /// <summary>ff_fill_rectangle. Rows below the picture, which C writes past its end for very small sizes, are left out.</summary>
     public void Fill(Frame dst, Color color, int x, int y, int w, int h)
     {
+        h = Math.Min(h, dst.Height - y);
         for (int p = 0; p < Planes; p++)
         {
             int wp = MathUtil.CeilRShift(w, HSub[p]), hp = MathUtil.CeilRShift(h, VSub[p]), step = PixelStep[p];
