@@ -6,5 +6,6 @@ public static partial class FilterRegistry
     static partial void RegisterIndependentRestoration()
     {
         Add("hqdn3d", static () => new RecursiveDenoiser());
+        Add("mpdecimate", static () => new DuplicateDropper());
     }
 }
