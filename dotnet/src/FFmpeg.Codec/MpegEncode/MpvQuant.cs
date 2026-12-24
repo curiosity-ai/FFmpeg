@@ -135,23 +135,13 @@ internal sealed partial class MpvContext
         var bias = mt.AsSpan(qscale * 128 + 64, 64);
         bool h263 = (M.Format == OutFormat.H263 || M.Format == OutFormat.H261) && !M.MpegQuant;
         if (!Avx2.IsSupported) return QuantizeX86Scalar(block, n, qmat, bias, h263, out overflow);
+        // through memory: vectors passed by reference to a method that is not inlined would never be kept in registers here
+        FdctSse2.Transform(block);
+        if (DctErrorSum != null) Denoise(block);
         var r01 = Vector256.Create((ReadOnlySpan<short>)block[..16]);
         var r23 = Vector256.Create((ReadOnlySpan<short>)block.Slice(16, 16));
         var r45 = Vector256.Create((ReadOnlySpan<short>)block.Slice(32, 16));
         var r67 = Vector256.Create((ReadOnlySpan<short>)block.Slice(48, 16));
-        FdctSse2.TransformAvx2(ref r01, ref r23, ref r45, ref r67);
-        if (DctErrorSum != null)
-        {
-            r01.CopyTo(block);
-            r23.CopyTo(block[16..]);
-            r45.CopyTo(block[32..]);
-            r67.CopyTo(block[48..]);
-            Denoise(block);
-            r01 = Vector256.Create((ReadOnlySpan<short>)block[..16]);
-            r23 = Vector256.Create((ReadOnlySpan<short>)block.Slice(16, 16));
-            r45 = Vector256.Create((ReadOnlySpan<short>)block.Slice(32, 16));
-            r67 = Vector256.Create((ReadOnlySpan<short>)block.Slice(48, 16));
-        }
         int level = 0;
         var last = Vector256<short>.Zero;
         if (intra)
