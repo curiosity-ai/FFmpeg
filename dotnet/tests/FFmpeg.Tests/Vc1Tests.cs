@@ -40,6 +40,19 @@ public class Vc1Tests
     public void Damaged(string name) => VideoFuzz.Run(Reference.Fate(name), 5);
 
     [Theory]
+    [InlineData("vc1/SA00040.vc1", 1, 2, 3, 4, 5, 6)]
+    [InlineData("vc1/SA00050.vc1", 1, 2, 3, 4, 5, 6)]
+    [InlineData("vc1/SA10091.vc1", 1, 2, 3, 4, 5, 6)]
+    [InlineData("vc1/SA20021.vc1", 1, 2, 3, 4, 6)] // not 5: C gives different pictures from run to run
+    [InlineData("vc1/SMM0005.rcv", 1, 3, 4, 5, 6, 8)]
+    [InlineData("vc1/SMM0015.rcv", 1, 2, 3, 4, 5, 6)]
+    public void Concealed(string name, params int[] seeds) => VideoFuzz.Concealed(Reference.Fate(name), seeds);
+
+    /// <summary>Encrypted, so to the decoder every picture is damaged.</summary>
+    [Fact]
+    public void Encrypted() => Reference.AssertSame(Reference.Fate("wmv8/wmv_drm.wmv"), "-map 0:v -f framecrc");
+
+    [Theory]
     [InlineData("mss1/screen_codec.wmv")]
     [InlineData("mss2/msscreencodec.wmv")]
     [InlineData("mss2/rle555s.wmv")]

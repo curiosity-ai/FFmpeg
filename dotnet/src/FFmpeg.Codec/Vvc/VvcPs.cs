@@ -814,6 +814,12 @@ internal static partial class Vvc
 
             lmcs.InvLut[sample] = invSample;
         }
+        lmcs.FwdCurve.Valid = lmcs.InvCurve.Valid = false;
+        if (bitDepth == 10)
+        {
+            lmcs.FwdCurve.Set(lmcs.FwdLut, inputPivot, inputPivot, lmcs.Pivot, scaleCoeff);
+            lmcs.InvCurve.Set(lmcs.InvLut, lmcs.Pivot, lmcs.Pivot, inputPivot, invScaleCoeff);
+        }
 
         return 0;
     }

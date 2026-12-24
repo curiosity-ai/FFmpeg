@@ -383,8 +383,7 @@ internal sealed partial class FlvMuxer : Muxer
         uint ts = (uint)pkt.Dts;
 
         if (id is CodecId.H264 or CodecId.Mpeg4 or CodecId.Hevc && par.ExtraData.Length > 0 && par.ExtraData[0] != 1) data = ToMp4(data);
-        else if (id == CodecId.Vvc && par.ExtraData.Length > 0 && (par.ExtraData[0] & 0xF8) != 0xF8)
-            throw FFmpegException.NotSupported($"{CodecDescriptors.GetName(id)} in Annex B format in FLV");
+        else if (id == CodecId.Vvc && par.ExtraData.Length > 0 && (par.ExtraData[0] & 0xF8) != 0xF8) data = ToMp4(data);
         if (_lastTs[pkt.StreamIndex] < ts) _lastTs[pkt.StreamIndex] = ts;
         if (data.Length + headerSize >= 1 << 24) throw FFmpegException.InvalidArgument($"Too large packet with size {data.Length + headerSize} >= {1 << 24}");
 
