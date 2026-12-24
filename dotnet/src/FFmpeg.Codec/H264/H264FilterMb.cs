@@ -6,8 +6,8 @@ using FFmpeg.Codec.Dsp;
 namespace FFmpeg.Codec.H264;
 
 /// <summary>
-/// Deblocking of a macroblock whose neighbours are of its own kind (frame or field). The filter strengths of all edges are found at
-/// once as bit masks with one bit per 4x4 block in raster order.
+/// Deblocking of a macroblock. The filter strengths of all edges are found at once as bit masks with one bit per 4x4 block in raster
+/// order; only the edges between a frame and a field macroblock (MBAFF) are special.
 /// </summary>
 internal sealed partial class H264Slice
 {
@@ -36,7 +36,12 @@ internal sealed partial class H264Slice
         int xy = MbXy, topType = _topType, leftType = _leftType0;
         // strength of the inner edges and of those to inter macroblocks: 2 where "two" is set, 1 where "one" is
         uint twoV, twoH, oneV, oneH;
-        bool dct8 = (mbType & Mb.Dct8x8) != 0;
+        bool dct8 = (mbType & Mb.Dct8x8) != 0, mixedTop = _frameMbaff && topType != 0 && ((mbType ^ topType) & Mb.Interlaced) != 0;
+        if (_frameMbaff && leftType != 0 && ((mbType ^ leftType) & Mb.Interlaced) != 0)
+        {
+            FilterMbaffLeft<P>(mbType, qp, CodedBlocks(xy, mbType));
+            leftType = 0;
+        }
         if ((mbType & Mb.Intra) != 0) twoV = twoH = oneV = oneH = 0xFFFF;
         else
         {
@@ -51,6 +56,7 @@ internal sealed partial class H264Slice
                 CodedEdges(mbType, out twoV, out twoH);
                 MotionEdges(mbType, out oneV, out oneH);
                 oneV &= ~twoV;
+                if (mixedTop) oneH |= Row;
                 oneH &= ~twoH;
             }
             // edges to unavailable macroblocks are left alone
@@ -81,7 +87,8 @@ internal sealed partial class H264Slice
                 FilterColumn<P>(e, RowStrength(ColumnToRow(two), ColumnToRow(one)), qp, ChromaQp0, ChromaQp1);
             }
         }
-        if (topType != 0)
+        if (mixedTop && (MbY & 1) == 0 && (topType & Mb.Interlaced) != 0) FilterTopFields<P>(mbType, qp, CodedBlocks(xy, mbType) & Row);
+        else if (topType != 0)
         {
             uint bs;
             if (((mbType | topType) & Mb.Intra) != 0) bs = frame && ((mbType | topType) & Mb.Interlaced) == 0 ? 0x04040404u : 0x03030303u;
@@ -107,20 +114,18 @@ internal sealed partial class H264Slice
 
     /// <summary>One bit for every block that has coefficients.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private uint CodedBlocks(int xy) => ~Vector128.Equals(Simd.Load16(_nnzTab, xy * 48), Vector128<byte>.Zero).ExtractMostSignificantBits() & 0xFFFF;
+    private uint CodedBlocks(int xy, int type)
+    {
+        // CAVLC stores the coefficients of 8x8 blocks per 4x4 block; the filter needs them per 8x8 block
+        if ((type & Mb.Dct8x8) != 0 && !_pps.Cabac) return CodedQuarters(_cbpTab[xy]);
+        return ~Vector128.Equals(Simd.Load16(_nnzTab, xy * 48), Vector128<byte>.Zero).ExtractMostSignificantBits() & 0xFFFF;
+    }
 
     /// <summary>Marks the edges with coefficients on either side.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CodedEdges(int mbType, out uint left, out uint above)
     {
-        uint cur = CodedBlocks(MbXy), l = CodedBlocks(_leftXy0), t = CodedBlocks(_topMbXy);
-        if (!_pps.Cabac && _transform8x8)
-        {
-            // CAVLC stores the coefficients of 8x8 blocks per 4x4 block; the filter needs them per 8x8 block
-            if ((mbType & Mb.Dct8x8) != 0) cur = CodedQuarters(_cbpTab[MbXy]);
-            if ((_leftType0 & Mb.Dct8x8) != 0) l = CodedQuarters(_cbpTab[_leftXy0]);
-            if ((_topType & Mb.Dct8x8) != 0) t = CodedQuarters(_cbpTab[_topMbXy]);
-        }
+        uint cur = CodedBlocks(MbXy, mbType), l = CodedBlocks(_leftXy0, _leftType0), t = CodedBlocks(_topMbXy, _topType);
         left = cur | (cur << 1 & 0xEEEE) | (l >> 3 & Column);
         above = cur | (cur << 4 & 0xFFF0) | t >> 12;
     }

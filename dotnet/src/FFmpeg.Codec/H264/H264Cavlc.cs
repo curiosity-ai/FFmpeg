@@ -360,12 +360,7 @@ internal sealed partial class H264Slice
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int AddMvdCavlc(int mv)
-    {
-        int x = (short)mv + Gb.Se();
-        int y = (mv >> 16) + Gb.Se();
-        return Pack(x, y);
-    }
+    private int AddMvdCavlc(int mv) => Gb.AddSe2(mv);
 
     private bool ApplyDquant(int dquant)
     {

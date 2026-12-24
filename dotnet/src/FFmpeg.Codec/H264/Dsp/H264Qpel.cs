@@ -530,7 +530,30 @@ internal static partial class H264Qpel
             }
             else ChromaPair8<S>(cb, cr, ds, sb, sr, ss, h, mx, my);
         }
+        else if (w == 4 && (mx | my) == 0)
+        {
+            Copy4<S>(cb, ds, sb, ss, h);
+            Copy4<S>(cr, ds, sr, ss, h);
+        }
         else ChromaPair4<S>(cb, cr, ds, sb, sr, ss, w, h, mx, my);
+    }
+
+    private static void Copy4<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h) where S : struct, IStore
+    {
+        while (true)
+        {
+            uint v = BinaryPrimitives.ReadUInt32LittleEndian(s);
+            if (S.Avg)
+            {
+                // the rounded up average of each byte
+                uint w = BinaryPrimitives.ReadUInt32LittleEndian(d);
+                v = (v | w) - (((v ^ w) & 0xFEFEFEFEU) >> 1);
+            }
+            BinaryPrimitives.WriteUInt32LittleEndian(d, v);
+            if (--h == 0) return;
+            d = d.Slice(ds);
+            s = s.Slice(ss);
+        }
     }
 
     /// <summary>A row of nine samples of each plane, as horizontally interpolated 16 bit values: Cb in the lower, Cr in the upper half.</summary>
