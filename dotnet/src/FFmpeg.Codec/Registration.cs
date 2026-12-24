@@ -36,6 +36,7 @@ internal static partial class Registration
         RegisterMpegEncoders();
         RegisterDesktopVideo();
         RegisterGameVideo();
+        RegisterGames();
         RegisterProVideo();
         RegisterMoreImages();
         RegisterGameAudio();
@@ -104,6 +105,7 @@ internal static partial class Registration
     static partial void RegisterMpegEncoders();
     static partial void RegisterDesktopVideo();
     static partial void RegisterGameVideo();
+    static partial void RegisterGames();
     static partial void RegisterProVideo();
     static partial void RegisterMoreImages();
     static partial void RegisterGameAudio();

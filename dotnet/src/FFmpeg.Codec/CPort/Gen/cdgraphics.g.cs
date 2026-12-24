@@ -39,7 +39,7 @@ internal partial class Cdg : Dsp
     public const int DOWN = 1;
     public const int EINVAL = 22;
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
-    public new const int LEFT = 2;
+    public const int LEFT = 2;
     public const int RIGHT = 1;
     public const int UP = 2;
     private GetByteContext cdg_decode_frame_gb = new GetByteContext();

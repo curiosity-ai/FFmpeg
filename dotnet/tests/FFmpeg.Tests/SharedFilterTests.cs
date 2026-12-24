@@ -245,7 +245,7 @@ public class SharedFilterTests
     [InlineData("testsrc=d=1:r=10,split[a][b];[a]graphmonitor=f=all,scale=320:240[c];[c][b]hstack", false)]
     public async Task MonitorBeforeFrameSync(string graph, bool all)
     {
-        string dll = typeof(FFmpeg.Tool.Transcoder).Assembly.Location;
+        string dll = typeof(FFmpeg.Tool.Program).Assembly.Location;
         string[] args = ["-v", "error", "-f", "lavfi", "-i", graph, "-map", "0", "-bitexact", "-f", "framecrc", "-"];
         string c = System.Text.Encoding.ASCII.GetString(Reference.FFmpeg(["-cpuflags", "0", .. args]));
         var psi = new System.Diagnostics.ProcessStartInfo("dotnet") { RedirectStandardOutput = true };

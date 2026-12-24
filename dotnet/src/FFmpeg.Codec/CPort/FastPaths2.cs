@@ -1,4 +1,4 @@
-// Port of inner loops of libavcodec/{vqcdec,fraps,loco}.c and golomb.h (LGPL-2.1-or-later).
+// Port of inner loops of libavcodec/{vqcdec,loco}.c and golomb.h (LGPL-2.1-or-later).
 // Hand-written replacements for translated loops that were more than twice as slow as C.
 using System.Buffers.Binary;
 using System.Numerics;
@@ -155,23 +155,6 @@ internal partial class Vqc
             Lift(r, r[(width / 8)..], _t1, width / 4);
             Lift(_t1, r[(width / 4)..], _t2, width / 2);
             LiftClip(_t2, r[(width / 2)..], new Span<byte>(dst.A, dst.O + y * stride, width), width);
-        }
-    }
-}
-
-internal partial class Fraps
-{
-    /// <summary>Two luma lines and one line of each chroma plane: 24 bytes for 8x2 pixels.</summary>
-    public static void row(PU8 y1, PU8 y2, PU8 cr, PU8 cb, PU32 src, int n)
-    {
-        if (n <= 0) return;
-        Span<byte> a = y1.Bytes(n * 8), b = y2.Bytes(n * 8), c = cr.Bytes(n * 4), d = cb.Bytes(n * 4);
-        for (var s = new ReadOnlySpan<byte>(src.A, src.O, n * 24); s.Length >= 24; s = s[24..], a = a[8..], b = b[8..], c = c[4..], d = d[4..])
-        {
-            BinaryPrimitives.WriteUInt64LittleEndian(a, BinaryPrimitives.ReadUInt64LittleEndian(s));
-            BinaryPrimitives.WriteUInt64LittleEndian(b, BinaryPrimitives.ReadUInt64LittleEndian(s[8..]));
-            BinaryPrimitives.WriteUInt32LittleEndian(c, BinaryPrimitives.ReadUInt32LittleEndian(s[16..]));
-            BinaryPrimitives.WriteUInt32LittleEndian(d, BinaryPrimitives.ReadUInt32LittleEndian(s[20..]));
         }
     }
 }

@@ -21,9 +21,7 @@ public static partial class FilterRegistry
         Add("pixelize", static () => new PixelizeFilter());
         Add("lenscorrection", static () => new LensCorrectionFilter());
         Add("epx", static () => new EpxFilter());
-        Add("perspective", static () => new PerspectiveFilter());
         Add("framepack", static () => new FramePackFilter());
-        Add("stereo3d", static () => new Stereo3DFilter());
         RegisterTransformMore();
     }
 

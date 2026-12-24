@@ -1,6 +1,7 @@
 // Port of the printing of IAMF parameters of fftools/ffprobe.c (LGPL-2.1-or-later).
 using FFmpeg.Format;
 using FFmpeg.Format.Iamf;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;

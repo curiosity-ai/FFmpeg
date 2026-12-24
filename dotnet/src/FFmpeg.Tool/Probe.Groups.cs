@@ -1,6 +1,7 @@
 // Port of the printing of stream groups of fftools/ffprobe.c (LGPL-2.1-or-later).
 using FFmpeg.Codec;
 using FFmpeg.Format;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;

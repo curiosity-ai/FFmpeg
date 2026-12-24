@@ -56,7 +56,7 @@ public class DcaTests
             string[] args = ["-i", f, "-map", "0:a:0", "-c:a", "pcm_f32le", "-f", "f32le", "-y", tmp];
             Reference.FFmpeg(["-threads", "1", .. args]);
             byte[] r = File.ReadAllBytes(tmp);
-            Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse(args)));
+            Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
             byte[] n = File.ReadAllBytes(tmp);
             Assert.NotEmpty(r);
             Assert.Equal(r.Length, n.Length);

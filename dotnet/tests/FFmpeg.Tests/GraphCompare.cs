@@ -38,7 +38,7 @@ internal static class GraphCompare
         string tmp = Path.GetTempFileName();
         try
         {
-            Assert.Equal(0, Tool.Transcoder.Run(Tool.ToolOptions.Parse([.. Arguments(input, graph, output), tmp])));
+            Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse([.. Arguments(input, graph, output), tmp])));
             return File.ReadAllBytes(tmp);
         }
         finally { File.Delete(tmp); }

@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
     <AssemblyName>ffmpeg-net</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../FFmpeg.Format/FFmpeg.Format.csproj" />
-    <ProjectReference Include="../FFmpeg.Filter/FFmpeg.Filter.csproj" />
+    <ProjectReference Include="../FFmpeg.Filter.Gpl/FFmpeg.Filter.Gpl.csproj" />
+    <ProjectReference Include="../FFmpeg.Transcode/FFmpeg.Transcode.csproj" />
   </ItemGroup>
 </Project>

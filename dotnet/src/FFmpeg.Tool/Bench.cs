@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime;
 using FFmpeg.Codec;
 using FFmpeg.Format;
+using FFmpeg.Transcode;
 using FFmpeg.Util;
 
 namespace FFmpeg.Tool;

@@ -223,10 +223,9 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         int size = _frameSize;
         if (size <= 0)
         {
-            bool parser = Streams[0].NeedParsing != ParseMode.None && ParserRegistry.Create(Streams[0].Par.CodecId) is not null;
             long whole = IO.Length - IO.Position;
             if (whole > int.MaxValue - 64) throw FFmpegException.InvalidData("file too large");
-            _frameSize = size = parser || !IO.CanSeek ? 4096 : (int)Math.Max(whole, 1);
+            size = Streams[0].State.Parser is not null || !IO.CanSeek ? 4096 : (int)Math.Max(whole, 1); // all of it at first and after seeking
         }
         long pos = IO.Position;
         if (!IO.ReadPacket(pkt, size))
@@ -253,8 +252,7 @@ internal sealed class Image2Demuxer(bool pipe, CodecId codec = CodecId.None) : D
         if (pipe || ts < 0 || !_loop && ts > _last - _first) return false;
         _number = ts % (_last - _first + 1) + _first;
         _pts = ts;
-        if (_consumed) { IO.Seek(0); _consumed = false; }
-        return true;
+        return true; // an open file (_consumed) is not rewound: as in C there is no second picture
     }
 
     /// <summary>The size of the file that a symbolic link points to; FileInfo.Length would be the length of the link.</summary>

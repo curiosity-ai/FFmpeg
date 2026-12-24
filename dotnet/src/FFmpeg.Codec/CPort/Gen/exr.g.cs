@@ -62,19 +62,10 @@ internal partial class Exr : ImgBase
     private PU64 huf_canonical_code_table_n = PU64.New(59);
     private GetBitContext huf_unpack_enc_table_gbit = new GetBitContext();
     private GetByteContext piz_uncompress_gb = new GetByteContext();
-    private PF32 idct_1d_alpha = PF32.New(4);
-    private PF32 idct_1d_beta = PF32.New(4);
-    private PF32 idct_1d_theta = PF32.New(4);
-    private PF32 idct_1d_gamma = PF32.New(4);
     private GetByteContext dwa_uncompress_gb = new GetByteContext();
     private GetByteContext dwa_uncompress_agb = new GetByteContext();
     private GetByteContext dwa_uncompress_agb2 = new GetByteContext();
     private GetByteContext dwa_uncompress_agb3 = new GetByteContext();
-    private av_intfloat32 dwa_uncompress_dc_val = new av_intfloat32();
-    private PF32 dwa_uncompress_b = PF32.New(1);
-    private PF32 dwa_uncompress_g = PF32.New(1);
-    private PF32 dwa_uncompress_r = PF32.New(1);
-    private av_intfloat32 av_float2int_v = new av_intfloat32();
     private SPtr<PU8> decode_block_channel_buffer = SPtr<PU8>.New(4);
     private SPtr<PU8> decode_block_rgb = SPtr<PU8>.New(3);
     private GetByteContext decode_header_ch_gb = new GetByteContext();
@@ -346,7 +337,7 @@ internal partial class Exr : ImgBase
         return ff_vlc_init_sparse(td.vlc, 12, j, td.he_len, 1, 1, td.he_code.U8(), 4, 4, td.he_sym.U8(), 2, 2, 0);
     }
 
-    public int huf_uncompress(EXRContext s, EXRThreadData td, GetByteContext gb, PU16 dst, int dst_size)
+    public int huf_uncompress_any(EXRContext s, EXRThreadData td, GetByteContext gb, PU16 dst, int dst_size)
     {
         int im = 0;
         int iM = 0;
@@ -566,99 +557,6 @@ internal partial class Exr : ImgBase
         }
     }
 
-    public int ac_uncompress(EXRContext s, GetByteContext gb, PF32 block)
-    {
-        int ret = 0;
-        int n = 1;
-        while (n < 64)
-        {
-            ushort val = (ushort)bytestream2_get_le16(gb);
-            if (val == 0xff00)
-            {
-                n = 64;
-            }
-            else if (val >> 8 == 0xff)
-            {
-                n += val & 0xff;
-            }
-            else
-            {
-                ret = n;
-                block[ff_zigzag_direct[n]] = av_int2float(half2float(val, s.h2f_tables));
-                n++;
-            }
-        }
-        return ret;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public uint half2float(ushort h, Half2FloatTables t)
-    {
-        uint f = 0;
-        f = t.mantissatable[t.offsettable[h >> 10] + (h & 0x3ff)] + t.exponenttable[h >> 10];
-        return f;
-    }
-
-    public void idct_1d(PF32 blk, int step)
-    {
-        float a = 0.5f * cosf((float)(3.1415926535897931 / 4f));
-        float b = 0.5f * cosf((float)(3.1415926535897931 / 16f));
-        float c = 0.5f * cosf((float)(3.1415926535897931 / 8f));
-        float d = 0.5f * cosf((float)(3f * 3.1415926535897931 / 16f));
-        float e = 0.5f * cosf((float)(5f * 3.1415926535897931 / 16f));
-        float f = 0.5f * cosf((float)(3f * 3.1415926535897931 / 8f));
-        float g = 0.5f * cosf((float)(7f * 3.1415926535897931 / 16f));
-        PF32 alpha = idct_1d_alpha;
-        PF32 beta = idct_1d_beta;
-        PF32 theta = idct_1d_theta;
-        PF32 gamma = idct_1d_gamma;
-        alpha.V = c * blk[2 * step];
-        alpha[1] = f * blk[2 * step];
-        alpha[2] = c * blk[6 * step];
-        alpha[3] = f * blk[6 * step];
-        beta.V = b * blk[1 * step] + d * blk[3 * step] + e * blk[5 * step] + g * blk[7 * step];
-        beta[1] = d * blk[1 * step] - g * blk[3 * step] - b * blk[5 * step] - e * blk[7 * step];
-        beta[2] = e * blk[1 * step] - b * blk[3 * step] + g * blk[5 * step] + d * blk[7 * step];
-        beta[3] = g * blk[1 * step] - e * blk[3 * step] + d * blk[5 * step] - b * blk[7 * step];
-        theta.V = a * (blk[0 * step] + blk[4 * step]);
-        theta[3] = a * (blk[0 * step] - blk[4 * step]);
-        theta[1] = alpha.V + alpha[3];
-        theta[2] = alpha[1] - alpha[2];
-        gamma.V = theta.V + theta[1];
-        gamma[1] = theta[3] + theta[2];
-        gamma[2] = theta[3] - theta[2];
-        gamma[3] = theta.V - theta[1];
-        blk[0 * step] = gamma.V + beta.V;
-        blk[1 * step] = gamma[1] + beta[1];
-        blk[2 * step] = gamma[2] + beta[2];
-        blk[3 * step] = gamma[3] + beta[3];
-        blk[4 * step] = gamma[3] - beta[3];
-        blk[5 * step] = gamma[2] - beta[2];
-        blk[6 * step] = gamma[1] - beta[1];
-        blk[7 * step] = gamma.V - beta.V;
-    }
-
-    public void convert(float y, float u, float v, PF32 b, PF32 g, PF32 r)
-    {
-        r.V = y + 1.5747f * v;
-        g.V = y - 0.187299997f * u - 0.468199998f * v;
-        b.V = y + 1.8556f * u;
-    }
-
-    public float to_linear(float x, float scale)
-    {
-        float ax = fabsf(x);
-        if (ax <= 1f)
-        {
-            return (float)(x > 0f ? 1 : -1) * powf(ax, 2.20000005f * scale);
-        }
-        else
-        {
-            float log_base = expf(2.20000005f * scale);
-            return (float)(x > 0f ? 1 : -1) * powf(log_base, ax - 1f);
-        }
-    }
-
     public int dwa_uncompress(EXRContext s, PU8 src, int compressed_size, int uncompressed_size, EXRThreadData td)
     {
         long version = 0;
@@ -818,102 +716,35 @@ internal partial class Exr : ImgBase
             bytestream2_skip(gb, (uint)rle_csize);
             have_rle = 1;
         }
-        bytestream2_init(agb, td.ac_data, (int)(ac_count * 2L));
-        for (int y = 0; y < td.ysize; y += 8)
-        {
-            for (int x = 0; x < td.xsize; x += 8)
-            {
-                int o = (s.nb_channels == 4 ? 1 : 0);
-                PF32 yb = td.block;
-                PF32 ub = td.block + 64;
-                PF32 vb = td.block + 128;
-                int bw = imin(8, td.xsize - x);
-                int bh = imin(8, td.ysize - y);
-                memset(td.block.U8(), 0, 768);
-                for (int j = 0; j < 3; j++)
-                {
-                    PF32 block = td.block + j * 64;
-                    int idx = (x >> 3) + (y >> 3) * dc_w + dc_w * dc_h * j;
-                    PU16 dc = td.dc_data.U16();
-                    av_intfloat32 dc_val = dwa_uncompress_dc_val;
-                    dc_val.i = half2float(dc[idx], s.h2f_tables);
-                    block.V = dc_val.f;
-                    ac_uncompress(s, agb, block);
-                    dct_inverse(block);
-                }
-                if ((uint)s.pixel_type == (uint)EXR_HALF)
-                {
-                    PU16 bo = td.uncompressed_data.U16() + (y * td.xsize * s.nb_channels + td.xsize * (o + 0) + x);
-                    PU16 go = td.uncompressed_data.U16() + (y * td.xsize * s.nb_channels + td.xsize * (o + 1) + x);
-                    PU16 ro = td.uncompressed_data.U16() + (y * td.xsize * s.nb_channels + td.xsize * (o + 2) + x);
-                    for (int yy = 0; yy < bh; yy++)
-                    {
-                        for (int xx = 0; xx < bw; xx++)
-                        {
-                            int idx2 = xx + yy * 8;
-                            PF32 b = dwa_uncompress_b;
-                            PF32 g = dwa_uncompress_g;
-                            PF32 r = dwa_uncompress_r;
-                            convert(yb[idx2], ub[idx2], vb[idx2], b, g, r);
-                            bo[xx] = float2half(av_float2int(to_linear(b.V, 1f)), s.f2h_tables);
-                            go[xx] = float2half(av_float2int(to_linear(g.V, 1f)), s.f2h_tables);
-                            ro[xx] = float2half(av_float2int(to_linear(r.V, 1f)), s.f2h_tables);
-                        }
-                        bo += td.xsize * s.nb_channels;
-                        go += td.xsize * s.nb_channels;
-                        ro += td.xsize * s.nb_channels;
-                    }
-                }
-                else
-                {
-                    PF32 bo2 = td.uncompressed_data.F32() + (y * td.xsize * s.nb_channels + td.xsize * (o + 0) + x);
-                    PF32 go2 = td.uncompressed_data.F32() + (y * td.xsize * s.nb_channels + td.xsize * (o + 1) + x);
-                    PF32 ro2 = td.uncompressed_data.F32() + (y * td.xsize * s.nb_channels + td.xsize * (o + 2) + x);
-                    for (int yy2 = 0; yy2 < bh; yy2++)
-                    {
-                        for (int xx2 = 0; xx2 < bw; xx2++)
-                        {
-                            int idx3 = xx2 + yy2 * 8;
-                            convert(yb[idx3], ub[idx3], vb[idx3], bo2 + xx2, go2 + xx2, ro2 + xx2);
-                            bo2[xx2] = to_linear(bo2[xx2], 1f);
-                            go2[xx2] = to_linear(go2[xx2], 1f);
-                            ro2[xx2] = to_linear(ro2[xx2], 1f);
-                        }
-                        bo2 += td.xsize * s.nb_channels;
-                        go2 += td.xsize * s.nb_channels;
-                        ro2 += td.xsize * s.nb_channels;
-                    }
-                }
-            }
-        }
+        dwa_blocks(s, td, td.ac_data, (int)(ac_count * 2L), dc_w, dc_h);
         if (s.nb_channels < 4)
         {
             return 0;
         }
         if ((uint)s.pixel_type == (uint)EXR_HALF)
         {
-            for (int y2 = 0; y2 < td.ysize && have_rle != 0; y2++)
+            for (int y = 0; y < td.ysize && have_rle != 0; y++)
             {
-                PU16 ao = td.uncompressed_data.U16() + y2 * td.xsize * s.nb_channels;
-                PU8 ai0 = td.rle_raw_data + y2 * td.xsize;
-                PU8 ai1 = td.rle_raw_data + (y2 * td.xsize + (int)(rle_raw_size / 2L));
-                for (int x2 = 0; x2 < td.xsize; x2++)
+                PU16 ao = td.uncompressed_data.U16() + y * td.xsize * s.nb_channels;
+                PU8 ai0 = td.rle_raw_data + y * td.xsize;
+                PU8 ai1 = td.rle_raw_data + (y * td.xsize + (int)(rle_raw_size / 2L));
+                for (int x = 0; x < td.xsize; x++)
                 {
-                    ao[x2] = (ushort)(ai0[x2] | ai1[x2] << 8);
+                    ao[x] = (ushort)(ai0[x] | ai1[x] << 8);
                 }
             }
         }
         else
         {
-            for (int y3 = 0; y3 < td.ysize && have_rle != 0; y3++)
+            for (int y2 = 0; y2 < td.ysize && have_rle != 0; y2++)
             {
-                PU32 ao2 = td.uncompressed_data.U32() + y3 * td.xsize * s.nb_channels;
-                PU8 ai02 = td.rle_raw_data + y3 * td.xsize;
-                PU8 ai12 = td.rle_raw_data + (y3 * td.xsize + (int)(rle_raw_size / 2L));
-                for (int x3 = 0; x3 < td.xsize; x3++)
+                PU32 ao2 = td.uncompressed_data.U32() + y2 * td.xsize * s.nb_channels;
+                PU8 ai02 = td.rle_raw_data + y2 * td.xsize;
+                PU8 ai12 = td.rle_raw_data + (y2 * td.xsize + (int)(rle_raw_size / 2L));
+                for (int x2 = 0; x2 < td.xsize; x2++)
                 {
-                    ushort ha = (ushort)(ai02[x3] | ai12[x3] << 8);
-                    ao2[x3] = half2float(ha, s.h2f_tables);
+                    ushort ha = (ushort)(ai02[x2] | ai12[x2] << 8);
+                    ao2[x2] = half2float(ha, s.h2f_tables);
                 }
             }
         }
@@ -921,19 +752,11 @@ internal partial class Exr : ImgBase
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public ushort float2half(uint f, Float2HalfTables t)
+    public uint half2float(ushort h, Half2FloatTables t)
     {
-        ushort h = 0;
-        h = (ushort)(t.basetable[(int)(f >> 23 & 511u)] + ((f & 8388607u) >> t.shifttable[(int)(f >> 23 & 511u)]));
-        return h;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public uint av_float2int(float f)
-    {
-        av_intfloat32 v = av_float2int_v;
-        v.f = f;
-        return v.i;
+        uint f = 0;
+        f = t.mantissatable[t.offsettable[h >> 10] + (h & 0x3ff)] + t.exponenttable[h >> 10];
+        return f;
     }
 
     public int decode_block(AVCodecContext avctx, object tdata, int jobnr, int threadnr)

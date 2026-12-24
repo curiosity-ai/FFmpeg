@@ -204,8 +204,16 @@ public sealed record DemuxerInfo(string Name, string Extensions, Func<ReadOnlySp
     /// <summary>AVERROR(EAGAIN) of a probe function: more data is needed.</summary>
     internal const int Undecided = -11;
 
-    public bool MatchesExtension(string path) =>
-        Extensions.Length > 0 && Extensions.Split(',').Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
+    public bool MatchesExtension(string path)
+    {
+        if (Extensions.Length == 0) return false;
+        // Asked of every format when a file is opened, so without a string for each part.
+        var extension = Path.GetExtension(path.AsSpan()).TrimStart('.');
+        var extensions = Extensions.AsSpan();
+        foreach (var part in extensions.Split(','))
+            if (extensions[part].Equals(extension, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 }
 
 /// <summary>AVOutputFormat instance.</summary>
@@ -338,7 +346,18 @@ public static class FormatRegistry
         DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'");
         if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
         if (options?.GetLong("probesize", 32) is < 32 and var bad) throw FFmpegException.OutOfRange($"Value {bad} for parameter 'probesize' out of range [32 - {long.MaxValue}]");
-        var io = info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url);
+        return Open(info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url), info, url, options);
+    }
+
+    /// <summary>Reads from a stream, which stays open. One that can not seek works with the formats that can be read from a pipe.</summary>
+    public static Demuxer Open(Stream stream, string? format = null, CodecOptions? options = null) =>
+        Open(new IOReader(stream, leaveOpen: true), format is null ? null : FindDemuxer(format) ?? throw FFmpegException.InvalidArgument($"unknown input format '{format}'"), "", options);
+
+    /// <summary>Opens a format that is not registered and does not read a file.</summary>
+    public static Demuxer Open(DemuxerInfo info, string url, CodecOptions? options = null) => Open(new IOReader(Stream.Null), info, url, options);
+
+    private static Demuxer Open(IOReader io, DemuxerInfo? info, string url, CodecOptions? options)
+    {
         try
         {
             int score = 0;
@@ -351,7 +370,7 @@ public static class FormatRegistry
             d.HeaderDone();
             d.Probing = true;
             d.FindStreamInfo();
-        d.UpdateGroupSizes();
+            d.UpdateGroupSizes();
             d.Probing = false;
             d.ThrowIfNoStreams();
             return d;
@@ -438,8 +457,20 @@ public static class FormatRegistry
     public static Muxer CreateMuxer(string url, string? format = null, CodecOptions? options = null)
     {
         var info = (format is null ? GuessMuxer(url) : FindMuxer(format)) ?? throw new FFmpegException(ErrorCode.MuxerNotFound, $"no muxer for {format ?? url}");
+        return CreateMuxer(info, info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options);
+    }
+
+    /// <summary>Writes to a stream, which stays open.</summary>
+    public static Muxer CreateMuxer(MuxerInfo info, Stream stream, CodecOptions? options = null) =>
+        info.NoFile ? throw FFmpegException.InvalidArgument($"The format '{info.Name}' names its files itself and cannot be written to a stream") : CreateMuxer(info, new IOWriter(stream, leaveOpen: true), "", options);
+
+    /// <summary>A format that is not registered, or does not write to one file.</summary>
+    public static Muxer CreateMuxer(MuxerInfo info, string url, CodecOptions? options = null) => CreateMuxer(info, info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options);
+
+    private static Muxer CreateMuxer(MuxerInfo info, IOWriter io, string url, CodecOptions? options)
+    {
         var m = info.Create();
-        (m.IO, m.Url, m.Options) = (info.NoFile ? new IOWriter(Stream.Null) : IOWriter.CreateFile(url), url, options ?? []);
+        (m.IO, m.Url, m.Options) = (io, url, options ?? []);
         if (m.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) m.MaxInterleaveDelta = d;
         m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
         {
