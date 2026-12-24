@@ -66,7 +66,12 @@ internal sealed partial class FrameEncoder
     public ReadOnlySpan<byte> Output => _output.AsSpan(0, _size);
     public int HeaderSize => _headerSize;
 
-    public void ForceIdr() => _forceIdr = true;
+    /// <summary>Makes the next picture an IDR picture.</summary>
+    public void ForceIdr()
+    {
+        _forceIdr = true;
+        _rate.RestartWindow();
+    }
 
     /// <summary>Writes only the parameter sets.</summary>
     public ReadOnlySpan<byte> EncodeHeaders()

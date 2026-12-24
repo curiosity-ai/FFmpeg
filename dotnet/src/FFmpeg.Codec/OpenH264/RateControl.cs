@@ -381,6 +381,9 @@ internal sealed class RateControl
         if ((_fullness > _bufferSize && AverageQp > _skipQp) || increase > VaryPercentage) _skip = true;
     }
 
+    /// <summary>The windows start again with the next picture.</summary>
+    public void RestartWindow() => _windowStarted = false;
+
     /// <summary>Keeps the windows over which the maximum bitrate is checked. Called for every input picture.</summary>
     public void UpdateWindow(long time)
     {
