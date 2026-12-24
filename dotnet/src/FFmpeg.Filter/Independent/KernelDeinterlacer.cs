@@ -3,8 +3,10 @@
 // high ones from the fields next to it. Its two sets of weights are used here, those of the longer kernel rounded to
 // three digits. doc/filters.texi and "ffmpeg -h filter=kerndeint" for the options; the test for changes, borders and limits were measured
 // (dotnet/licences/independent-filters.md).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -159,18 +161,51 @@ internal sealed class KernelDeinterlacer : VideoFilter
         ReadOnlySpan<byte> l0 = Last(p, y - 4, n), l1 = Last(p, y - 2, n), l2 = Last(p, y, n), l3 = Last(p, y + 2, n), l4 = Last(p, y + 4, n);
         ReadOnlySpan<byte> c0 = f.Row(p, y - 4, n), c1 = f.Row(p, y - 2, n), c3 = f.Row(p, y + 2, n), c4 = f.Row(p, y + 4, n);
         var (min, maxE, maxO) = Limits(p);
-        for (int x = 0; x < n; x++)
+        Vector128<short> lo = Vector128.Create((short)min), hi = Vector128.Create(maxE | maxO << 16).AsInt16();
+        int x = 0;
+        for (; x <= n - 8; x += 8)
         {
-            if (_changed[x] == 0)
-            {
-                d[x] = old[x];
-                continue;
-            }
             // one-way: the outer line of the field before is used once, with twice the weight
+            Vector128<short> centre = Eight(l2, x), inner = Eight(l1, x) + Eight(l3, x), outer = Eight(l0, x) << 1;
+            if (_twoWay)
+            {
+                centre += Eight(old, x);
+                inner += Eight(c1, x) + Eight(c3, x);
+                outer = Eight(l0, x) + Eight(l4, x) + Eight(c0, x) + Eight(c4, x);
+            }
+            Vector128<short> near = Eight(near0, x) + Eight(near1, x), far = Eight(far0, x) + Eight(far1, x);
+            var v = Vector128.Narrow(Weigh(near, centre, inner, far, outer), Weigh(High(near), High(centre), High(inner), High(far), High(outer)));
+            v = Vector128.Min(Vector128.Max(v, lo), hi);
+            ulong keep = BinaryPrimitives.ReadUInt64LittleEndian(_changed.AsSpan(x, 8)), was = BinaryPrimitives.ReadUInt64LittleEndian(old.Slice(x, 8));
+            BinaryPrimitives.WriteUInt64LittleEndian(d.Slice(x, 8), Vector128.Narrow(v.AsUInt16(), v.AsUInt16()).AsUInt64().ToScalar() & keep | was & ~keep);
+        }
+        for (; x < n; x++)
+        {
             int centre = l2[x], inner = l1[x] + l3[x], outer = 2 * l0[x];
             if (_twoWay) (centre, inner, outer) = (centre + old[x], inner + c1[x] + c3[x], l0[x] + l4[x] + c0[x] + c4[x]);
             double v = 0.526 * (near0[x] + near1[x]) + 0.170 * centre - 0.116 * inner - 0.026 * (far0[x] + far1[x]) + 0.031 * outer;
-            d[x] = (byte)Math.Clamp((int)Math.Floor(v), min, (x & 1) == 0 ? maxE : maxO);
+            d[x] = _changed[x] == 0 ? old[x] : (byte)Math.Clamp((int)Math.Floor(v), min, (x & 1) == 0 ? maxE : maxO);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Eight(ReadOnlySpan<byte> s, int x) =>
+        Vector128.WidenLower(Vector128.CreateScalarUnsafe(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(x, 8))).AsByte()).AsInt16();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> High(Vector128<short> v) => Vector128.Create(v.GetUpper(), v.GetUpper());
+
+    /// <summary>The long kernel for the lower four samples, rounded down.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Weigh(Vector128<short> near, Vector128<short> centre, Vector128<short> inner, Vector128<short> far, Vector128<short> outer)
+    {
+        var v = D(near) * 0.526 + D(centre) * 0.170 - D(inner) * 0.116 - D(far) * 0.026 + D(outer) * 0.031;
+        v = Vector256.Floor(v);
+        return Avx.IsSupported ? Avx.ConvertToVector128Int32(v) : Vector256.Narrow(Vector256.ConvertToInt64(v), Vector256<long>.Zero).GetLower();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<double> D(Vector128<short> s) => Avx.IsSupported
+            ? Avx.ConvertToVector256Double(Vector128.WidenLower(s))
+            : Vector256.ConvertToDouble(Vector256.WidenLower(Vector128.WidenLower(s).ToVector256()));
     }
 }
