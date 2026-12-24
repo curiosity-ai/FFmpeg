@@ -1,4 +1,7 @@
 // Port of libavfilter/vf_displace.c, vf_remap.c, vf_zoompan.c, vf_tiltandshift.c, vf_feedback.c (LGPL-2.1-or-later) and vf_geq.c (GPL-2.0-or-later).
+using System.Runtime.Intrinsics;
+using System.Runtime.CompilerServices;
+using System.Buffers.Binary;
 using FFmpeg.SwScale;
 using FFmpeg.Util;
 
@@ -67,6 +70,45 @@ public sealed class DisplaceFilter : MapFilter
         return v < 2 * n ? 2 * n - 1 - v : n - v % n - 1;
     }
 
+    /// <summary>A row with clamped or mirrored coordinates, which are at most 128 outside of a plane that is larger than that.</summary>
+    private static void Eights(ReadOnlySpan<byte> src, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> d, int y, int stride, int w, int h, bool mirror)
+    {
+        Span<int> at = stackalloc int[8];
+        Vector256<int> right = Vector256.Create(w - 1), bottom = Vector256.Create(h - 1), pitch = Vector256.Create(stride);
+        var column = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7) - Vector256.Create(128);
+        for (int x = 0; ; x += 8)
+        {
+            // the last eight pixels may overlap those before
+            x = Math.Min(x, d.Length - 8);
+            var u = Wide(a, x) + column + Vector256.Create(x);
+            var v = Wide(b, x) + Vector256.Create(y - 128);
+            if (mirror)
+            {
+                u = Vector256.Abs(u);
+                v = Vector256.Abs(v);
+                // 2 * n - 1 - v from n on
+                u += Vector256.GreaterThan(u, right) & (right + right + Vector256<int>.One - u - u);
+                v += Vector256.GreaterThan(v, bottom) & (bottom + bottom + Vector256<int>.One - v - v);
+            }
+            else
+            {
+                u = Vector256.Min(Vector256.Max(u, Vector256<int>.Zero), right);
+                v = Vector256.Min(Vector256.Max(v, Vector256<int>.Zero), bottom);
+            }
+            (v * pitch + u).CopyTo(at);
+            var to = d.Slice(x, 8);
+            for (int k = 0; k < 8; k++) to[k] = src[at[k]];
+            if (x == d.Length - 8) return;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Wide(ReadOnlySpan<byte> s, int x)
+        {
+            var t = Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(x, 8))).AsByte());
+            return Vector256.Create(Vector128.WidenLower(t), Vector128.WidenUpper(t)).AsInt32();
+        }
+    }
+
     private void Plane(Frame f, Frame xs, Frame ys, Frame o, int p, int c, int step, int w, int h, int blank)
     {
         int edge = Options.I("edge"), stride = f.Stride(p);
@@ -76,6 +118,11 @@ public sealed class DisplaceFilter : MapFilter
             ReadOnlySpan<byte> a = xs.Row(p, y, w * step)[c..], b = ys.Row(p, y, w * step)[c..];
             var d = o.Row(p, y, w * step)[c..];
             int i = 0;
+            if (step == 1 && edge is 1 or 3 && h >= 256 && w >= 256)
+            {
+                Eights(src, a[..w], b[..w], d[..w], y, stride, w, h, edge == 3);
+                continue;
+            }
             switch (edge)
             {
                 case 0:
