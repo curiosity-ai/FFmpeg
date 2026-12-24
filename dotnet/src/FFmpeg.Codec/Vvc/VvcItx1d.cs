@@ -338,7 +338,8 @@ internal static partial class Vvc
     internal static void MatrixMul(HPtr<int> coeffs, int stride, HPtr<sbyte> matrix, int size, ulong nz)
     {
         // for dst7 and dct8, coeffs > 16 are zero out
-        Span<int> tmp = stackalloc int[16];
+        InlineArray16<int> tmpBuf = default;
+        Span<int> tmp = tmpBuf;
 
         for (int i = 0; (ulong)i < nz; i++)
             tmp[i] = coeffs[i * stride];

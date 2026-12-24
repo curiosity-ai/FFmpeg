@@ -673,7 +673,10 @@ internal static partial class Vc1Dec
         MpvCtx s = v.S;
         HPtr<byte> srcU = default, srcV = default;
         int uvsrcX = 0, uvsrcY = 0;
-        Span<int> uvmxField = stackalloc int[4], uvmyField = stackalloc int[4];
+        InlineArray4<int> uvmxFieldBuf = default;
+        Span<int> uvmxField = uvmxFieldBuf;
+        InlineArray4<int> uvmyFieldBuf = default;
+        Span<int> uvmyField = uvmyFieldBuf;
         int i = 0, off = 0, tx = 0, ty = 0;
         int fieldmv = v.BlkMvType[s.BlockIndex[0]];
         int vDist = fieldmv != 0 ? 1 : 4;    // vertical offset for lower sub-blocks

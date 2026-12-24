@@ -1410,7 +1410,10 @@ internal static partial class Vc1Dec
             if (skipped == 0)    // unskipped MB
             {
                 int intraCount = 0, codedInter = 0;
-                Span<int> isIntra = stackalloc int[6], isCoded = stackalloc int[6];
+                InlineArray6<int> isIntraBuf = default;
+                Span<int> isIntra = isIntraBuf;
+                InlineArray6<int> isCodedBuf = default;
+                Span<int> isCoded = isCodedBuf;
                 // Get CBPCY
                 cbp = GetVlc2(gb, v.CbpcyVlc, 9, 2);
                 for (i = 0; i < 6; i++)
@@ -2105,7 +2108,10 @@ internal static partial class Vc1Dec
         int firstBlock = 1;
         int dstIdx = 0, off = 0;
         int skipped = 0, direct = 0;
-        Span<int> dmvX = stackalloc int[2], dmvY = stackalloc int[2];
+        InlineArray2<int> dmvXBuf = default;
+        Span<int> dmvX = dmvXBuf;
+        InlineArray2<int> dmvYBuf = default;
+        Span<int> dmvY = dmvYBuf;
         int bmvtype = BMV_TYPE_BACKWARD;
         int ret = 0;
 
@@ -2456,7 +2462,12 @@ internal static partial class Vc1Dec
         int firstBlock = 1;
         int dstIdx = 0, off = 0;
         int fwd = 0;
-        Span<int> dmvX = stackalloc int[2], dmvY = stackalloc int[2], predFlag = stackalloc int[2];
+        InlineArray2<int> dmvXBuf = default;
+        Span<int> dmvX = dmvXBuf;
+        InlineArray2<int> dmvYBuf = default;
+        Span<int> dmvY = dmvYBuf;
+        InlineArray2<int> predFlagBuf = default;
+        Span<int> predFlag = predFlagBuf;
         int bmvtype = BMV_TYPE_BACKWARD;
         int blockCbp = 0, pat = 0, blockTt = 0;
         int idxMbmode = 0;

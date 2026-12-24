@@ -292,7 +292,8 @@ internal sealed partial class VvcDsp<P>
             Store(_dst.A!, _dst.O + 3 * S, Vector128.Shuffle(v2.AsInt64(), Vector128.Create(1L, 1)).AsInt16());
             return;
         }
-        Span<int> r = stackalloc int[16];
+        InlineArray16<int> rBuf = default;
+        Span<int> r = rBuf;
         Prof(r, new Tmp<P>(src), diffX, diffY);
         var dst = new Tmp<P>(_dst);
         for (int i = 0; i < 16; i++) dst[(i >> 2) * MAX_PB_SIZE + (i & 3)] = r[i];
@@ -307,7 +308,8 @@ internal sealed partial class VvcDsp<P>
             Store4x4(_dst.A!, _dst.O, dstStride, (r01 + add) >> (14 - P.Depth), (r23 + add) >> (14 - P.Depth));
             return;
         }
-        Span<int> r = stackalloc int[16];
+        InlineArray16<int> rBuf = default;
+        Span<int> r = rBuf;
         Prof(r, new Tmp<P>(src), diffX, diffY);
         var dst = new Pix<P>(_dst);
         int shift = InterShift, offset = 1 << (shift - 1);
@@ -325,7 +327,8 @@ internal sealed partial class VvcDsp<P>
             Store4x4(_dst.A!, _dst.O, dstStride, ((r01 * w + add) >> sh) + o, ((r23 * w + add) >> sh) + o);
             return;
         }
-        Span<int> r = stackalloc int[16];
+        InlineArray16<int> rBuf = default;
+        Span<int> r = rBuf;
         Prof(r, new Tmp<P>(src), diffX, diffY);
         var dst = new Pix<P>(_dst);
         int shift = denom + InterShift, offset = 1 << (shift - 1);

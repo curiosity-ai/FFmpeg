@@ -1,4 +1,5 @@
 // Port of libavcodec/vvc/intra_template.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.Vvc.Vvc;
@@ -67,7 +68,8 @@ internal sealed partial class VvcDsp<P>
     {
         int mode = lc.Cu.IntraPredModeC;
         int numIs4 = availT == 0 || availL == 0 || mode != INTRA_LT_CCLM ? 1 : 0;
-        Span<int> numSamp = stackalloc int[2];
+        InlineArray2<int> numSampBuf = default;
+        Span<int> numSamp = numSampBuf;
 
         if (mode == INTRA_LT_CCLM) {
             numSamp[TOP]  = availT != 0 ? w : 0;
@@ -196,7 +198,10 @@ internal sealed partial class VvcDsp<P>
         VvcSps sps   = fc.Ps.Sps;
         int x  = x0 >> sps.Hshift[1];
         int y  = y0 >> sps.Vshift[1];
-        Span<int> cnt = stackalloc int[2], pos = stackalloc int[8];
+        InlineArray2<int> cntBuf = default;
+        Span<int> cnt = cntBuf;
+        InlineArray8<int> posBuf = default;
+        Span<int> pos = posBuf;
 
 
         if (CclmGetSelectPos(lc, x, y, w, h, availT, availL, cnt, pos) == 0)
@@ -243,7 +248,10 @@ internal sealed partial class VvcDsp<P>
         Ptr<int> a, Ptr<int> b, Ptr<int> k)
     {
         Span<int> sel = stackalloc int[VVC_MAX_SAMPLE_ARRAYS * 8 + MAX_PICK_POS * 2];
-        Span<int> max = stackalloc int[3], min = stackalloc int[3];
+        InlineArray3<int> maxBuf = default;
+        Span<int> max = maxBuf;
+        InlineArray3<int> minBuf = default;
+        Span<int> min = minBuf;
         int diff;
 
         if (CclmSelectSamples(lc, x0, y0, w, h, availT, availL, sel) == 0) {
@@ -363,7 +371,12 @@ internal sealed partial class VvcDsp<P>
         int y  = y0 >> vs;
         int w  = width >> hs;
         int h  = height >> vs;
-        Span<int> a = stackalloc int[2], b = stackalloc int[2], k = stackalloc int[2];
+        InlineArray2<int> aBuf = default;
+        Span<int> a = aBuf;
+        InlineArray2<int> bBuf = default;
+        Span<int> b = bBuf;
+        InlineArray2<int> kBuf = default;
+        Span<int> k = kBuf;
 
         Pix<P> dsy = new Pix<P>(_dsy);
         if (availT == 0 && availL == 0) {
@@ -696,7 +709,10 @@ internal sealed partial class VvcDsp<P>
         int shift   = Log2(w) + Log2(h) + 1;
         int bottom  = left[h];
         int right   = top[w];
-        Span<int> vertical = stackalloc int[MAX_PB_SIZE], delta = stackalloc int[MAX_PB_SIZE];
+        Stack128<int> verticalBuf = default;
+        Span<int> vertical = verticalBuf;
+        Stack128<int> deltaBuf = default;
+        Span<int> delta = deltaBuf;
 
         for (int x = 0; x < w; x++) {
             vertical[x] = top[x] * size;
@@ -796,7 +812,8 @@ internal sealed partial class VvcDsp<P>
         int upHor = w / predSize;
         int upVer = h / predSize;
 
-        Span<int> reduced = stackalloc int[16];
+        InlineArray16<int> reducedBuf = default;
+        Span<int> reduced = reducedBuf;
         Span<int> redT = isTransposed != 0 ? reduced[boundarySize..] : reduced, redL = isTransposed != 0 ? reduced : reduced[boundarySize..];
         int off = 1, ow = 0;
         int temp0;

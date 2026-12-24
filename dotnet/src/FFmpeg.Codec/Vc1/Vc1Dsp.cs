@@ -614,7 +614,8 @@ internal sealed class Vc1Dsp
         var r2 = Vector256.Create(64 - rnd);
         var (k0, k1) = Taps(h);
         i--;
-        Span<short> tmp = stackalloc short[32];
+        Stack32<short> tmpBuf = default;
+        Span<short> tmp = tmpBuf;
         for (int y = 0; y < size; y++, o += stride, i += stride)
         {
             // the last lanes of the 8 pixel version are not used, but all are inside of the readable area
