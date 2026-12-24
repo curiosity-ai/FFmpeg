@@ -28,8 +28,17 @@ public struct SPtr<T>
 
     public SPtr(T[] a, int o = 0) => (A, O) = (a, o);
     public readonly bool IsNull => A is null;
-    public ref T this[int i] { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ref A[O + i]; }
-    public ref T V { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => ref A[O]; }
+    // A reference to an element of a T[] of objects costs a call that checks the type of the array; with a span the check is inlined.
+    public ref T this[int i]
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get { if (typeof(T).IsValueType) return ref A[O + i]; return ref A.AsSpan()[O + i]; }
+    }
+    public ref T V
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get { if (typeof(T).IsValueType) return ref A[O]; return ref A.AsSpan()[O]; }
+    }
     /// <summary>The element as an object reference, null for a null pointer.</summary>
     public readonly T Obj => A is null || (uint)O >= (uint)A.Length ? default : A[O];
 

@@ -26,7 +26,8 @@ m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avc
     '|| !td->he)': '|| !td->he_len)', 'av_freep(&td->he);': 'av_freep(&td->he_len);'}); m('ExrEnc', 'exrenc', base='ImgBase')
 m('Hdr', 'hdrdec'); m('HdrEnc', 'hdrenc'); m('Pcx', 'pcx'); m('PcxEnc', 'pcxenc'); m('Pgx', 'pgxdec'); m('PhotoCd', 'photocd'); m('Pictor', 'pictordec')
 m('Jpeg2000', 'mqcdec jpeg2000dsp jpeg2000htdec jpeg2000dec', base='ImgBase', ptrtables=['dec_cxt_vlc_table0', 'dec_cxt_vlc_table1'], patch={'Jpeg2000ResLevel *rlevel = comp->reslevel + reslevelno;\n                        unsigned prcx, prcy;': 'Jpeg2000ResLevel *rlevel = comp->reslevel + FFMIN(reslevelno, codsty->nreslevels - 1);\n                        unsigned prcx, prcy;', '!frame->buf[0]': '!frame->data[0]', '    .p.profiles       = NULL_IF_CONFIG_SMALL(ff_jpeg2000_profiles),\n': ''}); m('J2kEnc', 'mqcenc j2kenc', base='ImgBase')
-m('JpegLs', 'jpeglsdec', base='ImgBase', skip=['ff_jpegls_decoder']); m('JpegLsEnc', 'jpeglsenc', base='ImgBase')
+m('JpegLs', 'jpeglsdec', base='ImgBase', skip=['ff_jpegls_decoder']); m('JpegLsEnc', 'jpeglsenc', base='ImgBase', patch={
+    'static inline void ls_encode_line(': 'void ls_encode_line(JLSState *state, PutBitContext *pb, uint8_t *tmp, const uint8_t *in, int last2, int w, int stride, int comp, int bits);\nstatic void ls_encode_line_c('})
 RCP = 'AVRawColorParams *rcp = av_raw_color_params_create_side_data(frame);\n    if (!rcp)\n        return AVERROR(ENOMEM);'
 m('ProresRaw', 'prores_raw proresdata proresdsp', patch=hw('s') | {RCP: '#if 0', 'pr->color_matrix[r][c] = av_d2q(color_matrix[r][c], INT_MAX);': 'pr->color_matrix[r][c] = av_d2q(color_matrix[r][c], INT_MAX);\n#endif'})
 m('Psd', 'psd'); m('Ptx', 'ptx'); m('Rw2', 'rw2dec tiff_common', base='ImgBase', skip=['ff_tadd_doubles_metadata', 'ff_tadd_shorts_metadata', 'ff_tadd_string_metadata', 'auto_sep', 'bprint_to_avdict', 'ff_tdecode_header'], patch={k: v for k, v in hw('s').items() if 'hw_c' not in k and 'NULL' not in k} | {RCP: '#if 0', 'rcp->codec.rw2.wb_blue = av_make_q(h->wb[2], h->wb[1]);\n    }': '}\n#endif'})
@@ -79,7 +80,7 @@ m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint
                 }
 ''': '                count = put_band(s, pb, data, width, stride, a_width, height);\n'}); m('MagicYuvEnc', 'magicyuvenc', base='ImgBase', patch={
     'LEFT': 'PRED_LEFT', 'GRADIENT': 'PRED_GRADIENT', 'MEDIAN': 'PRED_MEDIAN',
-    'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs'])
+    'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs', 'left_predict', 'gradient_predict', 'median_predict', 'count_usage', 'encode_plane_slice'])
 
 m('ZmbvEnc', 'zmbvenc'); m('MsrleEnc', 'msrleenc'); m('MsVideo1Enc', 'msvideo1enc'); m('ApngEnc', 'pngenc', base='ImgBase', patch={
     'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_STEREO3D);': '#if 0', 'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);\n    if ((': '#endif\n    side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);\n    if ((',

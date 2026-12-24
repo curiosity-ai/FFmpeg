@@ -207,9 +207,7 @@ public partial class JpegLsEnc : ImgBase
         }
     }
 
-    /// <summary>Encode one line of image</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void ls_encode_line(JLSState state, PutBitContext pb, PU8 tmp, PU8 @in, int last2, int w, int stride, int comp, int bits)
+    public void ls_encode_line_c(JLSState state, PutBitContext pb, PU8 tmp, PU8 @in, int last2, int w, int stride, int comp, int bits)
     {
         int x = 0;
         int Ra = bits == 8 ? tmp.V : tmp.U16().V;
