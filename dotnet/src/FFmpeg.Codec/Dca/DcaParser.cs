@@ -163,6 +163,7 @@ internal sealed class DcaParser : Parser
 
     public override void ParseComplete(ReadOnlySpan<byte> frame)
     {
+        Par?.Profile = -99; // nothing to write, unless this frame has a new one
         if (!ParseParams(frame, out int duration, out int rate) || rate == 0)
         {
             Duration = 0;
@@ -176,6 +177,7 @@ internal sealed class DcaParser : Parser
 
     public override int Parse(ReadOnlySpan<byte> input, out ReadOnlySpan<byte> frame)
     {
+        Par?.Profile = -99;
         int next = FindFrameEnd(input);
         frame = _combine.Combine(input, input.IsEmpty ? 0 : next, out int consumed);
         if (next == int.MaxValue && !input.IsEmpty) return consumed;

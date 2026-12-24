@@ -142,6 +142,7 @@ public class AudioExtraTests
         {
             File.WriteAllBytes(path, file);
             AssertSame(path, "-f framecrc", "-f matroska -c:a wavesynth");
+            Assert.True(Ref(path, "-f s16le", "-f matroska -c:a wavesynth").Count(static b => b != 0) > 10000);
         }
         finally { File.Delete(path); }
 
@@ -151,7 +152,7 @@ public class AudioExtraTests
         static byte[] E(uint id, ReadOnlySpan<byte> data)
         {
             byte[] b = [(byte)(id >> 24), (byte)(id >> 16), (byte)(id >> 8), (byte)id];
-            return [.. b.SkipWhile(static x => x == 0), 0x10, (byte)(data.Length >> 24), (byte)(data.Length >> 16), (byte)(data.Length >> 8), (byte)data.Length, .. data];
+            return [.. b.SkipWhile(static x => x == 0), 0x08, (byte)(data.Length >> 24), (byte)(data.Length >> 16), (byte)(data.Length >> 8), (byte)data.Length, .. data];
         }
     }
 

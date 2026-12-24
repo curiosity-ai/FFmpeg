@@ -112,11 +112,11 @@ public sealed class ToolOptions
         Add(Kind.Global | Kind.Arg, "v loglevel max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold filter_complex lavfi filter_threads filter_complex_threads");
         Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats print_graphs find_stream_info");
         Add(Kind.Global | Kind.Arg | Kind.Missing, "copytb progress timelimit abort_on stats_period vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags");
-        Add(Kind.File | Kind.Arg, "f c t to ss r s pix_fmt ar ac ch_layout");
+        Add(Kind.File | Kind.Arg, "f c t to ss r s pix_fmt ar ac ch_layout bsf");
         Add(Kind.File | Kind.Flag, "bitexact vn an sn dn");
         Add(Kind.In | Kind.Arg, "sseof seek_timestamp itsoffset itsscale stream_loop reinit_filter drop_changed discard display_rotation guess_layout_max apply_cropping");
         Add(Kind.In | Kind.Flag, "accurate_seek fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base bsf stream_group muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
+        Add(Kind.Out | Kind.Arg, "map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base stream_group muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile intra_matrix inter_matrix chroma_intra_matrix");
         Add(Kind.Out | Kind.Flag, "shortest copyinkf force_fps autoscale");
         Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp program target readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment thread_queue_size reinit_opts stereo3d mastering_display content_light rc_override hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre max_muxing_queue_size muxing_queue_data_threshold stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
         Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat hwaccels");
