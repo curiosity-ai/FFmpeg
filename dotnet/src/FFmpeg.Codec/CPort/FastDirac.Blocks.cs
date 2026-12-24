@@ -4,85 +4,39 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.CPort;
 
 public partial class Dirac
 {
-    /// <summary>DiracArith on the stack.</summary>
-    private ref struct Arith
+    /// <summary>dirac_get_arith_bit with the state in locals of the caller. The refill near the end of the data is out of line.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Bit(DiracArith c, ReadOnlySpan<byte> src, ReadOnlySpan<byte> prob, Span<byte> contexts, int ctx, ref uint low, ref int range, ref int counter, ref int pos)
     {
-        public uint Low;
-        public int Range, Counter, Pos, End;
-        public ReadOnlySpan<byte> Src, Prob, Next;
-        public Span<byte> Ctx;
-        private readonly DiracArith _c;
-
-        public Arith(DiracArith c, PS16 prob)
+        Span<byte> p = contexts.Slice(ctx * 2, 2);
+        int zero = BinaryPrimitives.ReadUInt16LittleEndian(p);
+        int part = (range * zero) >>> 16;
+        int bit = low >> 16 >= (uint)part ? 1 : 0, mask = -bit;
+        low -= (uint)(part & mask) << 16;
+        int r = part + ((range - part - part) & mask);
+        BinaryPrimitives.WriteUInt16LittleEndian(p, (ushort)(zero + BinaryPrimitives.ReadInt16LittleEndian(prob.Slice(((zero >> 8) * 2 + bit) * 2, 2))));
+        int shift = BitOperations.LeadingZeroCount((uint)(r - 1) | 1) - 17 + ((r - 1) >> 15);
+        low <<= shift; range = (ushort)(r << shift); counter += shift;
+        if (counter >= 0)
         {
-            _c = c;
-            (Low, Range, Counter) = (c.low, c.range, c.counter);
-            Src = c.bytestream.A; Pos = c.bytestream.O; End = c.bytestream_end.O;
-            Prob = prob.A.AsSpan(prob.O, 1024); Next = ff_dirac_next_ctx;
-            Ctx = c.contexts.A.AsSpan(c.contexts.O, 44);
+            low += ((uint)(pos + 1) < (uint)src.Length ? BinaryPrimitives.ReadUInt16BigEndian(src.Slice(pos, 2)) : Over(c, src, pos)) << counter;
+            pos += 2; counter -= 16;
         }
+        return bit;
+    }
 
-        public readonly void Save()
-        {
-            _c.low = Low; _c.range = (ushort)Range; _c.counter = (short)Counter;
-            _c.bytestream.O = Pos;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int Bit(int ctx)
-        {
-            Span<byte> p = Ctx.Slice(ctx * 2, 2);
-            int prob = BinaryPrimitives.ReadUInt16LittleEndian(p);
-            int part = (Range * prob) >>> 16;
-            int bit = Low >> 16 >= (uint)part ? 1 : 0;
-            int mask = -bit;
-            Low -= (uint)(part << 16 & mask);
-            int range = part + ((Range - part - part) & mask);
-            BinaryPrimitives.WriteUInt16LittleEndian(p, (ushort)(prob + BinaryPrimitives.ReadInt16LittleEndian(Prob.Slice(((prob >> 8) * 2 + bit) * 2, 2))));
-            int shift = 14 - (31 - BitOperations.LeadingZeroCount((uint)(range - 1 | 1))) + ((range - 1) >> 15);
-            Low <<= shift; Range = (ushort)(range << shift); Counter += shift;
-            if (Counter >= 0) Refill();
-            return bit;
-        }
-
-        private void Refill()
-        {
-            uint v;
-            if (Pos + 2 <= End) { v = BinaryPrimitives.ReadUInt16BigEndian(Src[Pos..]); Pos += 2; }
-            else
-            {
-                // Bits after the end are 1.
-                v = Pos < End ? (uint)Src[Pos] << 8 | 0xFF : 0xFFFF;
-                Pos = End;
-                if (++_c.overread > 4) _c.error = AVERROR_INVALIDDATA;
-            }
-            Low += v << Counter;
-            Counter -= 16;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public uint UInt(int follow, int data)
-        {
-            if (Bit(follow) != 0) return 0;
-            return Long(follow, data);
-        }
-
-        private uint Long(int follow, int data)
-        {
-            uint ret = 1;
-            do
-            {
-                if (ret >= 0x40000000) { _c.error = AVERROR_INVALIDDATA; return unchecked((uint)-1); }
-                ret = ret * 2 + (uint)Bit(data);
-                follow = Next[follow];
-            } while (Bit(follow) == 0);
-            return ret - 1;
-        }
+    /// <summary>Bits after the end are 1.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint Over(DiracArith c, ReadOnlySpan<byte> src, int pos)
+    {
+        if (++c.overread > 4) c.error = AVERROR_INVALIDDATA;
+        return pos < src.Length ? (uint)src[pos] << 8 | 0xFF : 0xFFFF;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -102,7 +56,7 @@ public partial class Dirac
         int qf = ff_dirac_qscale_tab[b.quant], qo = (s.num_refs == 0 ? ff_dirac_qoffset_intra_tab[b.quant] : ff_dirac_qoffset_inter_tab[b.quant]) + 2;
         int size = b.pshift != 0 ? 4 : 2, n = (right - left) * size;
         if (is_arith != 0)
-            return b.pshift != 0 ? ArithBlock(4, b, c, left, right, top, bottom, qf, qo) : ArithBlock(2, b, c, left, right, top, bottom, qf, qo);
+            return b.pshift != 0 ? ArithBlock4(b, c, left, right, top, bottom, qf, qo) : ArithBlock2(b, c, left, right, top, bottom, qf, qo);
 
         ReadOnlySpan<byte> data = gb.buffer.A.AsSpan(gb.buffer.O);
         int index = gb.index, limit = Math.Min(gb.size_in_bits - 64, data.Length * 8 - 72);
@@ -116,16 +70,24 @@ public partial class Dirac
         return 0;
     }
 
+    // One method per size, without the Golomb path: otherwise too many variables compete for registers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ArithBlock2(SubBand b, DiracArith c, int left, int right, int top, int bottom, int qf, int qo) => ArithBlock(2, b, c, left, right, top, bottom, qf, qo);
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ArithBlock4(SubBand b, DiracArith c, int left, int right, int top, int bottom, int qf, int qo) => ArithBlock(4, b, c, left, right, top, bottom, qf, qo);
+
     /// <summary>coeff_unpack_arith_8 and _10 over a block. Constant `size`, inlined into the caller.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ArithBlock(int size, SubBand b, DiracArith c, int left, int right, int top, int bottom, int qf, int qo)
     {
         if (c.error != 0 || right <= left) return top < bottom ? c.error : 0;
         int orientation = b.orientation;
-        var a = new Arith(c, ff_dirac_prob_branchless);
-        for (int y = top; y < bottom; y++)
+        uint low = c.low;
+        int range = c.range, counter = c.counter, pos = c.bytestream.O;
+        ReadOnlySpan<byte> src = c.bytestream.A.AsSpan(0, c.bytestream_end.O), prob = ff_dirac_prob_branchless.A.AsSpan(ff_dirac_prob_branchless.O, 1024), next = ff_dirac_next_ctx;
+        Span<byte> contexts = c.contexts.A.AsSpan(c.contexts.O, 44);
+        for (int y = top; y < bottom && c.error == 0; y++)
         {
-            if (c.error != 0) { a.Save(); return c.error; }
             // Element x of the row is at x + 1; the row above lies one stride before (the buffer has a margin).
             Span<byte> row = b.ibuf.A.AsSpan(b.ibuf.O + y * b.stride - size, (right + 1) * size);
             ReadOnlySpan<byte> up = b.ibuf.A.AsSpan(b.ibuf.O + (y - 1) * b.stride - size, (right + 1) * size);
@@ -136,20 +98,27 @@ public partial class Dirac
                 int n = Get(up, x + 1, size);
                 int ctx = (w | n | nw) == 0 ? CTX_ZPZN_F1 + 1 : CTX_ZPZN_F1;
                 if (!parent.IsEmpty && Get(parent, x >> 1, size) != 0) ctx += 2;
-                uint v = a.UInt(ctx, CTX_COEFF_DATA);
-                if (v != 0)
+                uint v = 1;
+                while (Bit(c, src, prob, contexts, ctx, ref low, ref range, ref counter, ref pos) == 0)
+                {
+                    if (v >= 0x40000000) { c.error = AVERROR_INVALIDDATA; v = 0; break; }
+                    v = v * 2 + (uint)Bit(c, src, prob, contexts, CTX_COEFF_DATA, ref low, ref range, ref counter, ref pos);
+                    ctx = next[ctx];
+                }
+                if (--v != 0)
                 {
                     int pred = orientation == subband_hl ? n : orientation == subband_lh ? w : 0;
                     v = (v * (uint)qf + (uint)qo) >> 2;
-                    int sign = a.Bit(CTX_SIGN_ZERO + Math.Sign(pred));
+                    int sign = Bit(c, src, prob, contexts, CTX_SIGN_ZERO + Math.Sign(pred), ref low, ref range, ref counter, ref pos);
                     v = (v ^ (uint)-sign) + (uint)sign;
                 }
                 w = size == 2 ? (short)v : (int)v; nw = n;
                 Put(row[((x + 1) * size)..], w, size);
             }
         }
-        a.Save();
-        return 0;
+        c.low = low; c.range = (ushort)range; c.counter = (short)counter;
+        c.bytestream.O = Math.Min(pos, c.bytestream_end.O);
+        return c.error;
     }
 
     // ---- motion compensation ----
@@ -256,30 +225,55 @@ public partial class Dirac
         // One bounds check per plane, then slices of a row.
         int n = (h - 1) * stride + w;
         Span<byte> d = dst.A.AsSpan(dst.O, n); ReadOnlySpan<byte> a = src.A.A.AsSpan(src.A.O, n);
-        if (op == 0)
+        ReadOnlySpan<byte> b = op == 0 ? default : src.B.A.AsSpan(src.B.O, n);
+        if (op <= 1)
         {
-            for (int y = 0; y < n; y += stride)
-                for (int x = y; x < y + w; x += 8)
-                {
-                    ulong v = Load8(a[x..]);
-                    Bytes8(d[x..], avg ? Average(Load8(d[x..]), v) : v);
-                }
-            return;
-        }
-        ReadOnlySpan<byte> b = src.B.A.AsSpan(src.B.O, n);
-        if (op == 1)
-        {
-            for (int y = 0; y < n; y += stride)
-                for (int x = y; x < y + w; x += 8)
-                {
-                    ulong v = Average(Load8(a[x..]), Load8(b[x..]));
-                    Bytes8(d[x..], avg ? Average(Load8(d[x..]), v) : v);
-                }
+            if (w == 8)
+            {
+                if (op == 0 && !avg) for (int y = 0; y < n; y += stride) Bytes8(d[y..], Load8(a[y..]));
+                else if (op == 0) for (int y = 0; y < n; y += stride) Bytes8(d[y..], Mean8(Load8(a[y..]), Load8(d[y..])));
+                else if (!avg) for (int y = 0; y < n; y += stride) Bytes8(d[y..], Mean8(Load8(a[y..]), Load8(b[y..])));
+                else for (int y = 0; y < n; y += stride) Bytes8(d[y..], Mean8(Mean8(Load8(a[y..]), Load8(b[y..])), Load8(d[y..])));
+                return;
+            }
+            for (int x = 0; x < w; x += 16)
+            {
+                if (op == 0 && !avg) for (int y = x; y < n; y += stride) Vector128.Create(a.Slice(y, 16)).CopyTo(d.Slice(y, 16));
+                else if (op == 0) for (int y = x; y < n; y += stride) Mean(Vector128.Create(a.Slice(y, 16)), Vector128.Create(d.Slice(y, 16))).CopyTo(d.Slice(y, 16));
+                else if (!avg) for (int y = x; y < n; y += stride) Mean(Vector128.Create(a.Slice(y, 16)), Vector128.Create(b.Slice(y, 16))).CopyTo(d.Slice(y, 16));
+                else for (int y = x; y < n; y += stride) Mean(Mean(Vector128.Create(a.Slice(y, 16)), Vector128.Create(b.Slice(y, 16))), Vector128.Create(d.Slice(y, 16))).CopyTo(d.Slice(y, 16));
+            }
             return;
         }
         ReadOnlySpan<byte> c = src.C.A.AsSpan(src.C.O, n), e = src.D.A.AsSpan(src.D.O, n);
         // Plain averages of four are weights of 4 with the same rounding: (4s + 8) >> 4 == (s + 2) >> 2.
         var (wa, wb, wc, we) = op == 3 ? (src.W[0], src.W[1], src.W[2], src.W[3]) : ((byte)4, (byte)4, (byte)4, (byte)4);
+        if (Avx2.IsSupported && w > 8)
+        {
+            var ab = Vector256.Create((short)(wa | wb << 8)).AsSByte(); var ce = Vector256.Create((short)(wc | we << 8)).AsSByte(); var half = Vector256.Create((short)8);
+            for (int y = 0; y < n; y += stride)
+                for (int x = y; x < y + w; x += 16)
+                {
+                    var v = (Avx2.MultiplyAddAdjacent(Pair16(a, b, x), ab) + Avx2.MultiplyAddAdjacent(Pair16(c, e, x), ce) + half) >>> 4;
+                    var o = Sse2.PackUnsignedSaturate(v.GetLower(), v.GetUpper());
+                    if (avg) o = Sse2.Average(o, Vector128.Create(d.Slice(x, 16)));
+                    o.CopyTo(d.Slice(x, 16));
+                }
+            return;
+        }
+        if (Ssse3.IsSupported)
+        {
+            // pmaddubsw on pairs of planes
+            var ab = Vector128.Create((short)(wa | wb << 8)).AsSByte(); var ce = Vector128.Create((short)(wc | we << 8)).AsSByte(); var half = Vector128.Create((short)8);
+            for (int y = 0; y < n; y += stride)
+                for (int x = y; x < y + w; x += 8)
+                {
+                    var v = (Ssse3.MultiplyAddAdjacent(Pair(a, b, x), ab) + Ssse3.MultiplyAddAdjacent(Pair(c, e, x), ce) + half) >>> 4;
+                    ulong o = Sse2.PackUnsignedSaturate(v, v).AsUInt64().ToScalar();
+                    Bytes8(d[x..], avg ? Average(Load8(d[x..]), o) : o);
+                }
+            return;
+        }
         if (w == 8)
         {
             Vector128<ushort> va = Vector128.Create((ushort)wa), vb = Vector128.Create((ushort)wb), vc = Vector128.Create((ushort)wc), ve = Vector128.Create((ushort)we), r = Vector128.Create((ushort)8);
@@ -303,6 +297,20 @@ public partial class Dirac
         }
     }
 
+    /// <summary>(a + b + 1) >> 1</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Mean(Vector128<byte> a, Vector128<byte> b)
+        => Sse2.IsSupported ? Sse2.Average(a, b) : (a | b) - (((a ^ b).AsUInt64() >>> 1).AsByte() & Vector128.Create((byte)0x7F));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Mean8(ulong a, ulong b) => Sse2.IsSupported ? Sse2.Average(Vector128.CreateScalar(a).AsByte(), Vector128.CreateScalar(b).AsByte()).AsUInt64().ToScalar() : Average(a, b);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Pair(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int o) => Sse2.UnpackLow(Vector128.CreateScalar(Load8(a[o..])).AsByte(), Vector128.CreateScalar(Load8(b[o..])).AsByte());
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Pair16(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int o)
+    {
+        var x = Vector128.Create(a.Slice(o, 16)); var y = Vector128.Create(b.Slice(o, 16));
+        return Vector256.Create(Sse2.UnpackLow(x, y), Sse2.UnpackHigh(x, y));
+    }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<ushort> Wide(ReadOnlySpan<byte> s) => Vector128.WidenLower(Vector128.CreateScalar(Load8(s)).AsByte());
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

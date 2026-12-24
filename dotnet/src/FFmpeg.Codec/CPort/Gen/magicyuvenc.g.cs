@@ -25,140 +25,16 @@ public partial class MagicYuvEnc : ImgBase
     public const int PRED_LEFT = 1;
     public const int PRED_MEDIAN = 3;
     public delegate void Fn23(MagicYUVContext a0, PU8 a1, PU8 a2, long a3, int a4, int a5);
-    private PS32 median_predict_left = PS32.New(1);
-    private PS32 median_predict_lefttop = PS32.New(1);
     private PutByteContext magy_encode_init_pb = new PutByteContext();
     private PackageMergerList magy_huffman_compute_bits_list_a = new PackageMergerList();
     private PackageMergerList magy_huffman_compute_bits_list_b = new PackageMergerList();
     private PS32 magy_huffman_compute_bits_nbits = PS32.New(257);
     private SPtr<PTable> generate_codes_counts = SPtr<PTable>.New(256);
     private PU16 generate_codes_codes_counts = PU16.New(33);
-    private PutBitContext encode_plane_slice_pb = new PutBitContext();
     private SPtr<PU8> predict_slice_decorrelated = SPtr<PU8>.New(2);
     private SPtr<PU8> predict_slice_data = SPtr<PU8>.New(4);
     private PS32 predict_slice_linesize = PS32.New(4);
     private PutByteContext magy_encode_frame_pb = new PutByteContext();
-
-    public void left_predict(MagicYUVContext s, PU8 src, PU8 dst, long stride, int width, int height)
-    {
-        byte prev = 0;
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < width; i++)
-        {
-            dst[i] = (byte)(src[i] - prev);
-            prev = src[i];
-        }
-        dst += width;
-        src += (int)stride;
-        for (j = 1; j < height; j++)
-        {
-            prev = src[(int)-stride];
-            for (i = 0; i < width; i++)
-            {
-                dst[i] = (byte)(src[i] - prev);
-                prev = src[i];
-            }
-            dst += width;
-            src += (int)stride;
-        }
-    }
-
-    public sealed class MagicYUVContext : ICStruct<MagicYUVContext>
-    {
-        public AVClass @class;
-        public int frame_pred;
-        public int planes;
-        public byte format;
-        public int slice_height;
-        public int nb_slices;
-        public int correlate;
-        public PS32 hshift = PS32.New(4);
-        public PS32 vshift = PS32.New(4);
-        public SPtr<PU8> decorrelate_buf = SPtr<PU8>.New(2);
-        public SPtr<Slice> slices;
-        public SPtr<HuffEntry> he = SPtr<HuffEntry>.New(1024);
-        public LLVidEncDSPContext llvidencdsp = new();
-        public Fn23 predict;
-        public void CopyFrom(MagicYUVContext o) { @class = o.@class; frame_pred = o.frame_pred; planes = o.planes; format = o.format; slice_height = o.slice_height; nb_slices = o.nb_slices; correlate = o.correlate; hshift.CopyFrom(o.hshift); vshift.CopyFrom(o.vshift); decorrelate_buf.CopyFrom(o.decorrelate_buf); slices = o.slices; he.CopyFrom(o.he); llvidencdsp.CopyFrom(o.llvidencdsp); predict = o.predict; }
-        public void Clear() { @class = null; frame_pred = 0; planes = 0; format = 0; slice_height = 0; nb_slices = 0; correlate = 0; hshift.Clear(4); vshift.Clear(4); decorrelate_buf.Clear(2); slices = default; he.Clear(1024); llvidencdsp.Clear(); predict = null; }
-    }
-
-    public sealed class Slice : ICStruct<Slice>
-    {
-        public int width;
-        public int height;
-        public int encode_raw;
-        public uint pos;
-        public uint size;
-        public PU8 slice;
-        public PU8 dst;
-        public PS64 counts = PS64.New(256);
-        public void CopyFrom(Slice o) { width = o.width; height = o.height; encode_raw = o.encode_raw; pos = o.pos; size = o.size; slice = o.slice; dst = o.dst; counts.CopyFrom(o.counts); }
-        public void Clear() { width = 0; height = 0; encode_raw = 0; pos = 0; size = 0; slice = default; dst = default; counts.Clear(256); }
-    }
-
-    public sealed class HuffEntry : ICStruct<HuffEntry>
-    {
-        public byte len;
-        public uint code;
-        public void CopyFrom(HuffEntry o) { len = o.len; code = o.code; }
-        public void Clear() { len = 0; code = 0; }
-    }
-
-    public void gradient_predict(MagicYUVContext s, PU8 src, PU8 dst, long stride, int width, int height)
-    {
-        int left = 0;
-        int top = 0;
-        int lefttop = 0;
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < width; i++)
-        {
-            dst[i] = (byte)(src[i] - left);
-            left = src[i];
-        }
-        dst += width;
-        src += (int)stride;
-        for (j = 1; j < height; j++)
-        {
-            top = src[(int)-stride];
-            left = src.V - top;
-            dst.V = (byte)left;
-            for (i = 1; i < width; i++)
-            {
-                top = src[(int)(i - stride)];
-                lefttop = src[(int)(i - (stride + 1L))];
-                left = src[i - 1];
-                dst[i] = (byte)(src[i] - top - left + lefttop);
-            }
-            dst += width;
-            src += (int)stride;
-        }
-    }
-
-    public void median_predict(MagicYUVContext s, PU8 src, PU8 dst, long stride, int width, int height)
-    {
-        PS32 left = median_predict_left;
-        left.V = 0;
-        PS32 lefttop = median_predict_lefttop;
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < width; i++)
-        {
-            dst[i] = (byte)(src[i] - left.V);
-            left.V = src[i];
-        }
-        dst += width;
-        src += (int)stride;
-        for (j = 1; j < height; j++)
-        {
-            left.V = lefttop.V = src[(int)-stride];
-            s.llvidencdsp.sub_median_pred(dst, src - (int)stride, src, width, left, lefttop);
-            dst += width;
-            src += (int)stride;
-        }
-    }
 
     public int magy_encode_init(AVCodecContext avctx)
     {
@@ -274,6 +150,48 @@ public partial class MagicYuvEnc : ImgBase
         return 0;
     }
 
+    public sealed class MagicYUVContext : ICStruct<MagicYUVContext>
+    {
+        public AVClass @class;
+        public int frame_pred;
+        public int planes;
+        public byte format;
+        public int slice_height;
+        public int nb_slices;
+        public int correlate;
+        public PS32 hshift = PS32.New(4);
+        public PS32 vshift = PS32.New(4);
+        public SPtr<PU8> decorrelate_buf = SPtr<PU8>.New(2);
+        public SPtr<Slice> slices;
+        public SPtr<HuffEntry> he = SPtr<HuffEntry>.New(1024);
+        public LLVidEncDSPContext llvidencdsp = new();
+        public Fn23 predict;
+        public void CopyFrom(MagicYUVContext o) { @class = o.@class; frame_pred = o.frame_pred; planes = o.planes; format = o.format; slice_height = o.slice_height; nb_slices = o.nb_slices; correlate = o.correlate; hshift.CopyFrom(o.hshift); vshift.CopyFrom(o.vshift); decorrelate_buf.CopyFrom(o.decorrelate_buf); slices = o.slices; he.CopyFrom(o.he); llvidencdsp.CopyFrom(o.llvidencdsp); predict = o.predict; }
+        public void Clear() { @class = null; frame_pred = 0; planes = 0; format = 0; slice_height = 0; nb_slices = 0; correlate = 0; hshift.Clear(4); vshift.Clear(4); decorrelate_buf.Clear(2); slices = default; he.Clear(1024); llvidencdsp.Clear(); predict = null; }
+    }
+
+    public sealed class Slice : ICStruct<Slice>
+    {
+        public int width;
+        public int height;
+        public int encode_raw;
+        public uint pos;
+        public uint size;
+        public PU8 slice;
+        public PU8 dst;
+        public PS64 counts = PS64.New(256);
+        public void CopyFrom(Slice o) { width = o.width; height = o.height; encode_raw = o.encode_raw; pos = o.pos; size = o.size; slice = o.slice; dst = o.dst; counts.CopyFrom(o.counts); }
+        public void Clear() { width = 0; height = 0; encode_raw = 0; pos = 0; size = 0; slice = default; dst = default; counts.Clear(256); }
+    }
+
+    public sealed class HuffEntry : ICStruct<HuffEntry>
+    {
+        public byte len;
+        public uint code;
+        public void CopyFrom(HuffEntry o) { len = o.len; code = o.code; }
+        public void Clear() { len = 0; code = 0; }
+    }
+
     public void calculate_codes(SPtr<HuffEntry> he, PU16 codes_count)
     {
         for (uint i = 32u, nb_codes = 0u; i > 0u; i--)
@@ -286,18 +204,6 @@ public partial class MagicYuvEnc : ImgBase
         {
             he[(int)i2].code = codes_count[he[(int)i2].len];
             codes_count[he[(int)i2].len]++;
-        }
-    }
-
-    public void count_usage(PU8 src, int width, int height, PS64 counts)
-    {
-        for (int j = 0; j < height; j++)
-        {
-            for (int i = 0; i < width; i++)
-            {
-                counts[src[i]]++;
-            }
-            src += width;
         }
     }
 
@@ -442,25 +348,6 @@ public partial class MagicYuvEnc : ImgBase
         dst.V = 1;
         dst[1] = (byte)prediction;
         memcpy(dst + 2, src, (int)count);
-    }
-
-    public void encode_plane_slice(PU8 src, PU8 dst, uint dst_size, int width, int height, SPtr<HuffEntry> he, int prediction)
-    {
-        PutBitContext pb = encode_plane_slice_pb;
-        init_put_bits(pb, dst, (int)dst_size);
-        put_bits(pb, 8, 0u);
-        put_bits(pb, 8, (uint)prediction);
-        for (int j = 0; j < height; j++)
-        {
-            for (int i = 0; i < width; i++)
-            {
-                int idx = src[i];
-                int len = he[idx].len;
-                put_bits(pb, len, he[idx].code);
-            }
-            src += width;
-        }
-        flush_put_bits(pb);
     }
 
     public int encode_slice(AVCodecContext avctx, object tdata, int n, int threadnr)

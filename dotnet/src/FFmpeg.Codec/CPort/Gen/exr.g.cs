@@ -61,14 +61,7 @@ public partial class Exr : ImgBase
     public delegate void Fn24(PU8 a0, long a1);
     private PU64 huf_canonical_code_table_n = PU64.New(59);
     private GetBitContext huf_unpack_enc_table_gbit = new GetBitContext();
-    private GetBitContext huf_decode_gbit = new GetBitContext();
-    private PU16 wav_decode_i00 = PU16.New(1);
-    private PU16 wav_decode_i01 = PU16.New(1);
-    private PU16 wav_decode_i10 = PU16.New(1);
-    private PU16 wav_decode_i11 = PU16.New(1);
     private GetByteContext piz_uncompress_gb = new GetByteContext();
-    private SPtr<PU8> pxr24_uncompress_ptr = SPtr<PU8>.New(4);
-    private PU16 b44_uncompress_tmp_buffer = PU16.New(16);
     private PF32 idct_1d_alpha = PF32.New(4);
     private PF32 idct_1d_beta = PF32.New(4);
     private PF32 idct_1d_theta = PF32.New(4);
@@ -204,50 +197,6 @@ public partial class Exr : ImgBase
         public void Clear() { xsub = 0; ysub = 0; pixel_type = 0; }
     }
 
-    public int rle(PU8 dst, PU8 src, int compressed_size, int uncompressed_size)
-    {
-        PU8 d = dst;
-        PS8 s = src.S8();
-        int ssize = compressed_size;
-        int dsize = uncompressed_size;
-        PU8 dend = d + dsize;
-        int count = 0;
-        while (ssize > 0)
-        {
-            count = s.Get();
-            if (count < 0)
-            {
-                count = -count;
-                if ((dsize -= count) < 0 || (ssize -= count + 1) < 0)
-                {
-                    return AVERROR_INVALIDDATA;
-                }
-                while (count-- != 0)
-                {
-                    d.Put((byte)s.Get());
-                }
-            }
-            else
-            {
-                count++;
-                if ((dsize -= count) < 0 || (ssize -= 2) < 0)
-                {
-                    return AVERROR_INVALIDDATA;
-                }
-                while (count-- != 0)
-                {
-                    d.Put((byte)s.V);
-                }
-                s++;
-            }
-        }
-        if (dend != d)
-        {
-            return AVERROR_INVALIDDATA;
-        }
-        return 0;
-    }
-
     public int rle_uncompress(EXRContext ctx, PU8 src, int compressed_size, int uncompressed_size, EXRThreadData td)
     {
         int ret = rle(td.tmp, src, compressed_size, uncompressed_size);
@@ -274,15 +223,6 @@ public partial class Exr : ImgBase
         i = k - 1;
         memset((lut + k).U8(), 0, (int)(ulong)((USHORT_RANGE - k) * 2));
         return (ushort)i;
-    }
-
-    public void apply_lut(PU16 lut, PU16 dst, int dsize)
-    {
-        int i = 0;
-        for (i = 0; i < dsize; ++i)
-        {
-            dst[i] = lut[dst[i]];
-        }
     }
 
     public void huf_canonical_code_table(PU64 freq)
@@ -406,36 +346,6 @@ public partial class Exr : ImgBase
         return ff_vlc_init_sparse(td.vlc, 12, j, td.he_len, 1, 1, td.he_code.U8(), 4, 4, td.he_sym.U8(), 2, 2, 0);
     }
 
-    public int huf_decode(VLC vlc, GetByteContext gb, int nbits, int run_sym, int no, PU16 @out)
-    {
-        GetBitContext gbit = huf_decode_gbit;
-        int oe = 0;
-        init_get_bits(gbit, gb.buffer, nbits);
-        while (get_bits_left(gbit) > 0 && oe < no)
-        {
-            ushort x = (ushort)get_vlc2(gbit, vlc.table, 12, 3);
-            if (x == run_sym)
-            {
-                int run = (int)get_bits(gbit, 8);
-                ushort fill = 0;
-                if (oe == 0 || oe + run > no)
-                {
-                    return AVERROR_INVALIDDATA;
-                }
-                fill = @out[oe - 1];
-                while (run-- > 0)
-                {
-                    @out[oe++] = fill;
-                }
-            }
-            else
-            {
-                @out[oe++] = x;
-            }
-        }
-        return 0;
-    }
-
     public int huf_uncompress(EXRContext s, EXRThreadData td, GetByteContext gb, PU16 dst, int dst_size)
     {
         int im = 0;
@@ -505,92 +415,6 @@ public partial class Exr : ImgBase
         int aa = d + bb - A_OFFSET & MOD_MASK;
         b.V = (ushort)bb;
         a.V = (ushort)aa;
-    }
-
-    public void wav_decode(PU16 @in, int nx, int ox, int ny, int oy, ushort mx)
-    {
-        int w14 = (mx < 1 << 14 ? 1 : 0);
-        int n = imin(nx, ny);
-        int p = 1;
-        int p2 = 0;
-        while (p <= n)
-        {
-            p <<= 1;
-        }
-        p >>= 1;
-        p2 = p;
-        p >>= 1;
-        while (p >= 1)
-        {
-            PU16 py = @in;
-            PU16 ey = @in + oy * (ny - p2);
-            PU16 i00 = wav_decode_i00;
-            PU16 i01 = wav_decode_i01;
-            PU16 i10 = wav_decode_i10;
-            PU16 i11 = wav_decode_i11;
-            int oy1 = oy * p;
-            int oy2 = oy * p2;
-            int ox1 = ox * p;
-            int ox2 = ox * p2;
-            for (; py <= ey; py += oy2)
-            {
-                PU16 px = py;
-                PU16 ex = py + ox * (nx - p2);
-                for (; px <= ex; px += ox2)
-                {
-                    PU16 p01 = px + ox1;
-                    PU16 p10 = px + oy1;
-                    PU16 p11 = p10 + ox1;
-                    if (w14 != 0)
-                    {
-                        wdec14(px.V, p10.V, i00, i10);
-                        wdec14(p01.V, p11.V, i01, i11);
-                        wdec14(i00.V, i01.V, px, p01);
-                        wdec14(i10.V, i11.V, p10, p11);
-                    }
-                    else
-                    {
-                        wdec16(px.V, p10.V, i00, i10);
-                        wdec16(p01.V, p11.V, i01, i11);
-                        wdec16(i00.V, i01.V, px, p01);
-                        wdec16(i10.V, i11.V, p10, p11);
-                    }
-                }
-                if ((nx & p) != 0)
-                {
-                    PU16 p102 = px + oy1;
-                    if (w14 != 0)
-                    {
-                        wdec14(px.V, p102.V, i00, p102);
-                    }
-                    else
-                    {
-                        wdec16(px.V, p102.V, i00, p102);
-                    }
-                    px.V = i00.V;
-                }
-            }
-            if ((ny & p) != 0)
-            {
-                PU16 px2 = py;
-                PU16 ex2 = py + ox * (nx - p2);
-                for (; px2 <= ex2; px2 += ox2)
-                {
-                    PU16 p012 = px2 + ox1;
-                    if (w14 != 0)
-                    {
-                        wdec14(px2.V, p012.V, i00, p012);
-                    }
-                    else
-                    {
-                        wdec16(px2.V, p012.V, i00, p012);
-                    }
-                    px2.V = i00.V;
-                }
-            }
-            p2 = p;
-            p >>= 1;
-        }
     }
 
     public int piz_uncompress(EXRContext s, PU8 src, int ssize, int dsize, EXRThreadData td)
@@ -690,93 +514,6 @@ public partial class Exr : ImgBase
         return 0;
     }
 
-    public int pxr24_uncompress(EXRContext s, PU8 src, int compressed_size, int uncompressed_size, EXRThreadData td)
-    {
-        ulong dest_len = 0;
-        ulong expected_len = 0UL;
-        PU8 @in = td.tmp;
-        PU8 @out = default;
-        int c = 0;
-        int i = 0;
-        int j = 0;
-        for (i = 0; i < s.nb_channels; i++)
-        {
-            if ((uint)s.channels[i].pixel_type == (uint)EXR_FLOAT)
-            {
-                expected_len += (ulong)(td.xsize * td.ysize * 3);
-            }
-            else if ((uint)s.channels[i].pixel_type == (uint)EXR_HALF)
-            {
-                expected_len += (ulong)(td.xsize * td.ysize * 2);
-            }
-            else
-            {
-                expected_len += (ulong)(td.xsize * td.ysize * 4);
-            }
-        }
-        dest_len = expected_len;
-        if (uncompress(td.tmp, ref dest_len, src, (ulong)compressed_size) != 0)
-        {
-            return AVERROR_INVALIDDATA;
-        }
-        else if (dest_len != expected_len)
-        {
-            return AVERROR_INVALIDDATA;
-        }
-        @out = td.uncompressed_data;
-        for (i = 0; i < td.ysize; i++)
-        {
-            for (c = 0; c < s.nb_channels; c++)
-            {
-                EXRChannel channel = s.channels[c];
-                SPtr<PU8> ptr = pxr24_uncompress_ptr;
-                uint pixel = 0u;
-                switch ((uint)channel.pixel_type)
-                {
-                    case (uint)EXR_FLOAT:
-                        ptr.V = @in;
-                        ptr[1] = ptr.V + td.xsize;
-                        ptr[2] = ptr[1] + td.xsize;
-                        @in = ptr[2] + td.xsize;
-                        for (j = 0; j < td.xsize; ++j)
-                        {
-                            uint diff = (uint)ptr.V++.V << 24 | (uint)(ptr[1]++.V << 16) | (uint)(ptr[2]++.V << 8);
-                            pixel += diff;
-                            bytestream_put_le32(ref @out, pixel);
-                        }
-                        break;
-                    case (uint)EXR_HALF:
-                        ptr.V = @in;
-                        ptr[1] = ptr.V + td.xsize;
-                        @in = ptr[1] + td.xsize;
-                        for (j = 0; j < td.xsize; j++)
-                        {
-                            uint diff2 = (uint)(ptr.V++.V << 8 | ptr[1]++.V);
-                            pixel += diff2;
-                            bytestream_put_le16(ref @out, pixel);
-                        }
-                        break;
-                    case (uint)EXR_UINT:
-                        ptr.V = @in;
-                        ptr[1] = ptr.V + td.xsize;
-                        ptr[2] = ptr[1] + td.xsize;
-                        ptr[3] = ptr[2] + td.xsize;
-                        @in = ptr[3] + td.xsize;
-                        for (j = 0; j < td.xsize; ++j)
-                        {
-                            uint diff3 = (uint)ptr.V++.V << 24 | (uint)(ptr[1]++.V << 16) | (uint)(ptr[2]++.V << 8) | ptr[3]++.V;
-                            pixel += diff3;
-                            bytestream_put_le32(ref @out, pixel);
-                        }
-                        break;
-                    default:
-                        return AVERROR_INVALIDDATA;
-                }
-            }
-        }
-        return 0;
-    }
-
     public void unpack_14(PU8 b, PU16 s)
     {
         ushort shift = (ushort)(b[2] >> 2 & 15);
@@ -827,98 +564,6 @@ public partial class Exr : ImgBase
         {
             s[i] = s.V;
         }
-    }
-
-    public int b44_uncompress(EXRContext s, PU8 src, int compressed_size, int uncompressed_size, EXRThreadData td)
-    {
-        PS8 sr = src.S8();
-        int stay_to_uncompress = compressed_size;
-        int nb_b44_block_w = 0;
-        int nb_b44_block_h = 0;
-        int index_tl_x = 0;
-        int index_tl_y = 0;
-        int index_out = 0;
-        int index_tmp = 0;
-        PU16 tmp_buffer = b44_uncompress_tmp_buffer;
-        int c = 0;
-        int iY = 0;
-        int iX = 0;
-        int y = 0;
-        int x = 0;
-        int target_channel_offset = 0;
-        // calc B44 block count
-        nb_b44_block_w = td.xsize / 4;
-        if (td.xsize % 4 != 0)
-        {
-            nb_b44_block_w++;
-        }
-        nb_b44_block_h = td.ysize / 4;
-        if (td.ysize % 4 != 0)
-        {
-            nb_b44_block_h++;
-        }
-        for (c = 0; c < s.nb_channels; c++)
-        {
-            if ((uint)s.channels[c].pixel_type == (uint)EXR_HALF)
-            {
-                for (iY = 0; iY < nb_b44_block_h; iY++)
-                {
-                    for (iX = 0; iX < nb_b44_block_w; iX++)
-                    {
-                        if (stay_to_uncompress < 3)
-                        {
-                            return AVERROR_INVALIDDATA;
-                        }
-                        if (src[compressed_size - stay_to_uncompress + 2] == 0xfc)
-                        {
-                            unpack_3(sr.U8(), tmp_buffer);
-                            sr += 3;
-                            stay_to_uncompress -= 3;
-                        }
-                        else
-                        {
-                            if (stay_to_uncompress < 14)
-                            {
-                                return AVERROR_INVALIDDATA;
-                            }
-                            unpack_14(sr.U8(), tmp_buffer);
-                            sr += 14;
-                            stay_to_uncompress -= 14;
-                        }
-                        // copy data to uncompress buffer (B44 block can exceed target resolution)
-                        index_tl_x = iX * 4;
-                        index_tl_y = iY * 4;
-                        for (y = index_tl_y; y < imin(index_tl_y + 4, td.ysize); y++)
-                        {
-                            for (x = index_tl_x; x < imin(index_tl_x + 4, td.xsize); x++)
-                            {
-                                index_out = target_channel_offset * td.xsize + y * td.channel_line_size + 2 * x;
-                                index_tmp = (y - index_tl_y) * 4 + (x - index_tl_x);
-                                td.uncompressed_data[index_out] = (byte)(tmp_buffer[index_tmp] & 0xff);
-                                td.uncompressed_data[index_out + 1] = (byte)(tmp_buffer[index_tmp] >> 8);
-                            }
-                        }
-                    }
-                }
-                target_channel_offset += 2;
-            }
-            else
-            {
-                if (stay_to_uncompress < td.ysize * td.xsize * 4)
-                {
-                    return AVERROR_INVALIDDATA;
-                }
-                for (y = 0; y < td.ysize; y++)
-                {
-                    index_out = target_channel_offset * td.xsize + y * td.channel_line_size;
-                    memcpy(td.uncompressed_data + index_out, sr.U8(), (int)(ulong)(td.xsize * 4));
-                    sr += td.xsize * 4;
-                }
-                target_channel_offset += 4;
-                stay_to_uncompress -= td.ysize * td.xsize * 4;
-            }
-        }
-        return 0;
     }
 
     public int ac_uncompress(EXRContext s, GetByteContext gb, PF32 block)
@@ -991,19 +636,6 @@ public partial class Exr : ImgBase
         blk[5 * step] = gamma[2] - beta[2];
         blk[6 * step] = gamma[1] - beta[1];
         blk[7 * step] = gamma.V - beta.V;
-    }
-
-    public void dct_inverse(PF32 block)
-    {
-        for (int i = 0; i < 8; i++)
-        {
-            idct_1d(block + i, 8);
-        }
-        for (int i2 = 0; i2 < 8; i2++)
-        {
-            idct_1d(block, 1);
-            block += 8;
-        }
     }
 
     public void convert(float y, float u, float v, PF32 b, PF32 g, PF32 r)
@@ -1540,21 +1172,10 @@ public partial class Exr : ImgBase
                     {
                         memset(ptr, 0, (int)(ulong)bxmin);
                     }
-                    if ((uint)s.pixel_type == (uint)EXR_FLOAT)
+                    if ((uint)s.pixel_type == (uint)EXR_FLOAT || (uint)s.pixel_type == (uint)EXR_HALF)
                     {
-                        // 32-bit
-                        for (int x2 = 0; x2 < xsize; x2++, ptr_x += step)
-                        {
-                            AV_WN32A(ptr_x, bytestream_get_le32(ref src2));
-                        }
-                    }
-                    else if ((uint)s.pixel_type == (uint)EXR_HALF)
-                    {
-                        // 16-bit
-                        for (int x3 = 0; x3 < xsize; x3++, ptr_x += step)
-                        {
-                            AV_WN16A(ptr_x, (ushort)bytestream_get_le16(ref src2));
-                        }
+                        copy_samples(ptr_x, src2, xsize, step, (uint)s.pixel_type == (uint)EXR_HALF ? 2 : 4);
+                        ptr_x += xsize * step;
                     }
                     // Zero out the end if xmax+1 is not w
                     if ((s.desc.flags & 16UL) != 0 || c == 0)
@@ -1585,17 +1206,16 @@ public partial class Exr : ImgBase
                 // Zero out the start if xmin is not 0
                 memset(ptr_x2.U8(), 0, (int)(ulong)bxmin);
                 ptr_x2 += window_xoffset * s.desc.nb_components;
-                for (x = 0; x < xsize; x++)
+                x = rgb_channel_count + (!channel_buffer[3].IsNull ? 1 : 0);
+                for (c = 0; c < rgb_channel_count; c++)
                 {
-                    for (c = 0; c < rgb_channel_count; c++)
-                    {
-                        ptr_x2.Put((ushort)(bytestream_get_le32(ref rgb[c]) >> 16));
-                    }
-                    if (!channel_buffer[3].IsNull)
-                    {
-                        ptr_x2.Put((ushort)(bytestream_get_le32(ref a) >> 16));
-                    }
+                    copy_high(ptr_x2 + c, rgb[c], xsize, x);
                 }
+                if (!channel_buffer[3].IsNull)
+                {
+                    copy_high(ptr_x2 + rgb_channel_count, a, xsize, x);
+                }
+                ptr_x2 += xsize * x;
                 // Zero out the end if xmax+1 is not w
                 memset(ptr_x2.U8(), 0, (int)(ulong)axmax);
                 channel_buffer.V += td.channel_line_size;

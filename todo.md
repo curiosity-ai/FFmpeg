@@ -9,13 +9,14 @@ Finished = every component of this C build except the "out of scope" list at the
 measured with a ratio of at most 2.0.
 
 ## Sample sweep
-`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run (main with port/audiodec round 2): 1630 identical, 35 with
-known gaps only (28 of them need an AV1 decoder, which C lacks in this build too), 1 different:
+`dotnet/tools/fate-sweep.sh` compares demux, decode and remux of 1666 FATE samples with C. Last run: 1658 identical, 7 with known gaps only, 1 different:
+- [ ] AC-4 parser (4 samples) and DRA to MPEG-TS (1 sample)
+- RISE.BIK and networkBackbone: C varies between its own runs in the damaged part
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
 
 ## Speed targets
 `dotnet/tools/perf-report.sh` measures them all. Interim numbers from a busy machine: VVC 1.28x (1.24x without AVX-512), HEVC about 1.2x,
-VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and once without AVX-512.
+VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, and once without AVX-512.
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
@@ -80,14 +81,13 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
   - differs from C with SIMD about as much as C differs from itself without: uspp, fftfilt, convolve, fftdnoiz, bm3d (group=8:sigma=300: max 35, C 159),
     sobel with delta < 0, v360 16-bit bilinear near 65535. Automatic scaling without accurate_rnd: as noted for SwScale
   - C varies between runs: greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
-  - Missing: overlay with premultiplied alpha, drawbox box_source, uspp with codecs other than snow. **SwScale has no float formats** (gbrpf32,
-    grayf32, rgbf32, yaf32 ...), so filters that need them (exposure, ...) fail when a conversion has to be inserted
+  - Missing: overlay with premultiplied alpha, drawbox box_source, uspp with codecs other than snow. In work
   - Not compared: fieldhint, fieldmatch/find_rect logs with matches, lut1d .cube/.csp, ccrepack with real captions, qp tables and motion vectors of
     real decoders, ciescope xyz12le, framepack/addroi side data, cellauto from file. graphmonitor names the graph's ends differently
   - Speed: at most 2.0x; closest gainmap (luma) 1.99, atadenoise 1.93, displace mirror 1.90, bayer 1.89, bm3d 1.88, colorcorrect 1.86
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
-  - lut3d lacks float RGB; volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked
+  - volume replaygain is not supported; yadif yuv420p14 and nv12 boxblur mismatches to be re-checked
 
 ## Wave 2
 - [x] AAC-LC encoder (nmr, twoloop, fast), ADTS and LATM/LOAS, USAC frequency-domain decoding; encoder 0.6-1.1x C
@@ -122,6 +122,9 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
 - [x] `ffmpeg-net probe` (ffprobe, all 7 writers). Differences left are missing decoders/parsers, HEVC alpha/LCEVC/Dolby Vision side data
   - The tool lacks: -copytb (rejected), view specifiers, LCEVC parser, ffmetadata muxer
   - Damaged input: h264-slices.h264 and mpeg4-h263p.h263 differ for some seeds; -err_detect ignore_err for h263, msmpeg4v2, flv1
+  - All 270 formats of C, float and half float, Bayer and XYZ included. 93778 format pairs identical, 4294 differ: mono padding bits; last pixel or chroma
+    sample at odd widths (rgb4/bgr4, packed 4:2:2, y210/y212, p010/p016, yuyv/nv24 to yuv420p); Bayer at odd widths; gbrpXX to gbrapXX (C copies half
+    of each row). yuvj sources are not verified
   - Scaling without accurate_rnd (C's default) is byte-identical to C -cpuflags 0; against C with SIMD the maximum difference is 1, as for C
     itself (420 to rgb24: identical to C with SIMD, C itself differs by 3)
   - Float decoders to s16: maximum difference 1, on up to 0.065% of samples; C against itself 1, up to 0.063%
@@ -135,7 +138,7 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
   all 90 samples are identical that C can decode
   - VVC speed fixed: deblocking and transforms vectorised. H.274 film grain (H.264, HEVC, VVC), HEVC alpha, MV-HEVC and -view_ids done
   - VC-1 1.71-1.78x, RV40 1.51x. Interlaced VC-1 with two motion vectors allocates 68 KB per frame
-  - Error concealment done; damaged files differ only where C varies itself. vc1image/wmv3image untested (no samples); AOM film grain from T.35 missing
+  - Error concealment done; damaged files differ only where C varies itself. vc1image/wmv3image untested (no samples); several AOM film grain sets in one message are decoded, where C fails with ENOMEM (bug in side_data.c)
   - AV1 decoding is out of scope: C has no software decoder in this build either
   - av1: C itself only decodes with hardware
 - [x] Containers: ASF, WTV, RealMedia, MXF, GXF, NUT, NSV, HLS, DASH, Smooth Streaming, HDS, segment, tee, fifo, concat, spdif, SWF, AVIF/HEIF, CENC and
@@ -148,14 +151,13 @@ VC-1 1.76x (1.83x). The whole table has to be repeated on a quiet machine, and o
   - Smooth Streaming with -b:a 0 equals C -cpuflags 0
 - [x] Older desktop, professional and game formats: 235 decoders, 29 encoders and their containers, mostly machine-translated (`tools/c2cs`)
   - All image formats and small video encoders too. Checked with generated streams (SyntheticTests) where no sample exists
-  - Ported but never compared: video agm cdtoons clearvideo cpia cri gdv hnm4 imm5 mobiclip msa1 mvdv prosumer scpr sga xl prores_raw photocd rw2
-    simbiosis_imx pgx xpm; adpcm agm circus ima_{acorn,escape,hvqm2,hvqm4,magix,moflex,pda} n64 psxc zork; cbd2 and gremlin dpcm; fastaudio,
-    interplay_acm, misc4; about 35 demuxers. In work
+  - Codecs without samples are compared with generated streams (tools/gen/synthetic.py, GeneratedStreamTests, SyntheticTests): made-up payloads, no
+    recordings. Not covered: AGM6, xpm with 4 characters per pixel, mono ima_magix (C does not support it); sga LZSS by hand only
   - Other compressed bytes than C (.NET's deflate), identical pictures: png, apng, zlib, flashsv, flashsv2, pdv, zmbv, exr zip, tiff deflate
   - C differs from itself: VC-2 above 8 bit with slices not a multiple of 4 wide (SSE4 against scalar, port = scalar); vmix (port = SIMD);
     RISE.BIK, networkBackbone, 4xm/version2, meetsquid vary between runs
-  - Close to the speed limit: dirac main profile 1.99-2.01, roq 1.95, lscr 1.86-1.93, escape124 1.89. In work
-  - Garbage per frame: jpeg2000/r3d 1-2 MB, imm6 52 KB, escape124 16 KB, 4xm 7.5 KB, indeo3 4.9 KB. In work
+  - Speed: dirac 1.58, roq 1.51, lscr 1.22, escape124 1.73 (the higher of with and without AVX-512)
+  - [ ] Garbage per frame: exr 7-22 KB, tdsc 13 KB, tiff 11 KB; the others are below 1 KB
 - [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
   HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
   - Damaged streams can differ between 1 and N threads, as in C

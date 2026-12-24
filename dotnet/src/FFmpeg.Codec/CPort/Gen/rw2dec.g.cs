@@ -36,6 +36,9 @@ public partial class Rw2 : ImgBase
     public const int AV_TIFF_LONG = 4;
     public const int AV_TIFF_SHORT = 3;
     public const int AV_TIFF_STRING = 2;
+    private PU8 build_tables_lens = PU8.New(8209);
+    private PU16 build_tables_vals = PU16.New(8209);
+    private PU16 build_tables_syms = PU16.New(8209);
     private PS32 decode_stripe_line_base = PS32.New(4);
     private PS32 decode_stripe_cur = PS32.New(4);
     private BitstreamContextLE decode_stripe_bc = new BitstreamContextLE();
@@ -177,11 +180,11 @@ public partial class Rw2 : ImgBase
 
     public sealed class RW2Code : ICStruct<RW2Code>
     {
-        public PU8 len = PU8.New(1);
-        public PU16 code = PU16.New(1);
-        public PS16 sym = PS16.New(1);
-        public void CopyFrom(RW2Code o) { len.V = o.len.V; code.V = o.code.V; sym.V = o.sym.V; }
-        public void Clear() { len.V = 0; code.V = 0; sym.V = 0; }
+        public byte len;
+        public ushort code;
+        public short sym;
+        public void CopyFrom(RW2Code o) { len = o.len; code = o.code; sym = o.sym; }
+        public void Clear() { len = 0; code = 0; sym = 0; }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -297,6 +300,9 @@ public partial class Rw2 : ImgBase
     {
         RW2Coding c = s.h.c;
         int nb = 0;
+        PU8 lens = build_tables_lens;
+        PU16 vals = build_tables_vals;
+        PU16 syms = build_tables_syms;
         // A code per magnitude where both fit and nothing is shifted, the rest escape
         for (int k = 0; k < 17; k++)
         {
@@ -308,17 +314,21 @@ public partial class Rw2 : ImgBase
             }
             if (c.code_shift[k] != 0 || k >= 13 || len + k > RW2_JOINT_BITS)
             {
-                s.codes[nb++].CopyFrom(new RW2Code { len = PU8.Of([(byte)len]), code = PU16.Of([(ushort)code]), sym = PS16.Of([(short)(RW2_SYM_ESC + k)]) });
+                lens[nb] = (byte)len;
+                vals[nb] = (ushort)code;
+                syms[nb++] = (ushort)(RW2_SYM_ESC + k);
                 continue;
             }
             for (int m = 0; m < 1 << k; m++)
             {
                 int d = k != 0 && m >> k - 1 == 0 ? m + 1 - (1 << k) : m;
-                s.codes[nb++].CopyFrom(new RW2Code { len = PU8.Of([(byte)(len + k)]), code = PU16.Of([(ushort)(code << k | m)]), sym = PS16.Of([(short)(RW2_SYM_DELTA + d)]) });
+                lens[nb] = (byte)(len + k);
+                vals[nb] = (ushort)(code << k | m);
+                syms[nb++] = (ushort)(RW2_SYM_DELTA + d);
             }
         }
         ff_vlc_free(s.vlc);
-        int ret = ff_vlc_init_sparse(s.vlc, RW2_VLC_BITS, nb, s.codes.V.len, 1, 1, s.codes.V.code.U8(), 1, 2, s.codes.V.sym.U8(), 1, 2, 8);
+        int ret = ff_vlc_init_sparse(s.vlc, RW2_VLC_BITS, nb, lens, 1, 1, vals.U8(), 2, 2, syms.U8(), 2, 2, 8);
         if (ret < 0)
         {
             return ret;

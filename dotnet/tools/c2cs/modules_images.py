@@ -18,18 +18,66 @@ MODULES['ImgBase'] = dict(src=[f if '/' in f else f'libavcodec/{f}.c' for f in '
     sptr=[('f', 'Jpeg2000Cblk', 'passes'), ('f', 'Jpeg2000Cblk', 'layers')],
     patch={'typedef struct Code{': 'typedef struct LzwCode{', '}Code;': '}LzwCode;', '    Code tab[': '    LzwCode tab['})
 
-m('AliasPix', 'aliaspixdec'); m('AliasPixEnc', 'aliaspixenc'); m('BrenderPix', 'brenderpix'); m('Dds', 'dds')
-m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', patch={
+m('AliasPix', 'aliaspixdec', patch={
+    '''            for (i = 0; i < count; i++) {
+                AV_WB24(out_buf, pixel);
+                out_buf += 3;
+            }
+''': '            fill24(out_buf, pixel, count); out_buf += 3 * count; i = count;\n',
+    '''            for (i = 0; i < count; i++)
+                *out_buf++ = pixel;
+''': '            memset(out_buf, pixel, count); out_buf += count; i = count;\n',
+    'static int decode_frame(': 'void fill24(uint8_t *dst, unsigned v, int n);\nstatic int decode_frame('}); m('AliasPixEnc', 'aliaspixenc'); m('BrenderPix', 'brenderpix'); m('Dds', 'dds')
+m('Dpx', 'dpx', patch=hw('dpx') | {'static void unpack_frame(AVCodecContext *avctx': 'int unpack_fast(AVCodecContext *avctx, DPXDecContext *dpx, AVFrame *p, const uint8_t *buf, int elements, int endian);\nstatic void unpack_frame(AVCodecContext *avctx', '        unpack_frame(avctx, p, buf,': '        if (!unpack_fast(avctx, dpx, p, buf, dpx->components, dpx->endian)) unpack_frame(avctx, p, buf,'}); m('DpxEnc', 'dpxenc'); m('Exr', 'exr exrdsp', base='ImgBase', skip=['dct_inverse', 'rle', 'reorder_pixels_scalar', 'predictor_scalar', 'apply_lut', 'huf_decode', 'wav_decode', 'pxr24_uncompress', 'b44_uncompress'], patch={
+    '''                if (s->pixel_type == EXR_FLOAT) {
+                    // 32-bit
+                    for (int x = 0; x < xsize; x++, ptr_x += step)
+                        AV_WN32A(ptr_x, bytestream_get_le32(&src));
+                } else if (s->pixel_type == EXR_HALF) {
+                    // 16-bit
+                    for (int x = 0; x < xsize; x++, ptr_x += step)
+                        AV_WN16A(ptr_x, bytestream_get_le16(&src));
+                }
+''': '                if (s->pixel_type == EXR_FLOAT || s->pixel_type == EXR_HALF) { copy_samples(ptr_x, src, xsize, step, s->pixel_type == EXR_HALF ? 2 : 4); ptr_x += xsize * step; }\n',
+    '''            for (x = 0; x < xsize; x++) {
+                for (c = 0; c < rgb_channel_count; c++) {
+                    *ptr_x++ = bytestream_get_le32(&rgb[c]) >> 16;
+                }
+
+                if (channel_buffer[3])
+                    *ptr_x++ = bytestream_get_le32(&a) >> 16;
+            }
+''': '''            x = rgb_channel_count + (channel_buffer[3] ? 1 : 0);
+            for (c = 0; c < rgb_channel_count; c++) copy_high(ptr_x + c, rgb[c], xsize, x);
+            if (channel_buffer[3]) copy_high(ptr_x + rgb_channel_count, a, xsize, x);
+            ptr_x += xsize * x;
+''',
+    'static int decode_block(AVCodecContext *avctx, void *tdata,': '''void copy_samples(uint8_t *dst, const uint8_t *src, int n, int step, int size);
+void copy_high(uint16_t *dst, const uint8_t *src, int n, int step);
+static int decode_block(AVCodecContext *avctx, void *tdata,''',
+
     '    HuffEntry *he;': '    uint8_t *he_len; uint16_t *he_sym; uint32_t *he_code;', 'td->he[j].sym': 'td->he_sym[j]', 'td->he[j].len': 'td->he_len[j]', 'td->he[j].code': 'td->he_code[j]',
     '&td->he[0].len, sizeof(td->he[0]), sizeof(td->he[0].len)': 'td->he_len, 1, 1', '&td->he[0].code, sizeof(td->he[0]), sizeof(td->he[0].code)': 'td->he_code, 4, 4', '&td->he[0].sym, sizeof(td->he[0]), sizeof(td->he[0].sym)': 'td->he_sym, 2, 2',
     'if (!td->he)': 'if (!td->he_len)', 'td->he = av_calloc(HUF_ENCSIZE, sizeof(*td->he));': '{ td->he_len = av_calloc(HUF_ENCSIZE, 1); td->he_sym = av_calloc(HUF_ENCSIZE, 2); td->he_code = av_calloc(HUF_ENCSIZE, 4); }',
     '|| !td->he)': '|| !td->he_len)', 'av_freep(&td->he);': 'av_freep(&td->he_len);'}); m('ExrEnc', 'exrenc', base='ImgBase')
-m('Hdr', 'hdrdec'); m('HdrEnc', 'hdrenc'); m('Pcx', 'pcx'); m('PcxEnc', 'pcxenc'); m('Pgx', 'pgxdec'); m('PhotoCd', 'photocd'); m('Pictor', 'pictordec')
+m('Hdr', 'hdrdec'); m('HdrEnc', 'hdrenc'); m('Pcx', 'pcx', skip=['pcx_rle_decode'], patch={
+    '''            for (x = 0; x < w; x++) {
+                ptr[3 * x]     = scanline[x];
+                ptr[3 * x + 1] = scanline[x + bytes_per_line];
+                ptr[3 * x + 2] = scanline[x + (bytes_per_line << 1)];
+            }
+''': '            join_planes(ptr, scanline, w, bytes_per_line);\n',
+    'static int pcx_decode_frame(': 'void join_planes(uint8_t *dst, const uint8_t *src, int w, int stride);\nstatic int pcx_decode_frame('}); m('PcxEnc', 'pcxenc'); m('Pgx', 'pgxdec'); m('PhotoCd', 'photocd'); m('Pictor', 'pictordec')
 m('Jpeg2000', 'mqcdec jpeg2000dsp jpeg2000htdec jpeg2000dec', base='ImgBase', ptrtables=['dec_cxt_vlc_table0', 'dec_cxt_vlc_table1'], patch={'Jpeg2000ResLevel *rlevel = comp->reslevel + reslevelno;\n                        unsigned prcx, prcy;': 'Jpeg2000ResLevel *rlevel = comp->reslevel + FFMIN(reslevelno, codsty->nreslevels - 1);\n                        unsigned prcx, prcy;', '!frame->buf[0]': '!frame->data[0]', '    .p.profiles       = NULL_IF_CONFIG_SMALL(ff_jpeg2000_profiles),\n': ''}); m('J2kEnc', 'mqcenc j2kenc', base='ImgBase')
-m('JpegLs', 'jpeglsdec', base='ImgBase', skip=['ff_jpegls_decoder']); m('JpegLsEnc', 'jpeglsenc', base='ImgBase')
+m('JpegLs', 'jpeglsdec', base='ImgBase', skip=['ff_jpegls_decoder']); m('JpegLsEnc', 'jpeglsenc', base='ImgBase', patch={
+    'static inline void ls_encode_line(': 'void ls_encode_line(JLSState *state, PutBitContext *pb, uint8_t *tmp, const uint8_t *in, int last2, int w, int stride, int comp, int bits);\nstatic void ls_encode_line_c('})
 RCP = 'AVRawColorParams *rcp = av_raw_color_params_create_side_data(frame);\n    if (!rcp)\n        return AVERROR(ENOMEM);'
 m('ProresRaw', 'prores_raw proresdata proresdsp', patch=hw('s') | {RCP: '#if 0', 'pr->color_matrix[r][c] = av_d2q(color_matrix[r][c], INT_MAX);': 'pr->color_matrix[r][c] = av_d2q(color_matrix[r][c], INT_MAX);\n#endif'})
-m('Psd', 'psd'); m('Ptx', 'ptx'); m('Rw2', 'rw2dec tiff_common', base='ImgBase', skip=['ff_tadd_doubles_metadata', 'ff_tadd_shorts_metadata', 'ff_tadd_string_metadata', 'auto_sep', 'bprint_to_avdict', 'ff_tdecode_header'], patch={k: v for k, v in hw('s').items() if 'hw_c' not in k and 'NULL' not in k} | {RCP: '#if 0', 'rcp->codec.rw2.wb_blue = av_make_q(h->wb[2], h->wb[1]);\n    }': '}\n#endif'})
+m('Psd', 'psd'); m('Ptx', 'ptx'); m('Rw2', 'rw2dec tiff_common', base='ImgBase', skip=['ff_tadd_doubles_metadata', 'ff_tadd_shorts_metadata', 'ff_tadd_string_metadata', 'auto_sep', 'bprint_to_avdict', 'ff_tdecode_header'], patch={k: v for k, v in hw('s').items() if 'hw_c' not in k and 'NULL' not in k} | {RCP: '#if 0', 'rcp->codec.rw2.wb_blue = av_make_q(h->wb[2], h->wb[1]);\n    }': '}\n#endif', '    const RW2Coding *c = &s->h.c;\n    int nb = 0;': '    const RW2Coding *c = &s->h.c;\n    int nb = 0;\n    uint8_t lens[RW2_MAX_CODES];\n    uint16_t vals[RW2_MAX_CODES], syms[RW2_MAX_CODES];',
+    # the fields of a struct array are not adjacent bytes here, so the codes go into an array per field
+    's->codes[nb++] = (RW2Code){ len, code, RW2_SYM_ESC + k };': 'lens[nb] = len; vals[nb] = code; syms[nb++] = RW2_SYM_ESC + k;',
+    's->codes[nb++] = (RW2Code){ len + k, code << k | m, RW2_SYM_DELTA + d };': 'lens[nb] = len + k; vals[nb] = code << k | m; syms[nb++] = RW2_SYM_DELTA + d;',
+    '&s->codes[0].len,  sizeof(*s->codes), 1,': 'lens, 1, 1,', '&s->codes[0].code, sizeof(*s->codes), 2,': 'vals, 2, 2,', '&s->codes[0].sym,  sizeof(*s->codes), 2,': 'syms, 2, 2,'})
 m('Sgi', 'sgidec', skip=['expand_rle_row8', 'expand_rle_row16']); m('SgiEnc', 'sgienc', base='ImgBase'); m('SpeedHq', 'speedhq speedhqdec', base='Mpeg12'); m('Sunrast', 'sunrast'); m('SunrastEnc', 'sunrastenc')
 m('Wbmp', 'wbmpdec'); m('WbmpEnc', 'wbmpenc'); m('Xbm', 'xbmdec', base='ImgBase', patch={'static int xbm_decode_frame(AVCodecContext *avctx': 'const uint8_t *decode_row(const uint8_t *ptr, const uint8_t *end, uint8_t *dst, int linesize);\nstatic int xbm_decode_frame(AVCodecContext *avctx', '        for (j = 0; j < linesize; j++) {': '        ptr = decode_row(ptr, end, dst, linesize);\n        if (!ptr) return AVERROR_INVALIDDATA;\n        for (j = linesize; j < linesize; j++) {'}); m('XbmEnc', 'xbmenc'); m('Xpm', 'xpmdec', patch={
     'static int color_table_compare(const void *lhs, const void *rhs)\n{\n    return av_strcasecmp(lhs, ((const ColorEntry *)rhs)->name);\n}\n': '',
@@ -79,7 +127,7 @@ m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint
                 }
 ''': '                count = put_band(s, pb, data, width, stride, a_width, height);\n'}); m('MagicYuvEnc', 'magicyuvenc', base='ImgBase', patch={
     'LEFT': 'PRED_LEFT', 'GRADIENT': 'PRED_GRADIENT', 'MEDIAN': 'PRED_MEDIAN',
-    'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs'])
+    'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs', 'left_predict', 'gradient_predict', 'median_predict', 'count_usage', 'encode_plane_slice'])
 
 m('ZmbvEnc', 'zmbvenc'); m('MsrleEnc', 'msrleenc'); m('MsVideo1Enc', 'msvideo1enc'); m('ApngEnc', 'pngenc', base='ImgBase', patch={
     'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_STEREO3D);': '#if 0', 'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);\n    if ((': '#endif\n    side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);\n    if ((',

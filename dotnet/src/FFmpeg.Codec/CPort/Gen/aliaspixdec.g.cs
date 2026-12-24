@@ -89,19 +89,16 @@ public partial class AliasPix : Dsp
             if (avctx.pix_fmt == AV_PIX_FMT_BGR24)
             {
                 pixel = (int)bytestream2_get_be24(gb);
-                for (i = 0; i < count; i++)
-                {
-                    AV_WB24(out_buf, (uint)pixel);
-                    out_buf += 3;
-                }
+                fill24(out_buf, (uint)pixel, count);
+                out_buf += 3 * count;
+                i = count;
             }
             else
             {
                 pixel = (int)bytestream2_get_byte(gb);
-                for (i = 0; i < count; i++)
-                {
-                    out_buf.Put((byte)pixel);
-                }
+                memset(out_buf, pixel, (int)count);
+                out_buf += count;
+                i = count;
             }
             x += i;
         }
