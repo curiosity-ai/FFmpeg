@@ -3,8 +3,8 @@
 Legend: [x] done and validated against the reference · [~] partial (see note) · [ ] not started
 
 ## Definition of finished
-`dotnet/tools/coverage.sh -m` lists the components of the C build that the port lacks. At the start of wave 3: decoders 114 of 516,
-encoders 63 of 177, demuxers 106 of 374, muxers 81 of 193, filters 51 of 477 (a few are only named differently).
+`dotnet/tools/coverage.sh -m` lists the components of the C build that the port lacks. 2026-12-24: decoders 515 of 516,
+encoders 177 of 177, demuxers 369 of 374, muxers 185 of 193, filters 470 of 477, bitstream filters 58 of 58; the rest is out of scope.
 Finished = every component of this C build except the "out of scope" list at the end, each compared with C, and every speed target
 measured with a ratio of at most 2.0.
 
@@ -14,8 +14,8 @@ measured with a ratio of at most 2.0.
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
 
 ## Speed targets
-`dotnet/tools/perf-report.sh` measures them all. Interim numbers from a busy machine: VVC 1.28x (1.24x without AVX-512), HEVC about 1.2x,
-VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, and once without AVX-512.
+`dotnet/tools/perf-report.sh` measures them all; `dotnet/PERFORMANCE.md` has the full table from a quiet machine (2026-12-24). Every target is met: the
+highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.87x. Without AVX-512 only VVC changes much (1.23x to 1.55x).
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
@@ -61,14 +61,13 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
   - arnndn 128-147 dB (C with against without SIMD: 135-138)
   - graphmonitor counts queues differently in some graphs with splits, and before overlay and hstack
   - C defects: streamselect with 2 outputs aborts, anequalizer curves=1 fails, showcwt hangs with a padded FFT of 262144
-  - Speed: at most 2.0x; slowest afir minp=1024 1.95, agraphmonitor 1.92, adecorrelate 1.83
 - [x] Video filters: 470 of 477 filters in total; missing are hwupload/hwdownload/hwmap (hardware) and the buffer endpoints. Byte-identical, except
   - differs from C with SIMD about as much as C differs from itself without: uspp, fftfilt, convolve, fftdnoiz, bm3d (group=8:sigma=300: max 35, C 159),
     sobel with delta < 0, v360 16-bit bilinear near 65535. Automatic scaling without accurate_rnd: as noted for SwScale
   - C varies between runs: fieldorder=bff on frames whose buffer another thread may still hold, greyedge, pp7, elbg without seed, xstack fill=none, maskfun fill; corr and pseudocolor (4:2:0) depend on C's thread count
   - Not compared: fieldhint, fieldmatch/find_rect logs with matches, lut1d .cube/.csp, ccrepack with real captions, qp tables and motion vectors of
     real decoders, ciescope xyz12le, framepack/addroi side data, cellauto from file
-  - Speed: at most 2.0x; closest gainmap (luma) 1.99, atadenoise 1.93, displace mirror 1.90, bayer 1.89, bm3d 1.88, colorcorrect 1.86
+  - Closest to the limit in single measurements with special options: gainmap (luma) 1.99, displace mirror 1.90; afir minp=1024 1.95
   - atempo=0.8 on a 5.1 float file differs (SNR 31 dB, same length) although all C code paths agree: a near-tie in its correlation search, where
     scaling the input by 1 +- 1e-7 makes C jump as well. Other settings are identical. Unresolved
   - yadif yuv420p14 and nv12 boxblur mismatches to be re-checked
@@ -90,10 +89,8 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
   - VP9 scaled references with synthetic random sizes: 13/33 differ at high quantizers (suspected out-of-range IDCT input, not traced)
   - Damaged VP8 streams: frame counts match, pixels identical in only 1/8
 - [x] HEVC decoder, parser, raw demuxer: 166/166 conformance streams identical; 1.0-1.2x C single threaded
-  - Allocates 100-220 KB per frame: breaks the no-garbage rule, fix
   - Differences: damaged two_first_slice.mp4, last frame of loewe.ts
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
-  - MPEG-4/H.263 decoding allocates 25-32 KB per frame
 - [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
 - [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
   options without an implementation are rejected
@@ -116,7 +113,6 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
 - [~] VC-1/WMV3, MSS1/2, RV10-60, VP4/5/6, SVQ1/3, H.261, IPU, CAVS, VVC, APV decoders; EVC, AV1 (Annex B, OBU) containers and parsers:
   all 90 samples are identical that C can decode
   - VVC speed fixed: deblocking and transforms vectorised. H.274 film grain (H.264, HEVC, VVC), HEVC alpha, MV-HEVC and -view_ids done
-  - VC-1 1.71-1.78x, RV40 1.51x. Interlaced VC-1 with two motion vectors allocates 68 KB per frame
   - Error concealment done; damaged files differ only where C varies itself. vc1image/wmv3image untested (no samples); several AOM film grain sets in one message are decoded, where C fails with ENOMEM (bug in side_data.c)
   - AV1 decoding is out of scope: C has no software decoder in this build either
   - av1: C itself only decodes with hardware
@@ -136,15 +132,14 @@ VC-1 1.49x, FFV1 0.86x. The whole table has to be repeated on a quiet machine, a
   - Other compressed bytes than C (.NET's deflate), identical pictures: png, apng, zlib, flashsv, flashsv2, pdv, zmbv, exr zip, tiff deflate
   - C differs from itself: VC-2 above 8 bit with slices not a multiple of 4 wide (SSE4 against scalar, port = scalar); vmix (port = SIMD);
     RISE.BIK, networkBackbone, 4xm/version2, meetsquid vary between runs
-  - Speed: dirac 1.58, roq 1.51, lscr 1.22, escape124 1.73 (the higher of with and without AVX-512)
-  - [ ] Garbage per frame: exr 7-22 KB, tdsc 13 KB, tiff 11 KB; the others are below 1 KB
+  - Garbage per frame: exr 9 KB and tiff 11 KB, mostly the metadata text of each picture; tdsc 45 KB in a clip of 41 frames whose tiles change size
+    (pools still filling). `BENCH_ALLOC=1 ffmpeg-net bench` lists the allocated types
 - [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
   HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
   - Damaged streams can differ between 1 and N threads, as in C
   - Also VVC (entry points, WPP, CTU rows), MPEG-1/2 slices, VP9 slices, MPEG-4 frames, MJPEG, APV, WebP and other intra-only decoders
   - Not threaded though C is: RV30/40/60, VP3/Theora, VP6, CFHD, Mimic
-  - Scaling still has to be measured on a quiet machine (tools/bench-threads.sh): at load 30-70, 4 threads took 2442 ms against 928 in C (MPEG-4) and
-    3367 against 1629 (VVC) of wall time. H.264 with 4 threads allocated 91 KB per frame in a 60-frame clip; check with a longer one
+  - Wall time against C with 4 threads: H.264 0.79x, ProRes 0.97x, FFV1 and MPEG-2 1.04x, HEVC 1.19x, VP9 1.26x, VVC 1.44x, MPEG-4 1.81x (PERFORMANCE.md)
   - Damaged CVPA1 (H.264): as C -cpuflags 0; C's SSE2 deblocking differs from its own scalar code
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi

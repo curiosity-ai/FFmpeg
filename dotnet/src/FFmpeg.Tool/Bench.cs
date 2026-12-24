@@ -86,6 +86,7 @@ internal static class Bench
 
     public static int Run(ReadOnlySpan<string> a)
     {
+        using var types = AllocationTypes.Start();
         if (a.Length > 0 && a[0] == "run") return RunCommand(a[1..]);
         if (a.Length > 0 && a[0] == "sys") return MachineInfo.Run(a.Length > 1 ? a[1] : null);
         int n = 8;
@@ -126,6 +127,7 @@ internal static class Bench
             while (dec.TryReceive(frame)) frames++;
             (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true) - steadyAlloc, frames - steadyFrames);
         });
+        types?.Print();
         Console.WriteLine($"frames={frames} best_ms={r.BestMs:F1} wall_ms={r.WallMs:F1} alloc_per_frame={steadyAlloc / Math.Max(steadyFrames, 1)} alloc_pass={r.Alloc} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
         return 0;
     }

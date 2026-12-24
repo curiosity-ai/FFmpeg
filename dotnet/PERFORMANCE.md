@@ -117,5 +117,5 @@ Wall time, port / C, with the same number of threads (`tools/bench-threads.sh`).
 ## Filters
 
 305 filters with one input and one output, with default options wherever these work, with AVX-512 and on a machine running two or three
-measurements at once: 254 are at least as fast as C. Slowest: apad 3.34, mcdeint 1.87, fftdnoiz 1.65, speechnorm 1.60, aexciter 1.59, zoompan 1.58, virtualbass 1.57, tonemap 1.56, vectorscope 1.51, replaygain 1.51.
+measurements at once: 255 are at least as fast as C. Slowest: mcdeint 1.87, fftdnoiz 1.65, speechnorm 1.60, aexciter 1.59, zoompan 1.58, virtualbass 1.57, tonemap 1.56, vectorscope 1.51, replaygain 1.51.
 Filters that need options, several inputs or a special source are only covered by the table above and by single measurements during development.

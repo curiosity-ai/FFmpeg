@@ -320,14 +320,17 @@ public abstract partial class CLib
     public static int inflateSync(z_stream_s z) => z.In!.Sync(z);
     public static int inflate(z_stream_s z, int flush) => z.In!.Run(z, flush);
     [ThreadStatic] private static Inflater? t_inflater;
+    [ThreadStatic] private static z_stream_s? t_stream;
 
     public static int uncompress(PU8 dst, ref ulong len, PU8 src, ulong size)
     {
         var inf = t_inflater ??= new();
         inf.Reset();
-        var z = new z_stream_s { next_in = src, avail_in = (uint)size, next_out = dst, avail_out = (uint)Math.Min(len, uint.MaxValue) };
+        var z = t_stream ??= new();
+        (z.next_in, z.avail_in, z.next_out, z.avail_out, z.total_in, z.total_out) = (src, (uint)size, dst, (uint)Math.Min(len, uint.MaxValue), 0, 0);
         int r = inf.Run(z, 4);
         len = z.total_out;
+        (z.next_in, z.next_out) = (default, default);
         return r == 1 ? 0 : r == -5 && z.avail_out != 0 ? -3 : r;
     }
 
