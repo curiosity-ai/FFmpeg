@@ -160,12 +160,13 @@ internal static partial class Vvc
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    internal static void EmulatedEdge(VvcLocal lc, HPtr<byte> dst, ref HPtr<byte> src, ref int srcStride, VvcFrame srcFrame, int xSb, int ySb, int xOff, int yOff, int blockW, int blockH, int wrapEnabled, int isChroma, int extraBefore, int extraAfter)
+    internal static HPtr<byte> EmulatedEdge(VvcLocal lc, int edge, HPtr<byte> src, ref int srcStride, VvcFrame srcFrame, int xSb, int ySb, int xOff, int yOff, int blockW, int blockH, int wrapEnabled, int isChroma, int extraBefore, int extraAfter)
     {
+        HPtr<byte> dst = lc.Pred.EdgeEmuBuffer.H(edge);
         if (wrapEnabled != 0)
         {
             EmulatedEdgeFull(lc, dst, ref src, ref srcStride, srcFrame, xSb, ySb, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, extraBefore, extraAfter);
-            return;
+            return src;
         }
         var pps = srcFrame.Pps;
         var sps = srcFrame.Sps;
@@ -176,8 +177,7 @@ internal static partial class Vvc
         // the common case first: the block does not touch a border
         if (!clip && x >= l && y >= t && x + w < r && y + h < b)
         {
-            src += yOff * stride + (xOff << ps);
-            return;
+            return src + (yOff * stride + (xOff << ps));
         }
         if (clip)
         {
@@ -188,8 +188,8 @@ internal static partial class Vvc
         }
         int dstStride = EmulatedEdgeStride(w, ps);
         lc.Fc.Vdsp.EmulatedEdgeMc(dst, src + (y * stride + x * (1 << ps)), dstStride, stride, w, h, x - l, y - t, r - l, b - t);
-        src = dst + (extraBefore * dstStride + (extraBefore << ps));
         srcStride = dstStride;
+        return dst + (extraBefore * dstStride + (extraBefore << ps));
     }
 
     internal static HPtr<byte> AffineSrc(VvcLocal lc, VvcFrame @ref, ref VvcRect bounds, HPtr<byte> src, ref int stride, int x, int y, int w, int h, int isChroma)
@@ -293,7 +293,7 @@ internal static partial class Vvc
         xOff += mv.X >> 4 + hs;
         yOff += mv.Y >> 4 + vs;
 
-        EmulatedEdge(lc, lc.Pred.EdgeEmuBuffer.H(), ref src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma ? 1 : 0, isChroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
+        src = EmulatedEdge(lc, 0, src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma ? 1 : 0, isChroma ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
         fc.Vvcdsp.Inter.Put(isChroma ? 1 : 0, idx, my != 0 ? 1 : 0, mx != 0 ? 1 : 0, dst, src, srcStride, blockH, hf, vf, blockW);
     }
 
@@ -320,7 +320,7 @@ internal static partial class Vvc
         xOff += mv.X >> 4 + hs;
         yOff += mv.Y >> 4 + vs;
 
-        EmulatedEdge(lc, lc.Pred.EdgeEmuBuffer.H(), ref src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, isChroma != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
+        src = EmulatedEdge(lc, 0, src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, isChroma != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
         if (DeriveWeightUni(ref denom, ref wx, ref ox, lc, ref mvf, cIdx) != 0)
             fc.Vvcdsp.Inter.PutUniW(isChroma, idx, my != 0 ? 1 : 0, mx != 0 ? 1 : 0, dst, dstStride, src, srcStride, blockH, denom, wx, ox, hf, vf, blockW);
         else
@@ -333,27 +333,28 @@ internal static partial class Vvc
         bool dmvr = lc.Cu.Pu.DmvrFlag != 0;
         int offset = sbBdofFlag == 0 ? 0 : PROF_TEMP_OFFSET * (fc.Ps.Sps.BitDepth + 2 >> 3);
         HPtr<short> tmp0 = lc.Pred.Tmp.H(offset), tmp1 = lc.Pred.Tmp1.H(offset);
-        McBiRef(lc, tmp0, 0, ref0, mvf.Mv[0], dmvr ? origMv.Mv[0] : mvf.Mv[0], xOff, yOff, blockW, blockH, cIdx, out var src0, out int stride0);
+        var src0 = McBiRef(lc, tmp0, 0, ref0, mvf.Mv[0], dmvr ? origMv.Mv[0] : mvf.Mv[0], xOff, yOff, blockW, blockH, cIdx, out int stride0);
         // BDOF needs the integer samples of both references
-        McBiRef(lc, tmp1, sbBdofFlag << 16, ref1, mvf.Mv[1], dmvr ? origMv.Mv[1] : mvf.Mv[1], xOff, yOff, blockW, blockH, cIdx, out var src1, out int stride1);
+        var src1 = McBiRef(lc, tmp1, sbBdofFlag << 16, ref1, mvf.Mv[1], dmvr ? origMv.Mv[1] : mvf.Mv[1], xOff, yOff, blockW, blockH, cIdx, out int stride1);
         if (sbBdofFlag != 0) fc.Vvcdsp.Inter.ApplyBdof(dst, dstStride, tmp0, tmp1, blockW, blockH, src0, stride0, src1, stride1);
         else ApplyAveraging(dst, dstStride, tmp0, tmp1, blockW, blockH, lc, ref mvf, cIdx, dmvr ? 1 : 0);
     }
 
-    /// <summary>Predicts from one of two references; src are the integer samples.</summary>
+    /// <summary>Predicts from one of two references; returns the integer samples.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void McBiRef(VvcLocal lc, HPtr<short> tmp, int edge, VvcFrame @ref, Mv mv, Mv origMv, int x, int y, int w, int h, int cIdx, out HPtr<byte> src, out int stride)
+    private static HPtr<byte> McBiRef(VvcLocal lc, HPtr<short> tmp, int edge, VvcFrame @ref, Mv mv, Mv origMv, int x, int y, int w, int h, int cIdx, out int stride)
     {
         var fc = lc.Fc;
         var sps = fc.Ps.Sps;
         int hs = sps.Hshift[cIdx], vs = sps.Vshift[cIdx], c = cIdx != 0 ? 1 : 0;
         int mx = (mv.X & (16 << hs) - 1) << c - hs, my = (mv.Y & (16 << vs) - 1) << c - vs;
-        src = @ref.Frame.Data[cIdx];
-        stride = @ref.Frame.Linesize[cIdx];
-        EmulatedEdge(lc, lc.Pred.EdgeEmuBuffer.H(edge), ref src, ref stride, @ref, x + (origMv.X >> 4 + hs), y + (origMv.Y >> 4 + vs), x + (mv.X >> 4 + hs), y + (mv.Y >> 4 + vs), w, h,
+        HPtr<byte> src = @ref.Frame.Data[cIdx];
+        int step = @ref.Frame.Linesize[cIdx];
+        src = EmulatedEdge(lc, edge, src, ref step, @ref, x + (origMv.X >> 4 + hs), y + (origMv.Y >> 4 + vs), x + (mv.X >> 4 + hs), y + (mv.Y >> 4 + vs), w, h,
             fc.Ps.Pps.R.PpsRefWraparoundEnabledFlag, c, c != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, c != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
-        fc.Vvcdsp.Inter.PutMv(tmp, src, stride, w, h, mx, my, c != 0, c != 0 ? 0 : lc.Cu.Pu.Mi.HpelIfIdx);
-        src += (mx >> 3) * (1 << sps.PixelShift) + (my >> 3) * stride;
+        fc.Vvcdsp.Inter.PutMv(tmp, src, step, w, h, mx, my, c != 0, c != 0 ? 0 : lc.Cu.Pu.Mi.HpelIfIdx);
+        stride = step;
+        return src + ((mx >> 3) * (1 << sps.PixelShift) + (my >> 3) * step);
     }
 
     internal static HPtr<sbyte> InterFilterScaled(int scale, int isChroma, int isAffine)
@@ -418,7 +419,7 @@ internal static partial class Vvc
         int blockH = srcHeight = (int)(ScaledRefEnd((long)y, h, dy) - (long)yOff);
         int wrapEnabled = 0;
 
-        EmulatedEdge(lc, lc.Pred.EdgeEmuBuffer.H(), ref src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, isChroma != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
+        src = EmulatedEdge(lc, 0, src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, isChroma != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
     }
 
     internal static void McScaled(VvcLocal lc, HPtr<short> dst, VvcRefPic refp, ref Mv mv, int xOff, int yOff, int blockW, int blockH, int cIdx)
@@ -540,6 +541,15 @@ internal static partial class Vvc
         AffineAverage(lc.Fc.Vvcdsp.Inter, dst, dstStride, tmp, w, h, weighted, denom, w0, w1, offset);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool PredGetRefs(VvcLocal lc, ref readonly MvField mv, out VvcRefPic ref0, out VvcRefPic ref1)
+    {
+        RefPicList[] rpl = lc.Sc.Rpl;
+        ref0 = (mv.PredFlag & PF_L0) != 0 ? rpl[0].Refs[mv.RefIdx[0]] : null!;
+        ref1 = (mv.PredFlag & PF_L1) != 0 ? rpl[1].Refs[mv.RefIdx[1]] : null!;
+        return (ref0 is null || ref0.Ref is not null) && (ref1 is null || ref1.Ref is not null);
+    }
+
     internal static int PredGetRefs(VvcLocal lc, Span<VvcRefPic> refp, ref MvField mv)
     {
         RefPicList[] rpl = lc.Sc.Rpl;
@@ -645,13 +655,12 @@ internal static partial class Vvc
         scoped ref MvField mvf = ref srcMvf;
         VvcFrameCtx fc = lc.Fc;
         int cEnd = fc.Ps.Sps.R.SpsChromaFormatIdc != 0 ? CR : 0;
-        Span<VvcRefPic> refp = [default!, default!];
         MvField mv = default;
 
-        if (PredGetRefs(lc, refp, ref mvf) < 0)
+        if (!PredGetRefs(lc, ref mvf, out var ref0, out var ref1))
             return;
 
-        if (mvf.PredFlag == PF_BI && lc.Sc.Sh.R.ShSliceType == VVC_SLICE_TYPE_B && fc.Ps.Pps.R.PpsWeightedBipredFlag == 0 && lc.Cu.Pu.DmvrFlag == 0 && sbBdofFlag == 0 && refp[0].Ref == refp[1].Ref && refp[0].IsScaled == 0 && refp[1].IsScaled == 0 && SameMv(mvf.Mv[0], mvf.Mv[1]))
+        if (mvf.PredFlag == PF_BI && lc.Sc.Sh.R.ShSliceType == VVC_SLICE_TYPE_B && fc.Ps.Pps.R.PpsWeightedBipredFlag == 0 && lc.Cu.Pu.DmvrFlag == 0 && sbBdofFlag == 0 && ref0.Ref == ref1.Ref && ref0.IsScaled == 0 && ref1.IsScaled == 0 && SameMv(mvf.Mv[0], mvf.Mv[1]))
         {
             mv = mvf;
             mv.PredFlag = PF_L0;
@@ -678,17 +687,18 @@ internal static partial class Vvc
             {
                 int lx = mvf.PredFlag - PF_L0;
 
-                if (refp[lx].IsScaled != 0)
-                    McUniScaled(lc, inter, interStride, refp[lx], ref mvf, x, y, w, h, cIdx);
+                var one = lx == 0 ? ref0 : ref1;
+                if (one.IsScaled != 0)
+                    McUniScaled(lc, inter, interStride, one, ref mvf, x, y, w, h, cIdx);
                 else
-                    McUni(lc, inter, interStride, refp[lx].Ref, ref mvf, x, y, w, h, cIdx);
+                    McUni(lc, inter, interStride, one.Ref, ref mvf, x, y, w, h, cIdx);
             }
             else
             {
-                if (refp[0].IsScaled != 0 || refp[1].IsScaled != 0)
-                    McBiScaled(lc, inter, interStride, refp[0], refp[1], ref mvf, x, y, w, h, cIdx);
+                if (ref0.IsScaled != 0 || ref1.IsScaled != 0)
+                    McBiScaled(lc, inter, interStride, ref0, ref1, ref mvf, x, y, w, h, cIdx);
                 else
-                    McBi(lc, inter, interStride, refp[0].Ref, refp[1].Ref, ref mvf, ref origMvf, x, y, w, h, cIdx, doBdof);
+                    McBi(lc, inter, interStride, ref0.Ref, ref1.Ref, ref mvf, ref origMvf, x, y, w, h, cIdx, doBdof);
             }
             if (doCiip)
             {
@@ -753,8 +763,7 @@ internal static partial class Vvc
     {
         VvcFrameCtx fc = lc.Fc;
         int srRange = 2;
-        Span<VvcFrame> refs = [ref0, ref1];
-        Span<HPtr<short>> tmp = [lc.Pred.Tmp.H(), lc.Pred.Tmp1.H()];
+        HPtr<short> tmp0 = lc.Pred.Tmp.H(), tmp1 = lc.Pred.Tmp1.H();
         Stack25<int> sadBuf = default;
         Span<int> sad = sadBuf;
         int minDx = 0, minDy = 0, minSad = 0, dx = 0, dy = 0;
@@ -771,16 +780,16 @@ internal static partial class Vvc
             int my = mv.Y & 15;
             int ox = xOff + (mv.X >> 4) - srRange;
             int oy = yOff + (mv.Y >> 4) - srRange;
-            VvcFrame @ref = refs[i];
+            VvcFrame @ref = i == 0 ? ref0 : ref1;
             int srcStride = @ref.Frame.Linesize[0];
             HPtr<byte> src = @ref.Frame.Data[0];
             int wrapEnabled = fc.Ps.Pps.R.PpsRefWraparoundEnabledFlag;
 
-            EmulatedEdge(lc, lc.Pred.EdgeEmuBuffer.H(), ref src, ref srcStride, @ref, ox, oy, ox, oy, predW, predH, wrapEnabled, 0, 0, BILINEAR_EXTRA_AFTER);
-            fc.Vvcdsp.Inter.Dmvr(my != 0 ? 1 : 0, mx != 0 ? 1 : 0, tmp[i], src, srcStride, predH, (long)mx, (long)my, predW);
+            src = EmulatedEdge(lc, 0, src, ref srcStride, @ref, ox, oy, ox, oy, predW, predH, wrapEnabled, 0, 0, BILINEAR_EXTRA_AFTER);
+            fc.Vvcdsp.Inter.Dmvr(my != 0 ? 1 : 0, mx != 0 ? 1 : 0, i == 0 ? tmp0 : tmp1, src, srcStride, predH, (long)mx, (long)my, predW);
         }
 
-        minSad = fc.Vvcdsp.Inter.Sad(tmp[0], tmp[1], dx, dy, blockW, blockH);
+        minSad = fc.Vvcdsp.Inter.Sad(tmp0, tmp1, dx, dy, blockW, blockH);
         minSad -= minSad >> 2;
         sad[dy * 5 + dx] = minSad;
 
@@ -788,7 +797,7 @@ internal static partial class Vvc
         {
             InlineArray2<int> dmvBuf = default;
             Span<int> dmv = dmvBuf;
-            fc.Vvcdsp.Inter.SadSearch(tmp[0], tmp[1], blockW, blockH, sad);
+            fc.Vvcdsp.Inter.SadSearch(tmp0, tmp1, blockW, blockH, sad);
             // 8.5.3.4 Array entry selection process
             for (dy = 0; dy < SAD_ARRAY_SIZE; dy++)
             {
@@ -848,10 +857,9 @@ internal static partial class Vvc
             sbBdofFlag = 1;
         if (pu.DmvrFlag != 0)
         {
-            Span<VvcRefPic> refp = [default!, default!];
-            if (PredGetRefs(lc, refp, ref mv) < 0)
+            if (!PredGetRefs(lc, ref mv, out var ref0, out var ref1))
                 return;
-            DmvrMvRefine(lc, ref mv, ref origMv, ref sbBdofFlag, refp[0].Ref, refp[1].Ref, x0, y0, sbw, sbh);
+            DmvrMvRefine(lc, ref mv, ref origMv, ref sbBdofFlag, ref0.Ref, ref1.Ref, x0, y0, sbw, sbh);
             SetDmvrInfo(fc, x0, y0, sbw, sbh, ref mv);
         }
     }
