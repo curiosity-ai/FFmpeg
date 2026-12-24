@@ -11,5 +11,6 @@ public static partial class FilterRegistry
         Add("sab", static () => new ShapeAdaptiveBlur());
         Add("vaguedenoiser", static () => new WaveletShrinkage());
         Add("spp", static () => new SimplePostProcess());
+        Add("kerndeint", static () => new KernelDeinterlacer());
     }
 }
