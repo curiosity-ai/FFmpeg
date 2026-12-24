@@ -44,12 +44,17 @@ public sealed class LatticePalFilter : VideoFilter
 
     private int _density, _dither, _refine, _max, _dim, _gap, _step, _used, _live, _touchedCount, _heapCount;
     private int _ro, _go, _bo, _ao;
-    private bool _alpha;
+    private bool _alpha, _fourth;
+    private Vector128<byte> _order;
+    private Vector128<int> _weights;
     private Vector128<float> _scale, _limit;
     private readonly byte[] _value = new byte[256];
     private Vector128<int>[] _pattern = [];
     private readonly Vector128<int>[][] _errors = [[], []];
     private int[] _cell = [], _positions = [], _liveList = [], _liveIndex = [], _touched = new int[1024];
+    /// <summary>The first two and the last two components of the live colors.</summary>
+    private int[] _first = [], _second = [];
+    private int[] _planes = [];
     private Entry[] _list = new Entry[512];
     private (long Impact, int Index)[] _heap = new (long, int)[1024];
     private readonly uint[] _previous = new uint[256], _palette = new uint[256];
@@ -78,10 +83,16 @@ public sealed class LatticePalFilter : VideoFilter
         }
         _previous.AsSpan().Fill(0xff000000);
         _dim = _density + 1;
+        // everything but an opaque alpha value that the input does not have can come from one shuffle
+        _fourth = !_alpha || _ao >= 0;
+        const byte no = 0x80;
+        _order = Vector128.Create((byte)_ro, no, no, no, (byte)_go, no, no, no, (byte)_bo, no, no, no, _alpha && _ao >= 0 ? (byte)_ao : no, no, no, no);
+        _weights = _alpha ? Vector128.Create(_dim * _dim * _dim, _dim * _dim, _dim, 1) : Vector128.Create(_dim * _dim, _dim, 1, 0);
         _cell = new int[_alpha ? _dim * _dim * _dim * _dim : _dim * _dim * _dim];
         _positions = new int[l.Width * l.Height];
         if (_dither == Bayer) SetBayer();
         else if (_dither == BlueNoise) SetBlueNoise();
+        SplitPattern();
         for (int i = 0; i < 2; i++) _errors[i] = new Vector128<int>[l.Width + 2];
     }
 
@@ -232,6 +243,11 @@ public sealed class LatticePalFilter : VideoFilter
     {
         int best = -1, bestDistance = int.MaxValue;
         var list = _list.AsSpan(0, _used);
+        if (_live is > 0 and <= 1024 && Avx2.IsSupported)
+        {
+            int slot = self >= 0 && _liveIndex[self] < _live && _liveList[_liveIndex[self]] == self ? _liveIndex[self] : -1;
+            return NearestLive(v, slot, out distance);
+        }
         if (_live is > 0 and <= 1024)
         {
             foreach (int j in _liveList.AsSpan(0, _live))
@@ -276,6 +292,44 @@ public sealed class LatticePalFilter : VideoFilter
         }
     }
 
+    /// <summary>The scan of all live colors, eight at a time. The color of <paramref name="skip"/> does not count.</summary>
+    private int NearestLive(Vector128<int> v, int skip, out int distance)
+    {
+        const int far = 10000 * 0x10001;
+        int kept = 0;
+        if (skip >= 0) (kept, _first[skip]) = (_first[skip], far);
+        // what is behind the end can never be the nearest
+        int end = _live + 7 & ~7;
+        _first.AsSpan(_live, end - _live).Fill(far);
+        Vector256<short> rg = Vector256.Create(v.GetElement(0) | v.GetElement(1) << 16).AsInt16(), ba = Vector256.Create(v.GetElement(2) | v.GetElement(3) << 16).AsInt16();
+        Vector256<int> best = Vector256.Create(int.MaxValue), at = default, index = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7), step = Vector256.Create(8);
+        ReadOnlySpan<int> first = _first.AsSpan(0, end), second = _second.AsSpan(0, end);
+        for (; first.Length >= 8 && second.Length >= 8; first = first[8..], second = second[8..])
+        {
+            Vector256<short> a = Vector256.Create(first).AsInt16() - rg, b = Vector256.Create(second).AsInt16() - ba;
+            var d = Avx2.MultiplyAddAdjacent(a, a) + Avx2.MultiplyAddAdjacent(b, b);
+            var less = Vector256.LessThan(d, best);
+            best = Vector256.Min(best, d);
+            at = Vector256.ConditionalSelect(less, index, at);
+            index += step;
+        }
+        if (skip >= 0) _first[skip] = kept;
+        int least = int.MaxValue, slot = 0;
+        for (int i = 0; i < 8; i++)
+            if (best[i] < least || best[i] == least && at[i] < slot) (least, slot) = (best[i], at[i]);
+        bool found = least < 100_000_000;
+        distance = found ? least : 0;
+        return found ? _liveList[slot] : -1;
+    }
+
+    /// <summary>Puts a color at a place of the live list.</summary>
+    private void SetLive(int slot, int i)
+    {
+        (_liveList[slot], _liveIndex[i]) = (i, slot);
+        var v = _list[i].Value;
+        (_first[slot], _second[slot]) = (v.GetElement(0) | v.GetElement(1) << 16, v.GetElement(2) | v.GetElement(3) << 16);
+    }
+
     private void SearchNearest(int i)
     {
         ref var e = ref _list[i];
@@ -307,13 +361,12 @@ public sealed class LatticePalFilter : VideoFilter
     /// <summary>Drops the color with the smallest impact until only <paramref name="target"/> are left.</summary>
     private void Reduce(int target)
     {
-        if (_liveList.Length < _used) (_liveList, _liveIndex) = (new int[_list.Length], new int[_list.Length]);
+        if (_liveList.Length < _used) (_liveList, _liveIndex, _first, _second) = (new int[_list.Length], new int[_list.Length], new int[_list.Length + 8], new int[_list.Length + 8]);
         (_live, _heapCount) = (0, 0);
         for (int i = 0; i < _used; i++)
         {
             if (!_list[i].Alive) continue;
-            _liveIndex[i] = _live;
-            _liveList[_live++] = i;
+            SetLive(_live++, i);
         }
         for (int k = 0; k < _live; k++)
         {
@@ -334,8 +387,7 @@ public sealed class LatticePalFilter : VideoFilter
             }
             _list[i].Alive = false;
             _list[_list[i].Nearest].Count += _list[i].Count;
-            _liveList[_liveIndex[i]] = _liveList[--_live];
-            _liveIndex[_liveList[_live]] = _liveIndex[i];
+            SetLive(_liveIndex[i], _liveList[--_live]);
         }
     }
 
@@ -383,6 +435,7 @@ public sealed class LatticePalFilter : VideoFilter
 
     private int NearestSlot(Vector128<int> v)
     {
+        if (Avx2.IsSupported) return _list[Math.Max(NearestLive(v, -1, out _), 0)].Nearest;
         int best = int.MaxValue, slot = 0;
         foreach (int j in _liveList.AsSpan(0, _live))
         {
@@ -503,17 +556,112 @@ public sealed class LatticePalFilter : VideoFilter
     private void Ordered(Frame f)
     {
         int w = In.Width, bits = _dither == BlueNoise ? BlueShift : 3, mask = (1 << bits) - 1;
+        Vector128<byte> order = _order;
+        var weights = _weights;
         for (int y = 0; y < In.Height; y++)
         {
             var src = f.Row(0, y, w * _step);
             var row = _dither == 0 ? default : _pattern.AsSpan((y & mask) << bits, mask + 1);
-            for (int x = 0; x < w; x++)
+            var positions = _positions.AsSpan(y * w, w);
+            for (int x = OrderedEights(src, positions, y & mask, mask); x < positions.Length; x++)
             {
-                var c = Load(src, x);
+                // the last pixels of three bytes have no fourth one to read
+                int at = x * _step;
+                var c = _fourth && at + 4 <= src.Length ? Vector128.Shuffle(Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(src.Slice(at, 4))).AsByte(), order).AsInt32() : Load(src, x);
                 if (!row.IsEmpty) c += row[x & mask];
-                FirstPass.Pick(this, Quantize(c), x, y * w + x, default);
+                var q = Quantize(c);
+                int p = Vector128.Sum(q * weights), i = _cell[p];
+                positions[x] = p;
+                if (i == 0) i = AddColor(p, q, ValueOf(q));
+                _list[i - 1].Count++;
             }
         }
+    }
+
+    /// <summary>The same for eight pixels at a time, without branches; returns the number of pixels done.</summary>
+    private int OrderedEights(ReadOnlySpan<byte> src, Span<int> positions, int line, int mask)
+    {
+        // every pixel becomes the low bytes of an integer
+        Vector128<byte> spread = _step == 3 ? Vector128.Create((byte)0, 1, 2, 0x80, 3, 4, 5, 0x80, 6, 7, 8, 0x80, 9, 10, 11, 0x80) : Vector128.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+        int half = 4 * _step, sr = 8 * _ro, sg = 8 * _go, sb = 8 * _bo, sa = 8 * Math.Max(_ao, 0), dim = _dim, x = 0;
+        bool alpha = _alpha, dither = _dither != 0;
+        var low = Vector256.Create(255);
+        var opaque = _ao >= 0 ? Vector256<int>.Zero : low;
+        ReadOnlySpan<int> planes = dither ? _planes.AsSpan(4 * line * (mask + 1), 4 * (mask + 1)) : default;
+        for (; x + 8 <= positions.Length && src.Length >= half + 16; x += 8, src = src[(2 * half)..])
+        {
+            var c = Vector256.Create(Vector128.Shuffle(Vector128.Create(src[..16]), spread), Vector128.Shuffle(Vector128.Create(src.Slice(half, 16)), spread)).AsInt32();
+            Vector256<int> r = c >> sr & low, g = c >> sg & low, b = c >> sb & low, a = c >> sa & low | opaque;
+            if (dither)
+            {
+                int at = 4 * (x & mask);
+                r += Vector256.Create(planes.Slice(at, 8));
+                g += Vector256.Create(planes.Slice(at + 8, 8));
+                b += Vector256.Create(planes.Slice(at + 16, 8));
+                a += Vector256.Create(planes.Slice(at + 24, 8));
+            }
+            r = Near(r, out var dr);
+            g = Near(g, out var dg);
+            b = Near(b, out var db);
+            Vector256<float> da = default;
+            var sum = r + g + b;
+            if (alpha)
+            {
+                a = Near(a, out da);
+                sum += a;
+            }
+            else a = default;
+            // where the sum is odd, the coordinate with the largest error (the first of them) goes the other way
+            var move = Vector256.Equals(sum & Vector256<int>.One, Vector256<int>.One);
+            Vector256<float> ar = Vector256.Abs(dr), ag = Vector256.Abs(dg), ab = Vector256.Abs(db), aa = Vector256.Abs(da);
+            Vector256<int> ig = Vector256.GreaterThan(ag, ar).AsInt32(), ib = Vector256.GreaterThan(ab, Vector256.Max(ar, ag)).AsInt32(), ia = Vector256.GreaterThan(aa, Vector256.Max(Vector256.Max(ar, ag), ab)).AsInt32();
+            r = Move(r, dr, Vector256.AndNot(move, ig | ib | ia));
+            g = Move(g, dg, Vector256.AndNot(move & ig, ib | ia));
+            b = Move(b, db, Vector256.AndNot(move & ib, ia));
+            if (alpha) a = Move(a, da, move & ia);
+            var p = (r * dim + g) * dim + b;
+            if (alpha) p = p * dim + a;
+            var to = positions.Slice(x, 8);
+            p.CopyTo(to);
+            for (int k = 0; k < to.Length; k++)
+            {
+                int i = _cell[to[k]];
+                if (i == 0)
+                {
+                    var q = Vector128.Create(r[k], g[k], b[k], a[k]);
+                    i = AddColor(to[k], q, ValueOf(q));
+                }
+                _list[i - 1].Count++;
+            }
+        }
+        return x;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector256<int> Near(Vector256<int> v, out Vector256<float> error)
+    {
+        var u = Vector256.Min(Vector256.Max(Vector256.ConvertToSingle(v) * _scale.ToScalar(), Vector256<float>.Zero), Vector256.Create(_limit.ToScalar()));
+        var r = Vector256.Round(u);
+        error = u - r;
+        return Vector256.ConvertToInt32(r);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector256<int> Move(Vector256<int> v, Vector256<float> error, Vector256<int> where)
+    {
+        var one = Vector256<int>.One;
+        var dir = Vector256.ConditionalSelect(Vector256.GreaterThanOrEqual(error, Vector256<float>.Zero).AsInt32(), one, -one);
+        var to = v + dir;
+        var outside = Vector256.LessThan(to, Vector256<int>.Zero) | Vector256.GreaterThan(to, Vector256.Create(_density));
+        return v + (Vector256.ConditionalSelect(outside, -dir, dir) & where);
+    }
+
+    /// <summary>The pattern once more, by component: eight values of each in turn.</summary>
+    private void SplitPattern()
+    {
+        _planes = new int[4 * _pattern.Length];
+        for (int i = 0; i < _pattern.Length; i++)
+            for (int k = 0; k < 4; k++) _planes[(i >> 3) * 32 + 8 * k + (i & 7)] = _pattern[i].GetElement(k);
     }
 
     private void ReduceBatched(Frame f)
@@ -534,8 +682,7 @@ public sealed class LatticePalFilter : VideoFilter
                     continue;
                 }
                 _list[i].Alive = false;
-                _liveList[k] = _liveList[--_live];
-                _liveIndex[_liveList[k]] = k;
+                SetLive(k, _liveList[--_live]);
                 alive--;
             }
         }

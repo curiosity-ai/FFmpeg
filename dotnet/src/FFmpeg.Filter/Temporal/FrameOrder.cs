@@ -338,7 +338,7 @@ public sealed class FsyncFilter : VideoFilter
 /// <summary>CCFifo: spreads closed caption bytes evenly over the frames of a stream.</summary>
 internal sealed class CaptionFifo(Rational rate)
 {
-    private const int A53Cc = 1;
+    private const int A53Cc = 1, Limit = 6000;
     private static readonly (int Num, int Den, int Count, int Num608)[] s_rates = [(15, 1, 40, 4), (24, 1, 25, 3), (24000, 1001, 25, 3), (30, 1, 20, 2), (30000, 1001, 20, 2), (60, 1, 10, 1), (60000, 1001, 10, 1)];
     private readonly (int Num, int Den, int Count, int Num608) _r = Array.Find(s_rates, r => r.Num == rate.Num && r.Den == rate.Den);
     private readonly Queue<(byte, byte, byte)> _q608 = new(), _q708 = new();
@@ -352,8 +352,8 @@ internal sealed class CaptionFifo(Rational rate)
         for (int i = 0; i + 3 <= d.Length; i += 3)
         {
             var e = (d[i], d[i + 1], d[i + 2]);
-            if ((d[i] & 3) < 2) { if (_q608.Count < 65535) _q608.Enqueue(e); }
-            else if ((d[i] & 4) != 0 && _q708.Count < 65535) _q708.Enqueue(e);
+            if ((d[i] & 3) < 2) { if (_q608.Count < Limit) _q608.Enqueue(e); }
+            else if ((d[i] & 4) != 0 && _q708.Count < Limit) _q708.Enqueue(e);
         }
         f.SideData!.RemoveAll(static s => s.Type == A53Cc);
     }

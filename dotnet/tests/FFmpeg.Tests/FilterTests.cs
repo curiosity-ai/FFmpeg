@@ -608,6 +608,8 @@ public class FilterTests
                 }
             // sizes stay small: what matters is the parser
             if (System.Text.RegularExpressions.Regex.IsMatch(s.ToString(), @"\d{4}|pad|dB")) continue;
+            // damaged options must not write files into the current directory
+            if (System.Text.RegularExpressions.Regex.IsMatch(s.ToString(), @"(ssim|ssim360|psnr|xpsnr|identity|msad|corr|vmafmotion)(@\w*)?=[^=:,;\[\]]*([:,;\[]|$)|[=:](stats_file|filename|file|plot|f)=")) continue;
             foreach (var f in digits ? (Frame[])[video] : [video, audio])
                 try
                 {

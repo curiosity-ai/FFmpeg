@@ -24,7 +24,7 @@ internal static class GraphCompare
         string tmp = Path.GetTempFileName();
         try
         {
-            var (code, _, log) = Reference.ExecAny(Path.Combine(Reference.RefDir, "ffmpeg"), ["-v", level, "-nostdin", "-threads", "1", "-filter_threads", "1", .. scalar ? new[] { "-cpuflags", "0" } : [], .. Arguments(input, graph, output), tmp]);
+            var (code, _, log) = Reference.ExecTo(tmp, Path.Combine(Reference.RefDir, "ffmpeg"), ["-v", level, "-nostdin", "-threads", "1", "-filter_threads", "1", .. scalar ? new[] { "-cpuflags", "0" } : [], .. Arguments(input, graph, output), tmp]);
             Assert.True(code == 0, "C: " + log);
             return (File.ReadAllBytes(tmp), log);
         }

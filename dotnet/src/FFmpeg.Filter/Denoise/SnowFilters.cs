@@ -110,12 +110,17 @@ public sealed class McDeintFilter : VideoFilter
     public override void Dispose() => _encoder?.Dispose();
 }
 
-/// <summary>Ultra simple postprocessing: the mean of the picture coded at up to 256 positions by as many Snow encoders.</summary>
+/// <summary>Ultra simple postprocessing: the mean of the picture coded at up to 256 positions by as many encoders.</summary>
 public sealed class UsppFilter : VideoFilter
 {
     private const int Block = 16;
     private QpTable _table = new(), _nonB = new();
-    private SnowEncoder[] _encoders = [];
+    private SnowEncoder[] _snow = [];
+    /// <summary>Encoders of other codecs, which need a decoder to show their result.</summary>
+    private (Encoder Encoder, Decoder Decoder)[] _coders = [];
+    private readonly Frame _window = new(), _decoded = new();
+    private readonly Packet _packet = new();
+    private int _count;
     private readonly ushort[][] _sums = [[], [], []];
     private Frame? _padded;
     private int _qp;
@@ -151,12 +156,31 @@ public sealed class UsppFilter : VideoFilter
 
     protected internal override void ConfigureOutput(Link o)
     {
-        if (Options.Str("codec") is not "snow" and var name) throw FFmpegException.NotSupported($"uspp with the codec '{name}'");
         _qp = Options.I("qp");
         Release();
-        _encoders = new SnowEncoder[1 << Options.I("quality")];
-        for (int i = 0; i < _encoders.Length; i++)
-            _encoders[i] = new(new() { Width = In.Width + Block, Height = In.Height + Block, PixelFormat = In.PixelFormat }, new(1, 25), new() { ["q"] = "1", ["g"] = "2147483647", ["no_bitstream"] = "1" });
+        _count = 1 << Options.I("quality");
+        string name = Options.Str("codec");
+        var encoder = CodecRegistry.FindEncoder(name) ?? throw FFmpegException.InvalidArgument($"encoder {name} not found.");
+        var decoder = CodecRegistry.FindDecoder(name) ?? throw FFmpegException.InvalidArgument($"decoder {name} not found.");
+        if (encoder.PixelFormats is { } formats && Array.IndexOf(formats, In.PixelFormat) < 0) throw FFmpegException.InvalidArgument($"Specified pixel format {In.Desc.Name} is not supported by the {name} encoder.");
+        var par = new CodecParameters { CodecType = MediaType.Video, CodecId = encoder.Id, Width = In.Width + Block, Height = In.Height + Block, PixelFormat = In.PixelFormat };
+        // a global quality of 123; the frames have their own
+        var options = new CodecOptions { ["q"] = "1.0424", ["g"] = "2147483647", ["bf"] = "0", ["flags"] = "+low_delay", ["strict"] = "-2" };
+        if (name == "snow")
+        {
+            options["no_bitstream"] = "1";
+            _snow = new SnowEncoder[_count];
+            for (int i = 0; i < _count; i++) _snow[i] = new(par, new(1, 25), options);
+        }
+        else
+        {
+            _coders = new (Encoder, Decoder)[_count];
+            for (int i = 0; i < _count; i++)
+            {
+                _coders[i].Encoder = encoder.Create(par, new(1, 25), options);
+                _coders[i].Decoder = decoder.Create(new() { CodecType = MediaType.Video, CodecId = decoder.Id, Width = par.Width, Height = par.Height }, []);
+            }
+        }
         _padded = NewVideo(In.PixelFormat, In.Width + 2 * Block, In.Height + 2 * Block);
         for (int p = 0; p < In.Desc.PlaneCount; p++) _sums[p] = new ushort[PlaneW(p) * PlaneH(p)];
     }
@@ -199,14 +223,14 @@ public sealed class UsppFilter : VideoFilter
         }
         var table = useB ? _table : _nonB;
         valid |= table.Valid;
-        if (_encoders.Length > 1 && Enabled && valid) Process(f, Quality(table));
+        if (_count > 1 && Enabled && valid) Process(f, Quality(table));
         Send(0, f);
     }
 
     private void Process(Frame f, int quality)
     {
         var desc = In.Desc;
-        int planes = desc.PlaneCount, count = _encoders.Length, log2 = System.Numerics.BitOperations.Log2((uint)count);
+        int planes = desc.PlaneCount, count = _count, log2 = System.Numerics.BitOperations.Log2((uint)count);
         for (int p = 0; p < planes; p++)
         {
             Pad(f, p, PlaneW(p), PlaneH(p), p == 0 ? Block : Block >> desc.Log2ChromaW, p == 0 ? Block : Block >> desc.Log2ChromaH);
@@ -215,7 +239,12 @@ public sealed class UsppFilter : VideoFilter
         for (int i = 0; i < count; i++)
         {
             int at = Offsets[count - 1 + i], x1 = at >> 4, y1 = at & 15;
-            var r = _encoders[i].Reconstruct(_padded!, quality, x1, y1);
+            if (_coders.Length > 0)
+            {
+                Code(i, quality, x1, y1);
+                continue;
+            }
+            var r = _snow[i].Reconstruct(_padded!, quality, x1, y1);
             for (int p = 0; p < planes; p++)
             {
                 int sx = p == 0 ? 0 : desc.Log2ChromaW, sy = p == 0 ? 0 : desc.Log2ChromaH, w = PlaneW(p), h = PlaneH(p), stride = r.Stride(p);
@@ -229,6 +258,38 @@ public sealed class UsppFilter : VideoFilter
             int w = PlaneW(p), h = PlaneH(p);
             for (int y = 0; y < h; y++) Store(f.Row(p, y, w), _sums[p].AsSpan(y * w, w), Dither.Slice((y & 7) * 8, 8), 8 - log2);
         }
+    }
+
+    /// <summary>Codes the picture at one position and adds the result. As in C, a position that fails adds nothing.</summary>
+    private void Code(int i, int quality, int x1, int y1)
+    {
+        var desc = In.Desc;
+        var (encoder, decoder) = _coders[i];
+        _window.Unref();
+        _window.Ref(_padded!);
+        (_window.Width, _window.Height, _window.Pts) = (In.Width + Block, In.Height + Block, FFConst.NoPts);
+        for (int p = 0; p < _window.PlaneCount; p++) _window.Planes[p].Offset += p == 0 ? x1 + y1 * _window.Stride(0) : (x1 >> desc.Log2ChromaW) + (y1 >> desc.Log2ChromaH) * _window.Stride(p);
+        try
+        {
+            encoder.FrameQuality = quality;
+            encoder.Send(_window);
+            if (!encoder.TryReceive(_packet)) return;
+            decoder.Send(_packet);
+            if (!decoder.TryReceive(_decoded)) return;
+        }
+        catch (FFmpegException e)
+        {
+            Log.Write(LogLevel.Error, $"[{Instance} @ 0x0] {e.Message}");
+            return;
+        }
+        finally { _packet.Unref(); }
+        if (_decoded.Width < _window.Width || _decoded.Height < _window.Height) return;
+        for (int p = 0; p < desc.PlaneCount && (p == 0 || _decoded.PlaneCount > 2); p++)
+        {
+            int sx = p == 0 ? 0 : desc.Log2ChromaW, sy = p == 0 ? 0 : desc.Log2ChromaH, w = PlaneW(p), h = PlaneH(p), x = (Block >> sx) - (x1 >> sx), y0 = (Block >> sy) - (y1 >> sy);
+            for (int y = 0; y < h; y++) Add(_sums[p].AsSpan(y * w, w), _decoded.Row(p, y0 + y, x + w).Slice(x, w));
+        }
+        _decoded.Unref();
     }
 
     private static void Add(Span<ushort> d, ReadOnlySpan<byte> s)
@@ -252,9 +313,16 @@ public sealed class UsppFilter : VideoFilter
 
     private void Release()
     {
-        foreach (var e in _encoders) e?.Dispose();
+        foreach (var e in _snow) e?.Dispose();
+        foreach (var (e, d) in _coders)
+        {
+            e?.Dispose();
+            d?.Dispose();
+        }
+        _window.Unref();
+        _decoded.Unref();
         _padded?.Dispose();
-        (_encoders, _padded) = ([], null);
+        (_snow, _coders, _padded) = ([], [], null);
     }
 
     public override void Dispose() => Release();

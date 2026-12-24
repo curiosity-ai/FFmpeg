@@ -2,6 +2,7 @@
 // (LGPL-2.1-or-later; vf_repeatfields.c, vf_phase.c, vf_kerndeint.c and vf_tinterlace.c: GPL-2.0-or-later).
 using System.Numerics;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -762,6 +763,8 @@ public sealed class TInterlaceFilter : VideoFilter
     {
         public Vector256<byte> Do(Vector256<byte> a, Vector256<byte> b, Vector256<byte> c, Vector256<byte> d)
         {
+            // like the assembly, with averages that round up
+            if (Avx2.IsSupported) return ~Avx2.Average(~a, ~Avx2.Average(b, c));
             var (al, ah) = Vector256.Widen(a);
             var (bl, bh) = Vector256.Widen(b);
             var (cl, ch) = Vector256.Widen(c);
@@ -773,6 +776,7 @@ public sealed class TInterlaceFilter : VideoFilter
     {
         public Vector256<ushort> Do(Vector256<ushort> a, Vector256<ushort> b, Vector256<ushort> c, Vector256<ushort> d)
         {
+            if (Avx2.IsSupported) return ~Avx2.Average(~a, ~Avx2.Average(b, c));
             var (al, ah) = Vector256.Widen(a);
             var (bl, bh) = Vector256.Widen(b);
             var (cl, ch) = Vector256.Widen(c);

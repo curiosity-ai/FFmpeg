@@ -32,6 +32,7 @@ public sealed class FpsFilter : Filter
     private long _inOff, _outOff, _statusPts = FFConst.NoPts, _lastIn, _next = FFConst.NoPts, _framesOut;
     private readonly Frame?[] _buf = new Frame?[2];
     private int _count, _curOut;
+    private CaptionFifo _captions = null!;
 
     protected internal override void Init()
     {
@@ -48,6 +49,7 @@ public sealed class FpsFilter : Filter
         o.FrameRate = Rational.FromDouble(fps, int.MaxValue);
         o.TimeBase = o.FrameRate.Invert();
         if (o.TimeBase.Num <= 0 || o.TimeBase.Den <= 0) throw FFmpegException.InvalidArgument($"fps: invalid frame rate '{Options.Str("fps")}'");
+        _captions = new(o.FrameRate);
         if (!_hasStart) return;
         double first = _start * FFConst.TimeBase;
         if (first is < long.MinValue or > long.MaxValue) throw FFmpegException.InvalidArgument("fps: Start time cannot be represented in internal time base");
@@ -88,6 +90,8 @@ public sealed class FpsFilter : Filter
                 continue;
             }
             var c = Clone(f0);
+            // captions are not repeated with the frame
+            _captions.Inject(c);
             c.Pts = _next++;
             c.Duration = 1;
             _curOut++;
@@ -99,6 +103,7 @@ public sealed class FpsFilter : Filter
     {
         _lastIn = f.Pts;
         f.Pts = _outOff + MathUtil.RescaleQRnd(f.Pts - _inOff, In.TimeBase, Out.TimeBase, _round | Rounding.PassMinMax);
+        _captions.Extract(f);
         _buf[_count++] = f;
         Write();
     }

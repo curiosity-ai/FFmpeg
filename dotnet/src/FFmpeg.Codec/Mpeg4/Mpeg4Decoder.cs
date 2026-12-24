@@ -38,7 +38,7 @@ internal sealed partial class Mpeg4Decoder : MpvDecoder
         _h = new Mpeg4Header(Par, CodecTag) { Width = Width, Height = Height };
         _autoIdct = !options.TryGetValue("idct", out string? idct) || idct is "auto" or "0";
         if (idct is "xvid" or "xvidmmx" or "14") InitIdct(true);
-        if (options.FrameThreads && options.Threads > 1)
+        if (options.FrameThreads && options.Threads > 1 && !ExportVectors && !ExportQuantisers)
         {
             var o = new CodecOptions();
             if (options.BitExact) o["bitexact"] = "1";

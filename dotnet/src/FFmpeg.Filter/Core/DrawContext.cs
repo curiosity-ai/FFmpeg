@@ -1,5 +1,6 @@
 // Port of libavfilter/drawutils.c and the colour matrix helpers of colorspace.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -197,7 +198,19 @@ public sealed class DrawContext
         int o = 0;
         if (left > 0) Pixel(d, (uint)left * alpha >> hsub);
         if (left > 0) o = dx;
-        for (int x = 0; x < w; x++, o += dx) Pixel(d[o..], alpha);
+        int x = 0;
+        if (dx == 1 && !wide)
+        {
+            var (keep, add) = (Vector256.Create(0x1010101 - alpha), Vector256.Create(alpha * src));
+            for (; x <= w - 32; x += 32, o += 32)
+            {
+                var r = d.Slice(o, 32);
+                var (l, h) = Vector256.Widen(Vector256.Create((ReadOnlySpan<byte>)r));
+                var ((a0, a1), (a2, a3)) = (Vector256.Widen(l), Vector256.Widen(h));
+                Vector256.Narrow(Vector256.Narrow(a0 * keep + add >>> 24, a1 * keep + add >>> 24), Vector256.Narrow(a2 * keep + add >>> 24, a3 * keep + add >>> 24)).CopyTo(r);
+            }
+        }
+        for (; x < w; x++, o += dx) Pixel(d[o..], alpha);
         if (right > 0) Pixel(d[o..], (uint)right * alpha >> hsub);
 
         void Pixel(Span<byte> p, uint a)

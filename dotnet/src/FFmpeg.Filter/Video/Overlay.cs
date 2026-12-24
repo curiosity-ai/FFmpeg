@@ -6,7 +6,7 @@ using static FFmpeg.Util.PixelFormat;
 
 namespace FFmpeg.Filter;
 
-/// <summary>Draws the second input over the first. Only straight alpha is supported.</summary>
+/// <summary>Draws the second input over the first.</summary>
 public sealed class OverlayFilter : Filter
 {
     private static readonly string[] s_vars = ["main_w", "W", "main_h", "H", "overlay_w", "w", "overlay_h", "h", "hsub", "vsub", "x", "y", "n", "t"];
@@ -18,8 +18,8 @@ public sealed class OverlayFilter : Filter
     ];
     private readonly double[] _v = new double[s_vars.Length];
     private Expr _xe = null!, _ye = null!;
-    private int _format, _x, _y, _hsub, _vsub;
-    private bool _perFrame, _mainAlpha;
+    private int _format, _x, _y, _hsub, _vsub, _alphaMode;
+    private bool _perFrame, _mainAlpha, _mainStraight, _straight;
     private FrameSync _sync = null!;
 
     public OverlayFilter() => InputTypes = [MediaType.Video, MediaType.Video];
@@ -32,12 +32,13 @@ public sealed class OverlayFilter : Filter
         _ye = Expr.Parse(Options.Str("y"), s_vars);
         _perFrame = Options.Int("eval", 0, 1, ("init", 0), ("frame", 1)) == 1;
         _format = Options.Int("format", 0, 8, ("yuv420", 0), ("yuv420p10", 1), ("yuv422", 2), ("yuv422p10", 3), ("yuv444", 4), ("yuv444p10", 5), ("rgb", 6), ("gbrp", 7), ("auto", 8));
-        if (Options.Str("alpha") is not ("auto" or "unknown" or "straight" or "0" or "2")) throw FFmpegException.NotSupported("overlay: premultiplied alpha");
+        _alphaMode = Options.Int("alpha", 0, 2, ("auto", 0), ("unknown", 0), ("premultiplied", 1), ("straight", 2));
         _sync = new(this, 2, i => Inputs[i]!.Src.Request(), Blend, pts => SendEof(0, Rescale(pts, _sync.TimeBase, Out.TimeBase)));
     }
 
     protected internal override void QueryFormats()
     {
+        if (_alphaMode != 0) Inputs[1]!.In.AlphaModes = ValueSet<int>.Of(_alphaMode);
         if (_format == 8) { SetFormats(FormatLists.Of(s_alpha)); return; }
         var main = ValueSet<int>.Of(FormatLists.Of(s_formats[_format].Main));
         Inputs[0]!.In.Formats = main;
@@ -111,6 +112,8 @@ public sealed class OverlayFilter : Filter
     private void Draw(Frame m, Frame o)
     {
         var d = In.Desc;
+        // the assembly of the C code takes a premultiplied overlay for a straight one when the main input has no alpha (it looks at the wrong link)
+        (_mainStraight, _straight) = (_mainAlpha && In.AlphaMode != 1, Inputs[1]!.AlphaMode != 1);
         if (d.Has(PixFmtFlags.Rgb) && !d.Has(PixFmtFlags.Planar)) { Packed(m, o); return; }
         bool rgb = d.Has(PixFmtFlags.Rgb), wide = d.Comp[0].Depth > 8;
         for (int i = 0; i < 3; i++)
@@ -142,8 +145,14 @@ public sealed class OverlayFilter : Filter
             for (; s.Length >= 4; s = s[4..], d = d[step..])
             {
                 int alpha = s[sa];
-                if (_mainAlpha && alpha != 0 && alpha != 255) alpha = Unpremultiply(alpha, d[da]);
+                if (_mainStraight && alpha != 0 && alpha != 255) alpha = (byte)Unpremultiply(alpha, d[da]);
                 if (alpha == 255) (d[dr], d[dg], d[db]) = (s[sr], s[sg], s[sb]);
+                else if (alpha != 0 && !_straight)
+                {
+                    d[dr] = (byte)Math.Min(Div255(d[dr] * (255 - alpha)) + s[sr], 255);
+                    d[dg] = (byte)Math.Min(Div255(d[dg] * (255 - alpha)) + s[sg], 255);
+                    d[db] = (byte)Math.Min(Div255(d[db] * (255 - alpha)) + s[sb], 255);
+                }
                 else if (alpha != 0)
                 {
                     d[dr] = (byte)Div255(d[dr] * (255 - alpha) + s[sr] * alpha);
@@ -183,31 +192,33 @@ public sealed class OverlayFilter : Filter
     {
         if (!Region(m, o, hsub, vsub, out int j0, out int j1, out int k0, out int k1)) return;
         int sw = MathUtil.CeilRShift(o.Width, hsub), sh = MathUtil.CeilRShift(o.Height, vsub), dw = MathUtil.CeilRShift(m.Width, hsub), xp = _x >> hsub, yp = _y >> vsub, n = k1 - k0;
-        bool h = hsub != 0, v = vsub != 0;
+        bool h = hsub != 0, v = vsub != 0, rgb = In.Desc.Has(PixFmtFlags.Rgb);
         for (int j = j0; j < j1; j++)
         {
             bool next = j + 1 < sh;
             ReadOnlySpan<byte> s = o.Row(plane, j, sw).Slice(k0, n), a = o.Row(3, j << vsub, o.Width)[(k0 << hsub)..], a2 = v && next ? o.Row(3, (j << vsub) + 1, o.Width)[(k0 << hsub)..] : a;
             ReadOnlySpan<byte> da = default, da2 = default;
-            if (_mainAlpha)
+            if (_mainStraight)
             {
                 da = m.Row(3, (yp + j) << vsub, m.Width)[((xp + k0) << hsub)..];
                 da2 = v && next && ((yp + j) << vsub) + 1 < m.Height ? m.Row(3, ((yp + j) << vsub) + 1, m.Width)[((xp + k0) << hsub)..] : da;
             }
             var d = m.Row(dstPlane, yp + j, dw * step)[((xp + k0) * step + offset)..];
             int k = 0;
-            if (step == 1 && !_mainAlpha && (!v || next)) k = Row(d, s, a, a2, n, sw - k0, h, v);
+            if (step == 1 && !_mainAlpha && _straight && (!v || next)) k = Row(d, s, a, a2, n, sw - k0, h, v);
             for (; k < n; k++)
             {
                 bool right = k0 + k + 1 < sw;
                 int x = k << hsub, x1 = h && right ? x + 1 : x, alpha = Average(a[x], a[x1], a2[x], a2[x1], h, v, right, next);
-                if (_mainAlpha && alpha is not (0 or 255))
+                if (_mainStraight && alpha is not (0 or 255))
                 {
                     int y1 = x1 < da.Length ? x1 : x;
                     alpha = Unpremultiply(alpha, (byte)Average(da[x], da[y1], da2[x], da2[y1], h, v, right, next));
                 }
                 ref byte p = ref d[k * step];
-                p = (byte)Div255(p * (255 - alpha) + s[k] * alpha);
+                if (_straight) p = (byte)Div255(p * (255 - alpha) + s[k] * alpha);
+                else if (plane != 0 && !rgb) p = (byte)(Math.Clamp(Div255((p - 128) * (255 - alpha)) + s[k] - 128, -128, 128) + 128);
+                else p = (byte)Math.Clamp(Div255(p * (255 - alpha)) + s[k] - 16, 0, 255); // sic, also for RGB
             }
         }
     }
@@ -258,7 +269,7 @@ public sealed class OverlayFilter : Filter
             bool next = j + 1 < sh;
             ReadOnlySpan<byte> s = o.Row(plane, j, sw * 2)[(2 * k0)..], a = o.Row(3, j << vsub, o.Width * 2)[(2 * k0 << hsub)..], a2 = v && next ? o.Row(3, (j << vsub) + 1, o.Width * 2)[(2 * k0 << hsub)..] : a;
             ReadOnlySpan<byte> da = default, da2 = default;
-            if (_mainAlpha)
+            if (_mainStraight)
             {
                 da = m.Row(3, (yp + j) << vsub, m.Width * 2)[(2 * (xp + k0) << hsub)..];
                 da2 = v && next && ((yp + j) << vsub) + 1 < m.Height ? m.Row(3, ((yp + j) << vsub) + 1, m.Width * 2)[(2 * (xp + k0) << hsub)..] : da;
@@ -268,12 +279,14 @@ public sealed class OverlayFilter : Filter
             {
                 bool right = k0 + k + 1 < sw;
                 int x = k << hsub, x1 = h && right ? x + 1 : x, alpha = Average(U16(a, x), U16(a, x1), U16(a2, x), U16(a2, x1), h, v, right, next);
-                if (_mainAlpha && alpha is not (0 or 1023))
+                if (_mainStraight && alpha is not (0 or 1023))
                 {
                     int y1 = 2 * x1 < da.Length ? x1 : x;
                     alpha = Unpremultiply(alpha, (byte)Average(U16(da, x), U16(da, y1), U16(da2, x), U16(da2, y1), h, v, right, next)); // sic: 8 bits
                 }
-                BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * k)..], (ushort)((U16(d, k) * (1023 - alpha) + U16(s, k) * alpha) / 1023));
+                int p = (U16(d, k) * (1023 - alpha) + U16(s, k) * alpha) / 1023;
+                if (!_straight) p = plane != 0 ? Math.Clamp(p + U16(s, k) - 512, -512, 512) + 512 : Math.Clamp(p + U16(s, k) - 64, 0, 1023);
+                BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * k)..], (ushort)p);
             }
         }
     }
@@ -289,7 +302,7 @@ public sealed class OverlayFilter : Filter
                 for (int j = 0; j < s.Length; j++)
                 {
                     int alpha = s[j];
-                    if (alpha is not (0 or 255)) alpha = (byte)Unpremultiply(alpha, d[j]);
+                    if (_mainStraight && alpha is not (0 or 255)) alpha = (byte)Unpremultiply(alpha, d[j]);
                     if (alpha == 255) d[j] = s[j];
                     else if (alpha > 0) d[j] += (byte)Div255((255 - d[j]) * s[j]);
                 }
@@ -301,7 +314,7 @@ public sealed class OverlayFilter : Filter
                 for (int j = 0; j < s.Length / 2; j++)
                 {
                     int sa = U16(s, j), da = U16(d, j), alpha = sa;
-                    if (alpha is not (0 or 1023)) alpha = (ushort)Unpremultiply(alpha, (byte)da); // sic: 8 bits
+                    if (_mainStraight && alpha is not (0 or 1023)) alpha = (ushort)Unpremultiply(alpha, (byte)da); // sic: 8 bits
                     if (alpha == 1023) da = sa;
                     else if (alpha > 0) da += (1023 - da) * sa / 1023;
                     BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * j)..], (ushort)da);

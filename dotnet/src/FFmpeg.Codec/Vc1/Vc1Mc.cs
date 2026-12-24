@@ -501,7 +501,7 @@ internal static partial class Vc1Dec
             if (v.Rnd == 0)
                 HpelTab.PutPixelsTab(1, dxy, s.Dest[0] + off, srcY, s.Linesize, 8);
             else
-                HpelTab.PutNoRndPixelsTab(1, dxy, s.Dest[0] + off, srcY, s.Linesize, 8);
+                HpelTab.PutNoRndPixelsTab(1, dxy, s.Dest[0] + off, srcY, s.Linesize, 8, (s.Avctx.Flags & 1 << 23) != 0);
         }
     }
 

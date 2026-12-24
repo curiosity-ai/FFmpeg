@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_xmedian.c, vf_mix.c, vf_framerate.c, vf_atadenoise.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.Intrinsics;
@@ -569,6 +570,7 @@ public sealed class AtaDenoiseFilter : VideoFilter
 {
     private int _size, _mid, _available;
     private Frame[] _q = [];
+    private (byte[] Buffer, int Offset)[] _rows = [];
     private int _count;
     private readonly int[] _ta = new int[4], _tb = new int[4];
     private readonly bool[] _weighted = new bool[4];
@@ -579,6 +581,7 @@ public sealed class AtaDenoiseFilter : VideoFilter
         _size = Options.I("s") | 1;
         _mid = _size / 2;
         _q = new Frame[_size];
+        _rows = new (byte[], int)[_size];
     }
 
     protected internal override void ConfigureInput(Link l)
@@ -646,10 +649,22 @@ public sealed class AtaDenoiseFilter : VideoFilter
         int w = bytes / T.Size;
         bool serial = Options.I("a") == 1;
         Span<byte> t = stackalloc byte[16], u = stackalloc byte[16];
+        // sums and differences of all frames fit into 16 bits
+        bool narrow = !_weighted[p] && _ta[p] >= 0 && _tb[p] >= 0 && _size << Depth <= 65536;
         for (int y = 0; y < h; y++)
         {
             Span<byte> a = s.Row(p, y, bytes), d = o.Row(p, y, bytes);
-            for (int x = 0; x < w; x += 8)
+            int x = 0;
+            if (narrow)
+            {
+                for (int i = 0; i < _size; i++)
+                {
+                    ref var plane = ref _q[i].Planes[p];
+                    _rows[i] = (plane.Buffer!.Array, plane.Offset + y * plane.Stride);
+                }
+                for (; x <= w - 16; x += 16) Sixteen<T>(p, x, serial, d);
+            }
+            for (; x < w; x += 8)
             {
                 var c = Load<T>(a, x, w, t);
                 Vector256<int> r;
@@ -663,6 +678,46 @@ public sealed class AtaDenoiseFilter : VideoFilter
                 }
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ushort> Load16<T>((byte[] Buffer, int Offset) r, int x) where T : struct, IPix =>
+        T.Size == 1 ? Vector256.WidenLower(Vector128.Create(r.Buffer.AsSpan(r.Offset + x, 16)).ToVector256()) : Vector256.Create(r.Buffer.AsSpan(r.Offset + 2 * x, 32)).AsUInt16();
+
+    /// <summary>One frame of one side: adds the samples that are still similar.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Add(Vector256<ushort> v, Vector256<ushort> c, Vector256<ushort> ta, Vector256<ushort> tb, ref Vector256<ushort> diff, ref Vector256<ushort> alive, ref Vector256<ushort> sum, ref Vector256<ushort> n)
+    {
+        var d = Vector256.Max(v, c) - Vector256.Min(v, c);
+        diff += d;
+        alive &= Vector256.Equals(Vector256.Min(d, ta), d) & Vector256.Equals(Vector256.Min(diff, tb), diff);
+        sum += v & alive;
+        n -= alive;
+    }
+
+    private void Sixteen<T>(int p, int x, bool serial, Span<byte> dst) where T : struct, IPix
+    {
+        var rows = _rows.AsSpan(0, _size);
+        int mid = rows.Length / 2;
+        Vector256<ushort> c = Load16<T>(rows[mid], x), ta = Vector256.Create((ushort)Math.Min(_ta[p], 65535)), tb = Vector256.Create((ushort)Math.Min(_tb[p], 65535));
+        Vector256<ushort> alive = Vector256<ushort>.AllBitsSet, left = default, right = default, sum = c, n = Vector256<ushort>.One;
+        if (serial)
+        {
+            for (int j = mid - 1; j >= 0 && alive != default; j--) Add(Load16<T>(rows[j], x), c, ta, tb, ref left, ref alive, ref sum, ref n);
+            alive = Vector256<ushort>.AllBitsSet;
+            for (int i = mid + 1; i < rows.Length && alive != default; i++) Add(Load16<T>(rows[i], x), c, ta, tb, ref right, ref alive, ref sum, ref n);
+        }
+        else
+            for (int j = mid - 1, i = mid + 1; j >= 0 && i < rows.Length && alive != default; j--, i++)
+            {
+                Add(Load16<T>(rows[j], x), c, ta, tb, ref left, ref alive, ref sum, ref n);
+                Add(Load16<T>(rows[i], x), c, ta, tb, ref right, ref alive, ref sum, ref n);
+            }
+        var (s0, s1) = Vector256.Widen(sum);
+        var (n0, n1) = Vector256.Widen(n);
+        var r = Vector256.Narrow(Quotient(s0.AsInt32(), n0.AsInt32()), Quotient(s1.AsInt32(), n1.AsInt32())).AsUInt16();
+        if (T.Size == 2) r.AsByte().CopyTo(dst[(2 * x)..]);
+        else Vector128.Narrow(r.GetLower(), r.GetUpper()).CopyTo(dst[x..]);
     }
 
     private static Vector256<int> Load<T>(ReadOnlySpan<byte> r, int x, int w, Span<byte> t) where T : struct, IPix

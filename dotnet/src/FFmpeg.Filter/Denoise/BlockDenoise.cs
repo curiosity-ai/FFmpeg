@@ -268,11 +268,13 @@ public sealed class Bm3dFilter : SyncFilter
         public int X, Y;
     }
 
-    private bool _final, _ref;
+    private bool _final, _ref, _single;
     private int _size, _step, _group, _range, _mstep, _matches;
     private float _sigma, _thMse, _hard;
     private Dct _dct = null!, _idct = null!;
     private Dct? _groupDct, _groupIdct;
+    private LaneDct? _lanes, _inverseLanes;
+    private Vector256<float>[] _lane = [];
     private readonly Match[] _match = new Match[257];
     private float[] _num = [], _den = [], _buf = [], _rbuf = [], _t = [], _u = [], _z = [], _rz = [], _g = [];
 
@@ -296,10 +298,12 @@ public sealed class Bm3dFilter : SyncFilter
         _dct = new(_size, false);
         _idct = new(_size, true, 0.5f / _size);
         if (_group > 1) (_groupDct, _groupIdct) = (new(_group, false), new(_group, true, 0.5f / _group));
+        if (LaneDct.Supports(_size) && _size >= 8) (_lanes, _inverseLanes, _lane) = (new(_size, false), new(_size, true, 0.5f / _size), new Vector256<float>[_size * _size / 8]);
         int n = _size * _size;
         (_num, _den) = (new float[In.Width * In.Height], new float[In.Width * In.Height]);
         (_buf, _z, _t, _u) = (new float[n * _group], new float[n * (_group + 2)], new float[_size + 2], new float[_size + 2]);
         _g = new float[_group + 2];
+        _single = _lanes is not null && _group == 1 && !_final;
         if (_final) (_rbuf, _rz) = (new float[n * _group], new float[n * (_group + 2)]);
         if (!_ref) return;
         if (Inputs[0]!.Width != Inputs[1]!.Width || Inputs[0]!.Height != Inputs[1]!.Height) throw Invalid("bm3d: input sizes differ");
@@ -369,7 +373,10 @@ public sealed class Bm3dFilter : SyncFilter
         {
             var d = o.Row(p, y, w * T.Size);
             ReadOnlySpan<float> n = _num.AsSpan(y * w, w), m = _den.AsSpan(y * w, w);
-            for (int x = 0; x < n.Length; x++) T.Put(d, x, Math.Clamp((int)(long)MathF.Round(n[x] / m[x]), 0, max));
+            int x = 0;
+            var top = Vector256.Create(max);
+            for (; x <= n.Length - 8; x += 8) T.Store8(d, x, Vector256.Clamp(Vector256.ConvertToInt32(Vector256.Round(Vector256.Create(n.Slice(x, 8)) / Vector256.Create(m.Slice(x, 8)))), default, top));
+            for (; x < n.Length; x++) T.Put(d, x, Math.Clamp((int)(long)MathF.Round(n[x] / m[x]), 0, max));
         }
     }
 
@@ -438,6 +445,11 @@ public sealed class Bm3dFilter : SyncFilter
         {
             var m = _match[k];
             var b = d.AsSpan(k * n * n, n * n);
+            if (_lanes is not null)
+            {
+                Forward<T>(f, p, m, b);
+                continue;
+            }
             for (int i = 0; i < n; i++)
             {
                 var s = f.Row(p, m.Y + i, (m.X + n) * T.Size);
@@ -452,6 +464,70 @@ public sealed class Bm3dFilter : SyncFilter
                 _u.AsSpan(0, n).CopyTo(b[(i * n)..]);
             }
         }
+    }
+
+    /// <summary>
+    /// The same for eight rows or columns at a time. d has the horizontal frequencies of the first vertical one, then those of the second one...;
+    /// for the final estimate, which adds up in this order, the other way round as above.
+    /// </summary>
+    private void Forward<T>(Frame f, int p, Match m, Span<float> d) where T : struct, IPix
+    {
+        int n = _size;
+        Span<Vector256<float>> v = _lane;
+        for (int i = 0; i < n; i++)
+        {
+            ReadOnlySpan<byte> s = f.Row(p, m.Y + i, (m.X + n) * T.Size)[(m.X * T.Size)..];
+            for (int x = 0; x < n; x += 8) v[(x >> 3) * n + i] = Vector256.ConvertToSingle(T.Load8(s, x));
+        }
+        TransposeAll(v, n);
+        for (int x = 0; x < n; x += 8) _lanes!.Transform(v.Slice((x >> 3) * n, n));
+        TransposeAll(v, n);
+        for (int x = 0; x < n; x += 8) _lanes!.Transform(v.Slice((x >> 3) * n, n));
+        if (_final) TransposeAll(v, n);
+        for (int x = 0; x < n; x += 8)
+        {
+            var c = v.Slice((x >> 3) * n, n);
+            for (int j = 0; j < c.Length; j++) c[j].CopyTo(d[(j * n + x)..]);
+        }
+    }
+
+    private void Inverse(Match m, ReadOnlySpan<float> b, int w, float weight)
+    {
+        int n = _size;
+        Span<Vector256<float>> v = _lane;
+        for (int j = 0; j < n; j++)
+            for (int x = 0; x < n; x += 8) v[(x >> 3) * n + j] = Vector256.Create(b.Slice(j * n + x, 8));
+        if (_final) TransposeAll(v, n);
+        for (int x = 0; x < n; x += 8) _inverseLanes!.Transform(v.Slice((x >> 3) * n, n));
+        TransposeAll(v, n);
+        for (int x = 0; x < n; x += 8) _inverseLanes!.Transform(v.Slice((x >> 3) * n, n));
+        TransposeAll(v, n);
+        var vw = Vector256.Create(weight);
+        for (int i = 0; i < n; i++)
+        {
+            Span<float> num = _num.AsSpan((m.Y + i) * w + m.X, n), den = _den.AsSpan((m.Y + i) * w + m.X, n);
+            for (int x = 0; x < n; x += 8)
+            {
+                Span<float> a = num.Slice(x, 8), c = den.Slice(x, 8);
+                (Vector256.Create<float>(a) + v[(x >> 3) * n + i] * vw).CopyTo(a);
+                (Vector256.Create<float>(c) + vw).CopyTo(c);
+            }
+        }
+    }
+
+    /// <summary>Transposes n x n values in columns of eight.</summary>
+    private static void TransposeAll(Span<Vector256<float>> v, int n)
+    {
+        for (int x = 0; x < n; x += 8)
+            for (int y = x; y < n; y += 8)
+            {
+                var a = v.Slice((x >> 3) * n + y, 8);
+                LaneDct.Transpose(ref a[0], ref a[1], ref a[2], ref a[3], ref a[4], ref a[5], ref a[6], ref a[7]);
+                if (x == y) continue;
+                var b = v.Slice((y >> 3) * n + x, 8);
+                LaneDct.Transpose(ref b[0], ref b[1], ref b[2], ref b[3], ref b[4], ref b[5], ref b[6], ref b[7]);
+                for (int i = 0; i < 8; i++) (a[i], b[i]) = (b[i], a[i]);
+            }
     }
 
     private void Group(float[] buf, float[] z)
@@ -471,7 +547,7 @@ public sealed class Bm3dFilter : SyncFilter
     private void Inverse(int p, int w, float weight)
     {
         int n = _size, g = _group + 2;
-        for (int i = 0; i < n * n; i++)
+        for (int i = 0; i < n * n && !_single; i++)
         {
             var z = _z.AsSpan(i * g, g);
             if (_groupIdct is not null)
@@ -481,10 +557,16 @@ public sealed class Bm3dFilter : SyncFilter
             }
             for (int k = 0; k < _matches; k++) _buf[k * n * n + i] = z[k];
         }
+        // like in the reference all blocks are added where the first one is, not where they come from
+        var m = _match[0];
         for (int k = 0; k < _matches; k++)
         {
-            var m = _match[k];
             var b = _buf.AsSpan(k * n * n, n * n);
+            if (_inverseLanes is not null)
+            {
+                Inverse(m, b, w, weight);
+                continue;
+            }
             for (int i = 0; i < n; i++)
             {
                 b.Slice(i * n, n).CopyTo(_t);
@@ -509,13 +591,35 @@ public sealed class Bm3dFilter : SyncFilter
     {
         int n = _size, g = _group + 2, retained = 0;
         Forward<T>(f, p, _buf);
-        Group(_buf, _z);
+        if (!_single) Group(_buf, _z);
         Span<float> t = stackalloc float[4];
         t[0] = (float)(_hard * _sigma * 1.41421356237309504880 * 4f * n * n * (1 << (Depth - 8)) / 255f);
         t[1] = t[0] * MathF.Sqrt(2f);
         t[2] = t[0] * 2f;
         t[3] = t[0] * MathF.Sqrt(8f);
-        for (int i = 0; i < n * n; i++)
+        if (_single)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var b = _buf.AsSpan(i * n, n);
+                var limit = Vector256.Create(i == 0 ? t[2] : t[1]);
+                float first = b[0];
+                for (int x = 0; x < n; x += 8)
+                {
+                    var v = Vector256.Create<float>(b.Slice(x, 8));
+                    var keep = Vector256.GreaterThan(Vector256.Abs(v), limit);
+                    retained += System.Numerics.BitOperations.PopCount(keep.ExtractMostSignificantBits());
+                    (v & keep).CopyTo(b[x..]);
+                }
+                // the first column has a threshold of its own
+                if (b[0] != 0) retained--;
+                b[0] = 0;
+                if (!(MathF.Abs(first) > (i == 0 ? t[3] : t[2]))) continue;
+                b[0] = first;
+                retained++;
+            }
+        }
+        for (int i = 0; i < n * n && !_single; i++)
         {
             int c = (i < n ? 1 : 0) + (i % n == 0 ? 1 : 0);
             var z = _z.AsSpan(i * g, _matches);

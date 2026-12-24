@@ -28,6 +28,8 @@ public sealed class PacketWriter : IDisposable
         public PacketFilter? Filter;
         public bool Checked;
         public long[]? PtsBuffer;
+        /// <summary>The timestamp of a packet without one, with a numerator in units of 1 / FracDen: priv_pts.</summary>
+        public long Next, Frac, FracDen;
     }
 
     /// <param name="mux">Its header is written.</param>
@@ -37,7 +39,13 @@ public sealed class PacketWriter : IDisposable
     {
         _mux = mux;
         _st = [.. mux.Streams.Select(static s => new State(s))];
-        foreach (var s in _st) (s.Checked, s.Shift) = (!filters, MathUtil.RescaleQ(shift, s_us, s.Stream.TimeBase));
+        foreach (var s in _st)
+        {
+            (s.Checked, s.Shift) = (!filters, MathUtil.RescaleQ(shift, s_us, s.Stream.TimeBase));
+            var (st, tb) = (s.Stream, s.Stream.TimeBase);
+            s.FracDen = st.Par.CodecType switch { MediaType.Audio => (long)tb.Num * st.Par.SampleRate, MediaType.Video => (long)tb.Num * tb.Den, _ => 0 };
+            s.Frac = s.FracDen >> 1;
+        }
         _interleaved = mux.Streams.Count(static s => s.Par.CodecType != MediaType.Attachment && s.Par.CodecId != CodecId.Smpte_2038);
         _offsetKnown = mux.AvoidNegativeTs == 0 || mux.AvoidNegativeTs < 0 && mux.TsNegative;
         mux.PeekQueued = i => !_st[i].Queue.TryPeek(out var p) ? null
@@ -162,6 +170,7 @@ public sealed class PacketWriter : IDisposable
     {
         int delay = s.Stream.Par.VideoDelay;
         if (p.Pts == FFConst.NoPts && p.Dts != FFConst.NoPts && delay == 0) p.Pts = p.Dts;
+        if (p.Pts is 0 or FFConst.NoPts && p.Dts == FFConst.NoPts && delay == 0) p.Dts = p.Pts = s.Next;
         if (p.Pts != FFConst.NoPts && p.Dts == FFConst.NoPts && delay <= 16)
         {
             if (s.PtsBuffer is null) Array.Fill(s.PtsBuffer = new long[17], FFConst.NoPts);
@@ -171,6 +180,18 @@ public sealed class PacketWriter : IDisposable
             for (int i = 0; i < delay && b[i] > b[i + 1]; i++) (b[i], b[i + 1]) = (b[i + 1], b[i]);
             p.Dts = b[0];
         }
+        s.Next = p.Dts;
+        if (s.FracDen <= 0) return;
+        long add;
+        if (s.Stream.Par.CodecType == MediaType.Video) add = (long)s.Stream.TimeBase.Den * s.Stream.TimeBase.Num;
+        else
+        {
+            int n = AudioUtil.FrameDuration(s.Stream.Par, p.Size);
+            // the first packets of an encoder may be empty
+            if (n < 0 || p.Size == 0 && s.Frac == s.FracDen >> 1 && s.Next == 0) return;
+            add = (long)s.Stream.TimeBase.Den * n;
+        }
+        s.Next += Math.DivRem(s.Frac + add, s.FracDen, out s.Frac);
     }
 
     /// <summary>handle_avoid_negative_ts, then the muxer.</summary>

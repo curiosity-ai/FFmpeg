@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_chromakey.c, vf_colorkey.c, vf_hsvkey.c, vf_lumakey.c, vf_despill.c and vf_backgroundkey.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -147,6 +148,8 @@ public sealed class ColorKeyFilter : VideoFilter
     private float _similarity, _inverse;
     private int _max;
     private readonly int[] _map = new int[4];
+    /// <summary>For 8 bits: the alpha by squared distance.</summary>
+    private byte[] _alpha = [];
 
     protected internal override void ConfigureOutput(Link o)
     {
@@ -157,6 +160,9 @@ public sealed class ColorKeyFilter : VideoFilter
         _max = (1 << Depth) - 1;
         _scale = 255.0 / _max;
         FilterUtil.RgbaMap(In.Desc, _map);
+        if (Depth > 8) return;
+        if (_alpha.Length == 0) _alpha = new byte[255 * 255 * 3 + 1];
+        for (int i = 0; i < _alpha.Length; i++) _alpha[i] = (byte)Alpha((double)i);
     }
 
     protected override void OnFrame(int pad, Frame f)
@@ -167,22 +173,30 @@ public sealed class ColorKeyFilter : VideoFilter
         Send(0, f);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private int Alpha(int r, int g, int b)
     {
-        double dr = r * _scale - _r, dg = g * _scale - _g, db = b * _scale - _b, diff = Math.Sqrt((dr * dr + dg * dg + db * db) / (255.0 * 255.0 * 3.0));
+        double dr = r * _scale - _r, dg = g * _scale - _g, db = b * _scale - _b;
+        return Alpha(dr * dr + dg * dg + db * db);
+    }
+
+    private int Alpha(double square)
+    {
+        double diff = Math.Sqrt(square / (255.0 * 255.0 * 3.0));
         return _inverse < 10000.0 ? (int)(Math.Clamp((diff - _similarity) * _inverse, 0.0, 1.0) * _max) : diff > _similarity ? _max : 0;
     }
 
     private void Process<T>(Frame f) where T : struct, IPix
     {
         bool key = Name == "colorkey";
-        int ro = _map[0], go = _map[1], bo = _map[2], ao = _map[3], half = _max / 2, depth = Depth;
+        int ro = _map[0], go = _map[1], bo = _map[2], ao = _map[3], half = _max / 2, depth = Depth, kr = (int)_r, kg = (int)_g, kb = (int)_b;
+        var alpha = _alpha;
         for (int y = 0; y < f.Height; y++)
         {
             var d = f.Row(0, y, f.Width * 4 * T.Size);
             for (int o = 0; o < f.Width * 4; o += 4)
             {
-                int r = T.Get(d, o + ro), g = T.Get(d, o + go), b = T.Get(d, o + bo), t = Alpha(r, g, b);
+                int r = T.Get(d, o + ro), g = T.Get(d, o + go), b = T.Get(d, o + bo), t = T.Size == 1 ? alpha[(r - kr) * (r - kr) + (g - kg) * (g - kg) + (b - kb) * (b - kb)] : Alpha(r, g, b);
                 if (key) { T.Put(d, o + ao, t); continue; }
                 if (t <= 0) continue;
                 long a = (r + g + b) / 3 * (long)t, rt = _max - t;
@@ -366,7 +380,27 @@ public sealed class BackgroundKeyFilter : VideoFilter
             ReadOnlySpan<byte> l = f.Row(0, y, w * T.Size), u = f.Row(1, y >> sy, cw * T.Size), v = f.Row(2, y >> sy, cw * T.Size);
             ReadOnlySpan<byte> bl = b.Row(0, y, w * T.Size), bu = b.Row(1, y >> sy, cw * T.Size), bv = b.Row(2, y >> sy, cw * T.Size);
             var a = f.Row(3, y, w * T.Size);
-            for (int x = 0; x < w; x++)
+            int x = 0;
+            if (sx <= 1)
+            {
+                var (total, vmin, vmax, vblend) = (Vector256<int>.Zero, Vector256.Create(min), Vector256.Create(max), Vector256.Create(blend));
+                for (; x <= w - 8 && (x >> sx) + 8 <= cw; x += 8)
+                {
+                    int c = x >> sx;
+                    var chroma = Vector256.Abs(T.Load8(u, c) - T.Load8(bu, c)) + Vector256.Abs(T.Load8(v, c) - T.Load8(bv, c));
+                    if (sx == 1) chroma = Vector256.Shuffle(chroma, Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3));
+                    var diff = Vector256.Abs(T.Load8(l, x) - T.Load8(bl, x)) + chroma;
+                    total += diff;
+                    if (blend > 0f)
+                    {
+                        var m = Vector256.ConvertToSingle(vmax);
+                        T.Store8(a, x, Vector256.ConvertToInt32Native(m - Vector256.Min(Vector256.Max(Vector256.ConvertToSingle(vmin - diff) / vblend, Vector256<float>.Zero), m)));
+                    }
+                    else T.Store8(a, x, Vector256.GreaterThan(diff, vmin) & vmax);
+                }
+                sum += Vector256.Sum(total);
+            }
+            for (; x < w; x++)
             {
                 int c = x >> sx, diff = Math.Abs(T.Get(l, x) - T.Get(bl, x)) + Math.Abs(T.Get(u, c) - T.Get(bu, c)) + Math.Abs(T.Get(v, c) - T.Get(bv, c));
                 sum += diff;

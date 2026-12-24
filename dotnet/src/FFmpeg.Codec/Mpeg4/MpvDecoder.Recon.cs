@@ -187,11 +187,11 @@ internal abstract partial class MpvDecoder
         else HpelDsp.PutNoRnd16(dst, ds, src, ss, h, dxy);
     }
 
-    protected static void Hpel8(int op, Span<byte> dst, int ds, ReadOnlySpan<byte> src, int ss, int h, int dxy)
+    protected void Hpel8(int op, Span<byte> dst, int ds, ReadOnlySpan<byte> src, int ss, int h, int dxy)
     {
         if (op == OpPut) HpelDsp.Put8(dst, ds, src, ss, h, dxy);
         else if (op == OpAvg) HpelDsp.Avg8(dst, ds, src, ss, h, dxy);
-        else HpelDsp.PutNoRnd8(dst, ds, src, ss, h, dxy);
+        else HpelDsp.PutNoRnd8(dst, ds, src, ss, h, dxy, BitExact);
     }
 
     protected ReadOnlySpan<byte> Emulate(int at, byte[] src, int origin, int stride, int w, int h, int x, int y, int edgeW, int edgeH)

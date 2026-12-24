@@ -142,6 +142,7 @@ internal sealed class Rv34Decoder : Decoder
     private readonly RV34DecContext _r;
     private readonly AvCtx _avctx = new();
     private readonly SliceInfo _si = new();
+    private readonly bool _exportVectors, _exportQuantisers;
     private int _lastPts, _nextPts;
     private long _pts, _duration, _position;
     private int _size;
@@ -155,6 +156,7 @@ internal sealed class Rv34Decoder : Decoder
         a.SampleAspectRatio = par.SampleAspectRatio;
         var s = new MpvCtx(a, SetProps) { Pictures = Pictures, CodecId = a.CodecId };
         s.Er.Options = options;
+        (_exportVectors, _exportQuantisers) = (SideDataExport.WantsVectors(options), SideDataExport.WantsQuantisers(options));
         var r = _r = new() { S = s, Rv30 = rv30 ? 1 : 0, OrigWidth = a.CodedWidth, OrigHeight = a.CodedHeight };
         if (rv30)
         {
@@ -185,10 +187,11 @@ internal sealed class Rv34Decoder : Decoder
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
     }
 
-    private void Emit(Frame src, long dts)
+    private void Emit(Frame src, long dts, MpvPicture? p = null)
     {
         var f = NewFrame();
         f.Ref(src);
+        if (p is not null) SideDataExport.Add(f, _r.S, p, _exportVectors, _exportQuantisers);
         f.PktDts = dts;
         f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
@@ -297,8 +300,8 @@ internal sealed class Rv34Decoder : Decoder
         Rv34.LoopFilter(r, s.MbHeight - 1);
         s.Er.FrameEnd();
         r.MbNumLeft = 0;
-        if (s.PictType == AV_PICTURE_TYPE_B) Emit(s.CurPic.Ptr.F.Frame, packet.Dts);
-        else if (s.LastPic.PtrOrNull is { } l) Emit(l.F.Frame, packet.Dts);
+        if (s.PictType == AV_PICTURE_TYPE_B) Emit(s.CurPic.Ptr.F.Frame, packet.Dts, s.CurPic.Ptr);
+        else if (s.LastPic.PtrOrNull is { } l) Emit(l.F.Frame, packet.Dts, l);
     }
 }
 

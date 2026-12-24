@@ -367,6 +367,7 @@ public sealed class ScaleFilter(bool toRef = false) : Filter
         _scaler.Scale(f, d);
         d.PixelFormat = o.PixelFormat;
         d.CopyProps(f);
+        if (d.Width != f.Width || d.Height != f.Height) VideoFilter.DropSizeSideData(d);
         (d.ColorRange, d.ColorSpace, d.AlphaMode, d.ChromaLocation, d.SampleAspectRatio) = (o.ColorRange, o.ColorSpace, o.AlphaMode, loc, sar);
         Graph.Recycle(f);
         return d;
