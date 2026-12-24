@@ -1,4 +1,4 @@
-// Port of inner loops of libavcodec/{cscd,dxtory,aura,012v,idcinvideo,escape130,ivi_dsp}.c (LGPL-2.1-or-later).
+// Port of inner loops of libavcodec/{cscd,dxtory,aura,012v,idcinvideo}.c (LGPL-2.1-or-later).
 // Hand-written replacements for translated loops that the C compiler vectorises.
 using System.Buffers.Binary;
 using System.Numerics.Tensors;
@@ -129,22 +129,5 @@ internal partial class Idcin
             }
         }
         return 0;
-    }
-}
-
-internal partial class Escape130
-{
-    public static void shl2(PU8 dst, PU8 src, int n)
-    {
-        Span<byte> d = dst.Bytes(n), s = src.Bytes(n);
-        for (; s.Length >= 32; s = s[32..], d = d[32..]) (Vector256.Create((ReadOnlySpan<byte>)s) << 2).CopyTo(d);
-        for (int i = 0; i < s.Length && i < d.Length; i++) d[i] = (byte)(s[i] << 2);
-    }
-
-    public static void lookup(PU8 dst, PU8 src, PU8 table, int n)
-    {
-        Span<byte> d = dst.Bytes(n), s = src.Bytes(n);
-        var t = new ReadOnlySpan<byte>(table.A, table.O, 32);
-        for (int i = 0; i < s.Length && i < d.Length; i++) d[i] = t[s[i]];
     }
 }
