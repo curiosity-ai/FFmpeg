@@ -441,3 +441,4 @@ patch('DssMixed', {'av_opt_set(sub, "codec_whitelist", avctx->codec_whitelist, 0
 patch('Fmt_dss', {'memcpy(a->round_key[0].u8, key, KC * 4);': 'for (i = 0; i < KC * 4; i++) a->round_key[i >> 4].u8[i & 15] = key[i];',
     'memcpy((unsigned char*)a->round_key + t, tk, KC * 4);': 'for (i = 0; i < KC * 4 && t + i < 240; i++) a->round_key[(t + i) >> 4].u8[(t + i) & 15] = tk[i >> 2][i & 3];'})
 patch('Fmt_lc3', {'check_frame_length(s, ': 'check_frame_length(NULL, '})
+patch('Fmt_dss', {'*s1_src = s1_dst + sizeof(*s0);': '*s1_src = (unsigned char*)s0[1].u8 + 3 - s;', '*s3_src = s3_dst + sizeof(*s0);': '*s3_src = (unsigned char*)s0[1].u8 + s + 1;'})

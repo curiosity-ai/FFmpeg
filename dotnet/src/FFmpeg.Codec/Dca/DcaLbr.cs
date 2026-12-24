@@ -558,9 +558,23 @@ internal sealed class DcaLbr
                 break;
             default: throw Bad("LBR header type");
         }
+        int raw = pos < d.Length ? d[pos] : 0;
         Next(d, ref pos, out int id, out int length);
         int end = pos + length;
-        if (id == 4) pos += 2;
+        if (id == 4)
+        {
+            if ((_dca.Detection & (ErrorDetection.CrcCheck | ErrorDetection.Careful)) != 0 && length >= 2)
+            {
+                ushort sum = (ushort)(raw + (length >> 8 & 255) + (length & 255));
+                foreach (byte b in d[(pos + 2)..Math.Min(end, d.Length)]) sum += b;
+                if (sum != BinaryPrimitives.ReadUInt16BigEndian(d[pos..]))
+                {
+                    if (_dca.Exploding) throw Bad("LBR checksum");
+                    Log.Warn("Invalid LBR checksum");
+                }
+            }
+            pos += 2;
+        }
         else if (id != 6) throw Bad("LBR chunk type");
 
         Array.Clear(_quantLevels);

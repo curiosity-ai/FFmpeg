@@ -369,6 +369,7 @@ public sealed class CEncoder : Encoder
             }
         }
         Run(a);
+        _c.frame_num++; // counts the frames sent, not the packets
         CLib.av_frame_unref(a);
     }
 
@@ -406,7 +407,6 @@ public sealed class CEncoder : Encoder
         p.data.Bytes(p.size).CopyTo(o.Alloc(p.size));
         (o.Pts, o.Dts, o.Duration, o.Flags, o.SideData) = (p.pts, p.dts, p.duration, (PacketFlags)p.flags, p.Side);
         if (CodecDescriptors.TryGet(Par.CodecId) is { } e2 && (e2.Props & CodecProps.IntraOnly) != 0) o.Flags |= PacketFlags.Key;
-        _c.frame_num++;
         Output(o);
         return true;
     }

@@ -184,7 +184,7 @@ public abstract partial class CLib
         switch (type)
         {
             case AV_TX_FLOAT_FFT: (s.F, s.In, s.Out) = (new(len, inv), new float[2 * len], new float[2 * len]); break;
-            case AV_TX_FLOAT_MDCT when !inv && len >= 32 && int.IsPow2(len): (s.E, s.In, s.Out) = (new(len, scale), new float[2 * len], new float[len]); break; // encoders: the bits of the scalar C code
+            case AV_TX_FLOAT_MDCT when !inv && scale > 0 && (len >= 32 && int.IsPow2(len) || len % 15 == 0 && len >= 120 && int.IsPow2(len / 15)): (s.E, s.In, s.Out) = (new(len, scale), new float[2 * len], new float[len]); break; // encoders: the bits of the scalar C code
             case AV_TX_FLOAT_MDCT: (s.M, s.In, s.Out) = (new(len, inv, scale, full), new float[inv ? len : 2 * len], new float[inv && full ? 2 * len : len]); break;
             case AV_TX_INT32_MDCT: (s.I, s.InI, s.OutI) = (new(len, inv, scale, full), new int[inv ? len : 2 * len], new int[inv && full ? 2 * len : len]); break;
             case AV_TX_FLOAT_RDFT: (s.R, s.In, s.Out) = (new(len, inv, scale), new float[len + 2], new float[inv ? len : len + 2]); break;
@@ -198,7 +198,9 @@ public abstract partial class CLib
     private static void TxFloat(AVTXContext c, PU8 d8, PU8 x8, long stride)
     {
         PF32 d = d8.F32(), x = x8.F32();
-        if ((c.M is not null || c.E is not null) && stride != 4)
+        // MDCT: the stride is that of the coefficients, input of the inverse and output of the forward transform
+        bool forward = c.E is not null || c.M is not null && c.In.Length > c.Out.Length;
+        if (c.M is not null && !forward && stride != 4)
             for (int i = 0; i < c.In.Length; i++) c.In[i] = x[(int)(i * stride / 4)];
         else Floats(x, Math.Min(c.In.Length, (x.A.Length - x.O) / 4), c.In);
         if (c.E is not null) c.E.Forward(c.In, c.Out);
@@ -206,15 +208,18 @@ public abstract partial class CLib
         else if (c.F is not null) c.F.Transform(c.In, c.Out);
         else if (c.R is not null) c.R.Transform(c.In, c.Out);
         else c.D!.Transform(c.In, c.Out);
+        if (forward && stride != 4) { for (int i = 0; i < c.Out.Length; i++) d[(int)(i * stride / 4)] = c.Out[i]; return; }
         Put(d, c.Out, Math.Min(c.Out.Length, (d.A.Length - d.O) / 4));
     }
 
     private static void TxInt(AVTXContext c, PU8 d8, PU8 x8, long stride)
     {
         PS32 x = x8.S32();
-        if (stride == 4) Bytes.Read(x.A.AsSpan(x.O, 4 * c.InI.Length), c.InI);
+        bool forward = c.InI.Length > c.OutI.Length;
+        if (stride == 4 || forward) Bytes.Read(x.A.AsSpan(x.O, 4 * c.InI.Length), c.InI);
         else for (int i = 0; i < c.InI.Length; i++) c.InI[i] = x[(int)(i * stride / 4)];
         c.I!.Transform(c.InI, c.OutI);
+        if (forward && stride != 4) { var o = d8.S32(); for (int i = 0; i < c.OutI.Length; i++) o[(int)(i * stride / 4)] = c.OutI[i]; return; }
         Bytes.Write(c.OutI, d8.A.AsSpan(d8.O, 4 * c.OutI.Length));
     }
 

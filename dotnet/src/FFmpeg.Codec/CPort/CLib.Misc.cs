@@ -81,6 +81,11 @@ public abstract partial class CLib
         if (c.codec.type == 1) (par.CodecType, par.SampleRate, par.BlockAlign, par.SampleFormat, par.ChannelLayout) = (MediaType.Audio, c.sample_rate, c.block_align, (SampleFormat)c.sample_fmt, c.ch_layout.Layout);
         if (c.extradata_size > 0) par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
         c.Inner = CodecRegistry.CreateDecoder(par, c.InnerOptions ?? new());
+        if (c.codec.type == 1 && c.Inner.Par is { SampleFormat: not SampleFormat.None } o)
+        {
+            (c.sample_fmt, c.sample_rate) = ((int)o.SampleFormat, o.SampleRate);
+            c.ch_layout.Set(o.ChannelLayout);
+        }
         return 0;
     }
     public static void avcodec_free_context(ref AVCodecContext c) { c?.Inner?.Dispose(); c = null!; }

@@ -19,13 +19,14 @@ internal sealed class DcaExss
     private readonly int[] _mixChannels = new int[4];
 
     /// <summary>ff_dca_exss_parse.</summary>
-    public void Parse(ReadOnlySpan<byte> data, int size)
+    public void Parse(ReadOnlySpan<byte> data, int size, DcaDecoder? dca = null)
     {
         var gb = new BitReader(data, size);
         gb.Skip(40);
         int index = (int)gb.Read(2);
         int wide = gb.ReadBit1();
         int headerSize = (int)gb.Read(8 + 4 * wide) + 1;
+        CheckCrc(dca, gb, 40, headerSize * 8, "EXSS header");
         _sizeBits = 16 + 4 * wide;
         _exssSize = (int)gb.Read(_sizeBits) + 1;
         if (_exssSize > size) throw Bad("EXSS size");

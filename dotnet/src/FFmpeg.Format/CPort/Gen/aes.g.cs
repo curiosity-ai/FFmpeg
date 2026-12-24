@@ -286,9 +286,9 @@ public partial class Fmt_dss : FmtBase
     public void subshift(SPtr<av_aes_block> s0, int s, PU8 box)
     {
         PU8 s1_dst = s0.V.u8 + (3 - s);
-        PU8 s1_src = s1_dst + 1;
+        PU8 s1_src = s0[1].u8 + (3 - s);
         PU8 s3_dst = s0.V.u8 + (s + 1);
-        PU8 s3_src = s3_dst + 1;
+        PU8 s3_src = s0[1].u8 + (s + 1);
         s0.V.u8.V = box[s0[1].u8.V];
         s0.V.u8[4] = box[s0[1].u8[4]];
         s0.V.u8[8] = box[s0[1].u8[8]];
