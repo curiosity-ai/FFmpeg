@@ -327,6 +327,7 @@ public sealed class SabFilter : VideoFilter
         public GrayBlur Pre = null!;
         public int Width;
         public int[] Distance = [];
+        /// <summary>For the difference of a sample and the center, from 256.</summary>
         public readonly int[] Color = new int[512];
     }
 
@@ -334,6 +335,7 @@ public sealed class SabFilter : VideoFilter
     private byte[] _pre = [];
     private readonly PaddedPlane _src = new(), _filtered = new();
     private Frame? _work;
+    private long[] _sums = [];
 
     protected internal override void ConfigureOutput(Link o)
     {
@@ -353,7 +355,7 @@ public sealed class SabFilter : VideoFilter
             for (int k = 0; k < 512; k++)
             {
                 int at = k - 256 + mid;
-                p.Color[k] = (int)((at < 0 || at >= vec.Length ? 0.0 : vec[at]) / vec[mid] * (1 << 12) + 0.5);
+                p.Color[512 - k & 511] = (int)((at < 0 || at >= vec.Length ? 0.0 : vec[at]) / vec[mid] * (1 << 12) + 0.5);
             }
             vec = GrayBlur.Gaussian(radius, 3f);
             p.Width = vec.Length;
@@ -380,28 +382,69 @@ public sealed class SabFilter : VideoFilter
         _src.Load(f, p, w, h, 1, r, Border.Reflect);
         _filtered.Load(_work, 0, w, h, 1, r, Border.Reflect);
         ReadOnlySpan<int> dist = k.Distance;
+        if (_sums.Length < w) _sums = new long[w];
         for (int y = 0; y < h; y++)
         {
             var d = o.Row(p, y, w);
             var center = _filtered.From(y, 0)[..w];
-            for (int x = 0; x < w; x++)
+            var sums = _sums.AsSpan(0, w);
+            sums.Clear();
+            for (int dy = 0; dy < n; dy++)
             {
-                int sum = 0, div = 0;
-                ReadOnlySpan<int> color = k.Color.AsSpan(256 + center[x] - 255, 256);
-                for (int dy = 0; dy < n; dy++)
-                {
-                    var c = dist.Slice(dy * n, n);
-                    var s = _src.From(y + dy - r, x - r)[..n];
-                    var t = _filtered.From(y + dy - r, x - r)[..n];
-                    for (int dx = 0; dx < c.Length; dx++)
-                    {
-                        int factor = color[255 - t[dx]] * c[dx];
-                        sum += s[dx] * factor;
-                        div += factor;
-                    }
-                }
-                d[x] = (byte)((sum + div / 2) / div);
+                ReadOnlySpan<byte> s = _src.From(y + dy - r, -r)[..(w + 2 * r)], t = _filtered.From(y + dy - r, -r)[..(w + 2 * r)];
+                if (n == 3) Row3(sums, s, t, center, dist.Slice(3 * dy, 3), k.Color);
+                else RowN(sums, s, t, center, dist.Slice(dy * n, n), k.Color);
             }
+            Divide(sums, d);
+        }
+    }
+
+    /// <summary>Adds the weighted samples (low half) and the weights (high half) of one row of the window.</summary>
+    private static void Row3(Span<long> sums, ReadOnlySpan<byte> s, ReadOnlySpan<byte> t, ReadOnlySpan<byte> center, ReadOnlySpan<int> dist, ReadOnlySpan<int> colors)
+    {
+        int c0 = dist[0], c1 = dist[1], c2 = dist[2];
+        center = center[..sums.Length];
+        for (int x = 0; x < sums.Length; x++)
+        {
+            var color = colors.Slice(256 - center[x], 256);
+            ReadOnlySpan<byte> a = s.Slice(x, 3), b = t.Slice(x, 3);
+            sums[x] += (long)(color[b[0]] * c0) * (a[0] + (1L << 32)) + (long)(color[b[1]] * c1) * (a[1] + (1L << 32)) + (long)(color[b[2]] * c2) * (a[2] + (1L << 32));
+        }
+    }
+
+    private static void RowN(Span<long> sums, ReadOnlySpan<byte> s, ReadOnlySpan<byte> t, ReadOnlySpan<byte> center, ReadOnlySpan<int> dist, ReadOnlySpan<int> colors)
+    {
+        center = center[..sums.Length];
+        for (int x = 0; x < sums.Length; x++)
+        {
+            var color = colors.Slice(256 - center[x], 256);
+            ReadOnlySpan<byte> a = s.Slice(x, dist.Length), b = t.Slice(x, dist.Length);
+            long sum = 0;
+            for (int i = 0; i < dist.Length; i++) sum += (long)(color[b[i]] * dist[i]) * (a[i] + (1L << 32));
+            sums[x] += sum;
+        }
+    }
+
+    /// <summary>(sum + div / 2) / div. The numbers are positive and have at most 32 bits, so the double quotient truncates to the same value.</summary>
+    private static void Divide(ReadOnlySpan<long> sums, Span<byte> d)
+    {
+        int x = 0;
+        for (; x <= sums.Length - 8; x += 8)
+        {
+            Vector256<int> a = Vector256.Create(sums.Slice(x, 4)).AsInt32(), b = Vector256.Create(sums.Slice(x + 4, 4)).AsInt32(), order = Vector256.Create(0, 2, 4, 6, 1, 3, 5, 7);
+            a = Vector256.Shuffle(a, order);
+            b = Vector256.Shuffle(b, order);
+            Vector256<int> sum = Vector256.Create(a.GetLower(), b.GetLower()), div = Vector256.Create(a.GetUpper(), b.GetUpper());
+            sum += div >>> 1;
+            var (sl, sh) = Vector256.Widen(sum);
+            var (dl, dh) = Vector256.Widen(div);
+            var q = Vector256.Narrow(Vector256.Floor(Vector256.ConvertToDouble(sl) / Vector256.ConvertToDouble(dl)), Vector256.Floor(Vector256.ConvertToDouble(sh) / Vector256.ConvertToDouble(dh)));
+            U8.Store8(d, x, Vector256.ConvertToInt32Native(q));
+        }
+        for (; x < sums.Length; x++)
+        {
+            int sum = (int)sums[x], div = (int)(sums[x] >> 32);
+            d[x] = (byte)((sum + div / 2) / div);
         }
     }
 

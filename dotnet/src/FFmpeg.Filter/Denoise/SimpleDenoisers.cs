@@ -414,10 +414,41 @@ public sealed class DebandFilter : VideoFilter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Far(int d, int thr) => (thr - 1 - d | thr - 1 + d) >> 31;
 
+    /// <summary>Fetches the four reference samples as one integer each, then tests eight pixels at once.</summary>
+    private static int InnerBytes<TBlur>(ReadOnlySpan<byte> s, Span<byte> d, ReadOnlySpan<int> down, ReadOnlySpan<int> up, int row, int x, int thr) where TBlur : struct, IFlag
+    {
+        Span<uint> refs = stackalloc uint[32];
+        var limit = Vector256.Create((byte)Math.Clamp(thr - 1, 0, 255));
+        if (thr <= 0) return x;
+        for (; x <= down.Length - 32; x += 32)
+        {
+            ReadOnlySpan<int> dn = down.Slice(x, 32), u = up.Slice(x, 32);
+            for (int j = 0; j < refs.Length; j++)
+            {
+                int i = row + x + j, a = dn[j], b = u[j];
+                refs[j] = (uint)(s[i + a] | s[i - b] << 8 | s[i - a] << 16 | s[i + b] << 24);
+            }
+            for (int j = 0; j < 32; j += 8)
+            {
+                var r = Vector256.Create((ReadOnlySpan<uint>)refs.Slice(j, 8)).AsByte();
+                var v = U8.Load8(s, row + x + j);
+                var sum = (r.AsUInt16() & Vector256.Create((ushort)255)) + (r.AsUInt16() >>> 8);
+                var avg = (sum.AsInt32() & Vector256.Create(65535)) + (sum.AsInt32() >>> 16) >>> 2;
+                var other = TBlur.On ? avg.AsByte() : r;
+                var same = TBlur.On ? v.AsByte() : (v * Vector256.Create(0x01010101)).AsByte();
+                var gap = Vector256.Max(same, other) - Vector256.Min(same, other);
+                var near = Vector256.Equals(Vector256.Max(gap, limit), limit).AsInt32();
+                U8.Store8(d, x + j, Vector256.ConditionalSelect(Vector256.Equals(near, Vector256.Create(-1)), avg, v));
+            }
+        }
+        return x;
+    }
+
     /// <summary>The part of a row whose reference samples are all inside the plane.</summary>
     private static void Inner<T, TBlur>(ReadOnlySpan<byte> s, Span<byte> d, ReadOnlySpan<int> down, ReadOnlySpan<int> up, int row, int x, int thr) where T : struct, IPix where TBlur : struct, IFlag
     {
         up = up[..down.Length];
+        if (T.Size == 1) x = InnerBytes<TBlur>(s, d, down, up, row, x, thr);
         for (; (uint)x < (uint)down.Length; x++)
         {
             int i = row + x, a = down[x], b = up[x], v = T.Get(s, i), r0 = T.Get(s, i + a), r1 = T.Get(s, i - b), r2 = T.Get(s, i - a), r3 = T.Get(s, i + b), avg = r0 + r1 + r2 + r3 >> 2;

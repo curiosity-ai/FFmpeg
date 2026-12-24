@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_gradfun.c, vf_dedot.c, vf_bilateral.c and vf_dblur.c (LGPL-2.1-or-later; vf_gradfun.c: GPL-2.0-or-later).
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
@@ -429,13 +430,11 @@ public sealed class DirectionalBlurFilter : VideoFilter
                 var b = _buf.AsSpan(y * w, w);
                 if (Depth == 8)
                 {
-                    var s = f.Row(p, y, w);
-                    for (int x = 0; x < b.Length; x++) b[x] = s[x];
+                    Floats.Load<U8>(f.Row(p, y, w), 1, b);
                 }
                 else if (Depth <= 16)
                 {
-                    var s = f.Row(p, y, 2 * w);
-                    for (int x = 0; x < b.Length; x++) b[x] = U16.Get(s, x);
+                    Floats.Load<U16>(f.Row(p, y, 2 * w), 1, b);
                 }
                 else
                 {
@@ -444,20 +443,22 @@ public sealed class DirectionalBlurFilter : VideoFilter
                 }
             }
             bool down = _r3 > 0;
-            for (int y = 1; y < h; y++) Line(_buf.AsSpan(y * w, w), _buf.AsSpan((y - 1) * w, w), !down);
-            for (int y = h - 2; y >= 0; y--) Line(_buf.AsSpan(y * w, w), _buf.AsSpan((y + 1) * w, w), down);
+            Pass(w, w, h - 1, w, !down);
+            Pass((h - 2) * w, -w, h - 1, w, down);
             for (int y = 0; y < h; y++)
             {
                 ReadOnlySpan<float> b = _buf.AsSpan(y * w, w);
                 if (Depth == 8)
                 {
                     var d = f.Row(p, y, w);
-                    for (int x = 0; x < b.Length; x++) d[x] = (byte)Math.Clamp((int)(long)MathF.Round(b[x]), 0, 255);
+                    int x = Round<U8>(b, d, 255);
+                    for (; x < b.Length; x++) d[x] = (byte)Math.Clamp((int)(long)MathF.Round(b[x]), 0, 255);
                 }
                 else if (Depth <= 16)
                 {
                     var d = f.Row(p, y, 2 * w);
-                    for (int x = 0; x < b.Length; x++) U16.Put(d, x, Math.Clamp((int)(long)MathF.Round(b[x]), 0, max));
+                    int x = Round<U16>(b, d, max);
+                    for (; x < b.Length; x++) U16.Put(d, x, Math.Clamp((int)(long)MathF.Round(b[x]), 0, max));
                 }
                 else
                 {
@@ -467,6 +468,76 @@ public sealed class DirectionalBlurFilter : VideoFilter
             }
         }
         Send(0, f);
+    }
+
+    /// <summary>Rounds whole vectors; the filter has a gain of 1, so all values are far inside the range of int.</summary>
+    private static int Round<T>(ReadOnlySpan<float> s, Span<byte> d, int max) where T : struct, IPix
+    {
+        int x = 0;
+        for (; x <= s.Length - 8; x += 8)
+            T.Store8(d, x, Vector256.Min(Vector256.Max(Vector256.ConvertToInt32Native(Vector256.Round(Vector256.Create(s.Slice(x, 8)))), default), Vector256.Create(max)));
+        return x;
+    }
+
+    /// <summary>Filters count rows, each with the one before it, step values away.</summary>
+    private void Pass(int at, int step, int count, int w, bool reverse)
+    {
+        if (w >= 4)
+            for (; count >= 4; count -= 4, at += 4 * step)
+            {
+                Span<float> a = _buf.AsSpan(at, w), b = _buf.AsSpan(at + step, w), c = _buf.AsSpan(at + 2 * step, w), d = _buf.AsSpan(at + 3 * step, w);
+                if (reverse) Lines<Backward>(_buf.AsSpan(at - step, w), a, b, c, d);
+                else Lines<Forward>(_buf.AsSpan(at - step, w), a, b, c, d);
+            }
+        for (; count > 0; count--, at += step) Line(_buf.AsSpan(at, w), _buf.AsSpan(at - step, w), reverse);
+    }
+
+    private interface IDirection { static abstract int At(int x, int w); }
+    private readonly struct Forward : IDirection { [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int At(int x, int w) => x; }
+    private readonly struct Backward : IDirection { [MethodImpl(MethodImplOptions.AggressiveInlining)] public static int At(int x, int w) => w - 1 - x; }
+
+    /// <summary>Four rows together, each one sample behind the one before it: that hides the latency of the recursion.</summary>
+    private void Lines<T>(ReadOnlySpan<float> above, Span<float> r0, Span<float> r1, Span<float> r2, Span<float> r3) where T : struct, IDirection
+    {
+        float b0 = _b0, b1 = _b1, q = _q, c = _c;
+        int w = above.Length;
+        r0 = r0[..w];
+        r1 = r1[..w];
+        r2 = r2[..w];
+        r3 = r3[..w];
+        int first = T.At(0, w);
+        float g0 = q * r0[first] + c * r0[first], g1 = q * r1[first] + c * r1[first], g2 = q * r2[first] + c * r2[first], g3 = q * r3[first] + c * r3[first];
+        // v is the new value of the row, at the sample the next row does next
+        float v0 = 0, v1 = 0, v2 = 0;
+        for (int x = 0; x < 3; x++)
+        {
+            if (x > 1) v2 = Step(ref r2[T.At(x - 2, w)], v1, ref g2, b0, b1, q, c);
+            if (x > 0) v1 = Step(ref r1[T.At(x - 1, w)], v0, ref g1, b0, b1, q, c);
+            v0 = Step(ref r0[T.At(x, w)], above[T.At(x, w)], ref g0, b0, b1, q, c);
+        }
+        for (int x = 3; x < w; x++)
+        {
+            int i = T.At(x, w), i1 = T.At(x - 1, w), i2 = T.At(x - 2, w), i3 = T.At(x - 3, w);
+            Step(ref r3[i3], v2, ref g3, b0, b1, q, c);
+            v2 = Step(ref r2[i2], v1, ref g2, b0, b1, q, c);
+            v1 = Step(ref r1[i1], v0, ref g1, b0, b1, q, c);
+            v0 = Step(ref r0[i], above[i], ref g0, b0, b1, q, c);
+        }
+        for (int x = w; x < w + 3; x++)
+        {
+            Step(ref r3[T.At(x - 3, w)], v2, ref g3, b0, b1, q, c);
+            if (x - 2 < w) v2 = Step(ref r2[T.At(x - 2, w)], v1, ref g2, b0, b1, q, c);
+            if (x - 1 < w) v1 = Step(ref r1[T.At(x - 1, w)], v0, ref g1, b0, b1, q, c);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Step(ref float a, float b, ref float g, float b0, float b1, float q, float c)
+    {
+        float v = b0 * a + b1 * b + g;
+        a = v;
+        g = q * v + c * b;
+        return v;
     }
 
     private void Line(Span<float> a, ReadOnlySpan<float> b, bool reverse)
