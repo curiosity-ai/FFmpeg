@@ -315,7 +315,6 @@ internal static partial class Registration
         CEncoder.Add(Dsd.ff_dsd_lsbf_planar_encoder);
         CDecoder.Add(DssMixed.ff_dss_mixed_decoder);
         CDecoder.Add(DssSp.ff_dss_sp_decoder);
-        CDecoder.Add(Dsd.ff_dst_decoder);
         CDecoder.Add(DvAudio.ff_dvaudio_decoder);
         CEncoder.Add(OpusEnc.ff_opus_encoder);
         CDecoder.Add(WaveSynth.ff_ffwavesynth_decoder);
