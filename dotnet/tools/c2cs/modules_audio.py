@@ -29,7 +29,7 @@ _MISC = {
     'Qdmc': dict(src=c('qdmc')),
     'Imc': dict(src=c('imc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
-    'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc', 'dstdec')),
+    'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc')),
     'DolbyE': dict(src=c('dolby_e_parse', 'dolby_e'), base='KbdBase'),
     'Hca': dict(src=c('hcadec')),
     'On2Avc': dict(src=c('on2avcdata', 'on2avc')),
@@ -193,7 +193,6 @@ patch('Speex', {'void *LtpParam;': 'struct LtpParams *LtpParam;', 'const void *i
 patch('S302m', {'av_buffer_unref(&s->packet->opaque_ref);': ''})
 patch('Sbc', {'.p.profiles            = NULL_IF_CONFIG_SMALL(ff_sbc_profiles),': ''})
 MODULES['Sbc']['incpatch'] = {'libavcodec/sbc.h': {'    union {\n        /* raw': '    struct {\n        /* raw'}}
-patch('Dsd', {'&frame->data[0], frame->nb_samples': 'frame->data, frame->nb_samples'})
 patch('Speex', {'void *state,': 'struct DecoderState *state,', 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, void *data)': 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, StereoState *stereo)', 'StereoState *stereo = data;': '', 'typedef struct LtpParams {': 'struct DecoderState;\ntypedef struct LtpParams {', 'int nb_decode(AVCodecContext *, void *,': 'int nb_decode(AVCodecContext *, struct DecoderState *,', 'int sb_decode(AVCodecContext *, void *,': 'int sb_decode(AVCodecContext *, struct DecoderState *,', '(*decode)(AVCodecContext *avctx, void *dec,': '(*decode)(AVCodecContext *avctx, struct DecoderState *dec,', 'void *ptr_st,': 'DecoderState *st,', 'DecoderState *st = ptr_st;': ''})
 patch('Tak', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': '',"""        ret = av_samples_fill_arrays((uint8_t **)s->decoded, NULL,
                                      s->decode_buffer, avctx->ch_layout.nb_channels,
@@ -286,7 +285,6 @@ MODULES['AacFixed'] = dict(src=['libavcodec/aac/aacdec.c', 'libavcodec/aac/aacde
 
 # Hand-written inner loops (MiscHot.cs)
 MODULES['Bonk']['skip'] = ['predictor_calc_error']
-MODULES['Dsd']['skip'] = ['build_filter']
 patch('Als', {"""    for (; raw_samples < raw_samples_end; raw_samples++) {
         y = 1 << 19;
 
@@ -303,39 +301,6 @@ patch('Rka', {"""            for (int i = 0; i < filt.size && i < 15; i++)
                 sum += filt.coeffs[i] * (unsigned)src[-i];
             sum = sum >> 6;
 """: '            sum = c2cs_rka_predict(filt.coeffs, src, filt.size);\n', 'static int decode_filter(': 'int c2cs_rka_predict(int *c, int *src, unsigned size);\nstatic int decode_filter('})
-patch('Dsd', {"""    for (i = 0; i < samples_per_frame; i++) {
-        for (ch = 0; ch < channels; ch++) {
-            const unsigned felem = map_ch_to_felem[ch];
-            int16_t (*filter)[256] = s->filter[felem];
-            uint8_t *status = s->status[ch];
-            int prob, residual, v;
-
-#define F(x) filter[(x)][status[(x)]]
-            const int16_t predict = F( 0) + F( 1) + F( 2) + F( 3) +
-                                    F( 4) + F( 5) + F( 6) + F( 7) +
-                                    F( 8) + F( 9) + F(10) + F(11) +
-                                    F(12) + F(13) + F(14) + F(15);
-#undef F
-
-            if (!half_prob[ch] || i >= s->fsets.length[felem]) {
-                unsigned pelem = map_ch_to_pelem[ch];
-                unsigned index = FFABS(predict) >> 3;
-                prob = s->probs.coeff[pelem][FFMIN(index, s->probs.length[pelem] - 1)];
-            } else {
-                prob = 128;
-            }
-
-            ac_get(ac, gb, prob, &residual);
-            v = ((predict >> 15) ^ residual) & 1;
-            dsd[(i >> 3) * channels + ch] |= v << (7 - (i & 0x7 ));
-
-            AV_WL64A(status + 8, (AV_RL64A(status + 8) << 1) | ((AV_RL64A(status) >> 63) & 1));
-            AV_WL64A(status, (AV_RL64A(status) << 1) | v);
-        }
-    }
-
-""": '    c2cs_dst_decode(s, gb, ac, dsd, samples_per_frame, channels, map_ch_to_felem, map_ch_to_pelem, half_prob);\n\n',
-    'static int decode_frame(AVCodecContext *avctx, AVFrame *frame,\n                        int *got_frame_ptr, AVPacket *avpkt)\n{\n    unsigned samples': 'void c2cs_dst_decode(DSTContext *s, GetBitContext *gb, ArithCoder *ac, uint8_t *dsd, unsigned samples, int channels, unsigned *felems, unsigned *pelems, unsigned *half);\nstatic int decode_frame(AVCodecContext *avctx, AVFrame *frame,\n                        int *got_frame_ptr, AVPacket *avpkt)\n{\n    unsigned samples'})
 patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb_channels) {
                 int predicted = qoa_lms_predict(lms);
                 int quantized = (slice >> 57) & 0x7;

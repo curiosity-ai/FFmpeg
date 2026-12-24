@@ -22,15 +22,6 @@ internal partial class Dsd : Dsp
     public const int AV_SAMPLE_FMT_NONE = -1;
     public const int DSD_PLANAR_FRAME_SIZE = 4096;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    public const int AVERROR_PATCHWELCOME = -1163346256;
-    public const int AV_CODEC_ID_DST = 86097;
-    public const int AV_SAMPLE_FMT_FLT = 3;
-    public const int DST_MAX_CHANNELS = 6;
-    public const int DST_MAX_ELEMENTS = 12;
-    public void ac_get(ArithCoder p0, GetBitContext p1, int p2, ref uint p3) { var t3 = (int)p3; ac_get(p0, p1, p2, ref t3); p3 = (uint)t3; }
-    private PU32 decode_frame_dstdec_map_ch_to_felem = PU32.New(6);
-    private PU32 decode_frame_dstdec_map_ch_to_pelem = PU32.New(6);
-    private PU32 decode_frame_dstdec_half_prob = PU32.New(6);
 
     public int ff_dsd_to_pcm_init(AVCodecContext avctx, ref SwrContext swrp)
     {

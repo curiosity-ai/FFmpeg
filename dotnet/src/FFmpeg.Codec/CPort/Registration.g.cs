@@ -50,7 +50,6 @@ internal static partial class Registration
         CDecoder.Add(Dxtory.ff_dxtory_decoder);
         CDecoder.Add(Dxv.ff_dxv_decoder);
         CEncoder.Add(DxvEnc.ff_dxv_encoder);
-        CDecoder.Add(Escape124.ff_escape124_decoder);
         CDecoder.Add(Escape130.ff_escape130_decoder);
         CDecoder.Add(Fic.ff_fic_decoder);
         CDecoder.Add(Fits.ff_fits_decoder);
@@ -80,7 +79,6 @@ internal static partial class Registration
         CEncoder.Add(LclEnc.ff_zlib_encoder);
         CDecoder.Add(Lead.ff_lead_decoder);
         CDecoder.Add(Loco.ff_loco_decoder);
-        CDecoder.Add(Lscr.ff_lscr_decoder);
         CDecoder.Add(M101.ff_m101_decoder);
         CDecoder.Add(MidiVid.ff_mvdv_decoder);
         CDecoder.Add(Mimic.ff_mimic_decoder);
@@ -279,7 +277,6 @@ internal static partial class Registration
         CDecoder.Add(Nuv.ff_nuv_decoder);
         CDecoder.Add(PafVideo.ff_paf_video_decoder);
         CDecoder.Add(Rl2.ff_rl2_decoder);
-        CDecoder.Add(Roq.ff_roq_decoder);
         CEncoder.Add(RoqEnc.ff_roq_encoder);
         CDecoder.Add(Sanm.ff_sanm_decoder);
         CDecoder.Add(Sga.ff_sga_decoder);
@@ -318,7 +315,6 @@ internal static partial class Registration
         CEncoder.Add(Dsd.ff_dsd_lsbf_planar_encoder);
         CDecoder.Add(DssMixed.ff_dss_mixed_decoder);
         CDecoder.Add(DssSp.ff_dss_sp_decoder);
-        CDecoder.Add(Dsd.ff_dst_decoder);
         CDecoder.Add(DvAudio.ff_dvaudio_decoder);
         CEncoder.Add(OpusEnc.ff_opus_encoder);
         CDecoder.Add(WaveSynth.ff_ffwavesynth_decoder);
@@ -371,7 +367,6 @@ internal static partial class Registration
         CDecoder.Add(BrenderPix.ff_brender_pix_decoder);
         CEncoder.Add(CfhdEnc.ff_cfhd_encoder);
         CDecoder.Add(Dds.ff_dds_decoder);
-        CDecoder.Add(Dirac.ff_dirac_decoder);
         CDecoder.Add(Dpx.ff_dpx_decoder);
         CEncoder.Add(DpxEnc.ff_dpx_encoder);
         CDecoder.Add(Exr.ff_exr_decoder);
