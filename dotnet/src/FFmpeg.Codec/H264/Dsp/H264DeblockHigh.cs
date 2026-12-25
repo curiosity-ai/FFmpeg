@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
@@ -67,73 +68,68 @@ internal static class H264DeblockHigh
         Store(d, o + s, q1);
     }
 
-    [InlineArray(8)]
-    private struct Columns { private Vector256<short> _0; }
+    /// <summary>The rows i and i + 8 of the 16 next to a vertical edge.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> LoadRows(ReadOnlySpan<byte> d, int i, int s) =>
+        Vector256.Create(Vector128.Create(d.Slice(i * s, 16)), Vector128.Create(d.Slice((i + 8) * s, 16))).AsInt16();
 
-    private static void LoadColumns(byte[] d, int o, int s, ref Columns c)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreRows(Span<byte> d, int i, int s, Vector256<short> v)
     {
-        Load8(d, o, s, out var a0, out var a1, out var a2, out var a3, out var a4, out var a5, out var a6, out var a7);
-        Load8(d, o + 8 * s, s, out var b0, out var b1, out var b2, out var b3, out var b4, out var b5, out var b6, out var b7);
-        c[0] = Vector256.Create(a0, b0);
-        c[1] = Vector256.Create(a1, b1);
-        c[2] = Vector256.Create(a2, b2);
-        c[3] = Vector256.Create(a3, b3);
-        c[4] = Vector256.Create(a4, b4);
-        c[5] = Vector256.Create(a5, b5);
-        c[6] = Vector256.Create(a6, b6);
-        c[7] = Vector256.Create(a7, b7);
+        v.GetLower().AsByte().CopyTo(d.Slice(i * s, 16));
+        v.GetUpper().AsByte().CopyTo(d.Slice((i + 8) * s, 16));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Load8(byte[] d, int o, int s, out Vector128<short> r0, out Vector128<short> r1, out Vector128<short> r2, out Vector128<short> r3,
-        out Vector128<short> r4, out Vector128<short> r5, out Vector128<short> r6, out Vector128<short> r7)
-    {
-        r0 = Simd.Load16(d, o).AsInt16();
-        r1 = Simd.Load16(d, o + s).AsInt16();
-        r2 = Simd.Load16(d, o + 2 * s).AsInt16();
-        r3 = Simd.Load16(d, o + 3 * s).AsInt16();
-        r4 = Simd.Load16(d, o + 4 * s).AsInt16();
-        r5 = Simd.Load16(d, o + 5 * s).AsInt16();
-        r6 = Simd.Load16(d, o + 6 * s).AsInt16();
-        r7 = Simd.Load16(d, o + 7 * s).AsInt16();
-        Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-    }
-
-    private static void StoreColumns(byte[] d, int o, int s, in Columns c)
-    {
-        Store8(d, o, s, c[0].GetLower(), c[1].GetLower(), c[2].GetLower(), c[3].GetLower(), c[4].GetLower(), c[5].GetLower(), c[6].GetLower(), c[7].GetLower());
-        Store8(d, o + 8 * s, s, c[0].GetUpper(), c[1].GetUpper(), c[2].GetUpper(), c[3].GetUpper(), c[4].GetUpper(), c[5].GetUpper(), c[6].GetUpper(), c[7].GetUpper());
-    }
+    private static Vector256<short> Low(Vector256<short> a, Vector256<short> b) =>
+        Avx2.IsSupported ? Avx2.UnpackLow(a, b) : Vector256.Create(Simd.ZipLow(a.GetLower(), b.GetLower()), Simd.ZipLow(a.GetUpper(), b.GetUpper()));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Store8(byte[] d, int o, int s, Vector128<short> r0, Vector128<short> r1, Vector128<short> r2, Vector128<short> r3,
-        Vector128<short> r4, Vector128<short> r5, Vector128<short> r6, Vector128<short> r7)
+    private static Vector256<short> High(Vector256<short> a, Vector256<short> b) =>
+        Avx2.IsSupported ? Avx2.UnpackHigh(a, b) : Vector256.Create(Simd.ZipHigh(a.GetLower(), b.GetLower()), Simd.ZipHigh(a.GetUpper(), b.GetUpper()));
+
+    /// <summary>Transposes the 8x8 values in the lower and those in the upper halves, by zipping three times.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transpose(ref Vector256<short> r0, ref Vector256<short> r1, ref Vector256<short> r2, ref Vector256<short> r3,
+        ref Vector256<short> r4, ref Vector256<short> r5, ref Vector256<short> r6, ref Vector256<short> r7)
     {
-        Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        Simd.Store16(d, o, r0.AsByte());
-        Simd.Store16(d, o + s, r1.AsByte());
-        Simd.Store16(d, o + 2 * s, r2.AsByte());
-        Simd.Store16(d, o + 3 * s, r3.AsByte());
-        Simd.Store16(d, o + 4 * s, r4.AsByte());
-        Simd.Store16(d, o + 5 * s, r5.AsByte());
-        Simd.Store16(d, o + 6 * s, r6.AsByte());
-        Simd.Store16(d, o + 7 * s, r7.AsByte());
+        Vector256<short> a0 = Low(r0, r4), a1 = High(r0, r4), a2 = Low(r1, r5), a3 = High(r1, r5), a4 = Low(r2, r6), a5 = High(r2, r6), a6 = Low(r3, r7), a7 = High(r3, r7);
+        Vector256<short> b0 = Low(a0, a4), b1 = High(a0, a4), b2 = Low(a1, a5), b3 = High(a1, a5), b4 = Low(a2, a6), b5 = High(a2, a6), b6 = Low(a3, a7), b7 = High(a3, a7);
+        (r0, r1, r2, r3) = (Low(b0, b4), High(b0, b4), Low(b1, b5), High(b1, b5));
+        (r4, r5, r6, r7) = (Low(b2, b6), High(b2, b6), Low(b3, b7), High(b3, b7));
     }
 
     public static void LumaH(byte[] d, int o, int s, int alpha, int beta, uint tc, int depth)
     {
-        var c = default(Columns);
-        LoadColumns(d, o - 8, s, ref c);
-        Vector256<short> p1 = c[2], p0 = c[3], q0 = c[4], q1 = c[5];
-        Normal(c[1], ref p1, ref p0, ref q0, ref q1, c[6], alpha, beta, tc, depth);
-        (c[2], c[3], c[4], c[5]) = (p1, p0, q0, q1);
-        StoreColumns(d, o - 8, s, c);
+        var m = d.AsSpan(o - 8, 15 * s + 16);
+        Vector256<short> p3 = LoadRows(m, 0, s), p2 = LoadRows(m, 1, s), p1 = LoadRows(m, 2, s), p0 = LoadRows(m, 3, s);
+        Vector256<short> q0 = LoadRows(m, 4, s), q1 = LoadRows(m, 5, s), q2 = LoadRows(m, 6, s), q3 = LoadRows(m, 7, s);
+        Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
+        Normal(p2, ref p1, ref p0, ref q0, ref q1, q2, alpha, beta, tc, depth);
+        // only the four columns in the middle change
+        Vector256<short> a0 = Low(p1, q0), a1 = High(p1, q0), b0 = Low(p0, q1), b1 = High(p0, q1);
+        m = m.Slice(4);
+        StoreMiddleRows(m, 0, s, Low(a0, b0).AsUInt64());
+        StoreMiddleRows(m, 2, s, High(a0, b0).AsUInt64());
+        StoreMiddleRows(m, 4, s, Low(a1, b1).AsUInt64());
+        StoreMiddleRows(m, 6, s, High(a1, b1).AsUInt64());
+    }
+
+    /// <summary>Four samples of the rows i, i + 1, i + 8 and i + 9.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreMiddleRows(Span<byte> d, int i, int s, Vector256<ulong> v)
+    {
+        Vector128<ulong> lo = v.GetLower(), hi = v.GetUpper();
+        BinaryPrimitives.WriteUInt64LittleEndian(d.Slice(i * s), lo.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(d.Slice((i + 1) * s), lo.GetElement(1));
+        BinaryPrimitives.WriteUInt64LittleEndian(d.Slice((i + 8) * s), hi.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(d.Slice((i + 9) * s), hi.GetElement(1));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Strong(ref Columns c, int alpha, int beta, int depth)
+    private static void Strong(Vector256<short> p3, ref Vector256<short> p2, ref Vector256<short> p1, ref Vector256<short> p0,
+        ref Vector256<short> q0, ref Vector256<short> q1, ref Vector256<short> q2, Vector256<short> q3, int alpha, int beta, int depth)
     {
-        Vector256<short> p3 = c[0], p2 = c[1], p1 = c[2], p0 = c[3], q0 = c[4], q1 = c[5], q2 = c[6], q3 = c[7];
         alpha <<= depth - 8;
         var b = Vector256.Create((short)(beta << (depth - 8)));
         var two = Vector256.Create((short)2);
@@ -145,28 +141,43 @@ internal static class H264DeblockHigh
         var p210 = p2 + p1 + mid;
         var q210 = q2 + q1 + mid;
         // up to eight 12 bit samples: the sums use all 16 bits, so shift them as unsigned
-        c[1] = Vector256.ConditionalSelect(mp, (p3 + p3 + p2 + p2 + p210 + two) >>> 3, p2);
-        c[2] = Vector256.ConditionalSelect(mp, p210 >>> 2, p1);
-        c[3] = Vector256.ConditionalSelect(mask, Vector256.ConditionalSelect(mp, (p210 + mid + p1 + q1) >>> 3, (p1 + p1 + p0 + q1 + two) >>> 2), p0);
-        c[4] = Vector256.ConditionalSelect(mask, Vector256.ConditionalSelect(mq, (q210 + mid + q1 + p1) >>> 3, (q1 + q1 + q0 + p1 + two) >>> 2), q0);
-        c[5] = Vector256.ConditionalSelect(mq, q210 >>> 2, q1);
-        c[6] = Vector256.ConditionalSelect(mq, (q3 + q3 + q2 + q2 + q210 + two) >>> 3, q2);
+        var n2 = Vector256.ConditionalSelect(mp, (p3 + p3 + p2 + p2 + p210 + two) >>> 3, p2);
+        var n1 = Vector256.ConditionalSelect(mp, p210 >>> 2, p1);
+        var n0 = Vector256.ConditionalSelect(mask, Vector256.ConditionalSelect(mp, (p210 + mid + p1 + q1) >>> 3, (p1 + p1 + p0 + q1 + two) >>> 2), p0);
+        q0 = Vector256.ConditionalSelect(mask, Vector256.ConditionalSelect(mq, (q210 + mid + q1 + p1) >>> 3, (q1 + q1 + q0 + p1 + two) >>> 2), q0);
+        q1 = Vector256.ConditionalSelect(mq, q210 >>> 2, q1);
+        q2 = Vector256.ConditionalSelect(mq, (q3 + q3 + q2 + q2 + q210 + two) >>> 3, q2);
+        (p2, p1, p0) = (n2, n1, n0);
     }
 
     public static void LumaIntraV(byte[] d, int o, int s, int alpha, int beta, int depth)
     {
-        var c = default(Columns);
-        for (int i = 0; i < 8; i++) c[i] = Load(d, o + (i - 4) * s);
-        Strong(ref c, alpha, beta, depth);
-        for (int i = 1; i < 7; i++) Store(d, o + (i - 4) * s, c[i]);
+        Vector256<short> p2 = Load(d, o - 3 * s), p1 = Load(d, o - 2 * s), p0 = Load(d, o - s), q0 = Load(d, o), q1 = Load(d, o + s), q2 = Load(d, o + 2 * s);
+        Strong(Load(d, o - 4 * s), ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, Load(d, o + 3 * s), alpha, beta, depth);
+        Store(d, o - 3 * s, p2);
+        Store(d, o - 2 * s, p1);
+        Store(d, o - s, p0);
+        Store(d, o, q0);
+        Store(d, o + s, q1);
+        Store(d, o + 2 * s, q2);
     }
 
     public static void LumaIntraH(byte[] d, int o, int s, int alpha, int beta, int depth)
     {
-        var c = default(Columns);
-        LoadColumns(d, o - 8, s, ref c);
-        Strong(ref c, alpha, beta, depth);
-        StoreColumns(d, o - 8, s, c);
+        var m = d.AsSpan(o - 8, 15 * s + 16);
+        Vector256<short> p3 = LoadRows(m, 0, s), p2 = LoadRows(m, 1, s), p1 = LoadRows(m, 2, s), p0 = LoadRows(m, 3, s);
+        Vector256<short> q0 = LoadRows(m, 4, s), q1 = LoadRows(m, 5, s), q2 = LoadRows(m, 6, s), q3 = LoadRows(m, 7, s);
+        Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
+        Strong(p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, q3, alpha, beta, depth);
+        Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
+        StoreRows(m, 0, s, p3);
+        StoreRows(m, 1, s, p2);
+        StoreRows(m, 2, s, p1);
+        StoreRows(m, 3, s, p0);
+        StoreRows(m, 4, s, q0);
+        StoreRows(m, 5, s, q1);
+        StoreRows(m, 6, s, q2);
+        StoreRows(m, 7, s, q3);
     }
 
     /// <summary>A horizontal edge of both chroma planes; the layout of ab and tc is that of <see cref="H264DeblockSimd.ChromaV"/>.</summary>

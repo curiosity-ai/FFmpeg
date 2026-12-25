@@ -435,6 +435,7 @@ internal sealed partial class H264Slice
         _transform8x8 = _pps.Transform8x8Mode;
         _constrainedIntra = _pps.ConstrainedIntraPred;
         _chromaIdc = _sps.ChromaFormatIdc;
+        _wholeMotion = h.WholeMotion;
         SetupPicture();
     }
 
@@ -442,7 +443,7 @@ internal sealed partial class H264Slice
     public void PrepareConcealment(H264PicContext ctx)
     {
         CacheTables(ctx);
-        _frameMbaff = MbField = false;
+        _frameMbaff = MbField = _copyRuns = _markMotion = false;
         _nnzCache.AsSpan().Clear();
     }
 
@@ -453,8 +454,8 @@ internal sealed partial class H264Slice
         if (refIdx >= RefCount[0] || RefList[refIdx].Buf0 is null) refIdx = 0;
         if ((RefList[refIdx].Reference & 3) != 3) return;
         _ref0.AsSpan(4 * MbXy, 4).Fill((sbyte)refIdx);
-        FillRect(_refCache, S0, 4, 4, (sbyte)refIdx);
-        FillRect(_mvCache, S0, 4, 4, mv);
+        Fill4x4(_refCache, S0, refIdx);
+        Fill4x4(_mvCache, S0, mv);
         HlDecodeMb();
     }
 
@@ -472,13 +473,17 @@ internal sealed partial class H264Slice
         EndAddress = -1;
         Ref2Frm.AsSpan().CopyTo(ctx.Ref2Frm.AsSpan((SliceNum & 31) * 128));
         _mbSkipRun = -1;
+        StartCopyRuns();
+        bool complete;
         if (_pps.Cabac)
         {
             if (!InitCabacReader()) return false;
             InitCabacStates();
-            return _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
+            complete = _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
         }
-        return _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        else complete = _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        if (_runCount != 0) EndRun();
+        return complete;
     }
 
     private bool CheckOverlap()
@@ -507,6 +512,7 @@ internal sealed partial class H264Slice
     /// <summary>End of a macroblock row: filters it and moves on to the next one.</summary>
     private void FinishRow(ref int lfStart)
     {
+        if (_runCount != 0) EndRun();
         LoopFilterRow(lfStart, MbX);
         MbX = lfStart = 0;
         ++MbY;
@@ -525,6 +531,7 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ClearFailedMb(int second)
     {
+        for (int i = second; i < (_frameMbaff ? 2 : 1); i++) UnmarkMotion(MbXy = MbX + (MbY + i) * _mbStride + _mbBias);
         if (!_ctx.Threaded) return;
         var f = _cur.F;
         var d = FFmpeg.Util.PixelFormats.Get(f.PixelFormat);
@@ -636,10 +643,25 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Fill4x4(int[] a, int i, int v)
     {
-        a.AsSpan(i, 4).Fill(v);
-        a.AsSpan(i + 8, 4).Fill(v);
-        a.AsSpan(i + 16, 4).Fill(v);
-        a.AsSpan(i + 24, 4).Fill(v);
+        // One store per row: the write-back loads whole rows, which cannot be forwarded from four separate stores.
+        var x = Vector128.Create(v);
+        var d = a.AsSpan(i, 28);
+        x.CopyTo(d);
+        x.CopyTo(d[8..]);
+        x.CopyTo(d[16..]);
+        x.CopyTo(d[24..]);
+    }
+
+    /// <summary>The reference index of a whole macroblock.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Fill4x4(sbyte[] a, int i, int v)
+    {
+        sbyte x = (sbyte)v;
+        var d = a.AsSpan(i, 28);
+        d[0] = d[1] = d[2] = d[3] = x;
+        d[8] = d[9] = d[10] = d[11] = x;
+        d[16] = d[17] = d[18] = d[19] = x;
+        d[24] = d[25] = d[26] = d[27] = x;
     }
 
     /// <summary>fill_rectangle for 32 bit entries with a stride of 8.</summary>

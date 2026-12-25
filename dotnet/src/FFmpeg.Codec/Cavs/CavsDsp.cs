@@ -456,9 +456,10 @@ internal static class CavsDsp
     /// <summary>The same block of both chroma planes: 8x8 samples for size 0, 4x4 for size 1; x and y are eighths of a sample.</summary>
     public static void ChromaMc(int size, bool avg, HPtr<byte> cb, HPtr<byte> cr, HPtr<byte> srcCb, HPtr<byte> srcCr, int stride, int x, int y)
     {
-        int n = 8 >> size, len = (n - 1) * stride + n, right = x != 0 ? 1 : 0, down = y != 0 ? stride : 0;
+        int n = 8 >> size, len = (n - 1) * stride + n;
         Span<byte> db = cb.Span(len), dr = cr.Span(len);
-        ReadOnlySpan<byte> sb = srcCb.Span(len + right + down), sr = srcCr.Span(len + right + down);
+        // the kernels load up to 16 bytes per row
+        ReadOnlySpan<byte> sb = srcCb.Rest(), sr = srcCr.Rest();
         if (avg) H264Qpel.ChromaPair<H264Qpel.AvgOp>(db, dr, stride, sb, sr, stride, n, n, x, y);
         else H264Qpel.ChromaPair<H264Qpel.Put>(db, dr, stride, sb, sr, stride, n, n, x, y);
     }

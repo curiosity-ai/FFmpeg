@@ -11,6 +11,8 @@ internal sealed class H264PicContext
     public readonly ushort[] SliceTable, CbpTable;
     public readonly byte[] NonZeroCount, ChromaPredModeTable, DirectTable, ListCounts;
     public readonly int[] Mb2bXy, Mb2brXy;
+    /// <summary>Four values per macroblock, see <see cref="H264Slice.MarkMotion"/>.</summary>
+    public readonly int[] WholeMotion;
     /// <summary>[((slice &amp; 31) * 2 + list) * 64 + 2 + ref]; MBAFF entries start at 20.</summary>
     public readonly int[] Ref2Frm = new int[32 * 2 * 64];
     public readonly int MbWidth, MbHeight, MbStride, BStride;
@@ -39,6 +41,7 @@ internal sealed class H264PicContext
         DirectTable = new byte[n * 4];
         ListCounts = new byte[n];
         Mb2bXy = new int[n];
+        WholeMotion = new int[4 * n];
         Mb2brXy = new int[n];
         for (int y = 0; y < MbHeight; y++)
             for (int x = 0; x < MbWidth; x++)

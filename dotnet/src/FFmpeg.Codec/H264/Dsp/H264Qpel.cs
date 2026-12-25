@@ -567,22 +567,34 @@ internal static partial class H264Qpel
         }
     }
 
-    /// <summary>A row of nine samples of each plane, as horizontally interpolated 16 bit values: Cb in the lower, Cr in the upper half.</summary>
+    /// <summary>
+    /// A row of nine samples of each plane, as horizontally interpolated 16 bit values: Cb in the lower, Cr in the upper half. Loads 16.
+    /// <paramref name="fx"/> has the weights of a sample and the next one.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> PairRow8(ReadOnlySpan<byte> b, ReadOnlySpan<byte> r, int dx, Vector256<sbyte> fx, Vector256<short> gx)
+    private static Vector256<short> PairRow8(ReadOnlySpan<byte> b, ReadOnlySpan<byte> r, Vector256<sbyte> fx)
     {
-        Vector128<byte> b0 = Read8(b), b1 = Read8(b.Slice(dx)), r0 = Read8(r), r1 = Read8(r.Slice(dx));
-        if (Avx2.IsSupported) return Avx2.MultiplyAddAdjacent(Vector256.Create(Simd.ZipLow(b0, b1), Simd.ZipLow(r0, r1)), fx);
-        Vector256<short> v0 = Vector256.Create(Simd.Widen8(b0), Simd.Widen8(r0)), v1 = Vector256.Create(Simd.Widen8(b1), Simd.Widen8(r1));
-        return v0 * gx + v1 * (Vector256.Create((short)8) - gx);
+        Vector128<byte> b0 = Vector128.Create(b), r0 = Vector128.Create(r);
+        if (Avx2.IsSupported)
+            return Avx2.MultiplyAddAdjacent(Avx2.Shuffle(Vector256.Create(b0, r0), Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8)), fx);
+        Vector256<short> v0 = Vector256.Create(Simd.Widen8(b0), Simd.Widen8(r0)), v1 = Vector256.Create(Simd.Widen8(Down1(b0)), Simd.Widen8(Down1(r0)));
+        return v0 * (fx.AsInt16() & Vector256.Create((short)255)) + v1 * (fx.AsInt16() >>> 8);
+    }
+
+    /// <summary>Moves the bytes 1 to 8 down by one; the others are undefined.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Down1(Vector128<byte> v)
+    {
+        if (Sse2.IsSupported) return Sse2.ShiftRightLogical128BitLane(v, 1);
+        ulong lo = v.AsUInt64().ToScalar(), hi = v.AsUInt64().GetElement(1);
+        return Vector128.CreateScalar(lo >> 8 | hi << 56).AsByte();
     }
 
     private static void ChromaPair8<S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int h, int mx, int my) where S : struct, IStore
     {
-        int dx = mx != 0 ? 1 : 0;
         var fx = Vector256.Create((short)(8 - mx | mx << 8)).AsSByte();
-        Vector256<short> gx = Vector256.Create((short)(8 - mx)), fy = Vector256.Create((short)my), gy = Vector256.Create((short)(8 - my));
-        var a = PairRow8(sb, sr, dx, fx, gx);
+        Vector256<short> fy = Vector256.Create((short)my), gy = Vector256.Create((short)(8 - my));
+        var a = PairRow8(sb, sr, fx);
         while (true)
         {
             var v = a << 3;
@@ -590,7 +602,7 @@ internal static partial class H264Qpel
             {
                 sb = sb.Slice(ss);
                 sr = sr.Slice(ss);
-                var b = PairRow8(sb, sr, dx, fx, gx);
+                var b = PairRow8(sb, sr, fx);
                 v = a * gy + b * fy;
                 a = b;
             }
@@ -605,26 +617,30 @@ internal static partial class H264Qpel
             {
                 sb = sb.Slice(ss);
                 sr = sr.Slice(ss);
-                a = PairRow8(sb, sr, dx, fx, gx);
+                a = PairRow8(sb, sr, fx);
             }
             cb = cb.Slice(ds);
             cr = cr.Slice(ds);
         }
     }
 
-    /// <summary>A row of five samples of each plane: Cb in the lower, Cr in the upper half.</summary>
+    /// <summary>A row of five samples of each plane: Cb in the lower, Cr in the upper half. Loads 8.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> PairRow4(ReadOnlySpan<byte> b, ReadOnlySpan<byte> r, int dx, Vector128<short> fx, Vector128<short> gx)
+    private static Vector128<short> PairRow4(ReadOnlySpan<byte> b, ReadOnlySpan<byte> r, Vector128<sbyte> fx)
     {
-        Vector128<byte> v0 = Simd.ZipLow(Read4(b).AsInt32(), Read4(r).AsInt32()).AsByte(), v1 = Simd.ZipLow(Read4(b.Slice(dx)).AsInt32(), Read4(r.Slice(dx)).AsInt32()).AsByte();
-        return Simd.Widen8(v0) * gx + Simd.Widen8(v1) * fx;
+        ulong b0 = BinaryPrimitives.ReadUInt64LittleEndian(b), r0 = BinaryPrimitives.ReadUInt64LittleEndian(r);
+        if (Ssse3.IsSupported)
+            return Ssse3.MultiplyAddAdjacent(Ssse3.Shuffle(Vector128.Create(b0, r0).AsByte(), Vector128.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 8, 9, 9, 10, 10, 11, 11, 12)), fx);
+        var v0 = Simd.Widen8(Vector128.CreateScalar((uint)b0 | r0 << 32).AsByte());
+        var v1 = Simd.Widen8(Vector128.CreateScalar((uint)(b0 >> 8) | r0 >> 8 << 32).AsByte());
+        return v0 * (fx.AsInt16() & Vector128.Create((short)255)) + v1 * (fx.AsInt16() >>> 8);
     }
 
     private static void ChromaPair4<S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int w, int h, int mx, int my) where S : struct, IStore
     {
-        int dx = mx != 0 ? 1 : 0;
-        Vector128<short> fx = Vector128.Create((short)mx), gx = Vector128.Create((short)(8 - mx)), fy = Vector128.Create((short)my), gy = Vector128.Create((short)(8 - my));
-        var a = PairRow4(sb, sr, dx, fx, gx);
+        var fx = Vector128.Create((short)(8 - mx | mx << 8)).AsSByte();
+        Vector128<short> fy = Vector128.Create((short)my), gy = Vector128.Create((short)(8 - my));
+        var a = PairRow4(sb, sr, fx);
         while (true)
         {
             var v = a << 3;
@@ -632,7 +648,7 @@ internal static partial class H264Qpel
             {
                 sb = sb.Slice(ss);
                 sr = sr.Slice(ss);
-                var b = PairRow4(sb, sr, dx, fx, gx);
+                var b = PairRow4(sb, sr, fx);
                 v = a * gy + b * fy;
                 a = b;
             }
@@ -656,7 +672,7 @@ internal static partial class H264Qpel
             {
                 sb = sb.Slice(ss);
                 sr = sr.Slice(ss);
-                a = PairRow4(sb, sr, dx, fx, gx);
+                a = PairRow4(sb, sr, fx);
             }
             cb = cb.Slice(ds);
             cr = cr.Slice(ds);

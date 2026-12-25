@@ -36,7 +36,9 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
 - [ ] Merge Format/Mov/Mpeg4AudioConfig.cs with Codec/Aac/Mpeg4AudioConfig.cs
 - [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
-- [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.2-1.6x C single threaded
+- [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.01-1.17x C single threaded on 8 clips (busy machine, 2026-12-25).
+  Over 1.15 are bbc2, wwwq, refframeregression and thezerotheorem (1.16-1.17). No single hot spot is left; C's `prefetcht0`, which has no safe
+  equivalent in .NET, is worth 1.6-7 % of C's time on three of them (7 % on thezerotheorem). `MemoryMarshal.Cast` was not measured
   - Missing: SIMD for mixed MBAFF edges, 14-bit deblocking, chroma MC above 8 bits; 12/14-bit untested
   - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
 - [x] image2, PNG/APNG, BMP, PNM, TGA, QOI, GIF (decode+encode), MJPEG (decode, fixed -q:v encode); 0.4-1.3x C

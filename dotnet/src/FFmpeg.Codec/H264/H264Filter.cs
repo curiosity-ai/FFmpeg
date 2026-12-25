@@ -1,5 +1,7 @@
 // Port of libavcodec/h264_loopfilter.c and the filter caches of h264_slice.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
@@ -9,6 +11,7 @@ internal sealed partial class H264Slice
     /// <summary>loop_filter for the macroblocks [startX, endX) of the current row (pair).</summary>
     private void LoopFilterRow(int startX, int endX)
     {
+        if (_runCount != 0) EndRun();
         if (DeblockingFilter == 0) return;
         switch (_bitDepth)
         {
@@ -23,8 +26,7 @@ internal sealed partial class H264Slice
     private void LoopFilterRow<P>(int startX, int endX) where P : struct, IPixel
     {
         int row = MbY, lastRow = MbY + (_frameMbaff ? 1 : 0), bd = 6 * (P.Depth - 8);
-        _lfA = 52 + AlphaC0Offset - bd;
-        _lfB = 52 + BetaOffset - bd;
+        if (_lfA != 52 + AlphaC0Offset - bd || _lfB != 52 + BetaOffset - bd) FindLimits(52 + AlphaC0Offset - bd, 52 + BetaOffset - bd);
         int blockH = _chromaIdc >= 2 ? 16 : 8, cw = _chromaIdc == 3 ? 16 : 8;
         for (int x = startX; x < endX; x++)
             for (int my = row; my <= lastRow; my++)
@@ -48,6 +50,7 @@ internal sealed partial class H264Slice
                     uvls *= 2;
                 }
                 BackupBorder<P>(y, cb, cr, ls, uvls);
+                if (HasMotionOfNeighbours(xy)) continue;
                 if (FindFilterNeighbours(type)) continue;
                 int qp = _qscaleTab[xy];
                 ChromaQp0 = ChromaQp(_pps, 0, qp);
@@ -59,6 +62,32 @@ internal sealed partial class H264Slice
         MbY = row;
         ChromaQp0 = ChromaQp(_pps, 0, Qscale);
         ChromaQp1 = ChromaQp(_pps, 1, Qscale);
+    }
+
+    /// <summary>The motion of whole macroblocks, <see cref="H264PicContext.WholeMotion"/>.</summary>
+    private int[] _wholeMotion = [];
+    /// <summary>Whether the slice may mark macroblocks: only in frames without MBAFF.</summary>
+    private bool _markMotion;
+
+    /// <summary>
+    /// Remembers the motion of a 16x16 macroblock without coefficients. If the macroblocks to the left of and above it have the same mark, the
+    /// strength of all its edges is zero, which <see cref="HasMotionOfNeighbours"/> finds out without looking at any other table.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MarkMotion(int xy, int r0, int r1, int mv0, int mv1) =>
+        Vector128.Create(mv0, mv1, (byte)r0 | (byte)r1 << 8, SliceNum).CopyTo(_wholeMotion.AsSpan(4 * xy));
+
+    /// <summary>For all other macroblocks: the slice number 0 does not exist.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void UnmarkMotion(int xy) => _wholeMotion[4 * xy + 3] = 0;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasMotionOfNeighbours(int xy)
+    {
+        var m = _wholeMotion.AsSpan(4 * (xy - _mbStride), 4 * _mbStride + 4);
+        if (m[^1] != SliceNum) return false;
+        var cur = Vector128.Create(m[^4..]);
+        return ((cur ^ Vector128.Create(m[^8..])) | (cur ^ Vector128.Create(m))) == Vector128<int>.Zero;
     }
 
     /// <summary>First half of fill_filter_caches; true if the macroblock needs no filtering.</summary>
@@ -114,17 +143,45 @@ internal sealed partial class H264Slice
         return (byte)t[(int)(bs & 3)] | (uint)(byte)t[(int)(bs >> 8 & 3)] << 8 | (uint)(byte)t[(int)(bs >> 16 & 3)] << 16 | (uint)(byte)t[(int)(bs >> 24 & 3)] << 24;
     }
 
+    /// <summary>For each quantiser alpha and beta in bytes, and the limits tc0 for the strengths 0 to 3, a byte each; one more for chroma.</summary>
+    private readonly uint[] _limits = new uint[128], _tcRows = new uint[128], _tcRowsChroma = new uint[128];
+
+    /// <summary>Fills the tables above when the offsets <see cref="_lfA"/> and <see cref="_lfB"/> have changed.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FindLimits(int offsetA, int offsetB)
+    {
+        (_lfA, _lfB) = (offsetA, offsetB);
+        for (int qp = 0; qp <= MaxQp; qp++)
+        {
+            _limits[qp] = H264Tables.Alpha[qp + offsetA] | (uint)H264Tables.Beta[qp + offsetB] << 8;
+            _tcRows[qp] = Tc(qp + offsetA, 0x03020100);
+            _tcRowsChroma[qp] = IncBytes(_tcRows[qp]);
+        }
+    }
+
+    /// <summary>The largest quantiser, that of 14 bit video.</summary>
+    private const int MaxQp = 51 + 6 * 6;
+
+    /// <summary>The limits of the four strengths in <paramref name="bs"/> from a row of <see cref="_tcRows"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ChooseTc(uint row, uint bs)
+    {
+        if (Ssse3.IsSupported) return Ssse3.Shuffle(Vector128.CreateScalar(row).AsByte(), Vector128.CreateScalar(bs).AsByte()).AsUInt32().ToScalar();
+        return row >> (int)(8 * (bs & 3)) & 0xFF | (row >> (int)(8 * (bs >> 8 & 3)) & 0xFF) << 8 | (row >> (int)(8 * (bs >> 16 & 3)) & 0xFF) << 16 | row >> (int)(8 * (bs >> 24 & 3)) << 24;
+    }
+
     /// <summary>filter_mb_edgev/h: bS values are packed in bytes; a first value of 4 selects the intra filter.</summary>
     private void EdgeLuma<P>(byte[] d, int o, int xs, int ys, uint bs, int qp) where P : struct, IPixel
     {
-        int ia = qp + _lfA, alpha = H264Tables.Alpha[ia], beta = H264Tables.Beta[qp + _lfB];
+        int limits = (int)_limits[qp & 127], alpha = limits & 0xFF, beta = limits >> 8;
         if (alpha == 0 || beta == 0) return;
+        uint tc = _tcRows[qp & 127];
         if (P.Size == 1)
         {
             if ((byte)bs < 4)
             {
-                if (xs == 1) H264DeblockSimd.LumaH(d, o, ys, alpha, beta, Tc(ia, bs));
-                else H264DeblockSimd.LumaV(d, o, xs, alpha, beta, Tc(ia, bs));
+                if (xs == 1) H264DeblockSimd.LumaH(d, o, ys, alpha, beta, ChooseTc(tc, bs));
+                else H264DeblockSimd.LumaV(d, o, xs, alpha, beta, ChooseTc(tc, bs));
             }
             else if (xs == 1) H264DeblockSimd.LumaIntraH(d, o, ys, alpha, beta);
             else H264DeblockSimd.LumaIntraV(d, o, xs, alpha, beta);
@@ -134,14 +191,14 @@ internal sealed partial class H264Slice
         {
             if ((byte)bs < 4)
             {
-                if (xs == 2) H264DeblockHigh.LumaH(d, o, ys, alpha, beta, Tc(ia, bs), P.Depth);
-                else H264DeblockHigh.LumaV(d, o, xs, alpha, beta, Tc(ia, bs), P.Depth);
+                if (xs == 2) H264DeblockHigh.LumaH(d, o, ys, alpha, beta, ChooseTc(tc, bs), P.Depth);
+                else H264DeblockHigh.LumaV(d, o, xs, alpha, beta, ChooseTc(tc, bs), P.Depth);
             }
             else if (xs == 2) H264DeblockHigh.LumaIntraH(d, o, ys, alpha, beta, P.Depth);
             else H264DeblockHigh.LumaIntraV(d, o, xs, alpha, beta, P.Depth);
             return;
         }
-        if ((byte)bs < 4) H264Deblock.Luma<P>(d, o, xs, ys, 4, alpha, beta, Tc(ia, bs));
+        if ((byte)bs < 4) H264Deblock.Luma<P>(d, o, xs, ys, 4, alpha, beta, ChooseTc(tc, bs));
         else H264Deblock.LumaIntra<P>(d, o, xs, ys, 16, alpha, beta);
     }
 
@@ -154,11 +211,10 @@ internal sealed partial class H264Slice
             EdgeChroma<P>(_cr, cr, xs, ys, n, bs, qpCr);
             return;
         }
-        int ib = qpCb + _lfA, ir = qpCr + _lfA;
-        uint ab = (uint)(H264Tables.Alpha[ib] | H264Tables.Beta[qpCb + _lfB] << 8 | H264Tables.Alpha[ir] << 16 | H264Tables.Beta[qpCr + _lfB] << 24);
+        uint ab = LimitPair(qpCb, qpCr);
         if (ab == 0) return;
         bool intra = (byte)bs >= 4;
-        ulong tc = intra ? 0 : IncBytes(Tc(ib, bs)) | (ulong)IncBytes(Tc(ir, bs)) << 32;
+        ulong tc = intra ? 0 : ChooseTc(_tcRowsChroma[qpCb & 127], bs) | (ulong)ChooseTc(_tcRowsChroma[qpCr & 127], bs) << 32;
         if (P.Size == 2)
         {
             if (xs == 2) H264DeblockHigh.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n, P.Depth);
@@ -213,8 +269,7 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>The thresholds alpha and beta, in bytes, of a left edge that meets two macroblocks with the quantisers qa and qb.</summary>
-    private uint LimitPair(int qa, int qb) =>
-        (uint)(H264Tables.Alpha[qa + _lfA] | H264Tables.Beta[qa + _lfB] << 8 | H264Tables.Alpha[qb + _lfA] << 16 | H264Tables.Beta[qb + _lfB] << 24);
+    private uint LimitPair(int qa, int qb) => _limits[qa & 127] | _limits[qb & 127] << 16;
 
     /// <summary>The left edge between a frame and a field macroblock pair: eight bS values and two quantisers.</summary>
     /// <param name="coded">The blocks of the macroblock that have coefficients.</param>
