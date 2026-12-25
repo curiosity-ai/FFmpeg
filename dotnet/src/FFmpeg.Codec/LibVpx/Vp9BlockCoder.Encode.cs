@@ -1,4 +1,5 @@
 // Port of libvpx vp9/encoder/vp9_encodemb.c and vp9/common/vp9_reconinter.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
@@ -364,7 +365,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_get_entropy_contexts: one flag per transform block, at its first position.</summary>
     public static void GetEntropyContexts(Vp9Plane p, int planeBsize, int tx, byte[] ta, byte[] tl)
     {
-        int w = Num4x4BlocksWideLookup[planeBsize], h = Num4x4BlocksHighLookup[planeBsize], n = 1 << tx;
+        int w = Num4x4BlocksWideLookup[planeBsize], h = Num4x4BlocksHighLookup[planeBsize];
         ReadOnlySpan<byte> above = p.Above, left = p.Left;
         if (tx == 0)
         {
@@ -372,8 +373,17 @@ internal sealed partial class Vp9BlockCoder
             left[..h].CopyTo(tl);
             return;
         }
-        for (int i = 0; i < w; i += n) ta[i] = above.Slice(i, n).ContainsAnyExcept((byte)0) ? (byte)1 : (byte)0;
-        for (int i = 0; i < h; i += n) tl[i] = left.Slice(i, n).ContainsAnyExcept((byte)0) ? (byte)1 : (byte)0;
+        Flags(tx, above[..w], ta);
+        Flags(tx, left[..h], tl);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Flags(int tx, ReadOnlySpan<byte> from, Span<byte> to)
+    {
+        to = to[..from.Length];
+        if (tx == 1) for (int i = 0; i < from.Length; i += 2) to[i] = BinaryPrimitives.ReadUInt16LittleEndian(from[i..]) != 0 ? (byte)1 : (byte)0;
+        else if (tx == 2) for (int i = 0; i < from.Length; i += 4) to[i] = BinaryPrimitives.ReadUInt32LittleEndian(from[i..]) != 0 ? (byte)1 : (byte)0;
+        else for (int i = 0; i < from.Length; i += 8) to[i] = BinaryPrimitives.ReadUInt64LittleEndian(from[i..]) != 0 ? (byte)1 : (byte)0;
     }
 
     /// <summary>vp9_predict_intra_block; the edges come from <paramref name="r"/>.</summary>

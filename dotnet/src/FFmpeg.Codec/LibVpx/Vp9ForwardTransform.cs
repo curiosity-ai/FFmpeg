@@ -47,22 +47,30 @@ internal static class Vp9Fdct1D<O, V, W> where O : struct, IVp9Lanes<V, W>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Dct8(V i0, V i1, V i2, V i3, V i4, V i5, V i6, V i7, Span<V> o, int step)
     {
+        Dct8(ref i0, ref i1, ref i2, ref i3, ref i4, ref i5, ref i6, ref i7);
+        (o[0], o[step], o[2 * step], o[3 * step], o[4 * step], o[5 * step], o[6 * step], o[7 * step]) = (i0, i1, i2, i3, i4, i5, i6, i7);
+    }
+
+    /// <summary>The transform of eight values that stay in registers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Dct8(ref V i0, ref V i1, ref V i2, ref V i3, ref V i4, ref V i5, ref V i6, ref V i7)
+    {
         V s0 = O.Add(i0, i7), s1 = O.Add(i1, i6), s2 = O.Add(i2, i5), s3 = O.Add(i3, i4);
         V s4 = O.Sub(i3, i4), s5 = O.Sub(i2, i5), s6 = O.Sub(i1, i6), s7 = O.Sub(i0, i7);
         V x0 = O.Add(s0, s3), x1 = O.Add(s1, s2), x2 = O.Sub(s1, s2), x3 = O.Sub(s0, s3);
-        o[0] = Mul(x0, x1, C16, C16);
-        o[4 * step] = Mul(x0, x1, C16, -C16);
-        o[2 * step] = Mul(x2, x3, C24, C8);
-        o[6 * step] = Mul(x2, x3, -C8, C24);
+        i0 = Mul(x0, x1, C16, C16);
+        i4 = Mul(x0, x1, C16, -C16);
+        i2 = Mul(x2, x3, C24, C8);
+        i6 = Mul(x2, x3, -C8, C24);
         V t2 = Mul(s6, s5, C16, -C16), t3 = Mul(s6, s5, C16, C16);
         x0 = O.Add(s4, t2);
         x1 = O.Sub(s4, t2);
         x2 = O.Sub(s7, t3);
         x3 = O.Add(s7, t3);
-        o[step] = Mul(x0, x3, C28, C4);
-        o[5 * step] = Mul(x1, x2, C12, C20);
-        o[3 * step] = Mul(x2, x1, C12, -C20);
-        o[7 * step] = Mul(x3, x0, C28, -C4);
+        i1 = Mul(x0, x3, C28, C4);
+        i5 = Mul(x1, x2, C12, C20);
+        i3 = Mul(x2, x1, C12, -C20);
+        i7 = Mul(x3, x0, C28, -C4);
     }
 
     public static void Dct8(Span<V> x)
@@ -404,6 +412,11 @@ internal sealed class Vp9ForwardTransform
             return;
         }
         o = o[..64];
+        if (type == 0)
+        {
+            Dct8x8(s, stride, o);
+            return;
+        }
         var x = _x8.AsSpan(0, 8);
         for (int i = 0; i < x.Length; i++) x[i] = Vector128.Create(s.Slice(i * stride, 8)) << 2;
         if ((type & 1) != 0) F8.Adst8(x); else F8.Dct8(x);
@@ -414,6 +427,33 @@ internal sealed class Vp9ForwardTransform
             var v = (x[i] - (x[i] >> 15)) >> 1;
             Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).CopyTo(o.Slice(8 * i, 8));
         }
+    }
+
+    /// <summary>The usual case, without going through memory between the two passes.</summary>
+    private static void Dct8x8(ReadOnlySpan<short> s, int stride, Span<int> o)
+    {
+        s = s[..(7 * stride + 8)];
+        Vector128<short> a = Vector128.Create(s) << 2, b = Vector128.Create(s = s[stride..]) << 2, c = Vector128.Create(s = s[stride..]) << 2, d = Vector128.Create(s = s[stride..]) << 2;
+        Vector128<short> e = Vector128.Create(s = s[stride..]) << 2, f = Vector128.Create(s = s[stride..]) << 2, g = Vector128.Create(s = s[stride..]) << 2, h = Vector128.Create(s[stride..]) << 2;
+        F8.Dct8(ref a, ref b, ref c, ref d, ref e, ref f, ref g, ref h);
+        Simd.Transpose8(ref a, ref b, ref c, ref d, ref e, ref f, ref g, ref h);
+        F8.Dct8(ref a, ref b, ref c, ref d, ref e, ref f, ref g, ref h);
+        o = o[..64];
+        StoreHalved(a, o);
+        StoreHalved(b, o[8..]);
+        StoreHalved(c, o[16..]);
+        StoreHalved(d, o[24..]);
+        StoreHalved(e, o[32..]);
+        StoreHalved(f, o[40..]);
+        StoreHalved(g, o[48..]);
+        StoreHalved(h, o[56..]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreHalved(Vector128<short> v, Span<int> o)
+    {
+        v = (v - (v >> 15)) >> 1;
+        (Avx2.IsSupported ? Avx2.ConvertToVector256Int32(v) : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v))).CopyTo(o);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -1,4 +1,5 @@
 // Port of libvpx vp9/encoder/vp9_block.h, vp9/common/vp9_blockd.{c,h}, vp9_pred_common.{c,h} and vp9_mvref_common.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
@@ -215,8 +216,24 @@ internal sealed partial class Vp9BlockCoder
         int n = 1 << tx;
         Span<byte> a = p.Above.Slice(col, n), l = p.Left.Slice(row, n);
         byte v = hasEob ? (byte)1 : (byte)0;
-        a.Fill(v);
-        l.Fill(v);
+        switch (tx)
+        {
+            case 0:
+                a[0] = l[0] = v;
+                break;
+            case 1:
+                BinaryPrimitives.WriteUInt16LittleEndian(a, (ushort)(v * 0x101));
+                BinaryPrimitives.WriteUInt16LittleEndian(l, (ushort)(v * 0x101));
+                break;
+            case 2:
+                BinaryPrimitives.WriteUInt32LittleEndian(a, v * 0x1010101u);
+                BinaryPrimitives.WriteUInt32LittleEndian(l, v * 0x1010101u);
+                break;
+            default:
+                BinaryPrimitives.WriteUInt64LittleEndian(a, v * 0x101010101010101u);
+                BinaryPrimitives.WriteUInt64LittleEndian(l, v * 0x101010101010101u);
+                break;
+        }
         if (!hasEob) return;
         if (MbToRightEdge < 0)
         {
@@ -235,8 +252,9 @@ internal sealed partial class Vp9BlockCoder
     public static int EntropyContext(int tx, ReadOnlySpan<byte> above, ReadOnlySpan<byte> left)
     {
         if (tx == 0) return above[0] + left[0];
-        int n = 1 << tx;
-        return (above[..n].ContainsAnyExcept((byte)0) ? 1 : 0) + (left[..n].ContainsAnyExcept((byte)0) ? 1 : 0);
+        if (tx == 1) return (BinaryPrimitives.ReadUInt16LittleEndian(above) != 0 ? 1 : 0) + (BinaryPrimitives.ReadUInt16LittleEndian(left) != 0 ? 1 : 0);
+        if (tx == 2) return (BinaryPrimitives.ReadUInt32LittleEndian(above) != 0 ? 1 : 0) + (BinaryPrimitives.ReadUInt32LittleEndian(left) != 0 ? 1 : 0);
+        return (BinaryPrimitives.ReadUInt64LittleEndian(above) != 0 ? 1 : 0) + (BinaryPrimitives.ReadUInt64LittleEndian(left) != 0 ? 1 : 0);
     }
 
     private static ReadOnlySpan<byte> IntraTxType => [DctDct, AdstDct, DctAdst, DctDct, AdstAdst, AdstDct, DctAdst, DctAdst, AdstDct, AdstAdst];

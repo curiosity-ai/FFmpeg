@@ -234,6 +234,8 @@ internal sealed partial class Vp8BlockCoder
     private int TryPoints(in SearchBlock b, ReadOnlySpan<sbyte> rows, ReadOnlySpan<sbyte> cols, int first, int count, int row, int col, int cr, int cc, int sadPerBit, ref uint bestSad)
     {
         int site = -1, stride = _pre.YStride;
+        if (col - 2 >= _limits.ColMin && col + 2 <= _limits.ColMax && row - 2 >= _limits.RowMin && row + 2 <= _limits.RowMax)
+            return TryInside(b, rows, cols, first, count, row, col, cr, cc, sadPerBit, ref bestSad);
         for (int i = 0; i < count; i++)
         {
             int k = first + i;
@@ -248,6 +250,39 @@ internal sealed partial class Vp8BlockCoder
             site = k;
         }
         return site;
+    }
+
+    /// <summary>The same where all points can be compared, four at a time.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int TryInside(in SearchBlock b, ReadOnlySpan<sbyte> rows, ReadOnlySpan<sbyte> cols, int first, int count, int row, int col, int cr, int cc, int sadPerBit, ref uint bestSad)
+    {
+        int site = -1, stride = _pre.YStride, o = b.Reference + row * stride + col;
+        for (int i = 0; i < count; i += 4)
+        {
+            // the last one is repeated when there are fewer than four left
+            var at = Vector128.Create(At(rows, cols, i), At(rows, cols, Math.Min(i + 1, count - 1)), At(rows, cols, Math.Min(i + 2, count - 1)), At(rows, cols, Math.Min(i + 3, count - 1)));
+            var sads = VpxDsp.Sad4(Mb, b.Source, 16, _pre.Data, at, stride, b.Width, b.Height, (int)Math.Min(bestSad, int.MaxValue));
+            uint better = Vector128.LessThan(sads.AsUInt32(), Vector128.Create(bestSad)).ExtractMostSignificantBits();
+            for (; better != 0; better &= better - 1)
+            {
+                int t = BitOperations.TrailingZeroCount(better), k = Site(i + t);
+                uint sad = (uint)sads[t];
+                if (i + t >= count || sad >= bestSad) continue;
+                sad += MvSadCost(row + rows[k], col + cols[k], cr, cc, sadPerBit);
+                if (sad >= bestSad) continue;
+                bestSad = sad;
+                site = k;
+            }
+        }
+        return site;
+
+        int Site(int i) => first + i >= 6 ? first + i - 6 : first + i;
+
+        int At(ReadOnlySpan<sbyte> rows, ReadOnlySpan<sbyte> cols, int i)
+        {
+            int k = Site(i);
+            return o + rows[k] * stride + cols[k];
+        }
     }
 
     private static ReadOnlySpan<sbyte> CrossRow => [0, -1, 1, 0];
@@ -292,6 +327,10 @@ internal sealed partial class Vp8BlockCoder
     private int VarianceAt(in SearchBlock b, int row, int col, out uint sse) =>
         (int)SubPixelVariance(_pre.Data, b.Reference + (row >> 3) * _pre.YStride + (col >> 3), _pre.YStride, col & 7, row & 7, Mb, b.Source, 16, b.Width, b.Height, out sse);
 
+    /// <summary>The variances <paramref name="step"/> eighths of a sample at the left, at the right, above and below of a position.</summary>
+    private void Around(in SearchBlock b, int row, int col, int step, ref Vector128<uint> squares, ref Vector128<uint> variances) =>
+        VpxDsp.SubpelCross(_pre.Data, b.Reference + (row >> 3) * _pre.YStride + (col >> 3), _pre.YStride, col & 7, row & 7, step, Mb, b.Source, 16, b.Width, b.Height, 0, ref squares, ref variances);
+
     /// <summary>The function find_fractional_mv_step points to: from a vector in whole samples to one in eighths. Returns the error.</summary>
     private int RefineFraction(in SearchBlock b, ref Mv mv, Mv reference, ref int distortion, ref uint sse)
     {
@@ -317,6 +356,11 @@ internal sealed partial class Vp8BlockCoder
     {
         if (col < f.MinCol || col > f.MaxCol || row < f.MinRow || row > f.MaxRow) return uint.MaxValue;
         int variance = VarianceAt(b, row * 2, col * 2, out uint sse);
+        return KeepFraction(ref f, row, col, variance, sse);
+    }
+
+    private uint KeepFraction(ref FractionSearch f, int row, int col, int variance, uint sse)
+    {
         uint error = (uint)(((MvCost(Vp8ModeCosts.MvRow, row - f.ReferenceRow) + MvCost(Vp8ModeCosts.MvCol, col - f.ReferenceCol)) * ErrorPerBit + 128 >> 8) + variance);
         if (error < f.Best) (f.Best, f.Row, f.Col, f.Distortion, f.Sse) = (error, row, col, variance, sse);
         return error;
@@ -335,8 +379,23 @@ internal sealed partial class Vp8BlockCoder
         for (int step = 2; step > 0; step--)
             for (int i = 0; i < 3; i++)
             {
-                uint left = TryFraction(b, ref f, row, col - step), right = TryFraction(b, ref f, row, col + step);
-                uint up = TryFraction(b, ref f, row - step, col), down = TryFraction(b, ref f, row + step, col);
+                uint left, right, up, down;
+                if (col - step >= f.MinCol && col + step <= f.MaxCol && row - step >= f.MinRow && row + step <= f.MaxRow)
+                {
+                    Vector128<uint> squares = default, variances = default;
+                    Around(b, row * 2, col * 2, step * 2, ref squares, ref variances);
+                    left = KeepFraction(ref f, row, col - step, (int)variances.ToScalar(), squares.ToScalar());
+                    right = KeepFraction(ref f, row, col + step, (int)variances.GetElement(1), squares.GetElement(1));
+                    up = KeepFraction(ref f, row - step, col, (int)variances.GetElement(2), squares.GetElement(2));
+                    down = KeepFraction(ref f, row + step, col, (int)variances.GetElement(3), squares.GetElement(3));
+                }
+                else
+                {
+                    left = TryFraction(b, ref f, row, col - step);
+                    right = TryFraction(b, ref f, row, col + step);
+                    up = TryFraction(b, ref f, row - step, col);
+                    down = TryFraction(b, ref f, row + step, col);
+                }
                 TryFraction(b, ref f, up < down ? row - step : row + step, left < right ? col - step : col + step);
                 if (row == f.Row && col == f.Col) break;
                 (row, col) = (f.Row, f.Col);
@@ -357,10 +416,12 @@ internal sealed partial class Vp8BlockCoder
         for (int step = 4; step >= (quarter ? 2 : 4); step >>= 1)
         {
             var start = mv;
-            int left = TryStep(b, new Mv(start.Row, start.Col - step), reference, ref best, ref mv, ref distortion, ref sse);
-            int right = TryStep(b, new Mv(start.Row, start.Col + step), reference, ref best, ref mv, ref distortion, ref sse);
-            int up = TryStep(b, new Mv(start.Row - step, start.Col), reference, ref best, ref mv, ref distortion, ref sse);
-            int down = TryStep(b, new Mv(start.Row + step, start.Col), reference, ref best, ref mv, ref distortion, ref sse);
+            Vector128<uint> squares = default, variances = default;
+            Around(b, start.Row, start.Col, step, ref squares, ref variances);
+            int left = KeepStep((int)variances.ToScalar(), squares.ToScalar(), new Mv(start.Row, start.Col - step), reference, ref best, ref mv, ref distortion, ref sse);
+            int right = KeepStep((int)variances.GetElement(1), squares.GetElement(1), new Mv(start.Row, start.Col + step), reference, ref best, ref mv, ref distortion, ref sse);
+            int up = KeepStep((int)variances.GetElement(2), squares.GetElement(2), new Mv(start.Row - step, start.Col), reference, ref best, ref mv, ref distortion, ref sse);
+            int down = KeepStep((int)variances.GetElement(3), squares.GetElement(3), new Mv(start.Row + step, start.Col), reference, ref best, ref mv, ref distortion, ref sse);
             TryStep(b, new Mv(up < down ? start.Row - step : start.Row + step, left < right ? start.Col - step : start.Col + step), reference, ref best, ref mv, ref distortion, ref sse);
         }
         return best;
@@ -368,7 +429,13 @@ internal sealed partial class Vp8BlockCoder
 
     private int TryStep(in SearchBlock b, Mv mv, Mv reference, ref int best, ref Mv bestMv, ref int distortion, ref uint sse)
     {
-        int variance = VarianceAt(b, mv.Row, mv.Col, out uint s), error = variance + MvErrorCost(mv, reference);
+        int variance = VarianceAt(b, mv.Row, mv.Col, out uint s);
+        return KeepStep(variance, s, mv, reference, ref best, ref bestMv, ref distortion, ref sse);
+    }
+
+    private int KeepStep(int variance, uint s, Mv mv, Mv reference, ref int best, ref Mv bestMv, ref int distortion, ref uint sse)
+    {
+        int error = variance + MvErrorCost(mv, reference);
         if (error < best) (best, bestMv, distortion, sse) = (error, mv, variance, s);
         return error;
     }
