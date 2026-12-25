@@ -18,6 +18,7 @@ public static partial class FilterRegistry
         Add("pp7", static () => new SevenPointPostProcess());
         Add("kerndeint", static () => new KernelDeinterlacer());
         Add("mcdeint", static () => new MotionDeinterlacer());
+        Add("signature", static () => new SignatureFilter());
         Add("find_rect", static () => new ObjectFinder());
         Add("cover_rect", static () => new ObjectCover());
     }
