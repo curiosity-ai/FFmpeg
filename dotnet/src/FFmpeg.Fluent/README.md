@@ -129,9 +129,10 @@ Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing
 
 ## Filters under the GPL
 
-FFmpeg has some filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect`, `delogo`, `nnedi` and `tinterlace`. They are in the
-package `FFmpeg.Filter.Gpl`, which this one does not need. `Adjust` and `Denoise` for pictures use two of them. To have them, add the package and
-call this once:
+FFmpeg has 34 filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect` and `stereo3d`. This package has versions of most of them that
+were written without that code. Many give exactly the pictures of FFmpeg, some differ slightly; `licences/independent-filters.md` in the repository
+says which, and what they were made from. Ports of the original code are in the package `FFmpeg.Filter.Gpl`, which this one does not need. They take
+the place of the others, and add `nnedi`, `super2xsai` and a few more, once you call:
 
 ```csharp
 FFmpeg.Filter.GplFilters.Register();

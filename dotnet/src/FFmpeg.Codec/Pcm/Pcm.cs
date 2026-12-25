@@ -52,13 +52,7 @@ public sealed class PcmEncoder : Encoder
             case CodecId.Pcm_alaw: PcmDsp.Compand(src, dst, PcmTables.LinearToALaw); break;
             case CodecId.Pcm_mulaw: PcmDsp.Compand(src, dst, PcmTables.LinearToMuLaw); break;
             case CodecId.Pcm_vidc: PcmDsp.Compand(src, dst, PcmTables.LinearToVidc); break;
-            case CodecId.Pcm_s24daud:
-                for (int i = 0, j = 0; i + 2 <= src.Length; i += 2, j += 3)
-                {
-                    int v = (PcmDsp.Reverse(src[i + 1]) + (PcmDsp.Reverse(src[i]) << 8)) << 4; // sync flags would go here
-                    (dst[j], dst[j + 1], dst[j + 2]) = ((byte)(v >> 16), (byte)(v >> 8), (byte)v);
-                }
-                break;
+            case CodecId.Pcm_s24daud: PcmDsp.PackCinema(src, dst); break;
             default: src.CopyTo(dst); break;
         }
     }
@@ -131,13 +125,7 @@ public sealed class PcmDecoder : Decoder
             case CodecId.Pcm_sga:
                 for (int i = 0; i < src.Length; i++) dst[i] = (byte)((src[i] & 0x80) != 0 ? 128 - (src[i] & 0x7f) : 128 + (src[i] & 0x7f));
                 break;
-            case CodecId.Pcm_s24daud:
-                for (int i = 0, j = 0; i + 3 <= src.Length; i += 3, j += 2)
-                {
-                    int v = (src[i] << 16 | src[i + 1] << 8 | src[i + 2]) >> 4; // sync flags are here
-                    BinaryPrimitives.WriteUInt16LittleEndian(dst[j..], (ushort)(PcmDsp.Reverse(v >> 8) + (PcmDsp.Reverse(v) << 8)));
-                }
-                break;
+            case CodecId.Pcm_s24daud: PcmDsp.ExpandCinema(src, dst); break;
             case CodecId.Pcm_lxf:
                 for (int i = 0, j = 0; i + 5 <= src.Length; i += 5, j += 8)
                 {   // low then high 20 bits, expanded to 32 bits

@@ -106,10 +106,15 @@ internal sealed class DstSamples
                     if (start + bit >= channel.Plain) p = probabilities[channel.Probabilities + Math.Min(Math.Abs(predicted) >> 3, channel.LastProbability)];
                     // ac_get
                     uint q = (a >> 8 | a >> 7 & 1) * (uint)p, rest = a - q;
-                    // all ones when the prediction was wrong
-                    uint one = (uint)((int)((long)c - rest >> 32));
-                    a = one & rest | ~one & q;
-                    c -= rest & ~one;
+                    // A branch: the predictions are mostly right, and then the next sample does not have to wait for this comparison
+                    int one = 1;
+                    if (c < rest) a = rest;
+                    else
+                    {
+                        one = 0;
+                        a = q;
+                        c -= rest;
+                    }
                     if (a < 2048)
                     {
                         int n = BitOperations.LeadingZeroCount(a | 1) - 20;
@@ -126,7 +131,7 @@ internal sealed class DstSamples
                         bits <<= n;
                         left -= n;
                     }
-                    channel.Current = current * 2 | (predicted >>> 31) ^ (int)(one & 1);
+                    channel.Current = current * 2 | (predicted >>> 31) ^ one;
                 }
             }
             var line = dst.Slice(start / 8 * channels.Length, channels.Length);

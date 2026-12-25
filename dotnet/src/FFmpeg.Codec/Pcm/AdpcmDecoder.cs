@@ -1,11 +1,11 @@
-// Port of libavcodec/adpcm.c (LGPL-2.1-or-later): the variants found in WAV, MOV, CAF, AIFF, AVI and Flash files.
+// Port of libavcodec/adpcm.c (LGPL-2.1-or-later): the variants found in WAV, MOV, CAF, AIFF, AVI and Flash files. Those of games are in AdpcmDecoder.Games.cs.
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using FFmpeg.Util;
 
 namespace FFmpeg.Codec.Pcm;
 
-public sealed class AdpcmDecoder : Decoder
+public sealed partial class AdpcmDecoder : Decoder
 {
     /// <summary>ADPCMChannelStatus; State is the step index scaled for <see cref="ImaTable"/>.</summary>
     private struct Status
@@ -24,15 +24,19 @@ public sealed class AdpcmDecoder : Decoder
     {
         _id = id;
         _channels = Par.ChannelLayout.Channels;
-        if (_channels < 1 || _channels > (id == CodecId.Adpcm_ms ? 6 : 2)) throw FFmpegException.InvalidArgument("Invalid number of channels");
+        if (_channels < (id == CodecId.Adpcm_dtk ? 2 : 1) || _channels > (id is CodecId.Adpcm_ms or CodecId.Adpcm_afc ? 6 : 2)) throw FFmpegException.InvalidArgument("Invalid number of channels");
         _bits = Par.BitsPerCodedSample;
         if (id == CodecId.Adpcm_ima_wav && _bits is < 2 or > 5 || id == CodecId.Adpcm_ima_xbox && _bits != 4) throw FFmpegException.InvalidData("invalid bits per coded sample");
-        _planar = id is CodecId.Adpcm_ima_qt or CodecId.Adpcm_ima_wav or CodecId.Adpcm_ima_xbox or CodecId.Adpcm_aica || id == CodecId.Adpcm_ms && _channels > 2;
+        _planar = id is CodecId.Adpcm_ima_qt or CodecId.Adpcm_ima_wav or CodecId.Adpcm_ima_xbox or CodecId.Adpcm_aica
+            or CodecId.Adpcm_ima_cunning or CodecId.Adpcm_afc or CodecId.Adpcm_dtk
+            || id == CodecId.Adpcm_ms && _channels > 2 || id == CodecId.Adpcm_ima_ws && VqaVersion == 3;
         Par.SampleFormat = _planar ? SampleFormat.S16P : SampleFormat.S16;
         _table = id switch
         {
             CodecId.Adpcm_ima_wav => ImaTable.For(_bits),
-            CodecId.Adpcm_ima_qt => ImaTable.Bits4,
+            CodecId.Adpcm_ima_qt or CodecId.Adpcm_ima_ssi or CodecId.Adpcm_ima_apm => ImaTable.Bits4,
+            CodecId.Adpcm_ima_escape or CodecId.Adpcm_ima_alp => ImaTable.Plain,
+            CodecId.Adpcm_ima_cunning => ImaTable.Cunning,
             CodecId.Adpcm_ima_oki => ImaTable.Oki,
             _ => ImaTable.Multiply,
         };
@@ -44,6 +48,7 @@ public sealed class AdpcmDecoder : Decoder
     {
         Array.Clear(_status);
         if (_id == CodecId.Adpcm_ct) _status[0].Step = _status[1].Step = 511;
+        ResetGameState();
     }
 
     private int BlockLimit(int size) => Par.BlockAlign > 0 ? Math.Min(size, Par.BlockAlign) : size;
@@ -69,6 +74,11 @@ public sealed class AdpcmDecoder : Decoder
             case CodecId.Adpcm_swf:
                 int bits = size * 8 - 2, nbits = (b[0] >> 6) + 2, header = 22 * ch, block = header + nbits * ch * 4095, blocks = bits / block, left = bits - blocks * block;
                 return blocks * 4096 + (left >= header ? 1 + (left - header) / (nbits * ch) : 0);
+            case CodecId.Adpcm_sbpro_2: return CountSoundBlaster(size, 4);
+            case CodecId.Adpcm_sbpro_3: return CountSoundBlaster(size, 3);
+            case CodecId.Adpcm_sbpro_4: return CountSoundBlaster(size, 2);
+            case CodecId.Adpcm_afc: return size / (9 * ch) * 16;
+            case CodecId.Adpcm_dtk: return size / (16 * ch) * 28;
             default: return size * 2 / ch;
         }
     }
@@ -86,6 +96,7 @@ public sealed class AdpcmDecoder : Decoder
             int total = checked(n * _channels);
             if (_samples.Length < total) _samples = new short[total];
             int used = DecodeBlock(data, _samples.AsSpan(0, total), n);
+            if (used == 0) throw FFmpegException.InvalidData("Nothing consumed");
             data = data[Math.Min(used, data.Length)..];
             int count = _id == CodecId.Adpcm_ima_xbox ? n - 1 : n;
             if (count == 0) continue;
@@ -162,6 +173,16 @@ public sealed class AdpcmDecoder : Decoder
                 }
                 return 4 * ch + ImaHighFirst(b.Slice(4 * ch, (n - 1) * ch / 2), d[ch..], 0);
             case CodecId.Adpcm_ima_oki: return ImaHighFirst(b[..(n * ch / 2)], d, 4);
+            case CodecId.Adpcm_ima_apc or CodecId.Adpcm_ima_ssi or CodecId.Adpcm_ima_escape: return ImaHighFirst(b[..(n * ch / 2)], d, 0);
+            case CodecId.Adpcm_ima_apm or CodecId.Adpcm_ima_alp: return ImaBytePerChannel(b, d, n, highFirst: true);
+            case CodecId.Adpcm_ima_ws:
+                if (_planar) ImaPlanes(b, d, n);
+                else ImaBytePerChannel(b, d, n, highFirst: false);
+                return b.Length;
+            case CodecId.Adpcm_ima_cunning: return ImaPlanes(b, d, n);
+            case CodecId.Adpcm_sbpro_2 or CodecId.Adpcm_sbpro_3 or CodecId.Adpcm_sbpro_4: return DecodeSoundBlaster(b, d, n);
+            case CodecId.Adpcm_afc: return DecodeAfc(b, d, n);
+            case CodecId.Adpcm_dtk: return DecodeDtk(b, d, n);
             case CodecId.Adpcm_ima_dk3: return DecodeDk3(b, d);
             case CodecId.Adpcm_ms: return ch > 2 ? MsPlanar(b, d, n) : MsInterleaved(b, d);
             case CodecId.Adpcm_ct:
@@ -222,14 +243,40 @@ public sealed class AdpcmDecoder : Decoder
     /// <summary>Interleaved output, high nibble first; <paramref name="shift"/> scales the 12 bit output of OKI, else 0.</summary>
     private int ImaHighFirst(ReadOnlySpan<byte> b, Span<short> d, int shift)
     {
-        ref var s0 = ref _status[0];
-        ref var s1 = ref _status[_channels - 1];
-        int max = short.MaxValue >> shift;
-        for (int i = 0; i < b.Length; i++)
+        int[] diff = _table.Diff;
+        short[] next = _table.Next;
+        int max = short.MaxValue >> shift, p0 = _status[0].Predictor, state0 = _status[0].State;
+        d = d[..(b.Length * 2)];
+        if (_channels == 1)
         {
-            d[2 * i] = (short)(Ima(ref s0, _table, b[i] >> 4, max) << shift);
-            d[2 * i + 1] = (short)(Ima(ref s1, _table, b[i] & 15, max) << shift);
+            for (int i = 0; i < b.Length; i++)
+            {
+                int v = b[i], e = (state0 | v >> 4) & ImaTable.Mask, j = 2 * i;
+                p0 = Math.Clamp(p0 + diff[e], ~max, max);
+                state0 = next[e];
+                d[j] = (short)(p0 << shift);
+                e = (state0 | v & 15) & ImaTable.Mask;
+                p0 = Math.Clamp(p0 + diff[e], ~max, max);
+                state0 = next[e];
+                d[j + 1] = (short)(p0 << shift);
+            }
         }
+        else
+        {
+            int p1 = _status[1].Predictor, state1 = _status[1].State;
+            for (int i = 0; i < b.Length; i++)
+            {
+                int v = b[i], e0 = (state0 | v >> 4) & ImaTable.Mask, e1 = (state1 | v & 15) & ImaTable.Mask, j = 2 * i;
+                p0 = Math.Clamp(p0 + diff[e0], ~max, max);
+                p1 = Math.Clamp(p1 + diff[e1], ~max, max);
+                state0 = next[e0];
+                state1 = next[e1];
+                d[j] = (short)(p0 << shift);
+                d[j + 1] = (short)(p1 << shift);
+            }
+            (_status[1].Predictor, _status[1].State) = (p1, state1);
+        }
+        (_status[0].Predictor, _status[0].State) = (p0, state0);
         return b.Length;
     }
 

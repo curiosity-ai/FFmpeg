@@ -63,14 +63,6 @@ internal partial class Ac3Base
         } while (len > 0UL);
     }
 
-    public void ac3_update_bap_counts_c(PU16 mant_cnt, PU8 bap, int len)
-    {
-        while (len-- > 0)
-        {
-            mant_cnt[bap[len]]++;
-        }
-    }
-
     public int ac3_compute_mantissa_size_c(PU16 mant_cnt)
     {
         int blk = 0;
@@ -92,23 +84,6 @@ internal partial class Ac3Base
             }
         }
         return bits;
-    }
-
-    public void ac3_sum_square_butterfly_int32_c(PS64 sum, PS32 coef0, PS32 coef1, int len)
-    {
-        int i = 0;
-        sum.V = sum[1] = sum[2] = sum[3] = 0L;
-        for (i = 0; i < len; i++)
-        {
-            int lt = coef0[i];
-            int rt = coef1[i];
-            int md = lt + rt;
-            int sd = lt - rt;
-            sum.V += (long)lt * (long)lt;
-            sum[1] += (long)rt * (long)rt;
-            sum[2] += (long)md * (long)md;
-            sum[3] += (long)sd * (long)sd;
-        }
     }
 
     public void ac3_sum_square_butterfly_float_c(PF32 sum, PF32 coef0, PF32 coef1, int len)

@@ -116,7 +116,7 @@ internal sealed class FFStream : AVStream
     public long last_discard_sample { get => M.State.LastDiscardSample; set => M.State.LastDiscardSample = value; }
     public int skip_samples { get => M.State.SkipSamples; set => M.State.SkipSamples = value; }
 
-    private AVIndexEntry[] _ix = [];
+    private Cell<AVIndexEntry>[] _ix = [];
     private int _n;
     private bool _own;
 
@@ -128,12 +128,12 @@ internal sealed class FFStream : AVStream
             if (_own) return new(_ix);
             var ix = M.State.Index;
             if (ix.Count == 0) { _n = 0; return default; }
-            if (_n > ix.Count || _n > 0 && (_ix[_n - 1].timestamp != ix[_n - 1].Timestamp || _ix[_n - 1].pos != ix[_n - 1].Pos)) _n = 0;
+            if (_n > ix.Count || _n > 0 && (_ix[_n - 1].Value.timestamp != ix[_n - 1].Timestamp || _ix[_n - 1].Value.pos != ix[_n - 1].Pos)) _n = 0;
             if (_ix.Length < ix.Count) Array.Resize(ref _ix, ix.Count + ix.Count / 2 + 16);
             for (; _n < ix.Count; _n++)
             {
                 ref var e = ref ix[_n];
-                var o = _ix[_n] ??= new();
+                var o = _ix[_n].Value ??= new();
                 (o.pos, o.timestamp, o.size, o.min_distance, o.flags) = (e.Pos, e.Timestamp, e.Size, e.MinDistance, (int)e.Flags);
             }
             return new(_ix);
@@ -149,7 +149,7 @@ internal sealed class FFStream : AVStream
         if (!_own || _ix.Length < _count) return;
         _own = false;
         var e = new IndexEntry[_count];
-        for (int i = 0; i < _count; i++) e[i] = new() { Pos = _ix[i].pos, Timestamp = _ix[i].timestamp, Size = _ix[i].size, MinDistance = _ix[i].min_distance, Flags = (IndexFlags)_ix[i].flags };
+        for (int i = 0; i < _count; i++) e[i] = new() { Pos = _ix[i].Value.pos, Timestamp = _ix[i].Value.timestamp, Size = _ix[i].Value.size, MinDistance = _ix[i].Value.min_distance, Flags = (IndexFlags)_ix[i].Value.flags };
         M.State.Index.Set(e, _count);
     }
 }

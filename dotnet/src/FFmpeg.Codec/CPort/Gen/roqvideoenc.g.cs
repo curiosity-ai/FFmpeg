@@ -136,7 +136,7 @@ internal partial class RoqEnc : Dsp
         public SPtr<motion_vect> last_motion8;
         public uint framesSinceKeyframe;
         public AVFrame frame_to_enc;
-        public SPtr<PU8> out_buf = new(new PU8[1]);
+        public SPtr<PU8> out_buf = SPtr<PU8>.NewRefs(1);
         public RoqTempData tmp_data = new();
         public SPtr<roq_cell> results4 = SPtr<roq_cell>.New(1024);
         public PS32 tmp_codebook_buf = PS32.New(6144);

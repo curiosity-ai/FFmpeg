@@ -14,6 +14,8 @@ public static class FdctSse2
 {
     // TABLE_SSE2 of rows 0/4, 1/7, 2/6 and 3/5: the four pmaddwd operands, each repeated for both 128-bit lanes
     private static readonly short[] s_tables = MakeTables();
+    /// <summary>For each of the rows 0/4, 1/7, 2/6 and 3/5 the 64 factors of the second pass, equal in both 128-bit lanes.</summary>
+    internal static ReadOnlySpan<short> RowTables => s_tables;
 
     private static short[] MakeTables()
     {

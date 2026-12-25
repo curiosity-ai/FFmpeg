@@ -1,4 +1,7 @@
 // Registration of the speech codecs (LGPL-2.1-or-later).
+using FFmpeg.Codec.DolbyE;
+using FFmpeg.Codec.Pcm;
+using FFmpeg.Codec.QDesign;
 using FFmpeg.Codec.Speech;
 using FFmpeg.Util;
 
@@ -16,10 +19,18 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("comfortnoise", CodecId.Comfortnoise, static (p, o) => new ComfortNoiseDecoder(p, o)));
         CodecRegistry.Add(new EncoderInfo("comfortnoise", CodecId.Comfortnoise, static (p, t, o) => new ComfortNoiseEncoder(p, t, o),
             SampleFormats: [SampleFormat.S16], ChannelLayouts: [ChannelLayout.Mono]));
+        CodecRegistry.Add(new DecoderInfo("speex", CodecId.Speex, static (p, o) => new SpeexDecoder(p, o)));
         RegisterSpeechC();
     }
 
-    static partial void RegisterMiscAudio() => RegisterMiscAudioC();
+    static partial void RegisterMiscAudio()
+    {
+        CodecRegistry.Add(new DecoderInfo("qdmc", CodecId.Qdmc, static (p, o) => new QdmcDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("qdm2", CodecId.Qdm2, static (p, o) => new Qdm2Decoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("dolby_e", CodecId.Dolby_e, static (p, o) => new DolbyEDecoder(p, o)));
+        CodecRegistry.Add(new DecoderInfo("s302m", CodecId.S302m, static (p, o) => new S302mDecoder(p, o)));
+        RegisterMiscAudioC();
+    }
 
     /// <summary>Codecs translated by tools/c2cs.</summary>
     static partial void RegisterSpeechC();

@@ -70,17 +70,6 @@ internal partial class G7231
         return a != 0 ? 30 - (31 - __builtin_clz((uint)(a | 1))) : 0;
     }
 
-    /// <summary>Sum of the products of a and b, saturated after each addition.</summary>
-    public int dot_product_sat(PS16 a, PS16 b, int length)
-    {
-        int sum = 0;
-        for (int i = 0; i < length; i++)
-        {
-            sum = av_sat_add32_c(sum, imin(a[i] * b[i], 1073741823));
-        }
-        return sum;
-    }
-
     public int g723_1_encode_init(AVCodecContext avctx)
     {
         G723_1_Context s = As<G723_1_Context>(avctx.priv_data);
@@ -794,23 +783,10 @@ internal partial class G7231
         for (i = 0; i < iter; i++)
         {
             ff_g723_1_get_residual(residual, p.prev_excitation, pitch_lag + i - 1);
-            for (j = 0; j < 60; j++)
-            {
-                int sum = 0;
-                for (k = 0; k <= j; k++)
-                {
-                    sum = av_sat_dadd32_c(sum, residual[4 + k] * impulse_resp[j - k]);
-                }
-                flt_buf[240 + j] = (short)(av_clipl_int32_c(sum + (1L << 15)) >> 16);
-            }
+            c2cs_filter(flt_buf + 240, residual + (5 - 1), impulse_resp);
             for (j = 3; j >= 0; j--)
             {
-                flt_buf[j * 60] = (short)(residual[j] + (1 << 1) >> 2);
-                for (k = 1; k < 60; k++)
-                {
-                    temp = flt_buf[(j + 1) * 60 + (k - 1)] * (1 << 15) + residual[j] * impulse_resp[k];
-                    flt_buf[j * 60 + k] = (short)(av_clipl_int32_c(temp * 2L + 32768L) >> 16);
-                }
+                c2cs_filter_next(flt_buf + j * 60, flt_buf + (j + 1) * 60, residual[j], impulse_resp);
             }
             // Compute crosscorrelation with the signal
             for (j = 0; j < 5; j++)
@@ -858,19 +834,11 @@ internal partial class G7231
             {
                 tbl_size = imin(51 + 4 * tame, 85);
             }
-            for (j = 0, k = 0; j < tbl_size; j++, k += 20)
+            j = c2cs_search_gains(ccr_buf + 20 * i, cb_tbl, tbl_size, ref max);
+            if (j >= 0)
             {
-                temp = 0L;
-                for (l = 0; l < 20; l++)
-                {
-                    temp = av_sat_add32_c((int)temp, ccr_buf[20 * i + l] * cb_tbl[k + l]);
-                }
-                if (temp > max)
-                {
-                    max = (int)temp;
-                    acb_gain = j;
-                    acb_lag = i;
-                }
+                acb_gain = j;
+                acb_lag = i;
             }
         }
         if (odd_frame == 0)
@@ -881,198 +849,6 @@ internal partial class G7231
         p.pitch_lag[index >> 1] = pitch_lag;
         p.subframe[index].ad_cb_lag = acb_lag;
         p.subframe[index].ad_cb_gain = acb_gain;
-    }
-
-    public void sub_acb_contrib(PS16 residual, PS16 impulse_resp, PS16 buf)
-    {
-        int i = 0;
-        int j = 0;
-        // Subtract adaptive CB contribution to obtain the residual
-        for (i = 0; i < 60; i++)
-        {
-            int temp = buf[i] * (1 << 15);
-            for (j = 0; j <= i; j++)
-            {
-                temp = av_sat_dsub32_c(temp, residual[j] * impulse_resp[i - j]);
-            }
-            buf[i] = (short)(av_clipl_int32_c(temp * 2L + 32768L) >> 16);
-        }
-    }
-
-    public void get_fcb_param(FCBParam optim, PS16 impulse_resp, PS16 buf, int pulse_cnt, int pitch_lag)
-    {
-        FCBParam param = get_fcb_param_param;
-        PS16 impulse_r = get_fcb_param_impulse_r;
-        PS16 temp_corr = get_fcb_param_temp_corr;
-        PS16 impulse_corr = get_fcb_param_impulse_corr;
-        PS32 ccr1 = get_fcb_param_ccr1;
-        PS32 ccr2 = get_fcb_param_ccr2;
-        int amp = 0;
-        int err = 0;
-        int max = 0;
-        int max_amp_index = 0;
-        int min = 0;
-        int scale = 0;
-        int i = 0;
-        int j = 0;
-        int k = 0;
-        int l = 0;
-        long temp = 0;
-        // Update impulse response
-        memcpy(impulse_r.U8(), impulse_resp.U8(), 120);
-        param.dirac_train = 0;
-        if (pitch_lag < 58)
-        {
-            param.dirac_train = 1;
-            ff_g723_1_gen_dirac_train(impulse_r, pitch_lag);
-        }
-        for (i = 0; i < 60; i++)
-        {
-            temp_corr[i] = (short)(impulse_r[i] >> 1);
-        }
-        // Compute impulse response autocorrelation
-        temp = ff_g723_1_dot_product(temp_corr, temp_corr, 60);
-        scale = ff_g723_1_normalize_bits((int)temp, 31);
-        impulse_corr.V = (short)(av_clipl_int32_c((temp << scale) + 32768L) >> 16);
-        for (i = 1; i < 60; i++)
-        {
-            temp = ff_g723_1_dot_product(temp_corr + i, temp_corr, 60 - i);
-            impulse_corr[i] = (short)(av_clipl_int32_c(temp * (1 << scale) + 32768L) >> 16);
-        }
-        // Compute crosscorrelation of impulse response with residual signal
-        scale -= 4;
-        for (i = 0; i < 60; i++)
-        {
-            temp = ff_g723_1_dot_product(buf + i, impulse_r, 60 - i);
-            if (scale < 0)
-            {
-                ccr1[i] = (int)(temp >> (-scale));
-            }
-            else
-            {
-                ccr1[i] = av_clipl_int32_c(temp * (1 << scale));
-            }
-        }
-        // Search loop
-        for (i = 0; i < 2; i++)
-        {
-            // Maximize the crosscorrelation
-            max = 0;
-            for (j = i; j < 60; j += 2)
-            {
-                temp = abs_sat(ccr1[j]);
-                if (temp >= max)
-                {
-                    max = (int)temp;
-                    param.pulse_pos.V = j;
-                }
-            }
-            // Quantize the gain (max crosscorrelation/impulse_corr[0])
-            amp = max;
-            min = 1073741824;
-            max_amp_index = 22;
-            for (j = max_amp_index; j >= 2; j--)
-            {
-                temp = av_clipl_int32_c((long)ff_g723_1_fixed_cb_gain[j] * impulse_corr.V << 1);
-                temp = temp - amp >= 0L ? temp - amp : -(temp - amp);
-                if (temp < min)
-                {
-                    min = (int)temp;
-                    max_amp_index = j;
-                }
-            }
-            max_amp_index--;
-            // Select additional gain values
-            for (j = 1; j < 5; j++)
-            {
-                PS32 filtered = get_fcb_param_filtered;
-                filtered.Clear(60);
-                for (k = i; k < 60; k += 2)
-                {
-                    temp_corr[k] = 0;
-                    ccr2[k] = ccr1[k];
-                }
-                param.amp_index = max_amp_index + j - 2;
-                amp = ff_g723_1_fixed_cb_gain[param.amp_index];
-                param.pulse_sign.V = ccr2[param.pulse_pos.V] < 0 ? -amp : amp;
-                temp_corr[param.pulse_pos.V] = 1;
-                for (k = 1; k < pulse_cnt; k++)
-                {
-                    max = INT_MIN;
-                    for (l = i; l < 60; l += 2)
-                    {
-                        if (temp_corr[l] != 0)
-                        {
-                            continue;
-                        }
-                        temp = impulse_corr[l - param.pulse_pos[k - 1] >= 0 ? l - param.pulse_pos[k - 1] : -(l - param.pulse_pos[k - 1])];
-                        ccr2[l] = av_sat_dsub32_c(ccr2[l], (int)(temp * param.pulse_sign[k - 1]));
-                        temp = abs_sat(ccr2[l]);
-                        if (temp > max)
-                        {
-                            max = (int)temp;
-                            param.pulse_pos[k] = l;
-                        }
-                    }
-                    param.pulse_sign[k] = ccr2[param.pulse_pos[k]] < 0 ? -amp : amp;
-                    temp_corr[param.pulse_pos[k]] = 1;
-                }
-                // Create the error vector
-                memset(temp_corr.U8(), 0, 120);
-                for (k = 0; k < pulse_cnt; k++)
-                {
-                    temp_corr[param.pulse_pos[k]] = (short)param.pulse_sign[k];
-                }
-                // Visit nonzero pulses in order to preserve intermediate saturation.
-                for (l = i; l < 60; l += 2)
-                {
-                    if (temp_corr[l] == 0)
-                    {
-                        continue;
-                    }
-                    for (k = l; k < 60; k++)
-                    {
-                        filtered[k] = av_sat_dadd32_c(filtered[k], temp_corr[l] * impulse_r[k - l]);
-                    }
-                }
-                for (k = 0; k < 60; k++)
-                {
-                    temp_corr[k] = (short)(av_clipl_int32_c(filtered[k] * 4L) >> 16);
-                }
-                // Compute the weighted error with the target, to maximize
-                err = 0;
-                for (k = 0; k < 60; k++)
-                {
-                    err = av_sat_dadd32_c(err, buf[k] * temp_corr[k]);
-                    err = av_sat_sub32_c(err, imin(temp_corr[k] * temp_corr[k], 1073741823));
-                }
-                // Maximize
-                if (err > optim.max_err)
-                {
-                    optim.max_err = err;
-                    optim.grid_index = i;
-                    optim.amp_index = param.amp_index;
-                    optim.dirac_train = param.dirac_train;
-                    for (k = 0; k < pulse_cnt; k++)
-                    {
-                        optim.pulse_sign[k] = param.pulse_sign[k];
-                        optim.pulse_pos[k] = param.pulse_pos[k];
-                    }
-                }
-            }
-        }
-    }
-
-    public sealed class FCBParam : ICStruct<FCBParam>
-    {
-        public int max_err;
-        public int amp_index;
-        public int grid_index;
-        public int dirac_train;
-        public PS32 pulse_pos = PS32.New(6);
-        public PS32 pulse_sign = PS32.New(6);
-        public void CopyFrom(FCBParam o) { max_err = o.max_err; amp_index = o.amp_index; grid_index = o.grid_index; dirac_train = o.dirac_train; pulse_pos.CopyFrom(o.pulse_pos); pulse_sign.CopyFrom(o.pulse_sign); }
-        public void Clear() { max_err = 0; amp_index = 0; grid_index = 0; dirac_train = 0; pulse_pos.Clear(6); pulse_sign.Clear(6); }
     }
 
     public void pack_fcb_param(G723_1_Subframe subfrm, FCBParam optim, PS16 buf, int pulse_cnt)
@@ -1106,6 +882,18 @@ internal partial class G7231
         subfrm.amp_index = optim.amp_index;
         subfrm.grid_index = optim.grid_index;
         subfrm.dirac_train = optim.dirac_train;
+    }
+
+    public sealed class FCBParam : ICStruct<FCBParam>
+    {
+        public int max_err;
+        public int amp_index;
+        public int grid_index;
+        public int dirac_train;
+        public PS32 pulse_pos = PS32.New(6);
+        public PS32 pulse_sign = PS32.New(6);
+        public void CopyFrom(FCBParam o) { max_err = o.max_err; amp_index = o.amp_index; grid_index = o.grid_index; dirac_train = o.dirac_train; pulse_pos.CopyFrom(o.pulse_pos); pulse_sign.CopyFrom(o.pulse_sign); }
+        public void Clear() { max_err = 0; amp_index = 0; grid_index = 0; dirac_train = 0; pulse_pos.Clear(6); pulse_sign.Clear(6); }
     }
 
     public void fcb_search(G723_1_ChannelContext p, PS16 impulse_resp, PS16 buf, int index)

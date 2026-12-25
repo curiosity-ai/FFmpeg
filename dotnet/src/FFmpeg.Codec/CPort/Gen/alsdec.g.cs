@@ -764,9 +764,10 @@ internal partial class Als
             current_res = bd.raw_samples + (int)start;
             for (sb = 0; (uint)sb < sub_blocks; sb++, start = 0u)
             {
-                for (; start < sb_length; start++)
+                if (start < sb_length)
                 {
-                    current_res.Put(decode_rice(gb, s[sb]));
+                    c2cs_als_residuals(gb, current_res, sb_length - start, s[sb]);
+                    current_res += (int)(sb_length - start);
                 }
             }
         }
@@ -1467,41 +1468,7 @@ internal partial class Als
                     }
                 }
             }
-            for (i = 0; i < frame_length; ++i)
-            {
-                SoftFloat_IEEE754 pcm_sf = av_int2sf_ieee754(ctx.raw_samples[c][i], 0);
-                pcm_sf = av_div_sf_ieee754(pcm_sf, scale);
-                if (ctx.raw_samples[c][i] != 0)
-                {
-                    if (av_cmp_sf_ieee754(acf[c], FLOAT_1) == 0)
-                    {
-                        pcm_sf = multiply(acf[c], pcm_sf);
-                    }
-                    sign = (uint)pcm_sf.sign;
-                    e = (uint)pcm_sf.exp;
-                    mantissa = (uint)(pcm_sf.mant | 8388608UL);
-                    if (highest_byte != 0)
-                    {
-                        mantissa += (uint)raw_mantissa[c][i];
-                    }
-                    while (mantissa >= 16777216u)
-                    {
-                        e++;
-                        mantissa >>= 1;
-                    }
-                    if (mantissa != 0)
-                    {
-                        e += (uint)(shift_value[c] - 127);
-                    }
-                    mantissa &= 8388607u;
-                    tmp_32 = sign << 31 | e + 127u << 23 | mantissa;
-                    ctx.raw_samples[c][i] = (int)tmp_32;
-                }
-                else if (partA_flag != 0)
-                {
-                    ctx.raw_samples[c][i] = raw_mantissa[c][i];
-                }
-            }
+            c2cs_als_floats(ctx.raw_samples[c], raw_mantissa[c], frame_length, acf[c], highest_byte, partA_flag, shift_value[c]);
             align_get_bits(gb);
         }
         return 0;
@@ -1539,20 +1506,6 @@ internal partial class Als
             return 0;
         }
         return 1;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public SoftFloat_IEEE754 av_div_sf_ieee754(SoftFloat_IEEE754 a, SoftFloat_IEEE754 b)
-    {
-        int mant = 0;
-        int exp = 0;
-        int sign = 0;
-        a = av_normalize_sf_ieee754(a);
-        b = av_normalize_sf_ieee754(b);
-        sign = a.sign ^ b.sign;
-        mant = (int)(((a.mant | 0x00800000UL) << 23) / (b.mant | 0x00800000UL));
-        exp = a.exp - b.exp;
-        return av_normalize_sf_ieee754(new SoftFloat_IEEE754 { sign = sign, mant = (ulong)mant, exp = exp });
     }
 
     /// <summary>Read the frame data.</summary>

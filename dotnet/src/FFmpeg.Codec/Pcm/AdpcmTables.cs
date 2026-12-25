@@ -25,6 +25,19 @@ internal static class AdpcmTables
     public static ReadOnlySpan<short> YamahaScale => [230, 230, 230, 230, 307, 409, 512, 614, 230, 230, 230, 230, 307, 409, 512, 614];
     public static ReadOnlySpan<sbyte> YamahaDiff => [1, 3, 5, 7, 9, 11, 13, 15, -1, -3, -5, -7, -9, -11, -13, -15];
 
+    /// <summary>ima_cunning_step_table and ima_cunning_index_table; the index of the second is the absolute value of a signed code.</summary>
+    public static ReadOnlySpan<short> CunningStep =>
+    [
+        1, 1, 1, 1, 2, 2, 3, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160,
+        192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 1024, 1280, 1536, 1792, 2048, 2560, 3072, 3584, 4096, 5120,
+        6144, 7168, 8192, 10240, 12288, 14336, 16384, 20480, 24576, 28672, 0,
+    ];
+    public static ReadOnlySpan<sbyte> CunningIndex => [-1, -1, -1, -1, 1, 2, 3, 4, -1];
+
+    /// <summary>afc_coeffs.</summary>
+    public static ReadOnlySpan<short> AfcCoeff1 => [0, 2048, 0, 1024, 4096, 3584, 3072, 4608, 4200, 4800, 5120, 2048, 1024, -1024, -1024, -2048];
+    public static ReadOnlySpan<short> AfcCoeff2 => [0, 0, 2048, 1024, -2048, -1536, -1024, -2560, -2248, -2300, -3072, -2048, -1024, 1024, 0, 0];
+
     /// <summary>Index adjustments for 2, 3, 4 and 5 bit codes without their sign bit (adpcm_index_table2..5 and swf_index_tables).</summary>
     public static ReadOnlySpan<sbyte> IndexFor(int bits, bool swf) => bits switch
     {
@@ -52,6 +65,10 @@ internal sealed class ImaTable
     public static readonly ImaTable Multiply = new(AdpcmTables.Step, 4, false, static (d, step) => (2 * d + 1) * step >> 3);
     public static readonly ImaTable Oki = new(AdpcmTables.OkiStep, 4, false, static (d, step) => (2 * d + 1) * step >> 3);
 
+    /// <summary>(delta * step) >> 2, of ADPCM IMA Escape and High Voltage ALP.</summary>
+    public static readonly ImaTable Plain = new(AdpcmTables.Step, 4, false, static (d, step) => d * step >> 2);
+    public static readonly ImaTable Cunning = new(AdpcmTables.CunningStep, AdpcmTables.CunningIndex);
+
     public static ImaTable For(int bits) => bits switch { 2 => Bits2, 3 => Bits3, 4 => Bits4, _ => Bits5 };
 
     private static ImaTable Sums(int bits, bool swf) => new(AdpcmTables.Step, bits, swf, (delta, step) =>
@@ -71,6 +88,18 @@ internal sealed class ImaTable
                 int delta = code & (sign - 1), d = diff(delta, steps[s]);
                 Diff[s << Shift | code] = (code & sign) != 0 ? -d : d;
                 Next[s << Shift | code] = (short)(Math.Clamp(s + index[delta], 0, steps.Length - 1) << Shift);
+            }
+    }
+
+    /// <summary>Four bit codes that are plain signed factors of the step.</summary>
+    private ImaTable(ReadOnlySpan<short> steps, ReadOnlySpan<sbyte> index)
+    {
+        for (int s = 0; s < steps.Length; s++)
+            for (int code = 0; code < 16; code++)
+            {
+                int factor = code << 28 >> 28;
+                Diff[s << Shift | code] = factor * steps[s];
+                Next[s << Shift | code] = (short)(Math.Clamp(s + index[Math.Abs(factor)], 0, steps.Length - 1) << Shift);
             }
     }
 }
