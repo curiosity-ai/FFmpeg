@@ -5,7 +5,7 @@
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 internal sealed class OutlineBlur : VideoFilter
 {

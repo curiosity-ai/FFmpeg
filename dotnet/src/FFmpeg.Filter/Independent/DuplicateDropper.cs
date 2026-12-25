@@ -4,7 +4,7 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <summary>
 /// Two frames are similar when no 8x8 block has a sum of absolute differences above "hi" and at most the share "frac" of the picture has blocks above "lo".

@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 internal sealed class OvercompleteWavelet : VideoFilter
 {

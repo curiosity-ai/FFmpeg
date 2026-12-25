@@ -1,4 +1,6 @@
 // Independent implementation (LGPL-2.1-or-later): registration of the denoising, deblocking and inverse telecine filters.
+using FFmpeg.Filter.Independent;
+
 namespace FFmpeg.Filter;
 
 public static partial class FilterRegistry
@@ -14,8 +16,11 @@ public static partial class FilterRegistry
         Add("owdenoise", static () => new OvercompleteWavelet());
         Add("spp", static () => new SimplePostProcess(fast: false));
         Add("fspp", static () => new SimplePostProcess(fast: true));
+        Add("uspp", static () => new RecodePostProcess());
         Add("pp7", static () => new SevenPointPostProcess());
         Add("kerndeint", static () => new KernelDeinterlacer());
+        Add("mcdeint", static () => new MotionDeinterlacer());
+        Add("signature", static () => new SignatureFilter());
         Add("find_rect", static () => new ObjectFinder());
         Add("cover_rect", static () => new ObjectCover());
     }

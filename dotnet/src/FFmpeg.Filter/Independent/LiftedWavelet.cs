@@ -5,7 +5,7 @@
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <summary>
 /// One plane that is transformed in place. After each level the low band is in the top left corner of the area that was transformed.

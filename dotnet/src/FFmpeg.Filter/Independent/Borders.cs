@@ -118,7 +118,7 @@ internal sealed class CropDetectFilter : VideoFilter
     {
         int w = In.Width, h = In.Height;
         (_x1, _y1, _x2, _y2) = (0, 0, w - 1, h - 1);
-        if (QuantiserMap.Find(f, MotionVectors) is not { } vectors)
+        if (EncodingParameterView.Find(f, MotionVectors) is not { } vectors)
         {
             Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] Cannot detect: no motion vectors available");
             return;
