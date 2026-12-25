@@ -277,6 +277,7 @@ internal sealed partial class Vp9Encoder
         x.InitializeRdConsts();
         x.InitializeMeConsts(cm.BaseQIndex);
         x.SetupSource(Source!, 0, 0);
+        if (VTrace.On) VTrace.W($"ef mode{(int)cm.ReferenceMode} comp{(AllowCompInterInter ? 1 : 0)} if{cm.InterpFilter} ip{cm.Fc.IntraInter[0]},{cm.Fc.SingleRef[0]},{cm.Fc.CompInter[0]},{cm.Fc.SwitchableInterp[0]} sk{cm.Fc.Skip[0]} sb{cm.SignBias[1]}{cm.SignBias[2]}{cm.SignBias[3]} ctx{cm.FrameContextIdx} tx{cm.TxMode}"); // VTRACE
         foreach (var c in cm.AboveContext) Array.Clear(c);
         Array.Clear(cm.AboveSegContext);
         cm.UsePrevFrameMvs = !cm.ErrorResilient && cm.Width == cm.LastWidth && cm.Height == cm.LastHeight && !cm.IntraOnly && cm.LastShowFrame;
