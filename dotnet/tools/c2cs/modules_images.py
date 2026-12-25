@@ -164,6 +164,9 @@ m('A64Multi', 'a64multienc'); m('AsvEnc', 'asv faandct fdctdsp jfdctfst jfdctint
     'LEFT': 'PRED_LEFT', 'GRADIENT': 'PRED_GRADIENT', 'MEDIAN': 'PRED_MEDIAN',
     'static void magy_huffman_compute_bits(': 'static void sort_probs(PTable *p, int n) { p[n].prob = 0; }\nstatic void magy_huffman_compute_bits(', 'AV_QSORT(prob_table, size, PTable, compare_by_prob);': 'sort_probs(prob_table, size);'}, skip=['sort_probs', 'left_predict', 'gradient_predict', 'median_predict', 'count_usage', 'encode_plane_slice'])
 
-m('ZmbvEnc', 'zmbvenc'); m('MsrleEnc', 'msrleenc'); m('MsVideo1Enc', 'msvideo1enc', skip=['encode_frame']); m('ApngEnc', 'pngenc', base='ImgBase', patch={
+m('ZmbvEnc', 'zmbvenc', skip=['zmbv_me', 'block_cmp'], patch={
+    '                        for(i = 0; i < bw2 * c->bypp; i++)\n                            c->work_buf[work_size++] = tsrc[i] ^ tprev[i];\n':
+    '                        c2cs_xor(c->work_buf + work_size, tsrc, tprev, bw2 * c->bypp);\n                        work_size += bw2 * c->bypp;\n',
+    'static int encode_frame(': 'void c2cs_xor(uint8_t *dst, const uint8_t *a, const uint8_t *b, int n);\nstatic int encode_frame('}); m('MsrleEnc', 'msrleenc'); m('MsVideo1Enc', 'msvideo1enc', skip=['encode_frame']); m('ApngEnc', 'pngenc', base='ImgBase', patch={
     'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_STEREO3D);': '#if 0', 'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);\n    if ((': '#endif\n    side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_ICC_PROFILE);\n    if ((',
     'side_data = av_frame_get_side_data(pict, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);': '#if 0', '    if (png_get_chrm(': '#endif\n    if (png_get_chrm(', 'entry = av_dict_get(sd->metadata, "name", NULL, 0);': 'entry = NULL;'}, hide=['ff_png_encoder'])
