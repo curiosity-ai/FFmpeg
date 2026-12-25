@@ -39,7 +39,7 @@ public class IndependentPictureTests
         string file = s_raw.GetOrAdd(s, _ =>
         {
             string path = Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "ffnet-independent-" + Environment.ProcessId)).FullName, $"{f[1]}-{f[2]}.raw");
-            File.WriteAllBytes(path, Reference.FFmpeg("-f", "lavfi", "-i", $"testsrc2=s={f[2]}:r=25,noise=alls=12:allf=t", "-frames:v", "3", "-pix_fmt", f[1], "-f", "rawvideo", "-"));
+            File.WriteAllBytes(path, Reference.FFmpeg("-f", "lavfi", "-i", $"testsrc2=s=640x480:r=25,noise=alls=12:allf=t,scale={f[2].Replace('x', ':')}", "-frames:v", "3", "-pix_fmt", f[1], "-f", "rawvideo", "-"));
             return path;
         });
         return ["-f", "rawvideo", "-pix_fmt", f[1], "-s", f[2], "-r", "25", "-i", file];
