@@ -669,6 +669,7 @@ internal sealed partial class H264Slice
         int ew = (mx & 7) != 0 ? 3 : 0, eh = (my & 7) != 0 ? 3 : 0;
         bool emu = fx < ew || fy < eh || fx + w > pw - ew || fy + h > ph - eh;
         int dy = d.YOff + x * s + y * d.YStride;
+        if (s == 2 && w == 16 && !emu) TouchRows(refY.AsSpan(pic.Off0 + fx * s + (fy - 2 * (eh & 1)) * stride), stride, h + 5 * (eh & 1), w * s);
         if (!emu) H264Qpel.Luma<P, S>(d.Y, dy, d.YStride, refY, pic.Off0 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
         else McEmuLuma<P, S>(refY, pic.Off0, stride, d.Y, dy, d.YStride, w, h, mx, my, pw, ph);
         if (pic.Buf1 is not { } refCb || pic.Buf2 is not { } refCr) return;
@@ -701,6 +702,11 @@ internal sealed partial class H264Slice
         if (!emu)
         {
             int at = cx * s + cy * stride;
+            if (s == 2 && w == 8)
+            {
+                TouchRows(refCb.AsSpan(pic.Off1 + at), stride, h + (my != 0 ? 1 : 0), w * s);
+                TouchRows(refCr.AsSpan(pic.Off2 + at), stride, h + (my != 0 ? 1 : 0), w * s);
+            }
             if (s == 1 || P.Depth <= 10 && w >= 4) H264Qpel.ChromaPair<P, S>(d.Cb.AsSpan(d.CbOff + dc), d.Cr.AsSpan(d.CrOff + dc), dcs, refCb.AsSpan(pic.Off1 + at), refCr.AsSpan(pic.Off2 + at), stride, w, h, mx, my);
             else
             {
@@ -709,6 +715,22 @@ internal sealed partial class H264Slice
             }
         }
         else McEmuChroma<P, S>(d, dc, in pic, cx, cy, w, h, mx, my, pw >> 1, ph >> sy);
+    }
+
+    /// <summary>
+    /// Reads a byte at both ends of every row of a block, so that its cache misses are served at the same time. The filters
+    /// have too many instructions per row for the CPU to get that far ahead.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TouchRows(Span<byte> s, int stride, int h, int w)
+    {
+        while (true)
+        {
+            Volatile.Read(ref s[0]);
+            Volatile.Read(ref s[w]);
+            if (--h == 0) return;
+            s = s.Slice(stride);
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
