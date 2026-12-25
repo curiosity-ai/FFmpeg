@@ -279,7 +279,9 @@ public sealed class ColorChannelMixerFilter : RgbFilter
     private readonly double[] _k = new double[16];
     private int _preserve;
     private float _amount;
-    private int[] _table = [];
+    private readonly double[][] _in = new double[4][];
+    /// <summary>The lightness of the input, then that of the output, for a row.</summary>
+    private float[] _light = [];
     private ulong[] _packed = [], _sums = [];
     private bool _alpha;
 
@@ -288,17 +290,12 @@ public sealed class ColorChannelMixerFilter : RgbFilter
         const string names = "rgba";
         for (int i = 0; i < 16; i++) _k[i] = Options.D($"{names[i / 4]}{names[i % 4]}");
         (_preserve, _amount, _alpha) = (Options.I("pc"), (float)Options.D("pa"), In.Desc.NbComponents == 4);
-        if (Depth == 32) return;
-        if (Packs)
+        if (Packs) PackTable();
+        else if (Depth < 32)
         {
-            PackTable();
-            return;
+            for (int c = 0; c < 4; c++) _in[c] = new double[Floats.Padded(In.Width)];
+            _light = new float[2 * Floats.Padded(In.Width)];
         }
-        // four outputs per input value and component
-        _table = new int[16 << Depth];
-        for (int c = 0; c < 4; c++)
-            for (int v = 0; v < 1 << Depth; v++)
-                for (int d = 0; d < 4; d++) _table[(c << Depth) + v << 2 | d] = (int)Math.Round(v * _k[4 * d + c]);
     }
 
     private protected override bool WithAlpha => true;
@@ -306,17 +303,14 @@ public sealed class ColorChannelMixerFilter : RgbFilter
 
     protected override void OnFrame(int pad, Frame f)
     {
-        if (Depth == 32) { base.OnFrame(pad, f); return; }
+        if (!Packs) { base.OnFrame(pad, f); return; }
         MakeWritable(f);
-        if (Packs && Depth == 8) Bytes(f);
-        else if (Packs) Words(f);
-        else if (Depth > 8) Process<U16>(f);
-        else Process<U8>(f);
+        Bytes(f);
         Send(0, f);
     }
 
-    /// <summary>The sums fit in 16 bits; formats with 9 to 12 bits are planar.</summary>
-    private bool Packs => _preserve == 0 && (Depth == 8 || Depth <= 12 && Layout.Step == 1);
+    /// <summary>Table lookups are the fastest for bytes.</summary>
+    private bool Packs => _preserve == 0 && Depth == 8;
 
     /// <summary>Added to every 16-bit lane of the packed table, so that no lane borrows from the next one: the factors are within +-2.</summary>
     private int Bias => 2 << Depth;
@@ -372,42 +366,6 @@ public sealed class ColorChannelMixerFilter : RgbFilter
         }
     }
 
-    private void Words(Frame f)
-    {
-        int w = f.Width, n = Layout.Count, size = 1 << Depth, max = Max;
-        ReadOnlySpan<ulong> t0 = _packed.AsSpan(0, size), t1 = _packed.AsSpan(size, size), t2 = _packed.AsSpan(2 * size, size), t3 = n == 4 ? _packed.AsSpan(3 * size, size) : t2;
-        var sums = _sums.AsSpan(0, w);
-        for (int y = 0; y < f.Height; y++)
-        {
-            ReadOnlySpan<byte> r = Layout.Row(f, 0, y), g = Layout.Row(f, 1, y), b = Layout.Row(f, 2, y);
-            for (int x = 0; x < sums.Length; x++) sums[x] = t0[U16.Get(r, x) & max] + t1[U16.Get(g, x) & max] + t2[U16.Get(b, x) & max];
-            if (n == 4)
-            {
-                ReadOnlySpan<byte> a = Layout.Row(f, 3, y);
-                for (int x = 0; x < sums.Length; x++) sums[x] += t3[U16.Get(a, x) & max];
-            }
-            for (int c = 0; c < n; c++) StoreWords(sums, Layout.Row(f, c, y), c, n * Bias, max);
-        }
-    }
-
-    /// <summary>One lane of the sums.</summary>
-    private static void StoreWords(ReadOnlySpan<ulong> s, Span<byte> d, int lane, int bias, int max)
-    {
-        int x = 0;
-        if (Avx2.IsSupported)
-        {
-            var (vb, vm, mask, count) = (Vector256.Create(bias), Vector256.Create(max), Vector256.Create(0xffffUL), Vector128.CreateScalar(16L * lane));
-            for (; x <= s.Length - 8; x += 8)
-            {
-                var lo = (Avx2.ShiftRightLogical(Vector256.Create(s.Slice(x, 4)), count.AsUInt64()) & mask).AsInt32();
-                var hi = (Avx2.ShiftRightLogical(Vector256.Create(s.Slice(x + 4, 4)), count.AsUInt64()) & mask).AsInt32();
-                var v = Avx2.Permute4x64(Avx.Shuffle(lo.AsSingle(), hi.AsSingle(), 0x88).AsInt64(), 0xD8).AsInt32();
-                U16.Store8(d, x, Vector256.Min(Vector256.Max(v - vb, Vector256<int>.Zero), vm));
-            }
-        }
-        for (; x < s.Length; x++) U16.Put(d, x, Math.Clamp((int)(ushort)(s[x] >> 16 * lane) - bias, 0, max));
-    }
-
     /// <summary>Eight pixels of four bytes from the sums of n table entries.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<byte> Clip(ReadOnlySpan<ulong> s, int x, Vector256<short> bias) =>
@@ -449,39 +407,144 @@ public sealed class ColorChannelMixerFilter : RgbFilter
         }
     }
 
-    private void Process<T>(Frame f) where T : struct, IPix
+    /// <summary>Integer samples. C adds up products rounded to integers, from tables that are larger than the first level cache at more than 8 bits.</summary>
+    private void IntegerRow(Span<float> r, Span<float> g, Span<float> b, Span<float> a)
     {
-        int step = Layout.Step, size = 4 << Depth, max = Max, mask = Max, w = f.Width * step;
-        ReadOnlySpan<int> tr = _table.AsSpan(0, size), tg = _table.AsSpan(size, size), tb = _table.AsSpan(2 * size, size), ta = _table.AsSpan(3 * size, size);
-        for (int y = 0; y < f.Height; y++)
+        var k = _k;
+        ReadOnlySpan<double> ir = Widen(r, _in[0]), ig = Widen(g, _in[1]), ib = Widen(b, _in[2]), ia = _alpha ? Widen(a, _in[3]) : default;
+        if (_preserve != 0)
         {
-            Span<byte> r = Layout.Row(f, 0, y), g = Layout.Row(f, 1, y), b = Layout.Row(f, 2, y), a = _alpha ? Layout.Row(f, 3, y) : r;
-            for (int x = 0; x < w; x += step)
+            Preserve(r, g, b, ir, ig, ib, ia);
+            if (_alpha) Mix(ir, ig, ib, ia, k.AsSpan(12, 4), a);
+            return;
+        }
+        Mix(ir, ig, ib, ia, k.AsSpan(0, 4), r);
+        Mix(ir, ig, ib, ia, k.AsSpan(4, 4), g);
+        Mix(ir, ig, ib, ia, k.AsSpan(8, 4), b);
+        if (_alpha) Mix(ir, ig, ib, ia, k.AsSpan(12, 4), a);
+    }
+
+    private static ReadOnlySpan<double> Widen(ReadOnlySpan<float> s, double[] d)
+    {
+        var o = d.AsSpan(0, s.Length);
+        for (int x = 0; x <= s.Length - 8; x += 8)
+        {
+            var v = Vector256.Create(s.Slice(x, 8));
+            Vector256.WidenLower(v).CopyTo(o.Slice(x, 4));
+            Vector256.WidenUpper(v).CopyTo(o.Slice(x + 4, 4));
+        }
+        return o;
+    }
+
+    /// <summary>One output component as the sum of the rounded products with the four factors; without alpha a is empty.</summary>
+    private static void Mix(ReadOnlySpan<double> r, ReadOnlySpan<double> g, ReadOnlySpan<double> b, ReadOnlySpan<double> a, ReadOnlySpan<double> k, Span<float> d)
+    {
+        // Adding 1.5 * 2^52 rounds to the nearest (even) integer and leaves it in the low bits. No FMA: C rounds the product first.
+        const double round = 6755399441055744.0;
+        int x = 0;
+        if (Vector512.IsHardwareAccelerated)
+        {
+            Vector512<double> kr = Vector512.Create(k[0]), kg = Vector512.Create(k[1]), kb = Vector512.Create(k[2]), ka = Vector512.Create(k[3]), n = Vector512.Create(round);
+            for (; x <= d.Length - 8; x += 8)
             {
-                int ir = T.Get(r, x) & mask, ig = T.Get(g, x) & mask, ib = T.Get(b, x) & mask, ia = _alpha ? T.Get(a, x) & mask : 0;
-                var v = Vector128.Create(tr.Slice(4 * ir, 4)) + Vector128.Create(tg.Slice(4 * ig, 4)) + Vector128.Create(tb.Slice(4 * ib, 4));
-                if (_alpha) v += Vector128.Create(ta.Slice(4 * ia, 4));
-                if (_preserve != 0)
-                {
-                    int or = v.GetElement(0), og = v.GetElement(1), ob = v.GetElement(2);
-                    var (lin, lout) = Lightness(_preserve, ir, ig, ib, or, og, ob, max);
-                    if (lout <= 0f) lout = 1f / (max * 2f);
-                    float k = lin / lout;
-                    v = v.WithElement(0, Round(or, k, max)).WithElement(1, Round(og, k, max)).WithElement(2, Round(ob, k, max));
-                }
-                v = Vector128.Min(Vector128.Max(v, Vector128<int>.Zero), Vector128.Create(max));
-                T.Put(r, x, v.ToScalar());
-                T.Put(g, x, v.GetElement(1));
-                T.Put(b, x, v.GetElement(2));
-                if (_alpha) T.Put(a, x, v.GetElement(3));
+                var sum = (Vector512.Create(r.Slice(x, 8)) * kr + n).AsInt64() + (Vector512.Create(g.Slice(x, 8)) * kg + n).AsInt64() + (Vector512.Create(b.Slice(x, 8)) * kb + n).AsInt64();
+                if (!a.IsEmpty) sum += (Vector512.Create(a.Slice(x, 8)) * ka + n).AsInt64();
+                var v = Avx512F.IsSupported ? Avx512F.ConvertToVector256Int32(sum) : Vector256.Narrow(sum.GetLower(), sum.GetUpper());
+                Vector256.ConvertToSingle(v).CopyTo(d.Slice(x, 8));
+            }
+        }
+        else
+        {
+            Vector256<double> kr = Vector256.Create(k[0]), kg = Vector256.Create(k[1]), kb = Vector256.Create(k[2]), ka = Vector256.Create(k[3]), n = Vector256.Create(round);
+            for (; x <= d.Length - 8; x += 8)
+            {
+                Vector256<long> lo = Four(r, g, b, a, x), hi = Four(r, g, b, a, x + 4);
+                Vector256.ConvertToSingle(Vector256.Narrow(lo, hi)).CopyTo(d.Slice(x, 8));
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            Vector256<long> Four(ReadOnlySpan<double> r, ReadOnlySpan<double> g, ReadOnlySpan<double> b, ReadOnlySpan<double> a, int x)
+            {
+                var sum = (Vector256.Create(r.Slice(x, 4)) * kr + n).AsInt64() + (Vector256.Create(g.Slice(x, 4)) * kg + n).AsInt64() + (Vector256.Create(b.Slice(x, 4)) * kb + n).AsInt64();
+                return a.IsEmpty ? sum : sum + (Vector256.Create(a.Slice(x, 4)) * ka + n).AsInt64();
             }
         }
     }
 
-    private int Round(int v, float k, float max) => (int)(long)MathF.Round(Lerp(v, Math.Clamp((float)v, 0f, max) * k, _amount), MidpointRounding.ToEven);
+    /// <summary>Mixes the colours and moves them towards the lightness of the input.</summary>
+    private void Preserve(Span<float> r, Span<float> g, Span<float> b, ReadOnlySpan<double> ir, ReadOnlySpan<double> ig, ReadOnlySpan<double> ib, ReadOnlySpan<double> ia)
+    {
+        // r, g and b still hold the input
+        var lin = _light;
+        Lightness(r, g, b, lin);
+        Mix(ir, ig, ib, ia, _k.AsSpan(0, 4), r);
+        Mix(ir, ig, ib, ia, _k.AsSpan(4, 4), g);
+        Mix(ir, ig, ib, ia, _k.AsSpan(8, 4), b);
+        var lout = _light.AsSpan(r.Length, r.Length);
+        Lightness(r, g, b, lout);
+        Vector256<float> dark = Vector256.Create(1f / (Max * 2f)), amount = Vector256.Create(_amount), limit = Vector256.Create(2147483648f);
+        for (int x = 0; x <= r.Length - 8; x += 8)
+        {
+            Vector256<float> l = Vector256.Create<float>(lout.Slice(x, 8)), k = Vector256.Create(lin.AsSpan(x, 8));
+            k /= Vector256.ConditionalSelect(Vector256.LessThanOrEqual(l, Vector256<float>.Zero), dark, l);
+            Span<float> dr = r.Slice(x, 8), dg = g.Slice(x, 8), db = b.Slice(x, 8);
+            Vector256<float> or = Vector256.Create<float>(dr), og = Vector256.Create<float>(dg), ob = Vector256.Create<float>(db);
+            or = Lerp(or, Clamp(or, 0, Max) * k, amount);
+            og = Lerp(og, Clamp(og, 0, Max) * k, amount);
+            ob = Lerp(ob, Clamp(ob, 0, Max) * k, amount);
+            Rounded(or, limit).CopyTo(dr);
+            Rounded(og, limit).CopyTo(dg);
+            Rounded(ob, limit).CopyTo(db);
+        }
+    }
+
+    /// <summary>To the nearest integers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<float> Rounded(Vector256<float> v, Vector256<float> limit) =>
+        Vector256.GreaterThanOrEqualAny(Vector256.Abs(v), limit) ? Wrapped(v) : Vector256.Round(v, MidpointRounding.ToEven);
+
+    /// <summary>C keeps the low 32 bits of a 64-bit integer.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector256<float> Wrapped(Vector256<float> v)
+    {
+        for (int i = 0; i < 8; i++) v = v.WithElement(i, Math.Clamp((int)(long)MathF.Round(v[i], MidpointRounding.ToEven), -1, 65536));
+        return v;
+    }
+
+    /// <summary>The lightness of preserve_color.h for a row.</summary>
+    private void Lightness(ReadOnlySpan<float> r, ReadOnlySpan<float> g, ReadOnlySpan<float> b, Span<float> d)
+    {
+        var max = Vector256.Create((float)Max);
+        for (int x = 0; x <= r.Length - 8; x += 8)
+        {
+            Vector256<float> vr = Vector256.Create(r.Slice(x, 8)), vg = Vector256.Create(g.Slice(x, 8)), vb = Vector256.Create(b.Slice(x, 8)), l;
+            switch (_preserve)
+            {
+                case 1: l = Max3(vr, vg, vb) + Min3(vr, vg, vb); break;
+                case 2: l = Max3(vr, vg, vb); break;
+                case 3: l = (vr + vg + vb + Vector256<float>.One) / Vector256.Create(3f); break;
+                case 4: l = vr + vg + vb; break;
+                case 5:
+                    (vr, vg, vb) = (vr / max, vg / max, vb / max);
+                    l = Vector256.Sqrt(vr * vr + vg * vg + vb * vb);
+                    break;
+                default:
+                    (vr, vg, vb) = (vr / max, vg / max, vb / max);
+                    l = vr * vr * vr + vg * vg * vg + vb * vb * vb;
+                    break;
+            }
+            l.CopyTo(d.Slice(x, 8));
+        }
+        if (_preserve == 6) foreach (ref float l in d[..r.Length]) l = MathF.Cbrt(l);
+    }
 
     protected override void Row(Span<float> r, Span<float> g, Span<float> b, Span<float> a)
     {
+        if (Depth < 32)
+        {
+            IntegerRow(r, g, b, a);
+            return;
+        }
         var k = _k;
         for (int x = 0; x < In.Width; x++)
         {

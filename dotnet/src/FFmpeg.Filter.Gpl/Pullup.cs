@@ -114,16 +114,33 @@ public sealed class PullupFilter : VideoFilter
             f1.Breaks |= BreakLeft;
             return;
         }
-        int maxL = 0, maxR = 0;
-        for (int i = 0; i < f2.Diffs.Length; i++)
+        ReadOnlySpan<int> d2 = f2.Diffs, d3 = f3.Diffs;
+        d3 = d3[..d2.Length];
+        Vector256<int> left = default, right = default;
+        int x = 0;
+        for (; x <= d2.Length - 8; x += 8)
         {
-            int l = f2.Diffs[i] - f3.Diffs[i];
+            var l = Vector256.Create(d2.Slice(x, 8)) - Vector256.Create(d3.Slice(x, 8));
+            left = Vector256.Max(left, l);
+            right = Vector256.Max(right, -l);
+        }
+        var (maxL, maxR) = (Largest(left), Largest(right));
+        for (; x < d2.Length; x++)
+        {
+            int l = d2[x] - d3[x];
             maxL = Math.Max(maxL, l);
             maxR = Math.Max(maxR, -l);
         }
         if (maxL + maxR < 128) return;
         if (maxL > 4 * maxR) f1.Breaks |= BreakLeft;
         if (maxR > 4 * maxL) f2.Breaks |= BreakRight;
+    }
+
+    private static int Largest(Vector256<int> v)
+    {
+        var h = Vector128.Max(v.GetLower(), v.GetUpper());
+        h = Vector128.Max(h, Vector128.Shuffle(h, Vector128.Create(2, 3, 0, 1)));
+        return Math.Max(h.GetElement(0), h.GetElement(1));
     }
 
     private static void ComputeAffinity(FieldInfo f)
@@ -136,11 +153,26 @@ public sealed class PullupFilter : VideoFilter
             f.Next.HaveAffinity = f.Next.Next.HaveAffinity = true;
             return;
         }
-        int maxL = 0, maxR = 0;
-        for (int i = 0; i < f.Vars.Length; i++)
+        ReadOnlySpan<int> vars = f.Vars, varsBefore = f.Prev.Vars, varsAfter = f.Next.Vars, combs = f.Combs, combsAfter = f.Next.Combs;
+        int n = vars.Length, x = 0;
+        varsBefore = varsBefore[..n];
+        varsAfter = varsAfter[..n];
+        combs = combs[..n];
+        combsAfter = combsAfter[..n];
+        Vector256<int> left = default, right = default;
+        for (; x <= n - 8; x += 8)
         {
-            int v = f.Vars[i];
-            int l = Math.Max(f.Combs[i] - 2 * Math.Min(v, f.Prev.Vars[i]), 0) - Math.Max(f.Next.Combs[i] - 2 * Math.Min(v, f.Next.Vars[i]), 0);
+            var v = Vector256.Create(vars.Slice(x, 8));
+            var l = Vector256.Max(Vector256.Create(combs.Slice(x, 8)) - (Vector256.Min(v, Vector256.Create(varsBefore.Slice(x, 8))) << 1), default)
+                - Vector256.Max(Vector256.Create(combsAfter.Slice(x, 8)) - (Vector256.Min(v, Vector256.Create(varsAfter.Slice(x, 8))) << 1), default);
+            left = Vector256.Max(left, l);
+            right = Vector256.Max(right, -l);
+        }
+        var (maxL, maxR) = (Largest(left), Largest(right));
+        for (; x < n; x++)
+        {
+            int v = vars[x];
+            int l = Math.Max(combs[x] - 2 * Math.Min(v, varsBefore[x]), 0) - Math.Max(combsAfter[x] - 2 * Math.Min(v, varsAfter[x]), 0);
             maxL = Math.Max(maxL, l);
             maxR = Math.Max(maxR, -l);
         }

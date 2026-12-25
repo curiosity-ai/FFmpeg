@@ -407,7 +407,13 @@ internal sealed class InputReader
                 Pixels.Widen(s, dst, w);
                 return;
             }
-            for (int p = off; i < w; i++, p += c.Step) dst[i] = (ushort)(s[p] >> c.Shift & mask);
+            if (c.Step == 2)
+            {
+                // the fields of pixels with 12, 15 or 16 bits
+                var field = Vector256.Create((ushort)mask);
+                for (; i <= w - 16; i += 16) (Vector256.Create(s.Slice(2 * i, 32)).AsUInt16() >>> 8 * off + c.Shift & field).CopyTo(dst.Slice(i));
+            }
+            for (int p = off + i * c.Step; i < w; i++, p += c.Step) dst[i] = (ushort)(s[p] >> c.Shift & mask);
             return;
         }
         if (c.Step == 2 && c.Offset == 0)
@@ -451,6 +457,23 @@ internal sealed class InputReader
         }
         // packed RGB fields need the mask; everything else is used as stored, like the C readers
         int fieldMask = c.Shift != 0 && c.Shift + c.Depth < 16 || c.Step == 4 && c.Depth == 10 || (_kind == Kind.Rgb && !_f.IsPlanar) ? (1 << c.Depth) - 1 : 0xffff;
+        if (Avx2.IsSupported && c.Step == 4 && c.Offset <= 2)
+        {
+            // interleaved chroma and pixels of two words
+            Vector256<uint> low = Vector256.Create(0xffffu);
+            var m = Vector256.Create((ushort)fieldMask);
+            Vector128<uint> pick = Vector128.CreateScalar(8u * (uint)c.Offset);
+            var shift = Vector128.CreateScalar((ushort)c.Shift);
+            for (; i <= w - 16 && s.Length >= 4 * i + 64; i += 16)
+            {
+                var r = s.Slice(4 * i, 64);
+                var a = Avx2.ShiftRightLogical(Vector256.Create(r).AsUInt32(), pick) & low;
+                var b = Avx2.ShiftRightLogical(Vector256.Create(r[32..]).AsUInt32(), pick) & low;
+                var v = Avx2.Permute4x64(Avx2.PackUnsignedSaturate(a.AsInt32(), b.AsInt32()).AsUInt64(), 0xD8).AsByte();
+                if (be) v = Avx2.Shuffle(v, Pixels.Swap16Mask256);
+                (Avx2.ShiftRightLogical(v.AsUInt16(), shift) & m).CopyTo(dst.Slice(i));
+            }
+        }
         for (int p = c.Offset + i * c.Step; i < w; i++, p += c.Step)
         {
             int v = be ? BinaryPrimitives.ReadUInt16BigEndian(s[p..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[p..]);

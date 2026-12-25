@@ -2,6 +2,7 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -335,7 +336,7 @@ public sealed class LensCorrectionFilter : VideoFilter
             var d = o.Row(p, y, w * T.Size);
             ReadOnlySpan<int> t = _correction[p].AsSpan(y * w, w);
             int oy = y - yc;
-            for (int j = 0; j < t.Length; j++)
+            for (int j = Avx2.IsSupported ? Blend<T>(src, d, t, xc, yc, oy, h, stride, fill, top) : 0; j < t.Length; j++)
             {
                 long m = t[j], ox = j - xc, px = m * ox + (1 << 23), py = m * oy + (1 << 23);
                 int x = xc + (int)(px >> 24), v = yc + (int)(py >> 24);
@@ -352,6 +353,112 @@ public sealed class LensCorrectionFilter : VideoFilter
             }
         }
     }
+
+    /// <summary>The bilinear interpolation for most of a row; returns the number of samples done.</summary>
+    private static int Blend<T>(ReadOnlySpan<byte> src, Span<byte> d, ReadOnlySpan<int> t, int xc, int yc, int oy, int h, int stride, int fill, int top) where T : struct, IPix
+    {
+        const int block = 64;
+        // positions and weights of 24 bits, then the samples: the left ones in the low halves, the right ones in the high halves
+        Span<int> offset = stackalloc int[block], right = stackalloc int[block], below = stackalloc int[block];
+        Span<uint> upper = stackalloc uint[block], lower = stackalloc uint[block];
+        int w = t.Length, done = w & ~7;
+        Vector256<int> one = Vector256<int>.One, zero = Vector256<int>.Zero, fraction = Vector256.Create((1 << 24) - 1), half = Vector256.Create(1 << 23);
+        Vector256<int> vw = Vector256.Create(w), vh = Vector256.Create(h), vxc = Vector256.Create(xc), vyc = Vector256.Create(yc), voy = Vector256.Create(oy), size = Vector256.Create(T.Size), vstride = Vector256.Create(stride), vfill = Vector256.Create(fill);
+        // C counts from the other side for negative offsets, which gives one step less
+        var bias = half.AsInt64() & Vector256.Create(0xffffffffL);
+        var column = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7) - vxc;
+        var lessY = Vector256.LessThan(voy, zero);
+        for (int start = 0; start < done; start += block)
+        {
+            int n = Math.Min(block, done - start);
+            for (int j = 0; j < n; j += 8, column += Vector256.Create(8))
+            {
+                var m = Vector256.Create(t.Slice(start + j, 8));
+                var odd = Avx2.ShiftRightLogical(m.AsInt64(), 32).AsInt32();
+                Vector256<long> px0 = Avx2.Multiply(m, column) + bias, px1 = Avx2.Multiply(odd, Avx2.ShiftRightLogical(column.AsInt64(), 32).AsInt32()) + bias;
+                Vector256<long> py0 = Avx2.Multiply(m, voy) + bias, py1 = Avx2.Multiply(odd, voy) + bias;
+                Vector256<int> x = vxc + Avx2.Blend((px0 >>> 24).AsInt32(), (px1 << 8).AsInt32(), 0xaa), y = vyc + Avx2.Blend((py0 >>> 24).AsInt32(), (py1 << 8).AsInt32(), 0xaa);
+                Vector256<int> du = Avx2.Blend(px0.AsInt32(), (px1 << 32).AsInt32(), 0xaa) + Vector256.LessThan(column, zero) & fraction, dv = Avx2.Blend(py0.AsInt32(), (py1 << 32).AsInt32(), 0xaa) + lessY & fraction;
+                var outside = Vector256.LessThan(x, zero) | Vector256.LessThan(y, zero) | ~Vector256.LessThan(x, vw) | ~Vector256.LessThan(y, vh);
+                (Avx2.MultiplyLow(y, vstride) + Avx2.MultiplyLow(x, size) | outside).CopyTo(offset.Slice(j, 8));
+                // the last column and row have no neighbour
+                (du & Vector256.LessThan(x + one, vw)).CopyTo(right.Slice(j, 8));
+                (dv & Vector256.LessThan(y + one, vh)).CopyTo(below.Slice(j, 8));
+            }
+            Gather<T>(src, stride, offset[..n], upper, lower);
+            for (int j = 0; j < n; j += 8)
+            {
+                Vector256<uint> u = Vector256.Create<uint>(upper.Slice(j, 8)), l = Vector256.Create<uint>(lower.Slice(j, 8));
+                Vector256<int> du = Vector256.Create<int>(right.Slice(j, 8)), dv = Vector256.Create<int>(below.Slice(j, 8)), at = Vector256.Create<int>(offset.Slice(j, 8));
+                var v = T.Size == 1 ? Interpolate8(u, l, du.AsUInt32(), dv.AsUInt32(), fraction.AsUInt32()) : Vector256.Min(Interpolate16(u, l, du.AsUInt32(), dv.AsUInt32(), fraction.AsUInt32()), Vector256.Create(top));
+                T.Store8(d, start + j, Vector256.ConditionalSelect(Vector256.LessThan(at, zero), vfill, v));
+            }
+        }
+        return done;
+    }
+
+    /// <summary>The two samples at each offset and the two below them; at the end of the buffer zeros in place of samples that count for nothing.</summary>
+    private static void Gather<T>(ReadOnlySpan<byte> src, int stride, ReadOnlySpan<int> offset, Span<uint> upper, Span<uint> lower) where T : struct, IPix
+    {
+        upper = upper[..offset.Length];
+        lower = lower[..offset.Length];
+        // starts at which both samples of a pair are in the buffer
+        int pairs = src.Length - 2 * T.Size + 1;
+        for (int j = 0; j < offset.Length; j++)
+        {
+            int at = offset[j], down = at + stride;
+            if (at < 0) continue;
+            if (down < pairs) (upper[j], lower[j]) = (Pair(src, at), Pair(src, down));
+            else (upper[j], lower[j]) = (Edge(src, at), Edge(src, down));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static uint Pair(ReadOnlySpan<byte> s, int at)
+        {
+            if (T.Size == 2) return BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(at, 4));
+            uint v = BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(at, 2));
+            return (v | v << 8) & 0xff00ff;
+        }
+
+        static uint Edge(ReadOnlySpan<byte> s, int at)
+        {
+            uint v = at + T.Size <= s.Length ? (uint)T.Get(s.Slice(at, T.Size), 0) : 0;
+            return at + 2 * T.Size <= s.Length ? v | (uint)T.Get(s.Slice(at + T.Size, T.Size), 0) << 16 : v;
+        }
+    }
+
+    /// <summary>The sum of the four products of a sample and two weights of 24 bits, shifted right by 48. All column sums fit in 32 bits for samples of 8 bits.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Interpolate8(Vector256<uint> u, Vector256<uint> l, Vector256<uint> du, Vector256<uint> dv, Vector256<uint> max)
+    {
+        Vector256<uint> low = Vector256.Create(0xffffu), ndu = max - du, ndv = max - dv;
+        Vector256<uint> first = Avx2.MultiplyLow(u & low, ndv) + Avx2.MultiplyLow(l & low, dv), second = Avx2.MultiplyLow(u >>> 16, ndv) + Avx2.MultiplyLow(l >>> 16, dv);
+        var round = Vector256.Create(1UL << 47);
+        var even = Avx2.Multiply(first, ndu) + Avx2.Multiply(second, du) + round;
+        var odd = Avx2.Multiply(Odd(first), Odd(ndu)) + Avx2.Multiply(Odd(second), Odd(du)) + round;
+        return Avx2.Blend((even >>> 48).AsInt32(), (odd >>> 48 << 32).AsInt32(), 0xaa);
+    }
+
+    /// <summary>The same for samples of up to 16 bits: the column sums have 40 bits, so their high 8 bits are multiplied on their own.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Interpolate16(Vector256<uint> u, Vector256<uint> l, Vector256<uint> du, Vector256<uint> dv, Vector256<uint> max)
+    {
+        Vector256<uint> low = Vector256.Create(0xffffu), ndu = max - du, ndv = max - dv;
+        Vector256<uint> p0 = u & low, p1 = u >>> 16, p2 = l & low, p3 = l >>> 16;
+        var even = Four(p0, p1, p2, p3, du, ndu, dv, ndv);
+        var odd = Four(Odd(p0), Odd(p1), Odd(p2), Odd(p3), Odd(du), Odd(ndu), Odd(dv), Odd(ndv));
+        return Avx2.Blend(even.AsInt32(), (odd << 32).AsInt32(), 0xaa);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<ulong> Four(Vector256<uint> p0, Vector256<uint> p1, Vector256<uint> p2, Vector256<uint> p3, Vector256<uint> du, Vector256<uint> ndu, Vector256<uint> dv, Vector256<uint> ndv)
+        {
+            Vector256<ulong> first = Avx2.Multiply(p0, ndv) + Avx2.Multiply(p2, dv), second = Avx2.Multiply(p1, ndv) + Avx2.Multiply(p3, dv);
+            var high = Avx2.Multiply((first >>> 32).AsUInt32(), ndu) + Avx2.Multiply((second >>> 32).AsUInt32(), du);
+            return Avx2.Multiply(first.AsUInt32(), ndu) + Avx2.Multiply(second.AsUInt32(), du) + (high << 32) + Vector256.Create(1UL << 47) >>> 48;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<uint> Odd(Vector256<uint> v) => Avx2.ShiftRightLogical(v.AsUInt64(), 32).AsUInt32();
 
     protected override void OnOptionsChanged() => ConfigureOutput(Out);
 }
