@@ -162,6 +162,56 @@ internal static class CavlcSyntax
         return true;
     }
 
+    /// <summary>
+    /// Codes of the levels -64..63 for every state: the bits, from bit 16 their number, from bit 24 the next state.
+    /// States are the suffix length, plus <see cref="FirstLevel"/> for the first level after fewer than three trailing ones.
+    /// </summary>
+    private static readonly uint[] Levels = MakeLevels();
+    private const int FirstLevel = 7, LevelStates = 9;
+
+    private static uint[] MakeLevels()
+    {
+        var levels = new uint[LevelStates * 128];
+        for (int i = 0; i < levels.Length; i++)
+        {
+            int v = (i & 127) - 64;
+            // The first level is not +-1 then, and no level is 0.
+            if (Math.Abs(v) > (i >> 7 >= FirstLevel ? 1 : 0)) levels[i] = CodeLevel(v, i >> 7);
+        }
+        return levels;
+    }
+
+    /// <summary>An entry of <see cref="Levels"/>, 0 when the profiles do not allow the level.</summary>
+    private static uint CodeLevel(int v, int state)
+    {
+        bool first = state >= FirstLevel;
+        int suffixLength = first ? state - FirstLevel : state;
+        int magnitude = Math.Abs(v);
+        int code = 2 * magnitude - 2 + (v < 0 ? 1 : 0);
+        if (first) code -= 2;
+        int prefix = code >> suffixLength;
+        int suffixSize = suffixLength;
+        int suffix = code - (prefix << suffixLength);
+        if (suffixLength == 0 && prefix is >= 14 and < 30)
+        {
+            prefix = 14;
+            suffix = code - 14;
+            suffixSize = 4;
+        }
+        else if (prefix >= 15)
+        {
+            prefix = 15;
+            suffix = code - (15 << suffixLength);
+            // Not level_prefix 16 and up.
+            if (suffix >> 11 != 0) return 0;
+            if (suffixLength == 0) suffix -= 15;
+            suffixSize = 12;
+        }
+        if (suffixLength == 0) suffixLength = 1;
+        if (magnitude > 3 << (suffixLength - 1) && suffixLength < 6) suffixLength++;
+        return (uint)(suffixLength << 24 | (prefix + 1 + suffixSize) << 16 | 1 << suffixSize | suffix);
+    }
+
     /// <summary>residual_block_cavlc() with <paramref name="last"/> + 1 coefficients. <paramref name="nc"/> 17 is chroma DC.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool WriteBlock(ref BitWriter writer, ReadOnlySpan<short> coefs, int last, bool coded, int nc)
@@ -210,39 +260,24 @@ internal static class CavlcSyntax
         int token = tokens + (total * 4 + ones) * 2;
         bits.Put(Tables.CoeffToken[token + 1] + ones, ((uint)Tables.CoeffToken[token] << ones) + signs);
 
-        int suffixLength = total > 10 && ones < 3 ? 1 : 0;
-        bool first = ones < 3;
+        int state = ones == 3 ? 0 : total > 10 ? FirstLevel + 1 : FirstLevel;
         while (rest != 0)
         {
             int i = 31 - BitOperations.LeadingZeroCount(rest);
             rest ^= 1u << i;
             int v = coefs[i];
-            int magnitude = Math.Abs(v);
-            int code = 2 * magnitude - 2 + (v < 0 ? 1 : 0);
-            // Fewer than three trailing ones: the next level cannot be +-1.
-            if (first) code -= 2;
-            first = false;
-            int prefix = code >> suffixLength;
-            int suffixSize = suffixLength;
-            int suffix = code - (prefix << suffixLength);
-            if (suffixLength == 0 && prefix is >= 14 and < 30)
+            uint entry;
+            if ((uint)(v + 64) < 128)
             {
-                prefix = 14;
-                suffix = code - 14;
-                suffixSize = 4;
+                entry = Levels[state * 128 + v + 64];
             }
-            else if (prefix >= 15)
+            else
             {
-                prefix = 15;
-                suffix = code - (15 << suffixLength);
-                // The profiles do not allow level_prefix 16 and up.
-                if (suffix >> 11 != 0) return false;
-                if (suffixLength == 0) suffix -= 15;
-                suffixSize = 12;
+                entry = CodeLevel(v, state);
+                if (entry == 0) return false;
             }
-            bits.Put(prefix + 1 + suffixSize, 1u << suffixSize | (uint)suffix);
-            if (suffixLength == 0) suffixLength = 1;
-            if (magnitude > 3 << (suffixLength - 1) && suffixLength < 6) suffixLength++;
+            bits.Put((int)(entry >> 16) & 31, entry & 0xffff);
+            state = (int)(entry >> 24);
         }
 
         if (total <= last)

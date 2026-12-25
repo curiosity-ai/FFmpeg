@@ -1,5 +1,6 @@
 // Port of openh264 codec/encoder/core/src/deblocking.cpp (BSD-2-Clause; Copyright (c) 2013, Cisco Systems). See licences/openh264.txt.
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.H264;
 
 namespace FFmpeg.Codec.OpenH264;
@@ -43,6 +44,22 @@ internal static class LoopFilter
         ReadOnlySpan<Mv> mvs = mb.Mvs;
         // Skipped macroblocks have one vector and no coefficients.
         bool inside = mb.Type != MbType.Skip;
+        Vector128<uint> columns = default, rows = default;
+        bool single = mb.Type == MbType.Inter16x16;
+        if (single)
+        {
+            // One vector: only the coefficients matter for the edges inside.
+            if ((mb.Cbp & 15) == 0)
+            {
+                inside = false;
+            }
+            else
+            {
+                var coded = Vector128.GreaterThan(Vector128.Create(counts[..16]), Vector128<sbyte>.Zero).AsByte() & Vector128.Create((byte)2);
+                columns = Vector128.Shuffle(coded | (coded.AsUInt32() << 8).AsByte(), Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15)).AsUInt32();
+                rows = coded.AsUInt32() | Vector128.Shuffle(coded.AsUInt32(), Vector128.Create(0u, 0, 1, 2));
+            }
+        }
         if (left != null)
         {
             uint bs = left.IsIntra ? 0x04040404 : Strengths(counts, mvs, 0, left.Counts, left.Mvs, 3, 4);
@@ -50,7 +67,7 @@ internal static class LoopFilter
         }
         for (int i = 1; inside && i < 4; i++)
         {
-            uint bs = Strengths(counts, mvs, i, counts, mvs, i - 1, 4);
+            uint bs = single ? columns.GetElement(i) : Strengths(counts, mvs, i, counts, mvs, i - 1, 4);
             if (bs != 0) Edge(picture, false, y + i * 4, uv + i * 2, bs, mb.LumaQp, mb.ChromaQp, i == 2);
         }
         if (top != null)
@@ -60,7 +77,7 @@ internal static class LoopFilter
         }
         for (int i = 1; inside && i < 4; i++)
         {
-            uint bs = Strengths(counts, mvs, i * 4, counts, mvs, i * 4 - 4, 1);
+            uint bs = single ? rows.GetElement(i) : Strengths(counts, mvs, i * 4, counts, mvs, i * 4 - 4, 1);
             if (bs != 0) Edge(picture, true, y + i * 4 * stride, uv + i * 2 * strideUv, bs, mb.LumaQp, mb.ChromaQp, i == 2);
         }
     }
