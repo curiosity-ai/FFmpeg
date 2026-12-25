@@ -66,6 +66,7 @@ namespace FFmpeg.Codec.LibVpx
 
             long bitrate = reader.Long("b", 0, 0), maxRate = reader.Long("maxrate", 0, 0, int.MaxValue), minRate = reader.Long("minrate", 0, int.MinValue, int.MaxValue);
             int bufferSize = reader.Int("bufsize", 0), occupancy = reader.Int("rc_init_occupancy", 0);
+            if (occupancy == 0) occupancy = (int)(bufferSize * 3L / 4); // encode_preinit
             if (bitrate == 0 && (maxRate != 0 || bufferSize != 0 || occupancy != 0)) throw FFmpegException.InvalidArgument("Rate control parameters set without a bitrate");
             int crf = reader.Int("crf", -1, -1, 63), lossless = _vp9 ? reader.Int("lossless", -1, -1, 1) : -1;
             int gop = reader.Int("g", -1), keyMin = reader.Int("keyint_min", -1), qmin = reader.Int("qmin", -1, -1, 69), qmax = reader.Int("qmax", -1, -1, 1024);

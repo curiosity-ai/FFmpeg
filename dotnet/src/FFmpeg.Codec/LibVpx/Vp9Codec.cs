@@ -89,6 +89,7 @@ internal sealed class Vp9Codec : VpxCodec
             if (c.Statistics is not { } s) return "rc_twopass_stats_in.buf not set.";
             if (s.Length % Vp9FirstPassStats.Size != 0) return "rc_twopass_stats_in.sz indicates truncated packet.";
             int packets = s.Length / Vp9FirstPassStats.Size;
+            if (packets == 0) return "rc_twopass_stats_in.buf not set.";
             if (packets < 2) return "rc_twopass_stats_in requires at least two packets.";
             if ((int)(Vp9FirstPassStats.Read(s.AsSpan((packets - 1) * Vp9FirstPassStats.Size)).Count + 0.5) != packets - 1) return "rc_twopass_stats_in missing EOS stats packet";
         }
