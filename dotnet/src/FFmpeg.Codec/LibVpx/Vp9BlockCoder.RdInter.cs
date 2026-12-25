@@ -883,7 +883,7 @@ internal sealed partial class Vp9BlockCoder
             Array.Clear(SumYEobs);
             if (!compound && refFrame != IntraFrame && Sf.PruneSingleModeByMvDiff) singleModeRate[refFrame * 4 + mode - NearestMv] = int.MaxValue;
             if (rect && ((ctx.SkipRefFrameMask & 1 << refFrame) != 0 || (second > 0 && (ctx.SkipRefFrameMask & 1 << second) != 0))) continue;
-            if (m == skipStart && bestIndex >= 0 && _bestMode.RefFrame[0] > IntraFrame) refSkip0 |= 0b1110 & ~(1 << _bestMode.RefFrame[0]);
+            if (m == skipStart && bestIndex >= 0 && _bestMode.RefFrame[0] > IntraFrame) refSkip0 |= 0b1111 & ~(1 << _bestMode.RefFrame[0]);
             if ((refSkip0 & 1 << refFrame) != 0 && (refSkip1 & 1 << Math.Max(0, second)) != 0) continue;
             if ((modeSkip[refFrame] & 1 << mode) != 0) continue;
             if (bestSkippable && Sf.ScheduleModeSearch) threshold[index] <<= 1;
@@ -962,6 +962,7 @@ internal sealed partial class Vp9BlockCoder
                 foreach (ref long v in filterRd) v = Math.Min(v, rd);
             }
             bool early = false;
+            if (VTrace.On) VTrace.W($"md {miRow},{miCol} bs{bsize} m{Mi.Mode} r{refFrame},{second} mv{Mi.Mv[0].Row},{Mi.Mv[0].Col} {Mi.Mv[1].Row},{Mi.Mv[1].Col} f{Mi.InterpFilter} tx{Mi.TxSize} rate{c.Rate2} dist{c.Dist} rd{rd} best{bestRd} skip{(Skip ? 1 : 0)} ds{(c.DisableSkip ? 1 : 0)} y{c.RateY}"); // VTRACE
             if ((rd < bestRd || Skip) && !excluded)
             {
                 bestIndex = index;
@@ -1124,7 +1125,7 @@ internal sealed partial class Vp9BlockCoder
             Array.Clear(SumYEobs);
             if (index == 3 && Sf.ModeSkipStart < RdOptions.MaxModes && _bestMode.RefFrame[0] > IntraFrame)
             {
-                refSkip0 |= 0b1110 & ~(1 << _bestMode.RefFrame[0]);
+                refSkip0 |= 0b1111 & ~(1 << _bestMode.RefFrame[0]);
                 if (_bestMode.RefFrame[0] != AltrefFrame) refSkip1 |= SecondRefMask;
             }
             if ((refSkip0 & 1 << refFrame) != 0 && (refSkip1 & 1 << Math.Max(0, second)) != 0) continue;
@@ -1232,6 +1233,7 @@ internal sealed partial class Vp9BlockCoder
                 foreach (ref long v in predRd) v = Math.Min(v, rd);
                 foreach (ref long v in filterRd) v = Math.Min(v, rd);
             }
+            if (VTrace.On) VTrace.W($"m4 {miRow},{miCol} bs{bsize} m{Mi.Mode} r{refFrame},{second} mv{Mi.Mv[0].Row},{Mi.Mv[0].Col} {Mi.Mv[1].Row},{Mi.Mv[1].Col} f{Mi.InterpFilter} tx{Mi.TxSize} rate{c.Rate2} dist{c.Dist} rd{rd} best{bestRd} skip{(Skip ? 1 : 0)} ds{(c.DisableSkip ? 1 : 0)} y{c.RateY}"); // VTRACE
             if ((rd < bestRd || Skip) && !excluded)
             {
                 bestIndex = index;
