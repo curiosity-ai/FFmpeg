@@ -23,6 +23,9 @@ internal sealed class MbCache
     /// <summary>Predictors of the coded partitions.</summary>
     public readonly Mv[] Mvps = new Mv[16];
 
+    /// <summary>The source without gaps between the rows: luma, luma as two columns 8 wide, Cb and Cr at 64.</summary>
+    public readonly byte[] SourceY = new byte[256], SourceColumns = new byte[256], SourceUv = new byte[128];
+
     /// <summary>Two luma predictions of 256 bytes that change places while modes are compared.</summary>
     public readonly byte[] PredY0 = new byte[256], PredY1 = new byte[256];
     public byte[] PredY;
@@ -30,7 +33,6 @@ internal sealed class MbCache
     public readonly byte[] PredUv0 = new byte[128], PredUv1 = new byte[128];
     /// <summary>The skip candidate: Y, Cb at 256, Cr at 320.</summary>
     public readonly byte[] Skip = new byte[384];
-    public readonly byte[] Pred4 = new byte[16];
     /// <summary>Residual and dequantised coefficients: 16 luma, 4 Cb, 4 Cr blocks in coding order, each in raster order.</summary>
     public readonly short[] Coefs = new short[384];
     /// <summary>Quantised levels in zigzag order, same block order.</summary>

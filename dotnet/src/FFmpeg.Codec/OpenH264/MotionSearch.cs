@@ -19,7 +19,7 @@ internal sealed class Partition(int x, int y, int width, int height)
 }
 
 /// <summary>Motion search in full pixels, then refinement to quarter pixels.</summary>
-internal sealed class MotionSearch
+internal sealed class MotionSearch(MbCache cache)
 {
     private const int Iterations = 16;
 
@@ -28,30 +28,28 @@ internal sealed class MotionSearch
     private const int BlockSize = Stride * 20;
 
     // Set per picture.
-    private byte[] _source = [], _ref = [];
-    private int _sourceStride, _refStride;
+    private byte[] _ref = [];
+    private int _refStride;
 
-    // Set per macroblock: offsets of its first pixel, weight of a bit, allowed full pixel vectors.
-    private int _sourceAt, _refAt;
+    // Set per macroblock: offset of its first pixel, weight of a bit, allowed full pixel vectors.
+    private int _refAt;
     private int _lambda;
     private int _minX, _minY, _maxX, _maxY;
 
     /// <summary>Vectors to try, in quarter pixels.</summary>
     public readonly Mv[] Candidates = new Mv[5];
 
-    private readonly byte[] _half = new byte[4 * BlockSize + Stride];
+    private readonly byte[] _half = new byte[2 * BlockSize + Stride];
+    private readonly short[] _sums = new short[17 * 32];
 
-    public void StartPicture(Picture source, Picture reference)
+    public void StartPicture(Picture reference)
     {
-        _source = source.Data;
-        _sourceStride = source.Stride;
         _ref = reference.Data;
         _refStride = reference.Stride;
     }
 
-    public void StartMb(Mb mb, int sourceAt, int refAt, int mbWidth, int mbHeight, int range)
+    public void StartMb(Mb mb, int refAt, int mbWidth, int mbHeight, int range)
     {
-        _sourceAt = sourceAt;
         _refAt = refAt;
         _minX = Math.Max(-(mb.X + 1) * 16 + 3, -range);
         _minY = Math.Max(-(mb.Y + 1) * 16 + 3, -range);
@@ -67,26 +65,36 @@ internal sealed class MotionSearch
     private int BitCost(int dx, int dy) =>
         _lambda * (2 * (64 - BitOperations.LeadingZeroCount((uint)Math.Abs(dx)) - BitOperations.LeadingZeroCount((uint)Math.Abs(dy))) + 2);
 
+    /// <summary>The source of a partition without gaps between the rows.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private ReadOnlySpan<byte> Source(Partition p) => p.Width == 16
+        ? cache.SourceY.AsSpan(p.Y * 16, p.Height * 16)
+        : cache.SourceColumns.AsSpan(p.X * 16 + p.Y * 8, p.Height * 8);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Sad(ReadOnlySpan<byte> source, byte[] reference, int at, int stride, int width) =>
+        width == 16 ? Pixels.Sad16(source, reference, at, stride) : Pixels.Sad8(source, reference, at, stride);
+
     private static int Clip(int v, int min, int max) => v < min ? min : v > max ? max : v;
 
     /// <summary>Full pixel search. The cost becomes the SAD plus the bits of the vector.</summary>
     /// <param name="enough">A start with a lower cost than this is taken as it is.</param>
     public void Search(Partition p, int candidates, int enough)
     {
-        byte[] source = _source, reference = _ref;
-        int stride = _refStride, sourceStride = _sourceStride;
-        int s = _sourceAt + p.Y * sourceStride + p.X;
+        var source = Source(p);
+        byte[] reference = _ref;
+        int stride = _refStride, width = p.Width;
         int r = _refAt + p.Y * stride + p.X;
         int px = p.Predictor.X, py = p.Predictor.Y;
 
         int x = Clip((2 + px) >> 2, _minX, _maxX), y = Clip((2 + py) >> 2, _minY, _maxY);
-        int best = Pixels.Sad(source, s, sourceStride, reference, r + y * stride + x, stride, p.Width, p.Height) + BitCost(4 * x - px, 4 * y - py);
+        int best = Sad(source, reference, r + y * stride + x, stride, width) + BitCost(4 * x - px, 4 * y - py);
         for (int i = 0; i < candidates; i++)
         {
             var c = Candidates[i];
             int cx = Clip((2 + c.X) >> 2, _minX, _maxX), cy = Clip((2 + c.Y) >> 2, _minY, _maxY);
             if (cx == x && cy == y) continue;
-            int cost = Pixels.Sad(source, s, sourceStride, reference, r + cy * stride + cx, stride, p.Width, p.Height) + BitCost(4 * cx - px, 4 * cy - py);
+            int cost = Sad(source, reference, r + cy * stride + cx, stride, width) + BitCost(4 * cx - px, 4 * cy - py);
             if (cost >= best) continue;
             best = cost;
             x = cx;
@@ -99,7 +107,8 @@ internal sealed class MotionSearch
             for (int i = 0; i < Iterations; i++)
             {
                 if (x < _minX || x >= _maxX || y < _minY || y >= _maxY) break;
-                var sad = Pixels.SadAround(source, s, sourceStride, reference, r + y * stride + x, stride, p.Width, p.Height);
+                int at = r + y * stride + x;
+                var sad = width == 16 ? Pixels.SadAround16(source, reference, at, stride) : Pixels.SadAround8(source, reference, at, stride);
                 int dx = 4 * x - px, dy = 4 * y - py;
                 int up = sad.GetElement(0) + BitCost(dx, dy - 4), down = sad.GetElement(1) + BitCost(dx, dy + 4);
                 int left = sad.GetElement(2) + BitCost(dx - 4, dy), right = sad.GetElement(3) + BitCost(dx + 4, dy);
@@ -138,29 +147,28 @@ internal sealed class MotionSearch
     /// <summary>Refines the vector to half, then quarter pixels by SATD and writes the prediction to <paramref name="pred"/>, 16 bytes a row.</summary>
     public void Refine(Partition p, byte[] pred)
     {
-        byte[] source = _source, reference = _ref, half = _half;
-        int stride = _refStride, sourceStride = _sourceStride;
+        var source = Source(p);
+        byte[] reference = _ref, half = _half;
+        int stride = _refStride;
         int w = p.Width, h = p.Height;
-        int s = _sourceAt + p.Y * sourceStride + p.X;
         int r = _refAt + (p.Y + (p.Mv.Y >> 2)) * stride + p.X + (p.Mv.X >> 2);
         int dx = p.Mv.X - p.Predictor.X, dy = p.Mv.Y - p.Predictor.Y;
         const int vertical = 0, horizontal = BlockSize;
-        int spare = 2 * BlockSize, bestQuarter = 3 * BlockSize;
 
-        int best = Pixels.Satd(source, s, sourceStride, reference, r, stride, w, h) + BitCost(dx, dy);
+        int best = Pixels.Satd(source, reference, r, stride, w) + BitCost(dx, dy);
         int halfX = 0, halfY = 0;
         // Where the best block so far is: in the reference, or at an offset of the buffer.
         int bestAt = -1;
 
         Pixels.HalfVertical(half, vertical, Stride, reference, r - stride, stride, h + 1);
-        int cost = Pixels.Satd(source, s, sourceStride, half, vertical, Stride, w, h) + BitCost(dx, dy - 2);
+        int cost = Pixels.Satd(source, half, vertical, Stride, w) + BitCost(dx, dy - 2);
         if (cost < best)
         {
             best = cost;
             halfY = -2;
             bestAt = vertical;
         }
-        cost = Pixels.Satd(source, s, sourceStride, half, vertical + Stride, Stride, w, h) + BitCost(dx, dy + 2);
+        cost = Pixels.Satd(source, half, vertical + Stride, Stride, w) + BitCost(dx, dy + 2);
         if (cost < best)
         {
             best = cost;
@@ -168,7 +176,7 @@ internal sealed class MotionSearch
             bestAt = vertical + Stride;
         }
         Pixels.HalfHorizontal(half, horizontal, Stride, reference, r - 1, stride, w, h);
-        cost = Pixels.Satd(source, s, sourceStride, half, horizontal, Stride, w, h) + BitCost(dx - 2, dy);
+        cost = Pixels.Satd(source, half, horizontal, Stride, w) + BitCost(dx - 2, dy);
         if (cost < best)
         {
             best = cost;
@@ -176,7 +184,7 @@ internal sealed class MotionSearch
             halfY = 0;
             bestAt = horizontal;
         }
-        cost = Pixels.Satd(source, s, sourceStride, half, horizontal + 1, Stride, w, h) + BitCost(dx + 2, dy);
+        cost = Pixels.Satd(source, half, horizontal + 1, Stride, w) + BitCost(dx + 2, dy);
         if (cost < best)
         {
             best = cost;
@@ -204,7 +212,7 @@ internal sealed class MotionSearch
         {
             // The centre positions replace the half positions that lost.
             int centre = halfX != 0 ? vertical : horizontal;
-            Pixels.HalfCentre(half, centre, Stride, reference, r - 1 - stride, stride, w, h + 1);
+            Pixels.HalfCentre(half, centre, Stride, reference, r - 1 - stride, stride, w, h + 1, _sums);
             up = down = left = right = bestAt;
             if (halfX != 0)
             {
@@ -231,44 +239,42 @@ internal sealed class MotionSearch
         }
 
         int stepX = 0, stepY = 0;
-        Pixels.Average(half, spare, Stride, half, up, Stride, upFrom, upAt, upStride, h);
-        cost = Pixels.Satd(source, s, sourceStride, half, spare, Stride, w, h) + BitCost(dx, dy - 1);
+        cost = Pixels.Satd(source, half, up, Stride, upFrom, upAt, upStride, w) + BitCost(dx, dy - 1);
         if (cost < best)
         {
             best = cost;
+            stepX = 0;
             stepY = -1;
-            (spare, bestQuarter) = (bestQuarter, spare);
         }
-        Pixels.Average(half, spare, Stride, half, down, Stride, downFrom, downAt, upStride, h);
-        cost = Pixels.Satd(source, s, sourceStride, half, spare, Stride, w, h) + BitCost(dx, dy + 1);
+        cost = Pixels.Satd(source, half, down, Stride, downFrom, downAt, upStride, w) + BitCost(dx, dy + 1);
         if (cost < best)
         {
             best = cost;
+            stepX = 0;
             stepY = 1;
-            (spare, bestQuarter) = (bestQuarter, spare);
         }
-        Pixels.Average(half, spare, Stride, half, left, Stride, leftFrom, leftAt, leftStride, h);
-        cost = Pixels.Satd(source, s, sourceStride, half, spare, Stride, w, h) + BitCost(dx - 1, dy);
+        cost = Pixels.Satd(source, half, left, Stride, leftFrom, leftAt, leftStride, w) + BitCost(dx - 1, dy);
         if (cost < best)
         {
             best = cost;
             stepX = -1;
             stepY = 0;
-            (spare, bestQuarter) = (bestQuarter, spare);
         }
-        Pixels.Average(half, spare, Stride, half, right, Stride, rightFrom, rightAt, leftStride, h);
-        cost = Pixels.Satd(source, s, sourceStride, half, spare, Stride, w, h) + BitCost(dx + 1, dy);
+        cost = Pixels.Satd(source, half, right, Stride, rightFrom, rightAt, leftStride, w) + BitCost(dx + 1, dy);
         if (cost < best)
         {
+            best = cost;
             stepX = 1;
             stepY = 0;
-            (spare, bestQuarter) = (bestQuarter, spare);
         }
 
         p.Mv = new Mv(p.Mv.X + halfX + stepX, p.Mv.Y + halfY + stepY);
-        if ((stepX | stepY) != 0) bestAt = bestQuarter;
         int to = p.Y * 16 + p.X;
-        if (bestAt < 0) Pixels.Copy(pred, to, 16, reference, r, stride, w, h);
+        if (stepY < 0) Pixels.Average(pred, to, half, up, Stride, upFrom, upAt, upStride, w, h);
+        else if (stepY > 0) Pixels.Average(pred, to, half, down, Stride, downFrom, downAt, upStride, w, h);
+        else if (stepX < 0) Pixels.Average(pred, to, half, left, Stride, leftFrom, leftAt, leftStride, w, h);
+        else if (stepX > 0) Pixels.Average(pred, to, half, right, Stride, rightFrom, rightAt, leftStride, w, h);
+        else if (bestAt < 0) Pixels.Copy(pred, to, 16, reference, r, stride, w, h);
         else Pixels.Copy(pred, to, 16, half, bestAt, Stride, w, h);
     }
 }

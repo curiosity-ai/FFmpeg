@@ -22,6 +22,9 @@ internal static class Coefs
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int Count(Vector256<short> c) => 16 - BitOperations.PopCount(Vector256.Equals(c, Vector256<short>.Zero).ExtractMostSignificantBits());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int Count(ReadOnlySpan<short> c) => BitOperations.PopCount(NonZero(c));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -40,14 +43,38 @@ internal static class Coefs
         return Vector256.Narrow(low >> 16, high >> 16).AsInt16();
     }
 
-    /// <summary>((offset + |c|) * factor) >> 16 with the sign of c. Returns the largest magnitude of the block.</summary>
+    /// <summary>Quantises an intra block.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<short> QuantiseIntra(Vector256<short> block, int qp)
+    {
+        var c = block;
+        Quantise(ref c, Row(Tables.QuantFf, qp + 6), Row(Tables.QuantMf, qp));
+        return c;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<short> Dequantise(Vector256<short> block, int qp)
+    {
+        var v = Vector128.Create(Tables.DequantCoeff.Slice(qp * 8, 8)).AsInt16();
+        return block * Vector256.Create(v, v);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Quantise(Span<short> block, Vector256<short> offset, Vector256<short> factor)
     {
         var c = Vector256.Create((ReadOnlySpan<short>)block);
+        var level = Quantise(ref c, offset, factor);
+        c.CopyTo(block);
+        return level;
+    }
+
+    /// <summary>((offset + |c|) * factor) >> 16 with the sign of c. Returns the magnitudes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Quantise(ref Vector256<short> c, Vector256<short> offset, Vector256<short> factor)
+    {
         var sign = c >> 15;
         var level = MultiplyHigh((((c ^ sign) - sign) + offset).AsUInt16(), factor.AsUInt16());
-        ((level ^ sign) - sign).CopyTo(block);
+        c = (level ^ sign) - sign;
         return level;
     }
 
@@ -92,27 +119,16 @@ internal static class Coefs
 
     /// <summary>Raster to zigzag order.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void Scan(Span<short> levels, ReadOnlySpan<short> block)
-    {
-        var c = Vector256.Create(block);
-        var low = c.GetLower();
-        var high = c.GetUpper();
-        var first = Vector128.Shuffle(low, Vector128.Create(0, 1, 4, 0, 5, 2, 3, 6)).WithElement(3, high.GetElement(0));
-        var second = Vector128.Shuffle(high, Vector128.Create(1, 4, 5, 2, 0, 3, 6, 7)).WithElement(4, low.GetElement(7));
-        Vector256.Create(first, second).CopyTo(levels);
-    }
+    public static void Scan(Span<short> levels, ReadOnlySpan<short> block) => Scan(Vector256.Create(block)).CopyTo(levels);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<short> Scan(Vector256<short> block) =>
+        Vector256.Shuffle(block, Vector256.Create((short)0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15));
 
     /// <summary>Raster to zigzag order without the DC coefficient: 15 levels and a zero.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static void ScanAc(Span<short> levels, ReadOnlySpan<short> block)
-    {
-        var c = Vector256.Create(block);
-        var low = c.GetLower();
-        var high = c.GetUpper();
-        var first = Vector128.Shuffle(low, Vector128.Create(1, 4, 0, 5, 2, 3, 6, 0)).WithElement(2, high.GetElement(0)).WithElement(7, high.GetElement(1));
-        var second = Vector128.Shuffle(high, Vector128.Create(4, 5, 2, 0, 3, 6, 7, -1)).WithElement(3, low.GetElement(7));
-        Vector256.Create(first, second).CopyTo(levels);
-    }
+    public static void ScanAc(Span<short> levels, ReadOnlySpan<short> block) =>
+        Vector256.Shuffle(Vector256.Create(block).WithElement(0, (short)0), Vector256.Create((short)1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15, 0)).CopyTo(levels);
 
     /// <summary>How expensive a block with levels of +-1 only is: isolated coefficients count more. Zigzag order.</summary>
     public static int SingleCost(ReadOnlySpan<short> levels)
@@ -317,12 +333,14 @@ internal static class Dct
     }
 
     /// <summary>Transforms the difference of two 8x8 blocks into four blocks of 16 coefficients.</summary>
-    public static void Forward8x8(Span<short> coefs, byte[] source, int so, int sourceStride, byte[] pred, int po, int predStride)
+    public static void Forward8x8(Span<short> coefs, ReadOnlySpan<byte> source, ReadOnlySpan<byte> pred)
     {
-        var r0 = Rows(source, so, sourceStride) - Rows(pred, po, predStride);
-        var r1 = Rows(source, so + sourceStride, sourceStride) - Rows(pred, po + predStride, predStride);
-        var r2 = Rows(source, so + 2 * sourceStride, sourceStride) - Rows(pred, po + 2 * predStride, predStride);
-        var r3 = Rows(source, so + 3 * sourceStride, sourceStride) - Rows(pred, po + 3 * predStride, predStride);
+        Pixels.Rows(source, out var r0, out var r1, out var r2, out var r3);
+        Pixels.Rows(pred, out var p0, out var p1, out var p2, out var p3);
+        r0 -= p0;
+        r1 -= p1;
+        r2 -= p2;
+        r3 -= p3;
         ForwardStep(ref r0, ref r1, ref r2, ref r3);
         Transpose(ref r0, ref r1, ref r2, ref r3);
         ForwardStep(ref r0, ref r1, ref r2, ref r3);
@@ -347,12 +365,43 @@ internal static class Dct
     private static Vector256<short> ZipHigh(Vector256<long> a, Vector256<long> b) => Avx2.IsSupported ? Avx2.UnpackHigh(a, b).AsInt16()
         : Vector256.Create(a.GetElement(1), b.GetElement(1), a.GetElement(3), b.GetElement(3)).AsInt16();
 
-    public static void Forward16x16(Span<short> coefs, byte[] source, int so, int sourceStride, byte[] pred)
+    /// <summary>The same for a whole macroblock.</summary>
+    public static void Forward16x16(Span<short> coefs, ReadOnlySpan<byte> source, ReadOnlySpan<byte> pred)
     {
-        Forward8x8(coefs, source, so, sourceStride, pred, 0, 16);
-        Forward8x8(coefs[64..], source, so + 8, sourceStride, pred, 8, 16);
-        Forward8x8(coefs[128..], source, so + 8 * sourceStride, sourceStride, pred, 128, 16);
-        Forward8x8(coefs[192..], source, so + 8 * sourceStride + 8, sourceStride, pred, 136, 16);
+        // Half of the macroblock at a time: four blocks side by side, 0 1 4 5 in the 64 bit parts.
+        for (int half = 0; half < 2; half++, source = source[64..], pred = pred[64..])
+        {
+            Four(coefs.Slice(half * 128, 128), source, pred);
+            source = source[64..];
+            pred = pred[64..];
+            Four(coefs.Slice(half * 128 + 32, 96), source, pred);
+        }
+
+        static void Four(Span<short> coefs, ReadOnlySpan<byte> source, ReadOnlySpan<byte> pred)
+        {
+            source = source[..64];
+            pred = pred[..64];
+            var r0 = Row(source[..16]) - Row(pred[..16]);
+            var r1 = Row(source.Slice(16, 16)) - Row(pred.Slice(16, 16));
+            var r2 = Row(source.Slice(32, 16)) - Row(pred.Slice(32, 16));
+            var r3 = Row(source.Slice(48, 16)) - Row(pred.Slice(48, 16));
+            ForwardStep(ref r0, ref r1, ref r2, ref r3);
+            Transpose(ref r0, ref r1, ref r2, ref r3);
+            ForwardStep(ref r0, ref r1, ref r2, ref r3);
+            Transpose(ref r0, ref r1, ref r2, ref r3);
+            coefs = coefs[..96];
+            var a = ZipLow(r0.AsInt64(), r1.AsInt64());
+            var b = ZipLow(r2.AsInt64(), r3.AsInt64());
+            Vector256.Create(a.GetLower(), b.GetLower()).CopyTo(coefs);
+            Vector256.Create(a.GetUpper(), b.GetUpper()).CopyTo(coefs[64..]);
+            a = ZipHigh(r0.AsInt64(), r1.AsInt64());
+            b = ZipHigh(r2.AsInt64(), r3.AsInt64());
+            Vector256.Create(a.GetLower(), b.GetLower()).CopyTo(coefs[16..]);
+            Vector256.Create(a.GetUpper(), b.GetUpper()).CopyTo(coefs[80..]);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Row(ReadOnlySpan<byte> s) => Pixels.Widen(Vector128.Create(s));
     }
 
     /// <summary>Adds the inverse transform of four blocks to an 8x8 prediction.</summary>
@@ -416,59 +465,65 @@ internal static class Dct
         Inverse8x8(dst, o + 8 * stride + 8, stride, pred, 136, 16, coefs[192..]);
     }
 
-    /// <summary>Four rows of four pixels in one vector.</summary>
+    /// <summary>One 4x4 block, source and prediction in raster order.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> Load4x4(byte[] a, int o, int stride)
+    public static Vector256<short> Forward4x4(Vector128<byte> source, Vector128<byte> pred)
     {
-        var s = new ReadOnlySpan<byte>(a, o, 3 * stride + 4);
-        var v = Vector128.Create(BinaryPrimitives.ReadUInt32LittleEndian(s), BinaryPrimitives.ReadUInt32LittleEndian(s[stride..]),
-            BinaryPrimitives.ReadUInt32LittleEndian(s[(2 * stride)..]), BinaryPrimitives.ReadUInt32LittleEndian(s[(3 * stride)..])).AsByte();
-        return Avx2.IsSupported ? Avx2.ConvertToVector256Int16(v) : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).AsInt16();
-    }
+        var d = Transpose4x4(Pixels.Widen(source) - Pixels.Widen(pred));
+        return Pass(Transpose4x4(Pass(d)));
 
-    /// <summary>One 4x4 block; the prediction has a stride of 4.</summary>
-    public static void Forward4x4(Span<short> coefs, byte[] source, int so, int sourceStride, byte[] pred)
-    {
-        var d = Load4x4(source, so, sourceStride) - Load4x4(pred, 0, 4);
-        Span<short> c = coefs[..16];
-        d.CopyTo(c);
-        for (int i = 0; i < 16; i += 4) Forward(c, i, 1);
-        for (int i = 0; i < 4; i++) Forward(c, i, 4);
-
-        static void Forward(Span<short> c, int o, int step)
+        // One dimension: 0 1 2 3 are rows of four.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Pass(Vector256<short> v)
         {
-            int s0 = c[o] + c[o + 3 * step], s3 = c[o] - c[o + 3 * step];
-            int s1 = c[o + step] + c[o + 2 * step], s2 = c[o + step] - c[o + 2 * step];
-            c[o] = (short)(s0 + s1);
-            c[o + 2 * step] = (short)(s0 - s1);
-            c[o + step] = (short)(2 * s3 + s2);
-            c[o + 3 * step] = (short)(s3 - 2 * s2);
+            // [r3 r2] beside [r0 r1]: sums [s0 s1], differences [s3 s2].
+            var low = v.GetLower();
+            var high = Vector128.Shuffle(v.GetUpper().AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+            var sum = low + high;
+            var difference = low - high;
+            var swappedSum = Vector128.Shuffle(sum.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+            var swappedDifference = Vector128.Shuffle(difference.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+            // Row 0: s0 + s1, row 1: 2 s3 + s2, row 2: s0 - s1, row 3: s3 - 2 s2.
+            var row0 = sum + swappedSum;
+            var row2 = sum - swappedSum;
+            var row1 = difference + difference + swappedDifference;
+            var row3 = difference - swappedDifference - swappedDifference;
+            return Vector256.Create(Vector128.Create(row0.GetLower(), row1.GetLower()), Vector128.Create(row2.GetLower(), row3.GetLower()));
         }
     }
 
-    public static void Inverse4x4(byte[] dst, int o, int stride, byte[] pred, ReadOnlySpan<short> coefs)
-    {
-        Span<short> c = stackalloc short[16];
-        coefs[..16].CopyTo(c);
-        for (int i = 0; i < 16; i += 4) Inverse(c, i, 1);
-        for (int i = 0; i < 4; i++) Inverse(c, i, 4);
-        var v = ((Vector256.Create((ReadOnlySpan<short>)c) + Vector256.Create((short)32)) >> 6) + Load4x4(pred, 0, 4);
-        var p = Dsp.Simd.PackUs(v).AsUInt32();
-        var d = new Span<byte>(dst, o, 3 * stride + 4);
-        BinaryPrimitives.WriteUInt32LittleEndian(d, p.GetElement(0));
-        BinaryPrimitives.WriteUInt32LittleEndian(d[stride..], p.GetElement(1));
-        BinaryPrimitives.WriteUInt32LittleEndian(d[(2 * stride)..], p.GetElement(2));
-        BinaryPrimitives.WriteUInt32LittleEndian(d[(3 * stride)..], p.GetElement(3));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Transpose4x4(Vector256<short> v) =>
+        Vector256.Shuffle(v, Vector256.Create((short)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15));
 
-        static void Inverse(Span<short> c, int o, int step)
+    public static void Inverse4x4(byte[] dst, int o, int stride, Vector128<byte> pred, Vector256<short> coefs)
+    {
+        var c = Pass(Transpose4x4(Pass(Transpose4x4(coefs))));
+        var v = ((c + Vector256.Create((short)32)) >> 6) + Pixels.Widen(pred);
+        Store4x4(dst, o, stride, Dsp.Simd.PackUs(v));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Pass(Vector256<short> v)
         {
-            int s0 = c[o] + c[o + 2 * step], s1 = c[o] - c[o + 2 * step];
-            int s2 = (c[o + step] >> 1) - c[o + 3 * step], s3 = c[o + step] + (c[o + 3 * step] >> 1);
-            c[o] = (short)(s0 + s3);
-            c[o + step] = (short)(s1 + s2);
-            c[o + 2 * step] = (short)(s1 - s2);
-            c[o + 3 * step] = (short)(s0 - s3);
+            Vector128<short> r0 = v.GetLower(), r2 = v.GetUpper();
+            var r1 = Vector128.Shuffle(r0.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+            var r3 = Vector128.Shuffle(r2.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
+            var s0 = r0 + r2;
+            var s1 = r0 - r2;
+            var s2 = (r1 >> 1) - r3;
+            var s3 = r1 + (r3 >> 1);
+            return Vector256.Create(Vector128.Create((s0 + s3).GetLower(), (s1 + s2).GetLower()), Vector128.Create((s1 - s2).GetLower(), (s0 - s3).GetLower()));
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Store4x4(byte[] dst, int o, int stride, Vector128<byte> block)
+    {
+        var p = block.AsUInt32();
+        BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(dst, o, 4), p.GetElement(0));
+        BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(dst, o + stride, 4), p.GetElement(1));
+        BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(dst, o + 2 * stride, 4), p.GetElement(2));
+        BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(dst, o + 3 * stride, 4), p.GetElement(3));
     }
 
     /// <summary>A macroblock with DC coefficients only; <paramref name="dc"/> is in raster order.</summary>

@@ -1,5 +1,7 @@
 // Port of openh264 codec/encoder/core/src/{svc_base_layer_md,svc_mode_decision,svc_encode_mb,md}.cpp
 // (BSD-2-Clause; Copyright (c) 2013, Cisco Systems). See licences/openh264.txt.
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.H264;
 
@@ -13,7 +15,7 @@ internal sealed partial class MbEncoder
     private readonly int _mbWidth, _mbHeight, _range;
     private readonly MbCache _cache;
     private readonly Mb[] _mbs;
-    private readonly MotionSearch _search = new();
+    private readonly MotionSearch _search;
 
     private readonly Partition _p16x16 = new(0, 0, 16, 16);
     private readonly Partition[] _p16x8 = [new(0, 0, 16, 8), new(0, 8, 16, 8)];
@@ -37,6 +39,7 @@ internal sealed partial class MbEncoder
         _mbHeight = settings.MbHeight;
         _range = settings.MvRange;
         _cache = cache;
+        _search = new(cache);
         _mbs = mbs;
         _source = _rec = _ref = _refSource = any;
         _analysis = analysis;
@@ -49,7 +52,7 @@ internal sealed partial class MbEncoder
         _rec = rec;
         _ref = reference;
         _refSource = refSource;
-        _search.StartPicture(source, reference);
+        _search.StartPicture(reference);
     }
 
     /// <summary>Loads the neighbours. The QP of the macroblock is set already.</summary>
@@ -60,6 +63,7 @@ internal sealed partial class MbEncoder
         _recY = (mb.X + mb.Y * _rec.Stride) << 4;
         _recUv = (mb.X + mb.Y * _rec.StrideUv) << 3;
         mb.Cbp = 0;
+        LoadSource();
         Prediction.LoadIntra(_cache, mb, _mbs, _mbWidth);
         _cache.PredY = _cache.PredY0;
         if (intraSlice) return;
@@ -68,7 +72,27 @@ internal sealed partial class MbEncoder
         _cache.Collocated = false;
         mb.Mv16x16 = default;
         _rec.Mvs[mb.Index] = default;
-        _search.StartMb(mb, _source.Y + _sourceY, _ref.Y + _recY, _mbWidth, _mbHeight, _range);
+        _search.StartMb(mb, _ref.Y + _recY, _mbWidth, _mbHeight, _range);
+    }
+
+    private void LoadSource()
+    {
+        byte[] source = _source.Data;
+        Span<byte> luma = _cache.SourceY.AsSpan(0, 256), columns = _cache.SourceColumns.AsSpan(0, 256), chroma = _cache.SourceUv.AsSpan(0, 128);
+        int o = _source.Y + _sourceY, stride = _source.Stride;
+        for (int y = 0; y < 128; y += 8, o += stride)
+        {
+            var row = Simd.Load16(source, o);
+            row.CopyTo(luma.Slice(y * 2, 16));
+            row.GetLower().CopyTo(columns.Slice(y, 8));
+            row.GetUpper().CopyTo(columns.Slice(y + 128, 8));
+        }
+        int cb = _source.U + _sourceUv, cr = _source.V + _sourceUv;
+        for (int y = 0; y < 64; y += 8, cb += _source.StrideUv, cr += _source.StrideUv)
+        {
+            Simd.Load8(source, cb).GetLower().CopyTo(chroma.Slice(y, 8));
+            Simd.Load8(source, cr).GetLower().CopyTo(chroma.Slice(y + 64, 8));
+        }
     }
 
     public void EncodeIntra(Mb mb)
@@ -105,28 +129,45 @@ internal sealed partial class MbEncoder
     private int SourceVariance()
     {
         int sum = 0, squares = 0;
-        for (int y = 0; y < 16; y += 4)
+        ReadOnlySpan<byte> source = _cache.SourceY;
+        for (; source.Length >= 64; source = source[64..])
         {
-            for (int x = 0; x < 16; x += 4)
+            Vector128<int> average;
+            if (Avx2.IsSupported)
             {
-                var block = Pixels.Block4(_source.Data, _source.Y + _sourceY + y * _source.Stride + x, _source.Stride);
-                int average = Pixels.Sum(Pixels.Psad(block, default)) >> 4;
-                sum += average;
-                squares += average * average;
+                var ones = Vector256<byte>.One;
+                var pairs = Avx2.MultiplyAddAdjacent(Vector256.Create(source[..32]), ones.AsSByte())
+                    + Avx2.MultiplyAddAdjacent(Vector256.Create(source.Slice(32, 32)), ones.AsSByte());
+                var sums = Avx2.MultiplyAddAdjacent(pairs, Vector256<short>.One);
+                average = (sums.GetLower() + sums.GetUpper()) >> 4;
             }
+            else
+            {
+                average = Vector128.Create(Block(source, 0), Block(source, 4), Block(source, 8), Block(source, 12)) >> 4;
+            }
+            sum += Vector128.Sum(average);
+            squares += Vector128.Sum(average * average);
         }
         return squares - ((sum * sum) >> 4);
+
+        static int Block(ReadOnlySpan<byte> s, int o)
+        {
+            int sum = 0;
+            for (int i = o; i < 64; i += 16) sum += s[i] + s[i + 1] + s[i + 2] + s[i + 3];
+            return sum;
+        }
     }
 
     private int ChooseIntra16x16()
     {
-        byte[] source = _source.Data, rec = _rec.Data;
-        int s = _source.Y + _sourceY, sStride = _source.Stride, o = _rec.Y + _recY, stride = _rec.Stride;
+        byte[] rec = _rec.Data;
+        ReadOnlySpan<byte> source = _cache.SourceY;
+        int o = _rec.Y + _recY, stride = _rec.Stride;
         int available = _cache.NeighbourIntra & 7;
         int mode, cost;
         if ((available & 3) == 3)
         {
-            var (v, h, dc) = IntraPrediction.Compare16(source, s, sStride, rec, o, stride);
+            var (v, h, dc) = IntraPrediction.Compare16(source, rec, o, stride);
             mode = Intra.V16;
             cost = v + _lambda;
             if (h + 3 * _lambda < cost)
@@ -142,7 +183,7 @@ internal sealed partial class MbEncoder
             if (available == 7)
             {
                 IntraPrediction.Luma16(_cache.PredY1, Intra.Plane16, rec, o, stride);
-                int plane = Pixels.Sad16(source, s, sStride, _cache.PredY1, 0, 16, 16) + 5 * _lambda;
+                int plane = Pixels.Sad(source, _cache.PredY1) + 5 * _lambda;
                 if (plane < cost)
                 {
                     _cache.LumaMode = Intra.Plane16;
@@ -164,11 +205,11 @@ internal sealed partial class MbEncoder
             mode = dcMode;
             byte[] best = _cache.PredY0, spare = _cache.PredY1;
             IntraPrediction.Luma16(best, dcMode, rec, o, stride);
-            cost = Pixels.Sad16(source, s, sStride, best, 0, 16, 16) + 3 * _lambda;
+            cost = Pixels.Sad(source, best) + 3 * _lambda;
             if (other >= 0)
             {
                 IntraPrediction.Luma16(spare, other, rec, o, stride);
-                int c = Pixels.Sad16(source, s, sStride, spare, 0, 16, 16) + (other == Intra.V16 ? 1 : 3) * _lambda;
+                int c = Pixels.Sad(source, spare) + (other == Intra.V16 ? 1 : 3) * _lambda;
                 if (c < cost)
                 {
                     cost = c;
@@ -188,7 +229,7 @@ internal sealed partial class MbEncoder
         Span<short> dc = stackalloc short[16];
         var coefs = _cache.Coefs.AsSpan(0, 256);
         var levels = _cache.Levels.AsSpan(0, 256);
-        Dct.Forward16x16(coefs, _source.Data, _source.Y + _sourceY, _source.Stride, _cache.PredY);
+        Dct.Forward16x16(coefs, _cache.SourceY, _cache.PredY);
         Coefs.HadamardDc(dc, coefs);
         Coefs.QuantiseDc(dc, qp, qp + 6);
         Coefs.Scan(_cache.LumaDc, dc);
@@ -234,13 +275,13 @@ internal sealed partial class MbEncoder
             7 => [Intra.VC, Intra.HC, Intra.DcC, Intra.PlaneC],
             _ => [Intra.Dc128C],
         };
-        int cb = _source.U + _sourceUv, cr = _source.V + _sourceUv, stride = _source.StrideUv;
+        ReadOnlySpan<byte> source = _cache.SourceUv;
         byte[] best = _cache.PredUv0, spare = _cache.PredUv1;
         int bestCost = int.MaxValue, bestMode = modes[0];
         foreach (int mode in modes)
         {
             IntraPrediction.Chroma(spare, mode, _rec.Data, _rec.U + _recUv, _rec.V + _recUv, _rec.StrideUv);
-            int cost = Pixels.Sad8(_source.Data, cb, stride, spare, 0, 8, 8) + Pixels.Sad8(_source.Data, cr, stride, spare, 64, 8, 8);
+            int cost = Pixels.Sad(source, spare);
             cost += _lambda * (mode switch { Intra.HC or Intra.VC => 3, Intra.PlaneC => 5, _ => 1 });
             if (cost >= bestCost) continue;
             bestCost = cost;
@@ -251,9 +292,9 @@ internal sealed partial class MbEncoder
 
         for (int plane = 0; plane < 2; plane++)
         {
-            int s = plane == 0 ? cb : cr, o = (plane == 0 ? _rec.U : _rec.V) + _recUv;
+            int o = (plane == 0 ? _rec.U : _rec.V) + _recUv;
             var coefs = _cache.Coefs.AsSpan(256 + plane * 64, 64);
-            Dct.Forward8x8(coefs, _source.Data, s, stride, best, plane * 64, 8);
+            Dct.Forward8x8(coefs, source.Slice(plane * 64, 64), best.AsSpan(plane * 64, 64));
             QuantiseChroma(mb, plane, true);
             Dct.Inverse8x8(_rec.Data, o, _rec.StrideUv, best, plane * 64, 8, coefs);
         }

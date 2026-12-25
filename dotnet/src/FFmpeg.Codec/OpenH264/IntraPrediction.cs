@@ -42,6 +42,7 @@ internal readonly struct Edge4
     }
 
     /// <summary>The 4x4 prediction in raster order.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector128<byte> Predict(int mode)
     {
         const byte n = 255;
@@ -129,16 +130,19 @@ internal static class IntraPrediction
     }
 
     /// <summary>SADs of the vertical, horizontal and DC predictions without making them.</summary>
-    public static (int V, int H, int Dc) Compare16(byte[] source, int so, int sStride, byte[] b, int o, int stride)
+    public static (int V, int H, int Dc) Compare16(ReadOnlySpan<byte> source, byte[] b, int o, int stride)
     {
         var top = Simd.Load16(b, o - stride);
-        var dc = Vector128.Create((byte)((SumTop(b, o, stride, 16) + SumLeft(b, o, stride, 16) + 16) >> 5));
-        Vector128<long> v = default, h = default, d = default;
-        for (int y = 0; y < 16; y++, so += sStride, o += stride)
+        int sum = Pixels.Sum(Pixels.Psad(top, default)) + SumLeft(b, o, stride, 16);
+        var dc = Vector256.Create((byte)((sum + 16) >> 5));
+        var tops = Vector256.Create(top, top);
+        Vector256<long> v = default, h = default, d = default;
+        o--;
+        for (; source.Length >= 32; source = source[32..], o += 2 * stride)
         {
-            var s = Simd.Load16(source, so);
-            v += Pixels.Psad(s, top);
-            h += Pixels.Psad(s, Vector128.Create(b[o - 1]));
+            var s = Vector256.Create(source[..32]);
+            v += Pixels.Psad(s, tops);
+            h += Pixels.Psad(s, Vector256.Create(Vector128.Create(b[o]), Vector128.Create(b[o + stride])));
             d += Pixels.Psad(s, dc);
         }
         return (Pixels.Sum(v), Pixels.Sum(h), Pixels.Sum(d));

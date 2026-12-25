@@ -1,6 +1,5 @@
 // Port of openh264 codec/encoder/core/src/svc_base_layer_md.cpp (BSD-2-Clause; Copyright (c) 2013, Cisco Systems).
 // See licences/openh264.txt.
-using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
@@ -58,10 +57,11 @@ internal sealed partial class MbEncoder
     /// </summary>
     private int Encode4x4(Mb mb)
     {
-        byte[] source = _source.Data, rec = _rec.Data, pred = _cache.Pred4;
-        int stride = _rec.Stride, sourceStride = _source.Stride;
+        byte[] source = _cache.SourceY, rec = _rec.Data;
+        int stride = _rec.Stride;
         var modes = _cache.Modes.AsSpan(0, 48);
         Span<sbyte> counts = mb.Counts;
+        var levels = _cache.Levels.AsSpan(0, 256);
         var neighbours = BlockNeighbours.Slice(_cache.NeighbourIntra * 16, 16);
         int qp = mb.LumaQp;
         int total = 0;
@@ -70,10 +70,10 @@ internal sealed partial class MbEncoder
         {
             int at = Tables.Cache48[i], scan = Tables.Scan4[i];
             int x = (scan & 3) * 4, y = scan & 12;
-            int s = _source.Y + _sourceY + y * sourceStride + x, o = _rec.Y + _recY + y * stride + x;
+            int o = _rec.Y + _recY + y * stride + x;
             int leftMode = modes[at - 1], topMode = modes[at - 8];
             choice.Expected = leftMode == -1 || topMode == -1 ? Intra.Dc : Math.Min(leftMode, topMode);
-            choice.Source = Pixels.Block4(source, s, sourceStride);
+            choice.Source = Pixels.Block4(source, y * 16 + x, 16);
             choice.Cost = int.MaxValue;
             ChooseMode(ref choice, new Edge4(rec, o, stride), neighbours[i]);
 
@@ -83,23 +83,18 @@ internal sealed partial class MbEncoder
             _cache.ModeRemaining[i] = (byte)(choice.Mode < choice.Expected ? choice.Mode : choice.Mode - 1);
             modes[at] = (sbyte)choice.Mode;
 
-            choice.Best.CopyTo(pred);
-            var coefs = _cache.Coefs.AsSpan(0, 16);
-            var levels = _cache.Levels.AsSpan(i * 16, 16);
-            Dct.Forward4x4(coefs, source, s, sourceStride, pred);
-            Coefs.Quantise(coefs, 1, qp, qp + 6);
-            Coefs.Scan(levels, coefs);
-            int count = Coefs.Count(levels);
+            var coefs = Coefs.QuantiseIntra(Dct.Forward4x4(choice.Source, choice.Best), qp);
+            int count = Coefs.Count(coefs);
+            Coefs.Scan(coefs).CopyTo(levels.Slice(i * 16, 16));
             counts[scan] = (sbyte)count;
             if (count > 0)
             {
                 mb.Cbp |= 1 << (i >> 2);
-                Coefs.Dequantise(coefs, 1, qp);
-                Dct.Inverse4x4(rec, o, stride, pred, coefs);
+                Dct.Inverse4x4(rec, o, stride, choice.Best, Coefs.Dequantise(coefs, qp));
             }
             else
             {
-                for (int row = 0; row < 4; row++) BinaryPrimitives.WriteUInt32LittleEndian(rec.AsSpan(o + row * stride, 4), choice.Best.AsUInt32().GetElement(row));
+                Dct.Store4x4(rec, o, stride, choice.Best);
             }
         }
         modes.Slice(33, 4).CopyTo(mb.Modes);
@@ -113,7 +108,7 @@ internal sealed partial class MbEncoder
     /// Tries the modes the neighbours allow. With all of them there the direction of the better one of the
     /// horizontal and vertical modes decides which diagonal ones are tried.
     /// </summary>
-    private static void ChooseMode(ref Choice c, Edge4 edge, int neighbours)
+    private static void ChooseMode(ref Choice c, in Edge4 edge, int neighbours)
     {
         switch (neighbours)
         {

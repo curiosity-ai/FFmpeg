@@ -118,8 +118,8 @@ internal sealed partial class MbEncoder
         if (refQp - mb.LumaQp > 3 && refQp > 26) return false;
 
         const int tooLarge = 640, invisible = 128;
-        int cb = Pixels.Sad8(_source.Data, _source.U + _sourceUv, _source.StrideUv, _ref.Data, _ref.U + _recUv, _ref.StrideUv, 8);
-        int cr = Pixels.Sad8(_source.Data, _source.V + _sourceUv, _source.StrideUv, _ref.Data, _ref.V + _recUv, _ref.StrideUv, 8);
+        int cb = Pixels.Sad8(_cache.SourceUv.AsSpan(0, 64), _ref.Data, _ref.U + _recUv, _ref.StrideUv);
+        int cr = Pixels.Sad8(_cache.SourceUv.AsSpan(64, 64), _ref.Data, _ref.V + _recUv, _ref.StrideUv);
         int sad = cb + cr;
         _expectedSkipSad = Prediction.SkipSad(_cache);
         if (_expectedSkipSad > invisible && sad >= _expectedSkipSad) return false;
@@ -136,7 +136,7 @@ internal sealed partial class MbEncoder
         _rec.Mvs[mb.Index] = default;
         _cache.Collocated = true;
         _cost = 0;
-        mb.Sad = Pixels.Sad16(_source.Data, _source.Y + _sourceY, _source.Stride, _ref.Data, refY, _ref.Stride, 16);
+        mb.Sad = Pixels.Sad16(_cache.SourceY, _ref.Data, refY, _ref.Stride);
         ((Span<Mv>)mb.Mvs).Clear();
         if (skip)
         {
@@ -204,19 +204,17 @@ internal sealed partial class MbEncoder
         if (x < -29 || x > _mbWidth * 16 + 12 || y < -29 || y > _mbHeight * 16 + 12) return false;
 
         var skip = _cache.Skip;
-        byte[] source = _source.Data;
-        int sourceY = _source.Y + _sourceY, sourceU = _source.U + _sourceUv, sourceV = _source.V + _sourceUv;
         H264Qpel.Luma<Px8, H264Qpel.Put>(skip, 0, 16, _ref.Data, _ref.Y + _recY + fullY * _ref.Stride + fullX, _ref.Stride, 16, 16, mv.X & 3, mv.Y & 3);
         PredictChroma(skip, 256, 0, 0, 8, 8, mv);
-        int luma = Pixels.Sad16(source, sourceY, _source.Stride, skip, 0, 16, 16);
-        int sad = luma + Pixels.Sad8(source, sourceU, _source.StrideUv, skip, 256, 8, 8) + Pixels.Sad8(source, sourceV, _source.StrideUv, skip, 320, 8, 8);
+        int luma = Pixels.Sad(_cache.SourceY, skip.AsSpan(0, 256));
+        int sad = luma + Pixels.Sad(_cache.SourceUv, skip.AsSpan(256, 128));
         bool accept = sad == 0 || sad < _expectedSkipSad || (!_ref.IsIntra && _cache.RefMbType == MbType.Skip && sad < _ref.SkipSad[mb.Index]);
         if (!accept)
         {
-            Dct.Forward16x16(_cache.Coefs, source, sourceY, _source.Stride, skip);
+            Dct.Forward16x16(_cache.Coefs, _cache.SourceY, skip);
             if (!IsLumaNothing(mb.LumaQp)) return false;
             int qp = Tables.ChromaQp[mb.LumaQp];
-            if (!IsChromaNothing(sourceU, 256, qp) || !IsChromaNothing(sourceV, 320, qp)) return false;
+            if (!IsChromaNothing(0, qp) || !IsChromaNothing(64, qp)) return false;
         }
         ((Span<Mv>)mb.Mvs).Fill(mv);
         mb.Sad = _cost = luma;
@@ -237,10 +235,10 @@ internal sealed partial class MbEncoder
         return true;
     }
 
-    private bool IsChromaNothing(int source, int pred, int qp)
+    private bool IsChromaNothing(int plane, int qp)
     {
         var coefs = _cache.Coefs.AsSpan(256, 64);
-        Dct.Forward8x8(coefs, _source.Data, source, _source.StrideUv, _cache.Skip, pred, 8);
+        Dct.Forward8x8(coefs, _cache.SourceUv.AsSpan(plane, 64), _cache.Skip.AsSpan(256 + plane, 64));
         return !Coefs.HasChromaDc(coefs, qp, qp) && AddCost(coefs, qp, true, 7, 0) >= 0;
     }
 
@@ -387,9 +385,7 @@ internal sealed partial class MbEncoder
                 _cache.Mvps[0] = _p16x16.Predictor;
                 PredictChroma(predUv, 0, 0, 0, 8, 8, mv);
                 mb.Sad = _cost = _p16x16.Cost;
-                _skipCost = Pixels.Sad16(_source.Data, _source.Y + _sourceY, _source.Stride, predY, 0, 16, 16)
-                    + Pixels.Sad8(_source.Data, _source.U + _sourceUv, _source.StrideUv, predUv, 0, 8, 8)
-                    + Pixels.Sad8(_source.Data, _source.V + _sourceUv, _source.StrideUv, predUv, 64, 8, 8);
+                _skipCost = Pixels.Sad(_cache.SourceY, predY) + Pixels.Sad(_cache.SourceUv, predUv);
                 return;
             case MbType.Inter16x8:
                 for (int i = 0; i < 2; i++)
@@ -450,7 +446,7 @@ internal sealed partial class MbEncoder
         int qp = mb.LumaQp;
         var coefs = _cache.Coefs.AsSpan(0, 256);
         var levels = _cache.Levels.AsSpan(0, 256);
-        Dct.Forward16x16(coefs, _source.Data, _source.Y + _sourceY, _source.Stride, _cache.PredY);
+        Dct.Forward16x16(coefs, _cache.SourceY, _cache.PredY);
         Span<int> cost = stackalloc int[4];
         int total = 0;
         for (int i = 0; i < 4; i++)
@@ -487,8 +483,8 @@ internal sealed partial class MbEncoder
         }
 
         var chroma = _cache.PredUv0;
-        Dct.Forward8x8(_cache.Coefs.AsSpan(256, 64), _source.Data, _source.U + _sourceUv, _source.StrideUv, chroma, 0, 8);
-        Dct.Forward8x8(_cache.Coefs.AsSpan(320, 64), _source.Data, _source.V + _sourceUv, _source.StrideUv, chroma, 64, 8);
+        Dct.Forward8x8(_cache.Coefs.AsSpan(256, 64), _cache.SourceUv.AsSpan(0, 64), chroma.AsSpan(0, 64));
+        Dct.Forward8x8(_cache.Coefs.AsSpan(320, 64), _cache.SourceUv.AsSpan(64, 64), chroma.AsSpan(64, 64));
         QuantiseChroma(mb, 0, false);
         QuantiseChroma(mb, 1, false);
         CopyToRec(_cache.PredY, 0, chroma, 0);
