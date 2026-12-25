@@ -65,7 +65,6 @@ internal sealed partial class MbEncoder
         mb.Cbp = 0;
         LoadSource();
         Prediction.LoadIntra(_cache, mb, _mbs, _mbWidth);
-        _cache.PredY = _cache.PredY0;
         if (intraSlice) return;
         Prediction.LoadInter(_cache, mb, _mbs, _mbWidth, _rec.SkipSad, _analysis.Background);
         _cache.RefMbType = _ref.MbTypes[mb.Index];
@@ -162,6 +161,7 @@ internal sealed partial class MbEncoder
         }
     }
 
+    /// <summary>Only remembers the mode: the prediction is made again when it is used.</summary>
     private int ChooseIntra16x16()
     {
         byte[] rec = _rec.Data;
@@ -186,17 +186,14 @@ internal sealed partial class MbEncoder
             }
             if (available == 7)
             {
-                IntraPrediction.Luma16(_cache.PredY1, Intra.Plane16, rec, o, stride);
-                int plane = Pixels.Sad(source, _cache.PredY1) + 5 * _lambda;
+                IntraPrediction.Luma16(_cache.PredY, Intra.Plane16, rec, o, stride);
+                int plane = Pixels.Sad(source, _cache.PredY) + 5 * _lambda;
                 if (plane < cost)
                 {
-                    _cache.LumaMode = Intra.Plane16;
-                    _cache.PredY = _cache.PredY1;
-                    return plane;
+                    cost = plane;
+                    mode = Intra.Plane16;
                 }
             }
-            IntraPrediction.Luma16(_cache.PredY0, mode, rec, o, stride);
-            _cache.PredY = _cache.PredY0;
         }
         else
         {
@@ -207,21 +204,18 @@ internal sealed partial class MbEncoder
                 _ => (Intra.Dc128_16, -1),
             };
             mode = dcMode;
-            byte[] best = _cache.PredY0, spare = _cache.PredY1;
-            IntraPrediction.Luma16(best, dcMode, rec, o, stride);
-            cost = Pixels.Sad(source, best) + 3 * _lambda;
+            IntraPrediction.Luma16(_cache.PredY, dcMode, rec, o, stride);
+            cost = Pixels.Sad(source, _cache.PredY) + 3 * _lambda;
             if (other >= 0)
             {
-                IntraPrediction.Luma16(spare, other, rec, o, stride);
-                int c = Pixels.Sad(source, spare) + (other == Intra.V16 ? 1 : 3) * _lambda;
+                IntraPrediction.Luma16(_cache.PredY, other, rec, o, stride);
+                int c = Pixels.Sad(source, _cache.PredY) + (other == Intra.V16 ? 1 : 3) * _lambda;
                 if (c < cost)
                 {
                     cost = c;
                     mode = other;
-                    best = spare;
                 }
             }
-            _cache.PredY = best;
         }
         _cache.LumaMode = mode;
         return cost;
@@ -233,6 +227,7 @@ internal sealed partial class MbEncoder
         Span<short> dc = stackalloc short[16];
         var coefs = _cache.Coefs.AsSpan(0, 256);
         var levels = _cache.Levels.AsSpan(0, 256);
+        IntraPrediction.Luma16(_cache.PredY, _cache.LumaMode, _rec.Data, _rec.Y + _recY, _rec.Stride);
         Dct.Forward16x16(coefs, _cache.SourceY, _cache.PredY);
         Coefs.HadamardDc(dc, coefs);
         Coefs.QuantiseDc(dc, qp, qp + 6);

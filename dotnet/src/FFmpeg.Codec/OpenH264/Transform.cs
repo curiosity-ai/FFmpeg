@@ -131,19 +131,14 @@ internal static class Coefs
         Vector256.Shuffle(Vector256.Create(block).WithElement(0, (short)0), Vector256.Create((short)1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15, 0)).CopyTo(levels);
 
     /// <summary>How expensive a block with levels of +-1 only is: isolated coefficients count more. Zigzag order.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int SingleCost(ReadOnlySpan<short> levels)
     {
-        ReadOnlySpan<byte> runCost = [3, 2, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        uint mask = NonZero(levels);
-        int cost = 0;
-        while (mask != 0)
-        {
-            int i = 31 - BitOperations.LeadingZeroCount(mask);
-            mask ^= 1u << i;
-            int next = 31 - BitOperations.LeadingZeroCount(mask);
-            cost += runCost[(i - next - 1) & 15];
-        }
-        return cost;
+        // The zeros below a coefficient cost 3, 2, 2, 1, 1, 1, 0...: one for each of the distances 1, 3 and 6 that reach the next
+        // coefficient. Below the first one there is a virtual one.
+        uint mask = NonZero(levels) << 1, below = mask << 1 | 2;
+        uint three = below | below << 1 | below << 2;
+        return BitOperations.PopCount(mask & below) + BitOperations.PopCount(mask & three) + BitOperations.PopCount(mask & (three | three << 3));
     }
 
     /// <summary>Hadamard transform of the DC coefficients of 16 blocks in coding order.</summary>

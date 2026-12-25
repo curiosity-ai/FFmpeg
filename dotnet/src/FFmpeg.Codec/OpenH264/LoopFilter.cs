@@ -39,70 +39,80 @@ internal static class LoopFilter
 
     private static void FilterInter(Picture picture, Mb mb, Mb? left, Mb? top, int y, int uv)
     {
-        int stride = picture.Stride, strideUv = picture.StrideUv;
-        ReadOnlySpan<sbyte> counts = mb.Counts;
-        ReadOnlySpan<Mv> mvs = mb.Mvs;
-        // Skipped macroblocks have one vector and no coefficients.
-        bool inside = mb.Type != MbType.Skip;
-        Vector128<uint> columns = default, rows = default;
-        bool single = mb.Type == MbType.Inter16x16;
-        if (single)
+        var (columns, rows) = Strengths(mb, left ?? mb, top ?? mb);
+        if (left == null) columns = columns.WithElement(0, 0u);
+        else if (left.IsIntra) columns = columns.WithElement(0, 0x04040404u);
+        if (top == null) rows = rows.WithElement(0, 0u);
+        else if (top.IsIntra) rows = rows.WithElement(0, 0x04040404u);
+
+        if (columns != Vector128<uint>.Zero)
         {
-            // One vector: only the coefficients matter for the edges inside.
-            if ((mb.Cbp & 15) == 0)
+            uint bs = columns.ToScalar();
+            if (bs != 0) Edge(picture, false, y, uv, bs, Average(mb.LumaQp, left!.LumaQp), Average(mb.ChromaQp, left.ChromaQp), true);
+            for (int i = 1; i < 4; i++)
             {
-                inside = false;
-            }
-            else
-            {
-                var coded = Vector128.GreaterThan(Vector128.Create(counts[..16]), Vector128<sbyte>.Zero).AsByte() & Vector128.Create((byte)2);
-                columns = Vector128.Shuffle(coded | (coded.AsUInt32() << 8).AsByte(), Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15)).AsUInt32();
-                rows = coded.AsUInt32() | Vector128.Shuffle(coded.AsUInt32(), Vector128.Create(0u, 0, 1, 2));
+                bs = columns.GetElement(i);
+                if (bs != 0) Edge(picture, false, y + i * 4, uv + i * 2, bs, mb.LumaQp, mb.ChromaQp, i == 2);
             }
         }
-        if (left != null)
+        if (rows != Vector128<uint>.Zero)
         {
-            uint bs = left.IsIntra ? 0x04040404 : Strengths(counts, mvs, 0, left.Counts, left.Mvs, 3, 4);
-            if (bs != 0) Edge(picture, false, y, uv, bs, Average(mb.LumaQp, left.LumaQp), Average(mb.ChromaQp, left.ChromaQp), true);
-        }
-        for (int i = 1; inside && i < 4; i++)
-        {
-            uint bs = single ? columns.GetElement(i) : Strengths(counts, mvs, i, counts, mvs, i - 1, 4);
-            if (bs != 0) Edge(picture, false, y + i * 4, uv + i * 2, bs, mb.LumaQp, mb.ChromaQp, i == 2);
-        }
-        if (top != null)
-        {
-            uint bs = top.IsIntra ? 0x04040404 : Strengths(counts, mvs, 0, top.Counts, top.Mvs, 12, 1);
-            if (bs != 0) Edge(picture, true, y, uv, bs, Average(mb.LumaQp, top.LumaQp), Average(mb.ChromaQp, top.ChromaQp), true);
-        }
-        for (int i = 1; inside && i < 4; i++)
-        {
-            uint bs = single ? rows.GetElement(i) : Strengths(counts, mvs, i * 4, counts, mvs, i * 4 - 4, 1);
-            if (bs != 0) Edge(picture, true, y + i * 4 * stride, uv + i * 2 * strideUv, bs, mb.LumaQp, mb.ChromaQp, i == 2);
+            uint bs = rows.ToScalar();
+            if (bs != 0) Edge(picture, true, y, uv, bs, Average(mb.LumaQp, top!.LumaQp), Average(mb.ChromaQp, top.ChromaQp), true);
+            for (int i = 1; i < 4; i++)
+            {
+                bs = rows.GetElement(i);
+                if (bs != 0) Edge(picture, true, y + i * 4 * picture.Stride, uv + i * 2 * picture.StrideUv, bs, mb.LumaQp, mb.ChromaQp, i == 2);
+            }
         }
     }
 
-    /// <summary>Strengths of the four parts of an edge as bytes: 2 with coefficients, 1 when the motion differs by a pixel or more.</summary>
-    private static uint Strengths(ReadOnlySpan<sbyte> counts, ReadOnlySpan<Mv> mvs, int at, ReadOnlySpan<sbyte> otherCounts, ReadOnlySpan<Mv> otherMvs, int other, int step)
+    /// <summary>
+    /// Strengths of all edges between inter blocks, those of an edge as the bytes of an element:
+    /// 2 with coefficients, 1 when the motion differs by a pixel or more.
+    /// </summary>
+    private static (Vector128<uint> Columns, Vector128<uint> Rows) Strengths(Mb mb, Mb left, Mb top)
     {
-        uint result = 0;
-        for (int i = 0; i < 4; i++, at += step, other += step)
-        {
-            uint bs = 0;
-            if ((counts[at] | otherCounts[other]) != 0)
-            {
-                bs = 2;
-            }
-            else if (mvs[at].Bits != otherMvs[other].Bits)
-            {
-                if (Differs(mvs[at].X, otherMvs[other].X) || Differs(mvs[at].Y, otherMvs[other].Y)) bs = 1;
-            }
-            result |= bs << (8 * i);
-        }
-        return result;
+        ReadOnlySpan<Mv> mvs = mb.Mvs, leftMvs = left.Mvs;
+        var above = Row(top.Mvs, 12);
+        var m0 = Row(mvs, 0);
+        var m1 = Row(mvs, 4);
+        var m2 = Row(mvs, 8);
+        var m3 = Row(mvs, 12);
+        var movedLeft = Bytes(Moved(m0, Before(m0, leftMvs[3])), Moved(m1, Before(m1, leftMvs[7])), Moved(m2, Before(m2, leftMvs[11])), Moved(m3, Before(m3, leftMvs[15])));
+        var movedTop = Bytes(Moved(m0, above), Moved(m1, m0), Moved(m2, m1), Moved(m3, m2));
+
+        var counts = Counts(mb).AsUInt32();
+        var beside = (counts << 8) | (Counts(left).AsUInt32() >>> 24);
+        var over = Vector128.Shuffle(counts, Vector128.Create(0u, 0, 1, 2)).WithElement(0, Counts(top).AsUInt32().GetElement(3));
+        var byColumns = Strength((counts | beside).AsByte(), movedLeft);
+        return (Vector128.Shuffle(byColumns, Vector128.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15)).AsUInt32(),
+            Strength((counts | over).AsByte(), movedTop).AsUInt32());
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static bool Differs(int a, int b) => (uint)(a - b + 3) > 6;
+        static Vector128<int> Row(ReadOnlySpan<Mv> v, int i) => Vector128.Create(v[i].Bits, v[i + 1].Bits, v[i + 2].Bits, v[i + 3].Bits);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<sbyte> Counts(Mb mb) => Vector128.Create(((ReadOnlySpan<sbyte>)mb.Counts)[..16]);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<int> Before(Vector128<int> row, Mv first) => Vector128.Shuffle(row, Vector128.Create(0, 0, 1, 2)).WithElement(0, first.Bits);
+
+        // Ones in the elements that differ too much.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<int> Moved(Vector128<int> a, Vector128<int> b)
+        {
+            var far = Vector128.GreaterThan(Vector128.Abs(a.AsInt16() - b.AsInt16()), Vector128.Create((short)3)).AsInt32();
+            return Vector128.Equals(far, Vector128<int>.Zero) + Vector128<int>.One;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> Bytes(Vector128<int> a, Vector128<int> b, Vector128<int> c, Vector128<int> d) =>
+            Dsp.Simd.PackUs(Vector128.Narrow(a, b), Vector128.Narrow(c, d));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> Strength(Vector128<byte> counts, Vector128<byte> moved) =>
+            Vector128.Max(Vector128.AndNot(Vector128.Create((byte)2), Vector128.Equals(counts, Vector128<byte>.Zero)), moved);
     }
 
     private static void Edge(Picture picture, bool horizontal, int y, int uv, uint bs, int lumaQp, int chromaQp, bool chroma)

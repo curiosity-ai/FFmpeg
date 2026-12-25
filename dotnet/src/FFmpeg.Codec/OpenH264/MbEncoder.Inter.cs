@@ -464,7 +464,7 @@ internal sealed partial class MbEncoder
                 }
                 Coefs.Scan(block, part.Slice(j * 16, 16));
                 if ((mask >> j & 16) != 0) c += 9;
-                else if (c < 6) c += Coefs.SingleCost(block);
+                else c += Coefs.SingleCost(block);
             }
             cost[i] = c;
             total += c;

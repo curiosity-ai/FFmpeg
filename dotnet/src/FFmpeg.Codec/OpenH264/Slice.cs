@@ -26,9 +26,7 @@ internal sealed class MbCache
     /// <summary>The source without gaps between the rows: luma, luma as two columns 8 wide, Cb and Cr at 64.</summary>
     public readonly byte[] SourceY = new byte[256], SourceColumns = new byte[256], SourceUv = new byte[128];
 
-    /// <summary>Two luma predictions of 256 bytes that change places while modes are compared.</summary>
-    public readonly byte[] PredY0 = new byte[256], PredY1 = new byte[256];
-    public byte[] PredY;
+    public readonly byte[] PredY = new byte[256];
     /// <summary>Cb, then Cr at 64. The second one is only used to compare intra modes.</summary>
     public readonly byte[] PredUv0 = new byte[128], PredUv1 = new byte[128];
     /// <summary>The skip candidate: Y, Cb at 256, Cr at 320.</summary>
@@ -47,11 +45,6 @@ internal sealed class MbCache
 
     public int RefMbType;
     public bool Collocated;
-
-    public MbCache()
-    {
-        PredY = PredY0;
-    }
 }
 
 /// <summary>One slice of the picture being coded.</summary>
