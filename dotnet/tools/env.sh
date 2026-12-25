@@ -3,7 +3,7 @@ _dn="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${FFREF_DIR:=$_dn/artifacts/reference}"
 : "${FFREF:=$FFREF_DIR/ffmpeg}"
 : "${FATE:=$_dn/artifacts/fate-suite}"
-FFNET_DLL="$_dn/src/FFmpeg.Tool/bin/Release/net11.0/ffmpeg-net.dll"
+: "${FFNET_DLL:=$_dn/src/FFmpeg.Tool/bin/Release/net11.0/ffmpeg-net.dll}"
 ffnet() { dotnet "$FFNET_DLL" "$@"; }
 export FFREF FFREF_DIR FATE
 # Printed with every benchmark: CPU metadata + synthetic SIMD/memory speed, compared with the stored baseline.
