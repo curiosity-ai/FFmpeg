@@ -245,7 +245,13 @@ internal sealed partial class H264Slice
         for (int i = 0; ; )
         {
             int at = scan[p], v = level[i & 15];
-            if (qmul is not null) v = (int)((uint)v * (uint)q[at] + 32) >> 6;
+            // an invalid total_zeros or run code leads to entries before the table, which can be outside of the block: an error in C, too
+            if (qmul is not null)
+            {
+                if ((uint)at >= (uint)q.Length) return false;
+                v = (int)((uint)v * (uint)q[at] + 32) >> 6;
+            }
+            if ((uint)at >= (uint)mb.Length) return false;
             mb[at] = hi ? v : (short)v;
             if (++i >= total) break;
             if (zerosLeft > 0)

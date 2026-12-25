@@ -81,6 +81,16 @@ internal static partial class H264Qpel
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Copy8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h) where S : struct, IStore
     {
+        if (!S.Avg && w == 8)
+        {
+            while (true)
+            {
+                BinaryPrimitives.WriteUInt64LittleEndian(d, BinaryPrimitives.ReadUInt64LittleEndian(s));
+                if (--h == 0) return;
+                s = s.Slice(ss);
+                d = d.Slice(ds);
+            }
+        }
         while (true)
         {
             Emit8<S>(d, w == 8 ? Read8(s) : Read4(s), w);

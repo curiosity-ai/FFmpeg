@@ -102,11 +102,34 @@ internal static class H264Weight
         return (v & Vector128.Create((ushort)255)).AsInt16() * ((weights << 8) >> 8) + (v >>> 8).AsInt16() * (weights >> 8);
     }
 
+    /// <summary>The height is even.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void BiWeight16(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, int shift, int wd, int ws, int offset)
     {
         Vector128<short> f = Vector128.Create((short)((wd & 255) | ws << 8)), off = Vector128.Create((short)offset);
         if (w == 16)
         {
+            // two rows at once, the height is even
+            if (Avx2.IsSupported)
+            {
+                Vector256<sbyte> f2 = Vector256.Create(f, f).AsSByte();
+                var off2 = Vector256.Create((short)offset);
+                var count = Vector128.CreateScalar((short)shift);
+                while (true)
+                {
+                    var next = d.Slice(ds);
+                    var a = Vector256.Create(Vector128.Create((ReadOnlySpan<byte>)d), Vector128.Create((ReadOnlySpan<byte>)next));
+                    var b = Vector256.Create(Vector128.Create(s), Vector128.Create(s.Slice(ss)));
+                    var lo = Avx2.ShiftRightArithmetic(Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), f2) + off2, count);
+                    var hi = Avx2.ShiftRightArithmetic(Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), f2) + off2, count);
+                    var r = Avx2.PackUnsignedSaturate(lo, hi);
+                    r.GetLower().CopyTo(d);
+                    r.GetUpper().CopyTo(next);
+                    if ((h -= 2) == 0) return;
+                    d = next.Slice(ds);
+                    s = s.Slice(2 * ss);
+                }
+            }
             while (true)
             {
                 Vector128<byte> a = Vector128.Create((ReadOnlySpan<byte>)d), b = Vector128.Create(s);
@@ -118,18 +141,36 @@ internal static class H264Weight
         }
         while (true)
         {
+            var next = d.Slice(ds);
             Vector128<byte> a, b;
-            if (w == 8) (a, b) = (Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(d)).AsByte(), Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte());
-            else (a, b) = (Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d)).AsByte(), Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(s)).AsByte());
-            var v = (Sum(Simd.ZipLow(a, b), f) + off) >> shift;
-            var r = Simd.PackUs(v, v);
-            if (w == 8) BinaryPrimitives.WriteUInt64LittleEndian(d, r.AsUInt64().ToScalar());
-            else BinaryPrimitives.WriteUInt32LittleEndian(d, r.AsUInt32().ToScalar());
-            if (--h == 0) return;
-            d = d.Slice(ds);
-            s = s.Slice(ss);
+            if (w == 8) (a, b) = (Rows8(d, next), Rows8(s, s.Slice(ss)));
+            else (a, b) = (Rows4(d, next), Rows4(s, s.Slice(ss)));
+            var r = Simd.PackUs((Sum(Simd.ZipLow(a, b), f) + off) >> shift, (Sum(Simd.ZipHigh(a, b), f) + off) >> shift).AsUInt64();
+            if (w == 8)
+            {
+                BinaryPrimitives.WriteUInt64LittleEndian(d, r.ToScalar());
+                BinaryPrimitives.WriteUInt64LittleEndian(next, r.GetElement(1));
+            }
+            else
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(d, (uint)r.ToScalar());
+                BinaryPrimitives.WriteUInt32LittleEndian(next, (uint)r.GetElement(1));
+            }
+            if ((h -= 2) == 0) return;
+            d = next.Slice(ds);
+            s = s.Slice(2 * ss);
         }
     }
+
+    /// <summary>Two rows of eight samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Rows8(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
+        Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(a), BinaryPrimitives.ReadUInt64LittleEndian(b)).AsByte();
+
+    /// <summary>Two rows of four samples, one in each half.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Rows4(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
+        Vector128.Create((ulong)BinaryPrimitives.ReadUInt32LittleEndian(a), BinaryPrimitives.ReadUInt32LittleEndian(b)).AsByte();
 
     private static void BiWeight8(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, int shift, int wd, int ws, int offset)
     {

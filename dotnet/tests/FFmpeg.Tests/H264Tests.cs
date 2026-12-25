@@ -43,6 +43,19 @@ public class H264Tests
         finally { File.Delete(tmp); }
     }
 
+    /// <summary>An invalid total_zeros code of a luma DC block, whose first scan position is outside of the block.
+    /// The rest of the field is concealed, and C's pictures differ from run to run (3 results in 23 runs), but it always returns all 300 frames.</summary>
+    [Fact]
+    public void DamagedLumaDc()
+    {
+        var d = File.ReadAllBytes(Fate("h264-conformance/FRext/HPCVFLNL_BRCM_A.264"));
+        d[61269] = 0x97;
+        string tmp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".264");
+        File.WriteAllBytes(tmp, d);
+        try { Assert.Equal(300, DecodeAll(tmp)); }
+        finally { File.Delete(tmp); }
+    }
+
     [Theory]
     [InlineData("data_partitioning.h264")]
     [InlineData("data_partitioning_ab.h264")]
@@ -110,15 +123,15 @@ public class H264Tests
         finally { File.Delete(tmp); }
     }
 
-    private static void DecodeAll(string path)
+    private static int DecodeAll(string path)
     {
+        int frames = 0;
         try
         {
             using var d = FormatRegistry.Open(path, "h264");
             using var dec = CodecRegistry.CreateDecoder(d.Streams[0].Par);
             using var p = new Packet();
             using var f = new Frame();
-            int frames = 0;
             while (d.ReadFrame(p))
             {
                 try { dec.Send(p); } catch (FFmpegException) { }
@@ -130,5 +143,6 @@ public class H264Tests
             Assert.InRange(frames, 0, 1000);
         }
         catch (FFmpegException) { }
+        return frames;
     }
 }
