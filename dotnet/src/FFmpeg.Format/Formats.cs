@@ -447,7 +447,7 @@ public static class FormatRegistry
         int bestScore = 0;
         foreach (var d in s_demuxers)
         {
-            int score = d.Probe?.Invoke(data) ?? 0;
+            int score = d.ProbeFile?.Invoke(data, "") ?? d.Probe?.Invoke(data) ?? 0;
             if (score > bestScore) (best, bestScore) = (d, score);
             else if (score == bestScore) best = null;
         }

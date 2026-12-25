@@ -35,6 +35,16 @@ public class WavTests
     [InlineData("wav/200828-005.wav"), InlineData("caf/caf-pcm16.caf"), InlineData("caf/ima4.caf"), InlineData("caf/aac.caf"), InlineData("caf/opus-large-priming.caf"), InlineData("caf/ilbc.caf")]
     public void FateSamples(string sample) => AssertSame(Fate(sample), "-c copy -f framecrc");
 
+    /// <summary>The probe function of this format also takes a file name, which the payload of a stream does not have.</summary>
+    [Fact]
+    public void FindsDraInPcm()
+    {
+        string raw = Media("payload.dra", $"-i {Fate("dra/shanghai-522-dra.ts")} -map 0:a -c copy -f data");
+        string wav = Media("payload_dra.wav", $"-f s16le -i {raw} -c copy");
+        Assert.Contains("codec_id 0: dra", Encoding.ASCII.GetString(Reference.FFmpeg("-i", wav, "-c", "copy", "-f", "framecrc", "-")));
+        AssertSame(wav, "-c copy -f framecrc");
+    }
+
     [Theory]
     [InlineData("wav", "pcm_s16le"), InlineData("w64", "pcm_s16le"), InlineData("aiff", "pcm_s16be"), InlineData("au", "pcm_s16be"), InlineData("caf", "pcm_s16be"), InlineData("caf", "alac")]
     public void Seek(string format, string codec)
