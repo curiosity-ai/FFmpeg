@@ -14,9 +14,6 @@ internal static partial class H264Pred
     public const int LeftDc = 9, TopDc = 10, Dc128 = 11;
     public const int Dc8 = 0, Hor8 = 1, Vert8 = 2, Plane8 = 3, LeftDc8 = 4, TopDc8 = 5, Dc1288 = 6, MadL0T = 7, Mad0LT = 8, MadL00 = 9, Mad0L0 = 10;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static int F3(int a, int b, int c) => (a + 2 * b + c + 2) >> 2;
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static int F2(int a, int b) => (a + b + 1) >> 1;
-
     /// <summary>pred4x4[mode]. <paramref name="tr"/> is the offset of the top right samples or -1 to replicate the last top sample.</summary>
     public static void Pred4x4<P>(byte[] b, int o, int stride, int mode, int tr) where P : struct, IPixel
     {
@@ -25,111 +22,140 @@ internal static partial class H264Pred
             Pred4x4Px8(b, o, stride, mode, tr);
             return;
         }
-        int s = P.Size, top = o - stride, o1 = o + stride, o2 = o1 + stride, o3 = o2 + stride;
-        if (mode == Vert)
-        {
-            var v = b.AsSpan(top, 4 * s);
-            v.CopyTo(b.AsSpan(o));
-            v.CopyTo(b.AsSpan(o1));
-            v.CopyTo(b.AsSpan(o2));
-            v.CopyTo(b.AsSpan(o3));
-            return;
-        }
-        int t0 = 0, t1 = 0, t2 = 0, t3 = 0, l0 = 0, l1 = 0, l2 = 0, l3 = 0;
-        if (((1 << mode) & (1 << Dc | 1 << DownLeft | 1 << DownRight | 1 << VertRight | 1 << HorDown | 1 << VertLeft | 1 << TopDc)) != 0)
-        {
-            t0 = P.Get(b, top);
-            t1 = P.Get(b, top + s);
-            t2 = P.Get(b, top + 2 * s);
-            t3 = P.Get(b, top + 3 * s);
-        }
-        if (((1 << mode) & (1 << DownLeft | 1 << VertLeft | 1 << TopDc | 1 << Dc128)) == 0)
-        {
-            l0 = P.Get(b, o - s);
-            l1 = P.Get(b, o1 - s);
-            l2 = P.Get(b, o2 - s);
-            l3 = P.Get(b, o3 - s);
-        }
+        Pred4x4Px16(b, o, stride, mode, tr, P.Depth);
+    }
+
+    /// <summary>The samples of <paramref name="a"/> from the second on, followed by the first of <paramref name="b"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<ushort> Next(Vector128<ushort> a, Vector128<ushort> b)
+    {
+        if (Ssse3.IsSupported) return Ssse3.AlignRight(b, a, 2);
+        ulong lo = a.AsUInt64().ToScalar(), hi = a.AsUInt64().GetElement(1);
+        return Vector128.Create(lo >> 16 | hi << 48, hi >> 16 | (ulong)b.ToScalar() << 48).AsUInt16();
+    }
+
+    /// <summary>The averages (a + b + 1) >> 1 of neighbouring samples, and (a + 2b + c + 2) >> 2 of three samples in a row; <paramref name="more"/> follows <paramref name="v"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Filter4x4(Vector128<ushort> v, Vector128<ushort> more, out Vector128<ulong> two, out Vector128<ulong> three)
+    {
+        var b = Next(v, more);
+        var c = Next(b, Vector128.ShiftRightLogical(more.AsUInt64(), 16).AsUInt16());
+        two = ((v + b + Vector128<ushort>.One) >>> 1).AsUInt64();
+        three = ((v + b + b + c + Vector128.Create((ushort)2)) >>> 2).AsUInt64();
+    }
+
+    /// <summary>Four rows of 16 bit samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Rows4x4(byte[] b, int o, int stride, ulong r0, ulong r1, ulong r2, ulong r3)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(o, 8), r0);
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(o + stride, 8), r1);
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(o + 2 * stride, 8), r2);
+        BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(o + 3 * stride, 8), r3);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Get16(byte[] b, int o) => BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(o, 2));
+
+    /// <summary>As <see cref="Filter4x4(Vector128{byte}, out Vector128{byte}, out Vector128{byte})"/>, from the bottom left over the top left (index 4) to the top right corner.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void FilterCorner4(byte[] b, int o, int stride, out Vector128<ulong> two, out Vector128<ulong> three)
+    {
+        ulong left = Get16(b, o + 3 * stride - 2) | Get16(b, o + 2 * stride - 2) << 16 | (ulong)(Get16(b, o + stride - 2) | Get16(b, o - 2) << 16) << 32;
+        var top = b.AsSpan(o - stride - 2, 10);
+        var v = Vector128.Create(left, BinaryPrimitives.ReadUInt64LittleEndian(top)).AsUInt16();
+        Filter4x4(v, Vector128.CreateScalar(BinaryPrimitives.ReadUInt16LittleEndian(top.Slice(8))), out two, out three);
+    }
+
+    /// <summary>The same for the top samples; the last one is repeated at the end.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void FilterTop8(byte[] b, int o, int stride, int tr, out Vector128<ulong> two, out Vector128<ulong> three)
+    {
+        ulong t = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(o - stride, 8));
+        ulong r = tr >= 0 ? BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(tr, 8)) : (t >> 48) * 0x0001000100010001;
+        Filter4x4(Vector128.Create(t, r).AsUInt16(), Vector128.Create((ushort)(r >> 48)), out two, out three);
+    }
+
+    /// <summary>Four samples from the one at <paramref name="i"/> (1 to 3) on.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong From(ulong lo, ulong hi, int i) => lo >> (16 * i) | hi << (64 - 16 * i);
+
+    private static void Pred4x4Px16(byte[] b, int o, int stride, int mode, int tr, int depth)
+    {
+        Vector128<ulong> two, three;
         switch (mode)
         {
+            case Vert:
+            {
+                ulong t = BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(o - stride, 8));
+                Rows4x4(b, o, stride, t, t, t, t);
+                return;
+            }
             case Hor:
-                P.Put4(b, o, l0, l0, l0, l0);
-                P.Put4(b, o1, l1, l1, l1, l1);
-                P.Put4(b, o2, l2, l2, l2, l2);
-                P.Put4(b, o3, l3, l3, l3, l3);
-                break;
-            case Dc: Fill4<P>(b, o, stride, (t0 + t1 + t2 + t3 + l0 + l1 + l2 + l3 + 4) >> 3); break;
-            case LeftDc: Fill4<P>(b, o, stride, (l0 + l1 + l2 + l3 + 2) >> 2); break;
-            case TopDc: Fill4<P>(b, o, stride, (t0 + t1 + t2 + t3 + 2) >> 2); break;
-            case Dc128: Fill4<P>(b, o, stride, 1 << (P.Depth - 1)); break;
+                Rows4x4(b, o, stride, Get16(b, o - 2) * 0x0001000100010001UL, Get16(b, o + stride - 2) * 0x0001000100010001UL,
+                    Get16(b, o + 2 * stride - 2) * 0x0001000100010001UL, Get16(b, o + 3 * stride - 2) * 0x0001000100010001UL);
+                return;
+            case DownLeft:
+            {
+                FilterTop8(b, o, stride, tr, out _, out three);
+                ulong lo = three.ToScalar(), hi = three.GetElement(1);
+                Rows4x4(b, o, stride, lo, From(lo, hi, 1), From(lo, hi, 2), From(lo, hi, 3));
+                return;
+            }
             case DownRight:
             {
-                int lt = P.Get(b, top - s);
-                int a = F3(l3, l2, l1), c = F3(l2, l1, l0), d = F3(l1, l0, lt), e = F3(l0, lt, t0), f = F3(lt, t0, t1), g = F3(t0, t1, t2), h = F3(t1, t2, t3);
-                P.Put4(b, o, e, f, g, h);
-                P.Put4(b, o1, d, e, f, g);
-                P.Put4(b, o2, c, d, e, f);
-                P.Put4(b, o3, a, c, d, e);
-                break;
+                FilterCorner4(b, o, stride, out _, out three);
+                ulong lo = three.ToScalar(), hi = three.GetElement(1);
+                Rows4x4(b, o, stride, From(lo, hi, 3), From(lo, hi, 2), From(lo, hi, 1), lo);
+                return;
             }
             case VertRight:
             {
-                int lt = P.Get(b, top - s);
-                int a = F2(lt, t0), c = F2(t0, t1), d = F2(t1, t2), e = F3(l0, lt, t0), f = F3(lt, t0, t1), g = F3(t0, t1, t2);
-                P.Put4(b, o, a, c, d, F2(t2, t3));
-                P.Put4(b, o1, e, f, g, F3(t1, t2, t3));
-                P.Put4(b, o2, F3(lt, l0, l1), a, c, d);
-                P.Put4(b, o3, F3(l0, l1, l2), e, f, g);
-                break;
+                FilterCorner4(b, o, stride, out two, out three);
+                ulong lo = three.ToScalar(), r0 = two.GetElement(1), r1 = From(lo, three.GetElement(1), 3);
+                Rows4x4(b, o, stride, r0, r1, r0 << 16 | (ushort)(lo >> 32), r1 << 16 | (ushort)(lo >> 16));
+                return;
             }
             case HorDown:
             {
-                int lt = P.Get(b, top - s);
-                int a = F2(lt, l0), c = F3(l0, lt, t0), d = F2(l0, l1), e = F3(lt, l0, l1), f = F2(l1, l2), g = F3(l0, l1, l2);
-                P.Put4(b, o, a, c, F3(lt, t0, t1), F3(t0, t1, t2));
-                P.Put4(b, o1, d, e, a, c);
-                P.Put4(b, o2, f, g, d, e);
-                P.Put4(b, o3, F2(l2, l3), F3(l1, l2, l3), f, g);
-                break;
+                FilterCorner4(b, o, stride, out two, out three);
+                var z = Simd.ZipLow(two.AsInt16(), three.AsInt16()).AsUInt64();
+                ulong lo = z.ToScalar(), hi = z.GetElement(1);
+                Rows4x4(b, o, stride, hi >> 32 | three.GetElement(1) << 32, hi, From(lo, hi, 2), lo);
+                return;
+            }
+            case VertLeft:
+            {
+                FilterTop8(b, o, stride, tr, out two, out three);
+                ulong y = two.ToScalar(), x = three.ToScalar();
+                Rows4x4(b, o, stride, y, x, From(y, two.GetElement(1), 1), From(x, three.GetElement(1), 1));
+                return;
             }
             case HorUp:
             {
-                int a = F2(l1, l2), c = F3(l1, l2, l3), d = F2(l2, l3), e = F3(l2, l3, l3);
-                P.Put4(b, o, F2(l0, l1), F3(l0, l1, l2), a, c);
-                P.Put4(b, o1, a, c, d, e);
-                P.Put4(b, o2, d, e, l3, l3);
-                P.Put4(b, o3, l3, l3, l3, l3);
-                break;
-            }
-            default:
-            {
-                int t4 = t3, t5 = t3, t6 = t3, t7 = t3;
-                if (tr >= 0)
-                {
-                    t4 = P.Get(b, tr);
-                    t5 = P.Get(b, tr + s);
-                    t6 = P.Get(b, tr + 2 * s);
-                    t7 = P.Get(b, tr + 3 * s);
-                }
-                if (mode == DownLeft)
-                {
-                    int a = F3(t1, t2, t3), c = F3(t2, t3, t4), d = F3(t3, t4, t5), e = F3(t4, t5, t6), f = F3(t5, t6, t7);
-                    P.Put4(b, o, F3(t0, t1, t2), a, c, d);
-                    P.Put4(b, o1, a, c, d, e);
-                    P.Put4(b, o2, c, d, e, f);
-                    P.Put4(b, o3, d, e, f, F3(t6, t7, t7));
-                }
-                else
-                {
-                    int a = F2(t1, t2), c = F2(t2, t3), d = F2(t3, t4), e = F3(t1, t2, t3), f = F3(t2, t3, t4), g = F3(t3, t4, t5);
-                    P.Put4(b, o, F2(t0, t1), a, c, d);
-                    P.Put4(b, o1, F3(t0, t1, t2), e, f, g);
-                    P.Put4(b, o2, a, c, d, F2(t4, t5));
-                    P.Put4(b, o3, e, f, g, F3(t4, t5, t6));
-                }
-                break;
+                ulong l3 = Get16(b, o + 3 * stride - 2), last = l3 * 0x0001000100010001;
+                ulong l = Get16(b, o - 2) | Get16(b, o + stride - 2) << 16 | (Get16(b, o + 2 * stride - 2) | l3 << 16) << 32;
+                Filter4x4(Vector128.Create(l, last).AsUInt16(), Vector128.Create((ushort)l3), out two, out three);
+                var z = Simd.ZipLow(two.AsInt16(), three.AsInt16()).AsUInt64();
+                ulong lo = z.ToScalar(), hi = z.GetElement(1);
+                Rows4x4(b, o, stride, lo, From(lo, hi, 2), hi, last);
+                return;
             }
         }
+        uint sum = 0;
+        int shift = 1;
+        if (mode is Dc or TopDc)
+        {
+            sum = Get16(b, o - stride) + Get16(b, o - stride + 2) + Get16(b, o - stride + 4) + Get16(b, o - stride + 6);
+            shift++;
+        }
+        if (mode is Dc or LeftDc)
+        {
+            sum += Get16(b, o - 2) + Get16(b, o + stride - 2) + Get16(b, o + 2 * stride - 2) + Get16(b, o + 3 * stride - 2);
+            shift++;
+        }
+        ulong dc = (mode == Dc128 ? 1UL << (depth - 1) : (sum + (1u << (shift - 1))) >> shift) * 0x0001000100010001;
+        Rows4x4(b, o, stride, dc, dc, dc, dc);
     }
 
     /// <summary>Moves all bytes down by one.</summary>
@@ -255,12 +281,6 @@ internal static partial class H264Pred
         }
         uint dc = (mode == Dc128 ? 128u : (uint)(sum + (1 << (shift - 1))) >> shift) * 0x01010101;
         Rows4x4(b, o, stride, dc, dc, dc, dc);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Fill4<P>(byte[] b, int o, int stride, int v) where P : struct, IPixel
-    {
-        for (int i = 0; i < 4; i++, o += stride) P.Put4(b, o, v, v, v, v);
     }
 
     /// <summary>Fills a block; <paramref name="w"/> is 4, 8 or 16.</summary>
