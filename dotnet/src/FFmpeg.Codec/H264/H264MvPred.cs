@@ -88,7 +88,11 @@ internal sealed partial class H264Slice
     {
         int bXy = 4 * MbX + 4 * MbY * _bStride;
         if (Mb.UsesList(mbType, 0)) WriteBackMotionList<C>(bXy, mbType, 0);
-        else _ref0.AsSpan(4 * MbXy, 4).Fill(ListNotUsed);
+        else
+        {
+            var r = _ref0.AsSpan(4 * MbXy, 4);
+            r[0] = r[1] = r[2] = r[3] = ListNotUsed;
+        }
         if (Mb.UsesList(mbType, 1)) WriteBackMotionList<C>(bXy, mbType, 1);
         if (C.Cabac && SliceTypeNos == TypeB && (mbType & Mb.T8x8) != 0)
         {
@@ -378,7 +382,7 @@ internal sealed partial class H264Slice
         if ((mbType & Mb.Intra4x4) == 0) return;
         sbyte[] c = _intraModeCache;
         if ((tt & Mb.Intra4x4) != 0) _intraModeTable.AsSpan(_mb2br[_topMbXy], 4).CopyTo(c.AsSpan(4));
-        else c.AsSpan(4, 4).Fill((sbyte)((tt & mask) == 0 ? -1 : 2));
+        else c[4] = c[5] = c[6] = c[7] = (sbyte)((tt & mask) == 0 ? -1 : 2);
         var lb = H264Tables.LeftBlockOptions.Slice(_leftBlock, 16);
         for (int i = 0; i < 2; i++)
         {
@@ -486,7 +490,7 @@ internal sealed partial class H264Slice
         else
         {
             mc.Slice(S0 - 8, 4).Clear();
-            rc.Slice(S0 - 8, 4).Fill(topType != 0 ? ListNotUsed : PartNotAvailable);
+            rc[S0 - 8] = rc[S0 - 7] = rc[S0 - 6] = rc[S0 - 5] = topType != 0 ? ListNotUsed : PartNotAvailable;
         }
 
         if ((mbType & (Mb.T16x8 | Mb.T8x8)) != 0)
@@ -585,17 +589,17 @@ internal sealed partial class H264Slice
 
         const byte Direct = Mb.Direct2 >> 1, Whole = Mb.T16x16 >> 1;
         Span<byte> c = _directCache;
-        c.Slice(S0, 4).Fill(Whole);
-        c.Slice(S0 + 8, 4).Fill(Whole);
-        c.Slice(S0 + 16, 4).Fill(Whole);
-        c.Slice(S0 + 24, 4).Fill(Whole);
-        if ((topType & Mb.Direct2) != 0) c.Slice(S0 - 8, 4).Fill(Direct);
+        Wr32(c, S0, Whole * 0x01010101);
+        Wr32(c, S0 + 8, Whole * 0x01010101);
+        Wr32(c, S0 + 16, Whole * 0x01010101);
+        Wr32(c, S0 + 24, Whole * 0x01010101);
+        if ((topType & Mb.Direct2) != 0) Wr32(c, S0 - 8, unchecked((int)(Direct * 0x01010101u)));
         else if ((topType & Mb.T8x8) != 0)
         {
             c[S0 - 8] = _directTab[4 * _topMbXy + 2];
             c[S0 - 6] = _directTab[4 * _topMbXy + 3];
         }
-        else c.Slice(S0 - 8, 4).Fill(Whole);
+        else Wr32(c, S0 - 8, Whole * 0x01010101);
         c[S0 - 1] = (lt0 & Mb.Direct2) != 0 ? Direct : (lt0 & Mb.T8x8) != 0 ? _directTab[4 * _leftXy0 + 1 + (lb[0] & ~1)] : Whole;
         c[S0 + 15] = (lt1 & Mb.Direct2) != 0 ? Direct : (lt1 & Mb.T8x8) != 0 ? _directTab[4 * _leftXy1 + 1 + (lb[2] & ~1)] : Whole;
     }
