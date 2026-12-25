@@ -590,41 +590,76 @@ internal partial class VorbisEnc
         return _columns[book] = t;
     }
 
-    /// <summary>Codes the entry closest to num: eight distances at once, each calculated in the order of the C code.</summary>
+    /// <summary>Codes the entry closest to num.</summary>
     private PF32 put_vector(vorbis_enc_codebook book, PutBitContext pb, PF32 num)
     {
         float[] t = Columns(book);
         int dim = book.ndimensions, n = t.Length / (dim + 1);
-        var values = num.F32(dim);
-        var best = Vector256.Create(float.MaxValue);
-        Vector256<int> index = default, pos = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7), eight = Vector256.Create(8);
-        if (dim == 2)
+        ReadOnlySpan<byte> values = num.F32(dim);
+        int entry = dim switch { 2 => Closest2(t, n, values), 4 => Closest4(t, n, values), _ => Closest(t, n, dim, values) };
+        return put_codeword(pb, book, entry) != 0 ? default : book.dimensions + entry * dim;
+    }
+
+    // Eight distances at once, each calculated in the order of the C code. The searches are methods of their own so that nothing else
+    // needs vector registers there.
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<float> Value(ReadOnlySpan<byte> values, int i) => Vector256.Create(BinaryPrimitives.ReadSingleLittleEndian(values.Slice(4 * i, 4)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Keep(Vector256<float> d, Vector256<int> at, ref Vector256<float> best, ref Vector256<int> index)
+    {
+        index = Vector256.ConditionalSelect(Vector256.LessThan(d, best).AsInt32(), at, index);
+        best = Vector256.MinNative(d, best);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Closest2(ReadOnlySpan<float> t, int n, ReadOnlySpan<byte> values)
+    {
+        ReadOnlySpan<float> c0 = t[..n], c1 = t.Slice(n, n), c2 = t.Slice(2 * n, n);
+        Vector256<float> a = Value(values, 0), b = Value(values, 1), best = Vector256.Create(float.MaxValue);
+        Vector256<int> index = default, at = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7), eight = Vector256.Create(8);
+        for (; c0.Length >= 8 && c1.Length >= 8 && c2.Length >= 8; c0 = c0[8..], c1 = c1[8..], c2 = c2[8..], at += eight)
+            Keep(Vector256.Create(c0) - Vector256.Create(c1) * a - Vector256.Create(c2) * b, at, ref best, ref index);
+        return First(best, index);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Closest4(ReadOnlySpan<float> t, int n, ReadOnlySpan<byte> values)
+    {
+        ReadOnlySpan<float> c0 = t[..n], c1 = t.Slice(n, n), c2 = t.Slice(2 * n, n), c3 = t.Slice(3 * n, n), c4 = t.Slice(4 * n, n);
+        Vector256<float> v0 = Value(values, 0), v1 = Value(values, 1), v2 = Value(values, 2), v3 = Value(values, 3), best = Vector256.Create(float.MaxValue);
+        Vector256<int> index = default, at = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7), eight = Vector256.Create(8);
+        for (int i = 0; i <= n - 8; i += 8, at += eight)
         {
-            Vector256<float> a = Vector256.Create(values.F(0)), b = Vector256.Create(values.F(1));
-            ReadOnlySpan<float> c0 = t.AsSpan(0, n), c1 = t.AsSpan(n, n), c2 = t.AsSpan(2 * n, n);
-            for (int i = 0; i <= n - 8; i += 8, pos += eight)
-            {
-                var d = Vector256.Create(c0.Slice(i, 8)) - Vector256.Create(c1.Slice(i, 8)) * a - Vector256.Create(c2.Slice(i, 8)) * b;
-                var closer = Vector256.LessThan(d, best);
-                best = Vector256.ConditionalSelect(closer, d, best);
-                index = Vector256.ConditionalSelect(closer.AsInt32(), pos, index);
-            }
+            var d = Vector256.Create(c0.Slice(i, 8)) - Vector256.Create(c1.Slice(i, 8)) * v0 - Vector256.Create(c2.Slice(i, 8)) * v1;
+            Keep(d - Vector256.Create(c3.Slice(i, 8)) * v2 - Vector256.Create(c4.Slice(i, 8)) * v3, at, ref best, ref index);
         }
-        else
-            for (int i = 0; i <= n - 8; i += 8, pos += eight)
-            {
-                var d = Vector256.Create(t.AsSpan(i, 8));
-                for (int j = 0; j < dim; j++) d -= Vector256.Create(t.AsSpan((j + 1) * n + i, 8)) * values.F(j);
-                var closer = Vector256.LessThan(d, best);
-                best = Vector256.ConditionalSelect(closer, d, best);
-                index = Vector256.ConditionalSelect(closer.AsInt32(), pos, index);
-            }
-        // Among equal distances the first entry wins
+        return First(best, index);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Closest(ReadOnlySpan<float> t, int n, int dim, ReadOnlySpan<byte> values)
+    {
+        var best = Vector256.Create(float.MaxValue);
+        Vector256<int> index = default, at = Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7), eight = Vector256.Create(8);
+        for (int i = 0; i <= n - 8; i += 8, at += eight)
+        {
+            var d = Vector256.Create(t.Slice(i, 8));
+            for (int j = 0; j < dim; j++) d -= Vector256.Create(t.Slice((j + 1) * n + i, 8)) * Value(values, j);
+            Keep(d, at, ref best, ref index);
+        }
+        return First(best, index);
+    }
+
+    /// <summary>Among equal distances the first entry wins.</summary>
+    private static int First(Vector256<float> best, Vector256<int> index)
+    {
         float distance = float.MaxValue;
         int entry = 0;
         for (int k = 0; k < 8; k++)
             if (best[k] < distance || best[k] == distance && index[k] < entry) (distance, entry) = (best[k], index[k]);
-        return put_codeword(pb, book, entry) != 0 ? default : book.dimensions + entry * dim;
+        return entry;
     }
 }
 
