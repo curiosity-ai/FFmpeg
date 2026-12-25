@@ -92,7 +92,7 @@ internal static partial class H264Qpel
 
     /// <summary>a - 5b + 20c + 20d - 5e + f.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> TapS(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d, Vector256<short> e, Vector256<short> f)
+    internal static Vector256<short> TapS(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d, Vector256<short> e, Vector256<short> f)
     {
         var t = ((c + d) << 2) - (b + e);
         return t + (t << 2) + a + f;
@@ -113,7 +113,7 @@ internal static partial class H264Qpel
 
     /// <summary>The horizontal six tap filter for 16 samples; <paramref name="s"/> starts two samples to the left.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> H16(ReadOnlySpan<byte> s)
+    internal static Vector256<short> H16(ReadOnlySpan<byte> s)
     {
         if (!Avx2.IsSupported) return Vector256.Create(H8(s), H8(s.Slice(8)));
         // 21 samples: the second half holds those from 5 on
@@ -147,14 +147,14 @@ internal static partial class H264Qpel
     private static Vector128<byte> Narrow(Vector128<short> v) => Simd.PackUs(v, v);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> Round(Vector256<short> v) => Simd.PackUs((v + Vector256.Create((short)16)) >> 5);
+    internal static Vector128<byte> Round(Vector256<short> v) => Simd.PackUs((v + Vector256.Create((short)16)) >> 5);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> Round(Vector128<short> v) => Narrow((v + Vector128.Create((short)16)) >> 5);
 
     /// <summary>(a - 5b + 20c + 512) >> 10 in 16 bits; the saturation cannot change the clipped result.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> Center16(Vector256<short> t0, Vector256<short> t1, Vector256<short> t2, Vector256<short> t3, Vector256<short> t4, Vector256<short> t5)
+    internal static Vector128<byte> Center16(Vector256<short> t0, Vector256<short> t1, Vector256<short> t2, Vector256<short> t3, Vector256<short> t4, Vector256<short> t5)
     {
         var a = t0 + t5;
         var b = t1 + t4;

@@ -158,7 +158,7 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
 
 ## Encoders of external libraries (user request 2026-12-24)
 Libraries that are not GPL, ported together with the wrappers in libavcodec, byte-identical to `artifacts/reference-encoders/ffmpeg`:
-- [ ] H.264: OpenH264 2.6.0 (BSD-2-Clause), as `libopenh264`
+- [x] H.264: OpenH264 2.6.0 (BSD-2-Clause), as `libopenh264`: byte-identical with `-threads 1` (C is not deterministic with several threads and slices); 0.88-1.12 times the time of C
 - [x] MP3: LAME 3.100 (LGPL-2.0-or-later), as `libmp3lame`: byte-identical to `artifacts/reference-lame/plain/ffmpeg` (LAME without SSE and fast-math).
   LAME built with -ffast-math differs from that by up to 0.033 dB. 0.83-1.01 times the time of `reference-lame/fast` on a busy machine. The LAME in
   `reference-encoders` is built without optimisation, so do not compare speed with it

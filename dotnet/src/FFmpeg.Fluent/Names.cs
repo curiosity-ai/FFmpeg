@@ -4,7 +4,9 @@ namespace FFmpeg.Fluent;
 /// <param name="Name">Name of the encoder as in FFmpeg.</param>
 public readonly record struct VideoCodec(string Name)
 {
-    /// <summary>MPEG-4 Part 2: the usual choice for MP4, because the port has no H.264 encoder.</summary>
+    /// <summary>H.264, by the port of OpenH264. It may need a patent licence, see <see cref="MediaPatents"/>.</summary>
+    public static VideoCodec H264 => new("libopenh264");
+    /// <summary>MPEG-4 Part 2: what MP4 files get if you name no codec, as in FFmpeg.</summary>
     public static VideoCodec Mpeg4 => new("mpeg4");
     /// <summary>MPEG-1.</summary>
     public static VideoCodec Mpeg1 => new("mpeg1video");
