@@ -14,8 +14,12 @@ measured with a ratio of at most 1.15 (2.0 until 2026-12-24).
 - wmavoice/streaming_CBR-19K.wma: 70.8 dB; C with against without SIMD gives 71.5 dB
 
 ## Speed targets
-`dotnet/tools/perf-report.sh` measures them all; `dotnet/PERFORMANCE.md` has the full table from a quiet machine (2026-12-24). Every target is met: the
-highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.87x. Without AVX-512 only VVC changes much (1.23x to 1.55x).
+`dotnet/tools/perf-report.sh`, `decoder-speed.sh`, `encoder-speed.sh` and `filter-speed.sh` measure them; results in `dotnet/PERFORMANCE.md` (2026-12-25).
+The standard report and all encoders are within 1.15x. Above it:
+- [ ] HEVC 4:2:2 10 bit at high bitrates (food.hevc 1.88x, paired_fields.hevc 1.49x), paramchange_yuv420p_yuv420p10.hevc 1.32x, dv84.mov 1.17-1.24x
+- [ ] H.264 4:4:4 (spherical.mkv 1.48x), bbc2 1.20x; VP8 with changing frame size 1.21x
+- [ ] some VVC clips at 1.16-1.27x (PHSH_B_1, DCI_A_3, FIELD_A_4, WPP_A_3, GDR_B_2)
+- [ ] filters and threads: measure again
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
