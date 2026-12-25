@@ -339,9 +339,9 @@ internal sealed partial class Vp9BlockCoder
     private void ChoosePartitioning(in TileInfo tile, int miRow, int miCol)
     {
         var (rc, oxcf, svc) = (Cpi.Rc, Cpi.Oxcf, Cpi.Svc);
-        Span<int> avg16 = stackalloc int[4], max16 = stackalloc int[4], min16 = stackalloc int[4];
-        Span<bool> downsample = stackalloc bool[16];
-        Span<long> t = stackalloc long[4];
+        Span<int> avg16 = Zeroed(_partAvg16), max16 = Zeroed(_partMax16), min16 = Zeroed(_partMin16);
+        Span<bool> downsample = Zeroed(_partDownsample);
+        Span<long> t = Zeroed(_partT);
         int max32 = 0, min32 = int.MaxValue, contentState = 0, bsize = Block64x64, refFrame = LastFrame, wide = 64, high = 64;
         bool minmax = true, key = Cm.IntraOnlyFrame, intra = key, screen = oxcf.Content == TuneContent.Screen, sceneChange = rc.HighSourceSad || (Cpi.UseSvc && svc.HighSourceSadSuperframe);
         bool split64 = sceneChange || (screen && Cpi.ComputeSourceSadOnepass && Sf.UseSourceSad && !ZeroTempSadSource), lowRes = Cm.Width <= 352 && Cm.Height <= 288;

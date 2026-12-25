@@ -115,49 +115,60 @@ internal static partial class VpxDsp
     /// <summary>variance: sum of the differences and of their squares.</summary>
     public static void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)
     {
-        Vector256<int> s2 = default, s1 = default;
-        Vector256<short> run = default;
-        var one = Vector256<short>.One;
-        if (w >= 16)
+        if (w >= 32 && Wide) VarianceOf32(a, ao, asx, b, bo, bs, w, h, out sse, out sum);
+        else if (w >= 16) VarianceOf16(a, ao, asx, b, bo, bs, w, h, out sse, out sum);
+        else if (w == 8) VarianceOf8(a, ao, asx, b, bo, bs, h, out sse, out sum);
+        else VarianceOf4(a, ao, asx, b, bo, bs, h, out sse, out sum);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VarianceOf32(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs, int w, int h, out uint sse, out int sum)
+    {
+        Vector512<int> z2 = default, z1 = default;
+        for (int x = 0; x < w; x += 32)
         {
-            if (w >= 32 && Wide)
+            // at most 64 differences of 9 bits for each element
+            Vector512<short> acc = default;
+            for (int y = 0, i = ao + x, j = bo + x; y < h; y++, i += asx, j += bs)
             {
-                Vector512<int> z2 = default, z1 = default;
-                Vector512<short> acc = default;
-                for (int y = 0; y < h; y++, ao += asx, bo += bs)
-                {
-                    for (int x = 0; x < w; x += 32)
-                    {
-                        var d = Avx512BW.ConvertToVector512Int16(Load32(a, ao + x)) - Avx512BW.ConvertToVector512Int16(Load32(b, bo + x));
-                        acc += d;
-                        z2 += Avx512BW.MultiplyAddAdjacent(d, d);
-                    }
-                    // up to 64 differences of 9 bits per lane
-                    if ((y & 31) == 31)
-                    {
-                        z1 += Avx512BW.MultiplyAddAdjacent(acc, Vector512<short>.One);
-                        acc = default;
-                    }
-                }
-                z1 += Avx512BW.MultiplyAddAdjacent(acc, Vector512<short>.One);
-                (sse, sum) = ((uint)Vector512.Sum(z2), Vector512.Sum(z1));
-                return;
+                var d = Avx512BW.ConvertToVector512Int16(Load32(a, i)) - Avx512BW.ConvertToVector512Int16(Load32(b, j));
+                acc += d;
+                z2 += Avx512BW.MultiplyAddAdjacent(d, d);
             }
-            for (int y = 0; y < h; y++, ao += asx, bo += bs)
-            {
-                for (int x = 0; x < w; x += 16) Accumulate(Simd.Load16(a, ao + x), Simd.Load16(b, bo + x), ref s2, ref run);
-                // up to 128 differences of 9 bits fit into 16
-                if ((y & 15) != 15) continue;
-                s1 += Madd(run, one);
-                run = default;
-            }
+            z1 += Avx512BW.MultiplyAddAdjacent(acc, Vector512<short>.One);
         }
-        else if (w == 8)
-            for (int y = 0; y < h; y += 2, ao += 2 * asx, bo += 2 * bs) Accumulate(Rows8(a, ao, asx), Rows8(b, bo, bs), ref s2, ref run);
-        else
-            for (int y = 0; y < h; y += 4, ao += 4 * asx, bo += 4 * bs) Accumulate(Rows4(a, ao, asx), Rows4(b, bo, bs), ref s2, ref run);
-        s1 += Madd(run, one);
+        (sse, sum) = ((uint)Vector512.Sum(z2), Vector512.Sum(z1));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VarianceOf16(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs, int w, int h, out uint sse, out int sum)
+    {
+        Vector256<int> s2 = default, s1 = default;
+        for (int x = 0; x < w; x += 16)
+        {
+            Vector256<short> run = default;
+            for (int y = 0, i = ao + x, j = bo + x; y < h; y++, i += asx, j += bs) Accumulate(Load16(a, i), Load16(b, j), ref s2, ref run);
+            s1 += Madd(run, Vector256<short>.One);
+        }
         (sse, sum) = ((uint)Vector256.Sum(s2), Vector256.Sum(s1));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VarianceOf8(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs, int h, out uint sse, out int sum)
+    {
+        Vector256<int> s2 = default;
+        Vector256<short> run = default;
+        for (; h > 0; h -= 2, ao += 2 * asx, bo += 2 * bs) Accumulate(Rows8(a, ao, asx), Rows8(b, bo, bs), ref s2, ref run);
+        (sse, sum) = ((uint)Vector256.Sum(s2), Vector256.Sum(Madd(run, Vector256<short>.One)));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VarianceOf4(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs, int h, out uint sse, out int sum)
+    {
+        Vector256<int> s2 = default;
+        Vector256<short> run = default;
+        for (; h > 0; h -= 4, ao += 4 * asx, bo += 4 * bs) Accumulate(Rows4(a, ao, asx), Rows4(b, bo, bs), ref s2, ref run);
+        (sse, sum) = ((uint)Vector256.Sum(s2), Vector256.Sum(Madd(run, Vector256<short>.One)));
     }
 
     public static uint Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse)

@@ -79,7 +79,7 @@ internal sealed partial class Vp9BlockCoder
     {
         int r = Mi.RefFrame[0], w = 4 * Num4x4BlocksWideLookup[bsize], h = 4 * Num4x4BlocksHighLookup[bsize];
         var refMv = MiExt.RefMvs[r][0];
-        Span<int> costList = stackalloc int[5];
+        Span<int> costList = Zeroed(_newCostList);
         var limits = Limits;
         SetMvSearchRange(ref Limits, refMv);
         if (Cpi.Oxcf.Speed > 5 && LowvarHighSumdiff)
@@ -676,9 +676,9 @@ internal sealed partial class Vp9BlockCoder
         int refFlags = Cpi.RefFrameFlags, log2 = BWidthLog2Lookup[bsize] + BHeightLog2Lookup[bsize], bw = 4 * Num4x4BlocksWideLookup[bsize], bh = 4 * Num4x4BlocksHighLookup[bsize], pixels = bw * bh;
         int bestMode = ZeroMv, bestRef = LastFrame, bestSecond = NoRefFrame, bestTx = TxSizes, bestIntraTx = TxSizes, bestFilter = EightTap, bestPred = -1;
         byte bestSkipTxfm = SkipTxfmNone;
-        Span<Mv> f = stackalloc Mv[ModeCount * 4];
-        Span<bool> isChecked = stackalloc bool[ModeCount * 4], constMotion = stackalloc bool[4], skipRef = stackalloc bool[4];
-        Span<int> refCosts = stackalloc int[4];
+        Span<Mv> f = Zeroed(_pickF);
+        Span<bool> isChecked = Zeroed(_pickIsChecked), constMotion = Zeroed(_pickConstMotion), skipRef = Zeroed(_pickSkipRef);
+        Span<int> refCosts = Zeroed(_pickRefCosts);
         f.Fill(Mv.Invalid);
         isChecked.Clear();
         constMotion.Clear();
@@ -991,8 +991,8 @@ internal sealed partial class Vp9BlockCoder
         int wide = Num4x4BlocksWideLookup[bsize], high = Num4x4BlocksHighLookup[bsize], bestRef = NoRefFrame, segment = Mi.SegmentId;
         var p = Planes[0];
         long best = long.MaxValue;
-        Span<SubBlockMode> modes = stackalloc SubBlockMode[4 * 4];
-        Span<int> costList = stackalloc int[5];
+        Span<SubBlockMode> modes = Zeroed(_pick4Modes);
+        Span<int> costList = Zeroed(_pick4CostList);
         modes.Clear();
         SkipEncode = Sf.SkipEncodeFrame && QIndex < IndexSkipThresh;
         ctx.PredPixelReady = 0;

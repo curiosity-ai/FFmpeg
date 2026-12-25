@@ -10,6 +10,8 @@ namespace FFmpeg.Codec.LibVpx;
 internal sealed class Vp9Scan
 {
     public readonly short[] Order, Neighbors, Inverse;
+    /// <summary>For each step of the scan its position and, from bits 16 and 32 on, those of its two neighbours.</summary>
+    public readonly ulong[] Steps;
 
     /// <summary>[tx size * 4 + tx type].</summary>
     private static readonly Vp9Scan[] All = MakeAll();
@@ -20,6 +22,8 @@ internal sealed class Vp9Scan
         Neighbors = Transpose(n, neighbors);
         Inverse = new short[n * n];
         for (int i = 0; i < Order.Length; i++) Inverse[Order[i]] = (short)i;
+        Steps = new ulong[n * n];
+        for (int i = 0; i < Steps.Length; i++) Steps[i] = (ushort)Order[i] | (ulong)(ushort)Neighbors[2 * i] << 16 | (ulong)(ushort)Neighbors[2 * i + 1] << 32;
     }
 
     private static short[] Transpose(int n, ReadOnlySpan<short> t)

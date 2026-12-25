@@ -135,18 +135,53 @@ internal sealed partial class Vp9BlockCoder
             if (eob < size) cost += costs[band[eob] * TokenCostBand + (token == 0 ? 1 : 0) * EntropyTokens + EobToken];
             return cost;
         }
-        ReadOnlySpan<short> nb = so.Neighbors;
-        var cache = _tokenCache.AsSpan();
+        return cost + AddCosts(costs, so.Steps, qcoeff, _tokenCache.AsSpan(0, 1024), eob, token, tx == Tx4x4 ? 3 : 11, high);
+    }
+
+    private static readonly uint[] LevelInfo = MakeLevelInfo();
+
+    /// <summary>For small levels the token, from bit 4 on its class for the contexts and from bit 8 on the cost of the bits behind it.</summary>
+    private static uint[] MakeLevelInfo()
+    {
+        var t = new uint[Cat6MinVal];
+        for (int i = 0; i < t.Length; i++) t[i] = (uint)(TokenOfAbs[i] | PtEnergyClass[TokenOfAbs[i]] << 4 | CostOfAbs[i] << 8);
+        return t;
+    }
+
+    private static uint InfoOfLarge(int a, ReadOnlySpan<ushort> high)
+    {
+        int cost = ExtraCost(a, out int token, high);
+        return (uint)(token | PtEnergyClass[token] << 4 | cost << 8);
+    }
+
+    /// <summary>The costs of all coefficients but the first one and of the end of the block. <paramref name="band4"/> is the size of the fifth band.</summary>
+    private static int AddCosts(ReadOnlySpan<int> costs, ReadOnlySpan<ulong> steps, ReadOnlySpan<int> qcoeff, Span<byte> cache, int eob, int token, int band4, ReadOnlySpan<ushort> high)
+    {
         cache[0] = PtEnergyClass[token];
-        for (int c = 1; c < eob; c++)
+        int cost = 0, afterZero = token == 0 ? 6 * EntropyTokens : 0, c = 1, end = 1;
+        ulong sizes = 2 | 3 << 16 | 4UL << 32 | (ulong)band4 << 48;
+        int o = TokenCostBand;
+        for (; ; o += TokenCostBand, sizes >>= 16)
         {
-            int rc = scan[c], z = token == 0 ? 6 * EntropyTokens : 0;
-            cost += ExtraCost(Math.Abs(qcoeff[rc]), out token, high);
-            cost += costs[band[c] * TokenCostBand + z + Vp9Scan.Context(nb, cache, c) * EntropyTokens + token];
-            cache[rc] = PtEnergyClass[token];
+            // the last band has no end
+            end = sizes != 0 ? end + (int)(sizes & 0xFFFF) : int.MaxValue;
+            int stop = Math.Min(end, eob);
+            for (; c < stop; c++)
+            {
+                ulong step = steps[c];
+                int at = (int)step & 1023, v = qcoeff[at], sign = v >> 31;
+                v = (v ^ sign) - sign;
+                uint info = v < Cat6MinVal ? LevelInfo[v] : InfoOfLarge(v, high);
+                int context = 1 + cache[(int)(step >> 16) & 1023] + cache[(int)(step >> 32) & 1023] >> 1, t = (int)info & 15;
+                cost += (int)(info >> 8) + costs[o + afterZero + context * EntropyTokens + t];
+                cache[at] = (byte)(info >> 4 & 15);
+                afterZero = t == 0 ? 6 * EntropyTokens : 0;
+            }
+            if (c >= eob && eob < end) break;
         }
-        if (eob < size) cost += costs[band[eob] * TokenCostBand + Vp9Scan.Context(nb, cache, eob) * EntropyTokens + EobToken];
-        return cost;
+        if (eob == steps.Length) return cost;
+        ulong last = steps[eob];
+        return cost + costs[o + (1 + cache[(int)(last >> 16) & 1023] + cache[(int)(last >> 32) & 1023] >> 1) * EntropyTokens + EobToken];
     }
 
     /// <summary>copy_block_visible.</summary>
@@ -362,7 +397,7 @@ internal sealed partial class Vp9BlockCoder
         ref var dst = ref p.Dst;
         int s0 = src.Off + 4 * (row * src.Stride + col), d0 = dst.Off + 4 * (row * dst.Stride + col), wide = Num4x4BlocksWideLookup[bsize], high = Num4x4BlocksHighLookup[bsize], z = Dsp.SampleShift;
         long best = thresh;
-        Span<byte> a = p.Above.Slice(col, wide), l = p.Left.Slice(row, high), ta = stackalloc byte[2], tl = stackalloc byte[2], oa = stackalloc byte[2], ol = stackalloc byte[2];
+        Span<byte> a = p.Above.Slice(col, wide), l = p.Left.Slice(row, high), ta = Zeroed(_i4Ta), tl = Zeroed(_i4Tl), oa = Zeroed(_i4Oa), ol = Zeroed(_i4Ol);
         a.CopyTo(oa);
         l.CopyTo(ol);
         Mi.TxSize = Tx4x4;

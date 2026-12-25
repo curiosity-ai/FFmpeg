@@ -37,6 +37,30 @@ internal sealed class Vp9Plane
 /// </summary>
 internal sealed partial class Vp9BlockCoder
 {
+    // Arrays of single methods. They are not on the stack because the JIT compiles methods with stackalloc only once, without a profile.
+    private readonly Mv[] _jointIter = new Mv[8], _subModeMv = new Mv[ModeCount * 2], _subF = new Mv[ModeCount * 4], _rdF = new Mv[ModeCount * 4];
+    private readonly Mv[] _rdSingleNewMv = new Mv[4], _rd4F = new Mv[ModeCount * 4], _pickF = new Mv[ModeCount * 4];
+    private readonly int[] _subCostList = new int[5], _singleCostList = new int[5], _rdSingleModeRate = new int[4 * 4], _rdModeSkip = new int[4];
+    private readonly int[] _rdCostsSingle = new int[4], _rdCostsComp = new int[4], _rdRateUvIntra = new int[4], _rdModeUv = new int[4], _rateSingle = new int[4];
+    private readonly int[] _rateComp = new int[4], _rd4CostsSingle = new int[4], _rd4CostsComp = new int[4], _partAvg16 = new int[4], _partMax16 = new int[4];
+    private readonly int[] _partMin16 = new int[4], _newCostList = new int[5], _pickRefCosts = new int[4], _pick4CostList = new int[5];
+    private readonly byte[] _rdSingleFilter = new byte[ModeCount * 4], _i4Ta = new byte[2], _i4Tl = new byte[2], _i4Oa = new byte[2], _i4Ol = new byte[2];
+    private readonly bool[] _rdSingleSkippable = new bool[ModeCount * 4], _partDownsample = new bool[16], _pickIsChecked = new bool[ModeCount * 4];
+    private readonly bool[] _pickConstMotion = new bool[4], _pickSkipRef = new bool[4];
+    private readonly RdStats[] _rdUvIntra = new RdStats[4];
+    private readonly long[] _rdPredRd = new long[3], _rdFilterRd = new long[4], _rdThreshold = new long[RdOptions.MaxModes], _skipZero = new long[4];
+    private readonly long[] _rd4PredRd = new long[3], _rd4FilterRd = new long[4], _partT = new long[4];
+    private readonly SubBlockMode[] _pick4Modes = new SubBlockMode[4 * 4];
+    private readonly float[] _modelHidden = new float[24];
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Span<T> Zeroed<T>(T[] a)
+    {
+        var s = a.AsSpan();
+        s.Clear();
+        return s;
+    }
+
     public readonly Vp9Encoder Cpi;
     public readonly Vp9Common Cm;
     public readonly Vp9SpeedFeatures Sf;

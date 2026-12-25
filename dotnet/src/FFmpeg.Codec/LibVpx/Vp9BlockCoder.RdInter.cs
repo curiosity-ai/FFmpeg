@@ -75,7 +75,7 @@ internal sealed partial class Vp9BlockCoder
         int pw = 4 * Num4x4BlocksWideLookup[bsize], ph = 4 * Num4x4BlocksHighLookup[bsize];
         Span<int> refs = [Mi.RefFrame[0], Math.Max(Mi.RefFrame[1], 0)];
         Span<Mv> refMv = [MiExt.RefMvs[refs[0]][0], MiExt.RefMvs[refs[1]][0]];
-        Span<Mv> iter = stackalloc Mv[8];
+        Span<Mv> iter = Zeroed(_jointIter);
         Span<uint> last = [uint.MaxValue, uint.MaxValue];
         for (int r = 0; r < 2; r++) frameMv[refs[r]] = iter[r] = newMv[refs[r]];
         var p = Planes[0];
@@ -192,8 +192,8 @@ internal sealed partial class Vp9BlockCoder
         var p = Planes[0];
         Pair<byte> above = default, left = default;
         for (int i = 0; i < 2; i++) (above[i], left[i]) = (p.Above[i], p.Left[i]);
-        Span<Mv> modeMv = stackalloc Mv[ModeCount * 2], f = stackalloc Mv[ModeCount * 4];
-        Span<int> costList = stackalloc int[5];
+        Span<Mv> modeMv = Zeroed(_subModeMv), f = Zeroed(_subF);
+        Span<int> costList = Zeroed(_subCostList);
         long totalRd = 0, dist = 0, sse = 0;
         int rate = 0, totalRateY = 0;
         for (int by = 0; by < 2; by += high)
@@ -388,7 +388,7 @@ internal sealed partial class Vp9BlockCoder
         int r = Mi.RefFrame[0], bestPred = MvBestRefIndex[r];
         var refMv = MiExt.RefMvs[r][0];
         Span<Mv> pred = [refMv, MiExt.RefMvs[r][1], PredMv[r]];
-        Span<int> costList = stackalloc int[5];
+        Span<int> costList = Zeroed(_singleCostList);
         rateMv = 0;
         int step = Sf.Mv.AutoMvStepSize && Cm.ShowFrame ? (InitSearchRange(MaxMvContext[r]) + MvStepParam) / 2 : MvStepParam;
         int bw = BWidthLog2Lookup[bsize], bh = BHeightLog2Lookup[bsize];
@@ -778,12 +778,12 @@ internal sealed partial class Vp9BlockCoder
         long bestRd = bestSoFar, bestIntraRd = long.MaxValue;
         uint bestPredSse = uint.MaxValue;
         int bestIntraMode = DcPred, intraPenalty = IntraCostPenalty(bsize, Cm.BaseQIndex, Cm.YDcDeltaQ), refSkip0 = 0, refSkip1 = 1;
-        Span<Mv> f = stackalloc Mv[ModeCount * 4], singleNewMv = stackalloc Mv[4];
-        Span<byte> singleFilter = stackalloc byte[ModeCount * 4];
-        Span<bool> singleSkippable = stackalloc bool[ModeCount * 4];
-        Span<int> singleModeRate = stackalloc int[4 * 4], modeSkip = stackalloc int[4], costsSingle = stackalloc int[4], costsComp = stackalloc int[4], rateUvIntra = stackalloc int[4], modeUv = stackalloc int[4];
-        Span<RdStats> uvIntra = stackalloc RdStats[4];
-        Span<long> predRd = stackalloc long[3], filterRd = stackalloc long[4], threshold = stackalloc long[RdOptions.MaxModes];
+        Span<Mv> f = Zeroed(_rdF), singleNewMv = Zeroed(_rdSingleNewMv);
+        Span<byte> singleFilter = Zeroed(_rdSingleFilter);
+        Span<bool> singleSkippable = Zeroed(_rdSingleSkippable);
+        Span<int> singleModeRate = Zeroed(_rdSingleModeRate), modeSkip = Zeroed(_rdModeSkip), costsSingle = Zeroed(_rdCostsSingle), costsComp = Zeroed(_rdCostsComp), rateUvIntra = Zeroed(_rdRateUvIntra), modeUv = Zeroed(_rdModeUv);
+        Span<RdStats> uvIntra = Zeroed(_rdUvIntra);
+        Span<long> predRd = Zeroed(_rdPredRd), filterRd = Zeroed(_rdFilterRd), threshold = Zeroed(_rdThreshold);
         singleNewMv.Clear();
         singleSkippable.Clear();
         singleModeRate.Clear();
@@ -1026,7 +1026,7 @@ internal sealed partial class Vp9BlockCoder
     public void RdPickInterModeSkip(ref RdCost result, int bsize, ModeContext ctx, long bestSoFar)
     {
         SkipEncode = Sf.SkipEncodeFrame && QIndex < IndexSkipThresh;
-        Span<int> single = stackalloc int[4], comp = stackalloc int[4];
+        Span<int> single = Zeroed(_rateSingle), comp = Zeroed(_rateComp);
         int compProb = EstimateRefFrameCosts(Mi.SegmentId, single, comp), best = Switchable, rate = 0;
         for (int i = 0; i < 4; i++) PredSse[i] = int.MaxValue;
         for (int i = LastFrame; i < 4; i++) PredMvSad[i] = int.MaxValue;
@@ -1061,7 +1061,7 @@ internal sealed partial class Vp9BlockCoder
         }
         RdOptions.UpdateThreshFact(TileData.ThreshFreqFact, Sf.AdaptiveRdThresh, bsize, RdOptions.ZeroLast);
         if (!SelectTxSize) SwapBlockBuffers(ctx, 1, 0, 0, 3);
-        Span<long> zero = stackalloc long[4];
+        Span<long> zero = Zeroed(_skipZero);
         zero.Clear();
         StoreCodingContext(ctx, RdOptions.ZeroLast, zero, zero, false);
     }
@@ -1087,9 +1087,9 @@ internal sealed partial class Vp9BlockCoder
         long bestRd = bestSoFar, bestYrd = bestSoFar;
         bool bestSkip2 = false, select = Cm.ReferenceMode == ReferenceModeSelect, switchable = Cm.InterpFilter == Switchable;
         RdStats uvIntra = default;
-        Span<Mv> f = stackalloc Mv[ModeCount * 4];
-        Span<int> costsSingle = stackalloc int[4], costsComp = stackalloc int[4];
-        Span<long> predRd = stackalloc long[3], filterRd = stackalloc long[4];
+        Span<Mv> f = Zeroed(_rd4F);
+        Span<int> costsSingle = Zeroed(_rd4CostsSingle), costsComp = Zeroed(_rd4CostsComp);
+        Span<long> predRd = Zeroed(_rd4PredRd), filterRd = Zeroed(_rd4FilterRd);
         predRd.Fill(long.MaxValue);
         filterRd.Fill(long.MaxValue);
         f.Clear();

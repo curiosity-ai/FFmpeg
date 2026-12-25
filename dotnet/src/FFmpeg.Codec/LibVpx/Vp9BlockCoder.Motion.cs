@@ -305,7 +305,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_find_best_sub_pixel_tree.</summary>
     private void SubpelTree(ref Subpel s, int rounds, int iterations)
     {
-        Span<uint> cost = stackalloc uint[5];
+        Eight<uint> cost = default;
         for (int step = 4; rounds > 0; rounds--, step >>= 1)
         {
             int bestIndex = -1, tr = 0, tc = 0, kr, kc;

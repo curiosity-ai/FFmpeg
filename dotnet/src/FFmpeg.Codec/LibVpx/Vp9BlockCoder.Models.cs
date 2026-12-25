@@ -8,9 +8,9 @@ namespace FFmpeg.Codec.LibVpx;
 internal sealed partial class Vp9BlockCoder
 {
     /// <summary>nn_predict for a network with one hidden layer of 8, 16 or 24 nodes. Every node sums its inputs in the order of C.</summary>
-    private static void Predict(ReadOnlySpan<float> net, ReadOnlySpan<float> input, int nodes, Span<float> output)
+    private void Predict(ReadOnlySpan<float> net, ReadOnlySpan<float> input, int nodes, Span<float> output)
     {
-        Span<float> hidden = stackalloc float[24];
+        Span<float> hidden = Zeroed(_modelHidden);
         int inputs = input.Length;
         for (int n = 0; n < nodes; n += 8)
         {
