@@ -1,6 +1,7 @@
 // Port of libavcodec/vvc/*.h, data.c and the tables of the other files (LGPL-2.1-or-later).
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
+using static FFmpeg.Codec.Vvc.Vvc;
 
 namespace FFmpeg.Codec.Vvc;
 
@@ -824,11 +825,11 @@ internal sealed partial class MotionInfo
     public void Reset()
     {
         MotionModelIdc = default;
-        Array.Clear(RefIdx);
+        RefIdx[0] = RefIdx[1] = 0;
         HpelIfIdx = default;
         BcwIdx = default;
         PredFlag = default;
-        Array.Clear(Mv);
+        foreach (ref var mv in Mv.AsSpan()) mv = default;
         NumSbX = default;
         NumSbY = default;
     }
@@ -903,8 +904,12 @@ internal sealed partial class PredictionUnit
     public byte BdofFlag;
     public readonly short[] DiffMvX = new short[32];
     public readonly short[] DiffMvY = new short[32];
-    public readonly int[] CbProfFlag = new int[2];
+    public Arr2<int> CbProfFlag;
 
+    /// <summary>
+    /// memset of the C structure, except for the arrays that are only valid when a flag says so: GpmMv is written before
+    /// MergeGpmFlag is used, DiffMvX/Y together with CbProfFlag.
+    /// </summary>
     public void Reset()
     {
         GeneralMergeFlag = default;
@@ -913,14 +918,11 @@ internal sealed partial class PredictionUnit
         MergeSubblockFlag = default;
         MergeGpmFlag = default;
         GpmPartitionIdx = default;
-        Array.Clear(GpmMv);
         SymMvdFlag = default;
         Mi.Reset();
         DmvrFlag = default;
         BdofFlag = default;
-        Array.Clear(DiffMvX);
-        Array.Clear(DiffMvY);
-        Array.Clear(CbProfFlag);
+        CbProfFlag[0] = CbProfFlag[1] = 0;
     }
 }
 
@@ -1129,6 +1131,36 @@ internal sealed partial class VvcLmcs
     public readonly LmcsCurve FwdCurve = new(), InvCurve = new();
     public readonly uint[] Pivot = new uint[17];
     public readonly ushort[] ChromaScaleCoeff = new ushort[16];
+    /// <summary>What the tables have been made from; the bit depth in the first element is 0 if they are not valid.</summary>
+    private readonly int[] _source = new int[5 + 2 * LMCS_MAX_BIN_SIZE];
+
+    /// <summary>Whether the tables are already those of this APS. Most streams keep one for many pictures, and C derives it again for each.</summary>
+    public bool IsMadeFrom(H266RawAPS aps, int bitDepth)
+    {
+        Span<int> source = stackalloc int[5 + 2 * LMCS_MAX_BIN_SIZE];
+        Describe(source, aps, bitDepth);
+        return source.SequenceEqual(_source);
+    }
+
+    public void SetSource(H266RawAPS? aps, int bitDepth)
+    {
+        if (aps is null) _source[0] = 0;
+        else Describe(_source, aps, bitDepth);
+    }
+
+    private static void Describe(Span<int> d, H266RawAPS aps, int bitDepth)
+    {
+        d[0] = bitDepth;
+        d[1] = aps.LmcsMinBinIdx;
+        d[2] = aps.LmcsDeltaMaxBinIdx;
+        d[3] = aps.LmcsDeltaAbsCrs;
+        d[4] = aps.LmcsDeltaSignCrsFlag;
+        for (int i = 0; i < LMCS_MAX_BIN_SIZE; i++)
+        {
+            d[5 + i] = aps.LmcsDeltaAbsCw[i];
+            d[5 + LMCS_MAX_BIN_SIZE + i] = aps.LmcsDeltaSignCwFlag[i];
+        }
+    }
 }
 
 internal sealed partial class VvcLocal

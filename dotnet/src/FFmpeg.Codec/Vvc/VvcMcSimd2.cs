@@ -85,7 +85,8 @@ internal sealed partial class VvcDsp<P>
             for (int y = 0; y < h; y += 2, d += 2 * S, off += 2 * stride)
             {
                 // the last row of an odd number of rows is done twice
-                var v = Vector512.Create(Load(src, off), Load(src, y + 1 < h ? off + stride : off));
+                // Vector512.Create(a, b) inserts a into the old register, which makes every round wait for the one before it
+                var v = Load(src, off).ToVector512().WithUpper(Load(src, y + 1 < h ? off + stride : off));
                 var sum = Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(v, i0), c0) + Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(v, i1), c1);
                 if (eight) sum += Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(v, i2), c2) + Avx512BW.MultiplyAddAdjacent(Avx512BW.PermuteVar32x16(v, i3), c3);
                 var r = Avx512F.ConvertToVector256Int16(sum >> shift);

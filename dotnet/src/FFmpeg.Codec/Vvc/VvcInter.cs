@@ -1240,8 +1240,13 @@ internal static partial class Vvc
         VvcFrameCtx fc = lc.Fc;
         CodingUnit cu = fc.Tab.Units[rs].Head;
 
-        for (CodingUnit next = cu; next != null; next = next.Next)
-            if (IsInterLuma(next)) TouchReferences(lc, next);
+        // Loading the reference blocks ahead only pays when the pictures do not stay in the L2 cache. The size of one plane is
+        // enough to tell: 416x240 gets slower with it, 832x480 and larger get faster.
+        if (fc.Ps.Pps.Width * fc.Ps.Pps.Height >= 640 * 480)
+        {
+            for (CodingUnit next = cu; next != null; next = next.Next)
+                if (IsInterLuma(next)) TouchReferences(lc, next);
+        }
         while (cu != null)
         {
             lc.Cu = cu;

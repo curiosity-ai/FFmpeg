@@ -204,6 +204,14 @@ internal sealed partial class VvcDsp<P>
     {
         Pix<P> dst = new(_dst), inter = new(_inter);
         int interWeight = 4 - intraWeight;
+        if (Simd256)
+        {
+            Vector256<short> intraW = Vector256.Create((short)intraWeight), interW = Vector256.Create((short)interWeight), two = Vector256.Create((short)2);
+            for (int y = 0, d = dst.O, i = inter.O; y < h; y++, d += dstStride, i += interStride)
+                for (int x = 0; x < w; x += 16)
+                    StoreClipped(dst.A, d + x * P.Size, (Load(dst.A, d + x * P.Size) * intraW + Load(inter.A, i + x * P.Size) * interW + two) >> 2, w - x);
+            return;
+        }
         for (int y = 0; y < h; y++, dst += dstStride >> P.Size - 1, inter += interStride >> P.Size - 1)
             for (int x = 0; x < w; x++) dst[x] = (dst[x] * intraWeight + inter[x] * interWeight + 2) >> 2;
     }

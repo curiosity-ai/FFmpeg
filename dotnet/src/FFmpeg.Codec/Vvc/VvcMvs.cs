@@ -21,19 +21,15 @@ internal static partial class Vvc
     /// <summary>return true if we have same mvs and ref_idxs</summary>
     internal static int CompareMvRefIdx(HPtr<MvField> n, HPtr<MvField> o)
     {
-        if (o.IsNull || n.V.PredFlag != o.V.PredFlag)
+        if (o.IsNull)
             return 0;
-        for (int i = 0; i < 2; i++)
-        {
-            int mask = i + 1;
-            if (((uint)n.V.PredFlag & (uint)mask) != 0)
-            {
-                bool sameRefIdx = n.V.RefIdx[i] == o.V.RefIdx[i];
-                bool sameMv = SameMv(n.V.Mv[i], o.V.Mv[i]);
-                if (!sameRefIdx || !sameMv)
-                    return 0;
-            }
-        }
+        ref readonly MvField a = ref n.V, b = ref o.V;
+        if (a.PredFlag != b.PredFlag)
+            return 0;
+        if ((a.PredFlag & PF_L0) != 0 && (a.RefIdx[0] != b.RefIdx[0] || a.Mv[0].X != b.Mv[0].X || a.Mv[0].Y != b.Mv[0].Y))
+            return 0;
+        if ((a.PredFlag & PF_L1) != 0 && (a.RefIdx[1] != b.RefIdx[1] || a.Mv[1].X != b.Mv[1].X || a.Mv[1].Y != b.Mv[1].Y))
+            return 0;
         return 1;
     }
 
@@ -53,7 +49,7 @@ internal static partial class Vvc
         motion.V.Y = mv[1];
     }
 
-    internal static void VvcMvScale(Ptr<Mv> dst, Ptr<Mv> src, int td, int tb)
+    internal static void VvcMvScale(ref Mv dst, ref Mv src, int td, int tb)
     {
         int tx = 0, scaleFactor = 0;
 
@@ -61,8 +57,8 @@ internal static partial class Vvc
         tb = ClipInt8(tb);
         tx = (16384 + (Abs(td) >> 1)) / td;
         scaleFactor = ClipIntP2(tb * tx + 32 >> 6, 12);
-        dst.V.X = ClipIntP2(scaleFactor * src.V.X + 127 + (scaleFactor * src.V.X < 0 ? 1 : 0) >> 8, 17);
-        dst.V.Y = ClipIntP2(scaleFactor * src.V.Y + 127 + (scaleFactor * src.V.Y < 0 ? 1 : 0) >> 8, 17);
+        dst.X = ClipIntP2(scaleFactor * src.X + 127 + (scaleFactor * src.X < 0 ? 1 : 0) >> 8, 17);
+        dst.Y = ClipIntP2(scaleFactor * src.Y + 127 + (scaleFactor * src.Y < 0 ? 1 : 0) >> 8, 17);
     }
 
     /// <summary>part of 8.5.2.12 Derivation process for collocated motion vectors</summary>
@@ -89,7 +85,7 @@ internal static partial class Vvc
             mvLXCol.V.Y = ClipIntP2(mvCol.V.Y, 17);
         }
         else
-            VvcMvScale(mvLXCol, mvCol, colPocDiff, curPocDiff);
+            VvcMvScale(ref mvLXCol.V, ref mvCol.V, colPocDiff, curPocDiff);
         return 1;
     }
 
@@ -498,10 +494,10 @@ internal static partial class Vvc
         }
     }
 
-    internal static void VvcStoreMvf(VvcLocal lc, Ptr<MvField> mvf)
+    internal static void VvcStoreMvf(VvcLocal lc, ref MvField mvf)
     {
         CodingUnit cu = lc.Cu;
-        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, ref mvf.V);
+        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, ref mvf);
     }
 
     internal static void VvcStoreMv(VvcLocal lc, MotionInfo mi)
@@ -565,10 +561,23 @@ internal static partial class Vvc
         int cbHeight = cu.CbHeight;
         int a0Available = IsA0Available(lc, cu);
 
-        Span<Neighbour> neighbours = [new Neighbour { X = x0 - 1, Y = y0 + cbHeight, Checked = a0Available == 0 ? 1 : 0 }, new Neighbour { X = x0 - 1, Y = y0 + cbHeight - 1, Checked = na.CandLeft == 0 ? 1 : 0 }, new Neighbour { X = x0 - 1, Y = y0, Checked = na.CandLeft == 0 ? 1 : 0 }, new Neighbour { X = x0 + cbWidth, Y = y0 - 1, Checked = na.CandUpRight == 0 ? 1 : 0 }, new Neighbour { X = x0 + cbWidth - 1, Y = y0 - 1, Checked = na.CandUp == 0 ? 1 : 0 }, new Neighbour { X = x0 - 1, Y = y0 - 1, Checked = na.CandUpLeft == 0 ? 1 : 0 }, new Neighbour { X = x0, Y = y0 - 1, Checked = na.CandUp == 0 ? 1 : 0 }];
-
-        ctx.Neighbours.H().CopyFrom(neighbours.P(), 7);
+        var n = ctx.Neighbours.AsSpan();
+        Set(ref n[A0], x0 - 1, y0 + cbHeight, a0Available);
+        Set(ref n[A1], x0 - 1, y0 + cbHeight - 1, na.CandLeft);
+        Set(ref n[A2], x0 - 1, y0, na.CandLeft);
+        Set(ref n[B0], x0 + cbWidth, y0 - 1, na.CandUpRight);
+        Set(ref n[B1], x0 + cbWidth - 1, y0 - 1, na.CandUp);
+        Set(ref n[B2], x0 - 1, y0 - 1, na.CandUpLeft);
+        Set(ref n[B3], x0, y0 - 1, na.CandUp);
         ctx.Lc = lc;
+
+        static void Set(ref Neighbour n, int x, int y, int candidate)
+        {
+            n.X = x;
+            n.Y = y;
+            n.Checked = candidate == 0 ? 1 : 0;
+            n.Available = 0;
+        }
     }
 
     internal static int PredFlagToMode(int pred)
@@ -787,7 +796,7 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.2.2 Derivation process for luma motion vectors for merge mode</summary>
-    internal static void VvcLumaMvMergeMode(VvcLocal lc, int mergeIdx, int ciipFlag, Ptr<MvField> mv)
+    internal static void VvcLumaMvMergeMode(VvcLocal lc, int mergeIdx, int ciipFlag, ref MvField mv)
     {
         CodingUnit cu = lc.Cu;
         InlineArray6<MvField> candListBuf = default;
@@ -795,9 +804,9 @@ internal static partial class Vvc
 
         VvcSetNeighbourAvailable(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight);
         MvMergeMode(lc, mergeIdx, candList.P());
-        mv[0] = candList[mergeIdx];
+        mv = candList[mergeIdx];
         // ciip flag in not inhritable
-        mv.V.CiipFlag = (byte)ciipFlag;
+        mv.CiipFlag = (byte)ciipFlag;
     }
 
     /// <summary>8.5.4.2 Derivation process for luma motion vectors for geometric partitioning merge mode</summary>

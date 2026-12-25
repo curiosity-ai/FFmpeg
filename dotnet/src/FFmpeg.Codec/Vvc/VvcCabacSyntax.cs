@@ -145,7 +145,7 @@ internal static partial class Vvc
         return value;
     }
 
-    internal static void GetLeftTop(VvcLocal lc, Ptr<byte> left, Ptr<byte> top, int x0, int y0, HPtr<byte> leftCtx, HPtr<byte> topCtx)
+    internal static void GetLeftTop(VvcLocal lc, ref byte left, ref byte top, int x0, int y0, HPtr<byte> leftCtx, HPtr<byte> topCtx)
     {
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = fc.Ps.Sps;
@@ -156,15 +156,15 @@ internal static partial class Vvc
         int yCb = y0 >> sps.MinCbLog2SizeY;
 
         if (lc.CtbLeftFlag != 0 || x0b != 0)
-            left[0] = leftCtx[yCb * minCbWidth + (xCb - 1)];
+            left = leftCtx[yCb * minCbWidth + (xCb - 1)];
         if (lc.CtbUpFlag != 0 || y0b != 0)
-            top[0] = topCtx[(yCb - 1) * minCbWidth + xCb];
+            top = topCtx[(yCb - 1) * minCbWidth + xCb];
     }
 
     internal static byte GetInc(VvcLocal lc, HPtr<byte> ctx)
     {
         byte left = 0, top = 0;
-        GetLeftTop(lc, new Ptr<byte>(ref left), new Ptr<byte>(ref top), lc.Cu.X0, lc.Cu.Y0, ctx, ctx);
+        GetLeftTop(lc, ref left, ref top, lc.Cu.X0, lc.Cu.Y0, ctx, ctx);
         return (byte)(left + top);
     }
 
@@ -274,20 +274,21 @@ internal static partial class Vvc
         return i;
     }
 
-    internal static int VvcSplitCuFlag(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int isChroma, Ptr<VvcAllowedSplit> a)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static int VvcSplitCuFlag(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int isChroma, ref VvcAllowedSplit a)
     {
         VvcFrameCtx fc = lc.Fc;
         VvcPps pps = fc.Ps.Pps;
         bool isInside = x0 + cbWidth <= pps.Width && y0 + cbHeight <= pps.Height;
 
-        if ((a.V.Btv != 0 || a.V.Bth != 0 || a.V.Ttv != 0 || a.V.Tth != 0 || a.V.Qt != 0) && isInside)
+        if ((a.Btv != 0 || a.Bth != 0 || a.Ttv != 0 || a.Tth != 0 || a.Qt != 0) && isInside)
         {
             byte inc = 0, leftHeight = (byte)cbHeight, topWidth = (byte)cbWidth;
 
-            GetLeftTop(lc, new Ptr<byte>(ref leftHeight), new Ptr<byte>(ref topWidth), x0, y0, fc.Tab.CbHeight[isChroma], fc.Tab.CbWidth[isChroma]);
+            GetLeftTop(lc, ref leftHeight, ref topWidth, x0, y0, fc.Tab.CbHeight[isChroma], fc.Tab.CbWidth[isChroma]);
             inc += (byte)(leftHeight < cbHeight ? 1 : 0);
             inc += (byte)(topWidth < cbWidth ? 1 : 0);
-            inc += (byte)((a.V.Btv + a.V.Bth + a.V.Ttv + a.V.Tth + 2 * a.V.Qt - 1) / 2 * 3);
+            inc += (byte)((a.Btv + a.Bth + a.Ttv + a.Tth + 2 * a.Qt - 1) / 2 * 3);
 
             return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), SPLIT_CU_FLAG + inc);
         }
@@ -300,7 +301,7 @@ internal static partial class Vvc
         int inc = 0;
         byte depthLeft = 0, depthTop = 0;
 
-        GetLeftTop(lc, new Ptr<byte>(ref depthLeft), new Ptr<byte>(ref depthTop), x0, y0, fc.Tab.CqtDepth[chType], fc.Tab.CqtDepth[chType]);
+        GetLeftTop(lc, ref depthLeft, ref depthTop, x0, y0, fc.Tab.CqtDepth[chType], fc.Tab.CqtDepth[chType]);
         inc += depthLeft > cqtDepth ? 1 : 0;
         inc += depthTop > cqtDepth ? 1 : 0;
         inc += (cqtDepth >= 2 ? 1 : 0) * 3;
@@ -308,13 +309,13 @@ internal static partial class Vvc
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), SPLIT_QT_FLAG + inc);
     }
 
-    internal static int MttSplitCuVerticalFlagDecode(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int chType, Ptr<VvcAllowedSplit> a)
+    internal static int MttSplitCuVerticalFlagDecode(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int chType, ref VvcAllowedSplit a)
     {
-        if ((a.V.Bth != 0 || a.V.Tth != 0) && (a.V.Btv != 0 || a.V.Ttv != 0))
+        if ((a.Bth != 0 || a.Tth != 0) && (a.Btv != 0 || a.Ttv != 0))
         {
             int inc = 0;
-            int v = a.V.Btv + a.V.Ttv;
-            int h = a.V.Bth + a.V.Tth;
+            int v = a.Btv + a.Ttv;
+            int h = a.Bth + a.Tth;
             if (v > h)
                 inc = 4;
             else if (v < h)
@@ -342,7 +343,7 @@ internal static partial class Vvc
             }
             return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), MTT_SPLIT_CU_VERTICAL_FLAG + inc);
         }
-        return !(a.V.Bth != 0 || a.V.Tth != 0) ? 1 : 0;
+        return !(a.Bth != 0 || a.Tth != 0) ? 1 : 0;
     }
 
     internal static int MttSplitCuBinaryFlagDecode(VvcLocal lc, int mttSplitCuVerticalFlag, int mttDepth)
@@ -351,29 +352,30 @@ internal static partial class Vvc
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), MTT_SPLIT_CU_BINARY_FLAG + inc);
     }
 
-    internal static int VvcSplitMode(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int cqtDepth, int mttDepth, int chType, Ptr<VvcAllowedSplit> a)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static int VvcSplitMode(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int cqtDepth, int mttDepth, int chType, ref VvcAllowedSplit a)
     {
-        bool allowNoQt = a.V.Btv != 0 || a.V.Bth != 0 || a.V.Ttv != 0 || a.V.Tth != 0;
+        bool allowNoQt = a.Btv != 0 || a.Bth != 0 || a.Ttv != 0 || a.Tth != 0;
         int splitQtFlag = 0;
         int mttSplitCuVerticalFlag = 0;
         int mttSplitCuBinaryFlag = 0;
         Span<int> mttSplitModes = [SPLIT_TT_HOR, SPLIT_BT_HOR, SPLIT_TT_VER, SPLIT_BT_VER];
-        if (allowNoQt && a.V.Qt != 0)
+        if (allowNoQt && a.Qt != 0)
             splitQtFlag = SplitQtFlagDecode(lc, x0, y0, chType, cqtDepth);
         else
-            splitQtFlag = !allowNoQt || a.V.Qt != 0 ? 1 : 0;
+            splitQtFlag = !allowNoQt || a.Qt != 0 ? 1 : 0;
         if (splitQtFlag != 0)
             return SPLIT_QT;
-        mttSplitCuVerticalFlag = MttSplitCuVerticalFlagDecode(lc, x0, y0, cbWidth, cbHeight, chType, a);
-        if ((a.V.Btv != 0 && a.V.Ttv != 0 && mttSplitCuVerticalFlag != 0) || (a.V.Bth != 0 && a.V.Tth != 0 && mttSplitCuVerticalFlag == 0))
+        mttSplitCuVerticalFlag = MttSplitCuVerticalFlagDecode(lc, x0, y0, cbWidth, cbHeight, chType, ref a);
+        if ((a.Btv != 0 && a.Ttv != 0 && mttSplitCuVerticalFlag != 0) || (a.Bth != 0 && a.Tth != 0 && mttSplitCuVerticalFlag == 0))
             mttSplitCuBinaryFlag = MttSplitCuBinaryFlagDecode(lc, mttSplitCuVerticalFlag, mttDepth);
         else
         {
-            if (a.V.Btv == 0 && a.V.Bth == 0)
+            if (a.Btv == 0 && a.Bth == 0)
                 mttSplitCuBinaryFlag = 0;
-            else if (a.V.Ttv == 0 && a.V.Tth == 0)
+            else if (a.Ttv == 0 && a.Tth == 0)
                 mttSplitCuBinaryFlag = 1;
-            else if (a.V.Bth != 0 && a.V.Ttv != 0)
+            else if (a.Bth != 0 && a.Ttv != 0)
                 mttSplitCuBinaryFlag = 1 - mttSplitCuVerticalFlag;
             else
                 mttSplitCuBinaryFlag = mttSplitCuVerticalFlag;
@@ -386,7 +388,7 @@ internal static partial class Vvc
         VvcFrameCtx fc = lc.Fc;
         byte inc = 0, left = MODE_INTER, top = MODE_INTER;
 
-        GetLeftTop(lc, new Ptr<byte>(ref left), new Ptr<byte>(ref top), x0, y0, fc.Tab.Cpm[chType], fc.Tab.Cpm[chType]);
+        GetLeftTop(lc, ref left, ref top, x0, y0, fc.Tab.Cpm[chType], fc.Tab.Cpm[chType]);
         inc = (byte)(left == MODE_INTRA || top == MODE_INTRA ? 1 : 0);
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), NON_INTER_FLAG + inc);
     }
@@ -397,7 +399,7 @@ internal static partial class Vvc
         CodingUnit cu = lc.Cu;
         byte inc = 0, left = MODE_INTER, top = MODE_INTER;
 
-        GetLeftTop(lc, new Ptr<byte>(ref left), new Ptr<byte>(ref top), cu.X0, cu.Y0, fc.Tab.Cpm[isChroma], fc.Tab.Cpm[isChroma]);
+        GetLeftTop(lc, ref left, ref top, cu.X0, cu.Y0, fc.Tab.Cpm[isChroma], fc.Tab.Cpm[isChroma]);
         inc = (byte)(left == MODE_INTRA || top == MODE_INTRA ? 1 : 0);
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), PRED_MODE_FLAG + inc);
     }
@@ -440,7 +442,7 @@ internal static partial class Vvc
         byte leftMode = MODE_INTER, topMode = MODE_INTER;
         int inc = 0;
 
-        GetLeftTop(lc, new Ptr<byte>(ref leftMode), new Ptr<byte>(ref topMode), cu.X0, cu.Y0, fc.Tab.Cpm[isChroma], fc.Tab.Cpm[isChroma]);
+        GetLeftTop(lc, ref leftMode, ref topMode, cu.X0, cu.Y0, fc.Tab.Cpm[isChroma], fc.Tab.Cpm[isChroma]);
         inc = (leftMode == MODE_IBC ? 1 : 0) + (topMode == MODE_IBC ? 1 : 0);
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), PRED_MODE_IBC_FLAG + inc);
     }
@@ -448,7 +450,7 @@ internal static partial class Vvc
     internal static byte GetMipInc(VvcLocal lc, HPtr<byte> ctx)
     {
         byte left = 0, top = 0;
-        GetLeftTop(lc, new Ptr<byte>(ref left), new Ptr<byte>(ref top), lc.Cu.X0, lc.Cu.Y0, ctx, ctx);
+        GetLeftTop(lc, ref left, ref top, lc.Cu.X0, lc.Cu.Y0, ctx, ctx);
         return (byte)((left & 1) + (top & 1));
     }
 
@@ -603,8 +605,8 @@ internal static partial class Vvc
         byte leftAffine = 0, topAffine = 0;
         VvcFrameCtx fc = lc.Fc;
 
-        GetLeftTop(lc, new Ptr<byte>(ref leftMerge), new Ptr<byte>(ref topMerge), x0, y0, fc.Tab.Msf, fc.Tab.Msf);
-        GetLeftTop(lc, new Ptr<byte>(ref leftAffine), new Ptr<byte>(ref topAffine), x0, y0, fc.Tab.Iaf, fc.Tab.Iaf);
+        GetLeftTop(lc, ref leftMerge, ref topMerge, x0, y0, fc.Tab.Msf, fc.Tab.Msf);
+        GetLeftTop(lc, ref leftAffine, ref topAffine, x0, y0, fc.Tab.Iaf, fc.Tab.Iaf);
         return (leftMerge != 0 || leftAffine != 0 ? 1 : 0) + (topMerge + topAffine);
     }
 
@@ -659,14 +661,14 @@ internal static partial class Vvc
         return GetCabacBypass(lc.Ep.Cc) << 1 | GetCabacBypass(lc.Ep.Cc);
     }
 
-    internal static void VvcMmvdOffsetCoding(VvcLocal lc, Ptr<Mv> mmvdOffset, int phMmvdFullpelOnlyFlag)
+    internal static void VvcMmvdOffsetCoding(VvcLocal lc, ref Mv mmvdOffset, int phMmvdFullpelOnlyFlag)
     {
         int shift = phMmvdFullpelOnlyFlag != 0 ? 4 : 2;
         int mmvdDistance = 1 << MmvdDistanceIdxDecode(lc) + shift;
         int mmvdDirectionIdx = MmvdDirectionIdxDecode(lc);
         Span<int> mmvdSigns = [1, 0, -1, 0, 0, 1, 0, -1];
-        mmvdOffset.V.X = mmvdDistance * mmvdSigns[mmvdDirectionIdx * 2];
-        mmvdOffset.V.Y = mmvdDistance * mmvdSigns[mmvdDirectionIdx * 2 + 1];
+        mmvdOffset.X = mmvdDistance * mmvdSigns[mmvdDirectionIdx * 2];
+        mmvdOffset.Y = mmvdDistance * mmvdSigns[mmvdDirectionIdx * 2 + 1];
     }
 
     internal static int GetLumaPredMode(VvcLocal lc)
