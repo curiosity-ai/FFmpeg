@@ -1,5 +1,6 @@
 // Port of libavcodec/svq1enc.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -259,23 +260,73 @@ internal sealed class Svq1Encoder : MpvEnc
         }
     }
 
-    /// <summary>ssd_int8_vs_int16; the length is 8, 16, 32 or 64.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int Ssd(ReadOnlySpan<sbyte> a, ReadOnlySpan<short> b)
+    /// <summary>
+    /// The 16 vectors of each stage and level in the order that Nearest needs: for each pair of samples the pairs of all vectors.
+    /// After them come the squared lengths and the sums of the vectors, 16 each.
+    /// </summary>
+    private sealed class Codebook
     {
-        if (a.Length == 8)
+        public static readonly Codebook Intra = new(Svq1EncTables.IntraCodebooks, Svq1EncTables.IntraCodebookSums), Inter = new(Svq1EncTables.InterCodebooks, Svq1EncTables.InterCodebookSums);
+        private readonly short[][] _pairs = new short[4][];
+        private readonly int[][] _numbers = new int[4][];
+
+        private Codebook(ReadOnlySpan<sbyte> books, ReadOnlySpan<sbyte> sums)
         {
-            var d = Vector128.WidenLower(Vector64.Create(a).ToVector128()) - Vector128.Create(b);
-            return Vector128.Sum(Simd.MulAddPairs(d, d));
+            for (int level = 0; level < 4; level++)
+            {
+                int size = 8 << level;
+                var book = books.Slice(768 * ((1 << level) - 1), 96 * size);
+                var pairs = _pairs[level] = new short[96 * size];
+                var numbers = _numbers[level] = new int[6 * 32];
+                for (int i = 0; i < 96; i++)
+                {
+                    int stage = i >> 4, vector = i & 15, squares = 0;
+                    for (int j = 0; j < size; j++)
+                    {
+                        int v = book[i * size + j];
+                        pairs[stage * 16 * size + (j >> 1) * 32 + 2 * vector + (j & 1)] = (short)v;
+                        squares += v * v;
+                    }
+                    numbers[32 * stage + vector] = squares;
+                    numbers[32 * stage + 16 + vector] = sums[level * 96 + i];
+                }
+            }
         }
-        var sum = Vector256<int>.Zero;
-        for (; a.Length >= 16 && b.Length >= 16; a = a[16..], b = b[16..])
+
+        public ReadOnlySpan<short> Pairs(int level, int stage) => _pairs[level].AsSpan(stage * 128 << level, 128 << level);
+        public ReadOnlySpan<int> Numbers(int level, int stage) => _numbers[level].AsSpan(32 * stage, 32);
+    }
+
+    /// <summary>
+    /// The first vector with the smallest score, (block - vector) ^ 2 without the part of the mean. All 16 at once: the squares are
+    /// block ^ 2 - 2 * block * vector + vector ^ 2.
+    /// </summary>
+    private static (int Vector, int Score) Nearest(ReadOnlySpan<short> block, ReadOnlySpan<short> pairs, ReadOnlySpan<int> numbers, int sum, int squares, int shift)
+    {
+        Vector256<int> dot0 = default, dot1 = default;
+        for (; block.Length >= 2 && pairs.Length >= 32; block = block[2..], pairs = pairs[32..])
         {
-            var (lo, hi) = Vector128.Widen(Vector128.Create(a));
-            var d = Vector256.Create(lo, hi) - Vector256.Create(b);
-            sum += Avx2.IsSupported ? Avx2.MultiplyAddAdjacent(d, d) : Vector256.Create(Simd.MulAddPairs(d.GetLower(), d.GetLower()), Simd.MulAddPairs(d.GetUpper(), d.GetUpper()));
+            var pair = Vector256.Create((ushort)block[0] | block[1] << 16).AsInt16();
+            dot0 += Simd.MulAddPairs(Vector256.Create(pairs[..16]), pair);
+            dot1 += Simd.MulAddPairs(Vector256.Create(pairs.Slice(16, 16)), pair);
         }
-        return Vector256.Sum(sum);
+        var score0 = Score(dot0, numbers[..8], numbers.Slice(16, 8), sum, squares, shift);
+        var score1 = Score(dot1, numbers.Slice(8, 8), numbers.Slice(24, 8), sum, squares, shift);
+        var v = Vector256.Min(score0, score1);
+        var m = Vector128.Min(v.GetLower(), v.GetUpper());
+        m = Vector128.Min(m, Vector128.Shuffle(m, Vector128.Create(2, 3, 0, 1)));
+        m = Vector128.Min(m, Vector128.Shuffle(m, Vector128.Create(1, 0, 3, 2)));
+        int best = m[0];
+        var all = Vector256.Create(best);
+        return (BitOperations.TrailingZeroCount(Vector256.Equals(score0, all).ExtractMostSignificantBits() | Vector256.Equals(score1, all).ExtractMostSignificantBits() << 8), best);
+    }
+
+    /// <summary>The differences of the sums have at most 16 bits: 64 samples below 1024.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Score(Vector256<int> dot, ReadOnlySpan<int> squares, ReadOnlySpan<int> sums, int blockSum, int blockSquares, int shift)
+    {
+        var diff = Vector256.Create(blockSum) - Vector256.Create(sums);
+        return Vector256.Create(blockSquares) - (dot << 1) + Vector256.Create(squares) - ((diff * diff) >>> shift);
     }
 
     /// <summary>block[0] = src - ref (or src); returns the sum and the sum of squares.</summary>
@@ -327,20 +378,17 @@ internal sealed class Svq1Encoder : MpvEnc
         Span<int> vectors = stackalloc int[6];
         if (level < 4)
         {
-            var sums = (intra ? Svq1EncTables.IntraCodebookSums : Svq1EncTables.InterCodebookSums).Slice(level * 96, 96);
+            var codebook = intra ? Codebook.Intra : Codebook.Inter;
             var book = (intra ? Svq1EncTables.IntraCodebooks : Svq1EncTables.InterCodebooks).Slice(768 * ((1 << level) - 1), 96 * size);
-            int sum = sum0;
+            int sum = sum0, squares = score;
             for (int stage = 0; stage < 6; stage++)
             {
                 ReadOnlySpan<short> b = block.Slice(stage * 256, size);
-                int vs = int.MaxValue, vec = 0;
-                for (int i = 0; i < 16; i++)
-                {
-                    int diff = sum - sums[stage * 16 + i];
-                    int s = Ssd(book.Slice((stage * 16 + i) * size, size), b) - (int)(diff * (long)diff >> shift);
-                    if (s < vs) (vs, vec) = (s, i);
-                }
-                sum -= sums[stage * 16 + vec];
+                var numbers = codebook.Numbers(level, stage);
+                var (vec, vs) = Nearest(b, codebook.Pairs(level, stage), numbers, sum, squares, shift);
+                sum -= numbers[16 + vec];
+                // The squares of what is left are in the score
+                squares = vs + (int)((uint)(sum * sum) >> shift);
                 int vm = Math.Clamp((sum + (size >> 1)) >> shift, intra ? 0 : -256, 255);
                 vectors[stage] = vec;
                 var v = book.Slice((stage * 16 + vec) * size, size);

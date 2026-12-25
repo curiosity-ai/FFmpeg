@@ -541,7 +541,7 @@ internal class H263Encoder : MpvEnc
         return aicBits < interBits && wrong > 63;
     }
 
-    private void EncodeBlock(MpvContext s, ref PutBits pb, int n)
+    private void EncodeBlock(MpvContext s, ref PutBits output, int n)
     {
         var block = s.Block(n);
         int last = s.BlockLastIndex[n], i = 0;
@@ -552,18 +552,19 @@ internal class H263Encoder : MpvEnc
             if (level > 254) block[0] = 254;
             else if (level < 1) block[0] = 1;
             level = block[0];
-            pb.Put(8, level == 128 ? 255 : level);
+            output.Put(8, level == 128 ? 255 : level);
             i = 1;
         }
         else if (s.MbIntra || AltInterVlc && UseAicTable(s, block, last)) rl = H263Enc.Aic;
         var scan = IntraScan.Perm;
         var packed = rl.Packed;
         int prev = i - 1;
-        for (; i <= last; i++)
+        if (last < i) return;
+        var pb = output;
+        for (ulong left = IntraScan.NonZero(block) & ulong.MaxValue >> 63 - last & ulong.MaxValue << i; left != 0; left &= left - 1)
         {
-            int slevel = block[scan[i & 63]];
-            if (slevel == 0) continue;
-            int sign = slevel >> 31, level = (slevel ^ sign) - sign, run = i - prev - 1, l = i == last ? 1 : 0;
+            i = BitOperations.TrailingZeroCount(left);
+            int slevel = block[scan[i & 63]], sign = slevel >> 31, level = (slevel ^ sign) - sign, run = i - prev - 1, l = i == last ? 1 : 0;
             uint c = (uint)level < 64 ? packed[(l << 12 | run << 6 | level) & 8191] : 0;
             prev = i;
             if (c != 0)
@@ -586,6 +587,7 @@ internal class H263Encoder : MpvEnc
             else if (level < 64) pb.Put(15, l << 13 | run << 7 | slevel & 0x7F);
             else pb.Put(19, 1 << 18 | l << 17 | run << 11 | slevel & 0x7FF);
         }
+        output = pb;
     }
 
     /// <summary>h263p_encode_umotion.</summary>

@@ -462,22 +462,23 @@ internal sealed class MsMpeg4Encoder : MpvEnc
             runDiff = _version > V2 ? 1 : 0;
             scan = InterScan.Perm.AsSpan(0, 64);
         }
+        ulong nonZero = (intra ? IntraScan : InterScan).NonZero(block);
         if (_version >= Wmv1 && last > 0)
         {
-            for (last = 63; last >= 0; last--)
-                if (block[scan[last] & 63] != 0) break;
+            last = 63 - BitOperations.LeadingZeroCount(nonZero);
             s.BlockLastIndex[n] = last;
         }
         int prev = i - 1;
         var stats = _stats.AsSpan(((intra ? 2 : 0) + (n > 3 ? 1 : 0)) * Max * Max * 2, Max * Max * 2);
-        for (; i <= last; i++)
+        ulong left = last < i ? 0 : nonZero & ulong.MaxValue >> 63 - last & ulong.MaxValue << i;
+        stats[(40 * Max + 63) * 2] += BitOperations.PopCount(left);
+        for (; left != 0; left &= left - 1)
         {
+            i = BitOperations.TrailingZeroCount(left);
             int slevel = block[scan[i & 63] & 63];
-            if (slevel == 0) continue;
             int run = i - prev - 1, isLast = i == last ? 1 : 0, sign = slevel < 0 ? 1 : 0, level = Math.Abs(slevel);
             prev = i;
             if (level < Max) stats[(level * Max + run) * 2 + isLast]++;
-            stats[(40 * Max + 63) * 2]++;
             uint c = rl.Code(isLast, run, level);
             if (c != 0) pb.Put((int)(c & 0xFF), c >> 8 | (uint)sign);
             else Escape(s, ref pb, rl, isLast, run, level, slevel, runDiff);

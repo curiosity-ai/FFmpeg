@@ -104,6 +104,11 @@ internal static class Simd
         return Vector256.Create(lo, hi).AsInt32();
     }
 
+    /// <summary>Shuffles the bytes of each half; an index of 255 gives 0, other indices are below 16.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<byte> ShuffleLanes(Vector256<byte> v, Vector256<byte> order) => Avx2.IsSupported ? Avx2.Shuffle(v, order)
+        : Vector256.Create(Vector128.Shuffle(v.GetLower(), order.GetLower()), Vector128.Shuffle(v.GetUpper(), order.GetUpper()));
+
     /// <summary>Narrows signed 16 bit to bytes with unsigned saturation.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<byte> PackUs(Vector256<short> v) => PackUs(v.GetLower(), v.GetUpper());

@@ -202,6 +202,7 @@ public class OpenH264EncoderTests
     [Fact]
     public void DoesNotBecomeTheDefault()
     {
+        NeedsReference();
         Assert.Contains(CodecRegistry.Encoders, static e => e.Name == "libopenh264" && e.Id == CodecId.H264);
         AssertSame(Clip("motion", frames: 5), "-map 0:v -threads 1 -f mp4", dir: EncoderRef);
     }

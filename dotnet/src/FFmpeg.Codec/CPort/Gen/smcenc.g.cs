@@ -22,7 +22,6 @@ internal partial class SmcEnc : Dsp
     public const int CPAIR = 2;
     public const int CQUAD = 4;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    private PU8 smc_encode_stream_block_values = PU8.New(16);
     private PU8 smc_encode_stream_quad = PU8.New(4);
     private PU8 smc_encode_stream_octet = PU8.New(8);
     private PutByteContext smc_encode_frame_pb = new PutByteContext();
@@ -177,15 +176,7 @@ internal partial class SmcEnc : Dsp
             {
                 int y_size3 = imin(4, height - cur_y);
                 int x_size3 = imin(4, width - cur_x);
-                int nb_elements = x_size3 * y_size3;
-                PU8 block_values = smc_encode_stream_block_values;
-                block_values.Clear(16);
-                for (int y3 = 0; y3 < y_size3; y3++)
-                {
-                    memcpy(block_values + y3 * x_size3, pixel_ptr + (int)(y3 * stride), (int)(ulong)x_size3);
-                }
-                qsort(block_values, (ulong)nb_elements, 1UL, smc_cmp_values);
-                s.next_nb_distinct = count_distinct_items(block_values, s.next_distinct_values, nb_elements);
+                s.next_nb_distinct = c2cs_distinct(pixel_ptr, stride, x_size3, y_size3, s.next_distinct_values);
                 if (coded_blocks == 0)
                 {
                     memcpy(distinct_values, s.next_distinct_values, 16);
@@ -198,7 +189,7 @@ internal partial class SmcEnc : Dsp
                         break;
                     }
                 }
-                s.mono_value = block_values.V;
+                s.mono_value = s.next_distinct_values.V;
                 coded_distinct = s.nb_distinct;
                 coded_blocks++;
                 if (coded_distinct > 1 && coded_blocks >= 16)
@@ -317,11 +308,11 @@ internal partial class SmcEnc : Dsp
                         byte value = s.color_pairs[color_table_index * 2 + 1];
                         ushort flags = 0;
                         int shift = 15;
-                        for (int y4 = 0; y4 < y_size4; y4++)
+                        for (int y3 = 0; y3 < y_size4; y3++)
                         {
                             for (int x = 0; x < x_size4; x++)
                             {
-                                flags |= (ushort)((value == pixel_ptr[(int)(x + y4 * stride)] ? 1 : 0) << shift);
+                                flags |= (ushort)((value == pixel_ptr[(int)(x + y3 * stride)] ? 1 : 0) << shift);
                                 shift--;
                             }
                             shift -= 4 - x_size4;
@@ -386,11 +377,11 @@ internal partial class SmcEnc : Dsp
                         {
                             quad[k] = s.color_quads[color_table_index * 4 + k];
                         }
-                        for (int y5 = 0; y5 < y_size5; y5++)
+                        for (int y4 = 0; y4 < y_size5; y4++)
                         {
                             for (int x2 = 0; x2 < x_size5; x2++)
                             {
-                                int pixel = pixel_ptr[(int)(x2 + y5 * stride)];
+                                int pixel = pixel_ptr[(int)(x2 + y4 * stride)];
                                 uint idx = 0u;
                                 for (int w = 0; w < CQUAD; w++)
                                 {
@@ -467,11 +458,11 @@ internal partial class SmcEnc : Dsp
                         {
                             octet[k2] = s.color_octets[color_table_index * 8 + k2];
                         }
-                        for (int y6 = 0; y6 < y_size6; y6++)
+                        for (int y5 = 0; y5 < y_size6; y5++)
                         {
                             for (int x3 = 0; x3 < x_size6; x3++)
                             {
-                                int pixel2 = pixel_ptr[(int)(x3 + y6 * stride)];
+                                int pixel2 = pixel_ptr[(int)(x3 + y5 * stride)];
                                 ulong idx2 = 0UL;
                                 for (int w2 = 0; w2 < COCTET; w2++)
                                 {
@@ -511,18 +502,18 @@ internal partial class SmcEnc : Dsp
                     {
                         int y_size7 = imin(4, height - cur_y);
                         int x_size7 = imin(4, width - cur_x);
-                        for (int y7 = 0; y7 < y_size7; y7++)
+                        for (int y6 = 0; y6 < y_size7; y6++)
                         {
                             for (int x4 = 0; x4 < x_size7; x4++)
                             {
-                                bytestream2_put_byte(pb, pixel_ptr[(int)(x4 + y7 * stride)]);
+                                bytestream2_put_byte(pb, pixel_ptr[(int)(x4 + y6 * stride)]);
                             }
                             for (int x5 = x_size7; x5 < 4; x5++)
                             {
                                 bytestream2_put_byte(pb, 0u);
                             }
                         }
-                        for (int y8 = y_size7; y8 < 4; y8++)
+                        for (int y7 = y_size7; y7 < 4; y7++)
                         {
                             for (int x6 = 0; x6 < 4; x6++)
                             {

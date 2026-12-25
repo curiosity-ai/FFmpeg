@@ -94,12 +94,8 @@ internal partial class FitsEnc : Dsp
                 PU8 ptr = p.data[map[k]] + (avctx.height - i - 1) * p.linesize[map[k]];
                 if (bitpix == 16)
                 {
-                    for (j = 0; j < avctx.width; j++)
-                    {
-                        // subtracting bzero is equivalent to first bit flip
-                        bytestream_put_be16(ref bytestream, (uint)(AV_RB16(ptr) ^ flip));
-                        ptr += 2;
-                    }
+                    c2cs_row16(bytestream, ptr, avctx.width);
+                    bytestream += 2 * avctx.width;
                 }
                 else
                 {

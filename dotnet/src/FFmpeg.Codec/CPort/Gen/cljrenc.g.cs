@@ -42,15 +42,22 @@ internal partial class CljrEnc : Dsp
         {
             return ret;
         }
-        init_put_bits(pb, pkt.data, pkt.size);
+        PU8 dst = pkt.data;
         for (y = 0; y < avctx.height; y++)
         {
             PU8 luma = p.data.V + y * p.linesize.V;
             PU8 cb = p.data[1] + y * p.linesize[1];
             PU8 cr = p.data[2] + y * p.linesize[2];
             PU8 luma_tmp = encode_frame_luma_tmp;
-            for (x = 0; x < avctx.width; x += 4)
+            x = avctx.width & ~3;
+            dither = c2cs_pack_row(luma, cb, cr, dst, x / 4, a.dither_type, y, dither);
+            dst += x;
+            if (x < avctx.width)
             {
+                init_put_bits(pb, dst, 4);
+                luma += x;
+                cb += x / 4;
+                cr += x / 4;
                 switch (a.dither_type)
                 {
                     case 0:
@@ -76,9 +83,10 @@ internal partial class CljrEnc : Dsp
                 luma += 4;
                 put_bits(pb, 6, 253u * (cb.Get() + (dither >> 18 & 3u)) >> 10);
                 put_bits(pb, 6, 253u * (cr.Get() + (dither >> 16 & 3u)) >> 10);
+                flush_put_bits(pb);
+                dst += 4;
             }
         }
-        flush_put_bits(pb);
         got_packet = 1;
         return 0;
     }

@@ -18,7 +18,6 @@ internal partial class BitPackedEnc : Dsp
     public const int EINVAL = 22;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
     public delegate int Fn19(AVCodecContext a0, AVPacket a1, AVFrame a2);
-    private PutBitContext encode_yuv422p10_pb = new PutBitContext();
 
     public int encode_yuv422p10(AVCodecContext avctx, AVPacket pkt, AVFrame frame)
     {
@@ -28,29 +27,20 @@ internal partial class BitPackedEnc : Dsp
         PU16 y = default;
         PU16 u = default;
         PU16 v = default;
-        PutBitContext pb = encode_yuv422p10_pb;
         ret = ff_get_encode_buffer(avctx, pkt, buf_size, 0);
         if (ret < 0)
         {
             return ret;
         }
         dst = pkt.data;
-        init_put_bits(pb, dst, buf_size);
         for (int i = 0; i < avctx.height; i++)
         {
             y = (frame.data.V + i * frame.linesize.V).U16();
             u = (frame.data[1] + i * frame.linesize[1]).U16();
             v = (frame.data[2] + i * frame.linesize[2]).U16();
-            for (int j = 0; j < avctx.width; j += 2)
-            {
-                // u, y0, v, y1
-                put_bits(pb, 10, av_clip_uintp2_c(u.Get(), 10));
-                put_bits(pb, 10, av_clip_uintp2_c(y.Get(), 10));
-                put_bits(pb, 10, av_clip_uintp2_c(v.Get(), 10));
-                put_bits(pb, 10, av_clip_uintp2_c(y.Get(), 10));
-            }
+            c2cs_pack_row(y, u, v, dst, avctx.width / 2);
+            dst += avctx.width / 2 * 5;
         }
-        flush_put_bits(pb);
         return 0;
     }
 

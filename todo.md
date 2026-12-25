@@ -163,6 +163,7 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
   LAME built with -ffast-math differs from that by up to 0.033 dB. 0.83-1.01 times the time of `reference-lame/fast` on a busy machine. The LAME in
   `reference-encoders` is built without optimisation, so do not compare speed with it
 - [x] H.265: kvazaar 2.3.2 (BSD-3-Clause), as `libkvazaar`: byte-identical (C with `threads=0` where its threads make it unrepeatable: oba, and lambda with `open-gop=0`); 0.85-1.01 times the time of C
+- [ ] Translated codecs do not check the allowed range of their private options (`vc2 -slice_width 16` works, C refuses it)
 - [ ] `-color_primaries`, `-color_trc`, `-colorspace`, `-color_range`, `-chroma_sample_location` on the command line (`setparams` works)
 - [ ] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`
 

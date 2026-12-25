@@ -416,8 +416,16 @@ internal abstract partial class CLib
     public static int ff_alloc_packet(AVCodecContext c, AVPacket p, long size)
     {
         if (size < 0 || size > int.MaxValue - 64) return -22;
-        if (p.data.IsNull || p.data.A.Length < size + 64) p.data = PU8.Alloc(size);
-        p.data.O = 0;
+        if (p.Target is { } t)
+        {
+            t.Alloc((int)size);
+            p.data = new(t.Storage.Array, t.Storage.Offset);
+        }
+        else
+        {
+            if (p.data.IsNull || p.data.A.Length < size + 64) p.data = PU8.Alloc(size);
+            p.data.O = 0;
+        }
         p.size = (int)size;
         return 0;
     }

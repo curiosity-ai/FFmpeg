@@ -39,50 +39,6 @@ internal partial class PcxEnc : Dsp
         return dst;
     }
 
-    /// <summary>PCX run-length encoder @param dst output buffer @param dst_size size of output buffer @param src input buffer @param src_plane_size size of one plane of input buffer in bytes, an odd                       size is padded with a zero byte @param nplanes number of planes in input buffer @return number of bytes written to dst or -1 on error @bug will not work for nplanes != 1 &amp;&amp; bpp != 8</summary>
-    public int pcx_rle_encode(PU8 dst, int dst_size, PU8 src, int src_plane_size, int nplanes)
-    {
-        int p = 0;
-        PU8 dst_start = dst;
-        int pad = src_plane_size & 1;
-        // check worst-case upper bound on dst_size
-        if (dst_size < 2L * (src_plane_size + pad) * nplanes || src_plane_size <= 0)
-        {
-            return -EINVAL;
-        }
-        for (p = 0; p < nplanes; p++)
-        {
-            int count = 1;
-            int i = 0;
-            int zero_pad = pad;
-            PU8 src_plane = src + p;
-            byte prev = src_plane.V;
-            for (i = 1; i < src_plane_size; i++)
-            {
-                byte cur = src_plane[i * nplanes];
-                if (cur == prev && count < 0x3F)
-                {
-                    ++count;
-                    continue;
-                }
-                dst = put_run(dst, prev, count);
-                count = 1;
-                prev = cur;
-            }
-            if (zero_pad != 0 && prev == 0 && count < 0x3F)
-            {
-                count++;
-                zero_pad = 0;
-            }
-            dst = put_run(dst, prev, count);
-            if (zero_pad != 0)
-            {
-                dst.Put(0);
-            }
-        }
-        return (int)(dst - dst_start);
-    }
-
     public int pcx_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
         PU8 buf_end = default;

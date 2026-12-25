@@ -135,6 +135,16 @@ internal sealed class AVFrameSideData { public PU8 data; public ulong size; publ
 
 internal partial class Dsp
 {
+    public const int AV_EF_EXPLODE = 8;
+
+    public sealed class Node : ICStruct<Node>
+    {
+        public short sym, n0;
+        public uint count;
+        public void CopyFrom(Node o) => (sym, n0, count) = (o.sym, o.n0, o.count);
+        public void Clear() { sym = n0 = 0; count = 0; }
+    }
+
     /// <summary>ff_huff_build_tree with a comparison that is a total order, so that the sort is unambiguous.</summary>
     public int ff_huff_build_tree(object? log, VLC vlc, int nb_codes, int nb_bits, SPtr<Node> nodes, Func<object, object, int> cmp, int flags)
     {

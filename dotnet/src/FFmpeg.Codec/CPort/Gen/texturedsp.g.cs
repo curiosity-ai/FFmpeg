@@ -29,21 +29,21 @@ internal partial class Dsp
 
     public sealed class TextureDSPContext : ICStruct<TextureDSPContext>
     {
-        public Fn16 dxt1_block;
-        public Fn16 dxt1a_block;
-        public Fn16 dxt2_block;
-        public Fn16 dxt3_block;
-        public Fn16 dxt4_block;
-        public Fn16 dxt5_block;
-        public Fn16 dxt5y_block;
-        public Fn16 dxt5ys_block;
-        public Fn16 rgtc1s_block;
-        public Fn16 rgtc1u_block;
-        public Fn16 rgtc1u_gray_block;
-        public Fn16 rgtc1u_alpha_block;
-        public Fn16 rgtc2s_block;
-        public Fn16 rgtc2u_block;
-        public Fn16 dxn3dc_block;
+        public Fn13 dxt1_block;
+        public Fn13 dxt1a_block;
+        public Fn13 dxt2_block;
+        public Fn13 dxt3_block;
+        public Fn13 dxt4_block;
+        public Fn13 dxt5_block;
+        public Fn13 dxt5y_block;
+        public Fn13 dxt5ys_block;
+        public Fn13 rgtc1s_block;
+        public Fn13 rgtc1u_block;
+        public Fn13 rgtc1u_gray_block;
+        public Fn13 rgtc1u_alpha_block;
+        public Fn13 rgtc2s_block;
+        public Fn13 rgtc2u_block;
+        public Fn13 dxn3dc_block;
         public void CopyFrom(TextureDSPContext o) { dxt1_block = o.dxt1_block; dxt1a_block = o.dxt1a_block; dxt2_block = o.dxt2_block; dxt3_block = o.dxt3_block; dxt4_block = o.dxt4_block; dxt5_block = o.dxt5_block; dxt5y_block = o.dxt5y_block; dxt5ys_block = o.dxt5ys_block; rgtc1s_block = o.rgtc1s_block; rgtc1u_block = o.rgtc1u_block; rgtc1u_gray_block = o.rgtc1u_gray_block; rgtc1u_alpha_block = o.rgtc1u_alpha_block; rgtc2s_block = o.rgtc2s_block; rgtc2u_block = o.rgtc2u_block; dxn3dc_block = o.dxn3dc_block; }
         public void Clear() { dxt1_block = null; dxt1a_block = null; dxt2_block = null; dxt3_block = null; dxt4_block = null; dxt5_block = null; dxt5y_block = null; dxt5ys_block = null; rgtc1s_block = null; rgtc1u_block = null; rgtc1u_gray_block = null; rgtc1u_alpha_block = null; rgtc2s_block = null; rgtc2u_block = null; dxn3dc_block = null; }
     }
@@ -246,7 +246,7 @@ internal partial class Dsp
         public int tex_ratio;
         public int raw_ratio;
         public int slice_count;
-        public Fn16 tex_funct;
+        public Fn13 tex_funct;
         public void CopyFrom(TextureDSPThreadContext o) { frame_data.CopyFrom(o.frame_data); stride = o.stride; width = o.width; height = o.height; tex_data.CopyFrom(o.tex_data); tex_ratio = o.tex_ratio; raw_ratio = o.raw_ratio; slice_count = o.slice_count; tex_funct = o.tex_funct; }
         public void Clear() { frame_data.Clear(); stride = 0; width = 0; height = 0; tex_data.Clear(); tex_ratio = 0; raw_ratio = 0; slice_count = 0; tex_funct = null; }
     }

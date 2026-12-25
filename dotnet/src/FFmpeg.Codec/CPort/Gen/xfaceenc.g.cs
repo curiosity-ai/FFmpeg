@@ -21,7 +21,6 @@ internal partial class XFaceEnc : Dsp
     public const int XFACE_COLOR_WHITE = 2;
     private ProbRangesQueue xface_encode_frame_pq = new ProbRangesQueue();
     private PU8 xface_encode_frame_bitmap_copy = PU8.New(2304);
-    private BigInt xface_encode_frame_b = new BigInt();
     private PS8 xface_encode_frame_intbuf = PS8.New(666);
 
     public int all_same(PS8 bitmap, int w, int h)
@@ -127,22 +126,12 @@ internal partial class XFaceEnc : Dsp
         }
     }
 
-    public void push_integer(BigInt b, ProbRange prange)
-    {
-        byte r = 0;
-        ff_big_div(b, prange.range, ref r);
-        ff_big_mul(b, 0);
-        ff_big_add(b, (byte)(r + prange.offset));
-    }
-
     public int xface_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
         XFaceContext xface = As<XFaceContext>(avctx.priv_data);
         ProbRangesQueue pq = xface_encode_frame_pq;
         pq.Clear();
         PU8 bitmap_copy = xface_encode_frame_bitmap_copy;
-        BigInt b = xface_encode_frame_b;
-        b.Clear();
         int i = 0;
         int j = 0;
         int k = 0;
@@ -186,18 +175,8 @@ internal partial class XFaceEnc : Dsp
         encode_block((xface.bitmap + 1536).S8(), 16, 16, 0, pq);
         encode_block((xface.bitmap + (1536 + 16)).S8(), 16, 16, 0, pq);
         encode_block((xface.bitmap + (1536 + 32)).S8(), 16, 16, 0, pq);
-        while (pq.prob_ranges_idx > 0)
-        {
-            push_integer(b, pq.prob_ranges[--pq.prob_ranges_idx]);
-        }
         // write the inverted big integer in b to intbuf
-        i = 0;
-        while (b.nb_words != 0)
-        {
-            byte r = 0;
-            ff_big_div(b, 94, ref r);
-            intbuf[i++] = (sbyte)(r + 33);
-        }
+        i = c2cs_print(pq, intbuf);
         if ((ret = ff_get_encode_buffer(avctx, pkt, i + 2, 0)) < 0)
         {
             return ret;
