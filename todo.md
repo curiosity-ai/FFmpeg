@@ -22,9 +22,11 @@ The standard report and all encoders are within 1.15x. Above it:
   the translated decoders. Costs one picture per opened file
 - [x] H.264 4:4:4 (spherical.mkv 0.76x) and VP8 with changing frame size (1.05x)
 - [ ] h264/bbc2.sample.h264 1.16-1.20x: CABAC residuals 27 % of the profile, the rest flat; no easy gain left
-- [ ] some VVC clips at 1.16-1.27x (PHSH_B_1, DCI_A_3, FIELD_A_4, WPP_A_3, GDR_B_2)
-- [ ] filters: idet, gradfun, bwdif, colorchannelmixer, lenscorrection, tmidequalizer, w3fdif 1.15-1.45x (being worked on); pullup and super2xsai 1.20x
-  (vectorised already, no easy gain seen)
+- [ ] VVC: 11 of 31 clips at 1.16-1.30x (GDR_B_2, FIELD_A_4, 10b422_L_5, SPS_B_1 ...; flat profile). DCI_A_3 and PHSH_B_1 only when 20 decoders run side by side
+- [ ] h264/wwwq_cut.mp4 1.14-1.17x
+- [x] filters: all of the 302 timed with default options are within the limit, except super2xsai 1.19x (pullup varies, 1.00-1.22x)
+- [ ] filter options above it: colorchannelmixer with `pc` 1.28-1.37x and 9 to 12 bits 1.22x, bilinear lenscorrection 1.18-1.24x (scalar loops)
+- [ ] output differs from C (old, tiny or rare cases): gradfun on planes of about 19x17 and smaller, yuv420p -> bgr444le at 192x144, yuv420p -> rgb565/rgb555 without AVX2
 - [ ] MPEG-4 with 4 threads takes 1.4-1.8x the wall time of C: the bitstream is read on one thread. Reading it in the jobs, as C does, is a redesign
 
 ## Foundation
