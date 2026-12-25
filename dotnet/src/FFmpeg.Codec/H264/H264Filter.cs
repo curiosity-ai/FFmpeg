@@ -1,5 +1,6 @@
 // Port of libavcodec/h264_loopfilter.c and the filter caches of h264_slice.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
@@ -49,6 +50,7 @@ internal sealed partial class H264Slice
                     uvls *= 2;
                 }
                 BackupBorder<P>(y, cb, cr, ls, uvls);
+                if (HasMotionOfNeighbours(xy)) continue;
                 if (FindFilterNeighbours(type)) continue;
                 int qp = _qscaleTab[xy];
                 ChromaQp0 = ChromaQp(_pps, 0, qp);
@@ -60,6 +62,32 @@ internal sealed partial class H264Slice
         MbY = row;
         ChromaQp0 = ChromaQp(_pps, 0, Qscale);
         ChromaQp1 = ChromaQp(_pps, 1, Qscale);
+    }
+
+    /// <summary>The motion of whole macroblocks, <see cref="H264PicContext.WholeMotion"/>.</summary>
+    private int[] _wholeMotion = [];
+    /// <summary>Whether the slice may mark macroblocks: only in frames without MBAFF.</summary>
+    private bool _markMotion;
+
+    /// <summary>
+    /// Remembers the motion of a 16x16 macroblock without coefficients. If the macroblocks to the left of and above it have the same mark, the
+    /// strength of all its edges is zero, which <see cref="HasMotionOfNeighbours"/> finds out without looking at any other table.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MarkMotion(int xy, int r0, int r1, int mv0, int mv1) =>
+        Vector128.Create(mv0, mv1, (byte)r0 | (byte)r1 << 8, SliceNum).CopyTo(_wholeMotion.AsSpan(4 * xy));
+
+    /// <summary>For all other macroblocks: the slice number 0 does not exist.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void UnmarkMotion(int xy) => _wholeMotion[4 * xy + 3] = 0;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasMotionOfNeighbours(int xy)
+    {
+        var m = _wholeMotion.AsSpan(4 * (xy - _mbStride), 4 * _mbStride + 4);
+        if (m[^1] != SliceNum) return false;
+        var cur = Vector128.Create(m[^4..]);
+        return ((cur ^ Vector128.Create(m[^8..])) | (cur ^ Vector128.Create(m))) == Vector128<int>.Zero;
     }
 
     /// <summary>First half of fill_filter_caches; true if the macroblock needs no filtering.</summary>

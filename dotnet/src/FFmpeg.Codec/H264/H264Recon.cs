@@ -1,5 +1,6 @@
 // Port of libavcodec/h264_mb.c, h264_mb_template.c and h264_mc_template.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
@@ -36,20 +37,27 @@ internal sealed partial class H264Slice
     /// <summary>ff_h264_hl_decode_mb.</summary>
     private void HlDecodeMb()
     {
-        if (_copyRuns)
+        int xy = MbXy, type = _mbType[xy];
+        if (_markMotion && (type & Mb.T16x16) != 0)
         {
-            int type = _mbType[MbXy];
-            if ((type & Mb.T16x16) != 0 && AddToRun(type))
+            int lists = Lists(type, 0), r0 = -1, r1 = -1, mv0 = 0, mv1 = 0;
+            if ((lists & 1) != 0) (r0, mv0) = (_refCache[S0], _mvCache[S0]);
+            if ((lists & 2) != 0) (r1, mv1) = (_refCache[40 + S0], _mvCache[40 + S0]);
+            bool coded = _cbp != 0 && (type & Mb.Skip) == 0;
+            if (coded) UnmarkMotion(xy);
+            else MarkMotion(xy, r0, r1, mv0, mv1);
+            if (_copyRuns && AddToRun(lists, r0, r1, mv0, mv1))
             {
-                _listCountTab[MbXy] = (byte)ListCount;
-                if (_cbp == 0 || (type & Mb.Skip) != 0) return;
+                _listCountTab[xy] = (byte)ListCount;
+                if (!coded) return;
                 EndRun();
                 int y = _yOff + (MbX + MbY * _ls) * 16;
                 HlResidual<Px8>(type, Qscale == 0 && _sps.TransformBypass, y, _cbOff + (MbX + MbY * _uvls) * 8, _crOff + (MbX + MbY * _uvls) * 8, _ls, _uvls);
                 return;
             }
-            if (_runCount != 0) EndRun();
         }
+        else UnmarkMotion(xy);
+        if (_runCount != 0) EndRun();
         switch (_bitDepth)
         {
             case 8: HlDecodeMb<Px8>(); break;
@@ -337,7 +345,9 @@ internal sealed partial class H264Slice
         }
         if (!bypass)
         {
-            PredictLuma4x4<P>(d, o, ls, p);
+            // the blocks at the upper and left picture edge have no samples around them that could be read
+            if ((P.Size == 1 || Avx2.IsSupported) && MbX > 0 && MbY > (MbField ? 1 : 0)) PredictInnerLuma4x4<P>(d, o, ls, p);
+            else PredictLuma4x4<P>(d, o, ls, p);
             return;
         }
         for (int i = 0; i < 16; i++)
@@ -350,6 +360,40 @@ internal sealed partial class H264Slice
             }
             H264Pred.Pred4x4<P>(d, at, ls, dir, ((_toprightSamples << i) & 0x8000) != 0 ? at + 4 * P.Size - ls : -1);
             if (_nnzCache[Scan8[i + p * 16]] != 0) H264Idct.AddPixels<P>(d, at, ls, _mb, c, 4);
+        }
+    }
+
+    /// <summary>The 16 blocks of an intra 4x4 macroblock inside the picture. Each block is stored once, with its residual.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void PredictInnerLuma4x4<P>(byte[] d, int o, int ls, int p) where P : struct, IPixel
+    {
+        var mb = _mb.AsSpan(p * 256, 256);
+        int topright = _toprightSamples;
+        ReadOnlySpan<byte> scan = Scan8.Slice(p * 16, 16);
+        // the prediction modes have the layout of the first plane
+        ReadOnlySpan<sbyte> modes = _intraModeCache.AsSpan(0, 40);
+        ReadOnlySpan<byte> counts = _nnzCache.AsSpan(p * 40, 40);
+        for (int i = 0; i < scan.Length; i++, topright <<= 1)
+        {
+            int k = scan[i] - p * 40, nnz = counts[k];
+            var at = d.AsSpan(o + (BlkX[i] - 1) * P.Size + (BlkY[i] - 1) * ls);
+            var blk = mb.Slice(i * 16, 16);
+            bool dc = nnz == 1 && blk[0] != 0;
+            if (P.Size == 1)
+            {
+                var v = H264Pred.Block4x4(at, ls, modes[k], (topright & 0x8000) != 0);
+                if (dc) v = H264Idct.AddDc4x4(v, blk[0]);
+                else if (nnz != 0) v = H264Idct.Add4x4(v, blk);
+                H264Pred.Store4x4(at.Slice(ls + 1), ls, v);
+            }
+            else
+            {
+                var v = H264Pred.WideBlock4x4(at, ls, modes[k], (topright & 0x8000) != 0, P.Depth);
+                if (dc) v = H264Idct.AddDc4x4(v, blk[0], P.Depth);
+                else if (nnz != 0) v = H264Idct.Add4x4(v, blk, P.Depth);
+                H264Pred.Store4x4(at.Slice(ls + 2), ls, v);
+            }
+            if (dc) blk[0] = blk[1] = 0; // the assembly clears 32 bits
         }
     }
 

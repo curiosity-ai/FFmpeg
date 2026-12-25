@@ -435,6 +435,7 @@ internal sealed partial class H264Slice
         _transform8x8 = _pps.Transform8x8Mode;
         _constrainedIntra = _pps.ConstrainedIntraPred;
         _chromaIdc = _sps.ChromaFormatIdc;
+        _wholeMotion = h.WholeMotion;
         SetupPicture();
     }
 
@@ -442,7 +443,7 @@ internal sealed partial class H264Slice
     public void PrepareConcealment(H264PicContext ctx)
     {
         CacheTables(ctx);
-        _frameMbaff = MbField = _copyRuns = false;
+        _frameMbaff = MbField = _copyRuns = _markMotion = false;
         _nnzCache.AsSpan().Clear();
     }
 
@@ -530,6 +531,7 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ClearFailedMb(int second)
     {
+        for (int i = second; i < (_frameMbaff ? 2 : 1); i++) UnmarkMotion(MbXy = MbX + (MbY + i) * _mbStride + _mbBias);
         if (!_ctx.Threaded) return;
         var f = _cur.F;
         var d = FFmpeg.Util.PixelFormats.Get(f.PixelFormat);

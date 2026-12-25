@@ -25,15 +25,13 @@ internal sealed partial class H264Slice
     private void StartCopyRuns()
     {
         _runCount = 0;
-        _copyRuns = _bitDepth == 8 && _chromaIdc == 1 && !_frameMbaff && PictureStructure == Pict.Frame && Pwt.UseWeight != 1;
+        _markMotion = !_frameMbaff && PictureStructure == Pict.Frame;
+        _copyRuns = _markMotion && _bitDepth == 8 && _chromaIdc == 1 && Pwt.UseWeight != 1;
     }
 
     /// <summary>Adds the 16x16 macroblock at the current position to the open run or starts a new one; false if it must be predicted on its own.</summary>
-    private bool AddToRun(int mbType)
+    private bool AddToRun(int lists, int r0, int r1, int mv0, int mv1)
     {
-        int lists = Lists(mbType, 0), r0 = -1, r1 = -1, mv0 = 0, mv1 = 0;
-        if ((lists & 1) != 0) (r0, mv0) = (_refCache[S0], _mvCache[S0]);
-        if ((lists & 2) != 0) (r1, mv1) = (_refCache[40 + S0], _mvCache[40 + S0]);
         // whole samples in the chroma planes, too
         if (((mv0 | mv1) & 0x00070007) != 0) return false;
         if (_runCount != 0)

@@ -65,7 +65,15 @@ internal static class H264Idct
 
     private static void Add4Px8(byte[] dst, int o, int stride, int[] coef, int c)
     {
-        var blk = coef.AsSpan(c, 16);
+        var p01 = Simd.ZipLow(Simd.Load4(dst, o).AsInt32(), Simd.Load4(dst, o + stride).AsInt32());
+        var p23 = Simd.ZipLow(Simd.Load4(dst, o + 2 * stride).AsInt32(), Simd.Load4(dst, o + 3 * stride).AsInt32());
+        H264Pred.Store4x4(dst.AsSpan(o), stride, Add4x4(Simd.Low64(p01, p23).AsByte(), coef.AsSpan(c, 16)));
+    }
+
+    /// <summary>Adds the residual to a block of 4x4 samples in a register.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> Add4x4(Vector128<byte> p, Span<int> blk)
+    {
         Vector128<short> r01 = Row(blk, 0), r23 = Row(blk, 8);
         Clear16(blk);
         Vector128<short> r0 = r01, r1 = Vector128.Shuffle(r01.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
@@ -78,15 +86,21 @@ internal static class H264Idct
         r3 = Vector128.Shuffle(r2.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
         r0 += Vector128.Create((short)32);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
-        var p01 = Simd.ZipLow(Simd.Load4(dst, o).AsInt32(), Simd.Load4(dst, o + stride).AsInt32()).AsByte();
-        var p23 = Simd.ZipLow(Simd.Load4(dst, o + 2 * stride).AsInt32(), Simd.Load4(dst, o + 3 * stride).AsInt32()).AsByte();
         var d01 = Simd.Low64(r0.AsInt32(), r1.AsInt32()).AsInt16() >> 6;
         var d23 = Simd.Low64(r2.AsInt32(), r3.AsInt32()).AsInt16() >> 6;
-        var v = Simd.PackUs(Simd.Widen8(p01) + d01, Simd.Widen8(p23) + d23).AsUInt32();
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o, 4), v.ToScalar());
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o + stride, 4), v.GetElement(1));
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o + 2 * stride, 4), v.GetElement(2));
-        BinaryPrimitives.WriteUInt32LittleEndian(dst.AsSpan(o + 3 * stride, 4), v.GetElement(3));
+        var zero = Vector128<byte>.Zero;
+        return Simd.PackUs(Simd.ZipLow(p, zero).AsInt16() + d01, Simd.ZipHigh(p, zero).AsInt16() + d23);
+    }
+
+    /// <summary>The same if there is only a DC coefficient.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<byte> AddDc4x4(Vector128<byte> p, int coef)
+    {
+        int dc = (coef + 32) >> 6;
+        // the sum of the sample and either sign of the offset, limited to a byte
+        var plus = Vector128.Create((byte)Math.Clamp(dc, 0, 255));
+        var minus = Vector128.Create((byte)Math.Clamp(-dc, 0, 255));
+        return Vector128.SubtractSaturate(Vector128.AddSaturate(p, plus), minus);
     }
 
     /// <summary>h264_idct_dc_add8_sse2: the DC of two adjacent blocks.</summary>
@@ -227,7 +241,15 @@ internal static class H264Idct
             Add4Px8(dst, o, stride, coef, c);
             return;
         }
-        var blk = coef.AsSpan(c, 16);
+        Residual4x4(coef.AsSpan(c, 16), out var r01, out var r23);
+        AddRows16(dst, o, stride, r01, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, r23, P.Depth);
+    }
+
+    /// <summary>The transform of high bit depth video: two rows in each vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Residual4x4(Span<int> blk, out Vector128<short> r01, out Vector128<short> r23)
+    {
         // adding the rounding term in memory would delay the load
         var r0 = Vector128.Create<int>(blk) + Vector128.CreateScalar(32);
         var r1 = Vector128.Create<int>(blk.Slice(4, 4));
@@ -237,9 +259,26 @@ internal static class H264Idct
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
         Simd.Transpose4(ref r0, ref r1, ref r2, ref r3);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
-        AddRows16(dst, o, stride, Simd.PackSs(r0 >> 6, r1 >> 6), P.Depth);
-        AddRows16(dst, o + 2 * stride, stride, Simd.PackSs(r2 >> 6, r3 >> 6), P.Depth);
+        r01 = Simd.PackSs(r0 >> 6, r1 >> 6);
+        r23 = Simd.PackSs(r2 >> 6, r3 >> 6);
     }
+
+    /// <summary>Adds the residual to a block of 4x4 samples of 16 bits in a register.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<ushort> Add4x4(Vector256<ushort> p, Span<int> blk, int depth)
+    {
+        Residual4x4(blk, out var r01, out var r23);
+        return AddLimited(p, Vector256.Create(r01, r23), depth);
+    }
+
+    /// <summary>The same if there is only a DC coefficient.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<ushort> AddDc4x4(Vector256<ushort> p, int coef, int depth) =>
+        AddLimited(p, Vector256.Create((short)Math.Clamp((coef + 32) >> 6, short.MinValue, short.MaxValue)), depth);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ushort> AddLimited(Vector256<ushort> p, Vector256<short> r, int depth) =>
+        Vector256.Min(Vector256.Max(Simd.AddSaturate(p.AsInt16(), r), Vector256<short>.Zero), Vector256.Create((short)((1 << depth) - 1))).AsUInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Butterfly4(ref Vector128<int> r0, ref Vector128<int> r1, ref Vector128<int> r2, ref Vector128<int> r3)
