@@ -463,7 +463,7 @@ internal static partial class Vvc
                 if (cIdx == 0)
                     lf.FilterLuma(vertical, src, srcStride, ref edge, horizontalCtuEdge);
                 else
-                    lf.FilterChroma(vertical, src, srcStride, ref edge, vs);
+                    lf.FilterChroma(vertical, src, srcStride, ref edge, vs, nbBs == part);
             }
         }
 

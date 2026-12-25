@@ -1,5 +1,6 @@
 // SIMD versions of the luma deblocking and the LMCS mapping in VvcDspFilter.cs, port of libavcodec/vvc/filter_template.c and
 // libavcodec/h26x/h2656_deblock_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -153,6 +154,157 @@ internal sealed partial class VvcDsp<P>
                 row = row[32..];
             }
         }
+    }
+
+    // ------------------------------------------------------------------ chroma deblocking, 8 lines at a time
+
+    /// <summary>The values of the 4 segments of 2 lines, or of the first 2 segments of 4 lines.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> PerLine(Vector128<int> v, bool two)
+    {
+        v |= v << 16;
+        return (two ? v : Sse2.UnpackLow(v, v)).AsInt16();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Four(in InlineArray4<byte> v) => Vector128.Create(v[0], v[1], v[2], (int)v[3]);
+
+    /// <summary>x, but at most t away from v; all of it only where the mask is set.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Limited(Vector128<short> v, Vector128<short> x, Vector128<short> t, Vector128<short> mask) =>
+        v + (Vector128.Min(Vector128.Max(x - v, -t), t) & mask);
+
+    /// <summary>loop_filter_chroma. No sum has more than 16 bits up to a depth of 12.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void DeblockChroma(byte[] a, int o, int stride, bool vertical, ref DeblockEdge edge, bool two)
+    {
+        var tc32 = Vector128.Create(edge.Tc[0], edge.Tc[1], edge.Tc[2], edge.Tc[3]);
+        tc32 = P.Depth < 10 ? tc32 + Vector128.Create(1 << (9 - P.Depth & 31)) >> (10 - P.Depth & 31) : tc32 << (P.Depth - 10 & 31);
+        Vector128<int> lenP32 = Four(in edge.MaxLenP), lenQ32 = Four(in edge.MaxLenQ);
+        tc32 = Vector128.AndNot(tc32, Vector128.Equals(lenP32, Vector128<int>.Zero) | Vector128.Equals(lenQ32, Vector128<int>.Zero));
+        if (tc32 == Vector128<int>.Zero) return;
+        // a limit of zero changes nothing
+        Vector128<short> tc = PerLine(tc32, two), zero = Vector128<short>.Zero, three = Vector128.Create((short)3), four = Vector128.Create((short)4);
+        Vector128<short> doP = Vector128.Equals(PerLine(Four(in edge.NoP), two), zero), doQ = Vector128.Equals(PerLine(Four(in edge.NoQ), two), zero);
+        var strong = Vector128.Equals(PerLine(lenQ32, two), three);
+        Vector128<short> p1, p0, q0, q1;
+        if (Vector128.AndNot(strong, Vector128.Equals(tc, zero)) != zero)
+        {
+            Vector128<short> p3, p2, q2, q3;
+            int first = vertical ? o - 4 * P.Size : o - 4 * stride;
+            (p3, p2, p1, p0) = (Row8(a, first), Row8(a, first + stride), Row8(a, first + 2 * stride), Row8(a, first + 3 * stride));
+            (q0, q1, q2, q3) = (Row8(a, first + 4 * stride), Row8(a, first + 5 * stride), Row8(a, first + 6 * stride), Row8(a, first + 7 * stride));
+            if (vertical) Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
+            var beta = PerLine(Vector128.Create(edge.Beta[0], edge.Beta[1], edge.Beta[2], edge.Beta[3]) << (P.Depth - 8), two);
+            // with one sample to change on the upper side of the edge the ones behind it are not used
+            var wide = Vector128.Equals(PerLine(lenP32, two), three);
+            Vector128<short> u2 = Vector128.ConditionalSelect(wide, p2, p1), u3 = Vector128.ConditionalSelect(wide, p3, p1);
+            Vector128<short> d = Vector128.Abs(u2 - p1 - p1 + p0) + Vector128.Abs(q2 - q1 - q1 + q0), tc25 = (tc << 2) + tc + Vector128<short>.One >> 1;
+            strong &= Vector128.LessThan(d + OtherLine(d, two), beta) & Vector128.LessThan(d + d, beta >> 2)
+                & Vector128.LessThan(Vector128.Abs(u3 - p0) + Vector128.Abs(q0 - q3), beta >> 3) & Vector128.LessThan(Vector128.Abs(p0 - q0), tc25);
+            strong &= OtherLine(strong, two);
+            if (!two) strong = Sse2.ShuffleHigh(Sse2.ShuffleLow(strong, 0), 0);
+            if (strong != zero)
+            {
+                var weak = ~strong;
+                Vector128<short> m = p0 + q0 + four, q33 = q3 + q3, u33 = u3 + u3;
+                var r0 = Limited(p0, u3 + u2 + p1 + p0 + m + q1 + q2 >> 3, tc, strong & doP);
+                var r1 = Limited(p1, u33 + u2 + p1 + p1 + m + q1 >> 3, tc, strong & doP & wide);
+                var r2 = Limited(p2, u33 + u3 + u2 + u2 + p1 + m >> 3, tc, strong & doP & wide);
+                var s0 = Limited(q0, u2 + p1 + m + q0 + q1 + q2 + q3 >> 3, tc, strong & doQ);
+                var s1 = Limited(q1, p1 + m + q1 + q1 + q2 + q33 >> 3, tc, strong & doQ);
+                var s2 = Limited(q2, m + q1 + q2 + q2 + q33 + q3 >> 3, tc, strong & doQ);
+                if (weak != zero)
+                {
+                    var c = Limited(zero, (q0 - p0 << 2) + p1 - q1 + four >> 3, tc, weak);
+                    r0 = InRange(r0 + (c & doP));
+                    s0 = InRange(s0 - (c & doQ));
+                }
+                if (vertical)
+                {
+                    Transpose(ref p3, ref r2, ref r1, ref r0, ref s0, ref s1, ref s2, ref q3);
+                    StoreRow8(a, first, p3);
+                    StoreRow8(a, first + 7 * stride, q3);
+                }
+                StoreRow8(a, first + stride, r2);
+                StoreRow8(a, first + 2 * stride, r1);
+                StoreRow8(a, first + 3 * stride, r0);
+                StoreRow8(a, first + 4 * stride, s0);
+                StoreRow8(a, first + 5 * stride, s1);
+                StoreRow8(a, first + 6 * stride, s2);
+                return;
+            }
+        }
+        else if (vertical) LoadColumns4(a, o - 2 * P.Size, stride, out p1, out p0, out q0, out q1);
+        else (p1, p0, q0, q1) = (Row8(a, o - 2 * stride), Row8(a, o - stride), Row8(a, o), Row8(a, o + stride));
+
+        var delta = Vector128.Min(Vector128.Max((q0 - p0 << 2) + p1 - q1 + four >> 3, -tc), tc);
+        p0 = InRange(p0 + (delta & doP));
+        q0 = InRange(q0 - (delta & doQ));
+        if (vertical) StoreColumns2(a, o - P.Size, stride, p0, q0);
+        else
+        {
+            StoreRow8(a, o - stride, p0);
+            StoreRow8(a, o, q0);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> InRange(Vector128<short> v) => Vector128.Min(Vector128.Max(v, Vector128<short>.Zero), Vector128.Create((short)((1 << P.Depth) - 1)));
+
+    /// <summary>The last line of each segment in place of the first one and the other way round.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> OtherLine(Vector128<short> v, bool two) =>
+        two ? Sse2.ShuffleHigh(Sse2.ShuffleLow(v, 0xB1), 0xB1) : Sse2.ShuffleHigh(Sse2.ShuffleLow(v, 0x1B), 0x1B);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transpose(ref Vector128<short> a, ref Vector128<short> b, ref Vector128<short> c, ref Vector128<short> d,
+        ref Vector128<short> e, ref Vector128<short> f, ref Vector128<short> g, ref Vector128<short> h)
+    {
+        Vector128<int> ab0 = Sse2.UnpackLow(a, b).AsInt32(), ab1 = Sse2.UnpackHigh(a, b).AsInt32(), cd0 = Sse2.UnpackLow(c, d).AsInt32(), cd1 = Sse2.UnpackHigh(c, d).AsInt32();
+        Vector128<int> ef0 = Sse2.UnpackLow(e, f).AsInt32(), ef1 = Sse2.UnpackHigh(e, f).AsInt32(), gh0 = Sse2.UnpackLow(g, h).AsInt32(), gh1 = Sse2.UnpackHigh(g, h).AsInt32();
+        Vector128<long> t0 = Sse2.UnpackLow(ab0, cd0).AsInt64(), t1 = Sse2.UnpackHigh(ab0, cd0).AsInt64(), t2 = Sse2.UnpackLow(ab1, cd1).AsInt64(), t3 = Sse2.UnpackHigh(ab1, cd1).AsInt64();
+        Vector128<long> u0 = Sse2.UnpackLow(ef0, gh0).AsInt64(), u1 = Sse2.UnpackHigh(ef0, gh0).AsInt64(), u2 = Sse2.UnpackLow(ef1, gh1).AsInt64(), u3 = Sse2.UnpackHigh(ef1, gh1).AsInt64();
+        (a, b, c, d) = (Sse2.UnpackLow(t0, u0).AsInt16(), Sse2.UnpackHigh(t0, u0).AsInt16(), Sse2.UnpackLow(t1, u1).AsInt16(), Sse2.UnpackHigh(t1, u1).AsInt16());
+        (e, f, g, h) = (Sse2.UnpackLow(t2, u2).AsInt16(), Sse2.UnpackHigh(t2, u2).AsInt16(), Sse2.UnpackLow(t3, u3).AsInt16(), Sse2.UnpackHigh(t3, u3).AsInt16());
+    }
+
+    /// <summary>4 samples of 8 rows as columns.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void LoadColumns4(byte[] a, int o, int stride, out Vector128<short> c0, out Vector128<short> c1, out Vector128<short> c2, out Vector128<short> c3)
+    {
+        Vector128<int> r01 = Sse2.UnpackLow(Row4(a, o), Row4(a, o + stride)).AsInt32(), r23 = Sse2.UnpackLow(Row4(a, o + 2 * stride), Row4(a, o + 3 * stride)).AsInt32();
+        o += 4 * stride;
+        Vector128<int> r45 = Sse2.UnpackLow(Row4(a, o), Row4(a, o + stride)).AsInt32(), r67 = Sse2.UnpackLow(Row4(a, o + 2 * stride), Row4(a, o + 3 * stride)).AsInt32();
+        Vector128<long> t0 = Sse2.UnpackLow(r01, r23).AsInt64(), t1 = Sse2.UnpackLow(r45, r67).AsInt64(), t2 = Sse2.UnpackHigh(r01, r23).AsInt64(), t3 = Sse2.UnpackHigh(r45, r67).AsInt64();
+        (c0, c1) = (Sse2.UnpackLow(t0, t1).AsInt16(), Sse2.UnpackHigh(t0, t1).AsInt16());
+        (c2, c3) = (Sse2.UnpackLow(t2, t3).AsInt16(), Sse2.UnpackHigh(t2, t3).AsInt16());
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Row4(byte[] a, int o) => P.Size == 1
+        ? Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadInt32LittleEndian(a.AsSpan(o, 4))).AsByte()).AsInt16()
+        : Vector128.CreateScalar(BinaryPrimitives.ReadInt64LittleEndian(a.AsSpan(o, 8))).AsInt16();
+
+    /// <summary>Two columns of 8 rows.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreColumns2(byte[] a, int o, int stride, Vector128<short> c0, Vector128<short> c1)
+    {
+        Vector128<int> r0 = Sse2.UnpackLow(c0, c1).AsInt32(), r4 = Sse2.UnpackHigh(c0, c1).AsInt32();
+        for (int half = 0; half < 2; half++, o += 4 * stride, r0 = r4)
+        {
+            StorePair(a, o, r0.ToScalar());
+            StorePair(a, o + stride, r0.GetElement(1));
+            StorePair(a, o + 2 * stride, r0.GetElement(2));
+            StorePair(a, o + 3 * stride, r0.GetElement(3));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StorePair(byte[] a, int o, int v)
+    {
+        if (P.Size == 1) BinaryPrimitives.WriteInt16LittleEndian(a.AsSpan(o, 2), (short)(v | v >> 8));
+        else BinaryPrimitives.WriteInt32LittleEndian(a.AsSpan(o, 4), v);
     }
 
     // ------------------------------------------------------------------ luma deblocking, 4 lines at a time
