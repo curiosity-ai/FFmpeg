@@ -1,5 +1,5 @@
 // pullup: inverse telecine. Independent implementation (LGPL-2.1-or-later), not derived from the GPL file of FFmpeg.
-// Sources: the field sequence of 2:3 pulldown (SMPTE RP 197) and the recovery of film frames by matching neighbouring fields, as in the
+// Sources: the field sequence of 2:3 pulldown and the recovery of film frames by matching neighbouring fields, as in the
 // introduction of doc/filters.texi for fieldmatch and pullup; "ffmpeg -h filter=pullup" for the options. The measure for combing, the rules
 // for groups of fields and the thresholds are own work; they were set with clips made by the telecine filter.
 using System.Runtime.Intrinsics;

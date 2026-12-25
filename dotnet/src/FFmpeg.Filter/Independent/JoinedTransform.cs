@@ -1,6 +1,6 @@
 // The fast shifted transforms of fspp. Independent implementation (LGPL-2.1-or-later), not derived from the GPL file of FFmpeg.
-// Sources: Y. Arai, T. Agui, M. Nakajima, "A fast DCT-SQ scheme for images", Trans. IEICE E-71 (1988), in the form of W. Pennebaker and
-// J. Mitchell, "JPEG: Still Image Data Compression Standard" (1993), figures 4-8 and 4-20; the principle is that of ShiftedTransform.
+// Sources: Y. Arai, T. Agui, M. Nakajima, "A fast DCT-SQ scheme for images", Trans. IEICE E-71 (1988), in the form that is known from jfdctfst.c and
+// jidctfst.c of the library of the Independent JPEG Group; the principle is that of ShiftedTransform.
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
