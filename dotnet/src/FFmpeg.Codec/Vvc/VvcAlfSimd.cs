@@ -1,4 +1,5 @@
 // AVX2 versions of the adaptive loop filter in VvcDspFilter.cs, port of libavcodec/vvc/filter_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -30,10 +31,23 @@ internal sealed partial class VvcDsp<P>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int AlfReach(int y, int vb, int max) => Math.Min(max, y < vb ? vb - 1 - y : y - vb);
 
-    // For each class and transposition (4 * class + transposition) 12 coefficients and clip values, filled in when they are first used in a
-    // coding tree block. 16 elements per entry.
-    private readonly short[] _alfCoeff = new short[100 * 16], _alfClip = new short[100 * 16];
-    private readonly bool[] _alfKnown = new bool[100];
+    /// <summary>For each class and transposition (4 * class + transposition) 12 coefficients and, from the 16th element on, 12 clip values.</summary>
+    private readonly short[] _alfEntries = new short[100 * 32];
+    /// <summary>Shuffles of the first 8 and of the last 4 of 12 values for the four transpositions.</summary>
+    private static readonly byte[] s_alfFirst = MakeAlfShuffle(0, 8), s_alfLast = MakeAlfShuffle(8, 12);
+
+    private static byte[] MakeAlfShuffle(int from, int to)
+    {
+        var t = new byte[4 * 32];
+        t.AsSpan().Fill(0x80);
+        for (int i = 0; i < 48; i++)
+        {
+            int j = AlfPermutation[i], o = 32 * (i / 12) + 2 * (i % 12);
+            if (j >= from && j < to) (t[o], t[o + 1]) = ((byte)(2 * (j - from)), (byte)(2 * (j - from) + 1));
+        }
+        return t;
+    }
+
     /// <summary>Entry for each 4x4 block of the current coding tree block; a few more are written at the end.</summary>
     private readonly int[] _alfEntry = new int[1024 + 8];
     /// <summary>For 16 (or 32) samples and each of the 6 pairs of taps: clip values of the first and of the second one, coefficients for the low and the high half.</summary>
@@ -47,24 +61,21 @@ internal sealed partial class VvcDsp<P>
         if (!Simd256) return false;
         byte[] d = dst.A!, s = src.A!;
         ClassifyAvx2(_alfEntry, s, src.O, sStride, width, height, vb);
-        Array.Clear(_alfKnown);
+        AlfMakeEntries(coeffSet, clipIdxSet, classToFilt);
         for (int y = 0, k = 0; y < height; y += 4, k += width >> 2)
         {
             var entries = _alfEntry.AsSpan(k, width >> 2);
-            foreach (int e in entries)
-                if (!_alfKnown[e]) AlfMakeEntry(e, coeffSet.Slice(classToFilt[e >> 2] * 12, 12), clipIdxSet.Slice((e >> 2) * 12, 12));
             for (int x = 0; x < width; x += 16, entries = entries.Length > 4 ? entries[4..] : default)
             {
                 if (Simd512 && width - x >= 32)
                 {
-                    AlfMakeTaps(_alfTaps, 32, entries[..4]);
-                    AlfMakeTaps(_alfTaps.AsSpan(16), 32, entries.Slice(4, 4));
+                    AlfMakeTaps512(entries[..8]);
                     AlfLumaRows512(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb);
                     entries = entries[4..];
                     x += 16;
                     continue;
                 }
-                AlfMakeTaps(_alfTaps, 16, entries);
+                AlfMakeTaps(entries);
                 AlfLumaRows(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb, width - x);
             }
         }
@@ -72,49 +83,112 @@ internal sealed partial class VvcDsp<P>
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AlfMakeEntry(int e, ReadOnlySpan<short> coeff, ReadOnlySpan<byte> clipIdx)
+    private void AlfMakeEntries(ReadOnlySpan<short> coeffSet, ReadOnlySpan<byte> clipIdxSet, ReadOnlySpan<byte> classToFilt)
     {
-        ReadOnlySpan<byte> clipShift = [0, 3, 5, 7];
-        var index = AlfPermutation.Slice((e & 3) * 12, 12);
-        for (int j = 0; j < index.Length; j++)
+        // the clip values as 16 bit elements: 1 << depth - (0, 3, 5 or 7)
+        var clips = Vector128.Create((short)(1 << P.Depth), (short)(1 << P.Depth - 3), (short)(1 << P.Depth - 5), (short)(1 << P.Depth - 7), 0, 0, 0, 0).AsByte();
+        ReadOnlySpan<byte> first = s_alfFirst, last = s_alfLast;
+        Span<short> to = _alfEntries;
+        for (int c = 0; c < 25; c++)
         {
-            _alfCoeff[16 * e + j] = coeff[index[j]];
-            _alfClip[16 * e + j] = (short)(1 << P.Depth - clipShift[clipIdx[index[j]] & 3]);
+            var coeff = coeffSet.Slice(classToFilt[c] * 12, 12);
+            Vector128<byte> f0 = Vector128.Create(coeff).AsByte(), f1 = Sse2.ShiftRightLogical128BitLane(Vector128.Create(coeff[4..]).AsByte(), 8);
+            var index = clipIdxSet.Slice(c * 12, 12);
+            Vector128<byte> i0 = Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(index)).AsByte(), i1 = Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(index[8..])).AsByte();
+            Vector128<byte> c0 = Clip(clips, i0), c1 = Clip(clips, i1);
+            Vector256<byte> ff0 = Vector256.Create(f0, f0), ff1 = Vector256.Create(f1, f1), cc0 = Vector256.Create(c0, c0), cc1 = Vector256.Create(c1, c1);
+            for (int i = 0; i < 4; i++)
+            {
+                Vector256<byte> m0 = Vector256.Create(first.Slice(32 * i, 32)), m1 = Vector256.Create(last.Slice(32 * i, 32));
+                var entry = to.Slice((4 * c + i) * 32, 32);
+                (Avx2.Shuffle(ff0, m0) | Avx2.Shuffle(ff1, m1)).AsInt16().CopyTo(entry);
+                (Avx2.Shuffle(cc0, m0) | Avx2.Shuffle(cc1, m1)).AsInt16().CopyTo(entry[16..]);
+            }
         }
-        _alfKnown[e] = true;
-    }
 
-    /// <summary>Spreads the values of four horizontally adjacent blocks; <paramref name="step"/> is the distance of the vectors in <paramref name="t"/>.</summary>
-    private void AlfMakeTaps(Span<short> t, int step, ReadOnlySpan<int> blocks)
-    {
-        int last = blocks.Length - 1, e0 = blocks[0] * 16, e1 = blocks[Math.Min(1, last)] * 16, e2 = blocks[Math.Min(2, last)] * 16, e3 = blocks[Math.Min(3, last)] * 16;
-        ReadOnlySpan<short> f = _alfCoeff, c = _alfClip;
-        for (int k = 0; k < 12; k += 4)
+        static Vector128<byte> Clip(Vector128<byte> values, Vector128<byte> index)
         {
-            Vector256<int> f0 = Two(f, e0 + k, e2 + k).AsInt32(), f1 = Two(f, e1 + k, e3 + k).AsInt32();
-            var cv = Avx2.UnpackLow(Two(c, e0 + k, e2 + k).AsInt64(), Two(c, e1 + k, e3 + k).AsInt64()).AsInt16();
-            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x00), 0x00));
-            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0x55), 0x55));
-            t = Put(t, step, Avx2.Shuffle(f0, 0x00).AsInt16());
-            t = Put(t, step, Avx2.Shuffle(f1, 0x00).AsInt16());
-            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xAA), 0xAA));
-            t = Put(t, step, Avx2.ShuffleHigh(Avx2.ShuffleLow(cv, 0xFF), 0xFF));
-            t = Put(t, step, Avx2.Shuffle(f0, 0x55).AsInt16());
-            Avx2.Shuffle(f1, 0x55).AsInt16().CopyTo(t);
-            if (k < 8) t = t.Slice(step);
+            var i = Sse2.UnpackLow(index & Vector128.Create((byte)3), Vector128<byte>.Zero).AsInt16();
+            return Ssse3.Shuffle(values, (i * Vector128.Create((short)0x0202) + Vector128.Create((short)0x0100)).AsByte());
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Span<short> Put(Span<short> t, int step, Vector256<short> v)
+    /// <summary>Spreads the values of up to four horizontally adjacent blocks over their 16 columns.</summary>
+    private void AlfMakeTaps(ReadOnlySpan<int> blocks)
     {
-        v.CopyTo(t);
-        return t.Slice(step);
+        int last = blocks.Length - 1;
+        ReadOnlySpan<short> e = _alfEntries;
+        ReadOnlySpan<short> e0 = e.Slice(blocks[0] * 32, 32), e1 = e.Slice(blocks[Math.Min(1, last)] * 32, 32);
+        ReadOnlySpan<short> e2 = e.Slice(blocks[Math.Min(2, last)] * 32, 32), e3 = e.Slice(blocks[Math.Min(3, last)] * 32, 32);
+        var (f0, f1, f2) = Transpose(Vector256.Create(e0), Vector256.Create(e1), Vector256.Create(e2), Vector256.Create(e3));
+        var (c0, c1, c2) = Transpose(Vector256.Create(e0[16..]), Vector256.Create(e1[16..]), Vector256.Create(e2[16..]), Vector256.Create(e3[16..]));
+        var t = _alfTaps.AsSpan(0, 6 * 64);
+        Spread(t[..128], f0, c0);
+        Spread(t.Slice(128, 128), f1, c1);
+        Spread(t.Slice(256, 128), f2, c2);
+
+        // four values of each of the four blocks at a time
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector256<long>, Vector256<long>, Vector256<long>) Transpose(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d)
+        {
+            Vector256<long> l0 = Avx2.UnpackLow(a.AsInt64(), b.AsInt64()), l1 = Avx2.UnpackLow(c.AsInt64(), d.AsInt64());
+            Vector256<long> h0 = Avx2.UnpackHigh(a.AsInt64(), b.AsInt64()), h1 = Avx2.UnpackHigh(c.AsInt64(), d.AsInt64());
+            return (Avx2.Permute2x128(l0, l1, 0x20), Avx2.Permute2x128(h0, h1, 0x20), Avx2.Permute2x128(l0, l1, 0x31));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Spread(Span<short> t, Vector256<long> f, Vector256<long> c)
+        {
+            Vector256<byte> v = c.AsByte(), one = AlfFirstClip, two = Vector256.Create((byte)2);
+            Avx2.Shuffle(v, one).AsInt16().CopyTo(t);
+            Avx2.Shuffle(v, one += two).AsInt16().CopyTo(t[16..]);
+            Avx2.Shuffle(f.AsInt32(), 0x00).AsInt16().CopyTo(t[32..]);
+            Avx2.Shuffle(f.AsInt32(), 0xAA).AsInt16().CopyTo(t[48..]);
+            Avx2.Shuffle(v, one += two).AsInt16().CopyTo(t[64..]);
+            Avx2.Shuffle(v, one + two).AsInt16().CopyTo(t[80..]);
+            Avx2.Shuffle(f.AsInt32(), 0x55).AsInt16().CopyTo(t[96..]);
+            Avx2.Shuffle(f.AsInt32(), 0xFF).AsInt16().CopyTo(t[112..]);
+        }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> Two(ReadOnlySpan<short> s, int a, int b) =>
-        Vector256.Create(Vector128.Create(s.Slice(a)), Vector128.Create(s.Slice(b)));
+    /// <summary>Repeats the first of the four values of each of two blocks.</summary>
+    private static Vector256<byte> AlfFirstClip => Vector256.Create(0x0100010001000100, 0x0908090809080908, 0x0100010001000100, 0x0908090809080908).AsByte();
+
+    /// <summary>The same for eight blocks and 32 columns.</summary>
+    private void AlfMakeTaps512(ReadOnlySpan<int> blocks)
+    {
+        ReadOnlySpan<short> e = _alfEntries;
+        blocks = blocks[..8];
+        Vector512<long> a = Entry(e, blocks[0]), b = Entry(e, blocks[1]), c = Entry(e, blocks[2]), d = Entry(e, blocks[3]);
+        Vector512<long> l0 = Avx512F.UnpackLow(a, b), h0 = Avx512F.UnpackHigh(a, b), l1 = Avx512F.UnpackLow(c, d), h1 = Avx512F.UnpackHigh(c, d);
+        (a, b, c, d) = (Entry(e, blocks[4]), Entry(e, blocks[5]), Entry(e, blocks[6]), Entry(e, blocks[7]));
+        Vector512<long> l2 = Avx512F.UnpackLow(a, b), h2 = Avx512F.UnpackHigh(a, b), l3 = Avx512F.UnpackLow(c, d), h3 = Avx512F.UnpackHigh(c, d);
+        // quarters 0 and 1 have coefficients, 2 and 3 clip values
+        Vector512<long> f0 = Avx512F.Shuffle4x128(l0, l1, 0x44), f1 = Avx512F.Shuffle4x128(l2, l3, 0x44);
+        Vector512<long> c0 = Avx512F.Shuffle4x128(l0, l1, 0xEE), c1 = Avx512F.Shuffle4x128(l2, l3, 0xEE);
+        var t = _alfTaps.AsSpan(0, 6 * 128);
+        Spread(t[..256], Avx512F.Shuffle4x128(f0, f1, 0x88), Avx512F.Shuffle4x128(c0, c1, 0x88));
+        Spread(t.Slice(256, 256), Avx512F.Shuffle4x128(Avx512F.Shuffle4x128(h0, h1, 0x44), Avx512F.Shuffle4x128(h2, h3, 0x44), 0x88),
+            Avx512F.Shuffle4x128(Avx512F.Shuffle4x128(h0, h1, 0xEE), Avx512F.Shuffle4x128(h2, h3, 0xEE), 0x88));
+        Spread(t.Slice(512, 256), Avx512F.Shuffle4x128(f0, f1, 0xDD), Avx512F.Shuffle4x128(c0, c1, 0xDD));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector512<long> Entry(ReadOnlySpan<short> e, int i) => Vector512.Create(e.Slice(i * 32, 32)).AsInt64();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Spread(Span<short> t, Vector512<long> f, Vector512<long> c)
+        {
+            Vector512<byte> v = c.AsByte(), one = Vector512.Create(AlfFirstClip, AlfFirstClip), two = Vector512.Create((byte)2);
+            Avx512BW.Shuffle(v, one).AsInt16().CopyTo(t);
+            Avx512BW.Shuffle(v, one += two).AsInt16().CopyTo(t[32..]);
+            Avx512F.Shuffle(f.AsInt32(), 0x00).AsInt16().CopyTo(t[64..]);
+            Avx512F.Shuffle(f.AsInt32(), 0xAA).AsInt16().CopyTo(t[96..]);
+            Avx512BW.Shuffle(v, one += two).AsInt16().CopyTo(t[128..]);
+            Avx512BW.Shuffle(v, one + two).AsInt16().CopyTo(t[160..]);
+            Avx512F.Shuffle(f.AsInt32(), 0x55).AsInt16().CopyTo(t[192..]);
+            Avx512F.Shuffle(f.AsInt32(), 0xFF).AsInt16().CopyTo(t[224..]);
+        }
+    }
 
     /// <summary>Four rows of 16 samples (or <paramref name="n"/>, if that is less).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
