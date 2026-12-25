@@ -434,7 +434,7 @@ internal static class H264Idct
         for (int y = 0; y < n; y++, o += stride)
             for (int x = 0; x < n; x++)
                 P.Set(dst, o + x * P.Size, P.Get(dst, o + x * P.Size) + blk[y * n + x]);
-        Clear64(blk);
+        blk.Clear();
     }
 
     private static int Wrap(int v, bool wide) => wide ? v : (short)v;
