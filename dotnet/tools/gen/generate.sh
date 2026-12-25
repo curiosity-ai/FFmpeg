@@ -35,6 +35,7 @@ python3 -I "$here/probe_sections.py" "$root" > "$dn/src/FFmpeg.Tool/ProbeSection
 python3 -I "$here/filter_tables.py" "$root" > "$ref/gen_filter_tables.c"
 gcc -O1 -w -I"$root" -I"$ref" "$ref/gen_filter_tables.c" -o "$ref/gen_filter_tables" "$ref"/libavfilter/libavfilter.a "$ref"/libswscale/libswscale.a "$ref"/libavformat/libavformat.a "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread -latomic
 "$ref/gen_filter_tables" > "$dn/src/FFmpeg.Filter/Core/FilterTables.g.cs"
+"$ref/gen_filter_tables" gpl > "$dn/src/FFmpeg.Filter.Gpl/GplFilterTables.g.cs"
 python3 -I "$here/hdcd_tables.py" "$root" > "$dn/src/FFmpeg.Filter/Audio/HdcdTables.g.cs"
 python3 -I "$here/wavelet_tables.py" "$root" > "$dn/src/FFmpeg.Filter/Audio/WaveletTables.g.cs"
 python3 -I "$here/spectrum_colors.py" "$root" > "$dn/src/FFmpeg.Filter/Show/SpectrumColors.g.cs"

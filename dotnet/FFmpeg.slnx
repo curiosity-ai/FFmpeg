@@ -6,6 +6,7 @@
     <Project Path="src/FFmpeg.SwScale/FFmpeg.SwScale.csproj" />
     <Project Path="src/FFmpeg.SwResample/FFmpeg.SwResample.csproj" />
     <Project Path="src/FFmpeg.Filter/FFmpeg.Filter.csproj" />
+    <Project Path="src/FFmpeg.Filter.Gpl/FFmpeg.Filter.Gpl.csproj" />
     <Project Path="src/FFmpeg.Transcode/FFmpeg.Transcode.csproj" />
     <Project Path="src/FFmpeg.Fluent/FFmpeg.Fluent.csproj" />
     <Project Path="src/FFmpeg.Tool/FFmpeg.Tool.csproj" />

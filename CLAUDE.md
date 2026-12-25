@@ -31,7 +31,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    baseline. If they warn, the VM changed or is throttled/busy: re-measure C and C# together, never compare with old numbers.
 4. **No per-frame/per-block garbage.** Hot paths allocate nothing. Frames/packets come from pools; scratch buffers are
    fields or `ArrayPool`; small temporaries are `stackalloc`.
-5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or GPL if the C file is).
+5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or the licence of the C file). Code from GPL files goes
+   into `FFmpeg.Filter.Gpl` and nowhere else (user decision), all other packages are LGPL; `LicenceTests` checks it. Never port from x264, x265 or other GPL libraries.
 6. Machine-translated code (`dotnet/tools/c2cs`, output in `CPort/Gen/*.g.cs`) stays as it is and `internal` (user decision 2026-12-24).
    Only parts that miss the speed target are rewritten by hand. Rules 1-4 apply to it as well.
 
@@ -43,6 +44,7 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
 | `dotnet/src/FFmpeg.Codec` | libavcodec: Packet, BitReader/Writer, Vlc, Parser, Decoder/Encoder, one folder per codec family |
 | `dotnet/src/FFmpeg.Format` | libavformat: IOReader/Writer, Demuxer/Muxer, one folder per container family |
 | `dotnet/src/FFmpeg.SwScale`, `FFmpeg.SwResample`, `FFmpeg.Filter` | same-named C libraries |
+| `dotnet/src/FFmpeg.Filter.Gpl` | the 34 filters whose C code is GPL, a package of its own; programs call `GplFilters.Register()` |
 | `dotnet/src/FFmpeg.Transcode` | the engine of fftools/ffmpeg as an internal library: options, inputs, outputs, sync, filters |
 | `dotnet/src/FFmpeg.Fluent` | public fluent API and NuGet package on top of it; its README is compiled samples, keep both in step |
 | `dotnet/src/FFmpeg.Tool` | `ffmpeg-net` CLI, ffprobe subset, `bench`, `sweep` |
@@ -59,6 +61,8 @@ partial methods are already declared and called in `Registration.cs`.
 
 ```bash
 tools/build-reference.sh                         # once: C reference build (~5 min)
+tools/build-reference-encoders.sh                # once: second reference with OpenH264, kvazaar, libvpx and LAME
+tools/build-reference-lame.sh                    # once, after that: LAME without fast-math (exact output) and with it (speed)
 dotnet build -c Release                          # warnings are errors
 dotnet test --project tests/FFmpeg.Tests -c Release
 dotnet test --project tests/FFmpeg.Tests -c Release -- --filter-class "*FlacTests"

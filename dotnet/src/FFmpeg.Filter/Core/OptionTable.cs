@@ -16,7 +16,7 @@ internal sealed class FilterSpec
     public readonly List<Option> Options = [];
     public readonly Dictionary<(string Unit, string Name), long> Constants = [];
 
-    private static Dictionary<string, string>? s_filters, s_lists;
+    private static readonly Dictionary<string, string> s_filters = Lines(FilterTables.Filters), s_lists = Lines(FilterTables.Lists);
     private static readonly Dictionary<string, FilterSpec> s_cache = [];
 
     private static Dictionary<string, string> Lines(string s)
@@ -27,13 +27,23 @@ internal sealed class FilterSpec
         return d;
     }
 
+    /// <summary>More descriptions. Those of the GPL package replace the ones of the independent implementations.</summary>
+    public static void AddTables(string filters, string lists)
+    {
+        lock (s_cache)
+        {
+            foreach (var (k, v) in Lines(filters)) s_filters[k] = v;
+            foreach (var (k, v) in Lines(lists)) s_lists[k] = v;
+            s_cache.Clear();
+        }
+    }
+
     private static int[] Numbers(string s) => [.. s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(static x => int.Parse(x, CultureInfo.InvariantCulture))];
 
     /// <summary>One of the format arrays of the C sources: "file.array".</summary>
     public static int[] List(string name)
     {
-        s_lists ??= Lines(FilterTables.Lists);
-        return Numbers(s_lists[name]);
+        lock (s_cache) return Numbers(s_lists[name]);
     }
 
     public static FilterSpec Get(string filter)
@@ -41,7 +51,6 @@ internal sealed class FilterSpec
         lock (s_cache)
         {
             if (s_cache.TryGetValue(filter, out var r)) return r;
-            s_filters ??= Lines(FilterTables.Filters);
             return s_cache[filter] = Parse(s_filters[filter]);
         }
     }

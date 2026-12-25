@@ -1,4 +1,4 @@
-// Port of libavfilter/vf_normalize.c, vf_colorconstancy.c (LGPL-2.1-or-later) and vf_histeq.c (GPL-2.0-or-later).
+// Port of libavfilter/vf_normalize.c and vf_colorconstancy.c (LGPL-2.1-or-later).
 using System.Numerics;
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;
@@ -10,7 +10,6 @@ public static partial class FilterRegistry
     static partial void RegisterColorEnd()
     {
         Add("normalize", static () => new NormalizeFilter());
-        Add("histeq", static () => new HistEqFilter());
         Add("greyedge", static () => new GreyEdgeFilter());
         RegisterColorLast();
     }
@@ -130,74 +129,6 @@ public sealed class NormalizeFilter : VideoFilter
                 for (int x = offset; x < In.Width * step; x += step) T.Put(r, x, t[T.Get(r, x)]);
             }
         }
-    }
-}
-
-public sealed class HistEqFilter : VideoFilter
-{
-    private readonly int[] _map = new int[4], _lut = new int[257], _histogram = new int[256];
-    private byte[] _luma = [];
-
-    protected internal override void ConfigureInput(Link l)
-    {
-        FilterUtil.RgbaMap(l.Desc, _map);
-        _luma = new byte[l.Width * l.Height];
-    }
-
-    protected override void OnFrame(int pad, Frame f)
-    {
-        int strength = (int)(Options.F("strength") * 1000), intensity = (int)(Options.F("intensity") * 1000), band = Options.I("antibanding");
-        int step = In.Desc.Comp[0].Step, w = In.Width, h = In.Height;
-        var (mr, mg, mb, ma) = (_map[0], _map[1], _map[2], _map[3]);
-        var o = NewLike(f);
-        Array.Clear(_histogram);
-        for (int y = 0; y < h; y++)
-        {
-            ReadOnlySpan<byte> s = f.Row(0, y, w * step);
-            var l = _luma.AsSpan(y * w, w);
-            for (int x = 0; x < l.Length; x++, s = s[step..])
-            {
-                int v = (55 * s[mr] + 182 * s[mg] + 19 * s[mb]) >> 8;
-                l[x] = (byte)v;
-                _histogram[v]++;
-            }
-        }
-        for (int i = 0, sum = 0; i < 256; i++)
-        {
-            sum += _histogram[i];
-            _lut[i] = strength * (sum * intensity / (h * w)) / 255 + (255 - strength) * i / 255;
-        }
-        uint random = 739187;
-        const uint modulus = 714025;
-        for (int y = 0; y < h; y++)
-        {
-            ReadOnlySpan<byte> s = f.Row(0, y, w * step), l = _luma.AsSpan(y * w, w);
-            var d = o.Row(0, y, w * step);
-            for (int x = 0; x < l.Length; x++, s = s[step..], d = d[step..])
-            {
-                int luma = l[x];
-                if (luma == 0) { d[..step].Clear(); continue; }
-                int lut = _lut[luma];
-                if (band != 0)
-                {
-                    int lo = band == 1 ? (lut + _lut[luma - 1]) / 2 : _lut[luma - 1], hi = luma == 255 ? lut : band == 1 ? (lut + _lut[luma + 1]) / 2 : _lut[luma + 1];
-                    if (lo != hi)
-                    {
-                        random = (random * 4096 + 150889) % modulus;
-                        lut = lo + (int)((uint)(hi - lo + 1) * random / modulus);
-                    }
-                }
-                uint r = s[mr], g = s[mg], b = s[mb];
-                int m = (int)Math.Max(Math.Max(r, g), b);
-                if (m * lut / luma > 255) (r, g, b) = (r * 255 / (uint)m, g * 255 / (uint)m, b * 255 / (uint)m);
-                else (r, g, b) = (r * (uint)lut / (uint)luma, g * (uint)lut / (uint)luma, b * (uint)lut / (uint)luma);
-                (d[mr], d[mg], d[mb]) = ((byte)r, (byte)g, (byte)b);
-                // the reference keeps the luma in the alpha channel
-                if (step == 4) d[ma] = (byte)luma;
-            }
-        }
-        Send(0, o);
-        Graph.Recycle(f);
     }
 }
 

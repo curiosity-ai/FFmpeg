@@ -14,6 +14,9 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+#if GPL_FILTERS
+        if (Environment.GetEnvironmentVariable("FFNET_NO_GPL") is null) Filter.GplFilters.Register();
+#endif
         try
         {
             if (args.Length > 0 && args[0] == "bench") return Bench.Run(args.AsSpan(1));

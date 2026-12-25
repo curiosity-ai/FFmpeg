@@ -22,10 +22,8 @@ public static partial class FilterRegistry
         Add("vmafmotion", static () => new VmafMotionFilter());
         Add("xpsnr", static () => new XpsnrFilter());
         Add("ssim360", static () => new Ssim360Filter());
-        RegisterQualityEnd();
     }
 
-    static partial void RegisterQualityEnd();
 }
 
 /// <summary>Per-frame statistics for a file or the standard output.</summary>

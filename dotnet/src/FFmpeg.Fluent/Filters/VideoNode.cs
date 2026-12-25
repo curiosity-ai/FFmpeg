@@ -150,7 +150,7 @@ public sealed class VideoNode : FilterNode
     /// <summary>Converts the pixels.</summary>
     /// <param name="pixelFormat">Such as "yuv420p".</param>
     public VideoNode Format(string pixelFormat) => Next("format", ("pix_fmts", pixelFormat));
-    /// <summary>Brightness, contrast, saturation and gamma.</summary>
+    /// <summary>Brightness, contrast, saturation and gamma. Needs the package FFmpeg.Filter.Gpl.</summary>
     /// <param name="brightness">-1 to 1; 0 changes nothing.</param>
     /// <param name="contrast">1 changes nothing.</param>
     /// <param name="saturation">0 to 3; 1 changes nothing.</param>
@@ -168,7 +168,7 @@ public sealed class VideoNode : FilterNode
     /// <summary>Sharpens the brightness.</summary>
     /// <param name="amount">0 to 5.</param>
     public VideoNode Sharpen(double amount = 1) => Next("unsharp", ("la", amount));
-    /// <summary>Removes noise.</summary>
+    /// <summary>Removes noise. Needs the package FFmpeg.Filter.Gpl.</summary>
     /// <param name="strength">For the brightness; the others follow.</param>
     public VideoNode Denoise(double strength = 4) => Next("hqdn3d", ("luma_spatial", strength));
     /// <summary>Makes full pictures of interlaced ones.</summary>

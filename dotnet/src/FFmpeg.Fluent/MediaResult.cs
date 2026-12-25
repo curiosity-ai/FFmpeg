@@ -66,6 +66,8 @@ public enum MediaError
     FileExists,
     /// <summary>Reading or writing failed.</summary>
     InputOutput,
+    /// <summary>The codec was blocked with <see cref="MediaPatents"/>.</summary>
+    CodecBlocked,
 }
 
 /// <summary>A job or a probe has failed.</summary>
@@ -94,6 +96,7 @@ internal static class MediaErrors
             ErrorCode.NotSupported or ErrorCode.NotImplemented or ErrorCode.OperationNotSupported => MediaError.NotSupported,
             ErrorCode.IO or ErrorCode.IsDirectory => MediaError.InputOutput,
             ErrorCode.Bug or ErrorCode.Failed => MediaError.Failed,
+            ErrorCode.CodecBlocked => MediaError.CodecBlocked,
             _ => MediaError.UnknownComponent,
         },
         FileExistsException => MediaError.FileExists,

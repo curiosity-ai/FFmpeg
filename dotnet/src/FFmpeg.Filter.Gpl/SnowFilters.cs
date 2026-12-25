@@ -1,25 +1,13 @@
 // Port of libavfilter/vf_mcdeint.c and vf_uspp.c (GPL-2.0-or-later).
-using System.Runtime.CompilerServices;
-using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.X86;
-using FFmpeg.Codec;
 using FFmpeg.Codec.MpegEncode;
 using FFmpeg.Codec.Snow;
+using FFmpeg.Codec;
 using FFmpeg.Util;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
+using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Filter;
-
-public static partial class FilterRegistry
-{
-    static partial void RegisterDenoiseLast()
-    {
-        Add("mcdeint", static () => new McDeintFilter());
-        Add("uspp", static () => new UsppFilter());
-        RegisterDenoiseFinal();
-    }
-
-    static partial void RegisterDenoiseFinal();
-}
 
 /// <summary>Motion compensating deinterlacer: the Snow encoder predicts the missing field from the last output.</summary>
 public sealed class McDeintFilter : VideoFilter
