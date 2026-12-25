@@ -62,6 +62,7 @@ partial methods are already declared and called in `Registration.cs`.
 ```bash
 tools/build-reference.sh                         # once: C reference build (~5 min)
 tools/build-reference-encoders.sh                # once: second reference with OpenH264, kvazaar, libvpx and LAME
+tools/build-reference-lame.sh                    # once, after that: LAME without fast-math (exact output) and with it (speed)
 dotnet build -c Release                          # warnings are errors
 dotnet test --project tests/FFmpeg.Tests -c Release
 dotnet test --project tests/FFmpeg.Tests -c Release -- --filter-class "*FlacTests"

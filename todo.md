@@ -159,9 +159,15 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
 ## Encoders of external libraries (user request 2026-12-24)
 Libraries that are not GPL, ported together with the wrappers in libavcodec, byte-identical to `artifacts/reference-encoders/ffmpeg`:
 - [ ] H.264: OpenH264 2.6.0 (BSD-2-Clause), as `libopenh264`
-- [ ] MP3: LAME 3.100 (LGPL-2.0-or-later), as `libmp3lame`
+- [x] MP3: LAME 3.100 (LGPL-2.0-or-later), as `libmp3lame`: byte-identical to `artifacts/reference-lame/plain/ffmpeg` (LAME without SSE and fast-math).
+  LAME built with -ffast-math differs from that by up to 0.033 dB. 0.83-1.01 times the time of `reference-lame/fast` on a busy machine. The LAME in
+  `reference-encoders` is built without optimisation, so do not compare speed with it
 - [ ] H.265: kvazaar 2.3.2 (BSD-3-Clause), as `libkvazaar`
 - [ ] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`
+
+## Filters without GPL code (user request 2026-12-24)
+- [ ] Independent implementations in `FFmpeg.Filter/Independent` for the 34 filters of `FFmpeg.Filter.Gpl`; sources per filter in `dotnet/licences/independent-filters.md`
+- `CodecPolicy` / `MediaPatents.Block()` keep a program from decoding or encoding formats that may need patent licences; off by default (user decision)
 
 ## Translated code
 - User decision 2026-12-24: it stays translated and internal; only parts that miss the speed target are rewritten by hand

@@ -55,7 +55,9 @@ public readonly record struct AudioCodec(string Name)
 {
     /// <summary>AAC-LC.</summary>
     public static AudioCodec Aac => new("aac");
-    /// <summary>MPEG-1 layer II. The port has no MP3 encoder.</summary>
+    /// <summary>MP3, by the port of LAME.</summary>
+    public static AudioCodec Mp3 => new("libmp3lame");
+    /// <summary>MPEG-1 layer II.</summary>
     public static AudioCodec Mp2 => new("mp2");
     /// <summary>Dolby Digital.</summary>
     public static AudioCodec Ac3 => new("ac3");

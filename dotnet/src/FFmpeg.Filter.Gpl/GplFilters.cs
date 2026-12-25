@@ -57,6 +57,6 @@ public static class GplFilters
         }
     }
 
-    private static void Add(string name, Func<Filter> create) => FilterRegistry.Add(name, create);
-    private static void Add(string name, string spec, Func<Filter> create) => FilterRegistry.Add(name, spec, create);
+    private static void Add(string name, Func<Filter> create) => FilterRegistry.AddOrReplace(name, null, create);
+    private static void Add(string name, string spec, Func<Filter> create) => FilterRegistry.AddOrReplace(name, spec, create);
 }
