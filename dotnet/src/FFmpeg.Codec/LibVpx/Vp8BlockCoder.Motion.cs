@@ -21,8 +21,6 @@ internal sealed partial class Vp8BlockCoder
         return new SearchBlock(row * 16 + col, _preY + row * _pre.YStride + col, width, height);
     }
 
-    private readonly byte[] _half = new byte[17 * 16 + 32], _full = new byte[256 + 32];
-
     // --- costs ---
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

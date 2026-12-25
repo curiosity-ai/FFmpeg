@@ -232,7 +232,7 @@ internal sealed partial class Vp9BlockCoder
             distortion = sse = 0;
             return 0;
         }
-        // setup_center_error; the vector is still in whole samples when C computes its cost
+        // setup_center_error
         ref var src = ref Planes[0].Src;
         ref var pre = ref Planes[0].Pre[0];
         s.Distortion = Dsp.SubpelVariance(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, 0, 0, src.Buf, src.Off, src.Stride, w, h, out s.Sse, second);
@@ -719,16 +719,16 @@ internal sealed partial class Vp9BlockCoder
                 }
             }
             else
-            for (int j = 0; j < 4; j++)
-            {
-                int row = mv.Row + neighbours[2 * j], col = mv.Col + neighbours[2 * j + 1];
-                if (!Limits.Contains(new Mv(row, col))) continue;
-                int sad = skip ? SadSkipAt(row, col, w, h) : SadAt(row, col, w, h);
-                if (sad >= best) continue;
-                sad += MvSadErrCost(row, col, full, sadPerBit);
-                if (sad >= best) continue;
-                (best, site) = (sad, j);
-            }
+                for (int j = 0; j < 4; j++)
+                {
+                    int row = mv.Row + neighbours[2 * j], col = mv.Col + neighbours[2 * j + 1];
+                    if (!Limits.Contains(new Mv(row, col))) continue;
+                    int sad = skip ? SadSkipAt(row, col, w, h) : SadAt(row, col, w, h);
+                    if (sad >= best) continue;
+                    sad += MvSadErrCost(row, col, full, sadPerBit);
+                    if (sad >= best) continue;
+                    (best, site) = (sad, j);
+                }
             if (site == -1) break;
             mv = new Mv(mv.Row + neighbours[2 * site], mv.Col + neighbours[2 * site + 1]);
         }
