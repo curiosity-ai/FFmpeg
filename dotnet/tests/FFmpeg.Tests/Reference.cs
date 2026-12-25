@@ -153,6 +153,30 @@ public static class Reference
         Assert.Equal(r, n);
     }
 
+    /// <summary>
+    /// The same as <see cref="AssertSame"/> for a damaged copy of a FATE sample, without threads: what is left of a damaged picture shows
+    /// what its buffer held before, so take only streams for which C itself always gives the same.
+    /// </summary>
+    /// <param name="errors">Bytes to change, as "position:xor position:xor ...", or "cut" for the first two thirds of the file.</param>
+    public static void AssertDamagedSame(string rel, string errors, string outArgs)
+    {
+        byte[] d = File.ReadAllBytes(Fate(rel));
+        if (errors == "cut") d = d[..(d.Length * 2 / 3)];
+        else
+            foreach (string e in errors.Split(' '))
+            {
+                int[] v = [.. e.Split(':').Select(int.Parse)];
+                d[v[0]] ^= (byte)v[1];
+            }
+        string tmp = Path.Combine(Path.GetTempPath(), $"damaged-{Guid.NewGuid():N}{Path.GetExtension(rel)}");
+        try
+        {
+            File.WriteAllBytes(tmp, d);
+            AssertSame(tmp, outArgs, "-threads 1");
+        }
+        finally { File.Delete(tmp); }
+    }
+
     private static string HashOnly(string s) => string.Join('\n', s.Split('\n').Where(static l => l.Length > 0 && l[0] != '#')
         .Select(static l => l.Split(',')).Select(static f => $"{f[0]},{f[4]},{f[5]}"));
 

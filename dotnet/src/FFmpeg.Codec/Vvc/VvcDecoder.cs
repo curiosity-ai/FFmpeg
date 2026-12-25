@@ -1,4 +1,5 @@
 // Port of the frame level of libavcodec/vvc/dec.c, thread.c and refs.c (LGPL-2.1-or-later).
+using System.Runtime.ExceptionServices;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.MpegVideo;
 using FFmpeg.Codec.H264;
@@ -22,6 +23,8 @@ internal sealed partial class VvcFrame
     public readonly Frame GrainFrame = new();
     public GrainModel? Grain;
     public RefPicListTab[] RplBuffer = [], RplTabBuffer = [];
+    /// <summary>The number of picture buffers that contain this picture.</summary>
+    public int Holders;
 }
 
 internal static partial class Vvc
@@ -33,11 +36,8 @@ internal static partial class Vvc
         frame.Flags &= (byte)~flags;
         if ((frame.Flags & ~VVC_FRAME_FLAG_CORRUPT) == 0) frame.Flags = 0;
         if (frame.Flags != 0) return;
-        frame.Frame.Frame.Unref();
-        frame.GrainFrame.Unref();
-        frame.Grain = null;
-        frame.InUse = 0;
-        frame.CollocatedRef = null!;
+        fc.DPB[Array.IndexOf(fc.DPB, frame)] = fc.NoFrame;
+        fc.Release(frame);
     }
 
     private static VvcFrame? GenerateMissingRef2(VvcCtx s, VvcFrameCtx fc, int poc)
@@ -79,7 +79,7 @@ internal sealed partial class VvcDecoder : Decoder
     // C decodes up to this many pictures at the same time and outputs their frames that much later: the frames then have
     // the decoding timestamp of a later packet, which decides the output timestamps of streams with bad timestamps.
     private readonly int _delay;
-    private readonly Queue<Frame?> _delayed = new();
+    private readonly Queue<(Frame? Output, Exception? Error)> _delayed = new();
     private (int, int) _codedSize;
     public override (int Width, int Height) CodedSize => _codedSize;
 
@@ -91,7 +91,7 @@ internal sealed partial class VvcDecoder : Decoder
         _s = new() { AllocFrame = AllocFrame, GdrRecoveryPointPoc = INV_POC };
         _s.OutputCorrupt = (options.TryGetValue("flags", out var flags) && flags.Contains("output_corrupt")) ||
             (options.TryGetValue("flags2", out var flags2) && flags2.Contains("showall")) ? 1 : 0;
-        foreach (var f in _fc.DPB) f.Frame = new();
+        InitContexts();
         InitThreads(options.Threads);
         var extra = Par.ExtraData;
         if (extra.Length == 0) return;
@@ -104,8 +104,9 @@ internal sealed partial class VvcDecoder : Decoder
     protected override void ResetState()
     {
         DropDelayed();
+        _draining = false;
         _sei.Reset();
-        VvcFlushDpb(_fc);
+        FlushContexts();
         _ps.SpsIdUsed = 0;
         _eos = true;
         _pts = new();
@@ -117,7 +118,7 @@ internal sealed partial class VvcDecoder : Decoder
         {
             _threads.Dispose();
             DropDelayed();
-            VvcFlushDpb(_fc);
+            FlushContexts();
             _sei.Hash.Dispose();
             _pkt.Dispose();
         }
@@ -129,7 +130,7 @@ internal sealed partial class VvcDecoder : Decoder
     private void DropDelayed()
     {
         while (_delayed.TryDequeue(out var f))
-            if (f is not null) Recycle(f);
+            if (f.Output is not null) Recycle(f.Output);
     }
 
     private void Emit(Frame o)
@@ -175,9 +176,34 @@ internal sealed partial class VvcDecoder : Decoder
     protected override void Drain()
     {
         _packet = null;
-        while (_delayed.TryDequeue(out var f))
-            if (f is not null) Emit(f);
-        while (OutputFrame(false, true) is { } o) Emit(o);
+        _draining = true;
+        UseLastContext();
+    }
+
+    private bool _draining;
+
+    /// <summary>get_decoded_frame. As in C every damaged picture is an error of its own.</summary>
+    protected override bool DecodeRest()
+    {
+        if (!_draining) return false;
+        while (_delayed.Count > 0)
+            if (EmitDelayed()) return true;
+        if (_frames > 0 && OutputFrame(false, true) is { } o)
+        {
+            Emit(o);
+            return true;
+        }
+        return _draining = false;
+    }
+
+    /// <summary>wait_delayed_frame.</summary>
+    private bool EmitDelayed()
+    {
+        var (output, error) = _delayed.Dequeue();
+        if (error is not null) ExceptionDispatchInfo.Throw(error);
+        if (output is null) return false;
+        Emit(output);
+        return true;
     }
 
     // ------------------------------------------------------------------ tables of a picture
@@ -269,17 +295,17 @@ internal sealed partial class VvcDecoder : Decoder
     {
         var sps = _fc.Ps.Sps;
         var pps = _fc.Ps.Pps;
-        foreach (var frame in _fc.DPB)
+        for (int i = 0; i < _fc.DPB.Length; i++)
         {
-            if (frame.InUse != 0) continue;
+            if (_fc.DPB[i].InUse != 0) continue;
+            var frame = _fc.DPB[i] = _fc.NewFrame();
             var v = frame.Frame.Frame;
             v.AllocVideo(sps.PixFmt, pps.Width, pps.Height, pool: Pictures);
             _sei.Common.AttachLcevc(v);
             SetTiming(v, _packet!);
             Images.ImageUtil.SetProps(v, Par);
             frame.Frame.Attach();
-            frame.InUse = 1;
-            frame.Flags = 0;
+            frame.CompleteAt = 0;
             (frame.Sps, frame.Pps) = (sps, pps);
 
             int slices = Math.Max(_pkt.Count, 1), ctus = (int)pps.CtbCount, mvf = ((pps.Width + 7) >> COL_MVF_LOG2) * ((pps.Height + 7) >> COL_MVF_LOG2);
@@ -398,6 +424,7 @@ internal sealed partial class VvcDecoder : Decoder
         _sei.NewFrame();
         Err(DecodeFramePs(_fc.Ps, _ps, sc, _pocTid0, clvss, s));
         Err(DecodeRecoveryPoc(s, _fc.Ps));
+        NextContext();
         if (IsIdr) VvcClearRefs(_fc);
         InitTables();
         if (_dspDepth != _fc.Ps.Sps.BitDepth)
@@ -542,19 +569,26 @@ internal sealed partial class VvcDecoder : Decoder
                 len = (int)Math.Clamp(end - pos, 0, left);
             }
             var ep = sc.Eps[i];
-            if (!ep.Cc.Init(_pkt.Rbsp, data + pos, data + pos + len)) throw FFmpegException.InvalidData("CABAC start");
+            (ep.DataStart, ep.DataEnd) = (data + pos, data + pos + len);
             pos += len;
             ep.CtuStart = ctu;
             ep.CtuEnd = i + 1 == count ? (int)sh.NumCtusInCurrSlice : (int)sh.EntryPointStartCtu[i];
-            foreach (var p in ep.Pp) p.Size = 0;
-            for (int j = ep.CtuStart; j < ep.CtuEnd; j++)
-            {
-                int rs = (int)sh.CtbAddrInCurrSlice[j];
-                if (_ctuSlice[rs] is not null) throw FFmpegException.InvalidData("CTU in two slices"); // task_init_parse
-                _fc.Tab.SliceIdx[rs] = (short)sc.SliceIdx;
-                (_ctuSlice[rs], _ctuEp[rs], _ctuIndex[rs]) = (sc, ep, j);
-            }
+            StartEntryPoint(sc, ep);
             ctu = ep.CtuEnd;
+        }
+    }
+
+    /// <summary>ep_init.</summary>
+    private void StartEntryPoint(SliceContext sc, EntryPoint ep)
+    {
+        if (!ep.Cc.Init(_pkt.Rbsp, ep.DataStart, ep.DataEnd)) throw FFmpegException.InvalidData("CABAC start");
+        foreach (var p in ep.Pp) p.Size = 0;
+        for (int j = ep.CtuStart; j < ep.CtuEnd; j++)
+        {
+            int rs = (int)sc.Sh.CtbAddrInCurrSlice[j];
+            if (_ctuSlice[rs] is not null) throw FFmpegException.InvalidData("CTU in two slices"); // task_init_parse
+            _fc.Tab.SliceIdx[rs] = (short)sc.SliceIdx;
+            (_ctuSlice[rs], _ctuEp[rs], _ctuIndex[rs]) = (sc, ep, j);
         }
     }
 
@@ -574,13 +608,10 @@ internal sealed partial class VvcDecoder : Decoder
         {
             DecodeUnits(packet);
             if (_fc.Ref is null) return;
-            RunFrame();
-            EndFrame();
-            _delayed.Enqueue(_output);
-            _output = null;
-            if (_delayed.Count >= _delay && _delayed.Dequeue() is { } o) Emit(o);
+            if (_ctuSlice.AsSpan(0, (int)_fc.Ps.Pps.CtbCount).Contains(null)) throw FFmpegException.InvalidData("CTU does not belong to any slice");
+            SubmitFrame();
         }
-        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException or NullReferenceException or OverflowException)
+        catch (Exception e) when (IsDamage(e))
         {
             throw FFmpegException.InvalidData("damaged frame");
         }
@@ -592,6 +623,32 @@ internal sealed partial class VvcDecoder : Decoder
                 _output = null;
             }
         }
+    }
+
+    private static bool IsDamage(Exception e) => e is ArgumentOutOfRangeException or IndexOutOfRangeException or NullReferenceException or OverflowException;
+
+    /// <summary>submit_frame: the errors of a picture show when its turn to be output has come.</summary>
+    private void SubmitFrame()
+    {
+        Exception? error = null;
+        try
+        {
+            RunFrame();
+            EndFrame();
+        }
+        catch (Exception e) when (e is FFmpegException || IsDamage(e))
+        {
+            error = e as FFmpegException ?? FFmpegException.InvalidData("damaged frame");
+        }
+        KeepContext();
+        if (error is not null && _output is not null)
+        {
+            Recycle(_output);
+            _output = null;
+        }
+        _delayed.Enqueue((_output, error));
+        _output = null;
+        if (_delayed.Count >= _delay) EmitDelayed();
     }
 
     private void DecodeUnits(Packet packet)

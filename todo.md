@@ -193,4 +193,9 @@ Of 114 VP7/8/9, HEVC and VVC files with byte errors or cut short, decoded with o
 own output changes between runs, with uninitialised memory or without SIMD, and 18 (HEVC and VVC, 8 of them only cut short) where C is repeatable and the
 port differs. No crash or hang.
 
-- [ ] find out why those 18 differ
+- [x] 15 of the 18 fixed: order of tasks after an error and reading past the end of the slice (VVC), headers reading past the end and motion data of
+  missing references (HEVC). For the other 3 C has no fixed result either: 12 runs gave 3 different ones, the pictures show old buffer content.
+- 36 newly damaged HEVC and VVC files afterwards: 31 identical (1 of them to C without SIMD), 4 where C is not repeatable, 1 differs
+- [ ] that one: `vvc-conformance/TILE_A_2.bit` with an error in the first picture, frames 1-3 differ
+- C's output for damaged VVC depends on the number of CPUs (number of frame contexts), the port follows it. Checked with 4 CPUs; with one CPU
+  cut `SUBPIC_A_3` and `SUBPIC_C_ERICSSON_1` still differ

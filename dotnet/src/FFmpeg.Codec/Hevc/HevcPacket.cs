@@ -34,7 +34,7 @@ internal sealed class HevcPacket : IDisposable
     public bool HeadersOnly { get; init; }
 
     /// <summary>Reader positioned after the two byte NAL header.</summary>
-    public H264Bits Payload(in HevcNal n) => new(Rbsp, n.Offset + 2, n.SizeBits - 16);
+    public H264Bits Payload(in HevcNal n) => new(Rbsp, n.Offset + 2, n.SizeBits - 16, true);
 
     public ReadOnlySpan<byte> Raw(in HevcNal n) => Rbsp.AsSpan(n.Offset, (n.SizeBits + 7) >> 3);
 
@@ -57,11 +57,8 @@ internal sealed class HevcPacket : IDisposable
         Rbsp = bigger;
     }
 
-    private void SetTail(ref HevcNal n)
-    {
-        n.Tail = BinaryPrimitives.ReadUInt64LittleEndian(Rbsp.AsSpan(n.End));
-        if (!HeadersOnly) FillTail(Rbsp, n.End, n.Tail, 0);
-    }
+    /// <summary>Headers read past the end as well, so <see cref="FillTail"/> has to wait until the slice data is decoded.</summary>
+    private void SetTail(ref HevcNal n) => n.Tail = BinaryPrimitives.ReadUInt64LittleEndian(Rbsp.AsSpan(n.End));
 
     /// <summary>Writes what C reads after <paramref name="end"/> if the first two byte fetch is at <paramref name="fetch"/> (even) or later.</summary>
     public static void FillTail(byte[] rbsp, int end, ulong following, int fetch)
@@ -133,7 +130,6 @@ internal sealed class HevcPacket : IDisposable
                     // this unit overwrites the zeros after the previous one
                     ref var last = ref Nals[escapedNal];
                     int at = last.Offset + last.Size;
-                    BinaryPrimitives.WriteUInt64LittleEndian(Rbsp.AsSpan(last.End), last.Tail);
                     Rbsp.AsSpan(at, 8).Clear();
                     Rbsp.AsSpan(used, Math.Min(size, 8 - escapedZeros)).CopyTo(Rbsp.AsSpan(at + escapedZeros));
                     SetTail(ref last);

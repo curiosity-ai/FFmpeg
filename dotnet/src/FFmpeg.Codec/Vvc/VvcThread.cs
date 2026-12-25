@@ -16,7 +16,7 @@ internal sealed partial class EntryPoint
 
 internal sealed partial class VvcFrameCtx
 {
-    public VvcFrameCtx() => (DPB, Ps, Tab) = (CPort.Mem.NewArray<VvcFrame>(17), new(), new());
+    public VvcFrameCtx() => (DPB, Ps, Tab) = ([], new(), new());
 
     /// <summary>The same picture for another thread, with DSP functions of its own because they have scratch memory.</summary>
     public VvcFrameCtx(VvcFrameCtx main) => (DPB, Ps, Tab) = (main.DPB, main.Ps, main.Tab);
@@ -36,7 +36,7 @@ internal sealed partial class VvcFrameCtx
 /// The stages of a picture. C runs them as tasks per CTU; here an entry point is one job, and so is every row of CTUs. A row job
 /// starts a row as soon as it has been parsed and takes the filters of the rows above with it, which keeps the samples in the cache;
 /// stage by stage it stays behind the job before it. Errors end the entry point or the stage of the CTU they occur in and nothing
-/// else, so that the picture does not depend on the number of threads.
+/// else, but a damaged picture is then decoded again in the order of C (VvcSerial.cs), so that it does not depend on the number of threads.
 /// </summary>
 internal sealed partial class VvcDecoder : ISliceWork
 {
@@ -62,10 +62,10 @@ internal sealed partial class VvcDecoder : ISliceWork
         _rowLocal = new() { Fc = _fc, Rc = new(), Nctx = new() };
     }
 
-    private void RunFrame()
+    /// <summary>run_init.</summary>
+    private void PrepareFrame()
     {
         var fc = _fc;
-        var pps = fc.Ps.Pps;
         var sps = fc.Ps.Sps;
         foreach (var lc in _locals)
         {
@@ -90,7 +90,14 @@ internal sealed partial class VvcDecoder : ISliceWork
                 sc.Eps[j].FailedAt = int.MaxValue;
             }
         }
+    }
 
+    private void RunRows()
+    {
+        var fc = _fc;
+        var pps = fc.Ps.Pps;
+        var sps = fc.Ps.Sps;
+        PrepareFrame();
         for (int i = 1; i < _locals.Length; i++) _locals[i].Fc.TakePicture(fc, sps.BitDepth);
 
         int rows = pps.CtbHeight + 3;
@@ -124,7 +131,7 @@ internal sealed partial class VvcDecoder : ISliceWork
 
     private void RunRowJob(VvcLocal lc, int row)
     {
-        try { RunRows(lc, row); }
+        try { RunRowStages(lc, row); }
         finally { _rows[row].Complete(); }
     }
 
@@ -176,17 +183,7 @@ internal sealed partial class VvcDecoder : ISliceWork
                 }
                 int rs = (int)sc.Sh.CtbAddrInCurrSlice[k], rx = rs % width, ry = rs / width;
                 Err(VvcCodingTreeUnit(lc, k, rs, rx, ry));
-                if (wpp && rx == pps.CtbToColBd[rx] && index + 1 < sc.NbEps && ry + 1 != pps.CtbToRowBd[ry + 1])
-                {
-                    var next = sc.Eps[index + 1];
-                    ep.CabacState.CopyTo(next.CabacState, 0);
-                    for (int c = 0; c < 3; c++)
-                    {
-                        next.Pp[c].Size = ep.Pp[c].Size;
-                        ep.Pp[c].Entries.CopyTo(next.Pp[c].Entries, 0);
-                    }
-                    VvcEpInitStatCoeff(next, sps.BitDepth, sps.R.SpsPersistentRiceAdaptationEnabledFlag);
-                }
+                if (wpp && rx == pps.CtbToColBd[rx] && index + 1 < sc.NbEps && ry + 1 != pps.CtbToRowBd[ry + 1]) PassCabacState(ep, sc.Eps[index + 1]);
             }
             catch (Exception e)
             {
@@ -199,6 +196,19 @@ internal sealed partial class VvcDecoder : ISliceWork
         }
     }
 
+    /// <summary>ep_init_wpp.</summary>
+    private void PassCabacState(EntryPoint ep, EntryPoint next)
+    {
+        var sps = _fc.Ps.Sps;
+        ep.CabacState.CopyTo(next.CabacState, 0);
+        for (int c = 0; c < 3; c++)
+        {
+            next.Pp[c].Size = ep.Pp[c].Size;
+            ep.Pp[c].Entries.CopyTo(next.Pp[c].Entries, 0);
+        }
+        VvcEpInitStatCoeff(next, sps.BitDepth, sps.R.SpsPersistentRiceAdaptationEnabledFlag);
+    }
+
     private void AwaitParsed(int row, int width, int height)
     {
         if ((uint)row >= (uint)height) return;
@@ -209,7 +219,7 @@ internal sealed partial class VvcDecoder : ISliceWork
     /// <summary>
     /// A stage that changes samples which an earlier stage of the next row still reads runs one row behind it.
     /// </summary>
-    private void RunRows(VvcLocal lc, int row)
+    private void RunRowStages(VvcLocal lc, int row)
     {
         int width = _fc.Ps.Pps.CtbWidth, height = _fc.Ps.Pps.CtbHeight;
         AwaitParsed(row - 1, width, height);
@@ -283,6 +293,7 @@ internal sealed partial class VvcDecoder : ISliceWork
                 break;
             case 1: Err(VvcPredictInter(lc, rs)); break;
             case 2: Err(VvcReconstruct(lc, rs, rx, ry)); break;
+            case LmcsStage: VvcLmcsFilter(lc, x0, y0, 1 << log2); break;
             case 4:
                 if (!deblock) break;
                 VvcDecodeNeighbour(lc, x0, y0, rx, ry, rs);

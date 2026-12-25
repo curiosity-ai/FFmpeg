@@ -25,6 +25,8 @@ internal sealed class HevcDecoder : Decoder
     {
         public readonly HevcFrame[] Dpb = new HevcFrame[32];
         public HevcFrame? Cur;
+        /// <summary>tab_mvf_pool: a new one for every SPS. Lost blocks keep the motion of the picture that had the tables before.</summary>
+        public Stack<MotionTables> MotionPool = new();
         public HevcSps? Sps;
 
         public Layer()
@@ -52,7 +54,6 @@ internal sealed class HevcDecoder : Decoder
     private HevcPacket _pkt = null!;
     private readonly Stack<HevcFrame> _freeFrames = new();
     private readonly RefSet[] _rps = new RefSet[7];
-    private readonly Stack<MotionTables> _motionPool = new();
     private (int, int) _codedSize;
     public override (int Width, int Height) CodedSize => _codedSize;
     public override (string Name, string Value)[] ExportedOptions =>
@@ -412,7 +413,7 @@ internal sealed class HevcDecoder : Decoder
             int check = CheckLayerSps(sps);
             if (check < 0) return check;
             ClearRefs(l);
-            l.Sps = sps;
+            (l.Sps, l.MotionPool) = (sps, new());
         }
         if (isBase && l.Sps != sps)
         {
@@ -420,7 +421,7 @@ internal sealed class HevcDecoder : Decoder
             ClearRefs(l);
             l.Sps = null;
             if (sps.BitDepthChroma != sps.BitDepth || !HevcDsp.Supports(sps.BitDepth)) return Err.PatchWelcome;
-            (l.Sps, _vps) = (sps, sps.Vps);
+            (l.Sps, _vps, l.MotionPool) = (sps, sps.Vps, new());
             ExportStreamParams(sps);
             if (!SetupMultilayer(sps))
             {
@@ -574,8 +575,7 @@ internal sealed class HevcDecoder : Decoder
         f.Grain = null;
         f.Pps = null;
         f.RefPicList = null;
-        if (f.Motion is not null)
-            lock (_motionPool) _motionPool.Push(f.Motion);
+        f.Motion?.Release();
         f.Motion = null;
         lock (_freeFrames) _freeFrames.Push(f);
     }
@@ -616,7 +616,7 @@ internal sealed class HevcDecoder : Decoder
             }
             if (_refDisplays is not null) (v.SideData ??= []).Add(_refDisplays);
             f.SetPlanes();
-            f.Motion = MotionTables.Get(_motionPool, sps.MinPuWidth * sps.MinPuHeight, sps.CtbCount);
+            f.Motion = MotionTables.Get(l.MotionPool, sps.MinPuWidth * sps.MinPuHeight, sps.CtbCount);
             f.Motion.RplTab.AsSpan().Clear();
             f.Motion.SetListCount(1);
             f.Pps = _pps;
@@ -748,7 +748,7 @@ internal sealed class HevcDecoder : Decoder
             else
                 for (int i = 0; i < span.Length; i += 2) (span[i], span[i + 1]) = ((byte)v, (byte)(v >> 8));
         }
-        f.Motion!.Info.AsSpan().Clear();
+        if (HasFrameThreads) f.Motion!.Info.AsSpan().Clear(); // C keeps those of an earlier picture; with threads it depends on timing which one
         f.Progress.Complete();
         f.Poc = poc;
         f.Flags = HevcFrame.FlagUnavailable;

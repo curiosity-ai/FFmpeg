@@ -180,8 +180,11 @@ public class ThreadTests
         using var f = new Frame();
         void Receive()
         {
-            while (dec.TryReceive(f))
+            while (true)
             {
+                // the errors of delayed pictures come after the end of the stream, as in avcodec_receive_frame
+                try { if (!dec.TryReceive(f)) break; }
+                catch (FFmpegException) { errors++; continue; }
                 frames.Add(Describe(f, pixels));
                 f.Unref();
             }

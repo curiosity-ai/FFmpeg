@@ -48,6 +48,8 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
 {
     /// <summary>Readable bytes after each unit.</summary>
     private const int Padding = 64;
+    /// <summary>The bytes after a unit that are the same as in C.</summary>
+    private const int TailSize = 8;
     /// <summary>Do not parse units that the parser does not need.</summary>
     public bool HeadersOnly { get; init; }
     public readonly List<VvcUnit> Units = [];
@@ -84,11 +86,14 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
             }
             (u.Slice, u.Aps) = (null, null);
         }
-        _headers = 0;
+        _headers = _used = 0;
         Count = 0;
     }
 
-    /// <summary>ff_h2645_extract_rbsp: removes the escapes up to the next start code.</summary>
+    /// <summary>
+    /// ff_h2645_extract_rbsp: removes the escapes up to the next start code. Units without escapes stay as they are: then the size is
+    /// <paramref name="consumed"/>, and C uses the packet itself.
+    /// </summary>
     internal static int Unescape(ReadOnlySpan<byte> src, Span<byte> dst, VvcUnit u, out int consumed)
     {
         int si = 0, di = 0;
@@ -99,7 +104,7 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
             int n = src[si..].IndexOf("\0\0"u8);
             if (n < 0 || si + n + 2 >= src.Length) break;
             int c = src[si + n + 2];
-            if (c is 1 or 2)
+            if (c == 1 || (c == 2 && u.SkippedCount > 0)) // C looks for 2 only where it copies
             {
                 consumed = si + n;
                 src = src[..consumed];
@@ -122,8 +127,12 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
     public bool Split(ReadOnlySpan<byte> buf, bool isNalff, int nalLengthSize, bool append = false)
     {
         if (!append) Clear();
-        int first = Count, used = append && Count > 0 ? Units[Count - 1].Offset + Units[Count - 1].Size + Padding : 0;
+        int first = Count, used = append ? _used : 0;
         int next = isNalff ? 0 : buf.Length, pos = 0;
+        // CABAC decoding of a damaged slice reads on after the end. What it finds there in C depends on the layout of the memory: units
+        // without escapes stay in the packet, the others are in a buffer of their own, whose size this is; the last of those units, and
+        // the number of zeros between it and the next one.
+        int rbspSize = 0, escapedUnit = -1, escapedZeros = 0;
         while (buf.Length - pos >= 4)
         {
             int extract;
@@ -151,24 +160,44 @@ internal sealed class VvcPacket(VvcCbs cbs) : IDisposable
                 }
                 extract = next - pos;
             }
-            Reserve(used, used + extract + Padding);
+            Reserve(used, used + extract + Padding + 1);
             if (Count == Units.Count) Units.Add(new());
             var u = Units[Count];
             int size = Unescape(buf.Slice(pos, extract), Rbsp.AsSpan(used), u, out int consumed);
+            bool escaped = u.SkippedCount > 0;
+            if (((used ^ (escaped ? rbspSize : pos)) & 1) != 0) // C fetches from even addresses
+            {
+                Rbsp.AsSpan(used, size).CopyTo(Rbsp.AsSpan(used + 1));
+                used++;
+            }
+            Rbsp.AsSpan(used + size, Padding).Clear();
+            if (escaped)
+            {
+                rbspSize += consumed;
+                if (escapedUnit >= 0 && escapedZeros < TailSize)
+                    Rbsp.AsSpan(used, Math.Min(size, TailSize - escapedZeros)).CopyTo(Rbsp.AsSpan(escapedUnit + escapedZeros));
+                escapedUnit = -1;
+            }
+            else buf.Slice(pos + size, Math.Min(TailSize, buf.Length - pos - size)).CopyTo(Rbsp.AsSpan(used + size));
             pos += consumed;
+            int length = size;
             while (size > 0 && Rbsp[used + size - 1] == 0) size--;
             if (size < 2) continue;
             int hdr = Rbsp[used] << 8 | Rbsp[used + 1];
             (u.LayerId, u.Type, u.TemporalId) = (hdr >> 8 & 63, hdr >> 3 & 31, (hdr & 7) - 1);
             if ((hdr & 0x8000) != 0 || u.TemporalId < 0) continue;
             if (u.Type is >= VVC_IDR_W_RADL and <= VVC_RSV_IRAP_11 && u.TemporalId != 0) continue;
-            Rbsp.AsSpan(used + size, Padding).Clear();
+            if (escaped) (escapedUnit, escapedZeros) = (used + length, consumed - length);
             (u.Offset, u.Size) = (used, size);
-            used += size + Padding;
+            used += length + Padding;
+            _used = used;
             Count++;
         }
         return true;
     }
+
+    /// <summary>The end of the last unit in <see cref="Rbsp"/>.</summary>
+    private int _used;
 
     /// <summary>cbs_h266_split_fragment of a VVCDecoderConfigurationRecord; false on invalid data.</summary>
     public bool SplitVvcc(ReadOnlySpan<byte> d, out int nalLengthSize)
