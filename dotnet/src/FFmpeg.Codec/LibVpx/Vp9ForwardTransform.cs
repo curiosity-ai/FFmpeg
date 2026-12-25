@@ -564,7 +564,7 @@ internal sealed class Vp9ForwardTransform
     }
 
     /// <summary>All transforms with 32 bit lanes, for more than 8 bits.</summary>
-    private void High(ReadOnlySpan<short> s, int stride, Span<int> o, int tx, int type, bool fast)
+    internal void High(ReadOnlySpan<short> s, int stride, Span<int> o, int tx, int type, bool fast)
     {
         int n = 4 << tx, lanes = Math.Min(n, 8);
         var t = _tmpHi.AsSpan(0, n * n);
