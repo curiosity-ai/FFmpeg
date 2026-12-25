@@ -298,6 +298,7 @@ internal sealed partial class Vp9BlockCoder
                         if (wide > 1) stats[(block + 1) * 4 + m].Eobs = p.Eobs[block + 1];
                         if (high > 1) stats[(block + 2) * 4 + m].Eobs = p.Eobs[block + 2];
                     }
+                    if (VTrace.On) VTrace.W($"s8 {block} f{filter} r{ref0},{ref1} m{mode} mv{mvs[0].Row},{mvs[0].Col} cost{s.Cost} rate{s.Rate} so{bestSoFar} tot{totalRd}"); // VTRACE
                     if (s.Cost < best) (selected, best) = (mode, s.Cost);
                 }
                 if (best != long.MaxValue)
@@ -1125,10 +1126,11 @@ internal sealed partial class Vp9BlockCoder
             Array.Clear(SumYEobs);
             if (index == 3 && Sf.ModeSkipStart < RdOptions.MaxModes && _bestMode.RefFrame[0] > IntraFrame)
             {
-                refSkip0 |= 0b1111 & ~(1 << _bestMode.RefFrame[0]);
+                refSkip0 |= 0b1110 & ~(1 << _bestMode.RefFrame[0]);
                 if (_bestMode.RefFrame[0] != AltrefFrame) refSkip1 |= SecondRefMask;
             }
             if ((refSkip0 & 1 << refFrame) != 0 && (refSkip1 & 1 << Math.Max(0, second)) != 0) continue;
+            if (VTrace.On) VTrace.W($"thr {miRow},{miCol} bs{bsize} {index} best{bestRd} t{threshes[index]} f{facts[index]}"); // VTRACE
             if (!activeEdge && LessThanThresh(bestRd, threshes[index], facts[index])) continue;
             if (compound)
             {
@@ -1244,7 +1246,8 @@ internal sealed partial class Vp9BlockCoder
                 }
                 (result.Rate, result.Dist, result.Cost) = (c.Rate2, c.Dist, rd);
                 (bestRd, bestSkip2) = (rd, skip2);
-                bestYrd = bestRd - RdCostOf(c.RateUv, distUv);
+                // the macro RDCOST lacks parentheses, so that C adds the distortion
+                bestYrd = bestRd - RdCostOf(c.RateUv, 0) + (distUv << RdDiv);
                 _bestMode.CopyFrom(Mi);
                 KeepCoefficients(ctx, refFrame == IntraFrame ? 1 : 3, Tx4x4);
                 early = (Sf.ModeSearchSkipFlags & Vp9SpeedFeatures.FlagEarlyTerminate) != 0 && index > MinEarlyTermIndex && TerminateEarly(refFrame, c.Dist);
