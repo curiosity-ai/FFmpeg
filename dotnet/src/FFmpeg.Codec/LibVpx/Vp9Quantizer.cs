@@ -152,6 +152,14 @@ internal sealed partial class Vp9Quantizer
         return Math.Max(Math.Max((int)(r & 0xFFFF), (int)(r >> 16 & 0xFFFF)), Math.Max((int)(r >> 32 & 0xFFFF), (int)(r >> 48)));
     }
 
+    /// <summary>Whether the coefficients of a video with more than 8 bits are so small that the 16 bit quantizer does not limit them, even after the rounding.</summary>
+    private static bool Fits(ReadOnlySpan<int> coeff)
+    {
+        Vector256<int> bits = default;
+        for (int i = 0; i < coeff.Length; i += 16) bits |= Vector256.Abs(Vector256.Create(coeff.Slice(i, 8))) | Vector256.Abs(Vector256.Create(coeff.Slice(i + 8, 8)));
+        return (bits & Vector256.Create(~0x3FFF)) == Vector256<int>.Zero;
+    }
+
     /// <summary>(a * b) >> 15.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> High15(Vector256<short> a, Vector256<short> b) => (MulHigh(a, b) << 1) | (a * b >>> 15);
@@ -176,7 +184,7 @@ internal sealed partial class Vp9Quantizer
         dqcoeff = dqcoeff[..coeff.Length];
         int h = is32 ? 1 : 0;
         int zdc = Zbin[0] + h >> h, zac = Zbin[1] + h >> h, rdc = Round[0] + h >> h, rac = Round[1] + h >> h;
-        if (Vector256.IsHardwareAccelerated && !high) return Quantize16(coeff, qcoeff, dqcoeff, scan, is32, false);
+        if (Vector256.IsHardwareAccelerated && (!high || Fits(coeff))) return Quantize16(coeff, qcoeff, dqcoeff, scan, is32, false);
         bool found = false;
         for (int i = 0; i < coeff.Length; i++)
         {
@@ -201,7 +209,7 @@ internal sealed partial class Vp9Quantizer
         dqcoeff = dqcoeff[..coeff.Length];
         int h = is32 ? 1 : 0, rdc = RoundFp[0] + h >> h, rac = RoundFp[1] + h >> h;
         int tdc = is32 ? Dequant[0] >> 2 : 0, tac = is32 ? Dequant[1] >> 2 : 0;
-        if (Vector256.IsHardwareAccelerated && !high) return Quantize16(coeff, qcoeff, dqcoeff, scan, is32, true);
+        if (Vector256.IsHardwareAccelerated && (!high || Fits(coeff))) return Quantize16(coeff, qcoeff, dqcoeff, scan, is32, true);
         bool found = false;
         for (int i = 0; i < coeff.Length; i++)
         {

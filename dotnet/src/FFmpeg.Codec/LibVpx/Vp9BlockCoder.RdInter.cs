@@ -164,14 +164,14 @@ internal sealed partial class Vp9BlockCoder
             for (int col = 0; col < w / 4; col++)
             {
                 k += row * 2 + col;
-                Span<int> coeff = p.Coeff.AsSpan(16 * k, 16), dq = p.DQCoeff.AsSpan(16 * k, 16);
+                Span<int> coeff = p.Coeff(16 * k, 16), dq = p.DQCoeff(16 * k, 16);
                 Forward(Tx4x4, DctDct, p.SrcDiff.AsSpan(4 * ((k >> 1) * 8 + (k & 1))), 8, coeff);
                 // C always uses the function for deeper video here; it differs only for coefficients that 8 bit video cannot have
-                p.Eobs[k] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * k, 16), dq, so, false, Dsp.High);
+                p.Eob(k) = (ushort)p.Q.QuantizeB(coeff, p.QCoeff(16 * k, 16), dq, so, false, Dsp.High);
                 dist += BlockError(coeff, dq, out long ssz);
                 sse += ssz;
                 rate += CostCoeffs(0, k, Tx4x4, s.Above[k & 1] + s.Left[k >> 1], so);
-                s.Above[k & 1] = s.Left[k >> 1] = p.Eobs[k] > 0 ? (byte)1 : (byte)0;
+                s.Above[k & 1] = s.Left[k >> 1] = p.Eob(k) > 0 ? (byte)1 : (byte)0;
                 if (Math.Min(RdCostOf(rate, dist >> 2), RdCostOf(0, sse >> 2)) >= bestYrd) return long.MaxValue;
             }
         (s.Dist, s.RateY, s.Sse) = (dist >> 2, rate, sse >> 2);
@@ -192,7 +192,7 @@ internal sealed partial class Vp9BlockCoder
         var p = Planes[0];
         Pair<byte> above = default, left = default;
         for (int i = 0; i < 2; i++) (above[i], left[i]) = (p.Above[i], p.Left[i]);
-        Span<Mv> modeMv = Zeroed(_subModeMv), f = Zeroed(_subF);
+        Span<Mv> modeMv = _subModeMv, f = _subF;
         Span<int> costList = Zeroed(_subCostList);
         long totalRd = 0, dist = 0, sse = 0;
         int rate = 0, totalRateY = 0;
@@ -294,9 +294,9 @@ internal sealed partial class Vp9BlockCoder
                     {
                         s.Cost += RdCostOf(s.Rate, 0);
                         s.Rate += s.RateY;
-                        s.Eobs = p.Eobs[block];
-                        if (wide > 1) stats[(block + 1) * 4 + m].Eobs = p.Eobs[block + 1];
-                        if (high > 1) stats[(block + 2) * 4 + m].Eobs = p.Eobs[block + 2];
+                        s.Eobs = p.Eob(block);
+                        if (wide > 1) stats[(block + 1) * 4 + m].Eobs = p.Eob(block + 1);
+                        if (high > 1) stats[(block + 2) * 4 + m].Eobs = p.Eob(block + 2);
                     }
                     if (s.Cost < best) (selected, best) = (mode, s.Cost);
                 }
@@ -322,7 +322,7 @@ internal sealed partial class Vp9BlockCoder
             ref var s = ref stats[i * 4 + Mi.Bmi[i].Mode - NearestMv];
             Mi.Bmi[i].Mv[0] = s.Mvs[0];
             if (refs == 2) Mi.Bmi[i].Mv[1] = s.Mvs[1];
-            p.Eobs[i] = (ushort)s.Eobs;
+            p.Eob(i) = (ushort)s.Eobs;
         }
         y = new RdStats { Rate = rate, Dist = dist, Sse = sse, Skippable = IsSkippableInPlane(Block8x8, 0) };
         rateY = totalRateY;
@@ -375,7 +375,7 @@ internal sealed partial class Vp9BlockCoder
     private void SetupBufferInter(int refFrame, int bsize, int miRow, int miCol, Span<Mv> f)
     {
         var picture = RefPicture(refFrame);
-        for (int i = 0; i < 3; i++) _refs[refFrame * 3 + i] = At(picture, i, miRow, miCol);
+        for (int i = 0; i < 3; i++) _refs[refFrame * 3 + i].Set(At(picture, i, miRow, miCol));
         ref var candidates = ref MiExt.RefMvs[refFrame];
         FindMvRefs(Mi, refFrame, out candidates, -1, miRow, miCol, ref MiExt.ModeContext);
         FindBestRefMvs(Cm.AllowHighPrecisionMv, ref candidates, out f[NearestMv * 4 + refFrame], out f[NearMv * 4 + refFrame]);
@@ -439,12 +439,12 @@ internal sealed partial class Vp9BlockCoder
 
     private void UseTemporaryDst()
     {
-        for (int i = 0; i < 3; i++) Planes[i].Dst = new Buf2D(_interTmp, i * 64 * 64, 64);
+        for (int i = 0; i < 3; i++) Planes[i].Dst.Set(new Buf2D(_interTmp, i * 64 * 64, 64));
     }
 
     private void RestoreDst(in Triple<Buf2D> dst)
     {
-        for (int i = 0; i < 3; i++) Planes[i].Dst = dst[i];
+        for (int i = 0; i < 3; i++) Planes[i].Dst.Set(dst[i]);
     }
 
     /// <summary>What handle_inter_mode keeps over the modes of a block.</summary>
@@ -679,41 +679,43 @@ internal sealed partial class Vp9BlockCoder
     {
         for (int i = 0; i < 3; i++)
         {
-            Planes[i].Pre[0] = _refs[refFrame * 3 + i];
-            if (second > IntraFrame) Planes[i].Pre[1] = _refs[second * 3 + i];
+            Planes[i].Pre[0].Set(_refs[refFrame * 3 + i]);
+            if (second > IntraFrame) Planes[i].Pre[1].Set(_refs[second * 3 + i]);
         }
     }
 
-    /// <summary>The motion of the blocks next to this one decides which references and modes are tried; true to leave the mode out.</summary>
-    private bool SkipByMotionField(int bsize, int miRow, int miCol, int mode, int refFrame)
+    /// <summary>What <see cref="ReadMotionField"/> found: the reference of all blocks around this one when their vectors are the same, too; the reference they share for leaving out others.</summary>
+    private int _constantRef, _sharedRef;
+    private const int AnyRef = -2, NoSharedRef = -3;
+
+    /// <summary>Looks at the motion of the blocks next to this one, which decides which references and modes are tried.</summary>
+    private void ReadMotionField(int bsize, int miRow, int miCol)
     {
-        int w = Math.Min((int)Num8x8BlocksWideLookup[bsize], Tile.MiColEnd - miCol), h = Math.Min((int)Num8x8BlocksHighLookup[bsize], Tile.MiRowEnd - miRow), rf = NoRefFrame, stride = Cm.MiStride;
-        bool constant = true, skip = ChessBoard(bsize, miRow, miCol) == 0;
-        var mv = Mv.Invalid;
-        if (miRow - 1 >= Tile.MiRowStart)
+        int w = Math.Min((int)Num8x8BlocksWideLookup[bsize], Tile.MiColEnd - miCol), h = Math.Min((int)Num8x8BlocksHighLookup[bsize], Tile.MiRowEnd - miRow), stride = Cm.MiStride;
+        bool above = miRow - 1 >= Tile.MiRowStart, left = miCol - 1 >= Tile.MiColStart, constant = true, shared = true;
+        (_constantRef, _sharedRef) = (AnyRef, NoSharedRef);
+        if (!above && !left) return;
+        var grid = Grid;
+        var first = grid[above ? GridPos - stride : GridPos - 1]!;
+        Mv mv = first.Mv[0];
+        int rf = first.RefFrame[0];
+        if (above)
         {
-            var first = Grid[GridPos - stride]!;
-            (mv, rf) = (first.Mv[0], first.RefFrame[0]);
-            for (int i = 0; i < w; i++)
-            {
-                var m = Grid[GridPos - stride + i]!;
-                constant &= mv == m.Mv[0] && refFrame == m.RefFrame[0];
-                skip &= rf == m.RefFrame[0];
-            }
+            for (int i = 0; i < w; i++) Compare(grid[GridPos - stride + i]!);
+            // what is not valid above is taken from the left, as in C
+            if (left && mv == Mv.Invalid) mv = grid[GridPos - 1]!.Mv[0];
+            if (left && rf == NoRefFrame) (constant, rf) = (false, grid[GridPos - 1]!.RefFrame[0]);
         }
-        if (miCol - 1 >= Tile.MiColStart)
+        if (left)
+            for (int i = 0; i < h; i++) Compare(grid[GridPos + i * stride - 1]!);
+        _constantRef = constant && shared ? rf : NoSharedRef;
+        if (shared && rf > IntraFrame && ChessBoard(bsize, miRow, miCol) == 0) _sharedRef = rf;
+
+        void Compare(ModeInfo m)
         {
-            var first = Grid[GridPos - 1]!;
-            if (mv == Mv.Invalid) mv = first.Mv[0];
-            if (rf == NoRefFrame) rf = first.RefFrame[0];
-            for (int i = 0; i < h; i++)
-            {
-                var m = Grid[GridPos + i * stride - 1]!;
-                constant &= mv == m.Mv[0] && refFrame == m.RefFrame[0];
-                skip &= rf == m.RefFrame[0];
-            }
+            constant &= mv == m.Mv[0];
+            shared &= rf == m.RefFrame[0];
         }
-        return (skip && mode != NearestMv && mode != NewMv && rf > IntraFrame && refFrame != rf) || (constant && mode is NearMv or ZeroMv && constant);
     }
 
     /// <summary>Adds the rate of the skip flag, or gives up the coefficients when that is better; true when it does.</summary>
@@ -769,6 +771,50 @@ internal sealed partial class Vp9BlockCoder
         ctx.SumYEobs = SumYEobs[tx];
     }
 
+    /// <summary>The modes, by their number, that use one of the references of a mask.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint LeftOut(int references)
+    {
+        uint modes = 0;
+        for (int i = 0; i < RdOptions.MaxModes; i++)
+        {
+            int second = ModeOrder[i * 3 + 2];
+            if ((references & 1 << ModeOrder[i * 3 + 1]) != 0 || (second > 0 && (references & 1 << second) != 0)) modes |= 1u << i;
+        }
+        return modes;
+    }
+
+    /// <summary>Bits for the numbers of the modes with each first and each second reference, where C takes none for intra prediction, and with each first reference and mode.</summary>
+    private static readonly uint[] s_modesOfFirst = new uint[4], s_modesOfSecond = new uint[4], s_modesOf = MakeModesOf();
+
+    private static uint[] MakeModesOf()
+    {
+        var modes = new uint[4 * 32];
+        for (int i = 0; i < RdOptions.MaxModes; i++)
+        {
+            int first = ModeOrder[i * 3 + 1];
+            s_modesOfFirst[first] |= 1u << i;
+            s_modesOfSecond[Math.Max(0, (int)ModeOrder[i * 3 + 2])] |= 1u << i;
+            modes[first * 32 + ModeOrder[i * 3]] |= 1u << i;
+        }
+        return modes;
+    }
+
+    /// <summary>The modes, by their number, whose references are both left out, or that are left out for their first one.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint LeftOut(int first, int second, ReadOnlySpan<int> modeSkip)
+    {
+        uint a = 0, b = 0, modes = 0;
+        for (int r = 0; r < 4; r++)
+        {
+            if ((first >> r & 1) != 0) a |= s_modesOfFirst[r];
+            if ((second >> r & 1) != 0) b |= s_modesOfSecond[r];
+            // there are 14 modes
+            for (int skip = modeSkip[r] & 0x3FFF; skip != 0; skip &= skip - 1) modes |= s_modesOf[r * 32 + BitOperations.TrailingZeroCount(skip)];
+        }
+        return a & b | modes;
+    }
+
     /// <summary>vp9_rd_pick_inter_mode_sb.</summary>
     public void RdPickInterMode(int miRow, int miCol, ref RdCost result, int bsize, ModeContext ctx, long bestSoFar)
     {
@@ -778,16 +824,12 @@ internal sealed partial class Vp9BlockCoder
         long bestRd = bestSoFar, bestIntraRd = long.MaxValue;
         uint bestPredSse = uint.MaxValue;
         int bestIntraMode = DcPred, intraPenalty = IntraCostPenalty(bsize, Cm.BaseQIndex, Cm.YDcDeltaQ), refSkip0 = 0, refSkip1 = 1;
-        Span<Mv> f = Zeroed(_rdF), singleNewMv = Zeroed(_rdSingleNewMv);
-        Span<byte> singleFilter = Zeroed(_rdSingleFilter);
+        Span<Mv> f = _rdF, singleNewMv = Zeroed(_rdSingleNewMv);
+        Span<byte> singleFilter = _rdSingleFilter;
         Span<bool> singleSkippable = Zeroed(_rdSingleSkippable);
-        Span<int> singleModeRate = Zeroed(_rdSingleModeRate), modeSkip = Zeroed(_rdModeSkip), costsSingle = Zeroed(_rdCostsSingle), costsComp = Zeroed(_rdCostsComp), rateUvIntra = Zeroed(_rdRateUvIntra), modeUv = Zeroed(_rdModeUv);
+        Span<int> singleModeRate = Zeroed(_rdSingleModeRate), modeSkip = Zeroed(_rdModeSkip), costsSingle = _rdCostsSingle, costsComp = _rdCostsComp, rateUvIntra = _rdRateUvIntra, modeUv = Zeroed(_rdModeUv);
         Span<RdStats> uvIntra = Zeroed(_rdUvIntra);
-        Span<long> predRd = Zeroed(_rdPredRd), filterRd = Zeroed(_rdFilterRd), threshold = Zeroed(_rdThreshold);
-        singleNewMv.Clear();
-        singleSkippable.Clear();
-        singleModeRate.Clear();
-        modeSkip.Clear();
+        Span<long> predRd = _rdPredRd, filterRd = _rdFilterRd, threshold = Zeroed(_rdThreshold);
         singleFilter.Fill(Switchable);
         predRd.Fill(long.MaxValue);
         filterRd.Fill(long.MaxValue);
@@ -858,7 +900,7 @@ internal sealed partial class Vp9BlockCoder
 
         var threshes = Cpi.Rd.Threshes.AsSpan((segment * BlockSizes + bsize) * RdOptions.MaxModes, RdOptions.MaxModes);
         var facts = TileData.ThreshFreqFact.AsSpan(bsize * RdOptions.MaxModes, RdOptions.MaxModes);
-        for (int i = 0; i < threshold.Length; i++) threshold[i] = i <= LastNewMvIndex ? 0 : (long)threshes[i] * facts[i] >> 5;
+        for (int i = LastNewMvIndex + 1; i < threshold.Length; i++) threshold[i] = (long)threshes[i] * facts[i] >> 5;
         var tileMap = TileData.ModeMap.AsSpan(bsize * RdOptions.MaxModes, RdOptions.MaxModes);
         int skipStart = Sf.ModeSkipStart + 1;
         for (int m = Sf.ScheduleModeSearch ? skipStart : 0; m > 4;)
@@ -873,22 +915,29 @@ internal sealed partial class Vp9BlockCoder
             m = end;
         }
 
+        bool prune = Sf.PruneSingleModeByMvDiff, schedule = Sf.ScheduleModeSearch, motionField = Sf.MotionFieldModeSearch;
+        if (motionField) ReadMotionField(bsize, miRow, miCol);
+        uint rectOut = rect ? LeftOut(ctx.SkipRefFrameMask) : 0, leftOut = LeftOut(refSkip0, refSkip1, modeSkip);
         for (int m = 0; m < RdOptions.MaxModes; m++)
         {
-            int index = tileMap[m], mode = ModeOrder[index * 3], refFrame = ModeOrder[index * 3 + 1], second = ModeOrder[index * 3 + 2], compModeCost = 0;
+            int index = tileMap[m];
+            if (prune && ModeOrder[index * 3 + 2] <= IntraFrame && ModeOrder[index * 3 + 1] != IntraFrame) singleModeRate[ModeOrder[index * 3 + 1] * 4 + ModeOrder[index * 3] - NearestMv] = int.MaxValue;
+            if ((rectOut >> index & 1) != 0) continue;
+            if (m == skipStart && bestIndex >= 0 && _bestMode.RefFrame[0] > IntraFrame) leftOut = LeftOut(refSkip0 | 0b1111 & ~(1 << _bestMode.RefFrame[0]), refSkip1, modeSkip);
+            if ((leftOut >> index & 1) != 0) continue;
+            if (bestSkippable && schedule) threshold[index] <<= 1;
+            if (bestRd < threshold[index]) continue;
+            int mode = ModeOrder[index * 3], refFrame = ModeOrder[index * 3 + 1], second = ModeOrder[index * 3 + 2], compModeCost = 0;
+            if (motionField)
+            {
+                if (_sharedRef != NoSharedRef && refFrame != _sharedRef && mode != NearestMv && mode != NewMv) continue;
+                if (mode is NearMv or ZeroMv && (_constantRef == AnyRef || _constantRef == refFrame)) continue;
+            }
             bool compound = second > IntraFrame, excluded = false, skip2 = false;
             long rd = long.MaxValue;
             ModeCost c = default;
             c.TotalSse = long.MaxValue;
             Array.Clear(SumYEobs);
-            if (!compound && refFrame != IntraFrame && Sf.PruneSingleModeByMvDiff) singleModeRate[refFrame * 4 + mode - NearestMv] = int.MaxValue;
-            if (rect && ((ctx.SkipRefFrameMask & 1 << refFrame) != 0 || (second > 0 && (ctx.SkipRefFrameMask & 1 << second) != 0))) continue;
-            if (m == skipStart && bestIndex >= 0 && _bestMode.RefFrame[0] > IntraFrame) refSkip0 |= 0b1111 & ~(1 << _bestMode.RefFrame[0]);
-            if ((refSkip0 & 1 << refFrame) != 0 && (refSkip1 & 1 << Math.Max(0, second)) != 0) continue;
-            if ((modeSkip[refFrame] & 1 << mode) != 0) continue;
-            if (bestSkippable && Sf.ScheduleModeSearch) threshold[index] <<= 1;
-            if (bestRd < threshold[index]) continue;
-            if (Sf.MotionFieldModeSearch && SkipByMotionField(bsize, miRow, miCol, mode, refFrame)) continue;
             if (compound)
             {
                 if (!Cpi.AllowCompInterInter || Cm.SignBias[refFrame] == Cm.SignBias[second] || (refFlags & 1 << (second - 1)) == 0 || segRef) continue;
@@ -1014,7 +1063,7 @@ internal sealed partial class Vp9BlockCoder
             int coded = Mi.IsInter ? 3 : 1;
             for (int i = 0; i < 3; i++)
             {
-                Planes[i].Eobs = ctx.Coefs[(i < coded ? 1 : 2) * 3 + i].Eobs;
+                Planes[i].EobsAt = ctx.Coefs[(i < coded ? 1 : 2) * 3 + i].First;
                 high |= HasHighFrequency(bsize, i);
             }
             bestSkippable |= !high;
@@ -1026,7 +1075,7 @@ internal sealed partial class Vp9BlockCoder
     public void RdPickInterModeSkip(ref RdCost result, int bsize, ModeContext ctx, long bestSoFar)
     {
         SkipEncode = Sf.SkipEncodeFrame && QIndex < IndexSkipThresh;
-        Span<int> single = Zeroed(_rateSingle), comp = Zeroed(_rateComp);
+        Span<int> single = _rateSingle, comp = _rateComp;
         int compProb = EstimateRefFrameCosts(Mi.SegmentId, single, comp), best = Switchable, rate = 0;
         for (int i = 0; i < 4; i++) PredSse[i] = int.MaxValue;
         for (int i = LastFrame; i < 4; i++) PredMvSad[i] = int.MaxValue;
@@ -1062,18 +1111,17 @@ internal sealed partial class Vp9BlockCoder
         RdOptions.UpdateThreshFact(TileData.ThreshFreqFact, Sf.AdaptiveRdThresh, bsize, RdOptions.ZeroLast);
         if (!SelectTxSize) SwapBlockBuffers(ctx, 1, 0, 0, 3);
         Span<long> zero = Zeroed(_skipZero);
-        zero.Clear();
         StoreCodingContext(ctx, RdOptions.ZeroLast, zero, zero, false);
     }
 
     private int CountSubBlockEobs()
     {
         int sum = 0;
-        var eobs = Planes[0].Eobs;
+        var p = Planes[0];
         for (int i = 0; i < 4; i++)
         {
-            ZcoeffBlk[i] = eobs[i] == 0;
-            sum += eobs[i];
+            ZcoeffBlk[i] = p.Eob(i) == 0;
+            sum += p.Eob(i);
         }
         return SumYEobs[Tx4x4] = sum;
     }
@@ -1087,9 +1135,9 @@ internal sealed partial class Vp9BlockCoder
         long bestRd = bestSoFar, bestYrd = bestSoFar;
         bool bestSkip2 = false, select = Cm.ReferenceMode == ReferenceModeSelect, switchable = Cm.InterpFilter == Switchable;
         RdStats uvIntra = default;
-        Span<Mv> f = Zeroed(_rd4F);
-        Span<int> costsSingle = Zeroed(_rd4CostsSingle), costsComp = Zeroed(_rd4CostsComp);
-        Span<long> predRd = Zeroed(_rd4PredRd), filterRd = Zeroed(_rd4FilterRd);
+        Span<Mv> f = _rd4F;
+        Span<int> costsSingle = _rd4CostsSingle, costsComp = _rd4CostsComp;
+        Span<long> predRd = _rd4PredRd, filterRd = _rd4FilterRd;
         predRd.Fill(long.MaxValue);
         filterRd.Fill(long.MaxValue);
         f.Clear();

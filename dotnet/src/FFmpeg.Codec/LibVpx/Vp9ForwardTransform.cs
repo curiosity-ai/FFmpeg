@@ -47,22 +47,30 @@ internal static class Vp9Fdct1D<O, V, W> where O : struct, IVp9Lanes<V, W>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Dct8(V i0, V i1, V i2, V i3, V i4, V i5, V i6, V i7, Span<V> o, int step)
     {
+        Dct8(ref i0, ref i1, ref i2, ref i3, ref i4, ref i5, ref i6, ref i7);
+        (o[0], o[step], o[2 * step], o[3 * step], o[4 * step], o[5 * step], o[6 * step], o[7 * step]) = (i0, i1, i2, i3, i4, i5, i6, i7);
+    }
+
+    /// <summary>The transform of eight values that stay in registers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Dct8(ref V i0, ref V i1, ref V i2, ref V i3, ref V i4, ref V i5, ref V i6, ref V i7)
+    {
         V s0 = O.Add(i0, i7), s1 = O.Add(i1, i6), s2 = O.Add(i2, i5), s3 = O.Add(i3, i4);
         V s4 = O.Sub(i3, i4), s5 = O.Sub(i2, i5), s6 = O.Sub(i1, i6), s7 = O.Sub(i0, i7);
         V x0 = O.Add(s0, s3), x1 = O.Add(s1, s2), x2 = O.Sub(s1, s2), x3 = O.Sub(s0, s3);
-        o[0] = Mul(x0, x1, C16, C16);
-        o[4 * step] = Mul(x0, x1, C16, -C16);
-        o[2 * step] = Mul(x2, x3, C24, C8);
-        o[6 * step] = Mul(x2, x3, -C8, C24);
+        i0 = Mul(x0, x1, C16, C16);
+        i4 = Mul(x0, x1, C16, -C16);
+        i2 = Mul(x2, x3, C24, C8);
+        i6 = Mul(x2, x3, -C8, C24);
         V t2 = Mul(s6, s5, C16, -C16), t3 = Mul(s6, s5, C16, C16);
         x0 = O.Add(s4, t2);
         x1 = O.Sub(s4, t2);
         x2 = O.Sub(s7, t3);
         x3 = O.Add(s7, t3);
-        o[step] = Mul(x0, x3, C28, C4);
-        o[5 * step] = Mul(x1, x2, C12, C20);
-        o[3 * step] = Mul(x2, x1, C12, -C20);
-        o[7 * step] = Mul(x3, x0, C28, -C4);
+        i1 = Mul(x0, x3, C28, C4);
+        i5 = Mul(x1, x2, C12, C20);
+        i3 = Mul(x2, x1, C12, -C20);
+        i7 = Mul(x3, x0, C28, -C4);
     }
 
     public static void Dct8(Span<V> x)
@@ -307,54 +315,108 @@ internal sealed class Vp9ForwardTransform
 
     private static ReadOnlySpan<short> Diff(ReadOnlySpan<short> s, int stride, int y, int n) => s.Slice(y * stride, n);
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<short> s) => Vector128.CreateScalar(Vector64.Create(s).AsUInt64().ToScalar()).AsInt16();
-
-    private static void Transpose4(Span<Vector128<short>> x)
+    /// <summary>
+    /// Whether the residual of a video with more than 8 bits is within the range of 8 bit video, which is so nearly always. The transform without its limits is then
+    /// the same.
+    /// </summary>
+    private static bool Fits(ReadOnlySpan<short> s, int stride, int n)
     {
-        x = x[..4];
-        var a = Simd.ZipLow(x[0], x[1]).AsInt32();
-        var b = Simd.ZipLow(x[2], x[3]).AsInt32();
-        var l = Simd.ZipLow(a, b);
-        var h = Simd.ZipHigh(a, b);
-        x[0] = l.AsInt16();
-        x[1] = Vector128.Shuffle(l, Vector128.Create(2, 3, 2, 3)).AsInt16();
-        x[2] = h.AsInt16();
-        x[3] = Vector128.Shuffle(h, Vector128.Create(2, 3, 2, 3)).AsInt16();
+        s = s[..((n - 1) * stride + n)];
+        Vector256<short> bits = default;
+        if (n == 8) for (int i = 0; i < s.Length; i += 2 * stride) bits |= Vector256.Abs(Vector256.Create(Vector128.Create(s.Slice(i, 8)), Vector128.Create(s.Slice(i + stride, 8))));
+        else for (int y = 0; y < s.Length; y += stride)
+            for (int x = 0; x < n; x += 16) bits |= Vector256.Abs(Vector256.Create(s.Slice(y + x, 16)));
+        return (bits & Vector256.Create(unchecked((short)0xFF00))) == Vector256<short>.Zero;
     }
 
-    /// <summary>vpx_fdct4x4, vp9_fht4x4.</summary>
+    private static bool Fits4(ReadOnlySpan<short> s, int stride)
+    {
+        var a = Simd.Low64(Vector128.Create(s[..8]).AsInt32(), Vector128.Create(s.Slice(stride, 8)).AsInt32()).AsInt16();
+        var b = Simd.Low64(Vector128.Create(s.Slice(2 * stride, 8)).AsInt32(), Vector128.Create(s.Slice(3 * stride, 8)).AsInt32()).AsInt16();
+        return ((Vector128.Abs(a) | Vector128.Abs(b)) & Vector128.Create(unchecked((short)0xFF00))) == Vector128<short>.Zero;
+    }
+
+    /// <summary>vpx_fdct4x4, vp9_fht4x4. Reads eight samples of each row.</summary>
     public void Forward4x4(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
-        if (high)
+        if (high && !Fits4(s, stride))
         {
             High(s, stride, o, 0, type, false);
             return;
         }
-        o = o[..16];
-        var x = _x8.AsSpan(0, 4);
-        for (int i = 0; i < x.Length; i++) x[i] = Load4(s.Slice(i * stride, 4)) << 4;
-        if (x[0].ToScalar() != 0) x[0] += Vector128.CreateScalar((short)1);
-        if ((type & 1) != 0) F8.Adst4(x); else F8.Dct4(x);
-        Transpose4(x);
-        if ((type & 2) != 0) F8.Adst4(x); else F8.Dct4(x);
+        // two rows in each vector
+        var a = Simd.Low64(Vector128.Create(s[..8]).AsInt32(), Vector128.Create(s.Slice(stride, 8)).AsInt32()).AsInt16() << 4;
+        var b = Simd.Low64(Vector128.Create(s.Slice(2 * stride, 8)).AsInt32(), Vector128.Create(s.Slice(3 * stride, 8)).AsInt32()).AsInt16() << 4;
+        if (a.ToScalar() != 0) a += Vector128.CreateScalar((short)1);
+        Pass4(ref a, ref b, (type & 1) != 0);
+        Transpose4(ref a, ref b);
+        Pass4(ref a, ref b, (type & 2) != 0);
+        a = a + Vector128<short>.One >> 2;
+        b = b + Vector128<short>.One >> 2;
         // stored in large pieces because the quantizer reads them so
-        for (int i = 0; i < 4; i += 2)
+        o = o[..16];
+        Vector256.Create(Vector128.WidenLower(a), Vector128.WidenUpper(a)).CopyTo(o);
+        Vector256.Create(Vector128.WidenLower(b), Vector128.WidenUpper(b)).CopyTo(o[8..]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Pairs4(Vector128<short> a, short ca, short cb) => Simd.MulAddPairs(a, Vector128.Create((ushort)ca | cb << 16).AsInt16());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Round4(Vector128<int> a, Vector128<int> b)
+    {
+        var r = Vector128.Create(1 << 13);
+        return Simd.PackSs((a + r) >> 14, (b + r) >> 14);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transpose4(ref Vector128<short> a, ref Vector128<short> b)
+    {
+        Vector128<int> l = Simd.ZipLow(a, SwapHalves(a)).AsInt32(), h = Simd.ZipLow(b, SwapHalves(b)).AsInt32();
+        a = Simd.ZipLow(l, h).AsInt16();
+        b = Simd.ZipHigh(l, h).AsInt16();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> SwapHalves(Vector128<short> v) => Vector128.Shuffle(v.AsInt32(), Vector128.Create(2, 3, 0, 1)).AsInt16();
+
+    /// <summary>One pass over the columns of a 4x4 block, whose rows are two to a vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Pass4(ref Vector128<short> a, ref Vector128<short> b, bool adst)
+    {
+        const short c8 = 15137, c16 = 11585, c24 = 6270, p1 = 5283, p2 = 9929, p3 = 13377, p4 = 15212;
+        if (adst)
         {
-            var v = Simd.Low64(x[i].AsInt32(), x[i + 1].AsInt32()).AsInt16() + Vector128<short>.One >> 2;
-            Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).CopyTo(o.Slice(4 * i, 8));
+            Vector128<short> p = Simd.ZipLow(a, SwapHalves(a)), q = Simd.ZipLow(b, SwapHalves(b));
+            var o0 = Pairs4(p, p1, p2) + Pairs4(q, p3, p4);
+            var o1 = Pairs4(p, p3, p3) + Pairs4(q, 0, -p3);
+            var o2 = Pairs4(p, p4, -p1) + Pairs4(q, -p3, p2);
+            var o3 = Pairs4(p, p2, -p4) + Pairs4(q, p3, -p1);
+            (a, b) = (Round4(o0, o1), Round4(o2, o3));
+        }
+        else
+        {
+            b = SwapHalves(b);
+            Vector128<short> sum = a + b, difference = a - b;
+            Vector128<short> p = Simd.ZipLow(sum, SwapHalves(sum)), q = Simd.ZipLow(difference, SwapHalves(difference));
+            (a, b) = (Round4(Pairs4(p, c16, c16), Pairs4(q, c8, c24)), Round4(Pairs4(p, c16, -c16), Pairs4(q, c24, -c8)));
         }
     }
 
     /// <summary>vpx_fdct8x8, vp9_fht8x8.</summary>
     public void Forward8x8(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
-        if (high)
+        if (high && !Fits(s, stride, 8))
         {
             High(s, stride, o, 1, type, false);
             return;
         }
         o = o[..64];
+        if (type == 0)
+        {
+            Dct8x8(s, stride, o);
+            return;
+        }
         var x = _x8.AsSpan(0, 8);
         for (int i = 0; i < x.Length; i++) x[i] = Vector128.Create(s.Slice(i * stride, 8)) << 2;
         if ((type & 1) != 0) F8.Adst8(x); else F8.Dct8(x);
@@ -365,6 +427,33 @@ internal sealed class Vp9ForwardTransform
             var v = (x[i] - (x[i] >> 15)) >> 1;
             Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).CopyTo(o.Slice(8 * i, 8));
         }
+    }
+
+    /// <summary>The usual case, without going through memory between the two passes.</summary>
+    private static void Dct8x8(ReadOnlySpan<short> s, int stride, Span<int> o)
+    {
+        s = s[..(7 * stride + 8)];
+        Vector128<short> a = Vector128.Create(s) << 2, b = Vector128.Create(s = s[stride..]) << 2, c = Vector128.Create(s = s[stride..]) << 2, d = Vector128.Create(s = s[stride..]) << 2;
+        Vector128<short> e = Vector128.Create(s = s[stride..]) << 2, f = Vector128.Create(s = s[stride..]) << 2, g = Vector128.Create(s = s[stride..]) << 2, h = Vector128.Create(s[stride..]) << 2;
+        F8.Dct8(ref a, ref b, ref c, ref d, ref e, ref f, ref g, ref h);
+        Simd.Transpose8(ref a, ref b, ref c, ref d, ref e, ref f, ref g, ref h);
+        F8.Dct8(ref a, ref b, ref c, ref d, ref e, ref f, ref g, ref h);
+        o = o[..64];
+        StoreHalved(a, o);
+        StoreHalved(b, o[8..]);
+        StoreHalved(c, o[16..]);
+        StoreHalved(d, o[24..]);
+        StoreHalved(e, o[32..]);
+        StoreHalved(f, o[40..]);
+        StoreHalved(g, o[48..]);
+        StoreHalved(h, o[56..]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreHalved(Vector128<short> v, Span<int> o)
+    {
+        v = (v - (v >> 15)) >> 1;
+        (Avx2.IsSupported ? Avx2.ConvertToVector256Int32(v) : Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v))).CopyTo(o);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -394,7 +483,7 @@ internal sealed class Vp9ForwardTransform
     /// <summary>vpx_fdct16x16, vp9_fht16x16.</summary>
     public void Forward16x16(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
-        if (high)
+        if (high && !Fits(s, stride, 16))
         {
             High(s, stride, o, 2, type, false);
             return;
@@ -417,7 +506,7 @@ internal sealed class Vp9ForwardTransform
     /// <summary>vpx_fdct32x32, or vpx_fdct32x32_rd when <paramref name="fast"/>.</summary>
     public void Forward32x32(ReadOnlySpan<short> s, int stride, Span<int> o, bool fast, bool high)
     {
-        if (high)
+        if (high && !Fits(s, stride, 32))
         {
             High(s, stride, o, 3, 0, fast);
             return;
@@ -475,7 +564,7 @@ internal sealed class Vp9ForwardTransform
     }
 
     /// <summary>All transforms with 32 bit lanes, for more than 8 bits.</summary>
-    private void High(ReadOnlySpan<short> s, int stride, Span<int> o, int tx, int type, bool fast)
+    internal void High(ReadOnlySpan<short> s, int stride, Span<int> o, int tx, int type, bool fast)
     {
         int n = 4 << tx, lanes = Math.Min(n, 8);
         var t = _tmpHi.AsSpan(0, n * n);

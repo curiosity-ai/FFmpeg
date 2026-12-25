@@ -9,7 +9,7 @@ internal sealed partial class Vp9BlockCoder
 {
     /// <summary>QIDX_SKIP_THRESH.</summary>
 
-    public readonly PartitionTree Root = new(Block64x64);
+    public readonly PartitionTree Root;
     /// <summary>Number of tokens of the tile so far.</summary>
     private int _token;
     /// <summary>RD_COUNTS: gains of the prediction types and filters, summed over the frame.</summary>
@@ -43,7 +43,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_setup_src_planes.</summary>
     public void SetupSource(VpxFrame f, int miRow, int miCol)
     {
-        for (int i = 0; i < 3; i++) Planes[i].Src = At(f, i, miRow, miCol);
+        for (int i = 0; i < 3; i++) Planes[i].Src.Set(At(f, i, miRow, miCol));
     }
 
     /// <summary>set_ssim_rdmult.</summary>
@@ -130,7 +130,10 @@ internal sealed partial class Vp9BlockCoder
     private void ShareModeInfo(int miRow, int miCol, int bsize)
     {
         int w = Math.Min(Num8x8BlocksWideLookup[bsize], Cm.MiCols - miCol), h = Math.Min(Num8x8BlocksHighLookup[bsize], Cm.MiRows - miRow);
-        for (int y = 0; y < h; y++) Array.Fill(Grid, Mi, GridPos + y * Cm.MiStride, w);
+        var mi = Mi;
+        for (int y = 0; y < h; y++)
+            foreach (ref var g in Grid.AsSpan(GridPos + y * Cm.MiStride, w))
+                if (g != mi) g = mi;
     }
 
     // --- variance based adaptive quantization ---
@@ -185,15 +188,18 @@ internal sealed partial class Vp9BlockCoder
             return;
         }
         (min, max) = (1, -4);
+        SetupSource(Cpi.Source!, miRow, miCol);
+        ref var s = ref Planes[0].Src;
+        int off = s.Off;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
-                SetupSource(Cpi.Source!, miRow + y, miCol + x);
+                s.Off = off + 8 * (y * s.Stride + x);
                 int e = BlockEnergy(Block8x8);
                 min = Math.Min(min, e);
                 max = Math.Max(max, e);
             }
-        SetupSource(Cpi.Source!, miRow, miCol);
+        s.Off = off;
     }
 
     // --- skin ---
