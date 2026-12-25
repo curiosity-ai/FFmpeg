@@ -249,6 +249,15 @@ internal sealed class Vp9CyclicRefresh(Vp9Encoder cpi, int units)
         _weightSegment = weight;
     }
 
+    /// <summary>Begins again at the top after a frame had to be coded with the largest quantizer.</summary>
+    public void Restart()
+    {
+        Array.Clear(cpi.SegmentationMap);
+        Array.Fill(_lastCodedQ, (byte)MaxQ);
+        _sbIndex = 0;
+        cpi.Cm.Seg.Disable();
+    }
+
     /// <summary>vp9_cyclic_refresh_setup.</summary>
     public void Setup()
     {

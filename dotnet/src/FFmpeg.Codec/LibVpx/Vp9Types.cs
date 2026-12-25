@@ -59,6 +59,8 @@ internal struct Pair<T> { private T _0; }
 internal struct Triple<T> { private T _0; }
 [InlineArray(4)]
 internal struct Quad<T> { private T _0; }
+[InlineArray(8)]
+internal struct Eight<T> { private T _0; }
 [InlineArray(12)]
 internal struct Twelve<T> { private T _0; }
 
@@ -113,6 +115,7 @@ internal sealed class ModeInfoExt
     public Quad<Pair<Mv>> RefMvs;
     public Quad<int> ModeContext;
 
+    public void Clear() => (RefMvs, ModeContext) = (default, default);
     public void CopyFrom(ModeInfoExt o) => (RefMvs, ModeContext) = (o.RefMvs, o.ModeContext);
 }
 

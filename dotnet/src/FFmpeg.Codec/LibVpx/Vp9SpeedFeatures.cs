@@ -441,7 +441,7 @@ internal sealed class Vp9SpeedFeatures
                 LimitNewmvEarlyExit = true;
                 if (!cpi.UseSvc) BiasGolden = true;
             }
-            if (!key && cbr && !cpi.Rc.DisableOvershootMaxqCbr)
+            if (!key && cbr)
                 OvershootDetectionCbrRt = area <= 352 * 288 && !cpi.UseSvc && !screen ? OvershootDetection.ReEncodeMaxQ : OvershootDetection.FastMaxQ;
             if (vbrLag && cm.Width <= 1280 && cm.Height <= 720) UseAltrefOnepass = UseCompoundNonrdPickmode = true;
             if (area > 1280 * 720) CbPredFilterSearch = 2;
@@ -464,7 +464,7 @@ internal sealed class Vp9SpeedFeatures
                 LimitNewmvEarlyExit = false;
                 BaseMvAggressive = true;
             }
-            if (!key && cbr && !cpi.Rc.DisableOvershootMaxqCbr) OvershootDetectionCbrRt = OvershootDetection.FastMaxQ;
+            if (!key && cbr) OvershootDetectionCbrRt = OvershootDetection.FastMaxQ;
         }
         if (speed >= 7)
         {

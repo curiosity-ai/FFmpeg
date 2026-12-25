@@ -690,8 +690,8 @@ internal sealed partial class Vp9Encoder
 
     private struct SegmentCounts
     {
-        public InlineArray8<int> Plain, Unpredicted;
-        public InlineArray8<int> Predictor;
+        public Eight<int> Plain, Unpredicted;
+        public Eight<int> Predictor;
     }
 
     private static void SegmentTreeProbs(ReadOnlySpan<int> c, Span<byte> probs)
@@ -789,7 +789,7 @@ internal sealed partial class Vp9Encoder
         var sizeField = w;
         w.Literal(0, 16);
         int pos = start + w.Bytes, size = WriteCompressedHeader(data, pos);
-        if (size > ushort.MaxValue) throw new FFmpegException(ErrorCode.External, "compressed_hdr_size > 16 bits");
+        if (size > ushort.MaxValue) throw new FFmpegException(ErrorCode.Bug, "compressed_hdr_size > 16 bits");
         sizeField.Literal(size, 16);
         pos += size;
         Array.Clear(Cm.AboveSegContext);

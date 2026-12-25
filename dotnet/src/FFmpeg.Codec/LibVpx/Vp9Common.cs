@@ -123,8 +123,9 @@ internal sealed class Vp9Common
     {
         foreach (var m in MiPool) m.Clear();
         Array.Clear(MiGrid);
-        foreach (var m in PrevMiPool) m.Clear();
-        Array.Clear(PrevMiGrid);
+        // of the previous frame only the border is cleared
+        for (int i = 0; i < MiStride; i++) PrevMiPool[i].Clear();
+        for (int row = 1; row <= MiRows; row++) PrevMiPool[row * MiStride].Clear();
     }
 
     /// <summary>vp9_swap_mi_and_prev_mi.</summary>

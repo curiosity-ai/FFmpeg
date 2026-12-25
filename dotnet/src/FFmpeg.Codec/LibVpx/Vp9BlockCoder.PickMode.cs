@@ -1,6 +1,7 @@
 // Port of libvpx vp9/encoder/vp9_pickmode.c and vpx_dsp/avg.c (BSD-3-Clause; Copyright (c) 2012, 2014 The WebM project authors).
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Dsp;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
 
@@ -43,7 +44,7 @@ internal sealed partial class Vp9BlockCoder
         int count = 0, i;
         bool different = false;
         var positions = MvRefBlocks.Slice(Mi.SbType * 16, 16);
-        ModeInfo? At(ReadOnlySpan<sbyte> p, int k)
+        ModeInfo? At(ReadOnlySpan<int> p, int k)
         {
             int r = miRow + p[2 * k], c = miCol + p[2 * k + 1];
             return r >= 0 && c >= Tile.MiColStart && r < Cm.MiRows && c < Tile.MiColEnd ? Grid[GridPos + p[2 * k + 1] + p[2 * k] * Cm.MiStride] : null;
@@ -182,7 +183,7 @@ internal sealed partial class Vp9BlockCoder
             ac &= varTx[k] < acThr || var == 0;
             dc &= sseTx[k] - varTx[k] < dcThr || sse == var;
         }
-        SkipTxfm[0] = !ac ? SkipTxfmNone : dc ? SkipTxfmAcDc : SkipTxfmAcOnly;
+        SkipTxfm[0] = (byte)(!ac ? SkipTxfmNone : dc ? SkipTxfmAcDc : SkipTxfmAcOnly);
         if (!ac || !dc)
         {
             ModelParts(bsize, var, sse, !ac && dc, out rate, out dist);
@@ -216,7 +217,7 @@ internal sealed partial class Vp9BlockCoder
         int tx = Mi.TxSize = EstimateTxSize(bsize, var, sse, acThr, intra), blocks = BWidthLog2Lookup[bsize] + BHeightLog2Lookup[bsize] - 2 * tx;
         uint sseTx = sse >> blocks, varTx = var >> blocks;
         bool ac = varTx < acThr || var == 0, dc = sseTx - varTx < dcThr || sse == var;
-        SkipTxfm[0] = !ac ? SkipTxfmNone : dc ? SkipTxfmAcDc : SkipTxfmAcOnly;
+        SkipTxfm[0] = (byte)(!ac ? SkipTxfmNone : dc ? SkipTxfmAcDc : SkipTxfmAcOnly);
         if (ac && dc) (rate, dist) = (0, (long)sse << 4);
         else ModelParts(bsize, var, sse, !ac && dc, out rate, out dist);
     }

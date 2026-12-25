@@ -946,7 +946,7 @@ internal sealed partial class Vp9BlockCoder
             {
                 if (bsize >= Block16x16)
                 {
-                    Cpi.SubBlockEnergy(miRow, miCol, bsize, out int min, out int max);
+                    SubBlockEnergy(miRow, miCol, bsize, out int min, out int max);
                     if (max > min)
                     {
                         if (refFrame == IntraFrame) rd += mode == DcPred ? rd * (max - min) : rd * (max - min) / 4;

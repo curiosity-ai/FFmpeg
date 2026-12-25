@@ -31,6 +31,18 @@ internal sealed partial class Vp9BlockCoder
 
     private static ReadOnlySpan<byte> TokenBase => [0, 1, 2, 3, 4, 5, 7, 11, 19, 35, 67];
 
+    /// <summary>full_to_model_counts: what the adaptation of the probabilities needs of the token counts.</summary>
+    public void CollectCoefCounts(Vp9FrameCounts to)
+    {
+        ReadOnlySpan<uint> from = CoefCounts;
+        for (Span<uint> o = to.Coef; o.Length != 0; o = o[4..], from = from[EntropyTokens..])
+        {
+            uint more = 0;
+            for (int i = 2; i < EobToken; i++) more += from[i];
+            (o[0], o[1], o[2], o[3]) = (from[0], from[1], more, from[EobToken]);
+        }
+    }
+
     private int TokenizeBlock(Vp9Plane p, int plane, int block, int row, int col, int planeBsize, int tx, Token[] tokens, int t)
     {
         int eob = p.Eobs[block], type = plane > 0 ? 1 : 0;

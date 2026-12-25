@@ -259,9 +259,9 @@ internal sealed partial class Vp9BlockCoder
             if (Cpi.Svc.LayerIsKeyFrame || !Cpi.Svc.NonReferenceFrame) return false;
             limit = 2;
         }
-        if (Cpi.Rc.FramesSinceKey <= limit || segment != 0 || Cpi.PrevPartition is not { } previous || Cpi.PrevSegmentId[sb] != 0 || Cpi.CopiedFrameCount[sb] >= Cpi.MaxCopiedFrame) return false;
+        if (Cpi.Rc.FramesSinceKey <= limit || segment != 0 || Cpi.PrevPartition is not { } previous || Cpi.PrevSegmentId![sb] != 0 || Cpi.CopiedFrameCount![sb] >= Cpi.MaxCopiedFrame) return false;
         CopyPartition(previous, Block64x64, miRow, miCol);
-        Cpi.CopiedFrameCount[sb]++;
+        Cpi.CopiedFrameCount![sb]++;
         Cpi.PrevVarianceLow.AsSpan(sb * 25, 25).CopyTo(VarianceLow);
         return true;
     }
@@ -294,9 +294,9 @@ internal sealed partial class Vp9BlockCoder
     private void StorePartitioning(int segment, int miRow, int miCol, int sb)
     {
         StorePartition(Cpi.PrevPartition!, Block64x64, miRow, miCol);
-        Cpi.PrevSegmentId[sb] = (sbyte)segment;
+        Cpi.PrevSegmentId![sb] = (sbyte)segment;
         VarianceLow.CopyTo(Cpi.PrevVarianceLow.AsSpan(sb * 25, 25));
-        Cpi.CopiedFrameCount[sb] = 0;
+        Cpi.CopiedFrameCount![sb] = 0;
     }
 
     /// <summary>chroma_check.</summary>
@@ -359,7 +359,7 @@ internal sealed partial class Vp9BlockCoder
             SkipLowSourceSad = contentState is LowSadLowSumdiff or LowSadHighSumdiff;
             LowvarHighSumdiff = contentState == LowVarHighSumdiff;
             if (Cpi.ContentStateSbFd is { } fd) LastSbHighContent = fd[((Cm.MiCols + 7) >> 3) * (miRow >> 3) + (miCol >> 3)];
-            if (SkipLowSourceSad && Sf.CopyPartitionFlag && !split64 && CopyPartitioning(miRow, miCol, segment, sb))
+            if (SkipLowSourceSad && Sf.CopyPartition && !split64 && CopyPartitioning(miRow, miCol, segment, sb))
             {
                 SbUseMvPart = true;
                 return;
@@ -424,10 +424,10 @@ internal sealed partial class Vp9BlockCoder
                 SetBlockSize(miRow, miCol, Block64x64);
                 VarianceLow[0] = 1;
                 CheckChroma(bsize, sad, key, sceneChange);
-                if (Sf.CopyPartitionFlag) StorePartitioning(segment, miRow, miCol, sb);
+                if (Sf.CopyPartition) StorePartitioning(segment, miRow, miCol, sb);
                 return;
             }
-            if (Sf.CopyPartitionFlag && sadLast < Cpi.VbpThresholdCopy && CopyPartitioning(miRow, miCol, segment, sb))
+            if (Sf.CopyPartition && sadLast < Cpi.VbpThresholdCopy && CopyPartitioning(miRow, miCol, segment, sb))
             {
                 CheckChroma(bsize, sad, key, sceneChange);
                 return;
@@ -513,7 +513,7 @@ internal sealed partial class Vp9BlockCoder
                     }
                 }
             }
-        if (!intra && Sf.CopyPartitionFlag) StorePartitioning(segment, miRow, miCol, sb);
+        if (!intra && Sf.CopyPartition) StorePartitioning(segment, miRow, miCol, sb);
         // C sees the block set last here, as this does
         if (Sf.ShortCircuitLowTempVar != 0) SetLowTemporalVariance(t, refFrame, miCol, miRow);
         CheckChroma(bsize, sad, key, sceneChange);

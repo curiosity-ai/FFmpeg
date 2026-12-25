@@ -8,7 +8,6 @@ namespace FFmpeg.Codec.LibVpx;
 internal sealed partial class Vp9BlockCoder
 {
     /// <summary>QIDX_SKIP_THRESH.</summary>
-    private const int IndexSkipThresh = 115;
 
     public readonly PartitionTree Root = new(Block64x64);
     /// <summary>Number of tokens of the tile so far.</summary>

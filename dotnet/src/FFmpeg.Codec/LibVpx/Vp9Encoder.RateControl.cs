@@ -908,7 +908,7 @@ internal sealed partial class Vp9Encoder
             if (l.MaxPictureSize < (uint)(Cm.Width * Cm.Height) || l.MaxBreadth < Math.Max(Cm.Width, Cm.Height)) continue;
             if (rc.MinGfInterval <= l.MinAltRefDistance)
             {
-                rc.MinGfInterval = l.MinAltRefDistance;
+                rc.MinGfInterval = (int)l.MinAltRefDistance;
                 rc.MaxGfInterval = Math.Max(rc.MaxGfInterval, rc.MinGfInterval);
             }
             break;
@@ -962,7 +962,7 @@ internal sealed partial class Vp9Encoder
     {
         const uint thresh1 = 70000, thresh2 = 120000;
         ref var rc = ref Rc;
-        int total = Lookahead.Depth - 1, highIndex = -1, steadyIndex = -1;
+        int total = Lookahead!.Depth - 1, highIndex = -1, steadyIndex = -1;
         ulong lagSad = avgSad;
         for (int idx = 1; idx <= total; idx++)
         {
@@ -1058,7 +1058,7 @@ internal sealed partial class Vp9Encoder
         float thresh = vbr ? 2.1f : 8.0f;
         if (lag > 0)
         {
-            start = Lookahead.Depth - 1;
+            start = Lookahead!.Depth - 1;
             count = Cm.CurrentVideoFrame == 1 ? start : 2;
             current = rc.AvgSourceSad[1];
             rc.HighSourceSad = current > Math.Max(minThresh, (uint)(rc.AvgSourceSad[0] * thresh)) && Cm.CurrentVideoFrame > lag;
@@ -1075,8 +1075,8 @@ internal sealed partial class Vp9Encoder
                 index = start - i + 1;
                 // C has only collected this many pictures, so the last one has nothing to be compared with
                 if (i + 1 >= count || start - i - 1 < 0) continue;
-                a = Lookahead.Peek(start - i)!.Image;
-                b = Lookahead.Peek(start - i - 1)!.Image;
+                a = Lookahead!.Peek(start - i)!.Image;
+                b = Lookahead!.Peek(start - i - 1)!.Image;
             }
             ulong sad = AverageSourceSad(a, b, out int samples, out int zero);
             if (index == 0)

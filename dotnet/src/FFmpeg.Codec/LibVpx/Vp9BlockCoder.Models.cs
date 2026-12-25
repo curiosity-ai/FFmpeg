@@ -114,7 +114,7 @@ internal sealed partial class Vp9BlockCoder
         (Mi.RefFrame[0], Mi.RefFrame[1], Mi.SbType) = (r, NoRefFrame, bsize);
         var limits = Limits;
         SetMvSearchRange(ref Limits, refMv);
-        FullPixelSearch(bsize, ref full, 1, SearchMethod.NStep, SadPerBit16, CondCosts(costs), refMv, out var best, 0, false);
+        FullPixelSearch(bsize, ref full, 1, SearchMethod.Nstep, SadPerBit16, CondCosts(costs), refMv, out var best, 0, false);
         Limits = limits;
         tree.Mv = Mi.Mv[0] = new Mv(best.Row * 8, best.Col * 8);
         p.Dst = new Buf2D(_motionPred, 0, 64);

@@ -32,7 +32,7 @@ internal sealed class VpxFrame
         int uvSize = ((alignedHeight >> subY) + 2 * uvBorderH) * uvStride;
         // 32 bytes behind the last row for vectors that read past a block
         long size = ((long)ySize + 2L * uvSize + 32) << (high ? 1 : 0);
-        if (size > int.MaxValue - 64) throw new FFmpegException(ErrorCode.OutOfMemory, "Failed to allocate frame buffer");
+        if (size > int.MaxValue - 64) throw new FFmpegException(ErrorCode.InvalidArgument, "Failed to allocate frame buffer");
         if (size > Data.Length) Data = new byte[size];
         (YCropWidth, YCropHeight, YWidth, YHeight, YStride) = (width, height, alignedWidth, alignedHeight, yStride);
         (UvCropWidth, UvCropHeight) = ((width + subX) >> subX, (height + subY) >> subY);
