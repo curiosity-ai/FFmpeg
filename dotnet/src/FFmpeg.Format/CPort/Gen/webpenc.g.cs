@@ -228,6 +228,6 @@ internal partial class Fmt_webpenc : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_webp_muxer() => new Fmt_webpenc().ff_webp_muxer_();
     private FFOutputFormat ff_webp_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "webp", long_name = "WebP", extensions = "webp", audio_codec = AV_CODEC_ID_NONE, video_codec = AV_CODEC_ID_WEBP, subtitle_codec = AV_CODEC_ID_NONE, flags = AVFMT_VARIABLE_FPS, options = [
-            new("loop", "INT", 1L, null, static (o, v) => ((WebpContext)o).loop = (int)v.i64),
+            new("loop", "INT", 1L, null, static (o, v) => ((WebpContext)o).loop = (int)v.i64) { Min = 0d, Max = 65535d },
         ] }, new_priv = static () => new WebpContext(), flags_internal = 12, write_packet = webp_write_packet, write_trailer = webp_write_trailer, init = webp_init };
 }

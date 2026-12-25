@@ -2030,7 +2030,7 @@ internal partial class Evrc : CelpBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_evrc_decoder() => new Evrc().ff_evrc_decoder_();
     private FFCodec ff_evrc_decoder_() => new FFCodec { p = new AVCodec { name = "evrc", long_name = "EVRC (Enhanced Variable Rate Codec)", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_EVRC, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_CHANNEL_CONF, options = [
-            new("postfilter", "BOOL", 1L, null, static (o, v) => ((EVRCContext)o).postfilter = (int)v.i64),
+            new("postfilter", "BOOL", 1L, null, static (o, v) => ((EVRCContext)o).postfilter = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new EVRCContext(), init = evrc_decode_init, cb = new FFCodec_cb { decode = evrc_decode_frame } };
 
     public static SPtr<PF32> evrc_lspq_full_codebooks => Late_evrcdec.evrc_lspq_full_codebooks;

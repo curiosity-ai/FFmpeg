@@ -1835,8 +1835,8 @@ internal partial class Fmt_sbgdec : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_sbg_demuxer() => new Fmt_sbgdec().ff_sbg_demuxer_();
     private FFInputFormat ff_sbg_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "sbg", long_name = "SBaGen binaural beats script", extensions = "sbg", options = [
-            new("sample_rate", "INT", 0L, null, static (o, v) => ((sbg_demuxer)o).sample_rate = (int)v.i64),
-            new("frame_size", "INT", 0L, null, static (o, v) => ((sbg_demuxer)o).frame_size = (int)v.i64),
-            new("max_file_size", "INT", 5000000L, null, static (o, v) => ((sbg_demuxer)o).max_file_size = (int)v.i64),
+            new("sample_rate", "INT", 0L, null, static (o, v) => ((sbg_demuxer)o).sample_rate = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
+            new("frame_size", "INT", 0L, null, static (o, v) => ((sbg_demuxer)o).frame_size = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
+            new("max_file_size", "INT", 5000000L, null, static (o, v) => ((sbg_demuxer)o).max_file_size = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new sbg_demuxer(), read_probe = sbg_read_probe, read_header = sbg_read_header, read_packet = sbg_read_packet, read_seek = sbg_read_seek, read_seek2 = sbg_read_seek2 };
 }

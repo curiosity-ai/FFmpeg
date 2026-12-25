@@ -179,6 +179,6 @@ internal partial class Fmt_fitsdec
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_fits_demuxer() => new Fmt_fitsdec().ff_fits_demuxer_();
     private FFInputFormat ff_fits_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "fits", long_name = "Flexible Image Transport System", flags = AVFMT_NOTIMESTAMPS, options = [
-            new("framerate", "VIDEO_RATE", "1", null, static (o, v) => ((FITSContext)o).framerate = v.q),
+            new("framerate", "VIDEO_RATE", "1", null, static (o, v) => ((FITSContext)o).framerate = v.q) { Min = 0d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new FITSContext(), read_probe = fits_probe, read_header = fits_read_header, read_packet = fits_read_packet };
 }

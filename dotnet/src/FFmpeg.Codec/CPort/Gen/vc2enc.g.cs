@@ -1215,16 +1215,16 @@ internal partial class Vc2Enc
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_vc2_encoder() => new Vc2Enc().ff_vc2_encoder_();
     private FFCodec ff_vc2_encoder_() => new FFCodec { p = new AVCodec { name = "vc2", long_name = "SMPTE VC-2", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_DIRAC, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("tolerance", "DOUBLE", 5f, "tolerance", static (o, v) => ((VC2EncContext)o).tolerance = (double)v.dbl),
-            new("slice_width", "INT", 32L, "slice_width", static (o, v) => ((VC2EncContext)o).slice_width = (int)v.i64),
-            new("slice_height", "INT", 16L, "slice_height", static (o, v) => ((VC2EncContext)o).slice_height = (int)v.i64),
-            new("wavelet_depth", "INT", 4L, "wavelet_depth", static (o, v) => ((VC2EncContext)o).wavelet_depth = (int)v.i64),
-            new("wavelet_type", "INT", VC2_TRANSFORM_9_7, "wavelet_idx", static (o, v) => ((VC2EncContext)o).wavelet_idx = (int)v.i64),
+            new("tolerance", "DOUBLE", 5f, "tolerance", static (o, v) => ((VC2EncContext)o).tolerance = (double)v.dbl) { Min = 0f, Max = 45f },
+            new("slice_width", "INT", 32L, "slice_width", static (o, v) => ((VC2EncContext)o).slice_width = (int)v.i64) { Min = 32d, Max = 1024d },
+            new("slice_height", "INT", 16L, "slice_height", static (o, v) => ((VC2EncContext)o).slice_height = (int)v.i64) { Min = 8d, Max = 1024d },
+            new("wavelet_depth", "INT", 4L, "wavelet_depth", static (o, v) => ((VC2EncContext)o).wavelet_depth = (int)v.i64) { Min = 1d, Max = 5d },
+            new("wavelet_type", "INT", VC2_TRANSFORM_9_7, "wavelet_idx", static (o, v) => ((VC2EncContext)o).wavelet_idx = (int)v.i64) { Min = 0d, Max = (double)VC2_TRANSFORMS_NB },
             new("9_7", "CONST", VC2_TRANSFORM_9_7, "wavelet_idx", null),
             new("5_3", "CONST", VC2_TRANSFORM_5_3, "wavelet_idx", null),
             new("haar", "CONST", VC2_TRANSFORM_HAAR_S, "wavelet_idx", null),
             new("haar_noshift", "CONST", VC2_TRANSFORM_HAAR, "wavelet_idx", null),
-            new("qm", "INT", VC2_QM_DEF, "quant_matrix", static (o, v) => ((VC2EncContext)o).quant_matrix = (int)v.i64),
+            new("qm", "INT", VC2_QM_DEF, "quant_matrix", static (o, v) => ((VC2EncContext)o).quant_matrix = (int)v.i64) { Min = 0d, Max = (double)VC2_QM_NB },
             new("default", "CONST", VC2_QM_DEF, "quant_matrix", null),
             new("color", "CONST", VC2_QM_COL, "quant_matrix", null),
             new("flat", "CONST", VC2_QM_FLAT, "quant_matrix", null),

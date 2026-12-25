@@ -926,6 +926,6 @@ internal partial class Rasc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_rasc_decoder() => new Rasc().ff_rasc_decoder_();
     private FFCodec ff_rasc_decoder_() => new FFCodec { p = new AVCodec { name = "rasc", long_name = "RemotelyAnywhere Screen Capture", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_RASC, capabilities = AV_CODEC_CAP_DR1, options = [
-            new("skip_cursor", "BOOL", 0L, null, static (o, v) => ((RASCContext)o).skip_cursor = (int)v.i64),
+            new("skip_cursor", "BOOL", 0L, null, static (o, v) => ((RASCContext)o).skip_cursor = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new RASCContext(), init = decode_init, cb = new FFCodec_cb { decode = decode_frame }, close = decode_close, flush = decode_flush };
 }

@@ -1064,7 +1064,7 @@ internal partial class RoqEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_roq_encoder() => new RoqEnc().ff_roq_encoder_();
     private FFCodec ff_roq_encoder_() => new FFCodec { p = new AVCodec { name = "roqvideo", long_name = "id RoQ video", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_ROQ, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("quake3_compat", "BOOL", 1L, null, static (o, v) => ((RoqEncContext)o).quake3_compat = (int)v.i64),
+            new("quake3_compat", "BOOL", 1L, null, static (o, v) => ((RoqEncContext)o).quake3_compat = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, caps_internal = 2u, color_ranges = (uint)AVCOL_RANGE_JPEG, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new RoqEncContext(), init = roq_encode_init, cb = new FFCodec_cb { encode = roq_encode_frame }, close = roq_encode_end, pix_fmts = PS32.Of([AV_PIX_FMT_YUVJ444P, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

@@ -278,7 +278,7 @@ internal partial class Fmt_cdxl : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_cdxl_demuxer() => new Fmt_cdxl().ff_cdxl_demuxer_();
     private FFInputFormat ff_cdxl_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "cdxl", long_name = "Commodore CDXL video", flags = AVFMT_GENERIC_INDEX, extensions = "cdxl,xl", options = [
-            new("sample_rate", "INT", 11025L, null, static (o, v) => ((CDXLDemuxContext)o).sample_rate = (int)v.i64),
-            new("frame_rate", "VIDEO_RATE", "15", null, static (o, v) => ((CDXLDemuxContext)o).frame_rate = v.q),
+            new("sample_rate", "INT", 11025L, null, static (o, v) => ((CDXLDemuxContext)o).sample_rate = (int)v.i64) { Min = 8000d, Max = (double)INT_MAX },
+            new("frame_rate", "VIDEO_RATE", "15", null, static (o, v) => ((CDXLDemuxContext)o).frame_rate = v.q) { Min = 1d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new CDXLDemuxContext(), read_probe = cdxl_read_probe, read_header = cdxl_read_header, read_packet = cdxl_read_packet, read_seek = read_seek };
 }

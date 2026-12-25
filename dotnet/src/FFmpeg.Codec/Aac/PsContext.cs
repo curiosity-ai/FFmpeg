@@ -418,8 +418,8 @@ internal sealed class PsContext
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<float> L(ReadOnlySpan<float> s, int i) => Vector256.Create(s.Slice(i, 8));
     [MethodImpl(MethodImplOptions.AggressiveInlining)] private static void S(Vector256<float> v, Span<float> d, int i) => v.CopyTo(d.Slice(i, 8));
-    /// <summary>a * b + c</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<float> Mla(Vector256<float> a, Vector256<float> b, Vector256<float> c) => Vector256.MultiplyAddEstimate(a, b, c);
+    /// <summary>a * b + c, rounded twice as in C: the all-pass filters are recursive.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<float> Mla(Vector256<float> a, Vector256<float> b, Vector256<float> c) => a * b + c;
 
     /// <summary>ff_ps_apply: splits the rows of QMF samples in left into left and right.</summary>
     /// <param name="top">Number of used QMF subbands.</param>

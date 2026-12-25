@@ -3964,15 +3964,15 @@ internal partial class AacFixed : Ac3Base
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_aac_fixed_decoder() => new AacFixed().ff_aac_fixed_decoder_();
     private FFCodec ff_aac_fixed_decoder_() => new FFCodec { p = new AVCodec { name = "aac_fixed", long_name = "AAC (Advanced Audio Coding)", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_AAC, capabilities = AV_CODEC_CAP_CHANNEL_CONF | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY, options = [
-            new("dual_mono_mode", "INT", -1L, "dual_mono_mode", static (o, v) => ((AACDecContext)o).force_dmono_mode = (int)v.i64),
+            new("dual_mono_mode", "INT", -1L, "dual_mono_mode", static (o, v) => ((AACDecContext)o).force_dmono_mode = (int)v.i64) { Min = -1d, Max = 2d },
             new("auto", "CONST", -1L, "dual_mono_mode", null),
             new("main", "CONST", 1L, "dual_mono_mode", null),
             new("sub", "CONST", 2L, "dual_mono_mode", null),
             new("both", "CONST", 0L, "dual_mono_mode", null),
-            new("channel_order", "INT", CHANNEL_ORDER_DEFAULT, "channel_order", static (o, v) => ((AACDecContext)o).output_channel_order = (int)v.i64),
+            new("channel_order", "INT", CHANNEL_ORDER_DEFAULT, "channel_order", static (o, v) => ((AACDecContext)o).output_channel_order = (int)v.i64) { Min = 0d, Max = 1d },
             new("default", "CONST", CHANNEL_ORDER_DEFAULT, "channel_order", null),
             new("coded", "CONST", CHANNEL_ORDER_CODED, "channel_order", null),
-            new("target_level", "INT", 0L, null, static (o, v) => ((AACDecContext)o).target_level = (int)v.i64),
+            new("target_level", "INT", 0L, null, static (o, v) => ((AACDecContext)o).target_level = (int)v.i64) { Min = -70d, Max = 0d },
         ] }, caps_internal = 2054u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new AACDecContext(), init = ff_aac_decode_init_fixed, cb = new FFCodec_cb { decode = aac_decode_frame }, close = decode_close, flush = flush, ch_layouts = ff_aac_ch_layout, sample_fmts = PS32.Of([AV_SAMPLE_FMT_S32P, AV_SAMPLE_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s319 : ICStruct<FFCodec_s311_s319>

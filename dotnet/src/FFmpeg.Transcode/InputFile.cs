@@ -522,7 +522,7 @@ internal sealed class InputStream : IDisposable
         if (_decoder is null)
         {
             if (_decoderInfo is null) throw FFmpegException.InvalidArgument($"Decoding requested, but no decoder found for: {CodecDescriptors.GetName(Par.CodecId)}");
-            _decoder = _decoderInfo.Create(Par, _options);
+            _decoder = _decoderInfo.Create(ColorOptions.Apply(Par, _options), _options);
             _decoder.PacketTimeBase = St.TimeBase;
             _unreliable = File.NoTimestamps;
             if (_decoder.HasViews && !manual) _decoder.SelectViews = _views.Select;

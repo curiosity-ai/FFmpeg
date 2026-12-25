@@ -311,8 +311,8 @@ internal partial class Fmt_argo_cvg : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_argo_cvg_muxer() => new Fmt_argo_cvg().ff_argo_cvg_muxer_();
     private FFOutputFormat ff_argo_cvg_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "argo_cvg", long_name = "Argonaut Games CVG", extensions = "cvg", audio_codec = AV_CODEC_ID_ADPCM_PSX, video_codec = AV_CODEC_ID_NONE, subtitle_codec = AV_CODEC_ID_NONE, options = [
-            new("skip_rate_check", "BOOL", 0L, null, static (o, v) => ((ArgoCVGMuxContext)o).skip_rate_check = (int)v.i64),
-            new("loop", "BOOL", 0L, null, static (o, v) => ((ArgoCVGMuxContext)o).loop = (int)v.i64),
-            new("reverb", "BOOL", 1L, null, static (o, v) => ((ArgoCVGMuxContext)o).reverb = (int)v.i64),
+            new("skip_rate_check", "BOOL", 0L, null, static (o, v) => ((ArgoCVGMuxContext)o).skip_rate_check = (int)v.i64) { Min = 0d, Max = 1d },
+            new("loop", "BOOL", 0L, null, static (o, v) => ((ArgoCVGMuxContext)o).loop = (int)v.i64) { Min = 0d, Max = 1d },
+            new("reverb", "BOOL", 1L, null, static (o, v) => ((ArgoCVGMuxContext)o).reverb = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, new_priv = static () => new ArgoCVGMuxContext(), flags_internal = 12, write_header = argo_cvg_write_header, write_packet = argo_cvg_write_packet, write_trailer = argo_cvg_write_trailer, init = argo_cvg_write_init };
 }

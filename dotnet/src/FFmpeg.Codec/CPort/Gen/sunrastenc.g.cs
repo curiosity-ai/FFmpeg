@@ -150,7 +150,7 @@ internal partial class SunrastEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_sunrast_encoder() => new SunrastEnc().ff_sunrast_encoder_();
     private FFCodec ff_sunrast_encoder_() => new FFCodec { p = new AVCodec { name = "sunrast", long_name = "Sun Rasterfile image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_SUNRAST, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("rle", "INT", 1L, null, static (o, v) => ((SUNRASTContext)o).type = (int)v.i64),
+            new("rle", "INT", 1L, null, static (o, v) => ((SUNRASTContext)o).type = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new SUNRASTContext(), init = sunrast_encode_init, cb = new FFCodec_cb { encode = sunrast_encode_frame }, pix_fmts = PS32.Of([AV_PIX_FMT_BGR24, AV_PIX_FMT_PAL8, AV_PIX_FMT_GRAY8, AV_PIX_FMT_MONOWHITE, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

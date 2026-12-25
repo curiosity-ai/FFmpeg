@@ -1427,7 +1427,7 @@ internal partial class Fmt_dss
     public static FFInputFormat ff_dss_demuxer() => new Fmt_dss().ff_dss_demuxer_();
     private FFInputFormat ff_dss_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "dss", long_name = "Digital Speech Standard (DSS)", flags = AVFMT_NO_BYTE_SEEK | AVFMT_NOGENSEARCH, extensions = "dss", options = [
             new("password", "STRING", null, null, static (o, v) => ((DSSDemuxContext)o).password = S(v.str)),
-            new("extract", "INT", DS2_EXTRACT_ALL, "extract", static (o, v) => ((DSSDemuxContext)o).extract = (int)v.i64),
+            new("extract", "INT", DS2_EXTRACT_ALL, "extract", static (o, v) => ((DSSDemuxContext)o).extract = (int)v.i64) { Min = (double)DS2_EXTRACT_ALL, Max = (double)DS2_EXTRACT_ANNOTATIONS },
             new("all", "CONST", DS2_EXTRACT_ALL, "extract", null),
             new("main", "CONST", DS2_EXTRACT_MAIN, "extract", null),
             new("annotations", "CONST", DS2_EXTRACT_ANNOTATIONS, "extract", null),

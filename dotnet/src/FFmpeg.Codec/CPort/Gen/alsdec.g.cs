@@ -2078,6 +2078,6 @@ internal partial class Als
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_als_decoder() => new Als().ff_als_decoder_();
     private FFCodec ff_als_decoder_() => new FFCodec { p = new AVCodec { name = "als", long_name = "MPEG-4 Audio Lossless Coding (ALS)", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_MP4ALS, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_CHANNEL_CONF, options = [
-            new("max_order", "INT", 1023L, null, static (o, v) => ((ALSDecContext)o).user_max_order = (int)v.i64),
+            new("max_order", "INT", 1023L, null, static (o, v) => ((ALSDecContext)o).user_max_order = (int)v.i64) { Min = 0d, Max = 1023d },
         ] }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new ALSDecContext(), init = decode_init, cb = new FFCodec_cb { decode = decode_frame }, close = decode_end, flush = flush };
 }

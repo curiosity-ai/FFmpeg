@@ -1933,6 +1933,6 @@ internal partial class Exr : ImgBase
     public static FFCodec ff_exr_decoder() => new Exr().ff_exr_decoder_();
     private FFCodec ff_exr_decoder_() => new FFCodec { p = new AVCodec { name = "exr", long_name = "OpenEXR image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_EXR, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_SLICE_THREADS, options = [
             new("layer", "STRING", "", null, static (o, v) => ((EXRContext)o).layer = S(v.str)),
-            new("part", "INT", 0L, null, static (o, v) => ((EXRContext)o).selected_part = (int)v.i64),
+            new("part", "INT", 0L, null, static (o, v) => ((EXRContext)o).selected_part = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
         ] }, caps_internal = 8u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new EXRContext(), init = decode_init, cb = new FFCodec_cb { decode = decode_frame }, close = decode_end };
 }

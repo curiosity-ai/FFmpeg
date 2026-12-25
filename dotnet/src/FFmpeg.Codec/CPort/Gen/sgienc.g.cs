@@ -292,7 +292,7 @@ internal partial class SgiEnc : ImgBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_sgi_encoder() => new SgiEnc().ff_sgi_encoder_();
     private FFCodec ff_sgi_encoder_() => new FFCodec { p = new AVCodec { name = "sgi", long_name = "SGI image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_SGI, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("rle", "INT", 1L, null, static (o, v) => ((SgiContext)o).rle = (int)v.i64),
+            new("rle", "INT", 1L, null, static (o, v) => ((SgiContext)o).rle = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new SgiContext(), init = encode_init, cb = new FFCodec_cb { encode = encode_frame }, pix_fmts = PS32.Of([AV_PIX_FMT_RGB24, AV_PIX_FMT_RGBA, AV_PIX_FMT_RGB48LE, AV_PIX_FMT_RGB48BE, AV_PIX_FMT_RGBA64LE, AV_PIX_FMT_RGBA64BE, AV_PIX_FMT_GRAY16LE, AV_PIX_FMT_GRAY16BE, AV_PIX_FMT_GRAY8, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

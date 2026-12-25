@@ -33,7 +33,6 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
   - Missing: USAC MPS212 (C outputs the downmix), SSR, low-delay SBR, fixed-point mp1/mp2/aac, mp3 replaygain side data
   - al_sbr_ps_06_new looped as ADTS (corrupt PS at the joins): 78-81 dB, below the 90 dB rule; C with and without SIMD differs similarly
   - Damaged MP3/MP2 files: some damaged frames differ from C
-- [ ] Merge Format/Mov/Mpeg4AudioConfig.cs with Codec/Aac/Mpeg4AudioConfig.cs
 - [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
 - [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.01-1.17x C single threaded on 8 clips (busy machine, 2026-12-25).
@@ -95,7 +94,6 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
 - [x] HEVC decoder, parser, raw demuxer: 166/166 conformance streams identical; 1.0-1.2x C single threaded
   - Differences: damaged two_first_slice.mp4, last frame of loewe.ts
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
-- [ ] PsContext all-pass filter is recursive but uses MultiplyAddEstimate (no mismatch seen)
 - [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
   options without an implementation are rejected
 - [x] `ffmpeg-net probe` (ffprobe, all 7 writers). Differences left are missing decoders/parsers, HEVC alpha/LCEVC/Dolby Vision side data
@@ -167,8 +165,8 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
   LAME built with -ffast-math differs from that by up to 0.033 dB. 0.83-1.01 times the time of `reference-lame/fast` on a busy machine. The LAME in
   `reference-encoders` is built without optimisation, so do not compare speed with it
 - [x] H.265: kvazaar 2.3.2 (BSD-3-Clause), as `libkvazaar`: byte-identical (C with `threads=0` where its threads make it unrepeatable: oba, and lambda with `open-gop=0`); 0.85-1.01 times the time of C
-- [ ] Translated codecs do not check the allowed range of their private options (`vc2 -slice_width 16` works, C refuses it)
-- [ ] `-color_primaries`, `-color_trc`, `-colorspace`, `-color_range`, `-chroma_sample_location` on the command line (`setparams` works)
+- [x] Translated codecs and containers check the allowed range of their private options, like C
+- [x] `-color_primaries`, `-color_trc`, `-colorspace`, `-color_range`, `-chroma_sample_location` for inputs and outputs
 - [x] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`: byte-identical, one and two passes, 8/10/12 bit
   - [ ] speed, accepted as it is for now (user decision 2026-12-25: no further work without an easy improvement); small samples, busy machine: VP8 1.01-1.11 times the time of C (first pass alone 1.21-1.26, both passes about 1.04);
     VP9 8 bit good 1.16-1.21, realtime 5 1.06, realtime 8 1.24; VP9 10 bit 1.12-1.18. The rest of VP9 8 bit is a flat profile in the scalar

@@ -101,6 +101,34 @@ public class CliTests
         ts|-i YUV -c:v mpeg2video -bitexact -f mpegts -muxrate foo
         """);
 
+    /// <summary>Colour options of encoders (tags in the stream and container, conversion by the scaler) and of decoders.</summary>
+    [Fact]
+    public void ColorOptions() => Run("""
+        m2v|-i YUV -c:v mpeg2video -threads 1 -color_primaries bt709 -color_trc smpte170m -bitexact -f mpeg2video
+        m2v|-i YUV -c:v mpeg2video -threads 1 -color_primaries 9 -color_trc bt2020_10bit -colorspace unspecified -bitexact -f mpeg2video
+        mov|-i YUV -c:v mpeg4 -threads 1 -color_primaries smpte432 -color_trc arib-std-b67 -movflags write_colr -bitexact
+        mkv|-i YUV -c:v ffv1 -color_primaries bt2020 -color_trc smpte2084 -chroma_sample_location topleft -sws_flags bicubic+accurate_rnd+bitexact -bitexact
+        mkv|-color_range tv -colorspace bt709 -color_primaries bt709 -color_trc gamma28 -i YUV -c:v rawvideo -bitexact
+        mkv|-colorspace smpte170m -i YUV -colorspace smpte170m -color_range mpeg -c:v ffv1 -bitexact
+        crc|-color_range tv -i YUV -color_range pc -c:v rawvideo -sws_flags bicubic+accurate_rnd+bitexact -bitexact -f framecrc
+        crc|-colorspace bt709 -color_range tv -i YUV -colorspace bt470bg -c:v rawvideo -sws_flags bicubic+accurate_rnd+bitexact -bitexact -f framecrc
+        mkv|-i YUV -c:v ffv1 -color_trc 0 -bitexact
+        mkv|-i YUV -c:v ffv1 -colorspace nothing -bitexact
+        """);
+
+    /// <summary>Options of translated codecs outside their range are errors, the limits are not.</summary>
+    [Fact]
+    public void OptionRanges() => Run("""
+        crc|-i YUV -c:v vc2 -strict -1 -slice_width 16 -b:v 20M -bitexact -f framecrc
+        crc|-i YUV -c:v vc2 -strict -1 -wavelet_depth 6 -b:v 20M -bitexact -f framecrc
+        crc|-i YUV -c:v cinepak -max_strips 33 -bitexact -f framecrc
+        crc|-i YUV -c:v cinepak -max_strips 32 -bitexact -f framecrc
+        crc|-i YUV -c:v png -pred 6 -bitexact -f framecrc
+        crc|-i YUV -c:v exr -gamma 0 -bitexact -f framecrc
+        crc|-i WAV -c:a adpcm_ima_wav -block_size 16 -bitexact -f framecrc
+        crc|-i WAV -c:a adpcm_ima_wav -block_size 32 -bitexact -f framecrc
+        """);
+
     /// <summary>A pixel format that the encoder does not support is replaced by the nearest one.</summary>
     [Fact]
     public void PixelFormatIsReplaced() => Run("""

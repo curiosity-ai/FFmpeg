@@ -1215,6 +1215,6 @@ internal partial class G7231
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_g723_1_decoder() => new G7231().ff_g723_1_decoder_();
     private FFCodec ff_g723_1_decoder_() => new FFCodec { p = new AVCodec { name = "g723_1", long_name = "G.723.1", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_G723_1, capabilities = AV_CODEC_CAP_DR1, options = [
-            new("postfilter", "BOOL", 1L, null, static (o, v) => ((G723_1_Context)o).postfilter = (int)v.i64),
+            new("postfilter", "BOOL", 1L, null, static (o, v) => ((G723_1_Context)o).postfilter = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new G723_1_Context(), init = g723_1_decode_init, cb = new FFCodec_cb { decode = g723_1_decode_frame }, flush = g723_1_reset };
 }

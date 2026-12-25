@@ -2673,6 +2673,6 @@ internal partial class Jpeg2000Dec
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_jpeg2000_decoder() => new Jpeg2000Dec().ff_jpeg2000_decoder_();
     private FFCodec ff_jpeg2000_decoder_() => new FFCodec { p = new AVCodec { name = "jpeg2000", long_name = "JPEG 2000", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_JPEG2000, capabilities = AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_DR1, max_lowres = 5, options = [
-            new("lowres", "INT", 0L, null, static (o, v) => ((Jpeg2000DecoderContext)o).reduction_factor = (int)v.i64),
+            new("lowres", "INT", 0L, null, static (o, v) => ((Jpeg2000DecoderContext)o).reduction_factor = (int)v.i64) { Min = 0d, Max = 33d },
         ] }, caps_internal = 8u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_RECEIVE_FRAME, new_priv = static () => new Jpeg2000DecoderContext(), init = jpeg2000_decode_init, cb = new FFCodec_cb { receive_frame = jpeg2000_receive_frame } };
 }

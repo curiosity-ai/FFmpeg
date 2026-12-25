@@ -281,8 +281,8 @@ internal partial class Sbc
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_sbc_encoder() => new Sbc().ff_sbc_encoder_();
     private FFCodec ff_sbc_encoder_() => new FFCodec { p = new AVCodec { name = "sbc", long_name = "SBC (low-complexity subband codec)", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_SBC, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("sbc_delay", "DURATION", 13000L, null, static (o, v) => ((SBCEncContext)o).max_delay = (long)v.i64),
-            new("msbc", "BOOL", 0L, null, static (o, v) => ((SBCEncContext)o).msbc = (int)v.i64),
+            new("sbc_delay", "DURATION", 13000L, null, static (o, v) => ((SBCEncContext)o).max_delay = (long)v.i64) { Min = 1000d, Max = 13000d },
+            new("msbc", "BOOL", 0L, null, static (o, v) => ((SBCEncContext)o).msbc = (int)v.i64) { Min = 0d, Max = 1d },
             new("msbc", "CONST", 1L, "avctx.profile", null),
         ] }, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new SBCEncContext(), init = sbc_encode_init, cb = new FFCodec_cb { encode = sbc_encode_frame }, ch_layouts = SPtr<AVChannelLayout>.Of([new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 1, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_MONO } }, new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 2, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_STEREO } }, new AVChannelLayout()]), supported_samplerates = sbc_samplerates, sample_fmts = PS32.Of([AV_SAMPLE_FMT_S16, AV_SAMPLE_FMT_NONE]) };
 

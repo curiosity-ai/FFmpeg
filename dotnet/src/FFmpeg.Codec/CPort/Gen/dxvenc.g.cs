@@ -346,7 +346,7 @@ internal partial class DxvEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_dxv_encoder() => new DxvEnc().ff_dxv_encoder_();
     private FFCodec ff_dxv_encoder_() => new FFCodec { p = new AVCodec { name = "dxv", long_name = "Resolume DXV", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_DXV, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_FRAME_THREADS, options = [
-            new("format", "INT", DXV_FMT_DXT1, "format", static (o, v) => ((DXVEncContext)o).tex_fmt = (int)v.i64),
+            new("format", "INT", DXV_FMT_DXT1, "format", static (o, v) => ((DXVEncContext)o).tex_fmt = (int)v.i64) { Min = (double)DXV_FMT_DXT1, Max = (double)DXV_FMT_DXT1 },
             new("dxt1", "CONST", DXV_FMT_DXT1, "format", null),
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new DXVEncContext(), init = dxv_init, cb = new FFCodec_cb { encode = dxv_encode }, close = dxv_close, pix_fmts = PS32.Of([AV_PIX_FMT_RGBA, AV_PIX_FMT_NONE]) };
 

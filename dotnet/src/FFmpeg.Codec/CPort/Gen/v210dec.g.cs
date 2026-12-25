@@ -265,6 +265,6 @@ internal partial class V210 : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_v210_decoder() => new V210().ff_v210_decoder_();
     private FFCodec ff_v210_decoder_() => new FFCodec { p = new AVCodec { name = "v210", long_name = "Uncompressed 4:2:2 10-bit", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_V210, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_FRAME_THREADS, options = [
-            new("custom_stride", "INT", 0L, null, static (o, v) => ((V210DecContext)o).custom_stride = (int)v.i64),
+            new("custom_stride", "INT", 0L, null, static (o, v) => ((V210DecContext)o).custom_stride = (int)v.i64) { Min = -1d, Max = (double)INT_MAX },
         ] }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new V210DecContext(), init = decode_init, cb = new FFCodec_cb { decode = decode_frame } };
 }

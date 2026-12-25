@@ -416,6 +416,6 @@ internal partial class Fmt_tedcaptionsdec : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_tedcaptions_demuxer() => new Fmt_tedcaptionsdec().ff_tedcaptions_demuxer_();
     private FFInputFormat ff_tedcaptions_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "tedcaptions", long_name = "TED Talks captions", options = [
-            new("start_time", "INT64", 15000L, null, static (o, v) => ((TEDCaptionsDemuxer)o).start_time = (long)v.i64),
+            new("start_time", "INT64", 15000L, null, static (o, v) => ((TEDCaptionsDemuxer)o).start_time = (long)v.i64) { Min = -9223372036854775808d, Max = 9223372036854775807d },
         ] }, new_priv = static () => new TEDCaptionsDemuxer(), flags_internal = FF_INFMT_FLAG_INIT_CLEANUP, read_probe = tedcaptions_read_probe, read_header = tedcaptions_read_header, read_packet = tedcaptions_read_packet, read_close = tedcaptions_read_close, read_seek2 = tedcaptions_read_seek };
 }

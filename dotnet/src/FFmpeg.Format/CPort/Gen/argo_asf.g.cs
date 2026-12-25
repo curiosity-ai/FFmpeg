@@ -420,8 +420,8 @@ internal partial class Fmt_argo_asf : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_argo_asf_muxer() => new Fmt_argo_asf().ff_argo_asf_muxer_();
     private FFOutputFormat ff_argo_asf_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "argo_asf", long_name = "Argonaut Games ASF", audio_codec = AV_CODEC_ID_ADPCM_ARGO, video_codec = AV_CODEC_ID_NONE, subtitle_codec = AV_CODEC_ID_NONE, options = [
-            new("version_major", "INT", 2L, null, static (o, v) => ((ArgoASFMuxContext)o).version_major = (int)v.i64),
-            new("version_minor", "INT", 1L, null, static (o, v) => ((ArgoASFMuxContext)o).version_minor = (int)v.i64),
+            new("version_major", "INT", 2L, null, static (o, v) => ((ArgoASFMuxContext)o).version_major = (int)v.i64) { Min = 0d, Max = 65535d },
+            new("version_minor", "INT", 1L, null, static (o, v) => ((ArgoASFMuxContext)o).version_minor = (int)v.i64) { Min = 0d, Max = 65535d },
             new("name", "STRING", null, null, static (o, v) => ((ArgoASFMuxContext)o).name = S(v.str)),
         ] }, new_priv = static () => new ArgoASFMuxContext(), flags_internal = 12, write_header = argo_asf_write_header, write_packet = argo_asf_write_packet, write_trailer = argo_asf_write_trailer, init = argo_asf_write_init };
 }

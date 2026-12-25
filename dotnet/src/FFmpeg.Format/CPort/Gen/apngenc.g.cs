@@ -276,7 +276,7 @@ internal partial class Fmt_apngenc : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_apng_muxer() => new Fmt_apngenc().ff_apng_muxer_();
     private FFOutputFormat ff_apng_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "apng", long_name = "Animated Portable Network Graphics", mime_type = "image/png", extensions = "apng", audio_codec = AV_CODEC_ID_NONE, video_codec = AV_CODEC_ID_APNG, subtitle_codec = AV_CODEC_ID_NONE, flags = AVFMT_VARIABLE_FPS, options = [
-            new("plays", "INT", 1L, null, static (o, v) => ((APNGMuxContext)o).plays = (uint)v.i64),
-            new("final_delay", "RATIONAL", 0d, null, static (o, v) => ((APNGMuxContext)o).last_delay = v.q),
+            new("plays", "INT", 1L, null, static (o, v) => ((APNGMuxContext)o).plays = (uint)v.i64) { Min = 0d, Max = 65535d },
+            new("final_delay", "RATIONAL", 0d, null, static (o, v) => ((APNGMuxContext)o).last_delay = v.q) { Min = 0d, Max = 65535d },
         ] }, new_priv = static () => new APNGMuxContext(), flags_internal = 12, write_header = apng_write_header, write_packet = apng_write_packet, write_trailer = apng_write_trailer, deinit = apng_deinit };
 }

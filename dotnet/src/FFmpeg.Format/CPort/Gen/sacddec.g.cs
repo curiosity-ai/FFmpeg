@@ -897,7 +897,7 @@ internal partial class Fmt_sacddec : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_sacd_demuxer() => new Fmt_sacddec().ff_sacd_demuxer_();
     private FFInputFormat ff_sacd_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "sacd", long_name = "Super Audio CD (SACD)", flags = AVFMT_NOGENSEARCH | AVFMT_NO_BYTE_SEEK, options = [
-            new("area", "INT", AREA_ALL, "area", static (o, v) => ((SACDContext)o).area = (int)v.i64),
+            new("area", "INT", AREA_ALL, "area", static (o, v) => ((SACDContext)o).area = (int)v.i64) { Min = (double)AREA_ALL, Max = (double)AREA_STEREO },
             new("all", "CONST", AREA_ALL, "area", null),
             new("multichannel", "CONST", AREA_MULTI_CHANNEL, "area", null),
             new("stereo", "CONST", AREA_STEREO, "area", null),

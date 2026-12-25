@@ -1338,19 +1338,19 @@ internal partial class AdpcmEnc : Adpcm
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_amv_encoder() => new AdpcmEnc().ff_adpcm_ima_amv_encoder_();
     private FFCodec ff_adpcm_ima_amv_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_amv", long_name = "ADPCM IMA AMV", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_AMV, capabilities = 0 | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = SPtr<AVChannelLayout>.Of([new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 1, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_MONO } }, new AVChannelLayout()]), supported_samplerates = PS32.Of([22050, 0]), sample_fmts = sample_fmts };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_apm_encoder() => new AdpcmEnc().ff_adpcm_ima_apm_encoder_();
     private FFCodec ff_adpcm_ima_apm_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_apm", long_name = "ADPCM IMA Ubisoft APM", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_APM, capabilities = AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_alp_encoder() => new AdpcmEnc().ff_adpcm_ima_alp_encoder_();
     private FFCodec ff_adpcm_ima_alp_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_alp", long_name = "ADPCM IMA High Voltage Software ALP", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_ALP, capabilities = AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts };
 
     /// <summary>A new instance of the module with its description.</summary>
@@ -1360,25 +1360,25 @@ internal partial class AdpcmEnc : Adpcm
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_ssi_encoder() => new AdpcmEnc().ff_adpcm_ima_ssi_encoder_();
     private FFCodec ff_adpcm_ima_ssi_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_ssi", long_name = "ADPCM IMA Simon & Schuster Interactive", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_SSI, capabilities = AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_wav_encoder() => new AdpcmEnc().ff_adpcm_ima_wav_encoder_();
     private FFCodec ff_adpcm_ima_wav_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_wav", long_name = "ADPCM IMA WAV", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_WAV, capabilities = 0 | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts_p };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ima_ws_encoder() => new AdpcmEnc().ff_adpcm_ima_ws_encoder_();
     private FFCodec ff_adpcm_ima_ws_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ima_ws", long_name = "ADPCM IMA Westwood", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_IMA_WS, capabilities = AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_ms_encoder() => new AdpcmEnc().ff_adpcm_ms_encoder_();
     private FFCodec ff_adpcm_ms_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_ms", long_name = "ADPCM Microsoft", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_MS, capabilities = 0 | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts };
 
     /// <summary>A new instance of the module with its description.</summary>
@@ -1388,6 +1388,6 @@ internal partial class AdpcmEnc : Adpcm
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_adpcm_yamaha_encoder() => new AdpcmEnc().ff_adpcm_yamaha_encoder_();
     private FFCodec ff_adpcm_yamaha_encoder_() => new FFCodec { p = new AVCodec { name = "adpcm_yamaha", long_name = "ADPCM Yamaha", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_ADPCM_YAMAHA, capabilities = 0 | AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64),
+            new("block_size", "INT", 1024L, null, static (o, v) => ((ADPCMEncodeContext)o).block_size = (int)v.i64) { Min = 32d, Max = 8192d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new ADPCMEncodeContext(), init = adpcm_encode_init, cb = new FFCodec_cb { encode = adpcm_encode_frame }, close = adpcm_encode_close, ch_layouts = ch_layouts_mono_stereo, sample_fmts = sample_fmts };
 }

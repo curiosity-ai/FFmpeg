@@ -100,6 +100,6 @@ internal partial class Frwu : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_frwu_decoder() => new Frwu().ff_frwu_decoder_();
     private FFCodec ff_frwu_decoder_() => new FFCodec { p = new AVCodec { name = "frwu", long_name = "Forward Uncompressed", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_FRWU, capabilities = AV_CODEC_CAP_DR1, options = [
-            new("change_field_order", "BOOL", 0L, null, static (o, v) => ((FRWUContext)o).change_field_order = (int)v.i64),
+            new("change_field_order", "BOOL", 0L, null, static (o, v) => ((FRWUContext)o).change_field_order = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new FRWUContext(), init = decode_init, cb = new FFCodec_cb { decode = decode_frame } };
 }

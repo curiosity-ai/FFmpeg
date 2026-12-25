@@ -465,7 +465,7 @@ internal partial class Fmt_mccdec : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_mcc_demuxer() => new Fmt_mccdec().ff_mcc_demuxer_();
     private FFInputFormat ff_mcc_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "mcc", long_name = "MacCaption", extensions = "mcc", options = [
-            new("eia608_extract", "BOOL", 1L, null, static (o, v) => ((MCCContext)o).eia608_extract = (int)v.i64),
+            new("eia608_extract", "BOOL", 1L, null, static (o, v) => ((MCCContext)o).eia608_extract = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, new_priv = static () => new MCCContext(), flags_internal = FF_INFMT_FLAG_INIT_CLEANUP, read_probe = mcc_probe, read_header = mcc_read_header, read_packet = mcc_read_packet, read_close = mcc_read_close, read_seek2 = mcc_read_seek };
 
     public static SPtr<alias> aliases => Late_mccdec.aliases;

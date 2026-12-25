@@ -194,7 +194,7 @@ internal partial class Fmt_alp : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_alp_muxer() => new Fmt_alp().ff_alp_muxer_();
     private FFOutputFormat ff_alp_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "alp", long_name = "LEGO Racers ALP", extensions = "tun,pcm", audio_codec = AV_CODEC_ID_ADPCM_IMA_ALP, video_codec = AV_CODEC_ID_NONE, subtitle_codec = AV_CODEC_ID_NONE, options = [
-            new("type", "INT", ALP_TYPE_AUTO, "type", static (o, v) => ((ALPMuxContext)o).type = (int)v.i64),
+            new("type", "INT", ALP_TYPE_AUTO, "type", static (o, v) => ((ALPMuxContext)o).type = (int)v.i64) { Min = (double)ALP_TYPE_AUTO, Max = (double)ALP_TYPE_PCM },
             new("auto", "CONST", ALP_TYPE_AUTO, "type", null),
             new("tun", "CONST", ALP_TYPE_TUN, "type", null),
             new("pcm", "CONST", ALP_TYPE_PCM, "type", null),

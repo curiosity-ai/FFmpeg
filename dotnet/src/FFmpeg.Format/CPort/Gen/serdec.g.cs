@@ -147,6 +147,6 @@ internal partial class Fmt_serdec : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_ser_demuxer() => new Fmt_serdec().ff_ser_demuxer_();
     private FFInputFormat ff_ser_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "ser", long_name = "SER (Simple uncompressed video format for astronomical capturing)", flags = AVFMT_GENERIC_INDEX, extensions = "ser", options = [
-            new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((SERDemuxerContext)o).framerate = v.q),
+            new("framerate", "VIDEO_RATE", "25", null, static (o, v) => ((SERDemuxerContext)o).framerate = v.q) { Min = 0d, Max = (double)INT_MAX },
         ] }, raw_codec_id = AV_CODEC_ID_RAWVIDEO, new_priv = static () => new SERDemuxerContext(), read_probe = ser_probe, read_header = ser_read_header, read_packet = ser_read_packet };
 }

@@ -102,7 +102,7 @@ internal partial class CljrEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_cljr_encoder() => new CljrEnc().ff_cljr_encoder_();
     private FFCodec ff_cljr_encoder_() => new FFCodec { p = new AVCodec { name = "cljr", long_name = "Cirrus Logic AccuPak", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_CLJR, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("dither_type", "INT", 1L, null, static (o, v) => ((CLJRContext)o).dither_type = (int)v.i64),
+            new("dither_type", "INT", 1L, null, static (o, v) => ((CLJRContext)o).dither_type = (int)v.i64) { Min = 0d, Max = 2d },
         ] }, color_ranges = (uint)AVCOL_RANGE_MPEG, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new CLJRContext(), cb = new FFCodec_cb { encode = encode_frame }, pix_fmts = PS32.Of([AV_PIX_FMT_YUV411P, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

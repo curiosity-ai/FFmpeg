@@ -763,6 +763,6 @@ internal partial class Fmt_electronicarts : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_ea_demuxer() => new Fmt_electronicarts().ff_ea_demuxer_();
     private FFInputFormat ff_ea_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "ea", long_name = "Electronic Arts Multimedia", options = [
-            new("merge_alpha", "BOOL", 0L, null, static (o, v) => ((EaDemuxContext)o).merge_alpha = (int)v.i64),
+            new("merge_alpha", "BOOL", 0L, null, static (o, v) => ((EaDemuxContext)o).merge_alpha = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, new_priv = static () => new EaDemuxContext(), read_probe = ea_probe, read_header = ea_read_header, read_packet = ea_read_packet };
 }

@@ -8,6 +8,8 @@ namespace FFmpeg.Codec.CPort;
 
 internal partial class ExrEnc : ImgBase
 {
+    public const int EXR_NBCOMPR = 4;
+    public const int EXR_UNKNOWN = 3;
     public const int AVALPHA_MODE_PREMULTIPLIED = 1;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
@@ -542,15 +544,15 @@ internal partial class ExrEnc : ImgBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_exr_encoder() => new ExrEnc().ff_exr_encoder_();
     private FFCodec ff_exr_encoder_() => new FFCodec { p = new AVCodec { name = "exr", long_name = "OpenEXR image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_EXR, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("compression", "INT", 0L, "compr", static (o, v) => ((EXRContext)o).compression = (int)v.i64),
+            new("compression", "INT", 0L, "compr", static (o, v) => ((EXRContext)o).compression = (int)v.i64) { Min = 0d, Max = (double)(EXR_NBCOMPR - 1) },
             new("none", "CONST", EXR_RAW, "compr", null),
             new("rle", "CONST", EXR_RLE, "compr", null),
             new("zip1", "CONST", EXR_ZIP1, "compr", null),
             new("zip16", "CONST", EXR_ZIP16, "compr", null),
-            new("format", "INT", EXR_FLOAT, "pixel", static (o, v) => ((EXRContext)o).pixel_type = (int)v.i64),
+            new("format", "INT", EXR_FLOAT, "pixel", static (o, v) => ((EXRContext)o).pixel_type = (int)v.i64) { Min = (double)EXR_HALF, Max = (double)(EXR_UNKNOWN - 1) },
             new("half", "CONST", EXR_HALF, "pixel", null),
             new("float", "CONST", EXR_FLOAT, "pixel", null),
-            new("gamma", "FLOAT", 1f, null, static (o, v) => ((EXRContext)o).gamma = (float)v.dbl),
+            new("gamma", "FLOAT", 1f, null, static (o, v) => ((EXRContext)o).gamma = (float)v.dbl) { Min = 0.001, Max = 3.40282347E+38f },
         ] }, alpha_modes = (uint)AVALPHA_MODE_PREMULTIPLIED, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new EXRContext(), init = encode_init, cb = new FFCodec_cb { encode = encode_frame }, close = encode_close, pix_fmts = PS32.Of([AV_PIX_FMT_GRAYF32LE, AV_PIX_FMT_GBRPF32LE, AV_PIX_FMT_GBRAPF32LE, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

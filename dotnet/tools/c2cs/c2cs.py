@@ -1257,7 +1257,7 @@ class Tr:
             if typ in ('STRING', 'BINARY', 'COLOR'): val = val if val.startswith('"') else 'null'
             elif val == 'null' or val == 'default': val = 'null' if typ == 'IMAGE_SIZE' else '0'
             rng = ''
-            if self.m.cfg.get('ranges') and typ not in ('CONST', 'STRING', 'BINARY', 'COLOR'): # setters without a range check are kept for the older modules
+            if typ not in ('CONST', 'STRING', 'BINARY', 'COLOR', 'CHLAYOUT', 'DICT', 'IMAGE_SIZE', 'PIXEL_FMT', 'SAMPLE_FMT'):
                 lo, hi = (self.I(self.E(x)) for x in f[5:7]); rng = f' {{ Min = {lo.c}, Max = {hi.c} }}'
             out.append(f'            new({nm}, "{typ}", {val}, {unit}, {setter}){rng},')
         return ['options = [\n' + '\n'.join(out) + '\n        ]']

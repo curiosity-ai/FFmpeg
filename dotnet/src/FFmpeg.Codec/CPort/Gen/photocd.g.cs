@@ -636,6 +636,6 @@ internal partial class PhotoCd : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_photocd_decoder() => new PhotoCd().ff_photocd_decoder_();
     private FFCodec ff_photocd_decoder_() => new FFCodec { p = new AVCodec { name = "photocd", long_name = "Kodak Photo CD", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_PHOTOCD, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS, options = [
-            new("lowres", "INT", 0L, null, static (o, v) => ((PhotoCDContext)o).lowres = (int)v.i64),
+            new("lowres", "INT", 0L, null, static (o, v) => ((PhotoCDContext)o).lowres = (int)v.i64) { Min = 0d, Max = 4d },
         ] }, caps_internal = 8u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new PhotoCDContext(), init = photocd_decode_init, cb = new FFCodec_cb { decode = photocd_decode_frame }, close = photocd_decode_close };
 }

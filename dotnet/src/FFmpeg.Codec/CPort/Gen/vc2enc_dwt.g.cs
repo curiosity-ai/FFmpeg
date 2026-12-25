@@ -8,6 +8,8 @@ namespace FFmpeg.Codec.CPort;
 
 internal partial class Vc2Enc : ImgBase
 {
+    public const int VC2_QM_NB = 3;
+    public const int VC2_TRANSFORMS_NB = 7;
     public const int VC2_TRANSFORM_5_3 = 1;
     public const int VC2_TRANSFORM_9_7 = 0;
     public const int VC2_TRANSFORM_HAAR = 3;

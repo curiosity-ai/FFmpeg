@@ -57,6 +57,6 @@ internal partial class Fmt_ac4enc : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_ac4_muxer() => new Fmt_ac4enc().ff_ac4_muxer_();
     private FFOutputFormat ff_ac4_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "ac4", long_name = "raw AC-4", mime_type = "audio/ac4", extensions = "ac4", audio_codec = AV_CODEC_ID_AC4, video_codec = AV_CODEC_ID_NONE, subtitle_codec = AV_CODEC_ID_NONE, flags = AVFMT_NOTIMESTAMPS, options = [
-            new("write_crc", "BOOL", 0L, null, static (o, v) => ((AC4Context)o).write_crc = (int)v.i64),
+            new("write_crc", "BOOL", 0L, null, static (o, v) => ((AC4Context)o).write_crc = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, new_priv = static () => new AC4Context(), flags_internal = 12, write_packet = ac4_write_packet };
 }

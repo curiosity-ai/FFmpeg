@@ -29,7 +29,8 @@ internal sealed class PngEncoder : Encoder
         _pred = o.GetValueOrDefault("pred", "paeth") switch
         {
             "none" => 0, "sub" => 1, "up" => 2, "avg" => 3, "paeth" => 4, "mixed" => Mixed,
-            var s => int.TryParse(s, out int v) && v is >= 0 and <= Mixed ? v : throw FFmpegException.InvalidArgument($"invalid pred {s}"),
+            var s => int.TryParse(s, out int v) && v is >= 0 and <= Mixed ? v : v != 0 ? throw FFmpegException.OutOfRange($"Value {s} for parameter 'pred' out of range [0 - {Mixed}]")
+                : throw FFmpegException.InvalidArgument($"invalid pred {s}"),
         };
         if (par.PixelFormat == PixelFormat.Monob) _pred = 0;
         int dpi = o.GetInt("dpi", 0);

@@ -1357,9 +1357,9 @@ internal partial class ApngEnc : ImgBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_png_encoder() => new ApngEnc().ff_png_encoder_();
     private FFCodec ff_png_encoder_() => new FFCodec { p = new AVCodec { name = "png", long_name = "PNG (Portable Network Graphics) image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_PNG, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("dpi", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpi = (int)v.i64),
-            new("dpm", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpm = (int)v.i64),
-            new("pred", "INT", 4L, "pred", static (o, v) => ((PNGEncContext)o).filter_type = (int)v.i64),
+            new("dpi", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpi = (int)v.i64) { Min = 0d, Max = 65536d },
+            new("dpm", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpm = (int)v.i64) { Min = 0d, Max = 65536d },
+            new("pred", "INT", 4L, "pred", static (o, v) => ((PNGEncContext)o).filter_type = (int)v.i64) { Min = 0d, Max = 5d },
             new("none", "CONST", 0L, "pred", null),
             new("sub", "CONST", 1L, "pred", null),
             new("up", "CONST", 2L, "pred", null),
@@ -1390,9 +1390,9 @@ internal partial class ApngEnc : ImgBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_apng_encoder() => new ApngEnc().ff_apng_encoder_();
     private FFCodec ff_apng_encoder_() => new FFCodec { p = new AVCodec { name = "apng", long_name = "APNG (Animated Portable Network Graphics) image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_APNG, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("dpi", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpi = (int)v.i64),
-            new("dpm", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpm = (int)v.i64),
-            new("pred", "INT", 4L, "pred", static (o, v) => ((PNGEncContext)o).filter_type = (int)v.i64),
+            new("dpi", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpi = (int)v.i64) { Min = 0d, Max = 65536d },
+            new("dpm", "INT", 0L, null, static (o, v) => ((PNGEncContext)o).dpm = (int)v.i64) { Min = 0d, Max = 65536d },
+            new("pred", "INT", 4L, "pred", static (o, v) => ((PNGEncContext)o).filter_type = (int)v.i64) { Min = 0d, Max = 5d },
             new("none", "CONST", 0L, "pred", null),
             new("sub", "CONST", 1L, "pred", null),
             new("up", "CONST", 2L, "pred", null),

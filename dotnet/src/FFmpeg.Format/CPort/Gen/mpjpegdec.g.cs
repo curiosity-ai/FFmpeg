@@ -370,6 +370,6 @@ internal partial class Fmt_mpjpegdec : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_mpjpeg_demuxer() => new Fmt_mpjpegdec().ff_mpjpeg_demuxer_();
     private FFInputFormat ff_mpjpeg_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "mpjpeg", long_name = "MIME multipart JPEG", flags = AVFMT_NOTIMESTAMPS, extensions = "mjpg", options = [
-            new("strict_mime_boundary", "BOOL", 0L, null, static (o, v) => ((MPJPEGDemuxContext)o).strict_mime_boundary = (int)v.i64),
+            new("strict_mime_boundary", "BOOL", 0L, null, static (o, v) => ((MPJPEGDemuxContext)o).strict_mime_boundary = (int)v.i64) { Min = 0d, Max = 1d },
         ], mime_type = "multipart/x-mixed-replace" }, new_priv = static () => new MPJPEGDemuxContext(), read_probe = mpjpeg_read_probe, read_header = mpjpeg_read_header, read_packet = mpjpeg_read_packet, read_close = mpjpeg_read_close };
 }

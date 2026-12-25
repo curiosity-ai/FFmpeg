@@ -526,7 +526,7 @@ internal partial class MagicYuvEnc : ImgBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_magicyuv_encoder() => new MagicYuvEnc().ff_magicyuv_encoder_();
     private FFCodec ff_magicyuv_encoder_() => new FFCodec { p = new AVCodec { name = "magicyuv", long_name = "MagicYUV video", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_MAGICYUV, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("pred", "INT", PRED_LEFT, "pred", static (o, v) => ((MagicYUVContext)o).frame_pred = (int)v.i64),
+            new("pred", "INT", PRED_LEFT, "pred", static (o, v) => ((MagicYUVContext)o).frame_pred = (int)v.i64) { Min = (double)PRED_LEFT, Max = (double)PRED_MEDIAN },
             new("left", "CONST", PRED_LEFT, "pred", null),
             new("gradient", "CONST", PRED_GRADIENT, "pred", null),
             new("median", "CONST", PRED_MEDIAN, "pred", null),

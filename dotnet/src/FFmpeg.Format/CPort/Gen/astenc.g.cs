@@ -160,7 +160,7 @@ internal partial class Fmt_astenc : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_ast_muxer() => new Fmt_astenc().ff_ast_muxer_();
     private FFOutputFormat ff_ast_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "ast", long_name = "AST (Audio Stream)", extensions = "ast", audio_codec = AV_CODEC_ID_PCM_S16BE_PLANAR, video_codec = AV_CODEC_ID_NONE, subtitle_codec = AV_CODEC_ID_NONE, codec_tag = SPtr<SPtr<AVCodecTag>>.Of([ff_codec_ast_tags, default]), options = [
-            new("loopstart", "INT64", -1L, null, static (o, v) => ((ASTMuxContext)o).loopstart = (long)v.i64),
-            new("loopend", "INT64", 0L, null, static (o, v) => ((ASTMuxContext)o).loopend = (long)v.i64),
+            new("loopstart", "INT64", -1L, null, static (o, v) => ((ASTMuxContext)o).loopstart = (long)v.i64) { Min = -1d, Max = (double)INT_MAX },
+            new("loopend", "INT64", 0L, null, static (o, v) => ((ASTMuxContext)o).loopend = (long)v.i64) { Min = 0d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new ASTMuxContext(), flags_internal = 4, write_header = ast_write_header, write_packet = ast_write_packet, write_trailer = ast_write_trailer };
 }

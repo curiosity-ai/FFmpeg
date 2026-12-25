@@ -801,8 +801,8 @@ internal partial class OpusEnc
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_opus_encoder() => new OpusEnc().ff_opus_encoder_();
     private FFCodec ff_opus_encoder_() => new FFCodec { p = new AVCodec { name = "opus", long_name = "Opus", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_OPUS, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_DELAY | AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_EXPERIMENTAL, options = [
-            new("opus_delay", "FLOAT", 144f * 2.5f, "max_delay_ms", static (o, v) => ((OpusEncContext)o).options.max_delay_ms = (float)v.dbl),
-            new("apply_phase_inv", "BOOL", 1L, "apply_phase_inv", static (o, v) => ((OpusEncContext)o).options.apply_phase_inv = (int)v.i64),
+            new("opus_delay", "FLOAT", 144f * 2.5f, "max_delay_ms", static (o, v) => ((OpusEncContext)o).options.max_delay_ms = (float)v.dbl) { Min = 2.5f, Max = 144f * 2.5f },
+            new("apply_phase_inv", "BOOL", 1L, "apply_phase_inv", static (o, v) => ((OpusEncContext)o).options.apply_phase_inv = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new OpusEncContext(), defaults = opusenc_defaults, init = opus_encode_init, cb = new FFCodec_cb { encode = opus_encode_frame }, close = opus_encode_end, ch_layouts = SPtr<AVChannelLayout>.Of([new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 1, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_MONO } }, new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 2, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_STEREO } }, new AVChannelLayout()]), supported_samplerates = PS32.Of([48000, 0]), sample_fmts = PS32.Of([AV_SAMPLE_FMT_FLTP, AV_SAMPLE_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s319 : ICStruct<FFCodec_s311_s319>

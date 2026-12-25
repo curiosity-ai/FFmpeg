@@ -306,9 +306,9 @@ internal partial class Ac3Fixed
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_ac3_fixed_decoder() => new Ac3Fixed().ff_ac3_fixed_decoder_();
     private FFCodec ff_ac3_fixed_decoder_() => new FFCodec { p = new AVCodec { name = "ac3_fixed", long_name = "ATSC A/52A (AC-3)", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_AC3, capabilities = AV_CODEC_CAP_CHANNEL_CONF | AV_CODEC_CAP_DR1, options = [
-            new("cons_noisegen", "BOOL", 0L, null, static (o, v) => ((AC3DecodeContext)o).consistent_noise_generation = (int)v.i64),
-            new("drc_scale", "FLOAT", 1d, null, static (o, v) => ((AC3DecodeContext)o).drc_scale = (int)v.i64),
-            new("heavy_compr", "BOOL", 0L, null, static (o, v) => ((AC3DecodeContext)o).heavy_compression = (int)v.i64),
+            new("cons_noisegen", "BOOL", 0L, null, static (o, v) => ((AC3DecodeContext)o).consistent_noise_generation = (int)v.i64) { Min = 0d, Max = 1d },
+            new("drc_scale", "FLOAT", 1d, null, static (o, v) => ((AC3DecodeContext)o).drc_scale = (int)v.i64) { Min = 0d, Max = 6d },
+            new("heavy_compr", "BOOL", 0L, null, static (o, v) => ((AC3DecodeContext)o).heavy_compression = (int)v.i64) { Min = 0d, Max = 1d },
             new("downmix", "CHLAYOUT", 0, null, static (o, v) => SetLayout(((AC3DecodeContext)o).downmix_layout, v.str)),
         ] }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new AC3DecodeContext(), init = ac3_decode_init, cb = new FFCodec_cb { decode = ac3_decode_frame }, close = ac3_decode_end, flush = ac3_decode_flush, sample_fmts = PS32.Of([AV_SAMPLE_FMT_S16P, AV_SAMPLE_FMT_NONE]) };
 

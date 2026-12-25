@@ -203,6 +203,6 @@ internal partial class Fmt_pdvenc : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_pdv_muxer() => new Fmt_pdvenc().ff_pdv_muxer_();
     private FFOutputFormat ff_pdv_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "pdv", long_name = "PlayDate Video", extensions = "pdv", audio_codec = AV_CODEC_ID_NONE, video_codec = AV_CODEC_ID_PDV, subtitle_codec = AV_CODEC_ID_NONE, flags = AVFMT_NOTIMESTAMPS, options = [
-            new("max_frames", "INT", -1L, null, static (o, v) => ((PDVMuxContext)o).max_frames = (int)v.i64),
+            new("max_frames", "INT", -1L, null, static (o, v) => ((PDVMuxContext)o).max_frames = (int)v.i64) { Min = -1d, Max = 65535d },
         ] }, new_priv = static () => new PDVMuxContext(), flags_internal = 12, write_header = pdv_write_header, write_packet = pdv_write_packet, write_trailer = pdv_write_trailer, deinit = pdv_deinit };
 }

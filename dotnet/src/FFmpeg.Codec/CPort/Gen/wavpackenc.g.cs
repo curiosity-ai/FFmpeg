@@ -4566,8 +4566,8 @@ internal partial class WavPackEnc
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_wavpack_encoder() => new WavPackEnc().ff_wavpack_encoder_();
     private FFCodec ff_wavpack_encoder_() => new FFCodec { p = new AVCodec { name = "wavpack", long_name = "WavPack", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_WAVPACK, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_SMALL_LAST_FRAME | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("joint_stereo", "BOOL", -1L, null, static (o, v) => ((WavPackEncodeContext)o).joint = (int)v.i64),
-            new("optimize_mono", "BOOL", 0L, null, static (o, v) => ((WavPackEncodeContext)o).optimize_mono = (int)v.i64),
+            new("joint_stereo", "BOOL", -1L, null, static (o, v) => ((WavPackEncodeContext)o).joint = (int)v.i64) { Min = -1d, Max = 1d },
+            new("optimize_mono", "BOOL", 0L, null, static (o, v) => ((WavPackEncodeContext)o).optimize_mono = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new WavPackEncodeContext(), init = wavpack_encode_init, cb = new FFCodec_cb { encode = wavpack_encode_frame }, close = wavpack_encode_close, sample_fmts = PS32.Of([AV_SAMPLE_FMT_U8P, AV_SAMPLE_FMT_S16P, AV_SAMPLE_FMT_S32P, AV_SAMPLE_FMT_FLTP, AV_SAMPLE_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s319 : ICStruct<FFCodec_s311_s319>

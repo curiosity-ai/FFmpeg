@@ -112,7 +112,7 @@ internal partial class Fmt_iterm2enc : SmallBase
     private FFOutputFormat ff_iterm2_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "iterm2", long_name = "iTerm2 inline image protocol", audio_codec = AV_CODEC_ID_NONE, video_codec = AV_CODEC_ID_MJPEG, flags = AVFMT_NOTIMESTAMPS | AVFMT_NODIMENSIONS, options = [
             new("display_width", "STRING", null, null, static (o, v) => ((ITerm2Context)o).display_width = S(v.str)),
             new("display_height", "STRING", null, null, static (o, v) => ((ITerm2Context)o).display_height = S(v.str)),
-            new("keep_aspect", "BOOL", 1L, null, static (o, v) => ((ITerm2Context)o).keep_aspect = (int)v.i64),
-            new("tmux", "BOOL", 0L, null, static (o, v) => ((ITerm2Context)o).tmux = (int)v.i64),
+            new("keep_aspect", "BOOL", 1L, null, static (o, v) => ((ITerm2Context)o).keep_aspect = (int)v.i64) { Min = 0d, Max = 1d },
+            new("tmux", "BOOL", 0L, null, static (o, v) => ((ITerm2Context)o).tmux = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, new_priv = static () => new ITerm2Context(), flags_internal = 4, write_packet = iterm2_write_packet, write_trailer = iterm2_write_trailer, deinit = iterm2_deinit };
 }

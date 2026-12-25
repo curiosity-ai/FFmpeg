@@ -8,6 +8,7 @@ namespace FFmpeg.Codec.CPort;
 
 internal partial class CinepakEnc : Dsp
 {
+    public const int MAX_STRIPS = 32;
     public const int AVMEDIA_TYPE_VIDEO = 0;
     public const int AV_CODEC_CAP_DR1 = 2;
     public const int AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE = 1048576;
@@ -1312,11 +1313,11 @@ internal partial class CinepakEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_cinepak_encoder() => new CinepakEnc().ff_cinepak_encoder_();
     private FFCodec ff_cinepak_encoder_() => new FFCodec { p = new AVCodec { name = "cinepak", long_name = "Cinepak", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_CINEPAK, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("max_extra_cb_iterations", "INT", 2L, null, static (o, v) => ((CinepakEncContext)o).max_extra_cb_iterations = (int)v.i64),
-            new("skip_empty_cb", "BOOL", 0L, null, static (o, v) => ((CinepakEncContext)o).skip_empty_cb = (int)v.i64),
-            new("max_strips", "INT", 3L, null, static (o, v) => ((CinepakEncContext)o).max_max_strips = (int)v.i64),
-            new("min_strips", "INT", MIN_STRIPS, null, static (o, v) => ((CinepakEncContext)o).min_min_strips = (int)v.i64),
-            new("strip_number_adaptivity", "INT", 0L, null, static (o, v) => ((CinepakEncContext)o).strip_number_delta_range = (int)v.i64),
+            new("max_extra_cb_iterations", "INT", 2L, null, static (o, v) => ((CinepakEncContext)o).max_extra_cb_iterations = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
+            new("skip_empty_cb", "BOOL", 0L, null, static (o, v) => ((CinepakEncContext)o).skip_empty_cb = (int)v.i64) { Min = 0d, Max = 1d },
+            new("max_strips", "INT", 3L, null, static (o, v) => ((CinepakEncContext)o).max_max_strips = (int)v.i64) { Min = (double)MIN_STRIPS, Max = (double)MAX_STRIPS },
+            new("min_strips", "INT", MIN_STRIPS, null, static (o, v) => ((CinepakEncContext)o).min_min_strips = (int)v.i64) { Min = (double)MIN_STRIPS, Max = (double)MAX_STRIPS },
+            new("strip_number_adaptivity", "INT", 0L, null, static (o, v) => ((CinepakEncContext)o).strip_number_delta_range = (int)v.i64) { Min = 0d, Max = (double)(MAX_STRIPS - MIN_STRIPS) },
         ] }, caps_internal = 2u, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new CinepakEncContext(), init = cinepak_encode_init, cb = new FFCodec_cb { encode = cinepak_encode_frame }, close = cinepak_encode_end, pix_fmts = PS32.Of([AV_PIX_FMT_RGB24, AV_PIX_FMT_GRAY8, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

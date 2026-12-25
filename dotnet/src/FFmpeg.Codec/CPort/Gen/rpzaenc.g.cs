@@ -585,10 +585,10 @@ internal partial class RpzaEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_rpza_encoder() => new RpzaEnc().ff_rpza_encoder_();
     private FFCodec ff_rpza_encoder_() => new FFCodec { p = new AVCodec { name = "rpza", long_name = "QuickTime video (RPZA)", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_RPZA, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("skip_frame_thresh", "INT", 1L, null, static (o, v) => ((RpzaContext)o).skip_frame_thresh = (int)v.i64),
-            new("start_one_color_thresh", "INT", 1L, null, static (o, v) => ((RpzaContext)o).start_one_color_thresh = (int)v.i64),
-            new("continue_one_color_thresh", "INT", 0L, null, static (o, v) => ((RpzaContext)o).continue_one_color_thresh = (int)v.i64),
-            new("sixteen_color_thresh", "INT", 1L, null, static (o, v) => ((RpzaContext)o).sixteen_color_thresh = (int)v.i64),
+            new("skip_frame_thresh", "INT", 1L, null, static (o, v) => ((RpzaContext)o).skip_frame_thresh = (int)v.i64) { Min = 0d, Max = 24d },
+            new("start_one_color_thresh", "INT", 1L, null, static (o, v) => ((RpzaContext)o).start_one_color_thresh = (int)v.i64) { Min = 0d, Max = 24d },
+            new("continue_one_color_thresh", "INT", 0L, null, static (o, v) => ((RpzaContext)o).continue_one_color_thresh = (int)v.i64) { Min = 0d, Max = 24d },
+            new("sixteen_color_thresh", "INT", 1L, null, static (o, v) => ((RpzaContext)o).sixteen_color_thresh = (int)v.i64) { Min = 0d, Max = 24d },
         ] }, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new RpzaContext(), init = rpza_encode_init, cb = new FFCodec_cb { encode = rpza_encode_frame }, close = rpza_encode_end, pix_fmts = PS32.Of([AV_PIX_FMT_RGB555LE, AV_PIX_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s314 : ICStruct<FFCodec_s311_s314>

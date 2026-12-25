@@ -126,8 +126,8 @@ internal partial class Fmt_hca : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_hca_demuxer() => new Fmt_hca().ff_hca_demuxer_();
     private FFInputFormat ff_hca_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "hca", long_name = "CRI HCA", flags = AVFMT_GENERIC_INDEX, extensions = "hca", options = [
-            new("hca_lowkey", "INT64", 0L, null, static (o, v) => ((HCADemuxContext)o).keyl = (long)v.i64),
-            new("hca_highkey", "INT64", 0L, null, static (o, v) => ((HCADemuxContext)o).keyh = (long)v.i64),
-            new("hca_subkey", "INT", 0L, null, static (o, v) => ((HCADemuxContext)o).subkey = (int)v.i64),
+            new("hca_lowkey", "INT64", 0L, null, static (o, v) => ((HCADemuxContext)o).keyl = (long)v.i64) { Min = 0d, Max = 4294967295d },
+            new("hca_highkey", "INT64", 0L, null, static (o, v) => ((HCADemuxContext)o).keyh = (long)v.i64) { Min = 0d, Max = 4294967295d },
+            new("hca_subkey", "INT", 0L, null, static (o, v) => ((HCADemuxContext)o).subkey = (int)v.i64) { Min = 0d, Max = 65535d },
         ] }, new_priv = static () => new HCADemuxContext(), read_probe = hca_probe, read_header = hca_read_header, read_packet = hca_read_packet };
 }

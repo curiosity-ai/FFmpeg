@@ -599,7 +599,7 @@ internal partial class CfhdEnc
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_cfhd_encoder() => new CfhdEnc().ff_cfhd_encoder_();
     private FFCodec ff_cfhd_encoder_() => new FFCodec { p = new AVCodec { name = "cfhd", long_name = "GoPro CineForm HD", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_CFHD, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("quality", "INT", 0L, "q", static (o, v) => ((CFHDEncContext)o).quality = (int)v.i64),
+            new("quality", "INT", 0L, "q", static (o, v) => ((CFHDEncContext)o).quality = (int)v.i64) { Min = 0d, Max = 12d },
             new("film3+", "CONST", 0L, "q", null),
             new("film3", "CONST", 1L, "q", null),
             new("film2+", "CONST", 2L, "q", null),

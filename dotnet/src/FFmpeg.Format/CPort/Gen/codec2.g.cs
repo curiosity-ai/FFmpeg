@@ -229,7 +229,7 @@ internal partial class Fmt_codec2 : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_codec2_demuxer() => new Fmt_codec2().ff_codec2_demuxer_();
     private FFInputFormat ff_codec2_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "codec2", long_name = "codec2 .c2 demuxer", flags = AVFMT_GENERIC_INDEX, extensions = "c2", options = [
-            new("frames_per_packet", "INT", 1L, null, static (o, v) => ((Codec2Context)o).frames_per_packet = (int)v.i64),
+            new("frames_per_packet", "INT", 1L, null, static (o, v) => ((Codec2Context)o).frames_per_packet = (int)v.i64) { Min = 1d, Max = (double)INT_MAX },
         ] }, raw_codec_id = AV_CODEC_ID_CODEC2, new_priv = static () => new Codec2Context(), read_probe = codec2_probe, read_header = codec2_read_header, read_packet = codec2_read_packet, read_seek = ff_pcm_read_seek };
 
     /// <summary>A new instance of the module with its description.</summary>
@@ -239,7 +239,7 @@ internal partial class Fmt_codec2 : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_codec2raw_demuxer() => new Fmt_codec2().ff_codec2raw_demuxer_();
     private FFInputFormat ff_codec2raw_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "codec2raw", long_name = "raw codec2 demuxer", flags = AVFMT_GENERIC_INDEX, options = [
-            new("mode", "INT", -1L, "codec2_mode", static (o, v) => ((Codec2Context)o).mode = (int)v.i64),
+            new("mode", "INT", -1L, "codec2_mode", static (o, v) => ((Codec2Context)o).mode = (int)v.i64) { Min = -1d, Max = 8d },
             new("3200", "CONST", 0L, "codec2_mode", null),
             new("2400", "CONST", 1L, "codec2_mode", null),
             new("1600", "CONST", 2L, "codec2_mode", null),
@@ -249,6 +249,6 @@ internal partial class Fmt_codec2 : FmtBase
             new("700", "CONST", 6L, "codec2_mode", null),
             new("700B", "CONST", 7L, "codec2_mode", null),
             new("700C", "CONST", 8L, "codec2_mode", null),
-            new("frames_per_packet", "INT", 1L, null, static (o, v) => ((Codec2Context)o).frames_per_packet = (int)v.i64),
+            new("frames_per_packet", "INT", 1L, null, static (o, v) => ((Codec2Context)o).frames_per_packet = (int)v.i64) { Min = 1d, Max = (double)INT_MAX },
         ] }, raw_codec_id = AV_CODEC_ID_CODEC2, new_priv = static () => new Codec2Context(), read_header = codec2raw_read_header, read_packet = codec2_read_packet, read_seek = ff_pcm_read_seek };
 }

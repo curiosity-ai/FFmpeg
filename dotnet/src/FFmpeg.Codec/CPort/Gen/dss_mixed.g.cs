@@ -222,6 +222,6 @@ internal partial class DssMixed : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_dss_mixed_decoder() => new DssMixed().ff_dss_mixed_decoder_();
     private FFCodec ff_dss_mixed_decoder_() => new FFCodec { p = new AVCodec { name = "dss_mixed", long_name = "DSS/DS2 with mixed block formats", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_DSS_MIXED, capabilities = AV_CODEC_CAP_DR1, options = [
-            new("postfilter", "BOOL", 1L, null, static (o, v) => ((DSSMixedContext)o).postfilter = (int)v.i64),
+            new("postfilter", "BOOL", 1L, null, static (o, v) => ((DSSMixedContext)o).postfilter = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, caps_internal = 2u, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new DSSMixedContext(), init = dss_mixed_init, cb = new FFCodec_cb { decode = dss_mixed_decode_frame }, close = dss_mixed_close, flush = dss_mixed_flush };
 }

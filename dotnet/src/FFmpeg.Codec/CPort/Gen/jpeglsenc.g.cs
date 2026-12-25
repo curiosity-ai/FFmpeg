@@ -649,7 +649,7 @@ internal partial class JpegLsEnc : ImgBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_jpegls_encoder() => new JpegLsEnc().ff_jpegls_encoder_();
     private FFCodec ff_jpegls_encoder_() => new FFCodec { p = new AVCodec { name = "jpegls", long_name = "JPEG-LS", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_JPEGLS, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("pred", "INT", 0L, "pred", static (o, v) => ((JPEGLSContext)o).pred = (int)v.i64),
+            new("pred", "INT", 0L, "pred", static (o, v) => ((JPEGLSContext)o).pred = (int)v.i64) { Min = 0d, Max = 2d },
             new("left", "CONST", 0L, "pred", null),
             new("plane", "CONST", 1L, "pred", null),
             new("median", "CONST", 2L, "pred", null),

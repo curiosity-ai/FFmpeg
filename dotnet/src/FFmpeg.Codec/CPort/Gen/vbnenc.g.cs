@@ -130,7 +130,7 @@ internal partial class VbnEnc : Dsp
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_vbn_encoder() => new VbnEnc().ff_vbn_encoder_();
     private FFCodec ff_vbn_encoder_() => new FFCodec { p = new AVCodec { name = "vbn", long_name = "Vizrt Binary Image", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_VBN, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("format", "INT", 3L, "format", static (o, v) => ((VBNContext)o).format = (int)v.i64),
+            new("format", "INT", 3L, "format", static (o, v) => ((VBNContext)o).format = (int)v.i64) { Min = 0d, Max = 3d },
             new("raw", "CONST", 0L, "format", null),
             new("dxt1", "CONST", 2L, "format", null),
             new("dxt5", "CONST", 3L, "format", null),

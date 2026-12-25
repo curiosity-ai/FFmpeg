@@ -1096,7 +1096,7 @@ internal partial class G7231
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_g723_1_encoder() => new G7231().ff_g723_1_encoder_();
     private FFCodec ff_g723_1_encoder_() => new FFCodec { p = new AVCodec { name = "g723_1", long_name = "G.723.1", type = AVMEDIA_TYPE_AUDIO, id = AV_CODEC_ID_G723_1, capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE, options = [
-            new("highpass", "BOOL", 1L, null, static (o, v) => ((G723_1_Context)o).highpass = (int)v.i64),
+            new("highpass", "BOOL", 1L, null, static (o, v) => ((G723_1_Context)o).highpass = (int)v.i64) { Min = 0d, Max = 1d },
         ] }, cb_type = (uint)FF_CODEC_CB_TYPE_ENCODE, new_priv = static () => new G723_1_Context(), defaults = defaults, init = g723_1_encode_init, cb = new FFCodec_cb { encode = g723_1_encode_frame }, ch_layouts = SPtr<AVChannelLayout>.Of([new AVChannelLayout { order = AV_CHANNEL_ORDER_NATIVE, nb_channels = 1, u = new AVChannelLayout_u { mask = (ulong)AV_CH_LAYOUT_MONO } }, new AVChannelLayout()]), sample_fmts = PS32.Of([AV_SAMPLE_FMT_S16, AV_SAMPLE_FMT_NONE]) };
 
     public sealed class FFCodec_s311_s319 : ICStruct<FFCodec_s311_s319>

@@ -544,6 +544,6 @@ internal partial class Fits
     /// <summary>A new instance of the module with its description.</summary>
     public static FFCodec ff_fits_decoder() => new Fits().ff_fits_decoder_();
     private FFCodec ff_fits_decoder_() => new FFCodec { p = new AVCodec { name = "fits", long_name = "Flexible Image Transport System", type = AVMEDIA_TYPE_VIDEO, id = AV_CODEC_ID_FITS, capabilities = AV_CODEC_CAP_DR1, options = [
-            new("blank_value", "INT", 0L, null, static (o, v) => ((FITSContext)o).blank_val = (int)v.i64),
+            new("blank_value", "INT", 0L, null, static (o, v) => ((FITSContext)o).blank_val = (int)v.i64) { Min = 0d, Max = 65535d },
         ] }, is_decoder = 1u, cb_type = (uint)FF_CODEC_CB_TYPE_DECODE, new_priv = static () => new FITSContext(), cb = new FFCodec_cb { decode = fits_decode_frame } };
 }

@@ -90,12 +90,12 @@ internal partial class Fmt_aptxdec : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_aptx_demuxer() => new Fmt_aptxdec().ff_aptx_demuxer_();
     private FFInputFormat ff_aptx_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "aptx", long_name = "raw aptX", flags = AVFMT_GENERIC_INDEX, extensions = "aptx", options = [
-            new("sample_rate", "INT", 48000L, null, static (o, v) => ((AptXDemuxerContext)o).sample_rate = (int)v.i64),
+            new("sample_rate", "INT", 48000L, null, static (o, v) => ((AptXDemuxerContext)o).sample_rate = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new AptXDemuxerContext(), read_header = aptx_read_header, read_packet = aptx_read_packet };
 
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_aptx_hd_demuxer() => new Fmt_aptxdec().ff_aptx_hd_demuxer_();
     private FFInputFormat ff_aptx_hd_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "aptx_hd", long_name = "raw aptX HD", flags = AVFMT_GENERIC_INDEX, extensions = "aptxhd", options = [
-            new("sample_rate", "INT", 48000L, null, static (o, v) => ((AptXDemuxerContext)o).sample_rate = (int)v.i64),
+            new("sample_rate", "INT", 48000L, null, static (o, v) => ((AptXDemuxerContext)o).sample_rate = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new AptXDemuxerContext(), read_header = aptx_hd_read_header, read_packet = aptx_hd_read_packet };
 }

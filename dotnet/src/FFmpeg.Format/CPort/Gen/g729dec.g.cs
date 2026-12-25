@@ -69,6 +69,6 @@ internal partial class Fmt_g729dec : FmtBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFInputFormat ff_g729_demuxer() => new Fmt_g729dec().ff_g729_demuxer_();
     private FFInputFormat ff_g729_demuxer_() => new FFInputFormat { p = new AVInputFormat { name = "g729", long_name = "G.729 raw format demuxer", flags = AVFMT_GENERIC_INDEX, extensions = "g729", options = [
-            new("bit_rate", "INT", 8000L, null, static (o, v) => ((G729DemuxerContext)o).bit_rate = (int)v.i64),
+            new("bit_rate", "INT", 8000L, null, static (o, v) => ((G729DemuxerContext)o).bit_rate = (int)v.i64) { Min = 0d, Max = (double)INT_MAX },
         ] }, new_priv = static () => new G729DemuxerContext(), read_header = g729_read_header, read_packet = g729_read_packet };
 }

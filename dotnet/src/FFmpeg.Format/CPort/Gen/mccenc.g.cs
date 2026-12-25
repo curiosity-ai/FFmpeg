@@ -8,6 +8,8 @@ namespace FFmpeg.Format.CPort;
 
 internal partial class Fmt_mccenc : SmallBase
 {
+    public const int MCC_VERSION_MAX = 2;
+    public const int MCC_VERSION_MIN = 1;
     public const int AVFMT_FLAG_BITEXACT = 1024;
     public const int AVFMT_GLOBALHEADER = 64;
     public const int AV_CODEC_ID_EIA_608 = 94218;
@@ -380,8 +382,8 @@ internal partial class Fmt_mccenc : SmallBase
     public static FFOutputFormat ff_mcc_muxer() => new Fmt_mccenc().ff_mcc_muxer_();
     private FFOutputFormat ff_mcc_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "mcc", long_name = "MacCaption", extensions = "mcc", audio_codec = AV_CODEC_ID_NONE, video_codec = AV_CODEC_ID_NONE, subtitle_codec = AV_CODEC_ID_EIA_608, flags = AVFMT_GLOBALHEADER, options = [
             new("override_time_code_rate", "STRING", null, null, static (o, v) => ((MCCContext)o).override_time_code_rate = S(v.str)),
-            new("use_u_alias", "BOOL", 0L, null, static (o, v) => ((MCCContext)o).use_u_alias = (int)v.i64),
-            new("mcc_version", "UINT", MCC_VERSION_2, null, static (o, v) => ((MCCContext)o).mcc_version = (uint)v.i64),
+            new("use_u_alias", "BOOL", 0L, null, static (o, v) => ((MCCContext)o).use_u_alias = (int)v.i64) { Min = 0d, Max = 1d },
+            new("mcc_version", "UINT", MCC_VERSION_2, null, static (o, v) => ((MCCContext)o).mcc_version = (uint)v.i64) { Min = (double)MCC_VERSION_MIN, Max = (double)MCC_VERSION_MAX },
             new("creation_program", "STRING", null, null, static (o, v) => ((MCCContext)o).creation_program = S(v.str)),
             new("creation_time", "STRING", "now", null, static (o, v) => ((MCCContext)o).creation_time = S(v.str)),
         ] }, new_priv = static () => new MCCContext(), write_header = mcc_write_header, write_packet = mcc_write_packet, init = mcc_init };

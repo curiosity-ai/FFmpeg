@@ -26,7 +26,8 @@ public sealed class AdpcmEncoder : Encoder
         _id = id;
         int ch = _channels = Par.ChannelLayout.Channels, block = o.GetInt("block_size", 1024), trellis = o.GetInt("trellis", 0);
         if (ch is < 1 or > 2) throw FFmpegException.InvalidArgument("ADPCM encoders support mono and stereo only");
-        if (block is < 32 or > 8192 || (block & (block - 1)) != 0) throw FFmpegException.InvalidArgument("block size must be power of 2");
+        if (block is < 32 or > 8192) throw FFmpegException.OutOfRange($"Value {block} for parameter 'block_size' out of range [32 - 8192]");
+        if ((block & (block - 1)) != 0) throw FFmpegException.InvalidArgument("block size must be power of 2");
         if ((uint)trellis > 16) throw FFmpegException.InvalidArgument("invalid trellis size");
         Par.CodecId = id;
         Par.BitsPerCodedSample = AudioUtil.BitsPerSample(id);

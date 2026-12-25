@@ -232,7 +232,7 @@ internal partial class Fmt_ktxenc : SmallBase
     /// <summary>A new instance of the module with its description.</summary>
     public static FFOutputFormat ff_ktx_muxer() => new Fmt_ktxenc().ff_ktx_muxer_();
     private FFOutputFormat ff_ktx_muxer_() => new FFOutputFormat { p = new AVOutputFormat { name = "ktx", long_name = "KTX 1.0 (Khronos Texture) for ASTC", mime_type = "image/ktx", extensions = "ktx", audio_codec = AV_CODEC_ID_NONE, video_codec = AV_CODEC_ID_ASTC, subtitle_codec = AV_CODEC_ID_NONE, flags = AVFMT_NOTIMESTAMPS, options = [
-            new("srgb", "INT", -1L, "srgb", static (o, v) => ((KTXMuxerContext)o).srgb = (int)v.i64),
+            new("srgb", "INT", -1L, "srgb", static (o, v) => ((KTXMuxerContext)o).srgb = (int)v.i64) { Min = -1d, Max = 1d },
             new("auto", "CONST", -1L, "srgb", null),
             new("linear", "CONST", 0L, "srgb", null),
             new("srgb", "CONST", 1L, "srgb", null),
