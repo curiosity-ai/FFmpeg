@@ -74,9 +74,18 @@ internal partial class PcxEnc
         ByteRuns.Channel(src, _line, planes);
         ByteRuns.FindEqual(_line, _equal);
         ReadOnlySpan<byte> line = _line, equal = _equal;
-        int o = 0;
+        int o = 0, literals = pad ? line.Length - 1 : line.Length;
         for (int x = 0; x < line.Length;)
         {
+            // Single bytes below 0xC0 stay as they are
+            int next = NextSpecial(line, equal, x, literals);
+            if (next > x)
+            {
+                ByteRuns.Copy(line, x, d, o, next - x);
+                o += next - x;
+                x = next;
+                continue;
+            }
             int count = ByteRuns.Length(equal, x, Math.Min(maxCount, line.Length - x));
             byte value = line[x];
             x += count;
@@ -87,6 +96,20 @@ internal partial class PcxEnc
         }
         if (pad) d[o++] = 0;
         return o;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int NextSpecial(ReadOnlySpan<byte> src, ReadOnlySpan<byte> equal, int x, int end)
+    {
+        while (x + 32 <= end)
+        {
+            uint special = (uint)ByteRuns.Window(equal, x) | Vector256.GreaterThanOrEqual(Vector256.Create(src.Slice(x, 32)), Vector256.Create((byte)0xC0)).ExtractMostSignificantBits();
+            if (special != 0) return x + BitOperations.TrailingZeroCount(special);
+            x += 32;
+        }
+        for (; x < end; x++)
+            if (src[x] >= 0xC0 || (ByteRuns.Window(equal, x) & 1) != 0) break;
+        return x;
     }
 }
 
