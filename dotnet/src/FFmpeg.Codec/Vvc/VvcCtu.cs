@@ -2689,7 +2689,7 @@ internal static partial class Vvc
             ep.IsFirstQg = (byte)(ry == pps.CtbToRowBd[ry] || ctuIdx == 0 ? 1 : 0);
         }
 
-        lc.Coeffs = fc.Tab.Coeffs + rs * ctbSize * VVC_MAX_SAMPLE_ARRAYS;
+        lc.StartCoeffs(ctbSize * VVC_MAX_SAMPLE_ARRAYS, pps.CtbWidth);
         lc.Cu = null!;
         lc.Parse.Units = fc.Tab.Units[rs];
 

@@ -797,6 +797,8 @@ internal static partial class Vvc
             }
         }
 
+        if (lmcs.FwdLut.Length == 0) (lmcs.FwdLut, lmcs.InvLut) = (new ushort[65536], new ushort[65536]);
+
         // derive lmcs_fwd_lut
         for (int sample = 0; sample < max; sample++)
         {

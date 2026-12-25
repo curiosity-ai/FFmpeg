@@ -91,11 +91,11 @@ internal sealed partial class VvcDsp<P>
 
     /// <summary>Pair k of the coefficients of a filter that is given as 8 signed bytes.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> Taps(ulong f, int k)
-    {
-        uint t = (uint)(f >> 16 * k);
-        return Vector256.Create((ushort)(sbyte)t + (uint)((sbyte)(t >> 8) << 16)).AsInt16();
-    }
+    private static Vector256<short> Taps(ulong f, int k) => Avx2.BroadcastScalarToVector256(TapPair(f, k)).AsInt16();
+
+    /// <summary>Two of the coefficients, which are signed bytes, as 16 bit values.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> TapPair(ulong f, int k) => Sse41.ConvertToVector128Int16(Vector128.CreateScalar(f >> 16 * k).AsSByte()).AsInt32();
 
     /// <summary>Shifts the sums of the even and odd positions and puts them into order.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

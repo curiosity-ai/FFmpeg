@@ -1028,18 +1028,6 @@ internal static partial class Vvc
         ctx[-2 * stride] += (ushort)c;
     }
 
-    /// <summary>9.3.4.2.7 Derivation process for the variables locNumSig, locSumAbsPass1</summary>
-    internal static int GetLocalSumTs(HPtr<byte> level, int w, int xc, int yc)
-    {
-        int locSum = 0;
-        level += w * yc + xc;
-        if (xc > 0)
-            locSum += level[-1] != 0 ? 1 : 0;
-        if (yc > 0)
-            locSum += level[-w] != 0 ? 1 : 0;
-        return locSum;
-    }
-
     internal static int GetGtxFlagInc(int cIdx, int d, int localSum, int last)
     {
         int inc = 0;
@@ -1070,12 +1058,6 @@ internal static partial class Vvc
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), PAR_LEVEL_FLAG + inc);
     }
 
-    internal static int ParLevelFlagTsDecode(VvcLocal lc)
-    {
-        int inc = 32;
-        return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), PAR_LEVEL_FLAG + inc);
-    }
-
     internal static int SbCodedFlagDecode(VvcLocal lc, HPtr<byte> sbCodedFlag, ResidualCoding rc, int xs, int ys)
     {
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
@@ -1097,12 +1079,6 @@ internal static partial class Vvc
             inc = (right | bottom) + (tb.CIdx != 0 ? 2 : 0);
         }
         return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), SB_CODED_FLAG + inc);
-    }
-
-    internal static int SigCoeffFlagTsDecode(VvcLocal lc, ResidualCoding rc, int xc, int yc)
-    {
-        int localNumSig = GetLocalSumTs(rc.AbsLevelPass1.H(), rc.Tb.TbWidth, xc, yc);
-        return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), SIG_COEFF_FLAG + 60 + localNumSig);
     }
 
     internal static int SigCoeffFlagDecode(VvcLocal lc, int cIdx, int d, int qstate, int locSumAbsPass1)
@@ -1160,56 +1136,9 @@ internal static partial class Vvc
         return rem;
     }
 
-    internal static int AbsRemainderTsDecode(VvcLocal lc, ResidualCoding rc, int xc, int yc)
-    {
-        H266RawSliceHeader rsh = lc.Sc.Sh.R;
-        int cRiceParam = rsh.ShTsResidualCodingRiceIdxMinus1 + 1;
-        int rem = AbsDecode(lc, cRiceParam);
-
-        return rem;
-    }
-
     internal static int CoeffSignFlagDecode(VvcLocal lc)
     {
         return GetCabacBypass(lc.Ep.Cc);
-    }
-
-    /// <summary>9.3.4.2.10 Derivation process of ctxInc for the syntax element coeff_sign_flag for transform skip mode</summary>
-    internal static int CoeffSignFlagTsDecode(VvcLocal lc, CodingUnit cu, ResidualCoding rc, int xc, int yc)
-    {
-        TransformBlock tb = rc.Tb;
-        int w = tb.TbWidth;
-        HPtr<sbyte> level = rc.CoeffSignLevel.H(yc * w + xc);
-        int leftSign = xc != 0 ? level[-1] : 0;
-        int aboveSign = yc != 0 ? level[-w] : 0;
-        int bdpcmFlag = cu.BdpcmFlag[tb.CIdx];
-        int inc = 0;
-
-        if (leftSign == -aboveSign)
-            inc = bdpcmFlag != 0 ? 3 : 0;
-        else if (leftSign >= 0 && aboveSign >= 0)
-            inc = bdpcmFlag != 0 ? 4 : 1;
-        else
-            inc = bdpcmFlag != 0 ? 5 : 2;
-        return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), COEFF_SIGN_FLAG + inc);
-    }
-
-    internal static int AbsLevelGt1FlagTsDecode(VvcLocal lc, CodingUnit cu, ResidualCoding rc, int xc, int yc)
-    {
-        TransformBlock tb = rc.Tb;
-        int inc = 0;
-
-        if (cu.BdpcmFlag[tb.CIdx] != 0)
-            inc = 67;
-        else
-            inc = 64 + GetLocalSumTs(rc.AbsLevelPass1.H(), tb.TbWidth, xc, yc);
-        return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), ABS_LEVEL_GTX_FLAG + inc);
-    }
-
-    internal static int AbsLevelGtxFlagTsDecode(VvcLocal lc, int j)
-    {
-        int inc = 67 + j;
-        return VvcGetCabac(lc.Ep.Cc, lc.Ep.CabacState.H(), ABS_LEVEL_GTX_FLAG + inc);
     }
 
     internal static int DecAbsLevelDecode(VvcLocal lc, ResidualCoding rc, int xc, int yc, Ptr<int> absLevel)
@@ -1283,134 +1212,6 @@ internal static partial class Vvc
         rc.Tb = tb;
     }
 
-    internal static int ResidualTsCodingSubblock(VvcLocal lc, ResidualCoding rc, int i)
-    {
-        CodingUnit cu = lc.Cu;
-        TransformBlock tb = rc.Tb;
-        int bdpcmFlag = cu.BdpcmFlag[tb.CIdx];
-        int xs = rc.SbScanXOff[i];
-        int ys = rc.SbScanYOff[i];
-        HPtr<byte> sbCodedFlag = rc.SbCodedFlag.H(ys * rc.WidthInSbs + xs);
-        bool inferSbSigCoeffFlag = true;
-        int lastScanPosPass1 = -1, lastScanPosPass2 = -1, n = 0;
-        InlineArray16<int> absLevelGtxFlagBuf = default;
-        Span<int> absLevelGtxFlag = absLevelGtxFlagBuf;
-        InlineArray16<int> absLevelPass2Buf = default;
-        Span<int> absLevelPass2 = absLevelPass2Buf;    // AbsLevelPass2
-
-        if (i != rc.LastSubBlock || rc.InferSbCbf == 0)
-            sbCodedFlag[0] = (byte)SbCodedFlagDecode(lc, sbCodedFlag, rc, xs, ys);
-        else
-            sbCodedFlag[0] = 1;
-        if (sbCodedFlag[0] != 0 && i < rc.LastSubBlock)
-            rc.InferSbCbf = 0;
-
-        // first scan pass
-        for (n = 0; n < rc.NumSbCoeff && rc.RemBinsPass1 >= 4; n++)
-        {
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[n];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[n];
-            int off = yc * tb.TbWidth + xc;
-            HPtr<byte> absLevelPass1 = rc.AbsLevelPass1.H(off);
-            HPtr<sbyte> coeffSignLevel = rc.CoeffSignLevel.H(off);
-            int sigCoeffFlag = 0;
-            int parLevelFlag = 0;
-
-            absLevelGtxFlag[n] = 0;
-            lastScanPosPass1 = n;
-            if (sbCodedFlag[0] != 0 && (n != rc.NumSbCoeff - 1 || !inferSbSigCoeffFlag))
-            {
-                sigCoeffFlag = SigCoeffFlagTsDecode(lc, rc, xc, yc);
-                rc.RemBinsPass1--;
-                if (sigCoeffFlag != 0)
-                    inferSbSigCoeffFlag = false;
-            }
-            else
-                sigCoeffFlag = n == rc.NumSbCoeff - 1 && inferSbSigCoeffFlag && sbCodedFlag[0] != 0 ? 1 : 0;
-            coeffSignLevel[0] = 0;
-            if (sigCoeffFlag != 0)
-            {
-                coeffSignLevel[0] = (sbyte)(1 - 2 * CoeffSignFlagTsDecode(lc, cu, rc, xc, yc));
-                absLevelGtxFlag[n] = AbsLevelGt1FlagTsDecode(lc, cu, rc, xc, yc);
-                rc.RemBinsPass1 -= 2;
-                if (absLevelGtxFlag[n] != 0)
-                {
-                    parLevelFlag = ParLevelFlagTsDecode(lc);
-                    rc.RemBinsPass1--;
-                }
-            }
-            absLevelPass1[0] = (byte)(sigCoeffFlag + parLevelFlag + absLevelGtxFlag[n]);
-        }
-
-        // greater than x scan pass
-        for (n = 0; n < rc.NumSbCoeff && rc.RemBinsPass1 >= 4; n++)
-        {
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[n];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[n];
-            int off = yc * tb.TbWidth + xc;
-
-            absLevelPass2[n] = rc.AbsLevelPass1[off];
-            for (int j = 1; j < 5 && absLevelGtxFlag[n] != 0; j++)
-            {
-                absLevelGtxFlag[n] = AbsLevelGtxFlagTsDecode(lc, j);
-                absLevelPass2[n] += absLevelGtxFlag[n] << 1;
-                rc.RemBinsPass1--;
-            }
-            lastScanPosPass2 = n;
-        }
-
-        // remainder scan pass
-        for (n = 0; n < rc.NumSbCoeff; n++)
-        {
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[n];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[n];
-            int off = yc * tb.TbWidth + xc;
-            HPtr<byte> absLevelPass1 = rc.AbsLevelPass1.H(off);
-            HPtr<int> absLevel = rc.AbsLevel.H(off);
-            HPtr<sbyte> coeffSignLevel = rc.CoeffSignLevel.H(off);
-            int absRemainder = 0;
-
-            if ((n <= lastScanPosPass2 && absLevelPass2[n] >= 10) || (n > lastScanPosPass2 && n <= lastScanPosPass1 && absLevelPass1[0] >= 2) || (n > lastScanPosPass1 && sbCodedFlag[0] != 0))
-                absRemainder = AbsRemainderTsDecode(lc, rc, xc, yc);
-            if (n <= lastScanPosPass2)
-                absLevel[0] = absLevelPass2[n] + 2 * absRemainder;
-            else if (n <= lastScanPosPass1)
-                absLevel[0] = absLevelPass1[0] + 2 * absRemainder;
-            else
-            {
-                absLevel[0] = absRemainder;
-                if (absRemainder != 0)
-                {
-                    // n > lastScanPosPass1
-                    coeffSignLevel[0] = (sbyte)(1 - 2 * CoeffSignFlagDecode(lc));
-                }
-            }
-            if (bdpcmFlag == 0 && n <= lastScanPosPass1)
-            {
-                int left = xc > 0 ? absLevel[-1] : 0;
-                int above = yc > 0 ? absLevel[-tb.TbWidth] : 0;
-                int pred = Max(left, above);
-
-                if (absLevel[0] == 1 && pred > 0)
-                    absLevel[0] = pred;
-                else if (absLevel[0] > 0 && absLevel[0] <= pred)
-                    absLevel[0]--;
-            }
-            if (absLevel[0] != 0)
-            {
-                tb.Coeffs[off] = coeffSignLevel[0] * absLevel[0];
-                tb.MaxScanX = Max(xc, tb.MaxScanX);
-                tb.MaxScanY = Max(yc, tb.MaxScanY);
-                tb.MinScanX = Min(xc, tb.MinScanX);
-                tb.MinScanY = Min(yc, tb.MinScanY);
-            }
-            else
-                tb.Coeffs[off] = 0;
-        }
-
-        return 0;
-    }
-
     internal static int HlsResidualTsCoding(VvcLocal lc, TransformBlock tb)
     {
         ResidualCoding rc = lc.Rc;
@@ -1418,9 +1219,7 @@ internal static partial class Vvc
         InitResidualCoding(lc, rc, tb.Log2TbWidth, tb.Log2TbHeight, tb);
         for (int i = 0; i <= rc.LastSubBlock; i++)
         {
-            int ret = ResidualTsCodingSubblock(lc, rc, i);
-            if (ret < 0)
-                return ret;
+            ResidualTsCodingSubblock(lc, rc, i);
         }
 
         return 0;

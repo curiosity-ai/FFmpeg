@@ -47,7 +47,7 @@ internal sealed partial class VvcDecoder : ISliceWork
     private int[] _ctuIndex = [];
     private RowProgress[] _rows = [];
     private (SliceContext Slice, int Index)[] _jobs = [];
-    private int _parseJobs, _rowsStarted;
+    private int _parseJobs, _rowsStarted, _ctusParsed;
     /// <summary>For the rows that are started between two CTUs of an entry point.</summary>
     private VvcLocal _rowLocal = null!;
     private readonly Lock _errorLock = new();
@@ -58,8 +58,8 @@ internal sealed partial class VvcDecoder : ISliceWork
     {
         _threads = new(threads);
         _locals = new VvcLocal[threads];
-        for (int i = 0; i < threads; i++) _locals[i] = new() { Fc = i == 0 ? _fc : new(_fc), Rc = new(), Nctx = new() };
-        _rowLocal = new() { Fc = _fc, Rc = new(), Nctx = new() };
+        for (int i = 0; i < threads; i++) _locals[i] = new() { Fc = i == 0 ? _fc : new(_fc), Nctx = new() };
+        _rowLocal = new(_locals[0]) { Fc = _fc, Nctx = new() };
     }
 
     /// <summary>run_init.</summary>
@@ -67,12 +67,7 @@ internal sealed partial class VvcDecoder : ISliceWork
     {
         var fc = _fc;
         var sps = fc.Ps.Sps;
-        foreach (var lc in _locals)
-        {
-            lc.CuPool.Reset();
-            lc.TuPool.Reset();
-            lc.PalettePool.Reset();
-        }
+        foreach (var lc in _locals) lc.ReleaseUnits();
 
         (fc.SaoMask, fc.AlfMask) = (0, 0);
         _parseJobs = 0;
@@ -110,7 +105,7 @@ internal sealed partial class VvcDecoder : ISliceWork
         for (int i = 0; i < rows; i++) _rows[i].Reset(0);
 
         _error = null;
-        _rowsStarted = 0;
+        (_rowsStarted, _ctusParsed) = (0, 0);
         _threads.Execute(this, _parseJobs + rows);
         _error?.Throw();
     }
@@ -145,6 +140,8 @@ internal sealed partial class VvcDecoder : ISliceWork
             for (int rs = _rowsStarted * width, end = rs + width; rs < end; rs++)
                 if (_ctuSlice[rs] is not null && _ctuEp[rs].Parsed.Value < _ctuIndex[rs] - _ctuEp[rs].CtuStart + 1) return;
             RunRowJob(_rowLocal, _rowsStarted);
+            // C also gives the units of a CTU back once it is reconstructed
+            if (_ctusParsed == (_rowsStarted + 1) * width) _locals[0].ReleaseUnits();
         }
     }
 
@@ -192,7 +189,9 @@ internal sealed partial class VvcDecoder : ISliceWork
                 return;
             }
             ep.Parsed.Report(k - ep.CtuStart + 1);
-            if (_locals.Length == 1 && ((int)sc.Sh.CtbAddrInCurrSlice[k] + 1) % width == 0) RunParsedRows(width, pps.CtbHeight);
+            if (_locals.Length > 1) continue;
+            _ctusParsed++;
+            if (((int)sc.Sh.CtbAddrInCurrSlice[k] + 1) % width == 0) RunParsedRows(width, pps.CtbHeight);
         }
     }
 

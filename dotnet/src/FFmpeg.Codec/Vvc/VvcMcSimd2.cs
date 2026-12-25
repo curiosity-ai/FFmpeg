@@ -1,5 +1,6 @@
 // AVX2 and AVX-512 kernels of the inter prediction in VvcDspInter.cs, port of libavcodec/vvc/inter_template.c and h26x/h2656_inter_template.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -53,11 +54,7 @@ internal sealed partial class VvcDsp<P>
         : Vector512.Create(new ReadOnlySpan<byte>(a, i, 64)).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<short> Taps512(ulong f, int k)
-    {
-        uint t = (uint)(f >> 16 * k);
-        return Vector512.Create((ushort)(sbyte)t + (uint)((sbyte)(t >> 8) << 16)).AsInt16();
-    }
+    private static Vector512<short> Taps512(ulong f, int k) => Avx512F.BroadcastScalarToVector512(TapPair(f, k)).AsInt16();
 
     private static Vector512<short> Interleave512
     {
@@ -380,6 +377,139 @@ internal sealed partial class VvcDsp<P>
         }
     }
 
+    // ------------------------------------------------------------------ blocks of 4 columns in both directions, most of affine motion
+
+    /// <summary>The samples of 4 rows from the first tap on, 8 of each row.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<byte> Rows4(Vector128<byte> r0, Vector128<byte> r1, Vector128<byte> r2, Vector128<byte> r3) =>
+        Vector256.Create(r0, r1).ToVector512().WithUpper(Vector256.Create(r2, r3));
+
+    /// <summary>The pairs of a row and the next one for 4 rows that start <paramref name="skip"/> and <paramref name="next"/> quadwords, half a row each, into a and b.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<short> RowPairs(Vector512<long> a, Vector512<long> b, [ConstantExpected] byte skip, [ConstantExpected] byte next) =>
+        Avx512BW.UnpackLow((skip == 0 ? a : Avx512F.AlignRight64(b, a, skip)).AsInt16(), (next == 8 ? b : Avx512F.AlignRight64(b, a, next)).AsInt16());
+
+    private static Vector512<byte> TapPairs
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Vector512.Create((byte)0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9, 0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9,
+            0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9, 0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9);
+    }
+
+    /// <summary>
+    /// 4x4 samples of 16 bits, 8 taps. Every lane is a row, so the 11 filtered rows stay in three registers instead of taking the way through memory.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Luma4x4(short[] dst, int d, byte[] src, int off, int stride, ulong hf, ulong vf)
+    {
+        Vector512<short> c0 = Taps512(hf, 0), c1 = Taps512(hf, 1), c2 = Taps512(hf, 2), c3 = Taps512(hf, 3);
+        Vector512<byte> s0 = TapPairs, s1 = s0 + Vector512.Create((byte)4);
+        off -= 3 * P.Size + 3 * stride;
+        Vector512<long> h0 = Filter4(src, off, stride, 3 * stride), h1 = Filter4(src, off + 4 * stride, stride, 3 * stride);
+        Vector512<long> h2 = Filter4(src, off + 8 * stride, stride, 2 * stride); // there are only 11 rows
+        Vector512<short> v0 = Taps512(vf, 0), v1 = Taps512(vf, 1), v2 = Taps512(vf, 2), v3 = Taps512(vf, 3);
+        var sum = Avx512BW.MultiplyAddAdjacent(RowPairs(h0, h1, 0, 2), v0) + Avx512BW.MultiplyAddAdjacent(RowPairs(h0, h1, 4, 6), v1)
+            + (Avx512BW.MultiplyAddAdjacent(RowPairs(h1, h2, 0, 2), v2) + Avx512BW.MultiplyAddAdjacent(RowPairs(h1, h2, 4, 6), v3)) >> 6;
+        Store4(dst, d, sum);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        Vector512<long> Filter4(byte[] a, int o, int step, int last)
+        {
+            ReadOnlySpan<byte> r0 = new(a, o, 24), r1 = new(a, o + step, 24), r2 = new(a, o + 2 * step, 24), r3 = new(a, o + last, 24);
+            Vector512<byte> left = Rows4(Vector128.Create(r0), Vector128.Create(r1), Vector128.Create(r2), Vector128.Create(r3));
+            Vector512<byte> right = Rows4(Vector128.Create(r0[8..]), Vector128.Create(r1[8..]), Vector128.Create(r2[8..]), Vector128.Create(r3[8..]));
+            var t = Avx512BW.MultiplyAddAdjacent(Avx512BW.Shuffle(left, s0).AsInt16(), c0) + Avx512BW.MultiplyAddAdjacent(Avx512BW.Shuffle(left, s1).AsInt16(), c1)
+                + (Avx512BW.MultiplyAddAdjacent(Avx512BW.Shuffle(right, s0).AsInt16(), c2) + Avx512BW.MultiplyAddAdjacent(Avx512BW.Shuffle(right, s1).AsInt16(), c3)) >> P.Depth - 8;
+            return Avx512BW.PackSignedSaturate(t, t).AsInt64();
+        }
+    }
+
+    /// <summary>The same for 4 taps and 7 rows.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Chroma4x4(short[] dst, int d, byte[] src, int off, int stride, ulong hf, ulong vf)
+    {
+        Vector512<short> c0 = Taps512(hf, 0), c1 = Taps512(hf, 1);
+        Vector512<byte> s0 = TapPairs, s1 = s0 + Vector512.Create((byte)4);
+        off -= P.Size + stride;
+        Vector512<long> h0 = Filter4(src, off, stride, 3 * stride), h1 = Filter4(src, off + 4 * stride, stride, 2 * stride);
+        Store4(dst, d, Avx512BW.MultiplyAddAdjacent(RowPairs(h0, h1, 0, 2), Taps512(vf, 0)) + Avx512BW.MultiplyAddAdjacent(RowPairs(h0, h1, 4, 6), Taps512(vf, 1)) >> 6);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        Vector512<long> Filter4(byte[] a, int o, int step, int last)
+        {
+            var rows = Rows4(Simd.Load16(a, o), Simd.Load16(a, o + step), Simd.Load16(a, o + 2 * step), Simd.Load16(a, o + last));
+            var t = Avx512BW.MultiplyAddAdjacent(Avx512BW.Shuffle(rows, s0).AsInt16(), c0) + Avx512BW.MultiplyAddAdjacent(Avx512BW.Shuffle(rows, s1).AsInt16(), c1) >> P.Depth - 8;
+            return Avx512BW.PackSignedSaturate(t, t).AsInt64();
+        }
+    }
+
+    /// <summary>4 columns and any even number of rows, two of them per register.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Both4(short[] dst, int d, byte[] src, int off, int stride, int h, ulong hf, ulong vf, bool eight)
+    {
+        Vector256<short> c0 = Taps(hf, 0), c1 = Taps(hf, 1), c2 = default, c3 = default, v0 = Taps(vf, 0), v1 = Taps(vf, 1), v2 = default, v3 = default;
+        if (eight) (c2, c3, v2, v3) = (Taps(hf, 2), Taps(hf, 3), Taps(vf, 2), Taps(vf, 3));
+        var s0 = Vector256.Create((byte)0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9, 0, 1, 2, 3, 2, 3, 4, 5, 4, 5, 6, 7, 6, 7, 8, 9);
+        var s1 = s0 + Vector256.Create((byte)4);
+        int two = 2 * stride;
+        off -= eight ? 3 * P.Size + 3 * stride : P.Size + stride;
+        // each pair p holds the rows n and n + 1 for the first result, n + 1 and n + 2 for the second one
+        Vector256<short> r = Rows(off, stride), next = Rows(off += two, stride), p0 = Pairs(r, next), p1 = default, p2 = default;
+        r = next;
+        if (eight)
+        {
+            next = Rows(off += two, stride);
+            p1 = Pairs(r, next);
+            r = Rows(off += two, stride);
+            p2 = Pairs(next, r);
+        }
+        for (; h > 0; h -= 2, d += 2 * S)
+        {
+            next = Rows(off += two, h > 2 ? stride : 0); // the number of rows is odd
+            var p3 = Pairs(r, next);
+            r = next;
+            Vector256<int> sum;
+            if (eight)
+            {
+                sum = Madd(p0, v0) + Madd(p1, v1) + (Madd(p2, v2) + Madd(p3, v3)) >> 6;
+                (p0, p1, p2) = (p1, p2, p3);
+            }
+            else
+            {
+                sum = Madd(p0, v0) + Madd(p3, v1) >> 6;
+                p0 = p3;
+            }
+            StoreRows(dst, d, Avx2.PackSignedSaturate(sum, sum));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Pairs(Vector256<short> a, Vector256<short> b) => Avx2.UnpackLow(a, Avx2.Permute2x128(a, b, 0x21));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        Vector256<short> Rows(int o, int step)
+        {
+            int n = (eight ? 12 : 8) * P.Size;
+            ReadOnlySpan<byte> p = new(src, o, n), q = new(src, o + step, n);
+            var a = Rows2(p, q, 0).AsByte();
+            var t = Madd(Avx2.Shuffle(a, s0).AsInt16(), c0) + Madd(Avx2.Shuffle(a, s1).AsInt16(), c1);
+            if (eight)
+            {
+                var b = Rows2(p, q, 4).AsByte();
+                t += Madd(Avx2.Shuffle(b, s0).AsInt16(), c2) + Madd(Avx2.Shuffle(b, s1).AsInt16(), c3);
+            }
+            t >>= P.Depth - 8;
+            return Avx2.PackSignedSaturate(t, t);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store4(short[] dst, int d, Vector512<int> sum)
+    {
+        var r = Avx512BW.PackSignedSaturate(sum, sum);
+        StoreRows(dst, d, r.GetLower());
+        StoreRows(dst, d + 2 * S, r.GetUpper());
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Copy(short[] dst, int d, byte[] src, int off, int stride, int w, int h)
     {
@@ -426,6 +556,13 @@ internal sealed partial class VvcDsp<P>
             Horizontal(dst, d, src, off, stride, w, h, hf, !chroma);
             return;
         }
+        if (w <= 4 && mx != 0)
+        {
+            if (!Simd512 || P.Size == 1 || h != 4) Both4(dst, d, src, off, stride, h, hf, vf, !chroma);
+            else if (chroma) Chroma4x4(dst, d, src, off, stride, hf, vf);
+            else Luma4x4(dst, d, src, off, stride, hf, vf);
+            return;
+        }
         int before = chroma ? 1 : 3;
         off -= before * stride;
         if (mx == 0)
@@ -440,7 +577,6 @@ internal sealed partial class VvcDsp<P>
         Horizontal(_hv, 0, src, off, stride, w, h + taps - 1, hf, !chroma);
         if (Simd512 && w > 8) Vertical512<Shorts>(dst, d, src, _hv, 0, S, w, h, vf, !chroma, 6);
         else if (w > 8) Vertical16<Shorts>(dst, d, src, _hv, 0, S, w, h, vf, !chroma, 6);
-        else if (w <= 4 && !chroma) VerticalOf4<Shorts>(dst, d, src, _hv, 0, S, h, vf, 6);
         else VerticalNarrow<Shorts>(dst, d, src, _hv, 0, S, w, h, vf, !chroma, 6);
     }
 

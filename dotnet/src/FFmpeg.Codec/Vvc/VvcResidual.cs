@@ -172,4 +172,125 @@ internal static partial class Vvc
         tb.MaxScanX = Math.Max(tb.MaxScanX, x0 + maxX);
         tb.MaxScanY = Math.Max(tb.MaxScanY, y0 + maxY);
     }
+
+    /// <summary>One subblock of residual_ts_coding().</summary>
+    private static void ResidualTsCodingSubblock(VvcLocal lc, ResidualCoding rc, int i)
+    {
+        TransformBlock tb = rc.Tb;
+        int xs = rc.SbScanXOff[i], ys = rc.SbScanYOff[i], width = tb.TbWidth;
+        HPtr<byte> sbCodedFlag = rc.SbCodedFlag.H(ys * rc.WidthInSbs + xs);
+        bool coded = (i == rc.LastSubBlock && rc.InferSbCbf != 0) || SbCodedFlagDecode(lc, sbCodedFlag, rc, xs, ys) != 0;
+        sbCodedFlag[0] = coded ? (byte)1 : (byte)0;
+        int x0 = xs << rc.Log2SbW, y0 = ys << rc.Log2SbH;
+        if (!coded)
+        {
+            for (int y = y0; y < y0 + (1 << rc.Log2SbH); y++)
+            {
+                int start = y * width + x0, n = 1 << rc.Log2SbW;
+                rc.CoeffSignLevel.AsSpan(start, n).Clear();
+                rc.AbsLevel.AsSpan(start, n).Clear();
+                tb.Coeffs.Rest().Slice(start, n).Clear();
+            }
+            return;
+        }
+        if (i < rc.LastSubBlock) rc.InferSbCbf = 0;
+        InlineArray16<int> levels = default;
+        TsCodedLevels(lc, rc, levels, x0, y0, out int pass1, out int pass2);
+        TsStoreLevels(lc, rc, levels, x0, y0, pass1, pass2);
+    }
+
+    /// <summary>The two passes of context coded bins. Returns the number of positions in each of them.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void TsCodedLevels(VvcLocal lc, ResidualCoding rc, Span<int> levels, int x0, int y0, out int pass1, out int pass2)
+    {
+        VvcCabac c = lc.Ep.Cc;
+        Span<VvcCabacState> states = lc.Ep.CabacState;
+        Span<VvcCabacState> significant = states.Slice(SIG_COEFF_FLAG + 60, 3), greater = states.Slice(ABS_LEVEL_GTX_FLAG + 64, 8), signs = states.Slice(COEFF_SIGN_FLAG, 6);
+        ref VvcCabacState parity = ref states[PAR_LEVEL_FLAG + 32];
+        ReadOnlySpan<byte> scanX = rc.ScanXOff.Span(16), scanY = rc.ScanYOff.Span(16);
+        Span<sbyte> sign = rc.CoeffSignLevel;
+        int low = c.Low, range = c.Range, bins = rc.RemBinsPass1, width = rc.Tb.TbWidth, count = rc.NumSbCoeff, above1 = 0, n = 0;
+        bool bdpcmFlag = lc.Cu.BdpcmFlag[rc.Tb.CIdx] != 0, infer = true;
+        for (; n < count && bins >= 4; n++)
+        {
+            int x = x0 + scanX[n & 15], y = y0 + scanY[n & 15], off = y * width + x, left = 0, above = 0, level = 0, negative = 0;
+            if (x > 0) left = sign[off - 1];
+            if (y > 0) above = sign[off - width];
+            // the sign of a coefficient of the first pass is 0 where its level is 0
+            int sum = (left & 1) + (above & 1);
+            if (n != count - 1 || !infer)
+            {
+                bins--;
+                if (Bin(c, ref low, ref range, ref significant[sum]) == 0) goto next;
+                infer = false;
+            }
+            {
+                int inc = left == -above ? 0 : left >= 0 && above >= 0 ? 1 : 2;
+                negative = 1 - 2 * Bin(c, ref low, ref range, ref signs[bdpcmFlag ? inc + 3 : inc]);
+                bins -= 2;
+                level = 1;
+                if (Bin(c, ref low, ref range, ref greater[bdpcmFlag ? 3 : sum]) != 0)
+                {
+                    level = 2 + Bin(c, ref low, ref range, ref parity);
+                    above1 |= 1 << n;
+                    bins--;
+                }
+            }
+            next:
+            sign[off] = (sbyte)negative;
+            levels[n & 15] = level;
+        }
+        pass1 = n;
+        for (n = 0; n < count && bins >= 4; n++)
+        {
+            if ((above1 >> n & 1) == 0) continue;
+            for (int j = 4; j < 8; j++)
+            {
+                bins--;
+                if (Bin(c, ref low, ref range, ref greater[j]) == 0) break;
+                levels[n & 15] += 2;
+            }
+        }
+        pass2 = n;
+        (c.Low, c.Range, rc.RemBinsPass1) = (low, range, bins);
+    }
+
+    /// <summary>The remainders and the prediction of the levels; stores the coefficients.</summary>
+    private static void TsStoreLevels(VvcLocal lc, ResidualCoding rc, ReadOnlySpan<int> levels, int x0, int y0, int pass1, int pass2)
+    {
+        TransformBlock tb = rc.Tb;
+        ReadOnlySpan<byte> scanX = rc.ScanXOff.Span(16), scanY = rc.ScanYOff.Span(16);
+        Span<int> absLevel = rc.AbsLevel, coeffs = tb.Coeffs.Rest();
+        Span<sbyte> sign = rc.CoeffSignLevel;
+        int rice = lc.Sc.Sh.R.ShTsResidualCodingRiceIdxMinus1 + 1, width = tb.TbWidth, count = rc.NumSbCoeff;
+        int minX = tb.MinScanX, minY = tb.MinScanY, maxX = tb.MaxScanX, maxY = tb.MaxScanY;
+        bool predict = lc.Cu.BdpcmFlag[tb.CIdx] == 0;
+        for (int n = 0; n < count; n++)
+        {
+            int x = x0 + scanX[n & 15], y = y0 + scanY[n & 15], off = y * width + x, level = levels[n & 15];
+            if (n >= pass1)
+            {
+                level = AbsDecode(lc, rice);
+                if (level != 0) sign[off] = (sbyte)(1 - 2 * CoeffSignFlagDecode(lc));
+            }
+            else
+            {
+                if (level >= (n < pass2 ? 10 : 2)) level += 2 * AbsDecode(lc, rice);
+                if (predict && level > 0)
+                {
+                    int pred = Math.Max(x > 0 ? absLevel[off - 1] : 0, y > 0 ? absLevel[off - width] : 0);
+                    if (level == 1 && pred > 0) level = pred;
+                    else if (level <= pred) level--;
+                }
+            }
+            absLevel[off] = level;
+            coeffs[off] = sign[off] * level;
+            if (level == 0) continue;
+            maxX = Math.Max(maxX, x);
+            maxY = Math.Max(maxY, y);
+            minX = Math.Min(minX, x);
+            minY = Math.Min(minY, y);
+        }
+        (tb.MinScanX, tb.MinScanY, tb.MaxScanX, tb.MaxScanY) = (minX, minY, maxX, maxY);
+    }
 }
