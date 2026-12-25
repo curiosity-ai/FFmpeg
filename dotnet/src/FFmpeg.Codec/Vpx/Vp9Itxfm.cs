@@ -238,7 +238,8 @@ internal sealed class Vp9Itxfm
         var s = c.Slice(i, 8);
         var v = Vector256.Create((ReadOnlySpan<int>)s);
         Vector256<int>.Zero.CopyTo(s);
-        return Vector128.Narrow(v.GetLower(), v.GetUpper());
+        // the values fit
+        return Sse2.IsSupported ? Sse2.PackSignedSaturate(v.GetLower(), v.GetUpper()) : Vector128.Narrow(v.GetLower(), v.GetUpper());
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -290,9 +291,16 @@ internal sealed class Vp9Itxfm
         else Simd.Store8(dst, d, Vector128.Clamp(Simd.Load8(dst, d).AsInt16() + r, Vector128<short>.Zero, Vector128.Create((short)((1 << P.Depth) - 1))).AsByte());
     }
 
-    /// <summary>8x8.</summary>
+    /// <summary>8x8. A method per pass, because the JIT stops to inline in methods that get too big.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Add8<P, K1, K2, Z>(byte[] dst, int d, int stride, Span<int> c) where P : struct, IPixel where K1 : struct, IKind where K2 : struct, IKind where Z : struct, IVp9Inputs
+    {
+        First8<K1, Z>(c, _x8);
+        Second8<P, K2, Z>(dst, d, stride, _x8);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Add8<P, K1, K2, Z>(byte[] dst, int d, int stride, Span<int> c) where P : struct, IPixel where K1 : struct, IKind where K2 : struct, IKind where Z : struct, IVp9Inputs
+    private static void First8<K1, Z>(Span<int> c, Vector128<short>[] x) where K1 : struct, IKind where Z : struct, IVp9Inputs
     {
         c = c[..64];
         Vector128<short> x0 = Take8(c, 0), x1 = Take8(c, 8), x2 = default, x3 = default, x4 = default, x5 = default, x6 = default, x7 = default;
@@ -311,6 +319,17 @@ internal sealed class Vp9Itxfm
             x3 = Simd.High64(b1, b3).AsInt16();
         }
         else Simd.Transpose8(ref x0, ref x1, ref x2, ref x3, ref x4, ref x5, ref x6, ref x7);
+        var y = x.AsSpan(0, 8);
+        (y[0], y[1], y[2], y[3]) = (x0, x1, x2, x3);
+        if (!Z.HalfZero) (y[4], y[5], y[6], y[7]) = (x4, x5, x6, x7);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Second8<P, K2, Z>(byte[] dst, int d, int stride, Vector128<short>[] x) where P : struct, IPixel where K2 : struct, IKind where Z : struct, IVp9Inputs
+    {
+        var y = x.AsSpan(0, 8);
+        Vector128<short> x0 = y[0], x1 = y[1], x2 = y[2], x3 = y[3], x4 = default, x5 = default, x6 = default, x7 = default;
+        if (!Z.HalfZero) (x4, x5, x6, x7) = (y[4], y[5], y[6], y[7]);
         if (K2.IsAdst) T8.Iadst8(ref x0, ref x1, ref x2, ref x3, ref x4, ref x5, ref x6, ref x7);
         else T8.Idct8<Z>(ref x0, ref x1, ref x2, ref x3, ref x4, ref x5, ref x6, ref x7);
         AddRows8<P>(dst, d, d + stride, Vector256.Create(x0, x1));
@@ -470,7 +489,7 @@ internal sealed class Vp9Itxfm
         if (Avx512BW.IsSupported)
         {
             var x = _x32.AsSpan(0, 32);
-            for (int k = 0; k < (Z.MostZero ? 8 : Z.HalfZero ? 16 : 32); k++) x[k] = Vector512.Create(l[k], r[k]);
+            for (int k = 0; k < (Z.MostZero ? 8 : Z.HalfZero ? 16 : 32); k++) x[k] = Avx512F.InsertVector256(l[k].AsInt64().ToVector512(), r[k].AsInt64(), 1).AsInt16();
             T32.Idct32<Z>(x, _x32.AsSpan(32, 32));
             for (int y = 0; y < x.Length; y++, d += stride) AddRow32<P>(dst, d, Avx512BW.MultiplyHighRoundScale(x[y], Vector512.Create((short)512)));
             return;
