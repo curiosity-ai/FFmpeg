@@ -923,7 +923,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>encode_nonrd_sb_row.</summary>
     private void EncodeRowFast(in TileInfo tile, int miRow)
     {
-        var rc = Cpi.Rc;
+        ref var rc = ref Cpi.Rc;
         Array.Clear(LeftSegContext);
         foreach (var p in Planes) Array.Clear(p.LeftBase);
         for (int miCol = tile.MiColStart; miCol < tile.MiColEnd; miCol += 8)

@@ -772,7 +772,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_rd_pick_inter_mode_sb.</summary>
     public void RdPickInterMode(int miRow, int miCol, ref RdCost result, int bsize, ModeContext ctx, long bestSoFar)
     {
-        var rc = Cpi.Rc;
+        ref var rc = ref Cpi.Rc;
         int segment = Mi.SegmentId, skipFlags = Sf.ModeSearchSkipFlags, bestIndex = -1, refFlags = Cpi.RefFrameFlags;
         bool rect = Num4x4BlocksWideLookup[bsize] != Num4x4BlocksHighLookup[bsize], bestSkippable = false, bestSkip2 = false, select = Cm.ReferenceMode == ReferenceModeSelect;
         long bestRd = bestSoFar, bestIntraRd = long.MaxValue;
@@ -1081,7 +1081,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_rd_pick_inter_mode_sub8x8.</summary>
     public void RdPickInterModeSub8x8(int miRow, int miCol, ref RdCost result, int bsize, ModeContext ctx, long bestSoFar)
     {
-        var rc = Cpi.Rc;
+        ref var rc = ref Cpi.Rc;
         int segment = Mi.SegmentId, bestIndex = 0, refFlags = Cpi.RefFrameFlags, refSkip0 = 0, refSkip1 = 0, filter = Switchable, rateUvIntra = int.MaxValue, modeUv = DcPred;
         int intraPenalty = IntraCostPenalty(bsize, Cm.BaseQIndex, Cm.YDcDeltaQ);
         long bestRd = bestSoFar, bestYrd = bestSoFar;

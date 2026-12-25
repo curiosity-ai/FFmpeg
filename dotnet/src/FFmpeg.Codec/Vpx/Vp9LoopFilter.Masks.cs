@@ -1,0 +1,145 @@
+// Port of mask_edges in libavcodec/vp9block.c and of the filter_plane functions of libavcodec/vp9lpf.c (LGPL-2.1-or-later).
+using FFmpeg.Codec.Dsp;
+
+namespace FFmpeg.Codec.Vpx;
+
+/// <summary>Which edges of a superblock are filtered and how; for the decoder and the encoder.</summary>
+internal sealed partial class Vp9LoopFilter
+{
+    /// <summary>
+    /// Adds the edges of a block to the masks of its superblock and plane: [column or row edges 2][row 8][16, 8, 4 wide, inner 4 wide]. The size is in units of 8
+    /// luma samples, as are the ends of the picture if it has an odd size.
+    /// </summary>
+    public static void MaskEdges(Span<byte> mask, int ssH, int ssV, int row7, int col7, int w, int h, int colEnd, int rowEnd, int tx, bool skipInter)
+    {
+        // For chroma two subsampled blocks are filtered at once with the mode of the top left one, so the odd parts of blocks below
+        // 16x16 are ignored.
+        if (tx == 0 && (ssV | ssH) != 0)
+        {
+            if (h == ssV)
+            {
+                if ((row7 & 1) != 0) return;
+                if (rowEnd == 0) h++;
+            }
+            if (w == ssH)
+            {
+                if ((col7 & 1) != 0) return;
+                if (colEnd == 0) w++;
+            }
+        }
+        var cols = mask[..32];
+        var rows = mask.Slice(32, 32);
+        int wideCol = ssH != 0 ? 0x01 : 0x11, wideRow = ssV != 0 ? 0x07 : 0x03;
+        int t = 1 << col7, mCol = (t << w) - t;
+        if (tx == 0 && !skipInter)
+        {
+            // 8 wide filters on 32 sample edges, else 4 wide ones
+            int m8 = mCol & wideCol, m4 = mCol - m8;
+            for (int y = row7; y < h + row7; y++)
+            {
+                int id = (y & wideRow) == 0 ? 1 : 2;
+                cols[4 * y + 1] |= (byte)m8;
+                cols[4 * y + 2] |= (byte)m4;
+                // if the odd column at the right edge is not filtered, odd rows are not either (libvpx)
+                rows[4 * y + id] |= (byte)((ssH & ssV) != 0 && (colEnd & 1) != 0 && (y & 1) != 0 ? (t << (w - 1)) - t : mCol);
+                if (ssH == 0) cols[4 * y + 3] |= (byte)mCol;
+                if (ssV == 0) rows[4 * y + 3] |= (byte)(ssH != 0 && (colEnd & 1) != 0 ? (t << (w - 1)) - t : mCol);
+            }
+        }
+        else if (!skipInter)
+        {
+            ReadOnlySpan<byte> masks = [0xff, 0x55, 0x11, 0x01];
+            int id = tx == 1 ? 1 : 0, l2 = tx + ssH - 1, mRow = mCol & masks[l2];
+            // at odd chroma edges the 8 wide filter is used to stay inside of the picture
+            if (ssH != 0 && tx > 1 && (w ^ (w - 1)) == 1)
+            {
+                int m16 = ((t << (w - 1)) - t) & masks[l2], m8 = mRow - m16;
+                for (int y = row7; y < h + row7; y++)
+                {
+                    cols[4 * y] |= (byte)m16;
+                    cols[4 * y + 1] |= (byte)m8;
+                }
+            }
+            else
+                for (int y = row7; y < h + row7; y++) cols[4 * y + id] |= (byte)mRow;
+
+            int step = 1 << (tx + ssV - 1);
+            if (ssV != 0 && tx > 1 && (h ^ (h - 1)) == 1)
+            {
+                int y = row7;
+                for (; y < h + row7 - 1; y += step) rows[4 * y] |= (byte)mCol;
+                if (y - row7 == h - 1) rows[4 * y + 1] |= (byte)mCol;
+            }
+            else
+                for (int y = row7; y < h + row7; y += step) rows[4 * y + id] |= (byte)mCol;
+        }
+        else if (tx != 0)
+        {
+            rows[4 * row7 + (tx == 1 || h == ssV ? 1 : 0)] |= (byte)mCol;
+            int id = tx == 1 || w == ssH ? 1 : 0;
+            for (int y = row7; y < h + row7; y++) cols[4 * y + id] |= (byte)t;
+        }
+        else
+        {
+            int t8 = t & wideCol, t4 = t - t8;
+            for (int y = row7; y < h + row7; y++)
+            {
+                cols[4 * y + 2] |= (byte)t4;
+                cols[4 * y + 1] |= (byte)t8;
+            }
+            rows[4 * row7 + ((row7 & wideRow) == 0 ? 1 : 2)] |= (byte)mCol;
+        }
+    }
+
+    /// <summary>Filter for the first half of an edge.</summary>
+    private static int Kind(int m16, int m8, int any, int x) =>
+        (any & x) == 0 ? None : (m16 & x) != 0 ? Wide16 : (m8 & x) != 0 ? Wide8 : Wide4;
+
+    /// <summary>Filter for the second half. The widest one is only used if the first half has it too, and excludes others then.</summary>
+    private static int SecondKind(int first, int m16, int m8, int any, int x) => first == Wide16
+        ? (m16 & x) != 0 ? Wide16 : None
+        : (any & x) == 0 ? None : (m8 & x) != 0 ? Wide8 : Wide4;
+
+    public void FilterCols<P>(int col, int ssH, int ssV, ReadOnlySpan<byte> level, ReadOnlySpan<byte> mask, byte[] a, int d, int stride) where P : struct, IPixel
+    {
+        for (int y = 0; y < 8; y += 2 << ssV, d += 16 * stride)
+        {
+            var ma = mask.Slice(4 * y, 4);
+            var mb = mask.Slice(4 * (y + 1 + ssV), 4);
+            int anyA = ma[0] | ma[1] | ma[2], anyB = mb[1] | mb[2], innerA = ma[3], innerB = mb[3], all = anyA | anyB | innerA | innerB;
+            int la = 8 * y, lb = 8 * (y + 1 + ssV);
+            for (int x = 1, i = 0; (all & ~(x - 1)) != 0; x <<= 1, i++)
+            {
+                int o = d + (8 * i >> ssH) * P.Size, l = i >> ssH << ssH;
+                if (((anyA | anyB) & x) != 0 && (col != 0 || x > 1))
+                {
+                    int kind = Kind(ma[0], ma[1], anyA, x);
+                    Columns<P>(a, o, stride, kind, level[la + l], SecondKind(kind, mb[0], mb[1], anyB, x), level[lb + l]);
+                }
+                if (ssH == 0 && ((innerA | innerB) & x) != 0)
+                    Columns<P>(a, o + 4 * P.Size, stride, Kind(0, 0, innerA, x), level[la + l], Kind(0, 0, innerB, x), level[lb + l]);
+            }
+        }
+    }
+
+    public void FilterRows<P>(int row, int ssH, int ssV, ReadOnlySpan<byte> level, ReadOnlySpan<byte> mask, byte[] a, int d, int stride) where P : struct, IPixel
+    {
+        for (int y = 0; y < 8; y++, d += 8 * stride >> ssV)
+        {
+            var m = mask.Slice(4 * y, 4);
+            int any = m[0] | m[1] | m[2], inner = m[3], all = any | inner;
+            int l = 8 * (y >> ssV << ssV), step = 1 + ssH;
+            for (int x = 1, i = 0; (all & ~(x - 1)) != 0; x <<= 2 << ssH, i += 2 << ssH)
+            {
+                int x2 = x << step, o = d + (8 * i >> ssH) * P.Size;
+                if ((row | y) != 0 && (any & (x | x2)) != 0)
+                {
+                    int kind = Kind(m[0], m[1], any, x);
+                    Rows<P>(a, o, stride, kind, level[l + i], SecondKind(kind, m[0], m[1], any, x2), level[l + i + step]);
+                }
+                if (ssV == 0 && (inner & (x | x2)) != 0)
+                    Rows<P>(a, o + 4 * stride, stride, Kind(0, 0, inner, x), level[l + i], Kind(0, 0, inner, x2), level[l + i + step]);
+            }
+        }
+    }
+}

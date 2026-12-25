@@ -165,6 +165,9 @@ internal sealed class Segmentation
     public void Set(int segment, int feature, int value) => FeatureData[segment * 4 + feature] = (short)value;
     public void EnableFeature(int segment, int feature) => FeatureMask[segment] |= 1 << feature;
     public void DisableFeature(int segment, int feature) => FeatureMask[segment] &= ~(1 << feature);
+    /// <summary>vp9_enable_segmentation and vp9_disable_segmentation.</summary>
+    public void Enable() => Enabled = UpdateMap = UpdateData = true;
+    public void Disable() => Enabled = UpdateMap = UpdateData = false;
     /// <summary>vp9_clearall_segfeatures.</summary>
     public void ClearAll()
     {

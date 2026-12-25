@@ -357,4 +357,52 @@ internal static class VpxDsp
         for (; i < a.Length; i++) sum += a[i] * a[i];
         return sum;
     }
+
+    /// <summary>Squared differences of a row of bytes.</summary>
+    public static long RowSse8(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
+    {
+        long sum = 0;
+        int i = 0;
+        b = b[..a.Length];
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var s = Vector256<uint>.Zero;
+            for (; i + 16 <= a.Length; i += 16)
+            {
+                var d = Vector256.WidenLower(Vector256.Create(Vector128.Create(a.Slice(i, 16)), default)).AsInt16() - Vector256.WidenLower(Vector256.Create(Vector128.Create(b.Slice(i, 16)), default)).AsInt16();
+                var (l, h) = Vector256.Widen(d);
+                s += (l * l + h * h).AsUInt32();
+            }
+            var t = Vector256.WidenLower(s) + Vector256.WidenUpper(s);
+            sum = (long)Vector256.Sum(t);
+        }
+        for (; i < a.Length; i++) sum += (a[i] - b[i]) * (a[i] - b[i]);
+        return sum;
+    }
+
+    /// <summary>Squared differences of a row of 16 bit samples.</summary>
+    public static long RowSse16(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
+    {
+        long sum = 0;
+        int i = 0;
+        b = b[..a.Length];
+        if (Vector256.IsHardwareAccelerated)
+        {
+            var s = Vector256<ulong>.Zero;
+            for (; i + 32 <= a.Length; i += 32)
+            {
+                var d = Vector256.Create(a.Slice(i, 32)).AsInt16() - Vector256.Create(b.Slice(i, 32)).AsInt16();
+                var (l, h) = Vector256.Widen(d);
+                var q = (l * l + h * h).AsUInt32();
+                s += Vector256.WidenLower(q) + Vector256.WidenUpper(q);
+            }
+            sum = (long)Vector256.Sum(s);
+        }
+        for (; i < a.Length; i += 2)
+        {
+            long d = (a[i] | a[i + 1] << 8) - (b[i] | b[i + 1] << 8);
+            sum += d * d;
+        }
+        return sum;
+    }
 }

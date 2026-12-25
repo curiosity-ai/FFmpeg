@@ -79,6 +79,17 @@ internal sealed class Vp9Common
         return BitDepth == 8 ? Vp9EncTables.AcQlookup[q] : BitDepth == 10 ? Vp9EncTables.AcQlookup10[q] : Vp9EncTables.AcQlookup12[q];
     }
 
+    /// <summary>vp9_convert_qindex_to_q.</summary>
+    public double QIndexToQ(int q) => AcQuant(q, 0) / (BitDepth == 8 ? 4.0 : BitDepth == 10 ? 16.0 : 64.0);
+
+    /// <summary>vp9_convert_q_to_qindex.</summary>
+    public int QToQIndex(double q)
+    {
+        int i = 0;
+        while (i < MaxQ && QIndexToQ(i) < q) i++;
+        return i;
+    }
+
     /// <summary>vp9_set_mb_mi.</summary>
     public void SetSize(int width, int height)
     {

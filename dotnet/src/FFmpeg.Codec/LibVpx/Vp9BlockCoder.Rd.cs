@@ -210,7 +210,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_initialize_me_consts.</summary>
     public void InitializeMeConsts(int qindex)
     {
-        double q = RateControl.QIndexToQ(Cm, qindex);
+        double q = Cm.QIndexToQ(qindex);
         SadPerBit16 = (int)(0.0418 * q + 2.4107);
         SadPerBit4 = (int)(0.063 * q + 2.742);
     }

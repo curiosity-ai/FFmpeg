@@ -21,7 +21,7 @@ internal sealed class Vp9EncoderConfig
     /// <summary>g_timebase_in_ts: ticks of 1/10000000 s per time stamp of the application, as a fraction.</summary>
     public long TimebaseInTsNum, TimebaseInTsDen;
     public long TargetBandwidth;
-    public int NoiseSensitivity, Sharpness, Speed, RcMaxIntraBitratePct, RcMaxInterBitratePct, GfCbrBoostPct;
+    public int NoiseSensitivity, Sharpness, Speed, RcMaxIntraBitratePct;
     public EncodeMode Mode;
     public int Pass;
     public bool AutoKey;
