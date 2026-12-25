@@ -124,14 +124,14 @@ internal static partial class Vvc
     }
 
     /// <summary>part of 8.7.4 Transformation process for scaled transform coefficients</summary>
-    internal static void DeriveTransformType(VvcFrameCtx fc, VvcLocal lc, TransformBlock tb, Ptr<int> trh, Ptr<int> trv)
+    internal static void DeriveTransformType(VvcFrameCtx fc, VvcLocal lc, TransformBlock tb, ref int trh, ref int trv)
     {
         CodingUnit cu = lc.Cu;
         VvcSps sps = fc.Ps.Sps;
         bool implicitMtsEnabled = false;
         if (tb.CIdx != 0 || (cu.IspSplitType != ISP_NO_SPLIT && cu.LfnstIdx != 0))
         {
-            trh[0] = trv[0] = VVC_DCT2;
+            trh = trv = VVC_DCT2;
             return;
         }
 
@@ -146,37 +146,36 @@ internal static partial class Vvc
             int h = tb.TbHeight;
             if (cu.SbtFlag != 0)
             {
-                trh[0] = cu.SbtHorizontalFlag != 0 || cu.SbtPosFlag != 0 ? VVC_DST7 : VVC_DCT8;
-                trv[0] = cu.SbtHorizontalFlag == 0 || cu.SbtPosFlag != 0 ? VVC_DST7 : VVC_DCT8;
+                trh = cu.SbtHorizontalFlag != 0 || cu.SbtPosFlag != 0 ? VVC_DST7 : VVC_DCT8;
+                trv = cu.SbtHorizontalFlag == 0 || cu.SbtPosFlag != 0 ? VVC_DST7 : VVC_DCT8;
             }
             else
             {
-                trh[0] = w >= 4 && w <= 16 ? VVC_DST7 : VVC_DCT2;
-                trv[0] = h >= 4 && h <= 16 ? VVC_DST7 : VVC_DCT2;
+                trh = w >= 4 && w <= 16 ? VVC_DST7 : VVC_DCT2;
+                trv = h >= 4 && h <= 16 ? VVC_DST7 : VVC_DCT2;
             }
             return;
         }
-        trh[0] = DeriveTransformTypeMtsToTrh[cu.MtsIdx];
-        trv[0] = DeriveTransformTypeMtsToTrv[cu.MtsIdx];
+        trh = DeriveTransformTypeMtsToTrh[cu.MtsIdx];
+        trv = DeriveTransformTypeMtsToTrv[cu.MtsIdx];
+    }
+
+    private static void SetBits(this Span<uint> lines, uint bits)
+    {
+        foreach (ref uint line in lines) line |= bits;
     }
 
     internal static int AddReconstructedArea(VvcLocal lc, int chType, int x0, int y0, int w, int h)
     {
-        VvcSps sps = lc.Fc.Ps.Sps;
-        int hs = sps.Hshift[chType];
-        int vs = sps.Vshift[chType];
-        HPtr<ReconstructedArea> a = default;
-
         if (lc.NumRas[chType] >= (MAX_CTU_SIZE >> MIN_CU_LOG2) * (MAX_CTU_SIZE >> MIN_CU_LOG2))
             return ErrInvalidData;
-
-        a = lc.Ras.H(chType * 1024 + lc.NumRas[chType]);
-        a.V.X = x0 >> hs;
-        a.V.Y = y0 >> vs;
-        a.V.W = w >> hs;
-        a.V.H = h >> vs;
         lc.NumRas[chType]++;
 
+        int ctbMask = lc.Fc.Ps.Sps.CtbSizeY - 1, x = (x0 & ctbMask) >> 2, y = (y0 & ctbMask) >> 2;
+        // the rightmost and the lowest block may not have all of their 4 samples
+        int columns = ((x0 & 3) + w + 3) >> 2, rows = ((y0 & 3) + h + 3) >> 2;
+        lc.DoneRows.AsSpan(32 * chType + y, rows).SetBits(uint.MaxValue >> 32 - columns << x);
+        lc.DoneColumns.AsSpan(32 * chType + x, columns).SetBits(uint.MaxValue >> 32 - rows << y);
         return 0;
     }
 
@@ -626,7 +625,7 @@ internal static partial class Vvc
 
                     if (cu.ApplyLfnstFlag[cIdx] != 0)
                         IlfnstTransform(lc, tb);
-                    DeriveTransformType(fc, lc, tb, new Ptr<int>(ref trh), new Ptr<int>(ref trv));
+                    DeriveTransformType(fc, lc, tb, ref trh, ref trv);
                     if (tb.TbWidth > 1 && tb.TbHeight > 1)
                         Itx2d(fc, tb, trh, trv);
                     else
@@ -671,12 +670,12 @@ internal static partial class Vvc
         PredictionUnit pu = cu.Pu;
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = fc.Ps.Sps;
-        HPtr<Mv> bv = pu.Mi.Mv.H();
+        Mv bv = pu.Mi.Mv[0];
         int hs = sps.Hshift[cIdx];
         int vs = sps.Vshift[cIdx];
         int ps = sps.PixelShift;
-        int refX = (cu.X0 >> hs) + (bv.V.X >> 4 + hs) & (fc.Tab.Sz.IbcBufferWidth >> hs) - 1;
-        int refY = (cu.Y0 >> vs) + (bv.V.Y >> 4 + vs) & (1 << sps.CtbLog2SizeY >> vs) - 1;
+        int refX = (cu.X0 >> hs) + (bv.X >> 4 + hs) & (fc.Tab.Sz.IbcBufferWidth >> hs) - 1;
+        int refY = (cu.Y0 >> vs) + (bv.Y >> 4 + vs) & (1 << sps.CtbLog2SizeY >> vs) - 1;
         int w = cu.CbWidth >> hs;
         int h = cu.CbHeight >> vs;
         int ibcBufWidth = fc.Tab.Sz.IbcBufferWidth >> hs;    // IbcBufWidthY and IbcBufWidthC
@@ -715,7 +714,7 @@ internal static partial class Vvc
         VvcSps sps = fc.Ps.Sps;
         int start = 0, end = 0;
 
-        VvcChannelRange(new Ptr<int>(ref start), new Ptr<int>(ref end), cu.TreeType, sps.R.SpsChromaFormatIdc);
+        VvcChannelRange(ref start, ref end, cu.TreeType, sps.R.SpsChromaFormatIdc);
 
         for (int cIdx = start; cIdx < end; cIdx++)
         {
@@ -776,6 +775,8 @@ internal static partial class Vvc
         int ret = 0;
 
         lc.NumRas[0] = lc.NumRas[1] = 0;
+        lc.DoneRows.AsSpan().Clear();
+        lc.DoneColumns.AsSpan().Clear();
         lc.Lmcs.XVpdu = -1;
         lc.Lmcs.YVpdu = -1;
         VvcDecodeNeighbour(lc, xCtb, yCtb, rx, ry, rs);

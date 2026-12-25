@@ -1,6 +1,8 @@
 // Port of libavcodec/vvc/*.h, data.c and the tables of the other files (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
+using static FFmpeg.Codec.Vvc.Vvc;
 
 namespace FFmpeg.Codec.Vvc;
 
@@ -49,7 +51,7 @@ internal sealed partial class CodingUnit
     public int MipChromaDirectFlag;
     public Arr3<int> BdpcmFlag;
     public Arr3<int> ApplyLfnstFlag;
-    public readonly CodingUnitTus Tus = new();
+    public CodingUnitTus Tus;
     public Arr4<sbyte> Qp;
     public Palette[] Plt = null!;
     public readonly PredictionUnit Pu = new();
@@ -813,22 +815,26 @@ internal sealed partial class H266RefPicLists
 internal sealed partial class MotionInfo
 {
     public int MotionModelIdc;
-    public readonly sbyte[] RefIdx = new sbyte[2];
+    public Arr2<sbyte> RefIdx;
     public byte HpelIfIdx;
     public byte BcwIdx;
     public int PredFlag;
-    public readonly Mv[] Mv = new Mv[6];
+    public Arr6<Mv> Mv;
     public int NumSbX;
     public int NumSbY;
+
+    /// <summary>The control points of list 0 or 1.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Span<Mv> MvOf(int lx) => ((Span<Mv>)Mv).Slice(3 * lx, 3);
 
     public void Reset()
     {
         MotionModelIdc = default;
-        Array.Clear(RefIdx);
+        RefIdx[0] = RefIdx[1] = 0;
         HpelIfIdx = default;
         BcwIdx = default;
         PredFlag = default;
-        Array.Clear(Mv);
+        Mv = default;
         NumSbX = default;
         NumSbY = default;
     }
@@ -903,8 +909,12 @@ internal sealed partial class PredictionUnit
     public byte BdofFlag;
     public readonly short[] DiffMvX = new short[32];
     public readonly short[] DiffMvY = new short[32];
-    public readonly int[] CbProfFlag = new int[2];
+    public Arr2<int> CbProfFlag;
 
+    /// <summary>
+    /// memset of the C structure, except for the arrays that are only valid when a flag says so: GpmMv is written before
+    /// MergeGpmFlag is used, DiffMvX/Y together with CbProfFlag.
+    /// </summary>
     public void Reset()
     {
         GeneralMergeFlag = default;
@@ -913,23 +923,12 @@ internal sealed partial class PredictionUnit
         MergeSubblockFlag = default;
         MergeGpmFlag = default;
         GpmPartitionIdx = default;
-        Array.Clear(GpmMv);
         SymMvdFlag = default;
         Mi.Reset();
         DmvrFlag = default;
         BdofFlag = default;
-        Array.Clear(DiffMvX);
-        Array.Clear(DiffMvY);
-        Array.Clear(CbProfFlag);
+        CbProfFlag[0] = CbProfFlag[1] = 0;
     }
-}
-
-internal struct ReconstructedArea
-{
-    public int X;
-    public int Y;
-    public int W;
-    public int H;
 }
 
 internal sealed partial class RefPicList
@@ -1129,6 +1128,36 @@ internal sealed partial class VvcLmcs
     public readonly LmcsCurve FwdCurve = new(), InvCurve = new();
     public readonly uint[] Pivot = new uint[17];
     public readonly ushort[] ChromaScaleCoeff = new ushort[16];
+    /// <summary>What the tables have been made from; the bit depth in the first element is 0 if they are not valid.</summary>
+    private readonly int[] _source = new int[5 + 2 * LMCS_MAX_BIN_SIZE];
+
+    /// <summary>Whether the tables are already those of this APS. Most streams keep one for many pictures, and C derives it again for each.</summary>
+    public bool IsMadeFrom(H266RawAPS aps, int bitDepth)
+    {
+        Span<int> source = stackalloc int[5 + 2 * LMCS_MAX_BIN_SIZE];
+        Describe(source, aps, bitDepth);
+        return source.SequenceEqual(_source);
+    }
+
+    public void SetSource(H266RawAPS? aps, int bitDepth)
+    {
+        if (aps is null) _source[0] = 0;
+        else Describe(_source, aps, bitDepth);
+    }
+
+    private static void Describe(Span<int> d, H266RawAPS aps, int bitDepth)
+    {
+        d[0] = bitDepth;
+        d[1] = aps.LmcsMinBinIdx;
+        d[2] = aps.LmcsDeltaMaxBinIdx;
+        d[3] = aps.LmcsDeltaAbsCrs;
+        d[4] = aps.LmcsDeltaSignCrsFlag;
+        for (int i = 0; i < LMCS_MAX_BIN_SIZE; i++)
+        {
+            d[5 + i] = aps.LmcsDeltaAbsCw[i];
+            d[5 + LMCS_MAX_BIN_SIZE + i] = aps.LmcsDeltaSignCwFlag[i];
+        }
+    }
 }
 
 internal sealed partial class VvcLocal
@@ -1148,7 +1177,8 @@ internal sealed partial class VvcLocal
     public CodingUnit Cu = null!;
     public int BoundaryFlags;
     public readonly int[] NumRas = new int[2];
-    public readonly ReconstructedArea[] Ras = new ReconstructedArea[2048];
+    /// <summary>For luma and chroma: the 4x4 luma blocks of each row (column) of the coding tree block that are reconstructed.</summary>
+    public readonly uint[] DoneRows = new uint[64], DoneColumns = new uint[64];
     public readonly NeighbourAvailable Na = new();
     public readonly VVCLocalContextPred Pred = new();
     public readonly VVCLocalContextSao Sao = new();
@@ -1288,10 +1318,10 @@ internal struct VvcWindow
     public int BottomOffset;
 }
 
-internal sealed partial class CodingUnitTus
+internal struct CodingUnitTus
 {
-    public TransformUnit Head = null!;
-    public TransformUnit Tail = null!;
+    public TransformUnit Head;
+    public TransformUnit Tail;
 }
 
 internal sealed partial class RefPicListTab

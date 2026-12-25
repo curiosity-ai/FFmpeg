@@ -1,7 +1,9 @@
 // Port of libavcodec/vvc/intra_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
+using FFmpeg.Codec.Dsp;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.Vvc.Vvc;
 
@@ -32,10 +34,34 @@ internal sealed partial class VvcDsp<P>
     private static void Splat(Pix<P> p, int v, int n)
     {
         var d = p.Bytes(n);
-        if (P.Size == 1) d.Fill((byte)v);
-        else for (int i = 0; i < d.Length; i += 2) (d[i], d[i + 1]) = ((byte)v, (byte)(v >> 8));
+        if (P.Size == 1)
+        {
+            Simd.Fill(d, (byte)v);
+            return;
+        }
+        var x = Vector256.Create((ushort)v).AsByte();
+        for (; d.Length >= 32; d = d[32..]) x.CopyTo(d);
+        if (d.Length >= 16)
+        {
+            x.GetLower().CopyTo(d);
+            d = d[16..];
+        }
+        for (; d.Length >= 2; d = d[2..]) BinaryPrimitives.WriteUInt16LittleEndian(d, (ushort)v);
     }
 
+    /// <summary>A column of samples as a row.</summary>
+    private static void CopyColumn(Pix<P> src, int stride, Pix<P> dst, int n)
+    {
+        if (n <= 0) return;
+        var d = dst.Bytes(n);
+        byte[] a = src.A;
+        int o = src.O;
+        stride *= P.Size;
+        if (P.Size == 1)
+            for (int i = 0; i < d.Length; i++, o += stride) d[i] = a[o];
+        else
+            for (; d.Length >= 2; d = d[2..], o += stride) BinaryPrimitives.WriteUInt16LittleEndian(d, BinaryPrimitives.ReadUInt16LittleEndian(new ReadOnlySpan<byte>(a, o, 2)));
+    }
 
     private void CclmLinearPred(VvcFrameCtx fc, int x0, int y0,
         int w, int h, Pix<P> pdsy, Ptr<int> a, Ptr<int> b, Ptr<int> k)
@@ -45,6 +71,11 @@ internal sealed partial class VvcDsp<P>
             int cIdx = i + 1;
             int stride = fc.Frame.Linesize[cIdx] >> P.Size - 1;
             Pix<P> src = new Pix<P>(fc.Frame.Data[cIdx]) + (x0 >> sps.Hshift[cIdx]) + (y0 >> sps.Vshift[cIdx]) * stride;
+            if (Simd256 && w >= 4)
+            {
+                CclmLinearAvx2(pdsy.A, src, stride, w, h, a[i], b[i], k[i]);
+                continue;
+            }
             for (int y = 0; y < h; y++) {
                 for (int x = 0; x < w; x++) {
                     int dsy = pdsy[y * w + x];
@@ -306,12 +337,20 @@ internal sealed partial class VvcDsp<P>
                 (pdsy + i * w).CopyFrom(source + i * stride, w);
             return;
         }
+        bool collocated = vs != 0 && sps.R.SpsChromaVerticalCollocatedFlag != 0;
+        int columns = w;
+        if (Simd256 && w >= 4 && (availT != 0 || !collocated)) {
+            CclmLumaAvx2(source, stride, pdsy.A, w, h, vs != 0, collocated);
+            if (availL != 0)
+                return;
+            columns = 1; // the one that has nothing to its left
+        }
         for (int i = 0; i < h; i++) {
             Pix<P> src  = source;
             Pix<P> l = left;
             Pix<P> t = top;
             if (vs == 0) {
-                for (int j = 0; j < w; j++) {
+                for (int j = 0; j < columns; j++) {
                     int pred  = (l[0] + 2 * src[0 + stride * (0)] + src[1 + stride * (0)] + 2) >> 2;
                     pdsy[i * w + j] = pred;
                     src += 2;
@@ -320,7 +359,7 @@ internal sealed partial class VvcDsp<P>
 
             } else {
                 if (sps.R.SpsChromaVerticalCollocatedFlag != 0)  {
-                    for (int j = 0; j < w; j++) {
+                    for (int j = 0; j < columns; j++) {
                         int pred  = (l[0] + t[0] + 4 * src[0 + stride * (0)] + src[1 + stride * (0)] + src[0 + stride * (1)] + 4) >> 3;
                         pdsy[i * w + j] = pred;
                         src += 2;
@@ -328,7 +367,7 @@ internal sealed partial class VvcDsp<P>
                         l = src - 1;
                     }
                 } else {
-                    for (int j = 0; j < w; j++) {
+                    for (int j = 0; j < columns; j++) {
                         int pred  = (l[0] + l[stride] + 2 * src[0 + stride * (0)] + 2 * src[0 + stride * (1)] + src[1 + stride * (0)] + src[1 + stride * (1)] + 4) >> 3;
 
                         pdsy[i * w + j] = pred;
@@ -479,11 +518,16 @@ internal sealed partial class VvcDsp<P>
         int unfilterLastOne)
     {
         filteredLeft[-1] = filteredTop[-1] = (left[0] +  2 * left[-1] + top[0] + 2 ) >> 2;
-        for (int i = 0; i < leftSize - unfilterLastOne; i++) {
-            filteredLeft[i] = (left[i- 1] + 2 * left[i] + left[i + 1] + 2) >> 2;
-        }
-        for (int i = 0; i < topSize - unfilterLastOne; i++) {
-            filteredTop[i] = (top[i-1] + 2 * top[i] + top[i + 1] + 2) >> 2;
+        if (Simd256) {
+            SmoothAvx2(left, filteredLeft, leftSize - unfilterLastOne);
+            SmoothAvx2(top, filteredTop, topSize - unfilterLastOne);
+        } else {
+            for (int i = 0; i < leftSize - unfilterLastOne; i++) {
+                filteredLeft[i] = (left[i- 1] + 2 * left[i] + left[i + 1] + 2) >> 2;
+            }
+            for (int i = 0; i < topSize - unfilterLastOne; i++) {
+                filteredTop[i] = (top[i-1] + 2 * top[i] + top[i + 1] + 2) >> 2;
+            }
         }
         if (unfilterLastOne != 0) {
             filteredTop[topSize - 1] = top[topSize - 1];
@@ -542,8 +586,7 @@ internal sealed partial class VvcDsp<P>
         }
 
         leftAvailable = VvcGetLeftAvailable(lc, x, y, unfilterLeftSize, cIdx);
-        for (int i = 0; i < leftAvailable; i++)
-            left[i] = src[refLine + stride * (i)];
+        CopyColumn(src + refLine, stride, left, leftAvailable);
 
         topAvailable = VvcGetTopAvailable(lc, x, y, unfilterTopSize, cIdx);
         top.CopyFrom(src + refLine * stride, topAvailable);
@@ -615,6 +658,10 @@ internal sealed partial class VvcDsp<P>
     private void PredPdpc(Pix<P> src, Pix<P> top, Pix<P> left,
                                 int w, int h, int stride, int mode)
     {
+        if (Simd256) {
+            PdpcAvx2(src, top, left, w, h, stride, mode);
+            return;
+        }
         int scale = (Log2(w) + Log2(h) - 2) >> 2;
         int nw    = Math.Min(w, 3 << scale);
         int nh    = Math.Min(h, 3 << scale);
@@ -719,6 +766,10 @@ internal sealed partial class VvcDsp<P>
     private void PredPlanar(Pix<P> src, Pix<P> top,
         Pix<P> left, int w, int h, int stride)
     {
+        if (Simd256 && w >= 4) {
+            PlanarAvx2(src, top, left, w, h, stride);
+            return;
+        }
         int size    = w * h;
         int shift   = Log2(w) + Log2(h) + 1;
         int bottom  = left[h];
@@ -822,7 +873,6 @@ internal sealed partial class VvcDsp<P>
         int boundarySize = boundarySizes[sizeId];
         int predSize     = predSizes[sizeId];
         int inSize = 2 * boundarySize - ((sizeId == 2) ? 1 : 0);
-        var matrix = VvcGetMipMatrix(sizeId, modeId);
         int upHor = w / predSize;
         int upVer = h / predSize;
 
@@ -849,6 +899,11 @@ internal sealed partial class VvcDsp<P>
         }
         ow = 32 - 32 * ow;
 
+        if (Simd256 && P.Depth <= 10) {
+            MipAvx2(src, top, left, w, h, stride, sizeId, modeId, isTransposed != 0, reduced, inSize, ow, temp0);
+            return;
+        }
+        var matrix = VvcGetMipMatrix(sizeId, modeId);
         MipReducedPred(src, stride, upHor, upVer, predSize, reduced, inSize, ow, temp0, matrix, isTransposed);
         if (upHor > 1 || upVer > 1) {
             if (upHor > 1)
@@ -909,6 +964,10 @@ internal sealed partial class VvcDsp<P>
         int w, int h, int stride, int cIdx, int mode,
         int refIdx, int filterFlag, int needPdpc)
     {
+        if (Simd256 && w >= 4 && h >= 4) {
+            AngularVAvx2(src, top, left, w, h, stride, cIdx, mode, refIdx, filterFlag != 0, needPdpc != 0);
+            return;
+        }
         top = top - (1 + refIdx);
         int intraPredAngle = VvcIntraPredAngleDerive(mode);
         int pos = (1 + refIdx) * intraPredAngle;
@@ -963,6 +1022,10 @@ internal sealed partial class VvcDsp<P>
         int w, int h, int stride, int cIdx, int mode,
         int refIdx, int filterFlag, int needPdpc)
     {
+        if (Simd256 && w >= 4 && h >= 4) {
+            AngularHAvx2(src, top, left, w, h, stride, cIdx, mode, refIdx, filterFlag != 0, needPdpc != 0);
+            return;
+        }
         left = left - (1 + refIdx);
         int isLuma = cIdx == 0 ? 1 : 0;
         int intraPredAngle = VvcIntraPredAngleDerive(mode);

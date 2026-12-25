@@ -46,12 +46,14 @@ internal static partial class Vvc
         var sps = fc.Ps.Sps;
         int v = 1 << (sps.BitDepth - 1);
         for (int i = 0; i < 3 && !frame.Frame.Data[i].IsNull; i++)
-            for (int y = 0; y < fc.Ps.Pps.Height >> sps.Vshift[i]; y++)
-            {
-                var row = (frame.Frame.Data[i] + y * frame.Frame.Linesize[i]).Span((fc.Ps.Pps.Width >> sps.Hshift[i]) << sps.PixelShift);
-                if (sps.PixelShift == 0) row.Fill((byte)v);
-                else for (int x = 0; x < row.Length; x += 2) (row[x], row[x + 1]) = ((byte)v, (byte)(v >> 8));
-            }
+        {
+            int bytes = (fc.Ps.Pps.Width >> sps.Hshift[i]) << sps.PixelShift;
+            var first = frame.Frame.Data[i].Span(bytes);
+            if (sps.PixelShift == 0) first.Fill((byte)v);
+            else for (int x = 0; x < first.Length; x += 2) (first[x], first[x + 1]) = ((byte)v, (byte)(v >> 8));
+            for (int y = 1; y < fc.Ps.Pps.Height >> sps.Vshift[i]; y++)
+                first.CopyTo((frame.Frame.Data[i] + y * frame.Frame.Linesize[i]).Span(bytes));
+        }
         frame.Poc = poc;
         frame.Sequence = s.SeqDecode;
         frame.Flags = VVC_FRAME_FLAG_CORRUPT;

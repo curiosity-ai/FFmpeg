@@ -187,30 +187,107 @@ internal static partial class Vvc
         return p;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void FillTab(HPtr<byte> dst, int stride, int width, int height, int value)
+    /// <summary>
+    /// The rectangle of a coding unit or transform block in the tables that have one value per minimum block. The parser writes the same
+    /// rectangle of up to five tables in a row, so the geometry is computed once and the width is looked at once.
+    /// </summary>
+    internal readonly struct TabArea(int off, int stride, int width, int height)
     {
-        if (height <= 0) return;
-        // most rows have 1 to 8 values
-        var d = dst.Span((height - 1) * stride + width);
-        byte v = (byte)value;
-        switch (width)
+        private readonly int _off = off, _stride = stride, _width = width;
+        /// <summary>The distance from the first value of the first row to the first value of the last one; negative if there is no row.</summary>
+        private readonly int _last = (height - 1) * stride;
+
+        public static TabArea OfCu(VvcFrameCtx fc, CodingUnit cu)
         {
-            case 1:
-                for (int o = 0; o < d.Length; o += stride) d[o] = v;
-                break;
-            case 2:
-                for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt16LittleEndian(d[o..], (ushort)(v * 0x0101));
-                break;
-            case 4:
-                for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt32LittleEndian(d[o..], v * 0x01010101u);
-                break;
-            case 8:
-                for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt64LittleEndian(d[o..], v * 0x0101010101010101u);
-                break;
-            default:
-                for (int o = 0; o < d.Length; o += stride) Dsp.Simd.Fill(d.Slice(o, width), v);
-                break;
+            int log2 = fc.Ps.Sps.MinCbLog2SizeY, stride = fc.Ps.Pps.MinCbWidth;
+            return new((cu.Y0 >> log2) * stride + (cu.X0 >> log2), stride, cu.CbWidth >> log2, cu.CbHeight >> log2);
+        }
+
+        public static TabArea OfTb(VvcFrameCtx fc, TransformBlock tb)
+        {
+            var sps = fc.Ps.Sps;
+            int c = tb.CIdx, stride = fc.Ps.Pps.MinTuWidth;
+            int width = tb.TbWidth << sps.Hshift[c], height = tb.TbHeight << sps.Vshift[c];
+            return new((tb.Y0 >> MIN_TU_LOG2) * stride + (tb.X0 >> MIN_TU_LOG2), stride, Max(1, width >> MIN_TU_LOG2), height + MIN_TU_SIZE - 1 >> MIN_TU_LOG2);
+        }
+
+        public void Fill(HPtr<byte> a, int va)
+        {
+            if (_last < 0) return;
+            uint v = (byte)va * 0x01010101u;
+            switch (_width)
+            {
+                case 1: Rows<Row1>(a, v); break;
+                case 2: Rows<Row2>(a, v); break;
+                case 4: Rows<Row4>(a, v); break;
+                case 8: Rows<Row8>(a, v); break;
+                default: WideRows(a, v); break;
+            }
+        }
+
+        public void Fill(HPtr<byte> a, int va, HPtr<byte> b, int vb)
+        {
+            if (_last < 0) return;
+            uint v = (byte)va * 0x01010101u, w = (byte)vb * 0x01010101u;
+            switch (_width)
+            {
+                case 1: Rows<Row1>(a, v, b, w); break;
+                case 2: Rows<Row2>(a, v, b, w); break;
+                case 4: Rows<Row4>(a, v, b, w); break;
+                case 8: Rows<Row8>(a, v, b, w); break;
+                default: WideRows(a, v); WideRows(b, w); break;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void Rows<TRow>(HPtr<byte> a, uint v) where TRow : struct, IRow
+        {
+            var pa = a.A.AsSpan(a.O + _off);
+            for (int o = 0; o <= _last; o += _stride) TRow.Put(pa, o, v);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void Rows<TRow>(HPtr<byte> a, uint v, HPtr<byte> b, uint w) where TRow : struct, IRow
+        {
+            var pa = a.A.AsSpan(a.O + _off);
+            var pb = b.A.AsSpan(b.O + _off);
+            for (int o = 0; o <= _last; o += _stride)
+            {
+                TRow.Put(pa, o, v);
+                TRow.Put(pb, o, w);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void WideRows(HPtr<byte> a, uint v)
+        {
+            for (int o = 0; o <= _last; o += _stride) Dsp.Simd.Fill((a + (_off + o)).Span(_width), (byte)v);
+        }
+
+        /// <summary>One row of 1, 2, 4 or 8 values, given the value four times.</summary>
+        private interface IRow
+        {
+            static abstract void Put(Span<byte> d, int o, uint v);
+        }
+
+        private readonly struct Row1 : IRow
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> d, int o, uint v) => d[o] = (byte)v;
+        }
+
+        private readonly struct Row2 : IRow
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> d, int o, uint v) => BinaryPrimitives.WriteUInt16LittleEndian(d[o..], (ushort)v);
+        }
+
+        private readonly struct Row4 : IRow
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> d, int o, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(d[o..], v);
+        }
+
+        private readonly struct Row8 : IRow
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)] public static void Put(Span<byte> d, int o, uint v) => BinaryPrimitives.WriteUInt64LittleEndian(d[o..], (ulong)v << 32 | v);
         }
     }
 

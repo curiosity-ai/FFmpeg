@@ -116,7 +116,9 @@ highest ratios are TIFF encoding and Dirac at 1.85x and the mcdeint filter at 1.
   - dnxhd with -trellis: not supported; C crashes
 - [~] VC-1/WMV3, MSS1/2, RV10-60, VP4/5/6, SVQ1/3, H.261, IPU, CAVS, VVC, APV decoders; EVC, AV1 (Annex B, OBU) containers and parsers:
   all 90 samples are identical that C can decode
-  - VVC speed fixed: deblocking and transforms vectorised. H.274 film grain (H.264, HEVC, VVC), HEVC alpha, MV-HEVC and -view_ids done
+  - VVC speed (2026-12-25, repeated clips, quiet machine): 0.56-1.15x on the conformance clips where C needs at least 50 ms, except GDR_B_2 1.19x
+    and, without AVX-512, FIELD_A_4 1.16x. No single hot spot is left: more needs reworked inter prediction and coding unit code.
+  H.274 film grain (H.264, HEVC, VVC), HEVC alpha, MV-HEVC and -view_ids done
   - Error concealment done; damaged files differ only where C varies itself. vc1image/wmv3image untested (no samples); several AOM film grain sets in one message are decoded, where C fails with ENOMEM (bug in side_data.c)
   - AV1 decoding is out of scope: C has no software decoder in this build either
   - av1: C itself only decodes with hardware

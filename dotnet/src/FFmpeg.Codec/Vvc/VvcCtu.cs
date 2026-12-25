@@ -12,29 +12,8 @@ internal static partial class Vvc
 {
     internal static void SetTbSize(VvcFrameCtx fc, TransformBlock tb)
     {
-        int xTb = tb.X0 >> MIN_TU_LOG2;
-        int yTb = tb.Y0 >> MIN_TU_LOG2;
-        int hs = fc.Ps.Sps.Hshift[tb.CIdx];
-        int vs = fc.Ps.Sps.Vshift[tb.CIdx];
         int isChroma = tb.CIdx != 0 ? 1 : 0;
-        int width = Max(1, tb.TbWidth >> MIN_TU_LOG2 - hs);
-        int height = Max(1, tb.TbHeight >> MIN_TU_LOG2 - vs);
-        int stride = fc.Ps.Pps.MinTuWidth;
-        int off = yTb * stride + xTb;
-
-        FillTab(fc.Tab.TbWidth[isChroma] + off, stride, width, height, (byte)tb.TbWidth);
-        FillTab(fc.Tab.TbHeight[isChroma] + off, stride, width, height, (byte)tb.TbHeight);
-    }
-
-    internal static void SetTbTab(HPtr<byte> tab, byte v, VvcFrameCtx fc, TransformBlock tb)
-    {
-        int width = tb.TbWidth << fc.Ps.Sps.Hshift[tb.CIdx];
-        int height = tb.TbHeight << fc.Ps.Sps.Vshift[tb.CIdx];
-
-        int stride = fc.Ps.Pps.MinTuWidth;
-        int off = (tb.Y0 >> MIN_TU_LOG2) * stride + (tb.X0 >> MIN_TU_LOG2);
-
-        FillTab(tab + off, stride, Max(1, width >> MIN_TU_LOG2), height + MIN_TU_SIZE - 1 >> MIN_TU_LOG2, v);
+        TabArea.OfTb(fc, tb).Fill(fc.Tab.TbWidth[isChroma], tb.TbWidth, fc.Tab.TbHeight[isChroma], tb.TbHeight);
     }
 
     /// <summary>8.7.1 Derivation process for quantization parameters</summary>
@@ -83,20 +62,7 @@ internal static partial class Vvc
         return qPyA + qPyB + 1 >> 1;
     }
 
-    internal static void SetCbTab(VvcLocal lc, HPtr<byte> tab, byte v)
-    {
-        VvcFrameCtx fc = lc.Fc;
-        VvcPps pps = fc.Ps.Pps;
-        CodingUnit cu = lc.Cu;
-        int log2MinCbSize = fc.Ps.Sps.MinCbLog2SizeY;
-        int xCb = cu.X0 >> log2MinCbSize;
-        int yCb = cu.Y0 >> log2MinCbSize;
-        int cbWidth = cu.CbWidth;
-        int cbHeight = cu.CbHeight;
-        int off = yCb * pps.MinCbWidth + xCb;
-
-        FillTab(tab + off, pps.MinCbWidth, cbWidth >> log2MinCbSize, cbHeight >> log2MinCbSize, v);
-    }
+    internal static void SetCbTab(VvcLocal lc, HPtr<byte> tab, byte v) => TabArea.OfCu(lc.Fc, lc.Cu).Fill(tab, v);
 
     internal static int SetQpY(VvcLocal lc, int x0, int y0, int hasQpDelta)
     {
@@ -136,14 +102,7 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static void SetQpCTab(VvcLocal lc, TransformUnit tu, TransformBlock tb)
-    {
-        bool isJcbcr = tu.JointCbcrResidualFlag != 0 && tu.CodedFlag[1] != 0 && tu.CodedFlag[2] != 0;
-        int idx = isJcbcr ? JCBCR : tb.CIdx;
-
-        SetTbTab(lc.Fc.Tab.Qp[tb.CIdx], (byte)lc.Cu.Qp[idx], lc.Fc, tb);
-    }
-
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void SetQpC(VvcLocal lc)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -344,14 +303,14 @@ internal static partial class Vvc
                 if (ret < 0)
                     return ret;
 
-                SetTbTab(fc.Tab.TuCodedFlag[tb.CIdx], tu.CodedFlag[tb.CIdx], fc, tb);
+                TabArea.OfTb(fc, tb).Fill(fc.Tab.TuCodedFlag[tb.CIdx], tu.CodedFlag[tb.CIdx]);
             }
             else if (cu.ActEnabledFlag != 0)
                 tb.Coeffs.Clear(tb.TbWidth * tb.TbHeight);
             if (tb.CIdx != CR)
                 SetTbSize(fc, tb);
             if (tb.CIdx == CB)
-                SetTbTab(fc.Tab.TuJointCbcrResidualFlag, tu.JointCbcrResidualFlag, fc, tb);
+                TabArea.OfTb(fc, tb).Fill(fc.Tab.TuJointCbcrResidualFlag, tu.JointCbcrResidualFlag);
         }
 
         return 0;
@@ -483,7 +442,7 @@ internal static partial class Vvc
 
             if (tu == null)
                 return ErrInvalidData;
-            VvcChannelRange(new Ptr<int>(ref start), new Ptr<int>(ref end), cu.TreeType, sps.R.SpsChromaFormatIdc);
+            VvcChannelRange(ref start, ref end, cu.TreeType, sps.R.SpsChromaFormatIdc);
             for (int i = start; i < end; i++)
             {
                 TransformBlock tb = AddTb(tu, lc, x0, y0, tuWidth >> sps.Hshift[i], tuHeight >> sps.Vshift[i], i);
@@ -496,7 +455,8 @@ internal static partial class Vvc
     }
 
     /// <summary>6.4.3 Allowed ternary split process</summary>
-    internal static void CanSplit(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int mttDepth, int depthOffset, int partIdx, int lastSplitMode, int treeType, int modeType, Ptr<VvcAllowedSplit> split)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void CanSplit(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int mttDepth, int depthOffset, int partIdx, int lastSplitMode, int treeType, int modeType, ref VvcAllowedSplit split)
     {
         int minQtSize = 0, maxBtSize = 0, maxTtSize = 0, maxMttDepth = 0;
         VvcFrameCtx fc = lc.Fc;
@@ -505,20 +465,14 @@ internal static partial class Vvc
         VvcPps pps = fc.Ps.Pps;
         int chroma = treeType == DUAL_TREE_CHROMA ? 1 : 0;
         int minCbSizeY = sps.MinCbSizeY;
-        Ptr<int> qt = new Ptr<int>(ref split.V.Qt);
-        Ptr<int> btv = new Ptr<int>(ref split.V.Btv);
-        Ptr<int> bth = new Ptr<int>(ref split.V.Bth);
-        Ptr<int> ttv = new Ptr<int>(ref split.V.Ttv);
-        Ptr<int> tth = new Ptr<int>(ref split.V.Tth);
-
-        qt[0] = bth[0] = btv[0] = tth[0] = ttv[0] = 1;
+        int qt = 1, btv = 1, bth = 1, ttv = 1, tth = 1;
 
         if (mttDepth != 0)
-            qt[0] = 0;
+            qt = 0;
 
         minQtSize = sh.MinQtSize[chroma];
         if (cbWidth <= minQtSize)
-            qt[0] = 0;
+            qt = 0;
 
         if (chroma != 0)
         {
@@ -526,20 +480,20 @@ internal static partial class Vvc
             int chromaWidth = cbWidth >> sps.Hshift[1];
 
             if (chromaWidth == 8)
-                ttv[0] = 0;
+                ttv = 0;
             else if (chromaWidth <= 4)
             {
                 if (chromaWidth == 4)
-                    btv[0] = 0;
-                qt[0] = 0;
+                    btv = 0;
+                qt = 0;
             }
             if (modeType == MODE_TYPE_INTRA)
-                qt[0] = btv[0] = bth[0] = ttv[0] = tth[0] = 0;
+                qt = btv = bth = ttv = tth = 0;
             if (chromaArea <= 32)
             {
-                ttv[0] = tth[0] = 0;
+                ttv = tth = 0;
                 if (chromaArea <= 16)
-                    btv[0] = bth[0] = 0;
+                    btv = bth = 0;
             }
         }
         maxBtSize = sh.MaxBtSize[chroma];
@@ -550,56 +504,57 @@ internal static partial class Vvc
         {
             int area = cbWidth * cbHeight;
             if (area == 32)
-                btv[0] = bth[0] = 0;
+                btv = bth = 0;
             else if (area == 64)
-                ttv[0] = tth[0] = 0;
+                ttv = tth = 0;
         }
         if (cbWidth <= 2 * minCbSizeY)
         {
-            ttv[0] = 0;
+            ttv = 0;
             if (cbWidth <= minCbSizeY)
-                btv[0] = 0;
+                btv = 0;
         }
         if (cbHeight <= 2 * minCbSizeY)
         {
-            tth[0] = 0;
+            tth = 0;
             if (cbHeight <= minCbSizeY)
-                bth[0] = 0;
+                bth = 0;
         }
         if (cbWidth > maxBtSize || cbHeight > maxBtSize)
-            btv[0] = bth[0] = 0;
+            btv = bth = 0;
         maxTtSize = Min(64, maxTtSize);
         if (cbWidth > maxTtSize || cbHeight > maxTtSize)
-            ttv[0] = tth[0] = 0;
+            ttv = tth = 0;
         if (mttDepth >= maxMttDepth)
-            btv[0] = bth[0] = ttv[0] = tth[0] = 0;
+            btv = bth = ttv = tth = 0;
         if (x0 + cbWidth > pps.Width)
         {
-            ttv[0] = tth[0] = 0;
+            ttv = tth = 0;
             if (cbHeight > 64)
-                btv[0] = 0;
+                btv = 0;
             if (y0 + cbHeight <= pps.Height)
-                bth[0] = 0;
+                bth = 0;
             else if (cbWidth > minQtSize)
-                btv[0] = bth[0] = 0;
+                btv = bth = 0;
         }
         if (y0 + cbHeight > pps.Height)
         {
-            btv[0] = ttv[0] = tth[0] = 0;
+            btv = ttv = tth = 0;
             if (cbWidth > 64)
-                bth[0] = 0;
+                bth = 0;
         }
         if (mttDepth > 0 && partIdx == 1)
         {
             if (lastSplitMode == SPLIT_TT_VER)
-                btv[0] = 0;
+                btv = 0;
             else if (lastSplitMode == SPLIT_TT_HOR)
-                bth[0] = 0;
+                bth = 0;
         }
         if (cbWidth <= 64 && cbHeight > 64)
-            btv[0] = 0;
+            btv = 0;
         if (cbWidth > 64 && cbHeight <= 64)
-            bth[0] = 0;
+            bth = 0;
+        split = new VvcAllowedSplit { Qt = qt, Btv = btv, Bth = bth, Ttv = ttv, Tth = tth };
     }
 
     internal static int GetNumIntraSubpartitions(int ispSplitType, int cbWidth, int cbHeight)
@@ -1025,6 +980,7 @@ internal static partial class Vvc
             DeriveChromaIntraPredMode(lc, cclmModeFlag, cclmModeIdx, intraChromaPredMode);
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int PredModeDecode(VvcLocal lc, int treeType, int modeType)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -1146,16 +1102,9 @@ internal static partial class Vvc
 
     internal static void SetCbSize(VvcFrameCtx fc, CodingUnit cu)
     {
-        int log2MinCbSize = fc.Ps.Sps.MinCbLog2SizeY;
-        int stride = fc.Ps.Pps.MinCbWidth;
-        int width = cu.CbWidth >> log2MinCbSize;
-        int height = cu.CbHeight >> log2MinCbSize;
-        int off = (cu.Y0 >> log2MinCbSize) * stride + (cu.X0 >> log2MinCbSize);
-        int chType = cu.ChType;
-
-        FillTab(fc.Tab.CbWidth[chType] + off, stride, width, height, (byte)cu.CbWidth);
-        FillTab(fc.Tab.CbHeight[chType] + off, stride, width, height, (byte)cu.CbHeight);
-        FillTab(fc.Tab.CqtDepth[chType] + off, stride, width, height, (byte)cu.CqtDepth);
+        var area = TabArea.OfCu(fc, cu);
+        area.Fill(fc.Tab.CbWidth[cu.ChType], cu.CbWidth, fc.Tab.CbHeight[cu.ChType], cu.CbHeight);
+        area.Fill(fc.Tab.CqtDepth[cu.ChType], cu.CqtDepth);
     }
 
     internal static void SetCbPos(VvcFrameCtx fc, CodingUnit cu)
@@ -1182,6 +1131,7 @@ internal static partial class Vvc
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static CodingUnit AddCu(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int cqtDepth, int treeType)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -1218,6 +1168,7 @@ internal static partial class Vvc
         return cu;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void SetCuTabs(VvcLocal lc, CodingUnit cu)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -1227,95 +1178,90 @@ internal static partial class Vvc
         if (pu.Mi.MotionModelIdc != 0)
             SetCbPos(fc, cu);
 
-        SetCbTab(lc, fc.Tab.Mmi, (byte)pu.Mi.MotionModelIdc);
-        SetCbTab(lc, fc.Tab.Msf, pu.MergeSubblockFlag);
+        var area = TabArea.OfCu(fc, cu);
+        area.Fill(fc.Tab.Mmi, pu.Mi.MotionModelIdc, fc.Tab.Msf, pu.MergeSubblockFlag);
         if (cu.TreeType != DUAL_TREE_CHROMA)
-        {
-            SetCbTab(lc, fc.Tab.Skip, cu.SkipFlag);
-            SetCbTab(lc, fc.Tab.Pcmf[0], (byte)cu.BdpcmFlag[0]);
-        }
+            area.Fill(fc.Tab.Skip, cu.SkipFlag, fc.Tab.Pcmf[0], cu.BdpcmFlag[0]);
         if (cu.TreeType != DUAL_TREE_LUMA)
-            SetCbTab(lc, fc.Tab.Pcmf[1], (byte)cu.BdpcmFlag[1]);
+            area.Fill(fc.Tab.Pcmf[1], cu.BdpcmFlag[1]);
 
-        while (tu != null)
+        for (; tu != null; tu = tu.Next)
         {
-            for (int j = 0; j < tu.NbTbs; j++)
-            {
-                TransformBlock tb = tu.Tbs[j];
-                if (tb.CIdx != 0)
-                    SetQpCTab(lc, tu, tb);
-            }
-            tu = tu.Next;
+            // set_qp_c_tab; Cb and Cr always come together and have the same size
+            int cb = tu.NbTbs - 2;
+            if (cb < 0 || tu.Tbs[cb].CIdx != CB) continue;
+            bool isJcbcr = tu.JointCbcrResidualFlag != 0 && tu.CodedFlag[1] != 0 && tu.CodedFlag[2] != 0;
+            TabArea.OfTb(fc, tu.Tbs[cb]).Fill(fc.Tab.Qp[CB], cu.Qp[isJcbcr ? JCBCR : CB], fc.Tab.Qp[CR], cu.Qp[isJcbcr ? JCBCR : CR]);
         }
     }
 
     /// <summary>8.5.2.7 Derivation process for merge motion vector difference</summary>
-    internal static void DeriveMmvd(VvcLocal lc, Ptr<MvField> mvf, Ptr<Mv> mmvdOffset)
+    internal static void DeriveMmvd(VvcLocal lc, ref MvField mvf, ref Mv mmvdOffset)
     {
         SliceContext sc = lc.Sc;
         InlineArray2<Mv> mmvdBuf = default;
         Span<Mv> mmvd = mmvdBuf;
 
-        if (mvf.V.PredFlag == PF_BI)
+        if (mvf.PredFlag == PF_BI)
         {
             RefPicList[] rpl = sc.Rpl;
             int poc = lc.Fc.Ps.Ph.Poc;
-            Span<int> diff = [poc - rpl[0].Refs[mvf.V.RefIdx[0]].Poc, poc - rpl[1].Refs[mvf.V.RefIdx[1]].Poc];
+            Span<int> diff = [poc - rpl[0].Refs[mvf.RefIdx[0]].Poc, poc - rpl[1].Refs[mvf.RefIdx[1]].Poc];
             bool sign = Sign(diff[0]) != Sign(diff[1]);
 
             if (diff[0] == diff[1])
-                mmvd[1] = mmvd[0] = mmvdOffset[0];
+                mmvd[1] = mmvd[0] = mmvdOffset;
             else
             {
                 int i = Abs(diff[0]) < Abs(diff[1]) ? 1 : 0;
                 int o = i == 0 ? 1 : 0;
-                mmvd[i] = mmvdOffset[0];
-                if (rpl[0].Refs[mvf.V.RefIdx[0]].IsLt == 0 && rpl[1].Refs[mvf.V.RefIdx[1]].IsLt == 0)
-                    VvcMvScale(mmvd.P(o), mmvdOffset, diff[i], diff[o]);
+                mmvd[i] = mmvdOffset;
+                if (rpl[0].Refs[mvf.RefIdx[0]].IsLt == 0 && rpl[1].Refs[mvf.RefIdx[1]].IsLt == 0)
+                    VvcMvScale(ref mmvd[o], ref mmvdOffset, diff[i], diff[o]);
                 else
                 {
                     mmvd[o].X = sign ? -mmvd[i].X : mmvd[i].X;
                     mmvd[o].Y = sign ? -mmvd[i].Y : mmvd[i].Y;
                 }
             }
-            mvf.V.Mv[0].X += mmvd[0].X;
-            mvf.V.Mv[0].Y += mmvd[0].Y;
-            mvf.V.Mv[1].X += mmvd[1].X;
-            mvf.V.Mv[1].Y += mmvd[1].Y;
-            VvcClipMv(((Span<Mv>)mvf.V.Mv).P());
-            VvcClipMv(((Span<Mv>)mvf.V.Mv).P(1));
+            mvf.Mv[0].X += mmvd[0].X;
+            mvf.Mv[0].Y += mmvd[0].Y;
+            mvf.Mv[1].X += mmvd[1].X;
+            mvf.Mv[1].Y += mmvd[1].Y;
+            VvcClipMv(((Span<Mv>)mvf.Mv).P());
+            VvcClipMv(((Span<Mv>)mvf.Mv).P(1));
         }
         else
         {
-            int idx = mvf.V.PredFlag - PF_L0;
-            mvf.V.Mv[idx].X += mmvdOffset.V.X;
-            mvf.V.Mv[idx].Y += mmvdOffset.V.Y;
-            VvcClipMv(((Span<Mv>)mvf.V.Mv).P(idx));
+            int idx = mvf.PredFlag - PF_L0;
+            mvf.Mv[idx].X += mmvdOffset.X;
+            mvf.Mv[idx].Y += mmvdOffset.Y;
+            VvcClipMv(((Span<Mv>)mvf.Mv).P(idx));
         }
     }
 
-    internal static void MvfToMi(Ptr<MvField> mvf, MotionInfo mi)
+    internal static void MvfToMi(ref MvField mvf, MotionInfo mi)
     {
-        mi.PredFlag = mvf.V.PredFlag;
-        mi.BcwIdx = mvf.V.BcwIdx;
-        mi.HpelIfIdx = mvf.V.HpelIfIdx;
+        mi.PredFlag = mvf.PredFlag;
+        mi.BcwIdx = mvf.BcwIdx;
+        mi.HpelIfIdx = mvf.HpelIfIdx;
         for (int i = 0; i < 2; i++)
         {
             int mask = i + 1;
-            if (((uint)mvf.V.PredFlag & (uint)mask) != 0)
+            if (((uint)mvf.PredFlag & (uint)mask) != 0)
             {
-                mi.Mv[i * 3] = mvf.V.Mv[i];
-                mi.RefIdx[i] = mvf.V.RefIdx[i];
+                mi.Mv[i * 3] = mvf.Mv[i];
+                mi.RefIdx[i] = mvf.RefIdx[i];
             }
         }
     }
 
-    internal static void MvMergeRefinePredFlag(Ptr<MvField> mvf, int width, int height)
+    internal static void MvMergeRefinePredFlag(ref MvField mvf, int width, int height)
     {
-        if (mvf.V.PredFlag == PF_BI && width + height == 12)
+        if (mvf.PredFlag == PF_BI && width + height == 12)
         {
-            mvf.V.PredFlag = PF_L0;
-            mvf.V.BcwIdx = 0;
+            mvf.PredFlag = PF_L0;
+            mvf.BcwIdx = 0;
         }
     }
 
@@ -1351,17 +1297,17 @@ internal static partial class Vvc
             int mmvdCandFlag = 0;
             if (sps.MaxNumMergeCand > 1)
                 mmvdCandFlag = VvcMmvdCandFlag(lc);
-            VvcMmvdOffsetCoding(lc, new Ptr<Mv>(ref mmvdOffset), ph.R.PhMmvdFullpelOnlyFlag);
+            VvcMmvdOffsetCoding(lc, ref mmvdOffset, ph.R.PhMmvdFullpelOnlyFlag);
             mergeIdx = mmvdCandFlag;
         }
         else if (sps.MaxNumMergeCand > 1)
             mergeIdx = VvcMergeIdx(lc);
-        VvcLumaMvMergeMode(lc, mergeIdx, 0, new Ptr<MvField>(ref mvf));
+        VvcLumaMvMergeMode(lc, mergeIdx, 0, ref mvf);
         if (pu.MmvdMergeFlag != 0)
-            DeriveMmvd(lc, new Ptr<MvField>(ref mvf), new Ptr<Mv>(ref mmvdOffset));
-        MvMergeRefinePredFlag(new Ptr<MvField>(ref mvf), cu.CbWidth, cu.CbHeight);
-        VvcStoreMvf(lc, new Ptr<MvField>(ref mvf));
-        MvfToMi(new Ptr<MvField>(ref mvf), pu.Mi);
+            DeriveMmvd(lc, ref mvf, ref mmvdOffset);
+        MvMergeRefinePredFlag(ref mvf, cu.CbWidth, cu.CbHeight);
+        VvcStoreMvf(lc, ref mvf);
+        MvfToMi(ref mvf, pu.Mi);
     }
 
     internal static int CiipFlagDecode(VvcLocal lc, int ciipAvaiable, int gpmAvaiable, int is128)
@@ -1405,10 +1351,10 @@ internal static partial class Vvc
 
         if (sps.MaxNumMergeCand > 1)
             mergeIdx = VvcMergeIdx(lc);
-        VvcLumaMvMergeMode(lc, mergeIdx, 1, new Ptr<MvField>(ref mvf));
-        MvMergeRefinePredFlag(new Ptr<MvField>(ref mvf), cu.CbWidth, cu.CbHeight);
-        VvcStoreMvf(lc, new Ptr<MvField>(ref mvf));
-        MvfToMi(new Ptr<MvField>(ref mvf), mi);
+        VvcLumaMvMergeMode(lc, mergeIdx, 1, ref mvf);
+        MvMergeRefinePredFlag(ref mvf, cu.CbWidth, cu.CbHeight);
+        VvcStoreMvf(lc, ref mvf);
+        MvfToMi(ref mvf, mi);
         cu.IntraPredModeY = cu.IntraPredModeC = INTRA_PLANAR;
         cu.IntraLumaRefIdx = 0;
         cu.IntraMipFlag = 0;
@@ -1456,7 +1402,7 @@ internal static partial class Vvc
         if (sps.MaxNumIbcMergeCand > 1)
             mergeIdx = VvcMergeIdx(lc);
 
-        ret = VvcLumaMvMergeIbc(lc, mergeIdx, mi.Mv.H());
+        ret = VvcLumaMvMergeIbc(lc, mergeIdx, mi.MvOf(0));
         if (ret != 0)
             return ret;
         VvcStoreMv(lc, mi);
@@ -1594,7 +1540,7 @@ internal static partial class Vvc
                     Ptr<Mv> mvd = mvds + (i * 3 + j);
                     mi.Mv[i * 3 + j].X += mvd.V.X * (1 << amvrShift);
                     mi.Mv[i * 3 + j].Y += mvd.V.Y * (1 << amvrShift);
-                    VvcWrapMv(mi.Mv.H(i * 3 + j));
+                    VvcWrapMv(ref mi.Mv[i * 3 + j]);
                 }
             }
         }
@@ -1609,7 +1555,7 @@ internal static partial class Vvc
         MotionInfo mi = lc.Cu.Pu.Mi;
         int mvpL0Flag = 0;
         int amvrShift = 4;
-        HPtr<Mv> mv = mi.Mv.H();
+        Span<Mv> mv = mi.MvOf(0);
         int ret = 0;
 
         mi.PredFlag = PF_IBC;
@@ -1619,7 +1565,7 @@ internal static partial class Vvc
         HlsMvdCoding(lc, mv);
         if (sps.MaxNumIbcMergeCand > 1)
             mvpL0Flag = VvcMvpLxFlag(lc);
-        if (sps.R.SpsAmvrEnabledFlag != 0 && (mv.V.X != 0 || mv.V.Y != 0))
+        if (sps.R.SpsAmvrEnabledFlag != 0 && (mv[0].X != 0 || mv[0].Y != 0))
             amvrShift = VvcAmvrShift(lc, pu.InterAffineFlag, cu.PredMode, 1);
 
         ret = VvcMvpIbc(lc, mvpL0Flag, amvrShift, mv);
@@ -1708,7 +1654,7 @@ internal static partial class Vvc
         VvcSh sh = lc.Sc.Sh;
         int poc = ph.Poc;
         MotionInfo mi = pu.Mi;
-        HPtr<sbyte> refIdx = mi.RefIdx.H();
+        ReadOnlySpan<sbyte> refIdx = mi.RefIdx;
         VvcRefPic rp0 = lc.Sc.Rpl[0].Refs[refIdx[0]];
         VvcRefPic rp1 = lc.Sc.Rpl[1].Refs[refIdx[1]];
         CodingUnit cu = lc.Cu;
@@ -2075,7 +2021,7 @@ internal static partial class Vvc
 
         TransformUnit tu = null!;
 
-        VvcChannelRange(new Ptr<int>(ref start), new Ptr<int>(ref end), treeType, sps.R.SpsChromaFormatIdc);
+        VvcChannelRange(ref start, ref end, treeType, sps.R.SpsChromaFormatIdc);
 
         tu = PaletteAddTu(lc, start, end, treeType);
         if (tu == null)
@@ -2155,6 +2101,7 @@ internal static partial class Vvc
         return ret;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int HlsCodingUnit(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int cqtDepth, int treeType, int modeType)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -2248,6 +2195,7 @@ internal static partial class Vvc
         return modeType;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int CodingTreeBtv(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int qgOnY, int qgOnC, int cbSubDiv, int cqtDepth, int mttDepth, int depthOffset, int treeType, int modeType)
     {
         VvcPps pps = lc.Fc.Ps.Pps;
@@ -2268,6 +2216,7 @@ internal static partial class Vvc
         return 0;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int CodingTreeBth(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int qgOnY, int qgOnC, int cbSubDiv, int cqtDepth, int mttDepth, int depthOffset, int treeType, int modeType)
     {
         VvcPps pps = lc.Fc.Ps.Pps;
@@ -2288,6 +2237,7 @@ internal static partial class Vvc
         return 0;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int CodingTreeTtv(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int qgOnY, int qgOnC, int cbSubDiv, int cqtDepth, int mttDepth, int depthOffset, int treeType, int modeType)
     {
         VvcSh sh = lc.Sc.Sh;
@@ -2311,6 +2261,7 @@ internal static partial class Vvc
         return 0;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int CodingTreeTth(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int qgOnY, int qgOnC, int cbSubDiv, int cqtDepth, int mttDepth, int depthOffset, int treeType, int modeType)
     {
         VvcSh sh = lc.Sc.Sh;
@@ -2334,6 +2285,7 @@ internal static partial class Vvc
         return 0;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int CodingTreeQt(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int qgOnY, int qgOnC, int cbSubDiv, int cqtDepth, int mttDepth, int depthOffset, int treeType, int modeType)
     {
         VvcPps pps = lc.Fc.Ps.Pps;
@@ -2366,6 +2318,7 @@ internal static partial class Vvc
         return 0;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static int HlsCodingTree(VvcLocal lc, int x0, int y0, int cbWidth, int cbHeight, int qgOnY, int qgOnC, int cbSubDiv, int cqtDepth, int mttDepth, int depthOffset, int partIdx, int lastSplitMode, int treeTypeCurr, int modeTypeCurr)
     {
         VvcFrameCtx fc = lc.Fc;
@@ -2388,10 +2341,10 @@ internal static partial class Vvc
             lc.Parse.ChromaQpOffset.H().Clear(3);
         }
 
-        CanSplit(lc, x0, y0, cbWidth, cbHeight, mttDepth, depthOffset, partIdx, lastSplitMode, treeTypeCurr, modeTypeCurr, new Ptr<VvcAllowedSplit>(ref allowed));
-        if (VvcSplitCuFlag(lc, x0, y0, cbWidth, cbHeight, chType, new Ptr<VvcAllowedSplit>(ref allowed)) != 0)
+        CanSplit(lc, x0, y0, cbWidth, cbHeight, mttDepth, depthOffset, partIdx, lastSplitMode, treeTypeCurr, modeTypeCurr, ref allowed);
+        if (VvcSplitCuFlag(lc, x0, y0, cbWidth, cbHeight, chType, ref allowed) != 0)
         {
-            int split = VvcSplitMode(lc, x0, y0, cbWidth, cbHeight, cqtDepth, mttDepth, chType, new Ptr<VvcAllowedSplit>(ref allowed));
+            int split = VvcSplitMode(lc, x0, y0, cbWidth, cbHeight, cqtDepth, mttDepth, chType, ref allowed);
             int modeType = ModeTypeDecode(lc, x0, y0, cbWidth, cbHeight, split, chType, modeTypeCurr);
 
             int treeType = (int)(modeType == MODE_TYPE_INTRA ? (uint)DUAL_TREE_LUMA : (uint)treeTypeCurr);
@@ -2809,12 +2762,12 @@ internal static partial class Vvc
             ep.StatCoeff[(int)i] = persistentRiceAdaptationEnabledFlag != 0 ? 2 * (31 - BitOperations.LeadingZeroCount((uint)(uint)(bitDepth - 10 | 1))) : 0;
     }
 
-    internal static void VvcChannelRange(Ptr<int> start, Ptr<int> end, int treeType, byte chromaFormatIdc)
+    internal static void VvcChannelRange(ref int start, ref int end, int treeType, byte chromaFormatIdc)
     {
         bool hasChroma = chromaFormatIdc != 0 && treeType != DUAL_TREE_LUMA;
         bool hasLuma = treeType != DUAL_TREE_CHROMA;
 
-        start[0] = hasLuma ? 0 : CB;
-        end[0] = hasChroma ? VVC_MAX_SAMPLE_ARRAYS : CB;
+        start = hasLuma ? 0 : CB;
+        end = hasChroma ? VVC_MAX_SAMPLE_ARRAYS : CB;
     }
 }

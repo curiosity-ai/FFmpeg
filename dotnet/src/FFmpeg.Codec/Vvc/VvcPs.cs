@@ -756,6 +756,10 @@ internal static partial class Vvc
         if (rlmcs == null)
             return ErrInvalidData;
 
+        if (lmcs.IsMadeFrom(rlmcs, bitDepth))
+            return 0;
+        lmcs.SetSource(null, 0);
+
         lmcs.MinBinIdx = rlmcs.LmcsMinBinIdx;
         lmcs.MaxBinIdx = (byte)(LMCS_MAX_BIN_SIZE - 1 - rlmcs.LmcsDeltaMaxBinIdx);
 
@@ -820,6 +824,7 @@ internal static partial class Vvc
             lmcs.FwdCurve.Set(lmcs.FwdLut, inputPivot, inputPivot, lmcs.Pivot, scaleCoeff);
             lmcs.InvCurve.Set(lmcs.InvLut, lmcs.Pivot, lmcs.Pivot, inputPivot, invScaleCoeff);
         }
+        lmcs.SetSource(rlmcs, bitDepth);
 
         return 0;
     }

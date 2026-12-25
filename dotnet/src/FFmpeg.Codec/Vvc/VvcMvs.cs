@@ -21,19 +21,15 @@ internal static partial class Vvc
     /// <summary>return true if we have same mvs and ref_idxs</summary>
     internal static int CompareMvRefIdx(HPtr<MvField> n, HPtr<MvField> o)
     {
-        if (o.IsNull || n.V.PredFlag != o.V.PredFlag)
+        if (o.IsNull)
             return 0;
-        for (int i = 0; i < 2; i++)
-        {
-            int mask = i + 1;
-            if (((uint)n.V.PredFlag & (uint)mask) != 0)
-            {
-                bool sameRefIdx = n.V.RefIdx[i] == o.V.RefIdx[i];
-                bool sameMv = SameMv(n.V.Mv[i], o.V.Mv[i]);
-                if (!sameRefIdx || !sameMv)
-                    return 0;
-            }
-        }
+        ref readonly MvField a = ref n.V, b = ref o.V;
+        if (a.PredFlag != b.PredFlag)
+            return 0;
+        if ((a.PredFlag & PF_L0) != 0 && (a.RefIdx[0] != b.RefIdx[0] || a.Mv[0].X != b.Mv[0].X || a.Mv[0].Y != b.Mv[0].Y))
+            return 0;
+        if ((a.PredFlag & PF_L1) != 0 && (a.RefIdx[1] != b.RefIdx[1] || a.Mv[1].X != b.Mv[1].X || a.Mv[1].Y != b.Mv[1].Y))
+            return 0;
         return 1;
     }
 
@@ -53,7 +49,7 @@ internal static partial class Vvc
         motion.V.Y = mv[1];
     }
 
-    internal static void VvcMvScale(Ptr<Mv> dst, Ptr<Mv> src, int td, int tb)
+    internal static void VvcMvScale(ref Mv dst, ref Mv src, int td, int tb)
     {
         int tx = 0, scaleFactor = 0;
 
@@ -61,8 +57,8 @@ internal static partial class Vvc
         tb = ClipInt8(tb);
         tx = (16384 + (Abs(td) >> 1)) / td;
         scaleFactor = ClipIntP2(tb * tx + 32 >> 6, 12);
-        dst.V.X = ClipIntP2(scaleFactor * src.V.X + 127 + (scaleFactor * src.V.X < 0 ? 1 : 0) >> 8, 17);
-        dst.V.Y = ClipIntP2(scaleFactor * src.V.Y + 127 + (scaleFactor * src.V.Y < 0 ? 1 : 0) >> 8, 17);
+        dst.X = ClipIntP2(scaleFactor * src.X + 127 + (scaleFactor * src.X < 0 ? 1 : 0) >> 8, 17);
+        dst.Y = ClipIntP2(scaleFactor * src.Y + 127 + (scaleFactor * src.Y < 0 ? 1 : 0) >> 8, 17);
     }
 
     /// <summary>part of 8.5.2.12 Derivation process for collocated motion vectors</summary>
@@ -89,7 +85,7 @@ internal static partial class Vvc
             mvLXCol.V.Y = ClipIntP2(mvCol.V.Y, 17);
         }
         else
-            VvcMvScale(mvLXCol, mvCol, colPocDiff, curPocDiff);
+            VvcMvScale(ref mvLXCol.V, ref mvCol.V, colPocDiff, curPocDiff);
         return 1;
     }
 
@@ -281,7 +277,7 @@ internal static partial class Vvc
     internal static int DeriveCbProfFlagLx(VvcLocal lc, PredictionUnit pu, int lx, int isFallback)
     {
         MotionInfo mi = pu.Mi;
-        HPtr<Mv> cpMv = mi.Mv.H(lx * 3);
+        Span<Mv> cpMv = mi.MvOf(lx);
         if (lc.Fc.Ps.Ph.R.PhProfDisabledFlag != 0 || isFallback != 0)
             return 0;
         if (mi.MotionModelIdc == MOTION_4_PARAMS_AFFINE)
@@ -331,7 +327,7 @@ internal static partial class Vvc
     {
         int log2Cbw = 31 - BitOperations.LeadingZeroCount((uint)(uint)(cbWidth | 1));
         int log2Cbh = 31 - BitOperations.LeadingZeroCount((uint)(uint)(cbHeight | 1));
-        HPtr<Mv> cpMv = mi.Mv.H(lx * 3);
+        Span<Mv> cpMv = mi.MvOf(lx);
         int numCpMv = (int)((uint)mi.MotionModelIdc + 1u);
         sp.V.DHorX = (cpMv[1].X - cpMv[0].X) * (1 << MAX_CU_DEPTH - log2Cbw);
         sp.V.DVerX = (cpMv[1].Y - cpMv[0].Y) * (1 << MAX_CU_DEPTH - log2Cbw);
@@ -394,7 +390,7 @@ internal static partial class Vvc
                 int yCb = cu.Y0 + dy >> log2MinCbSize;
                 int offset = (yCb * minCbWidth + xCb) * MAX_CONTROL_POINTS;
 
-                (fc.Tab.CpMv[lx] + offset).CopyFrom(mi.Mv.H(lx * 3), numCpMv);
+                (fc.Tab.CpMv[lx] + offset).CopyFrom(mi.MvOf(lx), numCpMv);
             }
         }
     }
@@ -498,10 +494,10 @@ internal static partial class Vvc
         }
     }
 
-    internal static void VvcStoreMvf(VvcLocal lc, Ptr<MvField> mvf)
+    internal static void VvcStoreMvf(VvcLocal lc, ref MvField mvf)
     {
         CodingUnit cu = lc.Cu;
-        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, ref mvf.V);
+        VvcSetMvf(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight, ref mvf);
     }
 
     internal static void VvcStoreMv(VvcLocal lc, MotionInfo mi)
@@ -565,10 +561,23 @@ internal static partial class Vvc
         int cbHeight = cu.CbHeight;
         int a0Available = IsA0Available(lc, cu);
 
-        Span<Neighbour> neighbours = [new Neighbour { X = x0 - 1, Y = y0 + cbHeight, Checked = a0Available == 0 ? 1 : 0 }, new Neighbour { X = x0 - 1, Y = y0 + cbHeight - 1, Checked = na.CandLeft == 0 ? 1 : 0 }, new Neighbour { X = x0 - 1, Y = y0, Checked = na.CandLeft == 0 ? 1 : 0 }, new Neighbour { X = x0 + cbWidth, Y = y0 - 1, Checked = na.CandUpRight == 0 ? 1 : 0 }, new Neighbour { X = x0 + cbWidth - 1, Y = y0 - 1, Checked = na.CandUp == 0 ? 1 : 0 }, new Neighbour { X = x0 - 1, Y = y0 - 1, Checked = na.CandUpLeft == 0 ? 1 : 0 }, new Neighbour { X = x0, Y = y0 - 1, Checked = na.CandUp == 0 ? 1 : 0 }];
-
-        ctx.Neighbours.H().CopyFrom(neighbours.P(), 7);
+        var n = ctx.Neighbours.AsSpan();
+        Set(ref n[A0], x0 - 1, y0 + cbHeight, a0Available);
+        Set(ref n[A1], x0 - 1, y0 + cbHeight - 1, na.CandLeft);
+        Set(ref n[A2], x0 - 1, y0, na.CandLeft);
+        Set(ref n[B0], x0 + cbWidth, y0 - 1, na.CandUpRight);
+        Set(ref n[B1], x0 + cbWidth - 1, y0 - 1, na.CandUp);
+        Set(ref n[B2], x0 - 1, y0 - 1, na.CandUpLeft);
+        Set(ref n[B3], x0, y0 - 1, na.CandUp);
         ctx.Lc = lc;
+
+        static void Set(ref Neighbour n, int x, int y, int candidate)
+        {
+            n.X = x;
+            n.Y = y;
+            n.Checked = candidate == 0 ? 1 : 0;
+            n.Available = 0;
+        }
     }
 
     internal static int PredFlagToMode(int pred)
@@ -787,7 +796,7 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.2.2 Derivation process for luma motion vectors for merge mode</summary>
-    internal static void VvcLumaMvMergeMode(VvcLocal lc, int mergeIdx, int ciipFlag, Ptr<MvField> mv)
+    internal static void VvcLumaMvMergeMode(VvcLocal lc, int mergeIdx, int ciipFlag, ref MvField mv)
     {
         CodingUnit cu = lc.Cu;
         InlineArray6<MvField> candListBuf = default;
@@ -795,9 +804,9 @@ internal static partial class Vvc
 
         VvcSetNeighbourAvailable(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight);
         MvMergeMode(lc, mergeIdx, candList.P());
-        mv[0] = candList[mergeIdx];
+        mv = candList[mergeIdx];
         // ciip flag in not inhritable
-        mv.V.CiipFlag = (byte)ciipFlag;
+        mv.CiipFlag = (byte)ciipFlag;
     }
 
     /// <summary>8.5.4.2 Derivation process for luma motion vectors for geometric partitioning merge mode</summary>
@@ -829,7 +838,7 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.5.5 Derivation process for luma affine control point motion vectors from a neighbouring block</summary>
-    internal static void AffineCpsFromNb(VvcLocal lc, int xNb, int yNb, int nbw, int nbh, int lx, HPtr<Mv> cps, int numCps)
+    internal static void AffineCpsFromNb(VvcLocal lc, int xNb, int yNb, int nbw, int nbh, int lx, Span<Mv> cps, int numCps)
     {
         VvcFrameCtx fc = lc.Fc;
         CodingUnit cu = lc.Cu;
@@ -890,8 +899,8 @@ internal static partial class Vvc
         }
         for (int i = 0; i < numCps; i++)
         {
-            VvcRoundMv(cps + i, 0, 7);
-            VvcClipMv(cps + i);
+            VvcRoundMv(ref cps[i], 0, 7);
+            VvcClipMv(ref cps[i]);
         }
     }
 
@@ -932,7 +941,7 @@ internal static partial class Vvc
             {
                 int mask = i + 1;
                 if (((uint)mi.PredFlag & (uint)mask) != 0)
-                    AffineCpsFromNb(lc, x, y, w, h, i, mi.Mv.H(i * 3), motionModelIdc + 1);
+                    AffineCpsFromNb(lc, x, y, w, h, i, mi.MvOf(i), motionModelIdc + 1);
                 mi.RefIdx[i] = mvf.V.RefIdx[i];
             }
             mi.MotionModelIdc = motionModelIdc;
@@ -1169,7 +1178,7 @@ internal static partial class Vvc
                     mi.Mv[i * 3 + 1] = c1.V.Mv[i];
                     mi.Mv[i * 3 + 2].X = c3.V.Mv[i].X + c0.V.Mv[i].X - c1.V.Mv[i].X;
                     mi.Mv[i * 3 + 2].Y = c3.V.Mv[i].Y + c0.V.Mv[i].Y - c1.V.Mv[i].Y;
-                    VvcClipMv(mi.Mv.H(i * 3 + 2));
+                    VvcClipMv(ref mi.Mv[i * 3 + 2]);
                 }
             }
             if (mi.PredFlag != 0)
@@ -1197,7 +1206,7 @@ internal static partial class Vvc
                     mi.Mv[i * 3] = c0.V.Mv[i];
                     mi.Mv[i * 3 + 1].X = c3.V.Mv[i].X + c0.V.Mv[i].X - c2.V.Mv[i].X;
                     mi.Mv[i * 3 + 1].Y = c3.V.Mv[i].Y + c0.V.Mv[i].Y - c2.V.Mv[i].Y;
-                    VvcClipMv(mi.Mv.H(i * 3 + 1));
+                    VvcClipMv(ref mi.Mv[i * 3 + 1]);
                     mi.Mv[i * 3 + 2] = c2.V.Mv[i];
                 }
             }
@@ -1225,7 +1234,7 @@ internal static partial class Vvc
                     mi.RefIdx[i] = c1.V.RefIdx[i];
                     mi.Mv[i * 3].X = c1.V.Mv[i].X + c2.V.Mv[i].X - c3.V.Mv[i].X;
                     mi.Mv[i * 3].Y = c1.V.Mv[i].Y + c2.V.Mv[i].Y - c3.V.Mv[i].Y;
-                    VvcClipMv(mi.Mv.H(i * 3));
+                    VvcClipMv(ref mi.Mv[i * 3]);
                     mi.Mv[i * 3 + 1] = c1.V.Mv[i];
                     mi.Mv[i * 3 + 2] = c2.V.Mv[i];
                 }
@@ -1283,8 +1292,8 @@ internal static partial class Vvc
                     mi.Mv[i * 3] = c0.V.Mv[i];
                     mi.Mv[i * 3 + 1].X = c0.V.Mv[i].X * (1 << 7) + (c2.V.Mv[i].Y - c0.V.Mv[i].Y) * (1 << shift);
                     mi.Mv[i * 3 + 1].Y = c0.V.Mv[i].Y * (1 << 7) - (c2.V.Mv[i].X - c0.V.Mv[i].X) * (1 << shift);
-                    VvcRoundMv(mi.Mv.H(i * 3 + 1), 0, 7);
-                    VvcClipMv(mi.Mv.H(i * 3 + 1));
+                    VvcRoundMv(ref mi.Mv[i * 3 + 1], 0, 7);
+                    VvcClipMv(ref mi.Mv[i * 3 + 1]);
                 }
             }
             if (mi.PredFlag != 0)
@@ -1447,7 +1456,7 @@ internal static partial class Vvc
             VvcStoreSbMvs(lc, pu);
     }
 
-    internal static int MvpCandidate(VvcLocal lc, int xCand, int yCand, int lx, HPtr<sbyte> refIdx, HPtr<Mv> mv)
+    internal static int MvpCandidate(VvcLocal lc, int xCand, int yCand, int lx, sbyte refIdx, Span<Mv> mv)
     {
         VvcFrameCtx fc = lc.Fc;
         RefPicList[] rpl = lc.Sc.Rpl;
@@ -1455,7 +1464,7 @@ internal static partial class Vvc
         HPtr<MvField> tabMvf = fc.Tab.Mvf;
         HPtr<MvField> mvf = tabMvf + ((yCand >> MIN_PU_LOG2) * minPuWidth + (xCand >> MIN_PU_LOG2));
         int maskx = lx + 1;
-        int poc = rpl[lx].Refs[refIdx[lx]].Poc;
+        int poc = rpl[lx].Refs[refIdx].Poc;
         int available = 0;
 
         if (((uint)mvf.V.PredFlag & (uint)maskx) != 0 && rpl[lx].Refs[mvf.V.RefIdx[lx]].Poc == poc)
@@ -1477,7 +1486,7 @@ internal static partial class Vvc
         return available;
     }
 
-    internal static int AffineMvpCandidate(VvcLocal lc, int xCand, int yCand, int lx, HPtr<sbyte> refIdx, HPtr<Mv> cps, int numCp)
+    internal static int AffineMvpCandidate(VvcLocal lc, int xCand, int yCand, int lx, sbyte refIdx, Span<Mv> cps, int numCp)
     {
         VvcFrameCtx fc = lc.Fc;
         int xNb = 0, yNb = 0, nbw = 0, nbh = 0, motionModelIdc = 0, available = 0;
@@ -1490,7 +1499,7 @@ internal static partial class Vvc
             HPtr<MvField> mvf = tabMvf + ((yNb >> MIN_PU_LOG2) * minPuWidth + (xNb >> MIN_PU_LOG2));
             RefPicList[] rpl = lc.Sc.Rpl;
             int maskx = lx + 1;
-            int poc = rpl[lx].Refs[refIdx[lx]].Poc;
+            int poc = rpl[lx].Refs[refIdx].Poc;
 
             if (((uint)mvf.V.PredFlag & (uint)maskx) != 0 && rpl[lx].Refs[mvf.V.RefIdx[lx]].Poc == poc)
             {
@@ -1511,7 +1520,7 @@ internal static partial class Vvc
         return available;
     }
 
-    internal static int MvpFromNbs(NeighbourContext ctx, Ptr<int> nbs, int numNbs, int lx, HPtr<sbyte> refIdx, int amvrShift, HPtr<Mv> cps, int numCps)
+    internal static int MvpFromNbs(NeighbourContext ctx, Ptr<int> nbs, int numNbs, int lx, sbyte refIdx, int amvrShift, Span<Mv> cps, int numCps)
     {
         VvcLocal lc = ctx.Lc;
         int available = 0;
@@ -1528,7 +1537,7 @@ internal static partial class Vvc
                 if (available != 0)
                 {
                     for (int c = 0; c < numCps; c++)
-                        VvcRoundMv(cps + c, amvrShift, amvrShift);
+                        VvcRoundMv(ref cps[c], amvrShift, amvrShift);
                     return 1;
                 }
             }
@@ -1536,7 +1545,7 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static int MvpSpatialCandidates(VvcLocal lc, int mvpLxFlag, int lx, HPtr<sbyte> refIdx, int amvrShift, HPtr<Mv> mv, Ptr<int> nbMergeCand)
+    internal static int MvpSpatialCandidates(VvcLocal lc, int mvpLxFlag, int lx, sbyte refIdx, int amvrShift, Span<Mv> mv, Ptr<int> nbMergeCand)
     {
         Span<int> ak = [A0, A1];
         Span<int> bk = [B0, B1, B2];
@@ -1558,7 +1567,7 @@ internal static partial class Vvc
         }
         if (MvpFromNbs(nctx, bk.P(), (int)(12UL / 4UL), lx, refIdx, amvrShift, mv, 1) != 0)
         {
-            if (availableA == 0 || !(SameMv(mvA.V, mv.V)))
+            if (availableA == 0 || !(SameMv(mvA.V, mv[0])))
             {
                 if (mvpLxFlag == numCands)
                     return 1;
@@ -1569,9 +1578,9 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static int MvpTemporalCandidates(VvcLocal lc, int mvpLxFlag, int lx, HPtr<sbyte> refIdx, int amvrShift, HPtr<Mv> mv, Ptr<int> numCands)
+    internal static int MvpTemporalCandidates(VvcLocal lc, int mvpLxFlag, int lx, sbyte refIdx, int amvrShift, Span<Mv> mv, Ptr<int> numCands)
     {
-        if (TemporalLumaMotionVector(lc, refIdx[lx], mv, lx, 1, 0) != 0)
+        if (TemporalLumaMotionVector(lc, refIdx, mv, lx, 1, 0) != 0)
         {
             if (mvpLxFlag == numCands[0])
             {
@@ -1583,7 +1592,7 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static int MvpHistoryCandidates(VvcLocal lc, int mvpLxFlag, int lx, sbyte refIdx, int amvrShift, HPtr<Mv> mv, int numCands)
+    internal static int MvpHistoryCandidates(VvcLocal lc, int mvpLxFlag, int lx, sbyte refIdx, int amvrShift, Span<Mv> mv, int numCands)
     {
         EntryPoint ep = lc.Ep;
         RefPicList[] rpl = lc.Sc.Rpl;
@@ -1614,7 +1623,7 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.2.8 Derivation process for luma motion vector prediction</summary>
-    internal static void Mvp(VvcLocal lc, int mvpLxFlag, int lx, HPtr<sbyte> refIdx, int amvrShift, HPtr<Mv> mv)
+    internal static void Mvp(VvcLocal lc, int mvpLxFlag, int lx, sbyte refIdx, int amvrShift, Span<Mv> mv)
     {
         int numCands = 0;
 
@@ -1624,7 +1633,7 @@ internal static partial class Vvc
         if (MvpTemporalCandidates(lc, mvpLxFlag, lx, refIdx, amvrShift, mv, new Ptr<int>(ref numCands)) != 0)
             return;
 
-        if (MvpHistoryCandidates(lc, mvpLxFlag, lx, refIdx[lx], amvrShift, mv, numCands) != 0)
+        if (MvpHistoryCandidates(lc, mvpLxFlag, lx, refIdx, amvrShift, mv, numCands) != 0)
             return;
 
         mv[0] = default;
@@ -1638,9 +1647,9 @@ internal static partial class Vvc
 
         VvcSetNeighbourAvailable(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight);
         if (mi.PredFlag != PF_L1)
-            Mvp(lc, mvpLxFlag[0], 0, mi.RefIdx.H(), amvrShift, mi.Mv.H());
+            Mvp(lc, mvpLxFlag[0], 0, mi.RefIdx[0], amvrShift, mi.MvOf(0));
         if (mi.PredFlag != PF_L0)
-            Mvp(lc, mvpLxFlag[1], L1, mi.RefIdx.H(), amvrShift, mi.Mv.H(3));
+            Mvp(lc, mvpLxFlag[1], L1, mi.RefIdx[1], amvrShift, mi.MvOf(1));
     }
 
     internal static int IbcSpatialCandidates(VvcLocal lc, int mergeIdx, Ptr<Mv> candList, Ptr<int> nbMergeCand)
@@ -1714,13 +1723,13 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static void IbcAddMvp(HPtr<Mv> mv, Ptr<Mv> mvp, int amvrShift)
+    internal static void IbcAddMvp(Span<Mv> mv, Ptr<Mv> mvp, int amvrShift)
     {
         VvcRoundMv(mv, amvrShift, 0);
         VvcRoundMv(mvp, amvrShift, amvrShift);
-        mv.V.X += mvp.V.X;
-        mv.V.Y += mvp.V.Y;
-        VvcWrapMv(mv);
+        mv[0].X += mvp.V.X;
+        mv[0].Y += mvp.V.Y;
+        VvcWrapMv(ref mv[0]);
     }
 
     internal static void IbcMergeCandidates(VvcLocal lc, int mergeIdx, Ptr<Mv> mv)
@@ -1742,20 +1751,19 @@ internal static partial class Vvc
         mv[0] = default;
     }
 
-    internal static int IbcCheckMv(VvcLocal lc, HPtr<Mv> mv)
+    internal static int IbcCheckMv(VvcLocal lc, Span<Mv> mv)
     {
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = lc.Fc.Ps.Sps;
         CodingUnit cu = lc.Cu;
-        HPtr<Mv> bv = cu.Pu.Mi.Mv.H();
 
-        if (sps.CtbSizeY < (cu.Y0 + (bv.V.Y >> 4) & sps.CtbSizeY - 1) + cu.CbHeight)
+        if (sps.CtbSizeY < (cu.Y0 + (cu.Pu.Mi.Mv[0].Y >> 4) & sps.CtbSizeY - 1) + cu.CbHeight)
             return ErrInvalidData;
 
         return 0;
     }
 
-    internal static int VvcMvpIbc(VvcLocal lc, int mvpL0Flag, int amvrShift, HPtr<Mv> mv)
+    internal static int VvcMvpIbc(VvcLocal lc, int mvpL0Flag, int amvrShift, Span<Mv> mv)
     {
         Stack1<Mv> laMvpBuf = default;
         Span<Mv> laMvp = laMvpBuf;
@@ -1766,13 +1774,13 @@ internal static partial class Vvc
         return IbcCheckMv(lc, mv);
     }
 
-    internal static int VvcLumaMvMergeIbc(VvcLocal lc, int mergeIdx, HPtr<Mv> mv)
+    internal static int VvcLumaMvMergeIbc(VvcLocal lc, int mergeIdx, Span<Mv> mv)
     {
         IbcMergeCandidates(lc, mergeIdx, mv);
         return IbcCheckMv(lc, mv);
     }
 
-    internal static int AffineMvpConstructedCp(NeighbourContext ctx, Ptr<int> neighbour, int numNeighbour, int lx, sbyte refIdx, int amvrShift, HPtr<Mv> cp)
+    internal static int AffineMvpConstructedCp(NeighbourContext ctx, Ptr<int> neighbour, int numNeighbour, int lx, sbyte refIdx, int amvrShift, Span<Mv> cp)
     {
         VvcLocal lc = ctx.Lc;
         VvcFrameCtx fc = lc.Fc;
@@ -1815,20 +1823,20 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.5.8 Derivation process for constructed affine control point motion vector prediction candidates</summary>
-    internal static int AffineMvpConst1(NeighbourContext nctx, int lx, sbyte refIdx, int amvrShift, HPtr<Mv> cps, Ptr<int> available)
+    internal static int AffineMvpConst1(NeighbourContext nctx, int lx, sbyte refIdx, int amvrShift, Span<Mv> cps, Ptr<int> available)
     {
         Span<int> tl = [B2, B3, A2];
         Span<int> tr = [B1, B0];
         Span<int> bl = [A1, A0];
 
         available[0] = AffineMvpConstructedCp(nctx, tl.P(), (int)(12UL / 4UL), lx, refIdx, amvrShift, cps);
-        available[1] = AffineMvpConstructedCp(nctx, tr.P(), (int)(8UL / 4UL), lx, refIdx, amvrShift, cps + 1);
-        available[2] = AffineMvpConstructedCp(nctx, bl.P(), (int)(8UL / 4UL), lx, refIdx, amvrShift, cps + 2);
+        available[1] = AffineMvpConstructedCp(nctx, tr.P(), (int)(8UL / 4UL), lx, refIdx, amvrShift, cps[1..]);
+        available[2] = AffineMvpConstructedCp(nctx, bl.P(), (int)(8UL / 4UL), lx, refIdx, amvrShift, cps[2..]);
         return available[0] != 0 && available[1] != 0 ? 1 : 0;
     }
 
     /// <summary>8.5.5.7 item 7</summary>
-    internal static void AffineMvpConst2(int idx, HPtr<Mv> cps, int numCp)
+    internal static void AffineMvpConst2(int idx, Span<Mv> cps, int numCp)
     {
         Mv mv = cps[idx];
         for (int j = 0; j < numCp; j++)
@@ -1836,7 +1844,7 @@ internal static partial class Vvc
     }
 
     /// <summary>8.5.5.7 Derivation process for luma affine control point motion vector predictors</summary>
-    internal static void AffineMvp(VvcLocal lc, int mvpLxFlag, int lx, HPtr<sbyte> refIdx, int amvrShift, int motionModelIdc, HPtr<Mv> cps)
+    internal static void AffineMvp(VvcLocal lc, int mvpLxFlag, int lx, sbyte refIdx, int amvrShift, int motionModelIdc, Span<Mv> cps)
     {
         Span<int> ak = [A0, A1];
         Span<int> bk = [B0, B1, B2];
@@ -1863,7 +1871,7 @@ internal static partial class Vvc
         }
 
         // Const1
-        if (AffineMvpConst1(nctx, lx, refIdx[lx], amvrShift, cps, available.P()) != 0)
+        if (AffineMvpConst1(nctx, lx, refIdx, amvrShift, cps, available.P()) != 0)
         {
             if (available[2] != 0 || motionModelIdc == MOTION_4_PARAMS_AFFINE)
             {
@@ -1886,7 +1894,7 @@ internal static partial class Vvc
                 numCands++;
             }
         }
-        if (TemporalLumaMotionVector(lc, refIdx[lx], cps, lx, 1, 0) != 0)
+        if (TemporalLumaMotionVector(lc, refIdx, cps, lx, 1, 0) != 0)
         {
             if (mvpLxFlag == numCands)
             {
@@ -1899,7 +1907,7 @@ internal static partial class Vvc
         }
 
         // Zero Mv
-        cps.Clear(numCp);
+        cps[..numCp].Clear();
     }
 
     internal static void VvcAffineMvp(VvcLocal lc, Ptr<int> mvpLxFlag, int amvrShift, MotionInfo mi)
@@ -1911,9 +1919,9 @@ internal static partial class Vvc
 
         VvcSetNeighbourAvailable(lc, cu.X0, cu.Y0, cu.CbWidth, cu.CbHeight);
         if (mi.PredFlag != PF_L1)
-            AffineMvp(lc, mvpLxFlag[0], 0, mi.RefIdx.H(), amvrShift, mi.MotionModelIdc, mi.Mv.H());
+            AffineMvp(lc, mvpLxFlag[0], 0, mi.RefIdx[0], amvrShift, mi.MotionModelIdc, mi.MvOf(0));
         if (mi.PredFlag != PF_L0)
-            AffineMvp(lc, mvpLxFlag[1], L1, mi.RefIdx.H(), amvrShift, mi.MotionModelIdc, mi.Mv.H(3));
+            AffineMvp(lc, mvpLxFlag[1], L1, mi.RefIdx[1], amvrShift, mi.MotionModelIdc, mi.MvOf(1));
     }
 
     /// <summary>8.5.2.14 Rounding process for motion vectors</summary>
@@ -1943,10 +1951,10 @@ internal static partial class Vvc
         mv.Y = Clip(mv.Y, MV_MIN, MV_MAX);
     }
 
-    internal static void VvcWrapMv(HPtr<Mv> mv)
+    internal static void VvcWrapMv(ref Mv mv)
     {
-        mv.V.X = (mv.V.X & (1 << MV_BITS) - 1 ^ 1 << MV_BITS - 1) + MV_MIN;
-        mv.V.Y = (mv.V.Y & (1 << MV_BITS) - 1 ^ 1 << MV_BITS - 1) + MV_MIN;
+        mv.X = (mv.X & (1 << MV_BITS) - 1 ^ 1 << MV_BITS - 1) + MV_MIN;
+        mv.Y = (mv.Y & (1 << MV_BITS) - 1 ^ 1 << MV_BITS - 1) + MV_MIN;
     }
 
     /// <summary>8.5.2.1 Derivation process for motion vector components and reference indices</summary>

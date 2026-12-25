@@ -1055,7 +1055,7 @@ internal static partial class Vvc
         if (ref0.Ref == null || ref0.Ref != ref1.Ref || ref0.IsScaled != 0 || ref1.IsScaled != 0)
             return 0;
 
-        return SameMvs(mi.Mv, mi.Mv.AsSpan(3), mi.MotionModelIdc + 1) ? 1 : 0;
+        return SameMvs(mi.MvOf(0), mi.MvOf(1), mi.MotionModelIdc + 1) ? 1 : 0;
     }
 
     internal static void PredAffinePlane(VvcLocal lc, Span<VvcRefPic> refp, ref MvField first, int cIdx, int sbw, int sbh)
@@ -1240,8 +1240,13 @@ internal static partial class Vvc
         VvcFrameCtx fc = lc.Fc;
         CodingUnit cu = fc.Tab.Units[rs].Head;
 
-        for (CodingUnit next = cu; next != null; next = next.Next)
-            if (IsInterLuma(next)) TouchReferences(lc, next);
+        // Loading the reference blocks ahead only pays when the pictures do not stay in the L2 cache. The size of one plane is
+        // enough to tell: 416x240 gets slower with it, 832x480 and larger get faster.
+        if (fc.Ps.Pps.Width * fc.Ps.Pps.Height >= 640 * 480)
+        {
+            for (CodingUnit next = cu; next != null; next = next.Next)
+                if (IsInterLuma(next)) TouchReferences(lc, next);
+        }
         while (cu != null)
         {
             lc.Cu = cu;
