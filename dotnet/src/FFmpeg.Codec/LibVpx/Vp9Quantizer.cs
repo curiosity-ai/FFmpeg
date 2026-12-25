@@ -94,6 +94,7 @@ internal sealed partial class Vp9Quantizer
     /// Both quantizers for 8 bit video, whose coefficients fit into 16 bits, for 16 at a time. The packed vectors have the order 0-3, 8-11, 4-7, 12-15; unpacking
     /// restores the original one.
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private int Quantize16(ReadOnlySpan<int> coeff, Span<int> qcoeff, Span<int> dqcoeff, Vp9Scan scan, bool is32, bool fast)
     {
         int k = (fast ? 4 : 0) + (is32 ? 2 : 0);

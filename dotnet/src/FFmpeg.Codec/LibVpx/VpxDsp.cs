@@ -98,7 +98,7 @@ internal static partial class VpxDsp
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<int> Madd(Vector256<short> a, Vector256<short> b)
+    public static Vector256<int> Madd(Vector256<short> a, Vector256<short> b)
     {
         if (Avx2.IsSupported) return Avx2.MultiplyAddAdjacent(a, b);
         return Vector256.Create(Simd.MulAddPairs(a.GetLower(), b.GetLower()), Simd.MulAddPairs(a.GetUpper(), b.GetUpper()));
@@ -236,6 +236,7 @@ internal static partial class VpxDsp
     }
 
     /// <summary>vpx_subtract_block.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs)
     {
         for (int y = 0, d = 0; y < h; y++, d += stride, ao += asx, bo += bs)
@@ -256,6 +257,7 @@ internal static partial class VpxDsp
     }
 
     /// <summary>vp9_block_error: squared differences of coefficients and squares of the original ones.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static long BlockError(ReadOnlySpan<int> a, ReadOnlySpan<int> b, out long ssz)
     {
         b = b[..a.Length];

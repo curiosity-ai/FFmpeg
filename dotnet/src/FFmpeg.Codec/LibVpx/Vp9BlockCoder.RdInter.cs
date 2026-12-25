@@ -166,8 +166,8 @@ internal sealed partial class Vp9BlockCoder
                 k += row * 2 + col;
                 Span<int> coeff = p.Coeff.AsSpan(16 * k, 16), dq = p.DQCoeff.AsSpan(16 * k, 16);
                 Forward(Tx4x4, DctDct, p.SrcDiff.AsSpan(4 * ((k >> 1) * 8 + (k & 1))), 8, coeff);
-                // C always uses the function for deeper video here, whose results differ
-                p.Eobs[k] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * k, 16), dq, so, false, true);
+                // C always uses the function for deeper video here; it differs only for coefficients that 8 bit video cannot have
+                p.Eobs[k] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * k, 16), dq, so, false, Dsp.High);
                 dist += BlockError(coeff, dq, out long ssz);
                 sse += ssz;
                 rate += CostCoeffs(0, k, Tx4x4, s.Above[k & 1] + s.Left[k >> 1], so);

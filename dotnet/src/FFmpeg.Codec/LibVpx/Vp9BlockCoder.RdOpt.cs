@@ -111,6 +111,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>cost_coeffs.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private int CostCoeffs(int plane, int block, int tx, int pt, Vp9Scan so)
     {
         var p = Planes[plane];
@@ -135,56 +136,80 @@ internal sealed partial class Vp9BlockCoder
             if (eob < size) cost += costs[band[eob] * TokenCostBand + (token == 0 ? 1 : 0) * EntropyTokens + EobToken];
             return cost;
         }
-        return cost + AddCosts(costs, so.Steps, qcoeff, _tokenCache.AsSpan(0, 1024), eob, token, tx == Tx4x4 ? 3 : 11, high);
+        return cost + AddCosts(costs, so.Steps, qcoeff, _tokenCache, _levelInfo, eob, token, tx == Tx4x4 ? 3 : 11, high);
     }
 
-    private static readonly uint[] LevelInfo = MakeLevelInfo();
+    /// <summary>
+    /// For levels below 67 the token, from bit 4 on its class for the contexts, from bit 8 on the distance of the costs after a zero if it is one, and from bit 16 on
+    /// the cost of the bits behind it. The last entry is for larger levels, without this cost.
+    /// </summary>
+    private readonly uint[] _levelInfo = MakeLevelInfo();
 
-    /// <summary>For small levels the token, from bit 4 on its class for the contexts and from bit 8 on the cost of the bits behind it.</summary>
     private static uint[] MakeLevelInfo()
     {
-        var t = new uint[Cat6MinVal];
-        for (int i = 0; i < t.Length; i++) t[i] = (uint)(TokenOfAbs[i] | PtEnergyClass[TokenOfAbs[i]] << 4 | CostOfAbs[i] << 8);
+        var t = new uint[Cat6MinVal + 1];
+        for (int i = 0; i < t.Length; i++)
+        {
+            int token = i < Cat6MinVal ? TokenOfAbs[i] : Category6, cost = i < Cat6MinVal ? CostOfAbs[i] : 0;
+            t[i] = (uint)(token | PtEnergyClass[token] << 4 | (token == 0 ? AfterZero : 0) << 8 | cost << 16);
+        }
         return t;
     }
 
-    private static uint InfoOfLarge(int a, ReadOnlySpan<ushort> high)
-    {
-        int cost = ExtraCost(a, out int token, high);
-        return (uint)(token | PtEnergyClass[token] << 4 | cost << 8);
-    }
+    private const int AfterZero = 6 * EntropyTokens;
 
     /// <summary>The costs of all coefficients but the first one and of the end of the block. <paramref name="band4"/> is the size of the fifth band.</summary>
-    private static int AddCosts(ReadOnlySpan<int> costs, ReadOnlySpan<ulong> steps, ReadOnlySpan<int> qcoeff, Span<byte> cache, int eob, int token, int band4, ReadOnlySpan<ushort> high)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int AddCosts(ReadOnlySpan<int> costs, ReadOnlySpan<ulong> steps, ReadOnlySpan<int> qcoeff, Span<byte> cache, ReadOnlySpan<uint> levels, int eob, int token, int band4,
+        ReadOnlySpan<ushort> high)
     {
+        cache = cache[..1024];
         cache[0] = PtEnergyClass[token];
-        int cost = 0, afterZero = token == 0 ? 6 * EntropyTokens : 0, c = 1, end = 1;
+        int cost = 0, afterZero = token == 0 ? AfterZero : 0;
         ulong sizes = 2 | 3 << 16 | 4UL << 32 | (ulong)band4 << 48;
-        int o = TokenCostBand;
-        for (; ; o += TokenCostBand, sizes >>= 16)
+        var rest = steps[1..];
+        int left = eob - 1;
+        for (costs = costs[TokenCostBand..]; ; costs = costs[TokenCostBand..], sizes >>= 16)
         {
             // the last band has no end
-            end = sizes != 0 ? end + (int)(sizes & 0xFFFF) : int.MaxValue;
-            int stop = Math.Min(end, eob);
-            for (; c < stop; c++)
-            {
-                ulong step = steps[c];
-                int at = (int)step & 1023, v = qcoeff[at], sign = v >> 31;
-                v = (v ^ sign) - sign;
-                uint info = v < Cat6MinVal ? LevelInfo[v] : InfoOfLarge(v, high);
-                int context = 1 + cache[(int)(step >> 16) & 1023] + cache[(int)(step >> 32) & 1023] >> 1, t = (int)info & 15;
-                cost += (int)(info >> 8) + costs[o + afterZero + context * EntropyTokens + t];
-                cache[at] = (byte)(info >> 4 & 15);
-                afterZero = t == 0 ? 6 * EntropyTokens : 0;
-            }
-            if (c >= eob && eob < end) break;
+            int size = sizes != 0 ? (int)(sizes & 0xFFFF) : rest.Length, n = Math.Min(size, left);
+            if (n > 0) cost += AddBand(costs[..TokenCostBand], rest[..n], qcoeff, cache, levels, high, ref afterZero);
+            rest = rest[n..];
+            left -= n;
+            if (left == 0 && (n < size || sizes == 0)) break;
         }
-        if (eob == steps.Length) return cost;
-        ulong last = steps[eob];
-        return cost + costs[o + (1 + cache[(int)(last >> 16) & 1023] + cache[(int)(last >> 32) & 1023] >> 1) * EntropyTokens + EobToken];
+        if (rest.IsEmpty) return cost;
+        ulong last = rest[0];
+        return cost + costs[(1 + cache[(int)(last >> 16) & 1023] + cache[(int)(last >> 32) & 1023] >> 1) * EntropyTokens + EobToken];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int AddBand(ReadOnlySpan<int> costs, ReadOnlySpan<ulong> steps, ReadOnlySpan<int> qcoeff, Span<byte> cache, ReadOnlySpan<uint> levels, ReadOnlySpan<ushort> high,
+        ref int afterZero)
+    {
+        levels = levels[..(Cat6MinVal + 1)];
+        int cost = 0, after = afterZero;
+        foreach (ulong step in steps)
+        {
+            int at = (int)step & 1023, v = qcoeff[at], sign = v >> 31;
+            v = (v ^ sign) - sign;
+            if (v >= Cat6MinVal)
+            {
+                cost += ExtraCost(v, out _, high);
+                v = Cat6MinVal;
+            }
+            uint info = levels[v];
+            int context = 1 + cache[(int)(step >> 16) & 1023] + cache[(int)(step >> 32) & 1023] >> 1;
+            cost += (int)(info >> 16) + costs[after + context * EntropyTokens + (int)(info & 15)];
+            cache[at] = (byte)(info >> 4 & 15);
+            after = (int)(info >> 8 & 255);
+        }
+        afterZero = after;
+        return cost;
     }
 
     /// <summary>copy_block_visible.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void CopyVisible(Vp9Plane p, byte[] src, int s, int ss, byte[] dst, int d, int ds, int planeBsize, int row, int col, int tx)
     {
         VisiblePart(p, planeBsize, row, col, tx, out int w, out int h);
@@ -194,6 +219,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>pixel_sse: what lies behind the end of the picture does not count.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private uint PixelSse(Vp9Plane p, byte[] dst, int d, int ds, int planeBsize, int row, int col, int tx)
     {
         VisiblePart(p, planeBsize, row, col, tx, out int w, out int h);
@@ -216,6 +242,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>dist_block.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void DistBlock(int plane, int planeBsize, int block, int row, int col, int tx, out long dist, ref long sse, byte[]? recon, int reconStride, bool sseDone)
     {
         var p = Planes[plane];
@@ -248,6 +275,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>block_rd_txfm: codes one transform block; false when the block is worse than the best so far.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool RdBlock(int plane, int block, int row, int col, int planeBsize, int tx, Vp9Scan so, ref RdStats stats, ref long thisRd, long bestRd, byte[]? recon, int reconStride)
     {
         var p = Planes[plane];
@@ -312,21 +340,25 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>txfm_rd_in_plane.</summary>
-    private RdStats RdPlane(long bestRd, int plane, int bsize, int tx, byte[]? recon = null, int reconStride = 0)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RdPlane(long bestRd, int plane, int bsize, int tx, out RdStats stats, byte[]? recon = null, int reconStride = 0)
     {
         var p = Planes[plane];
         if (plane == 0) Mi.TxSize = tx;
         int pb = p.BlockSize(bsize), step = 1 << tx;
         GetEntropyContexts(p, pb, tx, _rdAbove, _rdLeft);
         var so = Vp9Scan.Get(tx, TxType(plane, tx, 0));
-        var stats = new RdStats { Skippable = true };
+        stats = new RdStats { Skippable = true };
         long rd = 0;
         var b = VisibleBlocks(p, pb);
         int skipped = ((b.FullWide - b.Wide) >> tx) << (2 * tx);
         for (int row = 0, block = 0; row < b.High; row += step, block += skipped)
             for (int col = 0; col < b.Wide; col += step, block += step * step)
-                if (!RdBlock(plane, block, row, col, pb, tx, so, ref stats, ref rd, bestRd, recon, reconStride)) return RdStats.Invalid;
-        return stats;
+                if (!RdBlock(plane, block, row, col, pb, tx, so, ref stats, ref rd, bestRd, recon, reconStride))
+                {
+                    stats = RdStats.Invalid;
+                    return;
+                }
     }
 
     /// <summary>choose_tx_size_from_rd.</summary>
@@ -349,7 +381,7 @@ internal sealed partial class Vp9BlockCoder
         for (int n = start; n >= end; n--)
         {
             int txRate = _txSizeCost[((max - 1) * 2 + ctx) * 4 + n];
-            var s = RdPlane(best, 0, bs, n, recon != null ? _reconOfTx[n] : null, reconStride);
+            RdPlane(best, 0, bs, n, out var s, recon != null ? _reconOfTx[n] : null, reconStride);
             int rate = s.Rate;
             if (rate < int.MaxValue) rate += txRate;
             long rd;
@@ -376,7 +408,8 @@ internal sealed partial class Vp9BlockCoder
     private RdStats RdLuma(int bs, long bestRd, byte[]? recon = null, int reconStride = 0)
     {
         if (Sf.TxSizeSearchMethod != Vp9SpeedFeatures.UseLargestAll && !Lossless) return ChooseTxSize(bestRd, bs, recon, reconStride);
-        return RdPlane(bestRd, 0, bs, Math.Min((int)MaxTxsizeLookup[bs], TxModeToBiggestTxSize[Cm.TxMode]), recon, reconStride);
+        RdPlane(bestRd, 0, bs, Math.Min((int)MaxTxsizeLookup[bs], TxModeToBiggestTxSize[Cm.TxMode]), out var stats, recon, reconStride);
+        return stats;
     }
 
     /// <summary>conditional_skipintra.</summary>
@@ -390,6 +423,7 @@ internal sealed partial class Vp9BlockCoder
     };
 
     /// <summary>rd_pick_intra4x4block: the best mode of a 4x4, 4x8 or 8x4 block.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private long PickIntra4x4(int row, int col, ref int bestMode, ReadOnlySpan<int> modeCosts, out int bestRate, out int bestRateY, out long bestDist, int bsize, long thresh)
     {
         var p = Planes[0];
@@ -517,7 +551,7 @@ internal sealed partial class Vp9BlockCoder
         stats = new RdStats { Skippable = true };
         for (int plane = 1; plane < 3; plane++)
         {
-            var s = RdPlane(bestRd, plane, bsize, tx);
+            RdPlane(bestRd, plane, bsize, tx, out var s);
             if (s.Rate == int.MaxValue)
             {
                 valid = false;

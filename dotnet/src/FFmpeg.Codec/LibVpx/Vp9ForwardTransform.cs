@@ -318,9 +318,9 @@ internal sealed class Vp9ForwardTransform
         var l = Simd.ZipLow(a, b);
         var h = Simd.ZipHigh(a, b);
         x[0] = l.AsInt16();
-        x[1] = Vector128.Create(l.GetUpper(), l.GetUpper()).AsInt16();
+        x[1] = Vector128.Shuffle(l, Vector128.Create(2, 3, 2, 3)).AsInt16();
         x[2] = h.AsInt16();
-        x[3] = Vector128.Create(h.GetUpper(), h.GetUpper()).AsInt16();
+        x[3] = Vector128.Shuffle(h, Vector128.Create(2, 3, 2, 3)).AsInt16();
     }
 
     /// <summary>vpx_fdct4x4, vp9_fht4x4.</summary>

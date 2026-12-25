@@ -149,6 +149,7 @@ internal sealed partial class Vp9BlockCoder
 
     private readonly byte[] _accurate = new byte[64 * 64 * 2];
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private uint SubpelError(ref Subpel s, int r, int c, out uint sse)
     {
         ref var src = ref Planes[0].Src;
@@ -215,6 +216,7 @@ internal sealed partial class Vp9BlockCoder
     /// The functions of type fractional_mv_step_fp. <paramref name="best"/> is in whole samples on entry and in eighths afterwards; an empty
     /// <paramref name="costs"/> stands for none.
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public uint FindSubpel(SubpelMethod method, ref Mv best, Mv r, bool allowHp, int errorPerBit, int w, int h, int forcedStop, int iterations, ReadOnlySpan<int> costs,
         bool useCost, out uint distortion, out uint sse, byte[]? second, int accurate)
     {
@@ -303,6 +305,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_find_best_sub_pixel_tree.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void SubpelTree(ref Subpel s, int rounds, int iterations)
     {
         Eight<uint> cost = default;
@@ -393,6 +396,7 @@ internal sealed partial class Vp9BlockCoder
     /// Compares <paramref name="count"/> points of a pattern in the order of C, starting with <paramref name="first"/> and going round, four at a time where none can
     /// lie outside of the picture. Returns the best one, or -1 when none is better than what was known before.
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private int TryPoints(ref Pattern p, int scale, int first, int count)
     {
         int site = -1, n = p.Count(scale), reach = 2 << Math.Max(scale - 1, 0);
@@ -408,19 +412,16 @@ internal sealed partial class Vp9BlockCoder
         var offsets = p.Offsets.Slice(scale == 0 ? 0 : 2 * p.First, 2 * n);
         for (; count > 0; count -= 4)
         {
-            Vector128<int> rows = default, cols = default;
-            var sites = Vector128.Create(-1);
-            for (int t = 0; t < Math.Min(count, 4); t++, next = next == n - 1 ? 0 : next + 1)
-            {
-                sites = sites.WithElement(t, next);
-                rows = rows.WithElement(t, offsets[2 * next]);
-                cols = cols.WithElement(t, offsets[2 * next + 1]);
-            }
+            int a = next, b = a == n - 1 ? 0 : a + 1, c = b == n - 1 ? 0 : b + 1, d = c == n - 1 ? 0 : c + 1;
+            next = d == n - 1 ? 0 : d + 1;
+            var sites = Vector128.Create(a, b, c, d);
+            var rows = Vector128.Create(offsets[2 * a], offsets[2 * b], offsets[2 * c], offsets[2 * d]);
+            var cols = Vector128.Create(offsets[2 * a + 1], offsets[2 * b + 1], offsets[2 * c + 1], offsets[2 * d + 1]);
             rows <<= shift;
             cols <<= shift;
             var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, rows * stride + cols + Vector128.Create(at), stride, p.W, p.H, p.BestSad);
             // the unused ones
-            if (count < 4) sads |= (sites >> 31) & Vector128.Create(int.MaxValue);
+            if (count < 4) sads |= Vector128.GreaterThanOrEqual(Vector128.Create(0, 1, 2, 3), Vector128.Create(count)) & Vector128.Create(int.MaxValue);
             uint better = Vector128.LessThan(sads, Vector128.Create(p.BestSad)).ExtractMostSignificantBits();
             for (; better != 0; better &= better - 1)
             {
@@ -572,6 +573,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_diamond_search_sad; <paramref name="skip"/> compares only every second row.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public int DiamondSearch(Mv start, int startSad, out Mv best, int searchParam, int sadPerBit, out int num00, int w, int h, bool skip, Mv center)
     {
         int bestSad = startSad, bestSite = -1, lastSite = -1, n = _sitesPerStep;
@@ -627,18 +629,22 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>Adds the costs of the vectors to those of four sites that are below the best sum so far.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Closest(Vector128<int> sads, uint better, int first, int row, int col, Mv full, int sadPerBit, ref int bestSad, ref int bestSite)
     {
+        var sites = _sites.AsSpan(first, 4);
+        int best = bestSad, site = bestSite;
         for (; better != 0; better &= better - 1)
         {
-            int j = BitOperations.TrailingZeroCount(better), sad = sads[j];
-            if (sad >= bestSad) continue;
-            var m = _sites[first + j];
-            sad += MvSadErrCost(row + m.Row, col + m.Col, full, sadPerBit);
-            if (sad >= bestSad) continue;
-            bestSad = sad;
-            bestSite = first + j;
+            int j = BitOperations.TrailingZeroCount(better);
+            var m = sites[j & 3];
+            int sad = sads.GetElement(j & 3) + MvSadErrCost(row + m.Row, col + m.Col, full, sadPerBit);
+            // without a branch, which would be hard to predict
+            bool closer = sad < best;
+            best = closer ? sad : best;
+            site = closer ? first + j : site;
         }
+        (bestSad, bestSite) = (best, site);
     }
 
     /// <summary>get_start_mv_sad.</summary>
@@ -688,6 +694,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_refining_search_sad.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public int RefiningSearch(ref Mv mv, int sadPerBit, int range, int w, int h, bool skip, Mv center)
     {
         var full = new Mv(center.Row >> 3, center.Col >> 3);
@@ -864,9 +871,19 @@ internal sealed partial class Vp9BlockCoder
 
     private static int SumRow(byte[] a, int i, int width)
     {
-        int s = 0;
-        foreach (byte v in a.AsSpan(i, width)) s += v;
-        return s;
+        var row = a.AsSpan(i, width);
+        if (width < 16)
+        {
+            int s = 0;
+            foreach (byte v in row) s += v;
+            return s;
+        }
+        // blocks are 8, 16, 32 or 64 pixels wide
+        var sum = Vector128<uint>.Zero;
+        for (; row.Length >= 16; row = row[16..]) sum += Vector128.WidenLower(Pairs(Vector128.Create<byte>(row))) + Vector128.WidenUpper(Pairs(Vector128.Create<byte>(row)));
+        return (int)Vector128.Sum(sum);
+
+        static Vector128<ushort> Pairs(Vector128<byte> v) => Vector128.WidenLower(v) + Vector128.WidenUpper(v);
     }
 
     private static int VectorVar(ReadOnlySpan<short> r, ReadOnlySpan<short> s, int bwl)
@@ -878,9 +895,8 @@ internal sealed partial class Vp9BlockCoder
         for (int i = 0; i < width; i += 16)
         {
             var d = Vector256.Create(r.Slice(i, 16)) - Vector256.Create(s.Slice(i, 16));
-            Vector256<int> l = Vector256.WidenLower(d), h = Vector256.WidenUpper(d);
-            mean += l + h;
-            sse += l * l + h * h;
+            mean += VpxDsp.Madd(d, Vector256<short>.One);
+            sse += VpxDsp.Madd(d, d);
         }
         int m = Vector256.Sum(mean);
         return Vector256.Sum(sse) - (m * m >> (bwl + 2));

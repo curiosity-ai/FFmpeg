@@ -103,6 +103,7 @@ internal sealed partial class Vp9BlockCoder
     private static int ShiftTowardsZero(int v, int s) => v >= 0 ? v >> s : -(-v >> s);
 
     /// <summary>vp9_optimize_b: tries for each coefficient whether the next smaller level is better, and where to end the block.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public int OptimizeBlock(int plane, int block, int tx, int ctx)
     {
         var p = Planes[plane];
@@ -219,6 +220,7 @@ internal sealed partial class Vp9BlockCoder
     private static long RdLong(long rm, int dm, long rate, long dist) => ((rate * rm + (1 << (Vp9Cost.Shift - 1))) >> Vp9Cost.Shift) + (dist << dm);
 
     /// <summary>The forward transform of a block of residuals.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Forward(int tx, int type, ReadOnlySpan<short> diff, int stride, Span<int> coeff)
     {
         switch (tx)
@@ -236,6 +238,7 @@ internal sealed partial class Vp9BlockCoder
     private static ReadOnlySpan<short> DiffAt(Vp9Plane p, int row, int col, int stride) => p.SrcDiff.AsSpan(4 * (row * stride + col));
 
     /// <summary>vp9_xform_quant and vp9_xform_quant_fp.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void TransformQuant(Vp9Plane p, int block, int row, int col, int planeBsize, int tx, bool fast)
     {
         int size = 16 << (2 * tx), stride = 4 * Num4x4BlocksWideLookup[planeBsize];
@@ -246,6 +249,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_xform_quant_dc.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void TransformQuantDc(Vp9Plane p, int block, int row, int col, int planeBsize, int tx)
     {
         int size = 16 << (2 * tx), stride = 4 * Num4x4BlocksWideLookup[planeBsize];
@@ -257,6 +261,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>Adds the coded residual to the prediction.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void Reconstruct(Vp9Plane p, int block, int row, int col, int tx, int type) =>
         Dsp.InverseAdd(tx == Tx4x4 && Lossless ? 4 : tx, type, p.Dst.Buf, p.Dst.Off + 4 * (row * p.Dst.Stride + col), p.Dst.Stride, p.DQCoeff, 16 * block, p.Eobs[block]);
 
@@ -351,6 +356,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_predict_intra_block; the edges come from <paramref name="r"/>.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void PredictIntra(int plane, int planeBsize, int tx, int mode, in Buf2D r, int row, int col)
     {
         var p = Planes[plane];
@@ -377,6 +383,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>sum_squares_visible.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private long SumSquaresVisible(Vp9Plane p, int planeBsize, int row, int col, int tx, out int w, out int h)
     {
         VisiblePart(p, planeBsize, row, col, tx, out w, out h);
@@ -417,6 +424,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_encode_block_intra.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void EncodeIntraBlock(int plane, int block, int row, int col, int planeBsize, int tx, ref TrellisArgs args, byte[] ta, byte[] tl)
     {
         var p = Planes[plane];

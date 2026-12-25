@@ -229,6 +229,7 @@ internal sealed partial class Vp9BlockCoder
     ];
 
     /// <summary>vp9_model_rd_from_var_lapndz: rate and distortion of a Laplacian source with a uniform quantizer.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ModelRdFromVar(uint var, int log2, uint qstep, out int rate, out long dist)
     {
         rate = 0;
