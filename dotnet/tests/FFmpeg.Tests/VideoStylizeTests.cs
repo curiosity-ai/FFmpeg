@@ -117,6 +117,11 @@ public class VideoStylizeTests
         odd lenscorrection=k1=0.3:k2=-0.4:i=1:fc=blue@0.3
         format=gbrap,lenscorrection=k1=0.3:k2=-0.4:i=1:fc=yellow@0.3
         format=yuv422p12le,lenscorrection=k1=-0.5:k2=0.5:i=1
+        odd format=gray16le,noise=alls=80,lenscorrection=k1=-0.5:k2=0.5:i=1
+        odd format=yuv420p10le,lenscorrection=k1=0.01:k2=0:cx=0:cy=1:i=1
+        noise=alls=80,lenscorrection=k1=0:k2=0:i=1
+        scale=7:5:flags=neighbor,lenscorrection=k1=0.2:i=1
+        scale=73:5:flags=neighbor,lenscorrection=k1=0.2:cx=1:cy=0:i=1
         format=gray16le,lenscorrection=k1=-0.5
         format=rgba,epx=2
         format=bgra,epx=3
@@ -486,6 +491,12 @@ public class VideoStylizeTests
         odd format=bgr24,super2xsai
         format=rgba,crop=1:1:exact=1,super2xsai
         format=rgba,crop=2:3:exact=1,super2xsai
+        odd format=rgb8,format=rgba,super2xsai
+        odd format=bgr4_byte,format=rgb24,super2xsai
+        odd format=rgb8,format=rgb565be,super2xsai
+        odd format=bgr4_byte,format=argb,super2xsai
+        scale=8:5:flags=neighbor,format=rgb24,super2xsai
+        scale=17:5:flags=neighbor,format=rgb555le,super2xsai
         """);
 
     [Fact]

@@ -148,6 +148,14 @@ public class VideoColorTests
         format=gbrp10le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=sum:pa=1
         format=gbrap16le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=nrm:pa=1
         format=rgba64le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=pwr:pa=1
+        odd format=bgr24,colorchannelmixer=rr=-0.8:rg=0.3:gg=-1:pc=lum
+        odd format=argb,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:ar=0.3:pc=nrm:pa=0.8
+        odd format=0bgr,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=avg:pa=0.8
+        odd format=bgr48le,colorchannelmixer=.393:.769:-.189:0:.349:1.686:.168:0:.272:-1.534:2
+        odd format=bgra64le,colorchannelmixer=2:2:2:2:-2:-2:-2:-2:2:-2:2:-2:-2:-2:1:2
+        odd format=gbrap10le,colorchannelmixer=rr=-0.8:rg=0.3:gg=-1:bb=-0.5:aa=0.5:pc=lum
+        odd format=gbrp14le,colorchannelmixer=.5:.5:.5:0:.25:.125:1.5
+        odd format=gbrp9le,colorchannelmixer=.393:.769:.189:0:.349:.686:.168
         flt colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3
         flt colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=pwr:pa=0.8
         huesaturation=60

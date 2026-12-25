@@ -474,6 +474,11 @@ internal sealed class InputReader
                 (Avx2.ShiftRightLogical(v.AsUInt16(), shift) & m).CopyTo(dst.Slice(i));
             }
         }
+        if (c.Step == 6 && c.Shift == 0 && c.Depth == 16)
+        {
+            var o = s[c.Offset..];
+            for (; i <= w - 8 && 6 * i + 48 <= o.Length; i += 8) Pixels.EveryThirdWord(o.Slice(6 * i, 48), be).CopyTo(dst.Slice(i));
+        }
         for (int p = c.Offset + i * c.Step; i < w; i++, p += c.Step)
         {
             int v = be ? BinaryPrimitives.ReadUInt16BigEndian(s[p..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[p..]);

@@ -283,6 +283,8 @@ public class VideoFieldTests
         telecine=first_field=bottom,pullup=mp=u:jl=0:jr=0:jt=1:jb=1
         odd telecine,pullup=jt=2:jb=2
         format=gray,telecine=pattern=2332,pullup
+        scale=68:50:flags=neighbor,telecine,pullup
+        scale=76:50:flags=neighbor,noise=alls=40:allf=t,telecine,pullup=mp=v:jl=0:jr=0
         setfield=bff,telecine,pullup
         ! pullup=jl=30
         fieldmatch

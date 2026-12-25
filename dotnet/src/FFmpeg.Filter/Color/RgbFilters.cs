@@ -142,6 +142,8 @@ public sealed class ColorLevelsFilter : RgbFilter
     private readonly int[] _min = new int[4], _out = new int[4];
     private static readonly string[] s_names = ["r", "g", "b", "a"];
     private int _preserve;
+    /// <summary>The lightness of the input, then that of the output, for a row.</summary>
+    private float[] _light = [];
     private protected override bool WithAlpha => true;
 
     protected override bool Prepare(Frame f)
@@ -197,28 +199,34 @@ public sealed class ColorLevelsFilter : RgbFilter
             Linear(b, 2);
             return;
         }
-        for (int x = 0; x < In.Width; x++)
+        if (_light.Length != 2 * r.Length) _light = new float[2 * r.Length];
+        Span<float> lin = _light.AsSpan(0, r.Length), lout = _light.AsSpan(r.Length);
+        LightnessRow(_preserve, r, g, b, lin, Max);
+        Linear(r, 0);
+        Linear(g, 1);
+        Linear(b, 2);
+        bool integers = Depth < 32;
+        if (integers)
         {
-            float ir = r[x], ig = g[x], ib = b[x];
-            if (Depth == 32)
-            {
-                float or = (ir - _fmin[0]) * _coeff[0] + _fout[0], og = (ig - _fmin[1]) * _coeff[1] + _fout[1], ob = (ib - _fmin[2]) * _coeff[2] + _fout[2];
-                var (i, o) = Lightness(_preserve, ir, ig, ib, or, og, ob, 1f);
-                float ratio = o > 0f ? i / o : 1f;
-                (r[x], g[x], b[x]) = (or * ratio, og * ratio, ob * ratio);
-            }
-            else
-            {
-                int or = Floats.Int(((int)ir - _min[0]) * _coeff[0] + _out[0]), og = Floats.Int(((int)ig - _min[1]) * _coeff[1] + _out[1]), ob = Floats.Int(((int)ib - _min[2]) * _coeff[2] + _out[2]);
-                var (i, o) = Lightness(_preserve, ir, ig, ib, or, og, ob, Max);
-                if (o > 0f)
-                {
-                    float ratio = i / o;
-                    (or, og, ob) = (Floats.Int(or * ratio), Floats.Int(og * ratio), Floats.Int(ob * ratio));
-                }
-                (r[x], g[x], b[x]) = (or, og, ob);
-            }
+            Truncate(r);
+            Truncate(g);
+            Truncate(b);
         }
+        LightnessRow(_preserve, r, g, b, lout, Max);
+        for (int x = 0; x <= r.Length - 8; x += 8)
+        {
+            Vector256<float> o = Vector256.Create<float>(lout.Slice(x, 8)), one = Vector256<float>.One;
+            var ratio = Vector256.ConditionalSelect(Vector256.GreaterThan(o, Vector256<float>.Zero), Vector256.Create<float>(lin.Slice(x, 8)) / o, one);
+            (Vector256.Create<float>(r.Slice(x, 8)) * ratio).CopyTo(r[x..]);
+            (Vector256.Create<float>(g.Slice(x, 8)) * ratio).CopyTo(g[x..]);
+            (Vector256.Create<float>(b.Slice(x, 8)) * ratio).CopyTo(b[x..]);
+        }
+        // the conversion to integers of the result is left to the caller
+    }
+
+    private static void Truncate(Span<float> s)
+    {
+        for (int x = 0; x <= s.Length - 8; x += 8) Vector256.ConvertToSingle(Vector256.ConvertToInt32Native(Vector256.Create<float>(s.Slice(x, 8)))).CopyTo(s[x..]);
     }
 
     private void Linear(Span<float> s, int c)
@@ -476,12 +484,12 @@ public sealed class ColorChannelMixerFilter : RgbFilter
     {
         // r, g and b still hold the input
         var lin = _light;
-        Lightness(r, g, b, lin);
+        LightnessRow(_preserve, r, g, b, lin, Max);
         Mix(ir, ig, ib, ia, _k.AsSpan(0, 4), r);
         Mix(ir, ig, ib, ia, _k.AsSpan(4, 4), g);
         Mix(ir, ig, ib, ia, _k.AsSpan(8, 4), b);
         var lout = _light.AsSpan(r.Length, r.Length);
-        Lightness(r, g, b, lout);
+        LightnessRow(_preserve, r, g, b, lout, Max);
         Vector256<float> dark = Vector256.Create(1f / (Max * 2f)), amount = Vector256.Create(_amount), limit = Vector256.Create(2147483648f);
         for (int x = 0; x <= r.Length - 8; x += 8)
         {
@@ -509,33 +517,6 @@ public sealed class ColorChannelMixerFilter : RgbFilter
     {
         for (int i = 0; i < 8; i++) v = v.WithElement(i, Math.Clamp((int)(long)MathF.Round(v[i], MidpointRounding.ToEven), -1, 65536));
         return v;
-    }
-
-    /// <summary>The lightness of preserve_color.h for a row.</summary>
-    private void Lightness(ReadOnlySpan<float> r, ReadOnlySpan<float> g, ReadOnlySpan<float> b, Span<float> d)
-    {
-        var max = Vector256.Create((float)Max);
-        for (int x = 0; x <= r.Length - 8; x += 8)
-        {
-            Vector256<float> vr = Vector256.Create(r.Slice(x, 8)), vg = Vector256.Create(g.Slice(x, 8)), vb = Vector256.Create(b.Slice(x, 8)), l;
-            switch (_preserve)
-            {
-                case 1: l = Max3(vr, vg, vb) + Min3(vr, vg, vb); break;
-                case 2: l = Max3(vr, vg, vb); break;
-                case 3: l = (vr + vg + vb + Vector256<float>.One) / Vector256.Create(3f); break;
-                case 4: l = vr + vg + vb; break;
-                case 5:
-                    (vr, vg, vb) = (vr / max, vg / max, vb / max);
-                    l = Vector256.Sqrt(vr * vr + vg * vg + vb * vb);
-                    break;
-                default:
-                    (vr, vg, vb) = (vr / max, vg / max, vb / max);
-                    l = vr * vr * vr + vg * vg * vg + vb * vb * vb;
-                    break;
-            }
-            l.CopyTo(d.Slice(x, 8));
-        }
-        if (_preserve == 6) foreach (ref float l in d[..r.Length]) l = MathF.Cbrt(l);
     }
 
     protected override void Row(Span<float> r, Span<float> g, Span<float> b, Span<float> a)

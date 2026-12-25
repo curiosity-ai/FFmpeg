@@ -370,6 +370,33 @@ public abstract class RgbFilter : VideoFilter
     private protected static Vector256<float> Min3(Vector256<float> a, Vector256<float> b, Vector256<float> c) => Vector256.Min(Vector256.Min(a, b), c);
     private protected static Vector256<float> Clamp(Vector256<float> v, float lo, float hi) => Vector256.Min(Vector256.Max(v, Vector256.Create(lo)), Vector256.Create(hi));
 
+    /// <summary>The lightness of preserve_color.h for a row.</summary>
+    private protected static void LightnessRow(int mode, ReadOnlySpan<float> r, ReadOnlySpan<float> g, ReadOnlySpan<float> b, Span<float> d, float limit)
+    {
+        var max = Vector256.Create(limit);
+        for (int x = 0; x <= r.Length - 8; x += 8)
+        {
+            Vector256<float> vr = Vector256.Create(r.Slice(x, 8)), vg = Vector256.Create(g.Slice(x, 8)), vb = Vector256.Create(b.Slice(x, 8)), l;
+            switch (mode)
+            {
+                case 1: l = Max3(vr, vg, vb) + Min3(vr, vg, vb); break;
+                case 2: l = Max3(vr, vg, vb); break;
+                case 3: l = (vr + vg + vb + Vector256<float>.One) / Vector256.Create(3f); break;
+                case 4: l = vr + vg + vb; break;
+                case 5:
+                    (vr, vg, vb) = (vr / max, vg / max, vb / max);
+                    l = Vector256.Sqrt(vr * vr + vg * vg + vb * vb);
+                    break;
+                default:
+                    (vr, vg, vb) = (vr / max, vg / max, vb / max);
+                    l = vr * vr * vr + vg * vg * vg + vb * vb * vb;
+                    break;
+            }
+            l.CopyTo(d.Slice(x, 8));
+        }
+        if (mode == 6) foreach (ref float l in d[..r.Length]) l = MathF.Cbrt(l);
+    }
+
     /// <summary>preserve_color of preserve_color.h: the lightness of the input and of the output.</summary>
     private protected static (float In, float Out) Lightness(int mode, float ir, float ig, float ib, float r, float g, float b, float max) => (Lightness(mode, ir, ig, ib, max), Lightness(mode, r, g, b, max));
 

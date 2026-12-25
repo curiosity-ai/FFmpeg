@@ -1,5 +1,6 @@
 // Small vectorised pixel shuffles shared by the converters.
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
@@ -7,6 +8,18 @@ namespace FFmpeg.SwScale;
 
 internal static class Pixels
 {
+    /// <summary>The first word of each of eight pixels with three.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<ushort> EveryThirdWord(ReadOnlySpan<byte> s, bool be)
+    {
+        var first = Vector128.Create((byte)0, 1, 6, 7, 12, 13, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255);
+        var middle = Vector128.Create((byte)255, 255, 255, 255, 255, 255, 2, 3, 8, 9, 14, 15, 255, 255, 255, 255);
+        var last = Vector128.Create((byte)255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 4, 5, 10, 11);
+        s = s[..48];
+        var v = (Vector128.Shuffle(Vector128.Create(s), first) | Vector128.Shuffle(Vector128.Create(s[16..]), middle) | Vector128.Shuffle(Vector128.Create(s[32..]), last)).AsUInt16();
+        return be ? v << 8 | v >>> 8 : v;
+    }
+
     public static Vector256<byte> Swap16Mask256 => Vector256.Create((byte)1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14,
         1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14);
 
