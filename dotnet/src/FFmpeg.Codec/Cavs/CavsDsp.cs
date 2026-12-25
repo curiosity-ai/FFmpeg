@@ -1,15 +1,20 @@
 // Port of libavcodec/cavsdsp.c and the intra prediction of cavs.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Codec.Dsp;
+using FFmpeg.Codec.H264;
 
 namespace FFmpeg.Codec.Cavs;
 
 internal static class CavsDsp
 {
     // ---- in-loop deblocking filter
+
+    /// <summary>The thresholds of an edge.</summary>
+    internal readonly record struct Limits(int Alpha, int Beta, int Tc);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Near(Vector128<short> a, Vector128<short> b, Vector128<short> limit) => Vector128.LessThan(Vector128.Abs(a - b), limit);
@@ -100,33 +105,37 @@ internal static class CavsDsp
         Simd.Store8(a, o + stride, Simd.PackUs(q1, q1));
     }
 
-    public static void CavsFilterLv(HPtr<byte> d, int stride, int alpha, int beta, int tc, int bs1, int bs2)
+    public static void CavsFilterLv(HPtr<byte> d, int stride, Limits limits, int bs1, int bs2)
     {
+        int tc = limits.Tc;
         if (bs1 == 2) (tc, bs2) = (-1, 1);
-        if (bs1 != 0) EdgeV(d, stride, Vector128<short>.AllBitsSet, alpha, beta, tc, true);
-        if (bs2 != 0) EdgeV(d + 8 * stride, stride, Vector128<short>.AllBitsSet, alpha, beta, tc, true);
+        if (bs1 != 0) EdgeV(d, stride, Vector128<short>.AllBitsSet, limits.Alpha, limits.Beta, tc, true);
+        if (bs2 != 0) EdgeV(d + 8 * stride, stride, Vector128<short>.AllBitsSet, limits.Alpha, limits.Beta, tc, true);
     }
 
-    public static void CavsFilterLh(HPtr<byte> d, int stride, int alpha, int beta, int tc, int bs1, int bs2)
+    public static void CavsFilterLh(HPtr<byte> d, int stride, Limits limits, int bs1, int bs2)
     {
+        int tc = limits.Tc;
         if (bs1 == 2) (tc, bs2) = (-1, 1);
-        if (bs1 != 0) EdgeH(d, stride, Vector128<short>.AllBitsSet, alpha, beta, tc, true);
-        if (bs2 != 0) EdgeH(d + 8, stride, Vector128<short>.AllBitsSet, alpha, beta, tc, true);
+        if (bs1 != 0) EdgeH(d, stride, Vector128<short>.AllBitsSet, limits.Alpha, limits.Beta, tc, true);
+        if (bs2 != 0) EdgeH(d + 8, stride, Vector128<short>.AllBitsSet, limits.Alpha, limits.Beta, tc, true);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Mask(int bs1, int bs2) => Vector128.Create(bs1 != 0 ? -1L : 0, bs2 != 0 ? -1L : 0).AsInt16();
 
-    public static void CavsFilterCv(HPtr<byte> d, int stride, int alpha, int beta, int tc, int bs1, int bs2)
+    public static void CavsFilterCv(HPtr<byte> d, int stride, Limits limits, int bs1, int bs2)
     {
+        int tc = limits.Tc;
         if (bs1 == 2) (tc, bs2) = (-1, 1);
-        if ((bs1 | bs2) != 0) EdgeV(d, stride, Mask(bs1, bs2), alpha, beta, tc, false);
+        if ((bs1 | bs2) != 0) EdgeV(d, stride, Mask(bs1, bs2), limits.Alpha, limits.Beta, tc, false);
     }
 
-    public static void CavsFilterCh(HPtr<byte> d, int stride, int alpha, int beta, int tc, int bs1, int bs2)
+    public static void CavsFilterCh(HPtr<byte> d, int stride, Limits limits, int bs1, int bs2)
     {
+        int tc = limits.Tc;
         if (bs1 == 2) (tc, bs2) = (-1, 1);
-        if ((bs1 | bs2) != 0) EdgeH(d, stride, Mask(bs1, bs2), alpha, beta, tc, false);
+        if ((bs1 | bs2) != 0) EdgeH(d, stride, Mask(bs1, bs2), limits.Alpha, limits.Beta, tc, false);
     }
 
     // ---- inverse transform
@@ -172,10 +181,68 @@ internal static class CavsDsp
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Transpose(ref Rows r) => Simd.Transpose8(ref r[0], ref r[1], ref r[2], ref r[3], ref r[4], ref r[5], ref r[6], ref r[7]);
 
-    public static void CavsIdct8Add(HPtr<byte> dst, HPtr<short> block, int stride)
+    /// <param name="size">Upper limit of the sum of the absolute values of the coefficients.</param>
+    public static void CavsIdct8Add(HPtr<byte> dst, Span<short> block, int stride, long size)
+    {
+        // no output of a pass exceeds 16 bits then: its largest factor is 10, and the first pass divides by 8
+        if (size <= 2600) Idct16(dst.Span(7 * stride + 8), block, stride);
+        else Idct32(dst, block, stride);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Pass16(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3,
+        ref Vector128<short> r4, ref Vector128<short> r5, ref Vector128<short> r6, ref Vector128<short> r7, short rnd, int shift)
+    {
+        Vector128<short> a0 = r1 + r1 + r1 - (r7 + r7), a1 = r3 + r3 + r3 + r5 + r5, a2 = r3 + r3 - (r5 + r5 + r5), a3 = r1 + r1 + r7 + r7 + r7;
+        Vector128<short> b4 = a0 + a1 + a3, b5 = a0 - a1 + a2, b6 = a3 - a2 - a1, b7 = a0 - a2 - a3;
+        b4 = b4 + b4 + a1;
+        b5 = b5 + b5 + a0;
+        b6 = b6 + b6 + a3;
+        b7 = b7 + b7 - a2;
+        Vector128<short> d2 = r2 + r2, d6 = r6 + r6, c = Vector128.Create(rnd);
+        Vector128<short> a7 = d2 + d2 - (d6 << 2) - d6, a6 = d6 + d6 + (d2 << 2) + d2;
+        Vector128<short> a5 = (r0 - r4 << 3) + c, a4 = (r0 + r4 << 3) + c;
+        Vector128<short> b0 = a4 + a6, b1 = a5 + a7, b2 = a5 - a7, b3 = a4 - a6;
+        r0 = b0 + b4 >> shift;
+        r1 = b1 + b5 >> shift;
+        r2 = b2 + b6 >> shift;
+        r3 = b3 + b7 >> shift;
+        r4 = b3 - b7 >> shift;
+        r5 = b2 - b6 >> shift;
+        r6 = b1 - b5 >> shift;
+        r7 = b0 - b4 >> shift;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Idct16(Span<byte> d, ReadOnlySpan<short> b, int stride)
+    {
+        b = b[..64];
+        Vector128<short> r0 = Vector128.Create(b), r1 = Vector128.Create(b[8..]), r2 = Vector128.Create(b[16..]), r3 = Vector128.Create(b[24..]);
+        Vector128<short> r4 = Vector128.Create(b[32..]), r5 = Vector128.Create(b[40..]), r6 = Vector128.Create(b[48..]), r7 = Vector128.Create(b[56..]);
+        Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Pass16(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, 4, 3);
+        Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Pass16(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, 64, 7);
+        AddRow(d, r0);
+        AddRow(d = d[stride..], r1);
+        AddRow(d = d[stride..], r2);
+        AddRow(d = d[stride..], r3);
+        AddRow(d = d[stride..], r4);
+        AddRow(d = d[stride..], r5);
+        AddRow(d = d[stride..], r6);
+        AddRow(d[stride..], r7);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddRow(Span<byte> d, Vector128<short> v)
+    {
+        v += Simd.Widen8(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(d)).AsByte());
+        BinaryPrimitives.WriteUInt64LittleEndian(d, Simd.PackUs(v, v).AsUInt64().ToScalar());
+    }
+
+    private static void Idct32(HPtr<byte> dst, Span<short> b, int stride)
     {
         Rows r = default;
-        var b = block.Span(64);
         for (int i = 0; i < 8; i++) r[i] = Vector128.Create(b.Slice(i * 8, 8));
         Transpose(ref r);
         Pass(ref r, 4, 3);
@@ -226,6 +293,27 @@ internal static class CavsDsp
         if (q == 2) (i, step) = (i + step, -step);
         for (int y = 0; y < 8; y++, i += stride, o += stride)
             Put(d, o, Quarter(L(s, i - 2 * step), L(s, i - step), L(s, i), L(s, i + step), L(s, i + 2 * step)), avg);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> L16(byte[] s, int i) => Simd.Widen16(Simd.Load16(s, i));
+
+    /// <summary>The same for 16x16 samples.</summary>
+    private static void One16(byte[] d, int o, byte[] s, int i, int stride, int step, int q, bool avg)
+    {
+        if (q == 2) (i, step) = (i + step, -step);
+        for (int y = 0; y < 16; y++, i += stride, o += stride)
+        {
+            Vector256<short> b = L16(s, i - step), c = L16(s, i), e = L16(s, i + step), f = L16(s, i + 2 * step), v;
+            if (q == 1) v = (c + e) * Vector256.Create((short)5) - b - f + Vector256.Create((short)4) >> 3;
+            else
+            {
+                v = c * Vector256.Create((short)96) + e * Vector256.Create((short)42) - L16(s, i - 2 * step) - b - b - f * Vector256.Create((short)7);
+                v = (v + Vector256.Create((short)(64 - 16384)) >> 7) + Vector256.Create((short)128);
+            }
+            var p = Simd.PackUs(v);
+            Simd.Store16(d, o, avg ? Simd.Average(Simd.Load16(d, o), p) : p);
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -299,35 +387,49 @@ internal static class CavsDsp
     private static Vector128<short> V(byte[] s, int i, int stride) => Half(L(s, i - stride), L(s, i), L(s, i + stride), L(s, i + 2 * stride));
 
     /// <summary>put/avg_cavs_qpel_pixels_tab: size 0 is 16x16, 1 is 8x8; dxy is mx + 4 my in quarter samples.</summary>
-    public static void Mc(int size, int avg, int dxy, HPtr<byte> dst, HPtr<byte> src, int stride)
+    public static void Mc(int size, bool avg, int dxy, HPtr<byte> dst, HPtr<byte> src, int stride)
     {
         byte[] d = dst.A!, s = src.A!;
         if (dxy == 0)
         {
-            Full(d, dst.O, s, src.O, stride, 16 >> size, avg != 0);
-            return;
+            if (size == 0) Full16(dst.Span(15 * stride + 16), src.Span(15 * stride + 16), stride, avg);
+            else Full8(dst.Span(7 * stride + 8), src.Span(7 * stride + 8), stride, avg);
         }
-        for (int n = 0; n < (size == 0 ? 4 : 1); n++)
+        else if (size != 0) Mc8(d, dst.O, s, src.O, stride, dxy, avg);
+        else if (dxy < 4) One16(d, dst.O, s, src.O, stride, 1, dxy - 1, avg);
+        else if ((dxy & 3) == 0) One16(d, dst.O, s, src.O, stride, stride, (dxy >> 2) - 1, avg);
+        else
+            for (int n = 0; n < 4; n++)
+            {
+                int k = (n & 1) * 8 + (n >> 1) * 8 * stride;
+                Mc8(d, dst.O + k, s, src.O + k, stride, dxy, avg);
+            }
+    }
+
+    private static void Full16(Span<byte> d, ReadOnlySpan<byte> s, int stride, bool avg)
+    {
+        for (int y = 16; ; d = d[stride..], s = s[stride..])
         {
-            int k = (n & 1) * 8 + (n >> 1) * 8 * stride;
-            Mc8(d, dst.O + k, s, src.O + k, stride, dxy, avg != 0);
+            var v = Vector128.Create(s);
+            if (avg) v = Simd.Average(Vector128.Create((ReadOnlySpan<byte>)d), v);
+            v.CopyTo(d);
+            if (--y == 0) return;
         }
     }
 
-    private static void Full(byte[] d, int o, byte[] s, int i, int stride, int size, bool avg)
+    private static void Full8(Span<byte> d, ReadOnlySpan<byte> s, int stride, bool avg)
     {
-        for (int y = 0; y < size; y++, i += stride, o += stride)
+        for (int y = 8; ; d = d[stride..], s = s[stride..])
         {
-            if (size == 16)
+            ulong v = BinaryPrimitives.ReadUInt64LittleEndian(s);
+            if (avg)
             {
-                var v = Simd.Load16(s, i);
-                Simd.Store16(d, o, avg ? Simd.Average(Simd.Load16(d, o), v) : v);
+                // the rounded up average of each byte
+                ulong w = BinaryPrimitives.ReadUInt64LittleEndian(d);
+                v = (v | w) - (((v ^ w) & 0xFEFEFEFEFEFEFEFEUL) >> 1);
             }
-            else
-            {
-                var v = Simd.Load8(s, i);
-                Simd.Store8(d, o, avg ? Simd.Average(Simd.Load8(d, o), v) : v);
-            }
+            BinaryPrimitives.WriteUInt64LittleEndian(d, v);
+            if (--y == 0) return;
         }
     }
 
@@ -349,8 +451,15 @@ internal static class CavsDsp
         }
     }
 
-    public static void ChromaMc(int size, int avg, HPtr<byte> dst, HPtr<byte> src, int stride, int h, int x, int y) =>
-        H264Chroma.Mc(dst, src, stride, h, x, y, 8 >> size, 32, avg != 0);
+    /// <summary>The same block of both chroma planes: 8x8 samples for size 0, 4x4 for size 1; x and y are eighths of a sample.</summary>
+    public static void ChromaMc(int size, bool avg, HPtr<byte> cb, HPtr<byte> cr, HPtr<byte> srcCb, HPtr<byte> srcCr, int stride, int x, int y)
+    {
+        int n = 8 >> size, len = (n - 1) * stride + n, right = x != 0 ? 1 : 0, down = y != 0 ? stride : 0;
+        Span<byte> db = cb.Span(len), dr = cr.Span(len);
+        ReadOnlySpan<byte> sb = srcCb.Span(len + right + down), sr = srcCr.Span(len + right + down);
+        if (avg) H264Qpel.ChromaPair<H264Qpel.AvgOp>(db, dr, stride, sb, sr, stride, n, n, x, y);
+        else H264Qpel.ChromaPair<H264Qpel.Put>(db, dr, stride, sb, sr, stride, n, n, x, y);
+    }
 
     // ---- intra prediction; top[0], left[0] is the corner
 

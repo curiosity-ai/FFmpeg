@@ -159,8 +159,9 @@ internal sealed partial class Vp9Decoder
         return ClampMv(0);
     }
 
-    private int ReadMvComponent(ref VpxRac c, int idx, bool hp)
+    private int ReadMvComponent(ref VpxRac rac, int idx, bool hp)
     {
+        var c = rac;
         int po = idx * Vp9Tables.MvCompSize, co = idx * Vp9Tables.CMvCompSize, n, bit;
         var p = _prob;
         var cnt = _counts;
@@ -198,7 +199,8 @@ internal sealed partial class Vp9Decoder
             cnt[Vp9Tables.CMvClass0Hp + co + bit]++;
             n |= bit;
         }
-        return sign != 0 ? -(n + 1) : n + 1;
+        rac.Update(c);
+        return (n + 1 ^ -sign) + sign;
     }
 
     /// <summary>ff_vp9_fill_mv for the block with index <paramref name="b"/>.</summary>

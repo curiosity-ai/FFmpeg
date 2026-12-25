@@ -1,5 +1,6 @@
 // Port of libavcodec/vvc/intra_template.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.Vvc.Vvc;
@@ -447,6 +448,19 @@ internal sealed partial class VvcDsp<P>
     {
         int chromaScale = LmcsDeriveChromaScale(lc, x0Cu, y0Cu);
 
+        if (Simd256 && width * height >= 8)
+        {
+            var c = coeff.Span(width * height);
+            Vector256<int> scale = Vector256.Create(chromaScale), max = Vector256.Create((1 << P.Depth) - 1), min = ~max, round = Vector256.Create(1 << 10);
+            for (; c.Length >= 8; c = c[8..])
+            {
+                var v = Vector256.Min(Vector256.Max(Vector256.Create((ReadOnlySpan<int>)c), min), max);
+                var sign = v >> 31;
+                v = (Vector256.Abs(v) * scale + round) >> 11;
+                ((v ^ sign) - sign).CopyTo(c);
+            }
+            return;
+        }
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int c = ClipIntp2(coeff[0], P.Depth);

@@ -15,8 +15,8 @@ internal static partial class Registration
         Add("mp4", "mp4", video, CodecId.Aac, MovMuxer.Mode.Mp4);
         Add("psp", "mp4,psp", video, CodecId.Aac, MovMuxer.Mode.Psp);
         Add("3g2", "3g2", CodecId.H263, CodecId.Amr_nb, MovMuxer.Mode.Tg2);
-        Add("ipod", "m4v,m4a,m4b", video, CodecId.Aac, MovMuxer.Mode.Ipod);
-        Add("ismv", "ismv,isma", video, CodecId.Aac, MovMuxer.Mode.Ism);
+        Add("ipod", "m4v,m4a,m4b", CodecId.H264, CodecId.Aac, MovMuxer.Mode.Ipod);
+        Add("ismv", "ismv,isma", CodecId.H264, CodecId.Aac, MovMuxer.Mode.Ism);
         Add("f4v", "f4v", CodecId.H264, CodecId.Aac, MovMuxer.Mode.F4v);
         Add("avif", "avif", CodecId.Av1, CodecId.None, MovMuxer.Mode.Avif);
 

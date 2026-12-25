@@ -32,4 +32,8 @@
     <PackageOutputPath>$(MSBuildThisFileDirectory)artifacts/packages</PackageOutputPath>
     <NoWarn>$(NoWarn);NU5104</NoWarn>
   </PropertyGroup>
+  <!-- The notices of ported libraries have to go with the binaries. -->
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)licences/*" Pack="true" PackagePath="licences/" Visible="false" />
+  </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 // Port of libavcodec/vvc/intra.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
@@ -298,7 +299,7 @@ internal static partial class Vvc
         bool isJcbcr = tb.CIdx != 0 && tu.JointCbcrResidualFlag != 0 && tu.CodedFlag[1] != 0 && tu.CodedFlag[2] != 0;
         int idx = isJcbcr ? JCBCR : tb.CIdx;
         int qp = cu.Qp[idx] + (idx != 0 ? 0 : sps.QpBdOffset);
-        Span<int> actOffset = [-5, 1, 3, 1];
+        ReadOnlySpan<int> actOffset = [-5, 1, 3, 1];
         int qpActOffset = cu.ActEnabledFlag != 0 ? actOffset[idx] : 0;
 
         if (tb.Ts != 0)
@@ -334,7 +335,7 @@ internal static partial class Vvc
     internal static Ptr<byte> DeriveScaleM(VvcLocal lc, TransformBlock tb, Ptr<byte> scaleM)
     {
         // Table 38 – Specification of the scaling matrix identifier variable id according to predMode, cIdx, nTbW, and nTbH
-        Span<int> ids = [0, 2, 8, 14, 20, 26, 0, 3, 9, 15, 21, 21, 0, 4, 10, 16, 22, 22, 0, 5, 11, 17, 23, 27, 0, 6, 12, 18, 24, 24, 1, 7, 13, 19, 25, 25];
+        ReadOnlySpan<byte> ids = [0, 2, 8, 14, 20, 26, 0, 3, 9, 15, 21, 21, 0, 4, 10, 16, 22, 22, 0, 5, 11, 17, 23, 27, 0, 6, 12, 18, 24, 24, 1, 7, 13, 19, 25, 25];
         VvcFrameParamSets ps = lc.Fc.Ps;
         VvcSps sps = ps.Sps;
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
@@ -380,23 +381,46 @@ internal static partial class Vvc
     {
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
         VvcSps sps = lc.Fc.Ps.Sps;
-        Ptr<byte> scaleM = DeriveScaleM(lc, tb, lc.ScaleTmp.P());
-        int scale = 0;
-
         DeriveQp(lc, tu, tb);
-        scale = DeriveScale(tb, rsh.ShDepQuantUsedFlag);
-
-        for (int y = tb.MinScanY; y <= tb.MaxScanY; y++)
+        int scale = DeriveScale(tb, rsh.ShDepQuantUsedFlag), columns = tb.MaxScanX + 1 - tb.MinScanX, range = sps.Log2TransformRange;
+        var block = tb.Coeffs.Rest();
+        if (rsh.ShExplicitScalingListUsedFlag == 0)
         {
-            for (int x = tb.MinScanX; x <= tb.MaxScanX; x++)
-            {
-                HPtr<int> coeff = tb.Coeffs + (y * tb.TbWidth + x);
+            // the same factor for all coefficients
+            for (int y = tb.MinScanY; y <= tb.MaxScanY; y++) DequantRow(tb, block.Slice(y * tb.TbWidth + tb.MinScanX, columns), scale, range);
+            return;
+        }
+        Ptr<byte> matrix = DeriveScaleM(lc, tb, lc.ScaleTmp.P());
+        for (int y = tb.MinScanY, k = 0; y <= tb.MaxScanY; y++)
+        {
+            var row = block.Slice(y * tb.TbWidth + tb.MinScanX, columns);
+            for (int x = 0; x < row.Length; x++, k++)
+                if (row[x] != 0) row[x] = ScaleCoeff(tb, row[x], scale, matrix[k], range);
+        }
+    }
 
-                if (coeff[0] != 0)
-                    coeff[0] = ScaleCoeff(tb, coeff[0], scale, scaleM[0], sps.Log2TransformRange);
-                scaleM++;
+    private static void DequantRow(TransformBlock tb, Span<int> row, int scale, int range)
+    {
+        const int flat = 16;
+        long factor = (long)scale * flat, limit = (int.MaxValue - (long)tb.BdOffset) / factor;
+        if (row.Length >= 8 && Vector256.IsHardwareAccelerated && limit > 0)
+        {
+            Vector256<int> f = Vector256.Create((int)factor), max = Vector256.Create((1 << range) - 1), lim = Vector256.Create((int)limit), offset = Vector256.Create((int)tb.BdOffset);
+            while (row.Length >= 8)
+            {
+                var v = Vector256.Create((ReadOnlySpan<int>)row);
+                if (Vector256.GreaterThanAny(Vector256.Abs(v), lim)) DequantScalar(tb, row[..8], scale, range);
+                else Vector256.Min(Vector256.Max((v * f + offset) >> tb.BdShift, ~max), max).CopyTo(row);
+                row = row[8..];
             }
         }
+        DequantScalar(tb, row, scale, range);
+    }
+
+    private static void DequantScalar(TransformBlock tb, Span<int> row, int scale, int range)
+    {
+        for (int x = 0; x < row.Length; x++)
+            if (row[x] != 0) row[x] = ScaleCoeff(tb, row[x], scale, 16, range);
     }
 
     internal static void Itx2d(VvcFrameCtx fc, TransformBlock tb, int trh, int trv)

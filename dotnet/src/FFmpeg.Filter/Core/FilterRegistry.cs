@@ -33,7 +33,6 @@ public static partial class FilterRegistry
         RegisterTransform();
         RegisterStylize();
         RegisterShow();
-        FilterSpec.AddTables(IndependentFilterTables.Filters, "");
         RegisterIndependent();
     }
 

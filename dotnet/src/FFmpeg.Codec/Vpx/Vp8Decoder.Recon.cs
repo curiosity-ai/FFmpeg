@@ -44,7 +44,7 @@ internal sealed partial class Vp8Decoder
         for (int r = 1; r < 4; r++)
             for (int p = 0; p < 3; p++) _refPlanes[r * 3 + p] = _keyframe ? default : GetPlane(_ref[r]!.Frame, p);
         Array.Clear(_topNnz);
-        if (_keyframe) _predTop.AsSpan().Fill(Vp8Pred.Dc);
+        if (_keyframe) Simd.Fill(_predTop.AsSpan(), Vp8Pred.Dc);
         if (_vp7) DecodeAllModes();
         else
         {
@@ -95,7 +95,7 @@ internal sealed partial class Vp8Decoder
         if (_c.IsEnd()) return false;
         int cur = RowIndex(mbY), top = _vp7 ? cur - _mbStride : RowIndex(mbY + 1);
         ref var part = ref _partitions[mbY & (_numPartitions - 1)];
-        if (!_vp7) _predLeft.AsSpan().Fill(Vp8Pred.Dc);
+        if (!_vp7) Simd.Fill(_predLeft.AsSpan(), Vp8Pred.Dc);
         if (!_vp7 || mbY == 0) Array.Clear(_leftNnz);
         SetMvRowBounds(mbY);
         int dy = _y.Origin + 16 * mbY * _y.Stride, du = _u.Origin + 8 * mbY * _u.Stride, dv = _v.Origin + 8 * mbY * _v.Stride;
@@ -217,8 +217,21 @@ internal sealed partial class Vp8Decoder
 
     private void IdctMb(int mode, int dy, int du, int dv)
     {
+        const uint dcOnly = 0x01010101;
+        ReadOnlySpan<byte> nnz = _nnz;
         if (mode != ModeI4x4)
-            for (int n = 0; n < 16; n += 2) IdctPair(_y.Buf, dy + (n >> 2) * 4 * _y.Stride + (n & 2) * 4, _y.Stride, n);
+            for (int n = 0; n < 16; n += 4, dy += 4 * _y.Stride)
+            {
+                uint four = BinaryPrimitives.ReadUInt32LittleEndian(nnz.Slice(n));
+                if (four == 0) continue;
+                if ((four & ~dcOnly) == 0 && !_vp7) Vp8Dsp.DcAdd4(_y.Buf.AsSpan(dy), _y.Stride, _block.AsSpan(n * 16, 64));
+                else
+                {
+                    IdctPair(_y.Buf, dy, _y.Stride, n);
+                    IdctPair(_y.Buf, dy + 8, _y.Stride, n + 2);
+                }
+            }
+        if (BinaryPrimitives.ReadUInt64LittleEndian(nnz.Slice(16)) == 0) return;
         IdctPair(_u.Buf, du, _u.Stride, 16);
         IdctPair(_u.Buf, du + 4 * _u.Stride, _u.Stride, 18);
         IdctPair(_v.Buf, dv, _v.Stride, 20);
@@ -230,7 +243,8 @@ internal sealed partial class Vp8Decoder
     {
         int a = _nnz[n], c = _nnz[n + 1];
         if ((a | c) == 0) return;
-        if (a != 0 && c != 0 && !_vp7) Vp8Dsp.IdctAdd2(b, o, stride, _block, n * 16);
+        if ((a | c) == 1 && !_vp7) Vp8Dsp.DcAdd2(b.AsSpan(o), stride, _block.AsSpan(n * 16, 32));
+        else if (a != 0 && c != 0 && !_vp7) Vp8Dsp.IdctAdd2(b, o, stride, _block, n * 16);
         else
         {
             if (a != 0) IdctBlock(b, o, stride, n);
@@ -373,7 +387,7 @@ internal sealed partial class Vp8Decoder
             Vp8LoopFilter.H16(y, dy, s, mbedge, inner, hev, false, vp7);
             Vp8LoopFilter.H8Uv(u, v, du, dv, us, mbedge, inner, hev, false, vp7);
         }
-        if (!vp7 && f.Inner) InnerVerticalEdges();
+        if (!vp7 && f.Inner) InnerVerticalEdges(y, u, v, dy, du, dv, bedgeY, bedgeUv, inner, hev);
         if (mbY > 0)
         {
             Vp8LoopFilter.V16(y, dy, s, mbedge, inner, hev, false, vp7);
@@ -383,14 +397,15 @@ internal sealed partial class Vp8Decoder
         {
             for (int i = 4; i < 16; i += 4) Vp8LoopFilter.V16(y, dy + i * s, s, bedgeY, inner, hev, true, vp7);
             Vp8LoopFilter.V8Uv(u, v, du + 4 * us, dv + 4 * us, us, bedgeUv, inner, hev, true, vp7);
-            if (vp7) InnerVerticalEdges();
+            if (vp7) InnerVerticalEdges(y, u, v, dy, du, dv, bedgeY, bedgeUv, inner, hev);
         }
+    }
 
-        void InnerVerticalEdges()
-        {
-            for (int i = 4; i < 16; i += 4) Vp8LoopFilter.H16(y, dy + i, s, bedgeY, inner, hev, true, vp7);
-            Vp8LoopFilter.H8Uv(u, v, du + 4, dv + 4, us, bedgeUv, inner, hev, true, vp7);
-        }
+    private void InnerVerticalEdges(byte[] y, byte[] u, byte[] v, int dy, int du, int dv, int bedgeY, int bedgeUv, int inner, int hev)
+    {
+        int s = _y.Stride;
+        for (int i = 4; i < 16; i += 4) Vp8LoopFilter.H16(y, dy + i, s, bedgeY, inner, hev, true, _vp7);
+        Vp8LoopFilter.H8Uv(u, v, du + 4, dv + 4, _u.Stride, bedgeUv, inner, hev, true, _vp7);
     }
 
     private void FilterSimple(FilterStrength f, int o, int mbX, int mbY)
