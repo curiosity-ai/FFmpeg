@@ -210,6 +210,9 @@ public sealed class DebandFilter : VideoFilter
     private readonly int[][] _down = [[], []], _up = [[], []];
     private int _reach;
     private readonly byte[][] _planes = new byte[4][];
+    /// <summary>For coupled planes: a row of averages of each plane, and -1 where a sample of any plane differs too much.</summary>
+    private readonly int[][] _avg = [[], [], [], []];
+    private int[] _far = [];
 
     protected internal override void QueryFormats() => SetFormats(List(Options.B("coupling") ? "deband.cpix_fmts" : "deband.pix_fmts"));
 
@@ -223,6 +226,11 @@ public sealed class DebandFilter : VideoFilter
             _planes[p] = new byte[PlaneW(p) * PlaneH(p) * (Depth > 8 ? 2 : 1)];
         }
         (_x, _y, _reach) = (new int[w * h], new int[w * h], 0);
+        if (Options.B("coupling"))
+        {
+            _far = new int[w];
+            for (int p = 0; p < In.Desc.PlaneCount; p++) _avg[p] = new int[w];
+        }
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
@@ -356,16 +364,66 @@ public sealed class DebandFilter : VideoFilter
 
     private void Coupled<T>(Frame o) where T : struct, IPix
     {
-        int w = In.Width, h = In.Height, planes = Out.Desc.PlaneCount;
+        int w = In.Width, h = In.Height, planes = Out.Desc.PlaneCount, reach = _reach;
         bool blur = Options.B("blur");
-        Span<int> src = stackalloc int[4], avg = stackalloc int[4];
         for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
+        {
+            var far = _far.AsSpan(0, w);
+            far.Clear();
+            ReadOnlySpan<int> dx = _x.AsSpan(y * w, w), dy = _y.AsSpan(y * w, w);
+            int first = y >= reach && y < h - reach && w > 2 * reach ? reach : w, inner = Math.Max(first, w - reach);
+            for (int p = 0; p < planes; p++)
             {
-                bool all = true;
-                for (int p = 0; p < planes; p++) all &= Test<T>(_planes[p], x, y, w, h, _x[y * w + x], _y[y * w + x], _thr[p], blur, out src[p], out avg[p]);
-                for (int p = 0; p < planes; p++) T.Put(o.Row(p, y, w * T.Size), x, all ? avg[p] : src[p]);
+                ReadOnlySpan<byte> s = _planes[p];
+                var avg = _avg[p].AsSpan(0, w);
+                for (int x = 0; x < w; x++)
+                {
+                    if (x == first) x = inner;
+                    if (x < w && !Test<T>(s, x, y, w, h, dx[x], dy[x], _thr[p], blur, out _, out avg[x])) far[x] = -1;
+                }
+                if (blur) Averages<T, True>(s, _down[0].AsSpan(y * w, inner), _up[0].AsSpan(y * w, inner), avg, far, y * w, first, _thr[p]);
+                else Averages<T, False>(s, _down[0].AsSpan(y * w, inner), _up[0].AsSpan(y * w, inner), avg, far, y * w, first, _thr[p]);
             }
+            for (int p = 0; p < planes; p++)
+            {
+                var d = o.Row(p, y, w * T.Size);
+                ReadOnlySpan<byte> s = _planes[p].AsSpan(y * w * T.Size, d.Length);
+                ReadOnlySpan<int> avg = _avg[p].AsSpan(0, w);
+                int x = 0;
+                for (; x <= w - 8; x += 8) T.Store8(d, x, Vector256.ConditionalSelect(Vector256.Create((ReadOnlySpan<int>)far.Slice(x, 8)), T.Load8(s, x), Vector256.Create(avg.Slice(x, 8))));
+                for (; x < w; x++) T.Put(d, x, far[x] != 0 ? T.Get(s, x) : avg[x]);
+            }
+        }
+    }
+
+    /// <summary>The averages for coupled planes, where all reference samples are inside the plane, and -1 in far if a difference is too large.</summary>
+    private static void Averages<T, TBlur>(ReadOnlySpan<byte> s, ReadOnlySpan<int> down, ReadOnlySpan<int> up, Span<int> avg, Span<int> far, int row, int x, int thr) where T : struct, IPix where TBlur : struct, IFlag
+    {
+        Span<int> r = stackalloc int[32];
+        var limit = Vector256.Create(thr);
+        for (; x <= down.Length - 8; x += 8)
+        {
+            ReadOnlySpan<int> dn = down.Slice(x, 8), u = up.Slice(x, 8);
+            for (int j = 0; j < dn.Length; j++)
+            {
+                int i = row + x + j, a = dn[j], b = u[j];
+                r[j] = T.Get(s, i + a);
+                r[j + 8] = T.Get(s, i - b);
+                r[j + 16] = T.Get(s, i - a);
+                r[j + 24] = T.Get(s, i + b);
+            }
+            Vector256<int> r0 = Vector256.Create<int>(r[..8]), r1 = Vector256.Create<int>(r.Slice(8, 8)), r2 = Vector256.Create<int>(r.Slice(16, 8)), r3 = Vector256.Create<int>(r.Slice(24, 8));
+            Vector256<int> v = T.Load8(s, row + x), mean = r0 + r1 + r2 + r3 >> 2;
+            var gap = TBlur.On ? Vector256.Abs(v - mean) : Vector256.Max(Vector256.Max(Vector256.Abs(v - r0), Vector256.Abs(v - r1)), Vector256.Max(Vector256.Abs(v - r2), Vector256.Abs(v - r3)));
+            mean.CopyTo(avg[x..]);
+            (Vector256.Create<int>(far.Slice(x, 8)) | Vector256.GreaterThanOrEqual(gap, limit)).CopyTo(far[x..]);
+        }
+        for (; x < down.Length; x++)
+        {
+            int i = row + x, a = down[x], b = up[x], v = T.Get(s, i), r0 = T.Get(s, i + a), r1 = T.Get(s, i - b), r2 = T.Get(s, i - a), r3 = T.Get(s, i + b);
+            int mean = avg[x] = r0 + r1 + r2 + r3 >> 2;
+            far[x] |= TBlur.On ? Far(v - mean, thr) : Far(v - r0, thr) | Far(v - r1, thr) | Far(v - r2, thr) | Far(v - r3, thr);
+        }
     }
 
     protected override void OnOptionsChanged()

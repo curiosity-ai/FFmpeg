@@ -29,6 +29,8 @@ public class VideoDenoiseTests
         odd deband=range=-20:direction=-1:blur=0:1thr=0.1
         format=yuv444p,deband=coupling=1:1thr=0.2:2thr=0.3:3thr=0.3
         format=yuv420p10le,deband=r=40:b=0
+        odd format=yuv444p,deband=coupling=1:range=8
+        format=gbrp10le,deband=coupling=1:range=5:blur=0:1thr=0.2:2thr=0.2:3thr=0.3
         format=gbrp12le,deband=c=1:b=0:1thr=0.1:2thr=0.1:3thr=0.1
         format=yuva420p,deband=4thr=0.5
         deblock
