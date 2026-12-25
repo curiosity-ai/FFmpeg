@@ -12,7 +12,7 @@ namespace FFmpeg.Codec.Kvazaar;
 /// The forward transforms of HEVC in place. The results are those of the partial butterflies of C, which round only at the end of a pass,
 /// so the sums may be computed in any order.
 /// </summary>
-internal static class Dct
+internal sealed class Dct
 {
     /// <summary>With inputs below this, two levels of butterflies fit into 16 bits.</summary>
     private const int ButterflyLimit = 8191;
@@ -34,8 +34,18 @@ internal static class Dct
         return pairs;
     }
 
-    public static void Forward(short[] block, short[] temp, int log2, bool dst)
+    private readonly short[] _temp = new short[32 * 32];
+    // Inputs of the butterflies; fields need no clearing for each pass.
+    private Pairs8 _odd;
+    private Pairs4 _evenOdd, _evenEven;
+    private Rows16 _even;
+    private WidePairs8 _wideOdd;
+    private WidePairs4 _wideEvenOdd, _wideEvenEven;
+    private WideRows16 _wideEven;
+
+    public void Forward(short[] block, int log2, bool dst)
     {
+        short[] temp = _temp;
         if (log2 == 2)
         {
             Forward4(block, dst ? s_dst4 : s_pairs[2]);
@@ -43,13 +53,25 @@ internal static class Dct
         }
         int size = 1 << log2, count = size * size;
         Transpose(block, temp, size);
+        if (Avx512BW.IsSupported && size > 8)
+        {
+            for (int x = 0; x < size; x += 16) WidePass(temp, block, x, log2, log2 - 1);
+            Transpose(block, temp, size);
+            if (InRange(temp.AsSpan(0, count)))
+            {
+                for (int x = 0; x < size; x += 16) WidePass(temp, block, x, log2, log2 + 6);
+                return;
+            }
+            for (int x = 0; x < size; x += 8) PassWithoutButterflies(temp, block, x, log2, log2 + 6);
+            return;
+        }
         for (int x = 0; x < size; x += 8) Pass(temp, block, x, log2, log2 - 1);
         Transpose(block, temp, size);
         bool small = InRange(temp.AsSpan(0, count));
         for (int x = 0; x < size; x += 8)
         {
             if (small) Pass(temp, block, x, log2, log2 + 6);
-            else PassWide(temp, block, x, log2, log2 + 6);
+            else PassWithoutButterflies(temp, block, x, log2, log2 + 6);
         }
     }
 
@@ -92,12 +114,20 @@ internal static class Dct
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Zip(Vector128<short> a, Vector128<short> b) => Vector256.Create(Simd.ZipLow(a, b), Simd.ZipHigh(a, b));
 
+    [InlineArray(16)] private struct Rows16 { private Vector128<short> _first; }
+    [InlineArray(8)] private struct Pairs8 { private Vector256<short> _first; }
+    [InlineArray(4)] private struct Pairs4 { private Vector256<short> _first; }
+    [InlineArray(16)] private struct WideRows16 { private Vector256<short> _first; }
+    [InlineArray(8)] private struct WidePairs8 { private Vector512<short> _first; }
+    [InlineArray(4)] private struct WidePairs4 { private Vector512<short> _first; }
+
     /// <summary>Transforms eight columns; every output needs a quarter of the size in multiplications of pairs, half of them even fewer.</summary>
-    private static void Pass(short[] src, short[] dst, int x, int log2, int shift)
+    private void Pass(short[] src, short[] dst, int x, int log2, int shift)
     {
         int size = 1 << log2, half = size / 2, quarter = size / 4;
-        Span<Vector256<short>> odd = stackalloc Vector256<short>[8], evenOdd = stackalloc Vector256<short>[4], evenEven = stackalloc Vector256<short>[4];
-        Span<Vector128<short>> even = stackalloc Vector128<short>[16];
+        ref Pairs8 odd = ref _odd;
+        ref Pairs4 evenOdd = ref _evenOdd, evenEven = ref _evenEven;
+        ref Rows16 even = ref _even;
         for (int j = 0; j < half; j += 2)
         {
             Vector128<short> a = Row(src, j * size + x), b = Row(src, (size - 1 - j) * size + x);
@@ -114,16 +144,112 @@ internal static class Dct
         }
         ReadOnlySpan<int> pairs = s_pairs[log2];
         var round = Vector256.Create(1 << shift - 1);
-        for (int k = 0; k < size; k++)
+        int to = x;
+        for (int k = 0; k < size; k += 4, to += 4 * size)
         {
-            ReadOnlySpan<Vector256<short>> input = (k & 1) != 0 ? odd[..quarter] : (k & 2) != 0 ? evenOdd[..(quarter / 2)] : evenEven[..(quarter / 2)];
-            Store(dst, k * size + x, Sum(input, pairs.Slice(k * half, input.Length), round), shift);
+            ReadOnlySpan<int> p = pairs.Slice(k * half, 3 * half + quarter);
+            Store(dst, to, Sum(evenEven, p, quarter, round), shift);
+            Store(dst, to + size, Sum(odd, p[half..], quarter, round), shift);
+            Store(dst, to + 2 * size, Sum(evenOdd, p[(2 * half)..], quarter, round), shift);
+            Store(dst, to + 3 * size, Sum(odd, p[(3 * half)..], quarter, round), shift);
         }
+    }
+
+    /// <summary>The sum over an eighth of the size.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Sum(in Pairs4 v, ReadOnlySpan<int> pairs, int quarter, Vector256<int> round)
+    {
+        Vector256<int> sum = Product(v[0], pairs[0]) + round;
+        if (quarter == 2) return sum;
+        sum += Product(v[1], pairs[1]);
+        return quarter == 4 ? sum : sum + (Product(v[2], pairs[2]) + Product(v[3], pairs[3]));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Sum(in Pairs8 v, ReadOnlySpan<int> pairs, int quarter, Vector256<int> round)
+    {
+        Vector256<int> sum = Product(v[0], pairs[0]) + Product(v[1], pairs[1]) + round;
+        if (quarter == 2) return sum;
+        sum += Product(v[2], pairs[2]) + Product(v[3], pairs[3]);
+        return quarter == 4 ? sum : sum + (Product(v[4], pairs[4]) + Product(v[5], pairs[5]) + (Product(v[6], pairs[6]) + Product(v[7], pairs[7])));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Product(Vector256<short> v, int pair) => Pixels.MulAddPairs(v, Vector256.Create(pair).AsInt16());
+
+    /// <summary><see cref="Pass"/> for 16 columns.</summary>
+    private void WidePass(short[] src, short[] dst, int x, int log2, int shift)
+    {
+        int size = 1 << log2, half = size / 2, quarter = size / 4;
+        ref WidePairs8 odd = ref _wideOdd;
+        ref WidePairs4 evenOdd = ref _wideEvenOdd, evenEven = ref _wideEvenEven;
+        ref WideRows16 even = ref _wideEven;
+        for (int j = 0; j < half; j += 2)
+        {
+            Vector256<short> a = WideRow(src, j * size + x), b = WideRow(src, (size - 1 - j) * size + x);
+            Vector256<short> c = WideRow(src, (j + 1) * size + x), d = WideRow(src, (size - 2 - j) * size + x);
+            odd[j / 2] = Zip(a - b, c - d);
+            even[j] = a + b;
+            even[j + 1] = c + d;
+        }
+        for (int j = 0; j < quarter; j += 2)
+        {
+            Vector256<short> a = even[j], b = even[half - 1 - j], c = even[j + 1], d = even[half - 2 - j];
+            evenOdd[j / 2] = Zip(a - b, c - d);
+            evenEven[j / 2] = Zip(a + b, c + d);
+        }
+        ReadOnlySpan<int> pairs = s_pairs[log2];
+        var round = Vector512.Create(1 << shift - 1);
+        int to = x;
+        for (int k = 0; k < size; k += 4, to += 4 * size)
+        {
+            ReadOnlySpan<int> p = pairs.Slice(k * half, 3 * half + quarter);
+            Store(dst, to, Sum(evenEven, p, quarter, round), shift);
+            Store(dst, to + size, Sum(odd, p[half..], quarter, round), shift);
+            Store(dst, to + 2 * size, Sum(evenOdd, p[(2 * half)..], quarter, round), shift);
+            Store(dst, to + 3 * size, Sum(odd, p[(3 * half)..], quarter, round), shift);
+        }
+    }
+
+    /// <summary>The sum over an eighth of the size.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<int> Sum(in WidePairs4 v, ReadOnlySpan<int> pairs, int quarter, Vector512<int> round)
+    {
+        Vector512<int> sum = Product(v[0], pairs[0]) + round;
+        if (quarter == 2) return sum;
+        sum += Product(v[1], pairs[1]);
+        return quarter == 4 ? sum : sum + (Product(v[2], pairs[2]) + Product(v[3], pairs[3]));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<int> Sum(in WidePairs8 v, ReadOnlySpan<int> pairs, int quarter, Vector512<int> round)
+    {
+        Vector512<int> sum = Product(v[0], pairs[0]) + Product(v[1], pairs[1]) + round;
+        if (quarter == 2) return sum;
+        sum += Product(v[2], pairs[2]) + Product(v[3], pairs[3]);
+        return quarter == 4 ? sum : sum + (Product(v[4], pairs[4]) + Product(v[5], pairs[5]) + (Product(v[6], pairs[6]) + Product(v[7], pairs[7])));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<int> Product(Vector512<short> v, int pair) => Avx512BW.MultiplyAddAdjacent(v, Vector512.Create(pair).AsInt16());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> WideRow(short[] a, int i) => Vector256.Create(new ReadOnlySpan<short>(a, i, 16));
+
+    // The order of the columns is that of the 128 bit lanes, which the packing in Store restores.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<short> Zip(Vector256<short> a, Vector256<short> b) => Vector512.Create(Avx2.UnpackLow(a, b), Avx2.UnpackHigh(a, b));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store(short[] dst, int i, Vector512<int> v, int shift)
+    {
+        v = Avx512F.ShiftRightArithmetic(v, Vector128.CreateScalar(shift));
+        Avx2.PackSignedSaturate(v.GetLower(), v.GetUpper()).CopyTo(new Span<short>(dst, i, 16));
     }
 
     /// <summary>The same without butterflies, for large inputs.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void PassWide(short[] src, short[] dst, int x, int log2, int shift)
+    private static void PassWithoutButterflies(short[] src, short[] dst, int x, int log2, int shift)
     {
         int size = 1 << log2, half = size / 2;
         Span<Vector256<short>> input = stackalloc Vector256<short>[16];

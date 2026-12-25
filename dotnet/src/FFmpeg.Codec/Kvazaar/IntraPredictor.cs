@@ -98,6 +98,21 @@ internal sealed class IntraPredictor
     /// <summary>kvz_intra_predict: writes the block without gaps between the rows.</summary>
     public void Predict(int mode, byte[] dst, int d, bool filterBoundary)
     {
+        if (!IsTransposed(mode))
+        {
+            PredictSimple(mode, dst, d, filterBoundary);
+            return;
+        }
+        PredictSimple(mode, _block, 0, filterBoundary);
+        Transpose(_block, dst, d, 1 << _log2);
+    }
+
+    /// <summary>Whether <see cref="PredictSimple"/> exchanges rows and columns, which is the case for the modes to the left.</summary>
+    public static bool IsTransposed(int mode) => mode is > Dc and < 18;
+
+    /// <summary>Predicts from left to right in place of from top to bottom, so that all angles are done by rows.</summary>
+    public void PredictSimple(int mode, byte[] dst, int d, bool filterBoundary)
+    {
         int log2 = _log2, size = 1 << log2;
         bool filtered = false;
         if (_luma && mode != Dc && size != 4)
@@ -112,8 +127,7 @@ internal sealed class IntraPredictor
             if (_luma && size < 32 && filterBoundary && mode is (Horizontal or Vertical))
             {
                 byte[] side = mode == Horizontal ? top : left;
-                int step = mode == Horizontal ? 1 : size;
-                for (int i = 0; i < size; i++) dst[d + i * step] = (byte)Math.Clamp(dst[d + i * step] + (side[i + 1] - side[0] >> 1), 0, 255);
+                for (int i = 0; i < size; i++) dst[d + i * size] = (byte)Math.Clamp(dst[d + i * size] + (side[i + 1] - side[0] >> 1), 0, 255);
             }
         }
     }
@@ -180,12 +194,7 @@ internal sealed class IntraPredictor
             }
             main = line;
         }
-        if (vertical) PredictRows(main, zero, displacement, dst, d, size);
-        else
-        {
-            PredictRows(main, zero, displacement, _block, 0, size);
-            Transpose(_block, dst, d, size);
-        }
+        PredictRows(main, zero, displacement, dst, d, size);
     }
 
     private static void PredictRows(byte[] main, int zero, int displacement, byte[] dst, int d, int size)
@@ -209,7 +218,7 @@ internal sealed class IntraPredictor
         }
     }
 
-    private static void Transpose(byte[] src, byte[] dst, int d, int size)
+    public static void Transpose(byte[] src, byte[] dst, int d, int size)
     {
         if (size == 4)
         {

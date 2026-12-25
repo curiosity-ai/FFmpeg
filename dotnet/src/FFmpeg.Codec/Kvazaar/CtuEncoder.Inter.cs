@@ -81,10 +81,29 @@ internal sealed partial class CtuEncoder
         x += luma ? Tile.X : Tile.X / 2;
         y += luma ? Tile.Y : Tile.Y / 2;
         Mv a = mv[0], b = mv[1];
+        if ((a.X & mask) + (a.Y & mask) + (b.X & mask) + (b.Y & mask) == 0)
+        {
+            AveragePlanes(first, second, plane, x + (a.X >> bits), y + (a.Y >> bits), x + (b.X >> bits), y + (b.Y >> bits), width, height, to, at, stride);
+            return;
+        }
         byte[] from = ReferenceBlock(first, plane, x + (a.X >> bits), y + (a.Y >> bits), width, height, before, before + 1, out int offset, out int fromStride);
         _dsp.PutPrediction(_firstPrediction, from, offset, fromStride, width, height, a.X & mask, a.Y & mask, luma);
         from = ReferenceBlock(second, plane, x + (b.X >> bits), y + (b.Y >> bits), width, height, before, before + 1, out offset, out fromStride);
         _dsp.PredictBi(to, at, stride, from, offset, fromStride, _firstPrediction, width, height, b.X & mask, b.Y & mask, luma);
+    }
+
+    /// <summary>The average of two blocks without fractions.</summary>
+    private void AveragePlanes(CodedPicture first, CodedPicture second, int plane, int ax, int ay, int bx, int by, int width, int height, byte[] to, int at, int stride)
+    {
+        byte[] a = ReferenceBlock(first, plane, ax, ay, width, height, 0, 0, out int offsetA, out int strideA);
+        if (a == _extended)
+        {
+            // The second block may need the same buffer.
+            Pixels.Copy(a, offsetA, strideA, to, at, stride, width, height);
+            (a, offsetA, strideA) = (to, at, stride);
+        }
+        byte[] b = ReferenceBlock(second, plane, bx, by, width, height, 0, 0, out int offsetB, out int strideB);
+        Pixels.Average(a, offsetA, strideA, b, offsetB, strideB, to, at, stride, width, height);
     }
 
     private CodedPicture ReferencePicture(int list, int index) => Frame.Refs[Frame.RefLists[list][index]];

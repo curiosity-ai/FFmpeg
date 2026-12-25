@@ -43,7 +43,64 @@ internal static class Pixels
         for (; height > 0; height--, d += stride) dst.AsSpan(d, width).Fill(value);
     }
 
-    public static int Sad(byte[] a, int ao, int aStride, byte[] b, int bo, int bStride, int width, int height)
+    /// <summary>The average of two blocks, rounded up.</summary>
+    public static void Average(byte[] a, int ao, int aStride, byte[] b, int bo, int bStride, byte[] to, int at, int stride, int width, int height)
+    {
+        for (; height > 0; height--, ao += aStride, bo += bStride, at += stride)
+        {
+            int x = 0;
+            for (; x + 16 <= width; x += 16) Simd.Store16(to, at + x, Simd.Average(Simd.Load16(a, ao + x), Simd.Load16(b, bo + x)));
+            if (x + 8 <= width)
+            {
+                Simd.Store8(to, at + x, Simd.Average(Simd.Load8(a, ao + x), Simd.Load8(b, bo + x)));
+                x += 8;
+            }
+            if (x + 4 <= width)
+            {
+                Simd.Store4(to, at + x, Simd.Average(Simd.Load4(a, ao + x), Simd.Load4(b, bo + x)));
+                x += 4;
+            }
+            for (; x < width; x++) to[at + x] = (byte)(a[ao + x] + b[bo + x] + 1 >> 1);
+        }
+    }
+
+    /// <summary>Sum of absolute differences. It may stop with any sum from <paramref name="limit"/> on.</summary>
+    public static int Sad(byte[] a, int ao, int aStride, byte[] b, int bo, int bStride, int width, int height, int limit)
+    {
+        int sum = 0;
+        if (width >= 32 && (width & 31) == 0)
+        {
+            for (; height > 0; height -= 4)
+            {
+                var total = Vector256<long>.Zero;
+                for (int y = 0; y < 4; y++, ao += aStride, bo += bStride)
+                {
+                    ReadOnlySpan<byte> s = new(a, ao, width), t = new(b, bo, width);
+                    total += Sad32(Vector256.Create(s), Vector256.Create(t));
+                    if (width > 32) total += Sad32(Vector256.Create(s[32..]), Vector256.Create(t[32..]));
+                }
+                sum += (int)Vector256.Sum(total);
+                if (sum >= limit) return sum;
+            }
+            return sum;
+        }
+        if (width == 16)
+        {
+            for (; height > 0; height -= 4)
+            {
+                Vector128<long> total = Sad16(Simd.Load16(a, ao), Simd.Load16(b, bo)) + Sad16(Simd.Load16(a, ao + aStride), Simd.Load16(b, bo + bStride)) +
+                    Sad16(Simd.Load16(a, ao + 2 * aStride), Simd.Load16(b, bo + 2 * bStride)) + Sad16(Simd.Load16(a, ao + 3 * aStride), Simd.Load16(b, bo + 3 * bStride));
+                ao += 4 * aStride;
+                bo += 4 * bStride;
+                sum += (int)Vector128.Sum(total);
+                if (sum >= limit) return sum;
+            }
+            return sum;
+        }
+        return SadOther(a, ao, aStride, b, bo, bStride, width, height);
+    }
+
+    private static int SadOther(byte[] a, int ao, int aStride, byte[] b, int bo, int bStride, int width, int height)
     {
         int sum = 0;
         if (width >= 32)

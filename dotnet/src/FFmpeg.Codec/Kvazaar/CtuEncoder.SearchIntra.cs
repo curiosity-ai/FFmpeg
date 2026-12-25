@@ -12,14 +12,20 @@ internal sealed partial class CtuEncoder
     private readonly LcuPixels[] _unsplit = [new(), new(), new(), new(), new()];
     private readonly IntraPredictor _intraV = new();
 
+    // The block that is searched, without gaps between the rows.
+    private readonly byte[] _blockSource = new byte[32 * 32 + 32], _transposedSource = new byte[32 * 32 + 32];
+
     /// <summary>get_cost: SATD, or for 4x4 blocks that may skip the transform the SAD if that looks better.</summary>
-    private double IntraCost(byte[] source, int offset, int size, in Cabac contexts)
+    private double IntraCost(int mode, bool filter, int size, in Cabac contexts)
     {
-        double satd = Pixels.SatdSquare(_prediction, 0, size, source, offset, 64, size);
+        // Rows and columns may be exchanged in both.
+        _intra.PredictSimple(mode, _prediction, 0, filter);
+        byte[] source = IntraPredictor.IsTransposed(mode) ? _transposedSource : _blockSource;
+        double satd = Pixels.SatdSquare(_prediction, 0, size, source, 0, size, size);
         if (size != 4 || !_cfg.TransformSkip) return satd;
         double bits = contexts.Cost(Ctx.TransformSkipLuma, 1) - contexts.Cost(Ctx.TransformSkipLuma, 0);
         bits += 2.0 * (contexts.Cost(Ctx.TransformSkipChroma, 1) - contexts.Cost(Ctx.TransformSkipChroma, 0));
-        double sad = TransformSkipRatio * Pixels.Sad(_prediction, 0, 4, source, offset, 64, 4, 4) + S.LambdaSqrt * bits;
+        double sad = TransformSkipRatio * Pixels.Sad(_prediction, 0, 4, source, 0, 4, 4, 4, int.MaxValue) + S.LambdaSqrt * bits;
         return sad < satd ? sad : satd;
     }
 
@@ -103,7 +109,8 @@ internal sealed partial class CtuEncoder
     {
         int log2 = 6 - depth, size = 1 << log2, count = 0, source = (x & 63) + (y & 63) * 64;
         bool filter = !(_cfg.Lossless && _cfg.ImplicitRdpcm);
-        byte[] pixels = lcu.Source.Y;
+        Pixels.Copy(lcu.Source.Y, source, 64, _blockSource, 0, size, size, size);
+        IntraPredictor.Transpose(_blockSource, _transposedSource, 0, size);
         _intra.Prepare(lcu, 0, x, y, log2, Tile.Width, Tile.Height);
 
         int step = _cfg.FullIntraSearch ? 1 : log2 switch { 2 => 2, 3 => 4, _ => 8 };
@@ -112,12 +119,11 @@ internal sealed partial class CtuEncoder
         ref readonly Cabac coder = ref S.Cabac;
         for (int mode = 2; mode <= 34; mode += step)
         {
-            _intra.Predict(mode, _prediction, 0, filter);
-            double cost = IntraCost(pixels, source, size, coder);
+            double cost = IntraCost(mode, filter, size, coder);
             (modes[count], costs[count]) = ((sbyte)mode, cost);
             count++;
-            minimum = (int)Math.Min(minimum, cost);
-            maximum = (int)Math.Max(maximum, cost);
+            if (cost < minimum) minimum = (int)cost;
+            if (cost > maximum) maximum = (int)cost;
         }
         int bestMode = modes[BestIndex(costs[..count])];
         double bestCost = minimum;
@@ -130,8 +136,7 @@ internal sealed partial class CtuEncoder
                 for (int mode = centre - step; mode <= centre + step; mode += 2 * step)
                 {
                     if (mode is < 2 or > 34) continue;
-                    _intra.Predict(mode, _prediction, 0, filter);
-                    double cost = IntraCost(pixels, source, size, coder);
+                    double cost = IntraCost(mode, filter, size, coder);
                     (modes[count], costs[count]) = ((sbyte)mode, cost);
                     count++;
                     if (cost < bestCost) (bestCost, bestMode) = (cost, mode);
@@ -143,8 +148,7 @@ internal sealed partial class CtuEncoder
         foreach (sbyte mode in more)
         {
             if (modes[..count].Contains(mode)) continue;
-            _intra.Predict(mode, _prediction, 0, filter);
-            (modes[count], costs[count]) = (mode, IntraCost(pixels, source, size, _searchCabac));
+            (modes[count], costs[count]) = (mode, IntraCost(mode, filter, size, _searchCabac));
             count++;
         }
         for (int i = 0; i < count; i++) costs[i] += S.LambdaSqrt * LumaModeBits(modes[i], predictors);

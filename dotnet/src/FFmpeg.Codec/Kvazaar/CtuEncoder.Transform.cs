@@ -3,6 +3,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.Hevc;
 
@@ -13,8 +14,9 @@ internal sealed partial class CtuEncoder
     private const int QuantShift = 14;
 
     private readonly HevcDsp _dsp = HevcDsp.Create(8)!;
+    private readonly Dct _dct = new();
 
-    private readonly short[] _residual = new short[32 * 32], _transformed = new short[32 * 32], _transformTemp = new short[32 * 32];
+    private readonly short[] _residual = new short[32 * 32], _transformed = new short[32 * 32];
     private readonly int[] _quantDelta = new int[32 * 32];
     private readonly short[] _skipCoeff = new short[16], _noSkipCoeff = new short[16];
     private readonly byte[] _skipRec = new byte[16], _noSkipRec = new byte[16];
@@ -50,7 +52,7 @@ internal sealed partial class CtuEncoder
         {
             for (int i = 0; i < 16; i++) block[i] = (short)(block[i] << 5);
         }
-        else Dct.Forward(block, _transformTemp, log2, dst);
+        else _dct.Forward(block, log2, dst);
 
         bool any;
         if (_cfg.Rdoq && (size > 4 || !_cfg.RdoqSkip))
@@ -89,10 +91,18 @@ internal sealed partial class CtuEncoder
                 (Simd.Widen8(Simd.Load8(a, ao)) - Simd.Widen8(Simd.Load8(b, bo))).CopyTo(d.AsSpan(y * 8, 8));
             return;
         }
+        if (Vector512.IsHardwareAccelerated && size == 32)
+        {
+            for (int y = 0, i = 0; y < size; y++, i += 32, ao += stride, bo += stride)
+                (Widen32(a, ao) - Widen32(b, bo)).CopyTo(new Span<short>(d, i, 32));
+            return;
+        }
         for (int y = 0, i = 0; y < size; y++, ao += stride, bo += stride)
         {
-            for (int x = 0; x < size; x += 16, i += 16) (Simd.Widen16(Simd.Load16(a, ao + x)) - Simd.Widen16(Simd.Load16(b, bo + x))).CopyTo(d.AsSpan(i, 16));
+            for (int x = 0; x < size; x += 16, i += 16) (Simd.Widen16(Simd.Load16(a, ao + x)) - Simd.Widen16(Simd.Load16(b, bo + x))).CopyTo(new Span<short>(d, i, 16));
         }
+
+        static Vector512<short> Widen32(byte[] p, int i) => Vector512.WidenLower(Vector256.Create(new ReadOnlySpan<byte>(p, i, 32)).ToVector512()).AsInt16();
     }
 
     /// <summary>The scaling list of a block: 0-2 for intra Y, U, V and 3-5 for inter. The quantiser takes that of U for both chroma planes.</summary>
@@ -106,16 +116,45 @@ internal sealed partial class CtuEncoder
         int round = (Frame.SliceType == SliceType.I ? 171 : 85) << shift - 9;
         // C: type 2 stands for chroma, which selects the list of U.
         short[] factors = _lists.Quant(log2 - 2, ListIndex(type, plane == 0 ? 0 : 1), qp % 6);
-        Vector256<int> add = Vector256.Create(round), sum = Vector256<int>.Zero;
         ReadOnlySpan<short> c = coef.AsSpan(0, count), f = factors.AsSpan(0, count);
         Span<short> q = levels.AsSpan(lo, count);
-        for (int i = 0; i < c.Length; i += 8)
+        // One multiplication of pairs does (level, 2^a) * (factor, round / 2^a).
+        int part = Math.Min(shift - 9, 14);
+        Vector256<short> one = Vector256.Create((short)(1 << part)), add = Vector256.Create((short)(round >> part));
+        Vector256<int> sum = Vector256<int>.Zero;
+        Vector128<int> by = Vector128.CreateScalar(shift);
+        int done = 0;
+        if (Avx512BW.IsSupported && count >= 64)
         {
-            Vector128<short> v = Vector128.Create(c[i..]);
-            Vector256<int> level = Product(Vector128.Abs(v), Vector128.Create(f[i..])) + add >> shift;
-            sum += level;
-            Vector128<short> narrow = Simd.PackSs(level.GetLower(), level.GetUpper()), sign = v >> 15;
-            ((narrow ^ sign) - sign).CopyTo(q[i..]);
+            Vector512<short> ones = Vector512.Create((short)(1 << part)), adds = Vector512.Create((short)(round >> part));
+            Vector512<int> wide = Vector512<int>.Zero;
+            for (; done < c.Length; done += 32)
+            {
+                Vector512<short> v = Vector512.Create(c.Slice(done, 32)), scale = Vector512.Create(f.Slice(done, 32)), size = Vector512.Abs(v), sign = v >> 15;
+                Vector512<int> low = Avx512F.ShiftRightArithmetic(Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(size, ones), Avx512BW.UnpackLow(scale, adds)), by);
+                Vector512<int> high = Avx512F.ShiftRightArithmetic(Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(size, ones), Avx512BW.UnpackHigh(scale, adds)), by);
+                wide += low + high;
+                ((Avx512BW.PackSignedSaturate(low, high) ^ sign) - sign).CopyTo(q.Slice(done, 32));
+            }
+            sum = wide.GetLower() + wide.GetUpper();
+        }
+        for (int i = done; i < c.Length; i += 16)
+        {
+            Vector256<short> v = Vector256.Create(c.Slice(i, 16)), scale = Vector256.Create(f.Slice(i, 16)), size = Vector256.Abs(v), sign = v >> 15, narrow;
+            if (Avx2.IsSupported)
+            {
+                Vector256<int> low = Avx2.ShiftRightArithmetic(Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(size, one), Avx2.UnpackLow(scale, add)), by);
+                Vector256<int> high = Avx2.ShiftRightArithmetic(Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(size, one), Avx2.UnpackHigh(scale, add)), by);
+                sum += low + high;
+                narrow = Avx2.PackSignedSaturate(low, high);
+            }
+            else
+            {
+                Vector256<int> low = Product(size.GetLower(), scale.GetLower()) + Vector256.Create(round) >> shift, high = Product(size.GetUpper(), scale.GetUpper()) + Vector256.Create(round) >> shift;
+                sum += low + high;
+                narrow = Vector256.Create(Simd.PackSs(low.GetLower(), low.GetUpper()), Simd.PackSs(high.GetLower(), high.GetUpper()));
+            }
+            ((narrow ^ sign) - sign).CopyTo(q.Slice(i, 16));
         }
         int total = Vector256.Sum(sum);
         if (_cfg.SignHiding && total >= 2)
@@ -193,12 +232,25 @@ internal sealed partial class CtuEncoder
         if (_lists.Enabled) DequantizeScaled(q, c, _lists.Dequant(log2 - 2, ListIndex(type, plane), qp % 6), qp / 6, shift + 4);
         else
         {
-            Vector256<int> scale = Vector256.Create(ScalingLists.DequantScales[qp % 6] << qp / 6), round = Vector256.Create(1 << shift - 1);
-            for (int i = 0; i < q.Length; i += 8)
+            int factor = ScalingLists.DequantScales[qp % 6] << qp / 6, round = 1 << shift - 1;
+            Vector256<short> pair = Vector256.Create(factor | round << 16).AsInt16(), one = Vector256<short>.One;
+            Vector128<int> by = Vector128.CreateScalar(shift);
+            for (int i = 0; i < q.Length; i += 16)
             {
-                Vector128<short> v = Vector128.Create(q[i..]);
-                Vector256<int> r = v == Vector128<short>.Zero ? Vector256<int>.Zero : Vector256.WidenLower(v.ToVector256()) * scale + round >> shift;
-                Simd.PackSs(r.GetLower(), r.GetUpper()).CopyTo(c[i..]);
+                Vector256<short> v = Vector256.Create(q.Slice(i, 16));
+                if (v == Vector256<short>.Zero) v.CopyTo(c.Slice(i, 16));
+                else if (Avx2.IsSupported)
+                {
+                    Vector256<int> low = Avx2.ShiftRightArithmetic(Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(v, one), pair), by);
+                    Vector256<int> high = Avx2.ShiftRightArithmetic(Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(v, one), pair), by);
+                    Avx2.PackSignedSaturate(low, high).CopyTo(c.Slice(i, 16));
+                }
+                else
+                {
+                    Vector256<int> low = Vector256.WidenLower(v) * factor + Vector256.Create(round) >> shift, high = Vector256.WidenUpper(v) * factor + Vector256.Create(round) >> shift;
+                    Simd.PackSs(low.GetLower(), low.GetUpper()).CopyTo(c.Slice(i, 8));
+                    Simd.PackSs(high.GetLower(), high.GetUpper()).CopyTo(c.Slice(i + 8, 8));
+                }
             }
         }
         if (log2 <= 3) return size;

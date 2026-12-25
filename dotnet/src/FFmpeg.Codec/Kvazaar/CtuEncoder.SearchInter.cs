@@ -131,6 +131,7 @@ internal sealed partial class CtuEncoder
         };
         m.Source = PlaneOf(_source, 0, out m.SourceOffset, out m.SourceStride);
         m.SourceOffset += m.Y * m.SourceStride + m.X;
+        SetSimpleRange(ref m);
         ref CuInfo cu = ref lcu.At(m.X & 63, m.Y & 63);
         (cu.Type, cu.PartMode, cu.Depth, cu.Qp, cu.MvCandidate) = (CuType.NotSet, mode, (byte)depth, (byte)S.Qp, default);
 

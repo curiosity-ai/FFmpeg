@@ -23,6 +23,10 @@ internal sealed partial class CtuEncoder
         public double Cost, Bits;
         /// <summary>The best vector in quarter pixels.</summary>
         public int BestX, BestY;
+        /// <summary>Vectors in whole pixels from here on, and how many more, are allowed and stay inside of the picture.</summary>
+        public int FirstX, FirstY;
+        public uint MoreX, MoreY;
+        public double LambdaSqrt;
     }
 
     private readonly MergeCandidate[] _merge = new MergeCandidate[MaxMergeCandidates];
@@ -82,7 +86,11 @@ internal sealed partial class CtuEncoder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private double VectorBits(in MotionSearch m, int x, int y, int refIndex) => _cfg.MvRdo
         ? ExactVectorBits(m, x, y, refIndex)
-        : Math.Min(EstimateDifference(x - m.First.X, y - m.First.Y), EstimateDifference(x - m.Second.X, y - m.Second.Y));
+        : EstimateVectorBits(m, x, y);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int EstimateVectorBits(in MotionSearch m, int x, int y) =>
+        Math.Min(EstimateDifference(x - m.First.X, y - m.First.Y), EstimateDifference(x - m.Second.X, y - m.Second.Y));
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private double ExactVectorBits(in MotionSearch m, int x, int y, int refIndex)
@@ -103,20 +111,52 @@ internal sealed partial class CtuEncoder
 
     // ---- Search with whole pixels ----
 
+    /// <summary>Finds the vectors that need no closer look.</summary>
+    private void SetSimpleRange(ref MotionSearch m)
+    {
+        int firstX = -(m.X + Tile.X), firstY = -(m.Y + Tile.Y), lastX = _control.Width - m.Width + firstX, lastY = _control.Height - m.Height + firstY;
+        if (_control.Owf != 0 && _cfg.Wpp)
+        {
+            // Both neighbours to the right and below may be used, see IsAllowed.
+            int extra = 2 + (_cfg.Sao != SaoModes.None ? 10 : _cfg.Deblock ? 8 : 0);
+            lastX = Math.Min(lastX, (m.X / 64 + 2) * 64 - 1 - m.X - m.Width - extra);
+            lastY = Math.Min(lastY, (m.Y / 64 + 2) * 64 - 1 - m.Y - m.Height - extra);
+        }
+        bool none = _cfg.MvConstraint != MvConstraint.None || lastX < firstX || lastY < firstY;
+        (m.FirstX, m.FirstY, m.LambdaSqrt) = (none ? int.MaxValue : firstX, firstY, S.LambdaSqrt);
+        (m.MoreX, m.MoreY) = (none ? 0 : (uint)(lastX - firstX), none ? 0 : (uint)(lastY - firstY));
+    }
+
     /// <summary>check_mv_cost: tries a vector in whole pixels.</summary>
     private bool Try(ref MotionSearch m, int x, int y)
     {
-        if (!IsAllowed(m, x * 4, y * 4)) return false;
-        int at = m.X + Tile.X + x, row = m.Y + Tile.Y + y;
         CodedPicture picture = m.Ref;
         byte[] from = picture.Y;
-        int offset = row * picture.Stride + at, stride = picture.Stride;
-        if (at < 0 || row < 0 || at + m.Width > picture.Width || row + m.Height > picture.Height)
+        int at = m.X + Tile.X + x, row = m.Y + Tile.Y + y, stride = picture.Stride, offset = row * stride + at;
+        if ((uint)(x - m.FirstX) > m.MoreX || (uint)(y - m.FirstY) > m.MoreY)
+        {
+            if (!IsAllowed(m, x * 4, y * 4)) return false;
             from = ReferenceBlock(picture, 0, at, row, m.Width, m.Height, 0, 0, out offset, out stride);
-        double cost = Pixels.Sad(m.Source, m.SourceOffset, m.SourceStride, from, offset, stride, m.Width, m.Height);
+        }
+        if (_cfg.MvRdo) return TryExact(ref m, x, y, from, offset, stride);
+        double bits = EstimateVectorBits(m, x * 4, y * 4), vectorCost = bits * m.LambdaSqrt, room = m.Cost - vectorCost;
+        if (room <= 0) return false;
+        // No need to go on once the sum is above what is left for it.
+        int limit = room >= int.MaxValue ? int.MaxValue : (int)room + 1;
+        int sad = Pixels.Sad(m.Source, m.SourceOffset, m.SourceStride, from, offset, stride, m.Width, m.Height, limit);
+        if (sad >= limit) return false;
+        double cost = sad + vectorCost;
         if (cost + Tolerance >= m.Cost) return false;
-        double bits = VectorBits(m, x * 4, y * 4, m.RefIndex);
-        cost += bits * S.LambdaSqrt;
+        (m.BestX, m.BestY, m.Cost, m.Bits) = (x * 4, y * 4, cost, bits);
+        return true;
+    }
+
+    private bool TryExact(ref MotionSearch m, int x, int y, byte[] from, int offset, int stride)
+    {
+        double cost = Pixels.Sad(m.Source, m.SourceOffset, m.SourceStride, from, offset, stride, m.Width, m.Height, int.MaxValue);
+        if (cost + Tolerance >= m.Cost) return false;
+        double bits = ExactVectorBits(m, x * 4, y * 4, m.RefIndex);
+        cost += bits * m.LambdaSqrt;
         if (cost + Tolerance >= m.Cost) return false;
         (m.BestX, m.BestY, m.Cost, m.Bits) = (x * 4, y * 4, cost, bits);
         return true;
