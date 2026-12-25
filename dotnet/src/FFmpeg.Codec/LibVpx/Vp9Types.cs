@@ -124,6 +124,15 @@ internal struct Buf2D(byte[] buf, int off, int stride)
 {
     public byte[] Buf = buf;
     public int Off = off, Stride = stride;
+
+    /// <summary>An assignment that writes the reference only if it is another one: storing it costs a call of the garbage collector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Set(in Buf2D o)
+    {
+        if (Buf != o.Buf) Buf = o.Buf;
+        Off = o.Off;
+        Stride = o.Stride;
+    }
 }
 
 internal struct MvLimits

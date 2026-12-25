@@ -127,9 +127,9 @@ internal sealed partial class Vp9BlockCoder
     public int OptimizeBlock(int plane, int block, int tx, int ctx)
     {
         var p = Planes[plane];
-        int inter = Mi.IsInter ? 1 : 0, type = plane > 0 ? 1 : 0, size = 16 << (2 * tx), eob = p.Eobs[block], shift = tx == Tx32x32 ? 1 : 0;
-        ReadOnlySpan<int> coeff = p.Coeff.AsSpan(16 * block, size);
-        Span<int> qcoeff = p.QCoeff.AsSpan(16 * block, size), dqcoeff = p.DQCoeff.AsSpan(16 * block, size);
+        int inter = Mi.IsInter ? 1 : 0, type = plane > 0 ? 1 : 0, size = 16 << (2 * tx), eob = p.Eob(block), shift = tx == Tx32x32 ? 1 : 0;
+        ReadOnlySpan<int> coeff = p.Coeff(16 * block, size);
+        Span<int> qcoeff = p.QCoeff(16 * block, size), dqcoeff = p.DQCoeff(16 * block, size);
         var so = Vp9Scan.Get(tx, TxType(plane, tx, block));
         ReadOnlySpan<ulong> steps = so.Steps.AsSpan(0, size);
         var band = Vp9Scan.Bands(tx);
@@ -233,7 +233,7 @@ internal sealed partial class Vp9BlockCoder
             }
             for (int i = final; i < eob; i++) qcoeff[scan[i]] = dqcoeff[scan[i]] = 0;
         }
-        p.Eobs[block] = (ushort)final;
+        p.Eob(block) = (ushort)final;
         return final;
     }
 
@@ -263,10 +263,10 @@ internal sealed partial class Vp9BlockCoder
     public void TransformQuant(Vp9Plane p, int block, int row, int col, int planeBsize, int tx, bool fast)
     {
         int size = 16 << (2 * tx), stride = 4 * Num4x4BlocksWideLookup[planeBsize];
-        Span<int> coeff = p.Coeff.AsSpan(16 * block, size), q = p.QCoeff.AsSpan(16 * block, size), dq = p.DQCoeff.AsSpan(16 * block, size);
+        Span<int> coeff = p.Coeff(16 * block, size), q = p.QCoeff(16 * block, size), dq = p.DQCoeff(16 * block, size);
         Forward(tx, DctDct, DiffAt(p, row, col, stride), stride, coeff);
         var scan = Vp9Scan.Get(tx, DctDct);
-        p.Eobs[block] = (ushort)(fast ? p.Q.QuantizeFp(coeff, q, dq, scan, tx == Tx32x32, Dsp.High) : p.Q.QuantizeB(coeff, q, dq, scan, tx == Tx32x32, Dsp.High));
+        p.Eob(block) = (ushort)(fast ? p.Q.QuantizeFp(coeff, q, dq, scan, tx == Tx32x32, Dsp.High) : p.Q.QuantizeB(coeff, q, dq, scan, tx == Tx32x32, Dsp.High));
     }
 
     /// <summary>vp9_xform_quant_dc.</summary>
@@ -274,17 +274,17 @@ internal sealed partial class Vp9BlockCoder
     public void TransformQuantDc(Vp9Plane p, int block, int row, int col, int planeBsize, int tx)
     {
         int size = 16 << (2 * tx), stride = 4 * Num4x4BlocksWideLookup[planeBsize];
-        var coeff = p.Coeff.AsSpan(16 * block, size);
+        var coeff = p.Coeff(16 * block, size);
         var diff = DiffAt(p, row, col, stride);
         if (tx == Tx4x4) Forward(tx, DctDct, diff, stride, coeff);
         else coeff[0] = Vp9ForwardTransform.DcOnly(diff, stride, tx);
-        p.Eobs[block] = (ushort)p.Q.QuantizeDc(coeff[0], p.QCoeff.AsSpan(16 * block, size), p.DQCoeff.AsSpan(16 * block, size), tx == Tx32x32, Dsp.High);
+        p.Eob(block) = (ushort)p.Q.QuantizeDc(coeff[0], p.QCoeff(16 * block, size), p.DQCoeff(16 * block, size), tx == Tx32x32, Dsp.High);
     }
 
     /// <summary>Adds the coded residual to the prediction.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public void Reconstruct(Vp9Plane p, int block, int row, int col, int tx, int type) =>
-        Dsp.InverseAdd(tx == Tx4x4 && Lossless ? 4 : tx, type, p.Dst.Buf, p.Dst.Off + 4 * (row * p.Dst.Stride + col), p.Dst.Stride, p.DQCoeff, 16 * block, p.Eobs[block]);
+        Dsp.InverseAdd(tx == Tx4x4 && Lossless ? 4 : tx, type, p.Dst.Buf, p.Dst.Off + 4 * (row * p.Dst.Stride + col), p.Dst.Stride, p.Store, p.DQCoeffAt + 16 * block, p.Eob(block));
 
     /// <summary>encode_block.</summary>
     private void EncodeInterBlock(int plane, int block, int row, int col, int planeBsize, int tx)
@@ -294,7 +294,7 @@ internal sealed partial class Vp9BlockCoder
         ref byte l = ref _tl[row];
         if (plane == 0 && ZcoeffBlk[tx * 256 + block])
         {
-            p.Eobs[block] = 0;
+            p.Eob(block) = 0;
             a = l = 0;
             return;
         }
@@ -316,14 +316,14 @@ internal sealed partial class Vp9BlockCoder
             else TransformQuant(p, block, row, col, planeBsize, tx, false);
             if (none)
             {
-                p.Eobs[block] = 0;
+                p.Eob(block) = 0;
                 a = l = 0;
                 return;
             }
         }
         if (Optimize && (!SkipRecode || !SkipOptimize)) a = l = OptimizeBlock(plane, block, tx, a + l) > 0 ? (byte)1 : (byte)0;
-        else a = l = p.Eobs[block] > 0 ? (byte)1 : (byte)0;
-        if (p.Eobs[block] == 0) return;
+        else a = l = p.Eob(block) > 0 ? (byte)1 : (byte)0;
+        if (p.Eob(block) == 0) return;
         Mi.Skip = 0;
         if (!SkipEncode) Reconstruct(p, block, row, col, tx, DctDct);
     }
@@ -357,7 +357,7 @@ internal sealed partial class Vp9BlockCoder
             for (int col = 0; col < b.Wide; col++, block++)
             {
                 TransformQuant(p, block, row, col, bsize, Tx4x4, false);
-                if (p.Eobs[block] > 0) Reconstruct(p, block, row, col, Tx4x4, DctDct);
+                if (p.Eob(block) > 0) Reconstruct(p, block, row, col, Tx4x4, DctDct);
             }
     }
 
@@ -412,9 +412,7 @@ internal sealed partial class Vp9BlockCoder
         w *= 4;
         h *= 4;
         int stride = 4 * Num4x4BlocksWideLookup[planeBsize];
-        long sum = 0;
-        for (int y = 0, o = 4 * (row * stride + col); y < h; y++, o += stride) sum += VpxDsp.SumSquares(p.SrcDiff.AsSpan(o, w));
-        return sum;
+        return VpxDsp.SumSquares(p.SrcDiff, 4 * (row * stride + col), stride, w, h);
     }
 
     /// <summary>What a transform block of the search was measured with: encode_b_args.</summary>
@@ -459,12 +457,12 @@ internal sealed partial class Vp9BlockCoder
             var diff = p.SrcDiff.AsSpan(4 * (row * stride + col));
             Dsp.Subtract(n, n, diff, stride, p.Src.Buf, p.Src.Off + 4 * (row * p.Src.Stride + col), p.Src.Stride, p.Dst.Buf, p.Dst.Off + 4 * (row * p.Dst.Stride + col), p.Dst.Stride);
             trellis = DoTrellis(p, planeBsize, row, col, tx, ref args);
-            var coeff = p.Coeff.AsSpan(16 * block, size);
+            var coeff = p.Coeff(16 * block, size);
             Forward(tx, type, diff, stride, coeff);
-            p.Eobs[block] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * block, size), p.DQCoeff.AsSpan(16 * block, size), Vp9Scan.Get(tx, type), tx == Tx32x32, Dsp.High);
+            p.Eob(block) = (ushort)p.Q.QuantizeB(coeff, p.QCoeff(16 * block, size), p.DQCoeff(16 * block, size), Vp9Scan.Get(tx, type), tx == Tx32x32, Dsp.High);
         }
         if (trellis) ta[col] = tl[row] = OptimizeBlock(plane, block, tx, ta[col] + tl[row]) > 0 ? (byte)1 : (byte)0;
-        if (p.Eobs[block] == 0) return;
+        if (p.Eob(block) == 0) return;
         if (!SkipEncode) Reconstruct(p, block, row, col, tx, type);
         Mi.Skip = 0;
     }

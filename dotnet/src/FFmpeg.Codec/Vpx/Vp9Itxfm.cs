@@ -48,6 +48,13 @@ internal sealed class Vp9Itxfm
         return r;
     }
 
+    /// <summary>The number of rows and columns from the top left that can have coefficients.</summary>
+    public static int Extent(int tx, int type, int eob)
+    {
+        var ext = Extents[tx * 4 + type];
+        return tx == 1 || eob <= ext[0] ? 8 : tx == 2 || eob <= ext[1] ? 16 : 32;
+    }
+
     /// <summary>itxfm_add; clears the coefficients.</summary>
     /// <param name="tx">0-3 for 4x4 to 32x32, 4 for lossless.</param>
     /// <param name="type">Bit 0: ADST in the first (vertical) pass, bit 1: ADST in the second pass.</param>
@@ -76,8 +83,7 @@ internal sealed class Vp9Itxfm
             if (small) Add4<P>(type, dst, d, stride, coef.AsSpan(co, 16)); else Add4Hi<P>(type, dst, d, stride, coef.AsSpan(co, 16));
             return;
         }
-        var ext = Extents[tx * 4 + type];
-        int n = tx == 1 || eob <= ext[0] ? 8 : tx == 2 || eob <= ext[1] ? 16 : 32;
+        int n = Extent(tx, type, eob);
         if (!small) AddHi<P>(tx, type, dst, d, stride, coef, co, n);
         else if (tx == 1) Add8<P>(type, dst, d, stride, coef.AsSpan(co, 64));
         else AddLarge<P>(tx, type, dst, d, stride, coef, co, n);

@@ -16,7 +16,7 @@ internal readonly struct Vp9Avg : IVp9Store { public static bool Average => true
 /// Eight-tap prediction of blocks that are 4 to 64 samples wide. The bilinear filter is expressed as an eight-tap one: tap 3 is 128 - 8 * m
 /// and tap 4 is 8 * m, which gives the same rounding.
 /// </summary>
-internal sealed class Vp9Mc
+internal sealed partial class Vp9Mc
 {
     private const int TmpStride = 128;
     /// <summary>Up to 64 + 71 rows of 64 samples of up to 16 bits.</summary>

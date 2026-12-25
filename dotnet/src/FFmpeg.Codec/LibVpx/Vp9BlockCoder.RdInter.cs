@@ -164,14 +164,14 @@ internal sealed partial class Vp9BlockCoder
             for (int col = 0; col < w / 4; col++)
             {
                 k += row * 2 + col;
-                Span<int> coeff = p.Coeff.AsSpan(16 * k, 16), dq = p.DQCoeff.AsSpan(16 * k, 16);
+                Span<int> coeff = p.Coeff(16 * k, 16), dq = p.DQCoeff(16 * k, 16);
                 Forward(Tx4x4, DctDct, p.SrcDiff.AsSpan(4 * ((k >> 1) * 8 + (k & 1))), 8, coeff);
                 // C always uses the function for deeper video here; it differs only for coefficients that 8 bit video cannot have
-                p.Eobs[k] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * k, 16), dq, so, false, Dsp.High);
+                p.Eob(k) = (ushort)p.Q.QuantizeB(coeff, p.QCoeff(16 * k, 16), dq, so, false, Dsp.High);
                 dist += BlockError(coeff, dq, out long ssz);
                 sse += ssz;
                 rate += CostCoeffs(0, k, Tx4x4, s.Above[k & 1] + s.Left[k >> 1], so);
-                s.Above[k & 1] = s.Left[k >> 1] = p.Eobs[k] > 0 ? (byte)1 : (byte)0;
+                s.Above[k & 1] = s.Left[k >> 1] = p.Eob(k) > 0 ? (byte)1 : (byte)0;
                 if (Math.Min(RdCostOf(rate, dist >> 2), RdCostOf(0, sse >> 2)) >= bestYrd) return long.MaxValue;
             }
         (s.Dist, s.RateY, s.Sse) = (dist >> 2, rate, sse >> 2);
@@ -192,7 +192,7 @@ internal sealed partial class Vp9BlockCoder
         var p = Planes[0];
         Pair<byte> above = default, left = default;
         for (int i = 0; i < 2; i++) (above[i], left[i]) = (p.Above[i], p.Left[i]);
-        Span<Mv> modeMv = Zeroed(_subModeMv), f = Zeroed(_subF);
+        Span<Mv> modeMv = _subModeMv, f = _subF;
         Span<int> costList = Zeroed(_subCostList);
         long totalRd = 0, dist = 0, sse = 0;
         int rate = 0, totalRateY = 0;
@@ -294,9 +294,9 @@ internal sealed partial class Vp9BlockCoder
                     {
                         s.Cost += RdCostOf(s.Rate, 0);
                         s.Rate += s.RateY;
-                        s.Eobs = p.Eobs[block];
-                        if (wide > 1) stats[(block + 1) * 4 + m].Eobs = p.Eobs[block + 1];
-                        if (high > 1) stats[(block + 2) * 4 + m].Eobs = p.Eobs[block + 2];
+                        s.Eobs = p.Eob(block);
+                        if (wide > 1) stats[(block + 1) * 4 + m].Eobs = p.Eob(block + 1);
+                        if (high > 1) stats[(block + 2) * 4 + m].Eobs = p.Eob(block + 2);
                     }
                     if (s.Cost < best) (selected, best) = (mode, s.Cost);
                 }
@@ -322,7 +322,7 @@ internal sealed partial class Vp9BlockCoder
             ref var s = ref stats[i * 4 + Mi.Bmi[i].Mode - NearestMv];
             Mi.Bmi[i].Mv[0] = s.Mvs[0];
             if (refs == 2) Mi.Bmi[i].Mv[1] = s.Mvs[1];
-            p.Eobs[i] = (ushort)s.Eobs;
+            p.Eob(i) = (ushort)s.Eobs;
         }
         y = new RdStats { Rate = rate, Dist = dist, Sse = sse, Skippable = IsSkippableInPlane(Block8x8, 0) };
         rateY = totalRateY;
@@ -375,7 +375,7 @@ internal sealed partial class Vp9BlockCoder
     private void SetupBufferInter(int refFrame, int bsize, int miRow, int miCol, Span<Mv> f)
     {
         var picture = RefPicture(refFrame);
-        for (int i = 0; i < 3; i++) _refs[refFrame * 3 + i] = At(picture, i, miRow, miCol);
+        for (int i = 0; i < 3; i++) _refs[refFrame * 3 + i].Set(At(picture, i, miRow, miCol));
         ref var candidates = ref MiExt.RefMvs[refFrame];
         FindMvRefs(Mi, refFrame, out candidates, -1, miRow, miCol, ref MiExt.ModeContext);
         FindBestRefMvs(Cm.AllowHighPrecisionMv, ref candidates, out f[NearestMv * 4 + refFrame], out f[NearMv * 4 + refFrame]);
@@ -439,12 +439,12 @@ internal sealed partial class Vp9BlockCoder
 
     private void UseTemporaryDst()
     {
-        for (int i = 0; i < 3; i++) Planes[i].Dst = new Buf2D(_interTmp, i * 64 * 64, 64);
+        for (int i = 0; i < 3; i++) Planes[i].Dst.Set(new Buf2D(_interTmp, i * 64 * 64, 64));
     }
 
     private void RestoreDst(in Triple<Buf2D> dst)
     {
-        for (int i = 0; i < 3; i++) Planes[i].Dst = dst[i];
+        for (int i = 0; i < 3; i++) Planes[i].Dst.Set(dst[i]);
     }
 
     /// <summary>What handle_inter_mode keeps over the modes of a block.</summary>
@@ -679,8 +679,8 @@ internal sealed partial class Vp9BlockCoder
     {
         for (int i = 0; i < 3; i++)
         {
-            Planes[i].Pre[0] = _refs[refFrame * 3 + i];
-            if (second > IntraFrame) Planes[i].Pre[1] = _refs[second * 3 + i];
+            Planes[i].Pre[0].Set(_refs[refFrame * 3 + i]);
+            if (second > IntraFrame) Planes[i].Pre[1].Set(_refs[second * 3 + i]);
         }
     }
 
@@ -778,16 +778,12 @@ internal sealed partial class Vp9BlockCoder
         long bestRd = bestSoFar, bestIntraRd = long.MaxValue;
         uint bestPredSse = uint.MaxValue;
         int bestIntraMode = DcPred, intraPenalty = IntraCostPenalty(bsize, Cm.BaseQIndex, Cm.YDcDeltaQ), refSkip0 = 0, refSkip1 = 1;
-        Span<Mv> f = Zeroed(_rdF), singleNewMv = Zeroed(_rdSingleNewMv);
-        Span<byte> singleFilter = Zeroed(_rdSingleFilter);
+        Span<Mv> f = _rdF, singleNewMv = Zeroed(_rdSingleNewMv);
+        Span<byte> singleFilter = _rdSingleFilter;
         Span<bool> singleSkippable = Zeroed(_rdSingleSkippable);
-        Span<int> singleModeRate = Zeroed(_rdSingleModeRate), modeSkip = Zeroed(_rdModeSkip), costsSingle = Zeroed(_rdCostsSingle), costsComp = Zeroed(_rdCostsComp), rateUvIntra = Zeroed(_rdRateUvIntra), modeUv = Zeroed(_rdModeUv);
+        Span<int> singleModeRate = Zeroed(_rdSingleModeRate), modeSkip = Zeroed(_rdModeSkip), costsSingle = _rdCostsSingle, costsComp = _rdCostsComp, rateUvIntra = _rdRateUvIntra, modeUv = Zeroed(_rdModeUv);
         Span<RdStats> uvIntra = Zeroed(_rdUvIntra);
-        Span<long> predRd = Zeroed(_rdPredRd), filterRd = Zeroed(_rdFilterRd), threshold = Zeroed(_rdThreshold);
-        singleNewMv.Clear();
-        singleSkippable.Clear();
-        singleModeRate.Clear();
-        modeSkip.Clear();
+        Span<long> predRd = _rdPredRd, filterRd = _rdFilterRd, threshold = Zeroed(_rdThreshold);
         singleFilter.Fill(Switchable);
         predRd.Fill(long.MaxValue);
         filterRd.Fill(long.MaxValue);
@@ -1014,7 +1010,7 @@ internal sealed partial class Vp9BlockCoder
             int coded = Mi.IsInter ? 3 : 1;
             for (int i = 0; i < 3; i++)
             {
-                Planes[i].Eobs = ctx.Coefs[(i < coded ? 1 : 2) * 3 + i].Eobs;
+                Planes[i].EobsAt = ctx.Coefs[(i < coded ? 1 : 2) * 3 + i].First;
                 high |= HasHighFrequency(bsize, i);
             }
             bestSkippable |= !high;
@@ -1026,7 +1022,7 @@ internal sealed partial class Vp9BlockCoder
     public void RdPickInterModeSkip(ref RdCost result, int bsize, ModeContext ctx, long bestSoFar)
     {
         SkipEncode = Sf.SkipEncodeFrame && QIndex < IndexSkipThresh;
-        Span<int> single = Zeroed(_rateSingle), comp = Zeroed(_rateComp);
+        Span<int> single = _rateSingle, comp = _rateComp;
         int compProb = EstimateRefFrameCosts(Mi.SegmentId, single, comp), best = Switchable, rate = 0;
         for (int i = 0; i < 4; i++) PredSse[i] = int.MaxValue;
         for (int i = LastFrame; i < 4; i++) PredMvSad[i] = int.MaxValue;
@@ -1062,18 +1058,17 @@ internal sealed partial class Vp9BlockCoder
         RdOptions.UpdateThreshFact(TileData.ThreshFreqFact, Sf.AdaptiveRdThresh, bsize, RdOptions.ZeroLast);
         if (!SelectTxSize) SwapBlockBuffers(ctx, 1, 0, 0, 3);
         Span<long> zero = Zeroed(_skipZero);
-        zero.Clear();
         StoreCodingContext(ctx, RdOptions.ZeroLast, zero, zero, false);
     }
 
     private int CountSubBlockEobs()
     {
         int sum = 0;
-        var eobs = Planes[0].Eobs;
+        var p = Planes[0];
         for (int i = 0; i < 4; i++)
         {
-            ZcoeffBlk[i] = eobs[i] == 0;
-            sum += eobs[i];
+            ZcoeffBlk[i] = p.Eob(i) == 0;
+            sum += p.Eob(i);
         }
         return SumYEobs[Tx4x4] = sum;
     }
@@ -1087,9 +1082,9 @@ internal sealed partial class Vp9BlockCoder
         long bestRd = bestSoFar, bestYrd = bestSoFar;
         bool bestSkip2 = false, select = Cm.ReferenceMode == ReferenceModeSelect, switchable = Cm.InterpFilter == Switchable;
         RdStats uvIntra = default;
-        Span<Mv> f = Zeroed(_rd4F);
-        Span<int> costsSingle = Zeroed(_rd4CostsSingle), costsComp = Zeroed(_rd4CostsComp);
-        Span<long> predRd = Zeroed(_rd4PredRd), filterRd = Zeroed(_rd4FilterRd);
+        Span<Mv> f = _rd4F;
+        Span<int> costsSingle = _rd4CostsSingle, costsComp = _rd4CostsComp;
+        Span<long> predRd = _rd4PredRd, filterRd = _rd4FilterRd;
         predRd.Fill(long.MaxValue);
         filterRd.Fill(long.MaxValue);
         f.Clear();

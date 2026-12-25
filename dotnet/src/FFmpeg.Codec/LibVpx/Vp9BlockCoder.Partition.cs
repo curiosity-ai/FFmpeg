@@ -1,5 +1,6 @@
 // Port of the partition searches of libvpx vp9/encoder/vp9_encodeframe.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
-using System.Runtime.CompilerServices;
+using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
 
@@ -9,44 +10,37 @@ namespace FFmpeg.Codec.LibVpx;
 internal sealed partial class Vp9BlockCoder
 {
     /// <summary>The entropy and partition contexts of a block.</summary>
-    [InlineArray(16 * 3)]
-    private struct Contexts48 { private byte _0; }
-    [InlineArray(8)]
-    private struct Contexts8 { private byte _0; }
-
     private struct SavedContexts
     {
-        public Contexts48 Above, Left;
-        public Contexts8 AbovePartition, LeftPartition;
+        public Triple<Vector128<byte>> Above, Left;
+        public ulong AbovePartition, LeftPartition;
     }
 
-    /// <summary>save_context.</summary>
-    private void SaveContext(out SavedContexts s, int miRow, int miCol, int bsize)
+    /// <summary>save_context. It takes the contexts of a superblock whatever the size: what does not belong to the block does not change until they are restored.</summary>
+    private void SaveContext(out SavedContexts s, int miRow, int miCol)
     {
         s = default;
-        int w = Num4x4BlocksWideLookup[bsize], h = Num4x4BlocksHighLookup[bsize];
         for (int i = 0; i < 3; i++)
         {
             var p = Planes[i];
-            p.AboveBase.AsSpan(miCol * 2 >> p.SubX, w >> p.SubX).CopyTo(((Span<byte>)s.Above)[(16 * i)..]);
-            p.LeftBase.AsSpan((miRow & 7) * 2 >> p.SubY, h >> p.SubY).CopyTo(((Span<byte>)s.Left)[(16 * i)..]);
+            s.Above[i] = Vector128.Create(p.AboveBase, miCol * 2 >> p.SubX);
+            s.Left[i] = Vector128.Create(p.LeftBase, (miRow & 7) * 2 >> p.SubY);
         }
-        Cm.AboveSegContext.AsSpan(miCol, Num8x8BlocksWideLookup[bsize]).CopyTo(s.AbovePartition);
-        LeftSegContext.AsSpan(miRow & 7, Num8x8BlocksHighLookup[bsize]).CopyTo(s.LeftPartition);
+        s.AbovePartition = BinaryPrimitives.ReadUInt64LittleEndian(Cm.AboveSegContext.AsSpan(miCol));
+        s.LeftPartition = BinaryPrimitives.ReadUInt64LittleEndian(LeftSegContext.AsSpan(miRow & 7));
     }
 
     /// <summary>restore_context.</summary>
-    private void RestoreContext(in SavedContexts s, int miRow, int miCol, int bsize)
+    private void RestoreContext(in SavedContexts s, int miRow, int miCol)
     {
-        int w = Num4x4BlocksWideLookup[bsize], h = Num4x4BlocksHighLookup[bsize];
         for (int i = 0; i < 3; i++)
         {
             var p = Planes[i];
-            ((ReadOnlySpan<byte>)s.Above).Slice(16 * i, w >> p.SubX).CopyTo(p.AboveBase.AsSpan(miCol * 2 >> p.SubX));
-            ((ReadOnlySpan<byte>)s.Left).Slice(16 * i, h >> p.SubY).CopyTo(p.LeftBase.AsSpan((miRow & 7) * 2 >> p.SubY));
+            s.Above[i].CopyTo(p.AboveBase, miCol * 2 >> p.SubX);
+            s.Left[i].CopyTo(p.LeftBase, (miRow & 7) * 2 >> p.SubY);
         }
-        ((ReadOnlySpan<byte>)s.AbovePartition)[..Num8x8BlocksWideLookup[bsize]].CopyTo(Cm.AboveSegContext.AsSpan(miCol));
-        ((ReadOnlySpan<byte>)s.LeftPartition)[..Num8x8BlocksHighLookup[bsize]].CopyTo(LeftSegContext.AsSpan(miRow & 7));
+        BinaryPrimitives.WriteUInt64LittleEndian(Cm.AboveSegContext.AsSpan(miCol), s.AbovePartition);
+        BinaryPrimitives.WriteUInt64LittleEndian(LeftSegContext.AsSpan(miRow & 7), s.LeftPartition);
     }
 
     /// <summary>vp9_rd_cost_update.</summary>
@@ -123,7 +117,7 @@ internal sealed partial class Vp9BlockCoder
         RdCost last = RdCost.Invalid, none = RdCost.Invalid, chosen = RdCost.Invalid;
         var ctx = tree.None;
         tree.Partitioning = partition;
-        SaveContext(out var saved, miRow, miCol, bsize);
+        SaveContext(out var saved, miRow, miCol);
         if (bsize == Block16x16 && Cpi.Oxcf.AqMode != AqMode.None)
         {
             SetOffsets(tile, miRow, miCol, bsize);
@@ -145,7 +139,7 @@ internal sealed partial class Vp9BlockCoder
                     none.Rate += PartitionCost(PartitionContext(miRow, miCol, bsize), PartitionNone);
                     none.Cost = RdCostOf(none.Rate, none.Dist);
                 }
-                RestoreContext(saved, miRow, miCol, bsize);
+                RestoreContext(saved, miRow, miCol);
                 Grid[grid]!.SbType = type;
                 tree.Partitioning = partition;
             }
@@ -202,17 +196,17 @@ internal sealed partial class Vp9BlockCoder
         {
             int quarter = bsize - 3;
             chosen = default(RdCost) with { Cost = long.MaxValue };
-            RestoreContext(saved, miRow, miCol, bsize);
+            RestoreContext(saved, miRow, miCol);
             tree.Partitioning = PartitionSplit;
             for (int i = 0; i < 4; i++)
             {
                 int r = miRow + (i >> 1) * half, c = miCol + (i & 1) * half;
                 if (r >= Cm.MiRows || c >= Cm.MiCols) continue;
                 var part = default(RdCost);
-                SaveContext(out saved, miRow, miCol, bsize);
+                SaveContext(out saved, miRow, miCol);
                 tree.Split[i].Partitioning = PartitionNone;
                 RdPickModes(tile, r, c, ref part, quarter, tree.Split[i].None);
-                RestoreContext(saved, miRow, miCol, bsize);
+                RestoreContext(saved, miRow, miCol);
                 if (part.Rate == int.MaxValue || part.Dist == long.MaxValue)
                 {
                     chosen = RdCost.Invalid;
@@ -240,7 +234,7 @@ internal sealed partial class Vp9BlockCoder
             tree.Partitioning = PartitionNone;
             chosen = none;
         }
-        RestoreContext(saved, miRow, miCol, bsize);
+        RestoreContext(saved, miRow, miCol);
         if (recon) EncodeSb(tile, miRow, miCol, bsize == Block64x64, bsize, tree, false);
         (rate, dist) = (chosen.Rate, chosen.Dist);
     }
@@ -386,7 +380,7 @@ internal sealed partial class Vp9BlockCoder
             if (!Cpi.UseSvc || !Cpi.ActiveHEdge(miRow, half) || Lossless) horz &= forceHorz;
             if (!Cpi.UseSvc || !Cpi.ActiveVEdge(miRow, half) || Lossless) vert &= forceVert;
         }
-        SaveContext(out var saved, miRow, miCol, bsize);
+        SaveContext(out var saved, miRow, miCol);
         tree.Partitioning = PartitionNone;
         if (Sf.MlVarPruning && !intra)
         {
@@ -420,7 +414,7 @@ internal sealed partial class Vp9BlockCoder
                     }
                 }
             }
-            RestoreContext(saved, miRow, miCol, bsize);
+            RestoreContext(saved, miRow, miCol);
         }
         else
         {
@@ -476,7 +470,7 @@ internal sealed partial class Vp9BlockCoder
                 }
             }
             else if (Sf.LessRectangularCheck && (bsize > Sf.UseSquareOnlyThreshHigh || best.Dist < breakoutDist)) rect &= !none;
-            RestoreContext(saved, miRow, miCol, bsize);
+            RestoreContext(saved, miRow, miCol);
         }
         tree.Horizontal[0].SkipRefFrameMask = Unused(refsUsed[0] | refsUsed[1]);
         tree.Horizontal[^1].SkipRefFrameMask = bsize == Block8x8 ? tree.Horizontal[0].SkipRefFrameMask : Unused(refsUsed[2] | refsUsed[3]);
@@ -486,12 +480,12 @@ internal sealed partial class Vp9BlockCoder
         if (horz && (rect || Cpi.ActiveHEdge(miRow, half)))
         {
             if (RdPickRectangle(tile, miRow, miCol, bsize, PartitionHorz, tree, tree.Horizontal, predFilter, none, pl, mult, ref best, ref encode) && Sf.LessRectangularCheck && bsize > Sf.UseSquareOnlyThreshHigh) rect = false;
-            RestoreContext(saved, miRow, miCol, bsize);
+            RestoreContext(saved, miRow, miCol);
         }
         if (vert && (rect || Cpi.ActiveVEdge(miCol, half)))
         {
             RdPickRectangle(tile, miRow, miCol, bsize, PartitionVert, tree, tree.Vertical, predFilter, none, pl, mult, ref best, ref encode);
-            RestoreContext(saved, miRow, miCol, bsize);
+            RestoreContext(saved, miRow, miCol);
         }
         if (bsize == Block64x64 && best.Cost == long.MaxValue)
         {
@@ -619,9 +613,9 @@ internal sealed partial class Vp9BlockCoder
     private void PickIntraKeepingContexts(int miRow, int miCol, ref RdCost cost, int bsize, ModeContext ctx)
     {
         int size = Math.Max(bsize, Block8x8);
-        SaveContext(out var saved, miRow, miCol, size);
+        SaveContext(out var saved, miRow, miCol);
         RdPickIntraMode(ref cost, bsize, ctx, long.MaxValue);
-        RestoreContext(saved, miRow, miCol, size);
+        RestoreContext(saved, miRow, miCol);
     }
 
     /// <summary>nonrd_pick_sb_modes, and the copy of its result into the context that follows every call in C.</summary>

@@ -115,11 +115,11 @@ internal sealed partial class Vp9BlockCoder
     private int CostCoeffs(int plane, int block, int tx, int pt, Vp9Scan so)
     {
         var p = Planes[plane];
-        int eob = p.Eobs[block], type = plane > 0 ? 1 : 0;
+        int eob = p.Eob(block), type = plane > 0 ? 1 : 0;
         ReadOnlySpan<int> costs = TokenCosts.AsSpan(((tx * 2 + type) * 2 + (Mi.IsInter ? 1 : 0)) * TokenCostType, TokenCostType);
         if (eob == 0) return costs[pt * EntropyTokens + EobToken];
         int size = 16 << (2 * tx);
-        ReadOnlySpan<int> qcoeff = p.QCoeff.AsSpan(16 * block, size);
+        ReadOnlySpan<int> qcoeff = p.QCoeff(16 * block, size);
         ReadOnlySpan<short> scan = so.Order.AsSpan(0, size);
         ReadOnlySpan<byte> band = Vp9Scan.Bands(tx)[..size];
         var high = HighCost;
@@ -246,11 +246,11 @@ internal sealed partial class Vp9BlockCoder
     private void DistBlock(int plane, int planeBsize, int block, int row, int col, int tx, out long dist, ref long sse, byte[]? recon, int reconStride, bool sseDone)
     {
         var p = Planes[plane];
-        int eob = p.Eobs[block], size = 16 << (2 * tx);
+        int eob = p.Eob(block), size = 16 << (2 * tx);
         if (recon == null && BlockTxDomain && eob != 0)
         {
             int shift = tx == Tx32x32 ? 0 : 2;
-            dist = BlockError(p.Coeff.AsSpan(16 * block, size), p.DQCoeff.AsSpan(16 * block, size), out long ssz) >> shift;
+            dist = BlockError(p.Coeff(16 * block, size), p.DQCoeff(16 * block, size), out long ssz) >> shift;
             sse = ssz >> shift;
             if (SkipEncode && !Mi.IsInter)
             {
@@ -267,7 +267,7 @@ internal sealed partial class Vp9BlockCoder
         if (eob != 0)
         {
             Dsp.Copy(p.Dst.Buf, d, p.Dst.Stride, _recon, 0, 32, n, n);
-            Dsp.InverseAdd(tx == Tx4x4 && Lossless ? 4 : tx, DctDct, _recon, 0, 32, p.DQCoeff, 16 * block, eob);
+            Dsp.InverseAdd(tx == Tx4x4 && Lossless ? 4 : tx, DctDct, _recon, 0, 32, p.Store, p.DQCoeffAt + 16 * block, eob);
             v = PixelSse(p, _recon, 0, 32, planeBsize, row, col, tx);
             if (recon != null) CopyVisible(p, _recon, 0, 32, recon, r, reconStride, planeBsize, row, col, tx);
         }
@@ -313,16 +313,16 @@ internal sealed partial class Vp9BlockCoder
             {
                 TransformQuantDc(p, block, row, col, planeBsize, tx);
                 dist = sse = Bsse[(plane << 2) + (block >> (2 * tx))] << 4;
-                if (p.Eobs[block] != 0)
+                if (p.Eob(block) != 0)
                 {
-                    long c = p.Coeff[16 * block], e = c - p.DQCoeff[16 * block], correct = c * c - e * e >> (Cm.BitDepth - 8) * 2;
+                    long c = p.Store[p.CoeffAt + 16 * block], e = c - p.Store[p.DQCoeffAt + 16 * block], correct = c * c - e * e >> (Cm.BitDepth - 8) * 2;
                     if (tx != Tx32x32) correct >>= 2;
                     dist = Math.Max(0, sse - correct);
                 }
             }
         }
         if (thisRd + RdCostOf(0, dist) > bestRd) return false;
-        int rate = CostCoeffs(plane, block, tx, ctx, so), eob = p.Eobs[block];
+        int rate = CostCoeffs(plane, block, tx, ctx, so), eob = p.Eob(block);
         _rdAbove[col] = _rdLeft[row] = eob > 0 ? (byte)1 : (byte)0;
         long rd1 = RdCostOf(rate, dist), rd2 = RdCostOf(0, sse);
         if (plane == 0)
@@ -431,7 +431,7 @@ internal sealed partial class Vp9BlockCoder
         ref var dst = ref p.Dst;
         int s0 = src.Off + 4 * (row * src.Stride + col), d0 = dst.Off + 4 * (row * dst.Stride + col), wide = Num4x4BlocksWideLookup[bsize], high = Num4x4BlocksHighLookup[bsize], z = Dsp.SampleShift;
         long best = thresh;
-        Span<byte> a = p.Above.Slice(col, wide), l = p.Left.Slice(row, high), ta = Zeroed(_i4Ta), tl = Zeroed(_i4Tl), oa = Zeroed(_i4Oa), ol = Zeroed(_i4Ol);
+        Span<byte> a = p.Above.Slice(col, wide), l = p.Left.Slice(row, high), ta = _i4Ta, tl = _i4Tl, oa = _i4Oa, ol = _i4Ol;
         a.CopyTo(oa);
         l.CopyTo(ol);
         Mi.TxSize = Tx4x4;
@@ -456,18 +456,18 @@ internal sealed partial class Vp9BlockCoder
                     Dsp.Subtract(4, 4, diff, 8, src.Buf, s0 + 4 * (x + y * src.Stride), src.Stride, dst.Buf, d, dst.Stride);
                     int type = TxType(0, Tx4x4, block);
                     var so = Vp9Scan.Get(Tx4x4, type);
-                    Span<int> coeff = p.Coeff.AsSpan(16 * block, 16), dq = p.DQCoeff.AsSpan(16 * block, 16);
+                    Span<int> coeff = p.Coeff(16 * block, 16), dq = p.DQCoeff(16 * block, 16);
                     Forward(Tx4x4, type, diff, 8, coeff);
-                    p.Eobs[block] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * block, 16), dq, so, false, Dsp.High);
+                    p.Eob(block) = (ushort)p.Q.QuantizeB(coeff, p.QCoeff(16 * block, 16), dq, so, false, Dsp.High);
                     rateY += CostCoeffs(0, block, Tx4x4, ta[x] + tl[y], so);
-                    ta[x] = tl[y] = p.Eobs[block] > 0 ? (byte)1 : (byte)0;
+                    ta[x] = tl[y] = p.Eob(block) > 0 ? (byte)1 : (byte)0;
                     if (!Lossless) dist += BlockError(coeff, dq, out _) >> 2;
                     if (RdCostOf(rateY, dist) >= best)
                     {
                         worse = true;
                         break;
                     }
-                    if (p.Eobs[block] != 0) Dsp.InverseAdd(Lossless ? 4 : Tx4x4, type, dst.Buf, d, dst.Stride, p.DQCoeff, 16 * block, p.Eobs[block]);
+                    if (p.Eob(block) != 0) Dsp.InverseAdd(Lossless ? 4 : Tx4x4, type, dst.Buf, d, dst.Stride, p.Store, p.DQCoeffAt + 16 * block, p.Eob(block));
                 }
             if (worse) continue;
             int rate = modeCosts[mode] + rateY;

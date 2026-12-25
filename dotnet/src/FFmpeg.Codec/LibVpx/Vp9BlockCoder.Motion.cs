@@ -715,17 +715,21 @@ internal sealed partial class Vp9BlockCoder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private int ClosestInside(int first, int row, int col, int at, int w, int h, int times, Mv full, int sadPerBit, ref int bestSad)
     {
-        int site = -1, n = _sitesPerStep;
+        int site = -1, n = _sitesPerStep, len = MaxFirstStep >> first / n;
+        // the sites are above, below, left, right, and diagonally in the order of the rows; all have the distance len
+        int up = row - len >= Limits.RowMin && row - len <= Limits.RowMax ? 0b00110001 : 0, down = row + len <= Limits.RowMax && row + len >= Limits.RowMin ? 0b11000010 : 0;
+        int left = col - len >= Limits.ColMin && col - len <= Limits.ColMax ? 0b01010100 : 0, right = col + len <= Limits.ColMax && col + len >= Limits.ColMin ? 0b10101000 : 0;
+        int here = (row >= Limits.RowMin && row <= Limits.RowMax ? 0b00001100 : 0) | (col >= Limits.ColMin && col <= Limits.ColMax ? 0b00000011 : 0);
+        int inside = (up | down | here & 0b1100) & (left | right | here & 0b0011) & (1 << n) - 1;
         ref var src = ref Planes[0].Src;
         ref var pre = ref Planes[0].Pre[0];
-        for (int j = 0; j < n; j++)
+        for (; inside != 0; inside &= inside - 1)
         {
+            int j = BitOperations.TrailingZeroCount(inside);
             var m = _sites[first + j];
-            int r = row + m.Row, c = col + m.Col;
-            if (c < Limits.ColMin || c > Limits.ColMax || r < Limits.RowMin || r > Limits.RowMax) continue;
             int sad = Dsp.Sad(src.Buf, src.Off, src.Stride * times, pre.Buf, at + m.Row * pre.Stride + m.Col, pre.Stride * times, w, h, times);
             if (sad >= bestSad) continue;
-            sad += MvSadErrCost(r, c, full, sadPerBit);
+            sad += MvSadErrCost(row + m.Row, col + m.Col, full, sadPerBit);
             if (sad >= bestSad) continue;
             bestSad = sad;
             site = j;

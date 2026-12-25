@@ -58,7 +58,7 @@ internal sealed partial class Vp9BlockCoder
             Mi.TxSize = (mbCol != 0 || mbRow != 0) && (mbCol == 0 || mbRow == 0) ? bsize == Block16x16 ? Tx16x16 : Tx8x8 : Tx4x4;
             luma.SrcDiff.AsSpan(0, 256).Clear();
             EncodeIntraPlane(bsize, 0, false);
-            int error = (int)VpxDsp.SumSquares(luma.SrcDiff.AsSpan(0, 256)), intraError = error;
+            int error = (int)VpxDsp.SumSquares(luma.SrcDiff, 0, 16, 16, 16), intraError = error;
             if (error < intraThresh << depth) sums.IntraSkipCount++;
             else if (mbCol > 0 && sums.ImageDataStartRow == -1) sums.ImageDataStartRow = mbRow;
             if (error < smoothThresh << (2 * depth)) sums.IntraSmoothCount++;

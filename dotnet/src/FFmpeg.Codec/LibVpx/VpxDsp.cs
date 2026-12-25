@@ -383,26 +383,44 @@ internal static partial class VpxDsp
         return sse;
     }
 
-    /// <summary>A row of vpx_sum_squares_2d_i16.</summary>
-    public static long SumSquares(ReadOnlySpan<short> a)
+    /// <summary>vpx_sum_squares_2d_i16 for differences of up to 13 bits and at most 32x32 samples; the width is a multiple of 4.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static long SumSquares(ReadOnlySpan<short> a, int o, int stride, int w, int h)
     {
-        long sum = 0;
-        int i = 0;
-        if (a.Length >= 8 && Vector128.IsHardwareAccelerated)
+        if (w == 0 || h == 0) return 0;
+        if (w == 4)
         {
-            Vector128<long> s = default;
-            for (; i + 8 <= a.Length; i += 8)
+            Vector128<int> t = default;
+            for (; h > 0; h -= 2, o += 2 * stride)
             {
-                var v = Vector128.Create(a.Slice(i, 8));
-                var (l, h) = Vector128.Widen(v);
-                // the squares of 13 bit differences fit
-                var q = l * l + h * h;
-                s += Vector128.WidenLower(q) + Vector128.WidenUpper(q);
+                var v = Vector128.Create(Vector64.Create(a.Slice(o, 4)).AsUInt64().ToScalar(), Vector64.Create(a.Slice(o + stride, 4)).AsUInt64().ToScalar()).AsInt16();
+                t += Simd.MulAddPairs(v, v);
             }
-            sum = Vector128.Sum(s);
+            return Vector128.Sum(t.AsUInt32());
         }
-        for (; i < a.Length; i++) sum += a[i] * a[i];
-        return sum;
+        Vector256<int> s = default;
+        // each element gets the squares of at most 128 differences
+        for (; h > 0; h--, o += stride)
+        {
+            int x = 0;
+            for (; x + 16 <= w; x += 16)
+            {
+                var v = Vector256.Create(a.Slice(o + x, 16));
+                s += Madd(v, v);
+            }
+            if ((w & 8) != 0)
+            {
+                var v = Vector128.Create(a.Slice(o + x, 8));
+                s += Simd.MulAddPairs(v, v).ToVector256();
+                x += 8;
+            }
+            if ((w & 4) != 0)
+            {
+                var v = Vector128.CreateScalar(Vector64.Create(a.Slice(o + x, 4)).AsUInt64().ToScalar()).AsInt16();
+                s += Simd.MulAddPairs(v, v).ToVector256();
+            }
+        }
+        return (long)Vector256.Sum(Vector256.WidenLower(s.AsUInt32()) + Vector256.WidenUpper(s.AsUInt32()));
     }
 
     /// <summary>Squared differences of a row of bytes.</summary>
@@ -411,17 +429,28 @@ internal static partial class VpxDsp
         long sum = 0;
         int i = 0;
         b = b[..a.Length];
-        if (Vector256.IsHardwareAccelerated)
+        if (Avx2.IsSupported)
         {
-            var s = Vector256<uint>.Zero;
+            // rows of up to 65536 samples do not overflow the sums
+            Vector256<int> s = default;
+            for (; i + 32 <= a.Length; i += 32)
+            {
+                Vector256<byte> x = Vector256.Create(a.Slice(i, 32)), y = Vector256.Create(b.Slice(i, 32)), d = Vector256.Max(x, y) - Vector256.Min(x, y);
+                Vector256<short> l = Avx2.UnpackLow(d, Vector256<byte>.Zero).AsInt16(), h = Avx2.UnpackHigh(d, Vector256<byte>.Zero).AsInt16();
+                s += Madd(l, l) + Madd(h, h);
+            }
+            sum = (uint)Vector256.Sum(s);
+        }
+        else if (Vector128.IsHardwareAccelerated)
+        {
+            Vector128<int> s = default;
             for (; i + 16 <= a.Length; i += 16)
             {
-                var d = Vector256.WidenLower(Vector256.Create(Vector128.Create(a.Slice(i, 16)), default)).AsInt16() - Vector256.WidenLower(Vector256.Create(Vector128.Create(b.Slice(i, 16)), default)).AsInt16();
-                var (l, h) = Vector256.Widen(d);
-                s += (l * l + h * h).AsUInt32();
+                Vector128<byte> x = Vector128.Create(a.Slice(i, 16)), y = Vector128.Create(b.Slice(i, 16)), d = Vector128.Max(x, y) - Vector128.Min(x, y);
+                Vector128<short> l = Simd.Widen8(d), h = Simd.ZipHigh(d, Vector128<byte>.Zero).AsInt16();
+                s += Simd.MulAddPairs(l, l) + Simd.MulAddPairs(h, h);
             }
-            var t = Vector256.WidenLower(s) + Vector256.WidenUpper(s);
-            sum = (long)Vector256.Sum(t);
+            sum = (uint)Vector128.Sum(s);
         }
         for (; i < a.Length; i++) sum += (a[i] - b[i]) * (a[i] - b[i]);
         return sum;

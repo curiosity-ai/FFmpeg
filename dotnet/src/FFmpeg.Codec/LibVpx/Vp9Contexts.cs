@@ -6,11 +6,10 @@ namespace FFmpeg.Codec.LibVpx;
 /// <summary>PICK_MODE_CONTEXT: the decision for a block of one size and place in the partition search, with its coefficients.</summary>
 internal sealed class ModeContext
 {
-    /// <summary>The coefficients of a plane, in one of the three buffers a context has.</summary>
-    public struct Buffers(int units)
+    /// <summary>The coefficients of a plane, in one of the three buffers a context has: the first 4x4 unit and their number in the store of the planes.</summary>
+    public struct Buffers
     {
-        public int[] Coeff = new int[units * 16], QCoeff = new int[units * 16], DQCoeff = new int[units * 16];
-        public ushort[] Eobs = new ushort[units];
+        public int First, Units;
     }
 
     public readonly ModeInfo Mic = new();
@@ -29,11 +28,13 @@ internal sealed class ModeContext
     public Quad<Mv> PredMv;
     public int PredInterpFilter, SumYEobs, SkipRefFrameMask;
 
-    public ModeContext(int units)
+    /// <param name="units">4x4 units of the block.</param>
+    /// <param name="used">Units of the store that are taken.</param>
+    public ModeContext(int units, ref int used)
     {
         Units = Math.Max(units, 4);
         ZcoeffBlk = new bool[Units];
-        for (int i = 0; i < Coefs.Length; i++) Coefs[i] = new Buffers(Units);
+        for (int i = 0; i < Coefs.Length; i++, used += Units) Coefs[i] = new Buffers { First = used, Units = Units };
     }
 
     public void SwapBuffers(int a, int b, int planes)
@@ -54,22 +55,22 @@ internal sealed class PartitionTree
     public readonly ModeContext? LeafSplit;
     public Mv Mv;
 
-    public PartitionTree(int bsize)
+    public PartitionTree(int bsize, ref int used)
     {
         BlockSize = bsize;
         int units = Vp9EncTables.Num4x4BlocksWideLookup[bsize] * Vp9EncTables.Num4x4BlocksHighLookup[bsize];
-        None = new ModeContext(units);
+        None = new ModeContext(units, ref used);
         if (bsize == Block8x8)
         {
-            Horizontal = [new ModeContext(units / 2)];
-            Vertical = [new ModeContext(units / 2)];
-            LeafSplit = new ModeContext(1);
+            Horizontal = [new ModeContext(units / 2, ref used)];
+            Vertical = [new ModeContext(units / 2, ref used)];
+            LeafSplit = new ModeContext(1, ref used);
             return;
         }
-        Horizontal = [new ModeContext(units / 2), new ModeContext(units / 2)];
-        Vertical = [new ModeContext(units / 2), new ModeContext(units / 2)];
+        Horizontal = [new ModeContext(units / 2, ref used), new ModeContext(units / 2, ref used)];
+        Vertical = [new ModeContext(units / 2, ref used), new ModeContext(units / 2, ref used)];
         Split = new PartitionTree[4];
-        for (int i = 0; i < 4; i++) Split[i] = new PartitionTree(bsize - 3);
+        for (int i = 0; i < 4; i++) Split[i] = new PartitionTree(bsize - 3, ref used);
     }
 }
 

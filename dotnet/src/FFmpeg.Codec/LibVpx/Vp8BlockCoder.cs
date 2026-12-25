@@ -228,7 +228,7 @@ internal sealed partial class Vp8BlockCoder
         }
         else
             for (int i = 0; i < 16; i++) EncodeIntraBlock(i, BDcPred);
-        return (int)VpxDsp.SumSquares(_diff.AsSpan(0, 256));
+        return (int)VpxDsp.SumSquares(_diff, 0, 16, 16, 16);
     }
 
     /// <summary>vp8_activity_masking.</summary>

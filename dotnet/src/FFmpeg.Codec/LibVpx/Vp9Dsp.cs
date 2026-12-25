@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.Vpx;
 
@@ -14,20 +15,39 @@ internal abstract class Vp9Dsp
 {
     public static Vp9Dsp Create(int depth, bool high) => !high ? new Vp9Dsp<Px8>() : depth == 10 ? new Vp9Dsp<Px10>() : new Vp9Dsp<Px12>();
 
-    public abstract int Depth { get; }
-    public abstract int SampleShift { get; }
-    public bool High => Depth > 8;
+    /// <summary>High: more than 8 bits.</summary>
+    protected Vp9Dsp(int depth, int size) => (Depth, SampleShift, High) = (depth, size - 1, depth > 8);
+
+    public readonly int Depth, SampleShift;
+    public readonly bool High;
 
     public abstract int Get(byte[] a, int i);
     /// <summary>The sum of absolute differences times <paramref name="times"/>, scaled to 8 bits per sample.</summary>
-    public abstract int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1) =>
+        !High ? VpxDsp.Sad(a, ao, asx, b, bo, bs, w, h) * times : SadHigh(a, ao, asx, b, bo, bs, w, h, times);
+    protected abstract int SadHigh(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times);
     /// <summary>The same for four blocks. Values from <paramref name="limit"/> on may be too small, but not below it.</summary>
     public abstract Vector128<int> Sad4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int w, int h, int limit = int.MaxValue, int times = 1);
     /// <summary>The same for the eight neighbours of <paramref name="at"/> at a distance: above, below, left, right, and diagonally in the order of the rows.</summary>
     public abstract void SadAround(byte[] a, int ao, int asx, byte[] b, int at, int stride, int len, int times, int w, int h, int limit, ref Vector256<int> sads);
     /// <summary>The variance functions' sums: vpx_get*var and vpx_*variance.</summary>
-    public abstract void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum);
-    public abstract void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)
+    {
+        if (!High) VpxDsp.Variance(a, ao, asx, b, bo, bs, w, h, out sse, out sum);
+        else VarianceHigh(a, ao, asx, b, bo, bs, w, h, out sse, out sum);
+    }
+
+    protected abstract void VarianceHigh(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs)
+    {
+        if (!High) VpxDsp.Subtract(h, w, diff, stride, a, ao, asx, b, bo, bs);
+        else SubtractHigh(h, w, diff, stride, a, ao, asx, b, bo, bs);
+    }
+
+    protected abstract void SubtractHigh(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs);
     public abstract void Average(byte[] dst, byte[] pred, int w, int h, byte[] src, int s, int ss);
     protected abstract void Bilinear(byte[] src, int s, int ss, int step, byte[] dst, int w, int h, int f);
     /// <summary>inter_predictor and vpx_convolve*: <paramref name="mx"/> and <paramref name="my"/> are in sixteenths of a sample.</summary>
@@ -113,7 +133,7 @@ internal struct IntraEdges
     public int Rows, Cols;
 }
 
-internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
+internal sealed class Vp9Dsp<P>() : Vp9Dsp(P.Depth, P.Size) where P : struct, IPixel
 {
     private readonly Vp9Mc _mc = new();
     private readonly Vp9Itxfm _itxfm = new();
@@ -122,8 +142,6 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
     private readonly byte[] _left = new byte[32 * 2 + 64], _top = new byte[64 * 2 + 128];
     private const int TopStart = 32;
 
-    public override int Depth => P.Depth;
-    public override int SampleShift => P.Size - 1;
     public override int Get(byte[] a, int i) => P.Get(a, i * P.Size);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -142,9 +160,8 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         else Simd.Store8(a, 2 * i, v.GetLower().AsByte());
     }
 
-    public override int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1)
+    protected override int SadHigh(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times)
     {
-        if (P.Size == 1) return VpxDsp.Sad(a, ao, asx, b, bo, bs, w, h) * times;
         Vector256<int> sum = default;
         for (int y = 0; y < h; y++, ao += asx, bo += bs)
             for (int x = 0; x < w; x += 16)
@@ -171,13 +188,8 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         sads = Vector256.Create(near, Sad4(a, ao, asx, b, Vector128.Create(up - len, up + len, down - len, down + len), bs, w, h, limit, times));
     }
 
-    public override void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)
+    protected override void VarianceHigh(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)
     {
-        if (P.Size == 1)
-        {
-            VpxDsp.Variance(a, ao, asx, b, bo, bs, w, h, out sse, out sum);
-            return;
-        }
         long squares = 0;
         int total = 0;
         for (int y = 0; y < h; y++, ao += asx, bo += bs)
@@ -198,13 +210,8 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         sum = total + (1 << bits) / 2 >> bits;
     }
 
-    public override void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs)
+    protected override void SubtractHigh(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs)
     {
-        if (P.Size == 1)
-        {
-            VpxDsp.Subtract(h, w, diff, stride, a, ao, asx, b, bo, bs);
-            return;
-        }
         for (int y = 0, o = 0; y < h; y++, o += stride, ao += asx, bo += bs)
         {
             if (w >= 16) for (int x = 0; x < w; x += 16) (Load16(a, ao + x) - Load16(b, bo + x)).CopyTo(diff.Slice(o + x, 16));
@@ -241,6 +248,12 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
     {
         // the decoder's tables have the smooth filter first
         if (filter < 2) filter ^= 1;
+        if (P.Size == 1 && w <= 8 && mx != 0 && my != 0 && Avx2.IsSupported)
+        {
+            if (average) _mc.PredictNarrow<Vp9Avg>(dst, d, ds, src, s, ss, w, h, filter, mx, my);
+            else _mc.PredictNarrow<Vp9Put>(dst, d, ds, src, s, ss, w, h, filter, mx, my);
+            return;
+        }
         if (average) _mc.Predict<P, Vp9Avg>(dst, d * P.Size, ds * P.Size, src, s * P.Size, ss * P.Size, w, h, filter, mx, my);
         else _mc.Predict<P, Vp9Put>(dst, d * P.Size, ds * P.Size, src, s * P.Size, ss * P.Size, w, h, filter, mx, my);
     }
@@ -250,9 +263,19 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
 
     public override void InverseAdd(int tx, int type, byte[] dst, int d, int ds, int[] coeff, int c, int eob)
     {
+        if (eob == 1 && type == 0 && tx != 4)
+        {
+            // just the constant term
+            _coef[0] = coeff[c];
+            _itxfm.Add<P>(tx, 0, dst, d * P.Size, ds * P.Size, _coef, 0, 1, true);
+            return;
+        }
+        // the function clears what it reads, and the coefficients are still needed
         int n = tx == 4 ? 16 : 16 << (2 * tx);
+        if (tx is 2 or 3) n = Vp9Itxfm.Extent(tx, (type & 1) << 1 | type >> 1, eob) * (4 << tx);
         var from = coeff.AsSpan(c, n);
-        from.CopyTo(_coef);
+        if (n == 16) Vector512.Create((ReadOnlySpan<int>)from).CopyTo(_coef);
+        else from.CopyTo(_coef);
         bool small = P.Size == 1;
         if (!small)
         {
@@ -262,8 +285,6 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         }
         // the decoder numbers the types the other way round
         _itxfm.Add<P>(tx, (type & 1) << 1 | type >> 1, dst, d * P.Size, ds * P.Size, _coef, 0, eob, small);
-        // the shortcut for a lone constant term clears just that
-        if (eob == 1) _coef.AsSpan(0, n).Clear();
     }
 
     /// <summary>The modes of the decoder's functions in the order of the bitstream.</summary>

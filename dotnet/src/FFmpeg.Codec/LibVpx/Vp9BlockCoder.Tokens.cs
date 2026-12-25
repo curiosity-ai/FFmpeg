@@ -45,7 +45,7 @@ internal sealed partial class Vp9BlockCoder
 
     private int TokenizeBlock(Vp9Plane p, int plane, int block, int row, int col, int planeBsize, int tx, Token[] tokens, int t)
     {
-        int eob = p.Eobs[block], type = plane > 0 ? 1 : 0;
+        int eob = p.Eob(block), type = plane > 0 ? 1 : 0;
         int pt = EntropyContext(tx, p.Above[col..], p.Left[row..]);
         int first = ((tx * 2 + type) * 2 + (Mi.IsInter ? 1 : 0)) * 36;
         var counts = CoefCounts.AsSpan(first * EntropyTokens, 36 * EntropyTokens);
@@ -60,7 +60,7 @@ internal sealed partial class Vp9BlockCoder
         }
         else
         {
-            var qcoeff = p.QCoeff.AsSpan(block * 16, size);
+            var qcoeff = p.QCoeff(block * 16, size);
             var so = Vp9Scan.Get(tx, TxType(plane, tx, block));
             ReadOnlySpan<short> scan = so.Order, nb = so.Neighbors;
             var cache = _tokenCache.AsSpan();
@@ -111,7 +111,7 @@ internal sealed partial class Vp9BlockCoder
             for (int row = 0, block = 0; row < b.High; row += step, block += skipped)
                 for (int col = 0; col < b.Wide; col += step, block += step * step)
                 {
-                    if (dryRun) SetContexts(p, pb, tx, p.Eobs[block] > 0, col, row);
+                    if (dryRun) SetContexts(p, pb, tx, p.Eob(block) > 0, col, row);
                     else t = TokenizeBlock(p, plane, block, row, col, pb, tx, tokens, t);
                 }
         }
@@ -132,7 +132,7 @@ internal sealed partial class Vp9BlockCoder
         int skipped = ((b.FullWide - b.Wide) >> tx) << (2 * tx);
         for (int row = 0, block = 0; row < b.High; row += step, block += skipped)
             for (int col = 0; col < b.Wide; col += step, block += step * step)
-                if (p.Eobs[block] > limit) return true;
+                if (p.Eob(block) > limit) return true;
         return false;
     }
 }

@@ -341,13 +341,13 @@ internal sealed partial class Vp9BlockCoder
             for (int c = 0; c < w; c += n, block += n * n)
             {
                 if (c >= wide) continue;
-                Span<int> coeff = p.Coeff.AsSpan(16 * block, size), q = p.QCoeff.AsSpan(16 * block, size), dq = p.DQCoeff.AsSpan(16 * block, size);
+                Span<int> coeff = p.Coeff(16 * block, size), q = p.QCoeff(16 * block, size), dq = p.DQCoeff(16 * block, size);
                 ReadOnlySpan<short> diff = p.SrcDiff.AsSpan(4 * (r * bw + c));
                 if (tx == Tx16x16) Hadamard16x16(diff, bw, coeff);
                 else if (tx == Tx8x8) Hadamard8x8(diff, bw, coeff);
                 else Forward(Tx4x4, DctDct, diff, bw, coeff);
                 int eob = p.Q.QuantizeFp(coeff, q, dq, scan, false, false);
-                p.Eobs[block] = (ushort)eob;
+                p.Eob(block) = (ushort)eob;
                 skippable &= eob == 0;
                 coded++;
             }
@@ -366,9 +366,9 @@ internal sealed partial class Vp9BlockCoder
             for (int c = 0; c < w; c += n, block += n * n)
             {
                 if (c >= wide) continue;
-                int eob = p.Eobs[block];
-                SumLevels(p.Coeff.AsSpan(16 * block, size), p.QCoeff.AsSpan(16 * block, size), p.DQCoeff.AsSpan(16 * block, size), out int satd, out long error);
-                if (eob == 1) rate += Math.Abs(p.QCoeff[16 * block]);
+                int eob = p.Eob(block);
+                SumLevels(p.Coeff(16 * block, size), p.QCoeff(16 * block, size), p.DQCoeff(16 * block, size), out int satd, out long error);
+                if (eob == 1) rate += Math.Abs(p.Store[p.QCoeffAt + 16 * block]);
                 else if (eob > 1) rate += satd;
                 dist += error >> 2;
             }
@@ -419,7 +419,7 @@ internal sealed partial class Vp9BlockCoder
         if (i >= 0) _preds[i].InUse = false;
     }
 
-    private void UsePredBuffer(int i) => Planes[0].Dst = new Buf2D(_preds[i].Data, _preds[i].Off, _preds[i].Stride);
+    private void UsePredBuffer(int i) => Planes[0].Dst.Set(new Buf2D(_preds[i].Data, _preds[i].Off, _preds[i].Stride));
 
     /// <summary>encode_breakout_test.</summary>
     private void EncodeBreakoutTest(int bsize, int refFrame, int mode, uint var, uint sse, ref int rate, ref long dist, bool uvDone)
@@ -441,8 +441,8 @@ internal sealed partial class Vp9BlockCoder
         if (SbIsSkin) ac = dc = 0;
         if (!uvDone)
         {
-            Planes[1].Pre[0] = _refs[refFrame * 3 + 1];
-            Planes[2].Pre[0] = _refs[refFrame * 3 + 2];
+            Planes[1].Pre[0].Set(_refs[refFrame * 3 + 1]);
+            Planes[2].Pre[0].Set(_refs[refFrame * 3 + 2]);
             BuildInterPredictors(bsize, 1, 2);
         }
         for (int i = 1; i <= 2; i++)
@@ -552,7 +552,7 @@ internal sealed partial class Vp9BlockCoder
             return;
         }
         var picture = RefPicture(r);
-        for (int i = 0; i < 3; i++) _refs[r * 3 + i] = At(picture, i, miRow, miCol);
+        for (int i = 0; i < 3; i++) _refs[r * 3 + i].Set(At(picture, i, miRow, miCol));
         ref var candidates = ref MiExt.RefMvs[r];
         if (Cm.UsePrevFrameMvs || compound) FindMvRefs(Mi, r, out candidates, -1, miRow, miCol, ref MiExt.ModeContext);
         else constMotion[r] = FindMvRefsFast(r, ref candidates, miRow, miCol);
@@ -1001,7 +1001,7 @@ internal sealed partial class Vp9BlockCoder
             PredMvSad[r] = int.MaxValue;
             if ((Cpi.RefFrameFlags & 1 << (r - 1)) == 0) continue;
             var picture = RefPicture(r);
-            for (int i = 0; i < 3; i++) _refs[r * 3 + i] = At(picture, i, miRow, miCol);
+            for (int i = 0; i < 3; i++) _refs[r * 3 + i].Set(At(picture, i, miRow, miCol));
             FindMvRefs(Mi, r, out MiExt.RefMvs[r], -1, miRow, miCol, ref MiExt.ModeContext);
             FindBestRefMvs(Cm.AllowHighPrecisionMv, ref MiExt.RefMvs[r], out _, out _);
         }
