@@ -63,7 +63,17 @@ MODULES = {
                 }''': 'block4(pixels + block_ptr, stride, color4, &s->gb);'}),
     'RpzaEnc': dict(src=['libavcodec/rpzaenc.c'], skip=['rpza_encode_stream']),
     'Smc': dict(src=['libavcodec/smc.c']),
-    'SmcEnc': dict(src=['libavcodec/smcenc.c']),
+    'SmcEnc': dict(src=['libavcodec/smcenc.c'], patch={
+        '''            const int nb_elements = x_size * y_size;
+            uint8_t block_values[16] = { 0 };
+            for (int y = 0; y < y_size; y++)
+                memcpy(block_values + y * x_size, pixel_ptr + y * stride, x_size);
+
+            qsort(block_values, nb_elements, sizeof(block_values[0]), smc_cmp_values);
+            s->next_nb_distinct = count_distinct_items(block_values, s->next_distinct_values, nb_elements);
+''': '            s->next_nb_distinct = c2cs_distinct(pixel_ptr, stride, x_size, y_size, s->next_distinct_values);\n',
+        's->mono_value = block_values[0];': 's->mono_value = s->next_distinct_values[0];',
+        'static void smc_encode_stream(': 'int c2cs_distinct(const uint8_t *pixels, ptrdiff_t stride, int width, int height, uint8_t *values);\nstatic void smc_encode_stream('}),
     'QtrleEnc': dict(src=['libavcodec/qtrleenc.c'], patch={
         '    s->length_table[width] = 0;\n    skipcount = 0;\n': '''    c2cs_plan_line(s, p->data[0] + line * p->linesize[0], s->previous_frame->data[0] + line * s->previous_frame->linesize[0]);
 #if 0
@@ -228,7 +238,18 @@ MODULES = {
         'static int encode_frame(': 'uint32_t c2cs_pack_row(const uint8_t *y, const uint8_t *u, const uint8_t *v, uint8_t *dst, int groups, int type, int row, uint32_t dither);\nstatic int encode_frame('}),
     'Frwu': dict(src=['libavcodec/frwu.c']),
     'TargaY216': dict(src=['libavcodec/targa_y216dec.c']),
-    'XFaceEnc': dict(src=['libavcodec/xfaceenc.c']),
+    'XFaceEnc': dict(src=['libavcodec/xfaceenc.c'], skip=['push_integer'], patch={
+        '    while (pq.prob_ranges_idx > 0)\n        push_integer(&b, &pq.prob_ranges[--pq.prob_ranges_idx]);\n': '',
+        '''    i = 0;
+    av_assert0(b.nb_words < XFACE_MAX_WORDS);
+    while (b.nb_words) {
+        uint8_t r;
+        ff_big_div(&b, XFACE_PRINTS, &r);
+        av_assert0(i < sizeof(intbuf));
+        intbuf[i++] = r + XFACE_FIRST_PRINT;
+    }
+''': '    i = c2cs_print(&pq, intbuf);\n', '    BigInt b = {0};\n': '',
+        'static int xface_encode_frame(': 'int c2cs_print(ProbRangesQueue *pq, char *digits);\nstatic int xface_encode_frame('}),
     # Games: video
     'InterplayVideo': dict(src=['libavcodec/interplayvideo.c'], hook='GameVideo'),
     'Smacker': dict(src=['libavcodec/smacker.c'], hook='GameVideo', skip=['smacker_decode_bigtree', 'smacker_decode_header_tree', 'decode_header_trees', 'last_reset', 'smk_get_code', 'decode_frame', 'decode_end', 'decode_init', 'ff_smacker_decoder'], # the video decoder is Games/SmackerDecoder.cs
