@@ -685,6 +685,7 @@ internal sealed partial class Vp8Encoder
             SetQuantizer(q);
             ChooseSkipProb(q);
             if (FrameType == KeyFrame) SetupKeyFrame();
+            if (VTrace.On) VTrace.W($"frame {_currentVideoFrame} t{FrameType} q{q} g{(RefreshGolden ? 1 : 0)} a{(RefreshAltRef ? 1 : 0)} l{(RefreshLast ? 1 : 0)} tb{_thisFrameTarget} sp{Speed} rd{RdMult},{RdDiv} pi{ProbIntraCoded} pl{ProbLastCoded} pg{ProbGfCoded} aw{_activeWorstQuality} ab{_activeBestQuality} gd{_framesTillGfUpdateDue} bl{(int)_bufferLevel}"); // VTRACE
             EncodeFrame();
             if (Pass == 0 && o.RcMode == RateControlMode.Cbr)
             {

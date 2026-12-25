@@ -131,7 +131,9 @@ internal sealed partial class Vp8Encoder
     private void ConvertReferenceCounts()
     {
         var c = X.RefFrameUsage;
-        (ProbIntraCoded, ProbLastCoded, ProbGfCoded) = ReferenceProbs(c);
+        var (intra, last, golden) = ReferenceProbs(c);
+        // the estimate of the savings does not have the last two limits
+        (ProbIntraCoded, ProbLastCoded, ProbGfCoded) = (intra, Math.Max(last, 1), Math.Max(golden, 1));
     }
 
     private static (int Intra, int Last, int Golden) ReferenceProbs(ReadOnlySpan<int> c)
@@ -308,6 +310,7 @@ internal sealed partial class Vp8Encoder
         w.WriteLiteral(ProbIntraCoded, 8);
         w.WriteLiteral(ProbLastCoded, 8);
         w.WriteLiteral(ProbGfCoded, 8);
+        if (VTrace.On) VTrace.W($"hd sk{ProbSkipFalse} pi{ProbIntraCoded} pl{ProbLastCoded} pg{ProbGfCoded} fl{FilterLevel} sh{_sharpness} cg{_copyToGolden} ca{_copyToAltRef} sb{SignBias[2]}{SignBias[3]} re{(RefreshEntropyProbs ? 1 : 0)} dq{Y2DcDeltaQ},{UvDeltaQ}"); // VTRACE
         UpdateModeProbs(ref w, YModeTree, Fc.YMode, X.YModeCount);
         UpdateModeProbs(ref w, UvModeTree, Fc.UvMode, X.UvModeCount);
         WriteMvProbs(ref w);

@@ -99,6 +99,7 @@ internal sealed partial class Vp8Encoder
         }
         else if (mode == 2) SetRealtimeFeatures(speed);
         if (Pass == 1) sf.ImprovedQuant = sf.OptimizeCoefficients = false;
+        X.RegularQuantizer = sf.ImprovedQuant;
     }
 
     private void SetRealtimeFeatures(int speed)
