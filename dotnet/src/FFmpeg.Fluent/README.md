@@ -122,8 +122,8 @@ Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing
 
 - **MP4 files get MPEG-4 Part 2 video and AAC sound if you name no codec**, as in FFmpeg. For H.264 say `v.Codec(VideoCodec.H264)`: it is a port of
   OpenH264, which needs more bits than x264 for the same quality. `VideoCodec.H265` is a port of kvazaar (8 bit 4:2:0,
-  width and height multiples of 8). There is no encoder for VP8, VP9 or AV1 yet; they are decoded, and can
-  be copied with `Copy()`. `Media.VideoEncoders`, `AudioEncoders`, `Decoders`, `OutputFormats` and `Filters` list what there is.
+  width and height multiples of 8). `VideoCodec.Vp8` and `VideoCodec.Vp9` are a port of
+  libvpx and work on one thread. There is no encoder for AV1. `Media.VideoEncoders`, `AudioEncoders`, `Decoders`, `OutputFormats` and `Filters` list what there is.
 - There is no `drawtext` and no burning in of subtitles.
 - `job.ToArguments()` gives the same job as arguments of the `ffmpeg` program.
 - Licence: LGPL-2.1-or-later, as FFmpeg itself. Notices of other libraries whose code was ported are in the folder `licences` of the packages.
