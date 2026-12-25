@@ -161,8 +161,14 @@ internal static class Vertical
             }
             else if (offs.Length is > 2 and <= 4) i = Kernel4(ring, offs, coefs, dst, w, dl, dh);
             else if (offs.Length is > 4 and <= 12) i = Kernel12(ring, offs, coefs, dst, w, dl, dh);
-            for (; i <= w - 32; i += 32)
+            for (; ; i += 32)
             {
+                if (i > w - 32)
+                {
+                    // the last vector overlaps the one before; it has to start at a multiple of 8 because of the dither
+                    if (w < 32 || w - i < 8) break;
+                    i = (w - 32) & ~7;
+                }
                 Vector256<int> a0 = dl, a1 = dh, b0 = dl, b1 = dh;
                 int j = 0;
                 for (; j + 1 < offs.Length; j += 2)
@@ -465,8 +471,13 @@ internal static class Vertical
                 else if (offs.Length is > 1 and <= 8) i = KernelN8(ring, offs, coefs, dst, w, bias, shift, max, msb);
             }
             var vb = Vector256.Create(bias);
-            for (; i <= w - 16; i += 16)
+            for (; i < w; i += 16)
             {
+                if (i > w - 16)
+                {
+                    if (w < 16) break;
+                    i = w - 16; // overlaps the vector before
+                }
                 var lo = vb;
                 var hi = vb;
                 int j = 0;

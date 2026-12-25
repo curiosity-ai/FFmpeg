@@ -59,6 +59,9 @@ internal sealed class HevcDecoder : Decoder
     public override (string Name, string Value)[] ExportedOptions =>
         [("view_ids_available", string.Join(',', _viewIdsAvailable)), ("view_pos_available", string.Join(',', _viewPosAvailable))];
     public override bool HasViews => true;
+
+    private bool _parametersOnly;
+    public override bool ParametersOnly { set => _parametersOnly = value; }
     private HevcPps? _pps;
     private HevcFrame? _cur, _collocatedRef;
 
@@ -241,6 +244,20 @@ internal sealed class HevcDecoder : Decoder
         return true;
     }
 
+    /// <summary>export_stream_params_from_slice: the parameter sets that the first slice uses, without decoding it.</summary>
+    private bool ExportParamsFromSlice(in HevcNal nal)
+    {
+        if (!NalUnit.IsSlice(nal.Type) || nal.LayerId != 0) return false;
+        var gb = _pkt.Payload(nal);
+        gb.Get1(); // first_slice_segment_in_pic_flag
+        if (nal.Type >= NalUnit.BlaWLp) gb.Get1(); // no_output_of_prior_pics_flag
+        uint id = gb.UeLong();
+        if (id >= (uint)_ps.Pps.Length || _ps.Pps[id] is not { } pps) return false;
+        ExportStreamParams(pps.Sps);
+        if (pps.Sps.Vps!.IsAlphaVideo && AlphaFormat(pps.Sps.PixFmt) is not PixelFormat.None and var alpha) Par.PixelFormat = alpha;
+        return true;
+    }
+
     /// <summary>export_stream_params_from_sei.</summary>
     private void ExportSeiParams()
     {
@@ -271,8 +288,14 @@ internal sealed class HevcDecoder : Decoder
             else _eos = true;
         }
         FindRpu(buf);
+        bool exported = false;
         for (int i = 0; i < _pkt.Count; i++)
         {
+            if (_parametersOnly && _pkt.Nals[i].Type is not (NalUnit.Vps or NalUnit.Sps or NalUnit.Pps or NalUnit.SeiPrefix or NalUnit.SeiSuffix))
+            {
+                if (!exported) exported = ExportParamsFromSlice(_pkt.Nals[i]);
+                continue;
+            }
             int ret;
             try
             {
@@ -285,6 +308,7 @@ internal sealed class HevcDecoder : Decoder
             if (ret < 0 && (ret != Err.InvalidData || Explode))
                 throw FFmpegException.InvalidData(ret == Err.PatchWelcome ? "unsupported HEVC feature" : "Error parsing NAL unit");
         }
+        if (exported) ExportSeiParams();
         for (int i = 0; i < _layers.Length; i++)
         {
             if (_layers[i].Cur is not { } cur) continue;
