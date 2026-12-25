@@ -86,7 +86,7 @@ internal struct CabacReader
 
     /// <summary>What <see cref="Get(ulong, out byte)"/> needs to know about a context.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static ulong Entry(byte state) => H264Tables.CabacStates[state & 127];
+    public static ulong Entry(byte state) => H264Tables.CabacStates[state];
 
     /// <summary>get_cabac.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

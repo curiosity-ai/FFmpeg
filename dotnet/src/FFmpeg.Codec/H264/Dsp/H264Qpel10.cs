@@ -16,6 +16,8 @@ internal static partial class H264Qpel
     /// <summary>A row of 16 bit samples in a vector.</summary>
     private interface IWords<V> where V : struct
     {
+        /// <summary>Size of a row in bytes.</summary>
+        static abstract int Size { get; }
         static abstract V Load(ReadOnlySpan<byte> s);
         static abstract void Emit<S>(Span<byte> d, V v, int w) where S : struct, IStore;
         static abstract V Average(V a, V b);
@@ -31,6 +33,8 @@ internal static partial class H264Qpel
 
     private readonly struct Words16 : IWords<Vector256<ushort>>
     {
+        public static int Size => 32;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector256<ushort> Load(ReadOnlySpan<byte> s) => Vector256.Create(s).AsUInt16();
 
@@ -79,6 +83,8 @@ internal static partial class H264Qpel
     /// <summary>Rows of 8 or 4 samples; always loads 8.</summary>
     private readonly struct Words8 : IWords<Vector128<ushort>>
     {
+        public static int Size => 16;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<ushort> Load(ReadOnlySpan<byte> s) => Vector128.Create(s).AsUInt16();
 
@@ -144,8 +150,11 @@ internal static partial class H264Qpel
 
     /// <summary>The horizontal filter; <paramref name="s"/> starts two samples to the left.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static V H10<W, V>(ReadOnlySpan<byte> s) where W : struct, IWords<V> where V : struct =>
-        W.Tap(W.Load(s), W.Load(s.Slice(2)), W.Load(s.Slice(4)), W.Load(s.Slice(6)), W.Load(s.Slice(8)), W.Load(s.Slice(10)));
+    private static V H10<W, V>(ReadOnlySpan<byte> s) where W : struct, IWords<V> where V : struct
+    {
+        s = s.Slice(0, W.Size + 10); // the only bounds check
+        return W.Tap(W.Load(s), W.Load(s.Slice(2)), W.Load(s.Slice(4)), W.Load(s.Slice(6)), W.Load(s.Slice(8)), W.Load(s.Slice(10)));
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Copy10<S, W, V>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h) where S : struct, IStore where W : struct, IWords<V> where V : struct
@@ -228,7 +237,11 @@ internal static partial class H264Qpel
     private static void Centre10<S, W, V>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, int row, int column, int max)
         where S : struct, IStore where W : struct, IWords<V> where V : struct
     {
-        var c = s.Slice(column);
+        if (column != 0)
+        {
+            CentreColumn10<S, W, V>(d, ds, s, ss, w, h, column, max);
+            return;
+        }
         V t0 = H10<W, V>(s), t1 = H10<W, V>(s = s.Slice(ss)), t2 = H10<W, V>(s = s.Slice(ss)), t3 = H10<W, V>(s = s.Slice(ss)), t4 = H10<W, V>(s = s.Slice(ss));
         while (true)
         {
@@ -236,11 +249,6 @@ internal static partial class H264Qpel
             var t5 = H10<W, V>(s);
             var v = W.Centre(t0, t1, t2, t3, t4, t5, max);
             if (row != 0) v = W.Average(v, W.Round(row == 2 ? t2 : t3, max));
-            else if (column != 0)
-            {
-                v = W.Average(v, W.Round(W.Tap(W.Load(c), W.Load(c.Slice(ss)), W.Load(c.Slice(2 * ss)), W.Load(c.Slice(3 * ss)), W.Load(c.Slice(4 * ss)), W.Load(c.Slice(5 * ss))), max));
-                c = c.Slice(ss);
-            }
             W.Emit<S>(d, v, w);
             if (--h == 0) return;
             d = d.Slice(ds);
@@ -249,6 +257,33 @@ internal static partial class H264Qpel
             t2 = t3;
             t3 = t4;
             t4 = t5;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CentreColumn10<S, W, V>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, int column, int max)
+        where S : struct, IStore where W : struct, IWords<V> where V : struct
+    {
+        var c = s.Slice(column);
+        V r0 = W.Load(c), r1 = W.Load(c = c.Slice(ss)), r2 = W.Load(c = c.Slice(ss)), r3 = W.Load(c = c.Slice(ss)), r4 = W.Load(c = c.Slice(ss));
+        V t0 = H10<W, V>(s), t1 = H10<W, V>(s = s.Slice(ss)), t2 = H10<W, V>(s = s.Slice(ss)), t3 = H10<W, V>(s = s.Slice(ss)), t4 = H10<W, V>(s = s.Slice(ss));
+        while (true)
+        {
+            s = s.Slice(ss);
+            V t5 = H10<W, V>(s), r5 = W.Load(s.Slice(column));
+            W.Emit<S>(d, W.Average(W.Centre(t0, t1, t2, t3, t4, t5, max), W.Round(W.Tap(r0, r1, r2, r3, r4, r5), max)), w);
+            if (--h == 0) return;
+            d = d.Slice(ds);
+            t0 = t1;
+            t1 = t2;
+            t2 = t3;
+            t3 = t4;
+            t4 = t5;
+            r0 = r1;
+            r1 = r2;
+            r2 = r3;
+            r3 = r4;
+            r4 = r5;
         }
     }
 
