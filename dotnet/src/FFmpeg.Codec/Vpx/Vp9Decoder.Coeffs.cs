@@ -1,4 +1,5 @@
 // Port of decode_coeffs in libavcodec/vp9block.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.Dsp;
 
@@ -32,15 +33,34 @@ internal sealed partial class Vp9Decoder
         return t;
     }
 
+    /// <summary>
+    /// [transform size * 4 + type, 16 = lossless]. For each coefficient in scan order, 16 bits each: the position, the two neighbours that give the context of the
+    /// next coefficient, and 6 * band of that one. One table for all of it leaves more registers for the loop.
+    /// </summary>
+    private static readonly ulong[][] CoefSteps = MakeCoefSteps();
+
+    private static ulong[][] MakeCoefSteps()
+    {
+        var r = new ulong[Vp9Tables.Scans.Length][];
+        for (int k = 0; k < r.Length; k++)
+        {
+            short[] scan = Vp9Tables.Scans[k], nb = Vp9Tables.ScansNb[k];
+            var bands = scan.Length == 16 ? Bands4 : Bands8;
+            r[k] = new ulong[scan.Length];
+            for (int i = 0; i < scan.Length; i++) r[k][i] = (ushort)scan[i] | (ulong)(ushort)nb[2 * i] << 16 | (ulong)(ushort)nb[2 * i + 1] << 32 | (ulong)bands[i + 1] << 48;
+        }
+        return r;
+    }
+
     /// <summary>decode_coeffs_b_generic; returns the end of block position, with <see cref="LargeFlag"/>.</summary>
     /// <param name="set">Offset of the probabilities in units of 36 contexts: transform size, plane type, inter.</param>
-    private int DecodeBlockCoeffs<P, T>(ref VpxRac rac, Span<int> coef, int set, int nnz, short[] scanTable, short[] nbTable, byte[] bandTable, int dc, int ac)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int DecodeBlockCoeffs<P, T>(ref VpxRac rac, Span<int> coef, int set, int nnz, ulong[] stepTable, int dc, int ac)
         where P : struct, IPixel where T : struct, ITxClass
     {
         var c = rac;
         int n = coef.Length;
-        ReadOnlySpan<short> scan = scanTable.AsSpan(0, n), nb = nbTable.AsSpan(0, 2 * n);
-        ReadOnlySpan<byte> bands = bandTable.AsSpan(0, n + 1);
+        ReadOnlySpan<ulong> steps = stepTable.AsSpan(0, n);
         ReadOnlySpan<byte> probs = _coefProb.AsSpan(set * 396, 396);
         Span<uint> cnt = _counts.AsSpan(Vp9Tables.CCoef + set * 108, 108), eob = _counts.AsSpan(Vp9Tables.CEob + set * 72, 72);
         Span<byte> cache = new(_tokenCache, 0, 1024);
@@ -55,40 +75,39 @@ internal sealed partial class Vp9Decoder
                 break;
             }
             eob[2 * ctx + 1]++;
-            int rc = scan[i];
+            ulong step = steps[i];
             while (!c.GetBranchy(tp[1]))
             {
                 cnt[3 * ctx]++;
-                cache[rc & 1023] = 0;
-                int zeros = 1 + cache[nb[2 * i] & 1023] + cache[nb[2 * i + 1] & 1023] >> 1;
+                cache[(int)step & 1023] = 0;
+                ctx = NextContext(step, cache);
                 q = ac;
                 if (++i == n) goto end; // invalid input, blocks should end with an EOB
-                ctx = bands[i] + zeros;
                 tp = probs.Slice(ctx * 11, 11);
-                rc = scan[i];
+                step = steps[i];
             }
             int val;
             if (!c.GetBranchy(tp[2]))
             {
                 cnt[3 * ctx + 1]++;
                 val = 1;
-                cache[rc & 1023] = 1;
+                cache[(int)step & 1023] = 1;
             }
             else
             {
                 cnt[3 * ctx + 2]++;
                 if (!c.GetBranchy(tp[3]))
                 {
-                    if (!c.GetBranchy(tp[4])) cache[rc & 1023] = (byte)(val = 2);
+                    if (!c.GetBranchy(tp[4])) cache[(int)step & 1023] = (byte)(val = 2);
                     else
                     {
                         val = 3 + c.Get(tp[5]);
-                        cache[rc & 1023] = 3;
+                        cache[(int)step & 1023] = 3;
                     }
                 }
                 else if (!c.GetBranchy(tp[6]))
                 {
-                    cache[rc & 1023] = 4;
+                    cache[(int)step & 1023] = 4;
                     if (!c.GetBranchy(tp[7])) val = c.Get(159) + 5;
                     else
                     {
@@ -98,8 +117,11 @@ internal sealed partial class Vp9Decoder
                 }
                 else
                 {
-                    cache[rc & 1023] = 5;
-                    val = LargeToken<P>(ref c, tp);
+                    cache[(int)step & 1023] = 5;
+                    // the address of c itself must not be taken, or it lives in memory
+                    var large = c;
+                    val = LargeToken<P>(ref large, tp);
+                    c.Update(large);
                 }
             }
             int v = val * q;
@@ -107,15 +129,18 @@ internal sealed partial class Vp9Decoder
             if (P.Depth > 8) sum += Math.Abs((long)v);
             int sign = -c.Bit();
             v = (v ^ sign) - sign;
-            coef[rc] = P.Depth == 8 ? (short)v : v;
+            coef[(ushort)step] = P.Depth == 8 ? (short)v : v;
             q = ac;
-            ctx = bands[i + 1] + (1 + cache[nb[2 * i] & 1023] + cache[nb[2 * i + 1] & 1023] >> 1);
+            ctx = NextContext(step, cache);
         }
         while (++i < n);
     end:
         rac = c;
         return P.Depth > 8 && sum >= Vp9Itxfm.SmallSum ? i | LargeFlag : i;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int NextContext(ulong step, Span<byte> cache) => (int)(step >> 48) + (1 + cache[(int)(step >> 16) & 1023] + cache[(int)(step >> 32) & 1023] >> 1);
 
     /// <summary>Categories 3 to 6.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -142,16 +167,33 @@ internal sealed partial class Vp9Decoder
         return v;
     }
 
-    /// <summary>Replaces each run of <paramref name="step"/> flags by whether any of them is set, stored in the first one.</summary>
+    /// <summary>Replaces each run of <paramref name="step"/> (2, 4 or 8) flags by whether any of them is set, stored in the first one.</summary>
     private static void Merge(Span<byte> a, int end, int step)
     {
-        for (int i = 0; i < end; i += step) a[i] = (byte)(a.Slice(i, step).ContainsAnyExcept((byte)0) ? 1 : 0);
+        for (int i = 0; i < end; i += step)
+        {
+            var s = a.Slice(i, step);
+            ulong v = step == 2 ? BinaryPrimitives.ReadUInt16LittleEndian(s) : step == 4 ? BinaryPrimitives.ReadUInt32LittleEndian(s) : BinaryPrimitives.ReadUInt64LittleEndian(s);
+            s[0] = (byte)(v != 0 ? 1 : 0);
+        }
     }
 
     /// <summary>The reverse of <see cref="Merge"/>, limited to blocks inside of the picture.</summary>
     private static void Splat(Span<byte> a, int end, int step)
     {
-        for (int i = 0; i < end; i += step) Simd.Fill(a.Slice(i, Math.Min(step, end - i)), a[i]);
+        for (int i = 0; i < end; i += step)
+        {
+            if (step > end - i)
+            {
+                a[i..end].Fill(a[i]);
+                return;
+            }
+            var s = a.Slice(i, step);
+            ulong v = s[0] * 0x0101010101010101UL;
+            if (step == 2) BinaryPrimitives.WriteUInt16LittleEndian(s, (ushort)v);
+            else if (step == 4) BinaryPrimitives.WriteUInt32LittleEndian(s, (uint)v);
+            else BinaryPrimitives.WriteUInt64LittleEndian(s, v);
+        }
     }
 
     /// <summary>decode_coeffs; false when all blocks are empty.</summary>
@@ -182,7 +224,6 @@ internal sealed partial class Vp9Decoder
                 (tx, dc, ac) = (_uvTx, seg.UvDc, seg.UvAc);
             }
             int step = 1 << tx, set = tx * 4 + (plane == 0 ? 0 : 2) + (_isIntra ? 0 : 1), scanSet = plane == 0 && _h.Lossless ? 16 : tx * 4;
-            var bands = tx == 0 ? Bands4 : Bands8;
             var coef = _coef[plane];
             var eobs = _eob[plane];
             int at = _coefBase[plane];
@@ -199,8 +240,8 @@ internal sealed partial class Vp9Decoder
                     if (perBlock) type = Vp9Tables.IntraTxfmType[_mode[n & 3]];
                     var block = coef.AsSpan(at + 16 * n, 16 * step * step);
                     int e = tx == 3
-                        ? DecodeBlockCoeffs<P, Tx32>(ref c, block, set, a[x] + l[y], Vp9Tables.Scans[scanSet + type], Vp9Tables.ScansNb[scanSet + type], bands, dc, ac)
-                        : DecodeBlockCoeffs<P, TxNormal>(ref c, block, set, a[x] + l[y], Vp9Tables.Scans[scanSet + type], Vp9Tables.ScansNb[scanSet + type], bands, dc, ac);
+                        ? DecodeBlockCoeffs<P, Tx32>(ref c, block, set, a[x] + l[y], CoefSteps[scanSet + type], dc, ac)
+                        : DecodeBlockCoeffs<P, TxNormal>(ref c, block, set, a[x] + l[y], CoefSteps[scanSet + type], dc, ac);
                     a[x] = l[y] = (byte)(e != 0 ? 1 : 0);
                     any |= e != 0;
                     eobs[(at >> 4) + n] = (ushort)e;
