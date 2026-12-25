@@ -225,7 +225,7 @@ internal static class H264Weight
 
     /// <summary>The sum of a and b, weighted with the bytes of <paramref name="f"/>, divided by 64.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<byte> Mix64(Vector256<byte> a, Vector256<byte> b, Vector256<short> f)
+    internal static Vector256<byte> Mix64(Vector256<byte> a, Vector256<byte> b, Vector256<short> f)
     {
         if (!Avx2.IsSupported) return Vector256.Create(Mix64(a.GetLower(), b.GetLower(), f.GetLower()), Mix64(a.GetUpper(), b.GetUpper(), f.GetUpper()));
         var round = Vector256.Create((short)32);
@@ -240,7 +240,7 @@ internal static class H264Weight
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void StoreRows8(Span<byte> a, Span<byte> b, Vector128<byte> v)
+    internal static void StoreRows8(Span<byte> a, Span<byte> b, Vector128<byte> v)
     {
         BinaryPrimitives.WriteUInt64LittleEndian(a, v.AsUInt64().ToScalar());
         BinaryPrimitives.WriteUInt64LittleEndian(b, v.AsUInt64().GetElement(1));
@@ -248,7 +248,7 @@ internal static class H264Weight
 
     /// <summary>Two rows of eight samples.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> Rows8(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
+    internal static Vector128<byte> Rows8(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
         Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(a), BinaryPrimitives.ReadUInt64LittleEndian(b)).AsByte();
 
     /// <summary>Two rows of four samples, one in each half.</summary>

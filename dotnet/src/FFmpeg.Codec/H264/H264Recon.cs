@@ -36,6 +36,20 @@ internal sealed partial class H264Slice
     /// <summary>ff_h264_hl_decode_mb.</summary>
     private void HlDecodeMb()
     {
+        if (_copyRuns)
+        {
+            int type = _mbType[MbXy];
+            if ((type & Mb.T16x16) != 0 && AddToRun(type))
+            {
+                _listCountTab[MbXy] = (byte)ListCount;
+                if (_cbp == 0 || (type & Mb.Skip) != 0) return;
+                EndRun();
+                int y = _yOff + (MbX + MbY * _ls) * 16;
+                HlResidual<Px8>(type, Qscale == 0 && _sps.TransformBypass, y, _cbOff + (MbX + MbY * _uvls) * 8, _crOff + (MbX + MbY * _uvls) * 8, _ls, _uvls);
+                return;
+            }
+            if (_runCount != 0) EndRun();
+        }
         switch (_bitDepth)
         {
             case 8: HlDecodeMb<Px8>(); break;
@@ -89,7 +103,12 @@ internal sealed partial class H264Slice
             if (DeblockingFilter != 0) XchgBorder<P>(y, cb, cr, ls, uvls, false);
         }
         else Motion<P>(mbType, y, cb, cr, ls, uvls);
+        HlResidual<P>(mbType, bypass, y, cb, cr, ls, uvls);
+    }
 
+    private void HlResidual<P>(int mbType, bool bypass, int y, int cb, int cr, int ls, int uvls) where P : struct, IPixel
+    {
+        int idc = _chromaIdc;
         if ((mbType & Mb.Intra16x16) != 0 || ((mbType & Mb.Intra4x4) == 0 && (_cbp & 15) != 0 && (mbType & Mb.Skip) == 0))
         {
             IdctLuma<P>(mbType, bypass, _y, y, ls, 0);

@@ -442,7 +442,7 @@ internal sealed partial class H264Slice
     public void PrepareConcealment(H264PicContext ctx)
     {
         CacheTables(ctx);
-        _frameMbaff = MbField = false;
+        _frameMbaff = MbField = _copyRuns = false;
         _nnzCache.AsSpan().Clear();
     }
 
@@ -472,13 +472,17 @@ internal sealed partial class H264Slice
         EndAddress = -1;
         Ref2Frm.AsSpan().CopyTo(ctx.Ref2Frm.AsSpan((SliceNum & 31) * 128));
         _mbSkipRun = -1;
+        StartCopyRuns();
+        bool complete;
         if (_pps.Cabac)
         {
             if (!InitCabacReader()) return false;
             InitCabacStates();
-            return _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
+            complete = _frameMbaff ? RunCabac<CabacMbaff>() : RunCabac<CabacFrame>();
         }
-        return _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        else complete = _frameMbaff ? RunCavlc<CavlcMbaff>() : RunCavlc<CavlcFrame>();
+        if (_runCount != 0) EndRun();
+        return complete;
     }
 
     private bool CheckOverlap()
@@ -507,6 +511,7 @@ internal sealed partial class H264Slice
     /// <summary>End of a macroblock row: filters it and moves on to the next one.</summary>
     private void FinishRow(ref int lfStart)
     {
+        if (_runCount != 0) EndRun();
         LoopFilterRow(lfStart, MbX);
         MbX = lfStart = 0;
         ++MbY;

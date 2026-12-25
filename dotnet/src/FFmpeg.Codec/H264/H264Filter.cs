@@ -9,6 +9,7 @@ internal sealed partial class H264Slice
     /// <summary>loop_filter for the macroblocks [startX, endX) of the current row (pair).</summary>
     private void LoopFilterRow(int startX, int endX)
     {
+        if (_runCount != 0) EndRun();
         if (DeblockingFilter == 0) return;
         switch (_bitDepth)
         {
