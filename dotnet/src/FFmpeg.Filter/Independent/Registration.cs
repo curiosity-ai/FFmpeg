@@ -1,3 +1,4 @@
+// Independent implementation (LGPL-2.1-or-later): registration of the filters in this folder.
 using FFmpeg.Filter.Independent;
 
 namespace FFmpeg.Filter;
@@ -7,7 +8,10 @@ public static partial class FilterRegistry
     static partial void RegisterIndependent()
     {
         RegisterPicture();
+        RegisterIndependentRestoration();
     }
+
+    static partial void RegisterIndependentRestoration();
 
     private static void RegisterPicture()
     {
