@@ -271,7 +271,8 @@ internal sealed class RateControl
         return Clip(0.001, 100000000.0, best);
     }
 
-    private int Layer(FrameState f) => (_cfg.GopLength > 0 ? _cfg.Gop[f.GopOffset].Layer : 0) - (f.IsIrap ? 1 : 0);
+    /// <summary>gop=0 leaves the table of the last structure in place, and C uses the layer from there.</summary>
+    private int Layer(FrameState f) => _cfg.Gop[f.GopOffset].Layer - (f.IsIrap ? 1 : 0);
 
     /// <summary>kvz_estimate_pic_lambda: the picture level of the OBA algorithm.</summary>
     public void SetPictureOba(FrameState f)

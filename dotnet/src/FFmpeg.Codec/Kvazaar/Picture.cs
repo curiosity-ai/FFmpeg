@@ -1,5 +1,7 @@
 // Port of kvazaar src/image.c, src/imagelist.c and src/videoframe.c (BSD-3-Clause; Copyright (c) 2021, Tampere University, ITU/ISO/IEC, project
 // contributors). See licences/kvazaar.txt.
+using FFmpeg.Util;
+
 namespace FFmpeg.Codec.Kvazaar;
 
 /// <summary>A 4:2:0 picture. The arrays are longer than the picture so that vectors can be loaded past the end of the last row.</summary>

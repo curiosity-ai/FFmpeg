@@ -80,7 +80,8 @@ internal sealed class EncoderControl
             for (int i = 0; i < count; i++) bounds[i + 1] = bounds[i] + (i + 1) * size / count - i * size / count;
             return bounds;
         }
-        for (int i = 0; i < count - 1; i++) bounds[i + 1] = split[i];
+        // In pixels, and the width of each tile is rounded down, not its edge.
+        for (int i = 0; i < count - 1; i++) bounds[i + 1] = bounds[i] + (split[i] - (i > 0 ? split[i - 1] : 0)) / 64;
         bounds[count] = size;
         for (int i = 0; i < count; i++)
         {

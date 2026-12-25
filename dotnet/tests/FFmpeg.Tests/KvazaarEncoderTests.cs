@@ -99,10 +99,10 @@ public class KvazaarEncoderTests
     [InlineData("gop=lp-g4d3t1")]
     [InlineData("gop=lp-g8d4t2,ref=4")]
     [InlineData("gop=lp-g1d1t1")]
-    [InlineData("gop=8,open-gop=0,period=16")]
+    [InlineData("gop=8,open-gop=0,period=16,threads=0")] // with threads C is not repeatable at a bitrate
     [InlineData("gop=16,period=32,bipred=1")]
     [InlineData("period=0")]
-    [InlineData("period=8,vps-period=1")]
+    [InlineData("gop=8,period=8,vps-period=1")]
     [InlineData("gop=0,ref=5,tmvp=0")]
     public void Structures(string parameters)
     {
@@ -198,7 +198,7 @@ public class KvazaarEncoderTests
     {
         NeedsReference();
         Same(Clip("motion", frames: 5), parameters);
-        Same(Clip("motion", frames: 5), parameters, "-color_primaries bt709 -color_range tv -aspect 16:9");
+        Same(Clip("motion", frames: 5), parameters, "-vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=pc,setsar=16/11");
     }
 
     [Theory]
