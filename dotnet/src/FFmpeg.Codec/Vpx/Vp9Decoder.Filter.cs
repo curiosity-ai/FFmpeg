@@ -1,4 +1,5 @@
 // Port of mask_edges in libavcodec/vp9block.c and of libavcodec/vp9lpf.c (LGPL-2.1-or-later).
+using System.Numerics;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Vpx;
@@ -143,8 +144,9 @@ internal sealed partial class Vp9Decoder
             var mb = mask.Slice(4 * (y + 1 + ssV), 4);
             int anyA = ma[0] | ma[1] | ma[2], anyB = mb[1] | mb[2], innerA = ma[3], innerB = mb[3], all = anyA | anyB | innerA | innerB;
             int la = 8 * y, lb = 8 * (y + 1 + ssV);
-            for (int x = 1, i = 0; (all & ~(x - 1)) != 0; x <<= 1, i++)
+            for (; all != 0; all &= all - 1)
             {
+                int i = BitOperations.TrailingZeroCount(all), x = 1 << i;
                 int o = d + (8 * i >> ssH) * P.Size, l = i >> ssH << ssH;
                 if (((anyA | anyB) & x) != 0 && (col != 0 || x > 1))
                 {
@@ -164,8 +166,10 @@ internal sealed partial class Vp9Decoder
             var m = mask.Slice(4 * y, 4);
             int any = m[0] | m[1] | m[2], inner = m[3], all = any | inner;
             int l = 8 * (y >> ssV << ssV), step = 1 + ssH;
-            for (int x = 1, i = 0; (all & ~(x - 1)) != 0; x <<= 2 << ssH, i += 2 << ssH)
+            // two blocks at a time
+            for (all = (all | all >> step) & (ssH == 0 ? 0x55 : 0x11); all != 0; all &= all - 1)
             {
+                int i = BitOperations.TrailingZeroCount(all), x = 1 << i;
                 int x2 = x << step, o = d + (8 * i >> ssH) * P.Size;
                 if ((row | y) != 0 && (any & (x | x2)) != 0)
                 {
