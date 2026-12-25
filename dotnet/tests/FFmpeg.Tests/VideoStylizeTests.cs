@@ -226,6 +226,13 @@ public class VideoStylizeTests
         format=yuv444p,vectorscope=mode=color4:l=0.2:h=0.7
         format=yuv444p10le,vectorscope=mode=color3
         format=yuv444p,vectorscope=mode=color2
+        format=yuv444p,vectorscope=mode=color3:l=0.2:h=0.7
+        format=yuv444p,vectorscope=mode=color4:x=0:y=0
+        format=yuv444p,waveform=mode=row:components=7:mirror=0:intensity=0.5
+        geq=lum='p(X+0.3,Y)*0.5':cb='cb(X/2,Y+0.5)':cr='cr(X,Y)'
+        format=yuv444p10le,geq=lum='lum(X*2,Y-3)':cb='cr(X,Y)':cr='cb(X/3,Y)':i=nearest
+        perspective=x0=in:y0=3:x1=W-on:y1=1:x2=2:y2=H-in:x3=W:y3=H:eval=frame
+        perspective=x0=0:y0=0:x1=on*7:y1=0:x2=0:y2=0:x3=3:y3=0:eval=frame
         format=yuv444p,waveform=mode=row:mirror=0:components=7
         fps=30,decimate=blockx=16:blocky=8
         odd fps=30,format=yuv422p10le,decimate

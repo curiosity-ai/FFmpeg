@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_vectorscope.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -181,6 +182,8 @@ public sealed class VectorscopeFilter : VideoScopeFilter
             dx = dx[..size];
             dy = dy[..size];
             dd = dd[..size];
+            Bytes<TMode>(sx, sy, sd[..w], dx, dy, dd, stride, hsub);
+            return;
         }
         for (int j = 0; j < w; j++)
         {
@@ -196,6 +199,40 @@ public sealed class VectorscopeFilter : VideoScopeFilter
             else T.Put(dd, pos, max + (d + add - max & d + add - max >> 31)); // the smaller one; no branches, they are unpredictable
             T.Put(dx, pos, x);
             T.Put(dy, pos, y);
+        }
+    }
+
+    /// <summary><see cref="Points"/> for bytes; the planes have the same length.</summary>
+    private void Bytes<TMode>(ReadOnlySpan<byte> sx, ReadOnlySpan<byte> sy, ReadOnlySpan<byte> sd, Span<byte> dx, Span<byte> dy, Span<byte> dd, int stride, int hsub) where TMode : struct, IMode
+    {
+        int tmin = _tmin, range = _tmax - _tmin, add = _intensity, run = 1 << hsub;
+        bool yuv = _yuv;
+        sy = sy[..sx.Length];
+        dy = dy[..dx.Length];
+        dd = dd[..dx.Length];
+        if (hsub == 0)
+        {
+            sd = sd[..sx.Length];
+            for (int i = 0; i < sx.Length; i++) Point(sx[i], sy[i], sd[i], dx, dy, dd);
+            return;
+        }
+        for (int i = 0; i < sx.Length; i++)
+            for (int j = i << hsub, end = Math.Min(j + run, sd.Length); j < end; j++) Point(sx[i], sy[i], sd[j], dx, dy, dd);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void Point(byte x, byte y, int z, Span<byte> dx, Span<byte> dy, Span<byte> dd)
+        {
+            int pos = y * stride + x;
+            if ((uint)(z - tmin) > (uint)range || (uint)pos >= (uint)dd.Length) return;
+            int d = dd[pos];
+            // no branches where they are unpredictable
+            if (typeof(TMode) == typeof(Color2)) d = d != 0 ? d : yuv ? Math.Abs(128 - x) + Math.Abs(128 - y) : Math.Min(x + y, 255);
+            else if (typeof(TMode) == typeof(Color4)) d = z + (d - z & ~(d - z >> 31));
+            else d = d + add | 255 - (d + add) >> 31;
+            // in this order, because the planes can be the same
+            dd[pos] = (byte)d;
+            dx[pos] = x;
+            dy[pos] = y;
         }
     }
 

@@ -485,6 +485,15 @@ public sealed class GeqFilter : VideoFilter
     private readonly bool[] _summed = new bool[4];
     private Frame? _in;
     private bool _rgb, _nearest;
+    // what Get needs for every sample
+    private int _planes, _depth;
+    private readonly int[] _w = new int[4], _h = new int[4];
+
+    protected internal override void ConfigureInput(Link l)
+    {
+        (_planes, _depth) = (l.Desc.PlaneCount, Depth);
+        for (int p = 0; p < _planes; p++) (_w[p], _h[p]) = (PlaneW(p), PlaneH(p));
+    }
 
     protected internal override void Init()
     {
@@ -510,12 +519,12 @@ public sealed class GeqFilter : VideoFilter
 
     protected internal override void QueryFormats() => SetFormats(List(_rgb ? "geq.rgb_pix_fmts" : "geq.yuv_pix_fmts"));
 
-    private double Sample(ReadOnlySpan<byte> row, int x) => Depth == 8 ? row[x] : Depth <= 16 ? U16.Get(row, x) : Pix.F32(row, x);
+    private double Sample(ReadOnlySpan<byte> row, int x) => _depth == 8 ? row[x] : _depth <= 16 ? U16.Get(row, x) : Pix.F32(row, x);
 
     private double Get(double x, double y, int p)
     {
-        if (p >= In.Desc.PlaneCount) return 0;
-        int w = PlaneW(p), h = PlaneH(p), bytes = Depth == 8 ? 1 : Depth <= 16 ? 2 : 4;
+        if ((uint)p >= (uint)_planes) return 0;
+        int w = _w[p], h = _h[p], bytes = _depth == 8 ? 1 : _depth <= 16 ? 2 : 4;
         x = FilterUtil.Clip(x, 0, w - 1);
         y = FilterUtil.Clip(y, 0, h - 1);
         int xi = (int)x, yi = (int)y;
@@ -525,7 +534,8 @@ public sealed class GeqFilter : VideoFilter
         x -= xi;
         y -= yi;
         var b = _in.Row(p, yn, w * bytes);
-        if (Depth == 32)
+        if (_depth == 8) return (1 - y) * ((1 - x) * a[xi] + x * a[xn]) + y * ((1 - x) * b[xi] + x * b[xn]);
+        if (_depth == 32)
         {
             // C computes x*float in double too
             return (1 - y) * ((1 - x) * Pix.F32(a, xi) + x * Pix.F32(a, xn)) + y * ((1 - x) * Pix.F32(b, xi) + x * Pix.F32(b, xn));
@@ -574,13 +584,13 @@ public sealed class GeqFilter : VideoFilter
             for (int y = 0; y < h; y++)
             {
                 v[1] = y;
-                var d = o.Row(p, y, w * (Depth == 8 ? 1 : Depth <= 16 ? 2 : 4));
+                var d = o.Row(p, y, w * (_depth == 8 ? 1 : _depth <= 16 ? 2 : 4));
                 for (int x = 0; x < w; x++)
                 {
                     v[0] = x;
                     double r = e.Eval(v);
-                    if (Depth == 8) d[x] = (byte)ToInt32(r);
-                    else if (Depth <= 16) U16.Put(d, x, ToInt32(r));
+                    if (_depth == 8) d[x] = (byte)ToInt32(r);
+                    else if (_depth <= 16) U16.Put(d, x, ToInt32(r));
                     else Pix.F32(d, x, (float)r);
                 }
             }

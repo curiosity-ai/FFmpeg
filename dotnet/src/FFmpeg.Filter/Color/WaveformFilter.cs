@@ -169,16 +169,12 @@ public sealed class WaveformFilter : VideoScopeFilter
                     int at = ax.At + Math.Min(T.Get(s, x), limit) * ax.Level;
                     for (int n = x << sw; n < Math.Min(x + 1 << sw, length); n++) More<T>(d, at + n, add, limit);
                 }
-            else if (sh == 0)
-            {
-                int at = ax.At + y * ax.Along, sign = ax.Level;
-                for (int x = 0; x < w; x++) More<T>(d, at + (sign < 0 ? -Math.Min(T.Get(s, x), limit) : Math.Min(T.Get(s, x), limit)), add, limit);
-            }
             else
-                for (int x = 0; x < w; x++)
+                for (int n = y << sh; n < Math.Min(y + 1 << sh, length); n++)
                 {
-                    int at = ax.At + Math.Min(T.Get(s, x), limit) * ax.Level;
-                    for (int n = y << sh; n < Math.Min(y + 1 << sh, length); n++) More<T>(d, at + n * ax.Along, add, limit);
+                    // the levels of one row, which is written backwards if mirrored
+                    int at = ax.At + n * ax.Along, first = ax.Level < 0 ? at - limit : at;
+                    Count<T>(s, d.Slice(first * T.Size, _max * T.Size), ax.Level < 0 ? limit : 0, add, limit);
                 }
         }
         if (_display == 0 || _rgb || o.PlaneCount < 3) return;
@@ -193,6 +189,27 @@ public sealed class WaveformFilter : VideoScopeFilter
                     T.Put(u, x, t0);
                     T.Put(v, x, t1);
                 }
+        }
+    }
+
+    /// <summary>Counts the levels; flip is the highest level if the counters are in reverse order, else 0.</summary>
+    private static void Count<T>(ReadOnlySpan<byte> s, Span<byte> d, int flip, int add, int limit) where T : struct, IPix
+    {
+        if (T.Size == 1 && d.Length == 256)
+        {
+            d = d[..256];
+            foreach (byte v in s)
+            {
+                ref byte count = ref d[v ^ flip];
+                int sum = count + add;
+                count = (byte)(sum | 255 - sum >> 31); // no branch: unpredictable where the counts saturate
+            }
+            return;
+        }
+        for (int x = 0; x < s.Length / T.Size; x++)
+        {
+            int level = Math.Min(T.Get(s, x), limit);
+            More<T>(d, flip != 0 ? flip - level : level, add, limit);
         }
     }
 

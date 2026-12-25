@@ -439,38 +439,36 @@ public sealed class ColorSpaceFilter : VideoFilter
             Span<byte> y0 = o.Row(0, sv != 0 ? y : y + i, w * TO.Size), y1 = sv != 0 ? o.Row(0, y + 1, w * TO.Size) : default;
             int cy = (y >> sv) + i;
             Span<byte> du = o.Row(1, cy, (w >> sh) * TO.Size), dv = o.Row(2, cy, (w >> sh) * TO.Size);
-            for (int x = 0; x < w >> sh; x++)
-            {
-                int r = 0, g = 0, b = 0;
-                for (int k = 0; k < 1 << sv; k++)
+            int first = sv != 0 ? 0 : i, max = (1 << depth) - 1, shift = 29 - depth;
+            if (sv == 0) DitherRow<TO>(first, 0, w >> sh << sh, 0, _offOut, shift, max, y0);
+            else
+                for (int x = 0; x < w >> sh; x++)
                 {
-                    int row = sv != 0 ? k : i;
-                    for (int j = 0; j < 1 << sh; j++)
-                    {
-                        int at = (x << sh) + j, p = _rgb[row * 3][at], q = _rgb[row * 3 + 1][at], s = _rgb[row * 3 + 2][at];
-                        (r, g, b) = (r + p, g + q, b + s);
-                        TO.Put(k == 0 ? y0 : y1, at, Step(p, q, s, 0, 0, row, at, _offOut, depth));
-                    }
+                    DitherRow<TO>(0, x << sh, 1 << sh, 0, _offOut, shift, max, y0);
+                    DitherRow<TO>(1, x << sh, 1 << sh, 0, _offOut, shift, max, y1);
                 }
-                int n = sh + sv, rnd = n == 0 ? 0 : 1 << n - 1;
-                (r, g, b) = (r + rnd >> n, g + rnd >> n, b + rnd >> n);
-                TO.Put(du, x, Step(r, g, b, 3, 2, cy & 1, x, 128 << depth - 8, depth));
-                TO.Put(dv, x, Step(r, g, b, 6, 4, cy & 1, x, 128 << depth - 8, depth));
-            }
+            Average(first * 3, w, sh != 0, sv != 0);
+            DitherRow<TO>(first, 0, w >> sh, 3, 128 << depth - 8, shift, max, du, cy & 1);
+            DitherRow<TO>(first, 0, w >> sh, 6, 128 << depth - 8, shift, max, dv, cy & 1);
         }
     }
 
-    /// <summary>One sample; the errors have one element in front of the row.</summary>
-    private int Step(int r, int g, int b, int m, int e, int row, int x, int offset, int depth)
+    /// <summary>Samples from start of plane m / 3, from the colours of a row; the errors have one element in front of the row.</summary>
+    private void DitherRow<TO>(int row, int start, int count, int m, int offset, int sh, int max, Span<byte> d, int parity = -1) where TO : struct, IPix
     {
-        int sh = 29 - depth, rnd = 1 << sh - 1;
-        Span<int> a = _err[e + row].AsSpan(x, 3), n = _err[e + (row ^ 1)].AsSpan(x, 3);
-        int v = r * _toYuv[m] + g * _toYuv[m + 1] + b * _toYuv[m + 2] + a[1], diff = (v & (1 << sh) - 1) - rnd;
-        a[2] += diff * 7 + 8 >> 4;
-        n[0] += diff * 3 + 8 >> 4;
-        n[1] += diff * 5 + 8 >> 4;
-        n[2] += diff * 1 + 8 >> 4;
-        a[1] = rnd;
-        return Math.Clamp(offset + (v >> sh), 0, (1 << depth) - 1);
+        if (parity < 0) parity = row;
+        int e = m / 3 * 2, c0 = _toYuv[m], c1 = _toYuv[m + 1], c2 = _toYuv[m + 2], rnd = 1 << sh - 1, mask = (1 << sh) - 1;
+        ReadOnlySpan<int> r = _rgb[row * 3].AsSpan(start, count), g = _rgb[row * 3 + 1].AsSpan(start, count), b = _rgb[row * 3 + 2].AsSpan(start, count);
+        Span<int> a = _err[e + parity].AsSpan(start, count + 2), n = _err[e + (parity ^ 1)].AsSpan(start, count + 2);
+        for (int x = 0; x < r.Length; x++)
+        {
+            int v = r[x] * c0 + g[x] * c1 + b[x] * c2 + a[x + 1], diff = (v & mask) - rnd;
+            a[x + 2] += diff * 7 + 8 >> 4;
+            n[x] += diff * 3 + 8 >> 4;
+            n[x + 1] += diff * 5 + 8 >> 4;
+            n[x + 2] += diff + 8 >> 4;
+            a[x + 1] = rnd;
+            TO.Put(d, start + x, Math.Clamp(offset + (v >> sh), 0, max));
+        }
     }
 }

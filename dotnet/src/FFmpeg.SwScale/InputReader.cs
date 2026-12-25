@@ -198,6 +198,7 @@ internal sealed class InputReader
             Pixels.Split8To16(Row(src, 0, y), c[0].Step, c[0].Offset, c[1].Offset, c[2].Offset, _r, _g, _b, w);
         else
         {
+            if (!_f.IsPlanar && c[0].Step == 2 && c[0].Depth + c[1].Depth + c[2].Depth <= 16 && Avx2.IsSupported) { LoadFields(src, y, w, half); return; }
             Read16(src, c[0], y, w, _r);
             Read16(src, c[1], y, w, _g);
             Read16(src, c[2], y, w, _b);
@@ -233,6 +234,63 @@ internal sealed class InputReader
     {
         d = d[..w];
         for (int i = 0; i < d.Length; i++) d[i] = (ushort)(d[i] << s);
+    }
+
+    /// <summary>All components of pixels of 12 to 16 bits at once, and the sums of two pixels if half is set. The buffers are padded by 64 samples, the rows are not.</summary>
+    private void LoadFields(Frame src, int y, int w, bool half)
+    {
+        var s = Row(src, 0, y);
+        bool be = _f.BE;
+        var c = _f.Desc.Comp;
+        var (ar, ag, ab) = (At(c[0]), At(c[1]), At(c[2]));
+        Vector256<ushort> mr = Vector256.Create((ushort)((1 << c[0].Depth) - 1)), mg = Vector256.Create((ushort)((1 << c[1].Depth) - 1)), mb = Vector256.Create((ushort)((1 << c[2].Depth) - 1));
+        Span<ushort> r = _r, g = _g, b = _b;
+        int i = 0, shr = _shR, shg = _shG, shb = _shB;
+        for (; i <= w - 32; i += 32)
+        {
+            var v0 = Vector256.Create(s.Slice(2 * i, 32));
+            var v1 = Vector256.Create(s.Slice(2 * i + 32, 32));
+            if (be) (v0, v1) = (Avx2.Shuffle(v0, Pixels.Swap16Mask256), Avx2.Shuffle(v1, Pixels.Swap16Mask256));
+            Store(v0.AsUInt16(), v1.AsUInt16(), ar, mr, shr, half, r, i);
+            Store(v0.AsUInt16(), v1.AsUInt16(), ag, mg, shg, half, g, i);
+            Store(v0.AsUInt16(), v1.AsUInt16(), ab, mb, shb, half, b, i);
+        }
+        for (; i < w; i++)
+        {
+            int v = be ? BinaryPrimitives.ReadUInt16BigEndian(s[(2 * i)..]) : BinaryPrimitives.ReadUInt16LittleEndian(s[(2 * i)..]);
+            Put(r, (v >> ar & mr[0]) << shr);
+            Put(g, (v >> ag & mg[0]) << shg);
+            Put(b, (v >> ab & mb[0]) << shb);
+        }
+
+        void Put(Span<ushort> d, int v)
+        {
+            if (!half) d[i] = (ushort)v;
+            else if ((i & 1) == 0) d[i >> 1] = (ushort)v;
+            else d[i >> 1] += (ushort)v;
+        }
+
+        // the lowest bit of a component in the word; components of one byte have the offset of that byte
+        int At(ComponentDescriptor d)
+        {
+            if (d.Shift + d.Depth > 8) return d.Shift;
+            int at = d.Offset + (be ? 1 : 0);
+            return 8 * (be ? 1 - at : at) + d.Shift;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Store(Vector256<ushort> v0, Vector256<ushort> v1, int at, Vector256<ushort> mask, int shift, bool half, Span<ushort> d, int i)
+        {
+            v0 = (v0 >>> at & mask) << shift;
+            v1 = (v1 >>> at & mask) << shift;
+            if (!half)
+            {
+                v0.CopyTo(d.Slice(i, 16));
+                v1.CopyTo(d.Slice(i + 16, 16));
+                return;
+            }
+            Avx2.Permute4x64(Avx2.HorizontalAdd(v0.AsInt16(), v1.AsInt16()).AsInt64(), 0xD8).AsUInt16().CopyTo(d.Slice(i / 2, 16));
+        }
     }
 
     private static void Halve(ushort[] d, int n, bool average, int round)
