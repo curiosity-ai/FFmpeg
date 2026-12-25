@@ -297,6 +297,43 @@ internal sealed partial class Vp9BlockCoder
         var p = Planes[0];
         int w = Num4x4BlocksWideLookup[bsize], h = Num4x4BlocksHighLookup[bsize], n = 1 << tx, size = 16 << (2 * tx), bw = 4 * w, coded = 0;
         int wide = w + (MbToRightEdge >= 0 ? 0 : MbToRightEdge >> 5), high = h + (MbToBottomEdge >= 0 ? 0 : MbToBottomEdge >> 5);
+        if (tx != Tx4x4 && !Dsp.High)
+        {
+            // Nothing reads the levels, so they are not stored.
+            ReadOnlySpan<byte> src = p.Src.Buf, dst = p.Dst.Buf;
+            int levels = 0;
+            long error = 0;
+            for (int r = 0; r < high; r += n)
+                for (int c = 0; c < Math.Min(w, wide); c += n)
+                {
+                    int i = p.Src.Off + 4 * (r * p.Src.Stride + c), j = p.Dst.Off + 4 * (r * p.Dst.Stride + c);
+                    coded++;
+                    if (tx == Tx16x16)
+                    {
+                        p.Q.Residual16x16(src, i, p.Src.Stride, dst, j, p.Dst.Stride, ref levels, ref error);
+                        continue;
+                    }
+                    bool two = c + 2 < Math.Min(w, wide);
+                    p.Q.Residual8x8(two, src, i, p.Src.Stride, dst, j, p.Dst.Stride, ref levels, ref error);
+                    if (!two) continue;
+                    c += n;
+                    coded++;
+                }
+            rate = 0;
+            skippable = levels == 0;
+            if (sse < long.MaxValue)
+            {
+                sse = sse << 6 >> 2;
+                if (skippable)
+                {
+                    dist = sse;
+                    return;
+                }
+            }
+            dist = error;
+            rate = (levels << 2 + Vp9Cost.Shift) + (coded << Vp9Cost.Shift);
+            return;
+        }
         Dsp.Subtract(4 * h, bw, p.SrcDiff, bw, p.Src.Buf, p.Src.Off, p.Src.Stride, p.Dst.Buf, p.Dst.Off, p.Dst.Stride);
         skippable = true;
         var scan = Vp9Scan.Get(tx, DctDct);

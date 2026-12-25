@@ -8,7 +8,7 @@ using FFmpeg.Codec.Dsp;
 namespace FFmpeg.Codec.LibVpx;
 
 /// <summary>The factors of one quantizer index for luma or chroma; index 0 is for the constant term, 1 for the others.</summary>
-internal sealed class Vp9Quantizer
+internal sealed partial class Vp9Quantizer
 {
     public Pair<short> Quant, Shift, Zbin, Round, QuantFp, RoundFp, Dequant;
 
@@ -31,6 +31,38 @@ internal sealed class Vp9Quantizer
             Round[i] = (short)(rounding * quant >> 7);
             Dequant[i] = (short)quant;
         }
+        for (int fp = 0; fp < 2; fp++)
+            for (int h = 0; h < 2; h++)
+            {
+                Factors others = FactorsOf(fp != 0, h, 1), first = FactorsOf(fp != 0, h, 0);
+                // the first vector holds the constant term and 15 others
+                first.Below = others.Below.WithElement(0, first.Below[0]);
+                first.Round = others.Round.WithElement(0, first.Round[0]);
+                first.Quant = others.Quant.WithElement(0, first.Quant[0]);
+                first.Shift = others.Shift.WithElement(0, first.Shift[0]);
+                first.Dequant = others.Dequant.WithElement(0, first.Dequant[0]);
+                (_factors[4 * fp + 2 * h], _factors[4 * fp + 2 * h + 1]) = (first, others);
+            }
+    }
+
+    /// <summary>The factors for 16 coefficients.</summary>
+    private struct Factors
+    {
+        public Vector256<short> Below, Round, Quant, Shift, Dequant;
+    }
+
+    /// <summary>[fast quantizer][32x32][constant term and 15 others, only others].</summary>
+    private readonly Factors[] _factors = new Factors[8];
+
+    private Factors FactorsOf(bool fast, int h, int i)
+    {
+        // the slow quantizer codes nothing below zbin, the fast one for 32x32 blocks nothing below a quarter of the step
+        int least = !fast ? Zbin[i] + h >> h : h == 0 ? 0 : Dequant[i] >> 2;
+        return new Factors
+        {
+            Below = Vector256.Create((short)(least - 1)), Round = Vector256.Create((short)((fast ? RoundFp[i] : Round[i]) + h >> h)), Quant = Vector256.Create(fast ? QuantFp[i] : Quant[i]),
+            Shift = Vector256.Create(Shift[i]), Dequant = Vector256.Create(Dequant[i]),
+        };
     }
 
     private static int BaseDc(int q, int depth) =>
@@ -59,6 +91,81 @@ internal sealed class Vp9Quantizer
     }
 
     /// <summary>
+    /// Both quantizers for 8 bit video, whose coefficients fit into 16 bits, for 16 at a time. The packed vectors have the order 0-3, 8-11, 4-7, 12-15; unpacking
+    /// restores the original one.
+    /// </summary>
+    private int Quantize16(ReadOnlySpan<int> coeff, Span<int> qcoeff, Span<int> dqcoeff, Vp9Scan scan, bool is32, bool fast)
+    {
+        int k = (fast ? 4 : 0) + (is32 ? 2 : 0);
+        ReadOnlySpan<short> inverse = scan.Inverse.AsSpan(0, coeff.Length);
+        var last = Vector256<short>.Zero;
+        ref var f = ref _factors[k];
+        for (int i = 0; i < coeff.Length; i += 16)
+        {
+            var c = Pack(Vector256.Create(coeff.Slice(i, 8)), Vector256.Create(coeff.Slice(i + 8, 8)));
+            var a = Vector256.Abs(c);
+            var use = Vector256.GreaterThan(a, f.Below);
+            Span<int> q = qcoeff.Slice(i, 16), dq = dqcoeff.Slice(i, 16);
+            if (use == Vector256<short>.Zero)
+            {
+                Vector256<int>.Zero.CopyTo(q);
+                Vector256<int>.Zero.CopyTo(q.Slice(8));
+                Vector256<int>.Zero.CopyTo(dq);
+                Vector256<int>.Zero.CopyTo(dq.Slice(8));
+                f = ref _factors[k + 1];
+                continue;
+            }
+            var t = Simd.AddSaturate(a, f.Round);
+            if (fast) t = is32 ? High15(t, f.Quant) : MulHigh(t, f.Quant);
+            else
+            {
+                t += MulHigh(t, f.Quant);
+                t = is32 ? High15(t, f.Shift) : MulHigh(t, f.Shift);
+            }
+            t &= use;
+            Vector256<short> s = c >> 15, v = (t ^ s) - s, sv = v >> 15;
+            var (l, h) = Zip16(v, sv);
+            l.AsInt32().CopyTo(q);
+            h.AsInt32().CopyTo(q.Slice(8));
+            if (is32)
+            {
+                var (pl, ph) = Zip16(t * f.Dequant, MulHigh(t, f.Dequant));
+                var (sl, sh) = Zip16(s, s);
+                (((pl.AsInt32() >> 1) ^ sl.AsInt32()) - sl.AsInt32()).CopyTo(dq);
+                (((ph.AsInt32() >> 1) ^ sh.AsInt32()) - sh.AsInt32()).CopyTo(dq.Slice(8));
+            }
+            else
+            {
+                var (pl, ph) = Zip16(v * f.Dequant, MulHigh(v, f.Dequant));
+                pl.AsInt32().CopyTo(dq);
+                ph.AsInt32().CopyTo(dq.Slice(8));
+            }
+            // the largest position in scan order plus one of those that are not zero
+            var position = PackOrder(Vector256.Create(inverse.Slice(i, 16))) + Vector256<short>.One;
+            last = Vector256.Max(last, Vector256.AndNot(position, Vector256.IsZero(t)));
+            f = ref _factors[k + 1];
+        }
+        var m = Vector128.Max(last.GetLower(), last.GetUpper());
+        m = Vector128.Max(m, Vector128.Shuffle(m.AsInt64(), Vector128.Create(1L, 0)).AsInt16());
+        ulong r = m.AsUInt64().ToScalar();
+        return Math.Max(Math.Max((int)(r & 0xFFFF), (int)(r >> 16 & 0xFFFF)), Math.Max((int)(r >> 32 & 0xFFFF), (int)(r >> 48)));
+    }
+
+    /// <summary>(a * b) >> 15.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> High15(Vector256<short> a, Vector256<short> b) => (MulHigh(a, b) << 1) | (a * b >>> 15);
+
+    /// <summary>vpackssdw.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Pack(Vector256<int> a, Vector256<int> b) => Avx2.IsSupported ? Avx2.PackSignedSaturate(a, b)
+        : Vector256.Create(Simd.PackSs(a.GetLower(), b.GetLower()), Simd.PackSs(a.GetUpper(), b.GetUpper()));
+
+    /// <summary>16 values in the order of <see cref="Pack"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> PackOrder(Vector256<short> v) =>
+        Avx2.IsSupported ? Avx2.Permute4x64(v.AsInt64(), 0b11_01_10_00).AsInt16() : Vector256.Shuffle(v.AsInt64(), Vector256.Create(0L, 2, 1, 3)).AsInt16();
+
+    /// <summary>
     /// vpx_quantize_b: rounds to the nearest level outside of the dead zone (zbin). C skips the coefficients inside of it at the end of the scan first, which only
     /// saves time. Returns the end of block position.
     /// </summary>
@@ -68,44 +175,7 @@ internal sealed class Vp9Quantizer
         dqcoeff = dqcoeff[..coeff.Length];
         int h = is32 ? 1 : 0;
         int zdc = Zbin[0] + h >> h, zac = Zbin[1] + h >> h, rdc = Round[0] + h >> h, rac = Round[1] + h >> h;
-        if (Vector256.IsHardwareAccelerated && !high)
-        {
-            // all values fit into 16 bits, the products into 32
-            Vector256<int> zbin = Vector256.Create(zac).WithElement(0, zdc), round = Vector256.Create(rac).WithElement(0, rdc);
-            Vector256<int> quant = Vector256.Create((int)Quant[1]).WithElement(0, Quant[0]), shift = Vector256.Create((int)Shift[1]).WithElement(0, Shift[0]);
-            Vector256<int> dequant = Vector256.Create((int)Dequant[1]).WithElement(0, Dequant[0]), max = Vector256.Create((int)short.MaxValue);
-            var any = Vector256<int>.Zero;
-            for (int i = 0; i < coeff.Length; i += 8)
-            {
-                var c = Vector256.Create(coeff.Slice(i, 8));
-                var a = Vector256.Abs(c);
-                var use = Vector256.GreaterThanOrEqual(a, zbin);
-                if (use == Vector256<int>.Zero)
-                {
-                    Vector256<int>.Zero.CopyTo(qcoeff.Slice(i, 8));
-                    Vector256<int>.Zero.CopyTo(dqcoeff.Slice(i, 8));
-                }
-                else
-                {
-                    var t = Vector256.Min(a + round, max);
-                    t = ((((t * quant) >> 16) + t) * shift) >> (16 - h);
-                    t &= use;
-                    any |= t;
-                    var s = c >> 31;
-                    ((t ^ s) - s).CopyTo(qcoeff.Slice(i, 8));
-                    (((is32 ? (t * dequant) >> 1 : t * dequant) ^ s) - s).CopyTo(dqcoeff.Slice(i, 8));
-                }
-                if (i == 0)
-                {
-                    zbin = Vector256.Create(zac);
-                    round = Vector256.Create(rac);
-                    quant = Vector256.Create((int)Quant[1]);
-                    shift = Vector256.Create((int)Shift[1]);
-                    dequant = Vector256.Create((int)Dequant[1]);
-                }
-            }
-            return any == Vector256<int>.Zero ? 0 : LastNonZero(qcoeff, scan);
-        }
+        if (Vector256.IsHardwareAccelerated && !high) return Quantize16(coeff, qcoeff, dqcoeff, scan, is32, false);
         bool found = false;
         for (int i = 0; i < coeff.Length; i++)
         {
@@ -130,31 +200,7 @@ internal sealed class Vp9Quantizer
         dqcoeff = dqcoeff[..coeff.Length];
         int h = is32 ? 1 : 0, rdc = RoundFp[0] + h >> h, rac = RoundFp[1] + h >> h;
         int tdc = is32 ? Dequant[0] >> 2 : 0, tac = is32 ? Dequant[1] >> 2 : 0;
-        if (Vector256.IsHardwareAccelerated && !high)
-        {
-            Vector256<int> round = Vector256.Create(rac).WithElement(0, rdc), quant = Vector256.Create((int)QuantFp[1]).WithElement(0, QuantFp[0]);
-            Vector256<int> threshold = Vector256.Create(tac).WithElement(0, tdc), dequant = Vector256.Create((int)Dequant[1]).WithElement(0, Dequant[0]);
-            Vector256<int> max = Vector256.Create((int)short.MaxValue), any = Vector256<int>.Zero;
-            for (int i = 0; i < coeff.Length; i += 8)
-            {
-                var c = Vector256.Create(coeff.Slice(i, 8));
-                var a = Vector256.Abs(c);
-                var t = (Vector256.Min(a + round, max) * quant) >> (16 - h);
-                if (is32) t &= Vector256.GreaterThanOrEqual(a, threshold);
-                any |= t;
-                var s = c >> 31;
-                ((t ^ s) - s).CopyTo(qcoeff.Slice(i, 8));
-                (((is32 ? (t * dequant) >> 1 : t * dequant) ^ s) - s).CopyTo(dqcoeff.Slice(i, 8));
-                if (i == 0)
-                {
-                    round = Vector256.Create(rac);
-                    quant = Vector256.Create((int)QuantFp[1]);
-                    threshold = Vector256.Create(tac);
-                    dequant = Vector256.Create((int)Dequant[1]);
-                }
-            }
-            return any == Vector256<int>.Zero ? 0 : LastNonZero(qcoeff, scan);
-        }
+        if (Vector256.IsHardwareAccelerated && !high) return Quantize16(coeff, qcoeff, dqcoeff, scan, is32, true);
         bool found = false;
         for (int i = 0; i < coeff.Length; i++)
         {
