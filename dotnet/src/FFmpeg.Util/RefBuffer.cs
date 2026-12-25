@@ -61,6 +61,13 @@ public sealed class RefBuffer
         return this;
     }
 
+    /// <summary>Exchanges the contents of two buffers of the same length without copying. Nobody may keep spans of them.</summary>
+    public void Exchange(RefBuffer other)
+    {
+        if (Array.Length != other.Array.Length || Length != other.Length) throw new ArgumentException("buffers of different size");
+        (_array, other._array) = (other._array, _array);
+    }
+
     public void Release() => ReleaseLast();
 
     /// <summary>Release that tells whether this was the last reference.</summary>

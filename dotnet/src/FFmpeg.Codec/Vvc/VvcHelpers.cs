@@ -228,7 +228,7 @@ internal static partial class Vvc
 
     // ------------------------------------------------------------------ inter
 
-    private static int HasInterLuma(CodingUnit cu) => cu.PredMode != MODE_INTRA && cu.PredMode != MODE_PLT && cu.TreeType != DUAL_TREE_CHROMA ? 1 : 0;
+    internal static int HasInterLuma(CodingUnit cu) => cu.PredMode != MODE_INTRA && cu.PredMode != MODE_PLT && cu.TreeType != DUAL_TREE_CHROMA ? 1 : 0;
 
     private static bool IsInterLuma(CodingUnit cu) => (cu.PredMode is MODE_INTER or MODE_SKIP) && cu.TreeType != DUAL_TREE_CHROMA;
 

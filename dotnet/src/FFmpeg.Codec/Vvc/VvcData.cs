@@ -1097,7 +1097,8 @@ internal sealed partial class VvcFrame
 
 internal sealed partial class VvcFrameCtx
 {
-    public readonly VvcFrame[] DPB;
+    /// <summary>Entries that are not used are <see cref="NoFrame"/>.</summary>
+    public VvcFrame[] DPB;
     public MpvFrame Frame = null!;
     public readonly VvcFrameParamSets Ps;
     public SliceContext[] Slices = [];
