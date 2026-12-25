@@ -524,6 +524,12 @@ internal sealed partial class H264Slice
         {
             int k = i + (i & 4), b = coef + i * 16, at = o + BlkX[k] * P.Size + BlkY[k] * ls;
             if (lossless) H264Pred.AddLossless<P>(d, at, ls, _mb, b, 4, _chromaPredMode == H264Pred.Vert8);
+            else if (!bypass && (i & 1) == 0 && _nnzCache[Scan8[16 + 16 * c + k]] != 0 && _nnzCache[Scan8[17 + 16 * c + k]] != 0)
+            {
+                // the next block, too, but never one without coefficients: a damaged macroblock may have left some behind
+                H264Idct.Add4Pair<P>(d, at, ls, _mb, b);
+                i++;
+            }
             else if (_nnzCache[Scan8[16 + 16 * c + k]] != 0)
             {
                 if (bypass) H264Idct.AddPixels<P>(d, at, ls, _mb, b, 4);

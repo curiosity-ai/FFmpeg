@@ -90,8 +90,22 @@ public class H264Tests
     [InlineData("mbaff-cavlc.h264", "-coder 0", "yuv420p")]
     [InlineData("mbaff-10bit.h264", "", "yuv420p10le")]
     [InlineData("mbaff-444.h264", "", "yuv444p")]
+    [InlineData("mbaff-422-10bit.h264", "-coder 0", "yuv422p10le")]
+    [InlineData("mbaff-444-10bit.h264", "", "yuv444p10le")]
     public void Libx264Interlaced(string name, string args, string format) =>
         AssertSame(X264(name, args + " -flags +ildct+ilme -x264opts tff=1", "400x240", format), Decode);
+
+    /// <summary>Pictures without noise: whole rows of macroblocks are still or move by whole samples and are predicted by one copy.</summary>
+    [Theory]
+    [InlineData("yuv420p", 0)]
+    [InlineData("yuv422p", 0)]
+    [InlineData("yuv444p", 0)]
+    [InlineData("yuv422p10le", 0)]
+    [InlineData("yuv444p10le", 0)]
+    [InlineData("yuv422p", 1)]
+    [InlineData("yuv444p", 1)]
+    public void StillMacroblocks(string format, int moving) => AssertSame(Media($"h264-still-{moving}-{format}.h264",
+        $"-f lavfi -i testsrc2=s=400x240:r=25{(moving != 0 ? ",scroll=h=0.0125:v=0.0084" : "")} -frames:v 25 -pix_fmt {format} -c:v libx264 -bf 3", systemFFmpeg: true), Decode);
 
     [Fact]
     public void ParserAndStreamCopy() => AssertSame(X264("medium.h264", "-preset medium"), "-map 0:v:0 -c copy -f framecrc");
