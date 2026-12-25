@@ -955,7 +955,6 @@ internal sealed partial class ResidualCoding
     public HPtr<byte> ScanXOff;
     public HPtr<byte> ScanYOff;
     public readonly byte[] SbCodedFlag = new byte[256];
-    public readonly byte[] AbsLevelPass1 = new byte[4096];
     public readonly int[] AbsLevel = new int[4096];
     public byte InferSbCbf;
     public readonly sbyte[] CoeffSignLevel = new sbyte[4096];
