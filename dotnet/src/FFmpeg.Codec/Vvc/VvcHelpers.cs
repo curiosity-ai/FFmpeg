@@ -209,7 +209,7 @@ internal static partial class Vvc
                 for (int o = 0; o < d.Length; o += stride) BinaryPrimitives.WriteUInt64LittleEndian(d[o..], v * 0x0101010101010101u);
                 break;
             default:
-                for (int o = 0; o < d.Length; o += stride) d.Slice(o, width).Fill(v);
+                for (int o = 0; o < d.Length; o += stride) Dsp.Simd.Fill(d.Slice(o, width), v);
                 break;
         }
     }

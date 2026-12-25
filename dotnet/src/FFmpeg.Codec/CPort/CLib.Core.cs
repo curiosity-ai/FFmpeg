@@ -20,37 +20,42 @@ internal interface ICStruct { void Clear(); }
 internal interface ICopy { void CopyObject(object o); }
 internal interface ICStruct<T> : ICStruct, ICopy { void CopyFrom(T o); void ICopy.CopyObject(object o) => CopyFrom((T)o); }
 
+/// <summary>
+/// An element of an array of objects. A reference to an element of a T[] needs a check of the type of the array, for which
+/// shared generic code has to look up T: a call that is not inlined. An array of structs has no such check.
+/// </summary>
+internal struct Cell<T> { public T Value; }
+
 /// <summary>Pointer to structs or to pointers: an array and an index. Elements that are C structs always exist.</summary>
 internal struct SPtr<T>
 {
-    public T[] A;
+    public Cell<T>[] A;
     public int O;
     private static readonly bool s_struct = typeof(ICStruct).IsAssignableFrom(typeof(T)) && typeof(T).IsClass && typeof(T).GetConstructor(Type.EmptyTypes) is not null;
 
-    public SPtr(T[] a, int o = 0) => (A, O) = (a, o);
+    public SPtr(Cell<T>[] a, int o = 0) => (A, O) = (a, o);
     public readonly bool IsNull => A is null;
-    // A reference to an element of a T[] of objects costs a call that checks the type of the array; with a span the check is inlined.
     public ref T this[int i]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get { if (typeof(T).IsValueType) return ref A[O + i]; return ref A.AsSpan()[O + i]; }
+        get => ref A[O + i].Value;
     }
     public ref T V
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get { if (typeof(T).IsValueType) return ref A[O]; return ref A.AsSpan()[O]; }
+        get => ref A[O].Value;
     }
     /// <summary>The element as an object reference, null for a null pointer.</summary>
-    public readonly T Obj => A is null || (uint)O >= (uint)A.Length ? default : A[O];
+    public readonly T Obj => A is null || (uint)O >= (uint)A.Length ? default : A[O].Value;
 
     public static SPtr<T> New(int n)
     {
-        var a = new T[n];
-        if (s_struct) for (int i = 0; i < n; i++) a[i] = Activator.CreateInstance<T>();
+        var a = new Cell<T>[n];
+        if (s_struct) for (int i = 0; i < n; i++) a[i].Value = Activator.CreateInstance<T>();
         return new(a);
     }
     /// <summary>An array of pointers: the elements are null.</summary>
-    public static SPtr<T> NewRefs(int n) => new(new T[n]);
+    public static SPtr<T> NewRefs(int n) => new(new Cell<T>[n]);
     public static SPtr<T> AllocRefs(long n) => NewRefs(n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large"));
     public static SPtr<T> ReallocRefs(SPtr<T> old, long n)
     {
@@ -83,12 +88,12 @@ internal struct SPtr<T>
             Free(old);
             return r;
         }
-        var a = new T[n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large")];
+        var a = new Cell<T>[n is >= 0 and < 1 << 28 ? (int)n : throw FFmpegException.InvalidData("allocation is too large")];
         int k = old.A is null ? 0 : Math.Min(old.A.Length - old.O, a.Length);
         if (k > 0) Array.Copy(old.A, old.O, a, 0, k);
         if (s_struct)
         {
-            for (int i = k; i < a.Length; i++) a[i] = Activator.CreateInstance<T>();
+            for (int i = k; i < a.Length; i++) a[i].Value = Activator.CreateInstance<T>();
             // The elements move to the new array.
             if (old.A is not null) CHeap.Forget(old.A);
             CHeap.Track(a);
@@ -101,23 +106,32 @@ internal struct SPtr<T>
         size = (uint)(n + n / 16 + 32);
         return Realloc(old, size);
     }
-    public static SPtr<T> Of(ReadOnlySpan<T> v) => new(v.ToArray());
-    public static SPtr<T> One(T v) => v is null ? default : new([v]);
-    public void Init(ReadOnlySpan<T> v) => v.CopyTo(A.AsSpan(O));
+    public static SPtr<T> Of(ReadOnlySpan<T> v)
+    {
+        var p = NewRefs(v.Length);
+        p.Init(v);
+        return p;
+    }
+    public static SPtr<T> One(T v) => v is null ? default : new([new() { Value = v }]);
+    public void Init(ReadOnlySpan<T> v)
+    {
+        var a = A.AsSpan(O, v.Length);
+        for (int i = 0; i < v.Length; i++) a[i].Value = v[i];
+    }
     public void CopyFrom(SPtr<T> o)
     {
         for (int i = 0; i < A.Length; i++)
-            if (A[i] is ICStruct<T> s) s.CopyFrom(o.A[o.O + i]); else A[i] = o.A[o.O + i];
+            if (A[i].Value is ICStruct<T> s) s.CopyFrom(o.A[o.O + i].Value); else A[i] = o.A[o.O + i];
     }
     public void Clear(int n)
     {
         for (int i = 0; i < n; i++)
-            if (A[O + i] is ICStruct s && typeof(T).IsClass) s.Clear(); else A[O + i] = default;
+            if (A[O + i].Value is ICStruct s && typeof(T).IsClass) s.Clear(); else A[O + i] = default;
     }
-    public T Get() => A[O++];
-    public T GetDec() => A[O--];
-    public T Put(T v) => A[O++] = v;
-    public T Set(int i, T v) => A[O + i] = v;
+    public T Get() => A[O++].Value;
+    public T GetDec() => A[O--].Value;
+    public T Put(T v) => A[O++].Value = v;
+    public T Set(int i, T v) => A[O + i].Value = v;
 
     public static SPtr<T> operator +(SPtr<T> p, int i) => new(p.A, p.O + i);
     public static SPtr<T> operator -(SPtr<T> p, int i) => new(p.A, p.O - i);

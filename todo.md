@@ -166,7 +166,11 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 - [ ] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`
 
 ## Filters without GPL code (user request 2026-12-24)
-- [ ] Independent implementations in `FFmpeg.Filter/Independent` for the 34 filters of `FFmpeg.Filter.Gpl`; sources per filter in `dotnet/licences/independent-filters.md`
+- [x] 29 of the 34 filters of `FFmpeg.Filter.Gpl` have an independent implementation in `FFmpeg.Filter/Independent`; sources and margins per filter in
+  `dotnet/licences/independent-filters.md`. Whoever writes them must not see the GPL code (sparse checkout without it)
+- [ ] uspp, mcdeint, signature
+- nnedi and super2xsai stay in the GPL package: only GPL sources were found for the trained weights and the algorithm
+- `lutyuv` with `maxval` on 8-bit yuv444p, and automatic yuv420p to yuv411p/yuv410p conversion differ slightly from C (found on the way, not looked into)
 - `CodecPolicy` / `MediaPatents.Block()` keep a program from decoding or encoding formats that may need patent licences; off by default (user decision)
 
 ## Translated code

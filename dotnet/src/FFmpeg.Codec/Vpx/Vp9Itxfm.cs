@@ -81,7 +81,7 @@ internal sealed class Vp9Itxfm
         if (!small) AddHi<P>(tx, type, dst, d, stride, coef, co, n);
         else if (tx == 1) Add8<P>(type, dst, d, stride, coef.AsSpan(co, 64));
         else AddLarge<P>(tx, type, dst, d, stride, coef, co, n);
-        for (int i = 0; i < n; i++) coef.AsSpan(co + i * size, n).Clear();
+        for (int i = 0; i < n; i++) Simd.ClearBlock(coef.AsSpan(co + i * size, n));
     }
 
     private static void Iwht1(int a, int c, int d, int b, Span<int> o, int step)
@@ -108,7 +108,7 @@ internal sealed class Vp9Itxfm
             if (P.Depth == 8) Iwht1((short)c[i] >> 2, (short)c[i + 4] >> 2, (short)c[i + 8] >> 2, (short)c[i + 12] >> 2, t[(4 * i)..], 1);
             else Iwht1(c[i] >> 2, c[i + 4] >> 2, c[i + 8] >> 2, c[i + 12] >> 2, t[(4 * i)..], 1);
         }
-        c.Clear();
+        Simd.ClearBlock(c);
         int max = (1 << P.Depth) - 1;
         for (int i = 0; i < 4; i++)
         {
@@ -197,7 +197,7 @@ internal sealed class Vp9Itxfm
         var x = _x8.AsSpan(0, 4);
         var c01 = Vector256.Create((ReadOnlySpan<int>)c[..8]);
         var c23 = Vector256.Create((ReadOnlySpan<int>)c.Slice(8, 8));
-        c.Clear();
+        Simd.ClearBlock(c);
         x[0] = Vector128.Narrow(c01.GetLower(), c01.GetLower());
         x[1] = Vector128.Narrow(c01.GetUpper(), c01.GetUpper());
         x[2] = Vector128.Narrow(c23.GetLower(), c23.GetLower());
@@ -399,7 +399,7 @@ internal sealed class Vp9Itxfm
     {
         var x = _xHi.AsSpan(0, 4);
         for (int i = 0; i < 4; i++) x[i] = Vector256.Create(Vector128.Create((ReadOnlySpan<int>)c.Slice(4 * i, 4)), Vector128<int>.Zero);
-        c.Clear();
+        Simd.ClearBlock(c);
         RunHi(4, (type & 1) != 0, x);
         Vector128<int> a = x[0].GetLower(), b = x[1].GetLower(), e = x[2].GetLower(), f = x[3].GetLower();
         Simd.Transpose4(ref a, ref b, ref e, ref f);

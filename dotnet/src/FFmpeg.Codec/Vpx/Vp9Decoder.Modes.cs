@@ -1,6 +1,8 @@
 // Port of decode_mode in libavcodec/vp9block.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
 
+using FFmpeg.Codec.Dsp;
+
 namespace FFmpeg.Codec.Vpx;
 
 internal sealed partial class Vp9Decoder
@@ -50,8 +52,8 @@ internal sealed partial class Vp9Decoder
                 for (int y = 0; y < h4; y++)
                     foreach (byte v in _refSegMap.SegMap.AsSpan((y + row) * 8 * _sbCols + col, w4)) id = Math.Min(id, v);
             }
-            _aboveSegPred.AsSpan(col, w4).Fill(1);
-            _leftSegPred.AsSpan(row7, h4).Fill(1);
+            Simd.Fill(_aboveSegPred.AsSpan(col, w4), 1);
+            Simd.Fill(_leftSegPred.AsSpan(row7, h4), 1);
         }
         else
         {
@@ -60,7 +62,7 @@ internal sealed partial class Vp9Decoder
             _leftSegPred.AsSpan(row7, h4).Clear();
         }
         if (h.SegUpdateMap || _intraFrame)
-            for (int y = 0; y < _h4; y++) _cur!.SegMap.AsSpan((row + y) * 8 * _sbCols + col, _w4).Fill((byte)id);
+            for (int y = 0; y < _h4; y++) Simd.Fill(_cur!.SegMap.AsSpan((row + y) * 8 * _sbCols + col, _w4), (byte)id);
         return id;
     }
 
@@ -108,9 +110,9 @@ internal sealed partial class Vp9Decoder
         else
         {
             byte v = KfMode(ref c, a[0], l[0]);
-            m.AsSpan().Fill(v);
-            a[..(2 * _w4)].Fill(v);
-            l[..(2 * _h4)].Fill(v);
+            Simd.Fill(m.AsSpan(), v);
+            Simd.Fill(a[..(2 * _w4)], v);
+            Simd.Fill(l[..(2 * _h4)], v);
         }
         _uvMode = c.Tree(Vp9Tables.IntraModeTree, Vp9Tables.DefaultKfUvmodeProbs.Slice(m[3] * 9, 9));
     }
@@ -139,7 +141,7 @@ internal sealed partial class Vp9Decoder
             }
             else (m[2], m[3]) = (m[0], m[1]);
         }
-        else m.AsSpan().Fill(ReadYMode(ref c, SizeGroup[_bs]));
+        else Simd.Fill(m.AsSpan(), ReadYMode(ref c, SizeGroup[_bs]));
         _uvMode = c.Tree(Vp9Tables.IntraModeTree, _prob.AsSpan(Vp9Tables.UvMode + m[3] * 9, 9));
         _counts[Vp9Tables.CUvMode + m[3] * 10 + _uvMode]++;
     }
@@ -277,7 +279,7 @@ internal sealed partial class Vp9Decoder
                 int off = _bs == 0 ? 3 : _bs == 3 ? 1 : 0;
                 mode = ReadInterMode(ref c, InterCtx(_aboveMode[col + off], _leftMode[row7 + off]));
             }
-            m.AsSpan().Fill(mode);
+            Simd.Fill(m.AsSpan(), mode);
         }
 
         int filterId = 0;
@@ -378,30 +380,30 @@ internal sealed partial class Vp9Decoder
         // contexts
         int w = _w4, hh = _h4;
         byte skip = (byte)B(_skip), tx = (byte)_tx;
-        _aboveSkip.AsSpan(col, w).Fill(skip);
-        _aboveTxfm.AsSpan(col, w).Fill(tx);
-        _abovePartition.AsSpan(col, w).Fill(AbovePartitionCtx[_bs]);
-        _leftSkip.AsSpan(row7, hh).Fill(skip);
-        _leftTxfm.AsSpan(row7, hh).Fill(tx);
-        _leftPartition.AsSpan(row7, hh).Fill(LeftPartitionCtx[_bs]);
+        Simd.Fill(_aboveSkip.AsSpan(col, w), skip);
+        Simd.Fill(_aboveTxfm.AsSpan(col, w), tx);
+        Simd.Fill(_abovePartition.AsSpan(col, w), AbovePartitionCtx[_bs]);
+        Simd.Fill(_leftSkip.AsSpan(row7, hh), skip);
+        Simd.Fill(_leftTxfm.AsSpan(row7, hh), tx);
+        Simd.Fill(_leftPartition.AsSpan(row7, hh), LeftPartitionCtx[_bs]);
         if (!_intraFrame)
         {
             byte intra = (byte)B(_isIntra), comp = (byte)B(_comp), mode = _mode[3];
-            _aboveIntra.AsSpan(col, w).Fill(intra);
-            _aboveComp.AsSpan(col, w).Fill(comp);
-            _aboveMode.AsSpan(col, w).Fill(mode);
-            _leftIntra.AsSpan(row7, hh).Fill(intra);
-            _leftComp.AsSpan(row7, hh).Fill(comp);
-            _leftMode.AsSpan(row7, hh).Fill(mode);
+            Simd.Fill(_aboveIntra.AsSpan(col, w), intra);
+            Simd.Fill(_aboveComp.AsSpan(col, w), comp);
+            Simd.Fill(_aboveMode.AsSpan(col, w), mode);
+            Simd.Fill(_leftIntra.AsSpan(row7, hh), intra);
+            Simd.Fill(_leftComp.AsSpan(row7, hh), comp);
+            Simd.Fill(_leftMode.AsSpan(row7, hh), mode);
             if (!_isIntra)
             {
                 byte vref = (byte)(_comp && h.SignBias[h.VarCompRef0] ? _ref1 : _ref0);
-                _aboveRef.AsSpan(col, w).Fill(vref);
-                _leftRef.AsSpan(row7, hh).Fill(vref);
+                Simd.Fill(_aboveRef.AsSpan(col, w), vref);
+                Simd.Fill(_leftRef.AsSpan(row7, hh), vref);
                 if (h.FilterMode == FilterSwitchable)
                 {
-                    _aboveFilter.AsSpan(col, w).Fill((byte)filterId);
-                    _leftFilter.AsSpan(row7, hh).Fill((byte)filterId);
+                    Simd.Fill(_aboveFilter.AsSpan(col, w), (byte)filterId);
+                    Simd.Fill(_leftFilter.AsSpan(row7, hh), (byte)filterId);
                 }
             }
             var a = _aboveMv.AsSpan(col * 4, w4 * 4);

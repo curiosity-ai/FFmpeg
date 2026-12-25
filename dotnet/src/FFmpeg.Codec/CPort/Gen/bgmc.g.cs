@@ -8,13 +8,10 @@ namespace FFmpeg.Codec.CPort;
 
 internal partial class Als : KbdBase
 {
-    public const int FIRST_QTR = 65536;
     public const int FREQ_BITS = 14;
-    public const int HALF = 131072;
     public const int LUT_BITS = 6;
     public const int LUT_BUFF = 4;
     public const int LUT_SIZE = 64;
-    public const int THIRD_QTR = 196608;
     public const int TOP_VALUE = 262143;
     public const int VALUE_BITS = 18;
     public const int AVERROR_PATCHWELCOME = -1163346256;
@@ -86,93 +83,6 @@ internal partial class Als : KbdBase
     public void ff_bgmc_decode_end(GetBitContext gb)
     {
         skip_bits_long(gb, -(VALUE_BITS - 2));
-    }
-
-    /// <summary>Read and decode a block Gilbert-Moore coded symbol</summary>
-    public void ff_bgmc_decode(GetBitContext gb, uint num, PS32 dst, int delta, uint sx, ref uint h, ref uint l, ref uint v, PU8 cf_lut, PS32 cf_lut_status)
-    {
-        uint i = 0;
-        PU8 lut = bgmc_lut_getp(cf_lut, cf_lut_status, delta);
-        // read current state
-        uint high = h;
-        uint low = l;
-        uint value = v;
-        lut += (int)(sx * (uint)LUT_SIZE);
-        // decode num samples
-        for (i = 0u; i < num; i++)
-        {
-            uint range = high - low + 1u;
-            uint target = ((value - low + 1u << FREQ_BITS) - 1u) / range;
-            uint symbol = (uint)(lut[(int)(target >> FREQ_BITS - LUT_BITS)] << delta);
-            while (cf_table[(int)sx][(int)symbol] > target)
-            {
-                symbol += (uint)(1 << delta);
-            }
-            symbol = (symbol >> delta) - 1u;
-            high = low + (range * cf_table[(int)sx][(int)(symbol << delta)] - (uint)(1 << FREQ_BITS) >> FREQ_BITS);
-            low = low + (range * cf_table[(int)sx][(int)(symbol + 1u << delta)] >> FREQ_BITS);
-            while (true)
-            {
-                if (high >= (uint)HALF)
-                {
-                    if (low >= (uint)HALF)
-                    {
-                        value -= (uint)HALF;
-                        low -= (uint)HALF;
-                        high -= (uint)HALF;
-                    }
-                    else if (low >= (uint)FIRST_QTR && high < (uint)THIRD_QTR)
-                    {
-                        value -= (uint)FIRST_QTR;
-                        low -= (uint)FIRST_QTR;
-                        high -= (uint)FIRST_QTR;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-                low *= 2u;
-                high = 2u * high + 1u;
-                value = 2u * value + get_bits1(gb);
-            }
-            dst.Put((int)symbol);
-        }
-        // save current state
-        h = high;
-        l = low;
-        v = value;
-    }
-
-    public PU8 bgmc_lut_getp(PU8 lut, PS32 lut_status, int delta)
-    {
-        uint i = (uint)av_clip_c(delta, 0, LUT_BUFF - 1);
-        lut += (int)(i * (uint)LUT_SIZE << 4);
-        if (lut_status[(int)i] != delta)
-        {
-            bgmc_lut_fillp(lut, lut_status + (int)i, delta);
-        }
-        return lut;
-    }
-
-    public void bgmc_lut_fillp(PU8 lut, PS32 lut_status, int delta)
-    {
-        uint sx = 0;
-        uint i = 0;
-        for (sx = 0u; sx < 16u; sx++)
-        {
-            for (i = 0u; i < (uint)LUT_SIZE; i++)
-            {
-                uint target = i + 1u << FREQ_BITS - LUT_BITS;
-                uint symbol = (uint)(1 << delta);
-                while (cf_table[(int)sx][(int)symbol] > target)
-                {
-                    symbol += (uint)(1 << delta);
-                }
-                lut.Put((byte)(symbol >> delta));
-            }
-        }
-        lut_status.V = delta;
     }
 
     public static readonly PU16 cf_tables_1 = PU16.Of([
@@ -317,6 +227,38 @@ internal partial class Als : KbdBase
         211, 203, 195, 188, 181, 174, 167, 161, 155, 149, 143, 137, 131, 126, 121, 116, 111, 106, 101, 97, 93, 89, 85, 81, 77, 73, 69, 65, 61,
         58, 55, 52, 49, 46, 43, 40, 37, 34, 32, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 5, 4, 3, 2, 1, 0,
     ]);
+
+    public void bgmc_lut_fillp(PU8 lut, PS32 lut_status, int delta)
+    {
+        uint sx = 0;
+        uint i = 0;
+        for (sx = 0u; sx < 16u; sx++)
+        {
+            for (i = 0u; i < (uint)LUT_SIZE; i++)
+            {
+                uint target = i + 1u << FREQ_BITS - LUT_BITS;
+                uint symbol = (uint)(1 << delta);
+                while (cf_table[(int)sx][(int)symbol] > target)
+                {
+                    symbol += (uint)(1 << delta);
+                }
+                lut.Put((byte)(symbol >> delta));
+            }
+        }
+        lut_status.V = delta;
+    }
+
+    /// <summary>Retune the index of a suitable lookup table for a given delta</summary>
+    public PU8 bgmc_lut_getp(PU8 lut, PS32 lut_status, int delta)
+    {
+        uint i = (uint)av_clip_c(delta, 0, LUT_BUFF - 1);
+        lut += (int)(i * (uint)LUT_SIZE << 4);
+        if (lut_status[(int)i] != delta)
+        {
+            bgmc_lut_fillp(lut, lut_status + (int)i, delta);
+        }
+        return lut;
+    }
 
     public static SPtr<PU16> cf_table => Late_bgmc.cf_table;
 

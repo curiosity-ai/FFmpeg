@@ -101,7 +101,7 @@ internal sealed partial class Vp9Decoder
         int w = Math.Min(_cols - _col, _w4), h = Math.Min(_rows - _row, _h4);
         bool skipInter = !_isIntra && _skip;
         var level = _lfLevel.AsSpan(sb * 64 + row7 * 8 + col7);
-        for (int y = 0; y < _h4; y++) level.Slice(8 * y, _w4).Fill((byte)lvl);
+        for (int y = 0; y < _h4; y++) Simd.Fill(level.Slice(8 * y, _w4), (byte)lvl);
         var mask = _lfMask.AsSpan(sb * 128, 128);
         MaskEdges(mask[..64], 0, 0, row7, col7, w, h, 0, 0, _tx, skipInter);
         if ((_h.SsH | _h.SsV) != 0)

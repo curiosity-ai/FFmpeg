@@ -16,7 +16,7 @@ internal sealed class FilterSpec
     public readonly List<Option> Options = [];
     public readonly Dictionary<(string Unit, string Name), long> Constants = [];
 
-    private static readonly Dictionary<string, string> s_filters = Lines(FilterTables.Filters), s_lists = Lines(FilterTables.Lists);
+    private static readonly Dictionary<string, string> s_filters = Lines(FilterTables.Filters + "\n" + IndependentFilterTables.Filters), s_lists = Lines(FilterTables.Lists);
     private static readonly Dictionary<string, FilterSpec> s_cache = [];
 
     private static Dictionary<string, string> Lines(string s)

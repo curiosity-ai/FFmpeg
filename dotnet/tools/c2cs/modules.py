@@ -197,7 +197,10 @@ MODULES = {
     'VmdAudio': dict(src=['libavcodec/vmdaudio.c'], hook='GameAudio'),
     'BmvAudio': dict(src=['libavcodec/bmvaudio.c'], hook='GameAudio'),
     'DsicinAudio': dict(src=['libavcodec/dsicinaudio.c'], hook='GameAudio'),
-    'Adpcm': dict(src=['libavcodec/adpcm.c'], hook='GameAudio', skip=['ff_adpcm_ima_qt_expand_nibble'], patch={
+    'Adpcm': dict(src=['libavcodec/adpcm.c'], hook='GameAudio', skip=['ff_adpcm_ima_qt_expand_nibble'],
+        hide=['ff_adpcm_%s_decoder' % n for n in  # hand-written: Pcm/AdpcmDecoder.cs
+              'ima_wav ima_qt ima_xbox ima_dk3 ima_dk4 ima_oki ms swf yamaha aica ct'
+              ' ima_apc ima_ssi ima_escape ima_apm ima_alp ima_ws ima_cunning sbpro_2 sbpro_3 sbpro_4 afc dtk'.split()], patch={
         'static int adpcm_decode_frame(': 'void expand_block(ADPCMChannelStatus *c, int16_t *dst, int n, int factor1, int factor2, int scale, GetByteContext *gb);\nstatic int adpcm_decode_frame(',
         '''for (int n = 0; n < 14 && (i * 14 + n < nb_samples); n++) {
                     int32_t sampledat;
@@ -298,3 +301,32 @@ from modules_bsf import MODULES as _BSFS
 MODULES.update(_BSFS)
 from modules_images import MODULES as _IMAGES
 MODULES.update(_IMAGES)
+
+MODULES['AdpcmEnc']['patch'] = {"""        PutBitContext pb;
+        init_put_bits(&pb, dst, pkt_size);
+
+        av_assert0(avctx->trellis == 0);
+
+        for (int i = 0; i < frame->nb_samples; i++) {
+            for (int ch = 0; ch < channels; ch++) {
+                put_bits(&pb, 4, adpcm_ima_qt_compress_sample(c->status + ch, *samples++));
+            }
+        }
+
+        flush_put_bits(&pb);
+""": "        c2cs_ima_encode(&c->status[0], &c->status[channels - 1], samples, dst, frame->nb_samples * channels, channels, 0);\n", """        PutBitContext pb;
+        init_put_bits(&pb, dst, pkt_size);
+
+        av_assert0(avctx->trellis == 0);
+
+        for (int n = frame->nb_samples / 2; n > 0; n--) {
+            for (int ch = 0; ch < channels; ch++) {
+                put_bits(&pb, 4, adpcm_ima_qt_compress_sample(c->status + ch, *samples++));
+                put_bits(&pb, 4, adpcm_ima_qt_compress_sample(c->status + ch, samples[st]));
+            }
+            samples += channels;
+        }
+
+        flush_put_bits(&pb);
+""": "        c2cs_ima_encode(&c->status[0], &c->status[channels - 1], samples, dst, frame->nb_samples / 2 * 2 * channels, channels, 1);\n",
+    'static int adpcm_encode_frame(': 'void c2cs_ima_encode(ADPCMChannelStatus *left, ADPCMChannelStatus *right, const int16_t *samples, uint8_t *dst, int count, int channels, int paired);\nstatic int adpcm_encode_frame('}

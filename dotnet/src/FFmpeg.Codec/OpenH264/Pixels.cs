@@ -319,9 +319,6 @@ internal static class Pixels
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> Row16(ReadOnlySpan<byte> s) => Simd.Widen16(Vector128.Create(s));
-
     /// <summary>Half sample positions right of <paramref name="s"/>: w + 1 columns, w is 8 or 16.</summary>
     public static void HalfHorizontal(byte[] dst, int d, int dStride, byte[] src, int s, int sStride, int w, int h)
     {
@@ -330,8 +327,7 @@ internal static class Pixels
         {
             var row = new ReadOnlySpan<byte>(src, s, 22);
             var to = new Span<byte>(dst, d, 17);
-            H264.H264Qpel.Round(H264.H264Qpel.TapS(Row16(row[..16]), Row16(row.Slice(1, 16)), Row16(row.Slice(2, 16)), Row16(row.Slice(3, 16)),
-                Row16(row.Slice(4, 16)), Row16(row.Slice(5, 16)))).CopyTo(to);
+            H264.H264Qpel.Round(H264.H264Qpel.H16(row)).CopyTo(to);
             if (w == 8) continue;
             int sum = row[16] + row[21] - 5 * (row[17] + row[20]) + 20 * (row[18] + row[19]);
             to[16] = (byte)Math.Clamp((sum + 16) >> 5, 0, 255);
