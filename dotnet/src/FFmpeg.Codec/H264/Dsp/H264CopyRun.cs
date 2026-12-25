@@ -7,7 +7,7 @@ using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
 
-/// <summary>Whole sample prediction of blocks of any multiple of 8 samples in width; the height is a multiple of 4.</summary>
+/// <summary>Whole sample prediction of blocks of any multiple of 8 bytes in width; the height is a multiple of 4.</summary>
 internal static class H264CopyRun
 {
     public static void Copy(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h)
@@ -71,6 +71,17 @@ internal static class H264CopyRun
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public Vector256<byte> Apply(Vector256<byte> a, Vector256<byte> b) => H264Weight.Mix64(a, b, _f);
     }
+
+    /// <summary>The same for samples of 16 bits.</summary>
+    private readonly struct Average2 : IMix
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<byte> Apply(Vector256<byte> a, Vector256<byte> b) =>
+            (Avx2.IsSupported ? Avx2.Average(a.AsUInt16(), b.AsUInt16()) : (a.AsUInt16() + b.AsUInt16() + Vector256<ushort>.One) >>> 1).AsByte();
+    }
+
+    /// <summary>The average of samples of at most 15 bits; the width is in bytes.</summary>
+    public static void Average16(Span<byte> d, int ds, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int ss, int w, int h) => Mix(d, ds, a, b, ss, w, h, new Average2());
 
     /// <summary>The implicitly weighted sum of a and b; <paramref name="weight"/> is that of a, and 32 stands for the average.</summary>
     public static void Mix(Span<byte> d, int ds, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, int ss, int w, int h, int weight)

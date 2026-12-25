@@ -26,9 +26,7 @@ internal sealed partial class H264Slice
     private void LoopFilterRow<P>(int startX, int endX) where P : struct, IPixel
     {
         int row = MbY, lastRow = MbY + (_frameMbaff ? 1 : 0), bd = 6 * (P.Depth - 8);
-        _lfA = 52 + AlphaC0Offset - bd;
-        _lfB = 52 + BetaOffset - bd;
-        _edge.Key = -1;
+        if (_lfA != 52 + AlphaC0Offset - bd || _lfB != 52 + BetaOffset - bd) FindLimits(52 + AlphaC0Offset - bd, 52 + BetaOffset - bd);
         int blockH = _chromaIdc >= 2 ? 16 : 8, cw = _chromaIdc == 3 ? 16 : 8;
         for (int x = startX; x < endX; x++)
             for (int my = row; my <= lastRow; my++)
@@ -145,43 +143,26 @@ internal sealed partial class H264Slice
         return (byte)t[(int)(bs & 3)] | (uint)(byte)t[(int)(bs >> 8 & 3)] << 8 | (uint)(byte)t[(int)(bs >> 16 & 3)] << 16 | (uint)(byte)t[(int)(bs >> 24 & 3)] << 24;
     }
 
-    /// <summary>
-    /// What the filters need to know about the quantisers of an edge: alpha and beta in bytes (of both chroma planes in one value), and
-    /// the limits tc0 for the strengths 0 to 3, a byte each; one more for chroma.
-    /// </summary>
-    private struct EdgeLimits
-    {
-        public int Key;
-        public uint Luma, LumaTc, Chroma, CbTc, CrTc;
-    }
+    /// <summary>For each quantiser alpha and beta in bytes, and the limits tc0 for the strengths 0 to 3, a byte each; one more for chroma.</summary>
+    private readonly uint[] _limits = new uint[128], _tcRows = new uint[128], _tcRowsChroma = new uint[128];
 
-    /// <summary>The limits of the last edge. Most edges of a picture have the same quantisers.</summary>
-    private EdgeLimits _edge;
-
-    /// <summary>Sets <see cref="_edge"/> for the quantisers of the three planes.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void SetLimits(int qp, int qpCb, int qpCr)
-    {
-        int key = qp | qpCb << 8 | qpCr << 16;
-        if (_edge.Key != key) FindLimits(key, qp, qpCb, qpCr);
-    }
-
+    /// <summary>Fills the tables above when the offsets <see cref="_lfA"/> and <see cref="_lfB"/> have changed.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void FindLimits(int key, int qp, int qpCb, int qpCr)
+    private void FindLimits(int offsetA, int offsetB)
     {
-        _edge.Key = key;
-        _edge.Luma = LimitsOf(qp);
-        _edge.LumaTc = TcRow(qp + _lfA);
-        _edge.Chroma = LimitPair(qpCb, qpCr);
-        _edge.CbTc = IncBytes(TcRow(qpCb + _lfA));
-        _edge.CrTc = IncBytes(TcRow(qpCr + _lfA));
+        (_lfA, _lfB) = (offsetA, offsetB);
+        for (int qp = 0; qp <= MaxQp; qp++)
+        {
+            _limits[qp] = H264Tables.Alpha[qp + offsetA] | (uint)H264Tables.Beta[qp + offsetB] << 8;
+            _tcRows[qp] = Tc(qp + offsetA, 0x03020100);
+            _tcRowsChroma[qp] = IncBytes(_tcRows[qp]);
+        }
     }
 
-    private uint LimitsOf(int qp) => H264Tables.Alpha[qp + _lfA] | (uint)H264Tables.Beta[qp + _lfB] << 8;
+    /// <summary>The largest quantiser, that of 14 bit video.</summary>
+    private const int MaxQp = 51 + 6 * 6;
 
-    private static uint TcRow(int indexA) => Tc(indexA, 0x03020100);
-
-    /// <summary>The limits of the four strengths in <paramref name="bs"/> from a row of <see cref="EdgeLimits"/>.</summary>
+    /// <summary>The limits of the four strengths in <paramref name="bs"/> from a row of <see cref="_tcRows"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint ChooseTc(uint row, uint bs)
     {
@@ -190,12 +171,11 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>filter_mb_edgev/h: bS values are packed in bytes; a first value of 4 selects the intra filter.</summary>
-    /// <param name="limits">Alpha and beta in bytes.</param>
-    /// <param name="tc">The limits tc0 of the strengths 0 to 3.</param>
-    private void EdgeLuma<P>(byte[] d, int o, int xs, int ys, uint bs, uint limits, uint tc) where P : struct, IPixel
+    private void EdgeLuma<P>(byte[] d, int o, int xs, int ys, uint bs, int qp) where P : struct, IPixel
     {
-        int alpha = (int)(limits & 0xFF), beta = (int)(limits >> 8);
+        int limits = (int)_limits[qp & 127], alpha = limits & 0xFF, beta = limits >> 8;
         if (alpha == 0 || beta == 0) return;
+        uint tc = _tcRows[qp & 127];
         if (P.Size == 1)
         {
             if ((byte)bs < 4)
@@ -222,15 +202,7 @@ internal sealed partial class H264Slice
         else H264Deblock.LumaIntra<P>(d, o, xs, ys, 16, alpha, beta);
     }
 
-    /// <summary>The same edge of both chroma planes in 4:4:4 video, which are filtered like luma.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void EdgeChroma444<P>(int cb, int cr, int xs, int ys, uint bs, int qpCb, int qpCr) where P : struct, IPixel
-    {
-        EdgeLuma<P>(_cb, cb, xs, ys, bs, LimitsOf(qpCb), TcRow(qpCb + _lfA));
-        EdgeLuma<P>(_cr, cr, xs, ys, bs, LimitsOf(qpCr), TcRow(qpCr + _lfA));
-    }
-
-    /// <summary>The same edge of both chroma planes, with the limits in <see cref="_edge"/>.</summary>
+    /// <summary>The same edge of both chroma planes.</summary>
     private void EdgeChroma<P>(int cb, int cr, int xs, int ys, int n, uint bs, int qpCb, int qpCr) where P : struct, IPixel
     {
         if (P.Depth > 12)
@@ -239,10 +211,10 @@ internal sealed partial class H264Slice
             EdgeChroma<P>(_cr, cr, xs, ys, n, bs, qpCr);
             return;
         }
-        uint ab = _edge.Chroma;
+        uint ab = LimitPair(qpCb, qpCr);
         if (ab == 0) return;
         bool intra = (byte)bs >= 4;
-        ulong tc = intra ? 0 : ChooseTc(_edge.CbTc, bs) | (ulong)ChooseTc(_edge.CrTc, bs) << 32;
+        ulong tc = intra ? 0 : ChooseTc(_tcRowsChroma[qpCb & 127], bs) | (ulong)ChooseTc(_tcRowsChroma[qpCr & 127], bs) << 32;
         if (P.Size == 2)
         {
             if (xs == 2) H264DeblockHigh.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n, P.Depth);
@@ -297,8 +269,7 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>The thresholds alpha and beta, in bytes, of a left edge that meets two macroblocks with the quantisers qa and qb.</summary>
-    private uint LimitPair(int qa, int qb) =>
-        (uint)(H264Tables.Alpha[qa + _lfA] | H264Tables.Beta[qa + _lfB] << 8 | H264Tables.Alpha[qb + _lfA] << 16 | H264Tables.Beta[qb + _lfB] << 24);
+    private uint LimitPair(int qa, int qb) => _limits[qa & 127] | _limits[qb & 127] << 16;
 
     /// <summary>The left edge between a frame and a field macroblock pair: eight bS values and two quantisers.</summary>
     /// <param name="coded">The blocks of the macroblock that have coefficients.</param>

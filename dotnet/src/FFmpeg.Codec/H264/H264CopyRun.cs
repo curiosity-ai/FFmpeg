@@ -7,7 +7,8 @@ namespace FFmpeg.Codec.H264;
 /// <summary>
 /// Neighbouring 16x16 macroblocks with the same references and whole sample vectors, as in still parts of a picture, are predicted by one
 /// wide copy or average. A macroblock is added to the open run when it is decoded; the samples are written when the run ends, before
-/// anything else touches the picture. Only for 8 bit 4:2:0 frames without MBAFF or explicit weights.
+/// anything else touches the picture. Only for 4:2:0 frames without MBAFF or explicit weights; implicit
+/// weights only with 8 bit samples.
 /// </summary>
 internal sealed partial class H264Slice
 {
@@ -26,7 +27,7 @@ internal sealed partial class H264Slice
     {
         _runCount = 0;
         _markMotion = !_frameMbaff && PictureStructure == Pict.Frame;
-        _copyRuns = _markMotion && _bitDepth == 8 && _chromaIdc == 1 && Pwt.UseWeight != 1;
+        _copyRuns = _markMotion && _chromaIdc == 1 && Pwt.UseWeight != 1;
     }
 
     /// <summary>Adds the 16x16 macroblock at the current position to the open run or starts a new one; false if it must be predicted on its own.</summary>
@@ -55,7 +56,7 @@ internal sealed partial class H264Slice
         if (lists == 3 && Pwt.UseWeight == 2)
         {
             weight = Pwt.Implicit[(r0 * 48 + r1) * 2 + (MbY & 1)];
-            if (weight != (sbyte)weight || 64 - weight != (sbyte)(64 - weight)) return false;
+            if (weight != 32 && (_bitDepth > 8 || weight != (sbyte)weight || 64 - weight != (sbyte)(64 - weight))) return false;
         }
         if (lists == 0) return false;
         (_runCount, _runX, _runY, _runLimit, _runWeight) = (1, MbX, MbY, limit, weight);
@@ -76,9 +77,10 @@ internal sealed partial class H264Slice
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void EndRun()
     {
-        int w = 16 * _runCount;
+        // widths and horizontal positions in bytes
+        int size = _bitDepth > 8 ? 2 : 1, w = 16 * _runCount * size, x = _runX * size;
         _runCount = 0;
-        Span<byte> y = _y.AsSpan(_yOff + 16 * (_runX + _runY * _ls)), cb = _cb.AsSpan(_cbOff + 8 * (_runX + _runY * _uvls)), cr = _cr.AsSpan(_crOff + 8 * (_runX + _runY * _uvls));
+        Span<byte> y = _y.AsSpan(_yOff + 16 * (x + _runY * _ls)), cb = _cb.AsSpan(_cbOff + 8 * (x + _runY * _uvls)), cr = _cr.AsSpan(_crOff + 8 * (x + _runY * _uvls));
         if (_runRef0 < 0 || _runRef1 < 0)
         {
             ref readonly var r = ref RefList[_runRef0 >= 0 ? _runRef0 : 48 + _runRef1];
@@ -91,6 +93,13 @@ internal sealed partial class H264Slice
         ref readonly H264Ref a = ref RefList[_runRef0], b = ref RefList[48 + _runRef1];
         RunSource(a, _runMv0, out int ao, out int aoc);
         RunSource(b, _runMv1, out int bo, out int boc);
+        if (size == 2)
+        {
+            H264CopyRun.Average16(y, _ls, a.Buf0.AsSpan(a.Off0 + ao), b.Buf0.AsSpan(b.Off0 + bo), a.Stride, w, 16);
+            H264CopyRun.Average16(cb, _uvls, a.Buf1.AsSpan(a.Off1 + aoc), b.Buf1.AsSpan(b.Off1 + boc), a.UvStride, w >> 1, 8);
+            H264CopyRun.Average16(cr, _uvls, a.Buf2.AsSpan(a.Off2 + aoc), b.Buf2.AsSpan(b.Off2 + boc), a.UvStride, w >> 1, 8);
+            return;
+        }
         H264CopyRun.Mix(y, _ls, a.Buf0.AsSpan(a.Off0 + ao), b.Buf0.AsSpan(b.Off0 + bo), a.Stride, w, 16, _runWeight);
         H264CopyRun.Mix(cb, _uvls, a.Buf1.AsSpan(a.Off1 + aoc), b.Buf1.AsSpan(b.Off1 + boc), a.UvStride, w >> 1, 8, _runWeight);
         H264CopyRun.Mix(cr, _uvls, a.Buf2.AsSpan(a.Off2 + aoc), b.Buf2.AsSpan(b.Off2 + boc), a.UvStride, w >> 1, 8, _runWeight);
@@ -101,7 +110,8 @@ internal sealed partial class H264Slice
     {
         int x = 16 * _runX + ((short)mv >> 2), y = 16 * _runY + (mv >> 18);
         if (WaitForReferences) AwaitReference(pic, y + 16, 16 * _mbHeight);
-        luma = x + y * pic.Stride;
-        chroma = (x >> 1) + (y >> 1) * pic.UvStride;
+        int size = _bitDepth > 8 ? 2 : 1;
+        luma = x * size + y * pic.Stride;
+        chroma = (x >> 1) * size + (y >> 1) * pic.UvStride;
     }
 }

@@ -51,8 +51,7 @@ internal sealed partial class H264Slice
                 _listCountTab[xy] = (byte)ListCount;
                 if (!coded) return;
                 EndRun();
-                int y = _yOff + (MbX + MbY * _ls) * 16;
-                HlResidual<Px8>(type, Qscale == 0 && _sps.TransformBypass, y, _cbOff + (MbX + MbY * _uvls) * 8, _crOff + (MbX + MbY * _uvls) * 8, _ls, _uvls);
+                ResidualOfRun(type);
                 return;
             }
         }
@@ -66,6 +65,25 @@ internal sealed partial class H264Slice
             case 12: HlDecodeMb<Px12>(); break;
             default: HlDecodeMb<Px14>(); break;
         }
+    }
+
+    private void ResidualOfRun(int type)
+    {
+        switch (_bitDepth)
+        {
+            case 8: ResidualOfRun<Px8>(type); break;
+            case 9: ResidualOfRun<Px9>(type); break;
+            case 10: ResidualOfRun<Px10>(type); break;
+            case 12: ResidualOfRun<Px12>(type); break;
+            default: ResidualOfRun<Px14>(type); break;
+        }
+    }
+
+    /// <summary>Adds the residual of a macroblock that has been predicted as part of a copy run.</summary>
+    private void ResidualOfRun<P>(int type) where P : struct, IPixel
+    {
+        int x = MbX * P.Size, chroma = (x + MbY * _uvls) * 8;
+        HlResidual<P>(type, Qscale == 0 && _sps.TransformBypass, _yOff + (x + MbY * _ls) * 16, _cbOff + chroma, _crOff + chroma, _ls, _uvls);
     }
 
     private void HlDecodeMb<P>() where P : struct, IPixel
