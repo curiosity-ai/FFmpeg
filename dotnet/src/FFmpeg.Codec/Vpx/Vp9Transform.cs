@@ -18,7 +18,30 @@ internal interface IVp9Lanes<V, W>
     static abstract W Sub(W a, W b);
     /// <summary>(a + 8192) >> 14.</summary>
     static abstract V Round(W a);
+    /// <summary>The operands of <see cref="Mul"/>, which are usually shared by two of them.</summary>
+    static abstract W Zip(V a, V b);
+    /// <summary>(a * ca + b * cb + 8192) >> 14.</summary>
+    static abstract V Mul(W zipped, short ca, short cb);
+    /// <summary>(a * c + 8192) >> 14.</summary>
+    static abstract V Scale(V a, short c);
 }
+
+/// <summary>Which inputs of a transform are zero. Most blocks have only a few low frequencies, and that saves most of the first steps.</summary>
+internal interface IVp9Inputs
+{
+    /// <summary>The upper half is zero.</summary>
+    static abstract bool HalfZero { get; }
+    /// <summary>Only the lowest quarter is not zero.</summary>
+    static abstract bool MostZero { get; }
+}
+internal readonly struct AllInputs : IVp9Inputs { public static bool HalfZero => false; public static bool MostZero => false; }
+internal readonly struct LowInputs : IVp9Inputs { public static bool HalfZero => true; public static bool MostZero => false; }
+internal readonly struct FewInputs : IVp9Inputs { public static bool HalfZero => true; public static bool MostZero => true; }
+
+/// <summary>Distance of the inputs of a transform: 2 when it does the even inputs of the next larger one.</summary>
+internal interface IVp9Step { static abstract int Step { get; } }
+internal readonly struct EveryInput : IVp9Step { public static int Step => 1; }
+internal readonly struct EvenInputs : IVp9Step { public static int Step => 2; }
 
 /// <summary>Eight 16 bit lanes.</summary>
 internal readonly struct Lanes8 : IVp9Lanes<Vector128<short>, Lanes8.Wide>
@@ -47,6 +70,25 @@ internal readonly struct Lanes8 : IVp9Lanes<Vector128<short>, Lanes8.Wide>
     {
         var r = Vector128.Create(1 << 13);
         return Simd.PackSs((a.Lo + r) >> 14, (a.Hi + r) >> 14);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Wide Zip(Vector128<short> a, Vector128<short> b) => new(Simd.ZipLow(a, b).AsInt32(), Simd.ZipHigh(a, b).AsInt32());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<short> Mul(Wide z, short ca, short cb)
+    {
+        var k = Vector128.Create((ushort)ca | cb << 16).AsInt16();
+        var r = Vector128.Create(1 << 13);
+        if (AvxVnni.IsSupported)
+            return Sse2.PackSignedSaturate(AvxVnni.MultiplyWideningAndAdd(r, z.Lo.AsInt16(), k) >> 14, AvxVnni.MultiplyWideningAndAdd(r, z.Hi.AsInt16(), k) >> 14);
+        return Simd.PackSs((Simd.MulAddPairs(z.Lo.AsInt16(), k) + r) >> 14, (Simd.MulAddPairs(z.Hi.AsInt16(), k) + r) >> 14);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<short> Scale(Vector128<short> a, short c)
+    {
+        if (Ssse3.IsSupported) return Ssse3.MultiplyHighRoundScale(a, Vector128.Create((short)(2 * c)));
+        return Mul(Zip(a, Vector128<short>.Zero), c, 0);
     }
 }
 
@@ -85,6 +127,77 @@ internal readonly struct Lanes16 : IVp9Lanes<Vector256<short>, Lanes16.Wide>
         if (Avx2.IsSupported) return Avx2.PackSignedSaturate(lo, hi);
         return Vector256.Create(Simd.PackSs(lo.GetLower(), hi.GetLower()), Simd.PackSs(lo.GetUpper(), hi.GetUpper()));
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Wide Zip(Vector256<short> a, Vector256<short> b)
+    {
+        if (Avx2.IsSupported) return new(Avx2.UnpackLow(a, b).AsInt32(), Avx2.UnpackHigh(a, b).AsInt32());
+        Lanes8.Wide l = Lanes8.Zip(a.GetLower(), b.GetLower()), h = Lanes8.Zip(a.GetUpper(), b.GetUpper());
+        return new(Vector256.Create(l.Lo, h.Lo), Vector256.Create(l.Hi, h.Hi));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<short> Mul(Wide z, short ca, short cb)
+    {
+        var k = Vector256.Create((ushort)ca | cb << 16).AsInt16();
+        var r = Vector256.Create(1 << 13);
+        if (AvxVnni.IsSupported)
+            return Avx2.PackSignedSaturate(AvxVnni.MultiplyWideningAndAdd(r, z.Lo.AsInt16(), k) >> 14, AvxVnni.MultiplyWideningAndAdd(r, z.Hi.AsInt16(), k) >> 14);
+        if (Avx2.IsSupported) return Avx2.PackSignedSaturate((Avx2.MultiplyAddAdjacent(z.Lo.AsInt16(), k) + r) >> 14, (Avx2.MultiplyAddAdjacent(z.Hi.AsInt16(), k) + r) >> 14);
+        return Vector256.Create(Lanes8.Mul(new(z.Lo.GetLower(), z.Hi.GetLower()), ca, cb), Lanes8.Mul(new(z.Lo.GetUpper(), z.Hi.GetUpper()), ca, cb));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<short> Scale(Vector256<short> a, short c)
+    {
+        if (Avx2.IsSupported) return Avx2.MultiplyHighRoundScale(a, Vector256.Create((short)(2 * c)));
+        return Vector256.Create(Lanes8.Scale(a.GetLower(), c), Lanes8.Scale(a.GetUpper(), c));
+    }
+}
+
+/// <summary>32 lanes of 16 bits, only used with AVX-512BW.</summary>
+internal readonly struct Lanes32 : IVp9Lanes<Vector512<short>, Lanes32.Wide>
+{
+    public readonly struct Wide(Vector512<int> lo, Vector512<int> hi)
+    {
+        public readonly Vector512<int> Lo = lo, Hi = hi;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector512<short> Add(Vector512<short> a, Vector512<short> b) => a + b;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector512<short> Sub(Vector512<short> a, Vector512<short> b) => a - b;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector512<short> Neg(Vector512<short> a) => -a;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Wide Mad(Vector512<short> a, Vector512<short> b, short ca, short cb)
+    {
+        var k = Vector512.Create((ushort)ca | cb << 16).AsInt16();
+        return new(Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(a, b), k), Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(a, b), k));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Wide Add(Wide a, Wide b) => new(a.Lo + b.Lo, a.Hi + b.Hi);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Wide Sub(Wide a, Wide b) => new(a.Lo - b.Lo, a.Hi - b.Hi);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<short> Round(Wide a)
+    {
+        var r = Vector512.Create(1 << 13);
+        return Avx512BW.PackSignedSaturate((a.Lo + r) >> 14, (a.Hi + r) >> 14);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Wide Zip(Vector512<short> a, Vector512<short> b) => new(Avx512BW.UnpackLow(a, b).AsInt32(), Avx512BW.UnpackHigh(a, b).AsInt32());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<short> Mul(Wide z, short ca, short cb)
+    {
+        var k = Vector512.Create((ushort)ca | cb << 16).AsInt16();
+        if (!AvxVnni.V512.IsSupported) return Round(new(Avx512BW.MultiplyAddAdjacent(z.Lo.AsInt16(), k), Avx512BW.MultiplyAddAdjacent(z.Hi.AsInt16(), k)));
+        var r = Vector512.Create(1 << 13);
+        return Avx512BW.PackSignedSaturate(AvxVnni.V512.MultiplyWideningAndAdd(r, z.Lo.AsInt16(), k) >> 14, AvxVnni.V512.MultiplyWideningAndAdd(r, z.Hi.AsInt16(), k) >> 14);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector512<short> Scale(Vector512<short> a, short c) => Avx512BW.MultiplyHighRoundScale(a, Vector512.Create((short)(2 * c)));
 }
 
 /// <summary>
@@ -112,66 +225,113 @@ internal readonly struct Lanes8Hi : IVp9Lanes<Vector256<int>, Lanes8Hi.Wide>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Wide Add(Wide a, Wide b) => new(a.Hi + b.Hi, a.Lo + b.Lo);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Wide Sub(Wide a, Wide b) => new(a.Hi - b.Hi, a.Lo - b.Lo);
     [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Round(Wide a) => (a.Hi + ((a.Lo + Vector256.Create(1 << 13)) >> 8)) >> 6;
+    // nothing is gained by sharing here
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Wide Zip(Vector256<int> a, Vector256<int> b) => new(a, b);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Mul(Wide z, short ca, short cb) => Round(Mad(z.Hi, z.Lo, ca, cb));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public static Vector256<int> Scale(Vector256<int> a, short c) => Round(new((a >> 8) * c, (a & Vector256.Create(255)) * c));
 }
 
-/// <summary>In-place 1-D inverse transforms; element k of the span holds input/output k of every lane.</summary>
+/// <summary>
+/// 1-D inverse transforms. The small ones work on local variables of the caller; the larger ones on spans whose element k holds
+/// input or output k of every lane.
+/// </summary>
 internal static class Vp9Transform<O, V, W> where O : struct, IVp9Lanes<V, W>
 {
-    /// <summary>(a * ca + b * cb + 8192) >> 14.</summary>
+    /// <summary>p = a * ca + b * cb, q = a * cc + b * cd, rounded. <paramref name="b"/> is one of the inputs that may be zero.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static V Mul(V a, V b, short ca, short cb) => O.Round(O.Mad(a, b, ca, cb));
-
-    public static void Idct4(Span<V> x)
+    private static void Rotate<Z>(V a, V b, short ca, short cb, short cc, short cd, out V p, out V q) where Z : struct, IVp9Inputs
     {
-        x = x[..4];
-        V a = x[0], b = x[1], c = x[2], d = x[3];
-        V t0 = Mul(a, c, 11585, 11585), t1 = Mul(a, c, 11585, -11585);
-        V t2 = Mul(b, d, 6270, -15137), t3 = Mul(b, d, 15137, 6270);
-        x[0] = O.Add(t0, t3);
-        x[1] = O.Add(t1, t2);
-        x[2] = O.Sub(t1, t2);
-        x[3] = O.Sub(t0, t3);
+        if (Z.HalfZero)
+        {
+            p = O.Scale(a, ca);
+            q = O.Scale(a, cc);
+        }
+        else Rotate(a, b, ca, cb, cc, cd, out p, out q);
     }
 
-    public static void Iadst4(Span<V> x)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Rotate(V a, V b, short ca, short cb, short cc, short cd, out V p, out V q)
     {
-        x = x[..4];
-        V a = x[0], b = x[1], c = x[2], d = x[3];
-        x[0] = O.Round(O.Add(O.Mad(a, c, 5283, 15212), O.Mad(d, b, 9929, 13377)));
-        x[1] = O.Round(O.Add(O.Mad(a, c, 9929, -5283), O.Mad(d, b, -15212, 13377)));
-        x[2] = O.Round(O.Add(O.Mad(a, c, 13377, -13377), O.Mad(d, b, 13377, 0)));
-        x[3] = O.Round(O.Add(O.Mad(a, c, 15212, 9929), O.Mad(d, b, -5283, -13377)));
+        W z = O.Zip(a, b);
+        p = O.Mul(z, ca, cb);
+        q = O.Mul(z, cc, cd);
     }
 
-    public static void Idct8(Span<V> x)
+    /// <summary>(a, b) = (a + b, a - b); <paramref name="b"/> comes from inputs of the second quarter.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly<Z>(ref V a, ref V b) where Z : struct, IVp9Inputs
     {
-        x = x[..8];
-        V t0a = Mul(x[0], x[4], 11585, 11585), t1a = Mul(x[0], x[4], 11585, -11585);
-        V t2a = Mul(x[2], x[6], 6270, -15137), t3a = Mul(x[2], x[6], 15137, 6270);
-        V t4a = Mul(x[1], x[7], 3196, -16069), t7a = Mul(x[1], x[7], 16069, 3196);
-        V t5a = Mul(x[5], x[3], 13623, -9102), t6a = Mul(x[5], x[3], 9102, 13623);
-        V t0 = O.Add(t0a, t3a), t1 = O.Add(t1a, t2a), t2 = O.Sub(t1a, t2a), t3 = O.Sub(t0a, t3a);
-        V t4 = O.Add(t4a, t5a), t7 = O.Add(t7a, t6a);
-        t5a = O.Sub(t4a, t5a);
-        t6a = O.Sub(t7a, t6a);
-        V t5 = Mul(t6a, t5a, 11585, -11585), t6 = Mul(t6a, t5a, 11585, 11585);
-        x[0] = O.Add(t0, t7);
-        x[1] = O.Add(t1, t6);
-        x[2] = O.Add(t2, t5);
-        x[3] = O.Add(t3, t4);
-        x[4] = O.Sub(t3, t4);
-        x[5] = O.Sub(t2, t5);
-        x[6] = O.Sub(t1, t6);
-        x[7] = O.Sub(t0, t7);
+        if (Z.MostZero) b = a; else Butterfly(ref a, ref b);
     }
 
-    public static void Iadst8(Span<V> x)
+    /// <summary><see cref="Rotate{Z}"/> for inputs of the second and third quarter.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void RotateMiddle<Z>(V a, V b, short ca, short cb, short cc, short cd, out V p, out V q) where Z : struct, IVp9Inputs
     {
-        x = x[..8];
-        W t0a = O.Mad(x[7], x[0], 16305, 1606), t1a = O.Mad(x[7], x[0], 1606, -16305);
-        W t2a = O.Mad(x[5], x[2], 14449, 7723), t3a = O.Mad(x[5], x[2], 7723, -14449);
-        W t4a = O.Mad(x[3], x[4], 10394, 12665), t5a = O.Mad(x[3], x[4], 12665, -10394);
-        W t6a = O.Mad(x[1], x[6], 4756, 15679), t7a = O.Mad(x[1], x[6], 15679, -4756);
+        if (Z.MostZero) p = q = default!; else Rotate<Z>(a, b, ca, cb, cc, cd, out p, out q);
+    }
+
+    /// <summary>(a, b) = (a + b, a - b).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly(ref V a, ref V b)
+    {
+        V t = O.Sub(a, b);
+        a = O.Add(a, b);
+        b = t;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Idct4(ref V a, ref V b, ref V c, ref V d)
+    {
+        Rotate(a, c, 11585, 11585, 11585, -11585, out V t0, out V t1);
+        Rotate(b, d, 6270, -15137, 15137, 6270, out V t2, out V t3);
+        a = O.Add(t0, t3);
+        b = O.Add(t1, t2);
+        c = O.Sub(t1, t2);
+        d = O.Sub(t0, t3);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Iadst4(ref V a, ref V b, ref V c, ref V d)
+    {
+        V x0 = O.Round(O.Add(O.Mad(a, c, 5283, 15212), O.Mad(d, b, 9929, 13377)));
+        V x1 = O.Round(O.Add(O.Mad(a, c, 9929, -5283), O.Mad(d, b, -15212, 13377)));
+        V x2 = O.Round(O.Add(O.Mad(a, c, 13377, -13377), O.Mad(d, b, 13377, 0)));
+        d = O.Round(O.Add(O.Mad(a, c, 15212, 9929), O.Mad(d, b, -5283, -13377)));
+        (a, b, c) = (x0, x1, x2);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Idct8<Z>(ref V x0, ref V x1, ref V x2, ref V x3, ref V x4, ref V x5, ref V x6, ref V x7) where Z : struct, IVp9Inputs
+    {
+        V t0, t1;
+        if (Z.HalfZero) t0 = t1 = O.Scale(x0, 11585);
+        else Rotate(x0, x4, 11585, 11585, 11585, -11585, out t0, out t1);
+        RotateMiddle<Z>(x2, x6, 6270, -15137, 15137, 6270, out V t2, out V t3);
+        Rotate<Z>(x1, x7, 3196, -16069, 16069, 3196, out V t4, out V t7);
+        RotateMiddle<Z>(x3, x5, -9102, 13623, 13623, 9102, out V t5, out V t6);
+        Butterfly<Z>(ref t0, ref t3);
+        Butterfly<Z>(ref t1, ref t2);
+        Butterfly<Z>(ref t4, ref t5);
+        Butterfly<Z>(ref t7, ref t6);
+        Rotate(t6, t5, 11585, -11585, 11585, 11585, out t5, out t6);
+        x0 = O.Add(t0, t7);
+        x1 = O.Add(t1, t6);
+        x2 = O.Add(t2, t5);
+        x3 = O.Add(t3, t4);
+        x4 = O.Sub(t3, t4);
+        x5 = O.Sub(t2, t5);
+        x6 = O.Sub(t1, t6);
+        x7 = O.Sub(t0, t7);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Iadst8(ref V x0, ref V x1, ref V x2, ref V x3, ref V x4, ref V x5, ref V x6, ref V x7)
+    {
+        W t0a = O.Mad(x7, x0, 16305, 1606), t1a = O.Mad(x7, x0, 1606, -16305);
+        W t2a = O.Mad(x5, x2, 14449, 7723), t3a = O.Mad(x5, x2, 7723, -14449);
+        W t4a = O.Mad(x3, x4, 10394, 12665), t5a = O.Mad(x3, x4, 12665, -10394);
+        W t6a = O.Mad(x1, x6, 4756, 15679), t7a = O.Mad(x1, x6, 15679, -4756);
         V t0 = O.Round(O.Add(t0a, t4a)), t1 = O.Round(O.Add(t1a, t5a));
         V t2 = O.Round(O.Add(t2a, t6a)), t3 = O.Round(O.Add(t3a, t7a));
         V t4 = O.Round(O.Sub(t0a, t4a)), t5 = O.Round(O.Sub(t1a, t5a));
@@ -180,159 +340,144 @@ internal static class Vp9Transform<O, V, W> where O : struct, IVp9Lanes<V, W>
         t5a = O.Mad(t4, t5, 6270, -15137);
         t6a = O.Mad(t7, t6, 15137, -6270);
         t7a = O.Mad(t7, t6, 6270, 15137);
-        x[0] = O.Add(t0, t2);
-        x[7] = O.Neg(O.Add(t1, t3));
+        x0 = O.Add(t0, t2);
+        x7 = O.Neg(O.Add(t1, t3));
         t2 = O.Sub(t0, t2);
         t3 = O.Sub(t1, t3);
-        x[1] = O.Neg(O.Round(O.Add(t4a, t6a)));
-        x[6] = O.Round(O.Add(t5a, t7a));
+        x1 = O.Neg(O.Round(O.Add(t4a, t6a)));
+        x6 = O.Round(O.Add(t5a, t7a));
         t6 = O.Round(O.Sub(t4a, t6a));
         t7 = O.Round(O.Sub(t5a, t7a));
-        x[3] = O.Neg(Mul(t2, t3, 11585, 11585));
-        x[4] = Mul(t2, t3, 11585, -11585);
-        x[2] = Mul(t6, t7, 11585, 11585);
-        x[5] = O.Neg(Mul(t6, t7, 11585, -11585));
+        // the sign changes after the rounding
+        Rotate(t2, t3, 11585, 11585, 11585, -11585, out x3, out x4);
+        x3 = O.Neg(x3);
+        Rotate(t6, t7, 11585, 11585, 11585, -11585, out x2, out x5);
+        x5 = O.Neg(x5);
     }
 
-    /// <summary>The odd inputs of a 16 point IDCT, <paramref name="x"/>[i] is input 2 * i + 1; leaves t8a, t9, t10a, t11, t12, t13a, t14, t15a.</summary>
+    /// <summary>The odd inputs of a 16 point IDCT, xi is input 2 * i + 1; leaves t8a, t9, t10a, t11, t12, t13a, t14, t15a.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Odd16<Z>(ref V x0, ref V x1, ref V x2, ref V x3, ref V x4, ref V x5, ref V x6, ref V x7) where Z : struct, IVp9Inputs
+    {
+        Rotate<Z>(x0, x7, 1606, -16305, 16305, 1606, out V t8, out V t15);
+        RotateMiddle<Z>(x3, x4, -10394, 12665, 12665, 10394, out V t9, out V t14);
+        RotateMiddle<Z>(x2, x5, 7723, -14449, 14449, 7723, out V t10, out V t13);
+        Rotate<Z>(x1, x6, -4756, 15679, 15679, 4756, out V t11, out V t12);
+        Butterfly<Z>(ref t8, ref t9);
+        Butterfly<Z>(ref t11, ref t10);
+        Butterfly<Z>(ref t12, ref t13);
+        Butterfly<Z>(ref t15, ref t14);
+        Rotate(t14, t9, 6270, -15137, 15137, 6270, out t9, out t14);
+        Rotate(t13, t10, -15137, -6270, 6270, -15137, out t10, out t13);
+        x0 = O.Add(t8, t11);
+        x7 = O.Add(t15, t12);
+        x1 = O.Add(t9, t10);
+        x6 = O.Add(t14, t13);
+        Rotate(O.Sub(t14, t13), O.Sub(t9, t10), 11585, -11585, 11585, 11585, out x2, out x5);
+        Rotate(O.Sub(t15, t12), O.Sub(t8, t11), 11585, -11585, 11585, 11585, out x3, out x4);
+    }
+
+    /// <summary>16 points; the result goes to <paramref name="o"/>, which may be the same span.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Odd16(Span<V> x)
+    public static void Idct16<Z, S>(ReadOnlySpan<V> x, Span<V> o) where Z : struct, IVp9Inputs where S : struct, IVp9Step
     {
-        x = x[..8];
-        V t8a = Mul(x[0], x[7], 1606, -16305), t15a = Mul(x[0], x[7], 16305, 1606);
-        V t9a = Mul(x[4], x[3], 12665, -10394), t14a = Mul(x[4], x[3], 10394, 12665);
-        V t10a = Mul(x[2], x[5], 7723, -14449), t13a = Mul(x[2], x[5], 14449, 7723);
-        V t11a = Mul(x[6], x[1], 15679, -4756), t12a = Mul(x[6], x[1], 4756, 15679);
-        V t8 = O.Add(t8a, t9a), t9 = O.Sub(t8a, t9a), t10 = O.Sub(t11a, t10a), t11 = O.Add(t11a, t10a);
-        V t12 = O.Add(t12a, t13a), t13 = O.Sub(t12a, t13a), t14 = O.Sub(t15a, t14a), t15 = O.Add(t15a, t14a);
-        t9a = Mul(t14, t9, 6270, -15137);
-        t14a = Mul(t14, t9, 15137, 6270);
-        t10a = Mul(t13, t10, -15137, -6270);
-        t13a = Mul(t13, t10, 6270, -15137);
-        x[0] = O.Add(t8, t11);
-        x[1] = O.Add(t9a, t10a);
-        t10 = O.Sub(t9a, t10a);
-        t11a = O.Sub(t8, t11);
-        t12a = O.Sub(t15, t12);
-        t13 = O.Sub(t14a, t13a);
-        x[6] = O.Add(t14a, t13a);
-        x[7] = O.Add(t15, t12);
-        x[2] = Mul(t13, t10, 11585, -11585);
-        x[5] = Mul(t13, t10, 11585, 11585);
-        x[3] = Mul(t12a, t11a, 11585, -11585);
-        x[4] = Mul(t12a, t11a, 11585, 11585);
-    }
-
-    /// <param name="t">Scratch space of 16 elements.</param>
-    public static void Idct16(Span<V> x, Span<V> t)
-    {
-        x = x[..16];
-        t = t[..16];
-        for (int i = 0; i < 8; i++)
+        int step = S.Step;
+        x = x[..(16 * step)];
+        o = o[..16];
+        V e0 = x[0], e1 = x[2 * step], e2 = x[4 * step], e3 = x[6 * step], e4 = default!, e5 = default!, e6 = default!, e7 = default!;
+        V o0 = x[step], o1 = x[3 * step], o2 = x[5 * step], o3 = x[7 * step], o4 = default!, o5 = default!, o6 = default!, o7 = default!;
+        if (!Z.HalfZero)
         {
-            t[i] = x[2 * i];
-            t[i + 8] = x[2 * i + 1];
+            (e4, e5, e6, e7) = (x[8 * step], x[10 * step], x[12 * step], x[14 * step]);
+            (o4, o5, o6, o7) = (x[9 * step], x[11 * step], x[13 * step], x[15 * step]);
         }
-        Idct8(t);
-        Odd16(t[8..]);
-        for (int i = 0; i < 8; i++)
-        {
-            V a = t[i], b = t[15 - i];
-            x[i] = O.Add(a, b);
-            x[15 - i] = O.Sub(a, b);
-        }
+        Idct8<Z>(ref e0, ref e1, ref e2, ref e3, ref e4, ref e5, ref e6, ref e7);
+        Odd16<Z>(ref o0, ref o1, ref o2, ref o3, ref o4, ref o5, ref o6, ref o7);
+        o[0] = O.Add(e0, o7);
+        o[1] = O.Add(e1, o6);
+        o[2] = O.Add(e2, o5);
+        o[3] = O.Add(e3, o4);
+        o[4] = O.Add(e4, o3);
+        o[5] = O.Add(e5, o2);
+        o[6] = O.Add(e6, o1);
+        o[7] = O.Add(e7, o0);
+        o[8] = O.Sub(e7, o0);
+        o[9] = O.Sub(e6, o1);
+        o[10] = O.Sub(e5, o2);
+        o[11] = O.Sub(e4, o3);
+        o[12] = O.Sub(e3, o4);
+        o[13] = O.Sub(e2, o5);
+        o[14] = O.Sub(e1, o6);
+        o[15] = O.Sub(e0, o7);
     }
 
-    /// <summary>First half of the odd part of the 32 point IDCT.</summary>
+    /// <summary>The odd inputs x[1], x[3], ... x[31] of the 32 point IDCT; leaves t16 ... t31 as added to the even part.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Odd32A(Span<V> x)
-    {
-        x = x[..16];
-        // input 2 * i + 1 is x[i]
-        V t16a = Mul(x[0], x[15], 804, -16364), t31a = Mul(x[0], x[15], 16364, 804);
-        V t17a = Mul(x[8], x[7], 12140, -11003), t30a = Mul(x[8], x[7], 11003, 12140);
-        V t18a = Mul(x[4], x[11], 7005, -14811), t29a = Mul(x[4], x[11], 14811, 7005);
-        V t19a = Mul(x[12], x[3], 15426, -5520), t28a = Mul(x[12], x[3], 5520, 15426);
-        V t16 = O.Add(t16a, t17a), t17 = O.Sub(t16a, t17a), t18 = O.Sub(t19a, t18a), t19 = O.Add(t19a, t18a);
-        V t28 = O.Add(t28a, t29a), t29 = O.Sub(t28a, t29a), t30 = O.Sub(t31a, t30a), t31 = O.Add(t31a, t30a);
-        t17a = Mul(t30, t17, 3196, -16069);
-        t30a = Mul(t30, t17, 16069, 3196);
-        t18a = Mul(t29, t18, -16069, -3196);
-        t29a = Mul(t29, t18, 3196, -16069);
-
-        V t20a = Mul(x[2], x[13], 3981, -15893), t27a = Mul(x[2], x[13], 15893, 3981);
-        V t21a = Mul(x[10], x[5], 14053, -8423), t26a = Mul(x[10], x[5], 8423, 14053);
-        V t22a = Mul(x[6], x[9], 9760, -13160), t25a = Mul(x[6], x[9], 13160, 9760);
-        V t23a = Mul(x[14], x[1], 16207, -2404), t24a = Mul(x[14], x[1], 2404, 16207);
-
-        x[0] = O.Add(t16, t19);
-        x[1] = O.Add(t17a, t18a);
-        x[2] = O.Sub(t17a, t18a);
-        x[3] = O.Sub(t16, t19);
-        x[12] = O.Sub(t31, t28);
-        x[13] = O.Sub(t30a, t29a);
-        x[14] = O.Add(t30a, t29a);
-        x[15] = O.Add(t31, t28);
-
-        V t20 = O.Add(t20a, t21a), t21 = O.Sub(t20a, t21a), t22 = O.Sub(t23a, t22a), t23 = O.Add(t23a, t22a);
-        V t24 = O.Add(t24a, t25a), t25 = O.Sub(t24a, t25a), t26 = O.Sub(t27a, t26a), t27 = O.Add(t27a, t26a);
-        t21a = Mul(t26, t21, 13623, -9102);
-        t26a = Mul(t26, t21, 9102, 13623);
-        t22a = Mul(t25, t22, -9102, -13623);
-        t25a = Mul(t25, t22, 13623, -9102);
-        x[4] = O.Sub(t23, t20);
-        x[5] = O.Sub(t22a, t21a);
-        x[6] = O.Add(t22a, t21a);
-        x[7] = O.Add(t23, t20);
-        x[8] = O.Add(t24, t27);
-        x[9] = O.Add(t25a, t26a);
-        x[10] = O.Sub(t25a, t26a);
-        x[11] = O.Sub(t24, t27);
-    }
-
-    /// <summary>Second half: leaves t16 ... t31 as added to the even part.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Odd32B(Span<V> x)
-    {
-        x = x[..16];
-        V t18a = Mul(x[13], x[2], 6270, -15137), t29a = Mul(x[13], x[2], 15137, 6270);
-        V t19 = Mul(x[12], x[3], 6270, -15137), t28 = Mul(x[12], x[3], 15137, 6270);
-        V t20 = Mul(x[11], x[4], -15137, -6270), t27 = Mul(x[11], x[4], 6270, -15137);
-        V t21a = Mul(x[10], x[5], -15137, -6270), t26a = Mul(x[10], x[5], 6270, -15137);
-        V t16a = x[0], t17 = x[1], t22 = x[6], t23a = x[7], t24a = x[8], t25 = x[9], t30 = x[14], t31a = x[15];
-        x[0] = O.Add(t16a, t23a);
-        x[1] = O.Add(t17, t22);
-        x[2] = O.Add(t18a, t21a);
-        x[3] = O.Add(t19, t20);
-        x[12] = O.Add(t28, t27);
-        x[13] = O.Add(t29a, t26a);
-        x[14] = O.Add(t30, t25);
-        x[15] = O.Add(t31a, t24a);
-        V t20a = O.Sub(t19, t20), t21 = O.Sub(t18a, t21a), t22a = O.Sub(t17, t22), t23 = O.Sub(t16a, t23a);
-        V t24 = O.Sub(t31a, t24a), t25a = O.Sub(t30, t25), t26 = O.Sub(t29a, t26a), t27a = O.Sub(t28, t27);
-        x[4] = Mul(t27a, t20a, 11585, -11585);
-        x[11] = Mul(t27a, t20a, 11585, 11585);
-        x[5] = Mul(t26, t21, 11585, -11585);
-        x[10] = Mul(t26, t21, 11585, 11585);
-        x[6] = Mul(t25a, t22a, 11585, -11585);
-        x[9] = Mul(t25a, t22a, 11585, 11585);
-        x[7] = Mul(t24, t23, 11585, -11585);
-        x[8] = Mul(t24, t23, 11585, 11585);
-    }
-
-    /// <param name="t">Scratch space of 48 elements.</param>
-    public static void Idct32(Span<V> x, Span<V> t)
+    private static void Odd32<Z>(ReadOnlySpan<V> x, Span<V> o) where Z : struct, IVp9Inputs
     {
         x = x[..32];
-        t = t[..48];
-        for (int i = 0; i < 16; i++)
-        {
-            t[i] = x[2 * i];
-            t[i + 16] = x[2 * i + 1];
-        }
-        Idct16(t[..16], t[32..]);
-        Odd32A(t.Slice(16, 16));
-        Odd32B(t.Slice(16, 16));
+        o = o[..16];
+        V h1 = default!, h3 = default!, h5 = default!, h7 = default!, h9 = default!, h11 = default!, h13 = default!, h15 = default!;
+        if (!Z.HalfZero) (h1, h3, h5, h7, h9, h11, h13, h15) = (x[17], x[19], x[21], x[23], x[25], x[27], x[29], x[31]);
+        Rotate<Z>(x[1], h15, 804, -16364, 16364, 804, out V t16, out V t31);
+        RotateMiddle<Z>(x[15], h1, -11003, 12140, 12140, 11003, out V t17, out V t30);
+        RotateMiddle<Z>(x[9], h7, 7005, -14811, 14811, 7005, out V t18, out V t29);
+        Rotate<Z>(x[7], h9, -5520, 15426, 15426, 5520, out V t19, out V t28);
+        Butterfly<Z>(ref t16, ref t17);
+        Butterfly<Z>(ref t19, ref t18);
+        Butterfly<Z>(ref t28, ref t29);
+        Butterfly<Z>(ref t31, ref t30);
+        Rotate(t30, t17, 3196, -16069, 16069, 3196, out t17, out t30);
+        Rotate(t29, t18, -16069, -3196, 3196, -16069, out t18, out t29);
+        Butterfly(ref t16, ref t19);
+        Butterfly(ref t17, ref t18);
+        Butterfly(ref t30, ref t29);
+        Butterfly(ref t31, ref t28);
+        Rotate(t29, t18, 6270, -15137, 15137, 6270, out t18, out t29);
+        Rotate(t28, t19, 6270, -15137, 15137, 6270, out t19, out t28);
+
+        Rotate<Z>(x[5], h11, 3981, -15893, 15893, 3981, out V t20, out V t27);
+        RotateMiddle<Z>(x[11], h5, -8423, 14053, 14053, 8423, out V t21, out V t26);
+        RotateMiddle<Z>(x[13], h3, 9760, -13160, 13160, 9760, out V t22, out V t25);
+        Rotate<Z>(x[3], h13, -2404, 16207, 16207, 2404, out V t23, out V t24);
+        Butterfly<Z>(ref t20, ref t21);
+        Butterfly<Z>(ref t23, ref t22);
+        Butterfly<Z>(ref t24, ref t25);
+        Butterfly<Z>(ref t27, ref t26);
+        Rotate(t26, t21, 13623, -9102, 9102, 13623, out t21, out t26);
+        Rotate(t25, t22, -9102, -13623, 13623, -9102, out t22, out t25);
+        Butterfly(ref t23, ref t20);
+        Butterfly(ref t22, ref t21);
+        Butterfly(ref t24, ref t27);
+        Butterfly(ref t25, ref t26);
+        Rotate(t27, t20, -15137, -6270, 6270, -15137, out t20, out t27);
+        Rotate(t26, t21, -15137, -6270, 6270, -15137, out t21, out t26);
+
+        o[0] = O.Add(t16, t23);
+        o[1] = O.Add(t17, t22);
+        o[2] = O.Add(t18, t21);
+        o[3] = O.Add(t19, t20);
+        o[12] = O.Add(t28, t27);
+        o[13] = O.Add(t29, t26);
+        o[14] = O.Add(t30, t25);
+        o[15] = O.Add(t31, t24);
+        Rotate(O.Sub(t28, t27), O.Sub(t19, t20), 11585, -11585, 11585, 11585, out V p, out V q);
+        (o[4], o[11]) = (p, q);
+        Rotate(O.Sub(t29, t26), O.Sub(t18, t21), 11585, -11585, 11585, 11585, out p, out q);
+        (o[5], o[10]) = (p, q);
+        Rotate(O.Sub(t30, t25), O.Sub(t17, t22), 11585, -11585, 11585, 11585, out p, out q);
+        (o[6], o[9]) = (p, q);
+        Rotate(O.Sub(t31, t24), O.Sub(t16, t23), 11585, -11585, 11585, 11585, out p, out q);
+        (o[7], o[8]) = (p, q);
+    }
+
+    /// <param name="t">Scratch space of 32 elements.</param>
+    public static void Idct32<Z>(Span<V> x, Span<V> t) where Z : struct, IVp9Inputs
+    {
+        x = x[..32];
+        t = t[..32];
+        Idct16<Z, EvenInputs>(x, t);
+        Odd32<Z>(x, t[16..]);
         for (int i = 0; i < 16; i++)
         {
             V a = t[i], b = t[31 - i];
@@ -341,51 +486,56 @@ internal static class Vp9Transform<O, V, W> where O : struct, IVp9Lanes<V, W>
         }
     }
 
-    public static void Iadst16(Span<V> x, Span<V> t)
+    public static void Iadst16<Z>(Span<V> x, Span<V> t) where Z : struct, IVp9Inputs
     {
         x = x[..16];
         t = t[..16];
-        Iadst16A(x, t);
+        Iadst16A<Z>(x, t);
         Iadst16B(x, t);
+    }
+
+    /// <summary>p, q = a0 * c0 + a1 * c1 +- (b0 * d0 + b1 * d1). a0 and b1 are the inputs that may be zero.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Sums<Z>(V a0, V a1, V b0, V b1, short c0, short c1, short d0, short d1, out V p, out V q) where Z : struct, IVp9Inputs
+    {
+        if (Z.HalfZero)
+        {
+            W z = O.Zip(a1, b0);
+            p = O.Mul(z, c1, d0);
+            q = O.Mul(z, c1, (short)-d0);
+        }
+        else
+        {
+            W a = O.Mad(a0, a1, c0, c1), b = O.Mad(b0, b1, d0, d1);
+            p = O.Round(O.Add(a, b));
+            q = O.Round(O.Sub(a, b));
+        }
     }
 
     /// <summary>Input butterflies: t0a - t15a.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Iadst16A(Span<V> x, Span<V> t)
+    private static void Iadst16A<Z>(Span<V> x, Span<V> t) where Z : struct, IVp9Inputs
     {
         x = x[..16];
         t = t[..16];
-        W a = O.Mad(x[15], x[0], 16364, 804), b = O.Mad(x[7], x[8], 11003, 12140);
-        t[0] = O.Round(O.Add(a, b));
-        t[8] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[15], x[0], 804, -16364);
-        b = O.Mad(x[7], x[8], 12140, -11003);
-        t[1] = O.Round(O.Add(a, b));
-        t[9] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[13], x[2], 15893, 3981);
-        b = O.Mad(x[5], x[10], 8423, 14053);
-        t[2] = O.Round(O.Add(a, b));
-        t[10] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[13], x[2], 3981, -15893);
-        b = O.Mad(x[5], x[10], 14053, -8423);
-        t[3] = O.Round(O.Add(a, b));
-        t[11] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[11], x[4], 14811, 7005);
-        b = O.Mad(x[3], x[12], 5520, 15426);
-        t[4] = O.Round(O.Add(a, b));
-        t[12] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[11], x[4], 7005, -14811);
-        b = O.Mad(x[3], x[12], 15426, -5520);
-        t[5] = O.Round(O.Add(a, b));
-        t[13] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[9], x[6], 13160, 9760);
-        b = O.Mad(x[1], x[14], 2404, 16207);
-        t[6] = O.Round(O.Add(a, b));
-        t[14] = O.Round(O.Sub(a, b));
-        a = O.Mad(x[9], x[6], 9760, -13160);
-        b = O.Mad(x[1], x[14], 16207, -2404);
-        t[7] = O.Round(O.Add(a, b));
-        t[15] = O.Round(O.Sub(a, b));
+        V h8 = default!, h9 = default!, h10 = default!, h11 = default!, h12 = default!, h13 = default!, h14 = default!, h15 = default!;
+        if (!Z.HalfZero) (h8, h9, h10, h11, h12, h13, h14, h15) = (x[8], x[9], x[10], x[11], x[12], x[13], x[14], x[15]);
+        Sums<Z>(h15, x[0], x[7], h8, 16364, 804, 11003, 12140, out V p, out V q);
+        (t[0], t[8]) = (p, q);
+        Sums<Z>(h15, x[0], x[7], h8, 804, -16364, 12140, -11003, out p, out q);
+        (t[1], t[9]) = (p, q);
+        Sums<Z>(h13, x[2], x[5], h10, 15893, 3981, 8423, 14053, out p, out q);
+        (t[2], t[10]) = (p, q);
+        Sums<Z>(h13, x[2], x[5], h10, 3981, -15893, 14053, -8423, out p, out q);
+        (t[3], t[11]) = (p, q);
+        Sums<Z>(h11, x[4], x[3], h12, 14811, 7005, 5520, 15426, out p, out q);
+        (t[4], t[12]) = (p, q);
+        Sums<Z>(h11, x[4], x[3], h12, 7005, -14811, 15426, -5520, out p, out q);
+        (t[5], t[13]) = (p, q);
+        Sums<Z>(h9, x[6], x[1], h14, 13160, 9760, 2404, 16207, out p, out q);
+        (t[6], t[14]) = (p, q);
+        Sums<Z>(h9, x[6], x[1], h14, 9760, -13160, 16207, -2404, out p, out q);
+        (t[7], t[15]) = (p, q);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -405,10 +555,10 @@ internal static class Vp9Transform<O, V, W> where O : struct, IVp9Lanes<V, W>
         x[12] = O.Round(O.Add(b, d));
         t6 = O.Round(O.Sub(a, c));
         t7 = O.Round(O.Sub(b, d));
-        x[7] = Mul(p, q, -11585, -11585);
-        x[8] = Mul(p, q, 11585, -11585);
-        x[4] = Mul(t7, t6, 11585, 11585);
-        x[11] = Mul(t7, t6, 11585, -11585);
+        Rotate(p, q, -11585, -11585, 11585, -11585, out p, out q);
+        (x[7], x[8]) = (p, q);
+        Rotate(t7, t6, 11585, 11585, 11585, -11585, out p, out q);
+        (x[4], x[11]) = (p, q);
 
         // the half fed by t8a - t15a
         W w8 = O.Mad(t[8], t[9], 16069, 3196), w9 = O.Mad(t[8], t[9], 3196, -16069);
@@ -431,9 +581,9 @@ internal static class Vp9Transform<O, V, W> where O : struct, IVp9Lanes<V, W>
         x[13] = O.Neg(O.Round(O.Add(b, d)));
         t14a = O.Round(O.Sub(a, c));
         t15a = O.Round(O.Sub(b, d));
-        x[6] = Mul(q, p, 11585, 11585);
-        x[9] = Mul(q, p, 11585, -11585);
-        x[5] = Mul(t14a, t15a, -11585, -11585);
-        x[10] = Mul(t14a, t15a, 11585, -11585);
+        Rotate(q, p, 11585, 11585, 11585, -11585, out p, out q);
+        (x[6], x[9]) = (p, q);
+        Rotate(t14a, t15a, -11585, -11585, 11585, -11585, out p, out q);
+        (x[5], x[10]) = (p, q);
     }
 }
