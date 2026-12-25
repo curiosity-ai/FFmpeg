@@ -7,6 +7,7 @@ public static partial class FilterRegistry
     {
         Add("hqdn3d", static () => new RecursiveDenoiser());
         Add("mpdecimate", static () => new DuplicateDropper());
+        Add("pullup", static () => new FilmRestorer());
         Add("smartblur", static () => new OutlineBlur());
         Add("sab", static () => new ShapeAdaptiveBlur());
         Add("vaguedenoiser", static () => new WaveletShrinkage());

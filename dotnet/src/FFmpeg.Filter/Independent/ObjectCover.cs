@@ -44,7 +44,7 @@ internal sealed class ObjectCover : VideoFilter
         (w, h) = (Math.Min(w, In.Width - x), Math.Min(h, In.Height - y));
         if (w <= 0 || h <= 0) throw Invalid("cover_rect: the rectangle is outside of the picture");
         if (_cover is not null && (_cover.Width != w || _cover.Height != h)) throw Invalid($"cover_rect: the cover image has {_cover.Width}x{_cover.Height} samples, the rectangle {w}x{h}");
-        f.MakeWritable();
+        MakeWritable(f);
         for (int p = 0; p < 3; p++)
         {
             int s = p == 0 ? 0 : 1;
