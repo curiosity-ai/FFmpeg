@@ -11,6 +11,7 @@ public static partial class FilterRegistry
         Add("smartblur", static () => new OutlineBlur());
         Add("sab", static () => new ShapeAdaptiveBlur());
         Add("vaguedenoiser", static () => new WaveletShrinkage());
+        Add("owdenoise", static () => new OvercompleteWavelet());
         Add("spp", static () => new SimplePostProcess());
         Add("kerndeint", static () => new KernelDeinterlacer());
         Add("find_rect", static () => new ObjectFinder());

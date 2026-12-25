@@ -34,7 +34,8 @@ internal sealed class ShiftedTransform
         [.. Enumerable.Range(0, 64).Select(static i => (byte)i)],
     ];
 
-    private static readonly short[] s_dither = Bayer();
+    /// <summary>An 8x8 matrix with the numbers 0 to 63.</summary>
+    internal static readonly short[] Dither = Bayer();
 
     private readonly int _w, _h, _stride;
     private readonly bool _wide;
@@ -151,7 +152,7 @@ internal sealed class ShiftedTransform
 
     private void Store(Frame f, int plane, int y, int row, int quality)
     {
-        ReadOnlySpan<short> dither = s_dither.AsSpan((y & 7) * N, N);
+        ReadOnlySpan<short> dither = Dither.AsSpan((y & 7) * N, N);
         int shift = MaxLevel - quality;
         // the transforms for 9 and 10 bits halve the samples
         if (_wide)
