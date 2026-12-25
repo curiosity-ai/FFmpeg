@@ -110,4 +110,24 @@ public class VvcTests
     [InlineData("vvc/vvc-16bit-lmcs.vvc")]
     [InlineData("vvc/curr-ltrp-alias.vvc")]
     public void Damaged(string name) => VideoFuzz.Run(Reference.Fate(name), 6);
+
+    /// <summary>
+    /// A damaged picture is decoded up to the first error in the order of the tasks of C, and a picture with missing slices not at all.
+    /// </summary>
+    [Theory]
+    [InlineData("WP_A_3", "cut")]
+    [InlineData("WRAP_A_4", "cut")]
+    [InlineData("10b422_L_5", "cut")]
+    [InlineData("10b422_L_5", "34536:62 53675:80 55725:165")]
+    [InlineData("PHSH_B_1", "9084:243 13868:128 14381:137")]
+    [InlineData("SUBPIC_A_3", "68473:201 106751:211 110850:2 125537:115")]
+    public void DamagedSameAsC(string name, string errors) => Reference.AssertDamagedSame($"vvc-conformance/{name}.bit", errors, "-f framecrc");
+
+    /// <summary>The slice data ends early, and the CABAC decoder reads the same bytes after it as in C.</summary>
+    [Fact]
+    public void DamagedReadsPastTheEnd()
+    {
+        Assert.SkipWhen(Environment.ProcessorCount < 3, "with fewer frame contexts the result depends on when C recycles a buffer");
+        Reference.AssertDamagedSame("vvc-conformance/PHSH_B_1.bit", "19251:214", "-f framecrc");
+    }
 }

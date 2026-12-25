@@ -16,8 +16,18 @@ internal sealed class VvcCabac
     public bool Init(byte[] buf, int start, int end)
     {
         (Buf, Pos, End) = (buf, start, end);
-        Low = (buf[start] << 18) + (buf[start + 1] << 10) + (buf[start + 2] << 2) + 2;
-        Pos = start + 3;
+        Low = (buf[start] << 18) + (buf[start + 1] << 10);
+        // Two bytes at a time from even addresses (VvcPacket keeps them even): that decides where a decoder that reads on after the end stops.
+        if ((start & 1) == 0)
+        {
+            Low += 1 << 9;
+            Pos = start + 2;
+        }
+        else
+        {
+            Low += (buf[start + 2] << 2) + 2;
+            Pos = start + 3;
+        }
         Range = 0x1FE;
         return Range << 17 >= Low;
     }

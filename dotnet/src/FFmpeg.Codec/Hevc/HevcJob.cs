@@ -95,6 +95,7 @@ internal sealed class HevcPicture(HevcDecoder owner, HevcPacket packet, SliceThr
         var s = Next();
         (s.Pps, s.Rpl, s.Collocated, s.DataEnd, s.Tail, s.ListIndex, s.HasData) = (pps, rpl, collocated, nal.End, nal.Tail, -1, true);
         s.Sh.CopyFrom(sh);
+        HevcPacket.FillTail(packet.Rbsp, nal.End, nal.Tail, 0);
         s.EntryCount = 0;
         if (slices is null || !HevcSubstreams.Supports(pps, sh)) return;
         if (s.Entries.Length < sh.NumEntryPoints) s.Entries = new int[sh.NumEntryPoints];

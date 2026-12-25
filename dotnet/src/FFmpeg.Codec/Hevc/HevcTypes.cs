@@ -99,12 +99,19 @@ internal sealed class MotionTables
 
     private int _lists;
 
+    private Stack<MotionTables> _pool = null!;
+
+    /// <summary>The tables of a pool have the same size.</summary>
     public static MotionTables Get(Stack<MotionTables> pool, int puCount, int ctbCount)
     {
         lock (pool)
-            while (pool.TryPop(out var t))
-                if (t.Mv.Length == puCount && t.RplTab.Length == ctbCount) return t;
-        return new() { Mv = new ulong[puCount], Info = new ushort[puCount], RplTab = new int[ctbCount] };
+            if (pool.TryPop(out var t)) return t;
+        return new() { Mv = new ulong[puCount], Info = new ushort[puCount], RplTab = new int[ctbCount], _pool = pool };
+    }
+
+    public void Release()
+    {
+        lock (_pool) _pool.Push(this);
     }
 }
 
