@@ -225,25 +225,33 @@ internal static class Vertical
         c.Clear();
         offs.CopyTo(o);
         coefs[..offs.Length].CopyTo(c);
-        int n = w & ~31, i = 0;
+        int n = w & ~31;
         var l0 = ring.Slice(o[0], n);
         var l1 = ring.Slice(o[1], n);
         var l2 = ring.Slice(o[2], n);
         var l3 = ring.Slice(o[3], n);
         var c0 = CoefPair(c[0], c[1]);
         var c1 = CoefPair(c[2], c[3]);
-        for (; i <= n - 32; i += 32)
+        // copies, since the JIT reloads and stores parameters that came on the stack in every iteration
+        Vector256<int> bl = dl + Vector256<int>.Zero, bh = dh + Vector256<int>.Zero;
+        dst = dst[..n];
+        while (dst.Length >= 32)
         {
-            Vector256<int> xl = dl, xh = dh;
-            Mad(Vector256.Create(l0.Slice(i, 16)), Vector256.Create(l1.Slice(i, 16)), c0, ref xl, ref xh);
-            Mad(Vector256.Create(l2.Slice(i, 16)), Vector256.Create(l3.Slice(i, 16)), c1, ref xl, ref xh);
-            Vector256<int> yl = dl, yh = dh;
-            Mad(Vector256.Create(l0.Slice(i + 16, 16)), Vector256.Create(l1.Slice(i + 16, 16)), c0, ref yl, ref yh);
-            Mad(Vector256.Create(l2.Slice(i + 16, 16)), Vector256.Create(l3.Slice(i + 16, 16)), c1, ref yl, ref yh);
+            ReadOnlySpan<short> p0 = l0[..32], p1 = l1[..32], p2 = l2[..32], p3 = l3[..32];
+            Vector256<int> xl = bl, xh = bh, yl = bl, yh = bh;
+            Mad(Vector256.Create(p0), Vector256.Create(p1), c0, ref xl, ref xh);
+            Mad(Vector256.Create(p2), Vector256.Create(p3), c1, ref xl, ref xh);
+            Mad(Vector256.Create(p0[16..]), Vector256.Create(p1[16..]), c0, ref yl, ref yh);
+            Mad(Vector256.Create(p2[16..]), Vector256.Create(p3[16..]), c1, ref yl, ref yh);
             var r = Avx2.PackUnsignedSaturate(Avx2.PackSignedSaturate(xl >> 19, xh >> 19), Avx2.PackSignedSaturate(yl >> 19, yh >> 19));
-            Avx2.Permute4x64(r.AsInt64(), 0xD8).AsByte().CopyTo(dst.Slice(i));
+            Avx2.Permute4x64(r.AsInt64(), 0xD8).AsByte().CopyTo(dst);
+            dst = dst[32..];
+            l0 = l0[32..];
+            l1 = l1[32..];
+            l2 = l2[32..];
+            l3 = l3[32..];
         }
-        return i;
+        return n;
     }
 
     private static int Kernel12(ReadOnlySpan<short> ring, ReadOnlySpan<int> offs, ReadOnlySpan<short> coefs, Span<byte> dst, int w, Vector256<int> dl, Vector256<int> dh) =>
