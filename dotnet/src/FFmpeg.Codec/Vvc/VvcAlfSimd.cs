@@ -50,11 +50,12 @@ internal sealed partial class VvcDsp<P>
 
     /// <summary>Entry for each 4x4 block of the current coding tree block; a few more are written at the end.</summary>
     private readonly int[] _alfEntry = new int[1024 + 8];
-    /// <summary>For 16 (or 32) samples and each of the 6 pairs of taps: clip values of the first and of the second one, coefficients for the low and the high half.</summary>
-    private readonly short[] _alfTaps = new short[6 * 128];
+    /// <summary>For 16 samples and each of the 6 pairs of taps: clip values of the first and of the second one, coefficients for the low and the high half.</summary>
+    private readonly short[] _alfTaps = new short[6 * 64];
     /// <summary>Distance of the samples of each tap to the current one, and the distance of the rows it is made for.</summary>
     private readonly int[] _alfOffset = new int[12];
 
+    // 256 bits even where 512 are available: a version with 512 made this filter faster, but the rest of the decoder slower, and in total nothing was gained.
     internal override bool FilterClassified(HPtr<byte> dst, int dStride, HPtr<byte> src, int sStride, int width, int height, ReadOnlySpan<short> coeffSet,
         ReadOnlySpan<byte> clipIdxSet, ReadOnlySpan<byte> classToFilt, int vb)
     {
@@ -67,14 +68,6 @@ internal sealed partial class VvcDsp<P>
             var entries = _alfEntry.AsSpan(k, width >> 2);
             for (int x = 0; x < width; x += 16, entries = entries.Length > 4 ? entries[4..] : default)
             {
-                if (Simd512 && width - x >= 32)
-                {
-                    AlfMakeTaps512(entries[..8]);
-                    AlfLumaRows512(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb);
-                    entries = entries[4..];
-                    x += 16;
-                    continue;
-                }
                 AlfMakeTaps(entries);
                 AlfLumaRows(d, dst.O + y * dStride + x * P.Size, dStride, s, src.O + y * sStride + x * P.Size, sStride, y, vb, width - x);
             }
@@ -154,42 +147,6 @@ internal sealed partial class VvcDsp<P>
     /// <summary>Repeats the first of the four values of each of two blocks.</summary>
     private static Vector256<byte> AlfFirstClip => Vector256.Create(0x0100010001000100, 0x0908090809080908, 0x0100010001000100, 0x0908090809080908).AsByte();
 
-    /// <summary>The same for eight blocks and 32 columns.</summary>
-    private void AlfMakeTaps512(ReadOnlySpan<int> blocks)
-    {
-        ReadOnlySpan<short> e = _alfEntries;
-        blocks = blocks[..8];
-        Vector512<long> a = Entry(e, blocks[0]), b = Entry(e, blocks[1]), c = Entry(e, blocks[2]), d = Entry(e, blocks[3]);
-        Vector512<long> l0 = Avx512F.UnpackLow(a, b), h0 = Avx512F.UnpackHigh(a, b), l1 = Avx512F.UnpackLow(c, d), h1 = Avx512F.UnpackHigh(c, d);
-        (a, b, c, d) = (Entry(e, blocks[4]), Entry(e, blocks[5]), Entry(e, blocks[6]), Entry(e, blocks[7]));
-        Vector512<long> l2 = Avx512F.UnpackLow(a, b), h2 = Avx512F.UnpackHigh(a, b), l3 = Avx512F.UnpackLow(c, d), h3 = Avx512F.UnpackHigh(c, d);
-        // quarters 0 and 1 have coefficients, 2 and 3 clip values
-        Vector512<long> f0 = Avx512F.Shuffle4x128(l0, l1, 0x44), f1 = Avx512F.Shuffle4x128(l2, l3, 0x44);
-        Vector512<long> c0 = Avx512F.Shuffle4x128(l0, l1, 0xEE), c1 = Avx512F.Shuffle4x128(l2, l3, 0xEE);
-        var t = _alfTaps.AsSpan(0, 6 * 128);
-        Spread(t[..256], Avx512F.Shuffle4x128(f0, f1, 0x88), Avx512F.Shuffle4x128(c0, c1, 0x88));
-        Spread(t.Slice(256, 256), Avx512F.Shuffle4x128(Avx512F.Shuffle4x128(h0, h1, 0x44), Avx512F.Shuffle4x128(h2, h3, 0x44), 0x88),
-            Avx512F.Shuffle4x128(Avx512F.Shuffle4x128(h0, h1, 0xEE), Avx512F.Shuffle4x128(h2, h3, 0xEE), 0x88));
-        Spread(t.Slice(512, 256), Avx512F.Shuffle4x128(f0, f1, 0xDD), Avx512F.Shuffle4x128(c0, c1, 0xDD));
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector512<long> Entry(ReadOnlySpan<short> e, int i) => Vector512.Create(e.Slice(i * 32, 32)).AsInt64();
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static void Spread(Span<short> t, Vector512<long> f, Vector512<long> c)
-        {
-            Vector512<byte> v = c.AsByte(), one = Vector512.Create(AlfFirstClip, AlfFirstClip), two = Vector512.Create((byte)2);
-            Avx512BW.Shuffle(v, one).AsInt16().CopyTo(t);
-            Avx512BW.Shuffle(v, one += two).AsInt16().CopyTo(t[32..]);
-            Avx512F.Shuffle(f.AsInt32(), 0x00).AsInt16().CopyTo(t[64..]);
-            Avx512F.Shuffle(f.AsInt32(), 0xAA).AsInt16().CopyTo(t[96..]);
-            Avx512BW.Shuffle(v, one += two).AsInt16().CopyTo(t[128..]);
-            Avx512BW.Shuffle(v, one + two).AsInt16().CopyTo(t[160..]);
-            Avx512F.Shuffle(f.AsInt32(), 0x55).AsInt16().CopyTo(t[192..]);
-            Avx512F.Shuffle(f.AsInt32(), 0xFF).AsInt16().CopyTo(t[224..]);
-        }
-    }
-
     /// <summary>Four rows of 16 samples (or <paramref name="n"/>, if that is less).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AlfLumaRows(byte[] d, int o, int dStride, byte[] s, int p, int stride, int y, int vb, int n)
@@ -218,43 +175,14 @@ internal sealed partial class VvcDsp<P>
         }
     }
 
-    /// <summary>Four rows of 32 samples.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AlfLumaRows512(byte[] d, int o, int dStride, byte[] s, int p, int stride, int y, int vb)
-    {
-        int made = -1;
-        for (int end = y + 4; y < end; y++, o += dStride, p += stride)
-        {
-            int reach = AlfReach(y, vb, 3);
-            if (reach != made) AlfMakeOffsets(made = reach, stride);
-            ReadOnlySpan<int> offset = _alfOffset;
-            ReadOnlySpan<short> t = _alfTaps;
-            var cur = Load32(s, p);
-            Vector512<int> lo = default, hi = default;
-            while (offset.Length >= 2 && t.Length >= 128)
-            {
-                int oa = offset[0], ob = offset[1];
-                Vector512<short> ca = Vector512.Create(t), cb = Vector512.Create(t[32..]), na = -ca, nb = -cb;
-                var a = Vector512.Min(Vector512.Max(Load32(s, p + oa) - cur, na), ca) + Vector512.Min(Vector512.Max(Load32(s, p - oa) - cur, na), ca);
-                var b = Vector512.Min(Vector512.Max(Load32(s, p + ob) - cur, nb), cb) + Vector512.Min(Vector512.Max(Load32(s, p - ob) - cur, nb), cb);
-                lo += Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackLow(a, b), Vector512.Create(t[64..]));
-                hi += Avx512BW.MultiplyAddAdjacent(Avx512BW.UnpackHigh(a, b), Vector512.Create(t[96..]));
-                offset = offset[2..];
-                t = t[128..];
-            }
-            int shift = y == vb || y == vb - 1 ? 10 : 7;
-            var round = Vector512.Create(1 << (shift - 1));
-            var v = Avx512BW.AddSaturate(cur, Avx512BW.PackSignedSaturate((lo + round) >> shift, (hi + round) >> shift));
-            if (P.Size == 1) Avx512BW.ConvertToVector256ByteWithSaturation(Vector512.Max(v, Vector512<short>.Zero).AsUInt16()).CopyTo(d.AsSpan(o));
-            else Vector512.Min(Vector512.Max(v, Vector512<short>.Zero), Vector512.Create((short)((1 << P.Depth) - 1))).AsByte().CopyTo(d.AsSpan(o));
-        }
-    }
-
     private void AlfMakeOffsets(int reach, int stride)
     {
         int r1 = Math.Min(1, reach) * stride, r2 = Math.Min(2, reach) * stride, r3 = reach * stride, one = P.Size;
-        ReadOnlySpan<int> offsets = [r3, r2 + one, r2, r2 - one, r1 + 2 * one, r1 + one, r1, r1 - one, r1 - 2 * one, 3 * one, 2 * one, one];
-        offsets.CopyTo(_alfOffset);
+        // stored one by one: a copy with vectors would wait for the single values to reach the cache
+        Span<int> t = _alfOffset.AsSpan(0, 12);
+        (t[0], t[1], t[2], t[3]) = (r3, r2 + one, r2, r2 - one);
+        (t[4], t[5], t[6], t[7], t[8]) = (r1 + 2 * one, r1 + one, r1, r1 - one, r1 - 2 * one);
+        (t[9], t[10], t[11]) = (3 * one, 2 * one, one);
     }
 
     private static void AlfFilterChromaAvx2(byte[] d, int dO, int dStride, byte[] s, int sO, int sStride, int width, int height, ReadOnlySpan<short> f, ReadOnlySpan<short> c, int vb)
