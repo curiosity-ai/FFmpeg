@@ -80,7 +80,7 @@ internal sealed class RecodePostProcess : VideoFilter
         for (int i = 0; i < _passes.Length; i++)
         {
             // the only key frame is the first one, like in a decoder that runs on
-            var options = new CodecOptions { ["g"] = "300", ["qscale"] = "1", ["strict"] = "-2", ["flags"] = "+low_delay" };
+            var options = new CodecOptions { ["g"] = "2147483647", ["qscale"] = "1", ["strict"] = "-2", ["flags"] = "+low_delay" };
             var par = new CodecParameters { CodecType = MediaType.Video, CodecId = info.Id, Width = w, Height = h, PixelFormat = _coded };
             var pass = _passes[i] = new() { X = grid[i].X, Y = grid[i].Y };
             if (name == "snow")

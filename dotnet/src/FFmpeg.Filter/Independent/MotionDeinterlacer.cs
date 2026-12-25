@@ -29,7 +29,7 @@ internal sealed class MotionDeinterlacer : VideoFilter
         int mode = Options.I("mode"), qp = Options.I("qp");
         _quality = Math.Clamp(qp, -(1 << 20), 1 << 20) * Qp2Lambda;
         _missing = 1 - Options.I("parity") & 1;
-        var options = new CodecOptions { ["g"] = "300", ["qscale"] = "1", ["memc_only"] = "1", ["no_bitstream"] = "1" };
+        var options = new CodecOptions { ["g"] = "2147483647", ["qscale"] = "1", ["memc_only"] = "1", ["no_bitstream"] = "1" };
         options["mbcmp"] = "sse";
         options["flags"] = mode == 0 ? "+qpel" : "+qpel+mv4";
         if (mode > 0) options["dia_size"] = "2";

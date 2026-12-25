@@ -147,6 +147,8 @@ internal sealed class SignatureMatcher(int wordLimit, int bagLimit, int frameLim
     {
         var end = (i, j);
         double at = j;
+        // how many frames may have the same partner
+        int uses = 1, most = (int)Math.Ceiling(1 / ratio);
         for (int gap = 0; gap < MaxGap;)
         {
             i += step;
@@ -157,7 +159,7 @@ internal sealed class SignatureMatcher(int wordLimit, int bagLimit, int frameLim
             for (int k = 0; k < 3; k++)
             {
                 int c = near + (k == 0 ? 0 : k == 1 ? step : -step);
-                if ((uint)c >= b.Count || (c - end.j) * step < 0) continue;
+                if ((uint)c >= b.Count || (c - end.j) * step < (uses < most ? 0 : 1)) continue;
                 if (Distance(a, i, b, c) is var d && d < best) (best, partner) = (d, c);
             }
             if (partner < 0)
@@ -167,6 +169,7 @@ internal sealed class SignatureMatcher(int wordLimit, int bagLimit, int frameLim
             }
             gap = 0;
             if (partner != near) at = partner;
+            uses = partner == end.j ? uses + 1 : 1;
             end = (i, partner);
             good++;
             distance += best;
