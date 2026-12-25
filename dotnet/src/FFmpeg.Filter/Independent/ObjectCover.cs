@@ -5,7 +5,7 @@
 using System.Globalization;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 internal sealed class ObjectCover : VideoFilter
 {

@@ -1,11 +1,11 @@
 // The fast shifted transforms of fspp. Independent implementation (LGPL-2.1-or-later), not derived from the GPL file of FFmpeg.
 // Sources: Y. Arai, T. Agui, M. Nakajima, "A fast DCT-SQ scheme for images", Trans. IEICE E-71 (1988), in the form that is known from jfdctfst.c and
-// jidctfst.c of the library of the Independent JPEG Group; the principle is that of ShiftedTransform.
+// jidctfst.c of the library of the Independent JPEG Group (notice in dotnet/licences/ijg.txt); the principle is that of ShiftedTransform.
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <summary>
 /// The two or four grids of blocks that begin in the same rows. A block transform is one of the columns and one of the rows; that of the columns

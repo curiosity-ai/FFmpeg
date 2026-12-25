@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 internal sealed class ShapeAdaptiveBlur : VideoFilter
 {

@@ -2,7 +2,7 @@
 // Sources: doc/filters.texi, "ffmpeg -h filter=hqdn3d", and measurements of the filter's output for steps and noise (dotnet/licences/independent-filters.md).
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <summary>
 /// A first-order recursive filter runs along the row, down the column and then along time: y = x + g(|p - x|) (p - x), where p is the previous

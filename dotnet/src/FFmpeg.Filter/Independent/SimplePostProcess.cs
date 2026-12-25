@@ -3,7 +3,7 @@
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <param name="fast">fspp: hard thresholds with a strength, and column transforms that are shared by the grids.</param>
 internal sealed class SimplePostProcess(bool fast) : VideoFilter

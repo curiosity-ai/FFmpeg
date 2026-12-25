@@ -15,11 +15,13 @@ public sealed class IndependentRestorationTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, true);
 
-    private static byte[] Run(bool port, params string[] args)
+    private static byte[] Run(bool port, params string[] args) => Run(port, "error", args).Output;
+
+    private static (byte[] Output, string Log) Run(bool port, string level, string[] args)
     {
         var i = new ProcessStartInfo(port ? "dotnet" : s_c) { RedirectStandardOutput = true, RedirectStandardError = true };
         if (port) i.ArgumentList.Add(s_port);
-        foreach (var a in (string[])["-v", "error", "-nostdin", "-threads", "1", .. args]) i.ArgumentList.Add(a);
+        foreach (var a in (string[])["-v", level, "-nostats", "-nostdin", "-threads", "1", "-filter_threads", "1", .. args]) i.ArgumentList.Add(a);
         i.Environment["FFNET_NO_GPL"] = "1";
         using var p = Process.Start(i)!;
         var error = p.StandardError.ReadToEndAsync();
@@ -27,7 +29,7 @@ public sealed class IndependentRestorationTests : IDisposable
         p.StandardOutput.BaseStream.CopyTo(o);
         p.WaitForExit();
         Assert.True(p.ExitCode == 0, error.Result);
-        return o.ToArray();
+        return (o.ToArray(), error.Result);
     }
 
     /// <summary>A clip with edges, motion and noise, made by the C program.</summary>
@@ -54,6 +56,14 @@ public sealed class IndependentRestorationTests : IDisposable
     [InlineData("pp7=qp=9", "yuv420p")]
     [InlineData("pp7=qp=20:mode=soft", "yuv444p")]
     [InlineData("pp7=qp=6:mode=hard", "gray")]
+    // C has a race in uspp with more than one thread
+    [InlineData("uspp=qp=9", "yuv420p")]
+    [InlineData("uspp=qp=20:quality=1", "yuv444p")]
+    [InlineData("uspp=qp=5:quality=2:codec=mpeg4", "yuv420p")]
+    [InlineData("mcdeint", "yuv420p")]
+    [InlineData("mcdeint=mode=medium:parity=tff:qp=10", "yuv444p")]
+    [InlineData("mcdeint=mode=slow:qp=3", "yuv420p")]
+    [InlineData("mcdeint=mode=extra_slow", "yuv420p")]
     [InlineData("kerndeint", "yuv420p")]
     [InlineData("kerndeint=thresh=0:sharp=1:twoway=1:order=1", "rgba")]
     [InlineData("kerndeint=map=1", "yuyv422")]
@@ -85,6 +95,7 @@ public sealed class IndependentRestorationTests : IDisposable
 
     [Theory]
     [InlineData("spp")]
+    [InlineData("uspp=quality=1")]
     [InlineData("pp7")]
     public void UsesTheQuantisersOfTheStream(string filter)
     {
@@ -125,6 +136,10 @@ public sealed class IndependentRestorationTests : IDisposable
         return 10 * Math.Log10(255.0 * 255 * a.Length / e);
     }
 
+    /// <summary>
+    /// Every film frame but the last one comes back, once and without fields of another one, and with the time stamp that C gives it. C also loses
+    /// the first one of some clips.
+    /// </summary>
     [Theory]
     [InlineData("telecine=pattern=23", 0)]
     [InlineData("telecine=pattern=2332", 0)]
@@ -137,8 +152,22 @@ public sealed class IndependentRestorationTests : IDisposable
         string clip = Clip(source: "testsrc2=s=176x144:r=24000/1001", frames: 48);
         string[] film = Hashes(false, clip, "null"), o = Hashes(true, clip, pulldown + ",pullup");
         Assert.Equal(o, film.Where(o.Contains));
-        Assert.Equal(film.Length - lost, o.Length);
+        Assert.Equal(film.Length - 1 - lost, o.Length);
+        var times = Times(true, clip, pulldown + ",pullup");
+        int same = 0, common = 0;
+        foreach (var (hash, time) in Times(false, clip, pulldown + ",pullup"))
+        {
+            if (!times.TryGetValue(hash, out var t)) continue;
+            common++;
+            if (t == time) same++;
+        }
+        Assert.True(common >= film.Length - 8, $"{common} frames in common");
+        Assert.Equal(common, same);
     }
+
+    private static Dictionary<string, string> Times(bool port, string input, string filter) =>
+        System.Text.Encoding.ASCII.GetString(Run(port, "-i", input, "-vf", filter, "-fps_mode", "passthrough", "-f", "framemd5", "-")).Split('\n')
+            .Where(static l => l.StartsWith("0,", StringComparison.Ordinal)).Select(static l => l.Split(',')).ToDictionary(static l => l[5].Trim(), static l => l[2].Trim());
 
     private static string[] Hashes(bool port, string input, string filter) =>
     [
@@ -164,5 +193,65 @@ public sealed class IndependentRestorationTests : IDisposable
         Run(false, "-f", "lavfi", "-i", "testsrc=s=32x24,format=yuvj420p", "-frames:v", "1", cover);
         find += $",cover_rect={cover}:cover";
         Assert.Equal(Pictures(false, clip, find), Pictures(true, clip, find));
+    }
+
+    [Theory]
+    [InlineData("null", "xml", 6)]
+    [InlineData("null", "binary", 6)]
+    // more than one segment, blocks of different sizes, another time base
+    [InlineData("crop=77:51,settb=1/90000,setpts=PTS+700", "xml", 100)]
+    [InlineData("crop=77:51,settb=1001/30000", "binary", 100)]
+    public void WritesTheSameSignature(string before, string format, int frames)
+    {
+        string clip = Clip(frames: frames);
+        byte[][] files = new byte[2][];
+        for (int i = 0; i < 2; i++)
+        {
+            string f = Path.Combine(_dir, $"signature{i}");
+            Run(i == 1, "-i", clip, "-vf", $"{before},signature=filename={f}:format={format}", "-fps_mode", "passthrough", "-f", "null", "-");
+            files[i] = File.ReadAllBytes(f);
+        }
+        Assert.NotEmpty(files[0]);
+        Assert.Equal(files[0], files[1]);
+    }
+
+    /// <summary>Cells that change their brightness in ways that depend on the seed.</summary>
+    private static byte[] Waves(int seed, int first, int frames)
+    {
+        var random = new Random(seed);
+        var cells = Enumerable.Range(0, 64).Select(_ => (Phase: random.NextDouble() * 6, Speed: 0.05 + random.NextDouble() * 0.2)).ToArray();
+        var o = new byte[frames * 64 * 64];
+        for (int i = 0; i < o.Length; i++)
+        {
+            var (phase, speed) = cells[(i >> 9 & 7) * 8 + (i >> 3 & 7)];
+            o[i] = (byte)(128 + 100 * Math.Sin(phase + speed * (first + (i >> 12))));
+        }
+        return o;
+    }
+
+    /// <summary>A part of the first video is in the second one. C decides in a race between its inputs whether it compares them at all.</summary>
+    [Fact]
+    public void FindsACommonPart()
+    {
+        string a = Path.Combine(_dir, "a.gray"), b = Path.Combine(_dir, "b.gray");
+        File.WriteAllBytes(a, Waves(1, 0, 300));
+        File.WriteAllBytes(b, [.. Waves(2, 0, 70), .. Waves(1, 90, 170), .. Waves(2, 70, 60)]);
+        Assert.InRange(Offset(false)!.Value, 18, 22);
+        Assert.InRange(Offset(true)!.Value, 18, 22);
+        File.WriteAllBytes(b, Waves(3, 0, 300));
+        Assert.Null(Offset(true));
+
+        double? Offset(bool port)
+        {
+            string[] raw = ["-f", "rawvideo", "-pix_fmt", "gray", "-s", "64x64", "-r", "25", "-i"];
+            for (int i = 0; i < 20; i++)
+            {
+                string log = Run(port, "info", [.. raw, a, .. raw, b, "-filter_complex", "[0:v][1:v]signature=nb_inputs=2:detectmode=full:th_d=30000:th_dc=150000", "-f", "null", "-"]).Log;
+                if (log.Contains("no matching of video 0 and 1", StringComparison.Ordinal)) return null;
+                var m = System.Text.RegularExpressions.Regex.Match(log, @"matching of video 0 at ([\d.]+) and 1 at ([\d.]+), (\d+) frames matching");
+                if (m.Success) return 25 * (double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) - double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
+            }
+            throw new InvalidOperationException("no result");
+        }
     }
 }

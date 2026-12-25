@@ -7,7 +7,7 @@ using FFmpeg.Util;
 namespace FFmpeg.Filter.Independent;
 
 /// <summary>The quantiser of each macroblock, read from the side data of a frame.</summary>
-internal readonly ref struct QuantiserMap
+internal readonly ref struct EncodingParameterView
 {
     private const int HeaderSize = 28, H264 = 1, Mpeg2 = 2;
     private readonly ReadOnlySpan<byte> _data;
@@ -18,7 +18,7 @@ internal readonly ref struct QuantiserMap
     public bool HasValue => !_data.IsEmpty;
     public readonly int Stride;
 
-    public QuantiserMap(Frame f)
+    public EncodingParameterView(Frame f)
     {
         if (Find(f, VideoEncodingParameters.SideDataType) is not { Length: >= HeaderSize + 4 } d) return;
         int blocks = BinaryPrimitives.ReadInt32LittleEndian(d);
@@ -64,14 +64,14 @@ internal sealed class CodecViewFilter : VideoFilter
     protected override void OnFrame(int pad, Frame f)
     {
         if (_qp) DrawQuantisers(f);
-        if (_block && QuantiserMap.Find(f, VideoEncodingParameters.SideDataType) is { } blocks) DrawBlocks(f, blocks);
-        if ((_mv | _mvType) != 0 && QuantiserMap.Find(f, MotionVectors) is { } vectors) DrawVectors(f, vectors);
+        if (_block && EncodingParameterView.Find(f, VideoEncodingParameters.SideDataType) is { } blocks) DrawBlocks(f, blocks);
+        if ((_mv | _mvType) != 0 && EncodingParameterView.Find(f, MotionVectors) is { } vectors) DrawVectors(f, vectors);
         Send(0, f);
     }
 
     private static void DrawQuantisers(Frame f)
     {
-        var map = new QuantiserMap(f);
+        var map = new EncodingParameterView(f);
         if (!map.HasValue) return;
         int w = f.Width + 1 >> 1, h = f.Height + 1 >> 1;
         for (int y = 0; y < h; y++)
