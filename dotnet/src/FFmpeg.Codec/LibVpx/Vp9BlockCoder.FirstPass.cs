@@ -97,7 +97,6 @@ internal sealed partial class Vp9BlockCoder
                 else if (intraError < lowIntra && rawError < lowIntra) sums.IntraCountLow += 1.0;
                 else sums.IntraCountHigh += 1.0;
             }
-            if (VTrace.On) VTrace.W($"fp {Cm.CurrentVideoFrame} {mbRow},{mbCol} intra{intraError} err{error} mv{Mi.Mv[0].Row},{Mi.Mv[0].Col} m{Mi.Mode} sr{sums.SrCodedError}"); // VTRACE
             sums.CodedError += error;
             if (mbCol == 0) firstTopMv = lastNonZero;
         }
@@ -215,13 +214,11 @@ internal sealed partial class Vp9BlockCoder
                 skip--;
                 continue;
             }
-            int n0 = n; // VTRACE
             DiamondSearch(start, startSad, out var mv, step + n, SadPerBit16, out int still, w, h, false, r);
             if (n == 0) n = still;
             else skip = still;
             long error = (long)MseAt(mv, w, h) + MvErrCost(mv.Row * 8, mv.Col * 8, r, ErrorPerBit);
             if (error < int.MaxValue - NewMvModePenalty) error += NewMvModePenalty;
-            if (VTrace.On) VTrace.W($"fs {n0} mv{mv.Row},{mv.Col} e{error}"); // VTRACE
             if (error >= bestError) continue;
             bestError = (int)error;
             best = mv;

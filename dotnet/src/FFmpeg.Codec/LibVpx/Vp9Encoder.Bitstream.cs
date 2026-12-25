@@ -224,7 +224,6 @@ internal sealed partial class Vp9Encoder
         var mi = Cm.MiGrid[X.GridPos]!;
         X.Mi = mi;
         X.SetMiRowCol(miRow, Num8x8BlocksHighLookup[mi.SbType], miCol, Num8x8BlocksWideLookup[mi.SbType]);
-        if (VTrace.On) VTrace.W($"b {miRow} {miCol} bs{mi.SbType} m{mi.Mode} uv{mi.UvMode} tx{mi.TxSize} s{mi.Skip} r{mi.RefFrame[0]},{mi.RefFrame[1]} mv{mi.Mv[0].Row},{mi.Mv[0].Col} {(mi.RefFrame[1] > 0 ? mi.Mv[1].Row : 0)},{(mi.RefFrame[1] > 0 ? mi.Mv[1].Col : 0)} f{mi.InterpFilter} seg{mi.SegmentId} [{(mi.SbType < 3 ? mi.Bmi[0].Mode : 0)} {(mi.SbType < 3 ? mi.Bmi[1].Mode : 0)} {(mi.SbType < 3 ? mi.Bmi[2].Mode : 0)} {(mi.SbType < 3 ? mi.Bmi[3].Mode : 0)}] tok0"); // VTRACE
         if (Cm.IntraOnlyFrame) WriteIntraFrameModes(ref w, mi);
         else WriteInterFrameModes(ref w, mi, MiExtBase[miRow * Cm.MiCols + miCol]);
         return PackTokens(ref w, tokens, t, stop);
@@ -307,7 +306,6 @@ internal sealed partial class Vp9Encoder
     {
         const int updateProb = 252;
         var old = Cm.Fc.Coef.AsSpan(tx * Vp9FrameContext.CoefTx, Vp9FrameContext.CoefTx);
-        if (VTrace.On) for (int i = 0; i < Vp9FrameCounts.CoefTx; i++) if (!(i % 36 is >= 3 and < 6)) VTrace.W($"cp tx{tx} {i} fast{(Sf.FastCoefUpdates ? 1 : 0)} new{_newCoefProbs[3 * i]},{_newCoefProbs[3 * i + 1]},{_newCoefProbs[3 * i + 2]} old{old[3 * i]},{old[3 * i + 1]},{old[3 * i + 2]} ct {_coefBranch[22 * i]} {_coefBranch[22 * i + 1]} {_coefBranch[22 * i + 2]} {_coefBranch[22 * i + 3]} {_coefBranch[22 * i + 4]} {_coefBranch[22 * i + 5]}"); // VTRACE
         if (!Sf.FastCoefUpdates)
         {
             long savings = 0;
@@ -786,12 +784,6 @@ internal sealed partial class Vp9Encoder
     private int PackBitstream(byte[] data, int start)
     {
         var w = new RawBitWriter(data, start);
-        if (VTrace.On) // VTRACE
-        { // VTRACE
-            var cm = Cm; var n = cm.NewFrame; // VTRACE
-            uint P(VpxFrame f, int i) => VTrace.Sum(f.Data, f.Plane(i).Off, f.Plane(i).Stride, f.CropWidth(i), f.CropHeight(i), f.High); // VTRACE
-            VTrace.W($"frame {cm.CurrentVideoFrame} type{cm.FrameType} show{(cm.ShowFrame ? 1 : 0)} q{cm.BaseQIndex} lf{cm.Lf.FilterLevel} sh{0} txm{cm.TxMode} if{cm.InterpFilter} refm{(int)cm.ReferenceMode} rdm{Rd.RdMult} tgt{Rc.ThisFrameTarget} src{P(Source!, 0):x8} rec{P(n, 0):x8},{P(n, 1):x8},{P(n, 2):x8}"); // VTRACE
-        } // VTRACE
         WriteUncompressedHeader(ref w);
         if (Cm.ShowExistingFrame) return w.Bytes;
         var sizeField = w;

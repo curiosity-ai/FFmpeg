@@ -760,14 +760,12 @@ internal sealed partial class Vp9BlockCoder
             case SearchMethod.BigDiamond: var = PatternSearch(DiamondPattern, 4, 8, true, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
             default: var = FullPixelDiamond(bsize, ref start, stepParam, errorPerBit, MaxMvSearchSteps - 1 - stepParam, true, Sf.Mv.UseDownsampledSad, costs, r, out best); break;
         }
-        if (VTrace.On) VTrace.W($"fp bs{bsize} st{start.Row},{start.Col} ref{r.Row},{r.Col} step{stepParam} m{(int)method} mv{best.Row},{best.Col} {var} lim{Limits.RowMin},{Limits.RowMax},{Limits.ColMin},{Limits.ColMax} pb{errorPerBit} {ErrorPerBit} {JointCost[0]}"); // VTRACE
         bool exhaustive = method == SearchMethod.Mesh;
         if (method == SearchMethod.Nstep && Sf.ExhaustiveSearchesThresh < int.MaxValue && !Cpi.Rc.IsSrcFrameAltRef)
             exhaustive = var > Sf.ExhaustiveSearchesThresh >> (8 - (BWidthLog2Lookup[bsize] + BHeightLog2Lookup[bsize]));
         if (exhaustive)
         {
             int error = FullPixelExhaustive(bsize, best, errorPerBit, costs, r, out var mv);
-            if (VTrace.On) VTrace.W($"ex mv{mv.Row},{mv.Col} {error}"); // VTRACE
             if (error < var) (var, best) = (error, mv);
         }
         if (method is not (SearchMethod.Nstep or SearchMethod.Mesh) && rd && var < varMax) var = GetMvPredVar(best, r, bsize, true);

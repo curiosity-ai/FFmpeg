@@ -121,7 +121,6 @@ internal sealed partial class Vp9BlockCoder
         long rm = Sharpness == 0 ? adjusted >> 1 : adjusted * (8 - Sharpness + Mi.SegmentId) >> 4;
         int dm = RdDiv;
         for (int i = 0; i < eob; i++) cache[scan[i]] = EnergyOf(qcoeff[scan[i]]);
-        if (VTrace.On) { int hc = 0, hq = 0, n = 4 << tx; for (int i = 0; i < size; i++) { int t = i / n + i % n * n; hc = hc * 31 + coeff[t]; hq = hq * 31 + qcoeff[t]; } VTrace.W($"in p{plane} b{block} tx{tx} {hc:x8} {hq:x8} {coeff[0]} {coeff[1]} {coeff[n]} q{p.Q.QuantFp[1]},{p.Q.Dequant[1]} cost{costs[0]},{costs[13]}"); } // VTRACE
 
         long rate = 0, error = 1L << 50;
         long best = RdLong(rm, dm, costs[ctx * EntropyTokens + EobToken], error);
@@ -212,7 +211,6 @@ internal sealed partial class Vp9BlockCoder
             }
             for (int i = final; i < eob; i++) qcoeff[scan[i]] = dqcoeff[scan[i]] = 0;
         }
-        if (VTrace.On) VTrace.W($"opt p{plane} b{block} tx{tx} ctx{ctx} eob{eob} final{final} rd{rm},{dm} best{best} rate{rate}"); // VTRACE
         p.Eobs[block] = (ushort)final;
         return final;
     }

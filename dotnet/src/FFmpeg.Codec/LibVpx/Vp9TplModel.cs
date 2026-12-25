@@ -68,7 +68,6 @@ internal sealed class TplModel(Vp9Encoder cpi)
         }
         for (int i = count - 1; i > 0; i--)
             if (_pictures[i + Refs].Update != UpdateType.UseBuffer) Dispense(i);
-        if (VTrace.On) for (int i = 0; i < count; i++) { long a = 0, b = 0, c = 0, d = 0; var f = Stats[i]; for (int y = 0; y < f.MiRows; y++) for (int x = 0; x < f.MiCols; x++) { ref var t = ref f.Blocks[y * f.Stride + x]; a += t.IntraCost; b += t.McDepCost; c += t.InterCost; d = d * 31 + t.Mv.Row * 5 + t.Mv.Col; } VTrace.W($"tpl {i} q{f.BaseQIndex} u{_pictures[i + Refs].Update} {(f.IsValid ? 1 : 0)} i{a} e{c} d{b} mv{d:x} r{_pictures[i + Refs].Ref0},{_pictures[i + Refs].Ref1},{_pictures[i + Refs].Ref2}"); } // VTRACE
         Array.Clear(_pictures);
     }
 

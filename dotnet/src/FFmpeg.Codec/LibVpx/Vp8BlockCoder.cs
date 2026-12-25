@@ -287,13 +287,6 @@ internal sealed partial class Vp8BlockCoder
             TotalRate = (int)Math.Min((long)TotalRate + rate, int.MaxValue);
             if (!key && e.CurrentLayer == 0) UpdateMaps();
             SegmentCounts[_mi.SegmentId]++;
-            if (VTrace.On) // VTRACE
-            { // VTRACE
-                uint h = 1; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) h = h * 31 + _dst.Data[_dstY + y * _dst.YStride + x]; // VTRACE
-                for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) h = h * 31 + _dst.Data[_dstU + y * _dst.UvStride + x]; // VTRACE
-                for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) h = h * 31 + _dst.Data[_dstV + y * _dst.UvStride + x]; // VTRACE
-                VTrace.W($"mb {row} {col} m{(int)_mi.Mode} uv{(_mi.RefFrame != 0 ? 0 : _mi.UvMode)} r{(int)_mi.RefFrame} mv{(_mi.RefFrame != 0 ? _mi.Mv.Row : 0)},{(_mi.RefFrame != 0 ? _mi.Mv.Col : 0)} sk{(_mi.SkipCoeff ? 1 : 0)} seg{_mi.SegmentId} n{_token - row * e.TokensPerRow} {h:x8} rate{TotalRate} pe{PredictionError}"); // VTRACE
-            } // VTRACE
         }
         e.TokenEnd[row] = _token;
         ExtendRow();

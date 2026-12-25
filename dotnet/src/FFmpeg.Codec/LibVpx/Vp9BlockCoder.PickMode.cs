@@ -791,7 +791,6 @@ internal sealed partial class Vp9BlockCoder
             if (mode != NearestMv && !compound && mv == f[NearestMv * 4 + r]) continue;
             Mi.Mode = mode;
             Mi.Mv[0] = mv;
-            if (VTrace.On) VTrace.W($"pm {miRow},{miCol} bs{bsize} r{r} m{mode} mv{mv.Row},{mv.Col} best{best.Cost}"); // VTRACE
             Mi.Mv[1] = default;
             if (reuse)
             {
@@ -855,7 +854,6 @@ internal sealed partial class Vp9BlockCoder
             }
             if (screen && (sceneChange || svc.HighNumBlocksWithMotion) && r == LastFrame && mv.IsZero && SourceVariance == 0 && c.Sse > 0) rd <<= 2;
             isChecked[mode * 4 + r] = true;
-            if (VTrace.On) VTrace.W($"pr rate{c.Rate} dist{c.Dist} rd{rd} early{(c.Early ? 1 : 0)} skip{(Skip ? 1 : 0)} var{c.Var} sse{c.Sse}"); // VTRACE
             if (rd < best.Cost || Skip)
             {
                 best = new RdCost { Rate = c.Rate, Dist = c.Dist, Cost = rd };

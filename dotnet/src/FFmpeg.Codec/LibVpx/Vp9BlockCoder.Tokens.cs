@@ -52,7 +52,6 @@ internal sealed partial class Vp9BlockCoder
         var branch = Cm.Counts.EobBranch.AsSpan(first, 36);
         var band = Vp9Scan.Bands(tx);
         int size = 16 << (2 * tx);
-        if (VTrace.On) { int h = 0; var sc = Vp9Scan.Get(tx, TxType(plane, tx, block)); for (int i = 0; i < eob; i++) h = h * 31 + p.QCoeff[block * 16 + sc.Order[i]]; VTrace.W($"tok p{plane} b{block} tx{tx} pt{pt} eob{eob} {h:x8}"); } // VTRACE
         if (eob == 0)
         {
             branch[pt]++;

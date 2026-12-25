@@ -298,7 +298,6 @@ internal sealed partial class Vp9BlockCoder
                         if (wide > 1) stats[(block + 1) * 4 + m].Eobs = p.Eobs[block + 1];
                         if (high > 1) stats[(block + 2) * 4 + m].Eobs = p.Eobs[block + 2];
                     }
-                    if (VTrace.On) VTrace.W($"s8 {block} f{filter} r{ref0},{ref1} m{mode} mv{mvs[0].Row},{mvs[0].Col} cost{s.Cost} rate{s.Rate} so{bestSoFar} tot{totalRd}"); // VTRACE
                     if (s.Cost < best) (selected, best) = (mode, s.Cost);
                 }
                 if (best != long.MaxValue)
@@ -963,7 +962,6 @@ internal sealed partial class Vp9BlockCoder
                 foreach (ref long v in filterRd) v = Math.Min(v, rd);
             }
             bool early = false;
-            if (VTrace.On) VTrace.W($"md {miRow},{miCol} bs{bsize} m{Mi.Mode} r{refFrame},{second} mv{Mi.Mv[0].Row},{Mi.Mv[0].Col} {Mi.Mv[1].Row},{Mi.Mv[1].Col} f{Mi.InterpFilter} tx{Mi.TxSize} rate{c.Rate2} dist{c.Dist} rd{rd} best{bestRd} skip{(Skip ? 1 : 0)} ds{(c.DisableSkip ? 1 : 0)} y{c.RateY}"); // VTRACE
             if ((rd < bestRd || Skip) && !excluded)
             {
                 bestIndex = index;
@@ -1130,7 +1128,6 @@ internal sealed partial class Vp9BlockCoder
                 if (_bestMode.RefFrame[0] != AltrefFrame) refSkip1 |= SecondRefMask;
             }
             if ((refSkip0 & 1 << refFrame) != 0 && (refSkip1 & 1 << Math.Max(0, second)) != 0) continue;
-            if (VTrace.On) VTrace.W($"thr {miRow},{miCol} bs{bsize} {index} best{bestRd} t{threshes[index]} f{facts[index]}"); // VTRACE
             if (!activeEdge && LessThanThresh(bestRd, threshes[index], facts[index])) continue;
             if (compound)
             {
@@ -1235,7 +1232,6 @@ internal sealed partial class Vp9BlockCoder
                 foreach (ref long v in predRd) v = Math.Min(v, rd);
                 foreach (ref long v in filterRd) v = Math.Min(v, rd);
             }
-            if (VTrace.On) VTrace.W($"m4 {miRow},{miCol} bs{bsize} m{Mi.Mode} r{refFrame},{second} mv{Mi.Mv[0].Row},{Mi.Mv[0].Col} {Mi.Mv[1].Row},{Mi.Mv[1].Col} f{Mi.InterpFilter} tx{Mi.TxSize} rate{c.Rate2} dist{c.Dist} rd{rd} best{bestRd} skip{(Skip ? 1 : 0)} ds{(c.DisableSkip ? 1 : 0)} y{c.RateY}"); // VTRACE
             if ((rd < bestRd || Skip) && !excluded)
             {
                 bestIndex = index;
