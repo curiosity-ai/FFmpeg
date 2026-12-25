@@ -145,6 +145,7 @@ internal sealed partial class Vp8Encoder
         _keyFrameFrequency = _oxcf.KeyFreq;
         _niAvQi = _oxcf.WorstAllowedQ;
         Array.Fill(_priorKeyFrameDistance, (int)_outputFramerate);
+        _twoPass.EstMaxQCorrection = 1;
         if (Pass == 1) InitFirstPass();
         else if (Pass == 2) InitSecondPass(oxcf.TwoPassStatsIn!);
         SetSpeedFeatures();

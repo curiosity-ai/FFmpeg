@@ -122,8 +122,8 @@ namespace FFmpeg.Codec.LibVpx
                 catch (FormatException) { throw new FFmpegException(ErrorCode.InvalidData, "Stat buffer decode failed"); }
             }
             if (reader.Int("profile", -99) is not -99 and var profile) c.Profile = profile;
-            c.ErrorResilient = reader.Flags("error-resilient", 0, ("default", 1), ("partitions", 2));
-            if ((legacy & 1) != 0) c.ErrorResilient = 1;
+            // both values mean the same: FFmpeg passes a truth value to the library, which has a second mode for "partitions"
+            c.ErrorResilient = reader.Flags("error-resilient", 0, ("default", 1), ("partitions", 2)) != 0 || (legacy & 1) != 0 ? 1 : 0;
             ReadTemporalLayers(reader.Str("ts-parameters"));
             if (hasAlpha && c.TsNumberLayers > 1) throw new FFmpegException(ErrorCode.NotImplemented, "libvpx: temporal layers with transparency are not supported");
 

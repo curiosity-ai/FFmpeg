@@ -163,8 +163,7 @@ internal sealed partial class Vp8Encoder
     private int EstimateEntropySavings()
     {
         int savings = 0;
-        bool key = FrameType == KeyFrame;
-        if (!key)
+        if (FrameType != KeyFrame)
         {
             var usage = X.RefFrameUsage;
             var (intra, last, golden) = ReferenceProbs(usage);
@@ -176,7 +175,7 @@ internal sealed partial class Vp8Encoder
             for (int i = 0; i < 4; i++) total += usage[i] * cost[i];
             savings = total / 256;
         }
-        return savings + ((_oxcf.ErrorResilient & 2) != 0 ? IndependentContextSavings(key) : DefaultContextSavings());
+        return savings + DefaultContextSavings();
     }
 
     /// <summary>default_coef_context_savings.</summary>
@@ -191,61 +190,20 @@ internal sealed partial class Vp8Encoder
         return savings;
     }
 
-    /// <summary>independent_coef_context_savings: the probabilities do not depend on the preceding token, so that a lost partition does no harm.</summary>
-    private int IndependentContextSavings(bool key)
-    {
-        int savings = 0;
-        Span<uint> sum = stackalloc uint[EntropyTokens];
-        Span<int> gain = stackalloc int[EntropyTokens];
-        for (int band = 0; band < CoefContexts / 3; band++)
-        {
-            sum.Clear();
-            gain.Clear();
-            for (int i = 0; i < 3 * EntropyTokens; i++)
-            {
-                int n = band * 3 * EntropyTokens + i;
-                sum[i % EntropyTokens] = uint.CreateSaturating((ulong)sum[i % EntropyTokens] + (key ? DefaultCoefCounts[n] : X.CoefCounts[n]));
-            }
-            for (int c = 3 * band; c < 3 * band + 3; c++)
-            {
-                Vp8Cost.TreeProbs(CoefTree, _newCoefProbs.AsSpan(EntropyNodes * c, EntropyNodes), _coefBranches.AsSpan(2 * EntropyNodes * c, 2 * EntropyNodes), sum);
-                for (int t = 0; t < EntropyNodes; t++)
-                {
-                    int i = EntropyNodes * c + t;
-                    if (!key || _newCoefProbs[i] != Fc.Coef[i]) gain[t] += Savings(i, Fc.Coef[i], _newCoefProbs[i], CoefUpdateProbs[i]);
-                }
-            }
-            foreach (int g in gain[..EntropyNodes])
-                if (g > 0 || key) savings += g;
-        }
-        return savings;
-    }
 
     /// <summary>vp8_update_coef_probs.</summary>
     private void UpdateCoefProbs(ref BoolWriter w)
     {
-        bool independent = (_oxcf.ErrorResilient & 2) != 0, key = FrameType == KeyFrame;
-        Span<int> gain = stackalloc int[EntropyNodes];
-        for (int band = 0; band < CoefContexts / 3; band++)
+        for (int i = 0; i < CoefContexts * EntropyNodes; i++)
         {
-            int first = band * 3 * EntropyNodes;
-            if (independent)
-            {
-                gain.Clear();
-                for (int i = 0; i < 3 * EntropyNodes; i++)
-                    gain[i % EntropyNodes] += Savings(first + i, Fc.Coef[first + i], _newCoefProbs[first + i], CoefUpdateProbs[first + i]);
-            }
-            for (int i = first; i < first + 3 * EntropyNodes; i++)
-            {
-                byte next = _newCoefProbs[i];
-                ref byte old = ref Fc.Coef[i];
-                int upd = CoefUpdateProbs[i];
-                bool update = independent ? gain[(i - first) % EntropyNodes] > 0 || (key && next != old) : Savings(i, old, next, upd) > 0;
-                w.Write(update, upd);
-                if (!update) continue;
-                old = next;
-                w.WriteLiteral(next, 8);
-            }
+            byte next = _newCoefProbs[i];
+            ref byte old = ref Fc.Coef[i];
+            int upd = CoefUpdateProbs[i];
+            bool update = Savings(i, old, next, upd) > 0;
+            w.Write(update, upd);
+            if (!update) continue;
+            old = next;
+            w.WriteLiteral(next, 8);
         }
     }
 
@@ -443,7 +401,6 @@ internal sealed partial class Vp8Encoder
             w.WriteBit(SignBias[GoldenFrame]);
             w.WriteBit(SignBias[AltrefFrame]);
         }
-        if ((_oxcf.ErrorResilient & 2) != 0) RefreshEntropyProbs = key;
         w.WriteBit(RefreshEntropyProbs ? 1 : 0);
         if (!key) w.WriteBit(RefreshLast ? 1 : 0);
         if (!RefreshEntropyProbs) _savedContext.CopyFrom(Fc);
