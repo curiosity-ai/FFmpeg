@@ -195,8 +195,8 @@ internal sealed partial class H264Slice
         }
         if (!isB8x8 && (mv[0] | mv[1]) == 0)
         {
-            FillRect(_refCache, S0, 4, 4, (sbyte)r0);
-            FillRect(_refCache, 40 + S0, 4, 4, (sbyte)r1);
+            Fill4x4(_refCache, S0, r0);
+            Fill4x4(_refCache, 40 + S0, r1);
             Fill4x4(_mvCache, S0, 0);
             Fill4x4(_mvCache, 40 + S0, 0);
             mbType = (mbType & ~Mb.PartMask) | Mb.T16x16 | Mb.Direct2;
@@ -239,8 +239,8 @@ internal sealed partial class H264Slice
         else if ((mbType & Mb.T16x16) != 0)
         {
             int a = mv[0], b = mv[1];
-            FillRect(_refCache, S0, 4, 4, (sbyte)r0);
-            FillRect(_refCache, 40 + S0, 4, 4, (sbyte)r1);
+            Fill4x4(_refCache, S0, r0);
+            Fill4x4(_refCache, 40 + S0, r1);
             if ((col.Type0 & Mb.Intra) == 0 && !longRef &&
                 ((refA[b8] == 0 && IsSmallMv(mvA[b4])) ||
                  (refA[b8] < 0 && refB[b8] == 0 && IsSmallMv(mvB[b4]) && (uint)_x264Build > 33u)))
@@ -357,8 +357,8 @@ internal sealed partial class H264Slice
                 mv0 = Pack(mx, my);
                 mv1 = Pack(mx - (short)mc, my - (mc >> 16));
             }
-            FillRect(_refCache, S0, 4, 4, (sbyte)r);
-            FillRect(_refCache, 40 + S0, 4, 4, 0);
+            Fill4x4(_refCache, S0, r);
+            Fill4x4(_refCache, 40 + S0, 0);
             Fill4x4(_mvCache, S0, mv0);
             Fill4x4(_mvCache, 40 + S0, mv1);
             return;

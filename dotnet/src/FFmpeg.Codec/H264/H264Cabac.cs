@@ -791,7 +791,7 @@ internal sealed partial class H264Slice
                 if (Mb.IsDir(mbType, 0, list))
                 {
                     if (!ReadRefCabac(list, S0, RefCount[list] << fieldShift, out int r)) return false;
-                    FillRect(_refCache, list * 40 + S0, 4, 4, (sbyte)r);
+                    Fill4x4(_refCache, list * 40 + S0, r);
                 }
             for (int list = 0; list < ListCount; list++)
                 if (Mb.IsDir(mbType, 0, list))

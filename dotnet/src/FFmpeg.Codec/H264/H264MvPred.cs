@@ -221,7 +221,7 @@ internal sealed partial class H264Slice
 
     private void PredPskipMotion<C>() where C : struct, IMbConfig
     {
-        FillRect(_refCache, S0, 4, 4, 0);
+        Fill4x4(_refCache, S0, 0);
         Fill4x4(_mvCache, S0, PskipMv<C>());
     }
 

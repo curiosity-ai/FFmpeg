@@ -132,7 +132,7 @@ internal sealed partial class H264Slice
         {
             if (!Mb.UsesList(mbType, list)) continue;
             int b = list * 40 + S0;
-            if ((mbType & Mb.T16x16) != 0) FillRect(_refCache, b, 4, 4, (sbyte)((16 + _refCache[b]) ^ parity));
+            if ((mbType & Mb.T16x16) != 0) Fill4x4(_refCache, b, ((16 + _refCache[b]) ^ parity));
             else
                 for (int i = 0; i < 4; i++)
                 {
