@@ -62,7 +62,10 @@ internal sealed class ReferenceList(PicturePool pool)
     private readonly CodedPicture[] _pictures = new CodedPicture[CodedPicture.MaxReferences];
 
     public int Count { get; private set; }
-    public CodedPicture this[int i] => _pictures[i];
+    public CodedPicture this[int i] => (uint)i < (uint)_pictures.Length ? _pictures[i] ?? throw Missing() : throw Missing();
+
+    // With some GOP structures kvazaar 2.3.2 predicts from a picture that is not in its lists and crashes.
+    private static FFmpegException Missing() => new(ErrorCode.Bug, "kvazaar cannot encode this GOP structure: it uses a reference picture that does not exist.");
 
     public void Add(CodedPicture p)
     {

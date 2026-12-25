@@ -68,18 +68,34 @@ internal static class Pixels
     public static int Sad(byte[] a, int ao, int aStride, byte[] b, int bo, int bStride, int width, int height, int limit)
     {
         int sum = 0;
-        if (width >= 32 && (width & 31) == 0)
+        if (width == 32)
         {
-            for (; height > 0; height -= 4)
+            for (; height > 0; height -= 4, ao += 4 * aStride, bo += 4 * bStride)
             {
-                var total = Vector256<long>.Zero;
-                for (int y = 0; y < 4; y++, ao += aStride, bo += bStride)
+                ReadOnlySpan<byte> s = new(a, ao, 3 * aStride + 32), t = new(b, bo, 3 * bStride + 32);
+                Vector256<long> total = Sad32(Vector256.Create(s), Vector256.Create(t)) + Sad32(Vector256.Create(s[aStride..]), Vector256.Create(t[bStride..])) +
+                    Sad32(Vector256.Create(s[(2 * aStride)..]), Vector256.Create(t[(2 * bStride)..])) + Sad32(Vector256.Create(s[(3 * aStride)..]), Vector256.Create(t[(3 * bStride)..]));
+                sum += Sum(total);
+                if (sum >= limit) return sum;
+            }
+            return sum;
+        }
+        if (width == 64)
+        {
+            for (; height > 0; height -= 2, ao += 2 * aStride, bo += 2 * bStride)
+            {
+                ReadOnlySpan<byte> s = new(a, ao, aStride + 64), t = new(b, bo, bStride + 64);
+                if (Avx512BW.IsSupported)
                 {
-                    ReadOnlySpan<byte> s = new(a, ao, width), t = new(b, bo, width);
-                    total += Sad32(Vector256.Create(s), Vector256.Create(t));
-                    if (width > 32) total += Sad32(Vector256.Create(s[32..]), Vector256.Create(t[32..]));
+                    Vector512<long> wide = Avx512BW.SumAbsoluteDifferences(Vector512.Create(s), Vector512.Create(t)).AsInt64() +
+                        Avx512BW.SumAbsoluteDifferences(Vector512.Create(s[aStride..]), Vector512.Create(t[bStride..])).AsInt64();
+                    sum += Sum(wide.GetLower() + wide.GetUpper());
                 }
-                sum += (int)Vector256.Sum(total);
+                else
+                {
+                    sum += Sum(Sad32(Vector256.Create(s), Vector256.Create(t)) + Sad32(Vector256.Create(s[32..]), Vector256.Create(t[32..])) +
+                        Sad32(Vector256.Create(s[aStride..]), Vector256.Create(t[bStride..])) + Sad32(Vector256.Create(s[(aStride + 32)..]), Vector256.Create(t[(bStride + 32)..])));
+                }
                 if (sum >= limit) return sum;
             }
             return sum;
@@ -98,6 +114,13 @@ internal static class Pixels
             return sum;
         }
         return SadOther(a, ao, aStride, b, bo, bStride, width, height);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Sum(Vector256<long> v)
+    {
+        Vector128<long> half = v.GetLower() + v.GetUpper();
+        return (int)(half.ToScalar() + half.GetElement(1));
     }
 
     private static int SadOther(byte[] a, int ao, int aStride, byte[] b, int bo, int bStride, int width, int height)

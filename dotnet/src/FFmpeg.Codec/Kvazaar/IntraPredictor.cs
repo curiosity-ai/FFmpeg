@@ -2,6 +2,7 @@
 // ITU/ISO/IEC, project contributors). See licences/kvazaar.txt.
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Kvazaar;
@@ -197,8 +198,57 @@ internal sealed class IntraPredictor
         PredictRows(main, zero, displacement, dst, d, size);
     }
 
+    /// <summary>Two weights as signed bytes for <see cref="Avx2.MultiplyAddAdjacent(Vector256{byte}, Vector256{sbyte})"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static short WeightPair(int position) => (short)(32 - (position & 31) | (position & 31) << 8);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Interpolate(Vector256<byte> a, Vector256<byte> b, Vector256<sbyte> weights)
+    {
+        Vector256<short> round = Vector256.Create((short)16);
+        Vector256<short> low = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), weights) + round >> 5, high = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), weights) + round >> 5;
+        return Avx2.PackUnsignedSaturate(low, high);
+    }
+
+    private static void PredictRowsAvx2(byte[] main, int zero, int displacement, byte[] dst, int d, int size)
+    {
+        if (size == 32)
+        {
+            for (int y = 0, position = displacement; y < size; y++, d += size, position += displacement)
+            {
+                ReadOnlySpan<byte> from = main.AsSpan(zero + (position >> 5), 33);
+                Interpolate(Vector256.Create(from), Vector256.Create(from[1..]), Vector256.Create(WeightPair(position)).AsSByte()).CopyTo(dst.AsSpan(d, 32));
+            }
+            return;
+        }
+        for (int y = 0, position = displacement; y < size; y += 2, d += 2 * size)
+        {
+            int next = position + displacement, at = zero + (position >> 5), nextAt = zero + (next >> 5);
+            var weights = Vector256.Create(Vector128.Create(WeightPair(position)), Vector128.Create(WeightPair(next))).AsSByte();
+            if (size == 16)
+            {
+                Vector256<byte> rows = Interpolate(Vector256.Create(Simd.Load16(main, at), Simd.Load16(main, nextAt)), Vector256.Create(Simd.Load16(main, at + 1), Simd.Load16(main, nextAt + 1)), weights);
+                rows.CopyTo(dst.AsSpan(d, 32));
+            }
+            else
+            {
+                var pairs = Vector256.Create(Simd.ZipLow(Simd.Load16(main, at), Simd.Load16(main, at + 1)), Simd.ZipLow(Simd.Load16(main, nextAt), Simd.Load16(main, nextAt + 1)));
+                Vector256<short> sum = Avx2.MultiplyAddAdjacent(pairs, weights) + Vector256.Create((short)16) >> 5;
+                Vector128<byte> rows = Sse2.PackUnsignedSaturate(sum.GetLower(), sum.GetUpper());
+                if (size == 8) Simd.Store16(dst, d, rows);
+                else Simd.Store8(dst, d, Vector128.Shuffle(rows.AsInt32(), Vector128.Create(0, 2, 1, 3)).AsByte());
+            }
+            position = next + displacement;
+        }
+    }
+
     private static void PredictRows(byte[] main, int zero, int displacement, byte[] dst, int d, int size)
     {
+        if (Avx2.IsSupported)
+        {
+            PredictRowsAvx2(main, zero, displacement, dst, d, size);
+            return;
+        }
         int position = 0;
         for (int y = 0; y < size; y++, d += size)
         {

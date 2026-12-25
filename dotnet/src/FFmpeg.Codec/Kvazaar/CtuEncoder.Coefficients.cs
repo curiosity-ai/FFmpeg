@@ -3,6 +3,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Kvazaar;
 
@@ -88,14 +89,21 @@ internal sealed partial class CtuEncoder
         return groups;
     }
 
-    /// <summary>1 for each coefficient of a 4x4 group that is not zero, by position from the end of the scan.</summary>
+    /// <summary>The coefficients of a 4x4 group with saturation to 8 bits, by position from the end of the scan.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> NonZeroFromEnd(ReadOnlySpan<short> c, int size, Vector128<byte> fromEnd)
+    private static Vector128<sbyte> LoadFromEnd(ReadOnlySpan<short> coeff, int at, int size, Vector128<byte> fromEnd)
     {
-        c = c[..(3 * size + 4)];
-        Vector128<short> a = Vector128.Create(Vector64.Create(c), Vector64.Create(c[size..])), b = Vector128.Create(Vector64.Create(c[(2 * size)..]), Vector64.Create(c[(3 * size)..]));
-        Vector128<sbyte> zero = Vector128.Narrow(Vector128.Equals(a, Vector128<short>.Zero), Vector128.Equals(b, Vector128<short>.Zero));
-        return Vector128.Shuffle(zero.AsByte(), fromEnd) + Vector128<byte>.One;
+        Vector128<short> a, b;
+        if (size == 4) (a, b) = (Vector128.Create(coeff), Vector128.Create(coeff[8..]));
+        else
+        {
+            // Two groups at once, because loads of 64 bits go through the stack.
+            ReadOnlySpan<short> c = coeff.Slice(at & ~7, 3 * size + 8);
+            Vector128<short> r0 = Vector128.Create(c), r1 = Vector128.Create(c[size..]), r2 = Vector128.Create(c[(2 * size)..]), r3 = Vector128.Create(c[(3 * size)..]);
+            if ((at & 4) == 0) (a, b) = (Vector128.Create(r0.GetLower(), r1.GetLower()), Vector128.Create(r2.GetLower(), r3.GetLower()));
+            else (a, b) = (Vector128.Create(r0.GetUpper(), r1.GetUpper()), Vector128.Create(r2.GetUpper(), r3.GetUpper()));
+        }
+        return Vector128.Shuffle(Vector128.NarrowWithSaturation(a, b), fromEnd.AsSByte());
     }
 
     /// <summary>Bins as 2 * model + bin.</summary>
@@ -153,9 +161,10 @@ internal sealed partial class CtuEncoder
                 if (coded == 0) continue;
             }
             ReadOnlySpan<ushort> positions = scan.Slice(i * 16, 16);
-            Vector128<byte> nonZero = NonZeroFromEnd(coeff[positions[0]..], size, fromEnd);
+            Vector128<sbyte> packed = LoadFromEnd(coeff, positions[0], size, fromEnd), zero = Vector128.Equals(packed, Vector128<sbyte>.Zero);
+            Vector128<byte> nonZero = zero.AsByte() + Vector128<byte>.One;
             // Bit 0 is the end of the scan.
-            uint mask = Vector128.Equals(nonZero, Vector128<byte>.One).ExtractMostSignificantBits();
+            uint mask = zero.ExtractMostSignificantBits() ^ 0xffff;
             int start = 0, end = i > 0 && (mask & 0x7fff) == 0 ? 15 : 16;
             if (i == lastGroup)
             {
@@ -178,14 +187,16 @@ internal sealed partial class CtuEncoder
             if (mask == 0) continue;
 
             int found = 0, second = -1, set = (i > 0 && luma ? 2 : 0) + (greater1 == 0 ? 1 : 0), greater1Base = 2 * ((luma ? Ctx.OneLuma : Ctx.OneChroma) + 4 * set);
-            uint signs = 0;
+            uint signs = 0, negative = packed.ExtractMostSignificantBits();
             greater1 = 1;
             Span<int> levels = _levels;
+            Span<sbyte> packedLevels = _packedLevels.AsSpan(0, 16);
+            Vector128.Abs(packed).CopyTo(packedLevels);
             for (uint rest = mask; rest != 0; rest &= rest - 1)
             {
-                int level = coeff[positions[15 - BitOperations.TrailingZeroCount(rest)]], sign = level >> 31;
-                level = (level ^ sign) - sign;
-                signs = signs * 2 - (uint)sign;
+                int position = BitOperations.TrailingZeroCount(rest), level = packedLevels[position & 15];
+                if (level is < 0 or sbyte.MaxValue) level = Math.Abs((int)coeff[positions[15 - position]]);
+                signs = signs * 2 + (negative >> position & 1);
                 levels[found & 15] = level;
                 if (found < MaxGreater1Flags)
                 {
@@ -219,6 +230,7 @@ internal sealed partial class CtuEncoder
     }
 
     private readonly int[] _levels = new int[16];
+    private readonly sbyte[] _packedLevels = new sbyte[16];
 
     /// <summary>kvz_encode_last_significant_xy.</summary>
     private static int AddLast(ref Cabac c, Span<ushort> bins, ref int at, int position, int log2, bool luma, ScanOrder scan)
