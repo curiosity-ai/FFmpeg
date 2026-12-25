@@ -392,12 +392,9 @@ internal sealed partial class H264Slice
     private void FilterColumn<P>(int edge, uint bs, int qp, int qpCb, int qpCr) where P : struct, IPixel
     {
         int s = P.Size, uvls = _lfUvls;
-        EdgeLuma<P>(_y, _lfY + 4 * edge * s, s, _lfLs, bs, qp);
-        if (_chromaIdc == 3)
-        {
-            EdgeLuma<P>(_cb, _lfCb + 4 * edge * s, s, uvls, bs, qpCb);
-            EdgeLuma<P>(_cr, _lfCr + 4 * edge * s, s, uvls, bs, qpCr);
-        }
+        SetLimits(qp, qpCb, qpCr);
+        EdgeLuma<P>(_y, _lfY + 4 * edge * s, s, _lfLs, bs, _edge.Luma, _edge.LumaTc);
+        if (_chromaIdc == 3) EdgeChroma444<P>(_lfCb + 4 * edge * s, _lfCr + 4 * edge * s, s, uvls, bs, qpCb, qpCr);
         else if (_chromaIdc != 0 && (edge & 1) == 0)
             EdgeChroma<P>(_lfCb + 2 * edge * s, _lfCr + 2 * edge * s, s, uvls, _chromaIdc == 2 ? 4 : 2, bs, qpCb, qpCr);
     }
@@ -406,12 +403,9 @@ internal sealed partial class H264Slice
     private void FilterRow<P>(int edge, uint bs, int qp, int qpCb, int qpCr, bool luma) where P : struct, IPixel
     {
         int s = P.Size, uvls = _lfUvls;
-        if (luma) EdgeLuma<P>(_y, _lfY + 4 * edge * _lfLs, _lfLs, s, bs, qp);
-        if (_chromaIdc == 3)
-        {
-            EdgeLuma<P>(_cb, _lfCb + 4 * edge * uvls, uvls, s, bs, qpCb);
-            EdgeLuma<P>(_cr, _lfCr + 4 * edge * uvls, uvls, s, bs, qpCr);
-        }
+        SetLimits(qp, qpCb, qpCr);
+        if (luma) EdgeLuma<P>(_y, _lfY + 4 * edge * _lfLs, _lfLs, s, bs, _edge.Luma, _edge.LumaTc);
+        if (_chromaIdc == 3) EdgeChroma444<P>(_lfCb + 4 * edge * uvls, _lfCr + 4 * edge * uvls, uvls, s, bs, qpCb, qpCr);
         else if (_chromaIdc == 2 || (_chromaIdc == 1 && (edge & 1) == 0))
         {
             int step = (_chromaIdc == 2 ? 4 : 2) * edge * uvls;

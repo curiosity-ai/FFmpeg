@@ -143,6 +143,7 @@ internal sealed partial class H264Slice
         return c;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsSmallMv(int mv) => (uint)((short)mv + 1) <= 2 && (uint)((mv >> 16) + 1) <= 2;
 
     private void FillDirect8x8(int i8, int ref0, int ref1, int mv0, int mv1)
@@ -154,46 +155,39 @@ internal sealed partial class H264Slice
         FillRect(_mvCache, 40 + p, 2, 2, mv1);
     }
 
+    /// <summary>The reference that the neighbours of a macroblock suggest for a list, -1 for none, and the predicted vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int SpatialReference(ReadOnlySpan<sbyte> refs, ReadOnlySpan<int> mvs, out int mv)
+    {
+        int left = refs[S0 - 1], top = refs[S0 - 8], refc = refs[S0 - 8 + 4], c = mvs[S0 - 8 + 4];
+        if (refc == PartNotAvailable)
+        {
+            refc = refs[S0 - 8 - 1];
+            c = mvs[S0 - 8 - 1];
+        }
+        int r = (int)Math.Min((uint)left, Math.Min((uint)top, (uint)refc));
+        mv = 0;
+        if (r < 0) return -1;
+        int A = mvs[S0 - 1], B = mvs[S0 - 8];
+        int match = (left == r ? 1 : 0) + (top == r ? 1 : 0) + (refc == r ? 1 : 0);
+        mv = match > 1 ? MidPredMv(A, B, c) : left == r ? A : top == r ? B : c;
+        return r;
+    }
+
     private void PredSpatialDirect(ref int mbType)
     {
         bool isB8x8 = (mbType & Mb.T8x8) != 0;
-        int subMbType = Mb.L0L1;
-        var rf = new InlineArray2<int>();
-        var mv = new InlineArray2<int>();
-        for (int list = 0; list < 2; list++)
-        {
-            int b = list * 40 + S0;
-            int left = _refCache[b - 1], top = _refCache[b - 8], refc = _refCache[b - 8 + 4], c = _mvCache[b - 8 + 4];
-            if (refc == PartNotAvailable)
-            {
-                refc = _refCache[b - 8 - 1];
-                c = _mvCache[b - 8 - 1];
-            }
-            int r = (int)Math.Min((uint)left, Math.Min((uint)top, (uint)refc));
-            if (r >= 0)
-            {
-                int A = _mvCache[b - 1], B = _mvCache[b - 8];
-                int match = (left == r ? 1 : 0) + (top == r ? 1 : 0) + (refc == r ? 1 : 0);
-                mv[list] = match > 1 ? MidPredMv(A, B, c) : left == r ? A : top == r ? B : c;
-                rf[list] = r;
-            }
-            else
-            {
-                int mask = ~(Mb.L0 << (2 * list));
-                mv[list] = 0;
-                rf[list] = -1;
-                if (!isB8x8) mbType &= mask;
-                subMbType &= mask;
-            }
-        }
-        int r0 = rf[0], r1 = rf[1];
+        int r0 = SpatialReference(_refCache.AsSpan(0, 40), _mvCache.AsSpan(0, 40), out int mv0);
+        int r1 = SpatialReference(_refCache.AsSpan(40, 40), _mvCache.AsSpan(40, 40), out int mv1);
+        int lists = (r0 < 0 ? 0 : Mb.L0) | (r1 < 0 ? 0 : Mb.L0 << 2), subMbType = lists;
+        if (!isB8x8) mbType &= ~Mb.L0L1 | lists;
         if (r0 < 0 && r1 < 0)
         {
             r0 = r1 = 0;
             if (!isB8x8) mbType |= Mb.L0L1;
             subMbType |= Mb.L0L1;
         }
-        if (!isB8x8 && (mv[0] | mv[1]) == 0)
+        if (!isB8x8 && (mv0 | mv1) == 0)
         {
             Fill4x4(_refCache, S0, r0);
             Fill4x4(_refCache, 40 + S0, r1);
@@ -224,7 +218,7 @@ internal sealed partial class H264Slice
                 if (isB8x8 && (_subMbType[i8] & Mb.Direct2) == 0) continue;
                 _subMbType[i8] = (ushort)subMbType;
                 int x8 = i8 & 1, y8 = i8 >> 1, xy8 = b8 + x8 + y8 * col.B8Stride, xy4 = b4 + x8 * 3 + y8 * col.B4Stride;
-                int a = mv[0], b = mv[1];
+                int a = mv0, b = mv1;
                 if (((y8 == 0 ? col.Type0 : col.Type1) & Mb.Intra) == 0 && !longRef &&
                     ((refA[xy8] == 0 && IsSmallMv(mvA[xy4])) || (refA[xy8] < 0 && refB[xy8] == 0 && IsSmallMv(mvB[xy4]))))
                 {
@@ -238,7 +232,7 @@ internal sealed partial class H264Slice
         }
         else if ((mbType & Mb.T16x16) != 0)
         {
-            int a = mv[0], b = mv[1];
+            int a = mv0, b = mv1;
             Fill4x4(_refCache, S0, r0);
             Fill4x4(_refCache, 40 + S0, r1);
             if ((col.Type0 & Mb.Intra) == 0 && !longRef &&
@@ -259,7 +253,7 @@ internal sealed partial class H264Slice
                 if (isB8x8 && (_subMbType[i8] & Mb.Direct2) == 0) continue;
                 int x8 = i8 & 1, y8 = i8 >> 1;
                 _subMbType[i8] = (ushort)subMbType;
-                FillDirect8x8(i8, r0, r1, mv[0], mv[1]);
+                FillDirect8x8(i8, r0, r1, mv0, mv1);
                 int l0 = refA[b8 + i8];
                 if ((col.Type0 & Mb.Intra) != 0 || longRef ||
                     !(l0 == 0 || (l0 < 0 && refB[b8 + i8] == 0 && (uint)_x264Build > 33u))) continue;

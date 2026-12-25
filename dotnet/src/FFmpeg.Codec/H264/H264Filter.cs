@@ -1,6 +1,7 @@
 // Port of libavcodec/h264_loopfilter.c and the filter caches of h264_slice.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.H264;
@@ -27,6 +28,7 @@ internal sealed partial class H264Slice
         int row = MbY, lastRow = MbY + (_frameMbaff ? 1 : 0), bd = 6 * (P.Depth - 8);
         _lfA = 52 + AlphaC0Offset - bd;
         _lfB = 52 + BetaOffset - bd;
+        _edge.Key = -1;
         int blockH = _chromaIdc >= 2 ? 16 : 8, cw = _chromaIdc == 3 ? 16 : 8;
         for (int x = startX; x < endX; x++)
             for (int my = row; my <= lastRow; my++)
@@ -143,17 +145,63 @@ internal sealed partial class H264Slice
         return (byte)t[(int)(bs & 3)] | (uint)(byte)t[(int)(bs >> 8 & 3)] << 8 | (uint)(byte)t[(int)(bs >> 16 & 3)] << 16 | (uint)(byte)t[(int)(bs >> 24 & 3)] << 24;
     }
 
-    /// <summary>filter_mb_edgev/h: bS values are packed in bytes; a first value of 4 selects the intra filter.</summary>
-    private void EdgeLuma<P>(byte[] d, int o, int xs, int ys, uint bs, int qp) where P : struct, IPixel
+    /// <summary>
+    /// What the filters need to know about the quantisers of an edge: alpha and beta in bytes (of both chroma planes in one value), and
+    /// the limits tc0 for the strengths 0 to 3, a byte each; one more for chroma.
+    /// </summary>
+    private struct EdgeLimits
     {
-        int ia = qp + _lfA, alpha = H264Tables.Alpha[ia], beta = H264Tables.Beta[qp + _lfB];
+        public int Key;
+        public uint Luma, LumaTc, Chroma, CbTc, CrTc;
+    }
+
+    /// <summary>The limits of the last edge. Most edges of a picture have the same quantisers.</summary>
+    private EdgeLimits _edge;
+
+    /// <summary>Sets <see cref="_edge"/> for the quantisers of the three planes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SetLimits(int qp, int qpCb, int qpCr)
+    {
+        int key = qp | qpCb << 8 | qpCr << 16;
+        if (_edge.Key != key) FindLimits(key, qp, qpCb, qpCr);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FindLimits(int key, int qp, int qpCb, int qpCr)
+    {
+        _edge.Key = key;
+        _edge.Luma = LimitsOf(qp);
+        _edge.LumaTc = TcRow(qp + _lfA);
+        _edge.Chroma = LimitPair(qpCb, qpCr);
+        _edge.CbTc = IncBytes(TcRow(qpCb + _lfA));
+        _edge.CrTc = IncBytes(TcRow(qpCr + _lfA));
+    }
+
+    private uint LimitsOf(int qp) => H264Tables.Alpha[qp + _lfA] | (uint)H264Tables.Beta[qp + _lfB] << 8;
+
+    private static uint TcRow(int indexA) => Tc(indexA, 0x03020100);
+
+    /// <summary>The limits of the four strengths in <paramref name="bs"/> from a row of <see cref="EdgeLimits"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ChooseTc(uint row, uint bs)
+    {
+        if (Ssse3.IsSupported) return Ssse3.Shuffle(Vector128.CreateScalar(row).AsByte(), Vector128.CreateScalar(bs).AsByte()).AsUInt32().ToScalar();
+        return row >> (int)(8 * (bs & 3)) & 0xFF | (row >> (int)(8 * (bs >> 8 & 3)) & 0xFF) << 8 | (row >> (int)(8 * (bs >> 16 & 3)) & 0xFF) << 16 | row >> (int)(8 * (bs >> 24 & 3)) << 24;
+    }
+
+    /// <summary>filter_mb_edgev/h: bS values are packed in bytes; a first value of 4 selects the intra filter.</summary>
+    /// <param name="limits">Alpha and beta in bytes.</param>
+    /// <param name="tc">The limits tc0 of the strengths 0 to 3.</param>
+    private void EdgeLuma<P>(byte[] d, int o, int xs, int ys, uint bs, uint limits, uint tc) where P : struct, IPixel
+    {
+        int alpha = (int)(limits & 0xFF), beta = (int)(limits >> 8);
         if (alpha == 0 || beta == 0) return;
         if (P.Size == 1)
         {
             if ((byte)bs < 4)
             {
-                if (xs == 1) H264DeblockSimd.LumaH(d, o, ys, alpha, beta, Tc(ia, bs));
-                else H264DeblockSimd.LumaV(d, o, xs, alpha, beta, Tc(ia, bs));
+                if (xs == 1) H264DeblockSimd.LumaH(d, o, ys, alpha, beta, ChooseTc(tc, bs));
+                else H264DeblockSimd.LumaV(d, o, xs, alpha, beta, ChooseTc(tc, bs));
             }
             else if (xs == 1) H264DeblockSimd.LumaIntraH(d, o, ys, alpha, beta);
             else H264DeblockSimd.LumaIntraV(d, o, xs, alpha, beta);
@@ -163,18 +211,26 @@ internal sealed partial class H264Slice
         {
             if ((byte)bs < 4)
             {
-                if (xs == 2) H264DeblockHigh.LumaH(d, o, ys, alpha, beta, Tc(ia, bs), P.Depth);
-                else H264DeblockHigh.LumaV(d, o, xs, alpha, beta, Tc(ia, bs), P.Depth);
+                if (xs == 2) H264DeblockHigh.LumaH(d, o, ys, alpha, beta, ChooseTc(tc, bs), P.Depth);
+                else H264DeblockHigh.LumaV(d, o, xs, alpha, beta, ChooseTc(tc, bs), P.Depth);
             }
             else if (xs == 2) H264DeblockHigh.LumaIntraH(d, o, ys, alpha, beta, P.Depth);
             else H264DeblockHigh.LumaIntraV(d, o, xs, alpha, beta, P.Depth);
             return;
         }
-        if ((byte)bs < 4) H264Deblock.Luma<P>(d, o, xs, ys, 4, alpha, beta, Tc(ia, bs));
+        if ((byte)bs < 4) H264Deblock.Luma<P>(d, o, xs, ys, 4, alpha, beta, ChooseTc(tc, bs));
         else H264Deblock.LumaIntra<P>(d, o, xs, ys, 16, alpha, beta);
     }
 
-    /// <summary>The same edge of both chroma planes.</summary>
+    /// <summary>The same edge of both chroma planes in 4:4:4 video, which are filtered like luma.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void EdgeChroma444<P>(int cb, int cr, int xs, int ys, uint bs, int qpCb, int qpCr) where P : struct, IPixel
+    {
+        EdgeLuma<P>(_cb, cb, xs, ys, bs, LimitsOf(qpCb), TcRow(qpCb + _lfA));
+        EdgeLuma<P>(_cr, cr, xs, ys, bs, LimitsOf(qpCr), TcRow(qpCr + _lfA));
+    }
+
+    /// <summary>The same edge of both chroma planes, with the limits in <see cref="_edge"/>.</summary>
     private void EdgeChroma<P>(int cb, int cr, int xs, int ys, int n, uint bs, int qpCb, int qpCr) where P : struct, IPixel
     {
         if (P.Depth > 12)
@@ -183,11 +239,10 @@ internal sealed partial class H264Slice
             EdgeChroma<P>(_cr, cr, xs, ys, n, bs, qpCr);
             return;
         }
-        int ib = qpCb + _lfA, ir = qpCr + _lfA;
-        uint ab = (uint)(H264Tables.Alpha[ib] | H264Tables.Beta[qpCb + _lfB] << 8 | H264Tables.Alpha[ir] << 16 | H264Tables.Beta[qpCr + _lfB] << 24);
+        uint ab = _edge.Chroma;
         if (ab == 0) return;
         bool intra = (byte)bs >= 4;
-        ulong tc = intra ? 0 : IncBytes(Tc(ib, bs)) | (ulong)IncBytes(Tc(ir, bs)) << 32;
+        ulong tc = intra ? 0 : ChooseTc(_edge.CbTc, bs) | (ulong)ChooseTc(_edge.CrTc, bs) << 32;
         if (P.Size == 2)
         {
             if (xs == 2) H264DeblockHigh.ChromaH(_cb, cb, _cr, cr, ys, ab, tc, intra, n, P.Depth);

@@ -93,7 +93,9 @@ internal static class H264CopyRun
         {
             Span<byte> dr = d.Slice(0, w);
             ReadOnlySpan<byte> ar = a.Slice(0, w), br = b.Slice(0, w);
-            mix.Apply(Vector256.Create(ar.Slice(w - 32)), Vector256.Create(br.Slice(w - 32))).CopyTo(dr.Slice(w - 32));
+            // from left to right, as the processor fetches the next cache lines by itself then
+            var tail = dr.Slice(w - 32);
+            ReadOnlySpan<byte> at = ar.Slice(w - 32), bt = br.Slice(w - 32);
             while (dr.Length > 32)
             {
                 mix.Apply(Vector256.Create(ar), Vector256.Create(br)).CopyTo(dr);
@@ -101,6 +103,7 @@ internal static class H264CopyRun
                 ar = ar.Slice(32);
                 br = br.Slice(32);
             }
+            mix.Apply(Vector256.Create(at), Vector256.Create(bt)).CopyTo(tail);
             if (--h == 0) return;
             d = d.Slice(ds);
             a = a.Slice(ss);

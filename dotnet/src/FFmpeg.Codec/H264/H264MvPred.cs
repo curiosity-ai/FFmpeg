@@ -422,6 +422,41 @@ internal sealed partial class H264Slice
             Wr32(c, 4 + 8 * 5, e);
             Wr32(c, 4 + 8 * 10, e);
         }
+        if (!C.Mbaff && idc < 2)
+        {
+            // one macroblock to the left, whose rows meet those of this one
+            if ((_leftType0 & nnzMask) != 0)
+            {
+                ReadOnlySpan<byte> n = _nnzTab.AsSpan(_leftXy0 * 48, 48);
+                c[3 + 8] = n[3];
+                c[3 + 8 * 2] = n[7];
+                c[3 + 8 * 3] = n[11];
+                c[3 + 8 * 4] = n[15];
+                c[3 + 8 * 6] = n[17];
+                c[3 + 8 * 7] = n[21];
+                c[3 + 8 * 11] = n[33];
+                c[3 + 8 * 12] = n[37];
+            }
+            else
+                c[3 + 8] = c[3 + 8 * 2] = c[3 + 8 * 3] = c[3 + 8 * 4] = c[3 + 8 * 6] = c[3 + 8 * 7] = c[3 + 8 * 11] = c[3 + 8 * 12] =
+                    (byte)(C.Cabac && !intra ? 0 : _leftType0 != 0 ? excluded : 64);
+            if (C.Cabac)
+            {
+                _topCbp = _topType != 0 ? _cbpTab[_topMbXy] : intra ? 0x7CF : 0x00F;
+                int left = _leftType0 != 0 ? _cbpTab[_leftXy0] : intra ? 0x7CF : 0x00F;
+                _leftCbp = _leftType0 != 0 ? (left & 0x7F0) | (left & 2) | (left >> 2 & 2) << 2 : left;
+            }
+            return;
+        }
+        FillLeftNnz<C>(nnzMask, excluded, intra);
+    }
+
+    /// <summary>The left part of <see cref="FillNnzCache"/> for MBAFF and for 4:2:2 and 4:4:4 video.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FillLeftNnz<C>(int nnzMask, int excluded, bool intra) where C : struct, IMbConfig
+    {
+        var c = _nnzCache.AsSpan(0, 15 * 8);
+        int idc = _chromaIdc;
         var lb = H264Tables.LeftBlockOptions.Slice(_leftBlock, 16);
         for (int i = 0; i < 2; i++)
         {
@@ -478,8 +513,7 @@ internal sealed partial class H264Slice
         sbyte[] rf = list == 0 ? _ref0 : _ref1;
         int[] mv = list == 0 ? _mv0 : _mv1;
         int use = Mb.L0 << (2 * list);
-        int topType = _topType, lt0 = _leftType0, lt1 = _leftType1;
-        var lb = H264Tables.LeftBlockOptions.Slice(_leftBlock, 16);
+        int topType = _topType, lt0 = _leftType0;
 
         if ((topType & use) != 0)
         {
@@ -493,37 +527,38 @@ internal sealed partial class H264Slice
             rc[S0 - 8] = rc[S0 - 7] = rc[S0 - 6] = rc[S0 - 5] = topType != 0 ? ListNotUsed : PartNotAvailable;
         }
 
-        if ((mbType & (Mb.T16x8 | Mb.T8x8)) != 0)
+        if (!C.Mbaff)
         {
-            for (int i = 0; i < 2; i++)
+            // one macroblock to the left, whose rows meet those of this one
+            bool all = (mbType & (Mb.T16x8 | Mb.T8x8)) != 0;
+            if ((lt0 & use) != 0)
             {
-                int p = S0 - 1 + i * 16, lt = i == 0 ? lt0 : lt1;
-                if ((lt & use) != 0)
+                int lx = _leftXy0;
+                var r = rf.AsSpan(4 * lx, 4);
+                var m = mv.AsSpan(_mb2b[lx] + 3, 3 * bs + 1);
+                mc[S0 - 1] = m[0];
+                rc[S0 - 1] = r[1];
+                if (all)
                 {
-                    int lx = i == 0 ? _leftXy0 : _leftXy1;
-                    int b = _mb2b[lx] + 3, b8 = 4 * lx + 1, a0 = lb[2 * i], a1 = lb[2 * i + 1];
-                    mc[p] = mv[b + bs * a0];
-                    mc[p + 8] = mv[b + bs * a1];
-                    rc[p] = rf[b8 + (a0 & ~1)];
-                    rc[p + 8] = rf[b8 + (a1 & ~1)];
+                    mc[S0 + 7] = m[bs];
+                    mc[S0 + 15] = m[2 * bs];
+                    mc[S0 + 23] = m[3 * bs];
+                    rc[S0 + 7] = r[1];
+                    rc[S0 + 15] = rc[S0 + 23] = r[3];
                 }
-                else
+            }
+            else
+            {
+                mc[S0 - 1] = 0;
+                rc[S0 - 1] = lt0 != 0 ? ListNotUsed : PartNotAvailable;
+                if (all)
                 {
-                    mc[p] = mc[p + 8] = 0;
-                    rc[p] = rc[p + 8] = lt != 0 ? ListNotUsed : PartNotAvailable;
+                    mc[S0 + 7] = mc[S0 + 15] = mc[S0 + 23] = 0;
+                    rc[S0 + 7] = rc[S0 + 15] = rc[S0 + 23] = lt0 != 0 ? ListNotUsed : PartNotAvailable;
                 }
             }
         }
-        else if ((lt0 & use) != 0)
-        {
-            mc[S0 - 1] = mv[_mb2b[_leftXy0] + 3 + bs * lb[0]];
-            rc[S0 - 1] = rf[4 * _leftXy0 + 1 + (lb[0] & ~1)];
-        }
-        else
-        {
-            mc[S0 - 1] = 0;
-            rc[S0 - 1] = lt0 != 0 ? ListNotUsed : PartNotAvailable;
-        }
+        else FillLeftMotionMbaff(mbType, list, use);
 
         if ((_toprightType & use) != 0)
         {
@@ -557,33 +592,91 @@ internal sealed partial class H264Slice
         {
             rc[S0 + 2] = rc[S0 + 2 + 16] = PartNotAvailable;
             mc[S0 + 2] = mc[S0 + 2 + 16] = 0;
-            if (C.Cabac) FillMvdCache(list, use);
+            if (C.Cabac) FillMvdCache<C>(list, use);
         }
         if (C.Mbaff) MapMvs(list);
     }
 
-    private void FillMvdCache(int list, int use)
+    /// <summary>The left part of <see cref="FillMotionCache"/> for MBAFF.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FillLeftMotionMbaff(int mbType, int list, int use)
+    {
+        int bs = _bStride, lt0 = _leftType0, lt1 = _leftType1;
+        var rc = _refCache.AsSpan(list * 40, 40);
+        var mc = _mvCache.AsSpan(list * 40, 40);
+        sbyte[] rf = list == 0 ? _ref0 : _ref1;
+        int[] mv = list == 0 ? _mv0 : _mv1;
+        var lb = H264Tables.LeftBlockOptions.Slice(_leftBlock, 16);
+        if ((mbType & (Mb.T16x8 | Mb.T8x8)) != 0)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                int p = S0 - 1 + i * 16, lt = i == 0 ? lt0 : lt1;
+                if ((lt & use) != 0)
+                {
+                    int lx = i == 0 ? _leftXy0 : _leftXy1;
+                    int b = _mb2b[lx] + 3, b8 = 4 * lx + 1, a0 = lb[2 * i], a1 = lb[2 * i + 1];
+                    mc[p] = mv[b + bs * a0];
+                    mc[p + 8] = mv[b + bs * a1];
+                    rc[p] = rf[b8 + (a0 & ~1)];
+                    rc[p + 8] = rf[b8 + (a1 & ~1)];
+                }
+                else
+                {
+                    mc[p] = mc[p + 8] = 0;
+                    rc[p] = rc[p + 8] = lt != 0 ? ListNotUsed : PartNotAvailable;
+                }
+            }
+        }
+        else if ((lt0 & use) != 0)
+        {
+            mc[S0 - 1] = mv[_mb2b[_leftXy0] + 3 + bs * lb[0]];
+            rc[S0 - 1] = rf[4 * _leftXy0 + 1 + (lb[0] & ~1)];
+        }
+        else
+        {
+            mc[S0 - 1] = 0;
+            rc[S0 - 1] = lt0 != 0 ? ListNotUsed : PartNotAvailable;
+        }
+    }
+
+    private void FillMvdCache<C>(int list, int use) where C : struct, IMbConfig
     {
         var dc = _mvdCache.AsSpan(list * 40, 40);
         ushort[] mvd = list == 0 ? _mvd0 : _mvd1;
         var lb = H264Tables.LeftBlockOptions.Slice(_leftBlock, 16);
-        int lt0 = _leftType0, lt1 = _leftType1, topType = _topType;
+        int lt0 = _leftType0, lt1 = C.Mbaff ? _leftType1 : lt0, topType = _topType;
         if ((topType & use) != 0) mvd.AsSpan(_mb2br[_topMbXy], 4).CopyTo(dc.Slice(S0 - 8, 4));
         else dc.Slice(S0 - 8, 4).Clear();
-        if ((lt0 & use) != 0)
+        if (!C.Mbaff)
         {
-            int b = _mb2br[_leftXy0] + 6;
-            dc[S0 - 1] = mvd[b - lb[0]];
-            dc[S0 + 7] = mvd[b - lb[1]];
+            if ((lt0 & use) != 0)
+            {
+                var m = mvd.AsSpan(_mb2br[_leftXy0] + 3, 4);
+                dc[S0 - 1] = m[3];
+                dc[S0 + 7] = m[2];
+                dc[S0 + 15] = m[1];
+                dc[S0 + 23] = m[0];
+            }
+            else dc[S0 - 1] = dc[S0 + 7] = dc[S0 + 15] = dc[S0 + 23] = 0;
         }
-        else dc[S0 - 1] = dc[S0 + 7] = 0;
-        if ((lt1 & use) != 0)
+        else
         {
-            int b = _mb2br[_leftXy1] + 6;
-            dc[S0 + 15] = mvd[b - lb[2]];
-            dc[S0 + 23] = mvd[b - lb[3]];
+            if ((lt0 & use) != 0)
+            {
+                int b = _mb2br[_leftXy0] + 6;
+                dc[S0 - 1] = mvd[b - lb[0]];
+                dc[S0 + 7] = mvd[b - lb[1]];
+            }
+            else dc[S0 - 1] = dc[S0 + 7] = 0;
+            if ((lt1 & use) != 0)
+            {
+                int b = _mb2br[_leftXy1] + 6;
+                dc[S0 + 15] = mvd[b - lb[2]];
+                dc[S0 + 23] = mvd[b - lb[3]];
+            }
+            else dc[S0 + 15] = dc[S0 + 23] = 0;
         }
-        else dc[S0 + 15] = dc[S0 + 23] = 0;
         dc[S0 + 2] = dc[S0 + 18] = 0;
         if (SliceTypeNos != TypeB) return;
 
