@@ -1,4 +1,6 @@
+using FFmpeg.Codec.Lame;
 using FFmpeg.Codec.MpegAudio;
+using FFmpeg.Util;
 
 namespace FFmpeg.Codec;
 
@@ -17,6 +19,9 @@ internal static partial class Registration
         CodecRegistry.Add(new DecoderInfo("ahx", CodecId.Ahx, static (p, o) => new MpegAudioDecoder(p, o)));
         CodecRegistry.Add(new DecoderInfo("mp3on4float", CodecId.Mp3on4, static (p, o) => new Mp3On4Decoder(p, o, false)));
         CodecRegistry.Add(new DecoderInfo("mp3on4", CodecId.Mp3on4, static (p, o) => new Mp3On4Decoder(p, o, true)));
+        CodecRegistry.Add(new EncoderInfo("libmp3lame", CodecId.Mp3, static (p, t, o) => new LibMp3LameEncoder(p, t, o),
+            SampleFormats: [SampleFormat.S32P, SampleFormat.FltP, SampleFormat.S16P], SampleRates: LibMp3LameEncoder.SampleRates,
+            ChannelLayouts: [ChannelLayout.Mono, ChannelLayout.Stereo]));
     }
 
     static partial void ParseMpegAudio()
