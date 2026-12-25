@@ -33,7 +33,7 @@ internal sealed partial class Vp9BlockCoder
     private readonly Buf2D[] _refs = new Buf2D[4 * 3];
     private readonly byte[] _interTmp = new byte[3 * 64 * 64 * 2], _filmRecon = new byte[64 * 64 * 2], _secondPred = new byte[64 * 64 * 2];
     private readonly ModeInfo _bestMode = new(), _tmpBestMode = new();
-    public int MvStepParam;
+    private int MvStepParam => Cpi.MvStepParam;
 
     private int InterModeCost(int mode, int ctx) => _interModeCost[ctx * 4 + mode - NearestMv];
 

@@ -71,7 +71,11 @@ internal sealed partial class Vp9Encoder
     }
 
     /// <summary>vp9_compute_rd_mult.</summary>
-    public int ComputeRdMult(int q) => ModulateRdMult(RdMultOfQIndex(q));
+    public int ComputeRdMult(int q)
+    {
+        if (VTrace.On) VTrace.W($"rm q{q} {RdMultOfQIndex(q)} ty{(Cm.FrameType == KeyFrame ? 0 : 1)} ov{(Rc.IsSrcFrameAltRef ? 1 : 0)} g{(RefreshGoldenFrame ? 1 : 0)} a{(RefreshAltRefFrame ? 1 : 0)} i{TwoPass.GfGroup.Index} ut{(int)TwoPass.GfGroup.Update[TwoPass.GfGroup.Index]} gb{Rc.GfuBoost}"); // VTRACE
+        return ModulateRdMult(RdMultOfQIndex(q));
+    }
 
     /// <summary>vp9_get_adaptive_rdmult.</summary>
     public int AdaptiveRdMult(double beta)

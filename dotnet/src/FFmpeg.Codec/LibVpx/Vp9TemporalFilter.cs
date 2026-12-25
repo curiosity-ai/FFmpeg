@@ -150,7 +150,7 @@ internal sealed class Vp9TemporalFilter(Vp9Encoder cpi)
         Vp9BlockCoder.SetMvSearchRange(ref x.Limits, r);
         x.FullPixelSearch(bsize, ref start, step, method, x.SadPerBit16, x.CondCosts(costs), r, out mv, 0, false);
         x.Limits = limits;
-        return x.FindSubpel(x.SubpelMethod, ref mv, r, cpi.Cm.AllowHighPrecisionMv, x.ErrorPerBit, size, size, 0, cpi.Sf.Mv.SubpelSearchLevel, x.CondCosts(costs), true, out _, out _, null,
+        return x.FindSubpel(x.SubpelMethod, ref mv, r, cpi.Cm.AllowHighPrecisionMv, x.ErrorPerBit, size, size, 0, cpi.Sf.Mv.SubpelSearchLevel, x.CondCosts(costs), false, out _, out _, null,
             Vp9SpeedFeatures.Use8TapsSharp);
     }
 
