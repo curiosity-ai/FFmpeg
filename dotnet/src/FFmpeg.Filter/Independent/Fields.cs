@@ -253,8 +253,9 @@ internal sealed class InterlaceFilter : FieldPairFilter
         if (first.Pts != FFConst.NoPts) first.Pts *= 2;
         Send(0, first);
         bool nextTop = (next.Flags & FrameFlags.TopFieldFirst) != 0;
-        var between = Weave(cur, nextTop ? next : cur, nextTop ? cur : next);
+        var between = Weave(next, nextTop ? next : cur, nextTop ? cur : next);
         MarkFields(between, !nextTop);
+        between.Duration = _duration;
         between.Pts = cur.Pts != FFConst.NoPts && next.Pts != FFConst.NoPts ? cur.Pts + next.Pts : FFConst.NoPts;
         Send(0, between);
     }
@@ -286,7 +287,7 @@ internal sealed class RepeatFieldsFilter : FieldPairFilter
     {
         bool repeat = f.RepeatPict != 0, topFirst = (f.Flags & FrameFlags.TopFieldFirst) != 0;
         if (topFirst == _bottomNext)
-            Log.Write(LogLevel.Error, $"[{Instance} @ 0x0] Unexpected field flags: state={(_bottomNext ? 1 : 0)} top_field_first={(topFirst ? 1 : 0)} repeat_first_field={(repeat ? 1 : 0)}");
+            Log.Write(LogLevel.Error, $"[{Instance} @ 0x0] Unexpected field flags: state={(_bottomNext ? 1 : 0)} top_field_first={(topFirst ? 1 : 0)} repeat_first_field={f.RepeatPict}");
         _bottomNext = topFirst == repeat;
         if (_field is null)
         {

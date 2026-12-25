@@ -47,15 +47,15 @@ internal sealed class HistEqFilter : VideoFilter
             {
                 int l = luma[x], cr = s[i + r], cg = s[i + g], cb = s[i + b], max = Math.Max(cr, Math.Max(cg, cb));
                 ulong gain = _gain[l];
-                int limit = _limit[l];
+                int limit = _limit[l], target = _curve[l];
                 if (_antibanding != 0 && l != 0)
                 {
-                    int target = Vary(l);
+                    target = Vary(l);
                     if (target < 0) (gain, limit) = (ulong.MaxValue, 255);
                     else (gain, limit) = ((ulong)target * _inverse[l], target == 0 ? 255 : (256 * l - 1) / target);
                 }
                 if (max > limit) gain = _toWhite[max];
-                if (gain == ulong.MaxValue) (d[i + r], d[i + g], d[i + b]) = (Below(cr, l), Below(cg, l), Below(cb, l));
+                if (gain == ulong.MaxValue) (d[i + r], d[i + g], d[i + b]) = (Below(cr, target, l), Below(cg, target, l), Below(cb, target, l));
                 else (d[i + r], d[i + g], d[i + b]) = ((byte)((ulong)cr * gain >> 32), (byte)((ulong)cg * gain >> 32), (byte)((ulong)cb * gain >> 32));
                 // the program leaves the luma in the alpha channel
                 if (a >= 0) d[i + a] = (byte)l;
@@ -98,14 +98,14 @@ internal sealed class HistEqFilter : VideoFilter
     }
 
     /// <summary>Values below zero wrap around in 32 bits as they do in the program.</summary>
-    private byte Below(int c, int l) => (byte)((uint)(c * _curve[l]) / (uint)l);
+    private static byte Below(int c, int target, int l) => (byte)((uint)(c * target) / (uint)l);
 
-    /// <summary>A random value between the curve and its value for the next darker luma, or half of that distance.</summary>
+    /// <summary>A random value between those of the next darker and the next brighter luma, or half-way to them, so that no gap is left.</summary>
     private int Vary(int l)
     {
-        int high = _curve[l], low = _curve[l - 1];
-        if (_antibanding == 1) low = low + high >> 1;
-        if (high <= low) return high;
-        return low + (int)((ulong)_random.Next() * (uint)(high - low + 1) >> 32);
+        int middle = _curve[l], from = _curve[l - 1], to = _curve[Math.Min(l + 1, 255)];
+        if (_antibanding == 1) (from, to) = (from + middle >> 1, middle + to >> 1);
+        if (to < from) (from, to) = (to, from);
+        return from + (int)((ulong)_random.Next() * (uint)(to - from + 1) >> 32);
     }
 }
