@@ -42,11 +42,13 @@ internal sealed class ShiftedTransform
     private readonly short[] _source, _sum, _block = new short[64];
     private readonly int[] _wideSum;
     private readonly int[] _thresholds;
+    private JoinedTransform? _joinedTransform;
+    private JoinedTransform Joined => _joinedTransform ??= new(_stride);
 
     public ShiftedTransform(int w, int h, bool wide)
     {
         (_w, _h, _wide) = (w, h, wide);
-        _stride = (w + 7 & ~7) + 2 * Border + Spare;
+        _stride = (w + 7 & ~7) + 2 * Border + Spare + 15 & ~15;
         _source = new short[_stride * ((h + 7 & ~7) + 2 * Border)];
         _sum = new short[wide ? 0 : _stride * 2 * N];
         _wideSum = new int[wide ? _stride * 2 * N : 0];
@@ -106,18 +108,23 @@ internal sealed class ShiftedTransform
     /// scale of an orthonormal transform); with <paramref name="soft"/> the others get closer to zero by as much.
     /// </summary>
     /// <param name="quantisers">Per macroblock, or null to use <paramref name="quantiser"/>.</param>
-    public void Run(Frame s, Frame d, int plane, int quality, int quantiser, QuantiserMap? quantisers, int log2W, int log2H, bool soft)
+    /// <param name="scale">Threshold for the quantiser 1.</param>
+    /// <param name="fast">Joins the grids with the same rows (see <see cref="JoinedTransform"/>). For 8 bits and quality 4 or 5.</param>
+    public void Run(Frame s, Frame d, int plane, int quality, int quantiser, QuantiserMap? quantisers, int log2W, int log2H, bool soft, int scale = 16, bool fast = false)
     {
         Load(s, plane);
         Array.Clear(_sum);
         Array.Clear(_wideSum);
-        Array.Fill(_thresholds, 16 * quantiser - 1);
+        Array.Fill(_thresholds, Threshold(quantiser, scale));
         var grids = s_grids[quality];
         for (int y = 0; y < _h + Border; y += N)
         {
             if (quantisers is not null)
-                for (int x = 0; x < _w + Border; x += N) _thresholds[x / N] = 16 * quantisers.At(Math.Min(x, _w - 1) << log2W, Math.Min(y, _h - 1) << log2H) - 1;
-            foreach (int g in grids)
+                for (int x = 0; x < _w + Border; x += N) _thresholds[x / N] = Threshold(quantisers.At(Math.Min(x, _w - 1) << log2W, Math.Min(y, _h - 1) << log2H), scale);
+            if (fast)
+                for (int gy = y == 0 ? 1 : 0; gy < N; gy++)
+                    Joined.Run(_source.AsSpan((y + gy) * _stride), _sum.AsSpan(gy * _stride), _stride, _w + 2 * Border, s_grids[quality].First(g => g >> 3 == gy) & 7, quality == 4 ? 4 : 2, _thresholds);
+            else foreach (int g in grids)
             {
                 int gx = g & 7, gy = g >> 3;
                 // blocks of the first grid that are only in the border are left out
@@ -136,11 +143,13 @@ internal sealed class ShiftedTransform
                     x += N;
                 }
             }
-            for (int i = 0; y > 0 && i < N && y - N + i < _h; i++) Store(d, plane, y - N + i, i, quality);
+            for (int i = 0; y > 0 && i < N && y - N + i < _h; i++) Store(d, plane, y - N + i, i, fast ? MaxLevel : quality, fast ? JoinedTransform.Bias : 0);
             NextRows<short>(_sum);
             NextRows<int>(_wideSum);
         }
     }
+
+    private static int Threshold(int quantiser, int scale) => Math.Min(quantiser * scale - 1, short.MaxValue);
 
     private void NextRows<T>(Span<T> sum)
     {
@@ -150,9 +159,10 @@ internal sealed class ShiftedTransform
         sum[half..].Clear();
     }
 
-    private void Store(Frame f, int plane, int y, int row, int quality)
+    private void Store(Frame f, int plane, int y, int row, int quality, int bias)
     {
-        ReadOnlySpan<short> dither = Dither.AsSpan((y & 7) * N, N);
+        Span<short> dither = stackalloc short[N];
+        for (int k = 0; k < N; k++) dither[k] = (short)(Dither[(y & 7) * N + k] + bias);
         int shift = MaxLevel - quality;
         // the transforms for 9 and 10 bits halve the samples
         if (_wide)
@@ -166,7 +176,7 @@ internal sealed class ShiftedTransform
         var sum = _sum.AsSpan(row * _stride + Border, _w);
         var d = f.Row(plane, y, _w);
         int i = 0;
-        var v = Vector256.Create(Vector128.Create(dither), Vector128.Create(dither));
+        var v = Vector256.Create(Vector128.Create((ReadOnlySpan<short>)dither), Vector128.Create((ReadOnlySpan<short>)dither));
         for (; i <= d.Length - 16; i += 16)
         {
             var r = Vector256.Max(((Vector256.Create((ReadOnlySpan<short>)sum.Slice(i, 16)) << shift) + v) >> MaxLevel, Vector256<short>.Zero).AsUInt16();
@@ -261,6 +271,13 @@ internal sealed class ShiftedTransform
         Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         r0 += Vector256.Create((short)32);
         Inverse(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, Vector256<int>.Zero, 20);
+        AddAll(sum, stride, r0, r1, r2, r3, r4, r5, r6, r7);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void AddAll(Span<short> sum, int stride, Vector256<short> r0, Vector256<short> r1, Vector256<short> r2, Vector256<short> r3,
+        Vector256<short> r4, Vector256<short> r5, Vector256<short> r6, Vector256<short> r7)
+    {
         Add(sum, 0, r0);
         Add(sum, stride, r1);
         Add(sum, 2 * stride, r2);
@@ -272,7 +289,7 @@ internal sealed class ShiftedTransform
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> At(ReadOnlySpan<short> s, int i) => Vector256.Create(s.Slice(i, 16));
+    internal static Vector256<short> At(ReadOnlySpan<short> s, int i) => Vector256.Create(s.Slice(i, 16));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Add(Span<short> sum, int i, Vector256<short> v)
@@ -325,7 +342,7 @@ internal sealed class ShiftedTransform
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Transpose(ref Vector256<short> r0, ref Vector256<short> r1, ref Vector256<short> r2, ref Vector256<short> r3,
+    internal static void Transpose(ref Vector256<short> r0, ref Vector256<short> r1, ref Vector256<short> r2, ref Vector256<short> r3,
         ref Vector256<short> r4, ref Vector256<short> r5, ref Vector256<short> r6, ref Vector256<short> r7)
     {
         var (a0, a1) = (Avx2.UnpackLow(r0, r1).AsInt32(), Avx2.UnpackHigh(r0, r1).AsInt32());

@@ -12,7 +12,8 @@ public static partial class FilterRegistry
         Add("sab", static () => new ShapeAdaptiveBlur());
         Add("vaguedenoiser", static () => new WaveletShrinkage());
         Add("owdenoise", static () => new OvercompleteWavelet());
-        Add("spp", static () => new SimplePostProcess());
+        Add("spp", static () => new SimplePostProcess(fast: false));
+        Add("fspp", static () => new SimplePostProcess(fast: true));
         Add("pp7", static () => new SevenPointPostProcess());
         Add("kerndeint", static () => new KernelDeinterlacer());
         Add("find_rect", static () => new ObjectFinder());
