@@ -784,18 +784,35 @@ internal sealed partial class Vp9BlockCoder
         return modes;
     }
 
+    /// <summary>Bits for the numbers of the modes with each first and each second reference, where C takes none for intra prediction, and with each first reference and mode.</summary>
+    private static readonly uint[] s_modesOfFirst = new uint[4], s_modesOfSecond = new uint[4], s_modesOf = MakeModesOf();
+
+    private static uint[] MakeModesOf()
+    {
+        var modes = new uint[4 * 32];
+        for (int i = 0; i < RdOptions.MaxModes; i++)
+        {
+            int first = ModeOrder[i * 3 + 1];
+            s_modesOfFirst[first] |= 1u << i;
+            s_modesOfSecond[Math.Max(0, (int)ModeOrder[i * 3 + 2])] |= 1u << i;
+            modes[first * 32 + ModeOrder[i * 3]] |= 1u << i;
+        }
+        return modes;
+    }
+
     /// <summary>The modes, by their number, whose references are both left out, or that are left out for their first one.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static uint LeftOut(int first, int second, ReadOnlySpan<int> modeSkip)
     {
-        uint modes = 0;
-        // C takes the number of a reference that there is none of for the one of intra prediction
-        for (int i = 0; i < RdOptions.MaxModes; i++)
+        uint a = 0, b = 0, modes = 0;
+        for (int r = 0; r < 4; r++)
         {
-            int r = ModeOrder[i * 3 + 1];
-            modes |= (uint)(first >> r & second >> Math.Max(0, (int)ModeOrder[i * 3 + 2]) | modeSkip[r] >> ModeOrder[i * 3]) << 31 >> 31 - i;
+            if ((first >> r & 1) != 0) a |= s_modesOfFirst[r];
+            if ((second >> r & 1) != 0) b |= s_modesOfSecond[r];
+            // there are 14 modes
+            for (int skip = modeSkip[r] & 0x3FFF; skip != 0; skip &= skip - 1) modes |= s_modesOf[r * 32 + BitOperations.TrailingZeroCount(skip)];
         }
-        return modes;
+        return a & b | modes;
     }
 
     /// <summary>vp9_rd_pick_inter_mode_sb.</summary>
