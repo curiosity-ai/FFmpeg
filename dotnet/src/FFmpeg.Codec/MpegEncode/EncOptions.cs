@@ -64,7 +64,8 @@ internal sealed class OptionReader(CodecOptions options)
             while (i < s.Length && s[i] is not ('+' or '-')) i++;
             string t = s[start..i];
             if (t.Length == 0) throw FFmpegException.InvalidArgument($"Unable to parse option value \"{s}\"");
-            int d = t switch { "default" => def, "all" => ~0, "none" => 0, _ => (int)(long)Eval(name, t, consts, def, int.MinValue, uint.MaxValue) };
+            // a constant of the option goes before the general words, as in av_opt_set: "-error-resilient default" is a flag
+            int d = Array.FindIndex(consts, c => c.Name == t) is >= 0 and int k ? consts[k].Value : t switch { "default" => def, "all" => ~0, "none" => 0, _ => (int)(long)Eval(name, t, consts, def, int.MinValue, uint.MaxValue) };
             v = op switch { '+' => v | d, '-' => v & ~d, _ => d };
         }
         return v;
