@@ -22,7 +22,7 @@ The standard report and all encoders are within 1.15x. Above it:
   the translated decoders. Costs one picture per opened file
 - [x] H.264 4:4:4 (spherical.mkv 0.76x) and VP8 with changing frame size (1.05x)
 - [ ] h264/bbc2.sample.h264 1.16-1.20x: CABAC residuals 27 % of the profile, the rest flat; no easy gain left
-- [ ] VVC: 11 of 31 clips at 1.16-1.30x (GDR_B_2, FIELD_A_4, 10b422_L_5, SPS_B_1 ...; flat profile). DCI_A_3 and PHSH_B_1 only when 20 decoders run side by side
+- [ ] VVC: 10 of 31 clips at 1.16-1.30x (GDR_B_2, FIELD_A_4, 10b422_L_5, SPS_B_1 ...; flat profile). DCI_A_3 and PHSH_B_1 only when 20 decoders run side by side
 - [ ] h264/wwwq_cut.mp4 1.14-1.17x
 - [x] filters: all of the 302 timed with default options are within the limit, except super2xsai 1.19x (pullup varies, 1.00-1.22x)
 - [ ] filter options above it: colorchannelmixer with `pc` 1.28-1.37x and 9 to 12 bits 1.22x, bilinear lenscorrection 1.18-1.24x (scalar loops)
