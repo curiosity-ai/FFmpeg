@@ -248,41 +248,87 @@ public sealed class LensCorrectionFilter : VideoFilter
 {
     protected override bool NeedsTopDown => true;
 
+    /// <summary>The factors of the distance from the centre for bilinear interpolation; else the byte offsets of the source samples, -1 outside of the picture.</summary>
     private readonly int[][] _correction = [[], [], [], []];
-    private readonly int[] _fill = new int[4];
+    private readonly int[] _fill = new int[4], _strides = new int[4];
 
     protected internal override void ConfigureOutput(Link o)
     {
         FilterUtil.FillColor(In.Desc, Options.Color("fc"), _fill);
         for (int p = 0; p < In.Desc.PlaneCount; p++)
         {
-            int w = PlaneW(p), h = PlaneH(p), xc = (int)(Options.D("cx") * w), yc = (int)(Options.D("cy") * h), k1 = (int)(Options.D("k1") * (1 << 24)), k2 = (int)(Options.D("k2") * (1 << 24));
-            long inv = (4L << 60) / (w * w + h * h);
-            var t = _correction[p] = new int[w * h];
-            for (int j = 0; j < h; j++)
-                for (int i = 0; i < w; i++)
+            _correction[p] = new int[PlaneW(p) * PlaneH(p)];
+            _strides[p] = 0;
+            if (Options.I("i") != 0) Correct(p, 0);
+        }
+    }
+
+    /// <summary>Fills the table of plane p; with a stride by the offsets of the nearest samples in frames that have this stride.</summary>
+    private void Correct(int p, int stride)
+    {
+        int w = PlaneW(p), h = PlaneH(p), xc = (int)(Options.D("cx") * w), yc = (int)(Options.D("cy") * h), k1 = (int)(Options.D("k1") * (1 << 24)), k2 = (int)(Options.D("k2") * (1 << 24)), size = Depth > 8 ? 2 : 1;
+        long inv = (4L << 60) / (w * w + h * h);
+        _strides[p] = stride;
+        for (int j = 0; j < h; j++)
+        {
+            var t = _correction[p].AsSpan(j * w, w);
+            int y = j - yc;
+            for (int i = 0; i < t.Length; i++)
+            {
+                int x = i - xc;
+                long r2 = ((x * x + y * y) * inv + (1L << 31)) >> 32, r4 = (r2 * r2 + (1 << 27)) >> 28;
+                int m = (int)((r2 * k1 + r4 * k2 + (1L << 27) + (1L << 52)) >> 28);
+                if (stride != 0)
                 {
-                    int x = i - xc, y = j - yc;
-                    long r2 = ((x * x + y * y) * inv + (1L << 31)) >> 32, r4 = (r2 * r2 + (1 << 27)) >> 28;
-                    t[j * w + i] = (int)((r2 * k1 + r4 * k2 + (1L << 27) + (1L << 52)) >> 28);
+                    int sx = xc + (int)((long)m * x + (1 << 23) >> 24), sy = yc + (int)((long)m * y + (1 << 23) >> 24);
+                    m = (uint)sx < (uint)w && (uint)sy < (uint)h ? sy * stride + sx * size : -1;
                 }
+                t[i] = m;
+            }
         }
     }
 
     protected override void OnFrame(int pad, Frame f)
     {
         var o = NewLike(f);
+        bool bilinear = Options.I("i") != 0;
         for (int p = 0; p < In.Desc.PlaneCount; p++)
-            if (Depth <= 8) Plane<U8>(f, o, p, PlaneW(p), PlaneH(p));
-            else Plane<U16>(f, o, p, PlaneW(p), PlaneH(p));
+        {
+            int w = PlaneW(p), h = PlaneH(p);
+            if (bilinear)
+            {
+                if (Depth <= 8) Bilinear<U8>(f, o, p, w, h);
+                else Bilinear<U16>(f, o, p, w, h);
+                continue;
+            }
+            if (_strides[p] != f.Stride(p)) Correct(p, f.Stride(p));
+            if (Depth <= 8) Nearest<U8>(f, o, p, w, h);
+            else Nearest<U16>(f, o, p, w, h);
+        }
         Send(0, o);
         Graph.Recycle(f);
     }
 
-    private void Plane<T>(Frame f, Frame o, int p, int w, int h) where T : struct, IPix
+    private void Nearest<T>(Frame f, Frame o, int p, int w, int h) where T : struct, IPix
+    {
+        int fill = _fill[p];
+        ReadOnlySpan<byte> src = f.Data(p);
+        for (int y = 0; y < h; y++)
+        {
+            ReadOnlySpan<int> t = _correction[p].AsSpan(y * w, w);
+            var d = o.Row(p, y, w * T.Size);
+            for (int j = 0; j < t.Length; j++)
+            {
+                int at = t[j];
+                if (T.Size == 1) d[j] = (uint)at < (uint)src.Length ? src[at] : (byte)fill;
+                else T.Put(d, j, at >= 0 ? T.Get(src.Slice(at, T.Size), 0) : fill);
+            }
+        }
+    }
+
+    private void Bilinear<T>(Frame f, Frame o, int p, int w, int h) where T : struct, IPix
     {
         int xc = (int)(Options.D("cx") * w), yc = (int)(Options.D("cy") * h), stride = f.Stride(p), fill = _fill[p], top = (1 << Depth) - 1;
-        bool bilinear = Options.I("i") != 0;
         ReadOnlySpan<byte> src = f.Data(p);
         for (int y = 0; y < h; y++)
         {
@@ -295,7 +341,6 @@ public sealed class LensCorrectionFilter : VideoFilter
                 int x = xc + (int)(px >> 24), v = yc + (int)(py >> 24);
                 if ((uint)x >= (uint)w || (uint)v >= (uint)h) { T.Put(d, j, fill); continue; }
                 int at = v * stride + x * T.Size;
-                if (!bilinear) { T.Put(d, j, T.Get(src.Slice(at, T.Size), 0)); continue; }
                 int nx = x + 1 < w ? 1 : 0, ny = v + 1 < h ? stride : 0;
                 const ulong max = (1 << 24) - 1, add = 1 << 23;
                 ulong du = ox >= 0 ? (ulong)px & max : max - (((ulong)(m * -ox) + add) & max), dv = oy >= 0 ? (ulong)py & max : max - (((ulong)(m * -oy) + add) & max);

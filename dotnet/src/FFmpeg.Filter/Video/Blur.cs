@@ -191,7 +191,8 @@ public sealed class GBlurFilter : Filter
         for (int x = 0; x < stride; x += 8) Transpose(t[(8 * x)..], 8, rows[x..], stride);
     }
 
-    private static void Transpose(ReadOnlySpan<float> s, int ss, Span<float> d, int ds)
+    /// <summary>Eight rows of eight values, ss and ds are the strides.</summary>
+    internal static void Transpose(ReadOnlySpan<float> s, int ss, Span<float> d, int ds)
     {
         var (a, b, c, e) = (Vector256.Create(s.Slice(0, 8)), Vector256.Create(s.Slice(ss, 8)), Vector256.Create(s.Slice(2 * ss, 8)), Vector256.Create(s.Slice(3 * ss, 8)));
         var (f, g, h, i) = (Vector256.Create(s.Slice(4 * ss, 8)), Vector256.Create(s.Slice(5 * ss, 8)), Vector256.Create(s.Slice(6 * ss, 8)), Vector256.Create(s.Slice(7 * ss, 8)));

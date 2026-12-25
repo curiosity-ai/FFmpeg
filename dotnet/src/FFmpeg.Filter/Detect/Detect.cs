@@ -1,7 +1,9 @@
 // Port of libavfilter/vf_blackdetect.c, vf_freezedetect.c, vf_idet.c, idetdsp.c, vf_scdet.c, vf_bbox.c, bbox.c and vf_entropy.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 using static FFmpeg.Util.PixelFormat;
 
@@ -358,6 +360,116 @@ public sealed class IdetFilter : VideoFilter
         return sum;
     }
 
+    /// <summary>Sums of |a + c - 2b| for a row b of the previous, next and same frame between its neighbours a and c, and twice the difference to the previous frame.</summary>
+    private struct RowSums
+    {
+        public long Prev, Next, Same, Repeat;
+
+        public void Add(ulong prev, ulong next, ulong same, ulong repeat)
+        {
+            Prev += (long)prev;
+            Next += (long)next;
+            Same += (long)same;
+            Repeat += (long)repeat;
+        }
+    }
+
+    /// <summary>The four sums in one pass; returns the number of bytes done.</summary>
+    private static int Rows8(ReadOnlySpan<byte> up, ReadOnlySpan<byte> down, ReadOnlySpan<byte> prev, ReadOnlySpan<byte> cur, ReadOnlySpan<byte> next, ref RowSums s)
+    {
+        int i = 0, n = up.Length;
+        down = down[..n];
+        prev = prev[..n];
+        cur = cur[..n];
+        next = next[..n];
+        if (Avx512BW.IsSupported && n >= 64)
+        {
+            Vector512<ulong> p = default, x = default, m = default, r = default;
+            for (; i <= n - 64; i += 64)
+            {
+                Vector512<byte> a = Vector512.Create(up.Slice(i, 64)), c = Vector512.Create(down.Slice(i, 64)), b = Vector512.Create(prev.Slice(i, 64)), d = Vector512.Create(cur.Slice(i, 64));
+                p += Bend(a, b, c);
+                x += Bend(a, Vector512.Create(next.Slice(i, 64)), c);
+                m += Bend(a, d, c);
+                r += Avx512BW.SumAbsoluteDifferences(d, b).AsUInt64();
+            }
+            s.Add(Vector512.Sum(p), Vector512.Sum(x), Vector512.Sum(m), 2 * Vector512.Sum(r));
+        }
+        if (Avx2.IsSupported && i <= n - 32)
+        {
+            Vector256<ulong> p = default, x = default, m = default, r = default;
+            for (; i <= n - 32; i += 32)
+            {
+                Vector256<byte> a = Vector256.Create(up.Slice(i, 32)), c = Vector256.Create(down.Slice(i, 32)), b = Vector256.Create(prev.Slice(i, 32)), d = Vector256.Create(cur.Slice(i, 32));
+                p += Bend(a, b, c);
+                x += Bend(a, Vector256.Create(next.Slice(i, 32)), c);
+                m += Bend(a, d, c);
+                r += Avx2.SumAbsoluteDifferences(d, b).AsUInt64();
+            }
+            s.Add(Vector256.Sum(p), Vector256.Sum(x), Vector256.Sum(m), 2 * Vector256.Sum(r));
+        }
+        return i;
+    }
+
+    /// <summary>The same for 16-bit samples.</summary>
+    private static int Rows16(ReadOnlySpan<byte> up, ReadOnlySpan<byte> down, ReadOnlySpan<byte> prev, ReadOnlySpan<byte> cur, ReadOnlySpan<byte> next, ref RowSums s)
+    {
+        int i = 0, n = up.Length;
+        down = down[..n];
+        prev = prev[..n];
+        cur = cur[..n];
+        next = next[..n];
+        if (Vector512.IsHardwareAccelerated && n >= 64)
+        {
+            Vector512<uint> p = default, x = default, m = default, r = default;
+            for (; i <= n - 64; i += 64)
+            {
+                Vector512<ushort> a = Vector512.Create(up.Slice(i, 64)).AsUInt16(), c = Vector512.Create(down.Slice(i, 64)).AsUInt16(), b = Vector512.Create(prev.Slice(i, 64)).AsUInt16(), d = Vector512.Create(cur.Slice(i, 64)).AsUInt16();
+                p += Bend(a, b, c);
+                x += Bend(a, Vector512.Create(next.Slice(i, 64)).AsUInt16(), c);
+                m += Bend(a, d, c);
+                r += Pairs(Distance(d, b));
+            }
+            s.Add(Vector512.Sum(Vector512.WidenLower(p) + Vector512.WidenUpper(p)), Vector512.Sum(Vector512.WidenLower(x) + Vector512.WidenUpper(x)), Vector512.Sum(Vector512.WidenLower(m) + Vector512.WidenUpper(m)), 2 * Vector512.Sum(Vector512.WidenLower(r) + Vector512.WidenUpper(r)));
+        }
+        if (Vector256.IsHardwareAccelerated && i <= n - 32)
+        {
+            Vector256<uint> p = default, x = default, m = default, r = default;
+            for (; i <= n - 32; i += 32)
+            {
+                Vector256<ushort> a = Vector256.Create(up.Slice(i, 32)).AsUInt16(), c = Vector256.Create(down.Slice(i, 32)).AsUInt16(), b = Vector256.Create(prev.Slice(i, 32)).AsUInt16(), d = Vector256.Create(cur.Slice(i, 32)).AsUInt16();
+                p += Bend(a, b, c);
+                x += Bend(a, Vector256.Create(next.Slice(i, 32)).AsUInt16(), c);
+                m += Bend(a, d, c);
+                r += Pairs(Distance(d, b));
+            }
+            s.Add(Vector256.Sum(Vector256.WidenLower(p) + Vector256.WidenUpper(p)), Vector256.Sum(Vector256.WidenLower(x) + Vector256.WidenUpper(x)), Vector256.Sum(Vector256.WidenLower(m) + Vector256.WidenUpper(m)), 2 * Vector256.Sum(Vector256.WidenLower(r) + Vector256.WidenUpper(r)));
+        }
+        return i;
+    }
+
+    // |a + c - 2b| = |max(a - b, 0) - max(b - c, 0)| + |max(b - a, 0) - max(c - b, 0)|
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ulong> Bend(Vector256<byte> a, Vector256<byte> b, Vector256<byte> c) =>
+        Avx2.SumAbsoluteDifferences(Avx2.SubtractSaturate(a, b), Avx2.SubtractSaturate(b, c)).AsUInt64() + Avx2.SumAbsoluteDifferences(Avx2.SubtractSaturate(b, a), Avx2.SubtractSaturate(c, b)).AsUInt64();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<uint> Bend(Vector256<ushort> a, Vector256<ushort> b, Vector256<ushort> c) =>
+        Pairs(Distance(Vector256.SubtractSaturate(a, b), Vector256.SubtractSaturate(b, c))) + Pairs(Distance(Vector256.SubtractSaturate(b, a), Vector256.SubtractSaturate(c, b)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<ushort> Distance(Vector256<ushort> a, Vector256<ushort> b) => Vector256.Max(a, b) - Vector256.Min(a, b);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<uint> Pairs(Vector256<ushort> v) => (v.AsUInt32() >>> 16) + (v.AsUInt32() & Vector256.Create(0xFFFFu));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<ulong> Bend(Vector512<byte> a, Vector512<byte> b, Vector512<byte> c) =>
+        Avx512BW.SumAbsoluteDifferences(Avx512BW.SubtractSaturate(a, b), Avx512BW.SubtractSaturate(b, c)).AsUInt64() + Avx512BW.SumAbsoluteDifferences(Avx512BW.SubtractSaturate(b, a), Avx512BW.SubtractSaturate(c, b)).AsUInt64();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<uint> Bend(Vector512<ushort> a, Vector512<ushort> b, Vector512<ushort> c) =>
+        Pairs(Distance(Vector512.SubtractSaturate(a, b), Vector512.SubtractSaturate(b, c))) + Pairs(Distance(Vector512.SubtractSaturate(b, a), Vector512.SubtractSaturate(c, b)));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<ushort> Distance(Vector512<ushort> a, Vector512<ushort> b) => Vector512.Max(a, b) - Vector512.Min(a, b);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<uint> Pairs(Vector512<ushort> v) => (v.AsUInt32() >>> 16) + (v.AsUInt32() & Vector512.Create(0xFFFFu));
+
     private static string Fixed(long v)
     {
         v = MathUtil.Rescale(v, 100, One);
@@ -376,8 +488,19 @@ public sealed class IdetFilter : VideoFilter
             for (int y = 2; y < h - 2; y++)
             {
                 ReadOnlySpan<byte> up = cur.Row(p, y - 1, n), down = cur.Row(p, y + 1, n), pr = prev.Row(p, y, n), c = cur.Row(p, y, n), nx = next.Row(p, y, n);
-                long x = Line(up, pr, down, wide), z = Line(up, nx, down, wide), g = Line(c, pr, c, wide);
-                delta += Line(up, c, down, wide);
+                var s = default(RowSums);
+                int done = wide ? Rows16(up, down, pr, c, nx, ref s) : Rows8(up, down, pr, c, nx, ref s);
+                if (done < n)
+                {
+                    up = up[done..];
+                    down = down[done..];
+                    pr = pr[done..];
+                    c = c[done..];
+                    nx = nx[done..];
+                    s.Add((ulong)Line(up, pr, down, wide), (ulong)Line(up, nx, down, wide), (ulong)Line(up, c, down, wide), (ulong)Line(c, pr, c, wide));
+                }
+                long x = s.Prev, z = s.Next, g = s.Repeat;
+                delta += s.Same;
                 if ((y & 1) != 0) (a1, a0, g0) = (a1 + x, a0 + z, g0 + g);
                 else (a0, a1, g1) = (a0 + x, a1 + z, g1 + g);
             }

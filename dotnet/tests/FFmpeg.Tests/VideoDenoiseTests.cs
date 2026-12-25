@@ -62,6 +62,8 @@ public class VideoDenoiseTests
         gradfun
         gradfun=10:4
         odd gradfun=64:32
+        odd gradfun=20:4
+        odd gradfun=5:17
         format=gbrp,gradfun=0.51:9
         dedot
         odd dedot=lt=0.02:tl=0.3:tc=0.4:ct=0.001

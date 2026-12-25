@@ -57,6 +57,7 @@ public class VideoFieldTests
         tmidequalizer
         odd tmidequalizer=radius=2:sigma=0.3:planes=5
         format=yuv420p10le,tmidequalizer=radius=30
+        scale=19:17:flags=neighbor,tmidequalizer=radius=3
         tmidequalizer=radius=2:enable=gt(n\,4)
         """);
 
@@ -255,6 +256,9 @@ public class VideoFieldTests
         w3fdif=deint=interlaced
         w3fdif=enable=between(n\,3\,6)
         format=yuv420p10le,w3fdif
+        odd format=yuv444p12le,w3fdif=simple
+        odd format=yuv444p14le,w3fdif
+        scale=19:17:flags=neighbor,w3fdif
         format=yuv444p16le,w3fdif=simple
         format=yuva422p,w3fdif
         format=gray12le,w3fdif

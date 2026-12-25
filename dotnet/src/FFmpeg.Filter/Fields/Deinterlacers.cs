@@ -74,21 +74,81 @@ public sealed class W3fdifFilter : VideoFilter
     private void Plane<T>(Frame o, Frame cur, Frame adj, int p, bool tff) where T : struct, IPix
     {
         int w = PlaneW(p), h = PlaneH(p), n = w * T.Size, filter = Options.I("filter"), max = ((1 << Depth) - 1) * 256 * 128;
-        var work = _work.AsSpan(0, w);
+        // the vectors add up to four samples in signed 16 bits
+        bool fused = Avx2.IsSupported && Depth <= 12;
         for (int y = tff ? 1 : 0; y < h; y += 2) cur.Row(p, y, n).CopyTo(o.Row(p, y, n));
         for (int y = tff ? 0 : 1; y < h; y += 2)
         {
+            int x = !fused ? 0 : filter == 0 ? Simple<T>(cur, adj, p, y, h, o.Row(p, y, n)) : Complex<T>(cur, adj, p, y, h, o.Row(p, y, n)), at = x * T.Size;
+            if (x == w) continue;
+            var work = _work.AsSpan(0, w - x);
             work.Clear();
             int lows = filter == 0 ? 2 : 4, highs = filter == 0 ? 3 : 5;
             for (int j = 0; j < lows; j += 2)
-                Add2<T>(work, cur.Row(p, Wrap(y + 1 + 2 * j - lows, h), n), cur.Row(p, Wrap(y + 3 + 2 * j - lows, h), n), Low[4 * filter + j], Low[4 * filter + j + 1]);
+                Add2<T>(work, cur.Row(p, Wrap(y + 1 + 2 * j - lows, h), n)[at..], cur.Row(p, Wrap(y + 3 + 2 * j - lows, h), n)[at..], Low[4 * filter + j], Low[4 * filter + j + 1]);
             for (int j = 0; j < highs; j++)
             {
                 int c = High[5 * filter + j], r = Wrap(y + 1 + 2 * j - highs, h);
-                Add2<T>(work, cur.Row(p, r, n), adj.Row(p, r, n), c, c);
+                Add2<T>(work, cur.Row(p, r, n)[at..], adj.Row(p, r, n)[at..], c, c);
             }
-            Scale<T>(work, o.Row(p, y, n), max);
+            Scale<T>(work, o.Row(p, y, n)[at..], max);
         }
+    }
+
+    // One pass over all rows of a filter for up to 12 bits. The coefficients are symmetric: rows with the same one are added first. Every row is cut to the
+    // same length, so that one bounds check is enough for all of them. Both return the number of samples done.
+
+    private int Simple<T>(Frame cur, Frame adj, int p, int y, int h, Span<byte> d) where T : struct, IPix
+    {
+        int n = d.Length, x = 0, r0 = Wrap(y - 2, h), r2 = Wrap(y + 2, h);
+        ReadOnlySpan<byte> l0 = cur.Row(p, Wrap(y - 1, h), n)[..n], l1 = cur.Row(p, Wrap(y + 1, h), n)[..n];
+        ReadOnlySpan<byte> a0 = cur.Row(p, r0, n)[..n], a1 = cur.Row(p, y, n)[..n], a2 = cur.Row(p, r2, n)[..n], b0 = adj.Row(p, r0, n)[..n], b1 = adj.Row(p, y, n)[..n], b2 = adj.Row(p, r2, n)[..n];
+        Vector256<short> c0 = Both(16384, -2048), c1 = Both(4096, 0), max = Vector256.Create((short)((1 << Depth) - 1));
+        for (; x <= n - 16 * T.Size; x += 16 * T.Size)
+        {
+            var low = Load<T>(l0, x) + Load<T>(l1, x);
+            var outer = Load<T>(a0, x) + Load<T>(a2, x) + Load<T>(b0, x) + Load<T>(b2, x);
+            var mid = Load<T>(a1, x) + Load<T>(b1, x);
+            var lo = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(low, outer), c0) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(mid, mid), c1);
+            var hi = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(low, outer), c0) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(mid, mid), c1);
+            Store<T>(d, x, lo, hi, max);
+        }
+        return x / T.Size;
+    }
+
+    private int Complex<T>(Frame cur, Frame adj, int p, int y, int h, Span<byte> d) where T : struct, IPix
+    {
+        int n = d.Length, x = 0, r0 = Wrap(y - 4, h), r1 = Wrap(y - 2, h), r3 = Wrap(y + 2, h), r4 = Wrap(y + 4, h);
+        ReadOnlySpan<byte> l0 = cur.Row(p, Wrap(y - 3, h), n)[..n], l1 = cur.Row(p, Wrap(y - 1, h), n)[..n], l2 = cur.Row(p, Wrap(y + 1, h), n)[..n], l3 = cur.Row(p, Wrap(y + 3, h), n)[..n];
+        ReadOnlySpan<byte> a0 = cur.Row(p, r0, n)[..n], a1 = cur.Row(p, r1, n)[..n], a2 = cur.Row(p, y, n)[..n], a3 = cur.Row(p, r3, n)[..n], a4 = cur.Row(p, r4, n)[..n];
+        ReadOnlySpan<byte> b0 = adj.Row(p, r0, n)[..n], b1 = adj.Row(p, r1, n)[..n], b2 = adj.Row(p, y, n)[..n], b3 = adj.Row(p, r3, n)[..n], b4 = adj.Row(p, r4, n)[..n];
+        Vector256<short> c0 = Both(-852, 17236), c1 = Both(1016, -3801), c2 = Both(5570, 0), max = Vector256.Create((short)((1 << Depth) - 1));
+        for (; x <= n - 16 * T.Size; x += 16 * T.Size)
+        {
+            Vector256<short> far = Load<T>(l0, x) + Load<T>(l3, x), near = Load<T>(l1, x) + Load<T>(l2, x);
+            var outer = Load<T>(a0, x) + Load<T>(a4, x) + Load<T>(b0, x) + Load<T>(b4, x);
+            var inner = Load<T>(a1, x) + Load<T>(a3, x) + Load<T>(b1, x) + Load<T>(b3, x);
+            var mid = Load<T>(a2, x) + Load<T>(b2, x);
+            var lo = Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(far, near), c0) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(outer, inner), c1) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(mid, mid), c2);
+            var hi = Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(far, near), c0) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(outer, inner), c1) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(mid, mid), c2);
+            Store<T>(d, x, lo, hi, max);
+        }
+        return x / T.Size;
+    }
+
+    private static Vector256<short> Both(int a, int b) => Vector256.Create(a & 0xffff | b << 16).AsInt16();
+
+    /// <summary>16 samples at byte x.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Load<T>(ReadOnlySpan<byte> s, int x) where T : struct, IPix =>
+        T.Size == 1 ? Avx2.ConvertToVector256Int16(Vector128.Create(s.Slice(x, 16))) : Vector256.Create(s.Slice(x, 32)).AsInt16();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store<T>(Span<byte> d, int x, Vector256<int> lo, Vector256<int> hi, Vector256<short> max) where T : struct, IPix
+    {
+        var v = Avx2.PackSignedSaturate(lo >> 15, hi >> 15);
+        if (T.Size == 1) Sse2.PackUnsignedSaturate(v.GetLower(), v.GetUpper()).CopyTo(d.Slice(x, 16));
+        else Vector256.Min(Vector256.Max(v, Vector256<short>.Zero), max).AsByte().CopyTo(d.Slice(x, 32));
     }
 
     private static int Wrap(int y, int h)

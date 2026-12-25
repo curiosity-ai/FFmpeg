@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_convolve.c and vf_fftfilt.c (LGPL-2.1-or-later).
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 using FFmpeg.Util.Tx;
 
@@ -341,7 +342,7 @@ public sealed class FftFiltFilter : VideoFilter
         {
             ReadOnlySpan<byte> s = f.Row(p, y, w * T.Size);
             var t = _in.AsSpan(0, hs);
-            for (int x = 0; x < w; x++) t[x] = T.Get(s, x);
+            Floats.Load<T>(s, 1, t[..w]);
             Continue(t, w, a);
             var r = rows.AsSpan(y * hs, hs);
             _h[p].Transform(t, r);
@@ -351,7 +352,9 @@ public sealed class FftFiltFilter : VideoFilter
         for (int i0 = 0; i0 < a; i0 += 8)
         {
             int count = Math.Min(8, a - i0);
-            for (int j = 0; j < h; j++)
+            int j = 0;
+            if (count == 8) for (; j <= h - 8; j += 8) GBlurFilter.Transpose(rows.AsSpan(j * hs + i0), hs, _in.AsSpan(j), vs);
+            for (; j < h; j++)
             {
                 ReadOnlySpan<float> r = rows.AsSpan(j * hs + i0, count);
                 for (int i = 0; i < r.Length; i++) _in[i * vs + j] = r[i];
@@ -375,7 +378,14 @@ public sealed class FftFiltFilter : VideoFilter
         {
             ReadOnlySpan<double> k = _weight[p].AsSpan(i * b, b);
             var c = columns.AsSpan(i * vs, b);
-            for (int j = 0; j < c.Length; j++) c[j] = (float)(c[j] * k[j]);
+            int j = 0;
+            for (; j <= c.Length - 8; j += 8)
+            {
+                var eight = c.Slice(j, 8);
+                var (lo, hi) = Vector256.Widen(Vector256.Create((ReadOnlySpan<float>)eight));
+                Vector256.Narrow(lo * Vector256.Create(k.Slice(j, 4)), hi * Vector256.Create(k.Slice(j + 4, 4))).CopyTo(eight);
+            }
+            for (; j < c.Length; j++) c[j] = (float)(c[j] * k[j]);
         }
         columns[0] += a * b * _dc[p] * (1 << (Depth - 8));
         for (int i0 = 0; i0 < a; i0 += 8)
@@ -387,7 +397,9 @@ public sealed class FftFiltFilter : VideoFilter
                 (c[b], c[b + 1], c[1]) = (c[1], 0, 0);
                 _vi[p].Transform(c, _out.AsSpan(i * vs, vs));
             }
-            for (int j = 0; j < h; j++)
+            int j = 0;
+            if (count == 8) for (; j <= h - 8; j += 8) GBlurFilter.Transpose(_out.AsSpan(j), vs, rows.AsSpan(j * hs + i0), hs);
+            for (; j < h; j++)
             {
                 var r = rows.AsSpan(j * hs + i0, count);
                 for (int i = 0; i < r.Length; i++) r[i] = _out[i * vs + j];
@@ -402,7 +414,9 @@ public sealed class FftFiltFilter : VideoFilter
             _hi[p].Transform(r, _out.AsSpan(0, hs));
             ReadOnlySpan<float> s = _out.AsSpan(0, w);
             var d = o.Row(p, y, w * T.Size);
-            for (int x = 0; x < s.Length; x++) T.Put(d, x, Math.Clamp((int)MathF.Round(s[x] * scale), 0, max));
+            int x = 0;
+            for (; x <= s.Length - 8; x += 8) T.Store8(d, x, Vector256.Min(Vector256.Max(Vector256.ConvertToInt32(Vector256.Round(Vector256.Create(s.Slice(x, 8)) * scale)), Vector256<int>.Zero), Vector256.Create(max)));
+            for (; x < s.Length; x++) T.Put(d, x, Math.Clamp((int)MathF.Round(s[x] * scale), 0, max));
         }
     }
 }
