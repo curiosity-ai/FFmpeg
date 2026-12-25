@@ -21,13 +21,14 @@ internal sealed class Vp9Mc
     /// <summary>Up to 64 + 71 rows of 64 samples of up to 16 bits.</summary>
     private readonly byte[] _tmp = new byte[TmpStride * 136 + 64];
 
-    /// <summary>[filter 0-3][position 16][tap 8]. The table order is smooth, regular, sharp, bilinear.</summary>
+    /// <summary>[filter 0-4][position 16][tap 8]. The table order is smooth, regular, sharp, bilinear, and the four-tap filter that only the encoder searches with.</summary>
     private static readonly short[] Taps = MakeTaps();
 
     private static short[] MakeTaps()
     {
-        var t = new short[4 * 16 * 8];
+        var t = new short[5 * 16 * 8];
         Vp9Tables.SubpelFilters.CopyTo(t);
+        LibVpx.Vp9EncTables.FourTapFilters.CopyTo(t.AsSpan(4 * 16 * 8));
         for (int i = 0; i < 16; i++)
         {
             t[(3 * 16 + i) * 8 + 3] = (short)(128 - 8 * i);

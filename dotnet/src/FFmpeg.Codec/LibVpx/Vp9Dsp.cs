@@ -1,0 +1,322 @@
+// Port of libvpx vpx_dsp/{sad,variance,subtract,avg}.c, vp9/common/vp9_{reconinter.h,reconintra.c} (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Dsp;
+using FFmpeg.Codec.Vpx;
+
+namespace FFmpeg.Codec.LibVpx;
+
+/// <summary>
+/// Everything that touches samples, for one bit depth. Offsets and strides count samples. Variances of 10 and 12 bit video are scaled to 8 bit.
+/// </summary>
+internal abstract class Vp9Dsp
+{
+    public static Vp9Dsp Create(int depth, bool high) => !high ? new Vp9Dsp<Px8>() : depth == 10 ? new Vp9Dsp<Px10>() : new Vp9Dsp<Px12>();
+
+    public abstract int Depth { get; }
+    public abstract int SampleShift { get; }
+    public bool High => Depth > 8;
+
+    public abstract int Get(byte[] a, int i);
+    public abstract int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h);
+    public abstract Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h);
+    /// <summary>The variance functions' sums: vpx_get*var and vpx_*variance.</summary>
+    public abstract void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum);
+    public abstract void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs);
+    public abstract void Average(byte[] dst, byte[] pred, int w, int h, byte[] src, int s, int ss);
+    protected abstract void Bilinear(byte[] src, int s, int ss, int step, byte[] dst, int w, int h, int f);
+    /// <summary>inter_predictor and vpx_convolve*: <paramref name="mx"/> and <paramref name="my"/> are in sixteenths of a sample.</summary>
+    public abstract void Inter(byte[] src, int s, int ss, byte[] dst, int d, int ds, int w, int h, int filter, int mx, int my, bool average);
+    public abstract void Copy(byte[] src, int s, int ss, byte[] dst, int d, int ds, int w, int h);
+    /// <summary>The inverse transform; <paramref name="tx"/> 4 is the lossless one. The coefficients stay as they are.</summary>
+    public abstract void InverseAdd(int tx, int type, byte[] dst, int d, int ds, int[] coeff, int c, int eob);
+    /// <summary>build_intra_predictors; the edges come from <paramref name="r"/>.</summary>
+    public abstract void Intra(int mode, int tx, byte[] src, int r, int rs, byte[] dst, int d, int ds, in IntraEdges e);
+    public abstract int Sum8x8(byte[] a, int i, int stride);
+    public abstract int Sum4x4(byte[] a, int i, int stride);
+    public abstract void MinMax8x8(byte[] a, int i, int asx, byte[] b, int j, int bs, out int min, out int max);
+
+    public int Avg8x8(byte[] a, int i, int stride) => Sum8x8(a, i, stride) + 32 >> 6;
+    public int Avg4x4(byte[] a, int i, int stride) => Sum4x4(a, i, stride) + 8 >> 4;
+
+    private readonly byte[] _avg = new byte[64 * 64 * 2], _bil1 = new byte[64 * 65 * 2 + 64], _bil2 = new byte[64 * 64 * 2 + 64];
+    protected readonly byte[] Flat = MakeFlat(128);
+
+    private static byte[] MakeFlat(byte v)
+    {
+        var a = new byte[64 * 2];
+        Array.Fill(a, v);
+        return a;
+    }
+
+    public int SadAvg(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, byte[] second)
+    {
+        Average(_avg, second, w, h, b, bo, bs);
+        return Sad(a, ao, asx, _avg, 0, w, w, h);
+    }
+
+    /// <summary>vpx_sad_skip_*: only every second row, times two.</summary>
+    public int SadSkip(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h) => 2 * Sad(a, ao, 2 * asx, b, bo, 2 * bs, w, h / 2);
+
+    public uint Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse)
+    {
+        Variance(a, ao, asx, b, bo, bs, w, h, out sse, out int sum);
+        uint mean = (uint)((long)sum * sum >> BitOperations.Log2((uint)(w * h)));
+        // the rounding to 8 bits can make it negative
+        return High && mean > sse ? 0 : sse - mean;
+    }
+
+    /// <summary>vpx_mse*.</summary>
+    public uint Mse(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h)
+    {
+        Variance(a, ao, asx, b, bo, bs, w, h, out uint sse, out _);
+        return sse;
+    }
+
+    /// <summary>vpx_sub_pixel_variance and, with a second prediction, vpx_sub_pixel_avg_variance; offsets are in eighths of a sample.</summary>
+    public uint SubpelVariance(byte[] src, int s, int ss, int x, int y, byte[] r, int ro, int rs, int w, int h, out uint sse, byte[]? second = null)
+    {
+        if (x != 0)
+        {
+            Bilinear(src, s, ss, 1, _bil1, w, h + (y != 0 ? 1 : 0), x);
+            (src, s, ss) = (_bil1, 0, w);
+        }
+        if (y != 0)
+        {
+            Bilinear(src, s, ss, ss, _bil2, w, h, y);
+            (src, s, ss) = (_bil2, 0, w);
+        }
+        if (second != null)
+        {
+            Average(_avg, second, w, h, src, s, ss);
+            (src, s, ss) = (_avg, 0, w);
+        }
+        return Variance(src, s, ss, r, ro, rs, w, h, out sse);
+    }
+}
+
+/// <summary>Where the edges of an intra predicted block come from.</summary>
+internal struct IntraEdges
+{
+    public bool Top, Left, Right;
+    /// <summary>Rows and columns from the block to the end of the picture; what is behind it repeats the last sample.</summary>
+    public int Rows, Cols;
+}
+
+internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
+{
+    private readonly Vp9Mc _mc = new();
+    private readonly Vp9Itxfm _itxfm = new();
+    private readonly Vp9Intra _intra = new();
+    private readonly int[] _coef = new int[1024];
+    private readonly byte[] _left = new byte[32 * 2 + 64], _top = new byte[64 * 2 + 128];
+    private const int TopStart = 32;
+
+    public override int Depth => P.Depth;
+    public override int SampleShift => P.Size - 1;
+    public override int Get(byte[] a, int i) => P.Get(a, i * P.Size);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Load16(byte[] a, int i) => Vector256.Create(new ReadOnlySpan<byte>(a, 2 * i, 32)).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Load8(byte[] a, int i) => Simd.Load16(a, 2 * i).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Load4(byte[] a, int i) => Simd.Load8(a, 2 * i).AsInt16();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Row(byte[] a, int i, int w) => w >= 16 ? Load16(a, i) : (w == 8 ? Load8(a, i) : Load4(a, i)).ToVector256();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreRow(byte[] a, int i, Vector256<short> v, int w)
+    {
+        if (w >= 16) v.AsByte().CopyTo(new Span<byte>(a, 2 * i, 32));
+        else if (w == 8) Simd.Store16(a, 2 * i, v.GetLower().AsByte());
+        else Simd.Store8(a, 2 * i, v.GetLower().AsByte());
+    }
+
+    public override int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h)
+    {
+        if (P.Size == 1) return VpxDsp.Sad(a, ao, asx, b, bo, bs, w, h);
+        Vector256<int> sum = default;
+        for (int y = 0; y < h; y++, ao += asx, bo += bs)
+            for (int x = 0; x < w; x += 16)
+            {
+                var d = Vector256.Abs(Row(a, ao + x, w) - Row(b, bo + x, w));
+                sum += Vector256.WidenLower(d) + Vector256.WidenUpper(d);
+            }
+        return Vector256.Sum(sum);
+    }
+
+    public override Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h)
+    {
+        if (P.Size == 1) return VpxDsp.Sad4(a, ao, asx, b, b0, b1, b2, b3, bs, w, h);
+        Quad<int> q = default;
+        q[0] = Sad(a, ao, asx, b, b0, bs, w, h);
+        q[1] = Sad(a, ao, asx, b, b1, bs, w, h);
+        q[2] = Sad(a, ao, asx, b, b2, bs, w, h);
+        q[3] = Sad(a, ao, asx, b, b3, bs, w, h);
+        return q;
+    }
+
+    public override void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)
+    {
+        if (P.Size == 1)
+        {
+            VpxDsp.Variance(a, ao, asx, b, bo, bs, w, h, out sse, out sum);
+            return;
+        }
+        long squares = 0;
+        int total = 0;
+        for (int y = 0; y < h; y++, ao += asx, bo += bs)
+        {
+            Vector256<int> s2 = default, s1 = default;
+            for (int x = 0; x < w; x += 16)
+            {
+                var d = Row(a, ao + x, w) - Row(b, bo + x, w);
+                Vector256<int> lo = Vector256.WidenLower(d), hi = Vector256.WidenUpper(d);
+                s1 += lo + hi;
+                s2 += lo * lo + hi * hi;
+            }
+            squares += (uint)Vector256.Sum(s2);
+            total += Vector256.Sum(s1);
+        }
+        int bits = P.Depth - 8;
+        sse = (uint)(squares + (1 << (2 * bits)) / 2 >> 2 * bits);
+        sum = total + (1 << bits) / 2 >> bits;
+    }
+
+    public override void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs)
+    {
+        if (P.Size == 1)
+        {
+            VpxDsp.Subtract(h, w, diff, stride, a, ao, asx, b, bo, bs);
+            return;
+        }
+        for (int y = 0, o = 0; y < h; y++, o += stride, ao += asx, bo += bs)
+        {
+            if (w >= 16) for (int x = 0; x < w; x += 16) (Load16(a, ao + x) - Load16(b, bo + x)).CopyTo(diff.Slice(o + x, 16));
+            else if (w == 8) (Load8(a, ao) - Load8(b, bo)).CopyTo(diff.Slice(o, 8));
+            else (Load4(a, ao) - Load4(b, bo)).GetLower().CopyTo(diff.Slice(o, 4));
+        }
+    }
+
+    public override void Average(byte[] dst, byte[] pred, int w, int h, byte[] src, int s, int ss)
+    {
+        if (P.Size == 1)
+        {
+            VpxDsp.Average(dst, pred, w, h, src, s, ss);
+            return;
+        }
+        for (int y = 0, d = 0; y < h; y++, d += w, s += ss)
+            for (int x = 0; x < w; x += 16) StoreRow(dst, d + x, (Row(pred, d + x, w) + Row(src, s + x, w) + Vector256<short>.One) >> 1, w);
+    }
+
+    protected override void Bilinear(byte[] src, int s, int ss, int step, byte[] dst, int w, int h, int f)
+    {
+        if (P.Size == 1)
+        {
+            VpxDsp.Bilinear(src, s, ss, step, dst, 0, w, w, h, f);
+            return;
+        }
+        var r = Vector256.Create((short)4);
+        short a = (short)(8 - f), b = (short)f;
+        for (int y = 0, d = 0; y < h; y++, s += ss, d += w)
+            for (int x = 0; x < w; x += 16) StoreRow(dst, d + x, ((Row(src, s + x, w) * a + Row(src, s + x + step, w) * b + r).AsUInt16() >> 3).AsInt16(), w);
+    }
+
+    public override void Inter(byte[] src, int s, int ss, byte[] dst, int d, int ds, int w, int h, int filter, int mx, int my, bool average)
+    {
+        // the decoder's tables have the smooth filter first
+        if (filter < 2) filter ^= 1;
+        if (average) _mc.Predict<P, Vp9Avg>(dst, d * P.Size, ds * P.Size, src, s * P.Size, ss * P.Size, w, h, filter, mx, my);
+        else _mc.Predict<P, Vp9Put>(dst, d * P.Size, ds * P.Size, src, s * P.Size, ss * P.Size, w, h, filter, mx, my);
+    }
+
+    public override void Copy(byte[] src, int s, int ss, byte[] dst, int d, int ds, int w, int h) =>
+        _mc.Predict<P, Vp9Put>(dst, d * P.Size, ds * P.Size, src, s * P.Size, ss * P.Size, w, h, 0, 0, 0);
+
+    public override void InverseAdd(int tx, int type, byte[] dst, int d, int ds, int[] coeff, int c, int eob)
+    {
+        int n = tx == 4 ? 16 : 16 << (2 * tx);
+        var from = coeff.AsSpan(c, n);
+        from.CopyTo(_coef);
+        bool small = P.Size == 1;
+        if (!small)
+        {
+            long sum = 0;
+            foreach (int v in from) sum += Math.Abs(v);
+            small = sum < Vp9Itxfm.SmallSum;
+        }
+        _itxfm.Add<P>(tx, type, dst, d * P.Size, ds * P.Size, _coef, 0, eob, small);
+        // the shortcut for a lone constant term clears just that
+        if (eob == 1) _coef.AsSpan(0, n).Clear();
+    }
+
+    /// <summary>The modes of the decoder's functions in the order of the bitstream.</summary>
+    private static ReadOnlySpan<byte> Modes => [Vp9Intra.Dc, Vp9Intra.Vert, Vp9Intra.Hor, Vp9Intra.DiagDownLeft, Vp9Intra.DiagDownRight, Vp9Intra.VertRight,
+        Vp9Intra.HorDown, Vp9Intra.HorUp, Vp9Intra.VertLeft, Vp9Intra.Tm];
+
+    public override void Intra(int mode, int tx, byte[] src, int r, int rs, byte[] dst, int d, int ds, in IntraEdges e)
+    {
+        int n = 4 << tx, size = P.Size, b = 128 << (P.Depth - 8);
+        bool needLeft = mode is not (Vp9Const.VPred or Vp9Const.D45Pred or Vp9Const.D63Pred), needTop = mode is not (Vp9Const.HPred or Vp9Const.D207Pred);
+        bool upwards = mode == Vp9Const.D207Pred, needRight = mode is Vp9Const.D45Pred or Vp9Const.D63Pred;
+        var left = _left;
+        var top = _top;
+        int t = TopStart * size, m = Modes[mode];
+        if (mode == Vp9Const.DcPred)
+        {
+            if (!e.Left) m = e.Top ? Vp9Intra.TopDc : Vp9Intra.Dc128;
+            else if (!e.Top) m = Vp9Intra.LeftDc;
+        }
+        if (needLeft)
+        {
+            for (int y = 0; y < n; y++)
+            {
+                int v = e.Left ? P.Get(src, (r + Math.Min(y, e.Rows - 1) * rs - 1) * size) : b + 1;
+                P.Set(left, (upwards ? y : n - 1 - y) * size, v);
+            }
+        }
+        if (needTop)
+        {
+            if (e.Top)
+            {
+                int above = r - rs, count = needRight && n == 4 && e.Right ? 8 : n, have = Math.Min(count, e.Cols);
+                src.AsSpan(above * size, have * size).CopyTo(top.AsSpan(t));
+                int last = P.Get(top, t + (have - 1) * size), end = needRight ? 2 * n : n;
+                for (int x = have; x < end; x++) P.Set(top, t + x * size, last);
+                P.Set(top, t - size, e.Left ? P.Get(src, (above - 1) * size) : b + 1);
+            }
+            else for (int x = -1; x < 2 * n; x++) P.Set(top, t + x * size, b - 1);
+        }
+        _intra.Predict<P>(m, dst, d * size, ds * size, left, 0, top, t, n);
+    }
+
+    public override int Sum8x8(byte[] a, int i, int stride)
+    {
+        if (P.Size == 1) return VpxDsp.Sum8x8(a, i, stride);
+        Vector128<short> s = default;
+        for (int y = 0; y < 8; y++, i += stride) s += Load8(a, i);
+        // eight samples of 12 bits fill 15 bits
+        return Vector128.Sum(Vector128.WidenLower(s) + Vector128.WidenUpper(s));
+    }
+
+    public override int Sum4x4(byte[] a, int i, int stride)
+    {
+        int s = 0;
+        for (int y = 0; y < 4; y++, i += stride)
+            for (int x = 0; x < 4; x++) s += Get(a, i + x);
+        return s;
+    }
+
+    public override void MinMax8x8(byte[] a, int i, int asx, byte[] b, int j, int bs, out int min, out int max)
+    {
+        (min, max) = (P.Size == 1 ? 255 : 65535, 0);
+        for (int y = 0; y < 8; y++, i += asx, j += bs)
+            for (int x = 0; x < 8; x++)
+            {
+                int d = Math.Abs(Get(a, i + x) - Get(b, j + x));
+                min = Math.Min(min, d);
+                max = Math.Max(max, d);
+            }
+    }
+}
