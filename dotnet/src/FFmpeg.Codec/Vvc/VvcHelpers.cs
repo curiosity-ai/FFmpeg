@@ -8,7 +8,7 @@ using static FFmpeg.Codec.CPort.Lib;
 
 namespace FFmpeg.Codec.Vvc;
 
-/// <summary>Hands out the objects that live as long as a frame.</summary>
+/// <summary>Hands out objects that all become free at the same time: when the CTUs they describe have been reconstructed.</summary>
 internal sealed class VvcPool<T> where T : class, new()
 {
     private T[] _items = [];
@@ -39,12 +39,46 @@ internal sealed class PaletteSet
 
 internal sealed partial class VvcLocal
 {
+    public VvcLocal() => (Pred, Sao, Alf, Rc) = (new(), new(), new(), new());
+
+    /// <summary>For the same thread, with the same scratch memory, which only holds something within a stage of a CTU.</summary>
+    public VvcLocal(VvcLocal other) => (Pred, Sao, Alf, Rc) = (other.Pred, other.Sao, other.Alf, other.Rc);
+
     public readonly byte[] ScaleTmp = new byte[4096], PaletteRunType = new byte[4096], PaletteIndex = new byte[4096];
     /// <summary>The result of loads that are only done to have the data in the cache.</summary>
     public int Touched;
     public readonly VvcPool<CodingUnit> CuPool = new();
     public readonly VvcPool<TransformUnit> TuPool = new();
     public readonly VvcPool<PaletteSet> PalettePool = new();
+    /// <summary>
+    /// The coefficients of the CTUs that have been parsed and not yet reconstructed. C has room for a whole picture and gives each CTU its
+    /// own place in it; the few CTUs that are needed at a time stay in the cache if they share one.
+    /// </summary>
+    private int[] _coeffs = [];
+    private int _coeffsUsed;
+
+    /// <summary>Room for the coefficients of one CTU, starting where the last one of this thread has stopped.</summary>
+    public void StartCoeffs(int count, int ctusPerRow)
+    {
+        if (Coeffs.A == _coeffs) _coeffsUsed = Coeffs.O;
+        if (_coeffs.Length - _coeffsUsed < count)
+        {
+            // the blocks that have been parsed keep the old array
+            _coeffs = new int[Math.Max(count * ctusPerRow, _coeffs.Length * (_coeffsUsed == 0 ? 1 : 2))];
+            _coeffsUsed = 0;
+        }
+        Coeffs = new(_coeffs, _coeffsUsed);
+    }
+
+    /// <summary>All that this thread has parsed is reconstructed.</summary>
+    public void ReleaseUnits()
+    {
+        CuPool.Reset();
+        TuPool.Reset();
+        PalettePool.Reset();
+        Coeffs = default;
+        _coeffsUsed = 0;
+    }
 }
 
 internal static partial class Vvc

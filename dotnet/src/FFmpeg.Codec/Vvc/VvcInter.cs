@@ -417,8 +417,9 @@ internal static partial class Vvc
         int yOff = y >> 10;
         int blockW = (int)(ScaledRefEnd((long)x, w, dx) - (long)xOff);
         int blockH = srcHeight = (int)(ScaledRefEnd((long)y, h, dy) - (long)yOff);
-        int wrapEnabled = 0;
+        int wrapEnabled = 0, extra = isChroma != 0 ? CHROMA_EXTRA_BEFORE + CHROMA_EXTRA_AFTER : LUMA_EXTRA_BEFORE + LUMA_EXTRA_AFTER;
 
+        if ((long)EmulatedEdgeStride(blockW + extra, @ref.Sps.PixelShift) * (blockH + extra) > lc.Pred.EdgeEmuBuffer.Length) lc.Pred.ReserveScaledEdge();
         src = EmulatedEdge(lc, 0, src, ref srcStride, @ref, xOff, yOff, xOff, yOff, blockW, blockH, wrapEnabled, isChroma, isChroma != 0 ? CHROMA_EXTRA_BEFORE : LUMA_EXTRA_BEFORE, isChroma != 0 ? CHROMA_EXTRA_AFTER : LUMA_EXTRA_AFTER);
     }
 

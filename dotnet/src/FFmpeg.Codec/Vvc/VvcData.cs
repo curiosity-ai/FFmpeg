@@ -1123,8 +1123,8 @@ internal sealed partial class VvcLmcs
 {
     public byte MinBinIdx;
     public byte MaxBinIdx;
-    public readonly ushort[] FwdLut = new ushort[65536];
-    public readonly ushort[] InvLut = new ushort[65536];
+    /// <summary>For every value of 16 bits, so that lookups need no check. Made for the first APS.</summary>
+    public ushort[] FwdLut = [], InvLut = [];
     public readonly LmcsCurve FwdCurve = new(), InvCurve = new();
     public readonly uint[] Pivot = new uint[17];
     public readonly ushort[] ChromaScaleCoeff = new ushort[16];
@@ -1180,10 +1180,10 @@ internal sealed partial class VvcLocal
     /// <summary>For luma and chroma: the 4x4 luma blocks of each row (column) of the coding tree block that are reconstructed.</summary>
     public readonly uint[] DoneRows = new uint[64], DoneColumns = new uint[64];
     public readonly NeighbourAvailable Na = new();
-    public readonly VVCLocalContextPred Pred = new();
-    public readonly VVCLocalContextSao Sao = new();
-    public readonly VVCLocalContextAlf Alf = new();
-    public ResidualCoding Rc = null!;
+    public readonly VVCLocalContextPred Pred;
+    public readonly VVCLocalContextSao Sao;
+    public readonly VVCLocalContextAlf Alf;
+    public readonly ResidualCoding Rc;
     public NeighbourContext Nctx = null!;
 }
 
@@ -1364,7 +1364,6 @@ internal sealed partial class VVCFrameContextTab
     public readonly HPtr<byte>[] SaoPixelBufferV = new HPtr<byte>[3];
     public readonly HPtr<byte>[] AlfPixelBufferH = new HPtr<byte>[6];
     public readonly HPtr<byte>[] AlfPixelBufferV = new HPtr<byte>[6];
-    public HPtr<int> Coeffs;
     public VvcCtuUnits[] Units = [];
     public readonly HPtr<byte>[] IbcVirBuf = new HPtr<byte>[3];
     public readonly AnonSz Sz = new();
@@ -1406,17 +1405,25 @@ internal sealed partial class VVCLocalContextParse
 
 internal sealed partial class VVCLocalContextPred
 {
-    public readonly byte[] EdgeEmuBuffer = new byte[3276800];
-    public readonly byte[] ScaledTmp = new byte[655360];
+    /// <summary>Two blocks of up to 128x128 samples with the rows and columns around them; see <see cref="ReserveScaledEdge"/>.</summary>
+    public byte[] EdgeEmuBuffer = new byte[2 << 16];
     public readonly short[] Tmp = new short[32768];
     public readonly short[] Tmp1 = new short[32768];
     public readonly short[] ProfTmp = new short[32768];
     public readonly byte[] CiipTmp = new byte[32768];
+
+    /// <summary>A block of a reference picture of another size can be 8 times as wide and high. Few streams have them, so C's 3 MB would be cleared for nothing.</summary>
+    public void ReserveScaledEdge()
+    {
+        const int size = 2 * Vvc.EDGE_EMU_BUFFER_STRIDE * Vvc.EDGE_EMU_BUFFER_STRIDE;
+        if (EdgeEmuBuffer.Length < size) EdgeEmuBuffer = new byte[size];
+    }
 }
 
 internal sealed partial class VVCLocalContextSao
 {
-    public readonly byte[] Buffer = new byte[332800];
+    /// <summary>A CTB with a border: rows of 2 * MAX_PB_SIZE + 64 bytes.</summary>
+    public readonly byte[] Buffer = new byte[(Vvc.MAX_PB_SIZE + 4) * (2 * Vvc.MAX_PB_SIZE + 64)];
 }
 
 internal sealed partial class AnonSz

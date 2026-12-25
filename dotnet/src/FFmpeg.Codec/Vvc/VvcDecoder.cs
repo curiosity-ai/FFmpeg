@@ -83,6 +83,9 @@ internal sealed partial class VvcDecoder : Decoder
     private readonly int _delay;
     private readonly Queue<(Frame? Output, Exception? Error)> _delayed = new();
     private (int, int) _codedSize;
+    private bool _parametersOnly;
+    /// <summary>C decodes the first picture while probing, although the parameters are known as soon as its parameter sets are active.</summary>
+    public override bool ParametersOnly { set => _parametersOnly = value; }
     public override (int Width, int Height) CodedSize => _codedSize;
 
     public VvcDecoder(CodecParameters par, CodecOptions options) : base(par, options)
@@ -226,7 +229,7 @@ internal sealed partial class VvcDecoder : Decoder
         var t = _fc.Tab;
         var sps = _fc.Ps.Sps;
         var pps = _fc.Ps.Pps;
-        int ctus = (int)pps.CtbCount, ctbSize = 1 << sps.CtbLog2SizeY << sps.CtbLog2SizeY;
+        int ctus = (int)pps.CtbCount;
         if (t.Units.Length < ctus)
         {
             t.Units = Mem.NewArray<VvcCtuUnits>(ctus);
@@ -241,7 +244,6 @@ internal sealed partial class VvcDecoder : Decoder
         _ctuSlice.AsSpan().Clear();
         Grow(ref t.SliceIdx, ctus);
         t.SliceIdx.Fill(-1, ctus);
-        Grow(ref t.Coeffs, ctus * ctbSize * 3);
 
         int cb = pps.MinCbWidth * pps.MinCbHeight, pu = pps.MinPuWidth * pps.MinPuHeight, tu = pps.MinTuWidth * pps.MinTuHeight;
         Zero(ref t.Imf, cb);
@@ -426,6 +428,11 @@ internal sealed partial class VvcDecoder : Decoder
         _sei.NewFrame();
         Err(DecodeFramePs(_fc.Ps, _ps, sc, _pocTid0, clvss, s));
         Err(DecodeRecoveryPoc(s, _fc.Ps));
+        if (_parametersOnly)
+        {
+            ExportParams();
+            return;
+        }
         NextContext();
         if (IsIdr) VvcClearRefs(_fc);
         InitTables();
@@ -525,7 +532,12 @@ internal sealed partial class VvcDecoder : Decoder
         sc.Ref = raw;
         s.VclUnitType = unit.Type;
         if (first) SetupFrame(sc);
-        else if (raw.Ph != fc.Slices[0].Ref.Ph || raw.Pps != fc.Slices[0].Ref.Pps) throw FFmpegException.InvalidData("slice does not use the PH and PPS of the first slice");
+        else if (!_parametersOnly && (raw.Ph != fc.Slices[0].Ref.Ph || raw.Pps != fc.Slices[0].Ref.Pps)) throw FFmpegException.InvalidData("slice does not use the PH and PPS of the first slice");
+        if (_parametersOnly)
+        {
+            _nbSlices++;
+            return;
+        }
 
         Err(VvcDecodeSh2(sc.Sh, fc.Ps, raw.Header));
         bool intra = raw.Header.ShSliceType == VVC_SLICE_TYPE_I;
