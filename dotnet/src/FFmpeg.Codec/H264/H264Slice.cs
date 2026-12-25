@@ -1,5 +1,6 @@
 // Port of the H264SliceContext half of libavcodec/h264dec.h and h264_slice.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.Threading;
 
@@ -682,6 +683,10 @@ internal sealed partial class H264Slice
     private static int MidPred(int a, int b, int c) => Math.Max(Math.Min(a, b), Math.Min(Math.Max(a, b), c));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int MidPredMv(int a, int b, int c) =>
-        Pack(MidPred((short)a, (short)b, (short)c), MidPred(a >> 16, b >> 16, c >> 16));
+    private static int MidPredMv(int a, int b, int c)
+    {
+        // both components at once; the comparisons are unpredictable as branches
+        Vector128<short> x = Vector128.CreateScalar(a).AsInt16(), y = Vector128.CreateScalar(b).AsInt16(), z = Vector128.CreateScalar(c).AsInt16();
+        return Vector128.Max(Vector128.Min(x, y), Vector128.Min(Vector128.Max(x, y), z)).AsInt32().ToScalar();
+    }
 }

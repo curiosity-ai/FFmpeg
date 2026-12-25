@@ -148,6 +148,24 @@ internal static class Vp8Pred
         Simd.Store4(b, o, Simd.PackUs(r, r));
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint SumBytes(Vector128<byte> v)
+    {
+        if (!Sse2.IsSupported) return Vector128.Sum(Vector128.WidenLower(v) + Vector128.WidenUpper(v));
+        var s = Sse2.SumAbsoluteDifferences(v, Vector128<byte>.Zero);
+        return (uint)s.ToScalar() + s.GetElement(4);
+    }
+
+    /// <summary>Fills a square block of 8 or 16 samples.</summary>
+    private static void FillBlock(byte[] b, int o, int stride, int size, byte v)
+    {
+        var x = Vector128.Create(v);
+        if (size == 16)
+            for (int y = 0; y < 16; y++, o += stride) Simd.Store16(b, o, x);
+        else
+            for (int y = 0; y < 8; y++, o += stride) Simd.Store8(b, o, x);
+    }
+
     /// <summary>pred16x16[mode] (size 16) or pred8x8[mode] (size 8).</summary>
     public static void PredBlock(byte[] b, int o, int stride, int size, int mode, bool haveLeft, bool haveTop, bool vp7)
     {
@@ -159,7 +177,7 @@ internal static class Vp8Pred
                 int sum = 0, shift = size == 16 ? 3 : 2;
                 if (haveTop)
                 {
-                    foreach (byte v in b.AsSpan(o - stride, size)) sum += v;
+                    sum = (int)SumBytes(size == 16 ? Simd.Load16(b, o - stride) : Simd.Load8(b, o - stride));
                     shift++;
                 }
                 if (haveLeft)
@@ -167,12 +185,15 @@ internal static class Vp8Pred
                     for (int y = 0, p = o - 1; y < size; y++, p += stride) sum += b[p];
                     shift++;
                 }
-                int dc = haveTop | haveLeft ? (sum + (1 << shift >> 1)) >> shift : 128;
-                for (int y = 0; y < size; y++) b.AsSpan(o + y * stride, size).Fill((byte)dc);
+                FillBlock(b, o, stride, size, (byte)(haveTop | haveLeft ? (sum + (1 << shift >> 1)) >> shift : 128));
                 break;
             }
             case Hor8:
-                for (int y = 0; y < size; y++, o += stride) b.AsSpan(o, size).Fill(haveLeft ? b[o - 1] : leftEdge);
+                if (!haveLeft) FillBlock(b, o, stride, size, leftEdge);
+                else if (size == 16)
+                    for (int y = 0; y < 16; y++, o += stride) Simd.Store16(b, o, Vector128.Create(b[o - 1]));
+                else
+                    for (int y = 0; y < 8; y++, o += stride) BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(o, 8), b[o - 1] * 0x0101010101010101UL);
                 break;
             case Vert8:
                 if (haveTop)
@@ -181,7 +202,7 @@ internal static class Vp8Pred
                     for (int y = 0; y < size; y++) t.CopyTo(b.AsSpan(o + y * stride, size));
                 }
                 else
-                    for (int y = 0; y < size; y++) b.AsSpan(o + y * stride, size).Fill(topEdge);
+                    FillBlock(b, o, stride, size, topEdge);
                 break;
             default:
             {

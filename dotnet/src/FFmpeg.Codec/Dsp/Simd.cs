@@ -8,6 +8,58 @@ namespace FFmpeg.Codec.Dsp;
 /// <summary>Bounds-checked vector loads, stores and the few operations without a portable equivalent.</summary>
 internal static class Simd
 {
+    /// <summary>
+    /// Clears a coefficient block with 256 bit stores. Span.Clear uses 512 bit ones, and while those are in flight the CPU runs vector
+    /// arithmetic on fewer ports: the transform next to it then takes up to 30 % longer.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void ClearBlock(Span<short> block)
+    {
+        while (block.Length >= 16)
+        {
+            Vector256<short>.Zero.CopyTo(block);
+            block = block.Slice(16);
+        }
+        if (!block.IsEmpty) block.Clear();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void ClearBlock(Span<int> block)
+    {
+        while (block.Length >= 8)
+        {
+            Vector256<int>.Zero.CopyTo(block);
+            block = block.Slice(8);
+        }
+        if (!block.IsEmpty) block.Clear();
+    }
+
+    /// <summary>Span.Fill for short runs of bytes, which it stores one by one below the size of its vectors.</summary>
+    public static void Fill(Span<byte> d, byte v)
+    {
+        int n = d.Length;
+        if (n >= 16)
+        {
+            var x = Vector128.Create(v);
+            for (int i = 0; i <= n - 16; i += 16) x.CopyTo(d.Slice(i));
+            x.CopyTo(d.Slice(n - 16));
+        }
+        else if (n >= 8)
+        {
+            ulong x = v * 0x0101010101010101UL;
+            BinaryPrimitives.WriteUInt64LittleEndian(d, x);
+            BinaryPrimitives.WriteUInt64LittleEndian(d.Slice(n - 8), x);
+        }
+        else if (n >= 4)
+        {
+            uint x = v * 0x01010101U;
+            BinaryPrimitives.WriteUInt32LittleEndian(d, x);
+            BinaryPrimitives.WriteUInt32LittleEndian(d.Slice(n - 4), x);
+        }
+        else
+            for (int i = 0; i < d.Length; i++) d[i] = v;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<byte> Load16(byte[] a, int i) => Vector128.Create(new ReadOnlySpan<byte>(a, i, 16));
 
@@ -51,6 +103,11 @@ internal static class Simd
         var (lo, hi) = Vector128.Widen(Vector128.WidenLower(v));
         return Vector256.Create(lo, hi).AsInt32();
     }
+
+    /// <summary>Shuffles the bytes of each half; an index of 255 gives 0, other indices are below 16.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<byte> ShuffleLanes(Vector256<byte> v, Vector256<byte> order) => Avx2.IsSupported ? Avx2.Shuffle(v, order)
+        : Vector256.Create(Vector128.Shuffle(v.GetLower(), order.GetLower()), Vector128.Shuffle(v.GetUpper(), order.GetUpper()));
 
     /// <summary>Narrows signed 16 bit to bytes with unsigned saturation.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -154,6 +211,11 @@ internal static class Simd
         r6 = Low64(b5, b7).AsInt16();
         r7 = High64(b5, b7).AsInt16();
     }
+
+    /// <summary>pmaddwd for 256 bits: sums of the products of neighbouring pairs.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> MulAddPairs(Vector256<short> a, Vector256<short> b) => Avx2.IsSupported ? Avx2.MultiplyAddAdjacent(a, b)
+        : Vector256.Create(MulAddPairs(a.GetLower(), b.GetLower()), MulAddPairs(a.GetUpper(), b.GetUpper()));
 
     /// <summary>a * x + b * y for interleaved 16 bit pairs.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

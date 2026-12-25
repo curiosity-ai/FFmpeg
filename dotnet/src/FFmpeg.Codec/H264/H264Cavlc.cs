@@ -3,6 +3,8 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 
+using FFmpeg.Codec.Dsp;
+
 namespace FFmpeg.Codec.H264;
 
 /// <summary>Lazily built CAVLC tables; entries are (value &lt;&lt; 8) | length as in <see cref="Vlc"/>.</summary>
@@ -39,6 +41,10 @@ internal static class CavlcTables
     public static readonly int[][] Chroma422DcTotalZeros = BuildAll(7, 1, 5, 8, H264Tables.Chroma422DcTotalZerosLen, H264Tables.Chroma422DcTotalZerosBits);
     /// <summary>run_before for 1..6 zeros left with 3 bits, 7 and more with 6 bits and one subtable level.</summary>
     public static readonly int[][] Run = BuildRun();
+    /// <summary>[min(zeros left, 7) * 64 + bits] = run_before | length &lt;&lt; 4; zero for longer and for invalid codes.</summary>
+    public static readonly byte[] ShortRun = BuildFlat(8, 1, 6, z => z < 7 ? 3 : 6, Run);
+    /// <summary>[coefficients * 512 + bits] = total_zeros | length &lt;&lt; 4; zero for invalid codes.</summary>
+    public static readonly byte[] ShortTotalZeros = BuildFlat(16, 1, 9, _ => 9, TotalZeros);
     /// <summary>[suffix_length * 256 + bits] = level | length &lt;&lt; 16.</summary>
     public static readonly (sbyte Level, byte Len)[] Level = BuildLevel();
 
@@ -50,6 +56,19 @@ internal static class CavlcTables
         r[7] = Build(6, H264Tables.RunLen.Slice(6 * 16, 16), H264Tables.RunBits.Slice(6 * 16, 16));
         for (int i = 8; i < 16; i++) r[i] = r[7];
         return r;
+    }
+
+    /// <summary>Joins VLC tables: the symbols of all codes of at most <paramref name="bits"/> bits.</summary>
+    private static byte[] BuildFlat(int count, int first, int bits, Func<int, int> tableBits, int[][] tables)
+    {
+        var t = new byte[count << bits];
+        for (int i = first; i < count; i++)
+            for (int k = 0; k < 1 << bits; k++)
+            {
+                int e = tables[i][k >> (bits - tableBits(i))], len = (sbyte)e;
+                if (len > 0 && e >= 0) t[(i << bits) + k] = (byte)(e >> 8 | len << 4);
+            }
+        return t;
     }
 
     private static (sbyte, byte)[] BuildLevel()
@@ -122,6 +141,7 @@ internal sealed partial class H264Slice
     private const int LumaDcIndex = 48, ChromaDcIndex = 49;
     private int _pcmPos;
     private byte[] _pcmBuf = [];
+    private readonly int[] _levels = new int[16];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint Show32(byte[] buf, int pos) =>
@@ -144,6 +164,7 @@ internal sealed partial class H264Slice
         return e >> 8;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int LevelPrefix(byte[] buf, ref int pos)
     {
         int log = 32 - BitOperations.Log2(Show32(buf, pos) | 1);
@@ -155,6 +176,7 @@ internal sealed partial class H264Slice
     /// decode_residual. <paramref name="qmul"/> is null for DC blocks, <paramref name="scan"/> starts <see cref="H264Scans.Lead"/> entries
     /// before the table. As in C, the coefficients of a block with too many zeros are stored: they are added to a later macroblock.
     /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool DecodeResidual(ref H264Bits gb, int blk, int n, ReadOnlySpan<byte> scan, int[]? qmul, int qoff, int maxCoeff)
     {
         byte[] buf = gb.Buf;
@@ -179,27 +201,47 @@ internal sealed partial class H264Slice
         }
         if ((uint)total > (uint)maxCoeff) return false;
 
-        Span<int> level = stackalloc int[16];
+        Span<int> level = _levels;
         int t1 = token & 3;
         uint w = Show32(buf, pos);
         pos += t1;
         level[0] = 1 - (int)(w >> 31 << 1);
         level[1] = 1 - (int)((w >> 30 & 1) << 1);
         level[2] = 1 - (int)((w >> 29 & 1) << 1);
-        if (t1 < total && !DecodeLevels(buf, ref pos, level, t1, total)) return false;
+        if (t1 < total && (pos = DecodeLevels(buf, pos, level, t1, total)) < 0) return false;
 
+        // the zeros and all runs of a block fit in the bits of one load
         int zerosLeft = 0;
+        ulong bits = Show64(buf, pos);
         if (total != maxCoeff)
         {
-            zerosLeft = maxCoeff > 8 ? GetVlc(buf, ref pos, CavlcTables.TotalZeros[total], 9)
-                : maxCoeff == 4 ? GetVlc(buf, ref pos, CavlcTables.ChromaDcTotalZeros[total], 3)
-                : GetVlc(buf, ref pos, CavlcTables.Chroma422DcTotalZeros[total], 5);
+            if (maxCoeff > 8)
+            {
+                int e = CavlcTables.ShortTotalZeros[(total << 9) + (int)(bits >> 55)];
+                if (e != 0)
+                {
+                    zerosLeft = e & 15;
+                    pos += e >> 4;
+                    bits <<= e >> 4;
+                }
+                else
+                {
+                    zerosLeft = GetVlc(buf, ref pos, CavlcTables.TotalZeros[total], 9);
+                    bits = Show64(buf, pos);
+                }
+            }
+            else
+            {
+                zerosLeft = maxCoeff == 4 ? GetVlc(buf, ref pos, CavlcTables.ChromaDcTotalZeros[total], 3) : GetVlc(buf, ref pos, CavlcTables.Chroma422DcTotalZeros[total], 5);
+                bits = Show64(buf, pos);
+            }
         }
         int p = H264Scans.Lead + zerosLeft + total - 1;
         if ((uint)p >= (uint)scan.Length) return false;
         var mb = (n >= LumaDcIndex && maxCoeff == 16 ? _mbLumaDc : _mb).AsSpan(blk);
         bool hi = _bitDepth > 8;
         var q = qmul is null ? default : qmul.AsSpan(qoff);
+        var runs = CavlcTables.ShortRun;
         for (int i = 0; ; )
         {
             int at = scan[p], v = level[i & 15];
@@ -208,7 +250,17 @@ internal sealed partial class H264Slice
             if (++i >= total) break;
             if (zerosLeft > 0)
             {
-                int run = zerosLeft < 7 ? GetVlc(buf, ref pos, CavlcTables.Run[zerosLeft], 3) : GetVlc(buf, ref pos, CavlcTables.Run[7], 6);
+                int e = runs[(Math.Min(zerosLeft, 7) << 6) + (int)(bits >> 58)], run = e & 15;
+                if (e != 0)
+                {
+                    pos += e >> 4;
+                    bits <<= e >> 4;
+                }
+                else
+                {
+                    run = zerosLeft < 7 ? GetVlc(buf, ref pos, CavlcTables.Run[zerosLeft], 3) : GetVlc(buf, ref pos, CavlcTables.Run[7], 6);
+                    bits = Show64(buf, pos);
+                }
                 zerosLeft -= run;
                 p -= run;
             }
@@ -218,7 +270,11 @@ internal sealed partial class H264Slice
         return zerosLeft >= 0;
     }
 
-    private static bool DecodeLevels(byte[] buf, ref int pos, Span<int> level, int t1, int total)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Show64(byte[] buf, int pos) => BinaryPrimitives.ReadUInt64BigEndian(new ReadOnlySpan<byte>(buf, pos >> 3, 8)) << (pos & 7);
+
+    /// <summary>Reads the levels after the trailing ones; returns the new position, or -1.</summary>
+    private static int DecodeLevels(byte[] buf, int pos, Span<int> level, int t1, int total)
     {
         ReadOnlySpan<int> limit = [0, 3, 6, 12, 24, 48, int.MaxValue, int.MaxValue];
         var tab = CavlcTables.Level;
@@ -238,7 +294,7 @@ internal sealed partial class H264Slice
                 code = 30;
                 if (prefix >= 16)
                 {
-                    if (prefix > 25 + 3) return false;
+                    if (prefix > 25 + 3) return -1;
                     code += (1 << (prefix - 3)) - 4096;
                 }
                 code += Bits(buf, ref pos, prefix - 3);
@@ -270,7 +326,7 @@ internal sealed partial class H264Slice
                     code = 15 << suffix;
                     if (prefix >= 16)
                     {
-                        if (prefix > 25 + 3) return false;
+                        if (prefix > 25 + 3) return -1;
                         code += (1 << (prefix - 3)) - 4096;
                     }
                     code += Bits(buf, ref pos, prefix - 3);
@@ -282,7 +338,7 @@ internal sealed partial class H264Slice
             int lim = limit[suffix & 7];
             if ((uint)(lim + code) > 2u * (uint)lim) suffix++;
         }
-        return true;
+        return pos;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -357,12 +413,7 @@ internal sealed partial class H264Slice
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int AddMvdCavlc(int mv)
-    {
-        int x = (short)mv + Gb.Se();
-        int y = (mv >> 16) + Gb.Se();
-        return Pack(x, y);
-    }
+    private int AddMvdCavlc(int mv) => Gb.AddSe2(mv);
 
     private bool ApplyDquant(int dquant)
     {
@@ -550,7 +601,7 @@ internal sealed partial class H264Slice
         _pcmPos = gb.Pos;
         gb.Pos += bits;
         _qscaleTab[MbXy] = 0;
-        _nnzTab.AsSpan(MbXy * 48, 48).Fill(16);
+        Simd.Fill(_nnzTab.AsSpan(MbXy * 48, 48), 16);
         _mbType[MbXy] = mbType;
         return true;
     }
@@ -634,7 +685,8 @@ internal sealed partial class H264Slice
 
     private bool ReadSubMbCavlc<C>(ref int mbType, ref bool dct8Allowed) where C : struct, IMbConfig
     {
-        Span<int> counts = stackalloc int[4], refs = stackalloc int[8];
+        var counts = new InlineArray4<int>();
+        var refs = new InlineArray8<int>();
         bool isB = SliceTypeNos == TypeB;
         int all = 0;
         for (int i = 0; i < 4; i++)

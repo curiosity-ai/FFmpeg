@@ -21,8 +21,6 @@ internal partial class QtrleEnc : Dsp
     public const int EINVAL = 22;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
     public const int MAX_RLE_BULK = 127;
-    public const int MAX_RLE_REPEAT = 128;
-    public const int MAX_RLE_SKIP = 254;
 
     public int qtrle_encode_end(AVCodecContext avctx)
     {
@@ -97,7 +95,6 @@ internal partial class QtrleEnc : Dsp
         return 0;
     }
 
-    /// <summary>Compute the best RLE sequence for a line</summary>
     public void qtrle_encode_line(QtrleEncContext s, AVFrame p, int line, ref PU8 buf)
     {
         int width = s.logical_width;
@@ -122,107 +119,26 @@ internal partial class QtrleEnc : Dsp
         // So just use a pointer to the current frame to avoid a check
         // to avoid NULL - s->pixel_size (which is undefined behaviour).
         PU8 prev_line = s.key_frame != 0 ? this_line : s.previous_frame.data.V + (line * s.previous_frame.linesize.V + width * s.pixel_size);
-        s.length_table[width] = 0;
-        skipcount = 0u;
+        c2cs_plan_line(s, p.data.V + line * p.linesize.V, s.previous_frame.data.V + line * s.previous_frame.linesize.V);
         // Initial values
-        lowest_bulk_cost = INT_MAX / 2;
-        lowest_bulk_cost_index = width;
-        sec_lowest_bulk_cost = INT_MAX / 2;
-        sec_lowest_bulk_cost_index = width;
-        base_bulk_cost = 1 + s.pixel_size;
-        for (i = width - 1; i >= 0; i--)
-        {
-            int prev_bulk_cost = 0;
-            this_line -= s.pixel_size;
-            prev_line -= s.pixel_size;
-            // If our lowest bulk cost index is too far away, replace it
-            // with the next lowest bulk cost
-            if (imin(width, i + MAX_RLE_BULK) < lowest_bulk_cost_index)
-            {
-                lowest_bulk_cost = sec_lowest_bulk_cost;
-                lowest_bulk_cost_index = sec_lowest_bulk_cost_index;
-                sec_lowest_bulk_cost = INT_MAX / 2;
-                sec_lowest_bulk_cost_index = width;
-            }
-            // Deal with the first pixel's bulk cost
-            if (i == 0)
-            {
-                base_bulk_cost++;
-                lowest_bulk_cost++;
-                sec_lowest_bulk_cost++;
-            }
-            // Look at the bulk cost of the previous loop and see if it is
-            // a new lower bulk cost
-            prev_bulk_cost = s.length_table[i + 1] + base_bulk_cost;
-            if (prev_bulk_cost <= sec_lowest_bulk_cost)
-            {
-                // If it's lower than the 2nd lowest, then it may be lower
-                // than the lowest
-                if (prev_bulk_cost <= lowest_bulk_cost)
-                {
-                    // If we have found a new lowest bulk cost,
-                    // then the 2nd lowest bulk cost is now farther than the
-                    // lowest bulk cost, and will never be used
-                    sec_lowest_bulk_cost = INT_MAX / 2;
-                    lowest_bulk_cost = prev_bulk_cost;
-                    lowest_bulk_cost_index = i + 1;
-                }
-                else
-                {
-                    // Then it must be the 2nd lowest bulk cost
-                    sec_lowest_bulk_cost = prev_bulk_cost;
-                    sec_lowest_bulk_cost_index = i + 1;
-                }
-            }
-            if (s.key_frame == 0 && memcmp(this_line, prev_line, (ulong)s.pixel_size) == 0)
-            {
-                skipcount = imin(skipcount + 1u, (uint)MAX_RLE_SKIP);
-            }
-            else
-            {
-                skipcount = 0u;
-            }
-            total_skip_cost = s.length_table[(int)((uint)i + skipcount)] + 2;
-            s.skip_table[i] = (byte)skipcount;
-            if (i < width - 1 && memcmp(this_line, this_line + s.pixel_size, (ulong)s.pixel_size) == 0)
-            {
-                repeatcount = imin(repeatcount + 1u, (uint)MAX_RLE_REPEAT);
-            }
-            else
-            {
-                repeatcount = 1u;
-            }
-            total_repeat_cost = s.length_table[(int)((uint)i + repeatcount)] + 1 + s.pixel_size;
-            // skip code is free for the first pixel, it costs one byte for repeat and bulk copy
-            // so let's make it aware
-            if (i == 0)
-            {
-                total_skip_cost--;
-                total_repeat_cost++;
-            }
-            if (repeatcount > 1u && (skipcount == 0u || total_repeat_cost < total_skip_cost))
-            {
-                // repeat is the best
-                s.length_table[i] = total_repeat_cost;
-                s.rlecode_table[i] = (sbyte)(0u - repeatcount);
-            }
-            else if (skipcount > 0u)
-            {
-                // skip is the best choice here
-                s.length_table[i] = total_skip_cost;
-                s.rlecode_table[i] = 0;
-            }
-            else
-            {
-                // We cannot do neither skip nor repeat
-                // thus we use the best bulk copy
-                s.length_table[i] = lowest_bulk_cost;
-                s.rlecode_table[i] = (sbyte)(lowest_bulk_cost_index - i);
-            }
-            // These bulk costs increase every iteration
-            lowest_bulk_cost += s.pixel_size;
-            sec_lowest_bulk_cost += s.pixel_size;
-        }
+        // If our lowest bulk cost index is too far away, replace it
+        // with the next lowest bulk cost
+        // Deal with the first pixel's bulk cost
+        // Look at the bulk cost of the previous loop and see if it is
+        // a new lower bulk cost
+        // If it's lower than the 2nd lowest, then it may be lower
+        // than the lowest
+        // If we have found a new lowest bulk cost,
+        // then the 2nd lowest bulk cost is now farther than the
+        // lowest bulk cost, and will never be used
+        // Then it must be the 2nd lowest bulk cost
+        // skip code is free for the first pixel, it costs one byte for repeat and bulk copy
+        // so let's make it aware
+        // repeat is the best
+        // skip is the best choice here
+        // We cannot do neither skip nor repeat
+        // thus we use the best bulk copy
+        // These bulk costs increase every iteration
         // Good! Now we have the best sequence for this line, let's output it.
         // We do a special case for the first pixel so that we avoid testing it in
         // the whole loop

@@ -69,8 +69,8 @@ internal sealed class CHeap
     /// <summary>Arrays of structs: only arrays that were rented here come back, for the same number of elements.</summary>
     private sealed class Structs<T>
     {
-        public readonly HashSet<T[]> Rented = [];
-        public readonly Dictionary<int, Stack<T[]>> Free = [];
+        public readonly HashSet<Cell<T>[]> Rented = [];
+        public readonly Dictionary<int, Stack<Cell<T>[]>> Free = [];
     }
 
     private Structs<T> Of<T>()
@@ -87,7 +87,7 @@ internal sealed class CHeap
         return size;
     }
 
-    public static T[]? RentStructs<T>(int n)
+    public static Cell<T>[]? RentStructs<T>(int n)
     {
         var h = s_current;
         if (h is null || n == 0) return null;
@@ -95,18 +95,18 @@ internal sealed class CHeap
         if (s.Free.TryGetValue(n, out var list) && list.Count > 0)
         {
             var a = list.Pop();
-            foreach (var e in a) ((ICStruct)e!).Clear();
+            foreach (var e in a) ((ICStruct)e.Value!).Clear();
             s.Rented.Add(a);
             return a;
         }
         return null;
     }
 
-    public static void Track<T>(T[] a) { if (s_current is { } h && a.Length > 0) h.Of<T>().Rented.Add(a); }
+    public static void Track<T>(Cell<T>[] a) { if (s_current is { } h && a.Length > 0) h.Of<T>().Rented.Add(a); }
 
-    public static void Forget<T>(T[] a) { if (s_current is { } h) h.Of<T>().Rented.Remove(a); }
+    public static void Forget<T>(Cell<T>[] a) { if (s_current is { } h) h.Of<T>().Rented.Remove(a); }
 
-    public static void ReturnStructs<T>(T[]? a, int offset)
+    public static void ReturnStructs<T>(Cell<T>[]? a, int offset)
     {
         var h = s_current;
         if (h is null || a is null || offset != 0) return;
@@ -117,14 +117,14 @@ internal sealed class CHeap
     }
 
     /// <summary>A zeroed array of at least n value elements (tables of variable length codes).</summary>
-    public static T[] RentElements<T>(int n) where T : struct
+    public static Cell<T>[] RentElements<T>(int n) where T : struct
     {
         var h = s_current;
-        if (h is null || n <= 0) return new T[n];
+        if (h is null || n <= 0) return new Cell<T>[n];
         int size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(n, 16));
         var s = h.Of<T>();
         if (s.Free.TryGetValue(size, out var list) && list.Count > 0) { var a = list.Pop(); a.AsSpan().Clear(); s.Rented.Add(a); return a; }
-        var b = new T[size];
+        var b = new Cell<T>[size];
         s.Rented.Add(b);
         return b;
     }

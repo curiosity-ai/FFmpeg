@@ -69,6 +69,7 @@ public abstract partial class Demuxer
         {
             // the other decoder options do not matter for the parameters
             sti.Decoder = CodecRegistry.CreateDecoder(sti.Ctx, Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null);
+            sti.Decoder.ParametersOnly = true;
         }
         catch (FFmpegException e)
         {

@@ -40,6 +40,10 @@ internal struct CabacReader
         return (ulong)_range >= low;
     }
 
+    /// <summary>Takes over the state of a local copy of this reader; leaves out the buffer, whose store would need a write barrier.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Update(in CabacReader copy) => (_diff, _range, _pos) = (copy._diff, copy._range, copy._pos);
+
     /// <summary>Offset of the first byte not consumed yet: where PCM samples start after a terminating bin.</summary>
     public readonly int Position => _pos - ((Empty - BitOperations.TrailingZeroCount(_diff)) >> 3);
 

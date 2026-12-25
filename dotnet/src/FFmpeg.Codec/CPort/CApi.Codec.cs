@@ -236,6 +236,8 @@ internal sealed class AVPacket : ICStruct
     public byte[]? Spare;
     /// <summary>The data belongs to this packet alone and goes back to the heap with it.</summary>
     public bool Owned;
+    /// <summary>An encoder's output packet, from which ff_get_encode_buffer takes the memory.</summary>
+    internal Packet? Target;
     /// <summary>The packet of the port that owns the data, if any.</summary>
     public Packet? Owner;
     public void Clear() => CLib.av_packet_unref(this);

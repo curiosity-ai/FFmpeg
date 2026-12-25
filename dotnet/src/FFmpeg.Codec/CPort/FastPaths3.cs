@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.CPort;
 
@@ -246,31 +247,59 @@ internal partial class V210
 
 internal partial class V210Enc
 {
-    /// <summary>The inverse of the decoder's step; y holds six samples, c holds U0 U1 U2 - V0 V1 V2 -.</summary>
+    /// <summary>
+    /// 12 pixels in each vector of 256 bits: y holds six samples in each half, c three of U in the first and of V in the second half of it.
+    /// The multiplications shift the samples to their places in the words, as C's SIMD does.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Pack(Span<byte> dst, Vector128<ushort> y, Vector128<ushort> c)
+    private static Vector256<byte> Pack(Vector256<ushort> y, Vector256<ushort> c)
     {
-        var outer = (Vector128.Shuffle(y, Vector128.Create((ushort)255, 255, 1, 2, 255, 255, 4, 5)) | Vector128.Shuffle(c, Vector128.Create((ushort)0, 4, 255, 255, 5, 2, 255, 255))).AsUInt32();
-        var mid = (Vector128.Shuffle(y, Vector128.Create((ushort)0, 255, 255, 255, 3, 255, 255, 255)) | Vector128.Shuffle(c, Vector128.Create((ushort)255, 255, 1, 255, 255, 255, 6, 255))).AsUInt32();
-        (outer & Vector128.Create(1023u) | outer >> 16 << 20 | mid << 10).AsByte().CopyTo(dst);
+        y *= Vector256.Create((ushort)4, 1, 16, 4, 1, 16, 0, 0, 4, 1, 16, 4, 1, 16, 0, 0);
+        c *= Vector256.Create((ushort)1, 4, 16, 0, 16, 1, 4, 0, 1, 4, 16, 0, 16, 1, 4, 0);
+        return Simd.ShuffleLanes(y.AsByte(), Vector256.Create(s_lumaOrder, s_lumaOrder)) | Simd.ShuffleLanes(c.AsByte(), Vector256.Create(s_chromaOrder, s_chromaOrder));
     }
+
+    private static Vector128<byte> s_lumaOrder => Vector128.Create((byte)255, 0, 1, 255, 2, 3, 4, 5, 255, 6, 7, 255, 8, 9, 10, 11);
+    private static Vector128<byte> s_chromaOrder => Vector128.Create((byte)0, 1, 8, 9, 255, 2, 3, 255, 10, 11, 4, 5, 255, 12, 13, 255);
+
+    /// <summary>The words of 6 pixels.</summary>
+    private static void Pack(Span<byte> dst, ReadOnlySpan<ushort> y, ReadOnlySpan<ushort> u, ReadOnlySpan<ushort> v)
+    {
+        var d = dst[..16];
+        BinaryPrimitives.WriteUInt32LittleEndian(d, u[0] | (uint)y[0] << 10 | (uint)v[0] << 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(d[4..], y[1] | (uint)u[1] << 10 | (uint)y[2] << 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(d[8..], v[1] | (uint)y[3] << 10 | (uint)u[2] << 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(d[12..], y[4] | (uint)v[2] << 10 | (uint)y[5] << 20);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Halves(ReadOnlySpan<byte> u, ReadOnlySpan<byte> v, int i) =>
+        Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(u.Slice(i, 8)), BinaryPrimitives.ReadUInt64LittleEndian(v.Slice(i, 8))).AsByte();
 
     public void v210_planar_pack_10_c(PU16 y, PU16 u, PU16 v, PU8 dst, long width)
     {
         int n = (int)width / 6;
         ReadOnlySpan<byte> ys = y.A.AsSpan(y.O, n * 12), us = u.A.AsSpan(u.O, n * 6), vs = v.A.AsSpan(v.O, n * 6);
         var d = dst.A.AsSpan(dst.O, n * 16);
-        Vector128<ushort> min = Vector128.Create((ushort)4), max = Vector128.Create((ushort)1019);
-        while (d.Length >= 16 && ys.Length >= 12 && us.Length >= 6 && vs.Length >= 6)
+        const ushort min = 4, max = 1019;
+        // The loads go a few bytes past the 12 pixels
+        while (ys.Length >= 28 && us.Length >= 14 && vs.Length >= 14 && d.Length >= 32)
         {
-            var luma = Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(ys), BinaryPrimitives.ReadUInt32LittleEndian(ys[8..])).AsUInt16();
-            var chroma = Vector128.Create(BinaryPrimitives.ReadUInt32LittleEndian(us) | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(us[4..]) << 32,
-                BinaryPrimitives.ReadUInt32LittleEndian(vs) | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(vs[4..]) << 32).AsUInt16();
-            Pack(d, Vector128.Min(Vector128.Max(luma, min), max), Vector128.Min(Vector128.Max(chroma, min), max));
-            ys = ys[12..];
-            us = us[6..];
-            vs = vs[6..];
-            d = d[16..];
+            var luma = Vector256.Create(Vector128.Create(ys[..16]), Vector128.Create(ys.Slice(12, 16))).AsUInt16();
+            var chroma = Vector256.Create(Halves(us, vs, 0), Halves(us, vs, 6)).AsUInt16();
+            Pack(Vector256.Min(Vector256.Max(luma, Vector256.Create(min)), Vector256.Create(max)), Vector256.Min(Vector256.Max(chroma, Vector256.Create(min)), Vector256.Create(max))).CopyTo(d);
+            ys = ys[24..];
+            us = us[12..];
+            vs = vs[12..];
+            d = d[32..];
+        }
+        Span<ushort> luma6 = stackalloc ushort[6], u3 = stackalloc ushort[3], v3 = stackalloc ushort[3];
+        for (; d.Length >= 16; ys = ys[12..], us = us[6..], vs = vs[6..], d = d[16..])
+        {
+            for (int i = 0; i < 6; i++) luma6[i] = Math.Clamp(BinaryPrimitives.ReadUInt16LittleEndian(ys[(2 * i)..]), min, max);
+            for (int i = 0; i < 3; i++)
+                (u3[i], v3[i]) = (Math.Clamp(BinaryPrimitives.ReadUInt16LittleEndian(us[(2 * i)..]), min, max), Math.Clamp(BinaryPrimitives.ReadUInt16LittleEndian(vs[(2 * i)..]), min, max));
+            Pack(d, luma6, u3, v3);
         }
     }
 
@@ -279,17 +308,26 @@ internal partial class V210Enc
         int n = (int)width / 12 * 2;
         ReadOnlySpan<byte> ys = y.A.AsSpan(y.O, n * 6), us = u.A.AsSpan(u.O, n * 3), vs = v.A.AsSpan(v.O, n * 3);
         var d = dst.A.AsSpan(dst.O, n * 16);
-        Vector128<byte> min = Vector128.Create((byte)1), max = Vector128.Create((byte)254);
-        while (d.Length >= 16 && ys.Length >= 6 && us.Length >= 3 && vs.Length >= 3)
+        const byte min = 1, max = 254;
+        // Six bytes each to the start of the halves; three each of U and V. All of them two bits higher
+        Vector256<byte> lumaOrder = Vector256.Create((byte)0, 255, 1, 255, 2, 255, 3, 255, 4, 255, 5, 255, 255, 255, 255, 255, 6, 255, 7, 255, 8, 255, 9, 255, 10, 255, 11, 255, 255, 255, 255, 255),
+            chromaOrder = Vector256.Create((byte)0, 255, 1, 255, 2, 255, 255, 255, 8, 255, 9, 255, 10, 255, 255, 255, 3, 255, 4, 255, 5, 255, 255, 255, 11, 255, 12, 255, 13, 255, 255, 255);
+        while (ys.Length >= 16 && us.Length >= 8 && vs.Length >= 8 && d.Length >= 32)
         {
-            var b = Vector128.Create(BinaryPrimitives.ReadUInt32LittleEndian(ys) | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(ys[4..]) << 32,
-                BinaryPrimitives.ReadUInt16LittleEndian(us) | (ulong)us[2] << 16 | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(vs) << 32 | (ulong)vs[2] << 48).AsByte();
-            var (luma, chroma) = Vector128.Widen(Vector128.Min(Vector128.Max(b, min), max));
-            Pack(d, luma << 2, chroma << 2);
-            ys = ys[6..];
-            us = us[3..];
-            vs = vs[3..];
-            d = d[16..];
+            var luma = Vector128.Min(Vector128.Max(Vector128.Create(ys[..16]), Vector128.Create(min)), Vector128.Create(max));
+            var chroma = Vector128.Min(Vector128.Max(Halves(us, vs, 0), Vector128.Create(min)), Vector128.Create(max));
+            Pack(Simd.ShuffleLanes(Vector256.Create(luma, luma), lumaOrder).AsUInt16() << 2, Simd.ShuffleLanes(Vector256.Create(chroma, chroma), chromaOrder).AsUInt16() << 2).CopyTo(d);
+            ys = ys[12..];
+            us = us[6..];
+            vs = vs[6..];
+            d = d[32..];
+        }
+        Span<ushort> luma6 = stackalloc ushort[6], u3 = stackalloc ushort[3], v3 = stackalloc ushort[3];
+        for (; d.Length >= 16; ys = ys[6..], us = us[3..], vs = vs[3..], d = d[16..])
+        {
+            for (int i = 0; i < 6; i++) luma6[i] = (ushort)(Math.Clamp(ys[i], min, max) << 2);
+            for (int i = 0; i < 3; i++) (u3[i], v3[i]) = ((ushort)(Math.Clamp(us[i], min, max) << 2), (ushort)(Math.Clamp(vs[i], min, max) << 2));
+            Pack(d, luma6, u3, v3);
         }
     }
 }

@@ -17,7 +17,6 @@ internal partial class HdrEnc : Dsp
     public const int AV_PIX_FMT_NONE = -1;
     public const int AV_PKT_FLAG_KEY = 1;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    private PU8 rle_buf = PU8.New(2);
 
     public int hdr_encode_init(AVCodecContext avctx)
     {
@@ -68,53 +67,6 @@ internal partial class HdrEnc : Dsp
         }
     }
 
-    public void rle(ref PU8 buffer, PU8 data, int width)
-    {
-        int cur = 0;
-        while (cur < width)
-        {
-            int run_count = 0;
-            int old_run_count = 0;
-            int beg_run = cur;
-            PU8 buf = rle_buf;
-            while (run_count < 4 && beg_run < width)
-            {
-                beg_run += run_count;
-                old_run_count = run_count;
-                run_count = 1;
-                while (beg_run + run_count < width && run_count < 127 && data[beg_run * 4] == data[(beg_run + run_count) * 4])
-                {
-                    run_count++;
-                }
-            }
-            if (old_run_count > 1 && old_run_count == beg_run - cur)
-            {
-                buf.V = (byte)(128 + old_run_count);
-                buf[1] = data[cur * 4];
-                bytestream_put_buffer(ref buffer, buf, 2u);
-                cur = beg_run;
-            }
-            while (cur < beg_run)
-            {
-                int nonrun_count = imin(128, beg_run - cur);
-                buf.V = (byte)nonrun_count;
-                bytestream_put_byte(ref buffer, buf.V);
-                for (int n = 0; n < nonrun_count; n++)
-                {
-                    bytestream_put_byte(ref buffer, data[(cur + n) * 4]);
-                }
-                cur += nonrun_count;
-            }
-            if (run_count >= 4)
-            {
-                buf.V = (byte)(128 + run_count);
-                buf[1] = data[beg_run * 4];
-                bytestream_put_buffer(ref buffer, buf, 2u);
-                cur += run_count;
-            }
-        }
-    }
-
     public int hdr_encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame frame, ref int got_packet)
     {
         HDREncContext s = As<HDREncContext>(avctx.priv_data);
@@ -159,13 +111,10 @@ internal partial class HdrEnc : Dsp
                 bytestream_put_byte(ref buf, 2u);
                 bytestream_put_byte(ref buf, (uint)(avctx.width >> 8));
                 bytestream_put_byte(ref buf, (uint)(avctx.width & 0xFF));
-                for (int x2 = 0; x2 < avctx.width; x2++)
-                {
-                    float2rgbe(s.scanline + 4 * x2, red[x2], green[x2], blue[x2]);
-                }
+                c2cs_rgbe_row(s.scanline, red, green, blue, avctx.width);
                 for (int p = 0; p < 4; p++)
                 {
-                    rle(ref buf, s.scanline + p, avctx.width);
+                    c2cs_rle(ref buf, s.scanline + p * avctx.width, avctx.width);
                 }
             }
         }

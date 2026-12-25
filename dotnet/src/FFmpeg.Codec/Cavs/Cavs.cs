@@ -1,6 +1,7 @@
 // Port of libavcodec/cavs.h, libavcodec/cavs.c (LGPL-2.1-or-later).
-using System.Numerics;
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
@@ -54,21 +55,19 @@ internal static partial class Cavs
         }
     }
 
-    internal static int GetBs(HPtr<CavsVector> mvP, HPtr<CavsVector> mvQ, int b)
+    /// <summary>The boundary strength between two blocks of h.Mv; b: also compare the backward vectors.</summary>
+    internal static int GetBs(CavsCtx h, int p, int q, bool b)
     {
-        if (mvP.V.Ref == REF_INTRA || mvQ.V.Ref == REF_INTRA)
-            return 2;
-        if (Abs(mvP.V.X - mvQ.V.X) >= 4 || Abs(mvP.V.Y - mvQ.V.Y) >= 4 || mvP.V.Ref != mvQ.V.Ref)
-            return 1;
-        if (b != 0)
-        {
-            mvP += 12;
-            mvQ += 12;
-            if (Abs(mvP.V.X - mvQ.V.X) >= 4 || Abs(mvP.V.Y - mvQ.V.Y) >= 4 || mvP.V.Ref != mvQ.V.Ref)
-                return 1;
-        }
-        return 0;
+        ReadOnlySpan<CavsVector> mv = h.Mv;
+        ref readonly CavsVector vp = ref mv[p], vq = ref mv[q];
+        if (vp.Ref == REF_INTRA || vq.Ref == REF_INTRA) return 2;
+        if (Differ(vp, vq)) return 1;
+        return b && Differ(mv[p + 12], mv[q + 12]) ? 1 : 0;
     }
+
+    /// <summary>Whether the references differ or the vectors by a sample or more.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool Differ(in CavsVector p, in CavsVector q) => p.Ref != q.Ref | (uint)(p.X - q.X + 3) > 6 | (uint)(p.Y - q.Y + 3) > 6;
 
     /// <summary>Average of the chroma QPs of the current block and a neighbour for the chroma edge between them (9.11).</summary>
     internal static int ChromaQpAvg(CavsCtx h, int qpNb, int plane)
@@ -76,105 +75,100 @@ internal static partial class Cavs
         return CavsChromaQpOf(h, h.Qp, plane) + CavsChromaQpOf(h, qpNb, plane) + 1 >> 1;
     }
 
-    /// <summary>in-loop deblocking filter for a single macroblock boundary strength (bs) mapping: --4---5-- 0 2 | | 6 | 7 | 1 3 | ---------</summary>
+    /// <summary>Saves the lines that the intra prediction of the following macroblocks needs before the deblocking changes them.</summary>
+    private static void SaveBorders(CavsCtx h)
+    {
+        int x = h.Mbx * 16, cx = h.Mbx * 10 + 1, ls = h.LStride, cs = h.CStride;
+        h.TopleftBorderY = h.TopBorderY[x + 15];
+        h.TopleftBorderU = h.TopBorderU[cx + 7];
+        h.TopleftBorderV = h.TopBorderV[cx + 7];
+        Vector128.Create(h.Cy.Rest().Slice(15 * ls, 16)).CopyTo((h.TopBorderY + x).Span(16));
+        BinaryPrimitives.WriteUInt64LittleEndian((h.TopBorderU + cx).Span(8), BinaryPrimitives.ReadUInt64LittleEndian(h.Cu.Rest()[(7 * cs)..]));
+        BinaryPrimitives.WriteUInt64LittleEndian((h.TopBorderV + cx).Span(8), BinaryPrimitives.ReadUInt64LittleEndian(h.Cv.Rest()[(7 * cs)..]));
+        SaveColumn(h.Cy.Rest()[15..], ls, h.LeftBorderY.AsSpan(1, 16));
+        SaveColumn(h.Cu.Rest()[7..], cs, h.LeftBorderU.AsSpan(1, 8));
+        SaveColumn(h.Cv.Rest()[7..], cs, h.LeftBorderV.AsSpan(1, 8));
+    }
+
+    private static void SaveColumn(ReadOnlySpan<byte> s, int stride, Span<byte> d)
+    {
+        d[0] = s[0];
+        for (int i = 1; i < d.Length; i++)
+        {
+            s = s[stride..];
+            d[i] = s[0];
+        }
+    }
+
+    /// <summary>The thresholds for an edge between blocks with the mean quantizer qp: alpha, beta and tc (9.11).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static CavsDsp.Limits EdgeLimits(CavsCtx h, int qp)
+    {
+        int a = Math.Clamp(qp + h.AlphaOffset, 0, 63);
+        return new(AlphaTab[a], BetaTab[Math.Clamp(qp + h.BetaOffset, 0, 63)], TcTab[a]);
+    }
+
+    /// <summary>in-loop deblocking filter for a single macroblock; boundary strengths: --4---5-- 0 2 | | 6 | 7 | 1 3 | ---------</summary>
     internal static void CavsFilter(CavsCtx h, int mbType)
     {
-        Span<byte> bs = stackalloc byte[8];
-        int qpAvg = 0, alpha = 0, beta = 0, tc = 0;
-        int i = 0;
-
-        // save un-deblocked lines
-        h.TopleftBorderY = h.TopBorderY[h.Mbx * 16 + 15];
-        h.TopleftBorderU = h.TopBorderU[h.Mbx * 10 + 8];
-        h.TopleftBorderV = h.TopBorderV[h.Mbx * 10 + 8];
-        (h.TopBorderY + h.Mbx * 16).CopyFrom(h.Cy + 15 * h.LStride, 16);
-        (h.TopBorderU + (h.Mbx * 10 + 1)).CopyFrom(h.Cu + 7 * h.CStride, 8);
-        (h.TopBorderV + (h.Mbx * 10 + 1)).CopyFrom(h.Cv + 7 * h.CStride, 8);
-        for (i = 0; i < 8; i++)
-        {
-            h.LeftBorderY[i * 2 + 1] = h.Cy[15 + (i * 2 + 0) * h.LStride];
-            h.LeftBorderY[i * 2 + 2] = h.Cy[15 + (i * 2 + 1) * h.LStride];
-            h.LeftBorderU[i + 1] = h.Cu[7 + i * h.CStride];
-            h.LeftBorderV[i + 1] = h.Cv[7 + i * h.CStride];
-        }
+        SaveBorders(h);
+        int qp = h.Qp;
         if (h.LoopFilterDisable == 0)
         {
-            // determine bs
-            if (mbType == I_8X8)
-                bs.P().Fill(2, 8);
-            else
+            int bs0 = 2, bs1 = 2, bs2 = 2, bs3 = 2, bs4 = 2, bs5 = 2, bs6 = 2, bs7 = 2;
+            if (mbType != I_8X8)
             {
-                bs.P().Clear(8);
-                if ((CavsPartitionFlags[mbType] & SPLITV) != 0)
+                bool b = mbType > P_8X8;
+                int flags = CavsPartitionFlags[mbType];
+                bs2 = bs3 = bs6 = bs7 = 0;
+                if ((flags & SPLITV) != 0)
                 {
-                    bs[2] = (byte)GetBs(h.Mv.H(5), h.Mv.H(6), mbType > P_8X8 ? 1 : 0);
-                    bs[3] = (byte)GetBs(h.Mv.H(9), h.Mv.H(10), mbType > P_8X8 ? 1 : 0);
+                    bs2 = GetBs(h, 5, 6, b);
+                    bs3 = GetBs(h, 9, 10, b);
                 }
-                if ((CavsPartitionFlags[mbType] & SPLITH) != 0)
+                if ((flags & SPLITH) != 0)
                 {
-                    bs[6] = (byte)GetBs(h.Mv.H(5), h.Mv.H(9), mbType > P_8X8 ? 1 : 0);
-                    bs[7] = (byte)GetBs(h.Mv.H(6), h.Mv.H(10), mbType > P_8X8 ? 1 : 0);
+                    bs6 = GetBs(h, 5, 9, b);
+                    bs7 = GetBs(h, 6, 10, b);
                 }
-                bs[0] = (byte)GetBs(h.Mv.H(4), h.Mv.H(5), mbType > P_8X8 ? 1 : 0);
-                bs[1] = (byte)GetBs(h.Mv.H(8), h.Mv.H(9), mbType > P_8X8 ? 1 : 0);
-                bs[4] = (byte)GetBs(h.Mv.H(1), h.Mv.H(5), mbType > P_8X8 ? 1 : 0);
-                bs[5] = (byte)GetBs(h.Mv.H(2), h.Mv.H(6), mbType > P_8X8 ? 1 : 0);
+                bs0 = GetBs(h, 4, 5, b);
+                bs1 = GetBs(h, 8, 9, b);
+                bs4 = GetBs(h, 1, 5, b);
+                bs5 = GetBs(h, 2, 6, b);
             }
-            if ((bs[0] | bs[1] | bs[2] | bs[3] | bs[4] | bs[5] | bs[6] | bs[7]) != 0)
+            int ls = h.LStride;
+            if ((bs0 | bs1) != 0 && (h.Flags & A_AVAIL) != 0)
             {
-                if ((h.Flags & A_AVAIL) != 0)
-                {
-                    qpAvg = h.Qp + h.LeftQp + 1 >> 1;
-                    alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                    tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    CavsDsp.CavsFilterLv(h.Cy, h.LStride, alpha, beta, tc, bs[0], bs[1]);
-                    qpAvg = ChromaQpAvg(h, h.LeftQp, 0);
-                    alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                    tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    CavsDsp.CavsFilterCv(h.Cu, h.CStride, alpha, beta, tc, bs[0], bs[1]);
-                    if (h.ChromaQpDelta[0] != h.ChromaQpDelta[1])
-                    {
-                        qpAvg = ChromaQpAvg(h, h.LeftQp, 1);
-                        alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                        beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                        tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    }
-                    CavsDsp.CavsFilterCv(h.Cv, h.CStride, alpha, beta, tc, bs[0], bs[1]);
-                }
-                qpAvg = h.Qp;
-                alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                CavsDsp.CavsFilterLv(h.Cy + 8, h.LStride, alpha, beta, tc, bs[2], bs[3]);
-                CavsDsp.CavsFilterLh(h.Cy + 8 * h.LStride, h.LStride, alpha, beta, tc, bs[6], bs[7]);
-
-                if ((h.Flags & B_AVAIL) != 0)
-                {
-                    qpAvg = h.Qp + h.TopQp[h.Mbx] + 1 >> 1;
-                    alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                    tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    CavsDsp.CavsFilterLh(h.Cy, h.LStride, alpha, beta, tc, bs[4], bs[5]);
-                    qpAvg = ChromaQpAvg(h, h.TopQp[h.Mbx], 0);
-                    alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                    tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    CavsDsp.CavsFilterCh(h.Cu, h.CStride, alpha, beta, tc, bs[4], bs[5]);
-                    if (h.ChromaQpDelta[0] != h.ChromaQpDelta[1])
-                    {
-                        qpAvg = ChromaQpAvg(h, h.TopQp[h.Mbx], 1);
-                        alpha = AlphaTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                        beta = BetaTab[(int)ClipUIntP2(qpAvg + h.BetaOffset, 6)];
-                        tc = TcTab[(int)ClipUIntP2(qpAvg + h.AlphaOffset, 6)];
-                    }
-                    CavsDsp.CavsFilterCh(h.Cv, h.CStride, alpha, beta, tc, bs[4], bs[5]);
-                }
+                CavsDsp.CavsFilterLv(h.Cy, ls, EdgeLimits(h, qp + h.LeftQp + 1 >> 1), bs0, bs1);
+                FilterChroma(h, h.LeftQp, bs0, bs1, true);
+            }
+            if ((bs2 | bs3 | bs6 | bs7) != 0)
+            {
+                var limits = EdgeLimits(h, qp);
+                if ((bs2 | bs3) != 0) CavsDsp.CavsFilterLv(h.Cy + 8, ls, limits, bs2, bs3);
+                if ((bs6 | bs7) != 0) CavsDsp.CavsFilterLh(h.Cy + 8 * ls, ls, limits, bs6, bs7);
+            }
+            if ((bs4 | bs5) != 0 && (h.Flags & B_AVAIL) != 0)
+            {
+                int top = h.TopQp[h.Mbx];
+                CavsDsp.CavsFilterLh(h.Cy, ls, EdgeLimits(h, qp + top + 1 >> 1), bs4, bs5);
+                FilterChroma(h, top, bs4, bs5, false);
             }
         }
-        h.LeftQp = h.Qp;
-        h.TopQp[h.Mbx] = (byte)h.Qp;
+        h.LeftQp = qp;
+        h.TopQp[h.Mbx] = (byte)qp;
+    }
+
+    /// <summary>The left or upper edge of both chroma blocks.</summary>
+    private static void FilterChroma(CavsCtx h, int otherQp, int bs1, int bs2, bool vertical)
+    {
+        var limits = EdgeLimits(h, ChromaQpAvg(h, otherQp, 0));
+        int stride = h.CStride;
+        if (vertical) CavsDsp.CavsFilterCv(h.Cu, stride, limits, bs1, bs2);
+        else CavsDsp.CavsFilterCh(h.Cu, stride, limits, bs1, bs2);
+        if (h.ChromaQpDelta[0] != h.ChromaQpDelta[1]) limits = EdgeLimits(h, ChromaQpAvg(h, otherQp, 1));
+        if (vertical) CavsDsp.CavsFilterCv(h.Cv, stride, limits, bs1, bs2);
+        else CavsDsp.CavsFilterCh(h.Cv, stride, limits, bs1, bs2);
     }
 
     internal static HPtr<byte> CavsLoadIntraPredLuma(CavsCtx h, Ptr<byte> top, int block)
@@ -289,84 +283,54 @@ internal static partial class Cavs
         }
     }
 
-    internal static void McDirPart(CavsCtx h, MpvFrame pic, int parity, int size, int avg, HPtr<byte> destY, HPtr<byte> destCb, HPtr<byte> destCr, int srcXOffset, int srcYOffset, HPtr<CavsVector> mv)
+    /// <summary>Predicts one block from one reference field or frame; offsets and vectors as in the C function.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void McDirPart(CavsCtx h, CavsRef r, int size, bool avg, int xOffset, int yOffset, int mvX, int mvY)
     {
-        if (pic.Data[0].IsNull)
-            return;
-
-        int mx = mv.V.X + srcXOffset * 8;
-        int my = mv.V.Y + srcYOffset * 8;
-        int lumaXy = (mx & 3) + ((my & 3) << 2);
-        HPtr<byte> srcY = pic.Data[0] + (parity * pic.Linesize[0] + (mx >> 2) + (my >> 2) * h.LStride);
-        HPtr<byte> srcCb = pic.Data[1] + (parity * pic.Linesize[1] + (mx >> 3) + (my >> 3) * h.CStride);
-        HPtr<byte> srcCr = pic.Data[2] + (parity * pic.Linesize[2] + (mx >> 3) + (my >> 3) * h.CStride);
-        int extraWidth = 0;
-        int extraHeight = extraWidth;
-        int fullMx = mx >> 2;
-        int fullMy = my >> 2;
-        int picWidth = 16 * h.MbWidth;
+        MpvFrame pic = r.F;
+        if (pic.Data[0].IsNull) return;
+        int ls = h.LStride, cs = h.CStride, n = 16 >> size;
+        HPtr<byte> destY = h.Cy + (xOffset * 2 + yOffset * ls * 2), destCb = h.Cu + (xOffset + yOffset * cs), destCr = h.Cv + (xOffset + yOffset * cs);
+        int mx = mvX + (xOffset + 8 * h.Mbx) * 8, my = mvY + (yOffset + 8 * h.FieldMby) * 8;
+        int x = mx >> 2, y = my >> 2, cx = mx >> 3, cy = my >> 3, picWidth = 16 * h.MbWidth;
+        HPtr<byte> srcY = pic.Data[0] + (r.Parity * pic.Linesize[0] + x + y * ls);
+        HPtr<byte> srcCb = pic.Data[1] + (r.Parity * pic.Linesize[1] + cx + cy * cs), srcCr = pic.Data[2] + (r.Parity * pic.Linesize[2] + cx + cy * cs);
         // motion vectors address a field in quarter field lines (9.9.2.1)
         int picHeight = h.PicStructure != 0 ? 16 * h.MbHeight : 8 * h.MbHeight;
-        bool emu = false;
-
-        if ((mx & 7) != 0)
-            extraWidth -= 3;
-        if ((my & 7) != 0)
-            extraHeight -= 3;
-
-        if (fullMx < 0 - extraWidth || fullMy < 0 - extraHeight || fullMx + 16 > picWidth + extraWidth || fullMy + 16 > picHeight + extraHeight)    // FIXME
+        int extraX = (mx & 7) != 0 ? 3 : 0, extraY = (my & 7) != 0 ? 3 : 0;
+        if (x < extraX || y < extraY || x + n + extraX > picWidth || y + n + extraY > picHeight)
         {
-            Lib.EmulatedEdgeMc(h.EdgeEmuBuffer, srcY + (-2 - 2 * h.LStride), h.LStride, h.LStride, 16 + 5, 16 + 5, fullMx - 2, fullMy - 2, picWidth, picHeight);
-            srcY = h.EdgeEmuBuffer + (2 + 2 * h.LStride);
-            emu = true;
+            // the block with the samples around it, at the start of the buffer; the chroma blocks after it
+            HPtr<byte> buf = h.EdgeEmuBuffer;
+            Lib.EmulatedEdgeMc(buf, srcY + (-2 - 2 * ls), ls, ls, n + 5, n + 5, x - 2, y - 2, picWidth, picHeight);
+            srcY = buf + (2 + 2 * ls);
+            CavsDsp.Mc(size, avg, (mx & 3) + ((my & 3) << 2), destY, srcY, ls);
+            int c = (n >> 1) + 1;
+            Lib.EmulatedEdgeMc(buf, srcCb, cs, cs, c, c, cx, cy, picWidth >> 1, picHeight >> 1);
+            Lib.EmulatedEdgeMc(buf + 10 * cs, srcCr, cs, cs, c, c, cx, cy, picWidth >> 1, picHeight >> 1);
+            (srcCb, srcCr) = (buf, buf + 10 * cs);
         }
-
-        // FIXME try variable height perhaps?
-        CavsDsp.Mc(size, avg, lumaXy, destY, srcY, h.LStride);
-
-        if (emu)
-        {
-            Lib.EmulatedEdgeMc(h.EdgeEmuBuffer, srcCb, h.CStride, h.CStride, 9, 9, mx >> 3, my >> 3, picWidth >> 1, picHeight >> 1);
-            srcCb = h.EdgeEmuBuffer;
-        }
-        CavsDsp.ChromaMc(size, avg, destCb, srcCb, h.CStride, 8 >> size, mx & 7, my & 7);
-
-        if (emu)
-        {
-            Lib.EmulatedEdgeMc(h.EdgeEmuBuffer, srcCr, h.CStride, h.CStride, 9, 9, mx >> 3, my >> 3, picWidth >> 1, picHeight >> 1);
-            srcCr = h.EdgeEmuBuffer;
-        }
-        CavsDsp.ChromaMc(size, avg, destCr, srcCr, h.CStride, 8 >> size, mx & 7, my & 7);
+        else CavsDsp.Mc(size, avg, (mx & 3) + ((my & 3) << 2), destY, srcY, ls);
+        CavsDsp.ChromaMc(size, avg, destCb, destCr, srcCb, srcCr, cs, mx & 7, my & 7);
     }
 
-    internal static void McPartStd(CavsCtx h, int size, int xOffset, int yOffset, HPtr<CavsVector> mv)
+    internal static void McPartStd(CavsCtx h, int size, int xOffset, int yOffset, int mv)
     {
-        HPtr<byte> destY = h.Cy + (xOffset * 2 + yOffset * h.LStride * 2);
-        HPtr<byte> destCb = h.Cu + (xOffset + yOffset * h.CStride);
-        HPtr<byte> destCr = h.Cv + (xOffset + yOffset * h.CStride);
-        int avg = 0;
-        xOffset += 8 * h.Mbx;
-        yOffset += 8 * h.FieldMby;
-        if (mv.V.Ref >= 0)
-        {
-            McDirPart(h, h.Ref[mv.V.Ref].F, h.Ref[mv.V.Ref].Parity, size, 0, destY, destCb, destCr, xOffset, yOffset, mv);
-            avg = 1;
-        }
-        mv += 12;
-        if (mv.V.Ref >= 0)
-            McDirPart(h, h.Ref[mv.V.Ref].F, h.Ref[mv.V.Ref].Parity, size, avg, destY, destCb, destCr, xOffset, yOffset, mv);
+        CavsVector fwd = h.Mv[mv], bwd = h.Mv[mv + 12];
+        if (fwd.Ref >= 0) McDirPart(h, h.Ref[fwd.Ref], size, false, xOffset, yOffset, fwd.X, fwd.Y);
+        if (bwd.Ref >= 0) McDirPart(h, h.Ref[bwd.Ref], size, fwd.Ref >= 0, xOffset, yOffset, bwd.X, bwd.Y);
     }
 
     internal static void CavsInter(CavsCtx h, int mbType)
     {
         if (CavsPartitionFlags[mbType] == 0)
-            McPartStd(h, 0, 0, 0, h.Mv.H(5));
+            McPartStd(h, 0, 0, 0, 5);
         else
         {
-            McPartStd(h, 1, 0, 0, h.Mv.H(5));
-            McPartStd(h, 1, 4, 0, h.Mv.H(6));
-            McPartStd(h, 1, 0, 4, h.Mv.H(9));
-            McPartStd(h, 1, 4, 4, h.Mv.H(10));
+            McPartStd(h, 1, 0, 0, 5);
+            McPartStd(h, 1, 4, 0, 6);
+            McPartStd(h, 1, 0, 4, 9);
+            McPartStd(h, 1, 4, 4, 10);
         }
     }
 

@@ -1,4 +1,5 @@
 // Port of the motion compensation functions of libavcodec/vp9dsp_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -24,6 +25,9 @@ internal sealed class Vp9Mc
     /// <summary>[filter 0-4][position 16][tap 8]. The table order is smooth, regular, sharp, bilinear, and the four-tap filter that only the encoder searches with.</summary>
     private static readonly short[] Taps = MakeTaps();
 
+    /// <summary>The same as bytes, for the 8 bit functions. The tap of 128 at position 0 does not fit, but is not used.</summary>
+    private static readonly byte[] ByteTaps = Array.ConvertAll(Taps, t => (byte)t);
+
     private static short[] MakeTaps()
     {
         var t = new short[5 * 16 * 8];
@@ -46,12 +50,235 @@ internal sealed class Vp9Mc
             Copy<S>(dst, d, ds, src, s, ss, w * P.Size, h, P.Size);
             return;
         }
+        if (P.Size == 1 && Avx2.IsSupported)
+        {
+            Predict8<S>(dst.AsSpan(d), ds, src, s, ss, w, h, (filter * 16 + mx) * 8, (filter * 16 + my) * 8);
+            return;
+        }
         if (my == 0) Horizontal<P, S>(dst, d, ds, src, s, ss, w, h, Taps.AsSpan((filter * 16 + mx) * 8, 8));
         else if (mx == 0) Vertical<P, S>(dst, d, ds, src, s, ss, w, h, Taps.AsSpan((filter * 16 + my) * 8, 8));
         else
         {
             Horizontal<P, Vp9Put>(_tmp, 0, TmpStride, src, s - 3 * ss, ss, w, h + 7, Taps.AsSpan((filter * 16 + mx) * 8, 8));
             Vertical<P, S>(dst, d, ds, _tmp, 3 * TmpStride, TmpStride, w, h, Taps.AsSpan((filter * 16 + my) * 8, 8));
+        }
+    }
+
+    /// <summary>The 8 bit case; <paramref name="fx"/> and <paramref name="fy"/> are the positions of the taps.</summary>
+    private void Predict8<S>(Span<byte> d, int ds, byte[] src, int s, int ss, int w, int h, int fx, int fy) where S : struct, IVp9Store
+    {
+        ReadOnlySpan<byte> tx = ByteTaps.AsSpan(fx, 8), ty = ByteTaps.AsSpan(fy, 8);
+        bool hor = (fx & 127) != 0, ver = (fy & 127) != 0;
+        if (hor && ver)
+        {
+            var t = _tmp.AsSpan(0, TmpStride * (h + 8));
+            Row8<Vp9Put>(t, TmpStride, src.AsSpan(s - 3 * ss - 3), ss, w, h + 7, tx);
+            Column8<S>(d, ds, t, TmpStride, w, h, ty);
+        }
+        else if (hor) Row8<S>(d, ds, src.AsSpan(s - 3), ss, w, h, tx);
+        else Column8<S>(d, ds, src.AsSpan(s - 3 * ss), ss, w, h, ty);
+    }
+
+    private static void Row8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        if (w <= 8) Row8Narrow<S>(d, ds, s, ss, w, h, taps);
+        else if (w == 16) Row8Medium<S>(d, ds, s, ss, h, taps);
+        else Row8Wide<S>(d, ds, s, ss, w, h, taps);
+    }
+
+    private static void Column8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        if (w <= 8) Column8Narrow<S>(d, ds, s, ss, w, h, taps);
+        else if (w == 16) Column8Medium<S>(d, ds, s, ss, h, taps);
+        else
+            for (int x = 0; x < w; x += 32) Column8Wide<S>(d.Slice(x), ds, s.Slice(x), ss, h, taps);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<sbyte> TapPair(ReadOnlySpan<byte> taps, int i) => Vector256.Create(BinaryPrimitives.ReadInt16LittleEndian(taps.Slice(2 * i))).AsSByte();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Half(ReadOnlySpan<byte> s) => Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte();
+
+    /// <summary>The filter for 16 samples, given the eight samples from the first tap on for each half.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Row(Vector256<byte> v, Vector256<sbyte> k0, Vector256<sbyte> k1, Vector256<sbyte> k2, Vector256<sbyte> k3) =>
+        Sum(Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8)), k0),
+            Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10)), k1),
+            Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12)), k2),
+            Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14)), k3));
+
+    /// <summary>Stores two rows of 8 or 4 samples; the second one has the same address as the first if there is only one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreRows<S>(Span<byte> d0, Span<byte> d1, Vector256<short> v, int w) where S : struct, IVp9Store
+    {
+        var p = Avx2.PackUnsignedSaturate(v, v);
+        Vector128<byte> a = p.GetLower(), b = p.GetUpper();
+        if (w == 8)
+        {
+            if (S.Average) (a, b) = (Sse2.Average(a, Half(d0)), Sse2.Average(b, Half(d1)));
+            BinaryPrimitives.WriteUInt64LittleEndian(d1, b.AsUInt64().ToScalar());
+            BinaryPrimitives.WriteUInt64LittleEndian(d0, a.AsUInt64().ToScalar());
+        }
+        else
+        {
+            if (S.Average)
+                (a, b) = (Sse2.Average(a, Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d0)).AsByte()), Sse2.Average(b, Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d1)).AsByte()));
+            BinaryPrimitives.WriteUInt32LittleEndian(d1, b.AsUInt32().ToScalar());
+            BinaryPrimitives.WriteUInt32LittleEndian(d0, a.AsUInt32().ToScalar());
+        }
+    }
+
+    /// <summary>Two rows at a time.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Row8Narrow<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        while (true)
+        {
+            var s1 = s;
+            var d1 = d;
+            if (h > 1)
+            {
+                s1 = s.Slice(ss);
+                d1 = d.Slice(ds);
+            }
+            StoreRows<S>(d, d1, Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s1)), k0, k1, k2, k3), w);
+            if ((h -= 2) <= 0) return;
+            s = s1.Slice(ss);
+            d = d1.Slice(ds);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Row8Medium<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        while (true)
+        {
+            var r = Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s.Slice(8))), k0, k1, k2, k3);
+            var p = Sse2.PackUnsignedSaturate(r.GetLower(), r.GetUpper());
+            if (S.Average) p = Sse2.Average(p, Vector128.Create((ReadOnlySpan<byte>)d));
+            p.CopyTo(d);
+            if (--h == 0) return;
+            s = s.Slice(ss);
+            d = d.Slice(ds);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Row8Wide<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        while (true)
+        {
+            var a = s;
+            var o = d;
+            for (int x = w; ;)
+            {
+                // lanes with samples 0-7 | 16-23 and 8-15 | 24-31, which the pack brings into order
+                var p = Avx2.PackUnsignedSaturate(Row(Vector256.Create(a), k0, k1, k2, k3), Row(Vector256.Create(a.Slice(8)), k0, k1, k2, k3));
+                if (S.Average) p = Avx2.Average(p, Vector256.Create((ReadOnlySpan<byte>)o));
+                p.CopyTo(o);
+                if ((x -= 32) == 0) break;
+                a = a.Slice(32);
+                o = o.Slice(32);
+            }
+            if (--h == 0) return;
+            s = s.Slice(ss);
+            d = d.Slice(ds);
+        }
+    }
+
+    /// <summary>Two rows at a time; <paramref name="s"/> is the row of the first tap.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Column8Narrow<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        Vector128<byte> r0 = Half(s), r1 = Half(s = s.Slice(ss)), r2 = Half(s = s.Slice(ss)), r3 = Half(s = s.Slice(ss)), r4 = Half(s = s.Slice(ss)), r5 = Half(s = s.Slice(ss)), r6 = Half(s = s.Slice(ss));
+        Vector256<byte> a0 = Vector256.Create(Sse2.UnpackLow(r0, r1), Sse2.UnpackLow(r1, r2)), a1 = Vector256.Create(Sse2.UnpackLow(r2, r3), Sse2.UnpackLow(r3, r4));
+        var a2 = Vector256.Create(Sse2.UnpackLow(r4, r5), Sse2.UnpackLow(r5, r6));
+        while (true)
+        {
+            s = s.Slice(ss);
+            Vector128<byte> r7 = Half(s), r8 = r7;
+            var d1 = d;
+            if (h > 1)
+            {
+                s = s.Slice(ss);
+                r8 = Half(s);
+                d1 = d.Slice(ds);
+            }
+            var a3 = Vector256.Create(Sse2.UnpackLow(r6, r7), Sse2.UnpackLow(r7, r8));
+            StoreRows<S>(d, d1, Sum(Avx2.MultiplyAddAdjacent(a0, k0), Avx2.MultiplyAddAdjacent(a1, k1), Avx2.MultiplyAddAdjacent(a2, k2), Avx2.MultiplyAddAdjacent(a3, k3)), w);
+            if ((h -= 2) <= 0) return;
+            d = d1.Slice(ds);
+            a0 = a1;
+            a1 = a2;
+            a2 = a3;
+            r6 = r8;
+        }
+    }
+
+    /// <summary>Two rows of 16 samples interleaved.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Zip16(Vector128<byte> a, Vector128<byte> b) => Vector256.Create(Sse2.UnpackLow(a, b), Sse2.UnpackHigh(a, b));
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Column8Medium<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        Vector128<byte> r0 = Vector128.Create(s), r1 = Vector128.Create(s = s.Slice(ss)), r2 = Vector128.Create(s = s.Slice(ss)), r3 = Vector128.Create(s = s.Slice(ss));
+        Vector128<byte> r4 = Vector128.Create(s = s.Slice(ss)), r5 = Vector128.Create(s = s.Slice(ss)), r6 = Vector128.Create(s = s.Slice(ss));
+        Vector256<byte> p0 = Zip16(r0, r1), p1 = Zip16(r1, r2), p2 = Zip16(r2, r3), p3 = Zip16(r3, r4), p4 = Zip16(r4, r5), p5 = Zip16(r5, r6);
+        while (true)
+        {
+            s = s.Slice(ss);
+            var r7 = Vector128.Create(s);
+            var p6 = Zip16(r6, r7);
+            var r = Sum(Avx2.MultiplyAddAdjacent(p0, k0), Avx2.MultiplyAddAdjacent(p2, k1), Avx2.MultiplyAddAdjacent(p4, k2), Avx2.MultiplyAddAdjacent(p6, k3));
+            var v = Sse2.PackUnsignedSaturate(r.GetLower(), r.GetUpper());
+            if (S.Average) v = Sse2.Average(v, Vector128.Create((ReadOnlySpan<byte>)d));
+            v.CopyTo(d);
+            if (--h == 0) return;
+            d = d.Slice(ds);
+            r6 = r7;
+            p0 = p1;
+            p1 = p2;
+            p2 = p3;
+            p3 = p4;
+            p4 = p5;
+            p5 = p6;
+        }
+    }
+
+    /// <summary>32 samples per row.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Column8Wide<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
+    {
+        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        Vector256<byte> r0 = Vector256.Create(s), r1 = Vector256.Create(s = s.Slice(ss)), r2 = Vector256.Create(s = s.Slice(ss)), r3 = Vector256.Create(s = s.Slice(ss));
+        Vector256<byte> r4 = Vector256.Create(s = s.Slice(ss)), r5 = Vector256.Create(s = s.Slice(ss)), r6 = Vector256.Create(s = s.Slice(ss));
+        while (true)
+        {
+            s = s.Slice(ss);
+            var r7 = Vector256.Create(s);
+            var lo = Sum(Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r0, r1), k0), Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r2, r3), k1),
+                Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r4, r5), k2), Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r6, r7), k3));
+            var hi = Sum(Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r0, r1), k0), Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r2, r3), k1),
+                Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r4, r5), k2), Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r6, r7), k3));
+            var v = Avx2.PackUnsignedSaturate(lo, hi);
+            if (S.Average) v = Avx2.Average(v, Vector256.Create((ReadOnlySpan<byte>)d));
+            v.CopyTo(d);
+            if (--h == 0) return;
+            d = d.Slice(ds);
+            r0 = r1;
+            r1 = r2;
+            r2 = r3;
+            r3 = r4;
+            r4 = r5;
+            r5 = r6;
+            r6 = r7;
         }
     }
 
@@ -123,7 +350,6 @@ internal sealed class Vp9Mc
     {
         if (P.Size == 2) Horizontal16<P, S>(dst, d, ds, src, s, ss, w, h, taps);
         else if (!Ssse3.IsSupported) Scalar<P, S>(dst, d, ds, src, s, ss, w, h, taps, 1);
-        else if (w >= 16 && Avx2.IsSupported) Horizontal8Wide<S>(dst, d, ds, src, s, ss, w, h, taps);
         else Horizontal8<S>(dst, d, ds, src, s, ss, w, h, taps);
     }
 
@@ -132,7 +358,6 @@ internal sealed class Vp9Mc
     {
         if (P.Size == 2) Vertical16<P, S>(dst, d, ds, src, s, ss, w, h, taps);
         else if (!Ssse3.IsSupported) Scalar<P, S>(dst, d, ds, src, s, ss, w, h, taps, ss);
-        else if (w >= 32 && Avx2.IsSupported) Vertical8Wide<S>(dst, d, ds, src, s, ss, w, h, taps);
         else Vertical8<S>(dst, d, ds, src, s, ss, w, h, taps);
     }
 
@@ -199,42 +424,6 @@ internal sealed class Vp9Mc
             }
     }
 
-    private static void Horizontal8Wide<S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, ReadOnlySpan<short> taps) where S : struct, IVp9Store
-    {
-        Vector256<sbyte> k0 = Vector256.Create(Pair(taps, 0)).AsSByte(), k1 = Vector256.Create(Pair(taps, 1)).AsSByte();
-        Vector256<sbyte> k2 = Vector256.Create(Pair(taps, 2)).AsSByte(), k3 = Vector256.Create(Pair(taps, 3)).AsSByte();
-        var m0 = Vector256.Create(Vector128.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8));
-        var m1 = m0 + Vector256.Create((byte)2);
-        var m2 = m0 + Vector256.Create((byte)4);
-        var m3 = m0 + Vector256.Create((byte)6);
-        for (; h > 0; h--, d += ds, s += ss)
-        {
-            if (w == 16)
-            {
-                var v = Vector256.Create(Simd.Load16(src, s - 3), Simd.Load16(src, s + 5));
-                var r = Sum(Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m0), k0), Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m1), k1),
-                    Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m2), k2), Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m3), k3));
-                var p = Sse2.PackUnsignedSaturate(r.GetLower(), r.GetUpper());
-                if (S.Average) p = Sse2.Average(p, Simd.Load16(dst, d));
-                Simd.Store16(dst, d, p);
-                continue;
-            }
-            for (int x = 0; x < w; x += 32)
-            {
-                // lanes with samples 0-7 | 16-23 and 8-15 | 24-31, which the pack brings into order
-                var v = Load32(src, s + x - 3);
-                var r = Sum(Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m0), k0), Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m1), k1),
-                    Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m2), k2), Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m3), k3));
-                v = Load32(src, s + x + 5);
-                var q = Sum(Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m0), k0), Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m1), k1),
-                    Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m2), k2), Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, m3), k3));
-                var p = Avx2.PackUnsignedSaturate(r, q);
-                if (S.Average) p = Avx2.Average(p, Load32(dst, d + x));
-                Store32(dst, d + x, p);
-            }
-        }
-    }
-
     private static void Vertical8<S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, ReadOnlySpan<short> taps) where S : struct, IVp9Store
     {
         Vector128<sbyte> k0 = Vector128.Create(Pair(taps, 0)).AsSByte(), k1 = Vector128.Create(Pair(taps, 1)).AsSByte();
@@ -298,31 +487,6 @@ internal sealed class Vp9Mc
                 var v = Sse2.PackUnsignedSaturate(lo, hi);
                 if (S.Average) v = Sse2.Average(v, Simd.Load16(dst, o));
                 Simd.Store16(dst, o, v);
-                r0 = r1; r1 = r2; r2 = r3; r3 = r4; r4 = r5; r5 = r6; r6 = r7;
-            }
-        }
-    }
-
-    private static void Vertical8Wide<S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, ReadOnlySpan<short> taps) where S : struct, IVp9Store
-    {
-        Vector256<sbyte> k0 = Vector256.Create(Pair(taps, 0)).AsSByte(), k1 = Vector256.Create(Pair(taps, 1)).AsSByte();
-        Vector256<sbyte> k2 = Vector256.Create(Pair(taps, 2)).AsSByte(), k3 = Vector256.Create(Pair(taps, 3)).AsSByte();
-        for (int c = 0; c < w; c += 32)
-        {
-            int p = s + c - 3 * ss, o = d + c;
-            Vector256<byte> r0 = Load32(src, p), r1 = Load32(src, p + ss), r2 = Load32(src, p + 2 * ss), r3 = Load32(src, p + 3 * ss);
-            Vector256<byte> r4 = Load32(src, p + 4 * ss), r5 = Load32(src, p + 5 * ss), r6 = Load32(src, p + 6 * ss);
-            p += 7 * ss;
-            for (int y = 0; y < h; y++, o += ds, p += ss)
-            {
-                var r7 = Load32(src, p);
-                var lo = Sum(Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r0, r1), k0), Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r2, r3), k1),
-                    Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r4, r5), k2), Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(r6, r7), k3));
-                var hi = Sum(Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r0, r1), k0), Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r2, r3), k1),
-                    Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r4, r5), k2), Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(r6, r7), k3));
-                var v = Avx2.PackUnsignedSaturate(lo, hi);
-                if (S.Average) v = Avx2.Average(v, Load32(dst, o));
-                Store32(dst, o, v);
                 r0 = r1; r1 = r2; r2 = r3; r3 = r4; r4 = r5; r5 = r6; r6 = r7;
             }
         }
@@ -493,6 +657,7 @@ internal sealed class Vp9Mc
             var f = filters.Slice(my * 8, 8);
             if (my == 0) Copy<S>(dst, d, ds, _tmp, t + 3 * TmpStride, TmpStride, w * P.Size, 1, P.Size); // the tap of 128 does not fit in a signed byte
             else if (w <= 8 || !Avx2.IsSupported) VerticalRow<P, S>(dst, d, t, w, f, max);
+            else if (P.Size == 1) Column8<S>(dst.AsSpan(d), ds, _tmp.AsSpan(t), TmpStride, w, 1, ByteTaps.AsSpan(filter * 128 + my * 8, 8));
             else Vertical<P, S>(dst, d, ds, _tmp, t + 3 * TmpStride, TmpStride, w, 1, f);
             my += dy;
             t += (my >> 4) * TmpStride;

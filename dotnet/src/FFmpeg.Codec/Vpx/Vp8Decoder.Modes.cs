@@ -2,6 +2,8 @@
 using System.Runtime.CompilerServices;
 using FFmpeg.Util;
 
+using FFmpeg.Codec.Dsp;
+
 namespace FFmpeg.Codec.Vpx;
 
 internal sealed partial class Vp8Decoder
@@ -283,8 +285,8 @@ internal sealed partial class Vp8Decoder
             else
             {
                 byte m = (_vp7 ? Vp8Tables.Vp7Pred4x4Mode : Vp8Tables.Vp8Pred4x4Mode)[mode];
-                _predTop.AsSpan(mbX * 4, 4).Fill(m);
-                _predLeft.AsSpan().Fill(m);
+                Simd.Fill(_predTop.AsSpan(mbX * 4, 4), m);
+                Simd.Fill(_predLeft.AsSpan(), m);
             }
             mb.ChromaPredMode = (byte)c.Tree(Vp8Tables.Pred8x8cTree, Vp8Tables.Pred8x8cProbIntra);
             mb.RefFrame = FrameCurrent;
@@ -320,7 +322,7 @@ internal sealed partial class Vp8Decoder
         for (int y = 0; y < _mbHeight; y++)
         {
             int cur = RowIndex(y);
-            _predLeft.AsSpan().Fill(Vp8Pred.Dc);
+            Simd.Fill(_predLeft.AsSpan(), Vp8Pred.Dc);
             for (int x = 0; x < _mbWidth; x++, cur++)
             {
                 if (_c.IsEnd()) throw FFmpegException.InvalidData("vp7: truncated mode partition");

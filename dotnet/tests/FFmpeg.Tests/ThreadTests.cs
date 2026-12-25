@@ -118,8 +118,8 @@ public class ThreadTests
     public void SameAsReference(string name)
     {
         string f = Sample(name);
-        // The last frame of this file is cut off, and C fills the rest with whatever is in memory: it differs between runs of C.
-        string hash = name == "mpeg2/mpeg2_field_encoding.ts" ? "-frames:v 39 " + Hash : Hash;
+        // The last one of the 31 frames of this file is cut off, and C fills the rest with whatever is in memory: it differs between runs of C.
+        string hash = name == "mpeg2/mpeg2_field_encoding.ts" ? "-frames:v 30 " + Hash : Hash;
         byte[] reference = Ref(f, hash);
         Assert.NotEmpty(reference);
         foreach (string threads in (string[])["-threads 1", Frame3, "-threads auto", Slice4]) Assert.Equal(reference, Net(f, hash, threads));

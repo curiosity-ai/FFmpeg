@@ -17,6 +17,8 @@ internal static partial class Registration
         RegisterMpegAudio();
         RegisterMpegVideo();
         RegisterH264();
+        RegisterOpenH264();
+        RegisterKvazaar();
         RegisterImages();
         RegisterLosslessVideo();
         RegisterSubtitles();
@@ -87,6 +89,8 @@ internal static partial class Registration
     static partial void RegisterMpegAudio();
     static partial void RegisterMpegVideo();
     static partial void RegisterH264();
+    static partial void RegisterOpenH264();
+    static partial void RegisterKvazaar();
     static partial void RegisterImages();
     static partial void RegisterLosslessVideo();
     static partial void RegisterSubtitles();

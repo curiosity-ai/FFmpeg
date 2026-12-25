@@ -1043,7 +1043,7 @@ internal static partial class Vvc
         int inc = 0;
         if (last != 0)
         {
-            Span<int> incs = [0, 21, 21];
+            ReadOnlySpan<byte> incs = [0, 21, 21];
             inc = incs[cIdx];
         }
         else
@@ -1115,7 +1115,7 @@ internal static partial class Vvc
     {
         VvcSps sps = lc.Fc.Ps.Sps;
         TransformBlock tb = rc.Tb;
-        Span<int> riceParams = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3];
+        ReadOnlySpan<byte> riceParams = [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3];
         int locSumAbs = 0;
         int shiftVal = 0;
 
@@ -1133,20 +1133,17 @@ internal static partial class Vvc
 
     internal static int AbsDecode(VvcLocal lc, int cRiceParam)
     {
-        VvcSps sps = lc.Fc.Ps.Sps;
-        int max_bin = 6;
-        int prefix = 0;
-        int suffix = 0;
-
-        while (prefix < max_bin && GetCabacBypass(lc.Ep.Cc) != 0)
-            prefix++;
-        if (prefix < max_bin)
+        VvcCabac c = lc.Ep.Cc;
+        int prefix = 0, suffix = 0, low = c.Low, range = c.Range << 17;
+        while (prefix < 6 && Bypass(c, ref low, range) != 0) prefix++;
+        if (prefix < 6)
+            for (int i = 0; i < cRiceParam; i++) suffix = suffix << 1 | Bypass(c, ref low, range);
+        c.Low = low;
+        if (prefix == 6)
         {
-            for (int i = 0; i < cRiceParam; i++)
-                suffix = suffix << 1 | GetCabacBypass(lc.Ep.Cc);
+            VvcSps sps = lc.Fc.Ps.Sps;
+            suffix = LimitedKthOrderEgkDecode(c, cRiceParam + 1, 26 - sps.Log2TransformRange, sps.Log2TransformRange);
         }
-        else
-            suffix = LimitedKthOrderEgkDecode(lc.Ep.Cc, cRiceParam + 1, 26 - sps.Log2TransformRange, sps.Log2TransformRange);
         return suffix + (prefix << cRiceParam);
     }
 
@@ -1154,7 +1151,7 @@ internal static partial class Vvc
     {
         VvcSps sps = lc.Fc.Ps.Sps;
         H266RawSliceHeader rsh = lc.Sc.Sh.R;
-        Span<int> baseLevel = [4, 4, 4, 4, 3, 2, 2, 1];
+        ReadOnlySpan<byte> baseLevel = [4, 4, 4, 4, 3, 2, 2, 1];
         int cRiceParam = AbsGetRiceParam(lc, rc, xc, yc, baseLevel[sps.R.SpsRrcRiceExtensionFlag * 4 + (sps.BitDepth > 12 ? 1 : 0) * 2 + (rsh.ShSliceType == VVC_SLICE_TYPE_I ? 1 : 0)]);
         int rem = AbsDecode(lc, cRiceParam);
 
@@ -1427,155 +1424,6 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static int ResidualCodingSubblock(VvcLocal lc, ResidualCoding rc, int i)
-    {
-        H266RawSliceHeader rsh = lc.Sc.Sh.R;
-        TransformBlock tb = rc.Tb;
-        InlineArray16<byte> sigIndexBuf = default;
-        Span<byte> sigIndex = sigIndexBuf;
-        InlineArray16<byte> sigDepBuf = default;
-        Span<byte> sigDep = sigDepBuf;
-        int nbSignificant = 0;
-        int firstPosMode0 = 0, firstPosMode1 = 0;
-        bool inferSbDcSigCoeffFlag = false;
-        int n = 0, parity = 0;
-        InlineArray16<int> absLevelGt2FlagBuf = default;
-        Span<int> absLevelGt2Flag = absLevelGt2FlagBuf;
-        int stride = rc.Pass1Stride;
-        HPtr<ushort> context = rc.Pass1Context.H(2 * stride + 2);
-        InlineArray16<int> levelsBuf = default;
-        Span<int> levels = levelsBuf;
-        int xs = rc.SbScanXOff[i];
-        int ys = rc.SbScanYOff[i];
-        HPtr<byte> sbCodedFlag = rc.SbCodedFlag.H(ys * rc.WidthInSbs + xs);
-
-        if (i < rc.LastSubBlock && i > 0)
-        {
-            sbCodedFlag[0] = (byte)SbCodedFlagDecode(lc, sbCodedFlag, rc, xs, ys);
-            inferSbDcSigCoeffFlag = true;
-        }
-        else
-            sbCodedFlag[0] = 1;
-        if (sbCodedFlag[0] != 0 && (xs > 3 || ys > 3) && tb.CIdx == 0)
-            lc.Parse.MtsZeroOutSigCoeffFlag = 0;
-
-        if (sbCodedFlag[0] == 0)
-            return 0;
-
-        firstPosMode0 = i == rc.LastSubBlock ? rc.LastScanPos : rc.NumSbCoeff - 1;
-        firstPosMode1 = firstPosMode0;
-        for (n = firstPosMode0; n >= 0 && rc.RemBinsPass1 >= 4; n--)
-        {
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[n];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[n];
-            int last = xc == rc.LastSignificantCoeffX && yc == rc.LastSignificantCoeffY ? 1 : 0;
-            HPtr<ushort> ctx = context + (yc * stride + xc);
-            uint contextValue = (uint)ctx[0];
-            int absLevel = 0;
-            int sigCoeffFlag = 0;
-
-            absLevelGt2Flag[n] = 0;
-            if ((n > 0 || !inferSbDcSigCoeffFlag) && last == 0)
-            {
-                sigCoeffFlag = SigCoeffFlagDecode(lc, tb.CIdx, xc + yc, rc.Qstate, (int)(contextValue & 255u));
-                rc.RemBinsPass1--;
-                if (sigCoeffFlag != 0)
-                    inferSbDcSigCoeffFlag = false;
-            }
-            else
-                sigCoeffFlag = last != 0 || (rc.ScanXOff[n] == 0 && rc.ScanYOff[n] == 0 && inferSbDcSigCoeffFlag) ? 1 : 0;
-            if (sigCoeffFlag != 0)
-            {
-                int absLevelGt1Flag = 0, parLevelFlag = 0;
-                int inc = GetGtxFlagInc(tb.CIdx, xc + yc, (int)(contextValue >> 8), last);
-                absLevelGt1Flag = AbsLevelGtxFlagDecode(lc, inc);
-                rc.RemBinsPass1--;
-                if (absLevelGt1Flag != 0)
-                {
-                    parLevelFlag = ParLevelFlagDecode(lc, inc);
-                    absLevelGt2Flag[n] = AbsLevelGtxFlagDecode(lc, inc + 32);
-                    rc.RemBinsPass1 -= 2;
-                }
-                sigIndex[nbSignificant] = (byte)n;
-                sigDep[nbSignificant++] = (byte)(rc.Qstate > 1 ? 1 : 0);
-
-                absLevel = 1 + parLevelFlag + absLevelGt1Flag + (absLevelGt2Flag[n] << 1);
-                UpdatePass1Context(ctx, stride, absLevel);
-            }
-            levels[n] = absLevel;
-
-            if (rsh.ShDepQuantUsedFlag != 0)
-                rc.Qstate = QstateTranslateTable[rc.Qstate * 2 + (absLevel & 1)];
-
-            firstPosMode1 = n - 1;
-        }
-        for (n = firstPosMode0; n > firstPosMode1; n--)
-        {
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[n];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[n];
-            int pos = yc * tb.TbWidth + xc;
-            int absLevel = levels[n];
-
-            if (absLevelGt2Flag[n] != 0)
-            {
-                int absRemainder = AbsRemainderDecode(lc, rc, xc, yc);
-                EpUpdateHist(lc.Ep, rc, absRemainder, 2);
-                absLevel += 2 * absRemainder;
-            }
-            levels[n] = absLevel;
-            rc.AbsLevel[pos] = absLevel;
-        }
-        for (n = firstPosMode1; n >= 0; n--)
-        {
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[n];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[n];
-            int pos = yc * tb.TbWidth + xc;
-            int absLevel = 0;
-
-            if (sbCodedFlag[0] != 0)
-            {
-                int decAbsLevel = DecAbsLevelDecode(lc, rc, xc, yc, new Ptr<int>(ref absLevel));
-                EpUpdateHist(lc.Ep, rc, decAbsLevel, 0);
-            }
-            levels[n] = absLevel;
-            rc.AbsLevel[pos] = absLevel;
-            if (absLevel > 0)
-            {
-                sigIndex[nbSignificant] = (byte)n;
-                sigDep[nbSignificant++] = (byte)(rc.Qstate > 1 ? 1 : 0);
-            }
-            if (rsh.ShDepQuantUsedFlag != 0)
-                rc.Qstate = QstateTranslateTable[rc.Qstate * 2 + (absLevel & 1)];
-        }
-
-        bool hideLastSign = rsh.ShSignDataHidingUsedFlag != 0 && nbSignificant > 0 && sigIndex[0] - sigIndex[nbSignificant - 1] > 3;
-
-        for (int j = 0; j < nbSignificant; j++)
-        {
-            int index = sigIndex[j];
-            int xc = (xs << rc.Log2SbW) + rc.ScanXOff[index];
-            int yc = (ys << rc.Log2SbH) + rc.ScanYOff[index];
-            int level = levels[index];
-            bool lastSign = hideLastSign && j == nbSignificant - 1;
-            int sign = 0;
-
-            if (lastSign)
-                sign = 1 - 2 * (rsh.ShDepQuantUsedFlag == 0 && (parity ^ level & 1) != 0 ? 1 : 0);
-            else
-                sign = 1 - 2 * CoeffSignFlagDecode(lc);
-
-            int pos = yc * tb.TbWidth + xc;
-            int coeff = rsh.ShDepQuantUsedFlag != 0 ? (2 * level - sigDep[j]) * sign : level * sign;
-            tb.Coeffs[pos] = coeff;
-            if (hideLastSign)
-                parity ^= level & 1;
-            tb.MaxScanX = Max(xc, tb.MaxScanX);
-            tb.MaxScanY = Max(yc, tb.MaxScanY);
-        }
-
-        return 0;
-    }
-
     internal static int DiagScanPos(int x, int y, int w, int h)
     {
         int d = x + y;
@@ -1664,9 +1512,7 @@ internal static partial class Vvc
 
         for (int i = rc.LastSubBlock; i >= 0; i--)
         {
-            int ret = ResidualCodingSubblock(lc, rc, i);
-            if (ret < 0)
-                return ret;
+            ResidualCodingSubblock(lc, rc, i);
         }
 
         return 0;

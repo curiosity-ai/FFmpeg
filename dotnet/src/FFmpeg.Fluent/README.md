@@ -120,18 +120,21 @@ Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing
 
 ## Good to know
 
-- **No encoder for H.264, H.265, VP8, VP9 or AV1.** (MP3 there is.) FFmpeg uses external libraries for
-  those, and they are not part of this port. MP4 files get MPEG-4 Part 2 video and AAC sound. `Media.VideoEncoders`, `AudioEncoders`,
-  `Decoders`, `OutputFormats` and `Filters` list what there is. H.264, H.265, VP9 and MP3 are decoded, and can be copied with `Copy()`.
-- For the same reason there is no `drawtext` and no burning in of subtitles.
+- **MP4 files get MPEG-4 Part 2 video and AAC sound if you name no codec**, as in FFmpeg. For H.264 say `v.Codec(VideoCodec.H264)`: it is a port of
+  OpenH264, which needs more bits than x264 for the same quality. `VideoCodec.H265` is a port of kvazaar (8 bit 4:2:0,
+  width and height multiples of 8). There is no encoder for VP8, VP9 or AV1 yet; they are decoded, and can
+  be copied with `Copy()`. `Media.VideoEncoders`, `AudioEncoders`, `Decoders`, `OutputFormats` and `Filters` list what there is.
+- There is no `drawtext` and no burning in of subtitles.
 - `job.ToArguments()` gives the same job as arguments of the `ffmpeg` program.
-- Licence: LGPL-2.1-or-later, as FFmpeg itself.
+- Licence: LGPL-2.1-or-later, as FFmpeg itself. Notices of other libraries whose code was ported are in the folder `licences` of the packages.
+  This software is based in part on the work of the Independent JPEG Group.
 
 ## Filters under the GPL
 
-FFmpeg has some filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect`, `delogo`, `nnedi` and `tinterlace`. They are in the
-package `FFmpeg.Filter.Gpl`, which this one does not need. `Adjust` and `Denoise` for pictures use two of them. To have them, add the package and
-call this once:
+FFmpeg has 34 filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect` and `stereo3d`. This package has versions of 32 of them that
+were written without that code. Many give exactly the pictures of FFmpeg, some differ slightly; `licences/independent-filters.md`
+says which, and what they were made from. Ports of the original code are in the package `FFmpeg.Filter.Gpl`, which this one does not need. They take
+the place of the others, and add `nnedi` and `super2xsai`, once you call:
 
 ```csharp
 FFmpeg.Filter.GplFilters.Register();

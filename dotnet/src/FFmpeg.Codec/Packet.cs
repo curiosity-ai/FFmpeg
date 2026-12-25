@@ -42,6 +42,14 @@ public sealed class Packet : IDisposable
     /// <summary>The array behind Data, and the index of its first byte.</summary>
     public (byte[] Array, int Offset) Storage => _buf is null ? ([], 0) : (_buf.Array, _offset);
 
+    /// <summary>A new reference to the buffer behind Data, for pictures that are in the packet as they are.</summary>
+    internal RefBuffer ShareReadOnly()
+    {
+        var b = _buf!.AddRef();
+        b.SetReadOnly();
+        return b;
+    }
+
     /// <summary>Takes over a buffer with at least InputPadding readable bytes behind the payload. Properties are kept.</summary>
     public void Attach(RefBuffer buf, int offset, int size)
     {

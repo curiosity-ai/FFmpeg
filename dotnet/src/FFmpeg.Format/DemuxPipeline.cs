@@ -229,7 +229,7 @@ public abstract partial class Demuxer
         ("aac", CodecId.Aac, MediaType.Audio), ("ac3", CodecId.Ac3, MediaType.Audio), ("aptx", CodecId.Aptx, MediaType.Audio),
         ("av1", CodecId.Av1, MediaType.Video), ("dra", CodecId.Dra, MediaType.Audio), ("dts", CodecId.Dts, MediaType.Audio), ("dvbsub", CodecId.Dvb_subtitle, MediaType.Subtitle),
         ("dvbtxt", CodecId.Dvb_teletext, MediaType.Subtitle), ("eac3", CodecId.Eac3, MediaType.Audio), ("evc", CodecId.Evc, MediaType.Video), ("h264", CodecId.H264, MediaType.Video),
-        ("hevc", CodecId.Hevc, MediaType.Video), ("loas", CodecId.Aac_latm, MediaType.Audio), ("m4v", CodecId.Mpeg4, MediaType.Video),
+        ("hevc", CodecId.Hevc, MediaType.Video), ("loas", CodecId.Aac_latm, MediaType.Audio), ("m4v", CodecId.Mpeg4, MediaType.Video), ("mjpeg_2000", CodecId.Jpeg2000, MediaType.Video),
         ("mp3", CodecId.Mp3, MediaType.Audio), ("mpegvideo", CodecId.Mpeg2video, MediaType.Video), ("truehd", CodecId.Truehd, MediaType.Audio),
         ("vvc", CodecId.Vvc, MediaType.Video),
     ];

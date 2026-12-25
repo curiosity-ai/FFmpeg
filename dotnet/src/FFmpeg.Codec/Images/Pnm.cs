@@ -1,6 +1,8 @@
 // Ports of libavcodec/pnm.c, pnmdec.c and pnmenc.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using System.Text;
 using FFmpeg.Util;
 
@@ -354,24 +356,14 @@ internal sealed class PnmEncoder(CodecParameters par, Rational tb, CodecOptions 
         else if (f.PixelFormat != PixelFormat.Monow) Text(ref wr, $"{(1 << PixelFormats.Get(f.PixelFormat).Comp[0].Depth) - 1}\n");
         if (half)
         {
-            ReadOnlySpan<int> planes = c == 'H' ? [2, 0, 1] : [0];
             for (int y = 0; y < h; y++) // unlike pfm not flipped, as in C
-                for (int x = 0; x < n; x += 4)
-                    foreach (int p in planes) wr.LE16(ToHalf(BinaryPrimitives.ReadUInt32LittleEndian(f.Row(p, y, n).Slice(x, 4))));
+                if (c == 'H') HalfRow(f.Row(2, y, n), f.Row(0, y, n), f.Row(1, y, n), Take(ref wr, n / 2 * 3));
+                else HalfRow(f.Row(0, y, n), Take(ref wr, n / 2));
             return;
         }
         if (c == 'F')
         {
-            for (int y = h - 1; y >= 0; y--)
-            {
-                ReadOnlySpan<byte> r = f.Row(2, y, n), g = f.Row(0, y, n), b = f.Row(1, y, n);
-                for (int x = 0; x < n; x += 4)
-                {
-                    wr.Write(r.Slice(x, 4));
-                    wr.Write(g.Slice(x, 4));
-                    wr.Write(b.Slice(x, 4));
-                }
-            }
+            for (int y = h - 1; y >= 0; y--) FloatRow(f.Row(2, y, n), f.Row(0, y, n), f.Row(1, y, n), Take(ref wr, n * 3));
             return;
         }
         if (c == 'f')
@@ -389,10 +381,90 @@ internal sealed class PnmEncoder(CodecParameters par, Rational tb, CodecOptions 
         }
     }
 
+    private static Span<byte> Take(ref ByteWriter w, int n)
+    {
+        var s = w.Rest[..n];
+        w.Position += n;
+        return s;
+    }
+
+    /// <summary>Three planes of 32 bit samples to one.</summary>
+    private static void FloatRow(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> d)
+    {
+        while (r.Length >= 16 && g.Length >= 16 && b.Length >= 16 && d.Length >= 48)
+        {
+            Vector128<uint> vr = Vector128.Create(r[..16]).AsUInt32(), vg = Vector128.Create(g[..16]).AsUInt32(), vb = Vector128.Create(b[..16]).AsUInt32();
+            const uint no = uint.MaxValue;
+            (Vector128.Shuffle(vr, Vector128.Create(0u, no, no, 1)) | Vector128.Shuffle(vg, Vector128.Create(no, 0u, no, no)) | Vector128.Shuffle(vb, Vector128.Create(no, no, 0u, no))).AsByte().CopyTo(d);
+            (Vector128.Shuffle(vr, Vector128.Create(no, no, 2u, no)) | Vector128.Shuffle(vg, Vector128.Create(1u, no, no, 2)) | Vector128.Shuffle(vb, Vector128.Create(no, 1u, no, no))).AsByte().CopyTo(d[16..]);
+            (Vector128.Shuffle(vr, Vector128.Create(no, 3u, no, no)) | Vector128.Shuffle(vg, Vector128.Create(no, no, 3u, no)) | Vector128.Shuffle(vb, Vector128.Create(2u, no, no, 3))).AsByte().CopyTo(d[32..]);
+            r = r[16..];
+            g = g[16..];
+            b = b[16..];
+            d = d[48..];
+        }
+        for (int x = 0; x < r.Length; x += 4)
+        {
+            r.Slice(x, 4).CopyTo(d[(3 * x)..]);
+            g.Slice(x, 4).CopyTo(d[(3 * x + 4)..]);
+            b.Slice(x, 4).CopyTo(d[(3 * x + 8)..]);
+        }
+    }
+
+    private static void HalfRow(ReadOnlySpan<byte> r, ReadOnlySpan<byte> g, ReadOnlySpan<byte> b, Span<byte> d)
+    {
+        while (r.Length >= 32 && g.Length >= 32 && b.Length >= 32 && d.Length >= 48)
+        {
+            Vector128<ushort> vr = ToHalf(r), vg = ToHalf(g), vb = ToHalf(b);
+            const ushort no = ushort.MaxValue;
+            (Vector128.Shuffle(vr, Vector128.Create(0, no, no, 1, no, no, 2, no)) | Vector128.Shuffle(vg, Vector128.Create(no, 0, no, no, 1, no, no, 2)) | Vector128.Shuffle(vb, Vector128.Create(no, no, 0, no, no, 1, no, no))).AsByte().CopyTo(d);
+            (Vector128.Shuffle(vr, Vector128.Create(no, 3, no, no, 4, no, no, 5)) | Vector128.Shuffle(vg, Vector128.Create(no, no, 3, no, no, 4, no, no)) | Vector128.Shuffle(vb, Vector128.Create(2, no, no, 3, no, no, 4, no))).AsByte().CopyTo(d[16..]);
+            (Vector128.Shuffle(vr, Vector128.Create(no, no, 6, no, no, 7, no, no)) | Vector128.Shuffle(vg, Vector128.Create(5, no, no, 6, no, no, 7, no)) | Vector128.Shuffle(vb, Vector128.Create(no, 5, no, no, 6, no, no, 7))).AsByte().CopyTo(d[32..]);
+            r = r[32..];
+            g = g[32..];
+            b = b[32..];
+            d = d[48..];
+        }
+        for (int x = 0; x < r.Length; x += 4)
+        {
+            Half(r, x, d, 3 * x / 2);
+            Half(g, x, d, 3 * x / 2 + 2);
+            Half(b, x, d, 3 * x / 2 + 4);
+        }
+    }
+
+    private static void HalfRow(ReadOnlySpan<byte> s, Span<byte> d)
+    {
+        for (; s.Length >= 32 && d.Length >= 16; s = s[32..], d = d[16..]) ToHalf(s).AsByte().CopyTo(d);
+        for (int x = 0; x < s.Length; x += 4) Half(s, x, d, x / 2);
+    }
+
+    private static void Half(ReadOnlySpan<byte> s, int from, Span<byte> d, int to) =>
+        BinaryPrimitives.WriteUInt16LittleEndian(d[to..], (ushort)ToHalf(BinaryPrimitives.ReadUInt32LittleEndian(s[from..])));
+
     /// <summary>float2half: truncates.</summary>
     private static int ToHalf(uint f)
     {
         int e = (int)(f >> 23 & 0xFF) - 127, sign = (int)(f >> 16 & 0x8000), m = (int)(f & 0x7FFFFF);
         return sign | (e < -24 ? 0 : e < -14 ? (0x400 >> (-e - 14)) + (m >> (-e - 1)) : e <= 15 ? (e + 15 << 10) + (m >> 13) : e < 128 ? 0x7C00 : 0x7C00 + (m >> 13));
+    }
+
+    /// <summary>The same for 8 samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<ushort> ToHalf(ReadOnlySpan<byte> s) => Vector128.Narrow(FourToHalf(s[..16]), FourToHalf(s.Slice(16, 16)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<uint> FourToHalf(ReadOnlySpan<byte> s)
+    {
+        var f = Vector128.Create(s).AsInt32();
+        var a = f & Vector128.Create(0x7FFFFFFF);
+        var normal = (a >> 13) - Vector128.Create(112 << 10);
+        // Infinity for everything from 2^16 on, but NaN keeps its upper bits
+        var large = Vector128.ConditionalSelect(Vector128.GreaterThan(a, Vector128.Create(0x7F800000)), (a >> 13) - Vector128.Create(224 << 10), Vector128.Create(0x7C00));
+        // Below 2^-14 the result is a number of steps of 2^-24
+        var small = Vector128.ConvertToInt32Native(Vector128.Min(a, Vector128.Create(0x38800000)).AsSingle() * Vector128.Create(16777216f));
+        var h = Vector128.ConditionalSelect(Vector128.LessThan(a, Vector128.Create(0x38800000)), small, normal);
+        h = Vector128.ConditionalSelect(Vector128.GreaterThanOrEqual(a, Vector128.Create(0x47800000)), large, h);
+        return (h | f >>> 16 & Vector128.Create(0x8000)).AsUInt32();
     }
 }

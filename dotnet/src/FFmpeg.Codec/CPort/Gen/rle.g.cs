@@ -8,33 +8,6 @@ namespace FFmpeg.Codec.CPort;
 
 internal partial class ImgBase
 {
-    public int ff_rle_count_pixels(PU8 start, int len, int bpp, int same)
-    {
-        PU8 pos = default;
-        int count = 1;
-        for (pos = start + bpp; count < imin(127, len); pos += bpp, count++)
-        {
-            if (same != (memcmp(pos - bpp, pos, (ulong)bpp) == 0 ? 1 : 0))
-            {
-                if (same == 0)
-                {
-                    // if bpp == 1, then 0 1 1 0 is more efficiently encoded as a
-                    // single raw block of pixels. For larger bpp, RLE is as good
-                    // or better
-                    if (bpp == 1 && count + 1 < imin(127, len) && pos.V != pos[1])
-                    {
-                        continue;
-                    }
-                    // if RLE can encode the next block better than as a raw block,
-                    // back up and leave _all_ the identical pixels for RLE
-                    count--;
-                }
-                break;
-            }
-        }
-        return count;
-    }
-
     public int ff_rle_encode(PU8 outbuf, int out_size, PU8 ptr, int bpp, int w, int add_rep, int xor_rep, int add_raw, int xor_raw)
     {
         int count = 0;

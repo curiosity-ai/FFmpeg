@@ -226,10 +226,7 @@ internal partial class Ac3EncFixed
                 {
                     continue;
                 }
-                for (i = 0; i < num_cpl_coefs; i++)
-                {
-                    cpl_coef[i] += ch_coef[i];
-                }
+                c2cs_add(cpl_coef, ch_coef, num_cpl_coefs);
             }
             if (s.channel_mode == AC3_CHMODE_STEREO)
             {

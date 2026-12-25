@@ -25,7 +25,7 @@ internal partial class Rtv1 : Dsp
         return 0;
     }
 
-    public int decode_rtv1(GetByteContext gb, PU8 dst, long linesize, int width, int height, int flag, Fn16 dxt1_block)
+    public int decode_rtv1(GetByteContext gb, PU8 dst, long linesize, int width, int height, int flag, Fn13 dxt1_block)
     {
         PU8 block = decode_rtv1_block;
         block.Clear(8);

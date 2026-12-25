@@ -217,24 +217,27 @@ internal partial class SgiEnc : ImgBase
                 for (y = 0; y < height; y++)
                 {
                     bytestream2_put_be32(taboff_pcb, (uint)bytestream2_tell_p(pbc));
-                    for (x = 0; x < width * bytes_per_channel; x += bytes_per_channel)
+                    if (bytes_per_channel == 1)
                     {
-                        if (bytes_per_channel == 1)
-                        {
-                            encode_buf[x] = in_buf[depth * x];
-                        }
-                        else if ((0 ^ put_be) != 0)
-                        {
-                            encode_buf[x + 1] = in_buf[depth * x];
-                            encode_buf[x] = in_buf[depth * x + 1];
-                        }
-                        else
-                        {
-                            encode_buf[x] = in_buf[depth * x];
-                            encode_buf[x + 1] = in_buf[depth * x + 1];
-                        }
+                        length = c2cs_rle_row(pbc, in_buf, width, depth);
                     }
-                    length = sgi_rle_encode(pbc, encode_buf, width, bytes_per_channel);
+                    else
+                    {
+                        for (x = 0; x < width * bytes_per_channel; x += bytes_per_channel)
+                        {
+                            if ((0 ^ put_be) != 0)
+                            {
+                                encode_buf[x + 1] = in_buf[depth * x];
+                                encode_buf[x] = in_buf[depth * x + 1];
+                            }
+                            else
+                            {
+                                encode_buf[x] = in_buf[depth * x];
+                                encode_buf[x + 1] = in_buf[depth * x + 1];
+                            }
+                        }
+                        length = sgi_rle_encode(pbc, encode_buf, width, bytes_per_channel);
+                    }
                     if (length < 1)
                     {
                         av_free(encode_buf);

@@ -21,10 +21,18 @@ internal ref struct FastPut(PutBitContext c)
         else Spill(n, v);
     }
 
-    private void Spill(int n, uint v)
+    /// <summary>Up to 44 bits.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void PutLong(int n, ulong v)
+    {
+        if (n < _left) { _acc = _acc << n | v; _left -= n; }
+        else Spill(n, v);
+    }
+
+    private void Spill(int n, ulong v)
     {
         ulong b = _left == 64 ? 0 : _acc << _left;
-        b |= (ulong)v >> (n - _left);
+        b |= v >> (n - _left);
         if (_d.Length - _p >= 8) { BinaryPrimitives.WriteUInt64BigEndian(_d[_p..], b); _p += 8; }
         _left += 64 - n;
         _acc = v;
@@ -221,6 +229,19 @@ internal partial class Vc2Enc
         return r;
     }
 
+    /// <summary>
+    /// The quantiser (|c| * mul + add) >> shift with floating point numbers: mul has 34 bits, so for |c| below this limit all numbers before the
+    /// final rounding are exact. Coefficients of any real picture are.
+    /// </summary>
+    private const int ExactLimit = 1 << 18;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> Quantize(Vector128<int> magnitude, Vector256<double> mul, Vector256<double> add) =>
+        Vector256.Floor(Vector256.ConvertToDouble(Widen(magnitude)) * mul + add);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<long> Widen(Vector128<int> v) => Vector256.WidenLower(Vector256.Create(v, v));
+
     public void encode_subband(VC2EncContext s, PutBitContext pb, SubBand b, SliceBounds bounds, int quant)
     {
         int w = bounds.right - bounds.left, h = bounds.bottom - bounds.top;
@@ -233,17 +254,37 @@ internal partial class Vc2Enc
         for (; h > 0; h--, p += (int)b.stride)
         {
             var row = p.A.AsSpan(p.O, w * 4);
-            for (; row.Length >= 4; row = row[4..])
+            for (; row.Length >= 8; row = row[8..])
+            {
+                int c0 = BinaryPrimitives.ReadInt32LittleEndian(row), c1 = BinaryPrimitives.ReadInt32LittleEndian(row[4..]);
+                uint a0 = (uint)((mul * (ulong)Math.Abs((long)c0) + add) >> shift), a1 = (uint)((mul * (ulong)Math.Abs((long)c1) + add) >> shift);
+                if ((a0 | a1) < (uint)table.Length)
+                {
+                    // Both codes at once; a zero has no sign
+                    ulong g0 = table[(int)a0], g1 = table[(int)a1];
+                    int s0 = a0 != 0 ? 1 : 0, s1 = a1 != 0 ? 1 : 0, n1 = (int)(g1 >> 32) + s1;
+                    ulong v0 = (uint)g0 << s0 | ((uint)c0 >> 31 & (uint)s0), v1 = (uint)g1 << s1 | ((uint)c1 >> 31 & (uint)s1);
+                    put.PutLong((int)(g0 >> 32) + s0 + n1, v0 << n1 | v1);
+                    continue;
+                }
+                PutOne(ref put, a0, (uint)c0 >> 31);
+                PutOne(ref put, a1, (uint)c1 >> 31);
+            }
+            if (row.Length >= 4)
             {
                 int c = BinaryPrimitives.ReadInt32LittleEndian(row);
-                uint a = (uint)((mul * (ulong)Math.Abs((long)c) + add) >> shift);
-                if (a == 0) { put.Put(1, 1); continue; }
-                uint sign = (uint)c >> 31;
-                if (a < (uint)table.Length) { ulong g = table[(int)a]; put.Put((int)(g >> 32) + 1, (uint)g << 1 | sign); continue; }
-                PutLarge(ref put, a, sign);
+                PutOne(ref put, (uint)((mul * (ulong)Math.Abs((long)c) + add) >> shift), (uint)c >> 31);
             }
         }
         put.Store(pb);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void PutOne(ref FastPut put, uint a, uint sign)
+    {
+        if (a == 0) put.Put(1, 1);
+        else if (a < (uint)s_golomb.Length) { ulong g = s_golomb[(int)a]; put.Put((int)(g >> 32) + 1, (uint)g << 1 | sign); }
+        else PutLarge(ref put, a, sign);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -262,6 +303,17 @@ internal partial class Vc2Enc
         ulong mul = (ulong)s.qmagic_lut[quant * 2] << 2, add = s.qmagic_lut[quant * 2 + 1];
         int shift = qscale_len_tab[quant];
         var p = b.buf + (int)(bounds.top * b.stride + bounds.left);
+        if (w >= 4)
+        {
+            // Vectors for a multiple of 4 columns, then the rest
+            int columns = w & ~3;
+            if (CountVectors(p, (int)b.stride, columns, h, Math.ScaleB((double)mul, -shift), Math.ScaleB((double)add, -shift), out bits))
+            {
+                p += columns;
+                w -= columns;
+            }
+        }
+        if (w == 0) return bits;
         for (; h > 0; h--, p += (int)b.stride)
         {
             var row = p.A.AsSpan(p.O, w * 4);
@@ -272,6 +324,38 @@ internal partial class Vc2Enc
             }
         }
         return bits;
+    }
+
+    /// <summary>
+    /// A code has 1 bit, 2 more for each bit of value + 1 below the first, and the sign if the value is not 0. The number of bits is in the
+    /// exponent of a floating point number. Returns false if there are too large coefficients.
+    /// </summary>
+    private static bool CountVectors(PS32 p, int stride, int columns, int rows, double mul, double add, out int bits)
+    {
+        Vector256<double> vm = Vector256.Create(mul), va = Vector256.Create(add), one = Vector256.Create(1.0);
+        var zero = Vector256.Create(1023L); // the exponent of 1
+        Vector256<long> length = default, signs = default;
+        Vector128<int> large = default;
+        for (int y = 0; y < rows; y++)
+        {
+            ReadOnlySpan<byte> row = p.A.AsSpan(p.O + 4 * y * stride, 4 * columns);
+            for (; row.Length >= 16; row = row[16..])
+            {
+                var c = Vector128.Abs(Vector128.Create(row[..16]).AsInt32());
+                large |= c;
+                var exponent = (Quantize(c, vm, va) + one).AsInt64() >>> 52;
+                length += exponent;
+                signs -= Vector256.GreaterThan(exponent, zero);
+            }
+        }
+        int n = columns * rows;
+        bits = n + 2 * ((int)Vector256.Sum(length) - 1023 * n) + (int)Vector256.Sum(signs);
+        if (!Vector128.LessThanAll(large.AsUInt32(), Vector128.Create((uint)ExactLimit)))
+        {
+            bits = 0;
+            return false;
+        }
+        return true;
     }
 
     // ---- wavelets ----

@@ -27,136 +27,7 @@ internal partial class ZmbvEnc : Dsp
     public const int ZMBV_FMT_32BPP = 8;
     public const int ZMBV_FMT_8BPP = 4;
     public const int ZMBV_KEYFRAME = 1;
-    private PU16 block_cmp_histogram = PU16.New(256);
     private PU8 encode_frame_tpal = PU8.New(3);
-
-    /// <summary>Block comparing function XXX should be optimized and moved to DSPContext</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int block_cmp(ZmbvEncContext c, PU8 src, int stride, PU8 src2, int stride2, int bw, int bh, ref int xored)
-    {
-        int sum = 0;
-        int i = 0;
-        int j = 0;
-        PU16 histogram = block_cmp_histogram;
-        histogram.Clear(256);
-        int bw_bytes = bw * c.bypp;
-        // Build frequency histogram of byte values for src[] ^ src2[]
-        for (j = 0; j < bh; j++)
-        {
-            for (i = 0; i < bw_bytes; i++)
-            {
-                int t = src[i] ^ src2[i];
-                histogram[t]++;
-            }
-            src += stride;
-            src2 += stride2;
-        }
-        // If not all the xored values were 0, then the blocks are different
-        xored = (histogram.V < bw_bytes * bh ? 1 : 0);
-        // Exit early if blocks are equal
-        if (xored == 0)
-        {
-            return 0;
-        }
-        // Sum the entropy of all values
-        for (i = 0; i < 256; i++)
-        {
-            sum += c.score_tab[histogram[i]];
-        }
-        return sum;
-    }
-
-    public sealed class ZmbvEncContext : ICStruct<ZmbvEncContext>
-    {
-        public AVCodecContext avctx;
-        public int lrange;
-        public int urange;
-        public PU8 comp_buf;
-        public PU8 work_buf;
-        public PU8 pal = PU8.New(768);
-        public PU32 pal2 = PU32.New(256);
-        public PU8 prev;
-        public PU8 prev_buf;
-        public int pstride;
-        public int comp_size;
-        public int keyint;
-        public int curfrm;
-        public int bypp;
-        public int fmt;
-        public FFZStream zstream = new();
-        public PS32 score_tab = PS32.New(1025);
-        public void CopyFrom(ZmbvEncContext o) { avctx = o.avctx; lrange = o.lrange; urange = o.urange; comp_buf = o.comp_buf; work_buf = o.work_buf; pal.CopyFrom(o.pal); pal2.CopyFrom(o.pal2); prev = o.prev; prev_buf = o.prev_buf; pstride = o.pstride; comp_size = o.comp_size; keyint = o.keyint; curfrm = o.curfrm; bypp = o.bypp; fmt = o.fmt; zstream.CopyFrom(o.zstream); score_tab.CopyFrom(o.score_tab); }
-        public void Clear() { avctx = null; lrange = 0; urange = 0; comp_buf = default; work_buf = default; pal.Clear(768); pal2.Clear(256); prev = default; prev_buf = default; pstride = 0; comp_size = 0; keyint = 0; curfrm = 0; bypp = 0; fmt = 0; zstream.Clear(); score_tab.Clear(1025); }
-    }
-
-    /// <summary>Motion estimation function TODO make better ME decisions</summary>
-    public int zmbv_me(ZmbvEncContext c, PU8 src, int sstride, PU8 prev, int pstride, int x, int y, ref int mx, ref int my, ref int xored)
-    {
-        int dx = 0;
-        int dy = 0;
-        int txored = 0;
-        int tv = 0;
-        int bv = 0;
-        int bw = 0;
-        int bh = 0;
-        int mx0 = 0;
-        int my0 = 0;
-        mx0 = mx;
-        my0 = my;
-        bw = imin(ZMBV_BLOCK, c.avctx.width - x);
-        bh = imin(ZMBV_BLOCK, c.avctx.height - y);
-        // Try (0,0)
-        bv = block_cmp(c, src, sstride, prev, pstride, bw, bh, ref xored);
-        mx = my = 0;
-        if (bv == 0)
-        {
-            return 0;
-        }
-        // Try previous block's MV (if not 0,0)
-        if (mx0 != 0 || my0 != 0)
-        {
-            tv = block_cmp(c, src, sstride, prev + (mx0 * c.bypp + my0 * pstride), pstride, bw, bh, ref txored);
-            if (tv < bv)
-            {
-                bv = tv;
-                mx = mx0;
-                my = my0;
-                xored = txored;
-                if (bv == 0)
-                {
-                    return 0;
-                }
-            }
-        }
-        // Try other MVs from top-to-bottom, left-to-right
-        for (dy = -c.lrange; dy <= c.urange; dy++)
-        {
-            for (dx = -c.lrange; dx <= c.urange; dx++)
-            {
-                if (dx == 0 && dy == 0)
-                {
-                    continue;
-                }
-                if (dx == mx0 && dy == my0)
-                {
-                    continue;
-                }
-                tv = block_cmp(c, src, sstride, prev + (dx * c.bypp + dy * pstride), pstride, bw, bh, ref txored);
-                if (tv < bv)
-                {
-                    bv = tv;
-                    mx = dx;
-                    my = dy;
-                    xored = txored;
-                    if (bv == 0)
-                    {
-                        return 0;
-                    }
-                }
-            }
-        }
-        return bv;
-    }
 
     public int encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame pict, ref int got_packet)
     {
@@ -255,10 +126,8 @@ internal partial class ZmbvEnc : Dsp
                     {
                         for (j = 0; j < bh2; j++)
                         {
-                            for (i = 0; i < bw2 * c.bypp; i++)
-                            {
-                                c.work_buf[work_size++] = (byte)(tsrc[i] ^ tprev[i]);
-                            }
+                            c2cs_xor(c.work_buf + work_size, tsrc, tprev, bw2 * c.bypp);
+                            work_size += bw2 * c.bypp;
                             tsrc += p.linesize.V;
                             tprev += c.pstride;
                         }
@@ -312,6 +181,29 @@ internal partial class ZmbvEnc : Dsp
         memcpy(buf, c.comp_buf, (int)zstream.total_out);
         got_packet = 1;
         return 0;
+    }
+
+    public sealed class ZmbvEncContext : ICStruct<ZmbvEncContext>
+    {
+        public AVCodecContext avctx;
+        public int lrange;
+        public int urange;
+        public PU8 comp_buf;
+        public PU8 work_buf;
+        public PU8 pal = PU8.New(768);
+        public PU32 pal2 = PU32.New(256);
+        public PU8 prev;
+        public PU8 prev_buf;
+        public int pstride;
+        public int comp_size;
+        public int keyint;
+        public int curfrm;
+        public int bypp;
+        public int fmt;
+        public FFZStream zstream = new();
+        public PS32 score_tab = PS32.New(1025);
+        public void CopyFrom(ZmbvEncContext o) { avctx = o.avctx; lrange = o.lrange; urange = o.urange; comp_buf = o.comp_buf; work_buf = o.work_buf; pal.CopyFrom(o.pal); pal2.CopyFrom(o.pal2); prev = o.prev; prev_buf = o.prev_buf; pstride = o.pstride; comp_size = o.comp_size; keyint = o.keyint; curfrm = o.curfrm; bypp = o.bypp; fmt = o.fmt; zstream.CopyFrom(o.zstream); score_tab.CopyFrom(o.score_tab); }
+        public void Clear() { avctx = null; lrange = 0; urange = 0; comp_buf = default; work_buf = default; pal.Clear(768); pal2.Clear(256); prev = default; prev_buf = default; pstride = 0; comp_size = 0; keyint = 0; curfrm = 0; bypp = 0; fmt = 0; zstream.Clear(); score_tab.Clear(1025); }
     }
 
     public int encode_end(AVCodecContext avctx)

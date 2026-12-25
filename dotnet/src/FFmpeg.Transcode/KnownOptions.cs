@@ -45,6 +45,8 @@ internal static partial class KnownOptions
         "cpu-used speed lag-in-frames rc_lookahead arnr-maxframes arnr-strength arnr-type arnr_max_frames arnr_strength arnr_type tune deadline quality error-resilient " +
         "max-intra-rate crf static-thresh drop-threshold noise-sensitivity undershoot-pct overshoot-pct ts-parameters vp8flags sharpness auto-alt-ref lossless " +
         "tile-columns tile-rows frame-parallel aq-mode row-mt tune-content corpus-complexity enable-tpl min-gf-interval screen-content-mode " +
+        "loopfilter max_nal_size allow_skip_frames rc_mode " + // libopenh264
+        "kvazaar-params " + // libkvazaar
         "abr reservoir " +
         "area extract frames_per_packet joint_stereo lpc_passes mode optimize_mono opus_delay " +
         "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids").Split(' ')];

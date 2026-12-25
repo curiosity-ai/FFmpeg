@@ -132,15 +132,6 @@ internal partial class Dsp
         }
     }
 
-    public sealed class Node : ICStruct<Node>
-    {
-        public short sym;
-        public short n0;
-        public uint count;
-        public void CopyFrom(Node o) { sym = o.sym; n0 = o.n0; count = o.count; }
-        public void Clear() { sym = 0; n0 = 0; count = 0; }
-    }
-
     public int build_huff_tree(VLC vlc, SPtr<Node> nodes, int head, int flags, int nb_bits, object logctx)
     {
         int no_zero_count = ((flags & 2) == 0 ? 1 : 0);

@@ -213,7 +213,8 @@ internal abstract partial class CLib
     }
     public static int snprintf(PS8 d, ulong n, string f, double v)
     {
-        string s = f.Replace("%f", v.ToString("F6", System.Globalization.CultureInfo.InvariantCulture));
+        string number = double.IsInfinity(v) ? v > 0 ? "inf" : "-inf" : double.IsNaN(v) ? "nan" : v.ToString("F6", System.Globalization.CultureInfo.InvariantCulture);
+        string s = f.Replace("%f", number);
         av_strlcpy(d, Utf8(s), n);
         return s.Length;
     }

@@ -94,9 +94,10 @@ public sealed class RawVideoDecoder : Decoder
         var f = NewFrame();
         try
         {
-            f.AllocVideo(fmt, w, h, pool: Pictures);
-            if (expand)
+            if (!expand && !_pal8 && !_flip && tag != Bytes.Tag("yuv2") && tag != Bytes.Tag("b64a") && !(d.BitsPerPixel == 16 && bpcs is > 8 and < 16)) CopyPlanes(f, d, src, pkt, true);
+            else if (expand)
             {
+                f.AllocVideo(fmt, w, h, pool: Pictures);
                 int bits = _mono ? 1 : bpcs != 0 ? bpcs : 8;
                 if (stride < ((long)w * bits + 7) / 8) throw FFmpegException.InvalidData($"Packet too small ({src.Length})");
                 for (int y = 0; y < h; y++)
@@ -111,7 +112,7 @@ public sealed class RawVideoDecoder : Decoder
             else
             {
                 if (d.BitsPerPixel == 16 && bpcs is > 8 and < 16) src = Scale16(src, bpcs, d.Has(PixFmtFlags.BigEndian), w * h);
-                CopyPlanes(f, d, src, pkt);
+                CopyPlanes(f, d, src, pkt, false);
             }
         }
         catch
@@ -154,8 +155,11 @@ public sealed class RawVideoDecoder : Decoder
         return scaled;
     }
 
-    /// <summary>av_image_fill_arrays plus the per-FourCC layout fix-ups of raw_decode.</summary>
-    private void CopyPlanes(Frame f, PixFmtDescriptor d, ReadOnlySpan<byte> src, Packet pkt)
+    /// <summary>
+    /// av_image_fill_arrays plus the per-FourCC layout fix-ups of raw_decode. With share the frame refers to the packet, as in C;
+    /// rows are without padding there, so the buffer is marked as read-only.
+    /// </summary>
+    private void CopyPlanes(Frame f, PixFmtDescriptor d, ReadOnlySpan<byte> src, Packet pkt, bool share)
     {
         int w = Par.Width, h = Par.Height, size = src.Length, planes = _pal8 ? 1 : d.PlaneCount;
         uint tag = Par.CodecTag;
@@ -176,6 +180,7 @@ public sealed class RawVideoDecoder : Decoder
             var t = new byte[total];
             src.CopyTo(t);
             src = t;
+            share = false;
         }
         if (fmt is PixelFormat.Rgb24 or PixelFormat.Bgr24 or PixelFormat.Gray or PixelFormat.Rgb555le or PixelFormat.Rgb555be or PixelFormat.Rgb565le or
             PixelFormat.Monow or PixelFormat.Monob or PixelFormat.Pal8 && tag != Bytes.Tag("uncv") && (long)Align(ls[0], 4) * h <= size) ls[0] = Align(ls[0], 4);
@@ -191,6 +196,14 @@ public sealed class RawVideoDecoder : Decoder
             off[1] += extra;
             off[2] += extra * 5 / 4;
         }
+        if (share)
+        {
+            (f.PixelFormat, f.Width, f.Height) = (fmt, w, h);
+            int start = b0 + pkt.Storage.Offset;
+            for (int p = 0; p < planes; p++) f.SetPlane(p, new() { Buffer = pkt.ShareReadOnly(), Offset = start + off[p], Stride = ls[p] });
+            return;
+        }
+        f.AllocVideo(fmt, w, h, pool: Pictures);
         for (int p = 0; p < planes; p++)
         {
             int line = d.LineSize(p, w), rows = d.PlaneHeight(p, h);

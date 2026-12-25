@@ -159,6 +159,45 @@ public static class PcmDsp
         for (; data.Length >= 4; data = data[4..]) BinaryPrimitives.WriteSingleLittleEndian(data, BinaryPrimitives.ReadSingleLittleEndian(data) * scale);
     }
 
+    /// <summary>The bits of 0 to 15 in reversed order.</summary>
+    private static Vector128<byte> ReversedNibbles => Vector128.Create((byte)0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15);
+
+    /// <summary>D-Cinema audio: the bits of a 16-bit sample in reversed order, 4 bits for sync flags on top and 4 below. By nibbles, 5 samples at a time.</summary>
+    public static void PackCinema(ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        for (; src.Length >= 16 && dst.Length >= 16; src = src[10..], dst = dst[15..])
+        {
+            var x = Vector128.Create(src);
+            var low = Vector128.ShuffleNative(ReversedNibbles, x & Vector128.Create((byte)15));
+            var high = Vector128.ShuffleNative(ReversedNibbles, x >>> 4) << 4;
+            (Vector128.Shuffle(low, Vector128.Create((byte)0, 1, 255, 2, 3, 255, 4, 5, 255, 6, 7, 255, 8, 9, 255, 255))
+                | Vector128.Shuffle(high, Vector128.Create((byte)255, 0, 1, 255, 2, 3, 255, 4, 5, 255, 6, 7, 255, 8, 9, 255))).CopyTo(dst);
+        }
+        for (; src.Length >= 2; src = src[2..], dst = dst[3..])
+        {
+            int v = (Reverse(src[1]) + (Reverse(src[0]) << 8)) << 4;
+            (dst[0], dst[1], dst[2]) = ((byte)(v >> 16), (byte)(v >> 8), (byte)v);
+        }
+    }
+
+    /// <summary>The reverse of <see cref="PackCinema"/>.</summary>
+    public static void ExpandCinema(ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        for (; src.Length >= 16 && dst.Length >= 16; src = src[15..], dst = dst[10..])
+        {
+            var x = Vector128.Create(src);
+            var low = Vector128.ShuffleNative(ReversedNibbles, x & Vector128.Create((byte)15));
+            var high = Vector128.ShuffleNative(ReversedNibbles, x >>> 4) << 4;
+            (Vector128.Shuffle(low, Vector128.Create((byte)0, 1, 3, 4, 6, 7, 9, 10, 12, 13, 255, 255, 255, 255, 255, 255))
+                | Vector128.Shuffle(high, Vector128.Create((byte)1, 2, 4, 5, 7, 8, 10, 11, 13, 14, 255, 255, 255, 255, 255, 255))).CopyTo(dst);
+        }
+        for (; src.Length >= 3; src = src[3..], dst = dst[2..])
+        {
+            int v = (src[0] << 16 | src[1] << 8 | src[2]) >> 4;
+            BinaryPrimitives.WriteUInt16LittleEndian(dst, (ushort)(Reverse(v >> 8) + (Reverse(v) << 8)));
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static byte Reverse(int b) => (byte)(((ulong)(b & 255) * 0x0202020202 & 0x010884422010) % 1023);
 }

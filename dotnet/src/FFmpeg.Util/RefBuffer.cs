@@ -11,7 +11,7 @@ public sealed class RefBuffer
 {
     private byte[]? _array;
     private int _refs = 1;
-    private bool _pooled;
+    private bool _pooled, _readOnly;
     private readonly Stack<byte[]>? _pool;
 
     private RefBuffer(byte[] array, int length, bool pooled, Stack<byte[]>? pool = null) => (_array, Length, _pooled, _pool) = (array, length, pooled, pool);
@@ -19,7 +19,9 @@ public sealed class RefBuffer
     public int Length { get; private set; }
     public byte[] Array => _array ?? throw new ObjectDisposedException(nameof(RefBuffer));
     public Span<byte> Span => Array.AsSpan(0, Length);
-    public bool IsWritable => Volatile.Read(ref _refs) == 1;
+    public bool IsWritable => Volatile.Read(ref _refs) == 1 && !_readOnly;
+    /// <summary>Whoever wants to change the contents has to copy them, even with the only reference: for pictures whose rows have no padding.</summary>
+    public void SetReadOnly() => _readOnly = true;
 
     public static RefBuffer Rent(int length) => new(ArrayPool<byte>.Shared.Rent(Math.Max(length, 1)), length, true);
     /// <summary>A buffer that goes back to <paramref name="pool"/>.</summary>
@@ -39,7 +41,7 @@ public sealed class RefBuffer
         dead = null;
         if (b._array is not null || b._refs != 0) throw new InvalidOperationException("RefBuffer is still in use");
         b._array = ArrayPool<byte>.Shared.Rent(Math.Max(length, 1));
-        (b.Length, b._pooled, b._refs) = (length, true, 1);
+        (b.Length, b._pooled, b._refs, b._readOnly) = (length, true, 1, false);
         return b;
     }
     /// <summary>Wraps an array owned by the caller; it is never returned to a pool.</summary>

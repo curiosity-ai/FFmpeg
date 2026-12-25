@@ -41,6 +41,8 @@ public partial class LicenceTests
             Assert.DoesNotMatch("(?<!L)GPL-[23]", header);
             // these two are only named as the users of the code that the file ports
             if (f.EndsWith("GrayBlur.cs")) continue;
+            // and these two say which part of an LGPL file is not a port
+            if (Path.GetFileName(f) is "CodecView.cs" or "PerlinSource.cs") header = Regex.Replace(header, @"\w+\.c of FFmpeg \(GPL\), is written anew", "");
             Assert.Empty(FileNames().Matches(header).Select(static m => m.Value).Where(gpl.Contains).Select(n => $"{f}: {n}"));
         }
         Assert.True(found > 15);
