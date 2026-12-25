@@ -36,6 +36,10 @@ internal struct VpxRac
         _endReached = 0;
     }
 
+    /// <summary>Takes over the state of a local copy of this decoder; leaves out the buffer, whose store would need a write barrier.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Update(in VpxRac copy) => (_value, _high, _count, _pos, _endReached) = (copy._value, copy._high, copy._count, copy._pos, copy._endReached);
+
     /// <summary>vpx_rac_is_end: true when the data ended some calls ago.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool IsEnd()

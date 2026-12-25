@@ -22,7 +22,7 @@ internal sealed class VvcCabac
         return Range << 17 >= Low;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public int Fetch()
     {
         var b = new ReadOnlySpan<byte>(Buf, Pos, 2);
@@ -55,6 +55,39 @@ internal static partial class Vvc
         if ((low & 0xFFFF) == 0) low += c.Fetch() << (BitOperations.TrailingZeroCount(low) - 16);
         c.Low = low;
         return bit;
+    }
+
+    /// <summary>The same with the state of the decoder in local variables.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Bin(VvcCabac c, ref int low, ref int range, ref VvcCabacState s)
+    {
+        int state0 = s.State[0], state1 = s.State[1], state = state0 + state1;
+        int mps = state >> 14;
+        int probability = (state >> 9) ^ (-mps & 63);
+        int lps = (((range >> 5) * probability) >> 1) + 4;
+        int r = range - lps, scaled = r << 17;
+        int mask = (scaled - low) >> 31;
+        low -= scaled & mask;
+        r += (lps - r) & mask;
+        int bit = mps ^ (mask & 1);
+        int shift = BitOperations.LeadingZeroCount((uint)r) - 23;
+        range = r << shift;
+        low <<= shift;
+        s.State[0] = (ushort)(state0 + ((s.Bias[2 * bit] - state0) >> s.Shift[0]) * 16);
+        s.State[1] = (ushort)(state1 + ((s.Bias[2 * bit + 1] - state1) >> s.Shift[1]));
+        if ((low & 0xFFFF) == 0) low += c.Fetch() << (BitOperations.TrailingZeroCount(low) - 16);
+        return bit;
+    }
+
+    /// <summary>GetCabacBypass with local state; <paramref name="range"/> is scaled by 1 &lt;&lt; 17.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Bypass(VvcCabac c, ref int low, int range)
+    {
+        low <<= 1;
+        if ((low & 0xFFFF) == 0) low += c.Fetch();
+        int mask = ~((low - range) >> 31);
+        low -= range & mask;
+        return mask & 1;
     }
 
     internal static int GetCabacBypass(VvcCabac c)

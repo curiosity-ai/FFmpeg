@@ -1,4 +1,5 @@
 // Port of libavcodec/h264_direct.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 namespace FFmpeg.Codec.H264;
 
 internal sealed partial class H264Slice
@@ -157,7 +158,8 @@ internal sealed partial class H264Slice
     {
         bool isB8x8 = (mbType & Mb.T8x8) != 0;
         int subMbType = Mb.L0L1;
-        Span<int> rf = stackalloc int[2], mv = stackalloc int[2];
+        var rf = new InlineArray2<int>();
+        var mv = new InlineArray2<int>();
         for (int list = 0; list < 2; list++)
         {
             int b = list * 40 + S0;

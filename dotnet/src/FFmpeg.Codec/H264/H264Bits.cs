@@ -131,6 +131,31 @@ public struct H264Bits
         return SeSlow(buf);
     }
 
+    /// <summary>Two times get_se_golomb, added to the halves of the motion vector mv.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int AddSe2(int mv)
+    {
+        ulong w = BinaryPrimitives.ReadUInt64BigEndian(Buf.AsSpan(Pos >> 3, 8)) << (Pos & 7);
+        int n = 2 * BitOperations.LeadingZeroCount(w) + 1, x, y;
+        if (n <= 17)
+        {
+            int v = (int)(w >> (64 - n));
+            w <<= n;
+            int m = 2 * BitOperations.LeadingZeroCount(w) + 1;
+            if (m <= 17)
+            {
+                int u = (int)(w >> (64 - m));
+                Skip(n + m);
+                x = (v >> 1 ^ -(v & 1)) + (v & 1);
+                y = (u >> 1 ^ -(u & 1)) + (u & 1);
+                return (ushort)(mv + x) | (mv >> 16) + y << 16;
+            }
+        }
+        x = Se();
+        y = Se();
+        return (ushort)(mv + x) | (mv >> 16) + y << 16;
+    }
+
     private int SeSlow(uint buf)
     {
         int log = BitOperations.Log2(buf | 1);

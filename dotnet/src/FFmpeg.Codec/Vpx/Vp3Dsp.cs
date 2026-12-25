@@ -1,4 +1,5 @@
 // Port of libavcodec/vp3dsp.c and libavcodec/x86/vp3dsp.asm (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -36,18 +37,26 @@ internal static class Vp3Dsp
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly(ref Vector128<short> a, ref Vector128<short> b)
+    {
+        var d = Sub(a, b);
+        a = Add(Add(b, b), d);
+        b = d;
+    }
+
+    /// <summary>One dimension; the rows pass rounds its results.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Pass(ref Vector128<short> i0, ref Vector128<short> i1, ref Vector128<short> i2, ref Vector128<short> i3,
-        ref Vector128<short> i4, ref Vector128<short> i5, ref Vector128<short> i6, ref Vector128<short> i7, Vector128<short> round)
+        ref Vector128<short> i4, ref Vector128<short> i5, ref Vector128<short> i6, ref Vector128<short> i7, bool rounded)
     {
         const short c1 = unchecked((short)64277), c2 = unchecked((short)60547), c3 = unchecked((short)54491), c4 = unchecked((short)46341);
         const short c5 = unchecked((short)36410), c6 = 25080, c7 = 12785;
-        var zero = Vector128<short>.Zero;
         var a = Add(Mul(i1, c1), Mul(i7, c7));
         var b = Sub(Mul(i1, c7), Mul(i7, c1));
         var c = Add(Mul(i3, c3), Mul(i5, c5));
         var d = Sub(Mul(i5, c3), Mul(i3, c5));
-        Butterfly(ref a, ref c, zero); // a = C., c = A - C
-        Butterfly(ref b, ref d, zero); // b = D., d = B - D
+        Butterfly(ref a, ref c); // a = C., c = A - C
+        Butterfly(ref b, ref d); // b = D., d = B - D
         var ad = Mul(c, c4);
         var bd = Mul(d, c4);
         var g = Add(Mul(i2, c2), Mul(i6, c6));
@@ -61,10 +70,21 @@ internal static class Vp3Dsp
         var add = Add(Add(ad, ad), fd);
         var ed = Sub(e, g);
         var gd = Add(Add(g, g), ed);
-        Butterfly(ref gd, ref a, round);
-        Butterfly(ref add, ref hd, round);
-        Butterfly(ref ed, ref b, round);
-        Butterfly(ref fd, ref bdd, round);
+        if (rounded)
+        {
+            var round = Vector128.Create((short)8);
+            Butterfly(ref gd, ref a, round);
+            Butterfly(ref add, ref hd, round);
+            Butterfly(ref ed, ref b, round);
+            Butterfly(ref fd, ref bdd, round);
+        }
+        else
+        {
+            Butterfly(ref gd, ref a);
+            Butterfly(ref add, ref hd);
+            Butterfly(ref ed, ref b);
+            Butterfly(ref fd, ref bdd);
+        }
         (i0, i7, i1, i2, i3, i4, i5, i6) = (gd, a, add, hd, ed, b, fd, bdd);
     }
 
@@ -86,44 +106,44 @@ internal static class Vp3Dsp
         var s = block[..64];
         Vector128<short> r0 = Vector128.Create(s), r1 = Vector128.Create(s[8..]), r2 = Vector128.Create(s[16..]), r3 = Vector128.Create(s[24..]);
         Vector128<short> r4 = Vector128.Create(s[32..]), r5 = Vector128.Create(s[40..]), r6 = Vector128.Create(s[48..]), r7 = Vector128.Create(s[56..]);
-        s.Clear();
-        Pass(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, Vector128<short>.Zero);
+        Simd.ClearBlock(s);
+        Pass(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, false);
         Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        Pass(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, Vector128.Create((short)8));
+        Pass(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7, true);
+        int two = 2 * stride; // negative for pictures stored upside down
         if (add)
         {
-            AddRow(dst, o, r0);
-            AddRow(dst, o + stride, r1);
-            AddRow(dst, o + 2 * stride, r2);
-            AddRow(dst, o + 3 * stride, r3);
-            AddRow(dst, o + 4 * stride, r4);
-            AddRow(dst, o + 5 * stride, r5);
-            AddRow(dst, o + 6 * stride, r6);
-            AddRow(dst, o + 7 * stride, r7);
+            AddRows(dst, o, stride, r0, r1);
+            AddRows(dst, o += two, stride, r2, r3);
+            AddRows(dst, o += two, stride, r4, r5);
+            AddRows(dst, o + two, stride, r6, r7);
             return;
         }
-        PutRow(dst, o, r0);
-        PutRow(dst, o + stride, r1);
-        PutRow(dst, o + 2 * stride, r2);
-        PutRow(dst, o + 3 * stride, r3);
-        PutRow(dst, o + 4 * stride, r4);
-        PutRow(dst, o + 5 * stride, r5);
-        PutRow(dst, o + 6 * stride, r6);
-        PutRow(dst, o + 7 * stride, r7);
+        PutRows(dst, o, stride, r0, r1);
+        PutRows(dst, o += two, stride, r2, r3);
+        PutRows(dst, o += two, stride, r4, r5);
+        PutRows(dst, o + two, stride, r6, r7);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void AddRow(byte[] dst, int o, Vector128<short> v)
+    private static void AddRows(byte[] d, int o, int stride, Vector128<short> v0, Vector128<short> v1)
     {
-        v = Add(Simd.Widen8(Simd.Load8(dst, o)), v >> 4);
-        Simd.Store8(dst, o, Simd.PackUs(v, v));
+        Put(d, o, stride, Add(Simd.Widen8(Simd.Load8(d, o)), v0 >> 4), Add(Simd.Widen8(Simd.Load8(d, o + stride)), v1 >> 4));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void PutRow(byte[] dst, int o, Vector128<short> v)
+    private static void PutRows(byte[] d, int o, int stride, Vector128<short> v0, Vector128<short> v1)
     {
-        v = (v >> 4) + Vector128.Create((short)128);
-        Simd.Store8(dst, o, Simd.PackUs(v, v));
+        var half = Vector128.Create((short)128);
+        Put(d, o, stride, (v0 >> 4) + half, (v1 >> 4) + half);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Put(byte[] d, int o, int stride, Vector128<short> v0, Vector128<short> v1)
+    {
+        var r = Simd.PackUs(v0, v1).AsUInt64();
+        BinaryPrimitives.WriteUInt64LittleEndian(d.AsSpan(o, 8), r.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(d.AsSpan(o + stride, 8), r.GetElement(1));
     }
 
     public static void DcAdd(byte[] dst, int o, int stride, int dc)

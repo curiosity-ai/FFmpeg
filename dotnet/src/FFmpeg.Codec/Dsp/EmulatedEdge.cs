@@ -43,13 +43,17 @@ internal static class EmulatedEdge
     /// <summary>Blocks of up to 32 bytes: every row is one or two overlapping vectors.</summary>
     private static void Copy32(byte[] dst, int o, int dstStride, byte[] src, int origin, int srcStride, int left, int copy, int right, int blockH, int x, int y, int w, int h)
     {
-        for (int i = 0; i < blockH; i++, o += dstStride)
+        // rows above and below the picture repeat the first and the last one
+        int above = Math.Clamp(-y, 0, blockH - 1), body = Math.Clamp(h - Math.Max(y, 0), 1, blockH - above), below = blockH - above - body, row = Math.Clamp(y, 0, h - 1) * srcStride + origin;
+        int n = left + copy + right, first = o + above * dstStride, last = first;
+        for (int i = 0, at = first; i < body; i++, last = at, at += dstStride, row += srcStride)
         {
-            int row = origin + Math.Clamp(y + i, 0, h - 1) * srcStride;
-            CopyRow(new ReadOnlySpan<byte>(src, row + x, copy), new Span<byte>(dst, o + left, copy));
-            if (left > 0) FillRow(new Span<byte>(dst, o, left), src[row]);
-            if (right > 0) FillRow(new Span<byte>(dst, o + left + copy, right), src[row + w - 1]);
+            CopyRow(new ReadOnlySpan<byte>(src, row + x, copy), new Span<byte>(dst, at + left, copy));
+            if (left > 0) FillRow(new Span<byte>(dst, at, left), src[row]);
+            if (right > 0) FillRow(new Span<byte>(dst, at + left + copy, right), src[row + w - 1]);
         }
+        for (int i = 1; i <= above; i++) CopyRow(new ReadOnlySpan<byte>(dst, first, n), new Span<byte>(dst, first - i * dstStride, n));
+        for (int i = 1; i <= below; i++) CopyRow(new ReadOnlySpan<byte>(dst, last, n), new Span<byte>(dst, last + i * dstStride, n));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

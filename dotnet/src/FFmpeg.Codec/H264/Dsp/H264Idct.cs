@@ -39,7 +39,7 @@ internal static class H264Idct
     {
         var blk = coef.AsSpan(c, 32);
         Vector128<short> r0 = Row2(blk, 0), r1 = Row2(blk, 4), r2 = Row2(blk, 8), r3 = Row2(blk, 12);
-        blk.Clear();
+        Simd.ClearBlock(blk);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
         // transpose both halves
         Vector128<int> a = Simd.ZipLow(r0, r1).AsInt32(), b = Simd.ZipLow(r2, r3).AsInt32();
@@ -66,7 +66,7 @@ internal static class H264Idct
     {
         var blk = coef.AsSpan(c, 16);
         Vector128<short> r01 = Row(blk, 0), r23 = Row(blk, 8);
-        blk.Clear();
+        Simd.ClearBlock(blk);
         Vector128<short> r0 = r01, r1 = Vector128.Shuffle(r01.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
         Vector128<short> r2 = r23, r3 = Vector128.Shuffle(r23.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
@@ -106,7 +106,7 @@ internal static class H264Idct
         var blk = coef.AsSpan(c, 64);
         Vector128<short> r0 = Row(blk, 0), r1 = Row(blk, 8), r2 = Row(blk, 16), r3 = Row(blk, 24);
         Vector128<short> r4 = Row(blk, 32), r5 = Row(blk, 40), r6 = Row(blk, 48), r7 = Row(blk, 56);
-        blk.Clear();
+        Simd.ClearBlock(blk);
         Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         r0 += Vector128.Create((short)32);
@@ -160,7 +160,7 @@ internal static class H264Idct
         var r1 = Vector128.Create<int>(blk.Slice(4, 4));
         var r2 = Vector128.Create<int>(blk.Slice(8, 4));
         var r3 = Vector128.Create<int>(blk.Slice(12, 4));
-        blk.Clear();
+        Simd.ClearBlock(blk);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
         Simd.Transpose4(ref r0, ref r1, ref r2, ref r3);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
@@ -217,7 +217,7 @@ internal static class H264Idct
         var r5 = Vector256.Create<int>(blk.Slice(40, 8));
         var r6 = Vector256.Create<int>(blk.Slice(48, 8));
         var r7 = Vector256.Create<int>(blk.Slice(56, 8));
-        blk.Clear();
+        Simd.ClearBlock(blk);
         Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
@@ -325,7 +325,7 @@ internal static class H264Idct
         for (int y = 0; y < n; y++, o += stride)
             for (int x = 0; x < n; x++)
                 P.Set(dst, o + x * P.Size, P.Get(dst, o + x * P.Size) + blk[y * n + x]);
-        blk.Clear();
+        Simd.ClearBlock(blk);
     }
 
     private static int Wrap(int v, bool wide) => wide ? v : (short)v;
@@ -333,7 +333,7 @@ internal static class H264Idct
     /// <summary>ff_h264_luma_dc_dequant_idct: writes the DC of 16 blocks of 16 coefficients.</summary>
     public static void LumaDc(Span<int> output, ReadOnlySpan<int> input, int qmul, bool wide)
     {
-        Span<int> t = stackalloc int[16];
+        var t = new InlineArray16<int>();
         input = input[..16];
         output = output[..256];
         for (int i = 0; i < 16; i += 4)
@@ -357,7 +357,7 @@ internal static class H264Idct
 
     public static void ChromaDc422(Span<int> b, int qmul, bool wide)
     {
-        Span<int> t = stackalloc int[8];
+        var t = new InlineArray8<int>();
         for (int i = 0; i < 4; i++)
         {
             t[2 * i] = b[32 * i] + b[32 * i + 16];

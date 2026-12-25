@@ -13,7 +13,6 @@ internal sealed partial class H264Slice
     private int _yOff, _cbOff, _crOff, _ls, _uvls;
     private byte[] _topBorders = [];
     private readonly byte[] _emu = new byte[EmuStride * 24 + 64];
-    private readonly byte[] _biY = new byte[BiStride * 16 + 64], _biCb = new byte[BiStride * 16 + 64], _biCr = new byte[BiStride * 16 + 64];
 
     /// <summary>Byte position of the 4x4 blocks inside a macroblock, in samples.</summary>
     private static ReadOnlySpan<byte> BlkX => [0, 4, 0, 4, 8, 12, 8, 12, 0, 4, 0, 4, 8, 12, 8, 12];
@@ -31,6 +30,7 @@ internal sealed partial class H264Slice
             (_cr, _crOff) = (p[2].Buffer!.Array, p[2].Offset);
         }
         else _uvls = 0;
+        (_picture.Y, _picture.Cb, _picture.Cr) = (_y, _cb, _cr);
     }
 
     /// <summary>ff_h264_hl_decode_mb.</summary>
@@ -223,28 +223,50 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>backup_mb_border: saves the last rows of a macroblock (pair) before it is filtered.</summary>
-    private void BackupBorder(int y, int cb, int cr, int ls, int uvls, int s)
+    private void BackupBorder<P>(int y, int cb, int cr, int ls, int uvls) where P : struct, IPixel
     {
         int topIdx = 1, ch = _chromaIdc >= 2 ? 16 : 8;
         if (_frameMbaff)
         {
             if ((MbY & 1) != 0)
             {
-                if (!MbField) SaveBorder(0, y + 14 * ls, cb + (ch - 2) * uvls, cr + (ch - 2) * uvls, s);
+                if (!MbField) SaveBorder<P>(0, y + 14 * ls, cb + (ch - 2) * uvls, cr + (ch - 2) * uvls);
             }
             else if (MbField) topIdx = 0;
             else return;
         }
-        SaveBorder(topIdx, y + 15 * ls, cb + (ch - 1) * uvls, cr + (ch - 1) * uvls, s);
+        SaveBorder<P>(topIdx, y + 15 * ls, cb + (ch - 1) * uvls, cr + (ch - 1) * uvls);
     }
 
-    private void SaveBorder(int idx, int y, int cb, int cr, int s)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SaveBorder<P>(int idx, int y, int cb, int cr) where P : struct, IPixel
     {
-        var d = _topBorders.AsSpan((idx * (_mbStride + 1) + MbX + 1) * BorderSize, BorderSize);
-        _y.AsSpan(y, 16 * s).CopyTo(d);
-        int cw = (_chromaIdc == 3 ? 16 : 8) * s;
-        _cb.AsSpan(cb, cw).CopyTo(d[(16 * s)..]);
-        _cr.AsSpan(cr, cw).CopyTo(d[(16 * s + cw)..]);
+        int d = (idx * (_mbStride + 1) + MbX + 1) * BorderSize;
+        byte[] b = _topBorders;
+        CopyRow16<P>(_y, y, b, d);
+        d += 16 * P.Size;
+        if (_chromaIdc == 3)
+        {
+            CopyRow16<P>(_cb, cb, b, d);
+            CopyRow16<P>(_cr, cr, b, d + 16 * P.Size);
+        }
+        else if (P.Size == 1)
+        {
+            Simd.Store8(b, d, Simd.Load8(_cb, cb));
+            Simd.Store8(b, d + 8, Simd.Load8(_cr, cr));
+        }
+        else
+        {
+            Simd.Store16(b, d, Simd.Load16(_cb, cb));
+            Simd.Store16(b, d + 16, Simd.Load16(_cr, cr));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void CopyRow16<P>(byte[] s, int so, byte[] d, int o) where P : struct, IPixel
+    {
+        Simd.Store16(d, o, Simd.Load16(s, so));
+        if (P.Size == 2) Simd.Store16(d, o + 16, Simd.Load16(s, so + 16));
     }
 
     // residual and intra prediction
@@ -414,94 +436,106 @@ internal sealed partial class H264Slice
 
     // motion compensation
 
+    /// <summary>Where predictions are stored: a macroblock of the picture, or the second operand of a weighted sum.</summary>
+    private sealed class McTarget
+    {
+        public byte[] Y = [], Cb = [], Cr = [];
+        public int YOff, CbOff, CrOff, YStride, CStride;
+    }
+
+    private readonly McTarget _picture = new();
+    private readonly McTarget _scratch = new()
+    {
+        Y = new byte[BiStride * 16 + 64], Cb = new byte[BiStride * 16 + 64], Cr = new byte[BiStride * 16 + 64], YStride = BiStride, CStride = BiStride,
+    };
+
+    /// <summary>The lists a partition uses: bit 0 for list 0, bit 1 for list 1.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Lists(int type, int part) => type >> (12 + part) & 1 | type >> (13 + part) & 2;
+
     private void Motion<P>(int mbType, int y, int cb, int cr, int ls, int uvls) where P : struct, IPixel
     {
-        if ((mbType & Mb.T16x16) != 0)
-            McPart<P>(S0, 16, 16, y, cb, cr, ls, uvls, 0, 0, Mb.IsDir(mbType, 0, 0), Mb.IsDir(mbType, 0, 1));
+        var d = _picture;
+        (d.YOff, d.CbOff, d.CrOff, d.YStride, d.CStride) = (y, cb, cr, ls, uvls);
+        if ((mbType & Mb.T16x16) != 0) McPart<P>(S0, 16, 16, 0, 0, Lists(mbType, 0));
         else if ((mbType & Mb.T16x8) != 0)
         {
-            McPart<P>(S0, 16, 8, y, cb, cr, ls, uvls, 0, 0, Mb.IsDir(mbType, 0, 0), Mb.IsDir(mbType, 0, 1));
-            McPart<P>(S0 + 16, 16, 8, y, cb, cr, ls, uvls, 0, 8, Mb.IsDir(mbType, 1, 0), Mb.IsDir(mbType, 1, 1));
+            McPart<P>(S0, 16, 8, 0, 0, Lists(mbType, 0));
+            McPart<P>(S0 + 16, 16, 8, 0, 8, Lists(mbType, 1));
         }
         else if ((mbType & Mb.T8x16) != 0)
         {
-            McPart<P>(S0, 8, 16, y, cb, cr, ls, uvls, 0, 0, Mb.IsDir(mbType, 0, 0), Mb.IsDir(mbType, 0, 1));
-            McPart<P>(S0 + 2, 8, 16, y, cb, cr, ls, uvls, 8, 0, Mb.IsDir(mbType, 1, 0), Mb.IsDir(mbType, 1, 1));
+            McPart<P>(S0, 8, 16, 0, 0, Lists(mbType, 0));
+            McPart<P>(S0 + 2, 8, 16, 8, 0, Lists(mbType, 1));
         }
         else
             for (int i = 0; i < 4; i++)
             {
-                int sub = _subMbType[i], x0 = (i & 1) * 8, y0 = (i >> 1) * 8, idx = S0 + (i & 1) * 2 + (i >> 1) * 16;
-                bool l0 = Mb.IsDir(sub, 0, 0), l1 = Mb.IsDir(sub, 0, 1);
-                if ((sub & Mb.T16x16) != 0) McPart<P>(idx, 8, 8, y, cb, cr, ls, uvls, x0, y0, l0, l1);
+                int sub = _subMbType[i], x0 = (i & 1) * 8, y0 = (i >> 1) * 8, idx = S0 + (i & 1) * 2 + (i >> 1) * 16, lists = Lists(sub, 0);
+                if ((sub & Mb.T16x16) != 0) McPart<P>(idx, 8, 8, x0, y0, lists);
                 else if ((sub & Mb.T16x8) != 0)
                 {
-                    McPart<P>(idx, 8, 4, y, cb, cr, ls, uvls, x0, y0, l0, l1);
-                    McPart<P>(idx + 8, 8, 4, y, cb, cr, ls, uvls, x0, y0 + 4, l0, l1);
+                    McPart<P>(idx, 8, 4, x0, y0, lists);
+                    McPart<P>(idx + 8, 8, 4, x0, y0 + 4, lists);
                 }
                 else if ((sub & Mb.T8x16) != 0)
                 {
-                    McPart<P>(idx, 4, 8, y, cb, cr, ls, uvls, x0, y0, l0, l1);
-                    McPart<P>(idx + 1, 4, 8, y, cb, cr, ls, uvls, x0 + 4, y0, l0, l1);
+                    McPart<P>(idx, 4, 8, x0, y0, lists);
+                    McPart<P>(idx + 1, 4, 8, x0 + 4, y0, lists);
                 }
                 else
-                    for (int j = 0; j < 4; j++)
-                        McPart<P>(idx + (j & 1) + (j >> 1) * 8, 4, 4, y, cb, cr, ls, uvls, x0 + (j & 1) * 4, y0 + (j >> 1) * 4, l0, l1);
+                    for (int j = 0; j < 4; j++) McPart<P>(idx + (j & 1) + (j >> 1) * 8, 4, 4, x0 + (j & 1) * 4, y0 + (j >> 1) * 4, lists);
             }
     }
 
     /// <summary>mc_part: predicts the w x h partition at sample position (x, y) of the macroblock, whose cache index is idx.</summary>
-    private void McPart<P>(int idx, int w, int h, int dy, int dcb, int dcr, int ls, int uvls, int x, int y, bool l0, bool l1) where P : struct, IPixel
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void McPart<P>(int idx, int w, int h, int x, int y, int lists) where P : struct, IPixel
     {
-        int s = P.Size, sx = _chromaIdc == 3 ? 0 : 1, sy = _chromaIdc < 2 ? 1 : 0;
-        dy += x * s + y * ls;
-        int coff = (x >> sx) * s + (y >> sy) * uvls;
-        dcb += coff;
-        dcr += coff;
-        int px = 16 * MbX + x, py = 16 * (MbField ? MbY >> 1 : MbY) + y;
         int r0 = _refCache[idx], r1 = _refCache[40 + idx];
-        if ((l0 && (uint)r0 >= 48u) || (l1 && (uint)r1 >= 48u)) return;
+        if (((lists & 1) != 0 && (uint)r0 >= 48u) || ((lists & 2) != 0 && (uint)r1 >= 48u)) return;
         if (Pwt.UseWeight != 0)
         {
-            int w0 = l0 && l1 && Pwt.UseWeight == 2 ? Pwt.Implicit[(r0 * 48 + r1) * 2 + (MbY & 1)] : 32;
+            int w0 = lists == 3 && Pwt.UseWeight == 2 ? Pwt.Implicit[(r0 * 48 + r1) * 2 + (MbY & 1)] : 32;
             if (w0 != 32 || Pwt.UseWeight == 1)
             {
-                McWeighted<P>(idx, w, h, dy, dcb, dcr, ls, uvls, px, py, r0, r1, l0, l1, w0);
+                McWeighted<P>(idx, w, h, x, y, r0, r1, lists, w0);
                 return;
             }
         }
-        if (l0) McDir<P, H264Qpel.Put>(ref RefList[r0], _mvCache[idx], w, h, _y, dy, ls, _cb, dcb, _cr, dcr, uvls, px, py);
-        if (!l1) return;
-        if (l0) McDir<P, H264Qpel.AvgOp>(ref RefList[48 + r1], _mvCache[40 + idx], w, h, _y, dy, ls, _cb, dcb, _cr, dcr, uvls, px, py);
-        else McDir<P, H264Qpel.Put>(ref RefList[48 + r1], _mvCache[40 + idx], w, h, _y, dy, ls, _cb, dcb, _cr, dcr, uvls, px, py);
+        if ((lists & 1) != 0) McDir<P, H264Qpel.Put>(_picture, ref RefList[r0], _mvCache[idx], w, h, x, y);
+        if (lists == 3) McDir<P, H264Qpel.AvgOp>(_picture, ref RefList[48 + r1], _mvCache[40 + idx], w, h, x, y);
+        else if (lists == 2) McDir<P, H264Qpel.Put>(_picture, ref RefList[48 + r1], _mvCache[40 + idx], w, h, x, y);
     }
 
-    private void McWeighted<P>(int idx, int w, int h, int dy, int dcb, int dcr, int ls, int uvls, int px, int py, int r0, int r1, bool l0, bool l1, int w0)
-        where P : struct, IPixel
+    private void McWeighted<P>(int idx, int w, int h, int x, int y, int r0, int r1, int lists, int w0) where P : struct, IPixel
     {
-        int cw = _chromaIdc == 3 ? w : w >> 1, ch = _chromaIdc < 2 ? h >> 1 : h;
+        McTarget d = _picture, t = _scratch;
+        int sx = _chromaIdc == 3 ? 0 : 1, sy = _chromaIdc < 2 ? 1 : 0, cw = w >> sx, ch = h >> sy, s = P.Size, ls = d.YStride, uvls = d.CStride;
+        int dy = d.YOff + x * s + y * ls, dc = (x >> sx) * s + (y >> sy) * uvls, dcb = d.CbOff + dc, dcr = d.CrOff + dc;
         var pwt = Pwt;
-        if (l0 && l1)
+        if (lists == 3)
         {
-            McDir<P, H264Qpel.Put>(ref RefList[r0], _mvCache[idx], w, h, _y, dy, ls, _cb, dcb, _cr, dcr, uvls, px, py);
-            McDir<P, H264Qpel.Put>(ref RefList[48 + r1], _mvCache[40 + idx], w, h, _biY, 0, BiStride, _biCb, 0, _biCr, 0, BiStride, px, py);
+            McDir<P, H264Qpel.Put>(d, ref RefList[r0], _mvCache[idx], w, h, x, y);
+            McDir<P, H264Qpel.Put>(t, ref RefList[48 + r1], _mvCache[40 + idx], w, h, x, y);
+            int ty = x * s + y * BiStride, tc = (x >> sx) * s + (y >> sy) * BiStride;
             if (pwt.UseWeight == 2)
             {
-                H264Weight.BiWeight<P>(_y, dy, ls, _biY, 0, BiStride, w, h, 5, w0, 64 - w0, 0);
-                H264Weight.BiWeight<P>(_cb, dcb, uvls, _biCb, 0, BiStride, cw, ch, 5, w0, 64 - w0, 0);
-                H264Weight.BiWeight<P>(_cr, dcr, uvls, _biCr, 0, BiStride, cw, ch, 5, w0, 64 - w0, 0);
+                H264Weight.BiWeight<P>(_y, dy, ls, t.Y, ty, BiStride, w, h, 5, w0, 64 - w0, 0);
+                H264Weight.BiWeight<P>(_cb, dcb, uvls, t.Cb, tc, BiStride, cw, ch, 5, w0, 64 - w0, 0);
+                H264Weight.BiWeight<P>(_cr, dcr, uvls, t.Cr, tc, BiStride, cw, ch, 5, w0, 64 - w0, 0);
                 return;
             }
             int a = r0 * 4, b = r1 * 4 + 2;
-            H264Weight.BiWeight<P>(_y, dy, ls, _biY, 0, BiStride, w, h, pwt.LumaLog2Denom, pwt.Luma[a], pwt.Luma[b], pwt.Luma[a + 1] + pwt.Luma[b + 1]);
+            H264Weight.BiWeight<P>(_y, dy, ls, t.Y, ty, BiStride, w, h, pwt.LumaLog2Denom, pwt.Luma[a], pwt.Luma[b], pwt.Luma[a + 1] + pwt.Luma[b + 1]);
             a *= 2;
             b *= 2;
-            H264Weight.BiWeight<P>(_cb, dcb, uvls, _biCb, 0, BiStride, cw, ch, pwt.ChromaLog2Denom, pwt.Chroma[a], pwt.Chroma[b], pwt.Chroma[a + 1] + pwt.Chroma[b + 1]);
-            H264Weight.BiWeight<P>(_cr, dcr, uvls, _biCr, 0, BiStride, cw, ch, pwt.ChromaLog2Denom, pwt.Chroma[a + 2], pwt.Chroma[b + 2], pwt.Chroma[a + 3] + pwt.Chroma[b + 3]);
+            H264Weight.BiWeight<P>(_cb, dcb, uvls, t.Cb, tc, BiStride, cw, ch, pwt.ChromaLog2Denom, pwt.Chroma[a], pwt.Chroma[b], pwt.Chroma[a + 1] + pwt.Chroma[b + 1]);
+            H264Weight.BiWeight<P>(_cr, dcr, uvls, t.Cr, tc, BiStride, cw, ch, pwt.ChromaLog2Denom, pwt.Chroma[a + 2], pwt.Chroma[b + 2], pwt.Chroma[a + 3] + pwt.Chroma[b + 3]);
             return;
         }
-        int list = l1 ? 1 : 0, r = l1 ? r1 : r0, k = r * 4 + list * 2;
-        McDir<P, H264Qpel.Put>(ref RefList[48 * list + r], _mvCache[40 * list + idx], w, h, _y, dy, ls, _cb, dcb, _cr, dcr, uvls, px, py);
+        int list = lists >> 1, r = list != 0 ? r1 : r0, k = r * 4 + list * 2;
+        McDir<P, H264Qpel.Put>(d, ref RefList[48 * list + r], _mvCache[40 * list + idx], w, h, x, y);
         H264Weight.Weight<P>(_y, dy, ls, w, h, pwt.LumaLog2Denom, pwt.Luma[k], pwt.Luma[k + 1]);
         if (!pwt.UseWeightChroma) return;
         k *= 2;
@@ -510,58 +544,74 @@ internal sealed partial class H264Slice
     }
 
     /// <summary>mc_dir_part.</summary>
-    private void McDir<P, S>(ref H264Ref pic, int mv, int w, int h, byte[] dstY, int dy, int dys, byte[] dstCb, int dcb, byte[] dstCr, int dcr, int dcs, int px, int py)
-        where P : struct, IPixel where S : struct, H264Qpel.IStore
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void McDir<P, S>(McTarget d, ref readonly H264Ref pic, int mv, int w, int h, int x, int y) where P : struct, IPixel where S : struct, H264Qpel.IStore
     {
         if (pic.Buf0 is not { } refY) return;
-        int s = P.Size, mx = (short)mv + px * 4, my = (mv >> 16) + py * 4;
-        int fx = mx >> 2, fy = my >> 2, pw = 16 * _mbWidth, ph = 16 * _mbHeight >> (MbField ? 1 : 0);
-        int ew = (mx & 7) != 0 ? 3 : 0, eh = (my & 7) != 0 ? 3 : 0, stride = pic.Stride;
+        int s = P.Size, mx = (short)mv + (16 * MbX + x) * 4, my = (mv >> 16) + (16 * (MbField ? MbY >> 1 : MbY) + y) * 4;
+        int fx = mx >> 2, fy = my >> 2, pw = 16 * _mbWidth, ph = 16 * _mbHeight >> (MbField ? 1 : 0), stride = pic.Stride;
         if (WaitForReferences) AwaitReference(pic, fy + h, ph);
-        bool emu = fx < ew || fy < eh || fx + 16 > pw - ew || fy + 16 > ph - eh;
-        if (!emu) H264Qpel.Luma<P, S>(dstY, dy, dys, refY, pic.Off0 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
-        else McEmuLuma<P, S>(refY, pic.Off0, stride, dstY, dy, dys, w, h, mx, my, pw, ph);
+        // the filters need three more samples around the block
+        int ew = (mx & 7) != 0 ? 3 : 0, eh = (my & 7) != 0 ? 3 : 0;
+        bool emu = fx < ew || fy < eh || fx + w > pw - ew || fy + h > ph - eh;
+        int dy = d.YOff + x * s + y * d.YStride;
+        if (!emu) H264Qpel.Luma<P, S>(d.Y, dy, d.YStride, refY, pic.Off0 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
+        else McEmuLuma<P, S>(refY, pic.Off0, stride, d.Y, dy, d.YStride, w, h, mx, my, pw, ph);
         if (pic.Buf1 is not { } refCb || pic.Buf2 is not { } refCr) return;
-        if (_chromaIdc == 3)
+        stride = pic.UvStride;
+        int idc = _chromaIdc, dcs = d.CStride;
+        if (idc == 3)
         {
-            stride = pic.UvStride;
+            int at = x * s + y * dcs;
             if (!emu)
             {
-                H264Qpel.Luma<P, S>(dstCb, dcb, dcs, refCb, pic.Off1 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
-                H264Qpel.Luma<P, S>(dstCr, dcr, dcs, refCr, pic.Off2 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
+                H264Qpel.Luma<P, S>(d.Cb, d.CbOff + at, dcs, refCb, pic.Off1 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
+                H264Qpel.Luma<P, S>(d.Cr, d.CrOff + at, dcs, refCr, pic.Off2 + fx * s + fy * stride, stride, w, h, mx & 3, my & 3);
                 return;
             }
-            McEmuLuma<P, S>(refCb, pic.Off1, stride, dstCb, dcb, dcs, w, h, mx, my, pw, ph);
-            McEmuLuma<P, S>(refCr, pic.Off2, stride, dstCr, dcr, dcs, w, h, mx, my, pw, ph);
+            McEmuLuma<P, S>(refCb, pic.Off1, stride, d.Cb, d.CbOff + at, dcs, w, h, mx, my, pw, ph);
+            McEmuLuma<P, S>(refCr, pic.Off2, stride, d.Cr, d.CrOff + at, dcs, w, h, mx, my, pw, ph);
             return;
         }
-        bool c422 = _chromaIdc == 2;
-        if (!c422 && MbField)
+        int sy = idc == 2 ? 0 : 1;
+        if (idc != 2 && MbField)
         {
             my += 2 * ((MbY & 1) - (pic.Reference - 1));
-            emu |= (my >> 3) < 0 || (my >> 3) + 8 >= ph >> 1;
+            emu |= (my >> 3) < 0 || (my >> 3) + (h >> 1) >= ph >> 1;
         }
-        int ysh = c422 ? 2 : 3, cx = mx >> 3, cy = my >> ysh, ch = c422 ? h : h >> 1, cmx = mx & 7, cmy = (c422 ? my << 1 : my) & 7;
-        stride = pic.UvStride;
+        int cx = mx >> 3, cy = my >> (2 + sy), dc = (x >> 1) * s + (y >> sy) * dcs;
+        w >>= 1;
+        h >>= sy;
+        mx &= 7;
+        my = (idc == 2 ? my << 1 : my) & 7;
         if (!emu)
         {
-            H264Qpel.Chroma<P, S>(dstCb, dcb, dcs, refCb, pic.Off1 + cx * s + cy * stride, stride, w >> 1, ch, cmx, cmy);
-            H264Qpel.Chroma<P, S>(dstCr, dcr, dcs, refCr, pic.Off2 + cx * s + cy * stride, stride, w >> 1, ch, cmx, cmy);
-            return;
+            int at = cx * s + cy * stride;
+            if (s == 1 || P.Depth <= 10 && w == 8) H264Qpel.ChromaPair<P, S>(d.Cb.AsSpan(d.CbOff + dc), d.Cr.AsSpan(d.CrOff + dc), dcs, refCb.AsSpan(pic.Off1 + at), refCr.AsSpan(pic.Off2 + at), stride, w, h, mx, my);
+            else
+            {
+                H264Qpel.Chroma<P, S>(d.Cb, d.CbOff + dc, dcs, refCb, pic.Off1 + at, stride, w, h, mx, my);
+                H264Qpel.Chroma<P, S>(d.Cr, d.CrOff + dc, dcs, refCr, pic.Off2 + at, stride, w, h, mx, my);
+            }
         }
-        int bh = c422 ? 17 : 9;
-        ph = c422 ? ph : ph >> 1;
-        EmulatedEdge.Copy(_emu, 0, EmuStride, refCb, pic.Off1, stride, 9, bh, cx, cy, pw >> 1, ph, s);
-        H264Qpel.Chroma<P, S>(dstCb, dcb, dcs, _emu, 0, EmuStride, w >> 1, ch, cmx, cmy);
-        EmulatedEdge.Copy(_emu, 0, EmuStride, refCr, pic.Off2, stride, 9, bh, cx, cy, pw >> 1, ph, s);
-        H264Qpel.Chroma<P, S>(dstCr, dcr, dcs, _emu, 0, EmuStride, w >> 1, ch, cmx, cmy);
+        else McEmuChroma<P, S>(d, dc, in pic, cx, cy, w, h, mx, my, pw >> 1, ph >> sy);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void McEmuChroma<P, S>(McTarget d, int dc, ref readonly H264Ref pic, int cx, int cy, int w, int h, int mx, int my, int pw, int ph)
+        where P : struct, IPixel where S : struct, H264Qpel.IStore
+    {
+        EmulatedEdge.Copy(_emu, 0, EmuStride, pic.Buf1!, pic.Off1, pic.UvStride, w + 1, h + 1, cx, cy, pw, ph, P.Size);
+        H264Qpel.Chroma<P, S>(d.Cb, d.CbOff + dc, d.CStride, _emu, 0, EmuStride, w, h, mx, my);
+        EmulatedEdge.Copy(_emu, 0, EmuStride, pic.Buf2!, pic.Off2, pic.UvStride, w + 1, h + 1, cx, cy, pw, ph, P.Size);
+        H264Qpel.Chroma<P, S>(d.Cr, d.CrOff + dc, d.CStride, _emu, 0, EmuStride, w, h, mx, my);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void McEmuLuma<P, S>(byte[] src, int origin, int stride, byte[] dst, int d, int ds, int w, int h, int mx, int my, int pw, int ph)
         where P : struct, IPixel where S : struct, H264Qpel.IStore
     {
-        EmulatedEdge.Copy(_emu, 0, EmuStride, src, origin, stride, 21, 21, (mx >> 2) - 2, (my >> 2) - 2, pw, ph, P.Size);
+        EmulatedEdge.Copy(_emu, 0, EmuStride, src, origin, stride, w + 5, h + 5, (mx >> 2) - 2, (my >> 2) - 2, pw, ph, P.Size);
         H264Qpel.Luma<P, S>(dst, d, ds, _emu, 2 * EmuStride + 2 * P.Size, EmuStride, w, h, mx & 3, my & 3);
     }
 }
