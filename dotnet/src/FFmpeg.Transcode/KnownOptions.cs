@@ -41,6 +41,10 @@ internal static partial class KnownOptions
         "rc_qmod_amp rc_qmod_freq sc_threshold scan_offset scplx_mask seq_disp_ext seq_end skip_cmp skip_exp skip_factor skip_threshold " +
         "structured_slices subcmp subq tcplx_mask timecode_frame_start umv video_format " +
         "iterative_dia_size memc_only motion-est no_bitstream refs " +
+        // libvpx
+        "cpu-used speed lag-in-frames rc_lookahead arnr-maxframes arnr-strength arnr-type arnr_max_frames arnr_strength arnr_type tune deadline quality error-resilient " +
+        "max-intra-rate crf static-thresh drop-threshold noise-sensitivity undershoot-pct overshoot-pct ts-parameters vp8flags sharpness auto-alt-ref lossless " +
+        "tile-columns tile-rows frame-parallel aq-mode row-mt tune-content corpus-complexity enable-tpl min-gf-interval screen-content-mode " +
         "loopfilter max_nal_size allow_skip_frames rc_mode " + // libopenh264
         "kvazaar-params " + // libkvazaar
         "abr reservoir " +

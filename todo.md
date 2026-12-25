@@ -165,7 +165,11 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 - [x] H.265: kvazaar 2.3.2 (BSD-3-Clause), as `libkvazaar`: byte-identical (C with `threads=0` where its threads make it unrepeatable: oba, and lambda with `open-gop=0`); 0.85-1.01 times the time of C
 - [ ] Translated codecs do not check the allowed range of their private options (`vc2 -slice_width 16` works, C refuses it)
 - [ ] `-color_primaries`, `-color_trc`, `-colorspace`, `-color_range`, `-chroma_sample_location` on the command line (`setparams` works)
-- [ ] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`
+- [x] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`: byte-identical, one and two passes, 8/10/12 bit
+  - [ ] speed: VP8 0.95-1.22 times the time of C, VP9 8 bit 1.31-1.54, VP9 10 bit about 2.2 (one small sample): over the limit
+  - threads give the output of C with that number of threads, but the work is done on one thread
+  - clear error: `-flags +psnr`, VP9 temporal layers with two passes, temporal layers with alpha
+  - not comparable because C is not repeatable: VP8 realtime with `cpu-used` >= 0 (uses a timer), VP9 `-tune-content film` on sizes that are not multiples of 64
 
 ## Filters without GPL code (user request 2026-12-24)
 - [x] 32 of the 34 filters of `FFmpeg.Filter.Gpl` have an independent implementation in `FFmpeg.Filter/Independent`; sources and margins per filter in

@@ -1,0 +1,968 @@
+// Port of libvpx vp9/encoder/vp9_mcomp.{c,h} (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Dsp;
+using static FFmpeg.Codec.LibVpx.Vp9Const;
+using static FFmpeg.Codec.LibVpx.Vp9EncTables;
+
+namespace FFmpeg.Codec.LibVpx;
+
+/// <summary>SEARCH_METHODS.</summary>
+internal enum SearchMethod { Diamond, Nstep, Hex, BigDiamond, Square, FastHex, FastDiamond, Mesh }
+
+/// <summary>SUBPEL_SEARCH_METHODS, plus the two functions the motion vector tests use.</summary>
+internal enum SubpelMethod { Tree, TreePruned, TreePrunedMore, TreePrunedEvenMore, None, Max, Min }
+
+internal sealed partial class Vp9BlockCoder
+{
+    public const int MaxMvSearchSteps = 11, MaxFullPelVal = (1 << (MaxMvSearchSteps - 1)) - 1;
+    private const int MaxFirstStep = 1 << (MaxMvSearchSteps - 1);
+
+    /// <summary>Costs of vectors: joints, and components with zero in the middle. The first set is for the mode decision, the second for full sample searches.</summary>
+    public readonly int[] JointCost = new int[4], JointSadCost = new int[4];
+    public readonly int[][] MvCostLow = [new int[2 * MvMax + 1], new int[2 * MvMax + 1]], MvCostHp = [new int[2 * MvMax + 1], new int[2 * MvMax + 1]];
+    public int[][] MvCost = null!;
+    public readonly int[] MvSadCost = new int[2 * MvMax + 1];
+
+    /// <summary>search_site_config: eight directions, or four for the diamond.</summary>
+    private Mv[] _sites = [];
+    private int _sitesPerStep;
+
+    public void SetSearchSites(bool diamond)
+    {
+        ReadOnlySpan<sbyte> d = [-1, 0, 1, 0, 0, -1, 0, 1, -1, -1, -1, 1, 1, -1, 1, 1];
+        _sitesPerStep = diamond ? 4 : 8;
+        _sites = new Mv[_sitesPerStep * MaxMvSearchSteps];
+        _siteStride = 0;
+        for (int len = MaxFirstStep, n = 0; len > 0; len /= 2)
+            for (int i = 0; i < _sitesPerStep; i++) _sites[n++] = new Mv(d[2 * i] * len, d[2 * i + 1] * len);
+    }
+
+    // --- limits and costs ---
+
+    /// <summary>vp9_set_mv_search_range.</summary>
+    public static void SetMvSearchRange(ref MvLimits l, Mv mv)
+    {
+        int colMin = Math.Max((mv.Col >> 3) - MaxFullPelVal + ((mv.Col & 7) != 0 ? 1 : 0), (MvLow >> 3) + 1);
+        int rowMin = Math.Max((mv.Row >> 3) - MaxFullPelVal + ((mv.Row & 7) != 0 ? 1 : 0), (MvLow >> 3) + 1);
+        int colMax = Math.Min((mv.Col >> 3) + MaxFullPelVal, (MvUpp >> 3) - 1), rowMax = Math.Min((mv.Row >> 3) + MaxFullPelVal, (MvUpp >> 3) - 1);
+        l.ColMin = Math.Max(l.ColMin, colMin);
+        l.ColMax = Math.Min(l.ColMax, colMax);
+        l.RowMin = Math.Max(l.RowMin, rowMin);
+        l.RowMax = Math.Min(l.RowMax, rowMax);
+    }
+
+    /// <summary>vp9_set_subpel_mv_search_range.</summary>
+    public static MvLimits SubpelLimits(in MvLimits l, Mv r) => new()
+    {
+        ColMin = Math.Max(MvLow + 1, Math.Max(l.ColMin * 8, r.Col - MaxFullPelVal * 8)),
+        ColMax = Math.Min(MvUpp - 1, Math.Min(l.ColMax * 8, r.Col + MaxFullPelVal * 8)),
+        RowMin = Math.Max(MvLow + 1, Math.Max(l.RowMin * 8, r.Row - MaxFullPelVal * 8)),
+        RowMax = Math.Min(MvUpp - 1, Math.Min(l.RowMax * 8, r.Row + MaxFullPelVal * 8)),
+    };
+
+    /// <summary>vp9_init_search_range.</summary>
+    public static int InitSearchRange(int size)
+    {
+        int sr = 0;
+        size = Math.Max(16, size);
+        while (size << sr < MaxFullPelVal) sr++;
+        return Math.Min(sr, MaxMvSearchSteps - 2);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int MvCostOf(int row, int col) => JointCost[MvProb.Joint(row, col)] + MvCost[0][row + MvMax] + MvCost[1][col + MvMax];
+
+    /// <summary>vp9_mv_bit_cost.</summary>
+    public int MvBitCost(Mv mv, Mv r, int weight) => MvCostOf(mv.Row - r.Row, mv.Col - r.Col) * weight + 64 >> 7;
+
+    /// <summary>mv_err_cost.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int MvErrCost(int row, int col, Mv r, int errorPerBit) => (int)((long)MvCostOf(row - r.Row, col - r.Col) * errorPerBit + (1 << 13) >> 14);
+
+    /// <summary>mvsad_err_cost.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int MvSadErrCost(int row, int col, Mv r, int sadPerBit)
+    {
+        row -= r.Row;
+        col -= r.Col;
+        uint cost = (uint)(JointSadCost[MvProb.Joint(row, col)] + MvSadCost[row + MvMax] + MvSadCost[col + MvMax]);
+        return (int)(cost * (uint)sadPerBit + 256 >> Vp9Cost.Shift);
+    }
+
+    // --- comparisons of the source with a position in the reference ---
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int SadAt(int row, int col, int w, int h)
+    {
+        ref var s = ref Planes[0].Src;
+        ref var p = ref Planes[0].Pre[0];
+        return Dsp.Sad(s.Buf, s.Off, s.Stride, p.Buf, p.Off + row * p.Stride + col, p.Stride, w, h);
+    }
+
+    private int SadSkipAt(int row, int col, int w, int h) => SadEverySecond(0, row, col, w, h);
+
+    /// <summary>Twice the sum of absolute differences of every second row.</summary>
+    private int SadEverySecond(int first, int row, int col, int w, int h)
+    {
+        ref var s = ref Planes[0].Src;
+        ref var p = ref Planes[0].Pre[0];
+        return Dsp.Sad(s.Buf, s.Off + first * s.Stride, 2 * s.Stride, p.Buf, p.Off + (row + first) * p.Stride + col, 2 * p.Stride, w, h / 2, 2);
+    }
+
+    private uint VarianceAt(int row, int col, int w, int h)
+    {
+        ref var s = ref Planes[0].Src;
+        ref var p = ref Planes[0].Pre[0];
+        return Dsp.Variance(s.Buf, s.Off, s.Stride, p.Buf, p.Off + row * p.Stride + col, p.Stride, w, h, out _);
+    }
+
+    /// <summary>vp9_get_mvpred_var.</summary>
+    public int GetMvPredVar(Mv best, Mv center, int bsize, bool useCost)
+    {
+        long err = VarianceAt(best.Row, best.Col, 4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize]);
+        if (useCost) err += MvErrCost(best.Row * 8, best.Col * 8, center, ErrorPerBit);
+        return (int)Math.Min(err, int.MaxValue);
+    }
+
+    /// <summary>vp9_get_mvpred_av_var.</summary>
+    public int GetMvPredAvgVar(Mv best, Mv center, byte[] second, int bsize)
+    {
+        ref var s = ref Planes[0].Src;
+        ref var p = ref Planes[0].Pre[0];
+        return (int)Dsp.SubpelVariance(p.Buf, p.Off + best.Row * p.Stride + best.Col, p.Stride, 0, 0, s.Buf, s.Off, s.Stride,
+            4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize], out _, second) + MvErrCost(best.Row * 8, best.Col * 8, center, ErrorPerBit);
+    }
+
+    // --- searches between samples ---
+
+    private ref struct Subpel
+    {
+        public MvLimits Limits;
+        public Mv Ref;
+        public int Br, Bc, W, H, ErrorPerBit, Accurate, Tr, Tc, Step, Dir;
+        public uint Best, Distortion, Sse;
+        public bool UseCost;
+        public byte[]? Second;
+    }
+
+    private readonly byte[] _accurate = new byte[64 * 64 * 2];
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private uint SubpelError(ref Subpel s, int r, int c, out uint sse)
+    {
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        int at = pre.Off + (r >> 3) * pre.Stride + (c >> 3);
+        if (s.Accurate == 0) return Dsp.SubpelVariance(pre.Buf, at, pre.Stride, c & 7, r & 7, src.Buf, src.Off, src.Stride, s.W, s.H, out sse, s.Second);
+        int filter = s.Accurate == Vp9SpeedFeatures.Use4Taps ? FourTap : s.Accurate == Vp9SpeedFeatures.Use8Taps ? EightTap : EightTapSharp;
+        Dsp.Inter(pre.Buf, at, pre.Stride, _accurate, 0, s.W, s.W, s.H, filter, (c & 7) * 2, (r & 7) * 2, false);
+        return Dsp.SubpelVariance(_accurate, 0, s.W, 0, 0, src.Buf, src.Off, src.Stride, s.W, s.H, out sse, s.Second);
+    }
+
+    /// <summary>CHECK_BETTER.</summary>
+    private uint Check(ref Subpel s, int r, int c)
+    {
+        if (c < s.Limits.ColMin || c > s.Limits.ColMax || r < s.Limits.RowMin || r > s.Limits.RowMax) return int.MaxValue;
+        uint error = SubpelError(ref s, r, c, out uint sse);
+        long total = (int)error + (s.UseCost ? MvErrCost(r, c, s.Ref, s.ErrorPerBit) : 0);
+        if (total >= int.MaxValue) return int.MaxValue;
+        if ((uint)total < s.Best) (s.Best, s.Br, s.Bc, s.Distortion, s.Sse) = ((uint)total, r, c, error, sse);
+        return (uint)total;
+    }
+
+    /// <summary>FIRST_LEVEL_CHECKS.</summary>
+    private void FirstLevel(ref Subpel s)
+    {
+        int tr = s.Tr, tc = s.Tc, h = s.Step;
+        uint left = Check(ref s, tr, tc - h), right = Check(ref s, tr, tc + h), up = Check(ref s, tr - h, tc), down = Check(ref s, tr + h, tc);
+        s.Dir = (left < right ? 0 : 1) + (up < down ? 0 : 2);
+        Check(ref s, (s.Dir & 2) == 0 ? tr - h : tr + h, (s.Dir & 1) == 0 ? tc - h : tc + h);
+    }
+
+    /// <summary>SECOND_LEVEL_CHECKS.</summary>
+    private void SecondLevel(ref Subpel s)
+    {
+        int tr = s.Tr, tc = s.Tc, h = s.Step, kr = s.Br - tr, kc = s.Bc - tc;
+        if (kr != 0 && kc != 0)
+        {
+            Check(ref s, tr + kr, tc + 2 * kc);
+            Check(ref s, tr + 2 * kr, tc + kc);
+        }
+        else if (kc != 0)
+        {
+            Check(ref s, tr + h, tc + 2 * kc);
+            Check(ref s, tr - h, tc + 2 * kc);
+            Check(ref s, (s.Dir & 2) == 0 ? tr + h : tr - h, tc + kc);
+        }
+        else if (kr != 0)
+        {
+            Check(ref s, tr + 2 * kr, tc + h);
+            Check(ref s, tr + 2 * kr, tc - h);
+            Check(ref s, tr + kr, (s.Dir & 1) == 0 ? tc + h : tc - h);
+        }
+    }
+
+    private void Levels(ref Subpel s, int iterations)
+    {
+        FirstLevel(ref s);
+        if (iterations > 1) SecondLevel(ref s);
+    }
+
+    private static int DivideAndRound(long n, long d) => (int)(n < 0 ^ d < 0 ? (n - d / 2) / d : (n + d / 2) / d);
+
+    /// <summary>
+    /// The functions of type fractional_mv_step_fp. <paramref name="best"/> is in whole samples on entry and in eighths afterwards; an empty
+    /// <paramref name="costs"/> stands for none.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public uint FindSubpel(SubpelMethod method, ref Mv best, Mv r, bool allowHp, int errorPerBit, int w, int h, int forcedStop, int iterations, ReadOnlySpan<int> costs,
+        bool useCost, out uint distortion, out uint sse, byte[]? second, int accurate)
+    {
+        Subpel s = default;
+        s.Limits = SubpelLimits(Limits, r);
+        (s.Ref, s.Br, s.Bc, s.W, s.H, s.ErrorPerBit, s.UseCost, s.Second) = (r, best.Row * 8, best.Col * 8, w, h, errorPerBit, useCost, second);
+        s.Step = 4;
+        bool hp = allowHp && MvProb.UseHp(r);
+        if (method is SubpelMethod.Max or SubpelMethod.Min)
+        {
+            best = method == SubpelMethod.Max ? new Mv(s.Limits.RowMax, s.Limits.ColMax) : new Mv(s.Limits.RowMin, s.Limits.ColMin);
+            LowerPrecision(ref best, hp);
+            distortion = sse = 0;
+            return 0;
+        }
+        // setup_center_error
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        s.Distortion = Dsp.SubpelVariance(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, 0, 0, src.Buf, src.Off, src.Stride, w, h, out s.Sse, second);
+        s.Best = (uint)Math.Min((long)s.Distortion + (useCost ? MvErrCost(best.Row * 8, best.Col * 8, r, errorPerBit) : 0), uint.MaxValue);
+        (s.Tr, s.Tc) = (s.Br, s.Bc);
+        if (method == SubpelMethod.Tree)
+        {
+            s.Accurate = accurate;
+            SubpelTree(ref s, hp ? 3 - forcedStop : Math.Min(3 - forcedStop, 2), iterations);
+        }
+        else if (method != SubpelMethod.None)
+        {
+            bool known = costs.Length > 0 && !costs.Contains(int.MaxValue);
+            if (method == SubpelMethod.TreePruned)
+            {
+                if (known)
+                {
+                    bool right = costs[1] >= costs[3], up = costs[2] >= costs[4];
+                    int dc = right ? s.Step : -s.Step, dr = up ? -s.Step : s.Step;
+                    Check(ref s, s.Tr, s.Tc + dc);
+                    Check(ref s, s.Tr + dr, s.Tc);
+                    Check(ref s, s.Tr + dr, s.Tc + dc);
+                }
+                else Levels(ref s, iterations);
+            }
+            else
+            {
+                known = known && costs[0] < costs[1] && costs[0] < costs[2] && costs[0] < costs[3] && costs[0] < costs[4];
+                bool evenMore = method == SubpelMethod.TreePrunedEvenMore;
+                if (known)
+                {
+                    // the minimum of a parabola through the costs, in quarter or half samples
+                    int b = evenMore ? 2 : 1, unit = evenMore ? 2 : 4;
+                    int ic = DivideAndRound(((long)costs[1] - costs[3]) * b, costs[1] - 2L * costs[0] + costs[3]);
+                    int ir = DivideAndRound(((long)costs[4] - costs[2]) * b, costs[4] - 2L * costs[0] + costs[2]);
+                    if ((ir | ic) != 0) Check(ref s, s.Tr + unit * ir, s.Tc + unit * ic);
+                }
+                else Levels(ref s, iterations);
+                if (evenMore)
+                {
+                    if (!known && forcedStop != 2)
+                    {
+                        (s.Tr, s.Tc, s.Step) = (s.Br, s.Bc, 2);
+                        Levels(ref s, iterations);
+                    }
+                    (s.Tr, s.Tc) = (s.Br, s.Bc);
+                    if (hp && forcedStop == 0)
+                    {
+                        s.Step >>= 1;
+                        Levels(ref s, iterations);
+                    }
+                    goto done;
+                }
+            }
+            if (forcedStop != 2)
+            {
+                (s.Tr, s.Tc, s.Step) = (s.Br, s.Bc, 2);
+                Levels(ref s, iterations);
+            }
+            if (hp && forcedStop == 0)
+            {
+                (s.Tr, s.Tc, s.Step) = (s.Br, s.Bc, 1);
+                Levels(ref s, iterations);
+            }
+        }
+        done:
+        best = new Mv(s.Br, s.Bc);
+        (distortion, sse) = (s.Distortion, s.Sse);
+        return s.Best;
+    }
+
+    /// <summary>vp9_find_best_sub_pixel_tree.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SubpelTree(ref Subpel s, int rounds, int iterations)
+    {
+        Eight<uint> cost = default;
+        for (int step = 4; rounds > 0; rounds--, step >>= 1)
+        {
+            int bestIndex = -1, tr = 0, tc = 0, kr, kc;
+            for (int i = 0; i < 5; i++)
+            {
+                if (i < 4) (tr, tc) = (s.Br + (i == 2 ? -step : i == 3 ? step : 0), s.Bc + (i == 0 ? -step : i == 1 ? step : 0));
+                else (tr, tc) = (s.Br + (cost[2] <= cost[3] ? -step : step), s.Bc + (cost[0] <= cost[1] ? -step : step));
+                if (tc < s.Limits.ColMin || tc > s.Limits.ColMax || tr < s.Limits.RowMin || tr > s.Limits.RowMax)
+                {
+                    cost[i] = uint.MaxValue;
+                    continue;
+                }
+                uint error = SubpelError(ref s, tr, tc, out uint sse);
+                cost[i] = error + (uint)(s.UseCost ? MvErrCost(tr, tc, s.Ref, s.ErrorPerBit) : 0);
+                if (cost[i] >= s.Best) continue;
+                bestIndex = i;
+                (s.Best, s.Distortion, s.Sse) = (cost[i], error, sse);
+            }
+            // the direction of the diagonal, for the case that neither coordinate differs below
+            (kr, kc) = (tr - s.Br, tc - s.Bc);
+            if (bestIndex == 4) (s.Br, s.Bc) = (tr, tc);
+            else if (bestIndex >= 2) s.Br += bestIndex == 2 ? -step : step;
+            else if (bestIndex >= 0) s.Bc += bestIndex == 0 ? -step : step;
+            if (iterations <= 0 || bestIndex == -1) continue;
+            int br = s.Br, bc = s.Bc;
+            if (tr == br && tc != bc)
+            {
+                kc = bc - tc;
+                if (iterations == 1) Check(ref s, br, bc + kc);
+            }
+            else if (tr != br && tc == bc)
+            {
+                kr = br - tr;
+                if (iterations == 1) Check(ref s, br + kr, bc);
+            }
+            if (iterations <= 1) continue;
+            Check(ref s, br + kr, bc);
+            Check(ref s, br, bc + kc);
+            if (s.Br != br || s.Bc != bc) Check(ref s, br + kr, bc + kc);
+        }
+    }
+
+    // --- searches of whole samples ---
+
+    /// <summary>The offsets of a pattern of scale 0 and of scale 1, which is doubled for every further one.</summary>
+    private static ReadOnlySpan<sbyte> HexPattern => [-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -1, -2, 1, -2, 2, 0, 1, 2, -1, 2, -2, 0];
+    private static ReadOnlySpan<sbyte> DiamondPattern => [0, -1, 1, 0, 0, 1, -1, 0, -1, -1, 0, -2, 1, -1, 2, 0, 1, 1, 0, 2, -1, 1, -2, 0];
+    private static ReadOnlySpan<sbyte> SquarePattern => [-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -2, -2, 0, -2, 2, -2, 2, 0, 2, 2, 0, 2, -2, 2, -2, 0];
+
+    private ref struct Pattern
+    {
+        public ReadOnlySpan<sbyte> Offsets;
+        public int First, Others, W, H, SadPerBit, BestSad, Br, Bc;
+        public Mv Center;
+
+        public readonly int Count(int scale) => scale == 0 ? First : Others;
+        public readonly (int Row, int Col) Offset(int scale, int i)
+        {
+            int k = 2 * (scale == 0 ? i : First + i), shift = Math.Max(scale - 1, 0);
+            return (Offsets[k] << shift, Offsets[k + 1] << shift);
+        }
+    }
+
+    /// <summary>One comparison of a pattern search; true when it is the best so far.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Try(ref Pattern p, int scale, int i, out int sad)
+    {
+        var (row, col) = p.Offset(scale, i);
+        row += p.Br;
+        col += p.Bc;
+        if (col < Limits.ColMin || col > Limits.ColMax || row < Limits.RowMin || row > Limits.RowMax)
+        {
+            sad = int.MaxValue;
+            return false;
+        }
+        sad = SadAt(row, col, p.W, p.H);
+        if (sad >= p.BestSad) return false;
+        int total = sad + MvSadErrCost(row, col, p.Center, p.SadPerBit);
+        if (total >= p.BestSad) return false;
+        p.BestSad = total;
+        return true;
+    }
+
+    /// <summary>
+    /// Compares <paramref name="count"/> points of a pattern in the order of C, starting with <paramref name="first"/> and going round, four at a time where none can
+    /// lie outside of the picture. Returns the best one, or -1 when none is better than what was known before.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int TryPoints(ref Pattern p, int scale, int first, int count)
+    {
+        int site = -1, n = p.Count(scale), reach = 2 << Math.Max(scale - 1, 0);
+        if (p.Bc - reach < Limits.ColMin || p.Bc + reach > Limits.ColMax || p.Br - reach < Limits.RowMin || p.Br + reach > Limits.RowMax)
+        {
+            for (int t = 0, i = first; t < count; t++, i = i == n - 1 ? 0 : i + 1)
+                if (Try(ref p, scale, i, out _)) site = i;
+            return site;
+        }
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        int stride = pre.Stride, at = pre.Off + p.Br * stride + p.Bc, shift = Math.Max(scale - 1, 0), next = first;
+        var offsets = p.Offsets.Slice(scale == 0 ? 0 : 2 * p.First, 2 * n);
+        for (; count > 0; count -= 4)
+        {
+            int a = next, b = a == n - 1 ? 0 : a + 1, c = b == n - 1 ? 0 : b + 1, d = c == n - 1 ? 0 : c + 1;
+            next = d == n - 1 ? 0 : d + 1;
+            var sites = Vector128.Create(a, b, c, d);
+            var rows = Vector128.Create(offsets[2 * a], offsets[2 * b], offsets[2 * c], offsets[2 * d]);
+            var cols = Vector128.Create(offsets[2 * a + 1], offsets[2 * b + 1], offsets[2 * c + 1], offsets[2 * d + 1]);
+            rows <<= shift;
+            cols <<= shift;
+            var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, rows * stride + cols + Vector128.Create(at), stride, p.W, p.H, p.BestSad);
+            // the unused ones
+            if (count < 4) sads |= Vector128.GreaterThanOrEqual(Vector128.Create(0, 1, 2, 3), Vector128.Create(count)) & Vector128.Create(int.MaxValue);
+            uint better = Vector128.LessThan(sads, Vector128.Create(p.BestSad)).ExtractMostSignificantBits();
+            for (; better != 0; better &= better - 1)
+            {
+                int t = BitOperations.TrailingZeroCount(better), sad = sads[t];
+                if (sad >= p.BestSad) continue;
+                sad += MvSadErrCost(p.Br + rows[t], p.Bc + cols[t], p.Center, p.SadPerBit);
+                if (sad >= p.BestSad) continue;
+                p.BestSad = sad;
+                site = sites[t];
+            }
+        }
+        return site;
+    }
+
+    private int TryAll(ref Pattern p, int scale) => TryPoints(ref p, scale, 0, p.Count(scale));
+
+    private static void Move(ref Pattern p, int scale, int i)
+    {
+        var (row, col) = p.Offset(scale, i);
+        p.Br += row;
+        p.Bc += col;
+    }
+
+    /// <summary>The three points of a pattern around the last direction, until none is better.</summary>
+    private void Follow(ref Pattern p, int s, ref int k)
+    {
+        for (int n = p.Count(s); ;)
+        {
+            int next = TryPoints(ref p, s, k == 0 ? n - 1 : k - 1, 3);
+            if (next == -1) break;
+            k = next;
+            Move(ref p, s, k);
+        }
+    }
+
+    /// <summary>vp9_pattern_search and vp9_pattern_search_sad (<paramref name="sadCosts"/>).</summary>
+    private int PatternSearch(ReadOnlySpan<sbyte> offsets, int first, int others, bool sadCosts, ref Mv start, int searchParam, int sadPerBit, bool initSearch, Span<int> costs,
+        int bsize, Mv center, out Mv best)
+    {
+        var full = new Mv(center.Row >> 3, center.Col >> 3);
+        start.Clamp(Limits.ColMin, Limits.ColMax, Limits.RowMin, Limits.RowMax);
+        Pattern p = default;
+        p.Offsets = offsets;
+        (p.First, p.Others, p.W, p.H, p.SadPerBit, p.Center) = (first, others, 4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize], sadPerBit, full);
+        (p.Br, p.Bc) = (start.Row, start.Col);
+        p.BestSad = SadAt(p.Br, p.Bc, p.W, p.H) + MvSadErrCost(p.Br, p.Bc, full, sadPerBit);
+        if (sadCosts) costs.Fill(int.MaxValue);
+        int k = -1, scale = MaxMvSearchSteps - 1 - searchParam;
+        if (initSearch)
+        {
+            int last = scale;
+            scale = -1;
+            for (int t = 0; t <= last; t++)
+            {
+                int site = TryAll(ref p, t);
+                if (site != -1) (scale, k) = (t, site);
+            }
+            if (scale != -1) Move(ref p, scale, k);
+        }
+        // the last step of the small diamond also collects the costs of the neighbours
+        bool collect = sadCosts && first == 4 && costs.Length > 0;
+        for (int s = scale; s >= (collect ? 1 : 0); s--)
+        {
+            if (!initSearch || s != scale)
+            {
+                int site = TryAll(ref p, s);
+                if (site == -1) continue;
+                k = site;
+                Move(ref p, s, k);
+            }
+            Follow(ref p, s, ref k);
+        }
+        if (collect && scale >= 0) CollectCosts(ref p, k, !initSearch || scale != 0, costs);
+        best = new Mv(p.Br, p.Bc);
+        if (costs.Length == 0) return p.BestSad;
+        if (!sadCosts) CalcIntCostList(full, sadPerBit, p.W, p.H, best, costs);
+        else if (costs[0] == int.MaxValue)
+        {
+            costs[0] = p.BestSad;
+            for (int i = 0; i < 4; i++)
+            {
+                int row = p.Br + Neighbours[2 * i], col = p.Bc + Neighbours[2 * i + 1];
+                costs[i + 1] = Limits.Contains(new Mv(row, col)) ? SadAt(row, col, p.W, p.H) : int.MaxValue;
+            }
+        }
+        else
+            for (int i = 0; i < 4; i++)
+                if (costs[i + 1] != int.MaxValue) costs[i + 1] += MvSadErrCost(p.Br + Neighbours[2 * i], p.Bc + Neighbours[2 * i + 1], full, sadPerBit);
+        return p.BestSad;
+    }
+
+    private static ReadOnlySpan<sbyte> Neighbours => [0, -1, 1, 0, 0, 1, -1, 0];
+
+    private void CollectCosts(ref Pattern p, int k, bool all, Span<int> costs)
+    {
+        costs[0] = p.BestSad;
+        int site = -1;
+        if (all)
+        {
+            for (int i = 0; i < 4; i++)
+                if (Try(ref p, 0, i, out costs[i + 1])) site = i;
+            if (site != -1)
+            {
+                k = site;
+                Move(ref p, 0, k);
+            }
+        }
+        while (site != -1)
+        {
+            site = -1;
+            costs[1..].Fill(int.MaxValue);
+            costs[(k + 2) % 4 + 1] = costs[0];
+            costs[0] = p.BestSad;
+            int before = (k + 3) & 3, after = (k + 1) & 3;
+            if (Try(ref p, 0, before, out costs[before + 1])) site = before;
+            if (Try(ref p, 0, k, out costs[k + 1])) site = k;
+            if (Try(ref p, 0, after, out costs[after + 1])) site = after;
+            if (site == -1) break;
+            k = site;
+            Move(ref p, 0, k);
+        }
+    }
+
+    /// <summary>calc_int_cost_list: the errors at the best position and its four neighbours.</summary>
+    private void CalcIntCostList(Mv r, int sadPerBit, int w, int h, Mv best, Span<int> costs)
+    {
+        var full = new Mv(r.Row >> 3, r.Col >> 3);
+        costs[0] = (int)VarianceAt(best.Row, best.Col, w, h) + MvSadErrCost(best.Row, best.Col, full, sadPerBit);
+        for (int i = 0; i < 4; i++)
+        {
+            int row = best.Row + Neighbours[2 * i], col = best.Col + Neighbours[2 * i + 1];
+            costs[i + 1] = Limits.Contains(new Mv(row, col)) ? (int)VarianceAt(row, col, w, h) + MvErrCost(row, col, full, ErrorPerBit) : int.MaxValue;
+        }
+    }
+
+    private Vector128<int>[] _siteOffsets = [];
+    private int _siteStride;
+
+    /// <summary>The distances of the search sites in samples, for one stride.</summary>
+    private void SetSiteOffsets(int stride)
+    {
+        _siteStride = stride;
+        if (_siteOffsets.Length != _sites.Length / 4) _siteOffsets = new Vector128<int>[_sites.Length / 4];
+        for (int i = 0; i < _siteOffsets.Length; i++)
+        {
+            var m = _sites.AsSpan(4 * i, 4);
+            _siteOffsets[i] = Vector128.Create(m[0].Row, m[1].Row, m[2].Row, m[3].Row) * stride + Vector128.Create(m[0].Col, m[1].Col, m[2].Col, m[3].Col);
+        }
+    }
+
+    /// <summary>vp9_diamond_search_sad; <paramref name="skip"/> compares only every second row.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public int DiamondSearch(Mv start, int startSad, out Mv best, int searchParam, int sadPerBit, out int num00, int w, int h, bool skip, Mv center)
+    {
+        int bestSad = startSad, bestSite = -1, lastSite = -1, n = _sitesPerStep;
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        byte[] a = src.Buf, b = pre.Buf;
+        int ao = src.Off, asx = src.Stride, bs = pre.Stride, stride = bs, times = 1;
+        if (stride != _siteStride) SetSiteOffsets(stride);
+        if (skip) (asx, bs, h, times) = (2 * asx, 2 * bs, h / 2, 2);
+        int origin = pre.Off + start.Row * stride + start.Col, at = origin;
+        var full = new Mv(center.Row >> 3, center.Col >> 3);
+        num00 = 0;
+        int row = start.Row, col = start.Col;
+        var dsp = Dsp;
+        Mv[] sites = _sites;
+        var limits = Limits;
+        for (int i = searchParam * n; i < sites.Length; i += n)
+        {
+            int len = sites[i + 1].Row;
+            if (row - len > limits.RowMin && row + len < limits.RowMax && col - len > limits.ColMin && col + len < limits.ColMax)
+            {
+                for (int j = i; j < i + n; j += 4)
+                {
+                    var sads = dsp.Sad4(a, ao, asx, b, _siteOffsets[j >> 2] + Vector128.Create(at), bs, w, h, bestSad, times);
+                    uint better = Vector128.LessThan(sads, Vector128.Create(bestSad)).ExtractMostSignificantBits();
+                    if (better != 0) Closest(sads, better, j, row, col, full, sadPerBit, ref bestSad, ref bestSite);
+                }
+            }
+            else
+                for (int j = i; j < i + n; j++)
+                {
+                    int r = row + sites[j].Row, c = col + sites[j].Col;
+                    if (c < limits.ColMin || c > limits.ColMax || r < limits.RowMin || r > limits.RowMax) continue;
+                    int sad = dsp.Sad(a, ao, asx, b, at + sites[j].Row * stride + sites[j].Col, bs, w, h, times);
+                    if (sad >= bestSad) continue;
+                    sad += MvSadErrCost(r, c, full, sadPerBit);
+                    if (sad >= bestSad) continue;
+                    bestSad = sad;
+                    bestSite = j;
+                }
+            if (bestSite != lastSite)
+            {
+                var m = sites[bestSite];
+                row += m.Row;
+                col += m.Col;
+                at += m.Row * stride + m.Col;
+                lastSite = bestSite;
+            }
+            else if (at == origin) num00++;
+        }
+        best = new Mv(row, col);
+        return bestSad;
+    }
+
+    /// <summary>Adds the costs of the vectors to those of four sites that are below the best sum so far.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Closest(Vector128<int> sads, uint better, int first, int row, int col, Mv full, int sadPerBit, ref int bestSad, ref int bestSite)
+    {
+        var sites = _sites.AsSpan(first, 4);
+        int best = bestSad, site = bestSite;
+        for (; better != 0; better &= better - 1)
+        {
+            int j = BitOperations.TrailingZeroCount(better);
+            var m = sites[j & 3];
+            int sad = sads.GetElement(j & 3) + MvSadErrCost(row + m.Row, col + m.Col, full, sadPerBit);
+            // without a branch, which would be hard to predict
+            bool closer = sad < best;
+            best = closer ? sad : best;
+            site = closer ? first + j : site;
+        }
+        (bestSad, bestSite) = (best, site);
+    }
+
+    /// <summary>get_start_mv_sad.</summary>
+    public int StartMvSad(Mv start, Mv full, int sadPerBit, int w, int h) => SadAt(start.Row, start.Col, w, h) + MvSadErrCost(start.Row, start.Col, full, sadPerBit);
+
+    private int FullPixelDiamond(int bsize, ref Mv start, int stepParam, int sadPerBit, int furtherSteps, bool refine, bool downsample, Span<int> costs, Mv r, out Mv result)
+    {
+        int w = 4 * Num4x4BlocksWideLookup[bsize], h = 4 * Num4x4BlocksHighLookup[bsize];
+        var full = new Mv(r.Row >> 3, r.Col >> 3);
+        start.Clamp(Limits.ColMin, Limits.ColMax, Limits.RowMin, Limits.RowMax);
+        int even = SadEverySecond(0, start.Row, start.Col, w, h), odd = SadEverySecond(1, start.Row, start.Col, w, h);
+        int startSad = (even + odd >> 1) + MvSadErrCost(start.Row, start.Col, full, sadPerBit);
+        bool skip = downsample && h >= 8 && Math.Abs(even - odd) * 10 < even;
+        int num00 = 0;
+        DiamondSearch(start, startSad, out result, stepParam, sadPerBit, out int n, w, h, skip, r);
+        int best = GetMvPredVar(result, r, bsize, true);
+        if (n > furtherSteps) refine = false;
+        while (n < furtherSteps)
+        {
+            n++;
+            if (num00 != 0)
+            {
+                num00--;
+                continue;
+            }
+            DiamondSearch(start, startSad, out var mv, stepParam + n, sadPerBit, out num00, w, h, skip, r);
+            int error = GetMvPredVar(mv, r, bsize, true);
+            if (num00 > furtherSteps - n) refine = false;
+            if (error < best) (best, result) = (error, mv);
+        }
+        if (refine)
+        {
+            var mv = result;
+            RefiningSearch(ref mv, sadPerBit, 8, w, h, skip, r);
+            int error = GetMvPredVar(mv, r, bsize, true);
+            if (error < best) (best, result) = (error, mv);
+        }
+        if (skip)
+        {
+            int sad = SadAt(result.Row, result.Col, w, h), skipSad = SadSkipAt(result.Row, result.Col, w, h);
+            // repeats the search when the skipped rows are quite different
+            if (sad > 1 << (BWidthLog2Lookup[bsize] + BHeightLog2Lookup[bsize]) && Math.Abs(skipSad - sad) * 10 >= Math.Max(sad, 1) * 9)
+                return FullPixelDiamond(bsize, ref start, stepParam, sadPerBit, furtherSteps, refine, false, costs, r, out result);
+        }
+        if (costs.Length > 0) CalcIntCostList(r, sadPerBit, w, h, result, costs);
+        return best;
+    }
+
+    /// <summary>vp9_refining_search_sad.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public int RefiningSearch(ref Mv mv, int sadPerBit, int range, int w, int h, bool skip, Mv center)
+    {
+        var full = new Mv(center.Row >> 3, center.Col >> 3);
+        int best = (skip ? SadSkipAt(mv.Row, mv.Col, w, h) : SadAt(mv.Row, mv.Col, w, h)) + MvSadErrCost(mv.Row, mv.Col, full, sadPerBit);
+        ReadOnlySpan<sbyte> neighbours = [-1, 0, 0, -1, 0, 1, 1, 0];
+        for (int i = 0; i < range; i++)
+        {
+            int site = -1;
+            if (mv.Row > Limits.RowMin && mv.Row < Limits.RowMax && mv.Col > Limits.ColMin && mv.Col < Limits.ColMax)
+            {
+                ref var src = ref Planes[0].Src;
+                ref var pre = ref Planes[0].Pre[0];
+                int f = skip ? 1 : 0, at = pre.Off + mv.Row * pre.Stride + mv.Col;
+                var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride << f, pre.Buf, Vector128.Create(at - pre.Stride, at - 1, at + 1, at + pre.Stride), pre.Stride << f, w, h >> f, best, 1 << f);
+                uint better = Vector128.LessThan(sads, Vector128.Create(best)).ExtractMostSignificantBits();
+                for (; better != 0; better &= better - 1)
+                {
+                    int j = BitOperations.TrailingZeroCount(better), sad = sads[j];
+                    if (sad >= best) continue;
+                    sad += MvSadErrCost(mv.Row + neighbours[2 * j], mv.Col + neighbours[2 * j + 1], full, sadPerBit);
+                    if (sad < best) (best, site) = (sad, j);
+                }
+            }
+            else
+                for (int j = 0; j < 4; j++)
+                {
+                    int row = mv.Row + neighbours[2 * j], col = mv.Col + neighbours[2 * j + 1];
+                    if (!Limits.Contains(new Mv(row, col))) continue;
+                    int sad = skip ? SadSkipAt(row, col, w, h) : SadAt(row, col, w, h);
+                    if (sad >= best) continue;
+                    sad += MvSadErrCost(row, col, full, sadPerBit);
+                    if (sad >= best) continue;
+                    (best, site) = (sad, j);
+                }
+            if (site == -1) break;
+            mv = new Mv(mv.Row + neighbours[2 * site], mv.Col + neighbours[2 * site + 1]);
+        }
+        return best;
+    }
+
+    /// <summary>vp9_refining_search_8p_c: for the average with a second prediction.</summary>
+    public int RefiningSearch8(ref Mv mv, int errorPerBit, int range, int bsize, Mv center, byte[] second)
+    {
+        int w = 4 * Num4x4BlocksWideLookup[bsize], h = 4 * Num4x4BlocksHighLookup[bsize];
+        var full = new Mv(center.Row >> 3, center.Col >> 3);
+        mv.Clamp(Limits.ColMin, Limits.ColMax, Limits.RowMin, Limits.RowMax);
+        int best = AvgSad(mv.Row, mv.Col) + MvSadErrCost(mv.Row, mv.Col, full, errorPerBit);
+        ReadOnlySpan<sbyte> neighbours = [-1, 0, 0, -1, 0, 1, 1, 0, -1, -1, 1, -1, -1, 1, 1, 1];
+        for (int i = 0; i < range; i++)
+        {
+            int site = -1;
+            for (int j = 0; j < 8; j++)
+            {
+                int row = mv.Row + neighbours[2 * j], col = mv.Col + neighbours[2 * j + 1];
+                if (!Limits.Contains(new Mv(row, col))) continue;
+                int sad = AvgSad(row, col);
+                if (sad >= best) continue;
+                sad += MvSadErrCost(row, col, full, errorPerBit);
+                if (sad >= best) continue;
+                (best, site) = (sad, j);
+            }
+            if (site == -1) break;
+            mv = new Mv(mv.Row + neighbours[2 * site], mv.Col + neighbours[2 * site + 1]);
+        }
+        return best;
+
+        int AvgSad(int row, int col)
+        {
+            ref var s = ref Planes[0].Src;
+            ref var p = ref Planes[0].Pre[0];
+            return Dsp.SadAvg(s.Buf, s.Off, s.Stride, p.Buf, p.Off + row * p.Stride + col, p.Stride, w, h, second);
+        }
+    }
+
+    /// <summary>exhaustive_mesh_search.</summary>
+    private int MeshSearch(Mv r, ref Mv best, int range, int step, int sadPerBit, int w, int h)
+    {
+        var center = best;
+        center.Clamp(Limits.ColMin, Limits.ColMax, Limits.RowMin, Limits.RowMax);
+        best = center;
+        int bestSad = SadAt(center.Row, center.Col, w, h) + MvSadErrCost(center.Row, center.Col, r, sadPerBit), colStep = step > 1 ? step : 4;
+        int startRow = Math.Max(-range, Limits.RowMin - center.Row), startCol = Math.Max(-range, Limits.ColMin - center.Col);
+        int endRow = Math.Min(range, Limits.RowMax - center.Row), endCol = Math.Min(range, Limits.ColMax - center.Col);
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        for (int row = startRow; row <= endRow; row += step)
+            for (int col = startCol; col <= endCol; col += colStep)
+            {
+                if (step == 1 && col + 3 <= endCol)
+                {
+                    int at = pre.Off + (center.Row + row) * pre.Stride + center.Col + col;
+                    var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, Vector128.Create(at, at + 1, at + 2, at + 3), pre.Stride, w, h, bestSad);
+                    for (int i = 0; i < 4; i++) Consider(sads[i], center.Row + row, center.Col + col + i, ref best);
+                    continue;
+                }
+                // C leaves out the last column when fewer than four are left
+                int n = step > 1 ? 1 : endCol - col;
+                for (int i = 0; i < n; i++) Consider(SadAt(center.Row + row, center.Col + col + i, w, h), center.Row + row, center.Col + col + i, ref best);
+            }
+        return bestSad;
+
+        void Consider(int sad, int row, int col, ref Mv best)
+        {
+            if (sad >= bestSad) return;
+            sad += MvSadErrCost(row, col, r, sadPerBit);
+            if (sad >= bestSad) return;
+            bestSad = sad;
+            best = new Mv(row, col);
+        }
+    }
+
+    private int FullPixelExhaustive(int bsize, Mv centre, int sadPerBit, Span<int> costs, Mv r, out Mv result)
+    {
+        const int minRange = 7, maxRange = 256;
+        int w = 4 * Num4x4BlocksWideLookup[bsize], h = 4 * Num4x4BlocksHighLookup[bsize];
+        var (range, interval) = Sf.MeshPatterns[0];
+        result = centre;
+        if (range < minRange || range > maxRange || interval < 1 || interval > range) return int.MaxValue;
+        var full = new Mv(r.Row >> 3, r.Col >> 3);
+        int divisor = range / interval;
+        range = Math.Min(Math.Max(range, 5 * Math.Max(Math.Abs((int)centre.Row), Math.Abs((int)centre.Col)) / 4), maxRange);
+        interval = Math.Max(interval, range / divisor);
+        MeshSearch(full, ref result, range, interval, sadPerBit, w, h);
+        if (interval > 1 && range > minRange)
+            for (int i = 1; i < Sf.MeshPatterns.Length; i++)
+            {
+                MeshSearch(full, ref result, Sf.MeshPatterns[i].Range, Sf.MeshPatterns[i].Interval, sadPerBit, w, h);
+                if (Sf.MeshPatterns[i].Interval == 1) break;
+            }
+        int best = GetMvPredVar(result, r, bsize, true);
+        if (costs.Length > 0) CalcIntCostList(r, sadPerBit, w, h, result, costs);
+        return best;
+    }
+
+    /// <summary>vp9_full_pixel_search.</summary>
+    public int FullPixelSearch(int bsize, ref Mv start, int stepParam, SearchMethod method, int errorPerBit, Span<int> costs, Mv r, out Mv best, int varMax, bool rd)
+    {
+        costs.Fill(int.MaxValue);
+        int var = 0;
+        const int fast = MaxMvSearchSteps - 2;
+        switch (method)
+        {
+            case SearchMethod.FastDiamond: var = PatternSearch(DiamondPattern, 4, 8, true, ref start, Math.Max(fast, stepParam), errorPerBit, false, costs, bsize, r, out best); break;
+            case SearchMethod.FastHex: var = PatternSearch(HexPattern, 8, 6, false, ref start, Math.Max(fast, stepParam), errorPerBit, false, costs, bsize, r, out best); break;
+            case SearchMethod.Hex: var = PatternSearch(HexPattern, 8, 6, false, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
+            case SearchMethod.Square: var = PatternSearch(SquarePattern, 8, 8, false, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
+            case SearchMethod.BigDiamond: var = PatternSearch(DiamondPattern, 4, 8, true, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
+            default: var = FullPixelDiamond(bsize, ref start, stepParam, errorPerBit, MaxMvSearchSteps - 1 - stepParam, true, Sf.Mv.UseDownsampledSad, costs, r, out best); break;
+        }
+        bool exhaustive = method == SearchMethod.Mesh;
+        if (method == SearchMethod.Nstep && Sf.ExhaustiveSearchesThresh < int.MaxValue && !Cpi.Rc.IsSrcFrameAltRef)
+            exhaustive = var > Sf.ExhaustiveSearchesThresh >> (8 - (BWidthLog2Lookup[bsize] + BHeightLog2Lookup[bsize]));
+        if (exhaustive)
+        {
+            int error = FullPixelExhaustive(bsize, best, errorPerBit, costs, r, out var mv);
+            if (error < var) (var, best) = (error, mv);
+        }
+        if (method is not (SearchMethod.Nstep or SearchMethod.Mesh) && rd && var < varMax) var = GetMvPredVar(best, r, bsize, true);
+        return var;
+    }
+
+    // --- projections ---
+
+    private readonly short[] _hbuf = new short[128 + 16], _vbuf = new short[128], _srcHbuf = new short[64 + 16], _srcVbuf = new short[64];
+
+    /// <summary>vpx_int_pro_row: averages of 16 columns.</summary>
+    private static void ProjectColumns(Span<short> o, byte[] a, int i, int stride, int height)
+    {
+        Vector256<short> s = default;
+        for (int y = 0; y < height; y++, i += stride) s += Simd.Widen16(Simd.Load16(a, i));
+        // the divisor height / 2 is a power of two
+        (s.AsUInt16() >> BitOperations.Log2((uint)height >> 1)).AsInt16().CopyTo(o[..16]);
+    }
+
+    private static int SumRow(byte[] a, int i, int width)
+    {
+        var row = a.AsSpan(i, width);
+        if (width < 16)
+        {
+            int s = 0;
+            foreach (byte v in row) s += v;
+            return s;
+        }
+        // blocks are 8, 16, 32 or 64 pixels wide
+        var sum = Vector128<uint>.Zero;
+        for (; row.Length >= 16; row = row[16..]) sum += Vector128.WidenLower(Pairs(Vector128.Create<byte>(row))) + Vector128.WidenUpper(Pairs(Vector128.Create<byte>(row)));
+        return (int)Vector128.Sum(sum);
+
+        static Vector128<ushort> Pairs(Vector128<byte> v) => Vector128.WidenLower(v) + Vector128.WidenUpper(v);
+    }
+
+    private static int VectorVar(ReadOnlySpan<short> r, ReadOnlySpan<short> s, int bwl)
+    {
+        int width = 4 << bwl;
+        Vector256<int> sse = default, mean = default;
+        r = r[..width];
+        s = s[..width];
+        for (int i = 0; i < width; i += 16)
+        {
+            var d = Vector256.Create(r.Slice(i, 16)) - Vector256.Create(s.Slice(i, 16));
+            mean += VpxDsp.Madd(d, Vector256<short>.One);
+            sse += VpxDsp.Madd(d, d);
+        }
+        int m = Vector256.Sum(mean);
+        return Vector256.Sum(sse) - (m * m >> (bwl + 2));
+    }
+
+    private static int VectorMatch(ReadOnlySpan<short> r, ReadOnlySpan<short> s, int bwl)
+    {
+        int bw = 4 << bwl, best = int.MaxValue, offset = 0;
+        for (int d = 0; d <= bw; d += 16)
+        {
+            int sad = VectorVar(r[d..], s, bwl);
+            if (sad < best) (best, offset) = (sad, d);
+        }
+        for (int step = 8; step > 0; step >>= 1)
+        {
+            int center = offset;
+            for (int d = -step; d <= step; d += 2 * step)
+            {
+                int pos = offset + d;
+                if (pos < 0 || pos > bw) continue;
+                int sad = VectorVar(r[pos..], s, bwl);
+                if (sad < best) (best, center) = (sad, pos);
+            }
+            offset = center;
+        }
+        return offset - (bw >> 1);
+    }
+
+    /// <summary>vp9_int_pro_motion_estimation: a vector from the sums of rows and columns; it is stored in the block.</summary>
+    public int IntProMotionEstimation(int bsize, Mv r)
+    {
+        int bwl = BWidthLog2Lookup[bsize], bhl = BHeightLog2Lookup[bsize], bw = 4 << bwl, bh = 4 << bhl;
+        ref var mv = ref Mi.Mv[0];
+        if (Cm.BitDepth != 8)
+        {
+            mv = default;
+            return SadAt(0, 0, bw, bh);
+        }
+        var (src, pre) = (Planes[0].Src, Planes[0].Pre[0]);
+        int norm = 3 + (bw >> 5);
+        for (int i = 0; i < 2 * bw; i += 16) ProjectColumns(_hbuf.AsSpan(i), pre.Buf, pre.Off - (bw >> 1) + i, pre.Stride, bh);
+        for (int i = 0, o = pre.Off - (bh >> 1) * pre.Stride; i < 2 * bh; i++, o += pre.Stride) _vbuf[i] = (short)(SumRow(pre.Buf, o, bw) >> norm);
+        for (int i = 0; i < bw; i += 16) ProjectColumns(_srcHbuf.AsSpan(i), src.Buf, src.Off + i, src.Stride, bh);
+        for (int i = 0, o = src.Off; i < bh; i++, o += src.Stride) _srcVbuf[i] = (short)(SumRow(src.Buf, o, bw) >> norm);
+        int col = VectorMatch(_hbuf, _srcHbuf, bwl), row = VectorMatch(_vbuf, _srcVbuf, bhl);
+        int best = SadAt(row, col, bw, bh), at = pre.Off + row * pre.Stride + col;
+        mv = new Mv(row, col);
+        var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, Vector128.Create(at - pre.Stride, at - 1, at + 1, at + pre.Stride), pre.Stride, bw, bh);
+        ReadOnlySpan<sbyte> pos = [-1, 0, 0, -1, 0, 1, 1, 0];
+        for (int i = 0; i < 4; i++)
+        {
+            if (sads[i] >= best) continue;
+            best = sads[i];
+            mv = new Mv(row + pos[2 * i], col + pos[2 * i + 1]);
+        }
+        row += sads[0] < sads[3] ? -1 : 1;
+        col += sads[1] < sads[2] ? -1 : 1;
+        int sad = SadAt(row, col, bw, bh);
+        if (best > sad)
+        {
+            mv = new Mv(row, col);
+            best = sad;
+        }
+        mv = new Mv(mv.Row * 8, mv.Col * 8);
+        var l = SubpelLimits(Limits, r);
+        mv.Clamp(l.ColMin, l.ColMax, l.RowMin, l.RowMax);
+        return best;
+    }
+}

@@ -168,7 +168,7 @@ internal static class Vp8Dsp
 
     /// <summary>Transposes two 4x4 blocks held side by side.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Transpose(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3)
+    public static void Transpose(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3)
     {
         Vector128<int> a = Simd.ZipLow(r0, r1).AsInt32(), b = Simd.ZipLow(r2, r3).AsInt32(), c = Simd.ZipHigh(r0, r1).AsInt32(), d = Simd.ZipHigh(r2, r3).AsInt32();
         Vector128<int> u0 = Simd.ZipLow(a, b), u1 = Simd.ZipHigh(a, b), u2 = Simd.ZipLow(c, d), u3 = Simd.ZipHigh(c, d);
