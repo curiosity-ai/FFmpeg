@@ -1,5 +1,6 @@
 // Port of libavcodec/motion_est.c and libavcodec/motion_est_template.c (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Codec.Mpeg4;
 using FFmpeg.Util;
@@ -1288,7 +1289,8 @@ internal sealed partial class MpvContext
             else
             {
                 byte mean = (byte)((sum + 128) >> 8);
-                for (int i = 0; i < 16; i++) Scratch.AsSpan(i * Line, 16).Fill(mean);
+                var row = Vector128.Create(mean);
+                for (int i = 0; i < 16; i++) row.CopyTo(Scratch.AsSpan(i * Line, 16));
                 intra = Compare(MbCmp, 0, Scratch, 0, pix.B, pix.O, Line, 16);
             }
             intra += _mbPenalty * 16 + M.IntraPenalty;

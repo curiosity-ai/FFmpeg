@@ -662,13 +662,13 @@ internal static class MeCmp
         ReadOnlySpan<byte> p = S(a, ao, stride, 8, 16), q = S(b, bo, stride, 8, 16);
         Span<short> left = blocks[..64], right = blocks.Slice(64, 64);
         var sad = Vector128<long>.Zero;
-        for (int y = 0, o = 0; y <= left.Length - 8; y += 8, o += stride)
+        for (int y = 0, o = 0; y <= left.Length - 16; y += 16, o += 2 * stride)
         {
-            Vector128<byte> u = L16(p, o), v = L16(q, o);
-            sad += Psad(u, v);
-            var x = (W16(u) - W16(v)).AsInt16();
-            x.GetLower().CopyTo(left.Slice(y, 8));
-            x.GetUpper().CopyTo(right.Slice(y, 8));
+            Vector128<byte> u = L16(p, o), v = L16(q, o), u1 = L16(p, o + stride), v1 = L16(q, o + stride);
+            sad += Psad(u, v) + Psad(u1, v1);
+            Vector256<short> x = (W16(u) - W16(v)).AsInt16(), x1 = (W16(u1) - W16(v1)).AsInt16();
+            (Avx2.IsSupported ? Avx2.Permute2x128(x, x1, 0x20) : Vector256.Create(x.GetLower(), x1.GetLower())).CopyTo(left.Slice(y, 16));
+            (Avx2.IsSupported ? Avx2.Permute2x128(x, x1, 0x31) : Vector256.Create(x.GetUpper(), x1.GetUpper())).CopyTo(right.Slice(y, 16));
         }
         return ((int)sad.ToScalar(), (int)sad.GetElement(1));
     }
