@@ -19,8 +19,9 @@ internal abstract class Vp9Dsp
     public bool High => Depth > 8;
 
     public abstract int Get(byte[] a, int i);
-    public abstract int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h);
-    public abstract Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h);
+    /// <summary>The sum of absolute differences times <paramref name="times"/>, scaled to 8 bits per sample.</summary>
+    public abstract int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1);
+    public abstract Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h, int times = 1);
     /// <summary>The variance functions' sums: vpx_get*var and vpx_*variance.</summary>
     public abstract void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum);
     public abstract void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs);
@@ -57,7 +58,7 @@ internal abstract class Vp9Dsp
     }
 
     /// <summary>vpx_sad_skip_*: only every second row, times two.</summary>
-    public int SadSkip(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h) => 2 * Sad(a, ao, 2 * asx, b, bo, 2 * bs, w, h / 2);
+    public int SadSkip(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h) => Sad(a, ao, 2 * asx, b, bo, 2 * bs, w, h / 2, 2);
 
     public uint Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse)
     {
@@ -133,9 +134,9 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         else Simd.Store8(a, 2 * i, v.GetLower().AsByte());
     }
 
-    public override int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h)
+    public override int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1)
     {
-        if (P.Size == 1) return VpxDsp.Sad(a, ao, asx, b, bo, bs, w, h);
+        if (P.Size == 1) return VpxDsp.Sad(a, ao, asx, b, bo, bs, w, h) * times;
         Vector256<int> sum = default;
         for (int y = 0; y < h; y++, ao += asx, bo += bs)
             for (int x = 0; x < w; x += 16)
@@ -143,17 +144,23 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
                 var d = Vector256.Abs(Row(a, ao + x, w) - Row(b, bo + x, w));
                 sum += Vector256.WidenLower(d) + Vector256.WidenUpper(d);
             }
-        return Vector256.Sum(sum);
+        return Vector256.Sum(sum) * times >> P.Depth - 8;
     }
 
-    public override Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h)
+    public override Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h, int times = 1)
     {
-        if (P.Size == 1) return VpxDsp.Sad4(a, ao, asx, b, b0, b1, b2, b3, bs, w, h);
-        Quad<int> q = default;
-        q[0] = Sad(a, ao, asx, b, b0, bs, w, h);
-        q[1] = Sad(a, ao, asx, b, b1, bs, w, h);
-        q[2] = Sad(a, ao, asx, b, b2, bs, w, h);
-        q[3] = Sad(a, ao, asx, b, b3, bs, w, h);
+        Quad<int> q;
+        if (P.Size == 1)
+        {
+            q = VpxDsp.Sad4(a, ao, asx, b, b0, b1, b2, b3, bs, w, h);
+            if (times != 1) for (int i = 0; i < 4; i++) q[i] *= times;
+            return q;
+        }
+        q = default;
+        q[0] = Sad(a, ao, asx, b, b0, bs, w, h, times);
+        q[1] = Sad(a, ao, asx, b, b1, bs, w, h, times);
+        q[2] = Sad(a, ao, asx, b, b2, bs, w, h, times);
+        q[3] = Sad(a, ao, asx, b, b3, bs, w, h, times);
         return q;
     }
 

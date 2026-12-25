@@ -789,7 +789,7 @@ internal sealed partial class Vp9Encoder
         if (VTrace.On) // VTRACE
         { // VTRACE
             var cm = Cm; var n = cm.NewFrame; // VTRACE
-            uint P(VpxFrame f, int i) => VTrace.Sum(f.Data, f.Plane(i).Off, f.Plane(i).Stride, f.CropWidth(i), f.CropHeight(i)); // VTRACE
+            uint P(VpxFrame f, int i) => VTrace.Sum(f.Data, f.Plane(i).Off, f.Plane(i).Stride, f.CropWidth(i), f.CropHeight(i), f.High); // VTRACE
             VTrace.W($"frame {cm.CurrentVideoFrame} type{cm.FrameType} show{(cm.ShowFrame ? 1 : 0)} q{cm.BaseQIndex} lf{cm.Lf.FilterLevel} sh{0} txm{cm.TxMode} if{cm.InterpFilter} refm{(int)cm.ReferenceMode} rdm{Rd.RdMult} tgt{Rc.ThisFrameTarget} src{P(Source!, 0):x8} rec{P(n, 0):x8},{P(n, 1):x8},{P(n, 2):x8}"); // VTRACE
         } // VTRACE
         WriteUncompressedHeader(ref w);

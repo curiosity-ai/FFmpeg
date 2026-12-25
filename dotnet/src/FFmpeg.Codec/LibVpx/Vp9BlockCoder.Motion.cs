@@ -99,13 +99,14 @@ internal sealed partial class Vp9BlockCoder
         return Dsp.Sad(s.Buf, s.Off, s.Stride, p.Buf, p.Off + row * p.Stride + col, p.Stride, w, h);
     }
 
-    private int SadSkipAt(int row, int col, int w, int h) => 2 * SadEverySecond(0, row, col, w, h);
+    private int SadSkipAt(int row, int col, int w, int h) => SadEverySecond(0, row, col, w, h);
 
+    /// <summary>Twice the sum of absolute differences of every second row.</summary>
     private int SadEverySecond(int first, int row, int col, int w, int h)
     {
         ref var s = ref Planes[0].Src;
         ref var p = ref Planes[0].Pre[0];
-        return Dsp.Sad(s.Buf, s.Off + first * s.Stride, 2 * s.Stride, p.Buf, p.Off + (row + first) * p.Stride + col, 2 * p.Stride, w, h / 2);
+        return Dsp.Sad(s.Buf, s.Off + first * s.Stride, 2 * s.Stride, p.Buf, p.Off + (row + first) * p.Stride + col, 2 * p.Stride, w, h / 2, 2);
     }
 
     private uint VarianceAt(int row, int col, int w, int h)
@@ -541,10 +542,10 @@ internal sealed partial class Vp9BlockCoder
                 for (int j = 0; j < n; j += 4)
                 {
                     Mv m0 = sites[j], m1 = sites[j + 1], m2 = sites[j + 2], m3 = sites[j + 3];
-                    var sads = Dsp.Sad4(a, ao, asx, b, at + m0.Row * stride + m0.Col, at + m1.Row * stride + m1.Col, at + m2.Row * stride + m2.Col, at + m3.Row * stride + m3.Col, bs, w, h);
+                    var sads = Dsp.Sad4(a, ao, asx, b, at + m0.Row * stride + m0.Col, at + m1.Row * stride + m1.Col, at + m2.Row * stride + m2.Col, at + m3.Row * stride + m3.Col, bs, w, h, times);
                     for (int t = 0; t < 4; t++)
                     {
-                        int sad = sads[t] * times;
+                        int sad = sads[t];
                         if (sad >= bestSad) continue;
                         sad += MvSadErrCost(row + sites[j + t].Row, col + sites[j + t].Col, full, sadPerBit);
                         if (sad >= bestSad) continue;
@@ -558,7 +559,7 @@ internal sealed partial class Vp9BlockCoder
                 {
                     int r = row + sites[j].Row, c = col + sites[j].Col;
                     if (c < Limits.ColMin || c > Limits.ColMax || r < Limits.RowMin || r > Limits.RowMax) continue;
-                    int sad = times * Dsp.Sad(a, ao, asx, b, at + sites[j].Row * stride + sites[j].Col, bs, w, h);
+                    int sad = Dsp.Sad(a, ao, asx, b, at + sites[j].Row * stride + sites[j].Col, bs, w, h, times);
                     if (sad >= bestSad) continue;
                     sad += MvSadErrCost(r, c, full, sadPerBit);
                     if (sad >= bestSad) continue;
@@ -587,7 +588,7 @@ internal sealed partial class Vp9BlockCoder
         int w = 4 * Num4x4BlocksWideLookup[bsize], h = 4 * Num4x4BlocksHighLookup[bsize];
         var full = new Mv(r.Row >> 3, r.Col >> 3);
         start.Clamp(Limits.ColMin, Limits.ColMax, Limits.RowMin, Limits.RowMax);
-        int even = 2 * SadEverySecond(0, start.Row, start.Col, w, h), odd = 2 * SadEverySecond(1, start.Row, start.Col, w, h);
+        int even = SadEverySecond(0, start.Row, start.Col, w, h), odd = SadEverySecond(1, start.Row, start.Col, w, h);
         int startSad = (even + odd >> 1) + MvSadErrCost(start.Row, start.Col, full, sadPerBit);
         bool skip = downsample && h >= 8 && Math.Abs(even - odd) * 10 < even;
         int num00 = 0;
