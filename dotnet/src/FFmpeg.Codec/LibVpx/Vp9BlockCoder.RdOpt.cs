@@ -1,5 +1,6 @@
 // Port of libvpx vp9/encoder/vp9_rdopt.c, transform and intra searches (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
 
@@ -118,6 +119,13 @@ internal sealed partial class Vp9BlockCoder
         int eob = p.Eob(block), type = plane > 0 ? 1 : 0;
         ReadOnlySpan<int> costs = TokenCosts.AsSpan(((tx * 2 + type) * 2 + (Mi.IsInter ? 1 : 0)) * TokenCostType, TokenCostType);
         if (eob == 0) return costs[pt * EntropyTokens + EobToken];
+        if (eob == 1)
+        {
+            // just the constant term, and the end of the block behind it
+            int dc = ExtraCost(Math.Abs(p.Store[p.QCoeffAt + 16 * block]), out int first, HighCost);
+            return dc + costs[pt * EntropyTokens + first] + costs[TokenCostBand + (Sf.UseFastCoefCosting ? 0 : PtEnergyClass[first] * EntropyTokens) + EobToken];
+        }
+        if (Avx2.IsSupported) return CostOfTokens(costs, p.QCoeff(16 * block, so.Extent(eob)), so.Steps, eob, pt, tx == Tx4x4 ? 3 : 11);
         int size = 16 << (2 * tx);
         ReadOnlySpan<int> qcoeff = p.QCoeff(16 * block, size);
         ReadOnlySpan<short> scan = so.Order.AsSpan(0, size);
