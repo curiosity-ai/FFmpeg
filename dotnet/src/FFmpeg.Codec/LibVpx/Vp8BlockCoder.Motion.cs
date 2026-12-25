@@ -66,6 +66,28 @@ internal sealed partial class Vp8BlockCoder
     private static ReadOnlySpan<sbyte> StepRow => [-1, 1, 0, 0, -1, -1, 1, 1];
     private static ReadOnlySpan<sbyte> StepCol => [0, 0, -1, 1, -1, 1, -1, 1];
 
+    /// <summary>Adds the costs of the vectors to the differences of the eight sites of a step; the first of the best ones, or -1 when none is better than before.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Closest(in Vector256<int> sads, int row, int col, int size, int sadPerBit, ref uint bestSad)
+    {
+        int[] t = _cost;
+        int r = Vp8ModeCosts.SadRow + row, c = Vp8ModeCosts.SadCol + col;
+        var parts = Vector256.Create(At(t, r - size), At(t, r), At(t, r + size), 0, At(t, c - size), At(t, c), At(t, c + size), 0);
+        var bits = Vector256.Shuffle(parts, Vector256.Create(0, 2, 1, 1, 0, 0, 2, 2)) + Vector256.Shuffle(parts, Vector256.Create(5, 5, 4, 6, 4, 6, 4, 6));
+        var sums = sads + (bits * sadPerBit + Vector256.Create(128) >> 8);
+        // the number of the site decides between equal ones
+        var keys = (sums << 3) + Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7);
+        var m = Vector128.Min(keys.GetLower(), keys.GetUpper());
+        m = Vector128.Min(m, Vector128.Shuffle(m, Vector128.Create(2, 3, 0, 1)));
+        int key = Math.Min(m.ToScalar(), m.GetElement(1));
+        if ((uint)(key >> 3) >= bestSad) return -1;
+        bestSad = (uint)(key >> 3);
+        return key & 7;
+
+        // C reads any memory for differences that only occur in very large pictures
+        static int At(int[] t, int i) => (uint)i < (uint)t.Length ? t[i] : 0;
+    }
+
     /// <summary>vp8_diamond_search_sad with the 8 positions of vp8_init3smotion_compensation in each step.</summary>
     /// <param name="start">Is clamped to the picture.</param>
     /// <param name="zeros">Steps that did not move away from the start.</param>
@@ -78,31 +100,24 @@ internal sealed partial class Vp8BlockCoder
         var limits = _limits;
         byte[] data = _pre.Data;
         zeros = 0;
+        Vector256<int> sads = default;
         // C numbers the sites from the centre of all of them, which is the same as numbering the steps from 0
         for (int step = 0, size = MaxFirstStep >> firstStep; size > 0; step++, size >>= 1)
         {
             int first = 8 * step;
             if (row - size > limits.RowMin && row + size < limits.RowMax && col - size > limits.ColMin && col + size < limits.ColMax)
             {
-                int up = o - size * stride, down = o + size * stride;
-                var s0 = VpxDsp.Sad4(Mb, b.Source, 16, data, Vector128.Create(up, down, o - size, o + size), stride, b.Width, b.Height, (int)Math.Min(bestSad, int.MaxValue));
-                Compare(s0, 0, ref bestSad, ref bestSite);
-                s0 = VpxDsp.Sad4(Mb, b.Source, 16, data, Vector128.Create(up - size, up + size, down - size, down + size), stride, b.Width, b.Height, (int)Math.Min(bestSad, int.MaxValue));
-                Compare(s0, 4, ref bestSad, ref bestSite);
-
-                void Compare(Vector128<int> sads, int k, ref uint bestSad, ref int bestSite)
+                int limit = (int)Math.Min(bestSad, int.MaxValue >> 3);
+                if (!VpxDsp.SadNear(Mb, b.Source, 16, data, o, stride, size, 1, b.Width, b.Height, ref sads))
                 {
-                    uint better = Vector128.LessThan(sads.AsUInt32(), Vector128.Create(bestSad)).ExtractMostSignificantBits();
-                    for (; better != 0; better &= better - 1)
-                    {
-                        int t = BitOperations.TrailingZeroCount(better), i = k + t;
-                        uint sad = (uint)sads[t];
-                        if (sad >= bestSad) continue;
-                        sad += MvSadCost(row + StepRow[i] * size, col + StepCol[i] * size, cr, cc, sadPerBit);
-                        if (sad >= bestSad) continue;
-                        bestSad = sad;
-                        bestSite = first + i;
-                    }
+                    int up = o - size * stride, down = o + size * stride;
+                    var near = VpxDsp.Sad4(Mb, b.Source, 16, data, Vector128.Create(up, down, o - size, o + size), stride, b.Width, b.Height, limit);
+                    sads = Vector256.Create(near, VpxDsp.Sad4(Mb, b.Source, 16, data, Vector128.Create(up - size, up + size, down - size, down + size), stride, b.Width, b.Height, limit));
+                }
+                if (Vector256.LessThanAny(sads, Vector256.Create(limit)))
+                {
+                    int site = Closest(sads, row - cr, col - cc, size, sadPerBit, ref bestSad);
+                    if (site >= 0) bestSite = first + site;
                 }
             }
             else
