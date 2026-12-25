@@ -102,6 +102,78 @@ internal static class H264Idct
         }
     }
 
+    /// <summary>Two horizontally adjacent 4x4 blocks.</summary>
+    public static void Add4Pair<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
+    {
+        if (P.Size == 1)
+        {
+            Add4Pair8(dst, o, stride, coef, c);
+            return;
+        }
+        var blk = coef.AsSpan(c, 32);
+        var r0 = LoadPair(blk, 0) + Vector256.Create(32, 0, 0, 0, 32, 0, 0, 0);
+        var r1 = LoadPair(blk, 4);
+        var r2 = LoadPair(blk, 8);
+        var r3 = LoadPair(blk, 12);
+        Clear16(blk.Slice(0, 16));
+        Clear16(blk.Slice(16, 16));
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        if (Avx2.IsSupported)
+        {
+            Vector256<long> a = Avx2.UnpackLow(r0, r1).AsInt64(), b = Avx2.UnpackLow(r2, r3).AsInt64(), d = Avx2.UnpackHigh(r0, r1).AsInt64(), e = Avx2.UnpackHigh(r2, r3).AsInt64();
+            r0 = Avx2.UnpackLow(a, b).AsInt32();
+            r1 = Avx2.UnpackHigh(a, b).AsInt32();
+            r2 = Avx2.UnpackLow(d, e).AsInt32();
+            r3 = Avx2.UnpackHigh(d, e).AsInt32();
+        }
+        else
+        {
+            Vector128<int> a0 = r0.GetLower(), a1 = r1.GetLower(), a2 = r2.GetLower(), a3 = r3.GetLower();
+            Vector128<int> b0 = r0.GetUpper(), b1 = r1.GetUpper(), b2 = r2.GetUpper(), b3 = r3.GetUpper();
+            Simd.Transpose4(ref a0, ref a1, ref a2, ref a3);
+            Simd.Transpose4(ref b0, ref b1, ref b2, ref b3);
+            r0 = Vector256.Create(a0, b0);
+            r1 = Vector256.Create(a1, b1);
+            r2 = Vector256.Create(a2, b2);
+            r3 = Vector256.Create(a3, b3);
+        }
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        AddRows16(dst, o, stride, r0 >> 6, r1 >> 6, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, r2 >> 6, r3 >> 6, P.Depth);
+    }
+
+    /// <summary>The same row of both blocks.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> LoadPair(ReadOnlySpan<int> b, int i) => Vector256.Create(Vector128.Create(b.Slice(i, 4)), Vector128.Create(b.Slice(i + 16, 4)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly4(ref Vector256<int> r0, ref Vector256<int> r1, ref Vector256<int> r2, ref Vector256<int> r3)
+    {
+        var z0 = r0 + r2;
+        var z1 = r0 - r2;
+        var z2 = (r1 >> 1) - r3;
+        var z3 = r1 + (r3 >> 1);
+        r0 = z0 + z3;
+        r1 = z1 + z2;
+        r2 = z1 - z2;
+        r3 = z0 - z3;
+    }
+
+    /// <summary>The DC of two adjacent blocks.</summary>
+    public static void Dc4Pair<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
+    {
+        if (P.Size == 1)
+        {
+            Dc4Pair8(dst, o, stride, coef, c);
+            return;
+        }
+        var d = Vector256.Create(Vector128.Create((coef[c] + 32) >> 6), Vector128.Create((coef[c + 16] + 32) >> 6));
+        coef[c] = 0;
+        coef[c + 16] = 0;
+        AddRows16(dst, o, stride, d, d, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, d, d, P.Depth);
+    }
+
     private static void Add8Px8(byte[] dst, int o, int stride, int[] coef, int c)
     {
         var blk = coef.AsSpan(c, 64);
