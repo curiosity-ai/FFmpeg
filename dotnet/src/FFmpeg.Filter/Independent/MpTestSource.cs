@@ -16,7 +16,9 @@ internal sealed class MpTestSource : VideoSource
     private static readonly double[] s_basis = Basis();
 
     private Test _test;
-    private long _maxFrames;
+    private long _maxFrames, _last = long.MaxValue;
+
+    protected override PictureType Type => PictureType.None;
 
     private static double[] Basis()
     {
@@ -32,6 +34,14 @@ internal sealed class MpTestSource : VideoSource
     {
         base.Init();
         (Width, Height, _test, _maxFrames) = (Size, Size, (Test)Options.I("test"), Options.L("max_frames"));
+        if (Options.Str("duration") != "-1" && Options.Duration("duration", -1) is >= 0 and var d) _last = MathUtil.RescaleQ(d, Rational.TimeBaseQ, TimeBase);
+    }
+
+    /// <summary>The frame at the end of the duration is the last one.</summary>
+    protected override void Produce()
+    {
+        if (Pts <= _last) Next();
+        else SendEof(0, Pts);
     }
 
     protected override void Draw(Frame f)
@@ -39,7 +49,12 @@ internal sealed class MpTestSource : VideoSource
         for (int p = 0; p < 3; p++)
             for (int y = 0; y < Size >> (p == 0 ? 0 : 1); y++) f.Row(p, y, Size >> (p == 0 ? 0 : 1)).Fill(p == 0 ? (byte)0 : (byte)128);
         int frame = (int)(Pts % _maxFrames);
-        var test = _test >= Test.All ? (Test)(Pts / _maxFrames % (int)Test.All) : _test;
+        var test = _test;
+        if (test >= Test.All)
+        {
+            if (frame == 0) return; // black between two tests
+            test = (Test)(Pts / _maxFrames % (int)Test.All);
+        }
         switch (test)
         {
             case Test.DcLuma or Test.DcChroma:
@@ -64,7 +79,8 @@ internal sealed class MpTestSource : VideoSource
                 }
                 break;
             case Test.Checkers:
-                for (int i = 0; i < 256; i++) Fill(f, 0, 16 * (i & 15) + frame, 16 * (i >> 4) + frame, 16, (byte)(((i ^ i >> 4) & 1) != 0 ? i : 256 - i));
+                for (int y = frame, i = 0; y < Active; y += 16)
+                    for (int x = frame; x < Active; x += 16, i++) Fill(f, 0, x, y, 16, (byte)(((x - y >> 4 ^ frame >> 3) & 1) != 0 ? i : -i));
                 break;
             default:
                 Rings(f, frame);
@@ -110,18 +126,18 @@ internal sealed class MpTestSource : VideoSource
         }
     }
 
-    /// <summary>A ramp with white rings, and one with black rings beside it; the rings grow until they touch.</summary>
+    /// <summary>A ramp with white rings, and one with black rings beside it; the rings fill the picture after 30 frames.</summary>
     private void Rings(Frame f, int frame)
     {
-        double width = 20.0 * frame / _maxFrames;
+        double width = frame / 30.0;
         for (int y = 0; y < Active; y++)
         {
             var row = f.Row(0, y, 2 * Active);
             Span<byte> white = row[..Active], black = row.Slice(Active, Active);
             for (int x = 0; x < Active; x++)
             {
-                double r = Math.Sqrt((x - 128) * (x - 128) + (y - 128) * (y - 128));
-                bool ring = r - 20 * (int)(r / 20) < width;
+                double r = Math.Sqrt((x - 128) * (x - 128) + (y - 128) * (y - 128)) / 20;
+                bool ring = r - (int)r < width;
                 (white[x], black[x]) = (ring ? (byte)255 : (byte)x, ring ? (byte)0 : (byte)x);
             }
         }

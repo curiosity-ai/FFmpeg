@@ -55,6 +55,9 @@ internal sealed class CropDetectFilter : VideoFilter
     private byte[] _edges = [];
     private ushort[] _gradients = [];
     private sbyte[] _directions = [];
+    private const int History = 15;
+    private readonly int[] _history = new int[4 * History];
+    private int _measured;
 
     protected internal override void Init()
     {
@@ -91,7 +94,7 @@ internal sealed class CropDetectFilter : VideoFilter
             if (reset > 0 && _seen > reset)
             {
                 Restart();
-                _seen = 1;
+                (_seen, _measured) = (1, 0);
             }
             if (_motion) FollowMotion(f);
             else Narrow(f, _threshold);
@@ -115,25 +118,43 @@ internal sealed class CropDetectFilter : VideoFilter
     {
         int w = In.Width, h = In.Height;
         (_x1, _y1, _x2, _y2) = (0, 0, w - 1, h - 1);
-        if (QuantiserMap.Find(f, MotionVectors) is not { } vectors) return;
+        if (QuantiserMap.Find(f, MotionVectors) is not { } vectors)
+        {
+            Log.Write(LogLevel.Warning, $"[{Instance} @ 0x0] Cannot detect: no motion vectors available");
+            return;
+        }
         var (x1, y1, x2, y2) = (w, h, -1, -1);
         for (ReadOnlySpan<byte> d = vectors; d.Length >= VectorSize; d = d[VectorSize..])
         {
-            int x = At(d, 10), y = At(d, 12), dx = x - At(d, 6), dy = y - At(d, 8);
+            int x = At(d, 10), y = At(d, 12), sx = At(d, 6), sy = At(d, 8), dx = x - sx, dy = y - sy;
+            // vectors that point out of the picture say nothing about its content
+            if ((uint)x >= (uint)w || (uint)y >= (uint)h || (uint)sx >= (uint)w || (uint)sy >= (uint)h) continue;
             if ((long)dx * dx + (long)dy * dy < (long)_minMotion * _minMotion) continue;
-            (x, y) = (Math.Clamp(x, 0, w - 1), Math.Clamp(y, 0, h - 1));
             (x1, y1, x2, y2) = (Math.Min(x1, x), Math.Min(y1, y), Math.Max(x2, x), Math.Max(y2, y));
         }
-        if (x2 < 0) return;
-
-        if (Depth > 8) FindEdges<U16>(f);
-        else FindEdges<U8>(f);
-        _y1 = Widen(y1, 0, -1, true, x1, x2);
-        _y2 = Widen(y2, h - 1, 1, true, x1, x2);
-        _x1 = Widen(x1, 0, -1, false, y1, y2);
-        _x2 = Widen(x2, w - 1, 1, false, y1, y2);
+        if (x2 >= 0)
+        {
+            if (Depth > 8) FindEdges<U16>(f);
+            else FindEdges<U8>(f);
+            _y1 = Widen(y1, 0, -1, true, x1, x2);
+            _y2 = Widen(y2, h - 1, 1, true, x1, x2);
+            _x1 = Widen(x1, 0, -1, false, y1, y2);
+            _x2 = Widen(x2, w - 1, 1, false, y1, y2);
+        }
+        (_x1, _x2, _y1, _y2) = (Median(0, _x1), Median(1, _x2), Median(2, _y1), Median(3, _y2));
+        _measured++;
 
         static int At(ReadOnlySpan<byte> d, int i) => BinaryPrimitives.ReadInt16LittleEndian(d[i..]);
+    }
+
+    /// <summary>The median of the last results. As in C the new one takes the place of the oldest index of the sorted list, not of the oldest result.</summary>
+    private int Median(int side, int value)
+    {
+        var list = _history.AsSpan(side * History, History);
+        list[_measured % History] = value;
+        list = list[..Math.Min(_measured + 1, History)];
+        list.Sort();
+        return list[list.Length / 2];
     }
 
     /// <summary>The first place outside where two lines in a row have no edge; the starting line counts as one.</summary>
@@ -149,11 +170,12 @@ internal sealed class CropDetectFilter : VideoFilter
         return border;
     }
 
+    // b itself does not count, as measured
     private bool HasEdge(int line, bool row, int a, int b)
     {
         int w = In.Width;
-        if (row) return _edges.AsSpan(line * w + a, b - a + 1).ContainsAnyExcept((byte)0);
-        for (int y = a; y <= b; y++) if (_edges[y * w + line] != 0) return true;
+        if (row) return _edges.AsSpan(line * w + a, b - a).ContainsAnyExcept((byte)0);
+        for (int y = a; y < b; y++) if (_edges[y * w + line] != 0) return true;
         return false;
     }
 

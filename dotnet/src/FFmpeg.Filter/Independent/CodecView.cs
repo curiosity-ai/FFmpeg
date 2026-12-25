@@ -37,13 +37,13 @@ internal readonly ref struct QuantiserMap
         return null;
     }
 
-    /// <summary>The quantiser on the scale of MPEG-1, 1 to 31.</summary>
+    /// <summary>The quantiser: qscale of MPEG-1 to 4 (1 to 31, stored doubled), QP of H.264 (0 to 51).</summary>
     public int this[int block]
     {
         get
         {
             int q = _base + BinaryPrimitives.ReadInt32LittleEndian(_data.Slice((int)(_offset + block * _size) + 16, 4));
-            return q;
+            return _type == Mpeg2 ? q >> 1 : q;
         }
     }
 }
