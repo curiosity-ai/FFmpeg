@@ -1049,7 +1049,7 @@ internal sealed partial class Vp9Encoder
     private void DetectSceneOnePass()
     {
         ref var rc = ref Rc;
-        if (Source is not { } source || LastSource is not { } last || (UseSvc && Svc.CurrentSuperframe == 0) || Cm.HighBitDepth) return;
+        if (Source is not { } source || _unscaledLastSource is not { } last || (UseSvc && Svc.CurrentSuperframe == 0) || Cm.HighBitDepth) return;
         rc.HighSourceSad = rc.HighNumBlocksWithMotion = false;
         int lag = Oxcf.LagInFrames, start = 0, count = 1;
         bool forceKey = false, vbr = Oxcf.RcMode == RateControlMode.Vbr, cbr = Oxcf.RcMode == RateControlMode.Cbr;
