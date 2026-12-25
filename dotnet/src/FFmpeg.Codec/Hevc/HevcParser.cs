@@ -140,6 +140,8 @@ internal sealed class HevcParser : Parser
     {
         var par = Par!;
         bool first = gb.Get1() != 0;
+        // C stores the picture structure as field order: a top field counts as progressive
+        if (_sei.PictureStruct is HevcSei.StructTop or HevcSei.StructBottom) par.FieldOrder = (FieldOrder)_sei.PictureStruct;
         if (NalUnit.IsIrap(nal.Type))
         {
             IsKey = true;

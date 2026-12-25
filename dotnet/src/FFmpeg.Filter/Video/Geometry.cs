@@ -1,5 +1,6 @@
 // Port of libavfilter/vf_crop.c, vf_pad.c, vf_hflip.c, vf_vflip.c and vf_transpose.c (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
@@ -489,6 +490,13 @@ internal static class FilterUtil
             for (; y0 <= h - block; y0 += block)
             {
                 int x = 0;
+                if (Avx2.IsSupported)
+                {
+                    if (step == 1)
+                        for (; x <= w - 16; x += 16) Block8Avx2(src, so + x * ss + y0, ss, dst, dO + y0 * ds + x, ds);
+                    else
+                        for (; x <= w - 16; x += 16) Block16Avx2(src, so + x * ss + y0 * 2, ss, dst, dO + y0 * ds + 2 * x, ds);
+                }
                 for (; x <= w - block; x += block)
                     if (step == 1) Block8(src, so + x * ss + y0, ss, dst, dO + y0 * ds + x, ds);
                     else Block16(src, so + x * ss + y0 * 2, ss, dst, dO + y0 * ds + 2 * x, ds);
@@ -539,19 +547,77 @@ internal static class FilterUtil
 
     private static void Block16(ReadOnlySpan<byte> s, int so, int ss, Span<byte> d, int dO, int ds)
     {
-        Span<Vector128<ushort>> a = stackalloc Vector128<ushort>[8], b = stackalloc Vector128<ushort>[8];
-        for (int i = 0; i < 8; i++) a[i] = Vector128.Create(s.Slice(so + i * ss, 16)).AsUInt16();
-        for (int pass = 0; pass < 3; pass++)
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                b[2 * i] = Vector128.ZipLower(a[i], a[i + 4]);
-                b[2 * i + 1] = Vector128.ZipUpper(a[i], a[i + 4]);
-            }
-            var t = a;
-            a = b;
-            b = t;
-        }
-        for (int i = 0; i < 8; i++) a[i].AsByte().CopyTo(d.Slice(dO + i * ds, 16));
+        var a0 = Vector128.Create(s.Slice(so, 16)).AsUInt16();
+        var a1 = Vector128.Create(s.Slice(so + ss, 16)).AsUInt16();
+        var a2 = Vector128.Create(s.Slice(so + 2 * ss, 16)).AsUInt16();
+        var a3 = Vector128.Create(s.Slice(so + 3 * ss, 16)).AsUInt16();
+        var a4 = Vector128.Create(s.Slice(so + 4 * ss, 16)).AsUInt16();
+        var a5 = Vector128.Create(s.Slice(so + 5 * ss, 16)).AsUInt16();
+        var a6 = Vector128.Create(s.Slice(so + 6 * ss, 16)).AsUInt16();
+        var a7 = Vector128.Create(s.Slice(so + 7 * ss, 16)).AsUInt16();
+        Vector128<ushort> b0 = Vector128.ZipLower(a0, a4), b1 = Vector128.ZipUpper(a0, a4), b2 = Vector128.ZipLower(a1, a5), b3 = Vector128.ZipUpper(a1, a5);
+        Vector128<ushort> b4 = Vector128.ZipLower(a2, a6), b5 = Vector128.ZipUpper(a2, a6), b6 = Vector128.ZipLower(a3, a7), b7 = Vector128.ZipUpper(a3, a7);
+        (a0, a1, a2, a3) = (Vector128.ZipLower(b0, b4), Vector128.ZipUpper(b0, b4), Vector128.ZipLower(b1, b5), Vector128.ZipUpper(b1, b5));
+        (a4, a5, a6, a7) = (Vector128.ZipLower(b2, b6), Vector128.ZipUpper(b2, b6), Vector128.ZipLower(b3, b7), Vector128.ZipUpper(b3, b7));
+        Vector128.ZipLower(a0, a4).AsByte().CopyTo(d.Slice(dO, 16));
+        Vector128.ZipUpper(a0, a4).AsByte().CopyTo(d.Slice(dO + ds, 16));
+        Vector128.ZipLower(a1, a5).AsByte().CopyTo(d.Slice(dO + 2 * ds, 16));
+        Vector128.ZipUpper(a1, a5).AsByte().CopyTo(d.Slice(dO + 3 * ds, 16));
+        Vector128.ZipLower(a2, a6).AsByte().CopyTo(d.Slice(dO + 4 * ds, 16));
+        Vector128.ZipUpper(a2, a6).AsByte().CopyTo(d.Slice(dO + 5 * ds, 16));
+        Vector128.ZipLower(a3, a7).AsByte().CopyTo(d.Slice(dO + 6 * ds, 16));
+        Vector128.ZipUpper(a3, a7).AsByte().CopyTo(d.Slice(dO + 7 * ds, 16));
+    }
+
+    /// <summary>Source rows i and i + 8, so that each lane has eight rows to transpose.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Rows(ReadOnlySpan<byte> s, int at, int ss) =>
+        Vector256.Create(Vector128.Create(s.Slice(at, 16)), Vector128.Create(s.Slice(at + 8 * ss, 16)));
+
+    /// <summary>16 source rows of 8 samples to 8 rows of 16.</summary>
+    private static void Block16Avx2(ReadOnlySpan<byte> s, int so, int ss, Span<byte> d, int dO, int ds)
+    {
+        Vector256<ushort> a0 = Rows(s, so, ss).AsUInt16(), a1 = Rows(s, so + ss, ss).AsUInt16(), a2 = Rows(s, so + 2 * ss, ss).AsUInt16(), a3 = Rows(s, so + 3 * ss, ss).AsUInt16();
+        Vector256<ushort> a4 = Rows(s, so + 4 * ss, ss).AsUInt16(), a5 = Rows(s, so + 5 * ss, ss).AsUInt16(), a6 = Rows(s, so + 6 * ss, ss).AsUInt16(), a7 = Rows(s, so + 7 * ss, ss).AsUInt16();
+        Vector256<ushort> b0 = Avx2.UnpackLow(a0, a4), b1 = Avx2.UnpackHigh(a0, a4), b2 = Avx2.UnpackLow(a1, a5), b3 = Avx2.UnpackHigh(a1, a5);
+        Vector256<ushort> b4 = Avx2.UnpackLow(a2, a6), b5 = Avx2.UnpackHigh(a2, a6), b6 = Avx2.UnpackLow(a3, a7), b7 = Avx2.UnpackHigh(a3, a7);
+        (a0, a1, a2, a3) = (Avx2.UnpackLow(b0, b4), Avx2.UnpackHigh(b0, b4), Avx2.UnpackLow(b1, b5), Avx2.UnpackHigh(b1, b5));
+        (a4, a5, a6, a7) = (Avx2.UnpackLow(b2, b6), Avx2.UnpackHigh(b2, b6), Avx2.UnpackLow(b3, b7), Avx2.UnpackHigh(b3, b7));
+        Avx2.UnpackLow(a0, a4).AsByte().CopyTo(d.Slice(dO, 32));
+        Avx2.UnpackHigh(a0, a4).AsByte().CopyTo(d.Slice(dO + ds, 32));
+        Avx2.UnpackLow(a1, a5).AsByte().CopyTo(d.Slice(dO + 2 * ds, 32));
+        Avx2.UnpackHigh(a1, a5).AsByte().CopyTo(d.Slice(dO + 3 * ds, 32));
+        Avx2.UnpackLow(a2, a6).AsByte().CopyTo(d.Slice(dO + 4 * ds, 32));
+        Avx2.UnpackHigh(a2, a6).AsByte().CopyTo(d.Slice(dO + 5 * ds, 32));
+        Avx2.UnpackLow(a3, a7).AsByte().CopyTo(d.Slice(dO + 6 * ds, 32));
+        Avx2.UnpackHigh(a3, a7).AsByte().CopyTo(d.Slice(dO + 7 * ds, 32));
+    }
+
+    /// <summary>16 x 16 bytes.</summary>
+    private static void Block8Avx2(ReadOnlySpan<byte> s, int so, int ss, Span<byte> d, int dO, int ds)
+    {
+        Vector256<byte> a0 = Rows(s, so, ss), a1 = Rows(s, so + ss, ss), a2 = Rows(s, so + 2 * ss, ss), a3 = Rows(s, so + 3 * ss, ss);
+        Vector256<byte> a4 = Rows(s, so + 4 * ss, ss), a5 = Rows(s, so + 5 * ss, ss), a6 = Rows(s, so + 6 * ss, ss), a7 = Rows(s, so + 7 * ss, ss);
+        Vector256<byte> b0 = Avx2.UnpackLow(a0, a4), b1 = Avx2.UnpackHigh(a0, a4), b2 = Avx2.UnpackLow(a1, a5), b3 = Avx2.UnpackHigh(a1, a5);
+        Vector256<byte> b4 = Avx2.UnpackLow(a2, a6), b5 = Avx2.UnpackHigh(a2, a6), b6 = Avx2.UnpackLow(a3, a7), b7 = Avx2.UnpackHigh(a3, a7);
+        (a0, a1, a2, a3) = (Avx2.UnpackLow(b0, b4), Avx2.UnpackHigh(b0, b4), Avx2.UnpackLow(b1, b5), Avx2.UnpackHigh(b1, b5));
+        (a4, a5, a6, a7) = (Avx2.UnpackLow(b2, b6), Avx2.UnpackHigh(b2, b6), Avx2.UnpackLow(b3, b7), Avx2.UnpackHigh(b3, b7));
+        Two(Avx2.UnpackLow(a0, a4), d, dO, ds);
+        Two(Avx2.UnpackHigh(a0, a4), d, dO + 2 * ds, ds);
+        Two(Avx2.UnpackLow(a1, a5), d, dO + 4 * ds, ds);
+        Two(Avx2.UnpackHigh(a1, a5), d, dO + 6 * ds, ds);
+        Two(Avx2.UnpackLow(a2, a6), d, dO + 8 * ds, ds);
+        Two(Avx2.UnpackHigh(a2, a6), d, dO + 10 * ds, ds);
+        Two(Avx2.UnpackLow(a3, a7), d, dO + 12 * ds, ds);
+        Two(Avx2.UnpackHigh(a3, a7), d, dO + 14 * ds, ds);
+    }
+
+    /// <summary>Stores two rows: each lane has eight samples of both.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Two(Vector256<byte> v, Span<byte> d, int at, int ds)
+    {
+        v = Avx2.Permute4x64(v.AsUInt64(), 0xD8).AsByte();
+        v.GetLower().CopyTo(d.Slice(at, 16));
+        v.GetUpper().CopyTo(d.Slice(at + ds, 16));
     }
 }
