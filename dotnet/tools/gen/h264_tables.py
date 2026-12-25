@@ -65,9 +65,10 @@ table(C,'coeff_abs_level_m1_offset','AbsLevelOffset','ushort')
 table(C,'significant_coeff_flag_offset_8x8','SigCoeffOffset8x8','byte')
 table('cabac.c','ff_h264_cabac_tables','CabacTables','byte',[512+512+256+63])
 t = src('cabac.c'); c = fill(parse(t[re.search(r'ff_h264_cabac_tables\)?\s*\[[^\]]*\]\s*=\s*\{', t).end():])[0], [512+512+256+63])
-print('    /// <summary>Everything about a context state in one word: the state after the MPS (byte 0) and the LPS (byte 1), the LPS range for range class q at bit 54 - 8q.</summary>')
+print('    /// <summary>Everything about a context state in one word: the state after the MPS (byte 0) and the LPS (byte 1), the LPS range for range class q at bit 54 - 8q. Twice, so that any byte is a valid index.</summary>')
 print('    internal static ReadOnlySpan<ulong> CabacStates =>\n    [')
-for st in range(128):
+for i in range(256):
+    st = i & 127
     w = sum((c[512 + 128 * q + st] & 255) << (54 - 8 * q) for q in range(4)) | (c[1024 + 128 + st] & 255) | (c[1024 + 127 - st] & 255) << 8
     print(('        ' if st % 8 == 0 else '') + '0x%016X,' % w + ('\n' if st % 8 == 7 else ''), end='')
 print('    ];')
