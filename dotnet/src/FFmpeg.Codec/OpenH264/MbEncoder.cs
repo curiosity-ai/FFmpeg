@@ -80,19 +80,23 @@ internal sealed partial class MbEncoder
         byte[] source = _source.Data;
         Span<byte> luma = _cache.SourceY.AsSpan(0, 256), columns = _cache.SourceColumns.AsSpan(0, 256), chroma = _cache.SourceUv.AsSpan(0, 128);
         int o = _source.Y + _sourceY, stride = _source.Stride;
-        for (int y = 0; y < 128; y += 8, o += stride)
+        for (int y = 0; y < 128; y += 32, o += 4 * stride)
         {
-            var row = Simd.Load16(source, o);
-            row.CopyTo(luma.Slice(y * 2, 16));
-            row.GetLower().CopyTo(columns.Slice(y, 8));
-            row.GetUpper().CopyTo(columns.Slice(y + 128, 8));
+            var a = Vector256.Create(Simd.Load16(source, o), Simd.Load16(source, o + stride));
+            var b = Vector256.Create(Simd.Load16(source, o + 2 * stride), Simd.Load16(source, o + 3 * stride));
+            a.CopyTo(luma.Slice(y * 2, 32));
+            b.CopyTo(luma.Slice(y * 2 + 32, 32));
+            Vector256.Create(Pixels.LowHalves(a.GetLower().AsInt64(), a.GetUpper().AsInt64()), Pixels.LowHalves(b.GetLower().AsInt64(), b.GetUpper().AsInt64()))
+                .AsByte().CopyTo(columns.Slice(y, 32));
+            Vector256.Create(Pixels.HighHalves(a.GetLower().AsInt64(), a.GetUpper().AsInt64()), Pixels.HighHalves(b.GetLower().AsInt64(), b.GetUpper().AsInt64()))
+                .AsByte().CopyTo(columns.Slice(y + 128, 32));
         }
         int cb = _source.U + _sourceUv, cr = _source.V + _sourceUv;
-        for (int y = 0; y < 64; y += 8, cb += _source.StrideUv, cr += _source.StrideUv)
-        {
-            Simd.Load8(source, cb).GetLower().CopyTo(chroma.Slice(y, 8));
-            Simd.Load8(source, cr).GetLower().CopyTo(chroma.Slice(y + 64, 8));
-        }
+        stride = _source.StrideUv;
+        Pixels.Four8(source, cb, stride).CopyTo(chroma[..32]);
+        Pixels.Four8(source, cb + 4 * stride, stride).CopyTo(chroma.Slice(32, 32));
+        Pixels.Four8(source, cr, stride).CopyTo(chroma.Slice(64, 32));
+        Pixels.Four8(source, cr + 4 * stride, stride).CopyTo(chroma.Slice(96, 32));
     }
 
     public void EncodeIntra(Mb mb)

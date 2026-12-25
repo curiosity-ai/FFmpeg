@@ -1,5 +1,6 @@
 // Port of openh264 codec/encoder/core/src/get_intra_predictor.cpp and codec/common/src/intra_pred_common.cpp
 // (BSD-2-Clause; Copyright (c) 2013, Cisco Systems). See licences/openh264.txt.
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
@@ -181,11 +182,10 @@ internal static class IntraPrediction
         switch (mode)
         {
             case Intra.VC:
-                var top = b.AsSpan(o - stride, 8);
-                for (int y = 0; y < 64; y += 8) top.CopyTo(pred[y..]);
+                Fill8(pred, BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(o - stride, 8)), 0, 64);
                 return;
             case Intra.HC:
-                for (int y = 0; y < 64; y += 8, o += stride) pred.Slice(y, 8).Fill(b[o - 1]);
+                for (int y = 0; y < 64; y += 8, o += stride) Fill8(pred, b[o - 1] * Every, y, 8);
                 return;
             case Intra.PlaneC:
                 Plane8(pred, b, o, stride);
@@ -215,13 +215,18 @@ internal static class IntraPrediction
         {
             q0 = q1 = q2 = q3 = 0x80;
         }
-        for (int y = 0; y < 32; y += 8)
-        {
-            pred.Slice(y, 4).Fill((byte)q0);
-            pred.Slice(y + 4, 4).Fill((byte)q1);
-            pred.Slice(y + 32, 4).Fill((byte)q2);
-            pred.Slice(y + 36, 4).Fill((byte)q3);
-        }
+        Fill8(pred, (uint)(q0 * 0x01010101) | (ulong)(uint)(q1 * 0x01010101) << 32, 0, 32);
+        Fill8(pred, (uint)(q2 * 0x01010101) | (ulong)(uint)(q3 * 0x01010101) << 32, 32, 32);
+    }
+
+    /// <summary>Multiplied with a byte repeats it.</summary>
+    private const ulong Every = 0x0101010101010101;
+
+    /// <summary>Rows of 8 bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Fill8(Span<byte> pred, ulong row, int start, int length)
+    {
+        for (var to = pred.Slice(start, length); to.Length >= 8; to = to[8..]) BinaryPrimitives.WriteUInt64LittleEndian(to, row);
     }
 
     private static void Plane8(Span<byte> pred, byte[] b, int o, int stride)

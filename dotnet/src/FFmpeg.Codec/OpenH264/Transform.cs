@@ -488,9 +488,14 @@ internal static class Dct
             var row2 = sum - swappedSum;
             var row1 = difference + difference + swappedDifference;
             var row3 = difference - swappedDifference - swappedDifference;
-            return Vector256.Create(Vector128.Create(row0.GetLower(), row1.GetLower()), Vector128.Create(row2.GetLower(), row3.GetLower()));
+            return Rows(row0, row1, row2, row3);
         }
     }
+
+    /// <summary>The lower halves in a row.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Rows(Vector128<short> r0, Vector128<short> r1, Vector128<short> r2, Vector128<short> r3) =>
+        Vector256.Create(Pixels.LowHalves(r0.AsInt64(), r1.AsInt64()), Pixels.LowHalves(r2.AsInt64(), r3.AsInt64())).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Transpose4x4(Vector256<short> v) =>
@@ -512,7 +517,7 @@ internal static class Dct
             var s1 = r0 - r2;
             var s2 = (r1 >> 1) - r3;
             var s3 = r1 + (r3 >> 1);
-            return Vector256.Create(Vector128.Create((s0 + s3).GetLower(), (s1 + s2).GetLower()), Vector128.Create((s1 - s2).GetLower(), (s0 - s3).GetLower()));
+            return Rows(s0 + s3, s1 + s2, s1 - s2, s0 - s3);
         }
     }
 
@@ -529,13 +534,14 @@ internal static class Dct
     /// <summary>A macroblock with DC coefficients only; <paramref name="dc"/> is in raster order.</summary>
     public static void InverseDcOnly(byte[] dst, int o, int stride, byte[] pred, ReadOnlySpan<short> dc)
     {
-        for (int y = 0; y < 16; y++, o += stride)
+        var rounded = ((Vector256.Create(dc[..16]) + Vector256.Create((short)32)) >> 6).AsInt64();
+        for (int y = 0; y < 16; y += 4, o += 4 * stride)
         {
-            int row = y & 12;
-            var add = Vector256.Create(
-                Vector128.Create(Vector64.Create((short)((dc[row] + 32) >> 6)), Vector64.Create((short)((dc[row + 1] + 32) >> 6))),
-                Vector128.Create(Vector64.Create((short)((dc[row + 2] + 32) >> 6)), Vector64.Create((short)((dc[row + 3] + 32) >> 6))));
-            Dsp.Simd.Store16(dst, o, Dsp.Simd.PackUs(Dsp.Simd.Widen16(Dsp.Simd.Load16(pred, y * 16)) + add));
+            // The four values of this row of blocks, each four times.
+            var add = Vector256.Shuffle(Vector256.Create(rounded.GetElement(y >> 2)).AsInt16(),
+                Vector256.Create((short)0, 0, 0, 0, 1, 1, 1, 1, 10, 10, 10, 10, 11, 11, 11, 11));
+            for (int row = 0; row < 4; row++)
+                Dsp.Simd.Store16(dst, o + row * stride, Dsp.Simd.PackUs(Dsp.Simd.Widen16(Dsp.Simd.Load16(pred, (y + row) * 16)) + add));
         }
     }
 }

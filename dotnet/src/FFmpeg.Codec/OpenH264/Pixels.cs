@@ -18,7 +18,7 @@ internal static class Pixels
 
     /// <summary>Four rows, 8 wide.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<byte> Four8(byte[] b, int o, int stride) =>
+    public static Vector256<byte> Four8(byte[] b, int o, int stride) =>
         Vector256.Create(Two8(b, o, stride), Two8(b, o + 2 * stride, stride));
 
     /// <summary>Two rows, 8 wide.</summary>
@@ -132,10 +132,19 @@ internal static class Pixels
         // The sums fit into 32 bits: b goes into the upper halves of a.
         var ab = a | (b << 32);
         var cd = c | (d << 32);
-        var x = (ab.GetLower() + ab.GetUpper()).AsInt32();
-        var y = (cd.GetLower() + cd.GetUpper()).AsInt32();
-        return (Vector128.Create(x.GetLower(), y.GetLower()) + Vector128.Create(x.GetUpper(), y.GetUpper()));
+        var x = ab.GetLower() + ab.GetUpper();
+        var y = cd.GetLower() + cd.GetUpper();
+        return (LowHalves(x, y) + HighHalves(x, y)).AsInt32();
     }
+
+    // Vector128.Create of two halves goes through memory.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<long> LowHalves(Vector128<long> a, Vector128<long> b) =>
+        Sse2.IsSupported ? Sse2.UnpackLow(a, b) : Vector128.Create(a.GetLower(), b.GetLower());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<long> HighHalves(Vector128<long> a, Vector128<long> b) =>
+        Sse2.IsSupported ? Sse2.UnpackHigh(a, b) : Vector128.Create(a.GetUpper(), b.GetUpper());
 
     /// <summary>Four rows of four pixels.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
