@@ -167,6 +167,16 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>fill_variance_4x4avg and fill_variance_8x8avg: the leaves of a node are differences of the averages of squares of n samples.</summary>
     private void FillAverages(VarNode[] tree, int index, int n, in Buf2D s, in Buf2D d, int x0, int y0, int wide, int high, bool key)
     {
+        if (n == 8 && !key && !Dsp.High && x0 + 8 < wide && y0 + 8 < high)
+        {
+            var differences = VpxDsp.AverageDifferences(s.Buf, s.Off + y0 * s.Stride + x0, s.Stride, d.Buf, d.Off + y0 * d.Stride + x0, d.Stride);
+            for (int k = 0; k < 4; k++)
+            {
+                int v = differences[k];
+                tree[4 * index + 1 + k].None.Set((uint)(v * v), v, 0);
+            }
+            return;
+        }
         for (int k = 0; k < 4; k++)
         {
             int x = x0 + (k & 1) * n, y = y0 + (k >> 1) * n, sum = 0;

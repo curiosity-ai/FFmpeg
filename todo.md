@@ -166,7 +166,12 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 - [ ] Translated codecs do not check the allowed range of their private options (`vc2 -slice_width 16` works, C refuses it)
 - [ ] `-color_primaries`, `-color_trc`, `-colorspace`, `-color_range`, `-chroma_sample_location` on the command line (`setparams` works)
 - [x] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`: byte-identical, one and two passes, 8/10/12 bit
-  - [ ] speed: VP8 0.95-1.22 times the time of C, VP9 8 bit 1.31-1.54, VP9 10 bit about 2.2 (one small sample): over the limit
+  - [ ] speed, accepted as it is for now (user decision 2026-12-25: no further work without an easy improvement); small samples, busy machine: VP8 1.01-1.11 times the time of C (first pass alone 1.21-1.26, both passes about 1.04);
+    VP9 8 bit good 1.16-1.21, realtime 5 1.06, realtime 8 1.24; VP9 10 bit 1.12-1.18. The rest of VP9 8 bit is a flat profile in the scalar
+    mode decision and partition search: more needs another layout of the block state
+  - VP9 allocated about 1.3-2.5 KB per frame over 25 frames (VP8 none to speak of): probably the quantiser tables made on the first use of
+    each quantiser index (`Vp9Encoder.Frame.cs`), which is bounded; not confirmed
+  - `addroi` with VP9 realtime 5 and 6: C's SIMD and plain C builds differ (last 3 of 50 packets, sizes by 2-5 %); the port equals plain C
   - threads give the output of C with that number of threads, but the work is done on one thread
   - clear error: `-flags +psnr`, VP9 temporal layers with two passes, temporal layers with alpha
   - not comparable because C is not repeatable: VP8 realtime with `cpu-used` >= 0 (uses a timer), VP9 `-tune-content film` on sizes that are not multiples of 64

@@ -13,6 +13,13 @@ internal sealed class Vp9Scan
     /// <summary>For each step of the scan its position and, from bits 16 and 32 on, those of its two neighbours.</summary>
     public readonly ulong[] Steps;
 
+    /// <summary>The largest end positions for which all coefficients are in the first 8 and 16 columns.</summary>
+    private readonly int _in8, _in16;
+
+    /// <summary>The number of values from the start of a block that can be other than zero, given its end position.</summary>
+    public int Extent(int eob) => Order.Length <= 64 ? Order.Length : eob <= _in8 ? 8 * _size : eob <= _in16 ? 16 * _size : Order.Length;
+    private readonly int _size;
+
     /// <summary>[tx size * 4 + tx type].</summary>
     private static readonly Vp9Scan[] All = MakeAll();
 
@@ -21,6 +28,9 @@ internal sealed class Vp9Scan
         Order = Transpose(n, order);
         Neighbors = Transpose(n, neighbors);
         Inverse = new short[n * n];
+        _size = n;
+        while (_in8 < Order.Length && Order[_in8] < 8 * n) _in8++;
+        while (_in16 < Order.Length && Order[_in16] < 16 * n) _in16++;
         for (int i = 0; i < Order.Length; i++) Inverse[Order[i]] = (short)i;
         Steps = new ulong[n * n];
         for (int i = 0; i < Steps.Length; i++) Steps[i] = (ushort)Order[i] | (ulong)(ushort)Neighbors[2 * i] << 16 | (ulong)(ushort)Neighbors[2 * i + 1] << 32;

@@ -1,4 +1,5 @@
 // Port of libvpx vp9/encoder/vp9_block.h, vp9/common/vp9_blockd.{c,h}, vp9_pred_common.{c,h} and vp9_mvref_common.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
@@ -8,10 +9,16 @@ namespace FFmpeg.Codec.LibVpx;
 /// <summary>macroblock_plane and macroblockd_plane.</summary>
 internal sealed class Vp9Plane
 {
-    public readonly short[] SrcDiff = new short[64 * 64];
+    /// <summary>The residual, with room behind it for reads of whole vectors.</summary>
+    public readonly short[] SrcDiff = new short[64 * 64 + 16];
+    /// <summary>
+    /// The coefficients and end positions of all mode contexts. One array for each, because the header of an array of a context that was not used for a while is not in
+    /// the cache, and its length is needed for every access.
+    /// </summary>
+    public int[] Store = [];
+    public ushort[] EobStore = [];
     /// <summary>Coefficients of the block, 16 per 4x4 unit; they belong to the mode context the block is coded with.</summary>
-    public int[] Coeff = [], QCoeff = [], DQCoeff = [];
-    public ushort[] Eobs = [];
+    public int CoeffAt, QCoeffAt, DQCoeffAt, EobsAt;
     public Buf2D Src, Dst;
     public Pair<Buf2D> Pre;
     public int SubX, SubY;
@@ -23,8 +30,19 @@ internal sealed class Vp9Plane
 
     public Span<byte> Above => AboveBase.AsSpan(AboveOff);
     public Span<byte> Left => LeftBase.AsSpan(LeftOff);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public Span<int> Coeff(int at, int n) => new(Store, CoeffAt + at, n);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public Span<int> QCoeff(int at, int n) => new(Store, QCoeffAt + at, n);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public Span<int> DQCoeff(int at, int n) => new(Store, DQCoeffAt + at, n);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] public ref ushort Eob(int block) => ref EobStore[EobsAt + block];
+
     /// <summary>Codes into the buffers of a mode context.</summary>
-    public void Use(in ModeContext.Buffers b) => (Coeff, QCoeff, DQCoeff, Eobs) = (b.Coeff, b.QCoeff, b.DQCoeff, b.Eobs);
+    public void Use(in ModeContext.Buffers b)
+    {
+        CoeffAt = 3 * 16 * b.First;
+        QCoeffAt = CoeffAt + 16 * b.Units;
+        DQCoeffAt = QCoeffAt + 16 * b.Units;
+        EobsAt = b.First;
+    }
 
     /// <summary>get_plane_block_size.</summary>
     public int BlockSize(int bsize) => SsSizeLookup[(bsize * 2 + SubX) * 2 + SubY];
@@ -110,6 +128,11 @@ internal sealed partial class Vp9BlockCoder
     public Vp9BlockCoder(Vp9Encoder cpi)
     {
         (Cpi, Cm, Sf) = (cpi, cpi.Cm, cpi.Sf);
+        int units = 0;
+        Root = new PartitionTree(Block64x64, ref units);
+        var store = new int[units * 3 * 16];
+        var eobs = new ushort[units];
+        foreach (var p in Planes) (p.Store, p.EobStore) = (store, eobs);
         InitContexts();
     }
 
@@ -152,13 +175,13 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_setup_dst_planes.</summary>
     public void SetupDst(VpxFrame f, int miRow, int miCol)
     {
-        for (int i = 0; i < 3; i++) Planes[i].Dst = At(f, i, miRow, miCol);
+        for (int i = 0; i < 3; i++) Planes[i].Dst.Set(At(f, i, miRow, miCol));
     }
 
     /// <summary>vp9_setup_pre_planes.</summary>
     public void SetupPre(int index, VpxFrame f, int miRow, int miCol)
     {
-        for (int i = 0; i < 3; i++) Planes[i].Pre[index] = At(f, i, miRow, miCol);
+        for (int i = 0; i < 3; i++) Planes[i].Pre[index].Set(At(f, i, miRow, miCol));
     }
 
     /// <summary>setup_pred_plane.</summary>
@@ -193,8 +216,24 @@ internal sealed partial class Vp9BlockCoder
         int n = 1 << tx;
         Span<byte> a = p.Above.Slice(col, n), l = p.Left.Slice(row, n);
         byte v = hasEob ? (byte)1 : (byte)0;
-        a.Fill(v);
-        l.Fill(v);
+        switch (tx)
+        {
+            case 0:
+                a[0] = l[0] = v;
+                break;
+            case 1:
+                BinaryPrimitives.WriteUInt16LittleEndian(a, (ushort)(v * 0x101));
+                BinaryPrimitives.WriteUInt16LittleEndian(l, (ushort)(v * 0x101));
+                break;
+            case 2:
+                BinaryPrimitives.WriteUInt32LittleEndian(a, v * 0x1010101u);
+                BinaryPrimitives.WriteUInt32LittleEndian(l, v * 0x1010101u);
+                break;
+            default:
+                BinaryPrimitives.WriteUInt64LittleEndian(a, v * 0x101010101010101u);
+                BinaryPrimitives.WriteUInt64LittleEndian(l, v * 0x101010101010101u);
+                break;
+        }
         if (!hasEob) return;
         if (MbToRightEdge < 0)
         {
@@ -213,8 +252,9 @@ internal sealed partial class Vp9BlockCoder
     public static int EntropyContext(int tx, ReadOnlySpan<byte> above, ReadOnlySpan<byte> left)
     {
         if (tx == 0) return above[0] + left[0];
-        int n = 1 << tx;
-        return (above[..n].ContainsAnyExcept((byte)0) ? 1 : 0) + (left[..n].ContainsAnyExcept((byte)0) ? 1 : 0);
+        if (tx == 1) return (BinaryPrimitives.ReadUInt16LittleEndian(above) != 0 ? 1 : 0) + (BinaryPrimitives.ReadUInt16LittleEndian(left) != 0 ? 1 : 0);
+        if (tx == 2) return (BinaryPrimitives.ReadUInt32LittleEndian(above) != 0 ? 1 : 0) + (BinaryPrimitives.ReadUInt32LittleEndian(left) != 0 ? 1 : 0);
+        return (BinaryPrimitives.ReadUInt64LittleEndian(above) != 0 ? 1 : 0) + (BinaryPrimitives.ReadUInt64LittleEndian(left) != 0 ? 1 : 0);
     }
 
     private static ReadOnlySpan<byte> IntraTxType => [DctDct, AdstDct, DctAdst, DctDct, AdstAdst, AdstDct, DctAdst, DctAdst, AdstDct, AdstAdst];
@@ -420,7 +460,9 @@ internal sealed partial class Vp9BlockCoder
         var grid = Grid;
         // which neighbours exist
         int inside = 0;
-        for (int i = 0; i < 8; i++)
+        // no neighbour is further away than that
+        if (miRow >= 8 && miRow + 8 < Cm.MiRows && miCol >= Tile.MiColStart + 8 && miCol + 8 < Tile.MiColEnd) inside = 0xFF;
+        else for (int i = 0; i < 8; i++)
         {
             int r = positions[2 * i], c = positions[2 * i + 1];
             if (miRow + r >= 0 && miCol + c >= Tile.MiColStart && miRow + r < Cm.MiRows && miCol + c < Tile.MiColEnd) inside |= 1 << i;

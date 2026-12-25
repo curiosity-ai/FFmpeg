@@ -319,4 +319,41 @@ public class LibVpxEncoderTests
     [InlineData("libvpx", "-flags +psnr", "yuv420p")]
     public void UnsupportedOptionsStop(string codec, string options, string format) =>
         Assert.ThrowsAny<Exception>(() => Net(Clip("motion", 96, 80, 3, format), $"-c:v {codec} -b:v 200k -threads 1 {options} -f framecrc"));
+
+    /// <summary>Residuals of 8 bit range go through the transforms with 16 bit lanes also in video with more bits, which has to give the same as those with 32 bit lanes.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    [InlineData(16)]
+    [InlineData(32)]
+    public void ForwardTransformsAgreeForSmallResiduals(int n)
+    {
+        var random = new Random(n);
+        var transform = new Codec.LibVpx.Vp9ForwardTransform();
+        var residual = new short[n * n + 16];
+        int[] narrow = new int[n * n], wide = new int[n * n];
+        for (int round = 0; round < 3000; round++)
+        {
+            int kind = round % 4, fx = random.Next(1, n + 1), fy = random.Next(1, n + 1), phase = random.Next(n);
+            for (int i = 0; i < n * n; i++)
+                residual[i] = (short)(kind switch
+                {
+                    0 => random.Next(-255, 256),
+                    1 => random.Next(2) * 510 - 255,
+                    // the signs of one basis function, which gives the largest coefficients
+                    2 => Math.Cos((2 * (i % n) + 1) * (fx - 1) * Math.PI / (2 * n)) * Math.Cos((2 * (i / n) + 1) * (fy - 1) * Math.PI / (2 * n)) >= 0 ? 255 : -255,
+                    _ => (i % n + phase) / fx % 2 == i / n / fy % 2 ? 255 : -255,
+                });
+            for (int type = 0; type < (n == 32 ? 2 : 4); type++)
+            {
+                int tx = System.Numerics.BitOperations.Log2((uint)n) - 2;
+                if (n == 4) transform.Forward4x4(residual, n, narrow, type, false);
+                else if (n == 8) transform.Forward8x8(residual, n, narrow, type, false);
+                else if (n == 16) transform.Forward16x16(residual, n, narrow, type, false);
+                else transform.Forward32x32(residual, n, narrow, type == 1, false);
+                transform.High(residual, n, wide, tx, n == 32 ? 0 : type, n == 32 && type == 1);
+                Assert.Equal(wide, narrow);
+            }
+        }
+    }
 }
