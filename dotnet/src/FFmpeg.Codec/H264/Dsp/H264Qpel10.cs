@@ -42,7 +42,8 @@ internal static partial class H264Qpel
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector256<ushort> Average(Vector256<ushort> a, Vector256<ushort> b) => (a + b + Vector256<ushort>.One) >>> 1;
+        public static Vector256<ushort> Average(Vector256<ushort> a, Vector256<ushort> b) =>
+            Avx2.IsSupported ? Avx2.Average(a, b) : (a + b + Vector256<ushort>.One) >>> 1;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector256<ushort> Tap(Vector256<ushort> a, Vector256<ushort> b, Vector256<ushort> c, Vector256<ushort> d, Vector256<ushort> e, Vector256<ushort> f)
@@ -95,7 +96,8 @@ internal static partial class H264Qpel
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static Vector128<ushort> Average(Vector128<ushort> a, Vector128<ushort> b) => (a + b + Vector128<ushort>.One) >>> 1;
+        public static Vector128<ushort> Average(Vector128<ushort> a, Vector128<ushort> b) =>
+            Sse2.IsSupported ? Sse2.Average(a, b) : (a + b + Vector128<ushort>.One) >>> 1;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static Vector128<ushort> Tap(Vector128<ushort> a, Vector128<ushort> b, Vector128<ushort> c, Vector128<ushort> d, Vector128<ushort> e, Vector128<ushort> f)
@@ -254,27 +256,132 @@ internal static partial class H264Qpel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<ushort> Pair10(ReadOnlySpan<byte> b, ReadOnlySpan<byte> r) => Vector256.Create(Vector128.Create(b), Vector128.Create(r)).AsUInt16();
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EmitPair10<S>(Span<byte> cb, Span<byte> cr, Vector256<ushort> v) where S : struct, IStore
+    {
+        if (S.Avg) v = Words16.Average(v, Pair10(cb, cr));
+        v.GetLower().AsByte().CopyTo(cb);
+        v.GetUpper().AsByte().CopyTo(cr);
+    }
+
     /// <summary>Blocks 8 samples wide of both chroma planes; the sums of products of 10 bit samples fit into 16 unsigned bits.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ChromaPair10<S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int h, int mx, int my) where S : struct, IStore
     {
+        if (my == 0)
+        {
+            if (mx == 0) ChromaPairCopy10<S>(cb, cr, ds, sb, sr, ss, h);
+            else ChromaPairLine10<S>(cb, cr, ds, sb, sr, sb.Slice(2), sr.Slice(2), ss, h, mx);
+            return;
+        }
+        if (mx == 0)
+        {
+            ChromaPairLine10<S>(cb, cr, ds, sb, sr, sb.Slice(ss), sr.Slice(ss), ss, h, my);
+            return;
+        }
         Vector256<ushort> fx = Vector256.Create((ushort)mx), gx = Vector256.Create((ushort)(8 - mx)), fy = Vector256.Create((ushort)my), gy = Vector256.Create((ushort)(8 - my));
-        var a = Pair10(sb, sr) * gx;
-        if (mx != 0) a += Pair10(sb.Slice(2), sr.Slice(2)) * fx;
+        var round = Vector256.Create((ushort)32);
+        var a = Pair10(sb, sr) * gx + Pair10(sb.Slice(2), sr.Slice(2)) * fx;
         while (true)
         {
-            Vector256<ushort> b = a, v;
-            if (my != 0 || h > 1)
+            sb = sb.Slice(ss);
+            sr = sr.Slice(ss);
+            var b = Pair10(sb, sr) * gx + Pair10(sb.Slice(2), sr.Slice(2)) * fx;
+            EmitPair10<S>(cb, cr, (a * gy + b * fy + round) >>> 6);
+            if (--h == 0) return;
+            a = b;
+            cb = cb.Slice(ds);
+            cr = cr.Slice(ds);
+        }
+    }
+
+    /// <summary>Interpolation in one direction: (a * (8 - f) + b * f + 4) >> 3.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ChromaPairLine10<S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> ab, ReadOnlySpan<byte> ar, ReadOnlySpan<byte> bb, ReadOnlySpan<byte> br, int ss, int h, int f) where S : struct, IStore
+    {
+        Vector256<ushort> vf = Vector256.Create((ushort)f), round = Vector256.Create((ushort)4);
+        while (true)
+        {
+            var a = Pair10(ab, ar);
+            EmitPair10<S>(cb, cr, ((a << 3) + (Pair10(bb, br) - a) * vf + round) >>> 3);
+            if (--h == 0) return;
+            ab = ab.Slice(ss);
+            ar = ar.Slice(ss);
+            bb = bb.Slice(ss);
+            br = br.Slice(ss);
+            cb = cb.Slice(ds);
+            cr = cr.Slice(ds);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ChromaPairCopy10<S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int h) where S : struct, IStore
+    {
+        while (true)
+        {
+            Words8.Emit<S>(cb, Words8.Load(sb), 8);
+            Words8.Emit<S>(cr, Words8.Load(sr), 8);
+            if (--h == 0) return;
+            sb = sb.Slice(ss);
+            sr = sr.Slice(ss);
+            cb = cb.Slice(ds);
+            cr = cr.Slice(ds);
+        }
+    }
+
+    /// <summary>Four samples of each chroma plane: Cb in the lower, Cr in the upper half.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<ushort> HalfPair10(ReadOnlySpan<byte> b, ReadOnlySpan<byte> r) =>
+        Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(b), BinaryPrimitives.ReadUInt64LittleEndian(r)).AsUInt16();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EmitHalfPair10<S>(Span<byte> cb, Span<byte> cr, Vector128<ushort> v) where S : struct, IStore
+    {
+        if (S.Avg) v = Words8.Average(v, HalfPair10(cb, cr));
+        BinaryPrimitives.WriteUInt64LittleEndian(cb, v.AsUInt64().ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(cr, v.AsUInt64().GetElement(1));
+    }
+
+    /// <summary>Blocks 4 samples wide of both chroma planes.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ChromaHalfPair10<S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int h, int mx, int my) where S : struct, IStore
+    {
+        if ((mx | my) == 0)
+        {
+            while (true)
             {
+                EmitHalfPair10<S>(cb, cr, HalfPair10(sb, sr));
+                if (--h == 0) return;
                 sb = sb.Slice(ss);
                 sr = sr.Slice(ss);
-                b = Pair10(sb, sr) * gx;
-                if (mx != 0) b += Pair10(sb.Slice(2), sr.Slice(2)) * fx;
+                cb = cb.Slice(ds);
+                cr = cr.Slice(ds);
             }
-            v = my != 0 ? (a * gy + b * fy + Vector256.Create((ushort)32)) >>> 6 : (a + Vector256.Create((ushort)4)) >>> 3;
-            if (S.Avg) v = (v + Pair10(cb, cr) + Vector256<ushort>.One) >>> 1;
-            v.GetLower().AsByte().CopyTo(cb);
-            v.GetUpper().AsByte().CopyTo(cr);
+        }
+        // next is the distance of the other sample if only one direction is interpolated
+        int next = my == 0 ? 2 : ss, f = my == 0 ? mx : my;
+        Vector128<ushort> fx = Vector128.Create((ushort)mx), vf = Vector128.Create((ushort)f);
+        if (mx == 0 || my == 0)
+        {
+            while (true)
+            {
+                var p = HalfPair10(sb, sr);
+                EmitHalfPair10<S>(cb, cr, ((p << 3) + (HalfPair10(sb.Slice(next), sr.Slice(next)) - p) * vf + Vector128.Create((ushort)4)) >>> 3);
+                if (--h == 0) return;
+                sb = sb.Slice(ss);
+                sr = sr.Slice(ss);
+                cb = cb.Slice(ds);
+                cr = cr.Slice(ds);
+            }
+        }
+        Vector128<ushort> gx = Vector128.Create((ushort)(8 - mx)), gy = Vector128.Create((ushort)(8 - my));
+        var a = HalfPair10(sb, sr) * gx + HalfPair10(sb.Slice(2), sr.Slice(2)) * fx;
+        while (true)
+        {
+            sb = sb.Slice(ss);
+            sr = sr.Slice(ss);
+            var b = HalfPair10(sb, sr) * gx + HalfPair10(sb.Slice(2), sr.Slice(2)) * fx;
+            EmitHalfPair10<S>(cb, cr, (a * gy + b * vf + Vector128.Create((ushort)32)) >>> 6);
             if (--h == 0) return;
             a = b;
             cb = cb.Slice(ds);

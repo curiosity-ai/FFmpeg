@@ -93,13 +93,28 @@ internal sealed partial class H264Slice
         return Bin(ctx) != 0;
     }
 
-    private int CabacIntra4x4Mode(int pred)
+    /// <summary>decode_cabac_mb_intra4x4_pred_mode for all blocks of the macroblock; <paramref name="step"/> is 4 with the 8x8 transform.</summary>
+    private void CabacIntra4x4Modes(int step)
     {
-        if (Bin(68) != 0) return pred;
-        int mode = Bin(69);
-        mode += 2 * Bin(69);
-        mode += 4 * Bin(69);
-        return mode + (mode >= pred ? 1 : 0);
+        var c = _cabac;
+        var st = _cs.AsSpan(68, 2);
+        var modes = _intraModeCache.AsSpan(0, 40);
+        var scan = Scan8.Slice(0, 16);
+        for (int i = 0; i < scan.Length; i += step)
+        {
+            int p = scan[i], mode = Math.Min(modes[p - 1], modes[p - 8]);
+            if (mode < 0) mode = 2;
+            if (c.Get(ref st[0]) == 0)
+            {
+                int m = c.Get(ref st[1]);
+                m += 2 * c.Get(ref st[1]);
+                m += 4 * c.Get(ref st[1]);
+                mode = m + (m >= mode ? 1 : 0);
+            }
+            modes[p] = (sbyte)mode;
+            if (step == 4) modes[p + 1] = modes[p + 8] = modes[p + 9] = (sbyte)mode;
+        }
+        _cabac.Update(c);
     }
 
     private int CabacChromaPredMode()
@@ -115,10 +130,13 @@ internal sealed partial class H264Slice
     private int CabacCbpLuma()
     {
         int a = ~_leftCbp, b = ~_topCbp;
-        int cbp = Bin(73 + ((a >> 1) & 1) + ((b >> 1) & 2));
-        cbp |= Bin(73 + (~cbp & 1) + ((b >> 2) & 2)) << 1;
-        cbp |= Bin(73 + ((a >> 3) & 1) + 2 * (~cbp & 1)) << 2;
-        cbp |= Bin(73 + ((~cbp >> 2) & 1) + (~cbp & 2)) << 3;
+        var c = _cabac;
+        var st = _cs.AsSpan(73, 4);
+        int cbp = c.Get(ref st[((a >> 1) & 1) + ((b >> 1) & 2)]);
+        cbp |= c.Get(ref st[(~cbp & 1) + ((b >> 2) & 2)]) << 1;
+        cbp |= c.Get(ref st[((a >> 3) & 1) + 2 * (~cbp & 1)]) << 2;
+        cbp |= c.Get(ref st[((~cbp >> 2) & 1) + (~cbp & 2)]) << 3;
+        _cabac.Update(c);
         return cbp;
     }
 
@@ -172,49 +190,48 @@ internal sealed partial class H264Slice
         return r;
     }
 
-    /// <summary>decode_cabac_mb_mvd; int.MinValue on overflow.</summary>
-    private int CabacMvd(int ctx, int amvd, out int mvda)
-    {
-        mvda = 0;
-        var c = _cabac;
-        var st = _cs.AsSpan(ctx, 7);
-        if (c.Get(ref st[((amvd - 3) >> 31) + ((amvd - 33) >> 31) + 2]) == 0)
-        {
-            _cabac.Update(c);
-            return 0;
-        }
-        int mvd = 1, k = 3;
-        while (mvd < 9 && c.Get(ref st[k]) != 0)
-        {
-            if (mvd < 4) k++;
-            mvd++;
-        }
-        if (mvd >= 9)
-        {
-            k = 3;
-            while (c.Bypass() != 0)
-            {
-                mvd += 1 << k;
-                if (++k > 24) return int.MinValue;
-            }
-            while (k-- != 0) mvd += c.Bypass() << k;
-            mvda = Math.Min(mvd, 70);
-        }
-        else mvda = mvd;
-        mvd = c.BypassSign(-mvd);
-        _cabac.Update(c);
-        return mvd;
-    }
-
-    /// <summary>DECODE_CABAC_MB_MVD: adds the decoded difference to <paramref name="mv"/>.</summary>
+    /// <summary>DECODE_CABAC_MB_MVD: adds the decoded difference to <paramref name="mv"/>; false on overflow.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool AddMvdCabac(int list, int p, ref int mv, out ushort mvda)
     {
         p += list * 40;
-        int a = _mvdCache[p - 1], b = _mvdCache[p - 8];
-        int dx = CabacMvd(40, (a & 0xFF) + (b & 0xFF), out int ax);
-        int dy = CabacMvd(47, (a >> 8) + (b >> 8), out int ay);
-        mvda = (ushort)(ax | ay << 8);
-        if (dx == int.MinValue || dy == int.MinValue) return false;
+        int a = _mvdCache[p - 1], b = _mvdCache[p - 8], sum = (a & 0xFF) + (b & 0xFF), dx = 0, dy = 0, abs = 0;
+        var c = _cabac;
+        var states = _cs.AsSpan(40, 14);
+        mvda = 0;
+        for (int i = 0; i < 2; i++)
+        {
+            // decode_cabac_mb_mvd
+            var st = states.Slice(7 * i, 7);
+            int mvd = 0;
+            if (c.Get(ref st[((sum - 3) >> 31) + ((sum - 33) >> 31) + 2]) != 0)
+            {
+                int k = 3;
+                mvd = 1;
+                while (mvd < 9 && c.Get(ref st[k]) != 0)
+                {
+                    if (mvd < 4) k++;
+                    mvd++;
+                }
+                if (mvd >= 9)
+                {
+                    k = 3;
+                    while (c.Bypass() != 0)
+                    {
+                        mvd += 1 << k;
+                        if (++k > 24) return false;
+                    }
+                    while (k-- != 0) mvd += c.Bypass() << k;
+                }
+                abs |= Math.Min(mvd, 70) << (8 * i);
+                mvd = c.BypassSign(-mvd);
+            }
+            if (i == 0) dx = mvd;
+            else dy = mvd;
+            sum = (a >> 8) + (b >> 8);
+        }
+        _cabac.Update(c);
+        mvda = (ushort)abs;
         mv = Pack((short)mv + dx, (mv >> 16) + dy);
         return true;
     }
@@ -678,13 +695,7 @@ internal sealed partial class H264Slice
                 mbType |= Mb.Dct8x8;
                 di = 4;
             }
-            for (int i = 0; i < 16; i += di)
-            {
-                sbyte mode = (sbyte)CabacIntra4x4Mode(PredIntraMode(i));
-                int p = Scan8[i];
-                _intraModeCache[p] = mode;
-                if (di == 4) _intraModeCache[p + 1] = _intraModeCache[p + 8] = _intraModeCache[p + 9] = mode;
-            }
+            CabacIntra4x4Modes(di);
             WriteBackIntraPredMode();
             if (!CheckIntra4x4PredMode()) return false;
         }

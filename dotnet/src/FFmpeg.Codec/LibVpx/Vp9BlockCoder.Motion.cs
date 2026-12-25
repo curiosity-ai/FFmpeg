@@ -206,7 +206,7 @@ internal sealed partial class Vp9BlockCoder
 
     /// <summary>Whether <see cref="SubpelCross"/> can compare the four positions around one.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool CrossInside(ref Subpel s, int r, int c, int step) => s.Accurate == 0 && s.Second == null && !Dsp.High
+    private bool CrossInside(ref Subpel s, int r, int c, int step) => s.Accurate == 0 && s.Second == null
         && c - step >= s.Limits.ColMin && c + step <= s.Limits.ColMax && r - step >= s.Limits.RowMin && r + step <= s.Limits.RowMax;
 
     /// <summary>The errors at the left, at the right, above and below.</summary>
@@ -214,7 +214,7 @@ internal sealed partial class Vp9BlockCoder
     {
         ref var src = ref Planes[0].Src;
         ref var pre = ref Planes[0].Pre[0];
-        VpxDsp.SubpelCross(pre.Buf, pre.Off + (r >> 3) * pre.Stride + (c >> 3), pre.Stride, c & 7, r & 7, step, src.Buf, src.Off, src.Stride, s.W, s.H, ref sse, ref error);
+        VpxDsp.SubpelCross(pre.Buf, pre.Off + (r >> 3) * pre.Stride + (c >> 3), pre.Stride, c & 7, r & 7, step, src.Buf, src.Off, src.Stride, s.W, s.H, Dsp.Depth - 8, ref sse, ref error);
     }
 
     private uint Keep(ref Subpel s, int r, int c, uint error, uint sse)
@@ -298,7 +298,7 @@ internal sealed partial class Vp9BlockCoder
         // setup_center_error
         ref var src = ref Planes[0].Src;
         ref var pre = ref Planes[0].Pre[0];
-        // the rounding for deeper video depends on the order of the blocks
+        // the rounding of more than 8 bits depends on which block is subtracted
         if (second == null && !Dsp.High) s.Distortion = KnownVariance(best, w, h, out s.Sse);
         else s.Distortion = Dsp.SubpelVariance(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, 0, 0, src.Buf, src.Off, src.Stride, w, h, out s.Sse, second);
         s.Best = (uint)Math.Min((long)s.Distortion + (useCost ? MvErrCost(best.Row * 8, best.Col * 8, r, errorPerBit) : 0), uint.MaxValue);
@@ -701,12 +701,12 @@ internal sealed partial class Vp9BlockCoder
     {
         var full = new Mv(r.Row >> 3, r.Col >> 3);
         costs[0] = (int)KnownVariance(best, w, h, out _) + MvSadErrCost(best.Row, best.Col, full, sadPerBit);
-        if (!Dsp.High && best.Row > Limits.RowMin && best.Row < Limits.RowMax && best.Col > Limits.ColMin && best.Col < Limits.ColMax)
+        if (best.Row > Limits.RowMin && best.Row < Limits.RowMax && best.Col > Limits.ColMin && best.Col < Limits.ColMax)
         {
             ref var src = ref Planes[0].Src;
             ref var pre = ref Planes[0].Pre[0];
             Vector128<uint> sse = default, var = default;
-            VpxDsp.VarianceCross(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, src.Buf, src.Off, src.Stride, w, h, ref sse, ref var);
+            VpxDsp.VarianceCross(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, src.Buf, src.Off, src.Stride, w, h, Dsp.Depth - 8, ref sse, ref var);
             costs[1] = (int)var.ToScalar() + MvErrCost(best.Row, best.Col - 1, full, ErrorPerBit);
             costs[2] = (int)var.GetElement(3) + MvErrCost(best.Row + 1, best.Col, full, ErrorPerBit);
             costs[3] = (int)var.GetElement(1) + MvErrCost(best.Row, best.Col + 1, full, ErrorPerBit);

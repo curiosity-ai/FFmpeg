@@ -484,12 +484,13 @@ internal static partial class H264Qpel
         }
     }
 
-    /// <summary>The same block of both chroma planes.</summary>
+    /// <summary>The same block of both chroma planes; above 8 bits only for up to 10 bits and a width of 4 or 8.</summary>
     public static void ChromaPair<P, S>(Span<byte> cb, Span<byte> cr, int ds, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int w, int h, int mx, int my)
         where P : struct, IPixel where S : struct, IStore
     {
         if (P.Size == 1) ChromaPair<S>(cb, cr, ds, sb, sr, ss, w, h, mx, my);
-        else ChromaPair10<S>(cb, cr, ds, sb, sr, ss, h, mx, my);
+        else if (w == 8) ChromaPair10<S>(cb, cr, ds, sb, sr, ss, h, mx, my);
+        else ChromaHalfPair10<S>(cb, cr, ds, sb, sr, ss, h, mx, my);
     }
 
     /// <summary>Bilinear chroma prediction of w (2, 4 or 8) by h samples; mx and my are eighth sample fractions.</summary>
@@ -707,7 +708,7 @@ internal static partial class H264Qpel
 
         // no overflow with 10 bits
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector128<ushort> Average(Vector128<ushort> a, Vector128<ushort> b) => (a + b + Vector128<ushort>.One) >>> 1;
+        static Vector128<ushort> Average(Vector128<ushort> a, Vector128<ushort> b) => Words8.Average(a, b);
     }
 
     private static void ChromaHigh<P, S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, int mx, int my)

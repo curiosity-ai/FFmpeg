@@ -52,7 +52,10 @@ internal sealed partial class Vp9Mc
         }
         if (P.Size == 1 && Avx2.IsSupported)
         {
-            Predict8<S>(dst.AsSpan(d), ds, src, s, ss, w, h, (filter * 16 + mx) * 8, (filter * 16 + my) * 8);
+            int fx = (filter * 16 + mx) * 8, fy = (filter * 16 + my) * 8;
+            if (my == 0) Fused<S, HorOnly>(dst, d, ds, src, s, ss, w, h, fx, fy);
+            else if (mx == 0) Fused<S, VerOnly>(dst, d, ds, src, s, ss, w, h, fx, fy);
+            else Fused<S, Both>(dst, d, ds, src, s, ss, w, h, fx, fy);
             return;
         }
         if (my == 0) Horizontal<P, S>(dst, d, ds, src, s, ss, w, h, Taps.AsSpan((filter * 16 + mx) * 8, 8));
@@ -62,28 +65,6 @@ internal sealed partial class Vp9Mc
             Horizontal<P, Vp9Put>(_tmp, 0, TmpStride, src, s - 3 * ss, ss, w, h + 7, Taps.AsSpan((filter * 16 + mx) * 8, 8));
             Vertical<P, S>(dst, d, ds, _tmp, 3 * TmpStride, TmpStride, w, h, Taps.AsSpan((filter * 16 + my) * 8, 8));
         }
-    }
-
-    /// <summary>The 8 bit case; <paramref name="fx"/> and <paramref name="fy"/> are the positions of the taps.</summary>
-    private void Predict8<S>(Span<byte> d, int ds, byte[] src, int s, int ss, int w, int h, int fx, int fy) where S : struct, IVp9Store
-    {
-        ReadOnlySpan<byte> tx = ByteTaps.AsSpan(fx, 8), ty = ByteTaps.AsSpan(fy, 8);
-        bool hor = (fx & 127) != 0, ver = (fy & 127) != 0;
-        if (hor && ver)
-        {
-            var t = _tmp.AsSpan(0, TmpStride * (h + 8));
-            Row8<Vp9Put>(t, TmpStride, src.AsSpan(s - 3 * ss - 3), ss, w, h + 7, tx);
-            Column8<S>(d, ds, t, TmpStride, w, h, ty);
-        }
-        else if (hor) Row8<S>(d, ds, src.AsSpan(s - 3), ss, w, h, tx);
-        else Column8<S>(d, ds, src.AsSpan(s - 3 * ss), ss, w, h, ty);
-    }
-
-    private static void Row8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
-    {
-        if (w <= 8) Row8Narrow<S>(d, ds, s, ss, w, h, taps);
-        else if (w == 16) Row8Medium<S>(d, ds, s, ss, h, taps);
-        else Row8Wide<S>(d, ds, s, ss, w, h, taps);
     }
 
     private static void Column8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
@@ -144,43 +125,6 @@ internal sealed partial class Vp9Mc
                 (a, b) = (Sse2.Average(a, Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d0)).AsByte()), Sse2.Average(b, Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d1)).AsByte()));
             BinaryPrimitives.WriteUInt32LittleEndian(d1, b.AsUInt32().ToScalar());
             BinaryPrimitives.WriteUInt32LittleEndian(d0, a.AsUInt32().ToScalar());
-        }
-    }
-
-    /// <summary>Two rows at a time.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Row8Narrow<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
-    {
-        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
-        while (true)
-        {
-            var s1 = s;
-            var d1 = d;
-            if (h > 1)
-            {
-                s1 = s.Slice(ss);
-                d1 = d.Slice(ds);
-            }
-            StoreRows<S>(d, d1, Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s1)), k0, k1, k2, k3, w), w);
-            if ((h -= 2) <= 0) return;
-            s = s1.Slice(ss);
-            d = d1.Slice(ds);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Row8Medium<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
-    {
-        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
-        while (true)
-        {
-            var r = Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s.Slice(8))), k0, k1, k2, k3);
-            var p = Sse2.PackUnsignedSaturate(r.GetLower(), r.GetUpper());
-            if (S.Average) p = Sse2.Average(p, Vector128.Create((ReadOnlySpan<byte>)d));
-            p.CopyTo(d);
-            if (--h == 0) return;
-            s = s.Slice(ss);
-            d = d.Slice(ds);
         }
     }
 
@@ -530,29 +474,73 @@ internal sealed partial class Vp9Mc
 
     /// <summary>Filters eight samples given the eight inputs of each.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Filter8<P>(Vector128<short> a, Vector128<short> b, Vector128<short> c, Vector128<short> d,
-        Vector128<short> e, Vector128<short> f, Vector128<short> g, Vector128<short> h,
+    private static Vector128<short> Filter8<P>(Vector128<short> l0, Vector128<short> h0, Vector128<short> l1, Vector128<short> h1,
+        Vector128<short> l2, Vector128<short> h2, Vector128<short> l3, Vector128<short> h3,
         Vector128<short> k0, Vector128<short> k1, Vector128<short> k2, Vector128<short> k3) where P : struct, IPixel =>
-        Finish<P>(
-            Simd.MulAddPairs(Simd.ZipLow(a, b), k0) + Simd.MulAddPairs(Simd.ZipLow(c, d), k1) + Simd.MulAddPairs(Simd.ZipLow(e, f), k2) + Simd.MulAddPairs(Simd.ZipLow(g, h), k3),
-            Simd.MulAddPairs(Simd.ZipHigh(a, b), k0) + Simd.MulAddPairs(Simd.ZipHigh(c, d), k1) + Simd.MulAddPairs(Simd.ZipHigh(e, f), k2) + Simd.MulAddPairs(Simd.ZipHigh(g, h), k3));
+        Finish<P>(Simd.MulAddPairs(l0, k0) + Simd.MulAddPairs(l1, k1) + (Simd.MulAddPairs(l2, k2) + Simd.MulAddPairs(l3, k3)),
+            Simd.MulAddPairs(h0, k0) + Simd.MulAddPairs(h1, k1) + (Simd.MulAddPairs(h2, k2) + Simd.MulAddPairs(h3, k3)));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> Filter16<P>(Vector256<short> a, Vector256<short> b, Vector256<short> c, Vector256<short> d,
-        Vector256<short> e, Vector256<short> f, Vector256<short> g, Vector256<short> h,
+    private static Vector256<short> Filter16<P>(Vector256<short> l0, Vector256<short> h0, Vector256<short> l1, Vector256<short> h1,
+        Vector256<short> l2, Vector256<short> h2, Vector256<short> l3, Vector256<short> h3,
         Vector256<short> k0, Vector256<short> k1, Vector256<short> k2, Vector256<short> k3) where P : struct, IPixel =>
-        Finish<P>(
-            Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), k0) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(c, d), k1)
-                + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(e, f), k2) + Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(g, h), k3),
-            Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), k0) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(c, d), k1)
-                + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(e, f), k2) + Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(g, h), k3));
+        Finish<P>(Avx2.MultiplyAddAdjacent(l0, k0) + Avx2.MultiplyAddAdjacent(l1, k1) + (Avx2.MultiplyAddAdjacent(l2, k2) + Avx2.MultiplyAddAdjacent(l3, k3)),
+            Avx2.MultiplyAddAdjacent(h0, k0) + Avx2.MultiplyAddAdjacent(h1, k1) + (Avx2.MultiplyAddAdjacent(h2, k2) + Avx2.MultiplyAddAdjacent(h3, k3)));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int Pair16(ReadOnlySpan<short> taps, int i) => (ushort)taps[2 * i] | taps[2 * i + 1] << 16;
 
+    /// <summary>Rounds the sums for the even and the odd samples, and brings them together. They fit into 16 bits after the shift.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Merge<P>(Vector128<int> even, Vector128<int> odd) where P : struct, IPixel
+    {
+        var round = Vector128.Create(64);
+        var v = (((even + round) >> 7) & Vector128.Create(0xFFFF)) | (((odd + round) << 9) & Vector128.Create(unchecked((int)0xFFFF0000)));
+        return Vector128.Min(Vector128.Max(v.AsInt16(), Vector128<short>.Zero), Vector128.Create((short)((1 << P.Depth) - 1))).AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Merge<P>(Vector256<int> even, Vector256<int> odd) where P : struct, IPixel
+    {
+        var round = Vector256.Create(64);
+        var v = Avx2.Blend(((even + round) >> 7).AsInt16(), ((odd + round) << 9).AsInt16(), 0xAA);
+        return Vector256.Min(Vector256.Max(v, Vector256<short>.Zero), Vector256.Create((short)((1 << P.Depth) - 1))).AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<byte> Merge<P>(Vector512<int> even, Vector512<int> odd) where P : struct, IPixel
+    {
+        var round = Vector512.Create(64);
+        var v = Vector512.ConditionalSelect(Vector512.Create(0xFFFF), (even + round) >> 7, (odd + round) << 9).AsInt16();
+        return Vector512.Min(Vector512.Max(v, Vector512<short>.Zero), Vector512.Create((short)((1 << P.Depth) - 1))).AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<short> Load64(byte[] a, int i) => Vector512.Create(new ReadOnlySpan<byte>(a, i, 64)).AsInt16();
+
+    /// <summary>The samples from each tap on are already pairs for every second sample, so nothing has to be interleaved.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Horizontal16<P, S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, ReadOnlySpan<short> taps)
         where P : struct, IPixel where S : struct, IVp9Store
     {
+        if (w >= 32 && Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
+        {
+            Vector512<short> k0 = Vector512.Create(Pair16(taps, 0)).AsInt16(), k1 = Vector512.Create(Pair16(taps, 1)).AsInt16();
+            Vector512<short> k2 = Vector512.Create(Pair16(taps, 2)).AsInt16(), k3 = Vector512.Create(Pair16(taps, 3)).AsInt16();
+            for (; h > 0; h--, d += ds, s += ss)
+                for (int x = 0; x < 2 * w; x += 64)
+                {
+                    int p = s + x;
+                    var v = Merge<P>(
+                        Avx512BW.MultiplyAddAdjacent(Load64(src, p - 6), k0) + Avx512BW.MultiplyAddAdjacent(Load64(src, p - 2), k1)
+                            + (Avx512BW.MultiplyAddAdjacent(Load64(src, p + 2), k2) + Avx512BW.MultiplyAddAdjacent(Load64(src, p + 6), k3)),
+                        Avx512BW.MultiplyAddAdjacent(Load64(src, p - 4), k0) + Avx512BW.MultiplyAddAdjacent(Load64(src, p), k1)
+                            + (Avx512BW.MultiplyAddAdjacent(Load64(src, p + 4), k2) + Avx512BW.MultiplyAddAdjacent(Load64(src, p + 8), k3)));
+                    if (S.Average) v = Avx512BW.Average(v.AsUInt16(), Load64(dst, d + x).AsUInt16()).AsByte();
+                    v.CopyTo(new Span<byte>(dst, d + x, 64));
+                }
+            return;
+        }
         if (w >= 16 && Avx2.IsSupported)
         {
             Vector256<short> k0 = Vector256.Create(Pair16(taps, 0)).AsInt16(), k1 = Vector256.Create(Pair16(taps, 1)).AsInt16();
@@ -561,8 +549,11 @@ internal sealed partial class Vp9Mc
                 for (int x = 0; x < 2 * w; x += 32)
                 {
                     int p = s + x;
-                    var v = Filter16<P>(Load32(src, p - 6).AsInt16(), Load32(src, p - 4).AsInt16(), Load32(src, p - 2).AsInt16(), Load32(src, p).AsInt16(),
-                        Load32(src, p + 2).AsInt16(), Load32(src, p + 4).AsInt16(), Load32(src, p + 6).AsInt16(), Load32(src, p + 8).AsInt16(), k0, k1, k2, k3).AsByte();
+                    var v = Merge<P>(
+                        Avx2.MultiplyAddAdjacent(Load32(src, p - 6).AsInt16(), k0) + Avx2.MultiplyAddAdjacent(Load32(src, p - 2).AsInt16(), k1)
+                            + (Avx2.MultiplyAddAdjacent(Load32(src, p + 2).AsInt16(), k2) + Avx2.MultiplyAddAdjacent(Load32(src, p + 6).AsInt16(), k3)),
+                        Avx2.MultiplyAddAdjacent(Load32(src, p - 4).AsInt16(), k0) + Avx2.MultiplyAddAdjacent(Load32(src, p).AsInt16(), k1)
+                            + (Avx2.MultiplyAddAdjacent(Load32(src, p + 4).AsInt16(), k2) + Avx2.MultiplyAddAdjacent(Load32(src, p + 8).AsInt16(), k3)));
                     if (S.Average) v = Average32(v, Load32(dst, d + x), 2);
                     Store32(dst, d + x, v);
                 }
@@ -575,8 +566,11 @@ internal sealed partial class Vp9Mc
                 for (int x = 0; x < 2 * w; x += 16)
                 {
                     int p = s + x;
-                    var v = Filter8<P>(Simd.Load16(src, p - 6).AsInt16(), Simd.Load16(src, p - 4).AsInt16(), Simd.Load16(src, p - 2).AsInt16(), Simd.Load16(src, p).AsInt16(),
-                        Simd.Load16(src, p + 2).AsInt16(), Simd.Load16(src, p + 4).AsInt16(), Simd.Load16(src, p + 6).AsInt16(), Simd.Load16(src, p + 8).AsInt16(), k0, k1, k2, k3).AsByte();
+                    var v = Merge<P>(
+                        Simd.MulAddPairs(Simd.Load16(src, p - 6).AsInt16(), k0) + Simd.MulAddPairs(Simd.Load16(src, p - 2).AsInt16(), k1)
+                            + (Simd.MulAddPairs(Simd.Load16(src, p + 2).AsInt16(), k2) + Simd.MulAddPairs(Simd.Load16(src, p + 6).AsInt16(), k3)),
+                        Simd.MulAddPairs(Simd.Load16(src, p - 4).AsInt16(), k0) + Simd.MulAddPairs(Simd.Load16(src, p).AsInt16(), k1)
+                            + (Simd.MulAddPairs(Simd.Load16(src, p + 4).AsInt16(), k2) + Simd.MulAddPairs(Simd.Load16(src, p + 8).AsInt16(), k3)));
                     StoreRow<S>(dst, d + x, v, w);
                 }
         }
@@ -597,6 +591,8 @@ internal sealed partial class Vp9Mc
         }
     }
 
+    /// <summary>Two rows at a time: the pairs of rows are used again two rows later.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Vertical16<P, S>(byte[] dst, int d, int ds, byte[] src, int s, int ss, int w, int h, ReadOnlySpan<short> taps)
         where P : struct, IPixel where S : struct, IVp9Store
     {
@@ -609,15 +605,28 @@ internal sealed partial class Vp9Mc
             {
                 int p = s + c, o = d + c;
                 Vector256<short> r0 = Load32(src, p).AsInt16(), r1 = Load32(src, p + ss).AsInt16(), r2 = Load32(src, p + 2 * ss).AsInt16(), r3 = Load32(src, p + 3 * ss).AsInt16();
-                Vector256<short> r4 = Load32(src, p + 4 * ss).AsInt16(), r5 = Load32(src, p + 5 * ss).AsInt16(), r6 = Load32(src, p + 6 * ss).AsInt16();
+                Vector256<short> r4 = Load32(src, p + 4 * ss).AsInt16(), r5 = Load32(src, p + 5 * ss).AsInt16(), last = Load32(src, p + 6 * ss).AsInt16();
+                Vector256<short> l0 = Avx2.UnpackLow(r0, r1), h0 = Avx2.UnpackHigh(r0, r1), l2 = Avx2.UnpackLow(r2, r3), h2 = Avx2.UnpackHigh(r2, r3), l4 = Avx2.UnpackLow(r4, r5), h4 = Avx2.UnpackHigh(r4, r5);
+                Vector256<short> l1 = Avx2.UnpackLow(r1, r2), h1 = Avx2.UnpackHigh(r1, r2), l3 = Avx2.UnpackLow(r3, r4), h3 = Avx2.UnpackHigh(r3, r4), l5 = Avx2.UnpackLow(r5, last), h5 = Avx2.UnpackHigh(r5, last);
                 p += 7 * ss;
-                for (int y = 0; y < h; y++, o += ds, p += ss)
+                for (int y = h; ;)
                 {
                     var r7 = Load32(src, p).AsInt16();
-                    var v = Filter16<P>(r0, r1, r2, r3, r4, r5, r6, r7, k0, k1, k2, k3).AsByte();
+                    Vector256<short> l6 = Avx2.UnpackLow(last, r7), h6 = Avx2.UnpackHigh(last, r7);
+                    var v = Filter16<P>(l0, h0, l2, h2, l4, h4, l6, h6, k0, k1, k2, k3).AsByte();
                     if (S.Average) v = Average32(v, Load32(dst, o), 2);
                     Store32(dst, o, v);
-                    r0 = r1; r1 = r2; r2 = r3; r3 = r4; r4 = r5; r5 = r6; r6 = r7;
+                    if (y == 1) break;
+                    last = Load32(src, p + ss).AsInt16();
+                    Vector256<short> l7 = Avx2.UnpackLow(r7, last), h7 = Avx2.UnpackHigh(r7, last);
+                    v = Filter16<P>(l1, h1, l3, h3, l5, h5, l7, h7, k0, k1, k2, k3).AsByte();
+                    if (S.Average) v = Average32(v, Load32(dst, o + ds), 2);
+                    Store32(dst, o + ds, v);
+                    if ((y -= 2) == 0) break;
+                    p += 2 * ss;
+                    o += 2 * ds;
+                    (l0, h0, l2, h2, l4, h4) = (l2, h2, l4, h4, l6, h6);
+                    (l1, h1, l3, h3, l5, h5) = (l3, h3, l5, h5, l7, h7);
                 }
             }
             return;
@@ -629,13 +638,24 @@ internal sealed partial class Vp9Mc
             {
                 int p = s + c, o = d + c;
                 Vector128<short> r0 = Simd.Load16(src, p).AsInt16(), r1 = Simd.Load16(src, p + ss).AsInt16(), r2 = Simd.Load16(src, p + 2 * ss).AsInt16(), r3 = Simd.Load16(src, p + 3 * ss).AsInt16();
-                Vector128<short> r4 = Simd.Load16(src, p + 4 * ss).AsInt16(), r5 = Simd.Load16(src, p + 5 * ss).AsInt16(), r6 = Simd.Load16(src, p + 6 * ss).AsInt16();
+                Vector128<short> r4 = Simd.Load16(src, p + 4 * ss).AsInt16(), r5 = Simd.Load16(src, p + 5 * ss).AsInt16(), last = Simd.Load16(src, p + 6 * ss).AsInt16();
+                Vector128<short> l0 = Simd.ZipLow(r0, r1), h0 = Simd.ZipHigh(r0, r1), l2 = Simd.ZipLow(r2, r3), h2 = Simd.ZipHigh(r2, r3), l4 = Simd.ZipLow(r4, r5), h4 = Simd.ZipHigh(r4, r5);
+                Vector128<short> l1 = Simd.ZipLow(r1, r2), h1 = Simd.ZipHigh(r1, r2), l3 = Simd.ZipLow(r3, r4), h3 = Simd.ZipHigh(r3, r4), l5 = Simd.ZipLow(r5, last), h5 = Simd.ZipHigh(r5, last);
                 p += 7 * ss;
-                for (int y = 0; y < h; y++, o += ds, p += ss)
+                for (int y = h; ;)
                 {
                     var r7 = Simd.Load16(src, p).AsInt16();
-                    StoreRow<S>(dst, o, Filter8<P>(r0, r1, r2, r3, r4, r5, r6, r7, k0, k1, k2, k3).AsByte(), w);
-                    r0 = r1; r1 = r2; r2 = r3; r3 = r4; r4 = r5; r5 = r6; r6 = r7;
+                    Vector128<short> l6 = Simd.ZipLow(last, r7), h6 = Simd.ZipHigh(last, r7);
+                    StoreRow<S>(dst, o, Filter8<P>(l0, h0, l2, h2, l4, h4, l6, h6, k0, k1, k2, k3).AsByte(), w);
+                    if (y == 1) break;
+                    last = Simd.Load16(src, p + ss).AsInt16();
+                    Vector128<short> l7 = Simd.ZipLow(r7, last), h7 = Simd.ZipHigh(r7, last);
+                    StoreRow<S>(dst, o + ds, Filter8<P>(l1, h1, l3, h3, l5, h5, l7, h7, k0, k1, k2, k3).AsByte(), w);
+                    if ((y -= 2) == 0) break;
+                    p += 2 * ss;
+                    o += 2 * ds;
+                    (l0, h0, l2, h2, l4, h4) = (l2, h2, l4, h4, l6, h6);
+                    (l1, h1, l3, h3, l5, h5) = (l3, h3, l5, h5, l7, h7);
                 }
             }
         }

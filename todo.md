@@ -165,7 +165,11 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 - [x] H.265: kvazaar 2.3.2 (BSD-3-Clause), as `libkvazaar`: byte-identical (C with `threads=0` where its threads make it unrepeatable: oba, and lambda with `open-gop=0`); 0.85-1.01 times the time of C
 - [ ] Translated codecs do not check the allowed range of their private options (`vc2 -slice_width 16` works, C refuses it)
 - [ ] `-color_primaries`, `-color_trc`, `-colorspace`, `-color_range`, `-chroma_sample_location` on the command line (`setparams` works)
-- [ ] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`
+- [x] VP8 and VP9: libvpx 1.15.0 (BSD-3-Clause), as `libvpx` and `libvpx-vp9`: byte-identical, one and two passes, 8/10/12 bit
+  - [ ] speed: VP8 0.95-1.22 times the time of C, VP9 8 bit 1.31-1.54, VP9 10 bit about 2.2 (one small sample): over the limit
+  - threads give the output of C with that number of threads, but the work is done on one thread
+  - clear error: `-flags +psnr`, VP9 temporal layers with two passes, temporal layers with alpha
+  - not comparable because C is not repeatable: VP8 realtime with `cpu-used` >= 0 (uses a timer), VP9 `-tune-content film` on sizes that are not multiples of 64
 
 ## Filters without GPL code (user request 2026-12-24)
 - [x] 32 of the 34 filters of `FFmpeg.Filter.Gpl` have an independent implementation in `FFmpeg.Filter/Independent`; sources and margins per filter in
@@ -182,3 +186,11 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 
 ## Out of scope for now
 Hardware acceleration, devices, network protocols, wrappers around external libraries (libx264 ...).
+
+## Damaged HEVC and VVC streams (found 2026-12-25)
+
+Of 114 VP7/8/9, HEVC and VVC files with byte errors or cut short, decoded with one thread: 62 identical to C, 5 identical to C without SIMD, 29 where C's
+own output changes between runs, with uninitialised memory or without SIMD, and 18 (HEVC and VVC, 8 of them only cut short) where C is repeatable and the
+port differs. No crash or hang.
+
+- [ ] find out why those 18 differ

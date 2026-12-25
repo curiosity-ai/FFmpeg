@@ -316,6 +316,11 @@ internal sealed partial class H264Slice
             }
             return;
         }
+        if (!bypass)
+        {
+            PredictLuma4x4<P>(d, o, ls, p);
+            return;
+        }
         for (int i = 0; i < 16; i++)
         {
             int at = o + BlkX[i] * P.Size + BlkY[i] * ls, dir = _intraModeCache[Scan8[i]], c = coefBase + i * 16;
@@ -325,15 +330,32 @@ internal sealed partial class H264Slice
                 continue;
             }
             H264Pred.Pred4x4<P>(d, at, ls, dir, ((_toprightSamples << i) & 0x8000) != 0 ? at + 4 * P.Size - ls : -1);
-            int nnz = _nnzCache[Scan8[i + p * 16]];
+            if (_nnzCache[Scan8[i + p * 16]] != 0) H264Idct.AddPixels<P>(d, at, ls, _mb, c, 4);
+        }
+    }
+
+    /// <summary>The 16 blocks of an intra 4x4 macroblock without transform bypass.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void PredictLuma4x4<P>(byte[] d, int o, int ls, int p) where P : struct, IPixel
+    {
+        var mb = _mb;
+        int c = p * 256, topright = _toprightSamples;
+        ReadOnlySpan<byte> scan = Scan8.Slice(p * 16, 16);
+        // the prediction modes have the layout of the first plane
+        var modes = _intraModeCache.AsSpan(0, 40);
+        var counts = _nnzCache.AsSpan(p * 40, 40);
+        for (int i = 0; i < scan.Length; i++, c += 16, topright <<= 1)
+        {
+            int k = scan[i] - p * 40, at = o + BlkX[i] * P.Size + BlkY[i] * ls;
+            H264Pred.Pred4x4<P>(d, at, ls, modes[k], (topright & 0x8000) != 0 ? at + 4 * P.Size - ls : -1);
+            int nnz = counts[k];
             if (nnz == 0) continue;
-            if (bypass) H264Idct.AddPixels<P>(d, at, ls, _mb, c, 4);
-            else if (nnz == 1 && _mb[c] != 0)
+            if (nnz == 1 && mb[c] != 0)
             {
-                H264Idct.Dc4<P>(d, at, ls, _mb, c);
-                _mb[c + 1] = 0; // the assembly clears 32 bits
+                H264Idct.Dc4<P>(d, at, ls, mb, c);
+                mb[c + 1] = 0; // the assembly clears 32 bits
             }
-            else H264Idct.Add4<P>(d, at, ls, _mb, c);
+            else H264Idct.Add4<P>(d, at, ls, mb, c);
         }
     }
 
@@ -341,15 +363,15 @@ internal sealed partial class H264Slice
     private void IdctLuma<P>(int mbType, bool bypass, byte[] d, int o, int ls, int p) where P : struct, IPixel
     {
         int coefBase = p * 256;
-        if (P.Size == 1 && !bypass && (mbType & Mb.Dct8x8) == 0)
+        if (!bypass && (mbType & Mb.Dct8x8) == 0)
         {
             // pairs of blocks, as ff_h264_idct_add16(intra)_8_sse2
             bool i16 = (mbType & Mb.Intra16x16) != 0;
             for (int i = 0; i < 16; i += 2)
             {
                 int k = Scan8[i + p * 16], c = coefBase + i * 16;
-                if ((_nnzCache[k] | _nnzCache[k + 1]) != 0) H264Idct.Add4Pair8(d, o + BlkX[i] + BlkY[i] * ls, ls, _mb, c);
-                else if (i16 && (_mb[c] | _mb[c + 16]) != 0) H264Idct.Dc4Pair8(d, o + BlkX[i] + BlkY[i] * ls, ls, _mb, c);
+                if ((_nnzCache[k] | _nnzCache[k + 1]) != 0) H264Idct.Add4Pair<P>(d, o + BlkX[i] * P.Size + BlkY[i] * ls, ls, _mb, c);
+                else if (i16 && (_mb[c] | _mb[c + 16]) != 0) H264Idct.Dc4Pair<P>(d, o + BlkX[i] * P.Size + BlkY[i] * ls, ls, _mb, c);
             }
             return;
         }
@@ -407,13 +429,13 @@ internal sealed partial class H264Slice
             else H264Idct.ChromaDc(_mb.AsSpan(coef, 64), qmul, P.Size > 1);
         }
         bool lossless = bypass && intra && _sps.ProfileIdc == 244 && (_chromaPredMode == H264Pred.Vert8 || _chromaPredMode == H264Pred.Hor8);
-        if (P.Size == 1 && !bypass && n == 4)
+        if (!bypass && n == 4)
         {
             for (int i = 0; i < 4; i += 2)
             {
                 int k = Scan8[16 + 16 * c + i], b = coef + i * 16;
-                if ((_nnzCache[k] | _nnzCache[k + 1]) != 0) H264Idct.Add4Pair8(d, o + 2 * i * ls, ls, _mb, b);
-                else if ((_mb[b] | _mb[b + 16]) != 0) H264Idct.Dc4Pair8(d, o + 2 * i * ls, ls, _mb, b);
+                if ((_nnzCache[k] | _nnzCache[k + 1]) != 0) H264Idct.Add4Pair<P>(d, o + 2 * i * ls, ls, _mb, b);
+                else if ((_mb[b] | _mb[b + 16]) != 0) H264Idct.Dc4Pair<P>(d, o + 2 * i * ls, ls, _mb, b);
             }
             return;
         }
@@ -521,6 +543,11 @@ internal sealed partial class H264Slice
             int ty = x * s + y * BiStride, tc = (x >> sx) * s + (y >> sy) * BiStride;
             if (pwt.UseWeight == 2)
             {
+                if (P.Size == 1 && _chromaIdc == 1 && w >= 8 && w0 == (sbyte)w0 && 64 - w0 == (sbyte)(64 - w0))
+                {
+                    H264Weight.Implicit420(_y.AsSpan(dy), ls, _cb.AsSpan(dcb), _cr.AsSpan(dcr), uvls, t.Y.AsSpan(ty), t.Cb.AsSpan(tc), t.Cr.AsSpan(tc), BiStride, w, h, w0);
+                    return;
+                }
                 H264Weight.BiWeight<P>(_y, dy, ls, t.Y, ty, BiStride, w, h, 5, w0, 64 - w0, 0);
                 H264Weight.BiWeight<P>(_cb, dcb, uvls, t.Cb, tc, BiStride, cw, ch, 5, w0, 64 - w0, 0);
                 H264Weight.BiWeight<P>(_cr, dcr, uvls, t.Cr, tc, BiStride, cw, ch, 5, w0, 64 - w0, 0);
@@ -587,7 +614,7 @@ internal sealed partial class H264Slice
         if (!emu)
         {
             int at = cx * s + cy * stride;
-            if (s == 1 || P.Depth <= 10 && w == 8) H264Qpel.ChromaPair<P, S>(d.Cb.AsSpan(d.CbOff + dc), d.Cr.AsSpan(d.CrOff + dc), dcs, refCb.AsSpan(pic.Off1 + at), refCr.AsSpan(pic.Off2 + at), stride, w, h, mx, my);
+            if (s == 1 || P.Depth <= 10 && w >= 4) H264Qpel.ChromaPair<P, S>(d.Cb.AsSpan(d.CbOff + dc), d.Cr.AsSpan(d.CrOff + dc), dcs, refCb.AsSpan(pic.Off1 + at), refCr.AsSpan(pic.Off2 + at), stride, w, h, mx, my);
             else
             {
                 H264Qpel.Chroma<P, S>(d.Cb, d.CbOff + dc, dcs, refCb, pic.Off1 + at, stride, w, h, mx, my);

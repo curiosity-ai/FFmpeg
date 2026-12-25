@@ -778,9 +778,13 @@ internal sealed partial class VvcDsp<P>
         }
     }
 
-    internal override void FilterChroma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int shift) =>
-        LoopFilterChroma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size,
+    /// <param name="whole">All 8 samples along the edge are inside of the picture.</param>
+    internal override void FilterChroma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int shift, bool whole)
+    {
+        if (System.Runtime.Intrinsics.X86.Sse41.IsSupported && P.Depth <= 12 && whole) DeblockChroma(pix.A!, pix.O, stride, vertical != 0, ref edge, shift != 0);
+        else LoopFilterChroma(pix, vertical != 0 ? P.Size : stride, vertical != 0 ? stride : P.Size,
             ((Span<int>)edge.Beta).P(), ((Span<int>)edge.Tc).P(), ((Span<byte>)edge.NoP).P(), ((Span<byte>)edge.NoQ).P(), ((Span<byte>)edge.MaxLenP).P(), ((Span<byte>)edge.MaxLenQ).P(), shift);
+    }
 
     internal override void FilterLuma(int vertical, HPtr<byte> pix, int stride, ref DeblockEdge edge, int horCtuEdge)
     {

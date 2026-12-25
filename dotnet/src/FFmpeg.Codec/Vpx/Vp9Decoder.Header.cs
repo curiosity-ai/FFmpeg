@@ -348,14 +348,8 @@ internal sealed partial class Vp9Decoder
         _size = _h.Bpp > 8 ? 2 : 1;
         if (sb == _sbCols) return;
         _sbCols = sb;
-        _abovePartition = new byte[sb * 8];
-        _aboveSkip = new byte[sb * 8];
-        _aboveTxfm = new byte[sb * 8];
+        _aboveCtx = new ulong[sb * 8];
         _aboveSegPred = new byte[sb * 8];
-        _aboveIntra = new byte[sb * 8];
-        _aboveComp = new byte[sb * 8];
-        _aboveRef = new byte[sb * 8];
-        _aboveFilter = new byte[sb * 8];
         _aboveMode = new byte[sb * 16];
         _aboveYNnz = new byte[sb * 16];
         _aboveUvNnz[0] = new byte[sb * 16];

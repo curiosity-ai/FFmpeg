@@ -44,8 +44,7 @@ internal sealed partial class Vp9Decoder : ISliceWork
         _h = main._h;
         (_cur, _refSegMap, _refMvPair, _intraFrame) = (main._cur, main._refSegMap, main._refMvPair, main._intraFrame);
         (_w, _h2, _cols, _rows, _sbCols, _sbRows, _size) = (main._w, main._h2, main._cols, main._rows, main._sbCols, main._sbRows, main._size);
-        (_abovePartition, _aboveMode, _aboveYNnz, _aboveSkip, _aboveTxfm) = (main._abovePartition, main._aboveMode, main._aboveYNnz, main._aboveSkip, main._aboveTxfm);
-        (_aboveSegPred, _aboveIntra, _aboveComp, _aboveRef, _aboveFilter) = (main._aboveSegPred, main._aboveIntra, main._aboveComp, main._aboveRef, main._aboveFilter);
+        (_aboveCtx, _aboveMode, _aboveYNnz, _aboveSegPred) = (main._aboveCtx, main._aboveMode, main._aboveYNnz, main._aboveSegPred);
         (_aboveMv, _lfLevel, _lfMask) = (main._aboveMv, main._lfLevel, main._lfMask);
         _badReference = false;
         _counts.AsSpan().Clear();

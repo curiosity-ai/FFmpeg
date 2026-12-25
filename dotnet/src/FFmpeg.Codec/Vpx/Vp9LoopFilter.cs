@@ -95,15 +95,15 @@ internal sealed partial class Vp9LoopFilter
     /// <param name="levelB">Level of samples 8 to 15.</param>
     public void Rows<P>(byte[] a, int i, int stride, int kindA, int levelA, int kindB, int levelB) where P : struct, IPixel
     {
-        if (kindA == None)
-        {
-            i += 8 * P.Size;
-            (kindA, levelA, kindB) = (kindB, levelB, None);
-        }
         if (P.Size == 1)
         {
             Filter8<RowEdge>(a, i, stride, kindA, levelA, kindB, levelB);
             return;
+        }
+        if (kindA == None)
+        {
+            i += 8 * P.Size;
+            (kindA, levelA, kindB) = (kindB, levelB, None);
         }
         bool both = kindB != None;
         var e = _e.AsSpan(0, 16);

@@ -307,10 +307,31 @@ internal sealed class Vp9ForwardTransform
 
     private static ReadOnlySpan<short> Diff(ReadOnlySpan<short> s, int stride, int y, int n) => s.Slice(y * stride, n);
 
+    /// <summary>
+    /// Whether the residual of a video with more than 8 bits is within the range of 8 bit video, which is so nearly always. The transform without its limits is then
+    /// the same.
+    /// </summary>
+    private static bool Fits(ReadOnlySpan<short> s, int stride, int n)
+    {
+        s = s[..((n - 1) * stride + n)];
+        Vector256<short> bits = default;
+        if (n == 8) for (int i = 0; i < s.Length; i += 2 * stride) bits |= Vector256.Abs(Vector256.Create(Vector128.Create(s.Slice(i, 8)), Vector128.Create(s.Slice(i + stride, 8))));
+        else for (int y = 0; y < s.Length; y += stride)
+            for (int x = 0; x < n; x += 16) bits |= Vector256.Abs(Vector256.Create(s.Slice(y + x, 16)));
+        return (bits & Vector256.Create(unchecked((short)0xFF00))) == Vector256<short>.Zero;
+    }
+
+    private static bool Fits4(ReadOnlySpan<short> s, int stride)
+    {
+        var a = Simd.Low64(Vector128.Create(s[..8]).AsInt32(), Vector128.Create(s.Slice(stride, 8)).AsInt32()).AsInt16();
+        var b = Simd.Low64(Vector128.Create(s.Slice(2 * stride, 8)).AsInt32(), Vector128.Create(s.Slice(3 * stride, 8)).AsInt32()).AsInt16();
+        return ((Vector128.Abs(a) | Vector128.Abs(b)) & Vector128.Create(unchecked((short)0xFF00))) == Vector128<short>.Zero;
+    }
+
     /// <summary>vpx_fdct4x4, vp9_fht4x4. Reads eight samples of each row.</summary>
     public void Forward4x4(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
-        if (high)
+        if (high && !Fits4(s, stride))
         {
             High(s, stride, o, 0, type, false);
             return;
@@ -377,7 +398,7 @@ internal sealed class Vp9ForwardTransform
     /// <summary>vpx_fdct8x8, vp9_fht8x8.</summary>
     public void Forward8x8(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
-        if (high)
+        if (high && !Fits(s, stride, 8))
         {
             High(s, stride, o, 1, type, false);
             return;
@@ -422,7 +443,7 @@ internal sealed class Vp9ForwardTransform
     /// <summary>vpx_fdct16x16, vp9_fht16x16.</summary>
     public void Forward16x16(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
-        if (high)
+        if (high && !Fits(s, stride, 16))
         {
             High(s, stride, o, 2, type, false);
             return;
@@ -445,7 +466,7 @@ internal sealed class Vp9ForwardTransform
     /// <summary>vpx_fdct32x32, or vpx_fdct32x32_rd when <paramref name="fast"/>.</summary>
     public void Forward32x32(ReadOnlySpan<short> s, int stride, Span<int> o, bool fast, bool high)
     {
-        if (high)
+        if (high && !Fits(s, stride, 32))
         {
             High(s, stride, o, 3, 0, fast);
             return;

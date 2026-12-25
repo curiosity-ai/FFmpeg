@@ -419,16 +419,18 @@ internal static class CavsDsp
 
     private static void Full8(Span<byte> d, ReadOnlySpan<byte> s, int stride, bool avg)
     {
+        if (!avg)
+        {
+            for (int y = 8; ; d = d[stride..], s = s[stride..])
+            {
+                BinaryPrimitives.WriteUInt64LittleEndian(d, BinaryPrimitives.ReadUInt64LittleEndian(s));
+                if (--y == 0) return;
+            }
+        }
         for (int y = 8; ; d = d[stride..], s = s[stride..])
         {
-            ulong v = BinaryPrimitives.ReadUInt64LittleEndian(s);
-            if (avg)
-            {
-                // the rounded up average of each byte
-                ulong w = BinaryPrimitives.ReadUInt64LittleEndian(d);
-                v = (v | w) - (((v ^ w) & 0xFEFEFEFEFEFEFEFEUL) >> 1);
-            }
-            BinaryPrimitives.WriteUInt64LittleEndian(d, v);
+            var v = Simd.Average(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte(), Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(d)).AsByte());
+            BinaryPrimitives.WriteUInt64LittleEndian(d, v.AsUInt64().ToScalar());
             if (--y == 0) return;
         }
     }
