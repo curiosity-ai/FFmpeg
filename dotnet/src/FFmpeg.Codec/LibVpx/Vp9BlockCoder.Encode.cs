@@ -102,6 +102,26 @@ internal sealed partial class Vp9BlockCoder
 
     private static int ShiftTowardsZero(int v, int s) => v >= 0 ? v >> s : -(-v >> s);
 
+    private readonly uint[] _trellisInfo = new uint[1025];
+
+    private static int AbsWrapping(int v) => (v ^ v >> 31) - (v >> 31);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ContextAt(ReadOnlySpan<byte> cache, ulong step) => 1 + cache[(int)(step >> 16) & 1023] + cache[(int)(step >> 32) & 1023] >> 1;
+
+    /// <summary>A level that is one nearer to zero.</summary>
+    private static int Smaller(int x) => x - (x >> 31 | 1);
+
+    private static int SmallerDq(int x, int dequant, int shift) => ShiftTowardsZero(Smaller(x) * dequant, shift);
+
+    /// <summary>The bits behind the tokens of level <paramref name="a"/> and of the one below it for levels that are not in the table.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddLarge(int a, ref long rate0, ref long rate1)
+    {
+        rate0 += ExtraCost(a, out _, HighCost);
+        if (a > Cat6MinVal) rate1 += ExtraCost(a - 1, out _, HighCost);
+    }
+
     /// <summary>vp9_optimize_b: tries for each coefficient whether the next smaller level is better, and where to end the block.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public int OptimizeBlock(int plane, int block, int tx, int ctx)
@@ -111,92 +131,93 @@ internal sealed partial class Vp9BlockCoder
         ReadOnlySpan<int> coeff = p.Coeff.AsSpan(16 * block, size);
         Span<int> qcoeff = p.QCoeff.AsSpan(16 * block, size), dqcoeff = p.DQCoeff.AsSpan(16 * block, size);
         var so = Vp9Scan.Get(tx, TxType(plane, tx, block));
-        ReadOnlySpan<short> scan = so.Order.AsSpan(0, size), nb = so.Neighbors;
+        ReadOnlySpan<ulong> steps = so.Steps.AsSpan(0, size);
         var band = Vp9Scan.Bands(tx);
         ReadOnlySpan<int> costs = TokenCosts.AsSpan(((tx * 2 + type) * 2 + inter) * TokenCostType, TokenCostType);
-        var high = HighCost;
-        var cache = _tokenCache.AsSpan();
+        ReadOnlySpan<uint> levels = _levelInfo;
+        var cache = _tokenCache.AsSpan(0, 1024);
+        // what the levels cost, in scan order
+        var infos = _trellisInfo.AsSpan(0, eob + 1);
         int depth = Dsp.High ? Cm.BitDepth - 8 : 0;
         int dcDequant = p.Q.Dequant[0], acDequant = p.Q.Dequant[1];
         long adjusted = (long)RdMult * (inter != 0 ? type != 0 ? 5 : 8 : type != 0 ? 6 : 10);
         long rm = Sharpness == 0 ? adjusted >> 1 : adjusted * (8 - Sharpness + Mi.SegmentId) >> 4;
         int dm = RdDiv;
-        for (int i = 0; i < eob; i++) cache[scan[i]] = EnergyOf(qcoeff[scan[i]]);
+        for (int i = 0; i < eob; i++)
+        {
+            int rc = (int)steps[i] & 1023, a = Math.Min(AbsWrapping(qcoeff[rc]), Cat6MinVal);
+            uint info = levels[a];
+            infos[i] = info;
+            cache[rc] = (byte)(info >> 4 & 15);
+        }
+        infos[eob] = EobToken;
 
         long rate = 0, error = 1L << 50;
         long best = RdLong(rm, dm, costs[ctx * EntropyTokens + EobToken], error);
-        int final = 0, previous = 1, bestQ = 0, bestDq = 0, highAfterEnd = 0;
+        int final = 0, afterZero = 0, bestQ = 0, bestDq = 0, highAfterEnd = 0;
         for (int i = 0; i < eob; i++)
         {
-            int rc = scan[i], x = qcoeff[rc], c = i == 0 ? ctx : Vp9Scan.Context(nb, cache, i);
-            var cur = costs.Slice((band[i] * 2 + (previous == 0 ? 1 : 0)) * 6 * EntropyTokens + c * EntropyTokens, EntropyTokens);
-            if (x == 0)
+            ulong step = steps[i];
+            uint info = infos[i];
+            int c = i == 0 ? ctx : ContextAt(cache, step), o = band[i] * TokenCostBand + afterZero + c * EntropyTokens;
+            if ((info & 15) == 0)
             {
-                rate += cur[0];
-                previous = 0;
+                rate += costs[o];
+                afterZero = AfterZero;
                 continue;
             }
-            int dequant = rc != 0 ? acDequant : dcDequant;
-            int zero = -coeff[rc] << shift, d0 = (dqcoeff[rc] - coeff[rc]) << shift, step = dequant >> depth;
+            int rc = (int)step & 1023, x = qcoeff[rc], sign = x >> 31, a = (x ^ sign) - sign, dequant = rc != 0 ? acDequant : dcDequant, value = coeff[rc], dq0 = dqcoeff[rc];
+            // the errors for a level of zero, for the level found and for the next smaller one, for a positive coefficient
+            int zero = value << shift, d0 = ((dq0 - value ^ sign) - sign) << shift;
             if (depth != 0) (zero, d0) = (ShiftTowardsZero(zero, depth), ShiftTowardsZero(d0, depth));
-            long distZero = (long)zero * zero, dist0 = (long)d0 * d0, dist1 = distZero;
-            int a = Math.Abs(x);
-            if (a != 1)
-            {
-                int d1 = x < 0 ? d0 + step : d0 - step;
-                dist1 = (long)d1 * d1;
-            }
-            long rate0 = ExtraCost(a, out int t0, high), rate1 = ExtraCost(a - 1, out int t1, high);
-            rate0 += cur[t0];
-            rate1 += cur[t1];
+            int d1 = a != 1 ? d0 - (dequant >> depth) : zero;
+            long distZero = (long)zero * zero, dist0 = (long)d0 * d0, dist1 = (long)d1 * d1;
+            uint info1 = levels[Math.Min(a - 1, Cat6MinVal)];
+            long rate0 = (info >> 16) + costs[o + (int)(info & 15)], rate1 = (info1 >> 16) + costs[o + (int)(info1 & 15)];
+            if (a >= Cat6MinVal) AddLarge(a, ref rate0, ref rate1);
             long next0 = 0, next1 = 0, end0 = 0, end1 = 0;
-            if (i < size - 1)
+            if (i < steps.Length - 1)
             {
-                var next = costs.Slice(band[i + 1] * TokenCostBand, TokenCostBand);
-                int tokenNext = i + 1 != eob ? TokenOf(qcoeff[scan[i + 1]]) : EobToken;
-                cache[rc] = PtEnergyClass[t0];
-                int o = Vp9Scan.Context(nb, cache, i + 1) * EntropyTokens;
-                next0 = next[o + tokenNext];
-                end0 = next[o + EobToken];
-                cache[rc] = PtEnergyClass[t1];
-                o = Vp9Scan.Context(nb, cache, i + 1) * EntropyTokens + (a == 1 ? 6 * EntropyTokens : 0);
-                next1 = next[o + tokenNext];
-                if (a != 1) end1 = next[o + EobToken];
+                // the cache has the class of the level found at this position
+                ulong stepNext = steps[i + 1];
+                int n0 = (int)(stepNext >> 16) & 1023, n1 = (int)(stepNext >> 32) & 1023, sum = 1 + cache[n0] + cache[n1], less = (int)(info1 >> 4 & 15) - (int)(info >> 4 & 15);
+                int bandNext = band[i + 1] * TokenCostBand, tokenNext = (int)(infos[i + 1] & 15);
+                o = bandNext + (sum >> 1) * EntropyTokens;
+                next0 = costs[o + tokenNext];
+                end0 = costs[o + EobToken];
+                sum += (n0 == rc ? less : 0) + (n1 == rc ? less : 0);
+                o = bandNext + (sum >> 1) * EntropyTokens + (int)(info1 >> 8 & 255);
+                next1 = costs[o + tokenNext];
+                end1 = costs[o + EobToken];
             }
             bool better = RdLong(rm, dm, rate1 + next1, dist1) < RdLong(rm, dm, rate0 + next0, dist0);
-            long cost0 = RdLong(rm, dm, rate + rate0 + end0, error + dist0 - distZero), cost1 = cost0;
-            bool betterEnd = false;
+            long rest = error - distZero, bestHere = RdLong(rm, dm, rate + rate0 + end0, rest + dist0);
+            int q = x, dq = dq0;
             if (a != 1)
             {
-                cost1 = RdLong(rm, dm, rate + rate1 + end1, error + dist1 - distZero);
-                betterEnd = cost1 < cost0;
+                long cost1 = RdLong(rm, dm, rate + rate1 + end1, rest + dist1);
+                if (cost1 < bestHere) (bestHere, q, dq) = (cost1, Smaller(x), SmallerDq(x, dequant, shift));
             }
-            int dq0 = dqcoeff[rc], x1 = x < 0 ? x + 1 : x - 1, dq1 = a != 1 ? ShiftTowardsZero(x1 * dequant, shift) : 0;
+            if (bestHere < best) (best, final, bestQ, bestDq) = (bestHere, i + 1, q, dq);
+            afterZero = 0;
             if (better)
             {
-                qcoeff[rc] = x1;
-                dqcoeff[rc] = dq1;
+                qcoeff[rc] = Smaller(x);
+                dqcoeff[rc] = a != 1 ? SmallerDq(x, dequant, shift) : 0;
                 rate += rate1;
-                error += dist1 - distZero;
-                cache[rc] = PtEnergyClass[t1];
+                error = rest + dist1;
+                cache[rc] = (byte)(info1 >> 4 & 15);
+                afterZero = (int)(info1 >> 8 & 255);
+                a--;
             }
             else
             {
                 rate += rate0;
-                error += dist0 - distZero;
-                cache[rc] = PtEnergyClass[t0];
+                error = rest + dist0;
             }
-            if (Sharpness > 0 && Math.Abs(qcoeff[rc]) > 1) highAfterEnd++;
-            previous = qcoeff[rc];
-            long bestHere = betterEnd ? cost1 : cost0;
-            if (bestHere < best)
-            {
-                best = bestHere;
-                final = i + 1;
-                highAfterEnd = 0;
-                (bestQ, bestDq) = betterEnd ? (x1, dq1) : (x, dq0);
-            }
+            if (Sharpness > 0) highAfterEnd = final == i + 1 ? 0 : a > 1 ? highAfterEnd + 1 : highAfterEnd;
         }
+        ReadOnlySpan<short> scan = so.Order.AsSpan(0, size);
         if (highAfterEnd > 0)
         {
             final = eob - 1;

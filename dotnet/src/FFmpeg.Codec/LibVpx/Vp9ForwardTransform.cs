@@ -308,7 +308,7 @@ internal sealed class Vp9ForwardTransform
     private static ReadOnlySpan<short> Diff(ReadOnlySpan<short> s, int stride, int y, int n) => s.Slice(y * stride, n);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<short> s) => Vector128.CreateScalar((ulong)(ushort)s[0] | (ulong)(ushort)s[1] << 16 | (ulong)(ushort)s[2] << 32 | (ulong)(ushort)s[3] << 48).AsInt16();
+    private static Vector128<short> Load4(ReadOnlySpan<short> s) => Vector128.CreateScalar(Vector64.Create(s).AsUInt64().ToScalar()).AsInt16();
 
     private static void Transpose4(Span<Vector128<short>> x)
     {
@@ -338,7 +338,12 @@ internal sealed class Vp9ForwardTransform
         if ((type & 1) != 0) F8.Adst4(x); else F8.Dct4(x);
         Transpose4(x);
         if ((type & 2) != 0) F8.Adst4(x); else F8.Dct4(x);
-        for (int i = 0; i < x.Length; i++) Vector128.WidenLower((x[i] + Vector128<short>.One) >> 2).CopyTo(o.Slice(4 * i, 4));
+        // stored in large pieces because the quantizer reads them so
+        for (int i = 0; i < 4; i += 2)
+        {
+            var v = Simd.Low64(x[i].AsInt32(), x[i + 1].AsInt32()).AsInt16() + Vector128<short>.One >> 2;
+            Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).CopyTo(o.Slice(4 * i, 8));
+        }
     }
 
     /// <summary>vpx_fdct8x8, vp9_fht8x8.</summary>

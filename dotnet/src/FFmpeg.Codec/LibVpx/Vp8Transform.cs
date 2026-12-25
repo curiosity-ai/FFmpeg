@@ -27,10 +27,9 @@ internal static class Vp8Transform
         Transform(ref r0, ref r1, ref r2, ref r3);
         coeff = coeff[..32];
         Vector128<int> a = r0.AsInt32(), b = r1.AsInt32(), c = r2.AsInt32(), d = r3.AsInt32();
-        Simd.Low64(a, b).AsInt16().CopyTo(coeff);
-        Simd.Low64(c, d).AsInt16().CopyTo(coeff[8..]);
-        Simd.High64(a, b).AsInt16().CopyTo(coeff[16..]);
-        Simd.High64(c, d).AsInt16().CopyTo(coeff[24..]);
+        // stored in one piece because the quantizer reads them so
+        Vector256.Create(Simd.Low64(a, b), Simd.Low64(c, d)).AsInt16().CopyTo(coeff);
+        Vector256.Create(Simd.High64(a, b), Simd.High64(c, d)).AsInt16().CopyTo(coeff[16..]);
     }
 
     /// <summary>vp8_short_fdct4x4.</summary>
@@ -38,12 +37,11 @@ internal static class Vp8Transform
     {
         Vector128<short> r0 = Load4(diff), r1 = Load4(diff[stride..]), r2 = Load4(diff[(2 * stride)..]), r3 = Load4(diff[(3 * stride)..]);
         Transform(ref r0, ref r1, ref r2, ref r3);
-        Simd.Low64(r0.AsInt32(), r1.AsInt32()).AsInt16().CopyTo(coeff);
-        Simd.Low64(r2.AsInt32(), r3.AsInt32()).AsInt16().CopyTo(coeff[8..]);
+        Vector256.Create(Simd.Low64(r0.AsInt32(), r1.AsInt32()), Simd.Low64(r2.AsInt32(), r3.AsInt32())).AsInt16().CopyTo(coeff);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<short> s) => Vector128.Create(Vector64.Create(s), default);
+    private static Vector128<short> Load4(ReadOnlySpan<short> s) => Vector128.CreateScalar(Vector64.Create(s).AsUInt64().ToScalar()).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Transform(ref Vector128<short> r0, ref Vector128<short> r1, ref Vector128<short> r2, ref Vector128<short> r3)
