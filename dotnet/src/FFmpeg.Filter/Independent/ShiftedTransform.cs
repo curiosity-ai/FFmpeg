@@ -85,7 +85,7 @@ internal sealed class ShiftedTransform
     }
 
     /// <summary>The picture is mirrored behind its last samples.</summary>
-    private static int Mirror(int i, int n)
+    internal static int Mirror(int i, int n)
     {
         while ((uint)i >= (uint)n) i = i < 0 ? -1 - i : 2 * n - 1 - i;
         return i;

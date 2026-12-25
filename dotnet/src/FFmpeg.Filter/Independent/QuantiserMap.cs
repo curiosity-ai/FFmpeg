@@ -38,4 +38,12 @@ internal sealed class QuantiserMap(int width, int height)
 
     /// <summary>The quantiser at luma sample (x, y); positions beyond the picture take the nearest one.</summary>
     public int At(int x, int y) => Math.Max(1, (int)_values[Math.Min(y >> 4, _rows - 1) * _columns + Math.Min(x >> 4, _columns - 1)]);
+
+    /// <summary>The mean quantiser of the picture, rounded.</summary>
+    public int Average()
+    {
+        long sum = 0;
+        foreach (byte v in _values) sum += v;
+        return (int)((sum + _values.Length / 2) / _values.Length);
+    }
 }

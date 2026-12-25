@@ -14,6 +14,7 @@ public static partial class FilterRegistry
         Add("owdenoise", static () => new OvercompleteWavelet());
         Add("spp", static () => new SimplePostProcess(fast: false));
         Add("fspp", static () => new SimplePostProcess(fast: true));
+        Add("uspp", static () => new RecodePostProcess());
         Add("pp7", static () => new SevenPointPostProcess());
         Add("kerndeint", static () => new KernelDeinterlacer());
         Add("find_rect", static () => new ObjectFinder());
