@@ -13,6 +13,7 @@ public static partial class FilterRegistry
         Add("vaguedenoiser", static () => new WaveletShrinkage());
         Add("owdenoise", static () => new OvercompleteWavelet());
         Add("spp", static () => new SimplePostProcess());
+        Add("pp7", static () => new SevenPointPostProcess());
         Add("kerndeint", static () => new KernelDeinterlacer());
         Add("find_rect", static () => new ObjectFinder());
         Add("cover_rect", static () => new ObjectCover());
