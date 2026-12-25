@@ -442,7 +442,9 @@ internal sealed partial class Vp9BlockCoder
         var grid = Grid;
         // which neighbours exist
         int inside = 0;
-        for (int i = 0; i < 8; i++)
+        // no neighbour is further away than that
+        if (miRow >= 8 && miRow + 8 < Cm.MiRows && miCol >= Tile.MiColStart + 8 && miCol + 8 < Tile.MiColEnd) inside = 0xFF;
+        else for (int i = 0; i < 8; i++)
         {
             int r = positions[2 * i], c = positions[2 * i + 1];
             if (miRow + r >= 0 && miCol + c >= Tile.MiColStart && miRow + r < Cm.MiRows && miCol + c < Tile.MiColEnd) inside |= 1 << i;

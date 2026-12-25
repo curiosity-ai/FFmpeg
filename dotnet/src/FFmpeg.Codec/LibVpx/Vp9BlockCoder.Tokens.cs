@@ -1,5 +1,6 @@
 // Port of libvpx vp9/encoder/vp9_tokenize.{c,h} (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
 
 namespace FFmpeg.Codec.LibVpx;
@@ -43,6 +44,7 @@ internal sealed partial class Vp9BlockCoder
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private int TokenizeBlock(Vp9Plane p, int plane, int block, int row, int col, int planeBsize, int tx, Token[] tokens, int t)
     {
         int eob = p.Eob(block), type = plane > 0 ? 1 : 0;
@@ -64,9 +66,10 @@ internal sealed partial class Vp9BlockCoder
             var so = Vp9Scan.Get(tx, TxType(plane, tx, block));
             ReadOnlySpan<short> scan = so.Order, nb = so.Neighbors;
             var cache = _tokenCache.AsSpan();
-            var o = tokens.AsSpan(t, eob + 1);
+            var o = tokens.AsSpan(t, eob);
             bool afterZero = false;
-            for (int c = 0; c < eob; c++)
+            if (Avx2.IsSupported) TokenizeCoefs(qcoeff[..so.Extent(eob)], so.Steps, band, o, counts, branch, first, pt);
+            else for (int c = 0; c < eob; c++)
             {
                 int rc = scan[c], v = qcoeff[rc];
                 if (c > 0) pt = Vp9Scan.Context(nb, cache, c);

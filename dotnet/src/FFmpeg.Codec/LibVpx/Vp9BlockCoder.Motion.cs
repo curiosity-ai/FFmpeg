@@ -434,30 +434,68 @@ internal sealed partial class Vp9BlockCoder
 
     // --- searches of whole samples ---
 
-    /// <summary>The offsets of a pattern of scale 0 and of scale 1, which is doubled for every further one.</summary>
-    private static ReadOnlySpan<sbyte> HexPattern => [-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -1, -2, 1, -2, 2, 0, 1, 2, -1, 2, -2, 0];
-    private static ReadOnlySpan<sbyte> DiamondPattern => [0, -1, 1, 0, 0, 1, -1, 0, -1, -1, 0, -2, 1, -1, 2, 0, 1, 1, 0, 2, -1, 1, -2, 0];
-    private static ReadOnlySpan<sbyte> SquarePattern => [-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -2, -2, 0, -2, 2, -2, 2, 0, 2, 2, 0, 2, -2, 2, -2, 0];
-
-    private ref struct Pattern
+    /// <summary>
+    /// The points of a pattern of scale 0 and of scale 1, which is doubled for every further one. The first three points are there again at the end,
+    /// so that up to four of them starting anywhere are neighbours in memory.
+    /// </summary>
+    private sealed class Pattern
     {
-        public ReadOnlySpan<sbyte> Offsets;
-        public int First, Others, W, H, SadPerBit, BestSad, Br, Bc;
-        public Mv Center;
+        public static readonly Pattern Hex = new(8, [-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -1, -2, 1, -2, 2, 0, 1, 2, -1, 2, -2, 0]);
+        public static readonly Pattern Diamond = new(4, [0, -1, 1, 0, 0, 1, -1, 0, -1, -1, 0, -2, 1, -1, 2, 0, 1, 1, 0, 2, -1, 1, -2, 0]);
+        public static readonly Pattern Square = new(8, [-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0, -2, -2, 0, -2, 2, -2, 2, 0, 2, 2, 0, 2, -2, 2, -2, 0]);
 
-        public readonly int Count(int scale) => scale == 0 ? First : Others;
-        public readonly (int Row, int Col) Offset(int scale, int i)
+        public readonly int First, Others;
+        private readonly int[] _points;
+        private const int Room = 12;
+
+        private Pattern(int first, ReadOnlySpan<sbyte> offsets)
         {
-            int k = 2 * (scale == 0 ? i : First + i), shift = Math.Max(scale - 1, 0);
-            return (Offsets[k] << shift, Offsets[k + 1] << shift);
+            First = first;
+            Others = offsets.Length / 2 - first;
+            _points = new int[4 * Room];
+            for (int s = 0; s < 2; s++)
+                for (int i = 0, n = s == 0 ? First : Others; i < Room; i++)
+                {
+                    int k = 2 * (s * First + i % n);
+                    _points[2 * s * Room + i] = offsets[k];
+                    _points[(2 * s + 1) * Room + i] = offsets[k + 1];
+                }
+        }
+
+        public int Count(int scale) => scale == 0 ? First : Others;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public void Four(int scale, int at, out Vector128<int> rows, out Vector128<int> cols)
+        {
+            var points = _points.AsSpan((scale == 0 ? 0 : 2 * Room) + at, Room + 4);
+            int shift = Math.Max(scale - 1, 0);
+            rows = Vector128.Create<int>(points) << shift;
+            cols = Vector128.Create<int>(points.Slice(Room, 4)) << shift;
+        }
+
+        public (int Row, int Col) Offset(int scale, int i)
+        {
+            int k = (scale == 0 ? 0 : 2 * Room) + i, shift = Math.Max(scale - 1, 0);
+            return (_points[k] << shift, _points[k + Room] << shift);
         }
     }
 
-    /// <summary>One comparison of a pattern search; true when it is the best so far.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool Try(ref Pattern p, int scale, int i, out int sad)
+    /// <summary>What a pattern search works with, and the best position so far.</summary>
+    private struct PatternState
     {
-        var (row, col) = p.Offset(scale, i);
+        public Pattern Points;
+        public byte[] Src, Pre;
+        public int SrcAt, SrcStride, PreAt, PreStride, W, H, SadPerBit, BestSad, Br, Bc, CenterRow, CenterCol;
+    }
+
+    /// <summary>True when all points that are up to <paramref name="reach"/> away can be compared.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool AllInside(int row, int col, int reach) => col - reach >= Limits.ColMin && col + reach <= Limits.ColMax && row - reach >= Limits.RowMin && row + reach <= Limits.RowMax;
+
+    /// <summary>One comparison of a pattern search; true when it is the best so far.</summary>
+    private bool Try(ref PatternState p, int scale, int i, out int sad)
+    {
+        var (row, col) = p.Points.Offset(scale, i);
         row += p.Br;
         col += p.Bc;
         if (col < Limits.ColMin || col > Limits.ColMax || row < Limits.RowMin || row > Limits.RowMax)
@@ -466,10 +504,19 @@ internal sealed partial class Vp9BlockCoder
             return false;
         }
         sad = SadAt(row, col, p.W, p.H);
+        return IsBetter(ref p, sad, row, col);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsBetter(ref PatternState p, int sad, int row, int col)
+    {
         if (sad >= p.BestSad) return false;
-        int total = sad + MvSadErrCost(row, col, p.Center, p.SadPerBit);
-        if (total >= p.BestSad) return false;
-        p.BestSad = total;
+        row -= p.CenterRow;
+        col -= p.CenterCol;
+        uint cost = (uint)(JointSadCost[MvProb.Joint(row, col)] + MvSadCost[row + MvMax] + MvSadCost[col + MvMax]);
+        sad += (int)(cost * (uint)p.SadPerBit + 256 >> Vp9Cost.Shift);
+        if (sad >= p.BestSad) return false;
+        p.BestSad = sad;
         return true;
     }
 
@@ -478,58 +525,63 @@ internal sealed partial class Vp9BlockCoder
     /// lie outside of the picture. Returns the best one, or -1 when none is better than what was known before.
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private int TryPoints(ref Pattern p, int scale, int first, int count)
+    private int TryPoints(ref PatternState p, int scale, int first, int count)
     {
-        int site = -1, n = p.Count(scale), reach = 2 << Math.Max(scale - 1, 0);
-        if (p.Bc - reach < Limits.ColMin || p.Bc + reach > Limits.ColMax || p.Br - reach < Limits.RowMin || p.Br + reach > Limits.RowMax)
+        int site = -1, n = p.Points.Count(scale);
+        if (!AllInside(p.Br, p.Bc, 2 << Math.Max(scale - 1, 0)))
         {
             for (int t = 0, i = first; t < count; t++, i = i == n - 1 ? 0 : i + 1)
                 if (Try(ref p, scale, i, out _)) site = i;
             return site;
         }
-        ref var src = ref Planes[0].Src;
-        ref var pre = ref Planes[0].Pre[0];
-        int stride = pre.Stride, at = pre.Off + p.Br * stride + p.Bc, shift = Math.Max(scale - 1, 0), next = first;
-        var offsets = p.Offsets.Slice(scale == 0 ? 0 : 2 * p.First, 2 * n);
-        for (; count > 0; count -= 4)
+        for (; count > 0; count -= 4, first += 4)
         {
-            int a = next, b = a == n - 1 ? 0 : a + 1, c = b == n - 1 ? 0 : b + 1, d = c == n - 1 ? 0 : c + 1;
-            next = d == n - 1 ? 0 : d + 1;
-            var sites = Vector128.Create(a, b, c, d);
-            var rows = Vector128.Create(offsets[2 * a], offsets[2 * b], offsets[2 * c], offsets[2 * d]);
-            var cols = Vector128.Create(offsets[2 * a + 1], offsets[2 * b + 1], offsets[2 * c + 1], offsets[2 * d + 1]);
-            rows <<= shift;
-            cols <<= shift;
-            var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, rows * stride + cols + Vector128.Create(at), stride, p.W, p.H, p.BestSad);
-            // the unused ones
+            p.Points.Four(scale, first, out var rows, out var cols);
+            int stride = p.PreStride;
+            var sads = Dsp.Sad4(p.Src, p.SrcAt, p.SrcStride, p.Pre, rows * stride + cols + Vector128.Create(p.PreAt + p.Br * stride + p.Bc), stride, p.W, p.H, p.BestSad);
             if (count < 4) sads |= Vector128.GreaterThanOrEqual(Vector128.Create(0, 1, 2, 3), Vector128.Create(count)) & Vector128.Create(int.MaxValue);
-            uint better = Vector128.LessThan(sads, Vector128.Create(p.BestSad)).ExtractMostSignificantBits();
-            for (; better != 0; better &= better - 1)
-            {
-                int t = BitOperations.TrailingZeroCount(better), sad = sads[t];
-                if (sad >= p.BestSad) continue;
-                sad += MvSadErrCost(p.Br + rows[t], p.Bc + cols[t], p.Center, p.SadPerBit);
-                if (sad >= p.BestSad) continue;
-                p.BestSad = sad;
-                site = sites[t];
-            }
+            // mostly nothing is better
+            if (Vector128.LessThanAny(sads, Vector128.Create(p.BestSad))) site = Best(ref p, sads, rows, cols, first, n, site);
         }
         return site;
     }
 
-    private int TryAll(ref Pattern p, int scale) => TryPoints(ref p, scale, 0, p.Count(scale));
-
-    private static void Move(ref Pattern p, int scale, int i)
+    /// <summary>Adds the costs of the vectors, and takes the first one of the smallest sums if that is better.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Best(ref PatternState p, Vector128<int> sads, Vector128<int> rows, Vector128<int> cols, int first, int n, int site)
     {
-        var (row, col) = p.Offset(scale, i);
+        rows += Vector128.Create(p.Br - p.CenterRow);
+        cols += Vector128.Create(p.Bc - p.CenterCol);
+        // the class of a vector: which of the parts are not zero
+        var joints = (Vector128<int>.One + Vector128.Equals(cols, Vector128<int>.Zero)) + (Vector128.Create(2) & ~Vector128.Equals(rows, Vector128<int>.Zero));
+        rows += Vector128.Create(MvMax);
+        cols += Vector128.Create(MvMax);
+        ReadOnlySpan<int> parts = MvSadCost, kinds = JointSadCost;
+        var costs = Vector128.Create(parts[rows[0]], parts[rows[1]], parts[rows[2]], parts[rows[3]]) + Vector128.Create(parts[cols[0]], parts[cols[1]], parts[cols[2]], parts[cols[3]])
+            + Vector128.Create(kinds[joints[0]], kinds[joints[1]], kinds[joints[2]], kinds[joints[3]]);
+        sads = Vector128.Min(sads, Vector128.Create(int.MaxValue >> 1)) + (costs * p.SadPerBit + Vector128.Create(256) >>> Vp9Cost.Shift);
+        var least = Vector128.Min(sads, Vector128.Shuffle(sads, Vector128.Create(2, 3, 0, 1)));
+        least = Vector128.Min(least, Vector128.Shuffle(least, Vector128.Create(1, 0, 3, 2)));
+        int sad = least.ToScalar();
+        if (sad >= p.BestSad) return site;
+        p.BestSad = sad;
+        first += BitOperations.TrailingZeroCount(Vector128.Equals(sads, least).ExtractMostSignificantBits());
+        return first >= n ? first - n : first;
+    }
+
+    private int TryAll(ref PatternState p, int scale) => TryPoints(ref p, scale, 0, p.Points.Count(scale));
+
+    private static void Move(ref PatternState p, int scale, int i)
+    {
+        var (row, col) = p.Points.Offset(scale, i);
         p.Br += row;
         p.Bc += col;
     }
 
     /// <summary>The three points of a pattern around the last direction, until none is better.</summary>
-    private void Follow(ref Pattern p, int s, ref int k)
+    private void Follow(ref PatternState p, int s, ref int k)
     {
-        for (int n = p.Count(s); ;)
+        for (int n = p.Points.Count(s); ;)
         {
             int next = TryPoints(ref p, s, k == 0 ? n - 1 : k - 1, 3);
             if (next == -1) break;
@@ -539,15 +591,18 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vp9_pattern_search and vp9_pattern_search_sad (<paramref name="sadCosts"/>).</summary>
-    private int PatternSearch(ReadOnlySpan<sbyte> offsets, int first, int others, bool sadCosts, ref Mv start, int searchParam, int sadPerBit, bool initSearch, Span<int> costs,
+    private int PatternSearch(Pattern points, bool sadCosts, ref Mv start, int searchParam, int sadPerBit, bool initSearch, Span<int> costs,
         int bsize, Mv center, out Mv best)
     {
         var full = new Mv(center.Row >> 3, center.Col >> 3);
         start.Clamp(Limits.ColMin, Limits.ColMax, Limits.RowMin, Limits.RowMax);
-        Pattern p = default;
-        p.Offsets = offsets;
-        (p.First, p.Others, p.W, p.H, p.SadPerBit, p.Center) = (first, others, 4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize], sadPerBit, full);
-        (p.Br, p.Bc) = (start.Row, start.Col);
+        PatternState p;
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        (p.Src, p.SrcAt, p.SrcStride) = (src.Buf, src.Off, src.Stride);
+        (p.Pre, p.PreAt, p.PreStride) = (pre.Buf, pre.Off, pre.Stride);
+        (p.Points, p.W, p.H, p.SadPerBit) = (points, 4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize], sadPerBit);
+        (p.CenterRow, p.CenterCol, p.Br, p.Bc) = (full.Row, full.Col, start.Row, start.Col);
         p.BestSad = SadAt(p.Br, p.Bc, p.W, p.H) + MvSadErrCost(p.Br, p.Bc, full, sadPerBit);
         if (sadCosts) costs.Fill(int.MaxValue);
         int k = -1, scale = MaxMvSearchSteps - 1 - searchParam;
@@ -563,7 +618,7 @@ internal sealed partial class Vp9BlockCoder
             if (scale != -1) Move(ref p, scale, k);
         }
         // the last step of the small diamond also collects the costs of the neighbours
-        bool collect = sadCosts && first == 4 && costs.Length > 0;
+        bool collect = sadCosts && points.First == 4 && costs.Length > 0;
         for (int s = scale; s >= (collect ? 1 : 0); s--)
         {
             if (!initSearch || s != scale)
@@ -582,7 +637,8 @@ internal sealed partial class Vp9BlockCoder
         else if (costs[0] == int.MaxValue)
         {
             costs[0] = p.BestSad;
-            for (int i = 0; i < 4; i++)
+            if (AllInside(p.Br, p.Bc, 1)) SadsAround(p, costs);
+            else for (int i = 0; i < 4; i++)
             {
                 int row = p.Br + Neighbours[2 * i], col = p.Bc + Neighbours[2 * i + 1];
                 costs[i + 1] = Limits.Contains(new Mv(row, col)) ? SadAt(row, col, p.W, p.H) : int.MaxValue;
@@ -596,13 +652,27 @@ internal sealed partial class Vp9BlockCoder
 
     private static ReadOnlySpan<sbyte> Neighbours => [0, -1, 1, 0, 0, 1, -1, 0];
 
-    private void CollectCosts(ref Pattern p, int k, bool all, Span<int> costs)
+    /// <summary>The sums at the four neighbours of the best position, for <paramref name="costs"/>[1..5].</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SadsAround(in PatternState p, Span<int> costs)
+    {
+        int stride = p.PreStride, at = p.PreAt + p.Br * stride + p.Bc;
+        Dsp.Sad4(p.Src, p.SrcAt, p.SrcStride, p.Pre, Vector128.Create(at - 1, at + stride, at + 1, at - stride), stride, p.W, p.H).CopyTo(costs[1..]);
+    }
+
+    private void CollectCosts(ref PatternState p, int k, bool all, Span<int> costs)
     {
         costs[0] = p.BestSad;
         int site = -1;
         if (all)
         {
-            for (int i = 0; i < 4; i++)
+            if (AllInside(p.Br, p.Bc, 1))
+            {
+                SadsAround(p, costs);
+                for (int i = 0; i < 4; i++)
+                    if (IsBetter(ref p, costs[i + 1], p.Br + Neighbours[2 * i], p.Bc + Neighbours[2 * i + 1])) site = i;
+            }
+            else for (int i = 0; i < 4; i++)
                 if (Try(ref p, 0, i, out costs[i + 1])) site = i;
             if (site != -1)
             {
@@ -927,11 +997,11 @@ internal sealed partial class Vp9BlockCoder
         const int fast = MaxMvSearchSteps - 2;
         switch (method)
         {
-            case SearchMethod.FastDiamond: var = PatternSearch(DiamondPattern, 4, 8, true, ref start, Math.Max(fast, stepParam), errorPerBit, false, costs, bsize, r, out best); break;
-            case SearchMethod.FastHex: var = PatternSearch(HexPattern, 8, 6, false, ref start, Math.Max(fast, stepParam), errorPerBit, false, costs, bsize, r, out best); break;
-            case SearchMethod.Hex: var = PatternSearch(HexPattern, 8, 6, false, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
-            case SearchMethod.Square: var = PatternSearch(SquarePattern, 8, 8, false, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
-            case SearchMethod.BigDiamond: var = PatternSearch(DiamondPattern, 4, 8, true, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
+            case SearchMethod.FastDiamond: var = PatternSearch(Pattern.Diamond, true, ref start, Math.Max(fast, stepParam), errorPerBit, false, costs, bsize, r, out best); break;
+            case SearchMethod.FastHex: var = PatternSearch(Pattern.Hex, false, ref start, Math.Max(fast, stepParam), errorPerBit, false, costs, bsize, r, out best); break;
+            case SearchMethod.Hex: var = PatternSearch(Pattern.Hex, false, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
+            case SearchMethod.Square: var = PatternSearch(Pattern.Square, false, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
+            case SearchMethod.BigDiamond: var = PatternSearch(Pattern.Diamond, true, ref start, stepParam, errorPerBit, true, costs, bsize, r, out best); break;
             default: var = FullPixelDiamond(bsize, ref start, stepParam, errorPerBit, MaxMvSearchSteps - 1 - stepParam, true, Sf.Mv.UseDownsampledSad, costs, r, out best); break;
         }
         bool exhaustive = method == SearchMethod.Mesh;
