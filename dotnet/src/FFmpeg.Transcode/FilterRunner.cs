@@ -471,6 +471,7 @@ internal sealed class FilterRunner : IDisposable
     {
         if (i.Eof) return;
         (i.Eof, i.EofPts, i.EofTimeBase) = (true, pts, tb);
+        if (Finished) return; // all outputs have what they need: like C, do not make the filters deliver the rest
         if (_graph is null)
         {
             if (i.Format is null && i.Fallback is { } p)
