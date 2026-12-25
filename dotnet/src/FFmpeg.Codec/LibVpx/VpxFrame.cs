@@ -115,11 +115,12 @@ internal sealed class VpxFrame
     /// </summary>
     public void Import(Frame src, int firstPlane, int near = 16, bool vp8 = false)
     {
-        int right = Math.Max(YWidth + 16, (YWidth + 63) & ~63) - YCropWidth, bottom = Math.Max(YHeight + 16, (YHeight + 63) & ~63) - YCropHeight;
+        // the rest of the border keeps what an earlier picture left there, and the search of the temporal model reads it
+        int right = Math.Max(YCropWidth + 16, (YCropWidth + 63) & ~63) - YCropWidth, bottom = Math.Max(YCropHeight + 16, (YCropHeight + 63) & ~63) - YCropHeight;
         if (vp8) (right, bottom) = (near + YWidth - YCropWidth, near + YHeight - YCropHeight);
         for (int i = 0; i < 3; i++)
         {
-            int sx = i == 0 ? 0 : SubX, sy = i == 0 ? 0 : SubY;
+            int sx = i > 0 && UvCropWidth != YCropWidth ? 1 : 0, sy = i > 0 && UvCropHeight != YCropHeight ? 1 : 0;
             int width = CropWidth(i), height = CropHeight(i), bytes = width << SampleShift;
             var p = Plane(i);
             // the alpha plane is coded as luma with grey chroma
