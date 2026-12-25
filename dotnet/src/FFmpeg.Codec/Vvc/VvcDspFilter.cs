@@ -24,7 +24,12 @@ internal sealed partial class VvcDsp<P>
     internal override void LmcsMap(HPtr<byte> dst, int stride, int width, int height, VvcLmcs lmcs, bool inverse)
     {
         var curve = inverse ? lmcs.InvCurve : lmcs.FwdCurve;
-        if (Simd512 && P.Depth == 10 && curve.Valid) LmcsAvx512(dst.A!, dst.O, stride, width, height, curve);
+        if (Simd512 && P.Depth == 10 && curve.Valid)
+        {
+            // blocks have widths of 4 to 128, the inverse mapping goes over whole rows
+            if (!inverse && System.Numerics.BitOperations.IsPow2(width)) LmcsBlockAvx512(dst.A!, dst.O, stride, width, height, curve);
+            else LmcsAvx512(dst.A!, dst.O, stride, width, height, curve);
+        }
         else if (Simd256 && P.Depth == 10 && curve.Valid64) LmcsAvx2(dst.A!, dst.O, stride, width, height, curve, !inverse);
         else LmcsFilterLuma(new Pix<P>(dst), stride, width, height, inverse ? lmcs.InvLut : lmcs.FwdLut);
     }

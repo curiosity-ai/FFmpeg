@@ -81,25 +81,74 @@ internal sealed class LmcsCurve
 
 internal sealed partial class VvcDsp<P>
 {
+    /// <summary>The tables of a curve in registers.</summary>
+    private readonly struct Curve512(LmcsCurve c)
+    {
+        private readonly Vector512<short> _first0 = Vector512.Create(c.First, 0), _first1 = Vector512.Create(c.First, 32), _next = Vector512.Create(c.Next),
+            _from = Vector512.Create(c.In), _to = Vector512.Create(c.Out), _scale = Vector512.Create(c.Scale);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector512<short> Map(Vector512<short> v)
+        {
+            var i = Avx512BW.PermuteVar32x16x2(_first0, v >>> 4, _first1);
+            i -= Vector512.GreaterThanOrEqual(v, Avx512BW.PermuteVar32x16(_next, i));
+            var r = Avx512BW.MultiplyHighRoundScale((v - Avx512BW.PermuteVar32x16(_from, i)) << 4, Avx512BW.PermuteVar32x16(_scale, i)) + Avx512BW.PermuteVar32x16(_to, i);
+            return Vector512.Min(Vector512.Max(r, Vector512<short>.Zero), Vector512.Create((short)1023));
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void LmcsAvx512(byte[] a, int o, int stride, int width, int height, LmcsCurve c)
     {
-        Vector512<short> f0 = Vector512.Create(c.First, 0), f1 = Vector512.Create(c.First, 32), one = Vector512<short>.One;
-        Vector512<short> next = Vector512.Create(c.Next), from = Vector512.Create(c.In), to = Vector512.Create(c.Out), scale = Vector512.Create(c.Scale);
-        var max = Vector512.Create((short)1023);
+        var curve = new Curve512(c);
         var index = Vector512.Create((short)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
         for (int y = 0; y < height; y++, o += stride)
             for (int x = 0; x < width; x += 32)
             {
                 var span = new Span<byte>(a, o + 2 * x, 64);
                 var v = Vector512.Create((ReadOnlySpan<byte>)span).AsInt16();
-                var i = Avx512BW.PermuteVar32x16x2(f0, v >>> 4, f1);
-                i -= Vector512.GreaterThanOrEqual(v, Avx512BW.PermuteVar32x16(next, i));
-                var r = Avx512BW.MultiplyHighRoundScale((v - Avx512BW.PermuteVar32x16(from, i)) << 4, Avx512BW.PermuteVar32x16(scale, i)) + Avx512BW.PermuteVar32x16(to, i);
-                r = Vector512.Min(Vector512.Max(r, Vector512<short>.Zero), max);
+                var r = curve.Map(v);
                 if (width - x < 32) r = Vector512.ConditionalSelect(Vector512.LessThan(index, Vector512.Create((short)(width - x))), r, v);
                 r.AsByte().CopyTo(span);
             }
+    }
+
+    /// <summary>
+    /// The same for a block that has just been predicted. Its rows are read in pieces that are not larger than the ones they were written
+    /// in: a load that needs more than one of the last stores has to wait until all of them are in the cache, which took most of the time.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LmcsBlockAvx512(byte[] a, int o, int stride, int width, int height, LmcsCurve c)
+    {
+        var curve = new Curve512(c);
+        if (width == 4)
+        {
+            for (int y = 0; y < height; y++, o += stride)
+                Simd.Store8(a, o, curve.Map(Simd.Load8(a, o).ToVector256().ToVector512().AsInt16()).GetLower().GetLower().AsByte());
+        }
+        else if (width == 8)
+        {
+            for (int y = 0; y < height; y++, o += stride)
+                Simd.Store16(a, o, curve.Map(Simd.Load16(a, o).ToVector256().ToVector512().AsInt16()).GetLower().GetLower().AsByte());
+        }
+        else if (width == 16)
+        {
+            for (int y = 0; y < height; y++, o += stride)
+            {
+                var span = new Span<byte>(a, o, 32);
+                curve.Map(Vector256.Create((ReadOnlySpan<byte>)span).ToVector512().AsInt16()).GetLower().AsByte().CopyTo(span);
+            }
+        }
+        else
+        {
+            for (int y = 0; y < height; y++, o += stride)
+                for (int x = 0; x < width; x += 32)
+                {
+                    var span = new Span<byte>(a, o + 2 * x, 64);
+                    ReadOnlySpan<byte> from = span;
+                    curve.Map(Vector256.Create(from).ToVector512().WithUpper(Vector256.Create(from[32..])).AsInt16()).AsByte().CopyTo(span);
+                }
+        }
     }
 
     /// <summary>A table of 16 values for byte shuffles: the low bytes and the high bytes.</summary>
