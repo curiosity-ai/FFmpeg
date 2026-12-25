@@ -307,23 +307,7 @@ internal sealed class Vp9ForwardTransform
 
     private static ReadOnlySpan<short> Diff(ReadOnlySpan<short> s, int stride, int y, int n) => s.Slice(y * stride, n);
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Load4(ReadOnlySpan<short> s) => Vector128.CreateScalar(Vector64.Create(s).AsUInt64().ToScalar()).AsInt16();
-
-    private static void Transpose4(Span<Vector128<short>> x)
-    {
-        x = x[..4];
-        var a = Simd.ZipLow(x[0], x[1]).AsInt32();
-        var b = Simd.ZipLow(x[2], x[3]).AsInt32();
-        var l = Simd.ZipLow(a, b);
-        var h = Simd.ZipHigh(a, b);
-        x[0] = l.AsInt16();
-        x[1] = Vector128.Shuffle(l, Vector128.Create(2, 3, 2, 3)).AsInt16();
-        x[2] = h.AsInt16();
-        x[3] = Vector128.Shuffle(h, Vector128.Create(2, 3, 2, 3)).AsInt16();
-    }
-
-    /// <summary>vpx_fdct4x4, vp9_fht4x4.</summary>
+    /// <summary>vpx_fdct4x4, vp9_fht4x4. Reads eight samples of each row.</summary>
     public void Forward4x4(ReadOnlySpan<short> s, int stride, Span<int> o, int type, bool high)
     {
         if (high)
@@ -331,18 +315,62 @@ internal sealed class Vp9ForwardTransform
             High(s, stride, o, 0, type, false);
             return;
         }
-        o = o[..16];
-        var x = _x8.AsSpan(0, 4);
-        for (int i = 0; i < x.Length; i++) x[i] = Load4(s.Slice(i * stride, 4)) << 4;
-        if (x[0].ToScalar() != 0) x[0] += Vector128.CreateScalar((short)1);
-        if ((type & 1) != 0) F8.Adst4(x); else F8.Dct4(x);
-        Transpose4(x);
-        if ((type & 2) != 0) F8.Adst4(x); else F8.Dct4(x);
+        // two rows in each vector
+        var a = Simd.Low64(Vector128.Create(s[..8]).AsInt32(), Vector128.Create(s.Slice(stride, 8)).AsInt32()).AsInt16() << 4;
+        var b = Simd.Low64(Vector128.Create(s.Slice(2 * stride, 8)).AsInt32(), Vector128.Create(s.Slice(3 * stride, 8)).AsInt32()).AsInt16() << 4;
+        if (a.ToScalar() != 0) a += Vector128.CreateScalar((short)1);
+        Pass4(ref a, ref b, (type & 1) != 0);
+        Transpose4(ref a, ref b);
+        Pass4(ref a, ref b, (type & 2) != 0);
+        a = a + Vector128<short>.One >> 2;
+        b = b + Vector128<short>.One >> 2;
         // stored in large pieces because the quantizer reads them so
-        for (int i = 0; i < 4; i += 2)
+        o = o[..16];
+        Vector256.Create(Vector128.WidenLower(a), Vector128.WidenUpper(a)).CopyTo(o);
+        Vector256.Create(Vector128.WidenLower(b), Vector128.WidenUpper(b)).CopyTo(o[8..]);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Pairs4(Vector128<short> a, short ca, short cb) => Simd.MulAddPairs(a, Vector128.Create((ushort)ca | cb << 16).AsInt16());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Round4(Vector128<int> a, Vector128<int> b)
+    {
+        var r = Vector128.Create(1 << 13);
+        return Simd.PackSs((a + r) >> 14, (b + r) >> 14);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transpose4(ref Vector128<short> a, ref Vector128<short> b)
+    {
+        Vector128<int> l = Simd.ZipLow(a, SwapHalves(a)).AsInt32(), h = Simd.ZipLow(b, SwapHalves(b)).AsInt32();
+        a = Simd.ZipLow(l, h).AsInt16();
+        b = Simd.ZipHigh(l, h).AsInt16();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> SwapHalves(Vector128<short> v) => Vector128.Shuffle(v.AsInt32(), Vector128.Create(2, 3, 0, 1)).AsInt16();
+
+    /// <summary>One pass over the columns of a 4x4 block, whose rows are two to a vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Pass4(ref Vector128<short> a, ref Vector128<short> b, bool adst)
+    {
+        const short c8 = 15137, c16 = 11585, c24 = 6270, p1 = 5283, p2 = 9929, p3 = 13377, p4 = 15212;
+        if (adst)
         {
-            var v = Simd.Low64(x[i].AsInt32(), x[i + 1].AsInt32()).AsInt16() + Vector128<short>.One >> 2;
-            Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).CopyTo(o.Slice(4 * i, 8));
+            Vector128<short> p = Simd.ZipLow(a, SwapHalves(a)), q = Simd.ZipLow(b, SwapHalves(b));
+            var o0 = Pairs4(p, p1, p2) + Pairs4(q, p3, p4);
+            var o1 = Pairs4(p, p3, p3) + Pairs4(q, 0, -p3);
+            var o2 = Pairs4(p, p4, -p1) + Pairs4(q, -p3, p2);
+            var o3 = Pairs4(p, p2, -p4) + Pairs4(q, p3, -p1);
+            (a, b) = (Round4(o0, o1), Round4(o2, o3));
+        }
+        else
+        {
+            b = SwapHalves(b);
+            Vector128<short> sum = a + b, difference = a - b;
+            Vector128<short> p = Simd.ZipLow(sum, SwapHalves(sum)), q = Simd.ZipLow(difference, SwapHalves(difference));
+            (a, b) = (Round4(Pairs4(p, c16, c16), Pairs4(q, c8, c24)), Round4(Pairs4(p, c16, -c16), Pairs4(q, c24, -c8)));
         }
     }
 

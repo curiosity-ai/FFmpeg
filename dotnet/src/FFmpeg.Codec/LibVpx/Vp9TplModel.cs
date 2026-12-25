@@ -208,6 +208,7 @@ internal sealed class TplModel(Vp9Encoder cpi)
         var limits = x.Limits;
         Mv start = default;
         Vp9BlockCoder.SetMvSearchRange(ref x.Limits, default);
+        x.ForgetVariances();
         x.FullPixelSearch(Block32x32, ref start, sf.Mv.ReduceFirstStepSize ? 1 : 0, SearchMethod.Nstep, x.SadPerBit16, x.CondCosts(costs), default,
             out var mv, 0, false);
         x.Limits = limits;

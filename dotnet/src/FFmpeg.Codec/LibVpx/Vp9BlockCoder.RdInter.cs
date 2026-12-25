@@ -858,7 +858,7 @@ internal sealed partial class Vp9BlockCoder
 
         var threshes = Cpi.Rd.Threshes.AsSpan((segment * BlockSizes + bsize) * RdOptions.MaxModes, RdOptions.MaxModes);
         var facts = TileData.ThreshFreqFact.AsSpan(bsize * RdOptions.MaxModes, RdOptions.MaxModes);
-        for (int i = 0; i < threshold.Length; i++) threshold[i] = i <= LastNewMvIndex ? 0 : (long)threshes[i] * facts[i] >> 5;
+        for (int i = LastNewMvIndex + 1; i < threshold.Length; i++) threshold[i] = (long)threshes[i] * facts[i] >> 5;
         var tileMap = TileData.ModeMap.AsSpan(bsize * RdOptions.MaxModes, RdOptions.MaxModes);
         int skipStart = Sf.ModeSkipStart + 1;
         for (int m = Sf.ScheduleModeSearch ? skipStart : 0; m > 4;)

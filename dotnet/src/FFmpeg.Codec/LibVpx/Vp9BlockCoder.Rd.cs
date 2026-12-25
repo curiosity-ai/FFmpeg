@@ -1,6 +1,7 @@
 // Port of libvpx vp9/encoder/vp9_{rd,encodemv}.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
 
@@ -70,7 +71,10 @@ internal sealed class RdOptions
         for (int b = first; b <= last; b++)
         {
             var f = factors.AsSpan(b * MaxModes, modes);
-            for (int m = 0; m < f.Length; m++) f[m] = m == bestMode ? f[m] - (f[m] >> 4) : Math.Min(f[m] + 1, rdThresh * 64);
+            int old = (uint)bestMode < (uint)f.Length ? f[bestMode] : 0, i = 0;
+            for (; i + 8 <= f.Length; i += 8) Vector256.Min(Vector256.Create((ReadOnlySpan<int>)f.Slice(i, 8)) + Vector256<int>.One, Vector256.Create(rdThresh * 64)).CopyTo(f.Slice(i, 8));
+            for (; i < f.Length; i++) f[i] = Math.Min(f[i] + 1, rdThresh * 64);
+            if ((uint)bestMode < (uint)f.Length) f[bestMode] = old - (old >> 4);
         }
     }
 }
@@ -143,21 +147,33 @@ internal sealed partial class Vp9BlockCoder
         }
         Vp9Cost.Tokens(fp, p.Slice(MvProb.Fp, 3), MvFpTree);
         int hp0 = useHp ? Vp9Cost.Zero(p[MvProb.Hp]) : 0, hp1 = useHp ? Vp9Cost.One(p[MvProb.Hp]) : 0;
+        var fractions = Vector256.Create(fp[0] + hp0, fp[0] + hp1, fp[1] + hp0, fp[1] + hp1, fp[2] + hp0, fp[2] + hp1, fp[3] + hp0, fp[3] + hp1);
+        var backwards = Vector256.Shuffle(fractions, Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0));
+        // costs of the bits of the whole samples, one more for each class
+        Span<int> bits = stackalloc int[1 << MvProb.Classes - 1];
+        bits[0] = 0;
         for (int k = 1; k < MvProb.Classes; k++)
-            for (int d = 0; d < 1 << k; d++)
+        {
+            int n = 1 << k, half = n >> 1, zero = Vp9Cost.Zero(p[MvProb.Bits + k - 1]), one = Vp9Cost.One(p[MvProb.Bits + k - 1]);
+            for (int d = 0; d < half; d++)
             {
-                int whole = classCost[k];
-                for (int i = 0; i < k; i++) whole += Vp9Cost.Bit(p[MvProb.Bits + i], d >> i & 1);
-                for (int f = 0; f < 4; f++)
-                {
-                    int c = whole + fp[f], v = (2 << (k + 2)) + d * 8 + f * 2 + 1;
-                    cost[MvMax + v] = c + hp0 + sign0;
-                    cost[MvMax - v] = c + hp0 + sign1;
-                    if (v + 1 > MvMax) break;
-                    cost[MvMax + v + 1] = c + hp1 + sign0;
-                    cost[MvMax - v - 1] = c + hp1 + sign1;
-                }
+                bits[half + d] = bits[d] + one;
+                bits[d] += zero;
             }
+            for (int d = 0; d < n; d++)
+            {
+                int whole = classCost[k] + bits[d], v = (2 << (k + 2)) + d * 8 + 1;
+                Vector256<int> up = fractions + Vector256.Create(whole + sign0), down = backwards + Vector256.Create(whole + sign1);
+                if (v + 7 <= MvMax)
+                {
+                    up.CopyTo(cost.AsSpan(MvMax + v, 8));
+                    down.CopyTo(cost.AsSpan(MvMax - v - 7, 8));
+                    continue;
+                }
+                // the largest vector is one short of the end of its class
+                for (int i = 0; i < 7; i++) (cost[MvMax + v + i], cost[MvMax - v - i]) = (up[i], down[7 - i]);
+            }
+        }
     }
 
     /// <summary>vp9_build_nmv_cost_table.</summary>
@@ -249,7 +265,7 @@ internal sealed partial class Vp9BlockCoder
     public void PredictMv(in Buf2D reference, int refFrame, int bsize)
     {
         int w = 4 * Num4x4BlocksWideLookup[bsize], h = 4 * Num4x4BlocksHighLookup[bsize], best = int.MaxValue, bestIndex = 0, maxMv = 0;
-        bool zeroSeen = false;
+        int seen = int.MinValue, seenBefore = int.MinValue;
         ref var list = ref MiExt.RefMvs[refFrame];
         ref var src = ref Planes[0].Src;
         for (int i = 0, n = bsize < MaxPartitionSize ? 3 : 2; i < n; i++)
@@ -258,11 +274,10 @@ internal sealed partial class Vp9BlockCoder
             if (mv.Row == short.MaxValue || mv.Col == short.MaxValue || (i == 1 && list[0] == list[1])) continue;
             int row = mv.Row + 3 + (mv.Row >= 0 ? 1 : 0) >> 3, col = mv.Col + 3 + (mv.Col >= 0 ? 1 : 0) >> 3;
             maxMv = Math.Max(maxMv, Math.Max(Math.Abs((int)mv.Row), Math.Abs((int)mv.Col)) >> 3);
-            if (row == 0 && col == 0)
-            {
-                if (zeroSeen) continue;
-                zeroSeen = true;
-            }
+            // C compares a position again unless it is zero, but that does not change the choice
+            int position = row << 16 | col & 0xFFFF;
+            if (position == seen || position == seenBefore) continue;
+            (seen, seenBefore) = (position, seen);
             int sad = Dsp.Sad(src.Buf, src.Off, src.Stride, reference.Buf, reference.Off + row * reference.Stride + col, reference.Stride, w, h);
             if (sad < best) (best, bestIndex) = (sad, i);
         }

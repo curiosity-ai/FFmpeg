@@ -1006,6 +1006,7 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>vp9_encode_tile.</summary>
     public void EncodeTile(Vp9TileData tile)
     {
+        ForgetVariances();
         TileData = tile;
         Grid = Cm.MiGrid;
         for (int miRow = tile.Tile.MiRowStart, sbRow = 0; miRow < tile.Tile.MiRowEnd; miRow += 8, sbRow++)

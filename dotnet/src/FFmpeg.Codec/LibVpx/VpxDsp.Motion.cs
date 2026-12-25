@@ -202,6 +202,66 @@ internal static partial class VpxDsp
         return Sums(s0, s1, s2, s3);
     }
 
+    // --- all eight neighbours of a position ---
+
+    /// <summary>
+    /// The differences from the blocks <paramref name="len"/> samples above, below, left and right of <paramref name="at"/> and then diagonally from it, in the order of the
+    /// search sites. For blocks of 4 and 8 columns and small distances one load gets the three blocks of a row.
+    /// </summary>
+    public static bool SadNear(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int at, int stride, int len, int times, int w, int h, ref Vector256<int> sads)
+    {
+        if (w > 8 || !Avx2.IsSupported || len > 8 || (w == 4 && len == 8)) return false;
+        if (len == 8) SadNear<WindowFar>(a, ao, asx, b, at, stride, len, times, w, h, default, ref sads);
+        else SadNear<WindowNear>(a, ao, asx, b, at, stride, len, times, w, h, Vector256.Create(WindowOrder.Slice(32 * ((len >> 1) + (w == 4 ? 3 : 0)), 32)), ref sads);
+        return true;
+    }
+
+    /// <summary>Takes the three blocks of a row out of 16 samples: distance 1, 2 and 4, for 8 and for 4 columns.</summary>
+    private static ReadOnlySpan<byte> WindowOrder =>
+    [
+        0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6, 7, 8, 2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 4, 5, 6, 7, 8, 9,
+        0, 1, 2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6, 7, 8, 9, 4, 5, 6, 7, 8, 9, 10, 11, 4, 5, 6, 7, 8, 9, 10, 11,
+        0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7, 8, 9, 10, 11, 8, 9, 10, 11, 12, 13, 14, 15, 8, 9, 10, 11, 12, 13, 14, 15,
+        0, 1, 2, 3, 255, 255, 255, 255, 1, 2, 3, 4, 255, 255, 255, 255, 2, 3, 4, 5, 255, 255, 255, 255, 2, 3, 4, 5, 255, 255, 255, 255,
+        0, 1, 2, 3, 255, 255, 255, 255, 2, 3, 4, 5, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255,
+        0, 1, 2, 3, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255, 8, 9, 10, 11, 255, 255, 255, 255, 8, 9, 10, 11, 255, 255, 255, 255,
+    ];
+
+    private interface IWindow
+    {
+        /// <summary>The blocks at the left, in the middle and at the right.</summary>
+        static abstract Vector256<byte> Load(ReadOnlySpan<byte> b, int i, Vector256<byte> order);
+    }
+    private struct WindowNear : IWindow
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<byte> Load(ReadOnlySpan<byte> b, int i, Vector256<byte> order) => Avx2.Shuffle(Vector256.Create(Load16(b, i)), order);
+    }
+    private struct WindowFar : IWindow
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static Vector256<byte> Load(ReadOnlySpan<byte> b, int i, Vector256<byte> order) => Load32(b, i);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SadNear<W>(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int at, int stride, int len, int times, int w, int h, Vector256<byte> order, ref Vector256<int> sads)
+        where W : struct, IWindow
+    {
+        Vector256<int> up = default, mid = default, down = default;
+        int u = at - len * stride - len, m = at - len, d = at + len * stride - len, bs = stride * times;
+        for (; h > 0; h--, ao += asx, u += bs, m += bs, d += bs)
+        {
+            var s = Vector256.Create(w == 8 ? Load8(a, ao) : Load4(a, ao)).AsByte();
+            up += Avx2.SumAbsoluteDifferences(s, W.Load(b, u, order)).AsInt32();
+            mid += Avx2.SumAbsoluteDifferences(s, W.Load(b, m, order)).AsInt32();
+            down += Avx2.SumAbsoluteDifferences(s, W.Load(b, d, order)).AsInt32();
+        }
+        // the sums are 64 bit elements: left, middle, right
+        var outer = up | (down.AsInt64() << 32).AsInt32();
+        var v = Avx2.Blend(Avx2.PermuteVar8x32(outer, Vector256.Create(2, 3, 0, 0, 0, 4, 1, 5)), Avx2.PermuteVar8x32(mid, Vector256.Create(0, 0, 0, 4, 0, 0, 0, 0)), 0b1100);
+        sads = times == 1 ? v : v + v;
+    }
+
     // --- variance of a bilinear prediction ---
 
     private interface ISwitch;

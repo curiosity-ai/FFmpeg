@@ -8,7 +8,8 @@ namespace FFmpeg.Codec.LibVpx;
 /// <summary>macroblock_plane and macroblockd_plane.</summary>
 internal sealed class Vp9Plane
 {
-    public readonly short[] SrcDiff = new short[64 * 64];
+    /// <summary>The residual, with room behind it for reads of whole vectors.</summary>
+    public readonly short[] SrcDiff = new short[64 * 64 + 16];
     /// <summary>Coefficients of the block, 16 per 4x4 unit; they belong to the mode context the block is coded with.</summary>
     public int[] Coeff = [], QCoeff = [], DQCoeff = [];
     public ushort[] Eobs = [];

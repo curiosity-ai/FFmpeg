@@ -34,7 +34,6 @@ internal sealed partial class Vp9BlockCoder
         ReadOnlySpan<sbyte> d = [-1, 0, 1, 0, 0, -1, 0, 1, -1, -1, -1, 1, 1, -1, 1, 1];
         _sitesPerStep = diamond ? 4 : 8;
         _sites = new Mv[_sitesPerStep * MaxMvSearchSteps];
-        _siteStride = 0;
         for (int len = MaxFirstStep, n = 0; len > 0; len /= 2)
             for (int i = 0; i < _sitesPerStep; i++) _sites[n++] = new Mv(d[2 * i] * len, d[2 * i + 1] * len);
     }
@@ -118,10 +117,46 @@ internal sealed partial class Vp9BlockCoder
         return Dsp.Variance(s.Buf, s.Off, s.Stride, p.Buf, p.Off + row * p.Stride + col, p.Stride, w, h, out _);
     }
 
-    /// <summary>vp9_get_mvpred_var.</summary>
-    public int GetMvPredVar(Mv best, Mv center, int bsize, bool useCost)
+    /// <summary>
+    /// The variances of the last positions a search compared. Several searches of a block often end at the same position, where the search between samples then starts.
+    /// </summary>
+    private Quad<(uint Vector, uint Variance, uint Sse)> _known;
+    private uint _knownCount;
+    /// <summary>The blocks and the size they belong to.</summary>
+    private byte[] _knownBuffer = [], _knownSource = [];
+    private (int Source, int Reference, int Size) _knownBlock;
+
+    /// <summary>To be called when the samples of the pictures can have changed.</summary>
+    public void ForgetVariances() => _knownCount = 0;
+
+    private uint KnownVariance(Mv mv, int w, int h, out uint sse)
     {
-        long err = VarianceAt(best.Row, best.Col, 4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize]);
+        ref var s = ref Planes[0].Src;
+        ref var p = ref Planes[0].Pre[0];
+        uint vector = mv.AsInt;
+        int size = w << 8 | h;
+        if (_knownBlock.Source != s.Off || _knownBlock.Reference != p.Off || _knownBlock.Size != size || _knownBuffer != p.Buf || _knownSource != s.Buf)
+        {
+            _knownBlock = (s.Off, p.Off, size);
+            (_knownBuffer, _knownSource) = (p.Buf, s.Buf);
+            _knownCount = 0;
+        }
+        for (int i = 0; i < 4 && (uint)i < _knownCount; i++)
+        {
+            ref var k = ref _known[i];
+            if (k.Vector != vector) continue;
+            sse = k.Sse;
+            return k.Variance;
+        }
+        uint v = Dsp.Variance(s.Buf, s.Off, s.Stride, p.Buf, p.Off + mv.Row * p.Stride + mv.Col, p.Stride, w, h, out sse);
+        _known[(int)(_knownCount++ & 3)] = (vector, v, sse);
+        return v;
+    }
+
+    /// <summary>vp9_get_mvpred_var.</summary>
+    private int GetMvPredVar(Mv best, Mv center, int bsize, bool useCost)
+    {
+        long err = KnownVariance(best, 4 * Num4x4BlocksWideLookup[bsize], 4 * Num4x4BlocksHighLookup[bsize], out _);
         if (useCost) err += MvErrCost(best.Row * 8, best.Col * 8, center, ErrorPerBit);
         return (int)Math.Min(err, int.MaxValue);
     }
@@ -166,6 +201,24 @@ internal sealed partial class Vp9BlockCoder
     {
         if (c < s.Limits.ColMin || c > s.Limits.ColMax || r < s.Limits.RowMin || r > s.Limits.RowMax) return int.MaxValue;
         uint error = SubpelError(ref s, r, c, out uint sse);
+        return Keep(ref s, r, c, error, sse);
+    }
+
+    /// <summary>Whether <see cref="SubpelCross"/> can compare the four positions around one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool CrossInside(ref Subpel s, int r, int c, int step) => s.Accurate == 0 && s.Second == null && !Dsp.High
+        && c - step >= s.Limits.ColMin && c + step <= s.Limits.ColMax && r - step >= s.Limits.RowMin && r + step <= s.Limits.RowMax;
+
+    /// <summary>The errors at the left, at the right, above and below.</summary>
+    private void SubpelCross(ref Subpel s, int r, int c, int step, ref Vector128<uint> sse, ref Vector128<uint> error)
+    {
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        VpxDsp.SubpelCross(pre.Buf, pre.Off + (r >> 3) * pre.Stride + (c >> 3), pre.Stride, c & 7, r & 7, step, src.Buf, src.Off, src.Stride, s.W, s.H, ref sse, ref error);
+    }
+
+    private uint Keep(ref Subpel s, int r, int c, uint error, uint sse)
+    {
         long total = (int)error + (s.UseCost ? MvErrCost(r, c, s.Ref, s.ErrorPerBit) : 0);
         if (total >= int.MaxValue) return int.MaxValue;
         if ((uint)total < s.Best) (s.Best, s.Br, s.Bc, s.Distortion, s.Sse) = ((uint)total, r, c, error, sse);
@@ -176,7 +229,17 @@ internal sealed partial class Vp9BlockCoder
     private void FirstLevel(ref Subpel s)
     {
         int tr = s.Tr, tc = s.Tc, h = s.Step;
-        uint left = Check(ref s, tr, tc - h), right = Check(ref s, tr, tc + h), up = Check(ref s, tr - h, tc), down = Check(ref s, tr + h, tc);
+        uint left, right, up, down;
+        if (CrossInside(ref s, tr, tc, h))
+        {
+            Vector128<uint> sse = default, error = default;
+            SubpelCross(ref s, tr, tc, h, ref sse, ref error);
+            left = Keep(ref s, tr, tc - h, error.ToScalar(), sse.ToScalar());
+            right = Keep(ref s, tr, tc + h, error.GetElement(1), sse.GetElement(1));
+            up = Keep(ref s, tr - h, tc, error.GetElement(2), sse.GetElement(2));
+            down = Keep(ref s, tr + h, tc, error.GetElement(3), sse.GetElement(3));
+        }
+        else (left, right, up, down) = (Check(ref s, tr, tc - h), Check(ref s, tr, tc + h), Check(ref s, tr - h, tc), Check(ref s, tr + h, tc));
         s.Dir = (left < right ? 0 : 1) + (up < down ? 0 : 2);
         Check(ref s, (s.Dir & 2) == 0 ? tr - h : tr + h, (s.Dir & 1) == 0 ? tc - h : tc + h);
     }
@@ -235,7 +298,9 @@ internal sealed partial class Vp9BlockCoder
         // setup_center_error
         ref var src = ref Planes[0].Src;
         ref var pre = ref Planes[0].Pre[0];
-        s.Distortion = Dsp.SubpelVariance(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, 0, 0, src.Buf, src.Off, src.Stride, w, h, out s.Sse, second);
+        // the rounding for deeper video depends on the order of the blocks
+        if (second == null && !Dsp.High) s.Distortion = KnownVariance(best, w, h, out s.Sse);
+        else s.Distortion = Dsp.SubpelVariance(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, 0, 0, src.Buf, src.Off, src.Stride, w, h, out s.Sse, second);
         s.Best = (uint)Math.Min((long)s.Distortion + (useCost ? MvErrCost(best.Row * 8, best.Col * 8, r, errorPerBit) : 0), uint.MaxValue);
         (s.Tr, s.Tc) = (s.Br, s.Bc);
         if (method == SubpelMethod.Tree)
@@ -311,8 +376,24 @@ internal sealed partial class Vp9BlockCoder
         Eight<uint> cost = default;
         for (int step = 4; rounds > 0; rounds--, step >>= 1)
         {
-            int bestIndex = -1, tr = 0, tc = 0, kr, kc;
-            for (int i = 0; i < 5; i++)
+            int bestIndex = -1, tr = 0, tc = 0, kr, kc, first = 0;
+            if (CrossInside(ref s, s.Br, s.Bc, step))
+            {
+                Vector128<uint> sses = default, errors = default;
+                SubpelCross(ref s, s.Br, s.Bc, step, ref sses, ref errors);
+                var costs = errors;
+                if (s.UseCost)
+                    costs += Vector128.Create(MvErrCost(s.Br, s.Bc - step, s.Ref, s.ErrorPerBit), MvErrCost(s.Br, s.Bc + step, s.Ref, s.ErrorPerBit), MvErrCost(s.Br - step, s.Bc, s.Ref, s.ErrorPerBit),
+                        MvErrCost(s.Br + step, s.Bc, s.Ref, s.ErrorPerBit)).AsUInt32();
+                (cost[0], cost[1], cost[2], cost[3]) = (costs.ToScalar(), costs.GetElement(1), costs.GetElement(2), costs.GetElement(3));
+                for (; first < 4; first++)
+                {
+                    if (cost[first] >= s.Best) continue;
+                    bestIndex = first;
+                    (s.Best, s.Distortion, s.Sse) = (cost[first], errors[first], sses[first]);
+                }
+            }
+            for (int i = first; i < 5; i++)
             {
                 if (i < 4) (tr, tc) = (s.Br + (i == 2 ? -step : i == 3 ? step : 0), s.Bc + (i == 0 ? -step : i == 1 ? step : 0));
                 else (tr, tc) = (s.Br + (cost[2] <= cost[3] ? -step : step), s.Bc + (cost[0] <= cost[1] ? -step : step));
@@ -549,7 +630,19 @@ internal sealed partial class Vp9BlockCoder
     private void CalcIntCostList(Mv r, int sadPerBit, int w, int h, Mv best, Span<int> costs)
     {
         var full = new Mv(r.Row >> 3, r.Col >> 3);
-        costs[0] = (int)VarianceAt(best.Row, best.Col, w, h) + MvSadErrCost(best.Row, best.Col, full, sadPerBit);
+        costs[0] = (int)KnownVariance(best, w, h, out _) + MvSadErrCost(best.Row, best.Col, full, sadPerBit);
+        if (!Dsp.High && best.Row > Limits.RowMin && best.Row < Limits.RowMax && best.Col > Limits.ColMin && best.Col < Limits.ColMax)
+        {
+            ref var src = ref Planes[0].Src;
+            ref var pre = ref Planes[0].Pre[0];
+            Vector128<uint> sse = default, var = default;
+            VpxDsp.VarianceCross(pre.Buf, pre.Off + best.Row * pre.Stride + best.Col, pre.Stride, src.Buf, src.Off, src.Stride, w, h, ref sse, ref var);
+            costs[1] = (int)var.ToScalar() + MvErrCost(best.Row, best.Col - 1, full, ErrorPerBit);
+            costs[2] = (int)var.GetElement(3) + MvErrCost(best.Row + 1, best.Col, full, ErrorPerBit);
+            costs[3] = (int)var.GetElement(1) + MvErrCost(best.Row, best.Col + 1, full, ErrorPerBit);
+            costs[4] = (int)var.GetElement(2) + MvErrCost(best.Row - 1, best.Col, full, ErrorPerBit);
+            return;
+        }
         for (int i = 0; i < 4; i++)
         {
             int row = best.Row + Neighbours[2 * i], col = best.Col + Neighbours[2 * i + 1];
@@ -557,94 +650,87 @@ internal sealed partial class Vp9BlockCoder
         }
     }
 
-    private Vector128<int>[] _siteOffsets = [];
-    private int _siteStride;
-
-    /// <summary>The distances of the search sites in samples, for one stride.</summary>
-    private void SetSiteOffsets(int stride)
-    {
-        _siteStride = stride;
-        if (_siteOffsets.Length != _sites.Length / 4) _siteOffsets = new Vector128<int>[_sites.Length / 4];
-        for (int i = 0; i < _siteOffsets.Length; i++)
-        {
-            var m = _sites.AsSpan(4 * i, 4);
-            _siteOffsets[i] = Vector128.Create(m[0].Row, m[1].Row, m[2].Row, m[3].Row) * stride + Vector128.Create(m[0].Col, m[1].Col, m[2].Col, m[3].Col);
-        }
-    }
-
     /// <summary>vp9_diamond_search_sad; <paramref name="skip"/> compares only every second row.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public int DiamondSearch(Mv start, int startSad, out Mv best, int searchParam, int sadPerBit, out int num00, int w, int h, bool skip, Mv center)
     {
-        int bestSad = startSad, bestSite = -1, lastSite = -1, n = _sitesPerStep;
+        int bestSad = startSad, n = _sitesPerStep, still = 0;
         ref var src = ref Planes[0].Src;
         ref var pre = ref Planes[0].Pre[0];
         byte[] a = src.Buf, b = pre.Buf;
-        int ao = src.Off, asx = src.Stride, bs = pre.Stride, stride = bs, times = 1;
-        if (stride != _siteStride) SetSiteOffsets(stride);
-        if (skip) (asx, bs, h, times) = (2 * asx, 2 * bs, h / 2, 2);
-        int origin = pre.Off + start.Row * stride + start.Col, at = origin;
-        var full = new Mv(center.Row >> 3, center.Col >> 3);
-        num00 = 0;
-        int row = start.Row, col = start.Col;
+        int ao = src.Off, asx = src.Stride, stride = pre.Stride, times = 1;
+        if (skip) (asx, h, times) = (2 * asx, h / 2, 2);
+        int row = start.Row, col = start.Col, at = pre.Off + row * stride + col, origin = at;
+        int fullRow = center.Row >> 3, fullCol = center.Col >> 3;
         var dsp = Dsp;
-        Mv[] sites = _sites;
         var limits = Limits;
-        for (int i = searchParam * n; i < sites.Length; i += n)
+        Vector256<int> sads = default;
+        // C can come here without having set up any sites, and then does not count steps either
+        for (int i = searchParam * n, len = MaxFirstStep >> searchParam; i < _sites.Length; i += n, len >>= 1)
         {
-            int len = sites[i + 1].Row;
-            if (row - len > limits.RowMin && row + len < limits.RowMax && col - len > limits.ColMin && col + len < limits.ColMax)
+            int site;
+            if (n == 8 && row - len > limits.RowMin && row + len < limits.RowMax && col - len > limits.ColMin && col + len < limits.ColMax)
             {
-                for (int j = i; j < i + n; j += 4)
-                {
-                    var sads = dsp.Sad4(a, ao, asx, b, _siteOffsets[j >> 2] + Vector128.Create(at), bs, w, h, bestSad, times);
-                    uint better = Vector128.LessThan(sads, Vector128.Create(bestSad)).ExtractMostSignificantBits();
-                    if (better != 0) Closest(sads, better, j, row, col, full, sadPerBit, ref bestSad, ref bestSite);
-                }
+                dsp.SadAround(a, ao, asx, b, at, stride, len, times, w, h, bestSad, ref sads);
+                if (Vector256.GreaterThanOrEqualAll(sads, Vector256.Create(bestSad))) site = -1;
+                else site = Closest(sads, row - fullRow, col - fullCol, len, sadPerBit, ref bestSad);
             }
-            else
-                for (int j = i; j < i + n; j++)
-                {
-                    int r = row + sites[j].Row, c = col + sites[j].Col;
-                    if (c < limits.ColMin || c > limits.ColMax || r < limits.RowMin || r > limits.RowMax) continue;
-                    int sad = dsp.Sad(a, ao, asx, b, at + sites[j].Row * stride + sites[j].Col, bs, w, h, times);
-                    if (sad >= bestSad) continue;
-                    sad += MvSadErrCost(r, c, full, sadPerBit);
-                    if (sad >= bestSad) continue;
-                    bestSad = sad;
-                    bestSite = j;
-                }
-            if (bestSite != lastSite)
+            else site = ClosestInside(i, row, col, at, w, h, times, new Mv(fullRow, fullCol), sadPerBit, ref bestSad);
+            if (site >= 0)
             {
-                var m = sites[bestSite];
+                var m = _sites[i + site];
                 row += m.Row;
                 col += m.Col;
                 at += m.Row * stride + m.Col;
-                lastSite = bestSite;
             }
-            else if (at == origin) num00++;
+            else if (at == origin) still++;
         }
+        num00 = still;
         best = new Mv(row, col);
         return bestSad;
     }
 
-    /// <summary>Adds the costs of the vectors to those of four sites that are below the best sum so far.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Closest(Vector128<int> sads, uint better, int first, int row, int col, Mv full, int sadPerBit, ref int bestSad, ref int bestSite)
+    /// <summary>Adds the costs of the vectors to the differences of the eight sites of a step; the first of the best ones, or -1 when none is better than before.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Closest(in Vector256<int> sads, int row, int col, int len, int sadPerBit, ref int bestSad)
     {
-        var sites = _sites.AsSpan(first, 4);
-        int best = bestSad, site = bestSite;
-        for (; better != 0; better &= better - 1)
+        // costs of the three rows and columns of the sites, whose distance to the middle of the table is the same
+        ReadOnlySpan<int> table = MvSadCost;
+        var rows = Vector256.Create(table[row - len + MvMax], table[row + MvMax], table[row + len + MvMax], 0, table[col - len + MvMax], table[col + MvMax], table[col + len + MvMax], 0);
+        var bits = Vector256.Shuffle(rows, Vector256.Create(0, 2, 1, 1, 0, 0, 2, 2)) + Vector256.Shuffle(rows, Vector256.Create(5, 5, 4, 6, 4, 6, 4, 6));
+        // the joint costs 600 for a vector of zero, whose components cost nothing, and 300 for others
+        bits += Vector256.Create(300) + (Vector256.Equals(bits, Vector256<int>.Zero) & Vector256.Create(300));
+        var sums = sads + (bits * sadPerBit + Vector256.Create(1 << Vp9Cost.Shift - 1) >>> Vp9Cost.Shift);
+        // the number of the site decides between equal ones
+        var keys = (sums << 3) + Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7);
+        var m = Vector128.Min(keys.GetLower(), keys.GetUpper());
+        m = Vector128.Min(m, Vector128.Shuffle(m, Vector128.Create(2, 3, 0, 1)));
+        int key = Math.Min(m[0], m[1]);
+        if (key >= bestSad << 3) return -1;
+        bestSad = key >> 3;
+        return key & 7;
+    }
+
+    /// <summary>The same for a step that may leave the picture, or has just four sites.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ClosestInside(int first, int row, int col, int at, int w, int h, int times, Mv full, int sadPerBit, ref int bestSad)
+    {
+        int site = -1, n = _sitesPerStep;
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        for (int j = 0; j < n; j++)
         {
-            int j = BitOperations.TrailingZeroCount(better);
-            var m = sites[j & 3];
-            int sad = sads.GetElement(j & 3) + MvSadErrCost(row + m.Row, col + m.Col, full, sadPerBit);
-            // without a branch, which would be hard to predict
-            bool closer = sad < best;
-            best = closer ? sad : best;
-            site = closer ? first + j : site;
+            var m = _sites[first + j];
+            int r = row + m.Row, c = col + m.Col;
+            if (c < Limits.ColMin || c > Limits.ColMax || r < Limits.RowMin || r > Limits.RowMax) continue;
+            int sad = Dsp.Sad(src.Buf, src.Off, src.Stride * times, pre.Buf, at + m.Row * pre.Stride + m.Col, pre.Stride * times, w, h, times);
+            if (sad >= bestSad) continue;
+            sad += MvSadErrCost(r, c, full, sadPerBit);
+            if (sad >= bestSad) continue;
+            bestSad = sad;
+            site = j;
         }
-        (bestSad, bestSite) = (best, site);
+        return site;
     }
 
     /// <summary>get_start_mv_sad.</summary>

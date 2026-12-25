@@ -34,8 +34,10 @@ internal static partial class VpxDsp
     {
         if (Sse2.IsSupported) return Sse2.SumAbsoluteDifferences(a, b).AsInt32();
         var d = Vector128.Max(a, b) - Vector128.Min(a, b);
-        var s = Vector128.WidenLower(d) + Vector128.WidenUpper(d);
-        return (Vector128.WidenLower(s) + Vector128.WidenUpper(s)).AsInt32();
+        // one sum for each half, as the instruction gives them
+        var s = (d.AsUInt16() & Vector128.Create((ushort)255)) + (d.AsUInt16() >> 8);
+        var t = (s.AsUInt32() & Vector128.Create(65535u)) + (s.AsUInt32() >> 16);
+        return ((t.AsUInt64() & Vector128.Create((ulong)uint.MaxValue)) + (t.AsUInt64() >> 32)).AsInt32();
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -236,15 +238,77 @@ internal static partial class VpxDsp
     }
 
     /// <summary>vpx_subtract_block.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs)
     {
-        for (int y = 0, d = 0; y < h; y++, d += stride, ao += asx, bo += bs)
+        if (w == 4) Subtract4(h, diff, stride, a, ao, asx, b, bo, bs);
+        else if (w == 8) Subtract8(h, diff, stride, a, ao, asx, b, bo, bs);
+        else if (w == 16 || !Wide) Subtract16(h, w, diff, stride, a, ao, asx, b, bo, bs);
+        else Subtract32(h, w, diff, stride, a, ao, asx, b, bo, bs);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subtract4(int h, Span<short> diff, int stride, ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs)
+    {
+        for (int d = 0; h > 0; h -= 4, d += 4 * stride, ao += 4 * asx, bo += 4 * bs)
         {
-            if (w >= 16)
-                for (int x = 0; x < w; x += 16) (Simd.Widen16(Simd.Load16(a, ao + x)) - Simd.Widen16(Simd.Load16(b, bo + x))).CopyTo(diff.Slice(d + x, 16));
-            else if (w == 8) (Simd.Widen8(Simd.Load8(a, ao)) - Simd.Widen8(Simd.Load8(b, bo))).CopyTo(diff.Slice(d, 8));
-            else (Simd.Widen8(Simd.Load4(a, ao)) - Simd.Widen8(Simd.Load4(b, bo))).GetLower().CopyTo(diff.Slice(d, 4));
+            var v = Simd.Widen16(Rows4(a, ao, asx)) - Simd.Widen16(Rows4(b, bo, bs));
+            Vector128<ulong> l = v.GetLower().AsUInt64(), u = v.GetUpper().AsUInt64();
+            Store4(diff.Slice(d, 4), l.ToScalar());
+            Store4(diff.Slice(d + stride, 4), l.GetElement(1));
+            Store4(diff.Slice(d + 2 * stride, 4), u.ToScalar());
+            Store4(diff.Slice(d + 3 * stride, 4), u.GetElement(1));
+        }
+
+        static void Store4(Span<short> d, ulong v) => Vector64.CreateScalar(v).AsInt16().CopyTo(d);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subtract8(int h, Span<short> diff, int stride, ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs)
+    {
+        for (int d = 0; h > 0; h--, d += stride, ao += asx, bo += bs) (Simd.Widen8(Row8(a, ao)) - Simd.Widen8(Row8(b, bo))).CopyTo(diff.Slice(d, 8));
+
+        static Vector128<byte> Row8(ReadOnlySpan<byte> s, int i) => Vector128.CreateScalar(Load8(s, i)).AsByte();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subtract16(int h, int w, Span<short> diff, int stride, ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs)
+    {
+        for (; h > 0; h--, ao += asx, bo += bs)
+        {
+            for (int x = 0; x < w; x += 16) (Simd.Widen16(Load16(a, ao + x)) - Simd.Widen16(Load16(b, bo + x))).CopyTo(diff.Slice(x, 16));
+            if (h > 1) diff = diff[stride..];
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subtract32(int h, int w, Span<short> diff, int stride, ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs)
+    {
+        for (; h > 0; h--, ao += asx, bo += bs)
+        {
+            for (int x = 0; x < w; x += 32) (Avx512BW.ConvertToVector512Int16(Load32(a, ao + x)) - Avx512BW.ConvertToVector512Int16(Load32(b, bo + x))).CopyTo(diff.Slice(x, 32));
+            if (h > 1) diff = diff[stride..];
+        }
+    }
+
+    /// <summary>vpx_minmax_8x8: the smallest and the largest difference.</summary>
+    public static void MinMax8x8(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs, out int min, out int max)
+    {
+        Vector128<byte> lo = Vector128<byte>.AllBitsSet, hi = default;
+        for (int y = 0; y < 8; y += 2, ao += 2 * asx, bo += 2 * bs)
+        {
+            Vector128<byte> s = Rows8(a, ao, asx), r = Rows8(b, bo, bs), d = Vector128.Max(s, r) - Vector128.Min(s, r);
+            lo = Vector128.Min(lo, d);
+            hi = Vector128.Max(hi, d);
+        }
+        // the largest is 255 minus the smallest of the complements
+        (min, max) = (Smallest(lo), 255 - Smallest(~hi));
+
+        static int Smallest(Vector128<byte> v)
+        {
+            v = Vector128.Min(v, (v.AsUInt64() >> 32).AsByte());
+            v = Vector128.Min(v, Vector128.Shuffle(v.AsInt64(), Vector128.Create(1L, 0)).AsByte());
+            v = Vector128.Min(v, (v.AsUInt32() >> 16).AsByte());
+            return Vector128.Min(v, (v.AsUInt16() >> 8).AsByte()).ToScalar();
         }
     }
 

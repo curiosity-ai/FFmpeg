@@ -23,6 +23,8 @@ internal abstract class Vp9Dsp
     public abstract int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1);
     /// <summary>The same for four blocks. Values from <paramref name="limit"/> on may be too small, but not below it.</summary>
     public abstract Vector128<int> Sad4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int w, int h, int limit = int.MaxValue, int times = 1);
+    /// <summary>The same for the eight neighbours of <paramref name="at"/> at a distance: above, below, left, right, and diagonally in the order of the rows.</summary>
+    public abstract void SadAround(byte[] a, int ao, int asx, byte[] b, int at, int stride, int len, int times, int w, int h, int limit, ref Vector256<int> sads);
     /// <summary>The variance functions' sums: vpx_get*var and vpx_*variance.</summary>
     public abstract void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum);
     public abstract void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs);
@@ -161,6 +163,14 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
             Sad(a, ao, asx, b, at[3], bs, w, h, times));
     }
 
+    public override void SadAround(byte[] a, int ao, int asx, byte[] b, int at, int stride, int len, int times, int w, int h, int limit, ref Vector256<int> sads)
+    {
+        if (P.Size == 1 && VpxDsp.SadNear(a, ao, asx, b, at, stride, len, times, w, h, ref sads)) return;
+        int up = at - len * stride, down = at + len * stride, bs = stride * times;
+        var near = Sad4(a, ao, asx, b, Vector128.Create(up, down, at - len, at + len), bs, w, h, limit, times);
+        sads = Vector256.Create(near, Sad4(a, ao, asx, b, Vector128.Create(up - len, up + len, down - len, down + len), bs, w, h, limit, times));
+    }
+
     public override void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)
     {
         if (P.Size == 1)
@@ -262,6 +272,11 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
 
     public override void Intra(int mode, int tx, byte[] src, int r, int rs, byte[] dst, int d, int ds, in IntraEdges e)
     {
+        if (P.Size == 1 && tx == Vp9Const.Tx4x4 && e.Rows >= 4 && e.Cols >= 4)
+        {
+            VpxDsp.Intra4x4(mode, src, r, rs, dst, d, ds, e);
+            return;
+        }
         int n = 4 << tx, size = P.Size, b = 128 << (P.Depth - 8);
         bool needLeft = mode is not (Vp9Const.VPred or Vp9Const.D45Pred or Vp9Const.D63Pred), needTop = mode is not (Vp9Const.HPred or Vp9Const.D207Pred);
         bool upwards = mode == Vp9Const.D207Pred, needRight = mode is Vp9Const.D45Pred or Vp9Const.D63Pred;
@@ -275,7 +290,13 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         }
         if (needLeft)
         {
-            for (int y = 0; y < n; y++)
+            if (P.Size == 1 && e.Left && e.Rows >= n)
+            {
+                var l = left.AsSpan(0, n);
+                if (upwards) for (int y = 0, i = r - 1; y < l.Length; y++, i += rs) l[y] = src[i];
+                else for (int y = l.Length - 1, i = r - 1; y >= 0; y--, i += rs) l[y] = src[i];
+            }
+            else for (int y = 0; y < n; y++)
             {
                 int v = e.Left ? P.Get(src, (r + Math.Min(y, e.Rows - 1) * rs - 1) * size) : b + 1;
                 P.Set(left, (upwards ? y : n - 1 - y) * size, v);
@@ -288,7 +309,8 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
                 int above = r - rs, count = needRight && n == 4 && e.Right ? 8 : n, have = Math.Min(count, e.Cols);
                 src.AsSpan(above * size, have * size).CopyTo(top.AsSpan(t));
                 int last = P.Get(top, t + (have - 1) * size), end = needRight ? 2 * n : n;
-                for (int x = have; x < end; x++) P.Set(top, t + x * size, last);
+                if (P.Size == 1) top.AsSpan(t + have, end - have).Fill((byte)last);
+                else for (int x = have; x < end; x++) P.Set(top, t + x * size, last);
                 P.Set(top, t - size, e.Left ? P.Get(src, (above - 1) * size) : b + 1);
             }
             else for (int x = -1; x < 2 * n; x++) P.Set(top, t + x * size, b - 1);
@@ -315,7 +337,12 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
 
     public override void MinMax8x8(byte[] a, int i, int asx, byte[] b, int j, int bs, out int min, out int max)
     {
-        (min, max) = (P.Size == 1 ? 255 : 65535, 0);
+        if (P.Size == 1)
+        {
+            VpxDsp.MinMax8x8(a, i, asx, b, j, bs, out min, out max);
+            return;
+        }
+        (min, max) = (65535, 0);
         for (int y = 0; y < 8; y++, i += asx, j += bs)
             for (int x = 0; x < 8; x++)
             {
