@@ -120,7 +120,7 @@ Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing
 
 ## Good to know
 
-- **No encoder for H.264, H.265, VP8, VP9, AV1 or MP3.** FFmpeg uses external libraries for
+- **No encoder for H.264, H.265, VP8, VP9 or AV1.** (MP3 there is.) FFmpeg uses external libraries for
   those, and they are not part of this port. MP4 files get MPEG-4 Part 2 video and AAC sound. `Media.VideoEncoders`, `AudioEncoders`,
   `Decoders`, `OutputFormats` and `Filters` list what there is. H.264, H.265, VP9 and MP3 are decoded, and can be copied with `Copy()`.
 - For the same reason there is no `drawtext` and no burning in of subtitles.
@@ -129,9 +129,10 @@ Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing
 
 ## Filters under the GPL
 
-FFmpeg has some filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect`, `delogo`, `nnedi` and `tinterlace`. They are in the
-package `FFmpeg.Filter.Gpl`, which this one does not need. `Adjust` and `Denoise` for pictures use two of them. To have them, add the package and
-call this once:
+FFmpeg has 34 filters under the GPL, among them `eq`, `hqdn3d`, `boxblur`, `cropdetect` and `stereo3d`. This package has versions of most of them that
+were written without that code. Many give exactly the pictures of FFmpeg, some differ slightly; `licences/independent-filters.md` in the repository
+says which, and what they were made from. Ports of the original code are in the package `FFmpeg.Filter.Gpl`, which this one does not need. They take
+the place of the others, and add `nnedi`, `super2xsai` and a few more, once you call:
 
 ```csharp
 FFmpeg.Filter.GplFilters.Register();

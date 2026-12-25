@@ -13,27 +13,20 @@ MODULES = {
     'Qcelp': dict(src=c('qcelpdec'), base='CelpBase'),
     'Evrc': dict(src=c('evrcdec'), base='CelpBase'),
     'Sipr': dict(src=c('sipr16k', 'sipr'), base='CelpBase'),
-    'Speex': dict(src=c('speexdec')),
 }
 for m in MODULES.values(): m.setdefault('hook', 'SpeechC')
 _MISC = {
     'Cook': dict(src=c('cook')),
     'Ralf': dict(src=c('ralf')),
     'Mpc': dict(src=c('mpc', 'mpc7', 'mpc8'), skip=['mpc_synth'], patch={'ff_mpa_synth_init_fixed();': '', 'ff_mpadsp_init(&c->mpadsp);': ''}),
-    'Tak': dict(src=c('tak', 'takdsp', 'takdec')),
     'Shorten': dict(src=c('shorten')),
     'Als': dict(src=c('bgmc', 'mlz', 'mpeg4audio', 'mpeg4audio_sample_rates', 'alsdec')),
-    'Rka': dict(src=c('rka')),
     'TwinVq': dict(src=c('twinvq', 'twinvqdec', 'metasound'), base='CelpBase'),
-    'Qdm2': dict(src=c('qdm2'), skip=['qdm2_synthesis_filter'], patch={'ff_mpa_synth_init_float();': '', 'ff_mpadsp_init(&s->mpadsp);': ''}),
-    'Qdmc': dict(src=c('qdmc')),
     'Imc': dict(src=c('imc')),
     'Sbc': dict(src=c('sbc', 'sbcdec', 'sbcdsp', 'sbcenc')),
     'Dsd': dict(src=c('dsd', 'dsddec', 'dsdenc')),
-    'DolbyE': dict(src=c('dolby_e_parse', 'dolby_e'), base='KbdBase'),
     'Hca': dict(src=c('hcadec')),
     'On2Avc': dict(src=c('on2avcdata', 'on2avc')),
-    'S302m': dict(src=c('s302m')),
     'S302mEnc': dict(src=c('s302menc')),
     'Siren': dict(src=c('siren')),
     'Qoa': dict(src=c('qoadec')),
@@ -160,17 +153,6 @@ check:
     *got_frame_ptr = 1;
 """})
 patch('Als', {'if (ctx->chan_data[c] < ctx->chan_data_buffer) {': 'if (0) {', 'ALSChannelData *ch = cd[c];': 'ALSChannelData *ch = ctx->chan_data_buffer + c * ctx->avctx->ch_layout.nb_channels;', 'read_channel_data(ctx, ctx->chan_data[c], c)': 'read_channel_data(ctx, ctx->chan_data_buffer + c * channels, c)', 'ff_mlz_init_dict(avctx, ': 'ff_mlz_init_dict(NULL, '})
-patch('DolbyE', {'s->dectx.avctx = s->avctx = avctx;': 's->avctx = avctx;', '(s->avctx, AV_LOG': '(NULL, AV_LOG',
-    'c->groups[i] = frm_ofs_tab[seg_id][c->gr_code][i];': 'const DBEGroup *gt = frm_ofs_tab[seg_id][c->gr_code]; c->groups[i] = gt[i];'})
-MODULES['DolbyE']['patch'] = {k: v.replace('frm_ofs_tab[seg_id][c->gr_code]', 'c2cs_groups(seg_id * 4 + c->gr_code)') for k, v in MODULES['DolbyE']['patch'].items()}
-patch('DolbyE', {'static int parse_channel(': '''static const DBEGroup *c2cs_groups(int i)
-{
-    switch (i) {
-    case 0: return grp_tab_0; case 1: return grp_tab_1; case 2: return grp_tab_2; case 3: return grp_tab_3;
-    case 4: return grp_tab_4; case 5: return grp_tab_5; case 6: return grp_tab_6; default: return grp_tab_7;
-    }
-}
-static int parse_channel('''})
 patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,': '''static const QCELPBitmap *c2cs_bitmaps(int rate)
 {
     switch (rate) {
@@ -180,28 +162,8 @@ patch('Qcelp', {'static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *f
 }
 ''' + MODULES['Qcelp']['patch']['static int qcelp_decode_frame(AVCodecContext *avctx, AVFrame *frame,'],
     'qcelp_unpacking_bitmaps_per_rate[q->bitrate]': 'c2cs_bitmaps(q->bitrate)'})
-_TX = 'void c2cs_tx(AVTXContext *c, av_tx_fn fn, AVComplexFloat *d, AVComplexFloat *x);\n'
-patch('Qdm2', {'typedef struct FFTTone {': _TX + 'typedef struct FFTTone {', 'q->rdft_fn(q->rdft_ctx, q->fft.temp[channel], q->fft.complex[channel],\n               sizeof(AVComplexFloat));':
-    'c2cs_tx(q->rdft_ctx, q->rdft_fn, q->fft.temp[channel], q->fft.complex[channel]);',
-    'memcpy(&q->fft_tones[q->fft_tone_end], tone, sizeof(FFTTone));': 'q->fft_tones[q->fft_tone_end] = *tone;'})
-patch('Qdmc', {'typedef struct QDMCContext {': _TX + 'typedef struct QDMCContext {', 's->itx_fn(s->fft_ctx, s->cmplx_out[ch], s->cmplx_in[ch], sizeof(float));': 'c2cs_tx(s->fft_ctx, s->itx_fn, s->cmplx_out[ch], s->cmplx_in[ch]);'})
-patch('Rka', {'dst[0]': '(*dst)'})
-patch('Speex', {'void *LtpParam;': 'struct LtpParams *LtpParam;', 'const void *innovation_params;': 'const SplitCodebookParams *innovation_params;', 'const void *par,': 'const PARAMS *par,',
-    'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const void *': 'typedef void (*ltp_unquant_func)(float *, float *, int, int,\n    float, const struct LtpParams *',
-    'typedef void (*innovation_unquant_func)(float *, const void *': 'typedef void (*innovation_unquant_func)(float *, const SplitCodebookParams *',
-    'float pitch_coef, const PARAMS': 'float pitch_coef, const struct LtpParams', 'float pitch_coef,\n                   const PARAMS': 'float pitch_coef,\n                   const struct LtpParams', 'const PARAMS': 'const SplitCodebookParams'})
-patch('S302m', {'av_buffer_unref(&s->packet->opaque_ref);': ''})
 patch('Sbc', {'.p.profiles            = NULL_IF_CONFIG_SMALL(ff_sbc_profiles),': ''})
 MODULES['Sbc']['incpatch'] = {'libavcodec/sbc.h': {'    union {\n        /* raw': '    struct {\n        /* raw'}}
-patch('Speex', {'void *state,': 'struct DecoderState *state,', 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, void *data)': 'speex_std_stereo(GetBitContext *gb, struct DecoderState *state, StereoState *stereo)', 'StereoState *stereo = data;': '', 'typedef struct LtpParams {': 'struct DecoderState;\ntypedef struct LtpParams {', 'int nb_decode(AVCodecContext *, void *,': 'int nb_decode(AVCodecContext *, struct DecoderState *,', 'int sb_decode(AVCodecContext *, void *,': 'int sb_decode(AVCodecContext *, struct DecoderState *,', '(*decode)(AVCodecContext *avctx, void *dec,': '(*decode)(AVCodecContext *avctx, struct DecoderState *dec,', 'void *ptr_st,': 'DecoderState *st,', 'DecoderState *st = ptr_st;': ''})
-patch('Tak', {'#define CACHED_BITSTREAM_READER !ARCH_X86_32': '',"""        ret = av_samples_fill_arrays((uint8_t **)s->decoded, NULL,
-                                     s->decode_buffer, avctx->ch_layout.nb_channels,
-                                     s->nb_samples, AV_SAMPLE_FMT_S32P, 0);
-        if (ret < 0)
-            return ret;
-""": """        for (chan = 0; chan < avctx->ch_layout.nb_channels; chan++)
-            s->decoded[chan] = (int32_t *)(s->decode_buffer + chan * (int64_t)(buf_size / avctx->ch_layout.nb_channels));
-"""})
 patch('WavArc', {"""    if (n > buf_size) {
 fail:
 """: """    goto check;
@@ -293,14 +255,50 @@ patch('Als', {"""    for (; raw_samples < raw_samples_end; raw_samples++) {
 
         *raw_samples -= y >> 20;
     }
-""": '    c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);\n', 'static int decode_var_block_data(': 'void c2cs_als_lpc(int32_t *p, int32_t *end, int32_t *c, int order);\nstatic int decode_var_block_data('})
-patch('Rka', {"""            for (int i = 0; i < filt.size && i < 15; i++)
-                sum += filt.coeffs[i] * (unsigned)src[-i];
-            sum = sum * 2U;
-            for (int i = 15; i < filt.size; i++)
-                sum += filt.coeffs[i] * (unsigned)src[-i];
-            sum = sum >> 6;
-""": '            sum = c2cs_rka_predict(filt.coeffs, src, filt.size);\n', 'static int decode_filter(': 'int c2cs_rka_predict(int *c, int *src, unsigned size);\nstatic int decode_filter('})
+""": '    c2cs_als_lpc(raw_samples, raw_samples_end, lpc_cof, opt_order);\n', 'static int decode_var_block_data(': 'void c2cs_als_lpc(int32_t *p, int32_t *end, int32_t *c, int order);\nstatic int decode_var_block_data(',
+    'static int read_var_block_data(': 'void c2cs_als_residuals(GetBitContext *gb, int32_t *dst, unsigned int n, unsigned int k);\nstatic int read_var_block_data(',
+    """        for (sb = 0; sb < sub_blocks; sb++, start = 0)
+            for (; start < sb_length; start++)
+                *current_res++ = decode_rice(gb, s[sb]);
+""": """        for (sb = 0; sb < sub_blocks; sb++, start = 0) {
+            if (start < sb_length) {
+                c2cs_als_residuals(gb, current_res, sb_length - start, s[sb]);
+                current_res += sb_length - start;
+            }
+        }
+""",
+    'static int read_diff_float_data(': 'void c2cs_als_floats(int32_t *samples, int32_t *mantissas, int n, SoftFloat_IEEE754 acf, unsigned int highest_byte, unsigned int partA_flag, int shift);\nstatic int read_diff_float_data(',
+    """        for (i = 0; i < frame_length; ++i) {
+            SoftFloat_IEEE754 pcm_sf = av_int2sf_ieee754(ctx->raw_samples[c][i], 0);
+            pcm_sf = av_div_sf_ieee754(pcm_sf, scale);
+
+            if (ctx->raw_samples[c][i] != 0) {
+                if (!av_cmp_sf_ieee754(acf[c], FLOAT_1)) {
+                    pcm_sf = multiply(acf[c], pcm_sf);
+                }
+
+                sign = pcm_sf.sign;
+                e = pcm_sf.exp;
+                mantissa = pcm_sf.mant | 0x800000;
+                if (highest_byte)
+                    mantissa += raw_mantissa[c][i];
+
+                while(mantissa >= 0x1000000) {
+                    e++;
+                    mantissa >>= 1;
+                }
+
+                if (mantissa) e += (shift_value[c] - 127);
+                mantissa &= 0x007fffffUL;
+
+                tmp_32 = (sign << 31) | ((e + EXP_BIAS) << 23) | (mantissa);
+                ctx->raw_samples[c][i] = tmp_32;
+            } else if (partA_flag) {
+                ctx->raw_samples[c][i] = raw_mantissa[c][i];
+            }
+        }
+""": """        c2cs_als_floats(ctx->raw_samples[c], raw_mantissa[c], frame_length, acf[c], highest_byte, partA_flag, shift_value[c]);
+"""})
 patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb_channels) {
                 int predicted = qoa_lms_predict(lms);
                 int quantized = (slice >> 57) & 0x7;
@@ -314,9 +312,7 @@ patch('Qoa', {"""            for (int si = slice_start; si < slice_end; si += nb
             }
 """: '            c2cs_qoa_slice(lms, samples, slice_start, slice_end, nb_channels, slice, scalefactor);\n',
     'static int qoa_decode_frame(': 'void c2cs_qoa_slice(QOAChannel *lms, int16_t *samples, int start, int end, int step, uint64_t slice, int scalefactor);\nstatic int qoa_decode_frame('})
-patch('S302m', {'    if (s->bits == 24) {\n        uint8_t  *p': '    if (!s->non_pcm_dec) {\n        c2cs_s302m(frame->data[0], buf, buf_size, s->bits, s->non_pcm_bits);\n    } else if (s->bits == 24) {\n        uint8_t  *p',
-    'static int s302m_decode_frame(': 'void c2cs_s302m(uint8_t *dst, const uint8_t *src, int size, int bits, int pcm_bits);\nstatic int s302m_decode_frame('})
-MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code']
+MODULES['Als']['skip'] = ['av_normalize_sf_ieee754', 'input_code', 'ff_bgmc_decode']
 MODULES['AacFixed'].setdefault('skip', []).extend(['sbr_sum64x5_c', 'sbr_qmf_deint_bfly_c', 'sbr_hf_gen_c', 'autocorrelate'])
 MODULES['Sbc']['skip'] = ['sbc_analyze_simd', 'sbc_calc_scalefactors']
 patch('S302mEnc', {'    if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples': '    if (1) {\n        s->framing_index = c2cs_s302m_pack(o, frame->data[0], frame->nb_samples, nb_channels, avctx->bits_per_raw_sample, s->framing_index);\n    } else if (avctx->bits_per_raw_sample == 24) {\n        const uint32_t *samples',
@@ -337,7 +333,6 @@ patch('Evrc', {
     dpr = length;
 
     /* first"""})
-MODULES['DolbyE'].setdefault('skip', []).extend(['parse_mantissas', 'transform', 'bit_allocate', 'calc_lowcomp', 'log_add'])
 MODULES['TwinVq'].setdefault('skip', []).extend(['eval_lpc_spectrum', 'eval_lpcenv', 'eval_lpcenv_or_interp', 'interpolate', 'twinvq_memset_float', 'dequant'])
 
 # ---- encoders ----
@@ -420,6 +415,17 @@ patch('Mp2Enc', {"""            p = &sb_samples[i][0][j];
 """, 'static void compute_scale_factors(': 'int c2cs_peak(const int *samples, int i, int j);\nstatic void compute_scale_factors('})
 MODULES['VorbisEnc']['skip'] = ['put_vector']
 MODULES['WavPackEnc']['skip'] = ['wavpack_encode_sample', 'decorr_stereo_pass_id2']
+patch('WavPackEnc', {"""    if (s->flags & WV_MONO_DATA) {
+        for (i = 0; i < nb_samples; i++)
+            wavpack_encode_sample(s, &s->w.c[0], s->samples[0][i]);
+    } else {
+        for (i = 0; i < nb_samples; i++) {
+            wavpack_encode_sample(s, &s->w.c[0], s->samples[0][i]);
+            wavpack_encode_sample(s, &s->w.c[1], s->samples[1][i]);
+        }
+    }
+""": "    c2cs_wavpack_samples(s, nb_samples, s->flags & WV_MONO_DATA ? 1 : 2);\n",
+    'static int wavpack_encode_block(': 'void c2cs_wavpack_samples(WavPackEncodeContext *s, int count, int channels);\nstatic int wavpack_encode_block('})
 
 patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
                         X[i] = (((int32_t)celt_rng(f)) >> 20);
@@ -445,3 +451,74 @@ patch('OpusEnc', {"""                    for (i = 0; i < N; i++)
     if (Y)
         err_y = c2cs_distance(Y, Y_orig, band_size);
 """, 'static float pvq_band_cost(': 'float c2cs_distance(const float *a, const float *b, int n);\nstatic float pvq_band_cost('})
+
+MODULES['CelpBase']['skip'].append('ff_dot_product')
+MODULES['G7231'].setdefault('skip', []).extend(['ff_g723_1_dot_product', 'dot_product_sat', 'sub_acb_contrib', 'get_fcb_param'])
+patch('G7231', {'static void acb_search(': '''void c2cs_filter(int16_t *dst, int16_t *residual, int16_t *impulse_resp);
+void c2cs_filter_next(int16_t *dst, int16_t *later, int residual, int16_t *impulse_resp);
+int c2cs_search_gains(int *ccr, const int16_t *table, int count, int *max);
+static void acb_search(''', """        for (j = 0; j < SUBFRAME_LEN; j++) {
+            int32_t sum = 0;
+            for (k = 0; k <= j; k++)
+                sum = av_sat_dadd32(sum, residual[PITCH_ORDER - 1 + k] *
+                                         impulse_resp[j - k]);
+            flt_buf[PITCH_ORDER - 1][j] = av_clipl_int32(sum + (1LL << 15)) >> 16;
+        }
+
+        for (j = PITCH_ORDER - 2; j >= 0; j--) {
+            flt_buf[j][0] = (residual[j] + (1 << 1)) >> 2;
+            for (k = 1; k < SUBFRAME_LEN; k++) {
+                temp = flt_buf[j + 1][k - 1] * (1 << 15) +
+                       residual[j] * impulse_resp[k];
+                flt_buf[j][k] = av_clipl_int32(temp * 2 + (1 << 15)) >> 16;
+            }
+        }
+""": """        c2cs_filter(flt_buf[PITCH_ORDER - 1], residual + PITCH_ORDER - 1, impulse_resp);
+        for (j = PITCH_ORDER - 2; j >= 0; j--)
+            c2cs_filter_next(flt_buf[j], flt_buf[j + 1], residual[j], impulse_resp);
+""", """        for (j = 0, k = 0; j < tbl_size; j++, k += 20) {
+            temp = 0;
+            for (l = 0; l < 20; l++)
+                temp = av_sat_add32(temp, ccr_buf[20 * i + l] * cb_tbl[k + l]);
+
+            if (temp > max) {
+                max      = temp;
+                acb_gain = j;
+                acb_lag  = i;
+            }
+        }
+""": """        j = c2cs_search_gains(ccr_buf + 20 * i, cb_tbl, tbl_size, &max);
+        if (j >= 0) {
+            acb_gain = j;
+            acb_lag  = i;
+        }
+"""})
+
+MODULES['Ac3Base']['skip'] += ['ac3_update_bap_counts_c', 'ac3_sum_square_butterfly_int32_c']
+MODULES['Ac3EncFixed']['skip'].append('quantize_mantissas_blk_ch')
+MODULES['Ac3EncFixed']['patch'].update({"""        for (i = s->start_freq[ch]; i < block->end_freq[ch]; i++) {
+            q = block->qmant[ch][i];
+            b = s->ref_bap[ch][blk][i];
+            switch (b) {
+            case 0:                                          break;
+            case 1: if (q != 128) put_bits (pb,   5, q); break;
+            case 2: if (q != 128) put_bits (pb,   7, q); break;
+            case 4: if (q != 128) put_bits (pb,   7, q); break;
+            default:              put_sbits(pb, ff_ac3_bap_bits[b], q); break;
+            }
+        }
+""": """        i = s->start_freq[ch];
+        c2cs_put_mantissas(pb, block->qmant[ch] + i, s->ref_bap[ch][blk] + i, block->end_freq[ch] - i);
+""", '        int b, q;\n\n        if (!got_cpl': '        if (!got_cpl',
+    """                for (i = start; i < end; i++) {
+                    int32_t lt = block->fixed_coef[1][i];
+                    int32_t rt = block->fixed_coef[2][i];
+                    block->fixed_coef[1][i] = (lt + rt) >> 1;
+                    block->fixed_coef[2][i] = (lt - rt) >> 1;
+                }
+""": '                c2cs_rematrix(block->fixed_coef[1], block->fixed_coef[2], start, end);\n',
+    'static void output_audio_block(': 'void c2cs_put_mantissas(PutBitContext *pb, const int16_t *q, const uint8_t *bap, int n);\nstatic void output_audio_block(',
+    'static void ac3_apply_rematrixing(': 'void c2cs_rematrix(int32_t *left, int32_t *right, int start, int end);\nstatic void ac3_apply_rematrixing('})
+MODULES['Ac3EncFixed']['incpatch']['libavcodec/ac3enc_template.c'] = {"""            for (i = 0; i < num_cpl_coefs; i++)
+                cpl_coef[i] += ch_coef[i];
+""": '            c2cs_add(cpl_coef, ch_coef, num_cpl_coefs);\n', 'static void apply_channel_coupling(': 'void c2cs_add(CoefType *dst, CoefType *src, int n);\nstatic void apply_channel_coupling('}

@@ -318,10 +318,10 @@ internal partial class SmallBase
     {
         if (q.nb_subs == 0) return;
         var a = q.subs.A.AsSpan(q.subs.O, q.nb_subs);
-        var sorted = q.sort == 0 ? a.ToArray().OrderBy(static p => p.pts).ThenBy(static p => p.pos) : a.ToArray().OrderBy(static p => p.pos).ThenBy(static p => p.pts);
+        var sorted = q.sort == 0 ? a.ToArray().OrderBy(static p => p.Value.pts).ThenBy(static p => p.Value.pos) : a.ToArray().OrderBy(static p => p.Value.pos).ThenBy(static p => p.Value.pts);
         sorted.ToArray().CopyTo(a);
         for (int i = 0; i < a.Length - 1; i++)
-            if (a[i].duration < 0 && (ulong)(a[i + 1].pts - a[i].pts) <= long.MaxValue) a[i].duration = a[i + 1].pts - a[i].pts;
+            if (a[i].Value.duration < 0 && (ulong)(a[i + 1].Value.pts - a[i].Value.pts) <= long.MaxValue) a[i].Value.duration = a[i + 1].Value.pts - a[i].Value.pts;
         if (q.keep_duplicates == 0) drop_dups(log, q);
     }
 

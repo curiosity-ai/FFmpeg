@@ -29,6 +29,20 @@ public class H264Tests
     [InlineData("FRext/FRExt4_Panasonic.avc")]
     public void Conformance(string file) => AssertSame(Fate("h264-conformance/" + file), Decode);
 
+    /// <summary>Damaged MBAFF macroblocks, whose vectors do not fit their type: the loop filter must go by the type, as in C.</summary>
+    [Theory]
+    [InlineData(115359, 81)]
+    [InlineData(124998, 90)]
+    public void DamagedMbaff(int position, byte value)
+    {
+        var d = File.ReadAllBytes(Fate("h264-conformance/CAMA3_Sand_E.264"));
+        d[position] = value;
+        string tmp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".264");
+        File.WriteAllBytes(tmp, d);
+        try { AssertSame(tmp, Decode); }
+        finally { File.Delete(tmp); }
+    }
+
     [Theory]
     [InlineData("data_partitioning.h264")]
     [InlineData("data_partitioning_ab.h264")]

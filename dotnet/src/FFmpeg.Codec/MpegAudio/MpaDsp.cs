@@ -96,6 +96,21 @@ internal static class MpaDsp
         buf.Slice((36 - n) * 32, 480).CopyTo(buf[(36 * 32)..]);
     }
 
+    /// <summary><see cref="Synth"/> for samples stored band after band, <paramref name="stride"/> apart; n is a multiple of 8 up to 32.</summary>
+    public static void SynthBands(Span<float> buf, ReadOnlySpan<float> bands, int stride, int n, Span<byte> dst)
+    {
+        Span<float> a = stackalloc float[256], b = stackalloc float[256];
+        for (int t = 0; t < n; t += 8)
+        {
+            for (int k = 0; k < 32; k++) Vector256.Create(bands.Slice(k * stride + t, 8)).CopyTo(a.Slice(k * 8, 8));
+            Dct32.Transform8(a, b);
+            WriteSlots(b, buf.Slice((35 - t - 7) * 32, 256));
+        }
+        ReadOnlySpan<float> wa = s_winA.AsSpan(0, 256), wb = s_winB.AsSpan(0, 256);
+        for (int t = 0; t < n; t++) Window(buf.Slice((35 - t) * 32, 512), wa, wb, dst.Slice(t * 128, 128));
+        buf.Slice((36 - n) * 32, 480).CopyTo(buf[(36 * 32)..]);
+    }
+
     /// <summary>Transposes lane-major DCT output into slots, last lane first.</summary>
     private static void WriteSlots(ReadOnlySpan<float> b, Span<float> slots)
     {
