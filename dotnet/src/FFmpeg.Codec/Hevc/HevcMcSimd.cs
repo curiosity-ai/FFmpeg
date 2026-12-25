@@ -109,6 +109,11 @@ internal sealed partial class HevcDsp<T>
     {
         if (T.Size == 1)
         {
+            if (w <= 8)
+            {
+                Horizontal8Narrow(dst, src, off, stride, h, f);
+                return;
+            }
             Vector256<sbyte> c0 = Pair8(f, 0), c1 = Pair8(f, 2), c2 = Pair8(f, 4), c3 = Pair8(f, 6);
             var s0 = Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8);
             Vector256<byte> two = Vector256.Create((byte)2), s1 = s0 + two, s2 = s1 + two, s3 = s2 + two;
@@ -142,6 +147,11 @@ internal sealed partial class HevcDsp<T>
     {
         if (T.Size == 1)
         {
+            if (w <= 8)
+            {
+                Horizontal4Narrow(dst, src, off, stride, h, f);
+                return;
+            }
             Vector256<sbyte> c0 = Pair8(f, 0), c1 = Pair8(f, 2);
             var s0 = Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8);
             var s1 = s0 + Vector256.Create((byte)2);
@@ -165,6 +175,85 @@ internal sealed partial class HevcDsp<T>
                 var odd = Avx2.MultiplyAddAdjacent(At(r, 2), p0) + Avx2.MultiplyAddAdjacent(At(r, 6), p1);
                 Store(dst, d + x, Interleave(even, odd, shift));
             }
+    }
+
+    // Blocks of up to 8 samples are the most frequent ones: two rows at once. The last one of an odd number of rows is done twice.
+
+    /// <summary>The 16 samples at <paramref name="i"/> and those a row below.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> TwoRows(byte[] a, int i, int stride) => Vector256.Create(Simd.Load16(a, i), Simd.Load16(a, i + stride));
+
+    /// <summary>8 numbers of a row of intermediates and of the next one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> TwoRows(short[] a, int i) =>
+        Vector256.Create(Vector128.Create(new ReadOnlySpan<short>(a, i, 8)), Vector128.Create(new ReadOnlySpan<short>(a, i + TmpStride, 8)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreTwoRows(short[] a, int i, int step, Vector256<short> v)
+    {
+        v.GetLower().CopyTo(new Span<short>(a, i, 8));
+        v.GetUpper().CopyTo(new Span<short>(a, i + step, 8));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Horizontal8Narrow(short[] dst, byte[] src, int off, int stride, int h, ReadOnlySpan<sbyte> f)
+    {
+        Vector256<sbyte> c0 = Pair8(f, 0), c1 = Pair8(f, 2), c2 = Pair8(f, 4), c3 = Pair8(f, 6);
+        var s0 = Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8);
+        Vector256<byte> two = Vector256.Create((byte)2), s1 = s0 + two, s2 = s1 + two, s3 = s2 + two;
+        off -= 3;
+        for (int d = 0, step = TmpStride; h > 0; h -= 2, d += 2 * TmpStride, off += 2 * stride)
+        {
+            if (h == 1) stride = step = 0;
+            var v = TwoRows(src, off, stride);
+            var a = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, s0), c0) + Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, s1), c1);
+            var b = Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, s2), c2) + Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, s3), c3);
+            StoreTwoRows(dst, d, step, a + b);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Horizontal4Narrow(short[] dst, byte[] src, int off, int stride, int h, ReadOnlySpan<sbyte> f)
+    {
+        Vector256<sbyte> c0 = Pair8(f, 0), c1 = Pair8(f, 2);
+        var s0 = Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8);
+        var s1 = s0 + Vector256.Create((byte)2);
+        off--;
+        for (int d = 0, step = TmpStride; h > 0; h -= 2, d += 2 * TmpStride, off += 2 * stride)
+        {
+            if (h == 1) stride = step = 0;
+            var v = TwoRows(src, off, stride);
+            StoreTwoRows(dst, d, step, Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, s0), c0) + Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, s1), c1));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VerticalTmp8Narrow(short[] dst, short[] src, int h, ReadOnlySpan<sbyte> f)
+    {
+        Vector256<short> p0 = Pair16(f, 0), p1 = Pair16(f, 2), p2 = Pair16(f, 4), p3 = Pair16(f, 6);
+        const int s = TmpStride;
+        Vector256<short> r0 = TwoRows(src, 0), r1 = TwoRows(src, s), r2 = TwoRows(src, 2 * s), r3 = TwoRows(src, 3 * s), r4 = TwoRows(src, 4 * s), r5 = TwoRows(src, 5 * s);
+        // the height is even
+        for (int y = 0, d = 0; y < h; y += 2, d += 2 * s)
+        {
+            Vector256<short> r6 = TwoRows(src, d + 6 * s), r7 = TwoRows(src, d + 7 * s);
+            StoreTwoRows(dst, d, s, Sum8(r0, r1, r2, r3, r4, r5, r6, r7, p0, p1, p2, p3, 6));
+            (r0, r1, r2, r3, r4, r5) = (r2, r3, r4, r5, r6, r7);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void VerticalTmp4Narrow(short[] dst, short[] src, int h, ReadOnlySpan<sbyte> f)
+    {
+        Vector256<short> p0 = Pair16(f, 0), p1 = Pair16(f, 2);
+        const int s = TmpStride;
+        Vector256<short> r0 = TwoRows(src, 0), r1 = TwoRows(src, s);
+        for (int y = 0, d = 0; y < h; y += 2, d += 2 * s)
+        {
+            Vector256<short> r2 = TwoRows(src, d + 2 * s), r3 = TwoRows(src, d + 3 * s);
+            StoreTwoRows(dst, d, s, Sum4(r0, r1, r2, r3, p0, p1, 6));
+            (r0, r1) = (r2, r3);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -222,6 +311,11 @@ internal sealed partial class HevcDsp<T>
 
     private static void VerticalTmp8(short[] dst, short[] src, int w, int h, ReadOnlySpan<sbyte> f)
     {
+        if (w <= 8)
+        {
+            VerticalTmp8Narrow(dst, src, h, f);
+            return;
+        }
         Vector256<short> p0 = Pair16(f, 0), p1 = Pair16(f, 2), p2 = Pair16(f, 4), p3 = Pair16(f, 6);
         const int s = TmpStride;
         for (int x = 0; x < w; x += 16)
@@ -276,6 +370,11 @@ internal sealed partial class HevcDsp<T>
 
     private static void VerticalTmp4(short[] dst, short[] src, int w, int h, ReadOnlySpan<sbyte> f)
     {
+        if (w <= 8)
+        {
+            VerticalTmp4Narrow(dst, src, h, f);
+            return;
+        }
         Vector256<short> p0 = Pair16(f, 0), p1 = Pair16(f, 2);
         for (int x = 0; x < w; x += 16)
         {
