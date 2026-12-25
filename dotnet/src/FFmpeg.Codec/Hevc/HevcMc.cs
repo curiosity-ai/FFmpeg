@@ -26,7 +26,7 @@ internal sealed partial class HevcDsp<T>
     {
         if (Avx2.IsSupported)
         {
-            PutAvx2(dst, _tmp, src, off, stride, w, h, mx, my, luma);
+            PutAvx2<IntermediateOut>(null!, 0, 0, dst, _tmp, src, off, stride, w, h, mx, my, luma);
             return;
         }
         var filters = luma ? HevcTables.QpelFilters : HevcTables.EpelFilters;
@@ -78,12 +78,12 @@ internal sealed partial class HevcDsp<T>
             return;
         }
         short[] p = _second;
-        PutPrediction(p, src, off, stride, w, h, mx, my, luma);
         if (Avx2.IsSupported)
         {
-            RoundAvx2(dst, dOff, dStride, p, w, h);
+            PutAvx2<RoundOut>(dst, dOff, dStride, p, _tmp, src, off, stride, w, h, mx, my, luma);
             return;
         }
+        PutPrediction(p, src, off, stride, w, h, mx, my, luma);
         int shift = 14 - T.Depth, round = 1 << (shift - 1);
         for (int y = 0; y < h; y++, dOff += dStride)
             for (int x = 0; x < w; x++) T.Set(dst, dOff + x * T.Size, Clip((p[y * TmpStride + x] + round) >> shift));
@@ -107,13 +107,13 @@ internal sealed partial class HevcDsp<T>
 
     public override void PredictBi(byte[] dst, int dOff, int dStride, byte[] src, int off, int stride, short[] first, int w, int h, int mx, int my, bool luma)
     {
-        short[] p = _second;
-        PutPrediction(p, src, off, stride, w, h, mx, my, luma);
         if (Avx2.IsSupported)
         {
-            AverageAvx2(dst, dOff, dStride, p, first, w, h);
+            PutAvx2<AverageOut>(dst, dOff, dStride, first, _tmp, src, off, stride, w, h, mx, my, luma);
             return;
         }
+        short[] p = _second;
+        PutPrediction(p, src, off, stride, w, h, mx, my, luma);
         int shift = 15 - T.Depth, round = 1 << (shift - 1);
         for (int y = 0; y < h; y++, dOff += dStride)
             for (int x = 0; x < w; x++) T.Set(dst, dOff + x * T.Size, Clip((p[y * TmpStride + x] + first[y * TmpStride + x] + round) >> shift));

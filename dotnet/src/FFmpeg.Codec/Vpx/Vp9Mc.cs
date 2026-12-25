@@ -16,7 +16,7 @@ internal readonly struct Vp9Avg : IVp9Store { public static bool Average => true
 /// Eight-tap prediction of blocks that are 4 to 64 samples wide. The bilinear filter is expressed as an eight-tap one: tap 3 is 128 - 8 * m
 /// and tap 4 is 8 * m, which gives the same rounding.
 /// </summary>
-internal sealed class Vp9Mc
+internal sealed partial class Vp9Mc
 {
     private const int TmpStride = 128;
     /// <summary>Up to 64 + 71 rows of 64 samples of up to 16 bits.</summary>
@@ -52,7 +52,10 @@ internal sealed class Vp9Mc
         }
         if (P.Size == 1 && Avx2.IsSupported)
         {
-            Predict8<S>(dst.AsSpan(d), ds, src, s, ss, w, h, (filter * 16 + mx) * 8, (filter * 16 + my) * 8);
+            int fx = (filter * 16 + mx) * 8, fy = (filter * 16 + my) * 8;
+            if (my == 0) Fused<S, HorOnly>(dst, d, ds, src, s, ss, w, h, fx, fy);
+            else if (mx == 0) Fused<S, VerOnly>(dst, d, ds, src, s, ss, w, h, fx, fy);
+            else Fused<S, Both>(dst, d, ds, src, s, ss, w, h, fx, fy);
             return;
         }
         if (my == 0) Horizontal<P, S>(dst, d, ds, src, s, ss, w, h, Taps.AsSpan((filter * 16 + mx) * 8, 8));
@@ -62,28 +65,6 @@ internal sealed class Vp9Mc
             Horizontal<P, Vp9Put>(_tmp, 0, TmpStride, src, s - 3 * ss, ss, w, h + 7, Taps.AsSpan((filter * 16 + mx) * 8, 8));
             Vertical<P, S>(dst, d, ds, _tmp, 3 * TmpStride, TmpStride, w, h, Taps.AsSpan((filter * 16 + my) * 8, 8));
         }
-    }
-
-    /// <summary>The 8 bit case; <paramref name="fx"/> and <paramref name="fy"/> are the positions of the taps.</summary>
-    private void Predict8<S>(Span<byte> d, int ds, byte[] src, int s, int ss, int w, int h, int fx, int fy) where S : struct, IVp9Store
-    {
-        ReadOnlySpan<byte> tx = ByteTaps.AsSpan(fx, 8), ty = ByteTaps.AsSpan(fy, 8);
-        bool hor = (fx & 127) != 0, ver = (fy & 127) != 0;
-        if (hor && ver)
-        {
-            var t = _tmp.AsSpan(0, TmpStride * (h + 8));
-            Row8<Vp9Put>(t, TmpStride, src.AsSpan(s - 3 * ss - 3), ss, w, h + 7, tx);
-            Column8<S>(d, ds, t, TmpStride, w, h, ty);
-        }
-        else if (hor) Row8<S>(d, ds, src.AsSpan(s - 3), ss, w, h, tx);
-        else Column8<S>(d, ds, src.AsSpan(s - 3 * ss), ss, w, h, ty);
-    }
-
-    private static void Row8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
-    {
-        if (w <= 8) Row8Narrow<S>(d, ds, s, ss, w, h, taps);
-        else if (w == 16) Row8Medium<S>(d, ds, s, ss, h, taps);
-        else Row8Wide<S>(d, ds, s, ss, w, h, taps);
     }
 
     private static void Column8<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
@@ -144,43 +125,6 @@ internal sealed class Vp9Mc
                 (a, b) = (Sse2.Average(a, Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d0)).AsByte()), Sse2.Average(b, Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(d1)).AsByte()));
             BinaryPrimitives.WriteUInt32LittleEndian(d1, b.AsUInt32().ToScalar());
             BinaryPrimitives.WriteUInt32LittleEndian(d0, a.AsUInt32().ToScalar());
-        }
-    }
-
-    /// <summary>Two rows at a time.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Row8Narrow<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
-    {
-        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
-        while (true)
-        {
-            var s1 = s;
-            var d1 = d;
-            if (h > 1)
-            {
-                s1 = s.Slice(ss);
-                d1 = d.Slice(ds);
-            }
-            StoreRows<S>(d, d1, Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s1)), k0, k1, k2, k3, w), w);
-            if ((h -= 2) <= 0) return;
-            s = s1.Slice(ss);
-            d = d1.Slice(ds);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Row8Medium<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
-    {
-        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
-        while (true)
-        {
-            var r = Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s.Slice(8))), k0, k1, k2, k3);
-            var p = Sse2.PackUnsignedSaturate(r.GetLower(), r.GetUpper());
-            if (S.Average) p = Sse2.Average(p, Vector128.Create((ReadOnlySpan<byte>)d));
-            p.CopyTo(d);
-            if (--h == 0) return;
-            s = s.Slice(ss);
-            d = d.Slice(ds);
         }
     }
 

@@ -1,10 +1,21 @@
 // Port of the intra prediction functions of libavcodec/vp9dsp_template.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Vpx;
+
+/// <summary>Size of a square block as a type, so that the code of each size has constant loops.</summary>
+internal interface IVp9Size
+{
+    static abstract int Log2 { get; }
+}
+internal readonly struct Size4 : IVp9Size { public static int Log2 => 2; }
+internal readonly struct Size8 : IVp9Size { public static int Log2 => 3; }
+internal readonly struct Size16 : IVp9Size { public static int Log2 => 4; }
+internal readonly struct Size32 : IVp9Size { public static int Log2 => 5; }
 
 /// <summary>
 /// Intra prediction. The left edge is stored bottom up (except for <see cref="HorUp"/>), so that left, top left and top form one
@@ -19,36 +30,102 @@ internal sealed class Vp9Intra
     // filtered edges with room for vector sized overruns
     private readonly byte[] _a = new byte[2 * 96 + 2 * Margin], _b = new byte[2 * 96 + 2 * Margin], _e = new byte[2 * 96 + 2 * Margin];
 
-    /// <param name="left">Left edge at <paramref name="l"/>.</param>
+    /// <param name="left">Left edge from index 0.</param>
     /// <param name="top">Top edge at <paramref name="t"/>, with the top left sample before it if the mode needs that.</param>
-    public void Predict<P>(int mode, byte[] dst, int d, int stride, byte[] left, int l, byte[] top, int t, int size) where P : struct, IPixel
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void Predict<P, S>(int mode, byte[] dst, int d, int stride, byte[] left, byte[] top, int t) where P : struct, IPixel where S : struct, IVp9Size
     {
-        int n = size * P.Size;
+        int size = 1 << S.Log2, n = size * P.Size, v;
         switch (mode)
         {
             case Vert:
-                CopyRows(dst, d, stride, top, t, 0, n, size);
-                break;
+                if (n < 32)
+                {
+                    var r = n == 4 ? Simd.Load4(top, t) : n == 8 ? Simd.Load8(top, t) : Simd.Load16(top, t);
+                    for (int y = 0; y < size; y++, d += stride) Store(dst, d, n, r);
+                }
+                else
+                {
+                    Vector256<byte> r = Load32(top, t), q = n == 64 ? Load32(top, t + 32) : r;
+                    for (int y = 0; y < size; y++, d += stride)
+                    {
+                        r.CopyTo(new Span<byte>(dst, d, 32));
+                        if (n == 64) q.CopyTo(new Span<byte>(dst, d + 32, 32));
+                    }
+                }
+                return;
             case Hor:
-                for (int y = 0; y < size; y++, d += stride) FillRow<P>(dst, d, n, P.Get(left, l + (size - 1 - y) * P.Size));
-                break;
-            case Dc:
-                Fill<P>(dst, d, stride, size, Sum<P>(left, l, size) + Sum<P>(top, t, size) + size >> (size == 4 ? 3 : size == 8 ? 4 : size == 16 ? 5 : 6));
-                break;
-            case LeftDc:
-                Fill<P>(dst, d, stride, size, Sum<P>(left, l, size) + size / 2 >> (size == 4 ? 2 : size == 8 ? 3 : size == 16 ? 4 : 5));
-                break;
-            case TopDc:
-                Fill<P>(dst, d, stride, size, Sum<P>(top, t, size) + size / 2 >> (size == 4 ? 2 : size == 8 ? 3 : size == 16 ? 4 : 5));
-                break;
-            case Dc128: Fill<P>(dst, d, stride, size, 128 << (P.Depth - 8)); break;
-            case Dc127: Fill<P>(dst, d, stride, size, (128 << (P.Depth - 8)) - 1); break;
-            case Dc129: Fill<P>(dst, d, stride, size, (128 << (P.Depth - 8)) + 1); break;
-            case Tm: TrueMotion<P>(dst, d, stride, left, l, top, t, size); break;
-            case DiagDownLeft: PredictDownLeft<P>(dst, d, stride, top, t, size, n); break;
-            case VertLeft: PredictVertLeft<P>(dst, d, stride, top, t, size, n); break;
-            case HorUp: PredictHorUp<P>(dst, d, stride, left, l, size, n); break;
-            default: PredictDiagonal<P>(mode, dst, d, stride, left, l, top, t, size, n); break;
+                for (int i = n - P.Size; i >= 0; i -= P.Size, d += stride) StoreAll(dst, d, n, Splat<P>(P.Get(left, i)));
+                return;
+            case Dc: v = Sum<P, S>(left, 0) + Sum<P, S>(top, t) + size >> S.Log2 + 1; break;
+            case LeftDc: v = Sum<P, S>(left, 0) + size / 2 >> S.Log2; break;
+            case TopDc: v = Sum<P, S>(top, t) + size / 2 >> S.Log2; break;
+            case Dc128: v = 128 << (P.Depth - 8); break;
+            case Dc127: v = (128 << (P.Depth - 8)) - 1; break;
+            case Dc129: v = (128 << (P.Depth - 8)) + 1; break;
+            case Tm: TrueMotion<P>(dst, d, stride, left, 0, top, t, size); return;
+            case DiagDownLeft: PredictDownLeft<P>(dst, d, stride, top, t, size, n); return;
+            case VertLeft: PredictVertLeft<P>(dst, d, stride, top, t, size, n); return;
+            case HorUp: PredictHorUp<P>(dst, d, stride, left, 0, size, n); return;
+            default: PredictDiagonal<P>(mode, dst, d, stride, left, 0, top, t, size, n); return;
+        }
+        var dc = Splat<P>(v);
+        for (int y = 0; y < size; y++, d += stride) StoreAll(dst, d, n, dc);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Load32(byte[] a, int i) => Vector256.Create(new ReadOnlySpan<byte>(a, i, 32));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Splat<P>(int v) where P : struct, IPixel => P.Size == 1 ? Vector256.Create((byte)v) : Vector256.Create((ushort)v).AsByte();
+
+    /// <summary>Stores 4, 8 or 16 bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store(byte[] dst, int d, int n, Vector128<byte> r)
+    {
+        if (n == 4) Simd.Store4(dst, d, r); else if (n == 8) Simd.Store8(dst, d, r); else Simd.Store16(dst, d, r);
+    }
+
+    /// <summary>Stores a row of equal samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreAll(byte[] dst, int d, int n, Vector256<byte> r)
+    {
+        if (n < 32) Store(dst, d, n, r.GetLower());
+        else
+        {
+            r.CopyTo(new Span<byte>(dst, d, 32));
+            if (n == 64) r.CopyTo(new Span<byte>(dst, d + 32, 32));
+        }
+    }
+
+    /// <summary>The left edge from the picture: bottom up, or top down for <see cref="HorUp"/>. Whole words are written, so that vector loads can follow at once.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void LoadLeft<P, S>(byte[] left, byte[] buf, int s, int stride, bool topDown) where P : struct, IPixel where S : struct, IVp9Size
+    {
+        int n = P.Size << S.Log2;
+        if (n == 4)
+        {
+            uint v = (uint)(buf[s] << 24 | buf[s + stride] << 16 | buf[s + 2 * stride] << 8 | buf[s + 3 * stride]);
+            BinaryPrimitives.WriteUInt32LittleEndian(left, topDown ? BinaryPrimitives.ReverseEndianness(v) : v);
+            return;
+        }
+        for (int i = 0; i < n; i += 8)
+        {
+            ulong v;
+            if (P.Size == 1)
+            {
+                uint a = (uint)(buf[s] << 24 | buf[s + stride] << 16 | buf[s + 2 * stride] << 8 | buf[s + 3 * stride]);
+                s += 4 * stride;
+                v = (ulong)a << 32 | (uint)(buf[s] << 24 | buf[s + stride] << 16 | buf[s + 2 * stride] << 8 | buf[s + 3 * stride]);
+                if (topDown) v = BinaryPrimitives.ReverseEndianness(v);
+            }
+            else
+            {
+                ulong a = (uint)P.Get(buf, s), b = (uint)P.Get(buf, s + stride), c = (uint)P.Get(buf, s + 2 * stride), e = (uint)P.Get(buf, s + 3 * stride);
+                v = topDown ? a | b << 16 | c << 32 | e << 48 : e | c << 16 | b << 32 | a << 48;
+            }
+            s += 4 * stride;
+            BinaryPrimitives.WriteUInt64LittleEndian(new Span<byte>(left, topDown ? i : n - 8 - i, 8), v);
         }
     }
 
@@ -77,25 +154,23 @@ internal sealed class Vp9Intra
             for (int x = 0; x < n; x += 16) Simd.Store16(dst, d + x, r);
     }
 
-    private static void Fill<P>(byte[] dst, int d, int stride, int size, int v) where P : struct, IPixel
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Sum<P, S>(byte[] a, int i) where P : struct, IPixel where S : struct, IVp9Size
     {
-        for (int y = 0; y < size; y++, d += stride) FillRow<P>(dst, d, size * P.Size, v);
-    }
-
-    private static int Sum<P>(byte[] a, int i, int size) where P : struct, IPixel
-    {
-        int s = 0;
-        if (size == 4)
-        {
-            for (int k = 0; k < 4; k++) s += P.Get(a, i + k * P.Size);
-            return s;
-        }
+        int s = 0, size = 1 << S.Log2;
         if (P.Size == 1)
         {
-            if (size == 8) return Vector128.Sum(Simd.Widen8(Simd.Load8(a, i)));
-            for (int k = 0; k < size; k += 16) s += Vector256.Sum(Simd.Widen16(Simd.Load16(a, i + k)));
+            if (Sse2.IsSupported)
+            {
+                if (size <= 8) return Sse2.SumAbsoluteDifferences(size == 4 ? Simd.Load4(a, i) : Simd.Load8(a, i), Vector128<byte>.Zero).AsInt32().ToScalar();
+                var v = Sse2.SumAbsoluteDifferences(Simd.Load16(a, i), Vector128<byte>.Zero);
+                if (size == 32) v += Sse2.SumAbsoluteDifferences(Simd.Load16(a, i + 16), Vector128<byte>.Zero);
+                return v.AsInt32().ToScalar() + v.AsInt32().GetElement(2);
+            }
+            for (int k = 0; k < size; k++) s += a[i + k];
             return s;
         }
+        if (size == 4) return Vector128.Sum(P.Load4(a, i));
         for (int k = 0; k < size; k += 8) s += Vector256.Sum(P.Load8(a, i + 2 * k));
         return s;
     }

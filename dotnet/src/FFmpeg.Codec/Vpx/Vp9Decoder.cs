@@ -115,14 +115,18 @@ internal sealed partial class Vp9Decoder : Decoder
     private readonly uint[] _counts = new uint[Vp9Tables.CountSize];
 
     // above contexts of the whole picture width
-    private byte[] _abovePartition = [], _aboveMode = [], _aboveYNnz = [], _aboveSkip = [], _aboveTxfm = [], _aboveSegPred = [];
-    private byte[] _aboveIntra = [], _aboveComp = [], _aboveRef = [], _aboveFilter = [];
+    private byte[] _aboveMode = [], _aboveYNnz = [], _aboveSegPred = [];
+    /// <summary>
+    /// What later blocks need to know about the block in each 8x8 column, a byte each (see CtxPartition and following), so that a block writes all of it at once.
+    /// The modes of intra frames are in <see cref="_aboveMode"/>, because these have two per column.
+    /// </summary>
+    private ulong[] _aboveCtx = [];
     private readonly byte[][] _aboveUvNnz = [[], []];
     /// <summary>[column in 4 sample units][2].</summary>
     private int[] _aboveMv = [];
     // left contexts of a superblock
-    private readonly byte[] _leftPartition = new byte[8], _leftMode = new byte[16], _leftYNnz = new byte[16], _leftSkip = new byte[8], _leftTxfm = new byte[8];
-    private readonly byte[] _leftSegPred = new byte[8], _leftIntra = new byte[8], _leftComp = new byte[8], _leftRef = new byte[8], _leftFilter = new byte[8];
+    private readonly byte[] _leftMode = new byte[16], _leftYNnz = new byte[16], _leftSegPred = new byte[8];
+    private readonly ulong[] _leftCtx = new ulong[8];
     private readonly byte[][] _leftUvNnz = [new byte[16], new byte[16]];
     private readonly int[] _leftMv = new int[32];
 
@@ -340,9 +344,8 @@ internal sealed partial class Vp9Decoder : Decoder
 
     private void ClearAbove()
     {
-        _abovePartition.AsSpan().Clear();
-        _aboveSkip.AsSpan().Clear();
-        _aboveMode.AsSpan().Fill((byte)(_intraFrame ? Vp9Intra.Dc : NearestMv));
+        _aboveCtx.AsSpan().Fill((ulong)NearestMv << CtxMode);
+        if (_intraFrame) _aboveMode.AsSpan().Fill(Vp9Intra.Dc);
         _aboveYNnz.AsSpan().Clear();
         _aboveUvNnz[0].AsSpan().Clear();
         _aboveUvNnz[1].AsSpan().Clear();
@@ -444,9 +447,8 @@ internal sealed partial class Vp9Decoder : Decoder
     private void DecodeTileRow<P>(ref VpxRac c, int row, int colStart, int colEnd) where P : struct, IPixel
     {
         _tileColStart = colStart;
-        Array.Clear(_leftPartition);
-        Array.Clear(_leftSkip);
-        Array.Fill(_leftMode, (byte)(_intraFrame ? Vp9Intra.Dc : NearestMv));
+        Array.Fill(_leftCtx, (ulong)NearestMv << CtxMode);
+        if (_intraFrame) Array.Fill(_leftMode, (byte)Vp9Intra.Dc);
         Array.Clear(_leftYNnz);
         Array.Clear(_leftUvNnz[0]);
         Array.Clear(_leftUvNnz[1]);
@@ -480,7 +482,7 @@ internal sealed partial class Vp9Decoder : Decoder
 
     private void DecodeSb<P>(ref VpxRac c, int row, int col, int bl) where P : struct, IPixel
     {
-        int ctx = (_abovePartition[col] >> (3 - bl) & 1) | (_leftPartition[row & 7] >> (3 - bl) & 1) << 1;
+        int ctx = (int)(_aboveCtx[col] >> (3 - bl) & 1) | (int)(_leftCtx[row & 7] >> (3 - bl) & 1) << 1;
         var p = _intraFrame ? Vp9Tables.DefaultKfPartitionProbs.Slice((bl * 4 + ctx) * 3, 3) : _prob.AsSpan(Vp9Tables.Partition + (bl * 4 + ctx) * 3, 3);
         int hbs = 4 >> bl, bp;
         if (bl == 3)
