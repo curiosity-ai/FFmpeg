@@ -39,7 +39,8 @@ internal static class H264Idct
     {
         var blk = coef.AsSpan(c, 32);
         Vector128<short> r0 = Row2(blk, 0), r1 = Row2(blk, 4), r2 = Row2(blk, 8), r3 = Row2(blk, 12);
-        Simd.ClearBlock(blk);
+        Clear16(blk.Slice(0, 16));
+        Clear16(blk.Slice(16, 16));
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
         // transpose both halves
         Vector128<int> a = Simd.ZipLow(r0, r1).AsInt32(), b = Simd.ZipLow(r2, r3).AsInt32();
@@ -66,7 +67,7 @@ internal static class H264Idct
     {
         var blk = coef.AsSpan(c, 16);
         Vector128<short> r01 = Row(blk, 0), r23 = Row(blk, 8);
-        Simd.ClearBlock(blk);
+        Clear16(blk);
         Vector128<short> r0 = r01, r1 = Vector128.Shuffle(r01.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
         Vector128<short> r2 = r23, r3 = Vector128.Shuffle(r23.AsInt64(), Vector128.Create(1L, 0)).AsInt16();
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
@@ -101,12 +102,84 @@ internal static class H264Idct
         }
     }
 
+    /// <summary>Two horizontally adjacent 4x4 blocks.</summary>
+    public static void Add4Pair<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
+    {
+        if (P.Size == 1)
+        {
+            Add4Pair8(dst, o, stride, coef, c);
+            return;
+        }
+        var blk = coef.AsSpan(c, 32);
+        var r0 = LoadPair(blk, 0) + Vector256.Create(32, 0, 0, 0, 32, 0, 0, 0);
+        var r1 = LoadPair(blk, 4);
+        var r2 = LoadPair(blk, 8);
+        var r3 = LoadPair(blk, 12);
+        Clear16(blk.Slice(0, 16));
+        Clear16(blk.Slice(16, 16));
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        if (Avx2.IsSupported)
+        {
+            Vector256<long> a = Avx2.UnpackLow(r0, r1).AsInt64(), b = Avx2.UnpackLow(r2, r3).AsInt64(), d = Avx2.UnpackHigh(r0, r1).AsInt64(), e = Avx2.UnpackHigh(r2, r3).AsInt64();
+            r0 = Avx2.UnpackLow(a, b).AsInt32();
+            r1 = Avx2.UnpackHigh(a, b).AsInt32();
+            r2 = Avx2.UnpackLow(d, e).AsInt32();
+            r3 = Avx2.UnpackHigh(d, e).AsInt32();
+        }
+        else
+        {
+            Vector128<int> a0 = r0.GetLower(), a1 = r1.GetLower(), a2 = r2.GetLower(), a3 = r3.GetLower();
+            Vector128<int> b0 = r0.GetUpper(), b1 = r1.GetUpper(), b2 = r2.GetUpper(), b3 = r3.GetUpper();
+            Simd.Transpose4(ref a0, ref a1, ref a2, ref a3);
+            Simd.Transpose4(ref b0, ref b1, ref b2, ref b3);
+            r0 = Vector256.Create(a0, b0);
+            r1 = Vector256.Create(a1, b1);
+            r2 = Vector256.Create(a2, b2);
+            r3 = Vector256.Create(a3, b3);
+        }
+        Butterfly4(ref r0, ref r1, ref r2, ref r3);
+        AddRows16(dst, o, stride, r0 >> 6, r1 >> 6, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, r2 >> 6, r3 >> 6, P.Depth);
+    }
+
+    /// <summary>The same row of both blocks.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> LoadPair(ReadOnlySpan<int> b, int i) => Vector256.Create(Vector128.Create(b.Slice(i, 4)), Vector128.Create(b.Slice(i + 16, 4)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Butterfly4(ref Vector256<int> r0, ref Vector256<int> r1, ref Vector256<int> r2, ref Vector256<int> r3)
+    {
+        var z0 = r0 + r2;
+        var z1 = r0 - r2;
+        var z2 = (r1 >> 1) - r3;
+        var z3 = r1 + (r3 >> 1);
+        r0 = z0 + z3;
+        r1 = z1 + z2;
+        r2 = z1 - z2;
+        r3 = z0 - z3;
+    }
+
+    /// <summary>The DC of two adjacent blocks.</summary>
+    public static void Dc4Pair<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
+    {
+        if (P.Size == 1)
+        {
+            Dc4Pair8(dst, o, stride, coef, c);
+            return;
+        }
+        var d = Vector256.Create(Vector128.Create((coef[c] + 32) >> 6), Vector128.Create((coef[c + 16] + 32) >> 6));
+        coef[c] = 0;
+        coef[c + 16] = 0;
+        AddRows16(dst, o, stride, d, d, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, d, d, P.Depth);
+    }
+
     private static void Add8Px8(byte[] dst, int o, int stride, int[] coef, int c)
     {
         var blk = coef.AsSpan(c, 64);
         Vector128<short> r0 = Row(blk, 0), r1 = Row(blk, 8), r2 = Row(blk, 16), r3 = Row(blk, 24);
         Vector128<short> r4 = Row(blk, 32), r5 = Row(blk, 40), r6 = Row(blk, 48), r7 = Row(blk, 56);
-        Simd.ClearBlock(blk);
+        Clear64(blk);
         Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         Simd.Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         r0 += Vector128.Create((short)32);
@@ -155,22 +228,17 @@ internal static class H264Idct
             return;
         }
         var blk = coef.AsSpan(c, 16);
-        blk[0] += 32;
-        var r0 = Vector128.Create<int>(blk);
+        // adding the rounding term in memory would delay the load
+        var r0 = Vector128.Create<int>(blk) + Vector128.CreateScalar(32);
         var r1 = Vector128.Create<int>(blk.Slice(4, 4));
         var r2 = Vector128.Create<int>(blk.Slice(8, 4));
         var r3 = Vector128.Create<int>(blk.Slice(12, 4));
-        Simd.ClearBlock(blk);
+        Clear16(blk);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
         Simd.Transpose4(ref r0, ref r1, ref r2, ref r3);
         Butterfly4(ref r0, ref r1, ref r2, ref r3);
-        P.Store4(dst, o, P.Load4(dst, o) + (r0 >> 6));
-        o += stride;
-        P.Store4(dst, o, P.Load4(dst, o) + (r1 >> 6));
-        o += stride;
-        P.Store4(dst, o, P.Load4(dst, o) + (r2 >> 6));
-        o += stride;
-        P.Store4(dst, o, P.Load4(dst, o) + (r3 >> 6));
+        AddRows16(dst, o, stride, Simd.PackSs(r0 >> 6, r1 >> 6), P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, Simd.PackSs(r2 >> 6, r3 >> 6), P.Depth);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -190,14 +258,67 @@ internal static class H264Idct
     {
         var dc = Vector128.Create((coef[c] + 32) >> 6);
         coef[c] = 0;
-        for (int i = 0; i < 4; i++, o += stride) P.Store4(dst, o, P.Load4(dst, o) + dc);
+        if (P.Size == 1)
+        {
+            for (int i = 0; i < 4; i++, o += stride) P.Store4(dst, o, P.Load4(dst, o) + dc);
+            return;
+        }
+        var d = Simd.PackSs(dc, dc);
+        AddRows16(dst, o, stride, d, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, d, P.Depth);
     }
 
     public static void Dc8<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
     {
-        var dc = Vector256.Create((coef[c] + 32) >> 6);
+        int dc = (coef[c] + 32) >> 6;
         coef[c] = 0;
-        for (int i = 0; i < 8; i++, o += stride) P.Store8(dst, o, P.Load8(dst, o) + dc);
+        if (P.Size == 1)
+        {
+            for (int i = 0; i < 8; i++, o += stride) P.Store8(dst, o, P.Load8(dst, o) + Vector256.Create(dc));
+            return;
+        }
+        for (int i = 0; i < 4; i++, o += 2 * stride) AddRows16(dst, o, stride, Vector256.Create(dc), Vector256.Create(dc), P.Depth);
+    }
+
+    /// <summary>Adds the residual to two rows of four samples of more than 8 bits. Its saturation to 16 bits cannot change the clipped sum.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddRows16(byte[] dst, int o, int stride, Vector128<short> r, int depth)
+    {
+        Span<byte> d0 = dst.AsSpan(o, 8), d1 = dst.AsSpan(o + stride, 8);
+        var d = Vector128.Create(BinaryPrimitives.ReadUInt64LittleEndian(d0), BinaryPrimitives.ReadUInt64LittleEndian(d1)).AsInt16();
+        var v = Vector128.Min(Vector128.Max(Simd.AddSaturate(d, r), Vector128<short>.Zero), Vector128.Create((short)((1 << depth) - 1))).AsUInt64();
+        BinaryPrimitives.WriteUInt64LittleEndian(d0, v.ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(d1, v.GetElement(1));
+    }
+
+    /// <summary>The same for two rows of eight samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddRows16(byte[] dst, int o, int stride, Vector256<int> r0, Vector256<int> r1, int depth)
+    {
+        Span<byte> d0 = dst.AsSpan(o, 16), d1 = dst.AsSpan(o + stride, 16);
+        var r = Avx2.IsSupported ? Avx2.Permute4x64(Avx2.PackSignedSaturate(r0, r1).AsInt64(), 0xD8).AsInt16()
+            : Vector256.Create(Simd.PackSs(r0.GetLower(), r0.GetUpper()), Simd.PackSs(r1.GetLower(), r1.GetUpper()));
+        var d = Vector256.Create(Vector128.Create((ReadOnlySpan<byte>)d0), Vector128.Create((ReadOnlySpan<byte>)d1)).AsInt16();
+        var v = Vector256.Min(Vector256.Max(Simd.AddSaturate(d, r), Vector256<short>.Zero), Vector256.Create((short)((1 << depth) - 1))).AsByte();
+        v.GetLower().CopyTo(d0);
+        v.GetUpper().CopyTo(d1);
+    }
+
+    /// <summary>As Simd.ClearBlock, but without a call for the remainder, before which the JIT would save all vector registers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Clear16(Span<int> b)
+    {
+        Vector256<int>.Zero.CopyTo(b);
+        Vector256<int>.Zero.CopyTo(b.Slice(8, 8));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Clear64(Span<int> b)
+    {
+        Clear16(b.Slice(0, 16));
+        Clear16(b.Slice(16, 16));
+        Clear16(b.Slice(32, 16));
+        Clear16(b.Slice(48, 16));
     }
 
     public static void Add8<P>(byte[] dst, int o, int stride, int[] coef, int c) where P : struct, IPixel
@@ -208,8 +329,7 @@ internal static class H264Idct
             return;
         }
         var blk = coef.AsSpan(c, 64);
-        blk[0] += 32;
-        var r0 = Vector256.Create<int>(blk);
+        var r0 = Vector256.Create<int>(blk) + Vector256.CreateScalar(32);
         var r1 = Vector256.Create<int>(blk.Slice(8, 8));
         var r2 = Vector256.Create<int>(blk.Slice(16, 8));
         var r3 = Vector256.Create<int>(blk.Slice(24, 8));
@@ -217,25 +337,14 @@ internal static class H264Idct
         var r5 = Vector256.Create<int>(blk.Slice(40, 8));
         var r6 = Vector256.Create<int>(blk.Slice(48, 8));
         var r7 = Vector256.Create<int>(blk.Slice(56, 8));
-        Simd.ClearBlock(blk);
+        Clear64(blk);
         Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         Transpose8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
         Butterfly8(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        P.Store8(dst, o, P.Load8(dst, o) + (r0 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r1 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r2 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r3 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r4 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r5 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r6 >> 6));
-        o += stride;
-        P.Store8(dst, o, P.Load8(dst, o) + (r7 >> 6));
+        AddRows16(dst, o, stride, r0 >> 6, r1 >> 6, P.Depth);
+        AddRows16(dst, o + 2 * stride, stride, r2 >> 6, r3 >> 6, P.Depth);
+        AddRows16(dst, o + 4 * stride, stride, r4 >> 6, r5 >> 6, P.Depth);
+        AddRows16(dst, o + 6 * stride, stride, r6 >> 6, r7 >> 6, P.Depth);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -325,7 +434,7 @@ internal static class H264Idct
         for (int y = 0; y < n; y++, o += stride)
             for (int x = 0; x < n; x++)
                 P.Set(dst, o + x * P.Size, P.Get(dst, o + x * P.Size) + blk[y * n + x]);
-        Simd.ClearBlock(blk);
+        blk.Clear();
     }
 
     private static int Wrap(int v, bool wide) => wide ? v : (short)v;

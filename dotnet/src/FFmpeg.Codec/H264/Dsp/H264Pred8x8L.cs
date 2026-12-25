@@ -14,6 +14,9 @@ namespace FFmpeg.Codec.H264;
 /// </summary>
 internal static partial class H264Pred
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int F3(int a, int b, int c) => (a + 2 * b + c + 2) >> 2;
+
     /// <summary>Eight samples of the 16 in lo and hi, starting at byte n.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<ushort> Ext(Vector128<ushort> lo, Vector128<ushort> hi, [ConstantExpected] byte n)

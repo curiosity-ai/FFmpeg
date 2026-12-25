@@ -162,6 +162,90 @@ internal static class H264Weight
         }
     }
 
+    /// <summary>
+    /// Implicit weighting of a 4:2:0 block at least 8 samples wide in all planes: dst = (dst * wd + src * (64 - wd) + 32) >> 6. Both weights
+    /// fit into signed bytes; the rows of the sources are <paramref name="ss"/> bytes apart.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void Implicit420(Span<byte> y, int ys, Span<byte> cb, Span<byte> cr, int cs, ReadOnlySpan<byte> sy, ReadOnlySpan<byte> sb, ReadOnlySpan<byte> sr, int ss, int w, int h, int wd)
+    {
+        var f = Vector256.Create((short)((wd & 255) | (64 - wd) << 8));
+        int n = h >> 1;
+        if (w == 16)
+        {
+            while (true)
+            {
+                var y1 = y.Slice(ys);
+                var r = Mix64(Vector256.Create(Vector128.Create((ReadOnlySpan<byte>)y), Vector128.Create((ReadOnlySpan<byte>)y1)),
+                    Vector256.Create(Vector128.Create(sy), Vector128.Create(sy.Slice(ss))), f);
+                r.GetLower().CopyTo(y);
+                r.GetUpper().CopyTo(y1);
+                if ((h -= 2) == 0) break;
+                y = y1.Slice(ys);
+                sy = sy.Slice(2 * ss);
+            }
+            while (true)
+            {
+                Span<byte> b1 = cb.Slice(cs), r1 = cr.Slice(cs);
+                var r = Mix64(Vector256.Create(Rows8(cb, b1), Rows8(cr, r1)), Vector256.Create(Rows8(sb, sb.Slice(ss)), Rows8(sr, sr.Slice(ss))), f);
+                StoreRows8(cb, b1, r.GetLower());
+                StoreRows8(cr, r1, r.GetUpper());
+                if ((n -= 2) == 0) return;
+                cb = b1.Slice(cs);
+                cr = r1.Slice(cs);
+                sb = sb.Slice(2 * ss);
+                sr = sr.Slice(2 * ss);
+            }
+        }
+        while (true)
+        {
+            Span<byte> y1 = y.Slice(ys), y2 = y1.Slice(ys), y3 = y2.Slice(ys);
+            var r = Mix64(Vector256.Create(Rows8(y, y1), Rows8(y2, y3)), Vector256.Create(Rows8(sy, sy.Slice(ss)), Rows8(sy.Slice(2 * ss), sy.Slice(3 * ss))), f);
+            StoreRows8(y, y1, r.GetLower());
+            StoreRows8(y2, y3, r.GetUpper());
+            if ((h -= 4) == 0) break;
+            y = y3.Slice(ys);
+            sy = sy.Slice(4 * ss);
+        }
+        while (true)
+        {
+            Span<byte> b1 = cb.Slice(cs), r1 = cr.Slice(cs);
+            var r = Mix64(Vector256.Create(Rows4(cb, b1), Rows4(cr, r1)), Vector256.Create(Rows4(sb, sb.Slice(ss)), Rows4(sr, sr.Slice(ss))), f).AsUInt32();
+            BinaryPrimitives.WriteUInt32LittleEndian(cb, r.GetLower().ToScalar());
+            BinaryPrimitives.WriteUInt32LittleEndian(b1, r.GetLower().GetElement(2));
+            BinaryPrimitives.WriteUInt32LittleEndian(cr, r.GetUpper().ToScalar());
+            BinaryPrimitives.WriteUInt32LittleEndian(r1, r.GetUpper().GetElement(2));
+            if ((n -= 2) == 0) return;
+            cb = b1.Slice(cs);
+            cr = r1.Slice(cs);
+            sb = sb.Slice(2 * ss);
+            sr = sr.Slice(2 * ss);
+        }
+    }
+
+    /// <summary>The sum of a and b, weighted with the bytes of <paramref name="f"/>, divided by 64.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Mix64(Vector256<byte> a, Vector256<byte> b, Vector256<short> f)
+    {
+        if (!Avx2.IsSupported) return Vector256.Create(Mix64(a.GetLower(), b.GetLower(), f.GetLower()), Mix64(a.GetUpper(), b.GetUpper(), f.GetUpper()));
+        var round = Vector256.Create((short)32);
+        return Avx2.PackUnsignedSaturate((Avx2.MultiplyAddAdjacent(Avx2.UnpackLow(a, b), f.AsSByte()) + round) >> 6, (Avx2.MultiplyAddAdjacent(Avx2.UnpackHigh(a, b), f.AsSByte()) + round) >> 6);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Mix64(Vector128<byte> a, Vector128<byte> b, Vector128<short> f)
+    {
+        var round = Vector128.Create((short)32);
+        return Simd.PackUs((Sum(Simd.ZipLow(a, b), f) + round) >> 6, (Sum(Simd.ZipHigh(a, b), f) + round) >> 6);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreRows8(Span<byte> a, Span<byte> b, Vector128<byte> v)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(a, v.AsUInt64().ToScalar());
+        BinaryPrimitives.WriteUInt64LittleEndian(b, v.AsUInt64().GetElement(1));
+    }
+
     /// <summary>Two rows of eight samples.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> Rows8(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>

@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.CPort;
+using FFmpeg.Codec.H264;
 using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
 using static FFmpeg.Codec.CPort.MpvConst;
@@ -288,30 +289,35 @@ internal static partial class Cavs
     private static void McDirPart(CavsCtx h, CavsRef r, int size, bool avg, int xOffset, int yOffset, int mvX, int mvY)
     {
         MpvFrame pic = r.F;
-        if (pic.Data[0].IsNull) return;
-        int ls = h.LStride, cs = h.CStride, n = 16 >> size;
-        HPtr<byte> destY = h.Cy + (xOffset * 2 + yOffset * ls * 2), destCb = h.Cu + (xOffset + yOffset * cs), destCr = h.Cv + (xOffset + yOffset * cs);
+        ReadOnlySpan<HPtr<byte>> data = pic.Data.AsSpan(0, 3);
+        if (data[0].A is not { } refY || h.Cy.A is not { } dy || h.Cu.A is not { } du || h.Cv.A is not { } dv) return;
+        int ls = h.LStride, cs = h.CStride, n = 16 >> size, to = xOffset * 2 + yOffset * ls * 2, toC = xOffset + yOffset * cs;
         int mx = mvX + (xOffset + 8 * h.Mbx) * 8, my = mvY + (yOffset + 8 * h.FieldMby) * 8;
-        int x = mx >> 2, y = my >> 2, cx = mx >> 3, cy = my >> 3, picWidth = 16 * h.MbWidth;
-        HPtr<byte> srcY = pic.Data[0] + (r.Parity * pic.Linesize[0] + x + y * ls);
-        HPtr<byte> srcCb = pic.Data[1] + (r.Parity * pic.Linesize[1] + cx + cy * cs), srcCr = pic.Data[2] + (r.Parity * pic.Linesize[2] + cx + cy * cs);
+        int x = mx >> 2, y = my >> 2, cx = mx >> 3, cy = my >> 3, dxy = (mx & 3) + ((my & 3) << 2);
         // motion vectors address a field in quarter field lines (9.9.2.1)
-        int picHeight = h.PicStructure != 0 ? 16 * h.MbHeight : 8 * h.MbHeight;
+        int picWidth = 16 * h.MbWidth, picHeight = h.PicStructure != 0 ? 16 * h.MbHeight : 8 * h.MbHeight;
         int extraX = (mx & 7) != 0 ? 3 : 0, extraY = (my & 7) != 0 ? 3 : 0;
+        int parityY = 0, parityC = 0;
+        if (r.Parity != 0) (parityY, parityC) = (r.Parity * pic.Linesize[0], r.Parity * pic.Linesize[1]);
+        int fromY = data[0].O + parityY + x + y * ls, from = parityC + cx + cy * cs;
         if (x < extraX || y < extraY || x + n + extraX > picWidth || y + n + extraY > picHeight)
         {
             // the block with the samples around it, at the start of the buffer; the chroma blocks after it
             HPtr<byte> buf = h.EdgeEmuBuffer;
-            Lib.EmulatedEdgeMc(buf, srcY + (-2 - 2 * ls), ls, ls, n + 5, n + 5, x - 2, y - 2, picWidth, picHeight);
-            srcY = buf + (2 + 2 * ls);
-            CavsDsp.Mc(size, avg, (mx & 3) + ((my & 3) << 2), destY, srcY, ls);
+            Lib.EmulatedEdgeMc(buf, new HPtr<byte>(refY, fromY - 2 - 2 * ls), ls, ls, n + 5, n + 5, x - 2, y - 2, picWidth, picHeight);
+            CavsDsp.Mc(size, avg, dxy, h.Cy + to, buf + (2 + 2 * ls), ls);
             int c = (n >> 1) + 1;
-            Lib.EmulatedEdgeMc(buf, srcCb, cs, cs, c, c, cx, cy, picWidth >> 1, picHeight >> 1);
-            Lib.EmulatedEdgeMc(buf + 10 * cs, srcCr, cs, cs, c, c, cx, cy, picWidth >> 1, picHeight >> 1);
-            (srcCb, srcCr) = (buf, buf + 10 * cs);
+            Lib.EmulatedEdgeMc(buf, data[1] + from, cs, cs, c, c, cx, cy, picWidth >> 1, picHeight >> 1);
+            Lib.EmulatedEdgeMc(buf + 10 * cs, data[2] + from, cs, cs, c, c, cx, cy, picWidth >> 1, picHeight >> 1);
+            CavsDsp.ChromaMc(size, avg, h.Cu + toC, h.Cv + toC, buf, buf + 10 * cs, cs, mx & 7, my & 7);
+            return;
         }
-        else CavsDsp.Mc(size, avg, (mx & 3) + ((my & 3) << 2), destY, srcY, ls);
-        CavsDsp.ChromaMc(size, avg, destCb, destCr, srcCb, srcCr, cs, mx & 7, my & 7);
+        CavsDsp.Mc(size, avg, dxy, new HPtr<byte>(dy, h.Cy.O + to), new HPtr<byte>(refY, fromY), ls);
+        n >>= 1;
+        Span<byte> cb = du.AsSpan(h.Cu.O + toC), cr = dv.AsSpan(h.Cv.O + toC);
+        ReadOnlySpan<byte> sb = data[1].Rest()[from..], sr = data[2].Rest()[from..];
+        if (avg) H264Qpel.ChromaPair<H264Qpel.AvgOp>(cb, cr, cs, sb, sr, cs, n, n, mx & 7, my & 7);
+        else H264Qpel.ChromaPair<H264Qpel.Put>(cb, cr, cs, sb, sr, cs, n, n, mx & 7, my & 7);
     }
 
     internal static void McPartStd(CavsCtx h, int size, int xOffset, int yOffset, int mv)
