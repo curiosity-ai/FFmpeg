@@ -2,6 +2,8 @@
 // (BSD-2-Clause; Copyright (c) 2013, Cisco Systems). See licences/openh264.txt.
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.OpenH264;
 
@@ -161,13 +163,16 @@ internal static class CavlcSyntax
     }
 
     /// <summary>residual_block_cavlc() with <paramref name="last"/> + 1 coefficients. <paramref name="nc"/> 17 is chroma DC.</summary>
-    private static bool WriteBlock(ref BitWriter bits, ReadOnlySpan<short> coefs, int last, bool coded, int nc)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool WriteBlock(ref BitWriter writer, ReadOnlySpan<short> coefs, int last, bool coded, int nc)
     {
+        var bits = writer;
         int tokens = Tables.NcClass[nc] * 17 * 4 * 2;
         uint mask = coded ? Coefs.NonZero(coefs) : 0;
         if (mask == 0)
         {
             bits.Put(Tables.CoeffToken[tokens + 1], Tables.CoeffToken[tokens]);
+            writer = bits;
             return true;
         }
 
@@ -175,17 +180,32 @@ internal static class CavlcSyntax
         int total = BitOperations.PopCount(mask);
         int position = 31 - BitOperations.LeadingZeroCount(mask);
         int zeros = position + 1 - total;
+        // Up to three levels of +-1 at the end only need their signs.
         uint rest = mask;
-        int ones = 0;
-        uint signs = 0;
-        while (rest != 0 && ones < 3)
+        int ones;
+        uint signs;
+        if (Bmi2.IsSupported && coefs.Length == 16)
         {
-            int i = 31 - BitOperations.LeadingZeroCount(rest);
-            int v = coefs[i];
-            if (v != 1 && v != -1) break;
-            ones++;
-            signs = (signs << 1) | (uint)v >> 31;
-            rest ^= 1u << i;
+            var c = Vector256.Create(coefs);
+            uint single = Vector256.Equals(Vector256.Abs(c), Vector256<short>.One).ExtractMostSignificantBits();
+            // One bit per level, the last one on top.
+            uint singles = Bmi2.ParallelBitExtract(single, mask) << (32 - total);
+            ones = Math.Min(BitOperations.LeadingZeroCount(~singles), 3);
+            uint negative = Bmi2.ParallelBitExtract(c.ExtractMostSignificantBits(), mask);
+            signs = (negative >> (total - ones)) & ((1u << ones) - 1);
+            // Leaves the levels before them.
+            rest = Bmi2.ParallelBitDeposit((1u << (total - ones)) - 1, mask);
+        }
+        else
+        {
+            for (ones = 0, signs = 0; rest != 0 && ones < 3; ones++)
+            {
+                int i = 31 - BitOperations.LeadingZeroCount(rest);
+                int v = coefs[i];
+                if (v != 1 && v != -1) break;
+                signs = (signs << 1) | (uint)v >> 31;
+                rest ^= 1u << i;
+            }
         }
         int token = tokens + (total * 4 + ones) * 2;
         bits.Put(Tables.CoeffToken[token + 1] + ones, ((uint)Tables.CoeffToken[token] << ones) + signs);
@@ -242,6 +262,7 @@ internal static class CavlcSyntax
             zeros -= run;
             position = next;
         }
+        writer = bits;
         return true;
     }
 }

@@ -6,45 +6,36 @@ using System.Runtime.CompilerServices;
 
 namespace FFmpeg.Codec.OpenH264;
 
-/// <summary>Most significant bit first. Copy it to a local for a run of writes and store it back.</summary>
+/// <summary>
+/// Most significant bit first, written in groups of 32 bits. Copy it to a local for a run of writes and store it back;
+/// every method called on that local must be inlined, or it lives in memory.
+/// </summary>
 internal struct BitWriter
 {
     public byte[] Buffer;
     public int Position;
-    private uint _bits;
-    private int _left;
+    /// <summary>Bits not written yet, fewer than 32 of them, below what is left of older ones.</summary>
+    private ulong _bits;
+    private int _count;
 
     public BitWriter(byte[] buffer, int position)
     {
         Buffer = buffer;
         Position = position;
-        _left = 32;
     }
 
-    public readonly int BitCount => (Position << 3) + 32 - _left;
+    public readonly int BitCount => (Position << 3) + _count;
 
+    /// <summary>Up to 32 bits.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Put(int n, uint value)
     {
-        if (n < _left)
-        {
-            _bits = (_bits << n) | value;
-            _left -= n;
-        }
-        else
-        {
-            Spill(n - _left, value);
-        }
-    }
-
-    private void Spill(int rest, uint value)
-    {
-        // _left is 32 only when no bit is pending, where the shift count would wrap.
-        uint high = _left == 32 ? 0 : _bits << _left;
-        BinaryPrimitives.WriteUInt32BigEndian(Buffer.AsSpan(Position, 4), high | (value >> rest));
+        _bits = (_bits << n) | value;
+        _count += n;
+        if (_count < 32) return;
+        _count -= 32;
+        BinaryPrimitives.WriteUInt32BigEndian(new Span<byte>(Buffer, Position, 4), (uint)(_bits >> _count));
         Position += 4;
-        _bits = value & ((1u << rest) - 1);
-        _left = 32 - rest;
     }
 
     public void PutFlag(bool value) => Put(1, value ? 1u : 0u);
@@ -78,7 +69,7 @@ internal struct BitWriter
     /// <summary>Fills the last byte with ones, as a CABAC slice needs after its header.</summary>
     public void AlignOnes()
     {
-        int n = _left & 7;
+        int n = -_count & 7;
         if (n != 0) Put(n, (1u << n) - 1);
         Flush();
     }
@@ -87,17 +78,16 @@ internal struct BitWriter
     public void PutTrailing()
     {
         Put(1, 1);
-        int n = _left & 7;
+        int n = -_count & 7;
         if (n != 0) Put(n, 0);
         Flush();
     }
 
     private void Flush()
     {
-        int bytes = (32 - _left) >> 3;
+        int bytes = _count >> 3;
         for (int i = bytes - 1; i >= 0; i--) Buffer[Position++] = (byte)(_bits >> (8 * i));
-        _bits = 0;
-        _left = 32;
+        _count = 0;
     }
 }
 
