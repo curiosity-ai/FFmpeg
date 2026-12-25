@@ -272,7 +272,7 @@ internal sealed class Vp9Dsp<P>() : Vp9Dsp(P.Depth, P.Size) where P : struct, IP
         }
         // the function clears what it reads, and the coefficients are still needed
         int n = tx == 4 ? 16 : 16 << (2 * tx);
-        if (tx is 2 or 3) n = Vp9Itxfm.Extent(tx, (type & 1) << 1 | type >> 1, eob) * (4 << tx);
+        if (tx is 2 or 3) n = Vp9Scan.Get(tx, type).Extent(eob);
         var from = coeff.AsSpan(c, n);
         if (n == 16) Vector512.Create((ReadOnlySpan<int>)from).CopyTo(_coef);
         else from.CopyTo(_coef);
