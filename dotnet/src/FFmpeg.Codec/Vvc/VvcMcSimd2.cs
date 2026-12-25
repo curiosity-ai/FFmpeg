@@ -462,6 +462,89 @@ internal sealed partial class VvcDsp<P>
         return chroma ? low : low | (ulong)(uint)((byte)t[4] | (byte)t[5] << 8 | (byte)t[6] << 16 | (byte)t[7] << 24) << 32;
     }
 
+    // ------------------------------------------------------------------ reference picture resampling
+
+    /// <summary>The coefficients of the columns, 64 for 8 columns, and the intermediate rows; only for streams with scaled references.</summary>
+    private short[]? _scaleTaps, _scaleRows;
+    private readonly int[] _scaleAt = new int[S + 8];
+
+    /// <summary>
+    /// Every column has its own position and filter, every row as well. 8 columns are filtered at a time: with 8 taps their products
+    /// are summed by two horizontal additions, with 4 taps by one.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ScaleAvx2(short[] dst, int d, byte[] src, int off, int stride, int rows, int x0, int y0, int dx, int dy, int h, HPtr<sbyte> hf, HPtr<sbyte> vf, int w, bool chroma)
+    {
+        int taps = chroma ? 4 : 8, c = chroma ? 1 : 0, shiftX = 6 - c, mask = (16 << c) - 1;
+        if (_scaleRows is null || _scaleRows.Length < rows * S) _scaleRows = new short[Math.Max(rows, 2 * S + 16) * S];
+        short[] tmp = _scaleRows, t = _scaleTaps ??= new short[8 * S];
+        int[] at = _scaleAt;
+        int columns = w + 7 & ~7;
+        for (int i = 0; i < columns; i++)
+        {
+            // columns past the end repeat the last one
+            int tx = x0 + dx * Math.Min(i, w - 1), first = 8 * (i & ~7), k = i & 7;
+            at[i] = ((tx >> 10) - (x0 >> 10) - (chroma ? 1 : 3)) * P.Size;
+            var f = (hf + (tx >> shiftX & mask) * taps).Span(taps);
+            // two columns share a half of a vector with 4 taps
+            int o = chroma ? first + (k >> 1 & 1) * 16 + (k >> 2) * 8 + (k & 1) * 4 : first + (k & 3) * 16 + (k >> 2) * 8;
+            for (int j = 0; j < f.Length; j++) t[o + j] = f[j];
+        }
+
+        off -= (chroma ? 1 : 3) * stride;
+        int shift = P.Depth - 8;
+        for (int i = 0; i < columns; i += 8)
+        {
+            var a = new ReadOnlySpan<int>(at, i, 8);
+            int o = 8 * i;
+            Vector256<short> t0 = Load(t, o), t1 = Load(t, o + 16);
+            if (chroma)
+            {
+                for (int y = 0, s = off, r = i; y < rows; y++, s += stride, r += S)
+                {
+                    var m0 = Madd(Vector256.Create(Vector128.Create(LoadFour(src, s + a[0]), LoadFour(src, s + a[1])), Vector128.Create(LoadFour(src, s + a[4]), LoadFour(src, s + a[5]))).AsInt16(), t0);
+                    var m1 = Madd(Vector256.Create(Vector128.Create(LoadFour(src, s + a[2]), LoadFour(src, s + a[3])), Vector128.Create(LoadFour(src, s + a[6]), LoadFour(src, s + a[7]))).AsInt16(), t1);
+                    Store(tmp, r, Narrow8(Avx2.HorizontalAdd(m0, m1) >> shift));
+                }
+                continue;
+            }
+            Vector256<short> t2 = Load(t, o + 32), t3 = Load(t, o + 48);
+            for (int y = 0, s = off, r = i; y < rows; y++, s += stride, r += S)
+            {
+                var m0 = Madd(Vector256.Create(LoadHalf(src, s + a[0]), LoadHalf(src, s + a[4])), t0);
+                var m1 = Madd(Vector256.Create(LoadHalf(src, s + a[1]), LoadHalf(src, s + a[5])), t1);
+                var m2 = Madd(Vector256.Create(LoadHalf(src, s + a[2]), LoadHalf(src, s + a[6])), t2);
+                var m3 = Madd(Vector256.Create(LoadHalf(src, s + a[3]), LoadHalf(src, s + a[7])), t3);
+                Store(tmp, r, Narrow8(Avx2.HorizontalAdd(Avx2.HorizontalAdd(m0, m1), Avx2.HorizontalAdd(m2, m3)) >> shift));
+            }
+        }
+
+        for (int y = 0; y < h; y++, d += S)
+        {
+            int ty = y0 + dy * y, r = ((ty >> 10) - (y0 >> 10)) * S;
+            ulong f = Filter(vf + (ty >> shiftX & mask) * taps, chroma);
+            Vector256<short> c0 = Taps(f, 0), c1 = Taps(f, 1), c2 = Taps(f, 2), c3 = Taps(f, 3);
+            for (int x = 0; x < w; x += 16, r += 16)
+            {
+                Vector256<short> a = Load(tmp, r), b = Load(tmp, r + S), e = Load(tmp, r + 2 * S), g = Load(tmp, r + 3 * S);
+                Vector256<int> lo = Madd(Avx2.UnpackLow(a, b), c0) + Madd(Avx2.UnpackLow(e, g), c1), hi = Madd(Avx2.UnpackHigh(a, b), c0) + Madd(Avx2.UnpackHigh(e, g), c1);
+                if (!chroma)
+                {
+                    (a, b, e, g) = (Load(tmp, r + 4 * S), Load(tmp, r + 5 * S), Load(tmp, r + 6 * S), Load(tmp, r + 7 * S));
+                    lo += Madd(Avx2.UnpackLow(a, b), c2) + Madd(Avx2.UnpackLow(e, g), c3);
+                    hi += Madd(Avx2.UnpackHigh(a, b), c2) + Madd(Avx2.UnpackHigh(e, g), c3);
+                }
+                Store(dst, d + x, Avx2.PackSignedSaturate(lo >> 6, hi >> 6));
+            }
+        }
+    }
+
+    /// <summary>4 samples as 16 bit values.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong LoadFour(byte[] a, int i) => P.Size == 2
+        ? BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(a, i, 8))
+        : Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt32LittleEndian(new ReadOnlySpan<byte>(a, i, 4))).AsByte()).AsUInt64().ToScalar();
+
     // ------------------------------------------------------------------ edges
 
     /// <summary>

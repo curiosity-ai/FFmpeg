@@ -127,6 +127,11 @@ internal sealed partial class VvcDsp<P>
         int shiftX = 6 - chroma, bits = 4 + chroma;
         int px = SCALED_INT(x0), py = SCALED_INT(y0);
         int rows = srcHeight + extra;
+        if (Simd256)
+        {
+            ScaleAvx2(dst.A, dst.O, _src.A!, _src.O, srcStride, rows, x0, y0, dx, dy, h, hf, vf, w, chroma != 0);
+            return;
+        }
         srcStride >>= P.Size - 1;
         if (_scaled is null || _scaled.Length < rows * w) _scaled = new int[Math.Max(rows * w, 128 * 320)];
         int[] tmp = _scaled;
