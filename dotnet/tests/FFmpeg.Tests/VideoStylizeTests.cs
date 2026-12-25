@@ -111,6 +111,8 @@ public class VideoStylizeTests
         format=yuv420p10le,pixelize=w=9:h=33:mode=max:planes=5
         format=gbrp16le,pixelize=w=1:h=3
         lenscorrection=k1=-0.2:k2=0.1
+        odd lenscorrection=k1=0.4:k2=0.3:cx=0.2:fc=red
+        odd format=yuv444p10le,lenscorrection=k1=0.4:k2=0.3:fc=blue
         lenscorrection=k1=0.3:k2=0.2:cx=0.3:cy=0.7:i=bilinear:fc=red
         odd lenscorrection=k1=0.3:k2=-0.4:i=1:fc=blue@0.3
         format=gbrap,lenscorrection=k1=0.3:k2=-0.4:i=1:fc=yellow@0.3

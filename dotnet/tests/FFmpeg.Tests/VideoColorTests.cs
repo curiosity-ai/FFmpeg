@@ -136,6 +136,13 @@ public class VideoColorTests
         odd format=rgba,colorchannelmixer=.393:.769:.189:0.1:.349:.686:.168:-0.2:.272:.534:.131:0.3:0.5:0:0:0.4
         format=bgr0,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5
         format=gbrp,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=lum:pa=0.7
+        format=gbrp,colorchannelmixer=2:-2:2:0:-2:2:-1.7:0:.3:-2:2
+        odd format=bgr24,colorchannelmixer=.393:.769:-.189:0:.349:1.686:.168:0:.272:-1.534:2
+        odd format=argb,colorchannelmixer=2:2:2:2:-2:-2:-2:-2:2:-2:2:-2:-2:-2:1:2
+        odd format=gbrap,colorchannelmixer=.393:.769:-.189:0.1:.349:1.686:.168:-0.2:.272:-1.534:2:0.3:0.5:0.1:0:0.4
+        odd format=gbrp10le,colorchannelmixer=.393:.769:-.189:0:.349:1.686:.168:0:.272:-1.534:2
+        odd format=gbrap12le,colorchannelmixer=2:2:2:2:-2:-2:-2:-2:2:-2:2:-2:-2:-2:1:2
+        scale=5:7:flags=neighbor,format=gbrap,colorchannelmixer=.5:.5:.5:.5
         format=rgb24,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=max:pa=1
         format=rgb48le,colorchannelmixer=rr=0.3:gr=1.2:bb=-1:br=1.5:pc=avg:pa=1
         format=gbrp10le,colorchannelmixer=rr=0.3:gr=1.2:bb=0.4:br=0.3:pc=sum:pa=1

@@ -1075,31 +1075,48 @@ internal static class Rgb8Kernel
         {
             var x = (Vector256.Clamp(idx + _pre, Vector256<int>.Zero, _max) * cy + yb) >> 16;
             x = Vector256.Clamp(x, Vector256<int>.Zero, Vector256.Create(255));
-            return Avx2.ShiftLeftLogical(Avx2.ShiftRightLogical((x + _add) * _mul, _shr), _shl);
+            // both factors fit in 15 bits
+            return Avx2.ShiftLeftLogical(Avx2.ShiftRightLogical(Avx2.MultiplyAddAdjacent((x + _add).AsInt16(), _mul.AsInt16()).AsInt32(), _shr), _shl);
         }
 
         public Vector256<int> Pre => _pre;
-        public Low512 Wide() => new(Twice(_max), Twice(_add), Twice(_mul), _shr, _shl);
+        public Low16 Short(int offset) => new(pre + offset, max, add, mul << 16 - shr, 1 << shl);
     }
 
-    /// <summary>Low for 16 values; the caller adds <see cref="Low.Pre"/>.</summary>
-    private readonly struct Low512(Vector512<int> max, Vector512<int> add, Vector512<int> mul, Vector128<int> shr, Vector128<int> shl)
+    /// <summary>Low for 16 values in 16 bits.</summary>
+    private readonly struct Low16(int pre, int max, int add, int mul, int shl)
     {
-        private readonly Vector512<int> _max = max, _add = add, _mul = mul;
-        private readonly Vector128<int> _shr = shr, _shl = shl;
+        private readonly Vector256<short> _pre = Vector256.Create((short)pre), _max = Vector256.Create((short)max), _shl = Vector256.Create((short)shl);
+        private readonly Vector256<ushort> _add = Vector256.Create((ushort)add), _mul = Vector256.Create((ushort)mul);
 
+        /// <summary>y and c are the parts of the index.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Vector512<int> Eval(Vector512<int> idx, Vector512<int> cy, Vector512<int> yb)
+        public Vector256<short> Eval(Vector256<short> y, Vector256<short> c, in Slope16 slope)
         {
-            var x = (Vector512.Min(Vector512.Max(idx, Vector512<int>.Zero), _max) * cy + yb) >> 16;
-            x = Vector512.Min(Vector512.Max(x, Vector512<int>.Zero), Vector512.Create(255)) + _add;
-            // both factors fit in 15 bits
-            return Avx512F.ShiftLeftLogical(Avx512F.ShiftRightLogical(Avx512BW.MultiplyAddAdjacent(x.AsInt16(), _mul.AsInt16()).AsInt32(), _shr), _shl);
+            var x = Vector256.Min(Vector256.Max(Avx2.AddSaturate(y, Avx2.AddSaturate(c, _pre)), Vector256<short>.Zero), _max);
+            x = Vector256.Min(Vector256.Max(slope.Eval(x), Vector256<short>.Zero), Vector256.Create((short)255));
+            return Avx2.MultiplyHigh(x.AsUInt16() + _add, _mul).AsInt16() * _shl;
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<int> Twice(Vector256<int> v) => Vector512.Create(v, v);
+    /// <summary>(x * cy + yb) >> 16 for x from 0 to 2047, exact in 16 bits.</summary>
+    private readonly struct Slope16(int cy, int yb)
+    {
+        private readonly Vector256<ushort> _cy = Vector256.Create((ushort)cy), _yb = Vector256.Create((ushort)yb);
+        // one more, for the carry that is taken back
+        private readonly Vector256<short> _cyHigh = Vector256.Create((short)-(cy >> 16)), _ybHigh = Vector256.Create((short)((yb >> 16) + 1));
+
+        public static bool Fits(long cy, long yb) => cy is >= 0 and < 1 << 17 && yb is > -(1 << 30) and < 1 << 30;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<short> Eval(Vector256<short> x)
+        {
+            var low = x.AsUInt16() * _cy + _yb;
+            // -1 without a carry
+            var none = Vector256.Equals(Vector256.Max(low, _yb), low).AsInt16();
+            return Avx2.MultiplyHigh(x.AsUInt16(), _cy).AsInt16() + (x & _cyHigh) + _ybHigh + none;
+        }
+    }
 
     /// <summary>8, 12, 15 and 16 bits per pixel, bit-exact with the lookup tables; returns the number of chroma samples done.</summary>
     public static int RunLow(Span<byte> row, ReadOnlySpan<int> ys, ReadOnlySpan<int> us, ReadOnlySpan<int> vs,
@@ -1145,26 +1162,22 @@ internal static class Rgb8Kernel
         var kG = Vector256.Create(c.YOffs - (int)(c.IncGU >> 9) - (int)(c.IncGV >> 9));
         var v255 = Vector256.Create(255);
         int i = 0;
-        var (zdr, zdg, zdb, zcy, zyb) = (Twice(vdr + lr.Pre + kR), Twice(vdg + lg.Pre + kG), Twice(vdb + lb.Pre + kB), Twice(cy), Twice(yb));
-        var (wr, wg, wb) = (lr.Wide(), lg.Wide(), lb.Wide());
-        var twin = Vector512.Create(0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7);
+        bool small = Slope16.Fits(c.Cy, c.Yb + 0x8000);
+        var slope = new Slope16((int)c.Cy, (int)c.Yb + 0x8000);
+        Low16 sr = lr.Short(c.YOffs - (int)(c.IncR >> 9)), sg = lg.Short(c.YOffs - (int)(c.IncGU >> 9) - (int)(c.IncGV >> 9)), sb = lb.Short(c.YOffs - (int)(c.IncB >> 9));
+        var (sdr, sdg, sdb) = (Words(vdr, vdr), Words(vdg, vdg), Words(vdb, vdb));
         for (int x = 0; x <= w - 16; x += 16, i += 8)
         {
             var u = Vector256.Clamp(Vector256.Create(us.Slice(i, 8)), Vector256<int>.Zero, v255);
             var v = Vector256.Clamp(Vector256.Create(vs.Slice(i, 8)), Vector256<int>.Zero, v255);
-            if (Avx512BW.IsSupported)
+            if (small)
             {
-                var yy = Vector512.Create(ys.Slice(x, 16));
-                var cr = Avx512F.PermuteVar16x32(((v * incR) >> 16).ToVector512(), twin);
-                var cg = Avx512F.PermuteVar16x32((((u * incGU) >> 16) + ((v * incGV) >> 16)).ToVector512(), twin);
-                var cb = Avx512F.PermuteVar16x32(((u * incB) >> 16).ToVector512(), twin);
-                var z = wr.Eval(yy + zdr + cr, zcy, zyb) + wg.Eval(yy + zdg + cg, zcy, zyb) + wb.Eval(yy + zdb + cb, zcy, zyb);
-                if (bpp <= 8) Avx512F.ConvertToVector128Byte(z).CopyTo(row.Slice(x));
-                else
-                {
-                    var words = Avx512F.ConvertToVector256Int16(z).AsByte();
-                    (f.BE ? Avx2.Shuffle(words, Pixels.Swap16Mask256) : words).CopyTo(row.Slice(2 * x));
-                }
+                var y = Words(Vector256.Create(ys.Slice(x, 8)), Vector256.Create(ys.Slice(x + 8, 8)));
+                var rg = Avx2.PackSignedSaturate((v * incR) >> 16, ((u * incGU) >> 16) + ((v * incGV) >> 16));
+                var bb = Avx2.PackSignedSaturate((u * incB) >> 16, Vector256<int>.Zero);
+                var z = sr.Eval(y + sdr, Avx2.UnpackLow(rg, rg), slope) + sg.Eval(y + sdg, Avx2.UnpackHigh(rg, rg), slope) + sb.Eval(y + sdb, Avx2.UnpackLow(bb, bb), slope);
+                if (bpp <= 8) Sse2.PackUnsignedSaturate(z.GetLower(), z.GetUpper()).CopyTo(row.Slice(x));
+                else (f.BE ? Avx2.Shuffle(z.AsByte(), Pixels.Swap16Mask256) : z.AsByte()).CopyTo(row.Slice(2 * x));
                 continue;
             }
             var r = ((v * incR) >> 16) + kR;
@@ -1185,6 +1198,9 @@ internal static class Rgb8Kernel
         }
         return i;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Words(Vector256<int> a, Vector256<int> b) => Avx2.Permute4x64(Avx2.PackSignedSaturate(a, b).AsInt64(), 0xD8).AsInt16();
 
     /// <summary>Stores 16 pixels of 32-bit RGB; the alpha byte takes the remaining position.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

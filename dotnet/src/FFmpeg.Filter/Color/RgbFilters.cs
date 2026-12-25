@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -279,6 +280,7 @@ public sealed class ColorChannelMixerFilter : RgbFilter
     private int _preserve;
     private float _amount;
     private int[] _table = [];
+    private ulong[] _packed = [], _sums = [];
     private bool _alpha;
 
     protected internal override void ConfigureOutput(Link o)
@@ -287,6 +289,11 @@ public sealed class ColorChannelMixerFilter : RgbFilter
         for (int i = 0; i < 16; i++) _k[i] = Options.D($"{names[i / 4]}{names[i % 4]}");
         (_preserve, _amount, _alpha) = (Options.I("pc"), (float)Options.D("pa"), In.Desc.NbComponents == 4);
         if (Depth == 32) return;
+        if (Packs)
+        {
+            PackTable();
+            return;
+        }
         // four outputs per input value and component
         _table = new int[16 << Depth];
         for (int c = 0; c < 4; c++)
@@ -301,9 +308,145 @@ public sealed class ColorChannelMixerFilter : RgbFilter
     {
         if (Depth == 32) { base.OnFrame(pad, f); return; }
         MakeWritable(f);
-        if (Depth > 8) Process<U16>(f);
+        if (Packs && Depth == 8) Bytes(f);
+        else if (Packs) Words(f);
+        else if (Depth > 8) Process<U16>(f);
         else Process<U8>(f);
         Send(0, f);
+    }
+
+    /// <summary>The sums fit in 16 bits; formats with 9 to 12 bits are planar.</summary>
+    private bool Packs => _preserve == 0 && (Depth == 8 || Depth <= 12 && Layout.Step == 1);
+
+    /// <summary>Added to every 16-bit lane of the packed table, so that no lane borrows from the next one: the factors are within +-2.</summary>
+    private int Bias => 2 << Depth;
+
+    /// <summary>For each input sample the four outputs in the lanes of an ulong. Inputs and lanes are in the order of the bytes of a pixel; planes are in the order r, g, b, a.</summary>
+    private void PackTable()
+    {
+        int n = Layout.Step == 1 ? Layout.Count : Layout.Step, size = 1 << Depth;
+        _packed = new ulong[n * size];
+        _sums = new ulong[In.Width + 7 & ~7];
+        Span<int> component = [-1, -1, -1, -1];
+        for (int c = 0; c < Layout.Count; c++) component[Layout.Step == 1 ? c : Layout.Offset(c)] = c;
+        for (int i = 0; i < n; i++)
+            for (int v = 0; v < size; v++)
+            {
+                ulong t = 0;
+                for (int o = 0; o < n; o++)
+                {
+                    // a byte without a component stays as it is
+                    int c = component[i], d = component[o], k = c < 0 || d < 0 ? i == o ? v : 0 : (int)Math.Round(v * _k[4 * d + c]);
+                    t |= (ulong)(k + Bias) << 16 * o;
+                }
+                _packed[size * i + v] = t;
+            }
+    }
+
+    private void Bytes(Frame f)
+    {
+        int w = f.Width, step = Layout.Step, n = step == 1 ? Layout.Count : step;
+        ReadOnlySpan<ulong> t0 = _packed.AsSpan(0, 256), t1 = _packed.AsSpan(256, 256), t2 = _packed.AsSpan(512, 256), t3 = n == 4 ? _packed.AsSpan(768, 256) : t2;
+        var sums = _sums.AsSpan(0, w);
+        for (int y = 0; y < f.Height; y++)
+        {
+            if (step == 1)
+            {
+                Span<byte> r = Layout.Row(f, 0, y)[..w], g = Layout.Row(f, 1, y)[..w], b = Layout.Row(f, 2, y)[..w], a = n == 4 ? Layout.Row(f, 3, y)[..w] : r;
+                if (n == 4) for (int x = 0; x < sums.Length; x++) sums[x] = t0[r[x]] + t1[g[x]] + t2[b[x]] + t3[a[x]];
+                else for (int x = 0; x < sums.Length; x++) sums[x] = t0[r[x]] + t1[g[x]] + t2[b[x]];
+                StorePlanes(sums, r, g, b, n == 4 ? a : default, n * Bias);
+                continue;
+            }
+            var d = f.Row(0, y, w * step);
+            ReadOnlySpan<byte> s = d;
+            if (n == 4)
+                for (int x = 0; x < sums.Length; x++, s = s[4..])
+                {
+                    uint v = BinaryPrimitives.ReadUInt32LittleEndian(s);
+                    sums[x] = t0[(byte)v] + t1[(byte)(v >> 8)] + t2[(byte)(v >> 16)] + t3[(byte)(v >> 24)];
+                }
+            else
+                for (int x = 0; x < sums.Length; x++, s = s[3..]) sums[x] = t0[s[0]] + t1[s[1]] + t2[s[2]];
+            StorePacked(sums, d, step, step * Bias);
+        }
+    }
+
+    private void Words(Frame f)
+    {
+        int w = f.Width, n = Layout.Count, size = 1 << Depth, max = Max;
+        ReadOnlySpan<ulong> t0 = _packed.AsSpan(0, size), t1 = _packed.AsSpan(size, size), t2 = _packed.AsSpan(2 * size, size), t3 = n == 4 ? _packed.AsSpan(3 * size, size) : t2;
+        var sums = _sums.AsSpan(0, w);
+        for (int y = 0; y < f.Height; y++)
+        {
+            ReadOnlySpan<byte> r = Layout.Row(f, 0, y), g = Layout.Row(f, 1, y), b = Layout.Row(f, 2, y);
+            for (int x = 0; x < sums.Length; x++) sums[x] = t0[U16.Get(r, x) & max] + t1[U16.Get(g, x) & max] + t2[U16.Get(b, x) & max];
+            if (n == 4)
+            {
+                ReadOnlySpan<byte> a = Layout.Row(f, 3, y);
+                for (int x = 0; x < sums.Length; x++) sums[x] += t3[U16.Get(a, x) & max];
+            }
+            for (int c = 0; c < n; c++) StoreWords(sums, Layout.Row(f, c, y), c, n * Bias, max);
+        }
+    }
+
+    /// <summary>One lane of the sums.</summary>
+    private static void StoreWords(ReadOnlySpan<ulong> s, Span<byte> d, int lane, int bias, int max)
+    {
+        int x = 0;
+        if (Avx2.IsSupported)
+        {
+            var (vb, vm, mask, count) = (Vector256.Create(bias), Vector256.Create(max), Vector256.Create(0xffffUL), Vector128.CreateScalar(16L * lane));
+            for (; x <= s.Length - 8; x += 8)
+            {
+                var lo = (Avx2.ShiftRightLogical(Vector256.Create(s.Slice(x, 4)), count.AsUInt64()) & mask).AsInt32();
+                var hi = (Avx2.ShiftRightLogical(Vector256.Create(s.Slice(x + 4, 4)), count.AsUInt64()) & mask).AsInt32();
+                var v = Avx2.Permute4x64(Avx.Shuffle(lo.AsSingle(), hi.AsSingle(), 0x88).AsInt64(), 0xD8).AsInt32();
+                U16.Store8(d, x, Vector256.Min(Vector256.Max(v - vb, Vector256<int>.Zero), vm));
+            }
+        }
+        for (; x < s.Length; x++) U16.Put(d, x, Math.Clamp((int)(ushort)(s[x] >> 16 * lane) - bias, 0, max));
+    }
+
+    /// <summary>Eight pixels of four bytes from the sums of n table entries.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Clip(ReadOnlySpan<ulong> s, int x, Vector256<short> bias) =>
+        Avx2.Permute4x64(Avx2.PackUnsignedSaturate(Vector256.Create(s.Slice(x, 4)).AsInt16() - bias, Vector256.Create(s.Slice(x + 4, 4)).AsInt16() - bias).AsInt64(), 0xD8).AsByte();
+
+    private static byte Clip(ulong s, int lane, int bias) => (byte)Math.Clamp((int)(ushort)(s >> 16 * lane) - bias, 0, 255);
+
+    private static void StorePacked(ReadOnlySpan<ulong> s, Span<byte> d, int step, int bias)
+    {
+        int x = 0;
+        if (Avx2.IsSupported)
+        {
+            var v = Vector256.Create((short)bias);
+            for (; x <= s.Length - 8 && step * x + PackedRgb.Need(step) <= d.Length; x += 8) PackedRgb.Store(d, x, step, Clip(s, x, v).AsInt32());
+        }
+        for (; x < s.Length; x++) for (int i = 0; i < step; i++) d[step * x + i] = Clip(s[x], i, bias);
+    }
+
+    private static void StorePlanes(ReadOnlySpan<ulong> s, Span<byte> r, Span<byte> g, Span<byte> b, Span<byte> a, int bias)
+    {
+        int x = 0, n = a.IsEmpty ? 3 : 4;
+        if (Avx2.IsSupported)
+        {
+            var vb = Vector256.Create((short)bias);
+            var pick = Vector256.Create((byte)0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15, 0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+            for (; x <= s.Length - 8; x += 8)
+            {
+                var v = Avx2.PermuteVar8x32(Avx2.Shuffle(Clip(s, x, vb), pick).AsInt32(), Vector256.Create(0, 4, 1, 5, 2, 6, 3, 7)).AsUInt64();
+                BinaryPrimitives.WriteUInt64LittleEndian(r[x..], v.GetElement(0));
+                BinaryPrimitives.WriteUInt64LittleEndian(g[x..], v.GetElement(1));
+                BinaryPrimitives.WriteUInt64LittleEndian(b[x..], v.GetElement(2));
+                if (n == 4) BinaryPrimitives.WriteUInt64LittleEndian(a[x..], v.GetElement(3));
+            }
+        }
+        for (; x < s.Length; x++)
+        {
+            (r[x], g[x], b[x]) = (Clip(s[x], 0, bias), Clip(s[x], 1, bias), Clip(s[x], 2, bias));
+            if (n == 4) a[x] = Clip(s[x], 3, bias);
+        }
     }
 
     private void Process<T>(Frame f) where T : struct, IPix

@@ -215,7 +215,8 @@ public sealed class TMidEqualizerFilter : VideoFilter
     private Frame?[] _frames = [];
     private float[][][] _hist = [];
     private float[] _kernel = [], _change = [];
-    private int[] _pos = [], _map = [];
+    private int[] _pos = [], _map = [], _counts = [];
+    private readonly byte[] _bytes = new byte[256];
 
     protected internal override void ConfigureInput(Link l)
     {
@@ -228,6 +229,7 @@ public sealed class TMidEqualizerFilter : VideoFilter
         _change = new float[_size];
         _pos = new int[_n];
         _map = new int[_size];
+        _counts = new int[Math.Max(4 * 256, _size)];
         _frames = new Frame?[_n];
         _hist = new float[l.Desc.PlaneCount][][];
         for (int p = 0; p < _hist.Length; p++)
@@ -242,21 +244,46 @@ public sealed class TMidEqualizerFilter : VideoFilter
         for (int p = 0; p < _hist.Length; p++)
         {
             var h = _hist[p][slot];
-            Array.Clear(h);
-            int w = PlaneW(p), max = _size - 1;
+            Array.Clear(_counts);
+            int w = PlaneW(p), height = PlaneH(p);
             float size = _size;
-            for (int y = 0; y < PlaneH(p); y++)
+            if (Depth <= 8)
             {
-                if (Depth <= 8) foreach (byte b in f.Row(p, y, w)) h[Math.Min(b, max)]++;
-                else
+                for (int y = 0; y < height; y++) Count(f.Row(p, y, w), _counts);
+                for (int i = 0; i < 256; i++) _counts[i] += _counts[256 + i] + _counts[512 + i] + _counts[768 + i];
+            }
+            else
+            {
+                Span<int> c = _counts.AsSpan(0, _size);
+                for (int y = 0; y < height; y++)
                 {
-                    var r = f.Row(p, y, 2 * w);
-                    for (int x = 0; x < w; x++) h[Math.Min(U16.Get(r, x), max)]++;
+                    ReadOnlySpan<byte> r = f.Row(p, y, 2 * w);
+                    for (; r.Length >= 2; r = r[2..]) c[Math.Min(System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(r), c.Length - 1)]++;
                 }
             }
-            for (int i = 0; i < h.Length; i++) h[i] /= size;
+            // C counts in floats, which stop at 2^24
+            for (int i = 0; i < h.Length; i++) h[i] = Math.Min(_counts[i], 1 << 24) / size;
             for (int i = 1; i < h.Length; i++) h[i] += h[i - 1];
         }
+    }
+
+    /// <summary>Counts in four tables in turn: runs of equal samples need not wait for the count before.</summary>
+    private static void Count(ReadOnlySpan<byte> r, int[] counts)
+    {
+        Span<int> a = counts.AsSpan(0, 256), b = counts.AsSpan(256, 256), c = counts.AsSpan(512, 256), d = counts.AsSpan(768, 256);
+        for (; r.Length >= 8; r = r[8..])
+        {
+            ulong v = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(r);
+            a[(byte)v]++;
+            b[(byte)(v >> 8)]++;
+            c[(byte)(v >> 16)]++;
+            d[(byte)(v >> 24)]++;
+            a[(byte)(v >> 32)]++;
+            b[(byte)(v >> 40)]++;
+            c[(byte)(v >> 48)]++;
+            d[(byte)(v >> 56)]++;
+        }
+        foreach (byte v in r) a[v]++;
     }
 
     private void Repeat(Frame f)
@@ -310,20 +337,27 @@ public sealed class TMidEqualizerFilter : VideoFilter
                 int w = PlaneW(p), h = PlaneH(p);
                 if ((Options.I("planes") >> p & 1) == 0) { CopyPlane(o, p, s, p, w * (Depth > 8 ? 2 : 1), h); continue; }
                 Contrast(_hist[p]);
-                if (Depth > 8) Apply<U16>(s, o, p, w, h); else Apply<U8>(s, o, p, w, h);
+                Apply(s, o, p, w, h);
             }
         }
         _cur = _cur + 1 >= _n ? 0 : _cur + 1;
         Send(0, o);
     }
 
-    private void Apply<T>(Frame s, Frame o, int p, int w, int h) where T : struct, IPix
+    private void Apply(Frame s, Frame o, int p, int w, int h)
     {
+        if (Depth <= 8)
+        {
+            for (int i = 0; i < _bytes.Length; i++) _bytes[i] = (byte)(int)MathF.Round(_change[i]);
+            for (int y = 0; y < h; y++) FilterUtil.Lookup(s.Row(p, y, w), o.Row(p, y, w), _bytes);
+            return;
+        }
         for (int i = 0; i < _map.Length; i++) _map[i] = (int)MathF.Round(_change[i]);
+        ReadOnlySpan<int> map = _map;
         for (int y = 0; y < h; y++)
         {
-            Span<byte> a = s.Row(p, y, w * T.Size), d = o.Row(p, y, w * T.Size);
-            for (int x = 0; x < w; x++) T.Put(d, x, _map[Math.Min(T.Get(a, x), _map.Length - 1)]);
+            Span<byte> a = s.Row(p, y, w * 2), d = o.Row(p, y, w * 2);
+            for (int x = 0; x < w; x++) U16.Put(d, x, map[Math.Min(U16.Get(a, x), map.Length - 1)]);
         }
     }
 

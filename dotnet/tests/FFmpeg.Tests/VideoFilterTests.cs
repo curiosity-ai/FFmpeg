@@ -274,6 +274,8 @@ public class VideoFilterTests
         P separatefields,weave,idet=half_life=3
         P setfield=tff,idet=analyze_interlaced_flag=4
         P format=yuv420p10le,idet=1.01:1.1:2
+        P scale=101:57:flags=neighbor,format=yuv444p,interlace,idet=1.0001:1.0001:1.0001
+        P scale=101:57:flags=neighbor,format=yuv422p16le,interlace,idet=1.0001:1.0001:1.0001
         P scdet
         P scdet=t=0.2
         P scdet=t=0.1:sc_pass=1

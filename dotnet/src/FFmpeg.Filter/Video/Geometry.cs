@@ -396,17 +396,20 @@ internal static class FilterUtil
     /// <summary>(int64_t)x with the x86 result for values out of range.</summary>
     public static long ToLong(double x) => x is >= -9223372036854775808.0 and < 9223372036854775808.0 ? (long)x : long.MinValue;
 
-    public static void Lookup(Span<byte> r, byte[] table)
+    public static void Lookup(Span<byte> r, byte[] table) => Lookup(r, r, table);
+
+    /// <summary>d[x] = table[s[x]]; both rows may be the same.</summary>
+    public static void Lookup(ReadOnlySpan<byte> s, Span<byte> d, byte[] table)
     {
         var t = table.AsSpan(0, 256);
-        for (; r.Length >= 8; r = r[8..])
+        for (; d.Length >= 8; d = d[8..], s = s[8..])
         {
-            ulong v = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(r);
+            ulong v = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(s);
             uint a = t[(byte)v] | (uint)t[(byte)(v >> 8)] << 8 | (uint)t[(byte)(v >> 16)] << 16 | (uint)t[(byte)(v >> 24)] << 24;
             uint b = t[(byte)(v >> 32)] | (uint)t[(byte)(v >> 40)] << 8 | (uint)t[(byte)(v >> 48)] << 16 | (uint)t[(byte)(v >> 56)] << 24;
-            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(r, a | (ulong)b << 32);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(d, a | (ulong)b << 32);
         }
-        for (int x = 0; x < r.Length; x++) r[x] = t[r[x]];
+        for (int x = 0; x < d.Length; x++) d[x] = t[s[x]];
     }
 
     /// <summary>The same for rows of little-endian 16-bit samples.</summary>

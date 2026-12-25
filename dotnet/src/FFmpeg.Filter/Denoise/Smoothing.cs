@@ -101,17 +101,12 @@ public sealed class GradfunFilter : VideoFilter
                 int mod = (y + r) / 2 % r;
                 BlurLine(mod, mod != 0 ? mod - 1 : r - 1, f.Row(p, y + r, w), f.Row(p, y + r + 1, w), stride, half);
                 var dc = _dc.AsSpan(Pad);
-                int x, v = 0;
-                for (x = 0; x < r; x++) v += dc[x];
-                for (; x < half; x++)
-                {
-                    v += dc[x] - dc[x - r];
-                    dc[x - r] = (ushort)((uint)v * factor >> 16);
-                }
-                for (; x < (w + r + 1) / 2; x++) dc[x - r] = (ushort)((uint)v * factor >> 16);
+                uint v = 0;
+                for (int x = 0; x < r; x++) v += dc[x];
+                v = SlideMean(dc[..half], r, v, factor);
+                dc[(half - r)..((w + r + 1) / 2 - r)].Fill((ushort)(v * factor >> 16));
                 _dc.AsSpan(Pad - r / 2, r / 2).Fill(dc[0]);
-                ReadOnlySpan<ushort> from = _dc.AsSpan(Pad - r / 2);
-                for (x = 0; 2 * x < w; x++) _wide[2 * x] = _wide[2 * x + 1] = from[x];
+                Double(_dc.AsSpan(Pad - r / 2), _wide.AsSpan(0, w + 1 & ~1));
             }
             if (y == r) for (int i = 0; i < r; i++) FilterLine(f.Row(p, i, w), i);
             FilterLine(f.Row(p, y, w), y);
@@ -119,6 +114,54 @@ public sealed class GradfunFilter : VideoFilter
             FilterLine(f.Row(p, y, w), y);
             if (++y >= h) break;
         }
+    }
+
+    /// <summary>Replaces d[x - r] by the scaled sum of the r values up to x, for x from r; sum is that of the first r values. Returns the last sum.</summary>
+    private static uint SlideMean(Span<ushort> d, int r, uint sum, uint factor)
+    {
+        int x = 0;
+        ReadOnlySpan<ushort> add = d[r..];
+        d = d[..add.Length];
+        if (Avx2.IsSupported)
+        {
+            var (carry, f) = (Vector256.Create(sum), Vector256.Create(factor));
+            for (; x <= add.Length - 8; x += 8)
+            {
+                var o = d.Slice(x, 8);
+                // prefix sums: inside both halves, then of the lower half into the upper one
+                var t = Avx2.ConvertToVector256Int32(Vector128.Create(add.Slice(x, 8))) - Avx2.ConvertToVector256Int32(Vector128.Create((ReadOnlySpan<ushort>)o));
+                t += Avx2.ShiftLeftLogical128BitLane(t, 4);
+                t += Avx2.ShiftLeftLogical128BitLane(t, 8);
+                t += Avx2.Shuffle(Avx2.Permute2x128(t, t, 0x08), 0xFF);
+                var s = t.AsUInt32() + carry;
+                carry = Avx2.PermuteVar8x32(s, Vector256.Create(7u));
+                var m = (s * f >>> 16).AsInt32();
+                Sse41.PackUnsignedSaturate(m.GetLower(), m.GetUpper()).CopyTo(o);
+            }
+            sum = carry.ToScalar();
+        }
+        for (; x < add.Length; x++)
+        {
+            sum += (uint)(add[x] - d[x]);
+            d[x] = (ushort)(sum * factor >> 16);
+        }
+        return sum;
+    }
+
+    /// <summary>Every value twice; the length of d is even.</summary>
+    private static void Double(ReadOnlySpan<ushort> s, Span<ushort> d)
+    {
+        int x = 0;
+        s = s[..(d.Length / 2)];
+        if (Avx2.IsSupported)
+            for (; x <= s.Length - 16; x += 16)
+            {
+                var v = Avx2.Permute4x64(Vector256.Create(s.Slice(x, 16)).AsInt64(), 0xD8).AsUInt16();
+                var o = d.Slice(2 * x, 32);
+                Avx2.UnpackLow(v, v).CopyTo(o);
+                Avx2.UnpackHigh(v, v).CopyTo(o[16..]);
+            }
+        for (; x < s.Length; x++) d[2 * x] = d[2 * x + 1] = s[x];
     }
 
     private void FilterLine(Span<byte> d, int y)

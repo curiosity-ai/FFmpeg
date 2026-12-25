@@ -345,6 +345,7 @@ public sealed class BwdifFilter : DeinterlaceFilter
             r.NextE = Next.Row(p, down, n);
             r.P2 = p2.Row(p, y, n);
             r.N2 = n2.Row(p, y, n);
+            r.P2B = r.N2B = r.P2F = r.N2F = r.C3 = r.E3 = r.P2B4 = r.N2B4 = r.P2F4 = r.N2F4 = r.C;
             // 0: temporal only, 1: with spatial check, 2: complete filter
             int kind = y < 2 || y + 3 > h ? 0 : y < 4 || y + 5 > h ? 1 : 2, x = 0;
             if (kind > 0)
@@ -394,22 +395,28 @@ public sealed class BwdifFilter : DeinterlaceFilter
 
     private static int Line<T>(Span<byte> dst, in Rows r, int w, int bytes, int kind, int clip) where T : unmanaged, IBinaryInteger<T>
     {
-        int x = 0;
+        // rows of the same length need only one bounds check
+        int x = 0, n = w * bytes;
+        dst = dst[..n];
+        ReadOnlySpan<byte> rC = r.C[..n], rE = r.E[..n], rP2 = r.P2[..n], rN2 = r.N2[..n];
+        ReadOnlySpan<byte> rPrevC = r.PrevC[..n], rPrevE = r.PrevE[..n], rNextC = r.NextC[..n], rNextE = r.NextE[..n];
+        ReadOnlySpan<byte> rP2B = r.P2B[..n], rN2B = r.N2B[..n], rP2F = r.P2F[..n], rN2F = r.N2F[..n];
+        ReadOnlySpan<byte> rC3 = r.C3[..n], rE3 = r.E3[..n], rP2B4 = r.P2B4[..n], rN2B4 = r.N2B4[..n], rP2F4 = r.P2F4[..n], rN2F4 = r.N2F4[..n];
         var vmax = Vector256.Create(T.CreateTruncating(clip));
         for (; x <= w - Vector256<T>.Count; x += Vector256<T>.Count)
         {
-            Vector256<T> c = Load<T>(r.C, x, bytes), e = Load<T>(r.E, x, bytes), p2 = Load<T>(r.P2, x, bytes), n2 = Load<T>(r.N2, x, bytes);
+            Vector256<T> c = Load<T>(rC, x, bytes), e = Load<T>(rE, x, bytes), p2 = Load<T>(rP2, x, bytes), n2 = Load<T>(rN2, x, bytes);
             var sum = p2 + n2;
             var d = sum >> 1;
             var t0 = Vector256.Abs(p2 - n2);
             var diff = t0 >> 1;
-            diff = Vector256.Max(diff, Vector256.Abs(Load<T>(r.PrevC, x, bytes) - c) + Vector256.Abs(Load<T>(r.PrevE, x, bytes) - e) >> 1);
-            diff = Vector256.Max(diff, Vector256.Abs(Load<T>(r.NextC, x, bytes) - c) + Vector256.Abs(Load<T>(r.NextE, x, bytes) - e) >> 1);
+            diff = Vector256.Max(diff, Vector256.Abs(Load<T>(rPrevC, x, bytes) - c) + Vector256.Abs(Load<T>(rPrevE, x, bytes) - e) >> 1);
+            diff = Vector256.Max(diff, Vector256.Abs(Load<T>(rNextC, x, bytes) - c) + Vector256.Abs(Load<T>(rNextE, x, bytes) - e) >> 1);
             var still = Vector256.Equals(diff, Vector256<T>.Zero);
             Vector256<T> s2 = default, interpol = c + e >> 1;
             if (kind > 0)
             {
-                Vector256<T> sb = Load<T>(r.P2B, x, bytes) + Load<T>(r.N2B, x, bytes), sf = Load<T>(r.P2F, x, bytes) + Load<T>(r.N2F, x, bytes);
+                Vector256<T> sb = Load<T>(rP2B, x, bytes) + Load<T>(rN2B, x, bytes), sf = Load<T>(rP2F, x, bytes) + Load<T>(rN2F, x, bytes);
                 Vector256<T> b = (sb >> 1) - c, f = (sf >> 1) - e, de = d - e, dc = d - c;
                 s2 = sb + sf;
                 var max = Vector256.Max(Vector256.Max(de, dc), Vector256.Min(b, f));
@@ -419,8 +426,8 @@ public sealed class BwdifFilter : DeinterlaceFilter
             if (kind > 1)
             {
                 var ce = c + e;
-                var ce3 = Load<T>(r.C3, x, bytes) + Load<T>(r.E3, x, bytes);
-                var s4 = Load<T>(r.P2B4, x, bytes) + Load<T>(r.N2B4, x, bytes) + Load<T>(r.P2F4, x, bytes) + Load<T>(r.N2F4, x, bytes);
+                var ce3 = Load<T>(rC3, x, bytes) + Load<T>(rE3, x, bytes);
+                var s4 = Load<T>(rP2B4, x, bytes) + Load<T>(rN2B4, x, bytes) + Load<T>(rP2F4, x, bytes) + Load<T>(rN2F4, x, bytes);
                 var useHf = Vector256.GreaterThan(Vector256.Abs(c - e), t0);
                 Vector256<T> hf, sp;
                 if (typeof(T) == typeof(short))
@@ -442,6 +449,13 @@ public sealed class BwdifFilter : DeinterlaceFilter
                 interpol = Vector256.ConditionalSelect(useHf, hf, sp);
             }
             interpol = Vector256.Min(Vector256.Max(interpol, d - diff), d + diff);
+            if (bytes == 1)
+            {
+                // clips to 8 bits
+                var v = Vector256.ConditionalSelect(still, d, interpol).As<T, short>();
+                Sse2.PackUnsignedSaturate(v.GetLower(), v.GetUpper()).CopyTo(dst.Slice(x, 16));
+                continue;
+            }
             interpol = Vector256.Min(Vector256.Max(interpol, Vector256<T>.Zero), vmax);
             Store(Vector256.ConditionalSelect(still, d, interpol), dst, x, bytes);
         }
