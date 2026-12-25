@@ -1,5 +1,6 @@
 // Port of mask_edges in libavcodec/vp9block.c and of libavcodec/vp9lpf.c (LGPL-2.1-or-later).
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Vpx;
@@ -136,6 +137,7 @@ internal sealed partial class Vp9Decoder
         ? (m16 & x) != 0 ? Vp9LoopFilter.Wide16 : Vp9LoopFilter.None
         : (any & x) == 0 ? Vp9LoopFilter.None : (m8 & x) != 0 ? Vp9LoopFilter.Wide8 : Vp9LoopFilter.Wide4;
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void FilterCols<P>(int col, int ssH, int ssV, ReadOnlySpan<byte> level, ReadOnlySpan<byte> mask, byte[] a, int d, int stride) where P : struct, IPixel
     {
         for (int y = 0; y < 8; y += 2 << ssV, d += 16 * stride)
@@ -159,6 +161,7 @@ internal sealed partial class Vp9Decoder
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void FilterRows<P>(int row, int ssH, int ssV, ReadOnlySpan<byte> level, ReadOnlySpan<byte> mask, byte[] a, int d, int stride) where P : struct, IPixel
     {
         for (int y = 0; y < 8; y++, d += 8 * stride >> ssV)

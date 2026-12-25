@@ -1,5 +1,7 @@
 // Port of libavcodec/vp9recon.c, libavcodec/vp9_mc_template.c and ff_vp9_decode_block (LGPL-2.1-or-later).
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 using FFmpeg.Util;
 
@@ -387,12 +389,30 @@ internal sealed partial class Vp9Decoder
         int hx = mx != 0 ? 1 : 0, hy = my != 0 ? 1 : 0;
         if (x < hx * 3 || y < hy * 3 || x + hx * 4 > r.W - bw || y + hy * 5 > r.H - bh)
         {
-            EmulatedEdge.Copy(_emu, 64, EmuStride, src, r.Origin, stride, bw + hx * 7, bh + hy * 7, x - hx * 3, y - hy * 3, r.W, r.H, P.Size);
+            if (P.Size == 1 && Ssse3.IsSupported) CopyClamped(_emu, 64, src, r.Origin, stride, bw + hx * 7, bh + hy * 7, x - hx * 3, y - hy * 3, r.W, r.H);
+            else EmulatedEdge.Copy(_emu, 64, EmuStride, src, r.Origin, stride, bw + hx * 7, bh + hy * 7, x - hx * 3, y - hy * 3, r.W, r.H, P.Size);
             src = _emu;
             stride = EmuStride;
             s = 64 + hy * 3 * EmuStride + hx * 3 * P.Size;
         }
         _mc.Predict<P, S>(_buf[plane], d, _stride[plane], src, s, stride, bw, bh, _filter, mx, my);
+    }
+
+    /// <summary>
+    /// ff_emulated_edge_mc for 8 bit samples: a byte shuffle repeats the border samples. The vectors start where the prediction loads its own, so that these need not
+    /// wait for several stores. Up to 15 bytes behind each row are overwritten.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CopyClamped(byte[] dst, int o, byte[] src, int origin, int stride, int blockW, int blockH, int x, int y, int w, int h)
+    {
+        for (int j = 0, step = blockW <= 24 ? 8 : 16; j == 0 || j + 16 - step < blockW; j += step)
+        {
+            int first = Math.Clamp(x + j, 0, w - 1), s = origin + first;
+            var order = Vector128.Min(Vector128.SubtractSaturate(Vector128.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15), Vector128.Create((byte)Math.Clamp(-(x + j), 0, 255))),
+                Vector128.Create((byte)Math.Min(w - 1 - first, 15)));
+            for (int i = 0, d = o + j; i < blockH; i++, d += EmuStride)
+                Simd.Store16(dst, d, Ssse3.Shuffle(Simd.Load16(src, s + Math.Clamp(y + i, 0, h - 1) * stride), order));
+        }
     }
 
     /// <summary>mc_luma_scaled, mc_chroma_scaled.</summary>

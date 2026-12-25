@@ -283,7 +283,8 @@ internal sealed partial class Vp9LoopFilter
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(stride)),
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(2 * stride)), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(3 * stride)));
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary>All vectors are passed in registers.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Store8Columns(byte[] a, int o, int stride, bool both, Vector128<byte> c0, Vector128<byte> c1, Vector128<byte> c2, Vector128<byte> c3,
         Vector128<byte> c4, Vector128<byte> c5, Vector128<byte> c6, Vector128<byte> c7)
     {
