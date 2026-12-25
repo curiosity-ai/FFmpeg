@@ -2,186 +2,149 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
-using FFmpeg.Util;
 using static FFmpeg.Codec.CPort.Lib;
-using static FFmpeg.Codec.CPort.MpvConst;
 
 namespace FFmpeg.Codec.Cavs;
 
-internal static partial class Cavs
+/// <summary>The arithmetic decoder of the advanced entropy coding (8.4.4.3).</summary>
+internal sealed class CavsAec
 {
-    /// <summary>Table 51 start index + ctxIdxInc, or AVERROR_INVALIDDATA/AVERROR_BUG.</summary>
-    internal static int CavsAecCtxIdx(int start, int span, int inc)
-    {
-        if (span <= 0 || start < 0 || start > CAVS_AEC_NUM_CTX - span)
-            return ErrBug;
-        if ((uint)inc >= (uint)span)
-            return ErrInvalidData;
+    // a context model: bits 0 to 9 lgPmps, bit 10 the most probable symbol, bits 12 and 13 the cycle number
+    private const int MpsBit = 10, CycleShift = 12, LgMask = 1023;
 
-        return start + inc;
+    public BitCtx Gb = null!;
+    private int _rs1, _rt1, _vs, _vt;
+    private readonly ushort[] _ctx = new ushort[Cavs.CAVS_AEC_NUM_CTX];
+
+    public void Init(BitCtx gb)
+    {
+        _ctx.AsSpan().Fill(Cavs.CAVS_AEC_LGPMPS_INIT);
+        Gb = gb;
+        _rs1 = 0;
+        _rt1 = Cavs.CAVS_AEC_RT1_INIT;
+        _vs = 0;
+        _vt = (int)GetBits(gb, 9);
+        while ((_vt >> 8 & 1) == 0 && GetBitsLeft(gb) > 0)
+        {
+            _vt = _vt * 2 + GetBits1(gb);
+            _vs++;
+        }
+        _vt &= 255;
     }
 
-    /// <summary>Adapt one context model after a bin has been decoded, 8.4.4.3.5.</summary>
-    internal static void CavsAecUpdateCtx(HPtr<CavsAecModel> m, int bin)
+    /// <summary>A context model after a bin has been decoded, 8.4.4.3.5.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ushort Update(int m, int bin)
     {
-        // cwr is 3..5, the leading entries only pad the table so it indexes
-        int cwr = CavsAecUpdateCtxCwrTab[m.V.Cycno];
-
-        if (bin != m.V.Mps)
-            m.V.Cycno = (byte)Min(m.V.Cycno + 1, 3);
-        else if (m.V.Cycno == 0)
-            m.V.Cycno = 1;
-
-        if (bin == m.V.Mps)
-            m.V.LgPmps -= (ushort)((m.V.LgPmps >> cwr) + (m.V.LgPmps >> cwr + 2));
+        int lg = m & LgMask, mps = m >> MpsBit & 1, cycle = m >> CycleShift, cwr = cycle <= 1 ? 3 : cycle + 2;
+        if (bin == mps)
+        {
+            lg -= (lg >> cwr) + (lg >> cwr + 2);
+            cycle = Math.Max(cycle, 1);
+        }
         else
         {
-            m.V.LgPmps += (ushort)CavsAecUpdateCtxLpsIncTab[cwr];
-            if (m.V.LgPmps > CAVS_AEC_LGPMPS_MAX)
+            lg += cwr == 3 ? 197 : cwr == 4 ? 95 : 46;
+            if (lg > Cavs.CAVS_AEC_LGPMPS_MAX)
             {
-                m.V.LgPmps = (ushort)(CAVS_AEC_LGPMPS_REFLECT - m.V.LgPmps);
-                m.V.Mps ^= 1;
+                lg = Cavs.CAVS_AEC_LGPMPS_REFLECT - lg;
+                mps ^= 1;
             }
+            cycle = Math.Min(cycle + 1, 3);
         }
+        return (ushort)(lg | mps << MpsBit | cycle << CycleShift);
     }
 
-    /// <summary>Decode one bin (8.4.4.3.2); the caller supplies predMps and lgPmps.</summary>
-    internal static int CavsAecDecodeBin(CavsAec aec, int predMps, int lgPmps)
+    /// <summary>A bin with one context model (8.4.4.3.2).</summary>
+    public int Decision(int ctx)
     {
-        BitCtx gb = aec.Gb;
-        int lpsRange = lgPmps >> 2;
-        int rs2 = 0, rt2 = 0;
-        bool sFlag = false;
-        int bin = 0;
+        var models = _ctx;
+        if ((uint)ctx >= (uint)models.Length) ThrowContext();
+        int m = models[ctx], bin = Bin(m >> MpsBit & 1, m & LgMask);
+        models[ctx] = Update(m, bin);
+        return bin;
+    }
 
-        if (aec.Rt1 >= lpsRange)
+    /// <summary>A bin with two weighted context models (8.4.4.3.2).</summary>
+    public int DecisionW(int ctx, int ctxW)
+    {
+        int m = _ctx[ctx], w = _ctx[ctxW], lg = m & LgMask, lgW = w & LgMask, mps = m >> MpsBit & 1, mpsW = w >> MpsBit & 1;
+        int p = mps == mpsW ? lg + lgW >> 1 : Cavs.CAVS_AEC_LGPMPS_MAX - (Math.Abs(lgW - lg) >> 1);
+        int bin = Bin(mps == mpsW || lg < lgW ? mps : mpsW, p);
+        _ctx[ctx] = Update(m, bin);
+        _ctx[ctxW] = Update(_ctx[ctxW], bin);
+        return bin;
+    }
+
+    /// <summary>A bypass bin, fixed lgPmps (8.4.4.3.3).</summary>
+    public int Bypass() => Bin(0, Cavs.CAVS_AEC_LGPMPS_BYPASS);
+
+    /// <summary>aec_mb_stuffing_bit, fixed lgPmps (8.4.4.3.4).</summary>
+    public int StuffingBit() => Bin(0, Cavs.CAVS_AEC_LGPMPS_STUFF);
+
+    private static void ThrowContext() => throw new IndexOutOfRangeException();
+
+    /// <summary>Decodes one bin (8.4.4.3.2).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Bin(int mps, int lgPmps)
+    {
+        int lps = lgPmps >> 2, borrow = _rt1 < lps ? 1 : 0, rs2 = _rs1 + borrow, rt2 = _rt1 - lps + (borrow << 8);
+        if (rs2 < _vs || (rs2 == _vs && _vt < rt2))
         {
-            rs2 = aec.Rs1;
-            rt2 = aec.Rt1 - lpsRange;
-            sFlag = false;
+            _rs1 = rs2;
+            _rt1 = rt2;
+            return mps;
         }
-        else
-        {
-            rs2 = aec.Rs1 + 1;
-            rt2 = 256 + aec.Rt1 - lpsRange;
-            sFlag = true;
-        }
+        LeastProbable(lps + (borrow != 0 ? _rt1 : 0), rs2, rt2);
+        return mps ^ 1;
+    }
 
-        if (rs2 > aec.Vs || (rs2 == aec.Vs && aec.Vt >= rt2))
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void LeastProbable(int range, int rs2, int rt2)
+    {
+        BitCtx gb = Gb;
+        int vt = _vt, vs = 0, n = BitOperations.LeadingZeroCount((uint)range) - 23, index = gb.Index;
+        if (index <= gb.SizeInBits - 64)
         {
-            int tRlps = sFlag ? aec.Rt1 + lpsRange : lpsRange;
-
-            bin = predMps == 0 ? 1 : 0;
-            if (rs2 == aec.Vs)
-                aec.Vt -= rt2;
+            // up to 1 + 8 + 48 bits are used
+            ulong c = gb.Cache64(index);
+            if (rs2 == _vs) vt -= rt2;
             else
-                aec.Vt = (int)(256u + ((uint)aec.Vt * 2 + (uint)GetBits1(gb)) - (uint)rt2);
-            while (tRlps < 256)
             {
-                tRlps = tRlps << 1;
-                aec.Vt = (int)((uint)aec.Vt * 2 + (uint)GetBits1(gb));
+                vt = 256 + vt * 2 + (int)(c >> 63) - rt2;
+                c <<= 1;
+                index++;
             }
-            aec.Rt1 = tRlps & 255;
+            if (n > 0)
+            {
+                range <<= n;
+                vt = vt << n | (int)(c >> (64 - n));
+                c <<= n;
+                index += n;
+            }
+            while ((uint)vt < 256 && vs < 48)
+            {
+                vt = vt * 2 + (int)(c >> 63);
+                c <<= 1;
+                index++;
+                vs++;
+            }
+            gb.Index = index;
         }
         else
         {
-            bin = predMps;
-            aec.Rs1 = rs2;
-            aec.Rt1 = rt2;
+            vt = rs2 == _vs ? vt - rt2 : 256 + vt * 2 + GetBits1(gb) - rt2;
+            for (; range < 256; range <<= 1) vt = vt * 2 + GetBits1(gb);
         }
-
-        if (bin != predMps)
+        // the loop ends with the buffer, so truncated input terminates
+        while (vt < 256 && GetBitsLeft(gb) > 0)
         {
-            aec.Rs1 = 0;
-            aec.Vs = 0;
-            // the loop ends with the buffer, so truncated input terminates
-            while (aec.Vt < 256 && GetBitsLeft(gb) > 0)
-            {
-                aec.Vs++;
-                aec.Vt = (int)((uint)aec.Vt * 2 + (uint)GetBits1(gb));
-            }
-            aec.Vt &= 255;
+            vs++;
+            vt = vt * 2 + GetBits1(gb);
         }
-
-        return bin;
-    }
-
-    /// <summary>Decode a bin with one context model (8.4.4.3.2).</summary>
-    internal static int CavsAecDecodeDecision(CavsAec aec, int ctxIdx)
-    {
-        HPtr<CavsAecModel> m = default;
-        int bin = 0;
-
-        m = aec.Ctx.H(ctxIdx);
-        bin = CavsAecDecodeBin(aec, m.V.Mps, m.V.LgPmps);
-        CavsAecUpdateCtx(m, bin);
-
-        return bin;
-    }
-
-    /// <summary>Decode a bin with two weighted context models (8.4.4.3.2).</summary>
-    internal static int CavsAecDecodeDecisionW(CavsAec aec, int ctxIdx, int ctxIdxW)
-    {
-        HPtr<CavsAecModel> m1 = default, m2 = default;
-        int predMps = 0, lgPmps = 0, bin = 0;
-
-        m1 = aec.Ctx.H(ctxIdx);
-        m2 = aec.Ctx.H(ctxIdxW);
-
-        if (m1.V.Mps == m2.V.Mps)
-        {
-            predMps = m1.V.Mps;
-            lgPmps = (m1.V.LgPmps + m2.V.LgPmps) / 2;
-        }
-        else if (m1.V.LgPmps < m2.V.LgPmps)
-        {
-            predMps = m1.V.Mps;
-            lgPmps = CAVS_AEC_LGPMPS_MAX - (m2.V.LgPmps - m1.V.LgPmps >> 1);
-        }
-        else
-        {
-            predMps = m2.V.Mps;
-            lgPmps = CAVS_AEC_LGPMPS_MAX - (m1.V.LgPmps - m2.V.LgPmps >> 1);
-        }
-
-        bin = CavsAecDecodeBin(aec, predMps, lgPmps);
-        CavsAecUpdateCtx(m1, bin);
-        CavsAecUpdateCtx(m2, bin);
-
-        return bin;
-    }
-
-    /// <summary>Decode a bypass bin, fixed lgPmps (8.4.4.3.3).</summary>
-    internal static int CavsAecDecodeBypass(CavsAec aec)
-    {
-        return CavsAecDecodeBin(aec, 0, CAVS_AEC_LGPMPS_BYPASS);
-    }
-
-    /// <summary>Decode aec_mb_stuffing_bit, fixed lgPmps (8.4.4.3.4).</summary>
-    internal static int CavsAecDecodeStuffingBit(CavsAec aec)
-    {
-        return CavsAecDecodeBin(aec, 0, CAVS_AEC_LGPMPS_STUFF);
-    }
-
-    internal static void CavsAecInit(CavsAec aec, BitCtx gb)
-    {
-        for (int i = 0; i < CAVS_AEC_NUM_CTX; i++)
-        {
-            aec.Ctx[i].Mps = 0;
-            aec.Ctx[i].Cycno = 0;
-            aec.Ctx[i].LgPmps = CAVS_AEC_LGPMPS_INIT;
-        }
-
-        aec.Gb = gb;
-        aec.Rs1 = 0;
-        aec.Rt1 = CAVS_AEC_RT1_INIT;
-        aec.Vs = 0;
-        aec.Vt = (int)GetBits(gb, 9);
-        while ((aec.Vt >> 8 & 1) == 0 && GetBitsLeft(gb) > 0)
-        {
-            aec.Vt = (int)((uint)aec.Vt * 2 + (uint)GetBits1(gb));
-            aec.Vs++;
-        }
-        aec.Vt &= 255;
+        _rt1 = range & 255;
+        _rs1 = 0;
+        _vs = vs;
+        _vt = vt & 255;
     }
 }

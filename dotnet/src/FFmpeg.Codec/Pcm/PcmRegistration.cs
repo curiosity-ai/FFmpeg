@@ -28,7 +28,9 @@ internal static partial class Registration
         }
 
         foreach (var id in (ReadOnlySpan<CodecId>)[CodecId.Adpcm_ima_wav, CodecId.Adpcm_ima_qt, CodecId.Adpcm_ima_xbox, CodecId.Adpcm_ima_dk3, CodecId.Adpcm_ima_dk4,
-            CodecId.Adpcm_ima_oki, CodecId.Adpcm_ms, CodecId.Adpcm_swf, CodecId.Adpcm_yamaha, CodecId.Adpcm_aica, CodecId.Adpcm_ct])
+            CodecId.Adpcm_ima_oki, CodecId.Adpcm_ms, CodecId.Adpcm_swf, CodecId.Adpcm_yamaha, CodecId.Adpcm_aica, CodecId.Adpcm_ct,
+            CodecId.Adpcm_ima_apc, CodecId.Adpcm_ima_ssi, CodecId.Adpcm_ima_escape, CodecId.Adpcm_ima_apm, CodecId.Adpcm_ima_alp, CodecId.Adpcm_ima_ws, CodecId.Adpcm_ima_cunning,
+            CodecId.Adpcm_sbpro_2, CodecId.Adpcm_sbpro_3, CodecId.Adpcm_sbpro_4, CodecId.Adpcm_afc, CodecId.Adpcm_dtk])
             CodecRegistry.Add(new DecoderInfo(CodecDescriptors.GetName(id), id, (p, o) => new AdpcmDecoder(p, o, id)));
         ChannelLayout[] monoStereo = [ChannelLayout.Mono, ChannelLayout.Stereo];
         foreach (var (id, fmt) in (ReadOnlySpan<(CodecId, SampleFormat)>)[(CodecId.Adpcm_ima_wav, SampleFormat.S16P), (CodecId.Adpcm_ima_qt, SampleFormat.S16P),

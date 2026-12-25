@@ -67,8 +67,8 @@ internal sealed partial class Vp9Decoder
             if (!hasCoeffs && bs <= Bs8x8 && !_isIntra)
             {
                 _skip = true;
-                _aboveSkip.AsSpan(col, w4).Fill(1);
-                _leftSkip.AsSpan(row & 7, h4).Fill(1);
+                Simd.Fill(_aboveSkip.AsSpan(col, w4), 1);
+                Simd.Fill(_leftSkip.AsSpan(row & 7, h4), 1);
             }
         }
         else

@@ -1,4 +1,5 @@
 // Port of the transforms of libavcodec/vp8dsp.c (LGPL-2.1-or-later).
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
@@ -105,6 +106,43 @@ internal static class Vp8Dsp
         }
     }
 
+    /// <summary>vp8_idct_dc_add4y: adds the DC coefficients (maybe zero) of four blocks side by side, and clears them.</summary>
+    public static void DcAdd4(Span<byte> dst, int stride, Span<short> block)
+    {
+        ulong dc = (ushort)(block[0] + 4 >> 3) | (ulong)(ushort)(block[16] + 4 >> 3) << 16
+            | (ulong)(ushort)(block[32] + 4 >> 3) << 32 | (ulong)(ushort)(block[48] + 4 >> 3) << 48;
+        block[0] = block[16] = block[32] = block[48] = 0;
+        var v = Vector128.CreateScalar(dc).AsInt16();
+        v = Simd.ZipLow(v, v);
+        var (plus, minus) = DcBytes(Simd.ZipLow(v.AsInt32(), v.AsInt32()).AsInt16(), Simd.ZipHigh(v.AsInt32(), v.AsInt32()).AsInt16());
+        for (int y = 0; y < 4; y++)
+        {
+            var r = Vector128.Create((ReadOnlySpan<byte>)dst);
+            Vector128.SubtractSaturate(Vector128.AddSaturate(r, plus), minus).CopyTo(dst);
+            if (y < 3) dst = dst.Slice(stride);
+        }
+    }
+
+    /// <summary>The same for two blocks.</summary>
+    public static void DcAdd2(Span<byte> dst, int stride, Span<short> block)
+    {
+        ulong dc = (ushort)(block[0] + 4 >> 3) * 0x0001000100010001UL, dc1 = (ushort)(block[16] + 4 >> 3) * 0x0001000100010001UL;
+        block[0] = block[16] = 0;
+        var v = Vector128.Create(dc, dc1).AsInt16();
+        var (plus, minus) = DcBytes(v, v);
+        for (int y = 0; y < 4; y++)
+        {
+            var r = Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(dst)).AsByte();
+            BinaryPrimitives.WriteUInt64LittleEndian(dst, Vector128.SubtractSaturate(Vector128.AddSaturate(r, plus), minus).AsUInt64().ToScalar());
+            if (y < 3) dst = dst.Slice(stride);
+        }
+    }
+
+    /// <summary>The positive and the negative part of the residuals in bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (Vector128<byte> Plus, Vector128<byte> Minus) DcBytes(Vector128<short> lo, Vector128<short> hi) =>
+        (Simd.PackUs(lo, hi), Simd.PackUs(-lo, -hi));
+
     public static int Vp7Dc(int dc) => (23170 * (23170 * dc >> 14) + 0x20000) >> 18;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -145,7 +183,7 @@ internal static class Vp8Dsp
     {
         var s = block.AsSpan(b, 32);
         Vector128<int> a0 = Vector128.Create(s).AsInt32(), a1 = Vector128.Create(s[8..]).AsInt32(), a2 = Vector128.Create(s[16..]).AsInt32(), a3 = Vector128.Create(s[24..]).AsInt32();
-        s.Clear();
+        Simd.ClearBlock(s);
         Vector128<short> r0 = Simd.Low64(a0, a2).AsInt16(), r1 = Simd.High64(a0, a2).AsInt16();
         Vector128<short> r2 = Simd.Low64(a1, a3).AsInt16(), r3 = Simd.High64(a1, a3).AsInt16();
         Pass(ref r0, ref r1, ref r2, ref r3);
@@ -171,7 +209,7 @@ internal static class Vp8Dsp
     {
         var s = block.AsSpan(b, 16);
         Vector128<short> r0 = Vector128.Create(s), r2 = Vector128.Create(s[8..]);
-        s.Clear();
+        Simd.ClearBlock(s);
         Vector128<short> r1 = Vector128.Create(r0.GetUpper(), default), r3 = Vector128.Create(r2.GetUpper(), default);
         Pass(ref r0, ref r1, ref r2, ref r3);
         Transpose4(ref r0, ref r1, ref r2, ref r3);

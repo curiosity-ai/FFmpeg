@@ -8,6 +8,10 @@ public static class Reference
 {
     public static readonly string DotnetDir = FindRoot();
     public static readonly string RefDir = Environment.GetEnvironmentVariable("FFREF_DIR") ?? Path.Combine(DotnetDir, "artifacts/reference");
+    /// <summary>Second reference, with OpenH264, kvazaar, libvpx and LAME (tools/build-reference-encoders.sh). Tests are skipped without it.</summary>
+    public static readonly string EncoderRef = Environment.GetEnvironmentVariable("FFREF_ENCODERS_DIR") ?? Path.Combine(DotnetDir, "artifacts/reference-encoders");
+    /// <summary>The same with a LAME without SSE code and fast-math (tools/build-reference-lame.sh). Tests are skipped without it.</summary>
+    public static readonly string LameRef = Environment.GetEnvironmentVariable("FFREF_LAME_DIR") ?? Path.Combine(DotnetDir, "artifacts/reference-lame/plain");
     public static readonly string FateDir = Environment.GetEnvironmentVariable("FATE") ?? Path.Combine(DotnetDir, "artifacts/fate-suite");
     private static readonly string s_media = Directory.CreateDirectory(Path.Combine(DotnetDir, "artifacts/test-media")).FullName;
     private static readonly HttpClient s_http = new();
@@ -67,9 +71,9 @@ public static class Reference
     }
 
     /// <summary>Reference ffmpeg that writes one file.</summary>
-    private static void Write(string output, params string[] args)
+    private static void Write(string dir, string output, params string[] args)
     {
-        var (code, _, err) = ExecTo(output, Path.Combine(RefDir, "ffmpeg"), ["-v", "error", "-nostdin", .. args]);
+        var (code, _, err) = ExecTo(output, Path.Combine(dir, "ffmpeg"), ["-v", "error", "-nostdin", .. args]);
         if (code != 0) throw new InvalidOperationException($"ffmpeg {string.Join(' ', args)} failed ({code}): {err}");
     }
 
@@ -128,21 +132,22 @@ public static class Reference
         finally { File.Delete(tmp); }
     }
 
-    public static byte[] Ref(string input, string outArgs, string inArgs = "")
+    /// <param name="dir">Directory of another reference build.</param>
+    public static byte[] Ref(string input, string outArgs, string inArgs = "", string? dir = null)
     {
         string tmp = Path.GetTempFileName();
         try
         {
-            Write(tmp, ["-filter_threads", "1", "-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
+            Write(dir ?? RefDir, tmp, ["-filter_threads", "1", "-copyts", "-threads", "1", "-bitexact", .. Split(inArgs), "-i", input, "-fps_mode", "passthrough", "-enc_time_base", "demux", "-bitexact", .. Split(outArgs), "-y", tmp]);
             return File.ReadAllBytes(tmp);
         }
         finally { File.Delete(tmp); }
     }
 
     /// <summary>Asserts byte-identical output of both tools, e.g. outArgs = "-map 0:v:0 -f framemd5".</summary>
-    public static void AssertSame(string input, string outArgs = "-f framemd5", string inArgs = "", bool hashOnly = false)
+    public static void AssertSame(string input, string outArgs = "-f framemd5", string inArgs = "", bool hashOnly = false, string? dir = null)
     {
-        string r = Encoding.Latin1.GetString(Ref(input, outArgs, inArgs)), n = Encoding.Latin1.GetString(Net(input, outArgs, inArgs));
+        string r = Encoding.Latin1.GetString(Ref(input, outArgs, inArgs, dir)), n = Encoding.Latin1.GetString(Net(input, outArgs, inArgs));
         if (hashOnly) (r, n) = (HashOnly(r), HashOnly(n));
         Assert.False(string.IsNullOrWhiteSpace(r), "reference produced no output");
         Assert.Equal(r, n);

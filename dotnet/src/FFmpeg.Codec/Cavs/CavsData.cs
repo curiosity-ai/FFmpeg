@@ -76,6 +76,9 @@ internal sealed partial class CavsCtx
     public int PicQpFixed;
     public int Cbp;
     public readonly short[] Block = new short[64];
+    /// <summary>The level/run pairs of the current block.</summary>
+    public readonly short[] LevelBuf = new short[65];
+    public readonly byte[] RunBuf = new byte[65];
     public readonly byte[] PermutatedScantable = new byte[64];
     public readonly byte[] PermutatedScantableField = new byte[64];
     public HPtr<byte> Scantable;
@@ -95,23 +98,6 @@ internal sealed partial class CavsCtx
     public HPtr<byte> EdgeEmuBuffer;
     public HPtr<uint> StcOffset;
     public int NbStcOffset;
-}
-
-internal sealed partial class CavsAec
-{
-    public BitCtx Gb = null!;
-    public int Rs1;
-    public int Rt1;
-    public int Vs;
-    public int Vt;
-    public readonly CavsAecModel[] Ctx = new CavsAecModel[323];
-}
-
-internal struct CavsAecModel
-{
-    public byte Mps;
-    public byte Cycno;
-    public ushort LgPmps;
 }
 
 internal struct CavsVector
@@ -227,16 +213,6 @@ internal static partial class Cavs
     internal const int EXT_START_CODE = 437;
     internal const int PIC_PB_START_CODE = 438;
 
-    internal static readonly byte[] CavsAecUpdateCtxCwrTab =
-    [
-        3, 3, 4, 5,
-    ];
-
-    internal static readonly ushort[] CavsAecUpdateCtxLpsIncTab =
-    [
-        0, 0, 0, 197, 95, 46,
-    ];
-
     internal static readonly byte[] CavsChromaQp =
     [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
@@ -302,11 +278,6 @@ internal static partial class Cavs
     [
         14, 14, 14, 14, 14, 14, 14, 14, 13, 13, 13, 13, 13, 13, 13, 13, 13, 12, 12, 12, 12, 12, 12, 12, 11, 11, 11, 11, 11, 11, 11, 11, 11, 10, 10,
         10, 10, 10, 10, 10, 10, 9, 9, 9, 9, 9, 9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 7, 7,
-    ];
-
-    internal static readonly byte[] CavsAecPriIdx =
-    [
-        0, 1, 2, 3, 3, 4,
     ];
 
     internal static readonly sbyte[] ChromaDec =

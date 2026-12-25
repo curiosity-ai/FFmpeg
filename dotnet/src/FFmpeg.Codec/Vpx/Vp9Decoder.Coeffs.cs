@@ -151,7 +151,7 @@ internal sealed partial class Vp9Decoder
     /// <summary>The reverse of <see cref="Merge"/>, limited to blocks inside of the picture.</summary>
     private static void Splat(Span<byte> a, int end, int step)
     {
-        for (int i = 0; i < end; i += step) a.Slice(i, Math.Min(step, end - i)).Fill(a[i]);
+        for (int i = 0; i < end; i += step) Simd.Fill(a.Slice(i, Math.Min(step, end - i)), a[i]);
     }
 
     /// <summary>decode_coeffs; false when all blocks are empty.</summary>

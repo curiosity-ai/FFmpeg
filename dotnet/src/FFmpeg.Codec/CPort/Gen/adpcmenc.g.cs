@@ -20,11 +20,9 @@ internal partial class AdpcmEnc : Adpcm
     private PU8 adpcm_encode_frame_buf2 = PU8.New(64);
     private PutBitContext adpcm_encode_frame_pb2 = new PutBitContext();
     private PutBitContext adpcm_encode_frame_pb3 = new PutBitContext();
-    private PutBitContext adpcm_encode_frame_pb4 = new PutBitContext();
     private PU8 adpcm_encode_frame_buf3 = PU8.New(8190);
+    private PutBitContext adpcm_encode_frame_pb4 = new PutBitContext();
     private PutBitContext adpcm_encode_frame_pb5 = new PutBitContext();
-    private PutBitContext adpcm_encode_frame_pb6 = new PutBitContext();
-    private PutBitContext adpcm_encode_frame_pb7 = new PutBitContext();
 
     public int adpcm_encode_init(AVCodecContext avctx)
     {
@@ -1011,46 +1009,37 @@ internal partial class AdpcmEnc : Adpcm
                 break;
             case (uint)AV_CODEC_ID_ADPCM_IMA_SSI:
                 {
-                    PutBitContext pb2 = adpcm_encode_frame_pb2;
-                    init_put_bits(pb2, dst, pkt_size);
-                    for (int i5 = 0; i5 < frame.nb_samples; i5++)
-                    {
-                        for (int ch6 = 0; ch6 < channels; ch6++)
-                        {
-                            put_bits(pb2, 4, adpcm_ima_qt_compress_sample(c.status[ch6], samples.Get()));
-                        }
-                    }
-                    flush_put_bits(pb2);
+                    c2cs_ima_encode(c.status[0], c.status[channels - 1], samples, dst, frame.nb_samples * channels, channels, 0);
                 }
                 break;
             case (uint)AV_CODEC_ID_ADPCM_IMA_ALP:
                 {
-                    PutBitContext pb3 = adpcm_encode_frame_pb3;
-                    init_put_bits(pb3, dst, pkt_size);
+                    PutBitContext pb2 = adpcm_encode_frame_pb2;
+                    init_put_bits(pb2, dst, pkt_size);
                     for (int n = frame.nb_samples / 2; n > 0; n--)
                     {
-                        for (int ch7 = 0; ch7 < channels; ch7++)
+                        for (int ch6 = 0; ch6 < channels; ch6++)
                         {
-                            put_bits(pb3, 4, adpcm_ima_alp_compress_sample(c.status[ch7], samples.Get()));
-                            put_bits(pb3, 4, adpcm_ima_alp_compress_sample(c.status[ch7], samples[st]));
+                            put_bits(pb2, 4, adpcm_ima_alp_compress_sample(c.status[ch6], samples.Get()));
+                            put_bits(pb2, 4, adpcm_ima_alp_compress_sample(c.status[ch6], samples[st]));
                         }
                         samples += channels;
                     }
-                    flush_put_bits(pb3);
+                    flush_put_bits(pb2);
                 }
                 break;
             case (uint)AV_CODEC_ID_ADPCM_SWF:
                 {
                     int n2 = frame.nb_samples - 1;
-                    PutBitContext pb4 = adpcm_encode_frame_pb4;
-                    init_put_bits(pb4, dst, pkt_size);
-                    put_bits(pb4, 2, 2u);
-                    for (int i6 = 0; i6 < channels; i6++)
+                    PutBitContext pb3 = adpcm_encode_frame_pb3;
+                    init_put_bits(pb3, dst, pkt_size);
+                    put_bits(pb3, 2, 2u);
+                    for (int i5 = 0; i5 < channels; i5++)
                     {
-                        c.status[i6].step_index = (short)av_clip_uintp2_c(c.status[i6].step_index, 6);
-                        put_sbits(pb4, 16, samples[i6]);
-                        put_bits(pb4, 6, (uint)c.status[i6].step_index);
-                        c.status[i6].prev_sample = samples[i6];
+                        c.status[i5].step_index = (short)av_clip_uintp2_c(c.status[i5].step_index, 6);
+                        put_sbits(pb3, 16, samples[i5]);
+                        put_bits(pb3, 6, (uint)c.status[i5].step_index);
+                        c.status[i5].prev_sample = samples[i5];
                     }
                     if (avctx.trellis > 0)
                     {
@@ -1060,27 +1049,27 @@ internal partial class AdpcmEnc : Adpcm
                         {
                             adpcm_compress_trellis(avctx, samples + (channels + 1), buf3 + n2, c.status[1], n2, channels);
                         }
-                        for (int i7 = 0; i7 < n2; i7++)
+                        for (int i6 = 0; i6 < n2; i6++)
                         {
-                            put_bits(pb4, 4, buf3[i7]);
+                            put_bits(pb3, 4, buf3[i6]);
                             if (channels == 2)
                             {
-                                put_bits(pb4, 4, buf3[n2 + i7]);
+                                put_bits(pb3, 4, buf3[n2 + i6]);
                             }
                         }
                     }
                     else
                     {
-                        for (int i8 = 1; i8 < frame.nb_samples; i8++)
+                        for (int i7 = 1; i7 < frame.nb_samples; i7++)
                         {
-                            put_bits(pb4, 4, adpcm_ima_compress_sample(c.status[0], samples[channels * i8]));
+                            put_bits(pb3, 4, adpcm_ima_compress_sample(c.status[0], samples[channels * i7]));
                             if (channels == 2)
                             {
-                                put_bits(pb4, 4, adpcm_ima_compress_sample(c.status[1], samples[2 * i8 + 1]));
+                                put_bits(pb3, 4, adpcm_ima_compress_sample(c.status[1], samples[2 * i7 + 1]));
                             }
                         }
                     }
-                    flush_put_bits(pb4);
+                    flush_put_bits(pb3);
                 }
                 break;
             case (uint)AV_CODEC_ID_ADPCM_MS:
@@ -1089,33 +1078,33 @@ internal partial class AdpcmEnc : Adpcm
                 // init the encoder state
                 // clip step so it fits 6 bits
                 {
-                    for (int i9 = 0; i9 < channels; i9++)
+                    for (int i8 = 0; i8 < channels; i8++)
                     {
                         int predictor = 0;
                         dst.Put((byte)predictor);
-                        c.status[i9].coeff1 = ff_adpcm_AdaptCoeff1[predictor];
-                        c.status[i9].coeff2 = ff_adpcm_AdaptCoeff2[predictor];
+                        c.status[i8].coeff1 = ff_adpcm_AdaptCoeff1[predictor];
+                        c.status[i8].coeff2 = ff_adpcm_AdaptCoeff2[predictor];
+                    }
+                    for (int i9 = 0; i9 < channels; i9++)
+                    {
+                        if (c.status[i9].idelta < 16)
+                        {
+                            c.status[i9].idelta = 16;
+                        }
+                        bytestream_put_le16(ref dst, (uint)c.status[i9].idelta);
                     }
                     for (int i10 = 0; i10 < channels; i10++)
                     {
-                        if (c.status[i10].idelta < 16)
-                        {
-                            c.status[i10].idelta = 16;
-                        }
-                        bytestream_put_le16(ref dst, (uint)c.status[i10].idelta);
+                        c.status[i10].sample2 = samples.Get();
                     }
                     for (int i11 = 0; i11 < channels; i11++)
                     {
-                        c.status[i11].sample2 = samples.Get();
+                        c.status[i11].sample1 = samples.Get();
+                        bytestream_put_le16(ref dst, (uint)c.status[i11].sample1);
                     }
                     for (int i12 = 0; i12 < channels; i12++)
                     {
-                        c.status[i12].sample1 = samples.Get();
-                        bytestream_put_le16(ref dst, (uint)c.status[i12].sample1);
-                    }
-                    for (int i13 = 0; i13 < channels; i13++)
-                    {
-                        bytestream_put_le16(ref dst, (uint)c.status[i13].sample2);
+                        bytestream_put_le16(ref dst, (uint)c.status[i12].sample2);
                     }
                     if (avctx.trellis > 0)
                     {
@@ -1128,25 +1117,25 @@ internal partial class AdpcmEnc : Adpcm
                         if (channels == 1)
                         {
                             adpcm_compress_trellis(avctx, samples, buf4, c.status[0], 2 * n3, channels);
-                            for (int i14 = 0; i14 < 2 * n3; i14 += 2)
+                            for (int i13 = 0; i13 < 2 * n3; i13 += 2)
                             {
-                                dst.Put((byte)(buf4[i14] << 4 | buf4[i14 + 1]));
+                                dst.Put((byte)(buf4[i13] << 4 | buf4[i13 + 1]));
                             }
                         }
                         else
                         {
                             adpcm_compress_trellis(avctx, samples, buf4, c.status[0], n3, channels);
                             adpcm_compress_trellis(avctx, samples + 1, buf4 + n3, c.status[1], n3, channels);
-                            for (int i15 = 0; i15 < n3; i15++)
+                            for (int i14 = 0; i14 < n3; i14++)
                             {
-                                dst.Put((byte)(buf4[i15] << 4 | buf4[n3 + i15]));
+                                dst.Put((byte)(buf4[i14] << 4 | buf4[n3 + i14]));
                             }
                         }
                         av_free(buf4);
                     }
                     else
                     {
-                        for (int i16 = 7 * channels; i16 < avctx.block_align; i16++)
+                        for (int i15 = 7 * channels; i15 < avctx.block_align; i15++)
                         {
                             int nibble = 0;
                             nibble = adpcm_ms_compress_sample(c.status[0], samples.Get()) << 4;
@@ -1170,18 +1159,18 @@ internal partial class AdpcmEnc : Adpcm
                         if (channels == 1)
                         {
                             adpcm_compress_trellis(avctx, samples, buf5, c.status[0], n4, channels);
-                            for (int i17 = 0; i17 < n4; i17 += 2)
+                            for (int i16 = 0; i16 < n4; i16 += 2)
                             {
-                                dst.Put((byte)(buf5[i17] | buf5[i17 + 1] << 4));
+                                dst.Put((byte)(buf5[i16] | buf5[i16 + 1] << 4));
                             }
                         }
                         else
                         {
                             adpcm_compress_trellis(avctx, samples, buf5, c.status[0], n4, channels);
                             adpcm_compress_trellis(avctx, samples + 1, buf5 + n4, c.status[1], n4, channels);
-                            for (int i18 = 0; i18 < n4; i18++)
+                            for (int i17 = 0; i17 < n4; i17++)
                             {
-                                dst.Put((byte)(buf5[i18] | buf5[n4 + i18] << 4));
+                                dst.Put((byte)(buf5[i17] | buf5[n4 + i17] << 4));
                             }
                         }
                         av_free(buf5);
@@ -1200,18 +1189,7 @@ internal partial class AdpcmEnc : Adpcm
                 break;
             case (uint)AV_CODEC_ID_ADPCM_IMA_APM:
                 {
-                    PutBitContext pb5 = adpcm_encode_frame_pb5;
-                    init_put_bits(pb5, dst, pkt_size);
-                    for (int n5 = frame.nb_samples / 2; n5 > 0; n5--)
-                    {
-                        for (int ch8 = 0; ch8 < channels; ch8++)
-                        {
-                            put_bits(pb5, 4, adpcm_ima_qt_compress_sample(c.status[ch8], samples.Get()));
-                            put_bits(pb5, 4, adpcm_ima_qt_compress_sample(c.status[ch8], samples[st]));
-                        }
-                        samples += channels;
-                    }
-                    flush_put_bits(pb5);
+                    c2cs_ima_encode(c.status[0], c.status[channels - 1], samples, dst, frame.nb_samples / 2 * 2 * channels, channels, 1);
                 }
                 break;
             case (uint)AV_CODEC_ID_ADPCM_IMA_AMV:
@@ -1223,23 +1201,23 @@ internal partial class AdpcmEnc : Adpcm
                     bytestream_put_le32(ref dst, (uint)avctx.frame_size);
                     if (avctx.trellis > 0)
                     {
-                        int n6 = frame.nb_samples >> 1;
-                        PU8 buf6 = PU8.Alloc((int)(ulong)(2 * n6));
+                        int n5 = frame.nb_samples >> 1;
+                        PU8 buf6 = PU8.Alloc((int)(ulong)(2 * n5));
                         if (buf6.IsNull)
                         {
                             return -ENOMEM;
                         }
-                        adpcm_compress_trellis(avctx, samples, buf6, c.status[0], 2 * n6, channels);
-                        for (int i19 = 0; i19 < n6; i19++)
+                        adpcm_compress_trellis(avctx, samples, buf6, c.status[0], 2 * n5, channels);
+                        for (int i18 = 0; i18 < n5; i18++)
                         {
-                            bytestream_put_byte(ref dst, (uint)(buf6[2 * i19] << 4 | buf6[2 * i19 + 1]));
+                            bytestream_put_byte(ref dst, (uint)(buf6[2 * i18] << 4 | buf6[2 * i18 + 1]));
                         }
-                        samples += 2 * n6;
+                        samples += 2 * n5;
                         av_free(buf6);
                     }
                     else
                     {
-                        for (int n7 = frame.nb_samples >> 1; n7 > 0; n7--)
+                        for (int n6 = frame.nb_samples >> 1; n6 > 0; n6--)
                         {
                             int nibble3 = 0;
                             nibble3 = adpcm_ima_compress_sample(c.status[0], samples.Get()) << 4;
@@ -1256,23 +1234,23 @@ internal partial class AdpcmEnc : Adpcm
                 break;
             case (uint)AV_CODEC_ID_ADPCM_ARGO:
                 {
-                    PutBitContext pb6 = adpcm_encode_frame_pb6;
-                    init_put_bits(pb6, dst, pkt_size);
-                    for (int ch9 = 0; ch9 < channels; ch9++)
+                    PutBitContext pb4 = adpcm_encode_frame_pb4;
+                    init_put_bits(pb4, dst, pkt_size);
+                    for (int ch7 = 0; ch7 < channels; ch7++)
                     {
                         long error = 9223372036854775807L;
                         long tmperr = 9223372036854775807L;
                         int shift = 2;
                         int flag = 0;
-                        int saved1 = c.status[ch9].sample1;
-                        int saved2 = c.status[ch9].sample2;
+                        int saved1 = c.status[ch7].sample1;
+                        int saved2 = c.status[ch7].sample2;
                         for (int s = 2; s < 18 && tmperr != 0L; s++)
                         {
                             for (int f = 0; f < 2 && tmperr != 0L; f++)
                             {
-                                c.status[ch9].sample1 = saved1;
-                                c.status[ch9].sample2 = saved2;
-                                tmperr = adpcm_argo_compress_block(c.status[ch9], null, samples_p[ch9], frame.nb_samples, s, f);
+                                c.status[ch7].sample1 = saved1;
+                                c.status[ch7].sample2 = saved2;
+                                tmperr = adpcm_argo_compress_block(c.status[ch7], null, samples_p[ch7], frame.nb_samples, s, f);
                                 if (tmperr < error)
                                 {
                                     shift = s;
@@ -1281,33 +1259,33 @@ internal partial class AdpcmEnc : Adpcm
                                 }
                             }
                         }
-                        c.status[ch9].sample1 = saved1;
-                        c.status[ch9].sample2 = saved2;
-                        adpcm_argo_compress_block(c.status[ch9], pb6, samples_p[ch9], frame.nb_samples, shift, flag);
+                        c.status[ch7].sample1 = saved1;
+                        c.status[ch7].sample2 = saved2;
+                        adpcm_argo_compress_block(c.status[ch7], pb4, samples_p[ch7], frame.nb_samples, shift, flag);
                     }
-                    flush_put_bits(pb6);
+                    flush_put_bits(pb4);
                 }
                 break;
             case (uint)AV_CODEC_ID_ADPCM_IMA_WS:
                 // Find the optimal coefficients, bail early if we find a perfect result.
                 // Now actually do the encode.
                 {
-                    PutBitContext pb7 = adpcm_encode_frame_pb7;
-                    init_put_bits(pb7, dst, pkt_size);
-                    for (int n8 = frame.nb_samples / 2; n8 > 0; n8--)
+                    PutBitContext pb5 = adpcm_encode_frame_pb5;
+                    init_put_bits(pb5, dst, pkt_size);
+                    for (int n7 = frame.nb_samples / 2; n7 > 0; n7--)
                     {
-                        for (int ch10 = 0; ch10 < channels; ch10++)
+                        for (int ch8 = 0; ch8 < channels; ch8++)
                         {
                             int t12 = 0;
                             int t22 = 0;
-                            t12 = adpcm_ima_compress_sample(c.status[ch10], samples.Get());
-                            t22 = adpcm_ima_compress_sample(c.status[ch10], samples[st]);
-                            put_bits(pb7, 4, (uint)t22);
-                            put_bits(pb7, 4, (uint)t12);
+                            t12 = adpcm_ima_compress_sample(c.status[ch8], samples.Get());
+                            t22 = adpcm_ima_compress_sample(c.status[ch8], samples[st]);
+                            put_bits(pb5, 4, (uint)t22);
+                            put_bits(pb5, 4, (uint)t12);
                         }
                         samples += channels;
                     }
-                    flush_put_bits(pb7);
+                    flush_put_bits(pb5);
                 }
                 break;
             default:
