@@ -141,7 +141,7 @@ internal partial class Dsp
         long sum = 0;
         for (int i = 0; i < nb_codes; i++) { nodes[i].sym = (short)i; nodes[i].n0 = -2; sum += nodes[i].count; }
         if (sum >> 31 != 0) return -1;
-        nodes.A.AsSpan(nodes.O, nb_codes).Sort((a, b) => cmp(a, b));
+        nodes.A.AsSpan(nodes.O, nb_codes).Sort((a, b) => cmp(a.Value, b.Value));
         int cur = nb_codes;
         nodes[nb_codes * 2 - 1].count = 0;
         for (int i = 0; i < nb_codes * 2 - 1; i += 2)
@@ -183,10 +183,10 @@ internal abstract partial class CLib
     protected static ulong imax(ulong a, ulong b) => Math.Max(a, b);
 
     /// <summary>(int16_t **)p and the like.</summary>
-    protected static SPtr<PS16> ptrs_PS16(SPtr<PU8> p) { var r = SPtr<PS16>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i] = p.A[i].S16(); r.O = p.O; return r; }
-    protected static SPtr<PS32> ptrs_PS32(SPtr<PU8> p) { var r = SPtr<PS32>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i] = p.A[i].S32(); r.O = p.O; return r; }
-    protected static SPtr<PU16> ptrs_PU16(SPtr<PU8> p) { var r = SPtr<PU16>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i] = p.A[i].U16(); r.O = p.O; return r; }
-    protected static SPtr<PF32> ptrs_PF32(SPtr<PU8> p) { var r = SPtr<PF32>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i] = p.A[i].F32(); r.O = p.O; return r; }
+    protected static SPtr<PS16> ptrs_PS16(SPtr<PU8> p) { var r = SPtr<PS16>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i].Value = p.A[i].Value.S16(); r.O = p.O; return r; }
+    protected static SPtr<PS32> ptrs_PS32(SPtr<PU8> p) { var r = SPtr<PS32>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i].Value = p.A[i].Value.S32(); r.O = p.O; return r; }
+    protected static SPtr<PU16> ptrs_PU16(SPtr<PU8> p) { var r = SPtr<PU16>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i].Value = p.A[i].Value.U16(); r.O = p.O; return r; }
+    protected static SPtr<PF32> ptrs_PF32(SPtr<PU8> p) { var r = SPtr<PF32>.New(p.A.Length); for (int i = 0; i < p.A.Length; i++) r.A[i].Value = p.A[i].Value.F32(); r.O = p.O; return r; }
 
     public static int ff_decode_get_packet(AVCodecContext c, AVPacket p)
     {

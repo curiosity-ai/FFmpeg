@@ -305,8 +305,8 @@ internal partial class AacFixed : Ac3Base
         public AVFrame frame;
         public int is_saved;
         public DynamicRangeControl che_drc = new();
-        public SPtr<ChannelElement> che = new(new ChannelElement[256]);
-        public SPtr<ChannelElement> tag_che_map = new(new ChannelElement[256]);
+        public SPtr<ChannelElement> che = SPtr<ChannelElement>.NewRefs(256);
+        public SPtr<ChannelElement> tag_che_map = SPtr<ChannelElement>.NewRefs(256);
         public int tags_mapped;
         public int warned_remapping_once;
         public AVTXContext mdct96;
@@ -330,7 +330,7 @@ internal partial class AacFixed : Ac3Base
         public AVFixedDSPContext fdsp_fixed;
         public AVFloatDSPContext fdsp;
         public int random_state;
-        public SPtr<SingleChannelElement> output_element = new(new SingleChannelElement[64]);
+        public SPtr<SingleChannelElement> output_element = SPtr<SingleChannelElement>.NewRefs(64);
         public int force_dmono_mode;
         public int dmono_mode;
         public AVFrame held;

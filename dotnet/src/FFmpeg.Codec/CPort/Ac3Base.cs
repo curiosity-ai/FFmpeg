@@ -81,14 +81,79 @@ internal partial class Ac3Base
         ReadOnlySpan<byte> tab = bap_tab.Bytes(64);
         var b = bap.Bytes(end);
         ReadOnlySpan<byte> p = psd.A.AsSpan(psd.O, 2 * end);
+        // The threshold of each coefficient. Every band of more than one writes 32 values: the next one corrects those behind it.
+        Span<short> thresholds = stackalloc short[256 + 32];
         int bin = start, band = start < 28 ? start : ff_ac3_bin_to_band_tab[start];
         do
         {
-            int t = (Math.Max(mask[band] - snr_offset - floor, 0) & 0x1FE0) + floor, stop = Math.Min(ff_ac3_band_start_tab[++band], end);
-            var d = b[bin..stop];
-            var q = p[(2 * bin)..(2 * stop)];
-            for (int i = 0; i < d.Length; i++) d[i] = tab[Math.Clamp((BinaryPrimitives.ReadInt16LittleEndian(q[(2 * i)..]) - t) >> 5, 0, 63) & 63];
-            bin = stop;
+            short t = (short)((Math.Max(mask[band] - snr_offset - floor, 0) & 0x1FE0) + floor);
+            if (band < 28) thresholds[bin] = t;
+            else
+            {
+                Vector256.Create(t).CopyTo(thresholds.Slice(bin, 16));
+                Vector256.Create(t).CopyTo(thresholds.Slice(bin + 16, 16));
+            }
+            bin = ff_ac3_band_start_tab[++band];
         } while (bin < end);
+
+        Vector128<byte> tab0 = Vector128.Create(tab), tab1 = Vector128.Create(tab[16..]), tab2 = Vector128.Create(tab[32..]), tab3 = Vector128.Create(tab[48..]);
+        for (bin = start; bin <= end - 16; bin += 16)
+        {
+            var v = Vector256.SubtractSaturate(Shorts.Load(p, bin), Vector256.Create((ReadOnlySpan<short>)thresholds.Slice(bin, 16))) >> 5;
+            v = Vector256.Min(Vector256.Max(v, Vector256<short>.Zero), Vector256.Create((short)63));
+            var i = Vector128.Narrow(v.GetLower(), v.GetUpper()).AsByte();
+            // Numbers from 16 on give 0
+            var sixteen = Vector128.Create((byte)16);
+            var r = Vector128.Shuffle(tab0, i);
+            i -= sixteen;
+            r |= Vector128.Shuffle(tab1, i);
+            i -= sixteen;
+            r |= Vector128.Shuffle(tab2, i);
+            (r | Vector128.Shuffle(tab3, i - sixteen)).CopyTo(b.Slice(bin, 16));
+        }
+        for (; bin < end; bin++) b[bin] = tab[Math.Clamp(p.S(bin) - thresholds[bin] >> 5, 0, 63) & 63];
+    }
+
+    /// <summary>Counts with a comparison for each value: a table of counters waits for itself when a value repeats.</summary>
+    public void ac3_update_bap_counts_c(PU16 mant_cnt, PU8 bap, int len)
+    {
+        if (len <= 0) return;
+        ReadOnlySpan<byte> b = bap.Bytes(len);
+        if (len < 32)
+        {
+            foreach (byte v in b) mant_cnt[v]++;
+            return;
+        }
+        int whole = len / 32, rest = len & 31;
+        for (int value = 0; value < 16; value++)
+        {
+            var wanted = Vector256.Create((byte)value);
+            int count = 0;
+            for (int i = 0; i < whole; i++) count += System.Numerics.BitOperations.PopCount(Vector256.Equals(Vector256.Create(b.Slice(32 * i, 32)), wanted).ExtractMostSignificantBits());
+            // The last 32, without those that are in the groups above
+            if (rest != 0) count += System.Numerics.BitOperations.PopCount(Vector256.Equals(Vector256.Create(b[^32..]), wanted).ExtractMostSignificantBits() >> 32 - rest);
+            mant_cnt[value] += (ushort)count;
+        }
+    }
+
+    public void ac3_sum_square_butterfly_int32_c(PS64 sum, PS32 coef0, PS32 coef1, int len)
+    {
+        Vector256<long> left = default, right = default, middle = default, side = default;
+        int i = 0;
+        for (; i <= len - 8; i += 8)
+        {
+            Vector256<int> l = Load(coef0, i), r = Load(coef1, i), m = l + r, d = l - r;
+            left += MulEven(l, l) + MulEven(Odd(l), Odd(l));
+            right += MulEven(r, r) + MulEven(Odd(r), Odd(r));
+            middle += MulEven(m, m) + MulEven(Odd(m), Odd(m));
+            side += MulEven(d, d) + MulEven(Odd(d), Odd(d));
+        }
+        long s0 = Vector256.Sum(left), s1 = Vector256.Sum(right), s2 = Vector256.Sum(middle), s3 = Vector256.Sum(side);
+        for (; i < len; i++)
+        {
+            int l = coef0[i], r = coef1[i], m = l + r, d = l - r;
+            (s0, s1, s2, s3) = (s0 + (long)l * l, s1 + (long)r * r, s2 + (long)m * m, s3 + (long)d * d);
+        }
+        (sum[0], sum[1], sum[2], sum[3]) = (s0, s1, s2, s3);
     }
 }

@@ -93,37 +93,39 @@ internal abstract partial class CLib
             {
                 if (start >= end - 1)
                 {
-                    if (cmp(a[start], a[end]) > 0) (a[start], a[end]) = (a[end], a[start]);
+                    if (Compare(a[start], a[end]) > 0) (a[start], a[end]) = (a[end], a[start]);
                     break;
                 }
                 bool check = false;
                 int right = end - 2, left = start + 1, mid = start + (end - start >> 1);
-                if (cmp(a[start], a[end]) > 0)
+                if (Compare(a[start], a[end]) > 0)
                 {
-                    if (cmp(a[end], a[mid]) > 0) (a[start], a[mid]) = (a[mid], a[start]); else (a[start], a[end]) = (a[end], a[start]);
+                    if (Compare(a[end], a[mid]) > 0) (a[start], a[mid]) = (a[mid], a[start]); else (a[start], a[end]) = (a[end], a[start]);
                 }
-                else if (cmp(a[start], a[mid]) > 0) (a[start], a[mid]) = (a[mid], a[start]);
+                else if (Compare(a[start], a[mid]) > 0) (a[start], a[mid]) = (a[mid], a[start]);
                 else check = true;
-                if (cmp(a[mid], a[end]) > 0) { (a[mid], a[end]) = (a[end], a[mid]); check = false; }
+                if (Compare(a[mid], a[end]) > 0) { (a[mid], a[end]) = (a[end], a[mid]); check = false; }
                 if (start == end - 2) break;
                 (a[end - 1], a[mid]) = (a[mid], a[end - 1]);
                 while (left <= right)
                 {
-                    while (left <= right && cmp(a[left], a[end - 1]) < 0) left++;
-                    while (left <= right && cmp(a[right], a[end - 1]) > 0) right--;
+                    while (left <= right && Compare(a[left], a[end - 1]) < 0) left++;
+                    while (left <= right && Compare(a[right], a[end - 1]) > 0) right--;
                     if (left <= right) { (a[left], a[right]) = (a[right], a[left]); left++; right--; }
                 }
                 (a[end - 1], a[left]) = (a[left], a[end - 1]);
                 if (check && (mid == left - 1 || mid == left))
                 {
                     mid = start;
-                    while (mid < end && cmp(a[mid], a[mid + 1]) <= 0) mid++;
+                    while (mid < end && Compare(a[mid], a[mid + 1]) <= 0) mid++;
                     if (mid == end) break;
                 }
                 if (end - left < left - start) { stack[sp++] = (start, right); start = left + 1; }
                 else { stack[sp++] = (left + 1, end); end = right; }
             }
         }
+
+        int Compare(in Cell<T> x, in Cell<T> y) => cmp(x.Value, y.Value);
     }
 
     public static AVRational av_add_q(AVRational a, AVRational b) => (Rational)a + (Rational)b;

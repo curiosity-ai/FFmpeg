@@ -276,6 +276,13 @@ public ref struct BitReaderLE
         return r;
     }
 
+    /// <summary>Makes sure that the next 56 bits are in the cache, for reads with <see cref="PeekUnchecked"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Fill() => Refill();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly uint PeekUnchecked(int n) => (uint)_cache & (1u << n) - 1;
+
     /// <summary>get_vlc2, with a table created for little-endian codes.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public int ReadVlc(Vlc vlc)
