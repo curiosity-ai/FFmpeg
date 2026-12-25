@@ -15,6 +15,7 @@ internal sealed partial class Vp8Decoder
 
     /// <summary>decode_block_coeffs_internal, entered after the first end-of-block decision. Returns the index behind the last coefficient.</summary>
     /// <param name="p">Offset of the current token probabilities in <paramref name="probs"/> (one block type).</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DecodeCoeffs(ref VpxRac rac, Span<short> block, ReadOnlySpan<byte> probs, int i, int p, int dcQ, int acQ, ReadOnlySpan<byte> scan, bool vp7)
     {
         var c = rac;
@@ -67,7 +68,7 @@ internal sealed partial class Vp8Decoder
             if (++i == 16 || !c.GetBranchy(probs[p])) break;
         }
         done:
-        rac = c;
+        rac.Update(c);
         return i;
     }
 
@@ -89,8 +90,9 @@ internal sealed partial class Vp8Decoder
         return ret;
     }
 
-    private void DecodeMbCoeffs(ref VpxRac c, ref Macroblock mb, Span<byte> topNnz)
+    private void DecodeMbCoeffs(ref VpxRac rac, ref Macroblock mb, Span<byte> topNnz)
     {
+        var c = rac; // in registers between the blocks with coefficients
         ref readonly var q = ref _qmat[mb.Segment];
         ReadOnlySpan<byte> token = _prob.Token, scan = _vp7 ? _prob.Scan : Zigzag;
         var left = _leftNnz.AsSpan(0, 9);
@@ -101,7 +103,12 @@ internal sealed partial class Vp8Decoder
         {
             probs = token.Slice(TokenStride, TokenStride);
             int p = (topNnz[8] + left[8]) * 11, nnz = 0;
-            if (c.GetBranchy(probs[p])) nnz = DecodeCoeffs(ref c, _blockDc, probs, 0, p, q.Luma2Dc, q.Luma2Ac, Zigzag, _vp7);
+            if (c.GetBranchy(probs[p]))
+            {
+                rac.Update(c);
+                nnz = DecodeCoeffs(ref rac, _blockDc, probs, 0, p, q.Luma2Dc, q.Luma2Ac, Zigzag, _vp7);
+                c = rac;
+            }
             left[8] = topNnz[8] = nnz != 0 ? (byte)1 : (byte)0;
             if (_vp7 && mb.Mode > ModeI4x4) nnz |= InterPredictDc(mb.RefFrame);
             if (nnz != 0)
@@ -122,7 +129,12 @@ internal sealed partial class Vp8Decoder
             ref byte l = ref left[b >> 2];
             ref byte t = ref topNnz[b & 3];
             int p = lumaStart * 33 + (l + t) * 11, nnz = 0;
-            if (c.GetBranchy(probs[p])) nnz = DecodeCoeffs(ref c, block.Slice(b * 16, 16), probs, lumaStart, p, q.LumaDc, q.LumaAc, scan, _vp7);
+            if (c.GetBranchy(probs[p]))
+            {
+                rac.Update(c);
+                nnz = DecodeCoeffs(ref rac, block.Slice(b * 16, 16), probs, lumaStart, p, q.LumaDc, q.LumaAc, scan, _vp7);
+                c = rac;
+            }
             nz[b] = (byte)(nnz + blockDc);
             l = t = nnz != 0 ? (byte)1 : (byte)0;
             total += nnz;
@@ -134,11 +146,17 @@ internal sealed partial class Vp8Decoder
             ref byte l = ref left[plane + (b & 2)];
             ref byte t = ref topNnz[plane + 2 * (b & 1)];
             int p = (l + t) * 11, nnz = 0;
-            if (c.GetBranchy(probs[p])) nnz = DecodeCoeffs(ref c, block.Slice(b * 16, 16), probs, 0, p, q.ChromaDc, q.ChromaAc, scan, _vp7);
+            if (c.GetBranchy(probs[p]))
+            {
+                rac.Update(c);
+                nnz = DecodeCoeffs(ref rac, block.Slice(b * 16, 16), probs, 0, p, q.ChromaDc, q.ChromaAc, scan, _vp7);
+                c = rac;
+            }
             nz[b] = (byte)nnz;
             l = t = nnz != 0 ? (byte)1 : (byte)0;
             total += nnz;
         }
+        rac.Update(c);
         // skip is not used for prediction, so it can be set for macroblocks without coefficients: no inner loop filter and IDCT
         if (total == 0) mb.Skip = 1;
     }

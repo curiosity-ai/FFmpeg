@@ -99,13 +99,31 @@ internal sealed class Vp9Mc
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> Half(ReadOnlySpan<byte> s) => Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte();
 
-    /// <summary>The filter for 16 samples, given the eight samples from the first tap on for each half.</summary>
+    /// <summary>The filter for 16 samples, given the samples from the first tap on for each half of 8; only the first 4 of each half count if w is 4.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<short> Row(Vector256<byte> v, Vector256<sbyte> k0, Vector256<sbyte> k1, Vector256<sbyte> k2, Vector256<sbyte> k3) =>
-        Sum(Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8)), k0),
+    private static Vector256<short> Row(Vector256<byte> v, Vector256<sbyte> k0, Vector256<sbyte> k1, Vector256<sbyte> k2, Vector256<sbyte> k3, int w = 8)
+    {
+        if (AvxVnni.IsSupported)
+        {
+            // k0 and k1 hold four taps each
+            var round = Vector256.Create(64);
+            var a = AvxVnni.MultiplyWideningAndAdd(round, Avx2.Shuffle(v, Vector256.Create((byte)0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6, 0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6)), k0);
+            a = AvxVnni.MultiplyWideningAndAdd(a, Avx2.Shuffle(v, Vector256.Create((byte)4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10, 4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10)), k1);
+            if (w == 4) return Avx2.PackSignedSaturate(a, a) >> 7;
+            var b = AvxVnni.MultiplyWideningAndAdd(round, Avx2.Shuffle(v, Vector256.Create((byte)4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10, 4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10)), k0);
+            b = AvxVnni.MultiplyWideningAndAdd(b, Avx2.Shuffle(v, Vector256.Create((byte)8, 9, 10, 11, 9, 10, 11, 12, 10, 11, 12, 13, 11, 12, 13, 14, 8, 9, 10, 11, 9, 10, 11, 12, 10, 11, 12, 13, 11, 12, 13, 14)), k1);
+            return Avx2.PackSignedSaturate(a, b) >> 7;
+        }
+        return Sum(Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8)), k0),
             Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10)), k1),
             Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12)), k2),
             Avx2.MultiplyAddAdjacent(Avx2.Shuffle(v, Vector256.Create((byte)6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14)), k3));
+    }
+
+    /// <summary>The taps as <see cref="Row"/> takes them: four pairs, or two groups of four and nothing else with VNNI.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<sbyte> RowTaps(ReadOnlySpan<byte> taps, int i) => !AvxVnni.IsSupported ? TapPair(taps, i)
+        : i < 2 ? Vector256.Create(BinaryPrimitives.ReadInt32LittleEndian(taps.Slice(4 * i))).AsSByte() : default;
 
     /// <summary>Stores two rows of 8 or 4 samples; the second one has the same address as the first if there is only one.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -132,7 +150,7 @@ internal sealed class Vp9Mc
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Row8Narrow<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
     {
-        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
         while (true)
         {
             var s1 = s;
@@ -142,7 +160,7 @@ internal sealed class Vp9Mc
                 s1 = s.Slice(ss);
                 d1 = d.Slice(ds);
             }
-            StoreRows<S>(d, d1, Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s1)), k0, k1, k2, k3), w);
+            StoreRows<S>(d, d1, Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s1)), k0, k1, k2, k3, w), w);
             if ((h -= 2) <= 0) return;
             s = s1.Slice(ss);
             d = d1.Slice(ds);
@@ -152,7 +170,7 @@ internal sealed class Vp9Mc
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Row8Medium<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
     {
-        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
         while (true)
         {
             var r = Row(Vector256.Create(Vector128.Create(s), Vector128.Create(s.Slice(8))), k0, k1, k2, k3);
@@ -168,7 +186,7 @@ internal sealed class Vp9Mc
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Row8Wide<S>(Span<byte> d, int ds, ReadOnlySpan<byte> s, int ss, int w, int h, ReadOnlySpan<byte> taps) where S : struct, IVp9Store
     {
-        Vector256<sbyte> k0 = TapPair(taps, 0), k1 = TapPair(taps, 1), k2 = TapPair(taps, 2), k3 = TapPair(taps, 3);
+        Vector256<sbyte> k0 = RowTaps(taps, 0), k1 = RowTaps(taps, 1), k2 = RowTaps(taps, 2), k3 = RowTaps(taps, 3);
         while (true)
         {
             var a = s;

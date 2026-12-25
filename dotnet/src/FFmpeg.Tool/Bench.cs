@@ -98,30 +98,32 @@ internal static class Bench
         using var d = FormatRegistry.Open(input);
         var type = map == "a" ? MediaType.Audio : map == "v" || d.Streams.Exists(static s => s.Par.CodecType == MediaType.Video) ? MediaType.Video : MediaType.Audio;
         MediaStream? st = d.Streams.Find(s => s.Par.CodecType == type);
+        if (st is not null) foreach (var o in d.Streams) if (o != st) o.Discard = true; // as ffmpeg does; the data of another stream can end early
+        var par = st?.Par.Clone(); // reading on can change them: mov files with several sample descriptions
         var packets = new List<Packet>();
         using (var p = new Packet())
             while (d.ReadFrame(p))
             {
-                st ??= d.Streams.Find(s => s.Par.CodecType == type);
+                if (st is null) par = (st = d.Streams.Find(s => s.Par.CodecType == type))?.Par.Clone();
                 if (st is null || p.StreamIndex != st.Index) { p.Unref(); continue; }
                 var q = new Packet();
                 q.MoveFrom(p);
                 packets.Add(q);
             }
-        if (st is null) throw FFmpegException.InvalidArgument("no such stream");
+        if (st is null || par is null) throw FFmpegException.InvalidArgument("no such stream");
 
-        long frames = 0, steadyAlloc = 0, steadyFrames = 0;
+        long frames = 0, errors = 0, steadyAlloc = 0, steadyFrames = 0;
         using var frame = new Frame();
         var r = Measure(n, () =>
         {
-            frames = 0;
-            using var dec = CodecRegistry.CreateDecoder(st.Par, options);
+            frames = errors = 0;
+            using var dec = CodecRegistry.CreateDecoder(par, options);
             dec.PacketTimeBase = st.TimeBase;
             int left = packets.Count;
             foreach (var p in packets)
             {
                 if (left-- == packets.Count / 2) (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true), frames);
-                try { dec.Send(p); } catch (FFmpegException) { }
+                try { dec.Send(p); } catch (FFmpegException) { errors++; }
                 while (dec.TryReceive(frame)) frames++;
             }
             dec.SendEof();
@@ -129,7 +131,7 @@ internal static class Bench
             (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true) - steadyAlloc, frames - steadyFrames);
         });
         types?.Print();
-        Console.WriteLine($"frames={frames} best_ms={r.BestMs:F1} wall_ms={r.WallMs:F1} alloc_per_frame={steadyAlloc / Math.Max(steadyFrames, 1)} alloc_pass={r.Alloc} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
+        Console.WriteLine($"frames={frames} errors={errors} best_ms={r.BestMs:F1} wall_ms={r.WallMs:F1} alloc_per_frame={steadyAlloc / Math.Max(steadyFrames, 1)} alloc_pass={r.Alloc} jit_ms={r.JitMs:F1} warmups={r.Warmups}");
         return 0;
     }
 }

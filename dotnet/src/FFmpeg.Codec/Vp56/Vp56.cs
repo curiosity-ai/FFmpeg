@@ -35,6 +35,23 @@ internal static partial class Vp56
         return -tree[i];
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int GetTree(ref VpxRacState c, ReadOnlySpan<sbyte> tree, ReadOnlySpan<byte> probs)
+    {
+        int i = 0;
+        while (tree[i] > 0) i += c.Branch(probs[tree[i + 1]]) ? tree[i] * 2 : 2;
+        return -tree[i];
+    }
+
+    /// <summary>The absolute value of a coefficient that is greater than four.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int LargeCoeff(ref VpxRacState c, ReadOnlySpan<byte> probs)
+    {
+        int idx = GetTree(ref c, Vp56PcTree, probs), v = Vp56CoeffBias[idx + 5];
+        for (int i = Vp56CoeffBitLength[idx]; i >= 0; i--) v += c.Get(Vp56CoeffParseTable[idx * 11 + i]) << i;
+        return v;
+    }
+
     internal static void Vp56InitDequant(Vp56Ctx s, int quantizer)
     {
         s.Quantizer = quantizer;

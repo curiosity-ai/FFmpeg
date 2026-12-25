@@ -180,7 +180,7 @@ internal static partial class Vvc
         tu.Width = tuWidth;
         tu.Height = tuHeight;
         tu.JointCbcrResidualFlag = 0;
-        tu.CodedFlag.H().Clear(3);
+        tu.CodedFlag = default;
         tu.Avail[0] = tu.Avail[1] = false;
         tu.NbTbs = 0;
 
@@ -793,7 +793,7 @@ internal static partial class Vvc
         int lfnstWidth = 0, lfnstHeight = 0, minLfnst = 0;
         int lfnstIdx = 0;
 
-        cu.ApplyLfnstFlag.H().Clear(3);
+        cu.ApplyLfnstFlag = default;
 
         if (sps.R.SpsLfnstEnabledFlag == 0 || cu.PredMode != MODE_INTRA || Max(cbWidth, cbHeight) > sps.MaxTbSizeY)
             return 0;

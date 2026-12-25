@@ -13,6 +13,74 @@ internal sealed class VpxRangeCoder
     public byte[] Buf = [];
 }
 
+/// <summary>The state of a <see cref="VpxRangeCoder"/> in locals, for the coefficient loops: get it, use it, and store it back.</summary>
+internal struct VpxRacState(VpxRangeCoder c)
+{
+    private int _high = c.High, _bits = c.Bits, _pos = c.Pos;
+    private readonly int _end = c.End;
+    private uint _word = c.CodeWord;
+    private readonly byte[] _buf = c.Buf;
+
+    public readonly void StoreTo(VpxRangeCoder c) => (c.High, c.Bits, c.Pos, c.CodeWord) = (_high, _bits, _pos, _word);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Renorm()
+    {
+        int shift = BitOperations.LeadingZeroCount((uint)_high) - 24;
+        _high <<= shift;
+        _word <<= shift;
+        _bits += shift;
+        if (_bits >= 0 && _pos < _end)
+        {
+            _word |= (uint)BinaryPrimitives.ReadUInt16BigEndian(new ReadOnlySpan<byte>(_buf, _pos, 2)) << _bits;
+            _pos += 2;
+            _bits -= 16;
+        }
+    }
+
+    /// <summary>For decisions that are branched on.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Branch(int prob)
+    {
+        Renorm();
+        int low = 1 + ((_high - 1) * prob >> 8);
+        uint split = (uint)low << 16;
+        if (_word >= split)
+        {
+            _high -= low;
+            _word -= split;
+            return true;
+        }
+        _high = low;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Split(int low)
+    {
+        uint split = (uint)low << 16;
+        int bit = _word >= split ? 1 : 0;
+        _word -= split & (uint)-bit;
+        _high = low + (_high - 2 * low & -bit);
+        return bit;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int Get(int prob)
+    {
+        Renorm();
+        return Split(1 + ((_high - 1) * prob >> 8));
+    }
+
+    /// <summary>An equiprobable bit; rounds the split differently from a probability of 128.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int Bit()
+    {
+        Renorm();
+        return Split(_high + 1 >> 1);
+    }
+}
+
 internal static partial class Lib
 {
     /// <summary>ff_vpx_init_range_decoder.</summary>

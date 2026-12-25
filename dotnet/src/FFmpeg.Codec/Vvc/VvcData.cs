@@ -47,10 +47,10 @@ internal sealed partial class CodingUnit
     public int IntraPredModeY;
     public int IntraPredModeC;
     public int MipChromaDirectFlag;
-    public readonly int[] BdpcmFlag = new int[3];
-    public readonly int[] ApplyLfnstFlag = new int[3];
+    public Arr3<int> BdpcmFlag;
+    public Arr3<int> ApplyLfnstFlag;
     public readonly CodingUnitTus Tus = new();
-    public readonly sbyte[] Qp = new sbyte[4];
+    public Arr4<sbyte> Qp;
     public Palette[] Plt = null!;
     public readonly PredictionUnit Pu = new();
     public CodingUnit Next = null!;
@@ -1030,9 +1030,9 @@ internal sealed partial class TransformUnit
     public int Y0;
     public int Width;
     public int Height;
-    public readonly bool[] Avail = new bool[2];
+    public Arr2<bool> Avail;
     public byte JointCbcrResidualFlag;
-    public readonly byte[] CodedFlag = new byte[3];
+    public Arr3<byte> CodedFlag;
     public byte NbTbs;
     public readonly TransformBlock[] Tbs = Mem.NewArray<TransformBlock>(3);
     public TransformUnit Next = null!;
