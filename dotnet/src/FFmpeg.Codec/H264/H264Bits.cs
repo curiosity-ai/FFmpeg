@@ -17,12 +17,17 @@ public struct H264Bits
     public int Pos;
     /// <summary>Absolute bit position of the end of the data.</summary>
     public int End;
+    /// <summary>The position never gets higher than this.</summary>
+    private readonly int _limit;
 
-    public H264Bits(byte[] buf, int byteOffset, int sizeBits)
+    /// <param name="stops">The reader stops 8 bits after the end, as in C files without UNCHECKED_BITSTREAM_READER.</param>
+    public H264Bits(byte[] buf, int byteOffset, int sizeBits, bool stops = false)
     {
         Buf = buf;
         Pos = byteOffset * 8;
         End = Pos + Math.Max(sizeBits, 0);
+        _limit = (buf.Length - 8) * 8;
+        if (stops) _limit = Math.Min(_limit, End + 8);
     }
 
     public readonly int Left { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => End - Pos; }
@@ -40,7 +45,7 @@ public struct H264Bits
     public readonly int Peek(int n) => (int)(Cache() >> (32 - n));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Skip(int n) => Pos = Math.Min(Pos + n, (Buf.Length - 8) * 8);
+    public void Skip(int n) => Pos = Math.Min(Pos + n, _limit);
 
     /// <summary>get_bits, 1..25 bits.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
