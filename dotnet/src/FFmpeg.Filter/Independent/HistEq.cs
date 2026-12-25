@@ -104,7 +104,7 @@ internal sealed class HistEqFilter : VideoFilter
     private int Vary(int l)
     {
         int middle = _curve[l], from = _curve[l - 1], to = _curve[Math.Min(l + 1, 255)];
-        if (_antibanding == 1) (from, to) = (from + middle >> 1, middle + to >> 1);
+        if (_antibanding == 1) (from, to) = ((from + middle) / 2, (middle + to) / 2);
         if (to < from) (from, to) = (to, from);
         return from + (int)((ulong)_random.Next() * (uint)(to - from + 1) >> 32);
     }

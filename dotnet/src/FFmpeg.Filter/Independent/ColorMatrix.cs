@@ -2,6 +2,7 @@
 // Sources: doc/filters.texi, ITU-R BT.601, BT.709 and BT.2020, SMPTE 240M, 47 CFR 73.682 (luma coefficients);
 // precision, rounding, limits and the curve of eq were measured with the ffmpeg program.
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter.Independent;
@@ -242,7 +243,16 @@ internal sealed class EqFilter : VideoFilter
             ReadOnlySpan<byte> s = f.Row(plane, y, w);
             var d = o.Row(plane, y, w)[..s.Length];
             int x = 0;
-            if (Vector256.IsHardwareAccelerated)
+            if (Avx2.IsSupported)
+                for (; x <= s.Length - 32; x += 32)
+                {
+                    // unpacking and packing both work within the 128-bit lanes, so the order is right at the end
+                    var v = Vector256.Create(s.Slice(x, 32));
+                    var a = Avx2.UnpackLow(v, Vector256<byte>.Zero).AsInt16() << 4;
+                    var b = Avx2.UnpackHigh(v, Vector256<byte>.Zero).AsInt16() << 4;
+                    Avx2.PackUnsignedSaturate(Avx2.MultiplyHigh(a, vs) + vo, Avx2.MultiplyHigh(b, vs) + vo).CopyTo(d[x..]);
+                }
+            else if (Vector256.IsHardwareAccelerated)
                 for (; x <= s.Length - 32; x += 32)
                 {
                     var (a, b) = Vector256.Widen(Vector256.Create(s.Slice(x, 32)));
