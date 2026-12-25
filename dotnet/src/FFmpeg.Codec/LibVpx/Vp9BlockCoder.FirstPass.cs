@@ -39,8 +39,8 @@ internal sealed partial class Vp9BlockCoder
         Mv bestRef = default, lastNonZero = firstTopMv;
         var luma = Planes[0];
         Mi = Cm.MiPool[Cm.MiOrigin];
-        Limits.RowMin = -(mbRow * 16 + (Border - 16));
-        Limits.RowMax = (Cm.MbRows - 1 - mbRow) * 16 + (Border - 16);
+        Limits.RowMin = -(mbRow * 16 + (16 + InterpExtend));
+        Limits.RowMax = (Cm.MbRows - 1 - mbRow) * 16 + (16 + InterpExtend);
         for (int mbCol = 0; mbCol < Cm.MbCols; mbCol++)
         {
             bool wide = 2 * mbCol + 1 < Cm.MiCols, high = 2 * mbRow + 1 < Cm.MiRows;
@@ -71,8 +71,8 @@ internal sealed partial class Vp9BlockCoder
             sums.BrightnessFactor += level < darkThresh && log < 9.0 ? 1.0 + 0.01 * (darkThresh - level) : 1.0;
             error += IntraModePenalty;
             sums.IntraError += error;
-            Limits.ColMin = -(mbCol * 16 + (Border - 16));
-            Limits.ColMax = (Cm.MbCols - 1 - mbCol) * 16 + (Border - 16);
+            Limits.ColMin = -(mbCol * 16 + (16 + InterpExtend));
+            Limits.ColMax = (Cm.MbCols - 1 - mbCol) * 16 + (16 + InterpExtend);
             if (Cm.IntraOnlyFrame) sums.SrCodedError += error;
             else
             {
@@ -97,6 +97,7 @@ internal sealed partial class Vp9BlockCoder
                 else if (intraError < lowIntra && rawError < lowIntra) sums.IntraCountLow += 1.0;
                 else sums.IntraCountHigh += 1.0;
             }
+            if (VTrace.On) VTrace.W($"fp {Cm.CurrentVideoFrame} {mbRow},{mbCol} intra{intraError} err{error} mv{Mi.Mv[0].Row},{Mi.Mv[0].Col} m{Mi.Mode} sr{sums.SrCodedError}"); // VTRACE
             sums.CodedError += error;
             if (mbCol == 0) firstTopMv = lastNonZero;
         }
@@ -214,11 +215,13 @@ internal sealed partial class Vp9BlockCoder
                 skip--;
                 continue;
             }
+            int n0 = n; // VTRACE
             DiamondSearch(start, startSad, out var mv, step + n, SadPerBit16, out int still, w, h, false, r);
             if (n == 0) n = still;
             else skip = still;
             long error = (long)MseAt(mv, w, h) + MvErrCost(mv.Row * 8, mv.Col * 8, r, ErrorPerBit);
             if (error < int.MaxValue - NewMvModePenalty) error += NewMvModePenalty;
+            if (VTrace.On) VTrace.W($"fs {n0} mv{mv.Row},{mv.Col} e{error}"); // VTRACE
             if (error >= bestError) continue;
             bestError = (int)error;
             best = mv;

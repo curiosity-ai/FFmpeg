@@ -19,6 +19,8 @@ internal sealed partial class Vp9Encoder
         while (q < MaxQ && Cm.QIndexToQ(q) < 10.0) q++;
         SetQuantizer(q);
         x.Lossless = Oxcf.IsLossless;
+        x.Grid = cm.MiGrid;
+        x.GridPos = cm.MiOrigin;
         x.Grid[cm.MiOrigin] = x.Mi = cm.MiPool[cm.MiOrigin];
         x.InitPlaneQuantizers();
         x.SkipRecode = false;
