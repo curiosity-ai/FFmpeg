@@ -115,6 +115,17 @@ public class SwScaleTests
     [InlineData("1x1"), InlineData("2x2"), InlineData("3x5"), InlineData("7x2"), InlineData("17x9"), InlineData("33x3"), InlineData("63x31")]
     public void SmallSizes(string size) => Compare(["yuv444p", "rgb24", "gray"], ["yuv444p", "bgra", "gray", "rgb48le"], size, sizes: ["iw:ih", "5:7", "40:24", "1:1"]);
 
+    /// <summary>Pixels of 12, 15, 16 and 30 bits, unscaled and scaled, at widths that are no multiple of the vectors.</summary>
+    [Theory]
+    [InlineData("34x20"), InlineData("70x34"), InlineData("6x4")]
+    public void LowAndHighDepthRgb(string size)
+    {
+        Compare(["rgb555le", "rgb555be", "bgr555le", "rgb565le", "bgr565be", "rgb444le", "rgb24", "argb"], ["rgb24", "bgr24", "bgra", "argb", "rgb555le", "bgr555be", "rgb565be", "bgr565le"], size, sizes: ["iw:ih"]);
+        Compare(["rgb555le", "rgb555be", "bgr565be", "bgr444le", "gray", "p010le", "p016be", "nv24"], ["yuv420p", "rgb24", "bgra"], size);
+        Compare(["yuv420p", "yuv422p10le", "p010le"], ["x2rgb10le", "x2bgr10le", "argb", "abgr"], size);
+        Compare(["yuv420p", "yuv422p10le"], ["x2rgb10le", "x2bgr10le"], size, "bicubic+full_chroma_int");
+    }
+
     [Fact]
     public void NoAllocationPerFrame()
     {

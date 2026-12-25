@@ -480,6 +480,14 @@ internal static class FilterUtil
                 Vector256.Create(v.GetUpper(), v.GetLower()).CopyTo(d[i..]);
             }
         }
+        else if (Vector128.IsHardwareAccelerated && step is 3 or 6)
+        {
+            // the bytes above the last whole pixel are overwritten by the next vector
+            var (idx, bytes) = step == 3
+                ? (Vector128.Create((byte)13, 14, 15, 10, 11, 12, 7, 8, 9, 4, 5, 6, 1, 2, 3, 0), 15)
+                : (Vector128.Create((byte)10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3), 12);
+            for (; i <= n - 16; i += bytes) Vector128.ShuffleNative(Vector128.Create(s.Slice(n - 16 - i, 16)), idx).CopyTo(d.Slice(i, 16));
+        }
         if (step == 1) for (; i < n; i++) d[i] = s[n - 1 - i];
         else for (; i <= n - step; i += step) s.Slice(n - step - i, step).CopyTo(d.Slice(i, step));
     }
@@ -508,6 +516,14 @@ internal static class FilterUtil
             if (y0 < h) Scalar(src, so + y0 * step, ss, dst, dO + y0 * ds, ds, w, h - y0, step);
             return;
         }
+        if (step is 3 or 4 && Vector128.IsHardwareAccelerated)
+            // 16 bytes are read, 12 of them used for three byte pixels
+            for (int end = step == 4 ? h - 4 : h - 6; y0 <= end; y0 += 4)
+            {
+                int x = 0;
+                for (; x <= w - 4; x += 4) Block32(src, so + x * ss + y0 * step, ss, dst, dO + y0 * ds + x * step, ds, step == 3);
+                if (x < w) Scalar(src, so + x * ss + y0 * step, ss, dst, dO + y0 * ds + x * step, ds, w - x, 4, step);
+            }
         for (; y0 < h; y0 += 8)
             for (int x = 0; x < w; x += 8)
                 Scalar(src, so + x * ss + y0 * step, ss, dst, dO + y0 * ds + x * step, ds, Math.Min(8, w - x), Math.Min(8, h - y0), step);
@@ -524,8 +540,42 @@ internal static class FilterUtil
                 case 1: for (int x = 0; x < d.Length; x++, s += ss) d[x] = src[s]; break;
                 case 4: for (int x = 0; x <= d.Length - 4; x += 4, s += ss) BinaryPrimitives.WriteUInt32LittleEndian(d[x..], BinaryPrimitives.ReadUInt32LittleEndian(src[s..])); break;
                 case 8: for (int x = 0; x <= d.Length - 8; x += 8, s += ss) BinaryPrimitives.WriteUInt64LittleEndian(d[x..], BinaryPrimitives.ReadUInt64LittleEndian(src[s..])); break;
+                case 6:
+                    for (int x = 0; x <= d.Length - 6; x += 6, s += ss)
+                    {
+                        BinaryPrimitives.WriteUInt32LittleEndian(d[x..], BinaryPrimitives.ReadUInt32LittleEndian(src[s..]));
+                        BinaryPrimitives.WriteUInt16LittleEndian(d[(x + 4)..], BinaryPrimitives.ReadUInt16LittleEndian(src[(s + 4)..]));
+                    }
+                    break;
                 default: for (int x = 0; x < d.Length; x += step, s += ss) src.Slice(s, step).CopyTo(d[x..]); break;
             }
+        }
+    }
+
+    /// <summary>4 x 4 pixels of three or four bytes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Block32(ReadOnlySpan<byte> s, int so, int ss, Span<byte> d, int dO, int ds, bool three)
+    {
+        Vector128<byte> a = Vector128.Create(s.Slice(so, 16)), b = Vector128.Create(s.Slice(so + ss, 16)), c = Vector128.Create(s.Slice(so + 2 * ss, 16)), e = Vector128.Create(s.Slice(so + 3 * ss, 16));
+        if (three)
+        {
+            var wide = Vector128.Create((byte)0, 1, 2, 2, 3, 4, 5, 5, 6, 7, 8, 8, 9, 10, 11, 11);
+            (a, b, c, e) = (Vector128.ShuffleNative(a, wide), Vector128.ShuffleNative(b, wide), Vector128.ShuffleNative(c, wide), Vector128.ShuffleNative(e, wide));
+        }
+        Vector128<uint> l0 = Vector128.ZipLower(a.AsUInt32(), c.AsUInt32()), l1 = Vector128.ZipLower(b.AsUInt32(), e.AsUInt32()), h0 = Vector128.ZipUpper(a.AsUInt32(), c.AsUInt32()), h1 = Vector128.ZipUpper(b.AsUInt32(), e.AsUInt32());
+        Put(Vector128.ZipLower(l0, l1).AsByte(), d, dO, three);
+        Put(Vector128.ZipUpper(l0, l1).AsByte(), d, dO + ds, three);
+        Put(Vector128.ZipLower(h0, h1).AsByte(), d, dO + 2 * ds, three);
+        Put(Vector128.ZipUpper(h0, h1).AsByte(), d, dO + 3 * ds, three);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Put(Vector128<byte> v, Span<byte> d, int at, bool three)
+        {
+            if (!three) { v.CopyTo(d.Slice(at, 16)); return; }
+            v = Vector128.ShuffleNative(v, Vector128.Create((byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 14, 14, 14, 14));
+            d = d.Slice(at, 12);
+            BinaryPrimitives.WriteUInt64LittleEndian(d, v.AsUInt64().ToScalar());
+            BinaryPrimitives.WriteUInt32LittleEndian(d[8..], v.AsUInt32()[2]);
         }
     }
 

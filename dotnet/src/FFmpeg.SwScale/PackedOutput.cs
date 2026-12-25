@@ -443,6 +443,8 @@ internal sealed class PackedOutput
         ReadOnlySpan<int> ys = _y, us = _u, vs = _v;
         if (Avx2.IsSupported && bpp is 24 or 32)
             i = Rgb8Kernel.Run(row, ys, us, vs, _alpha ? _a : default, c, w, _step, _ro, _go, _bo, _ao);
+        else if (Avx2.IsSupported && bpp == 30 && !_be)
+            i = Rgb8Kernel.Run30(row, ys, us, vs, c, w, _f.Fmt == X2rgb10le);
         ReadOnlySpan<uint> pr = c.R, pg = c.G, pb = c.B;
         ReadOnlySpan<int> offR = c.OffR, offGU = c.OffGU, offGV = c.OffGV, offB = c.OffB;
         ReadOnlySpan<byte> dr, dg, db;
@@ -592,6 +594,19 @@ internal sealed class PackedOutput
             {
                 var p = Avx2.Permute4x64(Avx2.PackSignedSaturate(a, b).AsInt64(), 0xD8).AsInt16();
                 return Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
+            }
+        }
+        else if (ten)
+        {
+            Vector256<int> vyo = Vector256.Create(yo), vyc = Vector256.Create(yc), rnd = Vector256.Create(1 << 21), max = Vector256.Create(Max30);
+            for (; i <= w - 8; i += 8)
+            {
+                Vector256<int> yy = (Vector256.Create(ys.Slice(i, 8)) - vyo) * vyc + rnd, u = Vector256.Create(us.Slice(i, 8)), v = Vector256.Create(vs.Slice(i, 8));
+                var r = Vector256.Min(Vector256.Max(yy + v * Vector256.Create(v2r), Vector256<int>.Zero), max) >> 20;
+                var g = Vector256.Min(Vector256.Max(yy + v * Vector256.Create(v2g) + u * Vector256.Create(u2g), Vector256<int>.Zero), max) >> 20;
+                var b = Vector256.Min(Vector256.Max(yy + u * Vector256.Create(u2b), Vector256<int>.Zero), max) >> 20;
+                if (fmt == X2bgr10le) (r, b) = (b, r);
+                (Vector256.Create(3 << 30) | r << 20 | g << 10 | b).AsByte().CopyTo(row.Slice(4 * i, 32));
             }
         }
         for (; i < w; i++)
@@ -1024,19 +1039,32 @@ internal static class Rgb8Kernel
         var v255 = Vector256.Create(255);
         var hi = Vector256.Create(2047);
         var a = Vector128.Create((byte)255);
+        bool small = Slope16.Fits(c.Cy, c.Yb + 0x8000);
+        var slope = new Slope16((int)c.Cy, (int)c.Yb + 0x8000);
+        Vector256<short> top = Vector256.Create((short)2047), kRG = Avx2.PackSignedSaturate(kR, kG), kBB = Avx2.PackSignedSaturate(kB, kB);
         for (; x <= w - 16; x += 16, i += 8)
         {
             if (step == 3 && row.Length < x * 3 + 48) break;
             var u = Vector256.Clamp(Vector256.Create(us.Slice(i, 8)), Vector256<int>.Zero, v255);
             var v = Vector256.Clamp(Vector256.Create(vs.Slice(i, 8)), Vector256<int>.Zero, v255);
-            var r = ((v * incR) >> 16) + kR;
-            var g = ((u * incGU) >> 16) + ((v * incGV) >> 16) + kG;
-            var b = ((u * incB) >> 16) + kB;
             var y0 = Vector256.Create(ys.Slice(x, 8));
             var y1 = Vector256.Create(ys.Slice(x + 8, 8));
-            var rb = Comp(r, y0, y1);
-            var gb = Comp(g, y0, y1);
-            var bb = Comp(b, y0, y1);
+            Vector128<byte> rb, gb, bb;
+            if (small)
+            {
+                var y = Words(y0, y1);
+                var rg = Avx2.PackSignedSaturate((v * incR) >> 16, ((u * incGU) >> 16) + ((v * incGV) >> 16)) + kRG;
+                var ub = Avx2.PackSignedSaturate((u * incB) >> 16, Vector256<int>.Zero) + kBB;
+                rb = Comp16(y, Avx2.UnpackLow(rg, rg));
+                gb = Comp16(y, Avx2.UnpackHigh(rg, rg));
+                bb = Comp16(y, Avx2.UnpackLow(ub, ub));
+            }
+            else
+            {
+                rb = Comp(((v * incR) >> 16) + kR, y0, y1);
+                gb = Comp(((u * incGU) >> 16) + ((v * incGV) >> 16) + kG, y0, y1);
+                bb = Comp(((u * incB) >> 16) + kB, y0, y1);
+            }
             if (step == 4)
             {
                 if (!alpha.IsEmpty)
@@ -1051,6 +1079,13 @@ internal static class Rgb8Kernel
         return i;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        Vector128<byte> Comp16(Vector256<short> y, Vector256<short> off)
+        {
+            var p = slope.Eval(Vector256.Min(Vector256.Max(Avx2.AddSaturate(y, off), Vector256<short>.Zero), top));
+            return Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         Vector128<byte> Comp(Vector256<int> off, Vector256<int> y0, Vector256<int> y1)
         {
             var lo = Avx2.UnpackLow(off, off);
@@ -1062,6 +1097,39 @@ internal static class Rgb8Kernel
             var p = Avx2.Permute4x64(Avx2.PackSignedSaturate(p0, p1).AsInt64(), 0xD8).AsInt16();
             return Sse2.PackUnsignedSaturate(p.GetLower(), p.GetUpper());
         }
+    }
+
+    /// <summary>Three fields of 10 bits; red is the high one for rgb.</summary>
+    public static int Run30(Span<byte> row, ReadOnlySpan<int> ys, ReadOnlySpan<int> us, ReadOnlySpan<int> vs, Yuv2Rgb c, int w, bool rgb)
+    {
+        int i = 0;
+        Vector256<int> cy = Vector256.Create((int)c.Cy), yb = Vector256.Create((int)c.Yb + 0x8000), byteMax = Vector256.Create(255), indexMax = Vector256.Create(2047), max = Vector256.Create(1023);
+        Vector256<int> incR = Vector256.Create((int)c.IncR), incB = Vector256.Create((int)c.IncB), incGU = Vector256.Create((int)c.IncGU), incGV = Vector256.Create((int)c.IncGV);
+        var kR = Vector256.Create(c.YOffs - (int)(c.IncR >> 9));
+        var kB = Vector256.Create(c.YOffs - (int)(c.IncB >> 9));
+        var kG = Vector256.Create(c.YOffs - (int)(c.IncGU >> 9) - (int)(c.IncGV >> 9));
+        // the two bits that the table of red has in every entry
+        var filler = Vector256.Create((int)(c.R[0] & 0xc0000000));
+        for (int x = 0; x <= w - 16; x += 16, i += 8)
+        {
+            var u = Vector256.Clamp(Vector256.Create(us.Slice(i, 8)), Vector256<int>.Zero, byteMax);
+            var v = Vector256.Clamp(Vector256.Create(vs.Slice(i, 8)), Vector256<int>.Zero, byteMax);
+            Vector256<int> r = ((v * incR) >> 16) + kR, g = ((u * incGU) >> 16) + ((v * incGV) >> 16) + kG, b = ((u * incB) >> 16) + kB;
+            if (!rgb) (r, b) = (b, r);
+            Vector256<int> first = Vector256.Create(0, 0, 1, 1, 2, 2, 3, 3), second = Vector256.Create(4, 4, 5, 5, 6, 6, 7, 7);
+            var d = row.Slice(4 * x, 64);
+            Pixels8(Vector256.Create(ys.Slice(x, 8)), first).AsByte().CopyTo(d);
+            Pixels8(Vector256.Create(ys.Slice(x + 8, 8)), second).AsByte().CopyTo(d[32..]);
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            Vector256<int> Pixels8(Vector256<int> y, Vector256<int> pick) =>
+                filler | Comp(y + Avx2.PermuteVar8x32(r, pick)) << 20 | Comp(y + Avx2.PermuteVar8x32(g, pick)) << 10 | Comp(y + Avx2.PermuteVar8x32(b, pick));
+        }
+        return i;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        Vector256<int> Comp(Vector256<int> index) =>
+            Vector256.Min(Vector256.Max((Vector256.Min(Vector256.Max(index, Vector256<int>.Zero), indexMax) * cy + yb) >> 14, Vector256<int>.Zero), max);
     }
 
     /// <summary>One component of the low-depth tables: ((clip8(luma(clamp(i + pre))) + add) * mul >> shr) &lt;&lt; shl.</summary>

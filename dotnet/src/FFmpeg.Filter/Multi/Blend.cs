@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -164,8 +165,96 @@ internal sealed class Blender
             case BlendMode.Multiply when _depth == 8: done = Simple<MultiplyOp>(a, b, d); break;
             case BlendMode.Screen when _depth == 8: done = Simple<ScreenOp>(a, b, d); break;
         }
+        if (_depth > 8 && done == 0) done = Integers(a, b, d);
         if (_depth == 8) for (int i = done; i < d.Length; i++) d[i] = (byte)Mix(a[i], Value(_mode, a[i], b[i], 8));
         else for (int i = done / 2; i < d.Length / 2; i++) U16.Put(d, i, Mix(U16.Get(a, i), Value(_mode, U16.Get(a, i), U16.Get(b, i), _depth)));
+    }
+
+    /// <summary>Whether <see cref="Value"/> can be calculated in vectors: C's products of 16-bit samples overflow, which matters where they are not divided by <see cref="Quot"/>.</summary>
+    private static bool HasIntegers(BlendMode m, int depth) => m is BlendMode.Multiply or BlendMode.Screen or BlendMode.Overlay or BlendMode.HardLight or BlendMode.SoftLight or BlendMode.Exclusion
+        or BlendMode.PinLight or BlendMode.LinearLight or BlendMode.Multiply128 or BlendMode.Bleach or BlendMode.Stain
+        || depth <= 14 && m is BlendMode.Heat or BlendMode.Freeze or BlendMode.Divide or BlendMode.Dodge or BlendMode.Burn or BlendMode.Reflect or BlendMode.Glow or BlendMode.VividLight
+        or BlendMode.SoftDifference or BlendMode.HardOverlay or BlendMode.Geometric or BlendMode.Harmonic;
+
+    /// <summary>The start of a row with more than 8 bits for the modes that need 32 bits; returns the number of bytes done.</summary>
+    private int Integers(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> d)
+    {
+        if (!Vector256.IsHardwareAccelerated || !HasIntegers(_mode, _depth)) return 0;
+        int i = 0;
+        bool mix = _opacity != 1;
+        var opacity = Vector256.Create(_opacity);
+        var limit = Vector256.Create((1 << _depth) - 1);
+        for (; i <= d.Length / 2 - 8; i += 8)
+        {
+            Vector256<int> va = U16.Load8(a, i), vb = U16.Load8(b, i);
+            // samples with too many bits: C's integers may overflow
+            if (Vector256.GreaterThanAny(va | vb, limit)) break;
+            var v = Values(_mode, va, vb, _depth);
+            if (mix) v = Vector256.ConvertToInt32Native(Vector256.ConvertToSingle(va) + Vector256.ConvertToSingle(v - va) * opacity);
+            U16.Store8(d, i, v);
+        }
+        return 2 * i;
+    }
+
+    /// <summary>Quotients rounded down. The dividends are positive, except for wrapped products of 16-bit samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Quot(Vector256<int> product, Vector256<int> by, int depth)
+    {
+        // exact, as the dividends have no more than 24 bits
+        if (depth <= 11) return Vector256.ConvertToInt32Native(Vector256.ConvertToSingle(product) / Vector256.ConvertToSingle(by));
+        return Vector256.Create(Half(product.GetLower(), by.GetLower()), Half(product.GetUpper(), by.GetUpper()));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<int> Half(Vector128<int> product, Vector128<int> by)
+        {
+            if (!Avx.IsSupported) return Vector128.Create(Quot(product[0], by[0]), Quot(product[1], by[1]), Quot(product[2], by[2]), Quot(product[3], by[3]));
+            return Avx.ConvertToVector128Int32WithTruncation(Vector256.Floor(Avx.ConvertToVector256Double(product) / Avx.ConvertToVector256Double(by)));
+        }
+    }
+
+    /// <summary><see cref="Value"/> for eight samples.</summary>
+    private static Vector256<int> Values(BlendMode m, Vector256<int> a, Vector256<int> b, int depth)
+    {
+        Vector256<int> max = Vector256.Create((1 << depth) - 1), half = Vector256.Create(1 << depth - 1), zero = Vector256<int>.Zero, one = Vector256<int>.One;
+        Vector256<int> Clip(Vector256<int> x) => Vector256.Min(Vector256.Max(x, zero), max);
+        Vector256<int> Mul(Vector256<int> x, Vector256<int> y) => Quot(x * y, max, depth);
+        // the result is replaced where the divisor is 0
+        Vector256<int> Burn(Vector256<int> x) => Vector256.ConditionalSelect(Vector256.Equals(x, zero), zero, Vector256.Max(max - Quot(max - b << depth, Vector256.Max(x, one), depth), zero));
+        Vector256<int> Dodge(Vector256<int> x) => Vector256.ConditionalSelect(Vector256.Equals(x, max), max, Vector256.Min(Quot(b << depth, Vector256.Max(max - x, one), depth), max));
+        Vector256<int> Reflect(Vector256<int> x, Vector256<int> y) => Vector256.ConditionalSelect(Vector256.Equals(y, max), max, Vector256.Min(Quot(x * x, Vector256.Max(max - y, one), depth), max));
+        Vector256<int> Heat(Vector256<int> x, Vector256<int> y) => Vector256.ConditionalSelect(Vector256.Equals(x, zero), zero, max - Vector256.Min(Quot((max - y) * (max - y), Vector256.Max(x, one), depth), max));
+        Vector256<int> Contrast(Vector256<int> low) => Vector256.ConditionalSelect(low, Mul(a, b) << 1, max - (Mul(max - a, max - b) << 1));
+        switch (m)
+        {
+            case BlendMode.Multiply: return Mul(a, b);
+            case BlendMode.Screen: return max - Mul(max - a, max - b);
+            case BlendMode.Overlay: return Contrast(Vector256.LessThan(a, half));
+            case BlendMode.HardLight: return Contrast(Vector256.LessThan(b, half));
+            case BlendMode.SoftLight: return Vector256.Min(max, Mul(a, a) + (Mul(b, Mul(a, max - a)) << 1));
+            case BlendMode.Exclusion: return a + b - Quot(a * b << 1, max, depth);
+            case BlendMode.PinLight: return Vector256.ConditionalSelect(Vector256.LessThan(b, half), Vector256.Min(a, b << 1), Vector256.Max(a, b - half << 1));
+            case BlendMode.LinearLight: return Clip(b + (a << 1) - max + (~Vector256.LessThan(b, half) & max - (half << 1)));
+            case BlendMode.Multiply128: return Clip(Vector256.ConvertToInt32Native(Vector256.ConvertToSingle((a - half) * b) / Vector256.Create(0.125f * (1 << depth)) + Vector256.ConvertToSingle(half)));
+            case BlendMode.Bleach: return max - b - a;
+            case BlendMode.Stain: return (max << 1) - a - b;
+            case BlendMode.Heat: return Heat(a, b);
+            case BlendMode.Freeze: return Heat(b, a);
+            case BlendMode.Divide: return Vector256.ConditionalSelect(Vector256.Equals(b, zero), max, Vector256.Min(Quot(max * a, Vector256.Max(b, one), depth), max));
+            case BlendMode.Dodge: return Dodge(a);
+            case BlendMode.Burn: return Burn(a);
+            case BlendMode.Reflect: return Reflect(a, b);
+            case BlendMode.Glow: return Reflect(b, a);
+            case BlendMode.VividLight: return Vector256.ConditionalSelect(Vector256.LessThan(a, half), Burn(a << 1), Dodge(a - half << 1));
+            case BlendMode.SoftDifference:
+                var more = Vector256.GreaterThan(a, b);
+                return Clip(Quot(Vector256.ConditionalSelect(more, a - b, b - a) * max, Vector256.Max(Vector256.ConditionalSelect(more, max - b, b), one), depth));
+            case BlendMode.HardOverlay:
+                var bright = Vector256.GreaterThan(a, half);
+                return Vector256.ConditionalSelect(Vector256.Equals(a, max), max, Vector256.Min(max,
+                    Quot(Vector256.ConditionalSelect(bright, max * b, a * b << 1), Vector256.ConditionalSelect(bright, Vector256.Max(max - a << 1, one), max), depth)));
+            case BlendMode.Geometric: return Vector256.ConvertToInt32Native(Vector256.Round(Vector256.Sqrt(Vector256.ConvertToSingle(a * b)), MidpointRounding.ToEven));
+            default: return Quot(a * b << 1, Vector256.Max(a + b, one), depth); // harmonic
+        }
     }
 
     private int Simple<T>(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, Span<byte> d) where T : struct, IOp

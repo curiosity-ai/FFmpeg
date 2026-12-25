@@ -117,6 +117,11 @@ public class VideoStylizeTests
         odd lenscorrection=k1=0.3:k2=-0.4:i=1:fc=blue@0.3
         format=gbrap,lenscorrection=k1=0.3:k2=-0.4:i=1:fc=yellow@0.3
         format=yuv422p12le,lenscorrection=k1=-0.5:k2=0.5:i=1
+        odd format=gray16le,noise=alls=80,lenscorrection=k1=-0.5:k2=0.5:i=1
+        odd format=yuv420p10le,lenscorrection=k1=0.01:k2=0:cx=0:cy=1:i=1
+        noise=alls=80,lenscorrection=k1=0:k2=0:i=1
+        scale=7:5:flags=neighbor,lenscorrection=k1=0.2:i=1
+        scale=73:5:flags=neighbor,lenscorrection=k1=0.2:cx=1:cy=0:i=1
         format=gray16le,lenscorrection=k1=-0.5
         format=rgba,epx=2
         format=bgra,epx=3
@@ -136,6 +141,138 @@ public class VideoStylizeTests
         P scale=flags=bitexact+accurate_rnd,format=yuv444p,blockdetect=period_min=5:period_max=12:planes=7
         P scale=16:16:flags=neighbor,scale=101:57:flags=neighbor,blockdetect=planes=3
         P addroi=10:10:20:iw/2:0.3
+        """);
+
+    /// <summary>Options whose vector code is not used by the default options, with 8 and more bits. Blend modes that overflow with 16 bits are left out: what C gives then depends on the position in the row.</summary>
+    [Fact]
+    public void Options() => Run("""
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=multiply
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=multiply
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=screen:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=screen:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=overlay
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=overlay
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=overlay
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=hardlight
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=hardlight
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=hardlight
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=softlight:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=softlight:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=exclusion
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=exclusion
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=pinlight
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=pinlight
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=pinlight
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=linearlight:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=linearlight:all_opacity=0.6
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=linearlight:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=multiply128
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=multiply128
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=multiply128
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=bleach
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=bleach
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=bleach
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=stain:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=stain:all_opacity=0.6
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=stain:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=heat
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=heat
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=heat
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=freeze
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=freeze
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=freeze
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=divide:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=divide:all_opacity=0.6
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=divide:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=dodge
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=dodge
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=dodge
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=burn
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=burn
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=burn
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=reflect:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=reflect:all_opacity=0.6
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=reflect:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=glow
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=glow
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=glow
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=vividlight
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=vividlight
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=vividlight
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=softdifference:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=softdifference:all_opacity=0.6
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=softdifference:all_opacity=0.6
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=hardoverlay
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=hardoverlay
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=geometric
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=geometric
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=geometric
+        odd format=yuv422p10le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=harmonic:all_opacity=0.6
+        odd format=gbrp12le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=harmonic:all_opacity=0.6
+        odd format=gbrp16le,split[a][b];[b]hflip,negate[c];[a][c]blend=all_mode=harmonic:all_opacity=0.6
+        format=yuv422p10le,deblock=filter=weak:block=4:alpha=0.3:beta=0.3
+        format=gbrp12le,deblock=block=4:alpha=0.5:beta=0.4:gamma=0.4:delta=0.4
+        deblock=block=4:alpha=0.2:beta=0.2:gamma=0.2:delta=0.2
+        odd format=rgb24,hflip
+        odd format=rgb24,transpose=1
+        odd format=bgr48le,hflip
+        odd format=bgr48le,transpose=1
+        odd format=gbrp10le,hflip
+        odd format=gbrp10le,transpose=1
+        odd format=rgba,hflip
+        odd format=rgba,transpose=1
+        scale=5:7:flags=neighbor,format=rgb24,transpose=2,hflip
+        format=yuv444p,vectorscope=mode=color3
+        format=yuv444p,vectorscope=mode=color4:l=0.2:h=0.7
+        format=yuv444p10le,vectorscope=mode=color3
+        format=yuv444p,vectorscope=mode=color2
+        format=yuv444p,vectorscope=mode=color3:l=0.2:h=0.7
+        format=yuv444p,vectorscope=mode=color4:x=0:y=0
+        format=yuv444p,waveform=mode=row:components=7:mirror=0:intensity=0.5
+        geq=lum='p(X+0.3,Y)*0.5':cb='cb(X/2,Y+0.5)':cr='cr(X,Y)'
+        format=yuv444p10le,geq=lum='lum(X*2,Y-3)':cb='cr(X,Y)':cr='cb(X/3,Y)':i=nearest
+        perspective=x0=in:y0=3:x1=W-on:y1=1:x2=2:y2=H-in:x3=W:y3=H:eval=frame
+        perspective=x0=0:y0=0:x1=on*7:y1=0:x2=0:y2=0:x3=3:y3=0:eval=frame
+        format=yuv444p,waveform=mode=row:mirror=0:components=7
+        fps=30,decimate=blockx=16:blocky=8
+        odd fps=30,format=yuv422p10le,decimate
+        fps=30,format=yuv444p,decimate=blockx=128:blocky=64
+        format=yuv420p,v360=e:flat:yaw=20:interp=linear
+        format=gbrp12le,v360=e:flat:yaw=20:interp=linear
+        format=yuv420p,v360=e:flat:yaw=20:interp=cubic
+        format=gbrp12le,v360=e:flat:yaw=20:interp=cubic
+        format=yuv420p,v360=e:flat:yaw=20:interp=lagrange9
+        format=gbrp12le,v360=e:flat:yaw=20:interp=lagrange9
+        odd format=gbrap,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap,premultiply=inplace=1
+        odd format=gbrap,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap,unpremultiply=inplace=1
+        odd format=yuva420p,colorchannelmixer=aa=0.5:ar=0.4,format=yuva420p,premultiply=inplace=1
+        odd format=yuva420p,colorchannelmixer=aa=0.5:ar=0.4,format=yuva420p,unpremultiply=inplace=1
+        odd format=yuva422p10le,colorchannelmixer=aa=0.5:ar=0.4,format=yuva422p10le,premultiply=inplace=1
+        odd format=yuva422p10le,colorchannelmixer=aa=0.5:ar=0.4,format=yuva422p10le,unpremultiply=inplace=1
+        odd format=gbrap16le,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap16le,premultiply=inplace=1
+        odd format=gbrap16le,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap16le,unpremultiply=inplace=1
+        odd format=gbrap12le,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap12le,premultiply=inplace=1
+        odd format=gbrap12le,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap12le,unpremultiply=inplace=1
+        format=yuv420p,colorspace=all=bt709:iall=bt601-6-625:fast=1
+        format=yuv444p,colorspace=all=bt709:iall=bt601-6-625:fast=1
+        format=yuv422p10le,colorspace=all=bt709:iall=bt601-6-625:fast=1
+        format=yuv420p,colorspace=all=bt2020:iall=smpte170m:fast=1:format=yuv420p10:range=pc
+        format=yuv444p,colorspace=all=bt2020:iall=smpte170m:fast=1:format=yuv444p12:range=pc
+        format=yuv422p10le,colorspace=all=bt2020:iall=smpte170m:fast=1:format=yuv422p:range=pc
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=yuva420p,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=yuv420
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=yuva420p,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=yuv420:alpha=premultiplied
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=yuva444p,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=yuv444
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=yuva444p,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=yuv444:alpha=premultiplied
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=yuva422p10le,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=yuv422p10
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=yuva422p10le,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=yuv422p10:alpha=premultiplied
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=gbrp
+        odd format=rgba,colorchannelmixer=aa=0.5:ar=0.4,format=gbrap,split[a][b];[b]crop=70:50,hflip[c];[a][c]overlay=5:-3:format=gbrp:alpha=premultiplied
+        odd format=rgb24,colorlevels=rimin=0.05:gomax=0.9:preserve=lum
+        odd format=rgba64le,colorlevels=rimin=0.05:gomax=0.9:preserve=max
+        odd format=rgb24,colorlevels=rimin=0.05:gomax=0.9:preserve=avg
+        odd format=rgba64le,colorlevels=rimin=0.05:gomax=0.9:preserve=sum
+        odd format=rgb24,colorlevels=rimin=0.05:gomax=0.9:preserve=nrm
+        odd format=rgba64le,colorlevels=rimin=0.05:gomax=0.9:preserve=pwr
         """);
 
     [Fact]
@@ -486,6 +623,12 @@ public class VideoStylizeTests
         odd format=bgr24,super2xsai
         format=rgba,crop=1:1:exact=1,super2xsai
         format=rgba,crop=2:3:exact=1,super2xsai
+        odd format=rgb8,format=rgba,super2xsai
+        odd format=bgr4_byte,format=rgb24,super2xsai
+        odd format=rgb8,format=rgb565be,super2xsai
+        odd format=bgr4_byte,format=argb,super2xsai
+        scale=8:5:flags=neighbor,format=rgb24,super2xsai
+        scale=17:5:flags=neighbor,format=rgb555le,super2xsai
         """);
 
     [Fact]

@@ -208,17 +208,45 @@ public sealed class FieldMatchFilter : QueueFilter
         {
             int dp = y / 2 * pitch;
             var d = map.Slice((y - 2) * w, w);
-            for (int x = 1; x < w - 1; x++)
+            int x = 1;
+            for (; x + 32 < w; x += 32)
             {
-                if (x + 32 < w && !Vector256.GreaterThanAny(Vector256.Create<byte>(t.Slice(dp + x, 32)), Vector256.Create((byte)3)))
+                if (!Vector256.GreaterThanAny(Vector256.Create<byte>(t.Slice(dp + x, 32)), Vector256.Create((byte)3))) continue;
+                // the rare case that needs samples farther away
+                for (uint left = Classify32(t.Slice(dp - pitch + x - 1), pitch, d.Slice(x, 32)); left != 0; left &= left - 1)
                 {
-                    x += 31;
-                    continue;
+                    int k = x + BitOperations.TrailingZeroCount(left);
+                    d[k] = 0;
+                    Classify(t, dp + k, pitch, t[dp + k], k, y, w, h, ref d[k]);
                 }
+            }
+            for (; x < w - 1; x++)
+            {
                 int i = dp + x, diff = t[i];
                 if (diff > 3) Classify(t, i, pitch, diff, x, y, w, h, ref d[x]);
             }
         }
+    }
+
+    /// <summary>32 classes; the span starts above and to the left of the first sample. Returns a bit for each sample whose class is not known yet.</summary>
+    private static uint Classify32(ReadOnlySpan<byte> t, int pitch, Span<byte> d)
+    {
+        ReadOnlySpan<byte> above = t[..34], row = t.Slice(pitch, 34), below = t.Slice(2 * pitch, 34);
+        Vector256<byte> a0 = RowOps.V<byte>(above, 0), a1 = RowOps.V<byte>(above, 1), a2 = RowOps.V<byte>(above, 2), b0 = RowOps.V<byte>(row, 0), b1 = RowOps.V<byte>(row, 1), b2 = RowOps.V<byte>(row, 2);
+        Vector256<byte> c0 = RowOps.V<byte>(below, 0), c1 = RowOps.V<byte>(below, 1), c2 = RowOps.V<byte>(below, 2);
+        Vector256<byte> low = Vector256.Create((byte)4), high = Vector256.Create((byte)20), one = Vector256<byte>.One;
+        // each comparison counts as -1
+        var count = Over(a0, low) + Over(a1, low) + Over(a2, low) + Over(b0, low) + Over(b1, low) + Over(b2, low) + Over(c0, low) + Over(c1, low) + Over(c2, low);
+        var some = Over(b1, low) & Over(Vector256<byte>.Zero - count, Vector256.Create((byte)2));
+        Vector256<byte> up = Over(a0, high) + Over(a1, high) + Over(a2, high), down = Over(c0, high) + Over(c1, high) + Over(c2, high);
+        count = up + down + Over(b0, high) + Over(b1, high) + Over(b2, high);
+        var many = some & Over(b1, high) & Over(Vector256<byte>.Zero - count, Vector256.Create((byte)4));
+        var both = ~(Vector256.Equals(up, Vector256<byte>.Zero) | Vector256.Equals(down, Vector256<byte>.Zero));
+        (some & one | many & both & (one << 1)).CopyTo(d);
+        return (many & ~both).ExtractMostSignificantBits();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<byte> Over(Vector256<byte> v, Vector256<byte> least) => Vector256.Equals(Vector256.Max(v, least), v);
     }
 
     private static void Classify(ReadOnlySpan<byte> t, int i, int pitch, int diff, int x, int y, int w, int h, ref byte d)
@@ -276,6 +304,8 @@ public sealed class FieldMatchFilter : QueueFilter
             map.Clear();
             if (match1 >= 3 == (field == 1)) DiffMap(prev, b1, next, b2, p, map[(b1 * w)..], w, h);
             else DiffMap(prev, b1 + 2, next, b2 + 2, p, map[((b1 + 2) * w)..], w, h);
+            // sums of a plane: unsigned, enough for 22 million samples in every other line
+            Vector256<int> pcs = default, pms = default, pmls = default, ncs = default, nms = default, nmls = default;
             for (int y = 2; y < h - 1 - b1; y += 2)
             {
                 if (y0 != y1 && y >= y0 && y <= y1) continue;
@@ -283,13 +313,28 @@ public sealed class FieldMatchFilter : QueueFilter
                 ReadOnlySpan<byte> m0 = map.Slice(r * w, w), m1 = map.Slice((r + 2) * w, w);
                 ReadOnlySpan<byte> sp = src.Row(p, r - 1, w), sc = src.Row(p, r + 1, w), sn = src.Row(p, r + 3, w);
                 ReadOnlySpan<byte> pp = prev.Row(p, r, w), pn = prev.Row(p, r + 2, w), np = next.Row(p, q, w), nn = next.Row(p, q + 2, w);
-                for (int x = startX; x < w - startX; x++)
+                int x = startX;
+                for (; x <= w - startX - 16; x += 16)
                 {
-                    if (x + 32 <= w && (Vector256.Create(m0.Slice(x, 32)) | Vector256.Create(m1.Slice(x, 32))) == Vector256<byte>.Zero)
-                    {
-                        x += 31;
-                        continue;
-                    }
+                    var mark = Vector128.Create(m0.Slice(x, 16)) | Vector128.Create(m1.Slice(x, 16));
+                    if (mark == Vector128<byte>.Zero) continue;
+                    var m = Vector256.WidenLower(mark.ToVector256()).AsInt16();
+                    var t = W(sp, x) + (W(sc, x) << 2) + W(sn, x);
+                    Vector256<short> a = W(pp, x) + W(pn, x), b = W(np, x) + W(nn, x);
+                    a = Vector256.Abs(a + a + a - t);
+                    b = Vector256.Abs(b + b + b - t);
+                    Vector256<short> bit0 = Bit(m, 1), bit1 = Bit(m, 2), bit2 = Bit(m, 4), t23 = Vector256.Create((short)23), t42 = Vector256.Create((short)42);
+                    pcs += Total(a & bit0 & Vector256.GreaterThan(a, t23));
+                    ncs += Total(b & bit0 & Vector256.GreaterThan(b, t23));
+                    a &= Vector256.GreaterThan(a, t42);
+                    b &= Vector256.GreaterThan(b, t42);
+                    pms += Total(a & bit1);
+                    pmls += Total(a & bit2);
+                    nms += Total(b & bit1);
+                    nmls += Total(b & bit2);
+                }
+                for (; x < w - startX; x++)
+                {
                     int m = m0[x] | m1[x];
                     if (m == 0) continue;
                     int t1 = sp[x] + (sc[x] << 2) + sn[x], a = Math.Abs(3 * (pp[x] + pn[x]) - t1), b = Math.Abs(3 * (np[x] + nn[x]) - t1);
@@ -307,8 +352,23 @@ public sealed class FieldMatchFilter : QueueFilter
                     }
                 }
             }
+            pc += Sum(pcs);
+            pm += Sum(pms);
+            pml += Sum(pmls);
+            nc += Sum(ncs);
+            nm += Sum(nms);
+            nml += Sum(nmls);
         }
         if (pm < 500 && nm < 500 && (pml >= 500 || nml >= 500) && Math.Max(pml, nml) > 3 * Math.Min(pml, nml)) (pm, nm) = (pml, nml);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<short> Bit(Vector256<short> m, short bit) => Vector256.Equals(m & Vector256.Create(bit), Vector256.Create(bit));
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Total(Vector256<short> v) => Pix.MulAdd(v, Vector256<short>.One);
+        static ulong Sum(Vector256<int> v)
+        {
+            var (l, h) = Vector256.Widen(v.AsUInt32());
+            return Vector256.Sum(l + h);
+        }
         static int Norm(ulong v) => (int)((long)v / 6f + 0.5f);
         int norm1 = Norm(pc), norm2 = Norm(nc), mtn1 = Norm(pm), mtn2 = Norm(nm);
         float c1 = (float)Math.Max(norm1, norm2) / Math.Max(Math.Min(norm1, norm2), 1), c2 = (float)Math.Max(mtn1, mtn2) / Math.Max(Math.Min(mtn1, mtn2), 1), mr = (float)Math.Max(mtn1, mtn2) / Math.Max(Math.Max(norm1, norm2), 1);

@@ -1,5 +1,6 @@
 // Port of libavfilter/vf_decimate.c, vf_telecine.c, vf_detelecine.c and vf_il.c (LGPL-2.1-or-later).
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
@@ -74,13 +75,15 @@ public sealed class DecimateFilter : QueueFilter
                 bx >>= d.Log2ChromaW;
                 by >>= d.Log2ChromaH;
             }
-            for (int y = 0; y < h; y++)
+            int left = Avx2.IsSupported && bx >= 8 ? w & ~31 : 0;
+            if (left > 0) Columns(a, b, p, h, left, bx, by, size == 2);
+            for (int y = 0; y < h && left < w; y++)
             {
                 Span<byte> r = a.Row(p, y, w * size), s = b.Row(p, y, w * size);
                 var row = _diffs.AsSpan(y / by * _nx);
-                for (int x = 0, i = 0; x < w; x += bx, i++)
+                for (int x = left, i = left / bx; x < w; x = (x & -bx) + bx, i++)
                 {
-                    int n = Math.Min(w - x, bx) * size;
+                    int n = Math.Min(w - x, bx - (x & bx - 1)) * size;
                     row[i] += (long)Pix.Sad(r.Slice(x * size, n), s.Slice(x * size, n), size == 2);
                 }
             }
@@ -91,6 +94,46 @@ public sealed class DecimateFilter : QueueFilter
                 max = Math.Max(max, _diffs[i * _nx + j] + _diffs[i * _nx + j + 1] + _diffs[(i + 1) * _nx + j] + _diffs[(i + 1) * _nx + j + 1]);
         foreach (long v in _diffs) total += v;
         (_max[slot], _total[slot]) = (max, total);
+    }
+
+    /// <summary>The differences of the first <paramref name="end"/> samples of all rows, 32 columns at a time.</summary>
+    private void Columns(Frame a, Frame b, int p, int h, int end, int bx, int by, bool wide)
+    {
+        int shift = BitOperations.Log2((uint)bx), sa = a.Stride(p), sb = b.Stride(p);
+        ReadOnlySpan<byte> da = a.Data(p), db = b.Data(p);
+        for (int y = 0, n = 0; y < h; y += by, n++)
+        {
+            var row = _diffs.AsSpan(n * _nx, _nx);
+            int last = Math.Min(y + by, h);
+            for (int x = 0; x < end; x += 32)
+            {
+                var sum = Vector256<ulong>.Zero;
+                if (wide)
+                    for (int i = y; i < last; i++)
+                    {
+                        var r = da.Slice(i * sa + 2 * x, 64);
+                        var s = db.Slice(i * sb + 2 * x, 64);
+                        var v = Avx2.PermuteVar8x32(Avx2.HorizontalAdd(Halves(r, s), Halves(r[32..], s[32..])).AsUInt32(), Vector256.Create(0u, 1, 4, 5, 2, 3, 6, 7)).AsUInt64();
+                        sum += (v & Vector256.Create(0xFFFFFFFFul)) + (v >>> 32);
+                    }
+                else for (int i = y; i < last; i++)
+                    sum += Avx2.SumAbsoluteDifferences(Vector256.Create(da.Slice(i * sa + x, 32)), Vector256.Create(db.Slice(i * sb + x, 32))).AsUInt64();
+                if (bx >= 32) { row[x >> shift] += (long)Vector256.Sum(sum); continue; }
+                row[x >> shift] += (long)sum[0];
+                row[x + 8 >> shift] += (long)sum[1];
+                row[x + 16 >> shift] += (long)sum[2];
+                row[x + 24 >> shift] += (long)sum[3];
+            }
+        }
+
+        // differences of 16 samples of 16 bits, neighbours added
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Halves(ReadOnlySpan<byte> r, ReadOnlySpan<byte> s)
+        {
+            var (x, y) = (Vector256.Create(r[..32]).AsUInt16(), Vector256.Create(s[..32]).AsUInt16());
+            var d = (Vector256.Max(x, y) - Vector256.Min(x, y)).AsUInt32();
+            return ((d >>> 16) + (d & Vector256.Create(0xFFFFu))).AsInt32();
+        }
     }
 
     /// <summary>filter_frame; f is null when the end has been reached.</summary>

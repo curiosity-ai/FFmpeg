@@ -683,7 +683,7 @@ internal sealed class Unscaled
         {
             var s = Row(src, 0, y);
             var d = Row(dst, 0, y);
-            for (int i = 0; i < _w; i++)
+            for (int i = RgbLowVectors(s, d); i < _w; i++)
             {
                 int r, g, b0; // 8-bit components (or raw fields for the 16-bit to 16-bit cases)
                 if (a >= 24)
@@ -726,17 +726,96 @@ internal sealed class Unscaled
         }
     }
 
+    /// <summary>Eight pixels at a time of a row for <see cref="RgbLow"/>; returns the number of pixels done.</summary>
+    private int RgbLowVectors(ReadOnlySpan<byte> s, Span<byte> d)
+    {
+        int a = _s.Bpp, b = _d.Bpp, ss = _s.Desc.Comp[0].Step, ds = _d.Desc.Comp[0].Step, i = 0;
+        int needS = ss == 3 ? 28 : 8 * ss, needD = ds == 3 ? 28 : 8 * ds;
+        // the positions of the fields in an integer of the pixel's bytes
+        var (sr, sg, sb) = Shifts(_s, a);
+        var (dr, dg, db) = Shifts(_d, b);
+        int filler = ds == 4 ? ~(255 << dr | 255 << dg | 255 << db) : 0;
+        // the fields as they are copied: 5 bits of red and blue, 5 or 6 of green
+        int bits = a == 12 ? 4 : a >= 24 ? 8 : 5, greenBits = a == 16 ? 6 : bits;
+        Vector256<int> field = Vector256.Create((1 << bits) - 1), greenField = Vector256.Create((1 << greenBits) - 1), fill = Vector256.Create(filler);
+        for (; i <= _w - 8 && i * ss + needS <= s.Length && i * ds + needD <= d.Length; i += 8)
+        {
+            var v = LoadPixels(s[(i * ss)..], ss, _s.BE);
+            Vector256<int> r = v >>> sr & field, g = v >>> sg & greenField, x = v >>> sb & field;
+            if (a >= 24) (r, g, x) = (r >>> 3, g >>> (b == 15 ? 3 : 2), x >>> 3);
+            else if (b >= 24) (r, g, x) = (r << 3 | r >>> 2, a == 15 ? g << 3 | g >>> 2 : g << 2 | g >>> 4, x << 3 | x >>> 2);
+            else if (a == 12 && b == 15) (r, g, x) = (r << 1 | r >>> 3, g << 1 | g >>> 3, x << 1 | x >>> 3);
+            else if (a == 15 && b == 16) g <<= 1;
+            else if (a == 16 && b == 15) g >>>= 1;
+            StorePixels(d[(i * ds)..], ds, _d.BE, r << dr | g << dg | x << db | fill);
+        }
+        return i;
+
+        static (int R, int G, int B) Shifts(FmtInfo f, int bpp)
+        {
+            var c = f.Desc.Comp;
+            if (bpp >= 24) return (8 * c[0].Offset, 8 * c[1].Offset, 8 * c[2].Offset);
+            int low = bpp == 12 ? 4 : 5, high = bpp == 12 ? 8 : bpp - 5;
+            return f.IsRgbInInt ? (high, low, 0) : (0, low, high);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> LoadPixels(ReadOnlySpan<byte> s, int step, bool be)
+    {
+        if (step == 4) return Vector256.Create(s[..32]).AsInt32();
+        if (step == 3)
+        {
+            var pick = Vector128.Create((byte)0, 1, 2, 255, 3, 4, 5, 255, 6, 7, 8, 255, 9, 10, 11, 255);
+            return Vector256.Create(Vector128.Shuffle(Vector128.Create(s[..16]), pick), Vector128.Shuffle(Vector128.Create(s.Slice(12, 16)), pick)).AsInt32();
+        }
+        var v = Vector128.Create(s[..16]).AsUInt16();
+        if (be) v = v << 8 | v >>> 8;
+        return Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).AsInt32();
+    }
+
+    /// <summary>Four bytes after the pixels are overwritten when the step is 3.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StorePixels(Span<byte> d, int step, bool be, Vector256<int> v)
+    {
+        if (step == 4) v.AsByte().CopyTo(d[..32]);
+        else if (step == 3)
+        {
+            var pick = Vector128.Create((byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255);
+            Vector128.Shuffle(v.GetLower().AsByte(), pick).CopyTo(d[..16]);
+            Vector128.Shuffle(v.GetUpper().AsByte(), pick).CopyTo(d.Slice(12, 16));
+        }
+        else
+        {
+            var n = Vector128.Narrow(v.GetLower().AsUInt32(), v.GetUpper().AsUInt32());
+            if (be) n = n << 8 | n >>> 8;
+            n.AsByte().CopyTo(d[..16]);
+        }
+    }
+
     private void Rgb48Conv(Frame src, Frame dst)
     {
         var sc = _s.Desc.Comp;
         var dc = _d.Desc.Comp;
         int ss = sc[0].Step, ds = dc[0].Step;
         bool swap = _s.BE != _d.BE;
+        // two pixels at a time: where each byte comes from, and the bytes that are set
+        Span<byte> from = stackalloc byte[16], set = stackalloc byte[16];
+        from.Fill(255);
+        for (int i = 0; i < 2; i++)
+        {
+            for (int k = 0; k < 6; k++) from[i * ds + dc[k >> 1].Offset + (k & 1)] = (byte)(i * ss + sc[k >> 1].Offset + (swap ? k & 1 ^ 1 : k & 1));
+            if (ds == 8) set.Slice(8 * i + 6, 2).Fill(255);
+        }
+        Vector128<byte> pick = Vector128.Create<byte>(from), filler = Vector128.Create<byte>(set);
         for (int y = 0; y < _h; y++)
         {
             var s = src.Row(0, y, _w * ss);
             var d = dst.Row(0, y, _w * ds);
-            for (int i = 0; i < _w; i++)
+            int x = 0;
+            // with three words per pixel four more bytes are written, which the next pixels replace
+            for (; x <= _w - 2 && x * ss + 16 <= s.Length && x * ds + 16 <= d.Length; x += 2) (Vector128.Shuffle(Vector128.Create(s.Slice(x * ss, 16)), pick) | filler).CopyTo(d.Slice(x * ds, 16));
+            for (int i = x; i < _w; i++)
             {
                 for (int k = 0; k < 3; k++) Wr(d, i * ds + dc[k].Offset, Rd(s, i * ss + sc[k].Offset, false), swap);
                 if (ds == 8) Wr(d, i * ds + 6, 0xffff, false);
@@ -859,9 +938,15 @@ internal sealed class Unscaled
                 var d = dst.Row(plane[k], y, 2 * _w);
                 if (x2)
                 {
-                    if (k == 3) { for (int i = 0; i < _w; i++) Wr(d, 2 * i, ((1 << bpc) - 1) << ds, dbe); continue; }
+                    if (k == 3) { for (int q = 0; q < _w; q++) Wr(d, 2 * q, ((1 << bpc) - 1) << ds, dbe); continue; }
                     int sh = k == 0 ? r0 : k == 1 ? 10 : 20 - r0;
-                    for (int i = 0; i < _w; i++)
+                    int i = 0;
+                    for (; i <= _w - 8; i += 8)
+                    {
+                        var v = Vector256.Create(s.Slice(4 * i, 32)).AsInt32() >>> sh & Vector256.Create(0x3ff);
+                        StoreWords8(d, i, (v << bpc - 10 | v >>> 20 - bpc) << ds, dbe);
+                    }
+                    for (; i < _w; i++)
                     {
                         int v = (int)(BinaryPrimitives.ReadUInt32LittleEndian(s[(4 * i)..]) >> sh) & 0x3ff;
                         Wr(d, 2 * i, (v << (bpc - 10) | v >> (20 - bpc)) << ds, dbe);
@@ -870,7 +955,18 @@ internal sealed class Unscaled
                 }
                 if (k == 3 && ss == 6) { for (int i = 0; i < _w; i++) Wr(d, 2 * i, 0xffff >> (16 - bpc), dbe); continue; }
                 int off = k == 3 ? 6 : sc[k].Offset;
-                for (int i = 0; i < _w; i++) Wr(d, 2 * i, Rd(s, i * ss + off, sbe) >> (16 - bpc), dbe);
+                int x = 0;
+                if (ss == 6)
+                    for (var o = s[off..]; x <= _w - 8 && 6 * x + 48 <= o.Length; x += 8) StoreWords8(d, x, Pixels.EveryThirdWord(o.Slice(6 * x, 48), sbe) >>> 16 - bpc, dbe);
+                else
+                    for (; x <= _w - 8; x += 8)
+                    {
+                        Vector256<ulong> low = Vector256.Create(0xffffUL), p = Vector256.Create(s.Slice(8 * x, 32)).AsUInt64() >>> 8 * off & low, q = Vector256.Create(s.Slice(8 * x + 32, 32)).AsUInt64() >>> 8 * off & low;
+                        var v = Vector256.Narrow(p, q);
+                        if (sbe) v = v << 8 & Vector256.Create(0xffffu) | v >>> 8;
+                        StoreWords8(d, x, (v >>> 16 - bpc).AsInt32(), dbe);
+                    }
+                for (int i = x; i < _w; i++) Wr(d, 2 * i, Rd(s, i * ss + off, sbe) >> (16 - bpc), dbe);
             }
         }
     }
@@ -890,13 +986,50 @@ internal sealed class Unscaled
             var d = dst.Row(0, y, _w * ds);
             if (IsX2(_d.Fmt))
             {
-                int sh = bpp + shift - 10;
-                for (int i = 0; i < _w; i++)
+                int sh = bpp + shift - 10, i = 0;
+                Vector256<int> two = Vector256.Create(3 << 30);
+                for (; i <= _w - 8; i += 8)
+                {
+                    Vector256<int> R = Words8(r, i, sbe) >>> sh, G = Words8(g, i, sbe) >>> sh, B = Words8(b, i, sbe) >>> sh;
+                    (two + (R << r0) + (G << 10) + (B << 20 - r0)).AsByte().CopyTo(d.Slice(4 * i, 32));
+                }
+                for (; i < _w; i++)
                     BinaryPrimitives.WriteUInt32LittleEndian(d[(4 * i)..], (3u << 30) + ((uint)(Rd(r, 2 * i, sbe) >> sh) << r0) +
                         ((uint)(Rd(g, 2 * i, sbe) >> sh) << 10) + ((uint)(Rd(b, 2 * i, sbe) >> sh) << (20 - r0)));
                 continue;
             }
-            for (int i = 0; i < _w; i++)
+            var a = ds == 8 && src.PlaneCount > 3 ? src.Row(3, y, 2 * _w) : default;
+            int x = 0;
+            bool first = dc[0].Offset == 0;
+            for (; x <= _w - 8 && x * ds + (ds == 6 ? 52 : 64) <= d.Length; x += 8)
+            {
+                Vector256<int> R = Deepen(r), G = Deepen(g), B = Deepen(b), A = a.IsEmpty ? Vector256.Create(0xffff) : Deepen(a);
+                Vector256<uint> low = (first ? R : B).AsUInt32() | (G << 16).AsUInt32(), high = (first ? B : R).AsUInt32() | (A << 16).AsUInt32();
+                Vector256<ulong> p = Vector256.WidenLower(low) | Vector256.WidenLower(high) << 32, q = Vector256.WidenUpper(low) | Vector256.WidenUpper(high) << 32;
+                if (dbe) (p, q) = (p << 8 & Vector256.Create(0xff00ff00ff00ff00) | p >>> 8 & Vector256.Create(0x00ff00ff00ff00ffUL), q << 8 & Vector256.Create(0xff00ff00ff00ff00) | q >>> 8 & Vector256.Create(0x00ff00ff00ff00ffUL));
+                var o = d.Slice(x * ds, ds == 6 ? 52 : 64);
+                if (ds == 8)
+                {
+                    p.AsByte().CopyTo(o);
+                    q.AsByte().CopyTo(o[32..]);
+                    continue;
+                }
+                // two pixels at a time; the next ones replace the last four bytes
+                var pick = Vector128.Create((byte)0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 255, 255, 255, 255);
+                Vector128.Shuffle(p.GetLower().AsByte(), pick).CopyTo(o);
+                Vector128.Shuffle(p.GetUpper().AsByte(), pick).CopyTo(o[12..]);
+                Vector128.Shuffle(q.GetLower().AsByte(), pick).CopyTo(o[24..]);
+                Vector128.Shuffle(q.GetUpper().AsByte(), pick).CopyTo(o[36..]);
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            Vector256<int> Deepen(ReadOnlySpan<byte> s)
+            {
+                var v = Words8(s, x, sbe);
+                return (v << up | v >>> dn) & Vector256.Create(0xffff);
+            }
+
+            for (int i = x; i < _w; i++)
             {
                 int R = Rd(r, 2 * i, sbe), G = Rd(g, 2 * i, sbe), B = Rd(b, 2 * i, sbe);
                 Wr(d, i * ds + dc[0].Offset, R << up | R >> dn, dbe);
@@ -904,13 +1037,27 @@ internal sealed class Unscaled
                 Wr(d, i * ds + dc[2].Offset, B << up | B >> dn, dbe);
             }
             if (ds != 8) continue;
-            if (src.PlaneCount > 3)
+            for (int i = x; i < _w; i++)
             {
-                var a = src.Row(3, y, 2 * _w);
-                for (int i = 0; i < _w; i++) { int A = Rd(a, 2 * i, sbe); Wr(d, 8 * i + 6, A << up | A >> dn, dbe); }
+                int A = a.IsEmpty ? 0xffff : Rd(a, 2 * i, sbe);
+                Wr(d, 8 * i + 6, a.IsEmpty ? A : A << up | A >> dn, dbe);
             }
-            else for (int i = 0; i < _w; i++) Wr(d, 8 * i + 6, 0xffff, dbe);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreWords8(Span<byte> d, int i, Vector256<int> v, bool be) => StoreWords8(d, i, Vector128.Narrow(v.GetLower().AsUInt32(), v.GetUpper().AsUInt32()), be);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void StoreWords8(Span<byte> d, int i, Vector128<ushort> v, bool be) => (be ? v << 8 | v >>> 8 : v).AsByte().CopyTo(d.Slice(2 * i, 16));
+
+    /// <summary>Eight words as integers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Words8(ReadOnlySpan<byte> s, int i, bool be)
+    {
+        var v = Vector128.Create(s.Slice(2 * i, 16)).AsUInt16();
+        if (be) v = v << 8 | v >>> 8;
+        return Vector256.Create(Vector128.WidenLower(v), Vector128.WidenUpper(v)).AsInt32();
     }
 
     private void PalToRgb(Frame src, Frame dst)
@@ -939,15 +1086,23 @@ internal sealed class Unscaled
         var dc = _d.Desc.Comp;
         int ds = dc[0].Step, ro = dc[0].Offset, go = dc[1].Offset, bo = dc[2].Offset, ao = 6 - ro - go - bo;
         Span<uint> packed = stackalloc uint[256];
-        if (ds == 4)
-            for (int i = 0; i < 256; i++)
-                packed[i] = (uint)t[4 * i] << 8 * ro | (uint)t[4 * i + 1] << 8 * go | (uint)t[4 * i + 2] << 8 * bo | (uint)t[4 * i + 3] << 8 * ao;
+        for (int i = 0; i < 256; i++)
+        {
+            packed[i] = (uint)t[4 * i] << 8 * ro | (uint)t[4 * i + 1] << 8 * go | (uint)t[4 * i + 2] << 8 * bo;
+            if (ds == 4) packed[i] |= (uint)t[4 * i + 3] << 8 * ao;
+        }
         for (int y = 0; y < _h; y++)
         {
             var s = src.Row(0, y, _w);
             var d = dst.Row(0, y, _w * ds);
             if (ds == 4) for (int i = 0; i < s.Length; i++) BinaryPrimitives.WriteUInt32LittleEndian(d[(4 * i)..], packed[s[i]]);
-            else for (int i = 0; i < s.Length; i++) (d[3 * i + ro], d[3 * i + go], d[3 * i + bo]) = (t[4 * s[i]], t[4 * s[i] + 1], t[4 * s[i] + 2]);
+            else
+            {
+                // four bytes at a time, of which the next pixel replaces the last one
+                int i = 0;
+                for (; i < s.Length - 1; i++) BinaryPrimitives.WriteUInt32LittleEndian(d.Slice(3 * i, 4), packed[s[i]]);
+                for (; i < s.Length; i++) (d[3 * i + ro], d[3 * i + go], d[3 * i + bo]) = (t[4 * s[i]], t[4 * s[i] + 1], t[4 * s[i] + 2]);
+            }
         }
     }
 

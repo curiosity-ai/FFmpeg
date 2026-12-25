@@ -1,6 +1,8 @@
 // Port of libavfilter/vf_overlay.c and x86/vf_overlay.asm (LGPL-2.1-or-later).
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 using static FFmpeg.Util.PixelFormat;
 
@@ -206,6 +208,7 @@ public sealed class OverlayFilter : Filter
             var d = m.Row(dstPlane, yp + j, dw * step)[((xp + k0) * step + offset)..];
             int k = 0;
             if (step == 1 && !_mainAlpha && _straight && (!v || next)) k = Row(d, s, a, a2, n, sw - k0, h, v);
+            else if (step == 1) k = Vectors<U8>(d, s, a, a2, da, da2, n, sw - k0, h, v, next, plane != 0 && !rgb);
             for (; k < n; k++)
             {
                 bool right = k0 + k + 1 < sw;
@@ -253,11 +256,109 @@ public sealed class OverlayFilter : Filter
         return k;
     }
 
+    /// <summary>
+    /// The start of a row for all other combinations of alpha channels, with samples of 8 or 10 bits; returns the number of samples done.
+    /// left is the number of overlay samples from the start on.
+    /// </summary>
+    private int Vectors<T>(Span<byte> d, ReadOnlySpan<byte> s, ReadOnlySpan<byte> a, ReadOnlySpan<byte> a2, ReadOnlySpan<byte> da, ReadOnlySpan<byte> da2, int n, int left, bool h, bool v, bool next, bool chroma) where T : struct, IPix
+    {
+        if (v && !h) return 0;
+        bool four = v && next;
+        int k = 0, top = T.Size == 1 ? 255 : 1023, limit = h ? Math.Min(n, Math.Min(left - 1, Math.Min(a.Length, a2.Length) / (2 * T.Size))) : n;
+        if (_mainStraight && h) limit = Math.Min(limit, Math.Min(da.Length, da2.Length) / (2 * T.Size));
+        Vector256<int> max = Vector256.Create(top), zero = Vector256<int>.Zero;
+        for (; k <= limit - 8; k += 8)
+        {
+            Vector256<int> p = T.Load8(d, k), q = T.Load8(s, k), alpha = h ? Mean<T>(a, a2, k, four) : T.Load8(a, k);
+            // more than 10 bits in a sample: the integers of C may overflow
+            if (T.Size == 2 && Vector256.GreaterThanAny(p | q | alpha, max)) break;
+            if (_mainStraight)
+            {
+                var below = (h ? Mean<T>(da, da2, k, four) : T.Load8(da, k)) & Vector256.Create(255);
+                var clear = Vector256.Equals(alpha, zero) | Vector256.Equals(alpha, max);
+                alpha = Vector256.ConditionalSelect(clear, alpha, Unpremultiply<T>(alpha, below));
+            }
+            var rest = max - alpha;
+            Vector256<int> r;
+            if (T.Size == 2)
+            {
+                r = Div1023(p * rest + q * alpha);
+                if (!_straight) r = chroma ? Vector256.Min(Vector256.Max(r + q, zero), Vector256.Create(1024)) : Vector256.Min(Vector256.Max(r + q - Vector256.Create(64), zero), max);
+            }
+            else if (_straight) r = Div255(p * rest + q * alpha);
+            else if (chroma) r = Vector256.Min(Vector256.Max(Div255((p - Vector256.Create(128)) * rest) + q, zero), Vector256.Create(256)) & max;
+            else r = Vector256.Min(Vector256.Max(Div255(p * rest) + q - Vector256.Create(16), zero), max);
+            T.Store8(d, k, r);
+        }
+        return k;
+    }
+
+    private static Vector256<int> Div255(Vector256<int> x) => (x + Vector256.Create(128)) * Vector256.Create(257) >> 16;
+
+    /// <summary>Exact for products of two factors up to 1023.</summary>
+    private static Vector256<int> Div1023(Vector256<int> x) => x + Vector256<int>.One + (x >> 10) >> 10;
+
+    /// <summary>Alpha for eight chroma samples: the mean of four samples, or of the left one and the mean of two.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Mean<T>(ReadOnlySpan<byte> a, ReadOnlySpan<byte> a2, int k, bool four) where T : struct, IPix
+    {
+        var (l, r) = Pairs(a, k);
+        if (!four) return l + (l + r >> 1) >> 1;
+        var (l2, r2) = Pairs(a2, k);
+        return l + r + l2 + r2 >> 2;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector256<int>, Vector256<int>) Pairs(ReadOnlySpan<byte> a, int k)
+        {
+            if (T.Size == 2)
+            {
+                var w = Vector256.Create(a.Slice(4 * k, 32)).AsInt32();
+                return (w & Vector256.Create(0xffff), w >>> 16);
+            }
+            var b = Vector128.Create(a.Slice(2 * k, 16)).AsUInt16();
+            var v = Vector256.Create(Vector128.WidenLower(b), Vector128.WidenUpper(b)).AsInt32();
+            return (v & Vector256.Create(255), v >>> 8);
+        }
+    }
+
+    /// <summary>x * 65025 / (255 * (x + y) - x * y), exact: the dividend has 24 bits for 8 bit samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Unpremultiply<T>(Vector256<int> x, Vector256<int> y) where T : struct, IPix
+    {
+        Vector256<int> dividend = x * Vector256.Create(65025), divisor = (x + y) * Vector256.Create(255) - x * y;
+        // not used where alpha is 0
+        divisor = Vector256.Max(divisor, Vector256<int>.One);
+        if (T.Size == 1) return Vector256.ConvertToInt32Native(Vector256.ConvertToSingle(dividend) / Vector256.ConvertToSingle(divisor));
+        return Vector256.Create(Divide(dividend.GetLower(), divisor.GetLower()), Divide(dividend.GetUpper(), divisor.GetUpper()));
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<int> Divide(Vector128<int> a, Vector128<int> b)
+        {
+            if (Avx.IsSupported) return Avx.ConvertToVector128Int32WithTruncation(Avx.ConvertToVector256Double(a) / Avx.ConvertToVector256Double(b));
+            for (int i = 0; i < 4; i++) a = a.WithElement(i, a.GetElement(i) / b.GetElement(i));
+            return a;
+        }
+    }
+
+    /// <summary>The alpha channel of the output. The formula also gives the right results for alpha 0 and for opaque samples.</summary>
+    private static int Composite<T>(Span<byte> d, ReadOnlySpan<byte> s, int n) where T : struct, IPix
+    {
+        int k = 0;
+        var max = Vector256.Create(T.Size == 1 ? 255 : 1023);
+        for (; k <= n - 8; k += 8)
+        {
+            Vector256<int> a = T.Load8(d, k), b = T.Load8(s, k), product = (max - a) * b;
+            if (T.Size == 2 && Vector256.GreaterThanAny(a | b, max)) break;
+            T.Store8(d, k, a + (T.Size == 1 ? Div255(product) : Div1023(product)));
+        }
+        return k;
+    }
+
     private static Vector256<ushort> MulHigh(Vector256<ushort> a, Vector256<ushort> b) =>
-        System.Runtime.Intrinsics.X86.Avx2.IsSupported ? System.Runtime.Intrinsics.X86.Avx2.MultiplyHigh(a, b)
+        Avx2.IsSupported ? Avx2.MultiplyHigh(a, b)
         : Vector256.Narrow(Vector256.WidenLower(a) * Vector256.WidenLower(b) >>> 16, Vector256.WidenUpper(a) * Vector256.WidenUpper(b) >>> 16);
 
-    private static int U16(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadUInt16LittleEndian(s[(2 * i)..]);
+    private static int Word(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadUInt16LittleEndian(s[(2 * i)..]);
 
     private void Plane16(Frame m, Frame o, int plane, int hsub, int vsub, int dstPlane)
     {
@@ -275,17 +376,17 @@ public sealed class OverlayFilter : Filter
                 da2 = v && next && ((yp + j) << vsub) + 1 < m.Height ? m.Row(3, ((yp + j) << vsub) + 1, m.Width * 2)[(2 * (xp + k0) << hsub)..] : da;
             }
             var d = m.Row(dstPlane, yp + j, dw * 2)[(2 * (xp + k0))..];
-            for (int k = 0; k < n; k++)
+            for (int k = Vectors<U16>(d, s, a, a2, da, da2, n, sw - k0, h, v, next, plane != 0); k < n; k++)
             {
                 bool right = k0 + k + 1 < sw;
-                int x = k << hsub, x1 = h && right ? x + 1 : x, alpha = Average(U16(a, x), U16(a, x1), U16(a2, x), U16(a2, x1), h, v, right, next);
+                int x = k << hsub, x1 = h && right ? x + 1 : x, alpha = Average(Word(a, x), Word(a, x1), Word(a2, x), Word(a2, x1), h, v, right, next);
                 if (_mainStraight && alpha is not (0 or 1023))
                 {
                     int y1 = 2 * x1 < da.Length ? x1 : x;
-                    alpha = Unpremultiply(alpha, (byte)Average(U16(da, x), U16(da, y1), U16(da2, x), U16(da2, y1), h, v, right, next)); // sic: 8 bits
+                    alpha = Unpremultiply(alpha, (byte)Average(Word(da, x), Word(da, y1), Word(da2, x), Word(da2, y1), h, v, right, next)); // sic: 8 bits
                 }
-                int p = (U16(d, k) * (1023 - alpha) + U16(s, k) * alpha) / 1023;
-                if (!_straight) p = plane != 0 ? Math.Clamp(p + U16(s, k) - 512, -512, 512) + 512 : Math.Clamp(p + U16(s, k) - 64, 0, 1023);
+                int p = (Word(d, k) * (1023 - alpha) + Word(s, k) * alpha) / 1023;
+                if (!_straight) p = plane != 0 ? Math.Clamp(p + Word(s, k) - 512, -512, 512) + 512 : Math.Clamp(p + Word(s, k) - 64, 0, 1023);
                 BinaryPrimitives.WriteUInt16LittleEndian(d[(2 * k)..], (ushort)p);
             }
         }
@@ -299,7 +400,7 @@ public sealed class OverlayFilter : Filter
             {
                 var s = o.Row(3, i, o.Width)[j0..j1];
                 var d = m.Row(3, _y + i, m.Width).Slice(_x + j0, s.Length);
-                for (int j = 0; j < s.Length; j++)
+                for (int j = Composite<U8>(d, s, s.Length); j < s.Length; j++)
                 {
                     int alpha = s[j];
                     if (_mainStraight && alpha is not (0 or 255)) alpha = (byte)Unpremultiply(alpha, d[j]);
@@ -311,9 +412,9 @@ public sealed class OverlayFilter : Filter
             {
                 var s = o.Row(3, i, o.Width * 2)[(2 * j0)..(2 * j1)];
                 var d = m.Row(3, _y + i, m.Width * 2).Slice(2 * (_x + j0), s.Length);
-                for (int j = 0; j < s.Length / 2; j++)
+                for (int j = Composite<U16>(d, s, s.Length / 2); j < s.Length / 2; j++)
                 {
-                    int sa = U16(s, j), da = U16(d, j), alpha = sa;
+                    int sa = Word(s, j), da = Word(d, j), alpha = sa;
                     if (_mainStraight && alpha is not (0 or 1023)) alpha = (ushort)Unpremultiply(alpha, (byte)da); // sic: 8 bits
                     if (alpha == 1023) da = sa;
                     else if (alpha > 0) da += (1023 - da) * sa / 1023;

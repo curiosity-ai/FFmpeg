@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_vectorscope.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
@@ -119,20 +120,9 @@ public sealed class VectorscopeFilter : VideoScopeFilter
                 Accumulate<T>(sx, sy, sd, dd, w, stride);
                 continue;
             }
-            for (int j = 0; j < w; j++)
-            {
-                int x = Math.Min(T.Get(sx, j >> hsub), max), y = Math.Min(T.Get(sy, j >> hsub), max), z = T.Get(sd, j), pos = y * stride + x;
-                if (z < tmin || z > tmax) continue;
-                int d = T.Get(dd, pos);
-                switch (_mode)
-                {
-                    case 2: if (d == 0) T.Put(dd, pos, _yuv ? Math.Abs(mid - x) + Math.Abs(mid - y) : Math.Min(x + y, max)); break;
-                    case 4: T.Put(dd, pos, Math.Max(z, d)); break;
-                    default: T.Put(dd, pos, Math.Min(d + add, max)); break;
-                }
-                T.Put(dx, pos, x);
-                T.Put(dy, pos, y);
-            }
+            if (_mode == 2) Points<T, Color2>(sx, sy, sd, dx, dy, dd, w, stride, hsub);
+            else if (_mode == 4) Points<T, Color4>(sx, sy, sd, dx, dy, dd, w, stride, hsub);
+            else Points<T, Color3>(sx, sy, sd, dx, dy, dd, w, stride, hsub);
         }
         if (_envelope != 0) Envelope<T>(Whole(o, _mode == 1 || !_yuv ? _pd : 0), stride);
         for (int i = 0; i < n; i++)
@@ -171,6 +161,78 @@ public sealed class VectorscopeFilter : VideoScopeFilter
                         T.Put(dy, at + j, i);
                         T.Put(dd, at + j, _mode == 1 ? mid : (int)(mid * 1.41421356237309504880 - Math.Sqrt((double)(i - mid) * (i - mid) + (double)(j - mid) * (j - mid))));
                     }
+        }
+    }
+
+    private interface IMode;
+    private readonly struct Color2 : IMode;
+    private readonly struct Color3 : IMode;
+    private readonly struct Color4 : IMode;
+
+    /// <summary>A row of the modes that also store the colours.</summary>
+    private void Points<T, TMode>(ReadOnlySpan<byte> sx, ReadOnlySpan<byte> sy, ReadOnlySpan<byte> sd, Span<byte> dx, Span<byte> dy, Span<byte> dd, int w, int stride, int hsub) where T : struct, IPix where TMode : struct, IMode
+    {
+        int max = _size - 1, mid = _size / 2, tmin = _tmin, tmax = _tmax, add = _intensity;
+        bool yuv = _yuv;
+        if (typeof(TMode) != typeof(Color4)) hsub = 0;
+        if (T.Size == 1 && stride >= 256)
+        {
+            // one check for the three planes: every position is below 255 * stride + 256
+            int size = 255 * stride + 256;
+            dx = dx[..size];
+            dy = dy[..size];
+            dd = dd[..size];
+            Bytes<TMode>(sx, sy, sd[..w], dx, dy, dd, stride, hsub);
+            return;
+        }
+        for (int j = 0; j < w; j++)
+        {
+            int x = T.Get(sx, j >> hsub), y = T.Get(sy, j >> hsub), z = T.Get(sd, j);
+            if (T.Size != 1) (x, y) = (Math.Min(x, max), Math.Min(y, max));
+            if (z < tmin || z > tmax) continue;
+            int pos = y * stride + x, d = T.Get(dd, pos);
+            if (typeof(TMode) == typeof(Color2))
+            {
+                if (d == 0) T.Put(dd, pos, yuv ? Math.Abs(mid - x) + Math.Abs(mid - y) : Math.Min(x + y, max));
+            }
+            else if (typeof(TMode) == typeof(Color4)) T.Put(dd, pos, z + (d - z & ~(d - z >> 31))); // the larger one
+            else T.Put(dd, pos, max + (d + add - max & d + add - max >> 31)); // the smaller one; no branches, they are unpredictable
+            T.Put(dx, pos, x);
+            T.Put(dy, pos, y);
+        }
+    }
+
+    /// <summary><see cref="Points"/> for bytes; the planes have the same length.</summary>
+    private void Bytes<TMode>(ReadOnlySpan<byte> sx, ReadOnlySpan<byte> sy, ReadOnlySpan<byte> sd, Span<byte> dx, Span<byte> dy, Span<byte> dd, int stride, int hsub) where TMode : struct, IMode
+    {
+        int tmin = _tmin, range = _tmax - _tmin, add = _intensity, run = 1 << hsub;
+        bool yuv = _yuv;
+        sy = sy[..sx.Length];
+        dy = dy[..dx.Length];
+        dd = dd[..dx.Length];
+        if (hsub == 0)
+        {
+            sd = sd[..sx.Length];
+            for (int i = 0; i < sx.Length; i++) Point(sx[i], sy[i], sd[i], dx, dy, dd);
+            return;
+        }
+        for (int i = 0; i < sx.Length; i++)
+            for (int j = i << hsub, end = Math.Min(j + run, sd.Length); j < end; j++) Point(sx[i], sy[i], sd[j], dx, dy, dd);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        void Point(byte x, byte y, int z, Span<byte> dx, Span<byte> dy, Span<byte> dd)
+        {
+            int pos = y * stride + x;
+            if ((uint)(z - tmin) > (uint)range || (uint)pos >= (uint)dd.Length) return;
+            int d = dd[pos];
+            // no branches where they are unpredictable
+            if (typeof(TMode) == typeof(Color2)) d = d != 0 ? d : yuv ? Math.Abs(128 - x) + Math.Abs(128 - y) : Math.Min(x + y, 255);
+            else if (typeof(TMode) == typeof(Color4)) d = z + (d - z & ~(d - z >> 31));
+            else d = d + add | 255 - (d + add) >> 31;
+            // in this order, because the planes can be the same
+            dd[pos] = (byte)d;
+            dx[pos] = x;
+            dy[pos] = y;
         }
     }
 

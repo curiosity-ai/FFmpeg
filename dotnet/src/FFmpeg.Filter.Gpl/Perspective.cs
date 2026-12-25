@@ -1,8 +1,9 @@
 // Port of libavfilter/vf_perspective.c (GPL-2.0-or-later).
-using FFmpeg.Util;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using FFmpeg.Util;
 
 namespace FFmpeg.Filter;
 
@@ -83,7 +84,27 @@ public sealed class PerspectiveFilter : VideoFilter
         for (int y = 0; y < h; y++)
         {
             var m = _map.AsSpan(y * w, w);
-            for (int x = 0; x < m.Length; x++) m[x] = (Low(256 * (x0 * x + x1 * y + x2) / (x6 * x + x7 * y + x8)), Low(256 * (x3 * x + x4 * y + x5) / (x6 * x + x7 * y + x8)));
+            int x = 0;
+            if (Avx.IsSupported)
+            {
+                // the operations of the scalar line in the same order
+                Vector256<double> yu = Vector256.Create(x1 * y), yv = Vector256.Create(x4 * y), yw = Vector256.Create(x7 * y), scale = Vector256.Create(256.0), limit = Vector256.Create(2147483000.0);
+                for (; x <= m.Length - 4; x += 4)
+                {
+                    var vx = Vector256.Create((double)x) + Vector256.Create(0.0, 1, 2, 3);
+                    var under = Vector256.Create(x6) * vx + yw + Vector256.Create(x8);
+                    var u = scale * (Vector256.Create(x0) * vx + yu + Vector256.Create(x2)) / under;
+                    var v = scale * (Vector256.Create(x3) * vx + yv + Vector256.Create(x5)) / under;
+                    if (!Vector256.LessThanAll(Vector256.Max(Vector256.Abs(u), Vector256.Abs(v)), limit)) break; // the rest needs 64-bit integers
+                    Vector128<int> iu = Avx.ConvertToVector128Int32(u), iv = Avx.ConvertToVector128Int32(v);
+                    var to = m.Slice(x, 4);
+                    to[0] = (iu[0], iv[0]);
+                    to[1] = (iu[1], iv[1]);
+                    to[2] = (iu[2], iv[2]);
+                    to[3] = (iu[3], iv[3]);
+                }
+            }
+            for (; x < m.Length; x++) m[x] = (Low(256 * (x0 * x + x1 * y + x2) / (x6 * x + x7 * y + x8)), Low(256 * (x3 * x + x4 * y + x5) / (x6 * x + x7 * y + x8)));
         }
     }
 

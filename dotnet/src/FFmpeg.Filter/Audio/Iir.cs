@@ -402,17 +402,24 @@ public sealed class IirFilter : AudioFilter
     private void Direct<T>(Channel c, ReadOnlySpan<T> src, Span<T> dst) where T : struct
     {
         int na = c.Count[0], nb = c.Count[1], clippings = c.Clippings;
-        Span<double> oc = c.Cache[0].AsSpan(0, na), ic = c.Cache[1].AsSpan(0, nb), a = c.Coeffs[0].AsSpan(0, na), b = c.Coeffs[1].AsSpan(0, nb);
+        Span<double> a = c.Coeffs[0].AsSpan(0, na), b = c.Coeffs[1].AsSpan(0, nb), oc = c.Cache[0].AsSpan(0, a.Length), ic = c.Cache[1].AsSpan(0, b.Length);
         double gain = _wet * c.Gain, mix = _mix;
         for (int n = 0; n < src.Length; n++)
         {
             double input = Get(src[n]) * _dry, sum = 0;
-            ic[..(nb - 1)].CopyTo(ic[1..]);
-            ic[0] = input;
-            for (int x = 0; x < b.Length; x++) sum += b[x] * ic[x];
-            // the delay line of the output moves at the end: C does it before, so that place 0 is free here
-            for (int x = 1; x < a.Length; x++) sum -= a[x] * oc[x - 1];
-            oc[..(na - 1)].CopyTo(oc[1..]);
+            // the delay lines move by one place while they are read
+            double v = input;
+            for (int x = 0; x < b.Length; x++)
+            {
+                (v, ic[x]) = (ic[x], v);
+                sum += b[x] * ic[x];
+            }
+            v = 0;
+            for (int x = 0; x < a.Length; x++)
+            {
+                if (x > 0) sum -= a[x] * v;
+                (v, oc[x]) = (oc[x], v);
+            }
             oc[0] = sum;
             sum *= gain;
             dst[n] = Store<T>(sum * mix + input * (1.0 - mix), ref clippings);

@@ -110,6 +110,43 @@ public sealed class DialogueEnhanceFilter : BlockFilter
         private static T Abs(T x, T y) => typeof(T) == typeof(float) ? T.CreateTruncating(Hypot(float.CreateTruncating(x), float.CreateTruncating(y)))
             : T.CreateTruncating(CMath.Hypot(double.CreateTruncating(x), double.CreateTruncating(y)));
 
+        // methods of their own: in Process the compiler gives up inlining the operators
+
+        private static void Analyse(ReadOnlySpan<T> l, ReadOnlySpan<T> r, Span<T> m, ReadOnlySpan<T> lp, ReadOnlySpan<T> rp, ReadOnlySpan<T> mp, T eps, ref T centre, ref T sides)
+        {
+            T half = FMath<T>.C(0.5), fc = T.Zero, flr = T.Zero;
+            r = r[..l.Length];
+            m = m[..l.Length];
+            lp = lp[..l.Length];
+            rp = rp[..l.Length];
+            mp = mp[..l.Length];
+            for (int i = 0; i < l.Length - 1; i += 2)
+            {
+                T lre = l[i], lim = l[i + 1], rre = r[i], rim = r[i + 1], dr = lre - rre, di = lim - rim, sr = lre + rre, si = lim + rim;
+                T a = half * (T.One - T.Sqrt((dr * dr + di * di) / (sr * sr + si * si + eps)));
+                m[i] = a * sr;
+                m[i + 1] = a * si;
+                T d = Abs(m[i], m[i + 1]) - Abs(mp[i], mp[i + 1]);
+                fc += d * d;
+                d = Abs(dr, di) - Abs(lp[i] - rp[i], lp[i + 1] - rp[i + 1]);
+                flr += d * d;
+            }
+            (centre, sides) = (fc, flr);
+        }
+
+        private static void Amplify(ReadOnlySpan<T> l, ReadOnlySpan<T> r, Span<T> m, T original, T vad, T enhance, T eps)
+        {
+            r = r[..l.Length];
+            m = m[..l.Length];
+            for (int i = 0; i < l.Length - 1; i += 2)
+            {
+                T re = m[i], im = m[i + 1], dr = l[i] - r[i], di = l[i + 1] - r[i + 1], cp = re * re + im * im, lrp = dr * dr + di * di;
+                T g = original + vad * (cp / (cp + lrp + eps)) * enhance;
+                m[i] = re * g;
+                m[i + 1] = im * g;
+            }
+        }
+
         public void Process(Frame f, Frame o, DialogueEnhanceFilter filter)
         {
             int overlap = _n / 4, offset = _n - overlap, count = Math.Min(f.SampleCount, overlap), bins = _bins;
@@ -125,17 +162,7 @@ public sealed class DialogueEnhanceFilter : BlockFilter
 
             Span<T> l = _freq[0].AsSpan(0, 2 * bins), r = _freq[1].AsSpan(0, 2 * bins), m = _centre.AsSpan(0, 2 * bins), lp = _prev[0].AsSpan(0, 2 * bins), rp = _prev[1].AsSpan(0, 2 * bins), mp = _prevCentre.AsSpan(0, 2 * bins);
             T half = FMath<T>.C(0.5), eps = FMath<T>.C(typeof(T) == typeof(float) ? 1.1920928955078125e-7 : 2.2204460492503131e-16), fc = T.Zero, flr = T.Zero;
-            for (int i = 0; i < l.Length - 1; i += 2)
-            {
-                T lre = l[i], lim = l[i + 1], rre = r[i], rim = r[i + 1], dr = lre - rre, di = lim - rim, sr = lre + rre, si = lim + rim;
-                T a = half * (T.One - T.Sqrt((dr * dr + di * di) / (sr * sr + si * si + eps)));
-                m[i] = a * sr;
-                m[i + 1] = a * si;
-                T d = Abs(m[i], m[i + 1]) - Abs(mp[i], mp[i + 1]);
-                fc += d * d;
-                d = Abs(dr, di) - Abs(lp[i] - rp[i], lp[i + 1] - rp[i + 1]);
-                flr += d * d;
-            }
+            Analyse(l, r, m, lp, rp, mp, eps, ref fc, ref flr);
             T vad = FMath<T>.Clip(FMath<T>.C(filter.Options.D("voice")) * (fc / (fc + flr) - half), T.Zero, T.One);
             vad = FMath<T>.C(FMath<T>.D(vad) * 0.1 + 0.9 * FMath<T>.D(_vad));
             _vad = vad;
@@ -145,13 +172,7 @@ public sealed class DialogueEnhanceFilter : BlockFilter
             r[.._n].CopyTo(rp);
 
             T original = FMath<T>.C(filter.Options.D("original")), enhance = FMath<T>.C(filter.Options.D("enhance"));
-            for (int i = 0; i < l.Length - 1; i += 2)
-            {
-                T re = m[i], im = m[i + 1], dr = l[i] - r[i], di = l[i + 1] - r[i + 1], cp = re * re + im * im, lrp = dr * dr + di * di;
-                T g = original + vad * (cp / (cp + lrp + eps)) * enhance;
-                m[i] = re * g;
-                m[i + 1] = im * g;
-            }
+            Amplify(l, r, m, original, vad, enhance, eps);
             _ifft.Transform(_centre, _windowed);
             TensorPrimitives.Multiply(_windowed, _window, _windowed);
             TensorPrimitives.Add(_out, _windowed, _out);

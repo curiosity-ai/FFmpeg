@@ -39,15 +39,27 @@ public sealed class Super2xSaiFilter : VideoFilter
     /// <summary>One source row with a copy of the first pixel in front and two of the last one behind.</summary>
     private void Read(ReadOnlySpan<byte> s, Span<uint> d)
     {
-        for (int x = 1; x < d.Length - 2; x++)
-        {
-            d[x] = _bytes switch
+        int w = d.Length - 3, x = 0;
+        var pixels = d.Slice(1, w);
+        if (_bytes == 4) for (; x <= w - 8; x += 8) Vector256.Create(s.Slice(4 * x, 32)).AsUInt32().CopyTo(pixels.Slice(x, 8));
+        else if (_bytes == 3) for (; x <= w - 8 && 3 * x + PackedRgb.Need(3) <= s.Length; x += 8) PackedRgb.Load(s, x, 3).AsUInt32().CopyTo(pixels.Slice(x, 8));
+        else
+            for (; x <= w - 8; x += 8)
             {
-                4 => BinaryPrimitives.ReadUInt32LittleEndian(s),
-                3 => (uint)(s[0] | s[1] << 8 | s[2] << 16),
-                _ => _bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(s) : BinaryPrimitives.ReadUInt16LittleEndian(s),
+                var v = Vector128.Create(s.Slice(2 * x, 16)).AsUInt16();
+                if (_bigEndian) v = v << 8 | v >>> 8;
+                Vector128.WidenLower(v).CopyTo(pixels.Slice(x, 4));
+                Vector128.WidenUpper(v).CopyTo(pixels.Slice(x + 4, 4));
+            }
+        for (; x < w; x++)
+        {
+            var p = s[(x * _bytes)..];
+            pixels[x] = _bytes switch
+            {
+                4 => BinaryPrimitives.ReadUInt32LittleEndian(p),
+                3 => (uint)(p[0] | p[1] << 8 | p[2] << 16),
+                _ => _bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(p) : BinaryPrimitives.ReadUInt16LittleEndian(p),
             };
-            s = s[_bytes..];
         }
         d[0] = d[1];
         d[^2] = d[^1] = d[^3];
@@ -83,6 +95,14 @@ public sealed class Super2xSaiFilter : VideoFilter
     private void Line(ReadOnlySpan<uint> r0, ReadOnlySpan<uint> r1, ReadOnlySpan<uint> r2, ReadOnlySpan<uint> r3, Span<byte> top, Span<byte> bottom, int step)
     {
         uint hi = _hi, lo = _lo, qhi = _qhi, qlo = _qlo;
+        int done = Avx2.IsSupported ? Vectors(r0, r1, r2, r3, top, bottom, step) : 0;
+        r0 = r0[done..];
+        r1 = r1[done..];
+        r2 = r2[done..];
+        r3 = r3[done..];
+        top = top[(done * step)..];
+        bottom = bottom[(done * step)..];
+        if (r0.Length <= 3) return;
         uint c00 = r0[0], c01 = r0[1], c02 = r0[2];
         uint c10 = r1[0], c11 = r1[1], c12 = r1[2];
         uint c20 = r2[0], c21 = r2[1], c22 = r2[2];
@@ -151,5 +171,84 @@ public sealed class Super2xSaiFilter : VideoFilter
             (c20, c21, c22) = (c21, c22, c23);
             (c30, c31, c32) = (c31, c32, c33);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] private static Vector256<uint> Is(Vector256<uint> a, Vector256<uint> b) => Vector256.Equals(a, b);
+
+    /// <summary>-1 where the first pixel has more unequal neighbours c, d than the second, 1 where it has fewer; a and b differ.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Vote(Vector256<uint> a, Vector256<uint> b, Vector256<uint> c, Vector256<uint> d) => ((Is(a, c) & Is(a, d)) - (Is(b, c) & Is(b, d))).AsInt32();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<uint> Two(Vector256<uint> a, Vector256<uint> b, Vector256<uint> hi, Vector256<uint> lo) => ((a & hi) >>> 1) + ((b & hi) >>> 1) + (a & b & lo);
+
+    /// <summary>Three parts of a and one of b.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<uint> Four(Vector256<uint> a, Vector256<uint> b, Vector256<uint> hi, Vector256<uint> lo)
+    {
+        Vector256<uint> h = (a & hi) >>> 2, l = a & lo;
+        return h + h + h + ((b & hi) >>> 2) + (l + l + l + (b & lo) >>> 2 & lo);
+    }
+
+    /// <summary>The same decisions as <see cref="Line"/> for eight pixels at a time; returns the number of pixels done.</summary>
+    private int Vectors(ReadOnlySpan<uint> r0, ReadOnlySpan<uint> r1, ReadOnlySpan<uint> r2, ReadOnlySpan<uint> r3, Span<byte> top, Span<byte> bottom, int step)
+    {
+        Vector256<uint> hi = Vector256.Create(_hi), lo = Vector256.Create(_lo), qhi = Vector256.Create(_qhi), qlo = Vector256.Create(_qlo);
+        int x = 0, need = step == 6 ? 24 + PackedRgb.Need(3) : 8 * step;
+        for (; x <= r0.Length - 11 && x * step + need <= top.Length; x += 8)
+        {
+            ReadOnlySpan<uint> s0 = r0.Slice(x, 11), s1 = r1.Slice(x, 11), s2 = r2.Slice(x, 11), s3 = r3.Slice(x, 11);
+            Vector256<uint> c00 = Vector256.Create(s0), c01 = Vector256.Create(s0[1..]), c02 = Vector256.Create(s0[2..]), c03 = Vector256.Create(s0[3..]);
+            Vector256<uint> c10 = Vector256.Create(s1), c11 = Vector256.Create(s1[1..]), c12 = Vector256.Create(s1[2..]), c13 = Vector256.Create(s1[3..]);
+            Vector256<uint> c20 = Vector256.Create(s2), c21 = Vector256.Create(s2[1..]), c22 = Vector256.Create(s2[2..]), c23 = Vector256.Create(s2[3..]);
+            Vector256<uint> c30 = Vector256.Create(s3), c31 = Vector256.Create(s3[1..]), c32 = Vector256.Create(s3[2..]), c33 = Vector256.Create(s3[3..]);
+
+            // one of the diagonals of the inner square has equal ends, or both
+            Vector256<uint> rising = Is(c21, c12), falling = Is(c11, c22), left = Is(c11, c21), right = Is(c12, c22);
+            Vector256<uint> onlyRising = rising & ~falling, onlyFalling = falling & ~rising, both = rising & falling;
+
+            var average1 = Two(c11, c12, hi, lo);
+            var upper = right & Is(c12, c01) & ~Is(c11, c02) & ~Is(c12, c00);
+            var lower = left & Is(c11, c02) & ~Is(c01, c12) & ~Is(c11, c03) & ~upper;
+            var product1b = Vector256.ConditionalSelect(upper, Four(c12, c11, qhi, qlo), Vector256.ConditionalSelect(lower, Four(c11, c12, qhi, qlo), average1));
+            upper = right & Is(c22, c31) & ~Is(c21, c32) & ~Is(c22, c30);
+            lower = left & Is(c21, c32) & ~Is(c31, c22) & ~Is(c21, c33) & ~upper;
+            var product2b = Vector256.ConditionalSelect(upper, Four(c22, c21, qhi, qlo), Vector256.ConditionalSelect(lower, Four(c21, c22, qhi, qlo), Two(c21, c22, hi, lo)));
+
+            var single = Vector256.ConditionalSelect(onlyRising, c21, c11);
+            if ((both & ~Is(c11, c12)) != Vector256<uint>.Zero)
+            {
+                var r = Vote(c12, c11, c10, c31) + Vote(c12, c11, c20, c01) + Vote(c12, c11, c32, c23) + Vote(c12, c11, c02, c13);
+                var chosen = Vector256.ConditionalSelect(Vector256.GreaterThan(r, Vector256<int>.Zero).AsUInt32(), c12,
+                    Vector256.ConditionalSelect(Vector256.LessThan(r, Vector256<int>.Zero).AsUInt32(), c11, average1));
+                single = Vector256.ConditionalSelect(both, chosen, single);
+            }
+            product1b = Vector256.ConditionalSelect(rising | falling, single, product1b);
+            product2b = Vector256.ConditionalSelect(rising | falling, single, product2b);
+
+            var average2 = Two(c21, c11, hi, lo);
+            var mix2 = onlyFalling & Is(c10, c11) & ~Is(c11, c32) | Is(c11, c20) & Is(c12, c11) & ~Is(c10, c21) & ~Is(c11, c30);
+            var mix1 = onlyRising & Is(c20, c21) & ~Is(c21, c02) | Is(c10, c21) & Is(c22, c21) & ~Is(c20, c11) & ~Is(c21, c00);
+            Write(top.Slice(x * step, need), Vector256.ConditionalSelect(mix1, average2, c11), product1b, step);
+            Write(bottom.Slice(x * step, need), Vector256.ConditionalSelect(mix2, average2, c21), product2b, step);
+        }
+        return x;
+    }
+
+    /// <summary>Eight pairs of pixels; with 3 bytes per pixel four more bytes are overwritten.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Write(Span<byte> d, Vector256<uint> a, Vector256<uint> b, int step)
+    {
+        if (step == 4)
+        {
+            var v = (a | b << 16).AsByte();
+            if (_bigEndian) v = Avx2.Shuffle(v, Vector256.Create(0x0405060700010203UL, 0x0c0d0e0f08090a0bUL, 0x0405060700010203UL, 0x0c0d0e0f08090a0bUL).AsByte());
+            v.CopyTo(d);
+            return;
+        }
+        Vector256<uint> l = Avx2.UnpackLow(a, b), h = Avx2.UnpackHigh(a, b);
+        Vector256<int> first = Avx2.Permute2x128(l, h, 0x20).AsInt32(), second = Avx2.Permute2x128(l, h, 0x31).AsInt32();
+        PackedRgb.Store(d, 0, step / 2, first);
+        PackedRgb.Store(d, 8, step / 2, second);
     }
 }

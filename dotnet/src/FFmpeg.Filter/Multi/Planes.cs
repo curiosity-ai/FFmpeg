@@ -1,4 +1,6 @@
 // Port of libavfilter/vf_extractplanes.c, vf_mergeplanes.c, vf_alphamerge.c, vf_premultiply.c, vf_shuffleplanes.c and vf_swapuv.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 using static FFmpeg.Util.PixelFormat;
 
@@ -302,10 +304,56 @@ public sealed class PremultiplyFilter : SyncFilter
         }
     }
 
+    /// <summary>The start of a row: groups of eight samples; returns the number of samples.</summary>
+    private int Vectors<T>(ReadOnlySpan<byte> m, ReadOnlySpan<byte> a, Span<byte> d, int kind, int depth) where T : struct, IPix
+    {
+        int n = d.Length / T.Size, x = 0;
+        // dividends with more than 24 bits would be rounded
+        if (!Vector256.IsHardwareAccelerated || _inverse && depth > 12) return 0;
+        Vector256<int> max = Vector256.Create((1 << depth) - 1), half = Vector256.Create(1 << depth - 1);
+        // only the low bits of the shifted products count, so those of 16-bit samples may wrap
+        Vector256<int> offset = kind == 0 ? Vector256<int>.Zero : kind == 1 ? half : Vector256.Create(16 << depth - 8), round = kind == 1 ? Vector256<int>.Zero : half, low = Vector256.Create(T.Size == 1 ? 255 : 65535);
+        if (T.Size == 1 && !_inverse)
+            for (; x <= n - 32; x += 32)
+            {
+                var (ml, mh) = Vector256.Widen(Vector256.Create(m.Slice(x, 32)));
+                var (al, ah) = Vector256.Widen(Vector256.Create(a.Slice(x, 32)));
+                Vector256.Narrow(Words(ml, al, kind), Words(mh, ah, kind)).CopyTo(d.Slice(x, 32));
+            }
+        for (; x <= n - 8; x += 8)
+        {
+            Vector256<int> s = T.Load8(m, x), al = T.Load8(a, x), v;
+            if (!_inverse) v = ((s - offset) * al + round >> depth) + offset;
+            else
+            {
+                if (Vector256.GreaterThanAny(s | al, max)) return x; // too many bits
+                v = s - offset;
+                if (kind == 2) v = Vector256.Max(v, Vector256<int>.Zero);
+                v = Vector256.ConvertToInt32Native(Vector256.ConvertToSingle(v * max) / Vector256.ConvertToSingle(Vector256.Max(al, Vector256<int>.One)));
+                if (kind == 1 && T.Size == 2) v = Vector256.Max(v, -half);
+                v = Vector256.Min(v + offset, max);
+                v = Vector256.ConditionalSelect(Vector256.Equals(al, Vector256<int>.Zero) | Vector256.Equals(al, max), s, v);
+            }
+            T.Store8(d, x, v & low);
+        }
+        return x;
+
+        // all intermediate values fit into 16 bits, for kind 2 because 16 is added to the result before the shift
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<ushort> Words(Vector256<ushort> m, Vector256<ushort> a, int kind) => kind switch
+        {
+            0 => m * a + Vector256.Create((ushort)128) >>> 8,
+            1 => (((m - Vector256.Create((ushort)128)) * a).AsInt16() >> 8).AsUInt16() + Vector256.Create((ushort)128),
+            _ => m * a - (a << 4) + Vector256.Create((ushort)(128 + (16 << 8))) >>> 8,
+        };
+    }
+
     private void Narrow(ReadOnlySpan<byte> m, ReadOnlySpan<byte> a, Span<byte> d, int kind)
     {
-        m = m[..d.Length];
-        a = a[..d.Length];
+        int done = Vectors<U8>(m, a, d, kind, 8);
+        d = d[done..];
+        m = m.Slice(done, d.Length);
+        a = a.Slice(done, d.Length);
         if (!_inverse)
             switch (kind)
             {
@@ -324,6 +372,10 @@ public sealed class PremultiplyFilter : SyncFilter
 
     private void Wide(ReadOnlySpan<byte> m, ReadOnlySpan<byte> a, Span<byte> d, int kind, int depth)
     {
+        int done = 2 * Vectors<U16>(m, a, d, kind, depth);
+        d = d[done..];
+        m = m[done..];
+        a = a[done..];
         int half = 1 << depth - 1, offset = 16 << depth - 8, n = d.Length / 2, max = (1 << depth) - 1;
         if (!_inverse)
             switch (kind)
