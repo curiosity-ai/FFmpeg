@@ -13,32 +13,36 @@ internal static partial class Cavs
     /// <summary>Size of a 2D VLC table (dec_2dvlc): 59 x (level, run, step to the next table), 27 x level_add, golomb order, inc limit, max run.</summary>
     private const int VlcTableSize = 207;
 
-    /// <summary>get_ue_code, 9.2.3: an Exp-Golomb code of order k.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int ReadUeCode(BitCtx gb, int order)
-    {
-        int index = gb.Index;
-        if (index > gb.SizeInBits - 64) return GetUeCode(gb, order);
-        ulong c = gb.Cache64(index);
-        int z = BitOperations.LeadingZeroCount(c);
-        if (z > 12) return GetUeCode(gb, order);
-        int n = 2 * z + 1;
-        uint v = (uint)(c >> (64 - n)) - 1;
-        if (v >= 1u << 31 >> order) return GetUeCode(gb, order);
-        gb.Index = index + n + order;
-        return (int)(v << order) + (int)(c << n >> 1 >> (63 - order));
-    }
-
     /// <summary>Decodes the coefficients of an 8x8 block and adds its residual to the picture.</summary>
     internal static int DecodeResidualBlock(CavsCtx h, BitCtx gb, HPtr<sbyte> r, int escGolombOrder, int qp, HPtr<byte> dst, int stride)
     {
         ReadOnlySpan<sbyte> tables = r.Rest(), t = tables[..VlcTableSize];
         short[] levels = h.LevelBuf;
         byte[] runs = h.RunBuf;
-        int i = 0;
+        // the position stays in a register; gb gets it for the rare long codes and at the end
+        int i = 0, index = gb.Index, last = gb.SizeInBits - 64;
         for (; i < levels.Length && i < runs.Length; i++)
         {
-            int code = ReadUeCode(gb, t[204]), level, run;
+            int code, level, run, order = t[204], z = 64;
+            ulong c = 0;
+            if (index <= last)
+            {
+                c = gb.Cache64(index);
+                z = BitOperations.LeadingZeroCount(c);
+            }
+            if (z <= 12)
+            {
+                // get_ue_code, 9.2.3: an Exp-Golomb code of order 0 to 3 in at most 28 bits
+                int n = 2 * z + 1 + order;
+                index += n;
+                code = (int)(c >> (64 - n)) - (1 << order);
+            }
+            else
+            {
+                gb.Index = index;
+                code = GetUeCode(gb, order);
+                index = gb.Index;
+            }
             if ((uint)code < ESCAPE_CODE)
             {
                 int e = code * 3;
@@ -56,7 +60,9 @@ internal static partial class Cavs
             {
                 run = (int)((uint)code - (uint)ESCAPE_CODE >> 1) + 1;
                 if ((uint)run > 64) return ErrInvalidData;
+                gb.Index = index;
                 int esc = GetUeCode(gb, escGolombOrder);
+                index = gb.Index;
                 if ((uint)esc > 32767) return ErrInvalidData;
                 level = esc + (run > t[206] ? 1 : t[177 + run]);
                 while (t[205] >= 0 && level > t[205])
@@ -70,6 +76,7 @@ internal static partial class Cavs
             levels[i] = (short)level;
             runs[i] = (byte)run;
         }
+        gb.Index = index;
         return AddResidual(h, i, qp, dst, stride);
     }
 
