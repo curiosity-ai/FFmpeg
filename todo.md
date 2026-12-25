@@ -23,7 +23,9 @@ The standard report and all encoders are within 1.15x. Above it:
 - [x] H.264 4:4:4 (spherical.mkv 0.76x) and VP8 with changing frame size (1.05x)
 - [ ] h264/bbc2.sample.h264 1.16-1.20x: CABAC residuals 27 % of the profile, the rest flat; no easy gain left
 - [ ] some VVC clips at 1.16-1.27x (PHSH_B_1, DCI_A_3, FIELD_A_4, WPP_A_3, GDR_B_2)
-- [ ] filters and threads: measure again
+- [ ] filters: idet, gradfun, bwdif, colorchannelmixer, lenscorrection, tmidequalizer, w3fdif 1.15-1.45x (being worked on); pullup and super2xsai 1.20x
+  (vectorised already, no easy gain seen)
+- [ ] MPEG-4 with 4 threads takes 1.4-1.8x the wall time of C: the bitstream is read on one thread. Reading it in the jobs, as C does, is a redesign
 
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
@@ -151,7 +153,7 @@ The standard report and all encoders are within 1.15x. Above it:
   - Damaged streams can differ between 1 and N threads, as in C
   - Also VVC (entry points, WPP, CTU rows), MPEG-1/2 slices, VP9 slices, MPEG-4 frames, MJPEG, APV, WebP and other intra-only decoders
   - Not threaded though C is: RV30/40/60, VP3/Theora, VP6, CFHD, Mimic
-  - Wall time against C with 4 threads: H.264 0.79x, ProRes 0.97x, FFV1 and MPEG-2 1.04x, HEVC 1.19x, VP9 1.26x, VVC 1.44x, MPEG-4 1.81x (PERFORMANCE.md)
+  - Wall time against C with 4 threads: see PERFORMANCE.md: 0.65x (H.264) to 1.14x (VVC), MPEG-4 1.81x
   - Damaged CVPA1 (H.264): as C -cpuflags 0; C's SSE2 deblocking differs from its own scalar code
 - [x] Subtitles: ASS, SRT, WebVTT, mov_text, SCC/closed captions, TTML and 11 older text formats; DVD, DVB, PGS and XSUB bitmaps; byte-identical
   - Missing: MCC, tedcaptions, teletext, ARIB; -max_error_rate in the tool (C exits 69); captions from video via lavfi
