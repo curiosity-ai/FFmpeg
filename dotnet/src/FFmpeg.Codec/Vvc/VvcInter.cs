@@ -1055,7 +1055,7 @@ internal static partial class Vvc
         if (ref0.Ref == null || ref0.Ref != ref1.Ref || ref0.IsScaled != 0 || ref1.IsScaled != 0)
             return 0;
 
-        return SameMvs(mi.Mv, mi.Mv.AsSpan(3), mi.MotionModelIdc + 1) ? 1 : 0;
+        return SameMvs(mi.MvOf(0), mi.MvOf(1), mi.MotionModelIdc + 1) ? 1 : 0;
     }
 
     internal static void PredAffinePlane(VvcLocal lc, Span<VvcRefPic> refp, ref MvField first, int cIdx, int sbw, int sbh)

@@ -1402,7 +1402,7 @@ internal static partial class Vvc
         if (sps.MaxNumIbcMergeCand > 1)
             mergeIdx = VvcMergeIdx(lc);
 
-        ret = VvcLumaMvMergeIbc(lc, mergeIdx, mi.Mv.H());
+        ret = VvcLumaMvMergeIbc(lc, mergeIdx, mi.MvOf(0));
         if (ret != 0)
             return ret;
         VvcStoreMv(lc, mi);
@@ -1540,7 +1540,7 @@ internal static partial class Vvc
                     Ptr<Mv> mvd = mvds + (i * 3 + j);
                     mi.Mv[i * 3 + j].X += mvd.V.X * (1 << amvrShift);
                     mi.Mv[i * 3 + j].Y += mvd.V.Y * (1 << amvrShift);
-                    VvcWrapMv(mi.Mv.H(i * 3 + j));
+                    VvcWrapMv(ref mi.Mv[i * 3 + j]);
                 }
             }
         }
@@ -1555,7 +1555,7 @@ internal static partial class Vvc
         MotionInfo mi = lc.Cu.Pu.Mi;
         int mvpL0Flag = 0;
         int amvrShift = 4;
-        HPtr<Mv> mv = mi.Mv.H();
+        Span<Mv> mv = mi.MvOf(0);
         int ret = 0;
 
         mi.PredFlag = PF_IBC;
@@ -1565,7 +1565,7 @@ internal static partial class Vvc
         HlsMvdCoding(lc, mv);
         if (sps.MaxNumIbcMergeCand > 1)
             mvpL0Flag = VvcMvpLxFlag(lc);
-        if (sps.R.SpsAmvrEnabledFlag != 0 && (mv.V.X != 0 || mv.V.Y != 0))
+        if (sps.R.SpsAmvrEnabledFlag != 0 && (mv[0].X != 0 || mv[0].Y != 0))
             amvrShift = VvcAmvrShift(lc, pu.InterAffineFlag, cu.PredMode, 1);
 
         ret = VvcMvpIbc(lc, mvpL0Flag, amvrShift, mv);
@@ -1654,7 +1654,7 @@ internal static partial class Vvc
         VvcSh sh = lc.Sc.Sh;
         int poc = ph.Poc;
         MotionInfo mi = pu.Mi;
-        HPtr<sbyte> refIdx = mi.RefIdx.H();
+        ReadOnlySpan<sbyte> refIdx = mi.RefIdx;
         VvcRefPic rp0 = lc.Sc.Rpl[0].Refs[refIdx[0]];
         VvcRefPic rp1 = lc.Sc.Rpl[1].Refs[refIdx[1]];
         CodingUnit cu = lc.Cu;

@@ -1,4 +1,5 @@
 // Port of libavcodec/vvc/*.h, data.c and the tables of the other files (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using FFmpeg.Codec.CPort;
 using FFmpeg.Util;
 using static FFmpeg.Codec.Vvc.Vvc;
@@ -50,7 +51,7 @@ internal sealed partial class CodingUnit
     public int MipChromaDirectFlag;
     public Arr3<int> BdpcmFlag;
     public Arr3<int> ApplyLfnstFlag;
-    public readonly CodingUnitTus Tus = new();
+    public CodingUnitTus Tus;
     public Arr4<sbyte> Qp;
     public Palette[] Plt = null!;
     public readonly PredictionUnit Pu = new();
@@ -814,13 +815,17 @@ internal sealed partial class H266RefPicLists
 internal sealed partial class MotionInfo
 {
     public int MotionModelIdc;
-    public readonly sbyte[] RefIdx = new sbyte[2];
+    public Arr2<sbyte> RefIdx;
     public byte HpelIfIdx;
     public byte BcwIdx;
     public int PredFlag;
-    public readonly Mv[] Mv = new Mv[6];
+    public Arr6<Mv> Mv;
     public int NumSbX;
     public int NumSbY;
+
+    /// <summary>The control points of list 0 or 1.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Span<Mv> MvOf(int lx) => ((Span<Mv>)Mv).Slice(3 * lx, 3);
 
     public void Reset()
     {
@@ -829,7 +834,7 @@ internal sealed partial class MotionInfo
         HpelIfIdx = default;
         BcwIdx = default;
         PredFlag = default;
-        foreach (ref var mv in Mv.AsSpan()) mv = default;
+        Mv = default;
         NumSbX = default;
         NumSbY = default;
     }
@@ -924,14 +929,6 @@ internal sealed partial class PredictionUnit
         BdofFlag = default;
         CbProfFlag[0] = CbProfFlag[1] = 0;
     }
-}
-
-internal struct ReconstructedArea
-{
-    public int X;
-    public int Y;
-    public int W;
-    public int H;
 }
 
 internal sealed partial class RefPicList
@@ -1180,7 +1177,8 @@ internal sealed partial class VvcLocal
     public CodingUnit Cu = null!;
     public int BoundaryFlags;
     public readonly int[] NumRas = new int[2];
-    public readonly ReconstructedArea[] Ras = new ReconstructedArea[2048];
+    /// <summary>For luma and chroma: the 4x4 luma blocks of each row (column) of the coding tree block that are reconstructed.</summary>
+    public readonly uint[] DoneRows = new uint[64], DoneColumns = new uint[64];
     public readonly NeighbourAvailable Na = new();
     public readonly VVCLocalContextPred Pred = new();
     public readonly VVCLocalContextSao Sao = new();
@@ -1320,10 +1318,10 @@ internal struct VvcWindow
     public int BottomOffset;
 }
 
-internal sealed partial class CodingUnitTus
+internal struct CodingUnitTus
 {
-    public TransformUnit Head = null!;
-    public TransformUnit Tail = null!;
+    public TransformUnit Head;
+    public TransformUnit Tail;
 }
 
 internal sealed partial class RefPicListTab

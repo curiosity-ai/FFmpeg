@@ -52,22 +52,16 @@ internal static partial class Vvc
         return 0;
     }
 
-    internal static HPtr<ReconstructedArea> GetReconstructedArea(VvcLocal lc, int x, int y, int cIdx)
+    /// <summary>
+    /// How many samples from (x, y) to the right (or down) are reconstructed. C looks for the blocks in a list; here every luma block of
+    /// 4x4 samples has a bit. Blocks that are narrower than that belong to one coding unit, whose samples outside are never asked for.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ReconstructedRun(uint[] lines, int cIdx, int line, int lineShift, int pos, int posShift, int ctbMask)
     {
-        int chType = cIdx > 0 ? 1 : 0;
-        for (int i = lc.NumRas[chType] - 1; i >= 0; i--)
-        {
-            HPtr<ReconstructedArea> a = lc.Ras.H(chType * 1024 + i);
-            int r = a.V.X + a.V.W;
-            int b = a.V.Y + a.V.H;
-            if (a.V.X <= x && x < r && a.V.Y <= y && y < b)
-                return a;
-
-            // it's too far away, no need check it;
-            if (x >= r && y >= b)
-                break;
-        }
-        return default;
+        uint done = lines[(cIdx > 0 ? 32 : 0) + ((line << lineShift & ctbMask) >> 2)] >> ((pos << posShift & ctbMask) >> 2);
+        int blocks = BitOperations.TrailingZeroCount(~done);
+        return blocks == 0 ? 0 : (blocks << 2 >> posShift) - ((pos << posShift & 3) >> posShift);
     }
 
     internal static int VvcGetTopAvailable(VvcLocal lc, int x, int y, int targetSize, int cIdx)
@@ -80,8 +74,6 @@ internal static partial class Vvc
         int endOfCtbX = (lc.Cu.X0 >> sps.CtbLog2SizeY) + 1 << sps.CtbLog2SizeY;
         int y0b = (int)ModUIntP2((uint)y, (uint)log2CtbSizeV);
         int maxX = Min(fc.Ps.Pps.Width, endOfCtbX) >> hs;
-        HPtr<ReconstructedArea> a = default;
-        int px = x;
 
         if (y0b == 0)
         {
@@ -94,13 +86,7 @@ internal static partial class Vvc
         }
 
         targetSize = Max(0, Min(targetSize, maxX - x));
-        while (targetSize > 0 && !(a = GetReconstructedArea(lc, px, y - 1, cIdx)).IsNull)
-        {
-            int sz = Min(targetSize, a.V.X + a.V.W - px);
-            px += sz;
-            targetSize -= sz;
-        }
-        return px - x;
+        return targetSize == 0 ? 0 : Min(targetSize, ReconstructedRun(lc.DoneRows, cIdx, y - 1, vs, x, hs, sps.CtbSizeY - 1));
     }
 
     internal static int VvcGetLeftAvailable(VvcLocal lc, int x, int y, int targetSize, int cIdx)
@@ -113,8 +99,6 @@ internal static partial class Vvc
         int x0b = (int)ModUIntP2((uint)x, (uint)log2CtbSizeH);
         int endOfCtbY = (lc.Cu.Y0 >> sps.CtbLog2SizeY) + 1 << sps.CtbLog2SizeY;
         int maxY = Min(fc.Ps.Pps.Height, endOfCtbY) >> vs;
-        HPtr<ReconstructedArea> a = default;
-        int py = y;
 
         if (x0b == 0 && lc.CtbLeftFlag == 0)
             return 0;
@@ -123,13 +107,7 @@ internal static partial class Vvc
         if (x0b == 0)
             return targetSize;
 
-        while (targetSize > 0 && !(a = GetReconstructedArea(lc, x - 1, py, cIdx)).IsNull)
-        {
-            int sz = Min(targetSize, a.V.Y + a.V.H - py);
-            py += sz;
-            targetSize -= sz;
-        }
-        return py - y;
+        return targetSize == 0 ? 0 : Min(targetSize, ReconstructedRun(lc.DoneColumns, cIdx, x - 1, hs, y, vs, sps.CtbSizeY - 1));
     }
 
     internal static int VvcRefFilterFlagDerive(int mode)

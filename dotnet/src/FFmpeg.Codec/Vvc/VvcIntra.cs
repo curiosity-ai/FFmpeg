@@ -160,23 +160,22 @@ internal static partial class Vvc
         trv = DeriveTransformTypeMtsToTrv[cu.MtsIdx];
     }
 
+    private static void SetBits(this Span<uint> lines, uint bits)
+    {
+        foreach (ref uint line in lines) line |= bits;
+    }
+
     internal static int AddReconstructedArea(VvcLocal lc, int chType, int x0, int y0, int w, int h)
     {
-        VvcSps sps = lc.Fc.Ps.Sps;
-        int hs = sps.Hshift[chType];
-        int vs = sps.Vshift[chType];
-        HPtr<ReconstructedArea> a = default;
-
         if (lc.NumRas[chType] >= (MAX_CTU_SIZE >> MIN_CU_LOG2) * (MAX_CTU_SIZE >> MIN_CU_LOG2))
             return ErrInvalidData;
-
-        a = lc.Ras.H(chType * 1024 + lc.NumRas[chType]);
-        a.V.X = x0 >> hs;
-        a.V.Y = y0 >> vs;
-        a.V.W = w >> hs;
-        a.V.H = h >> vs;
         lc.NumRas[chType]++;
 
+        int ctbMask = lc.Fc.Ps.Sps.CtbSizeY - 1, x = (x0 & ctbMask) >> 2, y = (y0 & ctbMask) >> 2;
+        // the rightmost and the lowest block may not have all of their 4 samples
+        int columns = ((x0 & 3) + w + 3) >> 2, rows = ((y0 & 3) + h + 3) >> 2;
+        lc.DoneRows.AsSpan(32 * chType + y, rows).SetBits(uint.MaxValue >> 32 - columns << x);
+        lc.DoneColumns.AsSpan(32 * chType + x, columns).SetBits(uint.MaxValue >> 32 - rows << y);
         return 0;
     }
 
@@ -671,12 +670,12 @@ internal static partial class Vvc
         PredictionUnit pu = cu.Pu;
         VvcFrameCtx fc = lc.Fc;
         VvcSps sps = fc.Ps.Sps;
-        HPtr<Mv> bv = pu.Mi.Mv.H();
+        Mv bv = pu.Mi.Mv[0];
         int hs = sps.Hshift[cIdx];
         int vs = sps.Vshift[cIdx];
         int ps = sps.PixelShift;
-        int refX = (cu.X0 >> hs) + (bv.V.X >> 4 + hs) & (fc.Tab.Sz.IbcBufferWidth >> hs) - 1;
-        int refY = (cu.Y0 >> vs) + (bv.V.Y >> 4 + vs) & (1 << sps.CtbLog2SizeY >> vs) - 1;
+        int refX = (cu.X0 >> hs) + (bv.X >> 4 + hs) & (fc.Tab.Sz.IbcBufferWidth >> hs) - 1;
+        int refY = (cu.Y0 >> vs) + (bv.Y >> 4 + vs) & (1 << sps.CtbLog2SizeY >> vs) - 1;
         int w = cu.CbWidth >> hs;
         int h = cu.CbHeight >> vs;
         int ibcBufWidth = fc.Tab.Sz.IbcBufferWidth >> hs;    // IbcBufWidthY and IbcBufWidthC
@@ -776,6 +775,8 @@ internal static partial class Vvc
         int ret = 0;
 
         lc.NumRas[0] = lc.NumRas[1] = 0;
+        lc.DoneRows.AsSpan().Clear();
+        lc.DoneColumns.AsSpan().Clear();
         lc.Lmcs.XVpdu = -1;
         lc.Lmcs.YVpdu = -1;
         VvcDecodeNeighbour(lc, xCtb, yCtb, rx, ry, rs);
