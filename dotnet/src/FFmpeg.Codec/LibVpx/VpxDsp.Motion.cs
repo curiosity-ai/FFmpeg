@@ -202,6 +202,38 @@ internal static partial class VpxDsp
         return Sums(s0, s1, s2, s3);
     }
 
+    // --- averages ---
+
+    /// <summary>The averages of the four 8x8 blocks of 16x16 samples minus those of others.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static Vector128<int> AverageDifferences(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int bo, int bs)
+    {
+        Vector256<int> upper = default, lower = default;
+        for (int y = 0; y < 8; y++, ao += asx, bo += bs)
+        {
+            upper += Sad(Vector256.Create(Load16(a, ao), Load16(b, bo)), Vector256<byte>.Zero);
+            lower += Sad(Vector256.Create(Load16(a, ao + 8 * asx), Load16(b, bo + 8 * bs)), Vector256<byte>.Zero);
+        }
+        // the sums are in the lower halves of 64 bit elements: two of a, two of b
+        var v = (upper | (lower.AsInt64() << 32).AsInt32()) + Vector256.Create(32) >> 6;
+        return Vector128.Shuffle(v.GetLower() - v.GetUpper(), Vector128.Create(0, 2, 1, 3));
+    }
+
+    /// <summary>The sum of 16, 32 or 64 samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int SumOfRow(ReadOnlySpan<byte> a, int i, int width)
+    {
+        if (width == 16)
+        {
+            var one = Sad(Load16(a, i), Vector128<byte>.Zero);
+            return one.ToScalar() + one.GetElement(2);
+        }
+        var s = Sad(Load32(a, i), Vector256<byte>.Zero);
+        if (width == 64) s += Sad(Load32(a, i + 32), Vector256<byte>.Zero);
+        var h = s.GetLower() + s.GetUpper();
+        return h.ToScalar() + h.GetElement(2);
+    }
+
     // --- all eight neighbours of a position ---
 
     /// <summary>

@@ -1021,29 +1021,42 @@ internal sealed partial class Vp9BlockCoder
     private readonly short[] _hbuf = new short[128 + 16], _vbuf = new short[128], _srcHbuf = new short[64 + 16], _srcVbuf = new short[64];
 
     /// <summary>vpx_int_pro_row: averages of 16 columns.</summary>
-    private static void ProjectColumns(Span<short> o, byte[] a, int i, int stride, int height)
+    private static void ProjectColumns(Span<short> o, byte[] a, int i, int stride, int width, int height)
     {
-        Vector256<short> s = default;
-        for (int y = 0; y < height; y++, i += stride) s += Simd.Widen16(Simd.Load16(a, i));
         // the divisor height / 2 is a power of two
-        (s.AsUInt16() >> BitOperations.Log2((uint)height >> 1)).AsInt16().CopyTo(o[..16]);
+        int x = 0, shift = BitOperations.Log2((uint)height >> 1);
+        for (; x <= width - 32; x += 32)
+        {
+            Vector256<short> s = default, t = default;
+            for (int y = 0, p = i + x; y < height; y++, p += stride)
+            {
+                s += Simd.Widen16(Simd.Load16(a, p));
+                t += Simd.Widen16(Simd.Load16(a, p + 16));
+            }
+            (s.AsUInt16() >> shift).AsInt16().CopyTo(o.Slice(x, 16));
+            (t.AsUInt16() >> shift).AsInt16().CopyTo(o.Slice(x + 16, 16));
+        }
+        for (; x < width; x += 16)
+        {
+            Vector256<short> s = default;
+            for (int y = 0, p = i + x; y < height; y++, p += stride) s += Simd.Widen16(Simd.Load16(a, p));
+            (s.AsUInt16() >> shift).AsInt16().CopyTo(o.Slice(x, 16));
+        }
     }
 
-    private static int SumRow(byte[] a, int i, int width)
+    /// <summary>The sums of <paramref name="count"/> rows, which are 8, 16, 32 or 64 samples wide.</summary>
+    private static void ProjectRows(Span<short> o, byte[] a, int i, int stride, int width, int count, int shift)
     {
-        var row = a.AsSpan(i, width);
+        o = o[..count];
         if (width < 16)
-        {
-            int s = 0;
-            foreach (byte v in row) s += v;
-            return s;
-        }
-        // blocks are 8, 16, 32 or 64 pixels wide
-        var sum = Vector128<uint>.Zero;
-        for (; row.Length >= 16; row = row[16..]) sum += Vector128.WidenLower(Pairs(Vector128.Create<byte>(row))) + Vector128.WidenUpper(Pairs(Vector128.Create<byte>(row)));
-        return (int)Vector128.Sum(sum);
-
-        static Vector128<ushort> Pairs(Vector128<byte> v) => Vector128.WidenLower(v) + Vector128.WidenUpper(v);
+            for (int y = 0; y < o.Length; y++, i += stride)
+            {
+                int s = 0;
+                foreach (byte v in a.AsSpan(i, width)) s += v;
+                o[y] = (short)(s >> shift);
+            }
+        else
+            for (int y = 0; y < o.Length; y++, i += stride) o[y] = (short)(VpxDsp.SumOfRow(a, i, width) >> shift);
     }
 
     private static int VectorVar(ReadOnlySpan<short> r, ReadOnlySpan<short> s, int bwl)
@@ -1097,10 +1110,10 @@ internal sealed partial class Vp9BlockCoder
         }
         var (src, pre) = (Planes[0].Src, Planes[0].Pre[0]);
         int norm = 3 + (bw >> 5);
-        for (int i = 0; i < 2 * bw; i += 16) ProjectColumns(_hbuf.AsSpan(i), pre.Buf, pre.Off - (bw >> 1) + i, pre.Stride, bh);
-        for (int i = 0, o = pre.Off - (bh >> 1) * pre.Stride; i < 2 * bh; i++, o += pre.Stride) _vbuf[i] = (short)(SumRow(pre.Buf, o, bw) >> norm);
-        for (int i = 0; i < bw; i += 16) ProjectColumns(_srcHbuf.AsSpan(i), src.Buf, src.Off + i, src.Stride, bh);
-        for (int i = 0, o = src.Off; i < bh; i++, o += src.Stride) _srcVbuf[i] = (short)(SumRow(src.Buf, o, bw) >> norm);
+        ProjectColumns(_hbuf, pre.Buf, pre.Off - (bw >> 1), pre.Stride, 2 * bw, bh);
+        ProjectRows(_vbuf, pre.Buf, pre.Off - (bh >> 1) * pre.Stride, pre.Stride, bw, 2 * bh, norm);
+        ProjectColumns(_srcHbuf, src.Buf, src.Off, src.Stride, bw, bh);
+        ProjectRows(_srcVbuf, src.Buf, src.Off, src.Stride, bw, bh, norm);
         int col = VectorMatch(_hbuf, _srcHbuf, bwl), row = VectorMatch(_vbuf, _srcVbuf, bhl);
         int best = SadAt(row, col, bw, bh), at = pre.Off + row * pre.Stride + col;
         mv = new Mv(row, col);
