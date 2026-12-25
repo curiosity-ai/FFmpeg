@@ -579,8 +579,10 @@ internal static class CabacSyntax
     }
 
     /// <summary>Significance map and levels of residual_block_cabac().</summary>
-    private static void WriteBlock(ref CabacWriter c, int category, ReadOnlySpan<short> levels, uint mask, int last)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteBlock(ref CabacWriter writer, int category, ReadOnlySpan<short> levels, uint mask, int last)
     {
+        var c = writer;
         int significant = 105 + SignificantOffset[category], lastContext = 166 + SignificantOffset[category];
         int end = 31 - BitOperations.LeadingZeroCount(mask);
         for (int i = 0; i < last; i++)
@@ -616,7 +618,8 @@ internal static class CabacSyntax
                 else c.PutBypassUe(0, magnitude - 15);
                 if (large < maxLarge) large++;
             }
-            c.PutBypass(v < 0 ? 1 : 0);
+            c.PutBypass((int)((uint)v >> 31));
         }
+        writer = c;
     }
 }

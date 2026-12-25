@@ -91,14 +91,23 @@ internal struct BitWriter
     }
 }
 
-/// <summary>The arithmetic coder. The low register collects up to 63 bits before it is written, so carries are rare.</summary>
+/// <summary>
+/// The arithmetic coder. The low register collects up to 63 bits before some are written, so carries are rare.
+/// Which symbol comes is hard to predict, so <see cref="Put"/> does without a branch on it.
+/// Like <see cref="BitWriter"/>, use it as a local for a run of symbols.
+/// </summary>
 internal struct CabacWriter
 {
     public const int ContextCount = 460;
 
+    /// <summary>Per context state and symbol: the next state.</summary>
+    private static readonly byte[] Next = MakeNext();
+
     private ulong _low;
+    /// <summary>Position of the carry bit in the low register.</summary>
     private int _lowBits;
-    private int _renorm;
+    /// <summary>Bits the reference has not shifted in yet, which it does not count in the size.</summary>
+    private int _pending;
     private uint _range;
     private byte[] _buffer;
     private int _start;
@@ -113,11 +122,24 @@ internal struct CabacWriter
         _contexts = contexts;
         _low = 0;
         _lowBits = 9;
-        _renorm = 0;
+        _pending = 0;
         _range = 510;
     }
 
-    public readonly int BitCount => ((Position - _start) << 3) + _lowBits - 9;
+    public readonly int BitCount => ((Position - _start) << 3) + _lowBits - _pending - 9;
+
+    private static byte[] MakeNext()
+    {
+        var next = new byte[256];
+        for (int s = 0; s < 128; s++)
+        {
+            int likely = s & 1;
+            next[2 * s + likely] = (byte)(Tables.CabacTransition[(s >> 1) * 2 + 1] << 1 | likely);
+            // In state 0 the symbols change places.
+            next[2 * s + (likely ^ 1)] = (byte)(Tables.CabacTransition[(s >> 1) * 2] << 1 | (s < 2 ? likely ^ 1 : likely));
+        }
+        return next;
+    }
 
     /// <summary>Initial context states for a model (0 for I slices, cabac_init_idc + 1 for P) and slice QP.</summary>
     public static void InitContexts(Span<byte> contexts, int model, int qp)
@@ -136,37 +158,25 @@ internal struct CabacWriter
     {
         ref byte state = ref _contexts[context];
         int s = state;
-        uint lps = Tables.CabacRangeLps[(s >> 1) * 4 + (int)((_range >> 6) & 3)];
+        state = Next[(byte)(2 * s + bin)];
+        uint lps = Tables.CabacRangeLps[((s << 1) & 0xfc) | (int)((_range >> 6) & 3)];
         uint range = _range - lps;
-        if ((s & 1) == bin)
-        {
-            int shift = (int)(range >> 8) ^ 1;
-            _range = range << shift;
-            _renorm += shift;
-            state = (byte)(Tables.CabacTransition[(s >> 1) * 2 + 1] << 1 | bin);
-        }
-        else
-        {
-            state = (byte)(Tables.CabacTransition[(s >> 1) * 2] << 1 | (s < 2 ? bin : s & 1));
-            PutLps(range, lps);
-        }
-    }
-
-    private void PutLps(uint range, uint lps)
-    {
-        UpdateLow();
-        _low += range;
-        int shift = BitOperations.LeadingZeroCount(lps) - 23;
-        _range = lps << shift;
-        _renorm = shift;
+        uint unlikely = (uint)-((s ^ bin) & 1);
+        _low += range & unlikely;
+        range = (range & ~unlikely) | (lps & unlikely);
+        int shift = BitOperations.LeadingZeroCount(range) - 23;
+        _range = range << shift;
+        _pending = (_pending & (int)~unlikely) + shift;
+        Shift(shift);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PutBypass(int bin)
     {
-        _renorm++;
-        UpdateLow();
-        _low += (uint)-bin & _range;
+        _low = (_low << 1) + ((uint)-bin & _range);
+        _pending = 0;
+        _lowBits++;
+        if (_lowBits >= FullBits) Write();
     }
 
     /// <summary>end_of_slice_flag = 0 and the like.</summary>
@@ -175,10 +185,12 @@ internal struct CabacWriter
         _range -= 2;
         int shift = (int)(_range >> 8) ^ 1;
         _range <<= shift;
-        _renorm += shift;
+        _pending += shift;
+        Shift(shift);
     }
 
     /// <summary>Exp-Golomb code of order k in bypass bins.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PutBypassUe(int k, int value)
     {
         while (value >= 1 << k)
@@ -193,57 +205,49 @@ internal struct CabacWriter
     /// <summary>Ends the slice, stop bit included.</summary>
     public void Finish()
     {
-        _range -= 2;
-        UpdateLow();
-        _low += _range;
-        _range = 2 << 7;
-        _renorm = 7;
-        UpdateLow();
-        _low |= 0x80;
-        int bits = _lowBits;
+        _low = (_low + _range - 2) << 7 | 0x80;
+        int bits = _lowBits + 7;
         ulong low = _low << (63 - bits);
         if ((long)low < 0) Carry();
         for (; (bits -= 8) >= 0; low <<= 8) _buffer[Position++] = (byte)(low >> 55);
     }
 
+    /// <summary>From here on the next symbol could overflow the low register; a symbol adds up to 7 bits.</summary>
+    private const int FullBits = 56;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void UpdateLow()
+    private void Shift(int n)
     {
-        if (_lowBits + _renorm < 64)
-        {
-            _lowBits += _renorm;
-            _low <<= _renorm;
-        }
-        else
-        {
-            WriteLow();
-        }
-        _renorm = 0;
+        _low <<= n;
+        _lowBits += n;
+        if (_lowBits >= FullBits) Write();
     }
 
+    /// <summary>Writes 40 bits. Inlined apart from the write itself, so that the struct can stay in registers.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Write()
+    {
+        _lowBits -= 40;
+        Write(_buffer, _start, Position, _low >> _lowBits);
+        Position += 5;
+        _low &= (1UL << _lowBits) - 1;
+    }
+
+    /// <param name="bits">40 bits, the carry on top.</param>
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void WriteLow()
+    private static void Write(byte[] buffer, int start, int position, ulong bits)
     {
-        do
-        {
-            int shift = 63 - _lowBits;
-            _low <<= shift;
-            if ((long)_low < 0) Carry();
-            var to = _buffer.AsSpan(Position, 6);
-            BinaryPrimitives.WriteUInt32BigEndian(to, (uint)(_low >> 31));
-            BinaryPrimitives.WriteUInt16BigEndian(to[4..], (ushort)(_low >> 15));
-            Position += 6;
-            _renorm -= shift;
-            _lowBits = 15;
-            _low &= 0x7fff;
-        } while (_lowBits + _renorm > 63);
-        _lowBits += _renorm;
-        _low <<= _renorm;
+        if (bits >> 40 != 0) Carry(buffer, start, position);
+        var to = buffer.AsSpan(position, 5);
+        to[0] = (byte)(bits >> 32);
+        BinaryPrimitives.WriteUInt32BigEndian(to[1..], (uint)bits);
     }
 
-    private readonly void Carry()
+    private readonly void Carry() => Carry(_buffer, _start, Position);
+
+    private static void Carry(byte[] buffer, int start, int position)
     {
-        for (int i = Position - 1; i >= _start && ++_buffer[i] == 0; i--) { }
+        for (int i = position - 1; i >= start && ++buffer[i] == 0; i--) { }
     }
 
     /// <summary>Remembers what a later carry could change in the bytes already written; the struct itself is copied by the caller.</summary>
