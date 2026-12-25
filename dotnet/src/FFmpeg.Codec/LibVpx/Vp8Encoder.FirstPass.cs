@@ -43,7 +43,7 @@ internal sealed partial class Vp8Encoder
         for (int c = 0; c < 2; c++) Costs.BuildMv(c, Fc.Mv.AsSpan(c * Vp8Cost.MvProbs, Vp8Cost.MvProbs));
         X.InitPicture(Source!, next);
         var sums = new Vp8FirstPassSums();
-        for (int row = 0; row < MbRows; row++) X.FirstPassRow(row, _currentVideoFrame, _lastSource!.Image, last, golden, ref sums);
+        for (int row = 0; row < MbRows; row++) X.FirstPassRow(row, _currentVideoFrame, _lastSource?.Image, last, golden, ref sums);
 
         var stats = new Vp8FirstPassStats
         {
@@ -117,7 +117,7 @@ internal sealed partial class Vp8BlockCoder
     private int ErrorAt(VpxFrame reference) => (int)VpxDsp.Mse(Mb, 0, 16, reference.Data, reference.YOff + 16 * (_row * reference.YStride + _col), reference.YStride, 16, 16);
 
     /// <summary>A row of macroblocks of vp8_first_pass.</summary>
-    public void FirstPassRow(int row, uint frame, VpxFrame lastSource, VpxFrame last, VpxFrame golden, ref Vp8FirstPassSums sums)
+    public void FirstPassRow(int row, uint frame, VpxFrame? lastSource, VpxFrame last, VpxFrame golden, ref Vp8FirstPassSums sums)
     {
         const int intraPenalty = 256;
         var e = _enc;
@@ -135,7 +135,7 @@ internal sealed partial class Vp8BlockCoder
             {
                 Mv mv = default;
                 int motionError = ErrorAt(last);
-                if ((uint)ErrorAt(lastSource) >= e.Oxcf.EncodeBreakout)
+                if ((uint)ErrorAt(lastSource!) >= e.Oxcf.EncodeBreakout)
                 {
                     FirstPassSearch(last, reference, ref mv, ref motionError);
                     if (!reference.IsZero)
