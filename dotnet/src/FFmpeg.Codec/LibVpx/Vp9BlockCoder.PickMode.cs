@@ -251,7 +251,7 @@ internal sealed partial class Vp9BlockCoder
     }
 
     /// <summary>vpx_hadamard_16x16.</summary>
-    private static void Hadamard16x16(ReadOnlySpan<short> s, int stride, Span<int> o)
+    internal static void Hadamard16x16(ReadOnlySpan<short> s, int stride, Span<int> o)
     {
         o = o[..256];
         for (int i = 0; i < 4; i++) Hadamard8x8(s[((i >> 1) * 8 * stride + (i & 1) * 8)..], stride, o.Slice(64 * i, 64));

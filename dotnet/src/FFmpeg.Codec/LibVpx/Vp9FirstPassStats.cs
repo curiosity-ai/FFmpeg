@@ -12,6 +12,38 @@ internal struct Vp9FirstPassStats
         IntraSmoothPct, InactiveZoneRows, InactiveZoneCols, MvR, MvRAbs, MvC, MvCAbs, MvRv, MvCv, MvInOutCount, Duration, Count, NewMvCount;
     public long SpatialLayerId;
 
+    /// <summary>accumulate_stats, and subtract_stats with a <paramref name="sign"/> of -1.</summary>
+    public void Add(in Vp9FirstPassStats o, double sign)
+    {
+        Frame += sign * o.Frame;
+        Weight += sign * o.Weight;
+        IntraError += sign * o.IntraError;
+        CodedError += sign * o.CodedError;
+        SrCodedError += sign * o.SrCodedError;
+        FrameNoiseEnergy += sign * o.FrameNoiseEnergy;
+        PcntInter += sign * o.PcntInter;
+        PcntMotion += sign * o.PcntMotion;
+        PcntSecondRef += sign * o.PcntSecondRef;
+        PcntNeutral += sign * o.PcntNeutral;
+        PcntIntraLow += sign * o.PcntIntraLow;
+        PcntIntraHigh += sign * o.PcntIntraHigh;
+        IntraSkipPct += sign * o.IntraSkipPct;
+        IntraSmoothPct += sign * o.IntraSmoothPct;
+        InactiveZoneRows += sign * o.InactiveZoneRows;
+        InactiveZoneCols += sign * o.InactiveZoneCols;
+        MvR += sign * o.MvR;
+        MvRAbs += sign * o.MvRAbs;
+        MvC += sign * o.MvC;
+        MvCAbs += sign * o.MvCAbs;
+        MvRv += sign * o.MvRv;
+        MvCv += sign * o.MvCv;
+        MvInOutCount += sign * o.MvInOutCount;
+        Duration += sign * o.Duration;
+        Count += sign * o.Count;
+        NewMvCount += sign * o.NewMvCount;
+        if (sign > 0) SpatialLayerId = o.SpatialLayerId;
+    }
+
     public readonly void Write(Span<byte> d)
     {
         ReadOnlySpan<double> v = [Frame, Weight, IntraError, CodedError, SrCodedError, FrameNoiseEnergy, PcntInter, PcntMotion, PcntSecondRef, PcntNeutral, PcntIntraLow, PcntIntraHigh,

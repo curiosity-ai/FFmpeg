@@ -392,6 +392,7 @@ internal sealed partial class Vp9BlockCoder
                     p.Eobs[block] = (ushort)p.Q.QuantizeB(coeff, p.QCoeff.AsSpan(16 * block, 16), dq, so, false, Dsp.High);
                     rateY += CostCoeffs(0, block, Tx4x4, ta[x] + tl[y], so);
                     ta[x] = tl[y] = p.Eobs[block] > 0 ? (byte)1 : (byte)0;
+                    if (VTrace.On) VTrace.W($"i4 mb{-MbToTopEdge / 64},{-MbToLeftEdge / 64} r{row} c{col} b{block} m{mode} ry{rateY} eob{p.Eobs[block]} pred{VTrace.Sum(dst.Buf, d, dst.Stride, 4, 4):x8} type{type} c0 {coeff[0]} {coeff[4]}"); // VTRACE
                     if (!Lossless) dist += BlockError(coeff, dq, out _) >> 2;
                     if (RdCostOf(rateY, dist) >= best)
                     {

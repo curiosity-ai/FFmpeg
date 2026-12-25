@@ -211,6 +211,7 @@ internal sealed partial class Vp9BlockCoder
             }
             for (int i = final; i < eob; i++) qcoeff[scan[i]] = dqcoeff[scan[i]] = 0;
         }
+        if (VTrace.On) VTrace.W($"opt p{plane} b{block} tx{tx} ctx{ctx} eob{eob} final{final} rd{rm},{dm} best{best} rate{rate}"); // VTRACE
         p.Eobs[block] = (ushort)final;
         return final;
     }
@@ -445,8 +446,9 @@ internal sealed partial class Vp9BlockCoder
     {
         var p = Planes[plane];
         int pb = p.BlockSize(bsize), tx = plane > 0 ? p.UvTxSize(Mi) : Mi.TxSize, step = 1 << tx;
+        trellis &= Optimize && (!SkipRecode || !SkipOptimize);
         var args = new TrellisArgs { Method = trellis ? TrellisMethod.Enabled : TrellisMethod.Disabled };
-        if (Optimize && (!SkipRecode || !SkipOptimize) && trellis) GetEntropyContexts(p, pb, tx, _ta, _tl);
+        if (trellis) GetEntropyContexts(p, pb, tx, _ta, _tl);
         else
         {
             Array.Clear(_ta);

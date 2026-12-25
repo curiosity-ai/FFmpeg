@@ -52,5 +52,7 @@ internal sealed class Vp9EncoderConfig
     public bool RowMt;
     public int DeltaQUv;
 
+    public Vp9EncoderConfig Clone() => (Vp9EncoderConfig)MemberwiseClone();
+
     public bool IsLossless => BestAllowedQ == 0 && WorstAllowedQ == 0;
 }

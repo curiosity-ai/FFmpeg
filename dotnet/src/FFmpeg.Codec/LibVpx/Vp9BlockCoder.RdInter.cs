@@ -67,7 +67,7 @@ internal sealed partial class Vp9BlockCoder
     private static int JointSearchIterations(int level, int bsize) => level >= 2 ? 0 : level == 1 ? bsize < Block8x8 ? 0 : bsize <= Block16x16 ? 2 : 4 : 4;
 
     /// <summary>The list of costs around the best whole sample position, when the method for the fractions uses it.</summary>
-    private Span<int> CondCosts(Span<int> costs) => SubpelMethod != SubpelMethod.Tree ? costs : default;
+    public Span<int> CondCosts(Span<int> costs) => SubpelMethod != SubpelMethod.Tree ? costs : default;
 
     /// <summary>joint_motion_search: improves the two vectors of a compound prediction in turn.</summary>
     private void JointMotionSearch(int bsize, Span<Mv> frameMv, ReadOnlySpan<Mv> newMv, out int rateMv, int iterations)

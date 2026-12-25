@@ -246,7 +246,8 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
             foreach (int v in from) sum += Math.Abs(v);
             small = sum < Vp9Itxfm.SmallSum;
         }
-        _itxfm.Add<P>(tx, type, dst, d * P.Size, ds * P.Size, _coef, 0, eob, small);
+        // the decoder numbers the types the other way round
+        _itxfm.Add<P>(tx, (type & 1) << 1 | type >> 1, dst, d * P.Size, ds * P.Size, _coef, 0, eob, small);
         // the shortcut for a lone constant term clears just that
         if (eob == 1) _coef.AsSpan(0, n).Clear();
     }

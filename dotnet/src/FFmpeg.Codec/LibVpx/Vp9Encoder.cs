@@ -17,7 +17,7 @@ internal sealed partial class Vp9Encoder
     public readonly RdOptions Rd = new();
     public readonly Vp9TwoPassState TwoPass = new();
     public readonly Vp9Svc Svc = new();
-    public readonly TplModel Tpl = new();
+    public readonly TplModel Tpl;
     public readonly Vp9Roi Roi = new();
     public readonly Vp9CyclicRefresh Cyclic;
     public readonly Vp9NoiseEstimate NoiseEstimate;
@@ -65,7 +65,7 @@ internal sealed partial class Vp9Encoder
     /// <summary>vp9_create_compressor and init_config.</summary>
     public Vp9Encoder(Vp9EncoderConfig config)
     {
-        Oxcf = config;
+        Oxcf = config.Clone();
         X = new Vp9BlockCoder(this);
         Framerate = config.InitFramerate;
         var cm = Cm;
@@ -86,6 +86,7 @@ internal sealed partial class Vp9Encoder
         Array.Fill(SsimRdMultScaling, 1.0);
         Cyclic = new Vp9CyclicRefresh(this, units);
         NoiseEstimate = new Vp9NoiseEstimate(this);
+        Tpl = new TplModel(this);
         foreach (var p in cm.Pictures) p.Frame.Allocate(cm.Width, cm.Height, cm.SubX, cm.SubY, cm.HighBitDepth, Border);
         _lastFrameUnfiltered.Allocate(cm.Width, cm.Height, cm.SubX, cm.SubY, cm.HighBitDepth, Border);
         FilteredSource.Allocate(cm.Width, cm.Height, cm.SubX, cm.SubY, cm.HighBitDepth, Border);
@@ -118,7 +119,8 @@ internal sealed partial class Vp9Encoder
         InitQuantizers();
         (cm.Profile, cm.BitDepth, cm.ColorSpace, cm.ColorRange) = (config.Profile, config.BitDepth, config.ColorSpace, config.ColorRange);
         _level.SetTarget(config.TargetLevel);
-        Oxcf = config;
+        // a copy: the second pass changes the bit rate, and the caller its own settings
+        Oxcf = config.Clone();
         Rc.BaselineGfInterval = config.Pass == 0 && config.RcMode == RateControlMode.Q ? FixedGfInterval : (MinGfIntervalDefault + MaxGfIntervalDefault) / 2;
         RefreshGoldenFrame = false;
         RefreshLastFrame = cm.RefreshFrameContext = true;
@@ -284,7 +286,7 @@ internal sealed partial class Vp9Encoder
         void CopyFilterCounts(int from, int to) => InterpFilterSelected.AsSpan(from * 4, 4).CopyTo(InterpFilterSelected.AsSpan(to * 4));
     }
 
-    private bool IsOnePassSvc => UseSvc && Oxcf.Pass == 0;
+    public bool IsOnePassSvc => UseSvc && Oxcf.Pass == 0;
 
     /// <summary>setup_interp_filter_search_mask: filters the references hardly used are not tried.</summary>
     private int InterpFilterSearchMask()
@@ -826,6 +828,7 @@ internal sealed partial class Vp9Encoder
     }
 
     private VpxFrame? _unscaledLastSource;
+    private Vp9TemporalFilter? _temporalFilter;
 
     /// <summary>vp9_get_compressed_data: codes the next frame; null when more pictures are needed. A size of 0 is a dropped frame.</summary>
     public (int Size, long Start, long End)? GetCompressedData(byte[] dest, bool flush)
@@ -863,7 +866,7 @@ internal sealed partial class Vp9Encoder
                 _altRefSource = source;
                 if (o.Mode != EncodeMode.Realtime && o.ArnrMaxFrames > 0 && o.ArnrStrength > 0)
                 {
-                    FilterSource(altRef);
+                    (_temporalFilter ??= new(this)).Run(altRef);
                     filtered = FilteredSource;
                 }
                 cm.ShowFrame = cm.IntraOnly = false;
@@ -908,7 +911,7 @@ internal sealed partial class Vp9Encoder
         else if (o.Pass == 1) SetFrameSize();
         if (o.EnableKeyframeFiltering && o.Mode != EncodeMode.Realtime && o.Pass != 1 && !UseSvc && !o.IsLossless && cm.FrameType == KeyFrame && o.ArnrMaxFrames > 0 && o.ArnrStrength > 0 && o.Speed < 2)
         {
-            FilterSource(-1);
+            (_temporalFilter ??= new(this)).Run(-1);
             Source = FilteredSource;
         }
         if (o.Pass != 1) _level.LimitFrameBandwidth(ref Rc, cm.IntraOnlyFrame, altRef > 0);

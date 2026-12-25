@@ -25,6 +25,7 @@ internal static partial class Registration
         RegisterOpus();
         RegisterHevc();
         RegisterVpx();
+        RegisterLibVpx();
         RegisterProRes();
         RegisterMpeg4();
         RegisterVc1();
@@ -94,6 +95,7 @@ internal static partial class Registration
     static partial void RegisterOpus();
     static partial void RegisterHevc();
     static partial void RegisterVpx();
+    static partial void RegisterLibVpx();
     static partial void RegisterProRes();
     static partial void RegisterMpeg4();
     static partial void RegisterVc1();

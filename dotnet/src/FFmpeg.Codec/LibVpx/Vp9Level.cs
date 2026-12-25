@@ -32,6 +32,9 @@ internal sealed class Vp9Level
         Make(61, 2353004544, 35651584, 16832, 240000, 180000, 8, 16, 10, 4), Make(62, 4706009088, 35651584, 16832, 480000, 360000, 8, 16, 10, 4),
     ];
 
+    /// <summary>get_level_index: -1 for the special values.</summary>
+    public static int IndexOf(int level) => Array.FindIndex(Specs, s => s.Level == level);
+
     private readonly (long Ts, uint LumaSamples, uint Size)[] _window = new (long, uint, uint)[FrameWindow];
     private int _start, _count, _refreshMap;
     private uint _framesSinceAltRef;
@@ -52,7 +55,7 @@ internal sealed class Vp9Level
     /// <summary>set_level_constraint: limits the stream to a level, or not when the number is no level.</summary>
     public void SetTarget(int level)
     {
-        _index = Array.FindIndex(Specs, s => s.Level == level);
+        _index = IndexOf(level);
         if (_index >= 0) _maxCpbSize = Specs[_index].MaxCpbSize * 1000.0;
     }
 

@@ -67,6 +67,22 @@ internal sealed class GfGroup
     public readonly int[] ArfIndexStack = new int[Vp9Lookahead.MaxLagBuffers * 2];
     public int TopArfIdx, StackSize, GroupSize, MaxLayerDepth, AllowedMaxLayerDepth, GroupNoiseEnergy;
 
+    public void Clear()
+    {
+        foreach (var a in (ReadOnlySpan<byte[]>)[RateLevel, Update, ArfSrcOffset, LayerDepth, FrameGopIndex]) Array.Clear(a);
+        foreach (var a in (ReadOnlySpan<int[]>)[BitAllocation, GfuBoost, ArfIndexStack]) Array.Clear(a);
+        Index = FrameStart = FrameEnd = TopArfIdx = StackSize = GroupSize = MaxLayerDepth = AllowedMaxLayerDepth = GroupNoiseEnergy = 0;
+    }
+
+    public void Set(int i, int update, int rateLevel, int depth, int sourceOffset, int gopIndex)
+    {
+        Update[i] = (byte)update;
+        RateLevel[i] = (byte)rateLevel;
+        LayerDepth[i] = (byte)depth;
+        ArfSrcOffset[i] = (byte)sourceOffset;
+        FrameGopIndex[i] = (byte)gopIndex;
+    }
+
     /// <summary>stack_push.</summary>
     public void Push(int value)
     {

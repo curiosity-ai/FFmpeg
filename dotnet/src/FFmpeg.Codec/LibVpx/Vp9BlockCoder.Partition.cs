@@ -615,6 +615,15 @@ internal sealed partial class Vp9BlockCoder
         Skip = true;
     }
 
+    /// <summary>The search changes the coefficient contexts, which the coding of the block needs as they were.</summary>
+    private void PickIntraKeepingContexts(int miRow, int miCol, ref RdCost cost, int bsize, ModeContext ctx)
+    {
+        int size = Math.Max(bsize, Block8x8);
+        SaveContext(out var saved, miRow, miCol, size);
+        RdPickIntraMode(ref cost, bsize, ctx, long.MaxValue);
+        RestoreContext(saved, miRow, miCol, size);
+    }
+
     /// <summary>nonrd_pick_sb_modes, and the copy of its result into the context that follows every call in C.</summary>
     private void PickModes(in TileInfo tile, int miRow, int miCol, ref RdCost cost, int bsize, ModeContext ctx, bool keep = true)
     {
@@ -625,12 +634,12 @@ internal sealed partial class Vp9BlockCoder
         if (Cpi.Oxcf.AqMode == AqMode.CyclicRefresh && Cm.Seg.Enabled && Boosted(Mi.SegmentId)) RdMult = Cpi.Cyclic!.RdMult;
         if (Cm.IntraOnlyFrame)
         {
-            if (!Sf.NonrdKeyframe && bsize < Block16x16) RdPickIntraMode(ref cost, bsize, ctx, long.MaxValue);
+            if (!Sf.NonrdKeyframe && bsize < Block16x16) PickIntraKeepingContexts(miRow, miCol, ref cost, bsize, ctx);
             else PickIntraMode(ref cost, bsize);
         }
         else if (Cpi.UseSvc && Cpi.Svc.LayerIsKeyFrame)
         {
-            if (!Sf.NonrdKeyframe && bsize <= Block8x8) RdPickIntraMode(ref cost, bsize, ctx, long.MaxValue);
+            if (!Sf.NonrdKeyframe && bsize <= Block8x8) PickIntraKeepingContexts(miRow, miCol, ref cost, bsize, ctx);
             else if (bsize >= Block8x8) PickInterMode(miRow, miCol, ref cost, bsize, ctx);
             else PickInterModeSub8x8(miRow, miCol, ref cost, bsize, ctx);
         }
@@ -640,7 +649,7 @@ internal sealed partial class Vp9BlockCoder
             cost = default;
         }
         else if (bsize < Block8x8) PickInterModeSub8x8(miRow, miCol, ref cost, bsize, ctx);
-        else if (Cpi.Rc.HybridIntraSceneChange && !Sf.NonrdKeyframe && bsize <= Block8x8) RdPickIntraMode(ref cost, bsize, ctx, long.MaxValue);
+        else if (Cpi.Rc.HybridIntraSceneChange && !Sf.NonrdKeyframe && bsize <= Block8x8) PickIntraKeepingContexts(miRow, miCol, ref cost, bsize, ctx);
         else PickInterMode(miRow, miCol, ref cost, bsize, ctx);
         ShareModeInfo(miRow, miCol, bsize);
         if (cost.Rate == int.MaxValue) cost = RdCost.Invalid;
