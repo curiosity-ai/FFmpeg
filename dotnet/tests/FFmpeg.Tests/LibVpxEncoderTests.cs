@@ -180,7 +180,6 @@ public class LibVpxEncoderTests
     [InlineData("-tile-columns 2 -tile-rows 1 -frame-parallel 1 -row-mt 1")]
     [InlineData("-threads 4 -tile-columns 1 -row-mt 1")]
     [InlineData("-tune-content screen")]
-    [InlineData("-tune-content film")]
     [InlineData("-tune-content screen -deadline realtime -cpu-used 7")]
     [InlineData("-enable-tpl 0")]
     [InlineData("-corpus-complexity 500 -b:v 100k")]
@@ -194,6 +193,18 @@ public class LibVpxEncoderTests
         {
             Vp9(clip, "-cpu-used 5 " + options);
             if (!options.Contains("realtime")) SameTwoPasses(clip, "libvpx-vp9", "-cpu-used 5 " + options);
+        }
+    }
+
+    /// <summary>For blocks across the edge of the picture C reads memory it never wrote in this mode, so the size is a multiple of 64.</summary>
+    [Fact]
+    public void Vp9Film()
+    {
+        NeedsReference();
+        foreach (string kind in (string[])["motion", "zoom"])
+        {
+            Vp9(Clip(kind, 192, 128, 12), "-cpu-used 5 -tune-content film");
+            SameTwoPasses(Clip(kind, 192, 128, 12), "libvpx-vp9", "-cpu-used 2 -tune-content film");
         }
     }
 

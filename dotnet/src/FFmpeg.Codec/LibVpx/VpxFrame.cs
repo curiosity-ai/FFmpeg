@@ -120,7 +120,7 @@ internal sealed class VpxFrame
         if (vp8) (right, bottom) = (near + YWidth - YCropWidth, near + YHeight - YCropHeight);
         for (int i = 0; i < 3; i++)
         {
-            int sx = i > 0 && UvCropWidth != YCropWidth ? 1 : 0, sy = i > 0 && UvCropHeight != YCropHeight ? 1 : 0;
+            int sx = i > 0 && (vp8 || UvCropWidth != YCropWidth) ? 1 : 0, sy = i > 0 && (vp8 || UvCropHeight != YCropHeight) ? 1 : 0;
             int width = CropWidth(i), height = CropHeight(i), bytes = width << SampleShift;
             var p = Plane(i);
             // the alpha plane is coded as luma with grey chroma
