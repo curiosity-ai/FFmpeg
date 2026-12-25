@@ -61,10 +61,14 @@ MODULES = {
                     }
                     block_ptr += row_inc;
                 }''': 'block4(pixels + block_ptr, stride, color4, &s->gb);'}),
-    'RpzaEnc': dict(src=['libavcodec/rpzaenc.c']),
+    'RpzaEnc': dict(src=['libavcodec/rpzaenc.c'], skip=['rpza_encode_stream']),
     'Smc': dict(src=['libavcodec/smc.c']),
     'SmcEnc': dict(src=['libavcodec/smcenc.c']),
-    'QtrleEnc': dict(src=['libavcodec/qtrleenc.c']),
+    'QtrleEnc': dict(src=['libavcodec/qtrleenc.c'], patch={
+        '    s->length_table[width] = 0;\n    skipcount = 0;\n': '''    c2cs_plan_line(s, p->data[0] + line * p->linesize[0], s->previous_frame->data[0] + line * s->previous_frame->linesize[0]);
+#if 0
+''', '    /* Good! Now we have the best sequence': '#endif\n    /* Good! Now we have the best sequence',
+        'static void qtrle_encode_line(': 'void c2cs_plan_line(QtrleEncContext *s, const uint8_t *line, const uint8_t *previous);\nstatic void qtrle_encode_line('}),
     'EightBps': dict(src=['libavcodec/8bps.c']),
     'Indeo2': dict(src=['libavcodec/indeo2.c']),
     'TrueMotion1': dict(src=['libavcodec/truemotion1.c']),
@@ -133,13 +137,60 @@ MODULES = {
     'R210': dict(src=['libavcodec/r210dec.c'], patch={
         'static int decode_frame(': 'void unpack_row(uint16_t *hi, uint16_t *mid, uint16_t *lo, const uint32_t *src, int n, int shift, int swap);\nstatic int decode_frame(',
         'for (w = 0; w < avctx->width; w++) {': 'w = avctx->width;\n        unpack_row(r10 && avctx->codec_id != AV_CODEC_ID_R210 ? dstb : dstr, dstg, r10 && avctx->codec_id != AV_CODEC_ID_R210 ? dstr : dstb, src, w, avctx->codec_id == AV_CODEC_ID_R210 || r10 ? 0 : 2, !(avctx->codec_id == AV_CODEC_ID_AVRP || r10 || le));\n        src += w;\n        for (; w < avctx->width; w++) {'}),
-    'R210Enc': dict(src=['libavcodec/r210enc.c']),
+    'R210Enc': dict(src=['libavcodec/r210enc.c'], patch={
+        '''        for (j = 0; j < avctx->width; j++) {
+            uint32_t pixel;
+            unsigned r = *srcr++;
+            unsigned g = *srcg++;
+            unsigned b = *srcb++;
+            if (avctx->codec_id == AV_CODEC_ID_R210)
+                pixel = (r << 20) | (g << 10) | b;
+            else
+                pixel = (r << 22) | (g << 12) | (b << 2);
+            if (avctx->codec_id == AV_CODEC_ID_AVRP)
+                bytestream_put_le32(&dst, pixel);
+            else
+                bytestream_put_be32(&dst, pixel);
+        }
+''': '''        c2cs_pack_row(srcr, srcg, srcb, dst, avctx->width, avctx->codec_id == AV_CODEC_ID_R210 ? 0 : 2, avctx->codec_id != AV_CODEC_ID_AVRP);
+        dst += 4 * avctx->width;
+''', 'static int encode_frame(': 'void c2cs_pack_row(const uint16_t *r, const uint16_t *g, const uint16_t *b, uint8_t *dst, int n, int shift, int swap);\nstatic int encode_frame('}),
     'Y41p': dict(src=['libavcodec/y41pdec.c']),
-    'Y41pEnc': dict(src=['libavcodec/y41penc.c']),
+    'Y41pEnc': dict(src=['libavcodec/y41penc.c'], patch={
+        '''        for (j = 0; j < avctx->width; j += 8) {
+            *(dst++) = *(u++);
+            *(dst++) = *(y++);
+            *(dst++) = *(v++);
+            *(dst++) = *(y++);
+
+            *(dst++) = *(u++);
+            *(dst++) = *(y++);
+            *(dst++) = *(v++);
+            *(dst++) = *(y++);
+
+            *(dst++) = *(y++);
+            *(dst++) = *(y++);
+            *(dst++) = *(y++);
+            *(dst++) = *(y++);
+        }
+''': '''        c2cs_pack_row(y, u, v, dst, (avctx->width + 7) / 8);
+        dst += (avctx->width + 7) / 8 * 12;
+''', 'static int y41p_encode_frame(': 'void c2cs_pack_row(const uint8_t *y, const uint8_t *u, const uint8_t *v, uint8_t *dst, int groups);\nstatic int y41p_encode_frame('}),
     'Yuv4': dict(src=['libavcodec/yuv4dec.c'], patch={
         'static int yuv4_decode_frame(': 'void unpack_rows(uint8_t *y1, uint8_t *y2, uint8_t *u, uint8_t *v, const uint8_t *src, int n);\nstatic int yuv4_decode_frame(',
         'for (j = 0; j < (avctx->width + 1) >> 1; j++) {': 'j = (avctx->width + 1) >> 1;\n        unpack_rows(y, y + pic->linesize[0], u, v, src, j);\n        src += 6 * j;\n        for (; j < (avctx->width + 1) >> 1; j++) {'}),
-    'Yuv4Enc': dict(src=['libavcodec/yuv4enc.c']),
+    'Yuv4Enc': dict(src=['libavcodec/yuv4enc.c'], patch={
+        '''        for (int j = 0; j < (avctx->width + 1) / 2; j++) {
+            *dst++ = u[j] ^ 0x80;
+            *dst++ = v[j] ^ 0x80;
+            *dst++ = y[                   2 * j    ];
+            *dst++ = y[                   2 * j + 1];
+            *dst++ = y[pic->linesize[0] + 2 * j    ];
+            *dst++ = y[pic->linesize[0] + 2 * j + 1];
+        }
+''': '''        c2cs_pack_rows(y, y + pic->linesize[0], u, v, dst, (avctx->width + 1) / 2);
+        dst += (avctx->width + 1) / 2 * 6;
+''', 'static int yuv4_encode_frame(': 'void c2cs_pack_rows(const uint8_t *y1, const uint8_t *y2, const uint8_t *u, const uint8_t *v, uint8_t *dst, int n);\nstatic int yuv4_encode_frame('}),
     'C012v': dict(src=['libavcodec/012v.c'], patch={'static int zero12v_decode_frame(': 'void groups(uint16_t *y, uint16_t *u, uint16_t *v, const uint8_t *src, int n);\nstatic int zero12v_decode_frame(',
         'for (x = 0; x < width; x += 6) {': 'x = FFMAX(FFMIN(width / 6, (line_end - src) / 16), 0);\n groups(y, u, v, src, x); src += x * 16; y += x * 6; u += x * 3; v += x * 3;\n for (x *= 6; x < width; x += 6) {'}),
     'Avrn': dict(src=['libavcodec/avrndec.c']),
@@ -149,8 +200,32 @@ MODULES = {
         '#include "codec_internal.h"': '#include "codec_internal.h"\n#include "decode.h"', 'int ret;\n\n    ret = av_image_fill_arrays(frame->data, frame->linesize, avpkt->data,': 'int ret;\n    uint8_t *data[4];\n    int linesize[4];\n\n    ret = av_image_fill_arrays(data, linesize, avpkt->data,',
         'frame->buf[0] = av_buffer_ref(avpkt->buf);\n    if (!frame->buf[0]) {\n        return AVERROR(ENOMEM);\n    }':
             'if ((ret = ff_get_buffer(avctx, frame, 0)) < 0) return ret;\n    av_image_copy(frame->data, frame->linesize, data, linesize, avctx->pix_fmt, avctx->width, avctx->height);'}),
-    'BitPackedEnc': dict(src=['libavcodec/bitpacked_enc.c']),
-    'CljrEnc': dict(src=['libavcodec/cljrenc.c']),
+    'BitPackedEnc': dict(src=['libavcodec/bitpacked_enc.c'], patch={
+        '''        for (int j = 0; j < avctx->width; j += 2) {
+            /* u, y0, v, y1 */
+            put_bits(&pb, 10, av_clip_uintp2(*u++, 10));
+            put_bits(&pb, 10, av_clip_uintp2(*y++, 10));
+            put_bits(&pb, 10, av_clip_uintp2(*v++, 10));
+            put_bits(&pb, 10, av_clip_uintp2(*y++, 10));
+        }
+''': '''        c2cs_pack_row(y, u, v, dst, avctx->width / 2);
+        dst += avctx->width / 2 * 5;
+''', '    flush_put_bits(&pb);\n': '', '    init_put_bits(&pb, dst, buf_size);\n': '', '    PutBitContext pb;\n': '',
+        'static int encode_yuv422p10(': 'void c2cs_pack_row(const uint16_t *y, const uint16_t *u, const uint16_t *v, uint8_t *dst, int pairs);\nstatic int encode_yuv422p10('}),
+    'CljrEnc': dict(src=['libavcodec/cljrenc.c'], patch={
+        '        for (x = 0; x < avctx->width; x += 4) {\n': '''        x = avctx->width & ~3;
+        dither = c2cs_pack_row(luma, cb, cr, dst, x / 4, a->dither_type, y, dither);
+        dst += x;
+        if (x < avctx->width) {
+            init_put_bits(&pb, dst, 4);
+            luma += x;
+            cb += x / 4;
+            cr += x / 4;
+''', '            put_bits(&pb, 6, (253*(*(cr++) + ((dither>>16)&3))) >> 10);\n': '''            put_bits(&pb, 6, (253*(*(cr++) + ((dither>>16)&3))) >> 10);
+            flush_put_bits(&pb);
+            dst += 4;
+''', '    flush_put_bits(&pb);\n\n    *got': '    *got', '    init_put_bits(&pb, pkt->data, pkt->size);\n': '    uint8_t *dst = pkt->data;\n',
+        'static int encode_frame(': 'uint32_t c2cs_pack_row(const uint8_t *y, const uint8_t *u, const uint8_t *v, uint8_t *dst, int groups, int type, int row, uint32_t dither);\nstatic int encode_frame('}),
     'Frwu': dict(src=['libavcodec/frwu.c']),
     'TargaY216': dict(src=['libavcodec/targa_y216dec.c']),
     'XFaceEnc': dict(src=['libavcodec/xfaceenc.c']),

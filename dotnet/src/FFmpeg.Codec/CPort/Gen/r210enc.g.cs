@@ -54,29 +54,8 @@ internal partial class R210Enc : Dsp
             PU16 srcr = srcr_line.U16();
             PU16 srcg = srcg_line.U16();
             PU16 srcb = srcb_line.U16();
-            for (j = 0; j < avctx.width; j++)
-            {
-                uint pixel = 0;
-                uint r = srcr.Get();
-                uint g = srcg.Get();
-                uint b = srcb.Get();
-                if ((uint)avctx.codec_id == (uint)AV_CODEC_ID_R210)
-                {
-                    pixel = r << 20 | g << 10 | b;
-                }
-                else
-                {
-                    pixel = r << 22 | g << 12 | b << 2;
-                }
-                if ((uint)avctx.codec_id == (uint)AV_CODEC_ID_AVRP)
-                {
-                    bytestream_put_le32(ref dst, pixel);
-                }
-                else
-                {
-                    bytestream_put_be32(ref dst, pixel);
-                }
-            }
+            c2cs_pack_row(srcr, srcg, srcb, dst, avctx.width, (uint)avctx.codec_id == (uint)AV_CODEC_ID_R210 ? 0 : 2, ((uint)avctx.codec_id != (uint)AV_CODEC_ID_AVRP ? 1 : 0));
+            dst += 4 * avctx.width;
             memset(dst, 0, (int)(ulong)pad);
             dst += pad;
             srcr_line += pic.linesize[2];

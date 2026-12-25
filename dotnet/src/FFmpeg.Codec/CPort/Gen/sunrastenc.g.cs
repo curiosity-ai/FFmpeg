@@ -78,55 +78,7 @@ internal partial class SunrastEnc : Dsp
         ptr = pixels;
         if (s.type == 2)
         {
-            byte value = 0;
-            byte value2 = 0;
-            int run = 0;
-            ptr = pixels;
-            x = 0;
-            y = 0;
-            value2 = (byte)(y >= avctx.height ? 0 : x >= len ? ptr[len - 1] : ptr[x]);
-            while (y < avctx.height)
-            {
-                run = 1;
-                value = value2;
-                x++;
-                if (x >= alen)
-                {
-                    x = 0;
-                    ptr += linesize;
-                    y++;
-                }
-                value2 = (byte)(y >= avctx.height ? 0 : x >= len ? ptr[len - 1] : ptr[x]);
-                while (value2 == value && run < 256 && y < avctx.height)
-                {
-                    x++;
-                    run++;
-                    if (x >= alen)
-                    {
-                        x = 0;
-                        ptr += linesize;
-                        y++;
-                    }
-                    value2 = (byte)(y >= avctx.height ? 0 : x >= len ? ptr[len - 1] : ptr[x]);
-                }
-                if (run > 2 || value == 128)
-                {
-                    bytestream2_put_byteu(s.p, 128u);
-                    bytestream2_put_byteu(s.p, (uint)(run - 1));
-                    if (run > 1)
-                    {
-                        bytestream2_put_byteu(s.p, value);
-                    }
-                }
-                else if (run == 1)
-                {
-                    bytestream2_put_byteu(s.p, value);
-                }
-                else
-                {
-                    bytestream2_put_be16u(s.p, (uint)(value << 8 | value));
-                }
-            }
+            c2cs_rle(s.p, pixels, linesize, len, alen, avctx.height);
             // update data length for header
             s.length = bytestream2_tell_p(s.p) - 32 - s.maplength;
         }

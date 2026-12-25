@@ -47,21 +47,8 @@ internal partial class Y41pEnc : Dsp
             y = pic.data.V + i * pic.linesize.V;
             u = pic.data[1] + i * pic.linesize[1];
             v = pic.data[2] + i * pic.linesize[2];
-            for (j = 0; j < avctx.width; j += 8)
-            {
-                dst.Put(u.Get());
-                dst.Put(y.Get());
-                dst.Put(v.Get());
-                dst.Put(y.Get());
-                dst.Put(u.Get());
-                dst.Put(y.Get());
-                dst.Put(v.Get());
-                dst.Put(y.Get());
-                dst.Put(y.Get());
-                dst.Put(y.Get());
-                dst.Put(y.Get());
-                dst.Put(y.Get());
-            }
+            c2cs_pack_row(y, u, v, dst, (avctx.width + 7) / 8);
+            dst += (avctx.width + 7) / 8 * 12;
         }
         got_packet = 1;
         return 0;

@@ -59,6 +59,11 @@ internal partial class AliasPixEnc : Dsp
         {
             PU8 in_buf = frame.data.V + frame.linesize.V * j;
             PU8 line_end = in_buf + bytes_pixel * width;
+            if (bytes_pixel == 3)
+            {
+                c2cs_row24(ref buf, in_buf, width);
+                continue;
+            }
             while (in_buf < line_end)
             {
                 int count = 0;

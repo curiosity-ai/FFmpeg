@@ -34,29 +34,22 @@ internal partial class Yuv4Enc : Dsp
         v = pic.data[2];
         for (int i = 0; i < avctx.height / 2; i++)
         {
-            for (int j = 0; j < (avctx.width + 1) / 2; j++)
-            {
-                dst.Put((byte)(u[j] ^ 0x80));
-                dst.Put((byte)(v[j] ^ 0x80));
-                dst.Put(y[2 * j]);
-                dst.Put(y[2 * j + 1]);
-                dst.Put(y[pic.linesize.V + 2 * j]);
-                dst.Put(y[pic.linesize.V + 2 * j + 1]);
-            }
+            c2cs_pack_rows(y, y + pic.linesize.V, u, v, dst, (avctx.width + 1) / 2);
+            dst += (avctx.width + 1) / 2 * 6;
             y += 2 * pic.linesize.V;
             u += pic.linesize[1];
             v += pic.linesize[2];
         }
         if ((avctx.height & 1) != 0)
         {
-            for (int j2 = 0; j2 < (avctx.width + 1) / 2; j2++)
+            for (int j = 0; j < (avctx.width + 1) / 2; j++)
             {
-                dst.Put((byte)(u[j2] ^ 0x80));
-                dst.Put((byte)(v[j2] ^ 0x80));
-                dst.Put(y[2 * j2]);
-                dst.Put(y[2 * j2 + 1]);
-                dst.Put(y[2 * j2]);
-                dst.Put(y[2 * j2 + 1]);
+                dst.Put((byte)(u[j] ^ 0x80));
+                dst.Put((byte)(v[j] ^ 0x80));
+                dst.Put(y[2 * j]);
+                dst.Put(y[2 * j + 1]);
+                dst.Put(y[2 * j]);
+                dst.Put(y[2 * j + 1]);
             }
         }
         got_packet = 1;

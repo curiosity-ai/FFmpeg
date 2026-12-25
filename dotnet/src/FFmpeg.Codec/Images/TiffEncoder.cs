@@ -1,4 +1,5 @@
 // Port of libavcodec/tiffenc.c, rle.c (LGPL-2.1-or-later).
+using FFmpeg.Codec.Dsp;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -64,7 +65,7 @@ internal sealed class TiffEncoder : Encoder
         (_stripOffsets, _stripSizes) = (new int[strips], new int[strips]);
         _values = new byte[Math.Max(4 * strips, 768 * 2)];
         if (_yuv) _line = new byte[_rowBytes];
-        if (_compression == PackBits) _equal = new byte[_rowBytes + 64 + 32];
+        if (_compression == PackBits) _equal = new byte[ByteRuns.BitmapSize(_rowBytes)];
         else if (_compression == LzwCompression) _lzw = new(true);
         else if (_compression == Deflate) _picture = new byte[checked(_rowBytes * _rowsPerStrip)];
     }
@@ -160,7 +161,7 @@ internal sealed class TiffEncoder : Encoder
             for (int y = s * _rowsPerStrip, end = Math.Min(y + _rowsPerStrip, h); y < end; y += _subY)
             {
                 var row = Row(f, y);
-                if (_compression == PackBits) _pos += EncodePackBits(row, dst[_pos..]);
+                if (_compression == PackBits) _pos += ByteRuns.Encode(row, dst[_pos..], _equal, runXor: -1, runAdd: 258, rawAdd: -1);
                 else
                 {
                     row.CopyTo(dst[_pos..]);
@@ -190,83 +191,6 @@ internal sealed class TiffEncoder : Encoder
                 for (int x = k, o = j * _subX + k; o < dst.Length; x += _subX, o += step) dst[o] = luma[Math.Min(x, w - 1)];
         }
         for (int i = 0, o = step - 2; i < u.Length && i < v.Length; i++, o += step) (dst[o], dst[o + 1]) = (u[i], v[i]);
-    }
-
-    /// <summary>
-    /// ff_rle_encode for single bytes: runs of equal bytes, and groups of others that end where at least three equal bytes start.
-    /// A bitmap of the bytes that equal their successor tells where that is.
-    /// </summary>
-    private int EncodePackBits(ReadOnlySpan<byte> src, Span<byte> dst)
-    {
-        const int maxCount = 127, window = 57; // bits that a load at any position gives at least
-        FindEqual(src, _equal);
-        ReadOnlySpan<byte> equal = _equal;
-        int o = 0;
-        for (int x = 0, count; x < src.Length; x += count)
-        {
-            int max = Math.Min(maxCount, src.Length - x);
-            ulong bits = Window(equal, x);
-            if ((bits & 1) != 0)
-            {
-                int same = BitOperations.TrailingZeroCount(~bits);
-                while (same < maxCount && same % window == 0)
-                {
-                    int more = BitOperations.TrailingZeroCount(~Window(equal, x + same));
-                    same += more;
-                    if (more < window) break;
-                }
-                count = Math.Min(same + 1, max);
-                dst[o + 1] = src[x];
-                dst[o] = (byte)(257 - count);
-                o += 2;
-                continue;
-            }
-            count = max;
-            for (int i = 0; ; bits = Window(equal, x + i))
-            {
-                ulong run = bits & bits >> 1;
-                if (run != 0)
-                {
-                    count = i + BitOperations.TrailingZeroCount(run);
-                    break;
-                }
-                i += window - 1;
-                if (i >= max - 2) break;
-            }
-            // two equal bytes at the end of the group are a run as well
-            if (count >= max - 2) count = max >= 2 && (Window(equal, x + max - 2) & 1) != 0 ? max - 2 : max;
-            dst[o] = (byte)(count - 1);
-            src.Slice(x, count).CopyTo(dst[(o + 1)..]);
-            o += count + 1;
-        }
-        return o;
-    }
-
-    /// <summary>The bits from x on; the topmost 7 may be missing.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Window(ReadOnlySpan<byte> bitmap, int x) =>
-        (BinaryPrimitives.ReadUInt64LittleEndian(bitmap.Slice(x >> 3, 8)) >> (x & 7)) & (1UL << 57) - 1;
-
-    /// <summary>Bit i is set if src[i] == src[i + 1]; 128 zeros follow.</summary>
-    private static void FindEqual(ReadOnlySpan<byte> src, Span<byte> bitmap)
-    {
-        int i = 0;
-        for (; i + 65 <= src.Length; i += 64)
-        {
-            var s = src.Slice(i, 65);
-            ulong m;
-            if (Vector512.IsHardwareAccelerated) m = Vector512.Equals(Vector512.Create(s[..64]), Vector512.Create(s[1..])).ExtractMostSignificantBits();
-            else
-            {
-                m = Vector256.Equals(Vector256.Create(s[..32]), Vector256.Create(s.Slice(1, 32))).ExtractMostSignificantBits()
-                    | (ulong)Vector256.Equals(Vector256.Create(s.Slice(32, 32)), Vector256.Create(s.Slice(33, 32))).ExtractMostSignificantBits() << 32;
-            }
-            BinaryPrimitives.WriteUInt64LittleEndian(bitmap.Slice(i >> 3, 8), m);
-        }
-        ulong last = 0;
-        for (int k = i; k + 1 < src.Length; k++) last |= (src[k] == src[k + 1] ? 1UL : 0) << (k - i);
-        BinaryPrimitives.WriteUInt64LittleEndian(bitmap[(i >> 3)..], last);
-        bitmap.Slice((i >> 3) + 8, 24).Clear();
     }
 
     // ------------------------------------------------------------------ directory
