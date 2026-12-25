@@ -1,4 +1,5 @@
 // Port of libavcodec/h264_cabac.c (LGPL-2.1-or-later).
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using FFmpeg.Codec.Dsp;
 
@@ -9,7 +10,6 @@ internal sealed partial class H264Slice
     private CabacReader _cabac;
     private int _cabacEnd, _cabacStart;
     private readonly byte[] _cs = new byte[1024];
-    private readonly byte[] _sigIndex = new byte[64];
 
     private bool InitCabacReader()
     {
@@ -239,8 +239,14 @@ internal sealed partial class H264Slice
     // residuals
 
     private static ReadOnlySpan<byte> SigCoeffOffsetDc => [0, 0, 1, 1, 2, 2, 2, 0];
-    private static ReadOnlySpan<byte> LevelCtx => [1, 2, 3, 4, 0, 0, 0, 0, 5, 5, 5, 5, 6, 7, 8, 9, 5, 5, 5, 5, 6, 7, 8, 8];
-    private static ReadOnlySpan<byte> LevelTransition => [1, 2, 3, 3, 4, 5, 6, 7, 4, 4, 4, 4, 5, 6, 7, 7];
+
+    /// <summary>
+    /// coeff_abs_level1_ctx, coeff_abs_levelgt1_ctx (byte 1) and coeff_abs_level_transition (byte 2 if the level is 1, byte 3 if it is larger)
+    /// for the eight states of the level decoder.
+    /// </summary>
+    private static ReadOnlySpan<uint> LevelStates => [0x04010501, 0x04020502, 0x04030503, 0x04030504, 0x05040600, 0x06050700, 0x07060800, 0x07070900];
+    /// <summary>The same for the DC coefficients of 4:2:2 chroma.</summary>
+    private static ReadOnlySpan<uint> LevelStates422 => [0x04010501, 0x04020502, 0x04030503, 0x04030504, 0x05040600, 0x06050700, 0x07060800, 0x07070800];
 
     private int CbfCtx(int cat, int n)
     {
@@ -260,166 +266,181 @@ internal sealed partial class H264Slice
             return;
         }
         var c = _cabac;
-        int f = MbField ? 14 : 0, count = 0, last;
+        int f = MbField ? 14 : 0, last;
         bool c422 = max == 8;
         var sig = _cs.AsSpan(H264Tables.SigCoeffOffset[f + cat], 16);
         var lst = _cs.AsSpan(H264Tables.LastCoeffOffset[f + cat], 16);
-        var idx = _sigIndex.AsSpan(0, 64);
+        uint map = 0;
         for (last = 0; last < max - 1; last++)
         {
             int o = c422 ? SigCoeffOffsetDc[last] : last;
             if (c.Get(ref sig[o]) == 0) continue;
-            idx[count++] = (byte)last;
+            map |= 1u << last;
             if (c.Get(ref lst[o]) == 0) continue;
             last = max;
             break;
         }
-        if (last == max - 1) idx[count++] = (byte)last;
+        if (last == max - 1) map |= 1u << last;
         _cbpTab[MbXy] |= (ushort)bit;
-        _nnzCache[Scan8[n]] = (byte)count;
-        var abs = _cs.AsSpan(H264Tables.AbsLevelOffset[cat], 10);
-        int node = 0, gt1 = c422 ? 16 : 8;
+        _nnzCache[Scan8[n]] = (byte)BitOperations.PopCount(map);
+        var abs = _cs.AsSpan(H264Tables.AbsLevelOffset[cat], 16);
+        var states = c422 ? LevelStates422 : LevelStates;
+        uint state = states[0];
         bool hi = _bitDepth > 8;
         do
         {
-            int j = scan[idx[--count]], v = 1;
-            if (c.Get(ref abs[LevelCtx[node]]) == 0) node = LevelTransition[node];
-            else
+            int i = BitOperations.Log2(map), v = 1, next = 16;
+            map ^= 1u << i;
+            if (c.Get(ref abs[(int)state & 15]) != 0)
             {
-                int ctx = LevelCtx[gt1 + node];
-                node = LevelTransition[8 + node];
+                int ctx = (int)(state >> 8) & 15;
+                next = 24;
                 v = 2;
                 while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
                 if (v >= 15) (c, v) = Escape(c);
             }
+            state = states[(int)(state >> next) & 7];
             v = c.BypassSign(-v);
-            block[j] = hi ? v : (short)v;
-        } while (count != 0);
+            block[scan[i]] = hi ? v : (short)v;
+        } while (map != 0);
         _cabac.Update(c);
     }
 
-    /// <summary>decode_cabac_residual_nondc for 4x4 blocks.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Residual4x4(int cat, int n, int blk, byte[] scanTable, int first, int[] qmul, int qoff)
+    /// <summary>decode_cabac_residual_nondc with the coded block flag for the four 4x4 blocks from <paramref name="n"/> on.</summary>
+    private void Residuals4x4(int cat, int n, int blk, byte[] scan, int first, int[] qmul, int qoff)
     {
-        int cbf = CbfCtx(cat, n);
+        for (int i = 0; i < 4; i++, n++, blk += 16)
+        {
+            if (Bin(CbfCtx(cat, n)) == 0) _nnzCache[Scan8[n & 63]] = 0;
+            else CodedResidual4x4(cat, n, blk, scan, first, qmul, qoff);
+        }
+    }
+
+    /// <summary>A 4x4 block with coefficients.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void CodedResidual4x4(int cat, int n, int blk, byte[] scanTable, int first, int[] qmul, int qoff)
+    {
         var c = _cabac;
         byte[] cs = _cs;
-        if (c.Get(ref cs[cbf]) == 0)
-        {
-            _cabac.Update(c);
-            _nnzCache[Scan8[n & 63]] = 0;
-            return;
-        }
-        int f = MbField ? 14 : 0, count = 0, end = 15 - first, i = 0;
-        var idx = _sigIndex.AsSpan(0, 16);
-        var scan = scanTable.AsSpan(first, 16);
+        int f = MbField ? 14 : 0;
+        uint map = 0; // the scan positions of the coefficients
         {
             // The significance map without a branch per flag, since those are hard to predict: one bin per iteration, and a significant
             // coefficient does not advance the position but switches to the contexts of the last flag.
-            int sig = H264Tables.SigCoeffOffset[f + cat], toLast = H264Tables.LastCoeffOffset[f + cat] - sig, p = sig;
+            int sig = H264Tables.SigCoeffOffset[f + cat], last = H264Tables.LastCoeffOffset[f + cat], p = sig, end = sig + 15 - first, sigToLast = last - sig;
             int inLast = 0; // all ones when the bin is a last flag
+            uint bit = 1;   // of the position; p is that of its context
             ulong e = CabacReader.Entry(cs[p]);
+            int s = sig;
             do
             {
                 int bin = -c.Get(e, out cs[p]);
-                ulong eLast = CabacReader.Entry(cs[sig + toLast + i]), eNext = CabacReader.Entry(cs[sig + i + 1]);
-                idx[count & 15] = scan[i & 15];
+                map |= bit & (uint)bin;
+                int pLast = s + sigToLast;
+                ulong eLast = CabacReader.Entry(cs[pLast]), eNext = CabacReader.Entry(cs[s + 1]);
                 if ((bin & inLast) != 0) goto done;
                 inLast = bin;
-                count -= bin;
-                i += 1 + bin;
+                s += 1 + bin;
+                bit <<= 1 + bin;
                 e = eNext ^ ((eNext ^ eLast) & (ulong)(long)bin);
-                p = sig + i + (toLast & bin);
-            } while (i < end);
-            idx[count++ & 15] = scan[i & 15];
+                p = s + (sigToLast & bin);
+            } while (s < end);
+            map |= bit;
         done:;
         }
-        _nnzCache[Scan8[n & 63]] = (byte)count;
+        _nnzCache[Scan8[n & 63]] = (byte)BitOperations.PopCount(map);
+        var scan = scanTable.AsSpan(first, 16);
         var block = _mb.AsSpan(blk, 16);
         var q = qmul.AsSpan(qoff, 16);
         var abs = cs.AsSpan(H264Tables.AbsLevelOffset[cat], 16);
-        int node = 0;
+        uint state = LevelStates[0];
         bool hi = _bitDepth > 8;
         do
         {
-            int j = idx[--count & 15] & 15, v = 1;
-            if (c.Get(ref abs[LevelCtx[node & 7] & 15]) == 0) node = LevelTransition[node & 7];
-            else
+            int k = BitOperations.Log2(map), v = 1, next = 16;
+            map ^= 1U << k;
+            int j = scan[k & 15] & 15;
+            if (c.Get(ref abs[(int)state & 15]) != 0)
             {
-                int ctx = LevelCtx[8 + (node & 7)] & 15;
-                node = LevelTransition[8 + (node & 7)];
+                int ctx = (int)(state >> 8) & 15;
+                next = 24;
                 v = 2;
                 while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
                 if (v >= 15) (c, v) = Escape(c);
             }
+            state = LevelStates[(int)(state >> next) & 7];
             v = (int)((uint)c.BypassSign(-v) * (uint)q[j] + 32) >> 6;
             block[j] = hi ? v : (short)v;
-        } while (count > 0);
+        } while (map != 0);
         _cabac.Update(c);
     }
 
     /// <summary>decode_cabac_residual_nondc for 8x8 blocks.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Residual8x8(int cat, int n, byte[] scanTable, int[] qmul, int qoff)
     {
-        int s8 = Scan8[n & 63], f = MbField ? 1 : 0, count = 0, i = 0;
-        int cbf = _chromaIdc == 3 ? CbfCtx(cat, n) : -1;
+        if (_chromaIdc == 3 && Bin(CbfCtx(cat, n)) == 0)
+        {
+            int s8 = Scan8[n & 63];
+            _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = 0;
+        }
+        else CodedResidual8x8(cat, n, scanTable, qmul, qoff);
+    }
+
+    /// <summary>An 8x8 block with coefficients.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void CodedResidual8x8(int cat, int n, byte[] scanTable, int[] qmul, int qoff)
+    {
+        int s8 = Scan8[n & 63], f = MbField ? 1 : 0, blk = n * 16;
         var c = _cabac;
         byte[] cs = _cs;
-        if (cbf >= 0 && c.Get(ref cs[cbf]) == 0)
-        {
-            _cabac.Update(c);
-            _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = 0;
-            return;
-        }
         var sigOff = H264Tables.SigCoeffOffset8x8.Slice(f * 63, 63);
         var lastOff = H264Tables.CabacTables.Slice(1280, 63);
-        var idx = _sigIndex.AsSpan(0, 64);
-        var scan = scanTable.AsSpan(0, 64);
+        ulong map = 0;
         {
-            // as in Residual4x4
-            int sig = H264Tables.SigCoeffOffset[f * 14 + cat], lst = H264Tables.LastCoeffOffset[f * 14 + cat], p = sig;
+            // as in CodedResidual4x4
+            int sig = H264Tables.SigCoeffOffset[f * 14 + cat], lst = H264Tables.LastCoeffOffset[f * 14 + cat], p = sig, i = 0;
             int inLast = 0;
             ulong e = CabacReader.Entry(cs[p]);
             while (true)
             {
                 int bin = -c.Get(e, out cs[p]);
-                idx[count & 63] = scan[i];
+                map |= (ulong)(bin & 1) << i;
                 int pLast = lst + lastOff[i], pNext = sig + (i + 1 < sigOff.Length ? sigOff[i + 1] : 0);
                 ulong eLast = CabacReader.Entry(cs[pLast]), eNext = CabacReader.Entry(cs[pNext]);
                 if ((bin & inLast) != 0) goto done;
                 inLast = bin;
-                count -= bin;
                 i += 1 + bin;
                 e = eNext ^ ((eNext ^ eLast) & (ulong)(long)bin);
                 p = pNext ^ ((pNext ^ pLast) & bin);
                 if ((uint)i >= (uint)lastOff.Length) break;
             }
-            idx[count++ & 63] = scan[63];
+            map |= 1UL << 63;
         done:;
         }
-        _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = (byte)count;
-        var block = _mb.AsSpan(n * 16, 64);
+        _nnzCache[s8] = _nnzCache[s8 + 1] = _nnzCache[s8 + 8] = _nnzCache[s8 + 9] = (byte)BitOperations.PopCount(map);
+        var scan = scanTable.AsSpan(0, 64);
+        var block = _mb.AsSpan(blk, 64);
         var q = qmul.AsSpan(qoff, 64);
         var abs = cs.AsSpan(H264Tables.AbsLevelOffset[cat], 16);
-        int node = 0;
+        uint state = LevelStates[0];
         bool hi = _bitDepth > 8;
         do
         {
-            int j = idx[--count & 63] & 63, v = 1;
-            if (c.Get(ref abs[LevelCtx[node & 7] & 15]) == 0) node = LevelTransition[node & 7];
-            else
+            int k = BitOperations.Log2(map), v = 1, next = 16;
+            map ^= 1UL << k;
+            int j = scan[k & 63] & 63;
+            if (c.Get(ref abs[(int)state & 15]) != 0)
             {
-                int ctx = LevelCtx[8 + (node & 7)] & 15;
-                node = LevelTransition[8 + (node & 7)];
+                int ctx = (int)(state >> 8) & 15;
+                next = 24;
                 v = 2;
                 while (v < 15 && c.Get(ref abs[ctx]) != 0) v++;
                 if (v >= 15) (c, v) = Escape(c);
             }
+            state = LevelStates[(int)(state >> next) & 7];
             v = (int)((uint)c.BypassSign(-v) * (uint)q[j] + 32) >> 6;
             block[j] = hi ? v : (short)v;
-        } while (count > 0);
+        } while (map != 0);
         _cabac.Update(c);
     }
 
@@ -443,7 +464,7 @@ internal sealed partial class H264Slice
             ResidualDc(dc, cats[p], LumaDcIndex + p, 0x100 << p, scan, 16);
             if ((cbp & 15) != 0)
             {
-                for (int i = 0; i < 16; i++) Residual4x4(cats[4 + p], 16 * p + i, 256 * p + 16 * i, scan, 1, _pps.Dequant4[p], qp * 16);
+                for (int i = 0; i < 16; i += 4) Residuals4x4(cats[4 + p], 16 * p + i, 256 * p + 16 * i, scan, 1, _pps.Dequant4[p], qp * 16);
             }
             else ClearNnz(Scan8[16 * p]);
             return;
@@ -458,10 +479,7 @@ internal sealed partial class H264Slice
                 _nnzCache[s] = _nnzCache[s + 1] = _nnzCache[s + 8] = _nnzCache[s + 9] = 0;
             }
             else if ((mbType & Mb.Dct8x8) != 0) Residual8x8(cats[12 + p], n, scan8x8, _pps.Dequant8[cqm], qp * 64);
-            else
-            {
-                for (int i = 0; i < 4; i++) Residual4x4(cats[8 + p], n + i, 16 * (n + i), scan, 0, _pps.Dequant4[cqm], qp * 16);
-            }
+            else Residuals4x4(cats[8 + p], n, 16 * n, scan, 0, _pps.Dequant4[cqm], qp * 16);
         }
     }
 
@@ -511,7 +529,7 @@ internal sealed partial class H264Slice
             {
                 int[] q = _pps.Dequant4[c + 1 + ((mbType & Mb.Intra) != 0 ? 0 : 3)];
                 int qp = c == 0 ? ChromaQp0 : ChromaQp1;
-                for (int i = 0; i < n; i++) Residual4x4(4, 16 + 16 * c + i + (i & 4), 256 * (1 + c) + 16 * i, scan, 1, q, qp * 16);
+                for (int i = 0; i < n; i += 4) Residuals4x4(4, 16 + 16 * c + 2 * i, 256 * (1 + c) + 16 * i, scan, 1, q, qp * 16);
             }
         else
         {
