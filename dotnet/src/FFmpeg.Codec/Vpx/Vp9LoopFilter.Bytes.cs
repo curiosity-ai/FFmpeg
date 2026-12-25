@@ -27,15 +27,6 @@ internal sealed partial class Vp9LoopFilter
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> AbsDiff(Vector128<byte> a, Vector128<byte> b) => Vector128.SubtractSaturate(a, b) | Vector128.SubtractSaturate(b, a);
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<byte> LoadHalfOrAll(byte[] a, int i, bool both) => both ? Simd.Load16(a, i) : Simd.Load8(a, i);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void StoreHalfOrAll(byte[] a, int i, Vector128<byte> v, bool both)
-    {
-        if (both) Simd.Store16(a, i, v); else Simd.Store8(a, i, v);
-    }
-
     /// <summary>Eight samples of a row interleaved with those eight rows below.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<byte> LoadZip(byte[] a, int i, int stride, bool both) =>
@@ -62,10 +53,12 @@ internal sealed partial class Vp9LoopFilter
         return (((v.AsUInt16() >>> 3).AsByte() & Vector128.Create((byte)0x1F) ^ bias) - bias).AsSByte();
     }
 
-    /// <summary>Filters the edge in front of the sample at <paramref name="i"/>.</summary>
+    /// <summary>
+    /// Filters the edge in front of the sample at <paramref name="i"/>. Edges between rows are always loaded and stored as a whole, the other half keeps its samples then.
+    /// </summary>
     private void Filter8<TEdge>(byte[] a, int i, int stride, int kindA, int levelA, int kindB, int levelB) where TEdge : struct, IEdge
     {
-        bool both = kindB != None;
+        bool both = !TEdge.Columns || kindB != None;
         Vector128<byte> p3, p2, p1, p0, q0, q1, q2, q3;
         int o = TEdge.Columns ? i - 4 : i - 4 * stride;
         if (TEdge.Columns)
@@ -80,8 +73,8 @@ internal sealed partial class Vp9LoopFilter
         }
         else
         {
-            (p3, p2, p1, p0) = (LoadHalfOrAll(a, o, both), LoadHalfOrAll(a, o + stride, both), LoadHalfOrAll(a, o + 2 * stride, both), LoadHalfOrAll(a, o + 3 * stride, both));
-            (q0, q1, q2, q3) = (LoadHalfOrAll(a, i, both), LoadHalfOrAll(a, i + stride, both), LoadHalfOrAll(a, i + 2 * stride, both), LoadHalfOrAll(a, i + 3 * stride, both));
+            (p3, p2, p1, p0) = (Simd.Load16(a, o), Simd.Load16(a, o + stride), Simd.Load16(a, o + 2 * stride), Simd.Load16(a, o + 3 * stride));
+            (q0, q1, q2, q3) = (Simd.Load16(a, i), Simd.Load16(a, i + stride), Simd.Load16(a, i + 2 * stride), Simd.Load16(a, i + 3 * stride));
         }
 
         Vector128<byte> dp = AbsDiff(p1, p0), dq = AbsDiff(q1, q0), inner = Vector128.Max(dp, dq), cross = AbsDiff(p0, q0);
@@ -89,7 +82,7 @@ internal sealed partial class Vp9LoopFilter
         var edge = Vector128.AddSaturate(Vector128.AddSaturate(cross, cross), (AbsDiff(p1, q1).AsUInt16() >>> 1).AsByte() & Vector128.Create((byte)0x7F));
         var over = Vector128.SubtractSaturate(steps, ByteHalves(_lim[levelA & 63], _lim[levelB & 63])) |
             Vector128.SubtractSaturate(edge, ByteHalves(_mblim[levelA & 63], _mblim[levelB & 63]));
-        var narrow = Vector128.Equals(over, Vector128<byte>.Zero) & ByteHalves(-1, both ? -1 : 0);
+        var narrow = Vector128.Equals(over, Vector128<byte>.Zero) & ByteHalves(kindA != None ? -1 : 0, kindB != None ? -1 : 0);
         if (narrow == Vector128<byte>.Zero) return;
 
         var flat = Vector128<byte>.Zero;
@@ -127,10 +120,10 @@ internal sealed partial class Vp9LoopFilter
                 Store4Columns(a, i - 2 + 8 * stride, stride, Simd.ZipLow(x, y).AsUInt32(), Simd.ZipHigh(x, y).AsUInt32());
                 return;
             }
-            StoreHalfOrAll(a, i - 2 * stride, n1, both);
-            StoreHalfOrAll(a, i - stride, n0, both);
-            StoreHalfOrAll(a, i, m0, both);
-            StoreHalfOrAll(a, i + stride, m1, both);
+            Simd.Store16(a, i - 2 * stride, n1);
+            Simd.Store16(a, i - stride, n0);
+            Simd.Store16(a, i, m0);
+            Simd.Store16(a, i + stride, m1);
             return;
         }
 
@@ -140,6 +133,7 @@ internal sealed partial class Vp9LoopFilter
     }
 
     /// <summary>The filter that changes three samples on each side, where <paramref name="flat"/> is set. n and m are the results of the narrow one.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Flat8<TEdge>(byte[] a, int i, int stride, bool both, Vector128<byte> p3, Vector128<byte> p2, Vector128<byte> p1, Vector128<byte> p0,
         Vector128<byte> q0, Vector128<byte> q1, Vector128<byte> q2, Vector128<byte> q3, Vector128<byte> n1, Vector128<byte> n0, Vector128<byte> m0, Vector128<byte> m1, Vector128<byte> flat)
         where TEdge : struct, IEdge
@@ -150,12 +144,12 @@ internal sealed partial class Vp9LoopFilter
             Store8Columns(a, i - 4, stride, both, p3, n2, n1, n0, m0, m1, m2, q3);
             return;
         }
-        StoreHalfOrAll(a, i - 3 * stride, n2, both);
-        StoreHalfOrAll(a, i - 2 * stride, n1, both);
-        StoreHalfOrAll(a, i - stride, n0, both);
-        StoreHalfOrAll(a, i, m0, both);
-        StoreHalfOrAll(a, i + stride, m1, both);
-        StoreHalfOrAll(a, i + 2 * stride, m2, both);
+        Simd.Store16(a, i - 3 * stride, n2);
+        Simd.Store16(a, i - 2 * stride, n1);
+        Simd.Store16(a, i - stride, n0);
+        Simd.Store16(a, i, m0);
+        Simd.Store16(a, i + stride, m1);
+        Simd.Store16(a, i + 2 * stride, m2);
     }
 
     /// <summary>The averages over seven samples.</summary>
@@ -193,8 +187,8 @@ internal sealed partial class Vp9LoopFilter
         }
         else
         {
-            (p7, p6, p5, p4) = (LoadHalfOrAll(a, i - 8 * stride, both), LoadHalfOrAll(a, i - 7 * stride, both), LoadHalfOrAll(a, i - 6 * stride, both), LoadHalfOrAll(a, i - 5 * stride, both));
-            (q4, q5, q6, q7) = (LoadHalfOrAll(a, i + 4 * stride, both), LoadHalfOrAll(a, i + 5 * stride, both), LoadHalfOrAll(a, i + 6 * stride, both), LoadHalfOrAll(a, i + 7 * stride, both));
+            (p7, p6, p5, p4) = (Simd.Load16(a, i - 8 * stride), Simd.Load16(a, i - 7 * stride), Simd.Load16(a, i - 6 * stride), Simd.Load16(a, i - 5 * stride));
+            (q4, q5, q6, q7) = (Simd.Load16(a, i + 4 * stride), Simd.Load16(a, i + 5 * stride), Simd.Load16(a, i + 6 * stride), Simd.Load16(a, i + 7 * stride));
         }
         var far = Vector128.Max(
             Vector128.Max(Vector128.Max(AbsDiff(p7, p0), AbsDiff(p6, p0)), Vector128.Max(AbsDiff(p5, p0), AbsDiff(p4, p0))),
@@ -240,20 +234,20 @@ internal sealed partial class Vp9LoopFilter
         var m6 = Vector128.ConditionalSelect(flat16, Simd.PackUs(sum >>> 4), q6);
         if (!TEdge.Columns)
         {
-            StoreHalfOrAll(a, i - 7 * stride, n6, both);
-            StoreHalfOrAll(a, i - 6 * stride, n5, both);
-            StoreHalfOrAll(a, i - 5 * stride, n4, both);
-            StoreHalfOrAll(a, i - 4 * stride, n3, both);
-            StoreHalfOrAll(a, i - 3 * stride, n2, both);
-            StoreHalfOrAll(a, i - 2 * stride, n1, both);
-            StoreHalfOrAll(a, i - stride, n0, both);
-            StoreHalfOrAll(a, i, m0, both);
-            StoreHalfOrAll(a, i + stride, m1, both);
-            StoreHalfOrAll(a, i + 2 * stride, m2, both);
-            StoreHalfOrAll(a, i + 3 * stride, m3, both);
-            StoreHalfOrAll(a, i + 4 * stride, m4, both);
-            StoreHalfOrAll(a, i + 5 * stride, m5, both);
-            StoreHalfOrAll(a, i + 6 * stride, m6, both);
+            Simd.Store16(a, i - 7 * stride, n6);
+            Simd.Store16(a, i - 6 * stride, n5);
+            Simd.Store16(a, i - 5 * stride, n4);
+            Simd.Store16(a, i - 4 * stride, n3);
+            Simd.Store16(a, i - 3 * stride, n2);
+            Simd.Store16(a, i - 2 * stride, n1);
+            Simd.Store16(a, i - stride, n0);
+            Simd.Store16(a, i, m0);
+            Simd.Store16(a, i + stride, m1);
+            Simd.Store16(a, i + 2 * stride, m2);
+            Simd.Store16(a, i + 3 * stride, m3);
+            Simd.Store16(a, i + 4 * stride, m4);
+            Simd.Store16(a, i + 5 * stride, m5);
+            Simd.Store16(a, i + 6 * stride, m6);
             return;
         }
         Store8Columns(a, i - 8, stride, both, p7, n6, n5, n4, n3, n2, n1, n0);
@@ -289,7 +283,8 @@ internal sealed partial class Vp9LoopFilter
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(stride)),
         System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(2 * stride)), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(3 * stride)));
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary>All vectors are passed in registers.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void Store8Columns(byte[] a, int o, int stride, bool both, Vector128<byte> c0, Vector128<byte> c1, Vector128<byte> c2, Vector128<byte> c3,
         Vector128<byte> c4, Vector128<byte> c5, Vector128<byte> c6, Vector128<byte> c7)
     {

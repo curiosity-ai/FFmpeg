@@ -228,7 +228,7 @@ internal static partial class Vvc
 
     // ------------------------------------------------------------------ inter
 
-    private static int HasInterLuma(CodingUnit cu) => cu.PredMode != MODE_INTRA && cu.PredMode != MODE_PLT && cu.TreeType != DUAL_TREE_CHROMA ? 1 : 0;
+    internal static int HasInterLuma(CodingUnit cu) => cu.PredMode != MODE_INTRA && cu.PredMode != MODE_PLT && cu.TreeType != DUAL_TREE_CHROMA ? 1 : 0;
 
     private static bool IsInterLuma(CodingUnit cu) => (cu.PredMode is MODE_INTER or MODE_SKIP) && cu.TreeType != DUAL_TREE_CHROMA;
 
@@ -257,7 +257,40 @@ internal static partial class Vvc
 
     internal static void CopyCtb(HPtr<byte> dst, HPtr<byte> src, int width, int height, int dstStride, int srcStride)
     {
-        for (int y = 0; y < height; y++, dst += dstStride, src += srcStride) src.Span(width).CopyTo(dst.Span(width));
+        byte[] d = dst.A!, s = src.A!;
+        int o = dst.O, i = src.O;
+        // the borders of the in-loop filters are 1 to 8 samples wide
+        switch (width)
+        {
+            case 1:
+                for (; height > 0; height--, o += dstStride, i += srcStride) d[o] = s[i];
+                break;
+            case 2:
+                for (; height > 0; height--, o += dstStride, i += srcStride)
+                    BinaryPrimitives.WriteUInt16LittleEndian(d.AsSpan(o, 2), BinaryPrimitives.ReadUInt16LittleEndian(s.AsSpan(i, 2)));
+                break;
+            case 4:
+                for (; height > 0; height--, o += dstStride, i += srcStride)
+                    BinaryPrimitives.WriteUInt32LittleEndian(d.AsSpan(o, 4), BinaryPrimitives.ReadUInt32LittleEndian(s.AsSpan(i, 4)));
+                break;
+            case 6:
+                for (; height > 0; height--, o += dstStride, i += srcStride)
+                {
+                    Span<byte> to = d.AsSpan(o, 6);
+                    ReadOnlySpan<byte> from = s.AsSpan(i, 6);
+                    uint v = BinaryPrimitives.ReadUInt32LittleEndian(from);
+                    BinaryPrimitives.WriteUInt16LittleEndian(to[4..], BinaryPrimitives.ReadUInt16LittleEndian(from[4..]));
+                    BinaryPrimitives.WriteUInt32LittleEndian(to, v);
+                }
+                break;
+            case 8:
+                for (; height > 0; height--, o += dstStride, i += srcStride)
+                    BinaryPrimitives.WriteUInt64LittleEndian(d.AsSpan(o, 8), BinaryPrimitives.ReadUInt64LittleEndian(s.AsSpan(i, 8)));
+                break;
+            default:
+                for (; height > 0; height--, o += dstStride, i += srcStride) s.AsSpan(i, width).CopyTo(d.AsSpan(o, width));
+                break;
+        }
     }
 
     internal static void CopyPixel(HPtr<byte> dst, HPtr<byte> src, int pixelShift)

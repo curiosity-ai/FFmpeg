@@ -293,7 +293,15 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
             }
             else for (int x = -1; x < 2 * n; x++) P.Set(top, t + x * size, b - 1);
         }
-        _intra.Predict<P>(m, dst, d * size, ds * size, left, 0, top, t, n);
+        d *= size;
+        ds *= size;
+        switch (tx)
+        {
+            case 0: _intra.Predict<P, Size4>(m, dst, d, ds, left, top, t); break;
+            case 1: _intra.Predict<P, Size8>(m, dst, d, ds, left, top, t); break;
+            case 2: _intra.Predict<P, Size16>(m, dst, d, ds, left, top, t); break;
+            default: _intra.Predict<P, Size32>(m, dst, d, ds, left, top, t); break;
+        }
     }
 
     public override int Sum8x8(byte[] a, int i, int stride)

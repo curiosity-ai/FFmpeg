@@ -120,14 +120,20 @@ internal static class Bench
             using var dec = CodecRegistry.CreateDecoder(par, options);
             dec.PacketTimeBase = st.TimeBase;
             int left = packets.Count;
+            void Receive() // the errors of delayed pictures come from here
+            {
+                while (true)
+                    try { if (dec.TryReceive(frame)) frames++; else return; }
+                    catch (FFmpegException) { errors++; }
+            }
             foreach (var p in packets)
             {
                 if (left-- == packets.Count / 2) (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true), frames);
                 try { dec.Send(p); } catch (FFmpegException) { errors++; }
-                while (dec.TryReceive(frame)) frames++;
+                Receive();
             }
             dec.SendEof();
-            while (dec.TryReceive(frame)) frames++;
+            Receive();
             (steadyAlloc, steadyFrames) = (GC.GetTotalAllocatedBytes(true) - steadyAlloc, frames - steadyFrames);
         });
         types?.Print();
