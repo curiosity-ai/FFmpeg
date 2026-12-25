@@ -12,6 +12,8 @@ namespace FFmpeg.Codec
     {
         static partial void RegisterLibVpx()
         {
+            CodecRegistry.Add(new EncoderInfo("libvpx", CodecId.Vp8, static (p, t, o) => new LibVpxEncoder(p, t, o), [PixelFormat.Yuv420p, PixelFormat.Yuva420p])
+                { ColorRanges = [ColorRange.Mpeg, ColorRange.Jpeg] });
             CodecRegistry.Add(new EncoderInfo("libvpx-vp9", CodecId.Vp9, static (p, t, o) => new LibVpxEncoder(p, t, o),
             [
                 PixelFormat.Yuv420p, PixelFormat.Yuva420p, PixelFormat.Yuv422p, PixelFormat.Yuva422p, PixelFormat.Yuv440p, PixelFormat.Yuv444p, PixelFormat.Yuva444p,
@@ -215,7 +217,7 @@ namespace FFmpeg.Codec.LibVpx
             return DefaultCrf;
         }
 
-        private static VpxCodec Open(VpxConfig config) => new Vp9Codec(config);
+        private VpxCodec Open(VpxConfig config) => _vp9 ? new Vp9Codec(config) : new Vp8Codec(config);
 
         private int Tristate(string name) => _options.Str(name) is null or "auto" ? -1 : _options.Bool(name) ? 1 : 0;
 
@@ -495,10 +497,10 @@ namespace FFmpeg.Codec.LibVpx
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && !_levelReported)
+            if (disposing && !_levelReported && _codec is Vp9Codec vp9)
             {
                 _levelReported = true;
-                Log.Write(LogLevel.Info, string.Create(CultureInfo.InvariantCulture, $"Encoded level {((Vp9Codec)_codec).Level * 0.1:F1}"));
+                Log.Write(LogLevel.Info, string.Create(CultureInfo.InvariantCulture, $"Encoded level {vp9.Level * 0.1:F1}"));
             }
             base.Dispose(disposing);
         }

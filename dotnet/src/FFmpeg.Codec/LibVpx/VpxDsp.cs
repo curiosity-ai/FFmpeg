@@ -336,6 +336,40 @@ internal static class VpxDsp
         return error;
     }
 
+    /// <summary>vp8_block_error of any number of blocks. The differences fit in 16 bits, as the second value is the first one quantized.</summary>
+    public static int BlockError(ReadOnlySpan<short> a, ReadOnlySpan<short> b)
+    {
+        b = b[..a.Length];
+        Vector256<int> sum = default;
+        for (int i = 0; i + 16 <= a.Length; i += 16)
+        {
+            var d = Vector256.Create(a.Slice(i, 16)) - Vector256.Create(b.Slice(i, 16));
+            sum += Vector256.Create(Simd.MulAddPairs(d.GetLower(), d.GetLower()), Simd.MulAddPairs(d.GetUpper(), d.GetUpper()));
+        }
+        return Vector256.Sum(sum);
+    }
+
+    /// <summary>vp8_mbblock_error without the first coefficient of each block.</summary>
+    public static int BlockErrorAc(ReadOnlySpan<short> a, ReadOnlySpan<short> b)
+    {
+        b = b[..a.Length];
+        Vector256<int> sum = default;
+        var mask = Vector256.Create(0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, (short)-1);
+        for (int i = 0; i + 16 <= a.Length; i += 16)
+        {
+            var d = Vector256.Create(a.Slice(i, 16)) - Vector256.Create(b.Slice(i, 16)) & mask;
+            sum += Vector256.Create(Simd.MulAddPairs(d.GetLower(), d.GetLower()), Simd.MulAddPairs(d.GetUpper(), d.GetUpper()));
+        }
+        return Vector256.Sum(sum);
+    }
+
+    /// <summary>The sum of squared differences.</summary>
+    public static uint Mse(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h)
+    {
+        Variance(a, ao, asx, b, bo, bs, w, h, out uint sse);
+        return sse;
+    }
+
     /// <summary>A row of vpx_sum_squares_2d_i16.</summary>
     public static long SumSquares(ReadOnlySpan<short> a)
     {
