@@ -1,0 +1,362 @@
+// Port of libvpx vpx_dsp/{sad,variance}.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using FFmpeg.Codec.Dsp;
+
+namespace FFmpeg.Codec.LibVpx;
+
+/// <summary>The comparisons of the motion searches.</summary>
+internal static partial class VpxDsp
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<byte> Load64(ReadOnlySpan<byte> a, int i) => Vector512.Create(a.Slice(i, 64));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Load32(ReadOnlySpan<byte> a, int i) => Vector256.Create(a.Slice(i, 32));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Load16(ReadOnlySpan<byte> a, int i) => Vector128.Create(a.Slice(i, 16));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Load8(ReadOnlySpan<byte> a, int i) => BinaryPrimitives.ReadUInt64LittleEndian(a.Slice(i, 8));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Load4(ReadOnlySpan<byte> a, int i) => BinaryPrimitives.ReadUInt32LittleEndian(a.Slice(i, 4));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<byte> Rows16(ReadOnlySpan<byte> a, int i, int stride) => Vector256.Create(Load16(a, i), Load16(a, i + stride));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Rows8(ReadOnlySpan<byte> a, int i, int stride) => Vector128.Create(Load8(a, i), Load8(a, i + stride)).AsByte();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Rows4(ReadOnlySpan<byte> a, int i, int stride) =>
+        Vector128.Create(Load4(a, i), Load4(a, i + stride), Load4(a, i + 2 * stride), Load4(a, i + 3 * stride)).AsByte();
+
+    /// <summary>The total of each vector, whose sums are in the even elements.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Sums(Vector128<int> a, Vector128<int> b, Vector128<int> c, Vector128<int> d)
+    {
+        var l = a | (b.AsInt64() << 32).AsInt32();
+        var h = c | (d.AsInt64() << 32).AsInt32();
+        return Simd.Low64(l, h) + Simd.High64(l, h);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Sums(Vector256<int> a, Vector256<int> b, Vector256<int> c, Vector256<int> d)
+    {
+        var l = a | (b.AsInt64() << 32).AsInt32();
+        var h = c | (d.AsInt64() << 32).AsInt32();
+        Vector128<int> l1 = l.GetLower() + l.GetUpper(), h1 = h.GetLower() + h.GetUpper();
+        return Simd.Low64(l1, h1) + Simd.High64(l1, h1);
+    }
+
+    /// <summary>
+    /// vpx_sad*x4d: the differences from four blocks of one picture, whose positions are <paramref name="at"/>. Stops when all of them have reached
+    /// <paramref name="limit"/>, which C does not do: the searches ignore such blocks, so the results of these are only "at least the limit".
+    /// </summary>
+    public static Vector128<int> Sad4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int w, int h, int limit = int.MaxValue) => w switch
+    {
+        64 => Sad4Of64(a, ao, asx, b, at, bs, h, limit),
+        32 => Sad4Of32(a, ao, asx, b, at, bs, h, limit),
+        16 => Sad4Of16(a, ao, asx, b, at, bs, h, limit),
+        8 => Sad4Of8(a, ao, asx, b, at, bs, h),
+        _ => Sad4Of4(a, ao, asx, b, at, bs, h),
+    };
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> Sad4Of64(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, Vector128<int> at, int bs, int h, int limit)
+    {
+        int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3];
+        Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
+        if (Wide)
+        {
+            Vector512<int> z0 = default, z1 = default, z2 = default, z3 = default;
+            while (true)
+            {
+                var s = Load64(a, ao);
+                z0 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b0)).AsInt32();
+                z1 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b1)).AsInt32();
+                z2 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b2)).AsInt32();
+                z3 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b3)).AsInt32();
+                if ((--h & 7) == 0)
+                {
+                    var t = Sums(z0.GetLower() + z0.GetUpper(), z1.GetLower() + z1.GetUpper(), z2.GetLower() + z2.GetUpper(), z3.GetLower() + z3.GetUpper());
+                    if (h == 0 || Vector128.GreaterThanOrEqualAll(t, Vector128.Create(limit))) return t;
+                }
+                ao += asx;
+                b0 += bs;
+                b1 += bs;
+                b2 += bs;
+                b3 += bs;
+            }
+        }
+        while (true)
+        {
+            Vector256<byte> l = Load32(a, ao), r = Load32(a, ao + 32);
+            s0 += Sad(l, Load32(b, b0)) + Sad(r, Load32(b, b0 + 32));
+            s1 += Sad(l, Load32(b, b1)) + Sad(r, Load32(b, b1 + 32));
+            s2 += Sad(l, Load32(b, b2)) + Sad(r, Load32(b, b2 + 32));
+            s3 += Sad(l, Load32(b, b3)) + Sad(r, Load32(b, b3 + 32));
+            if ((--h & 7) == 0)
+            {
+                var t = Sums(s0, s1, s2, s3);
+                if (h == 0 || Vector128.GreaterThanOrEqualAll(t, Vector128.Create(limit))) return t;
+            }
+            ao += asx;
+            b0 += bs;
+            b1 += bs;
+            b2 += bs;
+            b3 += bs;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> Sad4Of32(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, Vector128<int> at, int bs, int h, int limit)
+    {
+        int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3];
+        Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
+        while (true)
+        {
+            var s = Load32(a, ao);
+            s0 += Sad(s, Load32(b, b0));
+            s1 += Sad(s, Load32(b, b1));
+            s2 += Sad(s, Load32(b, b2));
+            s3 += Sad(s, Load32(b, b3));
+            if ((--h & 7) == 0)
+            {
+                var t = Sums(s0, s1, s2, s3);
+                if (h == 0 || Vector128.GreaterThanOrEqualAll(t, Vector128.Create(limit))) return t;
+            }
+            ao += asx;
+            b0 += bs;
+            b1 += bs;
+            b2 += bs;
+            b3 += bs;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> Sad4Of16(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, Vector128<int> at, int bs, int h, int limit)
+    {
+        int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3];
+        Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
+        while (true)
+        {
+            var s = Rows16(a, ao, asx);
+            s0 += Sad(s, Rows16(b, b0, bs));
+            s1 += Sad(s, Rows16(b, b1, bs));
+            s2 += Sad(s, Rows16(b, b2, bs));
+            s3 += Sad(s, Rows16(b, b3, bs));
+            h -= 2;
+            if ((h & 7) == 0)
+            {
+                var t = Sums(s0, s1, s2, s3);
+                if (h == 0 || Vector128.GreaterThanOrEqualAll(t, Vector128.Create(limit))) return t;
+            }
+            else if (h < 0) return Sums(s0, s1, s2, s3);
+            ao += 2 * asx;
+            b0 += 2 * bs;
+            b1 += 2 * bs;
+            b2 += 2 * bs;
+            b3 += 2 * bs;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> Sad4Of8(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, Vector128<int> at, int bs, int h)
+    {
+        int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3];
+        Vector128<int> s0 = default, s1 = default, s2 = default, s3 = default;
+        for (; h > 0; h -= 2)
+        {
+            var s = Rows8(a, ao, asx);
+            s0 += Sad(s, Rows8(b, b0, bs));
+            s1 += Sad(s, Rows8(b, b1, bs));
+            s2 += Sad(s, Rows8(b, b2, bs));
+            s3 += Sad(s, Rows8(b, b3, bs));
+            ao += 2 * asx;
+            b0 += 2 * bs;
+            b1 += 2 * bs;
+            b2 += 2 * bs;
+            b3 += 2 * bs;
+        }
+        return Sums(s0, s1, s2, s3);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> Sad4Of4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int h)
+    {
+        if ((h & 3) != 0) return Vector128.Create(Sad(a, ao, asx, b, at[0], bs, 4, h), Sad(a, ao, asx, b, at[1], bs, 4, h), Sad(a, ao, asx, b, at[2], bs, 4, h), Sad(a, ao, asx, b, at[3], bs, 4, h));
+        int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3];
+        Vector128<int> s0 = default, s1 = default, s2 = default, s3 = default;
+        for (; h > 0; h -= 4)
+        {
+            var s = Rows4((ReadOnlySpan<byte>)a, ao, asx);
+            s0 += Sad(s, Rows4((ReadOnlySpan<byte>)b, b0, bs));
+            s1 += Sad(s, Rows4((ReadOnlySpan<byte>)b, b1, bs));
+            s2 += Sad(s, Rows4((ReadOnlySpan<byte>)b, b2, bs));
+            s3 += Sad(s, Rows4((ReadOnlySpan<byte>)b, b3, bs));
+            ao += 4 * asx;
+            b0 += 4 * bs;
+            b1 += 4 * bs;
+            b2 += 4 * bs;
+            b3 += 4 * bs;
+        }
+        return Sums(s0, s1, s2, s3);
+    }
+
+    // --- variance of a bilinear prediction ---
+
+    private interface ISwitch;
+    private struct On : ISwitch;
+    private struct Off : ISwitch;
+
+    /// <summary>
+    /// vpx_sub_pixel_variance and vpx_sub_pixel_avg_variance: sum of the differences and of their squares from a prediction <paramref name="fx"/> and
+    /// <paramref name="fy"/> eighths of a sample behind <paramref name="s"/>. Filters and compares in one pass over the rows.
+    /// </summary>
+    public static void SubpelVariance(byte[] src, int s, int ss, int fx, int fy, byte[] r, int ro, int rs, int w, int h, byte[]? second, out uint sse, out int sum)
+    {
+        if (second != null)
+        {
+            if (fy == 0) SubpelRows<On, Off, On>(src, s, ss, fx, 0, r, ro, rs, w, h, second, out sse, out sum);
+            else if (fx == 0) SubpelRows<Off, On, On>(src, s, ss, 0, fy, r, ro, rs, w, h, second, out sse, out sum);
+            else SubpelRows<On, On, On>(src, s, ss, fx, fy, r, ro, rs, w, h, second, out sse, out sum);
+        }
+        else if (fy == 0) SubpelRows<On, Off, Off>(src, s, ss, fx, 0, r, ro, rs, w, h, default, out sse, out sum);
+        else if (fx == 0) SubpelRows<Off, On, Off>(src, s, ss, 0, fy, r, ro, rs, w, h, default, out sse, out sum);
+        else SubpelRows<On, On, Off>(src, s, ss, fx, fy, r, ro, rs, w, h, default, out sse, out sum);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void SubpelRows<X, Y, S>(ReadOnlySpan<byte> src, int s, int ss, int fx, int fy, ReadOnlySpan<byte> r, int ro, int rs, int w, int h, ReadOnlySpan<byte> second, out uint sse, out int sum)
+        where X : struct, ISwitch where Y : struct, ISwitch where S : struct, ISwitch
+    {
+        if (w >= 32 && Wide) Subpel32<X, Y, S>(src, s, ss, fx, fy, r, ro, rs, w, h, second, out sse, out sum);
+        else if (w >= 16) Subpel16<X, Y, S>(src, s, ss, fx, fy, r, ro, rs, w, h, second, out sse, out sum);
+        else Subpel8<X, Y, S>(src, s, ss, fx, fy, r, ro, rs, w, h, second, out sse, out sum);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<short> Filtered32<X>(ReadOnlySpan<byte> s, int i, Vector512<short> f, Vector512<short> four) where X : struct, ISwitch
+    {
+        var a = Avx512BW.ConvertToVector512Int16(Load32(s, i));
+        if (typeof(X) != typeof(On)) return a;
+        // (a * (8 - f) + b * f + 4) >> 3
+        return a + (((Avx512BW.ConvertToVector512Int16(Load32(s, i + 1)) - a) * f + four) >> 3);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subpel32<X, Y, S>(ReadOnlySpan<byte> src, int s, int ss, int fx, int fy, ReadOnlySpan<byte> r, int ro, int rs, int w, int h, ReadOnlySpan<byte> second, out uint sse, out int sum)
+        where X : struct, ISwitch where Y : struct, ISwitch where S : struct, ISwitch
+    {
+        Vector512<short> f = Vector512.Create((short)fx), g = Vector512.Create((short)fy), four = Vector512.Create((short)4), one = Vector512<short>.One;
+        Vector512<int> s2 = default, s1 = default;
+        for (int x = 0; x < w; x += 32)
+        {
+            // at most 64 differences of 9 bits for each element
+            Vector512<short> run = default, last = default;
+            int i = s + x, j = ro + x, k = x;
+            if (typeof(Y) == typeof(On))
+            {
+                last = Filtered32<X>(src, i, f, four);
+                i += ss;
+            }
+            for (int y = 0; y < h; y++, i += ss, j += rs, k += w)
+            {
+                var v = Filtered32<X>(src, i, f, four);
+                if (typeof(Y) == typeof(On))
+                {
+                    var t = v;
+                    v = last + (((t - last) * g + four) >> 3);
+                    last = t;
+                }
+                if (typeof(S) == typeof(On)) v = (v + Avx512BW.ConvertToVector512Int16(Load32(second, k)) + one) >> 1;
+                v -= Avx512BW.ConvertToVector512Int16(Load32(r, j));
+                run += v;
+                s2 += Avx512BW.MultiplyAddAdjacent(v, v);
+            }
+            s1 += Avx512BW.MultiplyAddAdjacent(run, one);
+        }
+        (sse, sum) = ((uint)Vector512.Sum(s2), Vector512.Sum(s1));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Filtered16<X>(ReadOnlySpan<byte> s, int i, Vector256<short> f, Vector256<short> four) where X : struct, ISwitch
+    {
+        var a = Simd.Widen16(Load16(s, i));
+        if (typeof(X) != typeof(On)) return a;
+        return a + (((Simd.Widen16(Load16(s, i + 1)) - a) * f + four) >> 3);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subpel16<X, Y, S>(ReadOnlySpan<byte> src, int s, int ss, int fx, int fy, ReadOnlySpan<byte> r, int ro, int rs, int w, int h, ReadOnlySpan<byte> second, out uint sse, out int sum)
+        where X : struct, ISwitch where Y : struct, ISwitch where S : struct, ISwitch
+    {
+        Vector256<short> f = Vector256.Create((short)fx), g = Vector256.Create((short)fy), four = Vector256.Create((short)4), one = Vector256<short>.One;
+        Vector256<int> s2 = default, s1 = default;
+        for (int x = 0; x < w; x += 16)
+        {
+            Vector256<short> run = default, last = default;
+            int i = s + x, j = ro + x, k = x;
+            if (typeof(Y) == typeof(On))
+            {
+                last = Filtered16<X>(src, i, f, four);
+                i += ss;
+            }
+            for (int y = 0; y < h; y++, i += ss, j += rs, k += w)
+            {
+                var v = Filtered16<X>(src, i, f, four);
+                if (typeof(Y) == typeof(On))
+                {
+                    var t = v;
+                    v = last + (((t - last) * g + four) >> 3);
+                    last = t;
+                }
+                if (typeof(S) == typeof(On)) v = (v + Simd.Widen16(Load16(second, k)) + one) >> 1;
+                v -= Simd.Widen16(Load16(r, j));
+                run += v;
+                s2 += Madd(v, v);
+            }
+            s1 += Madd(run, one);
+        }
+        (sse, sum) = ((uint)Vector256.Sum(s2), Vector256.Sum(s1));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Row8(ReadOnlySpan<byte> s, int i, int w) => Simd.Widen8(Vector128.CreateScalar(w == 8 ? Load8(s, i) : Load4(s, i)).AsByte());
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<short> Filtered8<X>(ReadOnlySpan<byte> s, int i, int w, Vector128<short> f, Vector128<short> four) where X : struct, ISwitch
+    {
+        var a = Row8(s, i, w);
+        if (typeof(X) != typeof(On)) return a;
+        return a + (((Row8(s, i + 1, w) - a) * f + four) >> 3);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Subpel8<X, Y, S>(ReadOnlySpan<byte> src, int i, int ss, int fx, int fy, ReadOnlySpan<byte> r, int ro, int rs, int w, int h, ReadOnlySpan<byte> second, out uint sse, out int sum)
+        where X : struct, ISwitch where Y : struct, ISwitch where S : struct, ISwitch
+    {
+        Vector128<short> f = Vector128.Create((short)fx), g = Vector128.Create((short)fy), four = Vector128.Create((short)4), one = Vector128<short>.One;
+        Vector128<int> s2 = default;
+        Vector128<short> run = default, last = default;
+        if (typeof(Y) == typeof(On))
+        {
+            last = Filtered8<X>(src, i, w, f, four);
+            i += ss;
+        }
+        for (int y = 0, k = 0; y < h; y++, i += ss, ro += rs, k += w)
+        {
+            var v = Filtered8<X>(src, i, w, f, four);
+            if (typeof(Y) == typeof(On))
+            {
+                var t = v;
+                v = last + (((t - last) * g + four) >> 3);
+                last = t;
+            }
+            if (typeof(S) == typeof(On)) v = (v + Row8(second, k, w) + one) >> 1;
+            v -= Row8(r, ro, w);
+            run += v;
+            s2 += Simd.MulAddPairs(v, v);
+        }
+        (sse, sum) = ((uint)Vector128.Sum(s2), Vector128.Sum(Simd.MulAddPairs(run, one)));
+    }
+}

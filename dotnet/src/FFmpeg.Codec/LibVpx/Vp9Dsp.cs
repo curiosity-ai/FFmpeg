@@ -21,7 +21,8 @@ internal abstract class Vp9Dsp
     public abstract int Get(byte[] a, int i);
     /// <summary>The sum of absolute differences times <paramref name="times"/>, scaled to 8 bits per sample.</summary>
     public abstract int Sad(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, int times = 1);
-    public abstract Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h, int times = 1);
+    /// <summary>The same for four blocks. Values from <paramref name="limit"/> on may be too small, but not below it.</summary>
+    public abstract Vector128<int> Sad4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int w, int h, int limit = int.MaxValue, int times = 1);
     /// <summary>The variance functions' sums: vpx_get*var and vpx_*variance.</summary>
     public abstract void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum);
     public abstract void Subtract(int h, int w, Span<short> diff, int stride, byte[] a, int ao, int asx, byte[] b, int bo, int bs);
@@ -78,6 +79,11 @@ internal abstract class Vp9Dsp
     /// <summary>vpx_sub_pixel_variance and, with a second prediction, vpx_sub_pixel_avg_variance; offsets are in eighths of a sample.</summary>
     public uint SubpelVariance(byte[] src, int s, int ss, int x, int y, byte[] r, int ro, int rs, int w, int h, out uint sse, byte[]? second = null)
     {
+        if (!High && (x | y) != 0)
+        {
+            VpxDsp.SubpelVariance(src, s, ss, x, y, r, ro, rs, w, h, second, out sse, out int sum);
+            return sse - (uint)((long)sum * sum >> BitOperations.Log2((uint)(w * h)));
+        }
         if (x != 0)
         {
             Bilinear(src, s, ss, 1, _bil1, w, h + (y != 0 ? 1 : 0), x);
@@ -147,21 +153,12 @@ internal sealed class Vp9Dsp<P> : Vp9Dsp where P : struct, IPixel
         return Vector256.Sum(sum) * times >> P.Depth - 8;
     }
 
-    public override Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h, int times = 1)
+    public override Vector128<int> Sad4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int w, int h, int limit = int.MaxValue, int times = 1)
     {
-        Quad<int> q;
         if (P.Size == 1)
-        {
-            q = VpxDsp.Sad4(a, ao, asx, b, b0, b1, b2, b3, bs, w, h);
-            if (times != 1) for (int i = 0; i < 4; i++) q[i] *= times;
-            return q;
-        }
-        q = default;
-        q[0] = Sad(a, ao, asx, b, b0, bs, w, h, times);
-        q[1] = Sad(a, ao, asx, b, b1, bs, w, h, times);
-        q[2] = Sad(a, ao, asx, b, b2, bs, w, h, times);
-        q[3] = Sad(a, ao, asx, b, b3, bs, w, h, times);
-        return q;
+            return times == 1 ? VpxDsp.Sad4(a, ao, asx, b, at, bs, w, h, limit) : VpxDsp.Sad4(a, ao, asx, b, at, bs, w, h, (limit >> 1) + (limit & 1)) << 1;
+        return Vector128.Create(Sad(a, ao, asx, b, at[0], bs, w, h, times), Sad(a, ao, asx, b, at[1], bs, w, h, times), Sad(a, ao, asx, b, at[2], bs, w, h, times),
+            Sad(a, ao, asx, b, at[3], bs, w, h, times));
     }
 
     public override void Variance(byte[] a, int ao, int asx, byte[] b, int bo, int bs, int w, int h, out uint sse, out int sum)

@@ -1,4 +1,5 @@
 // Port of libvpx vp9/encoder/vp9_mcomp.{c,h} (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using FFmpeg.Codec.Dsp;
@@ -33,6 +34,7 @@ internal sealed partial class Vp9BlockCoder
         ReadOnlySpan<sbyte> d = [-1, 0, 1, 0, 0, -1, 0, 1, -1, -1, -1, 1, 1, -1, 1, 1];
         _sitesPerStep = diamond ? 4 : 8;
         _sites = new Mv[_sitesPerStep * MaxMvSearchSteps];
+        _siteStride = 0;
         for (int len = MaxFirstStep, n = 0; len > 0; len /= 2)
             for (int i = 0; i < _sitesPerStep; i++) _sites[n++] = new Mv(d[2 * i] * len, d[2 * i + 1] * len);
     }
@@ -387,13 +389,53 @@ internal sealed partial class Vp9BlockCoder
         return true;
     }
 
-    private int TryAll(ref Pattern p, int scale)
+    /// <summary>
+    /// Compares <paramref name="count"/> points of a pattern in the order of C, starting with <paramref name="first"/> and going round, four at a time where none can
+    /// lie outside of the picture. Returns the best one, or -1 when none is better than what was known before.
+    /// </summary>
+    private int TryPoints(ref Pattern p, int scale, int first, int count)
     {
-        int site = -1;
-        for (int i = 0, n = p.Count(scale); i < n; i++)
-            if (Try(ref p, scale, i, out _)) site = i;
+        int site = -1, n = p.Count(scale), reach = 2 << Math.Max(scale - 1, 0);
+        if (p.Bc - reach < Limits.ColMin || p.Bc + reach > Limits.ColMax || p.Br - reach < Limits.RowMin || p.Br + reach > Limits.RowMax)
+        {
+            for (int t = 0, i = first; t < count; t++, i = i == n - 1 ? 0 : i + 1)
+                if (Try(ref p, scale, i, out _)) site = i;
+            return site;
+        }
+        ref var src = ref Planes[0].Src;
+        ref var pre = ref Planes[0].Pre[0];
+        int stride = pre.Stride, at = pre.Off + p.Br * stride + p.Bc, shift = Math.Max(scale - 1, 0), next = first;
+        var offsets = p.Offsets.Slice(scale == 0 ? 0 : 2 * p.First, 2 * n);
+        for (; count > 0; count -= 4)
+        {
+            Vector128<int> rows = default, cols = default;
+            var sites = Vector128.Create(-1);
+            for (int t = 0; t < Math.Min(count, 4); t++, next = next == n - 1 ? 0 : next + 1)
+            {
+                sites = sites.WithElement(t, next);
+                rows = rows.WithElement(t, offsets[2 * next]);
+                cols = cols.WithElement(t, offsets[2 * next + 1]);
+            }
+            rows <<= shift;
+            cols <<= shift;
+            var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, rows * stride + cols + Vector128.Create(at), stride, p.W, p.H, p.BestSad);
+            // the unused ones
+            if (count < 4) sads |= (sites >> 31) & Vector128.Create(int.MaxValue);
+            uint better = Vector128.LessThan(sads, Vector128.Create(p.BestSad)).ExtractMostSignificantBits();
+            for (; better != 0; better &= better - 1)
+            {
+                int t = BitOperations.TrailingZeroCount(better), sad = sads[t];
+                if (sad >= p.BestSad) continue;
+                sad += MvSadErrCost(p.Br + rows[t], p.Bc + cols[t], p.Center, p.SadPerBit);
+                if (sad >= p.BestSad) continue;
+                p.BestSad = sad;
+                site = sites[t];
+            }
+        }
         return site;
     }
+
+    private int TryAll(ref Pattern p, int scale) => TryPoints(ref p, scale, 0, p.Count(scale));
 
     private static void Move(ref Pattern p, int scale, int i)
     {
@@ -405,19 +447,13 @@ internal sealed partial class Vp9BlockCoder
     /// <summary>The three points of a pattern around the last direction, until none is better.</summary>
     private void Follow(ref Pattern p, int s, ref int k)
     {
-        int n = p.Count(s), next;
-        do
+        for (int n = p.Count(s); ;)
         {
-            next = -1;
-            int before = k == 0 ? n - 1 : k - 1, after = k == n - 1 ? 0 : k + 1;
-            if (Try(ref p, s, before, out _)) next = before;
-            if (Try(ref p, s, k, out _)) next = k;
-            if (Try(ref p, s, after, out _)) next = after;
+            int next = TryPoints(ref p, s, k == 0 ? n - 1 : k - 1, 3);
             if (next == -1) break;
             k = next;
             Move(ref p, s, k);
         }
-        while (true);
     }
 
     /// <summary>vp9_pattern_search and vp9_pattern_search_sad (<paramref name="sadCosts"/>).</summary>
@@ -520,6 +556,21 @@ internal sealed partial class Vp9BlockCoder
         }
     }
 
+    private Vector128<int>[] _siteOffsets = [];
+    private int _siteStride;
+
+    /// <summary>The distances of the search sites in samples, for one stride.</summary>
+    private void SetSiteOffsets(int stride)
+    {
+        _siteStride = stride;
+        if (_siteOffsets.Length != _sites.Length / 4) _siteOffsets = new Vector128<int>[_sites.Length / 4];
+        for (int i = 0; i < _siteOffsets.Length; i++)
+        {
+            var m = _sites.AsSpan(4 * i, 4);
+            _siteOffsets[i] = Vector128.Create(m[0].Row, m[1].Row, m[2].Row, m[3].Row) * stride + Vector128.Create(m[0].Col, m[1].Col, m[2].Col, m[3].Col);
+        }
+    }
+
     /// <summary>vp9_diamond_search_sad; <paramref name="skip"/> compares only every second row.</summary>
     public int DiamondSearch(Mv start, int startSad, out Mv best, int searchParam, int sadPerBit, out int num00, int w, int h, bool skip, Mv center)
     {
@@ -528,47 +579,42 @@ internal sealed partial class Vp9BlockCoder
         ref var pre = ref Planes[0].Pre[0];
         byte[] a = src.Buf, b = pre.Buf;
         int ao = src.Off, asx = src.Stride, bs = pre.Stride, stride = bs, times = 1;
+        if (stride != _siteStride) SetSiteOffsets(stride);
         if (skip) (asx, bs, h, times) = (2 * asx, 2 * bs, h / 2, 2);
         int origin = pre.Off + start.Row * stride + start.Col, at = origin;
         var full = new Mv(center.Row >> 3, center.Col >> 3);
         num00 = 0;
         int row = start.Row, col = start.Col;
-        for (int i = searchParam * n; i < _sites.Length; i += n)
+        var dsp = Dsp;
+        Mv[] sites = _sites;
+        var limits = Limits;
+        for (int i = searchParam * n; i < sites.Length; i += n)
         {
-            var sites = _sites.AsSpan(i, n);
-            int len = sites[1].Row;
-            if (row - len > Limits.RowMin && row + len < Limits.RowMax && col - len > Limits.ColMin && col + len < Limits.ColMax)
+            int len = sites[i + 1].Row;
+            if (row - len > limits.RowMin && row + len < limits.RowMax && col - len > limits.ColMin && col + len < limits.ColMax)
             {
-                for (int j = 0; j < n; j += 4)
+                for (int j = i; j < i + n; j += 4)
                 {
-                    Mv m0 = sites[j], m1 = sites[j + 1], m2 = sites[j + 2], m3 = sites[j + 3];
-                    var sads = Dsp.Sad4(a, ao, asx, b, at + m0.Row * stride + m0.Col, at + m1.Row * stride + m1.Col, at + m2.Row * stride + m2.Col, at + m3.Row * stride + m3.Col, bs, w, h, times);
-                    for (int t = 0; t < 4; t++)
-                    {
-                        int sad = sads[t];
-                        if (sad >= bestSad) continue;
-                        sad += MvSadErrCost(row + sites[j + t].Row, col + sites[j + t].Col, full, sadPerBit);
-                        if (sad >= bestSad) continue;
-                        bestSad = sad;
-                        bestSite = i + j + t;
-                    }
+                    var sads = dsp.Sad4(a, ao, asx, b, _siteOffsets[j >> 2] + Vector128.Create(at), bs, w, h, bestSad, times);
+                    uint better = Vector128.LessThan(sads, Vector128.Create(bestSad)).ExtractMostSignificantBits();
+                    if (better != 0) Closest(sads, better, j, row, col, full, sadPerBit, ref bestSad, ref bestSite);
                 }
             }
             else
-                for (int j = 0; j < n; j++)
+                for (int j = i; j < i + n; j++)
                 {
                     int r = row + sites[j].Row, c = col + sites[j].Col;
-                    if (c < Limits.ColMin || c > Limits.ColMax || r < Limits.RowMin || r > Limits.RowMax) continue;
-                    int sad = Dsp.Sad(a, ao, asx, b, at + sites[j].Row * stride + sites[j].Col, bs, w, h, times);
+                    if (c < limits.ColMin || c > limits.ColMax || r < limits.RowMin || r > limits.RowMax) continue;
+                    int sad = dsp.Sad(a, ao, asx, b, at + sites[j].Row * stride + sites[j].Col, bs, w, h, times);
                     if (sad >= bestSad) continue;
                     sad += MvSadErrCost(r, c, full, sadPerBit);
                     if (sad >= bestSad) continue;
                     bestSad = sad;
-                    bestSite = i + j;
+                    bestSite = j;
                 }
             if (bestSite != lastSite)
             {
-                var m = _sites[bestSite];
+                var m = sites[bestSite];
                 row += m.Row;
                 col += m.Col;
                 at += m.Row * stride + m.Col;
@@ -578,6 +624,21 @@ internal sealed partial class Vp9BlockCoder
         }
         best = new Mv(row, col);
         return bestSad;
+    }
+
+    /// <summary>Adds the costs of the vectors to those of four sites that are below the best sum so far.</summary>
+    private void Closest(Vector128<int> sads, uint better, int first, int row, int col, Mv full, int sadPerBit, ref int bestSad, ref int bestSite)
+    {
+        for (; better != 0; better &= better - 1)
+        {
+            int j = BitOperations.TrailingZeroCount(better), sad = sads[j];
+            if (sad >= bestSad) continue;
+            var m = _sites[first + j];
+            sad += MvSadErrCost(row + m.Row, col + m.Col, full, sadPerBit);
+            if (sad >= bestSad) continue;
+            bestSad = sad;
+            bestSite = first + j;
+        }
     }
 
     /// <summary>get_start_mv_sad.</summary>
@@ -635,6 +696,22 @@ internal sealed partial class Vp9BlockCoder
         for (int i = 0; i < range; i++)
         {
             int site = -1;
+            if (mv.Row > Limits.RowMin && mv.Row < Limits.RowMax && mv.Col > Limits.ColMin && mv.Col < Limits.ColMax)
+            {
+                ref var src = ref Planes[0].Src;
+                ref var pre = ref Planes[0].Pre[0];
+                int f = skip ? 1 : 0, at = pre.Off + mv.Row * pre.Stride + mv.Col;
+                var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride << f, pre.Buf, Vector128.Create(at - pre.Stride, at - 1, at + 1, at + pre.Stride), pre.Stride << f, w, h >> f, best, 1 << f);
+                uint better = Vector128.LessThan(sads, Vector128.Create(best)).ExtractMostSignificantBits();
+                for (; better != 0; better &= better - 1)
+                {
+                    int j = BitOperations.TrailingZeroCount(better), sad = sads[j];
+                    if (sad >= best) continue;
+                    sad += MvSadErrCost(mv.Row + neighbours[2 * j], mv.Col + neighbours[2 * j + 1], full, sadPerBit);
+                    if (sad < best) (best, site) = (sad, j);
+                }
+            }
+            else
             for (int j = 0; j < 4; j++)
             {
                 int row = mv.Row + neighbours[2 * j], col = mv.Col + neighbours[2 * j + 1];
@@ -702,7 +779,7 @@ internal sealed partial class Vp9BlockCoder
                 if (step == 1 && col + 3 <= endCol)
                 {
                     int at = pre.Off + (center.Row + row) * pre.Stride + center.Col + col;
-                    var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, at, at + 1, at + 2, at + 3, pre.Stride, w, h);
+                    var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, Vector128.Create(at, at + 1, at + 2, at + 3), pre.Stride, w, h, bestSad);
                     for (int i = 0; i < 4; i++) Consider(sads[i], center.Row + row, center.Col + col + i, ref best);
                     continue;
                 }
@@ -782,7 +859,7 @@ internal sealed partial class Vp9BlockCoder
         Vector256<short> s = default;
         for (int y = 0; y < height; y++, i += stride) s += Simd.Widen16(Simd.Load16(a, i));
         // the divisor height / 2 is a power of two
-        (s.AsUInt16() >> System.Numerics.BitOperations.Log2((uint)height >> 1)).AsInt16().CopyTo(o[..16]);
+        (s.AsUInt16() >> BitOperations.Log2((uint)height >> 1)).AsInt16().CopyTo(o[..16]);
     }
 
     private static int SumRow(byte[] a, int i, int width)
@@ -851,7 +928,7 @@ internal sealed partial class Vp9BlockCoder
         int col = VectorMatch(_hbuf, _srcHbuf, bwl), row = VectorMatch(_vbuf, _srcVbuf, bhl);
         int best = SadAt(row, col, bw, bh), at = pre.Off + row * pre.Stride + col;
         mv = new Mv(row, col);
-        var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, at - pre.Stride, at - 1, at + 1, at + pre.Stride, pre.Stride, bw, bh);
+        var sads = Dsp.Sad4(src.Buf, src.Off, src.Stride, pre.Buf, Vector128.Create(at - pre.Stride, at - 1, at + 1, at + pre.Stride), pre.Stride, bw, bh);
         ReadOnlySpan<sbyte> pos = [-1, 0, 0, -1, 0, 1, 1, 0];
         for (int i = 0; i < 4; i++)
         {

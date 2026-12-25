@@ -1,5 +1,7 @@
 // Port of libvpx vp8/encoder/mcomp.c and the prediction of vectors in vp8/encoder/rdopt.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 using static FFmpeg.Codec.LibVpx.Vp8Const;
 
 namespace FFmpeg.Codec.LibVpx;
@@ -85,16 +87,24 @@ internal sealed partial class Vp8BlockCoder
             if (row - size > limits.RowMin && row + size < limits.RowMax && col - size > limits.ColMin && col + size < limits.ColMax)
             {
                 int up = o - size * stride, down = o + size * stride;
-                var s0 = VpxDsp.Sad4(Mb, b.Source, 16, data, up, down, o - size, o + size, stride, b.Width, b.Height);
-                var s1 = VpxDsp.Sad4(Mb, b.Source, 16, data, up - size, up + size, down - size, down + size, stride, b.Width, b.Height);
-                for (int i = 0; i < 8; i++)
+                var s0 = VpxDsp.Sad4(Mb, b.Source, 16, data, Vector128.Create(up, down, o - size, o + size), stride, b.Width, b.Height, (int)Math.Min(bestSad, int.MaxValue));
+                Compare(s0, 0, ref bestSad, ref bestSite);
+                s0 = VpxDsp.Sad4(Mb, b.Source, 16, data, Vector128.Create(up - size, up + size, down - size, down + size), stride, b.Width, b.Height, (int)Math.Min(bestSad, int.MaxValue));
+                Compare(s0, 4, ref bestSad, ref bestSite);
+
+                void Compare(Vector128<int> sads, int k, ref uint bestSad, ref int bestSite)
                 {
-                    uint sad = (uint)(i < 4 ? s0[i] : s1[i - 4]);
-                    if (sad >= bestSad) continue;
-                    sad += MvSadCost(row + StepRow[i] * size, col + StepCol[i] * size, cr, cc, sadPerBit);
-                    if (sad >= bestSad) continue;
-                    bestSad = sad;
-                    bestSite = first + i;
+                    uint better = Vector128.LessThan(sads.AsUInt32(), Vector128.Create(bestSad)).ExtractMostSignificantBits();
+                    for (; better != 0; better &= better - 1)
+                    {
+                        int t = BitOperations.TrailingZeroCount(better), i = k + t;
+                        uint sad = (uint)sads[t];
+                        if (sad >= bestSad) continue;
+                        sad += MvSadCost(row + StepRow[i] * size, col + StepCol[i] * size, cr, cc, sadPerBit);
+                        if (sad >= bestSad) continue;
+                        bestSad = sad;
+                        bestSite = first + i;
+                    }
                 }
             }
             else
@@ -158,9 +168,9 @@ internal sealed partial class Vp8BlockCoder
         for (int i = 0; i < range; i++)
         {
             int site = -1;
-            Quad<int> sads = default;
+            Vector128<int> sads = default;
             bool inside = row - 1 > _limits.RowMin && row + 1 < _limits.RowMax && col - 1 > _limits.ColMin && col + 1 < _limits.ColMax;
-            if (inside) sads = VpxDsp.Sad4(Mb, b.Source, 16, _pre.Data, o - stride, o - 1, o + 1, o + stride, stride, b.Width, b.Height);
+            if (inside) sads = VpxDsp.Sad4(Mb, b.Source, 16, _pre.Data, Vector128.Create(o - stride, o - 1, o + 1, o + stride), stride, b.Width, b.Height);
             for (int j = 0; j < 4; j++)
             {
                 int r = row + NeighbourRow[j], c = col + NeighbourCol[j];
@@ -193,14 +203,14 @@ internal sealed partial class Vp8BlockCoder
             int c = colMin, o = b.Reference + r * stride;
             for (; c < colMax; c++)
             {
-                Quad<int> sads = default;
+                Vector128<int> sads = default;
                 int n = 1;
                 if (c + 4 <= colMax)
                 {
-                    sads = VpxDsp.Sad4(Mb, b.Source, 16, _pre.Data, o + c, o + c + 1, o + c + 2, o + c + 3, stride, b.Width, b.Height);
+                    sads = VpxDsp.Sad4(Mb, b.Source, 16, _pre.Data, Vector128.Create(o + c, o + c + 1, o + c + 2, o + c + 3), stride, b.Width, b.Height, (int)Math.Min(bestSad, int.MaxValue));
                     n = 4;
                 }
-                else sads[0] = (int)Sad(b, o + c);
+                else sads = Vector128.CreateScalar((int)Sad(b, o + c));
                 for (int i = 0; i < n; i++)
                 {
                     uint sad = (uint)sads[i];
@@ -276,18 +286,8 @@ internal sealed partial class Vp8BlockCoder
     private uint SubPixelVariance(byte[] reference, int o, int stride, int x, int y, byte[] source, int s, int ss, int w, int h, out uint sse)
     {
         if ((x | y) == 0) return VpxDsp.Variance(reference, o, stride, source, s, ss, w, h, out sse);
-        byte[] p = reference;
-        if (x != 0)
-        {
-            VpxDsp.Bilinear(p, o, stride, 1, _half, 0, 16, w, y != 0 ? h + 1 : h, x);
-            (p, o, stride) = (_half, 0, 16);
-        }
-        if (y != 0)
-        {
-            VpxDsp.Bilinear(p, o, stride, stride, _full, 0, 16, w, h, y);
-            (p, o, stride) = (_full, 0, 16);
-        }
-        return VpxDsp.Variance(p, o, stride, source, s, ss, w, h, out sse);
+        VpxDsp.SubpelVariance(reference, o, stride, x, y, source, s, ss, w, h, null, out sse, out int sum);
+        return sse - (uint)((long)sum * sum >> BitOperations.Log2((uint)(w * h)));
     }
 
     /// <summary>The variance for a vector in eighths of a sample.</summary>

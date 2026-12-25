@@ -9,7 +9,7 @@ using FFmpeg.Codec.Dsp;
 namespace FFmpeg.Codec.LibVpx;
 
 /// <summary>Comparisons of blocks of 8 bit samples, for both encoders. Widths are 4, 8, 16, 32 or 64.</summary>
-internal static class VpxDsp
+internal static partial class VpxDsp
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector256<byte> Load32(byte[] a, int i) => Vector256.Create(new ReadOnlySpan<byte>(a, i, 32));
@@ -95,70 +95,6 @@ internal static class VpxDsp
                 return Vector128.Sum(s);
             }
         }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Quad<int> Sums(Vector256<int> a, Vector256<int> b, Vector256<int> c, Vector256<int> d)
-    {
-        // the sums are in the even elements
-        var ab = a | (b.AsInt64() << 32).AsInt32();
-        var cd = c | (d.AsInt64() << 32).AsInt32();
-        Vector128<int> l = ab.GetLower() + ab.GetUpper(), h = cd.GetLower() + cd.GetUpper();
-        var r = Simd.Low64(l, h) + Simd.High64(l, h);
-        Quad<int> q = default;
-        r.CopyTo(q);
-        return q;
-    }
-
-    /// <summary>vpx_sad*x4d: the differences from four blocks of one picture.</summary>
-    public static Quad<int> Sad4(byte[] a, int ao, int asx, byte[] b, int b0, int b1, int b2, int b3, int bs, int w, int h)
-    {
-        if (w >= 32)
-        {
-            if (w == 64 && Wide)
-            {
-                Vector512<int> z0 = default, z1 = default, z2 = default, z3 = default;
-                for (int y = 0; y < h; y++, ao += asx, b0 += bs, b1 += bs, b2 += bs, b3 += bs)
-                {
-                    var s = Load64(a, ao);
-                    z0 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b0)).AsInt32();
-                    z1 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b1)).AsInt32();
-                    z2 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b2)).AsInt32();
-                    z3 += Avx512BW.SumAbsoluteDifferences(s, Load64(b, b3)).AsInt32();
-                }
-                return Sums(z0.GetLower() + z0.GetUpper(), z1.GetLower() + z1.GetUpper(), z2.GetLower() + z2.GetUpper(), z3.GetLower() + z3.GetUpper());
-            }
-            Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
-            for (int y = 0; y < h; y++, ao += asx, b0 += bs, b1 += bs, b2 += bs, b3 += bs)
-                for (int x = 0; x < w; x += 32)
-                {
-                    var s = Load32(a, ao + x);
-                    s0 += Sad(s, Load32(b, b0 + x));
-                    s1 += Sad(s, Load32(b, b1 + x));
-                    s2 += Sad(s, Load32(b, b2 + x));
-                    s3 += Sad(s, Load32(b, b3 + x));
-                }
-            return Sums(s0, s1, s2, s3);
-        }
-        if (w == 16)
-        {
-            Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
-            for (int y = 0; y < h; y += 2, ao += 2 * asx, b0 += 2 * bs, b1 += 2 * bs, b2 += 2 * bs, b3 += 2 * bs)
-            {
-                var s = Rows16(a, ao, asx);
-                s0 += Sad(s, Rows16(b, b0, bs));
-                s1 += Sad(s, Rows16(b, b1, bs));
-                s2 += Sad(s, Rows16(b, b2, bs));
-                s3 += Sad(s, Rows16(b, b3, bs));
-            }
-            return Sums(s0, s1, s2, s3);
-        }
-        Quad<int> q = default;
-        q[0] = Sad(a, ao, asx, b, b0, bs, w, h);
-        q[1] = Sad(a, ao, asx, b, b1, bs, w, h);
-        q[2] = Sad(a, ao, asx, b, b2, bs, w, h);
-        q[3] = Sad(a, ao, asx, b, b3, bs, w, h);
-        return q;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
