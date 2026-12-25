@@ -764,7 +764,7 @@ internal sealed partial class Vp9Encoder
         }
         if (cm.ShowFrame)
         {
-            cm.SwapModeInfo();
+            if (!cm.ShowExistingFrame) cm.SwapModeInfo();
             if (UseSvc) Svc.IncreaseFrame();
             cm.CurrentVideoFrame++;
         }
