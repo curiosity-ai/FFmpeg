@@ -481,94 +481,61 @@ internal static partial class Vp56
 
     internal static int Vp6ParseCoeff(Vp56Ctx s)
     {
-        VpxRangeCoder c = s.Ccp;
+        if (VpxRacIsEnd(s.Ccp) != 0) return ErrInvalidData;
+        var c = new VpxRacState(s.Ccp);
         Vp56Model model = s.Modelp;
-        HPtr<byte> permute = s.IdctScantable.H();
-        HPtr<byte> model1 = default, model2 = default, model3 = default;
-        int coeff = 0, sign = 0, coeffIdx = 0;
-        int b = 0, i = 0, cg = 0, idx = 0, ctx = 0;
-        int pt = 0;    // plane type (0 for Y, 1 for U or V)
-
-        if (VpxRacIsEnd(c) != 0)
-            return ErrInvalidData;
-
-        for (b = 0; b < 6; b++)
+        ReadOnlySpan<byte> permute = s.IdctScantable, groups = Vp6CoeffGroups, ract = model.CoeffRact;
+        for (int b = 0; b < 6; b++)
         {
-            int ct = 1;    // code type
-            int run = 1;
+            int ct = 1; // code type
+            int pt = b > 3 ? 1 : 0; // plane type (0 for Y, 1 for U or V)
+            int dequant = s.DequantAc;
+            Span<short> block = s.BlockCoeff.AsSpan(b * 64, 64);
+            ref byte left = ref s.LeftBlock[Vp56B6to4[b]].NotNullDc;
+            ref byte above = ref s.AboveBlocks[s.AboveBlockIdx[b]].NotNullDc;
+            ReadOnlySpan<byte> model1 = model.CoeffDccv.AsSpan(pt * 11, 11);
+            ReadOnlySpan<byte> model2 = model.CoeffDcct.AsSpan(pt * 180 + (left + above) * 5, 5);
 
-            if (b > 3)
-                pt = 1;
-
-            ctx = s.LeftBlock[Vp56B6to4[b]].NotNullDc + s.AboveBlocks[s.AboveBlockIdx[b]].NotNullDc;
-            model1 = model.CoeffDccv.H(pt * 11);
-            model2 = model.CoeffDcct.H(pt * 180 + ctx * 5);
-
-            coeffIdx = 0;
-            for (;;)
+            int idx = 0;
+            while (true)
             {
-                if ((coeffIdx > 1 && ct == 0) || VpxRacGetProbBranchy(c, model2[0]) != 0)
+                int run = 1;
+                if ((idx > 1 && ct == 0) || c.Branch(model2[0]))
                 {
-                    // parse a coeff
-                    if (VpxRacGetProbBranchy(c, model2[2]) != 0)
-                    {
-                        if (VpxRacGetProbBranchy(c, model2[3]) != 0)
-                        {
-                            idx = Vp56RacGetTree(c, Vp56PcTree.H(), model1);
-                            coeff = Vp56CoeffBias[idx + 5];
-                            for (i = Vp56CoeffBitLength[idx]; i >= 0; i--)
-                                coeff += VpxRacGetProb(c, Vp56CoeffParseTable[idx * 11 + i]) << i;
-                        }
-                        else
-                        {
-                            if (VpxRacGetProbBranchy(c, model2[4]) != 0)
-                                coeff = 3 + VpxRacGetProb(c, model1[5]);
-                            else
-                                coeff = 2;
-                        }
-                        ct = 2;
-                    }
-                    else
-                    {
-                        ct = 1;
-                        coeff = 1;
-                    }
-                    sign = VpxRacGet(c);
+                    int coeff;
+                    ct = 2;
+                    if (!c.Branch(model2[2])) ct = coeff = 1;
+                    else if (c.Branch(model2[3])) coeff = LargeCoeff(ref c, model1);
+                    else if (c.Branch(model2[4])) coeff = 3 + c.Get(model1[5]);
+                    else coeff = 2;
+                    int sign = c.Bit();
                     coeff = (coeff ^ -sign) + sign;
-                    if (coeffIdx != 0)
-                        coeff *= s.DequantAc;
-                    idx = model.CoeffIndexToPos[coeffIdx];
-                    s.BlockCoeff[b * 64 + permute[idx]] = (short)coeff;
-                    run = 1;
+                    block[permute[model.CoeffIndexToPos[idx]]] = (short)(idx != 0 ? coeff * dequant : coeff);
                 }
                 else
                 {
-                    // parse a run
                     ct = 0;
-                    if (coeffIdx > 0)
+                    if (idx > 0)
                     {
-                        if (VpxRacGetProbBranchy(c, model2[1]) == 0)
-                            break;
-
-                        model3 = model.CoeffRunv.H((coeffIdx >= 6 ? 1 : 0) * 14);
-                        run = Vp56RacGetTree(c, Vp6PcrTree.H(), model3);
+                        if (!c.Branch(model2[1])) break;
+                        ReadOnlySpan<byte> model3 = model.CoeffRunv.AsSpan((idx >= 6 ? 1 : 0) * 14, 14);
+                        run = GetTree(ref c, Vp6PcrTree, model3);
                         if (run == 0)
                         {
-                            for (run = 9, i = 0; i < 6; i++)
-                                run += VpxRacGetProb(c, model3[i + 8]) << i;
+                            run = 9;
+                            for (int i = 0; i < 6; i++) run += c.Get(model3[i + 8]) << i;
                         }
                     }
                 }
-                coeffIdx += run;
-                if (coeffIdx >= 64)
-                    break;
-                cg = Vp6CoeffGroups[coeffIdx];
-                model1 = (model2 = model.CoeffRact.H(pt * 198 + ct * 66 + cg * 11));
+                idx += run;
+                if (idx >= 64) break;
+                model1 = model2 = ract.Slice(pt * 198 + ct * 66 + groups[idx] * 11, 11);
             }
 
-            s.LeftBlock[Vp56B6to4[b]].NotNullDc = s.AboveBlocks[s.AboveBlockIdx[b]].NotNullDc = (byte)(s.BlockCoeff[b * 64] != 0 ? 1 : 0);
-            s.IdctSelector[b] = model.CoeffIndexToIdctSelector[Min(coeffIdx, 63)];
+            left = above = (byte)(block[0] != 0 ? 1 : 0);
+            s.IdctSelector[b] = model.CoeffIndexToIdctSelector[Min(idx, 63)];
         }
+        c.StoreTo(s.Ccp);
         return 0;
     }
 
