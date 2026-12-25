@@ -59,6 +59,7 @@ internal sealed partial class VvcDecoder
     private int _allComplete;
     /// <summary>Exchanged with the buffers of a picture while it is decoded, so that their old content is still there after an error.</summary>
     private readonly RefBuffer?[] _spare = new RefBuffer?[4];
+    private readonly List<RefBuffer>?[] _spares = new List<RefBuffer>?[4];
 
     private void RunFrame()
     {
@@ -84,10 +85,23 @@ internal sealed partial class VvcDecoder
         for (int i = 0; i < planes.Length; i++)
         {
             if (planes[i].Buffer is not { } b) continue;
-            if (allocate && _spare[i]?.Array.Length != b.Array.Length) _spare[i] = RefBuffer.Wrap(new byte[b.Array.Length]);
+            if (allocate) _spare[i] = Spare(i, b.Array.Length);
             b.Exchange(_spare[i]!);
         }
         if (planes.Length > 0) _fc.Ref.Frame.Attach();
+    }
+
+    /// <summary>Some streams go back and forth between a few sizes.</summary>
+    private RefBuffer Spare(int plane, int length)
+    {
+        if (_spare[plane] is { } last && last.Array.Length == length) return last;
+        var kept = _spares[plane] ??= [];
+        foreach (var b in kept)
+            if (b.Array.Length == length) return b;
+        if (kept.Count == 8) kept.RemoveAt(0);
+        var spare = RefBuffer.Wrap(new byte[length]);
+        kept.Add(spare);
+        return spare;
     }
 
     /// <summary>The state before the first CTU.</summary>
