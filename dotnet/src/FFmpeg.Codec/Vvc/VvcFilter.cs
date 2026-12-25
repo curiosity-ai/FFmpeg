@@ -14,19 +14,17 @@ internal static partial class Vvc
     internal static int GetVirtualBoundary(VvcFrameCtx fc, int ctuPos, int vertical)
     {
         VvcSps sps = fc.Ps.Sps;
+        if (sps.R.SpsVirtualBoundariesEnabledFlag == 0) return 0;
         VvcPh ph = fc.Ps.Ph;
         HPtr<ushort> vbs = (vertical != 0 ? ph.VbPosX.H() : ph.VbPosY.H());
         byte nbVbs = (byte)(vertical != 0 ? ph.NumVerVbs : ph.NumHorVbs);
         int pos = ctuPos << sps.CtbLog2SizeY;
 
-        if (sps.R.SpsVirtualBoundariesEnabledFlag != 0)
+        for (int i = 0; i < nbVbs; i++)
         {
-            for (int i = 0; i < nbVbs; i++)
-            {
-                int o = vbs[i] - pos;
-                if (o >= 0 && o < sps.CtbSizeY)
-                    return vbs[i];
-            }
+            int o = vbs[i] - pos;
+            if (o >= 0 && o < sps.CtbSizeY)
+                return vbs[i];
         }
         return 0;
     }
@@ -34,14 +32,6 @@ internal static partial class Vvc
     internal static int IsVirtualBoundary(VvcFrameCtx fc, int pos, int vertical)
     {
         return GetVirtualBoundary(fc, pos >> fc.Ps.Sps.CtbLog2SizeY, vertical) == pos ? 1 : 0;
-    }
-
-    internal static int GetQPc(VvcFrameCtx fc, int x0, int y0, int chroma)
-    {
-        int x = x0 >> MIN_TU_LOG2;
-        int y = y0 >> MIN_TU_LOG2;
-        int minTuWidth = fc.Ps.Pps.MinTuWidth;
-        return (sbyte)fc.Tab.Qp[chroma][x + y * minTuWidth];
     }
 
     internal static void CopyVert(HPtr<byte> dst, HPtr<byte> src, int pixelShift, int height, int dstStride, int srcStride)
@@ -469,7 +459,7 @@ internal static partial class Vvc
         H266RawSPS rsps = fc.Ps.Sps.R;
         H266RawPPS rpps = fc.Ps.Pps.R;
         int flag = 0;
-        if (boundary != 0 && pos % fc.Ps.Sps.CtbSizeY == 0)
+        if (boundary != 0 && lc.BoundaryFlags != 0 && (pos & fc.Ps.Sps.CtbSizeY - 1) == 0)
         {
             flag = vertical != 0 ? BOUNDARY_LEFT_SLICE : BOUNDARY_UPPER_SLICE;
             if ((lc.BoundaryFlags & flag) != 0 && rpps.PpsLoopFilterAcrossSlicesEnabledFlag == 0)
@@ -618,43 +608,6 @@ internal static partial class Vvc
         }
     }
 
-    /// <summary>part of 8.8.3.3 Derivation process of transform block boundary</summary>
-    internal static void MaxFilterLengthLuma(VvcFrameCtx fc, int qx, int qy, int vertical, ref byte maxLenP, ref byte maxLenQ)
-    {
-        maxLenP = fc.Tab.MaxLenP[vertical][(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
-        maxLenQ = fc.Tab.MaxLenQ[vertical][(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
-    }
-
-    /// <summary>part of 8.8.3.3 Derivation process of transform block boundary</summary>
-    internal static void MaxFilterLengthChroma(VvcFrameCtx fc, int qx, int qy, int vertical, int horizontalCtuEdge, int bs, ref byte maxLenP, ref byte maxLenQ)
-    {
-        int px = vertical != 0 ? qx - 1 : qx;
-        int py = vertical == 0 ? qy - 1 : qy;
-        HPtr<byte> tbSize = (vertical != 0 ? fc.Tab.TbWidth[1] : fc.Tab.TbHeight[1]);
-
-        int sizeP = tbSize[(py >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (px >> MIN_TU_LOG2)];
-        int sizeQ = tbSize[(qy >> MIN_TU_LOG2) * fc.Ps.Pps.MinTuWidth + (qx >> MIN_TU_LOG2)];
-        if (sizeP >= 8 && sizeQ >= 8)
-        {
-            maxLenP = maxLenQ = 3;
-            if (horizontalCtuEdge != 0)
-                maxLenP = 1;
-        }
-        else
-        {
-            // part of 8.8.3.6.4 Decision process for chroma block edges
-            maxLenP = maxLenQ = (byte)(bs == 2 ? 1 : 0);
-        }
-    }
-
-    internal static void MaxFilterLength(VvcFrameCtx fc, int qx, int qy, int cIdx, int vertical, int horizontalCtuEdge, int bs, ref byte maxLenP, ref byte maxLenQ)
-    {
-        if (cIdx == 0)
-            MaxFilterLengthLuma(fc, qx, qy, vertical, ref maxLenP, ref maxLenQ);
-        else
-            MaxFilterLengthChroma(fc, qx, qy, vertical, horizontalCtuEdge, bs, ref maxLenP, ref maxLenQ);
-    }
-
     /// <summary>part of 8.8.3.6.2 Decision process for luma block edges</summary>
     internal static int LadfQpOffset(VvcFrameCtx fc, HPtr<byte> src, int vertical)
     {
@@ -666,32 +619,6 @@ internal static partial class Vvc
             offset = sps.R.SpsLadfQpOffset[i];
         return offset;
     }
-
-    internal static int GetQpY(VvcFrameCtx fc, int x, int y, int vertical)
-    {
-        int p = VvcGetQPy(fc, x - vertical, y - (vertical == 0 ? 1 : 0));
-        int q = VvcGetQPy(fc, x, y);
-        int qp = p + q + 1 >> 1;
-
-        if (fc.Ps.Sps.R.SpsLadfEnabledFlag != 0)
-            qp += LadfQpOffset(fc, fc.Frame.Data[0] + ((y >> fc.Ps.Sps.Vshift[0]) * fc.Frame.Linesize[0] + (x >> fc.Ps.Sps.Hshift[0] << fc.Ps.Sps.PixelShift)), vertical);
-        return qp;
-    }
-
-    /// <summary>part of 8.8.3.6.2 Decision process for luma block edges</summary>
-    internal static int GetQpC(VvcFrameCtx fc, int x, int y, int cIdx, int vertical)
-    {
-        VvcSps sps = fc.Ps.Sps;
-        return GetQPc(fc, x - vertical, y - (vertical == 0 ? 1 : 0), cIdx) + GetQPc(fc, x, y, cIdx) - 2 * sps.QpBdOffset + 1 >> 1;
-    }
-
-    internal static int GetQp(VvcFrameCtx fc, int x, int y, int cIdx, int vertical)
-    {
-        if (cIdx == 0)
-            return GetQpY(fc, x, y, vertical);
-        return GetQpC(fc, x, y, cIdx, vertical);
-    }
-
 
     internal static void VvcDeblock(VvcLocal lc, int x0, int y0, int rs, int vertical)
     {
@@ -729,6 +656,11 @@ internal static partial class Vvc
             var lf = fc.Vvcdsp.Lf;
             HPtr<byte> plane = fc.Frame.Data[cIdx];
             byte[] bsA = bsMap.A!;
+            // the quantisers of luma are stored per coding block, those of chroma per transform unit like the strengths
+            HPtr<byte> qpTab = fc.Tab.Qp[cIdx], tbSize = vertical != 0 ? fc.Tab.TbWidth[1] : fc.Tab.TbHeight[1];
+            HPtr<byte> lenP = fc.Tab.MaxLenP[vertical], lenQ = fc.Tab.MaxLenQ[vertical];
+            int toP = vertical != 0 ? 1 : bsStride, qpBias = 1 - 2 * sps.QpBdOffset;
+            bool ladf = sps.R.SpsLadfEnabledFlag != 0, palette = sps.R.SpsPaletteEnabledFlag != 0;
             if (xStart >= xEnd)
                 continue;
 
@@ -768,7 +700,7 @@ internal static partial class Vvc
 
             void Filter(int x, int y, int first, int nbBs)
             {
-                byte horizontalCtuEdge = (byte)(vertical == 0 && x % ctbSize == 0 ? 1 : 0);
+                byte horizontalCtuEdge = (byte)(vertical == 0 && (x & ctbSize - 1) == 0 ? 1 : 0);
                 DeblockEdge edge = default;
 
                 for (int i = 0; i < nbBs; i++)
@@ -782,12 +714,28 @@ internal static partial class Vvc
 
                     if (bs != 0)
                     {
-                        int qp = GetQp(fc, tx, ty, cIdx, vertical);
+                        int q = first - bsMap.O + i * bsSegmentStep, p = q - toP, qp;
+                        if (cIdx == 0)
+                        {
+                            int cbQ = (ty >> log2MinCbSize) * minCbWidth + (tx >> log2MinCbSize);
+                            int cbP = (ty - (vertical ^ 1) >> log2MinCbSize) * minCbWidth + (tx - vertical >> log2MinCbSize);
+                            qp = (sbyte)qpTab[cbP] + (sbyte)qpTab[cbQ] + 1 >> 1;
+                            if (ladf) qp += LadfQpOffset(fc, plane + (ty * srcStride + (tx << pixelShift)), vertical);
+                            edge.MaxLenP[i] = lenP[q];
+                            edge.MaxLenQ[i] = lenQ[q];
+                        }
+                        else
+                        {
+                            qp = (sbyte)qpTab[p] + (sbyte)qpTab[q] + qpBias >> 1;
+                            // derive_max_filter_length_chroma, and part of 8.8.3.6.4 Decision process for chroma block edges
+                            bool large = tbSize[p] >= 8 && tbSize[q] >= 8;
+                            edge.MaxLenQ[i] = (byte)(large ? 3 : bs == 2 ? 1 : 0);
+                            edge.MaxLenP[i] = large && horizontalCtuEdge != 0 ? (byte)1 : edge.MaxLenQ[i];
+                        }
                         edge.Beta[i] = Betatable[Clip(qp + betaOffset, 0, MAX_QP)];
                         edge.Tc[i] = Tctable[Clip(qp + DEFAULT_INTRA_TC_OFFSET * (bs - 1) + (tcOffset & -2), 0, MAX_QP + DEFAULT_INTRA_TC_OFFSET)];
-                        MaxFilterLength(fc, tx, ty, cIdx, vertical, horizontalCtuEdge, bs, ref edge.MaxLenP[i], ref edge.MaxLenQ[i]);
 
-                        if (sps.R.SpsPaletteEnabledFlag != 0)
+                        if (palette)
                         {
                             int cuQ = (ty >> log2MinCbSize) * minCbWidth + (tx >> log2MinCbSize);
                             int cuP = (ty - (vertical == 0 ? 1 : 0) >> log2MinCbSize) * minCbWidth + (tx - vertical >> log2MinCbSize);

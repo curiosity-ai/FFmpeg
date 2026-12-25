@@ -997,7 +997,15 @@ internal static partial class Vvc
         y[0] = Clip(y[0] + tempMv.V.Y, yCtb, Min(yEnd - 1, yCtb + (1 << ctbLog2Size) - 1)) & ~7;
     }
 
-    internal static void SbTemproalLumaMotion(VvcLocal lc, int xCtb, int yCtb, Ptr<Mv> tempMv, int x, int y, Ptr<byte> predFlag, Ptr<Mv> mv)
+    /// <summary>The result of <see cref="SbTemproalLumaMotion"/> for the block before: neighbours have the same collocated motion most of the time.</summary>
+    private struct LastColMotion
+    {
+        public MvField Field;
+        public RefPicList[]? Lists;
+    }
+
+    /// <summary>False if the result is that of the last call.</summary>
+    private static bool SbTemproalLumaMotion(VvcLocal lc, int xCtb, int yCtb, Ptr<Mv> tempMv, int x, int y, Ptr<byte> predFlag, Ptr<Mv> mv, ref LastColMotion last)
     {
         MvField tempCol = default;
         Ptr<Mv> mvLXCol = default;
@@ -1012,15 +1020,21 @@ internal static partial class Vvc
 
         SbClipLocation(lc, xCtb, yCtb, tempMv, new Ptr<int>(ref x), new Ptr<int>(ref y));
 
-        tempCol = tabMvf[(y >> COL_MVF_LOG2) * colStride + (x >> COL_MVF_LOG2)];
+        ref MvField col = ref tabMvf[(y >> COL_MVF_LOG2) * colStride + (x >> COL_MVF_LOG2)];
+        RefPicList[] lists = VvcGetRefList(fc, @ref, x, y);
+        if (last.Lists == lists && last.Field.PredFlag == col.PredFlag && last.Field.RefIdx[0] == col.RefIdx[0] && last.Field.RefIdx[1] == col.RefIdx[1]
+            && SameMv(last.Field.Mv[0], col.Mv[0]) && SameMv(last.Field.Mv[1], col.Mv[1])) return false;
+        last.Lists = lists;
+        last.Field = tempCol = col;
         mvLXCol = mv;
-        predFlag[0] = (byte)DeriveTemporalColocatedMvs(lc, tempCol, refIdxLx, mvLXCol, x2, colPic, VvcGetRefList(fc, @ref, x, y), 1);
+        predFlag[0] = (byte)DeriveTemporalColocatedMvs(lc, tempCol, refIdxLx, mvLXCol, x2, colPic, lists, 1);
         if (sh.R.ShSliceType == VVC_SLICE_TYPE_B)
         {
             x2 = 1;
             mvLXCol = mv + 1;
-            predFlag[0] |= (byte)(DeriveTemporalColocatedMvs(lc, tempCol, refIdxLx, mvLXCol, x2, colPic, VvcGetRefList(fc, @ref, x, y), 1) << 1);
+            predFlag[0] |= (byte)(DeriveTemporalColocatedMvs(lc, tempCol, refIdxLx, mvLXCol, x2, colPic, lists, 1) << 1);
         }
+        return true;
     }
 
     /// <summary>8.5.5.4 Derivation process for subblock-based temporal merging base motion data</summary>
@@ -1053,7 +1067,8 @@ internal static partial class Vvc
                 tempMv[0] = a1.V.Mv[1];
             VvcRoundMv(tempMv, 0, 4);
         }
-        SbTemproalLumaMotion(lc, xCtb, yCtb, tempMv, x, y, new Ptr<byte>(ref ctrMvf.V.PredFlag), ((Span<Mv>)ctrMvf.V.Mv).P());
+        LastColMotion last = default;
+        SbTemproalLumaMotion(lc, xCtb, yCtb, tempMv, x, y, new Ptr<byte>(ref ctrMvf.V.PredFlag), ((Span<Mv>)ctrMvf.V.Mv).P(), ref last);
 
         return ctrMvf.V.PredFlag;
     }
@@ -1090,14 +1105,14 @@ internal static partial class Vvc
             int sbw = cu.CbWidth / mi.NumSbX;
             int sbh = cu.CbHeight / mi.NumSbY;
             MvField mvf = default;
+            LastColMotion last = default;
             for (int sby = 0; sby < mi.NumSbY; sby++)
             {
                 for (int sbx = 0; sbx < mi.NumSbX; sbx++)
                 {
                     int x = x0 + sbx * sbw;
                     int y = y0 + sby * sbh;
-                    SbTemproalLumaMotion(lc, xCtb, yCtb, tempMv, x + sbw / 2, y + sbh / 2, new Ptr<byte>(ref mvf.PredFlag), ((Span<Mv>)mvf.Mv).P());
-                    if (mvf.PredFlag == 0)
+                    if (SbTemproalLumaMotion(lc, xCtb, yCtb, tempMv, x + sbw / 2, y + sbh / 2, new Ptr<byte>(ref mvf.PredFlag), ((Span<Mv>)mvf.Mv).P(), ref last) && mvf.PredFlag == 0)
                     {
                         mvf.PredFlag = ctrMvf.PredFlag;
                         ((Span<Mv>)mvf.Mv).P().CopyFrom(((Span<Mv>)ctrMvf.Mv).P(), 2);
