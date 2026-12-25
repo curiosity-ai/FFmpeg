@@ -336,6 +336,11 @@ internal sealed partial class H264Slice
             }
             return;
         }
+        if (P.Size == 2 && P.Depth <= 12 && MbaffLeftInRange<P>())
+        {
+            HighMbaffLeft<P>(sA, sB, q0, q1, b0, b1, r0, r1);
+            return;
+        }
         EdgeLumaMbaff<P>(_y, y, ls, sA, q0);
         EdgeLumaMbaff<P>(_y, y + yB, ls, sB, q1);
         if (_chromaIdc == 0) return;
@@ -352,5 +357,61 @@ internal sealed partial class H264Slice
         EdgeChroma<P>(_cb, cb + cB, P.Size, uvls, m, sB, b1);
         EdgeChroma<P>(_cr, cr, P.Size, uvls, m, sA, r0);
         EdgeChroma<P>(_cr, cr + cB, P.Size, uvls, m, sB, r1);
+    }
+
+    /// <summary>
+    /// Whether the samples next to the left edge fit the sample depth. Damaged macroblocks may have others, which the vector code would clip even if
+    /// it does not filter them.
+    /// </summary>
+    private bool MbaffLeftInRange<P>() where P : struct, IPixel
+    {
+        var bits = H264DeblockHigh.AllBits(_y, _lfY, _lfLs, 16);
+        if (_chromaIdc != 0)
+        {
+            int rows = _chromaIdc == 1 ? 8 : 16;
+            bits |= H264DeblockHigh.AllBits(_cb, _lfCb, _lfUvls, rows) | H264DeblockHigh.AllBits(_cr, _lfCr, _lfUvls, rows);
+        }
+        return (bits >>> P.Depth) == Vector128<ushort>.Zero;
+    }
+
+    /// <summary>The same for 9 to 12 bit samples: the strengths and the quantisers of each plane next to both macroblocks.</summary>
+    private void HighMbaffLeft<P>(uint sA, uint sB, int q0, int q1, int b0, int b1, int r0, int r1) where P : struct, IPixel
+    {
+        bool intraA = (byte)sA >= 4, intraB = (byte)sB >= 4;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            // first the parts next to intra macroblocks, then the others; an alpha of zero switches the filter off
+            bool intra = pass == 0;
+            uint use = (intraA == intra ? 0xFFFFU : 0) | (intraB == intra ? 0xFFFF0000 : 0);
+            if (use == 0) continue;
+            HighMbaffLuma<P>(_y, _lfY, _lfLs, LimitPair(q0, q1) & use, TcPair(q0, q1, sA, sB), intra);
+            if (_chromaIdc == 0) continue;
+            uint limitsCb = LimitPair(b0, b1) & use, limitsCr = LimitPair(r0, r1) & use;
+            ulong tcCb = TcPair(b0, b1, sA, sB), tcCr = TcPair(r0, r1, sA, sB);
+            if (_chromaIdc == 3)
+            {
+                HighMbaffLuma<P>(_cb, _lfCb, _lfUvls, limitsCb, tcCb, intra);
+                HighMbaffLuma<P>(_cr, _lfCr, _lfUvls, limitsCr, tcCr, intra);
+                continue;
+            }
+            tcCb = IncBytes((uint)tcCb) | (ulong)IncBytes((uint)(tcCb >> 32)) << 32;
+            tcCr = IncBytes((uint)tcCr) | (ulong)IncBytes((uint)(tcCr >> 32)) << 32;
+            if (_chromaIdc == 1)
+            {
+                H264DeblockHigh.ChromaH(_cb, _lfCb, _cr, _lfCr, _lfUvls, H264DeblockHigh.Rows8(limitsCb, tcCb, limitsCr, tcCr, MbField), intra, P.Depth);
+                continue;
+            }
+            H264DeblockHigh.ChromaH(_cb, _lfCb, _cb, _lfCb + 8 * _lfUvls, _lfUvls, H264DeblockHigh.Rows16(limitsCb, tcCb, MbField), intra, P.Depth);
+            H264DeblockHigh.ChromaH(_cr, _lfCr, _cr, _lfCr + 8 * _lfUvls, _lfUvls, H264DeblockHigh.Rows16(limitsCr, tcCr, MbField), intra, P.Depth);
+        }
+    }
+
+    private ulong TcPair(int qa, int qb, uint sA, uint sB) => Tc(qa + _lfA, sA) | (ulong)Tc(qb + _lfA, sB) << 32;
+
+    private void HighMbaffLuma<P>(byte[] d, int o, int s, uint ab, ulong tc, bool intra) where P : struct, IPixel
+    {
+        var limits = H264DeblockHigh.Rows16(ab, tc, MbField);
+        if (intra) H264DeblockHigh.LumaIntraH(d, o, s, limits, P.Depth);
+        else H264DeblockHigh.LumaH(d, o, s, limits, P.Depth);
     }
 }

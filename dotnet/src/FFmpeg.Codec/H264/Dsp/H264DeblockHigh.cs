@@ -37,14 +37,11 @@ internal static class H264DeblockHigh
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Normal(Vector256<short> p2, ref Vector256<short> p1, ref Vector256<short> p0, ref Vector256<short> q0, ref Vector256<short> q1, Vector256<short> q2,
-        int alpha, int beta, uint tc, int depth)
+        in Limits limits, int depth)
     {
-        int bd = depth - 8;
-        var b = Vector256.Create((short)(beta << bd));
-        // four samples per tc0 byte
-        var t = Vector256.Create(Expand((sbyte)tc), Expand((sbyte)(tc >> 8)), Expand((sbyte)(tc >> 16)), Expand((sbyte)(tc >> 24))).AsInt16();
-        var mask = Filtered(p1, p0, q0, q1, Vector256.Create((short)(alpha << bd)), b) & Vector256.GreaterThanOrEqual(t, Vector256<short>.Zero);
-        t = (t << bd) & mask;
+        Vector256<short> b = limits.Beta << (depth - 8), t = limits.Tc;
+        var mask = Filtered(p1, p0, q0, q1, limits.Alpha << (depth - 8), b) & Vector256.GreaterThanOrEqual(t, Vector256<short>.Zero);
+        t = (t << (depth - 8)) & mask;
         var mp = Vector256.LessThan(Vector256.Abs(p2 - p0), b) & mask;
         var mq = Vector256.LessThan(Vector256.Abs(q2 - q0), b) & mask;
         var avg = (p0 + q0 + Vector256<short>.One) >> 1;
@@ -55,13 +52,24 @@ internal static class H264DeblockHigh
         q1 = nq1;
     }
 
+    /// <summary>The limits of each sample along an edge, not yet scaled to the sample depth: tc0 of a luma edge, tc0 + 1 of a chroma edge.</summary>
+    public readonly struct Limits(Vector256<short> alpha, Vector256<short> beta, Vector256<short> tc)
+    {
+        public readonly Vector256<short> Alpha = alpha, Beta = beta, Tc = tc;
+    }
+
+    /// <summary>The same thresholds for the whole edge, and one byte of <paramref name="tc"/> for four samples.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Limits Uniform(int alpha, int beta, uint tc = 0) => new(Vector256.Create((short)alpha), Vector256.Create((short)beta),
+        Vector256.Create(Expand((sbyte)tc), Expand((sbyte)(tc >> 8)), Expand((sbyte)(tc >> 16)), Expand((sbyte)(tc >> 24))).AsInt16());
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long Expand(sbyte v) => (ushort)v * 0x0001000100010001L;
 
     public static void LumaV(byte[] d, int o, int s, int alpha, int beta, uint tc, int depth)
     {
         Vector256<short> p1 = Load(d, o - 2 * s), p0 = Load(d, o - s), q0 = Load(d, o), q1 = Load(d, o + s);
-        Normal(Load(d, o - 3 * s), ref p1, ref p0, ref q0, ref q1, Load(d, o + 2 * s), alpha, beta, tc, depth);
+        Normal(Load(d, o - 3 * s), ref p1, ref p0, ref q0, ref q1, Load(d, o + 2 * s), Uniform(alpha, beta, tc), depth);
         Store(d, o - 2 * s, p1);
         Store(d, o - s, p0);
         Store(d, o, q0);
@@ -99,13 +107,15 @@ internal static class H264DeblockHigh
         (r4, r5, r6, r7) = (Low(b2, b6), High(b2, b6), Low(b3, b7), High(b3, b7));
     }
 
-    public static void LumaH(byte[] d, int o, int s, int alpha, int beta, uint tc, int depth)
+    public static void LumaH(byte[] d, int o, int s, int alpha, int beta, uint tc, int depth) => LumaH(d, o, s, Uniform(alpha, beta, tc), depth);
+
+    public static void LumaH(byte[] d, int o, int s, in Limits limits, int depth)
     {
         var m = d.AsSpan(o - 8, 15 * s + 16);
         Vector256<short> p3 = LoadRows(m, 0, s), p2 = LoadRows(m, 1, s), p1 = LoadRows(m, 2, s), p0 = LoadRows(m, 3, s);
         Vector256<short> q0 = LoadRows(m, 4, s), q1 = LoadRows(m, 5, s), q2 = LoadRows(m, 6, s), q3 = LoadRows(m, 7, s);
         Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
-        Normal(p2, ref p1, ref p0, ref q0, ref q1, q2, alpha, beta, tc, depth);
+        Normal(p2, ref p1, ref p0, ref q0, ref q1, q2, limits, depth);
         // only the four columns in the middle change
         Vector256<short> a0 = Low(p1, q0), a1 = High(p1, q0), b0 = Low(p0, q1), b1 = High(p0, q1);
         m = m.Slice(4);
@@ -128,13 +138,11 @@ internal static class H264DeblockHigh
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Strong(Vector256<short> p3, ref Vector256<short> p2, ref Vector256<short> p1, ref Vector256<short> p0,
-        ref Vector256<short> q0, ref Vector256<short> q1, ref Vector256<short> q2, Vector256<short> q3, int alpha, int beta, int depth)
+        ref Vector256<short> q0, ref Vector256<short> q1, ref Vector256<short> q2, Vector256<short> q3, in Limits limits, int depth)
     {
-        alpha <<= depth - 8;
-        var b = Vector256.Create((short)(beta << (depth - 8)));
-        var two = Vector256.Create((short)2);
-        var mask = Filtered(p1, p0, q0, q1, Vector256.Create((short)alpha), b);
-        var near = Vector256.LessThan(Vector256.Abs(p0 - q0), Vector256.Create((short)((alpha >> 2) + 2))) & mask;
+        Vector256<short> alpha = limits.Alpha << (depth - 8), b = limits.Beta << (depth - 8), two = Vector256.Create((short)2);
+        var mask = Filtered(p1, p0, q0, q1, alpha, b);
+        var near = Vector256.LessThan(Vector256.Abs(p0 - q0), (alpha >> 2) + two) & mask;
         var mp = Vector256.LessThan(Vector256.Abs(p2 - p0), b) & near;
         var mq = Vector256.LessThan(Vector256.Abs(q2 - q0), b) & near;
         var mid = p0 + q0 + two;
@@ -153,7 +161,7 @@ internal static class H264DeblockHigh
     public static void LumaIntraV(byte[] d, int o, int s, int alpha, int beta, int depth)
     {
         Vector256<short> p2 = Load(d, o - 3 * s), p1 = Load(d, o - 2 * s), p0 = Load(d, o - s), q0 = Load(d, o), q1 = Load(d, o + s), q2 = Load(d, o + 2 * s);
-        Strong(Load(d, o - 4 * s), ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, Load(d, o + 3 * s), alpha, beta, depth);
+        Strong(Load(d, o - 4 * s), ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, Load(d, o + 3 * s), Uniform(alpha, beta), depth);
         Store(d, o - 3 * s, p2);
         Store(d, o - 2 * s, p1);
         Store(d, o - s, p0);
@@ -162,13 +170,15 @@ internal static class H264DeblockHigh
         Store(d, o + 2 * s, q2);
     }
 
-    public static void LumaIntraH(byte[] d, int o, int s, int alpha, int beta, int depth)
+    public static void LumaIntraH(byte[] d, int o, int s, int alpha, int beta, int depth) => LumaIntraH(d, o, s, Uniform(alpha, beta), depth);
+
+    public static void LumaIntraH(byte[] d, int o, int s, in Limits limits, int depth)
     {
         var m = d.AsSpan(o - 8, 15 * s + 16);
         Vector256<short> p3 = LoadRows(m, 0, s), p2 = LoadRows(m, 1, s), p1 = LoadRows(m, 2, s), p0 = LoadRows(m, 3, s);
         Vector256<short> q0 = LoadRows(m, 4, s), q1 = LoadRows(m, 5, s), q2 = LoadRows(m, 6, s), q3 = LoadRows(m, 7, s);
         Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
-        Strong(p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, q3, alpha, beta, depth);
+        Strong(p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, q3, limits, depth);
         Transpose(ref p3, ref p2, ref p1, ref p0, ref q0, ref q1, ref q2, ref q3);
         StoreRows(m, 0, s, p3);
         StoreRows(m, 1, s, p2);
@@ -184,7 +194,7 @@ internal static class H264DeblockHigh
     public static void ChromaV(byte[] cb, int bo, byte[] cr, int ro, int s, uint ab, ulong tc, bool intra, int depth)
     {
         Vector256<short> p1 = Pair(cb, bo - 2 * s, cr, ro - 2 * s), p0 = Pair(cb, bo - s, cr, ro - s), q0 = Pair(cb, bo, cr, ro), q1 = Pair(cb, bo + s, cr, ro + s);
-        Chroma(p1, ref p0, ref q0, q1, ab, Spread(tc, 0x0303020201010000UL), intra, depth);
+        Chroma(p1, ref p0, ref q0, q1, ByPlane(ab, Spread(tc, 0x0303020201010000UL)), intra, depth);
         Simd.Store16(cb, bo - s, p0.GetLower().AsByte());
         Simd.Store16(cr, ro - s, p0.GetUpper().AsByte());
         Simd.Store16(cb, bo, q0.GetLower().AsByte());
@@ -202,11 +212,73 @@ internal static class H264DeblockHigh
             Load4x8(cr, ro, s, out var r0, out var r1, out var r2, out var r3);
             Vector256<short> p0 = Vector256.Create(b1, r1), q0 = Vector256.Create(b2, r2);
             var spread = Spread(tc, n == 2 ? 0x0303020201010000UL : half == 0 ? 0x0101010100000000UL : 0x0303030302020202UL);
-            Chroma(Vector256.Create(b0, r0), ref p0, ref q0, Vector256.Create(b3, r3), ab, spread, intra, depth);
+            Chroma(Vector256.Create(b0, r0), ref p0, ref q0, Vector256.Create(b3, r3), ByPlane(ab, spread), intra, depth);
             StoreMiddle(cb, bo + 2, s, p0.GetLower(), q0.GetLower());
             StoreMiddle(cr, ro + 2, s, p0.GetUpper(), q0.GetUpper());
         }
     }
+
+    /// <summary>
+    /// The left edge between a frame and a field macroblock pair, 16 rows with the limits of two macroblocks. Those of a field macroblock lie next to the
+    /// upper and the lower half of the edge, those of a frame macroblock next to every other row.
+    /// </summary>
+    /// <param name="ab">alpha and beta of both, a byte each.</param>
+    /// <param name="tc">Four limits of each, for two of its rows.</param>
+    public static Limits Rows16(uint ab, ulong tc, bool field)
+    {
+        var index = field ? Vector128.Create((byte)0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7) : Vector128.Create((byte)0, 4, 0, 4, 1, 5, 1, 5, 2, 6, 2, 6, 3, 7, 3, 7);
+        var alpha = index >>> 2 << 1;
+        var v = Vector128.CreateScalar(ab).AsByte();
+        return new(SignedRows(v, alpha) & Vector256.Create((short)255), SignedRows(v, alpha + Vector128<byte>.One) & Vector256.Create((short)255),
+            SignedRows(Vector128.CreateScalar(tc).AsByte(), index));
+    }
+
+    /// <summary>The same for eight rows of Cb and eight of Cr.</summary>
+    public static Limits Rows8(uint abCb, ulong tcCb, uint abCr, ulong tcCr, bool field)
+    {
+        var index = field ? Vector128.Create((byte)0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) : Vector128.Create((byte)0, 4, 1, 5, 2, 6, 3, 7, 8, 12, 9, 13, 10, 14, 11, 15);
+        var alpha = index >>> 2 << 1;
+        var v = Vector128.CreateScalar(abCb | (ulong)abCr << 32).AsByte();
+        return new(SignedRows(v, alpha) & Vector256.Create((short)255), SignedRows(v, alpha + Vector128<byte>.One) & Vector256.Create((short)255),
+            SignedRows(Vector128.Create(tcCb, tcCr).AsByte(), index));
+    }
+
+    /// <summary>All bits that are set in any of the eight samples around a vertical edge.</summary>
+    public static Vector128<ushort> AllBits(byte[] d, int o, int s, int rows)
+    {
+        var m = d.AsSpan(o - 8, (rows - 1) * s + 16);
+        var v = Vector128.Create(m);
+        for (int i = 1; i < rows; i++)
+        {
+            m = m.Slice(s);
+            v |= Vector128.Create(m);
+        }
+        return v.AsUInt16();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> SignedRows(Vector128<byte> v, Vector128<byte> index)
+    {
+        var b = Vector128.Shuffle(v, index).AsSByte();
+        return Vector256.Create(Vector128.WidenLower(b), Vector128.WidenUpper(b));
+    }
+
+    /// <summary>A vertical edge of eight rows at two places, in different planes or not, which lie in the lower and the upper half of the limits.</summary>
+    public static void ChromaH(byte[] a, int ao, byte[] b, int bo, int s, in Limits limits, bool intra, int depth)
+    {
+        Load4x8(a, ao - 4, s, out var a0, out var a1, out var a2, out var a3);
+        Load4x8(b, bo - 4, s, out var b0, out var b1, out var b2, out var b3);
+        Vector256<short> p0 = Vector256.Create(a1, b1), q0 = Vector256.Create(a2, b2);
+        Chroma(Vector256.Create(a0, b0), ref p0, ref q0, Vector256.Create(a3, b3), limits, intra, depth);
+        StoreMiddle(a, ao - 2, s, p0.GetLower(), q0.GetLower());
+        StoreMiddle(b, bo - 2, s, p0.GetUpper(), q0.GetUpper());
+    }
+
+    /// <summary>alpha and beta of Cb and of Cr, a byte each.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Limits ByPlane(uint ab, Vector256<short> tc) => new(
+        Vector256.Create(Vector128.Create((short)(ab & 0xFF)), Vector128.Create((short)(ab >> 16 & 0xFF))),
+        Vector256.Create(Vector128.Create((short)(ab >> 8 & 0xFF)), Vector128.Create((short)(ab >> 24))), tc);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<short> Pair(byte[] a, int ao, byte[] b, int bo) => Vector256.Create(Simd.Load16(a, ao), Simd.Load16(b, bo)).AsInt16();
@@ -220,12 +292,11 @@ internal static class H264DeblockHigh
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Chroma(Vector256<short> p1, ref Vector256<short> p0, ref Vector256<short> q0, Vector256<short> q1, uint ab, Vector256<short> tc, bool intra, int depth)
+    private static void Chroma(Vector256<short> p1, ref Vector256<short> p0, ref Vector256<short> q0, Vector256<short> q1, in Limits limits, bool intra, int depth)
     {
         int bd = depth - 8;
-        var alpha = Vector256.Create(Vector128.Create((short)((int)(ab & 0xFF) << bd)), Vector128.Create((short)((int)(ab >> 16 & 0xFF) << bd)));
-        var beta = Vector256.Create(Vector128.Create((short)((int)(ab >> 8 & 0xFF) << bd)), Vector128.Create((short)((int)(ab >> 24) << bd)));
-        var mask = Filtered(p1, p0, q0, q1, alpha, beta);
+        var tc = limits.Tc;
+        var mask = Filtered(p1, p0, q0, q1, limits.Alpha << bd, limits.Beta << bd);
         if (intra)
         {
             var two = Vector256.Create((short)2);

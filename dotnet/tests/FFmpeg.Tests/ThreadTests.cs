@@ -317,6 +317,27 @@ public class ThreadTests
         }
     }
 
+    /// <summary>The buffers of a larger size wait for 64 pictures: they are cleared if the size returns before, and dropped afterwards.</summary>
+    [Fact]
+    public void PicturePoolSizes()
+    {
+        using var pool = new PicturePool();
+        using var a = new Frame();
+        byte[] Next(int width)
+        {
+            a.Unref();
+            a.AllocVideo(PixelFormat.Yuv420p, width, 720, pool: pool);
+            return a.Planes[0].Buffer!.Array;
+        }
+        byte[] first = Next(1280);
+        a.Data(0).Fill(7);
+        Next(640);
+        Assert.Same(first, Next(1280));
+        Assert.Equal(-1, a.Data(0).IndexOfAnyExcept((byte)0));
+        for (int i = 0; i < 66; i++) Next(640);
+        Assert.NotSame(first, Next(1280));
+    }
+
     /// <summary>
     /// Picture buffers belong to one decoder: a damaged stream gives the same pictures whatever has been decoded in this process, and new
     /// buffers are zero. Disposing the decoder does not touch the pictures that are still in use.

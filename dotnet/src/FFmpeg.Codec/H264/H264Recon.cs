@@ -82,7 +82,7 @@ internal sealed partial class H264Slice
     /// <summary>Adds the residual of a macroblock that has been predicted as part of a copy run.</summary>
     private void ResidualOfRun<P>(int type) where P : struct, IPixel
     {
-        int x = MbX * P.Size, chroma = (x + MbY * _uvls) * 8;
+        int x = MbX * P.Size, chroma = (16 * x >> _runShiftX) + (16 * MbY >> _runShiftY) * _uvls;
         HlResidual<P>(type, Qscale == 0 && _sps.TransformBypass, _yOff + (x + MbY * _ls) * 16, _cbOff + chroma, _crOff + chroma, _ls, _uvls);
     }
 
@@ -524,6 +524,12 @@ internal sealed partial class H264Slice
         {
             int k = i + (i & 4), b = coef + i * 16, at = o + BlkX[k] * P.Size + BlkY[k] * ls;
             if (lossless) H264Pred.AddLossless<P>(d, at, ls, _mb, b, 4, _chromaPredMode == H264Pred.Vert8);
+            else if (!bypass && (i & 1) == 0 && _nnzCache[Scan8[16 + 16 * c + k]] != 0 && _nnzCache[Scan8[17 + 16 * c + k]] != 0)
+            {
+                // the next block, too, but never one without coefficients: a damaged macroblock may have left some behind
+                H264Idct.Add4Pair<P>(d, at, ls, _mb, b);
+                i++;
+            }
             else if (_nnzCache[Scan8[16 + 16 * c + k]] != 0)
             {
                 if (bypass) H264Idct.AddPixels<P>(d, at, ls, _mb, b, 4);

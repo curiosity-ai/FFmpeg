@@ -20,7 +20,8 @@ The standard report and all encoders are within 1.15x. Above it:
   is at 1.14x, 1.15-1.19x without AVX-512 (vertical scaler)
 - [ ] small: C probes AV1, FFV1, MJPEG, ProRes, H.261, H.263/FLV and APV without decoding the picture (`Decoder.ParametersOnly`), the port only HEVC and
   the translated decoders. Costs one picture per opened file
-- [ ] H.264 4:4:4 (spherical.mkv 1.48x), bbc2 1.20x; VP8 with changing frame size 1.21x
+- [x] H.264 4:4:4 (spherical.mkv 0.76x) and VP8 with changing frame size (1.05x)
+- [ ] h264/bbc2.sample.h264 1.16-1.20x: CABAC residuals 27 % of the profile, the rest flat; no easy gain left
 - [ ] some VVC clips at 1.16-1.27x (PHSH_B_1, DCI_A_3, FIELD_A_4, WPP_A_3, GDR_B_2)
 - [ ] filters and threads: measure again
 
