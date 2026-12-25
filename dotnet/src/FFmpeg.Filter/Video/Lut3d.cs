@@ -68,7 +68,7 @@ internal sealed class Lut3dRunner
             Span<float> r = _rows.AsSpan(0, n), g = _rows.AsSpan(n, n), b = _rows.AsSpan(2 * n, n);
             switch (Mode)
             {
-                case 0: Run<Nearest>(r[..w], g, b); break;
+                case 0: Nearest(r, g, b); break;
                 case 1: Run<Trilinear>(r[..w], g, b); break;
                 case 2: if (fma) Tetrahedral<FmaOp>(r, g, b); else Tetrahedral<PlainOp>(r, g, b); break;
                 case 3: Run<Pyramid>(r[..w], g, b); break;
@@ -184,6 +184,37 @@ internal sealed class Lut3dRunner
         }
     }
 
+    /// <summary>The rows have whole groups of eight positions.</summary>
+    private void Nearest(Span<float> pr, Span<float> pg, Span<float> pb)
+    {
+        ReadOnlySpan<Vector128<float>> lut = Lut.Values;
+        var size = Vector256.Create(Lut.Size);
+        for (; pr.Length >= 8; pr = pr[8..], pg = pg[8..], pb = pb[8..])
+        {
+            var at = (Round(Vector256.Create((ReadOnlySpan<float>)pr)) * size + Round(Vector256.Create((ReadOnlySpan<float>)pg))) * size + Round(Vector256.Create((ReadOnlySpan<float>)pb));
+            Four(lut, at.GetLower(), pr, pg, pb);
+            Four(lut, at.GetUpper(), pr[4..], pg[4..], pb[4..]);
+        }
+
+        // (int)(v + 0.5) in double precision
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Round(Vector256<float> v)
+        {
+            var i = Vector256.ConvertToInt32Native(v);
+            return i - Vector256.GreaterThanOrEqual(v - Vector256.ConvertToSingle(i), Vector256.Create(0.5f)).AsInt32();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void Four(ReadOnlySpan<Vector128<float>> lut, Vector128<int> at, Span<float> r, Span<float> g, Span<float> b)
+        {
+            Vector128<float> v0 = lut[at[0]], v1 = lut[at[1]], v2 = lut[at[2]], v3 = lut[at[3]];
+            Vector128<float> x = Vector128.ZipLower(v0, v2), y = Vector128.ZipLower(v1, v3);
+            Vector128.ZipLower(x, y).CopyTo(r);
+            Vector128.ZipUpper(x, y).CopyTo(g);
+            Vector128.ZipLower(Vector128.ZipUpper(v0, v2), Vector128.ZipUpper(v1, v3)).CopyTo(b);
+        }
+    }
+
     private interface IMadd { static abstract Vector128<float> Add(Vector128<float> sum, Vector128<float> a, Vector128<float> b); }
     private struct PlainOp : IMadd
     {
@@ -241,12 +272,6 @@ internal sealed class Lut3dRunner
                 pb[k] = v[2];
             }
         }
-    }
-
-    private struct Nearest : IInterpolation
-    {
-        public static Vector128<float> At(ReadOnlySpan<Vector128<float>> lut, int size, float r, float g, float b) =>
-            lut[((int)(r + 0.5) * size + (int)(g + 0.5)) * size + (int)(b + 0.5)];
     }
 
     /// <summary>The corners of the cell around a position; the letters are r, g, b.</summary>

@@ -140,8 +140,8 @@ public sealed class ShearFilter : VideoFilter
                 float ox = vsub * shx * y / hsub;
                 for (int x = 0; x < w; x++)
                 {
-                    int sx = (int)(x + ox - wx), sy = (int)(y + hsub * shy * x / vsub - wy);
-                    if (sx >= 0 && sx < w - 1 && sy >= 0 && sy < h - 1) T.Put(d, x, T.Get(src.Slice(sy * stride, w * T.Size), sx));
+                    int sx = float.ConvertToIntegerNative<int>(x + ox - wx), sy = float.ConvertToIntegerNative<int>(y + hsub * shy * x / vsub - wy);
+                    if ((uint)sx < (uint)(w - 1) && (uint)sy < (uint)(h - 1)) T.Put(d, x, T.Size == 1 ? src[sy * stride + sx] : T.Get(src[(sy * stride)..], sx));
                 }
             }
             return;

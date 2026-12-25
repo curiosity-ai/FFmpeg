@@ -169,6 +169,11 @@ public sealed class WaveformFilter : VideoScopeFilter
                     int at = ax.At + Math.Min(T.Get(s, x), limit) * ax.Level;
                     for (int n = x << sw; n < Math.Min(x + 1 << sw, length); n++) More<T>(d, at + n, add, limit);
                 }
+            else if (sh == 0)
+            {
+                int at = ax.At + y * ax.Along, sign = ax.Level;
+                for (int x = 0; x < w; x++) More<T>(d, at + (sign < 0 ? -Math.Min(T.Get(s, x), limit) : Math.Min(T.Get(s, x), limit)), add, limit);
+            }
             else
                 for (int x = 0; x < w; x++)
                 {

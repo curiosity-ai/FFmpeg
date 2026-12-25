@@ -435,6 +435,9 @@ public sealed class DeblockFilter : VideoFilter
         if (T.Size == 1 && max == 255 && Sse41.IsSupported)
             for (; start <= count - 8 && s.Length >= (start + 7) * step + 8; start += 8)
                 if (!Vertical8(s[(start * step)..], step)) return;
+        if (Sse2.IsSupported)
+            for (; start <= count - 4 && s.Length >= (start + 3) * step + 8 * T.Size; start += 4)
+                if (!Vertical4<T>(s[(start * step)..], step)) return;
         for (int i = start; i < count; i++)
         {
             var r = s.Slice(i * step, 6 * T.Size);
@@ -457,6 +460,53 @@ public sealed class DeblockFilter : VideoFilter
             }
             T.Put(r, 2, Math.Clamp(c + delta / 2, 0, max));
             T.Put(r, 3, Math.Clamp(d - delta / 2, 0, max));
+        }
+    }
+
+    /// <summary>Four lines of samples of any depth; false if one of them ends the edge.</summary>
+    private bool Vertical4<T>(Span<byte> s, int step) where T : struct, IPix
+    {
+        Vector128<ushort> l0 = Eight(s), l1 = Eight(s[step..]), l2 = Eight(s[(2 * step)..]), l3 = Eight(s[(3 * step)..]);
+        Vector128<uint> t0 = Sse2.UnpackLow(l0, l1).AsUInt32(), t1 = Sse2.UnpackLow(l2, l3).AsUInt32(), t2 = Sse2.UnpackHigh(l0, l1).AsUInt32(), t3 = Sse2.UnpackHigh(l2, l3).AsUInt32();
+        Vector128<ushort> ab = Sse2.UnpackLow(t0, t1).AsUInt16(), cd = Sse2.UnpackHigh(t0, t1).AsUInt16(), eg = Sse2.UnpackLow(t2, t3).AsUInt16(), rest = Sse2.UnpackHigh(t2, t3).AsUInt16();
+        Vector128<int> a = Vector128.WidenLower(ab).AsInt32(), b = Vector128.WidenUpper(ab).AsInt32(), c = Vector128.WidenLower(cd).AsInt32(), d = Vector128.WidenUpper(cd).AsInt32();
+        Vector128<int> e = Vector128.WidenLower(eg).AsInt32(), g = Vector128.WidenUpper(eg).AsInt32(), delta = d - c;
+        var on = Vector128.LessThan(Vector128.Abs(delta), Vector128.Create(_ath)) & Vector128.LessThan(Vector128.Abs(c - b), Vector128.Create(_bth));
+        if (_strong) on &= Vector128.LessThan(Vector128.Abs(e - g), Vector128.Create(_gth)) & Vector128.LessThan(Vector128.Abs(d - e), Vector128.Create(_dth));
+        else on &= Vector128.LessThan(Vector128.Abs(d - e), Vector128.Create(_gth));
+        // the lines before the first one that is not filtered
+        int lines = BitOperations.TrailingZeroCount(~on.ExtractMostSignificantBits());
+        if (lines == 0) return false;
+        on = Vector128.LessThan(Vector128.Create(0, 1, 2, 3), Vector128.Create(lines));
+        // divisions that round to zero
+        var sign = delta >>> 31;
+        Vector128<int> half = delta + sign >> 1, quarter = delta + (sign * 3) >> 2, eighth = delta + (sign * 7) >> 3, outer = _strong ? quarter : eighth;
+        if (_strong)
+        {
+            a = Pick(a + eighth, a);
+            g = Pick(g - eighth, g);
+        }
+        ab = Vector128.Narrow(a.AsUInt32(), Pick(b + outer, b).AsUInt32());
+        cd = Vector128.Narrow(Pick(c + half, c).AsUInt32(), Pick(d - half, d).AsUInt32());
+        eg = Vector128.Narrow(Pick(e - outer, e).AsUInt32(), g.AsUInt32());
+        t0 = Sse2.UnpackLow(ab, High(ab)).AsUInt32();
+        t1 = Sse2.UnpackLow(cd, High(cd)).AsUInt32();
+        t2 = Sse2.UnpackLow(eg, High(eg)).AsUInt32();
+        t3 = Sse2.UnpackLow(rest, High(rest)).AsUInt32();
+        Vector128<ulong> u0 = Sse2.UnpackLow(t0, t1).AsUInt64(), u1 = Sse2.UnpackHigh(t0, t1).AsUInt64(), v0 = Sse2.UnpackLow(t2, t3).AsUInt64(), v1 = Sse2.UnpackHigh(t2, t3).AsUInt64();
+        Put(s, Sse2.UnpackLow(u0, v0));
+        Put(s[step..], Sse2.UnpackHigh(u0, v0));
+        Put(s[(2 * step)..], Sse2.UnpackLow(u1, v1));
+        Put(s[(3 * step)..], Sse2.UnpackHigh(u1, v1));
+        return lines >= 4;
+
+        Vector128<int> Pick(Vector128<int> v, Vector128<int> old) => Vector128.ConditionalSelect(on, Vector128.Min(Vector128.Max(v, Vector128<int>.Zero), Vector128.Create(_max)), old);
+        static Vector128<ushort> High(Vector128<ushort> v) => Sse2.UnpackHigh(v.AsUInt64(), v.AsUInt64()).AsUInt16();
+        static Vector128<ushort> Eight(ReadOnlySpan<byte> s) => T.Size == 2 ? Vector128.Create(s[..16]).AsUInt16() : Vector128.WidenLower(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(s)).AsByte());
+        static void Put(Span<byte> d, Vector128<ulong> v)
+        {
+            if (T.Size == 2) v.AsByte().CopyTo(d);
+            else BinaryPrimitives.WriteUInt64LittleEndian(d, Vector128.Narrow(v.AsUInt16(), v.AsUInt16()).AsUInt64().ToScalar());
         }
     }
 

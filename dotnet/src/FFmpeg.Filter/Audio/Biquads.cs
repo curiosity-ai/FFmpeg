@@ -330,10 +330,10 @@ public sealed class BiquadFilter : Filter
             _section.Run(c, 0, b0[..half], b1, off);
             _section.CopyState(c);
             _section.Run(c, 1, b0[half..], b1[half..], off);
-            Reversed(b1, b2, unit);
+            FilterUtil.Reverse(b1, b2, unit);
             _section.ClearState(c);
             _section.Run(c, 1, b2, b2, off);
-            Reversed(b2, b1, unit);
+            FilterUtil.Reverse(b2, b1, unit);
             b1[..half].CopyTo(dst);
             b0[half..].CopyTo(b0);
         }
@@ -343,11 +343,6 @@ public sealed class BiquadFilter : Filter
         Graph.Recycle(f);
         if (drop) Graph.Recycle(d);
         else Send(0, d);
-    }
-
-    private static void Reversed(ReadOnlySpan<byte> s, Span<byte> d, int unit)
-    {
-        for (int i = 0, j = s.Length - unit; j >= 0; i += unit, j -= unit) s.Slice(j, unit).CopyTo(d.Slice(i, unit));
     }
 }
 

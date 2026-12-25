@@ -1,4 +1,5 @@
 // Port of libavfilter/vf_colorspace.c and colorspacedsp*.c (LGPL-2.1-or-later).
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
@@ -170,6 +171,16 @@ public sealed class ColorSpaceFilter : VideoFilter
         int w = f.Width, idepth = Depth, odepth = Out.Desc.Comp[0].Depth;
         var (ish, isv, osh, osv) = (In.Desc.Log2ChromaW, In.Desc.Log2ChromaH, Out.Desc.Log2ChromaW, Out.Desc.Log2ChromaH);
         int icw = w >> ish, ocw = w >> osh;
+        if (_fast && Avx2.IsSupported && icw >= 16 && (w & 1) == 0)
+        {
+            for (int y = 0; y < f.Height; y++)
+            {
+                int cy = y >> isv;
+                if (cy << isv == y) DirectChroma<TI, TO>(f.Row(1, cy, icw * TI.Size), f.Row(2, cy, icw * TI.Size), o.Row(1, cy, icw * TO.Size), o.Row(2, cy, icw * TO.Size), idepth, odepth);
+                DirectLuma<TI, TO>(f.Row(0, y, w * TI.Size), o.Row(0, y, w * TO.Size), 14 + idepth - odepth, (1 << odepth) - 1, ish != 0);
+            }
+            return;
+        }
         if (!_fast && _fsb) foreach (int[] e in _err) e.AsSpan().Fill(1 << 28 - odepth);
         for (int y = 0; y < f.Height; y += 2)
         {
@@ -212,6 +223,68 @@ public sealed class ColorSpaceFilter : VideoFilter
                     Pix.Store<TO>(_tmp[0].AsSpan(0, ocw), o.Row(p, (y >> osv) + i, ocw * TO.Size));
                 }
             }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<short> Load16<T>(ReadOnlySpan<byte> s, int x) where T : struct, IPix =>
+        T.Size == 1 ? Avx2.ConvertToVector256Int16(Vector128.Create(s.Slice(x, 16))) : Vector256.Create(s.Slice(2 * x, 32)).AsInt16();
+
+    /// <summary>Shifts, clips and stores 16 sums, which are in the order of the unpack instructions.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store16<T>(Span<byte> d, int x, Vector256<int> lo, Vector256<int> hi, Vector128<int> sh, Vector256<short> max) where T : struct, IPix
+    {
+        var v = Avx2.PackSignedSaturate(Avx2.ShiftRightArithmetic(lo, sh), Avx2.ShiftRightArithmetic(hi, sh));
+        if (T.Size == 1) Sse2.PackUnsignedSaturate(v.GetLower(), v.GetUpper()).CopyTo(d.Slice(x, 16));
+        else Vector256.Min(Vector256.Max(v, Vector256<short>.Zero), max).AsByte().CopyTo(d.Slice(2 * x, 32));
+    }
+
+    /// <summary>A row of the fast mode with at least 16 samples; the last vectors overlap. What u and v add to Y goes to _term[0].</summary>
+    private void DirectChroma<TI, TO>(ReadOnlySpan<byte> u, ReadOnlySpan<byte> v, Span<byte> du, Span<byte> dv, int idepth, int odepth) where TI : struct, IPix where TO : struct, IPix
+    {
+        int sh = 14 + idepth - odepth, rnd = 1 << sh - 1, n = u.Length / TI.Size;
+        var (ky, ku, kv) = (Pair(_direct[1], _direct[2]), Pair(_direct[4], _direct[5]), Pair(_direct[7], _direct[8]));
+        var (yo, co, off) = (Vector256.Create(rnd + (_offOut << sh)), Vector256.Create(rnd + (128 << odepth - 8 + sh)), Vector256.Create((short)(128 << idepth - 8)));
+        var (max, count) = (Vector256.Create((short)((1 << odepth) - 1)), Vector128.CreateScalar(sh));
+        Span<int> a = _term[0].AsSpan(0, n);
+        for (int x = 0; ; x = Math.Min(x + 16, n - 16))
+        {
+            Vector256<short> p = Load16<TI>(u, x) - off, q = Load16<TI>(v, x) - off, lo = Avx2.UnpackLow(p, q), hi = Avx2.UnpackHigh(p, q);
+            Vector256<int> l = Avx2.MultiplyAddAdjacent(lo, ky) + yo, h = Avx2.MultiplyAddAdjacent(hi, ky) + yo;
+            Avx2.Permute2x128(l, h, 0x20).CopyTo(a.Slice(x, 8));
+            Avx2.Permute2x128(l, h, 0x31).CopyTo(a.Slice(x + 8, 8));
+            Store16<TO>(du, x, Avx2.MultiplyAddAdjacent(lo, ku) + co, Avx2.MultiplyAddAdjacent(hi, ku) + co, count, max);
+            Store16<TO>(dv, x, Avx2.MultiplyAddAdjacent(lo, kv) + co, Avx2.MultiplyAddAdjacent(hi, kv) + co, count, max);
+            if (x == n - 16) return;
+        }
+
+        static Vector256<short> Pair(int a, int b) => Vector256.Create(a & 0xffff | b << 16).AsInt16();
+    }
+
+    private void DirectLuma<TI, TO>(ReadOnlySpan<byte> s, Span<byte> d, int sh, int limit, bool half) where TI : struct, IPix where TO : struct, IPix
+    {
+        int n = s.Length / TI.Size;
+        var (k, off, max, count) = (Vector256.Create((short)_direct[0]), Vector256.Create((short)_offIn), Vector256.Create((short)limit), Vector128.CreateScalar(sh));
+        ReadOnlySpan<int> a = _term[0].AsSpan(0, half ? n / 2 : n);
+        for (int x = 0; ; x = Math.Min(x + 16, n - 16))
+        {
+            var y = Load16<TI>(s, x) - off;
+            Vector256<short> pl = Avx2.MultiplyLow(y, k), ph = Avx2.MultiplyHigh(y, k);
+            Vector256<int> lo = Avx2.UnpackLow(pl, ph).AsInt32(), hi = Avx2.UnpackHigh(pl, ph).AsInt32();
+            if (half)
+            {
+                var t = Vector256.Create(a.Slice(x / 2, 8));
+                lo += Avx2.UnpackLow(t, t);
+                hi += Avx2.UnpackHigh(t, t);
+            }
+            else
+            {
+                Vector256<int> t = Vector256.Create(a.Slice(x, 8)), u = Vector256.Create(a.Slice(x + 8, 8));
+                lo += Avx2.Permute2x128(t, u, 0x20);
+                hi += Avx2.Permute2x128(t, u, 0x31);
+            }
+            Store16<TO>(d, x, lo, hi, count, max);
+            if (x == n - 16) return;
         }
     }
 

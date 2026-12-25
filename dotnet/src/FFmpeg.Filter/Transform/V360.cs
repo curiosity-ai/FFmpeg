@@ -543,6 +543,78 @@ public sealed class V360Filter : VideoFilter
         return x;
     }
 
+    /// <summary>Whole groups of eight pixels of 4 x 4 samples; returns the number of pixels.</summary>
+    private static int Cubic<T>(Span<byte> d, ReadOnlySpan<byte> s, ReadOnlySpan<int> first, ReadOnlySpan<int> positions, ReadOnlySpan<short> weights, int stride) where T : struct, IPix
+    {
+        int x = 0, width = d.Length / T.Size;
+        Span<ushort> t = stackalloc ushort[16];
+        for (; x <= width - 8; x += 8)
+        {
+            var f = first.Slice(x, 8);
+            var k = weights.Slice(x * 16, 128);
+            Vector256<int> a = Avx2.HorizontalAdd(Avx2.HorizontalAdd(Pixel(f[0], positions, s, x, stride, t, k), Pixel(f[1], positions, s, x + 1, stride, t, k[16..])),
+                Avx2.HorizontalAdd(Pixel(f[2], positions, s, x + 2, stride, t, k[32..]), Pixel(f[3], positions, s, x + 3, stride, t, k[48..])));
+            Vector256<int> b = Avx2.HorizontalAdd(Avx2.HorizontalAdd(Pixel(f[4], positions, s, x + 4, stride, t, k[64..]), Pixel(f[5], positions, s, x + 5, stride, t, k[80..])),
+                Avx2.HorizontalAdd(Pixel(f[6], positions, s, x + 6, stride, t, k[96..]), Pixel(f[7], positions, s, x + 7, stride, t, k[112..])));
+            var sum = Avx2.Permute2x128(a, b, 0x20) + Avx2.Permute2x128(a, b, 0x31);
+            T.Store8(d, x, Vector256.Min(Vector256.Max(sum >> 14, Vector256<int>.Zero), Vector256.Create(T.Size == 1 ? 255 : 65535)));
+        }
+        return x;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector256<int> Pixel(int p, ReadOnlySpan<int> positions, ReadOnlySpan<byte> s, int x, int stride, Span<ushort> t, ReadOnlySpan<short> k)
+        {
+            Vector256<short> v;
+            if (p < 0) v = Vector256.Create<ushort>(Scattered<T>(s, positions.Slice(x * 16, 16), t)).AsInt16();
+            else if (T.Size == 1) v = Avx2.ConvertToVector256Int16(Vector128.Create(U32(s, p), U32(s, p + stride), U32(s, p + 2 * stride), U32(s, p + 3 * stride)).AsByte());
+            else v = Vector256.Create(U64(s, p), U64(s, p + stride), U64(s, p + 2 * stride), U64(s, p + 3 * stride)).AsInt16();
+            return T.Size == 1 ? Avx2.MultiplyAddAdjacent(v, Vector256.Create(k[..16])) : Products(v, Vector256.Create(k[..16]));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ReadOnlySpan<ushort> Scattered<T>(ReadOnlySpan<byte> s, ReadOnlySpan<int> at, Span<ushort> t) where T : struct, IPix
+    {
+        for (int i = 0; i < at.Length; i++) t[i] = (ushort)T.Get(s, at[i]);
+        return t;
+    }
+
+    /// <summary>pmaddwd for unsigned samples: samples - 32768, which is added again with the sum of the weights.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> Products(Vector256<short> v, Vector256<short> k) =>
+        Avx2.MultiplyAddAdjacent(v ^ Vector256.Create(short.MinValue), k) + (Avx2.MultiplyAddAdjacent(Vector256<short>.One, k) << 15);
+
+    /// <summary>Whole groups of eight pixels of 2 x 2 samples of 16 bits; returns the number of pixels.</summary>
+    private static int Linear16(Span<byte> d, ReadOnlySpan<byte> s, ReadOnlySpan<int> first, ReadOnlySpan<int> positions, ReadOnlySpan<short> weights, int stride)
+    {
+        int x = 0, below = 2 * stride;
+        Span<ushort> t = stackalloc ushort[16];
+        for (; x <= d.Length / 2 - 8; x += 8)
+        {
+            var f = first.Slice(x, 8);
+            var k = weights.Slice(x * 4, 32);
+            Vector256<short> a, b;
+            if (Vector256.LessThanAny(Vector256.Create(f), Vector256<int>.Zero))
+            {
+                a = Vector256.Create<ushort>(Scattered<U16>(s, positions.Slice(4 * x, 16), t)).AsInt16();
+                b = Vector256.Create<ushort>(Scattered<U16>(s, positions.Slice(4 * x + 16, 16), t)).AsInt16();
+            }
+            else
+            {
+                a = Vector256.Create(Vector128.Create(One(s, f[0], below), One(s, f[1], below)), Vector128.Create(One(s, f[2], below), One(s, f[3], below))).AsInt16();
+                b = Vector256.Create(Vector128.Create(One(s, f[4], below), One(s, f[5], below)), Vector128.Create(One(s, f[6], below), One(s, f[7], below))).AsInt16();
+            }
+            var sum = Avx2.Permute4x64(Avx2.HorizontalAdd(Products(a, Vector256.Create(k[..16])), Products(b, Vector256.Create(k[16..]))).AsInt64(), 0xD8).AsInt32();
+            U16.Store8(d, x, Vector256.Min(Vector256.Max(sum >> 14, Vector256<int>.Zero), Vector256.Create(65535)));
+        }
+        return x;
+
+        // the 2 x 2 samples of one pixel
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ulong One(ReadOnlySpan<byte> s, int p, int below) =>
+            BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(2 * p, 4)) | (ulong)BinaryPrimitives.ReadUInt32LittleEndian(s.Slice(2 * p + below, 4)) << 32;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<int> Weighted(ReadOnlySpan<uint> quads, ReadOnlySpan<short> w)
     {
@@ -563,7 +635,7 @@ public sealed class V360Filter : VideoFilter
         }
         var weights = map.Weights.AsSpan(y * map.Width * size, d.Length * size);
         var positions = map.Positions.AsSpan(y * map.Width * size, d.Length * size);
-        int done = n == 2 && Avx2.IsSupported ? Linear8(d, s, first, positions, weights, stride) : 0;
+        int done = !Avx2.IsSupported ? 0 : n == 2 ? Linear8(d, s, first, positions, weights, stride) : n == 4 ? Cubic<U8>(d, s, first, positions, weights, stride) : 0;
         weights = weights[(done * size)..];
         positions = positions[(done * size)..];
         for (int x = done; x < d.Length; x++)
@@ -606,12 +678,15 @@ public sealed class V360Filter : VideoFilter
         var first = map.First.AsSpan(y * map.Width, w);
         if (n == 1)
         {
-            for (int x = 0; x < w; x++) BinaryPrimitives.WriteUInt16LittleEndian(d.Slice(2 * x, 2), U16(s, first[x]));
+            for (int x = 0; x < w; x++) BinaryPrimitives.WriteUInt16LittleEndian(d.Slice(2 * x, 2), Sample(s, first[x]));
             return;
         }
         var weights = map.Weights.AsSpan(y * map.Width * size, w * size);
         var positions = map.Positions.AsSpan(y * map.Width * size, w * size);
-        for (int x = 0; x < w; x++)
+        int done = !Avx2.IsSupported ? 0 : n == 2 ? Linear16(d, s, first, positions, weights, stride) : n == 4 ? Cubic<U16>(d, s, first, positions, weights, stride) : 0;
+        weights = weights[(done * size)..];
+        positions = positions[(done * size)..];
+        for (int x = done; x < w; x++)
         {
             int p = first[x], sum = 0;
             var k = weights[..size];
@@ -622,11 +697,11 @@ public sealed class V360Filter : VideoFilter
                 var v = Vector256.Create<short>(k);
                 sum = Vector256.Sum(Avx2.MultiplyAddAdjacent(t, v) + (Avx2.MultiplyAddAdjacent(Vector256<short>.One, v) << 15));
             }
-            else if (p >= 0 && n == 2) sum = k[0] * U16(s, p) + k[1] * U16(s, p + 1) + k[2] * U16(s, p + stride) + k[3] * U16(s, p + stride + 1);
+            else if (p >= 0 && n == 2) sum = k[0] * Sample(s, p) + k[1] * Sample(s, p + 1) + k[2] * Sample(s, p + stride) + k[3] * Sample(s, p + stride + 1);
             else
             {
                 var at = positions[..size];
-                for (int i = 0; i < k.Length; i++) sum += k[i] * U16(s, at[i]);
+                for (int i = 0; i < k.Length; i++) sum += k[i] * Sample(s, at[i]);
             }
             weights = weights[size..];
             positions = positions[size..];
@@ -638,5 +713,5 @@ public sealed class V360Filter : VideoFilter
     private static ulong U64(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadUInt64LittleEndian(s.Slice(2 * at, 8));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ushort U16(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(2 * at, 2));
+    private static ushort Sample(ReadOnlySpan<byte> s, int at) => BinaryPrimitives.ReadUInt16LittleEndian(s.Slice(2 * at, 2));
 }
