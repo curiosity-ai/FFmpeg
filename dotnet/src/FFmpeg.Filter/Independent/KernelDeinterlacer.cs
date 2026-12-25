@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <summary>Keeps one field and rebuilds the samples of the other one where the picture has changed since the last frame.</summary>
 internal sealed class KernelDeinterlacer : VideoFilter

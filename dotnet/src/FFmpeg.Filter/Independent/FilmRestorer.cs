@@ -1,17 +1,20 @@
 // pullup: inverse telecine. Independent implementation (LGPL-2.1-or-later), not derived from the GPL file of FFmpeg.
 // Sources: the field sequence of 2:3 pulldown and the recovery of film frames by matching neighbouring fields, as in the
-// introduction of doc/filters.texi for fieldmatch and pullup; "ffmpeg -h filter=pullup" for the options. The measure for combing, the rules
-// for groups of fields and the thresholds are own work; they were set with clips made by the telecine filter.
+// introduction of doc/filters.texi for fieldmatch and pullup; "ffmpeg -h filter=pullup" for the options. When frames come out was measured
+// (dotnet/licences/independent-filters.md). The measure for combing, the rules for groups of fields and the thresholds are own work; they were set
+// with clips made by the telecine filter.
 using System.Runtime.Intrinsics;
 using FFmpeg.Util;
 
-namespace FFmpeg.Filter;
+namespace FFmpeg.Filter.Independent;
 
 /// <summary>
 /// Splits the sequence of fields into groups of one to three fields that show the same moment, and makes one frame of each group.
 /// A field in the middle belongs to the neighbour with which it shows less combing. Where that is not clear (nothing moves, or everything does,
 /// as in video with 50 or 60 moments per second) fields stay together as they came. A single field between two groups is dropped.
 /// A field that is the same as the last one of its kind, while the picture moves, is the repeated one of a group of three.
+/// As in C, a group comes out with the input frame that has the third field after its first one, and gets the time stamp of that frame. Groups
+/// for which there is no such frame, at the end, are lost.
 /// </summary>
 internal sealed class FilmRestorer : VideoFilter
 {
@@ -47,12 +50,12 @@ internal sealed class FilmRestorer : VideoFilter
         Add(new(f, first));
         Add(new(f, 1 - first));
         // the end of a group of three depends on the field after it
-        while (_fields.Count >= 4) Emit();
+        while (_fields.Count >= 4) Emit(f.Pts);
     }
 
     protected override void OnEof(int pad, long pts)
     {
-        while (_fields.Count > 0) Emit();
+        while (_fields.Count > 0) Remove();
         base.OnEof(pad, pts);
     }
 
@@ -68,7 +71,8 @@ internal sealed class FilmRestorer : VideoFilter
         _fields.Add(f);
     }
 
-    private void Emit()
+    /// <param name="pts">The time stamp of the input frame that brought the third field after the first one of the group.</param>
+    private void Emit(long pts)
     {
         int n = Math.Min(2, _fields.Count);
         if (n == 2)
@@ -83,7 +87,7 @@ internal sealed class FilmRestorer : VideoFilter
             // two fields of an input frame are that frame
             int a = n == 3 && _fields[0].Frame != _fields[1].Frame ? 1 : 0;
             var o = _fields[a].Frame == _fields[a + 1].Frame ? Clone(_fields[a].Frame) : Weave(_fields[a], _fields[a + 1]);
-            o.Pts = _fields[0].Frame.Pts;
+            o.Pts = pts;
             Send(0, o);
         }
         for (int i = 0; i < n; i++) Remove();
