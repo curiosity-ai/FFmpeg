@@ -290,7 +290,7 @@ internal sealed partial class Vp8Encoder
     /// <summary>vp8cx_create_encoder_threads: C's choice of the number of threads.</summary>
     private void CreateThreads()
     {
-        int processors = Environment.ProcessorCount, sync = MbCols * 16 switch { < 640 => 1, <= 1280 => 4, <= 2560 => 8, _ => 16 }, count = 0;
+        int processors = Environment.ProcessorCount, sync = (MbCols * 16) switch { < 640 => 1, <= 1280 => 4, <= 2560 => 8, _ => 16 }, count = 0;
         if (processors > 1 && _oxcf.Threads > 1) count = Math.Min(Math.Min(_oxcf.Threads, processors) - 1, MbCols / sync - 1);
         if (count <= 0) return;
         var first = X;
