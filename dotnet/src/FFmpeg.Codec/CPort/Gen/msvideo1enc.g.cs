@@ -13,292 +13,28 @@ internal partial class MsVideo1Enc : Dsp
     public const int AV_CODEC_ID_MSVIDEO1 = 46;
     public const int AV_PIX_FMT_NONE = -1;
     public const int AV_PIX_FMT_RGB555LE = 39;
-    public const int AV_PKT_FLAG_KEY = 1;
     public const int FF_CODEC_CB_TYPE_ENCODE = 3;
-    public const int MODE_2COL = 2;
-    public const int MODE_8COL = 3;
-    public const int MODE_FILL = 1;
-    public const int MODE_SKIP = 0;
-    public const int SKIPS_MAX = 1023;
-    public const int SKIP_PREFIX = 33792;
 
     public static ReadOnlySpan<int> remap => [
         0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15,
     ];
 
-    public int encode_frame(AVCodecContext avctx, AVPacket pkt, AVFrame pict, ref int got_packet)
+    /// <summary>init encoder</summary>
+    public int encode_init(AVCodecContext avctx)
     {
         Msvideo1EncContext c = As<Msvideo1EncContext>(avctx.priv_data);
-        AVFrame p = pict;
-        PU16 src = default;
-        PU8 prevptr = default;
-        PU8 dst = default;
-        PU8 buf = default;
-        int keyframe = 0;
-        int no_skips = 1;
-        int i = 0;
-        int j = 0;
-        int k = 0;
-        int x = 0;
-        int y = 0;
-        int ret = 0;
-        int skips = 0;
-        int quality = 24;
-        if ((ret = ff_alloc_packet(avctx, pkt, avctx.width * avctx.height * 9 + 16384)) < 0)
+        c.avctx = avctx;
+        if (av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx) < 0)
         {
-            return ret;
+            return -1;
         }
-        dst = buf = pkt.data;
-        if (c.prev.IsNull)
+        if ((avctx.width & 3) != 0 || (avctx.height & 3) != 0)
         {
-            c.prev = PU8.Alloc((int)(ulong)(avctx.width * 3 * (avctx.height + 3)));
+            return -1;
         }
-        if (c.prev.IsNull)
-        {
-            return -ENOMEM;
-        }
-        prevptr = c.prev + avctx.width * 3 * ((avctx.height + 4 - 1 & ~3) - 1);
-        src = (p.data.V + p.linesize.V * ((avctx.height + 4 - 1 & ~3) - 1)).U16();
-        if (c.keyint >= avctx.keyint_min)
-        {
-            keyframe = 1;
-        }
-        for (y = 0; y < avctx.height; y += 4)
-        {
-            for (x = 0; x < avctx.width; x += 4)
-            {
-                int bestmode = MODE_SKIP;
-                int bestscore = INT_MAX;
-                int flags = 0;
-                int score = 0;
-                for (j = 0; j < 4; j++)
-                {
-                    for (i = 0; i < 4; i++)
-                    {
-                        ushort val = src[x + i - j * p.linesize.V / 2];
-                        for (k = 0; k < 3; k++)
-                        {
-                            c.block[(i + j * 4) * 3 + k] = c.block2[remap[i + j * 4] * 3 + k] = val >> 10 - k * 5 & 0x1F;
-                        }
-                    }
-                }
-                if (keyframe == 0)
-                {
-                    bestscore = 0;
-                    for (j = 0; j < 4; j++)
-                    {
-                        for (i = 0; i < 4 * 3; i++)
-                        {
-                            int t = prevptr[x * 3 + i - j * 3 * avctx.width] - c.block[i + j * 4 * 3];
-                            bestscore += t * t;
-                        }
-                    }
-                    bestscore /= quality;
-                }
-                // try to find optimal value to fill whole 4x4 block
-                score = 0;
-                ret = avpriv_elbg_do(ref c.elbg, c.block, 3, 16, c.avg, 1, 1, c.output, c.rnd, 0UL);
-                if (ret < 0)
-                {
-                    return ret;
-                }
-                if (c.avg.V == 1)
-                {
-                    c.avg.V = 0;
-                }
-                for (j = 0; j < 4; j++)
-                {
-                    for (i = 0; i < 4; i++)
-                    {
-                        for (k = 0; k < 3; k++)
-                        {
-                            int t2 = c.avg[k] - c.block[(i + j * 4) * 3 + k];
-                            score += t2 * t2;
-                        }
-                    }
-                }
-                score /= quality;
-                score += 2;
-                if (score < bestscore)
-                {
-                    bestscore = score;
-                    bestmode = MODE_FILL;
-                }
-                // search for optimal filling of 2-color block
-                score = 0;
-                ret = avpriv_elbg_do(ref c.elbg, c.block, 3, 16, c.codebook, 2, 1, c.output, c.rnd, 0UL);
-                if (ret < 0)
-                {
-                    return ret;
-                }
-                // last output value should be always 1, swap codebooks if needed
-                if (c.output[15] == 0)
-                {
-                    for (i = 0; i < 3; i++)
-                    {
-                        {
-                            byte SWAP_tmp = (byte)c.codebook[i + 3];
-                            c.codebook[i + 3] = c.codebook[i];
-                            c.codebook[i] = SWAP_tmp;
-                        }
-                    }
-                    for (i = 0; i < 16; i++)
-                    {
-                        c.output[i] ^= 1;
-                    }
-                }
-                for (j = 0; j < 4; j++)
-                {
-                    for (i = 0; i < 4; i++)
-                    {
-                        for (k = 0; k < 3; k++)
-                        {
-                            int t3 = c.codebook[c.output[i + j * 4] * 3 + k] - c.block[i * 3 + k + j * 4 * 3];
-                            score += t3 * t3;
-                        }
-                    }
-                }
-                score /= quality;
-                score += 6;
-                if (score < bestscore)
-                {
-                    bestscore = score;
-                    bestmode = MODE_2COL;
-                }
-                // search for optimal filling of 2-color 2x2 subblocks
-                score = 0;
-                for (i = 0; i < 4; i++)
-                {
-                    ret = avpriv_elbg_do(ref c.elbg, c.block2 + i * 4 * 3, 3, 4, c.codebook2 + i * 2 * 3, 2, 1, c.output2 + i * 4, c.rnd, 0UL);
-                    if (ret < 0)
-                    {
-                        return ret;
-                    }
-                }
-                // last value should be always 1, swap codebooks if needed
-                if (c.output2[15] == 0)
-                {
-                    for (i = 0; i < 3; i++)
-                    {
-                        {
-                            byte SWAP_tmp2 = (byte)c.codebook2[i + 21];
-                            c.codebook2[i + 21] = c.codebook2[i + 18];
-                            c.codebook2[i + 18] = SWAP_tmp2;
-                        }
-                    }
-                    for (i = 12; i < 16; i++)
-                    {
-                        c.output2[i] ^= 1;
-                    }
-                }
-                for (j = 0; j < 4; j++)
-                {
-                    for (i = 0; i < 4; i++)
-                    {
-                        for (k = 0; k < 3; k++)
-                        {
-                            int t4 = c.codebook2[(c.output2[remap[i + j * 4]] + (i & 2) + (j & 2) * 2) * 3 + k] - c.block[i * 3 + k + j * 4 * 3];
-                            score += t4 * t4;
-                        }
-                    }
-                }
-                score /= quality;
-                score += 18;
-                if (score < bestscore)
-                {
-                    bestscore = score;
-                    bestmode = MODE_8COL;
-                }
-                if (bestmode == MODE_SKIP)
-                {
-                    skips++;
-                    no_skips = 0;
-                }
-                if (bestmode != MODE_SKIP && skips != 0 || skips == SKIPS_MAX)
-                {
-                    bytestream_put_le16(ref dst, (uint)(skips | SKIP_PREFIX));
-                    skips = 0;
-                }
-                switch (bestmode)
-                {
-                    case MODE_FILL:
-                        bytestream_put_le16(ref dst, (uint)(c.avg.V << 10 | c.avg[1] << 5 | c.avg[2] | 0x8000));
-                        for (j = 0; j < 4; j++)
-                        {
-                            for (i = 0; i < 4; i++)
-                            {
-                                for (k = 0; k < 3; k++)
-                                {
-                                    prevptr[x * 3 + i * 3 + k - j * 3 * avctx.width] = (byte)c.avg[k];
-                                }
-                            }
-                        }
-                        break;
-                    case MODE_2COL:
-                        for (j = 0; j < 4; j++)
-                        {
-                            for (i = 0; i < 4; i++)
-                            {
-                                flags |= (c.output[i + j * 4] ^ 1) << i + j * 4;
-                                for (k = 0; k < 3; k++)
-                                {
-                                    prevptr[x * 3 + i * 3 + k - j * 3 * avctx.width] = (byte)c.codebook[c.output[i + j * 4] * 3 + k];
-                                }
-                            }
-                        }
-                        bytestream_put_le16(ref dst, (uint)flags);
-                        bytestream_put_le16(ref dst, (uint)(c.codebook.V << 10 | c.codebook[1] << 5 | c.codebook[2]));
-                        bytestream_put_le16(ref dst, (uint)(c.codebook[3] << 10 | c.codebook[4] << 5 | c.codebook[5]));
-                        break;
-                    case MODE_8COL:
-                        for (j = 0; j < 4; j++)
-                        {
-                            for (i = 0; i < 4; i++)
-                            {
-                                flags |= (c.output2[remap[i + j * 4]] ^ 1) << i + j * 4;
-                                for (k = 0; k < 3; k++)
-                                {
-                                    prevptr[x * 3 + i * 3 + k - j * 3 * avctx.width] = (byte)c.codebook2[(c.output2[remap[i + j * 4]] + (i & 2) + (j & 2) * 2) * 3 + k];
-                                }
-                            }
-                        }
-                        bytestream_put_le16(ref dst, (uint)flags);
-                        bytestream_put_le16(ref dst, (uint)(c.codebook2.V << 10 | c.codebook2[1] << 5 | c.codebook2[2] | 0x8000));
-                        for (i = 3; i < 24; i += 3)
-                        {
-                            bytestream_put_le16(ref dst, (uint)(c.codebook2[i] << 10 | c.codebook2[i + 1] << 5 | c.codebook2[i + 2]));
-                        }
-                        break;
-                }
-            }
-            src -= p.linesize.V << 1;
-            prevptr -= avctx.width * 3 * 4;
-        }
-        if (skips != 0)
-        {
-            bytestream_put_le16(ref dst, (uint)(skips | SKIP_PREFIX));
-        }
-        // EOF
-        bytestream_put_byte(ref dst, 0u);
-        bytestream_put_byte(ref dst, 0u);
-        if (no_skips != 0)
-        {
-            keyframe = 1;
-        }
-        if (keyframe != 0)
-        {
-            c.keyint = 0;
-        }
-        else
-        {
-            c.keyint++;
-        }
-        if (keyframe != 0)
-        {
-            pkt.flags |= AV_PKT_FLAG_KEY;
-        }
-        pkt.size = (int)(dst - buf);
-        got_packet = 1;
+        avctx.bits_per_coded_sample = 16;
+        c.keyint = avctx.keyint_min;
+        av_lfg_init(c.rnd, 1u);
         return 0;
     }
 
@@ -319,25 +55,6 @@ internal partial class MsVideo1Enc : Dsp
         public int keyint;
         public void CopyFrom(Msvideo1EncContext o) { avctx = o.avctx; elbg = o.elbg; rnd.CopyFrom(o.rnd); prev = o.prev; block.CopyFrom(o.block); block2.CopyFrom(o.block2); codebook.CopyFrom(o.codebook); codebook2.CopyFrom(o.codebook2); output.CopyFrom(o.output); output2.CopyFrom(o.output2); avg.CopyFrom(o.avg); bestpos = o.bestpos; keyint = o.keyint; }
         public void Clear() { avctx = null; elbg = null; rnd.Clear(); prev = default; block.Clear(48); block2.Clear(48); codebook.Clear(24); codebook2.Clear(24); output.Clear(48); output2.Clear(48); avg.Clear(3); bestpos = 0; keyint = 0; }
-    }
-
-    /// <summary>init encoder</summary>
-    public int encode_init(AVCodecContext avctx)
-    {
-        Msvideo1EncContext c = As<Msvideo1EncContext>(avctx.priv_data);
-        c.avctx = avctx;
-        if (av_image_check_size((uint)avctx.width, (uint)avctx.height, 0, avctx) < 0)
-        {
-            return -1;
-        }
-        if ((avctx.width & 3) != 0 || (avctx.height & 3) != 0)
-        {
-            return -1;
-        }
-        avctx.bits_per_coded_sample = 16;
-        c.keyint = avctx.keyint_min;
-        av_lfg_init(c.rnd, 1u);
-        return 0;
     }
 
     /// <summary>Uninit encoder</summary>
