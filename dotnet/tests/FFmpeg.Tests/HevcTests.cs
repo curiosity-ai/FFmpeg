@@ -97,6 +97,10 @@ public class HevcTests
         finally { File.Delete(tmp); }
     }
 
+    /// <summary>The scaling lists of a damaged PPS go on after its end: C reads the bytes that follow, and stops there.</summary>
+    [Fact]
+    public void DamagedPpsReadsPastTheEnd() => Reference.AssertDamagedSame("hevc-conformance/TILES_B_Cisco_1.bit", "244054:228 266319:210", Decode);
+
     /// <summary>The last frame carries the discard flag of the edit list.</summary>
     [Fact]
     public void DiscardedFrame() => AssertSame(Fate("mov/elst_ends_betn_b_and_i.mp4"), Decode);
