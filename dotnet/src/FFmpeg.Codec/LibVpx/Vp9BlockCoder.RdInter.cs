@@ -684,36 +684,38 @@ internal sealed partial class Vp9BlockCoder
         }
     }
 
-    /// <summary>The motion of the blocks next to this one decides which references and modes are tried; true to leave the mode out.</summary>
-    private bool SkipByMotionField(int bsize, int miRow, int miCol, int mode, int refFrame)
+    /// <summary>What <see cref="ReadMotionField"/> found: the reference of all blocks around this one when their vectors are the same, too; the reference they share for leaving out others.</summary>
+    private int _constantRef, _sharedRef;
+    private const int AnyRef = -2, NoSharedRef = -3;
+
+    /// <summary>Looks at the motion of the blocks next to this one, which decides which references and modes are tried.</summary>
+    private void ReadMotionField(int bsize, int miRow, int miCol)
     {
-        int w = Math.Min((int)Num8x8BlocksWideLookup[bsize], Tile.MiColEnd - miCol), h = Math.Min((int)Num8x8BlocksHighLookup[bsize], Tile.MiRowEnd - miRow), rf = NoRefFrame, stride = Cm.MiStride;
-        bool constant = true, skip = ChessBoard(bsize, miRow, miCol) == 0;
-        var mv = Mv.Invalid;
-        if (miRow - 1 >= Tile.MiRowStart)
+        int w = Math.Min((int)Num8x8BlocksWideLookup[bsize], Tile.MiColEnd - miCol), h = Math.Min((int)Num8x8BlocksHighLookup[bsize], Tile.MiRowEnd - miRow), stride = Cm.MiStride;
+        bool above = miRow - 1 >= Tile.MiRowStart, left = miCol - 1 >= Tile.MiColStart, constant = true, shared = true;
+        (_constantRef, _sharedRef) = (AnyRef, NoSharedRef);
+        if (!above && !left) return;
+        var grid = Grid;
+        var first = grid[above ? GridPos - stride : GridPos - 1]!;
+        Mv mv = first.Mv[0];
+        int rf = first.RefFrame[0];
+        if (above)
         {
-            var first = Grid[GridPos - stride]!;
-            (mv, rf) = (first.Mv[0], first.RefFrame[0]);
-            for (int i = 0; i < w; i++)
-            {
-                var m = Grid[GridPos - stride + i]!;
-                constant &= mv == m.Mv[0] && refFrame == m.RefFrame[0];
-                skip &= rf == m.RefFrame[0];
-            }
+            for (int i = 0; i < w; i++) Compare(grid[GridPos - stride + i]!);
+            // what is not valid above is taken from the left, as in C
+            if (left && mv == Mv.Invalid) mv = grid[GridPos - 1]!.Mv[0];
+            if (left && rf == NoRefFrame) (constant, rf) = (false, grid[GridPos - 1]!.RefFrame[0]);
         }
-        if (miCol - 1 >= Tile.MiColStart)
+        if (left)
+            for (int i = 0; i < h; i++) Compare(grid[GridPos + i * stride - 1]!);
+        _constantRef = constant && shared ? rf : NoSharedRef;
+        if (shared && rf > IntraFrame && ChessBoard(bsize, miRow, miCol) == 0) _sharedRef = rf;
+
+        void Compare(ModeInfo m)
         {
-            var first = Grid[GridPos - 1]!;
-            if (mv == Mv.Invalid) mv = first.Mv[0];
-            if (rf == NoRefFrame) rf = first.RefFrame[0];
-            for (int i = 0; i < h; i++)
-            {
-                var m = Grid[GridPos + i * stride - 1]!;
-                constant &= mv == m.Mv[0] && refFrame == m.RefFrame[0];
-                skip &= rf == m.RefFrame[0];
-            }
+            constant &= mv == m.Mv[0];
+            shared &= rf == m.RefFrame[0];
         }
-        return (skip && mode != NearestMv && mode != NewMv && rf > IntraFrame && refFrame != rf) || (constant && mode is NearMv or ZeroMv && constant);
     }
 
     /// <summary>Adds the rate of the skip flag, or gives up the coefficients when that is better; true when it does.</summary>
@@ -767,6 +769,33 @@ internal sealed partial class Vp9BlockCoder
         if (!SelectTxSize) SwapBlockBuffers(ctx, 1, 0, 0, planes);
         ZcoeffBlk.AsSpan(tx * 256, ctx.Units).CopyTo(ctx.ZcoeffBlk);
         ctx.SumYEobs = SumYEobs[tx];
+    }
+
+    /// <summary>The modes, by their number, that use one of the references of a mask.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint LeftOut(int references)
+    {
+        uint modes = 0;
+        for (int i = 0; i < RdOptions.MaxModes; i++)
+        {
+            int second = ModeOrder[i * 3 + 2];
+            if ((references & 1 << ModeOrder[i * 3 + 1]) != 0 || (second > 0 && (references & 1 << second) != 0)) modes |= 1u << i;
+        }
+        return modes;
+    }
+
+    /// <summary>The modes, by their number, whose references are both left out, or that are left out for their first one.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static uint LeftOut(int first, int second, ReadOnlySpan<int> modeSkip)
+    {
+        uint modes = 0;
+        // C takes the number of a reference that there is none of for the one of intra prediction
+        for (int i = 0; i < RdOptions.MaxModes; i++)
+        {
+            int r = ModeOrder[i * 3 + 1];
+            modes |= (uint)(first >> r & second >> Math.Max(0, (int)ModeOrder[i * 3 + 2]) | modeSkip[r] >> ModeOrder[i * 3]) << 31 >> 31 - i;
+        }
+        return modes;
     }
 
     /// <summary>vp9_rd_pick_inter_mode_sb.</summary>
@@ -869,22 +898,29 @@ internal sealed partial class Vp9BlockCoder
             m = end;
         }
 
+        bool prune = Sf.PruneSingleModeByMvDiff, schedule = Sf.ScheduleModeSearch, motionField = Sf.MotionFieldModeSearch;
+        if (motionField) ReadMotionField(bsize, miRow, miCol);
+        uint rectOut = rect ? LeftOut(ctx.SkipRefFrameMask) : 0, leftOut = LeftOut(refSkip0, refSkip1, modeSkip);
         for (int m = 0; m < RdOptions.MaxModes; m++)
         {
-            int index = tileMap[m], mode = ModeOrder[index * 3], refFrame = ModeOrder[index * 3 + 1], second = ModeOrder[index * 3 + 2], compModeCost = 0;
+            int index = tileMap[m];
+            if (prune && ModeOrder[index * 3 + 2] <= IntraFrame && ModeOrder[index * 3 + 1] != IntraFrame) singleModeRate[ModeOrder[index * 3 + 1] * 4 + ModeOrder[index * 3] - NearestMv] = int.MaxValue;
+            if ((rectOut >> index & 1) != 0) continue;
+            if (m == skipStart && bestIndex >= 0 && _bestMode.RefFrame[0] > IntraFrame) leftOut = LeftOut(refSkip0 | 0b1111 & ~(1 << _bestMode.RefFrame[0]), refSkip1, modeSkip);
+            if ((leftOut >> index & 1) != 0) continue;
+            if (bestSkippable && schedule) threshold[index] <<= 1;
+            if (bestRd < threshold[index]) continue;
+            int mode = ModeOrder[index * 3], refFrame = ModeOrder[index * 3 + 1], second = ModeOrder[index * 3 + 2], compModeCost = 0;
+            if (motionField)
+            {
+                if (_sharedRef != NoSharedRef && refFrame != _sharedRef && mode != NearestMv && mode != NewMv) continue;
+                if (mode is NearMv or ZeroMv && (_constantRef == AnyRef || _constantRef == refFrame)) continue;
+            }
             bool compound = second > IntraFrame, excluded = false, skip2 = false;
             long rd = long.MaxValue;
             ModeCost c = default;
             c.TotalSse = long.MaxValue;
             Array.Clear(SumYEobs);
-            if (!compound && refFrame != IntraFrame && Sf.PruneSingleModeByMvDiff) singleModeRate[refFrame * 4 + mode - NearestMv] = int.MaxValue;
-            if (rect && ((ctx.SkipRefFrameMask & 1 << refFrame) != 0 || (second > 0 && (ctx.SkipRefFrameMask & 1 << second) != 0))) continue;
-            if (m == skipStart && bestIndex >= 0 && _bestMode.RefFrame[0] > IntraFrame) refSkip0 |= 0b1111 & ~(1 << _bestMode.RefFrame[0]);
-            if ((refSkip0 & 1 << refFrame) != 0 && (refSkip1 & 1 << Math.Max(0, second)) != 0) continue;
-            if ((modeSkip[refFrame] & 1 << mode) != 0) continue;
-            if (bestSkippable && Sf.ScheduleModeSearch) threshold[index] <<= 1;
-            if (bestRd < threshold[index]) continue;
-            if (Sf.MotionFieldModeSearch && SkipByMotionField(bsize, miRow, miCol, mode, refFrame)) continue;
             if (compound)
             {
                 if (!Cpi.AllowCompInterInter || Cm.SignBias[refFrame] == Cm.SignBias[second] || (refFlags & 1 << (second - 1)) == 0 || segRef) continue;
