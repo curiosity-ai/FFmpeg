@@ -145,7 +145,11 @@ internal sealed partial class VvcDsp<P>
     }
 
     /// <summary>Repeats the first of the four values of each of two blocks.</summary>
-    private static Vector256<byte> AlfFirstClip => Vector256.Create(0x0100010001000100, 0x0908090809080908, 0x0100010001000100, 0x0908090809080908).AsByte();
+    private static Vector256<byte> AlfFirstClip
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Vector256.Create(0x0100010001000100, 0x0908090809080908, 0x0100010001000100, 0x0908090809080908).AsByte();
+    }
 
     /// <summary>Four rows of 16 samples (or <paramref name="n"/>, if that is less).</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

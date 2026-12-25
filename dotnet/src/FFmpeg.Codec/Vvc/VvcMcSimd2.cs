@@ -54,11 +54,7 @@ internal sealed partial class VvcDsp<P>
         : Vector512.Create(new ReadOnlySpan<byte>(a, i, 64)).AsInt16();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector512<short> Taps512(ulong f, int k)
-    {
-        uint t = (uint)(f >> 16 * k);
-        return Vector512.Create((ushort)(sbyte)t + (uint)((sbyte)(t >> 8) << 16)).AsInt16();
-    }
+    private static Vector512<short> Taps512(ulong f, int k) => Avx512F.BroadcastScalarToVector512(TapPair(f, k)).AsInt16();
 
     private static Vector512<short> Interleave512
     {
