@@ -2,6 +2,7 @@
 // contributors). See licences/kvazaar.txt.
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
 
 namespace FFmpeg.Codec.Kvazaar;
 
@@ -335,6 +336,7 @@ internal sealed partial class CtuEncoder
     // ---- Search with fractions ----
 
     private readonly byte[] _fractional = new byte[64 * 64 + 32];
+    private readonly FractionalPlanes _planes = new();
 
     /// <summary>search_frac: refines the vector in up to four steps, half pixels and then quarter pixels, each first straight and then diagonal.</summary>
     private void SearchFractions(ref MotionSearch m)
@@ -347,19 +349,32 @@ internal sealed partial class CtuEncoder
         // C adds the cost of the vector to an unsigned number, which cuts off the fraction.
         double bits = VectorBits(m, x * 4, y * 4, m.RefIndex);
         double cost = (uint)(Pixels.Satd(m.Source, m.SourceOffset, m.SourceStride, from, offset, stride, m.Width, m.Height) + bits * S.LambdaSqrt);
+        int wholeX = x * 4, wholeY = y * 4;
+        bool shared = Avx2.IsSupported;
+        if (shared)
+        {
+            from = ReferenceBlock(m.Ref, 0, left + x, top + y, m.Width, m.Height, FractionalPlanes.Margin, FractionalPlanes.Margin, out offset, out stride);
+            _planes.Start(from, offset, stride, m.Width, m.Height);
+        }
         x *= 2;
         y *= 2;
         for (int step = 0; step < level; step++)
         {
             int unit = step < 2 ? 2 : 1;
+            if (shared) _planes.Prepare(step, x * unit - wholeX, y * unit - wholeY);
             for (int i = next; i < next + 4; i++)
             {
                 int qx = (x + dx[i]) * unit, qy = (y + dy[i]) * unit;
                 if (!IsAllowed(m, qx, qy)) continue;
-                from = ReferenceBlock(m.Ref, 0, left + (qx >> 2), top + (qy >> 2), m.Width, m.Height, 3, 4, out offset, out stride);
-                _dsp.Predict(_fractional, 0, 64, from, offset, stride, m.Width, m.Height, qx & 3, qy & 3, true);
+                if (shared) (from, stride) = (_planes.Get(step, dx[i], dy[i], out offset), FractionalPlanes.Stride);
+                else
+                {
+                    from = ReferenceBlock(m.Ref, 0, left + (qx >> 2), top + (qy >> 2), m.Width, m.Height, 3, 4, out offset, out stride);
+                    _dsp.Predict(_fractional, 0, 64, from, offset, stride, m.Width, m.Height, qx & 3, qy & 3, true);
+                    (from, offset, stride) = (_fractional, 0, 64);
+                }
                 double tryBits = VectorBits(m, qx, qy, m.RefIndex);
-                double tryCost = (uint)(Pixels.SatdOfQuad(_fractional, 0, 64, m.Source, m.SourceOffset, m.SourceStride, m.Width, m.Height) + tryBits * S.LambdaSqrt);
+                double tryCost = (uint)(Pixels.SatdOfQuad(from, offset, stride, m.Source, m.SourceOffset, m.SourceStride, m.Width, m.Height) + tryBits * S.LambdaSqrt);
                 if (tryCost < cost) (cost, bits, best) = (tryCost, tryBits, i);
             }
             next += 4;

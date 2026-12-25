@@ -1,7 +1,9 @@
 // Port of kvazaar src/rdo.c, src/fast_coeff_cost.c and src/fast_coeff_cost.h (BSD-3-Clause; Copyright (c) 2021, Tampere University,
 // ITU/ISO/IEC, project contributors). See licences/kvazaar.txt.
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using FFmpeg.Codec.Dsp;
 
 namespace FFmpeg.Codec.Kvazaar;
@@ -11,19 +13,6 @@ internal sealed partial class CtuEncoder
     /// <summary>A bit in the fixed-point numbers of the rate-distortion optimised quantisation.</summary>
     private const int OneBit = 1 << 15;
     private const int MaxGreater2Flags = 1;
-
-    /// <summary>Cost of a bin by model state ^ bin.</summary>
-    private static ReadOnlySpan<int> FixedEntropyBits =>
-    [
-        32768, 32768, 30426, 35232, 28306, 37696, 26378, 40159, 24617, 42623, 23005, 45087, 21523, 47551, 20159, 50015,
-        18899, 52479, 17734, 54942, 16653, 57406, 15650, 59870, 14717, 62334, 13849, 64798, 13038, 67262, 12282, 69725,
-        11575, 72189, 10914, 74653, 10294, 77117, 9714, 79581, 9169, 82044, 8658, 84508, 8178, 86972, 7727, 89436,
-        7303, 91900, 6903, 94363, 6527, 96827, 6173, 99291, 5840, 101755, 5525, 104219, 5228, 106683, 4948, 109146,
-        4684, 111610, 4435, 114074, 4199, 116538, 3977, 119002, 3767, 121465, 3568, 123929, 3380, 126393, 3202, 128857,
-        3034, 131321, 2876, 133785, 2725, 136248, 2583, 138712, 2448, 141176, 2321, 143640, 2200, 146104, 2086, 148568,
-        1978, 151031, 1875, 153495, 1778, 155959, 1686, 158423, 1599, 160887, 1517, 163351, 1439, 165814, 1364, 168278,
-        1294, 170742, 1228, 173207, 1165, 175669, 1105, 178134, 1048, 180598, 994, 183061, 943, 185525, 895, 187989,
-    ];
 
     /// <summary>What a coefficient of 0, 1, 2 and more costs by QP, in 1/256 bit.</summary>
     private static ReadOnlySpan<ushort> FastCoeffWeights =>
@@ -79,7 +68,7 @@ internal sealed partial class CtuEncoder
         int rate = OneBit, baseLevel = greater1 ? greater2 ? 3 : 2 : 1;
         if (level >= baseLevel)
         {
-            rate += RemainingRate(level - baseLevel, rice);
+            rate += RemainingBits(level - baseLevel, rice) * OneBit;
             if (greater1)
             {
                 rate += one1;
@@ -91,14 +80,14 @@ internal sealed partial class CtuEncoder
         return rate;
     }
 
-    private static int RemainingRate(int symbol, int rice)
+    /// <summary>The bins of coeff_abs_level_remaining.</summary>
+    private static int RemainingBits(int symbol, int rice)
     {
         const int Prefix = 3;
-        if (symbol < Prefix << rice) return ((symbol >> rice) + 1 + rice) * OneBit;
-        int length = rice;
-        symbol -= Prefix << rice;
-        while (symbol >= 1 << length) symbol -= 1 << length++;
-        return (Prefix + length + 1 - rice + length) * OneBit;
+        if (symbol < Prefix << rice) return (symbol >> rice) + 1 + rice;
+        // The length grows by one for each range, each twice as large as the one before.
+        int length = BitOperations.Log2((uint)(symbol - (Prefix << rice) + (1 << rice)));
+        return Prefix + 1 - rice + 2 * length;
     }
 
     /// <summary>calc_last_bits for x or y.</summary>
@@ -108,144 +97,183 @@ internal sealed partial class CtuEncoder
         for (; i < Tables.GroupIndex[(1 << log2) - 1]; i++)
         {
             int state = models[first + offset + (i >> shift)];
-            rates[i] = sum + FixedEntropyBits[state];
-            sum += FixedEntropyBits[state ^ 1];
+            rates[i] = sum + Cabac.FixedEntropyBits[state];
+            sum += Cabac.FixedEntropyBits[state ^ 1];
         }
         rates[i] = sum;
     }
 
-    /// <summary>kvz_rdoq: chooses the levels, and where the coefficients end, by rate and distortion.</summary>
+    /// <summary>By position in the block: the levels before quantisation, in fixed point.</summary>
+    private readonly int[] _scaled = new int[32 * 32];
+    /// <summary>By position in a 4x4 group: the distortion of level 0, and of the rounded level and the one below it.</summary>
+    private readonly double[] _groupError0 = new double[16], _groupError = new double[16], _groupErrorBelow = new double[16];
+
+    /// <summary>Scales the coefficients and finds the 4x4 groups that would get levels by rounding, one bit per group in rows of eight.</summary>
+    private static ulong ScaleGroups(ReadOnlySpan<short> c, ReadOnlySpan<short> factors, Span<int> scaled, int log2, int round, int shift)
+    {
+        // The rounded level is not zero from this value on.
+        Vector256<int> limit = Vector256.Create((1 << shift) - round - 1), maximum = Vector256.Create(int.MaxValue - round);
+        int size = 1 << log2;
+        ulong groups = 0;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x += 8)
+            {
+                int at = y * size + x;
+                if (log2 == 2)
+                {
+                    Vector128<int> four = Vector128.Min(Vector128.Abs(Vector128.WidenLower(Vector64.Create(c.Slice(at, 4)).ToVector128())) *
+                        Vector128.WidenLower(Vector64.Create(factors.Slice(at, 4)).ToVector128()), maximum.GetLower());
+                    four.CopyTo(scaled[at..]);
+                    if (Vector128.GreaterThanAny(four, limit.GetLower())) groups = 1;
+                    continue;
+                }
+                Vector256<int> v = Vector256.Min(Product(Vector128.Abs(Vector128.Create(c.Slice(at, 8))), Vector128.Create(factors.Slice(at, 8))), maximum);
+                v.CopyTo(scaled.Slice(at, 8));
+                Vector256<long> any = Vector256.GreaterThan(v, limit).AsInt64();
+                if (any == Vector256<long>.Zero) continue;
+                uint bits = Vector256.GreaterThan(v, limit).ExtractMostSignificantBits();
+                groups |= (ulong)(((bits & 15) != 0 ? 1u : 0) | ((bits >> 4) != 0 ? 2u : 0)) << (y >> 2) * 8 + (x >> 2);
+            }
+        }
+        return groups;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> ToDouble(Vector128<int> v) =>
+        Avx.IsSupported ? Avx.ConvertToVector256Double(v) : Vector256.ConvertToDouble(Vector256.WidenLower(v.ToVector256()));
+
+    /// <summary>The distortion of level 0 for a 4x4 group.</summary>
+    private void ErrorsOfZero(ReadOnlySpan<int> scaled, ReadOnlySpan<double> scales, int size)
+    {
+        double[] zero = _groupError0;
+        for (int y = 0; y < 4; y++)
+        {
+            Vector256<double> v = ToDouble(Vector128.Create(scaled.Slice(y * size, 4)));
+            (v * v * Vector256.Create(scales.Slice(y * size, 4))).CopyTo(zero, y * 4);
+        }
+    }
+
+    /// <summary>The distortion of the rounded levels and of those one lower.</summary>
+    private void ErrorsOfLevels(ReadOnlySpan<int> scaled, ReadOnlySpan<double> scales, int size, int round, int shift)
+    {
+        double[] error = _groupError, below = _groupErrorBelow;
+        Vector128<int> add = Vector128.Create(round), step = Vector128.Create(1 << shift);
+        for (int y = 0; y < 4; y++)
+        {
+            Vector128<int> v = Vector128.Create(scaled.Slice(y * size, 4)), rest = v - (v + add >> shift << shift);
+            Vector256<double> e = ToDouble(rest), f = ToDouble(rest + step), scale = Vector256.Create(scales.Slice(y * size, 4));
+            (e * e * scale).CopyTo(error, y * 4);
+            (f * f * scale).CopyTo(below, y * 4);
+        }
+    }
+
+    /// <summary>kvz_rdoq: chooses the levels, and where the coefficients end, by rate and distortion. All sums are in the order of C.</summary>
     private void Rdoq(short[] coef, short[] levels, int lo, int log2, int plane, ScanOrder order, CuType type, int transformDepth)
     {
         bool luma = plane == 0, signHiding = _cfg.SignHiding;
         int size = 1 << log2, count = size * size, side = size >> 2, qp = ScaledQp(luma, S.Qp), shift = QuantShift + qp / 6 + (15 - 8 - log2);
-        int round = 1 << shift - 1, maximum = int.MaxValue - round, list = ListIndex(type, luma ? 0 : 1);
-        ReadOnlySpan<short> factors = _lists.Quant(log2 - 2, list, qp % 6).AsSpan(0, count), c = coef.AsSpan(0, count);
-        ReadOnlySpan<double> scales = _lists.ErrorScale(log2 - 2, list, qp % 6).AsSpan(0, count);
-        ReadOnlySpan<ushort> scan = Tables.Scan(order, log2), groupScan = Tables.GroupScan(order, log2);
-        ReadOnlySpan<byte> models = S.Cabac.Models;
-        ReadOnlySpan<int> entropy = FixedEntropyBits;
+        int round = 1 << shift - 1, list = ListIndex(type, luma ? 0 : 1);
+        ReadOnlySpan<short> c = coef.AsSpan(0, count);
+        Span<int> scaled = _scaled.AsSpan(0, count);
         Span<short> q = levels.AsSpan(lo, count);
         q.Clear();
-        int last = LastPosition(c, factors, scan, round, shift);
-        if (last < 0) return;
+        ulong possible = ScaleGroups(c, _lists.Quant(log2 - 2, list, qp % 6).AsSpan(0, count), scaled, log2, round, shift);
+        if (possible == 0) return;
+
+        ReadOnlySpan<double> scales = _lists.ErrorScale(log2 - 2, list, qp % 6).AsSpan(0, count);
+        ReadOnlySpan<ushort> scan = Tables.Scan(order, log2), groupScan = Tables.GroupScan(order, log2);
+        ReadOnlySpan<byte> models = S.Cabac.Models, allContexts = s_sigContexts.AsSpan((int)order * 80, 80), inner = s_fromEnd.AsSpan((int)order * 16, 16);
+        ReadOnlySpan<int> entropy = Cabac.FixedEntropyBits;
 
         double lambda = S.Lambda, uncoded = 0, baseCost = 0;
-        double[] costCoeff = _costCoeff, costSig = _costSig, costCoeff0 = _costCoeff0, costGroup = _costGroup;
-        int[] rateUp = _rateUp, rateDown = _rateDown, rateSig = _rateSig, deltas = _rdoqDelta;
-        int lastGroup = last >> 4, rice = 0, contextSet = last > 0 && luma ? 2 : 0, c1 = 1, ones = 0, twos = 0;
-        int oneModel = luma ? Ctx.OneLuma : Ctx.OneChroma, absModel = luma ? Ctx.AbsLuma : Ctx.AbsChroma, sigModel = luma ? Ctx.SigLuma : Ctx.SigChroma;
-        int groupModel = Ctx.SigGroup + (luma ? 0 : 2);
+        double[] costCoeff = _costCoeff, costSig = _costSig, costCoeff0 = _costCoeff0, costGroup = _costGroup, error0 = _groupError0;
+        int lastGroup = side * side - 1, last = 0, contextSet, c1 = 1;
+        while ((possible >> (groupScan[lastGroup] >> log2 - 2) * 8 + (groupScan[lastGroup] & side - 1) & 1) == 0) lastGroup--;
+        for (last = lastGroup * 16 + 15; scaled[scan[last]] + round >> shift == 0; last--) { }
+        contextSet = last > 0 && luma ? 2 : 0;
+        int sigModel = luma ? Ctx.SigLuma : Ctx.SigChroma, groupModel = Ctx.SigGroup + (luma ? 0 : 2);
+        int sigOffset = sigModel + (log2 == 2 ? 0 : log2 == 3 ? order == ScanOrder.Diagonal ? 9 : 15 : luma ? 21 : 12), used = log2 == 2 ? 9 : 3;
         ulong groups = 0;
+        // By context in the group: the bits of the flags for zero and not zero.
+        Span<int> zeroBits = stackalloc int[16], oneBits = stackalloc int[16];
+        Span<double> zeroCosts = stackalloc double[16];
 
         for (int group = lastGroup; group >= 0; group--)
         {
-            int position = groupScan[group], gx = position & side - 1, gy = position / side, pattern = GroupPattern(groups, gx, gy, side);
-            ReadOnlySpan<byte> contexts = SigContexts(log2, order, luma, group, pattern, out int contextOffset);
-            contextOffset += sigModel;
-            double sigCost = 0, sigCost0 = 0, codedLevels = 0, uncodedLevels = 0;
-            int before0 = 0;
-            bool any = false;
-            int start = group * 16;
-            for (int n = Math.Min(15, last - start); n >= 0; n--)
+            int position = groupScan[group], gx = position & side - 1, gy = position >> log2 - 2, pattern = GroupPattern(groups, gx, gy, side);
+            ReadOnlySpan<byte> contexts = allContexts.Slice(log2 == 2 ? 64 : pattern * 16, 16);
+            ReadOnlySpan<byte> sigStates = models.Slice(sigOffset + (luma && group > 0 ? 3 : 0), used);
+            for (int i = 0; i < sigStates.Length; i++)
             {
-                int i = start + n, pos = scan[i], level = Math.Min(Math.Abs((int)c[pos]) * factors[pos], maximum), highest = level + round >> shift;
-                double temp = scales[pos], err = level, cost0 = err * err * temp;
-                costCoeff0[i] = cost0;
-                uncoded += cost0;
-                int state1 = models[oneModel + 4 * contextSet + c1], state2 = models[absModel + contextSet];
-                int one0 = entropy[state1], one1 = entropy[state1 ^ 1], two0 = entropy[state2], two1 = entropy[state2 ^ 1];
-                bool greater1 = ones < MaxGreater1Flags, greater2 = twos < MaxGreater2Flags;
-
-                // kvz_get_coded_level
-                double cost = double.MaxValue, sig = 0, sigNow = 0;
-                int best = 0;
-                if (i != last)
-                {
-                    int state = models[pos == 0 ? sigModel : contextOffset + contexts[(pos >> log2 & 3) * 4 + (pos & 3)]];
-                    int zero = entropy[state], one = entropy[state ^ 1];
-                    if (highest < 3)
-                    {
-                        sig = lambda * zero;
-                        cost = cost0 + sig;
-                    }
-                    if (highest != 0) sigNow = lambda * one;
-                    if (signHiding) rateSig[pos] = one - zero;
-                }
-                else rateSig[pos] = 0;
-                if (highest != 0)
-                {
-                    for (int l = highest, lowest = Math.Max(1, highest - 1); l >= lowest; l--)
-                    {
-                        double e = level - l * (1 << shift);
-                        double now = e * e * temp + lambda * LevelRate(l, one0, one1, two0, two1, rice, greater1, greater2);
-                        now += sigNow;
-                        if (now < cost) (best, cost, sig) = (l, now, sigNow);
-                    }
-                }
-                costCoeff[i] = cost;
-                costSig[i] = sig;
-
-                if (signHiding)
-                {
-                    deltas[pos] = level - best * (1 << shift) >> shift - 8;
-                    if (best > 0)
-                    {
-                        int now = LevelRate(best, one0, one1, two0, two1, rice, greater1, greater2);
-                        rateUp[pos] = LevelRate(best + 1, one0, one1, two0, two1, rice, greater1, greater2) - now;
-                        rateDown[pos] = LevelRate(best - 1, one0, one1, two0, two1, rice, greater1, greater2) - now;
-                    }
-                    else rateUp[pos] = one0;
-                }
-                q[pos] = (short)best;
-                baseCost += cost;
-                if (best > 0)
-                {
-                    if (best >= (greater1 ? greater2 ? 3 : 2 : 1) && best > 3 << rice) rice = Math.Min(rice + 1, 4);
-                    ones++;
-                    if (best > 1)
-                    {
-                        c1 = 0;
-                        twos++;
-                    }
-                    else if (c1 is 1 or 2) c1++;
-                    any = true;
-                    codedLevels += cost - sig;
-                    uncodedLevels += cost0;
-                    if (n != 0) before0++;
-                }
-                sigCost += sig;
-                if (n == 0) sigCost0 = sig;
+                int state = sigStates[i], zero = entropy[state & 127];
+                zeroBits[i & 15] = zero;
+                oneBits[i & 15] = entropy[(state ^ 1) & 127];
+                zeroCosts[i & 15] = lambda * zero;
             }
+            // The first coefficient of all has a context of its own.
+            if (group == 0)
+            {
+                int state = models[sigModel];
+                zeroBits[15] = entropy[state];
+                oneBits[15] = entropy[state ^ 1];
+                zeroCosts[15] = lambda * zeroBits[15];
+            }
+            int start = group * 16, corner = scan[start], groupState = models[groupModel + (pattern != 0 ? 1 : 0)];
+            ErrorsOfZero(scaled[corner..], scales[corner..], size);
+
+            if ((possible >> gy * 8 + gx & 1) == 0)
+            {
+                // Nothing but zeros. The sums are local for speed.
+                double sum = 0, total = baseCost, all = uncoded;
+                for (int k = 0; k < inner.Length; k++)
+                {
+                    double error = error0[inner[k] & 15], sig = zeroCosts[(group == 0 && k == 15 ? 15 : contexts[k]) & 15];
+                    all += error;
+                    total += error + sig;
+                    sum += sig;
+                    if (group == 0) costSig[15 - k] = sig;
+                }
+                (uncoded, baseCost) = (all, total);
+                if (group == 0) break;
+                costGroup[group] = lambda * entropy[groupState];
+                baseCost += costGroup[group] - sum;
+                contextSet = (group == 1 || !luma ? 0 : 2) + (c1 == 0 ? 1 : 0);
+                c1 = 1;
+                continue;
+            }
+
+            ErrorsOfLevels(scaled[corner..], scales[corner..], size, round, shift);
+            GroupCosts g = default;
+            (g.Uncoded, g.Total) = (uncoded, baseCost);
+            QuantizeGroup(ref g, models, scaled, scan.Slice(start, 16), contexts, inner, q, zeroBits, oneBits, zeroCosts, group, last, contextSet, ref c1, luma, round, shift);
+            (uncoded, baseCost) = (g.Uncoded, g.Total);
             if (group == 0) break;
 
             // The next group starts with new contexts.
-            contextSet = group == 1 || !luma ? 0 : 2;
-            if (c1 == 0) contextSet++;
-            (c1, rice, ones, twos) = (1, 0, 0, 0);
-
-            int groupState = models[groupModel + (pattern != 0 ? 1 : 0)];
+            contextSet = (group == 1 || !luma ? 0 : 2) + (c1 == 0 ? 1 : 0);
+            c1 = 1;
             costGroup[group] = 0;
-            if (!any)
+            if (!g.Any)
             {
                 costGroup[group] = lambda * entropy[groupState];
-                baseCost += costGroup[group] - sigCost;
+                baseCost += costGroup[group] - g.Sig;
                 continue;
             }
             if (group < lastGroup)
             {
-                if (before0 == 0)
+                if (g.Before0 == 0)
                 {
-                    baseCost -= sigCost0;
-                    sigCost -= sigCost0;
+                    baseCost -= g.Sig0;
+                    g.Sig -= g.Sig0;
                 }
                 double zeroCost = baseCost;
                 costGroup[group] = lambda * entropy[groupState ^ 1];
                 baseCost += costGroup[group];
                 zeroCost += lambda * entropy[groupState];
-                zeroCost += uncodedLevels;
-                zeroCost -= codedLevels;
-                zeroCost -= sigCost;
+                zeroCost += g.UncodedLevels;
+                zeroCost -= g.CodedLevels;
+                zeroCost -= g.Sig;
                 if (zeroCost < baseCost)
                 {
                     baseCost = zeroCost;
@@ -271,27 +299,131 @@ internal sealed partial class CtuEncoder
         baseCost += lambda * entropy[cbfState ^ 1];
         int end = BestEnd(q, scan, groupScan, groups, order, log2, last, baseCost, bestCost, models, luma);
 
-        int sum = 0;
-        for (int i = 0; i < end; i++)
+        for (int group = last >> 4, at = last; group >= 0 && at >= end; group--)
         {
-            ref short level = ref q[scan[i]];
-            sum += level;
-            if (c[scan[i]] < 0) level = (short)-level;
+            int first = Math.Max(group * 16, end);
+            if ((groups >> (groupScan[group] >> log2 - 2) * 8 + (groupScan[group] & side - 1) & 1) != 0)
+            {
+                for (int i = Math.Min(at, group * 16 + 15); i >= first; i--) q[scan[i]] = 0;
+            }
         }
-        for (int i = end; i <= last; i++) q[scan[i]] = 0;
-        if (signHiding && sum >= 2) HideSignsRdoq(c, q, scan, end, qp);
+        if (end == 0) return;
+        Vector256<int> sums = Vector256<int>.Zero;
+        for (int i = 0; i < count; i += 16)
+        {
+            Vector256<short> level = Vector256.Create(q.Slice(i, 16)), sign = Vector256.Create(c.Slice(i, 16)) >> 15;
+            sums += Vector256.WidenLower(level) + Vector256.WidenUpper(level);
+            ((level ^ sign) - sign).CopyTo(q.Slice(i, 16));
+        }
+        if (signHiding && Vector256.Sum(sums) >= 2) HideSignsRdoq(c, q, scan, groups, groupScan, log2, end, qp);
     }
 
-    /// <summary>The last position with a level when rounding.</summary>
-    private static int LastPosition(ReadOnlySpan<short> c, ReadOnlySpan<short> factors, ReadOnlySpan<ushort> scan, int round, int shift)
+    /// <summary>The costs of a group of coefficients, and the sums over the block that go on.</summary>
+    private struct GroupCosts
     {
-        int maximum = int.MaxValue - round;
-        for (int i = scan.Length - 1; i >= 0; i--)
+        public double Total, Uncoded, Sig, Sig0, CodedLevels, UncodedLevels;
+        /// <summary>Levels that are not zero besides the first coefficient of the group.</summary>
+        public int Before0;
+        public bool Any;
+    }
+
+    /// <summary>Chooses the levels of a group that has some.</summary>
+    private void QuantizeGroup(ref GroupCosts g, ReadOnlySpan<byte> models, ReadOnlySpan<int> scaled, ReadOnlySpan<ushort> scan, ReadOnlySpan<byte> contexts,
+        ReadOnlySpan<byte> inner, Span<short> q, ReadOnlySpan<int> zeroBits, ReadOnlySpan<int> oneBits, ReadOnlySpan<double> zeroCosts, int group, int last,
+        int contextSet, ref int c1, bool luma, int round, int shift)
+    {
+        ReadOnlySpan<int> entropy = Cabac.FixedEntropyBits;
+        double[] costCoeff = _costCoeff, costSig = _costSig, costCoeff0 = _costCoeff0, error0 = _groupError0, errors = _groupError, errorsBelow = _groupErrorBelow;
+        int[] rateUp = _rateUp, rateDown = _rateDown, rateSig = _rateSig, deltas = _rdoqDelta;
+        double lambda = S.Lambda, sumSig = 0, codedLevels = 0, uncodedLevels = 0, sum = g.Total, uncoded = g.Uncoded;
+        bool signHiding = _cfg.SignHiding, greater1 = true, greater2 = true;
+        int start = group * 16, ones = 0, twos = 0, rice = 0, one = c1;
+        ReadOnlySpan<byte> oneStates = models.Slice((luma ? Ctx.OneLuma : Ctx.OneChroma) + 4 * contextSet, 4);
+        int state1 = oneStates[one & 3], state2 = models[(luma ? Ctx.AbsLuma : Ctx.AbsChroma) + contextSet];
+        int one0 = entropy[state1], one1 = entropy[state1 ^ 1], two0 = entropy[state2], two1 = entropy[state2 ^ 1];
+        double cost0 = 0, sig = 0;
+        scan = scan[..16];
+        for (int n = Math.Min(15, last - start); n >= 0; n--)
         {
-            int pos = scan[i];
-            if (Math.Min(Math.Abs((int)c[pos]) * factors[pos], maximum) + round >> shift > 0) return i;
+            int k = 15 - n, i = start + n, pos = scan[n], level = scaled[pos], highest = level + round >> shift, r = inner[k & 15] & 15;
+            int context = group == 0 && n == 0 ? 15 : contexts[k & 15] & 15;
+            cost0 = error0[r];
+            uncoded += cost0;
+            costCoeff0[i] = cost0;
+            if (highest == 0)
+            {
+                sig = zeroCosts[context];
+                sum += cost0 + sig;
+                costSig[i] = sig;
+                if (signHiding)
+                {
+                    rateSig[pos] = oneBits[context] - zeroBits[context];
+                    deltas[pos] = level >> shift - 8;
+                    rateUp[pos] = one0;
+                }
+                sumSig += sig;
+                continue;
+            }
+
+            // kvz_get_coded_level
+            double cost = double.MaxValue, sigNow = 0;
+            int best = 0;
+            sig = 0;
+            if (i != last)
+            {
+                if (highest < 3)
+                {
+                    sig = zeroCosts[context];
+                    cost = cost0 + sig;
+                }
+                sigNow = lambda * oneBits[context];
+                rateSig[pos] = oneBits[context] - zeroBits[context];
+            }
+            else rateSig[pos] = 0;
+            double now = errors[r] + lambda * LevelRate(highest, one0, one1, two0, two1, rice, greater1, greater2);
+            now += sigNow;
+            if (now < cost) (best, cost, sig) = (highest, now, sigNow);
+            if (highest > 1)
+            {
+                now = errorsBelow[r] + lambda * LevelRate(highest - 1, one0, one1, two0, two1, rice, greater1, greater2);
+                now += sigNow;
+                if (now < cost) (best, cost, sig) = (highest - 1, now, sigNow);
+            }
+            costCoeff[i] = cost;
+            costSig[i] = sig;
+            q[pos] = (short)best;
+            sum += cost;
+            sumSig += sig;
+            if (signHiding)
+            {
+                deltas[pos] = level - best * (1 << shift) >> shift - 8;
+                if (best > 0)
+                {
+                    int rate = LevelRate(best, one0, one1, two0, two1, rice, greater1, greater2);
+                    rateUp[pos] = LevelRate(best + 1, one0, one1, two0, two1, rice, greater1, greater2) - rate;
+                    rateDown[pos] = LevelRate(best - 1, one0, one1, two0, two1, rice, greater1, greater2) - rate;
+                }
+                else rateUp[pos] = one0;
+            }
+            if (best == 0) continue;
+            if (best >= (greater1 ? greater2 ? 3 : 2 : 1) && best > 3 << rice) rice = Math.Min(rice + 1, 4);
+            greater1 = ++ones < MaxGreater1Flags;
+            if (best > 1)
+            {
+                one = 0;
+                greater2 = ++twos < MaxGreater2Flags;
+            }
+            else if (one is 1 or 2) one++;
+            state1 = oneStates[one & 3];
+            one0 = entropy[state1 & 127];
+            one1 = entropy[(state1 ^ 1) & 127];
+            codedLevels += cost - sig;
+            uncodedLevels += cost0;
+            if (n != 0) g.Before0++;
+            g.Any = true;
         }
-        return -1;
+        c1 = one;
+        (g.Total, g.Uncoded, g.Sig, g.Sig0, g.CodedLevels, g.UncodedLevels) = (sum, uncoded, sumSig, sig, codedLevels, uncodedLevels);
     }
 
     /// <summary>Where the coefficients should end, which is one position after the last or 0 for none.</summary>
@@ -334,7 +466,7 @@ internal sealed partial class CtuEncoder
     }
 
     /// <summary>kvz_rdoq_sign_hiding: makes the parity of the levels of a group tell the sign of its first level.</summary>
-    private void HideSignsRdoq(ReadOnlySpan<short> c, Span<short> q, ReadOnlySpan<ushort> scan, int end, int qp)
+    private void HideSignsRdoq(ReadOnlySpan<short> c, Span<short> q, ReadOnlySpan<ushort> scan, ulong groups, ReadOnlySpan<ushort> groupScan, int log2, int end, int qp)
     {
         int[] rateUp = _rateUp, rateDown = _rateDown, rateSig = _rateSig, deltas = _rdoqDelta;
         int scale = ScalingLists.DequantScales[qp % 6];
@@ -343,6 +475,7 @@ internal sealed partial class CtuEncoder
         int lastGroup = end - 1 >> 4;
         for (int group = lastGroup; group >= 0; group--)
         {
+            if ((groups >> (groupScan[group] >> log2 - 2) * 8 + (groupScan[group] & (1 << log2 - 2) - 1) & 1) == 0) continue;
             ReadOnlySpan<ushort> s = scan.Slice(group * 16, 16);
             int first = 16, last = -1, sum = 0;
             for (int n = 0; n < s.Length; n++)

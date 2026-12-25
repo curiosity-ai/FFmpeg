@@ -29,15 +29,6 @@ internal struct Cabac
         (OnlyCount, Update) = (false, false);
     }
 
-    /// <summary>Starts counting at zero, with the models as they are.</summary>
-    public void StartCounting()
-    {
-        (_low, _range, _bitsLeft, _bufferedBytes, _bufferedByte) = (0, 510, 23, 0, 0xff);
-        OnlyCount = true;
-    }
-
-    public readonly int CountedBits => 23 - _bitsLeft + (_bufferedBytes << 3);
-
     public void InitModels(int qp, SliceType slice)
     {
         ReadOnlySpan<byte> values = Ctx.InitValues.Slice((int)slice * Ctx.Count, Ctx.Count);
@@ -55,17 +46,16 @@ internal struct Cabac
         uint s = state;
         uint lps = LpsRange[(int)((s >> 1 & 63) * 4 + (_range >> 6 & 3))];
         uint range = _range - lps;
+        state = NextState[(int)(s * 2 + (uint)bin & 255)];
         if ((uint)bin != (s & 1))
         {
             int shift = BitOperations.LeadingZeroCount(lps) - 23; // lps is at least 6: renorm_table[lps >> 3]
             _low = _low + range << shift;
             _range = lps << shift;
-            state = NextStateLps[(int)(s & 127)];
             _bitsLeft -= shift;
         }
         else
         {
-            state = NextStateMps[(int)(s & 127)];
             if (range >= 256) { _range = range; return; }
             _low <<= 1;
             _range = range << 1;
@@ -77,12 +67,76 @@ internal struct Cabac
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void EncodeBin(int model, bool bin) => EncodeBin(model, bin ? 1 : 0);
 
-    /// <summary>CABAC_FBITS_UPDATE: adds the cost of a bin when counting, and codes it when the models are to be updated.</summary>
+    /// <summary>
+    /// CABAC_FBITS_UPDATE: codes a bin, or adds its cost when counting. Then only the models change, as nothing else is of interest.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void AddBits(int model, int bin, ref double bits)
     {
-        if (OnlyCount) bits += Cost(model, bin);
-        if (Update) EncodeBin(model, bin);
+        if (!OnlyCount)
+        {
+            EncodeBin(model, bin);
+            return;
+        }
+        ref byte state = ref Models[model];
+        int s = state;
+        bits += EntropyBits[(s ^ bin) & 127];
+        if (Update) state = NextState[(s * 2 + bin) & 255];
+    }
+
+    /// <summary>Codes bins given as 2 * model + bin.</summary>
+    public void EncodeBins(ReadOnlySpan<ushort> bins)
+    {
+        uint low = _low, range = _range;
+        int left = _bitsLeft;
+        Span<byte> models = Models;
+        foreach (ushort b in bins)
+        {
+            ref byte state = ref models[b >> 1];
+            uint s = state, lps = LpsRange[(int)((s >> 1 & 63) * 4 + (range >> 6 & 3))];
+            state = NextState[(int)(s * 2 + (b & 1u) & 255)];
+            range -= lps;
+            if (((b ^ s) & 1) != 0)
+            {
+                int shift = BitOperations.LeadingZeroCount(lps) - 23;
+                low = low + range << shift;
+                range = lps << shift;
+                left -= shift;
+            }
+            else
+            {
+                // At most one bit: the range of the probable symbol is at least 128.
+                int shift = (int)(range >> 8 ^ 1);
+                low <<= shift;
+                range <<= shift;
+                left -= shift;
+            }
+            if (left >= 12) continue;
+            (_low, _bitsLeft) = (low, left);
+            Write();
+            (low, left) = (_low, _bitsLeft);
+        }
+        (_low, _range, _bitsLeft) = (low, range, left);
+    }
+
+    /// <summary>The cost of bins given as 2 * model + bin, in 1/32768 bit.</summary>
+    public int CountBins(ReadOnlySpan<ushort> bins)
+    {
+        Span<byte> models = Models;
+        int sum = 0;
+        if (!Update)
+        {
+            foreach (ushort b in bins) sum += FixedEntropyBits[(models[b >> 1] ^ b & 1) & 127];
+            return sum;
+        }
+        foreach (ushort b in bins)
+        {
+            ref byte state = ref models[b >> 1];
+            int s = state, bin = b & 1;
+            sum += FixedEntropyBits[(s ^ bin) & 127];
+            state = NextState[(s * 2 + bin) & 255];
+        }
+        return sum;
     }
 
     /// <summary>CTX_ENTROPY_FBITS.</summary>
@@ -110,6 +164,7 @@ internal struct Cabac
 
     public void EncodeBypass(bool bin)
     {
+        if (OnlyCount) return;
         _low <<= 1;
         if (bin) _low += _range;
         if (--_bitsLeft < 12) Write();
@@ -117,6 +172,7 @@ internal struct Cabac
 
     public void EncodeBypass(uint bins, int count)
     {
+        if (OnlyCount) return;
         while (count > 8)
         {
             count -= 8;
@@ -136,7 +192,7 @@ internal struct Cabac
         uint lead = _low >> 24 - _bitsLeft;
         _bitsLeft += 8;
         _low &= 0xffffffffu >> _bitsLeft;
-        if (OnlyCount || lead == 0xff) { _bufferedBytes++; return; }
+        if (lead == 0xff) { _bufferedBytes++; return; }
         if (_bufferedBytes == 0)
         {
             (_bufferedBytes, _bufferedByte) = (1, lead);
@@ -171,8 +227,7 @@ internal struct Cabac
         if (level < 3 << rice)
         {
             length = level >> rice;
-            EncodeBypass((1u << length + 1) - 2, length + 1);
-            EncodeBypass((uint)(level & (1 << rice) - 1), rice);
+            EncodeBypass((1u << length + 1) - 2 << rice | (uint)(level & (1 << rice) - 1), length + 1 + rice);
             return length + 1 + rice;
         }
         length = rice;
@@ -212,20 +267,17 @@ internal struct Cabac
         return count;
     }
 
-    private static ReadOnlySpan<byte> NextStateMps =>
+    /// <summary>The next state of a model by 2 * state + bin; the lowest bit of a state is the probable symbol.</summary>
+    private static ReadOnlySpan<byte> NextState =>
     [
-        2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33,
-        34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65,
-        66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97,
-        98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 124, 125, 126, 127,
-    ];
-
-    private static ReadOnlySpan<byte> NextStateLps =>
-    [
-        1, 0, 0, 1, 2, 3, 4, 5, 4, 5, 8, 9, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 18, 19, 22, 23, 22, 23, 24, 25,
-        26, 27, 26, 27, 30, 31, 30, 31, 32, 33, 32, 33, 36, 37, 36, 37, 38, 39, 38, 39, 42, 43, 42, 43, 44, 45, 44, 45, 46, 47, 48, 49,
-        48, 49, 50, 51, 52, 53, 52, 53, 54, 55, 54, 55, 56, 57, 58, 59, 58, 59, 60, 61, 60, 61, 60, 61, 62, 63, 64, 65, 64, 65, 66, 67,
-        66, 67, 66, 67, 68, 69, 68, 69, 70, 71, 70, 71, 70, 71, 72, 73, 72, 73, 72, 73, 74, 75, 74, 75, 74, 75, 76, 77, 76, 77, 126, 127,
+        2, 1, 0, 3, 4, 0, 1, 5, 6, 2, 3, 7, 8, 4, 5, 9, 10, 4, 5, 11, 12, 8, 9, 13, 14, 8, 9, 15, 16, 10, 11, 17,
+        18, 12, 13, 19, 20, 14, 15, 21, 22, 16, 17, 23, 24, 18, 19, 25, 26, 18, 19, 27, 28, 22, 23, 29, 30, 22, 23, 31, 32, 24, 25, 33,
+        34, 26, 27, 35, 36, 26, 27, 37, 38, 30, 31, 39, 40, 30, 31, 41, 42, 32, 33, 43, 44, 32, 33, 45, 46, 36, 37, 47, 48, 36, 37, 49,
+        50, 38, 39, 51, 52, 38, 39, 53, 54, 42, 43, 55, 56, 42, 43, 57, 58, 44, 45, 59, 60, 44, 45, 61, 62, 46, 47, 63, 64, 48, 49, 65,
+        66, 48, 49, 67, 68, 50, 51, 69, 70, 52, 53, 71, 72, 52, 53, 73, 74, 54, 55, 75, 76, 54, 55, 77, 78, 56, 57, 79, 80, 58, 59, 81,
+        82, 58, 59, 83, 84, 60, 61, 85, 86, 60, 61, 87, 88, 60, 61, 89, 90, 62, 63, 91, 92, 64, 65, 93, 94, 64, 65, 95, 96, 66, 67, 97,
+        98, 66, 67, 99, 100, 66, 67, 101, 102, 68, 69, 103, 104, 68, 69, 105, 106, 70, 71, 107, 108, 70, 71, 109, 110, 70, 71, 111, 112, 72, 73, 113,
+        114, 72, 73, 115, 116, 72, 73, 117, 118, 74, 75, 119, 120, 74, 75, 121, 122, 74, 75, 123, 124, 76, 77, 125, 124, 76, 77, 125, 126, 126, 127, 127,
     ];
 
     private static ReadOnlySpan<byte> LpsRange =>
@@ -238,6 +290,19 @@ internal struct Cabac
         18, 22, 26, 30, 17, 21, 25, 28, 16, 20, 23, 27, 15, 19, 22, 25, 14, 18, 21, 24, 14, 17, 20, 23, 13, 16, 19, 22, 12, 15, 18, 21,
         12, 14, 17, 20, 11, 14, 16, 19, 11, 13, 15, 18, 10, 12, 15, 17, 10, 12, 14, 16, 9, 11, 13, 15, 9, 11, 12, 14, 8, 10, 12, 14,
         8, 9, 11, 13, 7, 9, 11, 12, 7, 9, 10, 12, 7, 8, 10, 11, 6, 8, 9, 11, 6, 7, 9, 10, 6, 7, 8, 9, 2, 2, 2, 2,
+    ];
+
+    /// <summary>The cost of a bin in 1/32768 bit, indexed by model state ^ bin.</summary>
+    public static ReadOnlySpan<int> FixedEntropyBits =>
+    [
+        32768, 32768, 30426, 35232, 28306, 37696, 26378, 40159, 24617, 42623, 23005, 45087, 21523, 47551, 20159, 50015,
+        18899, 52479, 17734, 54942, 16653, 57406, 15650, 59870, 14717, 62334, 13849, 64798, 13038, 67262, 12282, 69725,
+        11575, 72189, 10914, 74653, 10294, 77117, 9714, 79581, 9169, 82044, 8658, 84508, 8178, 86972, 7727, 89436,
+        7303, 91900, 6903, 94363, 6527, 96827, 6173, 99291, 5840, 101755, 5525, 104219, 5228, 106683, 4948, 109146,
+        4684, 111610, 4435, 114074, 4199, 116538, 3977, 119002, 3767, 121465, 3568, 123929, 3380, 126393, 3202, 128857,
+        3034, 131321, 2876, 133785, 2725, 136248, 2583, 138712, 2448, 141176, 2321, 143640, 2200, 146104, 2086, 148568,
+        1978, 151031, 1875, 153495, 1778, 155959, 1686, 158423, 1599, 160887, 1517, 163351, 1439, 165814, 1364, 168278,
+        1294, 170742, 1228, 173207, 1165, 175669, 1105, 178134, 1048, 180598, 994, 183061, 943, 185525, 895, 187989,
     ];
 
     /// <summary>kvz_f_entropy_bits: the cost of a bin in bits, indexed by model state ^ bin.</summary>

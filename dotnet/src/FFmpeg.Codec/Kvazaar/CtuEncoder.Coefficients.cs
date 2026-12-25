@@ -1,6 +1,8 @@
 // Port of kvazaar src/strategies/generic/encode_coding_tree-generic.c and parts of src/context.c (BSD-3-Clause; Copyright (c)
 // 2021, Tampere University, ITU/ISO/IEC, project contributors). See licences/kvazaar.txt.
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace FFmpeg.Codec.Kvazaar;
 
@@ -24,15 +26,6 @@ internal sealed partial class CtuEncoder
         2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     ];
 
-    /// <summary>The contexts of a group by position, relative to the first one of the plane, and the first of them.</summary>
-    private static ReadOnlySpan<byte> SigContexts(int log2, ScanOrder scan, bool luma, int group, int pattern, out int offset)
-    {
-        offset = 0;
-        if (log2 == 2) return SigContext4x4;
-        offset = (log2 == 3 ? scan == ScanOrder.Diagonal ? 9 : 15 : luma ? 21 : 12) + (luma && group > 0 ? 3 : 0);
-        return SigContextInGroup.Slice(pattern * 16, 16);
-    }
-
     /// <summary>Groups with coefficients to the right (1) and below (2), from a mask of all groups with a bit per group in rows of eight.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int GroupPattern(ulong groups, int x, int y, int side)
@@ -41,142 +34,224 @@ internal sealed partial class CtuEncoder
         return right + 2 * below;
     }
 
-    /// <summary>kvz_encode_last_significant_xy.</summary>
-    private static void EncodeLast(ref Cabac c, int x, int y, int log2, bool luma, ScanOrder scan, ref double bits)
+    /// <summary>Contexts of sig_coeff_flag by order, pattern of the neighbours (4 = 4x4 block) and position from the end of the scan.</summary>
+    private static readonly byte[] s_sigContexts = CreateSigContexts();
+    /// <summary>The position in rows of four by order and position from the end of the scan of a 4x4 group.</summary>
+    private static readonly byte[] s_fromEnd = CreateFromEnd();
+
+    private static byte[] CreateFromEnd()
     {
-        int index = log2 - 2, offset = luma ? index * 3 + (index + 1) / 4 : 0, shift = luma ? (index + 3) / 4 : index;
-        if (scan == ScanOrder.Vertical) (x, y) = (y, x);
-        int baseX = offset + (luma ? Ctx.LastXLuma : Ctx.LastXChroma), baseY = offset + (luma ? Ctx.LastYLuma : Ctx.LastYChroma);
-        int groupX = Tables.GroupIndex[x], groupY = Tables.GroupIndex[y], maximum = Tables.GroupIndex[(1 << log2) - 1];
-        double sum = 0;
-        for (int i = 0; i < groupX; i++) c.AddBits(baseX + (i >> shift), 1, ref sum);
-        if (groupX < maximum) c.AddBits(baseX + (groupX >> shift), 0, ref sum);
-        for (int i = 0; i < groupY; i++) c.AddBits(baseY + (i >> shift), 1, ref sum);
-        if (groupY < maximum) c.AddBits(baseY + (groupY >> shift), 0, ref sum);
-        if (groupX > 3)
-        {
-            int count = (groupX - 2) / 2;
-            c.EncodeBypass((uint)(x - Tables.MinInGroup[groupX]), count);
-            sum += count;
-        }
-        if (groupY > 3)
-        {
-            int count = (groupY - 2) / 2;
-            c.EncodeBypass((uint)(y - Tables.MinInGroup[groupY]), count);
-            sum += count;
-        }
-        if (c.OnlyCount) bits += sum;
+        var all = new byte[3 * 16];
+        for (int i = 0; i < all.Length; i++) all[i] = (byte)Tables.Scan((ScanOrder)(i / 16), 2)[15 - i % 16];
+        return all;
     }
 
-    /// <summary>kvz_encode_coeff_nxn: codes a block that has at least one coefficient, or adds its cost to <paramref name="bits"/>.</summary>
-    private void EncodeCoefficients(ref Cabac c, ReadOnlySpan<short> coeff, int log2, bool luma, ScanOrder order, bool transformSkip, ref double bits)
+    private static byte[] CreateSigContexts()
     {
-        int size = 1 << log2, side = size >> 2, count = side * side;
-        coeff = coeff[..(size * size)];
-        ReadOnlySpan<ushort> scan = Tables.Scan(order, log2), groupScan = Tables.GroupScan(order, log2);
-        double sum = 0;
-
-        // The groups with coefficients; the positions in rows of eight.
-        ulong groups = 0;
-        int lastPosition = coeff.LastIndexOfAnyExcept((short)0);
-        for (int y = 0; y <= lastPosition >> log2; y += 4)
+        var all = new byte[3 * 5 * 16];
+        for (int order = 0; order < 3; order++)
         {
-            for (int x = 0; x < size; x += 4)
+            for (int i = 0; i < 5 * 16; i++)
             {
-                int at = y * size + x;
-                if (coeff.Slice(at, 4).ContainsAnyExcept((short)0) || coeff.Slice(at + size, 4).ContainsAnyExcept((short)0) ||
-                    coeff.Slice(at + 2 * size, 4).ContainsAnyExcept((short)0) || coeff.Slice(at + 3 * size, 4).ContainsAnyExcept((short)0))
-                    groups |= 1UL << y * 2 + (x >> 2);
+                int position = Tables.Scan((ScanOrder)order, 2)[15 - i % 16];
+                all[order * 5 * 16 + i] = i >= 64 ? SigContext4x4[position] : SigContextInGroup[i / 16 * 16 + position];
             }
         }
-        int lastGroup = count - 1;
-        while ((groups >> GroupBit(groupScan[lastGroup], side) & 1) == 0) lastGroup--;
-        int last = lastGroup * 16 + 15;
-        while (coeff[scan[last]] == 0) last--;
+        return all;
+    }
 
-        if (log2 == 2 && _cfg.TransformSkip) c.AddBits(luma ? Ctx.TransformSkipLuma : Ctx.TransformSkipChroma, transformSkip ? 1 : 0, ref sum);
-        EncodeLast(ref c, scan[last] & size - 1, scan[last] >> log2, log2, luma, order, ref bits);
+    /// <summary>The groups of a block that have coefficients, one bit per group in rows of eight.</summary>
+    private static ulong NonZeroGroups(ReadOnlySpan<short> coeff, int log2)
+    {
+        if (log2 == 2) return coeff[..16].ContainsAnyExcept((short)0) ? 1ul : 0;
+        ulong groups = 0;
+        int size = 1 << log2;
+        if (log2 == 3)
+        {
+            for (int y = 0; y < 2; y++)
+            {
+                ReadOnlySpan<short> c = coeff.Slice(y * 32, 32);
+                Vector128<short> or = Vector128.Create(c) | Vector128.Create(c[8..]) | Vector128.Create(c[16..]) | Vector128.Create(c[24..]);
+                groups |= (ulong)(~Vector128.Equals(or.AsUInt64(), Vector128<ulong>.Zero).ExtractMostSignificantBits() & 3) << 8 * y;
+            }
+            return groups;
+        }
+        for (int y = 0; y < size >> 2; y++)
+        {
+            for (int x = 0; x < size; x += 16)
+            {
+                ReadOnlySpan<short> c = coeff.Slice(y * 4 * size + x, 3 * size + 16);
+                Vector256<short> or = Vector256.Create(c) | Vector256.Create(c[size..]) | Vector256.Create(c[(2 * size)..]) | Vector256.Create(c[(3 * size)..]);
+                groups |= (ulong)(~Vector256.Equals(or.AsUInt64(), Vector256<ulong>.Zero).ExtractMostSignificantBits() & 15) << 8 * y + (x >> 2);
+            }
+        }
+        return groups;
+    }
+
+    /// <summary>1 for each coefficient of a 4x4 group that is not zero, by position from the end of the scan.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> NonZeroFromEnd(ReadOnlySpan<short> c, int size, Vector128<byte> fromEnd)
+    {
+        c = c[..(3 * size + 4)];
+        Vector128<short> a = Vector128.Create(Vector64.Create(c), Vector64.Create(c[size..])), b = Vector128.Create(Vector64.Create(c[(2 * size)..]), Vector64.Create(c[(3 * size)..]));
+        Vector128<sbyte> zero = Vector128.Narrow(Vector128.Equals(a, Vector128<short>.Zero), Vector128.Equals(b, Vector128<short>.Zero));
+        return Vector128.Shuffle(zero.AsByte(), fromEnd) + Vector128<byte>.One;
+    }
+
+    /// <summary>Bins as 2 * model + bin.</summary>
+    private readonly ushort[] _bins = new ushort[64 * 26 + 64], _lastFlags = new ushort[16];
+
+    /// <summary>The prefixes of kvz_encode_last_significant_xy.</summary>
+    private static int AddLastPrefix(Span<ushort> bins, int at, int model, int group, int maximum, int shift)
+    {
+        for (int i = 0; i < group; i++) bins[at++] = (ushort)(2 * (model + (i >> shift)) + 1);
+        if (group < maximum) bins[at++] = (ushort)(2 * (model + (group >> shift)));
+        return at;
+    }
+
+    /// <summary>The suffix of a position.</summary>
+    private static int EncodeLastSuffix(ref Cabac c, int position, int group)
+    {
+        if (group <= 3) return 0;
+        int count = (group - 2) / 2;
+        c.EncodeBypass((uint)(position - Tables.MinInGroup[group]), count);
+        return count;
+    }
+
+    /// <summary>
+    /// kvz_encode_coeff_nxn: codes a block that has at least one coefficient, or adds its cost to <paramref name="bits"/>. Bins with models are
+    /// collected first, so that one short loop codes or counts them.
+    /// </summary>
+    private void EncodeCoefficients(ref Cabac c, ReadOnlySpan<short> coeff, int log2, bool luma, ScanOrder order, bool transformSkip, ref double bits)
+    {
+        int size = 1 << log2, side = size >> 2;
+        coeff = coeff[..(size * size)];
+        ReadOnlySpan<ushort> scan = Tables.Scan(order, log2), groupScan = Tables.GroupScan(order, log2);
+        Span<ushort> bins = _bins;
+        int at = 0, plainBits = 0;
+        bool count = c.OnlyCount, hiding = _cfg.SignHiding && !_cfg.Lossless;
+
+        ulong groups = NonZeroGroups(coeff, log2);
+        int lastGroup = side * side - 1;
+        while ((groups >> GroupBit(groupScan[lastGroup], log2) & 1) == 0) lastGroup--;
+        Vector128<byte> fromEnd = Vector128.Create(s_fromEnd.AsSpan((int)order * 16, 16));
+        ReadOnlySpan<byte> allContexts = s_sigContexts.AsSpan((int)order * 80, 80);
+
+        if (log2 == 2 && _cfg.TransformSkip) bins[at++] = (ushort)(2 * (luma ? Ctx.TransformSkipLuma : Ctx.TransformSkipChroma) + (transformSkip ? 1 : 0));
 
         int sigBase = luma ? Ctx.SigLuma : Ctx.SigChroma, groupBase = Ctx.SigGroup + (luma ? 0 : 2);
-        Span<int> levels = stackalloc int[16];
+        int sigOffset = sigBase + (log2 == 2 ? 0 : log2 == 3 ? order == ScanOrder.Diagonal ? 9 : 15 : luma ? 21 : 12);
         int greater1 = 1;
         for (int i = lastGroup; i >= 0; i--)
         {
-            int start = i * 16, group = groupScan[i], groupY = group / side, groupX = group - groupY * side, found = 0;
-            int first = 16, lastInGroup = -1, position = 15;
-            uint signs = 0;
+            int group = groupScan[i], groupY = group >> log2 - 2, groupX = group & side - 1;
             int pattern = GroupPattern(groups, groupX, groupY, side);
-            if (i == lastGroup)
-            {
-                position = last - start;
-                int level = coeff[scan[last]];
-                levels[0] = Math.Abs(level);
-                signs = level < 0 ? 1u : 0;
-                found = 1;
-                first = lastInGroup = position--;
-            }
-            else if (i != 0)
+            if (i != lastGroup && i != 0)
             {
                 int coded = (int)(groups >> groupY * 8 + groupX & 1);
-                c.AddBits(groupBase + (pattern != 0 ? 1 : 0), coded, ref sum);
+                bins[at++] = (ushort)(2 * (groupBase + (pattern != 0 ? 1 : 0)) + coded);
                 if (coded == 0) continue;
             }
-
-            ReadOnlySpan<byte> contexts = SigContexts(log2, order, luma, group, pattern, out int offset);
-            ReadOnlySpan<ushort> positions = scan.Slice(start, 16);
-            offset += sigBase;
-            for (; position >= 0; position--)
+            ReadOnlySpan<ushort> positions = scan.Slice(i * 16, 16);
+            Vector128<byte> nonZero = NonZeroFromEnd(coeff[positions[0]..], size, fromEnd);
+            // Bit 0 is the end of the scan.
+            uint mask = Vector128.Equals(nonZero, Vector128<byte>.One).ExtractMostSignificantBits();
+            int start = 0, end = i > 0 && (mask & 0x7fff) == 0 ? 15 : 16;
+            if (i == lastGroup)
             {
-                int at = positions[position], level = coeff[at];
-                if (position > 0 || i == 0 || found != 0)
-                {
-                    int context = i == 0 && position == 0 ? sigBase : offset + contexts[(at >> log2 & 3) * 4 + (at & 3)];
-                    c.AddBits(context, level != 0 ? 1 : 0, ref sum);
-                }
-                if (level == 0) continue;
-                levels[found++] = Math.Abs(level);
-                signs = 2 * signs + (level < 0 ? 1u : 0);
-                if (lastInGroup == -1) lastInGroup = position;
-                first = position;
+                start = BitOperations.TrailingZeroCount(mask) + 1;
+                plainBits += AddLast(ref c, bins, ref at, positions[16 - start], log2, luma, order);
             }
-            if (found == 0) continue;
 
-            int set = (i > 0 && luma ? 2 : 0) + (greater1 == 0 ? 1 : 0), second = -1;
+            // The models of these flags are below 128.
+            Vector128<byte> contexts = Vector128.Create(allContexts.Slice(log2 == 2 ? 64 : pattern * 16, 16)) + Vector128.Create((byte)(sigOffset + (luma && i > 0 ? 3 : 0)));
+            contexts = contexts + contexts | nonZero;
+            Span<ushort> flags = i == lastGroup ? _lastFlags : bins.Slice(at, 16);
+            Vector128.WidenLower(contexts).CopyTo(flags);
+            Vector128.WidenUpper(contexts).CopyTo(flags[8..]);
+            if (i == 0) flags[15] = (ushort)(2 * sigBase + (int)(mask >> 15));
+            if (end > start)
+            {
+                if (i == lastGroup) flags[start..end].CopyTo(bins[at..]);
+                at += end - start;
+            }
+            if (mask == 0) continue;
+
+            int found = 0, second = -1, set = (i > 0 && luma ? 2 : 0) + (greater1 == 0 ? 1 : 0), greater1Base = 2 * ((luma ? Ctx.OneLuma : Ctx.OneChroma) + 4 * set);
+            uint signs = 0;
             greater1 = 1;
-            int greater1Base = (luma ? Ctx.OneLuma : Ctx.OneChroma) + 4 * set;
-            for (int n = 0; n < Math.Min(found, MaxGreater1Flags); n++)
+            Span<int> levels = _levels;
+            for (uint rest = mask; rest != 0; rest &= rest - 1)
             {
-                int symbol = levels[n] > 1 ? 1 : 0;
-                c.AddBits(greater1Base + greater1, symbol, ref sum);
-                if (symbol != 0)
+                int level = coeff[positions[15 - BitOperations.TrailingZeroCount(rest)]], sign = level >> 31;
+                level = (level ^ sign) - sign;
+                signs = signs * 2 - (uint)sign;
+                levels[found & 15] = level;
+                if (found < MaxGreater1Flags)
                 {
-                    greater1 = 0;
-                    if (second == -1) second = n;
+                    bins[at++] = (ushort)(greater1Base + 2 * greater1 + (level > 1 ? 1 : 0));
+                    if (level > 1)
+                    {
+                        greater1 = 0;
+                        if (second < 0) second = found;
+                    }
+                    else if (greater1 is 1 or 2) greater1++;
                 }
-                else if (greater1 is < 3 and > 0) greater1++;
+                found++;
             }
-            if (greater1 == 0 && second != -1) c.AddBits((luma ? Ctx.AbsLuma : Ctx.AbsChroma) + set, levels[second] > 2 ? 1 : 0, ref sum);
+            if (second >= 0) bins[at++] = (ushort)(2 * ((luma ? Ctx.AbsLuma : Ctx.AbsChroma) + set) + (levels[second & 15] > 2 ? 1 : 0));
 
-            bool hidden = _cfg.SignHiding && lastInGroup - first >= 4 && !_cfg.Lossless;
+            bool hidden = hiding && BitOperations.Log2(mask) - BitOperations.TrailingZeroCount(mask) >= 4;
             int signCount = hidden ? found - 1 : found;
-            c.EncodeBypass(hidden ? signs >> 1 : signs, signCount);
-            sum += signCount;
-            if (greater1 != 0 && found <= MaxGreater1Flags) continue;
-
-            int rice = 0, firstGreater1 = 1;
-            for (int n = 0; n < found; n++)
+            plainBits += signCount;
+            if (!count)
             {
-                int level = levels[n], known = n < MaxGreater1Flags ? 2 + firstGreater1 : 1;
-                if (level >= known)
-                {
-                    sum += c.EncodeRemainingLevel(level - known, rice);
-                    if (level > 3 << rice) rice = Math.Min(rice + 1, 4);
-                }
-                if (level >= 2) firstGreater1 = 0;
+                c.EncodeBins(bins[..at]);
+                at = 0;
+                c.EncodeBypass(hidden ? signs >> 1 : signs, signCount);
             }
+            if (greater1 == 0 || found > MaxGreater1Flags) plainBits += EncodeRemaining(ref c, levels[..found], count);
         }
-        if (c.OnlyCount) bits += sum;
+        if (count) bits += plainBits + c.CountBins(bins[..at]) / 32768.0;
+        else c.EncodeBins(bins[..at]);
 
-        static int GroupBit(int group, int side) => group / side * 8 + group % side;
+        static int GroupBit(int group, int log2) => (group >> log2 - 2) * 8 + (group & (1 << log2 - 2) - 1);
+    }
+
+    private readonly int[] _levels = new int[16];
+
+    /// <summary>kvz_encode_last_significant_xy.</summary>
+    private static int AddLast(ref Cabac c, Span<ushort> bins, ref int at, int position, int log2, bool luma, ScanOrder scan)
+    {
+        int index = log2 - 2, offset = luma ? index * 3 + (index + 1) / 4 : 0, shift = luma ? (index + 3) / 4 : index;
+        int x = position & (1 << log2) - 1, y = position >> log2;
+        if (scan == ScanOrder.Vertical) (x, y) = (y, x);
+        int groupX = Tables.GroupIndex[x], groupY = Tables.GroupIndex[y], maximum = Tables.GroupIndex[(1 << log2) - 1];
+        at = AddLastPrefix(bins, at, offset + (luma ? Ctx.LastXLuma : Ctx.LastXChroma), groupX, maximum, shift);
+        at = AddLastPrefix(bins, at, offset + (luma ? Ctx.LastYLuma : Ctx.LastYChroma), groupY, maximum, shift);
+        if (Math.Max(groupX, groupY) <= 3) return 0;
+        if (!c.OnlyCount)
+        {
+            c.EncodeBins(bins[..at]);
+            at = 0;
+        }
+        return EncodeLastSuffix(ref c, x, groupX) + EncodeLastSuffix(ref c, y, groupY);
+    }
+
+    /// <summary>What the flags do not tell of the levels of a group. Returns the number of bins.</summary>
+    private static int EncodeRemaining(ref Cabac c, ReadOnlySpan<int> levels, bool count)
+    {
+        int rice = 0, firstGreater1 = 1, sum = 0;
+        for (int n = 0; n < levels.Length; n++)
+        {
+            int level = levels[n], known = n < MaxGreater1Flags ? 2 + firstGreater1 : 1;
+            if (level >= known)
+            {
+                sum += count ? RemainingBits(level - known, rice) : c.EncodeRemainingLevel(level - known, rice);
+                if (level > 3 << rice) rice = Math.Min(rice + 1, 4);
+            }
+            if (level >= 2) firstGreater1 = 0;
+        }
+        return sum;
     }
 }
