@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using FFmpeg.Codec;
+using FFmpeg.Codec.Lame;
 using FFmpeg.Util;
 using static FFmpeg.Tests.Reference;
 
@@ -242,6 +243,33 @@ public class LibMp3LameEncoderTests
                 encoder.Send(frame);
             }
         });
+    }
+
+    [Theory]
+    [InlineData(LameRateMode.Cbr, 3)]
+    [InlineData(LameRateMode.Cbr, 0)]
+    [InlineData(LameRateMode.Abr, 3)]
+    [InlineData(LameRateMode.Vbr, 3)]
+    public void NoGarbage(object mode, int quality)
+    {
+        var lame = new LameEncoder(new LameSettings { SampleRate = 44100, Channels = 2, Mode = (LameRateMode)mode, BitRateKbps = 160, Quality = quality });
+        float[] left = new float[1152], right = new float[1152];
+        var output = new byte[1 << 16];
+        var random = new Random(1);
+        long before = 0;
+        int bytes = 0;
+        for (int n = 0; n < 60; n++)
+        {
+            if (n == 20) before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1152; i++)
+            {
+                left[i] = (float)(8000 * Math.Sin(i * (n + 1) * 0.001) + random.Next(-3000, 3000) * (n % 7 == 0 ? 5 : 1));
+                right[i] = left[i] * 0.3f + random.Next(-500, 500);
+            }
+            bytes += lame.Encode(left, right, output);
+        }
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.True(bytes > 10000);
     }
 
     [Theory]
