@@ -91,15 +91,27 @@ internal static class Coefs
     {
         var offset = Row(Tables.QuantFf, offsetRow);
         var factor = Row(Tables.QuantMf, qp);
-        int result = 0;
-        for (int i = 0; i < 4; i++)
+        blocks = blocks[..64];
+        var l0 = Quantise(blocks[..16], offset, factor);
+        var l1 = Quantise(blocks.Slice(16, 16), offset, factor);
+        var l2 = Quantise(blocks.Slice(32, 16), offset, factor);
+        var l3 = Quantise(blocks.Slice(48, 16), offset, factor);
+        // Without branches, as nothing predicts them: the levels of each block, saturated to bytes, are gathered in 32 bits.
+        var half0 = Gather(l0, l1);
+        var half1 = Gather(l2, l3);
+        var largest = Vector128.Create(half0, half1).AsUInt32();
+        uint any = ~Vector128.Equals(largest, Vector128<uint>.Zero).ExtractMostSignificantBits() & 15;
+        uint large = ~Vector128.Equals(largest & Vector128.Create(0xfefefefe), Vector128<uint>.Zero).ExtractMostSignificantBits() & 15;
+        return (int)(any | large << 4);
+
+        // ORs the levels of a block; more than 1 stays visible as a higher bit.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static ulong Gather(Vector256<short> a, Vector256<short> b)
         {
-            var level = Quantise(blocks.Slice(i * 16, 16), offset, factor);
-            if (level == Vector256<short>.Zero) continue;
-            result |= 1 << i;
-            if (Vector256.GreaterThanAny(level, Vector256<short>.One)) result |= 16 << i;
+            var x = Dsp.Simd.PackUs(a.GetLower() | a.GetUpper(), b.GetLower() | b.GetUpper()).AsUInt32();
+            x |= Vector128.Shuffle(x, Vector128.Create(1u, 0, 3, 2));
+            return Vector128.Shuffle(x, Vector128.Create(0u, 2, 0, 2)).AsUInt64().ToScalar();
         }
-        return result;
     }
 
     /// <summary>All 16 coefficients with the same factors: the luma DC block.</summary>

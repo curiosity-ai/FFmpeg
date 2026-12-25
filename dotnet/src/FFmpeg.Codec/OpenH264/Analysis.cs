@@ -81,16 +81,19 @@ internal sealed class Analysis(Settings settings)
         Span<int> max = stackalloc int[4];
         for (int half = 0; half < 4; half += 2)
         {
-            Vector128<long> s = default, d = default;
-            Vector128<byte> m = default;
-            for (int row = 0; row < 8; row++, o += stride)
+            Vector256<long> sums = default, differences = default;
+            Vector256<byte> largest = default;
+            for (int row = 0; row < 8; row += 2, o += 2 * stride)
             {
-                var a = Load(current.Data, o);
-                var b = Load(last.Data, o);
-                s += Pixels.Psad(a, b);
-                d += Pixels.Psad(a, default) - Pixels.Psad(b, default);
-                m = Vector128.Max(m, Vector128.Max(a, b) - Vector128.Min(a, b));
+                var a = Vector256.Create(Load(current.Data, o), Load(current.Data, o + stride));
+                var b = Vector256.Create(Load(last.Data, o), Load(last.Data, o + stride));
+                sums += Pixels.Psad(a, b);
+                differences += Pixels.Psad(a, default) - Pixels.Psad(b, default);
+                largest = Vector256.Max(largest, Vector256.Max(a, b) - Vector256.Min(a, b));
             }
+            var s = sums.GetLower() + sums.GetUpper();
+            var d = differences.GetLower() + differences.GetUpper();
+            var m = Vector128.Max(largest.GetLower(), largest.GetUpper());
             sad[half] = (int)s.ToScalar();
             sad[half + 1] = (int)s.GetElement(1);
             difference[half] = (int)d.ToScalar();
