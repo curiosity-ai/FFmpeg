@@ -242,6 +242,14 @@ internal static partial class VpxDsp
     /// </summary>
     public static bool SadNear(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int at, int stride, int len, int times, int w, int h, ref Vector256<int> sads)
     {
+        if (w == 16 && len <= 8)
+        {
+            if (len == 8) SadNear16<Samples8>(a, ao, asx, b, at, stride, times, h, ref sads);
+            else if (len == 4) SadNear16<Samples4>(a, ao, asx, b, at, stride, times, h, ref sads);
+            else if (len == 2) SadNear16<Samples2>(a, ao, asx, b, at, stride, times, h, ref sads);
+            else SadNear16<Samples1>(a, ao, asx, b, at, stride, times, h, ref sads);
+            return true;
+        }
         if (w > 8 || !Avx2.IsSupported || len > 8 || (w == 4 && len == 8)) return false;
         if (len == 8) SadNear<WindowFar>(a, ao, asx, b, at, stride, len, times, w, h, default, ref sads);
         else SadNear<WindowNear>(a, ao, asx, b, at, stride, len, times, w, h, Vector256.Create(WindowOrder.Slice(32 * ((len >> 1) + (w == 4 ? 3 : 0)), 32)), ref sads);
@@ -291,6 +299,34 @@ internal static partial class VpxDsp
         // the sums are 64 bit elements: left, middle, right
         var outer = up | (down.AsInt64() << 32).AsInt32();
         var v = Avx2.Blend(Avx2.PermuteVar8x32(outer, Vector256.Create(2, 3, 0, 0, 0, 4, 1, 5)), Avx2.PermuteVar8x32(mid, Vector256.Create(0, 0, 0, 4, 0, 0, 0, 0)), 0b1100);
+        sads = times == 1 ? v : v + v;
+    }
+
+    private readonly struct Samples1 : ISamples { public static int Count => 1; }
+    private readonly struct Samples2 : ISamples { public static int Count => 2; }
+
+    /// <summary>The same for 16 columns. The distance is a constant so that the three blocks of a row need only one check of the bounds.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SadNear16<L>(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, int at, int stride, int times, int h, ref Vector256<int> sads) where L : struct, ISamples
+    {
+        Vector128<int> up = default, down = default, left = default, right = default, upLeft = default, upRight = default, downLeft = default, downRight = default;
+        int m = at - L.Count, u = m - L.Count * stride, d = m + L.Count * stride, bs = stride * times;
+        for (; h > 0; h--, ao += asx, u += bs, m += bs, d += bs)
+        {
+            var s = Load16(a, ao);
+            var row = b.Slice(u, 2 * L.Count + 16);
+            upLeft += Sad(s, Vector128.Create(row.Slice(0, 16)));
+            up += Sad(s, Vector128.Create(row.Slice(L.Count, 16)));
+            upRight += Sad(s, Vector128.Create(row.Slice(2 * L.Count, 16)));
+            row = b.Slice(m, 2 * L.Count + 16);
+            left += Sad(s, Vector128.Create(row.Slice(0, 16)));
+            right += Sad(s, Vector128.Create(row.Slice(2 * L.Count, 16)));
+            row = b.Slice(d, 2 * L.Count + 16);
+            downLeft += Sad(s, Vector128.Create(row.Slice(0, 16)));
+            down += Sad(s, Vector128.Create(row.Slice(L.Count, 16)));
+            downRight += Sad(s, Vector128.Create(row.Slice(2 * L.Count, 16)));
+        }
+        var v = Vector256.Create(RowSums(up, down, left, right), RowSums(upLeft, upRight, downLeft, downRight));
         sads = times == 1 ? v : v + v;
     }
 

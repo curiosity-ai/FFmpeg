@@ -28,8 +28,8 @@ internal static partial class VpxDsp
     /// <summary>The sums of absolute differences from four blocks; stops when all of them have reached <paramref name="limit"/>.</summary>
     public static Vector128<int> HighSad4(byte[] a, int ao, int asx, byte[] b, Vector128<int> at, int bs, int w, int h, int limit) => w switch
     {
-        64 => HighSad4<Samples64>(a, ao, asx, b, at, bs, h, limit),
-        32 => HighSad4<Samples32>(a, ao, asx, b, at, bs, h, limit),
+        64 => Wide ? HighSad4Wide<Samples64>(a, ao, asx, b, at, bs, h, limit) : HighSad4Columns<Samples64>(a, ao, asx, b, at, bs, h, limit),
+        32 => Wide ? HighSad4Wide<Samples32>(a, ao, asx, b, at, bs, h, limit) : HighSad4Columns<Samples32>(a, ao, asx, b, at, bs, h, limit),
         16 => HighSad4<Samples16>(a, ao, asx, b, at, bs, h, limit),
         8 => HighSad4<Samples8>(a, ao, asx, b, at, bs, h, limit),
         _ => h < 4 ? Vector128.Create(HighSad(a, ao, asx, b, at[0], bs, w, h), HighSad(a, ao, asx, b, at[1], bs, w, h), HighSad(a, ao, asx, b, at[2], bs, w, h), HighSad(a, ao, asx, b, at[3], bs, w, h))
@@ -51,43 +51,7 @@ internal static partial class VpxDsp
     {
         int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3];
         // rows per step, and steps until 16 values of up to 12 bits have been added in each element
-        int rows = W.Count == 4 ? 4 : W.Count == 8 ? 2 : 1, steps = W.Count == 64 ? 4 : W.Count == 32 ? 8 : W.Count == 16 ? 8 : W.Count == 8 ? 4 : 1;
-        if (W.Count >= 32 && Wide)
-        {
-            Vector512<int> z0 = default, z1 = default, z2 = default, z3 = default;
-            while (true)
-            {
-                Vector512<ushort> t0 = default, t1 = default, t2 = default, t3 = default;
-                for (int n = steps; n > 0; n--)
-                {
-                    var s = Load64(a, 2 * ao).AsInt16();
-                    t0 += Distance(s, Load64(b, 2 * b0).AsInt16());
-                    t1 += Distance(s, Load64(b, 2 * b1).AsInt16());
-                    t2 += Distance(s, Load64(b, 2 * b2).AsInt16());
-                    t3 += Distance(s, Load64(b, 2 * b3).AsInt16());
-                    if (W.Count == 64)
-                    {
-                        s = Load64(a, 2 * ao + 64).AsInt16();
-                        t0 += Distance(s, Load64(b, 2 * b0 + 64).AsInt16());
-                        t1 += Distance(s, Load64(b, 2 * b1 + 64).AsInt16());
-                        t2 += Distance(s, Load64(b, 2 * b2 + 64).AsInt16());
-                        t3 += Distance(s, Load64(b, 2 * b3 + 64).AsInt16());
-                    }
-                    ao += asx;
-                    b0 += bs;
-                    b1 += bs;
-                    b2 += bs;
-                    b3 += bs;
-                }
-                z0 += Pairs(t0);
-                z1 += Pairs(t1);
-                z2 += Pairs(t2);
-                z3 += Pairs(t3);
-                if ((h -= steps) > 0 && (h & 7) != 0) continue;
-                var r = RowSums(Fold(z0), Fold(z1), Fold(z2), Fold(z3));
-                if (h <= 0 || Vector128.GreaterThanOrEqualAll(r, Vector128.Create(limit))) return r;
-            }
-        }
+        int rows = W.Count == 4 ? 4 : W.Count == 8 ? 2 : 1, steps = W.Count == 16 ? 8 : W.Count == 8 ? 4 : 1;
         Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
         while (true)
         {
@@ -99,14 +63,6 @@ internal static partial class VpxDsp
                 t1 += Distance(s, Sixteen<W>(b, b1, bs));
                 t2 += Distance(s, Sixteen<W>(b, b2, bs));
                 t3 += Distance(s, Sixteen<W>(b, b3, bs));
-                for (int x = 16; W.Count > 16 && x < W.Count; x += 16)
-                {
-                    s = Sixteen<W>(a, ao + x, asx);
-                    t0 += Distance(s, Sixteen<W>(b, b0 + x, bs));
-                    t1 += Distance(s, Sixteen<W>(b, b1 + x, bs));
-                    t2 += Distance(s, Sixteen<W>(b, b2 + x, bs));
-                    t3 += Distance(s, Sixteen<W>(b, b3 + x, bs));
-                }
                 ao += rows * asx;
                 b0 += rows * bs;
                 b1 += rows * bs;
@@ -118,6 +74,84 @@ internal static partial class VpxDsp
             s1 += Pairs(t1);
             s2 += Pairs(t2);
             s3 += Pairs(t3);
+            if (h > 0 && (h & 7) != 0) continue;
+            var r = RowSums(s0.GetLower() + s0.GetUpper(), s1.GetLower() + s1.GetUpper(), s2.GetLower() + s2.GetUpper(), s3.GetLower() + s3.GetUpper());
+            if (h <= 0 || Vector128.GreaterThanOrEqualAll(r, Vector128.Create(limit))) return r;
+        }
+    }
+
+    /// <summary>The same for blocks of 32 and 64 columns.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> HighSad4Wide<W>(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, Vector128<int> at, int bs, int h, int limit) where W : struct, ISamples
+    {
+        int b0 = at[0], b1 = at[1], b2 = at[2], b3 = at[3], steps = W.Count == 64 ? 4 : 8;
+        Vector512<int> z0 = default, z1 = default, z2 = default, z3 = default;
+        while (true)
+        {
+            Vector512<ushort> t0 = default, t1 = default, t2 = default, t3 = default;
+            for (int n = steps; n > 0; n--)
+            {
+                var s = Load64(a, 2 * ao).AsInt16();
+                t0 += Distance(s, Load64(b, 2 * b0).AsInt16());
+                t1 += Distance(s, Load64(b, 2 * b1).AsInt16());
+                t2 += Distance(s, Load64(b, 2 * b2).AsInt16());
+                t3 += Distance(s, Load64(b, 2 * b3).AsInt16());
+                if (W.Count == 64)
+                {
+                    s = Load64(a, 2 * ao + 64).AsInt16();
+                    t0 += Distance(s, Load64(b, 2 * b0 + 64).AsInt16());
+                    t1 += Distance(s, Load64(b, 2 * b1 + 64).AsInt16());
+                    t2 += Distance(s, Load64(b, 2 * b2 + 64).AsInt16());
+                    t3 += Distance(s, Load64(b, 2 * b3 + 64).AsInt16());
+                }
+                ao += asx;
+                b0 += bs;
+                b1 += bs;
+                b2 += bs;
+                b3 += bs;
+            }
+            z0 += Pairs(t0);
+            z1 += Pairs(t1);
+            z2 += Pairs(t2);
+            z3 += Pairs(t3);
+            if ((h -= steps) > 0 && (h & 7) != 0) continue;
+            var r = RowSums(Fold(z0), Fold(z1), Fold(z2), Fold(z3));
+            if (h <= 0 || Vector128.GreaterThanOrEqualAll(r, Vector128.Create(limit))) return r;
+        }
+    }
+
+    /// <summary>The same with vectors of half the size, 16 columns at a time.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Vector128<int> HighSad4Columns<W>(ReadOnlySpan<byte> a, int ao, int asx, ReadOnlySpan<byte> b, Vector128<int> at, int bs, int h, int limit) where W : struct, ISamples
+    {
+        int b0 = 2 * at[0], b1 = 2 * at[1], b2 = 2 * at[2], b3 = 2 * at[3];
+        (ao, asx, bs) = (2 * ao, 2 * asx, 2 * bs);
+        Vector256<int> s0 = default, s1 = default, s2 = default, s3 = default;
+        while (true)
+        {
+            Vector256<ushort> t0 = default, t1 = default, t2 = default, t3 = default;
+            // four rows of 64 or eight of 32 samples can be added in 16 bits
+            for (int n = W.Count == 64 ? 4 : 8; n > 0; n--)
+            {
+                for (int x = 0; x < 2 * W.Count; x += 32)
+                {
+                    var s = Load32(a, ao + x).AsInt16();
+                    t0 += Distance(s, Load32(b, b0 + x).AsInt16());
+                    t1 += Distance(s, Load32(b, b1 + x).AsInt16());
+                    t2 += Distance(s, Load32(b, b2 + x).AsInt16());
+                    t3 += Distance(s, Load32(b, b3 + x).AsInt16());
+                }
+                ao += asx;
+                b0 += bs;
+                b1 += bs;
+                b2 += bs;
+                b3 += bs;
+            }
+            s0 += Pairs(t0);
+            s1 += Pairs(t1);
+            s2 += Pairs(t2);
+            s3 += Pairs(t3);
+            h -= W.Count == 64 ? 4 : 8;
             if (h > 0 && (h & 7) != 0) continue;
             var r = RowSums(s0.GetLower() + s0.GetUpper(), s1.GetLower() + s1.GetUpper(), s2.GetLower() + s2.GetUpper(), s3.GetLower() + s3.GetUpper());
             if (h <= 0 || Vector128.GreaterThanOrEqualAll(r, Vector128.Create(limit))) return r;

@@ -1,4 +1,8 @@
 // Port of the block level of libvpx vp9/encoder/vp9_firstpass.c (BSD-3-Clause; Copyright (c) 2010 The WebM project authors).
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using FFmpeg.Codec.Dsp;
 using static FFmpeg.Codec.LibVpx.Vp9Const;
 using static FFmpeg.Codec.LibVpx.Vp9EncTables;
 
@@ -235,6 +239,13 @@ internal sealed partial class Vp9BlockCoder
         int noise = 0;
         // C looks at the left half of the block, and because the pointer does not skip samples it drifts to the left by half a block per line
         for (int y = 0, at = src.Off; y < h; y += 2, at += src.Stride - w)
+        {
+            if (w == 16)
+            {
+                noise += EstimateNoiseOf8(src.Buf, at, src.Stride);
+                at += 8;
+                continue;
+            }
             for (int x = 0; x < w; x += 2, at++)
             {
                 int centre = Dsp.Get(src.Buf, at), weight = 0, sum = 0, most = 0;
@@ -249,6 +260,35 @@ internal sealed partial class Vp9BlockCoder
                 int diff = most < structure ? centre - (sum + (weight >> 1)) / weight : 0;
                 noise += diff * diff;
             }
+        }
         return noise << 2;
     }
+
+    /// <summary>The same for eight samples of a line at once.</summary>
+    private int EstimateNoiseOf8(byte[] src, int at, int stride)
+    {
+        Vector128<ushort> centre = Samples8(src, at), weight = default, sum = default, most = default, near = Vector128.Create((ushort)8);
+        for (int y = -1; y <= 1; y++)
+            for (int x = -1; x <= 1; x++)
+            {
+                int shift = 2 - (y & 1) - (x & 1);
+                var v = Samples8(src, at + y * stride + x);
+                var d = Vector128.Max(centre, v) - Vector128.Min(centre, v);
+                var use = Vector128.LessThanOrEqual(d, near);
+                most = Vector128.Max(most, d);
+                weight += Vector128<ushort>.One << shift & use;
+                sum += v << shift & use;
+            }
+        sum += weight >>> 1;
+        // quotients are at most 4095 and their fractions at least 1/16, so that single precision gives the same whole numbers
+        var low = Vector128.ConvertToInt32(Vector128.ConvertToSingle(Vector128.WidenLower(sum).AsInt32()) / Vector128.ConvertToSingle(Vector128.WidenLower(weight).AsInt32()));
+        var high = Vector128.ConvertToInt32(Vector128.ConvertToSingle(Vector128.WidenUpper(sum).AsInt32()) / Vector128.ConvertToSingle(Vector128.WidenUpper(weight).AsInt32()));
+        var diff = (centre - Vector128.Narrow(low, high).AsUInt16() & Vector128.LessThan(most, Vector128.Create((ushort)24))).AsInt16();
+        Vector128<int> l = Vector128.WidenLower(diff), u = Vector128.WidenUpper(diff);
+        return Vector128.Sum(l * l + u * u);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Vector128<ushort> Samples8(byte[] a, int i) =>
+        Dsp.High ? Vector128.Create(a.AsSpan(2 * i, 16)).AsUInt16() : Simd.Widen8(Vector128.CreateScalar(BinaryPrimitives.ReadUInt64LittleEndian(a.AsSpan(i, 8))).AsByte()).AsUInt16();
 }
