@@ -5,8 +5,8 @@ using SharpFF.Util;
 namespace SharpFF.Codec;
 
 /// <summary>
-/// The decoder "hevc" and the encoder "libkvazaar" for H.265 (HEVC). They are in a package of their own, because their use may need patent
-/// licences. Without it, files with HEVC streams can still be probed and their packets copied.
+/// The decoder "hevc" and the encoder "libkvazaar" for H.265 (HEVC). They are in a package of their own, with its
+/// own LICENSE. Without it, files with HEVC streams can still be probed and their packets copied.
 /// </summary>
 public static class HevcCodec
 {

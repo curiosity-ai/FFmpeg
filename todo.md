@@ -215,7 +215,7 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 - dvd_single_frame.vob: the decoder exports quantiser side data (all 1), that of C none
 - nnedi and super2xsai stay in the GPL package: only GPL sources were found for the trained weights and the algorithm
 - `lutyuv` with `maxval` on 8-bit yuv444p, and automatic yuv420p to yuv411p/yuv410p conversion differ slightly from C (found on the way, not looked into)
-- `CodecPolicy` / `MediaPatents.Block()` keep a program from decoding or encoding formats that may need patent licences; off by default (user decision)
+- `CodecPolicy` / `MediaPatents.Block()` keep a program from decoding or encoding the formats of a list; off by default (user decision)
 
 ## Translated code
 - User decision 2026-12-24: it stays translated and internal; only parts that miss the speed target are rewritten by hand

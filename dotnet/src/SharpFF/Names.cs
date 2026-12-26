@@ -4,13 +4,13 @@ namespace SharpFF;
 /// <param name="Name">Name of the encoder as in FFmpeg.</param>
 public readonly record struct VideoCodec(string Name)
 {
-    /// <summary>H.264, by the port of OpenH264. It may need a patent licence, see <see cref="MediaPatents"/>.</summary>
+    /// <summary>H.264, by the port of OpenH264.</summary>
     public static VideoCodec H264 => new("libopenh264");
-    /// <summary>H.265 (HEVC), 8 bit 4:2:0, by the port of kvazaar. It needs the package SharpFF.Codec.Hevc and a call of <c>HevcCodec.Register()</c>, and may need a patent licence, see <see cref="MediaPatents"/>.</summary>
+    /// <summary>H.265 (HEVC), 8 bit 4:2:0, by the port of kvazaar. It needs the package SharpFF.Codec.Hevc and a call of <c>HevcCodec.Register()</c>.</summary>
     public static VideoCodec H265 => new("libkvazaar");
     /// <summary>VP8, by the port of libvpx.</summary>
     public static VideoCodec Vp8 => new("libvpx");
-    /// <summary>VP9, by the port of libvpx. It may need a patent licence, see <see cref="MediaPatents"/>.</summary>
+    /// <summary>VP9, by the port of libvpx.</summary>
     public static VideoCodec Vp9 => new("libvpx-vp9");
     /// <summary>MPEG-4 Part 2: what MP4 files get if you name no codec, as in FFmpeg.</summary>
     public static VideoCodec Mpeg4 => new("mpeg4");

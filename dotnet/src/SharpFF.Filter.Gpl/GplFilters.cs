@@ -4,8 +4,8 @@ using SharpFF.Util;
 namespace SharpFF.Filter;
 
 /// <summary>
-/// The filters of FFmpeg that are under the GPL, such as eq, hqdn3d, boxblur and cropdetect. They are in a package of their own, because a
-/// program that is distributed with them has to be under the GPL as a whole. The other packages do not need this one.
+/// The filters of FFmpeg that are under the GPL, such as eq, hqdn3d, boxblur and cropdetect. They are in a package of their own under
+/// GPL-2.0-or-later. The other packages do not need this one.
 /// </summary>
 public static class GplFilters
 {

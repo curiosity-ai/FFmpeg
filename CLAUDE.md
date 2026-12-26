@@ -31,7 +31,8 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
    baseline. If they warn, the VM changed or is throttled/busy: re-measure C and C# together, never compare with old numbers.
 4. **No per-frame/per-block garbage.** Hot paths allocate nothing. Frames/packets come from pools; scratch buffers are
    fields or `ArrayPool`; small temporaries are `stackalloc`.
-5. License: ported files are derived works. Start each with `// Port of <c file> (LGPL-2.1-or-later).` (or the licence of the C file). Code from GPL files goes
+5. License: the repository contains no judgement of legal status (user decision 2026-12-26), also not in PR texts: name licences and
+   notices, not what they allow, require or cover. Start each ported file with `// Port of <c file> (LGPL-2.1-or-later).` (or the licence of the C file). Code from GPL files goes
    into `SharpFF.Filter.Gpl` and nowhere else (user decision), all other packages are LGPL; `LicenceTests` checks it. Never port from x264, x265 or other GPL libraries.
 6. Machine-translated code (`dotnet/tools/c2cs`, output in `CPort/Gen/*.g.cs`) stays as it is and `internal` (user decision 2026-12-24).
    Only parts that miss the speed target are rewritten by hand. Rules 1-4 apply to it as well.

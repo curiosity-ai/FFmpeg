@@ -17,8 +17,7 @@ public static class CodecPolicy
         AppContext.TryGetSwitch(SwitchName, out bool on) && on ? PatentedCodecs().ToFrozenSet() : [];
 
     /// <summary>
-    /// Codecs for which patent licences are known to be offered or claimed, as of December 2026. This is a cautious guide and no legal advice:
-    /// it can miss codecs, and the patents on some of these may have ended or not hold in your country.
+    /// The codecs that the switch and MediaPatents.Block() block. The list is a convenience and says nothing about the legal status of a codec.
     /// </summary>
     public static IReadOnlyList<CodecId> Patented { get; } = Array.AsReadOnly(PatentedCodecs());
 

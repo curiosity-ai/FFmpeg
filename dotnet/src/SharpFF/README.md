@@ -122,11 +122,10 @@ messages that led to it. `OnLog` gets messages while the job runs; each job has 
 
 ## Patents
 
-The licence of this package covers its code. It does not give you patent licences, and nobody has checked which patents its codecs use.
-H.264, H.265 (HEVC), H.266 (VVC), AAC and other formats may need one if you use or distribute them, above all in a commercial product; that depends on
-your product and country. **Checking this and getting the licences you need is up to you.** This is no legal advice.
+The licence of this package covers its code and grants no licences for patents of third parties. Checking whether your use needs any, and getting
+them, is your responsibility.
 
-To make sure that a program does not decode or encode such formats, call this once when it starts:
+To make sure that a program does not decode or encode certain formats, call this once when it starts:
 
 ```csharp
 MediaPatents.Block();                   // everything in MediaPatents.Codecs
@@ -141,7 +140,7 @@ Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing
 </ItemGroup>
 ```
 
-`MediaPatents.Codecs` is a cautious list of formats for which licences are known to be offered or claimed. It may be incomplete, and some of the patents may have ended.
+`MediaPatents.Codecs` is a list for convenience. That a format is or is not in it says nothing about its legal status.
 
 ## Good to know
 
@@ -165,4 +164,4 @@ the place of the others, and add `nnedi` and `super2xsai`, once you call:
 SharpFF.Filter.GplFilters.Register();
 ```
 
-A program that is distributed with that package has to be under the GPL as a whole.
+That package is licensed under GPL-2.0-or-later.

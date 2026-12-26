@@ -2,7 +2,7 @@
   <PropertyGroup>
     <!-- Not published for now (user decision 2026-12-26): remove this line to pack it. -->
     <IsPackable>false</IsPackable>
-    <Description>H.265 (HEVC) decoder and encoder of a port of FFmpeg to C#. Its use may need patent licences, see LICENSE. Call HevcCodec.Register() once.</Description>
+    <Description>H.265 (HEVC) decoder and encoder of a port of FFmpeg to C#. See LICENSE for the terms and the notice about third-party patents. Call HevcCodec.Register() once.</Description>
     <PackageLicenseExpression></PackageLicenseExpression>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
   </PropertyGroup>

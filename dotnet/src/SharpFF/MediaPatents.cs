@@ -3,13 +3,13 @@ using SharpFF.Codec;
 namespace SharpFF;
 
 /// <summary>
-/// Keeps a program from using codecs that may need a patent licence. Nothing is blocked unless you ask for it. A job that has to decode or encode
-/// a blocked codec fails with <see cref="MediaError.CodecBlocked"/>; probing a file and copying its streams still works. This is a technical aid
-/// and no legal advice: which patents matter to you depends on your product and country.
+/// Keeps a program from using codecs, for example because of patents. Nothing is blocked unless you ask for it. A job that has to decode or encode
+/// a blocked codec fails with <see cref="MediaError.CodecBlocked"/>; probing a file and copying its streams still works. The list is a
+/// convenience and says nothing about the legal status of a codec.
 /// </summary>
 public static class MediaPatents
 {
-    /// <summary>Names of the codecs that <see cref="Block()"/> blocks.</summary>
+    /// <summary>Names of the codecs that <see cref="Block()"/> blocks. That a codec is or is not in it says nothing about its legal status.</summary>
     public static IReadOnlyList<string> Codecs { get; } = [.. CodecPolicy.Patented.Select(CodecDescriptors.GetName)];
 
     /// <summary>Names of the codecs that are blocked now.</summary>
