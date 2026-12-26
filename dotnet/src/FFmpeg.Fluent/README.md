@@ -23,7 +23,11 @@ var result = await Media.From("in.mkv", i => i.Seek(TimeSpan.FromSeconds(30)).Ta
     .RunAsync(cancellationToken);
 ```
 
-Call `To` again to write several files in one run. `StopWhen(token)` ends early and still completes the file; cancelling `RunAsync` gives up.
+Call `To` again to write several files in one run.
+
+`Run` blocks until the job is done, `RunAsync` does the work on a thread of its own. Both take a `CancellationToken`: cancelling it gives up
+wherever the job is, also while it opens a file, waits for a stream or completes the output, and throws an `OperationCanceledException`.
+Files that were begun stay, incomplete. To end early and still get a complete file, use `StopWhen(token)`.
 
 ## Ready-made jobs
 
@@ -80,8 +84,10 @@ Media.FromSamples(48000, 2, blocks).To("out.wav").Run();
 Frames are lent to the handler, not copied; `ToArray` and `CopyTo` keep one. Inputs and outputs can also be any `Stream`:
 
 ```csharp
-Media.From(upload).To(response, Container.Mp4, o => o.Fragmented()).Run();   // Fragmented: no seeking needed
+await Media.From(upload).To(response, Container.Mp4, o => o.Fragmented()).RunAsync(cancellationToken);   // Fragmented: no seeking needed
 ```
+
+`RunAsync` uses only the asynchronous methods of such streams, as ASP.NET Core requires for requests and responses.
 
 ## Inspect
 

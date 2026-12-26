@@ -18,6 +18,7 @@ public sealed class IOReader : IDisposable
     private byte[] _buf;
     private int _pos, _end;
     private long _bufStart; // file offset of _buf[0]
+    private readonly CancellationToken _cancel = IOCancellation.Current;
 
     public IOReader(Stream stream, int bufferSize = 1 << 16, bool leaveOpen = false)
     {
@@ -95,11 +96,17 @@ public sealed class IOReader : IDisposable
             ArrayPool<byte>.Shared.Return(_buf);
             _buf = nb;
         }
-        int n = _s.Read(_buf.AsSpan(_end));
+        int n = Read(_buf.AsSpan(_end));
         if (n <= 0) { Eof = true; return false; }
         _end += n;
         _keep &= _end < _keepLimit;
         return true;
+    }
+
+    private int Read(Span<byte> dst)
+    {
+        _cancel.ThrowIfCancellationRequested();
+        return _s.Read(dst);
     }
 
     private bool Fill()
@@ -107,7 +114,7 @@ public sealed class IOReader : IDisposable
         if (_keep) return Append();
         _bufStart += _end;
         _pos = _end = 0;
-        int n = _s.Read(_buf);
+        int n = Read(_buf);
         if (n <= 0) { Eof = true; return false; }
         _end = n;
         return true;
@@ -138,7 +145,7 @@ public sealed class IOReader : IDisposable
             _pos = 0;
             while (_end < n)
             {
-                int r = _s.Read(_buf.AsSpan(_end));
+                int r = Read(_buf.AsSpan(_end));
                 if (r <= 0) break;
                 _end += r;
             }
@@ -171,7 +178,7 @@ public sealed class IOReader : IDisposable
             {   // large read: bypass the buffer
                 _bufStart += _end;
                 _pos = _end = 0;
-                int n = _s.Read(dst);
+                int n = Read(dst);
                 if (n <= 0) { Eof = true; break; }
                 _bufStart += n;
                 total += n;
@@ -308,6 +315,7 @@ public sealed class IOWriter : IDisposable
     private byte[] _buf = ArrayPool<byte>.Shared.Rent(1 << 16);
     private int _n;
     private long _base;
+    private readonly CancellationToken _cancel = IOCancellation.Current;
 
     public IOWriter(Stream s, bool leaveOpen = false) => (_s, _leaveOpen, _base) = (s, leaveOpen, s.CanSeek ? s.Position : 0);
     public static IOWriter CreateFile(string path) =>
@@ -361,6 +369,7 @@ public sealed class IOWriter : IDisposable
 
     public void Flush()
     {
+        _cancel.ThrowIfCancellationRequested();
         int n = Math.Max(_n, _max);
         _s.Write(_buf, 0, n);
         _base += n;
@@ -389,6 +398,7 @@ public sealed class IOWriter : IDisposable
         var block = ArrayPool<byte>.Shared.Rent(1 << 20);
         for (long end = _s.Length; end > pos;)
         {
+            _cancel.ThrowIfCancellationRequested();
             int n = (int)Math.Min(block.Length, end - pos);
             end -= n;
             _s.Position = end;
@@ -415,8 +425,11 @@ public sealed class IOWriter : IDisposable
     public void Dispose()
     {
         if (_buf.Length == 0) return;
-        Flush();
-        _s.Flush();
+        if (!_cancel.IsCancellationRequested)
+        {   // else the job has given up, and what is left is not written
+            Flush();
+            _s.Flush();
+        }
         ArrayPool<byte>.Shared.Return(_buf);
         _buf = [];
         if (!_leaveOpen) _s.Dispose();

@@ -395,6 +395,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         else Encoder!.SendEof();
         while (Encoder.TryReceive(_pkt))
         {
+            File.Global.Job?.Cancel.ThrowIfCancellationRequested();
             _pkt.TimeBase = Encoder.TimeBase;
             if (_padded is not null) SetPadding(_pkt);
             File.Mux(this, _pkt, FFConst.NoPts);

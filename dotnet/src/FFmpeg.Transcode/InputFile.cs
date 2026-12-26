@@ -241,6 +241,8 @@ internal sealed class InputFile : IDisposable
         }
     }
 
+    public CancellationToken Cancel => _global.Job?.Cancel ?? default;
+
     public void Finish()
     {
         if (Finished) return;
@@ -676,6 +678,7 @@ internal sealed class InputStream : IDisposable
         }
         while (Receive())
         {
+            File.Cancel.ThrowIfCancellationRequested();
             _frame.TimeBase = St.TimeBase;
             if (_isVideo) ProcessVideo(_frame);
             else _audio.Process(_frame, St.TimeBase);

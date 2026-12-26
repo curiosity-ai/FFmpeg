@@ -27,6 +27,8 @@ public static class Transcoder
         var graphs = new List<FilterRunner>();
         var inputs = new List<InputFile>();
         var outputs = new List<OutputFile>();
+        var cancel = o.Job?.Cancel ?? default;
+        using var io = IOCancellation.Use(cancel);
         try
         {
             foreach (var g in o.ComplexFilters) graphs.Add(new(g, false) { Index = graphs.Count });
@@ -56,7 +58,7 @@ public static class Transcoder
             }
             if (o.Job is { } context) context.Expected = ExpectedTime(inputs, outputs);
             try { Loop(o.Job, graphs, inputs, outputs); }
-            catch (Exception e) when (ExitStatus.Of(e) != 0)
+            catch (Exception e) when (ExitStatus.Of(e) != 0 && !cancel.IsCancellationRequested)
             {   // as in C, what was written before the error is completed
                 foreach (var f in outputs) try { f.Close(); } catch (Exception x) when (ExitStatus.Of(x) != 0) { }
                 if (!RateExceeded(o, inputs)) throw;
@@ -67,6 +69,7 @@ public static class Transcoder
             Exception? failure = null;
             foreach (var f in outputs)
             {
+                cancel.ThrowIfCancellationRequested();
                 try { f.Close(); }
                 catch (Exception e) when (ExitStatus.Of(e) != 0)
                 {
