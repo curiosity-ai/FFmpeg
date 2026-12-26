@@ -21,11 +21,16 @@ The standard report and all encoders are within 1.15x. Above it:
 - [ ] small: C probes AV1, FFV1, MJPEG, ProRes, H.261, H.263/FLV and APV without decoding the picture (`Decoder.ParametersOnly`), the port only HEVC and
   the translated decoders. Costs one picture per opened file
 - [x] H.264 4:4:4 (spherical.mkv 0.76x) and VP8 with changing frame size (1.05x)
-- [ ] h264/bbc2.sample.h264 1.16-1.20x: CABAC residuals 27 % of the profile, the rest flat; no easy gain left
-- [ ] VVC: 10 of 31 clips at 1.16-1.30x (GDR_B_2, FIELD_A_4, 10b422_L_5, SPS_B_1 ...; flat profile). DCI_A_3 and PHSH_B_1 only when 20 decoders run side by side
-- [ ] h264/wwwq_cut.mp4 1.14-1.17x
-- [x] filters: all of the 302 timed with default options are within the limit, except super2xsai 1.19x (pullup varies, 1.00-1.22x)
-- [ ] filter options above it: colorchannelmixer with `pc` 1.28-1.37x and 9 to 12 bits 1.22x, bilinear lenscorrection 1.18-1.24x (scalar loops)
+- [ ] h264/bbc2.sample.h264 1.18x (1.21x without AVX-512): flat profile, no easy gain left; motion compensation, then residuals and syntax
+- [ ] only without AVX-512: mov/mp4-init-nonkeyframe.mp4 and hevc/dv84.mov 1.16x
+- [x] VVC: 10 of 31 clips were at 1.16-1.30x, the highest is now GDR_B_2 with 1.10x (1.14x without AVX-512). Probing no longer decodes a picture, C does.
+  The luma ALF uses 256 bits on all machines: with 512 bits it was faster alone, but not the whole decoder
+- [x] filters: all of the 302 timed with default options are within the limit (highest: pad 1.13x)
+- [ ] filter options: about 40 that were at 1.2-3.3x are below 1.15x; left is colorchannelmixer on rgb48, 1.20x (1.22x without AVX-512).
+  Not timed: areverse, rubberband, bs2b, arnndn, afir, acrossover, headphone, hdcd, sofalizer, compensationdelay, owdenoise, dctdnoiz, framepack, xfade, stack
+- [ ] `scale=interl=1` is not supported (clear error); `pullup` refuses pictures too small for its default borders (34x18), C goes on
+- [ ] output differs from C: `deblock=block=4` on odd widths (C reads the row padding), 16-bit blend multiply, screen, softlight, exclusion and
+  hardoverlay (C overflows an int)
 - [ ] output differs from C (old, tiny or rare cases): gradfun on planes of about 19x17 and smaller, yuv420p -> bgr444le at 192x144, yuv420p -> rgb565/rgb555 without AVX2
 - [ ] MPEG-4 with 4 threads takes 1.4-1.8x the wall time of C: the bitstream is read on one thread. Reading it in the jobs, as C does, is a redesign
 
@@ -48,7 +53,7 @@ The standard report and all encoders are within 1.15x. Above it:
 - [x] MPEG-1/2 video, IDCT, MPEG-PS/TS (decode ratio 0.96-1.29x of the C build)
   - mpeg2_field_encoding.ts: last, truncated picture differs from C
 - [x] H.264 decoder, parser, raw demuxer: 185/185 JVT conformance streams identical; 1.01-1.17x C single threaded on 8 clips (busy machine, 2026-12-25).
-  Over 1.15 are bbc2, wwwq, refframeregression and thezerotheorem (1.16-1.17). No single hot spot is left; C's `prefetcht0`, which has no safe
+  Current numbers in `dotnet/PERFORMANCE.md`; only bbc2 is over 1.15. No single hot spot is left; C's `prefetcht0`, which has no safe
   equivalent in .NET, is worth 1.6-7 % of C's time on three of them (7 % on thezerotheorem). `MemoryMarshal.Cast` was not measured
   - Missing: SIMD for mixed MBAFF edges, 14-bit deblocking, chroma MC above 8 bits; 12/14-bit untested
   - Badly damaged streams: frame count matches, some damaged pictures differ (4/48 progressive 8-bit, 21/81 wider set)
