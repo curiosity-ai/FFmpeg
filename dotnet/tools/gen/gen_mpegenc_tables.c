@@ -5,7 +5,7 @@
 #include "emit.h"
 int main(void)
 {
-    HEADER("FFmpeg.Codec.MpegEncode", "MpegEncTables");
+    HEADER("SharpFF.Codec.MpegEncode", "MpegEncTables");
     E(uint8_t, "H261MbaCode", ff_h261_mba_code);
     E(uint8_t, "H261MbaBits", ff_h261_mba_bits);
     E(uint8_t, "H261MTypeCode", ff_h261_mtype_code);

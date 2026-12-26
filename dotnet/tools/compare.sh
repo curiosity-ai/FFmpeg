@@ -14,7 +14,7 @@ t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 raw=(-copyts); sync=(-fps_mode passthrough -enc_time_base demux)
 [ -z "${DEFAULTS:-}" ] || { raw=(); sync=(); }
 "$FFREF" -v error -nostdin "${raw[@]}" -threads 1 -filter_threads 1 -bitexact ${INOPTS:-} -i "$in" "${sync[@]}" -bitexact "$@" -y "$t/ref" 2>"$t/ref.err"; rr=$?
-ffnet "${raw[@]}" -bitexact ${INOPTS:-} -i "$in" "${sync[@]}" -bitexact "$@" -y "$t/net" 2>"$t/net.err"; nr=$?
+sff "${raw[@]}" -bitexact ${INOPTS:-} -i "$in" "${sync[@]}" -bitexact "$@" -y "$t/net" 2>"$t/net.err"; nr=$?
 if [ -n "${HASH_ONLY:-}" ]; then for f in ref net; do grep -v '^#' "$t/$f" | awk -F, '{print $1","$5","$6}' > "$t/$f.h"; mv "$t/$f.h" "$t/$f"; done; fi
 if [ $rr -ne 0 ] && [ ! -s "$t/ref" ]; then echo "REF-FAILED $in"; cat "$t/ref.err"; exit 2; fi
 if cmp -s "$t/ref" "$t/net" && [ $((rr != 0)) -ne $((nr != 0)) ]; then echo "DIFF $in: same output, but ref exit $rr, net exit $nr"; exit 1; fi

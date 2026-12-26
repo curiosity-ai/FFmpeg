@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <DefineConstants Condition="Exists('$(MSBuildThisFileDirectory)../../src/SharpFF.Filter.Gpl/GplFilters.cs')">$(DefineConstants);GPL_FILTERS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <ProjectReference Include="../../src/SharpFF.Tool/SharpFF.Tool.csproj" />
+    <ProjectReference Include="../../src/SharpFF/SharpFF.csproj" />
+  </ItemGroup>
+</Project>

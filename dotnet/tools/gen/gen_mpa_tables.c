@@ -6,7 +6,7 @@
 #include "libavcodec/mpegaudiotabs.h"
 int main(void)
 {
-    HEADER("FFmpeg.Codec.MpegAudio", "MpaTables");
+    HEADER("SharpFF.Codec.MpegAudio", "MpaTables");
     E(uint16_t, "BitrateTab", ff_mpa_bitrate_tab);
     E(uint16_t, "FreqTab", ff_mpa_freq_tab);
     E(int, "SbLimitTable", ff_mpa_sblimit_table);

@@ -1,4 +1,4 @@
-LAME 3.100, MP3 encoder. Ported to C# in src/FFmpeg.Codec/Lame.
+LAME 3.100, MP3 encoder. Ported to C# in src/SharpFF.Codec/Lame.
 
 Copyright (c) 1988, 1993 Ron Mayer
 Copyright (c) 1999 Albert L Faber

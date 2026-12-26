@@ -18,7 +18,7 @@ int main(void)
         for (int k = 0; k < 6; k++) profiles[i][k] = v[k];
     }
     for (int i = 0; i < NUM_HQX_AC; i++) nb[i] = hqx_ac_nb_elems[i];
-    HEADER("FFmpeg.Codec.MiscVideo", "CanopusTables");
+    HEADER("SharpFF.Codec.MiscVideo", "CanopusTables");
     E(int, "HqMatrices", qmats);
     E(uint8_t, "HqQuantMap", hq_quant_map);
     E(int16_t, "HqAcSymbols", hq_ac_sym);

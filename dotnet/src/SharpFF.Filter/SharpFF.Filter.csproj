@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="SharpFF.Filter.Gpl" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SharpFF.SwScale/SharpFF.SwScale.csproj" />
+    <ProjectReference Include="../SharpFF.SwResample/SharpFF.SwResample.csproj" />
+    <ProjectReference Include="../SharpFF.Codec/SharpFF.Codec.csproj" />
+  </ItemGroup>
+</Project>

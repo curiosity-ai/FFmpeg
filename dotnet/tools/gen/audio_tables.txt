@@ -1,46 +1,46 @@
 // Table specs of audio_tables.py (audio codecs of the third wave).
-@ FFmpeg.Codec/Dca/DcaTables.g.cs FFmpeg.Codec.Dca DcaTables
+@ SharpFF.Codec/Dca/DcaTables.g.cs SharpFF.Codec.Dca DcaTables
 #include libavcodec/dcadata.c
 #include libavcodec/dca.c
 #include libavcodec/dcahuff.c
 * libavcodec/dcadata.c
 * libavcodec/dca.c
 * libavcodec/dcahuff.c
-@ FFmpeg.Codec/Wma/WmaTables.g.cs FFmpeg.Codec.Wma WmaTables
+@ SharpFF.Codec/Wma/WmaTables.g.cs SharpFF.Codec.Wma WmaTables
 #include libavcodec/wma.h
 #include libavcodec/wmadata.h
 #include libavcodec/wma_freqs.c
 * libavcodec/wmadata.h
 * libavcodec/wma_freqs.c
 - coef_vlcs
-@ FFmpeg.Codec/Wma/WmaProTables.g.cs FFmpeg.Codec.Wma WmaProTables
+@ SharpFF.Codec/Wma/WmaProTables.g.cs SharpFF.Codec.Wma WmaProTables
 #include libavcodec/wmaprodata.h
 * libavcodec/wmaprodata.h
 - default_decorrelation
-@ FFmpeg.Codec/Wma/WmaVoiceTables.g.cs FFmpeg.Codec.Wma WmaVoiceTables
+@ SharpFF.Codec/Wma/WmaVoiceTables.g.cs SharpFF.Codec.Wma WmaVoiceTables
 #include libavcodec/wmavoice_data.h
 * libavcodec/wmavoice_data.h
-@ FFmpeg.Codec/Atrac/Atrac3Tables.g.cs FFmpeg.Codec.Atrac Atrac3Tables
+@ SharpFF.Codec/Atrac/Atrac3Tables.g.cs SharpFF.Codec.Atrac Atrac3Tables
 #include libavcodec/atrac3data.h
 * libavcodec/atrac3data.h
-@ FFmpeg.Codec/Atrac/Atrac3PlusTables.g.cs FFmpeg.Codec.Atrac Atrac3PlusTables
+@ SharpFF.Codec/Atrac/Atrac3PlusTables.g.cs SharpFF.Codec.Atrac Atrac3PlusTables
 #include libavcodec/atrac3plus_data.h
 #include libavcodec/atrac3plusdsp.c
 * libavcodec/atrac3plus_data.h
 uint8_t atrac3p_spectra_tabs
 * libavcodec/atrac3plusdsp.c
 - mod23_lut
-@ FFmpeg.Codec/Atrac/Atrac9Tables.g.cs FFmpeg.Codec.Atrac Atrac9Tables
+@ SharpFF.Codec/Atrac/Atrac9Tables.g.cs SharpFF.Codec.Atrac Atrac9Tables
 #include libavcodec/atrac9tab.h
 * libavcodec/atrac9tab.h
 int at9_huffman_coeffs
 int at9_huffman_sf_unsigned
 int at9_huffman_sf_signed
-@ FFmpeg.Codec/Speech/GsmTables.g.cs FFmpeg.Codec.Speech GsmTables
+@ SharpFF.Codec/Speech/GsmTables.g.cs SharpFF.Codec.Speech GsmTables
 #include libavcodec/gsmdec_data.c
 * libavcodec/gsmdec_data.c
 - ff_gsm_apcm_bits
-@ FFmpeg.Codec/Speech/Ra288Tables.g.cs FFmpeg.Codec.Speech Ra288Tables
+@ SharpFF.Codec/Speech/Ra288Tables.g.cs SharpFF.Codec.Speech Ra288Tables
 #include libavcodec/ra288.h
 #include libavcodec/g728data.h
 * libavcodec/ra288.h
@@ -49,7 +49,7 @@ float syn_window
 float gain_window
 float syn_bw_tab
 float gain_bw_tab
-@ FFmpeg.Codec/Speech/TruespeechTables.g.cs FFmpeg.Codec.Speech TruespeechTables
+@ SharpFF.Codec/Speech/TruespeechTables.g.cs SharpFF.Codec.Speech TruespeechTables
 #include libavcodec/truespeech_data.h
 * libavcodec/truespeech_data.h
 - ts_codebook

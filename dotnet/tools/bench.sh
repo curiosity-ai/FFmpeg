@@ -9,7 +9,7 @@ f="$1"; m="${2:-v}"; n="${3:-8}"
 drop=-an; [ "$m" = a ] && drop=-vn
 ref=$(for _ in $(seq "$n"); do "$FFREF" -v info -nostdin -benchmark -threads 1 -i "$f" -map "0:$m:0" $drop -f null - 2>&1 | sed -n 's/.*bench: utime=\([0-9.]*\)s stime=\([0-9.]*\)s.*/\1 \2/p' | awk '{print $1+$2}'; done | sort -n | head -1)
 base=$("$FFREF" -v info -nostdin -benchmark -threads 1 -i "$f" -map "0:$m:0" -c copy -f null - 2>&1 | sed -n 's/.*bench: utime=\([0-9.]*\)s stime=\([0-9.]*\)s.*/\1 \2/p' | awk '{print $1+$2}')
-out=$(ffnet bench -n "$n" -map "$m" -i "$f")
+out=$(sff bench -n "$n" -map "$m" -i "$f")
 net=$(sed -n 's/.*best_ms=\([0-9.]*\).*/\1/p' <<<"$out")
 if [ "$m" = v ]; then
   cf=$("$FFREF" -v error -nostdin -threads 1 -i "$f" -map 0:v:0 $drop -fps_mode passthrough -f framecrc - 2>/dev/null | grep -vc '^#' || true); nf=$(sed -n 's/^frames=\([0-9]*\).*/\1/p' <<<"$out")

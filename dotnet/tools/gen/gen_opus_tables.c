@@ -3,7 +3,7 @@
 #include "libavcodec/opus/tab.c"
 int main(void)
 {
-    HEADER("FFmpeg.Codec.Opus", "OpusTables");
+    HEADER("SharpFF.Codec.Opus", "OpusTables");
     E(uint8_t, "CeltBandEnd", ff_celt_band_end);
     E(uint16_t, "LbrrFlags40", ff_silk_model_lbrr_flags_40);
     E(uint16_t, "LbrrFlags60", ff_silk_model_lbrr_flags_60);

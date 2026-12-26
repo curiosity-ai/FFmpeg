@@ -11,7 +11,7 @@ int main(void)
 {
     static const int tns[4] = { 8, 16, 4, 8 };
     static const int vals[11] = { 3, 3, 3, 3, 9, 9, 8, 8, 13, 13, 16 };
-    HEADER("FFmpeg.Codec.Aac", "AacTables");
+    HEADER("SharpFF.Codec.Aac", "AacTables");
     E(uint8_t, "NumSwb1024", ff_aac_num_swb_1024);
     E(uint8_t, "NumSwb960", ff_aac_num_swb_960);
     E(uint8_t, "NumSwb512", ff_aac_num_swb_512);

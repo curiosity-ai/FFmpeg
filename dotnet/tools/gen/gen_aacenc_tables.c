@@ -16,7 +16,7 @@ static void bytes(const uint8_t *p, int n) { printf("["); for (int i = 0; i < n;
 int main(void)
 {
     ff_aac_float_common_init();
-    HEADER("FFmpeg.Codec.Aac", "AacEncTables");
+    HEADER("SharpFF.Codec.Aac", "AacEncTables");
     JAG(uint8_t, "byte", "SwbSize1024", ff_aac_swb_size_1024, 13, ff_aac_num_swb_1024[r]);
     JAG(uint8_t, "byte", "SwbSize128", ff_aac_swb_size_128, 13, ff_aac_num_swb_128[r]);
     JAG(uint8_t, "byte", "ChanConfigs", aac_chan_configs, 14, 6);

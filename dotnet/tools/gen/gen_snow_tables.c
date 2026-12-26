@@ -3,7 +3,7 @@
 #include "emit.h"
 int main(void)
 {
-    HEADER("FFmpeg.Codec.Snow", "SnowTables");
+    HEADER("SharpFF.Codec.Snow", "SnowTables");
     E(uint8_t, "Obmc32", obmc32);
     E(uint8_t, "Obmc16", obmc16);
     E(uint8_t, "Obmc8", obmc8);

@@ -1,4 +1,4 @@
-The butterflies of the fast DCT in src/FFmpeg.Filter/Independent/JoinedTransform.cs (methods Forward and Inverse, used by the filter fspp) follow
+The butterflies of the fast DCT in src/SharpFF.Filter/Independent/JoinedTransform.cs (methods Forward and Inverse, used by the filter fspp) follow
 jfdctfst.c and jidctfst.c of the library of the Independent JPEG Group. This software is based in part on the work of the Independent JPEG Group.
 
 Changes to the original: written in C# for vectors of 16 samples, one pass per direction instead of whole blocks, multiplications with 15 instead of 8

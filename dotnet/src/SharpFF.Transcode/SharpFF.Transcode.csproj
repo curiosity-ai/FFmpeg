@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="sff" />
+    <InternalsVisibleTo Include="SharpFF" />
+    <InternalsVisibleTo Include="SharpFF.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SharpFF.Format/SharpFF.Format.csproj" />
+    <ProjectReference Include="../SharpFF.Filter/SharpFF.Filter.csproj" />
+  </ItemGroup>
+</Project>

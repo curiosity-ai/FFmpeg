@@ -10,7 +10,7 @@ extern const int16_t ff_vp9_subpel_filters[3][16][8];
 int main(void)
 {
     static const int size[5] = { 16, 64, 256, 1024, 16 };
-    HEADER("FFmpeg.Codec.Vpx", "Vp9Tables");
+    HEADER("SharpFF.Codec.Vpx", "Vp9Tables");
     E(uint8_t, "BwhTab", ff_vp9_bwh_tab);
     E(int8_t, "PartitionTree", ff_vp9_partition_tree);
     E(uint8_t, "DefaultKfPartitionProbs", ff_vp9_default_kf_partition_probs);

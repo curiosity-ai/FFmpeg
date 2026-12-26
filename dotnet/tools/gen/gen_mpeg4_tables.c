@@ -11,7 +11,7 @@
 #include "emit.h"
 int main(void)
 {
-    HEADER("FFmpeg.Codec.Mpeg4", "Mpeg4Tables");
+    HEADER("SharpFF.Codec.Mpeg4", "Mpeg4Tables");
     E(uint8_t, "DcTabLum", ff_mpeg4_DCtab_lum);
     E(uint8_t, "DcTabChrom", ff_mpeg4_DCtab_chrom);
     E(uint16_t, "Mpeg4IntraVlc", ff_mpeg4_intra_vlc);

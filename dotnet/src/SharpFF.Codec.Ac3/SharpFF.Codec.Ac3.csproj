@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>AC-3 and E-AC-3 decoders and encoders of a port of FFmpeg to C#. SharpFF brings this package and uses it without further code.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SharpFF.Tests" />
+    <ProjectReference Include="../SharpFF.Codec/SharpFF.Codec.csproj" />
+  </ItemGroup>
+</Project>

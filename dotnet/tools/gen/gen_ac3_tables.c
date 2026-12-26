@@ -7,7 +7,7 @@
 int main(void)
 {
     ff_ac3_init_static();
-    HEADER("FFmpeg.Codec.Ac3", "Ac3Tables");
+    HEADER("SharpFF.Codec.Ac3", "Ac3Tables");
     E(uint16_t, "FrameSize", ff_ac3_frame_size_tab);
     E(uint8_t, "Channels", ff_ac3_channels_tab);
     E(uint8_t, "DecChannelMap", ff_ac3_dec_channel_map);

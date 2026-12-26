@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Not published for now (user decision 2026-12-26): remove this line to pack it. -->
+    <IsPackable>false</IsPackable>
+    <Description>H.265 (HEVC) decoder and encoder of a port of FFmpeg to C#. See LICENSE for the terms and the notice about third-party patents. Call HevcCodec.Register() once.</Description>
+    <PackageLicenseExpression></PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../../../COPYING.LGPLv2.1" Pack="true" PackagePath="/" Visible="false" />
+    <InternalsVisibleTo Include="SharpFF.Tests" />
+    <ProjectReference Include="../SharpFF.Codec/SharpFF.Codec.csproj" />
+  </ItemGroup>
+</Project>

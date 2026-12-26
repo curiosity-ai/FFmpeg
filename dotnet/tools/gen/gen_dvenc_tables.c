@@ -3,7 +3,7 @@
 #include "emit.h"
 int main(void)
 {
-    HEADER("FFmpeg.Codec.Dv", "DvEncTables");
+    HEADER("SharpFF.Codec.Dv", "DvEncTables");
     E(int, "Weight88", dv_weight_88);
     E(int, "Weight248", dv_weight_248);
     E(int, "Weight1080", dv_weight_1080);
