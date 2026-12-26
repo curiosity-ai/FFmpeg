@@ -107,6 +107,14 @@ Console.WriteLine($"{info.Duration} {info.Video?.Width}x{info.Video?.Height} {in
 
 `ProbeAsync` does the same without blocking, for files and streams. Both take a `CancellationToken`, as `Run` and `RunAsync` do.
 
+Probing uses up a stream that cannot seek. To look at an upload first and convert it then, buffer it once:
+
+```csharp
+await using var media = await Media.BufferAsync(upload, cancellationToken: cancellationToken);   // takes the arguments of Buffered
+var about = await Media.ProbeAsync(media, cancellationToken);
+await Media.From(media).To("out.mkv").RunAsync(cancellationToken);
+```
+
 ## Errors and logs
 
 A job that fails throws a `MediaException` with an `Error` (`FileNotFound`, `FileExists`, `InvalidData`, `UnknownComponent` ...) and the

@@ -233,8 +233,8 @@ internal sealed class InputFile : IDisposable
     /// <summary>C, and with it the tool, reads such a file as if it ended there. A program must know.</summary>
     private bool LacksData => _global.Job is not null && Demuxer.DataIsBehind;
 
-    private static FFmpegException IndexAtEnd() => FFmpegException.NotSupported(
-        "The index (moov) of this MP4 or MOV comes after pictures or sound, and the input cannot seek back to them. Use a stream that can seek, or buffer the input: InputOptions.Buffered().");
+    internal static FFmpegException IndexAtEnd() => FFmpegException.NotSupported(
+        "The index (moov) of this MP4 or MOV comes after pictures or sound, and the input cannot seek back to them. Use a stream that can seek, or buffer the input: InputOptions.Buffered() or Media.Buffer().");
 
     private bool Read()
     {

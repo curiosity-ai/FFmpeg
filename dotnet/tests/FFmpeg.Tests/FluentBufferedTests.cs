@@ -159,6 +159,70 @@ public sealed class FluentBufferedTests : IDisposable
         Assert.Empty(Directory.GetFiles(_dir));
     }
 
+    /// <summary>One copy for a probe and two jobs.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 1 << 20)]
+    [InlineData(false, 1 << 20)]
+    public async Task BufferServesAProbeAndJobs(bool asynchronous, int threshold)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var expected = await Convert(new MemoryStream(s_clip));
+        var direct = Media.Probe(new MemoryStream(s_clip));
+        var upload = new Upload(s_clip, synchronous: !asynchronous);
+        await using (var media = asynchronous ? await Media.BufferAsync(upload, threshold, _dir, token) : Media.Buffer(upload, threshold, _dir, CancellationToken.None))
+        {
+            Assert.Equal(threshold == 0 ? 1 : 0, Directory.GetFiles(_dir).Length);
+            Assert.Equal((s_clip.Length, 0), (media.Length, media.Position));
+            var info = asynchronous ? await Media.ProbeAsync(media, token) : Media.Probe(media);
+            Assert.Equal((320, 180, direct.Video!.PixelFormat, direct.Duration, direct.BitRate), (info.Video!.Width, info.Video.Height, info.Video.PixelFormat, info.Duration, info.BitRate));
+            Assert.Equal(expected, await Convert(media));
+            Assert.Equal(expected, await Convert(media));
+        }
+        Assert.Empty(Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public async Task BufferDoesNotCopyOrCloseAStreamThatCanSeek()
+    {
+        using var source = new MemoryStream(s_clip);
+        var media = await Media.BufferAsync(source, 0, _dir, TestContext.Current.CancellationToken);
+        Assert.Empty(Directory.GetFiles(_dir));
+        Assert.Equal(await Convert(new MemoryStream(s_clip)), await Convert(media));
+        Assert.Equal(0, source.Position);
+        await media.DisposeAsync();
+        Assert.True(source.CanRead);
+        Assert.False(media.CanRead);
+        Assert.Throws<ObjectDisposedException>(() => media.ReadByte());
+    }
+
+    [Fact]
+    public async Task BufferLeavesNothingBehind()
+    {
+        using var cancel = new CancellationTokenSource();
+        int files = 0;
+        var input = new Upload(s_clip, n => { if (n < 50_000) return; files = Directory.GetFiles(_dir).Length; cancel.Cancel(); });
+        var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Media.BufferAsync(input, 1000, _dir, cancel.Token));
+        Assert.Equal((cancel.Token, 1), (e.CancellationToken, files));
+        Assert.Empty(Directory.GetFiles(_dir));
+        input = new Upload(s_clip, static n => { if (n >= 50_000) throw new IOException("connection lost"); });
+        await Assert.ThrowsAsync<IOException>(() => Media.BufferAsync(input, 1000, _dir, TestContext.Current.CancellationToken));
+        Assert.Empty(Directory.GetFiles(_dir));
+        Assert.True(Media.BufferAsync(input, cancellationToken: new(true)).IsCanceled);
+        Assert.Throws<ArgumentOutOfRangeException>(() => { Media.Buffer(input, -1); });
+    }
+
+    /// <summary>The header alone does not give the size of the picture.</summary>
+    [Fact]
+    public async Task ProbingAnIndexAtTheEndIsAClearError()
+    {
+        var e = await Assert.ThrowsAsync<MediaException>(() => Media.ProbeAsync(new Upload(s_clip), TestContext.Current.CancellationToken));
+        Assert.Equal(MediaError.NotSupported, e.Error);
+        Assert.Contains("Media.Buffer()", e.Message);
+        Assert.Throws<MediaException>(() => Media.Probe(new Upload(s_clip, synchronous: true)));
+    }
+
     [Fact]
     public async Task WrongArguments()
     {

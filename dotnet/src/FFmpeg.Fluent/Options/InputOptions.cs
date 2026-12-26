@@ -37,15 +37,13 @@ public sealed class InputOptions : OptionSet<InputOptions>
     /// Makes any stream work as input, also one that cannot seek, such as an upload: it is read to its end and kept before the job starts, in
     /// memory if it is small and in a temporary file otherwise, which is deleted when the job ends. MP4 and MOV files with their index at the end
     /// need this, and so do <see cref="SeekFromEnd"/> and <see cref="Loop"/>. Streams that can seek and files are read directly, as without this.
-    /// Not for streams that do not end.
+    /// Not for streams that do not end. To probe such a stream as well, or to use it for several jobs, use <see cref="Media.Buffer"/>.
     /// </summary>
     /// <param name="memoryThreshold">The most bytes that are kept in memory; 0 to use a file always.</param>
     /// <param name="tempFolder">An existing folder for the file; null for the one of the system.</param>
-    public InputOptions Buffered(int memoryThreshold = 64 * 1024 * 1024, string? tempFolder = null)
+    public InputOptions Buffered(int memoryThreshold = BufferedInput.DefaultThreshold, string? tempFolder = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(memoryThreshold);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(memoryThreshold, Array.MaxLength);
-        if (tempFolder is not null) ArgumentException.ThrowIfNullOrWhiteSpace(tempFolder);
+        BufferedInput.Check(memoryThreshold, tempFolder);
         Buffer = (memoryThreshold, tempFolder);
         return this;
     }
