@@ -1,6 +1,6 @@
 // Port of libavcodec/vvc_parser.c (LGPL-2.1-or-later).
 using SharpFF.Util;
-using static SharpFF.Codec.Vvc.Vvc;
+using static SharpFF.Codec.Vvc.VvcSyntax;
 
 namespace SharpFF.Codec.Vvc;
 

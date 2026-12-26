@@ -8,7 +8,7 @@ using static SharpFF.Codec.CPort.MpvConst;
 
 namespace SharpFF.Codec.Vvc;
 
-internal static partial class Vvc
+internal static partial class VvcSyntax
 {
     internal static int H266ReadRbspTrailingBits(VvcCbs ctx, BitCtx rw)
     {

@@ -12,15 +12,8 @@ namespace SharpFF.Codec
     {
         static partial void RegisterLibVpx()
         {
-            CodecRegistry.Add(new EncoderInfo("libvpx", CodecId.Vp8, static (p, t, o) => new LibVpxEncoder(p, t, o), [PixelFormat.Yuv420p, PixelFormat.Yuva420p])
+            CodecRegistry.Add(new EncoderInfo("libvpx", CodecId.Vp8, static (p, t, o) => new LibVpxEncoder(p, t, o, static c => new Vp8Codec(c)), [PixelFormat.Yuv420p, PixelFormat.Yuva420p])
                 { ColorRanges = [ColorRange.Mpeg, ColorRange.Jpeg] });
-            CodecRegistry.Add(new EncoderInfo("libvpx-vp9", CodecId.Vp9, static (p, t, o) => new LibVpxEncoder(p, t, o),
-            [
-                PixelFormat.Yuv420p, PixelFormat.Yuva420p, PixelFormat.Yuv422p, PixelFormat.Yuva422p, PixelFormat.Yuv440p, PixelFormat.Yuv444p, PixelFormat.Yuva444p,
-                PixelFormat.Yuv420p10le, PixelFormat.Yuva420p10le, PixelFormat.Yuv422p10le, PixelFormat.Yuva422p10le, PixelFormat.Yuv440p10le, PixelFormat.Yuv444p10le, PixelFormat.Yuva444p10le,
-                PixelFormat.Yuv420p12le, PixelFormat.Yuv422p12le, PixelFormat.Yuv440p12le, PixelFormat.Yuv444p12le, PixelFormat.Yuva444p12le,
-                PixelFormat.Gbrp, PixelFormat.Gbrap, PixelFormat.Gbrp10le, PixelFormat.Gbrap10le, PixelFormat.Gbrp12le, PixelFormat.Gbrap12le,
-            ]) { ColorRanges = [ColorRange.Mpeg, ColorRange.Jpeg] });
         }
     }
 }
@@ -38,6 +31,7 @@ namespace SharpFF.Codec.LibVpx
 
         private readonly OptionReader _options;
         private readonly VpxCodec _codec;
+        private readonly Func<VpxConfig, VpxCodec> _create;
         /// <summary>Codes the transparency as the luma of a second stream.</summary>
         private readonly VpxCodec? _alpha;
         private readonly bool _vp9, _firstPass;
@@ -53,8 +47,9 @@ namespace SharpFF.Codec.LibVpx
 
         public override string? StatsOut => _statistics;
 
-        public LibVpxEncoder(CodecParameters par, Rational timeBase, CodecOptions options) : base(par, timeBase, options)
+        public LibVpxEncoder(CodecParameters par, Rational timeBase, CodecOptions options, Func<VpxConfig, VpxCodec> create) : base(par, timeBase, options)
         {
+            _create = create;
             _vp9 = par.CodecId == CodecId.Vp9;
             var reader = _options = new OptionReader(options);
             var flags = reader.CodecFlags();
@@ -217,7 +212,7 @@ namespace SharpFF.Codec.LibVpx
             return DefaultCrf;
         }
 
-        private VpxCodec Open(VpxConfig config) => _vp9 ? new Vp9Codec(config) : new Vp8Codec(config);
+        private VpxCodec Open(VpxConfig config) => _create(config);
 
         private int Tristate(string name) => _options.Str(name) is null or "auto" ? -1 : _options.Bool(name) ? 1 : 0;
 
@@ -235,7 +230,7 @@ namespace SharpFF.Codec.LibVpx
         {
             bool rgb = PixelFormats.Get(Par.PixelFormat).Has(PixFmtFlags.Rgb) || Par.ColorSpace == 0 && _config is { SubX: 0, SubY: 0 };
             if (!rgb && Par.ColorSpace == 0) throw SharpFFException.InvalidArgument($"RGB colorspace is not compatible with pixel format {PixelFormats.Get(Par.PixelFormat).Name}.");
-            int space = rgb ? Vp9EncoderConfig.ColorSpaceSrgb : Par.ColorSpace switch { 1 => 2, 2 => 0, 3 => 6, 5 => 1, 6 => 3, 7 => 4, 9 => 5, _ => -1 };
+            int space = rgb ? VpxConfig.ColorSpaceSrgb : Par.ColorSpace switch { 1 => 2, 2 => 0, 3 => 6, 5 => 1, 6 => 3, 7 => 4, 9 => 5, _ => -1 };
             if (space < 0) Log.Warn($"Unsupported colorspace ({Par.ColorSpace})");
             Set(VpxControl.ColorSpace, space, optional: true);
             Set(VpxControl.ColorRange, Par.ColorRange == ColorRange.Jpeg ? 1 : 0);
@@ -268,7 +263,7 @@ namespace SharpFF.Codec.LibVpx
                     case "ts_layer_id": ParseNumbers(value, c.TsLayerId); break;
                     case "ts_layering_mode": mode = ParseNumber(value); break;
                 }
-                c.TemporalLayeringMode = Vp9Svc.Bypass;
+                c.TemporalLayeringMode = VpxConfig.LayeringBypass;
                 if (mode != 0) SetLayerPattern(mode);
             }
         }
@@ -322,7 +317,7 @@ namespace SharpFF.Codec.LibVpx
                 Log.Warn("Ignoring ref-frame-config for a non-VP9 codec");
                 return;
             }
-            var svc = ((Vp9Codec)_codec).UseReferenceConfig();
+            var svc = _codec.UseReferenceConfig();
             foreach (var pair in text.Split(':'))
             {
                 int split = pair.IndexOf('=');
@@ -497,10 +492,10 @@ namespace SharpFF.Codec.LibVpx
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && !_levelReported && _codec is Vp9Codec vp9)
+            if (disposing && !_levelReported && _codec.Level is { } level)
             {
                 _levelReported = true;
-                Log.Write(LogLevel.Info, string.Create(CultureInfo.InvariantCulture, $"Encoded level {vp9.Level * 0.1:F1}"));
+                Log.Write(LogLevel.Info, string.Create(CultureInfo.InvariantCulture, $"Encoded level {level * 0.1:F1}"));
             }
             base.Dispose(disposing);
         }

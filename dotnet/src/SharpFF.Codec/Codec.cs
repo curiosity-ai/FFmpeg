@@ -461,7 +461,14 @@ public static class CodecRegistry
     private static readonly List<DecoderInfo> s_decoders = [];
     private static readonly List<EncoderInfo> s_encoders = [];
 
-    static CodecRegistry() => Registration.RegisterAll();
+    static CodecRegistry()
+    {
+        Registration.RegisterAll();
+        CodecPackages.Register();
+    }
+
+    /// <summary>Set by the AAC package, for the parser of DRA, which can have the same extension.</summary>
+    internal static Func<int, Aac.IStereoReader>? CreateStereoReader { get; set; }
 
     public static void Add(DecoderInfo d) => s_decoders.Add(d);
     public static void Add(EncoderInfo e) => s_encoders.Add(e);
@@ -474,8 +481,12 @@ public static class CodecRegistry
 
     /// <summary>The end of an error message about a codec that is not there: names the package that has it.</summary>
     internal static string MissingHint(CodecId id) =>
-        id == CodecId.Hevc ? ". It is in the package SharpFF.Codec.Hevc: add that and call HevcCodec.Register()" : "";
-    internal static string MissingHint(string name) => MissingHint(name is "libkvazaar" ? CodecId.Hevc : CodecDescriptors.FromName(name)?.Id ?? CodecId.None);
+        CodecPackages.Of(id) is { } package ? $". It is in the package {package}: add that{(id == CodecId.Hevc ? " and call HevcCodec.Register()" : "")}" : "";
+    internal static string MissingHint(string name) => MissingHint(name switch
+    {
+        "libkvazaar" => CodecId.Hevc, "libopenh264" => CodecId.H264, "libvpx-vp9" => CodecId.Vp9, "dca" => CodecId.Dts, "aac_fixed" => CodecId.Aac, "ac3_fixed" => CodecId.Ac3,
+        _ => CodecDescriptors.FromName(name)?.Id ?? CodecId.None,
+    });
 
     public static Decoder CreateDecoder(CodecParameters par, CodecOptions? options = null)
     {

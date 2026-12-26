@@ -6,6 +6,8 @@ namespace SharpFF.Codec.LibVpx;
 /// <summary>vpx_codec_enc_cfg_t: the settings both encoders are created with. The defaults are those of VP9.</summary>
 internal sealed class VpxConfig
 {
+    /// <summary>VPX_CS_SRGB and VP9E_TEMPORAL_LAYERING_MODE_BYPASS.</summary>
+    public const int ColorSpaceSrgb = 7, LayeringBypass = 1;
     public int Threads, Profile, Width, Height, BitDepth = 8, SubX = 1, SubY = 1;
     public Rational TimeBase;
     /// <summary>VPX_ERROR_RESILIENT_DEFAULT = 1 and VPX_ERROR_RESILIENT_PARTITIONS = 2.</summary>
@@ -65,6 +67,10 @@ internal abstract class VpxCodec
     public readonly MemoryStream Statistics = new();
     /// <summary>VP8E_GET_LAST_QUANTIZER_64.</summary>
     public abstract int LastQuantizer { get; }
+    /// <summary>VP9E_GET_LEVEL, for codecs that have levels.</summary>
+    public virtual int? Level => null;
+    /// <summary>VP9E_SET_SVC_REF_FRAME_CONFIG, for VP9 only.</summary>
+    public virtual VpxReferenceConfig UseReferenceConfig() => throw new NotSupportedException();
 
     /// <summary>vpx_codec_control for integers; returns what is wrong with the value, in which case the old one stays.</summary>
     public abstract string? Control(VpxControl id, int value);

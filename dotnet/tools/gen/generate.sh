@@ -7,17 +7,17 @@ gcc -O1 -I"$root" -I"$ref" "$here/gen_tables.c" -o "$ref/gen_tables" "$ref"/liba
 "$ref/gen_tables" codec  > "$dn/src/SharpFF.Codec/CodecId.g.cs"
 "$ref/gen_tables" chlayout > "$dn/src/SharpFF.Util/ChannelLayout.g.cs"
 # Generators that include .c files of the library: their copies of the public symbols replace those of the archive.
-gen() { gcc -O1 -w -I"$root" -I"$ref" -Wl,--allow-multiple-definition "$here/$1.c" -o "$ref/$1" "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread; "$ref/$1" > "$dn/src/SharpFF.Codec/$2"; }
+gen() { gcc -O1 -w -I"$root" -I"$ref" -Wl,--allow-multiple-definition "$here/$1.c" -o "$ref/$1" "$ref"/libavcodec/libavcodec.a "$ref"/libswresample/libswresample.a "$ref"/libavutil/libavutil.a -lm -lz -lpthread; "$ref/$1" > "$dn/src/${3:-SharpFF.Codec}/$2"; }
 gen gen_mpa_tables MpegAudio/MpaTables.g.cs
 gen gen_aac_tables Aac/AacTables.g.cs
-gen gen_sbr_tables Aac/SbrTables.g.cs
-gen gen_aacenc_tables Aac/AacEncTables.g.cs
-gen gen_usac_tables Aac/UsacTables.g.cs
+gen gen_sbr_tables SbrTables.g.cs SharpFF.Codec.Aac
+gen gen_aacenc_tables AacEncTables.g.cs SharpFF.Codec.Aac
+gen gen_usac_tables UsacTables.g.cs SharpFF.Codec.Aac
 gen gen_vorbis_tables Vorbis/VorbisTables.g.cs
 gen gen_ac3_tables Ac3/Ac3Tables.g.cs
 gen gen_opus_tables Opus/OpusTables.g.cs
 gen gen_vp8_tables Vpx/Vp8Tables.g.cs
-gen gen_vp9_tables Vpx/Vp9Tables.g.cs
+gen gen_vp9_tables Vp9Tables.g.cs SharpFF.Codec.Vp9
 gen gen_vp3_tables Vpx/Vp3Tables.g.cs
 python3 -I "$here/hevc_tables.py" "$root" > "$dn/src/SharpFF.Codec.Hevc/HevcTables.g.cs"
 python3 -I "$here/hevc_tables.py" "$root" scans > "$dn/src/SharpFF.Codec/Hevc/HevcScans.g.cs"

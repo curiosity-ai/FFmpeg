@@ -66,7 +66,7 @@ public enum MediaError
     FileExists,
     /// <summary>Reading or writing failed.</summary>
     InputOutput,
-    /// <summary>The codec was blocked with <see cref="MediaPatents"/>.</summary>
+    /// <summary>The codec was blocked with <see cref="CodecBlocklist"/>.</summary>
     CodecBlocked,
 }
 

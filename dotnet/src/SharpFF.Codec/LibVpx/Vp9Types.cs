@@ -191,3 +191,36 @@ internal sealed class Segmentation
     public int QIndex(int segment, int baseQIndex) =>
         Active(segment, Vp9Const.SegAltQ) ? Math.Clamp(AbsDelta ? Get(segment, Vp9Const.SegAltQ) : baseQIndex + Get(segment, Vp9Const.SegAltQ), 0, 255) : baseQIndex;
 }
+
+/// <summary>vpx_svc_ref_frame_config_t: the references that the application chooses for the next frame.</summary>
+internal class VpxReferenceConfig
+{
+    /// <summary>temporal_layer_id_per_spatial: the layer that <see cref="UseRefFrameConfig"/> puts the next frame in.</summary>
+    public int NextTemporalLayerId;
+    public bool UseRefFrameConfig;
+    public int UpdateBufferSlot, LastIdx, GoldenIdx = 1, AltRefIdx = 2;
+    public bool ReferenceLast, ReferenceGolden, ReferenceAltRef;
+    public long Duration;
+}
+
+/// <summary>struct lookahead_entry: a source picture; its times are in units of 1/10000000 s.</summary>
+internal sealed class LookaheadEntry
+{
+    public readonly VpxFrame Image = new();
+    public long Start, End;
+    public int ShowIndex, Flags;
+}
+
+/// <summary>Where the edges of an intra predicted block come from.</summary>
+internal struct IntraEdges
+{
+    public bool Top, Left, Right;
+    /// <summary>Rows and columns from the block to the end of the picture; what is behind it repeats the last sample.</summary>
+    public int Rows, Cols;
+}
+
+/// <summary>vpx_rc_mode.</summary>
+internal enum RateControlMode { Vbr, Cbr, Cq, Q }
+
+/// <summary>vp8e_tuning.</summary>
+internal enum VpxTuning { Psnr, Ssim }

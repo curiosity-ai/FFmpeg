@@ -1935,11 +1935,15 @@ using SharpFF.Codec.CPort;
 namespace {ns};
 '''
 
+# Modules whose code is in a package of its own; the package registers them by hand (AacPackage.cs, Ac3Package.cs).
+PACKAGES = {'AacFixed': 'SharpFF.Codec.Aac', 'Ftr': 'SharpFF.Codec.Aac', 'Ac3Fixed': 'SharpFF.Codec.Ac3', 'Ac3EncFixed': 'SharpFF.Codec.Ac3'}
+
+
 def write(m, trs):
     base = m.cfg.get('base', 'Dsp'); base = MODULES[base].get('cls', base) if base else m.cfg.get('root', 'CLib')
     fmt = m.cfg['src'][-1].startswith('libavformat')
     ns = 'SharpFF.Format.CPort' if fmt else 'SharpFF.Codec.CPort'
-    out = f"{DN}/src/{'SharpFF.Format' if fmt else 'SharpFF.Codec'}/CPort/{m.cfg.get('dir', 'Gen')}"; os.makedirs(out, exist_ok=True)
+    out = f"{DN}/src/{'SharpFF.Format' if fmt else PACKAGES.get(m.name, 'SharpFF.Codec')}/CPort/{m.cfg.get('dir', 'Gen')}"; os.makedirs(out, exist_ok=True)
     for tr in trs:
         i = tr.tu.idx; src = tr.tu.path
         L = HEAD.format(src=src, ns=ns if not fmt else ns).split('\n')
@@ -1993,7 +1997,7 @@ def consts(m):
     by = {}; inherited = {}; b = m.cfg.get('base', 'Dsp') if m.base else None
     while b:
         for p in MODULES[b]['src']:
-            f = f"{DN}/src/{'SharpFF.Format' if p.startswith('libavformat') else 'SharpFF.Codec'}/CPort/Gen/{os.path.basename(p)[:-2]}.g.cs"
+            f = f"{DN}/src/{'SharpFF.Format' if p.startswith('libavformat') else PACKAGES.get(b, 'SharpFF.Codec')}/CPort/Gen/{os.path.basename(p)[:-2]}.g.cs"
             if os.path.exists(f): inherited.update(re.findall(r'public const \w+ (\w+) = (-?\d+);', open(f).read()))
         b = MODULES[b].get('base', 'Dsp' if b != 'Dsp' else None)
     for n, p in sorted(m.extconst): by.setdefault(p, []).append(n)
@@ -2025,7 +2029,7 @@ def clibsptr(k, i):
 def manifest():
     """Names that the hand-written CLib provides."""
     s = set(); api = set(); sigs = {}
-    for d in (f'{DN}/src/SharpFF.Codec/CPort', f'{DN}/src/SharpFF.Format/CPort'):
+    for d in (f'{DN}/src/{p}/CPort' for p in ('SharpFF.Codec', *sorted(set(PACKAGES.values())), 'SharpFF.Format')):
         if not os.path.isdir(d): continue
         for f in os.listdir(d):
             if not f.endswith('.cs') or f in ('MpvCtx.cs', 'Mss2Wmv9.cs'): continue # their constants belong to other classes

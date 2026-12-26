@@ -34,9 +34,9 @@ public static class DcaConst
     internal static SharpFFException Unsupported(string what) => SharpFFException.NotSupported("DTS: " + what);
 
     /// <summary>ff_dca_check_crc: the CRC-16 over the bits p1 to p2 must be 0, with -err_detect crccheck or careful.</summary>
-    internal static void CheckCrc(DcaDecoder? dca, in BitReader gb, int p1, int p2, string what)
+    internal static void CheckCrc(ErrorDetection detection, in BitReader gb, int p1, int p2, string what)
     {
-        if (dca is null || (dca.Detection & (ErrorDetection.CrcCheck | ErrorDetection.Careful)) == 0) return;
+        if ((detection & (ErrorDetection.CrcCheck | ErrorDetection.Careful)) == 0) return;
         if (((p1 | p2) & 7) != 0 || p1 < 0 || p2 > gb.SizeInBits || p2 - p1 < 16 || SharpFF.Util.Crc.Crc16Ccitt.Update(0xffff, gb.Buffer[(p1 / 8)..(p2 / 8)]) != 0) throw Bad(what + " checksum");
     }
 
@@ -55,6 +55,8 @@ public struct DcaCoreHeader
     public bool CrcPresent, DrcPresent, TsPresent, AuxPresent, ExtAudioPresent, SyncSsf, PredictorHistory, FilterPerfect, SumDiffFront, SumDiffSurround;
     public int PcmBlocks, FrameSize, AudioMode, SrCode, BrCode, ExtAudioType, LfePresent, PcmrCode;
     public readonly int SampleRate => DcaConst.SampleRates[SrCode];
+    private static ReadOnlySpan<byte> ModeMask => [1, 6, 6, 6, 6, 7, 6 | 1 << DcaConst.Cs, 7 | 1 << DcaConst.Cs, 6 | 1 << DcaConst.Ls | 1 << DcaConst.Rs, 7 | 1 << DcaConst.Ls | 1 << DcaConst.Rs];
+    internal readonly int SpeakerMask => ModeMask[AudioMode] | (LfePresent != 0 ? 1 << DcaConst.Lfe1 : 0);
 
     /// <summary>ff_dca_parse_core_frame_header; returns the reason of a failure or null.</summary>
     internal string? Parse(ref BitReader gb)

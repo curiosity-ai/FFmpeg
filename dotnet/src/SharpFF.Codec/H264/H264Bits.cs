@@ -12,6 +12,9 @@ namespace SharpFF.Codec.H264;
 /// </summary>
 public struct H264Bits
 {
+    /// <summary>H264_MAX_MMCO_COUNT.</summary>
+    internal const int MaxMmco = 32 * 2 + 3;
+
     public byte[] Buf;
     /// <summary>Absolute bit position in <see cref="Buf"/>.</summary>
     public int Pos;

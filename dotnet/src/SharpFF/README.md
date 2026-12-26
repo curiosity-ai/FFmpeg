@@ -128,19 +128,30 @@ them, is your responsibility.
 To make sure that a program does not decode or encode certain formats, call this once when it starts:
 
 ```csharp
-MediaPatents.Block();                   // everything in MediaPatents.Codecs
-MediaPatents.Block("hevc", "vvc");      // or the ones you name
+CodecBlocklist.Block();                   // everything in CodecBlocklist.Codecs
+CodecBlocklist.Block("hevc", "vvc");      // or the ones you name
 ```
 
 Jobs that need a blocked codec then fail with `MediaError.CodecBlocked`. Probing files and copying streams with `Copy()` still work. The same can be set in the project file:
 
 ```xml
 <ItemGroup>
-  <RuntimeHostConfigurationOption Include="SharpFF.BlockPatentedCodecs" Value="true" />
+  <RuntimeHostConfigurationOption Include="SharpFF.BlockListedCodecs" Value="true" />
 </ItemGroup>
 ```
 
-`MediaPatents.Codecs` is a list for convenience. That a format is or is not in it says nothing about its legal status.
+`CodecBlocklist.Codecs` is a list for convenience. That a format is or is not in it says nothing about its legal status.
+
+## Codec packages
+
+The decoders and encoders of H.264, VVC, VP9, AAC, AC-3/E-AC-3 and DTS are in packages of their own: `SharpFF.Codec.H264`, `.Vvc`, `.Vp9`, `.Aac`,
+`.Ac3` and `.Dts`. This package brings them all and uses them without further code. To leave one out of your program:
+
+```xml
+<PackageReference Include="SharpFF.Codec.Dts" Version="..." ExcludeAssets="all" />
+```
+
+Files with such streams can still be probed and their streams copied; decoding or encoding them fails with an error that names the package.
 
 ## Good to know
 

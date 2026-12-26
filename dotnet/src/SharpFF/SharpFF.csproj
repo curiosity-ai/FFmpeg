@@ -11,5 +11,12 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../SharpFF.Transcode/SharpFF.Transcode.csproj" />
+    <!-- SharpFF.Codec finds these by name -->
+    <ProjectReference Include="../SharpFF.Codec.H264/SharpFF.Codec.H264.csproj" />
+    <ProjectReference Include="../SharpFF.Codec.Vvc/SharpFF.Codec.Vvc.csproj" />
+    <ProjectReference Include="../SharpFF.Codec.Vp9/SharpFF.Codec.Vp9.csproj" />
+    <ProjectReference Include="../SharpFF.Codec.Aac/SharpFF.Codec.Aac.csproj" />
+    <ProjectReference Include="../SharpFF.Codec.Ac3/SharpFF.Codec.Ac3.csproj" />
+    <ProjectReference Include="../SharpFF.Codec.Dts/SharpFF.Codec.Dts.csproj" />
   </ItemGroup>
 </Project>

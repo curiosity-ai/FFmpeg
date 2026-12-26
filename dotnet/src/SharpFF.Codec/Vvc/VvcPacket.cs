@@ -6,7 +6,7 @@ using SharpFF.Codec.CPort;
 using SharpFF.Codec.H264;
 using SharpFF.Util;
 using static SharpFF.Codec.CPort.Lib;
-using static SharpFF.Codec.Vvc.Vvc;
+using static SharpFF.Codec.Vvc.VvcSyntax;
 
 namespace SharpFF.Codec.Vvc;
 

@@ -13,15 +13,11 @@ internal static partial class Registration
         RegisterAptx();
         RegisterDirac();
         RegisterLosslessAudio();
-        RegisterAac();
         RegisterMpegAudio();
         RegisterMpegVideo();
-        RegisterH264();
-        RegisterOpenH264();
         RegisterImages();
         RegisterLosslessVideo();
         RegisterSubtitles();
-        RegisterAc3();
         RegisterVorbis();
         RegisterOpus();
         RegisterVpx();
@@ -32,7 +28,6 @@ internal static partial class Registration
         RegisterReal();
         RegisterVp56();
         RegisterLegacyVideo();
-        RegisterVvc();
         RegisterJpeg2000();
         RegisterMpegEncoders();
         RegisterDesktopVideo();
@@ -42,7 +37,6 @@ internal static partial class Registration
         RegisterMoreImages();
         RegisterGameAudio();
         RegisterWma();
-        RegisterDca();
         RegisterMlp();
         RegisterAtrac();
         RegisterSpeech();
@@ -83,15 +77,11 @@ internal static partial class Registration
     static partial void RegisterAptx();
     static partial void RegisterDirac();
     static partial void RegisterLosslessAudio();
-    static partial void RegisterAac();
     static partial void RegisterMpegAudio();
     static partial void RegisterMpegVideo();
-    static partial void RegisterH264();
-    static partial void RegisterOpenH264();
     static partial void RegisterImages();
     static partial void RegisterLosslessVideo();
     static partial void RegisterSubtitles();
-    static partial void RegisterAc3();
     static partial void RegisterVorbis();
     static partial void RegisterOpus();
     static partial void RegisterVpx();
@@ -102,7 +92,6 @@ internal static partial class Registration
     static partial void RegisterReal();
     static partial void RegisterVp56();
     static partial void RegisterLegacyVideo();
-    static partial void RegisterVvc();
     static partial void RegisterJpeg2000();
     static partial void RegisterMpegEncoders();
     static partial void RegisterDesktopVideo();
@@ -112,7 +101,6 @@ internal static partial class Registration
     static partial void RegisterMoreImages();
     static partial void RegisterGameAudio();
     static partial void RegisterWma();
-    static partial void RegisterDca();
     static partial void RegisterMlp();
     static partial void RegisterAtrac();
     static partial void RegisterSpeech();

@@ -18,6 +18,9 @@ public sealed class H264Parser : Parser
     private byte[] _extradata = [];
     private H264Poc _poc;
     private int _picPoc;
+    /// <summary>Of the last picture; Sps is null unless its slice header was complete.</summary>
+    internal (H264Sps? Sps, H264Sei Sei, int Poc, int Structure, int FrameNum) Last => (_sliceRead ? _ps.Sps : null, _sei, _picPoc, _structure, _poc.FrameNum);
+    private bool _sliceRead;
     private bool _reset;
     private int _historyCount;
     private uint _lastMb, _state = 7;
@@ -164,7 +167,7 @@ public sealed class H264Parser : Parser
     private bool ParseNalUnits(ReadOnlySpan<byte> buf, bool complete)
     {
         PictureType = PictureType.I;
-        IsKey = false;
+        IsKey = _sliceRead = false;
         _sei.Reset();
         _sei.FpaCancel = -1;
         _sei.X264Build = -1;
@@ -235,6 +238,7 @@ public sealed class H264Parser : Parser
                 case NalType.Slice:
                 case NalType.Dpa:
                     if (!ParseSliceHeader(ref gb, type, refIdc)) return false;
+                    _sliceRead = true;
                     if (!complete || _structure == Pict.Frame) return true;
                     firstField = true;
                     break;
@@ -399,7 +403,7 @@ public sealed class H264Parser : Parser
             }
         if ((pps.WeightedPred != 0 && nos == 2) || (pps.WeightedBipredIdc == 1 && nos == 3)) _pwt.Parse(ref gb, sps, c0, c1, nos == 3, _structure == Pict.Frame);
         if (gb.Get1() == 0) return true;
-        for (int i = 0; i < H264Slice.MaxMmco; i++)
+        for (int i = 0; i < H264Bits.MaxMmco; i++)
         {
             if (gb.Left < 1) return false;
             uint op = (uint)gb.Ue31();

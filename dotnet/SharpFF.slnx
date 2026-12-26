@@ -3,6 +3,12 @@
     <Project Path="src/SharpFF.Util/SharpFF.Util.csproj" />
     <Project Path="src/SharpFF.Codec/SharpFF.Codec.csproj" />
     <Project Path="src/SharpFF.Codec.Hevc/SharpFF.Codec.Hevc.csproj" />
+    <Project Path="src/SharpFF.Codec.H264/SharpFF.Codec.H264.csproj" />
+    <Project Path="src/SharpFF.Codec.Vvc/SharpFF.Codec.Vvc.csproj" />
+    <Project Path="src/SharpFF.Codec.Vp9/SharpFF.Codec.Vp9.csproj" />
+    <Project Path="src/SharpFF.Codec.Aac/SharpFF.Codec.Aac.csproj" />
+    <Project Path="src/SharpFF.Codec.Ac3/SharpFF.Codec.Ac3.csproj" />
+    <Project Path="src/SharpFF.Codec.Dts/SharpFF.Codec.Dts.csproj" />
     <Project Path="src/SharpFF.Format/SharpFF.Format.csproj" />
     <Project Path="src/SharpFF.SwScale/SharpFF.SwScale.csproj" />
     <Project Path="src/SharpFF.SwResample/SharpFF.SwResample.csproj" />

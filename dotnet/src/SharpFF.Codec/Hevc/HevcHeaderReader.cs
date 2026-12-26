@@ -63,7 +63,7 @@ internal static class HevcStreamInfo
 /// Reads only the headers and never gives a picture. Probing uses it for HEVC streams when the decoder is not there (it is in the package
 /// SharpFF.Codec.Hevc) or blocked, so that their size and format are known and their packets can be copied into other containers.
 /// </summary>
-internal sealed class HevcHeaderReader : Decoder
+internal sealed class HevcHeaderReader : HeaderReader
 {
     private readonly HevcParamSets _ps = new();
     private readonly HevcSei _sei = new();

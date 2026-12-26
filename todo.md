@@ -179,7 +179,10 @@ The standard report and all encoders are within 1.15x. Above it:
   - As in C, files up to about 64 KB work without it, because the reader keeps their start
 - [ ] `mpeg4/demo.m4v` from a pipe: packet durations and times differ from C (from a file they are the same)
 - HEVC is in `SharpFF.Codec.Hevc` (`IsPackable=false`, user decision 2026-12-26: not published for now). The fluent package does not need it; without it, or when it
-  is blocked, `HevcHeaderReader` finds the stream parameters, so HEVC files can be probed and copied with the same output as C
+  is blocked, `HeaderReader` finds the stream parameters, so HEVC files can be probed and copied with the same output as C
+- H.264, VVC, VP9, AAC, AC-3/E-AC-3 and DTS are packages of their own (user decision 2026-12-26). `SharpFF` depends on them, and `CodecPackages` registers those that are
+  there. Without one, files are probed with its `HeaderReader` and copied as by C. Known differences then: AAC whose channels are in a program configuration element (no
+  layout found), SBR in ADTS that only the coded frames tell (half the sample rate), the height channels of DTS:X, H.264 `FM1_BT_B` and `test-4867.flv` (Matroska output)
 - `SharpFF.Codec.Hevc/LICENSE`: the licences of the ported code (LGPL, BSD for kvazaar) plus a notice about third-party patents, modelled on that of Openize.HEIC,
   with its indemnity clause (user decision 2026-12-26)
 - The tool is named `sff`, not `sharpff`: file and assembly names that differ from `SharpFF.dll` only in case clash
@@ -215,7 +218,7 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
 - dvd_single_frame.vob: the decoder exports quantiser side data (all 1), that of C none
 - nnedi and super2xsai stay in the GPL package: only GPL sources were found for the trained weights and the algorithm
 - `lutyuv` with `maxval` on 8-bit yuv444p, and automatic yuv420p to yuv411p/yuv410p conversion differ slightly from C (found on the way, not looked into)
-- `CodecPolicy` / `MediaPatents.Block()` keep a program from decoding or encoding the formats of a list; off by default (user decision)
+- `CodecPolicy` / `CodecBlocklist.Block()` keep a program from decoding or encoding the formats of a list; off by default (user decision)
 
 ## Translated code
 - User decision 2026-12-24: it stays translated and internal; only parts that miss the speed target are rewritten by hand

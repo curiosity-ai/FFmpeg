@@ -25,7 +25,7 @@ public sealed class DraParser : Parser
     private int _size, _begin, _target;
     private Sync _sync;
     private long _totalBytes, _totalTicks;
-    private SbrContext? _sbr;
+    private IStereoReader? _sbr;
     private bool _psStereo;
     private InputStamp _input;
 
@@ -201,9 +201,10 @@ public sealed class DraParser : Parser
         if (_sbr is null)
         {
             if (!hasHeader) return false; // delta frames need a previous header to locate the data
-            _sbr = new SbrContext(ElementType.Sce) { SampleRate = rate };
+            _sbr = CodecRegistry.CreateStereoReader?.Invoke(rate);
+            if (_sbr is null) return _psStereo; // without the AAC package
         }
-        _sbr.ReadExtension(br, crc, sbrData.Length, ElementType.Sce, false, true, ref ps);
+        _sbr.ReadExtension(br, crc, sbrData.Length, ref ps);
         if (_sbr.Started)
         {
             if (ps && _sbr.PsStarted) _psStereo = true;

@@ -10,18 +10,18 @@ namespace SharpFF.Codec;
 public static class CodecPolicy
 {
     /// <summary>A program can set this in its project file, as a RuntimeHostConfigurationOption with the value true.</summary>
-    public const string SwitchName = "SharpFF.BlockPatentedCodecs";
+    public const string SwitchName = "SharpFF.BlockListedCodecs";
 
     private static readonly Lock s_lock = new();
     private static volatile FrozenSet<CodecId> s_blocked =
-        AppContext.TryGetSwitch(SwitchName, out bool on) && on ? PatentedCodecs().ToFrozenSet() : [];
+        AppContext.TryGetSwitch(SwitchName, out bool on) && on ? ListedCodecs().ToFrozenSet() : [];
 
     /// <summary>
-    /// The codecs that the switch and MediaPatents.Block() block. The list is a convenience and says nothing about the legal status of a codec.
+    /// The codecs that the switch and CodecBlocklist.Block() block. The list is a convenience and says nothing about the legal status of a codec.
     /// </summary>
-    public static IReadOnlyList<CodecId> Patented { get; } = Array.AsReadOnly(PatentedCodecs());
+    public static IReadOnlyList<CodecId> Listed { get; } = Array.AsReadOnly(ListedCodecs());
 
-    private static CodecId[] PatentedCodecs() =>
+    private static CodecId[] ListedCodecs() =>
         [CodecId.H264, CodecId.Hevc, CodecId.Vvc, CodecId.Evc, CodecId.Vp9, CodecId.Av1, CodecId.Aac, CodecId.Aac_latm, CodecId.Eac3, CodecId.Dts];
 
     /// <summary>The codecs that are blocked now.</summary>

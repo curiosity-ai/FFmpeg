@@ -33,12 +33,12 @@ internal static class Vp8Cost
 
     /// <summary>vp8_write_token for a symbol whose value and length are at 2 * <paramref name="symbol"/>.</summary>
     public static void Write(ref BoolWriter w, ReadOnlySpan<sbyte> tree, ReadOnlySpan<byte> codes, ReadOnlySpan<byte> probs, int symbol) =>
-        Vp9Cost.WriteTree(ref w, tree, probs, codes[2 * symbol], codes[2 * symbol + 1]);
+        VpxTree.WriteTree(ref w, tree, probs, codes[2 * symbol], codes[2 * symbol + 1]);
 
     /// <summary>vp8_tree_probs_from_distribution.</summary>
     public static void TreeProbs(ReadOnlySpan<sbyte> tree, Span<byte> probs, Span<uint> branch, ReadOnlySpan<uint> events)
     {
-        Vp9Cost.BranchCounts(tree, branch, events);
+        VpxTree.BranchCounts(tree, branch, events);
         for (int i = 0; i < tree.Length >> 1; i++)
         {
             uint c = branch[2 * i], total = c + branch[2 * i + 1];
@@ -59,7 +59,7 @@ internal static class Vp8Cost
         if (x < 8)
         {
             w.Write(0, p[0]);
-            Vp9Cost.WriteTree(ref w, SmallMvTree, p[MvShort..], x, 3);
+            VpxTree.WriteTree(ref w, SmallMvTree, p[MvShort..], x, 3);
             if (x == 0) return;
         }
         else
@@ -160,7 +160,7 @@ internal static class Vp8Cost
                 for (int k = 0; k < MvLongWidth; k++) counts[2 * (MvBits + k) + (j >> k & 1)] += c;
             }
         }
-        Vp9Cost.BranchCounts(SmallMvTree, tree, small);
+        VpxTree.BranchCounts(SmallMvTree, tree, small);
         tree.CopyTo(counts[(2 * MvShort)..]);
         Span<byte> next = stackalloc byte[MvProbs];
         for (int i = 0; i < MvProbs; i++) next[i] = CalcProb(counts[2 * i], counts[2 * i + 1], defaults[i]);

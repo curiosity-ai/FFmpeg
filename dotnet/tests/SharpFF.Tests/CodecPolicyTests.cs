@@ -23,7 +23,7 @@ public sealed class CodecPolicyTests : IDisposable
     [Fact]
     public void NothingIsBlockedByDefault()
     {
-        Assert.Empty(MediaPatents.Blocked);
+        Assert.Empty(CodecBlocklist.Blocked);
         Assert.True(Media.Probe(Clip).Audio!.CanDecode);
         Media.From(Clip).ToNothing().Run();
     }
@@ -33,8 +33,8 @@ public sealed class CodecPolicyTests : IDisposable
     {
         string wav = Path.Combine(_dir, "a.wav");
         Media.ExtractAudio(Clip, wav).Run();
-        MediaPatents.Block();
-        Assert.Equal(MediaPatents.Codecs.Order(StringComparer.Ordinal), MediaPatents.Blocked);
+        CodecBlocklist.Block();
+        Assert.Equal(CodecBlocklist.Codecs.Order(StringComparer.Ordinal), CodecBlocklist.Blocked);
         Assert.Equal(MediaError.CodecBlocked, Assert.Throws<MediaException>(() => Media.From(Clip).ToNothing().Run()).Error);
         Assert.Equal(MediaError.CodecBlocked, Assert.Throws<MediaException>(() => Media.From(wav).To(Path.Combine(_dir, "b.m4a")).Run()).Error);
         Assert.Equal(MediaError.CodecBlocked, Assert.Throws<MediaException>(() => Media.From(Clip).ToSamples(static _ => { }).Run()).Error);
@@ -45,7 +45,7 @@ public sealed class CodecPolicyTests : IDisposable
     {
         string open = Path.Combine(_dir, "open.mkv"), blocked = Path.Combine(_dir, "blocked.mkv");
         Media.Remux(Clip, open).Run();
-        MediaPatents.Block("aac");
+        CodecBlocklist.Block("aac");
         var info = Media.Probe(Clip);
         Assert.Equal(("aac", 44100, false), (info.Audio!.Codec, info.Audio.SampleRate, info.Audio.CanDecode));
         Assert.True(info.Video!.CanDecode);
@@ -58,19 +58,19 @@ public sealed class CodecPolicyTests : IDisposable
     [Fact]
     public void EveryImplementationObeys()
     {
-        MediaPatents.Block();
+        CodecBlocklist.Block();
         int n = 0;
-        foreach (var d in CodecRegistry.Decoders.Where(static d => CodecPolicy.Patented.Contains(d.Id)))
+        foreach (var d in CodecRegistry.Decoders.Where(static d => CodecPolicy.Listed.Contains(d.Id)))
         {
             Assert.Equal(Util.ErrorCode.CodecBlocked, Assert.Throws<Util.SharpFFException>(() => d.Create(new() { CodecId = d.Id }, [])).Code);
             n++;
         }
-        foreach (var e in CodecRegistry.Encoders.Where(static e => CodecPolicy.Patented.Contains(e.Id)))
+        foreach (var e in CodecRegistry.Encoders.Where(static e => CodecPolicy.Listed.Contains(e.Id)))
         {
             Assert.Equal(Util.ErrorCode.CodecBlocked, Assert.Throws<Util.SharpFFException>(() => e.Create(new() { CodecId = e.Id }, new(1, 25), [])).Code);
             n++;
         }
         Assert.True(n >= 10, $"{n}");
-        Assert.Throws<ArgumentException>(() => MediaPatents.Block("h2645"));
+        Assert.Throws<ArgumentException>(() => CodecBlocklist.Block("h2645"));
     }
 }
