@@ -180,7 +180,8 @@ The standard report and all encoders are within 1.15x. Above it:
 - [ ] `mpeg4/demo.m4v` from a pipe: packet durations and times differ from C (from a file they are the same)
 - HEVC is in `SharpFF.Codec.Hevc` (`IsPackable=false`, user decision 2026-12-26: not published for now). The fluent package does not need it; without it, or when it
   is blocked, `HevcHeaderReader` finds the stream parameters, so HEVC files can be probed and copied with the same output as C
-- `SharpFF.Codec.Hevc/LICENSE`: the licences of the ported code (LGPL, BSD for kvazaar) plus a notice about third-party patents, modelled on that of Openize.HEIC
+- `SharpFF.Codec.Hevc/LICENSE`: the licences of the ported code (LGPL, BSD for kvazaar) plus a notice about third-party patents, modelled on that of Openize.HEIC,
+  with its indemnity clause (user decision 2026-12-26; whether the LGPL allows that clause is a question for the legal check before publishing)
 - The tool is named `sff`, not `sharpff`: file and assembly names that differ from `SharpFF.dll` only in case clash
 - Not published to NuGet. LGPL-2.1-or-later; the GPL filters are in SharpFF.Filter.Gpl, which it does not need
 - configure builds nine LGPL decoders (AHX, some ADPCM) only with --enable-gpl because some developers prefer it. Their files say LGPL, so they stay in SharpFF.Codec
