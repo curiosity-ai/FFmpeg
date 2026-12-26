@@ -287,10 +287,7 @@ public sealed class MediaJob
                 cancellationToken.ThrowIfCancellationRequested(); // the last bytes may be missing
                 if (status != 0) throw new MediaException(messages.FindLast(static m => m.Level == MediaLogLevel.Error)?.Text ?? $"The job failed with status {status}.", MediaError.Failed, arguments, messages, null);
             }
-            catch (Exception e) when (cancellationToken.IsCancellationRequested && (e is OperationCanceledException or ObjectDisposedException || ExitStatus.Of(e) != 0))
-            {   // some streams report a cancelled call as an error, or name another token
-                throw new OperationCanceledException("The job was cancelled.", e, cancellationToken);
-            }
+            catch (Exception e) when (Work.IsCancellation(e, cancellationToken)) { throw Work.Cancelled(e, cancellationToken); }
             catch (Exception e) when (ExitStatus.Of(e) != 0)
             {
                 throw new MediaException(e.Message, MediaErrors.Of(e), arguments, messages, e);
@@ -310,6 +307,5 @@ public sealed class MediaJob
     /// <exception cref="MediaException">Something is wrong with the files or the options.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public Task<MediaResult> RunAsync(CancellationToken cancellationToken = default) =>
-        cancellationToken.IsCancellationRequested ? Task.FromCanceled<MediaResult>(cancellationToken) : Task.Factory.StartNew(() => Execute(true, cancellationToken), cancellationToken,
-            TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach | TaskCreationOptions.RunContinuationsAsynchronously, TaskScheduler.Default);
+        Work.Start(() => Execute(true, cancellationToken), cancellationToken);
 }

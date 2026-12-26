@@ -18,6 +18,7 @@ public sealed class FluentCancellationTests : IDisposable
     {
         public Func<long, CancellationToken, Task>? Reading, Writing;
         public long Read_, Written;
+        public int MaxRead = int.MaxValue;
         public int Flushes;
 
         public override bool CanRead => inner.CanRead;
@@ -36,7 +37,7 @@ public sealed class FluentCancellationTests : IDisposable
         {
             await Task.Yield();
             if (Reading is not null) await Reading(Read_, cancellationToken);
-            int n = await inner.ReadAsync(buffer, cancellationToken);
+            int n = await inner.ReadAsync(buffer[..Math.Min(buffer.Length, MaxRead)], cancellationToken);
             Read_ += n;
             return n;
         }
@@ -210,6 +211,104 @@ public sealed class FluentCancellationTests : IDisposable
         await AssertCancelled(Start(job, asynchronous, cancel.Token), cancel.Token);
         Assert.True(File.Exists(file));
         using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProbesAsynchronousStreams(bool asynchronous)
+    {
+        using var file = File.OpenRead(Clip);
+        var expected = Media.Probe(file);
+        Assert.Equal(0, file.Position);
+        using var cancel = new CancellationTokenSource();
+        var context = SynchronizationContext.Current;
+        try
+        {
+            if (!asynchronous) SynchronizationContext.SetSynchronizationContext(new BusyContext());
+            foreach (bool seekable in (bool[])[true, false])
+            {
+                file.Position = 0;
+                var stream = new AsyncOnly(file, seekable);
+                var info = asynchronous ? await Media.ProbeAsync(stream, cancel.Token).WaitAsync(s_limit, TestContext.Current.CancellationToken) : Media.Probe(stream, cancel.Token);
+                Assert.Equal(expected.Streams.Select(static s => (s.Codec, s.Index)), info.Streams.Select(static s => (s.Codec, s.Index)));
+                Assert.Equal((expected.Video!.Width, expected.Video.Height, expected.Format), (info.Video!.Width, info.Video.Height, info.Format));
+                if (seekable) Assert.Equal((0, expected.Duration), (file.Position, info.Duration));
+            }
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(context); }
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 4096)]
+    [InlineData(false, 4096)]
+    public async Task CancelsAProbeThatWaits(bool asynchronous, long after)
+    {
+        using var cancel = new CancellationTokenSource();
+        using var file = File.OpenRead(Clip);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = new AsyncOnly(file)
+        {
+            MaxRead = 4096,
+            Reading = (n, t) =>
+            {
+                if (n < after) return Task.CompletedTask;
+                waiting.TrySetResult();
+                return Task.Delay(Timeout.Infinite, t);
+            },
+        };
+        var task = asynchronous ? Media.ProbeAsync(stream, cancel.Token) : Task.Run(() => Media.Probe(stream, cancel.Token), CancellationToken.None);
+        await waiting.Task.WaitAsync(s_limit, TestContext.Current.CancellationToken);
+        Assert.False(task.IsCompleted);
+        cancel.Cancel();
+        var e = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(s_limit));
+        Assert.Equal(cancel.Token, e.CancellationToken);
+        if (asynchronous) Assert.True(task.IsCanceled);
+        Assert.True(file.CanRead);
+    }
+
+    /// <summary>The thread that reads: ReadAsync is called on it, before the first await.</summary>
+    [Fact]
+    public async Task ProbeAsyncUsesAThreadOfItsOwn()
+    {
+        using var file = File.OpenRead(Clip);
+        var stream = new ThreadProbe(file);
+        await Media.ProbeAsync(stream, TestContext.Current.CancellationToken);
+        await Media.From(stream).ToNothing().RunAsync(TestContext.Current.CancellationToken);
+        Assert.NotEmpty(stream.Pool);
+        Assert.DoesNotContain(true, stream.Pool);
+    }
+
+    private sealed class ThreadProbe(Stream inner) : Stream
+    {
+        public readonly List<bool> Pool = [];
+        public override bool CanRead => true;
+        public override bool CanWrite => false;
+        public override bool CanSeek => true;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Synchronous operations are disallowed.");
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Pool.Add(Thread.CurrentThread.IsThreadPoolThread);
+            return inner.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task ProbeErrorsStayErrors()
+    {
+        await Assert.ThrowsAsync<MediaException>(() => Media.ProbeAsync(Path.Combine(_dir, "missing.mkv"), TestContext.Current.CancellationToken));
+        var cancelled = new CancellationToken(true);
+        Assert.True(Media.ProbeAsync(Clip, cancelled).IsCanceled);
+        Assert.Throws<OperationCanceledException>(() => Media.Probe(Clip, cancelled));
+        Assert.Equal("mpeg4", (await Media.ProbeAsync(Clip, TestContext.Current.CancellationToken)).Video!.Codec);
     }
 
     [Fact]

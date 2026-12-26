@@ -96,6 +96,8 @@ var info = Media.Probe("in.mp4");
 Console.WriteLine($"{info.Duration} {info.Video?.Width}x{info.Video?.Height} {info.Video?.Codec} {info.Audio?.SampleRate} Hz");
 ```
 
+`ProbeAsync` does the same without blocking, for files and streams. Both take a `CancellationToken`, as `Run` and `RunAsync` do.
+
 ## Errors and logs
 
 A job that fails throws a `MediaException` with an `Error` (`FileNotFound`, `FileExists`, `InvalidData`, `UnknownComponent` ...) and the

@@ -8,7 +8,7 @@ namespace FFmpeg.Fluent;
 
 /// <summary>
 /// Where everything starts: <c>Media.From("in.mkv").To("out.mp4").Run()</c>. The other methods here are ready-made jobs, which can be
-/// changed before they run, and <see cref="Probe(string)"/> tells what is in a file.
+/// changed before they run, and <see cref="Probe(string, CancellationToken)"/> tells what is in a file.
 /// </summary>
 public static partial class Media
 {
@@ -60,33 +60,47 @@ public static partial class Media
 
     /// <summary>Tells what is in a file.</summary>
     /// <param name="path">The file.</param>
+    /// <param name="cancellationToken">Gives up as soon as possible.</param>
     /// <exception cref="MediaException">The file cannot be read.</exception>
-    public static MediaInfo Probe(string path)
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static MediaInfo Probe(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        return MediaInfo.Read(() => FormatRegistry.Open(path));
+        return MediaInfo.Read(() => FormatRegistry.Open(path), cancellationToken);
     }
 
     /// <summary>Tells what is in a stream, which is not closed. One that can seek is put back to where it was.</summary>
     /// <param name="stream">Some formats must be able to seek in it.</param>
+    /// <param name="cancellationToken">Gives up as soon as possible, also while the stream waits for data.</param>
     /// <exception cref="MediaException">The stream cannot be read.</exception>
-    public static MediaInfo Probe(Stream stream)
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static MediaInfo Probe(Stream stream, CancellationToken cancellationToken = default) => Probe(stream, cancellationToken.CanBeCanceled, cancellationToken);
+
+    private static MediaInfo Probe(Stream stream, bool asynchronous, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(stream);
         long start = stream.CanSeek ? stream.Position : 0;
-        try { return MediaInfo.Read(() => FormatRegistry.Open(stream)); }
+        try { return MediaInfo.Read(() => FormatRegistry.Open(asynchronous ? new CallerStream(stream, token) : stream), token); }
         finally { if (stream.CanSeek) stream.Position = start; }
     }
 
-    /// <summary>Tells what is in a file, on another thread.</summary>
+    /// <summary>Tells what is in a file, on a thread of its own, so that neither the caller nor the thread pool is blocked.</summary>
     /// <param name="path">The file.</param>
+    /// <param name="cancellationToken">Gives up as soon as possible.</param>
     /// <exception cref="MediaException">The file cannot be read.</exception>
-    public static Task<MediaInfo> ProbeAsync(string path) => Task.Run(() => Probe(path));
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static Task<MediaInfo> ProbeAsync(string path, CancellationToken cancellationToken = default) => Work.Start(() => Probe(path, cancellationToken), cancellationToken);
 
-    /// <summary>Tells what is in a stream, on another thread.</summary>
+    /// <summary>
+    /// Tells what is in a stream, on a thread of its own, so that neither the caller nor the thread pool is blocked. The stream is only read
+    /// with its asynchronous methods and is not closed. One that can seek is put back to where it was.
+    /// </summary>
     /// <param name="stream">Some formats must be able to seek in it.</param>
+    /// <param name="cancellationToken">Gives up as soon as possible, also while the stream waits for data.</param>
     /// <exception cref="MediaException">The stream cannot be read.</exception>
-    public static Task<MediaInfo> ProbeAsync(Stream stream) => Task.Run(() => Probe(stream));
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static Task<MediaInfo> ProbeAsync(Stream stream, CancellationToken cancellationToken = default) =>
+        Work.Start(() => Probe(stream, true, cancellationToken), cancellationToken);
 
     // ----- what there is -----
 

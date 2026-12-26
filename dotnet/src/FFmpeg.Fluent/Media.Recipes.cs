@@ -119,7 +119,7 @@ public static partial class Media
     {
         ArgumentNullException.ThrowIfNull(inputs);
         if (inputs.Length == 0) throw new ArgumentException("There is nothing to join.", nameof(inputs));
-        var info = Array.ConvertAll(inputs, Probe);
+        var info = Array.ConvertAll(inputs, static f => Probe(f));
         for (int i = 0; i < info.Length; i++) if (info[i].Video is null) throw new ArgumentException($"{inputs[i]} has no video.", nameof(inputs));
         var first = info[0].Video!;
         bool turned = first.Rotation is 90 or 270;
