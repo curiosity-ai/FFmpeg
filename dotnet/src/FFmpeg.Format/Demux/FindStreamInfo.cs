@@ -400,8 +400,10 @@ public abstract partial class Demuxer
         using var frame = new Frame();
         foreach (var st in Streams) InitProbeState(st);
 
+        var cancel = IOCancellation.Current;
         while (true)
         {
+            cancel.ThrowIfCancellationRequested();
             UpdateStreamContexts();
             foreach (var s in Streams) s.State.Info ??= new(); // streams that appeared while reading
             bool analyzedAll = AllStreamsKnown() && !MissingStreams;

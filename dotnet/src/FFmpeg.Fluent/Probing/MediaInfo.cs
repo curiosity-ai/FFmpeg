@@ -34,13 +34,16 @@ public sealed class MediaInfo
     /// <summary>The first stream with sound; null when there is none.</summary>
     public AudioStreamInfo? Audio => AudioStreams.FirstOrDefault();
 
-    internal static MediaInfo Read(Func<Demuxer> open)
+    internal static MediaInfo Read(Func<Demuxer> open, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var messages = new List<MediaMessage>();
         using var _ = Log.Capture(LogLevel.Warning, (l, t) => { lock (messages) messages.Add(new((MediaLogLevel)l, t)); });
         try
         {
+            using var io = IOCancellation.Use(token);
             using var d = open();
+            token.ThrowIfCancellationRequested();
             return new()
             {
                 Format = d.Name,
@@ -52,6 +55,7 @@ public sealed class MediaInfo
                 Chapters = [.. d.Chapters.Select(static c => new MediaChapter(Time(c.Start, c.TimeBase) ?? default, Time(c.End, c.TimeBase) ?? default, c.Metadata.GetValueOrDefault("title"), Copy(c.Metadata)))],
             };
         }
+        catch (Exception e) when (Work.IsCancellation(e, token)) { throw Work.Cancelled(e, token); }
         catch (Exception e) when (ExitStatus.Of(e) != 0) { throw new MediaException(e.Message, MediaErrors.Of(e), [], messages, e); }
     }
 

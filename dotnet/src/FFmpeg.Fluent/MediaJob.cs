@@ -213,7 +213,7 @@ public sealed class MediaJob
         return this;
     }
 
-    /// <summary>Ends the inputs early and completes the outputs, as "q" does in ffmpeg. To give up instead, cancel <see cref="RunAsync"/>.</summary>
+    /// <summary>Ends the inputs early and completes the outputs, as "q" does in ffmpeg. To give up instead, cancel the token of <see cref="Run"/> or <see cref="RunAsync"/>.</summary>
     /// <param name="token">When it is cancelled, the job ends.</param>
     public MediaJob StopWhen(CancellationToken token)
     {
@@ -245,11 +245,16 @@ public sealed class MediaJob
         return a;
     }
 
-    /// <summary>Does the work on this thread.</summary>
-    /// <param name="cancellationToken">Gives up; the output files are then not complete.</param>
+    /// <summary>Does the work on this thread, which waits until it is done.</summary>
+    /// <param name="cancellationToken">
+    /// Gives up as soon as possible, wherever the job is: opening the inputs, waiting for a stream, or completing the outputs. Files that
+    /// were begun stay, but are not complete.
+    /// </param>
     /// <exception cref="MediaException">Something is wrong with the files or the options.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public MediaResult Run(CancellationToken cancellationToken = default)
+    public MediaResult Run(CancellationToken cancellationToken = default) => Execute(cancellationToken.CanBeCanceled, cancellationToken);
+
+    private MediaResult Execute(bool asynchronous, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (_inputs.Count == 0 && _graphs.Count == 0) throw new InvalidOperationException("The job has no input.");
@@ -265,6 +270,7 @@ public sealed class MediaJob
             _progress?.Invoke(new(p.Time, context.Expected, p.VideoFrames, p.Bytes, Stopwatch.GetElapsedTime(started)));
         };
         foreach (var b in _bindings) b(context);
+        if (asynchronous) foreach (var (url, stream) in context.Streams.ToArray()) context.Streams[url] = new CallerStream(stream, cancellationToken);
         using (Log.Capture((LogLevel)_level, (l, text) =>
         {
             var m = new MediaMessage((MediaLogLevel)l, text);
@@ -278,9 +284,11 @@ public sealed class MediaJob
                 var options = ToolOptions.Parse([.. arguments]);
                 options.Job = context;
                 int status = Transcoder.Run(options);
+                cancellationToken.ThrowIfCancellationRequested(); // the last bytes may be missing
                 if (status != 0) throw new MediaException(messages.FindLast(static m => m.Level == MediaLogLevel.Error)?.Text ?? $"The job failed with status {status}.", MediaError.Failed, arguments, messages, null);
             }
-            catch (Exception e) when (e is not OperationCanceledException && ExitStatus.Of(e) != 0)
+            catch (Exception e) when (Work.IsCancellation(e, cancellationToken)) { throw Work.Cancelled(e, cancellationToken); }
+            catch (Exception e) when (ExitStatus.Of(e) != 0)
             {
                 throw new MediaException(e.Message, MediaErrors.Of(e), arguments, messages, e);
             }
@@ -288,10 +296,16 @@ public sealed class MediaJob
         return new(last.Time, last.VideoFrames, last.Bytes, Stopwatch.GetElapsedTime(started), messages);
     }
 
-    /// <summary>Does the work on another thread.</summary>
-    /// <param name="cancellationToken">Gives up; the output files are then not complete.</param>
+    /// <summary>
+    /// Does the work on a thread of its own, so that neither the caller nor the thread pool is blocked. Streams of the program are only read,
+    /// written and flushed with their asynchronous methods. Handlers are called on the thread of the job.
+    /// </summary>
+    /// <param name="cancellationToken">
+    /// Gives up as soon as possible, wherever the job is: opening the inputs, waiting for a stream, or completing the outputs. Files that
+    /// were begun stay, but are not complete. The task ends as cancelled when the job no longer uses its files and streams.
+    /// </param>
     /// <exception cref="MediaException">Something is wrong with the files or the options.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public Task<MediaResult> RunAsync(CancellationToken cancellationToken = default) =>
-        Task.Factory.StartNew(() => Run(cancellationToken), cancellationToken, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+        Work.Start(() => Execute(true, cancellationToken), cancellationToken);
 }
