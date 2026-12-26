@@ -269,7 +269,7 @@ internal sealed partial class MovDemuxer : Demuxer
                 }
                 long left = a.Size - pb.Position + start;
                 if (left < 0) Log.Warn($"overread end of atom '{FourCCString(a.Type)}' by {-left} bytes");
-                if (left != 0) pb.Skip(left);
+                if (left != 0 && left <= long.MaxValue - pb.Position) pb.Skip(left); // avio_skip refuses to go further, which C ignores
             }
             total += a.Size;
         }
@@ -292,6 +292,7 @@ internal sealed partial class MovDemuxer : Demuxer
         _movieMatrix[8] = 1 << 30;
 
         var pb = IO;
+        pb.Keep(1 << 16); // C can go back in a file that fits into its buffer, also when the input cannot seek
         var root = new MovAtom(s_root, pb.CanSeek ? pb.Length : long.MaxValue);
         ReadDefault(pb, root);
         if (pb.CanSeek && !_foundMoov && !(_foundIloc && _foundIinf))
@@ -312,6 +313,7 @@ internal sealed partial class MovDemuxer : Demuxer
                 if (st.Par.CodecTag == s_tmcd) ReadTimecodeTrack(st);
                 else if (st.Par.CodecTag == Bytes.Tag("rtmd")) ReadRtmdTrack(st);
         }
+        DataIsBehind = Streams.Exists(s => s.PacketIndex.Count > 0 && !pb.CanReach(s.PacketIndex[0].Pos));
         AddReferenceGroups(Bytes.Tag("cdsc"), Bytes.Tag("rndr"));
         ExportTimecodes();
         AddLcevcGroups();

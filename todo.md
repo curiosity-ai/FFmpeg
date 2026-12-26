@@ -174,6 +174,10 @@ The standard report and all encoders are within 1.15x. Above it:
 - [x] `Run`, `RunAsync`, `Probe` and `ProbeAsync` with cancellation everywhere: buffer reads and writes (`IOCancellation`), decoded frames, encoded packets, trailers, faststart. Streams of the
   program are used through their asynchronous methods (`CallerStream`); a read that ignores its token can only be cancelled when it returns.
   The engine itself is synchronous, the asynchronous methods give it a thread of its own (`Work`)
+- [x] MP4/MOV with the index at the end from an input that cannot seek: a clear error in the fluent API (`Demuxer.DataIsBehind`; the tool reads it as empty, as C
+  does), and `InputOptions.Buffered` copies such inputs to memory or a temporary file
+  - As in C, files up to about 64 KB work without it, because the reader keeps their start
+- [ ] `mpeg4/demo.m4v` from a pipe: packet durations and times differ from C (from a file they are the same)
 - HEVC is in `FFmpeg.Codec.Hevc` (`IsPackable=false`, user decision 2026-12-26: not published for now). The fluent package does not need it; without it, or when it
   is blocked, `HevcHeaderReader` finds the stream parameters, so HEVC files can be probed and copied with the same output as C
 - Not published to NuGet. LGPL-2.1-or-later; the GPL filters are in FFmpeg.Filter.Gpl, which it does not need

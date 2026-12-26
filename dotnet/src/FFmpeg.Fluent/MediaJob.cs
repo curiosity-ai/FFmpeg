@@ -32,7 +32,7 @@ public sealed class MediaJob
     public MediaJob And(string path, Action<InputOptions>? configure = null) => AddInput(Text.File(path), configure);
 
     /// <summary>Adds an input that is read from a stream, which is not closed.</summary>
-    /// <param name="stream">Some formats must be able to seek in it.</param>
+    /// <param name="stream">Some formats must be able to seek in it; see <see cref="InputOptions.Buffered"/>.</param>
     /// <param name="configure">Sets options.</param>
     public MediaJob And(Stream stream, Action<InputOptions>? configure = null)
     {
@@ -271,6 +271,7 @@ public sealed class MediaJob
         };
         foreach (var b in _bindings) b(context);
         if (asynchronous) foreach (var (url, stream) in context.Streams.ToArray()) context.Streams[url] = new CallerStream(stream, cancellationToken);
+        var copies = new List<Stream>();
         using (Log.Capture((LogLevel)_level, (l, text) =>
         {
             var m = new MediaMessage((MediaLogLevel)l, text);
@@ -281,6 +282,12 @@ public sealed class MediaJob
             try
             {
                 foreach (var b in _before) b();
+                foreach (var (url, o) in _inputs)
+                    if (o.Buffer is { } buffer && context.Streams.TryGetValue(url, out var stream) && !stream.CanSeek)
+                    {
+                        copies.Add(BufferedInput.Copy(stream, buffer.Threshold, buffer.Folder, cancellationToken));
+                        context.Streams[url] = copies[^1];
+                    }
                 var options = ToolOptions.Parse([.. arguments]);
                 options.Job = context;
                 int status = Transcoder.Run(options);
@@ -292,6 +299,7 @@ public sealed class MediaJob
             {
                 throw new MediaException(e.Message, MediaErrors.Of(e), arguments, messages, e);
             }
+            finally { foreach (var c in copies) c.Dispose(); }
         }
         return new(last.Time, last.VideoFrames, last.Bytes, Stopwatch.GetElapsedTime(started), messages);
     }

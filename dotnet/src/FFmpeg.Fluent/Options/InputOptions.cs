@@ -5,6 +5,9 @@ public sealed class InputOptions : OptionSet<InputOptions>
 {
     internal InputOptions() { }
 
+    /// <summary>What <see cref="Buffered"/> was called with.</summary>
+    internal (int Threshold, string? Folder)? Buffer { get; private set; }
+
     /// <summary>Starts at this time. Exact when the input is decoded; a stream copy starts at the key frame before it.</summary>
     /// <param name="position">Time from the start of the input.</param>
     public InputOptions Seek(TimeSpan position) => Set("ss", position);
@@ -29,6 +32,23 @@ public sealed class InputOptions : OptionSet<InputOptions>
     /// <param name="duration">Length of the video.</param>
     /// <param name="frameRate">Pictures per second.</param>
     public InputOptions Still(TimeSpan duration, double frameRate = 25) => Set("loop", 1).Set("framerate", frameRate).Set("t", duration);
+
+    /// <summary>
+    /// Makes any stream work as input, also one that cannot seek, such as an upload: it is read to its end and kept before the job starts, in
+    /// memory if it is small and in a temporary file otherwise, which is deleted when the job ends. MP4 and MOV files with their index at the end
+    /// need this, and so do <see cref="SeekFromEnd"/> and <see cref="Loop"/>. Streams that can seek and files are read directly, as without this.
+    /// Not for streams that do not end.
+    /// </summary>
+    /// <param name="memoryThreshold">The most bytes that are kept in memory; 0 to use a file always.</param>
+    /// <param name="tempFolder">An existing folder for the file; null for the one of the system.</param>
+    public InputOptions Buffered(int memoryThreshold = 64 * 1024 * 1024, string? tempFolder = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(memoryThreshold);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(memoryThreshold, Array.MaxLength);
+        if (tempFolder is not null) ArgumentException.ThrowIfNullOrWhiteSpace(tempFolder);
+        Buffer = (memoryThreshold, tempFolder);
+        return this;
+    }
 
     /// <summary>The format, for inputs that do not say it themselves.</summary>
     /// <param name="format">The container.</param>

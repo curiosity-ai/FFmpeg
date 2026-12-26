@@ -89,6 +89,15 @@ await Media.From(upload).To(response, Container.Mp4, o => o.Fragmented()).RunAsy
 
 `RunAsync` uses only the asynchronous methods of such streams, as ASP.NET Core requires for requests and responses.
 
+Many cameras and phones write the index of an MP4 at its end, so a stream that cannot seek, such as an upload, fails with a `MediaException`.
+`Buffered` solves that: it first reads such a stream to its end, into memory or, above a threshold, into a temporary file that is deleted when
+the job ends. Streams that can seek are not copied.
+
+```csharp
+Media.From(upload, i => i.Buffered()).To("out.mkv").Run();                                          // up to 64 MB in memory
+Media.From(upload, i => i.Buffered(memoryThreshold: 8_000_000, tempFolder: "/data/tmp")).To("out.mkv").Run();
+```
+
 ## Inspect
 
 ```csharp
