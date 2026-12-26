@@ -71,6 +71,12 @@ internal sealed partial class MovDemuxer
         st.Par.InitialPadding = (int)Math.Clamp(MathUtil.Rescale(st.Par.InitialPadding, to, from), 0, int.MaxValue);
     }
 
+    private FFmpegException Behind(string message)
+    {
+        DataIsBehind = true;
+        return FFmpegException.InvalidData(message);
+    }
+
     /// <summary>mov_find_next_sample: stream whose next sample is due, or null.</summary>
     private MediaStream? FindNextSample()
     {
@@ -114,7 +120,7 @@ internal sealed partial class MovDemuxer
         }
         if (target >= 0)
         {
-            if (!IO.CanSeek && target < IO.Position) throw FFmpegException.InvalidData($"root atom offset 0x{target:x}: partial file");
+            if (!IO.CanReach(target)) throw Behind($"root atom offset 0x{target:x}: partial file");
             IO.Seek(target);
         }
         _nextRootAtom = next;
@@ -431,10 +437,10 @@ internal sealed partial class MovDemuxer
         }
         if (!have)
         {
-            if (!IO.CanSeek && e.Pos < IO.Position)
+            if (!IO.CanReach(e.Pos))
             {
                 if ((e.Flags & IndexFlags.Discard) != 0 && preroll) return false;
-                throw FFmpegException.InvalidData($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
+                throw Behind($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
             }
             if (e.Pos < 0 || e.Size < 0) throw FFmpegException.InvalidData("invalid sample position");
             IO.Seek(e.Pos);

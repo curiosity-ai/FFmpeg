@@ -65,6 +65,9 @@ public sealed class IOReader : IDisposable
     /// <summary>avio_feof: set after a read hit the end of the stream; cleared by Seek.</summary>
     public bool Eof { get; private set; }
 
+    /// <summary>Whether Seek can go there: forwards always, backwards in a stream that cannot seek only within the buffer.</summary>
+    internal bool CanReach(long pos) => _s.CanSeek || pos >= _bufStart;
+
     /// <summary>A seek tried to read beyond the end.</summary>
     internal void HitEnd() => Eof = true;
 

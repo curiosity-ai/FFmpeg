@@ -44,6 +44,7 @@ public sealed class MediaInfo
             using var io = IOCancellation.Use(token);
             using var d = open();
             token.ThrowIfCancellationRequested();
+            if (d.DataIsBehind) throw InputFile.IndexAtEnd(); // the size of the picture and more can be missing
             return new()
             {
                 Format = d.Name,

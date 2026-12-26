@@ -70,7 +70,7 @@ public static partial class Media
     }
 
     /// <summary>Tells what is in a stream, which is not closed. One that can seek is put back to where it was.</summary>
-    /// <param name="stream">Some formats must be able to seek in it.</param>
+    /// <param name="stream">Some formats must be able to seek in it; see <see cref="Buffer"/>. One that cannot is used up.</param>
     /// <param name="cancellationToken">Gives up as soon as possible, also while the stream waits for data.</param>
     /// <exception cref="MediaException">The stream cannot be read.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
@@ -95,12 +95,51 @@ public static partial class Media
     /// Tells what is in a stream, on a thread of its own, so that neither the caller nor the thread pool is blocked. The stream is only read
     /// with its asynchronous methods and is not closed. One that can seek is put back to where it was.
     /// </summary>
-    /// <param name="stream">Some formats must be able to seek in it.</param>
+    /// <param name="stream">Some formats must be able to seek in it; see <see cref="Buffer"/>. One that cannot is used up.</param>
     /// <param name="cancellationToken">Gives up as soon as possible, also while the stream waits for data.</param>
     /// <exception cref="MediaException">The stream cannot be read.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static Task<MediaInfo> ProbeAsync(Stream stream, CancellationToken cancellationToken = default) =>
         Work.Start(() => Probe(stream, true, cancellationToken), cancellationToken);
+
+    // ----- streams that cannot seek -----
+
+    /// <summary>
+    /// Makes a stream that can seek of one that cannot, such as an upload, to probe it and to use it for any number of jobs. It is read to its
+    /// end and kept in memory if it is small and in a temporary file otherwise, which is deleted when the result is closed. A stream that can seek
+    /// is not copied. For a single job, <see cref="InputOptions.Buffered"/> does the same.
+    /// </summary>
+    /// <param name="stream">Is not closed, and must stay open if it can seek.</param>
+    /// <param name="memoryThreshold">The most bytes that are kept in memory; 0 to use a file always.</param>
+    /// <param name="tempFolder">An existing folder for the file; null for the one of the system.</param>
+    /// <param name="cancellationToken">Gives up as soon as possible, also while the stream waits for data. No file is left behind.</param>
+    /// <returns>A stream to read from, which the caller must close.</returns>
+    /// <exception cref="IOException">The stream cannot be read or the file not be written.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static Stream Buffer(Stream stream, int memoryThreshold = BufferedInput.DefaultThreshold, string? tempFolder = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        BufferedInput.Check(memoryThreshold, tempFolder);
+        return BufferedInput.Open(stream, memoryThreshold, tempFolder, cancellationToken.CanBeCanceled, cancellationToken);
+    }
+
+    /// <summary>
+    /// As <see cref="Buffer"/>, on a thread of its own, so that neither the caller nor the thread pool is blocked. The stream is only read with its
+    /// asynchronous methods.
+    /// </summary>
+    /// <param name="stream">Is not closed, and must stay open if it can seek.</param>
+    /// <param name="memoryThreshold">The most bytes that are kept in memory; 0 to use a file always.</param>
+    /// <param name="tempFolder">An existing folder for the file; null for the one of the system.</param>
+    /// <param name="cancellationToken">Gives up as soon as possible, also while the stream waits for data. No file is left behind.</param>
+    /// <returns>A stream to read from, which the caller must close.</returns>
+    /// <exception cref="IOException">The stream cannot be read or the file not be written.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public static Task<Stream> BufferAsync(Stream stream, int memoryThreshold = BufferedInput.DefaultThreshold, string? tempFolder = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        BufferedInput.Check(memoryThreshold, tempFolder);
+        return Work.Start(() => BufferedInput.Open(stream, memoryThreshold, tempFolder, true, cancellationToken), cancellationToken);
+    }
 
     // ----- what there is -----
 

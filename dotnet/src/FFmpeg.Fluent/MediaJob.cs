@@ -15,7 +15,7 @@ public sealed class MediaJob
     private readonly List<(string Url, OutputOptions Options)> _outputs = [];
     private readonly List<string> _graphs = [], _global = [];
     private readonly List<Action<JobContext>> _bindings = [];
-    private readonly List<Action> _before = [];
+    private readonly List<Action> _before = [], _after = [];
     private bool _overwrite;
     private Action<MediaProgress>? _progress;
     private Action<MediaMessage>? _log;
@@ -31,8 +31,8 @@ public sealed class MediaJob
     /// <param name="configure">Sets options.</param>
     public MediaJob And(string path, Action<InputOptions>? configure = null) => AddInput(Text.File(path), configure);
 
-    /// <summary>Adds an input that is read from a stream, which is not closed.</summary>
-    /// <param name="stream">Some formats must be able to seek in it.</param>
+    /// <summary>Adds an input that is read from a stream, which is not closed. One that can seek is put back to where it was after the job.</summary>
+    /// <param name="stream">Some formats must be able to seek in it; see <see cref="InputOptions.Buffered"/>.</param>
     /// <param name="configure">Sets options.</param>
     public MediaJob And(Stream stream, Action<InputOptions>? configure = null)
     {
@@ -42,6 +42,7 @@ public sealed class MediaJob
         {
             long start = stream.Position;
             _before.Add(() => stream.Position = start);
+            _after.Add(() => { if (stream.CanSeek) stream.Position = start; });
         }
         _bindings.Add(c => c.Streams[url] = stream);
         return AddInput(url, configure);
@@ -271,6 +272,7 @@ public sealed class MediaJob
         };
         foreach (var b in _bindings) b(context);
         if (asynchronous) foreach (var (url, stream) in context.Streams.ToArray()) context.Streams[url] = new CallerStream(stream, cancellationToken);
+        var copies = new List<Stream>();
         using (Log.Capture((LogLevel)_level, (l, text) =>
         {
             var m = new MediaMessage((MediaLogLevel)l, text);
@@ -281,6 +283,12 @@ public sealed class MediaJob
             try
             {
                 foreach (var b in _before) b();
+                foreach (var (url, o) in _inputs)
+                    if (o.Buffer is { } buffer && context.Streams.TryGetValue(url, out var stream) && !stream.CanSeek)
+                    {
+                        copies.Add(BufferedInput.Copy(stream, buffer.Threshold, buffer.Folder, cancellationToken));
+                        context.Streams[url] = copies[^1];
+                    }
                 var options = ToolOptions.Parse([.. arguments]);
                 options.Job = context;
                 int status = Transcoder.Run(options);
@@ -291,6 +299,11 @@ public sealed class MediaJob
             catch (Exception e) when (ExitStatus.Of(e) != 0)
             {
                 throw new MediaException(e.Message, MediaErrors.Of(e), arguments, messages, e);
+            }
+            finally
+            {
+                foreach (var c in copies) c.Dispose();
+                foreach (var a in _after) a();
             }
         }
         return new(last.Time, last.VideoFrames, last.Bytes, Stopwatch.GetElapsedTime(started), messages);

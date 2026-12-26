@@ -139,6 +139,11 @@ public abstract partial class Demuxer : IDisposable
     public virtual DemuxerFlags Flags => DemuxerFlags.None;
     /// <summary>Private options with AV_OPT_FLAG_EXPORT, in the order of the C table. For ffprobe.</summary>
     public virtual (string Name, string Value)[] ExportedOptions => [];
+    /// <summary>
+    /// The index comes after data that it names, and the input cannot go back to that. As in C this is no error when the file is opened, and a program
+    /// that reads on finds the file empty or shorter than it is.
+    /// </summary>
+    internal bool DataIsBehind { get; private protected set; }
     /// <summary>The error code of C when a seek fails.</summary>
     public virtual ErrorCode SeekError => ErrorCode.Failed;
     /// <summary>FFFormatContext.missing_streams: the header promised streams that did not appear yet, so stream analysis goes on.</summary>
