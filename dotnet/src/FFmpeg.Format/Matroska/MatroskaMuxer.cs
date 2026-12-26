@@ -200,7 +200,7 @@ internal sealed partial class MatroskaMuxer(bool webm) : Muxer
         _durationOffset = io.Position;
         if (!_live)
         {
-            long duration = MetadataDuration();
+            long duration = Duration > 0 ? Duration : MetadataDuration();
             if (duration > 0) Ebml.Float(io, MkvId.Duration, MathUtil.Rescale(duration, 1000000000, 1000000 * _scale));
             else if (IO.CanSeek) Ebml.Void(io, 11);
         }

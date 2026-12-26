@@ -234,6 +234,8 @@ public abstract class Muxer : IDisposable
     public long MaxInterleaveDelta = 10_000_000;
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
+    /// <summary>AVFormatContext.duration: the length the output is limited to, in microseconds, or 0. Some headers have it.</summary>
+    public long Duration;
 
     public MediaStream AddStream(CodecParameters par, Rational timeBase)
     {

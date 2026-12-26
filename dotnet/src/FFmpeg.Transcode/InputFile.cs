@@ -456,7 +456,7 @@ internal sealed class InputStream : IDisposable
         else if (For("c") is { } name)
         {
             _decoderInfo = CodecRegistry.FindDecoder(name) ?? (CodecDescriptors.FromName(name) is { } d ? CodecRegistry.FindDecoder(d.Id) : null)
-                ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"Unknown decoder '{name}'");
+                ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"Unknown decoder '{name}'{CodecRegistry.MissingHint(name)}");
             if (CodecDescriptors.TryGet(_decoderInfo.Id)?.Type is { } type && type != par.CodecType) throw FFmpegException.InvalidArgument($"Invalid decoder type '{name}'");
             par.CodecId = _decoderInfo.Id;
         }
@@ -521,7 +521,7 @@ internal sealed class InputStream : IDisposable
         int output = manual || !_isVideo ? 0 : _views.Request(view);
         if (_decoder is null)
         {
-            if (_decoderInfo is null) throw FFmpegException.InvalidArgument($"Decoding requested, but no decoder found for: {CodecDescriptors.GetName(Par.CodecId)}");
+            if (_decoderInfo is null) throw FFmpegException.InvalidArgument($"Decoding requested, but no decoder found for: {CodecDescriptors.GetName(Par.CodecId)}{CodecRegistry.MissingHint(Par.CodecId)}");
             _decoder = _decoderInfo.Create(ColorOptions.Apply(Par, _options), _options);
             _decoder.PacketTimeBase = St.TimeBase;
             _unreliable = File.NoTimestamps;

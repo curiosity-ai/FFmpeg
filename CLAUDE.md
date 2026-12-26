@@ -42,6 +42,7 @@ CI definitions are disabled on purpose (`.forgejo/**/*.yml.disabled`, `*.yaml.di
 |---|---|
 | `dotnet/src/FFmpeg.Util` | libavutil: Rational, Frame, RefBuffer, PixelFormats, ChannelLayout, Crc, Adler32, Bytes, transforms, DSP |
 | `dotnet/src/FFmpeg.Codec` | libavcodec: Packet, BitReader/Writer, Vlc, Parser, Decoder/Encoder, one folder per codec family |
+| `dotnet/src/FFmpeg.Codec.Hevc` | H.265 decoder and encoder (kvazaar), a package of its own that is not published for now (user decision); programs call `HevcCodec.Register()`. Parser and header reading stay in `FFmpeg.Codec` |
 | `dotnet/src/FFmpeg.Format` | libavformat: IOReader/Writer, Demuxer/Muxer, one folder per container family |
 | `dotnet/src/FFmpeg.SwScale`, `FFmpeg.SwResample`, `FFmpeg.Filter` | same-named C libraries |
 | `dotnet/src/FFmpeg.Filter.Gpl` | the 34 filters whose C code is GPL, a package of its own; programs call `GplFilters.Register()` |

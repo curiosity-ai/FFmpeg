@@ -6,7 +6,7 @@ public readonly record struct VideoCodec(string Name)
 {
     /// <summary>H.264, by the port of OpenH264. It may need a patent licence, see <see cref="MediaPatents"/>.</summary>
     public static VideoCodec H264 => new("libopenh264");
-    /// <summary>H.265 (HEVC), 8 bit 4:2:0, by the port of kvazaar. It may need a patent licence, see <see cref="MediaPatents"/>.</summary>
+    /// <summary>H.265 (HEVC), 8 bit 4:2:0, by the port of kvazaar. It needs the package FFmpeg.Codec.Hevc and a call of <c>HevcCodec.Register()</c>, and may need a patent licence, see <see cref="MediaPatents"/>.</summary>
     public static VideoCodec H265 => new("libkvazaar");
     /// <summary>VP8, by the port of libvpx.</summary>
     public static VideoCodec Vp8 => new("libvpx");

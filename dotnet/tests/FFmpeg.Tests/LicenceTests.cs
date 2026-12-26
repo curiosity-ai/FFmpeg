@@ -58,7 +58,7 @@ public partial class LicenceTests
         Assert.Equal(c, Regex.Matches(text, @"^\s+Add\(""(\w+)""", RegexOptions.Multiline).Select(static m => m.Groups[1].Value).Order());
     }
 
-    /// <summary>The fluent package must not bring the GPL package with it.</summary>
+    /// <summary>The fluent package must not bring the GPL package or HEVC with it.</summary>
     [Fact]
     public void FluentApiDoesNotNeedGpl()
     {
@@ -70,5 +70,6 @@ public partial class LicenceTests
         Walk(typeof(Fluent.Media).Assembly);
         Assert.Contains("FFmpeg.Filter", seen);
         Assert.DoesNotContain("FFmpeg.Filter.Gpl", seen);
+        Assert.DoesNotContain("FFmpeg.Codec.Hevc", seen);
     }
 }

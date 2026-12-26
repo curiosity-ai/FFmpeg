@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../FFmpeg.Filter.Gpl/FFmpeg.Filter.Gpl.csproj" Condition="'$(HasGpl)' == 'true'" />
+    <ProjectReference Include="../FFmpeg.Codec.Hevc/FFmpeg.Codec.Hevc.csproj" />
     <ProjectReference Include="../FFmpeg.Transcode/FFmpeg.Transcode.csproj" />
   </ItemGroup>
 </Project>

@@ -61,14 +61,16 @@ public abstract partial class Demuxer
     {
         if (ForcedCodec(sti.Ctx.CodecType) is not CodecId.None and var forced && forced != sti.Ctx.CodecId)
             return false; // avcodec_open2: codec id mismatch
-        if (CodecRegistry.FindDecoder(sti.Ctx.CodecId) is null || CodecPolicy.IsBlocked(sti.Ctx.CodecId)) return false;
+        bool usable = CodecRegistry.FindDecoder(sti.Ctx.CodecId) is not null && !CodecPolicy.IsBlocked(sti.Ctx.CodecId);
+        if (!usable && sti.Ctx.CodecId != CodecId.Hevc) return false;
         var ctx = sti.Ctx; // avcodec_open2 forgets invalid dimensions, also when the decoder then fails
         if (ctx.CodecType == MediaType.Video && (ctx.Width != 0 || ctx.Height != 0) && Codec.CPort.CLib.av_image_check_size2((uint)ctx.Width, (uint)ctx.Height, int.MaxValue, -1, 0, null) < 0) (ctx.Width, ctx.Height) = (0, 0);
         sti.DecoderBaseline = sti.Ctx.Clone();
         try
         {
             // the other decoder options do not matter for the parameters
-            sti.Decoder = CodecRegistry.CreateDecoder(sti.Ctx, Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null);
+            CodecOptions? options = Options.TryGetValue("err_detect", out var detect) ? new() { ["err_detect"] = detect } : null;
+            sti.Decoder = usable ? CodecRegistry.CreateDecoder(sti.Ctx, options) : new Codec.Hevc.HevcHeaderReader(sti.Ctx, options ?? []);
             sti.Decoder.ParametersOnly = true;
         }
         catch (FFmpegException e)

@@ -472,9 +472,14 @@ public static class CodecRegistry
     public static EncoderInfo? FindEncoder(CodecId id) => s_encoders.Find(e => e.Id == id);
     public static EncoderInfo? FindEncoder(string name) => s_encoders.Find(e => e.Name == name);
 
+    /// <summary>The end of an error message about a codec that is not there: names the package that has it.</summary>
+    internal static string MissingHint(CodecId id) =>
+        id == CodecId.Hevc ? ". It is in the package FFmpeg.Codec.Hevc: add that and call HevcCodec.Register()" : "";
+    internal static string MissingHint(string name) => MissingHint(name is "libkvazaar" ? CodecId.Hevc : CodecDescriptors.FromName(name)?.Id ?? CodecId.None);
+
     public static Decoder CreateDecoder(CodecParameters par, CodecOptions? options = null)
     {
-        var d = FindDecoder(par.CodecId) ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"no decoder for {CodecDescriptors.GetName(par.CodecId)}");
+        var d = FindDecoder(par.CodecId) ?? throw new FFmpegException(ErrorCode.DecoderNotFound, $"no decoder for {CodecDescriptors.GetName(par.CodecId)}{MissingHint(par.CodecId)}");
         options ??= [];
         return d.IndependentFrames && options.FrameThreads && options.Threads > 1
             ? new Threading.IndependentFrameDecoder(d, par, options) : d.Create(par, options);

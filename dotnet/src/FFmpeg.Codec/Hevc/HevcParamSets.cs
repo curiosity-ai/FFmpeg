@@ -96,7 +96,7 @@ internal sealed class HevcScalingList
                     var sl = Get(size, m);
                     for (int i = 0; i < count; i++)
                     {
-                        int pos = size == 0 ? 4 * HevcTables.Diag4Y[i] + HevcTables.Diag4X[i] : 8 * HevcTables.Diag8Y[i] + HevcTables.Diag8X[i];
+                        int pos = size == 0 ? 4 * HevcScans.Diag4Y[i] + HevcScans.Diag4X[i] : 8 * HevcScans.Diag8Y[i] + HevcScans.Diag8X[i];
                         next = (int)((uint)(next + 256 + gb.Se()) % 256);
                         sl[pos] = (byte)next;
                     }

@@ -29,6 +29,7 @@ The standard report and all encoders are within 1.15x. Above it:
 - [ ] filter options: about 40 that were at 1.2-3.3x are below 1.15x; left is colorchannelmixer on rgb48, 1.20x (1.22x without AVX-512).
   Not timed: areverse, rubberband, bs2b, arnndn, afir, acrossover, headphone, hdcd, sofalizer, compensationdelay, owdenoise, dctdnoiz, framepack, xfade, stack
 - [ ] `scale=interl=1` is not supported (clear error); `pullup` refuses pictures too small for its default borders (34x18), C goes on
+- [ ] AVI written to a pipe: list sizes in the header are -1, C can still correct them inside its write buffer
 - [ ] output differs from C: `deblock=block=4` on odd widths (C reads the row padding), 16-bit blend multiply, screen, softlight, exclusion and
   hardoverlay (C overflows an int)
 - [ ] output differs from C (old, tiny or rare cases): gradfun on planes of about 19x17 and smaller, yuv420p -> bgr444le at 192x144, yuv420p -> rgb565/rgb555 without AVX2
@@ -170,6 +171,8 @@ The standard report and all encoders are within 1.15x. Above it:
 
 ## Fluent API (`FFmpeg.Fluent`)
 - [x] Jobs, filter graphs, probe, frames/samples/streams in and out, recipes. Each fluent job is compared with C run with its `ToArguments()`
+- HEVC is in `FFmpeg.Codec.Hevc` (`IsPackable=false`, user decision 2026-12-26: not published for now). The fluent package does not need it; without it, or when it
+  is blocked, `HevcHeaderReader` finds the stream parameters, so HEVC files can be probed and copied with the same output as C
 - Not published to NuGet. LGPL-2.1-or-later; the GPL filters are in FFmpeg.Filter.Gpl, which it does not need
 - configure builds nine LGPL decoders (AHX, some ADPCM) only with --enable-gpl because some developers prefer it. Their files say LGPL, so they stay in FFmpeg.Codec
 - `amix`: when one input ends before another that is delayed, the gain ramp has other steps than in C (4e-4 at most in the case measured).

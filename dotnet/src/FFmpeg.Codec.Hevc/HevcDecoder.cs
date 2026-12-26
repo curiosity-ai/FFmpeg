@@ -174,20 +174,10 @@ internal sealed class HevcDecoder : Decoder
 
     // ------------------------------------------------------------------ stream parameters
 
-    /// <summary>export_stream_params.</summary>
     private void ExportStreamParams(HevcSps sps)
     {
         _codedSize = (sps.Width, sps.Height);
-        Par.PixelFormat = sps.PixFmt;
-        (Par.Width, Par.Height) = (sps.DisplayWidth, sps.DisplayHeight);
-        Par.VideoDelay = sps.TemporalLayer[sps.MaxSubLayers - 1].NumReorderPics;
-        (Par.Profile, Par.Level) = (sps.ProfileIdc, sps.LevelIdc);
-        Par.SampleAspectRatio = sps.Sar;
-        Par.ColorRange = sps.VideoSignalTypePresent && sps.FullRange ? ColorRange.Jpeg : ColorRange.Mpeg;
-        (Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace) =
-            sps.ColourDescriptionPresent ? (sps.ColourPrimaries, sps.Transfer, sps.Matrix) : (2, 2, 2);
-        Par.ChromaLocation = sps.ChromaFormatIdc == 1 ? sps.ChromaLocation : 0;
-        if (HevcParamSets.FrameRate(sps) is { } rate) Par.FrameRate = rate;
+        HevcStreamInfo.Export(Par, sps);
     }
 
     /// <summary>export_multilayer.</summary>
@@ -201,20 +191,6 @@ internal sealed class HevcDecoder : Decoder
 
     private int ViewPosition(int viewId) => _sei.RefDisplay is var (left, right) ? viewId == left ? 1 : viewId == right ? 2 : 3 : 3;
 
-    /// <summary>map_to_alpha_format; None if there is no such format.</summary>
-    private static PixelFormat AlphaFormat(PixelFormat f) => f switch
-    {
-        PixelFormat.Yuv420p or PixelFormat.Yuvj420p => PixelFormat.Yuva420p,
-        PixelFormat.Yuv420p10le => PixelFormat.Yuva420p10le,
-        PixelFormat.Yuv444p => PixelFormat.Yuva444p,
-        PixelFormat.Yuv422p => PixelFormat.Yuva422p,
-        PixelFormat.Yuv444p10le => PixelFormat.Yuva444p10le,
-        PixelFormat.Yuv422p10le => PixelFormat.Yuva422p10le,
-        PixelFormat.Yuv444p12le => PixelFormat.Yuva444p12le,
-        PixelFormat.Yuv422p12le => PixelFormat.Yuva422p12le,
-        _ => PixelFormat.None,
-    };
-
     /// <summary>get_format and setup_multilayer. False if a requested view does not exist.</summary>
     private bool SetupMultilayer(HevcSps sps)
     {
@@ -224,7 +200,7 @@ internal sealed class HevcDecoder : Decoder
         (_activeDecode, _activeOutput) = (1, 1);
         if (vps.IsAlphaVideo)
         {
-            var alpha = AlphaFormat(sps.PixFmt);
+            var alpha = HevcStreamInfo.AlphaFormat(sps.PixFmt);
             if (alpha == PixelFormat.None) return true;
             Par.PixelFormat = alpha;
             _activeDecode = 3;
@@ -247,22 +223,13 @@ internal sealed class HevcDecoder : Decoder
     /// <summary>export_stream_params_from_slice: the parameter sets that the first slice uses, without decoding it.</summary>
     private bool ExportParamsFromSlice(in HevcNal nal)
     {
-        if (!NalUnit.IsSlice(nal.Type) || nal.LayerId != 0) return false;
-        var gb = _pkt.Payload(nal);
-        gb.Get1(); // first_slice_segment_in_pic_flag
-        if (nal.Type >= NalUnit.BlaWLp) gb.Get1(); // no_output_of_prior_pics_flag
-        uint id = gb.UeLong();
-        if (id >= (uint)_ps.Pps.Length || _ps.Pps[id] is not { } pps) return false;
-        ExportStreamParams(pps.Sps);
-        if (pps.Sps.Vps!.IsAlphaVideo && AlphaFormat(pps.Sps.PixFmt) is not PixelFormat.None and var alpha) Par.PixelFormat = alpha;
+        if (HevcStreamInfo.SpsOfSlice(_pkt, nal, _ps) is not { } sps) return false;
+        _codedSize = (sps.Width, sps.Height);
+        HevcStreamInfo.ExportFromSlice(Par, sps);
         return true;
     }
 
-    /// <summary>export_stream_params_from_sei.</summary>
-    private void ExportSeiParams()
-    {
-        if (_sei.AltTransferPresent && _sei.AltTransfer is >= 0 and <= 18 and not 2) Par.ColorTransfer = _sei.AltTransfer;
-    }
+    private void ExportSeiParams() => HevcStreamInfo.ExportSei(Par, _sei);
 
     // ------------------------------------------------------------------ packets and NAL units
 

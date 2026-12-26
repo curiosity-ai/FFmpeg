@@ -45,7 +45,7 @@ internal sealed partial class FlvMuxer
         {
             PutString(pb, "duration");
             _durationOffset = body + pb.Position;
-            PutDouble(pb, 0); // unknown so far, corrected by the trailer
+            PutDouble(pb, Duration / FFConst.TimeBase); // corrected by the trailer
         }
         if (_video is { } v)
         {

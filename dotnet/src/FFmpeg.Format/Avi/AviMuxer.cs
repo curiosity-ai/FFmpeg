@@ -96,7 +96,7 @@ public sealed class AviMuxer : Muxer
         pb.WriteU32LE(14 * 4);
         if (reserve == 0)
         {   // guess the master index size from bit rate and duration
-            double duration = maxDuration > 0 ? (double)maxDuration / FFConst.TimeBase : 10 * 60 * 60, size = duration * (bitrate / 8) * 1.10;
+            double duration = Duration > 0 ? (double)Duration / FFConst.TimeBase : maxDuration > 0 ? (double)maxDuration / FFConst.TimeBase : 10 * 60 * 60, size = duration * (bitrate / 8) * 1.10;
             _masterMax = Math.Max((int)Math.Ceiling(size / MaxRiffSize) + 1, _masterMax);
         }
         pb.WriteU32LE(video is null ? 0 : (uint)(1000000L * video.TimeBase.Num / video.TimeBase.Den));

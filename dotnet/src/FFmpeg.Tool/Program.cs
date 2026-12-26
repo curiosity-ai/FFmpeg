@@ -14,6 +14,7 @@ public static class Program
 {
     public static int Main(string[] args)
     {
+        if (Environment.GetEnvironmentVariable("FFNET_NO_HEVC") is null) HevcCodec.Register();
 #if GPL_FILTERS
         if (Environment.GetEnvironmentVariable("FFNET_NO_GPL") is null) Filter.GplFilters.Register();
 #endif

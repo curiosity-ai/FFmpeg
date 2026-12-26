@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/FFmpeg.Util/FFmpeg.Util.csproj" />
     <Project Path="src/FFmpeg.Codec/FFmpeg.Codec.csproj" />
+    <Project Path="src/FFmpeg.Codec.Hevc/FFmpeg.Codec.Hevc.csproj" />
     <Project Path="src/FFmpeg.Format/FFmpeg.Format.csproj" />
     <Project Path="src/FFmpeg.SwScale/FFmpeg.SwScale.csproj" />
     <Project Path="src/FFmpeg.SwResample/FFmpeg.SwResample.csproj" />

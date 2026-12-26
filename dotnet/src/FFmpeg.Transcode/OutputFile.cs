@@ -108,6 +108,7 @@ internal sealed class OutputFile : IDisposable
         _mux = stream is not null ? FormatRegistry.CreateMuxer(Info, stream, opts)
             : Info.NoFile ? FormatRegistry.CreateMuxer(Info, url, opts)
             : FormatRegistry.CreateMuxer(url, Info.Name.Split(',')[0], opts);
+        if (RecordingTime != long.MaxValue) _mux.Duration = RecordingTime;
         AddPrograms(_mux);
         StreamSetup.CopyMetadata(this, _mux, inputs);
         foreach (var s in Streams)

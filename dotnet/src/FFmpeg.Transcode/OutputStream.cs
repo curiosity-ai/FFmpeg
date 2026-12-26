@@ -142,7 +142,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             return CodecRegistry.FindEncoder(id) ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Automatic encoder selection failed. Default encoder for format {File.Info.Name} (codec {CodecDescriptors.GetName(id)}) is not available. Please choose an encoder manually.");
         }
         var e = CodecRegistry.FindEncoder(name) ?? (CodecDescriptors.FromName(name) is { } d ? CodecRegistry.FindEncoder(d.Id) : null)
-            ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Unknown encoder '{name}'");
+            ?? throw new FFmpegException(ErrorCode.EncoderNotFound, $"Unknown encoder '{name}'{CodecRegistry.MissingHint(name)}");
         if (CodecDescriptors.TryGet(e.Id)?.Type is { } type && type != Type) throw FFmpegException.InvalidArgument($"Invalid encoder type '{name}'");
         return e;
     }
