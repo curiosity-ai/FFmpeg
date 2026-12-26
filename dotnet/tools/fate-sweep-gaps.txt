@@ -1,0 +1,6 @@
+# Known gaps: features that are not ported. Never list an unexplained difference here.
+#   check SAMPLE-GLOB CHECK-GLOB REASON
+# Missing decoders need no line: the sweep compares the decoder lists of both tools. When a decoder that is missing here changes the demuxed
+# or muxed output (libavformat decodes the first frames), it runs the reference without the same decoders and expects identical output.
+check bink/RISE.BIK decode the C output itself differs between runs from video frame 111 on (damaged file); the frames before it are identical
+check ea-wve/networkBackbone-partial.wve decode the last frame is cut off and its missing blocks differ between runs of C; the other 60 frames are identical

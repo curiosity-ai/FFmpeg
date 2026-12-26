@@ -1,0 +1,467 @@
+// Port of libavcodec/bonk.c, mlz.c, qoadec.c, dolby_e.c, s302m.c, s302menc.c, sbcdsp.c, ra144enc.c, celp_filters.c, twinvqdec.c: their inner loops (LGPL-2.1-or-later).
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+
+namespace FFmpeg.Codec.CPort;
+
+/// <summary>Access to the 32-bit integers behind a C pointer.</summary>
+internal static class Ints
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Span<byte> Ints32(this PS32 p, int from, int n) => p.A.AsSpan(p.O + 4 * from, 4 * n);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static int I(this Span<byte> s, int i) => BinaryPrimitives.ReadInt32LittleEndian(s.Slice(4 * i, 4));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Set(this Span<byte> s, int i, int v) => BinaryPrimitives.WriteInt32LittleEndian(s.Slice(4 * i, 4), v);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<int> V256(this Span<byte> s, int i) => Vector256.Create((ReadOnlySpan<byte>)s.Slice(4 * i, 32)).AsInt32();
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<int> V128(this Span<byte> s, int i) => Vector128.Create((ReadOnlySpan<byte>)s.Slice(4 * i, 16)).AsInt32();
+    /// <summary>The products of the lanes, added in pairs.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector256<long> Dot(Vector256<int> a, Vector256<int> b) =>
+        Avx2.Multiply(a, b) + Avx2.Multiply((a.AsInt64() >>> 32).AsInt32(), (b.AsInt64() >>> 32).AsInt32());
+}
+
+internal partial class Bonk
+{
+    private static int predictor_calc_error(PS32 kp, PS32 sp, int order, int error)
+    {
+        Span<byte> k = kp.Ints32(0, order), state = sp.Ints32(0, order);
+        int x = error - Down(k.I(order - 1) * state.I(order - 1));
+        for (int i = order - 2; i >= 0; i--)
+        {
+            int kv = k.I(i), sv = state.I(i);
+            x -= Down(kv * sv);
+            state.Set(i + 1, sv + Down(kv * x));
+        }
+        x = Math.Clamp(x, -(SAMPLE_FACTOR << 16), SAMPLE_FACTOR << 16);
+        state.Set(0, x);
+        return x;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int Down(int a) => (a >> LATTICE_SHIFT) + (int)((uint)a >> 31);
+}
+
+internal partial class Qoa
+{
+    private static void c2cs_qoa_slice(QOAChannel lms, PS16 samples, int start, int end, int step, ulong slice, int scalefactor)
+    {
+        PS32 h = lms.history, w = lms.weights;
+        int h0 = h[0], h1 = h[1], h2 = h[2], h3 = h[3], w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3];
+        ReadOnlySpan<short> tab = qoa_dequant_tab.Slice(scalefactor * 8, 8);
+        for (int si = start; si < end; si += step, slice <<= 3)
+        {
+            int dequantized = tab[(int)(slice >> 57) & 7], delta = dequantized >> 4;
+            int v = Math.Clamp((w0 * h0 + w1 * h1 + w2 * h2 + w3 * h3 >> 13) + dequantized, short.MinValue, short.MaxValue);
+            samples[si] = (short)v;
+            // -delta where the sample is negative
+            w0 += (delta ^ h0 >> 31) - (h0 >> 31);
+            w1 += (delta ^ h1 >> 31) - (h1 >> 31);
+            w2 += (delta ^ h2 >> 31) - (h2 >> 31);
+            w3 += (delta ^ h3 >> 31) - (h3 >> 31);
+            (h0, h1, h2, h3) = (h1, h2, h3, v);
+        }
+        (h[0], h[1], h[2], h[3]) = (h0, h1, h2, h3);
+        (w[0], w[1], w[2], w[3]) = (w0, w1, w2, w3);
+    }
+}
+
+internal partial class S302mEnc
+{
+    /// <summary>The inverse of the decoder's loop; returns the new framing index.</summary>
+    private static int c2cs_s302m_pack(PU8 dst, PU8 src, int samples, int channels, int bits, int framing)
+    {
+        int block = (bits + 4) / 4, wide = bits == 16 ? 4 : 8, o = 0;
+        Span<byte> d = dst.A.AsSpan(dst.O), last = stackalloc byte[8];
+        ReadOnlySpan<byte> s = src.A.AsSpan(src.O, samples * (channels / 2) * wide);
+        ulong start = bits == 24 ? 1UL << 27 : bits == 20 ? 1UL << 23 : 1UL << 19;
+        for (int i = 0; i < samples; i++)
+        {
+            ulong flags = framing == 0 ? start : 0;
+            for (int c = 0; c < channels; c += 2, s = s[wide..], o += block)
+            {
+                ulong v = wide == 4 ? BinaryPrimitives.ReadUInt16LittleEndian(s) | (ulong)BinaryPrimitives.ReadUInt16LittleEndian(s[2..]) << 20
+                    : (ulong)BinaryPrimitives.ReadUInt32LittleEndian(s) >> 32 - bits | (ulong)(BinaryPrimitives.ReadUInt32LittleEndian(s[4..]) >> 32 - bits) << bits + 4;
+                v = Pcm.S302mDecoder.ReverseBits(v | flags);
+                if (o + 8 <= d.Length) BinaryPrimitives.WriteUInt64LittleEndian(d.Slice(o, 8), v);
+                else
+                {
+                    BinaryPrimitives.WriteUInt64LittleEndian(last, v);
+                    last[..block].CopyTo(d[o..]);
+                }
+            }
+            if (++framing >= 192) framing = 0;
+        }
+        return framing;
+    }
+}
+
+internal partial class Sbc
+{
+    private static void sbc_analyze_simd(PS16 input, PS32 output, PS16 consts, uint subbands)
+    {
+        int n = (int)subbands, step = 4 * n;
+        ReadOnlySpan<byte> x = input.A.AsSpan(input.O, 5 * step), c = consts.A.AsSpan(consts.O, 5 * step + n / 2 * step);
+        Span<byte> d = output.A.AsSpan(output.O, 4 * n);
+        Vector128<int> lo = Vector128.Create(0x8000), hi = lo;
+        for (int hop = 0; hop < 5 * step; hop += step)
+        {
+            lo += Madd(Vector128.Create(x.Slice(hop, 16)).AsInt16(), Vector128.Create(c.Slice(hop, 16)).AsInt16());
+            if (n == 8) hi += Madd(Vector128.Create(x.Slice(hop + 16, 16)).AsInt16(), Vector128.Create(c.Slice(hop + 16, 16)).AsInt16());
+        }
+        // the cosine transform works on pairs of the scaled values
+        var t = Vector128.Narrow(lo >> 16, hi >> 16).AsInt32();
+        lo = hi = default;
+        c = c[(5 * step)..];
+        for (int i = 0; i < n / 2; i++, c = c[step..])
+        {
+            var pair = Vector128.Create(t[i]).AsInt16();
+            lo += Madd(pair, Vector128.Create(c[..16]).AsInt16());
+            if (n == 8) hi += Madd(pair, Vector128.Create(c.Slice(16, 16)).AsInt16());
+        }
+        lo.AsByte().CopyTo(d[..16]);
+        if (n == 8) hi.AsByte().CopyTo(d.Slice(16, 16));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Madd(Vector128<short> a, Vector128<short> b)
+    {
+        if (Sse2.IsSupported) return Sse2.MultiplyAddAdjacent(a, b);
+        var ia = a.AsInt32(); var ib = b.AsInt32();
+        return (ia << 16 >> 16) * (ib << 16 >> 16) + (ia >> 16) * (ib >> 16);
+    }
+
+    private static void sbc_calc_scalefactors(PS32 samples, PU32 factors, int blocks, int channels, int subbands)
+    {
+        for (int ch = 0; ch < channels; ch++)
+            for (int sb = 0; sb < subbands; sb += 4)
+            {
+                var x = Vector128<int>.Zero;
+                Span<byte> s = samples.Ints32(ch * 8 + sb, blocks * 16 - 12);
+                for (int b = 0; b < blocks; b++)
+                {
+                    var v = Vector128.Abs(s.V128(b * 16));
+                    x |= v + Vector128.GreaterThan(v, Vector128<int>.Zero);
+                }
+                for (int i = 0; i < 4; i++) factors[ch * 8 + sb + i] = (uint)(16 - BitOperations.LeadingZeroCount((uint)x[i] | 0x8000));
+            }
+    }
+}
+
+internal partial class CelpBase
+{
+    /// <summary>Four samples at a time as in C, every sample with the operations in the order of the C code (no FMA).</summary>
+    public static void ff_celp_lp_synthesis_filterf(PF32 output, PF32 coefs, PF32 input, int length, int order)
+    {
+        ReadOnlySpan<byte> k = coefs.A.AsSpan(coefs.O, 4 * order), x = input.A.AsSpan(input.O, 4 * length);
+        Span<byte> y = output.A.AsSpan(output.O - 4 * order, 4 * (order + length));
+        int n = 0;
+        if (length >= 4)
+        {
+            float a = F(k, 0), b = F(k, 1), c = F(k, 2);
+            b -= F(k, 0) * F(k, 0);
+            c -= F(k, 1) * F(k, 0);
+            c -= F(k, 0) * b;
+            Vector128<float> k0 = Vector128.Create(F(k, 0)), k1 = Vector128.Create(F(k, 1)), k2 = Vector128.Create(F(k, 2)), k3 = Vector128.Create(F(k, 3));
+            // p1 holds the samples -4..-1, p2 the samples -8..-5
+            Vector128<float> p1 = Load(y, order - 4), p2 = order >= 8 ? Load(y, order - 8) : default;
+            for (; n <= length - 4; n += 4)
+            {
+                var v = Load(x, n);
+                v -= k2 * Next1(p1, default);
+                v -= k1 * Next2(p1, default);
+                v -= k0 * Next3(p1, default);
+                v -= k3 * p1;
+                int i = 4;
+                if (order >= 8)
+                {
+                    v -= Vector128.Create(F(k, 4)) * Next3(p2, p1);
+                    v -= Vector128.Create(F(k, 5)) * Next2(p2, p1);
+                    v -= Vector128.Create(F(k, 6)) * Next1(p2, p1);
+                    v -= Vector128.Create(F(k, 7)) * p2;
+                    i = 8;
+                }
+                for (; i < order; i++) v -= Vector128.Create(F(k, i)) * Load(y, order + n - i - 1);
+                float out0 = v[0], out1 = v[1], out2 = v[2], out3 = v[3];
+                out3 -= a * out2;
+                out2 -= a * out1;
+                out1 -= a * out0;
+                // the values before the steps above
+                out3 -= b * v[1];
+                out2 -= b * out0;
+                out3 -= c * out0;
+                p2 = p1;
+                p1 = Vector128.Create(out0, out1, out2, out3);
+                p1.AsByte().CopyTo(y.Slice(4 * (order + n), 16));
+            }
+        }
+        for (; n < length; n++)
+        {
+            float v = F(x, n);
+            for (int i = 0; i < order; i++) v -= F(k, i) * F(y, order + n - 1 - i);
+            BinaryPrimitives.WriteSingleLittleEndian(y.Slice(4 * (order + n), 4), v);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float F(ReadOnlySpan<byte> s, int i) => BinaryPrimitives.ReadSingleLittleEndian(s.Slice(4 * i, 4));
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Load(ReadOnlySpan<byte> s, int i) => Vector128.Create(s.Slice(4 * i, 16)).AsSingle();
+    // The lanes n..3 of a, then the first n of b
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next1(Vector128<float> a, Vector128<float> b) =>
+        Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 4).AsSingle() : Vector128.Create(a[1], a[2], a[3], b[0]);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next2(Vector128<float> a, Vector128<float> b) =>
+        Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 8).AsSingle() : Vector128.Create(a[2], a[3], b[0], b[1]);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Next3(Vector128<float> a, Vector128<float> b) =>
+        Ssse3.IsSupported ? Ssse3.AlignRight(b.AsByte(), a.AsByte(), 12).AsSingle() : Vector128.Create(a[3], b[0], b[1], b[2]);
+}
+
+internal partial class Ra144
+{
+    private static void orthogonalize(PF32 vp, PF32 up)
+    {
+        Span<byte> v = vp.A.AsSpan(vp.O, 160);
+        ReadOnlySpan<byte> u = up.A.AsSpan(up.O, 160);
+        float num = 0, den = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            float w = F(u, i);
+            num += F(v, i) * w;
+            den += w * w;
+        }
+        num /= den;
+        for (int i = 0; i < 160; i += 16)
+            (Vector128.Create((ReadOnlySpan<byte>)v.Slice(i, 16)).AsSingle() - Vector128.Create(num) * Vector128.Create(u.Slice(i, 16)).AsSingle()).AsByte().CopyTo(v.Slice(i, 16));
+    }
+
+    /// <summary>Several vectors at once, one per lane: the filtered one (behind its history) and the excitation.</summary>
+    private readonly Vector256<float>[] _lanes = new Vector256<float>[50], _excitation = new Vector256<float>[40];
+
+    /// <summary>get_match_score of 8 vectors, with the operations and the order of the C code in every lane.</summary>
+    private void Match(PF32 work, PF32 coefs, PF32 ortho1, PF32 ortho2, PF32 data, out Vector256<float> score, out Vector256<float> gain)
+    {
+        Span<Vector256<float>> y = _lanes.AsSpan(0, 50), x = _excitation.AsSpan(0, 40);
+        Span<Vector256<float>> k = stackalloc Vector256<float>[10];
+        for (int i = 0; i < 10; i++) (y[i], k[i]) = (Vector256.Create(work[i - 10]), Vector256.Create(coefs[i]));
+        float f0 = coefs[0], fb = coefs[1], fc = coefs[2];
+        fb -= f0 * f0;
+        fc -= coefs[1] * f0;
+        fc -= f0 * fb;
+        Vector256<float> k0 = k[0], k1 = k[1], k2 = k[2], k3 = k[3], b = Vector256.Create(fb), c = Vector256.Create(fc);
+        for (int n = 0; n < 40; n += 4)
+        {
+            var h = y.Slice(n, 14);
+            Vector256<float> o0 = x[n], o1 = x[n + 1], o2 = x[n + 2], o3 = x[n + 3];
+            o0 -= k2 * h[7]; o1 -= k2 * h[8]; o2 -= k2 * h[9];
+            o0 -= k1 * h[8]; o1 -= k1 * h[9];
+            o0 -= k0 * h[9];
+            o0 -= k3 * h[6]; o1 -= k3 * h[7]; o2 -= k3 * h[8]; o3 -= k3 * h[9];
+            for (int i = 4; i < k.Length; i++)
+            {
+                var v = k[i];
+                o0 -= v * h[9 - i]; o1 -= v * h[10 - i]; o2 -= v * h[11 - i]; o3 -= v * h[12 - i];
+            }
+            Vector256<float> t1 = o1;
+            o3 -= k0 * o2; o2 -= k0 * o1; o1 -= k0 * o0;
+            o3 -= b * t1; o2 -= b * o0;
+            o3 -= c * o0;
+            (h[10], h[11], h[12], h[13]) = (o0, o1, o2, o3);
+        }
+        y = y[10..];
+        if (!ortho1.IsNull) Orthogonalize(y, ortho1);
+        if (!ortho2.IsNull) Orthogonalize(y, ortho2);
+        ReadOnlySpan<byte> d = data.A.AsSpan(data.O, 160);
+        Vector256<float> cross = default, energy = default;
+        for (int i = 0; i < y.Length; i++)
+        {
+            energy += y[i] * y[i];
+            cross += Vector256.Create(F(d, i)) * y[i];
+        }
+        gain = cross / energy;
+        score = Vector256.ConditionalSelect(Vector256.LessThanOrEqual(cross, default), default, gain * cross);
+    }
+
+    private static void Orthogonalize(Span<Vector256<float>> v, PF32 up)
+    {
+        ReadOnlySpan<byte> u = up.A.AsSpan(up.O, 160);
+        float den = 0;
+        Vector256<float> num = default;
+        for (int i = 0; i < v.Length; i++)
+        {
+            float w = F(u, i);
+            num += v[i] * w;
+            den += w * w;
+        }
+        num /= Vector256.Create(den);
+        for (int i = 0; i < v.Length; i++) v[i] -= num * F(u, i);
+    }
+
+    private void find_best_vect(PF32 work, PF32 coefs, PS8 cb, PF32 ortho1, PF32 ortho2, PF32 data, ref int idx, ref float gain)
+    {
+        float best = 0;
+        (idx, gain) = (0, 0);
+        ReadOnlySpan<byte> table = cb.A.AsSpan(cb.O, 128 * 40);
+        for (int i = 0; i < 128; i += 8)
+        {
+            var v = table.Slice(i * 40, 320);
+            for (int j = 0; j < 40; j++)
+                _excitation[j] = Vector256.ConvertToSingle(Vector256.Create((int)(sbyte)v[j], (sbyte)v[40 + j], (sbyte)v[80 + j], (sbyte)v[120 + j], (sbyte)v[160 + j], (sbyte)v[200 + j], (sbyte)v[240 + j], (sbyte)v[280 + j]));
+            Match(work, coefs, ortho1, ortho2, data, out var score, out var gains);
+            for (int l = 0; l < 8; l++) if (score[l] > best) (best, idx, gain) = (score[l], i + l, gains[l]);
+        }
+    }
+
+    private int adaptive_cb_search(PS16 adapt_cb, PF32 work, PF32 coefs, PF32 data)
+    {
+        const int first = 20, count = 146 - first + 1;
+        float best = 0, bestGain = 0;
+        int vect = 0;
+        ReadOnlySpan<byte> cb = adapt_cb.A.AsSpan(adapt_cb.O, 292);
+        Span<float> lanes = stackalloc float[8];
+        for (int i = 0; i < count; i += 8)
+        {
+            int n = Math.Min(8, count - i);
+            for (int j = 0; j < 40; j++)
+            {
+                for (int l = 0; l < n; l++)
+                {
+                    int lag = first + i + l; // at most two periods fit
+                    lanes[l] = BinaryPrimitives.ReadInt16LittleEndian(cb.Slice(2 * (146 - lag + (j < lag ? j : j - lag)), 2));
+                }
+                _excitation[j] = Vector256.Create<float>(lanes);
+            }
+            Match(work, coefs, default, default, data, out var score, out var gains);
+            for (int l = 0; l < n; l++) if (score[l] > best) (best, vect, bestGain) = (score[l], first + i + l, gains[l]);
+        }
+        if (best == 0) return 0;
+        // The contribution of the best vector is removed from the data
+        PF32 exc = _exc;
+        create_adapt_vect(exc, adapt_cb, vect);
+        ff_celp_lp_synthesis_filterf(work, coefs, exc, 40, 10);
+        for (int i = 0; i < 40; i++) data[i] -= bestGain * work[i];
+        return vect - 19;
+    }
+    private readonly PF32 _exc = PF32.New(40);
+}
+
+internal partial class TwinVq
+{
+    /// <summary>For 8 frequencies at once.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<float> eval_lpc_spectrum(PF32 lsp, Vector256<float> cos, int order)
+    {
+        ReadOnlySpan<byte> l = lsp.A.AsSpan(lsp.O, 4 * order);
+        Vector256<float> p = Vector256.Create(0.5f), q = p, w = Vector256.Create(2f) * cos;
+        for (; l.Length >= 8; l = l[8..])
+        {
+            q *= Vector256.Create(F(l, 0)) - w;
+            p *= Vector256.Create(F(l, 1)) - w;
+        }
+        p *= p * (Vector256.Create(2f) - w);
+        q *= q * (Vector256.Create(2f) + w);
+        // 0.5 / in double precision, then rounded, gives the same float: both operands are floats
+        return Vector256.Create(0.5f) / (p + q);
+    }
+
+    private static float eval_lpc_spectrum(PF32 lsp, float cos, int order)
+    {
+        ReadOnlySpan<byte> l = lsp.A.AsSpan(lsp.O, 4 * order);
+        float p = 0.5f, q = 0.5f, w = 2f * cos;
+        for (; l.Length >= 8; l = l[8..])
+        {
+            q *= F(l, 0) - w;
+            p *= F(l, 1) - w;
+        }
+        p *= p * (2f - w);
+        q *= q * (2f + w);
+        return 0.5f / (p + q);
+    }
+
+    private static void eval_lpcenv(TwinVQContext tctx, PF32 cos_vals, PF32 lpc)
+    {
+        var mtab = tctx.mtab;
+        int n = mtab.size / mtab.fmode[TWINVQ_FT_SHORT].sub, i = 0;
+        PF32 cos = tctx.cos_tabs.V;
+        var reverse = Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0);
+        for (; i + 8 <= n / 2; i += 8)
+        {
+            var c = Load8(cos, i);
+            Store8(lpc, i, eval_lpc_spectrum(cos_vals, c, mtab.n_lsp));
+            Store8(lpc, n - i - 8, Vector256.Shuffle(eval_lpc_spectrum(cos_vals, -c, mtab.n_lsp), reverse));
+        }
+        for (; i < n / 2; i++)
+        {
+            lpc[i] = eval_lpc_spectrum(cos_vals, cos[i], mtab.n_lsp);
+            lpc[n - i - 1] = eval_lpc_spectrum(cos_vals, -cos[i], mtab.n_lsp);
+        }
+    }
+
+    private void eval_lpcenv_or_interp(TwinVQContext tctx, int ftype, PF32 output, PF32 lsp, int size, int step, int part)
+    {
+        int order = tctx.mtab.n_lsp;
+        PF32 cos = tctx.cos_tabs[ftype];
+        for (int i = 0; i < size; i += 8 * step)
+        {
+            int n = Math.Min(8, (size - i + step - 1) / step);
+            var c = Vector256<float>.Zero;
+            for (int l = 0; l < n; l++) c = c.WithElement(l, get_cos(i + l * step, part, cos, size));
+            var r = eval_lpc_spectrum(lsp, c, order);
+            for (int l = 0; l < n; l++) output[i + l * step] = r[l];
+        }
+        for (int i = step; i <= size - 2 * step; i += step)
+        {
+            float before = output[i - step], here = output[i], after = output[i + step];
+            if (after + before > 1.95 * here || after >= before) interpolate(output + (i - step + 1), here, before, step - 1);
+            else
+            {
+                float middle = output[i - step / 2] = eval_lpc_spectrum(lsp, get_cos(i - step / 2, part, cos, size), order);
+                interpolate(output + (i - step + 1), middle, before, step / 2 - 1);
+                interpolate(output + (i - step / 2 + 1), here, middle, step / 2 - 1);
+            }
+        }
+        interpolate(output + (size - 2 * step + 1), output[size - step], output[size - 2 * step], step - 1);
+    }
+
+    private static void interpolate(PF32 output, float v1, float v2, int size)
+    {
+        if (size <= 0) return;
+        float step = (v1 - v2) / (size + 1);
+        for (Span<byte> o = output.A.AsSpan(output.O, 4 * size); o.Length >= 4; o = o[4..]) BinaryPrimitives.WriteSingleLittleEndian(o, v2 += step);
+    }
+
+    private static void twinvq_memset_float(PF32 buf, float val, int size)
+    {
+        int i = 0;
+        for (var v = Vector256.Create(val); i + 8 <= size; i += 8) Store8(buf, i, v);
+        for (; i < size; i++) buf[i] = val;
+    }
+
+    private static void dequant(TwinVQContext tctx, PU8 cb_bits, PF32 output, int ftype, PS16 cb0, PS16 cb1, int cb_len)
+    {
+        ReadOnlySpan<byte> permut = tctx.permut.A.AsSpan(tctx.permut.O + ftype * 8192, 8192);
+        Span<byte> o = output.A.AsSpan(output.O);
+        int blocks = tctx.n_div[ftype];
+        for (int i = 0; i < blocks; i++)
+        {
+            int length = tctx.length[ftype * 2 + (i >= tctx.length_change[ftype] ? 1 : 0)], second = i >= tctx.bits_main_spec_change[ftype] ? 1 : 0;
+            int tmp0 = cb_bits[2 * i], tmp1 = cb_bits[2 * i + 1], sign0 = 0, sign1 = 0;
+            if (tctx.bits_main_spec[ftype * 2 + second] == 7) (sign0, tmp0) = (-(tmp0 >> 6 & 1), tmp0 & 63);
+            if (tctx.bits_main_spec[8 + ftype * 2 + second] == 7) (sign1, tmp1) = (-(tmp1 >> 6 & 1), tmp1 & 63);
+            ReadOnlySpan<byte> tab0 = cb0.A.AsSpan(cb0.O + 2 * tmp0 * cb_len, 2 * length), tab1 = cb1.A.AsSpan(cb1.O + 2 * tmp1 * cb_len, 2 * length), p = permut[..(2 * length)];
+            permut = permut[(2 * length)..];
+            for (int j = 0; j < p.Length; j += 2)
+            {
+                int a = BinaryPrimitives.ReadInt16LittleEndian(tab0.Slice(j, 2)), b = BinaryPrimitives.ReadInt16LittleEndian(tab1.Slice(j, 2));
+                BinaryPrimitives.WriteSingleLittleEndian(o.Slice(4 * BinaryPrimitives.ReadInt16LittleEndian(p.Slice(j, 2)), 4), (a ^ sign0) - sign0 + ((b ^ sign1) - sign1));
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Not published for now (user decision 2026-12-26): remove this line to pack it. -->
+    <IsPackable>false</IsPackable>
+    <Description>H.265 (HEVC) decoder and encoder of a port of FFmpeg to C#. Its use may need patent licences. Call HevcCodec.Register() once.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FFmpeg.Tests" />
+    <ProjectReference Include="../FFmpeg.Codec/FFmpeg.Codec.csproj" />
+  </ItemGroup>
+</Project>

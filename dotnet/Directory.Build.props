@@ -1,0 +1,39 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <!-- "preview" is needed for the updated memory-safety rules feature below. -->
+    <LangVersion>preview</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- NO UNSAFE CODE. The feature flag also turns every caller-unsafe BCL API (Unsafe.*,
+         MemoryMarshal.Cast/GetReference/..., Vector*.LoadUnsafe, uninitialised arrays) into
+         hard error CS9362. Do not override either setting in any project. -->
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <Features>$(Features);updated-memory-safety-rules</Features>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <ServerGarbageCollector>false</ServerGarbageCollector>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <AutoreleasePoolSupport>false</AutoreleasePoolSupport>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <!-- NuGet. Code from GPL files is only in FFmpeg.Filter.Gpl, which overrides the licence; tests check that. -->
+  <PropertyGroup>
+    <Version>0.1.0-preview.1</Version>
+    <Authors>FFmpeg developers and contributors of the C# port</Authors>
+    <Description>Part of a port of FFmpeg to C#. Use FFmpeg.Fluent for a nice API.</Description>
+    <PackageLicenseExpression>LGPL-2.1-or-later</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/curiosity-ai/FFmpeg</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/curiosity-ai/FFmpeg</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)artifacts/packages</PackageOutputPath>
+    <NoWarn>$(NoWarn);NU5104</NoWarn>
+  </PropertyGroup>
+  <!-- The notices of ported libraries have to go with the binaries. -->
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)licences/*" Pack="true" PackagePath="licences/" Visible="false" />
+  </ItemGroup>
+</Project>
