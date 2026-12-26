@@ -39,7 +39,7 @@ The standard report and all encoders are within 1.15x. Above it:
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary
 - [x] Rational, Frame/Packet pools, PixelFormats, ChannelLayout, CRC/Adler, BitReader/Writer, Vlc, Golomb
-- [x] framecrc/framemd5/md5/crc/null/rawvideo muxers, yuv4mpeg demuxer, `ffmpeg-net` CLI
+- [x] framecrc/framemd5/md5/crc/null/rawvideo muxers, yuv4mpeg demuxer, `sff` CLI
 
 ## Wave 1
 - [x] Lossless audio: FLAC, ALAC (decode+encode), WavPack, TTA (decode); byte-identical, 0.5-1.5x C
@@ -112,9 +112,9 @@ The standard report and all encoders are within 1.15x. Above it:
 - [x] HEVC decoder, parser, raw demuxer: 166/166 conformance streams identical; 1.0-1.2x C single threaded
   - Differences: damaged two_first_slice.mp4, last frame of loewe.ts
 - [x] MPEG-4 Part 2, H.263, FLV1, MSMPEG4 v1-3, WMV1/2, ProRes (prores, prores_ks), DNxHD, DV (decode+encode); FLV, IVF; 0.6-1.5x C
-- [x] `ffmpeg-net`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
+- [x] `sff`: seeking and trimming, several inputs/outputs, -filter_complex, bitstream filters, autorotation, C's exit codes and defaults;
   options without an implementation are rejected
-- [x] `ffmpeg-net probe` (ffprobe, all 7 writers). Differences left are missing decoders/parsers, HEVC alpha/LCEVC/Dolby Vision side data
+- [x] `sff probe` (ffprobe, all 7 writers). Differences left are missing decoders/parsers, HEVC alpha/LCEVC/Dolby Vision side data
   - The tool rejects these options of ffmpeg: progress, timelimit, abort_on, report, dump, hex, benchmark, vstats, print_graphs, stats_enc/mux files, presets,
     readrate/re, isync, rc_override, apad, canvas_size, stereo3d/mastering_display/content_light, sdp_file, hardware
   - Damaged input: h264-slices.h264 and mpeg4-h263p.h263 differ for some seeds; -err_detect ignore_err for h263, msmpeg4v2, flv1
@@ -155,7 +155,7 @@ The standard report and all encoders are within 1.15x. Above it:
   - C differs from itself: VC-2 above 8 bit with slices not a multiple of 4 wide (SSE4 against scalar, port = scalar); vmix (port = SIMD);
     RISE.BIK, networkBackbone, 4xm/version2, meetsquid vary between runs
   - Garbage per frame: exr 9 KB and tiff 11 KB, mostly the metadata text of each picture; tdsc 45 KB in a clip of 41 frames whose tiles change size
-    (pools still filling). `BENCH_ALLOC=1 ffmpeg-net bench` lists the allocated types
+    (pools still filling). `BENCH_ALLOC=1 sff bench` lists the allocated types
 - [x] Threads (-threads N, -thread_type frame|slice; default 1): H.264, HEVC, VP8, VP9 (frame), HEVC WPP/tiles, H.264 slices, FFV1, ProRes, DNxHD, DV,
   HuffYUV, UtVideo, MagicYUV, Lagarith, PNG, TIFF. Same output as C on undamaged streams with 1 and 4 threads
   - Damaged streams can differ between 1 and N threads, as in C
@@ -169,7 +169,7 @@ The standard report and all encoders are within 1.15x. Above it:
 - [x] Monkey's Audio (3.80-3.99): 19/19 FATE samples identical, 1.0-1.3x C
   - Untested: 8-bit. Allocates 4 KB per frame or more, not traced
 
-## Fluent API (`FFmpeg.Fluent`)
+## Fluent API (`SharpFF`)
 - [x] Jobs, filter graphs, probe, frames/samples/streams in and out, recipes. Each fluent job is compared with C run with its `ToArguments()`
 - [x] `Run`, `RunAsync`, `Probe` and `ProbeAsync` with cancellation everywhere: buffer reads and writes (`IOCancellation`), decoded frames, encoded packets, trailers, faststart. Streams of the
   program are used through their asynchronous methods (`CallerStream`); a read that ignores its token can only be cancelled when it returns.
@@ -178,10 +178,12 @@ The standard report and all encoders are within 1.15x. Above it:
   does), and `InputOptions.Buffered` and `Media.Buffer` copy such inputs to memory or a temporary file
   - As in C, files up to about 64 KB work without it, because the reader keeps their start
 - [ ] `mpeg4/demo.m4v` from a pipe: packet durations and times differ from C (from a file they are the same)
-- HEVC is in `FFmpeg.Codec.Hevc` (`IsPackable=false`, user decision 2026-12-26: not published for now). The fluent package does not need it; without it, or when it
+- HEVC is in `SharpFF.Codec.Hevc` (`IsPackable=false`, user decision 2026-12-26: not published for now). The fluent package does not need it; without it, or when it
   is blocked, `HevcHeaderReader` finds the stream parameters, so HEVC files can be probed and copied with the same output as C
-- Not published to NuGet. LGPL-2.1-or-later; the GPL filters are in FFmpeg.Filter.Gpl, which it does not need
-- configure builds nine LGPL decoders (AHX, some ADPCM) only with --enable-gpl because some developers prefer it. Their files say LGPL, so they stay in FFmpeg.Codec
+- `SharpFF.Codec.Hevc/LICENSE`: the licences of the ported code (LGPL, BSD for kvazaar) plus a notice about third-party patents, modelled on that of Openize.HEIC
+- The tool is named `sff`, not `sharpff`: file and assembly names that differ from `SharpFF.dll` only in case clash
+- Not published to NuGet. LGPL-2.1-or-later; the GPL filters are in SharpFF.Filter.Gpl, which it does not need
+- configure builds nine LGPL decoders (AHX, some ADPCM) only with --enable-gpl because some developers prefer it. Their files say LGPL, so they stay in SharpFF.Codec
 - `amix`: when one input ends before another that is delayed, the gain ramp has other steps than in C (4e-4 at most in the case measured).
   The port hands over the rest of the longer input at once, and C fades per block that has arrived
 
@@ -206,7 +208,7 @@ Libraries that are not GPL, ported together with the wrappers in libavcodec, byt
   - not comparable because C is not repeatable: VP8 realtime with `cpu-used` >= 0 (uses a timer), VP9 `-tune-content film` on sizes that are not multiples of 64
 
 ## Filters without GPL code (user request 2026-12-24)
-- [x] 32 of the 34 filters of `FFmpeg.Filter.Gpl` have an independent implementation in `FFmpeg.Filter/Independent`; sources and margins per filter in
+- [x] 32 of the 34 filters of `SharpFF.Filter.Gpl` have an independent implementation in `SharpFF.Filter/Independent`; sources and margins per filter in
   `dotnet/licences/independent-filters.md`. Whoever writes them must not see the GPL code (sparse checkout without it)
 - `mcdeint=mode=extra_slow` measured at 1.16 (small clip, busy machine); `signature` measures 380 regions exactly where C seems to overflow above 1920x1080
 - dvd_single_frame.vob: the decoder exports quantiser side data (all 1), that of C none

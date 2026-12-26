@@ -5,7 +5,7 @@
     for (int r = 0; r < 13; r++) { printf("        ["); for (int i = 0; i <= (count)[r]; i++) printf("%d, ", (tab)[r][i]); printf("],\n"); } printf("    ];\n\n"); } while (0)
 int main(void)
 {
-    HEADER("FFmpeg.Codec.Aac", "UsacTables");
+    HEADER("SharpFF.Codec.Aac", "UsacTables");
     E(uint8_t, "NumSwb768", ff_aac_num_swb_768);
     E(uint8_t, "NumSwb96", ff_aac_num_swb_96);
     E(uint8_t, "TnsMaxBands1024", ff_tns_max_bands_usac_1024);

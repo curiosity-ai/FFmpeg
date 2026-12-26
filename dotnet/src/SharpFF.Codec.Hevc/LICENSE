@@ -1,0 +1,28 @@
+SharpFF.Codec.Hevc is available under the licenses of the code that it is ported from, together with a notice about third-party patents.
+
+1. DECODER AND EVERYTHING NOT LISTED UNDER 2.
+Copyright (c) the FFmpeg developers and the contributors of SharpFF.
+Ported from FFmpeg. Licensed under the GNU Lesser General Public License, version 2.1 or (at your option) any later version.
+The full text is in the file COPYING.LGPLv2.1.
+
+2. ENCODER (folder Kvazaar).
+Copyright (c) 2021, Tampere University, ITU/ISO/IEC, project contributors.
+Ported from Kvazaar. Licensed under the BSD 3-Clause License. The full text is in the file licences/kvazaar.txt.
+
+THIRD-PARTY PATENTS.
+SharpFF.Codec.Hevc contains HEVC/H.265 video and image compression/decompression technologies, also used by HEIC images, that may be
+covered by third-party patents. The licenses above cover copyright. The contributors of SharpFF do not and cannot grant You a patent
+license for the utilization of HEVC/H.265 compression/decompression technologies on behalf of third parties. If You create End User
+Software that utilizes the HEVC/H.265 compression/decompression technologies included in SharpFF.Codec.Hevc, then You are responsible
+for obtaining any required third-party patent licenses for the deployment and distribution of Your End User Software.
+If You would like contact details for the patent holders, then please consider
+https://en.wikipedia.org/wiki/High_Efficiency_Video_Coding.
+
+This section is a notice. It does not restrict the rights that the licenses above give You.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

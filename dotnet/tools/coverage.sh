@@ -10,7 +10,7 @@ for k; do
     k=="bsfs" { if (seen) print $1 } /^Bitstream filters:/ { seen=1 }
     k=="bsfs" { next }
     k=="filters" ? seen : seen { if (NF>1) print $2 } /^ *-+ *$/ { seen=1 }' | tr ',' '\n' | sort -u)"
-  net="$(ffnet list $k | sort -u)"
+  net="$(sff list $k | sort -u)"
   miss="$(comm -23 <(echo "$ref") <(echo "$net"))"; n=$(echo "$ref" | wc -l); g=$(printf %s "$miss" | grep -c .)
   echo "$k: $((n-g)) of $n"
   # both builds have the decoder av1, but it needs a hardware accelerator and refuses all frames ("Function not implemented")

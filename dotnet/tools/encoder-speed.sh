@@ -57,5 +57,5 @@ measure() { # v|a, encoder
   printf '%s\t%s\t%s\t%s\n' "$m" "$e" "$n" "$about"
 }
 export -f pick measure
-"$FFREF" -hide_banner -encoders | awk 'f&&/^ *[VA]/{print $2, tolower(substr($1,1,1))} /---/{f=1}' | sort | join - <(ffnet list encoders | sort -u) |
+"$FFREF" -hide_banner -encoders | awk 'f&&/^ *[VA]/{print $2, tolower(substr($1,1,1))} /---/{f=1}' | sort | join - <(sff list encoders | sort -u) |
   awk -v re="${1:-.}" '$1 ~ re {print $2, $1}' | xargs -P"${JOBS:-1}" -L1 bash -c 'measure "$1" "$2"' _ | sort -rn

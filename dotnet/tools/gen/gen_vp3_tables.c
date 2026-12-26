@@ -16,7 +16,7 @@ int main(void)
     int16_t used[n];
     for (int i = 0; i < n; i++) used[i] = values[i];
     for (int i = 0; i < 7; i++) { runs[i][0] = eob_run_table[i].base; runs[i][1] = eob_run_table[i].bits; }
-    HEADER("FFmpeg.Codec.Vpx", "Vp3Tables");
+    HEADER("SharpFF.Codec.Vpx", "Vp3Tables");
     E(uint8_t, "IntraYDequant", vp31_intra_y_dequant);
     E(uint8_t, "InterDequant", vp31_inter_dequant);
     printf("    /// <summary>ff_mjpeg_std_chrominance_quant_tbl, 64 entries.</summary>\n    public static ReadOnlySpan<byte> IntraCDequant =>\n    [");

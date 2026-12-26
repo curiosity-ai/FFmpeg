@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>sff</AssemblyName>
+    <!-- The GPL filters are optional: without their folder the tool is built with the LGPL packages alone. -->
+    <HasGpl Condition="Exists('$(MSBuildThisFileDirectory)../SharpFF.Filter.Gpl/GplFilters.cs')">true</HasGpl>
+    <DefineConstants Condition="'$(HasGpl)' == 'true'">$(DefineConstants);GPL_FILTERS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SharpFF.Filter.Gpl/SharpFF.Filter.Gpl.csproj" Condition="'$(HasGpl)' == 'true'" />
+    <ProjectReference Include="../SharpFF.Codec.Hevc/SharpFF.Codec.Hevc.csproj" />
+    <ProjectReference Include="../SharpFF.Transcode/SharpFF.Transcode.csproj" />
+  </ItemGroup>
+</Project>

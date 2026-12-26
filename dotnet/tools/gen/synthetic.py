@@ -3,7 +3,7 @@
 Each output line on stdout is: file name, input options, number of frames that the reference has to decode at least.
 The payload is pseudo-random where every bit pattern is valid; ScreenPressor and Interplay ACM get a real encoder.
 CONV (group imm5) is a directory with a.avi (H.264) and b.avi (HEVC), whose packets are wrapped.
-Used by tests/FFmpeg.Tests/GeneratedStreamTests.cs.
+Used by tests/SharpFF.Tests/GeneratedStreamTests.cs.
 """
 import struct,random,sys,os
 OUT=sys.argv[1]; GROUP=sys.argv[2]

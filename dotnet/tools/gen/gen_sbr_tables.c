@@ -16,7 +16,7 @@ int main(void)
         phi[s][c][k] = phi_fract[s][k][c];
         for (int m = 0; m < 3; m++) q[s][c][m][k] = Q_fract_allpass[s][k][m][c];
     }
-    HEADER("FFmpeg.Codec.Aac", "SbrTables");
+    HEADER("SharpFF.Codec.Aac", "SbrTables");
     E(int8_t, "FreqOffset", sbr_offset);
     E(float, "WindowDs", sbr_qmf_window_ds);
     E(float, "WindowUs", sbr_qmf_window_us);

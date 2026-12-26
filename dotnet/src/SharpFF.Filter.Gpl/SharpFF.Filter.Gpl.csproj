@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The GPL filters of a port of FFmpeg to C#: eq, hqdn3d, boxblur, cropdetect, delogo, nnedi, tinterlace and others. A program distributed with this package has to be under the GPL. Call GplFilters.Register() once.</Description>
+    <PackageLicenseExpression>GPL-2.0-or-later</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SharpFF.Filter/SharpFF.Filter.csproj" />
+  </ItemGroup>
+</Project>

@@ -10,4 +10,4 @@ here="$(dirname "${BASH_SOURCE[0]}")"
 . "$here/env.sh"
 work="$_dn/artifacts/sweep"; mkdir -p "$work"; rm -f "$work"/tmp-*
 grep -v '^#' "$here/fate-sweep.txt" | while read -r f; do [ -s "$FATE/$f" ] || echo "$f"; done | xargs -r -P8 -d '\n' -n8 "$here/fate-get.sh" >/dev/null
-exec dotnet "$FFNET_DLL" sweep -ref "$FFREF" -fate "$FATE" -work "$work" -list "$here/fate-sweep.txt" -gaps "$here/fate-sweep-gaps.txt" "$@"
+exec dotnet "$SHARPFF_DLL" sweep -ref "$FFREF" -fate "$FATE" -work "$work" -list "$here/fate-sweep.txt" -gaps "$here/fate-sweep-gaps.txt" "$@"

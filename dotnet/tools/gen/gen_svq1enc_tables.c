@@ -9,7 +9,7 @@ int main(void)
         memcpy(inter + 768 * ((1 << l) - 1), ff_svq1_inter_codebooks[l], 768 << l);
         memcpy(intra + 768 * ((1 << l) - 1), ff_svq1_intra_codebooks[l], 768 << l);
     }
-    HEADER("FFmpeg.Codec.Svq1", "Svq1EncTables");
+    HEADER("SharpFF.Codec.Svq1", "Svq1EncTables");
     E(int8_t, "InterCodebooks", inter);
     E(int8_t, "IntraCodebooks", intra);
     E(int8_t, "InterCodebookSums", svq1_inter_codebook_sum);

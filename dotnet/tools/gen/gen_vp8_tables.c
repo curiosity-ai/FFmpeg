@@ -8,7 +8,7 @@ int main(void)
     /* zero terminated category probabilities, 16 entries per category 3-6 */
     uint8_t cat[4][16] = { { 0 } };
     for (int i = 0; i < 4; i++) for (int j = 0; ff_vp8_dct_cat_prob[i][j]; j++) cat[i][j] = ff_vp8_dct_cat_prob[i][j];
-    HEADER("FFmpeg.Codec.Vpx", "Vp8Tables");
+    HEADER("SharpFF.Codec.Vpx", "Vp8Tables");
     E(uint8_t, "Vp7Pred4x4Mode", vp7_pred4x4_mode);
     E(uint8_t, "Vp8Pred4x4Mode", vp8_pred4x4_mode);
     E(int8_t, "Pred16x16TreeIntra", vp8_pred16x16_tree_intra);

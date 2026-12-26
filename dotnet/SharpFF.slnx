@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SharpFF.Util/SharpFF.Util.csproj" />
+    <Project Path="src/SharpFF.Codec/SharpFF.Codec.csproj" />
+    <Project Path="src/SharpFF.Codec.Hevc/SharpFF.Codec.Hevc.csproj" />
+    <Project Path="src/SharpFF.Format/SharpFF.Format.csproj" />
+    <Project Path="src/SharpFF.SwScale/SharpFF.SwScale.csproj" />
+    <Project Path="src/SharpFF.SwResample/SharpFF.SwResample.csproj" />
+    <Project Path="src/SharpFF.Filter/SharpFF.Filter.csproj" />
+    <Project Path="src/SharpFF.Filter.Gpl/SharpFF.Filter.Gpl.csproj" />
+    <Project Path="src/SharpFF.Transcode/SharpFF.Transcode.csproj" />
+    <Project Path="src/SharpFF/SharpFF.csproj" />
+    <Project Path="src/SharpFF.Tool/SharpFF.Tool.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SharpFF.Tests/SharpFF.Tests.csproj" />
+  </Folder>
+</Solution>

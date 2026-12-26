@@ -1,5 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="../FFmpeg.Codec/FFmpeg.Codec.csproj" />
-  </ItemGroup>
-</Project>
