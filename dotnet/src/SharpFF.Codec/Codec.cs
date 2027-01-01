@@ -223,6 +223,11 @@ public abstract partial class Decoder : IDisposable
     /// </summary>
     protected bool MoreInPacket { get; set; }
 
+    /// <summary>-flags2 skip_manual: the samples to skip become side data of the frames and stay in them.</summary>
+    protected bool SkipManual => _skipManual ??= Options.TryGetValue("flags2", out var s) && s.Contains("skip_manual");
+
+    private const int FrameSkipSamples = 9;
+    private bool? _skipManual;
     private byte[]? _skipData;
     private int _skipSamples;
     private bool _discard, _skipUsed;
@@ -253,6 +258,19 @@ public abstract partial class Decoder : IDisposable
             _skipUsed = true;
             _skipSamples = Math.Max(0, _skipSamples);
             if (!MoreInPacket) padding = (uint)MathUtil.Rescale(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(4)), f.SampleRate, rate);
+        }
+        if (SkipManual)
+        {
+            if (_skipSamples > 0 || padding > 0 || _skipData is { Length: >= 10 })
+            {
+                var data = new byte[10];
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(data, _skipSamples);
+                System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4), padding);
+                _skipData?.AsSpan(8, 2).CopyTo(data.AsSpan(8));
+                (f.SideData ??= []).Add(new(FrameSkipSamples, data));
+                _skipSamples = 0;
+            }
+            return true;
         }
         if (_discard)
         {

@@ -381,6 +381,14 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         p.SetSideData(PacketSideDataType.SkipSamples, side);
     }
 
+    /// <summary>encode_set_packet_props, for a frame that holds samples to skip (-flags2 skip_manual).</summary>
+    private static void CopySkip(Frame f, Packet p)
+    {
+        if (f.SideData!.Find(static x => x.Type == FrameSkipSamples)?.Data is not { Length: >= 10 } d || p.Pts != f.Pts) return;
+        if (System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(d) <= 0 && System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(4)) <= 0) return;
+        if (p.GetSideData(PacketSideDataType.SkipSamples) is null) p.SetSideData(PacketSideDataType.SkipSamples, d[..10]);
+    }
+
     /// <summary>frame_encode, after the sync queue. Null flushes the encoder.</summary>
     public void Encode(Frame? f)
     {
@@ -398,6 +406,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             File.Global.Job?.Cancel.ThrowIfCancellationRequested();
             _pkt.TimeBase = Encoder.TimeBase;
             if (_padded is not null) SetPadding(_pkt);
+            else if (f?.SideData is not null && Type == MediaType.Audio && Encoder.FrameSize == 0) CopySkip(f, _pkt);
             File.Mux(this, _pkt, FFConst.NoPts);
             _pkt.Unref();
         }

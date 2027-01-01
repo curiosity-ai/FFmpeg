@@ -265,12 +265,13 @@ internal sealed partial class AacDecoder : Decoder
     /// <summary>Returns the samples before the first access unit as their own frame.</summary>
     private void OutputStart(Frame held)
     {
-        if (_heldFillSkip != 0) return;
+        bool skip = _heldFillSkip != 0;
         if (_heldTrim.Skip is { Length: >= 10 } trim)
         {
             uint padding = BinaryPrimitives.ReadUInt32LittleEndian(trim.AsSpan(4));
-            if (BinaryPrimitives.ReadUInt32LittleEndian(trim) != 0 || padding != 0 && padding <= held.SampleCount) return;
+            skip |= BinaryPrimitives.ReadUInt32LittleEndian(trim) != 0 || padding != 0 && padding <= held.SampleCount;
         }
+        if (skip && !SkipManual) return;
         var f = NewFrame();
         f.AllocAudio(SampleFormat.FltP, held.ChannelLayout, _heldDelay, held.SampleRate);
         (f.PacketPosition, f.PacketSize) = (held.PacketPosition, held.PacketSize);
@@ -284,7 +285,14 @@ internal sealed partial class AacDecoder : Decoder
         }
         f.BestEffortTimestamp = f.Pts;
         var current = PacketTrim;
-        PacketTrim = (null, current.Discard);
+        byte[]? side = null;
+        if (skip)
+        {
+            side = new byte[10];
+            BinaryPrimitives.WriteInt32LittleEndian(side, f.SampleCount);
+            side[8] = 1; // convergence
+        }
+        PacketTrim = (side, current.Discard);
         Output(f);
         PacketTrim = current;
     }
