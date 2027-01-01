@@ -49,7 +49,9 @@ internal static partial class KnownOptions
         "kvazaar-params " + // libkvazaar
         "abr reservoir " +
         "area extract frames_per_packet joint_stereo lpc_passes mode optimize_mono opus_delay " +
-        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids x264_build skip_gray noref_gray apply_defdispwin strict-displaywin").Split(' ')];
+        "write_id3v2 write_mpeg2 write_peak write_prft write_tmcd view_ids x264_build skip_gray noref_gray apply_defdispwin strict-displaywin " +
+        // protocols
+        "key iv decryption_iv start end read_ahead_limit truncate blocksize follow seekable pkt_size fd protocol_whitelist protocol_blacklist protocol_opts").Split(' ')];
 
     public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name) || SharpFF.Codec.CodecOptions.IsDecoderOption(name);
 }

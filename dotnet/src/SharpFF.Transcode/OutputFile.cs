@@ -2,6 +2,8 @@
 using SharpFF.Codec;
 using SharpFF.Format;
 using SharpFF.Format.Iamf;
+using SharpFF.Format.Images;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Transcode;
@@ -84,14 +86,17 @@ internal sealed class OutputFile : IDisposable
     /// <summary>Second half of of_open.</summary>
     public void Open(IReadOnlyList<InputFile> inputs)
     {
-        string url = Options.Url;
+        string url = Options.Url == "-" ? "pipe:" : Options.Url;
         if (Streams.Count == 0 && !Info.NoStreams) throw SharpFFException.InvalidArgument("Output file does not contain any stream");
         var stream = Global.Job?.Streams.GetValueOrDefault(url);
-        if (!Info.NoFile && url != "-" && stream is null && File.Exists(url))
-        {
+        if (Info.Name == "webm_chunk" && Image2Demuxer.FrameFileName(url, 1, false) is null) throw SharpFFException.InvalidArgument($"Output filename '{url}' does not contain a frame number");
+        if (stream is null && UrlProtocols.IsFile(url) && (!Info.NoFile || Info.Name == "image2" && Image2Demuxer.FrameFileName(url, 1, false) is null))
+        {   // assert_file_overwrite
+            bool exists = Path.Exists(UrlProtocols.Path(url));
+            if (exists && Global.Overwrite != true) throw new FileExistsException($"File '{url}' already exists. Exiting.");
             foreach (var i in inputs)
-                if (File.Exists(i.Options.Url) && Path.GetFullPath(i.Options.Url) == Path.GetFullPath(url)) throw SharpFFException.InvalidArgument($"Output {url} same as Input #{i.Index} - exiting. FFmpeg cannot edit existing files in-place.");
-            if (Global.Overwrite != true) throw new FileExistsException($"File '{url}' already exists. Exiting.");
+                if (Global.Job?.Streams.ContainsKey(i.Options.Url) != true && !i.Demuxer.NamesFiles && string.Equals(i.Demuxer.Url, url, StringComparison.OrdinalIgnoreCase) && (i.Demuxer.Url == url || exists))
+                    throw SharpFFException.InvalidArgument($"Output {url} same as Input #{i.Index} - exiting. FFmpeg cannot edit existing files in-place.");
         }
         foreach (var spec in Options.All("stream_group"))
         {

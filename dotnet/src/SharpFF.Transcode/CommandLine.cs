@@ -7,8 +7,15 @@ using SharpFF.Util;
 
 namespace SharpFF.Transcode;
 
+/// <summary>The dictionaries of fftools/cmdutils.c that an option goes to.</summary>
+[Flags]
+internal enum OptionUse { Codec = 1, Format = 2, Scale = 4, All = 7 }
+
 /// <summary>One option of a file: "name[:specifier] value".</summary>
-internal readonly record struct Option(string Name, string Spec, string Value);
+internal readonly record struct Option(string Name, string Spec, string Value, OptionUse Use = OptionUse.All)
+{
+    public string Key => Spec.Length > 0 ? Name + ":" + Spec : Name;
+}
 
 /// <summary>The options in front of one input or output file.</summary>
 internal sealed class FileOptions(bool isInput)
@@ -19,6 +26,35 @@ internal sealed class FileOptions(bool isInput)
     public readonly List<Option> Options = [];
     /// <summary>Options for codecs, formats, the scaler and the resampler.</summary>
     public readonly List<Option> Library = [];
+    /// <summary>The library options of codecs that a stream took.</summary>
+    private readonly HashSet<string> _used = [];
+    /// <summary>What was given, until <see cref="Apply"/> checks it.</summary>
+    internal List<Action<FileOptions>>? Pending;
+
+    /// <summary>parse_optgroup: a bad value is found only when the file is opened.</summary>
+    public void Apply()
+    {
+        if (Pending is { } p) foreach (var a in p) a(this);
+        Pending = null;
+    }
+
+    /// <summary>av_dict_set as opt_default uses it: the last value counts, flags that start with a sign are added to those given before.</summary>
+    public void SetLibrary(Option o, bool isFlags)
+    {
+        int at = Library.FindIndex(x => x.Name == o.Name && x.Spec == o.Spec);
+        if (at >= 0)
+        {
+            if (isFlags && o.Value.StartsWith('+') | o.Value.StartsWith('-')) o = o with { Value = Library[at].Value + o.Value };
+            Library.RemoveAt(at);
+        }
+        Library.Add(o);
+    }
+
+    /// <summary>check_avoptions_used.</summary>
+    public void CheckUsed()
+    {
+        foreach (var o in Library) if ((o.Use & OptionUse.Codec) != 0 && !_used.Contains(o.Key)) AvOptions.CheckUnused(o.Key, IsInput);
+    }
 
     public string? Get(string name)
     {
@@ -52,16 +88,20 @@ internal sealed class FileOptions(bool isInput)
 
     public bool FlagForStream(string name, bool def, IReadOnlyList<MediaStream> streams, MediaStream st) => ForStream(name, streams, st) is { } v ? v != "0" : def;
 
-    /// <summary>filter_codec_opts: the library options that apply to a stream.</summary>
-    public CodecOptions CodecOptions(IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
+    /// <summary>filter_codec_opts: the library options that apply to a stream. Without a codec these are all options.</summary>
+    public CodecOptions CodecOptions(IReadOnlyList<MediaStream> streams, MediaStream st, string? codec, Demuxer? file = null)
     {
         var d = new CodecOptions();
         if (Flag("bitexact")) d["bitexact"] = "1";
+        string? flags = null;
         foreach (var o in Library)
         {
-            if (o.Name == "fflags" || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) continue;
-            if (o.Name == "flags") AddFlags(d, o.Name, o.Value); else d[o.Name] = o.Value;
+            if ((o.Use & OptionUse.Codec) == 0 || o.Spec.Length > 0 && !StreamSpecifier.Parse(o.Spec).Matches(streams, st, file)) continue;
+            if (AvOptions.ForCodec(o.Name, codec, !IsInput, st.Par.CodecType) is not { } name) continue;
+            _used.Add(o.Key);
+            if (name == "flags") flags = o.Value; else d[name] = o.Value;
         }
+        if (flags is not null) AddFlags(d, "flags", flags);
         _ = (d.Threads, d.ErrorConcealment); // report bad values, also for codecs that do not use them
         return d;
     }
@@ -73,7 +113,7 @@ internal sealed class FileOptions(bool isInput)
         if (Flag("bitexact")) d["bitexact"] = "1";
         foreach (var o in Library)
         {
-            if (o.Spec.Length > 0) continue;
+            if (o.Spec.Length > 0 || (o.Use & ~OptionUse.Codec) == 0 && o.Name != "strict") continue;
             if (o.Name == "fflags") AddFlags(d, o.Name, o.Value); else if (o.Name != "flags") d[o.Name] = o.Value;
         }
         return d;
@@ -99,7 +139,7 @@ internal sealed class FileOptions(bool isInput)
         else if (value.Contains("bitexact")) d["bitexact"] = "1";
         var rest = name == "fflags" ? value : value.Replace("+bitexact", "").Replace("-bitexact", "").Replace("bitexact", "");
         if (rest.Length == 0) return;
-        d[name] = rest[0] is '+' or '-' && d.TryGetValue(name, out var old) ? old + rest : rest;
+        d[name] = rest;
     }
 }
 
@@ -117,104 +157,188 @@ public sealed class ToolOptions
     internal double DtsDeltaThreshold = 10, DtsErrorThreshold = 3600 * 30, FrameDropThreshold;
 
     [Flags]
-    private enum Kind { Flag = 1, Arg = 2, Global = 4, In = 8, Out = 16, File = In | Out, Missing = 32 }
+    private enum Kind { Flag = 1, Arg = 2, Global = 4, In = 8, Out = 16, File = In | Out, Missing = 32, Streams = 64, Int = 128, Int64 = 256, Real = 512, Time = 1024 }
 
     private static readonly Dictionary<string, Kind> s_options = Build();
 
     private static Dictionary<string, Kind> Build()
     {
         var d = new Dictionary<string, Kind>();
-        void Add(Kind k, string names) { foreach (var n in names.Split(' ')) d[n] = k; }
+        void Add(Kind k, string names) { foreach (var n in names.Split(' ')) d[n] = k | ((k & (Kind.Int | Kind.Int64 | Kind.Real | Kind.Time)) != 0 ? Kind.Arg : 0); }
         Add(Kind.Global | Kind.Flag, "y n auto_conversion_filters ignore_unknown copy_unknown copyts start_at_zero xerror hide_banner stats stdin");
-        Add(Kind.Global | Kind.Arg, "v loglevel max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold copytb stats_period filter_complex lavfi filter_threads filter_complex_threads");
-        Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats print_graphs find_stream_info");
-        Add(Kind.Global | Kind.Arg | Kind.Missing, "progress timelimit abort_on vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags");
-        Add(Kind.File | Kind.Arg, "f c t to ss r s pix_fmt ar ac ch_layout bsf");
+        Add(Kind.Global | Kind.Arg, "v loglevel filter_complex lavfi filter_threads");
+        Add(Kind.Global | Kind.Real, "max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold");
+        Add(Kind.Global | Kind.Int, "copytb filter_complex_threads");
+        Add(Kind.Global | Kind.Time, "stats_period");
+        Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats print_graphs");
+        Add(Kind.Global | Kind.Arg | Kind.Missing, "progress timelimit abort_on vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags cpucount max_alloc");
+        Add(Kind.Global | Kind.Flag | Kind.Missing, "h ? help -help L license version buildconf formats muxers demuxers devices codecs decoders encoders bsfs protocols filters pix_fmts layouts sample_fmts dispositions colors sources sinks hwaccels");
+        Add(Kind.File | Kind.Arg, "f");
+        Add(Kind.File | Kind.Time, "t to ss");
+        Add(Kind.File | Kind.Arg | Kind.Streams, "c r s pix_fmt sample_fmt ch_layout bsf tag");
+        Add(Kind.File | Kind.Int | Kind.Streams, "ar ac");
         Add(Kind.File | Kind.Flag, "bitexact vn an sn dn");
-        Add(Kind.In | Kind.Arg, "sseof seek_timestamp itsoffset itsscale stream_loop reinit_filter drop_changed discard display_rotation guess_layout_max apply_cropping");
-        Add(Kind.In | Kind.Flag, "accurate_seek fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "thread_queue_size program target max_muxing_queue_size muxing_queue_data_threshold map map_metadata map_chapters fs metadata shortest_buf_duration copypriorss frames tag q qscale profile filter disposition fpsmax aspect fps_mode sample_fmt time_base enc_time_base stream_group muxdelay muxpreload timecode streamid bits_per_raw_sample force_key_frames attach pass passlogfile rc_override intra_matrix inter_matrix chroma_intra_matrix");
-        Add(Kind.Out | Kind.Flag, "shortest copyinkf force_fps autoscale");
-        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp readrate readrate_initial_burst readrate_catchup keep_metadata dump_attachment reinit_opts stereo3d mastering_display content_light hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
-        Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat hwaccels");
+        Add(Kind.In | Kind.Time, "sseof itsoffset");
+        Add(Kind.In | Kind.Int, "seek_timestamp stream_loop");
+        Add(Kind.In | Kind.Arg | Kind.Streams, "discard apply_cropping");
+        Add(Kind.In | Kind.Real | Kind.Streams, "itsscale display_rotation");
+        Add(Kind.In | Kind.Int | Kind.Streams, "reinit_filter drop_changed guess_layout_max");
+        Add(Kind.In | Kind.Flag, "accurate_seek");
+        Add(Kind.In | Kind.Flag | Kind.Streams, "fix_sub_duration autorotate display_hflip display_vflip");
+        Add(Kind.Out | Kind.Arg, "program stream_group target map map_metadata metadata keep_metadata streamid attach timecode qscale profile b ab");
+        Add(Kind.Out | Kind.Int, "thread_queue_size map_chapters");
+        Add(Kind.Out | Kind.Int64, "fs");
+        Add(Kind.Out | Kind.Real, "shortest_buf_duration muxdelay muxpreload");
+        Add(Kind.Out | Kind.Int64 | Kind.Streams, "frames");
+        Add(Kind.Out | Kind.Real | Kind.Streams, "q");
+        Add(Kind.Out | Kind.Int | Kind.Streams, "copypriorss max_muxing_queue_size muxing_queue_data_threshold bits_per_raw_sample pass");
+        Add(Kind.Out | Kind.Arg | Kind.Streams, "filter disposition fpsmax aspect fps_mode time_base enc_time_base force_key_frames passlogfile rc_override intra_matrix inter_matrix chroma_intra_matrix");
+        Add(Kind.Out | Kind.Flag, "shortest");
+        Add(Kind.Out | Kind.Flag | Kind.Streams, "copyinkf force_fps autoscale");
+        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp readrate readrate_initial_burst readrate_catchup dump_attachment reinit_opts stereo3d mastering_display content_light hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
+        Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat find_stream_info");
         return d;
     }
 
-    /// <summary>Short forms: canonical name and the specifier they imply.</summary>
-    private static (string Name, string? Spec) Alias(string n) => n switch
+    /// <summary>Short forms: canonical name, the specifier they imply, which replaces a given one, and the files they are for, if fewer.</summary>
+    private static (string Name, string? Spec, Kind Files) Alias(string n) => n switch
     {
-        "codec" => ("c", null), "vcodec" => ("c", "v"), "acodec" => ("c", "a"), "scodec" => ("c", "s"), "dcodec" => ("c", "d"),
-        "vframes" => ("frames", "v"), "aframes" => ("frames", "a"), "dframes" => ("frames", "d"), "vf" => ("filter", "v"), "af" => ("filter", "a"),
-        "vtag" => ("tag", "v"), "atag" => ("tag", "a"), "stag" => ("tag", "s"), "ab" => ("b", "a"), "aq" => ("q", "a"), "channel_layout" => ("ch_layout", null),
-        _ => (n, null),
+        "codec" => ("c", null, Kind.File), "vcodec" => ("c", "v", Kind.File), "acodec" => ("c", "a", Kind.File), "scodec" => ("c", "s", Kind.File), "dcodec" => ("c", "d", Kind.File),
+        "vframes" => ("frames", "v", Kind.Out), "aframes" => ("frames", "a", Kind.Out), "dframes" => ("frames", "d", Kind.Out),
+        "vf" => ("filter", "v", Kind.Out), "af" => ("filter", "a", Kind.Out), "aq" => ("q", "a", Kind.Out), "channel_layout" => ("ch_layout", null, Kind.File),
+        "vtag" => ("tag", "v", Kind.File), "atag" => ("tag", "a", Kind.Out), "stag" => ("tag", "s", Kind.Out),
+        _ => (n, null, Kind.File),
     };
 
+    /// <summary>split_commandline and the global options.</summary>
     public static ToolOptions Parse(ReadOnlySpan<string> a)
     {
         var o = new ToolOptions();
-        FileOptions input = new(true), output = new(false);
-        var pending = new List<(Option O, Kind K, bool Known)>();
+        var pending = new List<Action<FileOptions>>();
+        var library = new FileOptions(true);
+        var globals = new List<(string Name, string Given, Kind Kind, string Value, bool FromFile)>();
         for (int i = 0; i < a.Length; i++)
         {
             string s = a[i];
+            if (s == "--")
+            {
+                if (++i < a.Length) Finish(false, a[i]); // also when it starts with a dash
+                continue;
+            }
             if (s.Length < 2 || s[0] != '-')
             {
-                o.Add(false, s, pending);
+                Finish(false, s);
                 continue;
             }
-            string name = s[1..], spec = "";
-            if (name[0] == '-' && name.Length > 1) name = name[1..];
-            bool fromFile = name[0] == '/' && name.Length > 1;
-            if (fromFile) name = name[1..];
-            if (name.IndexOf(':') is > 0 and var c) (name, spec) = (name[..c], name[(c + 1)..]);
-            if (name is "i")
+            string given = s[1..];
+            SharpFFException Missing() => SharpFFException.InvalidArgument($"Missing argument for option '{given}'.");
+            if (given is "i" or "dec")
             {
-                if (++i >= a.Length) throw SharpFFException.InvalidArgument("Missing argument for option 'i'.");
-                o.Add(true, a[i], pending);
+                if (++i >= a.Length) throw Missing();
+                if (given == "dec") throw SharpFFException.NotSupported("option -dec is not implemented");
+                Finish(true, a[i]);
                 continue;
             }
-            var (canonical, implied) = Alias(name);
-            if (implied is not null) spec = spec.Length > 0 ? implied + ":" + spec : implied;
+            bool fromFile = given[0] == '/';
+            string full = fromFile ? given[1..] : given, name = full, spec = "";
+            if (name.IndexOf(':') is >= 0 and var c) (name, spec) = (name[..c], name[(c + 1)..]);
+            var (canonical, implied, files) = Alias(name);
             bool negate = false;
-            if (!s_options.TryGetValue(canonical, out var kind) && canonical.StartsWith("no", StringComparison.Ordinal) && s_options.TryGetValue(canonical[2..], out kind) && (kind & Kind.Flag) != 0)
-                (canonical, negate) = (canonical[2..], true);
-            if (kind != 0 && (kind & Kind.Missing) != 0) throw SharpFFException.NotSupported($"option -{name} is not implemented");
-            string value;
-            if ((kind & Kind.Flag) != 0)
+            if (!s_options.TryGetValue(canonical, out var kind))
             {
-                if (fromFile) throw SharpFFException.InvalidArgument($"Requested to load an argument from file for an option '{name}' which does not take an argument");
-                value = negate ? "0" : "1";
+                if (i + 1 < a.Length && AddLibrary(library, given, a[i + 1]))
+                {
+                    i++;
+                    continue;
+                }
+                if (!full.StartsWith("no", StringComparison.Ordinal) || !s_options.TryGetValue(name[2..], out kind) || (kind & Kind.Flag) == 0)
+                    throw new SharpFFException(ErrorCode.OptionNotFound, $"Unrecognized option '{given}'.");
+                (canonical, negate) = (name[2..], true);
             }
-            else if (++i < a.Length) value = a[i];
-            else if (kind == 0 && canonical is not "b") throw new SharpFFException(ErrorCode.OptionNotFound, $"Unrecognized option '{name}'.");
-            else throw SharpFFException.InvalidArgument($"Missing argument for option '{name}'.");
-            if (fromFile)
-            {
-                try { value = File.ReadAllText(value); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw SharpFFException.InvalidArgument($"Error reading the value for option '{name}' from file: {value}"); }
-            }
-            if ((kind & Kind.Global) != 0) { o.SetGlobal(canonical, value); continue; }
-            if (canonical is "qscale") (canonical, spec) = ("q", spec.Length > 0 ? spec : "v");
-            if (canonical is "profile" or "b" && spec.Length == 0) spec = "v";
-            if (kind == 0 && !IsLibraryOption(canonical)) throw new SharpFFException(ErrorCode.OptionNotFound, $"Unrecognized or unsupported option '{name}'.");
-            pending.Add((new(canonical, spec, value), kind, kind != 0));
+            if ((kind & Kind.Missing) != 0) throw SharpFFException.NotSupported($"option -{name} is not implemented");
+            string value = (kind & Kind.Flag) != 0 ? negate ? "0" : "1" : ++i < a.Length ? a[i] : throw Missing();
+            if ((kind & Kind.Global) != 0) globals.Add((canonical, given, kind, value, fromFile));
+            else pending.Add(f => Set(f, canonical, implied ?? spec, given, kind & ~(Kind.File & ~files), value, fromFile));
         }
-        if (pending.Count > 0) Log.Warn("Trailing option(s) found in the command: may be ignored.");
+        if (pending.Count > 0 || library.Library.Count > 0) Log.Warn("Trailing option(s) found in the command: may be ignored.");
+        foreach (var g in globals) if (g.Name is "v" or "loglevel") o.SetGlobal(g.Name, g.Value);
+        foreach (var g in globals) o.SetGlobal(g.Name, ReadValue(g.Given, g.Kind, g.Value, g.FromFile));
         return o;
+
+        void Finish(bool isInput, string url)
+        {
+            var f = new FileOptions(isInput) { Url = url, Pending = pending };
+            f.Library.AddRange(library.Library);
+            library.Library.Clear();
+            pending = [];
+            (isInput ? o.Inputs : o.Outputs).Add(f);
+        }
     }
 
-    private void Add(bool isInput, string url, List<(Option O, Kind K, bool Known)> pending)
+    /// <summary>opt_default: false when no library has the option.</summary>
+    internal static bool AddLibrary(FileOptions f, string given, string value)
     {
-        var f = new FileOptions(isInput) { Url = url };
-        foreach (var (o, k, known) in pending)
+        var (name, spec) = given.IndexOf(':') is >= 0 and var c ? (given[..c], given[(c + 1)..]) : (given, "");
+        if (name.Length == 0) return false;
+        var (codec, format, flags) = AvOptions.Find(given);
+        bool known = IsLibraryOption(name);
+        if (!codec && !format) // the scaler, the resampler, codecs that the reference build lacks
         {
-            if (!known) { f.Library.Add(o); continue; }
-            if ((k & (isInput ? Kind.In : Kind.Out)) == 0)
-                throw SharpFFException.InvalidArgument($"Option {o.Name} cannot be applied to {(isInput ? "input" : "output")} url {url} -- you are trying to apply an {(isInput ? "output" : "input")} option to an {(isInput ? "input" : "output")} file or vice versa. Move this option before the file it belongs to.");
-            f.Options.Add(o);
+            if (known && AvOptions.Find(name) == default) f.SetLibrary(new(name, spec, value), flags);
+            return known && AvOptions.Find(name) == default;
         }
-        pending.Clear();
-        (isInput ? Inputs : Outputs).Add(f);
+        if (!known && !IsLibraryOption(name[1..])) throw SharpFFException.NotSupported($"option -{given} is not implemented");
+        f.SetLibrary(new(name, spec, value, (codec ? OptionUse.Codec : 0) | (format ? OptionUse.Format : 0)), flags);
+        return true;
+    }
+
+    /// <summary>The checks of write_option.</summary>
+    private static string ReadValue(string given, Kind kind, string value, bool fromFile)
+    {
+        if (fromFile)
+        {
+            if ((kind & Kind.Flag) != 0) throw SharpFFException.InvalidArgument($"Requested to load an argument from file for an option '{given}' which does not take an argument");
+            try { value = File.ReadAllText(value); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { throw SharpFFException.InvalidArgument($"Error reading the value for option '{given}' from file: {value}"); }
+        }
+        if ((kind & Kind.Time) != 0) ParseUtils.Duration(value);
+        if ((kind & (Kind.Int | Kind.Int64 | Kind.Real)) == 0) return value;
+        if (value.Length == 0) return "0"; // no error in C
+        double v = Expr.ParseNumber(value, out int n);
+        if (n != value.Length) throw SharpFFException.InvalidArgument($"Expected number for {given} but found: {value}");
+        if ((kind & Kind.Int) != 0 && v is < int.MinValue or > int.MaxValue) throw SharpFFException.InvalidArgument($"The value for {given} was {value} which is not within {int.MinValue} - {int.MaxValue}");
+        if ((kind & Kind.Real) == 0 && !(Math.Truncate(v) == v && Math.Abs(v) <= long.MaxValue)) throw SharpFFException.InvalidArgument($"Expected int64 for {given} but found {value}");
+        return (kind & Kind.Real) != 0 ? value : v >= long.MaxValue ? "9223372036854775807" : ((long)v).ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>write_option and the opt_... functions.</summary>
+    private static void Set(FileOptions f, string name, string spec, string given, Kind kind, string value, bool fromFile)
+    {
+        if ((kind & (f.IsInput ? Kind.In : Kind.Out)) == 0)
+            throw SharpFFException.InvalidArgument($"Option {given} cannot be applied to {(f.IsInput ? "input" : "output")} url {f.Url} -- you are trying to apply an {(f.IsInput ? "output" : "input")} option to an {(f.IsInput ? "input" : "output")} file or vice versa. Move this option before the file it belongs to.");
+        value = ReadValue(given, kind, value, fromFile);
+        if ((kind & Kind.Streams) != 0) StreamSpecifier.Parse(spec);
+        switch (name)
+        {
+            case "b" or "ab": // opt_bitrate
+                f.SetLibrary(given == "ab" ? new("b", "a", value, OptionUse.Codec) : given == "b" ? new("b", "v", value, OptionUse.Codec) : new(name, spec, value, OptionUse.Codec), false);
+                return;
+            case "profile":
+                f.SetLibrary(new("profile", given == "profile" ? "v" : spec, value, OptionUse.Codec), false);
+                return;
+            case "timecode":
+                f.Options.Add(new("metadata", "g", "timecode=" + value)); // parse_option(o, "metadata:g", ...)
+                f.SetLibrary(new("gop_timecode", "", value, OptionUse.Codec), false);
+                return;
+            case "qscale":
+                (name, spec) = ("q", given == "qscale" ? "v" : spec);
+                value = ReadValue(given, Kind.Real, value, false);
+                StreamSpecifier.Parse(spec);
+                break;
+            case "streamid" when !value.AsSpan(0, Math.Min(value.Length, 15)).Contains(':'):
+                throw SharpFFException.InvalidArgument($"Invalid value '{value}' for option '{given}', required syntax is 'index:value'");
+        }
+        f.Options.Add(new(name, spec, value));
     }
 
     private void SetGlobal(string name, string v)
@@ -238,19 +362,30 @@ public sealed class ToolOptions
             case "frame_drop_threshold": FrameDropThreshold = ParseUtils.Number(v); break;
             case "filter_complex" or "lavfi": ComplexFilters.Add(v); break;
             case "v" or "loglevel": Log.Level = ParseLogLevel(v); break;
+            case "stats_period" when ParseUtils.Duration(v) <= 0: throw SharpFFException.InvalidArgument($"stats_period {v} must be positive.");
             default: break; // hide_banner, stats, stdin and thread counts do not influence results; copytb has no effect in C either
         }
     }
 
+    /// <summary>opt_loglevel. The flags, for what is printed in front of a message, have no effect.</summary>
     internal static LogLevel ParseLogLevel(string v)
     {
-        v = v[(v.LastIndexOf('+') + 1)..];
-        return v switch
+        string t = v;
+        for (bool first = true; t.Length > 0; first = false)
         {
-            "quiet" or "-8" => LogLevel.Quiet, "panic" or "fatal" or "error" or "0" or "8" or "16" => LogLevel.Error, "warning" or "24" => LogLevel.Warning,
-            "info" or "32" => LogLevel.Info, "verbose" or "40" => LogLevel.Verbose, "debug" or "trace" or "48" or "56" => LogLevel.Debug,
-            _ => throw SharpFFException.InvalidArgument($"Invalid loglevel \"{v}\"."),
+            string n = t[0] is '+' or '-' ? t[1..] : t;
+            if (!first && n.Length == t.Length) break;
+            if (Array.Find(["repeat", "level", "time", "datetime"], x => n.StartsWith(x)) is not { } flag) break;
+            t = n[flag.Length..];
+        }
+        if (t.Length == 0) return Log.Level;
+        if (t[0] == '+') t = t[1..];
+        int level = t switch
+        {
+            "quiet" => -8, "panic" => 0, "fatal" => 8, "error" => 16, "warning" => 24, "info" => 32, "verbose" => 40, "debug" => 48, "trace" => 56,
+            _ => CScan.Strtol(t, out int used) is var l && used == t.Length ? (int)l : throw SharpFFException.InvalidArgument($"Invalid loglevel \"{v}\"."),
         };
+        return level switch { < 0 => LogLevel.Quiet, < 24 => LogLevel.Error, < 32 => LogLevel.Warning, < 40 => LogLevel.Info, < 48 => LogLevel.Verbose, _ => LogLevel.Debug };
     }
 
     internal static bool IsLibraryOption(string name) => KnownOptions.Contains(name) || FilterRegistry.IsOption("aresample", name);

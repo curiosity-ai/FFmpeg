@@ -65,12 +65,12 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         file.Streams.Add(this);
         var o = file.Options;
         foreach (var id in o.All("streamid"))
-            if (id.Value.IndexOf(':') is > 0 and var c && id.Value[..c] == St.Index.ToString()) St.Id = ToolOptions.ParseInt(id.Value[(c + 1)..]);
+            if (id.Value.IndexOf(':') is >= 0 and var c && id.Value[..c] == St.Index.ToString()) St.Id = (int)CScan.Strtol(id.Value.AsSpan(c + 1, Math.Min(id.Value.Length, 15) - c - 1), out _);
 
         if (type == MediaType.Subtitle) _subtitleInfo = ChooseSubtitleEncoder(); else EncoderInfo = ChooseEncoder();
         if (!Encodes && graph is not null)
             throw SharpFFException.InvalidArgument("Streamcopy requested for output stream fed from a complex filtergraph. Filtering and streamcopy cannot be used together.");
-        Options = o.CodecOptions(file.Descriptions, St);
+        Options = o.CodecOptions(file.Descriptions, St, EncoderInfo?.Name ?? _subtitleInfo?.Name);
         FixedFrameSize = file.Info.Name == "iamf";
         if (EncoderInfo is not null)
         {
@@ -96,7 +96,6 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         _filterSpec = For("bsf");
         if (For("tag") is { } tag) _tag = StreamSetup.ParseTag(tag);
         if (For("q") is { } qs && !(double.TryParse(qs, CultureInfo.InvariantCulture, out double quality) && quality < 0)) Options["q"] = qs; // a negative value is the default, no quality scale
-        if (For("profile") is { } profile) Options["profile"] = profile;
         foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix", "rc_override"])
             if (For(name) is { } v) Options[name] = v;
         if (For("bits_per_raw_sample") is { } bits) _bitsPerRawSample = ToolOptions.ParseInt(bits);
@@ -245,9 +244,9 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (For("fpsmax") is { } max) sync.MaxFrameRate = ParseUtils.VideoRate(max);
         if (sync.FrameRate.Num != 0 && sync.MaxFrameRate.Num != 0) throw SharpFFException.InvalidArgument("Only one of -fpsmax and -r can be set for a stream.");
         bool rated = sync.FrameRate.Num != 0 || sync.MaxFrameRate.Num != 0;
-        var mode = For("fps_mode") switch
+        var mode = For("fps_mode")?.ToLowerInvariant() switch
         {
-            null or "auto" or "-1" => VideoSync.Auto, "cfr" or "1" => VideoSync.ConstantRate, "vfr" or "2" => VideoSync.VariableRate, "passthrough" or "0" => VideoSync.PassThrough,
+            null or "auto" => VideoSync.Auto, "cfr" => VideoSync.ConstantRate, "vfr" => VideoSync.VariableRate, "passthrough" => VideoSync.PassThrough,
             var x => throw SharpFFException.InvalidArgument($"Invalid value {x} specified for fps_mode"),
         };
         if (rated && mode is VideoSync.VariableRate or VideoSync.PassThrough && rated) throw SharpFFException.InvalidArgument("One of -r/-fpsmax was specified together a non-CFR -vsync/-fps_mode. This is contradictory.");

@@ -154,7 +154,7 @@ internal sealed partial class Probe
         {
             string name = args[i], spec = "";
             if (name.Length < 2 || name[0] != '-') { SetInput(name); continue; }
-            name = name[(name[1] == '-' && name.Length > 2 ? 2 : 1)..];
+            name = name[1..];
             if (name.IndexOf(':') is > 0 and var c) (name, spec) = (name[..c], name[(c + 1)..]);
             if (name == "sections") { PrintSections(stdout); return false; }
             if (Flag(name, o)) continue;
@@ -182,8 +182,7 @@ internal sealed partial class Probe
                     _decoders[spec[0]] = v;
                     break;
                 default:
-                    if (!ToolOptions.IsLibraryOption(name)) throw new SharpFFException(ErrorCode.OptionNotFound, $"Unrecognized or unsupported option '{name}'.");
-                    _file.Library.Add(new(name, spec, v));
+                    if (!ToolOptions.AddLibrary(_file, args[i - 1][1..], v)) throw new SharpFFException(ErrorCode.OptionNotFound, $"Unrecognized or unsupported option '{name}'.");
                     break;
             }
         }
@@ -233,6 +232,11 @@ internal sealed partial class Probe
             else if (_input is not null)
             {
                 try { ProbeFile(); }
+                catch (ExitException)
+                {
+                    _t.Flush();
+                    return 1;
+                }
                 catch (Exception e) when (ExitStatus.Of(e) != 0)
                 {
                     ret = 1;

@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using SharpFF.Codec;
 using SharpFF.Format;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Transcode;
@@ -41,6 +42,7 @@ internal sealed class InputFile : IDisposable
     public InputFile(ToolOptions global, FileOptions o, int index)
     {
         (_global, Options, Index) = (global, o, index);
+        o.Apply();
         long stop = o.Time("to"), start = o.Time("ss"), sseof = o.Time("sseof");
         if (o.Get("t") is { } t)
         {
@@ -60,13 +62,25 @@ internal sealed class InputFile : IDisposable
 
         var opts = o.FormatOptions();
         string? format = o.Get("f");
+        var forced = format is null ? null : FormatRegistry.FindDemuxer(format) ?? throw SharpFFException.InvalidArgument($"Unknown input format: '{format}'");
         // options some demuxers have
-        if (o.Get("s") is { } size) opts["video_size"] = size;
-        if (o.Get("r") is { } rate && format is not null) opts["framerate"] = rate;
-        if (o.Get("pix_fmt") is { } pix) opts["pixel_format"] = pix;
+        bool Has(string name) => forced is not null && AvOptions.IsDemuxerOption(forced.Name, name);
         if (o.Get("ar") is { } ar) opts["sample_rate"] = ar;
-        if (o.Get("ac") is { } ac) opts["channels"] = ac;
-        if (o.Get("ch_layout") is { } cl) opts["ch_layout"] = cl;
+        if (o.Get("ac") is { } ac && Has("ch_layout")) opts["ch_layout"] = ac + "C";
+        if (o.Get("ch_layout") is { } cl && Has("ch_layout")) opts["ch_layout"] = cl;
+        if (o.Get("r") is { } rate && Has("framerate")) opts["framerate"] = rate;
+        if (o.Get("s") is { } size) opts["video_size"] = size;
+        if (o.Get("pix_fmt") is { } pix) opts["pixel_format"] = pix;
+        SharpFFException? unknown = null;
+        foreach (var (spec, _) in s_forcedCodecs)
+            foreach (var c in o.All("c"))
+                if (c.Spec == spec)
+                {
+                    try { InputStream.CheckDecoder(c.Value, spec); }
+                    catch (SharpFFException e) { unknown ??= e; }
+                    break;
+                }
+        if (unknown is not null) throw unknown;
         foreach (var c in o.All("c"))
             foreach (var (spec, name) in s_forcedCodecs)
                 if (c.Spec.Length == 0 || c.Spec == spec) opts[name] = c.Value;
@@ -76,6 +90,7 @@ internal sealed class InputFile : IDisposable
         try
         {
             if (LacksData) throw IndexAtEnd();
+            AvOptions.CheckInput(opts.Keys.Where(k => !o.Library.Exists(x => (x.Use & OptionUse.Codec) != 0 && x.Key == k)), Demuxer.Name, UrlProtocols.Nested(o.Url));
             if (start != FFConst.NoPts && sseof != FFConst.NoPts)
             {
                 Log.Warn($"Cannot use -ss and -sseof both, using -ss for {o.Url}");
@@ -107,6 +122,7 @@ internal sealed class InputFile : IDisposable
             StartTimeEffective = Demuxer.StartTime;
             TsOffset = InputTsOffset - (CopyTs ? global.StartAtZero && Demuxer.StartTime != FFConst.NoPts ? Demuxer.StartTime : 0 : timestamp);
             foreach (var st in Demuxer.Streams) Streams.Add(new(this, st));
+            o.CheckUsed();
             for (int i = 0; i < Demuxer.StreamGroups.Count; i++) AddGroup(Demuxer.StreamGroups[i], i);
         }
         catch
@@ -413,6 +429,16 @@ internal sealed class InputStream : IDisposable
     public bool Decodes => _targets.Count > 0;
     public bool Finished { get; private set; }
 
+    /// <summary>find_codec for a decoder that -c:v, -c:a, -c:s or -c:d names, before there are streams.</summary>
+    public static void CheckDecoder(string name, string type)
+    {
+        var expected = type switch { "v" => MediaType.Video, "a" => MediaType.Audio, "s" => MediaType.Subtitle, _ => MediaType.Data };
+        CodecId? id = CodecRegistry.FindDecoder(name)?.Id ?? SubtitleRegistry.FindDecoder(name)?.Id;
+        if (id is null && CodecDescriptors.FromName(name) is { } d && (CodecRegistry.FindDecoder(d.Id) is not null || SubtitleRegistry.FindDecoder(d.Id) is not null)) id = d.Id;
+        if (id is null) throw new SharpFFException(ErrorCode.DecoderNotFound, $"Unknown decoder '{name}'{CodecRegistry.MissingHint(name)}");
+        if (CodecDescriptors.TryGet(id.Value)?.Type is { } t && t != expected) throw SharpFFException.InvalidArgument($"Invalid decoder type '{name}'");
+    }
+
     /// <summary>ist_add.</summary>
     public InputStream(InputFile file, MediaStream st)
     {
@@ -440,7 +466,6 @@ internal sealed class InputStream : IDisposable
             st.DiscardLevel = level;
             Disabled |= level == 48;
         }
-        _options = o.CodecOptions(streams, st, programs);
         if (_isVideo)
         {
             var (rotation, h, v) = (For("display_rotation"), For("display_hflip"), For("display_vflip"));
@@ -484,6 +509,8 @@ internal sealed class InputStream : IDisposable
             else if (par.ChannelLayout is { Order: ChannelOrder.Unspecified, Channels: > 0 and var ch } && ch <= (For("guess_layout_max") is { } g ? ToolOptions.ParseInt(g) : int.MaxValue))
                 par.ChannelLayout = ChannelLayout.Default(ch);
         }
+        string? decoder = _decoderInfo?.Name ?? _subtitleInfo?.Name;
+        _options = decoder is null ? [] : o.CodecOptions(streams, st, decoder, programs);
         Par = par.Clone();
         if (st.SampleAspectRatio.Num != 0) Par.SampleAspectRatio = st.SampleAspectRatio;
         if (For("bsf") is { Length: > 0 } bsf)

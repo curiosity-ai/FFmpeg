@@ -13,15 +13,42 @@ internal static class StreamSetup
     private static readonly string[] s_anyPrefixes = ["BPS", "DURATION", "NUMBER_OF_BYTES", "NUMBER_OF_FRAMES", "_STATISTICS_TAGS", "_STATISTICS_WRITING_APP", "_STATISTICS_WRITING_DATE_UTC"];
 
     /// <summary>reenc_delete_stale_metadata.</summary>
-    private static void DeleteStale(Dictionary<string, string> d, bool audio, bool video)
+    private static void DeleteStale(FileOptions o, List<MediaStream> streams, MediaStream? st, Dictionary<string, string> d, bool audio, bool video)
     {
-        if (audio) foreach (var k in s_audioKeys) if (d.ContainsKey(k)) Meta.Remove(d, k);
+        if (audio) foreach (var k in s_audioKeys) Delete(k, false);
         if (audio || video)
         {
-            foreach (var k in s_anyKeys) if (d.ContainsKey(k)) Meta.Remove(d, k);
-            foreach (var p in s_anyPrefixes) while (d.Keys.FirstOrDefault(k => k.StartsWith(p, StringComparison.Ordinal)) is { } k) Meta.Remove(d, k);
+            foreach (var k in s_anyKeys) Delete(k, false);
+            foreach (var p in s_anyPrefixes) Delete(p, true);
         }
-        foreach (var k in (ReadOnlySpan<string>)["major_brand", "minor_version", "compatible_brands"]) if (d.ContainsKey(k)) Meta.Remove(d, k);
+        foreach (var k in (ReadOnlySpan<string>)["major_brand", "minor_version", "compatible_brands"]) Delete(k, false);
+
+        void Delete(string family, bool prefix)
+        {
+            foreach (string key in prefix ? d.Keys.Where(k => k.StartsWith(family, StringComparison.Ordinal)).ToArray() : d.ContainsKey(family) ? [family] : [])
+                if (!IsWanted(family, key)) Meta.Remove(d, key);
+        }
+
+        // reenc_delete_metadata_key
+        bool IsWanted(string family, string key)
+        {
+            foreach (var k in o.All("keep_metadata")) if (Matches(k.Spec) && (k.Value == key || k.Value == family)) return true;
+            foreach (var m in o.All("metadata"))
+                if ((m.Spec.Length > 0 || st is null) && Matches(m.Spec) && (m.Value.IndexOf('=') is >= 0 and var eq ? m.Value[..eq] : m.Value) == key) return true;
+            return false;
+        }
+
+        // meta_spec_matches
+        bool Matches(string spec)
+        {
+            if (spec.Length == 0) return true;
+            return spec[0] switch
+            {
+                'g' => st is null,
+                's' when spec.Length == 1 || spec[1] == ':' => st is not null && StreamSpecifier.Parse(ParseTarget(spec).Stream).Matches(streams, st),
+                _ => false,
+            };
+        }
     }
 
     private static void Copy(Dictionary<string, string> to, Dictionary<string, string> from, bool overwrite = false)
@@ -38,7 +65,7 @@ internal static class StreamSetup
             case 'g': return ('g', 0, "");
             case 's' when s.Length == 1 || s[1] == ':': return ('s', 0, s.Length > 2 ? s[2..] : "");
             case 's': throw SharpFFException.InvalidArgument($"Invalid metadata specifier {s[1..]}.");
-            case 'c' or 'p': return (s[0], s.Length > 2 && s[1] == ':' ? ToolOptions.ParseInt(s[2..]) : 0, "");
+            case 'c' or 'p': return (s[0], s.Length > 2 && s[1] == ':' ? (int)CScan.Strtol(s.AsSpan(2), out _) : 0, "");
             default: throw SharpFFException.InvalidArgument($"Invalid metadata type {s[0]}.");
         }
     }
@@ -58,10 +85,9 @@ internal static class StreamSetup
         bool globalManual = false, streamsManual = false, chaptersManual = false;
         foreach (var map in o.All("map_metadata"))
         {
-            int colon = map.Value.IndexOf(':');
-            int index = ToolOptions.ParseInt(colon < 0 ? map.Value : map.Value[..colon]);
+            int index = (int)CScan.Strtol(map.Value, out int used);
             if (index >= inputs.Count) throw SharpFFException.InvalidArgument($"Invalid input file index {index} while processing metadata maps");
-            var (tin, iin, sin) = ParseTarget(colon < 0 ? "" : map.Value[(colon + 1)..]);
+            var (tin, iin, sin) = ParseTarget(used < map.Value.Length ? map.Value[(used + 1)..] : "");
             var (tout, iout, sout) = ParseTarget(map.Spec);
             bool none = map.Spec.Length == 0 && index < 0;
             globalManual |= tin == 'g' || tout == 'g' || none;
@@ -86,12 +112,14 @@ internal static class StreamSetup
             foreach (var k in (ReadOnlySpan<string>)["creation_time", "company_name", "product_name", "product_version"]) Meta.Remove(mux.Metadata, k);
         }
         bool Encodes(MediaType t) => file.Streams.Exists(s => s.Encodes && s.Type == t);
-        DeleteStale(mux.Metadata, Encodes(MediaType.Audio), Encodes(MediaType.Video));
+        foreach (var k in o.All("keep_metadata"))
+            if (ParseTarget(k.Spec) is var (type, _, _) && type is 'c' or 'p') Log.Warn($"-keep_metadata:{k.Spec} has no effect: nothing is removed from chapters and programs.");
+        DeleteStale(o, streams, null, mux.Metadata, Encodes(MediaType.Audio), Encodes(MediaType.Video));
         foreach (var s in file.Streams)
         {
             if (!streamsManual && s.Input is not null) Copy(s.St.Metadata, s.Input.St.Metadata);
             bool enc = s.Encodes;
-            DeleteStale(s.St.Metadata, enc && s.Type == MediaType.Audio, enc && s.Type == MediaType.Video);
+            DeleteStale(o, streams, s.St, s.St.Metadata, enc && s.Type == MediaType.Audio, enc && s.Type == MediaType.Video);
         }
 
         AddMetadata(o, streams, mux);
@@ -119,16 +147,16 @@ internal static class StreamSetup
     {
         foreach (var m in o.Options)
         {
-            if (m.Name is not ("metadata" or "timecode")) continue;
-            string text = m.Name == "timecode" ? "timecode=" + m.Value : m.Value;
+            if (m.Name != "metadata") continue;
+            string text = m.Value;
             int eq = text.IndexOf('=');
             if (eq < 0) throw SharpFFException.InvalidArgument($"No '=' character in metadata string {text}.");
-            var (type, index, spec) = ParseTarget(m.Name == "timecode" ? "g" : m.Spec);
+            var (type, index, spec) = ParseTarget(m.Spec);
             void Set(Dictionary<string, string> d)
             {
                 if (eq + 1 < text.Length) Meta.Set(d, text[..eq], text[(eq + 1)..]); else Meta.Remove(d, text[..eq]);
             }
-            if (type != 's') Set(Target(type, index, mux.Metadata, mux.Chapters, null));
+            if (type != 's') Set(Target(type, index, mux.Metadata, mux.Chapters, mux.Programs));
             else foreach (var s in streams) if (StreamSpecifier.Parse(spec).Matches(streams, s, null)) Set(s.Metadata);
         }
     }
@@ -152,8 +180,7 @@ internal static class StreamSetup
     /// <summary>A codec tag: a number or up to four characters.</summary>
     public static uint ParseTag(string s)
     {
-        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && uint.TryParse(s.AsSpan(2), NumberStyles.AllowHexSpecifier, null, out uint hex)) return hex;
-        if (uint.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out uint n)) return n;
+        if (CScan.Strtol(s, out int used) is var n && used == s.Length) return (uint)n;
         uint tag = 0;
         for (int i = 0; i < Math.Min(s.Length, 4); i++) tag |= (uint)(byte)s[i] << (8 * i);
         return tag;
