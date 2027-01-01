@@ -23,6 +23,27 @@ public class TranslatorReviewTests
         finally { File.Delete(file); }
     }
 
+    /// <summary>Several files opened at once: the probe functions of a format share its scratch structures.</summary>
+    [Fact]
+    public void ProbesOnSeveralThreads()
+    {
+        byte[] data = Encoding.ASCII.GetBytes("-SE\noff: -\nalpha: 200+10/20 pink/40\nts: 150+5/30 300-4/10\nNOW off ->\n+0:00:01 alpha\n+0:00:02 ts ->\n+0:00:03 off\n");
+        var (format, score) = SharpFF.Format.FormatRegistry.ProbeData(data);
+        Assert.Equal("sbg", format?.Name);
+        int wrong = 0;
+        var threads = Enumerable.Range(0, 8).Select(_ => new Thread(() =>
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                var (f, n) = SharpFF.Format.FormatRegistry.ProbeData(data);
+                if (f != format || n != score) Interlocked.Increment(ref wrong);
+            }
+        })).ToArray();
+        foreach (var t in threads) t.Start();
+        foreach (var t in threads) t.Join();
+        Assert.Equal(0, wrong);
+    }
+
     // ---- structures passed by value ----
 
     private sealed class BitWriter

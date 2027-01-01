@@ -313,6 +313,141 @@ public class LibVpxEncoderTests
         Vp9(Clip("motion"), "-cpu-used 6 " + options);
     }
 
+    /// <summary>The application chooses what each picture refers to and replaces; what it leaves out is 0.</summary>
+    [Theory]
+    [InlineData("rfc_update_buffer_slot=3:rfc_lst_fb_idx=0:rfc_gld_fb_idx=1:rfc_alt_fb_idx=2:rfc_reference_last=1:rfc_reference_golden=1")]
+    [InlineData("rfc_update_buffer_slot=40:rfc_lst_fb_idx=3:rfc_gld_fb_idx=5:rfc_alt_fb_idx=2:rfc_reference_last=1:rfc_reference_alt_ref=1")]
+    [InlineData("rfc_update_buffer_slot=1:rfc_reference_last=1:rfc_reference_golden=1")]
+    public void ReferencesOfFrame(string config)
+    {
+        NeedsReference();
+        string options = $"-vf metadata=add:key=ref-frame-config:value={config.Replace(":", "\\\\:")} " +
+            "-ts-parameters ts_number_layers=2:ts_target_bitrate=120,200:ts_rate_decimator=2,1:ts_periodicity=2:ts_layer_id=0,1";
+        Vp9(Clip("motion"), "-deadline realtime -cpu-used 7 -minrate 200k -maxrate 200k " + options);
+        Vp9(Clip("motion"), options);
+    }
+
+    /// <summary>A layer that does not exist is only a warning in C, and VP9 keeps it all the same.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(9)]
+    public void LayerOfFrameWithoutLayers(int layer)
+    {
+        NeedsReference();
+        string options = $"-vf metadata=add:key=temporal_id:value={layer}";
+        Vp8(Clip("motion"), options);
+        // there are 5 layers at most, and C reads settings of others that do not exist
+        if (layer < 5) Vp9(Clip("motion"), "-deadline realtime -cpu-used 7 " + options);
+    }
+
+    /// <summary>A key frame or golden frame at the end of the clip leaves no statistics for the frames after it.</summary>
+    [Theory]
+    [InlineData(1, 300)]
+    [InlineData(1, 800)]
+    [InlineData(2, 600)]
+    [InlineData(5, 400)]
+    public void SectionsAtTheEndOfTheClip(int frames, int kbps)
+    {
+        NeedsReference();
+        SameTwoPasses(Clip("zoom", 320, 240, frames), "libvpx", $"-b:v {kbps}k -force_key_frames expr:eq(n,{frames - 1})");
+    }
+
+    /// <summary>In two passes a distance of 0 makes C divide by the sum over no frames.</summary>
+    [Theory]
+    [InlineData("-g 0")]
+    [InlineData("-g 0 -crf 20 -b:v 2M")]
+    [InlineData("-g 0 -lag-in-frames 0 -keyint_min 0")]
+    [InlineData("-g 1")]
+    public void KeyFramesOnly(string options)
+    {
+        NeedsReference();
+        string clip = Clip("motion", 96, 80, 8);
+        SameTwoPasses(clip, "libvpx", options);
+        SameTwoPasses(clip, "libvpx-vp9", "-cpu-used 4 " + options);
+        Vp8(clip, options);
+        Vp9(clip, "-cpu-used 4 " + options);
+    }
+
+    [Theory]
+    [InlineData(131200)]
+    [InlineData(200000)]
+    [InlineData(1000000)]
+    public void Vp8LargeStaticThreshold(int threshold)
+    {
+        NeedsReference();
+        Vp8(Clip("calm"), $"-deadline realtime -cpu-used -5 -static-thresh {threshold}");
+        // with higher speeds C reads behind a table, so there is nothing to compare with
+        Assert.NotEmpty(Net(Clip("calm"), $"-c:v libvpx -b:v 200k -deadline realtime -cpu-used -8 -static-thresh {threshold} -f framecrc"));
+    }
+
+    [Theory]
+    [InlineData("libvpx", "-profile:v unknown", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v unknown", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v main10", "yuv420p10le")]
+    public void NamesOfProfiles(string codec, string options, string format)
+    {
+        NeedsReference();
+        Same(Clip("motion", 96, 80, 3, format), codec, $"-deadline good -cpu-used 4 {options}");
+    }
+
+    /// <summary>Large flat areas make the sums of the 16x16 Hadamard transform wrap in all of C's SIMD versions.</summary>
+    [Theory]
+    [InlineData("yuv420p10le", 5)]
+    [InlineData("yuv420p10le", 8)]
+    [InlineData("yuv444p12le", 6)]
+    public void HighBitDepthRealtimeOfFlatAreas(string format, int speed)
+    {
+        NeedsReference();
+        string clip = Media($"libvpx-corners-{format}.nut", $"-f lavfi -i testsrc=s=200x32:r=5,rotate=n/15 -frames:v 6 -c:v rawvideo -pix_fmt {format}");
+        Vp9(clip, $"-deadline realtime -cpu-used {speed}");
+    }
+
+    /// <summary>Strong 12 bit noise has coefficients of -32768, whose absolute value does not fit into the 16 bits of C's SIMD versions.</summary>
+    [Theory]
+    [InlineData("130x66", 5)]
+    [InlineData("176x2", 7)]
+    public void HighBitDepthRealtimeOfNoise(string size, int speed)
+    {
+        NeedsReference();
+        string clip = Media($"libvpx-noise12-{size}.nut", $"-f lavfi -i nullsrc=s={size}:r=30,geq=random(1)*255:128+random(2)*40:128 -frames:v 45 -c:v rawvideo -pix_fmt yuv420p12le");
+        Vp9(clip, $"-deadline realtime -cpu-used {speed} -crf 32");
+    }
+
+    /// <summary>With more than one layer of alternate references the buffer for packets is larger: a small one lost pictures at the end of the clip.</summary>
+    [Theory]
+    [InlineData("yuv420p", "-auto-alt-ref 6")]
+    [InlineData("yuv420p", "-auto-alt-ref 1")]
+    [InlineData("yuv420p12le", "-auto-alt-ref 2")]
+    public void LargePacketsAtTheEnd(string format, string options)
+    {
+        NeedsReference();
+        string clip = Media($"libvpx-static-{format}.nut", $"-f lavfi -i nullsrc=s=66x48:r=30,geq=random(1)*255:128+random(2)*40:128 -frames:v 5 -c:v rawvideo -pix_fmt {format}");
+        SameTwoPasses(clip, "libvpx-vp9", "-cpu-used 4 -b:v 20M " + options);
+    }
+
+    [Theory]
+    [InlineData("libvpx", "-noise-sensitivity 9", "yuv420p")]
+    [InlineData("libvpx-vp9", "-noise-sensitivity 9", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v 1", "yuv420p")]
+    [InlineData("libvpx-vp9", "-profile:v 0", "yuv422p")]
+    public void ExitCodesOfInvalidSettings(string codec, string options, string format)
+    {
+        NeedsReference();
+        string output = Path.Combine(Path.GetTempPath(), $"libvpx-invalid-{Guid.NewGuid():N}");
+        string[] args = ["-i", Clip("motion", 96, 80, 3, format), "-c:v", codec, "-threads", "1", .. options.Split(' '), "-f", "framecrc", "-y", output];
+        try
+        {
+            int expected = ExecAny(Path.Combine(EncoderRef, "ffmpeg"), ["-v", "error", "-nostdin", .. args]).Code;
+            Assert.NotEqual(0, expected);
+            Assert.Equal(expected, Tool.Program.Main(args));
+        }
+        finally
+        {
+            File.Delete(output);
+        }
+    }
+
     [Theory]
     [InlineData("libvpx", "-ts-parameters ts_number_layers=2:ts_target_bitrate=120,200:ts_rate_decimator=2,1:ts_periodicity=2:ts_layer_id=0,1 -auto-alt-ref 0", "yuva420p")]
     [InlineData("libvpx-vp9", "-flags +psnr", "yuv420p")]

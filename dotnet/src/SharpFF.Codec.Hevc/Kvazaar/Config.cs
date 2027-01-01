@@ -218,7 +218,7 @@ internal sealed class Config
             case "level" or "force-level": return ParseLevel(value, name == "force-level");
             case "high-tier": HighTier = true; break;
             case "me-steps":
-                if (!long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long steps) || steps is < -1 or > uint.MaxValue) return false;
+                if (!Long(value, out long steps) || steps is < -1 or > uint.MaxValue) return false;
                 MaxSearchSteps = (uint)steps;
                 break;
             case "fast-residual-cost": FastResidualCostLimit = (sbyte)Int(value); break;
@@ -381,6 +381,24 @@ internal sealed class Config
     }
 
     private static int Int(ReadOnlySpan<char> value) => new Scanner(value).Int(out int v) ? v : 0; // atoi
+    /// <summary>strtol of the whole text, where 0x starts a hexadecimal and 0 an octal number.</summary>
+    private static bool Long(string value, out long result)
+    {
+        ReadOnlySpan<char> s = value.AsSpan().TrimStart();
+        bool minus = s.StartsWith('-');
+        if (minus || s.StartsWith('+')) s = s[1..];
+        int radix = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? 16 : s.StartsWith('0') ? 8 : 10;
+        if (radix == 16) s = s[2..];
+        result = 0;
+        foreach (char c in s)
+        {
+            int digit = char.IsAsciiHexDigit(c) ? Convert.ToInt32(c.ToString(), 16) : 99;
+            if (digit >= radix) return false;
+            result = Math.Min(result * radix + digit, 1L << 40);
+        }
+        if (minus) result = -result;
+        return s.Length > 0;
+    }
     private static bool Bool(string value) => value is "1" or "true" or "yes";
     private static int Names(string value, params ReadOnlySpan<string> names) => names.IndexOf(value);
     private static bool Enum(string value, ref int field, params ReadOnlySpan<string> names)

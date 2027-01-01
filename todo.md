@@ -35,6 +35,13 @@ The standard report and all encoders are within 1.15x. Above it:
 - [ ] output differs from C (old, tiny or rare cases): gradfun on planes of about 19x17 and smaller, yuv420p -> bgr444le at 192x144, yuv420p -> rgb565/rgb555 without AVX2
 - [ ] MPEG-4 with 4 threads takes 1.4-1.8x the wall time of C: the bitstream is read on one thread. Reading it in the jobs, as C does, is a redesign
 
+## Review against the C source (2027-01-01)
+
+- [x] all code except `Filter/Independent` compared with C in twelve areas; remaining differences and how thoroughly each part was read: `dotnet/REVIEW.md`
+- [ ] read the parts that were only compared by their output: block layers of the video codecs, cores of the audio codecs, MXF demuxer, translated demuxers
+- [ ] check generic options (`-level`, `-bf`, `-me_range`) also for encoders that do not use them
+- [ ] MPEG-4 from AVI or MP4 copied into MPEG-TS: dts
+
 ## Foundation
 - [x] CI definitions disabled, solution layout, compiler-enforced no-unsafe rules
 - [x] Reference build, compare/bench/FATE scripts, xUnit harness against the C binary

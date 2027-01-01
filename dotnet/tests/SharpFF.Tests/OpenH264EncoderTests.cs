@@ -118,6 +118,38 @@ public class OpenH264EncoderTests
             foreach (string o in (string[])["", "-coder cabac -slices 2"]) Same(Clip("motion", frames: frames, format: format), o);
     }
 
+    /// <summary>Motion too fast for the vectors: at levels 1 and 1b they are a little shorter than at the others.</summary>
+    [Theory]
+    [InlineData("-b:v 60k")]
+    [InlineData("-b:v 60k -rc_mode off")]
+    [InlineData("-b:v 100k -profile:v high")]
+    [InlineData("-b:v 2M")]
+    public void LongVectors(string options)
+    {
+        NeedsReference();
+        Same(Media("openh264-pan.nut", "-f lavfi -i testsrc2=s=1600x400:r=10,gblur=8,loop=loop=-1:size=1,crop=128:96:x=1.1*n*n:y=100 -frames:v 36 -c:v rawvideo -pix_fmt yuv420p"), options);
+    }
+
+    /// <summary>Errors inside OpenH264 reach the caller as AVERROR_UNKNOWN.</summary>
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(64, 12)]
+    public void TooSmall(int width, int height)
+    {
+        NeedsReference();
+        string clip = Clip("motion", width, height, 2), output = Path.Combine(Path.GetTempPath(), $"openh264-small-{Guid.NewGuid():N}");
+        try
+        {
+            int code = ExecAny(Path.Combine(EncoderRef, "ffmpeg"), "-v", "error", "-nostdin", "-i", clip, "-c:v", "libopenh264", "-f", "h264", "-y", output).Code;
+            int port = Tool.Program.Main(["-i", clip, "-c:v", "libopenh264", "-f", "h264", "-y", output]);
+            Assert.Equal(code, port);
+        }
+        finally
+        {
+            File.Delete(output);
+        }
+    }
+
     [Theory]
     [InlineData("mp4")]
     [InlineData("matroska")]

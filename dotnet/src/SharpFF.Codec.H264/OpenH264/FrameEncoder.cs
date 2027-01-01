@@ -164,7 +164,7 @@ internal sealed partial class FrameEncoder
         ReadOnlySpan<byte> payload = _raw.AsSpan(_rawPosition, end - _rawPosition);
         int needed = payload.Length + 5;
         // The room the reference asks for.
-        if (_capacity - _size < needed + (needed >> 1)) throw new SharpFFException(ErrorCode.Failed, "EncodeFrame failed: the coded picture is too large");
+        if (_capacity - _size < needed + (needed >> 1)) throw new SharpFFException(ErrorCode.Unknown, "EncodeFrame failed: the coded picture is too large");
         var to = _output.AsSpan(_size);
         ReadOnlySpan<byte> start = [0, 0, 0, 1, (byte)(3 << 5 | type)];
         start.CopyTo(to);

@@ -142,7 +142,7 @@ internal sealed partial class FrameEncoder
                 return;
             }
             if (CavlcSyntax.Write(slice, mb)) return;
-            if (mb.LumaQp >= 50) throw new SharpFFException(ErrorCode.Failed, "EncodeFrame failed: the coded picture is too large");
+            if (mb.LumaQp >= 50) throw new SharpFFException(ErrorCode.Unknown, "EncodeFrame failed: the coded picture is too large");
             Restore(slice, before);
             mb.LumaQp += 2;
             mb.ChromaQp = Tables.ChromaQp[mb.LumaQp];

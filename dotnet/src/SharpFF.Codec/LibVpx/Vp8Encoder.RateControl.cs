@@ -257,7 +257,11 @@ internal sealed partial class Vp8Encoder
             // gf_cbr_boost_pct, which only this mode has, cannot be set through the options
             _gfNoBoostOnePassCbr = true;
             _baselineGfInterval = _gfIntervalOnePassCbr;
-            if (_zeroMvCount > Mbs >> 1) RefreshGolden = true;
+            if (_zeroMvCount > Mbs >> 1)
+            {
+                RefreshGolden = true;
+                _thisFrameTarget = (int)((uint)_thisFrameTarget * 100 / 100); // wraps for very large pictures, as in C
+            }
             _framesTillGfUpdateDue = _currentGfInterval = _baselineGfInterval;
             return;
         }

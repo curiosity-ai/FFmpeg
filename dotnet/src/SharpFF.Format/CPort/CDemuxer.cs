@@ -171,7 +171,8 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
             t_probeSize = d.Length;
         }
         var p = new AVProbeData { buf = new(t_probe), buf_size = d.Length, filename = CLib.S(file ?? ""), mime_type = default };
-        try { return f.read_probe(p); }
+        // one instance for all threads: what C has on the stack are fields of it
+        try { lock (f) return f.read_probe(p); }
         catch (Exception e) when (IsDataError(e)) { return 0; }
     }
 
