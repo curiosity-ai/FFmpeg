@@ -87,6 +87,10 @@ public class VpxTests
     [InlineData("vp6/interlaced32x32.avi", "8214:8", "-max_error_rate 1 -f framecrc")]
     public void DamagedVp6(string file, string errors, string args) => Reference.AssertDamagedSame(file, errors, args);
 
+    /// <summary>The key frame flags of an AVI index are wrong: the parser reads them from the frames.</summary>
+    [Fact]
+    public void Vp6KeyFramesInAvi() => Reference.AssertDamagedSame("vp6/interlaced32x32.avi", "63798:0 63814:16", "-c copy -f framecrc");
+
     /// <summary>A lossless picture with an unknown version, whose size still counts.</summary>
     [Fact]
     public void DamagedWebp() => Reference.AssertDamagedSame("webp/rgb_lena_lossless.webp", "24:32", "-max_error_rate 1 -f framecrc");
