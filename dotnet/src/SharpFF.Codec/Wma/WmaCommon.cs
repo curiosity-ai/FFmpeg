@@ -84,7 +84,7 @@ internal static class WmaCommon
         ReadOnlySpan<float> levels = t.Level;
         ReadOnlySpan<ushort> runs = t.Run.AsSpan(0, levels.Length);
         Vlc vlc = t.Vlc;
-        int mask = coefs.Length - 1;
+        int mask = coefs.Length - 1, start = offset;
         for (; offset < count; offset++)
         {
             int code = gb.ReadVlc(vlc);
@@ -126,8 +126,69 @@ internal static class WmaCommon
                 coefs[offset & mask] = (level ^ sign) - sign;
             }
         }
+        if (!pro && gb.BitsLeft < -8) return RunLevelDecodePastEnd(ref reader, t, coefs, start, count, frameLenBits, coefBits);
         reader = gb;
         return offset > count ? -1 : offset;
+    }
+
+    /// <summary>
+    /// The same for WMA 1/2 when the codes go on after the end of the superframe. The checked reader of C stops 8 bits after the
+    /// end and gives the bits found there again and again; they are not zero when the packet holds another superframe.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int RunLevelDecodePastEnd(ref BitReader gb, CoefVlc t, Span<float> coefs, int offset, int count, int frameLenBits, int coefBits)
+    {
+        coefs.Clear();
+        int mask = coefs.Length - 1;
+        StopAtEnd(ref gb);
+        for (; offset < count; offset++)
+        {
+            int code = ReadVlc(ref gb, t.Vlc), sign;
+            if (code == 1 || code >= t.Level.Length) break;
+            if (code > 1)
+            {
+                offset += t.Run[code];
+                sign = Read(ref gb, 1) - 1;
+                coefs[offset & mask] = sign < 0 ? -t.Level[code] : t.Level[code];
+                continue;
+            }
+            int level = Read(ref gb, coefBits);
+            offset += Read(ref gb, frameLenBits);
+            sign = Read(ref gb, 1) - 1;
+            coefs[offset & mask] = (level ^ sign) - sign;
+        }
+        return offset > count ? -1 : offset;
+
+        static int Read(ref BitReader gb, int n)
+        {
+            int r = (int)gb.Read(n);
+            StopAtEnd(ref gb);
+            return r;
+        }
+    }
+
+    /// <summary>The position limit of the checked reader of C.</summary>
+    private static void StopAtEnd(ref BitReader gb)
+    {
+        if (gb.BitsLeft < -8) gb.Seek(gb.SizeInBits + 8);
+    }
+
+    /// <summary>get_vlc2, also at the end of the superframe as in C.</summary>
+    public static int ReadVlc(ref BitReader gb, Vlc vlc)
+    {
+        if (gb.BitsLeft >= 32) return gb.ReadVlc(vlc);
+        StopAtEnd(ref gb);
+        int bits = vlc.Bits, e = vlc.Table[(int)gb.Peek(bits)], len;
+        while ((len = (sbyte)e) < 0)
+        {
+            gb.Skip(bits);
+            StopAtEnd(ref gb);
+            bits = -len;
+            e = vlc.Table[(e >> 8) + (int)gb.Peek(bits)];
+        }
+        gb.Skip(len);
+        StopAtEnd(ref gb);
+        return e >> 8;
     }
 
     /// <summary>ff_sine_windows[bits]: the rising half of a sine window of 2^bits samples.</summary>

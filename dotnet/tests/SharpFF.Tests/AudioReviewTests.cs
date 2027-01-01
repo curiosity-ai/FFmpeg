@@ -145,4 +145,25 @@ public class AudioReviewTests
         }
         finally { File.Delete(f); }
     }
+
+    /// <summary>Two superframes in a packet, both cut in the middle: the coefficients of the first do not go on in the second.</summary>
+    [Fact]
+    public void WmaPastTheEndOfASuperframe()
+    {
+        string wma = Media("review-v1.wma", "-f lavfi -i anoisesrc=d=2:r=22050:a=0.3:seed=1 -ac 2 -c:a wmav1 -b:a 48k"),
+            good = Media("review-v1.mkv", $"-i {wma} -c copy");
+        byte[] d = File.ReadAllBytes(good);
+        int at = d.AsSpan().IndexOf((ReadOnlySpan<byte>)[0x60, 0x01, 2, 0, 0x22, 0x56, 0, 0]) + 12; // WAVEFORMATEX.nBlockAlign
+        Assert.Equal(278, d[at] | d[at + 1] << 8);
+        (d[at], d[at + 1]) = (139, 0);
+        string f = Path.Combine(Path.GetTempPath(), $"review-{Environment.ProcessId}-v1.mkv");
+        try
+        {
+            File.WriteAllBytes(f, d);
+            const string Out = "-max_error_rate 1 -f framecrc";
+            Assert.Equal(Timing(Ref(f, Out)), Timing(Net(f, Out)));
+            Assert.InRange(CompareFloat(f, "-max_error_rate 1").Snr, 90, double.PositiveInfinity);
+        }
+        finally { File.Delete(f); }
+    }
 }

@@ -162,7 +162,7 @@ namespace SharpFF.Codec.Wma
             }
             while (pos < _blockLen)
             {
-                last += gb.ReadVlc(s_expVlc) - 60;
+                last += WmaCommon.ReadVlc(ref gb, s_expVlc) - 60;
                 if ((uint)last + 60 >= (uint)s_pow.Length) throw SharpFFException.InvalidData("Exponent out of range");
                 float v = s_pow[60 + last];
                 if (v > max) max = v;
