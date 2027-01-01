@@ -260,6 +260,20 @@ public sealed class ContainerCommandTests : IDisposable
     }
 
     [Fact]
+    public void WebmDashManifest()
+    {
+        Make("-i WEBM -c copy -f webm -live 1 -bitexact %/live.webm");
+        File.WriteAllText(Path.Combine(In, "bad.webm"), "no webm file");
+        Compare("""
+            -f webm_dash_manifest -i WEBM -c copy -f webm_dash_manifest -adaptation_sets id=0,streams=0 @/a.xml
+            -f webm_dash_manifest -bandwidth 5 -i WEBM -c copy -f webm_dash_manifest -adaptation_sets id=0,streams=0 @/a.xml
+            -f webm_dash_manifest -i %/live.webm -c copy -f webm_dash_manifest -adaptation_sets id=0,streams=0 @/a.xml
+            -f webm_dash_manifest -live 1 -i %/live.webm -c copy -f webm_dash_manifest -live 1 -adaptation_sets id=0,streams=0 @/a.xml
+            -f webm_dash_manifest -i %/bad.webm -c copy -f webm_dash_manifest -adaptation_sets id=0,streams=0 @/a.xml
+            """);
+    }
+
+    [Fact]
     public void ConcatScripts()
     {
         Write("missing.txt", $"ffconcat version 1.0\nfile '{Mp4}'\nfile 'none.mp4'\n");

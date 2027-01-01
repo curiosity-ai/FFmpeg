@@ -48,6 +48,13 @@ internal sealed partial class MatroskaDemuxer : Demuxer
 
     public override void ReadHeader()
     {
+        try { ReadFileHeader(); }
+        catch (SharpFFException x) when (Manifest) { throw new SharpFFException(ErrorCode.Failed, $"Failed to read file headers: {x.Message}"); }
+        if (Manifest) DescribeManifest();
+    }
+
+    private void ReadFileHeader()
+    {
         _cuesDeferred = 1;
         _live = Manifest && Options.GetInt("live", 0) != 0;
         _bestFit = Options.GetInt("best_fit_ts", 0) != 0;
@@ -92,7 +99,6 @@ internal sealed partial class MatroskaDemuxer : Demuxer
         AddChapters();
         AddIndexEntries();
         ConvertTags();
-        if (Manifest) DescribeManifest();
         AddDolbyVisionGroup();
     }
 

@@ -177,14 +177,14 @@ internal sealed partial class MatroskaDemuxer
     /// <summary>webm_dash_manifest_cues.</summary>
     private void DashCues(long initRange)
     {
-        long cues = SeekHeads.Find(static s => s.Id == MkvId.Cues) is { } head ? unchecked((long)head.Pos + _segmentStart) : throw SharpFFException.InvalidData("no cues"), end = -1, before = IO.Position;
+        long cues = SeekHeads.Find(static s => s.Id == MkvId.Cues) is { } head ? unchecked((long)head.Pos + _segmentStart) : throw new SharpFFException(ErrorCode.Failed, "Error parsing Cues"), end = -1, before = IO.Position;
         if (TrySeek(cues))
         {
             if (ReadNum(4, out ulong id, true) < 0 || id != (MkvId.Cues & 0xfffffff) || ReadLength(out ulong length) is < 0) throw SharpFFException.InvalidData("no cues");
             end = unchecked(IO.Position + (long)length - 1);
         }
         TrySeek(before);
-        if (cues == -1 || end == -1) throw SharpFFException.InvalidData("no cues");
+        if (cues == -1 || end == -1) throw new SharpFFException(ErrorCode.Failed, "Error parsing Cues");
         ParseCues();
         var index = Streams[0].PacketIndex;
         if (index.Count == 0) throw SharpFFException.InvalidData("no cues");
@@ -192,7 +192,7 @@ internal sealed partial class MatroskaDemuxer
         SetDash("cues_end", end.ToString());
         if (cues <= initRange) SetDash("initialization_range", (cues - 1).ToString());
         long bandwidth = Bandwidth(cues);
-        if (bandwidth < 0) throw SharpFFException.InvalidData("the bandwidth cannot be computed");
+        if (bandwidth < 0) throw new SharpFFException(ErrorCode.Failed, "the bandwidth cannot be computed");
         SetDash("bandwidth", bandwidth.ToString());
         SetDash("cluster_keyframe", ClustersStartWithKeyframe() ? "1" : "0");
         var s = new StringBuilder();
