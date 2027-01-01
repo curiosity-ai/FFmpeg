@@ -49,6 +49,16 @@ public class FilterLogTests
     }
 
     internal const string VideoList = """
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=0.3
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=0.5
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=0.9:th_di=10
+        @split[x][y];[x]crop=64:112:0:0[a];[y]crop=64:112:64:0[b];[a][b]signature=nb_inputs=2:detectmode=full:th_d=60000:th_dc=300000:th_xh=300:th_it=1
+        sendcmd=c=0.2 cropdetect limit 60,cropdetect=skip=0
+        trim=end_frame=4,delogo=x=100+n*20:y=50:w=40:h=40
+        trim=end_frame=2,setfield=tff,tinterlace=mode=interleave_top:flags=bypass_il
+        trim=end_frame=2,setfield=tff,interlace
+        tinterlace=merge:flags=vlpf
+        setfield=prog,repeatfields
         split[a][b];[b]trim=start=0.3[c];[a][c]signature=nb_inputs=2:detectmode=full
         split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=N,crop=iw-4:ih-2,scale=120:90[c];[a][c]signature=nb_inputs=2:detectmode=full
         split[a][b];[a]loop=200:12,setpts=N[a];[b]loop=200:12,setpts=N,trim=start_frame=30[c];[a][c]signature=nb_inputs=2:detectmode=fast
