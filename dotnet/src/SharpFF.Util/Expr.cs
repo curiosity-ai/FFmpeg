@@ -70,6 +70,13 @@ public sealed class Expr
     /// <summary>av_expr_eval.</summary>
     public double Eval(ReadOnlySpan<double> values = default) => Eval(_root, values);
 
+    /// <summary>Forgets the variables and random numbers of earlier evaluations, as where C parses the expression again each time.</summary>
+    public void Reset()
+    {
+        Array.Clear(_var);
+        Array.Clear(_prng);
+    }
+
     /// <summary>av_expr_count_vars: true if the constant is used anywhere.</summary>
     public bool UsesConstant(int index) => Uses(_root, index);
     private static bool Uses(Node? n, int index) => n is not null && (n.Op == Op.Const && n.Index == index || Uses(n.A, index) || Uses(n.B, index) || Uses(n.C, index));

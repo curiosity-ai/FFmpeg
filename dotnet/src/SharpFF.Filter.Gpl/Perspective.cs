@@ -50,7 +50,11 @@ public sealed class PerspectiveFilter : VideoFilter
         int w = In.Width, h = In.Height;
         (_values[0], _values[1], _values[2], _values[3]) = (w, h, n, on);
         Span<double> r = stackalloc double[8];
-        for (int i = 0; i < 8; i++) r[i] = _exprs[i].Eval(_values);
+        for (int i = 0; i < 8; i++)
+        {
+            _exprs[i].Reset();
+            r[i] = _exprs[i].Eval(_values);
+        }
         double x0, x1, x2, x3, x4, x5, x6, x7, x8;
         if (Options.I("sense") == 0)
         {
