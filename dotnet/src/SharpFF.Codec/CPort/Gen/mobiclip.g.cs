@@ -19,11 +19,13 @@ internal partial class MobiClip : Dsp
     public const int FF_CODEC_CB_TYPE_DECODE = 0;
     public const int MOBI_MV_VLC_BITS = 6;
     public const int MOBI_RL_VLC_BITS = 12;
-    public delegate byte Fn19(BlockXY a0);
+    public delegate byte Fn14(BlockXY a0);
     private VLCInitState mobiclip_init_static_state = new VLCInitState();
     private PS32 idct_tmp = PS32.New(4);
     private PS32 add_coefficients_mat = PS32.New(64);
     private BlockXY pget_ret = new BlockXY();
+    private BlockXY pick_above_bxy = new BlockXY();
+    private BlockXY pick_left_bxy = new BlockXY();
     private BlockXY half_horz_a = new BlockXY();
     private BlockXY half_horz_b = new BlockXY();
     private BlockXY half_horz_c = new BlockXY();
@@ -500,14 +502,18 @@ internal partial class MobiClip : Dsp
         return (byte)(((a + b + b + c) * 2 / 4 + 1) / 2);
     }
 
-    public byte pick_above(BlockXY bxy)
+    public byte pick_above(BlockXY bxy_)
     {
+        BlockXY bxy = pick_above_bxy;
+        bxy.CopyFrom(bxy_);
         bxy.y = bxy.y - 1;
         return pget(bxy);
     }
 
-    public byte pick_left(BlockXY bxy)
+    public byte pick_left(BlockXY bxy_)
     {
+        BlockXY bxy = pick_left_bxy;
+        bxy.CopyFrom(bxy_);
         bxy.x = bxy.x - 1;
         return pget(bxy);
     }
@@ -749,7 +755,7 @@ internal partial class MobiClip : Dsp
         }
     }
 
-    public void block_fill(PU8 block, int size, int linesize, int w, int h, int ax, int ay, Fn19 pick)
+    public void block_fill(PU8 block, int size, int linesize, int w, int h, int ax, int ay, Fn14 pick)
     {
         BlockXY bxy = block_fill_bxy;
         bxy.size = size;
