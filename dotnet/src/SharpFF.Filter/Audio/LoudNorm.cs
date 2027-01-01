@@ -32,17 +32,17 @@ public sealed class LoudNormFilter : Filter
 
     protected internal override void Init()
     {
-        _targetI = Options.Double("I", -70, -5);
-        _targetLra = Options.Double("LRA", 1, 50);
-        _targetTp = Options.Double("TP", -9, 0);
-        _measuredI = Options.Double("measured_I", -99, 0);
-        _measuredLra = Options.Double("measured_LRA", 0, 99);
-        _measuredTp = Options.Double("measured_TP", -99, 99);
-        _measuredThresh = Options.Double("measured_thresh", -99, 0);
-        _offset = Options.Double("offset", -99, 99);
-        _linear = Options.Bool("linear");
-        _dualMono = Options.Bool("dual_mono");
-        _print = Options.Int("print_format", 0, 2, ("none", 0), ("json", 1), ("summary", 2));
+        _targetI = Options.D("I");
+        _targetLra = Options.D("LRA");
+        _targetTp = Options.D("TP");
+        _measuredI = Options.D("measured_I");
+        _measuredLra = Options.D("measured_LRA");
+        _measuredTp = Options.D("measured_TP");
+        _measuredThresh = Options.D("measured_thresh");
+        _offset = Options.D("offset");
+        _linear = Options.B("linear");
+        _dualMono = Options.B("dual_mono");
+        _print = Options.I("print_format");
         _statsFile = Options.Get("stats_file");
         if (_statsFile is not null && _print == 0) throw SharpFFException.InvalidArgument("stats_file requested but print_format not specified");
         if (!_linear) return;
@@ -73,8 +73,8 @@ public sealed class LoudNormFilter : Filter
         _prevSample = new double[_ch];
         double total = 0;
         const double sigma = 3.5;
-        double c1 = 1.0 / (sigma * Math.Sqrt(2.0 * Math.PI)), c2 = 2.0 * Math.Pow(sigma, 2.0);
-        for (int i = 0; i < 21; i++) total += _weights[i] = c1 * Math.Exp(-(Math.Pow(i - 10, 2.0) / c2));
+        double c1 = 1.0 / (sigma * Math.Sqrt(2.0 * Math.PI)), c2 = 2.0 * (sigma * sigma);
+        for (int i = 0; i < 21; i++) total += _weights[i] = c1 * Math.Exp(-((i - 10) * (i - 10) / c2));
         double adjust = 1.0 / total;
         for (int i = 0; i < 21; i++) _weights[i] *= adjust;
         _index = 1;

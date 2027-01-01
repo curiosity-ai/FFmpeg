@@ -9,13 +9,12 @@ public static partial class FilterRegistry
 {
     static partial void RegisterEchoTempoBiquads()
     {
-        Add("aecho", "in_gain=0.6 out_gain=0.3 delays=1000 decays=0.5", static () => new AEchoFilter());
+        Add("aecho", static () => new AEchoFilter());
         Add("areverse", "", static () => new ReverseFilter(MediaType.Audio));
         Add("reverse", "", static () => new ReverseFilter(MediaType.Video));
         RegisterBiquads();
-        Add("atempo", "tempo=1", static () => new ATempoFilter());
-        Add("loudnorm", "I|i=-24 LRA|lra=7 TP|tp=-2 measured_I|measured_i=0 measured_LRA|measured_lra=0 measured_TP|measured_tp=99 measured_thresh=-70 offset=0 linear=1 dual_mono=0 print_format=none stats_file",
-            static () => new LoudNormFilter());
+        Add("atempo", static () => new ATempoFilter());
+        Add("loudnorm", static () => new LoudNormFilter());
     }
 }
 
@@ -34,8 +33,8 @@ public sealed class AEchoFilter : Filter
 
     protected internal override void Init()
     {
-        _inGain = (float)Options.Double("in_gain", 0, 1);
-        _outGain = (float)Options.Double("out_gain", 0, 1);
+        _inGain = Options.F("in_gain");
+        _outGain = Options.F("out_gain");
         (_delay, _decay) = (Items("delays"), Items("decays"));
         if (_delay.Length != _decay.Length) throw SharpFFException.InvalidArgument($"Number of delays {_delay.Length} differs from number of decays {_decay.Length}.");
         if (_delay.Length == 0) throw SharpFFException.InvalidArgument("At least one decay & delay must be set.");
@@ -48,7 +47,7 @@ public sealed class AEchoFilter : Filter
         var r = new List<float>();
         foreach (var s in Options.Str(option).Split('|', StringSplitOptions.RemoveEmptyEntries))
         {
-            double v = Expr.ParseNumber(s.AsSpan().Trim(), out int n);
+            double v = Expr.Strtod(s.AsSpan().TrimStart(), out int n);
             if (n > 0) r.Add((float)v);
         }
         return [.. r];
