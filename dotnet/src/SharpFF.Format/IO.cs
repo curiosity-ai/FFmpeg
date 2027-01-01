@@ -250,9 +250,15 @@ public sealed class IOReader : IDisposable
         }
     }
 
-    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet.</summary>
+    /// <summary>av_get_packet: reads up to size bytes into the packet and sets its Position; false at end of file. Short reads shrink the packet, and a size of 0 is an empty packet.</summary>
     public bool ReadPacket(Packet pkt, int size)
     {
+        if (size == 0)
+        {
+            pkt.Unref();
+            return Peek(1).Length > 0;
+        }
+        if (size < 0) throw new SharpFFException(ErrorCode.NoMemory, "Cannot allocate memory");
         pkt.Position = Position;
         int want = size;
         size = (int)Math.Clamp(Remaining(size), 0, size);
@@ -280,9 +286,12 @@ public sealed class IOReader : IDisposable
         if (pos >= _bufStart && pos <= _bufStart + _end) _pos = (int)(pos - _bufStart);
         else if (_s.CanSeek)
         {
+            bool eof = pos > _knownLength && SeekWouldFail(pos);
             _s.Position = pos;
             _bufStart = pos;
             _pos = _end = 0;
+            Eof = eof;
+            return pos;
         }
         else if (pos > Position)
         {

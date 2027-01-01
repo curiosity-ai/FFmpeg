@@ -90,6 +90,7 @@ internal sealed partial class MovDemuxer : Demuxer
             case A.fiel: ReadFiel(pb, a); break;
             case A.adrm: throw SharpFFException.NotSupported("Audible DRM");
             case A.ftyp: ReadFtyp(pb, a); break;
+            case A.dref: ReadDref(pb, a); break;
             case A.hdlr: ReadHdlr(pb, a); break;
             case A.ilst: ReadIlst(pb, a); break;
             case A.jp2h: ReadExtraFor(pb, a, CodecId.Jpeg2000); break;

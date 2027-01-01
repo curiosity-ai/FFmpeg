@@ -183,7 +183,7 @@ internal sealed partial class MovDemuxer
                     }
                     // past the end of the file nothing can be read: do not let a table of few bytes describe an endless one
                     if (index.Count >= 1 << 20 && IO.Length >= 0 && offset > IO.Length) return false;
-                    index.Extend(1)[0] = new IndexEntry { Pos = offset, Timestamp = dts, Size = (int)size, MinDistance = distance, Flags = key ? IndexFlags.Keyframe : 0 };
+                    index.Extend(1)[0] = new IndexEntry { Pos = offset, Timestamp = dts, Size = (int)size << 2 >> 2, MinDistance = distance, Flags = key ? IndexFlags.Keyframe : 0 };
                     if (par.CodecType == MediaType.Video && index.Count < 100) RfpsAddFrame(st, dts);
                 }
                 offset += size;
@@ -256,7 +256,7 @@ internal sealed partial class MovDemuxer
                     Log.Error($"Sample size {size} is too large");
                     return false;
                 }
-                index.Extend(1)[0] = new IndexEntry { Pos = offset, Timestamp = dts, Size = (int)size, Flags = IndexFlags.Keyframe };
+                index.Extend(1)[0] = new IndexEntry { Pos = offset, Timestamp = dts, Size = (int)size << 2 >> 2, Flags = IndexFlags.Keyframe };
                 offset += size;
                 if (dts > long.MaxValue - samples) return false;
                 dts += samples;

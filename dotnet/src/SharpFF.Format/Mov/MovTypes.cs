@@ -152,7 +152,10 @@ internal sealed class MovTrack
     public long SidxEnd;
     public bool HasSidx;
     /// <summary>The track header was accepted (sc->pb is set).</summary>
+    public long SttsAllocated;
     public bool Readable;
+    /// <summary>The paths of the aliases in the dref atom, without the other entries.</summary>
+    public List<string?>? DataPaths;
 
     /// <summary>MOVStreamContext.cenc: defaults for encrypted samples, the index of the sample table and the last fragment used.</summary>
     public EncryptionInfo? Encryption;

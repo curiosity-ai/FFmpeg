@@ -306,7 +306,9 @@ internal sealed partial class MovDemuxer
         sc.StblIndexEntries = st.PacketIndex.Count;
         UpdateSampleDurations(st, sc);
         if (sc.Iamf is not null) UpdateIamfStreams(st, sc);
-        sc.Readable = true;
+        if (sc.DataPaths is { } paths && (uint)(sc.DrefId - 1) < (uint)paths.Count && paths[sc.DrefId - 1] is { } path)
+            Log.Warn($"Skipped opening external track: stream {st.Index}, alias: path='{path}'. External tracks are not supported.");
+        else sc.Readable = true;
 
         var par = st.Par;
         if (par.CodecType == MediaType.Video)

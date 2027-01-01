@@ -442,7 +442,7 @@ internal sealed partial class MovDemuxer
                 if ((e.Flags & IndexFlags.Discard) != 0 && preroll) return false;
                 throw Behind($"stream {sc.FfIndex}, offset 0x{e.Pos:x}: partial file");
             }
-            if (e.Pos < 0 || e.Size < 0) throw SharpFFException.InvalidData("invalid sample position");
+            if (e.Pos < 0) throw SharpFFException.InvalidData("invalid sample position");
             IO.Seek(e.Pos);
             if (st.Par.CodecId == CodecId.Eia_608 && e.Size > 8)
             {

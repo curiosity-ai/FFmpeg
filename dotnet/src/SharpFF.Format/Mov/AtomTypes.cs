@@ -5,6 +5,7 @@ namespace SharpFF.Format.Mov;
 internal static partial class A
 {
     internal const uint iacb = 0x69616362;
+    internal const uint dref = 0x64726566;
     internal const uint frma = 0x66726d61;
     internal const uint vmhd = 0x766d6864;
     internal const uint pssh = 0x70737368;

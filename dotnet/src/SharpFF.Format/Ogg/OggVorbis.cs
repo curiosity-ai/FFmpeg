@@ -144,7 +144,7 @@ internal sealed class OggVorbis : OggMapping
             if (priv.Parser is null)
             {
                 st.Par.ExtraData = [];
-                throw SharpFFException.InvalidData("invalid Vorbis setup header");
+                throw new SharpFFException(ErrorCode.Unknown, "invalid Vorbis setup header");
             }
         }
         return true;

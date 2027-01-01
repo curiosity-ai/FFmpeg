@@ -290,7 +290,7 @@ public abstract class Muxer : IDisposable
             }
             if ((par.Width <= 0 || par.Height <= 0) && !NoDimensions) throw SharpFFException.InvalidArgument("dimensions not set");
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
-            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
+            if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && (long)a.Num * b.Den != (long)b.Num * a.Den && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
                 throw SharpFFException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
             CheckTag(par);
         }
