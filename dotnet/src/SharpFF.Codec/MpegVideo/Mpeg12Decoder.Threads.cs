@@ -40,7 +40,7 @@ internal sealed partial class Mpeg12Decoder : ISliceWork
     private byte[] _saved = [];
 
     /// <summary>A decoder that only decodes slices for another one.</summary>
-    private Mpeg12Decoder(Mpeg12Decoder o) : base(o.Par, o.Options) => _codecTag = o._codecTag;
+    private Mpeg12Decoder(Mpeg12Decoder o) : base(o.Par, o.Options) => (_codecTag, _idct, _skipIdct, _skipTop, _skipBottom) = (o._codecTag, o._idct, o._skipIdct, o._skipTop, o._skipBottom);
 
     /// <summary>ff_update_duplicate_context: everything that the slice layer reads.</summary>
     private void TakePictureState(Mpeg12Decoder o)

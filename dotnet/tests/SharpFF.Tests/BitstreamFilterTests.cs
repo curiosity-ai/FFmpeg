@@ -103,6 +103,17 @@ public class BitstreamFilterTests
         eac3/the_great_wall_7.1.eac3|a|eac3_core|eac3
         dv/dvcprohd_720p50.mov|v|noise=100,dv_error_marker=color=blue|avi
         dv/dvcprohd_720p50.mov|v|dv_error_marker|avi
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=notok+b|framecrc
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=+b|framecrc
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=-b-ok|framecrc
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=0x0404|framecrc
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=a+0x10-res|framecrc
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=default|framecrc
+        dv/dvcprohd_1080p25.mov|v|noise=20,dv_error_marker=sta=b*1|framecrc
+        mpeg2/sony-ct3.bs|v|mpeg2_metadata=display_aspect_ratio=1.3333|framecrc
+        mpeg2/sony-ct3.bs|v|mpeg2_metadata=frame_rate=29.97|framecrc
+        mpeg2/sony-ct3.bs|v|mpeg2_metadata=frame_rate=24+1|framecrc
+        mpeg2/sony-ct3.bs|v|mpeg2_metadata=frame_rate=max|framecrc
         hap/HAPQA_Snappy_16chunk_127x1.mov|v|hapqa_extract=texture=color|framecrc
         hap/HAPQA_NoSnappy_127x1.mov|v|hapqa_extract=texture=alpha|framecrc
         mjpegb/media100.mov|v|media100_to_mjpegb|framecrc

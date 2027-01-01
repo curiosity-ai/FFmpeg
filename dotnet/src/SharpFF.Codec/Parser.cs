@@ -77,11 +77,13 @@ public sealed class FrameCombiner
 
     /// <summary>
     /// <paramref name="end"/>: frame end position relative to the start of input (may be negative when the end is inside
-    /// already buffered data), or int.MaxValue when no end was found (all input is buffered and empty is returned).
+    /// already buffered data), or int.MaxValue when no end was found (all input is buffered and empty is returned;
+    /// empty input is the end of the stream and returns what was buffered).
     /// </summary>
     public ReadOnlySpan<byte> Combine(ReadOnlySpan<byte> input, int end, out int consumed)
     {
         Compact();
+        if (end == int.MaxValue && input.IsEmpty) end = 0; // what is left at the end of the stream
         if (end == int.MaxValue)
         {
             Append(input);

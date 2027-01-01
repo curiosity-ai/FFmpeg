@@ -97,7 +97,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (For("tag") is { } tag) _tag = StreamSetup.ParseTag(tag);
         if (For("q") is { } qs && !(double.TryParse(qs, CultureInfo.InvariantCulture, out double quality) && quality < 0)) Options["q"] = qs; // a negative value is the default, no quality scale
         if (For("profile") is { } profile) Options["profile"] = profile;
-        foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix"])
+        foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix", "rc_override"])
             if (For(name) is { } v) Options[name] = v;
         if (For("bits_per_raw_sample") is { } bits) _bitsPerRawSample = ToolOptions.ParseInt(bits);
         if (type == MediaType.Video && For("aspect") is { } aspect)

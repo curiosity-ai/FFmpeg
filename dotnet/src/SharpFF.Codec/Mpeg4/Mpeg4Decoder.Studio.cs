@@ -98,7 +98,7 @@ internal sealed partial class Mpeg4Decoder
     /// <summary>The part of ff_h263_decode_frame that decodes slices.</summary>
     protected override int DecodeStudio(ref BitReader gb)
     {
-        if (_studioBlock.Length == 0) (_studioBlock, _studioPcm) = (new int[12 * 64], new ushort[256]);
+        if (_studioBlock.Length == 0) (_studioBlock, _studioPcm) = (new int[12 * 64], new ushort[3 * 256]);
         MbX = MbY = 0;
         int ret = StudioSlice(ref gb);
         while (MbY < MbHeight)
@@ -168,15 +168,16 @@ internal sealed partial class Mpeg4Decoder
             gb.Skip(1);
             bool up = gb.ReadBit();
             for (int c = 0; c < 3; c++)
+                if (!StudioDpcm(ref gb, c, 16 >> (c == 0 ? 0 : shift))) return SliceError;
+            for (int c = 0; c < 3; c++)
             {
                 int w = 16 >> (c == 0 ? 0 : shift);
-                if (!StudioDpcm(ref gb, c, w)) return SliceError;
                 var (buf, at) = p.Plane(c);
                 int stride = c == 0 ? LineSize : UvLineSize;
                 at += 16 * MbY * stride + 2 * MbX * w;
                 for (int y = 0; y < 16; y++)
                 {
-                    var src = _studioPcm.AsSpan(y * w, w);
+                    var src = _studioPcm.AsSpan(256 * c + y * w, w);
                     if (up) src.Reverse();
                     var dst = buf.AsSpan(at + (up ? 15 - y : y) * stride, 2 * w);
                     for (int x = 0; x < src.Length; x++) System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(dst[(2 * x)..], src[x]);
@@ -200,6 +201,13 @@ internal sealed partial class Mpeg4Decoder
         return v >> (n - 1) != 0 ? v : v - (1 << n) + 1;
     }
 
+    /// <summary>After an error the next macroblock starts where C stopped, which matters with <c>-err_detect ignore_err</c>.</summary>
+    private static bool Fail(ref BitReader reader, in BitReader gb)
+    {
+        reader = gb;
+        return false;
+    }
+
     private bool StudioBlock(ref BitReader reader, int n)
     {
         var h = _h;
@@ -210,11 +218,12 @@ internal sealed partial class Mpeg4Decoder
         ReadOnlySpan<byte> scan = _studioScan.AsSpan(0, 64);
         block.Clear();
         int size = gb.ReadVlc(cc == 0 || h.Rgb ? StudioDcLuma : StudioDcChroma);
-        if (size < 0) return false;
+        if (size < 0) return Fail(ref reader, gb);
         if (size != 0)
         {
-            _studioDc[cc] += XBits(ref gb, size);
-            if (size > 8 && !gb.ReadBit()) return false;
+            int diff = XBits(ref gb, size);
+            if (size > 8 && !gb.ReadBit()) return Fail(ref reader, gb);
+            _studioDc[cc] += diff;
         }
         int dc = _studioDc[cc] * (8 >> h.IntraDcPrecision);
         if (!h.MpegQuant) dc *= 8 >> h.DctPrecision;
@@ -225,14 +234,14 @@ internal sealed partial class Mpeg4Decoder
         while (true)
         {
             int group = gb.ReadVlc(vlc);
-            if ((uint)group > 21) return false;
+            if ((uint)group > 21) return Fail(ref reader, gb);
             if (group == 0) break;
             int len = StudioState[2 * group], level;
             vlc = tables[StudioState[2 * group + 1]];
             if (group <= 6)
             {
                 idx += (1 << len) + (len != 0 ? (int)gb.Read(len) : 0);
-                if (idx > 63 && gb.BitsLeft < 0) return false;
+                if (idx > 63 && gb.BitsLeft < 0) return Fail(ref reader, gb);
                 continue;
             }
             if (group <= 12)
@@ -243,7 +252,7 @@ internal sealed partial class Mpeg4Decoder
             }
             else if (group <= 20) level = XBits(ref gb, len);
             else level = (int)(gb.Read(escape) << (32 - escape)) >> (32 - escape);
-            if ((uint)idx > 63) return false;
+            if ((uint)idx > 63) return Fail(ref reader, gb);
             int j = scan[idx++] & 63;
             level = Math.Clamp(level * matrix[j] * scale / 16, StudioMin, StudioMax);
             block[j] = level;
@@ -258,12 +267,12 @@ internal sealed partial class Mpeg4Decoder
     {
         var gb = reader;
         int mean = (int)gb.Read(StudioBits);
-        if (mean == 0) return false;
+        if (mean == 0) return Fail(ref reader, gb);
         _studioDc[n] = mean * (1 << (_h.DctPrecision + _h.IntraDcPrecision));
         int rice = (int)gb.Read(4);
-        if (rice is 0 or > 11 and not 15) return false;
+        if (rice is 0 or > 11 and not 15) return Fail(ref reader, gb);
         if (rice == 15) rice = 0;
-        var d = _studioPcm.AsSpan(0, 16 * w);
+        var d = _studioPcm.AsSpan(256 * n, 16 * w);
         ReadOnlySpan<ushort> above = [];
         for (int y = 0; y < 16; y++)
         {
@@ -275,8 +284,8 @@ internal sealed partial class Mpeg4Decoder
                 int left = output, topLeft = top;
                 uint bits = gb.Peek(12);
                 int prefix = BitOperations.LeadingZeroCount(bits << 20 | 1u << 19), residual;
-                if (prefix == 12) return false;
-                gb.Skip(prefix + 1);
+                gb.Skip(Math.Min(prefix + 1, 12));
+                if (prefix == 12) return Fail(ref reader, gb);
                 if (prefix == 11) residual = (int)gb.Read(StudioBits);
                 else residual = (prefix << rice) + (rice != 0 ? (int)gb.Read(rice) : 0);
                 residual = (residual & 1) != 0 ? -residual >> 1 : residual >> 1;

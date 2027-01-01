@@ -26,6 +26,8 @@ internal sealed partial class Mpeg4Header(CodecParameters par, uint codecTag)
 
     // VOL
     public int VoType, Shape, TimeIncrementBits = 4, QuantPrecision = 5, VolSpriteUsage, NumSpriteWarpingPoints, SpriteWarpingAccuracy;
+    /// <summary>-flags low_delay.</summary>
+    public bool ForceLowDelay { get; init; }
     public bool VolControlParameters, LowDelay, ProgressiveSequence = true, ProgressiveFrame = true, MpegQuant, QuarterSample, ResyncMarker, DataPartitioning, Rvlc, NewPred, Scalability;
     private bool _enhancementType;
     private int _trashI, _trashP, _trashB;
@@ -64,7 +66,7 @@ internal sealed partial class Mpeg4Header(CodecParameters par, uint codecTag)
         if (codecTag == 0x46315657 && gb.Peek(24) == 0x575630) // WV1F
         {
             gb.Skip(24);
-            if (gb.Read(8) == 0xF0) return Studio ? StudioVop(ref gb) : Vop(ref gb, parseOnly);
+            if (gb.Read(8) == 0xF0) return Plane(ref gb, parseOnly);
         }
         bool vol = false;
         uint code = 0xff;
@@ -119,7 +121,7 @@ internal sealed partial class Mpeg4Header(CodecParameters par, uint codecTag)
                     else VisualObject(ref gb);
                     break;
                 case 0x1B6:
-                    return Studio ? StudioVop(ref gb) : Vop(ref gb, parseOnly);
+                    return Plane(ref gb, parseOnly);
             }
             gb.AlignToByte();
             code = 0xff;
@@ -408,10 +410,16 @@ internal sealed partial class Mpeg4Header(CodecParameters par, uint codecTag)
 
     // ---------------------------------------------------------------- video object plane
 
+    private int Plane(ref BitReader gb, bool parseOnly)
+    {
+        if (ForceLowDelay) LowDelay = true;
+        return Studio ? StudioVop(ref gb) : Vop(ref gb, parseOnly);
+    }
+
     private int Vop(ref BitReader gb, bool parseOnly)
     {
         PictType = gb.Read(2) switch { 0 => PictureType.I, 1 => PictureType.P, 2 => PictureType.B, _ => PictureType.S };
-        if (PictType == PictureType.B && LowDelay && !VolControlParameters) LowDelay = false;
+        if (PictType == PictureType.B && LowDelay && !VolControlParameters && !ForceLowDelay) LowDelay = false;
         int timeIncr = 0;
         while (gb.ReadBit()) timeIncr++;
         gb.Skip(1);

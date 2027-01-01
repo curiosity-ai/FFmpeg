@@ -1,4 +1,6 @@
 // Port of libavcodec/mjpegdec.c (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
+using System.Runtime.CompilerServices;
 using System.Buffers;
 using System.Buffers.Binary;
 using SharpFF.Codec.Dsp;
@@ -41,8 +43,20 @@ internal sealed partial class MjpegDecoder : Decoder
     private ReadOnlyMemory<byte> _packet;
     private int _pos;
 
+    private readonly IdctKind _idct;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void PutIdct(Span<short> block, Span<byte> dst, int stride)
+    {
+        if (_idct == IdctKind.Simple) SimpleIdct.PutTransposed(block, dst, stride);
+        else DecoderIdct.Put(_idct, block, dst, stride);
+    }
+
+    protected override bool HandlesSkipFrame => true;
+
     public MjpegDecoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
+        _idct = DecoderIdct.Select(options);
         SetScan();
         _dc[0].Build(JpegTables.BitsDcLuma, JpegTables.ValDc, false);
         _dc[1].Build(JpegTables.BitsDcChroma, JpegTables.ValDc, false);
@@ -62,7 +76,7 @@ internal sealed partial class MjpegDecoder : Decoder
 
     private void SetScan()
     {
-        if (HighDepth) JpegTables.ZigZag.CopyTo(_scan); else SimpleIdct.TransposeScan(JpegTables.ZigZag, _scan);
+        if (HighDepth) JpegTables.ZigZag.CopyTo(_scan); else DecoderIdct.PermuteScan(_idct, JpegTables.ZigZag, _scan);
     }
 
     private bool HighDepth => Par.BitsPerRawSample > 8;
@@ -432,7 +446,7 @@ internal sealed partial class MjpegDecoder : Decoder
 
     protected override void Decode(Packet pkt)
     {
-        if (pkt.Size == 0) return;
+        if (pkt.Size == 0 || SkipFrame == CodecOptions.DiscardAll) return;
         _packet = Prepare(pkt);
         _adobeTransform = -1;
         _exif = null;

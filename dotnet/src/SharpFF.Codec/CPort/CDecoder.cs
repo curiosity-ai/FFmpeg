@@ -37,6 +37,7 @@ internal sealed class CDecoder : Decoder
         (c.sample_rate, c.block_align, c.frame_size, c.sample_fmt) = (par.SampleRate, par.BlockAlign, par.FrameSize, (int)par.SampleFormat);
         c.ch_layout.Set(par.ChannelLayout);
         if (o.BitExact) c.flags |= 1 << 23;
+        (c.skip_frame, c.skip_loop_filter, c.skip_idct) = (SkipFrame, o.Discard("skip_loop_filter"), o.Discard("skip_idct"));
         c.pkt_timebase = PacketTimeBase;
         if (codec.new_priv is not null) c.priv_data = codec.new_priv();
         if (_audio && o.TryGetValue("request_sample_fmt", out var rf)) c.request_sample_fmt = (int)SampleFormats.FromName(rf);
@@ -51,11 +52,13 @@ internal sealed class CDecoder : Decoder
         Sync();
     }
 
+    protected override bool HandlesSkipFrame => true;
+
     public override bool ParametersOnly
     {
         set
         {
-            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : 0;
+            if ((_c.FF.caps_internal & CapSkipFrameFillParam) != 0) _c.skip_frame = value ? DiscardAll : SkipFrame;
         }
     }
 

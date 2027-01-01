@@ -1,4 +1,6 @@
 // Port of libavcodec/h261dec.c, h261.c and h261_parser.c (LGPL-2.1-or-later).
+using SharpFF.Codec.MpegEncode;
+using System.Runtime.CompilerServices;
 using SharpFF.Codec.Dsp;
 using SharpFF.Codec.Mpeg4;
 using SharpFF.Codec.MpegVideo;
@@ -26,9 +28,30 @@ internal sealed class H261Decoder : Decoder
     private bool _startCodeSkipped;
     private Vlc _rl = null!;
 
+    private readonly IdctKind _idct;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void PutIdct(Span<short> block, Span<byte> dst, int stride)
+    {
+        if (_idct == IdctKind.Simple) SimpleIdct.PutTransposed(block, dst, stride);
+        else DecoderIdct.Put(_idct, block, dst, stride);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddIdct(Span<short> block, Span<byte> dst, int stride)
+    {
+        if (_idct == IdctKind.Simple) SimpleIdct.AddTransposed(block, dst, stride);
+        else DecoderIdct.Add(_idct, block, dst, stride);
+    }
+
+    protected override bool HandlesSkipFrame => true;
+    private readonly int _skipIdct;
+
     public H261Decoder(CodecParameters par, CodecOptions options) : base(par, options)
     {
-        SimpleIdct.TransposeScan(Mpeg12Data.ZigZag, _scan);
+        _skipIdct = options.Discard("skip_idct");
+        _idct = DecoderIdct.Select(options);
+        DecoderIdct.PermuteScan(_idct, Mpeg12Data.ZigZag, _scan);
         Par.PixelFormat = PixelFormat.Yuv420p;
         Par.FrameRate = new(30000, 1001);
     }
@@ -80,6 +103,7 @@ internal sealed class H261Decoder : Decoder
         if (width != _width) ResetState();
         (Par.Width, Par.Height, _width, _height, _mbWidth, _mbHeight) = (width, height, width, height, width / 16, height / 16);
 
+        if (SkipFrame >= CodecOptions.DiscardNonIntra && !key || SkipFrame >= CodecOptions.DiscardAll) return;
         _ref ??= Allocate(gray: true);
         _cur = Allocate(gray: false);
         Array.Clear(_done);
@@ -300,8 +324,8 @@ internal sealed class H261Decoder : Decoder
             }
             if (n < 4) o += (n & 1) * 8 + (n >> 1) * 8 * stride;
             var block = _block.AsSpan(n * 64, 64);
-            if (intra) SimpleIdct.PutTransposed(block, dst.AsSpan(o), stride);
-            else if (_last[n] >= 0) SimpleIdct.AddTransposed(block, dst.AsSpan(o), stride);
+            if (intra) PutIdct(block, dst.AsSpan(o), stride);
+            else if (_last[n] >= 0 && _skipIdct < CodecOptions.DiscardNonKey) AddIdct(block, dst.AsSpan(o), stride);
         }
     }
 
