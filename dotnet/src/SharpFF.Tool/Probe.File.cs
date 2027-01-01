@@ -109,32 +109,42 @@ internal sealed partial class Probe
         }
         try
         {
-            var decoder = info.Create(st.Par, _file.CodecOptions(_d.Streams, st, _d));
+            var decoder = info.Create(st.Par, _file.CodecOptions(_d.Streams, st, info.Name, _d));
             (decoder.PacketTimeBase, decoder.AlignedCropping) = (st.TimeBase, true);
             return decoder;
         }
-        catch (SharpFFException e)
-        {
-            Log.Warn($"Could not open codec for input stream {st.Index}: {e.Message}");
-            if (e.Code is ErrorCode.InvalidArgument or ErrorCode.InvalidData) throw; // C exits; other codes mean that the port lacks something
+        catch (SharpFFException e) when (e.Code == ErrorCode.CodecBlocked)
+        {   // like a build without the decoder
+            Log.Warn(e.Message);
             return null;
         }
+        catch (SharpFFException e) { throw CannotOpen(st, e); }
     }
 
     private SubtitleDecoder? CreateSubtitleDecoder(MediaStream st)
     {
         var info = _decoders.TryGetValue('s', out var name) ? SubtitleRegistry.FindDecoder(name) : SubtitleRegistry.FindDecoder(st.Par.CodecId);
+        if (info is null)
+        {
+            Log.Warn($"Unsupported codec with id {(int)st.Par.CodecId} for input stream {st.Index}");
+            return null;
+        }
         try
         {
-            var decoder = (info ?? throw SharpFFException.NotSupported("no decoder")).Create(st.Par, _file.CodecOptions(_d.Streams, st, _d));
+            var decoder = info.Create(st.Par, _file.CodecOptions(_d.Streams, st, info.Name, _d));
             decoder.PacketTimeBase = st.TimeBase;
             return decoder;
         }
-        catch (SharpFFException e)
-        {
-            Log.Warn($"Could not open codec for input stream {st.Index}: {e.Message}");
-            return null;
-        }
+        catch (SharpFFException e) { throw CannotOpen(st, e); }
+    }
+
+    /// <summary>C leaves the program at once, without the end of the output.</summary>
+    private sealed class ExitException : Exception;
+
+    private static ExitException CannotOpen(MediaStream st, SharpFFException e)
+    {
+        Log.Warn($"Could not open codec for input stream {st.Index}: {e.Message}");
+        return new();
     }
 
     // ----- packets and frames -----

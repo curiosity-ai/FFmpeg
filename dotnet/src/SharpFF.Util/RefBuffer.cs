@@ -22,6 +22,8 @@ public sealed class RefBuffer
     public bool IsWritable => Volatile.Read(ref _refs) == 1 && !_readOnly;
     /// <summary>Whoever wants to change the contents has to copy them, even with the only reference: for pictures whose rows have no padding.</summary>
     public void SetReadOnly() => _readOnly = true;
+    /// <summary>decode_error_flags of AVFrame: the decoder found errors in this picture. Kept here as a decoder thread may find them after the frame has been handed out.</summary>
+    public volatile bool HasDecodeErrors;
 
     public static RefBuffer Rent(int length) => new(ArrayPool<byte>.Shared.Rent(Math.Max(length, 1)), length, true);
     /// <summary>A buffer that goes back to <paramref name="pool"/>.</summary>
@@ -42,6 +44,7 @@ public sealed class RefBuffer
         if (b._array is not null || b._refs != 0) throw new InvalidOperationException("RefBuffer is still in use");
         b._array = ArrayPool<byte>.Shared.Rent(Math.Max(length, 1));
         (b.Length, b._pooled, b._refs, b._readOnly) = (length, true, 1, false);
+        b.HasDecodeErrors = false;
         return b;
     }
     /// <summary>Wraps an array owned by the caller; it is never returned to a pool.</summary>

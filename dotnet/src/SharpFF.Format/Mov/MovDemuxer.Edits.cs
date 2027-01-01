@@ -7,6 +7,9 @@ namespace SharpFF.Format.Mov;
 internal sealed partial class MovDemuxer
 {
     /// <summary>mov_join_edits: adjacent unit rate edits with the same mapping are one continuous interval.</summary>
+    /// <summary>mov_edit_scale: fitted media edits use the track clock, empty edits the movie clock.</summary>
+    private int EditScale(MovTrack sc, long time) => sc.StoredTimeScale != 0 && time >= 0 ? sc.TimeScale : _timeScale;
+
     private void JoinEdits(MovTrack sc)
     {
         if (sc.ElstCount == 0) return;
@@ -16,7 +19,7 @@ internal sealed partial class MovDemuxer
         {
             var edit = t[i];
             ref var prev = ref t[count - 1];
-            int scale = _timeScale;
+            int scale = EditScale(sc, edit.Time);
             bool open = edit.Duration == 0 && i + 1 == sc.ElstCount && !sc.ElstUpdated && sc.StblIndexEntries == 0 && _trex.Count > 0;
             if (prev.Time >= 0 && edit.Time >= 0 && prev.Rate == 1.0f && edit.Rate == 1.0f && prev.Duration > 0 && (edit.Duration > 0 || open)
                 && scale > 0 && prev.Duration <= long.MaxValue - edit.Duration
@@ -174,7 +177,7 @@ internal sealed partial class MovDemuxer
             long endPts = FFConst.NoPts, nextStart = -1, minPts = long.MaxValue;
 
             // keep frames starting before the exact end of a video media edit
-            long duration = MathUtil.RescaleRnd(authored, sc.TimeScale, _timeScale, audio || video && start >= 0 ? Rounding.Up : Rounding.NearInf);
+            long duration = MathUtil.RescaleRnd(authored, sc.TimeScale, EditScale(sc, start), audio || video && start >= 0 ? Rounding.Up : Rounding.NearInf);
             if (duration < 0 || start > long.MaxValue - duration) duration = 0;
             // a zero duration of the last edit stands for all samples (ISO/IEC 14496-12 8.6.6.1)
             if (authored == 0 && start >= 0 && last) duration = Math.Clamp(sc.TrackEnd, 0, long.MaxValue - start);

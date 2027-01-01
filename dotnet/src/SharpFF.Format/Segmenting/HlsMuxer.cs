@@ -7,6 +7,7 @@ using SharpFF.Format.Images;
 using SharpFF.Format.Mov;
 using SharpFF.Format.Mpeg;
 using SharpFF.Format.Mux;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -307,7 +308,7 @@ internal sealed partial class HlsMuxer : Muxer
         v.InitPath = v.List[..(v.List.LastIndexOf('/') + 1)] + v.Init;
     }
 
-    private static Stream Create(string path) => new FileStream(path.StartsWith("file:") ? path[5..] : path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+    private static Stream Create(string path) => UrlProtocols.Open(path, true);
 
     /// <summary>hls_mux_init.</summary>
     private void CreateMuxers(Variant v)
@@ -637,9 +638,7 @@ internal sealed partial class HlsMuxer : Muxer
 
     private static void WriteText(string path, StringBuilder s, bool viaTemp)
     {
-        string p = path.StartsWith("file:") ? path[5..] : path, temp = viaTemp ? p + ".tmp" : p;
-        File.WriteAllBytes(temp, Utf8Text.Encode(s.ToString()));
-        if (viaTemp) File.Move(temp, p, true);
+        UrlProtocols.WriteAll(path, Utf8Text.Encode(s.ToString()), viaTemp);
     }
 
     private static string? Relative(string master, string media)

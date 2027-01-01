@@ -2,6 +2,8 @@
 using SharpFF.Codec;
 using SharpFF.Format;
 using SharpFF.Format.Iamf;
+using SharpFF.Format.Images;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Transcode;
@@ -81,17 +83,24 @@ internal sealed class OutputFile : IDisposable
         };
     }
 
+    /// <summary>C compares only the names, and destroys an input that is written in another way, such as "./a.mkv" and "a.mkv".</summary>
+    private static bool IsSameFile(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase)
+        || UrlProtocols.IsFile(a) && Path.GetFullPath(UrlProtocols.Path(a)) == Path.GetFullPath(UrlProtocols.Path(b));
+
     /// <summary>Second half of of_open.</summary>
     public void Open(IReadOnlyList<InputFile> inputs)
     {
-        string url = Options.Url;
+        string url = Options.Url == "-" ? "pipe:" : Options.Url;
         if (Streams.Count == 0 && !Info.NoStreams) throw SharpFFException.InvalidArgument("Output file does not contain any stream");
         var stream = Global.Job?.Streams.GetValueOrDefault(url);
-        if (!Info.NoFile && url != "-" && stream is null && File.Exists(url))
-        {
+        if (Info.Name == "webm_chunk" && Image2Demuxer.FrameFileName(url, 1, false) is null) throw SharpFFException.InvalidArgument($"Output filename '{url}' does not contain a frame number");
+        if (stream is null && UrlProtocols.IsFile(url) && (!Info.NoFile || Info.Name == "image2" && Image2Demuxer.FrameFileName(url, 1, false) is null))
+        {   // assert_file_overwrite
+            bool exists = Path.Exists(UrlProtocols.Path(url));
+            if (exists && Global.Overwrite != true) throw new FileExistsException($"File '{url}' already exists. Exiting.");
             foreach (var i in inputs)
-                if (File.Exists(i.Options.Url) && Path.GetFullPath(i.Options.Url) == Path.GetFullPath(url)) throw SharpFFException.InvalidArgument($"Output {url} same as Input #{i.Index} - exiting. FFmpeg cannot edit existing files in-place.");
-            if (Global.Overwrite != true) throw new FileExistsException($"File '{url}' already exists. Exiting.");
+                if (Global.Job?.Streams.ContainsKey(i.Options.Url) != true && !i.Demuxer.NamesFiles && (i.Demuxer.Url == url || exists && IsSameFile(i.Demuxer.Url, url)))
+                    throw SharpFFException.InvalidArgument($"Output {url} same as Input #{i.Index} - exiting. FFmpeg cannot edit existing files in-place.");
         }
         foreach (var spec in Options.All("stream_group"))
         {
@@ -155,6 +164,7 @@ internal sealed class OutputFile : IDisposable
         bool shortest = Options.Flag("shortest"), limited = false, limitedEncoder = false, fixedSize = false;
         double buffer = Options.Number("shortest_buf_duration", 10);
         int encoded = 0, interleaved = 0;
+        if (Streams.Exists(static s => s.Type == MediaType.Video)) foreach (var s in Streams) s.PadAudio();
         foreach (var s in Streams)
         {
             bool enc = s.EncoderInfo is not null; // audio and video
@@ -206,7 +216,8 @@ internal sealed class OutputFile : IDisposable
             if (r == FrameSyncQueue.Again) break;
             if (r == FrameSyncQueue.Eof)
             {
-                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && x.Encoder is not null) x.Encode(null);
+                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0 && x.Encoder is null) throw SharpFFException.InvalidArgument("Could not open encoder before EOF");
+                foreach (var x in Streams) if (x.EncoderQueueIndex >= 0) x.Encode(null);
                 break;
             }
             var target = ByQueue(r, true);
@@ -331,6 +342,7 @@ internal sealed class OutputFile : IDisposable
         if (_limitFileSize != long.MaxValue && _mux!.IO.Position >= _limitFileSize) { _done = true; return; }
         p.StreamIndex = s.St.Index;
         Bytes += p.Size;
+        s.Written = true;
         if (s.Type == MediaType.Video) VideoPackets++;
         if (p.Dts != FFConst.NoPts) Time = Math.Max(Time, MathUtil.RescaleQ(p.Dts + p.Duration, p.TimeBase, Rational.TimeBaseQ));
         _queue!.Write(p);
@@ -349,6 +361,9 @@ internal sealed class OutputFile : IDisposable
             throw;
         }
         _mux!.WriteTrailer();
+        // check_written
+        if ((Global.AbortOn & 2) != 0 && Streams.Exists(static s => !s.Written)) throw SharpFFException.InvalidArgument("Empty output stream");
+        if ((Global.AbortOn & 1) != 0 && !Streams.Exists(static s => s.Written)) throw SharpFFException.InvalidArgument("Output file is empty, nothing was encoded");
     }
 
     public void Dispose()

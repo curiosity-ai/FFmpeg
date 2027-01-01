@@ -2,6 +2,7 @@
 using System.Globalization;
 using SharpFF.Codec;
 using SharpFF.Format.Core;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Images;
@@ -26,8 +27,9 @@ internal sealed class Image2Muxer(bool pipe) : Muxer
         }
         (_update, _framePts, _atomic, _strftime) = (On("update"), On("frame_pts"), On("atomic_writing"), On("strftime"));
         _number = _start = Options.GetInt("start_number", 1, 0, int.MaxValue);
+        if (!pipe && Options.TryGetValue("protocol_opts", out var po)) _protocolOptions = OptionText.Dictionary(po);
         if (!On("update_filemtime")) return;
-        _creationTime = pipe ? null : FormatUtil.CreationTime(Metadata);
+        _creationTime = pipe || !UrlProtocols.IsFile(Url) ? null : FormatUtil.CreationTime(Metadata);
         if (_creationTime is null) Log.Warn("No valid creation_time metadata found, update_filemtime will be ignored");
     }
 
@@ -91,9 +93,8 @@ internal sealed class Image2Muxer(bool pipe) : Muxer
         else if (_muxer is not null)
         {
             string tmp = _atomic ? name + ".tmp" : name;
-            using (var io = IOWriter.CreateFile(tmp)) WriteMuxed(io, pkt);
-            if (_atomic) File.Move(tmp, name, true);
-            if (_fileTime is { } time) File.SetLastWriteTimeUtc(name, time);
+            using (var io = Open(tmp)) WriteMuxed(io, pkt);
+            Finish(tmp, name);
         }
         else WriteFile(name, data);
         _number++;
@@ -102,10 +103,31 @@ internal sealed class Image2Muxer(bool pipe) : Muxer
     private void WriteFile(string name, ReadOnlySpan<byte> data)
     {
         string tmp = _atomic ? name + ".tmp" : name;
-        using (var f = File.OpenHandle(tmp, FileMode.Create, FileAccess.Write, preallocationSize: 0)) RandomAccess.Write(f, data, 0);
-        if (_atomic) File.Move(tmp, name, true);
-        if (_fileTime is { } time) File.SetLastWriteTimeUtc(name, time);
+        if (_protocolOptions is null && UrlProtocols.IsFile(tmp))
+            using (var f = File.OpenHandle(UrlProtocols.Path(tmp), FileMode.Create, FileAccess.Write, preallocationSize: 0)) RandomAccess.Write(f, data, 0);
+        else
+            using (var io = Open(tmp)) io.Write(data);
+        Finish(tmp, name);
     }
+
+    private IOWriter Open(string name)
+    {
+        if (_protocolOptions is null) return CreateUrl(name);
+        var options = new UrlOptions(_protocolOptions);
+        var io = IOWriter.Create(name, ProtocolLists.Of(Options), options);
+        if (options.Rest().Keys.All(static k => k.StartsWith("protocol_", StringComparison.Ordinal))) return io;
+        io.Dispose();
+        throw SharpFFException.InvalidArgument("Could not recognize some protocol options");
+    }
+
+    private void Finish(string temporary, string name)
+    {
+        if (_atomic) File.Move(UrlProtocols.Path(temporary), UrlProtocols.Path(name), true);
+        if (_fileTime is { } time) File.SetLastWriteTimeUtc(UrlProtocols.Path(name), time);
+    }
+
+    /// <summary>-protocol_opts.</summary>
+    private CodecOptions? _protocolOptions;
 
     private DateTime? _fileTime;
 

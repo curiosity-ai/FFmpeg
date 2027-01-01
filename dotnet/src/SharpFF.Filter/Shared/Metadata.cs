@@ -68,7 +68,7 @@ public sealed class MetadataFilter : Filter
         }
         if (Options.Str("file") is not { Length: > 0 } file) return;
         try { _file = file is "-" or "pipe:1" ? Console.OpenStandardOutput() : File.Create(file.StartsWith("file:", StringComparison.Ordinal) ? file[5..] : file); }
-        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"Could not open {file}", e); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"Could not open {file}", e, file); }
         if (!_direct) _file = new BufferedStream(_file, 32768);
     }
 

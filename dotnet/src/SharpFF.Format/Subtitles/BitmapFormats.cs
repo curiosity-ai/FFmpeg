@@ -145,7 +145,7 @@ internal sealed class VobSubDemuxer : Demuxer
             if (Url.Length < 4 || Url[^4] != '.') throw SharpFFException.InvalidData("The input index filename is too short to guess the associated .SUB file");
             name = Url[..^3] + (Url.EndsWith("IDX", StringComparison.Ordinal) ? "SUB" : "sub");
         }
-        _ps = new MpegPsDemuxer { IO = IOReader.OpenFile(name), Url = name };
+        _ps = new MpegPsDemuxer { IO = OpenUrl(name), Url = name, Lists = Lists };
         _ps.ReadHeader();
     }
 

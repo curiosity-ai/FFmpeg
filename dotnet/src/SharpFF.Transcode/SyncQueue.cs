@@ -39,10 +39,10 @@ internal abstract class SyncQueue<T>(double bufferSeconds) where T : class
 
     public int Add(bool limiting, long maxFrames = long.MaxValue)
     {
-        var s = new Stream { Limiting = limiting, FramesMax = maxFrames };
+        var s = new Stream { Limiting = limiting, FramesMax = maxFrames < 0 ? long.MaxValue : maxFrames };
         _haveLimiting |= limiting;
         _streams.Add(s);
-        if (maxFrames <= 0) Finish(_streams.Count - 1);
+        if (maxFrames == 0) Finish(_streams.Count - 1);
         return _streams.Count - 1;
     }
 
@@ -214,7 +214,7 @@ internal sealed class PacketSyncQueue(double bufferSeconds) : SyncQueue<Packet>(
     private protected override Packet New() => new();
     private protected override void Move(Packet from, Packet to) => to.MoveFrom(from);
     private protected override Rational TimeBaseOf(Packet p) => p.TimeBase;
-    private protected override long EndOf(Packet p, int samples) => p.Pts == FFConst.NoPts ? p.Pts : p.Pts + p.Duration;
+    private protected override long EndOf(Packet p, int samples) => p.Pts + p.Duration; // also without pts: then it is a time long ago, not "unknown"
     private protected override int SamplesOf(Packet p) => 0;
 }
 

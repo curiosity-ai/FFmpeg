@@ -31,6 +31,11 @@ internal sealed partial class MovDemuxer
             pb.Skip(atom.Size);
             return;
         }
+        if (_bestFit && HasMvex(pb, atom.Size))
+        {
+            Log.Verbose("Could not rule out fragments, disabling best_fit_ts.");
+            _bestFit = false;
+        }
         ReadDefault(pb, atom);
         _foundMoov = true;
     }
@@ -247,12 +252,13 @@ internal sealed partial class MovDemuxer
             if (key == "iTunSMPB" && ParseSmpb(val, out long priming, out long remainder, out long samples) && st.Par.SampleRate > 0)
             {
                 var tb = new Rational(1, st.Par.SampleRate);
-                if (priming is > 0 and < 16384) st.Par.InitialPadding = (int)MathUtil.RescaleQ(priming, st.TimeBase, tb);
+                var stored = Track(st).StoredTimeScale is > 0 and var t ? new Rational(1, t) : st.TimeBase; // the counts are in the clock of the file
+                if (priming is > 0 and < 16384) st.Par.InitialPadding = (int)MathUtil.RescaleQ(priming, stored, tb);
                 if (remainder > 0)
                 {
                     long duration = MathUtil.RescaleQ(st.Duration, st.TimeBase, tb);
-                    remainder = MathUtil.RescaleQ(remainder, st.TimeBase, tb);
-                    samples = MathUtil.RescaleQ(samples, st.TimeBase, tb);
+                    remainder = MathUtil.RescaleQ(remainder, stored, tb);
+                    samples = MathUtil.RescaleQ(samples, stored, tb);
                     if (duration > remainder && duration > samples)
                     {
                         st.State.FirstDiscardSample = duration - remainder;
@@ -300,6 +306,7 @@ internal sealed partial class MovDemuxer
         if (sc.StscCount > 0 && (uint)sc.Stsc[sc.StscCount - 1].First > (uint)sc.ChunkCount)
             throw SharpFFException.InvalidData($"stream {st.Index}, contradictionary STSC and STCO");
         FixTimeScale(sc);
+        if (_bestFit) FitSampleTable(st, sc);
         st.SetTimeBase(1, sc.TimeScale);
         sc.MediaDuration = st.Duration;
         BuildIndex(st, sc);

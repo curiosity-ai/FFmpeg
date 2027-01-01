@@ -32,7 +32,7 @@ internal sealed class MovieReader : IMovieReader
             if (eq <= 0) throw SharpFFException.InvalidArgument($"Error setting option format_opts to value {r.FormatOptions}.");
             o[kv[..eq]] = kv[(eq + 1)..];
         }
-        try { _file = FormatRegistry.Open(r.File, r.Format, o); }
+        try { _file = FormatRegistry.Open(r.File, r.Format is { } format && FormatRegistry.FindDemuxer(format) is null ? null : r.Format, o); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new SharpFFException(ErrorCode.IO, $"Failed to avformat_open_input '{r.File}'", e); }
         try
         {

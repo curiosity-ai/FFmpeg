@@ -9,136 +9,111 @@ namespace SharpFF.Format;
 public sealed class StreamSpecifier
 {
     private static readonly StreamSpecifier s_all = new();
+    private enum Streams { All, Id, Program, GroupId, GroupIndex }
+
     private int _index = -1;
-    private long _id = -1, _program = -1, _group = long.MinValue;
+    private Streams _list;
+    private long _listId;
     private MediaType? _type;
-    private bool _noAttachedPictures, _usable, _groupById;
+    private bool _noAttachedPictures, _usable;
     private Disposition _disposition;
     private string? _key, _value;
     /// <summary>What follows the specifier when trailing text is allowed.</summary>
     public string Rest { get; private set; } = "";
     public MediaType? Type => _type;
+    /// <summary>"g:N": the index of a stream group, or -1.</summary>
+    public long GroupIndex => _list == Streams.GroupIndex ? _listId : -1;
+    /// <summary>The index of the stream among those that match, or -1.</summary>
+    public int Index => _index;
 
     public static StreamSpecifier Parse(string s, bool allowRest = false)
     {
         if (s.Length == 0) return s_all;
         var r = new StreamSpecifier();
         int p = 0;
-        SharpFFException Bad() => SharpFFException.InvalidArgument($"Invalid stream specifier: {s}");
-        bool Number(out long v)
+        char At(int i) => i < s.Length ? s[i] : '\0';
+        void List(Streams list, int skip)
         {
-            int b = p;
-            if (p + 2 < s.Length && s[p] == '0' && s[p + 1] is 'x' or 'X')
-            {
-                for (p += 2; p < s.Length && char.IsAsciiHexDigit(s[p]);) p++;
-                return long.TryParse(s.AsSpan(b + 2, p - b - 2), NumberStyles.AllowHexSpecifier, null, out v);
-            }
-            while (p < s.Length && char.IsAsciiDigit(s[p])) p++;
-            return long.TryParse(s.AsSpan(b, p - b), out v);
+            if (r._list != Streams.All) throw SharpFFException.InvalidArgument("Cannot combine multiple program/group designators in a single stream specifier");
+            (r._list, p) = (list, p + skip);
+            r._listId = Number();
         }
-        while (p < s.Length)
+        long Number()
         {
-            char c = s[p];
-            if (char.IsAsciiDigit(c))
-            {
-                if (!Number(out long v)) throw Bad();
-                r._index = (int)Math.Min(v, int.MaxValue);
-                if (allowRest && p < s.Length) { p += s[p] == ':' ? 1 : 0; r.Rest = s[p..]; return r; }
-                if (p < s.Length) throw Bad();
-                return r;
-            }
-            bool single = p + 1 == s.Length || !char.IsAsciiLetterOrDigit(s[p + 1]);
-            if (c is 'v' or 'a' or 's' or 'd' or 't' or 'V' && single)
+            long v = CScan.Strtol(s.AsSpan(p), out int used);
+            p += used;
+            return used > 0 ? v : throw SharpFFException.InvalidArgument($"Expected a number in stream specifier: {s}");
+        }
+        for (bool last = false; p < s.Length && !last;)
+        {
+            char c = s[p], next = At(p + 1);
+            if (char.IsAsciiDigit(c)) (r._index, last) = ((int)Number(), true);
+            else if (c is 'v' or 'a' or 's' or 'd' or 't' or 'V' && !char.IsAsciiLetterOrDigit(next))
             {
                 if (r._type is not null) throw SharpFFException.InvalidArgument("Stream type specified multiple times");
                 r._type = c switch { 'v' or 'V' => MediaType.Video, 'a' => MediaType.Audio, 's' => MediaType.Subtitle, 'd' => MediaType.Data, _ => MediaType.Attachment };
                 r._noAttachedPictures = c == 'V';
                 p++;
             }
-            else if (c == 'p' && p + 1 < s.Length && s[p + 1] == ':')
+            else if (c == 'g' && next == ':')
             {
-                if (r._group != long.MinValue || r._program >= 0) throw SharpFFException.InvalidArgument("Cannot combine multiple program/group designators in a single stream specifier");
-                p += 2;
-                if (!Number(out r._program)) throw Bad();
+                int id = At(p + 2) == '#' ? 1 : At(p + 2) == 'i' && At(p + 3) == ':' ? 2 : 0;
+                List(id > 0 ? Streams.GroupId : Streams.GroupIndex, 2 + id);
             }
-            else if (c == 'g' && p + 1 < s.Length && s[p + 1] == ':')
-            {
-                if (r._group != long.MinValue || r._program >= 0) throw SharpFFException.InvalidArgument("Cannot combine multiple program/group designators in a single stream specifier");
-                p += 2;
-                r._groupById = p < s.Length && (s[p] == '#' || s[p] == 'i' && p + 1 < s.Length && s[p + 1] == ':');
-                if (r._groupById) p += s[p] == '#' ? 1 : 2;
-                if (!Number(out r._group)) throw Bad();
-            }
-            else if (c == '#' || c == 'i' && p + 1 < s.Length && s[p + 1] == ':')
-            {
-                p += c == '#' ? 1 : 2;
-                if (!Number(out r._id)) throw Bad();
-                return p < s.Length ? Tail() : r;
-            }
-            else if (c == 'm' && p + 1 < s.Length && s[p + 1] == ':')
-            {
-                p += 2;
-                r._key = Token();
-                if (p < s.Length && s[p] == ':') { p++; r._value = Token(); }
-                return p < s.Length ? Tail() : r;
-            }
-            else if (c == 'u' && single)
-            {
-                r._usable = true;
-                p++;
-                return p < s.Length ? Tail() : r;
-            }
+            else if (c == 'p' && next == ':') List(Streams.Program, 2);
             else if (s.AsSpan(p).StartsWith("disp:"))
             {
-                p += 5;
-                int b = p;
-                while (p < s.Length && (char.IsAsciiLetter(s[p]) || s[p] is '_' or '+')) p++;
+                if (r._disposition != 0) throw SharpFFException.InvalidArgument("Multiple disposition specifiers");
+                int b = p += 5;
+                while (p < s.Length && (char.IsAsciiLetterOrDigit(s[p]) || s[p] is '_' or '+')) p++;
                 r._disposition = ParseDisposition(s[b..p], 0);
             }
-            else return Tail();
-            if (p < s.Length)
+            else if (c == '#' || c == 'i' && next == ':')
             {
-                if (s[p] != ':') return Tail();
+                List(Streams.Id, c == '#' ? 1 : 2);
+                last = true;
+            }
+            else if (c == 'm' && next == ':')
+            {
+                p += 2;
+                r._key = OptionText.GetToken(s, ref p, ":");
+                if (At(p) == ':')
+                {
+                    p++;
+                    r._value = OptionText.GetToken(s, ref p, ":");
+                }
+                last = true;
+            }
+            else if (c == 'u' && next is '\0' or ':')
+            {
+                r._usable = last = true;
                 p++;
             }
+            else break;
+            if (!last && At(p) == ':') p++;
         }
+        if (p >= s.Length) return r;
+        if (!allowRest) throw SharpFFException.InvalidArgument($"Trailing garbage at the end of a stream specifier: {s[p..]}");
+        r.Rest = s[(s[p] == ':' ? p + 1 : p)..];
         return r;
-
-        StreamSpecifier Tail()
-        {
-            if (!allowRest) throw Bad();
-            r.Rest = s[p..].TrimStart(':');
-            return r;
-        }
-
-        string Token()
-        {
-            var sb = new System.Text.StringBuilder();
-            while (p < s.Length && s[p] != ':')
-            {
-                if (s[p] == '\\' && p + 1 < s.Length) p++;
-                sb.Append(s[p++]);
-            }
-            return sb.ToString();
-        }
     }
 
     public bool Matches(IReadOnlyList<MediaStream> streams, MediaStream st, Demuxer? file = null)
     {
         if (ReferenceEquals(this, s_all)) return true;
-        if (_id >= 0) return st.Id == _id;
-        if (_program >= 0)
+        if (_list == Streams.Id) return st.Id == _listId && MatchesProperties(st);
+        if (_list == Streams.Program)
         {
             if (file is not null)
                 foreach (var p in file.Programs)
-                    if (p.Id == _program) return Matches(st, p.StreamIndexes.Count, (streams, p.StreamIndexes), static (s, i) => s.streams.FirstOrDefault(x => x.Index == s.StreamIndexes[i]));
+                    if (p.Id == _listId) return Matches(st, p.StreamIndexes.Count, (streams, p.StreamIndexes), static (s, i) => s.streams.FirstOrDefault(x => x.Index == s.StreamIndexes[i]));
             return false;
         }
-        if (_group != long.MinValue)
+        if (_list != Streams.All)
         {
-            var group = file is null ? null : _groupById ? file.StreamGroups.Find(g => g.Id == _group) : _group < file.StreamGroups.Count ? file.StreamGroups[(int)_group] : null;
+            var group = file is null ? null : _list == Streams.GroupId ? file.StreamGroups.Find(g => g.Id == _listId) : _listId >= 0 && _listId < file.StreamGroups.Count ? file.StreamGroups[(int)_listId] : null;
             if (group is not null) return Matches(st, group.StreamIndexes.Count, (streams, group.StreamIndexes), static (s, i) => s.streams.FirstOrDefault(x => x.Index == s.StreamIndexes[i]));
-            Log.Warn($"No stream group with group {(_groupById ? "ID" : "index")} {_group} exists, stream specifier can never match");
+            Log.Warn($"No stream group with group {(_list == Streams.GroupId ? "ID" : "index")} {_listId} exists, stream specifier can never match");
             return false;
         }
         return Matches(st, streams.Count, streams, static (s, i) => s[i]);
@@ -147,15 +122,15 @@ public sealed class StreamSpecifier
     /// <summary>stream_group_specifier_match.</summary>
     public bool MatchesGroup(Demuxer file, StreamGroup g, int index)
     {
-        if (_index >= 0 || _group == long.MinValue || _groupById && g.Id != _group) return false;
+        if (_index >= 0 || _list is not (Streams.GroupId or Streams.GroupIndex) || _list == Streams.GroupId && g.Id != _listId) return false;
         int matched = 0;
-        for (int i = _groupById || _group < 0 ? index : 0; i <= index; i++)
+        for (int i = _list == Streams.GroupId || _listId < 0 ? index : 0; i <= index; i++)
         {
             var c = file.StreamGroups[i];
             if (_key is not null && (Meta.Get(c.Metadata, _key) is not { } v || _value is not null && _value != v)) continue;
             if (_usable && c.Grid is not { CodedWidth: not 0, CodedHeight: not 0, Width: not 0, Height: not 0, Tiles.Length: > 0 }) continue;
             if ((c.Disposition & _disposition) != _disposition) continue;
-            if (c == g) return _group < 0 || _group == matched;
+            if (c == g) return _listId < 0 || _listId == matched;
             matched++;
         }
         return false;
@@ -176,11 +151,11 @@ public sealed class StreamSpecifier
     private bool MatchesProperties(MediaStream c)
     {
         var par = c.Par;
-        if (_type is { } t && (par.CodecType != t || _noAttachedPictures && (c.Disposition & (Disposition.AttachedPic | Disposition.TimedThumbnails)) != 0)) return false;
+        if (_type is { } t && (par.CodecType != t || _noAttachedPictures && (c.Disposition & Disposition.AttachedPic) != 0)) return false;
         if (_key is not null && (Meta.Get(c.Metadata, _key) is not { } v || _value is not null && _value != v)) return false;
         if ((c.Disposition & _disposition) != _disposition) return false;
         if (!_usable) return true;
-        return par.CodecId != CodecId.None && par.CodecType switch
+        return par.CodecType switch
         {
             MediaType.Audio => par.SampleRate != 0 && par.ChannelLayout.Channels != 0 && par.SampleFormat != SampleFormat.None,
             MediaType.Video => par.Width != 0 && par.Height != 0 && par.PixelFormat != PixelFormat.None,
@@ -188,6 +163,19 @@ public sealed class StreamSpecifier
             _ => true,
         };
     }
+
+    private static readonly string[] s_dispositions =
+    [
+        "default", "dub", "original", "comment", "lyrics", "karaoke", "forced", "hearing_impaired", "visual_impaired", "clean_effects", "attached_pic", "timed_thumbnails",
+        "non_diegetic", "captions", "descriptions", "metadata", "dependent", "still_image", "multilayer", "max", "min", "none", "all",
+    ];
+    private static readonly double[] s_dispositionValues =
+    [
+        (double)Disposition.Default, (double)Disposition.Dub, (double)Disposition.Original, (double)Disposition.Comment, (double)Disposition.Lyrics, (double)Disposition.Karaoke,
+        (double)Disposition.Forced, (double)Disposition.HearingImpaired, (double)Disposition.VisualImpaired, (double)Disposition.CleanEffects, (double)Disposition.AttachedPic,
+        (double)Disposition.TimedThumbnails, (double)Disposition.NonDiegetic, (double)Disposition.Captions, (double)Disposition.Descriptions, (double)Disposition.Metadata,
+        (double)Disposition.Dependent, (double)Disposition.StillImage, (double)Disposition.Multilayer,
+    ];
 
     /// <summary>The disposition option of AVStream: "default+forced", "+dub-default", or a number.</summary>
     public static Disposition ParseDisposition(string s, Disposition current)
@@ -200,15 +188,10 @@ public sealed class StreamSpecifier
             int e = s.AsSpan(p).IndexOfAny('+', '-');
             string name = e < 0 ? s[p..] : s[p..(p + e)];
             p += name.Length;
-            var v = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? (Disposition)n : name switch
-            {
-                "default" => Disposition.Default, "dub" => Disposition.Dub, "original" => Disposition.Original, "comment" => Disposition.Comment, "lyrics" => Disposition.Lyrics,
-                "karaoke" => Disposition.Karaoke, "forced" => Disposition.Forced, "hearing_impaired" => Disposition.HearingImpaired, "visual_impaired" => Disposition.VisualImpaired,
-                "clean_effects" => Disposition.CleanEffects, "attached_pic" => Disposition.AttachedPic, "timed_thumbnails" => Disposition.TimedThumbnails, "non_diegetic" => Disposition.NonDiegetic,
-                "captions" => Disposition.Captions, "descriptions" => Disposition.Descriptions, "metadata" => Disposition.Metadata, "dependent" => Disposition.Dependent,
-                "still_image" => Disposition.StillImage, "multilayer" => Disposition.Multilayer,
-                _ => throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{name}'"),
-            };
+            int k = Array.IndexOf(s_dispositions, name);
+            double x = k >= 0 && k < s_dispositionValues.Length ? s_dispositionValues[k] : Expr.Evaluate(name, s_dispositions, [.. s_dispositionValues, 0, 0, 0, -1]);
+            if (!(x >= 0 && x <= uint.MaxValue || x == -1) || x != Math.Truncate(x)) throw SharpFFException.OutOfRange($"Value {x} for parameter 'disposition' is not within 0 - {uint.MaxValue}");
+            var v = (Disposition)(int)(long)x;
             if (op == '-') d &= ~v; else d |= v;
         }
         return d;

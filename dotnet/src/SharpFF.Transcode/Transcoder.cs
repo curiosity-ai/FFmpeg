@@ -37,6 +37,7 @@ public static class Transcoder
             foreach (var g in graphs) if (!g.IsInternal) BindInputs(g, graphs, inputs);
             foreach (var f in o.Outputs)
             {
+                f.Apply();
                 TargetOption.Expand(f, inputs);
                 var file = new OutputFile(o, f, outputs.Count);
                 outputs.Add(file);
@@ -44,6 +45,7 @@ public static class Transcoder
                 CreateStreams(file, graphs, inputs);
                 BindInternal(graphs, inputs);
                 AddAttachments(file);
+                f.CheckUsed();
                 file.Open(inputs);
             }
             foreach (var g in graphs)
@@ -212,9 +214,7 @@ public static class Transcoder
 
     private static (int File, string Spec) SplitFileIndex(string s)
     {
-        int n = 0;
-        while (n < s.Length && char.IsAsciiDigit(s[n])) n++;
-        if (n == 0 || !int.TryParse(s.AsSpan(0, n), out int file)) return (s.StartsWith('-') ? -1 : 0, s);
+        int file = (int)CScan.Strtol(s, out int n);
         return (file, n < s.Length && s[n] == ':' ? s[(n + 1)..] : s[n..]);
     }
 
@@ -287,8 +287,9 @@ public static class Transcoder
             if (negative) s = s[1..];
             if (s.StartsWith('['))
             {
-                int end = s.IndexOf(']');
-                list.Add(end > 1 ? (s[1..end], null, default) : throw SharpFFException.InvalidArgument($"Invalid output link label: {s}."));
+                int p = 1;
+                string label = OptionText.GetToken(s, ref p, "]");
+                list.Add(label.Length > 0 ? (label, null, default) : throw SharpFFException.InvalidArgument($"Invalid output link label: {s}."));
                 named = true;
                 continue;
             }
@@ -302,9 +303,8 @@ public static class Transcoder
             var matches = inputs[file].Streams.FindAll(x => spec.Matches(d.Streams, x.St, d));
             if (negative)
             {
-                bool any = list.Count > 0;
                 list.RemoveAll(x => x.Stream is not null && matches.Contains(x.Stream));
-                if (!any && tail != "?") throw SharpFFException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
+                if (!named && tail != "?") throw SharpFFException.InvalidArgument($"Stream map '{m.Value}' matches no streams.");
                 continue;
             }
             int count = list.Count;

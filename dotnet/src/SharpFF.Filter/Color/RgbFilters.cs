@@ -759,7 +759,7 @@ public sealed class SelectiveColorFilter : VideoFilter
     {
         byte[] d;
         try { d = File.ReadAllBytes(file); }
-        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of(file, e); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of(file, e, file, ErrorCode.NoDevice); }
         int p = 0;
         short Next()
         {

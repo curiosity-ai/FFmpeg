@@ -61,6 +61,7 @@ internal sealed partial class Mpeg12Decoder
         byte[] status = _errorStatus;
         if (_mpeg2 && (MathUtil.Align(_codedHeight, 16) & 16) != 0 && _errorCount == 3L * w * (_skipTop + _skipBottom + 1) &&
             !status.AsSpan((h - 1) * stride, w).ContainsAnyExcept((byte)0x7F)) return; // ignoring last missing slice
+        cur.F.HasDecodeErrors = true;
 
         // overlapping slices
         for (int type = 1; type <= 3; type++)

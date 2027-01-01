@@ -191,5 +191,5 @@ public sealed class NullMuxer : Muxer
 public sealed class UncodedFrameCrcMuxer : FrameHashBase
 {
     public override void WriteHeader() => WriteStreamHeaders();
-    public override void WritePacket(Packet p) => throw SharpFFException.NotSupported("Function not implemented");
+    public override void WritePacket(Packet p) => throw new SharpFFException(ErrorCode.NotImplemented, "Function not implemented");
 }

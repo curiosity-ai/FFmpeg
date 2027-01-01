@@ -565,7 +565,7 @@ internal abstract partial class MpvEnc : Encoder
 
     // ---------------------------------------------------------------- picture queue
 
-    protected override void Encode(Frame frame) => EncodeInput(frame, PictureType.None, FrameQuality ?? Opt.GlobalQuality);
+    protected override void Encode(Frame frame) => EncodeInput(frame, frame.PictureType, FrameQuality ?? Opt.GlobalQuality);
 
     protected override void Drain()
     {

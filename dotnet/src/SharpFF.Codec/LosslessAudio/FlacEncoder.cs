@@ -110,6 +110,7 @@ public sealed class FlacEncoder : Encoder
         else Par.FrameSize = SelectBlockSize(freq, level < 3 ? 27 : 105);
         _maxBlockSize = Par.FrameSize;
         _maxFrameSize = GetMaxFrameSize(Par.FrameSize);
+        if (Par.BitRate == 0) Par.BitRate = options.GetLong("b", 128000); // unused, but containers write it
         Par.ExtraData = StreamInfo(); // min_framesize is still 0 here
         _minFrameSize = _maxFrameSize;
 

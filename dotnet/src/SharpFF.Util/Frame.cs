@@ -73,6 +73,15 @@ public sealed class Frame : IDisposable
 
     public bool IsVideo => PixelFormat != PixelFormat.None;
     public bool IsKey { get => (Flags & FrameFlags.Key) != 0; set => Flags = value ? Flags | FrameFlags.Key : Flags & ~FrameFlags.Key; }
+    /// <summary>Whether decode_error_flags is set; only on the frame that comes from the decoder, as filters write to other buffers.</summary>
+    public bool HasDecodeErrors
+    {
+        get => PlaneCount > 0 && _planes[0].Buffer is { HasDecodeErrors: true };
+        set
+        {
+            if (PlaneCount > 0 && _planes[0].Buffer is { } b) b.HasDecodeErrors = value;
+        }
+    }
     public bool HasBuffers => PlaneCount > 0 && _planes[0].Buffer is not null;
 
     /// <summary>

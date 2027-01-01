@@ -16,7 +16,7 @@ internal sealed partial class MovDemuxer : Demuxer
 {
     private const int MfraDts = 1, MfraPts = 2;
     private bool _isom, _foundMoov, _foundMdat, _moovRetry, _itunesMetadata, _foundHdlrMdta;
-    private bool _ignoreEditList, _ignoreChapters, _useTfdt = true, _seekIndividually = true, _interleavedRead = true;
+    private bool _ignoreEditList, _ignoreChapters, _bestFit, _exportXmp, _exportAll, _useTfdt = true, _seekIndividually = true, _interleavedRead = true;
     private int _timeScale, _trakIndex = -1, _depth, _useMfraFor = -1, _handbrakeVersion;
     private uint _maxSttsDelta = uint.MaxValue - 480000;
     private long _nextRootAtom, _continuedAt;
@@ -284,6 +284,9 @@ internal sealed partial class MovDemuxer : Demuxer
     public override void ReadHeader()
     {
         _ignoreEditList = Option("ignore_editlist", false);
+        _bestFit = Option("best_fit_ts", false);
+        _exportXmp = Option("export_xmp", false);
+        _exportAll = Option("export_all", false);
         _ignoreChapters = Option("ignore_chapters", false);
         InitEncryption();
         _useTfdt = Option("use_tfdt", true);

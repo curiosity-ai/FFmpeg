@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 using SharpFF.Codec;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format;
@@ -28,38 +29,23 @@ public sealed class IOReader : IDisposable
         _bufStart = stream.CanSeek ? stream.Position : 0;
     }
 
-    public static IOReader OpenFile(string path) =>
-        path is "-" or "fd:" ? OpenStandardInput() :
-        path is "pipe:" or "pipe:0" ? new(Console.OpenStandardInput()) :
-        new(new FileStream(LocalPath(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.SequentialScan));
+    /// <summary>avio_open for reading. Besides names of files the local protocols of C work: "concat:a|b", "subfile,,start,10,end,0,,:a", "pipe:"...</summary>
+    public static IOReader OpenFile(string path) => Open(path);
 
-    /// <summary>fd_open: a file that is redirected to the standard input can be searched, unlike with the pipe protocol.</summary>
-    private static IOReader OpenStandardInput()
+    /// <summary>ffio_open_whitelist. The protocols take their options out of <paramref name="options"/>, which also has the access lists if the caller gives none.</summary>
+    internal static IOReader Open(string url, ProtocolLists lists = default, UrlOptions? options = null)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            var f = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(0, false), FileAccess.Read, 1);
-            if (f.CanSeek) return new(f);
-            f.Dispose();
-        }
-        return new(Console.OpenStandardInput());
+        var s = UrlProtocols.Open(url == "-" ? "fd:" : url, false, lists, options, out var inside);
+        return new(s) { Lists = inside };
     }
 
-    /// <summary>The path of a URL with or without file:. Other protocols do not exist.</summary>
-    internal static string LocalPath(string url)
-    {
-        if (url.StartsWith("file:", StringComparison.Ordinal)) url = url[5..];
-        if (Directory.Exists(url)) throw new SharpFFException(ErrorCode.IsDirectory, $"{url}: Is a directory");
-        int n = url.AsSpan().IndexOfAnyExcept(s_schemeChars);
-        return n > 0 && url[n] == ':' && !File.Exists(url) ? throw new SharpFFException(ErrorCode.ProtocolNotFound, $"{url}: Protocol not found") : url;
-    }
-    private static readonly System.Buffers.SearchValues<char> s_schemeChars =
-        System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-.");
+    /// <summary>What the protocol allows for files that this one names.</summary>
+    internal ProtocolLists Lists { get; private init; }
 
     /// <summary>avio_tell.</summary>
     public long Position => _bufStart + _pos;
     /// <summary>avio_size; -1 when unknown.</summary>
-    public long Length => _s.CanSeek ? _s.Length : -1;
+    public long Length => _s.CanSeek || _s is UrlStream ? _s.Length : -1;
     private long _knownLength;
     /// <summary>
     /// Bytes from here to the end of the stream if fewer than n are left, otherwise at least n; long.MaxValue when unknown.
@@ -71,6 +57,7 @@ public sealed class IOReader : IDisposable
         {
             if (!_s.CanSeek) return long.MaxValue;
             _knownLength = _s.Length;
+            if (_knownLength < 0) return long.MaxValue;
         }
         return _knownLength - Position;
     }
@@ -324,7 +311,7 @@ public sealed class IOReader : IDisposable
     /// The position of C's buffer is estimated: buffers start at multiples of their size.
     /// </summary>
     internal bool SeekWouldFail(long pos) =>
-        pos > Position && CanSeek && Length is var length && pos > length && pos <= Math.Max(Position, Math.Min(length, BufferEnd)) + Block;
+        pos > Position && CanSeek && Length is >= 0 and var length && pos > length && pos <= Math.Max(Position, Math.Min(length, BufferEnd)) + Block;
 
     private long BufferEnd => Math.Max((Position + Block - 1) / Block, 1) * Block;
 
@@ -372,9 +359,11 @@ public sealed class IOWriter : IDisposable
     private readonly CancellationToken _cancel = IOCancellation.Current;
 
     public IOWriter(Stream s, bool leaveOpen = false) => (_s, _leaveOpen, _base) = (s, leaveOpen, s.CanSeek ? s.Position : 0);
-    public static IOWriter CreateFile(string path) =>
-        path is "-" or "pipe:" or "pipe:1" ? new(Console.OpenStandardOutput()) :
-        new(new FileStream(IOReader.LocalPath(path), FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1));
+    /// <summary>avio_open for writing: a file, "pipe:", "crypto:", "md5:" or "tee:".</summary>
+    public static IOWriter CreateFile(string path) => Create(path);
+
+    internal static IOWriter Create(string url, ProtocolLists lists = default, UrlOptions? options = null) =>
+        new(UrlProtocols.Open(url == "-" ? "pipe:" : url, true, lists, options, out _));
 
     public long Position => _base + _n;
     public bool CanSeek => !_sequential && _s.CanSeek;

@@ -517,6 +517,8 @@ public abstract class Encoder : IDisposable
 
     protected abstract void Encode(Frame frame);
     protected virtual void Drain() { }
+    /// <summary>AVCodecContext.sample_aspect_ratio changes after the encoder was opened.</summary>
+    internal virtual void SetSampleAspectRatio(Rational sar) => Par.SampleAspectRatio = sar;
 
     public void Send(Frame frame) => Encode(frame);
     public void SendEof() => Drain();

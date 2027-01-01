@@ -86,6 +86,7 @@ namespace SharpFF.Codec.Ac3
             var f = NewFrame();
             int samples = c.NumBlocks * Ac3Core.BlockSize;
             f.AllocAudio(SampleFormat.FltP, Par.ChannelLayout, samples, Par.SampleRate);
+            f.HasDecodeErrors = c.Damaged;
             for (int ch = 0; ch < Par.ChannelLayout.Channels; ch++)
                 Bytes.Write(c.Pcm.AsSpan(c.ExtendedMap[ch] * Ac3Core.FrameSamples, samples), f.AudioData(ch));
 

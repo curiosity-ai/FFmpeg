@@ -1,6 +1,7 @@
 // Port of libavformat/concatdec.c (LGPL-2.1-or-later).
 using SharpFF.Codec;
 using SharpFF.Format.Mux;
+using SharpFF.Format.Protocols;
 using SharpFF.Util;
 
 namespace SharpFF.Format.Segmenting;
@@ -63,9 +64,7 @@ internal sealed class ConcatDemuxer : Demuxer
     private string Resolve(string name)
     {
         if (_safe && !IsSafe(name)) throw new SharpFFException(ErrorCode.Failed, $"Unsafe file name '{name}'");
-        if (name.StartsWith("file:") || name.StartsWith('/')) return name;
-        int slash = Url.LastIndexOf('/');
-        return slash < 0 ? name : Url[..(slash + 1)] + name;
+        return UrlProtocols.Find(name) is { } protocol && name.StartsWith(protocol) && name.Length > protocol.Length && name[protocol.Length] is ':' or ',' ? name : RelativeUrl.Resolve(Url, name);
     }
 
     private static long Number(string s)
@@ -189,7 +188,7 @@ internal sealed class ConcatDemuxer : Demuxer
         if (++t_depth > MaxDepth) { t_depth--; throw SharpFFException.InvalidData("concat scripts are nested too deeply"); }
         var options = ChildMuxer.Copy(f.Options);
         options.TryAdd("scan_all_pmts", "0"); // only the tools turn it on
-        try { _in = FormatRegistry.Open(f.Url, null, options); }
+        try { _in = FormatRegistry.Open(f.Url, null, options, Lists); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SharpFFException) { Log.Error($"Impossible to open '{f.Url}'"); throw; }
         finally { t_depth--; }
         _cur = f;
