@@ -32,6 +32,13 @@ public class Vc1Tests
     [InlineData("mss2/rlepals.wmv")]
     public void Screen(string name) => Reference.AssertSame(Remux(name));
 
+    /// <summary>The edit list of MOV marks packets before the start: their pictures are decoded but not shown.</summary>
+    [Theory]
+    [InlineData("vc1/SMM0005.rcv")]
+    [InlineData("rv60/test72x72.rmhd")]
+    public void DiscardedPackets(string name) =>
+        Reference.AssertSame(Reference.Media("discard-" + Path.GetFileNameWithoutExtension(name) + ".mov", $"-i {Reference.Fate(name)} -map 0:v:0 -c copy -frames:v 12 -strict -2"), "-fps_mode passthrough -f framecrc");
+
     /// <summary>AVI, ASF and MP4 store WVC1 frames without the first start code; both fields are divided by a marker.</summary>
     [Theory]
     [InlineData("SA10143.vc1", 720, 480)]
@@ -45,6 +52,24 @@ public class Vc1Tests
             Reference.AssertSame(file, "-fps_mode passthrough -f framecrc");
         }
         finally { File.Delete(file); }
+    }
+
+    /// <summary>Without any start code of a picture the parser gives the whole stream as one packet at its end.</summary>
+    [Fact]
+    public void ParserWithoutPicture()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"wvc1-{Guid.NewGuid():N}.avi"), mp4 = Path.ChangeExtension(file, "mp4");
+        try
+        {
+            File.WriteAllBytes(file, Wvc1Avi(File.ReadAllBytes(Reference.Fate("vc1/SA10091.vc1")), 720, 480)); // slices, but no field start codes
+            Reference.FFmpeg("-i", file, "-c", "copy", "-y", mp4);
+            Reference.AssertSame(mp4, "-c copy -copyinkf -f framecrc");
+        }
+        finally
+        {
+            File.Delete(file);
+            File.Delete(mp4);
+        }
     }
 
     private static byte[] Wvc1Avi(byte[] d, int width, int height)

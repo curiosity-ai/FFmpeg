@@ -145,7 +145,7 @@ internal sealed class Rv60Decoder : Decoder
         f.Ref(src.Frame);
         if (pts is { } p) f.Pts = p;
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
     }
 
@@ -230,6 +230,8 @@ internal sealed class Rv60Decoder : Decoder
         fr.SampleAspectRatio = Par.SampleAspectRatio;
         (fr.ColorRange, fr.ColorPrimaries, fr.ColorTransfer, fr.ColorSpace, fr.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (fr.Pts, fr.Duration, fr.PacketPosition, fr.PacketSize) = (packet.Pts, packet.Duration, packet.Position, packet.Size);
+        fr.Flags = fr.Flags & ~FrameFlags.Discard | PacketDiscardFlag;
+        CopySideData(fr, packet);
 
         Check(Rv60.SliceSizes(s, gb), "invalid slice sizes");
         int ofs = GetBitsCount(gb) / 8;

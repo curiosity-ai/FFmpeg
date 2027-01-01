@@ -145,6 +145,7 @@ internal sealed class Vc1Decoder : Decoder
     private readonly bool _exportVectors;
     private byte[] _buf = [];
     private long _pts, _duration, _dts, _position;
+    private Packet? _packet;
     private int _size;
     private PtsCorrection _ptsCorrection = new();
 
@@ -228,6 +229,8 @@ internal sealed class Vc1Decoder : Decoder
         f.SampleAspectRatio = _avctx.SampleAspectRatio;
         (f.ColorRange, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.ChromaLocation) = (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation);
         (f.Pts, f.Duration, f.PacketPosition, f.PacketSize) = (_pts, _duration, _position, _size);
+        f.Flags = f.Flags & ~FrameFlags.Discard | PacketDiscardFlag;
+        if (_packet is not null) CopySideData(f, _packet);
     }
 
     private void Emit(Frame src, long dts, MpvPicture? p = null)
@@ -236,7 +239,7 @@ internal sealed class Vc1Decoder : Decoder
         f.Ref(src);
         if (p is not null) SideDataExport.Add(f, _v.S, p, _exportVectors, false);
         f.PktDts = dts;
-        f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
+        if ((f.Flags & FrameFlags.Discard) == 0) f.BestEffortTimestamp = _ptsCorrection.Guess(f.Pts, dts);
         Output(f);
     }
 
@@ -277,6 +280,7 @@ internal sealed class Vc1Decoder : Decoder
         var (v, a) = (_v, _avctx);
         var s = v.S;
         (_pts, _duration, _dts, _position, _size) = (packet.Pts, packet.Duration, packet.Dts, packet.Position, packet.Size);
+        _packet = packet;
         ReadOnlySpan<byte> buf = packet.Data;
         v.SecondField = 0;
         if (Options.LowDelay) s.LowDelay = 1;
