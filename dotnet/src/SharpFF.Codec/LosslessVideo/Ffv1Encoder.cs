@@ -237,7 +237,7 @@ public sealed class Ffv1Encoder : Encoder
                 if (slices == h * v && slices <= Ffv1Context.MaxSlices) return;
                 if (maxw * maxh <= 360 * 288 && slices == 0) return;
             }
-        throw SharpFFException.NotSupported($"Unsupported number {slices} of slices requested, please specify a supported number with -slices (ex:4,6,9,12,16, ...)");
+        throw new SharpFFException(ErrorCode.NotImplemented, $"Unsupported number {slices} of slices requested, please specify a supported number with -slices (ex:4,6,9,12,16, ...)");
     }
 
     /// <summary>ff_ffv1_write_extradata.</summary>

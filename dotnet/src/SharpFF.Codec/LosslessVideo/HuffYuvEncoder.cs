@@ -276,6 +276,8 @@ public sealed class HuffYuvEncoder : Encoder
         {
             bool c = _chroma && p is 1 or 2;
             int w = c ? Par.Width >> _hShift : Par.Width, h = c ? Par.Height >> _vShift : Par.Height;
+            if (w == 0) continue;
+            if (h == 0) h = 1; // C writes the first row without looking at the height
             long need = (w / 2) * _bps / 2;
             if (_bps <= 8)
             {

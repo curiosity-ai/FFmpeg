@@ -307,4 +307,91 @@ public class LosslessReviewTests
         try { Assert.Equal(Strip(Probe("ref", path), path), Strip(Probe("", path), path)); }
         finally { File.Delete(path); }
     }
+
+    // ---------------------------------------------------------------- decoders
+
+    [Theory]
+    [InlineData("gif/m4nb.gif", "-trans_color 0xffffffff")]
+    [InlineData("gif/m4nb.gif", "-trans_color max")]
+    [InlineData("tiff/lzw_rgbf32le.tif", "-page 1")]
+    [InlineData("mjpeg/mjpeg_field_order.avi", "-extern_huff 1")]
+    public void DecoderOptions(string sample, string options) => AssertSame(Fate(sample), "-an -frames:v 5 -f framecrc", options);
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("auto")]
+    public void RawVideoFieldOrder(string top) => AssertSame(Video, "-vf showinfo -f framecrc", "-top " + top);
+
+    /// <summary>RLE codes of msrledec.c in a BMP file: also whole pixels of 3 or 4 bytes, and depths that C only reports.</summary>
+    [Theory]
+    [InlineData(1, 1, 5)]
+    [InlineData(8, 1, 5)]
+    [InlineData(8, 1, -5)]
+    [InlineData(24, 1, 5)]
+    [InlineData(24, 2, -5)]
+    [InlineData(32, 1, 5)]
+    [InlineData(32, 1, -5)]
+    public void BmpRle(int depth, int compression, int height)
+    {
+        int bytes = Math.Max(depth / 8, 1), colors = depth <= 8 ? 1 << depth : 0;
+        byte next = 1;
+        byte[] Pixels(int n) { var b = new byte[n * bytes]; foreach (ref byte v in b.AsSpan()) v = next += 37; return b; }
+        List<byte> d = [];
+        for (int y = 0; y < 5; y++)
+        {
+            d.AddRange([(byte)(3 + y), .. Pixels(1), 0, 4, .. Pixels(4)]);
+            if (y == 2) d.AddRange([0, 2, 1, 1]); else if (y < 4) d.AddRange([0, 0]);
+        }
+        d.AddRange([0, 1]);
+        int offset = 54 + 4 * colors;
+        var f = new byte[offset + d.Count];
+        "BM"u8.CopyTo(f);
+        int[] header = [f.Length, 0, offset, 40, 13, height, 1 | depth << 16, compression, d.Count];
+        for (int i = 0; i < header.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(f.AsSpan(2 + 4 * i), header[i]);
+        for (int i = 54; i < offset; i++) f[i] = (byte)(i * 29);
+        d.CopyTo(f, offset);
+        string file = Temp($"rle{depth}.bmp", f);
+        AssertSame(file, "-f framecrc");
+        File.Delete(file);
+    }
+
+    /// <summary>A zlib stream that breaks off in an error leaves the rows before it, and an LZW line the pixels before it.</summary>
+    [Theory]
+    [InlineData("apng/clock.png", 0.3)]
+    [InlineData("apng/alogo.png", 0.2)]
+    [InlineData("tiff/lzw_rgbaf32le.tif", 0.4)]
+    [InlineData("tiff/lzw_rgbf32le.tif", 0.1)]
+    public void DamagedPictures(string sample, double at)
+    {
+        var b = File.ReadAllBytes(Fate(sample));
+        for (int i = (int)(b.Length * at), k = 0; k < 4 && i + 3 < b.Length; k++, i += 211) b[i] ^= 0x5A;
+        string file = Temp("damaged" + Path.GetExtension(sample), b);
+        AssertSame(file, "-f framecrc");
+        File.Delete(file);
+    }
+
+    /// <summary>Numbers of colours behind the table, which the first version of the port did not survive.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void DamagedTiertexSeq(int seed)
+    {
+        var b = File.ReadAllBytes(Fate("tiertex-seq/Gameover.seq"));
+        var random = new Random(seed);
+        for (int i = 0; i < 400; i++) b[random.Next(6144, b.Length)] = (byte)random.Next(256);
+        string file = Temp("damaged.seq", b);
+        AssertSame(file, "-max_error_rate 1 -map 0:v -f framecrc");
+        File.Delete(file);
+    }
+
+    /// <summary>Planes that the subsampling leaves without rows or columns.</summary>
+    [Theory]
+    [InlineData("yuv440p")]
+    [InlineData("yuv422p10le")]
+    [InlineData("yuva422p16le")]
+    public void HuffYuvOnePixel(string format) =>
+        AssertSame(Media("review-testsrc.nut", "-f lavfi -i testsrc2=s=64x48:r=5:d=1 -pix_fmt yuv420p -c:v rawvideo"),
+            $"-vf crop=1:1:exact=1,setsar=1,format={format} -sws_flags accurate_rnd+bitexact -c:v ffvhuff -strict -2 -f framecrc");
 }
