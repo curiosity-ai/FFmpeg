@@ -85,7 +85,7 @@ internal sealed partial class MjpegDecoder
         }
         if (_lossless)
         {
-            if (_ls) LsScan(); else if (_rgb) LosslessRgbScan(); else LosslessYuvScan();
+            if (_ls) LsScan(); else if (_rgb || Bayer) LosslessRgbScan(); else LosslessYuvScan();
         }
         else if (_progressive)
         {
