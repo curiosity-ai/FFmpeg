@@ -191,7 +191,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         {
             var format = o.FormatOptions();
             foreach (var x in Options) format.TryAdd(x.Key, x.Value);
-            string resample = string.Join(':', format.Where(static x => x.Key != "flags" && FilterRegistry.IsOption("aresample", x.Key)).Select(static x => $"{x.Key}={x.Value}"));
+            string resample = string.Join(':', format.Where(static x => x.Key is not ("flags" or "cutoff") && FilterRegistry.IsOption("aresample", x.Key)).Select(static x => $"{x.Key}={x.Value}"));
             _runner = new(For("filter") ?? (Type == MediaType.Video ? "null" : "anull"), true, resample);
             graph = _runner.Outputs[0];
             if (_runner.Inputs[0].Type != Type || graph.Type != Type) throw SharpFFException.InvalidArgument($"Media type mismatch between the filtergraph and the {Type} stream");
