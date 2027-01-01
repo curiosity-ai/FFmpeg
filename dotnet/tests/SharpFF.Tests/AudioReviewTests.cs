@@ -118,4 +118,31 @@ public class AudioReviewTests
         const string In = "-c:a aac_fixed", Out = "-c:a pcm_s32le -max_error_rate 1 -f framecrc";
         Assert.Equal(Ref(f, Out, In), Net(f, Out, In));
     }
+
+    /// <summary>A damaged block that goes on after the end of its substream leaves the same parameters and filter states as in C.</summary>
+    [Theory]
+    [InlineData(206)]
+    [InlineData(236)]
+    [InlineData(378)]
+    [InlineData(431)]
+    public void DamagedTrueHd(int bit)
+    {
+        byte[] d = File.ReadAllBytes(Fate("truehd/atmos.thd"));
+        for (int pos = 0, unit = 0; pos + 8 < d.Length; unit++)
+        {
+            int size = ((d[pos] & 15) << 8 | d[pos + 1]) * 2;
+            if (size < 8) break;
+            if (unit > 2 && pos + bit / 8 < d.Length) d[pos + bit / 8] ^= (byte)(128 >> (bit & 7));
+            pos += size;
+        }
+        string f = Path.Combine(Path.GetTempPath(), $"review-{Environment.ProcessId}-{bit}.thd");
+        try
+        {
+            File.WriteAllBytes(f, d);
+            // the rematrixing of C in assembler overflows differently from its C version
+            const string Out = "-c:a pcm_s32le -max_error_rate 1 -f framecrc";
+            Assert.Equal(Ref(f, Out, "-cpuflags 0"), Net(f, Out));
+        }
+        finally { File.Delete(f); }
+    }
 }

@@ -122,30 +122,60 @@ namespace SharpFF.Codec.Mlp
             return true;
         }
 
+        // The checked reader of C stops 8 bits after the end of the substream and gives the bits found there again and again.
+        // A damaged block decoded that way still changes parameters and filter states.
+        private int _lastPosition;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private uint Read(ref BitReader gb, int n)
+        {
+            uint r = gb.Read(n);
+            if (gb.Position > _lastPosition) gb.Seek(_lastPosition);
+            return r;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private int ReadSigned(ref BitReader gb, int n)
+        {
+            int r = gb.ReadSigned(n);
+            if (gb.Position > _lastPosition) gb.Seek(_lastPosition);
+            return r;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool ReadBit(ref BitReader gb)
+        {
+            bool r = gb.ReadBit();
+            if (gb.Position > _lastPosition) gb.Seek(_lastPosition);
+            return r;
+        }
+
+        private void Skip(ref BitReader gb, int n) => gb.Seek(Math.Min(gb.Position + n, _lastPosition));
+
         private bool ReadRestartHeader(ref BitReader gb, ReadOnlySpan<byte> buf, int substr)
         {
             var s = _sub[substr];
             int start = gb.Position;
-            if (gb.Read(13) != 0x31ea >> 1) return false;
-            bool noise = gb.ReadBit();
+            if (Read(ref gb, 13) != 0x31ea >> 1) return false;
+            bool noise = ReadBit(ref gb);
             if (_mlp && noise) return false;
-            gb.Skip(16);
-            int min = (int)gb.Read(4), max = (int)gb.Read(4), matrix = (int)gb.Read(4);
+            Skip(ref gb, 16);
+            int min = (int)Read(ref gb, 4), max = (int)Read(ref gb, 4), matrix = (int)Read(ref gb, 4);
             if (matrix > (_mlp ? 5 : 7) || (matrix > 5 && !noise) || max + 1 > MaxChannels || max + 1 < min) return false;
             (s.MinChannel, s.MaxChannel, s.MaxMatrixChannel, s.NoiseType) = (min, max, matrix, noise);
             s.CodedChannels = ((1u << (max - min + 1)) - 1) << min;
             if (_downmix != 0 && (_downmix & s.Mask) == _downmix && _maxDecoded > substr) _maxDecoded = substr;
-            s.NoiseShift = (int)gb.Read(4);
-            s.NoiseSeed = gb.Read(23);
-            gb.Skip(19);
-            s.DataCheck = gb.ReadBit();
-            byte check = (byte)gb.Read(8);
+            s.NoiseShift = (int)Read(ref gb, 4);
+            s.NoiseSeed = Read(ref gb, 23);
+            Skip(ref gb, 19);
+            s.DataCheck = ReadBit(ref gb);
+            byte check = (byte)Read(ref gb, 8);
             if (substr == _maxDecoded && s.LosslessCheck != uint.MaxValue && Xor32To8(s.LosslessCheck) != check) Log.Warn("MLP: lossless check failed");
-            gb.Skip(16);
+            Skip(ref gb, 16);
             Array.Clear(s.ChAssign);
             for (int ch = 0; ch <= matrix; ch++)
             {
-                int a = (int)gb.Read(6);
+                int a = (int)Read(ref gb, 6);
                 if (!_mlp)
                 {   // thd_channel_layout_extract_channel, then its position in the native order
                     int bit = -1, index = a;
@@ -161,7 +191,7 @@ namespace SharpFF.Codec.Mlp
                 if ((uint)a > (uint)matrix) return false;
                 s.ChAssign[a] = ch;
             }
-            if (RestartChecksum(buf, gb.Position - start) != gb.Read(8)) Log.Error("MLP: restart header checksum error");
+            if (RestartChecksum(buf, gb.Position - start) != Read(ref gb, 8)) Log.Error("MLP: restart header checksum error");
             (s.ParamFlags, s.Matrices, s.BlockSize, s.LosslessCheck) = (0xff, 0, 8, 0);
             Array.Clear(s.OutputShift);
             Array.Clear(s.QuantStep);
@@ -185,41 +215,41 @@ namespace SharpFF.Codec.Mlp
         private bool ReadFilter(ref BitReader gb, ref Filter f, int channel, int type)
         {
             if (_filterChanged[channel * 2 + type]++ > 1) return false;
-            int order = (int)gb.Read(4);
+            int order = (int)Read(ref gb, 4);
             if (order > (type == 1 ? MaxIirOrder : MaxFirOrder)) return false;
             f.Order = order;
             if (order == 0) return true;
-            f.Shift = (int)gb.Read(4);
-            int bits = (int)gb.Read(5), shift = (int)gb.Read(3);
+            f.Shift = (int)Read(ref gb, 4);
+            int bits = (int)Read(ref gb, 5), shift = (int)Read(ref gb, 3);
             if (bits is < 1 or > 16 || bits + shift > 16) return false;
-            for (int i = 0; i < order; i++) f.Coeff[i] = gb.ReadSigned(bits) << shift;
-            if (!gb.ReadBit()) return true;
+            for (int i = 0; i < order; i++) f.Coeff[i] = ReadSigned(ref gb, bits) << shift;
+            if (!ReadBit(ref gb)) return true;
             if (type == 0) return false;
-            bits = (int)gb.Read(4);
-            shift = (int)gb.Read(4);
-            for (int i = 0; i < order; i++) f.State[i] = bits != 0 ? gb.ReadSigned(bits) << shift : 0;
+            bits = (int)Read(ref gb, 4);
+            shift = (int)Read(ref gb, 4);
+            for (int i = 0; i < order; i++) f.State[i] = bits != 0 ? ReadSigned(ref gb, bits) << shift : 0;
             return true;
         }
 
         private bool ReadMatrices(ref BitReader gb, Substream s)
         {
             if (_matrixChanged++ > 1) return false;
-            s.Matrices = (int)gb.Read(4);
+            s.Matrices = (int)Read(ref gb, 4);
             bool ok = s.Matrices <= (_mlp ? 6 : 8);
             Array.Clear(s.MatrixCoeff);
             for (int m = 0; ok && m < s.Matrices; m++)
             {
-                s.MatrixOutCh[m] = (int)gb.Read(4);
-                int frac = (int)gb.Read(4);
-                s.LsbBypass[m] = gb.ReadBit();
+                s.MatrixOutCh[m] = (int)Read(ref gb, 4);
+                int frac = (int)Read(ref gb, 4);
+                s.LsbBypass[m] = ReadBit(ref gb);
                 if (s.MatrixOutCh[m] > s.MaxMatrixChannel || frac > 14)
                 {
                     ok = false;
                     break;
                 }
                 int max = s.MaxMatrixChannel + (s.NoiseType ? 0 : 2);
-                for (int ch = 0; ch <= max; ch++) s.MatrixCoeff[m * MaxChannels + ch] = gb.ReadBit() ? gb.ReadSigned(frac + 2) << (14 - frac) : 0;
-                s.MatrixNoiseShift[m] = s.NoiseType ? (int)gb.Read(4) : 0;
+                for (int ch = 0; ch <= max; ch++) s.MatrixCoeff[m * MaxChannels + ch] = ReadBit(ref gb) ? ReadSigned(ref gb, frac + 2) << (14 - frac) : 0;
+                s.MatrixNoiseShift[m] = s.NoiseType ? (int)Read(ref gb, 4) : 0;
             }
             if (ok) return true;
             s.Matrices = 0;
@@ -230,13 +260,13 @@ namespace SharpFF.Codec.Mlp
         private bool ReadChannel(ref BitReader gb, Substream s, int ch)
         {
             ref var c = ref s.Channels[ch];
-            if ((s.ParamFlags & ParamFir) != 0 && gb.ReadBit() && !ReadFilter(ref gb, ref c.Fir, ch, 0)) return false;
-            if ((s.ParamFlags & ParamIir) != 0 && gb.ReadBit() && !ReadFilter(ref gb, ref c.Iir, ch, 1)) return false;
+            if ((s.ParamFlags & ParamFir) != 0 && ReadBit(ref gb) && !ReadFilter(ref gb, ref c.Fir, ch, 0)) return false;
+            if ((s.ParamFlags & ParamIir) != 0 && ReadBit(ref gb) && !ReadFilter(ref gb, ref c.Iir, ch, 1)) return false;
             if (c.Fir.Order + c.Iir.Order > 8 || (c.Fir.Order != 0 && c.Iir.Order != 0 && c.Fir.Shift != c.Iir.Shift)) return false;
             if (c.Fir.Order == 0 && c.Iir.Order != 0) c.Fir.Shift = c.Iir.Shift;
-            if ((s.ParamFlags & ParamHuffOffset) != 0 && gb.ReadBit()) c.HuffOffset = gb.ReadSigned(15);
-            c.Codebook = (int)gb.Read(2);
-            c.HuffLsbs = (int)gb.Read(5);
+            if ((s.ParamFlags & ParamHuffOffset) != 0 && ReadBit(ref gb)) c.HuffOffset = ReadSigned(ref gb, 15);
+            c.Codebook = (int)Read(ref gb, 2);
+            c.HuffLsbs = (int)Read(ref gb, 5);
             if (c.Codebook == 0 || c.HuffLsbs <= 24) return true;
             c.HuffLsbs = 0;
             return false;
@@ -245,28 +275,28 @@ namespace SharpFF.Codec.Mlp
         private bool ReadParams(ref BitReader gb, Substream s)
         {
             int recompute = 0;
-            if ((s.ParamFlags & ParamPresence) != 0 && gb.ReadBit()) s.ParamFlags = (int)gb.Read(8);
-            if ((s.ParamFlags & ParamBlockSize) != 0 && gb.ReadBit())
+            if ((s.ParamFlags & ParamPresence) != 0 && ReadBit(ref gb)) s.ParamFlags = (int)Read(ref gb, 8);
+            if ((s.ParamFlags & ParamBlockSize) != 0 && ReadBit(ref gb))
             {
-                s.BlockSize = (int)gb.Read(9);
+                s.BlockSize = (int)Read(ref gb, 9);
                 if (s.BlockSize < 8 || s.BlockSize > _unitSize)
                 {
                     s.BlockSize = 0;
                     return false;
                 }
             }
-            if ((s.ParamFlags & ParamMatrix) != 0 && gb.ReadBit() && !ReadMatrices(ref gb, s)) return false;
-            if ((s.ParamFlags & ParamOutShift) != 0 && gb.ReadBit())
-                for (int ch = 0; ch <= s.MaxMatrixChannel; ch++) s.OutputShift[ch] = Math.Max(gb.ReadSigned(4), 0);
-            if ((s.ParamFlags & ParamQuantStep) != 0 && gb.ReadBit())
+            if ((s.ParamFlags & ParamMatrix) != 0 && ReadBit(ref gb) && !ReadMatrices(ref gb, s)) return false;
+            if ((s.ParamFlags & ParamOutShift) != 0 && ReadBit(ref gb))
+                for (int ch = 0; ch <= s.MaxMatrixChannel; ch++) s.OutputShift[ch] = Math.Max(ReadSigned(ref gb, 4), 0);
+            if ((s.ParamFlags & ParamQuantStep) != 0 && ReadBit(ref gb))
                 for (int ch = 0; ch <= s.MaxChannel; ch++)
                 {
-                    s.QuantStep[ch] = (int)gb.Read(4);
+                    s.QuantStep[ch] = (int)Read(ref gb, 4);
                     recompute |= 1 << ch;
                 }
             bool ok = true;
             for (int ch = s.MinChannel; ok && ch <= s.MaxChannel; ch++)
-                if (gb.ReadBit())
+                if (ReadBit(ref gb))
                 {
                     recompute |= 1 << ch;
                     ok = ReadChannel(ref gb, s, ch);
@@ -298,6 +328,29 @@ namespace SharpFF.Codec.Mlp
             if (s.DataCheck) gb.Skip(8);
         }
 
+        /// <summary>read_huff_channels for a block that goes on after the end of the substream.</summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void ReadSamplesPastEnd(ref BitReader gb, Substream s)
+        {
+            for (int n = 0; n < s.BlockSize; n++)
+            {
+                int row = (s.BlockPos + n) * MaxChannels;
+                for (int m = 0; m < s.Matrices; m++) if (s.LsbBypass[m]) _bypassed[row + m] = (byte)Read(ref gb, 1);
+                for (int ch = s.MinChannel; ch <= s.MaxChannel; ch++)
+                {
+                    ref var c = ref s.Channels[ch];
+                    int r = 0, l = c.HuffLsbs - s.QuantStep[ch];
+                    if (c.Codebook > 0)
+                    {
+                        if ((r = gb.ReadVlc(s_vlc[c.Codebook - 1])) < 0) throw Bad("Huffman code");
+                        if (gb.Position > _lastPosition) gb.Seek(_lastPosition);
+                    }
+                    if (l > 0) r = (r << l) + (int)Read(ref gb, l);
+                    _samples[row + ch] = (r + c.SignHuffOffset) << s.QuantStep[ch];
+                }
+            }
+        }
+
         /// <summary>read_huff_channels for all samples of a block.</summary>
         private void ReadSamples(ref BitReader gbIn, Substream s)
         {
@@ -320,13 +373,18 @@ namespace SharpFF.Codec.Mlp
                 for (int i = 0; i < d.Length; i++)
                 {
                     int r = 0;
-                    if (book[i] > 0 && (r = gb.ReadVlc(book[i] == 1 ? v0 : book[i] == 2 ? v1 : v2)) < 0) throw Bad("Huffman code");
+                    if (book[i] > 0 && (r = gb.ReadVlc(book[i] == 1 ? v0 : book[i] == 2 ? v1 : v2)) < 0)
+                    {
+                        if (gb.Position > _lastPosition) ReadSamplesPastEnd(ref gbIn, s);
+                        throw Bad("Huffman code");
+                    }
                     int l = lsbs[i];
                     if (l > 0) r = (r << l) + (int)gb.Read(l);
                     d[i] = (r + offset[i]) << step[i];
                 }
             }
-            gbIn = gb;
+            if (gb.Position > _lastPosition) ReadSamplesPastEnd(ref gbIn, s);
+            else gbIn = gb;
         }
 
         private void FilterChannel(Substream s, int channel)
@@ -544,6 +602,7 @@ namespace SharpFF.Codec.Mlp
             var s = _sub[index];
             var gb = new BitReader(buf, s.Length);
             int bits = s.Length * 8;
+            _lastPosition = bits + 8;
             _matrixChanged = 0;
             Array.Clear(_filterChanged);
             s.BlockPos = 0;
