@@ -24,13 +24,29 @@ public class FormatReviewTests
         "IPU" => Ipu(),
         "IFV" => Write("noaudio.ifv", Ifv()),
         "RCWT" => Write("cut.rcwt", [0xCC, 0xCC, 0xED, 0xCC, 0, 0x50, 0, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 2, 0, 4, 1, 2, 5, 6]),
+        "AIFF" => Cut(Media("fr-pcm.aiff", "-f lavfi -i sine=440:r=44100:d=0.3 -bitexact"), 2000),
+        "EA" => Changed("ea-wve/networkBackbone-partial.wve", [6, 1, 0x65], 2, 0xFF), // the value of an unknown header element looks like the end of the header
+        "IAMF" => Changed("iamf/test_000096.iamf", [0x80, 0, 0xF4, 0xEE], 1, 8),
+        "Y4M" => Write("long.y4m", [.. "YUV4MPEG2 W16 H16 X"u8, .. Enumerable.Repeat((byte)'x', 200)]),
+        "AU" => Write("cut.au", [.. ".snd"u8, 0, 0, 0, 64, 0, 0, 1, 0, 0, 0, 0, 3, 0, 0, 0x1f, 0x40, 0, 0, 0, 1, .. "title=x"u8]),
+        "LXF" => Write("cut.lxf", [.. "LEITCH\0\0"u8, 1, 0, 0, 0, 72, 0, 0, 0, 1, 2, 3]),
+        "JSS" => Write("plain.jss", [.. "0:00:01.00 0:00:02.00 D text\n"u8]),
+        _ when a.StartsWith("cut:") => a.Split(':') is [_, var size, var name] ? Cut(Fate(name), int.Parse(size)) : a,
         _ => a.StartsWith("fate:") ? Fate(a[5..]) : a,
     };
 
     private static readonly string s_dir = Directory.CreateTempSubdirectory("fr-src-").FullName;
     static FormatReviewTests() => AppDomain.CurrentDomain.ProcessExit += static (_, _) => Directory.Delete(s_dir, true);
 
-    private static string Cut(string file, int size) => Write("cut" + Path.GetExtension(file), File.ReadAllBytes(file)[..size]);
+    private static string Cut(string file, int size) => Write($"cut{size}-{Path.GetFileName(file)}", File.ReadAllBytes(file)[..size]);
+
+    /// <summary>A FATE sample with one byte changed, at an offset from the first occurrence of a pattern.</summary>
+    private static string Changed(string name, ReadOnlySpan<byte> pattern, int offset, byte value)
+    {
+        byte[] d = File.ReadAllBytes(Fate(name));
+        d[d.AsSpan().IndexOf(pattern) + offset] = value;
+        return Write("changed-" + Path.GetFileName(name), d);
+    }
 
     /// <summary>An IPU file with one picture of zeros; only the container is looked at.</summary>
     private static string Ipu() => Write("zero.ipu", [.. "ipum"u8, 100, 0, 0, 0, 16, 0, 16, 0, 2, 0, 0, 0, .. new byte[100], 0, 0, 1, 0xB0, .. new byte[100], 0, 0, 1, 0xB0]);
@@ -210,6 +226,25 @@ public class FormatReviewTests
         crc|-i AA -c copy -f framecrc
         crc|-f ifv -i IFV -c copy -f framecrc
         crc|-f rcwt -i RCWT -c copy -f framecrc
+        crc|-f aiff -i AIFF -c copy -f framecrc
+        crc|-f ape -i cut:77:lossless-audio/sine-24bit-mono-mac1326-c5000.ape -c copy -f framecrc
+        crc|-f avs -i cut:10:creatureshock-avs/OUTATIME.AVS -c copy -f framecrc
+        crc|-f au -i AU -c copy -f framecrc
+        crc|-f ivf -i cut:20:vp8-test-vectors-r1/vp80-00-comprehensive-001.ivf -c copy -f framecrc
+        crc|-f jpegxl_anim -i cut:9:jxl/newton.jxl -c copy -f framecrc
+        crc|-f jpegxl_anim -i cut:500:jxl/newton.jxl -c copy -f framecrc
+        crc|-f lxf -i LXF -c copy -f framecrc
+        crc|-f nsv -i cut:37:nsv/witchblade-51kbps.nsv -c copy -f framecrc
+        crc|-f sup -i cut:13:sub/pgs_sub.sup -c copy -f framecrc
+        crc|-f yuv4mpegpipe -i Y4M -c copy -f framecrc
+        """);
+
+    /// <summary>Values where the demuxers do not expect them.</summary>
+    [Fact]
+    public void ChangedFiles() => Run("""
+        crc|-f ea -i EA -c copy -t 1 -f framecrc
+        crc|-f iamf -i IAMF -map 0 -c copy -t 1 -f framecrc
+        crc|-f jacosub -i JSS -c copy -f framecrc
         """);
 
     [Fact]
