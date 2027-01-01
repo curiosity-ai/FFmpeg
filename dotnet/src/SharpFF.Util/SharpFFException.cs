@@ -13,6 +13,8 @@ public enum ErrorCode
     NoMemory,
     /// <summary>AVERROR_UNKNOWN.</summary>
     Unknown,
+    /// <summary>AVERROR_EXPERIMENTAL.</summary>
+    Experimental,
 }
 
 /// <summary>Library error. Use <see cref="InvalidData"/> for corrupt input. Never throw in a per-block/per-sample hot path of valid streams.</summary>
