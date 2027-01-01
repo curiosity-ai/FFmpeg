@@ -116,6 +116,7 @@ public sealed class ScaleFilter(bool toRef = false) : Filter
     private ScalerOptions _sws = new();
     private Scaler? _scaler;
     private (int, int, PixelFormat, int, ColorRange, int, int, bool) _key;
+    private ScalerColor _from, _to;
 
     protected internal override void Init()
     {
@@ -152,7 +153,7 @@ public sealed class ScaleFilter(bool toRef = false) : Filter
             _sync = new(this, 2, i => Inputs[i]!.Src.Request(), OnEvent, pts => SendEof(0, Rescale(pts, _sync!.TimeBase, Out.TimeBase)));
         }
         Options.Int("threads", 0, int.MaxValue, ("auto", 0));
-        Options.Int("intent", 0, 3, ("perceptual", 0), ("relative_colorimetric", 1), ("saturation", 2), ("absolute_colorimetric", 3));
+        var intent = (SwsIntent)Options.Int("intent", 0, 3, ("perceptual", 0), ("relative_colorimetric", 1), ("saturation", 2), ("absolute_colorimetric", 3));
         if (Options.Str("sws_backends") is not ("0" or "auto" or "stable" or "legacy")) throw SharpFFException.NotSupported($"scale: sws_backends={Options.Str("sws_backends")}");
         var flags = Options.Get("sws_flags") is { } sf ? ScalerOptions.ParseFlags(sf, SwsFlags.Bicubic) : SwsFlags.Bicubic;
         _sws = new()
@@ -160,7 +161,7 @@ public sealed class ScaleFilter(bool toRef = false) : Filter
             Flags = Options.Str("flags") is { Length: > 0 } f ? ScalerOptions.ParseFlags(f, flags) : flags,
             Scaler = ScalerOptions.ScalerFlag(Options.Int("scaler", 0, 8, s_scalers)),
             ScalerSub = ScalerOptions.ScalerFlag(Options.Int("scaler_sub", 0, 8, s_scalers)),
-            Gamma = Options.Bool("gamma"),
+            Gamma = Options.Bool("gamma"), Intent = intent,
             AlphaBlend = (SwsAlphaBlend)Options.Int("alphablend", 0, 2, ("none", 0), ("uniform_color", 1), ("checkerboard", 2)),
             SrcHChromaPos = Options.Int("in_h_chr_pos", -513, 512), SrcVChromaPos = Options.Int("in_v_chr_pos", -513, 512),
             DstHChromaPos = Options.Int("out_h_chr_pos", -513, 512), DstVChromaPos = Options.Int("out_v_chr_pos", -513, 512),
@@ -376,28 +377,25 @@ public sealed class ScaleFilter(bool toRef = false) : Filter
         bool interlaced = _interlaced == -1 ? (f.Flags & FrameFlags.Interlaced) != 0 : _interlaced != 0;
         int loc = _outLoc != 0 ? _outLoc : o.ChromaLocation != 0 ? o.ChromaLocation : f.ChromaLocation;
         bool pal = o.PixelFormat == PixelFormat.Pal8; // written as bgr8 with the matching palette
+        var from = ScalerColor.Of(f.PixelFormat, f.ColorPrimaries, f.ColorTransfer, f.ColorSpace, f.SideData);
+        if (f.ColorPrimaries != primaries || f.ColorTransfer != transfer) VideoFilter.DropColorSideData(f);
+        (f.ColorPrimaries, f.ColorTransfer) = (primaries, transfer);
+        var to = ScalerColor.Of(o.PixelFormat, primaries, transfer, o.ColorSpace, f.SideData);
         var key = (f.Width, f.Height, f.PixelFormat, f.ColorSpace, f.ColorRange, f.ChromaLocation, o.Width * 65536 + o.Height, interlaced);
-        if (_scaler is null || key != _key)
+        if (_scaler is null || key != _key || !from.SameStatic(_from) || !to.SameStatic(_to))
         {
+            (_from, _to) = (from, to);
             _scaler?.Dispose();
             _key = key;
             var options = _sws with
             {
-                SrcColorSpace = f.ColorSpace, DstColorSpace = o.ColorSpace, SrcRange = f.ColorRange, DstRange = o.ColorRange, SrcChromaLocation = f.ChromaLocation, DstChromaLocation = loc, Interlaced = interlaced,
+                SrcColorSpace = f.ColorSpace, DstColorSpace = o.ColorSpace, SrcRange = f.ColorRange, DstRange = o.ColorRange, SrcChromaLocation = f.ChromaLocation, DstChromaLocation = loc, Interlaced = interlaced, SrcColor = from, DstColor = to,
             };
             // a picture with a palette stays as it is if nothing changes, otherwise the output is bgr8 with the palette of that format
-            _keep = false;
-            if (pal && f.PixelFormat == PixelFormat.Pal8)
-            {
-                using var same = new Scaler(f.Width, f.Height, f.PixelFormat, o.Width, o.Height, o.PixelFormat, options);
-                _keep = same.IsNoop;
-            }
+            _keep = f.PixelFormat == PixelFormat.Pal8 && f.Width == o.Width && f.Height == o.Height && from.SameStatic(to);
             _scaler = new(f.Width, f.Height, f.PixelFormat, o.Width, o.Height, pal ? PixelFormat.Bgr8 : o.PixelFormat, options);
         }
-        if (Scaler.NeedsColorMap(f.PixelFormat, f.ColorPrimaries, f.ColorTransfer, o.PixelFormat, primaries, transfer))
-            throw SharpFFException.NotSupported($"scale: conversion of colour primaries or transfer ({f.ColorPrimaries}, {f.ColorTransfer} to {primaries}, {transfer})");
-        if (f.ColorPrimaries != primaries || f.ColorTransfer != transfer) VideoFilter.DropColorSideData(f);
-        (f.ColorPrimaries, f.ColorTransfer) = (primaries, transfer);
+        else _scaler.UpdateColor(from);
         Rational sar = _resetSar ? o.Sar : Reduce(f.SampleAspectRatio.Num * (long)o.Height * f.Width, f.SampleAspectRatio.Den * (long)o.Width * f.Height);
         if (pal ? _keep : _scaler.IsNoop)
         {

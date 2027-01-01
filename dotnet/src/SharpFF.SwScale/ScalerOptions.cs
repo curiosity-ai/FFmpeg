@@ -47,6 +47,10 @@ public sealed record ScalerOptions
     public SwsAlphaBlend AlphaBlend { get; init; }
     /// <summary>Scale in linear light.</summary>
     public bool Gamma { get; init; }
+    /// <summary>The colours of both sides; if they differ, a 3D table converts them.</summary>
+    public ScalerColor SrcColor { get; init; } = ScalerColor.Unspecified;
+    public ScalerColor DstColor { get; init; } = ScalerColor.Unspecified;
+    public SwsIntent Intent { get; init; } = SwsIntent.RelativeColorimetric;
     /// <summary>Scale the two fields on their own.</summary>
     public bool Interlaced { get; init; }
 
