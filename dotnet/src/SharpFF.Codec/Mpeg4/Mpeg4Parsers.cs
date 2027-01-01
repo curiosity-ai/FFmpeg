@@ -9,7 +9,7 @@ namespace SharpFF.Codec.Mpeg4
     {
         private readonly FrameCombiner _combiner = new();
         private readonly Mpeg4Header _header;
-        private uint _state = uint.MaxValue;
+        private uint _state;
         private bool _found, _first = true;
         private byte[] _extraData = [];
 
@@ -85,7 +85,7 @@ namespace SharpFF.Codec.Mpeg4
         public override void Reset()
         {
             _combiner.Reset();
-            _state = uint.MaxValue;
+            _state = 0;
             _found = false;
         }
     }
@@ -94,7 +94,7 @@ namespace SharpFF.Codec.Mpeg4
     internal sealed class H263Parser : Parser
     {
         private readonly FrameCombiner _combiner = new();
-        private uint _state = uint.MaxValue;
+        private uint _state;
         private bool _found;
 
         public H263Parser() => PictureType = PictureType.I;
@@ -130,7 +130,7 @@ namespace SharpFF.Codec.Mpeg4
         public override void Reset()
         {
             _combiner.Reset();
-            _state = uint.MaxValue;
+            _state = 0;
             _found = false;
         }
     }

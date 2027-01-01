@@ -72,7 +72,7 @@ public sealed class AviDemuxer : Demuxer
         if (pos < 0) return false;
         try { IO.Seek(pos); }
         catch (Exception e) when (e is IOException or ArgumentException or SharpFFException) { return false; }
-        return true;
+        return !IO.Eof; // a short seek behind the end fails
     }
 
     public override DemuxerFlags Flags => _dv is null ? DemuxerFlags.None : DemuxerFlags.NoHeader;

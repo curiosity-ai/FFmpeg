@@ -53,7 +53,7 @@ internal sealed partial class MatroskaDemuxer
         try
         {
             IO.Seek(pos);
-            return true;
+            return !IO.Eof; // a short seek behind the end fails
         }
         catch (SharpFFException) // outside the buffer of an unseekable input
         {

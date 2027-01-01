@@ -23,11 +23,31 @@ public class DamagedFileTests
         Compare(d, Path.GetExtension(sample));
     }
 
-    private static void Compare(byte[] file, string extension)
+    /// <summary>A seek in a file whose last cluster is not complete uses the clusters before it.</summary>
+    [Fact]
+    public void TruncatedCluster() => Compare(File.ReadAllBytes(Reference.Fate("mkv/flac_channel_layouts.mka"))[..1068], ".mka", "-ss 0.7 ");
+
+    /// <summary>The parsers start with zeros as the bytes before the input, so a start code without its leading zeros is found.</summary>
+    [Theory]
+    [InlineData("h263", "h263")]
+    [InlineData("mpeg4", "m4v")]
+    [InlineData("mpeg2video", "mpegvideo")]
+    public void HalfStartCode(string encoder, string format)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"half-{Guid.NewGuid():N}");
+        try
+        {
+            Reference.FFmpeg("-v", "error", "-f", "lavfi", "-i", "testsrc2=s=176x144:d=0.4", "-c:v", encoder, "-f", format == "mpegvideo" ? encoder : format, path);
+            Compare(File.ReadAllBytes(path)[2..], "", $"-f {format} ");
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static void Compare(byte[] file, string extension, string options = "")
     {
         string path = Path.Combine(Path.GetTempPath(), $"damaged-{Guid.NewGuid():N}{extension}");
         File.WriteAllBytes(path, file);
-        try { CliTests.Run($"crc|-i {path} -map 0 -c copy -bitexact -f framecrc"); }
+        try { CliTests.Run($"crc|{options}-i {path} -map 0 -c copy -bitexact -f framecrc"); }
         finally { File.Delete(path); }
     }
 
