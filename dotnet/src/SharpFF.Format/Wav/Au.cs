@@ -73,6 +73,7 @@ public sealed class AuDemuxer : PcmDemuxerBase
 
 public sealed class AuMuxer : Muxer
 {
+    internal override CodecTag[][] TagTables => [AudioFileTags.Au];
     private int _headerSize;
 
     private uint G726Tag(CodecParameters par)

@@ -1,5 +1,6 @@
 // The container API of the port: a simplified libavformat/avformat.h (LGPL-2.1-or-later).
 using SharpFF.Codec;
+using SharpFF.Format.Images;
 using SharpFF.Util;
 
 namespace SharpFF.Format;
@@ -267,10 +268,12 @@ public abstract class Muxer : IDisposable
     internal virtual Riff.CodecTag[][]? TagTables => null;
     /// <summary>AVFMT_NODIMENSIONS: video streams without a size are accepted.</summary>
     public virtual bool NoDimensions => false;
+    internal MuxerInfo? RegisteredAs;
     /// <summary>The sanity checks of init_muxer; call before WriteHeader.</summary>
     public void CheckStreams()
     {
         if (Streams.Count == 0) throw SharpFFException.InvalidArgument("No streams to mux were specified");
+        Dictionary<MediaType, int> count = [];
         foreach (var st in Streams)
         {
             var par = st.Par;
@@ -278,6 +281,7 @@ public abstract class Muxer : IDisposable
             if (par.CodecType == MediaType.Audio && par.BlockAlign == 0) par.BlockAlign = par.ChannelLayout.Channels * Codec.Pcm.AudioUtil.BitsPerSample(par.CodecId) >> 3;
             if (par.CodecType != MediaType.Video)
             {
+                if (RegisteredAs is not null) StreamLimits.Check(RegisteredAs, par, count);
                 CheckTag(par);
                 continue;
             }
@@ -285,6 +289,7 @@ public abstract class Muxer : IDisposable
             Rational a = st.SampleAspectRatio, b = par.SampleAspectRatio;
             if (a.Num != 0 && a.Den != 0 && b.Num != 0 && b.Den != 0 && Math.Abs(a.ToDouble() - b.ToDouble()) > 0.004 * a.ToDouble())
                 throw SharpFFException.InvalidArgument($"Aspect ratio mismatch between muxer ({a.Num}/{a.Den}) and encoder layer ({b.Num}/{b.Den})");
+            if (RegisteredAs is not null) StreamLimits.Check(RegisteredAs, par, count);
             CheckTag(par);
         }
     }
@@ -317,9 +322,18 @@ public abstract class Muxer : IDisposable
 public sealed record MuxerInfo(string Name, string Extensions, CodecId VideoCodec, CodecId AudioCodec, Func<Muxer> Create, bool NoFile = false,
     Func<string, CodecId>? GuessVideoCodec = null, CodecId SubtitleCodec = CodecId.None, bool NoStreams = false)
 {
+    private readonly Func<Muxer> _create = Create;
+    public Func<Muxer> Create => New;
+    private Muxer New()
+    {
+        var m = _create();
+        m.RegisteredAs = this;
+        return m;
+    }
+
     /// <summary>AVFMT_GLOBALHEADER: encoders must put their headers into the extradata.</summary>
     public bool GlobalHeader => Name is "iamf" or "asf" or "asf_stream" or "mov" or "3gp" or "mp4" or "psp" or "3g2" or "ipod" or "ismv" or "f4v" or "matroska" or "webm"
-        or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "hds" or "webm_chunk";
+        or "nut" or "flv" or "smjpeg" or "segment" or "hls" or "dash" or "smoothstreaming" or "hds" or "webm_chunk" or "ass" or "avif" or "lrc" or "mcc" or "rcwt" or "scc" or "ttml";
 }
 
 public static class FormatRegistry
@@ -351,9 +365,10 @@ public static class FormatRegistry
     public static Demuxer Open(string url, string? format = null, CodecOptions? options = null)
     {
         DemuxerInfo? info = format is null ? null : FindDemuxer(format) ?? throw SharpFFException.InvalidArgument($"unknown input format '{format}'");
-        if (info is null && !File.Exists(url)) info = s_demuxers.Find(d => d.NoFile && d.MatchesExtension(url));
+        int score = 0;
+        if (info is null && ImageProbes.Image2([], url) is > 0 and var named) (info, score) = (s_demuxers.Find(d => d.Name == "image2"), named); // the name of a sequence, before the file is opened
         if (options?.GetLong("probesize", 32) is < 32 and var bad) throw SharpFFException.OutOfRange($"Value {bad} for parameter 'probesize' out of range [32 - {long.MaxValue}]");
-        return Open(info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url), info, url, options);
+        return Open(info is { NoFile: true } ? new IOReader(Stream.Null) : IOReader.OpenFile(url), info, url, options, info is { NoFile: true } && score == 0 ? 25 : score);
     }
 
     /// <summary>Reads from a stream, which stays open. One that can not seek works with the formats that can be read from a pipe.</summary>
@@ -363,11 +378,10 @@ public static class FormatRegistry
     /// <summary>Opens a format that is not registered and does not read a file.</summary>
     public static Demuxer Open(DemuxerInfo info, string url, CodecOptions? options = null) => Open(new IOReader(Stream.Null), info, url, options);
 
-    private static Demuxer Open(IOReader io, DemuxerInfo? info, string url, CodecOptions? options)
+    private static Demuxer Open(IOReader io, DemuxerInfo? info, string url, CodecOptions? options, int score = 0)
     {
         try
         {
-            int score = 0;
             info ??= Probe(io, url, out score) ?? throw SharpFFException.InvalidData($"{url}: Invalid data found when processing input");
             var d = info.Create();
             (d.IO, d.Url, d.Options, d.Name) = (io, url, options ?? [], info.Name);

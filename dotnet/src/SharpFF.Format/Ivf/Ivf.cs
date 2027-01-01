@@ -52,6 +52,8 @@ internal sealed class IvfDemuxer : Demuxer
 
 internal sealed class IvfMuxer : Muxer
 {
+    private static readonly Riff.CodecTag[] s_tags = [new(CodecId.Vp8, 0x30385056), new(CodecId.Vp9, 0x30395056), new(CodecId.Av1, 0x31305641)];
+    internal override Riff.CodecTag[][] TagTables => [s_tags];
     public override bool TsNegative => false;
 
     private uint _frames;
