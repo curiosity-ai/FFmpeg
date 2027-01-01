@@ -113,6 +113,18 @@ public sealed class H26xDamageTests
     [InlineData("-flags2", "268435456")]
     public void ExportFlags(string option, string value) => ProbeCompare.Same(option, value, "-read_intervals", "%+#10", "-show_frames", Fate("h264-conformance/CAPAMA3_Sand_F.264"));
 
+    /// <summary>A picture hash as prefix message with the number 256, as HM 8.1 wrote it. The hash is wrong, so that the picture is an error.</summary>
+    [Theory]
+    [InlineData("crccheck")]
+    [InlineData("crccheck+explode")]
+    public void OldPictureHash(string detect)
+    {
+        var nals = Nals("hevc-conformance/AMP_A_Samsung_4.bit");
+        int third = nals.Select(static (n, i) => (n, i)).Where(static x => (x.n[3] >> 1 & 63) < 32 && x.n[5] >> 7 != 0).ElementAt(2).i;
+        nals.Insert(third, [0, 0, 1, 39 << 1, 1, 0xFF, 1, 49, 0, .. Enumerable.Repeat((byte)0x55, 48), 0x80]);
+        WithFile(nals, ".hevc", f => AssertSame(f, Decode, "-err_detect " + detect));
+    }
+
     private static byte[] Sei(params (int Type, string Bits)[] messages)
     {
         List<byte> d = [6];
