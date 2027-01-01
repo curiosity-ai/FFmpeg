@@ -332,7 +332,8 @@ public sealed class TiltAndShiftFilter : VideoFilter
     protected override void OnFrame(int pad, Frame f)
     {
         _queue.Enqueue(f);
-        if (_queue.Count >= Out.Width - Options.I("pad")) Output();
+        int needed = Out.Width - Options.I("pad");
+        if (needed >= 0 && _queue.Count >= needed) Output(); // compared as size_t in C: with a larger pad everything waits for the end
     }
 
     protected override void OnEof(int pad, long pts)
