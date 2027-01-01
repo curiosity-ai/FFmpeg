@@ -390,6 +390,7 @@ internal sealed class CEncoder : Encoder
         (Par.CodecTag, Par.BitRate, Par.BitsPerCodedSample, Par.BitsPerRawSample, Par.FrameSize, Par.BlockAlign, Par.InitialPadding, Par.VideoDelay) =
             (c.codec_tag, c.bit_rate, c.bits_per_coded_sample, c.bits_per_raw_sample, c.frame_size, c.block_align, c.initial_padding, c.has_b_frames);
         (Par.Profile, Par.Level, Par.FieldOrder) = (c.profile, c.level, (FieldOrder)c.field_order);
+        (Par.ColorRange, Par.ColorPrimaries, Par.ColorTransfer, Par.ColorSpace, Par.ChromaLocation) = ((ColorRange)c.color_range, c.color_primaries, c.color_trc, c.colorspace, c.chroma_sample_location);
         if (c.extradata_size > 0) Par.ExtraData = c.extradata.Bytes(c.extradata_size).ToArray();
     }
 
@@ -551,7 +552,7 @@ internal sealed class CEncoder : Encoder
             c.supported_samplerates.IsNull ? null : [.. List(c.supported_samplerates, 0)], c.ch_layouts.IsNull ? null : [.. c.ch_layouts.A.Select(static l => l.Value).Where(static l => l.nb_channels > 0).Select(static l => l.Layout)])
             {
                 FrameSizeFromInput = c.p.type == 1 && (c.p.capabilities & 1 << 16) == 0,
-                ColorRanges = c.color_ranges is 1 or 2 ? [(ColorRange)c.color_ranges] : null, // 3 is both, which still excludes nothing
+                ColorRanges = c.color_ranges switch { 1 => [ColorRange.Mpeg], 2 => [ColorRange.Jpeg], 3 => [ColorRange.Mpeg, ColorRange.Jpeg], _ => null }, // both still exclude an unknown one
                 AlphaModes = c.alpha_modes is 1 or 2 ? [(int)c.alpha_modes] : null,
             });
     }

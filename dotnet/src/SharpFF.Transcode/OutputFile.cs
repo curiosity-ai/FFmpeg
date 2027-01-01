@@ -160,6 +160,7 @@ internal sealed class OutputFile : IDisposable
         bool shortest = Options.Flag("shortest"), limited = false, limitedEncoder = false, fixedSize = false;
         double buffer = Options.Number("shortest_buf_duration", 10);
         int encoded = 0, interleaved = 0;
+        if (Streams.Exists(static s => s.Type == MediaType.Video)) foreach (var s in Streams) s.PadAudio();
         foreach (var s in Streams)
         {
             bool enc = s.EncoderInfo is not null; // audio and video
@@ -337,6 +338,7 @@ internal sealed class OutputFile : IDisposable
         if (_limitFileSize != long.MaxValue && _mux!.IO.Position >= _limitFileSize) { _done = true; return; }
         p.StreamIndex = s.St.Index;
         Bytes += p.Size;
+        s.Written = true;
         if (s.Type == MediaType.Video) VideoPackets++;
         if (p.Dts != FFConst.NoPts) Time = Math.Max(Time, MathUtil.RescaleQ(p.Dts + p.Duration, p.TimeBase, Rational.TimeBaseQ));
         _queue!.Write(p);
@@ -355,6 +357,9 @@ internal sealed class OutputFile : IDisposable
             throw;
         }
         _mux!.WriteTrailer();
+        // check_written
+        if ((Global.AbortOn & 2) != 0 && Streams.Exists(static s => !s.Written)) throw SharpFFException.InvalidArgument("Empty output stream");
+        if ((Global.AbortOn & 1) != 0 && !Streams.Exists(static s => s.Written)) throw SharpFFException.InvalidArgument("Output file is empty, nothing was encoded");
     }
 
     public void Dispose()

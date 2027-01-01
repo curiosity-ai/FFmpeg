@@ -100,6 +100,8 @@ internal sealed class FilterOutput(FilterRunner runner, MediaType type, string? 
     public long TsOffset;
     public string EncoderTimeBase = "";
     public string ScaleOptions = "";
+    /// <summary>-apad: options of the filter apad.</summary>
+    public string? Pad;
     public FrameRateSync? Sync;
     // of graphs that stand for a stream group
     public (int Top, int Bottom, int Left, int Right)? Crop;
@@ -377,10 +379,11 @@ internal sealed class FilterRunner : IDisposable
             if (o.Type == MediaType.Video && (o.Width | o.Height) != 0 && o.AutoScale) Append(g, ref last, ref pad, "scale", $"{o.Width}:{o.Height}" + (o.ScaleOptions.Length > 0 ? ":" + o.ScaleOptions : ""), "scaler_out_" + o.Name);
             string? trim = TrimArgs(o.TrimStart, o.TrimDuration, false);
             if (shown && o.Type == MediaType.Video && VideoFormatArgs(o) is { Length: > 0 } video) Append(g, ref last, ref pad, "format", video);
-            if (trim is not null || shown)
+            if (trim is not null || shown || o.Pad is not null)
             {
                 // converted before the cut (configure_output_audio_filter): the resampler must not see the end of the stream there
                 if (o.Type == MediaType.Audio && AudioFormatArgs(o) is { Length: > 0 } format) Append(g, ref last, ref pad, "aformat", format, "format_out_" + o.Name);
+                if (o.Pad is { } silence) Append(g, ref last, ref pad, "apad", silence, "apad");
                 if (trim is not null) Append(g, ref last, ref pad, o.Type == MediaType.Video ? "trim" : "atrim", trim, (o.Type == MediaType.Video ? "trim_out_" : "trim for output ") + o.Name);
             }
             var s = o.Sink = g.AddOutput(last, pad, "out_" + o.Name);

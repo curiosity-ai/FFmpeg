@@ -23,6 +23,10 @@ internal sealed class InputFile : IDisposable
     public long TsOffset, StartTimeEffective;
     private static readonly (string Spec, string Name)[] s_forcedCodecs = [("v", "video_codec"), ("a", "audio_codec"), ("s", "subtitle_codec"), ("d", "data_codec")];
     private readonly bool _accurateSeek;
+    // -readrate
+    private readonly float _rate, _catchUp;
+    private readonly double _burst;
+    private long _clock, _lag, _resumeTime, _resumeProgress;
     private int _loop;
     private long _offsetDiscont, _lastTs, _duration; // like C, the first packet is compared with 0
     private Rational _durationTb = new(1, 1);
@@ -59,6 +63,16 @@ internal sealed class InputFile : IDisposable
         InputTsOffset = o.Get("itsoffset") is { } off ? ParseUtils.Duration(off) : 0;
         _loop = o.Get("stream_loop") is { } l ? ToolOptions.ParseInt(l) : 0;
         _accurateSeek = o.Flag("accurate_seek", true);
+        _rate = (float)o.Number("readrate", 0);
+        if (_rate < 0) throw SharpFFException.InvalidArgument("Option -readrate must be non-negative.");
+        if (_rate == 0 && o.Flag("re")) _rate = 1;
+        if (_rate != 0)
+        {
+            _burst = o.Number("readrate_initial_burst", 0) is var burst and not 0 ? burst : 0.5;
+            _catchUp = (float)o.Number("readrate_catchup", 0) is var c and not 0 ? c : (float)(_rate * 1.05);
+            if (_burst < 0) throw SharpFFException.InvalidArgument("Option -readrate_initial_burst must be non-negative.");
+            if (_catchUp < _rate) throw SharpFFException.InvalidArgument("Option -readrate_catchup must not be less than -readrate.");
+        }
 
         var opts = o.FormatOptions();
         string? format = o.Get("f");
@@ -241,10 +255,27 @@ internal sealed class InputFile : IDisposable
         Progress = ist.Dts;
         bool copyEof = RecordingTime != long.MaxValue &&
             ist.Dts >= RecordingTime + (CopyTs ? (StartTime == FFConst.NoPts ? 0 : StartTime) + (_global.StartAtZero ? 0 : StartTimeEffective) : 0);
+        if (_rate != 0) LimitRate();
         bool more = ist.Send(_pkt, _filtered, copyEof);
         _pkt.Unref();
         if (!more) Finish();
         if (ist.Finished && Streams.TrueForAll(static s => !s.Used || s.Finished)) Finish();
+    }
+
+    /// <summary>readrate_sleep.</summary>
+    private void LimitRate()
+    {
+        long start = CopyTs ? (StartTimeEffective == FFConst.NoPts || _global.StartAtZero ? 0 : StartTimeEffective) + (StartTime == FFConst.NoPts ? 0 : StartTime) : 0;
+        long progress = long.MaxValue, burst = (long)(1_000_000 * _burst);
+        foreach (var s in Streams) if (!s.St.Discard && !s.Finished && s.FirstDts != FFConst.NoPts) progress = Math.Min(progress, s.Dts - Math.Max(s.FirstDts, start));
+        if (_clock == 0) _clock = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (progress == long.MaxValue || progress <= burst) return;
+        long now = System.Diagnostics.Stopwatch.GetElapsedTime(_clock).Ticks / 10;
+        long most = burst + (long)(now * _rate), lag = Math.Max(most - progress, 0), limit = most;
+        if (_lag == 0 && lag > 300_000 || lag > _lag + 300_000) (_lag, _resumeTime, _resumeProgress) = (lag, now, progress);
+        if (_lag != 0 && lag == 0) _lag = _resumeTime = _resumeProgress = 0;
+        if (_resumeTime != 0) limit = _resumeProgress + (long)((now - _resumeTime) * _catchUp);
+        if (progress > limit) Cancel.WaitHandle.WaitOne((int)Math.Min((progress - limit + 999) / 1000, int.MaxValue));
     }
 
     /// <summary>C, and with it the tool, reads such a file as if it ended there. A program must know.</summary>
@@ -407,7 +438,7 @@ internal sealed class InputStream : IDisposable
 
     // DemuxStream
     public bool WrapDone;
-    public long Dts, NextDts = FFConst.NoPts;
+    public long Dts, NextDts = FFConst.NoPts, FirstDts = FFConst.NoPts;
     private bool _sawFirst;
 
     // DecoderPriv
@@ -608,6 +639,7 @@ internal sealed class InputStream : IDisposable
             _sawFirst = true;
             Dts = St.AvgFrameRate.Num != 0 ? (long)(-Par.VideoDelay * 1000000 / St.AvgFrameRate.ToDouble()) : 0;
             if (p.Pts != FFConst.NoPts) Dts += MathUtil.RescaleQ(p.Pts, p.TimeBase, Rational.TimeBaseQ);
+            FirstDts = Dts;
         }
         if (NextDts == FFConst.NoPts) NextDts = Dts;
         if (p.Dts != FFConst.NoPts) NextDts = MathUtil.RescaleQ(p.Dts, p.TimeBase, Rational.TimeBaseQ);

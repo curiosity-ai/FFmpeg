@@ -308,4 +308,26 @@ public class CommandLineTests
     [InlineData("fsync=."), InlineData("fieldhint=."), InlineData("lut1d=."), InlineData("lut3d=."), InlineData("curves=psfile=."), InlineData("selectivecolor=psfile=."), InlineData("sendcmd=f=.")]
     [InlineData("psnr=stats_file=."), InlineData("metadata=print:file=."), InlineData("life=f=.[x];[in][x]overlay"), InlineData("crop=/w=.")]
     public void DirectoryForFilter(string filter) => Run($"crc|-i MP4E -an -vf {filter} -frames:v 2 -c:v rawvideo -bitexact -f framecrc");
+
+    /// <summary>-readrate, -apad, -abort_on, -enc_time_base, -timestamp.</summary>
+    [Fact]
+    public void PaceAndPadding() => Run("""
+        crc|-readrate 30 -readrate_initial_burst 1 -i WAV -bitexact -f framecrc
+        crc|-readrate -1 -i WAV -bitexact -f framecrc
+        crc|-readrate 30 -readrate_catchup 20 -i WAV -bitexact -f framecrc
+        crc|-i YUV -i WAV -apad pad_dur=5 -shortest -c:v rawvideo -bitexact -f framecrc
+        crc|-i YUV -i WAV -filter_complex [1:a]volume=1[x] -map 0:v -map [x] -apad whole_dur=1 -shortest -c:v rawvideo -bitexact -f framecrc
+        crc|-i YUV -i WAV -apad x -shortest -c:v rawvideo -bitexact -f framecrc
+        crc|-i YUV -i WAV -apad x -c:v rawvideo -bitexact -f framecrc
+        crc|-i WAV -ss 50 -abort_on empty_output -bitexact -f framecrc
+        crc|-i WAV -ss 50 -abort_on empty_output_stream -bitexact -f framecrc
+        crc|-i WAV -abort_on empty_output+empty_output_stream -bitexact -f framecrc
+        crc|-i WAV -abort_on foo -bitexact -f framecrc
+        crc|-i YUV -c:v rawvideo -enc_time_base -1 -bitexact -f framecrc
+        crc|-i YUV -c:v rawvideo -enc_time_base 1/0 -bitexact -f framecrc
+        txt|-i WAV -timestamp 2020-01-02T03:04:05Z -bitexact -f ffmetadata
+        crc|-i WAV -timestamp foo -bitexact -f framecrc
+        crc|-i MP4E -an -c:v mpeg4 -threads 1 -pass 4 -bitexact -f framecrc
+        md5|-i MP4E -an -frames:v 2 -c:v vc2 -threads 1 -strict -2 -bitexact -f matroska
+        """);
 }

@@ -159,6 +159,8 @@ public sealed class ToolOptions
     internal bool CopyTs, StartAtZero, ExitOnError, IgnoreUnknown, CopyUnknown, AutoConversion = true;
     /// <summary>-y: true, -n: false, else null.</summary>
     internal bool? Overwrite;
+    /// <summary>-abort_on: 1 = empty_output, 2 = empty_output_stream.</summary>
+    internal int AbortOn;
     internal float MaxErrorRate = 2f / 3;
     /// <summary>Set by programs that call the engine themselves.</summary>
     internal JobContext? Job;
@@ -174,12 +176,12 @@ public sealed class ToolOptions
         var d = new Dictionary<string, Kind>();
         void Add(Kind k, string names) { foreach (var n in names.Split(' ')) d[n] = k | ((k & (Kind.Int | Kind.Int64 | Kind.Real | Kind.Time)) != 0 ? Kind.Arg : 0); }
         Add(Kind.Global | Kind.Flag, "y n auto_conversion_filters ignore_unknown copy_unknown copyts start_at_zero xerror hide_banner stats stdin");
-        Add(Kind.Global | Kind.Arg, "v loglevel filter_complex lavfi filter_threads");
+        Add(Kind.Global | Kind.Arg, "v loglevel filter_complex lavfi filter_threads abort_on");
         Add(Kind.Global | Kind.Real, "max_error_rate dts_delta_threshold dts_error_threshold frame_drop_threshold");
         Add(Kind.Global | Kind.Int, "copytb filter_complex_threads");
         Add(Kind.Global | Kind.Time, "stats_period");
         Add(Kind.Global | Kind.Flag | Kind.Missing, "recast_media benchmark benchmark_all report dump hex debug_ts vstats print_graphs");
-        Add(Kind.Global | Kind.Arg | Kind.Missing, "progress timelimit abort_on vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags cpucount max_alloc");
+        Add(Kind.Global | Kind.Arg | Kind.Missing, "progress timelimit vstats_file vstats_version filter_buffered_frames print_graphs_file print_graphs_format init_hw_device filter_hw_device vaapi_device qsv_device sdp_file cpuflags cpucount max_alloc");
         Add(Kind.Global | Kind.Flag | Kind.Missing, "h ? help -help L license version buildconf formats muxers demuxers devices codecs decoders encoders bsfs protocols filters pix_fmts layouts sample_fmts dispositions colors sources sinks hwaccels");
         Add(Kind.File | Kind.Arg, "f");
         Add(Kind.File | Kind.Time, "t to ss");
@@ -191,20 +193,21 @@ public sealed class ToolOptions
         Add(Kind.In | Kind.Arg | Kind.Streams, "discard apply_cropping");
         Add(Kind.In | Kind.Real | Kind.Streams, "itsscale display_rotation");
         Add(Kind.In | Kind.Int | Kind.Streams, "reinit_filter drop_changed guess_layout_max");
-        Add(Kind.In | Kind.Flag, "accurate_seek");
+        Add(Kind.In | Kind.Flag, "accurate_seek re");
+        Add(Kind.In | Kind.Real, "readrate readrate_initial_burst readrate_catchup");
         Add(Kind.In | Kind.Flag | Kind.Streams, "fix_sub_duration autorotate display_hflip display_vflip");
-        Add(Kind.Out | Kind.Arg, "program stream_group target map map_metadata metadata keep_metadata streamid attach timecode qscale profile b ab");
+        Add(Kind.Out | Kind.Arg, "program stream_group target map map_metadata metadata keep_metadata streamid attach timecode timestamp qscale profile b ab");
         Add(Kind.Out | Kind.Int, "thread_queue_size map_chapters");
         Add(Kind.Out | Kind.Int64, "fs");
         Add(Kind.Out | Kind.Real, "shortest_buf_duration muxdelay muxpreload");
         Add(Kind.Out | Kind.Int64 | Kind.Streams, "frames");
         Add(Kind.Out | Kind.Real | Kind.Streams, "q");
         Add(Kind.Out | Kind.Int | Kind.Streams, "copypriorss max_muxing_queue_size muxing_queue_data_threshold bits_per_raw_sample pass");
-        Add(Kind.Out | Kind.Arg | Kind.Streams, "filter disposition fpsmax aspect fps_mode time_base enc_time_base force_key_frames passlogfile rc_override intra_matrix inter_matrix chroma_intra_matrix");
+        Add(Kind.Out | Kind.Arg | Kind.Streams, "filter disposition fpsmax aspect fps_mode time_base enc_time_base force_key_frames passlogfile apad rc_override intra_matrix inter_matrix chroma_intra_matrix");
         Add(Kind.Out | Kind.Flag, "shortest");
         Add(Kind.Out | Kind.Flag | Kind.Streams, "copyinkf force_fps autoscale");
-        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync timestamp readrate readrate_initial_burst readrate_catchup dump_attachment reinit_opts stereo3d mastering_display content_light hwaccel hwaccel_device hwaccel_output_format canvas_size apad apre vpre spre fpre stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
-        Add(Kind.File | Kind.Flag | Kind.Missing, "re fix_sub_duration_heartbeat find_stream_info");
+        Add(Kind.File | Kind.Arg | Kind.Missing, "pre isync dump_attachment reinit_opts stereo3d mastering_display content_light hwaccel hwaccel_device hwaccel_output_format canvas_size apre vpre spre fpre stats_enc_pre stats_enc_post stats_mux_pre stats_enc_pre_fmt stats_enc_post_fmt stats_mux_pre_fmt");
+        Add(Kind.File | Kind.Flag | Kind.Missing, "fix_sub_duration_heartbeat find_stream_info");
         return d;
     }
 
@@ -341,6 +344,10 @@ public sealed class ToolOptions
                 f.Options.Add(new("metadata", "g", "timecode=" + value)); // parse_option(o, "metadata:g", ...)
                 f.SetLibrary(new("gop_timecode", "", value, OptionUse.Codec), false);
                 return;
+            case "timestamp": // opt_recording_timestamp
+                string time = DateTime.UnixEpoch.AddSeconds(ParseUtils.Time(value) / 1_000_000).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+                f.Options.Add(new("metadata", "", $"creation_time={time}+0000"));
+                return;
             case "qscale":
                 (name, spec) = ("q", given == "qscale" ? "v" : spec);
                 value = ReadValue(given, Kind.Real, value, false);
@@ -365,6 +372,14 @@ public sealed class ToolOptions
             case "copyts": CopyTs = on; break;
             case "start_at_zero": StartAtZero = on; break;
             case "xerror": ExitOnError = on; break;
+            case "abort_on":
+                if (v.Length == 0) return;
+                foreach (var part in v.Replace("+", "|+").Replace("-", "|-").Split('|', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int flag = part.TrimStart('+', '-') switch { "empty_output" => 1, "empty_output_stream" => 2, _ => throw SharpFFException.InvalidArgument($"Failed to set value '{v}' for option 'abort_on'") };
+                    AbortOn = part[0] == '-' ? AbortOn & ~flag : part[0] == '+' ? AbortOn | flag : flag;
+                }
+                break;
             case "ignore_unknown": IgnoreUnknown = on; break;
             case "copy_unknown": CopyUnknown = on; break;
             case "max_error_rate": MaxErrorRate = (float)ParseUtils.Number(v); break;

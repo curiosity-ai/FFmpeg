@@ -44,6 +44,8 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
     public bool Finished { get; set; }
     /// <summary>The muxer has seen the end of this stream.</summary>
     public bool MuxDone { get; set; }
+    /// <summary>A packet of this stream reached the file.</summary>
+    public bool Written { get; set; }
     public int EncoderQueueIndex = -1, MuxQueueIndex = -1;
     /// <summary>Packets that wait for the header, with their estimated dts; the last one may be null (end of stream).</summary>
     public readonly Queue<(Packet? P, long Dts)> Pending = new();
@@ -76,10 +78,10 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         {
             if (file.Info.GlobalHeader) Options["flags"] = Options.GetValueOrDefault("flags") + "+global_header";
             if (For("passlogfile") is { } log) Options["passlogfile"] = log;
-            if (For("pass") is { } pass && ToolOptions.ParseInt(pass) != 0)
+            if (For("pass") is { } given && (ToolOptions.ParseInt(given) & 3) is not 0 and var pass)
             {
                 if (EncoderInfo.Id is CodecId.Ffv1 or CodecId.Huffyuv or CodecId.Ffvhuff) throw SharpFFException.NotSupported($"-pass is not implemented for {EncoderInfo.Name}");
-                Options["pass"] = pass;
+                Options["pass"] = pass.ToString();
                 _globalIndex = file.FirstStream + St.Index;
                 TwoPass.ReadLog(Options, _globalIndex);
                 TwoPass.WriteLog(Options, _globalIndex, "");
@@ -96,7 +98,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         _filterSpec = For("bsf");
         if (For("tag") is { } tag) _tag = StreamSetup.ParseTag(tag);
         if (For("q") is { } qs && !(double.TryParse(qs, CultureInfo.InvariantCulture, out double quality) && quality < 0)) Options["q"] = qs; // a negative value is the default, no quality scale
-        foreach (string name in (ReadOnlySpan<string>)["pass", "passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix", "rc_override"])
+        foreach (string name in (ReadOnlySpan<string>)["passlogfile", "intra_matrix", "inter_matrix", "chroma_intra_matrix", "rc_override"])
             if (For(name) is { } v) Options[name] = v;
         if (For("bits_per_raw_sample") is { } bits) _bitsPerRawSample = ToolOptions.ParseInt(bits);
         if (type == MediaType.Video && For("aspect") is { } aspect)
@@ -201,11 +203,19 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         (graph.TrimStart, graph.TrimDuration) = (File.StartTime, File.RecordingTime);
         graph.TsOffset = File.StartTime == FFConst.NoPts ? 0 : File.StartTime;
         graph.EncoderTimeBase = For("enc_time_base") ?? "";
+        if (graph.EncoderTimeBase is not ("" or "demux" or "filter") && ParseUtils.Ratio(graph.EncoderTimeBase.Replace('/', ':'), int.MaxValue) is { Den: <= 0 } or { Num: < 0 })
+            throw SharpFFException.InvalidArgument($"Invalid time base: {graph.EncoderTimeBase}");
+        if (Type == MediaType.Audio && File.Options.Flag("shortest") && For("apad") is { } pad) (_padTarget, _pad) = (graph, pad);
         graph.NoConversion = !File.Global.AutoConversion;
         graph.AutoScale = For("autoscale") is not { } a || a != "0";
         if (Type == MediaType.Video) SetUpVideo(graph, enc); else SetUpAudio(graph, enc);
         if (Input is not null) Input.AddFilter(_runner.Inputs[0], _view);
     }
+
+    private FilterOutput? _padTarget;
+    private string? _pad;
+    /// <summary>-apad has an effect if the file has video too.</summary>
+    public void PadAudio() => _padTarget?.Pad = _pad;
 
     private void SetUpVideo(FilterOutput g, EncoderInfo enc)
     {
