@@ -20,6 +20,11 @@ public sealed class H264Parser : Parser
     private int _picPoc;
     /// <summary>Of the last picture; Sps is null unless its slice header was complete.</summary>
     internal (H264Sps? Sps, H264Sei Sei, int Poc, int Structure, int FrameNum) Last => (_sliceRead ? _ps.Sps : null, _sei, _picPoc, _structure, _poc.FrameNum);
+    /// <summary>More about it: whether the second field is in the same packet, with its POC or int.MaxValue, and whether memory_management_control_operation 5 is in the header.</summary>
+    internal (bool IsIdr, bool IsReference, bool HasReset, bool HasSecondField, int SecondPoc) LastMarking => (_idr, _reference, _reset, _hasSecond, _secondPoc);
+    internal H264ParamSets ParamSets => _ps;
+    private bool _idr, _reference, _hasSecond;
+    private int _secondPoc;
     private bool _sliceRead;
     private bool _reset;
     private int _historyCount;
@@ -46,7 +51,10 @@ public sealed class H264Parser : Parser
         if (_recoveryFrame == frame && refIdc != 0) (_recovered, _recoveryFrame) = (1, -1);
     }
 
-    internal void SetOptions(CodecOptions options) => (_ps.IgnoreCrop, _ps.Strict) = (options.IgnoreCrop, options.Strict >= 1);
+    /// <summary>Reads parameter sets like the decoder, which accepts or rejects other damaged ones than the parser.</summary>
+    internal void ActAsDecoder(CodecOptions options, uint codecTag) => (_asDecoder, _codecTag, _ps.IgnoreCrop, _ps.Strict) = (true, codecTag, options.IgnoreCrop, options.Strict >= 1);
+    private bool _asDecoder;
+    private uint _codecTag;
 
     public H264Parser() => Par = new() { CodecType = MediaType.Video };
 
@@ -197,16 +205,23 @@ public sealed class H264Parser : Parser
                 length = Math.Min(length, (state & 0x1f) == NalType.IdrSlice || (state >> 5 & 3) == 0 ? 60 : 1000);
             int consumed = H264Packet.ExtractRbsp(buf.Slice(pos, length), _rbsp, out int unescaped);
             _rbsp.AsSpan(unescaped, 64).Clear();
+            var unit = buf.Slice(pos, consumed);
+            if (unescaped == consumed && !_asDecoder) // not copied in C: headers that run over their end continue in what follows
+                buf.Slice(pos + consumed, Math.Min(buf.Length - pos - consumed, 64)).CopyTo(_rbsp.AsSpan(unescaped));
             if (consumed == length && length < nextAvc - pos) pos = _isAvc ? nextAvc : pos + consumed - 3;
             else pos += consumed;
+            if (_asDecoder && (_rbsp[0] & 0x80) != 0) continue;
             int refIdc = _rbsp[0] >> 5 & 3, type = _rbsp[0] & 31;
-            var gb = new H264Bits(_rbsp, 1, unescaped * 8 - 8, type is not (NalType.Sps or NalType.Pps or NalType.Sei));
+            bool header = type is NalType.Sps or NalType.Pps or NalType.Sei;
+            int bits = _asDecoder && header ? H264Packet.BitLength(_rbsp.AsSpan(0, unescaped), true) : unescaped * 8;
+            var gb = new H264Bits(_rbsp, 1, Math.Max(bits - 8, 0), header);
 
             if (firstField)
             {
                 if (type is NalType.Slice or NalType.IdrSlice or NalType.Dpa && IsSecondField(gb, type, refIdc, out int second))
                 {
                     RepeatPict++;
+                    (_hasSecond, _secondPoc) = (true, second);
                     bool known = !_reset && refIdc != 0 && !(_ps.Sps!.PicStructPresent && _sei.TimingPresent && (_sei.CtType & 3) == 1) &&
                         second != int.MaxValue && second != _picPoc;
                     Par!.FieldOrder = !known ? FieldOrder.Unknown : _structure == Pict.Top
@@ -219,12 +234,12 @@ public sealed class H264Parser : Parser
             switch (type)
             {
                 case NalType.Sps:
-                    // the parser does not retry with the raw data, like the C parser
-                    _ps.DecodeSps(ref gb, false);
+                    if (_asDecoder) H264ParseUtil.DecodeSpsNal(gb, unit, _ps, _codecTag);
+                    else _ps.DecodeSps(ref gb, false);
                     break;
                 case NalType.Pps:
                     // size_bits is 0 in the C parser, which so never reads the extension
-                    _ps.DecodePps(ref gb, false);
+                    _ps.DecodePps(ref gb, _asDecoder);
                     break;
                 case NalType.Sei:
                     _sei.Decode(ref gb, _ps);
@@ -236,6 +251,7 @@ public sealed class H264Parser : Parser
                 case NalType.Slice:
                 case NalType.Dpa:
                     if (!ParseSliceHeader(ref gb, type, refIdc)) return false;
+                    (_idr, _reference, _hasSecond) = (type == NalType.IdrSlice, refIdc != 0, false);
                     _sliceRead = true;
                     if (!complete || _structure == Pict.Frame) return true;
                     firstField = true;
@@ -311,7 +327,6 @@ public sealed class H264Parser : Parser
         };
         par.Profile = sps.Profile;
         par.Level = sps.LevelIdc;
-        par.FieldOrder = FieldOrder.Unknown;
         _structure = Pict.Frame;
         if (sps.FrameMbsOnly != 0) par.FieldOrder = FieldOrder.Progressive;
         else if (gb.Get1() != 0) _structure = Pict.Top + gb.Get1();

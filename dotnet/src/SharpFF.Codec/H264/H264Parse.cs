@@ -84,7 +84,7 @@ public sealed class H264Packet : IDisposable
         }
     }
 
-    private static int BitLength(ReadOnlySpan<byte> nal, bool skipTrailingZeros)
+    internal static int BitLength(ReadOnlySpan<byte> nal, bool skipTrailingZeros)
     {
         int size = nal.Length;
         while (skipTrailingZeros && size > 0 && nal[size - 1] == 0) size--;
@@ -569,16 +569,18 @@ internal static class H264ParseUtil
     }
 
     /// <summary>The three-stage SPS decode: normal, unescaped raw NAL, then ignoring truncation.</summary>
-    public static bool DecodeSpsNal(H264Packet pkt, in H264Nal nal, ReadOnlySpan<byte> packet, H264ParamSets ps, uint codecTag = 0)
+    public static bool DecodeSpsNal(H264Packet pkt, in H264Nal nal, ReadOnlySpan<byte> packet, H264ParamSets ps, uint codecTag = 0) =>
+        DecodeSpsNal(pkt.Payload(nal), packet.Slice(nal.RawOffset, nal.RawSize), ps, codecTag);
+
+    public static bool DecodeSpsNal(H264Bits payload, ReadOnlySpan<byte> unit, H264ParamSets ps, uint codecTag)
     {
-        var gb = pkt.Payload(nal);
+        var gb = payload;
         if (ps.DecodeSps(ref gb, false, codecTag)) return true;
-        var raw = new byte[nal.RawSize + 256];
-        packet.Slice(nal.RawOffset, nal.RawSize).CopyTo(raw);
-        var rb = new H264Bits(raw, 1, (nal.RawSize - 1) * 8);
+        var raw = new byte[unit.Length + 256];
+        unit.CopyTo(raw);
+        var rb = new H264Bits(raw, 1, (unit.Length - 1) * 8);
         if (ps.DecodeSps(ref rb, false, codecTag)) return true;
-        gb = pkt.Payload(nal);
-        return ps.DecodeSps(ref gb, true, codecTag);
+        return ps.DecodeSps(ref payload, true, codecTag);
     }
 
     private static bool DecodeExtradataPsMp4(ReadOnlySpan<byte> buf, H264ParamSets ps, bool explode)

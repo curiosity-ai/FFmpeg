@@ -54,6 +54,22 @@ public sealed class CodecPolicyTests : IDisposable
         Media.From(Clip).ToNothing(static o => o.NoAudio()).Run();
     }
 
+    /// <summary>Without the decoder the parameters come from the headers alone; the delay and its order of output are those of the decoder.</summary>
+    [Theory]
+    [InlineData("h264-conformance/FM1_BT_B.h264")]
+    [InlineData("h264-conformance/MR4_TANDBERG_C.264")]
+    [InlineData("h264-conformance/MR5_TANDBERG_C.264")]
+    [InlineData("h264-conformance/CVSE3_Sony_H.jsv")]
+    [InlineData("h264-conformance/CVMP_MOT_FLD_L30_B.26l")]
+    [InlineData("h264/interlaced_crop.mp4")]
+    [InlineData("hevc-conformance/RAP_A_docomo_4.bit")]
+    public void HeadersGiveTheParameters(string sample)
+    {
+        CodecBlocklist.Block();
+        ProbeCompare.Same("-show_entries", "stream=codec_name,profile,level,width,height,has_b_frames,sample_aspect_ratio,pix_fmt,color_range,color_space,chroma_location,field_order," +
+            "refs,r_frame_rate,avg_frame_rate,duration,bit_rate,bits_per_raw_sample:packet=pts,dts,duration,size,flags", Reference.Fate(sample));
+    }
+
     /// <summary>No decoder or encoder can be opened past the policy, whatever its name is.</summary>
     [Fact]
     public void EveryImplementationObeys()

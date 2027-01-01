@@ -85,6 +85,15 @@ public sealed class H26xDamageTests
     [InlineData("CAMA3_Sand_E.264", "normal")]
     public void StrictDelay(string sample, string strict) => ProbeCompare.Same("-strict", strict, "-show_streams", Fate("h264-conformance/" + sample));
 
+    /// <summary>A parameter set that the parser of C rejects and its decoder accepts: the parser reads on in the next unit.</summary>
+    [Fact]
+    public void ParserReadsBehindParameterSet()
+    {
+        var n = Nals("h264-conformance/MR2_TANDBERG_E.264");
+        n[1][4] ^= 4;
+        WithFile(n, ".264", static f => ProbeCompare.Same("-show_streams", "-show_packets", "-f", "h264", f));
+    }
+
     private static byte[] Sei(params (int Type, string Bits)[] messages)
     {
         List<byte> d = [6];
