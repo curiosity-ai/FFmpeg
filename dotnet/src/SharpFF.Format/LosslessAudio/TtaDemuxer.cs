@@ -9,13 +9,10 @@ public sealed class TtaDemuxer : Demuxer
 {
     private int _total, _current, _frameSize, _lastFrameSize;
 
-    /// <summary>tta_probe; a leading ID3v2 tag is skipped like av_probe_input_format does.</summary>
+    /// <summary>tta_probe.</summary>
     public static int Probe(ReadOnlySpan<byte> b)
     {
-        int id3 = FlacDemuxer.Id3v2Size(b);
-        if (id3 + 14 > b.Length) return 0;
-        b = b[id3..];
-        return b.StartsWith("TTA1"u8) && BinaryPrimitives.ReadUInt16LittleEndian(b[4..]) is 1 or 2 && BinaryPrimitives.ReadUInt16LittleEndian(b[6..]) != 0
+        return b.Length >= 14 && b.StartsWith("TTA1"u8) && BinaryPrimitives.ReadUInt16LittleEndian(b[4..]) is 1 or 2 && BinaryPrimitives.ReadUInt16LittleEndian(b[6..]) != 0
             && BinaryPrimitives.ReadUInt16LittleEndian(b[8..]) != 0 && BinaryPrimitives.ReadUInt32LittleEndian(b[10..]) != 0 ? 80 : 0;
     }
 

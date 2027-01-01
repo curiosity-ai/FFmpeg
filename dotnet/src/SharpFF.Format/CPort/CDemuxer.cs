@@ -168,7 +168,7 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
         var f = create();
         string ext = f.p.extensions ?? "";
         FormatRegistry.Add(new DemuxerInfo(f.p.name, ext, f.read_probe is null || file ? null : d => Probe(f, d, null), () => new CDemuxer(create()), (f.p.flags & 1) != 0,
-            file ? (d, name) => Math.Max(Probe(f, d, name), ext.Length > 0 && ext.Split(',').Contains(Path.GetExtension(name).TrimStart('.'), StringComparer.OrdinalIgnoreCase) ? f.read_probe is null ? 50 : 1 : 0) : null));
+            file && f.read_probe is not null ? (d, name) => Probe(f, d, name) : null));
     }
 }
 

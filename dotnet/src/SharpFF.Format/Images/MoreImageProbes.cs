@@ -108,8 +108,7 @@ internal static class MoreImageProbes
         for (int y = 0, p = 10; y < 2 && y < height; y++)
             for (int x = 0; x < width;)
             {
-                if (p >= d.Length) return Max / 8;
-                int count = d[p++];
+                int count = p < d.Length ? d[p++] : 0; // C checks for the end only after this, which finds the zeros of the padding there
                 if (count == 0 || x + count > width) return 0;
                 p += bpp / 8;
                 x += count;

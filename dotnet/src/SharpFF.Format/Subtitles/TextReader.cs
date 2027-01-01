@@ -151,7 +151,7 @@ internal static class SubtitleText
             for (int i = 2; i + 1 < d.Length && n + 4 <= scratch.Length; i += 2)
             {
                 int c = be ? d[i] << 8 | d[i + 1] : d[i + 1] << 8 | d[i];
-                if (c is 0 or >= 0xD800 and < 0xE000) break; // no surrogate pairs in the signatures that are looked for
+                if (c is >= 0xD800 and < 0xE000) break; // no surrogate pairs in the signatures that are looked for
                 if (n == 0 && skipEmptyLines && c is '\r' or '\n') continue;
                 n += new Rune(c).EncodeToUtf8(scratch[n..]);
             }

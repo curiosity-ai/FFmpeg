@@ -18,19 +18,13 @@ public sealed class FlacDemuxer : Demuxer
     /// <summary>flac_probe; a leading ID3v2 tag is skipped like av_probe_input_format does.</summary>
     public static int Probe(ReadOnlySpan<byte> b)
     {
-        int id3 = Id3v2Size(b);
-        if (id3 > 0)
-        {
-            if (id3 + 21 > b.Length) return 0;
-            b = b[id3..];
-        }
-        if (b.Length < 21) return 0;
+        if (b.Length < 4) return 0;
         if ((b[0] << 8 | b[1] & 0xFE) == 0xFFF8)
         {
             if ((b[2] & 0xF0) == 0 || (b[2] & 0x0F) == 0x0F || (b[3] & 0xF0) >= 11 << 4 || (b[3] & 6) == 6 || (b[3] & 1) == 1) return 0;
             return 50 / 4 + 1;
         }
-        if (!b.StartsWith("fLaC"u8)) return 0;
+        if (b.Length < 21 || !b.StartsWith("fLaC"u8)) return 0;
         int minBlock = b[8] << 8 | b[9], maxBlock = b[10] << 8 | b[11], rate = (b[18] << 16 | b[19] << 8 | b[20]) >> 4;
         return (b[4] & 0x7F) == 0 && (b[5] << 16 | b[6] << 8 | b[7]) == Flac.StreamInfoSize && minBlock >= 16 && maxBlock >= minBlock && rate is > 0 and <= 655350 ? 100 : 50;
     }

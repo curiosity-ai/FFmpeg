@@ -24,10 +24,7 @@ public sealed class ApeDemuxer : Demuxer
     /// <summary>ape_probe; a leading ID3v2 tag is skipped like av_probe_input_format does.</summary>
     public static int Probe(ReadOnlySpan<byte> b)
     {
-        int id3 = FlacDemuxer.Id3v2Size(b);
-        if (id3 + 6 > b.Length) return 0;
-        b = b[id3..];
-        return !b.StartsWith("MAC "u8) ? 0 : BinaryPrimitives.ReadUInt16LittleEndian(b[4..]) is >= MinVersion and <= MaxVersion ? 100 : 25;
+        return !b.StartsWith("MAC "u8) ? 0 : b.Length >= 6 && BinaryPrimitives.ReadUInt16LittleEndian(b[4..]) is >= MinVersion and <= MaxVersion ? 100 : 25;
     }
 
     public override void ReadHeader()

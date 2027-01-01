@@ -414,52 +414,55 @@ public static class FormatRegistry
 
     private static DemuxerInfo? Probe(IOReader io, string url, out int score)
     {
-        long start = io.Position, payload = Id3.SkipV2(io);
-        try
-        {
-            return ProbePayload(io, url, out score);
-        }
-        finally
-        {
-            if (payload != start) io.Seek(start);
-        }
-    }
-
-    private static DemuxerInfo? ProbePayload(IOReader io, string url, out int bestScore)
-    {
         for (int size = 2048; ; size *= 2)
         {
             var data = io.Peek(size);
-            bool last = data.Length < size || size >= 1 << 20;
-            DemuxerInfo? best = null;
-            bool undecided = false;
-            bestScore = 0;
-            foreach (var d in s_demuxers)
-            {
-                int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
-                undecided |= score == DemuxerInfo.Undecided;
-                if (d.Name != "image2" && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null && d.ProbeFile is null ? 50 : 1);
-                if (score > bestScore) (best, bestScore) = (d, score);
-                else if (score == bestScore) best = null; // as in C, a tie finds nothing
-            }
-            if (best is not null && bestScore > (last ? 0 : 25) && (last || !undecided)) return best;
+            bool last = data.Length < size || size >= ProbeMax;
+            var best = Probe(data, url, out score, out bool undecided);
+            if (best is not null && score > (last ? 0 : 25) && (last || !undecided)) return best;
             if (last) return null;
         }
     }
 
-    /// <summary>av_probe_input_format3 on stream payload (no file name).</summary>
-    internal static (DemuxerInfo?, int Score) ProbeData(ReadOnlySpan<byte> data)
+    /// <summary>PROBE_BUF_MAX.</summary>
+    private const int ProbeMax = 1 << 20;
+
+    /// <summary>probe_input_format_internal of an opened input.</summary>
+    private static DemuxerInfo? Probe(ReadOnlySpan<byte> data, string url, out int bestScore, out bool undecided)
     {
+        int extensionScore = 1;
+        bool behindId3 = false;
+        while (data.Length > 10 && Id3.IsV2(data))
+        {
+            int tag = Id3.V2TagLength(data);
+            if (data.Length > tag + 16)
+            {
+                if (data.Length < 2L * tag + 16) extensionScore = 24;
+                data = data[tag..];
+                continue;
+            }
+            // the tag does not end here, so little is known: the extension counts more
+            (extensionScore, behindId3) = tag >= ProbeMax ? (50, false) : (24, true);
+            break;
+        }
         DemuxerInfo? best = null;
-        int bestScore = 0;
+        undecided = false;
+        bestScore = 0;
         foreach (var d in s_demuxers)
         {
-            int score = d.ProbeFile?.Invoke(data, "") ?? d.Probe?.Invoke(data) ?? 0;
+            if (d.NoFile && d.Name != "image2") continue;
+            int score = d.ProbeFile?.Invoke(data, url) ?? d.Probe?.Invoke(data) ?? 0;
+            if (score == DemuxerInfo.Undecided) (undecided, score) = (true, 0);
+            if (d.Name != "image2" && d.MatchesExtension(url)) score = Math.Max(score, d.Probe is null && d.ProbeFile is null ? 50 : extensionScore);
             if (score > bestScore) (best, bestScore) = (d, score);
-            else if (score == bestScore) best = null;
+            else if (score == bestScore) best = null; // as in C, a tie finds nothing
         }
-        return (best, bestScore);
+        if (behindId3) bestScore = Math.Min(24, bestScore);
+        return best;
     }
+
+    /// <summary>av_probe_input_format3 on stream payload (no file name).</summary>
+    internal static (DemuxerInfo?, int Score) ProbeData(ReadOnlySpan<byte> data) => (Probe(data, "", out int score, out _), score);
 
     public static Muxer CreateMuxer(string url, string? format = null, CodecOptions? options = null)
     {

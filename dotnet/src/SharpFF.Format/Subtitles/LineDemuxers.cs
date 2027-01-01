@@ -70,7 +70,7 @@ internal sealed class MicroDvdDemuxer : SubtitleDemuxer
 
 internal sealed class SubViewer1Demuxer : SubtitleDemuxer
 {
-    public static int Probe(ReadOnlySpan<byte> p) => p.IndexOf("******** START SCRIPT ********"u8) >= 0 ? 50 : 0;
+    public static int Probe(ReadOnlySpan<byte> p) => (p.IndexOf((byte)0) is >= 0 and var end ? p[..end] : p).IndexOf("******** START SCRIPT ********"u8) >= 0 ? 50 : 0;
 
     public override void ReadHeader()
     {
