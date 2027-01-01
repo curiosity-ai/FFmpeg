@@ -683,6 +683,7 @@ internal sealed partial class Vp9Encoder
             for (arf = 0; arf < Vp9Common.RefFrames; arf++)
                 if (arf != AltFbIdx && arf != LstFbIdx && arf != GldFbIdx && !gf.ArfIndexStack.AsSpan(0, gf.StackSize).Contains(arf)) break;
         gf.TopArfIdx = arf;
+        if (UseSvc && Svc.UseRefFrameConfig && Svc.LayeringMode == Vp9Svc.Bypass) return Svc.UpdateBufferSlot & 255;
         return Slot(RefreshLastFrame, LstFbIdx) | Slot(RefreshGoldenFrame, GldFbIdx) | Slot(RefreshAltRefFrame, arf);
     }
 

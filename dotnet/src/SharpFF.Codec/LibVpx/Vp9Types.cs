@@ -201,6 +201,14 @@ internal class VpxReferenceConfig
     public int UpdateBufferSlot, LastIdx, GoldenIdx = 1, AltRefIdx = 2;
     public bool ReferenceLast, ReferenceGolden, ReferenceAltRef;
     public long Duration;
+
+    /// <summary>Takes over what the application has chosen, as ctrl_set_svc_ref_frame_config does.</summary>
+    public void CopyChoices(VpxReferenceConfig from)
+    {
+        (UpdateBufferSlot, LastIdx, GoldenIdx, AltRefIdx) = (from.UpdateBufferSlot, from.LastIdx, from.GoldenIdx, from.AltRefIdx);
+        (ReferenceLast, ReferenceGolden, ReferenceAltRef) = (from.ReferenceLast, from.ReferenceGolden, from.ReferenceAltRef);
+        Duration = from.Duration;
+    }
 }
 
 /// <summary>struct lookahead_entry: a source picture; its times are in units of 1/10000000 s.</summary>

@@ -313,6 +313,20 @@ public class LibVpxEncoderTests
         Vp9(Clip("motion"), "-cpu-used 6 " + options);
     }
 
+    /// <summary>The application chooses what each picture refers to and replaces; what it leaves out is 0.</summary>
+    [Theory]
+    [InlineData("rfc_update_buffer_slot=3:rfc_lst_fb_idx=0:rfc_gld_fb_idx=1:rfc_alt_fb_idx=2:rfc_reference_last=1:rfc_reference_golden=1")]
+    [InlineData("rfc_update_buffer_slot=40:rfc_lst_fb_idx=3:rfc_gld_fb_idx=5:rfc_alt_fb_idx=2:rfc_reference_last=1:rfc_reference_alt_ref=1")]
+    [InlineData("rfc_update_buffer_slot=1:rfc_reference_last=1:rfc_reference_golden=1")]
+    public void ReferencesOfFrame(string config)
+    {
+        NeedsReference();
+        string options = $"-vf metadata=add:key=ref-frame-config:value={config.Replace(":", "\\\\:")} " +
+            "-ts-parameters ts_number_layers=2:ts_target_bitrate=120,200:ts_rate_decimator=2,1:ts_periodicity=2:ts_layer_id=0,1";
+        Vp9(Clip("motion"), "-deadline realtime -cpu-used 7 -minrate 200k -maxrate 200k " + options);
+        Vp9(Clip("motion"), options);
+    }
+
     /// <summary>A layer that does not exist is only a warning in C, and VP9 keeps it all the same.</summary>
     [Theory]
     [InlineData(1)]

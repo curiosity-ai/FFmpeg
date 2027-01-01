@@ -310,6 +310,8 @@ namespace SharpFF.Codec.LibVpx
             _layerFlags[3] = VpxFlags.NoRefLast | VpxFlags.NoUpdateLast | noUpdateOther | (mode == 3 ? VpxFlags.NoRefAltRef : 0);
         }
 
+        private VpxReferenceConfig? _references;
+
         /// <summary>vpx_parse_ref_frame_config: which references a frame uses and replaces.</summary>
         private void ReadReferences(string text)
         {
@@ -318,7 +320,8 @@ namespace SharpFF.Codec.LibVpx
                 Log.Warn("Ignoring ref-frame-config for a non-VP9 codec");
                 return;
             }
-            var svc = _codec.UseReferenceConfig();
+            // what a picture does not name stays as the last one set it, at first 0
+            var svc = _references ??= new VpxReferenceConfig { GoldenIdx = 0, AltRefIdx = 0 };
             foreach (var pair in text.Split(':'))
             {
                 int split = pair.IndexOf('=');
@@ -336,6 +339,7 @@ namespace SharpFF.Codec.LibVpx
                     case "rfc_reference_duration": svc.Duration = value; break;
                 }
             }
+            _codec.UseReferenceConfig().CopyChoices(svc);
         }
 
         // --- regions of interest ---
