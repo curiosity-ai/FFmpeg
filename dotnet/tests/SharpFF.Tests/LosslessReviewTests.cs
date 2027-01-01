@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using SharpFF.Codec;
 using SharpFF.Util;
 using static SharpFF.Tests.Reference;
 
@@ -54,6 +55,11 @@ public class LosslessReviewTests
         else if (options.Contains("tiff") || options.Contains("zlib")) Assert.Equal(0, Transcode.Transcoder.Run(Transcode.ToolOptions.Parse(args)));
         else AssertSame(file, options + " -f framecrc", options.Contains("roq") ? "-cpuflags 0" : ""); // the vector code of ELBG breaks ties in another order
     }
+
+    [Theory]
+    [InlineData("2.1")]
+    [InlineData("7.1")]
+    public void AlacLayouts(string layout) => AssertSame(Stereo, $"-af aformat=channel_layouts={layout} -c:a alac -f framecrc");
 
     /// <summary>Generic options reach translated decoders and the ones with a tolerance for missing data.</summary>
     [Theory]
@@ -394,4 +400,28 @@ public class LosslessReviewTests
     public void HuffYuvOnePixel(string format) =>
         AssertSame(Media("review-testsrc.nut", "-f lavfi -i testsrc2=s=64x48:r=5:d=1 -pix_fmt yuv420p -c:v rawvideo"),
             $"-vf crop=1:1:exact=1,setsar=1,format={format} -sws_flags accurate_rnd+bitexact -c:v ffvhuff -strict -2 -f framecrc");
+
+    /// <summary>The formats, rates and layouts that the C encoders list decide what an encoder is given, in this order.</summary>
+    [Fact]
+    public void EncoderConfigurations()
+    {
+        List<string> bad = [];
+        foreach (var e in CodecRegistry.Encoders)
+        {
+            string help = ExecAny(Path.Combine(RefDir, "ffmpeg"), "-hide_banner", "-h", "encoder=" + e.Name).Output is { } o ? Encoding.UTF8.GetString(o) : "";
+            if (!help.Contains("Encoder " + e.Name + " ")) continue; // of the second reference build
+            string C(string what) => help.Split('\n').FirstOrDefault(l => l.Contains("Supported " + what + ":")) is { } l ? l[(l.IndexOf(':') + 1)..].Trim() : "";
+            void Check(string what, IEnumerable<string>? port)
+            {
+                string p = string.Join(' ', port ?? []), c = C(what);
+                if (p != c) bad.Add($"{e.Name} {what}: C '{c}' port '{p}'");
+            }
+            Check("pixel formats", e.PixelFormats?.Select(static f => PixelFormats.GetName(f)));
+            Check("sample formats", e.SampleFormats?.Select(static f => f.Name));
+            Check("sample rates", e.SampleRates?.Select(static r => r.ToString()));
+            Check("channel layouts", e.ChannelLayouts?.Select(static l => l.ToString()));
+            Check("framerates", e.FrameRates?.Select(static r => $"{r.Num}/{r.Den}"));
+        }
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
+    }
 }
