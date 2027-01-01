@@ -29,7 +29,7 @@ public sealed class AiffDemuxer : PcmDemuxerBase
 
     private static CodecId IdForBits(int bps) => bps switch { <= 8 => CodecId.Pcm_s8, <= 16 => CodecId.Pcm_s16be, <= 24 => CodecId.Pcm_s24be, <= 32 => CodecId.Pcm_s32be, _ => CodecId.None };
 
-    private void ReadMeta(string key, long size) => Metadata[key] = RiffReader.CString(AudioFileTags.ReadChunk(IO, size));
+    private void ReadMeta(string key, long size) => Meta.Set(Metadata, key, RiffReader.CString(AudioFileTags.ReadChunk(IO, size)));
 
     /// <summary>get_aiff_header: the COMM chunk; returns the number of sound data frames.</summary>
     private int ReadCommon(long size, uint version)
@@ -229,7 +229,7 @@ public sealed class AiffMuxer : Muxer
 
     private void PutMeta(string key, string tag)
     {
-        if (!Metadata.TryGetValue(key, out var v)) return;
+        if (Meta.Get(Metadata, key) is not { } v) return;
         var b = Encoding.UTF8.GetBytes(v);
         IO.WriteTag(tag);
         IO.WriteU32BE((uint)(b.Length + 1 & ~1));

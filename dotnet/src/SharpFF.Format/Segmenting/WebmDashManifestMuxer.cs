@@ -15,7 +15,7 @@ internal sealed class WebmDashManifestMuxer : Muxer
 
     public override bool TsNegative => false;
 
-    private static string? Get(MediaStream st, string key) => st.Metadata.GetValueOrDefault(Prefix + key);
+    private static string? Get(MediaStream st, string key) => Meta.Get(st.Metadata, Prefix + key);
     private static string? Escaped(MediaStream st, string key) => Get(st, key) is { } s ? OptionText.EscapeXml(s, true).Replace("&apos;", "'") : null;
     private static SharpFFException Invalid(string s = "The input lacks metadata of the webm_dash_manifest demuxer") => SharpFFException.InvalidArgument(s);
 
@@ -98,7 +98,7 @@ internal sealed class WebmDashManifestMuxer : Muxer
         if (video) (width, height) = (!_live && Matches(set, s => s.Par.Width == par.Width), !_live && Matches(set, s => s.Par.Height == par.Height));
         else rate = !_live && Matches(set, s => s.Par.SampleRate == par.SampleRate);
         io.WriteUtf8($"<AdaptationSet id=\"{id}\" mimeType=\"{type}/webm\" codecs=\"{CodecDescriptors.GetName(par.CodecId)}\"");
-        if (st.Metadata.TryGetValue("language", out var lang)) io.WriteUtf8($" lang=\"{OptionText.EscapeXml(lang, true).Replace("&apos;", "'")}\"");
+        if (Meta.Get(st.Metadata, "language") is { } lang) io.WriteUtf8($" lang=\"{OptionText.EscapeXml(lang, true).Replace("&apos;", "'")}\"");
         if (video && width) io.WriteUtf8($" width=\"{par.Width}\"");
         if (video && height) io.WriteUtf8($" height=\"{par.Height}\"");
         if (!video && rate) io.WriteUtf8($" audioSamplingRate=\"{par.SampleRate}\"");

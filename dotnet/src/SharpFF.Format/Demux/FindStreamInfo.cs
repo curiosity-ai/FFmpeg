@@ -784,7 +784,7 @@ public abstract partial class Demuxer
         if (end != FFConst.NoPts && start > end) return null;
         var c = Chapters.Find(x => x.Id == id);
         if (c is null) Chapters.Add(c = new());
-        if (title is not null) c.Metadata["title"] = title;
+        if (title is not null) Meta.Set(c.Metadata, "title", title);
         (c.Id, c.TimeBase, c.Start, c.End) = (id, timeBase, start, end);
         return c;
     }

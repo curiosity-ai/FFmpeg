@@ -204,7 +204,7 @@ internal sealed class Mp3Demuxer : Demuxer
         if (IO.ReadU16BE() == crc)
         {
             int n = version.IndexOf((byte)0);
-            st.Metadata["encoder"] = Encoding.Latin1.GetString(n < 0 ? version : version[..n]);
+            Meta.Set(st.Metadata, "encoder", Encoding.Latin1.GetString(n < 0 ? version : version[..n]));
         }
     }
 
@@ -233,7 +233,7 @@ internal sealed class Mp3Demuxer : Demuxer
                 value = v;
                 break;
             }
-        value ??= Metadata.GetValueOrDefault("iTunSMPB");
+        value ??= Meta.Get(Metadata, "iTunSMPB");
         if (value is null || !Id3.ParseSmpb(value, out long priming, out long remainder, out long samples)) return;
         if (priming > 16384 || samples == 0 || _frames != 0 && priming + samples + remainder != _frames * (long)spf) return;
         sti.StartSkipSamples = priming + MpaHeader.DecoderDelay;

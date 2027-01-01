@@ -140,7 +140,7 @@ internal sealed class OutputFile : IDisposable
             }
             var program = mux.Programs.Find(x => x.Id == id);
             if (program is null) mux.Programs.Add(program = new(id));
-            if (title is not null) program.Metadata["title"] = title;
+            if (title is not null) Meta.Set(program.Metadata, "title", title);
             foreach (int i in streams)
                 if ((uint)i >= (uint)Streams.Count) Log.Error($"stream index {i} is not valid");
                 else if (!program.StreamIndexes.Contains(i)) program.StreamIndexes.Add(i);

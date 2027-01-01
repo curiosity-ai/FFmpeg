@@ -211,7 +211,7 @@ public static class RiffReader
             var value = new byte[Math.Min(len, avail)];
             int got = io.ReadExact(value);
             if (got != len) Log.Warn("premature end of file while reading INFO tag");
-            metadata[TagString(code)] = CString(value.AsSpan(0, got));
+            Meta.Set(metadata, TagString(code), CString(value.AsSpan(0, got)));
         }
         return true;
     }

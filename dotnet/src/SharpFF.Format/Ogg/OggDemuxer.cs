@@ -106,7 +106,7 @@ public sealed partial class OggDemuxer : Demuxer
             return true;
         }
         if (Chapters.Find(c => c.Id == id) is not { } ch) return false;
-        ch.Metadata["title"] = title;
+        Meta.Set(ch.Metadata, "title", title);
         return true;
     }
 

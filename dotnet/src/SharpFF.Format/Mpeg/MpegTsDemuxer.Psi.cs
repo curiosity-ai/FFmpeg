@@ -484,8 +484,8 @@ internal sealed partial class MpegTsDemuxer
                 if (tag == 0x48 && r.Get8(next) >= 0 && ReadString(ref r, next) is { } provider && ReadString(ref r, next) is { } name)
                 {
                     var prg = NewProgram(sid);
-                    prg.Metadata["service_name"] = name;
-                    prg.Metadata["service_provider"] = provider;
+                    Meta.Set(prg.Metadata, "service_name", name);
+                    Meta.Set(prg.Metadata, "service_provider", provider);
                 }
                 r.Pos = next;
             }
@@ -685,7 +685,7 @@ internal sealed partial class MpegTsDemuxer
                 data[i * 5 + 4] = e[3];         // subtitling type
             }
         }
-        st.Metadata["language"] = Language(language[..(count * 4 - 1)]) ?? "";
+        Meta.Set(st.Metadata, "language", Language(language[..(count * 4 - 1)]) ?? "");
         ParametersChanged(st);
         return true;
     }
@@ -735,7 +735,7 @@ internal sealed partial class MpegTsDemuxer
             {
                 if (d.Length < 4) return false;
                 // always overrides the language of an ISO 639 descriptor
-                if (d.Length >= 5 && Language(d.Slice(2, 3)) is { } text) st.Metadata["language"] = text;
+                if (d.Length >= 5 && Language(d.Slice(2, 3)) is { } text) Meta.Set(st.Metadata, "language", text);
             }
         }
         else if (d[0] == 0x15) (par.CodecId, par.CodecType) = (CodecId.Ac4, MediaType.Audio);

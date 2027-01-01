@@ -153,15 +153,15 @@ public static class Id3
             var pkt = new Packet { StreamIndex = st.Index, Flags = PacketFlags.Key };
             pkt.CopyFrom(p.Data);
             st.AttachedPic = pkt;
-            if (p.Description.Length > 0) st.Metadata["title"] = p.Description;
-            st.Metadata["comment"] = p.Type;
+            if (p.Description.Length > 0) Meta.Set(st.Metadata, "title", p.Description);
+            Meta.Set(st.Metadata, "comment", p.Type);
         }
         for (int i = 0; i < extra.Chapters.Count; i++)
         {
             var c = extra.Chapters[i];
             var ch = new Chapter { Id = i, Start = c.Start, End = c.End, TimeBase = new(1, 1000) };
-            ch.Metadata["title"] = c.Id;
-            foreach (var (k, v) in c.Metadata) ch.Metadata[k] = v;
+            Meta.Set(ch.Metadata, "title", c.Id);
+            foreach (var (k, v) in c.Metadata) Meta.Set(ch.Metadata, k, v);
             d.Chapters.Add(ch);
         }
         AddPrivate(extra, d.Metadata);
@@ -470,8 +470,8 @@ public static class Id3
             Set("album", b.Slice(63, 30));
             Set("date", b.Slice(93, 4));
             Set("comment", b.Slice(97, 30));
-            if (b[125] == 0 && b[126] != 0) metadata["track"] = b[126].ToString();
-            if (b[127] < s_genres.Length) metadata["genre"] = s_genres[b[127]];
+            if (b[125] == 0 && b[126] != 0) Meta.Set(metadata, "track", b[126].ToString());
+            if (b[127] < s_genres.Length) Meta.Set(metadata, "genre", s_genres[b[127]]);
         }
         io.Seek(pos);
 
@@ -479,7 +479,7 @@ public static class Id3
         {
             int n = s.IndexOf((byte)0);
             var v = Encoding.Latin1.GetString(n < 0 ? s : s[..n]).TrimEnd(' ');
-            if (v.Length > 0) metadata[key] = v;
+            if (v.Length > 0) Meta.Set(metadata, key, v);
         }
     }
 
@@ -525,7 +525,7 @@ public static class Id3
             else
             {
                 var v = io.ReadBytes((int)len);
-                metadata[key.ToString()] = Encoding.UTF8.GetString(v).TrimEnd('\0');
+                Meta.Set(metadata, key.ToString(), Encoding.UTF8.GetString(v).TrimEnd('\0'));
             }
         }
         return file - size - ((flags & 1u << 31) != 0 ? 32 : 0);
@@ -537,7 +537,7 @@ public static class Id3
         int n = Array.IndexOf(d, (byte)0);
         if (n < 0 || n + 1 >= d.Length) { Log.Warn($"Skipping binary tag '{key}'."); return; }
         string name = Encoding.UTF8.GetString(d, 0, n);
-        st.Metadata[key] = name;
+        Meta.Set(st.Metadata, key, name);
         var data = d.AsSpan(n + 1);
         var id = Path.GetExtension(name).ToLowerInvariant() switch // ff_guess_image2_codec, usual cover formats
         {

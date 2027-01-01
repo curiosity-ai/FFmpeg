@@ -122,7 +122,7 @@ internal sealed class ConcatDemuxer : Demuxer
                 case "file_packet_meta":
                     File();
                     string key = Keyword(line, ref p);
-                    file!.Metadata[key] = Token();
+                    Meta.Set(file!.Metadata, key, Token());
                     break;
                 case "file_packet_metadata":
                     File();
@@ -143,7 +143,7 @@ internal sealed class ConcatDemuxer : Demuxer
                 case "stream_meta":
                     var target = Stream();
                     string tag = Keyword(line, ref p);
-                    target.Metadata[tag] = Token();
+                    Meta.Set(target.Metadata, tag, Token());
                     break;
                 case "stream_codec":
                     string codec = Keyword(line, ref p);
@@ -191,8 +191,8 @@ internal sealed class ConcatDemuxer : Demuxer
         var f = _files[n];
         if (_timeMetadata)
         {
-            f.Metadata["lavf.concatdec.start_time"] = f.Start.ToString();
-            if (f.Duration != NoPts) f.Metadata["lavf.concatdec.duration"] = f.Duration.ToString();
+            Meta.Set(f.Metadata, "lavf.concatdec.start_time", f.Start.ToString());
+            if (f.Duration != NoPts) Meta.Set(f.Metadata, "lavf.concatdec.duration", f.Duration.ToString());
         }
         f.Packed = f.Metadata.Count > 0 ? Packet.PackDictionary(f.Metadata) : null;
         MatchStreams();
@@ -213,7 +213,7 @@ internal sealed class ConcatDemuxer : Demuxer
         st.Par = source.Par.Clone();
         (st.RealFrameRate, st.AvgFrameRate, st.SampleAspectRatio) = (source.RealFrameRate, source.AvgFrameRate, source.SampleAspectRatio);
         st.SetTimeBase(source.TimeBase.Num, source.TimeBase.Den);
-        foreach (var (k, v) in source.Metadata) st.Metadata[k] = v;
+        foreach (var (k, v) in source.Metadata) Meta.Set(st.Metadata, k, v);
         ParametersChanged(st);
     }
 

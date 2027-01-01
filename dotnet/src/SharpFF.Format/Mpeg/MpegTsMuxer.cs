@@ -132,15 +132,15 @@ internal sealed partial class MpegTsMuxer : Muxer
         bool discontinuity = (_flags & TsFlags.Discontinuity) != 0;
         (_pat, _nit, _sdt) = (new(0, discontinuity), new(0x10, discontinuity), new(0x11, discontinuity));
         if (_m2ts && Programs.Count > 1) throw SharpFFException.InvalidArgument("Only one program is allowed in m2ts mode!");
-        _networkName = EncodeString(Metadata.GetValueOrDefault("service_provider", "FFmpeg"));
+        _networkName = EncodeString((Meta.Get(Metadata, "service_provider") ?? "FFmpeg"));
         _services = new Service[Math.Max(Programs.Count, 1)];
         int left = SectionLength - 3;
         for (int i = 0; i < _services.Length; i++)
         {
             var program = Programs.Count > 0 ? Programs[i] : null;
             var meta = program?.Metadata ?? Metadata;
-            byte[] provider = EncodeString(meta.GetValueOrDefault("service_provider", "FFmpeg"));
-            byte[] name = EncodeString(meta.GetValueOrDefault("service_name") ?? meta.GetValueOrDefault("title") ?? $"Service{i + 1:00}");
+            byte[] provider = EncodeString((Meta.Get(meta, "service_provider") ?? "FFmpeg"));
+            byte[] name = EncodeString(Meta.Get(meta, "service_name") ?? Meta.Get(meta, "title") ?? $"Service{i + 1:00}");
             left -= 10 + provider[0] + name[0];
             if (left < 0) throw SharpFFException.InvalidArgument("Too long service or provider name");
             _services[i] = new(program?.Id ?? serviceId, program, new(pmtPid + i, discontinuity), provider, name, _tablesVersion);

@@ -34,7 +34,7 @@ internal sealed partial class FlvDemuxer
     {
         foreach (var k in Metadata.Keys)
             if (k.Equals(key, StringComparison.OrdinalIgnoreCase)) { Metadata.Remove(k); break; }
-        Metadata[key] = value;
+        Meta.Set(Metadata, key, value);
     }
 
     private void AddKeyframesIndex()

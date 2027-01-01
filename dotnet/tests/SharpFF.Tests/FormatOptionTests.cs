@@ -34,7 +34,7 @@ public class FormatOptionTests
     public void RawVideoOptions() => Run("""
         crc|-i fate:mpeg4/demo.m4v -c copy -bitexact -f framecrc
         crc|-framerate ntsc -i fate:mpeg4/demo.m4v -c copy -bitexact -f framecrc
-        crc|-framerate 30000/1001 -raw_packet_size 77 -i fate:h264-conformance/aud_mw_e.264 -c copy -bitexact -f framecrc
+        crc|-framerate 30000/1001 -raw_packet_size 77 -i fate:h264-conformance/AUD_MW_E.264 -c copy -bitexact -f framecrc
         crc|-framerate pal -i fate:av1/still_picture_rgb.obu -c copy -bitexact -f framecrc
         """);
 
@@ -61,5 +61,38 @@ public class FormatOptionTests
         nut|-i fate:svq3/Vertical400kbit.sorenson3.mov -c copy -bitexact
         ffmeta|-i fate:ds2/olympus-lp.ds2 -bitexact -f ffmetadata
         ffmeta|-i fate:dss/sp.dss -bitexact -f ffmetadata
+        """);
+
+    /// <summary>Formats with discontinuous timestamps: a first packet that is far from 0 is moved to 0.</summary>
+    [Fact]
+    public void FirstTimestamp() => Run("""
+        crc|-seek_timestamp 1 -ss 1.2 -i fate:aac/latm_000000001180bc60.mpg -c copy -bitexact -f framecrc
+        crc|-itsoffset 20 -i TS -map 0 -c copy -bitexact -f framecrc
+        crc|-itsoffset 5 -i TS -map 0 -c copy -bitexact -f framecrc
+        """);
+
+    /// <summary>avio_seek fails shortly behind the end of a file and succeeds far behind it.</summary>
+    [Fact]
+    public void SeekBehindTheEnd() => Run("""
+        crc|-ss 0.7 -i fate:wav/wrong-avg-byterate.wav -c copy -bitexact -f framecrc
+        crc|-ss 1.7 -copyts -i fate:wav/wrong-avg-byterate.wav -c copy -bitexact -f framecrc
+        crc|-ss 30 -i fate:wav/wrong-avg-byterate.wav -c copy -bitexact -f framecrc
+        """);
+
+    /// <summary>Timed ID3 has no track in MP4: its packets become emsg boxes.</summary>
+    [Fact]
+    public void EventMessages() => Run("""
+        mp4|-i fate:mpegts/id3.ts -map 0 -c copy -bitexact
+        mov|-i fate:mpegts/id3.ts -map 0 -c copy -bitexact
+        mp4|-i fate:mpegts/id3.ts -map 0 -c copy -movflags frag_keyframe+empty_moov -bitexact
+        """);
+
+    /// <summary>The names of metadata are not case-sensitive.</summary>
+    [Fact]
+    public void MetadataCase() => Run("""
+        ts|-i fate:musepack/inside-mp7.mpc -t 1 -c copy -bitexact
+        ts|-i fate:musepack/inside-mp7.mpc -t 1 -c copy -metadata SERVICE_name=x -metadata Service_Provider=y -bitexact
+        wav|-i fate:musepack/inside-mp7.mpc -t 1 -metadata Umid=0x0102 -metadata Coding_History=y -metadata Time_Reference=33 -write_bext 1 -bitexact
+        avi|-i fate:musepack/inside-mp7.mpc -t 1 -metadata:s:a TITLE=x -metadata:s:a Language=ger -c:a pcm_s16le -bitexact
         """);
 }
