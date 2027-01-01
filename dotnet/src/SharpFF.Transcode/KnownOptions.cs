@@ -17,7 +17,7 @@ internal static partial class KnownOptions
         "max_prediction_order max_size max_streams max_stts_delta max_ts_probe max_webp_delay mbs_per_slice merge_pmt_versions metadata_header_padding " +
         "min_delay min_frag_duration min_partition_order min_prediction_order mixing_level moov_size mov_gamma movflags movie_timescale mpegts_copyts " +
         "mpegts_flags mpegts_m2ts_mode mpegts_original_network_id mpegts_pcr_pid mpegts_pmt_start_pid mpegts_service_id mpegts_service_type " +
-        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period non_deterministic page page_duration pat_period packetsize password preload " +
+        "mpegts_start_pid mpegts_transport_stream_id multi_dim_quant muxrate omit_video_pes_length original nit_period non_deterministic operating_point page page_duration pat_period packetsize password preload " +
         "pattern_type pcr_period peak_block_size peak_format peak_ppv pes_payload_size pixel_format pred prediction_order_method probesize profile q " +
         "qmax qmin qscale qtable quant_mat raw_packet_size remap_mode remap_optimizer request_sample_fmt reserve_index_space resync_size rf64 " +
         "rice_history_bug rle room_type sample_rate scan_all_pmts scte20 sdt_period seek2any side_data_prefer_packet seek_flags seek_streams_individually serial_offset " +
@@ -55,7 +55,7 @@ internal static partial class KnownOptions
 
     /// <summary>The options of libswscale that no codec or container has too; they go to every scale filter of a simple graph and to the one of -s.</summary>
     public static readonly string[] Scaler = ["sws_flags", "sws_dither", "scaler", "scaler_sub", "param0", "param1", "alphablend", "intent", "sws_backends",
-        "src_range", "dst_range", "src_v_chr_pos", "src_h_chr_pos", "dst_v_chr_pos", "dst_h_chr_pos"];
+        "srcw", "srch", "dstw", "dsth", "src_format", "dst_format", "src_range", "dst_range", "src_v_chr_pos", "src_h_chr_pos", "dst_v_chr_pos", "dst_h_chr_pos"];
 
     public static bool Contains(string name) => s_names.Contains(name) || s_containers.Contains(name) || Scaler.Contains(name) || SharpFF.Codec.CodecOptions.IsDecoderOption(name);
 }

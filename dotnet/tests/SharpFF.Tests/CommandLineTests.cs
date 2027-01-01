@@ -255,4 +255,37 @@ public class CommandLineTests
         foreach (string f in (string[])[m2v, mp4])
             Run($"crc|-xerror -threads 1 -idct simple -i {f} -c:v rawvideo -threads 1 -bitexact -f null");
     }
+
+    /// <summary>Parameters that change within a stream: aspect ratio, channels with their downmix levels, -reinit_filter.</summary>
+    [Fact]
+    public void Changes()
+    {
+        string pattern = "";
+        foreach (int i in (int[])[0, 1, 2])
+            pattern = Reference.Media($"cli-sar{i}.pcx", $"-f lavfi -i testsrc2=s=32x32:d=0.04 -vf setsar={(i == 0 ? 0 : i + 1)}/1 -c:v pcx").Replace("sar2", "sar%d");
+        foreach (string e in (string[])["pcx", "dpx", "gif", "mpeg2video -g 1", "mpeg4 -g 1", "mjpeg", "exr"])
+            Run($"crc|-i {pattern} -c:v {e} -sws_flags bicubic+accurate_rnd+bitexact -threads 1 -bitexact -f framecrc");
+        string mono = Reference.Media("cli-mono.ac3", "-f lavfi -i sine=440:r=44100:d=0.2 -ac 1 -c:a ac3 -cpuflags 0"), six = Reference.Media("cli-six.ac3", "-f lavfi -i sine=440:r=44100:d=0.2 -ac 6 -c:a ac3 -cpuflags 0");
+        string both = Path.Combine(Path.GetDirectoryName(mono)!, "cli-mix.ac3");
+        if (!File.Exists(both)) File.WriteAllBytes(both, [.. File.ReadAllBytes(mono), .. File.ReadAllBytes(six), .. File.ReadAllBytes(mono)]);
+        Run($"""
+            crc|-c:a ac3_fixed -i {both} -c:a pcm_s16le -bitexact -f framecrc
+            crc|-c:a ac3_fixed -i {both} -filter_complex asplit[a][b] -map [a] -map [b] -c:a pcm_s16le -bitexact -f framecrc
+            crc|-c:a ac3_fixed -i {both} -af aresample=clev=0.1 -ac 2 -c:a pcm_s16le -bitexact -f framecrc
+            crc|-reinit_filter 0 -c:a ac3_fixed -i {both} -c:a pcm_s16le -bitexact -f framecrc
+            crc|-drop_changed 1 -c:a ac3_fixed -i {both} -c:a pcm_s16le -bitexact -f framecrc
+            """);
+    }
+
+    /// <summary>Options of libswscale and libswresample go to the filters only when neither a codec nor a container has them.</summary>
+    [Fact]
+    public void FilterOptions() => Run("""
+        crc|-i WAV -cutoff 0.5 -ar 32000 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -async:a 1 -ar 32000 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i WAV -async 1 -ar 32000 -c:a pcm_s16le -bitexact -f framecrc
+        crc|-i MP4E -srcw 3 -s 100x80 -c:v rawvideo -bitexact -f framecrc
+        crc|-i MP4E -an -frames:v 2 -sws_flags area -sws_flags +accurate_rnd+bitexact -s 100x80 -c:v rawvideo -bitexact -f framecrc
+        crc|-i MP4E -an -frames:v 2 -sws_flags:v area -s 100x80 -c:v rawvideo -bitexact -f framecrc
+        crc|-operating_point 1 -i MP4E -c copy -bitexact -f framecrc
+        """);
 }

@@ -188,9 +188,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         var (enc, o) = (EncoderInfo!, File.Options);
         if (graph is null)
         {
-            var format = o.FormatOptions();
-            foreach (var x in Options) format.TryAdd(x.Key, x.Value);
-            string resample = string.Join(':', format.Where(static x => x.Key != "flags" && FilterRegistry.IsOption("aresample", x.Key)).Select(static x => $"{x.Key}={x.Value}"));
+            string resample = o.FilterOptions(static k => k != "flags" && FilterRegistry.IsOption("aresample", k));
             _runner = new(For("filter") ?? (Type == MediaType.Video ? "null" : "anull"), true, resample);
             graph = _runner.Outputs[0];
             if (_runner.Inputs[0].Type != Type || graph.Type != Type) throw SharpFFException.InvalidArgument($"Media type mismatch between the filtergraph and the {Type} stream");
@@ -198,7 +196,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         else if (For("filter") is { } filter)
             throw SharpFFException.InvalidArgument($"Filtergraph '{filter}' was specified through the -vf/-af/-filter option for output stream {File.Index}:{St.Index}, which is fed from a complex filtergraph. -vf/-af/-filter and -filter_complex cannot be used together for the same stream.");
         else _runner = graph.Runner;
-        graph.ScaleOptions = string.Join(':', KnownOptions.Scaler.Where(Options.ContainsKey).Select(x => $"{x}={Options[x]}"));
+        graph.ScaleOptions = o.FilterOptions(KnownOptions.Scaler.Contains);
         (graph.Target, graph.Name) = (this, $"#{File.Index}:{St.Index}");
         (graph.TrimStart, graph.TrimDuration) = (File.StartTime, File.RecordingTime);
         graph.TsOffset = File.StartTime == FFConst.NoPts ? 0 : File.StartTime;
@@ -338,7 +336,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
             if (enc.AlphaModes is { } modes && p.AlphaMode != 0 && !modes.Contains(p.AlphaMode) && PixelFormats.Get(p.PixelFormat).Has(PixFmtFlags.Alpha))
                 throw SharpFFException.InvalidArgument($"Specified alpha mode '{(p.AlphaMode == 1 ? "premultiplied" : "straight")}' is not supported by the {enc.Name} encoder.");
             ColorOptions.ApplyTags(p, Options);
-            p.BitsPerRawSample = bits;
+            p.BitsPerRawSample = _bitsPerRawSample != 0 ? bits : Math.Min(bits, PixelFormats.Get(f.PixelFormat).Comp[0].Depth);
             bool tff = (f.Flags & FrameFlags.TopFieldFirst) != 0;
             bool interlaced = (f.Flags & FrameFlags.Interlaced) != 0 || Options.TryGetValue("flags", out var fl) && (fl.Contains("ilme") || fl.Contains("ildct"));
             p.FieldOrder = !interlaced ? FieldOrder.Progressive : enc.Id == CodecId.Mjpeg ? (tff ? FieldOrder.TT : FieldOrder.BB) : tff ? FieldOrder.TB : FieldOrder.BT;
@@ -346,6 +344,7 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         }
         if (File.Info.GlobalHeader) Options["flags"] = Options.GetValueOrDefault("flags") + "+global_header";
         Encoder = enc.Create(p, f.TimeBase, Options);
+        _sar = p.SampleAspectRatio;
         var par = Encoder.Par;
         if (_tag != 0) par.CodecTag = _tag;
         if (FixedFrameSize && Type == MediaType.Audio && Encoder.FrameSize == 0) par.FrameSize = f.SampleCount;
@@ -398,6 +397,18 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (p.GetSideData(PacketSideDataType.SkipSamples) is null) p.SetSideData(PacketSideDataType.SkipSamples, d[..10]);
     }
 
+    private Rational _sar;
+
+    /// <summary>encode_frame: unlike at the start the aspect ratio is not checked. The muxer keeps the first one.</summary>
+    private void ChangeAspect(Rational sar)
+    {
+        _sar = sar;
+        // with frame threads (ff_frame_thread_encoder_init) the contexts that encode are copies made at the start
+        if (EncoderInfo!.Id is CodecId.Exr or CodecId.Hdr or CodecId.Mjpeg or CodecId.Ljpeg or CodecId.Png or CodecId.Apng or CodecId.Tiff or CodecId.Dvvideo && Options.GetInt("threads", 0) != 1) return;
+        if (ReferenceEquals(St.Par, Encoder!.Par)) St.Par = Encoder.Par.Clone();
+        Encoder.SetSampleAspectRatio(sar);
+    }
+
     /// <summary>frame_encode, after the sync queue. Null flushes the encoder.</summary>
     public void Encode(Frame? f)
     {
@@ -405,7 +416,11 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         if (f is not null && File.RecordingTime != long.MaxValue && MathUtil.CompareTs(f.Pts, f.TimeBase, File.RecordingTime, Rational.TimeBaseQ) >= 0) f = null;
         if (f is not null)
         {
-            if (f.IsVideo) f.PictureType = KeyFrames?.Apply(f) ?? PictureType.None;
+            if (f.IsVideo)
+            {
+                f.PictureType = KeyFrames?.Apply(f) ?? PictureType.None;
+                if (f.SampleAspectRatio != _sar && f.SampleAspectRatio.Num != 0 && _aspect.Num == 0) ChangeAspect(f.SampleAspectRatio);
+            }
             if (FixedFrameSize && Type == MediaType.Audio && f.SampleCount < Encoder!.FrameSize) f = Pad(f, Encoder.FrameSize);
             Encoder!.Send(f);
         }

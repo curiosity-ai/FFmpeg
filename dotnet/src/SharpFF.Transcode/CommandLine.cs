@@ -119,6 +119,14 @@ internal sealed class FileOptions(bool isInput)
         return d;
     }
 
+    /// <summary>sws_dict and swr_opts: they get only what opt_default found neither for a codec nor for a container.</summary>
+    public string FilterOptions(Func<string, bool> wanted)
+    {
+        var d = new Dictionary<string, string>();
+        foreach (var o in Library) if ((o.Use & OptionUse.Scale) != 0 && o.Spec.Length == 0 && wanted(o.Name)) d[o.Name] = o.Value;
+        return string.Join(':', d.Select(static x => $"{x.Key}={x.Value}"));
+    }
+
     private static readonly HashSet<string> s_codecFlags =
     [
         "unaligned", "mv4", "qpel", "loop", "qscale", "recon_frame", "copy_opaque", "frame_duration", "pass1", "pass2", "gray", "psnr", "ildct",
@@ -284,7 +292,10 @@ public sealed class ToolOptions
         bool known = IsLibraryOption(name);
         if (!codec && !format) // the scaler, the resampler, codecs that the reference build lacks
         {
-            if (known && AvOptions.Find(name) == default) f.SetLibrary(new(name, spec, value), flags);
+            if (known && given is "srcw" or "srch" or "dstw" or "dsth" or "src_format" or "dst_format")
+                throw SharpFFException.InvalidArgument("Directly using swscale dimensions/format options is not supported, please use the -s or -pix_fmt options");
+            if (spec.Length > 0 && (KnownOptions.Scaler.Contains(name) || FilterRegistry.IsOption("aresample", name))) return false; // without stream specifiers
+            if (known && AvOptions.Find(name) == default) f.SetLibrary(new(name, spec, value), flags || name is "sws_flags" or "swr_flags");
             return known && AvOptions.Find(name) == default;
         }
         if (!known && !IsLibraryOption(name[1..])) throw SharpFFException.NotSupported($"option -{given} is not implemented");
