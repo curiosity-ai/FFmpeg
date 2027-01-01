@@ -224,7 +224,12 @@ internal abstract partial class MpvEnc : Encoder
         if (Math.Min(Opt.DiaSize, Opt.PreDiaSize) < -64) throw Invalid("ME_MAP size is too small for SAB diamond");
         if (Id == CodecId.H261) Opt.SubCmp = Opt.MeCmp;
         foreach (int t in (ReadOnlySpan<int>)[Opt.PreCmp, Opt.MeCmp, Opt.SubCmp, Opt.MbCmp, Opt.SkipCmp]) CheckCmp(t);
-        if (Has(Flag.IlDct)) CheckCmp(Opt.IldctCmp);
+        if (Has(Flag.IlDct))
+        {
+            CheckCmp(Opt.IldctCmp);
+            // the others have no function for intra macroblocks
+            if ((Opt.IldctCmp & 0xFF) is not (Cmp.Satd or Cmp.Zero or Cmp.Vsad or Cmp.Vsse)) throw Invalid("ildctcmp has to be satd, zero, vsad or vsse");
+        }
         (s.PreCmp, s.MeCmpType, s.SubCmp, s.MbCmp) = (Opt.PreCmp & 0xFF, Opt.MeCmp & 0xFF, Opt.SubCmp & 0xFF, Opt.MbCmp & 0xFF);
         (s.PreCmpChroma, s.MeCmpChroma, s.SubCmpChroma, s.MbCmpChroma) = ((Opt.PreCmp & 256) != 0, (Opt.MeCmp & 256) != 0, (Opt.SubCmp & 256) != 0, (Opt.MbCmp & 256) != 0);
         int q = QuarterSample ? 1 : 0;
