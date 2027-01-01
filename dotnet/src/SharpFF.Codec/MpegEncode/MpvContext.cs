@@ -197,7 +197,9 @@ internal sealed partial class MpvContext
         d._best = old._best;
         d._bitBuf = old._bitBuf;
         d.CodecState = old.CodecState;
-        d.PictureNumber = old.PictureNumber; // C sets it in the main context only
+        // ff_update_duplicate_context copies MpegEncContext only: what is in MPVEncContext and MotionEstContext stays
+        d.PictureNumber = old.PictureNumber;
+        (d.FCode, d.BCode, d.DQuant, d.SkipDct, d.LastMvDir, d.MbSkipRun) = (old.FCode, old.BCode, old.DQuant, old.SkipDct, old.LastMvDir, old.MbSkipRun);
         d.InitMotionEstBuffers(old);
         (d.Pb, d.Pb2, d.TexPb) = (old.Pb, old.Pb2, old.TexPb);
         return d;

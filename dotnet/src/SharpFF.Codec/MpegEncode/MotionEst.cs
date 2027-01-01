@@ -59,6 +59,8 @@ internal sealed partial class MpvContext
         _bidirPred = old._bidirPred;
     }
 
+        (_predX, _predY, MeSkip) = (old._predX, old._predY, old.MeSkip);
+        (_prePenalty, _penalty, _subPenalty, _mbPenalty, _mvPen) = (old._prePenalty, old._penalty, old._subPenalty, old._mbPenalty, old._mvPen);
     private bool NoRndHpel => NoRounding;
 
     /// <summary>The luma source macroblock (index 0), its rows without gaps.</summary>
