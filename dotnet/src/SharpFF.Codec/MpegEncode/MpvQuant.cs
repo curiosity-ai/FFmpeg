@@ -154,8 +154,11 @@ internal sealed partial class MpvContext
         var or = Vector256<short>.Zero;
         if (h263)
         {
-            var m = Vector256.Create(qmat[0]);
-            var b = Vector256.Create((short)-bias[0]).AsUInt16();
+            // the first row of the matrix serves all rows, which matters only with a matrix from the command line
+            var m128 = Vector128.Create((ReadOnlySpan<short>)qmat[..8]);
+            var b128 = -Vector128.Create((ReadOnlySpan<short>)bias[..8]);
+            var m = Vector256.Create(m128, m128);
+            var b = Vector256.Create(b128, b128).AsUInt16();
             r01 = StepH263(r01, m, b, InvZigZag, ref or, ref last);
             r23 = StepH263(r23, m, b, InvZigZag[16..], ref or, ref last);
             r45 = StepH263(r45, m, b, InvZigZag[32..], ref or, ref last);
@@ -259,7 +262,7 @@ internal sealed partial class MpvContext
         for (int i = 0; i < 64; i++)
         {
             int v = block[i], a = (ushort)(short)Math.Abs(v);
-            a = h263 ? (short)Math.Max(a - (ushort)-bias[0], 0) * qmat[0] >> 16 : (short)Math.Min(a + (ushort)bias[i], 65535) * qmat[i] >> 16;
+            a = h263 ? (short)Math.Max(a - (ushort)-bias[i & 7], 0) * qmat[i & 7] >> 16 : (short)Math.Min(a + (ushort)bias[i], 65535) * qmat[i] >> 16;
             or |= (ushort)a;
             t[i] = (short)(v < 0 ? -a : v == 0 ? 0 : a);
             if (t[i] != 0) last = Math.Max(last, InvZigZag[i]);
