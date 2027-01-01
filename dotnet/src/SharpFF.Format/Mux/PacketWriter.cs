@@ -226,6 +226,7 @@ public sealed class PacketWriter : IDisposable
             if (p.Pts != FFConst.NoPts) p.Pts += s.Offset;
         }
         _mux.WritePacket(p);
+        _mux.FlushIfNeeded();
     }
 
     private int FindFirst()

@@ -6,6 +6,35 @@ public class FormatOptionTests
     private static void Run(string lines) => CliTests.Run(lines);
 
     [Fact]
+    public void MpegMuxerOptions() => Run("""
+        mkv|-i MPG2 -map 0 -c copy -bitexact -flush_packets 1
+        mkv|-i MPG2 -map 0 -c copy -bitexact -max_interleave_delta 10k
+        ts|-i MPG2 -map 0 -c copy -bitexact -max_delay 300000
+        ts|-i MPG2 -map 0 -c copy -bitexact -mpegts_service_type 0x20
+        ts|-i MPG2 -map 0 -c copy -bitexact -pat_period 200ms -mpegts_flags 0x1+4
+        ts|-i MPG2 -map 0 -c copy -bitexact -pat_period -1
+        mpg|-i MPG2 -map 0 -c copy -bitexact
+        mpeg|-i MPG2 -map 0 -c copy -bitexact
+        vob|-i MPG2 -map 0 -c copy -bitexact
+        mpg|-i MPG2 -map 0 -c copy -bitexact -max_delay 0
+        mpd|-i MP4 -c copy -bitexact -max_playback_rate 2
+        mpg|-i MPG2 -map 0 -c copy -bitexact -output_ts_offset 30000 -f dvd
+        """);
+
+    /// <summary>C writes padding without end here, so there is nothing to compare with: the port has to stop with an error.</summary>
+    [Fact]
+    public void PacketSizeWithoutRoom()
+    {
+        string output = Path.Combine(Path.GetTempPath(), $"vcd-{Guid.NewGuid():N}.mpg");
+        try
+        {
+            Assert.NotEqual(0, Tool.Program.Main(["-i", CliTests.Input("MPG2"), "-map", "0", "-c", "copy", "-packetsize", "20", "-f", "vcd", "-y", output]));
+            Assert.InRange(new FileInfo(output).Length, 0, 1 << 20);
+        }
+        finally { File.Delete(output); }
+    }
+
+    [Fact]
     public void FormatFlags() => Run("""
         crc|-fflags +genpts -i MPG2 -map 0 -c copy -bitexact -f framecrc
         crc|-fflags +genpts -i MKV -map 0 -c copy -bitexact -f framecrc

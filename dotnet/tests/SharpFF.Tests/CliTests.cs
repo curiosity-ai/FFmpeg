@@ -11,7 +11,7 @@ public class CliTests
 {
     private const string Sources = "-f lavfi -i testsrc2=s=176x144:r=25:d=2 -f lavfi -i sine=440:r=44100:d=2";
 
-    private static string Input(string a) => a switch
+    internal static string Input(string a) => a switch
     {
         "MP4" => Media("cli-x264.mp4", $"{Sources} -c:v libx264 -preset fast -g 12 -c:a aac", systemFFmpeg: true),
         "HEVC" => Media("cli-x265.mp4", $"{Sources} -c:v libx265 -preset ultrafast -x265-params log-level=error -g 12 -c:a aac", systemFFmpeg: true),

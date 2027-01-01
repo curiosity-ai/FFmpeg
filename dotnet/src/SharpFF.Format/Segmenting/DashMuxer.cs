@@ -155,7 +155,8 @@ internal sealed class DashMuxer : Muxer
             _minRate = _maxRate = new(1, 1);
         }
 
-        Rational Rate(string name) => o.Text(name) is { } s ? ParseUtils.Ratio(s, int.MaxValue) : new(1, 1);
+        Rational Rate(string name) => o.Text(name) is not { } s ? new(1, 1) : ParseUtils.Ratio(s, int.MaxValue) is var r && r.ToDouble() is >= 0.5 and <= 1.5 ? r
+            : throw SharpFFException.OutOfRange($"Value {r.ToDouble()} for parameter '{name}' out of range [0.5 - 1.5]");
     }
 
     private Adaptation AddSet(MediaType type)

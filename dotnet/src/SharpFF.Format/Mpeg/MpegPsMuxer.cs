@@ -67,13 +67,14 @@ internal sealed class MpegPsMuxer(string format) : Muxer
     private PsStream[] _streams = [];
     private int _packetSize, _packetNumber, _packFreq, _systemFreq, _muxRate, _audioBound, _videoBound;
     private long _lastScr = NoPts, _vcdPaddingNum, _vcdPaddingWritten, _preload, _maxDelay;
+    private int _withoutData;
     private readonly byte[] _header = new byte[128];
 
     public override bool TsNegative => false;
 
     public static void Register()
     {
-        foreach (var (name, extensions, mpeg2) in new (string, string, bool)[] { ("mpeg", "mpg,mpeg", false), ("vcd", "", false), ("vob", "vob", true), ("svcd", "vob", true), ("dvd", "dvd", true) })
+        foreach (var (name, extensions, mpeg2) in new (string, string, bool)[] { ("mpeg", "mpg,mpeg", false), ("vcd", "", false), ("svcd", "vob", true), ("vob", "vob", true), ("dvd", "dvd", true) })
             FormatRegistry.Add(new MuxerInfo(name, extensions, mpeg2 ? CodecId.Mpeg2video : CodecId.Mpeg1video, CodecId.Mp2, () => new MpegPsMuxer(name)));
     }
 
@@ -577,6 +578,9 @@ internal sealed class MpegPsMuxer(string format) : Muxer
         int at = best.Premux, trailer = 0;
         if (best[at].Unwritten != best[at].Size) trailer = best[at++].Unwritten;
         int size = at != best.Tail ? FlushPacket(best, best[at].Pts, best[at].Dts, scr, trailer) : FlushPacket(best, NoPts, NoPts, scr, trailer);
+        // some packets hold only headers and padding; C writes them without end when the headers leave no room in any packet
+        _withoutData = size > 0 ? 0 : _withoutData + 1;
+        if (_withoutData > 1000) throw Invalid("The packet size is too small for this stream");
         if (_vcd)
             while (VcdPadding(best[best.Premux].Pts) >= _packetSize)
             {
@@ -604,7 +608,7 @@ internal sealed class MpegPsMuxer(string format) : Muxer
         {
             if (dts == NoPts || dts < preload && AvoidNegativeTs != 0 || _dvd)
             {
-                if (dts != NoPts) _preload += MathUtil.Rescale(-dts, 1_000_000, 90000);
+                if (dts != NoPts) _preload = (int)(_preload + MathUtil.Rescale(-dts, 1_000_000, 90000)); // an int in C
                 _lastScr = 0;
             }
             else

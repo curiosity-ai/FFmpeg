@@ -123,7 +123,7 @@ internal sealed partial class MovMuxer(MovMuxer.Mode mode) : Muxer
             end = end < 0 ? s.Length : i + end;
             string name = s[i..end];
             int k = Array.FindIndex(s_flagNames, f => f.Name == name);
-            MovFlags f = k >= 0 ? s_flagNames[k].Flag : int.TryParse(name, out int n) ? (MovFlags)n : throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{name}'");
+            MovFlags f = k >= 0 ? s_flagNames[k].Flag : (MovFlags)OptionText.Constant(name);
             flags = sign switch { '+' => flags | f, '-' => flags & ~f, _ => f };
             i = end;
         }

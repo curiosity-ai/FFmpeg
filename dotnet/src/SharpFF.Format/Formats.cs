@@ -244,6 +244,12 @@ public abstract class Muxer : IDisposable
     public bool AvoidNegativeTsUsePts;
     /// <summary>max_interleave_delta in microseconds: how long a stream without packets may hold up the others; 0 = until it has one.</summary>
     public long MaxInterleaveDelta = 10_000_000;
+    internal bool _flush;
+    /// <summary>flush_if_needed: with -flush_packets 1, what is written cannot be changed any more if the output is not seekable.</summary>
+    internal void FlushIfNeeded()
+    {
+        if (_flush) IO.Flush();
+    }
     /// <summary>-bitexact / -fflags +bitexact: do not write version strings, random ids or dates.</summary>
     public bool BitExact => Options.BitExact;
     /// <summary>AVFormatContext.duration: the length the output is limited to, in microseconds, or 0. Some headers have it.</summary>
@@ -485,7 +491,8 @@ public static class FormatRegistry
     {
         var m = info.Create();
         (m.IO, m.Url, m.Options) = (io, url, options ?? []);
-        if (m.Options.TryGetValue("max_interleave_delta", out var delta) && long.TryParse(delta, out long d)) m.MaxInterleaveDelta = d;
+        m.MaxInterleaveDelta = m.Options.Long("max_interleave_delta", m.MaxInterleaveDelta, 0);
+        m._flush = m.Options.Int("flush_packets", -1, -1, 1) == 1 || (m.FormatFlags & FormatFlags.FlushPackets) != 0;
         m.AvoidNegativeTs = m.Options.GetValueOrDefault("avoid_negative_ts", "auto") switch
         {
             "auto" or "-1" => -1, "disabled" or "0" => 0, "make_non_negative" or "1" => 1, "make_zero" or "2" => 2,

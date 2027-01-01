@@ -148,10 +148,10 @@ public static class OptionText
             while (p < s.Length && s[p] is not ('+' or '-')) p++;
             string word = s[start..p];
             int bits = 0;
-            bool found = int.TryParse(word, out bits);
+            bool found = false;
             foreach (var (n, value) in names)
                 if (n == word) (bits, found) = (value, true);
-            if (!found) throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{word}'");
+            if (!found) bits = Constant(word);
             v = op switch { '+' => v | bits, '-' => v & ~bits, _ => bits };
         }
         return v;
@@ -161,6 +161,13 @@ public static class OptionText
     {
         if (!o.TryGetValue(name, out var s)) return def;
         foreach (var (n, value) in names) if (n == s) return value;
-        return int.TryParse(s, out int v) ? v : throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{s}'");
+        return Constant(s);
+    }
+
+    /// <summary>The value of an option with named constants that is not one of the names: a number in any form that av_expr_parse reads.</summary>
+    internal static int Constant(string s)
+    {
+        try { return (int)ParseUtils.Number(s); }
+        catch (SharpFFException) { throw SharpFFException.InvalidArgument($"Undefined constant or missing '(' in '{s}'"); }
     }
 }
