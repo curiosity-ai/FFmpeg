@@ -346,6 +346,8 @@ internal sealed class OutputStream : IFrameTarget, IDisposable
         Encoder = enc.Create(p, f.TimeBase, Options);
         _sar = p.SampleAspectRatio;
         var par = Encoder.Par;
+        // the default of AVCodecContext: most encoders do not use it, but containers write it
+        if (par.BitRate == 0 && Type == MediaType.Video && !enc.Name.StartsWith("lib", StringComparison.Ordinal)) par.BitRate = Options.GetLong("b", 200000);
         if (_tag != 0) par.CodecTag = _tag;
         if (FixedFrameSize && Type == MediaType.Audio && Encoder.FrameSize == 0) par.FrameSize = f.SampleCount;
         if (Encoder.FrameSize > 0 && Type == MediaType.Audio) File.SetFrameSize(this, Encoder.FrameSize);

@@ -287,14 +287,18 @@ public class CommandLineTests
         crc|-i MP4E -an -frames:v 2 -sws_flags area -sws_flags +accurate_rnd+bitexact -s 100x80 -c:v rawvideo -bitexact -f framecrc
         crc|-i MP4E -an -frames:v 2 -sws_flags:v area -s 100x80 -c:v rawvideo -bitexact -f framecrc
         crc|-operating_point 1 -i MP4E -c copy -bitexact -f framecrc
+        md5|-i MP4E -an -frames:v 2 -c:v bmp -bitexact -f avi
+        md5|-i WAV -c:a flac -bitexact -f avi
+        md5|-i MP4E -an -frames:v 2 -c:v ppm -b:v 300k -bitexact -f matroska
         """);
 
     /// <summary>"out+subcc" of the lavfi input: the closed captions of the frames as a subtitle stream.</summary>
     [Fact]
-    public void LavfiCaptions() => Run("""
-        crc|-f lavfi -i movie=fate:sub/Closedcaption_rollup.m2v[out0+subcc] -map 0:s -c copy -bitexact -f framecrc
-        crc|-real_time 1 -f lavfi -i movie=fate:sub/Closedcaption_rollup.m2v[out0+subcc] -map 0:s -c:s ass -bitexact -f framecrc
-        crc|-f lavfi -i movie=fate:sub/scte20.ts[out+subcc] -c:v rawvideo -bitexact -f framecrc
+    public void LavfiCaptions() => Run($"""
+        crc|-f lavfi -i movie={Reference.Fate("sub/Closedcaption_rollup.m2v")}[out0+subcc] -map 0:s -c copy -bitexact -f framecrc
+        crc|-real_time 1 -f lavfi -i movie={Reference.Fate("sub/Closedcaption_rollup.m2v")}[out0+subcc] -map 0:s -c:s ass -bitexact -f framecrc
+        crc|-f lavfi -i movie={Reference.Fate("sub/scte20.ts")}[out+subcc] -c:v rawvideo -bitexact -f framecrc
+        crc|-f lavfi -i movie={Reference.Fate("sub/scte20.ts")}:nosuchformat -c:v rawvideo -bitexact -f framecrc
         crc|-f lavfi -i testsrc=s=32x32:d=0.1[out0+foo] -c:v rawvideo -bitexact -f framecrc
         crc|-f lavfi -i testsrc=s=32x32:d=0.1[out00];sine=d=0.1[out1+subcc] -c:v rawvideo -c:a pcm_s16le -bitexact -f framecrc
         """);
