@@ -388,6 +388,11 @@ MODULES['Fmt_ircam']['patch'] = {'ff_codec_get_id(tags, tag)': 'le ? ff_codec_ge
 MODULES['Fmt_aadec']['src'].insert(0, 'libavutil/tea.c')
 MODULES['Fmt_hxvs']['patch'] = {'ff_add_index_entry(&sti->index_entries,\n                                     &sti->nb_index_entries,\n                                     &sti->index_entries_allocated_size,': 'av_add_index_entry(st,'}
 MODULES['Fmt_moflex']['patch'] = {'av_packet_free((AVPacket **)&s->streams[i]->priv_data);': 's->streams[i]->priv_data = NULL;'}
+# these messages read the value that they print
+MODULES['Fmt_electronicarts']['patch'] = {"""                           "element 0x%02x set to 0x%08"PRIx32"\\n",
+                           subbyte, read_arbitrary(pb));""": '"");\n                    read_arbitrary(pb);',
+    """                   "header element 0x%02x set to 0x%08"PRIx32"\\n",
+                   byte, read_arbitrary(pb));""": '"");\n            read_arbitrary(pb);'}
 MODULES['Fmt_psxstr']['patch'] = {'pkt->buf = NULL;': ''}
 from modules_audio import MODULES as _AUDIO
 MODULES.update(_AUDIO)
