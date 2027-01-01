@@ -141,8 +141,9 @@ public sealed class HysteresisFilter : SyncFilter
 
     protected override void OnEvent()
     {
-        Frame b = Sync.Peek(0)!, a = Sync.Peek(1)!, o;
-        if (!Enabled) o = Clone(b);
+        // no second picture (eof_action=pass): the first one as it is, where C reads a null pointer
+        Frame b = Sync.Peek(0)!, o;
+        if (!Enabled || Sync.Peek(1) is not { } a) o = Clone(b);
         else
         {
             o = NewLike(b);
