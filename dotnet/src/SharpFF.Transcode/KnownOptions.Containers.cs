@@ -21,6 +21,6 @@ internal static partial class KnownOptions
         "boundary_tag strict_mime_boundary creation_program creation_time default_fps final_delay ignore_loop linear max_file_size mcc_version override_time_code_rate plays srgb use_u_alias write_crc min_delay max_gif_delay default_delay framerate " +
         // options of the containers in Format/CPort
         "aa_fixed_key chars_per_frame linespeed display_height display_width frame_rate hca_highkey hca_lowkey hca_subkey keep_aspect loopend loopstart max_frames merge_alpha name reverb skip_rate_check start_time tmux type version_major version_minor " +
-        "spdif_flags dtshd_rate dtshd_fallback_time " +
+        "usetoc spdif_flags dtshd_rate dtshd_fallback_time " +
         "live_start_index prefer_x_start allowed_extensions allowed_segment_extensions extension_picky max_reload m3u8_hold_counters seg_format_options seg_max_retry").Split(' ')];
 }

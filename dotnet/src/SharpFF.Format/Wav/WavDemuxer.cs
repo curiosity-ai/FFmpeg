@@ -45,7 +45,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
     {
         _ignoreLength = Options.GetInt("ignore_length", 0) != 0;
         _maxSize = Options.GetInt("max_size", 0);
-        var id3 = w64 ? null : Id3.ReadV2(IO, Metadata);
+        var id3 = w64 ? null : Id3.ReadV2(IO, Metadata, LegacyId3);
         if (w64) ReadW64Header(); else ReadWavHeader();
         if (id3 is not null) Id3.Apply(id3, this, NewStream);
         if (Streams[0].Par.CodecId == CodecId.Pcm_s16le) RequestCodecProbe(Streams[0], 51); // handle_stream_probing: at most 32 packets
@@ -162,7 +162,7 @@ public sealed partial class WavDemuxer(bool w64) : PcmDemuxerBase
                 if (list == Bytes.Tag("INFO")) RiffReader.ReadInfo(io, Metadata, size - 4);
                 else if (list == Bytes.Tag("adtl") && Chapters.Count > 0) ReadLabels(next);
             }
-            else if (tag == Bytes.Tag("ID3 ") || tag == Bytes.Tag("id3 ")) Id3.Apply(Id3.ReadV2(io, Metadata), this, NewStream);
+            else if (tag == Bytes.Tag("ID3 ") || tag == Bytes.Tag("id3 ")) Id3.Apply(Id3.ReadV2(io, Metadata, LegacyId3), this, NewStream);
             else if (tag == Bytes.Tag("cue ") && size >= 4 && gotFmt && par.SampleRate > 0)
             {
                 uint n = io.ReadU32LE();

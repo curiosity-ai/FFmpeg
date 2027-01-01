@@ -25,6 +25,8 @@ public static class Id3
         public readonly List<(string Owner, byte[] Data)> Private = [];
         /// <summary>ID3v2ExtraMetaGEOB: general encapsulated objects; collected only on request.</summary>
         public List<(string Description, byte[] Data)>? Objects;
+        /// <summary>-fflags legacy_id3v2_comm_keys: the description of a comment is a metadata key as well.</summary>
+        internal bool LegacyKeys;
     }
 
     private static readonly string[] s_genres =
@@ -114,11 +116,11 @@ public static class Id3
     /// ff_id3v2_read_dict: reads all ID3v2 tags at the current position into metadata. Demuxers call it first in ReadHeader and
     /// pass the result to <see cref="Apply"/> after adding their own stream.
     /// </summary>
-    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata) => ReadV2(io, metadata, "ID3"u8, false);
+    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, bool legacyKeys = false) => ReadV2(io, metadata, "ID3"u8, false, legacyKeys);
 
-    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, ReadOnlySpan<byte> magic, bool objects)
+    public static Extra ReadV2(IOReader io, Dictionary<string, string> metadata, ReadOnlySpan<byte> magic, bool objects, bool legacyKeys = false)
     {
-        var extra = new Extra { Objects = objects ? [] : null };
+        var extra = new Extra { Objects = objects ? [] : null, LegacyKeys = legacyKeys };
         while (true)
         {
             var h = io.Peek(V2HeaderSize);
@@ -273,7 +275,7 @@ public static class Id3
             }
             if (text) TextFrame(body, metadata, tag);
             else if (lyrics) LanguageFrame(body, "lyrics", metadata);
-            else if (comment) LanguageFrame(body, "comment", metadata);
+            else if (comment) LanguageFrame(body, "comment", metadata, extra.LegacyKeys);
             else if (tag == "CHAP") ChapterTag(body, version, extra);
             else if (tag == "PRIV")
             {
@@ -349,7 +351,7 @@ public static class Id3
         SetNew(metadata, key, value);
     }
 
-    private static void LanguageFrame(ReadOnlySpan<byte> d, string key, Dictionary<string, string> metadata)
+    private static void LanguageFrame(ReadOnlySpan<byte> d, string key, Dictionary<string, string> metadata, bool legacy = false)
     {
         if (d.Length < 4) return;
         int enc = d[0], z = d.Slice(1, 3).IndexOf((byte)0);
@@ -359,6 +361,7 @@ public static class Id3
         if (DecodeString(ref d, enc) is not { } descr || DecodeString(ref d, enc) is not { } value) { Log.Error($"Error reading {key} frame, skipped"); return; }
         if (descr.Length > 0)
         {
+            if (legacy) SetNew(metadata, descr, value);
             bool looksLikeLanguage = descr.Length == 3 || descr.Length > 4 && descr[^4] == '-';
             if (lang.Length > 0) key = $"{key}-{descr}-{lang}";
             else if (looksLikeLanguage && IsLanguage(descr[^3..])) key = $"{key}-{descr}-und";

@@ -518,7 +518,7 @@ public sealed class RmDemuxer : RealDemuxer
         IO.ReadU32BE();
         int head = ver == 0 ? 18 : 30;
         if (dataOffset == 0) dataOffset = (uint)(IO.Position - head);
-        if (index == 0 || !IO.CanSeek || (long)index < 0) return;
+        if (index == 0 || !IO.CanSeek || (FormatFlags & FormatFlags.IgnoreIndex) != 0 || (long)index < 0) return;
         IO.Seek((long)index);
         ReadIndex();
         IO.Seek((long)dataOffset + head);

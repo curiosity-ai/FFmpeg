@@ -113,7 +113,7 @@ public sealed class AiffDemuxer : PcmDemuxerBase
                     break;
                 case 0x20334449: // ID3
                     long end = io.Position + size;
-                    Id3.Apply(Id3.ReadV2(io, Metadata), this, NewStream);
+                    Id3.Apply(Id3.ReadV2(io, Metadata, LegacyId3), this, NewStream);
                     if (end > io.Position) io.Seek(end);
                     break;
                 case 0x52455646: version = io.ReadU32BE(); break; // FVER

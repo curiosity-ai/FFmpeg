@@ -109,7 +109,7 @@ public sealed class FlacDemuxer : Demuxer
     }
 
     /// <summary>AVFMT_FLAG_FAST_SEEK.</summary>
-    private bool FastSeek => Options.TryGetValue("fflags", out var f) && f.Contains("fastseek", StringComparison.Ordinal);
+    private bool FastSeek => (FormatFlags & FormatFlags.FastSeek) != 0;
 
     private bool ReadChapter(string key, string val)
     {

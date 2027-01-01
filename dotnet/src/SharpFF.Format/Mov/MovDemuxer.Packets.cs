@@ -298,9 +298,9 @@ internal sealed partial class MovDemuxer
     }
 
     /// <summary>mov_add_stsd_side_data: palette and extradata changes.</summary>
-    private static void AddStsdSideData(MovTrack sc, SampleDescription? desc, Packet pkt)
+    private void AddStsdSideData(MovTrack sc, SampleDescription? desc, Packet pkt)
     {
-        if (desc is null || pkt.Size == 0) return;
+        if (desc is null || pkt.Size == 0 || (pkt.Flags & PacketFlags.Corrupt) != 0 && (FormatFlags & FormatFlags.DiscardCorrupt) != 0) return;
         if (desc.Palette is { } pal && pal != sc.LastPalette && (sc.LastPalette is null || !pal.AsSpan().SequenceEqual(sc.LastPalette)))
             pkt.SetSideData(PacketSideDataType.Palette, pal.AsSpan().ToArray());
         if (desc != sc.LastStsd)

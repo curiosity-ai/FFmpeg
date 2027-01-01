@@ -32,7 +32,7 @@ public sealed class ApeDemuxer : Demuxer
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata);
+        var extra = Id3.ReadV2(IO, Metadata, LegacyId3);
         Id3.ReadV1(IO, Metadata);
         uint junk = (uint)IO.Position;
         if (!IO.ReadBytes(4).AsSpan().SequenceEqual("MAC "u8)) throw SharpFFException.InvalidData("not a Monkey's Audio file");

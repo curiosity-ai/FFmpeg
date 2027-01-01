@@ -149,7 +149,14 @@ public abstract partial class Demuxer
                     return true;
                 }
             }
-            if (!ReadPacket(pkt))
+            bool more;
+            try { more = ReadPacket(pkt); }
+            catch (SharpFFException e) when (queued)
+            {
+                Log.Verbose($"error while probing a codec: {e.Message}");
+                more = false;
+            }
+            if (!more)
             {
                 pkt.Unref();
                 if (!queued) return false;
@@ -159,7 +166,16 @@ public abstract partial class Demuxer
             }
             if ((uint)pkt.StreamIndex >= (uint)Streams.Count) throw SharpFFException.InvalidData("invalid stream index");
             var s = Streams[pkt.StreamIndex];
-            if ((pkt.Flags & PacketFlags.Corrupt) != 0) Log.Warn($"Packet corrupt (stream = {pkt.StreamIndex}, dts = {pkt.Dts}).");
+            if ((pkt.Flags & PacketFlags.Corrupt) != 0)
+            {
+                bool drop = (FormatFlags & FormatFlags.DiscardCorrupt) != 0;
+                Log.Warn($"Packet corrupt (stream = {pkt.StreamIndex}, dts = {pkt.Dts}){(drop ? ", dropping it" : "")}.");
+                if (drop)
+                {
+                    pkt.Unref();
+                    continue;
+                }
+            }
             UpdateTimestamps(s, pkt);
             ForceCodecId(s);
             if (s.State.RequestProbe <= 0 && RawQueue.Count == 0) return true;
@@ -457,6 +473,7 @@ public abstract partial class Demuxer
         var sti = st.State;
         var ctx = sti.Ctx;
         bool oneInOneOut = OneInOneOut(st.Par.CodecId);
+        if ((FormatFlags & FormatFlags.NoFillIn) != 0) return;
         if (st.Par.CodecType == MediaType.Video && pkt.Dts != none)
         {
             if (pkt.Dts == pkt.Pts && sti.LastDtsForOrderCheck != none)
@@ -476,6 +493,7 @@ public abstract partial class Demuxer
             sti.LastDtsForOrderCheck = pkt.Dts;
             if (sti.DtsOrdered < 8 * sti.DtsMisordered && pkt.Dts == pkt.Pts) pkt.Dts = none;
         }
+        if ((FormatFlags & FormatFlags.IgnoreDts) != 0 && pkt.Pts != none) pkt.Dts = none;
         if (pc?.Parser.PictureType == PictureType.B && ctx.VideoDelay == 0) ctx.VideoDelay = 1;
         int delay = ctx.VideoDelay;
         bool delayed = delay != 0 && pc is not null && pc.Parser.PictureType != PictureType.B;
@@ -755,7 +773,7 @@ public abstract partial class Demuxer
 
     private void CreateParser(MediaStream st)
     {
-        if (Options.TryGetValue("fflags", out var fflags) && fflags.Contains("noparse")) return; // AVFMT_FLAG_NOPARSE
+        if ((FormatFlags & FormatFlags.NoParse) != 0) return;
         var sti = st.State;
         sti.ParseSkipFiltered = false;
         if (ParserRegistry.Create(st.Par.CodecId) is { } p)
@@ -773,11 +791,17 @@ public abstract partial class Demuxer
     private bool ReadFrameInternal(Packet pkt)
     {
         bool got = false, ok = true;
+        SharpFFException? error = null;
         while (!got && ParseQueue.Count == 0)
         {
-            if (!ReadRawPacket(pkt))
+            try { ok = ReadRawPacket(pkt); }
+            catch (SharpFFException e)
             {
-                ok = false;
+                pkt.Unref();
+                (ok, error) = (false, e); // reported after the packets that the parsers still hold
+            }
+            if (!ok)
+            {
                 UpdateStreamContexts();
                 for (int i = 0; i < Streams.Count; i++)
                     if (Streams[i] is { NeedParsing: not ParseMode.None, State.Parser: not null } s) ParsePacket(pkt, s, ParseInput.Eof);
@@ -810,7 +834,7 @@ public abstract partial class Demuxer
             if (st.NeedParsing != ParseMode.None && sti.Parser is null)
             {
                 CreateParser(st);
-                if (sti.Parser is null) st.NeedParsing = ParseMode.None;
+                if (sti.Parser is null && (FormatFlags & FormatFlags.NoParse) == 0) st.NeedParsing = ParseMode.None;
             }
             bool key = pkt.IsKey;
             if (st.NeedParsing == ParseMode.None || sti.Parser is null)
@@ -841,6 +865,7 @@ public abstract partial class Demuxer
         }
         if (!got && ParseQueue.TryGet(pkt)) ok = true;
         if (ok) InjectSkipSamples(pkt);
+        else if (error is not null) throw error;
         return ok;
     }
 
@@ -893,10 +918,48 @@ public abstract partial class Demuxer
         return st.State.Index.Add(pos, WrapTimestamp(st, ts), size, distance, flags);
     }
 
+    /// <summary>av_compare_mod.</summary>
+    private static long CompareMod(long a, long b, ulong mod)
+    {
+        long c = unchecked((long)((ulong)a - (ulong)b & mod - 1));
+        return c > (long)(mod >> 1) ? unchecked(c - (long)mod) : c;
+    }
+
+    /// <summary>The part of av_read_frame for AVFMT_FLAG_GENPTS: reads ahead until the next dts of the stream gives a missing pts.</summary>
+    private bool ReadWithPts(Packet pkt)
+    {
+        const long none = FFConst.NoPts;
+        for (bool eof = false; ;)
+        {
+            if (PacketBuffer.Count > 0)
+            {
+                var next = PacketBuffer[0];
+                var st = Streams[next.StreamIndex];
+                if (next.Dts != none)
+                {
+                    ulong mod = 2UL << (st.PtsWrapBits - 1);
+                    long lastDts = next.Dts;
+                    for (int i = 0; i < PacketBuffer.Count && next.Pts == none; i++)
+                    {
+                        var p = PacketBuffer[i];
+                        if (p.StreamIndex != next.StreamIndex || CompareMod(next.Dts, p.Dts, mod) >= 0) continue;
+                        if (CompareMod(p.Pts, p.Dts, mod) != 0) next.Pts = p.Dts; // not a B-frame
+                        if (lastDts != none) lastDts = p.Dts;
+                    }
+                    if (eof && next.Pts == none && lastDts != none) next.Pts = lastDts + next.Duration;
+                }
+                if (!(next.Pts == none && !st.Discard && next.Dts != none && !eof)) return PacketBuffer.TryGet(pkt);
+            }
+            if (ReadFrameInternal(pkt)) PacketBuffer.Put(pkt);
+            else if (PacketBuffer.Count > 0) eof = true;
+            else return false;
+        }
+    }
+
     /// <summary>av_read_frame: next complete frame with completed timestamps; false at end of file.</summary>
     public bool ReadFrame(Packet pkt)
     {
-        if (!PacketBuffer.TryGet(pkt) && !ReadFrameInternal(pkt)) return false;
+        if ((FormatFlags & FormatFlags.GenPts) != 0 ? !ReadWithPts(pkt) : !PacketBuffer.TryGet(pkt) && !ReadFrameInternal(pkt)) return false;
         AddGenericIndex(Streams[pkt.StreamIndex], pkt);
         if (IsRelative(pkt.Dts)) pkt.Dts -= RelativeTsBase;
         if (IsRelative(pkt.Pts)) pkt.Pts -= RelativeTsBase;

@@ -172,7 +172,7 @@ public sealed class AviDemuxer : Demuxer
                     break;
                 case "indx":
                     long pos = pb.Position;
-                    if (pb.CanSeek && Options.GetInt("use_odml", 1) != 0 && !ReadOdmlIndex(0) && Explode) throw SharpFFException.InvalidData("invalid OpenDML index");
+                    if (pb.CanSeek && (FormatFlags & FormatFlags.IgnoreIndex) == 0 && Options.GetInt("use_odml", 1) != 0 && !ReadOdmlIndex(0) && Explode) throw SharpFFException.InvalidData("invalid OpenDML index");
                     TrySeek(pos + size);
                     break;
                 case "vprp":
@@ -210,7 +210,7 @@ public sealed class AviDemuxer : Demuxer
         if (_indexLoaded == 0 && pb.CanSeek) LoadIndex();
         CalculateBitRate();
         _indexLoaded |= 1;
-        _nonInterleaved |= GuessNonInterleaved();
+        _nonInterleaved |= GuessNonInterleaved() | (FormatFlags & FormatFlags.SortDts) != 0;
 
         if (Metadata.TryGetValue("ISFT", out var isft) && isft == "PotEncoder")
             foreach (var st in Streams)

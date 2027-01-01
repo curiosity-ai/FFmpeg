@@ -271,7 +271,7 @@ internal sealed partial class MatroskaDemuxer : Demuxer
 
     private void AddIndexEntries()
     {
-        if (Cues.Count < 2) return;
+        if (Cues.Count < 2 || (FormatFlags & FormatFlags.IgnoreIndex) != 0) return;
         if (Cues.Times[1] > 1E14 / TimeScale)
         {
             Log.Warn("Dropping apparently-broken index.");
@@ -288,6 +288,7 @@ internal sealed partial class MatroskaDemuxer : Demuxer
 
     private void ParseCues()
     {
+        if ((FormatFlags & FormatFlags.IgnoreIndex) != 0) return;
         for (int i = 0; i < _numLevel1; i++)
         {
             if (_level1[i].Id != MkvId.Cues || _level1[i].Parsed) continue;

@@ -149,6 +149,7 @@ public abstract partial class Demuxer
                 break;
             case MediaType.Video:
                 if (c.Width == 0) return "unspecified size";
+                if (c.CodecId is CodecId.Rv30 or CodecId.Rv40 && st.SampleAspectRatio.Num == 0 && st.Par.SampleAspectRatio.Num == 0 && st.State.CodecInfoNbFrames == 0) return "no frame in rv30/40 and no sar";
                 if (found >= 0 && c.PixelFormat == PixelFormat.None) return "unspecified pixel format";
                 break;
             case MediaType.Subtitle:
@@ -395,7 +396,7 @@ public abstract partial class Demuxer
             if (Name == "flv") maxStream = 90 * AvTimeBase;
             if (Name is "mpeg" or "mpegts") maxStream = 7 * AvTimeBase;
         }
-        bool flushCodecs = probeSize > 0, eof = false;
+        bool flushCodecs = probeSize > 0, eof = false, keep = (FormatFlags & FormatFlags.NoBuffer) == 0;
         using var pkt1 = new Packet();
         using var frame = new Frame();
         foreach (var st in Streams) InitProbeState(st);
@@ -419,7 +420,7 @@ public abstract partial class Demuxer
                 break;
             }
             foreach (var s in Streams) s.State.Info ??= new();
-            var pkt = PacketBuffer.Put(pkt1);
+            var pkt = keep ? PacketBuffer.Put(pkt1) : pkt1;
             var st = Streams[pkt.StreamIndex];
             var sti = st.State;
             var info = sti.Info!;
@@ -708,6 +709,17 @@ public abstract partial class Demuxer
     /// <summary>Hooks for MPEG-PS/TS: "skip_changes" while the end of the file is scanned.</summary>
     protected virtual void SetSkipChanges(bool on) { }
 
+    private bool ReadAtEnd(Packet pkt)
+    {
+        try { return ReadRawPacket(pkt); }
+        catch (SharpFFException e)
+        {
+            Log.Verbose($"looking for the duration: {e.Message}");
+            pkt.Unref();
+            return false;
+        }
+    }
+
     private void EstimateTimingsFromPts(long oldOffset)
     {
         const long maxRead = 250000;
@@ -725,7 +737,7 @@ public abstract partial class Demuxer
             offset = Math.Max(0, size - (maxRead << retry));
             IO.Seek(offset);
             long read = 0;
-            while (read < maxRead << Math.Max(retry - 1, 0) && ReadRawPacket(pkt))
+            while (read < maxRead << Math.Max(retry - 1, 0) && ReadAtEnd(pkt))
             {
                 read += pkt.Size;
                 var st = Streams[pkt.StreamIndex];

@@ -57,6 +57,7 @@ internal sealed class CDemuxer(FFInputFormat f) : Demuxer
         var url = System.Text.Encoding.UTF8.GetBytes(Url + "\0");
         s.url = PS8.New(url.Length);
         url.CopyTo(s.url.A, 0);
+        s.flags |= (int)FormatFlags;
         if (Options.BitExact) s.flags |= 0x400;
         if (f.new_priv is not null) s.priv_data = f.new_priv();
         AVOption.Apply(f.p.options, s.priv_data, Options);

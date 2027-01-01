@@ -34,10 +34,11 @@ public sealed class PacketWriter : IDisposable
 
     /// <param name="mux">Its header is written.</param>
     /// <param name="shift">-output_ts_offset in microseconds.</param>
-    /// <param name="filters">-fflags autobsf.</param>
+    /// <param name="filters">False when an outer muxer runs the bitstream filters, like -fflags -autobsf.</param>
     public PacketWriter(Muxer mux, long shift = 0, bool filters = true)
     {
         _mux = mux;
+        filters &= (mux.FormatFlags & FormatFlags.AutoBsf) != 0;
         _st = [.. mux.Streams.Select(static s => new State(s))];
         foreach (var s in _st)
         {

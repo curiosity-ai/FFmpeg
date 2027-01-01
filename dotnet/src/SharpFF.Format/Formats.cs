@@ -124,7 +124,11 @@ public abstract partial class Demuxer : IDisposable
 {
     public IOReader IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
-    public CodecOptions Options { get; internal set; } = [];
+    public CodecOptions Options { get; internal set { field = value; _formatFlags = null; } } = [];
+    private FormatFlags? _formatFlags;
+    /// <summary>-fflags.</summary>
+    internal FormatFlags FormatFlags => _formatFlags ??= FormatFlagsOption.Get(Options);
+    internal bool LegacyId3 => (FormatFlags & FormatFlags.LegacyId3CommKeys) != 0;
     /// <summary>-err_detect; unlike decoders, demuxers check CRCs unless told otherwise.</summary>
     protected ErrorDetection Detect => ErrorDetectionOption.Get(Options, ErrorDetection.CrcCheck);
     protected bool Explode => (Detect & ErrorDetection.Explode) != 0;
@@ -227,7 +231,10 @@ public abstract class Muxer : IDisposable
     public List<MediaProgram> Programs { get; } = [];
     public IOWriter IO { get; internal set; } = null!;
     public string Url { get; internal set; } = "";
-    public CodecOptions Options { get; internal set; } = [];
+    public CodecOptions Options { get; internal set { field = value; _formatFlags = null; } } = [];
+    private FormatFlags? _formatFlags;
+    /// <summary>-fflags.</summary>
+    internal FormatFlags FormatFlags => _formatFlags ??= FormatFlagsOption.Get(Options);
     public List<MediaStream> Streams { get; } = [];
     public Dictionary<string, string> Metadata { get; } = [];
     public List<Chapter> Chapters { get; } = [];

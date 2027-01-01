@@ -16,7 +16,8 @@ internal sealed class Mp3Demuxer : Demuxer
     private long _fileSize;
     private int _startPad, _endPad;
     private uint _frames, _headerFileSize;
-    private bool _isCbr;
+    private bool _isCbr, _useToc, _haveToc;
+    private long _frameDuration;
 
     public static int Probe(ReadOnlySpan<byte> d)
     {
@@ -64,7 +65,7 @@ internal sealed class Mp3Demuxer : Demuxer
 
     public override void ReadHeader()
     {
-        var extra = Id3.ReadV2(IO, Metadata);
+        var extra = Id3.ReadV2(IO, Metadata, LegacyId3);
         var st = NewStream();
         st.Par.CodecType = MediaType.Audio;
         st.Par.CodecId = CodecId.Mp3;
@@ -74,6 +75,7 @@ internal sealed class Mp3Demuxer : Demuxer
         long off = IO.Position;
         if (Metadata.Count == 0) Id3.ReadV1(IO, Metadata);
         if (IO.CanSeek) _fileSize = IO.Length;
+        _useToc = Options.Bool("usetoc");
         if (!ParseVbrTags(st, off)) IO.Seek(off);
 
         off = IO.Position;
@@ -91,6 +93,7 @@ internal sealed class Mp3Demuxer : Demuxer
         else if (i > 0) Log.Verbose($"Skipping {i} bytes of junk at {off}.");
         IO.Seek(off + i);
         DataOffset = IO.Position;
+        foreach (ref var e in st.PacketIndex.Span) e.Pos += DataOffset; // relative to the end of the Xing header
         Id3.Apply(extra, this, NewStream);
     }
 
@@ -111,6 +114,7 @@ internal sealed class Mp3Demuxer : Demuxer
         int ret = MpaHeader.Decode(header, out var c);
         if (ret < 0 || c.Layer != 3) return false;
         int tagSize = ret == 0 ? c.FrameSize : 0, spf = c.Lsf ? 576 : 1152;
+        _frameDuration = MathUtil.RescaleQ(spf, new(1, c.SampleRate), st.TimeBase);
         ParseInfoTag(st, start, c, spf);
 
         // VBRI tag (always 32 bytes after the end of the mpeg audio header)
@@ -174,7 +178,7 @@ internal sealed class Mp3Demuxer : Demuxer
             }
             else if (delta > min >> 4) Log.Warn("filesize and duration do not match (growing file?)");
         }
-        if ((v & 4) != 0) IO.Skip(100); // TOC, only used with the usetoc/fastseek options
+        if ((v & 4) != 0) ReadToc(st, MathUtil.RescaleQ(_frames, new(spf, c.SampleRate), st.TimeBase));
         if ((v & 8) != 0) IO.ReadU32BE();
         Span<byte> version = stackalloc byte[9];
         IO.ReadExact(version);
@@ -236,6 +240,75 @@ internal sealed class Mp3Demuxer : Demuxer
         sti.FirstDiscardSample = priming + MpaHeader.DecoderDelay + samples;
         sti.LastDiscardSample = priming + samples + remainder;
         st.Duration = MathUtil.RescaleQ(samples, new(1, c.SampleRate), st.TimeBase);
+    }
+
+    private bool FastSeek => (FormatFlags & FormatFlags.FastSeek) != 0;
+
+    /// <summary>read_xing_toc.</summary>
+    private void ReadToc(MediaStream st, long duration)
+    {
+        long size = _headerFileSize != 0 ? _headerFileSize : Math.Max(IO.Length, 0);
+        bool fill = (_useToc || FastSeek) && duration > 0 && size > 0;
+        for (int i = 0; i < 100; i++)
+        {
+            int b = IO.ReadByte();
+            if (fill) AddIndexEntry(st, MathUtil.Rescale(Math.Max(b, 0), size, 256), MathUtil.Rescale(i, duration, 100), 0, 0, IndexFlags.Keyframe);
+        }
+        if (fill) _haveToc = true;
+    }
+
+    /// <summary>mp3_sync: the frame next to a guessed position; negative on failure.</summary>
+    private long Sync(long target, SeekFlags flags)
+    {
+        const int Window = 4096, MinValid = 3;
+        int dir = (flags & SeekFlags.Backward) != 0 ? -1 : 1, bestScore = 999;
+        long best = target;
+        for (int i = 0; i < Window; i++)
+        {
+            long pos = target + (dir > 0 ? i - Window / 4 : -i), candidate = -1;
+            int score = 999, j;
+            if (pos < 0) continue;
+            for (j = 0; j < MinValid; j++)
+            {
+                int ret = Check(pos, out _);
+                if (ret == WrongHeader) break;
+                if (ret == SeekFailed)
+                {
+                    Log.Error($"Could not seek to {pos}.");
+                    return -1;
+                }
+                if ((target - pos) * dir <= 0 && Math.Abs(MinValid / 2 - j) < score) (candidate, score) = (pos, Math.Abs(MinValid / 2 - j));
+                pos += ret;
+            }
+            if (bestScore <= score || j != MinValid) continue;
+            (best, bestScore) = (candidate, score);
+            if (score == 0) break;
+        }
+        IO.Seek(best);
+        return best;
+    }
+
+    public override bool Seek(int streamIndex, long ts, SeekFlags flags)
+    {
+        var st = Streams[0];
+        long size = _headerFileSize;
+        if (size <= 0 && IO.Length > DataOffset) size = IO.Length - DataOffset;
+        if (_haveToc && (_useToc || FastSeek && !_isCbr))
+        {
+            int i = st.PacketIndex.Search(ts, flags);
+            Log.Warn("Using MP3 TOC to seek; may be imprecise.");
+            if (i < 0 || Sync(st.PacketIndex[i].Pos, flags) < 0) return false;
+            UpdateCurDts(st, st.PacketIndex[i].Timestamp);
+            return true;
+        }
+        if (!FastSeek || st.Duration <= 0 || size <= 0) return false; // the generic index
+        if (!_isCbr) Log.Warn("Using scaling to seek VBR MP3; may be imprecise.");
+        ts = Math.Clamp(ts, 0, st.Duration);
+        long pos = Sync(MathUtil.Rescale(ts, size, st.Duration) + DataOffset, flags);
+        if (pos < 0) return false;
+        if (_isCbr && _frames != 0 && _headerFileSize > 0) ts = _frameDuration * MathUtil.Rescale(pos - DataOffset, _frames, _headerFileSize);
+        UpdateCurDts(st, ts);
+        return true;
     }
 
     public override bool ReadPacket(Packet pkt)

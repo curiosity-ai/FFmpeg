@@ -261,10 +261,11 @@ internal sealed partial class MovDemuxer : Demuxer
             if (!parsed) pb.Skip(a.Size);
             else
             {
+                bool oneByOne = !pb.CanSeek || _fragsComplete || (FormatFlags & FormatFlags.IgnoreIndex) != 0;
                 if (atom.Type == s_root && _foundMoov && _foundMdat && a.Size <= long.MaxValue - start
-                    && (!pb.CanSeek || _fragsComplete || start + a.Size == pb.Length))
+                    && (oneByOne || start + a.Size == pb.Length))
                 {
-                    if (!pb.CanSeek || _fragsComplete) _nextRootAtom = start + a.Size;
+                    if (oneByOne) _nextRootAtom = start + a.Size;
                     return;
                 }
                 long left = a.Size - pb.Position + start;
