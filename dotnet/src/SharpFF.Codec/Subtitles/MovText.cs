@@ -52,7 +52,7 @@ internal sealed class MovTextDecoder : TextToAssDecoder
             x = x[(3 + len)..];
         }
         if (_fonts.FindLast(f => f.Id == _default.FontId).Name is { } name) font = name;
-        int w = o.GetInt("width", 0), height = o.GetInt("height", 0);
+        int w = o.GetInt("width", 0, 0, int.MaxValue), height = o.GetInt("height", 0, 0, int.MaxValue);
         if (w == 0 || height == 0) (w, height) = (AssDefaults.PlayResX, AssDefaults.PlayResY);
         Header = AssDefaults.Header(o, w, height, font, _default.FontSize, (255 - _default.Alpha) << 24 | _default.Color, (255 - backAlpha) << 24 | back,
             _default.Bold != 0, _default.Italic != 0, _default.Underline != 0, alignment);
@@ -211,7 +211,7 @@ internal sealed class MovTextEncoder : FromAssEncoder
     public MovTextEncoder(CodecParameters par, byte[] header, CodecOptions o) : base(par, header, static h => new Tx3g(h))
     {
         var w = (Tx3g)Out;
-        if (o.GetInt("height", 0) is > 0 and var height && Ass.PlayResY != 0) w.Scale = (double)height / Ass.PlayResY;
+        if (o.GetInt("height", 0, 0, int.MaxValue) is > 0 and var height && Ass.PlayResY != 0) w.Scale = (double)height / Ass.PlayResY;
         var style = Ass.Style(default) ?? Ass.Styles.FirstOrDefault();
         var fonts = new List<byte[]>();
         uint back = 0;

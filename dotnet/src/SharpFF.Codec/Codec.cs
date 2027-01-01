@@ -18,14 +18,36 @@ public sealed class CodecOptions : Dictionary<string, string>
         : Evaluate(name, s, def) is var d && Math.Abs(d) < 9.3e18 ? (long)Math.Round(d) : throw OutOfRange(name, s);
     public double GetDouble(string name, double def) =>
         !TryGetValue(name, out var s) ? def : double.TryParse(s, CultureInfo.InvariantCulture, out double v) ? v : Evaluate(name, s, def);
+    /// <summary>An option with limits.</summary>
+    public int GetInt(string name, int def, int min, int max) => GetInt(name, def, min, max, default(ReadOnlySpan<string>));
     /// <summary>An option with limits and named values; the names stand for 0, 1, 2...</summary>
     public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<string> names)
     {
         if (!TryGetValue(name, out var s)) return def;
         int v = names.IndexOf(s);
-        if (v < 0) v = GetInt(name, def);
-        return v >= min && v <= max ? v : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+        double d = v >= 0 ? v : Number(name, s, def, min, max);
+        return d >= min && d <= max ? (int)Math.Round(d) : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
     }
+    /// <summary>An option with limits whose names stand for the given values.</summary>
+    public int GetInt(string name, int def, int min, int max, params ReadOnlySpan<(string Name, int Value)> names)
+    {
+        if (!TryGetValue(name, out var s)) return def;
+        double d = double.NaN;
+        foreach (var (n, v) in names) if (n == s) d = v;
+        if (double.IsNaN(d)) d = Number(name, s, def, min, max);
+        return d >= min && d <= max ? (int)Math.Round(d) : throw SharpFFException.OutOfRange($"Value {s} for parameter '{name}' out of range [{min} - {max}]");
+    }
+    /// <summary>The value of a numeric option as in set_string_number (libavutil/opt.c), without the names of its unit.</summary>
+    internal static double Number(string name, string s, double def, double min, double max)
+    {
+        if (double.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double v)) return v;
+        try { return Expr.Parse(s, ["default", "max", "min", "none", "all"]).Eval([def, max, min, 0, -1]); }
+        catch (SharpFFException) { throw Unparsable(name, s); }
+    }
+
+    /// <summary>-discard_damaged_percentage: pictures of which more is missing are not returned.</summary>
+    internal int DiscardDamaged => GetInt("discard_damaged_percentage", 95, 0, 100);
+
     /// <summary>AV_OPT_TYPE_BOOL; -1 stands for "auto" and is an error unless <paramref name="auto"/> is set.</summary>
     public int GetBool(string name, int def, bool auto = false)
     {
@@ -198,6 +220,9 @@ public abstract partial class Decoder : IDisposable
     /// headers into <see cref="Par"/> and leaves the picture out. The others decode as usual.
     /// </summary>
     public virtual bool ParametersOnly { set { } }
+
+    /// <summary>A video frame without <see cref="Frame.BestEffortTimestamp"/> has none, as the frames that C delivers together with an error.</summary>
+    public virtual bool SetsBestEffortTimestamps => false;
 
     /// <summary>The decoder can output several views of a frame (options view_ids, view_ids_available); each has view ID side data.</summary>
     public virtual bool HasViews => false;
@@ -524,8 +549,22 @@ public sealed record DecoderInfo(string Name, CodecId Id, Func<CodecParameters, 
     public Func<CodecParameters, CodecOptions, Decoder> Create { get; } = (par, options) =>
     {
         CodecPolicy.Demand(Id);
+        if (par.CodecType == MediaType.Audio && par.ChannelLayout.Channels == 0 && !s_channelsFromStream.Contains(Name))
+            throw SharpFFException.InvalidArgument("Decoder requires channel layout to be set");
         return Create(par, options);
     };
+
+    /// <summary>The decoders with AV_CODEC_CAP_CHANNEL_CONF, which find the number of channels in the data.</summary>
+    private static readonly HashSet<string> s_channelsFromStream =
+    [
+        "aac", "aac_fixed", "aac_latm", "ac3", "ac3_fixed", "adpcm_adx", "g722", "g726", "g726le", "adpcm_vima", "ahx", "alac", "amrnb", "amrwb",
+        "atrac9", "bmv_audio", "comfortnoise", "dolby_e", "ds2", "dsicinaudio", "dss_sp", "dca", "eac3", "evrc", "flac", "g728", "gsm", "gsm_ms",
+        "ilbc", "imc", "metasound", "misc4", "mlp", "mp1", "mp1float", "mp2", "mp2float", "mp3float", "mp3", "mp3adufloat", "mp3adu", "mp3on4float",
+        "mp3on4", "als", "msnsiren", "mpc8", "nellymoser", "opus", "osq", "pcm_bluray", "pcm_dvd", "pcm_dvda", "qcelp", "qdm2", "qdmc", "qoa",
+        "real_144", "real_288", "ralf", "rka", "s302m", "sbc", "shorten", "sipr", "siren", "speex", "tak", "truehd", "tta", "twinvq", "vorbis",
+        "wavpack", "ws_snd1",
+    ];
+    internal bool FindsChannels => s_channelsFromStream.Contains(Name);
 
     /// <summary>
     /// No packet depends on another one and the C decoder has AV_CODEC_CAP_FRAME_THREADS: with -threads N, N instances take turns.

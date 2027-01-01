@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Text;
 using SharpFF.Util;
 
 namespace SharpFF.Codec.Images;
@@ -25,19 +26,14 @@ internal sealed class PngEncoder : Encoder
     public PngEncoder(CodecParameters par, Rational tb, CodecOptions o) : base(par, tb, o)
     {
         int level = o.GetInt("compression_level", -1);
-        _deflate = new ZLibEncoder(new ZLibCompressionOptions { CompressionLevel = level < 0 ? 6 : Math.Min(level, 9) });
-        _pred = o.GetValueOrDefault("pred", "paeth") switch
-        {
-            "none" => 0, "sub" => 1, "up" => 2, "avg" => 3, "paeth" => 4, "mixed" => Mixed,
-            var s => int.TryParse(s, out int v) && v is >= 0 and <= Mixed ? v : v != 0 ? throw SharpFFException.OutOfRange($"Value {s} for parameter 'pred' out of range [0 - {Mixed}]")
-                : throw SharpFFException.InvalidArgument($"invalid pred {s}"),
-        };
+        _deflate = new ZLibEncoder(new ZLibCompressionOptions { CompressionLevel = level == -1 ? 6 : Math.Clamp(level, 0, 9) });
+        _pred = o.GetInt("pred", 4, 0, Mixed, "none", "sub", "up", "avg", "paeth", "mixed");
         if (par.PixelFormat == PixelFormat.Monob) _pred = 0;
-        int dpi = o.GetInt("dpi", 0);
-        _dpm = o.GetInt("dpm", 0);
+        int dpi = o.GetInt("dpi", 0, 0, 65536);
+        _dpm = o.GetInt("dpm", 0, 0, 65536);
         if (dpi != 0 && _dpm != 0) throw SharpFFException.InvalidArgument("Only one of 'dpi' or 'dpm' options should be set");
         if (dpi != 0) _dpm = dpi * 10000 / 254;
-        _progressive = o.TryGetValue("flags", out var fl) && fl.Contains("ildct");
+        _progressive = (o.GetFlags("flags", 0, CPort.GenericOptions.Flags) & 1 << 18) != 0;
         (_bitDepth, _colorType) = par.PixelFormat switch
         {
             PixelFormat.Rgba64be => (16, 6),
@@ -77,10 +73,10 @@ internal sealed class PngEncoder : Encoder
     protected override void Encode(Frame f)
     {
         int w = f.Width, h = f.Height, row = (int)(((long)w * _bitsPerPixel + 7) >> 3);
-        byte[]? icc = f.SideData?.Find(d => d.Type == 15)?.Data;
+        var icc = f.SideData?.Find(static d => d.Type == 15);
         byte[]? exif = Exif.ForFrame(f);
         long bound = ZLibEncoder.GetMaxCompressedLength(row) + 32;
-        long max = 16384 + h * (bound + 12 * ((bound + IoBuf - 1) / IoBuf)) + (icc is null ? 0 : ZLibEncoder.GetMaxCompressedLength(icc.Length) + 128) + (exif is null ? 0 : exif.Length + 12);
+        long max = 16384 + h * (bound + 12 * ((bound + IoBuf - 1) / IoBuf)) + (icc is null ? 0 : ZLibEncoder.GetMaxCompressedLength(icc.Data.Length) + 128) + (exif is null ? 0 : exif.Length + 12);
         if (max > int.MaxValue - 64) throw SharpFFException.InvalidArgument("picture too large");
         if (_crow.Length < row + 1)
             (_crow, _best, _progRow, _topRow) = (new byte[row + 1], new byte[row + 1], new byte[row], new byte[row]);
@@ -271,7 +267,35 @@ internal sealed class PngEncoder : Encoder
         }
     }
 
-    private void Headers(ref ByteWriter bs, Frame f, byte[]? icc, byte[]? exif)
+    /// <summary>PNG_Q2D for the rational number i of AVMasteringDisplayMetadata.</summary>
+    private static long Scaled(ReadOnlySpan<byte> m, int i, int scale) =>
+        (long)Math.Round(BinaryPrimitives.ReadInt32LittleEndian(m[(8 * i)..]) / (double)BinaryPrimitives.ReadInt32LittleEndian(m[(8 * i + 4)..]) * scale, MidpointRounding.ToEven);
+
+    /// <summary>The content of the chunk sTER, cLLI or mDCV for side data of this type, also for APNG; its length, or 0.</summary>
+    internal static int SideChunk(Frame f, int type, Span<byte> buf)
+    {
+        byte[]? d = null;
+        if (f.SideData is { } list) foreach (var sd in list) if (sd.Type == type) { d = sd.Data; break; }
+        if (d is null || d.Length < 8) return 0;
+        if (type == PngDecoder.Stereo3d)
+        {
+            if (d[0] > 1) Log.Warn("Only side-by-side stereo3d flag can be defined within sTER chunk");
+            buf[0] = (byte)(~d[4] & 1);
+            return d[0] == 1 ? 1 : 0;
+        }
+        if (type == PngDecoder.ContentLight)
+        {
+            for (int i = 0; i < 8; i += 4) BinaryPrimitives.WriteUInt32BigEndian(buf[i..], BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(i)) * 10000);
+            return 8;
+        }
+        if (d.Length < 88 || d[80] == 0 || d[84] == 0) return 0;
+        for (int i = 0; i < 8; i++) BinaryPrimitives.WriteUInt16BigEndian(buf[(2 * i)..], (ushort)Scaled(d, i, 50000));
+        BinaryPrimitives.WriteUInt32BigEndian(buf[16..], (uint)Scaled(d, 9, 10000));
+        BinaryPrimitives.WriteUInt32BigEndian(buf[20..], (uint)Scaled(d, 8, 10000));
+        return 24;
+    }
+
+    private void Headers(ref ByteWriter bs, Frame f, SideData? icc, byte[]? exif)
     {
         Span<byte> buf = stackalloc byte[1024];
         BinaryPrimitives.WriteInt32BigEndian(buf, f.Width);
@@ -282,15 +306,17 @@ internal sealed class PngEncoder : Encoder
         BinaryPrimitives.WriteInt32BigEndian(buf[4..], _dpm != 0 ? _dpm : Par.SampleAspectRatio.Den);
         buf[8] = (byte)(_dpm != 0 ? 1 : 0);
         Chunk(ref bs, 0x70485973, buf[..9]);
+        if (SideChunk(f, PngDecoder.Stereo3d, buf) is > 0 and var stereo) Chunk(ref bs, 0x73544552, buf[..stereo]);
         if (exif is not null) Chunk(ref bs, 0x65584966, exif);
-        if (icc is { Length: > 0 })
+        if (icc is { Data.Length: > 0 })
         {
             int len = bs.Position;
             bs.BE32(0);
             bs.BE32(0x69434350);
-            bs.Write("icc\0\0"u8);
+            bs.Write(Encoding.Latin1.GetBytes(icc.Name is not { Length: > 0 } name ? "icc" : name.Length > 79 ? name[..79] : name));
+            bs.BE16(0);
             _deflate.Reset();
-            if (_deflate.Compress(icc, bs.Rest, out _, out int n, true) != OperationStatus.Done) throw SharpFFException.InvalidData("deflate failed");
+            if (_deflate.Compress(icc.Data, bs.Rest, out _, out int n, true) != OperationStatus.Done) throw SharpFFException.InvalidData("deflate failed");
             bs.Position += n;
             BinaryPrimitives.WriteInt32BigEndian(bs.Written[len..], bs.Position - len - 8);
             bs.BE32(~Crc.Crc32IeeeLe.Update(~0u, bs.Written[(len + 4)..]));
@@ -305,13 +331,15 @@ internal sealed class PngEncoder : Encoder
             (buf[0], buf[1], buf[2], buf[3]) = ((byte)f.ColorPrimaries, (byte)f.ColorTransfer, 0, (byte)(f.ColorRange == ColorRange.Mpeg ? 0 : 1));
             Chunk(ref bs, 0x63494350, buf[..4]);
         }
+        if (SideChunk(f, PngDecoder.ContentLight, buf) is > 0 and var light) Chunk(ref bs, 0x634C4C49, buf[..light]);
+        if (SideChunk(f, PngDecoder.MasteringDisplay, buf) is > 0 and var mastering) Chunk(ref bs, 0x6D444356, buf[..mastering]);
         var chrm = PngDecoder.Chromaticities(f.ColorPrimaries);
         if (!chrm.IsEmpty)
         {
             for (int i = 0; i < 8; i++) BinaryPrimitives.WriteInt32BigEndian(buf[(4 * i)..], chrm[i]);
             Chunk(ref bs, 0x6348524D, buf[..32]);
         }
-        int gamma = f.ColorTransfer switch { 1 or 6 or 7 or 12 or 14 or 15 or 4 or 13 => 45455, 5 => 35714, 8 => 100000, 17 => 38462, _ => 0 };
+        int gamma = f.ColorTransfer switch { 1 or 6 or 7 or 12 or 14 or 15 or 4 or 13 or 256 => 45455, 5 => 35714, 8 => 100000, 17 => 38462, _ => 0 };
         if (gamma != 0)
         {
             BinaryPrimitives.WriteInt32BigEndian(buf, gamma);

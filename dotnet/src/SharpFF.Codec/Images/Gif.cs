@@ -20,7 +20,9 @@ internal sealed class GifDecoder : Decoder
     public GifDecoder(CodecParameters par, CodecOptions o) : base(par, o)
     {
         Par.PixelFormat = PixelFormat.Bgra;
-        _transColor = (uint)o.GetLong("trans_color", 0x00ffffff);
+        _transColor = o.TryGetValue("trans_color", out var s) && CodecOptions.Number("trans_color", s, 0x00ffffff, 0, uint.MaxValue) is var v
+            ? v is >= 0 and <= uint.MaxValue ? (uint)Math.Round(v) : throw SharpFFException.OutOfRange($"Value {s} for parameter 'trans_color' out of range [0 - 4.29497e+09]")
+            : 0x00ffffff;
     }
 
     protected override void Dispose(bool disposing)
@@ -207,20 +209,12 @@ internal sealed class GifEncoder : Encoder
     {
         if (par.Width > 65535 || par.Height > 65535) throw SharpFFException.InvalidArgument("GIF does not support resolutions above 65535x65535");
         ImageUtil.SystematicPalette(_palette, par.PixelFormat);
-        string fl = o.GetValueOrDefault("gifflags", "+offsetting+transdiff");
-        (_offsetting, _transdiff) = (Flag(fl, "offsetting", 1), Flag(fl, "transdiff", 2));
-        _image = o.GetInt("gifimage", 0) != 0;
-        _useGlobal = o.GetInt("global_palette", 1) != 0;
+        int flags = o.GetFlags("gifflags", 3, ("offsetting", 1), ("transdiff", 2));
+        (_offsetting, _transdiff) = ((flags & 1) != 0, (flags & 2) != 0);
+        _image = o.GetBool("gifimage", 0) != 0;
+        _useGlobal = o.GetBool("global_palette", 1) != 0;
         _line = new byte[par.Width];
         _buf = new byte[checked(par.Width * par.Height * 2 + 1000)];
-    }
-
-    private static bool Flag(string s, string name, int bit)
-    {
-        if (int.TryParse(s, out int n) && s[0] is not ('+' or '-')) return (n & bit) != 0;
-        int i = s.IndexOf(name, StringComparison.Ordinal);
-        if (i < 0) return s[0] is '+' or '-';
-        return i == 0 || s[i - 1] != '-';
     }
 
     protected override void Dispose(bool disposing)

@@ -41,8 +41,8 @@ public sealed class AlacDecoder : Decoder
         }
         if (_channels > Alac.MaxChannels) throw SharpFFException.NotSupported($"Channel count {_channels}");
         MapChannels();
-        _extraBitBug = options.GetInt("extra_bits_bug", 0) != 0;
-        _riceHistoryBug = options.GetInt("rice_history_bug", 0) != 0;
+        _extraBitBug = options.GetBool("extra_bits_bug", 0) != 0;
+        _riceHistoryBug = options.GetBool("rice_history_bug", 0) != 0;
         int n = Math.Min(_channels, 2);
         // The declared frame size may be up to 16M samples: buffers grow with the frames that are really there.
         (_error, _output, _extra) = (new int[n][], new int[n][], new int[n][]);

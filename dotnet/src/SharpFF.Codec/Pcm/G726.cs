@@ -258,12 +258,11 @@ public sealed class G726Encoder : Encoder
 
     public G726Encoder(CodecParameters par, Rational tb, CodecOptions o, bool littleEndian) : base(par, tb, o)
     {
-        bool strict = !(o.TryGetValue("strict", out var s) && (s is "unofficial" or "experimental" || int.TryParse(s, out int level) && level < 0));
-        if (strict && Par.SampleRate != 8000)
+        _size = o.GetInt("code_size", 4, 2, 5);
+        if (o.Strict > -1 && Par.SampleRate != 8000)
             throw SharpFFException.InvalidArgument("Sample rates other than 8kHz are not allowed when the compliance level is higher than unofficial.");
         if (Par.ChannelLayout.Channels != 1) throw SharpFFException.InvalidArgument("Only mono is supported");
         _le = littleEndian;
-        _size = o.GetInt("code_size", 4);
         long rate = AudioUtil.BitRateOption(o, 0);
         if (rate > 0) _size = (int)Math.Min((rate + Par.SampleRate / 2) / Par.SampleRate, 5);
         _size = Math.Clamp(_size, 2, 5);

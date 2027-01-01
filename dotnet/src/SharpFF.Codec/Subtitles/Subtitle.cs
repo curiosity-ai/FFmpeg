@@ -60,11 +60,11 @@ public abstract class SubtitleDecoder : IDisposable
     {
         (Par, Options) = (par.Clone(), options);
         Explode = (ErrorDetectionOption.Get(options, ErrorDetection.None) & ErrorDetection.Explode) != 0;
-        string mode = options.GetValueOrDefault("sub_charenc_mode", "auto");
-        _checkUtf8 = mode != "ignore";
+        int mode = options.GetFlags("sub_charenc_mode", 0, ("do_nothing", -1), ("auto", 0), ("pre_decoder", 1), ("ignore", 2));
+        _checkUtf8 = mode != 2;
         if (!options.TryGetValue("sub_charenc", out var name)) return;
         if ((CodecDescriptors.TryGet(par.CodecId)?.Props & CodecProps.TextSub) is null or 0) Log.Warn("Character encoding is only supported with text subtitles");
-        else if (mode is "auto" or "0" or "pre_decoder" or "1") _charset = FindCharset(name);
+        else if (mode is 0 or 1) _charset = FindCharset(name);
     }
 
     private static Encoding FindCharset(string name)

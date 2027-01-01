@@ -732,7 +732,7 @@ internal sealed class InputStream : IDisposable
     /// <summary>video_frame_process: best effort timestamps, extrapolated when there are none.</summary>
     private void ProcessVideo(Frame f)
     {
-        if (f.BestEffortTimestamp != FFConst.NoPts || _unreliable) f.Pts = f.BestEffortTimestamp;
+        if (f.BestEffortTimestamp != FFConst.NoPts || _unreliable || _decoder!.SetsBestEffortTimestamps) f.Pts = f.BestEffortTimestamp;
         bool forced = FrameRate.Num != 0;
         if (forced) (f.Pts, f.Duration, f.TimeBase) = (FFConst.NoPts, 1, FrameRate.Invert());
         if (f.Pts == FFConst.NoPts) f.Pts = _lastPts == FFConst.NoPts ? 0 : _lastPts + _lastDuration;

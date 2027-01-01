@@ -1,4 +1,5 @@
-using SharpFF.Codec.Raw;
+using SharpFF.Codec.Raw;using SharpFF.Util;
+
 namespace SharpFF.Codec;
 
 internal static partial class Registration
@@ -12,7 +13,9 @@ internal static partial class Registration
         foreach (var (name, id) in new[] { ("vnull", CodecId.Vnull), ("anull", CodecId.Anull) })
         {
             CodecRegistry.Add(new DecoderInfo(name, id, static (p, o) => new NullDecoder(p, o)));
-            CodecRegistry.Add(new EncoderInfo(name, id, (p, tb, o) => new NullEncoder(id, p, tb, o)));
+            CodecRegistry.Add(new EncoderInfo(name, id, (p, tb, o) => new NullEncoder(id, p, tb, o), SampleFormats: id != CodecId.Anull ? null :
+                [SampleFormat.U8, SampleFormat.U8P, SampleFormat.S16, SampleFormat.S16P, SampleFormat.S32, SampleFormat.S32P, SampleFormat.S64, SampleFormat.S64P,
+                    SampleFormat.Flt, SampleFormat.FltP, SampleFormat.Dbl, SampleFormat.DblP]));
         }
     }
 }

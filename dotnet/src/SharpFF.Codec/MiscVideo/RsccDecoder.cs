@@ -109,10 +109,10 @@ public sealed class RsccDecoder : KeptFrameDecoder
             CopyPalette(pkt);
             Palette.CopyTo(Kept.Data(1));
         }
-        // nearly broken pictures are not returned (discard_damaged_percentage is 95)
+        // nearly broken pictures are not returned (discard_damaged_percentage)
         if (_validPixels < _inflated.Length) _validPixels += pixelSize;
         bool key = pixelSize == _inflated.Length;
-        if (_validPixels >= _inflated.Length * 5L / 100) OutputKept(pkt, key, key ? PictureType.I : PictureType.P);
+        if (_validPixels >= _inflated.Length * (100L - Options.DiscardDamaged) / 100) OutputKept(pkt, key, key ? PictureType.I : PictureType.P);
     }
 
     /// <summary>uncompress of zlib: the whole stream must fit into <paramref name="dst"/>; returns its length.</summary>
