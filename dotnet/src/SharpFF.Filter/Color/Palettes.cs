@@ -447,7 +447,7 @@ public sealed class PaletteUseFilter : SyncFilter
         Write(-1, 0, 0);
         s.Append("}\n");
         try { File.WriteAllText(file, s.ToString()); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write(LogLevel.Error, $"Cannot open file '{file}' for writing: {e.Message}"); }
+        catch (Exception e) when (FileErrors.Is(e)) { Log.Write(LogLevel.Error, $"Cannot open file '{file}' for writing: {e.Message}"); }
 
         void Write(int parent, int id, int depth)
         {

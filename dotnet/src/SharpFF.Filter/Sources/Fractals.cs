@@ -33,7 +33,7 @@ public abstract class ComputedSource : VideoSource
     protected static byte[] ReadFile(string name)
     {
         try { return File.ReadAllBytes(name); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { throw SharpFFException.InvalidArgument($"cannot read '{name}'"); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"cannot read '{name}'", e); }
     }
 
     protected static bool IsGraph(byte c) => c is > 32 and < 127;

@@ -388,7 +388,7 @@ internal sealed class Lut3dTable
     {
         string text;
         try { text = File.ReadAllText(file, System.Text.Encoding.Latin1); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw SharpFFException.InvalidArgument($"lut3d: {e.Message}"); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of("lut3d", e); }
         int dot = file.LastIndexOf('.');
         var r = new Reader(text);
         return (dot < 0 ? "" : file[(dot + 1)..].ToLowerInvariant()) switch
