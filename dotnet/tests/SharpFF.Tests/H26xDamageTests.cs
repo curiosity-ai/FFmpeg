@@ -99,6 +99,20 @@ public sealed class H26xDamageTests
     [InlineData("h264/late-sei.mp4")]
     public void PropertiesKnownAtOutput(string sample) => ProbeCompare.Same("-show_frames", Fate(sample));
 
+    /// <summary>SEI messages of the extradata hold for all pictures, also when no packet repeats them.</summary>
+    [Fact]
+    public void SideDataOfTheExtradata()
+    {
+        ProbeCompare.Same("-side_data_prefer_packet", "all", "-select_streams", "v", "-show_frames", Fate("hevc/dv84.mov"));
+        ProbeCompare.Same("-show_frames", Media("h26x-nosei.mov", $"-i {Fate("hevc/dv84.mov")} -map 0:v:0 -c copy -bsf filter_units=remove_types=39"));
+    }
+
+    [Theory]
+    [InlineData("-export_side_data", "255")]
+    [InlineData("-export_side_data", "mvs+venc_params-mvs")]
+    [InlineData("-flags2", "268435456")]
+    public void ExportFlags(string option, string value) => ProbeCompare.Same(option, value, "-read_intervals", "%+#10", "-show_frames", Fate("h264-conformance/CAPAMA3_Sand_F.264"));
+
     private static byte[] Sei(params (int Type, string Bits)[] messages)
     {
         List<byte> d = [6];

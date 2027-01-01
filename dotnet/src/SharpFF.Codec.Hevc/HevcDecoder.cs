@@ -97,7 +97,12 @@ internal sealed class HevcDecoder : Decoder
         _sei.Common.PreferPacket = HdrMetadata.SideDataPreference.Parse(options);
         Par.PixelFormat = PixelFormat.None;
         if (Par.ExtraData.Length > 0) DecodeExtradata(Par.ExtraData, true);
-        if (_sei.RefDisplaysInfo is { } displays) _refDisplays = new(FrameReferenceDisplays, displays);
+        if (Par.ExtraData.Length == 0) return;
+        // hevc_sei_to_context
+        List<SideData> global = [];
+        if (_sei.RefDisplaysInfo is { } displays) global.Add(new(FrameReferenceDisplays, displays));
+        _sei.Common.AddTo(global);
+        if (global.Count > 0) DecodedSideData = global;
     }
 
     private bool Recovering => _recoveryPoc is not (RecoveryUnspecified or RecoveryEnd);
@@ -608,7 +613,6 @@ internal sealed class HevcDecoder : Decoder
                     v.SetPlane(0, alpha with { Buffer = alpha.Buffer!.AddRef() });
                 }
             }
-            if (_refDisplays is not null) (v.SideData ??= []).Add(_refDisplays);
             f.SetPlanes();
             f.Motion = MotionTables.Get(l.MotionPool, sps.MinPuWidth * sps.MinPuHeight, sps.CtbCount);
             f.Motion.RplTab.AsSpan().Clear();
@@ -623,8 +627,6 @@ internal sealed class HevcDecoder : Decoder
     }
 
     private const int FrameStereo3d = 2, FrameViewId = 29, FrameReferenceDisplays = 30;
-    /// <summary>The displays of the extradata are attached to every frame.</summary>
-    private readonly SideData? _refDisplays;
 
     private void AddViewSideData(Frame f, int viewId)
     {

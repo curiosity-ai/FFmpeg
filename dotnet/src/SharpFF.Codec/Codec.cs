@@ -354,10 +354,16 @@ public abstract partial class Decoder : IDisposable
         return -1;
     }
 
+    /// <summary>avctx->decoded_side_data: frame side data from the extradata, for all frames.</summary>
+    protected List<SideData>? DecodedSideData { get; set; }
+
     /// <summary>The side data of ff_decode_frame_props: what the stream and the packet say about the picture or the samples.</summary>
     protected void CopySideData(Frame f, Packet p)
     {
         if (Par.SideData.Count > 0) CopySideData(f, Par.SideData, SideDataMap[..(2 * GlobalTypes)]);
+        if (DecodedSideData is { } decoded)
+            foreach (var s in decoded)
+                if (f.SideData is null || !f.SideData.Exists(x => x.Type == s.Type)) (f.SideData ??= []).Add(s);
         if (p.SideData is not { Count: > 0 } list) return;
         CopySideData(f, list, SideDataMap);
         if (p.GetSideData(PacketSideDataType.StringsMetadata) is { } strings) f.Metadata = Packet.UnpackDictionary(strings);

@@ -270,6 +270,14 @@ public sealed class CommonSei(bool hevc)
         AttachLcevc(f);
     }
 
+    /// <summary>h2645_sei_to_side_data: what of the extradata holds for the whole stream.</summary>
+    internal void AddTo(List<SideData> list)
+    {
+        if (_ambient is not null) list.Add(_ambient);
+        if (_masteringPresent > 0) list.Add(_mastering!);
+        if (_lightPresent > 0) list.Add(_light!);
+    }
+
     private void Replace(Frame f, SideData d) => SideDataPreference.Add(f, d, PreferPacket);
 
     private static void Add(Frame f, SideData d) => (f.SideData ??= new(2)).Add(d);
