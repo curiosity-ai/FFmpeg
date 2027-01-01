@@ -214,7 +214,7 @@ public sealed class SetTbFilter : Filter
 
     protected override void OnFrame(int pad, Frame f)
     {
-        f.Pts = Rescale(f.Pts, In.TimeBase, Out.TimeBase);
+        if (In.TimeBase != Out.TimeBase) f.Pts = MathUtil.RescaleQ(f.Pts, In.TimeBase, Out.TimeBase);
         f.Duration = MathUtil.RescaleQ(f.Duration, In.TimeBase, Out.TimeBase);
         Send(0, f);
     }

@@ -105,8 +105,8 @@ public sealed class ConcatFilter : Filter
     {
         ref var s = ref _in[pad];
         var (i, o) = (Inputs[pad]!, Outputs[pad % _outputs]!);
-        f.Pts = Rescale(f.Pts, i.TimeBase, o.TimeBase);
-        f.Duration = Rescale(f.Duration, i.TimeBase, o.TimeBase);
+        f.Pts = MathUtil.RescaleQ(f.Pts, i.TimeBase, o.TimeBase);
+        f.Duration = MathUtil.RescaleQ(f.Duration, i.TimeBase, o.TimeBase);
         s.Pts = f.Pts;
         s.Frames++;
         if (i.Type == MediaType.Audio) s.Pts = unchecked(s.Pts + MathUtil.RescaleQ(f.SampleCount, new(1, i.SampleRate), o.TimeBase));

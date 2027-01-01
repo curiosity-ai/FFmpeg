@@ -220,7 +220,7 @@ public sealed class UntileFilter : VideoFilter
 
     protected override void OnFrame(int pad, Frame f)
     {
-        long pts = Rescale(f.Pts, In.TimeBase, Out.TimeBase);
+        long pts = MathUtil.RescaleQ(f.Pts, In.TimeBase, Out.TimeBase);
         var d = In.Desc;
         for (int i = 0; i < _w * _h; i++)
         {
@@ -295,7 +295,7 @@ public sealed class FsyncFilter : VideoFilter
     protected internal override void Init()
     {
         try { _map = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(Options.Str("file"))); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { throw Invalid($"fsync: cannot read '{Options.Str("file")}'"); }
+        catch (Exception e) when (FileErrors.Is(e)) { throw FileErrors.Of($"fsync: cannot read '{Options.Str("file")}'", e); }
     }
 
     private bool Line(out long input, out long output, out Rational tb, out int next)

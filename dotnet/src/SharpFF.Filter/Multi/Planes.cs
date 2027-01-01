@@ -264,7 +264,7 @@ public sealed class PremultiplyFilter : SyncFilter
     {
         var b = Sync.Peek(0)!;
         var o = Process(b, Sync.Peek(1)!);
-        o.Pts = Rescale(b.Pts, Sync.TimeBase, Out.TimeBase); // the time of the frame, not of the event
+        o.Pts = MathUtil.RescaleQ(b.Pts, Sync.TimeBase, Out.TimeBase); // the time of the frame, not of the event
         Send(0, o);
     }
 
