@@ -909,7 +909,7 @@ public sealed class AviDemuxer : Demuxer
             if (size == 0)
             {
                 pkt.Alloc(0);
-                pkt.Position = _lastPktPos;
+                pkt.Position = -1; // av_get_packet resets an empty packet: after a seek it is not dropped
             }
             else if (!IO.ReadPacket(pkt, size)) { pkt.Unref(); return false; }
             if (pkt.Size < size) pkt.Flags |= PacketFlags.Corrupt;

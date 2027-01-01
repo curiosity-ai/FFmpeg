@@ -463,7 +463,8 @@ public sealed class AviMuxer : Muxer
     public override void WriteTrailer()
     {
         var pb = IO;
-        for (int i = 0; i < _tracks.Count; i++) WriteSkipFrames(i, _tracks[i].LastDts);
+        for (int i = 0; i < _tracks.Count; i++)
+            if (_tracks[i].LastDts - _tracks[i].Packets <= 60000) WriteSkipFrames(i, _tracks[i].LastDts); // C ignores the error here
         if (pb.CanSeek)
         {
             if (_riffId == 1)
